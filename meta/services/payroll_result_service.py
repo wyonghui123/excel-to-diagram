@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""HCM 薪资结果导入服务（B6 / P1-T2）。
+"""HCM 薪资结果承接服务（B6 / P1-T2 + T3）。
 
-依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.6 / §4.1
+依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.2 / §3.6 / §4.1
 
 职责（只做结果承接，不做任何薪资计算；金额一律来自外部系统）:
-  · import_payroll_result：校验入参 → 幂等替换明细 → 聚合回写批次汇总
-  · import_payroll_result_handler：action_runtime 适配层（事务边界 + 回执信封）
+  · import_payroll_result：校验入参 → 幂等替换明细 → 聚合回写批次汇总（T2）
+  · reconcile_payroll_result：与 B1 导出批次逐项比对，差异即阻断发布（T3）
+  · 对应 action_runtime handler：import / reconcile
 
 约定:
   · 校验失败零写入：全部校验在 DELETE / INSERT 之前完成，事务由调用方负责。
@@ -13,11 +14,13 @@
       IMPORTED / RECONCILED → 同事务全量替换明细并回到 IMPORTED；
       PUBLISHED → PAYROLL_RESULT_IMMUTABLE；REVOKED → PAYROLL_RESULT_INVALID_STATE。
   · 汇总三列只由明细聚合写入；净额 = 应发 - 扣款，EMPLOYER_COST / STATISTIC 不进净额。
+  · 状态只经 YAML transitions 迁移：reimport(RECONCILED→IMPORTED) / reconcile(IMPORTED→RECONCILED)。
   · 规格 §3.6 未覆盖的「入参缺失 / 类型非法」统一用 PAYROLL_RESULT_INVALID_PAYLOAD（400 口径）。
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -48,6 +51,18 @@ CODE_IMMUTABLE = 'PAYROLL_RESULT_IMMUTABLE'
 CODE_INVALID_STATE = 'PAYROLL_RESULT_INVALID_STATE'
 CODE_PERIOD_NOT_FOUND = 'PAYROLL_PERIOD_NOT_FOUND'
 CODE_CURRENCY_NOT_FOUND = 'PAYROLL_CURRENCY_NOT_FOUND'
+CODE_RECONCILE_DIFF = 'PAYROLL_RESULT_RECONCILE_DIFF'
+CODE_BASELINE_MISSING = 'PAYROLL_RESULT_BASELINE_MISSING'
+
+#: 对账模式（规格 §3.2）：strict 有差异即阻断；warn 需 override_reason 放行
+RECONCILE_STRICT = 'strict'
+RECONCILE_WARN = 'warn'
+RECONCILE_MODES = (RECONCILE_STRICT, RECONCILE_WARN)
+
+#: 对账容差：金额 0.01 元 / 数量 0.0001（规格 §3.2）
+AMOUNT_EPS = 0.01
+QUANTITY_EPS = 0.0001
+MAX_SAMPLES = 20
 
 #: 与 payroll_target_system 枚举（v548 DDL CHECK）同源
 SOURCE_SYSTEMS = frozenset({
@@ -348,36 +363,60 @@ def import_payroll_result(conn, tenant_id: int, payload: Mapping) -> Dict[str, A
     org_id = period.get('org_id')
 
     # 6) 落库：批次头 upsert + 明细先删后插（同一事务，由调用方提交）
+    #    状态写入边界：新建走库默认值 IMPORTED；IMPORTED 重导无需改状态；
+    #    RECONCILED 重导必须回到初始态 → 走 reimport 迁移（apply_state），不裸写 status。
     if existing:
         batch_id = int(existing[0]['id'])
         code = str(existing[0]['code'])
-        conn.execute(
-            'UPDATE %s SET payroll_period_id = ?, attendance_payroll_input_id = ?, '
-            'currency_id = ?, employee_count = ?, gross_total = ?, '
-            'deduction_total = ?, net_total = ?, status = ?, imported_at = ?, '
-            'source_file_hash = ?, reconcile_summary_json = NULL, '
-            'override_reason = NULL, org_id = ?, updated_at = datetime(\'now\') '
-            'WHERE tenant_id = ? AND id = ?' % _TABLE,
-            (period_id, attendance_input_id, currency_id,
-             aggregates['employee_count'], aggregates['gross'],
-             aggregates['deduction'], aggregates['net'], STATUS_IMPORTED,
-             imported_at, source_file_hash, org_id, tenant_id, batch_id))
+        status = str(existing[0].get('status') or '').upper()
+        header = {
+            'payroll_period_id': period_id,
+            'attendance_payroll_input_id': attendance_input_id,
+            'currency_id': currency_id,
+            'employee_count': aggregates['employee_count'],
+            'gross_total': aggregates['gross'],
+            'deduction_total': aggregates['deduction'],
+            'net_total': aggregates['net'],
+            'imported_at': imported_at,
+            'source_file_hash': source_file_hash,
+            'reconcile_summary_json': None,
+            'override_reason': None,
+            'org_id': org_id,
+        }
+        if status == STATUS_RECONCILED:
+            from meta.core.state_action import apply_state
+            apply_state(conn, _ENTITY, _TABLE, 'reimport', batch_id,
+                        extra_fields=header)
+        else:
+            conn.execute(
+                'UPDATE %s SET payroll_period_id = ?, '
+                'attendance_payroll_input_id = ?, currency_id = ?, '
+                'employee_count = ?, gross_total = ?, deduction_total = ?, '
+                'net_total = ?, imported_at = ?, source_file_hash = ?, '
+                'reconcile_summary_json = NULL, override_reason = NULL, '
+                'org_id = ?, updated_at = datetime(\'now\') '
+                'WHERE tenant_id = ? AND id = ?' % _TABLE,
+                (period_id, attendance_input_id, currency_id,
+                 aggregates['employee_count'], aggregates['gross'],
+                 aggregates['deduction'], aggregates['net'],
+                 imported_at, source_file_hash, org_id, tenant_id, batch_id))
         conn.execute('DELETE FROM %s WHERE tenant_id = ? AND batch_id = ?'
                      % _LINE_TABLE, (tenant_id, batch_id))
         replaced = True
     else:
         code = _next_batch_code(conn, tenant_id)
+        # status 列不写，由建表默认值落到 IMPORTED（YAML default 同源）
         cursor = conn.execute(
             'INSERT INTO %s (code, payroll_period_id, source_system, '
             'source_batch_no, attendance_payroll_input_id, currency_id, '
-            'employee_count, gross_total, deduction_total, net_total, status, '
+            'employee_count, gross_total, deduction_total, net_total, '
             'source_file_hash, imported_at, org_id, tenant_id, created_at, '
-            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
             'datetime(\'now\'), datetime(\'now\'))' % _TABLE,
             (code, period_id, source_system, source_batch_no,
              attendance_input_id, currency_id, aggregates['employee_count'],
              aggregates['gross'], aggregates['deduction'], aggregates['net'],
-             STATUS_IMPORTED, source_file_hash, imported_at, org_id, tenant_id))
+             source_file_hash, imported_at, org_id, tenant_id))
         batch_id = int(cursor.lastrowid)
 
     for line in lines:
@@ -402,6 +441,319 @@ def import_payroll_result(conn, tenant_id: int, payload: Mapping) -> Dict[str, A
         'deduction_total': aggregates['deduction'],
         'net_total': aggregates['net'],
         'line_count': len(lines),
+    }
+
+
+# ----------------------------------------------------------------------
+# 对账（T3）：结果明细 vs B1 导出基线
+# ----------------------------------------------------------------------
+class PayrollReconcileDiff(ValueError):
+    """strict 对账存在阻断级差异。
+
+    差异摘要已按规格 §3.2 写入 reconcile_summary_json；调用方需先提交事务，
+    再把本异常转成 PAYROLL_RESULT_RECONCILE_DIFF 失败信封。
+    """
+
+    def __init__(self, summary: Dict[str, Any]):
+        self.code = CODE_RECONCILE_DIFF
+        self.summary = summary
+        counts = summary.get('counts') or {}
+        super().__init__(
+            '%s: %s 处差异（missing=%s / amount=%s / quantity=%s / duplicate=%s）'
+            % (CODE_RECONCILE_DIFF, summary.get('blocking_total', 0),
+               counts.get('missing', 0), counts.get('amount_mismatch', 0),
+               counts.get('quantity_mismatch', 0), counts.get('duplicate', 0)))
+
+
+def _sample(bucket: List[Dict[str, Any]], entry: Dict[str, Any]) -> None:
+    if len(bucket) < MAX_SAMPLES:
+        bucket.append(entry)
+
+
+def _group_values(rows: List[Mapping]) -> Dict[str, Optional[float]]:
+    """同键多行的合计：金额 / 数量各自求和（全空则为 None）。"""
+    amount = None
+    quantity = None
+    for row in rows:
+        value = _as_number(row.get('amount'))
+        if value is not None:
+            amount = (amount or 0.0) + value
+        value = _as_number(row.get('quantity'))
+        if value is not None:
+            quantity = (quantity or 0.0) + value
+    return {
+        'amount': None if amount is None else round(amount, 2),
+        'quantity': None if quantity is None else round(quantity, 4),
+    }
+
+
+def _group_mismatch(expected: Mapping[str, Optional[float]],
+                    actual: Mapping[str, Optional[float]]) -> Optional[str]:
+    """按基线口径比对：有金额比金额，否则比数量；返回 'amount'/'quantity'/None。"""
+    if expected.get('amount') is not None:
+        expected_amount = round(float(expected['amount']), 2)
+        actual_amount = round(float(actual.get('amount') or 0), 2)
+        if abs(expected_amount - actual_amount) > AMOUNT_EPS + 1e-9:
+            return 'amount'
+        return None
+    if expected.get('quantity') is not None:
+        expected_quantity = float(expected['quantity'])
+        actual_quantity = float(actual.get('quantity') or 0)
+        if abs(expected_quantity - actual_quantity) > QUANTITY_EPS + 1e-9:
+            return 'quantity'
+    return None
+
+
+def _load_batch(conn, tenant_id: int, batch_id: Any) -> Dict[str, Any]:
+    value = _as_number(batch_id)
+    if value is None or int(value) != value:
+        raise ValueError('%s: batch_id 必须是整数' % CODE_INVALID_PAYLOAD)
+    rows = _rows(conn, 'SELECT * FROM %s WHERE tenant_id = ? AND id = ?'
+                 % _TABLE, (tenant_id, int(value)))
+    if not rows:
+        raise ValueError('%s: 批次 #%s 不存在' % (CODE_INVALID_STATE, int(value)))
+    return rows[0]
+
+
+def _load_baseline(conn, tenant_id: int, input_id: Any) -> Optional[List[Dict[str, Any]]]:
+    """B1 导出基线明细；无基线 / 未导出 / 明细为空均返回 None（按 BASELINE_MISSING 处理）。"""
+    if input_id in (None, ''):
+        return None
+    headers = _rows(
+        conn,
+        'SELECT id, status FROM attendance_payroll_inputs WHERE tenant_id = ? AND id = ?',
+        (tenant_id, int(input_id)))
+    if not headers or str(headers[0].get('status') or '').upper() != 'EXPORTED':
+        return None
+    lines = _rows(
+        conn,
+        'SELECT employee_id, item_code, quantity, amount FROM '
+        'attendance_payroll_input_lines WHERE tenant_id = ? AND batch_id = ?',
+        (tenant_id, int(input_id)))
+    return lines or None
+
+
+def _load_whitelist(conn, tenant_id: int) -> Dict[str, str]:
+    """对账白名单（数据驱动）：payroll_item.code → 考勤 item_code（source_item_code）。"""
+    rows = _rows(
+        conn,
+        "SELECT code, source_item_code FROM payroll_items WHERE tenant_id = ? "
+        "AND source_item_code IS NOT NULL AND source_item_code <> ''",
+        (tenant_id,))
+    return {str(row['code']): str(row['source_item_code'])
+            for row in rows if row.get('code') and row.get('source_item_code')}
+
+
+def _reconcile_summary(mode: str, baseline_input_id: Any,
+                       baseline_rows: List[Dict[str, Any]],
+                       result_rows: List[Dict[str, Any]],
+                       whitelist: Mapping[str, str]) -> Dict[str, Any]:
+    """逐键比对：missing / amount_mismatch / quantity_mismatch / duplicate / extra。"""
+    counts = {'missing': 0, 'amount_mismatch': 0, 'quantity_mismatch': 0,
+              'duplicate': 0, 'extra': 0}
+    samples = {'missing': [], 'mismatch': [], 'duplicate': [], 'extra': []}
+
+    baseline_map: Dict[tuple, List[Dict[str, Any]]] = {}
+    for row in baseline_rows:
+        key = (int(row['employee_id']), str(row['item_code']))
+        baseline_map.setdefault(key, []).append(row)
+
+    result_map: Dict[tuple, List[Dict[str, Any]]] = {}
+    for row in result_rows:
+        code = str(row.get('item_code') or '')
+        source_item = whitelist.get(code)
+        if source_item is None:
+            counts['extra'] += 1
+            _sample(samples['extra'], {
+                'employee_id': row.get('employee_id'),
+                'item_code': code,
+                'reason': 'NOT_IN_WHITELIST',
+            })
+            continue
+        key = (int(row['employee_id']), source_item)
+        result_map.setdefault(key, []).append(row)
+
+    for key, expected_rows in baseline_map.items():
+        employee_id, item_code = key
+        actual_rows = result_map.get(key) or []
+        if not actual_rows:
+            counts['missing'] += len(expected_rows)
+            _sample(samples['missing'], {
+                'employee_id': employee_id,
+                'item_code': item_code,
+                'expected': _group_values(expected_rows),
+            })
+            continue
+
+        expected = _group_values(expected_rows)
+        actual = _group_values(actual_rows)
+        if len(actual_rows) > 1 and len(expected_rows) == 1:
+            # 补发/追溯允许同键多行：合计相等视为合规拆分，否则按重复行阻断
+            if _group_mismatch(expected, actual) is None:
+                continue
+            counts['duplicate'] += 1
+            _sample(samples['duplicate'], {
+                'employee_id': employee_id,
+                'item_code': item_code,
+                'expected': expected,
+                'actual': actual,
+                'rows': len(actual_rows),
+            })
+            continue
+
+        mismatch = _group_mismatch(expected, actual)
+        if mismatch == 'amount':
+            counts['amount_mismatch'] += 1
+            _sample(samples['mismatch'], {
+                'employee_id': employee_id,
+                'item_code': item_code,
+                'field': 'amount',
+                'expected': expected['amount'],
+                'actual': actual['amount'],
+            })
+        elif mismatch == 'quantity':
+            counts['quantity_mismatch'] += 1
+            _sample(samples['mismatch'], {
+                'employee_id': employee_id,
+                'item_code': item_code,
+                'field': 'quantity',
+                'expected': expected['quantity'],
+                'actual': actual['quantity'],
+            })
+
+    for key, actual_rows in result_map.items():
+        if key in baseline_map:
+            continue
+        employee_id, item_code = key
+        counts['extra'] += len(actual_rows)
+        _sample(samples['extra'], {
+            'employee_id': employee_id,
+            'item_code': item_code,
+            'actual': _group_values(actual_rows),
+        })
+
+    blocking = sum(counts[name] for name in
+                   ('missing', 'amount_mismatch', 'quantity_mismatch', 'duplicate'))
+    return {
+        'mode': mode,
+        'baseline_batch_id': baseline_input_id,
+        'checked_keys': len(baseline_map),
+        'blocking_total': blocking,
+        'counts': counts,
+        'samples': samples,
+    }
+
+
+def _dump_summary(summary: Mapping[str, Any]) -> str:
+    return json.dumps(summary, ensure_ascii=False, sort_keys=True)
+
+
+def reconcile_payroll_result(conn, tenant_id: int, batch_id: Any,
+                             mode: str = RECONCILE_STRICT,
+                             override_reason: Optional[str] = None) -> Dict[str, Any]:
+    """对账：批次明细与 B1 导出基线逐员工逐工资项比对。
+
+    Args:
+        conn: 数据库连接（事务由调用方提交 / 回滚）。
+        tenant_id: 租户 id。
+        batch_id: 薪资结果批次 id。
+        mode: strict（默认，差异即阻断）/ warn（需 override_reason 放行）。
+        override_reason: warn 模式放行原因。
+
+    Returns:
+        {id, code, status, idempotent?, baseline_missing?, summary}
+
+    Raises:
+        PayrollReconcileDiff: strict 且存在阻断级差异（摘要已落库，需先提交事务）。
+        ValueError: PAYROLL_RESULT_BASELINE_MISSING / PAYROLL_RESULT_INVALID_STATE /
+            PAYROLL_RESULT_INVALID_PAYLOAD
+    """
+    mode = str(mode or RECONCILE_STRICT).strip().lower()
+    if mode not in RECONCILE_MODES:
+        raise ValueError('%s: mode 仅支持 strict / warn（当前 %s）'
+                         % (CODE_INVALID_PAYLOAD, mode))
+    reason = str(override_reason or '').strip() or None
+
+    batch = _load_batch(conn, tenant_id, batch_id)
+    status = str(batch.get('status') or '').upper()
+    if status == STATUS_RECONCILED:
+        try:
+            summary = json.loads(batch.get('reconcile_summary_json') or '{}')
+        except (TypeError, ValueError):
+            summary = {}
+        return {
+            'id': int(batch['id']),
+            'code': batch.get('code'),
+            'status': STATUS_RECONCILED,
+            'idempotent': True,
+            'summary': summary,
+        }
+    if status != STATUS_IMPORTED:
+        raise ValueError('%s: 批次 %s 状态 %s 不允许对账'
+                         % (CODE_INVALID_STATE, batch.get('code'), status))
+
+    baseline_input_id = batch.get('attendance_payroll_input_id')
+    baseline_rows = _load_baseline(conn, tenant_id, baseline_input_id)
+    whitelist = _load_whitelist(conn, tenant_id)
+    baseline_missing = baseline_rows is None or not whitelist
+    if baseline_missing:
+        if mode == RECONCILE_WARN and reason:
+            summary = {
+                'mode': mode,
+                'baseline_batch_id': baseline_input_id,
+                'checked_keys': 0,
+                'blocking_total': 0,
+                'baseline_missing': True,
+                'counts': {'missing': 0, 'amount_mismatch': 0,
+                           'quantity_mismatch': 0, 'duplicate': 0, 'extra': 0},
+                'samples': {'missing': [], 'mismatch': [],
+                            'duplicate': [], 'extra': []},
+            }
+        else:
+            raise ValueError(
+                '%s: 批次 %s 缺少可用对账基线（需已导出的 '
+                'attendance_payroll_input_id 且 payroll_item 映射非空）'
+                % (CODE_BASELINE_MISSING, batch.get('code')))
+    else:
+        result_rows = _rows(
+            conn,
+            'SELECT employee_id, item_code, quantity, amount FROM %s '
+            'WHERE tenant_id = ? AND batch_id = ?' % _LINE_TABLE,
+            (tenant_id, int(batch['id'])))
+        summary = _reconcile_summary(mode, baseline_input_id, baseline_rows,
+                                     result_rows, whitelist)
+
+    blocking = int(summary.get('blocking_total') or 0)
+    if mode == RECONCILE_WARN and (blocking > 0 or baseline_missing) and not reason:
+        raise ValueError('%s: warn 模式必须提供 override_reason'
+                         % CODE_INVALID_PAYLOAD)
+    if blocking > 0 and mode == RECONCILE_STRICT:
+        # 规格 §3.2：只写差异摘要，不改状态；由调用方提交后返回差异信封
+        conn.execute(
+            'UPDATE %s SET reconcile_summary_json = ?, '
+            'updated_at = datetime(\'now\') WHERE tenant_id = ? AND id = ?'
+            % _TABLE, (_dump_summary(summary), tenant_id, int(batch['id'])))
+        raise PayrollReconcileDiff(summary)
+
+    extra = {'reconcile_summary_json': _dump_summary(summary)}
+    if blocking > 0 or baseline_missing:
+        extra['override_reason'] = reason
+    from meta.core.state_action import apply_state
+    apply_state(conn, _ENTITY, _TABLE, 'reconcile', int(batch['id']),
+                extra_fields=extra)
+    if blocking > 0 or baseline_missing:
+        from meta.core.change_event_emitter import ChangeEventEmitter
+        ChangeEventEmitter(conn, _ENTITY).emit(
+            int(batch['id']), 'payroll_result.reconcile_override',
+            {'status': (STATUS_IMPORTED, STATUS_RECONCILED),
+             'override_reason': (None, reason)})
+
+    return {
+        'id': int(batch['id']),
+        'code': batch.get('code'),
+        'status': STATUS_RECONCILED,
+        'baseline_missing': baseline_missing,
+        'summary': summary,
     }
 
 
@@ -445,3 +797,51 @@ def import_payroll_result_handler(params, context=None):
         return success(dict(result), '薪资结果已导入')
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
         return failure_from_exception(exc, 'PAYROLL_RESULT_IMPORT_FAILED')
+
+
+def _record_id(params: Mapping) -> int:
+    for key in ('id', 'payroll_result_batch_id', 'record_id'):
+        value = params.get(key)
+        if value in (None, ''):
+            continue
+        number = _as_number(value)
+        if number is not None and int(number) == number:
+            return int(number)
+    raise ValueError('%s: 缺少目标批次 ID' % CODE_INVALID_PAYLOAD)
+
+
+def reconcile_payroll_result_handler(params, context=None):
+    """对账动作：入参 `{id, mode?: strict|warn, override_reason?}`。
+
+    strict 差异路径按规格保留 reconcile_summary_json：先提交事务再返回失败信封。
+    """
+    from meta.core.action_kernel import failure, failure_from_exception, success
+    try:
+        tenant_id = _tenant_id()
+        body = params or {}
+        merged: Dict[str, Any] = {}
+        nested = body.get('payload') if isinstance(body, Mapping) else None
+        if isinstance(nested, Mapping):
+            merged.update(nested)
+        if isinstance(body, Mapping):
+            merged.update({key: value for key, value in body.items()
+                           if key != 'payload' and value is not None})
+        batch_id = _record_id(merged)
+
+        ds = _data_source()
+        ds.begin_transaction()
+        try:
+            result = reconcile_payroll_result(
+                ds, tenant_id, batch_id,
+                merged.get('mode') or RECONCILE_STRICT,
+                merged.get('override_reason'))
+        except PayrollReconcileDiff as exc:
+            ds.commit()
+            return failure(str(exc), exc.code, data=exc.summary)
+        except Exception:
+            ds.rollback()
+            raise
+        ds.commit()
+        return success(dict(result), '对账完成')
+    except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
+        return failure_from_exception(exc, 'PAYROLL_RESULT_RECONCILE_FAILED')

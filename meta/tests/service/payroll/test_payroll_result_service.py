@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 服务测试在内存库建最小表（复用 v548 批次/明细 DDL）并直接翻批次状态构造门禁场景。
-"""薪资结果导入服务（B6 / P1-T2）：首导 / 幂等替换 / 汇总校验 / 币种与行校验 / 状态门禁。
+"""薪资结果承接服务（B6 / P1-T2 导入 + T3 对账）。
 
-依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.6
+依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.2 / §3.6
   · 首导落库：status=IMPORTED，汇总三列 = 明细聚合，员工数去重统计
   · 幂等：(tenant_id, source_system, source_batch_no) 重导全量替换明细，批次 id 不变
   · 校验失败零写入：TOTAL_MISMATCH / MULTI_CURRENCY / INVALID_LINE（带行号）
   · 状态门禁：PUBLISHED → IMMUTABLE；REVOKED → INVALID_STATE
+  · 对账：结果明细 vs B1 导出基线（payroll_item → source_item_code 映射），
+    strict 差异先落摘要再抛 PayrollReconcileDiff；warn 需 override_reason 放行
 """
 
 import sqlite3
@@ -40,12 +42,40 @@ CURRENCY_DDL = """CREATE TABLE currencies (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )"""
 
+# B1 导出批次（对账基线）最小表：只保留对账读取的列
+PAYROLL_INPUT_DDL = """CREATE TABLE attendance_payroll_inputs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
+PAYROLL_INPUT_LINE_DDL = """CREATE TABLE attendance_payroll_input_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    item_code VARCHAR(64) NOT NULL,
+    quantity DECIMAL(18, 4),
+    amount DECIMAL(18, 2),
+    org_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
+# 工资项映射（对账白名单唯一真源：source_item_code 非空）
+PAYROLL_ITEM_DDL = """CREATE TABLE payroll_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    source_item_code VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
 
 @pytest.fixture
 def conn():
     connection = sqlite3.connect(':memory:')
     connection.row_factory = sqlite3.Row
-    for sql in (PERIOD_DDL, EMPLOYEE_DDL, CURRENCY_DDL,
+    for sql in (PERIOD_DDL, EMPLOYEE_DDL, CURRENCY_DDL, PAYROLL_INPUT_DDL,
+                PAYROLL_INPUT_LINE_DDL, PAYROLL_ITEM_DDL,
                 v548.TABLE_BATCH_SQL, v548.TABLE_LINE_SQL):
         connection.execute(sql)
     for sql in v548.INDEX_BATCH_SQLS + v548.INDEX_LINE_SQLS:
@@ -62,6 +92,23 @@ def conn():
         "(2, 'E002', '李四', 1)")
     connection.execute(
         "INSERT INTO currencies (id, code, name, tenant_id) VALUES (1, 'CNY', '人民币', 1)")
+    # 对账基线：B1 已导出批次 #1 + 两名员工的应发/扣款明细
+    connection.execute(
+        "INSERT INTO attendance_payroll_inputs (id, code, status, tenant_id) "
+        "VALUES (1, 'API-202612-001', 'EXPORTED', 1)")
+    for employee_id, item_code, amount in (
+            (1, 'ATT_BASE_SALARY', 8000), (2, 'ATT_BASE_SALARY', 5000),
+            (1, 'ATT_SOCIAL_INSURANCE', 1200), (2, 'ATT_SOCIAL_INSURANCE', 800)):
+        connection.execute(
+            "INSERT INTO attendance_payroll_input_lines (batch_id, employee_id, "
+            "item_code, quantity, amount, tenant_id) VALUES (1, ?, ?, NULL, ?, 1)",
+            (employee_id, item_code, amount))
+    for code, source_item_code in (
+            ('BASE_SALARY', 'ATT_BASE_SALARY'),
+            ('SOCIAL_INSURANCE', 'ATT_SOCIAL_INSURANCE')):
+        connection.execute(
+            "INSERT INTO payroll_items (code, source_item_code, tenant_id) "
+            "VALUES (?, ?, 1)", (code, source_item_code))
     try:
         yield connection
     finally:
@@ -74,6 +121,7 @@ def _payload():
         'payroll_period_id': 1,
         'source_system': 'SAP_HCM',
         'source_batch_no': 'B-001',
+        'attendance_payroll_input_id': 1,
         'currency_id': 1,
         'total': {'employee_count': 2, 'gross': 13000.0,
                   'deduction': 2000.0, 'net': 11000.0},
@@ -299,3 +347,163 @@ def test_已对账批次重导回到已导入(conn):
     batch = _batch(conn)
     assert batch['status'] == 'IMPORTED'
     assert batch['reconcile_summary_json'] is None
+
+
+# ----------------------------------------------------------------------
+# 对账（T3）：结果明细 vs B1 导出基线
+# ----------------------------------------------------------------------
+def _mismatch_payload():
+    """E001 社保个人部分与基线不同（1200 → 1100），总额同步下调。"""
+    payload = _payload()
+    payload['lines'][2]['amount'] = 1100
+    payload['total'] = {'employee_count': 2, 'gross': 13000.0,
+                        'deduction': 1900.0, 'net': 11100.0}
+    return payload
+
+
+def test_对账零差异通过并落摘要(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+
+    result = svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    assert result['status'] == svc.STATUS_RECONCILED
+    assert result['baseline_missing'] is False
+    assert result['summary']['blocking_total'] == 0
+    # 单位成本 / 出勤天数不在 payroll_items 白名单 → 计 extra，不阻断
+    assert result['summary']['counts']['extra'] == 2
+    assert result['summary']['checked_keys'] == 4
+
+    batch = _batch(conn)
+    assert batch['status'] == 'RECONCILED'
+    assert batch['reconcile_summary_json']
+    assert batch['override_reason'] is None
+
+
+def test_对账金额不符严格模式阻断且状态不变(conn):
+    imported = svc.import_payroll_result(conn, 1, _mismatch_payload())
+
+    with pytest.raises(svc.PayrollReconcileDiff) as excinfo:
+        svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    assert excinfo.value.code == svc.CODE_RECONCILE_DIFF
+    assert excinfo.value.summary['counts']['amount_mismatch'] == 1
+    assert excinfo.value.summary['blocking_total'] == 1
+
+    batch = _batch(conn)
+    assert batch['status'] == 'IMPORTED'  # 状态不变，仅落摘要
+    assert '"amount_mismatch": 1' in batch['reconcile_summary_json']
+
+
+def test_对账缺行计入missing(conn):
+    payload = _payload()
+    payload['lines'] = [line for line in payload['lines']
+                        if not (line['employee_no'] == 'E002'
+                                and line['item_code'] == 'SOCIAL_INSURANCE')]
+    payload['total'] = {'employee_count': 2, 'gross': 13000.0,
+                        'deduction': 1200.0, 'net': 11800.0}
+    imported = svc.import_payroll_result(conn, 1, payload)
+
+    with pytest.raises(svc.PayrollReconcileDiff) as excinfo:
+        svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    summary = excinfo.value.summary
+    assert summary['counts']['missing'] == 1
+    assert summary['counts']['amount_mismatch'] == 0
+    assert summary['samples']['missing'][0]['item_code'] == 'ATT_SOCIAL_INSURANCE'
+    assert _batch(conn)['status'] == 'IMPORTED'
+
+
+def test_warn模式必须提供放行原因(conn):
+    imported = svc.import_payroll_result(conn, 1, _mismatch_payload())
+
+    with pytest.raises(ValueError, match=svc.CODE_INVALID_PAYLOAD):
+        svc.reconcile_payroll_result(conn, 1, imported['id'],
+                                     mode=svc.RECONCILE_WARN)
+
+    assert _batch(conn)['status'] == 'IMPORTED'
+
+    result = svc.reconcile_payroll_result(
+        conn, 1, imported['id'], mode=svc.RECONCILE_WARN,
+        override_reason='薪资系统已确认该差异')
+
+    assert result['status'] == svc.STATUS_RECONCILED
+    assert result['summary']['blocking_total'] == 1
+    batch = _batch(conn)
+    assert batch['status'] == 'RECONCILED'
+    assert batch['override_reason'] == '薪资系统已确认该差异'
+    assert batch['reconcile_summary_json']
+
+
+def test_无基线严格模式拒绝对账(conn):
+    payload = _payload()
+    payload.pop('attendance_payroll_input_id')
+    imported = svc.import_payroll_result(conn, 1, payload)
+
+    with pytest.raises(ValueError, match=svc.CODE_BASELINE_MISSING):
+        svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    assert _batch(conn)['status'] == 'IMPORTED'
+
+
+def test_无基线warn带原因放行(conn):
+    payload = _payload()
+    payload.pop('attendance_payroll_input_id')
+    imported = svc.import_payroll_result(conn, 1, payload)
+
+    result = svc.reconcile_payroll_result(
+        conn, 1, imported['id'], mode=svc.RECONCILE_WARN,
+        override_reason='基线批次尚未导出')
+
+    assert result['status'] == svc.STATUS_RECONCILED
+    assert result['baseline_missing'] is True
+    assert result['summary']['baseline_missing'] is True
+    batch = _batch(conn)
+    assert batch['status'] == 'RECONCILED'
+    assert batch['override_reason'] == '基线批次尚未导出'
+
+
+def test_重复对账幂等(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    first = svc.reconcile_payroll_result(conn, 1, imported['id'])
+    second = svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    assert second['idempotent'] is True
+    assert second['status'] == svc.STATUS_RECONCILED
+    assert second['summary'] == first['summary']
+    assert _count(conn, 'payroll_result_batches') == 1
+
+
+def test_已发布批次拒绝对账(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    conn.execute("UPDATE payroll_result_batches SET status = 'PUBLISHED' "
+                 "WHERE id = ?", (imported['id'],))
+
+    with pytest.raises(ValueError, match=svc.CODE_INVALID_STATE):
+        svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    assert _batch(conn)['status'] == 'PUBLISHED'
+
+
+def test_对账数量口径差异计入quantity_mismatch(conn):
+    # 加班小时为纯数量项（基线 amount 为空）：按数量比对
+    conn.execute("INSERT INTO payroll_items (code, source_item_code, tenant_id) "
+                 "VALUES ('OVERTIME_HOURS', 'ATT_OVERTIME_HOURS', 1)")
+    conn.execute("INSERT INTO attendance_payroll_input_lines (batch_id, "
+                 "employee_id, item_code, quantity, amount, tenant_id) "
+                 "VALUES (1, 1, 'ATT_OVERTIME_HOURS', 10, NULL, 1)")
+
+    payload = _payload()
+    payload['lines'].append({
+        'employee_id': 1, 'employee_no': 'E001', 'item_code': 'OVERTIME_HOURS',
+        'item_name': '加班小时', 'category': 'STATISTIC', 'quantity': 12,
+        'unit': 'HOUR', 'amount': 12, 'currency': 'CNY', 'source_line_no': 7,
+    })
+    imported = svc.import_payroll_result(conn, 1, payload)
+
+    with pytest.raises(svc.PayrollReconcileDiff) as excinfo:
+        svc.reconcile_payroll_result(conn, 1, imported['id'])
+
+    summary = excinfo.value.summary
+    assert summary['counts']['quantity_mismatch'] == 1
+    assert summary['counts']['missing'] == 0
+    assert summary['samples']['mismatch'][0]['field'] == 'quantity'

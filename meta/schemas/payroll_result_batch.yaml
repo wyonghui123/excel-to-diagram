@@ -7,9 +7,9 @@
 #   · 只承接外部结果，不做任何薪资计算；汇总三列只允许由明细聚合写入（服务层守）。
 #   · 幂等键 (tenant_id, source_system, source_batch_no)；同文件重传用 source_file_hash 快速判重。
 #   · 状态只经 transitions 迁移（state_action.apply_state）；import 是创建动作，
-#     落库即 IMPORTED（重导回到 IMPORTED），由 payroll_result_service 守不变量。
-#   · import 挂 handler（payroll_result_service）；reconcile / publish / revoke
-#     由 transitions 驱动，暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）。
+#     落库即 IMPORTED（RECONCILED 重导经 reimport 回退），由 payroll_result_service 守不变量。
+#   · import（入参校验 + 幂等替换 + 汇总聚合）与 reconcile（基线逐项比对）挂服务 handler；
+#     publish / revoke 由 transitions 驱动，暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）。
 # ============================================
 
 id: payroll_result_batch
@@ -594,6 +594,11 @@ relations:
 # 状态迁移：目标状态只来自本声明（单一事实源），服务侧走 state_action.apply_state。
 # IMPORTED 为创建初始态（导入落库即 IMPORTED，属"创建态"而非迁移）。
 transitions:
+  # 重导回初始态：规格 §3.1 幂等替换要求数据变更后重新对账（仅从 RECONCILED 回退）
+  - action: reimport
+    from: [RECONCILED]
+    to: IMPORTED
+    permission: payroll_result_batch:import
   - action: reconcile
     from: [IMPORTED]
     to: RECONCILED
@@ -607,8 +612,8 @@ transitions:
     to: REVOKED
     permission: payroll_result_batch:revoke
 
-# 运行期动作：reconcile / publish / revoke 由 transitions 驱动，通用迁移执行器承接；
-# import 需要「入参校验 + 幂等替换明细 + 汇总聚合」的事务逻辑，挂服务 handler。
+# 运行期动作：publish / revoke 由 transitions 驱动，通用迁移执行器承接；
+# import（入参校验 + 幂等替换明细 + 汇总聚合）与 reconcile（基线逐项比对）挂服务 handler。
 action_runtime:
   - action_ref: payroll_result_batch.import
     handler: meta.services.payroll_result_service:import_payroll_result_handler
@@ -687,8 +692,9 @@ action_runtime:
         message:
           type: string
   - action_ref: payroll_result_batch.reconcile
-    description: 对账（IMPORTED → RECONCILED），差异摘要先写入 reconcile_summary_json
-    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
+    handler: meta.services.payroll_result_service:reconcile_payroll_result_handler
+    description: 对账（IMPORTED → RECONCILED）：与 B1 导出基线逐员工逐工资项比对，差异即阻断
+    reason: 需读取基线明细、按工资项映射比对并落差异摘要，通用迁移执行器无法表达
     permission: payroll_result_batch:reconcile
     governance: audit
     idempotent: true
@@ -699,6 +705,20 @@ action_runtime:
           type: integer
         payroll_result_batch_id:
           type: integer
+        mode:
+          type: string
+          enum: [strict, warn]
+        override_reason:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
   - action_ref: payroll_result_batch.publish
     description: 发布（RECONCILED → PUBLISHED），同事务生成员工工资条快照
     reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
