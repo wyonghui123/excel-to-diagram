@@ -1047,3 +1047,17 @@ ui_view_config:
 | 边界 | 整组字段全隐藏 ⇒ 省略该卡片（不出现 0 字段空卡）；部分隐藏 ⇒ 仅替换该 group 的 `fields` 数组，卡片头「N个字段」随之取可见数；空 `fields` 组（设计上无字段）保持原样 |
 | 验证 | 新增 `ObjectPage/__tests__/FieldGroupSection.conditions.spec.js` 6 passed（未声明全渲染 / dict 真假两态 / legacy 表达式 / 整组省略 / 未知形态 fail-open / formData 变化实时重算）；回归 `ObjectPage.fk-link` + `ObjectPage.association` 37 passed |
 | 未做 | 不在详情做条件只读/条件必填（无产品口径）；不碰自定义详情页（`EngineeringChangeDetailPage` / `SignatureRequestDetailPage` 直读 `field_labels`，其字段集合不来自 `fieldGroups`） |
+
+#### 13.10.9 实施记录：B3 命名视图接线（2026-12-13）
+
+`useListViewPresets` 原本只是纯模块（无任何调用方），本批把它接到通用列表页工具栏：工具栏新增「视图」入口（保存当前快照 / 点选应用 / 删除），快照内容 = 列可见集 + 列序 + 列宽 + 分页 + 筛选 + 排序。
+
+| 项 | 内容 |
+|---|---|
+| 落点 | ① `useListViewPresets.js` 新增 `useViewPresetActions(options)`（把「页面状态 ↔ 快照」的读写抽成注入式函数，依赖全由页面传入）；② `useMetaListPage.js` 内部创建 `useListViewPresets({objectType})` 并导出 `viewPresetNames / saveViewPreset / applyViewPreset / deleteViewPreset`；③ `MetaListToolbar.vue` 在列设置 popover 之后新增「视图」popover；④ `MetaListPage.vue` 透传 `:view-preset-names` 与三个事件 |
+| 应用语义 | 列相关字段仍走 `listPreferences.patch(...)`（唯一偏好通道，不另建）；`pageSize` 经 `resolvePageSize` 夹取到当前 `pageSizes` 后同时写 `pagination.pageSize`；`pagination.current = 1`；筛选回填 `filterValues` / `headerFilterValues`；排序回填 `sortInfo`（无排序为 `{prop:null, order:null}`）；`props.options.autoLoad !== false` 才调 `loadList()` |
+| 零回归 | 「视图」入口整体 `v-if="isPreferencesEnabled"`，偏好被禁用时 DOM 与从前一致；未保存过任何视图时 popover 只显示空态文案，不产生读取/请求；既有列设置、筛选、排序、分页通道代码未改动，命名视图只是调用方；`meta-ui:list-views:<objectType>` 与既有 `meta-ui:list:<objectType>:<version>` 键分离，互不覆盖 |
+| 降级 | 未启用偏好 / 视图名不存在 ⇒ 保存与应用返回 `false` 且零副作用（`patch` 与 `loadList` 均不触发）；存储不可用（隐私模式、配额）⇒ 沿用 `useListViewPresets` 的「按无预设处理」，不抛错；视图名 `trim` 后最长 40 字，空名不落盘 |
+| 边界 | 快照里的排序只接受 `{prop, order:'asc'\|'desc'}`，其余形态归一为 `null`（避免回填出非法排序）；同一视图名重复保存＝覆盖（含 `updatedAt`） |
+| 验证 | `vitest viewPresets.spec.js` 14 passed（store 原 9 例 + `useViewPresetActions` 新增 5 例：保存快照进清单 / 应用 patch+分页复位+筛选排序回填+重载 / 未启用或视图不存在零副作用 / `autoLoad=false` 不请求 / 删除同步）；回归 `src/components/business/MetaListPage` + `filterService.spec.js` 共 8 文件 164 passed |
+| 未做 | 不做视图重命名、不做「设为默认视图」、不做跨设备同步（纯 localStorage，与既有偏好同口径）；不把视图写进 URL query（避免与筛选/分页 URL 同步冲突） |

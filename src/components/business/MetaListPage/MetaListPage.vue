@@ -47,6 +47,10 @@
         :enable-inline-edit="enableInlineEdit"
         :disable-inline-edit="disableInlineEdit"
         :hidden-filter-fields="hiddenFilterFields"
+        :view-preset-names="viewPresetNames"
+        @save-view-preset="saveViewPreset"
+        @apply-view-preset="applyViewPreset"
+        @delete-view-preset="deleteViewPreset"
         v-model:advanced-filter-visible="advancedFilterVisible"
       />
       <MetaListAdvancedFilter
@@ -589,7 +593,11 @@ const {
   handleDetailSaved,
   handleDetailDelete,
   openDeleteConfirm,
-  executeDelete
+  executeDelete,
+  viewPresetNames,
+  saveViewPreset,
+  applyViewPreset,
+  deleteViewPreset
 } = useMetaListPage(props, emit, { useListActionStore })
 
 // [13.10 B4 2026-12-13] 动态筛选项：仅声明了 options_source 的字段在展开时拉取，

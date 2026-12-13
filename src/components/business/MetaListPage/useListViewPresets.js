@@ -18,7 +18,7 @@
  * 不抛错、不影响页面。
  */
 import { ref } from 'vue'
-import { normalizePreferences } from '@/composables/useListPreferences'
+import { normalizePreferences, resolvePageSize } from '@/composables/useListPreferences'
 
 export const VIEW_PRESETS_VERSION = 1
 export const VIEW_PRESETS_PREFIX = 'meta-ui:list-views'
@@ -164,5 +164,87 @@ export function useListViewPresets(options = {}) {
       if (ok) refresh()
       return ok
     }
+  }
+}
+
+/**
+ * 页面级接线：把「当前列设置 + 分页 + 筛选 + 排序」与命名视图互转。
+ * 依赖全部由调用方注入，便于单测；页面侧只管把 ref 传进来。
+ * 应用视图时列设置仍走 listPreferences.patch（唯一偏好通道）。
+ *
+ * @param {{
+ *   presets: ReturnType<typeof useListViewPresets>,
+ *   isEnabled: {value: boolean},
+ *   preferences: {prefs: {value: object}, patch: Function},
+ *   pagination: {current: number, pageSize: number},
+ *   paginationConfig: {value: object},
+ *   filterValues: {value: object},
+ *   headerFilterValues: {value: object},
+ *   sortInfo: {value: object},
+ *   loadList: Function,
+ *   autoLoad: () => boolean
+ * }} options
+ */
+export function useViewPresetActions(options) {
+  const {
+    presets, isEnabled, preferences, pagination, paginationConfig,
+    filterValues, headerFilterValues, sortInfo, loadList, autoLoad
+  } = options
+
+  function captureViewSnapshot() {
+    const prefs = preferences.prefs?.value || {}
+    return {
+      columnOrder: [...(prefs.columnOrder || [])],
+      hidden: [...(prefs.hidden || [])],
+      width: { ...(prefs.width || {}) },
+      pageSize: pagination.pageSize,
+      filters: {
+        panel: { ...(filterValues.value || {}) },
+        header: { ...(headerFilterValues.value || {}) }
+      },
+      sort: sortInfo.value?.prop && sortInfo.value?.order
+        ? { prop: sortInfo.value.prop, order: sortInfo.value.order }
+        : null
+    }
+  }
+
+  function saveViewPreset(name) {
+    if (!isEnabled.value) return false
+    return presets.save(name, captureViewSnapshot())
+  }
+
+  function applyViewPreset(name) {
+    if (!isEnabled.value) return false
+    const preset = presets.store.get(name)
+    if (!preset) return false
+    preferences.patch({
+      columnOrder: preset.columnOrder,
+      hidden: preset.hidden,
+      width: preset.width,
+      pageSize: preset.pageSize,
+      filters: preset.filters
+    })
+    pagination.pageSize = resolvePageSize(
+      preset.pageSize,
+      paginationConfig.value?.pageSizes,
+      pagination.pageSize
+    )
+    pagination.current = 1
+    filterValues.value = { ...(preset.filters?.panel || {}) }
+    headerFilterValues.value = { ...(preset.filters?.header || {}) }
+    sortInfo.value = preset.sort || { prop: null, order: null }
+    if (autoLoad()) loadList()
+    return true
+  }
+
+  function deleteViewPreset(name) {
+    return presets.remove(name)
+  }
+
+  return {
+    viewPresetNames: presets.names,
+    saveViewPreset,
+    applyViewPreset,
+    deleteViewPreset
   }
 }

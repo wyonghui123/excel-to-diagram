@@ -135,7 +135,62 @@
           </div>
         </div>
       </el-popover>
-      <!-- Inline Edit 模式切换按钮 -->
+      <!-- [13.10 B3 2026-12-13] 命名视图：整存整取当前列设置 + 分页 + 筛选 + 排序 -->
+      <el-popover
+        v-if="isPreferencesEnabled"
+        trigger="click"
+        placement="bottom-end"
+        :width="280"
+        popper-class="list-view-presets-popper"
+      >
+        <template #reference>
+          <el-button type="default" size="small" data-test="view-presets-trigger">
+            <el-icon><Star /></el-icon>
+            视图
+          </el-button>
+        </template>
+        <div class="view-presets">
+          <div class="view-presets__header">
+            <span>命名视图</span>
+            <span v-if="viewPresetNames.length" class="view-presets__count">{{ viewPresetNames.length }}</span>
+          </div>
+          <div class="view-presets__save">
+            <el-input
+              v-model="newViewPresetName"
+              size="small"
+              maxlength="40"
+              placeholder="保存当前视图为…"
+              @keyup.enter="confirmSaveViewPreset"
+            />
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="!newViewPresetName.trim()"
+              @click="confirmSaveViewPreset"
+            >
+              保存
+            </el-button>
+          </div>
+          <div v-if="!viewPresetNames.length" class="view-presets__empty">暂无已保存视图</div>
+          <div v-else class="view-presets__list">
+            <div v-for="name in viewPresetNames" :key="name" class="view-presets__item">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                class="view-presets__name"
+                :title="`应用视图：${name}`"
+                @click="confirmApplyViewPreset(name)"
+              >
+                {{ name }}
+              </el-button>
+              <el-button link type="danger" size="small" @click="confirmDeleteViewPreset(name)">
+                删除
+              </el-button>
+            </div>
+          </div>
+        </div>
+      </el-popover>
       <el-button
         v-if="inlineEditConfig?.enabled && !inlineEditMode && !isExternallyControlled"
         type="default"
@@ -170,8 +225,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { ArrowDown, ArrowUp, Edit, Setting } from '@element-plus/icons-vue'
+import { computed, ref } from 'vue'
+import { ArrowDown, ArrowUp, Edit, Setting, Star } from '@element-plus/icons-vue'
 import AssociationNavigationMenu from './AssociationNavigationMenu.vue'
 
 defineOptions({ name: 'MetaListToolbar' })
@@ -211,9 +266,34 @@ const props = defineProps({
   disableInlineEdit: Function,
   hiddenFilterFields: Array,
   advancedFilterVisible: Boolean,
+  viewPresetNames: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['update:keyword', 'update:advancedFilterVisible'])
+const emit = defineEmits([
+  'update:keyword',
+  'update:advancedFilterVisible',
+  'save-view-preset',
+  'apply-view-preset',
+  'delete-view-preset',
+])
+
+// [13.10 B3 2026-12-13] 命名视图的输入框只是本地草稿，保存后清空
+const newViewPresetName = ref('')
+
+function confirmSaveViewPreset() {
+  const name = newViewPresetName.value.trim()
+  if (!name) return
+  emit('save-view-preset', name)
+  newViewPresetName.value = ''
+}
+
+function confirmApplyViewPreset(name) {
+  emit('apply-view-preset', name)
+}
+
+function confirmDeleteViewPreset(name) {
+  emit('delete-view-preset', name)
+}
 
 // 父组件持有 keyword / advancedFilterVisible 的 ref，子组件通过 v-model 回写，保证状态单一来源。
 const keywordModel = computed({
@@ -393,5 +473,54 @@ const advancedFilterModel = computed({
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+}
+
+/* [13.10 B3 2026-12-13] 命名视图 popover */
+.view-presets__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--color-text-secondary, #606266);
+}
+
+.view-presets__count {
+  font-size: 12px;
+  color: var(--color-text-placeholder, #a8abb2);
+}
+
+.view-presets__save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.view-presets__empty {
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--color-text-placeholder, #a8abb2);
+}
+
+.view-presets__list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.view-presets__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.view-presets__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  justify-content: flex-start;
 }
 </style>

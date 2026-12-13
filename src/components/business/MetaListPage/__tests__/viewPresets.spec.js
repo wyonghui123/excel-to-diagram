@@ -4,14 +4,16 @@
  * 覆盖：键格式 / 存取往返与清洗 / 列表排序 / 删除 / 版本不匹配丢弃 /
  *       非法 JSON 降级 / 空 objectType 不落盘。
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { ref } from 'vue'
 import {
   VIEW_PRESETS_VERSION,
   buildViewPresetsKey,
   normalizeSort,
   normalizeViewPreset,
   createViewPresetStore,
-  useListViewPresets
+  useListViewPresets,
+  useViewPresetActions
 } from '@/components/business/MetaListPage/useListViewPresets'
 
 function createMemoryStorage(initial = {}) {
@@ -125,5 +127,113 @@ describe('useListViewPresets', () => {
     expect(presets.names.value.sort()).toEqual(['A', 'B'])
     expect(presets.remove('A')).toBe(true)
     expect(presets.names.value).toEqual(['B'])
+  })
+})
+
+describe('useViewPresetActions（页面级接线）', () => {
+  let storage
+  let presets
+
+  beforeEach(() => {
+    storage = createMemoryStorage()
+    presets = useListViewPresets({ objectType: OBJECT_TYPE, storage })
+  })
+
+  function setup({ enabled = true, autoLoad = true } = {}) {
+    const preferences = {
+      prefs: ref({ columnOrder: ['name'], hidden: ['code'], width: { name: 200 } }),
+      patch: vi.fn()
+    }
+    const pagination = { current: 3, pageSize: 20 }
+    const paginationConfig = ref({ pageSizes: [10, 20, 50] })
+    const filterValues = ref({ status: 'active' })
+    const headerFilterValues = ref({ name: 'x' })
+    const sortInfo = ref({ prop: 'created_at', order: 'desc' })
+    const loadList = vi.fn()
+    const actions = useViewPresetActions({
+      presets,
+      isEnabled: ref(enabled),
+      preferences,
+      pagination,
+      paginationConfig,
+      filterValues,
+      headerFilterValues,
+      sortInfo,
+      loadList,
+      autoLoad: () => autoLoad
+    })
+    return { ...actions, preferences, pagination, filterValues, headerFilterValues, sortInfo, loadList }
+  }
+
+  it('保存：快照覆盖列设置/分页/筛选/排序，并进入响应式清单', () => {
+    const ctx = setup()
+    expect(ctx.saveViewPreset('我的视图')).toBe(true)
+    const stored = presets.store.get('我的视图')
+    expect(stored).toMatchObject({
+      columnOrder: ['name'],
+      hidden: ['code'],
+      width: { name: 200 },
+      pageSize: 20,
+      sort: { prop: 'created_at', order: 'desc' }
+    })
+    expect(stored.filters.panel).toEqual({ status: 'active' })
+    expect(stored.filters.header).toEqual({ name: 'x' })
+    expect(ctx.viewPresetNames.value).toContain('我的视图')
+  })
+
+  it('应用：列设置走 patch，分页复位，筛选/排序回填并重载', () => {
+    const ctx = setup()
+    ctx.saveViewPreset('A')
+    ctx.preferences.prefs.value = { columnOrder: [], hidden: [], width: {} }
+    ctx.pagination.current = 9
+    ctx.pagination.pageSize = 50
+    ctx.filterValues.value = {}
+    ctx.headerFilterValues.value = {}
+    ctx.sortInfo.value = { prop: null, order: null }
+    ctx.loadList.mockClear()
+    ctx.preferences.patch.mockClear()
+
+    expect(ctx.applyViewPreset('A')).toBe(true)
+    expect(ctx.preferences.patch).toHaveBeenCalledWith({
+      columnOrder: ['name'],
+      hidden: ['code'],
+      width: { name: 200 },
+      pageSize: 20,
+      filters: { panel: { status: 'active' }, header: { name: 'x' } }
+    })
+    expect(ctx.pagination.pageSize).toBe(20)
+    expect(ctx.pagination.current).toBe(1)
+    expect(ctx.filterValues.value).toEqual({ status: 'active' })
+    expect(ctx.headerFilterValues.value).toEqual({ name: 'x' })
+    expect(ctx.sortInfo.value).toEqual({ prop: 'created_at', order: 'desc' })
+    expect(ctx.loadList).toHaveBeenCalledTimes(1)
+  })
+
+  it('未启用偏好 / 视图不存在时保存与应用均返回 false 且无副作用', () => {
+    const disabled = setup({ enabled: false })
+    expect(disabled.saveViewPreset('A')).toBe(false)
+    expect(disabled.applyViewPreset('A')).toBe(false)
+    expect(disabled.preferences.patch).not.toHaveBeenCalled()
+    expect(disabled.loadList).not.toHaveBeenCalled()
+
+    const enabled = setup()
+    expect(enabled.applyViewPreset('不存在')).toBe(false)
+    expect(enabled.loadList).not.toHaveBeenCalled()
+  })
+
+  it('autoLoad=false 时应用视图不触发请求', () => {
+    const ctx = setup({ autoLoad: false })
+    ctx.saveViewPreset('A')
+    expect(ctx.applyViewPreset('A')).toBe(true)
+    expect(ctx.loadList).not.toHaveBeenCalled()
+  })
+
+  it('删除：存储移除且清单同步', () => {
+    const ctx = setup()
+    ctx.saveViewPreset('A')
+    ctx.saveViewPreset('B')
+    expect(ctx.deleteViewPreset('A')).toBe(true)
+    expect(presets.store.get('A')).toBeNull()
+    expect(ctx.viewPresetNames.value).toEqual(['B'])
   })
 })

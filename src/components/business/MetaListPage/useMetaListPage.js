@@ -10,6 +10,7 @@ import { metaService } from '@/services/meta/metaService'
 import { getIconComponent, getActionIcon } from './metaListIcons'
 import { useMetaListInteractions } from './useMetaListInteractions'
 import { useMetaListColumns } from './useMetaListColumns'
+import { useListViewPresets, useViewPresetActions } from './useListViewPresets'
 
 /**
  * [T14 拆分] MetaListPage 页面级状态机（组合式函数）。
@@ -437,6 +438,28 @@ function resetColumnPreferences() {
   listPreferences.patch({ columnOrder: [], hidden: [], width: {} })
 }
 
+/* [13.10 B3 2026-12-13] 命名视图：快照 = 列设置 + 分页 + 筛选 + 排序，整存整取。
+ * 存储走 useListViewPresets（meta-ui:list-views:<objectType>），
+ * 应用时仍走 listPreferences.patch 这唯一偏好通道，不另建列设置写入口。 */
+const viewPresets = useListViewPresets({ objectType: props.objectType })
+const {
+  viewPresetNames,
+  saveViewPreset,
+  applyViewPreset,
+  deleteViewPreset
+} = useViewPresetActions({
+  presets: viewPresets,
+  isEnabled: isPreferencesEnabled,
+  preferences: listPreferences,
+  pagination,
+  paginationConfig,
+  filterValues,
+  headerFilterValues,
+  sortInfo,
+  loadList,
+  autoLoad: () => props.options.autoLoad !== false
+})
+
 const isExternallyControlled = computed(() => props.externalEditing !== null)
 
 const isPageMode = computed(() => props.displayMode === 'page')
@@ -754,6 +777,10 @@ return {
     toggleColumnHidden,
     moveColumn,
     resetColumnPreferences,
+    viewPresetNames,
+    saveViewPreset,
+    applyViewPreset,
+    deleteViewPreset,
     isExternallyControlled,
     isPageMode,
     isEmbeddedOrDialogMode,
