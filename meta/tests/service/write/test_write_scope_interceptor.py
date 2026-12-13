@@ -447,7 +447,7 @@ class TestBeforeActionIntegration:
         # admin 用户信息 (有 '*')
         admin_user = {'id': 1, 'permissions': ['*']}
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=True):
+        with patch('meta.core.user_context.is_admin', return_value=True):
             # admin 跳过 → before_action 不会调 _check_target
             with patch.object(interceptor, '_check_target') as mock_check:
                 # 模拟 before_action 内的 admin 跳过逻辑
@@ -465,7 +465,7 @@ class TestBeforeActionIntegration:
         interceptor = WriteScopeInterceptor()
         user_info = {'id': 1, 'permissions': ['*']}
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False):
+        with patch('meta.core.user_context.is_admin', return_value=False):
             with patch.object(interceptor, '_check_target') as mock_check:
                 # 模拟 before_action 逻辑
                 is_admin_flag = False  # mock 返回

@@ -173,7 +173,7 @@ class TestWriteScopePhase2Hook:
             interceptor, '_apply_effective_intents_write_check'
         ) as mock_hook, patch.object(
             interceptor, '_get_targets', return_value=[]
-        ), patch('meta.services.auth_middleware.is_admin', return_value=False):
+        ), patch('meta.core.user_context.is_admin', return_value=False):
             try:
                 interceptor.before_action(write_mock_context)
             except Exception:
@@ -191,7 +191,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check', return_value=True
-        ) as mock_hook, patch('meta.services.auth_middleware.is_admin', return_value=False):
+        ) as mock_hook, patch('meta.core.user_context.is_admin', return_value=False):
             interceptor.before_action(write_mock_context)
 
         mock_hook.assert_called_once()
@@ -210,7 +210,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check', return_value=True
-        ), patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        ), patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_check_target'
         ) as mock_legacy_check, patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -230,7 +230,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check', return_value=False
-        ), patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        ), patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_targets', return_value=[]
         ) as mock_targets, patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -252,7 +252,7 @@ class TestWriteScopePhase2Hook:
         with patch.object(
             interceptor, '_apply_effective_intents_write_check',
             side_effect=RuntimeError('adapter boom')
-        ), patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        ), patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_targets', return_value=[]
         ), patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -273,7 +273,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check'
-        ) as mock_hook, patch('meta.services.auth_middleware.is_admin', return_value=True):
+        ) as mock_hook, patch('meta.core.user_context.is_admin', return_value=True):
             interceptor.before_action(write_mock_context)
 
         mock_hook.assert_not_called()
@@ -291,7 +291,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check'
-        ) as mock_hook, patch('meta.services.auth_middleware.is_admin', return_value=False):
+        ) as mock_hook, patch('meta.core.user_context.is_admin', return_value=False):
             interceptor.before_action(write_mock_context)
 
         mock_hook.assert_not_called()
@@ -311,7 +311,7 @@ class TestWriteScopePhase2Hook:
 
         with patch.object(
             interceptor, '_apply_effective_intents_write_check'
-        ) as mock_hook, patch('meta.services.auth_middleware.is_admin', return_value=False):
+        ) as mock_hook, patch('meta.core.user_context.is_admin', return_value=False):
             interceptor.before_action(write_mock_context)
 
         mock_hook.assert_not_called()
@@ -327,7 +327,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -350,7 +350,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ):
             # 应抛 WriteScopeDenied
@@ -378,7 +378,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch.object(
             interceptor, '_check_target'
@@ -408,7 +408,7 @@ class TestWriteScopePhase2Hook:
         interceptor = self._make_interceptor()
 
         # mock adapter.check_record_allowed 验证 action_name 参数
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch(
             'meta.core.intent_scope_adapter.IntentScopeAdapter.check_record_allowed'
@@ -431,7 +431,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch(
             'meta.core.intent_scope_adapter.IntentScopeAdapter.check_record_allowed'
@@ -464,7 +464,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -499,7 +499,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ):
             with pytest.raises(WriteScopeDenied):
@@ -526,7 +526,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ), patch.object(
             interceptor, '_validate_fk_scope_policies'
@@ -557,7 +557,7 @@ class TestWriteScopePhase2Hook:
 
         interceptor = self._make_interceptor()
 
-        with patch('meta.services.auth_middleware.is_admin', return_value=False), patch.object(
+        with patch('meta.core.user_context.is_admin', return_value=False), patch.object(
             interceptor, '_get_db_path', return_value=write_hook_db
         ):
             with pytest.raises(WriteScopeDenied):

@@ -724,7 +724,7 @@ class DataPermissionInterceptor(Interceptor):
         if '*' in perms or 'admin' in perms:
             return True
         try:
-            from meta.services.auth_middleware import is_admin, get_current_user
+            from meta.core.user_context import is_admin, current_user as get_current_user
             user = get_current_user()
             if user and is_admin(user):
                 return True

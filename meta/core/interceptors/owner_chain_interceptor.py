@@ -108,7 +108,7 @@ class OwnerChainInterceptor(Interceptor):
 
         # 1. admin 直接放行 (无需 owner 检查)
         try:
-            from meta.services.auth_middleware import is_admin
+            from meta.core.user_context import is_admin
             from flask import g
             g_user = g.get('current_user') or {}
             if g_user and is_admin(g_user):

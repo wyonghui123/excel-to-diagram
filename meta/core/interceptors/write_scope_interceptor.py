@@ -409,7 +409,7 @@ class WriteScopeInterceptor(Interceptor):
 
     def before_action(self, context: 'ActionContext') -> None:
         from flask import g
-        from meta.services.auth_middleware import is_admin
+        from meta.core.user_context import is_admin
 
         # [FIX v1.2.20 2026-06-20] 支持 worker thread 路径
         # 1) 优先读 flask.g.current_user (BOFramework 主流程)

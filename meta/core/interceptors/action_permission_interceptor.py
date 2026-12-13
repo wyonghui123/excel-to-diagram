@@ -58,7 +58,7 @@ class ActionPermissionInterceptor(Interceptor):
         return context.action == 'crud_update'
 
     def before_action(self, context: 'ActionContext') -> None:
-        from meta.services.auth_middleware import is_admin
+        from meta.core.user_context import is_admin
 
         meta_obj = getattr(context, 'meta_object', None)
         if not meta_obj or not getattr(meta_obj, 'rules', None):

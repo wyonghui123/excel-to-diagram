@@ -111,7 +111,7 @@ class PermissionInterceptor(Interceptor):
         return context.action.startswith('crud_')
 
     def before_action(self, context: 'ActionContext') -> None:
-        from meta.services.auth_middleware import is_admin
+        from meta.core.user_context import is_admin
 
         # [FIX 2026-11-12] 无请求上下文时不能访问 flask.g：LocalProxy 会抛
         #   RuntimeError("Working outside of application context")，把直调 BO /

@@ -130,7 +130,7 @@ def inject_user_context(request_obj: Any = None) -> bool:
         from flask import request as flask_request
 
         from meta.core.bo_framework import bo_framework
-        from meta.services.auth_middleware import get_current_user
+        from meta.core.user_context import current_user as get_current_user
 
         current = get_current_user()
         if not current:
@@ -182,7 +182,7 @@ def consume_confirmation(params: Dict[str, Any], action_ref: str,
     if not required:
         return None
 
-    from meta.services.auth_middleware import get_current_user
+    from meta.core.user_context import current_user as get_current_user
     from meta.services.confirmation_token_service import (
         CODE_REQUIRED, CODE_UNAVAILABLE, ConfirmationError, consume,
     )
@@ -222,7 +222,7 @@ def release_confirmation(token: Optional[str]) -> None:
     if not token:
         return
     try:
-        from meta.services.auth_middleware import get_current_user
+        from meta.core.user_context import current_user as get_current_user
         from meta.services.confirmation_token_service import release
 
         user = get_current_user() or {}

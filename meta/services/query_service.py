@@ -1,6 +1,5 @@
 from typing import List, Dict, Any, Optional, Tuple
 import logging
-import threading
 
 from meta.core.query_builder import QueryBuilder
 from meta.core.models import MetaObject, registry, QueryOperator, FieldStorage
@@ -41,47 +40,16 @@ from meta.core.data_source_access import get_data_source as _get_data_source
 
 logger = logging.getLogger(__name__)
 
-# [FIX 2026-06-17] 线程局部 user (供 async export/import 后台线程使用)
-# flask.g 在子线程里不可访问, ImportExportService 在 _run_export 进入时设置本变量
-# [FIX v1.2.12 2026-06-17] 必须传完整 user dict (含 permissions), 否则 is_admin() 永远返回 False
-# 原因: is_admin(user) 检查 user['permissions'] 是否含 '*', 但 fallback 路径创建的 user dict
-# 只有 user_id 和 username, 没有 permissions, 导致 is_admin() 永远返回 False
-# 后果: admin 用户导出空 Excel (因为 data_permissions 过滤过窄)
-_thread_local = threading.local()
-
-
-def set_thread_user_id(user_id):
-    """[FIX 2026-06-17] 在当前线程设置 user_id (供 _apply_data_permission fallback 使用)
-
-    [DEPRECATED v1.2.12] 仅传 user_id 无法让 is_admin() 正确判断 admin 身份
-    新代码请用 set_thread_user(user_dict)
-    """
-    _thread_local.user_id = user_id
-    _thread_local.user = None
-
-
-def set_thread_user(user):
-    """[NEW v1.2.12 2026-06-17] 在当前线程设置完整 user dict (含 permissions)
-
-    关键: 必须传 permissions 字段, 这样 is_admin(user) 才能正确判断 admin 身份
-    """
-    _thread_local.user = user
-    _thread_local.user_id = user.get('user_id') if user else None
-
-
-def clear_thread_user_id():
-    """[FIX 2026-06-17] 清理当前线程的 user_id"""
-    _thread_local.user_id = None
-    _thread_local.user = None
-
-
-def _get_thread_user_id():
-    return getattr(_thread_local, 'user_id', None)
-
-
-def _get_thread_user():
-    """[NEW v1.2.12 2026-06-17] 获取线程局部完整 user dict"""
-    return getattr(_thread_local, 'user', None)
+# [P8-P9-1] 线程局部用户上下文下沉 meta.core.user_context（供 async export/import
+# 后台线程使用：flask.g 在子线程不可访问，进入时必须设置完整 user dict 含
+# permissions，否则 is_admin() 永远返回 False）。同名再导出，本模块调用点零改动。
+from meta.core.user_context import (
+    clear_thread_user_id,
+    set_thread_user,
+    set_thread_user_id,
+)
+from meta.core.user_context import thread_user as _get_thread_user
+from meta.core.user_context import thread_user_id as _get_thread_user_id
 
 
 def discover_analytics_fields(meta_obj: MetaObject) -> List[AnalyticsFieldInfo]:

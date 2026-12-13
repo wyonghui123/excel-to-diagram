@@ -44,7 +44,7 @@ class TestHeaderInjectionRemoved(unittest.TestCase):
 
         with patch('flask.request', mock_request), \
                 patch('flask.g', mock_g), \
-                patch('meta.services.auth_middleware.is_admin', return_value=False), \
+                patch('meta.core.user_context.is_admin', return_value=False), \
                 patch('meta.core.permission_audit.log_permission_decision'):
             from meta.core.interceptors.permission_interceptor import (
                 PermissionInterceptor, PermissionDenied,

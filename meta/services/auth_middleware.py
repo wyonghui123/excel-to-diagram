@@ -9,6 +9,9 @@ from meta.api._response_contract import error_response
 from meta.services.token_service import TokenService
 from meta.services.token_blacklist_service import token_blacklist_service
 from meta.core.permission_gate import evaluate_code, evaluate
+# [P8-P9-1] 用户上下文原语下沉 meta.core.user_context；同名再导出，外部 import 点不变。
+from meta.core.user_context import current_user as get_current_user  # noqa: F401
+from meta.core.user_context import is_admin  # noqa: F401
 
 
 SELF_SERVICE_WHITELIST = {
@@ -166,10 +169,6 @@ def require_permission_unified(resource_type: str, action_code: str):
     return decorator
 
 
-def get_current_user():
-    return getattr(g, 'current_user', None)
-
-
 def check_generic_read_permission(object_type: str):
     """[P3 2026-11-10] 通用 BO 读接口（generic_api_mode=read_only）的对象级权限检查。
 
@@ -198,32 +197,5 @@ def check_generic_read_permission(object_type: str):
     return None if decision.allowed else decision
 
 
-def is_admin(user_info=None):
-    """
-    检查用户是否为超级管理员 (V1 简化: 只查通配)
-
-    【V1 设计】spec-auth-object-category-v2-2026-06-10.md FR-V1-003
-    - 移除 is_super_admin 检查
-    - 简化: 拥有 '*' 通配权限即视为 admin
-    - 细粒度 admin 通过 AuthCapability.check() 检查 (V2c 引入)
-
-    Args:
-        user_info: 可选的用户信息 dict; 为 None 时从 g.current_user 取
-
-    Returns:
-        bool: True 表示该用户拥有 '*' 通配权限
-    """
-    # [V1 修复 2026-06-10] 改用 is None 判断, 避免空 dict {} 被当作"未传参"
-    if user_info is None:
-        try:
-            info = get_current_user()
-        except RuntimeError:
-            # 在 Flask app context 之外调用 (例如纯单元测试) 视为未登录
-            info = None
-    else:
-        info = user_info
-    if not info:
-        return False
-    # [FR-005] 通配判定收敛到 PermissionGate
-    from meta.core.permission_gate import is_admin_user
-    return is_admin_user(info)
+# [P8-P9-1] `is_admin` 已下沉 meta.core.user_context（V1 口径：拥有 '*' 通配即管理员），
+# 本模块仅作同名再导出，见文件顶部导入。

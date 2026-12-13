@@ -1218,7 +1218,7 @@ class ActionExecutor:
         if not user_info:
             # import 子线程: flask.g 不可用, 用 query_service thread-local
             try:
-                from meta.services.query_service import _get_thread_user
+                from meta.core.user_context import thread_user as _get_thread_user
                 user_info = _get_thread_user()
             except Exception:
                 user_info = None
@@ -1234,7 +1234,7 @@ class ActionExecutor:
 
         # admin 跳过 (复用 is_admin)
         try:
-            from meta.services.auth_middleware import is_admin
+            from meta.core.user_context import is_admin
             if is_admin(user_info):
                 return None
         except Exception:
@@ -3381,7 +3381,7 @@ class ActionExecutor:
         try:
             from flask import g, request
             from meta.core.bo_framework import bo_framework as _bo
-            from meta.services.auth_middleware import get_current_user
+            from meta.core.user_context import current_user as get_current_user
 
             current_user = (
                 get_current_user()

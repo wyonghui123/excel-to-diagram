@@ -278,3 +278,13 @@ def atomic(data_source): ...
 **建议执行顺序**：① 用户上下文下沉（-11）→ ② `business_object_names`（-2）→ ③ 确认令牌内核（-2，可延后）。执行时沿 `display_name` 路径：类/函数逐字迁入 + 同包再导出 + 同步测试 patch 目标 + 降基线。
 
 **豁免名单（52 行）与理由**：装配期 16 行 —— 端口化只是把 import 从 `core` 挪到 `api/wiring`，行数下降但能力依赖不变，且 core 启动契约变隐式；域校验 10 + 导入导出 5 —— 携带业务规则码与文案，搬入 L0 与「逐位不变」及「core 只依赖端口」双重冲突；查询内核 12 —— 4k 行搬迁换 12 行指标，风险与收益严重倒挂，若未来出现多方言 / 多域查询需求，应以独立 spec 整组迁移而非端口化；结构化日志 5 —— 仅 5 行收益，需同步 `bo_framework` 模块级单例与 4 个日志拦截器的导入期取类；杂项 5 —— 注册触发 / 常量再导出 / 动态 handler 查找，断边无净收益。
+
+### P9-1 实施记录（2026-12-13）
+
+- 新增 `meta/core/user_context.py`：`current_user()`（读 flask `g.current_user`，RuntimeError 由调用方兜底）、`is_admin(user_info=None)`（逐字迁移，含空 dict 判定与 `'*'` 通配）、线程局部五函数（`set_thread_user` / `set_thread_user_id` / `clear_thread_user_id` / `thread_user_id` / `thread_user`）。
+- `auth_middleware.get_current_user` / `is_admin` 改为同名再导出；`query_service` 的 `_thread_local` 与 5 个函数改为 core 再导出（`_get_thread_user` / `_get_thread_user_id` 以别名保持内部名），并清理已无用途的 `import threading`。
+- core 侧 11 处延迟 import 改指向 core：`action_kernel` 3 行、`action_executor` 3 行、5 个权限拦截器各 1 行。
+- 测试 patch 目标同步 21 处（`meta.services.auth_middleware.is_admin` → `meta.core.user_context.is_admin`）：`test_write_scope_phase2_hook.py` 18 + `test_write_scope_interceptor.py` 2 + `rls/tests/test_ai_agent_role.py` 1。
+- 基线 67 → **56**（-11）。
+- 验证：`compileall meta/core meta/services` 通过；定向 6 文件 **P=98 / F=5 / S=2**，5 红全为背景（3 条 `L3↔L4` fulfillment 边 + `view_meta` 未归层/未归类/无域归属）；`rls/tests/test_ai_agent_role.py` 8P/1F，失败用例 `test_x_agent_id_header_does_not_grant_ai_agent` 依赖 `has_request_context()`，因无请求上下文在 `permission_interceptor.py:124` 提前放行 —— patch 目标只改 `is_admin` 返回值（两侧均 False），与本批无关，属背景红。
+- **未做**：flask `g` 与 thread-local 双真源的语义合并 —— 合并会改变后台线程的 `is_admin` 判定，需单独验证 worker 路径，留作 P9-1b。
