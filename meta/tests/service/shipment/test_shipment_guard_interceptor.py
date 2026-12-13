@@ -46,9 +46,11 @@ def _install(monkeypatch, order_id=None, error=None, recompute_status='partial')
             self._record('stage', delivery_id)
             return {'id': delivery_id, 'status': 'staged'}
 
-        def ship_confirm(self, delivery_id, actual_ship_date=None):
+        def ship_confirm(self, delivery_id, actual_ship_date=None,
+                         ship_lines=None):
             self._record('ship_confirm', delivery_id,
-                         actual_ship_date=actual_ship_date)
+                         actual_ship_date=actual_ship_date,
+                         ship_lines=ship_lines)
             return {'id': delivery_id, 'status': 'shipped',
                     'order_id': order_id, 'line_ids': []}
 
@@ -156,7 +158,8 @@ def test_shipped_delegates_to_ship_confirm(monkeypatch):
                               params={'actual_ship_date': '2026-10-30 10:00:00'})
     ShipmentGuardInterceptor().before_action(context)
     assert calls == [('ship_confirm', (7,),
-                      {'actual_ship_date': '2026-10-30 10:00:00'})]
+                      {'actual_ship_date': '2026-10-30 10:00:00',
+                       'ship_lines': None})]
     assert context.extra['shipment_result']['order_id'] == 42
     assert context.extra['shipment_order_id'] == 42
 
