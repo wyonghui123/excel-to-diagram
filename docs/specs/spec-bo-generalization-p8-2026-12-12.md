@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）；§9.8 为三轮领域层审视登记，P12-1（`core/sql_paging` + 2 样板）/ P12-2（三条口径棘轮）已执行，P12-3 只读核验后判定不做；§9.9 为 12-12~12-13 通用化/下沉复盘登记；§10 为元数据/配置化研究（M1 只读核验 + M2/M3 已执行，M4 延后）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）；§9.8 为三轮领域层审视登记，P12-1（`core/sql_paging` + 2 样板）/ P12-2（三条口径棘轮）已执行，P12-3 只读核验后判定不做；§9.9 为 12-12~12-13 通用化/下沉复盘登记；§10 为元数据/配置化研究（M1 只读核验 + M2/M3 已执行，M4 判定不做）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -611,7 +611,7 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 
 - **M2（已执行）**：①`test_ssot_adoption_ratchet.py` 新增第三条棘轮 `test_service_transition_table_ratchet`（基线 `service_transition_table_files = 4` + 文件清单，新增第 5 份即红）；②`ui_view_config.schema.json` 的 `detail` 与 `detail.facets[]` 补 `customFetcher: string`（此前 `additionalProperties: true` 使其完全不受校验）。
 - **M3（已执行）**：新增 `meta/tests/declaration/test_service_transition_parity.py` 三例——`rebate_contract` 服务表 ≡ YAML `transitions:`（7 动作）；`rules` 为 `state_machine_loader` 真源且 ⊆ `transitions`（`expire` 仅声明在 `transitions`，属系统动作）；`task_group` 服务表 ≡ YAML（动作名去 `task_group_` 前缀）。未改生产代码。
-- **M4（延后）**：文案 / 错误码收口（`ErrorCode` 实测 10 文件在用，i18n 未成型）。
+- **M4（不执行，前提已证伪）**：文案 / 错误码无需收口——`meta/services` 内本地 `_MESSAGES` 表实测 **0 处**（代理所称 7 处不成立）；文案真源已是 `message_catalog.py`(238 行) + `message_registry.py`(285 行)，`error_codes.py` 为纯码表（前端生成 TS enum）且已有 `test_error_contract.py` 守卫；剩余 169 文件属域内 `raise ...('中文')` 具体报错，非重复副本，且是前端/告警可观察输出（批量改即改行为）。
 
 ### 10.5 不做清单
 
