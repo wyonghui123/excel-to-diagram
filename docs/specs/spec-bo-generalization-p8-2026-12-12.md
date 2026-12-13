@@ -288,3 +288,9 @@ def atomic(data_source): ...
 - 基线 67 → **56**（-11）。
 - 验证：`compileall meta/core meta/services` 通过；定向 6 文件 **P=98 / F=5 / S=2**，5 红全为背景（3 条 `L3↔L4` fulfillment 边 + `view_meta` 未归层/未归类/无域归属）；`rls/tests/test_ai_agent_role.py` 8P/1F，失败用例 `test_x_agent_id_header_does_not_grant_ai_agent` 依赖 `has_request_context()`，因无请求上下文在 `permission_interceptor.py:124` 提前放行 —— patch 目标只改 `is_admin` 返回值（两侧均 False），与本批无关，属背景红。
 - **未做**：flask `g` 与 thread-local 双真源的语义合并 —— 合并会改变后台线程的 `is_admin` 判定，需单独验证 worker 路径，留作 P9-1b。
+
+### P9-2 实施记录（2026-12-13）
+
+- 新增 `meta/core/business_object_names.py`（9 个常量逐字迁移）；`meta/services/business_object_names.py` 改为同名再导出，`layers` / `domains` / `prefix_registry` 登记不变；`core/asset_rule_codes.py` 与 `core/document_object_refs.py` 改 core 导入（后者 docstring 同步为「真源在 core」）。
+- 基线 56 → **54**（-2）。
+- 验证：`compileall` 通过；`test_layering_contract.py` **P=26 / F=5 / S=2**，5 红与 P9-1 同源（全为背景）。

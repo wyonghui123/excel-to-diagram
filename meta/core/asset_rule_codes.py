@@ -49,7 +49,7 @@ from meta.core.rule_keys import (
     sourcing_key,
     state_machine_key,
 )
-from meta.services.business_object_names import SHIPMENT
+from meta.core.business_object_names import SHIPMENT
 
 #: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
 FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
