@@ -1,0 +1,757 @@
+# ============================================
+# 薪资结果批次（payroll_result_batch）— HCM Phase B / P1
+# 依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §2.1 / §2.6
+# 定位: 外部薪资系统结果回传的批次头，承载 IMPORTED → RECONCILED → PUBLISHED → REVOKED 时序门禁。
+#
+# 口径:
+#   · 只承接外部结果，不做任何薪资计算；汇总三列只允许由明细聚合写入（服务层守）。
+#   · 幂等键 (tenant_id, source_system, source_batch_no)；同文件重传用 source_file_hash 快速判重。
+#   · 状态只经 transitions 迁移（state_action.apply_state），服务不裸写 status。
+#   · reconcile / publish / revoke 暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）；
+#     import 的 handler 随 T2 服务落码后再补 action_runtime，当前仅前端口令按钮（client-only）。
+# ============================================
+
+id: payroll_result_batch
+name: 薪资结果批次
+table_name: payroll_result_batches
+description: 外部薪资系统结果回传批次（对账、发布与撤销的状态机头）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 薪资结果批次
+  category: transactional
+  aliases:
+    - 薪资结果批次
+    - 薪资回传批次
+    - payroll result batch
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+# 组织范围：org_id 为直接归属（可空 = 全租户），写入校验由组织数据权限接管。
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+# 结果只读：写入统一走 import / reconcile / publish / revoke 动作，禁通用 CRUD 写。
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 批次编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 批次编码（租户内唯一，外部回传时由平台生成）
+    semantics:
+      meaning: 薪资结果批次编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 批次
+      fieldGroupPosition: 10
+
+  - id: payroll_period_id
+    name: 薪资周期
+    type: integer
+    db_column: payroll_period_id
+    required: true
+    description: 结果所属薪资周期
+    semantics:
+      meaning: 薪资周期引用
+      display:
+        type: association
+        target_type: payroll_period
+        display_field: period_code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_period
+        value_field: id
+        display_field: period_code
+        code_field: period_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{period_code}"
+        columns:
+          - field: period_code
+            label: 周期编码
+            width: 140
+          - field: period_start
+            label: 周期开始
+            width: 130
+          - field: status
+            label: 状态
+            width: 100
+    ui:
+      widget: select
+      relation: payroll_period
+      clearable: false
+      fieldGroup: 批次
+      fieldGroupPosition: 20
+
+  - id: source_system
+    name: 来源系统
+    type: string
+    db_column: source_system
+    required: true
+    max_length: 20
+    description: 外部薪资系统（复用 B1 payroll_target_system 枚举）
+    enum_values:
+      - value: GENERIC_CSV
+        label: 通用 CSV
+        color: default
+        is_initial: true
+      - value: SAP_HCM
+        label: SAP HCM
+        color: primary
+      - value: WORKDAY
+        label: Workday
+        color: info
+      - value: YONYOU
+        label: 用友
+        color: success
+      - value: KINGDEE
+        label: 金蝶
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_target_system
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 来源薪资系统
+      filterable: true
+      filter_type: enum
+      filter_label: 来源系统
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 批次
+      fieldGroupPosition: 30
+
+  - id: source_batch_no
+    name: 外部批次号
+    type: string
+    db_column: source_batch_no
+    required: true
+    max_length: 64
+    description: 外部系统批次号（与来源系统组合为幂等键）
+    semantics:
+      meaning: 外部薪资系统批次号
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 批次
+      fieldGroupPosition: 40
+
+  - id: attendance_payroll_input_id
+    name: 对账基线批次
+    type: integer
+    db_column: attendance_payroll_input_id
+    nullable: true
+    description: 关联的 B1 导出批次（对账基线；空 = 无法对账，只能 warn 模式发布）
+    semantics:
+      meaning: 考勤薪资输入批次引用
+      display:
+        type: association
+        target_type: attendance_payroll_input
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_payroll_input
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 批次编码
+            width: 160
+          - field: status
+            label: 状态
+            width: 100
+    ui:
+      widget: select
+      relation: attendance_payroll_input
+      clearable: true
+      fieldGroup: 批次
+      fieldGroupPosition: 50
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 批次币种；明细必须同币种（多币种拒绝导入）
+    semantics:
+      meaning: 币种引用
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种编码
+            width: 100
+          - field: name
+            label: 币种名称
+            width: 160
+    ui:
+      widget: select
+      relation: currency
+      clearable: false
+      fieldGroup: 批次
+      fieldGroupPosition: 60
+
+  - id: employee_count
+    name: 员工数
+    type: integer
+    db_column: employee_count
+    required: true
+    default: 0
+    description: 员工数（导入时由明细去重统计，并与来源总额校验一致）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 批次覆盖员工数
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 汇总
+      fieldGroupPosition: 70
+
+  - id: gross_total
+    name: 应发合计
+    type: decimal
+    db_column: gross_total
+    required: true
+    default: 0
+    description: 应发合计（只由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 应发工资合计
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 汇总
+      fieldGroupPosition: 80
+
+  - id: deduction_total
+    name: 扣款合计
+    type: decimal
+    db_column: deduction_total
+    required: true
+    default: 0
+    description: 扣款合计（只由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 扣款合计
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 汇总
+      fieldGroupPosition: 90
+
+  - id: net_total
+    name: 实发合计
+    type: decimal
+    db_column: net_total
+    required: true
+    default: 0
+    description: 实发合计 = 应发 - 扣款（只由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 实发工资合计
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 汇总
+      fieldGroupPosition: 100
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: IMPORTED
+    description: 批次状态（已导入 / 已对账 / 已发布 / 已撤销），只由状态迁移动作改写
+    enum_values:
+      - value: IMPORTED
+        label: 已导入
+        color: info
+        is_initial: true
+      - value: RECONCILED
+        label: 已对账
+        color: primary
+      - value: PUBLISHED
+        label: 已发布
+        color: success
+      - value: REVOKED
+        label: 已撤销
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_result_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 薪资结果批次状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 110
+
+  - id: reconcile_summary_json
+    name: 对账摘要
+    type: text
+    db_column: reconcile_summary_json
+    nullable: true
+    description: 对账差异摘要（missing / mismatch / duplicate 计数 + 前 20 条样例）
+    semantics:
+      meaning: 对账差异摘要
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 120
+
+  - id: override_reason
+    name: 放行原因
+    type: string
+    db_column: override_reason
+    nullable: true
+    max_length: 200
+    description: warn 模式放行原因（strict 模式必须为空）
+    semantics:
+      meaning: 对账差异放行原因
+    ui:
+      widget: textarea
+      fieldGroup: 状态
+      fieldGroupPosition: 130
+
+  - id: source_file_hash
+    name: 来源文件哈希
+    type: string
+    db_column: source_file_hash
+    nullable: true
+    max_length: 64
+    description: 来源文件 sha256（同一文件重传快速幂等）
+    semantics:
+      meaning: 来源文件 sha256
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 140
+
+  - id: imported_at
+    name: 导入时间
+    type: datetime
+    db_column: imported_at
+    required: true
+    description: 结果导入时间
+    semantics:
+      meaning: 结果导入时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 150
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布（员工可见）时间；PUBLISHED 时非空，REVOKED 时保留
+    semantics:
+      meaning: 工资条发布时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 160
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 组织范围；空 = 全租户
+    semantics:
+      meaning: 归属组织引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 归属组织
+      filter_scope: local
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 180
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 批次
+      fieldGroupPosition: 170
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_payroll_result_batch_code
+  - fields: [source_system, source_batch_no]
+    unique: true
+    name: ux_payroll_result_batch_source
+  - fields: [payroll_period_id, status]
+    name: idx_payroll_result_batch_period
+
+relations:
+  - id: payroll_result_batch_to_period
+    name: 薪资周期
+    type: reference
+    target: payroll_period
+    source_field: payroll_period_id
+    target_field: id
+    cardinality: N:1
+    description: 结果所属薪资周期（真外键）
+  - id: payroll_result_batch_to_attendance_input
+    name: 对账基线批次
+    type: reference
+    target: attendance_payroll_input
+    source_field: attendance_payroll_input_id
+    target_field: id
+    cardinality: N:1
+    description: B1 导出批次（对账基线，可空）
+  - id: payroll_result_batch_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 批次币种（真外键）
+  - id: payroll_result_batch_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+# 状态迁移：目标状态只来自本声明（单一事实源），服务侧走 state_action.apply_state。
+# IMPORTED 为创建初始态（导入落库即 IMPORTED，属"创建态"而非迁移）。
+transitions:
+  - action: reconcile
+    from: [IMPORTED]
+    to: RECONCILED
+    permission: payroll_result_batch:reconcile
+  - action: publish
+    from: [RECONCILED]
+    to: PUBLISHED
+    permission: payroll_result_batch:publish
+  - action: revoke
+    from: [PUBLISHED]
+    to: REVOKED
+    permission: payroll_result_batch:revoke
+
+# 运行期动作：reconcile / publish / revoke 由 transitions 驱动，通用迁移执行器承接；
+# import 需要「解析文件 + 幂等替换明细」的事务逻辑，handler 随 T2 服务落码后补入本块。
+action_runtime:
+  - action_ref: payroll_result_batch.reconcile
+    description: 对账（IMPORTED → RECONCILED），差异摘要先写入 reconcile_summary_json
+    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
+    permission: payroll_result_batch:reconcile
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        payroll_result_batch_id:
+          type: integer
+  - action_ref: payroll_result_batch.publish
+    description: 发布（RECONCILED → PUBLISHED），同事务生成员工工资条快照
+    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
+    permission: payroll_result_batch:publish
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        payroll_result_batch_id:
+          type: integer
+  - action_ref: payroll_result_batch.revoke
+    description: 撤销（PUBLISHED → REVOKED），工资条同步置 REVOKED，员工不可见
+    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
+    permission: payroll_result_batch:revoke
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        payroll_result_batch_id:
+          type: integer
+
+ui_view_config:
+  # 不设独立菜单：结果批次是薪酬工作台的子页（按周期进入）。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 薪资结果批次
+    columns:
+      - field: code
+        width: 160
+        sortable: true
+      - field: payroll_period_id
+        width: 140
+      - field: source_system
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: source_batch_no
+        width: 160
+      - field: employee_count
+        width: 100
+      - field: net_total
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: imported_at
+        width: 160
+      - field: published_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, source_batch_no]
+    actions:
+      - id: import
+        label: 导入结果
+        icon: upload
+        type: primary
+        permission: payroll_result_batch:import
+      - id: reconcile
+        action: payroll_result_batch.reconcile
+        label: 对账
+        icon: check
+        type: default
+        permission: payroll_result_batch:reconcile
+      - id: publish
+        action: payroll_result_batch.publish
+        label: 发布
+        icon: send
+        type: default
+        permission: payroll_result_batch:publish
+      - id: revoke
+        action: payroll_result_batch.revoke
+        label: 撤销
+        icon: undo
+        type: default
+        permission: payroll_result_batch:revoke
+    defaultSort:
+      field: imported_at
+      order: desc
+  form:
+    title: 薪资结果批次
+    layout: vertical
+    sections:
+      - title: 批次
+        columns:
+          - fields: [code, payroll_period_id]
+          - fields: [source_system, source_batch_no]
+          - fields: [attendance_payroll_input_id, currency_id]
+          - fields: [org_id]
+      - title: 汇总
+        columns:
+          - fields: [employee_count, gross_total]
+          - fields: [deduction_total, net_total]
+      - title: 状态
+        columns:
+          - fields: [status, imported_at]
+          - fields: [published_at, override_reason]
+          - fields: [source_file_hash, reconcile_summary_json]
+  detail:
+    layout: tabs
+    title: 薪资结果批次详情
+    tabs:
+      - id: basic
+        label: 批次
+        type: fields
+        fields: [code, payroll_period_id, source_system, source_batch_no, attendance_payroll_input_id, currency_id, org_id]
+      - id: summary
+        label: 汇总
+        type: fields
+        fields: [employee_count, gross_total, deduction_total, net_total]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [status, reconcile_summary_json, override_reason, source_file_hash, imported_at, published_at]
+    child_sections:
+      - child_object: payroll_result_line
+        title: 结果明细
+        display: tab
+        order: 30
+        pageSize: 20
+        useMetaList: true
+        enableDetail: true
+        enableAutoCrud: false
+        rowMutability: readonly

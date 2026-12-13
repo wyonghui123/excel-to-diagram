@@ -1,0 +1,503 @@
+# ============================================
+# 薪资结果明细（payroll_result_line）— HCM Phase B / P1
+# 依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §2.2 / §2.6
+# 定位: 外部回传的工资项明细（每员工每工资项一行），批次发布时按员工聚合为工资条快照。
+#
+# 口径:
+#   · 金额唯一源 = amount（一律正数）；方向由 category 决定（earning 加、deduction 减）。
+#   · 净额等派生值一律实时聚合，不落列、不回写外部系统。
+#   · (batch_id, employee_id, item_code) 允许多行（补发/追溯），故不加唯一键。
+#   · EMPLOYER_COST / STATISTIC 不计入净额，只进成本与统计口径。
+# ============================================
+
+id: payroll_result_line
+name: 薪资结果明细
+table_name: payroll_result_lines
+description: 薪资结果批次的工资项明细（外部口径快照，金额唯一源）
+display_name_field: item_code
+parent_object: payroll_result_batch
+tenancy: tenant
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: batch_id
+
+semantics:
+  meaning: 薪资结果明细
+  category: transactional
+  aliases:
+    - 薪资结果明细
+    - 工资项明细
+    - payroll result line
+  display_name_field: item_code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+# 明细只读：写入统一由批次 import 动作事务内先删后插，禁通用 CRUD 写。
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: batch_id
+    name: 结果批次
+    type: integer
+    db_column: batch_id
+    required: true
+    description: 明细所属薪资结果批次
+    semantics:
+      meaning: 薪资结果批次引用
+      display:
+        type: association
+        target_type: payroll_result_batch
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_result_batch
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 批次编码
+            width: 160
+          - field: status
+            label: 状态
+            width: 100
+    ui:
+      widget: select
+      relation: payroll_result_batch
+      clearable: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 明细归属员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      clearable: false
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: employee_no
+    name: 工号快照
+    type: string
+    db_column: employee_no
+    required: true
+    max_length: 40
+    description: 导入时的工号快照（对账/打印不依赖实时主数据）
+    semantics:
+      meaning: 员工工号快照
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 归属
+      fieldGroupPosition: 30
+
+  - id: item_code
+    name: 工资项编码
+    type: string
+    db_column: item_code
+    required: true
+    max_length: 64
+    description: 外部工资项编码（可对应 payroll_item.code）
+    semantics:
+      meaning: 外部工资项编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 工资项
+      fieldGroupPosition: 40
+
+  - id: item_name
+    name: 工资项名称
+    type: string
+    db_column: item_name
+    required: true
+    max_length: 200
+    description: 名称快照（外部系统口径，不随主数据变更）
+    semantics:
+      meaning: 外部工资项名称
+    ui:
+      widget: input
+      fieldGroup: 工资项
+      fieldGroupPosition: 50
+
+  - id: category
+    name: 工资项类别
+    type: string
+    db_column: category
+    required: true
+    max_length: 20
+    description: 工资项类别（决定金额方向；雇主成本/统计项不计入净额）
+    enum_values:
+      - value: EARNING
+        label: 应发
+        color: success
+        is_initial: true
+      - value: DEDUCTION
+        label: 扣款
+        color: warning
+      - value: EMPLOYER_COST
+        label: 雇主成本
+        color: info
+      - value: STATISTIC
+        label: 统计项
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_category
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工资项类别
+      filterable: true
+      filter_type: enum
+      filter_label: 工资项类别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 工资项
+      fieldGroupPosition: 60
+
+  - id: quantity
+    name: 数量
+    type: decimal
+    db_column: quantity
+    nullable: true
+    description: 数量（按 unit 解释，4 位小数）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 工资项数量
+    ui:
+      widget: number
+      fieldGroup: 工资项
+      fieldGroupPosition: 70
+
+  - id: unit
+    name: 计量单位
+    type: string
+    db_column: unit
+    nullable: true
+    max_length: 16
+    description: 计量单位（分钟 / 小时 / 天 / 金额 / 件）
+    enum_values:
+      - value: MINUTE
+        label: 分钟
+        color: default
+      - value: HOUR
+        label: 小时
+        color: info
+      - value: DAY
+        label: 天
+        color: primary
+      - value: AMOUNT
+        label: 金额
+        color: success
+      - value: PIECE
+        label: 件
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_line_unit
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 计量单位
+    ui:
+      widget: select
+      fieldGroup: 工资项
+      fieldGroupPosition: 80
+
+  - id: amount
+    name: 金额
+    type: decimal
+    db_column: amount
+    required: true
+    description: 金额（一律正数，2 位小数；方向由 category 决定，净额唯一源）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+        gte: 0
+    semantics:
+      meaning: 工资项金额
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 工资项
+      fieldGroupPosition: 90
+
+  - id: currency
+    name: 币种快照
+    type: string
+    db_column: currency
+    required: true
+    max_length: 3
+    description: 批次币种快照（ISO 4217 三字码）
+    semantics:
+      meaning: 币种快照
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 工资项
+      fieldGroupPosition: 100
+
+  - id: cost_center_code
+    name: 成本中心
+    type: string
+    db_column: cost_center_code
+    nullable: true
+    max_length: 64
+    description: 成本中心编码（P2 成本归集预留，本阶段只承接不计算）
+    semantics:
+      meaning: 成本中心编码快照
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 归属
+      fieldGroupPosition: 110
+
+  - id: source_line_no
+    name: 外部行号
+    type: integer
+    db_column: source_line_no
+    nullable: true
+    description: 外部文件行号（对账差异定位）
+    semantics:
+      meaning: 外部文件行号
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 归属
+      fieldGroupPosition: 120
+
+  - id: payslip_id
+    name: 工资条
+    type: integer
+    db_column: payslip_id
+    nullable: true
+    description: 发布时回填的工资条引用（打印子集合锚点；空 = 未发布）
+    semantics:
+      meaning: 工资条引用
+      display:
+        type: association
+        target_type: payslip
+        display_field: period_code
+    value_help:
+      source:
+        type: bo
+        target_bo: payslip
+        value_field: id
+        display_field: period_code
+        code_field: period_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{period_code}"
+        columns:
+          - field: period_code
+            label: 周期编码
+            width: 140
+          - field: net_amount
+            label: 实发金额
+            width: 130
+    ui:
+      widget: select
+      relation: payslip
+      clearable: true
+      fieldGroup: 工资项
+      fieldGroupPosition: 130
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [batch_id, employee_id]
+    name: idx_payroll_result_line_batch
+  - fields: [payslip_id]
+    name: idx_payroll_result_line_payslip
+
+relations:
+  - id: payroll_result_line_to_batch
+    name: 结果批次
+    type: reference
+    target: payroll_result_batch
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 明细所属批次（真外键）
+  - id: payroll_result_line_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 明细归属员工（真外键）
+  - id: payroll_result_line_to_payslip
+    name: 工资条
+    type: reference
+    target: payslip
+    source_field: payslip_id
+    target_field: id
+    cardinality: N:1
+    description: 发布回填的工资条引用（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 薪资结果明细
+    columns:
+      - field: employee_no
+        width: 140
+      - field: item_code
+        width: 140
+      - field: item_name
+        width: 180
+      - field: category
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: quantity
+        width: 90
+      - field: unit
+        width: 90
+      - field: amount
+        width: 120
+      - field: currency
+        width: 90
+      - field: cost_center_code
+        width: 130
+    searchFields: [employee_no, item_code, item_name]
+    defaultSort:
+      field: employee_no
+      order: asc
+  form:
+    title: 薪资结果明细
+    layout: vertical
+    sections:
+      - title: 归属
+        columns:
+          - fields: [batch_id, employee_id]
+          - fields: [employee_no, cost_center_code]
+      - title: 工资项
+        columns:
+          - fields: [item_code, item_name]
+          - fields: [category, unit]
+          - fields: [quantity, amount]
+          - fields: [currency, source_line_no]
+      - title: 发布
+        columns:
+          - fields: [payslip_id]
+  detail:
+    layout: tabs
+    title: 薪资结果明细
+    tabs:
+      - id: basic
+        label: 工资项
+        type: fields
+        fields: [batch_id, employee_id, employee_no, item_code, item_name, category, quantity, unit, amount, currency, cost_center_code, source_line_no, payslip_id]

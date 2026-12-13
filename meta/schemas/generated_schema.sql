@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-12 07:37:31.546678
+-- 生成时间: 2026-12-13 12:11:24.221247
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -98,6 +98,25 @@ CREATE TABLE IF NOT EXISTS absence_plans (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 请假原因: 请假原因字典（按假期类型归类的二级原因，供请假申请选择）
+CREATE TABLE IF NOT EXISTS absence_reasons (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    absence_type_id INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 请假申请: 请假申请单（明细按日拆分，总量为明细汇总）
 CREATE TABLE IF NOT EXISTS absence_requests (
     created_by VARCHAR(200),
@@ -146,26 +165,6 @@ CREATE TABLE IF NOT EXISTS absence_request_days (
     uid TEXT(40),
     FOREIGN KEY (request_id) REFERENCES absence_requests(id),
     FOREIGN KEY (schedule_id) REFERENCES attendance_schedules(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id)
-)
-
--- 请假原因: 请假原因字典（按假期类型归类的二级原因，供请假申请选择）
-CREATE TABLE IF NOT EXISTS absence_reasons (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) NOT NULL,
-    name VARCHAR(128) NOT NULL,
-    absence_type_id INTEGER,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    org_id INTEGER,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, code),
-    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -1106,6 +1105,318 @@ CREATE TABLE IF NOT EXISTS batch_selection_policies (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
+)
+
+-- 福利缴费: 福利缴费过账行（员工 / 雇主金额 + 过账与作废状态机）
+CREATE TABLE IF NOT EXISTS benefit_contributions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enrollment_id INTEGER NOT NULL,
+    payroll_period_id INTEGER NOT NULL,
+    employee_amount REAL NOT NULL DEFAULT 0,
+    employer_amount REAL NOT NULL DEFAULT 0,
+    currency_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'POSTED', 'VOID')),
+    payroll_batch_id INTEGER,
+    input_line_id INTEGER,
+    generated_at DATETIME,
+    void_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (enrollment_id) REFERENCES benefit_enrollments(id),
+    FOREIGN KEY (payroll_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (input_line_id) REFERENCES attendance_payroll_input_lines(id)
+)
+
+-- 福利保额规则: 福利保额规则（按计划 / 选项 / 生效期版本化的保障额度）
+CREATE TABLE IF NOT EXISTS benefit_coverage_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    option_id INTEGER,
+    coverage_basis VARCHAR(32) NOT NULL DEFAULT 'FLAT' CHECK (coverage_basis IN ('FLAT', 'MULTIPLE_OF_SALARY', 'MANUAL')),
+    flat_amount REAL,
+    salary_multiple REAL,
+    min_amount REAL,
+    max_amount REAL,
+    rounding_mode VARCHAR(16) NOT NULL DEFAULT 'HALF_UP' CHECK (rounding_mode IN ('NONE', 'HALF_UP', 'FLOOR', 'CEIL')),
+    rounding_unit REAL NOT NULL DEFAULT 0.01,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
+    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
+)
+
+-- 福利资格条件行: 福利资格条件行（判据字段 + 操作符 + 取值）
+CREATE TABLE IF NOT EXISTS benefit_eligibility_criteria (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL,
+    field_code VARCHAR(32) NOT NULL CHECK (field_code IN ('EMPLOYMENT_TYPE', 'JOB_GRADE', 'LEGAL_ENTITY', 'SERVICE_YEARS', 'AGE', 'BASE_AMOUNT', 'SOCIAL_INSURANCE_CITY', 'PAY_FREQUENCY')),
+    operator VARCHAR(16) NOT NULL DEFAULT 'EQ' CHECK (operator IN ('EQ', 'NE', 'GT', 'GE', 'LT', 'LE', 'IN', 'BETWEEN')),
+    value_text VARCHAR(200),
+    value_number REAL,
+    value_to REAL,
+    is_negated INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (profile_id) REFERENCES benefit_eligibility_profiles(id)
+)
+
+-- 福利资格档案: 福利资格档案（组级或计划级资格规则头，二选一）
+CREATE TABLE IF NOT EXISTS benefit_eligibility_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    benefit_group_id INTEGER,
+    benefit_plan_id INTEGER,
+    combine_logic VARCHAR(16) NOT NULL DEFAULT 'ALL' CHECK (combine_logic IN ('ALL', 'ANY')),
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
+    FOREIGN KEY (benefit_plan_id) REFERENCES benefit_plans(id)
+)
+
+-- 参保记录: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
+CREATE TABLE IF NOT EXISTS benefit_enrollments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    employment_id INTEGER NOT NULL,
+    payroll_profile_id INTEGER NOT NULL,
+    benefit_group_id INTEGER NOT NULL,
+    plan_id INTEGER NOT NULL,
+    option_id INTEGER,
+    plan_year_id INTEGER,
+    coverage_tier VARCHAR(16) NOT NULL DEFAULT 'EE' CHECK (coverage_tier IN ('EE', 'EE_SP', 'EE_CH', 'FAMILY')),
+    deduction_start_period_id INTEGER,
+    deduction_end_period_id INTEGER,
+    coverage_amount REAL,
+    employee_contribution REAL,
+    employer_contribution REAL,
+    currency_id INTEGER,
+    calc_snapshot_json TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE', 'ENDED', 'REJECTED', 'CANCELLED', 'WAIVED')),
+    source VARCHAR(16) NOT NULL DEFAULT 'ADMIN' CHECK (source IN ('SELF_SERVICE', 'ADMIN', 'AUTO_ENROLL')),
+    window_id INTEGER,
+    eoi_status VARCHAR(16) NOT NULL DEFAULT 'NOT_REQUIRED' CHECK (eoi_status IN ('NOT_REQUIRED', 'PENDING', 'APPROVED', 'REJECTED')),
+    billing_required INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    change_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (employment_id) REFERENCES employment(id),
+    FOREIGN KEY (payroll_profile_id) REFERENCES employee_payroll_profiles(id),
+    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
+    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
+    FOREIGN KEY (option_id) REFERENCES benefit_options(id),
+    FOREIGN KEY (plan_year_id) REFERENCES benefit_plan_years(id),
+    FOREIGN KEY (deduction_start_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (deduction_end_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (window_id) REFERENCES benefit_enrollment_windows(id)
+)
+
+-- 参保家属: 参保家属关联（只存 FK，不复制家属 PII）
+CREATE TABLE IF NOT EXISTS benefit_enrollment_dependents (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enrollment_id INTEGER NOT NULL,
+    dependent_id INTEGER NOT NULL,
+    coverage_from DATETIME NOT NULL,
+    coverage_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (enrollment_id) REFERENCES benefit_enrollments(id),
+    FOREIGN KEY (dependent_id) REFERENCES dependents(id)
+)
+
+-- 参保窗口: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
+CREATE TABLE IF NOT EXISTS benefit_enrollment_windows (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    window_type VARCHAR(32) NOT NULL DEFAULT 'OPEN_ENROLLMENT' CHECK (window_type IN ('NEW_HIRE', 'OPEN_ENROLLMENT', 'EVENT')),
+    benefit_group_id INTEGER,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    allow_changes INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'OPEN', 'CLOSED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id)
+)
+
+-- 福利组: 福利组（组织范围 + 等待期 + 薪资口径缺省值）
+CREATE TABLE IF NOT EXISTS benefit_groups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    legal_entity_id INTEGER,
+    waiting_period_value INTEGER NOT NULL DEFAULT 0,
+    waiting_period_unit VARCHAR(16) NOT NULL DEFAULT 'DAY' CHECK (waiting_period_unit IN ('DAY', 'WEEK', 'MONTH', 'YEAR')),
+    waiting_start_rule VARCHAR(32) NOT NULL DEFAULT 'HIRE_DATE' CHECK (waiting_start_rule IN ('HIRE_DATE', 'PERIOD_START', 'FIRST_OF_MONTH')),
+    pay_basis VARCHAR(32) NOT NULL DEFAULT 'BASE_SALARY' CHECK (pay_basis IN ('BASE_SALARY', 'FIXED_AMOUNT', 'CUSTOM')),
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 福利选项: 福利选项（覆盖对象字典）
+CREATE TABLE IF NOT EXISTS benefit_options (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    coverage_target VARCHAR(32) NOT NULL DEFAULT 'EMPLOYEE' CHECK (coverage_target IN ('EMPLOYEE', 'EMPLOYEE_SPOUSE', 'EMPLOYEE_CHILD', 'FAMILY', 'CUSTOM')),
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 福利计划: 福利计划（福利类型 + 工资项引用 + 参保规则开关）
+CREATE TABLE IF NOT EXISTS benefit_plans (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    program_id INTEGER,
+    benefit_type VARCHAR(32) NOT NULL DEFAULT 'INSURANCE' CHECK (benefit_type IN ('INSURANCE', 'ALLOWANCE', 'REIMBURSEMENT', 'PENSION', 'SAVINGS', 'OTHER')),
+    contribution_item_code VARCHAR(32) NOT NULL DEFAULT 'BENEFIT_EE_PRE_TAX' CHECK (contribution_item_code IN ('BENEFIT_EE_PRE_TAX', 'BENEFIT_EE_POST_TAX', 'BENEFIT_ER_COST', 'BENEFIT_TAX_QUALIFIED')),
+    requires_employee_contribution INTEGER NOT NULL DEFAULT 1,
+    allows_dependent INTEGER NOT NULL DEFAULT 0,
+    is_mandatory INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (program_id) REFERENCES benefit_programs(id)
+)
+
+-- 计划选项关联: 福利计划与福利选项的关联（含缺省选项标记）
+CREATE TABLE IF NOT EXISTS benefit_plan_options (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    option_id INTEGER NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
+    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
+)
+
+-- 福利保障年度: 福利保障年度（保障期起止 + 年度锚点）
+CREATE TABLE IF NOT EXISTS benefit_plan_years (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    legal_entity_id INTEGER,
+    start_date DATETIME NOT NULL,
+    end_date DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 福利计划集: 福利计划集（计划分组容器 + 有效期）
+CREATE TABLE IF NOT EXISTS benefit_programs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    legal_entity_id INTEGER,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 福利费率: 福利费率（按计划 / 选项 / 生效期版本化的缴费规则）
+CREATE TABLE IF NOT EXISTS benefit_rates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    option_id INTEGER,
+    calc_method VARCHAR(32) NOT NULL DEFAULT 'FLAT' CHECK (calc_method IN ('FLAT', 'PERCENT_OF_SALARY', 'COMPOSITE', 'MANUAL')),
+    flat_amount REAL,
+    percent_rate REAL,
+    employer_share_percent REAL NOT NULL DEFAULT 0,
+    min_amount REAL,
+    max_amount REAL,
+    rounding_mode VARCHAR(16) NOT NULL DEFAULT 'HALF_UP' CHECK (rounding_mode IN ('NONE', 'HALF_UP', 'FLOOR', 'CEIL')),
+    rounding_unit REAL NOT NULL DEFAULT 0.01,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
+    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
 )
 
 -- 定价明细: 定价明细（步骤明细）——逐步骤回放，支持逐层小计与可解释
@@ -3212,33 +3523,6 @@ CREATE TABLE IF NOT EXISTS employee_data_scopes (
     UNIQUE (tenant_id, code)
 )
 
--- 员工排班: 员工排班（员工 × 班次 × 星期掩码 × 生效区间 × 工作中心）
-CREATE TABLE IF NOT EXISTS employee_shift_assignments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    shift_id INTEGER NOT NULL,
-    day_mask_mon INTEGER NOT NULL DEFAULT 1,
-    day_mask_tue INTEGER NOT NULL DEFAULT 1,
-    day_mask_wed INTEGER NOT NULL DEFAULT 1,
-    day_mask_thu INTEGER NOT NULL DEFAULT 1,
-    day_mask_fri INTEGER NOT NULL DEFAULT 1,
-    day_mask_sat INTEGER NOT NULL DEFAULT 1,
-    day_mask_sun INTEGER NOT NULL DEFAULT 1,
-    seq INTEGER NOT NULL DEFAULT 1,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    resource_group_id INTEGER,
-    note VARCHAR(200),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (shift_id) REFERENCES shifts(id),
-    FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id)
-)
-
 -- 员工薪资关系: 员工薪资关系（生效区间版本：薪资频率、金额/时薪、参保城市、发薪账户、导出方案）
 CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     created_by VARCHAR(200),
@@ -3267,6 +3551,33 @@ CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     FOREIGN KEY (social_insurance_city_id) REFERENCES social_insurance_cities(id),
     FOREIGN KEY (payroll_export_profile_id) REFERENCES payroll_export_profiles(id),
     FOREIGN KEY (bank_account_id) REFERENCES person_bank_accounts(id)
+)
+
+-- 员工排班: 员工排班（员工 × 班次 × 星期掩码 × 生效区间 × 工作中心）
+CREATE TABLE IF NOT EXISTS employee_shift_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    day_mask_mon INTEGER NOT NULL DEFAULT 1,
+    day_mask_tue INTEGER NOT NULL DEFAULT 1,
+    day_mask_wed INTEGER NOT NULL DEFAULT 1,
+    day_mask_thu INTEGER NOT NULL DEFAULT 1,
+    day_mask_fri INTEGER NOT NULL DEFAULT 1,
+    day_mask_sat INTEGER NOT NULL DEFAULT 1,
+    day_mask_sun INTEGER NOT NULL DEFAULT 1,
+    seq INTEGER NOT NULL DEFAULT 1,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    resource_group_id INTEGER,
+    note VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id)
 )
 
 -- 雇佣关系: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
@@ -5814,6 +6125,91 @@ CREATE TABLE IF NOT EXISTS payroll_periods (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资结果批次: 外部薪资系统结果回传批次（对账、发布与撤销的状态机头）
+CREATE TABLE IF NOT EXISTS payroll_result_batches (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    payroll_period_id INTEGER NOT NULL,
+    source_system VARCHAR(20) NOT NULL CHECK (source_system IN ('GENERIC_CSV', 'SAP_HCM', 'WORKDAY', 'YONYOU', 'KINGDEE')),
+    source_batch_no VARCHAR(64) NOT NULL,
+    attendance_payroll_input_id INTEGER,
+    currency_id INTEGER NOT NULL,
+    employee_count INTEGER NOT NULL DEFAULT 0,
+    gross_total REAL NOT NULL DEFAULT 0,
+    deduction_total REAL NOT NULL DEFAULT 0,
+    net_total REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'IMPORTED' CHECK (status IN ('IMPORTED', 'RECONCILED', 'PUBLISHED', 'REVOKED')),
+    reconcile_summary_json TEXT,
+    override_reason VARCHAR(200),
+    source_file_hash VARCHAR(64),
+    imported_at DATETIME NOT NULL,
+    published_at DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (payroll_period_id) REFERENCES payroll_periods(id),
+    FOREIGN KEY (attendance_payroll_input_id) REFERENCES attendance_payroll_inputs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资结果明细: 薪资结果批次的工资项明细（外部口径快照，金额唯一源）
+CREATE TABLE IF NOT EXISTS payroll_result_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    employee_no VARCHAR(40) NOT NULL,
+    item_code VARCHAR(64) NOT NULL,
+    item_name VARCHAR(200) NOT NULL,
+    category VARCHAR(20) NOT NULL CHECK (category IN ('EARNING', 'DEDUCTION', 'EMPLOYER_COST', 'STATISTIC')),
+    quantity REAL,
+    unit VARCHAR(16) CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')),
+    amount REAL NOT NULL,
+    currency VARCHAR(3) NOT NULL,
+    cost_center_code VARCHAR(64),
+    source_line_no INTEGER,
+    payslip_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (payslip_id) REFERENCES payslips(id)
+)
+
+-- 工资条: 员工工资条发布快照（周期/币种/三额快照，批次状态投影）
+CREATE TABLE IF NOT EXISTS payslips (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    period_code VARCHAR(40) NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    currency VARCHAR(3) NOT NULL,
+    gross_amount REAL NOT NULL DEFAULT 0,
+    deduction_amount REAL NOT NULL DEFAULT 0,
+    net_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED' CHECK (status IN ('PUBLISHED', 'REVOKED')),
+    published_at DATETIME NOT NULL,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -10383,6 +10779,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     invoice_line_id INTEGER,
     return_line_id INTEGER,
     consignment_settlement_line_id INTEGER,
+    freight_match_key VARCHAR(64),
     item_id INTEGER,
     item_group_id INTEGER,
     line_type_id INTEGER,
@@ -11213,319 +11610,6 @@ CREATE TABLE IF NOT EXISTS relationships (
     FOREIGN KEY (target_bo_id) REFERENCES business_objects(id)
 )
 
-
--- 福利缴费: 福利缴费过账行（员工 / 雇主金额 + 过账与作废状态机）
-CREATE TABLE IF NOT EXISTS benefit_contributions (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    enrollment_id INTEGER NOT NULL,
-    payroll_period_id INTEGER NOT NULL,
-    employee_amount REAL NOT NULL DEFAULT 0,
-    employer_amount REAL NOT NULL DEFAULT 0,
-    currency_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'POSTED', 'VOID')),
-    payroll_batch_id INTEGER,
-    input_line_id INTEGER,
-    generated_at DATETIME,
-    void_reason VARCHAR(200),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (enrollment_id) REFERENCES benefit_enrollments(id),
-    FOREIGN KEY (payroll_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (input_line_id) REFERENCES attendance_payroll_input_lines(id)
-)
-
--- 福利保额规则: 福利保额规则（按计划 / 选项 / 生效期版本化的保障额度）
-CREATE TABLE IF NOT EXISTS benefit_coverage_rules (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL,
-    option_id INTEGER,
-    coverage_basis VARCHAR(32) NOT NULL DEFAULT 'FLAT' CHECK (coverage_basis IN ('FLAT', 'MULTIPLE_OF_SALARY', 'MANUAL')),
-    flat_amount REAL,
-    salary_multiple REAL,
-    min_amount REAL,
-    max_amount REAL,
-    rounding_mode VARCHAR(16) NOT NULL DEFAULT 'HALF_UP' CHECK (rounding_mode IN ('NONE', 'HALF_UP', 'FLOOR', 'CEIL')),
-    rounding_unit REAL NOT NULL DEFAULT 0.01,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
-    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
-)
-
--- 福利资格条件行: 福利资格条件行（判据字段 + 操作符 + 取值）
-CREATE TABLE IF NOT EXISTS benefit_eligibility_criteria (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    profile_id INTEGER NOT NULL,
-    field_code VARCHAR(32) NOT NULL CHECK (field_code IN ('EMPLOYMENT_TYPE', 'JOB_GRADE', 'LEGAL_ENTITY', 'SERVICE_YEARS', 'AGE', 'BASE_AMOUNT', 'SOCIAL_INSURANCE_CITY', 'PAY_FREQUENCY')),
-    operator VARCHAR(16) NOT NULL DEFAULT 'EQ' CHECK (operator IN ('EQ', 'NE', 'GT', 'GE', 'LT', 'LE', 'IN', 'BETWEEN')),
-    value_text VARCHAR(200),
-    value_number REAL,
-    value_to REAL,
-    is_negated INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 100,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (profile_id) REFERENCES benefit_eligibility_profiles(id)
-)
-
--- 福利资格档案: 福利资格档案（组级或计划级资格规则头，二选一）
-CREATE TABLE IF NOT EXISTS benefit_eligibility_profiles (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    benefit_group_id INTEGER,
-    benefit_plan_id INTEGER,
-    combine_logic VARCHAR(16) NOT NULL DEFAULT 'ALL' CHECK (combine_logic IN ('ALL', 'ANY')),
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
-    FOREIGN KEY (benefit_plan_id) REFERENCES benefit_plans(id)
-)
-
--- 参保家属: 参保家属关联（只存 FK，不复制家属 PII）
-CREATE TABLE IF NOT EXISTS benefit_enrollment_dependents (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    enrollment_id INTEGER NOT NULL,
-    dependent_id INTEGER NOT NULL,
-    coverage_from DATETIME NOT NULL,
-    coverage_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (enrollment_id) REFERENCES benefit_enrollments(id),
-    FOREIGN KEY (dependent_id) REFERENCES dependents(id)
-)
-
--- 参保窗口: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
-CREATE TABLE IF NOT EXISTS benefit_enrollment_windows (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    window_type VARCHAR(32) NOT NULL DEFAULT 'OPEN_ENROLLMENT' CHECK (window_type IN ('NEW_HIRE', 'OPEN_ENROLLMENT', 'EVENT')),
-    benefit_group_id INTEGER,
-    starts_at DATETIME NOT NULL,
-    ends_at DATETIME NOT NULL,
-    allow_changes INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(16) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'OPEN', 'CLOSED')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id)
-)
-
--- 参保记录: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
-CREATE TABLE IF NOT EXISTS benefit_enrollments (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL,
-    employment_id INTEGER NOT NULL,
-    payroll_profile_id INTEGER NOT NULL,
-    benefit_group_id INTEGER NOT NULL,
-    plan_id INTEGER NOT NULL,
-    option_id INTEGER,
-    plan_year_id INTEGER,
-    coverage_tier VARCHAR(16) NOT NULL DEFAULT 'EE' CHECK (coverage_tier IN ('EE', 'EE_SP', 'EE_CH', 'FAMILY')),
-    deduction_start_period_id INTEGER,
-    deduction_end_period_id INTEGER,
-    coverage_amount REAL,
-    employee_contribution REAL,
-    employer_contribution REAL,
-    currency_id INTEGER,
-    calc_snapshot_json TEXT,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE', 'ENDED', 'REJECTED', 'CANCELLED', 'WAIVED')),
-    source VARCHAR(16) NOT NULL DEFAULT 'ADMIN' CHECK (source IN ('SELF_SERVICE', 'ADMIN', 'AUTO_ENROLL')),
-    window_id INTEGER,
-    eoi_status VARCHAR(16) NOT NULL DEFAULT 'NOT_REQUIRED' CHECK (eoi_status IN ('NOT_REQUIRED', 'PENDING', 'APPROVED', 'REJECTED')),
-    billing_required INTEGER NOT NULL DEFAULT 0,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    change_reason VARCHAR(200),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (employee_id) REFERENCES employees(id),
-    FOREIGN KEY (employment_id) REFERENCES employment(id),
-    FOREIGN KEY (payroll_profile_id) REFERENCES employee_payroll_profiles(id),
-    FOREIGN KEY (benefit_group_id) REFERENCES benefit_groups(id),
-    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
-    FOREIGN KEY (option_id) REFERENCES benefit_options(id),
-    FOREIGN KEY (plan_year_id) REFERENCES benefit_plan_years(id),
-    FOREIGN KEY (deduction_start_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (deduction_end_period_id) REFERENCES payroll_periods(id),
-    FOREIGN KEY (currency_id) REFERENCES currencies(id),
-    FOREIGN KEY (window_id) REFERENCES benefit_enrollment_windows(id)
-)
-
--- 福利组: 福利组（组织范围 + 等待期 + 薪资口径缺省值）
-CREATE TABLE IF NOT EXISTS benefit_groups (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    legal_entity_id INTEGER,
-    waiting_period_value INTEGER NOT NULL DEFAULT 0,
-    waiting_period_unit VARCHAR(16) NOT NULL DEFAULT 'DAY' CHECK (waiting_period_unit IN ('DAY', 'WEEK', 'MONTH', 'YEAR')),
-    waiting_start_rule VARCHAR(32) NOT NULL DEFAULT 'HIRE_DATE' CHECK (waiting_start_rule IN ('HIRE_DATE', 'PERIOD_START', 'FIRST_OF_MONTH')),
-    pay_basis VARCHAR(32) NOT NULL DEFAULT 'BASE_SALARY' CHECK (pay_basis IN ('BASE_SALARY', 'FIXED_AMOUNT', 'CUSTOM')),
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 福利选项: 福利选项（覆盖对象字典）
-CREATE TABLE IF NOT EXISTS benefit_options (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    coverage_target VARCHAR(32) NOT NULL DEFAULT 'EMPLOYEE' CHECK (coverage_target IN ('EMPLOYEE', 'EMPLOYEE_SPOUSE', 'EMPLOYEE_CHILD', 'FAMILY', 'CUSTOM')),
-    sort_order INTEGER NOT NULL DEFAULT 100,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 计划选项关联: 福利计划与福利选项的关联（含缺省选项标记）
-CREATE TABLE IF NOT EXISTS benefit_plan_options (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL,
-    option_id INTEGER NOT NULL,
-    is_default INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 100,
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
-    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
-)
-
--- 福利保障年度: 福利保障年度（保障期起止 + 年度锚点）
-CREATE TABLE IF NOT EXISTS benefit_plan_years (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    legal_entity_id INTEGER,
-    start_date DATETIME NOT NULL,
-    end_date DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 福利计划: 福利计划（福利类型 + 工资项引用 + 参保规则开关）
-CREATE TABLE IF NOT EXISTS benefit_plans (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    program_id INTEGER,
-    benefit_type VARCHAR(32) NOT NULL DEFAULT 'INSURANCE' CHECK (benefit_type IN ('INSURANCE', 'ALLOWANCE', 'REIMBURSEMENT', 'PENSION', 'SAVINGS', 'OTHER')),
-    contribution_item_code VARCHAR(32) NOT NULL DEFAULT 'BENEFIT_EE_PRE_TAX' CHECK (contribution_item_code IN ('BENEFIT_EE_PRE_TAX', 'BENEFIT_EE_POST_TAX', 'BENEFIT_ER_COST', 'BENEFIT_TAX_QUALIFIED')),
-    requires_employee_contribution INTEGER NOT NULL DEFAULT 1,
-    allows_dependent INTEGER NOT NULL DEFAULT 0,
-    is_mandatory INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 100,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (program_id) REFERENCES benefit_programs(id)
-)
-
--- 福利计划集: 福利计划集（计划分组容器 + 有效期）
-CREATE TABLE IF NOT EXISTS benefit_programs (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(64) NOT NULL,
-    name VARCHAR(200) NOT NULL,
-    legal_entity_id INTEGER,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-
--- 福利费率: 福利费率（按计划 / 选项 / 生效期版本化的缴费规则）
-CREATE TABLE IF NOT EXISTS benefit_rates (
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL,
-    option_id INTEGER,
-    calc_method VARCHAR(32) NOT NULL DEFAULT 'FLAT' CHECK (calc_method IN ('FLAT', 'PERCENT_OF_SALARY', 'COMPOSITE', 'MANUAL')),
-    flat_amount REAL,
-    percent_rate REAL,
-    employer_share_percent REAL NOT NULL DEFAULT 0,
-    min_amount REAL,
-    max_amount REAL,
-    rounding_mode VARCHAR(16) NOT NULL DEFAULT 'HALF_UP' CHECK (rounding_mode IN ('NONE', 'HALF_UP', 'FLOOR', 'CEIL')),
-    rounding_unit REAL NOT NULL DEFAULT 0.01,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
-    created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (plan_id) REFERENCES benefit_plans(id),
-    FOREIGN KEY (option_id) REFERENCES benefit_options(id)
-)
-
 -- Indexes for 应计规则
 CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_org_id ON absence_accrual_rules(org_id)
 CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_frequency ON absence_accrual_rules(frequency)
@@ -11560,6 +11644,15 @@ CREATE INDEX IF NOT EXISTS idx_absence_plans_name ON absence_plans(name)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_tenant ON absence_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_plans_uid ON absence_plans(uid)
 
+-- Indexes for 请假原因
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_absence_type_id ON absence_reasons(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_org_id ON absence_reasons(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_reasons_code ON absence_reasons(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_type ON absence_reasons(absence_type_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_name ON absence_reasons(name)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_tenant ON absence_reasons(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_reasons_uid ON absence_reasons(uid)
+
 -- Indexes for 请假申请
 CREATE INDEX IF NOT EXISTS idx_absence_requests_absence_type_id ON absence_requests(absence_type_id)
 CREATE INDEX IF NOT EXISTS idx_absence_requests_org_id ON absence_requests(org_id)
@@ -11577,15 +11670,6 @@ CREATE INDEX IF NOT EXISTS idx_absence_request_days_work_date ON absence_request
 CREATE INDEX IF NOT EXISTS idx_absence_request_days_schedule ON absence_request_days(schedule_id)
 CREATE INDEX IF NOT EXISTS idx_absence_request_days_tenant ON absence_request_days(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_request_days_uid ON absence_request_days(uid)
-
--- Indexes for 请假原因
-CREATE INDEX IF NOT EXISTS idx_absence_reasons_org_id ON absence_reasons(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_reasons_code ON absence_reasons(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_absence_reasons_type ON absence_reasons(absence_type_id, sort_order)
-CREATE INDEX IF NOT EXISTS idx_absence_reasons_status ON absence_reasons(status)
-CREATE INDEX IF NOT EXISTS idx_absence_reasons_name ON absence_reasons(name)
-CREATE INDEX IF NOT EXISTS idx_absence_reasons_tenant ON absence_reasons(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_reasons_uid ON absence_reasons(uid)
 
 -- Indexes for 假期类型
 CREATE INDEX IF NOT EXISTS idx_absence_types_org_id ON absence_types(org_id)
@@ -11873,6 +11957,113 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_selection_policy_scope_priority ON ba
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policy_scope ON batch_selection_policies(scope_type, scope_ref)
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policies_name ON batch_selection_policies(name)
 CREATE INDEX IF NOT EXISTS idx_batch_selection_policies_tenant ON batch_selection_policies(tenant_id)
+
+-- Indexes for 福利缴费
+CREATE INDEX IF NOT EXISTS idx_benefit_contributions_currency_id ON benefit_contributions(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_contribution_enrollment_period ON benefit_contributions(tenant_id, enrollment_id, payroll_period_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_contribution_period ON benefit_contributions(payroll_period_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_contributions_tenant ON benefit_contributions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_contributions_uid ON benefit_contributions(uid)
+
+-- Indexes for 福利保额规则
+CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rule_plan ON benefit_coverage_rules(plan_id, option_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rules_effective_from ON benefit_coverage_rules(effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rules_tenant ON benefit_coverage_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_coverage_rules_uid ON benefit_coverage_rules(uid)
+
+-- Indexes for 福利资格条件行
+CREATE INDEX IF NOT EXISTS idx_benefit_criterion_profile ON benefit_eligibility_criteria(profile_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_criteria_tenant ON benefit_eligibility_criteria(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_criteria_uid ON benefit_eligibility_criteria(uid)
+
+-- Indexes for 福利资格档案
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_benefit_group_id ON benefit_eligibility_profiles(benefit_group_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_benefit_plan_id ON benefit_eligibility_profiles(benefit_plan_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_profile_code ON benefit_eligibility_profiles(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profile_status ON benefit_eligibility_profiles(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_name ON benefit_eligibility_profiles(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_tenant ON benefit_eligibility_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_profiles_uid ON benefit_eligibility_profiles(uid)
+
+-- Indexes for 参保记录
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employee_id ON benefit_enrollments(employee_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employment_id ON benefit_enrollments(employment_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_benefit_group_id ON benefit_enrollments(benefit_group_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_currency_id ON benefit_enrollments(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_version ON benefit_enrollments(tenant_id, employee_id, plan_id, option_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_employee ON benefit_enrollments(employee_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_status ON benefit_enrollments(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_tenant ON benefit_enrollments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollments_uid ON benefit_enrollments(uid)
+
+-- Indexes for 参保家属
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_dependent_id ON benefit_enrollment_dependents(dependent_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependent_pair ON benefit_enrollment_dependents(tenant_id, enrollment_id, dependent_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependent_enrollment ON benefit_enrollment_dependents(enrollment_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_coverage_from ON benefit_enrollment_dependents(coverage_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_tenant ON benefit_enrollment_dependents(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependents_uid ON benefit_enrollment_dependents(uid)
+
+-- Indexes for 参保窗口
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_benefit_group_id ON benefit_enrollment_windows(benefit_group_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_window_code ON benefit_enrollment_windows(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_window_status ON benefit_enrollment_windows(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_name ON benefit_enrollment_windows(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_starts_at ON benefit_enrollment_windows(starts_at)
+CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_tenant ON benefit_enrollment_windows(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_windows_uid ON benefit_enrollment_windows(uid)
+
+-- Indexes for 福利组
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_group_code ON benefit_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_group_status ON benefit_groups(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_groups_name ON benefit_groups(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_groups_tenant ON benefit_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_groups_uid ON benefit_groups(uid)
+
+-- Indexes for 福利选项
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_option_code ON benefit_options(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_option_status ON benefit_options(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_options_name ON benefit_options(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_options_sort_order ON benefit_options(sort_order)
+CREATE INDEX IF NOT EXISTS idx_benefit_options_tenant ON benefit_options(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_options_uid ON benefit_options(uid)
+
+-- Indexes for 福利计划
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_code ON benefit_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_program ON benefit_plans(program_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_status ON benefit_plans(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_plans_name ON benefit_plans(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_plans_sort_order ON benefit_plans(sort_order)
+CREATE INDEX IF NOT EXISTS idx_benefit_plans_tenant ON benefit_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plans_uid ON benefit_plans(uid)
+
+-- Indexes for 计划选项关联
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_option_pair ON benefit_plan_options(tenant_id, plan_id, option_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_option_plan ON benefit_plan_options(plan_id)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_options_sort_order ON benefit_plan_options(sort_order)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_options_tenant ON benefit_plan_options(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_options_uid ON benefit_plan_options(uid)
+
+-- Indexes for 福利保障年度
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_year_code ON benefit_plan_years(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_year_status ON benefit_plan_years(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_name ON benefit_plan_years(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_start_date ON benefit_plan_years(start_date)
+CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_tenant ON benefit_plan_years(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_years_uid ON benefit_plan_years(uid)
+
+-- Indexes for 福利计划集
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_program_code ON benefit_programs(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_benefit_program_status ON benefit_programs(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_programs_name ON benefit_programs(name)
+CREATE INDEX IF NOT EXISTS idx_benefit_programs_tenant ON benefit_programs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_programs_uid ON benefit_programs(uid)
+
+-- Indexes for 福利费率
+CREATE INDEX IF NOT EXISTS idx_benefit_rate_plan ON benefit_rates(plan_id, option_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_benefit_rate_status ON benefit_rates(status)
+CREATE INDEX IF NOT EXISTS idx_benefit_rates_tenant ON benefit_rates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_rates_uid ON benefit_rates(uid)
 
 -- Indexes for 定价明细
 CREATE INDEX IF NOT EXISTS idx_calc_detail_result_seq ON calc_details(result_id, seq)
@@ -12460,13 +12651,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_employees_uid ON employees(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_emp_scope_code ON employee_data_scopes(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_employee_data_scopes_tenant ON employee_data_scopes(tenant_id)
 
--- Indexes for 员工排班
-CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_resource_group_id ON employee_shift_assignments(resource_group_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_employee_shift_assignment ON employee_shift_assignments(tenant_id, employee_id, shift_id, seq, effective_from)
-CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_employee ON employee_shift_assignments(employee_id)
-CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_shift ON employee_shift_assignments(shift_id)
-CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_tenant ON employee_shift_assignments(tenant_id)
-
 -- Indexes for 员工薪资关系
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employee_id ON employee_payroll_profiles(employee_id)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employment_id ON employee_payroll_profiles(employment_id)
@@ -12478,6 +12662,13 @@ CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_employee ON employee_pay
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_status ON employee_payroll_profiles(status)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_tenant ON employee_payroll_profiles(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_employee_payroll_profiles_uid ON employee_payroll_profiles(uid)
+
+-- Indexes for 员工排班
+CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_resource_group_id ON employee_shift_assignments(resource_group_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_employee_shift_assignment ON employee_shift_assignments(tenant_id, employee_id, shift_id, seq, effective_from)
+CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_employee ON employee_shift_assignments(employee_id)
+CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_shift ON employee_shift_assignments(shift_id)
+CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_tenant ON employee_shift_assignments(tenant_id)
 
 -- Indexes for 雇佣关系
 CREATE INDEX IF NOT EXISTS idx_employment_person ON employment(person_id)
@@ -13301,6 +13492,34 @@ CREATE INDEX IF NOT EXISTS idx_payroll_period_status ON payroll_periods(status)
 CREATE INDEX IF NOT EXISTS idx_payroll_periods_tenant ON payroll_periods(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_periods_uid ON payroll_periods(uid)
 
+-- Indexes for 薪资结果批次
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_payroll_period_id ON payroll_result_batches(payroll_period_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_attendance_payroll_input_id ON payroll_result_batches(attendance_payroll_input_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_currency_id ON payroll_result_batches(currency_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_org_id ON payroll_result_batches(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_code ON payroll_result_batches(tenant_id, code)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batch_source ON payroll_result_batches(tenant_id, source_system, source_batch_no)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batch_period ON payroll_result_batches(payroll_period_id, status)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_imported_at ON payroll_result_batches(imported_at)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_batches_tenant ON payroll_result_batches(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_batches_uid ON payroll_result_batches(uid)
+
+-- Indexes for 薪资结果明细
+CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_employee_id ON payroll_result_lines(employee_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_line_batch ON payroll_result_lines(batch_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_line_payslip ON payroll_result_lines(payslip_id)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_employee_no ON payroll_result_lines(employee_no)
+CREATE INDEX IF NOT EXISTS idx_payroll_result_lines_tenant ON payroll_result_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_result_lines_uid ON payroll_result_lines(uid)
+
+-- Indexes for 工资条
+CREATE INDEX IF NOT EXISTS idx_payslips_employee_id ON payslips(employee_id)
+CREATE INDEX IF NOT EXISTS idx_payslips_org_id ON payslips(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payslip_batch_employee ON payslips(tenant_id, batch_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_payslips_published_at ON payslips(published_at)
+CREATE INDEX IF NOT EXISTS idx_payslips_tenant ON payslips(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payslips_uid ON payslips(uid)
+
 -- Indexes for 权限集
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code)
 
@@ -13392,7 +13611,7 @@ CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_tenant ON piece_rate_rule_t
 
 -- Indexes for 计件稽核预警
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_id ON piece_rate_warnings(employee_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code ON piece_rate_warnings(tenant_id, batch_id, code)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code ON piece_rate_warnings(batch_id, code)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_date ON piece_rate_warnings(employee_id, work_date)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_tenant ON piece_rate_warnings(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_warnings_uid ON piece_rate_warnings(uid)
@@ -14827,110 +15046,3 @@ CREATE INDEX IF NOT EXISTS idx_relationships_target_bo_id ON relationships(targe
 CREATE INDEX IF NOT EXISTS idx_relationships_version_source_target_type_dir ON relationships(version_id, source_bo_id, target_bo_id, relation_type, relation_direction)
 CREATE INDEX IF NOT EXISTS idx_relationships_version_type ON relationships(version_id, relation_code)
 CREATE INDEX IF NOT EXISTS idx_relationships_relation_desc ON relationships(relation_desc)
-
--- Indexes for 福利缴费
-CREATE INDEX IF NOT EXISTS idx_benefit_contributions_currency_id ON benefit_contributions(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_contribution_enrollment_period ON benefit_contributions(tenant_id, enrollment_id, payroll_period_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_contribution_period ON benefit_contributions(payroll_period_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_contributions_tenant ON benefit_contributions(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_contributions_uid ON benefit_contributions(uid)
-
--- Indexes for 福利保额规则
-CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rule_plan ON benefit_coverage_rules(plan_id, option_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rules_effective_from ON benefit_coverage_rules(effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_coverage_rules_tenant ON benefit_coverage_rules(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_coverage_rules_uid ON benefit_coverage_rules(uid)
-
--- Indexes for 福利资格条件行
-CREATE INDEX IF NOT EXISTS idx_benefit_criterion_profile ON benefit_eligibility_criteria(profile_id, sort_order)
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_criteria_tenant ON benefit_eligibility_criteria(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_criteria_uid ON benefit_eligibility_criteria(uid)
-
--- Indexes for 福利资格档案
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_benefit_group_id ON benefit_eligibility_profiles(benefit_group_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_benefit_plan_id ON benefit_eligibility_profiles(benefit_plan_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_profile_code ON benefit_eligibility_profiles(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profile_status ON benefit_eligibility_profiles(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_name ON benefit_eligibility_profiles(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_eligibility_profiles_tenant ON benefit_eligibility_profiles(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_eligibility_profiles_uid ON benefit_eligibility_profiles(uid)
-
--- Indexes for 参保家属
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_dependent_id ON benefit_enrollment_dependents(dependent_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependent_pair ON benefit_enrollment_dependents(tenant_id, enrollment_id, dependent_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependent_enrollment ON benefit_enrollment_dependents(enrollment_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_coverage_from ON benefit_enrollment_dependents(coverage_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_dependents_tenant ON benefit_enrollment_dependents(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_dependents_uid ON benefit_enrollment_dependents(uid)
-
--- Indexes for 参保窗口
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_benefit_group_id ON benefit_enrollment_windows(benefit_group_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_window_code ON benefit_enrollment_windows(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_window_status ON benefit_enrollment_windows(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_name ON benefit_enrollment_windows(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_starts_at ON benefit_enrollment_windows(starts_at)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_windows_tenant ON benefit_enrollment_windows(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_windows_uid ON benefit_enrollment_windows(uid)
-
--- Indexes for 参保记录
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employee_id ON benefit_enrollments(employee_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_employment_id ON benefit_enrollments(employment_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_benefit_group_id ON benefit_enrollments(benefit_group_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_currency_id ON benefit_enrollments(currency_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollment_version ON benefit_enrollments(tenant_id, employee_id, plan_id, option_id, effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_employee ON benefit_enrollments(employee_id, effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollment_status ON benefit_enrollments(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_enrollments_tenant ON benefit_enrollments(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_enrollments_uid ON benefit_enrollments(uid)
-
--- Indexes for 福利组
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_group_code ON benefit_groups(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_group_status ON benefit_groups(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_groups_name ON benefit_groups(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_groups_tenant ON benefit_groups(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_groups_uid ON benefit_groups(uid)
-
--- Indexes for 福利选项
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_option_code ON benefit_options(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_option_status ON benefit_options(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_options_name ON benefit_options(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_options_sort_order ON benefit_options(sort_order)
-CREATE INDEX IF NOT EXISTS idx_benefit_options_tenant ON benefit_options(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_options_uid ON benefit_options(uid)
-
--- Indexes for 计划选项关联
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_option_pair ON benefit_plan_options(tenant_id, plan_id, option_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_option_plan ON benefit_plan_options(plan_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_options_sort_order ON benefit_plan_options(sort_order)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_options_tenant ON benefit_plan_options(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_options_uid ON benefit_plan_options(uid)
-
--- Indexes for 福利保障年度
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_year_code ON benefit_plan_years(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_year_status ON benefit_plan_years(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_name ON benefit_plan_years(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_start_date ON benefit_plan_years(start_date)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_years_tenant ON benefit_plan_years(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_years_uid ON benefit_plan_years(uid)
-
--- Indexes for 福利计划
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plan_code ON benefit_plans(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_program ON benefit_plans(program_id)
-CREATE INDEX IF NOT EXISTS idx_benefit_plan_status ON benefit_plans(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_plans_name ON benefit_plans(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_plans_sort_order ON benefit_plans(sort_order)
-CREATE INDEX IF NOT EXISTS idx_benefit_plans_tenant ON benefit_plans(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_plans_uid ON benefit_plans(uid)
-
--- Indexes for 福利计划集
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_program_code ON benefit_programs(tenant_id, code)
-CREATE INDEX IF NOT EXISTS idx_benefit_program_status ON benefit_programs(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_programs_name ON benefit_programs(name)
-CREATE INDEX IF NOT EXISTS idx_benefit_programs_tenant ON benefit_programs(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_programs_uid ON benefit_programs(uid)
-
--- Indexes for 福利费率
-CREATE INDEX IF NOT EXISTS idx_benefit_rate_plan ON benefit_rates(plan_id, option_id, effective_from)
-CREATE INDEX IF NOT EXISTS idx_benefit_rate_status ON benefit_rates(status)
-CREATE INDEX IF NOT EXISTS idx_benefit_rates_tenant ON benefit_rates(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_benefit_rates_uid ON benefit_rates(uid)

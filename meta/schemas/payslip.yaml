@@ -1,0 +1,498 @@
+# ============================================
+# 工资条（payslip）— HCM Phase B / P1
+# 依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §2.3 / §2.6
+# 定位: 批次发布时按员工生成的不可变快照，承载「当时给员工看的是什么」的证据与打印锚点。
+#
+# 口径:
+#   · 快照唯一写入点 = 批次 publish 动作（同事务投影写入），禁通用 CRUD 写。
+#   · 不变量：gross - deduction = net，且 Σ 明细 = 快照（服务层守，单测断言逐分相等）。
+#   · status 无独立 transitions：只是批次状态的投影（PUBLISHED / REVOKED），
+#     撤销归批次动作（单一主人，见规格 §10.3 F-1）。
+#   · 明细子集合依赖平台段级 parent_field 支持（规格 §4.3 / F-4），T1 不声明
+#     child_sections，待打印平台小改后随 T5 补入。
+# ============================================
+
+id: payslip
+name: 工资条
+table_name: payslips
+description: 员工工资条发布快照（周期/币种/三额快照，批次状态投影）
+display_name_field: period_code
+tenancy: tenant
+aspects: [audit_aspect]
+
+document:
+  number_field: period_code
+  state_field: status
+
+semantics:
+  meaning: 工资条
+  category: transactional
+  aliases:
+    - 工资条
+    - 薪资单
+    - payslip
+  display_name_field: period_code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+# 组织范围：org_id 为直接归属（可空 = 全租户），写入校验由组织数据权限接管。
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+# 快照只读：写入统一由批次 publish / revoke 动作投影，禁通用 CRUD 写。
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: batch_id
+    name: 来源批次
+    type: integer
+    db_column: batch_id
+    required: true
+    description: 工资条来源薪资结果批次
+    semantics:
+      meaning: 薪资结果批次引用
+      display:
+        type: association
+        target_type: payroll_result_batch
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_result_batch
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 批次编码
+            width: 160
+          - field: status
+            label: 状态
+            width: 100
+    ui:
+      widget: select
+      relation: payroll_result_batch
+      clearable: false
+      fieldGroup: 归属
+      fieldGroupPosition: 10
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 工资条归属员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      clearable: false
+      fieldGroup: 归属
+      fieldGroupPosition: 20
+
+  - id: period_code
+    name: 周期编码
+    type: string
+    db_column: period_code
+    required: true
+    max_length: 40
+    description: 薪资周期编码快照（打印不 join 周期表）
+    # 注意：同周期多员工各一张工资条，period_code 不是唯一业务键（仅作打印单号）。
+    semantics:
+      meaning: 薪资周期编码快照
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 周期
+      fieldGroupPosition: 30
+
+  - id: period_start
+    name: 周期开始
+    type: datetime
+    db_column: period_start
+    required: true
+    description: 周期开始日快照（含）
+    semantics:
+      meaning: 周期开始日快照
+      filterable: true
+      filter_type: date
+      filter_label: 周期开始
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期
+      fieldGroupPosition: 40
+
+  - id: period_end
+    name: 周期结束
+    type: datetime
+    db_column: period_end
+    required: true
+    description: 周期结束日快照（含）
+    semantics:
+      meaning: 周期结束日快照
+      filterable: true
+      filter_type: date
+      filter_label: 周期结束
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期
+      fieldGroupPosition: 50
+
+  - id: currency
+    name: 币种快照
+    type: string
+    db_column: currency
+    required: true
+    max_length: 3
+    description: 币种快照（ISO 4217 三字码）
+    semantics:
+      meaning: 币种快照
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 周期
+      fieldGroupPosition: 60
+
+  - id: gross_amount
+    name: 应发金额
+    type: decimal
+    db_column: gross_amount
+    required: true
+    default: 0
+    description: 应发金额快照（发布时由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 应发金额快照
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: deduction_amount
+    name: 扣款金额
+    type: decimal
+    db_column: deduction_amount
+    required: true
+    default: 0
+    description: 扣款金额快照（发布时由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 扣款金额快照
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 金额
+      fieldGroupPosition: 80
+
+  - id: net_amount
+    name: 实发金额
+    type: decimal
+    db_column: net_amount
+    required: true
+    default: 0
+    description: 实发金额快照 = 应发 - 扣款（发布时由明细聚合写入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 2
+    semantics:
+      meaning: 实发金额快照
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 金额
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: PUBLISHED
+    description: 工资条状态（已发布 / 已撤销），为批次状态的投影，无独立迁移
+    enum_values:
+      - value: PUBLISHED
+        label: 已发布
+        color: success
+        is_initial: true
+      - value: REVOKED
+        label: 已撤销
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payslip_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工资条状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    required: true
+    description: 发布时间（唯一写入点为批次 publish 动作）
+    semantics:
+      meaning: 工资条发布时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 110
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 组织范围；空 = 全租户
+    semantics:
+      meaning: 归属组织引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 归属组织
+      filter_scope: local
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 180
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [batch_id, employee_id]
+    unique: true
+    name: ux_payslip_batch_employee
+
+relations:
+  - id: payslip_to_batch
+    name: 来源批次
+    type: reference
+    target: payroll_result_batch
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 工资条来源批次（真外键）
+  - id: payslip_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 工资条归属员工（真外键）
+  - id: payslip_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  # 不设独立菜单：员工侧走自助门户（/api/v1/self/*），管理侧从结果批次抽屉查看。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 工资条
+    columns:
+      - field: period_code
+        width: 140
+        sortable: true
+      - field: employee_id
+        width: 160
+      - field: currency
+        width: 90
+      - field: gross_amount
+        width: 130
+      - field: deduction_amount
+        width: 130
+      - field: net_amount
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: published_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [period_code]
+    actions:
+      - id: print
+        label: 打印工资条
+        icon: print
+        type: default
+    defaultSort:
+      field: published_at
+      order: desc
+  form:
+    title: 工资条
+    layout: vertical
+    sections:
+      - title: 周期
+        columns:
+          - fields: [period_code, employee_id]
+          - fields: [period_start, period_end]
+          - fields: [currency, batch_id]
+      - title: 金额
+        columns:
+          - fields: [gross_amount, deduction_amount]
+          - fields: [net_amount]
+      - title: 状态
+        columns:
+          - fields: [status, published_at]
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 工资条详情
+    tabs:
+      - id: basic
+        label: 工资条
+        type: fields
+        fields: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, status, published_at, org_id]

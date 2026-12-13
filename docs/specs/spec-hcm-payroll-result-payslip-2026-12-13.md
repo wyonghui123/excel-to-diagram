@@ -1,6 +1,7 @@
 # HCM 薪酬结果承接与工资条（B6 / P1）：细化实现方案
 
-> v1.0 · 2026-12-13 · 性质：**实现规格（未落码）**
+> v1.1 · 2026-12-13 · 性质：**实现规格（未落码；v1.1 细化到元数据/契约级并完成单一事实审视）**
+> 变更：新增 §2.6 元数据契约、§3.6 错误码与事务边界、§4.4 API 契约；`payslip.status` 改用 `payslip_status`；撤销动作归属批次；对账白名单改为数据驱动；§10 重写为审视报告（修正清单见 §10.3）。
 > 上游：
 > - [roadmap §5 Phase B](roadmap-hcm-2026-12-10.md)（B1 已落码，本规格为 B1 的下游承接）
 > - [spec-hcm-payroll-b1-2026-12-12.md](spec-hcm-payroll-b1-2026-12-12.md)（导出契约 / 17 键 DTO / 批次状态机）
@@ -37,7 +38,7 @@
 
 ---
 
-## 2. 对象模型（3 新 BO + 2 枚举 + 1 列扩展）
+## 2. 对象模型（3 新 BO + 2 新枚举；不扩既有表）
 
 > 统一约定：`aspects: [audit_aspect]`、`semantics.category: transactional`、`org_scope.mode: direct`（员工侧不走通用列表，见 §5）、`display_name_field: code`。
 
@@ -107,11 +108,14 @@
 | `period_code` / `period_start` / `period_end` | — | 是 | 周期快照（打印不 join 周期表） |
 | `currency` | CHAR(3) | 是 | 币种快照 |
 | `gross_amount` / `deduction_amount` / `net_amount` | DECIMAL(14,2) | 是 | 发布快照，**唯一写入点 = 发布动作**，且必须满足 `gross - deduction = net`、`Σ lines = 快照` |
-| `status` | enum `payroll_result_status` | 是 | 仅允许 `PUBLISHED` / `REVOKED` |
+| `status` | enum `payslip_status` | 是 | 仅允许 `PUBLISHED` / `REVOKED`（批次状态的投影，非独立状态机） |
 | `published_at` | DATETIME | 是 | 发布时间 |
 | `org_id` + 审计列 | — | — | — |
 
 唯一：`ux_payslip_batch_employee(tenant_id, batch_id, employee_id)`。
+
+`document_profile`：`number_field: period_code`、`state_field: status`（打印平台据此取单号、状态做水印）；`display_name_field: period_code`。
+`status` **不设独立 `transitions`**：只由 `publish` / `revoke` 两个批次动作在同一事务内投影写入（写入点唯一，见 §10.3 F-1）。
 
 为什么需要这张“冗余汇总表”：
 1. 打印平台的文档锚点必须是一个可 `load_document` 的 header 记录，批次是“多员工”粒度，不能直接顶替；
@@ -119,14 +123,37 @@
 3. 与 `attendance_period_summary` 同构（关账快照），不引入新的状态推导逻辑。
    冗余的代价用不变量守住：**快照只能由 `publish` 单向生成**，且单测断言与明细聚合逐分相等。
 
-### 2.4 枚举
+### 2.4 枚举（新增 2 个，其余复用）
 
-- `payroll_result_status`（`IMPORTED` / `RECONCILED` / `PUBLISHED` / `REVOKED`）；`payslip.status` 复用它，不新建枚举（MD-1）。
-- `payroll_target_system` / `payroll_item_category` / `payroll_line_unit` **全部复用** B1 既有枚举，不重复播种。
+- `payroll_result_status`（`IMPORTED` / `RECONCILED` / `PUBLISHED` / `REVOKED`），`is_initial = IMPORTED`。
+- `payslip_status`（`PUBLISHED` / `REVOKED`），`is_initial = PUBLISHED`。
+  - **不复用** `payroll_result_status`：域不一致（工资条永远不存在 `IMPORTED` / `RECONCILED`）。复用会让 YAML `enum_values`（生成 DDL CHECK）与 `value_help`（下拉取枚举表）出现两套值域，是元数据驱动的反例。
+- `payroll_target_system` / `payroll_item_category` / `payroll_line_unit` **全部复用** B1 既有枚举，不重复播种（`value_help.source.type: enum` 直接引用既有 `enum_type_id`）。
+- 一致性双守：`test_schema_enum_consistency.py`（YAML `enum_values` ↔ 快照 CHECK）+ v548 测试断言 YAML `enum_values` ≡ `NEW_ENUMS` 值集合（沿用 `test_hcm_core_enums.py` 模式）。
 
 ### 2.5 `payroll_period` 扩展（0/1 列）
 
 若 `payroll_period` 需要 `result_batch_id` 反向指针则加可空列；**默认不加**——批次用 `payroll_period_id` 外键即可，反向查询走索引，避免双向指针漂移。
+
+### 2.6 元数据契约（YAML 级落点，逐项为唯一事实源）
+
+> 原则：**字段 / 索引 / 状态机 / 动作 / 视图全部在 BO YAML 声明**；迁移只做 DDL 与枚举、权限播种；服务只按声明执行。键名沿用 `payroll_period.yaml` / `attendance_payroll_input.yaml` 现有写法。
+
+| 落点 | `payroll_result_batch.yaml` | `payroll_result_line.yaml` | `payslip.yaml` |
+|---|---|---|---|
+| 标识 | `table_name: payroll_result_batches`；`display_name_field: code` | `table_name: payroll_result_lines`；`display_name_field: item_code` | `table_name: payslips`；`display_name_field: period_code` |
+| 归属 | `semantics.category: transactional`；`org_scope.mode: direct`（field `org_id`） | `semantics.category: transactional`（`org_scope` 透传批次） | 同左 |
+| 父子 | `ui_view_config.child_sections: [{child_object: payroll_result_line, display: tab}]` | `parent_object: payroll_result_batch`；`hierarchy.parent_field: batch_id` | `child_sections: [{child_object: payroll_result_line, parent_field: payslip_id, display: tab}]`（依赖 §4.3 平台小改） |
+| 台账/删除 | `aspects: [audit_aspect]`；`deletion_policy.mode: restrict` | 同左 | 同左（三表禁级联删） |
+| 写入口 | `generic_api_mode: read_only` | `generic_api_mode: read_only` | `generic_api_mode: read_only` |
+| 枚举引用 | `source_system → enum payroll_target_system`；`status → payroll_result_status` | `category → payroll_item_category`；`unit → payroll_line_unit` | `status → payslip_status` |
+| 关联下拉 | `payroll_period_id → payroll_period`；`attendance_payroll_input_id → attendance_payroll_input`；`currency_id → currency`；`org_id → org` | `batch_id → payroll_result_batch`；`employee_id → employee`；`payslip_id → payslip` | `batch_id → payroll_result_batch`；`employee_id → employee`；`org_id → org` |
+| 状态机 | `transitions`: `reconcile(IMPORTED→RECONCILED)` / `publish(RECONCILED→PUBLISHED)` / `revoke(PUBLISHED→REVOKED)`，各带 `permission` | 无（明细无状态） | **无**（`status` 为批次投影，见 §10.3 F-1） |
+| 动作 | `action_runtime` 4 条：`import` / `reconcile` / `publish` / `revoke` | 无（只读） | 无（`revoke` 归批次，避免双主人） |
+| 视图 | `ui_view_config` 三态齐全 + `skip_auto_menu: true` | 三态（主要作子表复用）+ `skip_auto_menu: true` | 三态 + `skip_auto_menu: true` |
+| 打印 | `child_sections` 供 `print_service.load_document` 取明细 | 字段可被 `print_template` 白名单引用 | `document_profile.number_field/state_field` 齐备 |
+
+字段级 `semantics`：金额列 `readonly_always: true` 且 `data_category: number`；`code` / `source_batch_no` / `item_code` `searchable: true`；`status` / `source_system` / `category` `filterable: true`（`filter_type: enum`，`filter_scope: local`）；PII 字段（`employee_no` 之外）一概不新增。
 
 ---
 
@@ -153,7 +180,7 @@
 | `EXTRA_IN_RESULT` | 结果有、基线无（外部独有工资项，如基本工资/个税） | **否**（正常，只记录） |
 | `DUPLICATE_LINE` | 同键重复行且非补发标记 | 是 |
 
-- 对账范围只覆盖**考勤来源项**（`item_code` ∈ B1 的 13 项白名单），外部独有项天然不参与，避免“外部含个税就永远对不上”的伪差异。
+- 对账范围只覆盖**考勤来源项**：白名单**从数据派生**——`payroll_item` 中 `source_item_code IS NOT NULL` 的 `code` 集合（B1 现有 13 项），服务内**禁止硬编码 13 个字符串**；集合为空时按 `PAYROLL_RESULT_BASELINE_MISSING` 处理。外部独有项天然不参与，避免“外部含个税就永远对不上”的伪差异。
 - `mode='strict'`：有阻断差异 → `batch.status` 保持 `IMPORTED`，写 `reconcile_summary_json`，抛 `PAYROLL_RESULT_RECONCILE_DIFF`（错误串带差异计数）。
 - `mode='warn'`：允许带差异进入 `RECONCILED`，**必须**提供 `override_reason`，写 `change_event`（`payroll_result.reconcile_override`）；`EXTRA_IN_RESULT` 单靠它不算差异，不需要 override。
 - `attendance_payroll_input_id` 为空 → 只能 `warn` 且强制 override（`PAYROLL_RESULT_BASELINE_MISSING`）。
@@ -176,6 +203,23 @@
 - `get_employee_payslip(conn, tenant_id, employee_id, payslip_id)`：校验归属，否则 `PAYSLIP_NOT_FOUND`（统一 404，避免探测他人是否存在）。
 - `group_payslip_lines(payslip_id)`：`EARNING` / `DEDUCTION` 两组 + `EMPLOYER_COST` 单列（不展示给员工的项按 `payroll_item.category` 过滤）。
 
+### 3.6 错误码与事务边界
+
+| 错误码 | HTTP | 触发 | 副作用 |
+|---|---|---|---|
+| `PAYROLL_RESULT_TOTAL_MISMATCH` | 400 | 汇总 ≠ 明细聚合（容差 0.01） | 零写入 |
+| `PAYROLL_RESULT_MULTI_CURRENCY` | 400 | 明细币种 ≠ 批次币种 | 零写入 |
+| `PAYROLL_RESULT_INVALID_LINE` | 400 | `amount ≤ 0` / `category` 非法 / 员工或工号不匹配（错误串带行号） | 零写入 |
+| `PAYROLL_RESULT_IMMUTABLE` | 409 | 已 `PUBLISHED` 后重导 | 零写入 |
+| `PAYROLL_RESULT_RECONCILE_DIFF` | 409 | strict 模式存在阻断差异 | 只写 `reconcile_summary_json` |
+| `PAYROLL_RESULT_BASELINE_MISSING` | 400 | 无 `attendance_payroll_input_id` 且未给 override | 零写入 |
+| `PAYROLL_RESULT_NOT_RECONCILED` | 409 | 非 `RECONCILED` 发布 | 零写入 |
+| `PAYROLL_PERIOD_NOT_LOCKED` | 409 | 周期仍 `OPEN` | 零写入 |
+| `PAYROLL_RESULT_INVALID_STATE` | 409 | 迁移动作的前置状态不满足 | 零写入 |
+| `PAYSLIP_NOT_FOUND` | 404 | 员工侧不存在 / 非本人 / 未发布 / 已撤销（统一不区分） | 只记 `change_event` 失败尝试 |
+
+事务边界：`import` = 一个事务（先删后插 + 汇总二次校验，任何异常整体回滚）；`publish` = 一个事务（写 payslips → 回填 `payslip_id` → batch 状态/时间戳）；`revoke` = 一个事务（payslips 状态 + batch 状态 + 事件）。所有状态字段只允许在对应动作内更新，`apply_state` 之外禁止裸写（`test_status_write_boundary.py` 登记）。
+
 ---
 
 ## 4. 动作与 API
@@ -187,9 +231,9 @@
 | `payroll_result_batch.import` | `payroll_result_batch:import` | 接收 JSON；Excel 走既有 `import_export_service`（`payroll_result_line` 导入方案） |
 | `payroll_result_batch.reconcile` | `payroll_result_batch:reconcile` | 参数 `mode` |
 | `payroll_result_batch.publish` | `payroll_result_batch:publish` | 发布 |
-| `payslip.revoke` | `payroll_result_batch:revoke` | 撤销（需 `reason`） |
+| `payroll_result_batch.revoke` | `payroll_result_batch:revoke` | 撤销（需 `reason`）；**不挂 `payslip.revoke`**，状态机只有一个主人 |
 
-挂 `action_runtime`，handler 在 `payroll_result_service`（与 B1 的 `payroll_batch_export_handler` 同一模式）。
+挂 `action_runtime`，handler 在 `payroll_result_service`（与 B1 的 `payroll_batch_export_handler` 同一模式）。四条声明键必须齐备：`action_ref` / `label` / `handler` / `permission` / `input_schema` / `output_schema` / `governance: audit` / `idempotent`；`input_schema` 只声明服务真实消费的键（`import` 的 `lines[]` 同 §3.1；`reconcile` 的 `mode ∈ {strict,warn}` + `override_reason`；`publish` 无参数；`revoke` 的 `reason` 必填、长度 ≤ 200）。
 
 ### 4.2 员工侧（`meta/api/self_service_api.py`，前缀 `/api/v1/self`）
 
@@ -206,6 +250,18 @@
 - 新增 print 模板：`bo_code = payslip`、`type_code = payslip`，header 绑 `payslip` 汇总字段，子集合 `payroll_result_lines`（`payslip_id` 关联）。
 - `payslip.status = PUBLISHED` ⇒ 正式件；`REVOKED` ⇒ `print_service` 现有非正式状态水印逻辑接管（`NON_FORMAL_STATES` 增 `revoked`）。
 - 模板变量白名单只放：工号、姓名、期间、各工资项、三项汇总、币种。**禁止**放身份证/银行卡号（PII 最小化）。
+- **T5/T6 前置（平台小改）**：`print_service.load_document` 目前只按子对象 `hierarchy.parent_field` 找父键（[print_service.py](../meta/services/print_service.py) L125-L138），而 `payroll_result_line` 的主父键是 `batch_id`，工资条需要 `payslip_id`。需让 `child_sections` 支持段级 `parent_field` 覆盖（`_section_field(section, 'parent_field') or _parent_field(...)`），并补一条“同一子对象被两个 header 引用时各取各父键”的单测；否则工资条 PDF 会打到别人的明细上。
+
+### 4.4 员工侧响应契约（`ok()` 信封内）
+
+| 端点 | `data` 形状 |
+|---|---|
+| `GET /api/v1/self/payslips` | `{items: [{id, period_code, period_start, period_end, net_amount, currency}], total}`；不返回 `status`（恒 `PUBLISHED`）；列描述走 `view_meta.list_columns('payslip', items, include=...)`，不手写列 |
+| `GET /api/v1/self/payslips/<id>` | `{payslip: {id, period_*, gross_amount, deduction_amount, net_amount, currency, published_at}, groups: {earnings: [...], deductions: [...], employer_costs: [...]}, detail_facets: [...]}`；行字段 `item_name / quantity / unit / amount`；不返回 `employee_id`、`batch_id`、`cost_center_code` |
+| `GET .../pdf` | `Content-Type: application/pdf` + `Content-Disposition`；归档走 `print_service.print_document('payslip', id, trigger='download')`；失败映射 `PAYSLIP_PDF_FAILED`（500） |
+
+- 三个端点身份一律由 `resolve_self_context` 解析，**不接受前端传 `employee_id`**。
+- 列表默认 12 条、`limit ≤ 50`；按 `period_start DESC, id DESC`，游标口径与既有自助列表一致。
 
 ---
 
@@ -218,7 +274,7 @@
 | 薪酬管理员 | 全租户 | 导入/对账/发布/撤销四码分离，不复用通用 CRUD 权限 |
 | 审计 | 只读 | 可查 `change_event` 与 `print_runs`，不可看明文金额以外的 PII |
 
-- `payroll_result_batch` / `payslip` 均 `skip_auto_menu: true`：**不允许**通过通用 BO 列表暴露（金额敏感）；HR 走专用元数据页 + 动作，员工走 `/api/v1/self`。
+- `payroll_result_batch` / `payslip` / `payroll_result_line` 均 `skip_auto_menu: true` + `generic_api_mode: read_only`：**写入口只有 4 个动作**，通用 CRUD 一律不可用（金额敏感 + 防绕过状态机）；HR 走专用元数据页 + 动作，员工走 `/api/v1/self`。读路径仍走通用 BO 读接口，受 `org_scope` 与对象权限过滤。
 - 所有读路径写 `change_event`（`payslip.viewed`，只记 employee/payslip id，不记金额），便于合规追溯。
 
 ---
@@ -227,12 +283,13 @@
 
 > 编号落码前再核对（当前最大 v547；v548 若被其他会话占用则顺延，禁止跳号）。
 
-1. 建表：`payroll_result_batches` / `payroll_result_lines` / `payslips`（DDL 逐字复制 `generated_schema.sql`，由 `test_schema_migration_drift.py` 守护）。
-2. 索引：§2 中 5 个索引 + `ux_payslip_batch_employee`。
-3. 枚举：只播种 `payroll_result_status`（4 值）；其余复用 B1 枚举，不重复播种。
-4. `verify`：三表 + 索引存在；缺表打印 `[SKIP]` 返回 True（沿用 v517 约定）。
-5. `rollback`：`DROP TABLE IF EXISTS payslips / payroll_result_lines / payroll_result_batches`（顺序：子 → 父）。
-6. 不播业务数据、不预置工资项（工资项字典 `payroll_item` 已由 B1 提供）。
+1. 建表：`payroll_result_batches` / `payroll_result_lines` / `payslips`（DDL 逐字复制 `generated_schema.sql`，由 `test_schema_migration_drift.py` 守护；**YAML 先落、快照重建后再写迁移**，禁止先手写 DDL）。
+2. 索引（6 条）：`ux_payroll_result_batch_code`、`ux_payroll_result_batch_source`、`idx_payroll_result_batch_period`、`idx_payroll_result_line_batch`、`idx_payroll_result_line_payslip`、`ux_payslip_batch_employee`。
+3. 枚举播种（2 个，走 `v538` 的 `NEW_ENUMS` + `_do_enums` 幂等约定）：`payroll_result_status`（4 值，`is_initial = IMPORTED`）、`payslip_status`（2 值，`is_initial = PUBLISHED`）。**不重复播种** `payroll_target_system` / `payroll_item_category` / `payroll_line_unit`。
+4. 权限播种（4 码，沿用 v538 的 action-permission 模式）：`payroll_result_batch:import|reconcile|publish|revoke`；**不播种** `payslip:*` / `payroll_result_line:*` 通用 CRUD 码（与 `generic_api_mode: read_only` 双保险）。
+5. `verify`：三表 + 6 索引 + 2 枚举存在；缺表打印 `[SKIP]` 返回 True（沿用 v517 约定）。
+6. `rollback`：按子 → 父删表（`payslips` → `payroll_result_lines` → `payroll_result_batches`），再删枚举（先 `enum_values` 后 `enum_types`）。
+7. 不播业务数据、不预置工资项与打印模板（模板属于 T5/T6 的数据初始化）。
 
 ---
 
@@ -240,7 +297,7 @@
 
 | 编号 | 内容 | 交付物 | 验收 |
 |---|---|---|---|
-| **T1** | 三个 BO + 枚举 + 迁移 | 3 个 YAML（含 `ui_view_config`）+ `v548` 迁移 + drift 通过 | 表/索引/枚举存在；`test_schema_migration_drift.py` 绿；导入空批次可建 |
+| **T1** | 三个 BO + 2 枚举 + 迁移 | 3 个 YAML（含 `ui_view_config` 三态 / `transitions` / `action_runtime` / `generic_api_mode: read_only`）+ `v548`（2 枚举 + 4 权限）+ drift 通过 | 表/6 索引/2 枚举存在；`test_schema_migration_drift.py` 绿；`test_schema_enum_consistency.py` 绿；空批次可建 |
 | **T2** | 导入 + 幂等 + 汇总校验 | `payroll_result_service.import_payroll_result` | 同 `source_batch_no` 重导不重复；`PUBLISHED` 后拒改；汇总≠聚合 → `PAYROLL_RESULT_TOTAL_MISMATCH` |
 | **T3** | 对账门禁 | `reconcile_payroll_result`（strict / warn） | 缺项/金额差/重复行阻断；`EXTRA_IN_RESULT` 不阻断；warn 必须 `override_reason` 且写事件 |
 | **T4** | 发布 + 快照 + 撤销 | `publish_payroll_result` / `revoke_payroll_result` | 快照 = 明细聚合（逐分相等）；非 `RECONCILED` 拒发布；撤销后员工不可见、数据保留 |
@@ -265,6 +322,9 @@
 9. 员工 A 请求员工 B 的 payslip → 404；请求未发布批次 → 404。
 10. 撤销后再请求 → 404；`payslips` 行与 `change_event` 保留。
 11. PDF 下载 → 附件归档 + `print_runs` 一条；模板变量无身份证/银行卡。
+12. 元数据守卫：`payroll_result_line` 在工资条详情下按 `payslip_id` 取数、在批次详情下按 `batch_id` 取数（段级 `parent_field` 生效，两处互不串行）。
+13. 通用 API 写拦截：`POST/PUT/DELETE` 到 `payslip*` / `payroll_result_*` → 拒绝（`generic_api_mode: read_only`），无旁路写入。
+14. 枚举域一致：`payslip.status` 下拉只有 `PUBLISHED` / `REVOKED`，DDL CHECK 与 `enum_values` 同集合。
 
 ---
 
@@ -278,18 +338,37 @@
 
 ---
 
-## 10. 自审（单一事实 / 元数据驱动）
+## 10. 单一事实 / 元数据模型驱动审视（v1.1）
 
-| 判据 | 落点 |
-|---|---|
-| SSOT-1 金额唯一源 | `payroll_result_lines.amount`；`payslip` 只是发布快照，`publish` 单向生成且单测逐分校验 |
-| SSOT-2 人员口径 | 工号/姓名/周期/币种全部快照进明细与 payslip，打印与展示不 join 实时主数据（防事后漂移） |
-| SSOT-3 状态唯一 | 批次 `IMPORTED → RECONCILED → PUBLISHED → REVOKED`，`payslip` 不独立推导状态，跟随批次 |
-| SSOT-4 DDL 单源 | YAML → `generated_schema.sql`；迁移逐字复制 + drift 守卫 |
-| MD-1 枚举复用 | 只新增 `payroll_result_status`；目标系统/工资项分类/单位复用 B1 枚举 |
-| MD-2 视图元数据化 | HR 侧三态 `ui_view_config`（list 列：周期/来源/员工数/实发/状态；detail 含对账摘要 + 明细子表） |
-| MD-3 数据/元数据分离 | 迁移不播业务数据；工资条版式走 print 模板（数据），不写死在代码 |
-| MD-4 不硬编码下拉 | `source_system` / `category` / `unit` 全部 `value_help → enum_type_id` |
+### 10.1 事实源矩阵（谁说了算）
+
+| 事实 | 唯一来源 | 消费方 | 守护 |
+|---|---|---|---|
+| 表结构 / 列 / 类型 / 可空 / 默认 | BO YAML → `generated_schema.sql` | 迁移 DDL、BO 引擎 | `test_schema_migration_drift.py` |
+| 状态集合与初始值 | `enum_types` / `enum_values`（迁移播种）+ YAML `enum_values` | DDL CHECK、下拉、服务校验 | `test_schema_enum_consistency.py` + v548 枚举断言 |
+| 状态迁移（谁能改状态） | YAML `transitions`（批次 3 条） | action 层门禁 | `test_status_write_boundary.py` |
+| 动作与权限码 | YAML `action_runtime` + 权限播种 | 动作路由、按钮显隐 | 权限表 + 动作单测 |
+| 视图列 / 表单 / 详情 / 子表 | YAML `ui_view_config` | 通用页、`view_meta`、打印 | 前端零写死列 |
+| 金额 | `payroll_result_lines.amount` | 批次汇总、工资条快照、打印 | 聚合校验 + 发布单测 |
+| 工资条版式 | `print_template`（数据） | `print_service` | 模板不落代码 |
+| 对账白名单 | `payroll_item.source_item_code`（数据） | `reconcile_payroll_result` | 禁止硬编码 13 项 |
+
+### 10.2 结论
+
+- **符合**：字段 / 索引 / 状态机 / 动作 / 视图 / 打印模板全部有且只有一个声明点；服务只做事务与校验，不持有第二份结构知识。
+- **需要平台小改 1 处**：`print_service.load_document` 的子表父键需支持段级 `parent_field`（§4.3），否则「一张明细表两个父锚点」只能靠复制表解决，反而破坏 SSOT。
+- **落码评审红线**：服务内硬编码状态字符串数组、硬编码 13 个考勤项、前端手写列、`payslip` 金额二次计算、迁移手写与快照不一致的 DDL。
+
+### 10.3 v1.1 审视发现与修正
+
+| # | 发现（v1.0 的问题） | 性质 | 修正 |
+|---|---|---|---|
+| F-1 | `payslip.status` 复用 `payroll_result_status`：CHECK 放开 `IMPORTED/RECONCILED`，下拉也出现非法值 | 枚举域不一致 | 新建 `payslip_status`（2 值）；`status` 定义为批次状态的**投影**，只由 publish/revoke 写 |
+| F-2 | 撤销动作声明在 `payslip.revoke`，但状态机在批次上 | 动作/状态双主人 | 改为 `payroll_result_batch.revoke`；`payslip` 无 transitions、无动作 |
+| F-3 | 对账写死「13 项白名单」 | 元数据 vs 代码双源 | 改为 `payroll_item.source_item_code` 数据派生 |
+| F-4 | `payroll_result_line` 同时挂批次与工资条，通用 `load_document` 只认 `hierarchy.parent_field` | 父子锚点冲突 | `child_sections` 支持段级 `parent_field`（平台改动 + 单测） |
+| F-5 | 三对象未声明 `generic_api_mode`，通用 CRUD 可能绕过状态机直写金额 | 写入口多源 | 三对象 `generic_api_mode: read_only` + 不播种通用 CRUD 权限 |
+| F-6 | 批次/工资条汇总列与明细金额并存 | 必要冗余 | 保留，但定义「只由聚合单向写入」+ 发布逐分断言；禁止任何反写 |
 
 ---
 
