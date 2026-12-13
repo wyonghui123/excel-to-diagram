@@ -13,6 +13,7 @@ from flask import Blueprint, Response, g, request, stream_with_context
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from meta.api._response_contract import error_response, ok
+from meta.core.tenant_context import current_tenant_id
 from meta.services.auth_middleware import login_required
 from meta.services import view_meta
 from meta.services.employee_self_service_service import (
@@ -405,6 +406,103 @@ def delete_benefit_enrollment_dependent(enrollment_id: int,
     ctx = _current_context(ds)
     return ok(benefit_self_service.remove_dependent(
         ds, ctx, enrollment_id, dependent_id), '家属已解绑')
+
+
+# ----------------------------------------------------------------------
+# [B6/T5] 我的工资条：列表 / 明细 / PDF
+# 身份一律由 resolve_self_context 解析，不接受前端传 employee_id；
+# 未发布、已撤销、他人 id 统一 404（服务层 PAYSLIP_NOT_FOUND）。
+# ----------------------------------------------------------------------
+def _payslip_employee_id(ctx) -> int:
+    employee_id = getattr(ctx, 'employee_id', None)
+    if employee_id in (None, ''):
+        raise SelfServiceError('登录态未关联员工档案', 'SELF_EMPLOYEE_MISSING', 404)
+    return int(employee_id)
+
+
+def _payslip_lookup(fn, *args):
+    """服务层 PAYSLIP_NOT_FOUND（ValueError 前缀）→ 统一 404 语义错误。"""
+    from meta.services import payroll_result_service
+
+    try:
+        return fn(*args)
+    except ValueError as exc:
+        if str(exc).startswith(payroll_result_service.CODE_PAYSLIP_NOT_FOUND):
+            raise SelfServiceError(
+                '工资条不存在', payroll_result_service.CODE_PAYSLIP_NOT_FOUND, 404)
+        raise
+
+
+@self_service_bp.route('/api/v1/self/payslips', methods=['GET'])
+@login_required
+@_handle
+def get_payslips():
+    from meta.services import payroll_result_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    limit = request.args.get('limit')
+    result = _payslip_lookup(
+        payroll_result_service.list_employee_payslips,
+        ds, current_tenant_id(), _payslip_employee_id(ctx),
+        int(limit) if limit else payroll_result_service.DEFAULT_PAYSLIP_LIMIT)
+    # 列描述只从 payslip YAML 派生；status 恒 PUBLISHED，不下发
+    result['list_columns'] = view_meta.list_columns(
+        'payslip', result.get('items') or [])
+    return ok(result)
+
+
+@self_service_bp.route('/api/v1/self/payslips/<int:payslip_id>', methods=['GET'])
+@login_required
+@_handle
+def get_payslip_detail(payslip_id: int):
+    from meta.services import payroll_result_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    data = _payslip_lookup(
+        payroll_result_service.get_employee_payslip,
+        ds, current_tenant_id(), _payslip_employee_id(ctx), payslip_id)
+    data['detail_facets'] = view_meta.detail_facets(
+        'payslip', dict(data.get('payslip') or {}), skip_foreign_keys=True)
+    lines = [line for group in (data.get('groups') or {}).values()
+             for line in (group or [])]
+    data['line_columns'] = view_meta.list_columns('payroll_result_line', lines)
+    return ok(data)
+
+
+@self_service_bp.route(
+    '/api/v1/self/payslips/<int:payslip_id>/pdf', methods=['GET'])
+@login_required
+@_handle
+def get_payslip_pdf(payslip_id: int):
+    from meta.services import payroll_result_service, print_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    # 先做归属校验：他人 / 未发布 / 已撤销一律 404，不进入渲染
+    detail = _payslip_lookup(
+        payroll_result_service.get_employee_payslip,
+        ds, current_tenant_id(), _payslip_employee_id(ctx), payslip_id)
+    user = getattr(g, 'current_user', None) or {}
+    try:
+        result = print_service.print_document(
+            'payslip', 'payslip', str(payslip_id), trigger='download',
+            operator=user if isinstance(user, dict) else None)
+    except Exception as exc:  # 渲染 / 归档任一环节失败 → 500
+        logger.warning('工资条 PDF 生成失败 payslip=%s: %s', payslip_id, exc)
+        raise SelfServiceError('工资条 PDF 生成失败', 'PAYSLIP_PDF_FAILED', 500)
+    period_code = str((detail.get('payslip') or {}).get('period_code')
+                      or payslip_id)
+    filename = 'payslip-%s.pdf' % period_code
+    headers = {
+        'Content-Disposition':
+            "attachment; filename=\"payslip-%d.pdf\"; filename*=UTF-8''%s"
+            % (int(payslip_id), quote(filename)),
+        'Cache-Control': 'no-store',
+    }
+    return Response(result['pdf'], mimetype='application/pdf',
+                    headers=headers)
 
 
 def register_self_service_blueprint(app) -> None:

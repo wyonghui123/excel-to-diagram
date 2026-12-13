@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """T5: 员工自助门户 HTTP 契约（/api/v1/self/*）与越权矩阵。
 
 覆盖: 403/403/409 身份解析、目录过滤、档案 L2 掩码、
@@ -38,6 +38,7 @@ TABLES = [
     'service_request_lines', 'person_change_request_lines', 'tasks',
     'person_documents', 'person_document_types', 'background_checks',
     'occupational_health_exams', 'safety_permits',
+    'payroll_result_batches', 'payroll_result_lines', 'payslips',
 ]
 
 _HR_CHANGE = 'HR_PROFILE_CHANGE'
@@ -119,6 +120,39 @@ def _seed(conn):
         "INSERT INTO service_requests (id, request_no, title, status, "
         "requester_org_id, provider_org_id, requester_party_id, tenant_id) "
         "VALUES (71, 'SR-OTHER', '他人申请', 'submitted', 7, 55, 999, 1)")
+    # [B6/T5] 工资条：81/82 本人已发布（按周期倒序），83 已撤销，84 他人
+    conn.executemany(
+        "INSERT INTO payslips (id, batch_id, employee_id, period_code, "
+        "period_start, period_end, currency, gross_amount, deduction_amount, "
+        "net_amount, status, published_at, tenant_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        [
+            (81, 301, 21, 'PC-2026-11', '2026-11-01', '2026-11-30', 'CNY',
+             10000, 2000, 8000, 'PUBLISHED', '2026-12-05 09:00:00'),
+            (82, 302, 21, 'PC-2026-10', '2026-10-01', '2026-10-31', 'CNY',
+             9800, 1900, 7900, 'PUBLISHED', '2026-11-05 09:00:00'),
+            (83, 303, 21, 'PC-2026-09', '2026-09-01', '2026-09-30', 'CNY',
+             9600, 1800, 7800, 'REVOKED', '2026-10-05 09:00:00'),
+            (84, 304, 999, 'PC-2026-11', '2026-11-01', '2026-11-30', 'CNY',
+             20000, 4000, 16000, 'PUBLISHED', '2026-12-05 09:00:00'),
+        ])
+    conn.executemany(
+        "INSERT INTO payroll_result_lines (id, batch_id, employee_id, "
+        "employee_no, item_code, item_name, category, quantity, unit, amount, "
+        "currency, payslip_id, tenant_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        [
+            (91, 301, 21, 'E0001', 'BASIC', '基本工资', 'EARNING', 1.0,
+             'AMOUNT', 10000, 'CNY', 81),
+            (92, 301, 21, 'E0001', 'TAX', '个人所得税', 'DEDUCTION', None,
+             None, 2000, 'CNY', 81),
+            (93, 301, 21, 'E0001', 'PENSION_ER', '养老（单位）', 'EMPLOYER_COST',
+             None, None, 1600, 'CNY', 81),
+            (94, 301, 21, 'E0001', 'HEADCOUNT', '人数统计', 'STATISTIC', None,
+             None, 1, 'CNY', 81),
+            (95, 303, 21, 'E0001', 'BASIC', '基本工资', 'EARNING', 1.0,
+             'AMOUNT', 9600, 'CNY', 83),
+        ])
     conn.commit()
 
 
@@ -642,3 +676,105 @@ def test_upload_evidence_rejects_oversize(world):
     assert resp.get_json()['code'] == 'SELF_FILE_TOO_LARGE'
     root = Path(os.environ['ATTACHMENT_STORAGE_ROOT'])
     assert not list(root.rglob('*.part'))
+# --------------------------------------------------------- 我的工资条（B6/T5）
+
+def test_payslips_list_only_published_own(world):
+    resp = world.client.get('/api/v1/self/payslips')
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    # 83 已撤销、84 他人 → 不可见；按 period_start DESC, id DESC
+    assert data['total'] == 2
+    assert [item['id'] for item in data['items']] == [81, 82]
+    first = data['items'][0]
+    assert first['period_code'] == 'PC-2026-11'
+    assert first['net_amount'] == 8000
+    # status 恒 PUBLISHED 不下发；employee_id 不外泄
+    assert 'status' not in first
+    assert 'employee_id' not in first
+    fields = [col['field'] for col in data['list_columns']]
+    assert 'period_code' in fields and 'net_amount' in fields
+    assert 'status' not in fields and 'employee_id' not in fields
+
+
+def test_payslips_list_limit_applies(world):
+    resp = world.client.get('/api/v1/self/payslips?limit=1')
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert [item['id'] for item in data['items']] == [81]
+    assert data['total'] == 2
+
+
+def test_payslip_detail_groups_and_facets(world):
+    resp = world.client.get('/api/v1/self/payslips/81')
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    payslip = data['payslip']
+    assert payslip['period_code'] == 'PC-2026-11'
+    assert payslip['gross_amount'] == 10000
+    assert payslip['deduction_amount'] == 2000
+    assert payslip['net_amount'] == 8000
+    assert payslip['published_at']
+    # 身份与批次不外泄
+    assert 'employee_id' not in payslip and 'batch_id' not in payslip
+
+    groups = data['groups']
+    assert [line['item_name'] for line in groups['earnings']] == ['基本工资']
+    assert [line['item_name'] for line in groups['deductions']] == ['个人所得税']
+    assert [line['item_name'] for line in groups['employer_costs']] == ['养老（单位）']
+    # STATISTIC 不进工资条
+    all_names = [line['item_name'] for lines in groups.values() for line in lines]
+    assert '人数统计' not in all_names
+    # 行字段契约固定四项
+    assert set(groups['earnings'][0]) == {'item_name', 'quantity', 'unit', 'amount'}
+    assert data['detail_facets']
+    assert 'amount' in [col['field'] for col in data['line_columns']]
+
+
+@pytest.mark.parametrize('payslip_id', [83, 84, 9999])
+def test_payslip_detail_hidden_returns_404(world, payslip_id):
+    resp = world.client.get('/api/v1/self/payslips/%s' % payslip_id)
+
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'PAYSLIP_NOT_FOUND'
+
+
+def test_payslip_pdf_download(world, monkeypatch):
+    calls = []
+
+    def fake_print(bo_code, type_code, doc_id, **kwargs):
+        calls.append((bo_code, type_code, doc_id, kwargs.get('trigger')))
+        return {'pdf': b'%PDF-1.4 payslip'}
+
+    monkeypatch.setattr('meta.services.print_service.print_document', fake_print)
+    resp = world.client.get('/api/v1/self/payslips/81/pdf')
+
+    assert resp.status_code == 200
+    assert resp.mimetype == 'application/pdf'
+    assert 'attachment' in resp.headers['Content-Disposition']
+    assert resp.data == b'%PDF-1.4 payslip'
+    assert calls == [('payslip', 'payslip', '81', 'download')]
+
+
+def test_payslip_pdf_checks_ownership_before_render(world, monkeypatch):
+    def fake_print(*args, **kwargs):
+        raise AssertionError('他人工资条不应进入渲染')
+
+    monkeypatch.setattr('meta.services.print_service.print_document', fake_print)
+    resp = world.client.get('/api/v1/self/payslips/84/pdf')
+
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'PAYSLIP_NOT_FOUND'
+
+
+def test_payslip_pdf_failure_returns_payslip_pdf_failed(world, monkeypatch):
+    def fake_print(*args, **kwargs):
+        raise RuntimeError('chromium crashed')
+
+    monkeypatch.setattr('meta.services.print_service.print_document', fake_print)
+    resp = world.client.get('/api/v1/self/payslips/81/pdf')
+
+    assert resp.status_code == 500
+    assert resp.get_json()['code'] == 'PAYSLIP_PDF_FAILED'
