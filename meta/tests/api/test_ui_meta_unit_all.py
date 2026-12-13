@@ -8,8 +8,10 @@
 
 import pytest
 
-from meta.api.meta_api import _action_to_dict, _list_column_dict, _validate_condition
-from meta.core.models_ui_config import UIListViewColumn, UIListViewConfig, UIViewConfig
+from meta.api.meta_api import (
+    _action_to_dict, _detail_block, _list_column_dict, _validate_condition)
+from meta.core.models_ui_config import (
+    UIDetailFacet, UIDetailViewConfig, UIListViewColumn, UIListViewConfig, UIViewConfig)
 from meta.core.ui_config.variant_merge import apply_variant, merge_patch
 
 pytestmark = pytest.mark.unit
@@ -144,6 +146,31 @@ def test_action_visible_when_valid_passthrough():
         _FIELD_MAP, [])
     assert payload['visible_when'] == {'field': 'status', 'in': ['failed']}
     assert payload['roles'] == ['admin']
+
+
+def test_detail_block_carries_field_labels_override_and_custom_fetcher():
+    """13.9：分区级 field_labels 覆盖非本对象字段标签；customFetcher 随分区下发。"""
+    config = UIViewConfig(detail=UIDetailViewConfig(facets=[
+        UIDetailFacet(
+            title='头部', key='demo_header', label='头部', fields=['code', 'derived_total'],
+            field_labels={'derived_total': '派生合计'},
+        ),
+        UIDetailFacet(
+            title='影响', key='demo_impact', label='影响', customFetcher='demo_impact',
+            fields=['ext_qty'], field_labels={'ext_qty': '外部数量'},
+        ),
+    ]))
+
+    class _Meta:
+        fields = [_Field('code')]
+
+    sections = _detail_block(config, _Meta())['sections']
+    header, impact = sections
+    # 本对象字段仍取 fields[].name；派生字段走声明覆盖
+    assert header['field_labels'] == {'code': 'code', 'derived_total': '派生合计'}
+    assert header['customFetcher'] == ''
+    assert impact['customFetcher'] == 'demo_impact'
+    assert impact['field_labels'] == {'ext_qty': '外部数量'}
 
 
 def test_ui_meta_explain_reports_sources(api_client):

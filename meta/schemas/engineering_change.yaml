@@ -514,3 +514,73 @@ ui_view_config:
       - field: created_at
         label: 创建时间
         width: 170
+  # [13.9 2026-12-13] 详情视图声明（工程变更单详情页头部 + 两个只读影响分区）。
+  # · data_source：本对象 skip_generic_api，详情由专用端点取数；item_id /
+  #   target_structure_id 由明细行汇总派生，不在本对象 fields 内，故与 list 同口径
+  #   声明 data_source，detail 字段引用校验整体跳过。
+  # · customFetcher：影响预览两个只读分区不在本对象上取行，页面按该标识注册本地
+  #   fetcher（行数据仍来自 where-used 端点），标签/列集由本声明下发。
+  detail:
+    data_source:
+      url: /api/v1/engineering-changes/{id}
+      method: get
+    facets:
+      - key: engineering_change_header
+        label: 变更单信息
+        columns: 2
+        fields:
+          - change_no
+          - status
+          - title
+          - change_type
+          - effective_date
+          - is_auto_apply
+          - project_id
+          - item_id
+          - target_structure_id
+          - created_at
+          - created_by
+          - applied_at
+          - applied_by
+          - reason
+        col_span_map:
+          reason: 2
+        field_labels:
+          item_id: 物料 ID
+          target_structure_id: 目标生产结构
+      - key: engineering_change_impact_parents
+        label: 受影响父项结构
+        customFetcher: engineering_change_impact_parents
+        fields:
+          - structure_id
+          - item_id
+          - usage
+          - revision
+          - status
+          - structure_line_id
+          - component_item_id
+          - qty_per
+        field_labels:
+          structure_id: 结构 ID
+          item_id: 父项物料
+          usage: 用途
+          revision: 版本
+          status: 状态
+          structure_line_id: 结构行
+          component_item_id: 组件物料
+          qty_per: 单位用量
+      - key: engineering_change_impact_work_orders
+        label: 在途工单
+        customFetcher: engineering_change_impact_work_orders
+        fields:
+          - work_order_id
+          - work_order_no
+          - status
+          - components
+          - created_at
+        field_labels:
+          work_order_id: 工单 ID
+          work_order_no: 工单号
+          status: 状态
+          components: 涉及组件
+          created_at: 创建时间

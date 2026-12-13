@@ -38,6 +38,18 @@ def test_unknown_field_reference_blocked():
     assert "missing_field" in message
 
 
+def test_detail_data_source_skips_field_refs():
+    """detail.data_source 声明的详情（专用端点/联查派生）不校验本对象字段引用。"""
+    raw = _raw(ui_view_config={
+        "detail": {
+            "data_source": {"url": "/api/v1/demo/{id}"},
+            "facets": [{"key": "demo_header", "fields": ["code", "derived_total"]}],
+        },
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert result["field"] == []
+
+
 def test_invalid_widget_blocked():
     raw = _raw(fields=[{"id": "code", "ui": {"widget": "bogus_widget"}}])
     result = validate_docs(docs=[("demo.yaml", raw)])

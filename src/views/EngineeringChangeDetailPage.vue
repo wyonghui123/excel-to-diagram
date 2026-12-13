@@ -78,35 +78,39 @@
         :title="actionMessage"
       />
 
-      <AppCard title="变更单信息">
-        <el-descriptions v-if="change" :column="2" border data-test="ec-header">
-          <el-descriptions-item label="变更单号">{{ change.change_no || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="statusTagType(change.status)" size="small">
+      <AppCard :title="headerSection?.label">
+        <el-descriptions
+          v-if="change && headerFields.length"
+          :column="headerSection?.columns || 2"
+          border
+          data-test="ec-header"
+        >
+          <el-descriptions-item
+            v-for="field in headerFields"
+            :key="field"
+            :label="headerLabel(field)"
+            :span="headerSpan(field)"
+          >
+            <el-tag
+              v-if="field === 'status'"
+              :type="statusTagType(change.status)"
+              size="small"
+            >
               {{ statusLabel(change.status) }}
             </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="变更标题">{{ change.title || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="变更类型">{{ changeTypeLabel(change.change_type) }}</el-descriptions-item>
-          <el-descriptions-item label="生效日">{{ change.effective_date || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="到期自动应用">
-            <el-switch
-              :model-value="autoApplyOn"
-              data-test="ec-auto-apply-switch"
-              :disabled="!canToggleAutoApply || acting === 'auto-apply'"
-              @change="handleToggleAutoApply"
-            />
-            <span class="ec-auto-apply-hint">获批且到期后由计划任务自动应用</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="关联项目">{{ change.project_id ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="物料 ID">{{ change.item_id ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="目标生产结构">{{ change.target_structure_id ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="创建时间">{{ change.created_at || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="创建人">{{ change.created_by || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="应用时间">{{ change.applied_at || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="应用人">{{ change.applied_by || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="变更原因" :span="2">
-            {{ change.reason || '—' }}
+            <template v-else-if="field === 'change_type'">
+              {{ changeTypeLabel(change.change_type) }}
+            </template>
+            <template v-else-if="field === 'is_auto_apply'">
+              <el-switch
+                :model-value="autoApplyOn"
+                data-test="ec-auto-apply-switch"
+                :disabled="!canToggleAutoApply || acting === 'auto-apply'"
+                @change="handleToggleAutoApply"
+              />
+              <span class="ec-auto-apply-hint">获批且到期后由计划任务自动应用</span>
+            </template>
+            <template v-else>{{ headerValue(field) }}</template>
           </el-descriptions-item>
         </el-descriptions>
         <span v-else data-test="ec-detail-empty">加载中…</span>
@@ -212,40 +216,24 @@
 
           <div class="ec-impact__section">
             <h4 class="ec-impact__title">
-              受影响父项结构
-              <span class="ec-impact__count">({{ parentStructures.length }})</span>
+              {{ impactSection(IMPACT_PARENT_KEY)?.label }}
+              <span class="ec-impact__count">({{ impactRows(IMPACT_PARENT_KEY).length }})</span>
             </h4>
             <el-table
               v-loading="impactLoading"
-              :data="parentStructures"
-              row-key="structure_line_id"
+              :data="impactRows(IMPACT_PARENT_KEY)"
+              :row-key="IMPACT_ROW_KEYS[IMPACT_PARENT_KEY]"
               border
               size="small"
               data-test="ec-impact-parent-table"
             >
-              <el-table-column label="结构 ID" width="100">
-                <template #default="{ row }">{{ row.structure_id ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="父项物料" width="100">
-                <template #default="{ row }">{{ row.item_id ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="用途" width="100">
-                <template #default="{ row }">{{ row.usage ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="版本" width="100">
-                <template #default="{ row }">{{ row.revision ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="状态" width="100">
-                <template #default="{ row }">{{ row.status ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="结构行" width="90">
-                <template #default="{ row }">{{ row.structure_line_id ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="组件物料" width="100">
-                <template #default="{ row }">{{ row.component_item_id ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="单位用量" width="100">
-                <template #default="{ row }">{{ fmt(row.qty_per) }}</template>
+              <el-table-column
+                v-for="field in impactFields(IMPACT_PARENT_KEY)"
+                :key="field"
+                :label="impactLabel(IMPACT_PARENT_KEY, field)"
+                v-bind="IMPACT_COLUMN_SIZES[field] || {}"
+              >
+                <template #default="{ row }">{{ impactCell(field, row) }}</template>
               </el-table-column>
               <template #empty>
                 <span data-test="ec-impact-parent-empty">无受影响父项结构</span>
@@ -255,31 +243,24 @@
 
           <div class="ec-impact__section">
             <h4 class="ec-impact__title">
-              在途工单
-              <span class="ec-impact__count">({{ workOrders.length }})</span>
+              {{ impactSection(IMPACT_WORK_ORDER_KEY)?.label }}
+              <span class="ec-impact__count">({{ impactRows(IMPACT_WORK_ORDER_KEY).length }})</span>
             </h4>
             <el-table
               v-loading="impactLoading"
-              :data="workOrders"
-              row-key="work_order_id"
+              :data="impactRows(IMPACT_WORK_ORDER_KEY)"
+              :row-key="IMPACT_ROW_KEYS[IMPACT_WORK_ORDER_KEY]"
               border
               size="small"
               data-test="ec-impact-work-order-table"
             >
-              <el-table-column label="工单 ID" width="100">
-                <template #default="{ row }">{{ row.work_order_id ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="工单号" min-width="150">
-                <template #default="{ row }">{{ row.work_order_no ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="状态" width="100">
-                <template #default="{ row }">{{ row.status ?? '—' }}</template>
-              </el-table-column>
-              <el-table-column label="涉及组件" min-width="200">
-                <template #default="{ row }">{{ componentsLabel(row) }}</template>
-              </el-table-column>
-              <el-table-column label="创建时间" width="170">
-                <template #default="{ row }">{{ row.created_at || '—' }}</template>
+              <el-table-column
+                v-for="field in impactFields(IMPACT_WORK_ORDER_KEY)"
+                :key="field"
+                :label="impactLabel(IMPACT_WORK_ORDER_KEY, field)"
+                v-bind="IMPACT_COLUMN_SIZES[field] || {}"
+              >
+                <template #default="{ row }">{{ impactCell(field, row) }}</template>
               </el-table-column>
               <template #empty>
                 <span data-test="ec-impact-work-order-empty">无在途工单</span>
@@ -459,6 +440,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { can } from '@/services/domain/P02/permissionService'
 import { getEnum } from '@/services/meta/metaEnumService'
 import { useEnumOptions } from '@/composables/useEnumOptions'
+import { metaService } from '@/services/meta/metaService'
 import {
   getChange,
   getImpact,
@@ -515,6 +497,93 @@ const pageTitle = computed(() => change.value?.change_no || '工程变更详情'
 const lines = computed(() => change.value?.lines || [])
 const parentStructures = computed(() => impact.value?.parent_structures || [])
 const workOrders = computed(() => impact.value?.work_orders || [])
+
+// [13.9 2026-12-13] 头部 14 项字段与两个只读影响分区的列集全部来自
+// ui-meta detail.sections（engineering_change.yaml → ui_view_config.detail）。
+// 页面只保留「值渲染 / 列宽 / 行键 / data-test」这类展示细节，不再抄一份字段清单。
+const DETAIL_SECTIONS = ref([])
+const HEADER_SECTION_KEY = 'engineering_change_header'
+const IMPACT_PARENT_KEY = 'engineering_change_impact_parents'
+const IMPACT_WORK_ORDER_KEY = 'engineering_change_impact_work_orders'
+
+// 只读分区 fetcher 注册表：键与 yaml detail.facets[].customFetcher 对齐
+const IMPACT_FETCHERS = {
+  [IMPACT_PARENT_KEY]: () => parentStructures.value,
+  [IMPACT_WORK_ORDER_KEY]: () => workOrders.value
+}
+const IMPACT_ROW_KEYS = {
+  [IMPACT_PARENT_KEY]: 'structure_line_id',
+  [IMPACT_WORK_ORDER_KEY]: 'work_order_id'
+}
+// 列宽属展示细节，按字段 id 保留；未声明的字段走自适应宽度
+const IMPACT_COLUMN_SIZES = {
+  structure_id: { width: 100 },
+  item_id: { width: 100 },
+  usage: { width: 100 },
+  revision: { width: 100 },
+  status: { width: 100 },
+  structure_line_id: { width: 90 },
+  component_item_id: { width: 100 },
+  qty_per: { width: 100 },
+  work_order_id: { width: 100 },
+  work_order_no: { 'min-width': 150 },
+  components: { 'min-width': 200 },
+  created_at: { width: 170 }
+}
+
+function detailSection(key) {
+  return DETAIL_SECTIONS.value.find(
+    (section) => section.key === key || section.customFetcher === key
+  ) || null
+}
+
+const headerSection = computed(() => detailSection(HEADER_SECTION_KEY))
+const headerFields = computed(() => headerSection.value?.fields || [])
+
+function headerLabel(field) {
+  return headerSection.value?.field_labels?.[field] || field
+}
+
+function headerSpan(field) {
+  return headerSection.value?.col_span_map?.[field] || 1
+}
+
+function headerValue(field) {
+  return change.value?.[field] ?? '—'
+}
+
+function impactSection(key) {
+  return detailSection(key)
+}
+
+function impactFields(key) {
+  return impactSection(key)?.fields || []
+}
+
+function impactLabel(key, field) {
+  return impactSection(key)?.field_labels?.[field] || field
+}
+
+function impactRows(key) {
+  const fetcher = IMPACT_FETCHERS[key]
+  return fetcher ? fetcher() : []
+}
+
+function impactCell(field, row) {
+  if (field === 'components') return componentsLabel(row)
+  if (field === 'qty_per') return fmt(row.qty_per)
+  return row[field] ?? '—'
+}
+
+async function loadDetailMeta() {
+  try {
+    const meta = await metaService.getUiMeta('engineering_change')
+    DETAIL_SECTIONS.value = meta?.detail?.sections || []
+  } catch {
+    // ui-meta 不可用时不阻塞单据加载；详情声明缺失即按空分区渲染
+    DETAIL_SECTIONS.value = []
+  }
+}
 
 // P2-2：段名 / 顺序 / 中文标签全部来自后端 impacts 注册表；前端只负责列展示。
 const IMPACT_COLUMNS = {
@@ -950,6 +1019,7 @@ async function loadStatusEnum() {
 
 onMounted(() => {
   loadStatusEnum()
+  loadDetailMeta()
   loadChange()
   loadImpact()
 })

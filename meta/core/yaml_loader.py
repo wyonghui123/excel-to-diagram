@@ -1434,6 +1434,10 @@ def parse_ui_detail_facet(data: Dict[str, Any]) -> UIDetailFacet:
         key=data.get("key") or None,
         columns=data.get("columns") if isinstance(data.get("columns"), int) else 2,
         col_span_map=_parse_col_span_map(data.get("col_span_map")),
+        # [13.9 2026-12-13] 分区级字段中文名（覆盖用），见 UIDetailFacet 同名字段注释
+        field_labels={
+            str(k): str(v) for k, v in (data.get("field_labels") or {}).items()
+        },
         # [CAP-27 2026-11-30] 分区级配置透传（activity_timeline 的 sources 等）
         props=data.get("props") or {},
     )

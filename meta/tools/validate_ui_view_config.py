@@ -110,7 +110,10 @@ def refs_from_config(cfg: dict):
                         col.get("fields"), "form.sections.columns.fields")
 
     detail = cfg.get("detail")
-    if isinstance(detail, dict):
+    if isinstance(detail, dict) and not detail.get("data_source"):
+        # [13.9 2026-12-13] 与 list 同口径：声明 data_source 即视为外部详情数据
+        #   （如 skip_generic_api 的专用端点，含明细汇总/联查派生字段），
+        #   detail 下的字段清单不再要求属于本对象 fields。
         for tab in detail.get("tabs") or ():
             if not isinstance(tab, dict):
                 continue

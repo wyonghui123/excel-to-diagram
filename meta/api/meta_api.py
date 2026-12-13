@@ -530,13 +530,16 @@ def _detail_block(config, meta_obj) -> dict:
     sections = []
     for facet in detail.facets:
         fields = list(facet.fields)
-        # 字段中文名与枚举选项随详情分组下发，前端不再维护第二份标签映射
+        # 字段中文名与枚举选项随详情分组下发，前端不再维护第二份标签映射；
+        # 分区级 field_labels 只覆盖「非本对象字段」（联查/派生），见 13.9。
+        declared_labels = dict(getattr(facet, 'field_labels', None) or {})
         field_labels = {}
         field_options = {}
         for field_id in fields:
             meta_field = field_map.get(field_id)
             field_labels[field_id] = (
-                getattr(meta_field, 'name', None) or field_id)
+                declared_labels.get(field_id)
+                or getattr(meta_field, 'name', None) or field_id)
             ui = getattr(meta_field, 'ui', None) if meta_field is not None else None
             options = list(getattr(ui, 'options', None) or [])
             if options:
@@ -549,6 +552,9 @@ def _detail_block(config, meta_obj) -> dict:
             'col_span_map': dict(facet.col_span_map or {}),
             'field_labels': field_labels,
             'field_options': field_options,
+            # [13.9 2026-12-13] 只读自定义分区（影响预览等）的取数标识随分区下发：
+            #   页面侧按该标识注册本地 fetcher，不再靠 key/标题猜测数据来源。
+            'customFetcher': getattr(facet, 'customFetcher', '') or '',
         })
     return {
         'sections': sections,

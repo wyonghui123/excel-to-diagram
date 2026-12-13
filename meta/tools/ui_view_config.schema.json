@@ -148,6 +148,10 @@
         "title": { "type": "string" },
         "layout": { "type": "string" },
         "customFetcher": { "type": "string" },
+        "data_source": {
+          "type": "object",
+          "description": "详情取数来源声明。声明后 detail 下的字段清单视为外部数据（专用端点/联查派生），不做本对象字段引用校验，与 list.data_source 同口径。"
+        },
         "tabs": {
           "type": "array",
           "items": {
@@ -170,8 +174,14 @@
             "properties": {
               "title": { "type": "string" },
               "fields": { "type": "array" },
-              "columns": { "type": "array" },
-              "customFetcher": { "type": "string" }
+              "columns": {
+                "type": ["array", "integer"],
+                "description": "分区栅格列数（整数，见 UIDetailFacet.columns）；历史行式声明为 array。"
+              },
+              "customFetcher": { "type": "string" },
+              "key": { "type": "string" },
+              "col_span_map": { "type": "object" },
+              "field_labels": { "type": "object" }
             }
           }
         }

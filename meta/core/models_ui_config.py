@@ -118,6 +118,11 @@ class UIDetailFacet:
     key: Optional[str] = None
     columns: int = 2
     col_span_map: Dict[str, int] = field(default_factory=dict)
+    # [13.9 2026-12-13] 分区级字段中文名（覆盖用）：仅对「非本对象字段」生效——
+    #   联查/派生字段（如明细汇总出的 item_id / target_structure_id、影响预览的
+    #   外部行字段）不在 meta_obj.fields 里，自动解析只能回落到字段 id；本对象
+    #   字段仍以 fields[].name 为准，避免出现第二份标签映射。
+    field_labels: Dict[str, str] = field(default_factory=dict)
     # [CAP-27 2026-11-30] 分区级配置（原样透传），与 UIDetailTab.props 对齐：
     #   activity_timeline 等通用分区靠它声明 sources / allow_note 等参数；
     #   此前 facets 无该字段 ⇒ YAML 声明被 loader 静默丢弃，前端与后端都读不到。

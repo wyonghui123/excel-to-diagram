@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   rejectChange: vi.fn(),
   cancelChange: vi.fn(),
   applyChange: vi.fn(),
-  setAutoApply: vi.fn()
+  setAutoApply: vi.fn(),
+  getUiMeta: vi.fn()
 }))
 
 vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
@@ -57,6 +58,12 @@ vi.mock('@/services/meta/metaEnumService', () => ({
     for (const n of names || []) out[n] = fixtures[n] || []
     return out
   })
+}))
+
+// [13.9 2026-12-13] 头部字段与两个影响分区的列集/标签改为 ui-meta detail.sections 声明，
+// 单测按后端下发形状给出 fixture，禁止走真实网络。
+vi.mock('@/services/meta/metaService', () => ({
+  metaService: { getUiMeta: mocks.getUiMeta }
 }))
 
 import { useAuthStore } from '@/stores/authStore'
@@ -190,6 +197,93 @@ const IMPACT = {
   read_only: true
 }
 
+// [13.9 2026-12-13] ui-meta detail.sections 形状（与 meta_api._detail_block 下发一致）：
+// field_labels 由后端合并「分区覆盖 > 本对象 fields[].name > 字段 id」，customFetcher 只在
+// 只读自定义分区上非空。
+const DETAIL_META = [
+  {
+    key: 'engineering_change_header',
+    label: '变更单信息',
+    columns: 2,
+    fields: [
+      'change_no',
+      'status',
+      'title',
+      'change_type',
+      'effective_date',
+      'is_auto_apply',
+      'project_id',
+      'item_id',
+      'target_structure_id',
+      'created_at',
+      'created_by',
+      'applied_at',
+      'applied_by',
+      'reason'
+    ],
+    col_span_map: { reason: 2 },
+    field_labels: {
+      change_no: '变更单号',
+      status: '状态',
+      title: '变更标题',
+      change_type: '变更类型',
+      effective_date: '生效日',
+      is_auto_apply: '到期自动应用',
+      project_id: '关联项目',
+      item_id: '物料 ID',
+      target_structure_id: '目标生产结构',
+      created_at: '创建时间',
+      created_by: '创建人',
+      applied_at: '应用时间',
+      applied_by: '应用人',
+      reason: '变更原因'
+    },
+    customFetcher: ''
+  },
+  {
+    key: 'engineering_change_impact_parents',
+    label: '受影响父项结构',
+    columns: 2,
+    fields: [
+      'structure_id',
+      'item_id',
+      'usage',
+      'revision',
+      'status',
+      'structure_line_id',
+      'component_item_id',
+      'qty_per'
+    ],
+    col_span_map: {},
+    field_labels: {
+      structure_id: '结构 ID',
+      item_id: '父项物料',
+      usage: '用途',
+      revision: '版本',
+      status: '状态',
+      structure_line_id: '结构行',
+      component_item_id: '组件物料',
+      qty_per: '单位用量'
+    },
+    customFetcher: 'engineering_change_impact_parents'
+  },
+  {
+    key: 'engineering_change_impact_work_orders',
+    label: '在途工单',
+    columns: 2,
+    fields: ['work_order_id', 'work_order_no', 'status', 'components', 'created_at'],
+    col_span_map: {},
+    field_labels: {
+      work_order_id: '工单 ID',
+      work_order_no: '工单号',
+      status: '状态',
+      components: '涉及组件',
+      created_at: '创建时间'
+    },
+    customFetcher: 'engineering_change_impact_work_orders'
+  }
+]
+
 function setPermissions(permissions) {
   const authStore = useAuthStore()
   authStore.$patch({ user: { user_id: 1, username: 'tester', permissions } })
@@ -202,6 +296,7 @@ async function mountPage(status = 'draft', permissions = null) {
     data: { ...BASE_CHANGE, status }
   })
   mocks.getImpact.mockResolvedValue({ success: true, data: IMPACT })
+  mocks.getUiMeta.mockResolvedValue({ detail: { sections: DETAIL_META } })
 
   setPermissions(
     permissions || [
@@ -341,5 +436,41 @@ describe('EngineeringChangeDetailPage', () => {
 
     expect(mocks.applyChange).not.toHaveBeenCalled()
     expect(mocks.setAutoApply).not.toHaveBeenCalled()
+  })
+
+  it('头部字段与中文标签来自 ui-meta detail.sections 声明', async () => {
+    const w = await mountPage('draft')
+
+    expect(mocks.getUiMeta).toHaveBeenCalledWith('engineering_change')
+
+    const header = w.find('[data-test="ec-header"]')
+    expect(header.exists()).toBe(true)
+    // 分区覆盖标签（item_id / target_structure_id 为明细汇总派生字段）
+    expect(header.text()).toContain('物料 ID')
+    expect(header.text()).toContain('目标生产结构')
+    // 本对象字段标签与取值
+    expect(header.text()).toContain('变更单号')
+    expect(header.text()).toContain('EC-202611-0009')
+    expect(header.text()).toContain('55')
+    // 14 项字段逐条渲染（含 col_span_map 拉伸的变更原因）
+    expect(header.findAll('.el-descriptions__label').length).toBe(14)
+    expect(header.text()).toContain('因工艺调整更新用量')
+  })
+
+  it('影响分区列集与标签来自声明，行数据来自页面注册的 customFetcher', async () => {
+    const w = await mountPage('draft')
+
+    const parents = w.find('[data-test="ec-impact-parent-table"]')
+    expect(parents.exists()).toBe(true)
+    expect(parents.text()).toContain('结构行')
+    expect(parents.text()).toContain('单位用量')
+    expect(parents.text()).toContain('711')
+
+    const workOrders = w.find('[data-test="ec-impact-work-order-table"]')
+    expect(workOrders.exists()).toBe(true)
+    expect(workOrders.text()).toContain('工单号')
+    expect(workOrders.text()).toContain('涉及组件')
+    expect(workOrders.text()).toContain('WO-202611-0001')
+    expect(workOrders.text()).toContain('202')
   })
 })

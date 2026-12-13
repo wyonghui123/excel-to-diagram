@@ -822,7 +822,7 @@ ui_view_config:
 
 1. ~~`EngineeringChangeListPage` 换壳~~ → **已执行，见 §13.7**；
 2. ~~`SignatureRequestListPage` 换壳~~ → **已执行，见 §13.8**（未用 per-row actions 映射，改用新增的 `extraColumns` + 插槽能力保持行内按钮形态）；
-3. `EngineeringChangeDetailPage` 头部 + 两个只读 tab 声明化：需 2 个 `customFetcher`；
+3. ~~`EngineeringChangeDetailPage` 头部 + 两个只读 tab 声明化~~ → **已执行，见 §13.9**（头部落在 `detail.facets` 而非 `detail.tabs[0].fields`，原因见该节）；
 4. `SupplierUninvoicedLedger` / `NotificationSettingsPage`：需 facet 声明化，收益低于 1–3，暂缓。
 
 ### 13.7 执行记录：EngineeringChangeListPage 换壳（2026-12-13，已提交）
@@ -901,3 +901,37 @@ ui_view_config:
 - `npx vitest run src/views/signature/__tests__/SignatureRequestListPage.spec.js` → **6 passed**（首次取数参数、筛选回第一页 + URL、深链页码、行点击、行内动作、失败清空）；
 - `npx vitest run src/components/business/MetaListPage/__tests__` → **77 passed**（`extraColumns` 未影响存量行为）；
 - `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **8 passed**（含全量语料零违规）。
+
+### 13.9 执行记录：EngineeringChangeDetailPage 头部 + 两个只读影响分区声明化（2026-12-13）
+
+落地范围（10 文件）：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/core/models_ui_config.py` | `UIDetailFacet` 新增 `field_labels: Dict[str,str]` |
+| `meta/core/yaml_loader.py` | `parse_ui_detail_facet` 解析分区 `field_labels` |
+| `meta/api/meta_api.py` | `_detail_block` 下发 `field_labels`（合并语义见下）与 `customFetcher` |
+| `meta/tools/validate_ui_view_config.py` | `detail.data_source` 豁免 detail 字段引用校验（与 `list.data_source` 同口径） |
+| `meta/tools/ui_view_config.schema.json` | `detail.properties.data_source`；facet `columns` 改为 `["array","integer"]`；facet 新增 `key` / `col_span_map` / `field_labels` |
+| `meta/schemas/engineering_change.yaml` | `ui_view_config.detail`：`data_source` + 3 个 facet（头部 14 字段、受影响父项结构 8 列、在途工单 5 列） |
+| `meta/tests/architecture/test_ui_view_config_schema.py` | 新增 `test_detail_data_source_skips_field_refs` |
+| `meta/tests/api/test_ui_meta_unit_all.py` | 新增 `test_detail_block_carries_field_labels_override_and_custom_fetcher` |
+| `src/views/EngineeringChangeDetailPage.vue` + 同名 spec | 头部与两个影响分区改为按 `detail.sections` 渲染；补 ui-meta mock 与 2 例断言 |
+
+**方案偏差（§13.3 原计划 → 实际）**：原计划头部写 `detail.tabs[0].fields`，实际落在 `detail.facets`。原因：ui-meta 的 `detail` 只下发 `sections`（facets）与 `tabs`（section_tabs 分组），**内容 tab 的字段清单不下发**；而 `el-descriptions` 与 facet 是天然一对一，故头部作为普通 facet（无 `customFetcher`）声明，两个影响分区作为带 `customFetcher` 的只读 facet 声明。
+
+三项口径补齐（缺一不可）：
+
+1. **`detail.data_source`**：头部 14 项含 `item_id` / `target_structure_id`（明细汇总派生，非本对象 fields），影响分区字段全部来自 where-used 端点结果行 ⇒ 声明 `data_source` 后 detail 下字段不再要求属于本对象 fields（复用 `list.data_source` 的豁免口径，不新增 `_` 前缀或字段白名单）。
+2. **facet `field_labels`**：facet 的 `columns` 是整数（`_detail_block` 也不输出列定义），无法用列数组承载中文名 ⇒ 新增分区级标签。`_detail_block` 合并优先级为「分区 `field_labels` > `fields[].name` > 字段 id」；页面侧只读该下发值，不持第二份标签映射。
+3. **facet `customFetcher`**：随 section 下发，页面侧按同名键在 `IMPACT_FETCHERS` 注册表中取 `parentStructures` / `workOrders`（数据仍来自 `getImpact`），列集/顺序/标签由声明决定；`detailSection` 同时按 `key` 兜底（ui-meta 回退旧三端点时 `customFetcher` 丢失）。
+
+页面保留内容（展示细节，不属声明）：值渲染分支（`status` 枚举 tag、`change_type` 枚举文案、`is_auto_apply` 开关 + 权限 + 专用写端点）、列宽表 `IMPACT_COLUMN_SIZES`、行键 `IMPACT_ROW_KEYS`、`components` / `qty_per` 的值格式、全部 `data-test` 选择器与空态文案。
+
+未纳入本批：明细 tab（15 列 + 条件必填编辑弹层）维持手写；`is_auto_apply` 仍以开关形态嵌在头部字段位（未按 §13.3 移交 title-bar action，避免改变按钮区布局）。
+
+验收：
+
+- `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **9 passed**；
+- `python d:\filework\test.py --file meta/tests/api/test_ui_meta_unit_all.py` → **17 passed**；
+- `npx vitest run src/views/__tests__/EngineeringChangeDetailPage.spec.js` → **12 passed**（新增「头部标签来自声明」「影响分区列集/标签来自声明」两例）。
