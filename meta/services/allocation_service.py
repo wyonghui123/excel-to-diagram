@@ -28,6 +28,7 @@ from meta.core.amount_kernel import AmountError, allocate
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_insert_parts
 from meta.core.coercion import now_iso
+from meta.core.sql_predicates import in_clause
 
 
 _IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -1151,10 +1152,9 @@ class AllocationService:
         """按主键集合回读目标字段合计 (split 守恒校验用)。"""
         if not ids:
             return 0
-        placeholders = ','.join(['?'] * len(ids))
         sql = (
-            f'SELECT SUM({target_field}) FROM {table_name} '
-            f'WHERE id IN ({placeholders})'
+            'SELECT SUM({0}) FROM {1} WHERE {2}'
+            .format(target_field, table_name, in_clause('id', ids))
         )
         sql, params = apply_tenant_scope(sql, list(ids), table_name,
                                          data_source=self.ds)

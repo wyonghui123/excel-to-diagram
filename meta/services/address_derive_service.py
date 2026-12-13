@@ -18,6 +18,8 @@
 
 from typing import Any, Dict, List
 
+from meta.core.sql_predicates import in_clause
+
 
 class AddressDeriveService:
     """地址格式化全文派生服务。"""
@@ -119,10 +121,9 @@ class AddressDeriveService:
         if not ids:
             return []
 
-        placeholders = ','.join('?' for _ in ids)
         sql = (
             f"SELECT id, name FROM {self.REGION_TABLE} "
-            f"WHERE id IN ({placeholders})"
+            f"WHERE {in_clause('id', ids)}"
         )
         rows = self.ds.query(sql, ids)
         names = {r.get('id'): (r.get('name') or '') for r in rows}

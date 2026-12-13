@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
+from meta.core.sql_predicates import in_clause
 
 DEFAULT_SOURCES = ('audit_logs', 'task_events')
 
@@ -76,12 +77,12 @@ def _task_items(data_source, object_type: str, object_id: Any,
         return []
     titles = {str(t.get('id')): str(t.get('title') or '') for t in tasks}
     ids = list(titles.keys())
-    placeholders = ', '.join('?' * len(ids))
+    in_tasks = in_clause('task_id', ids)
     try:
         rows = data_source.query(
             'SELECT task_id, event_type, from_status, to_status, actor, reason, '
-            'occurred_at FROM task_events WHERE task_id IN ({0}) '
-            'ORDER BY occurred_at DESC LIMIT ?'.format(placeholders),
+            'occurred_at FROM task_events WHERE {0} '
+            'ORDER BY occurred_at DESC LIMIT ?'.format(in_tasks),
             ids + [limit])
     except Exception:  # noqa: BLE001
         return []
