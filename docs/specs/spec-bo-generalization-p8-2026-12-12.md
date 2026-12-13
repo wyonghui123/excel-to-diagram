@@ -206,6 +206,7 @@ def atomic(data_source): ...
 
 1. **B5a「`_get_data_source` = 0」修订为 2**：`sales_order_refund_service.py:87` 与 `sales_order_return_actions.py:129` 各有一处域内方法，直接调 `meta.core.datasource.get_data_source` + `meta.core.db_path.get_meta_db_path`（每次新建连接；测试用 monkeypatch 本函数注入替身），与 `core.data_source_access` 的「优先 `bo_framework._data_source` / 缓存实例」语义不同。分层方向已正确（core→core），为保「逐位不变」不改写，登记 P9。
 2. **B5b「permission = 0」修订为「判定路径 0 + 装配期 1」**：`app_registry.py:588` 的 `PermissionSyncService` 是启动期把权限定义同步到 DB 的装配动作，不在判定链路；判定类（`permission_resolver` / `data_permission_*` / `has_permission` / `dimension_scope_engine`）已全部端口化。
+3. **「判定路径 0」的准确口径（2026-12-13 补充）**：归零的是权限模型 / 维度判定，**身份读取仍在 core→services** —— `is_admin` 6 行、`get_current_user` 4 行，且都在每次请求的判定路径上（全为函数内延迟 import）。并入 §8 的 P9-1「用户上下文下沉 core」，不属 B5b 范围。
 
 ## 7. 收尾记录（2026-12-13）
 
@@ -245,4 +246,35 @@ def atomic(data_source): ...
 6. 域校验与导入导出端口（10 + 5 行，需先抽域规则契约）。
 7. 继承 P5–P8 未做项：B6 转换 helper lint、`load_header` / `require_one` 收敛、`SELECT *` 列声明化、`inline_time` / 单号 / 状态机 / 金额读声明。
 
-**结论**：P8 可执行范围已收口 —— `core_services_import_lines` 95 → **67**（-28），权限判定路径反向依赖归零；剩余 67 行均为域能力（认证上下文、查询内核、域校验、导入导出、装配动作），转入 P9。
+**结论**：P8 可执行范围已收口 —— `core_services_import_lines` 95 → **67**（-28），权限模型 / 维度判定路径反向依赖归零（身份读取 10 行见 §6-3）；剩余 67 行均为域能力（认证上下文、查询内核、域校验、导入导出、装配动作），转入 P9 并按 §8 结论取舍。
+
+## 8. P9 价值评估（2026-12-13）
+
+**结论：不作为一个完整批次执行。** 67 行中具备真实架构收益的仅 **13 行**（用户上下文下沉 11 + 常量 2），另有 **2 行**（确认令牌内核）可再评估；其余 **52 行**书面豁免。P9 三项之外的候选均属「指标收益」或「负收益」。
+
+**判断依据**
+
+1. **棘轮已封顶，P9 不是止损而是还债。** `test_layering_contract.py:150-156` 断言 `actual <= limit`，且 `actual < limit` 时自动 `_shrink` 回写基线 —— 67 是硬上限，新代码再依赖域服务立即红。故不执行 P9 也不会恶化。
+2. **`_shrink` 存在反向成本。** 基线越低，core 合法复用域能力的新代码摩擦越大；对「装配期 / 查询内核」这类真实复用，压指标反而抬高未来开发成本。
+3. **真实价值判据是「运行时是否依赖域能力」，而非 import 行数。** 认证身份读取发生在每次请求的权限判定路径（高频）；装配期是一次性启动动作；查询/域校验是功能复用，但搬迁代价远超 12 行指标。
+
+**逐项 ROI（实测）**
+
+| 候选 | 断边 | 搬迁规模 | 风险 | 真实收益 | 结论 |
+|---|---|---|---|---|---|
+| 用户上下文下沉 core（替代 AuthPort） | **-11** | 新增约 80 行 | 低 | **高**（消身份双真源） | 做 |
+| `business_object_names` 常量下沉 | -2 | 14 行纯常量 | 零 | 微 | 顺手做 |
+| `confirmation_token` 内核下沉 | -2 | 约 200 行纯 sqlite3 | 低 | 中 | 可评估 |
+| `structured_logger` 下沉 | -5 | 730 行 + `enums.*` 依赖 + 4 处模块级 import | 中 | 微 | 不做 |
+| 装配 / 启动期端口化 | -16 | 仅把 import 挪到 wiring | 中 | **负**（core 启动契约隐式化） | 不做 |
+| 域校验 + 导入导出端口 | -15 | 业务规则码 / 文案入 L0 | 高 | 负 | 不做 |
+| 查询内核整组迁移 | -12 | `query_service` 2090 + `query/` 911 + `query_models` 85 ≈ 3086 行，core 侧约 965 行接线 | 极高 | 取决于多方言规划，当前无此需求 | 不做 |
+
+**两项方案修正（比条目取舍更关键）**
+
+1. **`AuthPort` 是错的解法，改为「用户上下文下沉 core」。** 先例是 `core/tenant_context.py:96-104` 的 `_request_g()`：core 已在用「延迟 import flask + 读 g」的方式持有请求上下文原语。`core/user_context.py` 提供 `current_user()` / `is_admin(user_info=None)`（`'*'` 通配判定逐字迁入），`auth_middleware` 改为同包再导出、外部调用点不变。相比端口方案：无需 Protocol / wiring / 工厂，且 core 侧这 10 行**全部是函数内延迟 import**，替换不触碰任何模块级导入顺序 —— 这正是 `display_name` 下沉可行、端口方案在该处不可行的分界线。
+2. **顺带暴露真实缺陷：用户身份双真源。** flask `g.current_user`（`auth_middleware` 写入，web 请求）与 `query_service` 的 thread-local（`job_handlers.py:124`、`export_import_api` 写入，后台/长任务线程）并存，core 两处各读一边（`action_executor.py:1221` 读 thread-local，`action_executor.py:3384` 读 flask）。统一上下文除断 11 行外，更在于把身份真源收敛为一条；此为 P9 全部候选里唯一的架构级收益。
+
+**建议执行顺序**：① 用户上下文下沉（-11）→ ② `business_object_names`（-2）→ ③ 确认令牌内核（-2，可延后）。执行时沿 `display_name` 路径：类/函数逐字迁入 + 同包再导出 + 同步测试 patch 目标 + 降基线。
+
+**豁免名单（52 行）与理由**：装配期 16 行 —— 端口化只是把 import 从 `core` 挪到 `api/wiring`，行数下降但能力依赖不变，且 core 启动契约变隐式；域校验 10 + 导入导出 5 —— 携带业务规则码与文案，搬入 L0 与「逐位不变」及「core 只依赖端口」双重冲突；查询内核 12 —— 4k 行搬迁换 12 行指标，风险与收益严重倒挂，若未来出现多方言 / 多域查询需求，应以独立 spec 整组迁移而非端口化；结构化日志 5 —— 仅 5 行收益，需同步 `bo_framework` 模块级单例与 4 个日志拦截器的导入期取类；杂项 5 —— 注册触发 / 常量再导出 / 动态 handler 查找，断边无净收益。
