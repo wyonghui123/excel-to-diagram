@@ -1,0 +1,342 @@
+# ============================================
+# 面试官参与（interview_participants）— HCM Phase B / B2 招聘 ATS 子表
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.5.1 / §2.7 / §6.1
+#
+# 口径:
+#   · 一行 = 某轮面试的一位参与面试官（panel / observer）；主面试官的汇总评分
+#     留在 interviews 上，主面试官**不写**参与者行（同一评分只存一处）。
+#   · 子表：parent_object=interview + hierarchy(parent_field=interview_id)；
+#     不建独立菜单（skip_auto_menu: true），由父对象 detail.child_sections 挂载。
+#   · 数据范围（org_scope）从父对象 interviews 继承，子表不重复声明（spec §2.7）。
+# ============================================
+
+id: interview_participants
+name: 面试官参与
+table_name: interview_participants
+description: 面试轮次的参与面试官明细（panel / observer 个人评分与建议）
+display_name_field: id
+parent_object: interview
+tenancy: tenant
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: interview_id
+
+semantics:
+  meaning: 面试官参与明细
+  category: transactional
+  aliases:
+    - 面试官参与
+    - 面试 panel
+    - interview participant
+  display_name_field: id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: interview_id
+    name: 面试
+    type: integer
+    db_column: interview_id
+    required: true
+    description: 所属面试轮次（层级父字段）
+    semantics:
+      meaning: 面试引用
+      display:
+        type: association
+        target_type: interview
+        display_field: id
+    value_help:
+      source:
+        type: bo
+        target_bo: interview
+        value_field: id
+        display_field: id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{id}"
+        columns:
+          - field: id
+            label: 面试 ID
+            width: 120
+          - field: round_no
+            label: 轮次
+            width: 100
+    ui:
+      widget: select
+      relation: interview
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: interviewer_id
+    name: 面试官
+    type: integer
+    db_column: interviewer_id
+    required: true
+    description: 参与面试官（用户）
+    semantics:
+      meaning: 用户引用
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: name
+        code_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username} - {name}"
+        columns:
+          - field: username
+            label: 账号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: role
+    name: 角色
+    type: string
+    db_column: role
+    max_length: 20
+    required: true
+    default: PANEL
+    description: 参与角色（PANEL 面试官 / OBSERVER 观察员，VARCHAR+CHECK）
+    semantics:
+      meaning: 参与角色
+    enum_values:
+      - value: PANEL
+        label: 面试官
+      - value: OBSERVER
+        label: 观察员
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interview_participant_role
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: score
+    name: 个人评分
+    type: integer
+    db_column: score
+    nullable: true
+    description: 该面试官个人评分（1–5）
+    semantics:
+      meaning: 个人评分
+    ui:
+      widget: number
+      fieldGroup: 反馈
+      fieldGroupPosition: 10
+
+  - id: recommendation
+    name: 个人建议
+    type: string
+    db_column: recommendation
+    max_length: 20
+    nullable: true
+    description: 个人建议（STRONG_YES / YES / NO / STRONG_NO，VARCHAR+CHECK）
+    semantics:
+      meaning: 个人建议
+    enum_values:
+      - value: STRONG_YES
+        label: 强烈推荐
+      - value: 'YES'
+        label: 推荐
+      - value: 'NO'
+        label: 不推荐
+      - value: STRONG_NO
+        label: 强烈不推荐
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interviewer_recommendation
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 反馈
+      fieldGroupPosition: 20
+
+  - id: feedback
+    name: 个人评语
+    type: text
+    db_column: feedback
+    nullable: true
+    description: 该面试官个人评语
+    semantics:
+      meaning: 个人评语
+    ui:
+      widget: textarea
+      fieldGroup: 反馈
+      fieldGroupPosition: 30
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 个人反馈提交时间
+    semantics:
+      meaning: 提交时间
+    ui:
+      widget: datetime
+      fieldGroup: 反馈
+      fieldGroupPosition: 40
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [interview_id, interviewer_id]
+    name: ux_interview_participant
+    unique: true
+
+relations:
+  - id: interview_participant_to_interview
+    name: 面试
+    type: reference
+    target: interview
+    source_field: interview_id
+    target_field: id
+    cardinality: N:1
+    description: 参与者所属面试（真外键）
+  - id: interview_participant_to_user
+    name: 面试官
+    type: reference
+    target: user
+    source_field: interviewer_id
+    target_field: id
+    cardinality: N:1
+    description: 参与面试官（真外键）
+
+# 参与者个人反馈提交：只写本行 score/recommendation/feedback/submitted_at，
+# 不推进 interviews 状态（汇总仍由主面试官的 interview.submit_feedback 负责）。
+action_runtime:
+  - action_ref: interview_participants.submit_feedback
+    handler: meta.services.recruiting_service:submit_participant_feedback_handler
+    description: 提交参与者个人评分与建议（只写本行，不改面试汇总）
+    reason: 需同事务校验参与关系与面试状态并写 change_events，通用 CRUD 无法表达
+    permission: interview:submit_feedback
+    governance: audit
+    idempotent: false
+
+ui_view_config:
+  # 子表不建独立菜单：由 interview.detail.child_sections 挂载
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 面试官参与
+    columns:
+      - field: interviewer_id
+        width: 160
+      - field: role
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: score
+        width: 90
+      - field: recommendation
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: submitted_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: submit_feedback
+        action: interview_participants.submit_feedback
+        label: 提交反馈
+        icon: check
+        type: primary
+        permission: interview:submit_feedback
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 面试官参与
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [interview_id, interviewer_id]
+          - fields: [role]
+      - title: 反馈
+        columns:
+          - fields: [score, recommendation]
+          - fields: [submitted_at, feedback]
+  detail:
+    layout: fields
+    title: 面试官参与详情
+    fields: [interview_id, interviewer_id, role, score, recommendation, feedback, submitted_at]

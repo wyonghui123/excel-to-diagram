@@ -1,0 +1,658 @@
+# ============================================
+# 面试（interview）— HCM Phase B / B2 招聘 ATS
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.5 / §2.7 / §12.1
+#
+# 口径:
+#   · 一行 = 一轮面试（UNIQUE(application_id, round_no)）；同轮多面试官落
+#     interview_participants，不拆多条 interview（spec §2.5）。
+#   · 本行 score/recommendation/feedback/submitted_at 是「主面试官汇总」，
+#     主面试官不写参与者行（同一评分只存一处）。
+#   · 改期 = 原地改 scheduled_* + reschedule_count + 1 + change_events(interview_rescheduled)，
+#     不建 interview_slot 对象（§0 D12）。
+#   · 取消原因 cancel_reason_code 用 VARCHAR+CHECK（不进枚举表）；
+#     CANCELLED 时必填（服务层校验）。
+#   · 状态机由 transitions + state_action.apply_state 单点写。
+# ============================================
+
+id: interview
+name: 面试
+table_name: interviews
+description: 面试轮次（主面试官汇总评分 + 改期计数 + 取消原因）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 面试
+  category: transactional
+  aliases:
+    - 面试
+    - 面试轮次
+    - interview
+  display_name_field: id
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: interview_participants
+      foreign_key: interview_id
+      message: 该面试仍有面试官参与记录，请先处理参与记录后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_unit_id
+  write_check: true
+
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: application_id
+    name: 求职申请
+    type: integer
+    db_column: application_id
+    required: true
+    description: 所属求职申请
+    semantics:
+      meaning: 求职申请引用
+      display:
+        type: association
+        target_type: job_application
+        display_field: application_no
+    value_help:
+      source:
+        type: bo
+        target_bo: job_application
+        value_field: id
+        display_field: application_no
+        code_field: application_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{application_no}"
+        columns:
+          - field: application_no
+            label: 申请编号
+            width: 160
+    ui:
+      widget: select
+      relation: job_application
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: org_unit_id
+    name: 用人组织
+    type: integer
+    db_column: org_unit_id
+    required: true
+    description: 用人组织（创建时从申请快照，供 org_scope）
+    semantics:
+      meaning: 组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: round_no
+    name: 轮次
+    type: integer
+    db_column: round_no
+    required: true
+    description: 轮次序号（同申请内 1..n，唯一键含此列）
+    semantics:
+      meaning: 轮次序号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: mode
+    name: 面试方式
+    type: string
+    db_column: mode
+    max_length: 20
+    required: true
+    default: ONSITE
+    description: 面试方式（VIDEO / ONSITE / PHONE）
+    semantics:
+      meaning: 面试方式
+    enum_values:
+      - value: VIDEO
+        label: 视频
+      - value: ONSITE
+        label: 现场
+      - value: PHONE
+        label: 电话
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interview_mode
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: scheduled_start
+    name: 计划开始
+    type: datetime
+    db_column: scheduled_start
+    required: true
+    description: 计划开始时间
+    semantics:
+      meaning: 计划开始时间
+    ui:
+      widget: datetime
+      fieldGroup: 排期
+      fieldGroupPosition: 10
+
+  - id: scheduled_end
+    name: 计划结束
+    type: datetime
+    db_column: scheduled_end
+    required: true
+    description: 计划结束时间（须晚于开始）
+    semantics:
+      meaning: 计划结束时间
+    ui:
+      widget: datetime
+      fieldGroup: 排期
+      fieldGroupPosition: 20
+
+  - id: interviewer_id
+    name: 主面试官
+    type: integer
+    db_column: interviewer_id
+    required: true
+    description: 主面试官（users.id），也是汇总评分归属人
+    semantics:
+      meaning: 用户引用
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: name
+        code_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username} - {name}"
+        columns:
+          - field: username
+            label: 账号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      fieldGroup: 排期
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 20
+    required: true
+    default: SCHEDULED
+    description: 面试状态（SCHEDULED / COMPLETED / CANCELLED / NO_SHOW）
+    semantics:
+      meaning: 面试状态
+    enum_values:
+      - value: SCHEDULED
+        label: 已排期
+        color: warning
+      - value: COMPLETED
+        label: 已完成
+        color: success
+      - value: CANCELLED
+        label: 已取消
+        color: default
+      - value: NO_SHOW
+        label: 未到场
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interview_status
+    ui:
+      widget: select
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 10
+
+  - id: score
+    name: 汇总评分
+    type: integer
+    db_column: score
+    nullable: true
+    description: 主面试官汇总评分（1–5）
+    semantics:
+      meaning: 汇总评分
+    ui:
+      widget: number
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 20
+
+  - id: recommendation
+    name: 汇总建议
+    type: string
+    db_column: recommendation
+    max_length: 20
+    nullable: true
+    description: 主面试官汇总建议（STRONG_YES / YES / NO / STRONG_NO，VARCHAR+CHECK）
+    semantics:
+      meaning: 汇总建议
+    enum_values:
+      - value: STRONG_YES
+        label: 强烈推荐
+      - value: 'YES'
+        label: 推荐
+      - value: 'NO'
+        label: 不推荐
+      - value: STRONG_NO
+        label: 强烈不推荐
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interviewer_recommendation
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 30
+
+  - id: feedback
+    name: 汇总评语
+    type: text
+    db_column: feedback
+    nullable: true
+    description: 主面试官汇总评语
+    semantics:
+      meaning: 汇总评语
+    ui:
+      widget: textarea
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 40
+
+  - id: submitted_at
+    name: 反馈提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 汇总反馈提交时间（submit_feedback 动作写入）
+    semantics:
+      meaning: 反馈提交时间
+    ui:
+      widget: datetime
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 50
+
+  - id: location
+    name: 面试地点
+    type: string
+    db_column: location
+    max_length: 200
+    nullable: true
+    description: 面试地点或线上会议号（纯文本，不生成会议链接）
+    semantics:
+      meaning: 面试地点
+    ui:
+      widget: input
+      fieldGroup: 排期
+      fieldGroupPosition: 40
+
+  - id: cancel_reason_code
+    name: 取消原因
+    type: string
+    db_column: cancel_reason_code
+    max_length: 30
+    nullable: true
+    description: 取消原因（CANCELLED 时必填；VARCHAR+CHECK，不进枚举表）
+    semantics:
+      meaning: 取消原因
+    enum_values:
+      - value: CANDIDATE_REQUEST
+        label: 候选人请求
+      - value: INTERVIEWER_UNAVAILABLE
+        label: 面试官不可用
+      - value: SCHEDULE_CONFLICT
+        label: 时间冲突
+      - value: POSITION_CHANGED
+        label: 岗位变更
+      - value: OTHER
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: interview_cancel_reason
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 状态与反馈
+      fieldGroupPosition: 60
+
+  - id: reschedule_count
+    name: 改期次数
+    type: integer
+    db_column: reschedule_count
+    required: true
+    default: 0
+    description: 改期次数（默认 0；>0 表示发生过改期）
+    semantics:
+      meaning: 改期次数
+    ui:
+      widget: number
+      fieldGroup: 排期
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [application_id, round_no]
+    name: ux_interview_application_round
+    unique: true
+  - fields: [scheduled_start]
+    name: idx_interview_scheduled_start
+
+relations:
+  - id: interview_to_application
+    name: 求职申请
+    type: reference
+    target: job_application
+    source_field: application_id
+    target_field: id
+    cardinality: N:1
+    description: 面试所属申请（真外键）
+  - id: interview_to_org
+    name: 用人组织
+    type: reference
+    target: org
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    description: 用人组织（创建时快照，真外键）
+  - id: interview_to_interviewer
+    name: 主面试官
+    type: reference
+    target: user
+    source_field: interviewer_id
+    target_field: id
+    cardinality: N:1
+    description: 主面试官（真外键）
+
+# 状态机：submit_feedback 承载 SCHEDULED → COMPLETED（完成即提交汇总反馈）；
+# cancel / no_show 同属关闭动作族（permission interview:close）。
+transitions:
+  - action: submit_feedback
+    from: [SCHEDULED]
+    to: COMPLETED
+    permission: interview:submit_feedback
+  - action: cancel
+    from: [SCHEDULED]
+    to: CANCELLED
+    permission: interview:close
+  - action: no_show
+    from: [SCHEDULED]
+    to: NO_SHOW
+    permission: interview:close
+
+# 运行期动作：schedule（创建并排期）、reschedule（原地改期）、
+# submit_feedback（写汇总 + apply_state(COMPLETED)）、close（cancel/no_show 一体）。
+action_runtime:
+  - action_ref: interview.schedule
+    handler: meta.services.recruiting_service:schedule_interview_handler
+    description: 排期面试（建面试行 + panel 参与者行，冲突校验）
+    reason: 需同事务写面试与参与者并校验面试官时间冲突，通用 CRUD 无法表达
+    permission: interview:schedule
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required: [application_id, round_no, mode, scheduled_start, scheduled_end, interviewer_id]
+      properties:
+        application_id:
+          type: integer
+        round_no:
+          type: integer
+        mode:
+          type: string
+        scheduled_start:
+          type: string
+        scheduled_end:
+          type: string
+        interviewer_id:
+          type: integer
+        location:
+          type: string
+          maxLength: 200
+        participant_ids:
+          type: array
+          items:
+            type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: interview.reschedule
+    handler: meta.services.recruiting_service:reschedule_interview_handler
+    description: 改期面试（原地改 scheduled_*，reschedule_count + 1）
+    reason: 需同事务校验新排期冲突并写 change_events(interview_rescheduled, old/new)
+    permission: interview:schedule
+    governance: audit
+    idempotent: false
+  - action_ref: interview.submit_feedback
+    handler: meta.services.recruiting_service:submit_interview_feedback_handler
+    description: 提交主面试官汇总反馈（score/recommendation/feedback + apply_state(COMPLETED)）
+    reason: 需同事务写汇总字段、submitted_at 并推进状态，通用迁移执行器无法表达
+    permission: interview:submit_feedback
+    governance: audit
+    idempotent: false
+  - action_ref: interview.close
+    handler: meta.services.recruiting_service:close_interview_handler
+    description: 关闭面试（cancel 需 cancel_reason_code / no_show）
+    reason: 需同事务校验取消原因并推进状态，通用迁移执行器无法表达
+    permission: interview:close
+    governance: audit
+    idempotent: false
+
+# [B2 RECRUITING 2026-12-13] 权限声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
+seeds:
+  permissions:
+    - interview:schedule
+    - interview:submit_feedback
+    - interview:close
+
+ui_view_config:
+  skip_auto_menu: false
+  list:
+    detail_mode: drawer
+    title: 面试
+    columns:
+      - field: application_id
+        width: 160
+      - field: round_no
+        width: 80
+        sortable: true
+      - field: mode
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: scheduled_start
+        width: 170
+        sortable: true
+      - field: interviewer_id
+        width: 140
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: score
+        width: 90
+      - field: reschedule_count
+        width: 100
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [location]
+    actions:
+      - id: schedule
+        action: interview.schedule
+        label: 排期
+        icon: calendar
+        type: primary
+        permission: interview:schedule
+      - id: reschedule
+        action: interview.reschedule
+        label: 改期
+        icon: swap
+        type: default
+        permission: interview:schedule
+      - id: submit_feedback
+        action: interview.submit_feedback
+        label: 提交反馈
+        icon: check
+        type: default
+        permission: interview:submit_feedback
+      - id: close
+        action: interview.close
+        label: 关闭
+        icon: close
+        type: default
+        permission: interview:close
+    defaultSort:
+      field: scheduled_start
+      order: asc
+  form:
+    title: 面试
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [application_id, org_unit_id]
+          - fields: [round_no, mode]
+      - title: 排期
+        columns:
+          - fields: [scheduled_start, scheduled_end]
+          - fields: [interviewer_id, location]
+          - fields: [reschedule_count]
+      - title: 状态与反馈
+        columns:
+          - fields: [status, score]
+          - fields: [recommendation, submitted_at]
+          - fields: [feedback, cancel_reason_code]
+  detail:
+    layout: tabs
+    title: 面试详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [application_id, org_unit_id, round_no, mode]
+      - id: schedule
+        label: 排期
+        type: fields
+        fields: [scheduled_start, scheduled_end, interviewer_id, location, reschedule_count]
+      - id: feedback
+        label: 状态与反馈
+        type: fields
+        fields: [status, score, recommendation, feedback, submitted_at, cancel_reason_code]
+    child_sections:
+      - child_object: interview_participants
+        title: 面试官参与
+        display: tab
+        order: 30
+        pageSize: 20
+        useMetaList: true
+        enableDetail: true
+        enableAutoCrud: false
+        rowMutability: readonly

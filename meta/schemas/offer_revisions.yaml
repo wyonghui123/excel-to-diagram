@@ -1,0 +1,224 @@
+# ============================================
+# Offer 修订（offer_revisions）— HCM Phase B / B2 招聘 ATS 子表
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.6.1 / §2.7 / §6.1
+#
+# 口径:
+#   · append-only：只插入、不更新、不删除；一行 = 一版关键字段快照。
+#   · 审批所见版本 = 本行 snapshot_json（offers 不重复存变量，§0 D18）。
+#   · 修订触发（改薪/改期/改入职日/改试用期/岗位或组织变更）由 offer_service.revise_offer()
+#     写入新行 + current_revision_no + 1 + 回 PENDING_APPROVAL 重审；锁定窗口见 §2.6.1。
+#   · 子表：parent_object=offer + hierarchy(parent_field=offer_id)；
+#     不建独立菜单（skip_auto_menu: true），由父对象 detail.child_sections 挂载。
+# ============================================
+
+id: offer_revisions
+name: Offer 修订
+table_name: offer_revisions
+description: Offer 版本快照（append-only，审批以该快照为准）
+display_name_field: id
+parent_object: offer
+tenancy: tenant
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: offer_id
+
+semantics:
+  meaning: Offer 修订版本
+  category: transactional
+  aliases:
+    - Offer 修订
+    - Offer 版本
+    - offer revision
+  display_name_field: id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+generic_api_mode: read_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: offer_id
+    name: Offer
+    type: integer
+    db_column: offer_id
+    required: true
+    description: 所属 Offer（层级父字段）
+    semantics:
+      meaning: Offer 引用
+      display:
+        type: association
+        target_type: offer
+        display_field: offer_no
+    value_help:
+      source:
+        type: bo
+        target_bo: offer
+        value_field: id
+        display_field: offer_no
+        code_field: offer_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{offer_no}"
+        columns:
+          - field: offer_no
+            label: Offer 编号
+            width: 160
+    ui:
+      widget: select
+      relation: offer
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: revision_no
+    name: 修订号
+    type: integer
+    db_column: revision_no
+    required: true
+    description: 修订号 1..n（1 = 首次签发前快照；唯一键含此列）
+    semantics:
+      meaning: 修订号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: snapshot_json
+    name: 版本快照
+    type: text
+    db_column: snapshot_json
+    required: true
+    description: 本版关键字段快照（岗位/组织/用工类型/试用期/入职日/月薪/币种/截止日/模板/变量）
+    semantics:
+      meaning: 版本快照
+    ui:
+      widget: textarea
+      fieldGroup: 快照
+      fieldGroupPosition: 10
+
+  - id: change_reason
+    name: 修订原因
+    type: string
+    db_column: change_reason
+    max_length: 500
+    required: true
+    description: 改薪/改期/改入职日/改试用期等原因（必填）
+    semantics:
+      meaning: 修订原因
+    ui:
+      widget: textarea
+      fieldGroup: 快照
+      fieldGroupPosition: 20
+
+  - id: approval_instance_id
+    name: 审批实例
+    type: string
+    db_column: approval_instance_id
+    max_length: 64
+    nullable: true
+    description: 本版审批实例（tasks.id 或外置审批引用；未审批为 NULL）
+    semantics:
+      meaning: 审批实例标识
+    ui:
+      widget: input
+      fieldGroup: 快照
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 快照生成时间
+    type: datetime
+    db_column: created_at
+    description: 快照生成时间（写入即定稿，不再修改）
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  - fields: [offer_id, revision_no]
+    name: ux_offer_revision
+    unique: true
+
+relations:
+  - id: offer_revision_to_offer
+    name: Offer
+    type: reference
+    target: offer
+    source_field: offer_id
+    target_field: id
+    cardinality: N:1
+    description: 修订所属 Offer（真外键）
+
+ui_view_config:
+  # 子表不建独立菜单：由 offer.detail.child_sections 挂载
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: Offer 修订
+    columns:
+      - field: revision_no
+        width: 100
+        sortable: true
+      - field: change_reason
+        width: 260
+      - field: approval_instance_id
+        width: 200
+      - field: created_at
+        width: 170
+        sortable: true
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    defaultSort:
+      field: revision_no
+      order: desc
+  form:
+    title: Offer 修订
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [offer_id, revision_no]
+          - fields: [approval_instance_id, created_at]
+      - title: 快照
+        columns:
+          - fields: [change_reason]
+          - fields: [snapshot_json]
+  detail:
+    layout: fields
+    title: Offer 修订详情
+    fields: [offer_id, revision_no, change_reason, approval_instance_id, created_at, snapshot_json]

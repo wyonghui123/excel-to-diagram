@@ -1,0 +1,680 @@
+# ============================================
+# 求职申请（job_application）— HCM Phase B / B2 招聘 ATS
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.4 / §2.7 / §12.1
+#
+# 口径:
+#   · 阶段由服务 move_stage() 以 stage 列 CAS 推进（ds.update，非 raw SQL），
+#     因此本对象**不声明 transitions**（spec §0 D1 / §2.4 决策段）；
+#     阶段留痕走 change_events(stage_changed)，不建历史表。
+#   · stage_entered_at 只在 stage 实际变化时写入；停留时长 = now − stage_entered_at，
+#     updated_at 不参与 SLA 口径（§0 D10）。
+#   · 再投递 = attempt_no + 1 新申请，唯一键 (candidate_id, requisition_id, attempt_no)。
+#   · stage 的 OFFER/ACCEPTED/HIRED 是 Offer 状态的投影，只由 offer_service 同事务写。
+# ============================================
+
+id: job_application
+name: 求职申请
+table_name: job_applications
+description: 候选人对招聘需求的求职申请（阶段看板，CAS 推进，无 transitions）
+display_name_field: application_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 求职申请
+  category: transactional
+  aliases:
+    - 求职申请
+    - 应聘记录
+    - job application
+  display_name_field: application_no
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_unit_id
+  write_check: true
+
+generic_api_mode: read_only
+
+numbering:
+  no_field: application_no
+  date_field: applied_at
+  type_table: type_definitions
+  fallback_sequence_code: JA
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: application_no
+    name: 申请编号
+    type: string
+    db_column: application_no
+    max_length: 40
+    required: true
+    unique: true
+    description: 申请编号（JA-YYYYMM-####，编号服务取号）
+    semantics:
+      meaning: 申请编号
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: candidate_id
+    name: 候选人
+    type: integer
+    db_column: candidate_id
+    required: true
+    description: 申请人（候选人主档）
+    semantics:
+      meaning: 候选人引用
+      display:
+        type: association
+        target_type: candidate
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: candidate
+        value_field: id
+        display_field: name
+        code_field: candidate_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{candidate_no} - {name}"
+        columns:
+          - field: candidate_no
+            label: 候选人编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: candidate
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: requisition_id
+    name: 招聘需求
+    type: integer
+    db_column: requisition_id
+    required: true
+    description: 投递的招聘需求
+    semantics:
+      meaning: 招聘需求引用
+      display:
+        type: association
+        target_type: recruiting_requisition
+        display_field: requisition_no
+    value_help:
+      source:
+        type: bo
+        target_bo: recruiting_requisition
+        value_field: id
+        display_field: requisition_no
+        code_field: requisition_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{requisition_no}"
+        columns:
+          - field: requisition_no
+            label: 需求编号
+            width: 160
+          - field: job_title
+            label: 职位名称
+            width: 200
+    ui:
+      widget: select
+      relation: recruiting_requisition
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: position_id
+    name: 岗位
+    type: integer
+    db_column: position_id
+    nullable: true
+    description: 申请对应岗位（需求快照，可空）
+    semantics:
+      meaning: 岗位引用
+      display:
+        type: association
+        target_type: position
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: position
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 岗位编码
+            width: 140
+          - field: name
+            label: 岗位名称
+            width: 200
+    ui:
+      widget: select
+      relation: position
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: org_unit_id
+    name: 用人组织
+    type: integer
+    db_column: org_unit_id
+    nullable: true
+    description: 用人组织单元（创建时从需求快照）
+    semantics:
+      meaning: 组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: stage
+    name: 阶段
+    type: string
+    db_column: stage
+    max_length: 20
+    required: true
+    default: APPLIED
+    description: 申请阶段（看板列；由 move_stage CAS 推进）
+    semantics:
+      meaning: 申请阶段
+    enum_values:
+      - value: APPLIED
+        label: 已投递
+        color: default
+      - value: SCREENING
+        label: 筛选中
+        color: primary
+      - value: INTERVIEW
+        label: 面试中
+        color: warning
+      - value: OFFER
+        label: Offer 中
+        color: warning
+      - value: ACCEPTED
+        label: 已接受
+        color: success
+      - value: HIRED
+        label: 已入职
+        color: success
+      - value: REJECTED
+        label: 已淘汰
+        color: danger
+      - value: WITHDRAWN
+        label: 已撤回
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: job_application_stage
+    ui:
+      widget: select
+      fieldGroup: 阶段
+      fieldGroupPosition: 10
+
+  - id: stage_entered_at
+    name: 进入阶段时间
+    type: datetime
+    db_column: stage_entered_at
+    required: true
+    description: 进入当前阶段的时间（SLA 停留时长唯一口径）
+    semantics:
+      meaning: 进入阶段时间
+    ui:
+      widget: datetime
+      fieldGroup: 阶段
+      fieldGroupPosition: 20
+
+  - id: stage_owner_id
+    name: 阶段责任人
+    type: integer
+    db_column: stage_owner_id
+    nullable: true
+    description: 当前阶段责任人（用户）
+    semantics:
+      meaning: 用户引用
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: name
+        code_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username} - {name}"
+        columns:
+          - field: username
+            label: 账号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      clearable: true
+      fieldGroup: 阶段
+      fieldGroupPosition: 30
+
+  - id: applied_at
+    name: 投递时间
+    type: datetime
+    db_column: applied_at
+    required: true
+    description: 投递时间（Time-to-hire 起点 = applied_at，§0 D11）
+    semantics:
+      meaning: 投递时间
+    ui:
+      widget: datetime
+      fieldGroup: 阶段
+      fieldGroupPosition: 40
+
+  - id: closed_at
+    name: 结束时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 终态（HIRED / REJECTED / WITHDRAWN）时间
+    semantics:
+      meaning: 结束时间
+    ui:
+      widget: datetime
+      fieldGroup: 阶段
+      fieldGroupPosition: 50
+
+  - id: reject_reason_code
+    name: 淘汰原因
+    type: string
+    db_column: reject_reason_code
+    max_length: 30
+    nullable: true
+    description: 淘汰原因（进入 REJECTED 必填；application_reject_reason）
+    semantics:
+      meaning: 淘汰原因
+    enum_values:
+      - value: SCREENING_FAILED
+        label: 简历不通过
+      - value: SKILL_MISMATCH
+        label: 技能不匹配
+      - value: EXPERIENCE_MISMATCH
+        label: 经验不匹配
+      - value: SALARY_MISMATCH
+        label: 薪资不匹配
+      - value: INTERVIEW_FAILED
+        label: 面试不通过
+      - value: COMPETING_OFFER
+        label: 候选人另有 Offer
+      - value: CANDIDATE_WITHDREW
+        label: 候选人主动放弃
+      - value: OTHER
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: application_reject_reason
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 淘汰
+      fieldGroupPosition: 10
+
+  - id: reject_reason_note
+    name: 淘汰备注
+    type: string
+    db_column: reject_reason_note
+    max_length: 500
+    nullable: true
+    description: 淘汰备注（reject_reason_code='OTHER' 时必填，服务层校验）
+    semantics:
+      meaning: 淘汰备注
+    ui:
+      widget: textarea
+      fieldGroup: 淘汰
+      fieldGroupPosition: 20
+
+  - id: attempt_no
+    name: 投递序号
+    type: integer
+    db_column: attempt_no
+    required: true
+    default: 1
+    description: 再投递序号（同候选同需求递增；唯一键含此列）
+    semantics:
+      meaning: 投递序号
+    ui:
+      widget: number
+      fieldGroup: 批次
+      fieldGroupPosition: 10
+
+  - id: batch_code
+    name: 批次号
+    type: string
+    db_column: batch_code
+    max_length: 40
+    nullable: true
+    description: 校招/宣讲会批次号（报表维度，§0 D16）
+    semantics:
+      meaning: 批次号
+    ui:
+      widget: input
+      fieldGroup: 批次
+      fieldGroupPosition: 20
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: CAS 版本（阶段推进用）
+    semantics:
+      meaning: 版本号
+    ui:
+      widget: number
+      fieldGroup: 批次
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 最后修改时间（字段编辑/备注等，不参与 SLA）
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [candidate_id, requisition_id, stage]
+    name: idx_job_application_active
+  - fields: [stage]
+    name: idx_job_application_stage
+  - fields: [candidate_id, requisition_id, attempt_no]
+    name: ux_job_application_attempt
+    unique: true
+  - fields: [batch_code]
+    name: idx_job_application_batch
+
+relations:
+  - id: job_application_to_candidate
+    name: 候选人
+    type: reference
+    target: candidate
+    source_field: candidate_id
+    target_field: id
+    cardinality: N:1
+    description: 申请所属候选人（真外键）
+  - id: job_application_to_requisition
+    name: 招聘需求
+    type: reference
+    target: recruiting_requisition
+    source_field: requisition_id
+    target_field: id
+    cardinality: N:1
+    description: 申请对应需求（真外键）
+  - id: job_application_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    description: 申请岗位（可空）
+  - id: job_application_to_org
+    name: 用人组织
+    type: reference
+    target: org
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    description: 用人组织（可空）
+  - id: job_application_to_stage_owner
+    name: 阶段责任人
+    type: reference
+    target: user
+    source_field: stage_owner_id
+    target_field: id
+    cardinality: N:1
+    description: 阶段责任人（可空）
+
+# 明确不声明 transitions：阶段推进由 recruiting_service.move_application_stage()
+# 以 stage 列 CAS（ds.update）完成，正常推进与受控回退同走一条路径（§2.4 决策段）。
+action_runtime:
+  - action_ref: job_application.move_stage
+    handler: meta.services.recruiting_service:move_application_stage_handler
+    description: 移动申请阶段（单条或批量 application_ids，逐条 CAS 返回结果）
+    reason: 阶段推进需校验守卫（需求状态/编制/Offer 投影）并写 change_events(stage_changed)，通用 CRUD 无法表达
+    permission: job_application:move_stage
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required: [application_ids, to_stage]
+      properties:
+        application_ids:
+          type: array
+          items:
+            type: integer
+        to_stage:
+          type: string
+        reason_code:
+          type: string
+          maxLength: 30
+        note:
+          type: string
+          maxLength: 500
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: job_application.reject
+    handler: meta.services.recruiting_service:reject_application_handler
+    description: 淘汰申请（→ REJECTED，必填 reject_reason_code，OTHER 必填备注）
+    reason: 需同事务校验原因码/备注并写 closed_at 与 change_events
+    permission: job_application:reject
+    governance: audit
+    idempotent: false
+
+# [B2 RECRUITING 2026-12-13] 编号/权限声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
+seeds:
+  numbering:
+    code: JA
+    name: 职位申请编号
+    pattern: 'JA-{DATE:yyyymm}-{SEQ:4}'
+    date_field: applied_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - job_application:move_stage
+    - job_application:reject
+
+ui_view_config:
+  skip_auto_menu: false
+  list:
+    detail_mode: drawer
+    title: 求职申请
+    columns:
+      - field: application_no
+        width: 160
+        sortable: true
+      - field: candidate_id
+        width: 160
+      - field: requisition_id
+        width: 160
+      - field: stage
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: stage_entered_at
+        width: 160
+      - field: stage_owner_id
+        width: 140
+      - field: applied_at
+        width: 160
+      - field: batch_code
+        width: 140
+        filterable: true
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [application_no, batch_code]
+    actions:
+      - id: move_stage
+        action: job_application.move_stage
+        label: 移动阶段
+        icon: swap
+        type: primary
+        permission: job_application:move_stage
+      - id: reject
+        action: job_application.reject
+        label: 淘汰
+        icon: close
+        type: default
+        permission: job_application:reject
+    defaultSort:
+      field: applied_at
+      order: desc
+  form:
+    title: 求职申请
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [application_no, candidate_id]
+          - fields: [requisition_id, position_id]
+          - fields: [org_unit_id, applied_at]
+      - title: 阶段
+        columns:
+          - fields: [stage, stage_entered_at]
+          - fields: [stage_owner_id, closed_at]
+      - title: 淘汰与批次
+        columns:
+          - fields: [reject_reason_code, reject_reason_note]
+          - fields: [attempt_no, batch_code]
+          - fields: [version]
+  detail:
+    layout: tabs
+    title: 求职申请详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [application_no, candidate_id, requisition_id, position_id, org_unit_id, applied_at]
+      - id: stage
+        label: 阶段
+        type: fields
+        fields: [stage, stage_entered_at, stage_owner_id, closed_at, version]
+      - id: reject
+        label: 淘汰与批次
+        type: fields
+        fields: [reject_reason_code, reject_reason_note, attempt_no, batch_code]

@@ -1,0 +1,681 @@
+# ============================================
+# 候选人（candidate）— HCM Phase B / B2 招聘 ATS
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.3 / §2.7 / §12.1
+#
+# 口径（PII 与查重）:
+#   · phone 明文即查重键（ux_candidate_phone），candidate_key_hash = sha256(规范化手机)；
+#     身份证号只落 id_card_no 的 sha256（id_card_hash），不落明文。
+#   · email_key_hash / id_card_hash 只用于精确查重（spec §0 D13），
+#     命中后仅写 duplicate_of_candidate_id 标可疑，不自动合并。
+#   · 同意与再联系：consent_obtained_at / consent_reference / consent_scope /
+#     recontact_allowed / opt_out_at 五项共定「能否再联系」，保留期由
+#     retention_until + 控制参数 hcm_recruiting_candidate_retention_months 派生。
+#   · 唯一可写通用 CRUD 的招聘对象（generic_api_mode: full）；
+#     删除动作 = purge（匿名化保留骨架行，不物理删）。
+# ============================================
+
+id: candidate
+name: 候选人
+table_name: candidates
+description: 候选人主档（PII 查重键 + 同意/保留期 + 重复标记，不存明文证件号）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 候选人
+  category: core_entity
+  aliases:
+    - 候选人
+    - 应聘者
+    - candidate
+  display_name_field: name
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: global
+
+generic_api_mode: full
+
+numbering:
+  no_field: candidate_no
+  date_field: created_at
+  type_table: type_definitions
+  fallback_sequence_code: CD
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: candidate_no
+    name: 候选人编号
+    type: string
+    db_column: candidate_no
+    max_length: 40
+    required: true
+    unique: true
+    description: 候选人编号（CD-YYYYMM-####，编号服务取号）
+    semantics:
+      meaning: 候选人编号
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 姓名
+    type: string
+    db_column: name
+    max_length: 100
+    required: true
+    description: 候选人姓名
+    semantics:
+      meaning: 候选人姓名
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: gender
+    name: 性别
+    type: string
+    db_column: gender
+    max_length: 10
+    nullable: true
+    description: 性别（M / F / UNKNOWN，VARCHAR+CHECK，不进枚举表）
+    semantics:
+      meaning: 性别
+    enum_values:
+      - value: M
+        label: 男
+      - value: F
+        label: 女
+      - value: UNKNOWN
+        label: 未知
+    value_help:
+      source:
+        type: enum
+        enum_type_id: candidate_gender
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: birth_date
+    name: 出生日期
+    type: date
+    db_column: birth_date
+    nullable: true
+    description: 出生日期（PII）
+    semantics:
+      meaning: 出生日期
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: phone
+    name: 手机号
+    type: string
+    db_column: phone
+    max_length: 40
+    required: true
+    description: 手机号（明文；精确查重键 ux_candidate_phone）
+    semantics:
+      meaning: 手机号
+    ui:
+      widget: input
+      fieldGroup: 联系方式
+      fieldGroupPosition: 10
+
+  - id: email
+    name: 邮箱
+    type: string
+    db_column: email
+    max_length: 120
+    nullable: true
+    description: 邮箱（明文；email_key_hash 用于精确查重）
+    semantics:
+      meaning: 邮箱
+    ui:
+      widget: input
+      fieldGroup: 联系方式
+      fieldGroupPosition: 20
+
+  - id: highest_education
+    name: 最高学历
+    type: string
+    db_column: highest_education
+    max_length: 40
+    nullable: true
+    description: 最高学历（自由文本，不做枚举约束）
+    semantics:
+      meaning: 最高学历
+    ui:
+      widget: input
+      fieldGroup: 履历
+      fieldGroupPosition: 10
+
+  - id: current_company
+    name: 当前公司
+    type: string
+    db_column: current_company
+    max_length: 120
+    nullable: true
+    description: 当前/最近任职公司
+    semantics:
+      meaning: 当前公司
+    ui:
+      widget: input
+      fieldGroup: 履历
+      fieldGroupPosition: 20
+
+  - id: current_title
+    name: 当前职位
+    type: string
+    db_column: current_title
+    max_length: 100
+    nullable: true
+    description: 当前/最近职位
+    semantics:
+      meaning: 当前职位
+    ui:
+      widget: input
+      fieldGroup: 履历
+      fieldGroupPosition: 30
+
+  - id: years_experience
+    name: 工作年限
+    type: float
+    db_column: years_experience
+    nullable: true
+    description: 工作年限（年）
+    semantics:
+      meaning: 工作年限
+    ui:
+      widget: number
+      fieldGroup: 履历
+      fieldGroupPosition: 40
+
+  - id: source_channel
+    name: 来源渠道
+    type: string
+    db_column: source_channel
+    max_length: 20
+    required: true
+    description: 来源渠道（AGENCY / REFERRAL / JOB_BOARD / CAMPUS / WALK_IN / INTERNAL / OTHER）
+    semantics:
+      meaning: 来源渠道
+    enum_values:
+      - value: AGENCY
+        label: 猎头
+      - value: REFERRAL
+        label: 内推
+      - value: JOB_BOARD
+        label: 招聘网站
+      - value: CAMPUS
+        label: 校招
+      - value: WALK_IN
+        label: 现场
+      - value: INTERNAL
+        label: 内部转岗
+      - value: OTHER
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: candidate_source_channel
+    ui:
+      widget: select
+      fieldGroup: 来源
+      fieldGroupPosition: 10
+
+  - id: source_detail
+    name: 渠道备注
+    type: string
+    db_column: source_detail
+    max_length: 200
+    nullable: true
+    description: 渠道明细（机构名/推荐人/场次，不进枚举）
+    semantics:
+      meaning: 渠道备注
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: referrer_user_id
+    name: 推荐人
+    type: integer
+    db_column: referrer_user_id
+    nullable: true
+    description: 内推人（用户），仅 REFERRAL 渠道填写
+    semantics:
+      meaning: 用户引用
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: name
+        code_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username} - {name}"
+        columns:
+          - field: username
+            label: 账号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      clearable: true
+      fieldGroup: 来源
+      fieldGroupPosition: 30
+
+  - id: consent_obtained_at
+    name: 同意获取时间
+    type: datetime
+    db_column: consent_obtained_at
+    nullable: true
+    description: 候选人同意信息处理的获取时间
+    semantics:
+      meaning: 同意获取时间
+    ui:
+      widget: datetime
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 10
+
+  - id: consent_reference
+    name: 同意凭据
+    type: string
+    db_column: consent_reference
+    max_length: 200
+    nullable: true
+    description: 同意凭据（表单编号/截图编号等外部引用）
+    semantics:
+      meaning: 同意凭据
+    ui:
+      widget: input
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 20
+
+  - id: consent_scope
+    name: 同意范围
+    type: string
+    db_column: consent_scope
+    max_length: 20
+    required: true
+    default: CURRENT_ONLY
+    description: 同意范围（CURRENT_ONLY 仅本次 / FUTURE_OK 可用于后续机会）
+    semantics:
+      meaning: 同意范围
+    enum_values:
+      - value: CURRENT_ONLY
+        label: 仅本次招聘
+      - value: FUTURE_OK
+        label: 可用于后续机会
+    value_help:
+      source:
+        type: enum
+        enum_type_id: candidate_consent_scope
+    ui:
+      widget: select
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 30
+
+  - id: recontact_allowed
+    name: 允许再联系
+    type: integer
+    db_column: recontact_allowed
+    required: true
+    default: 0
+    description: 是否允许再联系（0 否 / 1 是；integer 承载，不新增 boolean 字段）
+    semantics:
+      meaning: 允许再联系
+    ui:
+      widget: switch
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 40
+
+  - id: opt_out_at
+    name: 退出联系时间
+    type: datetime
+    db_column: opt_out_at
+    nullable: true
+    description: 候选人明确要求不再联系的时间（置位后禁再触达）
+    semantics:
+      meaning: 退出联系时间
+    ui:
+      widget: datetime
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 50
+
+  - id: candidate_key_hash
+    name: 查重键
+    type: string
+    db_column: candidate_key_hash
+    max_length: 64
+    required: true
+    description: sha256(规范化手机号)，精确查重主键口径
+    semantics:
+      meaning: 查重键哈希
+    ui:
+      widget: input
+      fieldGroup: 查重
+      fieldGroupPosition: 10
+
+  - id: retention_until
+    name: 保留至
+    type: datetime
+    db_column: retention_until
+    required: true
+    description: 资料保留截止时间（到期匿名化）
+    semantics:
+      meaning: 保留截止时间
+    ui:
+      widget: datetime
+      fieldGroup: 同意与保留
+      fieldGroupPosition: 60
+
+  - id: email_key_hash
+    name: 邮箱查重键
+    type: string
+    db_column: email_key_hash
+    max_length: 64
+    nullable: true
+    description: sha256(规范化邮箱)，精确查重（v1.3 D13）
+    semantics:
+      meaning: 邮箱查重哈希
+    ui:
+      widget: input
+      fieldGroup: 查重
+      fieldGroupPosition: 20
+
+  - id: id_card_hash
+    name: 证件号查重键
+    type: string
+    db_column: id_card_hash
+    max_length: 64
+    nullable: true
+    description: sha256(规范化证件号)，只落哈希不落明文
+    semantics:
+      meaning: 证件号查重哈希
+    ui:
+      widget: input
+      fieldGroup: 查重
+      fieldGroupPosition: 30
+
+  - id: duplicate_of_candidate_id
+    name: 疑似重复
+    type: integer
+    db_column: duplicate_of_candidate_id
+    nullable: true
+    description: 疑似重复的已有候选人的 id（只标记，不自动合并）
+    semantics:
+      meaning: 候选人自引用
+      display:
+        type: association
+        target_type: candidate
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: candidate
+        value_field: id
+        display_field: name
+        code_field: candidate_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{candidate_no} - {name}"
+        columns:
+          - field: candidate_no
+            label: 候选人编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: candidate
+      clearable: true
+      fieldGroup: 查重
+      fieldGroupPosition: 40
+
+  - id: anonymized_at
+    name: 匿名化时间
+    type: datetime
+    db_column: anonymized_at
+    nullable: true
+    description: 匿名化执行时间（purge 动作写入，保留骨架行）
+    semantics:
+      meaning: 匿名化时间
+    ui:
+      widget: datetime
+      fieldGroup: 查重
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [phone]
+    name: ux_candidate_phone
+    unique: true
+
+relations:
+  - id: candidate_to_referrer
+    name: 推荐人
+    type: reference
+    target: user
+    source_field: referrer_user_id
+    target_field: id
+    cardinality: N:1
+    description: 内推人（可空）
+  - id: candidate_to_duplicate
+    name: 疑似重复
+    type: reference
+    target: candidate
+    source_field: duplicate_of_candidate_id
+    target_field: id
+    cardinality: N:1
+    description: 自引用：疑似重复的已有候选人（只标记）
+
+# 通用 CRUD 派生三项权限（§5.1）：create / update / purge。
+# purge 对应 category_config.delete_permission，动作挂 recruiting_service handler。
+category_config:
+  create_permission: candidate:create
+  update_permission: candidate:update
+  delete_permission: candidate:purge
+  owner_auto_permission: false
+
+action_runtime:
+  - action_ref: candidate.purge
+    handler: meta.services.recruiting_service:purge_candidate_handler
+    description: 匿名化候选人（勾掉 PII、置 anonymized_at，保留申请链骨架）
+    reason: 需同事务改写多列 PII 并保留外键骨架，通用删除会破坏申请/面试/Offer 审计链
+    permission: candidate:purge
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+        reason:
+          type: string
+          maxLength: 200
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+
+# [B2 RECRUITING 2026-12-13] 编号/权限/参数声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
+seeds:
+  numbering:
+    code: CD
+    name: 候选人编号
+    pattern: 'CD-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - candidate:purge
+  control_parameters:
+    - {code: hcm_recruiting_candidate_retention_months, name: 候选人资料保留月数, domain: hcm}
+
+ui_view_config:
+  skip_auto_menu: false
+  list:
+    detail_mode: drawer
+    title: 候选人
+    columns:
+      - field: candidate_no
+        width: 160
+        sortable: true
+      - field: name
+        width: 140
+      - field: phone
+        width: 140
+      - field: source_channel
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: current_company
+        width: 180
+      - field: current_title
+        width: 160
+      - field: years_experience
+        width: 100
+      - field: retention_until
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [candidate_no, name, phone, email]
+    actions:
+      - id: purge
+        action: candidate.purge
+        label: 匿名化
+        icon: delete
+        type: default
+        permission: candidate:purge
+    defaultSort:
+      field: created_at
+      order: desc
+  form:
+    title: 候选人
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [candidate_no, name]
+          - fields: [gender, birth_date]
+      - title: 联系方式
+        columns:
+          - fields: [phone, email]
+      - title: 履历
+        columns:
+          - fields: [highest_education, current_company]
+          - fields: [current_title, years_experience]
+      - title: 来源
+        columns:
+          - fields: [source_channel, source_detail]
+          - fields: [referrer_user_id]
+      - title: 同意与保留
+        columns:
+          - fields: [consent_obtained_at, consent_reference]
+          - fields: [consent_scope, recontact_allowed]
+          - fields: [opt_out_at, retention_until]
+      - title: 查重
+        columns:
+          - fields: [candidate_key_hash, email_key_hash]
+          - fields: [id_card_hash, duplicate_of_candidate_id]
+          - fields: [anonymized_at]
+  detail:
+    layout: tabs
+    title: 候选人详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [candidate_no, name, gender, birth_date, phone, email]
+      - id: resume
+        label: 履历
+        type: fields
+        fields: [highest_education, current_company, current_title, years_experience]
+      - id: consent
+        label: 同意与保留
+        type: fields
+        fields: [consent_obtained_at, consent_reference, consent_scope, recontact_allowed, opt_out_at, retention_until]
+      - id: dedup
+        label: 来源与查重
+        type: fields
+        fields: [source_channel, source_detail, referrer_user_id, candidate_key_hash, email_key_hash, id_card_hash, duplicate_of_candidate_id, anonymized_at]

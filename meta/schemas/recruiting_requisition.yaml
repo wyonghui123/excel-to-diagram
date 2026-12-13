@@ -1,0 +1,683 @@
+# ============================================
+# 招聘需求（recruiting_requisition）— HCM Phase B / B2 招聘 ATS
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.2 / §2.7 / §2.8 / §6.1 / §12.1
+#
+# 口径:
+#   · 需求单只承载「用人申请 + 审批 + 开放/冻结」；编制占用不落列，
+#     由 hcm_position 占用 + 在途 Offer 派生（spec §0 D8）。
+#   · 状态只经 transitions 迁移（state_action.apply_state）；approve/reject 的
+#     目标状态由 approval.decision_actions 派生，故 transition 不挂权限码。
+#   · submit 前 headcount 走 admission_check(checkpoint='requisition', mode='warn')，
+#     软校验结果不影响落库（spec §0 D3）。
+#   · 编号 RQ-YYYYMM-####：numbering.fallback_sequence_code=RQ（无 document_type_id 时回退）。
+# ============================================
+
+id: recruiting_requisition
+name: 招聘需求
+table_name: recruiting_requisitions
+description: 招聘需求单（编制申请、审批、开放、冻结与关闭）
+display_name_field: requisition_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 招聘需求
+  category: transactional
+  aliases:
+    - 招聘需求
+    - 用人需求
+    - recruiting requisition
+  display_name_field: requisition_no
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_unit_id
+  write_check: true
+
+generic_api_mode: read_only
+
+numbering:
+  no_field: requisition_no
+  date_field: created_at
+  type_table: type_definitions
+  fallback_sequence_code: RQ
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: requisition_no
+    name: 需求编号
+    type: string
+    db_column: requisition_no
+    max_length: 40
+    required: true
+    unique: true
+    description: 需求编号（RQ-YYYYMM-####，编号服务取号）
+    semantics:
+      meaning: 需求编号
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: position_id
+    name: 岗位
+    type: integer
+    db_column: position_id
+    nullable: true
+    description: 关联岗位（POOL 类型需求可空）
+    semantics:
+      meaning: 岗位引用
+      display:
+        type: association
+        target_type: position
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: position
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 岗位编码
+            width: 140
+          - field: name
+            label: 岗位名称
+            width: 200
+    ui:
+      widget: select
+      relation: position
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: org_unit_id
+    name: 用人组织
+    type: integer
+    db_column: org_unit_id
+    required: true
+    description: 用人组织单元（组织域直接口径）
+    semantics:
+      meaning: 组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: job_title
+    name: 职位名称
+    type: string
+    db_column: job_title
+    max_length: 100
+    required: true
+    description: 对外发布的职位名称
+    semantics:
+      meaning: 职位名称
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: headcount_planned
+    name: 计划编制
+    type: integer
+    db_column: headcount_planned
+    required: true
+    default: 1
+    description: 计划招聘人数（≥1；需求类型 POOL 固定 1）
+    semantics:
+      meaning: 计划招聘人数
+    ui:
+      widget: number
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 10
+
+  - id: requisition_type
+    name: 需求类型
+    type: string
+    db_column: requisition_type
+    max_length: 20
+    required: true
+    default: NEW
+    description: 需求类型（NEW 新增 / REPLACEMENT 替补 / POOL 人才池）
+    semantics:
+      meaning: 需求类型
+    enum_values:
+      - value: NEW
+        label: 新增
+      - value: REPLACEMENT
+        label: 替补
+      - value: POOL
+        label: 人才池
+    value_help:
+      source:
+        type: enum
+        enum_type_id: recruiting_requisition_type
+    ui:
+      widget: select
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 20
+
+  - id: employment_type
+    name: 用工类型
+    type: string
+    db_column: employment_type
+    max_length: 20
+    required: true
+    default: full_time
+    description: 用工类型（复用既有 employment_type 枚举）
+    semantics:
+      meaning: 用工类型
+    enum_values:
+      - value: full_time
+        label: 全职
+      - value: part_time
+        label: 兼职
+      - value: intern
+        label: 实习
+      - value: contractor
+        label: 外包
+      - value: dispatch
+        label: 劳务派遣
+    value_help:
+      source:
+        type: enum
+        enum_type_id: employment_type
+    ui:
+      widget: select
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 30
+
+  - id: budgeted_fte
+    name: 预算 FTE
+    type: float
+    db_column: budgeted_fte
+    nullable: true
+    description: 预算人力（FTE），仅参与编制检查，不落占用
+    semantics:
+      meaning: 预算人力
+    ui:
+      widget: number
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 40
+
+  - id: target_start_date
+    name: 期望到岗日期
+    type: date
+    db_column: target_start_date
+    nullable: true
+    description: 期望到岗日期
+    semantics:
+      meaning: 期望到岗日期
+    ui:
+      widget: date
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 50
+
+  - id: priority
+    name: 优先级
+    type: string
+    db_column: priority
+    max_length: 10
+    nullable: true
+    description: 优先级（HIGH / NORMAL / LOW，VARCHAR+CHECK，不进枚举表）
+    semantics:
+      meaning: 优先级
+    enum_values:
+      - value: HIGH
+        label: 高
+      - value: NORMAL
+        label: 中
+      - value: LOW
+        label: 低
+    value_help:
+      source:
+        type: enum
+        enum_type_id: requisition_priority
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 编制与时间
+      fieldGroupPosition: 60
+
+  - id: requester_id
+    name: 申请人
+    type: integer
+    db_column: requester_id
+    required: true
+    description: 提出用人需求的用户
+    semantics:
+      meaning: 用户引用
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: name
+        code_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username} - {name}"
+        columns:
+          - field: username
+            label: 账号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      fieldGroup: 申请人
+      fieldGroupPosition: 10
+
+  - id: reason
+    name: 需求原因
+    type: string
+    db_column: reason
+    max_length: 500
+    nullable: true
+    description: 需求原因说明
+    semantics:
+      meaning: 需求原因
+    ui:
+      widget: textarea
+      fieldGroup: 申请人
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 20
+    required: true
+    default: DRAFT
+    description: 需求状态（DRAFT / PENDING_APPROVAL / OPEN / ON_HOLD / CLOSED / CANCELLED）
+    semantics:
+      meaning: 需求状态
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: default
+      - value: PENDING_APPROVAL
+        label: 待审批
+        color: warning
+      - value: OPEN
+        label: 开放
+        color: success
+      - value: ON_HOLD
+        label: 冻结
+        color: warning
+      - value: CLOSED
+        label: 已关闭
+        color: default
+      - value: CANCELLED
+        label: 已取消
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: recruiting_requisition_status
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 10
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关闭/取消时间（终态写入）
+    semantics:
+      meaning: 关闭时间
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 乐观锁版本（状态迁移 CAS）
+    semantics:
+      meaning: 版本号
+    ui:
+      widget: number
+      fieldGroup: 状态
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [status]
+    name: idx_recruiting_requisition_status
+
+relations:
+  - id: recruiting_requisition_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    description: 需求关联岗位（可空）
+  - id: recruiting_requisition_to_org
+    name: 用人组织
+    type: reference
+    target: org
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    description: 需求归属组织（真外键）
+  - id: recruiting_requisition_to_requester
+    name: 申请人
+    type: reference
+    target: user
+    source_field: requester_id
+    target_field: id
+    cardinality: N:1
+    description: 需求提出人（真外键）
+
+# ============================================
+# 审批接线：status 是审批实例的本地投影，approve/reject 的目标状态
+# 由 approval.decision_actions + transitions 派生（不另建审批表）。
+# ============================================
+approval:
+  table: recruiting_requisitions
+  amount_fields: []
+  title_prefix: 招聘需求审批
+  title_field: requisition_no
+  id_key: recruiting_requisition_id
+  approve_permission: recruiting_requisition:approve
+  context_object:
+    object_type: recruiting_requisition
+  decision_actions:
+    approve: recruiting_requisition.approve
+    reject: recruiting_requisition.reject
+
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: PENDING_APPROVAL
+    permission: recruiting_requisition:submit
+  - action: approve
+    from: [PENDING_APPROVAL]
+    to: OPEN
+  - action: reject
+    from: [PENDING_APPROVAL]
+    to: DRAFT
+  - action: hold
+    from: [OPEN]
+    to: ON_HOLD
+    permission: recruiting_requisition:hold
+  - action: resume
+    from: [ON_HOLD]
+    to: OPEN
+    permission: recruiting_requisition:resume
+  - action: close
+    from: [OPEN, ON_HOLD]
+    to: CLOSED
+    permission: recruiting_requisition:close
+  - action: cancel
+    from: [DRAFT, PENDING_APPROVAL]
+    to: CANCELLED
+    permission: recruiting_requisition:cancel
+
+# 运行期动作：submit/hold/resume/close/cancel 均挂服务 handler；
+# approve/reject 由审批决策动作派生，目标状态只来自本文件 transitions。
+action_runtime:
+  - action_ref: recruiting_requisition.submit
+    handler: meta.services.recruiting_service:submit_requisition_handler
+    description: 提交需求（DRAFT → PENDING_APPROVAL），同事务创建审批任务
+    reason: 需在同事务内做编制软校验、取号与创建审批任务，通用迁移执行器无法表达
+    permission: recruiting_requisition:submit
+    governance: audit
+    idempotent: true
+  - action_ref: recruiting_requisition.hold
+    handler: meta.services.recruiting_service:hold_requisition_handler
+    description: 冻结需求（OPEN → ON_HOLD），冻结期不再接受新申请
+    reason: 需同事务校验在途申请并写 change_events(requisition_held)
+    permission: recruiting_requisition:hold
+    governance: audit
+    idempotent: true
+  - action_ref: recruiting_requisition.resume
+    handler: meta.services.recruiting_service:resume_requisition_handler
+    description: 恢复需求（ON_HOLD → OPEN）
+    reason: 需同事务写 change_events(requisition_resumed)
+    permission: recruiting_requisition:resume
+    governance: audit
+    idempotent: true
+  - action_ref: recruiting_requisition.close
+    handler: meta.services.recruiting_service:close_requisition_handler
+    description: 关闭需求（OPEN/ON_HOLD → CLOSED），未终态申请转 WITHDRAWN
+    reason: 需批量收尾关联申请并回填 closed_at，通用迁移执行器无法表达
+    permission: recruiting_requisition:close
+    governance: audit
+    idempotent: true
+  - action_ref: recruiting_requisition.cancel
+    handler: meta.services.recruiting_service:cancel_requisition_handler
+    description: 取消需求（DRAFT/PENDING_APPROVAL → CANCELLED），撤销待办审批任务
+    reason: 需同事务撤销审批任务并回填 closed_at
+    permission: recruiting_requisition:cancel
+    governance: audit
+    idempotent: true
+
+# [B2 RECRUITING 2026-12-13] 编号/权限/参数声明的唯一真源：
+# 平台守卫禁止在 bo_seed_requirements.yaml 新增 BO，新对象一律写本块。
+seeds:
+  numbering:
+    code: RQ
+    name: 招聘需求编号
+    pattern: 'RQ-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - recruiting_requisition:submit
+    - recruiting_requisition:hold
+    - recruiting_requisition:resume
+    - recruiting_requisition:close
+    - recruiting_requisition:cancel
+    - recruiting_requisition:approve
+    - recruiting_requisition:reject
+  control_parameters:
+    - {code: hcm_recruiting_replacement_occupies_headcount, name: 替补需求占用编制, domain: hcm}
+    - {code: hcm_recruiting_stage_sla_days, name: 招聘阶段停留 SLA 天数, domain: hcm}
+
+ui_view_config:
+  skip_auto_menu: false
+  list:
+    detail_mode: drawer
+    title: 招聘需求
+    columns:
+      - field: requisition_no
+        width: 160
+        sortable: true
+      - field: job_title
+        width: 200
+      - field: org_unit_id
+        width: 160
+      - field: requisition_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: headcount_planned
+        width: 100
+      - field: priority
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: target_start_date
+        width: 140
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [requisition_no, job_title]
+    actions:
+      - id: submit
+        action: recruiting_requisition.submit
+        label: 提交
+        icon: send
+        type: primary
+        permission: recruiting_requisition:submit
+      - id: hold
+        action: recruiting_requisition.hold
+        label: 冻结
+        icon: pause
+        type: default
+        permission: recruiting_requisition:hold
+      - id: resume
+        action: recruiting_requisition.resume
+        label: 恢复
+        icon: play
+        type: default
+        permission: recruiting_requisition:resume
+      - id: close
+        action: recruiting_requisition.close
+        label: 关闭
+        icon: close
+        type: default
+        permission: recruiting_requisition:close
+      - id: cancel
+        action: recruiting_requisition.cancel
+        label: 取消
+        icon: undo
+        type: default
+        permission: recruiting_requisition:cancel
+    defaultSort:
+      field: created_at
+      order: desc
+  form:
+    title: 招聘需求
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [requisition_no, job_title]
+          - fields: [position_id, org_unit_id]
+          - fields: [requester_id, reason]
+      - title: 编制与时间
+        columns:
+          - fields: [headcount_planned, requisition_type]
+          - fields: [employment_type, budgeted_fte]
+          - fields: [target_start_date, priority]
+      - title: 状态
+        columns:
+          - fields: [status, closed_at]
+  detail:
+    layout: tabs
+    title: 招聘需求详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [requisition_no, job_title, position_id, org_unit_id, requester_id, reason]
+      - id: plan
+        label: 编制与时间
+        type: fields
+        fields: [headcount_planned, requisition_type, employment_type, budgeted_fte, target_start_date, priority]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [status, closed_at, version]

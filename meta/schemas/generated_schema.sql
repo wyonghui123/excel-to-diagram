@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-13 16:43:50.104136
+-- 生成时间: 2026-12-13 20:58:11.982821
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1602,6 +1602,44 @@ CREATE TABLE IF NOT EXISTS calendar_shifts (
     uid TEXT(40),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id),
     FOREIGN KEY (shift_id) REFERENCES shifts(id)
+)
+
+-- 候选人: 候选人主档（PII 查重键 + 同意/保留期 + 重复标记，不存明文证件号）
+CREATE TABLE IF NOT EXISTS candidates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_no VARCHAR(40) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    gender VARCHAR(10) CHECK (gender IN ('M', 'F', 'UNKNOWN')),
+    birth_date DATETIME,
+    phone VARCHAR(40) NOT NULL,
+    email VARCHAR(120),
+    highest_education VARCHAR(40),
+    current_company VARCHAR(120),
+    current_title VARCHAR(100),
+    years_experience REAL,
+    source_channel VARCHAR(20) NOT NULL CHECK (source_channel IN ('AGENCY', 'REFERRAL', 'JOB_BOARD', 'CAMPUS', 'WALK_IN', 'INTERNAL', 'OTHER')),
+    source_detail VARCHAR(200),
+    referrer_user_id INTEGER,
+    consent_obtained_at DATETIME,
+    consent_reference VARCHAR(200),
+    consent_scope VARCHAR(20) NOT NULL DEFAULT 'CURRENT_ONLY' CHECK (consent_scope IN ('CURRENT_ONLY', 'FUTURE_OK')),
+    recontact_allowed INTEGER NOT NULL DEFAULT 0,
+    opt_out_at DATETIME,
+    candidate_key_hash VARCHAR(64) NOT NULL,
+    retention_until DATETIME NOT NULL,
+    email_key_hash VARCHAR(64),
+    id_card_hash VARCHAR(64),
+    duplicate_of_candidate_id INTEGER,
+    anonymized_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, candidate_no),
+    FOREIGN KEY (referrer_user_id) REFERENCES users(id),
+    FOREIGN KEY (duplicate_of_candidate_id) REFERENCES candidates(id)
 )
 
 -- 承运商: 承运商档案（关联 party 身份，一承运商一条）
@@ -4640,6 +4678,55 @@ CREATE TABLE IF NOT EXISTS internal_opportunities (
     UNIQUE (tenant_id, opportunity_no)
 )
 
+-- 面试: 面试轮次（主面试官汇总评分 + 改期计数 + 取消原因）
+CREATE TABLE IF NOT EXISTS interviews (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL,
+    org_unit_id INTEGER NOT NULL,
+    round_no INTEGER NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'ONSITE' CHECK (mode IN ('VIDEO', 'ONSITE', 'PHONE')),
+    scheduled_start DATETIME NOT NULL,
+    scheduled_end DATETIME NOT NULL,
+    interviewer_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW')),
+    score INTEGER,
+    recommendation VARCHAR(20) CHECK (recommendation IN ('STRONG_YES', 'YES', 'NO', 'STRONG_NO')),
+    feedback TEXT,
+    submitted_at DATETIME,
+    location VARCHAR(200),
+    cancel_reason_code VARCHAR(30) CHECK (cancel_reason_code IN ('CANDIDATE_REQUEST', 'INTERVIEWER_UNAVAILABLE', 'SCHEDULE_CONFLICT', 'POSITION_CHANGED', 'OTHER')),
+    reschedule_count INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (application_id) REFERENCES job_applications(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (interviewer_id) REFERENCES users(id)
+)
+
+-- 面试官参与: 面试轮次的参与面试官明细（panel / observer 个人评分与建议）
+CREATE TABLE IF NOT EXISTS interview_participants (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    interview_id INTEGER NOT NULL,
+    interviewer_id INTEGER NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'PANEL' CHECK (role IN ('PANEL', 'OBSERVER')),
+    score INTEGER,
+    recommendation VARCHAR(20) CHECK (recommendation IN ('STRONG_YES', 'YES', 'NO', 'STRONG_NO')),
+    feedback TEXT,
+    submitted_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (interview_id) REFERENCES interviews(id),
+    FOREIGN KEY (interviewer_id) REFERENCES users(id)
+)
+
 -- 库存调整单: 库存调整单头（数量调整 / 报废 / 状态变更 / 盘点差异）
 CREATE TABLE IF NOT EXISTS inventory_adjustments (
     updated_by VARCHAR(200),
@@ -5244,6 +5331,38 @@ CREATE TABLE IF NOT EXISTS item_xrefs (
     FOREIGN KEY (item_id) REFERENCES items(id)
 )
 
+-- 求职申请: 候选人对招聘需求的求职申请（阶段看板，CAS 推进，无 transitions）
+CREATE TABLE IF NOT EXISTS job_applications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_no VARCHAR(40) NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    requisition_id INTEGER NOT NULL,
+    position_id INTEGER,
+    org_unit_id INTEGER,
+    stage VARCHAR(20) NOT NULL DEFAULT 'APPLIED' CHECK (stage IN ('APPLIED', 'SCREENING', 'INTERVIEW', 'OFFER', 'ACCEPTED', 'HIRED', 'REJECTED', 'WITHDRAWN')),
+    stage_entered_at DATETIME NOT NULL,
+    stage_owner_id INTEGER,
+    applied_at DATETIME NOT NULL,
+    closed_at DATETIME,
+    reject_reason_code VARCHAR(30) CHECK (reject_reason_code IN ('SCREENING_FAILED', 'SKILL_MISMATCH', 'EXPERIENCE_MISMATCH', 'SALARY_MISMATCH', 'INTERVIEW_FAILED', 'COMPETING_OFFER', 'CANDIDATE_WITHDREW', 'OTHER')),
+    reject_reason_note VARCHAR(500),
+    attempt_no INTEGER NOT NULL DEFAULT 1,
+    batch_code VARCHAR(40),
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, application_no),
+    FOREIGN KEY (candidate_id) REFERENCES candidates(id),
+    FOREIGN KEY (requisition_id) REFERENCES recruiting_requisitions(id),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (stage_owner_id) REFERENCES users(id)
+)
+
 -- 职务族: 职务族主数据（岗位分类维度）
 CREATE TABLE IF NOT EXISTS job_family (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -5768,6 +5887,63 @@ CREATE TABLE IF NOT EXISTS occupational_health_exam_factors (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- Offer: 录用通知（Offer 审批/签发/接受/拒绝/过期/撤回 + 修订版本链）
+CREATE TABLE IF NOT EXISTS offers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    offer_no VARCHAR(40) NOT NULL,
+    application_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    position_id INTEGER NOT NULL,
+    org_unit_id INTEGER NOT NULL,
+    legal_entity_id INTEGER,
+    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
+    probation_months INTEGER NOT NULL DEFAULT 3,
+    proposed_start_date DATETIME NOT NULL,
+    base_salary REAL NOT NULL,
+    currency_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')),
+    current_revision_no INTEGER NOT NULL DEFAULT 1,
+    expires_on DATETIME NOT NULL,
+    template_code VARCHAR(40),
+    issued_at DATETIME,
+    responded_at DATETIME,
+    responded_via VARCHAR(20) DEFAULT 'OFFLINE' CHECK (responded_via IN ('EMAIL', 'PHONE', 'OFFLINE')),
+    decline_reason_code VARCHAR(30) CHECK (decline_reason_code IN ('SALARY_MISMATCH', 'LOCATION_MISMATCH', 'COMPETING_OFFER', 'START_DATE_CONFLICT', 'CANDIDATE_WITHDREW', 'OTHER')),
+    decline_reason_note VARCHAR(500),
+    withdraw_reason_code VARCHAR(30) CHECK (withdraw_reason_code IN ('HEADCOUNT_REVOKED', 'BUDGET_CUT', 'POSITION_CLOSED', 'PROCESS_ERROR', 'OTHER')),
+    hire_employee_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, offer_no),
+    FOREIGN KEY (application_id) REFERENCES job_applications(id),
+    FOREIGN KEY (candidate_id) REFERENCES candidates(id),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (hire_employee_id) REFERENCES employees(id)
+)
+
+-- Offer 修订: Offer 版本快照（append-only，审批以该快照为准）
+CREATE TABLE IF NOT EXISTS offer_revisions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    offer_id INTEGER NOT NULL,
+    revision_no INTEGER NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    change_reason VARCHAR(500) NOT NULL,
+    approval_instance_id VARCHAR(64),
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (offer_id) REFERENCES offers(id)
 )
 
 -- 工序资源要求: 工序的资源要求（组/资源 + 角色 + 数量 + 技能等级 + 提前期）
@@ -7997,6 +8173,36 @@ CREATE TABLE IF NOT EXISTS recertification_tasks (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 招聘需求: 招聘需求单（编制申请、审批、开放、冻结与关闭）
+CREATE TABLE IF NOT EXISTS recruiting_requisitions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requisition_no VARCHAR(40) NOT NULL,
+    position_id INTEGER,
+    org_unit_id INTEGER NOT NULL,
+    job_title VARCHAR(100) NOT NULL,
+    headcount_planned INTEGER NOT NULL DEFAULT 1,
+    requisition_type VARCHAR(20) NOT NULL DEFAULT 'NEW' CHECK (requisition_type IN ('NEW', 'REPLACEMENT', 'POOL')),
+    employment_type VARCHAR(20) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'contractor', 'dispatch')),
+    budgeted_fte REAL,
+    target_start_date DATETIME,
+    priority VARCHAR(10) CHECK (priority IN ('HIGH', 'NORMAL', 'LOW')),
+    requester_id INTEGER NOT NULL,
+    reason VARCHAR(500),
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'OPEN', 'ON_HOLD', 'CLOSED', 'CANCELLED')),
+    closed_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, requisition_no),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (org_unit_id) REFERENCES orgs(id),
+    FOREIGN KEY (requester_id) REFERENCES users(id)
 )
 
 -- 行政区划: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
@@ -12183,6 +12389,12 @@ CREATE INDEX IF NOT EXISTS idx_calendar_shifts_seq ON calendar_shifts(seq)
 CREATE INDEX IF NOT EXISTS idx_calendar_shifts_tenant ON calendar_shifts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_calendar_shifts_uid ON calendar_shifts(uid)
 
+-- Indexes for 候选人
+CREATE UNIQUE INDEX IF NOT EXISTS ux_candidate_phone ON candidates(tenant_id, phone)
+CREATE INDEX IF NOT EXISTS idx_candidates_created_at ON candidates(created_at)
+CREATE INDEX IF NOT EXISTS idx_candidates_tenant ON candidates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_candidates_uid ON candidates(uid)
+
 -- Indexes for 承运商
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_party ON carriers(tenant_id, party_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_code ON carriers(tenant_id, code)
@@ -13067,6 +13279,19 @@ CREATE INDEX IF NOT EXISTS idx_internal_opportunities_title ON internal_opportun
 CREATE INDEX IF NOT EXISTS idx_internal_opportunities_tenant ON internal_opportunities(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_internal_opportunities_uid ON internal_opportunities(uid)
 
+-- Indexes for 面试
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interview_application_round ON interviews(tenant_id, application_id, round_no)
+CREATE INDEX IF NOT EXISTS idx_interview_scheduled_start ON interviews(scheduled_start)
+CREATE INDEX IF NOT EXISTS idx_interviews_tenant ON interviews(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interviews_uid ON interviews(uid)
+
+-- Indexes for 面试官参与
+CREATE INDEX IF NOT EXISTS idx_interview_participants_interview_id ON interview_participants(interview_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interview_participant ON interview_participants(tenant_id, interview_id, interviewer_id)
+CREATE INDEX IF NOT EXISTS idx_interview_participants_id ON interview_participants(id)
+CREATE INDEX IF NOT EXISTS idx_interview_participants_tenant ON interview_participants(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_interview_participants_uid ON interview_participants(uid)
+
 -- Indexes for 库存调整单
 CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_org_id ON inventory_adjustments(org_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_location_id ON inventory_adjustments(location_id)
@@ -13270,6 +13495,17 @@ CREATE INDEX IF NOT EXISTS idx_item_xref_partner ON item_xrefs(partner_type, par
 CREATE INDEX IF NOT EXISTS idx_item_xref_part_no ON item_xrefs(part_no)
 CREATE INDEX IF NOT EXISTS idx_item_xrefs_tenant ON item_xrefs(tenant_id)
 
+-- Indexes for 求职申请
+CREATE INDEX IF NOT EXISTS idx_job_applications_candidate_id ON job_applications(candidate_id)
+CREATE INDEX IF NOT EXISTS idx_job_applications_position_id ON job_applications(position_id)
+CREATE INDEX IF NOT EXISTS idx_job_application_active ON job_applications(candidate_id, requisition_id, stage)
+CREATE INDEX IF NOT EXISTS idx_job_application_stage ON job_applications(stage)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_job_application_attempt ON job_applications(tenant_id, candidate_id, requisition_id, attempt_no)
+CREATE INDEX IF NOT EXISTS idx_job_application_batch ON job_applications(batch_code)
+CREATE INDEX IF NOT EXISTS idx_job_applications_applied_at ON job_applications(applied_at)
+CREATE INDEX IF NOT EXISTS idx_job_applications_tenant ON job_applications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_job_applications_uid ON job_applications(uid)
+
 -- Indexes for 职务族
 CREATE UNIQUE INDEX IF NOT EXISTS idx_job_family_code ON job_family(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_job_family_status ON job_family(status)
@@ -13424,6 +13660,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_occupational_health_factor_exam_code ON occ
 CREATE INDEX IF NOT EXISTS idx_occupational_health_factor_code ON occupational_health_exam_factors(factor_code)
 CREATE INDEX IF NOT EXISTS idx_occupational_health_exam_factors_tenant ON occupational_health_exam_factors(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_occupational_health_exam_factors_uid ON occupational_health_exam_factors(uid)
+
+-- Indexes for Offer
+CREATE INDEX IF NOT EXISTS idx_offers_candidate_id ON offers(candidate_id)
+CREATE INDEX IF NOT EXISTS idx_offers_position_id ON offers(position_id)
+CREATE INDEX IF NOT EXISTS idx_offers_currency_id ON offers(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_application ON offers(tenant_id, application_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_hire_employee ON offers(tenant_id, hire_employee_id)
+CREATE INDEX IF NOT EXISTS idx_offers_created_at ON offers(created_at)
+CREATE INDEX IF NOT EXISTS idx_offers_tenant ON offers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offers_uid ON offers(uid)
+
+-- Indexes for Offer 修订
+CREATE INDEX IF NOT EXISTS idx_offer_revisions_offer_id ON offer_revisions(offer_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_revision ON offer_revisions(tenant_id, offer_id, revision_no)
+CREATE INDEX IF NOT EXISTS idx_offer_revisions_tenant ON offer_revisions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_offer_revisions_uid ON offer_revisions(uid)
 
 -- Indexes for 工序资源要求
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_operation ON operation_resource_requirements(operation_id)
@@ -14052,6 +14304,13 @@ CREATE INDEX IF NOT EXISTS idx_recertification_task_status_due ON recertificatio
 CREATE INDEX IF NOT EXISTS idx_recertification_task_holding ON recertification_tasks(holding_id)
 CREATE INDEX IF NOT EXISTS idx_recertification_tasks_tenant ON recertification_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_recertification_tasks_uid ON recertification_tasks(uid)
+
+-- Indexes for 招聘需求
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_position_id ON recruiting_requisitions(position_id)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisition_status ON recruiting_requisitions(status)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_created_at ON recruiting_requisitions(created_at)
+CREATE INDEX IF NOT EXISTS idx_recruiting_requisitions_tenant ON recruiting_requisitions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_recruiting_requisitions_uid ON recruiting_requisitions(uid)
 
 -- Indexes for 行政区划
 CREATE UNIQUE INDEX IF NOT EXISTS idx_region_code ON regions(code)

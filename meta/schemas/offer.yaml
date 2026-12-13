@@ -1,0 +1,992 @@
+# ============================================
+# Offer（offer）— HCM Phase B / B2 招聘 ATS
+# 依据: docs/specs/spec-hcm-recruiting-b2-2026-12-13.md §2.6 / §2.7 / §2.8 / §6.1 / §12.1
+#
+# 口径:
+#   · 一申请一 Offer（ux_offer_application）；candidate/position/org_unit 为创建时快照，
+#     写入后不随候选人/需求变更同步，hire() 以本表列为准（§2.6 说明）。
+#   · 版本化 append-only：改薪/改期/改入职日 → offer_revisions 新增行 + current_revision_no + 1
+#     → 回 PENDING_APPROVAL 重审（§0 D9）；报文快照在 offer_revisions.snapshot_json。
+#   · 编号 OF-YYYYMM-####：numbering.no_field=offer_no，date_field=issued_at，序列 OF。
+#   · Offer Letter 附件不落列：唯一来源 attachment_links(link_role='offer_letter')（D18）；
+#     hire() 回填 hire_employee_id（唯一，DDL (tenant_id, hire_employee_id)）。
+#   · 状态只经 transitions 迁移；approve/reject 由 approval.decision_actions 派生，
+#     expire 为系统批处理（无权限码）。
+# ============================================
+
+id: offer
+name: Offer
+table_name: offers
+description: 录用通知（Offer 审批/签发/接受/拒绝/过期/撤回 + 修订版本链）
+display_name_field: offer_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 录用通知
+  category: transactional
+  aliases:
+    - Offer
+    - 录用通知
+    - 录用意向书
+    - offer
+  display_name_field: offer_no
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: offer_revisions
+      foreign_key: offer_id
+      message: 该 Offer 仍有修订版本，请先处理修订记录后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_unit_id
+  write_check: true
+
+generic_api_mode: read_only
+
+numbering:
+  no_field: offer_no
+  date_field: issued_at
+  type_table: type_definitions
+  fallback_sequence_code: OF
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: offer_no
+    name: Offer 编号
+    type: string
+    db_column: offer_no
+    max_length: 40
+    required: true
+    unique: true
+    description: Offer 编号（OF-YYYYMM-####，编号服务取号，事务外分配）
+    semantics:
+      meaning: Offer 编号
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: application_id
+    name: 求职申请
+    type: integer
+    db_column: application_id
+    required: true
+    description: 对应求职申请（一申请一 Offer）
+    semantics:
+      meaning: 求职申请引用
+      display:
+        type: association
+        target_type: job_application
+        display_field: application_no
+    value_help:
+      source:
+        type: bo
+        target_bo: job_application
+        value_field: id
+        display_field: application_no
+        code_field: application_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{application_no}"
+        columns:
+          - field: application_no
+            label: 申请编号
+            width: 160
+    ui:
+      widget: select
+      relation: job_application
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: candidate_id
+    name: 候选人
+    type: integer
+    db_column: candidate_id
+    required: true
+    description: 候选人（冗余快照，防重辅助）
+    semantics:
+      meaning: 候选人引用
+      display:
+        type: association
+        target_type: candidate
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: candidate
+        value_field: id
+        display_field: name
+        code_field: candidate_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{candidate_no} - {name}"
+        columns:
+          - field: candidate_no
+            label: 候选人编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: candidate
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: position_id
+    name: 岗位
+    type: integer
+    db_column: position_id
+    required: true
+    description: 岗位（hire 必填，创建时快照）
+    semantics:
+      meaning: 岗位引用
+      display:
+        type: association
+        target_type: position
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: position
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 岗位编码
+            width: 140
+          - field: name
+            label: 岗位名称
+            width: 200
+    ui:
+      widget: select
+      relation: position
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: org_unit_id
+    name: 用人组织
+    type: integer
+    db_column: org_unit_id
+    required: true
+    description: 用人组织（hire 必填，创建时快照）
+    semantics:
+      meaning: 组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: legal_entity_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_id
+    nullable: true
+    description: 法人主体 id（单法人允许空，hire 可推导）
+    semantics:
+      meaning: 法人主体引用
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: employment_type
+    name: 用工类型
+    type: string
+    db_column: employment_type
+    max_length: 20
+    required: true
+    default: full_time
+    description: 用工类型（传 hire；复用既有 employment_type 枚举）
+    semantics:
+      meaning: 用工类型
+    enum_values:
+      - value: full_time
+        label: 全职
+      - value: part_time
+        label: 兼职
+      - value: intern
+        label: 实习
+      - value: contractor
+        label: 外包
+      - value: dispatch
+        label: 劳务派遣
+    value_help:
+      source:
+        type: enum
+        enum_type_id: employment_type
+    ui:
+      widget: select
+      fieldGroup: 录用条件
+      fieldGroupPosition: 10
+
+  - id: probation_months
+    name: 试用期月数
+    type: integer
+    db_column: probation_months
+    required: true
+    default: 3
+    description: 试用期月数（传 hire）
+    semantics:
+      meaning: 试用期月数
+    ui:
+      widget: number
+      fieldGroup: 录用条件
+      fieldGroupPosition: 20
+
+  - id: proposed_start_date
+    name: 建议入职日期
+    type: date
+    db_column: proposed_start_date
+    required: true
+    description: 建议入职日期（hire(effective_date=...)）
+    semantics:
+      meaning: 建议入职日期
+    ui:
+      widget: date
+      fieldGroup: 录用条件
+      fieldGroupPosition: 30
+
+  - id: base_salary
+    name: 月薪
+    type: float
+    db_column: base_salary
+    required: true
+    description: 月薪（本期单币种）
+    semantics:
+      meaning: 月薪
+    ui:
+      widget: number
+      fieldGroup: 录用条件
+      fieldGroupPosition: 40
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 币种（currencies.id，本期单币种）
+    semantics:
+      meaning: 币种引用
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种编码
+            width: 120
+          - field: name
+            label: 币种名称
+            width: 160
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 录用条件
+      fieldGroupPosition: 50
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 20
+    required: true
+    default: DRAFT
+    description: Offer 状态（DRAFT / PENDING_APPROVAL / ISSUED / ACCEPTED / DECLINED / EXPIRED / WITHDRAWN）
+    semantics:
+      meaning: Offer 状态
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: default
+      - value: PENDING_APPROVAL
+        label: 待审批
+        color: warning
+      - value: ISSUED
+        label: 已签发
+        color: primary
+      - value: ACCEPTED
+        label: 已接受
+        color: success
+      - value: DECLINED
+        label: 已拒绝
+        color: danger
+      - value: EXPIRED
+        label: 已过期
+        color: default
+      - value: WITHDRAWN
+        label: 已撤回
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: offer_status
+    ui:
+      widget: select
+      fieldGroup: 状态与期限
+      fieldGroupPosition: 10
+
+  - id: current_revision_no
+    name: 当前修订号
+    type: integer
+    db_column: current_revision_no
+    required: true
+    default: 1
+    description: 当前修订号（唯一写入点 = revise_offer，须与 max(offer_revisions.revision_no) 一致）
+    semantics:
+      meaning: 当前修订号
+    ui:
+      widget: number
+      fieldGroup: 状态与期限
+      fieldGroupPosition: 20
+
+  - id: expires_on
+    name: 接受截止
+    type: date
+    db_column: expires_on
+    required: true
+    description: 接受截止日期（过期置 EXPIRED）
+    semantics:
+      meaning: 接受截止日期
+    ui:
+      widget: date
+      fieldGroup: 状态与期限
+      fieldGroupPosition: 30
+
+  - id: template_code
+    name: 模板标识
+    type: string
+    db_column: template_code
+    max_length: 40
+    nullable: true
+    description: Offer Letter 模板标识（模板本体在附件/文件库，不建 offer_template 表）
+    semantics:
+      meaning: 模板标识
+    ui:
+      widget: input
+      fieldGroup: 状态与期限
+      fieldGroupPosition: 40
+
+  - id: issued_at
+    name: 签发时间
+    type: datetime
+    db_column: issued_at
+    nullable: true
+    description: 签发时间（Time-to-hire 终点 = issued_at，§0 D11）
+    semantics:
+      meaning: 签发时间
+    ui:
+      widget: datetime
+      fieldGroup: 响应
+      fieldGroupPosition: 10
+
+  - id: responded_at
+    name: 回应时间
+    type: datetime
+    db_column: responded_at
+    nullable: true
+    description: 候选人回应时间
+    semantics:
+      meaning: 回应时间
+    ui:
+      widget: datetime
+      fieldGroup: 响应
+      fieldGroupPosition: 20
+
+  - id: responded_via
+    name: 回应渠道
+    type: string
+    db_column: responded_via
+    max_length: 20
+    nullable: true
+    default: OFFLINE
+    description: 回应渠道（EMAIL / PHONE / OFFLINE，VARCHAR+CHECK；本期无门户）
+    semantics:
+      meaning: 回应渠道
+    enum_values:
+      - value: EMAIL
+        label: 邮件
+      - value: PHONE
+        label: 电话
+      - value: OFFLINE
+        label: 线下
+    value_help:
+      source:
+        type: enum
+        enum_type_id: offer_responded_via
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 响应
+      fieldGroupPosition: 30
+
+  - id: decline_reason_code
+    name: 拒绝原因
+    type: string
+    db_column: decline_reason_code
+    max_length: 30
+    nullable: true
+    description: 候选人拒绝原因（offer_decline_reason）
+    semantics:
+      meaning: 拒绝原因
+    enum_values:
+      - value: SALARY_MISMATCH
+        label: 薪资不匹配
+      - value: LOCATION_MISMATCH
+        label: 地点不匹配
+      - value: COMPETING_OFFER
+        label: 另有 Offer
+      - value: START_DATE_CONFLICT
+        label: 入职日期冲突
+      - value: CANDIDATE_WITHDREW
+        label: 候选人放弃
+      - value: OTHER
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: offer_decline_reason
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 拒绝与撤回
+      fieldGroupPosition: 10
+
+  - id: decline_reason_note
+    name: 拒绝备注
+    type: string
+    db_column: decline_reason_note
+    max_length: 500
+    nullable: true
+    description: 拒绝备注（decline_reason_code='OTHER' 时必填）
+    semantics:
+      meaning: 拒绝备注
+    ui:
+      widget: textarea
+      fieldGroup: 拒绝与撤回
+      fieldGroupPosition: 20
+
+  - id: withdraw_reason_code
+    name: 撤回原因
+    type: string
+    db_column: withdraw_reason_code
+    max_length: 30
+    nullable: true
+    description: 企业撤回原因（offer_withdraw_reason；WITHDRAWN 时必填）
+    semantics:
+      meaning: 撤回原因
+    enum_values:
+      - value: HEADCOUNT_REVOKED
+        label: 编制取消
+      - value: BUDGET_CUT
+        label: 预算削减
+      - value: POSITION_CLOSED
+        label: 岗位关闭
+      - value: PROCESS_ERROR
+        label: 流程错误
+      - value: OTHER
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: offer_withdraw_reason
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 拒绝与撤回
+      fieldGroupPosition: 30
+
+  - id: hire_employee_id
+    name: 入职员工
+    type: integer
+    db_column: hire_employee_id
+    nullable: true
+    description: hire() 成功回填的员工 id（防重复入职锚点，唯一）
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+      fieldGroup: 入职
+      fieldGroupPosition: 10
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: CAS 版本
+    semantics:
+      meaning: 版本号
+    ui:
+      widget: number
+      fieldGroup: 入职
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [application_id]
+    name: ux_offer_application
+    unique: true
+  - fields: [hire_employee_id]
+    name: ux_offer_hire_employee
+    unique: true
+
+relations:
+  - id: offer_to_application
+    name: 求职申请
+    type: reference
+    target: job_application
+    source_field: application_id
+    target_field: id
+    cardinality: N:1
+    description: Offer 对应申请（一申请一 Offer，真外键）
+  - id: offer_to_candidate
+    name: 候选人
+    type: reference
+    target: candidate
+    source_field: candidate_id
+    target_field: id
+    cardinality: N:1
+    description: 候选人快照（真外键）
+  - id: offer_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    description: 岗位快照（真外键）
+  - id: offer_to_org
+    name: 用人组织
+    type: reference
+    target: org
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    description: 用人组织快照（真外键）
+  - id: offer_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 币种（真外键）
+  - id: offer_to_employee
+    name: 入职员工
+    type: reference
+    target: employee
+    source_field: hire_employee_id
+    target_field: id
+    cardinality: N:1
+    description: hire() 回填员工（可空，防重复入职锚点）
+
+# ============================================
+# 审批接线：Offer 审批（D4 只接需求 + Offer 两点）
+# ============================================
+approval:
+  table: offers
+  amount_fields: []
+  title_prefix: Offer 审批
+  title_field: offer_no
+  id_key: offer_id
+  approve_permission: offer:approve
+  context_object:
+    object_type: offer
+  decision_actions:
+    approve: offer.approve
+    reject: offer.reject
+
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: PENDING_APPROVAL
+    permission: offer:submit
+  - action: approve
+    from: [PENDING_APPROVAL]
+    to: ISSUED
+  - action: reject
+    from: [PENDING_APPROVAL]
+    to: DRAFT
+  - action: revise
+    from: [DRAFT, ISSUED, ACCEPTED]
+    to: PENDING_APPROVAL
+    permission: offer:revise
+  - action: accept
+    from: [ISSUED]
+    to: ACCEPTED
+    permission: offer:accept
+  - action: decline
+    from: [ISSUED]
+    to: DECLINED
+    permission: offer:decline
+  - action: withdraw
+    from: [DRAFT, ISSUED, ACCEPTED]
+    to: WITHDRAWN
+    permission: offer:withdraw
+  - action: expire
+    from: [ISSUED]
+    to: EXPIRED
+
+# 运行期动作：issue 是 offer_service 的签发路径（取号 + 置 ISSUED + 同步 stage 投影），
+# approve/reject 由审批决策动作派生；expire 为系统批处理（无权限码）。
+action_runtime:
+  - action_ref: offer.issue
+    handler: meta.services.offer_service:issue_offer_handler
+    description: 签发 Offer（事务外取号 + 置 ISSUED + 同步 job_applications.stage=OFFER）
+    reason: 需事务外取号、同事务投影申请阶段并写 change_events(offer_issued)，通用迁移执行器无法表达
+    permission: offer:issue
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: offer.submit
+    handler: meta.services.offer_service:submit_offer_handler
+    description: 提交 Offer 审批（DRAFT → PENDING_APPROVAL，写入首版修订快照）
+    reason: 需同事务写 offer_revisions 首版快照并创建审批任务
+    permission: offer:submit
+    governance: audit
+    idempotent: true
+  - action_ref: offer.revise
+    handler: meta.services.offer_service:revise_offer_handler
+    description: 修订 Offer（新版本快照 + current_revision_no + 1 + 回 PENDING_APPROVAL 重审）
+    reason: 需同事务 append offer_revisions 并校验版本号一致
+    permission: offer:revise
+    governance: audit
+    idempotent: false
+  - action_ref: offer.accept
+    handler: meta.services.offer_service:accept_offer_handler
+    description: 记录候选人接受（ISSUED → ACCEPTED，回填 responded_at/via，投影 stage=ACCEPTED）
+    reason: 需同事务投影申请阶段并写 change_events(offer_accepted)
+    permission: offer:accept
+    governance: audit
+    idempotent: false
+  - action_ref: offer.decline
+    handler: meta.services.offer_service:decline_offer_handler
+    description: 记录候选人拒绝（ISSUED → DECLINED，必填拒绝原因）
+    reason: 需同事务校验原因码/备注并写 responded_at
+    permission: offer:decline
+    governance: audit
+    idempotent: false
+  - action_ref: offer.withdraw
+    handler: meta.services.offer_service:withdraw_offer_handler
+    description: 企业撤回 Offer（→ WITHDRAWN，必填撤回原因）
+    reason: 需同事务校验撤回原因并回收编制占用
+    permission: offer:withdraw
+    governance: audit
+    idempotent: false
+  - action_ref: offer.expire
+    handler: meta.services.offer_service:expire_offers_handler
+    description: 系统批处理：过期未回应的 ISSUED Offer 置 EXPIRED
+    reason: 需批量扫描并逐条推进状态，属系统作业无人工权限
+    governance: audit
+    idempotent: true
+
+# [B2 RECRUITING 2026-12-13] 编号/权限/参数声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
+seeds:
+  numbering:
+    code: OF
+    name: Offer 编号
+    pattern: 'OF-{DATE:yyyymm}-{SEQ:4}'
+    date_field: issued_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - offer:issue
+    - offer:submit
+    - offer:revise
+    - offer:accept
+    - offer:decline
+    - offer:withdraw
+    - offer:approve
+    - offer:reject
+  control_parameters:
+    - {code: hcm_recruiting_offer_expire_days, name: Offer 有效期天数, domain: hcm}
+
+ui_view_config:
+  skip_auto_menu: false
+  list:
+    detail_mode: drawer
+    title: Offer
+    columns:
+      - field: offer_no
+        width: 160
+        sortable: true
+      - field: candidate_id
+        width: 160
+      - field: position_id
+        width: 160
+      - field: proposed_start_date
+        width: 140
+      - field: base_salary
+        width: 120
+      - field: status
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: current_revision_no
+        width: 110
+      - field: expires_on
+        width: 130
+      - field: issued_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [offer_no]
+    actions:
+      - id: submit
+        action: offer.submit
+        label: 提交审批
+        icon: send
+        type: primary
+        permission: offer:submit
+      - id: issue
+        action: offer.issue
+        label: 签发
+        icon: check
+        type: default
+        permission: offer:issue
+      - id: revise
+        action: offer.revise
+        label: 修订
+        icon: edit
+        type: default
+        permission: offer:revise
+      - id: accept
+        action: offer.accept
+        label: 接受
+        icon: check
+        type: default
+        permission: offer:accept
+      - id: decline
+        action: offer.decline
+        label: 拒绝
+        icon: close
+        type: default
+        permission: offer:decline
+      - id: withdraw
+        action: offer.withdraw
+        label: 撤回
+        icon: undo
+        type: default
+        permission: offer:withdraw
+      - id: expire
+        action: offer.expire
+        label: 过期
+        icon: clock
+        type: default
+    defaultSort:
+      field: created_at
+      order: desc
+  form:
+    title: Offer
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [offer_no, application_id]
+          - fields: [candidate_id, position_id]
+          - fields: [org_unit_id, legal_entity_id]
+      - title: 录用条件
+        columns:
+          - fields: [employment_type, probation_months]
+          - fields: [proposed_start_date, base_salary]
+          - fields: [currency_id]
+      - title: 状态与期限
+        columns:
+          - fields: [status, current_revision_no]
+          - fields: [expires_on, template_code]
+      - title: 响应
+        columns:
+          - fields: [issued_at, responded_at]
+          - fields: [responded_via, hire_employee_id]
+      - title: 拒绝与撤回
+        columns:
+          - fields: [decline_reason_code, decline_reason_note]
+          - fields: [withdraw_reason_code, version]
+  detail:
+    layout: tabs
+    title: Offer 详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [offer_no, application_id, candidate_id, position_id, org_unit_id, legal_entity_id]
+      - id: terms
+        label: 录用条件
+        type: fields
+        fields: [employment_type, probation_months, proposed_start_date, base_salary, currency_id]
+      - id: status
+        label: 状态与响应
+        type: fields
+        fields: [status, current_revision_no, expires_on, template_code, issued_at, responded_at, responded_via, hire_employee_id, version]
+      - id: reason
+        label: 拒绝与撤回
+        type: fields
+        fields: [decline_reason_code, decline_reason_note, withdraw_reason_code]
+    child_sections:
+      - child_object: offer_revisions
+        title: 修订版本
+        display: tab
+        order: 40
+        pageSize: 20
+        useMetaList: true
+        enableDetail: true
+        enableAutoCrud: false
+        rowMutability: readonly
