@@ -95,7 +95,7 @@ def fake_repo(monkeypatch):
                         lambda template_id: state['templates'].get(int(template_id)))
     monkeypatch.setattr(print_service.repo, 'candidate_bindings',
                         lambda *args, **kwargs: state['candidates'])
-    monkeypatch.setattr(print_service, 'is_printable', lambda *args, **kwargs: True)
+    monkeypatch.setattr(print_service, 'is_template_target', lambda *args, **kwargs: True)
     return state
 
 
@@ -166,6 +166,17 @@ def test_render_document_preview_does_not_write_runs(fake_repo, context):
     assert result['watermark'] == 'PREVIEW'
     assert 'DEMO-001' in result['html']
     assert len(result['payload_hash']) == 64
+
+
+def test_render_document_accepts_declared_template_target(fake_repo, monkeypatch,
+                                                          context):
+    """工资条类 BO 无 numbering/doc_effect，仅声明 print_templates.enabled 也可出 PDF。"""
+    monkeypatch.setattr(
+        print_service, 'is_template_target',
+        lambda bo_code, type_code=None: (bo_code, type_code) == ('payslip', 'payslip'))
+    result = print_service.render_document('payslip', 'payslip', '9',
+                                           mode='preview', engine='stub')
+    assert result['pdf'] == STUB_PDF
 
 
 # ------------------------------------------------------------------ 归档
@@ -417,3 +428,83 @@ def test_batch_print_documents_honours_cancel(monkeypatch):
         'demo', '', ['D1', 'D2'], should_cancel=lambda: True)
     assert result['cancelled'] is True
     assert result['processed'] == 0
+
+
+# ------------------------------------------------- 子表父键（段级覆盖，B6/T5）
+
+class _CaptureBuilder:
+    """记录 where_eq / order_by 的取数构造器（不触库）。"""
+
+    def __init__(self, data_source, meta_obj):
+        self.meta = meta_obj
+        self.filters = []
+        self.orders = []
+
+    def where_eq(self, field, value):
+        self.filters.append((field, value))
+        return self
+
+    def order_by(self, field, direction):
+        self.orders.append((field, direction))
+        return self
+
+    def execute(self):
+        return []
+
+
+def _shared_child_meta():
+    """同一子对象：hierarchy 声明 batch_id，但工资条段要按 payslip_id 取。"""
+    return SimpleNamespace(
+        id='payroll_result_line', name='薪资结果明细',
+        fields=[_field('id', '主键', 'int'), _field('batch_id', '批次', 'int'),
+                _field('payslip_id', '工资条', 'int'),
+                _field('item_name', '工资项'), _field('amount', '金额', 'money')],
+        hierarchy=SimpleNamespace(parent_field='batch_id'))
+
+
+def _header_meta(sections):
+    return SimpleNamespace(
+        id='header', name='单据头',
+        fields=[_field('id', '主键', 'int'), _field('period_code', '期间'),
+                _field('status', '状态')],
+        ui_view_config=SimpleNamespace(child_sections=sections),
+        document_profile=SimpleNamespace(number_field='period_code',
+                                         state_field='status'),
+        numbering=None)
+
+
+def test_load_document_section_parent_field_overrides_hierarchy(monkeypatch):
+    """同一子对象被两个 header 引用时，各按段级 parent_field 取各父键。"""
+    child = _shared_child_meta()
+    metas = {
+        'payroll_result_line': child,
+        'payroll_result_batch': _header_meta(
+            [SimpleNamespace(child_object='payroll_result_line')]),
+        'payslip': _header_meta(
+            [SimpleNamespace(child_object='payroll_result_line',
+                             parent_field='payslip_id')]),
+    }
+    created = []
+
+    def fake_builder(data_source, meta_obj):
+        builder = _CaptureBuilder(data_source, meta_obj)
+        created.append(builder)
+        return builder
+
+    monkeypatch.setattr(print_service, '_meta_object', lambda code: metas.get(code))
+    monkeypatch.setattr(print_service, 'get_platform_data_source', lambda: object())
+    monkeypatch.setattr(print_service, 'QueryBuilder', fake_builder)
+    monkeypatch.setattr(
+        print_service, 'BOEngine',
+        lambda meta: SimpleNamespace(get_record=lambda doc_id: {
+            'id': doc_id, 'period_code': 'PC-2026-11', 'status': 'PUBLISHED'}))
+
+    slip_ctx = print_service.load_document('payslip', '9')
+    assert created[-1].filters == [('payslip_id', '9')]
+    assert slip_ctx['doc_no'] == 'PC-2026-11'
+    assert slip_ctx['state'] == 'PUBLISHED'
+    assert 'payroll_result_line' in slip_ctx['collections']
+
+    batch_ctx = print_service.load_document('payroll_result_batch', '3')
+    assert created[-1].filters == [('batch_id', '3')]
+    assert 'payroll_result_line' in batch_ctx['collections']

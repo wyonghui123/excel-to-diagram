@@ -31,7 +31,7 @@ from meta.core.datasource import get_platform_data_source
 from meta.core.query_builder import QueryBuilder
 from meta.services import print_repository as repo
 from meta.services import print_renderer as renderer
-from meta.services.print_capability import is_printable
+from meta.services.print_capability import is_template_target
 from meta.services.print_renderer import PrintRenderError
 from meta.services.print_template_service import (
     _child_sections, _meta_object, _section_field)
@@ -127,7 +127,11 @@ def load_document(bo_code: str, doc_id: str) -> Dict[str, Any]:
         child_meta = _meta_object(child_code)
         if child_meta is None:
             continue
-        parent_field = _parent_field(child_meta, bo_code)
+        # 段级 parent_field 优先：同一子对象可被多个 header 引用（如
+        # payroll_result_lines 既挂批次 batch_id、又挂工资条 payslip_id），
+        # 各按自己声明的父键取数，避免打错明细。
+        parent_field = (_section_field(section, 'parent_field')
+                        or _parent_field(child_meta, bo_code))
         if not parent_field:
             collections[child_code] = []
             continue
@@ -310,7 +314,9 @@ def render_document(bo_code: str, type_code: str, doc_id: str, *,
     """渲染一份 PDF；预览不落 run。返回 pdf 字节 + 追溯信息。"""
     if mode not in RUN_TRIGGERS:
         raise PrintError('invalid_trigger', '非法触发方式: %s' % mode)
-    if not is_printable(bo_code, type_code or None):
+    # 打印/归档目标 = 交互式打印接入点（numbering/doc_effect）或声明式模板目标
+    # （print_templates.enabled，如工资条 payslip：无编号但需生成归档 PDF）。
+    if not is_template_target(bo_code, type_code or None):
         raise PrintError('bo_not_printable',
                          '该单据类型不可打印: %s/%s' % (bo_code, type_code or '-'), 400)
 

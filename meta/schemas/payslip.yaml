@@ -8,8 +8,8 @@
 #   · 不变量：gross - deduction = net，且 Σ 明细 = 快照（服务层守，单测断言逐分相等）。
 #   · status 无独立 transitions：只是批次状态的投影（PUBLISHED / REVOKED），
 #     撤销归批次动作（单一主人，见规格 §10.3 F-1）。
-#   · 明细子集合依赖平台段级 parent_field 支持（规格 §4.3 / F-4），T1 不声明
-#     child_sections，待打印平台小改后随 T5 补入。
+#   · 明细子集合依赖平台段级 parent_field 支持（规格 §4.3 / F-4）：child_sections
+#     显式声明 parent_field: payslip_id（同一明细表另一父键是批次的 batch_id）。
 # ============================================
 
 id: payslip
@@ -60,6 +60,12 @@ org_scope:
 
 # 快照只读：写入统一由批次 publish / revoke 动作投影，禁通用 CRUD 写。
 generic_api_mode: read_only
+
+# [B6/T5] 打印模板目标：工资条无 numbering / doc_effect（非交互式打印接入点），
+# 由声明式 enabled 取得模板挂载资格；员工侧 PDF 走 print_service.print_document
+# （bo_code=payslip / type_code=payslip）。
+print_templates:
+  enabled: true
 
 fields:
   - id: id
@@ -436,6 +442,19 @@ relations:
 ui_view_config:
   # 不设独立菜单：员工侧走自助门户（/api/v1/self/*），管理侧从结果批次抽屉查看。
   skip_auto_menu: true
+  # [B6/T5] 明细子集合：段级 parent_field 覆盖子对象 hierarchy 的 batch_id，
+  # 工资条打印/详情只按 payslip_id 取明细（规格 §4.3 / F-4）。
+  child_sections:
+    - child_object: payroll_result_line
+      parent_field: payslip_id
+      title: 工资条明细
+      display: tab
+      order: 20
+      pageSize: 50
+      useMetaList: true
+      enableDetail: false
+      enableAutoCrud: false
+      rowMutability: readonly
   list:
     detail_mode: drawer
     title: 工资条
