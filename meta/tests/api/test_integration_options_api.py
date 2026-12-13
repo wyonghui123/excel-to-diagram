@@ -35,7 +35,8 @@ def test_payload_covers_all_frontend_dropdowns():
 
 def test_connection_domains_match_schema():
     payload = build_options()
-    assert _values(payload, 'connection_channel') == ['webhook', 'rest', 'file', 'b2b']
+    assert _values(payload, 'connection_channel') == [
+        'webhook', 'rest', 'file', 'b2b', 'mqtt', 'opcua']
     assert _values(payload, 'connection_direction') == ['outbound', 'inbound', 'both']
     assert _values(payload, 'connection_auth_type') == [
         'none', 'api_key', 'basic', 'bearer', 'oauth2_cc', 'hmac']
@@ -45,7 +46,7 @@ def test_delivery_domains_match_schema():
     """target_type 必须是 human/system —— 旧前端写的 connection/webhook/... 是错的。"""
     payload = build_options()
     assert _values(payload, 'delivery_status') == [
-        'pending', 'sending', 'delivered', 'failed', 'skipped']
+        'pending', 'sending', 'delivered', 'failed', 'dead', 'skipped']
     assert _values(payload, 'delivery_target_type') == ['human', 'system']
     assert _values(payload, 'delivery_direction') == ['outbound', 'inbound']
 

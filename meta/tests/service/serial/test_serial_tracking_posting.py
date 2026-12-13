@@ -206,6 +206,8 @@ def test_untracked_item_rejects_line_serial_no():
 def _shipment_db(tracked=1, require_issue=1):
     conn = sqlite3.connect(':memory:')
     conn.executescript(_SHIPMENT_SCHEMA)
+    # 发运过账会写库存流水（inventory_transactions）
+    conn.executescript(_INV_TX_DDL)
     for _table, ddl in _MIGRATION.TABLES:
         conn.executescript(ddl)
     conn.execute('INSERT INTO orgs (id, code) VALUES (1, ?)', ['SH'])
@@ -296,8 +298,21 @@ def test_qty_two_requires_two_links_and_ships_both():
             [serial_no])[0]['usage_status'] == 'shipped'
 
 
-def test_require_on_issue_auto_creates_serials_when_none_selected():
-    """P6b FR-007：仅发货管理模式未录号时按数量自动建档（替代 P6a 的拒绝口径）。"""
+def test_require_on_issue_auto_creates_serials_when_none_selected(monkeypatch):
+    """P6b FR-007：发货管理模式未录号时按数量自动建档。
+
+    R1 决策 D1 默认 block 会先拦住零号发运，本用例显式降级为 warn
+    以覆盖 P6b 自动建档路径（D1 默认值由零号门禁用例覆盖）。
+    """
+    from meta.core.asset_rule_params import PARAM_SERIAL_BLANK_ISSUE_MODE
+    from meta.services.serial_number_service import SerialNumberService
+
+    original = SerialNumberService._param
+    monkeypatch.setattr(
+        SerialNumberService, '_param',
+        lambda self, code, org_id: 'warn'
+        if code == PARAM_SERIAL_BLANK_ISSUE_MODE
+        else original(self, code, org_id))
     conn = _shipment_db()
     svc, delivery_id, line_id = _prepare_shipment(conn, 2)
 

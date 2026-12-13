@@ -15,6 +15,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.api import bo_api
+from meta.api.bo import common as bo_common
 from meta.services.party_address_service import PartyAddressService
 from meta.tests.factories._party_address_helpers import (
     SqliteDS,
@@ -36,7 +37,7 @@ def conn():
 
 
 def _install(monkeypatch, ds):
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(bo_common, '_get_data_source', lambda: ds)
 
 
 class TestResolve:
@@ -160,7 +161,7 @@ class TestCreate:
         def _boom():
             raise RuntimeError('db down')
 
-        monkeypatch.setattr(bo_api, '_get_data_source', _boom)
+        monkeypatch.setattr(bo_common, '_get_data_source', _boom)
         out = bo_api._apply_create_defaults('sales_order', 
             {'customer_account_id': 1})
         assert out == {'customer_account_id': 1}
@@ -241,7 +242,7 @@ class TestReapply:
         def _boom():
             raise AssertionError('不应查询')
 
-        monkeypatch.setattr(bo_api, '_get_data_source', _boom)
+        monkeypatch.setattr(bo_common, '_get_data_source', _boom)
         data = {'description': 'x'}
         assert bo_api._reapply_declared_defaults(
             'sales_order', 11, data) == data

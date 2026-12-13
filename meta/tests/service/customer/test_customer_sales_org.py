@@ -24,6 +24,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.api import bo_api
+from meta.api.bo import common as bo_common
 from meta.services.customer_sales_org_guard_service import (
     CustomerSalesOrgGuardError,
     CustomerSalesOrgGuardService,
@@ -270,7 +271,7 @@ ACC = {'default_payment_term_id': 1, 'default_incoterm_code': 'EXW'}
 
 
 def _install(monkeypatch, fake):
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: fake)
+    monkeypatch.setattr(bo_common, '_get_data_source', lambda: fake)
 
 
 class TestReapply:
@@ -350,7 +351,7 @@ class TestReapply:
         def _boom():
             raise AssertionError('不应查询数据源')
 
-        monkeypatch.setattr(bo_api, '_get_data_source', _boom)
+        monkeypatch.setattr(bo_common, '_get_data_source', _boom)
         data = {'note': 'x'}
         out = bo_api._reapply_declared_defaults('sales_order', 11, data)
         assert out == data

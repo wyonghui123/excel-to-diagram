@@ -35,6 +35,7 @@ CREATE TABLE purchase_orders (
 CREATE TABLE purchase_order_lines (
     id INTEGER PRIMARY KEY, order_id INTEGER, line_no TEXT, line_type_id INTEGER,
     item_id INTEGER, uom_id INTEGER, qty REAL, unit_price REAL, tax_code_id INTEGER,
+    net_amount REAL,
     tax_rate_percent REAL, tax_recoverable INTEGER DEFAULT 1,
     parent_line_id INTEGER, pricing_mode TEXT,
     status TEXT DEFAULT 'open'

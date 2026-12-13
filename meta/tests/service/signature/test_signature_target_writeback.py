@@ -152,6 +152,13 @@ def _ensure_source_attachment(ds, attachment_id, sha256_before):
         'uploaded_by': 'tester',
         'uploaded_at': '2026-12-03 00:00:00',
     })
+    ds.insert('attachment_links', {
+        'attachment_id': attachment_id,
+        'target_type': 'purchase_contract',
+        'target_id': BO_ID,
+        'link_role': 'contract',
+        'status': 'active',
+    })
 
 
 def _submitted(ds, adapter='fake', source_attachment_id=9001,
@@ -252,7 +259,10 @@ def test_not_supported_skips_without_fake_attachment(ds):
     assert not doc['signed_attachment_id']
     assert not doc['sha256_after']
     assert len(ds.find('attachments', {})) == before
-    assert len(ds.find('attachment_links', {'target_type': 'purchase_contract'})) == 0
+    # 源文件在 create_draft 前已真实挂接（FR-A6），这里只断言没有新增
+    # 签署件（link_role='signed'）回挂。
+    assert len(ds.find('attachment_links', {'target_type': 'purchase_contract',
+                                            'link_role': 'signed'})) == 0
 
 
 def test_original_attachment_bytes_unchanged(ds):

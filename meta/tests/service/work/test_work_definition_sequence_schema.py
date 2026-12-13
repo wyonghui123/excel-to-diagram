@@ -30,7 +30,7 @@ from meta.tests.factories._pricing_p2_helpers import create_tables, seed_row  # 
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 
 TABLES = ["org", "item_group", "uom_group", "uom", "item", "resource_group",
-          "work_definition", "work_definition_sequence",
+          "party", "work_definition", "work_definition_sequence",
           "work_definition_operation"]
 
 EXPECTED_FKS = {
@@ -41,6 +41,8 @@ EXPECTED_FKS = {
         ("definition_id", "work_definitions", "id"),
         ("resource_group_id", "resource_groups", "id"),
         ("sequence_id", "work_definition_sequences", "id"),
+        # §16.3 A 类真外键：默认委外供应商（仅外协工序，可空）
+        ("default_subcontractor_party_id", "parties", "id"),
     },
 }
 

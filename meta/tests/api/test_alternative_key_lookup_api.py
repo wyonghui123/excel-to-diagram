@@ -19,6 +19,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.api import bo_api
+from meta.api.bo import actions as bo_actions
 from meta.core.models import (
     FieldStorage, FieldType, ImportExportConfig, MetaAlternativeKey, MetaField, MetaObject,
 )
@@ -103,7 +104,7 @@ def _json_status(response):
 
 
 def _view():
-    view = bo_api.lookup_bo_by_alternative_key
+    view = bo_actions.lookup_bo_by_alternative_key
     return getattr(view, "__wrapped__", view)
 
 
@@ -111,12 +112,13 @@ def _call(monkeypatch, meta_obj, rows, query_string,
           read_success=True, record=None, deny=False):
     ds = _FakeDS(rows)
     fake_bo = _FakeBO(_Result(read_success, record if record is not None else {"id": 7}))
-    monkeypatch.setattr(bo_api, "registry",
+    # T13 拆分后路由实体位于 meta.api.bo.actions，补丁目标需同步
+    monkeypatch.setattr(bo_actions, "registry",
                         types.SimpleNamespace(get=lambda object_type: meta_obj))
-    monkeypatch.setattr(bo_api, "_get_data_source", lambda: ds)
-    monkeypatch.setattr(bo_api, "_get_bo", lambda: fake_bo)
-    monkeypatch.setattr(bo_api, "mask_record", lambda object_type, data: dict(data))
-    monkeypatch.setattr(bo_api, "_check_single_bo_in_dim_scope",
+    monkeypatch.setattr(bo_actions, "_get_data_source", lambda: ds)
+    monkeypatch.setattr(bo_actions, "_get_bo", lambda: fake_bo)
+    monkeypatch.setattr(bo_actions, "mask_record", lambda object_type, data: dict(data))
+    monkeypatch.setattr(bo_actions, "_check_single_bo_in_dim_scope",
                         lambda object_type, obj_id: deny)
 
     app = Flask(__name__)
@@ -238,7 +240,10 @@ class TestRouteMatching:
 class TestDeclaredSchemas:
     """真实 YAML 声明（A 组）经 registry 加载后可用于反查。"""
 
-    def test_item_declares_code_and_barcode(self):
+    def test_item_declares_code_only(self):
+        """商品主数据重构（item-master I-35）后条码真源是 item_barcodes 子表，
+        条码反查走 `/api/v1/items/resolve-barcode`（ItemBarcodeService），
+        items.yaml 不再声明 barcode 替代键。"""
         from meta.core.business_key_resolver import resolve_lookup_keys
         from meta.core.models import registry
 
@@ -246,7 +251,7 @@ class TestDeclaredSchemas:
         if obj is None:
             pytest.skip("registry 未加载")
         key_ids = [group.key_id for group in resolve_lookup_keys(obj)]
-        assert key_ids[:2] == ["code", "barcode"]
+        assert key_ids == ["code"]
 
     def test_party_declares_code(self):
         from meta.core.business_key_resolver import resolve_lookup_keys
@@ -307,12 +312,12 @@ def test_lookup_is_tenant_scoped_under_enforce(monkeypatch, tmp_path):
     reset_tenant_column_cache()
 
     obj = _item_object()
-    monkeypatch.setattr(bo_api, 'registry',
+    monkeypatch.setattr(bo_actions, 'registry',
                         types.SimpleNamespace(get=lambda object_type: obj))
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(bo_api, '_get_bo', lambda: _EchoBO())
-    monkeypatch.setattr(bo_api, 'mask_record', lambda object_type, data: dict(data))
-    monkeypatch.setattr(bo_api, '_check_single_bo_in_dim_scope',
+    monkeypatch.setattr(bo_actions, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(bo_actions, '_get_bo', lambda: _EchoBO())
+    monkeypatch.setattr(bo_actions, 'mask_record', lambda object_type, data: dict(data))
+    monkeypatch.setattr(bo_actions, '_check_single_bo_in_dim_scope',
                         lambda object_type, obj_id: False)
 
     app = Flask(__name__)

@@ -25,6 +25,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT)
 
 import meta.api.bo_api as bo_api  # noqa: E402
+import meta.api.bo.crud as bo_crud  # noqa: E402
+import meta.api.bo.helpers as bo_helpers  # noqa: E402
 import meta.services.auth_middleware as auth_mw  # noqa: E402
 from meta.services.revision_service import RevisionError  # noqa: E402
 
@@ -108,10 +110,11 @@ def env(monkeypatch):
 
     monkeypatch.setattr(auth_mw, "token_blacklist_service", _FakeBlacklist())
     monkeypatch.setattr(auth_mw, "TokenService", _FakeTokenService)
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: object())
+    monkeypatch.setattr(bo_crud, '_get_data_source', lambda: object())
 
     reg = _FakeRegistry({'sales_order': _obj(enabled=True)})
-    monkeypatch.setattr(bo_api, 'registry', reg)
+    # T13 拆分后路由实体在 meta/api/bo/{crud,helpers}，闸门读 helpers.registry
+    monkeypatch.setattr(bo_helpers, 'registry', reg)
 
     service = _FakeRevisionService()
     monkeypatch.setattr(bo_api.revision_service, 'list_revisions',

@@ -194,12 +194,19 @@ class TestWarehouseAppIsolation:
             f"应用 API 读到的数据与应用库不一致: {payload} vs {expected}"
 
     def test_app_menus_mounted_to_root(self, routed_env):
-        """应用根菜单 + 应用内菜单（§6.6 双层挂载）。"""
+        """应用根菜单 + 应用内菜单（§6.6 双层挂载）。
+
+        app_warehouse 属 DEMO_APP_MENUS，v434/v501 分层归一化后 is_active=0
+        （入口由顶层分组承载，见 service/merged/test_merged_two_apps_menu.py），
+        因此这里只断言双层挂载形态，不断言根菜单可见。
+        """
         root = _query(get_meta_db_path(),
                       "SELECT is_active, show_in_sidebar FROM menus WHERE menu_code = ?",
                       ("app_warehouse",))
         assert root, "应用根菜单 app_warehouse 未创建"
-        assert root[0] == (1, 1), f"根菜单必须 is_active=1 / show_in_sidebar=1, 实际 {root[0]}"
+        assert root[0] == (0, 1), (
+            f"demo 应用根菜单应为 (is_active=0, show_in_sidebar=1), 实际 {root[0]}"
+        )
 
         children = _query(get_meta_db_path(),
                           "SELECT DISTINCT parent_menu FROM menus "
@@ -208,11 +215,11 @@ class TestWarehouseAppIsolation:
         assert {row[0] for row in children} == {"app_warehouse"}, \
             f"应用内菜单未挂到根菜单, 实际父菜单: {children}"
 
-    def test_menu_api_returns_app_root(self, client):
+    def test_menu_api_hides_demo_app_root(self, client):
         resp = client.get("/api/v1/menu-permission/visible")
         assert resp.status_code == 200, f"菜单 API 异常: {resp.status_code}"
-        assert "app_warehouse" in resp.get_data(as_text=True), \
-            "菜单 API 未返回应用根菜单（可能被权限过滤）"
+        assert "app_warehouse" not in resp.get_data(as_text=True), \
+            "demo 应用根菜单不应出现在菜单 API（分层归一化已停用）"
 
     def test_audit_belongs_to_platform_db(self, client, routed_env):
         """审计归属：路由开启时审计数据源恒为平台库（§6.5.3 P0）。

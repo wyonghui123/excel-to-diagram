@@ -235,12 +235,14 @@ class _FakeDS:
             return _WriteResult(rowcount=1)
 
         if 'UPDATE sales_order_lines SET net_amount' in sql:
-            line = self.lines.get(int(p[5]))
+            # 参数序：net/tax_base/rate/tax/gross/discount_amount/id
+            line = self.lines.get(int(p[6]))
             line['net_amount'] = p[0]
             line['tax_base_amount'] = p[1]
             line['tax_rate_percent'] = p[2]
             line['tax_amount'] = p[3]
             line['gross_amount'] = p[4]
+            line['discount_amount'] = p[5]
             return _WriteResult(rowcount=1)
 
         if 'UPDATE sales_orders SET header_discount_amount' in sql:

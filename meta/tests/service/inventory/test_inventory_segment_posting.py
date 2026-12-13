@@ -29,6 +29,7 @@ from meta.tests.inventory_test_doubles import (
     ORG_ID,
     MemDS,
     build_db,
+    mark_batch_tracked,
     seed,
 )
 
@@ -40,6 +41,8 @@ OWNER_ID = 88
 
 def _env():
     conn = seed(build_db())
+    # 用例按 BATCH_ID 断言余额：物料须标记批次管理，否则过账把批次归一为 0。
+    mark_batch_tracked(conn, ITEM_ID)
     conn.execute(
         'CREATE TABLE IF NOT EXISTS project_tasks ('
         'id INTEGER PRIMARY KEY, project_id INTEGER, parent_task_id INTEGER, '

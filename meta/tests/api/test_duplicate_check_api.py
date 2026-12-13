@@ -13,7 +13,7 @@ from flask import Flask
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, PROJECT_ROOT)
 
-from meta.api import bo_api
+from meta.api.bo import actions as bo_actions
 from meta.core.models import (
     FieldStorage,
     FieldType,
@@ -76,17 +76,17 @@ class _FakeDS:
 
 
 def _view():
-    view = bo_api.duplicate_check_bo
+    view = bo_actions.duplicate_check_bo
     return getattr(view, "__wrapped__", view)
 
 
 def _call(monkeypatch, meta_obj, mapping, body):
     ds = _FakeDS(mapping)
     monkeypatch.setattr(
-        bo_api, 'registry',
+        bo_actions, 'registry',
         types.SimpleNamespace(get=lambda object_type: meta_obj),
     )
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(bo_actions, '_get_data_source', lambda: ds)
 
     app = Flask(__name__)
     object_type = meta_obj.id if meta_obj is not None else 'missing'

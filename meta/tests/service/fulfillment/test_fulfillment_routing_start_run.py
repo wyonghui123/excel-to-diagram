@@ -53,6 +53,12 @@ def ds(tmp_path):
                 "(priority, procurement_type, workflow_key, is_default, enabled) "
                 "VALUES (?, ?, ?, ?, 1)",
                 (priority, procurement_type, workflow_key, is_default))
+    # 发布闸门（S1）要求节点 action_id 已注册；生产由 api/wiring 注册，
+    # 单测须自行触发，否则 ensure_templates 抛 ACTION_NOT_REGISTERED。
+    from meta.services.fulfillment_action_registrations import (
+        register_fulfillment_actions,
+    )
+    register_fulfillment_actions()
     yield source
 
 

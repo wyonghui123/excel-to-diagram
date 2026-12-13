@@ -154,17 +154,23 @@ class TestEnabledAppIntegration:
         )
         assert rows, "应用菜单未生成（primary_object_type='greeting' 无记录）"
 
-    def test_app_root_menu_visible(self, app_with_apps):
-        """应用根菜单必须存在且为顶层可见（show_in_sidebar=1）"""
+    def test_app_root_menu_retired_by_layering(self, app_with_apps):
+        """应用根菜单仍创建于平台库，但 demo 应用按分层归一化已停用。
+
+        v434/v501 起 `meta.core.menu_layering.apply_layering` 把 DEMO_APP_MENUS
+        （app_hello_world / app_warehouse / app_tms）统一置 is_active=0，
+        入口由 16 个顶层分组承载 —— 见 service/merged/test_merged_two_apps_menu.py。
+        这里只断言「行存在 + 仍是 sidebar 顶层形态」，不再断言可见。
+        """
         rows = _query(
             "SELECT is_active, show_in_sidebar FROM menus "
             "WHERE menu_code = 'app_hello_world'"
         )
         assert rows, "应用根菜单 app_hello_world 未创建"
         is_active, show_in_sidebar = rows[0]
-        assert is_active == 1, "根菜单必须 is_active=1"
+        assert is_active == 0, "demo 应用根菜单应已按分层归一化停用"
         assert show_in_sidebar == 1, (
-            "根菜单必须 show_in_sidebar=1 才是顶层可见"
+            "根菜单必须 show_in_sidebar=1 才是顶层形态"
             "（否则其子菜单也无处显示）"
         )
 
@@ -178,8 +184,8 @@ class TestEnabledAppIntegration:
             f"应用内菜单未挂到根菜单, parent_menu={rows[0][0]!r}"
         )
 
-    def test_app_menu_returned_by_menu_api(self, app_with_apps):
-        """端到端: 菜单 API 必须真的返回应用菜单（含权限过滤）"""
+    def test_demo_app_menu_hidden_by_menu_api(self, app_with_apps):
+        """端到端: demo 应用根菜单不进入菜单 API（分层归一化后的口径）。"""
         client = app_with_apps.test_client()
         client.get("/api/v1/auth/dev-login?username=admin")
 
@@ -187,9 +193,9 @@ class TestEnabledAppIntegration:
         assert resp.status_code == 200, f"菜单 API 异常: {resp.status_code}"
 
         payload = json.dumps(resp.get_json(), ensure_ascii=False)
-        assert "app_hello_world" in payload, (
-            "菜单 API 未返回应用根菜单 app_hello_world —— "
-            f"可能被权限过滤掉了。返回内容片段: {payload[:400]}"
+        assert "app_hello_world" not in payload, (
+            "demo 应用根菜单不应出现在菜单 API（应已由分层归一化停用）—— "
+            f"返回内容片段: {payload[:400]}"
         )
 
 

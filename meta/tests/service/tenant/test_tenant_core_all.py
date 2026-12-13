@@ -71,13 +71,24 @@ def test_sets_are_pairwise_disjoint():
 
 
 def test_exempt_tables_keep_legacy_semantics():
-    assert tenancy.EXEMPT_TABLES == frozenset({
+    """豁免集合 = 属性域 5 表（历史语义）+ schema 声明 tenancy: exempt 的表。
+
+    B2 起 schema 是真源（meta/core/tenant_tables_generated.py 由
+    tools/gen_tenant_tables.py 生成），手工清单只作历史存量，取并集。
+    """
+    legacy = {
         "attribute_definitions",
         "attribute_scopes",
         "batch_attribute_values",
         "item_attribute_values",
         "party_attribute_values",
-    })
+    }
+    assert legacy <= tenancy.EXEMPT_TABLES, \
+        f"属性域豁免表缺失: {sorted(legacy - tenancy.EXEMPT_TABLES)}"
+    expected = (tenancy.SCHEMA_EXEMPT_TABLES | legacy) - tenancy.PLATFORM_TABLES
+    assert tenancy.EXEMPT_TABLES == expected, \
+        f"豁免集合与 schema 声明不一致: 多 {sorted(tenancy.EXEMPT_TABLES - expected)} / " \
+        f"缺 {sorted(expected - tenancy.EXEMPT_TABLES)}"
 
 
 def test_core_business_tables_are_tenant_scoped():

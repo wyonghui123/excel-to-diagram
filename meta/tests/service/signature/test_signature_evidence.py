@@ -122,7 +122,38 @@ def _use_fake_adapter():
     provider_registry._cache.pop(FakeAdapter.NAME, None)
 
 
+def _ensure_source_attachment(ds, attachment_id=9001, sha256='b' * 64):
+    """FR-A6 / D-ES-03：签署文件必须真实存在且已挂接到业务对象。"""
+    if not ds.find_by_id(service.TABLE_ATTACHMENT, attachment_id):
+        ds.insert(service.TABLE_ATTACHMENT, {
+            'id': attachment_id,
+            'created_at': '2026-12-03 00:00:00',
+            'created_by': 'tester',
+            'original_file_name': 'contract.pdf',
+            'display_name': 'contract',
+            'mime_type': 'application/pdf',
+            'size_bytes': 1,
+            'sha256': sha256,
+            'storage_backend': 'fs',
+            'storage_key': 'test/%s.pdf' % attachment_id,
+            'category': 'contract',
+            'status': 'active',
+            'scan_status': 'unchecked',
+            'uploaded_by': 'tester',
+            'uploaded_at': '2026-12-03 00:00:00',
+        })
+        ds.insert(service.TABLE_ATTACHMENT_LINK, {
+            'attachment_id': attachment_id,
+            'target_type': 'purchase_contract',
+            'target_id': BO_ID,
+            'link_role': 'contract',
+            'status': 'active',
+        })
+        ds.commit()
+
+
 def _submitted(ds, adapter='fake', complete=True):
+    _ensure_source_attachment(ds)
     provider_id = ds.insert(service.TABLE_PROVIDER, {
         'created_at': '2026-12-03 00:00:00',
         'code': adapter,
