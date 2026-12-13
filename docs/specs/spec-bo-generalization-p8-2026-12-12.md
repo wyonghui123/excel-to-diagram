@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）待产出
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -509,10 +509,29 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 |---|---|---|
 | P11-1 | 两条 SSOT 采纳棘轮 | **已执行** |
 | P11-2 | `in_clause` 内核 + 3 站点样板 | **已执行** |
-| P11-3 | 只读探针（IN 空列表调用面、`.commit()` 分类） | 待办 |
+| P11-3 | 只读探针（IN 空列表调用面、`.commit()` 分类） | **已执行（只读，未改代码）** |
 
 **P11-1 实施记录**：新增 `meta/tests/test_ssot_adoption_ratchet.py` + `meta/tests/ssot_adoption_baseline.json`，两条棘轮「只降不升、实测更小自动写回」：① `PRAGMA table_info` 文件数基线 **27**，新文件出现即红并提示改用 `repository_support`；② API 未走 `parse_query_spec` 的文件数基线 **21**（豁免 `meta/api/_response_contract.py`，它是响应信封定义），新文件出现即红并提示保持 `items/total/page/page_size` 契约。本轮 2 passed，基线数值未收缩。
 
 **P11-2 实施记录**：新增 `meta/core/sql_predicates.py::in_clause(column, values)`，返回 `column IN (?, ...)`；空集合返回恒假谓词 `0 = 1`（避免 SQLite `IN ()` 语法错误），不做任何类型转换。采纳 3 个样板站点（均已有空集合前置保护，行为逐位等价）：`activity_timeline_service.py:80`（`task_events` 按 `task_id`）、`address_derive_service.py:124`（区域祖先回溯）、`allocation_service.py:1155`（split 守恒合计）。契约测试 5 passed；受影响用例 `test_activity_timeline_service` 4 passed、`test_allocation_allocate` 11 passed、`test_allocation_plan` 31 passed。其余 49 个文件按「新代码必须走内核 + 改动时顺手替换」渐进，不做批量迁移。
 
-**P11-3 待办口径**：先产出两份只读清单——① `IN` 调用面中「可能传空」的站点（决定是否需要在 helper 之外补调用方短路）；② `.commit()` 72 处按「job 自持 / 应入 UoW」分类。清单产出前不立批量批次。
+**P11-3 实施记录（2026-12-13，只读）**：口径为 `ast` 解析 + 正则探针，范围 `meta/services`（与 9.7.1 同口径），不改任何生产文件。
+
+① **IN 空集面**：占位符构造站点（含 `','.join(['?'] * n)` 与 `','.join('?' for _ in ...)` 变体）**170 处 / 77 文件**；同函数存在空集合前置保护 75 处；在途域 13 处（不碰）；**无保护 84 处 = 常量集合 14 + 运行时集合 70**。口径差异说明：9.7.1 的 102 / 52 是 `','.join('?' ...)` 前缀精确口径，本轮把 `['?'] * n` 与 `for` 生成器变体一并计入。
+
+- 常量集合 14 处取自模块级非空状态元组（`ACTIVE_*` / `OPEN_*` / `VALID_HOLDING_STATUSES` / `_ENROLLED_STATUSES` 等），恒非空、零风险。
+- 运行时集合 70 处 / 39 文件，分布：`cascade_service` 6、`batch_trace_service` 5、`dimension_scope_engine` / `engineering_change_service` / `internal_opportunity_service` / `org_scope_service` 各 4、`export_association_mixin` / `resource_inheritance_engine` / `transfer_order_from_allocation` 各 3、`auth_provider` / `benefit_self_service` / `menu_permission_service` / `pricing_service` / `query_service` 各 2，其余 24 文件各 1。
+- 结论：这 70 处「空列表」的**原行为是 SQLite `IN ()` 语法错误（大声失败）**，改走 `in_clause` 后变为 `0 = 1` 静默空结果——崩溃面改善，但可能掩盖上游空集合 bug。故**不批量替换**，只按「改动时顺手替换 + 保留调用方短路」推进，不立批次。
+
+② **`.commit()` 归属**：**74 处 / 31 文件**（9.7.1 的 72 增 2，来自在途 hcm 提交）。四类：
+
+| 类别 | 处数 | 判定 | 处置 |
+|---|---|---|---|
+| A 已在 `atomic` / UoW 内 | 0 | `atomic` 自身持有 commit，采纳方不再显式 commit | 无需处理 |
+| B job 自持 | 13 / 6 文件 | archive / retry worker / overdue scanner / backfill / retention | 保留 |
+| D 在途域 | 9 / 7 文件 | attendance / absence / payroll / piece_rate | 不碰 |
+| C 其余 | 52 / 19 文件 | 基础设施表自持 19 + 单行短事务 11 + 多步写中途提交 22 | 仅登记 22 处候选 |
+
+- 基础设施表自持 19（`permission_cache` 4、`token_blacklist_service` / `subflow_template_store` / `document_extraction/queue` 各 3、`import_staging_service` / `audit_hash_chain` 各 2、`rf_telemetry_service` / `message_recorder` 各 1）与单行短事务 11（`confirmation_token_service` 4、`approval_policy_admin` / `case_remediation_task` / `delivery_discrepancy_confirm` / `document_extraction/compliance` / `pii_export` / `pii_reveal` / `benefit_actions` 各 1）均属自持写路径，保留。
+- **多步写中途提交候选 22 处**（唯一「应入 UoW」面）：`case_service.py` 18（`open_case` / `add_line` / `add_link` / `remove_link` / `change_stage` / `propose_action` / `decide_action` / `execute_action` ×3 / `complete_action` / `cancel_action` / `resolve_case` / `verify_effectiveness` / `close_case` / `reopen_case` / `cancel_case`）、`attachment_service.py` 2（`upload_and_link` / `create_link`）、`item_structure_baseline_service.py` 2（`create_or_update` / `refresh`）。
+- 结论：**不做通用事务内核下沉**。`case_service` 是域内状态机写路径，合并为单事务会改变「部分成功」的可观测语义，需独立 spec；`attachment` / `baseline` 各 2 处，净收益 ≤2 行/处，触反向判据，暂不动。
