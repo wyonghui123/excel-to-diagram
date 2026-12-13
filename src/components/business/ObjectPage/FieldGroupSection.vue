@@ -1,5 +1,5 @@
 <template>
-  <template v-for="(group, gIdx) in (section.fieldGroups || [])" :key="`${gIdx}-${formRenderKey}`">
+  <template v-for="(group, gIdx) in visibleGroups" :key="`${gIdx}-${formRenderKey}`">
     <AppCard :size="cardSize">
       <template #header>
         <span
@@ -45,10 +45,11 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import AppCard from '@/components/ui/AppCard/AppCard.vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ObjectPageField from './ObjectPageField.vue'
+import { evalAnyCondition } from '@/utils/conditionDict'
 
 const props = defineProps({
   section: {
@@ -102,6 +103,37 @@ const props = defineProps({
 })
 
 defineEmits(['field-update', 'field-display-update', 'out-mapping'])
+
+/**
+ * [13.10 B5 2026-12-13] 详情侧字段条件：只消费 field_states[fieldId].visible_when。
+ * 未声明 field_states 时原样返回（同一引用 ⇒ 渲染与旧版逐字一致）；
+ * 声明但条件恒真时也返回原 group 对象；详情只读，readonly/required 不处理。
+ * 整组字段全隐藏时省略该卡片（避免空卡片），部分隐藏时只换 fields 数组。
+ */
+const visibleGroups = computed(() => {
+  const groups = props.section?.fieldGroups || []
+  const states = props.section?.field_states
+  if (!states || typeof states !== 'object') return groups
+  const result = []
+  groups.forEach(group => {
+    const fields = group.fields || []
+    if (!fields.length) {
+      result.push(group)
+      return
+    }
+    const kept = fields.filter(fieldKey => {
+      const state = states[fieldKey]
+      if (!state || state.visible_when === undefined || state.visible_when === null) return true
+      return evalAnyCondition(state.visible_when, props.formData)
+    })
+    if (kept.length === fields.length) {
+      result.push(group)
+    } else if (kept.length > 0) {
+      result.push({ ...group, fields: kept })
+    }
+  })
+  return result
+})
 
 const expandedGroups = ref(new Set())
 

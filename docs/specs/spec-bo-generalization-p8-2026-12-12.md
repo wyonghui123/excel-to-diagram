@@ -1036,3 +1036,14 @@ ui_view_config:
 | 前端断言 | `filterService.spec.js` 新增 2 例：`transformFilters` 透传已声明来源、未声明为 `null` |
 | 验证 | 后端 `--single ...::test_enum_type_version_filter_yaml_declares_dynamic_options` P=1 / F=0；前端 `vitest filterService.spec.js` 52 passed |
 | 未做 | 不给 `product.is_active` / `visibility` 虚构 API；不改 `list.filters`（该段后端不校验，且会被顶层 `filters: []` 遮蔽）；其余 4 个对象的 `filter:` 段待其页面切换到 MetaListPage 后再逐对象声明 |
+
+#### 13.10.8 实施记录：详情侧条件消费（2026-12-13）
+
+| 项 | 内容 |
+|---|---|
+| 落点 | `ObjectPage/FieldGroupSection.vue`（详情真实链路 `DetailPage → DetailPageContent → ObjectPage → FieldGroupSection` 的唯一 `fieldGroups` 渲染点；`DetailSection.vue` 无生产引用，不改） |
+| 消费范围 | 只读 `section.field_states[fieldId].visible_when`，经 `evalAnyCondition` 求值（dict 封闭文法 fail-open；legacy 字符串走 `safeExpression` fail-closed）；详情为只读视图，`readonly_when` / `required_when` 不处理 |
+| 零回归 | 未声明 `field_states` ⇒ `visibleGroups` 直接返回原数组（引用不变，模板渲染逐字一致）；声明但条件恒真 ⇒ 仍推入原 group 对象；生产 YAML 目前零 `field_states` 声明 ⇒ 页面上无任何变化 |
+| 边界 | 整组字段全隐藏 ⇒ 省略该卡片（不出现 0 字段空卡）；部分隐藏 ⇒ 仅替换该 group 的 `fields` 数组，卡片头「N个字段」随之取可见数；空 `fields` 组（设计上无字段）保持原样 |
+| 验证 | 新增 `ObjectPage/__tests__/FieldGroupSection.conditions.spec.js` 6 passed（未声明全渲染 / dict 真假两态 / legacy 表达式 / 整组省略 / 未知形态 fail-open / formData 变化实时重算）；回归 `ObjectPage.fk-link` + `ObjectPage.association` 37 passed |
+| 未做 | 不在详情做条件只读/条件必填（无产品口径）；不碰自定义详情页（`EngineeringChangeDetailPage` / `SignatureRequestDetailPage` 直读 `field_labels`，其字段集合不来自 `fieldGroups`） |
