@@ -140,7 +140,7 @@
 - 前端：`RequestsView` / `RequestDetailView` / `ProfileView` / `BenefitsView` 改为按描述渲染，删除硬编码列；枚举标签复用 `enum` 文案。
 - 验收：新增/调整一列只改 YAML 即生效；四页无 `el-table-column prop="..."` 字面常量；既有 11 条自助服务用例不回归。
 - SSOT/元数据校验点：列清单不出现第二份真源（无前端列数组、无 Python 列常量）。
-- 交付（`8a62ea6a`）：`meta/services/view_meta.py` 从 `ui_view_config` 派生 `list_columns` / `detail_facets`；`DescriptorTable.vue` / `DescriptorFacets.vue` + `src/utils/viewDescriptor.js` 按描述渲染；派生值（`days_to_expiry` / `current_value`）走插槽不进 YAML 列。冒烟：`/self-service/requests`、`/profile`、`/benefits` 三页表头与分区均来自后端描述（详情页因演练账号无申请数据未做浏览器验证，列/分区断言由 `test_self_service_api.py` 覆盖）。
+- 交付（`8a62ea6a`）：`meta/services/view_meta.py` 从 `ui_view_config` 派生 `list_columns` / `detail_facets`；`DescriptorTable.vue` / `DescriptorFacets.vue` + `src/utils/viewDescriptor.js` 按描述渲染；派生值（`days_to_expiry` / `current_value`）走插槽不进 YAML 列。冒烟（演练账号 `rh_hcm_01` + 一条真实申请）：申请列表表头 = 请求编号/请求标题/优先级/状态/创建时间/操作；详情页分区 = 申请信息（请求编号/请求标题/状态/优先级/需求日期/关闭时间/请求说明）+ 申请明细（行号/目录项/行描述/行状态），三张子表 = 变更（对象/动作/字段/申请值/应用状态）、任务（任务/状态/创建时间/完成时间）、文书（编号/签发日期/到期日期/状态/操作），全部来自后端描述；档案页 facet 11 项 + 四张表均来自描述；福利页两张表同理；无控制台错误（仅空态文案）。
 
 ## 3. 建议顺序
 
