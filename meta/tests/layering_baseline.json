@@ -385,6 +385,8 @@
           "^holiday_calendar_service$",
           "^payroll_input_",
           "^payroll_(profile|period|export_profile|item)_",
+          "^payroll_result_",
+          "^payslip_",
           "^piece_rate_",
           "^person_credential_service$",
           "^person_document_type_registry$",
@@ -448,6 +450,8 @@
           "^comp_time_",
           "^payroll_input_",
           "^payroll_(item|period|export_profile)",
+          "^payroll_result_",
+          "^payslip",
           "^social_insurance_city",
           "^piece_rate_"
         ]
@@ -730,6 +734,7 @@
           "^activity_timeline",
           "^document_",
           "^attachment_",
+          "^view_meta$",
           "^action_"
         ],
         "schema_patterns": [
@@ -1413,6 +1418,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "item": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-13"
+      },
       "item_structure": {
         "domain": "D04",
         "layer": "L2",
@@ -2006,6 +2017,24 @@
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-12"
+      },
+      "payroll_result": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-13"
+      },
+      "payslip": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-13"
+      },
+      "view_meta": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "hcm",
+        "since": "2026-12-13"
       }
     },
     "schema_domain_exceptions": [],
@@ -2169,6 +2198,7 @@
           "^query_",
           "^list_service",
           "^view_config",
+          "^view_meta$",
           "^import_export",
           "^import_staging",
           "^async_import",
@@ -2284,6 +2314,8 @@
           "^holiday_calendar_service$",
           "^payroll_input_",
           "^payroll_(profile|period|export_profile|item)_",
+          "^payroll_result_",
+          "^payslip_",
           "^piece_rate_",
           "^employee_mobility_service$",
           "^employee_lifecycle",
@@ -2348,6 +2380,7 @@
           "^party_",
           "^customer_account",
           "^vendor_account",
+          "^item_",
           "^item_structure",
           "^variant_item",
           "^work_definition",

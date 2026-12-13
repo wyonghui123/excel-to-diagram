@@ -946,6 +946,16 @@ def revoke_payroll_result(conn, tenant_id: int, batch_id: Any,
 # ----------------------------------------------------------------------
 # 员工侧查询（T4 服务层；HTTP 端点见 T5）
 # ----------------------------------------------------------------------
+def _emit_payslip_viewed(conn, employee_id: int, payslip_id: int,
+                         origin: str) -> None:
+    """读路径埋点（规格 §5）：只记 employee / payslip id 与入口，不记金额。"""
+    from meta.core.change_event_emitter import ChangeEventEmitter
+    ChangeEventEmitter(conn, 'payslip').emit(
+        int(payslip_id), 'payslip.viewed',
+        {'employee_id': (None, int(employee_id)),
+         'origin': (None, origin)})
+
+
 def list_employee_payslips(conn, tenant_id: int, employee_id: Any,
                            limit: Any = DEFAULT_PAYSLIP_LIMIT) -> Dict[str, Any]:
     """员工工资条列表（最近 N 期，默认 12）：只返回 PUBLISHED。"""
@@ -965,6 +975,8 @@ def list_employee_payslips(conn, tenant_id: int, employee_id: Any,
         'SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND employee_id = ? '
         "AND status = 'PUBLISHED'" % _PAYSLIP_TABLE,
         (tenant_id, int(employee))).fetchone()[0]
+    for row in rows:
+        _emit_payslip_viewed(conn, int(employee), int(row['id']), 'list')
     return {'items': rows, 'total': int(total or 0)}
 
 
@@ -1011,6 +1023,8 @@ def get_employee_payslip(conn, tenant_id: int, employee_id: Any,
     if not rows:
         raise ValueError('%s: 工资条 #%s 不存在或不可见'
                          % (CODE_PAYSLIP_NOT_FOUND, int(payslip)))
+    # 详情与 PDF 下载共用本函数，统一记 detail 入口
+    _emit_payslip_viewed(conn, int(employee), int(payslip), 'detail')
     return {
         'payslip': rows[0],
         'groups': group_payslip_lines(conn, tenant_id, int(payslip)),

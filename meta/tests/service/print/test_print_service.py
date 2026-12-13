@@ -205,6 +205,7 @@ def test_print_document_archives_and_records(fake_repo, context):
     assert run['operator_name'] == '张三'
 
     assert captured['pdf'] == STUB_PDF
+    assert result['pdf'] == STUB_PDF
     assert captured['file_name'] == 'DEMO-001_demo_std_v2_seq3.pdf'
     assert captured['user']['id'] == 'u1'
 

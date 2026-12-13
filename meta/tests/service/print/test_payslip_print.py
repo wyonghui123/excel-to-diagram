@@ -139,6 +139,8 @@ def test_published_payslip_hits_template_and_archives_pdf(payslip_world):
     assert run['print_seq'] == 1
     assert run['watermark'] == 'NONE'
     assert result['attachment_id']
+    # self_service_api 的 PDF 下载直接取 result['pdf']（不存在的键会让真实下载 500）
+    assert result['pdf'].startswith(b'%PDF')
 
     # print_runs 只追加一条；PDF 归档到附件并回链到 print_run。
     runs = db.conn.execute('SELECT * FROM print_runs').fetchall()

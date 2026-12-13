@@ -250,6 +250,7 @@
 - 新增 print 模板：`bo_code = payslip`、`type_code = payslip`，header 绑 `payslip` 汇总字段，子集合 `payroll_result_lines`（`payslip_id` 关联）。
 - `payslip.status = PUBLISHED` ⇒ 正式件；`REVOKED` ⇒ `print_service` 现有非正式状态水印逻辑接管（`NON_FORMAL_STATES` 增 `revoked`）。
 - 模板变量白名单只放：工号、姓名、期间、各工资项、三项汇总、币种。**禁止**放身份证/银行卡号（PII 最小化）。
+  - 落地注：`payslip` / `payroll_result_line` 均不持有姓名快照（PII 最小化取舍），模板实际只用明细 `employee_no` 标识员工；姓名如需上版面必须 join 主数据，属后续增强，不在本期白名单内。身份证 / 银行卡号不在任何一层白名单。
 - **T5/T6 前置（平台小改）**：`print_service.load_document` 目前只按子对象 `hierarchy.parent_field` 找父键（[print_service.py](../meta/services/print_service.py) L125-L138），而 `payroll_result_line` 的主父键是 `batch_id`，工资条需要 `payslip_id`。需让 `child_sections` 支持段级 `parent_field` 覆盖（`_section_field(section, 'parent_field') or _parent_field(...)`），并补一条“同一子对象被两个 header 引用时各取各父键”的单测；否则工资条 PDF 会打到别人的明细上。
 
 ### 4.4 员工侧响应契约（`ok()` 信封内）

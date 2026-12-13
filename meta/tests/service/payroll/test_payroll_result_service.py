@@ -678,6 +678,40 @@ def test_工资条明细按类别分组(conn):
                for rows in groups.values() for row in rows)
 
 
+def test_员工读工资条记录viewed事件(conn, monkeypatch):
+    """T5 读埋点：列表与详情各记一条 payslip.viewed，只带 employee / 入口。"""
+    from meta.core import change_event_emitter
+
+    events = []
+
+    class _Spy:
+        def __init__(self, ds, object_type):
+            self.object_type = object_type
+
+        def emit(self, oid, event_type, changes):
+            events.append((self.object_type, int(oid), event_type, changes))
+            return True
+
+    monkeypatch.setattr(change_event_emitter, 'ChangeEventEmitter', _Spy)
+
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+    events.clear()  # 发布链路事件不计入读埋点断言
+
+    listed = svc.list_employee_payslips(conn, 1, 1)
+    payslip_id = listed['items'][0]['id']
+    svc.get_employee_payslip(conn, 1, 1, payslip_id)
+
+    viewed = [e for e in events if e[2] == 'payslip.viewed']
+    assert len(viewed) == 2
+    assert {e[0] for e in viewed} == {'payslip'}
+    assert {e[1] for e in viewed} == {int(payslip_id)}
+    assert {e[3]['origin'][1] for e in viewed} == {'list', 'detail'}
+    # 载荷只含 employee / 入口，不得携带金额
+    assert set(viewed[0][3]) == {'employee_id', 'origin'}
+
+
 def test_列表只返回已发布工资条(conn):
     batch_id = _reconciled(conn)
     _lock_period(conn)

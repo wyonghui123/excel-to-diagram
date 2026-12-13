@@ -493,7 +493,7 @@ def print_document(bo_code: str, type_code: str, doc_id: str, *,
         raise PrintError(code, '打印失败: %s' % message, 500) from exc
 
     return {'run': repo.get_run(run_id), 'template': template,
-            'attachment_id': attachment_id}
+            'attachment_id': attachment_id, 'pdf': rendered['pdf']}
 
 
 # ------------------------------------------------------------------ 重打
