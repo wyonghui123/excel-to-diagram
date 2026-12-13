@@ -68,6 +68,17 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|tools/gen_tenant_tables\.py|meta/core/tenant_tables_generated\.py)$
         stages: [pre-commit]
 
+      # 5c. uid 类型码注册表漂移检查
+      #     新表漏登记会让 DataSource.insert 抛 UidError（表未在注册表登记类型码），
+      #     整批单据写不进去；--tracked-only 只比对已入库 schema，避免他人在途草稿误报。
+      - id: uid-type-codes-drift
+        name: uid type code registry drift
+        entry: python tools/gen_uid_type_codes.py --check --tracked-only
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/core/uid_scope\.py|tools/gen_uid_type_codes\.py|meta/uid_type_codes\.yaml)$
+        stages: [pre-commit]
+
       # 6. 规范文件 Emoji 检查
       - id: scan-rules-emoji
         name: Scan Rules Emoji

@@ -16,6 +16,8 @@
 用法：
     python tools/gen_uid_type_codes.py            # 重新生成
     python tools/gen_uid_type_codes.py --check     # 只校验，漂移则 exit 1
+    python tools/gen_uid_type_codes.py --check --tracked-only
+        # 只扫描 git 索引内的 schema（pre-commit 用；未跟踪草稿不参与）
 """
 
 from __future__ import annotations
@@ -40,7 +42,20 @@ HEADER = """# uid 类型码注册表（自动生成，请勿手改）。
 """
 
 
-def _schema_uid_tables() -> set:
+def _tracked_schema_paths():
+    """返回 git 索引内的 meta/schemas/*.yaml（未跟踪草稿不参与）。"""
+    import subprocess
+
+    proc = subprocess.run(
+        ['git', '-C', str(ROOT), 'ls-files', '-z', '--', 'meta/schemas/*.yaml'],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SystemExit('[gen_uid_type_codes] --tracked-only 需要 git 仓库上下文：%s'
+                         % ((proc.stderr or '').strip() or 'git ls-files 失败'))
+    return [ROOT / name for name in proc.stdout.split('\0') if name]
+
+
+def _schema_uid_tables(tracked_only: bool = False) -> set:
     """收集需要 uid 的表（与 :func:`meta.core.uid_scope.needs_uid` 同口径）。
 
     专家对象（core_entity / master_data）多数未显式声明 ``tenancy``，租户归属由
@@ -52,8 +67,9 @@ def _schema_uid_tables() -> set:
     from meta.core.schema_generator import resolve_tenancy
     from meta.core.uid_scope import UID_CATEGORIES, UID_DENYLIST, normalize_category
 
+    paths = _tracked_schema_paths() if tracked_only else sorted(SCHEMA_DIR.glob("*.yaml"))
     tables = set()
-    for path in sorted(SCHEMA_DIR.glob("*.yaml")):
+    for path in paths:
         try:
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 - 单个文件损坏不中断收集
@@ -80,8 +96,8 @@ def _schema_uid_tables() -> set:
     return tables
 
 
-def collect_tables() -> list:
-    return sorted(_schema_uid_tables())
+def collect_tables(tracked_only: bool = False) -> list:
+    return sorted(_schema_uid_tables(tracked_only=tracked_only))
 
 
 def _stem(table: str) -> str:
@@ -157,9 +173,11 @@ def render(mapping: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--tracked-only", action="store_true",
+                        help="只扫描 git 索引内的 schema（未跟踪草稿不参与）")
     args = parser.parse_args()
 
-    tables = collect_tables()
+    tables = collect_tables(tracked_only=args.tracked_only)
     mapping = build_mapping(tables, _existing_mapping())
     content = render(mapping)
 
