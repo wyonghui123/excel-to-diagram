@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 待办
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 只读清单已产出（未改代码，第二项登记待办）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -432,9 +432,37 @@ def atomic(data_source): ...
 - 保留：`demand_entry`（无 `result.success` 判定、走 service 方法且有 `except` 告警）、`case_service`（对象/语义不同）。
 - 验证：9 个测试文件 **P=335 / F=1**，唯一失败 `test_interceptor_policy_hit_marks_pending_and_creates_task`（§3 已登记的 `pc_approval` 背景红，本批前后一致）。
 
-### P10-6 状态：未执行
+### P10-6 实施记录（2026-12-13，只读清单，**不改代码**）
 
-金额/舍入 92 处差异清单属只读产出，需先与产品确认舍入口径（`ROUND_HALF_UP` vs 声明式 `rounding_mode`）再决定是否立 P11；本轮未产出清单，登记为待办。
+**口径更正**：原「92 处」是旧统计口径（仅 `quantize(` 与 `ROUND_HALF_UP` 同行的行数）。重新探针（AST + 正则扫 `meta/services` 全量 `.py`，跳过注释行与 `__pycache__`，脚本不入库）实测 **363 处命中**：
+
+| 分类 | 处数 | 判定 |
+|---|---|---|
+| ADOPT（已走 `round_by_mode` / `round_amount` / `resolve_rounding_mode`） | 50 | 已统一，无需动作 |
+| Q（直接 `quantize(`） | 38 | **真实金额舍入差异面**，逐组处置见下 |
+| MODE（`ROUND_HALF_*` 常量） | 37 | 多为 import / docstring，非独立调用，不计入差异 |
+| OTHER（`round(` / `{:.Nf}`） | 238 | 主要为 qty / 比率 / 耗时 / 百分比，非金额口径 |
+
+Q 的 38 处按「精度 \| 舍入模式」分五组：
+
+| 组合 | 处数 | 代表站点 |
+|---|---|---|
+| `可变精度 \| 上下文默认（HALF_EVEN）` | 24 | `allocation_service`（15 处 `_quantize(value, scale)`）、`benefit_eligibility:95`、`rebate_fulfillment:177/294`、`service_coverage:110`、`sourcing:473`、`item_structure_config:150` |
+| `可变精度 \| HALF_UP` | 11 | `piece_rate_service`（7 处，4 位）、`payroll_export_profile:144`（渲染层 2 位）、`rebate_fulfillment:302`、`service_coverage:119` |
+| `可变精度 \| ROUND_DOWN` | 1 | `rebate_settlement_service:734`（保底 floor） |
+| `0.01 \| HALF_UP` | 1 | `sourcing_guard_interceptor:263` |
+| `0.0001 \| 上下文默认` | 1 | `work_order_service:327`（在途域） |
+
+**四类处置（结论：不立 P11 批量替换）**：
+
+- **(a) 可逐域采纳**：`0.01 | HALF_UP`（`sourcing_guard_interceptor:263`）与 2 位/4 位 HALF_UP 站点，语义与 `round_amount(value, decimals=2)` / `round_by_mode` 一致，可在所属域下一次改动时顺手改委托；单价 / 汇率 / 比率类为 6 / 4 / 3 位精度，必须显式传 `decimals`，默认 2 位不可直接套用。
+- **(b) 必须保留（替换即改数）**：`allocation_service` 15 处 `_quantize` 走 Decimal 上下文默认 **HALF_EVEN**，与 `round_amount` 默认 HALF_UP 在 `x.xx5` 边界结果不同；`rebate_settlement_service:734` 为 **ROUND_DOWN** 保底语义（非四舍五入）；`benefit_rate_service` 自带 `ROUNDING_MODES=('none','half_up','floor','ceil')` 费率档映射（`102/160/217/223`），属域策略不是重复实现；`payroll_export_profile:144` 只在导出渲染层取 2 位 UP、不回写库。
+- **(c) OTHER 238 处排除**：内容是数量 / 比率 / 耗时 / 百分比 / 计数（`int(round(qty))` 类），精度 6/4/3/2/1 位混用；集中站点 `production_reporting_service` 19、`subcontract_service` 23、`serial_number_service` 14、`customer_consignment_service` 11、`work_execution_service` 9、`configuration_price_service` 9、`fulfillment_completion_shadow_service` 9、`subflow_metrics` 12、`cache_monitor` 7、`equipment_group_runtime_service` 7。改用金额 API 会引入语义错误，不改。
+- **(d) 在途域全排除**：`attendance_*`、`absence_*`（15 处）、`payroll_*`、`piece_rate*`、`freight_order*`、`work_order*`、`fulfillment_*`（含 shadow）一律不改。
+
+**依据**：38 处 Q 中仅少数与金额 API 同口径，批量替换的回归风险（尤其 HALF_EVEN/DOWN 边界与导出回写）高于收益；ADOPT 50 已证明 `round_amount` 可覆盖主要金额域（`customer_invoice` / `receipt` / `vendor_invoice_match` / `sales_order` / `rebate` / `pricing` / `billing_plan` 等 15 个文件）。后续新增金额计算统一走 `core/rounding`，同域出现 2 处以上重复再评估采纳。
+
+**第二项（16 个未覆盖对象补 `state_field_policies` 声明）状态：登记待办，本轮未做**。`state_field_matrix.yaml` 覆盖 24/40，未覆盖：`case` / `freight_order` / `fulfillment_pickup` / `grir_accrual_run` / `purchase_contract` / `rebate_accrual` / `rebate_accrual_calendar` / `rebate_settlement_calendar` / `rebate_settlement_run` / `requisition` / `sales_contract` / `sales_order` / `service_request` / `supplier_form_response` / `vendor_invoice` / `work_order`。补声明会使 `FieldPolicyEngine` 从「不校验该对象」转为「按声明校验」，属**行为变更而非只读**（且含 `freight_order` / `fulfillment_pickup` / `work_order` 在途域），须先逐对象确认各状态的可写/只读/必填口径，不宜在无产品确认时批量补。
 
 ### 9.6 非目标
 
