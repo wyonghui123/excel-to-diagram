@@ -1224,6 +1224,10 @@ def create_app(db_path=None):
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.inventory_aging_api import inventory_aging_bp
     app.register_blueprint(inventory_aging_bp)
+    # [P2-B 2026-12-13] 库存 ATP 只读端点（薄路由，公式来自既有端口）。
+    #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
+    from meta.api.inventory_atp_api import inventory_atp_bp
+    app.register_blueprint(inventory_atp_bp)
     # [待开票台账 M1 2026-11-29] 供应商待开票台账只读（视图为唯一算术真源）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.supplier_uninvoiced_api import supplier_uninvoiced_bp

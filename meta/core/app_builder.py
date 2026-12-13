@@ -386,6 +386,8 @@ class ApplicationBuilder:
         from meta.api.master_data_api import master_data_bp
         from meta.api.engineering_change_api import engineering_change_bp
         from meta.api.inventory_aging_api import inventory_aging_bp
+        # [P2-B 2026-12-13] ATP 只读端点（薄路由，公式来自既有端口）。
+        from meta.api.inventory_atp_api import inventory_atp_bp
         # [待开票台账 M1 2026-11-29] 供应商待开票台账只读取数 + 模式漂移诊断。
         from meta.api.supplier_uninvoiced_api import supplier_uninvoiced_bp
         # [待开票台账 M5 2026-11-30] GR/IR 期间暂估批次只读 + 勾稽。
@@ -533,6 +535,8 @@ class ApplicationBuilder:
         app.register_blueprint(engineering_change_bp)
         # [P8 2026-11-06] 库存库龄只读报表/明细（薄路由，不新增 View BO）。
         app.register_blueprint(inventory_aging_bp)
+        # [P2-B 2026-12-13] /api/v1/inventory/atp（只读，零计算）。
+        app.register_blueprint(inventory_atp_bp)
         # [待开票台账 M1 2026-11-29] /api/supplier_uninvoiced/*（只读，视图为唯一算术真源）。
         app.register_blueprint(supplier_uninvoiced_bp)
         # [待开票台账 M5 2026-11-30] /api/v2/grir-accrual/*（批次只读 + 视图勾稽）。
