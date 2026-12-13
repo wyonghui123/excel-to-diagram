@@ -71,9 +71,12 @@ def loc_ds(tmp_path):
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
+    # [外包 2026-11-28] location.party_id → party 为真外键（供应商地点），
+    # 单表库须同时建 parties 父表，否则插入时外键解析失败。
+    # [仓位模板] location.location_class_id → location_class 同为真外键。
     objs = [load_yaml_file(os.path.join(_SCHEMA_DIR, fn), aspects_defs=aspects)
             for fn in ('region.yaml', 'address.yaml', 'calendar.yaml',
-                       'location.yaml')]
+                       'party.yaml', 'location_class.yaml', 'location.yaml')]
     assert all(o is not None for o in objs), 'location 相关 YAML 加载失败'
 
     ds = get_data_source('sqlite', database=str(tmp_path / 'location.db'))

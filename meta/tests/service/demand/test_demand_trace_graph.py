@@ -69,12 +69,40 @@ VIEW_COLUMNS = (
 )
 
 
+class _SqliteDS:
+    """最小数据源适配：让 schema sync 用生产单一真源建边表/视图。
+
+    边表结构已随租户基座演进（`doc_flow_edges.tenant_id`），测试若继续用
+    v215 的历史 DDL 快照会与规范缺列漂移，故改由 `ensure_doc_flow_edge_tables`
+    从 `meta.core.doc_flow_schema` 派生。
+    """
+
+    dialect = 'sqlite'
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def table_exists(self, name):
+        return self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') "
+            "AND name = ?", [name]).fetchone() is not None
+
+    def get_table_columns(self, name):
+        return [r[1] for r in self.conn.execute(
+            "PRAGMA table_info('%s')" % name).fetchall()]
+
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, list(params or []))
+
+    def commit(self):
+        self.conn.commit()
+
+
 def _db(*, with_view=True, with_shipment_lines=False):
+    from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
+
     conn = sqlite3.connect(':memory:')
-    conn.execute(v215.EDGE_TABLE_DDL)
-    for _, ddl in v215.EDGE_INDEXES:
-        conn.execute(ddl)
-    conn.execute(v215.CONSUMED_VIEW_DDL)
+    ensure_doc_flow_edge_tables(_SqliteDS(conn))
     conn.execute(TRACE_DDL)
     if with_shipment_lines:
         conn.execute(SHIPMENT_LINE_DDL)
@@ -170,7 +198,10 @@ def test_view_yaml_matches_migration_sql():
         data = yaml.safe_load(fh)
 
     norm = lambda s: re.sub(r'\s+', ' ', s or '').strip()
-    assert norm(data['view_definition']) == norm(v227.VIEW_SQL)
+    # 租户基座（v286）之后，视图定义在 YAML 侧追加 tenant_id 投影；
+    # 历史迁移 SQL（v222/v227）早于该基座执行、不能引用尚无的列，故比较时剔除。
+    strip_tenant = lambda s: re.sub(r",\s*\w+\.tenant_id AS tenant_id", "", s or "")
+    assert norm(strip_tenant(data['view_definition'])) == norm(v227.VIEW_SQL)
     assert data.get('write_anchor') is None
     assert data['import_export']['auto_crud'] is False
     action_ids = [a['id'] for a in data['actions']]

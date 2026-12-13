@@ -60,6 +60,9 @@ def _prepare(tmp_path):
         "CREATE TABLE IF NOT EXISTS item_groups (id INTEGER PRIMARY KEY AUTOINCREMENT)")
     ds.execute(
         "CREATE TABLE IF NOT EXISTS tax_classifications (id INTEGER PRIMARY KEY AUTOINCREMENT)")
+    # [W10 温区] items.storage_condition_id → storage_conditions 为真外键
+    ds.execute(
+        "CREATE TABLE IF NOT EXISTS storage_conditions (id INTEGER PRIMARY KEY AUTOINCREMENT)")
     insert(ds, "uoms", id=1)
     insert(ds, "item_groups", id=1)
     engine = RuleEngine(ds)

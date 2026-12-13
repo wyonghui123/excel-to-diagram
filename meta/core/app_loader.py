@@ -56,7 +56,7 @@ EVENT_TRIGGERS = ("after_create", "after_update", "after_delete")
 # 单一事实：transport / direction 的取值**必须**与 `integration_connection`
 # schema（运行期唯一事实）完全一致 —— 由 test_app_loader 的一致性测试守护，
 # 改任一侧而不同步另一侧会直接失败。
-EXTERNAL_SYSTEM_TRANSPORTS = ("rest", "webhook", "file", "b2b")
+EXTERNAL_SYSTEM_TRANSPORTS = ("rest", "webhook", "file", "b2b", "mqtt", "opcua")
 EXTERNAL_SYSTEM_FORMATS = ("json", "xml", "csv", "idoc")
 EXTERNAL_SYSTEM_DIRECTIONS = ("inbound", "outbound", "both")
 EXTERNAL_SYSTEM_MASTER_DATA_OWNERS = ("internal", "external", "shared")

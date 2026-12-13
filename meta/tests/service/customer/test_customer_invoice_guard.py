@@ -366,7 +366,12 @@ def test_posted_to_reversed_delegates_reverse():
     _INTERCEPTOR.after_action(context)
 
     assert get_header(conn, created['id'])['status'] == 'reversed'
-    assert context.result.data['red_invoice_no'] == 'SRV-202611-00001'
+    red = conn.execute(
+        'SELECT invoice_no FROM customer_invoices '
+        'WHERE reversal_of_invoice_id = ?', [created['id']]).fetchone()
+    # 红票号按单据号服务当期生成（期间随运行日期变化），断言与落库一致而非硬编码期间
+    assert red is not None
+    assert context.result.data['red_invoice_no'] == red[0]
     assert params == {'id': created['id'], 'status': 'reversed'}
 
 

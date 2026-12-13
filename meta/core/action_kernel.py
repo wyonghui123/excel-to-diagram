@@ -187,6 +187,17 @@ def consume_confirmation(params: Dict[str, Any], action_ref: str,
         CODE_REQUIRED, CODE_UNAVAILABLE, ConfirmationError, consume,
     )
 
+    # `current_user()` 在无上下文时返回 None（不再抛 RuntimeError），
+    # 因此受信内部调用的判据必须是「无请求上下文」本身。
+    if skip_without_context:
+        try:
+            from flask import has_request_context
+            in_request = has_request_context()
+        except Exception:  # noqa: BLE001 - flask 不可用视为无上下文
+            in_request = False
+        if not in_request:
+            return None
+
     try:
         user = get_current_user() or {}
     except RuntimeError:

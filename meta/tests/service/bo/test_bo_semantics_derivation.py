@@ -105,10 +105,12 @@ def test_a_12_4_matrix_version_is_content_hash_and_reproducible():
     # 同等输入两次生成，version 与内容一致（可重建）
     assert _build_payload(*_collect())["version"] == version
 
-    # 内容变化 → version 变化
+    # 内容变化 → version 变化（`_content_hash` 接收 record 列表，与 `_build_payload` 同口径）
+    unclassified = [{"id": obj_id} for obj_id in payload["unclassified_objects"]]
     perturbed = dict(payload["archetypes"])
     perturbed["__probe__"] = {"objects": ["__probe__"]}
-    assert _content_hash(perturbed, payload["unclassified_objects"]) != version
+    assert _content_hash(perturbed, unclassified) != version
+    assert _content_hash(perturbed, unclassified + [{"id": "__probe__"}]) != version
 
     # 磁盘产物与当前 schema 一致（忽略易变时间戳）
     assert CAP_MATRIX_PATH.exists()

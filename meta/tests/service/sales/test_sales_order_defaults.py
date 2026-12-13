@@ -13,13 +13,17 @@ class _FakeDS:
         self.account = account or {}
         self.queries = []
 
+    def get_table_columns(self, table):
+        # 精简夹具：无 tenant_id 列 ⇒ 租户改写器按「表已跳过」处理
+        return []
+
     def query(self, sql, params=None):
         self.queries.append((sql, params))
         if 'FROM customer_sales_orgs' in sql:
             return []          # 未配置组织差异 = 沿用账户级（零回归）
         if 'FROM customer_accounts' in sql:
             return [self.account] if self.account else []
-        raise AssertionError('unexpected sql: %s' % sql)
+        return []              # 其它来源（销售员 / 地址）视为无数据
 
 
 class _FakeResolver:
@@ -45,10 +49,11 @@ BASE = {
 
 @pytest.fixture()
 def ds(monkeypatch):
-    from meta.api import bo_api as mod
+    # 实现位于 meta.api.bo.common（bo_api 只是 re-export），patch 必须打到实现模块
+    from meta.api.bo import common as bo_common
     fake = _FakeDS(account={'default_payment_term_id': 1,
                             'default_incoterm_code': 'EXW'})
-    monkeypatch.setattr(mod, '_get_data_source', lambda: fake)
+    monkeypatch.setattr(bo_common, '_get_data_source', lambda: fake)
     return fake
 
 
@@ -82,8 +87,9 @@ class TestSalesOrderDefaults:
 
     def test_control_parameter_fallback(self, monkeypatch):
         from meta.services import control_parameter_service as cps
+        from meta.api.bo import common as bo_common
         fake = _FakeDS(account={})
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: fake)
+        monkeypatch.setattr(bo_common, '_get_data_source', lambda: fake)
         resolver = _FakeResolver({'default_payment_term': 7,
                                   'default_incoterm': 'CPT'})
         monkeypatch.setattr(cps, 'get_control_parameter_resolver', lambda: resolver)
@@ -98,7 +104,9 @@ class TestSalesOrderDefaults:
 
     def test_control_parameter_left_blank(self, monkeypatch):
         from meta.services import control_parameter_service as cps
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDS(account={}))
+        from meta.api.bo import common as bo_common
+        monkeypatch.setattr(bo_common, '_get_data_source',
+                            lambda: _FakeDS(account={}))
         monkeypatch.setattr(
             cps, 'get_control_parameter_resolver',
             lambda: _FakeResolver({}))

@@ -1248,7 +1248,9 @@ def test_interceptor_policy_hit_marks_pending_and_creates_task():
     PurchaseContractGuardInterceptor().before_action(ctx)
     assert ctx.params['approval_status'] == 'pending'
     assert ctx.params['status'] == 'draft'          # 状态不推进
-    assert 'pc_approval' in ctx.extra
+    # 两段式建任务：写前登记统一键（document_approval_gate.DEFERRED_APPROVAL_KEY）
+    from meta.services.document_approval_gate import DEFERRED_APPROVAL_KEY
+    assert DEFERRED_APPROVAL_KEY in ctx.extra
 
     # pending 合同不得直接生效（C-PC-5）
     with pytest.raises(PurchaseContractGuardError) as ei:

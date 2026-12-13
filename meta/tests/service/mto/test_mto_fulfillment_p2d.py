@@ -91,7 +91,10 @@ def test_gate_passes_when_posted_completion_covers_plan(ds):
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
-    assert gate == {'gate': 'pass', 'reasons': [], 'messages': []}
+    # 闸口回执除 gate/reasons/messages 外还带 tolerance（容差快照），逐键断言
+    assert gate['gate'] == 'pass'
+    assert gate['reasons'] == []
+    assert gate['messages'] == []
 
 
 def test_gate_counts_only_posted_receipt_qty(ds):
@@ -111,7 +114,10 @@ def test_gate_ignores_work_order_without_planned_qty(ds):
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
-    assert gate == {'gate': 'pass', 'reasons': [], 'messages': []}
+    # 闸口回执除 gate/reasons/messages 外还带 tolerance（容差快照），逐键断言
+    assert gate['gate'] == 'pass'
+    assert gate['reasons'] == []
+    assert gate['messages'] == []
 
 
 # ======================================================================

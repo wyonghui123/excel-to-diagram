@@ -182,6 +182,7 @@ CREATE TABLE employee_shift_assignments (
     seq INTEGER DEFAULT 1,
     effective_from TEXT,
     effective_to TEXT,
+    resource_group_id INTEGER,
     work_center_id INTEGER,
     note TEXT
 );

@@ -288,6 +288,9 @@ class ObjectSemanticsCategory(Enum):
 SEMANTICS_CATEGORY_ALIASES = {
     "transactional": ObjectSemanticsCategory.BUSINESS_DOCUMENT,
     "configuration": ObjectSemanticsCategory.BUSINESS_CONFIG,
+    # [T1/T2 商品主数据] 物料组属性模板是「物料组 × 属性」的关联实体，
+    # 与 relationship 同义；按 R25 在读取层归一，YAML 零改动。
+    "link_entity": ObjectSemanticsCategory.RELATIONSHIP,
 }
 
 #: 显式 bo_category 的 YAML 取值 → 枚举（R26 第一优先级 override）。

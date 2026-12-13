@@ -810,11 +810,10 @@ class TestProjectTaskLink:
 
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "sales_order_line.yaml"
 
-# 设计口径：3 条合法单向边
+# 设计口径（D-SU-16）：closed 为终态，取消只允许从未了结行 ⇒ 2 条单向边
 EXPECTED_EDGES = {
     ("open", "closed"),
     ("open", "cancelled"),
-    ("closed", "cancelled"),
 }
 
 LINE_STATES = {"open", "closed", "cancelled"}
@@ -838,8 +837,8 @@ def test_rules_section_exists(schema):
     assert schema.get("rules"), "sales_order_line.yaml 缺少 rules 段"
 
 
-def test_exactly_three_state_transitions(state_rules):
-    assert len(state_rules) == 3, f"期望 3 条 state_transition，实际 {len(state_rules)}"
+def test_exactly_two_state_transitions(state_rules):
+    assert len(state_rules) == 2, f"期望 2 条 state_transition，实际 {len(state_rules)}"
 
 
 def test_all_state_transitions_target_status_field(state_rules):

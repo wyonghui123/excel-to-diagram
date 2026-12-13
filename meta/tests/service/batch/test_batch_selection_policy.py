@@ -97,6 +97,15 @@ class MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
+    def insert(self, table, record):
+        """与 SqliteDataSource.insert 同语义（异常队列/审计服务依赖）。"""
+        keys = list(record.keys())
+        sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
+            table, ', '.join(keys), ', '.join('?' for _ in keys))
+        cur = self.conn.execute(sql, [record[key] for key in keys])
+        self.conn.commit()
+        return cur.lastrowid
+
 
 class FakeAudit:
     def __init__(self):
