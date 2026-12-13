@@ -47,6 +47,9 @@
 - real-db-dependency      测试直连开发库 architecture.db（medium）：数据漂移/并发写入
                           会导致假通过或顺序依赖；改用 db fixture 或 tmp_path 快照，
                           确需只读时文件头加 ALLOW_REAL_DB + 理由
+- status-any               期望状态码集合 >=4 且同时含 2xx 与 4xx/5xx（low）：成功、
+                          无权限、参数错都算过，用例只剩「服务没崩」；按用例拆成
+                          单码或参数化；确需宽松时文件头加 ALLOW_WIDE_STATUS + 理由
 
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
@@ -161,6 +164,7 @@ CHECKS = {
     "setup-swallow-except": ("medium", "setup 类 helper 的 except 未重新抛出：前置失败被吞后用例假绿"),
     "raises-broad": ("medium", "pytest.raises(Exception) 未收窄异常类型：真实缺陷也会被当作预期错误放行"),
     "real-db-dependency": ("medium", "测试直连开发库 architecture.db：数据漂移/并发写入导致假通过或顺序依赖"),
+    "status-any": ("low", "期望状态码集合 >=4 且跨 2xx/4xx：成功与失败都算通过，用例失去判别力"),
 }
 
 
@@ -663,6 +667,77 @@ def _real_db_connects(tree):
     return hits
 
 
+WIDE_STATUS_MIN = 4
+STATUS_EXPECT_ARGS = frozenset({
+    "expected_status", "expected_codes", "expected_code", "allowed_status", "ok_status",
+})
+STATUS_HELPER_NAMES = frozenset({"assert_status_in", "assert_status", "assert_status_codes"})
+
+
+def _wide_status_codes(node):
+    """状态码字面量集合同时含 2xx 与 4xx/5xx 且 >=4 个时返回排序后的码表。"""
+    if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return None
+    codes = [e.value for e in node.elts
+             if isinstance(e, ast.Constant) and isinstance(e.value, int)]
+    if len(codes) != len(node.elts) or len(codes) < WIDE_STATUS_MIN:
+        return None
+    if not (any(200 <= c < 300 for c in codes) and any(400 <= c < 600 for c in codes)):
+        return None
+    return sorted(set(codes))
+
+
+def _wide_status_sites(tree):
+    """「任何结果都算过」的状态码集合：期望码关键字/断言 helper/常量定义。"""
+    hits = []
+    # 1) 模块级常量（可被多处复用）：只在定义处报一次
+    for node in ast.walk(tree):
+        value = None
+        targets = []
+        if isinstance(node, ast.Assign):
+            value, targets = node.value, node.targets
+        elif isinstance(node, ast.AnnAssign):
+            value, targets = node.value, [node.target]
+        codes = _wide_status_codes(value) if value is not None else None
+        if not codes:
+            continue
+        for t in targets:
+            if not isinstance(t, ast.Name):
+                continue
+            used = any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id == t.id
+                       for n in ast.walk(tree))
+            if used:
+                hits.append((t.lineno, t.id, codes))
+    # 2) expected_status=[...] / assert_status_in(resp, [...])
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _dotted(node.func).rsplit(".", 1)[-1]
+        args = [kw.value for kw in node.keywords if kw.arg in STATUS_EXPECT_ARGS]
+        if name in STATUS_HELPER_NAMES and len(node.args) >= 2:
+            args.append(node.args[1])
+        for a in args:
+            codes = _wide_status_codes(a)
+            if codes:
+                hits.append((node.lineno, name, codes))
+    # 3) 直接断言的状态码集合（含 5xx 的已由 weak-status-assert 报，这里不重复）
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assert):
+            continue
+        for sub in ast.walk(node.test):
+            if not isinstance(sub, ast.Compare) or len(sub.ops) != 1:
+                continue
+            if not isinstance(sub.ops[0], ast.In):
+                continue
+            left = sub.left
+            if not (isinstance(left, ast.Attribute) and left.attr == STATUS_TOKEN):
+                continue
+            codes = _wide_status_codes(sub.comparators[0])
+            if codes and all(c < 500 for c in codes):
+                hits.append((sub.lineno, "assert in", codes))
+    return hits
+
+
 STATUS_TOKEN = "status_code"
 PAYLOAD_ATTRS = ("json", "data", "text", "content")
 PAYLOAD_CALLS = ("json", "get_json", "get_data", "get", "len")
@@ -868,6 +943,7 @@ def scan(files, strict=False):
         allow_swallow = "ALLOW_SWALLOW_EXCEPT" in text
         allow_broad = "ALLOW_BROAD_RAISES" in text
         allow_real_db = "ALLOW_REAL_DB" in text
+        allow_wide = "ALLOW_WIDE_STATUS" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
 
@@ -1147,6 +1223,15 @@ def scan(files, strict=False):
                     "测试直连开发库 architecture.db：开发库数据漂移或并发写入会导致"
                     "假通过/顺序依赖；改用 db fixture 或 tmp_path 快照；确需只读时"
                     "文件头加 ALLOW_REAL_DB + 理由"))
+
+        # ── [TEST-QUALITY P2] 期望状态码过宽 → 成功/失败都通过，用例失去判别力
+        if not allow_wide:
+            for lineno, where, codes in _wide_status_sites(tree):
+                findings.append(Finding(
+                    rel, lineno, "status-any",
+                    f"{where} 接受 {codes}：成功与失败都算通过，用例只剩"
+                    "「服务没崩」；按用例拆成单码或参数化；确需宽松时文件头加"
+                    "ALLOW_WIDE_STATUS + 理由"))
 
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
