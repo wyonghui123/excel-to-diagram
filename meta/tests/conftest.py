@@ -893,6 +893,64 @@ def _snapshot_db(src, dst):
     _shutil.copy2(src, dst)
 
 
+class TestDatabase:
+    """`db` fixture 的句柄：真实 schema 的独立库 + 惰性 DataSource。
+
+    - `conn`：`sqlite3.Connection`（`row_factory = Row`），可直接 `execute`
+    - `ds`：`meta.core.datasource` 的 DataSource，首次访问才创建（服务层测试用）
+    - `path`：库文件路径
+
+    约定：新增用例需要前置数据时用 `db` + `meta.tests.factories`，
+    非 migrations 目录不再自建 `_make_db`（lint: local-db-builder）。
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.conn = sqlite3.connect(path)
+        self.conn.row_factory = sqlite3.Row
+        self._ds = None
+
+    @property
+    def ds(self):
+        if self._ds is None:
+            from meta.core.datasource import get_data_source
+            self._ds = get_data_source('sqlite', database=self.path)
+        return self._ds
+
+    def close(self):
+        try:
+            if self._ds is not None:
+                self._ds.disconnect()
+        finally:
+            try:
+                self.conn.close()
+            except sqlite3.Error:
+                pass
+
+
+@pytest.fixture
+def db(platform_migrated_seed, tmp_path):
+    """[DATA-PREP P0] 每用例一份「全量 YAML + 全量迁移」真实 schema 库。
+
+    模板来自 `platform_migrated_seed`（内容哈希缓存，冷建一次约 110s，之后 0.1s
+    级快照），本 fixture 再用 SQLite backup API 拷贝出独立副本，约 20ms/用例，
+    用例之间不共享任何数据，不需要手工清理。
+
+    用法::
+
+        def test_query(db):
+            rows = db.conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchall()
+            data = db.ds.query('product', page_size=1)   # 需要 DataSource 时才建
+    """
+    path = str(tmp_path / 'test.db')
+    _snapshot_db(platform_migrated_seed, path)
+    handle = TestDatabase(path)
+    try:
+        yield handle
+    finally:
+        handle.close()
+
+
 def pytest_configure(config):
     """pytest 全局初始化 — 最早执行的 hook
 

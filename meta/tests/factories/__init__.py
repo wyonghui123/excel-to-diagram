@@ -74,3 +74,30 @@ __all__ = [
 
 __version__ = '3.18.3'
 __phase__ = 'Phase 4'
+
+
+def main(argv=None) -> int:
+    """列出可用工厂：`python -m meta.tests.factories`（造数前先查，别再就地复制）。"""
+    import sys
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] not in ('list', '--list', '-l'):
+        print('用法: python -m meta.tests.factories [--list]')
+        return 2
+
+    print('工厂注册表（共 %d 个；默认字段即为唯一标识 + 合理默认值）' % len(FACTORY_REGISTRY))
+    for obj_type, cls in sorted(FACTORY_REGISTRY.items()):
+        try:
+            fields = ', '.join(cls._base_defaults().keys())
+        except NotImplementedError:
+            fields = '(子类未提供默认值)'
+        print(f'  {obj_type:18s} {cls.__name__:24s} {fields}')
+    print('\n用法: from meta.tests.factories import ProductFactory\n'
+          '      data = ProductFactory.build(code="自定义")   # 只构造，不写库\n'
+          '      obj = ProductFactory.create()               # 走真实 API 写库\n'
+          '      ProductFactory.cleanup(obj["id"])')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

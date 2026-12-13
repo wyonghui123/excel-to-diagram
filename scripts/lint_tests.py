@@ -24,6 +24,13 @@
                        meta/tests/quarantine.json 每条必须有 owner + expires_at，
                        过期即 high（债务必须有主、有期限）
 
+数据准备（[DATA-PREP P0]，均为提示级，不阻断）：
+- local-db-builder        文件内自建测试库 helper（make_db/init_db…），应改用 `db` fixture
+- duplicate-fixture-def   本地重复定义通用 fixture（ds/conn/api_client…），应改用
+                          meta/tests/shared/fixtures
+- raw-insert-in-test      已声明 ALLOW_RAW_SQL 的用例仍直接写 DML 造数（放行≠推荐）
+- fixed-literal-code      创建 payload 写死 code（负向用例可保留，正向造数用工厂唯一标识）
+
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
 - no-assert           test_* 内既无 assert 也无断言 helper 调用
@@ -79,6 +86,16 @@ CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 HEADER_HINT_RE = re.compile(
     r"header|title|titles|columns|sections|sheet|表头", re.IGNORECASE)
 QUARANTINE_FILE = REPO_ROOT / "meta" / "tests" / "quarantine.json"
+# [DATA-PREP P0] 造数口径：自建库 helper 名 / 通用 fixture 名 / 创建类调用名
+LOCAL_DB_BUILDER_RE = re.compile(
+    r"^_?(?:make|build|create|init|setup)_?(?:test_?)?db(?:_\w+)?$", re.IGNORECASE)
+CANONICAL_FIXTURES = frozenset({
+    "ds", "conn", "data_source", "api_client", "admin_headers",
+    "client", "app", "service", "db_path", "db",
+})
+CREATE_METHODS = frozenset({
+    "post", "put", "create", "create_object", "bulk_create", "insert", "add",
+})
 
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -103,6 +120,10 @@ CHECKS = {
     "direct-create-app": ("low", "自行 create_app() 绕过共享工厂/预热"),
     "hardcoded-version-id": ("low", "硬编码 version_id = 1"),
     "no-error-path": ("info", "文件内只有 2xx 断言，无 4xx/异常路径（提示）"),
+    "local-db-builder": ("info", "测试内自建库 helper：改用 conftest 的 db fixture（真实 schema + 每用例隔离）"),
+    "duplicate-fixture-def": ("low", "本地重复定义通用 fixture（ds/conn/api_client…）：改用 shared/fixtures"),
+    "raw-insert-in-test": ("low", "已声明 ALLOW_RAW_SQL 的用例仍直接写 DML 造数：放行≠推荐"),
+    "fixed-literal-code": ("low", "创建 payload 写死 code：负向用例可保留，正向造数用工厂唯一标识"),
 }
 
 
@@ -328,6 +349,91 @@ def _return_values(test_node):
             continue
         lines.append(node.lineno)
     return lines
+
+
+def _local_db_builders(tree):
+    """自建测试库 helper（`make_db` / `_build_test_db` …）且体内确有建库动作。"""
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not LOCAL_DB_BUILDER_RE.match(node.name):
+            continue
+        calls = {
+            _dotted(sub.func).rsplit(".", 1)[-1]
+            for sub in ast.walk(node) if isinstance(sub, ast.Call)
+        }
+        creates_table = any(
+            isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+            and "CREATE TABLE" in sub.value.upper()
+            for sub in ast.walk(node)
+        )
+        if calls & {"connect", "executescript", "create_app"} or creates_table:
+            hits.append((node.lineno, node.name))
+    return hits
+
+
+def _duplicate_fixture_defs(tree):
+    """文件内重复定义通用 fixture（ds/conn/api_client…）的行号。"""
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name in CANONICAL_FIXTURES and _is_fixture(node):
+            hits.append((node.lineno, node.name))
+    return hits
+
+
+def _raw_inserts(test_node):
+    """用例体内直接执行 DML 的首处（每用例最多 1 条，避免同一 helper 刷屏）。"""
+    for node in _walk_own(test_node):
+        if not isinstance(node, ast.Call):
+            continue
+        if _dotted(node.func).rsplit(".", 1)[-1] not in SQL_METHODS:
+            continue
+        for arg in node.args:
+            sql = _literal_text(arg)
+            if sql and DML_RE.search(sql):
+                return [(node.lineno, " ".join(sql.split())[:50])]
+    return []
+
+
+def _raw_insert_summary(test_nodes):
+    """文件级汇总：返回 (首个命中行号, 涉及用例数, 首个 SQL 片段) 或 None。"""
+    first = None
+    cases = 0
+    for test_node in test_nodes:
+        hits = _raw_inserts(test_node)
+        if not hits:
+            continue
+        cases += 1
+        if first is None:
+            first = hits[0]
+    if first is None:
+        return None
+    return first[0], cases, first[1]
+
+
+def _fixed_literal_codes(test_node):
+    """创建类请求 payload 里写死的 code（负向用例合法，正向造数应唯一）。"""
+    hits = []
+    for node in _walk_own(test_node):
+        if not isinstance(node, ast.Call):
+            continue
+        if _dotted(node.func).rsplit(".", 1)[-1].lower() not in CREATE_METHODS:
+            continue
+        payloads = [arg for arg in node.args if isinstance(arg, ast.Dict)]
+        payloads += [kw.value for kw in node.keywords
+                     if kw.arg in ("json", "data", "payload", "body")]
+        for payload in payloads:
+            if not isinstance(payload, ast.Dict):
+                continue
+            for key, value in zip(payload.keys, payload.values):
+                if isinstance(key, ast.Constant) and key.value == "code" \
+                        and isinstance(value, ast.Constant) \
+                        and isinstance(value.value, str) and value.value.strip():
+                    hits.append((node.lineno, value.value))
+    return hits
 
 
 STATUS_TOKEN = "status_code"
@@ -733,6 +839,34 @@ def scan(files, strict=False):
                 rel, lineno, "template-header-literal",
                 f"表头写死 {headers}：从模板定义读取再比对，"
                 "否则模板演进后要么假失败、要么像「版本ID」那样假绿"))
+
+        # ── [DATA-PREP P0] 造数：自建库 / 本地 fixture 副本 / 写死 code / 放行后的 raw DML
+        for lineno, name in _local_db_builders(tree):
+            findings.append(Finding(
+                rel, lineno, "local-db-builder",
+                f"{name}() 自建测试库：改用 conftest 的 db fixture（真实 schema + "
+                "每用例隔离拷贝），确需特殊 schema 时上移到 conftest 并写明原因"))
+        for lineno, name in _duplicate_fixture_defs(tree):
+            findings.append(Finding(
+                rel, lineno, "duplicate-fixture-def",
+                f"本地重复定义 fixture {name}：改用 meta/tests/shared/fixtures 的同名 fixture，"
+                "否则每种写法都会长出第 N 个隔离变体"))
+        if allow_raw_sql and "migrations" not in path.parts:
+            # 未声明放行的 DML 已由 inline-sql(high) 拦下，这里只提示「放行≠推荐」，
+            # 每文件 1 条（否则单文件几十个用例各报一次，报告淹没成流水账）
+            summary = _raw_insert_summary(all_test_defs)
+            if summary:
+                lineno, cases, snippet = summary
+                findings.append(Finding(
+                    rel, lineno, "raw-insert-in-test",
+                    f"{cases} 个用例直接写 SQL 造数（首个「{snippet}」）：已声明 ALLOW_RAW_SQL，"
+                    "但优先用 factories 或 db fixture 的 ds.insert"))
+        for test_node in all_test_defs:
+            for lineno, code_value in _fixed_literal_codes(test_node):
+                findings.append(Finding(
+                    rel, lineno, "fixed-literal-code",
+                    f"{test_node.name} 造数写死 code='{code_value}'："
+                    "负向用例可保留，正向造数用工厂唯一标识，避免并发/重跑冲突"))
 
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(

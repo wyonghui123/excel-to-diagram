@@ -12,12 +12,14 @@ globs: "meta/tests/**/*,tests/**/*"
 
 1. **先搜再写**：`grep -rn "<行为名>" meta/tests/`；同名/同行为的用例先复用或参数化，不要复制粘贴（`duplicate-test-def` 存量 247 处）。
 2. **选层**：纯逻辑→`core/`、`service/`；HTTP 契约→`api/`；跨系统全链路→`e2e/`。禁止在 `api/` 补纯计算断言。
-3. **复制骨架**：正例 `meta/tests/_templates/test_file_template.py.tpl`；反例 `meta/tests/_templates/examples/`（每个反例头注对应 lint code）。
-4. **正向 + 失败路径**：至少 1 条字段级断言（用 `assert_created_roundtrip`）+ 1 条 4xx / `pytest.raises`。只断 `status_code == 200` 会被 `status-only-assert` 拦。
-5. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium`（pre-commit 同样会跑）。
-6. **跑单文件**：`python d:\filework\test.py --file meta/tests/<layer>/test_<行为>.py`。
+3. **造数三问**（0.5 分钟）：①`python -m meta.tests.factories --list` 查注册表，有工厂就用 `Factory.build()/create()`，别手拼 HTTP payload；②需要直接读写库 → 用 `db` fixture（真实 schema + 每用例独立拷贝，`db.conn` 直查、`db.ds` 惰性 DataSource），别自写 `_make_db()` 玩具 schema；③`ds/conn/api_client/admin_headers` 先看 `meta/tests/shared/fixtures.py`，别在本文件重定义。
+4. **复制骨架**：正例 `meta/tests/_templates/test_file_template.py.tpl`；反例 `meta/tests/_templates/examples/`（每个反例头注对应 lint code）。
+5. **正向 + 失败路径**：至少 1 条字段级断言（用 `assert_created_roundtrip`）+ 1 条 4xx / `pytest.raises`。只断 `status_code == 200` 会被 `status-only-assert` 拦。
+6. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium`（pre-commit 同样会跑）。
+7. **跑单文件**：`python d:\filework\test.py --file meta/tests/<layer>/test_<行为>.py`。
 
 三条最常见的坏味道：`skip-without-reason`（skip 无 reason）、`assert-return-only`（return 当断言）、`status-only-assert`（只断 2xx）。
+造数坏味道（提示级不阻断）：`local-db-builder`（自建库）、`duplicate-fixture-def`（本地重定义通用 fixture）、`fixed-literal-code`（写死 code）、`raw-insert-in-test`（放行后仍手写 DML）。
 `--strict` 另有 `no-error-path` / `no-assert` / `missing-marker` 提示，不阻断。
 
 ## 1. 核心原则
@@ -67,6 +69,7 @@ def clean_client(shared_app):
 
 ## 4. 测试数据管理
 
+- **造数入口（v1.3）**：优先 `factories`（`python -m meta.tests.factories --list`，`build()` 只构造 / `create()` 走真实 API / `cleanup()` 清理）；需要在库内直接读写用 `db` fixture（真实 schema 的每用例独立拷贝）。`_make_db()` 玩具 schema、本地重定义 `ds/conn/api_client` 由 lint `local-db-builder` / `duplicate-fixture-def` 提示。
 - **唯一标识**：`os.urandom(4).hex()` → `f'test_user_{suffix}'`，或 `uuid.uuid4().hex[:8]`；禁硬编码 `'test_user_1'`。
 - **创建即登记、逆序清理**：`setup_class` 建 `cls._created = []`；`_create_user` 追加 `('user', uid)`；`teardown_class` 用 `reversed(cls._created)` 删，`except Exception: pass`。
 - **DB 隔离**：`get_test_db_path()` 独立测试库；一致性靠 `test.py` 自动快照；禁直读写 `meta/architecture.db`（DB 操作走 `batch_save`）；写库前 `TESTING` 保护（`!= 'true'` → `yield` 后 return）。
@@ -118,6 +121,8 @@ API 测试覆盖不了格式、样式、数据验证、注释 —— **Excel 文
 11. 硬编码 openpyxl 颜色（`"#E0E0E0"`）→ 断言永败，`endswith()` 或引用 `ExcelDesignSystem` 常量。
 12. 测试间共享同一 `Workbook` → 写入互相污染，每测试独立 Workbook。
 13. 临时 Excel 文件不清理 → 磁盘泄漏，`tmp_path` 或 `try/finally + os.unlink`。
+14. 每个文件自写 `_make_db()`/`_seed()` 玩具 schema → 隔离变体互不兼容，用 `db` fixture（`local-db-builder`）。
+15. 造数写死 `code` 或手拼 HTTP payload → 并发/重跑冲突、字段易漂移，用工厂唯一标识（`fixed-literal-code`）。
 
 ## 10. 命名与结构
 
