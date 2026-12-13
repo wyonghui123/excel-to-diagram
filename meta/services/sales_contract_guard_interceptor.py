@@ -30,7 +30,7 @@ from meta.core.approval_status import (
     APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
     APPROVAL_PENDING as _APPROVAL_PENDING,
 )
-from meta.core.exceptions import ValidationFailedError
+from meta.core.exceptions import ValidationFailedError, raise_validation
 from meta.core.interceptors.base import Interceptor
 from meta.services.document_approval_gate import (
     DocumentApprovalGateError,
@@ -179,13 +179,4 @@ class SalesContractGuardInterceptor(Interceptor):
 
     @staticmethod
     def _raise_validation(error) -> None:
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': error.field_name,
-                'rule': error.rule,
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-            }],
-        )
+        raise_validation(error, error.field_name, error.rule)

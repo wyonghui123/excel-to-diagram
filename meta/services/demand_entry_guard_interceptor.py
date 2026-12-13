@@ -27,7 +27,7 @@ before_action 修改的入参由随后的持久化链路消费，状态机规则
 import logging
 from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
+from meta.core.exceptions import raise_validation
 from meta.core.interceptors.base import Interceptor
 from meta.services.demand_entry_service import (
     REQUISITION_OBJECT,
@@ -199,13 +199,4 @@ class DemandEntryGuardInterceptor(Interceptor):
 
     @staticmethod
     def _raise_validation(error: ValueError) -> None:
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': '',
-                'rule': 'demand_entry',
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-            }],
-        )
+        raise_validation(error, '', 'demand_entry')

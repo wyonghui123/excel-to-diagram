@@ -35,6 +35,25 @@ class ValidationFailedError(Exception):
         self.details = details or []
 
 
+def raise_validation(error, field_name=None, rule=None,
+                     http_status: int = None) -> None:
+    """拼装单元素 details 后抛出 ValidationFailedError（P10-1）。
+
+    字段名 / 规则码由调用方注入（core 不定义任何业务规则码默认值）；
+    仅当传入 `http_status` 时才追加该键，保持既有 8 处 details 结构逐位不变。
+    """
+    detail = {
+        'field_name': field_name,
+        'rule': rule,
+        'message': str(error),
+        'i18n_key': '',
+        'params': {},
+    }
+    if http_status is not None:
+        detail['http_status'] = http_status
+    raise ValidationFailedError(message=str(error), details=[detail])
+
+
 class StateMachineViolationError(Exception):
     """状态机违规 — 目标状态在当前状态没有声明过的迁移边。"""
 

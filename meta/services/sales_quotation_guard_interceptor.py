@@ -29,7 +29,7 @@ from meta.core.approval_status import (
     STATUS_SUBMITTED as _STATUS_SUBMITTED,
 )
 from meta.core.amount_errors import SalesOrderAmountError
-from meta.core.exceptions import ValidationFailedError
+from meta.core.exceptions import raise_validation
 from meta.core.interceptors.base import Interceptor
 from meta.services.document_approval_gate import (
     DocumentApprovalGate,
@@ -335,13 +335,6 @@ class SalesQuotationGuardInterceptor(Interceptor):
 
     @staticmethod
     def _raise_validation(error) -> None:
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': getattr(error, 'field_name', None),
-                'rule': getattr(error, 'rule', 'SQ_ERR_GUARD'),
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-            }],
-        )
+        raise_validation(
+            error, getattr(error, 'field_name', None),
+            getattr(error, 'rule', 'SQ_ERR_GUARD'))

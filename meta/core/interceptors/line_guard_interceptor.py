@@ -13,7 +13,7 @@
 import logging
 from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
+from meta.core.exceptions import raise_validation
 from meta.core.interceptors.base import Interceptor
 
 if TYPE_CHECKING:
@@ -149,13 +149,4 @@ class LineGuardInterceptor(Interceptor):
 
     @staticmethod
     def _raise_validation(error: LineGuardError) -> None:
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': error.field_name,
-                'rule': error.rule or 'line_guard',
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-            }],
-        )
+        raise_validation(error, error.field_name, error.rule or 'line_guard')

@@ -295,15 +295,6 @@ class PurchaseOrderGuardInterceptor(Interceptor):
 
     @staticmethod
     def _raise_validation(error) -> None:
-        from meta.core.exceptions import ValidationFailedError
+        from meta.core.exceptions import raise_validation
 
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': error.field_name,
-                'rule': error.rule,
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-            }],
-        )
+        raise_validation(error, error.field_name, error.rule)

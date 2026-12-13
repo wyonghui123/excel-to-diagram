@@ -383,6 +383,24 @@ def atomic(data_source): ...
 
 **验收统一口径**：① `python -m compileall meta/services meta/core` 通过；② 受影响测试用 `python d:\filework\test.py --file <path>` 一次跑完，`--all` 后必须再跑 `--failed`；③ 背景红清单不归因本批 —— 3 条 `L3↔L4` fulfillment 边、`view_meta` 3 条未归层/未归类/无域归属、`rls/tests/test_ai_agent_role.py::test_x_agent_id_header_does_not_grant_ai_agent`；④ `core_services_import_lines` 只降不升（当前 54）。
 
+### P10-1 实施记录（2026-12-13）
+
+**签名偏差（原计划 `validation_details(error, http_status=400)`）**：实测 9 处副本的 `field_name` / `rule` 来源各不相同，无法用固定默认值统一 ——
+
+| 变体 | 站点 | field_name | rule |
+|---|---|---|---|
+| V1 直取 | `sales_order` / `sales_contract` / `purchase_order` / `purchase_contract` / `type_definition` / `line_guard`(core) | `error.field_name` | `error.rule`（`line_guard` 额外 `or 'line_guard'`） |
+| V2 getattr 兜底空串 + http_status | `project_task` | `getattr(...,'')` | `getattr(...,'')` + `details['http_status']` |
+| V3 getattr 兜底 None / 域规则码 | `sales_quotation` | `getattr(...,None)` | `getattr(...,'SQ_ERR_GUARD')` |
+| V4 常量 | `demand_entry` | `''` | `'demand_entry'` |
+
+故落点改为**一个激进的构造器** `meta/core/exceptions.py::raise_validation(error, field_name=None, rule=None, http_status=None)`：core 不定义任何业务规则码默认值，字段名/规则码全部由调用方注入（与 B1 `created_id` 同模式）；仅当传 `http_status` 才追加该键，9 处 details 结构逐位不变。
+
+- 改动：`meta/core/exceptions.py` 新增 1 个函数；9 个 `_raise_validation` 方法体（每个 -10 行）改为一行委托，其中 6 处保留 `@staticmethod` + 原签名（方法壳不动 ⇒ 20+ 调用点零改动）。
+- 导入清理：`line_guard` / `sales_quotation` / `demand_entry` 的模块级 `ValidationFailedError` 导入改为 `raise_validation`（其余引用已归零）；`sales_contract` / `purchase_contract` 因另有一处直接 `raise ValidationFailedError` 保留原导入。
+- 保留未动：`sales_contract:112` / `purchase_contract:103` / `project_task:173` 三处直接构造（details 内容不同，非同一事实）。
+- 验证：`compileall` 10 文件通过；定向 11 个测试文件 **P=384 / F=2**，两条失败均与本批无关 —— `test_interceptor_policy_hit_marks_pending_and_creates_task`（B2 已登记的 `pc_approval` 背景红）、`test_domain_guard_error_defaults`（`bo_error.py:39` `self.details = details or {}` 恒非 None，与测试断言矛盾，两文件均为 HEAD 干净版本）；`test_layering_contract` **P=26 / F=5**，5 条全部命中背景红清单，`core_services_import_lines` 仍为 54（该断言未失败）。
+
 ### 9.6 非目标
 
 - 不批量替换转换类本地 helper（`_num` / `_to_int` / `_as_date` 等 150+ 处）：调用点零改动、仅包装体改委托，出现第二个采用者再扩面。

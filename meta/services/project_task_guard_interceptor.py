@@ -162,19 +162,11 @@ class ProjectTaskGuardInterceptor(Interceptor):
     # ------------------------------------------------------------------
     @staticmethod
     def _raise_validation(error, http_status: int = 400) -> None:
-        from meta.core.exceptions import ValidationFailedError
+        from meta.core.exceptions import raise_validation
 
-        raise ValidationFailedError(
-            message=str(error),
-            details=[{
-                'field_name': getattr(error, 'field_name', ''),
-                'rule': getattr(error, 'rule', ''),
-                'message': str(error),
-                'i18n_key': '',
-                'params': {},
-                'http_status': http_status,
-            }],
-        )
+        raise_validation(
+            error, getattr(error, 'field_name', ''), getattr(error, 'rule', ''),
+            http_status=http_status)
 
     @staticmethod
     def _raise_inventory_validation(error) -> None:
