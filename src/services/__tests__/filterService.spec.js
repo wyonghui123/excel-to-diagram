@@ -227,6 +227,24 @@ describe('transformFilters', () => {
     expect(result.length).toBe(1)
     expect(result[0].key).toBe('email')
   })
+
+  // [13.10 B4 试点 2026-12-13] 后端已校验的动态来源原样透传，未声明为 null
+  it('should pass through options_source declared by backend', () => {
+    const source = {
+      type: 'api',
+      url: '/api/v2/bo/version/',
+      label_field: 'name',
+      value_field: 'id',
+      ttl_ms: 300000
+    }
+    const result = transformFilters([{ key: 'version_id', label: '版本', type: 'select', options_source: source }])
+    expect(result[0].options_source).toEqual(source)
+  })
+
+  it('should set options_source to null when undeclared', () => {
+    const result = transformFilters(yamlFilters)
+    expect(result.find(f => f.key === 'status').options_source).toBeNull()
+  })
 })
 
 describe('backfillColumnFilterType', () => {

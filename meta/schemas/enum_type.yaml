@@ -80,6 +80,13 @@ ui_view_config:
         display_field: name
         position: 0
         required: true
+        # [13.10 B4 试点 2026-12-13] 版本选项由通用 BO 列表懒加载（面板展开才请求），
+        # 失败回退为空选项，与声明前行为一致
+        options_source:
+          type: api
+          url: /api/v2/bo/version/
+          label_field: name
+          value_field: id
       - key: category
         title: 类别
         type: select

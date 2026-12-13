@@ -1022,3 +1022,17 @@ ui_view_config:
 | 验证 | `vitest dynamicFilterOptions.spec.js` 12 passed、`filterService.spec.js` 61 passed（含既有 49 例）、`MetaListPage/__tests__` 86 passed、`SignatureRequestListPage.spec.js` 6 passed；`test_ui_meta_unit_all.py` 31 passed / 2 failed（同 pre-existing）；`test_ui_view_config_schema.py` 9 passed；三文件 `compileall` exit 0 | — |
 
 **B4 全量回归说明**：`src/components/business/__tests__` + `src/services/__tests__` 全量运行出现 56 例失败，集中在 `ValueHelpField` / `EnumSearchHelp` / `boService` / `hierarchyService` / `relationClassifier-aggregation` / `rfLocalState` 六个 spec；这些 spec 与其被测源文件相对 HEAD **均无改动**（`git status src` 仅列出本批 5 个文件），失败原因为 `useRoute()` 未注入等既有环境问题，与本批无关。相关范围（MetaListPage / MetaForm / filterService / metaResourceService / signature 列表）全部通过。
+
+#### 13.10.7 实施记录：B4 生产试点声明（2026-12-13）
+
+试点对象选择依据：`options_source` 只对 `filter:` 段（`_filters_block` 消费）生效，且经 `useListDisplay` 合并进 `list.filters` 后由 `MetaListAdvancedFilter` 渲染。全仓仅 5 个 YAML 有 `filter:` 段（`product` / `business_object` / `enum_type` / `version` / `relationship`），其中 `business_object` / `version` / `relationship` 为自定义页，`product` 的 `is_active` 无对应枚举/列表端点，故选 **`enum_type`**：通用列表页（MetaListPage 壳）+ 「版本」筛选原本 `source: version` 无任何选项来源（下拉恒空）。
+
+| 项 | 内容 |
+|---|---|
+| 声明 | `meta/schemas/enum_type.yaml` 的 `filter.filters[version_id]` 增加 `options_source: {type: api, url: /api/v2/bo/version/, label_field: name, value_field: id}`（未写 `ttl_ms`，走 300000 默认） |
+| 契约依据 | `/api/v2/bo/version/` 走通用 BO 列表，响应 `data.items` 含 `id` / `name`，与 `extractOptionItems` / `mapOptions` 的既有形态一致；`url` 为站内路径，过 `_filter_options_source` 文法 |
+| 失败路径 | 请求失败返回 `[]` 且不缓存 ⇒ 下拉回落 `field.options`（空），与声明前一致；证书/权限不足的普通用户得到同样空下拉，不新增报错入口 |
+| 后端断言 | `test_ui_meta_unit_all.py::test_enum_type_version_filter_yaml_declares_dynamic_options`：直接 `safe_load` 生产 YAML 取声明，经 `_filters_block` 归一后断言 `{type,url,label_field,value_field,ttl_ms}` 逐键相等 |
+| 前端断言 | `filterService.spec.js` 新增 2 例：`transformFilters` 透传已声明来源、未声明为 `null` |
+| 验证 | 后端 `--single ...::test_enum_type_version_filter_yaml_declares_dynamic_options` P=1 / F=0；前端 `vitest filterService.spec.js` 52 passed |
+| 未做 | 不给 `product.is_active` / `visibility` 虚构 API；不改 `list.filters`（该段后端不校验，且会被顶层 `filters: []` 遮蔽）；其余 4 个对象的 `filter:` 段待其页面切换到 MetaListPage 后再逐对象声明 |

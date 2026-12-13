@@ -363,6 +363,32 @@ def test_filter_options_source_ttl_fallback_and_clamp(ttl, expected):
     assert payload[0]['options_source']['ttl_ms'] == expected
 
 
+def test_enum_type_version_filter_yaml_declares_dynamic_options():
+    """[13.10 B4 试点] 生产 YAML 的真实筛选字段 → 归一后 payload 逐键符合契约。"""
+    from pathlib import Path
+
+    import yaml
+
+    schema = Path(__file__).resolve().parents[2] / 'schemas' / 'enum_type.yaml'
+    raw = yaml.safe_load(schema.read_text(encoding='utf-8'))
+    filters = raw['ui_view_config']['filter']['filters']
+    version = next(item for item in filters if item.get('key') == 'version_id')
+
+    payload = _filters_block(
+        _StubFilterConfig([UIFilterDefinition(
+            key='version_id', type='select',
+            options_source=version.get('options_source'))]),
+        _StubMeta([]))
+
+    assert payload[0]['options_source'] == {
+        'type': 'api',
+        'url': '/api/v2/bo/version/',
+        'label_field': 'name',
+        'value_field': 'id',
+        'ttl_ms': 300000,
+    }
+
+
 @pytest.fixture(scope='module')
 def api_client():
     from meta.tests.conftest import get_shared_app
