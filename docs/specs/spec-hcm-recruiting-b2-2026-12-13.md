@@ -4,7 +4,9 @@
 > 模板：`docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md` ｜ 枚举/权限/迁移惯例：`spec-hcm-payroll-b1-2026-12-12.md` §2/§6
 > 定位：`docs/specs/roadmap-hcm-2026-12-10.md` §5 Phase B（B2 = 招聘到入职闭环，不做渠道直连）
 > 代码基线：`meta/schemas/*.yaml` + `meta/services/*.py` + `meta/migrations/`（最大 v557，下一个空闲 v558）
-> 版本：**v1.2** ｜ 变更：v1.0（2026-12-13）首版；v1.1（2026-12-13）按竞品研究 §7 回填 9 条 P1（阶段语义/淘汰原因/受控回退/panel/Offer 版本/拒绝原因/需求类型/编制口径/再联系同意），对象 5→7；v1.2（2026-12-13）单一事实 / 元数据驱动双审视，修正 S-xx / M-xx 共 26 处（详见 §11）。
+> 版本：**v1.3** ｜ 变更：v1.0（2026-12-13）首版；v1.1（2026-12-13）按竞品研究 §7 回填 9 条 P1（阶段语义/淘汰原因/受控回退/panel/Offer 版本/拒绝原因/需求类型/编制口径/再联系同意），对象 5→7；v1.2（2026-12-13）单一事实 / 元数据驱动双审视，修正 S-xx / M-xx 共 26 处（详见 §11）；**v1.3（2026-12-13）第二轮 9 维度缺口研究（`research-recruiting-gaps-2026-12-13.md`）→ 新增 D10–D18 九条拍板、10 列字段增量、1 参数、2 索引、6 个服务方法、10 个事件名；§11.3 三条待决全部收口；新增 §12 落码细化 / §13 任务分解；不新增枚举与权限码（仍 10 / 21）**。
+
+> 补充研究：`research-recruiting-gaps-2026-12-13.md`（9 维度：preboarding / 排期 / SLA 报表 / Offer 模板签署 / PII 保留 / 重复合并 / 需求变更批量 / Webhook 口径 / 批量校招）
 
 ## §0 结论先行
 
@@ -22,7 +24,21 @@
 | D8 | 编制口径 = 在岗占用（`count_position_occupancy`）+ 在途 Offer（`ISSUED/ACCEPTED`）派生 | `admission_check` 的 `delta = count_inflight_offers(...) + 1` 且透传 `occupied_override`；`filled` **不落列**，按 `stage='HIRED'` 计数派生 | 竞品研究 §7 B-08；v1.2 S-10 |
 | D9 | Offer 版本化 append-only | 改薪/改期/改入职日 → `offer_revisions` 新行 + `current_revision_no` +1 → 回 `PENDING_APPROVAL` 重审 | 竞品研究 §7 B-05 |
 
-**不做**（§9.1）：渠道直连、简历解析、AI 匹配评分、背调机构 API、候选人门户/账号、招聘 CRM、电子签、Offer Letter 打印/套打、内推奖金/积分、多法人/多语言/多币种。
+### 0.1 v1.3 增量决策（D10–D18，均已拍板，无需再议）
+
+| # | 议题（研究 §） | 拍板结论 | 落地位置 |
+|---|---|---|---|
+| D10 | 阶段 SLA / aging（§4） | **做**：`stage_entered_at` 已有，停留时长 = `now − stage_entered_at`；1 个统一阈值参数 `hcm_recruiting_stage_sla_days`（默认 7）；**不建 `stage_history` 表**（历史 = 既有 `change_events(stage_changed)`） | §12.1 / §12.3 |
+| D11 | Time-to-hire 口径（§4） | **口径写死**：`tth_days = offers.issued_at − job_applications.applied_at`（投递→签发 Offer，对齐 Greenhouse）；`ttf_days = requisitions.created_at → 首个 HIRED`（与 Greenhouse「职位开放→入职」差异已注明）；报表列名固定，不留给实施解释 | §12.3 |
+| D12 | 面试改期链（§3） | **做**：同一 `interviews` 行原地改期 + `reschedule_count+1` + `change_events(interview_rescheduled, old/new)`；**不建 `interview_slot` 对象**（会与 `UNIQUE(application_id, round_no)` 冲突）；取消原因用 VARCHAR+CHECK，不进枚举表 | §2.5 / §12.1 |
+| D13 | 重复合并 / 再投递（§7） | **检测做、合并不做**：精确键 `phone` / `email` / `id_card_hash` → 写 `candidates.duplicate_of_candidate_id`（只标可疑，不自动合）；再投递 = `job_applications.attempt_no + 1` 新申请，唯一键 `(candidate_id, requisition_id, attempt_no)` | §2.3 / §2.4 |
+| D14 | 入职前协同（§2） | **不做**：平台已有 `journey` / `journey_task`（要求 `process_instance_id`），再建 `preboarding_task` = 第二套任务模型；材料走 `offer` 附件，任务走 `hire()` 之后的既有 journey | §9.1 |
+| D15 | 出站 Webhook（§9） | **不做订阅/投递子系统**：事件名与载荷最小集写死在 §12.7，落 `change_events(payload)`，外部按只读查询消费；重试/签名属平台级能力，B2 不承载 | §12.7 |
+| D16 | 批量与导入（§8） | **做**：`move_stage` 接受 `application_ids` 批量（逐条 CAS，返回逐条结果）；CSV 导入复用 `ImportStagingService`（B2 不写解析器）；批次维度 = `job_applications.batch_code` | §3.2 / §12.1 |
+| D17 | 需求冻结与 headcount 变更（§8） | **冻结用既有 `ON_HOLD`**（`hold`/`resume` 动作已存在）；**本期不做** headcount 变更动作——替代路径 = `close` + 新建需求（保留旧需求审计），避免「已按旧编制签发的 Offer」口径漂移 | §9.1 / §12.9 |
+| D18 | Offer 模板与签署（§5） | **做一半**：`offers.template_code` + 变量并入 `offer_revisions.snapshot_json`（审批所见版本 = 该快照，不重复存）；**不做** `signature_status` 列（与附件双写会漂移）——签署结果唯一事实 = `attachment_links(link_role='signed')` | §2.6 / §2.6.1 |
+
+**不做**（§9.1 完整清单）：渠道直连、简历解析、AI 匹配评分、背调机构 API、候选人门户/账号、招聘 CRM、电子签（含签署状态列）、Offer Letter 打印/套打、内推奖金/积分、多法人/多语言/多币种、preboarding 对象、Webhook 订阅与投递、`stage_history` / `interview_slot` / `offer_template` / `retention_rule` 独立对象、候选人合并动作、外部日历双向同步。
 
 ## §1 现状基线（全部经代码核实）
 
@@ -147,10 +163,15 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 | `opt_out_at` | datetime | 否 | 候选人撤回同意时间；非空即禁止任何再联系/入池动作 |
 | `candidate_key_hash` | varchar(64) | 是 | `sha256(规范化手机号)`；purge 后保留供去重（§9.2） |
 | `retention_until` | datetime | 是 | 保留到期 = 创建时间 + `hcm_recruiting_candidate_retention_months` |
+| `email_key_hash` | varchar(64) | 否 | `sha256(小写去空格 email)`；仅查重，purge 后保留（v1.3 D13） |
+| `id_card_hash` | varchar(64) | 否 | `sha256(去空白后大写证件号)`；**不存明文证件号**（PIPL），purge 后保留（v1.3 D13） |
+| `duplicate_of_candidate_id` | integer | 否 | 自引用；精确键命中即写，**只标可疑不自动合并**（v1.3 D13） |
+| `anonymized_at` | datetime | 否 | 匿名化完成时间；非空 = PII 已抹除（purge 幂等锚，v1.3 D18/PIPL） |
 
 > PIPL：`retention_until` 由服务计算，**不硬编码天数**；参数经 `read_parameter(ds, code, default=12)` 读取，缺失回退 12（fail-safe）；清理见 §9.2。
 > 同意口径：`CURRENT_ONLY` 仅限本次应聘；只有 `FUTURE_OK` + `recontact_allowed=1` + `consent_reference` 非空才允许人才池检索/再联系；`opt_out_at` 置位后服务拒绝一切再联系。
 > 简历附件**不落列**（v1.2 S-03）：统一走 `attachment_links(target_type='candidate', link_role='resume', is_primary=True)`；替换 = 解绑旧链接再挂新链接，`register_candidate` 先插候选行再挂附件（附件失败不回滚候选行）。
+> v1.3：`link_role` 的白名单来自 `meta/schemas/attachment_link.yaml` 的 UI options（纯字符串列、无 DB CHECK），本规格已在其中**新增 `resume` / `offer_letter` 两个选项**（additive，无迁移）；T9 须确认该文件变更已入库（§12.4）。
 
 ### 2.4 `job_application`（应聘申请 / 阶段载体）
 
@@ -168,6 +189,8 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 | `applied_at` / `closed_at` | datetime | 是 / 否 | 投递 / 终态时间 |
 | `reject_reason_code` | varchar(30) | 否 | `application_reject_reason`；进入 `REJECTED` 必填 |
 | `reject_reason_note` | varchar(500) | 否 | 备注；`reject_reason_code='OTHER'` 时必填（服务层校验，空则 422） |
+| `attempt_no` | integer | 是 | 再投递序号（同候选同需求递增，默认 1；唯一键 `(candidate_id, requisition_id, attempt_no)`，v1.3 D13） |
+| `batch_code` | varchar(40) | 否 | 校招/宣讲会批次号（导入或建申请时写入，报表维度，v1.3 D16） |
 | `version` | integer | 是 | CAS 版本（阶段推进用） |
 
 **为什么不复用 `transitions`（结论与理由）**：① 平台 `transitions` 是「动作驱动状态机」，`apply_state` 单点写状态列且**支持 `status_column='stage'` + `extra_fields` + `reason_code`**；但招聘阶段是看板移动（受控回退/长时间停留/并行/`stage_entered_at` 每次必写），声明 20 余条 transitions 会让「正常推进」与「受控回退」混成同一状态机、动作码膨胀，故仍选服务内 CAS；② 守卫覆盖已核实：`test_status_write_boundary.py` 只匹配 `SET status =`（`stage` 不被匹配，属合法避开），`test_service_style_guard.py` 对新服务文件 raw `.execute()` 基线为 0 → 阶段 CAS 必须用 `ds.update(...)`（非 raw SQL）或登记基线，`test_tenant_paths_all` 要求 raw SQL 带 `tenant_id`（本方案无 raw SQL）；③ 阶段留痕用 `change_events(stage_changed)` 足以审计，**不建 `job_application_stage_history`**（避免第三份真源）；后续「阶段停留时长」报表从 `stage_entered_at` + 事件派生视图，不建表。是否强制改落 `transitions` 交 PM 决策（§11.3-①）。
@@ -191,6 +214,9 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 | `status` | varchar(20) | 是 | `interview_status`；状态机声明在 YAML `transitions`（`complete` / `cancel` / `no_show`），由 `apply_state` 单点写（v1.2 M-08） |
 | `score` / `recommendation` | integer / varchar(20) | 否 | 主面试官汇总结论：1–5 总分 / `STRONG_YES/YES/NO/STRONG_NO`（CHECK） |
 | `feedback` / `submitted_at` | text / datetime | 否 | 主面试官汇总评语 / 汇总提交时间 |
+| `location` | varchar(200) | 否 | 面试地点 / 线上会议号（**不生成会议链接**，纯文本，v1.3 D12） |
+| `cancel_reason_code` | varchar(30) | 否 | CHECK `CANDIDATE_REQUEST / INTERVIEWER_UNAVAILABLE / SCHEDULE_CONFLICT / POSITION_CHANGED / OTHER`；`CANCELLED` 时必填（VARCHAR+CHECK，不进枚举表） |
+| `reschedule_count` | integer | 是 | 改期次数（默认 0）；>0 = 发生过改期，改期链见 §3.2 `reschedule_interview`（v1.3 D12） |
 
 > 归属结论：`interviews.score/recommendation/feedback/submitted_at` **保留为「主面试官汇总」**（不废弃）；每位 panel 面试官的个人评分/建议/评语落 `interview_participants`（§2.5.1）。主面试官**不写参与者行**（v1.2 S-06），其个人评分即 `interviews` 上的汇总字段，同一评分只有一处；`submit_interview_feedback` 写汇总并 `apply_state(complete)`。
 
@@ -226,6 +252,7 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 | `status` | varchar(20) | 是 | `offer_status` |
 | `current_revision_no` | integer | 是 | 当前修订号（首版 1；唯一写入点 = `revise_offer`，须与 `max(offer_revisions.revision_no)` 一致，T5 断言） |
 | `expires_on` | date | 是 | 接受截止（过期置 EXPIRED） |
+| `template_code` | varchar(40) | 否 | Offer Letter 模板标识（模板本体在附件/文件库，**不建 `offer_template` 表**，D18） |
 | `issued_at` / `responded_at` | datetime | 否 | 签发 / 回应（`sent_at` 与 `issued_at` 同义、`viewed_at` 无门户不可维护，v1.2 S-05 均删除） |
 | `responded_via` | varchar(20) | 否 | `EMAIL / PHONE / OFFLINE`（CHECK；默认 `OFFLINE`；本期无门户，不含 `PORTAL_LINK`，v1.2 S-14） |
 | `decline_reason_code` / `decline_reason_note` | varchar(30) / varchar(500) | 否 | `offer_decline_reason` / 备注（`OTHER` 必填） |
@@ -244,7 +271,7 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 |---|---|---|---|
 | `id` / `offer_id` | integer | 是 | 主键 / FK `offers.id`；唯一 `(offer_id, revision_no)` |
 | `revision_no` | integer | 是 | 修订号 1..n；1 = 首次签发前快照 |
-| `snapshot_json` | text | 是 | 本版关键字段快照（`position_id/org_unit_id/employment_type/probation_months/proposed_start_date/base_salary/currency_id/expires_on`） |
+| `snapshot_json` | text | 是 | 本版关键字段快照（`position_id/org_unit_id/employment_type/probation_months/proposed_start_date/base_salary/currency_id/expires_on` + v1.3 增 `template_code` / `variables`）；**审批所见版本 = 本快照**，`offers` 不重复存变量（D18） |
 | `change_reason` | varchar(500) | 是 | 改薪/改期/改入职日/改试用期等原因（必填） |
 | `approval_instance_id` | varchar(64) | 否 | 本版审批实例（`tasks.id` 或外置审批引用）；未审批为 `NULL` |
 | `created_at` | datetime | 是 | 快照生成时间（写入即定稿，不再修改） |
@@ -309,13 +336,19 @@ def hire(data_source, *, person_id, org_unit_id, position_id, effective_date,
 | `create_requisition` | `(ds, *, position_id=None, org_unit_id, job_title, headcount_planned, requester_id, employment_type, requisition_type='NEW', budgeted_fte=None, target_start_date=None, reason=None, tenant_id=None)` | `{requisition_id, requisition_no, status, capacity_warning}` | **取号在业务事务外**（`DocumentNumberService.allocate_or_fallback(...)`，YAML `numbering{no_field: requisition_no, ...}` + 序列 `RQ`）；业务写单事务；`POOL` 固定 `headcount_planned=1` |
 | `submit_requisition` | `(ds, requisition_id, *, actor, request_id=None)` | `{status='PENDING_APPROVAL', task_id}` | `create_task('recruiting_requisition', id)`；`request_id` 幂等 |
 | `hold/resume/close/cancel_requisition` | `(ds, requisition_id, *, actor, reason=None)` | `{status}` | `version` CAS；`close` 以 `count_hired_applications(ds, requisition_id=...) >= headcount_planned` 判定（**不读** `headcount_filled`，该列已删），不足需显式 `force`（`POOL` 只允许手动 close） |
-| `register_candidate` | `(ds, *, name, phone, source_channel, email=None, resume_file=None, consent_reference=None, consent_scope='CURRENT_ONLY', recontact_allowed=0, ...)` | `{candidate_id, candidate_no, duplicate_of}` | 查重键 `(tenant_id, phone)`，命中返回 `duplicate_of` 不新建；同时写 `candidate_key_hash` |
-| `create_application` | `(ds, *, candidate_id, requisition_id, actor)` | `{application_id, application_no, stage='APPLIED'}` | 服务层守卫「同候选同需求**无活跃申请**」（活跃 = `stage NOT IN ('REJECTED','WITHDRAWN','HIRED')`，同事务内重查；索引 `idx_job_application_active(candidate_id, requisition_id, stage)` **非唯一**，无 `active_flag` 列）；需求须 `OPEN`；`stage_entered_at=now` |
-| `move_application_stage` | `(ds, application_id, *, to_stage, actor, reason=None, expected_version=None)` | `{stage, version}` | `ds.update('job_applications', ...)` 以 `version` 做 CAS（`stage/stage_entered_at/updated_at/version`；**禁 raw `UPDATE ... SET stage=`**，raw SQL 基线 0）；受控回退见 §3.5；随后显式 emit `stage_changed` |
+| `register_candidate` | `(ds, *, name, phone, source_channel, email=None, id_card_no=None, resume_file=None, consent_reference=None, consent_scope='CURRENT_ONLY', recontact_allowed=0, ...)` | `{candidate_id, candidate_no, duplicate_of, matched_keys}` | 查重键 `(tenant_id, phone)` → 命中返回 `duplicate_of` **不阻断**（`mode=warn` 默认，可配 `block`）；另算 `email_key_hash` / `id_card_hash`，任一命中即写 `duplicate_of_candidate_id`（只标可疑，D13）；`id_card_no` 只落 hash 不落明文 |
+| `create_application` | `(ds, *, candidate_id, requisition_id, actor, batch_code=None)` | `{application_id, application_no, attempt_no, stage='APPLIED'}` | 服务层守卫「同候选同需求**无活跃申请**」；再投递 = 旧申请终态时 `attempt_no = max+1`（唯一键 `(candidate_id, requisition_id, attempt_no)`，D13）；需求须 `OPEN`；`stage_entered_at=now`；`batch_code` 仅此处写入 |
+| `move_application_stage` | `(ds, application_id=None, *, application_ids=None, to_stage, actor, reason=None, expected_version=None)` | 单条 `{stage, version}`；批量 `{updated, failed, items:[{application_id, ok, stage｜error}]}` | `ds.update('job_applications', ...)` 以 `version` 做 CAS（**禁 raw `UPDATE ... SET stage=`**）；**批量模式逐条独立事务 + 逐条 CAS**，部分失败不整体回滚（D16）；受控回退见 §3.5；随后逐条显式 emit `stage_changed` |
 | `schedule_interview` | `(ds, *, application_id, round_no=None, mode, scheduled_start, scheduled_end, interviewer_id, participant_ids=None, actor)` | `{interview_id, round_no, status='SCHEDULED'}` | `round_no` 省略 = 当前最大 + 1；`UNIQUE(application_id, round_no)`（DDL 由 YAML `indexes` 生成），并发重复排期 409 `RECRUITING_INTERVIEW_ROUND_CONFLICT`；同轮多面试官只增 `interview_participants`；时间重叠校验 |
 | `submit_participant_feedback` | `(ds, interview_id, *, interviewer_id, score, recommendation, feedback, actor)` | `{participant_id, submitted_at}` | 只写本人行；非指派面试官 403 |
 | `submit_interview_feedback` | `(ds, interview_id, *, score, recommendation, feedback, actor)` | `{status='COMPLETED', next_stage_hint}` | 仅 `interviews.interviewer_id` 本人（主面试官；**无** `LEAD` 角色值，S-06）；`apply_state(..., status_column='status', to='COMPLETED')`（目标态只来自 YAML `transitions`）；显式写 `change_events` |
-| `close_interview` | `(ds, interview_id, *, actor, reason_code, reason_note=None)` | `{status='CANCELLED'}` | `apply_state()` 走 YAML `transitions(cancel)`；已 `COMPLETED`/`CANCELLED` 再关 409 |
+| `close_interview` | `(ds, interview_id, *, actor, reason_code, reason_note=None)` | `{status='CANCELLED'}` | `apply_state()` 走 YAML `transitions(cancel)`；已 `COMPLETED`/`CANCELLED` 再关 409；`reason_code` 合法值见 §2.5 CHECK 列表 |
+| `reschedule_interview` | `(ds, interview_id, *, scheduled_start, scheduled_end, actor, reason=None)` | `{interview_id, reschedule_count, status='SCHEDULED'}` | **原地更新**（不改 `round_no`、不建 slot 对象，D12）；`COMPLETED/CANCELLED` 409；面试官时间重叠按新时段重算；写 `reschedule_count+1` + emit `interview_rescheduled{old,new}` |
+| `detect_duplicate_candidate` | `(ds, *, phone=None, email=None, id_card_no=None, tenant_id=None)` | `{candidate_id, matched_keys}` | 只读；`phone` 明文比对 + 两个 hash 比对；供 `register_candidate` / 导入复用（合并动作**不做**，D13） |
+| `compute_stage_aging` | `(ds, *, requisition_id=None, org_unit_id=None, as_of_date=None, sla_days=None)` | `{rows:[{application_id, stage, days_in_stage, over_sla}], sla_days}` | 只读；停留时长 = `as_of_date − stage_entered_at`；阈值取 `hcm_recruiting_stage_sla_days`；**不建 stage_history**（D10） |
+| `compute_funnel` | `(ds, *, requisition_id=None, from_date, to_date)` | `{counts:{<stage>: n}}` | 只读；来自 `change_events(stage_changed)` 去重（同申请同阶段只计一次首达） |
+| `compute_time_to_hire` | `(ds, *, requisition_id=None, from_date, to_date)` | `{tth_median_days, ttf_median_days, samples}` | 只读；口径写死：`tth = offers.issued_at − job_applications.applied_at`；`ttf = requisitions.created_at → 首个 HIRED`（D11） |
+| `scan_stage_sla` | `(ds, *, today, actor='system')` | `{breached:[{application_id, stage, days_in_stage}]}` | 批处理幂等：同日重复扫描不重复发事件（按 `(application_id, stage, date)` 去重）；可发待办/事件 `stage_sla_breached` |
 | `issue_offer` | `(ds, *, application_id, base_salary, currency_id, proposed_start_date, probation_months, expires_on, actor)` | `{offer_id, offer_no, current_revision_no=1, status='DRAFT', headcount_warning}` | 一申请一 Offer；号段**事务外**取（YAML `numbering`，序列 `OF`）；同时写 `offer_revisions` 第 1 版；`admission_check(checkpoint='offer', mode='warn', position=str(position_id), occupied_override=count_position_occupancy(...))` |
 | `submit_offer` | `(ds, offer_id, *, actor)` | `{status='PENDING_APPROVAL', task_id}` | `create_task('offer', id)`；本版 `approval_instance_id` 回填 |
 | `revise_offer` | `(ds, offer_id, *, changes, change_reason, actor)` | `{current_revision_no, status='PENDING_APPROVAL', task_id}` | 仅 `DRAFT/ISSUED/ACCEPTED` 可修订；`PENDING_APPROVAL` 锁 409 `RECRUITING_OFFER_REVISION_LOCKED`；写 `offer_revisions` + 重审 |
@@ -415,6 +448,8 @@ hire(ds,
 
 CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<action>`。
 
+v1.3 不新增权限码（仍 21）：`interview.reschedule` 动作复用 `interview:schedule`，批量转段复用 `job_application:move_stage`，签署只存附件无动作（D18）；新增动作必须带 `permission` 且已在 `PERMISSION_SEED` 中，否则决策/动作接口无码可判。
+
 ### 5.2 数据可见性
 
 | 角色 | 范围 |
@@ -437,13 +472,13 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 | 步骤 | 内容 |
 |---|---|
 | 1 | 建表：先写 7 个 BO YAML → `python -m meta.tools.sync_schema --generate`（刷新 `meta/schemas/generated_schema.sql`）→ 迁移用 `ALLOW_RAW_SQL` 横幅**逐字镜像**该文件的 DDL；建表顺序 `recruiting_requisitions → candidates → job_applications → interviews → interview_participants → offers → offer_revisions`；§2 全部新列一次生成，**不追加 `ALTER`** |
-| 2 | 索引/唯一键**单一来源 = 各 BO YAML `indexes:`**（生成器自动加 `tenant_id` 前缀、补 `idx_<table>_tenant` 与 `ux_<table>_uid`）；业务条目：`ux_candidate_phone[phone]`、`idx_job_application_active[candidate_id, requisition_id, stage]`（**非唯一**）、`idx_job_application_stage[stage]`、`ux_interview_application_round[application_id, round_no]`（**唯一**）、`ux_interview_participant[interview_id, interviewer_id]`、`ux_offer_application[application_id]`、`ux_offer_hire_employee[hire_employee_id]`、`ux_offer_revision[offer_id, revision_no]`、`idx_recruiting_requisition_status[status]`、`idx_interview_scheduled_start[scheduled_start]`；迁移只镜像、不另行定义 |
+| 2 | 索引/唯一键**单一来源 = 各 BO YAML `indexes:`**（生成器自动加 `tenant_id` 前缀、补 `idx_<table>_tenant` 与 `ux_<table>_uid`）；业务条目：`ux_candidate_phone[phone]`、`idx_job_application_active[candidate_id, requisition_id, stage]`（**非唯一**）、`idx_job_application_stage[stage]`、`ux_interview_application_round[application_id, round_no]`（**唯一**）、`ux_interview_participant[interview_id, interviewer_id]`、`ux_offer_application[application_id]`、`ux_offer_hire_employee[hire_employee_id]`、`ux_offer_revision[offer_id, revision_no]`、`idx_recruiting_requisition_status[status]`、`idx_interview_scheduled_start[scheduled_start]`、**v1.3 增** `ux_job_application_attempt[candidate_id, requisition_id, attempt_no]`（**唯一**）、`idx_job_application_batch[batch_code]`；迁移只镜像、不另行定义 |
 | 3 | 枚举：§2.8 的 **10 个** `NEW_ENUMS`（已存在则 SKIP） |
 | 4 | 权限：§5.1 的 **21** 条 `PERMISSION_SEED`（需求 5 + 决策 2 / 候选人 `purge` 1 / 申请 2 / 面试 3 / Offer 6 + 决策 2；`permissions(code,name,resource_type,action)`，`resource_type` = BO 名） |
-| 5 | 参数（**3** 个，`control_parameter_defs`）：`hcm_recruiting_candidate_retention_months`（int，默认 12）、`hcm_recruiting_offer_expire_days`（int，默认 14）、`hcm_recruiting_replacement_occupies_headcount`（bool，默认 `false`）；**不播** `headcount_mode` 参数（模式真源 = `mode` 参数/环境变量，默认 `block`，S-09） |
+| 5 | 参数（**4** 个，`control_parameter_defs`）：`hcm_recruiting_candidate_retention_months`（int，默认 12）、`hcm_recruiting_offer_expire_days`（int，默认 14）、`hcm_recruiting_replacement_occupies_headcount`（bool，默认 `false`）、**v1.3 增** `hcm_recruiting_stage_sla_days`（int，默认 7，阶段统一阈值，per-stage 差异化留 B2.5）；**不播** `headcount_mode` 参数（模式真源 = `mode` 参数/环境变量，默认 `block`，S-09） |
 | 6 | 编号：`number_sequences` 播种 **4** 条（`RQ`/`CD`/`JA`/`OF`，`pattern='XXX-{YYYYMM}-{SEQ:4}'`），与 7 个 YAML 的 `numbering{no_field, date_field, fallback_sequence_code}` 绑定；新 BO 登记 `meta/config/bo_seed_requirements.yaml`（permissions / control_parameters / approval_policy / numbering，供 `bo_completeness` 校验） |
 | 7 | 菜单：沿用自动菜单机制，`ui_view_config` 驱动，两张子表 `skip_auto_menu: true`，不手写菜单 SQL |
-| 8 | 回滚：`offer_revisions → offers → interview_participants → interviews → job_applications → candidates → recruiting_requisitions`；删枚举值/类型、21 权限码、3 参数、4 序列（仅当无取值） |
+| 8 | 回滚：`offer_revisions → offers → interview_participants → interviews → job_applications → candidates → recruiting_requisitions`；删枚举值/类型、21 权限码、4 参数、4 序列（仅当无取值） |
 
 ### 6.2 分层登记（`meta/tests/layering_baseline.json` → `prefix_registry`）
 
@@ -458,18 +493,23 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 
 1 个 `OPEN` 需求（`NEW`，指向既有测试岗位）、1 个 `POOL` 需求（验证不占编制）、3 个候选人（3 种渠道，含 1 个 `FUTURE_OK + recontact_allowed=1`）、2 个申请（`INTERVIEW` / `OFFER` 各 1）、1 场 3 人 panel 面试（主面试官 = `interviews.interviewer_id`，另 2 个 `PANEL` 参与人，`role` 无 `LEAD`）、1 个 `ISSUED` Offer（`current_revision_no=2`，含 1 条改薪修订）；走测试 fixture，不写死在迁移里。
 
-## §7 里程碑（T1–T8）
+## §7 里程碑（T1–T13；T9–T13 = v1.3 增量，可并行于 T3/T4 之后）
 
 | # | 范围 | 涉及文件 | 验收测试 | 守卫影响 |
 |---|---|---|---|---|
-| **T1** | 元数据 7 个 YAML（含 `transitions`/`action_runtime`/`indexes`/`numbering`/`ui_view_config`）+ 3 参数 | `meta/schemas/{recruiting_requisition,candidate,job_application,interview,interview_participants,offer,offer_revisions}.yaml` | `meta/tests/service/recruiting/test_recruiting_schema_contracts.py` | schema enum 一致性（10 新枚举须播种）；generated_schema 漂移；tenant paths（7 表需 `tenant_id`，fingerprint 基线需刷新）；`bo_completeness`（`meta/config/bo_seed_requirements.yaml` 登记）；子表 `skip_auto_menu`/`read_only`；`view_meta` 缺块静默 |
-| **T2** | 迁移 v558（7 表/索引/10 枚举/21 权限/3 参数/4 序列） | `meta/migrations/v558__hcm_recruiting_b2.py`、`meta/schemas/generated_schema.sql` | `meta/tests/migrations/test_v558_hcm_recruiting.py` | 迁移幂等矩阵；DDL 与 generated_schema 逐字一致；权限码与 §5.1 一致（21）；新列（`stage_entered_at`/`reject_reason_code`/`current_revision_no`）齐备；无 `active_flag`/`headcount_filled` |
+| **T1** | 元数据 7 个 YAML（含 `transitions`/`action_runtime`/`indexes`/`numbering`/`ui_view_config`）+ 4 参数 + v1.3 十个新增列 | `meta/schemas/{recruiting_requisition,candidate,job_application,interview,interview_participants,offer,offer_revisions}.yaml` | `meta/tests/service/recruiting/test_recruiting_schema_contracts.py` | schema enum 一致性（10 新枚举须播种）；generated_schema 漂移；tenant paths（7 表需 `tenant_id`，fingerprint 基线需刷新）；`bo_completeness`（`meta/config/bo_seed_requirements.yaml` 登记）；子表 `skip_auto_menu`/`read_only`；`view_meta` 缺块静默 |
+| **T2** | 迁移 v558（7 表/12 索引/10 枚举/21 权限/4 参数/4 序列） | `meta/migrations/v558__hcm_recruiting_b2.py`、`meta/schemas/generated_schema.sql` | `meta/tests/migrations/test_v558_hcm_recruiting.py` | 迁移幂等矩阵；DDL 与 generated_schema 逐字一致；权限码与 §5.1 一致（21）；新列（`stage_entered_at`/`reject_reason_code`/`current_revision_no`/v1.3 十列）齐备；无 `active_flag`/`headcount_filled` |
 | **T3** | 需求（含 `requisition_type`）+ 候选人（含同意字段）+ 申请 + 阶段（含受控回退） | `meta/services/recruiting_service.py` | `.../recruiting/test_{requisition,candidate,job_application}_service.py` | status write boundary；`stage_entered_at` 仅阶段写；回退须 `reason` + `change_events`；layering（登记 7 个 prefix） |
 | **T4** | 面试安排/panel 评价/主面试官汇总 + `close_interview` | `recruiting_service.py`（interview + participant 段） | `.../recruiting/test_interview_service.py`、`test_interview_panel.py` | service style guard（raw SQL 基线 0）；`UNIQUE(application_id, round_no)` 并发 409；主面试官唯一（`interviewer_id`，无 `LEAD`）；`apply_state` 走 YAML `transitions` |
 | **T5** | Offer 服务（含 `revise_offer` + 修订快照）+ 2 个审批点 | `meta/services/offer_service.py`、`offer.yaml`/`recruiting_requisition.yaml` 的 `approval`+`transitions` | `.../recruiting/test_offer_service.py`、`test_offer_revision.py`、`test_recruiting_approval.py` | `get_approval_meta` 可解析两 BO；修订后回 `PENDING_APPROVAL` 并重审；task 类型 `approval` |
-| **T6** | PIPL 清理（保留 `candidate_key_hash`）+ Offer 过期 + 报表口径 | `recruiting_service.py`（`purge_expired_candidates`）、`offer_service.py`（`expire_offers`）、`scripts/` 任务注册 | `.../recruiting/test_recruiting_retention.py`、`test_offer_expiry.py` | retention 参数缺失回退默认（不得无期限）；purge 后 hash 保留可去重；job 幂等 |
+| **T6** | PIPL 清理（保留 `candidate_key_hash` + `anonymized_at`） | `recruiting_service.py`（`purge_expired_candidates`）、`offer_service.py`（`expire_offers`）、`scripts/` 任务注册 | `.../recruiting/test_recruiting_retention.py`、`test_offer_expiry.py` | retention 参数缺失回退默认（不得无期限）；purge 后 hash 保留可去重；`anonymized_at` 幂等；job 幂等 |
 | **T7** | `accept_offer → hire()` 接线 + 查重 + 编制硬校验 | `offer_service.py`（接线 + `count_inflight_offers` + `count_hired_applications`）、`employee_lifecycle_service.py`（仅调用方）、`headcount_check_service.py`（`admission_check` 新增可选 `occupied_override`） | `.../recruiting/test_offer_accept_to_hire.py`、`test_recruiting_headcount_integration.py` | 编制矩阵 4 行全覆盖（同口径：`position=str(position_id)` + `occupied_override`）；`RECRUITING_DUPLICATE_HIRE`；`stage_changed` 事件；`hire` replay 幂等 |
 | **T8** | 需求类型 + 编制口径参数化（`REPLACEMENT`/`POOL`） | `recruiting_service.py`（需求检查点 delta）、`scripts/parameters` 种子、报表查询 | `.../recruiting/test_requisition_type_headcount.py` | `POOL` 恒不占编制且只能手动关闭；`REPLACEMENT` 参数默认 `false`；`filled` 由 `stage='HIRED'` 派生（**无** `headcount_filled` 列） |
+| **T9** | v1.3 字段/元数据增量：10 列 + 2 索引 + 1 参数 + `attachment_link` 两个 `link_role` 选项 | 7 个 BO YAML、`meta/schemas/attachment_link.yaml`、`meta/config/bo_seed_requirements.yaml` | `test_recruiting_schema_contracts.py`（新增列/索引断言） | schema enum 一致性；`generated_schema` 漂移（须重跑 generate）；`bo_completeness`；`link_role` 选项渲染 |
+| **T10** | v558 迁移增量镜像（新列/唯一键/参数）+ `generated_schema.sql` 重生成 | `meta/migrations/v558__hcm_recruiting_b2.py`、`generated_schema.sql` | `test_v558_hcm_recruiting.py` | DDL 与 generated_schema 逐字一致；索引 12 条；参数 4 个；种子幂等 |
+| **T11** | 服务增量：`attempt_no` 再投递、`email/id_card` hash 查重、`reschedule_interview`、批量 `move_stage`、`anonymized_at` | `meta/services/recruiting_service.py` | `test_candidate_service.py`、`test_job_application_service.py`、`test_interview_service.py` | status write boundary；raw SQL 基线 0；layering（`recruiting`/`offer` prefix）；批量逐条事务 |
+| **T12** | 报表与 SLA：`compute_stage_aging` / `compute_funnel` / `compute_time_to_hire` / `scan_stage_sla` + 脚本任务注册 | `recruiting_service.py`（报表段）、`scripts/` 任务注册 | `test_recruiting_reports.py` | 口径断言（A-31）；`change_events` 读多写少；扫描幂等 |
+| **T13** | 事件口径冻结 + 外部消费说明（10 个事件名与载荷键集） | `recruiting_service.py`、`offer_service.py`、§12.7 | `test_recruiting_events.py` | 事件名/键集断言；不新增投递表（D15） |
 
 ## §8 验收
 
@@ -490,7 +530,7 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 | A-13 | 保留到期 | `retention_until = created_at + 参数月数`，参数缺失回退 12 | `test_recruiting_retention.py` |
 | A-14 | Offer 过期 | 过期后接受 409；批处理置 `EXPIRED` | `test_offer_expiry.py` |
 | A-15 | 权限 | 无 `offer:accept` / `offer:approve` / `interview:close` 均 403；动作码总数 **21**（与 §5.1 / §6.1 一致） | `test_offer_service.py`、`test_recruiting_approval.py` |
-| A-16 | 迁移幂等 | 重复执行 v558 无重复行；7 表 / 10 枚举 / **21** 权限 / 3 参数 / 4 序列齐备 | `test_v558_hcm_recruiting.py` |
+| A-16 | 迁移幂等 | 重复执行 v558 无重复行；7 表 / 12 索引 / 10 枚举 / **21** 权限 / 4 参数 / 4 序列齐备 | `test_v558_hcm_recruiting.py` |
 | A-17 | 受控跨阶段回退 | `INTERVIEW→SCREENING`、`OFFER→INTERVIEW`、`ACCEPTED→OFFER` 均成功（带 `reason` + `change_events`），`stage_entered_at` 刷新；`OFFER→INTERVIEW` 未先 `withdraw` 同期 Offer 则 409；`HIRED`/`REJECTED`/`WITHDRAWN` 回退 409 | `test_job_application_service.py` |
 | A-18 | 淘汰原因枚举 | `reject_reason_code='OTHER'` 缺 note → 422 `RECRUITING_REJECT_REASON_REQUIRED`；缺 code 进 `REJECTED` → 422；按 code 聚合统计 | `test_job_application_service.py` |
 | A-19 | Offer 修订重审 | 改薪 → `current_revision_no=2`、新 `offer_revisions` 行、`status=PENDING_APPROVAL`、生成 1 条 `tasks(type=approval)`；旧修订行不可变；审批中再修订 409 `RECRUITING_OFFER_REVISION_LOCKED` | `test_offer_revision.py` |
@@ -500,6 +540,12 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 | A-23 | 重复入职 | 同候选第二次 `hire` → 409 `RECRUITING_DUPLICATE_HIRE`，`employees` 行数不变；同 `request_id` replay 幂等成功 | `test_offer_accept_to_hire.py` |
 | A-24 | `POOL` / `REPLACEMENT` 编制 | `POOL` 需求 warn 不阻断、恒不占编制、只能手动关闭；`REPLACEMENT` 在参数 `false` 时需求检查点 `delta=0`，切 `true` 后计入 | `test_requisition_type_headcount.py` |
 | A-25 | 并发排期 / 关闭面试 | 同 `(application_id, round_no)` 并发插入 409 `RECRUITING_INTERVIEW_ROUND_CONFLICT`；`close_interview` 置 `CANCELLED`，已完成后再关闭 409 | `test_interview_service.py` |
+| A-26 | 面试改期 | `reschedule_interview` 原地改期，`round_no` 不变、`reschedule_count+1`、`change_events(interview_rescheduled)` 含 old/new；已 `COMPLETED` 再改期 409 | `test_interview_service.py` |
+| A-27 | 取消原因 | `CANCELLED` 缺 `cancel_reason_code` → 422；非法值被 CHECK 拒绝；按 code 可聚合 | `test_interview_service.py` |
+| A-28 | 再投递 | 同候选同需求旧申请为 `REJECTED` 时可新建，`attempt_no=2`；旧申请活跃时新建 409 `RECRUITING_APPLICATION_DUPLICATE`；`(candidate_id, requisition_id, attempt_no)` 唯一 | `test_job_application_service.py` |
+| A-29 | 重复标记 / 匿名化 | 手机号不同但邮箱或证件号 hash 命中 → `duplicate_of_candidate_id` 非空且**不阻断**；`purge_expired_candidates` 后 `anonymized_at` 非空、明文 PII 为空、两个 hash 与 `consent_scope`/`opt_out_at` 保留；重复执行不二次改写 | `test_candidate_service.py`、`test_recruiting_retention.py` |
+| A-30 | 批量转段 | `application_ids` 混合（1 条合法 + 1 条终态）→ 返回 `updated=1/failed=1/items` 逐条状态，合法条已落库；批量模式不整体回滚 | `test_job_application_service.py` |
+| A-31 | 报表口径 | `compute_time_to_hire` 用 `issued_at − applied_at`；`compute_funnel` 同申请同阶段只计一次首达；`compute_stage_aging` 的 `over_sla` 以参数 7 天为界；`scan_stage_sla` 同日重跑不重复发事件 | `test_recruiting_reports.py` |
 
 ## §9 风险 / 决策
 
@@ -507,16 +553,26 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 
 渠道直连（招聘网站/ATS API/RPA 抓取）、简历解析（OCR/LLM 抽取）、AI 匹配评分、背调机构 API、候选人门户/账号体系、招聘 CRM（候选人关系运营/邮件营销）、电子签、**Offer Letter 打印/套打（归 P2，见 D-4）**、内推奖金/积分、多法人/多语言/多币种。
 
+v1.3 追加（对应 D13–D17，越界即拒）：
+
+- **入职前协同对象**（`preboarding_task` 等）：平台已有 `journey` / `journey_task`（要求 `process_instance_id`），再建 = 第二套任务模型；材料走 `offer` 附件，任务走 `hire()` 后 journey（D14）。
+- **Webhook 订阅/投递/重试/签名**：属平台级出站能力；B2 只冻结事件名与载荷（§12.7），外部按 `change_events` 只读消费（D15）。
+- **`stage_history` / `interview_slot` / `offer_template` / `retention_rule` 独立对象**：分别由 `change_events(stage_changed)`、`interviews` 原地改期、`offers.template_code` + 修订快照、单一保留期参数覆盖（D10/D12/D18）。
+- **候选人合并动作**：只做精确键检测与 `duplicate_of_candidate_id` 标记；合并会改挂 `job_applications`/`offers` 历史，扰动面最大（D13）。
+- **需求 headcount 变更动作**：替代路径 = `close` + 新建需求；冻结用既有 `ON_HOLD`（D17）。
+- **外部日历双向同步 / 会议链接生成**：`interviews.location` 只存文本，不调外部 API（D12）。
+- **候选人 CSV 解析器**：复用 `ImportStagingService`（D16）。
+
 ### 9.2 PIPL 保留与删除
 
 | 项 | 设计 |
 |---|---|
 | 保留期 | `hcm_recruiting_candidate_retention_months`（默认 12）；创建时算 `retention_until`，**代码不出现天数常量** |
-| 到期动作 | `purge_expired_candidates(ds, today, actor='system')`：删除/匿名化 `candidates` PII（`phone/email/birth_date`）+ 解绑简历附件；保留申请统计骨架（`stage`/`applied_at`/`candidate_no` 哈希） |
+| 到期动作 | `purge_expired_candidates(ds, today, actor='system')`：删除/匿名化 `candidates` PII（`phone/email/birth_date`）+ 解绑简历附件；写 `anonymized_at`（幂等锚，v1.3）；保留申请统计骨架（`stage`/`applied_at`/`candidate_no` 哈希） |
 | 去重锚点 | purge **保留 `candidate_key_hash`**（`sha256(规范化手机号)`）与 `consent_scope`/`opt_out_at`，仅用于同人再投递去重与「不再联系」判定；不保留明文 PII（§2.3） |
 | 归属与附件 | 删除由 HR 管理员发起（`candidate:purge`，T6 补播），定时任务仅做到期提醒/执行；简历附件随 `retention_until` 解绑并物理删除；`change_events` 保留（审计） |
 
-### 9.3 已拍板决策（D-1～D-8）
+### 9.3 已拍板决策（D-1～D-8；v1.3 新增 D10–D18 见 §0.1）
 
 | # | 议题 | 拍板结论 | 理由 / 影响 |
 |---|---|---|---|
@@ -630,12 +686,210 @@ CRUD 四码由 `category_config` 派生，不手播；code 格式统一 `<bo>:<a
 | M-13 | §2.7 `ui_view_config` | 三态齐备性与「缺块静默」未约定，易漏 | 违反 | 7 BO 均给 `list` / `detail`（`candidate` 另给 `form`），父不跳菜单、子表跳过 |
 | M-14 | §2.7 `tenancy` / `aspects` / `deletion_policy` | 7 BO 未统一声明 | 违反 | 统一 `tenancy: tenant`、`aspects: [audit_aspect]`、`deletion_policy: {mode: restrict}` |
 
-### 11.3 待 PM 决策（3 条，均不阻塞 T1）
+### 11.3 原待决 3 条 —— v1.3 已全部拍板（结论见下，均不阻塞 T1）
 
-1. **`job_application.stage` 是否强制落 YAML `transitions`**：现保留 D1 偏离（服务 CAS + `read_only`）。若要求全量元数据化，需为 8 个阶段补 `from/to` 矩阵并改用 `apply_state(status_column='stage')`，工作量约 +1 天，且受控回退矩阵需重排。
-2. **`admission_check` 新增可选 `occupied_override`**：属平台共享服务改动（3 个检查点、`hire()` 现有调用面），默认 `None` 行为不变。替代方案是 Offer 侧直调 `headcount_check`（绕开 `CHECKPOINTS` 单入口，不建议）。
-3. **4 条审批决策码（`recruiting_requisition` / `offer` 的 `approve` / `reject`）由迁移手播还是随 `approval` 元数据自动派生**：现选手播以保证权限码可见、可授权；需确认与既有 `decision_actions` 派生规则不产生重复码。
+1. **~~`job_application.stage` 是否强制落 YAML `transitions`~~ → 不落，维持 D1 偏离。** 理由：① 8 阶段 + 受控回退矩阵（`HIRED` 不可回、`OFFER` 回 `INTERVIEW` 需原因码）+ 同事务下游校验（`offer.status`、`hire_employee_id`）无法用 `- action/from/to` 表达；② 全量落 transitions 会新增约 14 条 action（或 1 条通配码），权限粒度反而变粗；③ 单写点已钉死（`move_application_stage` + `ds.update` CAS），审计走 `change_events`。成本补偿：合法目标阶段由 `action_runtime(job_application.move_stage).input_schema` 的 `to_stage` 枚举暴露，前端看板不读硬编码常量。
+2. **~~`admission_check` 是否新增可选 `occupied_override`~~ → 做，且成本已下修。** 核实：`headcount_check()` **已支持** `occupied_override`（`headcount_check_service.py:300/312`），缺的只是 `admission_check()` 包装层的透传。故改动 = 包装层加参数 + 一行透传（默认 `None` 行为不变），风险从「共享服务改动」降为「一行透传 + 回归」；替代方案（Offer 侧直调 `headcount_check`）会破坏 `CHECKPOINTS` 单入口，不采纳。T7 增回归断言：`occupied_override` 生效且默认路径结果不变。
+3. **~~4 条审批决策码手播 vs 派生~~ → 手播（幂等）。** 核实：`get_decision_actions()` 只派生 **action id**（`<bo>.approve` / `<bo>.reject`），权限码来自 `action_runtime[].permission`，二者不同层，**不存在重复码**。手播理由：权限码必须可授权、可审计；若只派生不在 `permissions` 表落地，决策接口会 403。T5 断言 `get_decision_actions('offer')` / `('recruiting_requisition')` 的两个 `action_ref` 均在 `action_runtime` 且都带 `permission`、且该码在播种集合内。
+
+**v1.3 追加的一条修正**：`attachment_links.link_role` 的合法值来自 `meta/schemas/attachment_link.yaml` 的 UI options（纯字符串列、无 DB CHECK），原取值 `resume` / `offer_letter` 不在白名单 → 已在 YAML 增补这两个选项（additive，无迁移），T9 验证列表渲染。
 
 ### 11.4 复核结论
 
-未解决 P0 = **0**：26 处违反已就地修正（S 14 + M 12），4 项风险均已在正文钉死单写点或断言，3 项交 PM 且不影响 T1 开工；剩余唯一「非元数据化」的偏离是 `job_application` 阶段机，已给出守卫覆盖与不回退理由。
+未解决 P0 = **0**：26 处违反已就地修正（S 14 + M 12），4 项风险均已在正文钉死单写点或断言。v1.3 复核：D10–D18 均按「复用既有能力优先」取舍，**枚举 10 / 权限 21 未变**，新增仅字段（10 列）、参数（+1）、索引（+2）、服务方法（+6）、事件名（10 个）。剩余唯一「非元数据化」偏离 = `job_application` 阶段机，理由与补偿已固化（§11.3-1）；原 3 条待决已闭。
+
+## §12 落码细化（v1.3）
+
+### 12.0 开工前置体检（4 项，结论回填本节）
+
+| # | 检查 | 命令 / 方式 | 不通过时的处置 |
+|---|---|---|---|
+| 0-1 | 迁移号 v558 是否仍空闲 | `Get-ChildItem meta/migrations -Filter "v5*.py"` 取最大号 | 被占则顺延 v559，同步改 §0/§6.1/T2 |
+| 0-2 | 10 个枚举 type / 21 个权限码 / 4 个参数 code 无撞名 | `Grep` 于 `meta/migrations/` 与 `meta/config/control_parameters/` | 撞名则改名并回填 §4/§5.1 |
+| 0-3 | `attachment_link.yaml` 的 `link_role.ui.options` 已含 `resume` / `offer_letter` | `Read meta/schemas/attachment_link.yaml` | 缺失则先补选项（additive，无迁移），再写 BO YAML |
+| 0-4 | `change_events` 可被只读查询（报表与 D15 外部消费前提） | 查 `change_event.yaml` 的 `generic_api_mode` + 既有查询入口 | 不可读则报表退回服务内 SQL（仍禁 raw SQL 写） |
+
+### 12.1 字段增量（唯一权威表；`§2` 各表已同步）
+
+| 表 | 列 | 类型 | 空/默认 | 唯一写入方 | 说明 |
+|---|---|---|---|---|---|
+| `candidates` | `email_key_hash` | varchar(64) | NULL | `register_candidate` | `sha256(lower(trim(email)))`，仅查重；purge 后保留 |
+| `candidates` | `id_card_hash` | varchar(64) | NULL | `register_candidate` | `sha256(upper(strip(id_card_no)))`；**不落明文**；purge 后保留 |
+| `candidates` | `duplicate_of_candidate_id` | integer | NULL | `register_candidate` / 导入 | 只标可疑；无自引用外键约束（避免删人受阻），服务校验存在性 |
+| `candidates` | `anonymized_at` | datetime | NULL | `purge_expired_candidates` | 非空 = PII 已抹除；幂等锚（重复执行不再改写） |
+| `job_applications` | `attempt_no` | integer | NOT NULL DEFAULT 1 | `create_application` | 再投递递增；参与唯一键 |
+| `job_applications` | `batch_code` | varchar(40) | NULL | `create_application` / 导入 | 批次维度；建后不可改（避免统计口径漂移） |
+| `interviews` | `location` | varchar(200) | NULL | `schedule_interview` / `reschedule_interview` | 纯文本地点/会议号 |
+| `interviews` | `cancel_reason_code` | varchar(30) | NULL | `close_interview` | CHECK 5 值；`CANCELLED` 必填 |
+| `interviews` | `reschedule_count` | integer | NOT NULL DEFAULT 0 | `reschedule_interview` | 改期次数 |
+| `offers` | `template_code` | varchar(40) | NULL | `issue_offer` | 模板标识，模板本体在附件/文件库 |
+
+> 未新增：`signature_status`、`headcount_filled`、`active_flag`、`stage_history`、`interview_slot`、`offer_template`、`retention_rule`（D10～D18）。
+
+### 12.2 索引增量（YAML `indexes:` 为唯一来源，迁移只镜像）
+
+| 索引 | 列 | 唯一 | 用途 |
+|---|---|---|---|
+| `ux_job_application_attempt` | `[candidate_id, requisition_id, attempt_no]` | 是 | 再投递序号唯一（A-28） |
+| `idx_job_application_batch` | `[batch_code]` | 否 | 批次报表 / 批量操作 |
+
+### 12.3 新增错误码（2 个，其余沿用 §8 既有码）
+
+| code | HTTP | 触发 |
+|---|---|---|
+| `RECRUITING_INTERVIEW_RESCHEDULE_INVALID` | 409 | 对 `COMPLETED` / `CANCELLED` 面试改期，或新时段仍冲突 |
+| `RECRUITING_INTERVIEW_CANCEL_REASON_REQUIRED` | 422 | `close_interview` 缺 `cancel_reason_code` 或值不在 CHECK 列表 |
+
+### 12.4 元数据 YAML 片段（增量）
+
+```yaml
+# candidate.yaml（追加字段）
+- id: email_key_hash
+  db_column: email_key_hash
+  type: string
+  length: 64
+  label: 邮箱指纹
+  ui: {widget: text, hidden: true}
+- id: duplicate_of_candidate_id
+  db_column: duplicate_of_candidate_id
+  type: integer
+  label: 疑似重复候选人
+  ui: {widget: number}
+- id: anonymized_at
+  db_column: anonymized_at
+  type: datetime
+  label: 匿名化时间
+  read_only: true
+
+# job_application.yaml（追加字段 + 索引）
+- id: attempt_no
+  db_column: attempt_no
+  type: integer
+  label: 再投递序号
+  default: 1
+- id: batch_code
+  db_column: batch_code
+  type: string
+  length: 40
+  label: 批次号
+indexes:
+  - {name: ux_job_application_attempt, columns: [candidate_id, requisition_id, attempt_no], unique: true}
+  - {name: idx_job_application_batch, columns: [batch_code]}
+
+# interview.yaml（action_runtime 追加一条，复用既有权限码）
+- action_ref: interview.reschedule
+  permission: interview:schedule
+  idempotent: false
+  input_schema:
+    type: object
+    required: [scheduled_start, scheduled_end]
+    properties:
+      scheduled_start: {type: string, format: date-time}
+      scheduled_end: {type: string, format: date-time}
+      reason: {type: string}
+```
+
+> `job_application.move_stage` 的 `input_schema` 增可选 `application_ids: array<integer>`（批量）与 `batch_code` 无关；`to_stage` 枚举即前端看板合法目标阶段来源（§11.3-1 补偿）。
+
+### 12.5 迁移 v558 增量步骤（在 §6.1 八步内并入，不新增步骤）
+
+1. 步骤 2 建表 DDL 直接含 §12.1 十列（v558 未落地，**无 ALTER**）。
+2. 步骤 5 参数由 3 增为 4（`hcm_recruiting_stage_sla_days`）。
+3. 步骤 7 索引由 10 增为 12（§12.2）。
+4. 枚举 10 / 权限 21 / 序列 4 **不变**。
+5. 播种一律 `ON CONFLICT DO NOTHING` 幂等；`ALLOW_RAW_SQL` 仅用于迁移镜像。
+6. `meta/schemas/generated_schema.sql` 由 `sync_schema --generate` 重生成后，迁移逐字镜像（S-13）。
+
+### 12.6 测试清单（`python d:\filework\test.py --file <path>`）
+
+| 文件 | 新增/变更用例 | 对应验收 |
+|---|---|---|
+| `meta/tests/service/recruiting/test_recruiting_schema_contracts.py` | 10 新列存在、2 新索引、`link_role` 选项含 `resume`/`offer_letter` | T9 |
+| `meta/tests/migrations/test_v558_hcm_recruiting.py` | 索引 12、参数 4、种子幂等、DDL 逐字一致 | A-16 |
+| `meta/tests/service/recruiting/test_candidate_service.py` | 邮箱/证件 hash 命中标记、`anonymized_at` 幂等 | A-29 |
+| `meta/tests/service/recruiting/test_job_application_service.py` | `attempt_no` 再投递、批量部分失败 | A-28 / A-30 |
+| `meta/tests/service/recruiting/test_interview_service.py` | 改期 `round_no` 不变、取消原因必填 | A-26 / A-27 |
+| `meta/tests/service/recruiting/test_recruiting_reports.py` | aging / funnel / TTH-TTF 口径、`scan_stage_sla` 幂等 | A-31 |
+| `meta/tests/service/recruiting/test_recruiting_events.py` | 10 事件名与载荷键集 | T13 |
+
+### 12.7 事件口径（冻结，D15）
+
+| 事件名（`change_events.event_type`） | object_type | payload 键（最小集） |
+|---|---|---|
+| `application_created` | `job_application` | `candidate_id`, `requisition_id`, `attempt_no` |
+| `stage_changed` | `job_application` | `stage`(old/new), `reason_code` |
+| `interview_scheduled` | `interview` | `round_no`, `scheduled_start` |
+| `interview_rescheduled` | `interview` | `scheduled_start`(old/new), `reschedule_count` |
+| `interview_cancelled` | `interview` | `cancel_reason_code` |
+| `offer_issued` | `offer` | `revision_no`, `expires_on` |
+| `offer_accepted` | `offer` | `hire_employee_id` |
+| `offer_declined` | `offer` | `decline_reason_code` |
+| `candidate_anonymized` | `candidate` | `candidate_no`（哈希后） |
+| `stage_sla_breached` | `job_application` | `stage`, `days_in_stage` |
+
+> 全部经 `ChangeEventEmitter(...).emit(...)` 写入（fail-open，action handler 路径不自动写）；B2 不建订阅表、不做重试与签名。
+
+### 12.8 报表口径（写死，不允许实施期解释）
+
+| 指标 | 公式 | 数据源 |
+|---|---|---|
+| `days_in_stage` | `as_of_date − stage_entered_at` | `job_applications` |
+| `over_sla` | `days_in_stage > hcm_recruiting_stage_sla_days`（默认 7） | 同上 + 参数 |
+| 漏斗计数 | 按 `change_events(event_type='stage_changed')` 首达去重 | `change_events` |
+| `tth_days` | `offers.issued_at − job_applications.applied_at` | 两表 join |
+| `ttf_days` | `job_applications(HIRED 首次进入时间) − requisitions.created_at` | `change_events` + `recruiting_requisitions` |
+
+### 12.9 D17 替代路径（headcount 变更 SOP，写进实施手册）
+
+```text
+需求需增/减编制 → 对原需求 close（reason_code=HEADCOUNT_CHANGED）
+                → 新建需求（引用同 position_id，headcount_planned = 新值）
+                → 走 §5.1 审批
+旧需求不可复用、不可"复活"，其已签发 Offer 仍按旧编制口径在途计数。
+```
+
+## §13 任务分解（文件级）
+
+### 13.1 改动清单
+
+| # | 文件 | 动作 | 里程碑 |
+|---|---|---|---|
+| 1 | `meta/schemas/attachment_link.yaml` | 增 2 个 `link_role` 选项 | T9 |
+| 2 | `meta/schemas/{candidate,job_application,interview,offer}.yaml` | 增 §12.1 十列 + 2 索引 + `interview.reschedule` action | T9 |
+| 3 | `meta/schemas/{recruiting_requisition,interview_participants,offer_revisions}.yaml` | 仅核对契约（无新列） | T9 |
+| 4 | `meta/config/bo_seed_requirements.yaml` | 7 BO 登记（参数增 1） | T9 |
+| 5 | `meta/schemas/generated_schema.sql` | `sync_schema --generate` 重生成 | T10 |
+| 6 | `meta/migrations/v558__hcm_recruiting_b2.py` | 建表含新列、参数 4、索引 12 | T10 |
+| 7 | `meta/services/recruiting_service.py` | 候选/申请/面试/报表六段 | T11·T12 |
+| 8 | `meta/services/offer_service.py` | `template_code` 入 `issue_offer`、`revise_offer` 快照增键 | T5 |
+| 9 | `meta/services/headcount_check_service.py` | `admission_check` 透传 `occupied_override`（默认 `None`） | T7 |
+| 10 | `meta/tests/service/recruiting/test_*.py` | §12.6 七个文件 | T9–T13 |
+| 11 | `meta/tests/migrations/test_v558_hcm_recruiting.py` | 计数与幂等断言 | T10 |
+| 12 | `tests/e2e/`（若走 E2E） | 需求→Offer→入职 1 条主链 | T7 |
+| 13 | `docs/specs/roadmap-hcm-2026-12-10.md` | §5 B2 行补 D10–D18 摘要；§8 Q4 渠道直连结论 | 收尾 |
+| 14 | `docs/specs/INDEX.md` | 登记本规格 v1.3 + 三份研究稿 | 收尾 |
+
+### 13.2 依赖与并行
+
+```text
+T0（12.0 四项体检）
+ └─ T9 字段/元数据 ── T10 迁移 ── T11 服务增量 ── T12 报表/SLA ── T13 事件
+     └─ T1/T2（若与 T9 同批提交，则 T9 断言并入 T1/T2 用例）
+T3/T4/T5/T7 既有里程碑不受阻塞；T11 依赖 T4（interview 段）与 T3（申请段）落地。
+```
+
+### 13.3 完成判定（DoD）
+
+- 契约：`test_recruiting_schema_contracts` 断言 10 列 / 12 索引 / 4 参数全绿。
+- 迁移：v558 连跑两次无重复行，`generated_schema` 与 DDL 逐字一致。
+- 服务：`test.py --file` 七个文件全绿；`test_service_style_guard`（raw SQL 0）与 `test_status_write_boundary` 不放宽。
+- 报表：A-31 三条口径 + 扫描幂等通过。
+- 事件：10 个事件名与载荷键集断言通过；无新增投递表。
+- 收尾：roadmap §5/§8 与 `INDEX.md` 回填，提交后 `git log --oneline -1` 验 hash。
+
+### 13.4 提交拆分（建议 4 个 commit，均带 pathspec）
+
+1. 元数据：`meta/schemas/*` + `attachment_link.yaml` + `bo_seed_requirements.yaml`。
+2. 迁移：`v558` + `generated_schema.sql` + 迁移测试。
+3. 服务与测试：`recruiting_service.py` / `offer_service.py` / `headcount_check_service.py` + 七个测试文件。
+4. 文档：本规格 + roadmap + `INDEX.md` + 三份研究稿登记。

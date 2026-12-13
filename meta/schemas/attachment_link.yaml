@@ -78,7 +78,7 @@ fields:
     db_column: link_role
     required: true
     default: supporting
-    ui: {widget: select, title: 链接角色, width: 110, options: [{value: primary, label: 主凭证}, {value: supporting, label: 辅助材料}, {value: signed, label: 已签署}, {value: invoice_image, label: 发票影像}, {value: contract, label: 合同文件}, {value: other, label: 其他}]}
+    ui: {widget: select, title: 链接角色, width: 110, options: [{value: primary, label: 主凭证}, {value: supporting, label: 辅助材料}, {value: signed, label: 已签署}, {value: invoice_image, label: 发票影像}, {value: contract, label: 合同文件}, {value: resume, label: 简历}, {value: offer_letter, label: Offer Letter}, {value: other, label: 其他}]}
   - id: seq
     name: 顺序
     type: integer
