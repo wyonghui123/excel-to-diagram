@@ -996,3 +996,16 @@ ui_view_config:
 | 验证 | `vitest MetaForm.conditions.spec.js` 5 passed、`MetaForm.dual_mode.spec.js` 7 passed、`MetaListPage/__tests__` 86 passed、`metaResourceService.*.spec.js` 27 passed；`test_ui_meta_unit_all.py` 18 passed / 2 failed（同 pre-existing） | — |
 
 **B1 已知偏差（如实登记）**：详情侧条件**尚未接线**。真实渲染链路为 `DetailPage.vue → DetailPageContent.vue → ObjectPage → FieldGroupSection.vue`（`DetailSection.vue` 仅有导出、无生产引用），渲染单元是 `section.fieldGroups`，本轮未动；`field_states` 目前只是随 payload 下发的可选键，待详情渲染侧批量接入。另：字段级条件试点对象仍按 13.10.2「明确不做」执行——`type_definition` 生效、`sales_order_line` 5 个字段待销售定价域确认。
+
+#### 13.10.5 实施记录：B3 命名视图（2026-12-13，纯新增模块，未接线）
+
+| 项 | 内容 |
+|---|---|
+| 落点 | `src/components/business/MetaListPage/useListViewPresets.js`（新建） |
+| 存储键 | `meta-ui:list-views:<objectType>`（与偏好的 `meta-ui:list:<objectType>:<schemaVersion>` 分离：偏好 = 当前状态，视图 = 可命名快照） |
+| 快照内容 | 列可见集（`hidden`）+ 列序（`columnOrder`）+ 列宽（`width`）+ 分页（`pageSize`）+ 筛选（`filters`）+ 排序（`sort: {prop, order}`），前五项**复用** `useListPreferences#normalizePreferences` 清洗规则，排序仅本模块归一 |
+| 版本 | 存储体 `{ version: 1, views: {name: preset} }`；版本不匹配 / 非法 JSON / 形态非法 ⇒ 整份丢弃并回退空预设（预设可再生，不做迁移） |
+| API | `createViewPresetStore({objectType, storage}) → {list,get,save,remove}`；`useListViewPresets` 提供响应式 `names` 与 `save/remove` |
+| 零回归 | 无任何页面/组件引用该模块（`grep` 确认仅自身 + spec）；纯 localStorage、不进 URL、不改 schema |
+| 验证 | `vitest viewPresets.spec.js` 9 passed（键格式 / 排序归一 / 快照清洗 / 往返 / 排序列表 / 删除 / 版本不匹配 / 非法 JSON / 空 objectType / 响应式包装） |
+| 后续接入 | 页面接入时：应用快照 → `listPreferences.patch({columnOrder,hidden,width,pageSize,filters})`，排序走现有排序状态；**不要**另建第二套列设置通道 |
