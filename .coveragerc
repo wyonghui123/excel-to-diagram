@@ -1,0 +1,41 @@
+# -*- coding: utf-8 -*-
+# [v5.46 T6] 真实行覆盖采集配置（不改变唯一测试入口 test.py）
+#
+# 用法（全量分段跑，产物落在 test_temp/，不入库）：
+#   $env:COVERAGE_PROCESS_START = "d:\filework\excel-to-diagram\.coveragerc"
+#   $env:PYTHONPATH = "d:\filework\excel-to-diagram\scripts\coverage_bootstrap"  # sitecustomize
+#   python d:\filework\test.py --all --chunks 8
+#   python -m coverage combine        # 合并 xdist worker / 分段进程的 .coverage.*
+#   python -m coverage json -o test_temp/coverage.json
+#
+# 注意：pytest-xdist 的 worker 是独立进程，普通 `coverage run -m pytest` 只能覆盖主进程，
+# 所以必须用 COVERAGE_PROCESS_START + sitecustomize（coverage.process_startup()）。
+
+[run]
+parallel = True
+relative_files = True
+data_file = test_temp/.coverage
+source =
+    meta
+omit =
+    meta/tests/*
+    meta/api/API_TEMPLATE.py
+    */__pycache__/*
+    */.venv/*
+    */site-packages/*
+
+[report]
+skip_empty = True
+omit =
+    meta/tests/*
+    meta/api/API_TEMPLATE.py
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError
+    if TYPE_CHECKING:
+    \.\.\.
+precision = 1
+
+[json]
+pretty_print = True

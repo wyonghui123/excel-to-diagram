@@ -902,6 +902,12 @@ python d:\filework\test.py --file meta/tests/test_bo_transaction_lock.py
 
 - 方式：不违反 L1 —— 用 `COVERAGE_PROCESS_START` + `sitecustomize.py`（`coverage.process_startup()`），仍由 `python d:\filework\test.py --all` 驱动；跑完 `coverage combine` → `coverage json`，产出「应用模块行覆盖 < 60%」排序。
 - 验收：生成覆盖率 JSON 与缺口 TOP50，与 11.1 静态口径对照（静态「无入口」但行覆盖高的 mixin 应降级为「有执行、缺隔离」）。
+- 落地实现（2026-12-13）：
+  - 新增 `.coveragerc`：`parallel=True`（xdist worker 各自写 `.coverage.<host>.<pid>.<rand>`）、`relative_files=True`、`data_file=test_temp/.coverage`、`source=meta`；`[run]`/`[report]` 双处 `omit` 排除 `meta/tests/*` 与 **`meta/api/API_TEMPLATE.py`**（Jinja 占位模板，非法 Python，不排除会让 `coverage json` 直接失败）。
+  - 新增 `scripts/coverage_bootstrap/sitecustomize.py`：仅当 `COVERAGE_PROCESS_START` 存在时 `coverage.process_startup()`，其余 no-op；放在子目录而非仓库根，避免污染日常进程（仓库根 `sitecustomize` 会被任何 cwd 在根的 python 进程自动导入）。
+  - 启动方式（PowerShell，环境变量经 `test.py` 的 `env = os.environ.copy()` 传给每个 worker）：
+    `$env:COVERAGE_PROCESS_START="...\.coveragerc"; $env:PYTHONPATH="...\scripts\coverage_bootstrap"; python d:\filework\test.py --all --chunks 8 --no-perf-gate`（`--no-perf-gate`：覆盖率本身让耗时翻倍，此轮不参与耗时门禁，避免污染画像）。
+  - 冒烟验证（单文件 `test_migration_idempotency_matrix.py`）：3 passed；`test_temp/` 下出现 3 个 `.coverage.*`；`coverage combine` + `coverage json` 成功，测得 **1304 个应用文件 / 209,411 行语句 / 21,541 行被执行（10.3%）**——仅一个文件就已因 conftest 导入链路带上 10% 的「导入级覆盖」，印证 §11.1「静态无入口 ≠ 未执行」。全量分段运行已启动，结果回填 §11.1。
 
 ### 11.8 执行顺序与门禁
 
