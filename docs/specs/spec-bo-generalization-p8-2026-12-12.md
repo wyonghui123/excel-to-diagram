@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 方案登记（2026-12-13，未执行）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -298,3 +298,94 @@ def atomic(data_source): ...
 ### P9-3 评估结论（2026-12-13，未执行）
 
 实测 `confirmation_token_service.py` 165 行（纯 sqlite3 + `core.db_path`，无域依赖），但下沉需联动 4 处守卫基线：`meta/config/platform_baseline.json`（`raw_sql|confirmation_token_service|consume/issue/release` + `raw_write|...|_now`）、`meta/tests/service/tenant/tenant_raw_sql_files.json`（按 `meta/services/confirmation_token_service.py` 路径记键）、`layering_baseline.json:2194` 的 `^confirmation_token_service$` 归层登记、`test_service_style_guard.py:144` 的 basename 白名单。收益仅 -2 行，成本为守卫基线迁移 + 快照重签 → **不执行**，保留原位（`action_kernel` 继续延迟 import）。
+
+## 9. P10 登记：领域层通用化 / 下沉 / 单一事实源审视（2026-12-13）
+
+> 本节只登记方案，未执行。口径沿用 P5–P9 硬约束（数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域；测试唯一入口 `python d:\filework\test.py`；自有文件显式路径 commit）。
+> 扫描口径：`meta/services` 635 文件 / 203,843 行、`meta/core` 492 文件，按 `^\s*(?:async\s+)?def\s+(\w+)` / 大写常量赋值 / `from meta.core.X import` 三类正则统计跨文件重复（脚本不入库，属一次性取证）。
+
+### 9.1 判据：什么才算「应通用化」
+
+四条同时成立才进候选，缺一条即排除：
+
+1. **零业务语义**：函数体不含域规则、状态名、错误码文案；只做结构调整（取数 / 合并 / 构造 / 委派）。
+2. **已存在真源或可声明化**：`meta/core` 已有同名能力，或 `meta/schemas/*.yaml` / `meta/config/*.yaml` 可声明；不允许为「统一」新造第二套语义。
+3. **行为逐位等价**：迁移后同一输入的返回值、抛错类型、文案、字段名不变；差异必须显式登记为「保留」。
+4. **下沉不破坏分层**：`meta/core` 新增模块只能依赖 L0；需要域语义的（错误码、审批规则、库存过账）一律留在 L1 以上，不进 core。
+
+反向判据（已用过的排除线）：净收益 ≤2 行/处、需拼接业务 SQL 片段、需吞异常改变 fail-open 语义、需同步 ≥3 处守卫基线而指标收益仅为个位数行 —— 一律不做（P8-B3/B4、P9-3 先例）。
+
+### 9.2 通用化候选：现状实测（9 类）
+
+**A. 已存在内核但采纳率极低**（内核已登记于 `meta/services/INDEX.md:43-53` 或 `meta/core`）
+
+| 内核 | 采纳文件数 | 仍在自写的重复定义 | 结论 |
+|---|---|---|---|
+| `core/coercion.py` | 157 | `_num` 23 / `_to_int` 19 / `_as_date` 19 / `_dec` 16 / `_text` 13 / `_parse_dt` 11 / `_to_decimal` 10 / `_truthy` 10 / `_date_text` 10 | 高采纳但**残留同构包装**；只做「包装体改一行委托」，不改调用点 |
+| `core/repository_support.py` | 11 | `_load_header` 10 / `_require_*` 20（header 8 / line 7 / order 5） | 低采纳；**不新增** `load_header`（B3 已判：SELECT 列 / 租户谓词 / 缺失行为三不同） |
+| `core/line_sequence.py:28 next_line_no` | 5 | `_next_line_no` 6 / `_allocate_no` 5 | 偏中；先审计差异再统一 |
+| `core/line_items.py`（`LineItems`） | 19 | `_load_line` 13 / `_load_order` 18 | 中；`_load_order` 多为整单+行联查，语义不同，保留 |
+| `core/rounding.py` / `core/amount_kernel.py` | 2 | `quantize` / `ROUND_HALF_UP` 共 92 处 / 16 文件 | 只出差异清单，不改（金额口径需产品确认） |
+| `core/interceptors/service_guard_interceptor.py:10` | 14 子类 | 47 个 `*_interceptor.py`，其余 33 个直接继承 `Interceptor` | 不强制换基类（见 9.4「不做」） |
+| `core/change_event_emitter.py` | 6 | `_emit` 10 | 中；事件键名各域不同，先审计 |
+| `core/org_scope.py:149 has_org_function` | 13 | `_org_has_function` 已是薄包装 | 保持现状 |
+| `core/schema_introspector.py` / `error_mapping` / `unit_of_work` / `guard_registry` / `org_scope_validator` | 0 | — | 零采纳内核：**冻结**，不推广（无采用者即无收益，推广成本不可估） |
+
+**B. 缺小内核（重复度高、形态高度一致，可直接下沉）**
+
+| 候选 | 重复 | 形态 | 落点 |
+|---|---|---|---|
+| 校验错误构造 `_raise_validation(error)` | **8 文件** | 逐字相同（`details=[{field_name, rule, message, i18n_key, params}]`），仅 `http_status` 与 `getattr` 兜底不同 | `meta/core/exceptions.py` 新增 `validation_details(error, http_status=400)`（不新建模块） |
+| `_sync_params(context, data, old_data, fields)` | **4 文件** | 静态方法，把派生字段回填 `context.params` | `core/action_context.py` 的 `ActionContext` 方法 |
+| `_effective_data(context)` 变体 V2/V3 | 4 文件 | V1/V4 已由 B2 收口到 `Interceptor.effective_row` | 仅 V2/V3 保留并登记（语义不同） |
+| 行号分配适配 | 6 + 5 | 本地 `MAX(seq)+step` | `core/line_sequence.next_line_no`（已存在） |
+| 审批提交 `_create_approval_task` / `_resolve_submit_approval` | 5 + 5 | 提交→建任务→回写状态，规则码各域不同 | **L1 平台层 mixin**（不进 core） |
+
+**C. 明确不通用化**（业务判断，形态一致但不可合并）
+
+库存过账 `_post_*` 22 处 / 11 文件（`inventory_posting_service` 仅 5 文件引用）、反冲 helper 18 处 / 10 文件、金额公式、`STATUS_*` 常量（≈29 文件）、域守卫规则本体。这些的「重复」是域隔离的正常代价，强行合并会把 L3/L4 语义拖进 L0。
+
+### 9.3 单一事实源（SSOT）与元数据模型驱动审视
+
+从「同一条事实被写了 N 份」的角度重看 9.2，结论与「消除重复代码」不同：**有些重复不能删，只能改读元数据**。逐类定级：
+
+| # | 被重复的事实 | 现存第二真源（实测） | 已是真源的位置 | 处置 | 批次 |
+|---|---|---|---|---|---|
+| S1 | **实体名 → 表名** | `TABLE` 常量 27 文件、`LINE_TABLE` 21、`HEADER_TABLE` 12 | `meta/schemas/*.yaml`（DDL 由 `schema_generator` 推导）+ `core/metadata_resolver.MetadataResolver.table_name:252`（YAML 未声明时回退） | **改读元数据**：常量降级为「本域别名」，仅允许在模块顶部由 `MetadataResolver` 解析一次；禁止在 SQL 字面量里再写表名。先做只读探针（比对常量值 vs YAML 解析值，输出差异清单），差异为零再动代码 | P10-4 |
+| S2 | **状态清单 / 状态字段** | `STATUS_*` 常量 ≈29 文件；`state_field_matrix.yaml`（**只读派生**，`generated_by: meta/tools/gen_state_field_matrix.py`，覆盖 40 对象 / 24 已覆盖） | 判定源是 `state_field_policies` + `FieldPolicyEngine`；状态投影写入口是 `meta/services/status_reducers.py`（L0）；矩阵仅用于覆盖度 diff 与前端版本失效 | **不得改读矩阵**（矩阵自称非判定源）。处置：① 状态值由 `FieldPolicyEngine` 查询，常量化仅保留展示用；② 未覆盖 16 对象（含 `sales_order` / `work_order` / `vendor_invoice` / `purchase_contract`）先补 `state_field_policies` 声明，再谈删常量 | P10-6（先补声明） |
+| S3 | **行号 / 单号** | `_next_line_no` 6 处、`_allocate_no` 5 处 | `core/line_sequence.next_line_no:28` + `meta/schemas` 的 `document.line_sequence` 声明（步长/字段） | **推广采纳**：行号一律走 `next_line_no`（声明驱动步长）；单号分两类——有 `document_profiles` 声明的走声明，纯域内编码保留但收敛到单点函数 | P10-3 |
+| S4 | **审批链 / 提交规则** | `_create_approval_task` 5、`_resolve_submit_approval` 5、拦截器内硬编码 `resolve_submit` | `meta/config/document_profiles/*.yaml`（`vendor_invoice.yaml` 自述「本文件是抽取能力唯一真源」）+ services 侧 document/approval gate | **推广采纳**：新建单据的审批入口统一经 gate；已有硬编码分支保留（规则码/文案逐位不变），只把「建任务 + 回写」的机械部分抽 mixin | P10-5 |
+| S5 | **抽取 / 导出配置** | 无（`document_profiles` 已是唯一真源，`constants.py` 只保留平台级枚举且 profile 值必须 ⊆ 枚举） | `meta/config/document_profiles/*.yaml`、`meta/config/signature_profiles/*.yaml`、`meta/messages/message_catalog.yaml` | **已合规，不动**。仅补一条守卫说明：新增 profile 不得在代码里再写默认值 | — |
+
+**元数据驱动统一口径**（写入执行期摘要，避免 P10-4 变成「删常量」）：
+
+1. 表名 / 行号 / 审批 / 抽取 = **能改读元数据的，优先改读**（S1、S3、S4）。
+2. 状态 = **判定源在策略引擎，矩阵只是派生视图**（S2）；任何「改读 matrix」的方案都是错的。
+3. 文案 / 消息 = `message_catalog.yaml`；规则码 / 错误码 = 域内常量，**不下沉、不统一**（硬约束优先）。
+4. 判据：同一事实若在 YAML 有声明，代码侧只能「读取 + 回退」，不能再「定义 + 兜底默认值」。
+
+### 9.4 下沉分级
+
+- **Tier 1（确定下沉 `meta/core`，零域语义）**：`validation_details(error, http_status=400)`；`ActionContext.sync_params/effective_data`；行号 `next_line_no` 推广；`repository_support` / `coercion` 的**包装体一行委托**（不新增 API）。
+- **Tier 2（留在 L1 平台层，不下沉 core）**：审批提交 mixin（携带域规则码）；事件 / 审计统一口（`_emit` 10 / `_audit` 7，键名各域不同）；行 / 头加载 mixin（`_load_order` 18 语义不同）。
+- **不下沉（保持现状并登记）**：库存过账 / 反冲、金额公式、`STATUS_*` 常量本体、`_get_ds`（DI 缝，13 处属正常注入）、`_org_has_function`（已是薄包装）、`_rows`（23 处都是一行 `ds.query` 包装，B4 已证净收益为 0）。
+
+### 9.5 P10 批次（按风险从低到高，逐批独立提交）
+
+| 批次 | 内容 | 改动规模（实测） | 出口条件 |
+|---|---|---|---|
+| **P10-1** | `validation_details` 下沉 + 8 个守卫 `_raise_validation` 改委托 | 8 文件，每处 -10 行 | 8 个守卫相关测试文件全绿；`ValidationFailedError.details` 结构逐位不变 |
+| **P10-2** | `ActionContext.sync_params/effective_data` + 4 文件 `_sync_params` 委托 | 4 文件 + 1 类 | 派生字段回填行为不变（比对 `context.params` 键集合）；V2/V3 显式登记 |
+| **P10-3** | 行号统一（`_next_line_no` 6 / `_allocate_no` 5 先出差异清单，再分批改委托） | 11 处 | 单号/行号生成序列不变（同输入同输出快照） |
+| **P10-4** | 表名 SSOT 探针 → 差异清零后常量改 `MetadataResolver` 解析 | 60 个常量（27+21+12） | 探针差异 = 0；`test_layering_contract` 不新增边；基线上限维持 **54** |
+| **P10-5** | 审批提交 mixin（L1 平台层，先只覆盖 5 处同构 `_create_approval_task`） | 5 文件 | 审批任务字段与规则码逐位不变；`layering_baseline.domains` 归入平台桶 |
+| **P10-6** | 金额 / 舍入 92 处差异清单（只出报告，不改代码）+ 16 个未覆盖对象补 `state_field_policies` 声明 | 只读 | 清单经确认后再决定是否立 P11 |
+
+**验收统一口径**：① `python -m compileall meta/services meta/core` 通过；② 受影响测试用 `python d:\filework\test.py --file <path>` 一次跑完，`--all` 后必须再跑 `--failed`；③ 背景红清单不归因本批 —— 3 条 `L3↔L4` fulfillment 边、`view_meta` 3 条未归层/未归类/无域归属、`rls/tests/test_ai_agent_role.py::test_x_agent_id_header_does_not_grant_ai_agent`；④ `core_services_import_lines` 只降不升（当前 54）。
+
+### 9.6 非目标
+
+- 不批量替换转换类本地 helper（`_num` / `_to_int` / `_as_date` 等 150+ 处）：调用点零改动、仅包装体改委托，出现第二个采用者再扩面。
+- 不把所有 `*_interceptor.py` 换成 `ServiceGuardInterceptor` 基类：33 个直接继承 `Interceptor` 的类里多数无 YAML 守卫声明，换基类等于改判定路径。
+- 不统一 `STATUS_*` 常量、不合并库存过账 / 反冲、不迁移查询内核（P9 已判）。
+- 不为「减少重复」而放宽任何守卫基线（`layering_baseline.json` / `platform_baseline.json` / `code_size_baseline.json` 只降不升）。
