@@ -1178,6 +1178,7 @@ action_runtime:
     description: "登记承运商回执（运单号 / 承运商 / 预计到达）"
     reason: "回执是发运后事实，单据列只读且 carrier_external_code 属承运商主数据；只写 change_events 供编排进度派生 advice_received_at"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
     object_type: shipment

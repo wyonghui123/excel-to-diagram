@@ -1379,6 +1379,7 @@ action_runtime:
     handler: meta.services.service_invoice_actions:invoice_service_handler
     description: "服务工单终算快照 → 服务发票草稿（重复开票与金额对账由服务层守卫）"
     permission: work_order:invoice_service
+    governance: audit
     idempotent: false
     input_schema:
       type: object
@@ -1401,6 +1402,7 @@ action_runtime:
     handler: meta.services.work_order_fulfillment_actions:create_completion_receipt_handler
     description: "生产工单 → 完工收货草稿（只建草稿，不自动过账；缺省按成品+计划数量派生单行）"
     permission: work_order:create_completion_receipt
+    governance: audit
     idempotent: false
     input_schema:
       type: object

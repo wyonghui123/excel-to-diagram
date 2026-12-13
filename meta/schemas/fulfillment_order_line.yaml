@@ -1352,6 +1352,7 @@ action_runtime:
     description: "履约-拣货（交货单 release → staged）"
     reason: "拣货需按交货行 item/location 生成发运行并推进 shipments 状态机，非单列写入"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1360,6 +1361,7 @@ action_runtime:
     description: "履约-发货确认（staged → shipped）"
     reason: "发货要校验 staged 并联动扣减发货库存，须走 ShipmentService 守卫"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1368,6 +1370,7 @@ action_runtime:
     description: "履约-签收（shipped → delivered）"
     reason: "签收联动交付完成节点与回签时间，需 service 侧幂等判定"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1376,6 +1379,7 @@ action_runtime:
     description: "履约-红冲（shipped / delivered → reversed）"
     reason: "红冲须先校验发运/签收痕迹并回滚库存，通用执行器无此守卫"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1384,6 +1388,7 @@ action_runtime:
     description: "履约-生产工单（需求追溯 + 组件展开）"
     reason: "生产完工需按需求追溯展开 BOM 组件，非工单单列更新"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1392,6 +1397,7 @@ action_runtime:
     description: "履约-服务派工（建服务工单）"
     reason: "派工需创建服务工单并回填关联，跨表写入"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1400,6 +1406,7 @@ action_runtime:
     description: "履约-上门安装（服务工单 channel=install）"
     reason: "安装工单 channel 固定为 install 且需按来源去重，非通用创建"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1408,6 +1415,7 @@ action_runtime:
     description: "履约-服务确认（resolve 工单）"
     reason: "决策回执须返回 new_status 并走工单状态机，非单列更新"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true
 
@@ -1416,5 +1424,6 @@ action_runtime:
     description: "履约-工单关闭（resolve + service_status）"
     reason: "关闭须同时 resolve 工单并写 service_status，跨字段联动"
     category: fulfillment
+    governance: audit
     requires_auth: false
     idempotent: true

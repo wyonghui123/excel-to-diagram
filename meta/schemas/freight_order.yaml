@@ -191,6 +191,7 @@ action_runtime:
     handler: meta.services.freight_order_actions:create_from_delivery_handler
     description: "按发运估算（计费重量 × 趟次、估算运费）生成 draft 计费行"
     permission: freight_order:create_from_delivery
+    governance: audit
     idempotent: false
     input_schema:
       type: object
@@ -206,6 +207,7 @@ action_runtime:
     handler: meta.services.freight_order_actions:rate_handler
     description: "按行 qty × unit_price 冻结金额与费率快照（之后不可改金额）"
     permission: freight_order:rate
+    governance: audit
     idempotent: false
     input_schema:
       type: object
@@ -216,6 +218,7 @@ action_runtime:
     handler: meta.services.freight_order_actions:match_invoice_handler
     description: "发票行按 match_key 反查计费行，只写引用不回写金额"
     permission: freight_order:match_invoice
+    governance: audit
     idempotent: true
     input_schema:
       type: object
@@ -227,6 +230,7 @@ action_runtime:
     handler: meta.services.freight_order_actions:invoice_handler
     description: "rated → invoiced，要求全部计费行已匹配发票"
     permission: freight_order:invoice
+    governance: audit
     idempotent: true
     input_schema:
       type: object
@@ -237,6 +241,7 @@ action_runtime:
     handler: meta.services.freight_order_actions:close_handler
     description: "invoiced → closed，要求全部计费行已匹配发票"
     permission: freight_order:close
+    governance: audit
     idempotent: true
     input_schema:
       type: object
