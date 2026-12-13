@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -36,11 +37,20 @@ from meta.core.task_state_machine import (
 )
 from meta.core.coercion import as_datetime, as_json, now_iso
 
-# 本轮开启 / 关闸的策略（§13 R5：先上 direct/claim，其余按数据成熟度逐级开）
-ENABLED_POLICIES = ("direct", "claim")
+logger = logging.getLogger(__name__)
+
+#: 策略行为声明（唯一真源，D28）：差异只写这里，扫描器 / 服务不写策略名分支。
+#: reclaim = 超时自动回收；notify_overdue = 超时只提醒；release = 允许认领人主动放弃。
+POLICY_BEHAVIORS: Dict[str, Dict[str, bool]] = {
+    "direct": {"reclaim": False, "notify_overdue": True, "release": False},
+    "claim": {"reclaim": True, "notify_overdue": False, "release": True},
+}
+#: 本轮开启 / 关闸的策略（§13 R5：先上 direct/claim，其余按数据成熟度逐级开）
+ENABLED_POLICIES = tuple(POLICY_BEHAVIORS)
 DEFERRED_POLICIES = ("round_robin", "skill_based", "ai_routed")
 
 DEFAULT_ASSIGN_POLICY = "direct"
+#: 兜底值；真源 = meta/schemas/task.yaml:claim_timeout_seconds.default（G-2）
 DEFAULT_CLAIM_TIMEOUT_SECONDS = 300
 
 
@@ -158,20 +168,28 @@ def _persist_claim(data_source, task_id: str, assignee: str) -> bool:
     return bool(rows) and rows[0][0] == "claimed" and (rows[0][1] or "") == str(assignee)
 
 
-def _persist_release(data_source, task_id: str) -> bool:
-    """回收：claimed → ready，并清空 assignee。"""
+def _persist_release(data_source, task_id: str, *, expected_assignee: str) -> bool:
+    """释放：claimed → ready，并清空 assignee（乐观锁，D27）。
+
+    `expected_assignee` 必填且非空：调用方必须显式声明确认的认领人，防止并发下
+    误释放他人刚抢到的任务；空值直接 fail-closed（不执行 UPDATE）。
+    """
+    if not str(expected_assignee or "").strip():
+        logger.warning("[P2] 释放缺少 expected_assignee，拒绝执行：task=%s", task_id)
+        return False
     cursor = data_source.execute(
         f"UPDATE {TASK_TABLE} SET status = 'ready', executor_assignee = NULL, "
-        f"updated_at = ? WHERE id = ? AND status = 'claimed'",
-        (now_iso(), str(task_id)),
+        f"updated_at = ? WHERE id = ? AND status = 'claimed' AND executor_assignee = ?",
+        (now_iso(), str(task_id), str(expected_assignee)),
     )
     rowcount = getattr(cursor, "rowcount", None)
     if rowcount is not None:
         return rowcount > 0
     rows = data_source.execute(
-        f"SELECT status FROM {TASK_TABLE} WHERE id = ?", (str(task_id),)
+        f"SELECT status, executor_assignee FROM {TASK_TABLE} WHERE id = ?",
+        (str(task_id),),
     ).fetchall()
-    return bool(rows) and rows[0][0] == "ready"
+    return bool(rows) and rows[0][0] == "ready" and not (rows[0][1] or "")
 
 
 def _last_claim_at(data_source, task_id: str) -> Optional[datetime]:
@@ -279,29 +297,50 @@ def claim_task(data_source, task_id: str, actor_id: str, *,
 # 超时回收 / 候选池反查
 # ─────────────────────────────────────────────────────────────────────────────
 
-def reclaim_expired(data_source, *, now: Any = None) -> List[Dict[str, Any]]:
-    """回收超时未开始的认领（claimed→ready，§7.2 `claim_timed_out`）。
+def scan_claim_timeouts(data_source, *, now: Any = None
+                        ) -> Dict[str, List[Dict[str, Any]]]:
+    """唯一扫描器：按行为表分流超时认领（D28）。
 
-    仅处理 `assign_policy=claim` 的 claimed 任务；认领时间取 A3 事件。
-    返回被回收清单（空 = 无）。
+    返回 `{"reclaimed": [...], "overdue": [...], "skipped": [...]}`：
+    - `reclaimed`：`claim` 策略下已超时 → 已回收（claimed→ready）；
+    - `overdue`：`direct` 策略下已超时 → 只提醒，**不写库**（D25）；
+    - `skipped`：无法判定的行（无事件账 / 未知策略 / 乐观锁失效），带 `why`。
+
+    超时判定一律走状态机守卫 `claim_timed_out`（严格 `>`），本函数不自行相减；
+    认领时间只认事件账（D26），不回退 `tasks.updated_at`。
     """
     now_dt = as_datetime(now) or datetime.now()
     rows = data_source.execute(
-        f"SELECT {', '.join(_TASK_COLUMNS)} FROM {TASK_TABLE} "
-        "WHERE status = 'claimed' AND assign_policy = 'claim'"
+        f"SELECT id, executor_assignee, assign_policy, claim_timeout_seconds "
+        f"FROM {TASK_TABLE} WHERE status = 'claimed'"
     ).fetchall()
 
     reclaimed: List[Dict[str, Any]] = []
+    overdue: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+
     for r in rows:
         task_id = r[0]
+        assignee = str(r[1] or "")
+        policy = str(r[2] or DEFAULT_ASSIGN_POLICY)
+        behavior = POLICY_BEHAVIORS.get(policy)
+        if behavior is None:
+            logger.warning("[P2] 未知分配策略，跳过超时扫描：task=%s policy=%s",
+                           task_id, policy)
+            skipped.append({"task_id": task_id, "policy": policy,
+                            "why": "unknown_policy"})
+            continue
+
         claimed_at = _last_claim_at(data_source, task_id)
         if claimed_at is None:
-            # 经非 claim_task 路径进入 claimed（无 ready→claimed 事件）：
-            # 回退 tasks.updated_at（认领锁定时的写入时间），仍为空才跳过（不臆造时间）
-            claimed_at = as_datetime(r[13])
-            if claimed_at is None:
-                continue
-        timeout = r[7] if r[7] is not None else DEFAULT_CLAIM_TIMEOUT_SECONDS
+            logger.warning("[P2] 缺少 ready→claimed 事件，跳过超时扫描：task=%s",
+                           task_id)
+            skipped.append({"task_id": task_id, "policy": policy,
+                            "why": "no_claim_event"})
+            continue
+
+        timeout = (r[3] if r[3] is not None
+                   else DEFAULT_CLAIM_TIMEOUT_SECONDS)
         elapsed = (now_dt - claimed_at).total_seconds()
 
         # 扫描场景：未超时是常态，只跳过不抛错（守卫仍 fail-closed 决定放行与否）
@@ -312,20 +351,69 @@ def reclaim_expired(data_source, *, now: Any = None) -> List[Dict[str, Any]]:
         )
         if not gate.ok:
             continue
-        with data_source.transaction():
-            if not _persist_release(data_source, task_id):
-                continue  # 已被其他路径处理
-            record_transition(
-                data_source, task_id=task_id, from_status="claimed", to_status="ready",
-                actor="system", actor_kind="system", reason="认领超时自动回收",
-                workflow_run_id=r[8] or "", trace_id=r[9] or "",
-                occurred_at=now,
-            )
-        reclaimed.append({
-            "task_id": task_id, "assignee": r[4] or None,
-            "elapsed_seconds": elapsed, "timeout_seconds": float(timeout),
-        })
-    return reclaimed
+
+        entry = {
+            "task_id": task_id, "assignee": assignee or None, "policy": policy,
+            "claimed_at": claimed_at.strftime("%Y-%m-%d %H:%M:%S"),
+            "timeout_seconds": float(timeout), "elapsed_seconds": elapsed,
+        }
+
+        if behavior["reclaim"]:
+            with data_source.transaction():
+                if not _persist_release(data_source, task_id,
+                                        expected_assignee=assignee):
+                    skipped.append({"task_id": task_id, "policy": policy,
+                                    "why": "assignee_changed"})
+                    continue
+                record_transition(
+                    data_source, task_id=task_id, from_status="claimed",
+                    to_status="ready", actor="system", actor_kind="system",
+                    reason="认领超时自动回收", occurred_at=now,
+                )
+            reclaimed.append(entry)
+        elif behavior["notify_overdue"]:
+            overdue.append(entry)
+        else:
+            skipped.append({"task_id": task_id, "policy": policy,
+                            "why": "no_behavior"})
+
+    return {"reclaimed": reclaimed, "overdue": overdue, "skipped": skipped}
+
+
+def release_claim(data_source, task_id: str, actor_id: str, *,
+                  actor_kind: str = "human", reason: str = "",
+                  now: Any = None) -> Dict[str, Any]:
+    """主动放弃认领（claimed→ready）：仅当前认领人，且策略允许（D29）。
+
+    与 `scan_claim_timeouts` 的回收同一条迁移边，但**不要求超时**：
+    释放是认领人的处置权，不是超时判定，故不走 `claim_timed_out` 守卫。
+    """
+    if not str(actor_id or "").strip():
+        raise AssignmentPermissionError("未登录")
+
+    task = _load_task(data_source, task_id)
+    if task["status"] != "claimed":
+        raise AssignmentError(f"任务非 claimed，无法释放：{task['status']}")
+    policy = _require_enabled_policy(task["assign_policy"])
+    if not POLICY_BEHAVIORS[policy]["release"]:
+        raise AssignmentError(f"策略 {policy!r} 不支持主动释放认领")
+    if str(actor_id) != str(task["executor_assignee"] or ""):
+        raise AssignmentPermissionError("只有当前认领人可释放认领")
+
+    with data_source.transaction():
+        if not _persist_release(data_source, task["id"],
+                                expected_assignee=str(actor_id)):
+            raise AssignmentError("任务已被处理（并发）")
+        record_transition(
+            data_source, task_id=task["id"], from_status="claimed",
+            to_status="ready", actor=str(actor_id), actor_kind=actor_kind,
+            reason=reason or "主动放弃认领",
+            workflow_run_id=task["workflow_run_id"], trace_id=task["trace_id"],
+            agent_session_id=task["agent_session_id"],
+            doc_ref=task["doc_ref"], line_refs=task["line_refs"],
+            occurred_at=now,
+        )
+    return _result(task, status="ready", assignee="", policy=policy)
 
 
 def list_claimable(data_source, actor_id: str) -> List[Dict[str, Any]]:

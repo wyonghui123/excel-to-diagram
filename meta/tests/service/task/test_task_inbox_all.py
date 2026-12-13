@@ -374,13 +374,38 @@ def _status(ds, task_id):
 # 编排
 # ─────────────────────────────────────────────────────────────────────────────
 
+class _FakeBridge:
+    """通知桥替身：只记录调用，避免 tick 依赖真实消息中心表。"""
+
+    published = []
+
+    def __init__(self, data_source=None):
+        self.data_source = data_source
+
+    def publish_task_event(self, task_id, event_type, *args, **kwargs):
+        _FakeBridge.published.append((task_id, event_type, kwargs))
+        return True
+
+
+def _claim_event(ds, task_id, actor):
+    """写 ready→claimed 事件：超时扫描只认事件账（D26）。"""
+    from meta.core.task_event_schema import record_transition
+    record_transition(ds, task_id=task_id, from_status="ready",
+                      to_status="claimed", actor=actor, actor_kind="human",
+                      reason="测试认领", occurred_at=_at(0))
+
+
 class TestTick:
     """TC-TICK-001~005 心跳编排"""
 
-    def test_TC_TICK_001_三段联动(self, ds):
+    def test_TC_TICK_001_三段联动(self, ds, monkeypatch):
+        import meta.core.hook_registry as hook_registry
+        monkeypatch.setattr(hook_registry, "get_hook", lambda name: _FakeBridge)
+        _FakeBridge.published = []
         _tick_task(ds, task_id="T-A", policy="direct", assignee="u1")      # 待派工
         _tick_task(ds, task_id="T-B", policy="claim", status="claimed",
                    assignee="u2", candidates=["u2"])                       # 待回收
+        _claim_event(ds, "T-B", "u2")
         _tick_task(ds, task_id="T-C", policy="claim", candidates=["u3"])   # claim 不派工
         _sla(ds, task_id="T-SLA", target=1000, warn=80, grace=5000)   # 900s → warn
 
@@ -398,15 +423,24 @@ class TestTick:
         assert esc["rung_name"] == "warn"
         assert esc["action"] == "notify"
         assert result["errors"] == []
+        # 回收事件回流消息中心：state_changed + claim_reclaimed
+        assert any(t == "T-B" and e == "state_changed"
+                   and k.get("idempotency_key", "").startswith(
+                       "task:T-B:claim_reclaimed:")
+                   for t, e, k in _FakeBridge.published)
         assert result["counts"] == {"dispatched": 1, "reclaimed": 1,
                                     "escalations": 1, "sla_reassigns": 0,
                                     "reconciliations": 0,
-                                    "activity_due_reminders": 0, "errors": 0}
+                                    "activity_due_reminders": 0,
+                                    "overdue_claim_reminders": 0, "errors": 0}
 
-    def test_TC_TICK_002_重复tick幂等(self, ds):
+    def test_TC_TICK_002_重复tick幂等(self, ds, monkeypatch):
+        import meta.core.hook_registry as hook_registry
+        monkeypatch.setattr(hook_registry, "get_hook", lambda name: _FakeBridge)
         _tick_task(ds, task_id="T-A", policy="direct", assignee="u1")
         _tick_task(ds, task_id="T-B", policy="claim", status="claimed",
                    assignee="u2", candidates=["u2"])
+        _claim_event(ds, "T-B", "u2")
         _sla(ds, task_id="T-SLA")
 
         first = platform_tick(ds, now=_at(900))
@@ -415,11 +449,13 @@ class TestTick:
         assert first["counts"] == {"dispatched": 1, "reclaimed": 1,
                                    "escalations": 1, "sla_reassigns": 0,
                                    "reconciliations": 0,
-                                   "activity_due_reminders": 0, "errors": 0}
+                                   "activity_due_reminders": 0,
+                                   "overdue_claim_reminders": 0, "errors": 0}
         assert second["counts"] == {"dispatched": 0, "reclaimed": 0,
                                     "escalations": 0, "sla_reassigns": 0,
                                     "reconciliations": 0,
-                                    "activity_due_reminders": 0, "errors": 0}
+                                    "activity_due_reminders": 0,
+                                    "overdue_claim_reminders": 0, "errors": 0}
 
     def test_TC_TICK_003_单任务失败隔离(self, ds, monkeypatch):
         _tick_task(ds, task_id="T-OK", policy="direct", assignee="u1")
@@ -452,7 +488,8 @@ class TestTick:
         assert result["counts"] == {"dispatched": 0, "reclaimed": 0,
                                     "escalations": 0, "sla_reassigns": 0,
                                     "reconciliations": 0,
-                                    "activity_due_reminders": 0, "errors": 0}
+                                    "activity_due_reminders": 0,
+                                    "overdue_claim_reminders": 0, "errors": 0}
         assert _status(ds, "T-A") == "ready"
 
     def test_TC_TICK_005_段级异常不中断(self, ds, monkeypatch):
@@ -461,7 +498,7 @@ class TestTick:
         def boom(*args, **kwargs):
             raise RuntimeError("reclaim down")
 
-        monkeypatch.setattr(task_tick, "reclaim_expired", boom)
+        monkeypatch.setattr(task_tick, "scan_claim_timeouts", boom)
 
         result = platform_tick(ds, now=_at(0))
 

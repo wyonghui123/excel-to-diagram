@@ -10,6 +10,7 @@
 - GET  /api/v1/tasks/<task_id>     任务详情（行级可见性 fail-closed）
 - GET  /api/v1/tasks/<task_id>/events  任务活动流（同可见性闸门）
 - POST /api/v1/tasks/<task_id>/claim   认领任务（候选池抢单；actor 取登录态）
+- POST /api/v1/tasks/<task_id>/release 释放认领（仅当前认领人；claim 策略；P2-A）
 - GET  /api/v1/tasks/<task_id>/actions 可用动作（状态 × 类型 × 权限，只读）
 - POST /api/v1/tasks/<task_id>/cancel  取消任务（created_by / admin；无单据副作用）
 - POST /api/v1/tasks/<task_id>/hold    挂起（只写 TASK_EVENT，不改状态列）
@@ -42,7 +43,8 @@ from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.permission_gate import user_has_permission
 from meta.core.task_assignment import (
-    AssignmentError, claim_task, is_candidate,
+    AssignmentError, AssignmentPermissionError, claim_task, is_candidate,
+    release_claim,
 )
 from meta.core.task_control import (
     TaskControlError, TaskNotFoundError, cancel_task,
@@ -239,7 +241,10 @@ def _action_allowed(decl, task, *, user, actor) -> bool:
         return bool(bo) and user_has_permission(
             (user or {}).get('permissions') or [], '%s:approve' % bo)
     if code == "task.claim":
-        return is_candidate(task, str(actor)) if actor else False
+        # 候选 = 可抢；当前认领人 = 可放（release）。仍不做 admin 短路（D29）。
+        return bool(actor) and (
+            is_candidate(task, str(actor))
+            or str(actor) == str(task.get('executor_assignee') or ""))
     if code == "task.view":
         return True   # 可见性已由 task_detail 把关
     # task.assign / task.delegate / task.hold：执行人 / 候选池 / 管理员
@@ -315,6 +320,39 @@ def task_cancel_service(task_id: str, *, user, reason: str = ""):
         return {'success': False, 'message': str(e)}, 409
     except Exception as e:
         logger.error("[P1] 任务取消失败: %s", e)
+        return {'success': False, 'message': str(e)}, 500
+    return {'success': True, 'data': outcome}, 200
+
+
+def task_release_service(task_id: str, *, user, reason: str = ""):
+    """释放认领（仅当前认领人；claim 策略）。Returns: (payload, http_status)"""
+    actor = _actor(user)
+    if not actor:
+        return {'success': False, 'message': '未登录'}, 401
+    try:
+        task = _visible_or_404(task_id, user)
+    except Exception as e:
+        logger.error("[P2] 任务释放失败: %s", e)
+        return {'success': False, 'message': str(e)}, 500
+    if task is None:
+        return {'success': False, 'message': '任务不存在或无权查看'}, 404
+
+    decl = TASK_ACTION_MAP['release']
+    if not _action_allowed(decl, task, user=user, actor=actor):
+        return {'success': False, 'message': '只有当前认领人可释放'}, 403
+    if task.get('status') not in decl.allowed_from:
+        return {'success': False, 'message':
+                '当前状态不可释放：%s' % (task.get('status') or '')}, 409
+
+    try:
+        outcome = release_claim(_platform_ds(), str(task_id), actor,
+                                actor_kind="human", reason=reason)
+    except AssignmentPermissionError as e:
+        return {'success': False, 'message': str(e)}, 403
+    except AssignmentError as e:
+        return {'success': False, 'message': str(e)}, 409
+    except Exception as e:
+        logger.error("[P2] 任务释放失败: %s", e)
         return {'success': False, 'message': str(e)}, 500
     return {'success': True, 'data': outcome}, 200
 
@@ -524,6 +562,15 @@ def task_actions_route(task_id: str):
 def task_cancel_route(task_id: str):
     body = request.get_json(silent=True) or {}
     payload, code = task_cancel_service(
+        task_id, user=get_current_user(), reason=str(body.get('reason') or ''))
+    return json_response(payload, code)
+
+
+@task_inbox_bp.route('/api/v1/tasks/<task_id>/release', methods=['POST'])
+@login_required
+def task_release_route(task_id: str):
+    body = request.get_json(silent=True) or {}
+    payload, code = task_release_service(
         task_id, user=get_current_user(), reason=str(body.get('reason') or ''))
     return json_response(payload, code)
 

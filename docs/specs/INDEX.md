@@ -1,19 +1,24 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 540 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 543 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (414)
+## （根目录） (417)
 
+- [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
+- [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
+- [HCM 薪酬结果承接与工资条（B6 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 309 行 · 2026-12-13
+- [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
+- [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 300 行 · 2026-12-13
+- [国内头部产品二次研究（P2 认领回收 + ATP 口径）](research-cn-oms-2026-12-13.md) · 186 行 · 2026-12-13
 - [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 410 行 · 2026-12-12
+- [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 622 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
-- [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 324 行 · 2026-12-12
 - [HCM Phase B5 福利：细化实现规格（P0）](spec-hcm-benefits-b5-2026-12-12.md) · 394 行 · 2026-12-12
-- [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
 - [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 451 行 · 2026-12-12
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 76 行 · 2026-12-12
 - [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 442 行 · 2026-12-12
 - [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
@@ -31,10 +36,8 @@
 - [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1792 行 · 2026-12-11
 - [HCM 考勤与假勤（Attendance & Leave）：实施规格](spec-hcm-attendance-leave-2026-12-10.md) · 1064 行 · 2026-12-11
 - [考勤与假勤：Fusion / Workday 对标与八项拍板建议](decision-hcm-attendance-2026-12-10.md) · 231 行 · 2026-12-11
-- [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 139 行 · 2026-12-10
 - [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 655 行 · 2026-12-10
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
-- [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 618 行 · 2026-12-10
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 646 行 · 2026-12-10
 - [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
 - [全球与亚洲头部考勤产品研究：能力对标与遗漏补充](research-global-attendance-products-2026-12-10.md) · 153 行 · 2026-12-10

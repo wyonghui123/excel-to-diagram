@@ -39,12 +39,14 @@ from meta.core.task_assignment import (  # noqa: E402
     DEFAULT_ASSIGN_POLICY,
     DEFERRED_POLICIES,
     ENABLED_POLICIES,
+    POLICY_BEHAVIORS,
     AssignmentError,
     claim_task,
     is_candidate,
     list_claimable,
-    reclaim_expired,
+    release_claim,
     resolve_assignment,
+    scan_claim_timeouts,
 )
 
 def _prepare_assignment_schema(source):
@@ -207,15 +209,16 @@ class TestClaim:
 
 
 class TestReclaim:
-    """TC-A4-020~023 claimed→ready（claim_timed_out）"""
+    """TC-A4-020~026 claimed→ready（claim_timed_out / 行为表分流）"""
 
     def test_TC_A4_020_超时回收(self, ds):
         _assign_task(ds, policy="claim", candidates=["u1"], claim_timeout=300)
         claim_task(ds, "T-1", "u1", now=_at(0))
 
-        reclaimed = reclaim_expired(ds, now=_at(301))
+        scanned = scan_claim_timeouts(ds, now=_at(301))
 
-        assert [x["task_id"] for x in reclaimed] == ["T-1"]
+        assert [x["task_id"] for x in scanned["reclaimed"]] == ["T-1"]
+        assert scanned["overdue"] == [] and scanned["skipped"] == []
         assert _status(ds, "T-1") == "ready"
         assert _assignee(ds, "T-1") is None           # 清空认领人
         assert ("claimed", "ready", "system") in _events(ds, "T-1")
@@ -224,44 +227,107 @@ class TestReclaim:
         _assign_task(ds, policy="claim", candidates=["u1"], claim_timeout=300)
         claim_task(ds, "T-1", "u1", now=_at(0))
 
-        assert reclaim_expired(ds, now=_at(1)) == []     # 60s < 300s
+        scanned = scan_claim_timeouts(ds, now=_at(1))   # 60s < 300s
+        assert scanned["reclaimed"] == [] and scanned["overdue"] == []
         assert _status(ds, "T-1") == "claimed"
 
     def test_TC_A4_022_等于超时不回收(self, ds):
         _assign_task(ds, policy="claim", candidates=["u1"], claim_timeout=300)
         claim_task(ds, "T-1", "u1", now=_at(0))
 
-        assert reclaim_expired(ds, now=_at(5)) == []     # 恰 300s；守卫为严格 >
+        scanned = scan_claim_timeouts(ds, now=_at(5))   # 恰 300s；守卫为严格 >
+        assert scanned["reclaimed"] == []
         assert _status(ds, "T-1") == "claimed"
 
-    def test_TC_A4_023_direct不参与回收(self, ds):
+    def test_TC_A4_023_direct只提醒不回收(self, ds):
         _assign_task(ds, policy="direct", assignee="u1", claim_timeout=1)
         resolve_assignment(ds, "T-1", now=_at(0))
 
-        assert reclaim_expired(ds, now=_at(9999)) == []  # 只扫 claim
-        assert _status(ds, "T-1") == "claimed"
+        scanned = scan_claim_timeouts(ds, now=_at(9999))
+        assert scanned["reclaimed"] == []                 # D25：direct 不回收
+        assert [x["task_id"] for x in scanned["overdue"]] == ["T-1"]
+        assert _status(ds, "T-1") == "claimed"            # 只提醒，不写库
 
-    def test_TC_A4_024_无认领事件回退updated_at回收(self, ds):
-        # 经非 claim_task 路径进入 claimed（无 ready→claimed 事件）：
-        # 回退 tasks.updated_at 作为认领时间，仍可超时回收（不永久卡死）
+    def test_TC_A4_024_无认领事件跳过不回退updated_at(self, ds):
+        # D26：只认事件账；无 ready→claimed 事件 → skipped，不回退 updated_at
         _assign_task(ds, status="claimed", policy="claim", assignee="u1",
                      candidates=["u1"], claim_timeout=300)
         assert _events(ds, "T-1") == []
 
-        reclaimed = reclaim_expired(ds, now=_at(301))
+        scanned = scan_claim_timeouts(ds, now=_at(301))
 
-        assert [x["task_id"] for x in reclaimed] == ["T-1"]
-        assert _status(ds, "T-1") == "ready"
-        assert _assignee(ds, "T-1") is None
+        assert scanned["reclaimed"] == []
+        assert [(x["task_id"], x["why"]) for x in scanned["skipped"]] == [
+            ("T-1", "no_claim_event")]
+        assert _status(ds, "T-1") == "claimed"
 
     def test_TC_A4_025_无事件且无updated_at跳过(self, ds):
-        # 两个时间源都缺失 → 跳过（不臆造时间，fail-closed）
+        # 时间源缺失 → 跳过（不臆造时间，fail-closed）
         _assign_task(ds, status="claimed", policy="claim", assignee="u1",
                      candidates=["u1"], claim_timeout=300)
         ds.execute("UPDATE tasks SET updated_at = NULL WHERE id = ?", ("T-1",))
 
-        assert reclaim_expired(ds, now=_at(9999)) == []
+        scanned = scan_claim_timeouts(ds, now=_at(9999))
+        assert scanned["reclaimed"] == []
+        assert scanned["skipped"][0]["why"] == "no_claim_event"
         assert _status(ds, "T-1") == "claimed"
+
+    def test_TC_A4_026_超时列为空走常量兜底(self, ds):
+        # D31：claim_timeout_seconds 为 NULL → DEFAULT_CLAIM_TIMEOUT_SECONDS
+        _assign_task(ds, policy="claim", candidates=["u1"], claim_timeout=None)
+        claim_task(ds, "T-1", "u1", now=_at(0))
+
+        scanned = scan_claim_timeouts(ds, now=_at(301))
+        assert [x["task_id"] for x in scanned["reclaimed"]] == ["T-1"]
+        assert scanned["reclaimed"][0]["timeout_seconds"] == 300.0
+
+
+class TestReleaseClaim:
+    """TC-A4-040~044 主动释放：仅当前认领人，且策略允许（D29）"""
+
+    def test_release_成功(self, ds):
+        _assign_task(ds, policy="claim", candidates=["u1"], claim_timeout=300)
+        claim_task(ds, "T-1", "u1", now=_at(0))
+
+        outcome = release_claim(ds, "T-1", "u1", now=_at(1))
+
+        assert outcome["status"] == "ready"
+        assert _status(ds, "T-1") == "ready" and _assignee(ds, "T-1") is None
+        assert ("claimed", "ready", "u1") in _events(ds, "T-1")
+
+    def test_release_非认领人拒绝(self, ds):
+        _assign_task(ds, policy="claim", candidates=["u1", "u2"],
+                     claim_timeout=300)
+        claim_task(ds, "T-1", "u1", now=_at(0))
+
+        from meta.core.task_assignment import AssignmentPermissionError
+        with pytest.raises(AssignmentPermissionError):
+            release_claim(ds, "T-1", "u2", now=_at(1))
+        assert _status(ds, "T-1") == "claimed"
+
+    def test_release_direct策略拒绝(self, ds):
+        _assign_task(ds, policy="direct", assignee="u1")
+        resolve_assignment(ds, "T-1", now=_at(0))
+
+        with pytest.raises(AssignmentError):
+            release_claim(ds, "T-1", "u1", now=_at(1))
+
+    def test_release_非claimed状态拒绝(self, ds):
+        _assign_task(ds, policy="claim", candidates=["u1"])
+        with pytest.raises(AssignmentError):
+            release_claim(ds, "T-1", "u1", now=_at(1))
+
+    def test_release_空actor拒绝(self, ds):
+        from meta.core.task_assignment import AssignmentPermissionError
+        with pytest.raises(AssignmentPermissionError):
+            release_claim(ds, "T-1", "", now=_at(1))
+
+
+def test_POLICY_BEHAVIORS_与开启策略一致():
+    assert tuple(POLICY_BEHAVIORS) == ENABLED_POLICIES
+    assert POLICY_BEHAVIORS["claim"]["reclaim"] is True
+    assert POLICY_BEHAVIORS["direct"]["reclaim"] is False
+    assert POLICY_BEHAVIORS["direct"]["notify_overdue"] is True
 
 
 class TestPolicyGate:

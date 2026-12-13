@@ -30,13 +30,29 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.sla_ladder import RUNG_BREACH, RUNG_DEAD_LETTER, scan_escalations
 from meta.core.decision_effect import reconcile_effects   # [B3 2026-10-03] 对账段
 from meta.core.task_assignment import (
-    reclaim_expired, reassign_task, resolve_assignment,
+    scan_claim_timeouts, reassign_task, resolve_assignment,
 )
 from meta.core.task_schema import TASK_TABLE
 
 logger = logging.getLogger(__name__)
 
 SLA_REASSIGN_REASON = "SLA 超时自动改派"
+
+#: [P2-A] 认领超时事件的动作映射（事件类型 / 标题 / 字段的唯一出处）
+CLAIM_EVENT_ACTIONS = {
+    "reclaimed": {
+        "action": "claim_reclaimed",
+        "title": "认领已超时回收",
+        "summary": "认领超过 %s 秒未开始，任务已回到待认领",
+        "changed_fields": ["status", "executor_assignee"],
+    },
+    "overdue": {
+        "action": "claim_overdue",
+        "title": "认领任务尚未开始",
+        "summary": "认领已超过 %s 秒仍未开始，请尽快处理",
+        "changed_fields": [],
+    },
+}
 
 
 def _error(stage: str, error: Any, *, task_id: str = None) -> Dict[str, Any]:
@@ -210,6 +226,46 @@ def _publish_task_events(data_source, escalations: List[Dict[str, Any]],
         )
 
 
+def _publish_claim_events(data_source, reclaimed: List[Dict[str, Any]],
+                           overdue: List[Dict[str, Any]]) -> None:
+    """[P2-A] 把认领回收 / 逾期提醒回流消息中心（object_type='task'）。
+
+    事件类型一律 `state_changed`（与 SLA 提醒同构，不新增事件类型）；
+    `changed_fields` 由 `CLAIM_EVENT_ACTIONS` 声明，回收带字段变更、逾期为空。
+    幂等键 = `task:<id>:<action>:<claimed_at>`；失败由桥内部降级，不阻塞心跳。
+    """
+    from meta.core.hook_registry import get_hook
+
+    if not reclaimed and not overdue:
+        return
+    NotificationTaskBridge = get_hook('notification.task_bridge')
+
+    bridge = NotificationTaskBridge(data_source)
+    for kind, items in (("reclaimed", reclaimed), ("overdue", overdue)):
+        spec = CLAIM_EVENT_ACTIONS[kind]
+        for item in items or []:
+            task_id = str(item.get("task_id") or "")
+            claimed_at = str(item.get("claimed_at") or "")
+            if not task_id or not claimed_at:
+                logger.warning("[P2] 认领事件缺少 task_id/claimed_at，跳过：%s", item)
+                continue
+            bridge.publish_task_event(
+                task_id, "state_changed",
+                payload={
+                    "title": spec["title"],
+                    "summary": spec["summary"] % int(
+                        float(item.get("timeout_seconds") or 0)),
+                    "action": spec["action"],
+                    "assignee": item.get("assignee"),
+                    "claimed_at": claimed_at,
+                    "timeout_seconds": item.get("timeout_seconds"),
+                },
+                changed_fields=list(spec["changed_fields"]),
+                idempotency_key="task:%s:%s:%s" % (
+                    task_id, spec["action"], claimed_at),
+            )
+
+
 def _truthy(value: Any) -> bool:
     """控制参数布尔口径：true/1/yes/on 为真，其余为假。"""
     if isinstance(value, bool):
@@ -283,9 +339,10 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
 
     Returns:
         {dispatched, reclaimed, escalations, sla_reassigns, reconciliations,
-         activity_due_reminders, errors,
+         activity_due_reminders, overdue_claim_reminders, errors,
          counts: {dispatched, reclaimed, escalations, sla_reassigns,
-                  reconciliations, activity_due_reminders, errors}}
+                  reconciliations, activity_due_reminders,
+                  overdue_claim_reminders, errors}}
     """
     now_dt = now if isinstance(now, datetime) else datetime.now()
     dispatched: List[Dict[str, Any]] = []
@@ -294,6 +351,7 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
     sla_reassigns: List[Dict[str, Any]] = []
     reconciliations: List[Dict[str, Any]] = []
     activity_due_reminders: List[Dict[str, Any]] = []
+    overdue_claim_reminders: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
 
     if dispatch:
@@ -306,7 +364,15 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
 
     if reclaim:
         try:
-            reclaimed = reclaim_expired(data_source, now=now_dt)
+            scanned = scan_claim_timeouts(data_source, now=now_dt)
+            reclaimed.extend(scanned.get("reclaimed") or [])
+            overdue = scanned.get("overdue") or []
+            overdue_claim_reminders.extend(overdue)
+            try:
+                _publish_claim_events(data_source, scanned.get("reclaimed") or [],
+                                      overdue)
+            except Exception as e:
+                errors.append(_error("claim_event", e))
         except Exception as e:
             errors.append(_error("reclaim", e))
 
@@ -344,6 +410,7 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
         "sla_reassigns": sla_reassigns,
         "reconciliations": reconciliations,
         "activity_due_reminders": activity_due_reminders,
+        "overdue_claim_reminders": overdue_claim_reminders,
         "errors": errors,
         "counts": {
             "dispatched": len(dispatched),
@@ -352,6 +419,7 @@ def platform_tick(data_source, *, now: Any = None, dispatch: bool = True,
             "sla_reassigns": len(sla_reassigns),
             "reconciliations": len(reconciliations),
             "activity_due_reminders": len(activity_due_reminders),
+            "overdue_claim_reminders": len(overdue_claim_reminders),
             "errors": len(errors),
         },
     }
