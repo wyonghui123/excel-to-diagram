@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 只读清单已产出（未改代码，第二项登记待办）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -462,7 +462,16 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 
 **依据**：38 处 Q 中仅少数与金额 API 同口径，批量替换的回归风险（尤其 HALF_EVEN/DOWN 边界与导出回写）高于收益；ADOPT 50 已证明 `round_amount` 可覆盖主要金额域（`customer_invoice` / `receipt` / `vendor_invoice_match` / `sales_order` / `rebate` / `pricing` / `billing_plan` 等 15 个文件）。后续新增金额计算统一走 `core/rounding`，同域出现 2 处以上重复再评估采纳。
 
-**第二项（16 个未覆盖对象补 `state_field_policies` 声明）状态：登记待办，本轮未做**。`state_field_matrix.yaml` 覆盖 24/40，未覆盖：`case` / `freight_order` / `fulfillment_pickup` / `grir_accrual_run` / `purchase_contract` / `rebate_accrual` / `rebate_accrual_calendar` / `rebate_settlement_calendar` / `rebate_settlement_run` / `requisition` / `sales_contract` / `sales_order` / `service_request` / `supplier_form_response` / `vendor_invoice` / `work_order`。补声明会使 `FieldPolicyEngine` 从「不校验该对象」转为「按声明校验」，属**行为变更而非只读**（且含 `freight_order` / `fulfillment_pickup` / `work_order` 在途域），须先逐对象确认各状态的可写/只读/必填口径，不宜在无产品确认时批量补。
+**第二项（16 个未覆盖对象补 `state_field_policies` 声明）实施记录：逐对象评估后不补，0 行 YAML 改动**。`state_field_matrix.yaml` 覆盖 24/40，未覆盖 16 个：`case` / `freight_order` / `fulfillment_pickup` / `grir_accrual_run` / `purchase_contract` / `rebate_accrual` / `rebate_accrual_calendar` / `rebate_settlement_calendar` / `rebate_settlement_run` / `requisition` / `sales_contract` / `sales_order` / `service_request` / `supplier_form_response` / `vendor_invoice` / `work_order`。逐类理由：
+
+- **① 无字段级规则可声明（6 个）**：只有状态转换校验或前置条件，没有「某状态锁某字段」的既有口径，补声明等于发明规则。`grir_accrual_run`（过账仅 draft `grir_accrual_service.py:335-346`、红冲仅 posted `:382-392`）、`rebate_accrual`（`rebate_accrual_service.py:215-218`）、`rebate_accrual_calendar`（`:382-392`）、`rebate_settlement_calendar`（`rebate_settlement_service.py:192-195`）、`rebate_settlement_run`（`rebate_settlement_run_service.py:159-164`）、`supplier_form_response`（仅字段级 `readonly_always`，`meta/schemas/supplier_form_response.yaml:161-205`）。
+- **② 有字段级规则但语义不可等价表达（1 个）**：`purchase_contract` 的 C-PC-1 / C-PC-3 是「变更感知 + 旧值非空才拒」（`purchase_contract_guard_service.py:157-177`），而 YAML 状态策略按「字段出现即判」执行（`meta/services/field_policy_validation.py`），会把「空值 → 填值」的合法写入拒掉，属新增拒绝面。
+- **③ 已用等价声明形态覆盖（1 个，口径差异非缺口）**：`sales_contract` 已声明 `field_freezes`（`meta/schemas/sales_contract.yaml:962-968`，规则 C-R3），由 `assert_unlocked` 变更感知执行（`sales_contract_guard_service.py:430-438`）。矩阵只统计 `state_field_policies` / `field_policies`，故显示未覆盖。
+- **④ 缺静态状态目录（5 个）**：schema 无 `states:` 段，状态码仅散落在 transitions 中——`requisition.yaml:501`、`sales_order.yaml:1883`、`service_request.yaml:467`、`vendor_invoice.yaml:1104-1189`，`case.yaml` 连 transitions 都没有。补声明须先补完整 `states:` 目录（状态目录变更，非本项范围）。
+- **⑤ 在途域排除（3 个）**：`freight_order` / `fulfillment_pickup` / `work_order`。
+- **⑥ 无隐式兜底可显式化**：`document_invariants.derive_default_state_policy` 只对 `meta/config/document_profiles/*.yaml` 声明了 `posting_state` 的对象生效，该目录当前仅 `vendor_invoice` 一份抽取档案（无 `posting_state`），因此 16 个对象均不存在「运行期已锁、只是没写进 YAML」的情况，补声明必然新增校验。
+
+**后续触发条件**：① 需要变更感知声明时，先推广 `field_freezes` / `assert_unlocked` 形态（`purchase_contract` 为候选试点，须另立批次且错误码/文案逐位不变）；② 缺状态目录的 5 个对象各自单独补 `states:` 后再评估；③ 在途域随各域收尾再议。在此之前矩阵保持 24/40 是**事实披露**，不按缺口处理。
 
 ### 9.6 非目标
 
