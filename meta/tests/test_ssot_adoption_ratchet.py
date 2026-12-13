@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""SSOT 采纳棘轮 —— 重复实现的文件数只减不增。
+
+依据 docs/specs/spec-bo-generalization-p8-2026-12-12.md §9.7（P11-1）：
+  1. meta/services 中直接 `PRAGMA table_info` 的文件数 <= 基线；
+     新代码应改用 meta.core.repository_support.column_exists / table_exists；
+  2. meta/api 中使用 `page_size` 却未走 parse_query_spec 的文件数 <= 基线；
+     响应信封定义文件 meta/api/_response_contract.py 不计入。
+
+棘轮语义：实测更小时自动写回基线（只降不升），与 layering/code_size 棘轮一致。
+基线文件：meta/tests/ssot_adoption_baseline.json。
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+BASELINE_PATH = Path(__file__).resolve().parent / 'ssot_adoption_baseline.json'
+
+_CONTRACT_FILE = 'meta/api/_response_contract.py'
+
+
+def _load_baseline():
+    return json.loads(BASELINE_PATH.read_text(encoding='utf-8'))
+
+
+def _shrink(**updates):
+    """实测值更小时写回基线；只读环境忽略。"""
+    baseline = _load_baseline()
+    changed = {k: v for k, v in updates.items() if baseline.get(k) != v}
+    if not changed:
+        return
+    baseline.update(changed)
+    baseline['updated_at'] = 'auto'
+    try:
+        BASELINE_PATH.write_text(
+            json.dumps(baseline, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8')
+    except OSError:
+        pass
+
+
+def _py_files(base):
+    return [p for p in base.rglob('*.py') if '__pycache__' not in p.parts]
+
+
+def _pragma_files():
+    base = ROOT / 'meta' / 'services'
+    return sorted(
+        p.relative_to(ROOT).as_posix() for p in _py_files(base)
+        if 'PRAGMA table_info' in p.read_text(encoding='utf-8'))
+
+
+def _api_page_size_files():
+    base = ROOT / 'meta' / 'api'
+    files = []
+    for path in _py_files(base):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel == _CONTRACT_FILE:
+            continue
+        text = path.read_text(encoding='utf-8')
+        if 'page_size' in text and 'parse_query_spec' not in text:
+            files.append(rel)
+    return sorted(files)
+
+
+def test_pragma_table_info_ratchet():
+    baseline = _load_baseline()
+    actual = _pragma_files()
+    limit = baseline['pragma_table_info_files']
+    added = sorted(set(actual) - set(baseline['pragma_table_info_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了 PRAGMA table_info 自写探测：{0} > {1}。'
+        '请改用 meta.core.repository_support.column_exists / table_exists。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(pragma_table_info_files=len(actual),
+            pragma_table_info_list=actual)
+
+
+def test_api_page_size_parse_query_spec_ratchet():
+    baseline = _load_baseline()
+    actual = _api_page_size_files()
+    limit = baseline['api_page_size_without_parse_query_spec_files']
+    added = sorted(set(actual) - set(
+        baseline['api_page_size_without_parse_query_spec_list']))
+    assert len(actual) <= limit, (
+        'meta/api 新增了未走 parse_query_spec 的 page_size 解析：{0} > {1}。'
+        '请改用 meta.core.query_spec.parse_query_spec，保持 items/total/page/page_size 契约。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(api_page_size_without_parse_query_spec_files=len(actual),
+            api_page_size_without_parse_query_spec_list=actual)

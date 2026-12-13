@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）待产出
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -479,3 +479,40 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 - 不把所有 `*_interceptor.py` 换成 `ServiceGuardInterceptor` 基类：33 个直接继承 `Interceptor` 的类里多数无 YAML 守卫声明，换基类等于改判定路径。
 - 不统一 `STATUS_*` 常量、不合并库存过账 / 反冲、不迁移查询内核（P9 已判）。
 - 不为「减少重复」而放宽任何守卫基线（`layering_baseline.json` / `platform_baseline.json` / `code_size_baseline.json` 只降不升）。
+
+## 9.7 二轮领域层审视（P11 登记，2026-12-13）
+
+判据沿用 9.1（≥3 文件同形态、函数体零业务语义、行为逐位等价），反向判据（净收益 ≤2 行/处不做）同样适用。9.7.1 的实测数字均为本轮 Grep 复核值，不采用估算。
+
+### 9.7.1 新候选实测
+
+| 候选 | 实测 | 内核现状 | 结论 |
+|---|---|---|---|
+| `PRAGMA table_info` 自写表结构探测 | 37 处 / **27 文件**（`meta/services`） | `repository_support.column_exists` / `table_exists` 已存在，仅 11 文件采纳；`schema_introspector` 采纳 0 | **P11-1 棘轮冻结**，逐文件替换另行推进 |
+| IN 占位符手拼 `','.join('?' ...)` | **102 处 / 52 文件** | 无公共实现；`stock_status_policy.py:48 in_clause` 为域命名私有版，且把 int 强转 `str()` | **P11-2 新增 `core/sql_predicates.in_clause`** 并采纳样板 |
+| 分页参数解析未走 `parse_query_spec` | API 层 44 文件出现 `page_size`，23 文件已走内核，**21 文件自写**（响应契约 `_response_contract.py` 豁免） | `query_spec` 已在 core | **P11-1 棘轮冻结**，不批量改解析行为 |
+| `_one(cursor)` 单行取值 | 15 文件显式定义 + 大量内联 | `repository_support._rows` 已覆盖列表版 | **不做**（1–2 行/处，触反向判据） |
+| guard fail-open 单行查询 | 7 处（try/except + warning + 取首行） | 无 | **登记保留**：fail-open 与 fail-closed 是安全语义分叉，禁止统一 |
+| 标量聚合默认 0 / 日期区间比较 / `_money` | 10 处 / ≥10 处 / 5 处 | `rounding` 已覆盖金额舍入 | **不做**（≤2 行/处；`_money` 含舍入与千分位两义） |
+
+明确为「无」的方向：软删除过滤、LIKE 通配符转义（全仓 1 处）、乐观锁比对、字段级 diff（8 种形态互异）、导出模板占位（单文件）。
+
+### 9.7.2 下沉分级
+
+- **Tier1（可下沉 core，零域语义）**：`in_clause`（新增 15 行模块，不新增依赖，`core_services_import_lines` 棘轮 54 不变）。`document_extraction/parsers/*`（pdf/ofd/xml/ocr）技术上可下沉，但仅提取域单消费方，**移动无收益，不下沉**。
+- **Tier2（上移 L1 或先解耦再推广）**：① 审批闸门骨架（`document_approval_gate` 已被 4 个 interceptor 复用，域语义只剩 `price_source='manual'`、`status='open'` 两处字面量，参数化后可上移；P10-5 刚改过，下批次再做）；② 事务边界（`.commit()` 72 处 / 31 文件 vs `meta_repository` 42 文件采纳，需先区分「job 自持事务」与「应交 UoW」，只做只读分类）；③ 缓存（`core/cache.py` 采纳 0，服务侧 permission_cache / bo_yaml_cache / query_plan_cache 三套自建，TTL 语义需先取证）。
+- **不下沉**：guard fail-open（安全语义）、导入门面与导出模板（携带域方案）、`_sum_lines` 金额公式（域策略，与 `derived_rollup` 重叠）、单据编号回退表（域常量）。
+
+### 9.7.3 P11 批次与实施记录
+
+| 批次 | 内容 | 状态 |
+|---|---|---|
+| P11-1 | 两条 SSOT 采纳棘轮 | **已执行** |
+| P11-2 | `in_clause` 内核 + 3 站点样板 | **已执行** |
+| P11-3 | 只读探针（IN 空列表调用面、`.commit()` 分类） | 待办 |
+
+**P11-1 实施记录**：新增 `meta/tests/test_ssot_adoption_ratchet.py` + `meta/tests/ssot_adoption_baseline.json`，两条棘轮「只降不升、实测更小自动写回」：① `PRAGMA table_info` 文件数基线 **27**，新文件出现即红并提示改用 `repository_support`；② API 未走 `parse_query_spec` 的文件数基线 **21**（豁免 `meta/api/_response_contract.py`，它是响应信封定义），新文件出现即红并提示保持 `items/total/page/page_size` 契约。本轮 2 passed，基线数值未收缩。
+
+**P11-2 实施记录**：新增 `meta/core/sql_predicates.py::in_clause(column, values)`，返回 `column IN (?, ...)`；空集合返回恒假谓词 `0 = 1`（避免 SQLite `IN ()` 语法错误），不做任何类型转换。采纳 3 个样板站点（均已有空集合前置保护，行为逐位等价）：`activity_timeline_service.py:80`（`task_events` 按 `task_id`）、`address_derive_service.py:124`（区域祖先回溯）、`allocation_service.py:1155`（split 守恒合计）。契约测试 5 passed；受影响用例 `test_activity_timeline_service` 4 passed、`test_allocation_allocate` 11 passed、`test_allocation_plan` 31 passed。其余 49 个文件按「新代码必须走内核 + 改动时顺手替换」渐进，不做批量迁移。
+
+**P11-3 待办口径**：先产出两份只读清单——① `IN` 调用面中「可能传空」的站点（决定是否需要在 helper 之外补调用方短路）；② `.commit()` 72 处按「job 自持 / 应入 UoW」分类。清单产出前不立批量批次。
