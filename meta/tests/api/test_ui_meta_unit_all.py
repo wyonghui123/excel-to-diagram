@@ -9,9 +9,10 @@
 import pytest
 
 from meta.api.meta_api import (
-    _action_to_dict, _detail_block, _list_column_dict, _validate_condition)
+    _action_to_dict, _detail_block, _filters_block, _list_column_dict, _validate_condition)
 from meta.core.models_ui_config import (
-    UIDetailFacet, UIDetailViewConfig, UIListViewColumn, UIListViewConfig, UIViewConfig)
+    UIDetailFacet, UIDetailViewConfig, UIFilterDefinition, UIFilterViewConfig,
+    UIListViewColumn, UIListViewConfig, UIViewConfig)
 from meta.core.ui_config.variant_merge import apply_variant, merge_patch
 
 pytestmark = pytest.mark.unit
@@ -303,6 +304,63 @@ def test_ui_meta_unknown_view_falls_back(api_client):
     data = resp.get_json()['data']
     assert data['meta']['effective_view'] == 'default'
     assert data['meta']['warnings'][0]['code'] == 'UNKNOWN_VIEW'
+
+
+# ---------------------------------------------------------------- [13.10 B4]
+class _StubFilterConfig:
+    def __init__(self, filters):
+        self.filter = UIFilterViewConfig(filters=filters)
+
+
+def _filter_payload(options_source):
+    filter_def = UIFilterDefinition(key='status', title='状态', type='select',
+                                    options_source=options_source)
+    return _filters_block(_StubFilterConfig([filter_def]), _StubMeta([]))
+
+
+def test_filter_options_source_passthrough_with_defaults():
+    payload = _filter_payload({'type': 'api', 'url': '/api/v2/bo/status/'})
+    assert payload[0]['options_source'] == {
+        'type': 'api',
+        'url': '/api/v2/bo/status/',
+        'label_field': 'label',
+        'value_field': 'value',
+        'ttl_ms': 300000,
+    }
+
+
+def test_filter_options_source_absent_when_undeclared():
+    payload = _filter_payload(None)
+    assert 'options_source' not in payload[0]
+
+
+@pytest.mark.parametrize('source', [
+    {'type': 'api', 'url': 'https://evil.example.com/options'},  # 外链
+    {'type': 'api', 'url': '//evil.example.com/options'},        # 协议相对
+    {'type': 'graphql', 'url': '/api/x'},                        # 不支持的 type
+    {'url': '/api/x'},                                           # 缺 type
+    {'type': 'api', 'url': '/api/x', 'extra': 1},                # 多余键
+    {'type': 'api', 'url': '/api/x', 'label_field': ''},         # 空字段名
+    {'type': 'api', 'url': 'api/x'},                             # 非站内路径
+])
+def test_filter_options_source_invalid_is_dropped_with_warning(source):
+    warnings = []
+    payload = _filters_block(
+        _StubFilterConfig([UIFilterDefinition(key='status', options_source=source)]),
+        _StubMeta([]), warnings)
+    assert 'options_source' not in payload[0]
+    assert warnings and warnings[0]['code'] == 'INVALID_OPTIONS_SOURCE'
+
+
+@pytest.mark.parametrize('ttl,expected', [
+    ('abc', 300000),      # 非数字 → 默认
+    (True, 300000),       # bool 不作数字
+    (10, 1000),           # 下界夹取
+    (999999999, 3600000),  # 上界夹取
+])
+def test_filter_options_source_ttl_fallback_and_clamp(ttl, expected):
+    payload = _filter_payload({'type': 'api', 'url': '/api/x', 'ttl_ms': ttl})
+    assert payload[0]['options_source']['ttl_ms'] == expected
 
 
 @pytest.fixture(scope='module')

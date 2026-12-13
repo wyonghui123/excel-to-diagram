@@ -56,6 +56,7 @@
         :handle-filter-change="handleFilterChange"
         :is-date-range-type="isDateRangeType"
         :is-number-range-type="isNumberRangeType"
+        :dynamic-options="dynamicFilterOptions"
         :on-keyword-search="onKeywordSearch"
         :reset-advanced-filters="resetAdvancedFilters"
       />
@@ -250,6 +251,8 @@ import MetaListCardView from './MetaListCardView.vue'
 import MetaListTableView from './MetaListTableView.vue'
 import MetaListPagination from './MetaListPagination.vue'
 import MetaListDialogs from './MetaListDialogs.vue'
+// [13.10 B4 2026-12-13] 动态筛选项：面板首次展开时懒加载（未声明 options_source 的字段零影响）
+import { useDynamicFilterOptions } from './useDynamicFilterOptions'
 
 // [FR-004] 声明组件名以支持 keep-alive include 白名单匹配
 defineOptions({ name: 'MetaListPage' })
@@ -588,6 +591,13 @@ const {
   openDeleteConfirm,
   executeDelete
 } = useMetaListPage(props, emit, { useListActionStore })
+
+// [13.10 B4 2026-12-13] 动态筛选项：仅声明了 options_source 的字段在展开时拉取，
+//   失败回退静态 options；缓存 TTL 由声明决定（缺省 5min），并发请求去重。
+const { dynamicOptions: dynamicFilterOptions } = useDynamicFilterOptions({
+  fields: hiddenFilterFields,
+  active: advancedFilterVisible
+})
 defineExpose({
   tableRef,
   // [FIX 2026-06-29] 暴露 onRowAction 让 MOMP/GenericObjectList 等父组件可在 dblclick 时触发 action

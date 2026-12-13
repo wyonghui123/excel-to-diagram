@@ -22,7 +22,7 @@
             @change="handleFilterChange(field.key, $event)"
           >
             <el-option
-              v-for="opt in field.options || []"
+              v-for="opt in optionsFor(field)"
               :key="opt.value ?? opt"
               :label="opt.label ?? opt"
               :value="opt.value ?? opt"
@@ -78,7 +78,7 @@
 <script setup>
 defineOptions({ name: 'MetaListAdvancedFilter' })
 
-defineProps({
+const props = defineProps({
   visible: Boolean,
   fields: Array,
   filterValues: { type: Object, default: () => ({}) },
@@ -87,7 +87,14 @@ defineProps({
   isNumberRangeType: Function,
   onKeywordSearch: Function,
   resetAdvancedFilters: Function,
+  // [13.10 B4 2026-12-13] 动态筛选项（key → options）；空对象/未声明时用静态 options
+  dynamicOptions: { type: Object, default: () => ({}) },
 })
+
+function optionsFor(field) {
+  const dynamic = field?.key ? props.dynamicOptions[field.key] : null
+  return dynamic && dynamic.length ? dynamic : (field?.options || [])
+}
 </script>
 
 <style scoped>

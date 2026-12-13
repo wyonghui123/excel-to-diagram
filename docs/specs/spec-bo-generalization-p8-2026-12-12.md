@@ -1009,3 +1009,16 @@ ui_view_config:
 | 零回归 | 无任何页面/组件引用该模块（`grep` 确认仅自身 + spec）；纯 localStorage、不进 URL、不改 schema |
 | 验证 | `vitest viewPresets.spec.js` 9 passed（键格式 / 排序归一 / 快照清洗 / 往返 / 排序列表 / 删除 / 版本不匹配 / 非法 JSON / 空 objectType / 响应式包装） |
 | 后续接入 | 页面接入时：应用快照 → `listPreferences.patch({columnOrder,hidden,width,pageSize,filters})`，排序走现有排序状态；**不要**另建第二套列设置通道 |
+
+#### 13.10.6 实施记录：B4 动态筛选项（2026-12-13）
+
+| 层 | 改动 | 零回归依据 |
+|---|---|---|
+| 模型 / 加载 | `UIFilterDefinition.options_source: Optional[dict]`；`yaml_loader` 只接受 dict | 生产 YAML 零声明 ⇒ `None` |
+| 下发 | `_filters_block` 改为逐条构建：`_filter_options_source` 校验文法（只允许 `type/url/label_field/value_field/ttl_ms`，`type` 仅 `api`，`url` 必须是 `/` 开头站内路径，拒绝 `//` 协议相对），非法 `_warn('INVALID_OPTIONS_SOURCE')` 后整键丢弃；`ttl_ms` 非法回退 300000 并夹取 `[1000, 3600000]` | 未声明/非法 ⇒ `pop('options_source')`，payload 与旧版逐字一致 |
+| 前端映射 | `filterService#transformFilters` 透传 `options_source`（未声明为 `null`） | 既有字段对象只多一个 `null` 键，模板不读取 |
+| 前端加载 | `MetaListPage/useDynamicFilterOptions.js`：`createDynamicFilterOptions`（缓存键 `field.key::url`、TTL、in-flight 去重、失败返回 `[]` 不缓存）+ `useDynamicFilterOptions`（`watch(active, {immediate:true})`，仅展开时加载） | 生产无 `options_source` ⇒ `targets` 为空 ⇒ 零请求 |
+| 前端渲染 | `MetaListAdvancedFilter` 新增 `dynamicOptions` prop 与 `optionsFor(field)`（动态非空优先，否则静态）；`MetaListPage` 接线 | 动态映射为空 ⇒ 回落 `field.options` ⇒ DOM 不变 |
+| 验证 | `vitest dynamicFilterOptions.spec.js` 12 passed、`filterService.spec.js` 61 passed（含既有 49 例）、`MetaListPage/__tests__` 86 passed、`SignatureRequestListPage.spec.js` 6 passed；`test_ui_meta_unit_all.py` 31 passed / 2 failed（同 pre-existing）；`test_ui_view_config_schema.py` 9 passed；三文件 `compileall` exit 0 | — |
+
+**B4 全量回归说明**：`src/components/business/__tests__` + `src/services/__tests__` 全量运行出现 56 例失败，集中在 `ValueHelpField` / `EnumSearchHelp` / `boService` / `hierarchyService` / `relationClassifier-aggregation` / `rfLocalState` 六个 spec；这些 spec 与其被测源文件相对 HEAD **均无改动**（`git status src` 仅列出本批 5 个文件），失败原因为 `useRoute()` 未注入等既有环境问题，与本批无关。相关范围（MetaListPage / MetaForm / filterService / metaResourceService / signature 列表）全部通过。

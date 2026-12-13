@@ -686,11 +686,67 @@ def _form_block(config, meta_obj, warnings: list = None) -> dict:
     }
 
 
-def _filters_block(config, meta_obj) -> Any:
+#: [13.10 B4 2026-12-13] 动态筛选项来源：只允许站内相对路径 + 固定字段映射
+_FILTER_SOURCE_KEYS = ('type', 'url', 'label_field', 'value_field', 'ttl_ms')
+_FILTER_SOURCE_DEFAULT_TTL_MS = 300000
+_FILTER_SOURCE_TTL_RANGE = (1000, 3600000)
+
+
+def _filter_options_source(raw: Any, where: str, warnings: list = None) -> Any:
+    """校验并归一 options_source；非法返回 None（整键丢弃，回退静态 options）。
+
+    文法：{type: 'api', url: '/api/...', label_field?: str, value_field?: str, ttl_ms?: int}
+    安全：url 只接受以 '/' 开头的站内路径，禁止协议/域名（避免声明里塞外链）。
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None
+    extra = [k for k in raw if k not in _FILTER_SOURCE_KEYS]
+    if extra:
+        _warn(warnings, 'INVALID_OPTIONS_SOURCE', where, f'未知键 {sorted(extra)}，整键丢弃')
+        return None
+    if raw.get('type') != 'api':
+        _warn(warnings, 'INVALID_OPTIONS_SOURCE', where, "type 只支持 'api'，整键丢弃")
+        return None
+    url = raw.get('url')
+    if not isinstance(url, str) or not url.startswith('/') or url.startswith('//'):
+        _warn(warnings, 'INVALID_OPTIONS_SOURCE', where, 'url 必须是站内相对路径（以 / 开头），整键丢弃')
+        return None
+    label_field = raw.get('label_field', 'label')
+    value_field = raw.get('value_field', 'value')
+    if not isinstance(label_field, str) or not label_field or not isinstance(value_field, str) or not value_field:
+        _warn(warnings, 'INVALID_OPTIONS_SOURCE', where, 'label_field/value_field 必须是非空字符串，整键丢弃')
+        return None
+    ttl_ms = raw.get('ttl_ms', _FILTER_SOURCE_DEFAULT_TTL_MS)
+    if isinstance(ttl_ms, bool) or not isinstance(ttl_ms, int):
+        _warn(warnings, 'INVALID_OPTIONS_SOURCE', where, 'ttl_ms 非法，回退默认 300000')
+        ttl_ms = _FILTER_SOURCE_DEFAULT_TTL_MS
+    low, high = _FILTER_SOURCE_TTL_RANGE
+    ttl_ms = max(low, min(high, ttl_ms))
+    return {
+        'type': 'api',
+        'url': url,
+        'label_field': label_field,
+        'value_field': value_field,
+        'ttl_ms': ttl_ms,
+    }
+
+
+def _filters_block(config, meta_obj, warnings: list = None) -> Any:
     filters = getattr(getattr(config, 'filter', None), 'filters', None)
     if not filters:
         return []
-    return [_dataclass_to_dict(f) for f in filters]
+    payload = []
+    for f in filters:
+        item = _dataclass_to_dict(f)
+        key = item.get('key') or ''
+        source = _filter_options_source(item.get('options_source'), f'filters.{key}', warnings)
+        if source:
+            item['options_source'] = source
+        else:
+            # 未声明/非法 ⇒ 移除该键，payload 与旧版逐字一致
+            item.pop('options_source', None)
+        payload.append(item)
+    return payload
 
 
 def _policies_block(meta_obj) -> dict:
@@ -800,7 +856,7 @@ def get_ui_meta(object_type: str):
         ('list', lambda: _list_block(config, meta_obj, warnings)),
         ('detail', lambda: _detail_block(config, meta_obj, warnings)),
         ('form', lambda: _form_block(config, meta_obj, warnings)),
-        ('filters', lambda: _filters_block(config, meta_obj)),
+        ('filters', lambda: _filters_block(config, meta_obj, warnings)),
         ('field_policies', lambda: _policies_block(meta_obj)),
     )
     for name, builder in builders:

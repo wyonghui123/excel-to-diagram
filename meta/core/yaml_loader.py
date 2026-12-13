@@ -1612,6 +1612,8 @@ def parse_ui_filter_definition(data: Dict[str, Any]) -> UIFilterDefinition:
         filter_by=data.get("filter_by", ""),
         # [FIX 2026-06-10] 支持 source: enum_value + enum_type 模式
         enum_type=data.get("enum_type", ""),
+        # [13.10 B4 2026-12-13] 动态筛选项来源只接受 dict，非法形态交给下发层校验丢弃
+        options_source=(data.get("options_source") if isinstance(data.get("options_source"), dict) else None),
     )
 
 

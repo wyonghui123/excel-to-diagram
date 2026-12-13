@@ -269,6 +269,9 @@ class UIFilterDefinition:
     filter_by: str = ""  # 依赖的上游筛选器字段
     # [FIX 2026-06-10] 支持 source: enum_value + enum_type 模式 (动态枚举)
     enum_type: str = ""
+    # [13.10 B4 2026-12-13] 动态筛选项来源 {type:'api', url, label_field, value_field, ttl_ms}
+    #   未声明 ⇒ None，下发时整键省略，payload 与旧版逐字一致
+    options_source: Optional[Dict[str, Any]] = None
 
 
 @dataclass
