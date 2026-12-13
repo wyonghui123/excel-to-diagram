@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-12T23:36:06",
+  "generated_at": "2026-12-13T15:15:19",
   "source": "scripts/update_duration_baseline.py 合并 test_temp\\test_durations.json（并集，保留未覆盖旧值）",
   "threshold_seconds": 20.0,
   "top_n": 0,
-  "profiled_files": 1258,
+  "profiled_files": 1260,
   "files": {
     "meta/tests/_consolidated/test_p0_other_domains.py": 10.86,
     "meta/tests/_consolidated/test_p1_api_domains.py": 14.52,
@@ -1262,6 +1262,8 @@
     "meta/tests/unit/test_task_executor_adapter.py": 8.16,
     "meta/tests/unit/test_transition_engine.py": 0.27,
     "meta/tests/unit/test_version_visibility_unit.py": 0.23,
-    "meta/tests/unit/test_workflow_engine.py": 12.52
+    "meta/tests/unit/test_workflow_engine.py": 12.52,
+    "meta/tests/api/test_permission_set_menu_audit.py": 21.02,
+    "meta/tests/api/test_audit_api_contract.py": 83.86
   }
 }

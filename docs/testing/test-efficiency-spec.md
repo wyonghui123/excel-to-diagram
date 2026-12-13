@@ -810,7 +810,83 @@ python d:\filework\test.py --file meta/tests/test_bo_transaction_lock.py
 
 ---
 
-## 11. 变更记录
+## 11. 覆盖率 / 重复 / 缺口 落地计划（v5.45，2026-12-13）
+
+### 11.1 实测基线（静态口径，非行覆盖）
+
+| 指标 | 实测值 | 说明 |
+|---|---|---|
+| 测试文件 | 1361 | `meta/tests/**/test_*.py` 磁盘扫描 |
+| 应用生产模块 | 1296 | 排除 `meta/scripts`、`meta/tools`、`migrations`、`dev` |
+| 直接 import 命中 | 995（76.8%） | 测试源码 AST 解析出的真实 import |
+| import 或模块名命中 | 1062（81.9%） | 兜住 `from meta.core import audit_service` 写法 |
+| 无任何直测入口 | 234 | 其中 12 个连传递可达（reach）都为 0 |
+| 分域 | `core` 404/494（82%）、`api` 87/131（66%）、`import_export` 0/24、`receipt` 2/17、`customer_invoice` 4/15 | 直接 import 口径 |
+| 路由规则 | 625 条，静态前缀命中 530（85%，**上界**），未命中 92，前缀无法解析 3 | `notification` 9、`stats` 9、`self_service` 8、`bo_action` 6、`audit` 5… |
+| 5 行重复块 | 7454 块 / 864 文件（63%） | 含模板脚手架，不等于冗余用例 |
+| 同名 test（≥3 文件） | 17 组 | `test_重复执行幂等` 21、`test_migrate_is_idempotent` 19、`test_回滚再迁移` 8 |
+| 重名 fixture | 109 个名字 | `ds` 153 文件、`conn` 65、`env` 39、`client` 34、`api_client` 20 |
+
+三项局限（结论只能按此口径引用）：
+1. **无行级覆盖证据**：`pytest.ini` 未配 `--cov`，仓库无 `.coverage*`；`coverage`/`pytest-cov` 已安装但未跑过全量。
+2. **路由命中率是上界**：按前缀子串匹配，`/api/v1/permission-sets` 会把 `permission_set_menu_api` 的 6 条路由误判为已覆盖；`<prefix?>` 未解析的 `self_service` 8 条计入未命中。
+3. **`.runtime/test_import_index.json` 已过期**（含已迁移/不存在的路径），本轮弃用，改为磁盘扫描 + AST。
+4. **口径纠错**：本轮曾报「1230/1296（95%）」，原因是聚合脚本只遍历了「缺口 TOP80 列表」，把 234 个缺口里的 168 个当成已覆盖；正确值见上表，后续引用一律用 81.9%。
+
+### 11.2 T1：dimension 双胞胎去重（P0，本轮）
+
+- 证据：`test_management_dimension_api.py` ↔ `test_permission_dimension_api.py` 各 678 行、326 个 5 行重复块、文本相似度 91.5%、10 个同名用例；重复部分是整套脚手架（`MockDataSource`、约 110 行 DDL、seed、`_setup_engine`、fixture），用例本身不同（一个测 `management_dimension_api` 用 `roles.role_id`，一个测 `permission_dimension_api` 用 `permission_sets.permission_set_id`）。
+- 改动：
+  1. 新增 `meta/tests/shared/dimension_api_harness.py`：`MockDataSource` + `create_dimension_schema(subject_table, subject_column)` + `seed_dimension_data(...)` + `dimension_client(api_module, register, engine_cls, subject_table, subject_column)` 上下文管理器（含临时库创建/清理、`FLASK_ENV` 还原）。
+  2. 两个测试文件删除本地脚手架，改为 12 行薄 fixture 调用 `dimension_client(...)`；`sys.path.insert` 脚手架一并删除（`pytest.ini` 已有 `pythonpath = .`）。
+- 验收：`python d:\filework\test.py --file meta/tests/api/test_management_dimension_api.py meta/tests/api/test_permission_dimension_api.py` 用例数与改前一致、P 全绿；单文件行数下降 ≥300。
+- 回滚：`git checkout -- <两个测试文件>` 并删除新模块。
+
+### 11.3 T2：`audit_api` 5 条路由契约测试（P0，本轮）
+
+- 缺口证据：`/api/v1/audit/compliance`、`/decisions`、`/meta/actions`、`/retry/status`、`/retry/trigger` 在全部测试源码中零字面引用（`/api/v2/audit/operation/<trace_id>` 只出现在 `factories/docs` 模板）。
+- 改动：新增 `meta/tests/api/test_audit_api_contract.py`，覆盖 5 条路由的成功路径 + 至少 1 条参数错误路径；断言 HTTP 状态与响应契约字段，不断言「任何码都算过」。
+- 验收：`test.py --file` 全绿；`lint_tests.py --changed` 无新增问题。
+
+### 11.4 T3：`permission_set_menu_api` 5 条路由（P0，本轮）
+
+- 缺口证据（2026-12-13 复核，原判据已纠错）：`meta/tests/api/test_permission_set_all.py` 已直测
+  `GET/PUT /<id>/menu-permissions`（含 PUT 空 body 400）与 `GET /<id>/unified-permissions`，
+  故「6 条路由零引用」是静态索引过期造成的误判；真实缺口只有 2 条：
+  `GET /<id>/permission-audit`、`POST /<id>/permission-audit/cleanup`。
+- 顺带发现并修复生产缺陷：上述两条路由惰性导入的 `meta.services.role_consistency_audit`
+  模块已改名为 `meta.services.permission_set_consistency_audit`，导入失败被兜底成 500，
+  前端 `src/services/domain/P02/permissionService.js` 的「权限体检 / 一键清理」因此不可用。
+  本轮修正 import（`permission_set_menu_api.py` 2 处 + docstring 1 处），端点恢复 200。
+- 改动：新增 `meta/tests/api/test_permission_set_menu_audit.py`（9 例），**不重复**既有成功路径，
+  只锁「体检报告契约（`ok/issues/summary`）、不存在权限集空报告、cleanup 幂等 no-op、
+  401/403 边界」，并补 PUT menu-permissions 的精确 403（既有用例用 `in (200, 403)` 兜底无效）。
+- 数据安全：写路径统一使用 `permission_set_id=9999999`（不存在），不触碰真实角色配置。
+- 验收：`test.py --file meta/tests/api/test_permission_set_menu_audit.py` → 9 passed（Trace `f5fb1c67…`）。
+
+### 11.5 T4：迁移幂等断言参数化（P1，下一批）
+
+- 证据：`test_重复执行幂等` 21 文件、`test_migrate_is_idempotent` 19、`test_回滚再迁移` 8，断言模式基本一致（跑两遍迁移 → 版本表/表结构不变）。
+- 改动：先在 `meta/tests/migrations/` 建 `test_migration_idempotency_matrix.py`，用 `(migration_module, params)` 参数化 3 个试点；保留各文件独有断言；试点通过后再逐批迁入并删除重复用例。
+- 不做：不为了合并而删除各文件中的结构断言（DDL 本身是被测对象）。
+
+### 11.6 T5：`ds`/`conn`/`env` fixture 收敛（P1，分批）
+
+- 证据：`conftest.py` 已有 canonical `ds`，但 153 个文件本地重定义并 shadow；`conn` 65、`env` 39。
+- 改动：①补 `conn`/`env` canonical 实现到 `conftest.py`；②本轮只迁移被 T1–T3 触及的文件；③其余按目录分批（每批 ≤10 文件，独立跑 `--file` 验证），禁止一次性批量删本地 fixture。
+- 验收：`lint_tests.py` 的 `duplicate-fixture-def` 计数只降不升（基线在 `meta/tests/lint_baseline.json`）。
+
+### 11.7 T6：真实行覆盖（P1，需一次全量）
+
+- 方式：不违反 L1 —— 用 `COVERAGE_PROCESS_START` + `sitecustomize.py`（`coverage.process_startup()`），仍由 `python d:\filework\test.py --all` 驱动；跑完 `coverage combine` → `coverage json`，产出「应用模块行覆盖 < 60%」排序。
+- 验收：生成覆盖率 JSON 与缺口 TOP50，与 11.1 静态口径对照（静态「无入口」但行覆盖高的 mixin 应降级为「有执行、缺隔离」）。
+
+### 11.8 执行顺序与门禁
+
+`T1 → T2 → T3 → lint --changed + test.py --file → T6（后台全量）→ T4/T5 分批`。
+每批收尾：`python scripts/lint_tests.py --changed`（medium 无新增、基线不升）+ 受影响文件 `test.py --file` 全绿 + 单次 commit（消息含 `T1/T2…` 标签）。
+
+## 12. 变更记录
 
 | 日期 | 版本 | 内容 |
 |---|---|---|
@@ -899,3 +975,4 @@ python d:\filework\test.py --file meta/tests/test_bo_transaction_lock.py
 | 2026-12-13 | v5.42 | **P1 落地：`setup-swallow-except`（medium），堵住「前置造数失败被吞 → 用例假绿」通道；P2 `assert-helper-preference` 实测后否决（噪音 48%，不落地）**。<br>① **`setup-swallow-except` 口径**（三轮回撤收敛，见③）：判 `setup_*`/`_ensure_*`/`_prepare_*`/`_seed_*`/`_init_*`/`setUp*` 等 setup 类 helper 与 `@pytest.fixture`（含 `@pytest.fixture(...)` 带参形式）的**准备段**——fixture 内 `yield` 之后的清理代码不判；只认「handler 体只有 `pass` / 日志调用 / 空 `return`」的静默吞掉；`ImportError`/`ModuleNotFoundError` 兜底与幂等 DDL（字面量 `IF [NOT] EXISTS`、`CREATE_TABLE` 类常量名）豁免；不进嵌套类/函数（先误把 fixture 内 MockDS 的 `find()` 算进来）。逃生口 `ALLOW_SWALLOW_EXCEPT` + 理由。<br>② **收敛过程与误报**：初版「handler 无 `raise` 即报」→ 5 处/4 文件，含 2 类误报（fixture 内嵌套 MockDS 的 `find()` 容错、`except: detect_runtime_config(...)` 有意降级）；扩展 fixture 准备段后 7 处/6 文件；加入「只认静默」「不进嵌套类」「幂等 DDL 豁免」后收敛为 **1 处 / 1 文件**（`meta/tests/test_utils.py::ensure_audit_log_columns` 的 `conn.commit()` 吞异常——提交失败但用例继续跑，属真实风险）。抽检 7 处 → 保留 1 处，误报率 6/7 被规则吸收后为 0。<br>③ **数据与验证**：全量 `high=0 / medium=114（原 113 + 1）/ low=1428`；baseline **1474→1475 键**（+1，存量无一处上升）；三道门禁全绿——`--fail-on high --baseline` exit 0、`--fail-on medium --baseline` exit 0（`114 处存量问题均不高于基线`）、`--changed --fail-on medium --baseline` exit 0（`high=0 medium=0 low=0`）；探针（fixture 准备段 `except: pass` + `setup_items()` 仅日志）命中 **2 处**，`--root` 扫描 exit 0（未超 high 阈值）、汇总 `medium=2` 证明可拦。<br>④ **P2 否决证据**：`assert-helper-preference`（原始 `assert` ≥30 且未 import `shared/assertions`，仅 `--strict` info）实测 **652 / 1357 文件 = 48%**，远超噪音准则（0.1%~2%）；根因是断言密度本身健康（p50=2 / p95=7 条每用例），「30 条/文件」几乎人人触发，且「未复用 helper」不等于用例质量差。结论：不落地为 lint，`shared/assertions` 保持「可选复用」，只在模板/规范里引导；`--strict` 全量运行（含该检查时的）数据保留为评估依据 `high=0 medium=138 low=2024`。<br>⑤ 文档：`docs/testing/README.md` lint 26→27 项（仅加 setup-swallow-except，不加被否决的 P2）；`.trae/rules/test-case-standards.md` 反模式新增 18（setup/fixture 准备段静默吞异常）。 |
 | 2026-12-13 | v5.44 | **性能与效果双维分析：新增 `status-any`（low）冻结「任何结果都算过」的期望状态码集合；耗时基线失真与 seed 冷建税定位为性能主因**。<br>① **效果扫描**（1507 文件 AST）：宽松期望码集合 **311 处 / 39 文件（2.6%）**——直接 `assert resp.status_code in [...]` 284 处、`expected_status=[...]` 14 处、模块级常量 13 个（`OK_AUTH = [200, 401, 403, 410]`、`CREATE_OK = (201, 200, 401, 400, 403, 410)` 之类）；抽检 2/2 属实（`test_api_v2_consumer_scenarios.py` 的「不存在的 action 应报错」用例接受 200/400/401/404，返回 200 也过）。只断言状态码、不验响应体/副作用的用例 **576 / 89 文件（42%）**；244 文件无任何错误路径断言；无显式断言 217 个，抽检多为 `validate_*` 契约函数或约束插入，合法，不设门禁。<br>② **`status-any` 口径**：字面量状态码集合 ≥4 且同时含 2xx 与 4xx/5xx，覆盖三种形态（直接 `assert ... in`、`expected_status=` 关键字、被引用的模块级常量）；含 5xx 的直接字面量已由 `weak-status-assert(high)` 拦截，此处不重复；逃生口 `ALLOW_WIDE_STATUS` + 理由。<br>③ **性能画像**（`test_temp/test_durations.json`，760 文件实测 / 基线 1258 文件）：串行 3809s，p50 0.67s / p90 10.4s / p95 16.6s / p99 113s；slow 车道 31 文件占 **56%** 时间，fast 车道 729 文件里 431 个 <1s；14 文件比基线 >1.5 倍且 >20s——`test_schema_migration_drift` 1.56→258.6s、`test_platform_gates_all` 1.31→101.1s、`test_health_apps_visibility_20260925` 12.17→271.4s、`test_permission_sync_audit_all` 7.06→126.4s、`test_meta_api` 11.24→113.3s。根因 = `platform_migrated_seed` 冷建（~110s/worker）被记到「worker 内首个请求它的文件」头上，而基线是缓存命中环境下测的，故基线失真、PERF-GATE 假阳性。<br>④ **seed 缓存诊断**：`PLATFORM_SEED_CACHE_DIR` 未配置 → 外部共享缓存未启用；`test_temp` 堆积 **42 个** `platform_seed_<hash>.db`（每个 14–15MB，合计约 600MB），哈希随 YAML/迁移变更刷新且旧文件无清理；本轮 13:41 的 `base_test.db.stamp` 说明又冷建一次。建议先配共享缓存目录 + 清理旧 seed，再跑覆盖率 ≥80% 的全量后重建耗时基线。<br>⑤ 验证：全量 `high=0 / medium=155 / low=1745（1428 + 311 + 6）/ info=840`；baseline **1499→1538 键**（+39 = status-any 的 39 个文件键），`存量上升(不吸收): duplicate-test-def|meta/tests/migrations/test_v538_hcm_payroll_period.py 3→4`（来自既存提交 `640c1b59`，不吸收）；`--fail-on high --baseline` exit 0、`--fail-on medium --baseline` exit 0；`--fail-on low --baseline` exit 1，仅上述 1 条既有 drift。<br>⑥ 文档：`docs/testing/README.md` lint 29→30 项；`.trae/rules/test-case-standards.md` 反模式新增 24（期望码过宽）。 |
 | 2026-12-13 | v5.43 | **质量缺口分析后新增两条 medium：`raises-broad`（异常断言未收窄）与 `real-db-dependency`（测试直连开发库）**。<br>① **扫描基线与缺口定位**：1506 测试文件 / 471,623 行 / 21,389 个 test 函数 / 51,735 条断言；断言密度 p50=2、p95=7，用例长度 p50=9 / p90=22 行（>100 行仅 9 个），结构性指标健康；缺口集中在「异常断言强度」与「测试隔离」，原 27 项 lint 均未覆盖。<br>② **`raises-broad` 口径**：`pytest.raises(Exception/BaseException)` 且无 `match=`、未在 with 块内或 `as exc` 变量上断言 `.code/.error_code/.value/.message/.args` 即报；逃生口 `ALLOW_BROAD_RAISES` + 理由。实测 **25 处 / 17 文件（1.1%）**；抽检 6 处均属实（`test_f4_address_library.py:261` 重复编码写 `Exception`、`test_payroll_period_service.py:139` 导出前置校验写 `Exception`），`test_workflow_trigger_all.py` 因 with 后 `assert exc.value.findings[0].code` 被正确豁免（首版未识别 `as exc` 后置断言，误报 3 处后修正）。<br>③ **`real-db-dependency` 口径**：仅判 `get_data_source(...)` / `connect(...)` 的参数含字面量 `architecture.db`，或路径由 `__file__` 相对拼接；`tmp_path`/`tempfile` 变量、`conftest.py`、`/e2e/` 层豁免；逃生口 `ALLOW_REAL_DB` + 理由。实测 **16 处 / 7 文件（0.5%）**；抽检确认 `query/test_query_filters.py` 直连开发库、`permission`/`role` 的 v1 cleanup 用 PRAGMA 断言开发库 schema、`core/test_core_utilities.py` 直连后用「查不到返回 None」弱断言；`test_platform_common_app_build.py` 的 fixture 临时目录（`Path(d) / "architecture.db"`）首版误报 2 处，改为「仅字面量或 `__file__` 定位」后豁免。全量字符串扫描原为 94 文件/6.2%，其中大量是 tmp_path 快照、skipif 存在性检查与文档字符串，直接做门禁噪音过大，故收窄到「真实连接调用」。<br>④ **验证**：全量 `high=0 / medium=155（114+25+16）/ low=1428 / info=835`；baseline **1475→1499 键**（+24，`存量上升(不吸收): []`）；三闸门全绿——`--fail-on high --baseline` exit 0、`--fail-on medium --baseline` exit 0（`155 处存量问题均不高于基线`）、`--changed --fail-on medium --baseline` exit 0（`0 处存量问题均不高于基线`）。<br>⑤ 文档：`docs/testing/README.md` lint 27→29 项（两条 medium 及逃生口说明）；`.trae/rules/test-case-standards.md` 反模式新增 19（`pytest.raises(Exception)` 兜底）、20（测试直连开发库）。<br>⑥ **未落地项**：弱断言（`assert x`/`is not None`，859 用例=4%）、条件断言（`if` 内 610 处=11%）、跨文件近似重复（102 组，`parametrize` 采用率仅 13.8%）均因噪音/需语义判断不设门禁，保留在规范引导层；已写入 `.trae/rules/test-case-standards.md` 反模式 21-23（弱断言 / 条件断言 / 参数化）作为评审引导。 |
+| 2026-12-13 | v5.45 | **覆盖率 / 重复 / 缺口三维分析定稿并转成执行计划（见 §11），同时修正一处口径虚高（95% → 81.9%）**。<br>① **实测基线**（静态口径，1361 测试文件 / 1296 应用模块）：直接 import 995（76.8%）、import 或模块名命中 1062（81.9%）、无任何入口 234（其中 12 个 reach=0，最重 `deep_mutation_engine` 355 行、`permission_set_consistency_audit` 340、`consistency_service` 328）；分域直测 `core` 404/494（82%）、`api` 87/131（66%）、`import_export` 0/24、`receipt` 2/17、`customer_invoice` 4/15。<br>② **口径纠正**：上一版聚合脚本只遍历「缺口 TOP80 列表」，把 168 个缺口误当已覆盖而报 95%；本版按分域聚合重算为 81.9%，后续引用一律用新值。另：`.runtime/test_import_index.json` 已过期（含已迁移路径），本轮弃用，改磁盘扫描 + AST。<br>③ **重复**：5 行重复块 7454 个 / 864 文件（63% 含模板脚手架）；真复制 = dimension 双胞胎 326 块 / 相似度 91.5% / 10 个同名用例；17 组同名 test（`test_重复执行幂等` 21 文件、`test_migrate_is_idempotent` 19、`test_回滚再迁移` 8）；109 个重名 fixture（`ds` 153 文件、`conn` 65、`env` 39）。<br>④ **缺口**：路由 625 条、静态前缀命中 530（上界）、未命中 92（`notification` 9 / `stats` 9 / `self_service` 8 / `bo_action` 6 / `audit` 5…）；`audit_api` 的 `/compliance`、`/decisions`、`/meta/actions`、`/retry/status`、`/retry/trigger` 经全仓检索确认零字面引用；`permission_set_menu_api` 6 条路由因前缀 `/api/v1/permission-sets` 被其他用例命中而被误判为已覆盖。<br>⑤ **落地计划（§11）**：T1 dimension 脚手架收敛（新增 `shared/dimension_api_harness.py`）→ T2 `audit_api` 5 路由契约测试 → T3 `permission_set_menu_api` 6 路由直测 → T4 迁移幂等参数化试点 → T5 `ds/conn/env` fixture 分批收敛 → T6 `COVERAGE_PROCESS_START` 全量行覆盖（仍走 `test.py --all`，不破 L1）。每批门禁：`lint_tests.py --changed` + 受影响文件 `test.py --file` 全绿。 |

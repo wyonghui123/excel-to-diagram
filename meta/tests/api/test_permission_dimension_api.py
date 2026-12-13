@@ -1,190 +1,32 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 本文件含裸 SQL 构造权限测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_RAW_SQL: 本文件含裸 SQL 构造权限测试数据，守卫豁免（2026-11-09 恢复覆盖）
 """
 管理维度权限配置 API 集成测试
+
+脚手架已收敛到 meta/tests/shared/dimension_api_harness.py（v5.45 T1）。
 """
 
 import json
-import os
-import sys
-import tempfile
 
 import pytest
 
-import sqlite3
-
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, _PROJECT_ROOT)
-
-from flask import Flask, g
-
 from meta.api.permission_dimension_api import register_permission_dimension_apis
 from meta.services.permission_dimension_engine import PermissionDimensionEngine
+from meta.tests.shared.dimension_api_harness import dimension_client
 
 pytestmark = pytest.mark.integration
 
 
-class MockDataSource:
-    """模拟数据源"""
-
-    def __init__(self, db_path):
-        self.db_path = db_path
-        self.conn = sqlite3.connect(db_path)
-        self.conn.row_factory = sqlite3.Row
-
-    def execute(self, sql, params=None):
-        cursor = self.conn.cursor()
-        if params:
-            cursor.execute(sql, params)
-        else:
-            cursor.execute(sql)
-        self.conn.commit()
-        return cursor
-
-    def close(self):
-        self.conn.close()
-
-
-def _init_test_database(ds):
-    """初始化测试数据库"""
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            code TEXT
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS versions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            product_id INTEGER NOT NULL,
-            name TEXT NOT NULL,
-            code TEXT,
-            FOREIGN KEY (product_id) REFERENCES products(id)
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS domains (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            version_id INTEGER NOT NULL,
-            domain_name TEXT NOT NULL,
-            code TEXT NOT NULL,
-            FOREIGN KEY (version_id) REFERENCES versions(id)
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS sub_domains (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            domain_id INTEGER NOT NULL,
-            sub_domain_name TEXT NOT NULL,
-            code TEXT NOT NULL,
-            FOREIGN KEY (domain_id) REFERENCES domains(id)
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS service_modules (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sub_domain_id INTEGER NOT NULL,
-            module_name TEXT NOT NULL,
-            code TEXT NOT NULL,
-            FOREIGN KEY (sub_domain_id) REFERENCES sub_domains(id)
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS business_objects (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            service_module_id INTEGER NOT NULL,
-            object_name TEXT NOT NULL,
-            code TEXT NOT NULL,
-            FOREIGN KEY (service_module_id) REFERENCES service_modules(id)
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS permission_sets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            code TEXT NOT NULL
-        )
-    """)
-
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS permission_rules (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            permission_set_id INTEGER NOT NULL,
-            resource_type TEXT NOT NULL,
-            condition TEXT NOT NULL,
-            permission_level TEXT NOT NULL DEFAULT 'read',
-            is_denied INTEGER DEFAULT 0,
-            inherit_to_children INTEGER DEFAULT 1,
-            propagate_to_parents INTEGER DEFAULT 1,
-            analysis_mode TEXT,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            created_by INTEGER,
-            updated_at TEXT,
-            FOREIGN KEY (permission_set_id) REFERENCES permission_sets(id)
-        )
-    """)
-
-    ds.execute("INSERT INTO products (id, name, code) VALUES (1, '产品A', 'PROD_A')")
-    ds.execute("INSERT INTO versions (id, product_id, name, code) VALUES (1, 1, 'V1.0', 'V1')")
-
-    ds.execute("INSERT INTO domains (id, version_id, domain_name, code) VALUES (1, 1, '供应链', 'SUPPLY_CHAIN')")
-    ds.execute("INSERT INTO domains (id, version_id, domain_name, code) VALUES (2, 1, '财务', 'FINANCE')")
-
-    ds.execute("INSERT INTO sub_domains (id, domain_id, sub_domain_name, code) VALUES (1, 1, '采购管理', 'PROCUREMENT')")
-    ds.execute("INSERT INTO sub_domains (id, domain_id, sub_domain_name, code) VALUES (2, 1, '库存管理', 'INVENTORY')")
-
-    ds.execute("INSERT INTO service_modules (id, sub_domain_id, module_name, code) VALUES (1, 1, '采购订单', 'PO')")
-
-    ds.execute("INSERT INTO business_objects (id, service_module_id, object_name, code) VALUES (1, 1, '采购订单头', 'PO_HEADER')")
-
-    ds.execute("INSERT INTO permission_sets (id, name, code) VALUES (1, '供应链管理员', 'SUPPLY_CHAIN_ADMIN')")
-
-    ds.execute("""
-        INSERT INTO permission_rules
-        (permission_set_id, resource_type, condition, permission_level, is_denied, inherit_to_children, propagate_to_parents)
-        VALUES (1, 'domain', 'id = 1', 'write', 0, 1, 1)
-    """)
-
-
-def _setup_engine(ds):
-    """设置引擎"""
-    import meta.api.permission_dimension_api as api_module
-    api_module._data_source = ds
-    api_module._engine = PermissionDimensionEngine(ds, ttl_seconds=300)
-
-
 @pytest.fixture(scope='class')
 def mgmt_dimension_client():
-    os.environ["FLASK_ENV"] = "testing"
-
-    db_fd, db_path = tempfile.mkstemp(suffix=".db")
-    ds = MockDataSource(db_path)
-    _init_test_database(ds)
-
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.config["SECRET_KEY"] = "test-secret-key"
-
-    _setup_engine(ds)
-
-    register_permission_dimension_apis(app)
-
-    client = app.test_client()
-
-    yield client, ds
-
-    ds.close()
-    os.close(db_fd)
-    os.unlink(db_path)
-    if "FLASK_ENV" in os.environ:
-        del os.environ["FLASK_ENV"]
+    with dimension_client(
+        api_module='meta.api.permission_dimension_api',
+        register=register_permission_dimension_apis,
+        engine_cls=PermissionDimensionEngine,
+        subject_table='permission_sets',
+        subject_column='permission_set_id',
+    ) as ctx:
+        yield ctx
 
 
 class TestPermissionDimensionAPI:

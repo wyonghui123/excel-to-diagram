@@ -560,12 +560,17 @@ def get_role_permission_audit(permission_set_id):
 
     6 项校验：孤儿功能权限 / 空授权菜单 / 写权限无数据范围 /
     范围无关联菜单 / 残留排除记录 / 超级权限提示。
-    逻辑在 meta.services.role_consistency_audit，口径对齐 _build_role_unified_data。
+    逻辑在 meta.services.permission_set_consistency_audit，口径对齐 _build_role_unified_data。
     """
-    from meta.services.role_consistency_audit import run_role_consistency_audit
+    # [FIX v5.45 T3] 原引用 meta.services.role_consistency_audit 已不存在（模块改名为
+    #   permission_set_consistency_audit），该惰性导入导致本端点永远 500，
+    #   前端 P02/permissionService.js 的"权限体检"按钮不可用。
+    from meta.services.permission_set_consistency_audit import (
+        run_permission_set_consistency_audit,
+    )
     try:
         ds = _get_data_source()
-        result = run_role_consistency_audit(ds, permission_set_id)
+        result = run_permission_set_consistency_audit(ds, permission_set_id)
         return ok(result)
     except Exception as e:
         import traceback
@@ -581,7 +586,10 @@ def cleanup_role_permission_audit(permission_set_id):
     仅删除不属于任何已分配菜单的 permission_set_permissions 行，
     已分配菜单的授权/显式 Deny 一律保留。
     """
-    from meta.services.role_consistency_audit import cleanup_role_permission_residue
+    # [FIX v5.45 T3] 同上：模块名已改为 permission_set_consistency_audit
+    from meta.services.permission_set_consistency_audit import (
+        cleanup_role_permission_residue,
+    )
     try:
         ds = _get_data_source()
         with ds.transaction():
