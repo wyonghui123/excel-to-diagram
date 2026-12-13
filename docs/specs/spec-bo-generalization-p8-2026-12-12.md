@@ -637,7 +637,7 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 
 合计 17 ⇒ 真正需元数据化的是 **6 个本地表**，不是 17。补充判据：`RelatedTasksSection.vue` 的 7 态与 `taskStatus.js` 的 11 态**同名不同义**（前者无 `ready/claimed/...`，是对象页任务卡片），不得合并。
 
-### 11.3 F3 已执行：三条棘轮
+### 11.3 F3 已执行：三条棘轮（另有状态对齐守卫，见 §11.5）
 
 `meta/tests/test_frontend_convention_guard.py` + `frontend_convention_baseline.json`（失败文案均含「改用 X」）：
 
@@ -647,8 +647,24 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 
 **不做**金额格式棘轮：`toFixed(2)` 的 6 文件里 `platform/diagram/mermaid/tooltip/useTooltip.js` 占 12 处且是 tooltip 定位，属误报，不构成金额口径。
 
-### 11.4 后续（未执行）
+### 11.4 后续候选（核验后判定见 §11.5）
 
-- **F1b**：后端补 `task_status`（11 态 label/tone）等枚举端点，把 `taskStatus.js` 与 5 个本地表降级为消费方（须逐位对齐文案，不改现有中文）。
-- **F2**：13 处页面内联 `columns` 改 `ui_view_config`（`MetaTable` 已支持覆盖）。
+- **F1b**：后端补 `task_status`（11 态 label/tone）等枚举端点，把 `taskStatus.js` 与 5 个本地表降级为消费方（须逐位对齐文案，不改现有中文）——**已判定不执行**。
+- **F2**：页面内联 `columns` 改 `ui_view_config`（`MetaTable` 已支持覆盖）——**已判定不做存量迁移**（口径纠正见 §11.5）。
 - 不做：i18n 批量迁移（497 个中文文件 vs `t()` 仅 6）、echarts / 样式元数据化、在 `src/config` 新建业务状态表（会成为第三份真源）。
+
+### 11.5 F1b / F2 核验结论：均不执行（前提证伪）
+
+**F1b（补后端枚举，让 6 个本地表降级为消费方）**：
+
+1. `equipment.operational_status` 后端 YAML 已有 `enum_values`，但与前端**文案已漂移 2/6**：`IDLE` 前端「待机」vs 后端「空闲」、`MAINTENANCE` 前端「保养」vs 后端「维保中」⇒ 直接改成消费后端枚举会改展示文案，违反「文案逐位不变」。
+2. 其余 4 类在 `meta/schemas` **无对应枚举**：WMS 任务态（`ready/claimed/...`）、对象页任务态（`approval_pending/paused`）、谈判态（`awarded/evaluating`）、关系态（`active/inactive`）——按 `enum_type: <name>` 与 `- value: <code>` 双口径检索均 0 命中。
+3. 补 YAML 枚举会进 `generated_schema.sql` 的 CHECK 约束 ⇒ 属 DDL/行为变更，需域负责人确认，不是通用化批次能附带做的。
+
+⇒ F1b 降级为「枚举 / 文案对齐清单」，待文案轴确认后单独排期；本批次不改任何前端文案。
+
+**F2（内联 `columns` 改 `ui_view_config`）——统计口径纠正**：
+
+严格口径（`const *columns* = [ ... field:` ≥3）全仓仅 **1** 个文件（`src/composables/conditionRule/rule-helpers.ts`，且非表格声明）。此前「13 处内联 columns」实为把 `<el-table-column>` 手写表格计入；实际手写表格 **17** 个 views（另有 1 个 spec 文件）：`EngineeringChange*` 3 个、`signature/*` 4 个、`RuleCenter*` 2 个、`PermissionSetCenter` / `MetaReportPage` / `EquipmentRuntimeBoard` / `SupplierUninvoicedLedger` / `ComponentComparison` / `NotificationSettingsPage` / `SourcingRuleDetailContent` / `ThemePreview`。其中 diff 页、看板、权限矩阵、签名子表属定制渲染，迁移到 `MetaTable` 会改布局与文案 ⇒ **不做存量批量迁移**，只约定「新增列 / 改序优先改 BO YAML」。
+
+**新增守卫（规则 4）**：`src/constants/taskStatus.js` 的 11 态键集合必须与 `meta/core/task_schema.py::TASK_STATUSES` 逐项一致（只比代码集合，不比文案）——该文件是展示副本，候选枚举以后端为准，前端不得先长出后端不存在的状态。`test_frontend_convention_guard.py` 现为 4 条，全部通过。

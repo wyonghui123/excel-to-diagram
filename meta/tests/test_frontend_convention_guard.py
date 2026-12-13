@@ -10,7 +10,10 @@
   3. 不得新增本地字面量状态映射（STATUS_LABEL* / statusOptions / statusMap 直接
      赋值为 [ 或 { 字面量）：状态中文与色调应来自后端枚举
      （useEnumMeta / columns.enum_values）或唯一真源 src/constants/taskStatus.js
-     （task.v1 状态，后端暂无 label 端点，见该文件头注释）。
+     （task.v1 状态，后端暂无 label 端点，见该文件头注释）；
+  4. src/constants/taskStatus.js 的状态键集合必须与后端
+     meta/core/task_schema.py::TASK_STATUSES 逐项一致（只比代码集合，不看文案）：
+     该文件是展示副本，候选枚举以 task_schema 为准，前端不得先长出后端没有的状态。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 ssot_adoption / layering 一致。
 基线文件：meta/tests/frontend_convention_baseline.json。
@@ -39,6 +42,9 @@ _LOCAL_STATUS_MAP = re.compile(
 #: 平台客户端与测试工厂：'/api/' 前缀是它们的职责，不计入规则 2。
 _RAW_API_ALLOW = frozenset({'src/utils/api.js', 'src/utils/httpClient.js'})
 _TEST_DIR_PREFIX = 'src/test/'
+
+#: 规则 4：前端任务状态展示副本（唯一真源文件）。
+_TASK_STATUS_JS = ROOT / 'src' / 'constants' / 'taskStatus.js'
 
 
 def _load_baseline():
@@ -138,3 +144,23 @@ def test_local_status_map_ratchet():
         '不要各自新建映射表。新增文件：{2}'.format(len(actual), limit, added))
     _shrink(local_status_map_files=len(actual),
             local_status_map_list=actual)
+
+
+def _js_task_status_keys():
+    text = _TASK_STATUS_JS.read_text(encoding='utf-8')
+    block = re.search(r'export const TASK_STATUS_LABELS = \{(.*?)\n\}', text, re.S)
+    assert block, 'taskStatus.js 的 TASK_STATUS_LABELS 结构变了，请同步本守卫'
+    return set(re.findall(r'^\s+(\w+):', block.group(1), re.M))
+
+
+def test_task_status_frontend_parity():
+    """前端 taskStatus.js 与后端 TASK_STATUSES 的键集合必须一致。"""
+    from meta.core.task_schema import TASK_STATUSES
+
+    js_keys = _js_task_status_keys()
+    backend = set(TASK_STATUSES)
+    assert js_keys == backend, (
+        'taskStatus.js 与后端 TASK_STATUSES 漂移：前端多出 {0}，前端缺少 {1}。'
+        '前端只是展示副本，候选枚举以 meta/core/task_schema.py 为准；'
+        '新增/删除任务状态请先改后端，再同步 statusLabel()/statusTone()。'
+        .format(sorted(js_keys - backend), sorted(backend - js_keys)))
