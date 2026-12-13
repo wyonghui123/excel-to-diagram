@@ -578,6 +578,24 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
     })
   }
 
+  // [13.10 B5 补链 2026-12-13] 后端 detail.sections 按字段下发 field_states，
+  //   但页面侧分区是从 facets / form.sections 重新拼装的，不含该键。
+  //   这里把后端声明按字段 id 汇总后挂到带字段组的分区上（FieldGroupSection 只查自己字段的 id，
+  //   跨分区汇总不会互相影响）；生产 YAML 目前零声明 ⇒ 不写该键，渲染逐字不变。
+  const mergedFieldStates = {}
+  ;(entityMeta?.detail?.sections || []).forEach((sec) => {
+    const states = sec?.field_states
+    if (!states || typeof states !== 'object') return
+    Object.assign(mergedFieldStates, states)
+  })
+  if (Object.keys(mergedFieldStates).length) {
+    sections.forEach((sec) => {
+      if (Array.isArray(sec.fieldGroups) && sec.fieldGroups.length) {
+        sec.field_states = mergedFieldStates
+      }
+    })
+  }
+
   console.log(`[DetailPage] [SYMBOL] computedSections 结果: ${sections.length} 个 section, 模式=${effectiveMode}, isEditing=${isEditing}`, sections.map(s => ({ key: s.key, type: s.type, fieldGroups: s.fieldGroups?.length, assocName: s.assocName })))
 
   return sections

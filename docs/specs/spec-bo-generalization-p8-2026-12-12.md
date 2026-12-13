@@ -1061,3 +1061,16 @@ ui_view_config:
 | 边界 | 快照里的排序只接受 `{prop, order:'asc'\|'desc'}`，其余形态归一为 `null`（避免回填出非法排序）；同一视图名重复保存＝覆盖（含 `updatedAt`） |
 | 验证 | `vitest viewPresets.spec.js` 14 passed（store 原 9 例 + `useViewPresetActions` 新增 5 例：保存快照进清单 / 应用 patch+分页复位+筛选排序回填+重载 / 未启用或视图不存在零副作用 / `autoLoad=false` 不请求 / 删除同步）；回归 `src/components/business/MetaListPage` + `filterService.spec.js` 共 8 文件 164 passed |
 | 未做 | 不做视图重命名、不做「设为默认视图」、不做跨设备同步（纯 localStorage，与既有偏好同口径）；不把视图写进 URL query（避免与筛选/分页 URL 同步冲突） |
+
+#### 13.10.10 实施记录：详情分区 field_states 补链（2026-12-13，二次检查发现）
+
+二次检查发现 13.10.8 的消费点在生产链路上取不到数据：后端 `field_states` 只随 `detail` 块（`detail.sections[].field_states`）下发，而通用详情页的分区由 `detailSections.js` 从 `ui_view_config.detail.facets` / `form.sections` **重新拼装**（新对象字面量，不 spread 后端分区），`FieldGroupSection` 因此永远拿到 `undefined`。属「覆盖不到」而非行为回归——此前生产 YAML 零 `field_states` 声明，页面上看不到任何差异。
+
+| 项 | 内容 |
+|---|---|
+| 落点 | `DetailPage/detailSections.js` 末尾：把 `entityMeta.detail.sections[].field_states` 按字段 id 汇总成一份，挂到所有带 `fieldGroups` 的分区上 |
+| 为何汇总而非按 key 匹配 | 前端把同类型 facet 合并成分区（如多个 `fieldGroup` facet 合成一个「基本信息」），其 `key`（`'basic'`）与后端 `section.key`（facet 的 key/id）不同源；`field_states` 以字段 id 为键，`FieldGroupSection` 只查自己字段的 id，汇总后跨分区不会互相影响 |
+| 零回归 | 汇总结果为空（生产现状：无任何 `field_states` 声明）⇒ 不写该键，分区对象与旧版逐字一致；不新增分区、不改 `fieldGroups` 结构、不改分区顺序 |
+| 验证 | 新增 `DetailPage/__tests__/detailSections.conditions.spec.js` 3 passed（声明时挂载 / 仅 `field_labels` 时不新增键 / 无 `detail` 块保持原样）；`src/components/business/DetailPage` 全量 26 passed |
+| 旁路观察 | `AuditLogDetail`（7 例）与 `MasterDetailLayout`（7 例）在本次旁路回归里失败，断言为 `CREATE` 文案、`300px` 宽度等，两组件与 `detailSections.js` 无引用关系，且相对 HEAD 无改动，判为既有失败面 |
+| 未做 | 不在 `form.sections` 分支按后端分区 key 做精确映射（无消费场景）；不改后端 payload 形态 |
