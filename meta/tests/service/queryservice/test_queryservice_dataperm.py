@@ -34,7 +34,8 @@ _TEMPLATE_PATH = None
 
 def _build_template_db():
     """完整 schema + 种子数据只建一次，用例复制模板。"""
-    db_path = tempfile.mktemp(suffix='.db')
+    fd, db_path = tempfile.mkstemp(suffix='.db')
+    os.close(fd)
 
     ds = get_data_source("sqlite", database=db_path)
 
@@ -237,7 +238,8 @@ def create_test_db():
     """复制模块级模板库，返回每用例独立的 DataSource 与路径。"""
     from meta.tests.shared.db_schema import copy_sqlite_file
 
-    db_path = tempfile.mktemp(suffix='.db')
+    fd, db_path = tempfile.mkstemp(suffix='.db')
+    os.close(fd)
     copy_sqlite_file(_get_template_db(), db_path)
     return get_data_source("sqlite", database=db_path), db_path
 

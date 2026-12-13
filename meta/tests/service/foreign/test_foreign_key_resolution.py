@@ -27,7 +27,8 @@ def setup_test_db():
     """创建测试数据库"""
     for tbl in ['versions', 'domains', 'sub_domains', 'service_modules', 'business_objects']:
         register_table_name(tbl)
-    db_file = tempfile.mktemp(suffix='.db')
+    fd, db_file = tempfile.mkstemp(suffix='.db')
+    os.close(fd)
     conn = sqlite3.connect(db_file)
     cursor = conn.cursor()
 

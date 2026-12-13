@@ -357,9 +357,11 @@ _TEMPLATE_PATH = None
 
 def _build_template_db():
     """底座表 + 真实 v325 迁移 + 主数据，只建一次，用例复制模板。"""
+    import os
     import tempfile
 
-    path = tempfile.mktemp(suffix='.db')
+    fd, path = tempfile.mkstemp(suffix='.db')
+    os.close(fd)
     make_base_db(path)
     ok, _output = migrate_quietly(path)
     assert ok is True, 'v325 迁移失败'

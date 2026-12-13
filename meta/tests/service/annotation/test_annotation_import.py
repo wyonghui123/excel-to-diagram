@@ -46,7 +46,8 @@ class TestAnnotationImportMeta:
         from meta.core.sql_adapters import SQLiteAdapter
         from meta.services.import_export_service import ImportExportService
 
-        db_file = tempfile.mktemp(suffix='.db')
+        fd, db_file = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
         conn = sqlite3.connect(db_file)
         conn.execute('CREATE TABLE annotations (id INTEGER PRIMARY KEY, target_type TEXT, target_id INTEGER, category TEXT)')
         conn.execute(
@@ -123,7 +124,8 @@ class TestAnnotationBusinessKeyMatching:
     def _make_service(self):
         from meta.core.sql_adapters import SQLiteAdapter
         from meta.services.import_export_service import ImportExportService
-        db_file = tempfile.mktemp(suffix='.db')
+        fd, db_file = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
         conn = sqlite3.connect(db_file)
         conn.executescript('''
             CREATE TABLE annotations (
@@ -224,7 +226,8 @@ class TestAnnotationImportIntegration:
         from meta.core.models import registry as _registry
         register_from_directory(get_yaml_schema_dir(), _registry._objects)
 
-        self.db_file = tempfile.mktemp(suffix='.db')
+        fd, self.db_file = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
         self.conn = sqlite3.connect(self.db_file)
         self.conn.row_factory = sqlite3.Row
         cursor = self.conn.cursor()
