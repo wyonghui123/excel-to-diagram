@@ -706,3 +706,17 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 ### 12.5 结论
 
 前端不缺渲染器，缺的是 **BO 侧的 UI 声明**：`ui_view_config` 已覆盖 444 个 YAML，但像 `engineering_change` 这种有 BO、有列表页的域反而是零配置。所以下一步不是继续写通用组件，而是给「已有手写页面」的 BO 补 uvc/detail/form，再逐个换壳；每换一个都通过 `test_frontend_convention_guard.py` 的基线下调记账。
+
+### 12.6 KPI / 指标条支持现状（核验，2026-12-13）
+
+结论：**支持，且有两级形态**，但一个已完整、一个只做了一半。
+
+1. **`report:`（完整声明式分析页，嵌在 `ui_view_config:` 下）**：声明 `title` / `description` / `endpoint` / `filters[]`（`value_help|select|date`，含 `required` / `default` / `options`）/ **`kpis[]`**（`{label, field, format}`）/ `chart`（`type` / `data_field` / `category_field` / `value_field`）/ `table`（`data_field` / `page_size` / `row_key` / `columns[]`）/ `drilldown`（`endpoint` / `only_when_group_by` / `param_map`）。KPI、图表、明细表、下钻四段全部声明化，后端聚合端点按域自定义（如 `/api/v1/inventory-aging/report`）。
+   采用：**4** 个 YAML——`inventory_balance`、`rebate_accrual`、`rebate_settlement`、`rebate_volume_snapshot`；前端由 `MetaReportPage` 消费。
+2. **`list.stats:`（列表页顶部指标条）**：只声明 `url` + `items_from`，经 `meta_api.py:512` 透传到 `/ui-meta`。采用：**1** 个 YAML（`notification_delivery`，`items_from: by_status`）。
+   **通用化只做了一半**：`MetaResourcePage.vue` 的通用分支只渲染 `statItems` 的 `label`/`count`，但同文件还硬编码了 `retry_exhausted` / `retryable` / `total` / `avg_latency_ms` 四个通知投递专属字段（L9-L19），所以这条通道目前只服务一个资源。
+3. **行标记 / 预设队列**：`markers:` / `queues:` 仅 `case.yaml` 使用（K10e）。
+
+校验缺口：`ui_view_config.schema.json` 根节点是 `additionalProperties: true`，`report` / `stats` / `markers` / `queues` **均未进 schema**，键名拼错不会报错（与 `customFetcher` 那次静默丢弃同型）。
+
+⇒ 下一步价值不在新增 KPI 能力，而在三件事：①把 `report` / `stats` / `markers` / `queues` 补进 schema 校验；②把 `MetaResourcePage` 的 4 个硬编码指标改成声明字段；③其余散落 KPI 页面迁到 `report:`。
