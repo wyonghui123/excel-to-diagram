@@ -51,6 +51,16 @@
 | `meta/core/parameter_reader.py` | 控制参数读取（懒加载 + 缺失回退） | `read_parameter` |
 | `meta/core/metadata_resolver.py` | 实体名 → 表名（YAML 未声明时回退） | `MetadataResolver.table_name` |
 | `meta/core/task_event_schema.py` | 任务事件账唯一写入口 | `record_task_event` |
+| `meta/core/data_access.py` | 租户作用域查询 / 事务包裹 | `scoped_query` `atomic` |
+| `meta/core/sql_paging.py` | COUNT 取值 + 分页参数拼接 | `page_query` |
+| `meta/core/sql_predicates.py` | IN 占位符生成（空集/去重由调用方决定） | `in_clause` |
+| `meta/core/query_spec.py` | 列表页 page/page_size 解析 | `parse_query_spec` |
+| `meta/core/action_kernel.py` | 建单结果取 id / 请求上下文注入 | `created_id` `inject_user_context` |
+| `meta/core/exceptions.py` | 校验类错误构造（带字段/规则上下文） | `raise_validation` |
+
+> 新代码禁用：本地 `_as_bool` / `_truthy`（走 `coercion`）、本地 `_loads` 家族（走 `coercion.as_json`）、
+> 微秒级 `datetime.now().isoformat()`（`now_iso` 为秒级，二者不等价，确需微秒请显式注明）、
+> 第 5 份服务内迁移表（走 BO YAML `transitions:`）。
 
 
 ## import_export_service 拆分索引（P1-③，2026-11-28）
