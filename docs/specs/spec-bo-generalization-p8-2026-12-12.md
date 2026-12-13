@@ -407,16 +407,16 @@ def atomic(data_source): ...
 
 | 站点 | 语义 | 关键差异 |
 |---|---|---|
-| `sales_quotation_guard_interceptor.py:452` | 无条件 `context.params.update(values)` | 3 行，唯一可合并站点 |
+| `sales_quotation_guard_interceptor.py:311` | 无条件 `context.params.update(values)` | 3 行，唯一可合并站点 |
 | `purchase_order_guard_interceptor.py:266` | `field not in data` 跳过；create 或值变才写 | **字段存在且为 None 时会写 None** |
-| `purchase_contract_guard_interceptor.py:282` | `value is None` 跳过 | **值为 None 时不写**（与上一行行为相反） |
-| `customer_invoice/common.py:120` | 签名不同：操作 `params` dict + `_to_param` 转换 | 非 context 方法 |
+| `purchase_contract_guard_interceptor.py:246` | `value is None` 跳过 | **值为 None 时不写**（与上一行行为相反） |
+| `customer_invoice_guard_interceptor.py:339` | 签名不同：操作 `params` dict + `_to_param` 转换 | 非 context 方法 |
 
 结论：purchase 两处在「字段显式传 None」时行为相反，逐位不等价；唯一可合并站点仅 1 处 / 3 行，为单点造 `ActionContext.sync_params` 违反判据 4。**`ActionContext` 不新增方法**；`effective_data` 亦维持 B2 结论（V1/V4 已在 `Interceptor.effective_row`，V2/V3 语义不同）。
 
 ### P10-3 实施记录（2026-12-13，**已由 P6-B4 收敛，无需动作**）
 
-- 行号：6 处 `_next_line_no` 全部已是 `next_line_no(...)` 或 `LineItems.next_sequence(...)` 的一行委托（`customer_invoice:373` / `vendor_invoice:306` / `transfer_order:733` / `subcontract:1054` / `sales_order_expand:437` / `inventory_adjustment:798`），步长走 `document.line_sequence` 声明 —— 无第二真源。
+- 行号：6 处 `_next_line_no` 全部已是 `next_line_no(...)` 或 `LineItems.next_sequence(...)` 的一行委托（`customer_invoice:371` / `vendor_invoice:304` / `transfer_order:728` / `subcontract:1052` / `sales_order_expand:437` / `inventory_adjustment:797`），步长走 `document.line_sequence` 声明 —— 无第二真源。
 - 单号：`_allocate_no` 5 处的 `allocate_for` payload 键各不相同（`consumption_date` / `issue_date`+`delivery_date`+`order_date` / `document_type_id`+`business_date`+`date_field`），兜底日期格式、异常吞与否亦不同 ⇒ **单号是域策略而非机械重复**，不合并。
 
 ### P10-4 实施记录（2026-12-13，探针 + 棘轮，**不改 60 个常量**）
