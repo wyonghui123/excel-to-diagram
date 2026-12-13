@@ -819,7 +819,41 @@ ui_view_config:
 
 ### 13.6 下一步（按 ROI，均需单独批准）
 
-1. `EngineeringChangeListPage` 换壳：补 uvc + `data_source` + 4 插槽，验收点最清晰（唯一零配置 BO）；
+1. ~~`EngineeringChangeListPage` 换壳~~ → **已执行，见 §13.7**；
 2. `SignatureRequestListPage` 换壳：先加 per-row actions 能力，再删 `columnUtils` 本地 badge 副本（`MetaListTableCell` 已有同能力）；
 3. `EngineeringChangeDetailPage` 头部 + 两个只读 tab 声明化：需 2 个 `customFetcher`；
 4. `SupplierUninvoicedLedger` / `NotificationSettingsPage`：需 facet 声明化，收益低于 1–3，暂缓。
+
+### 13.7 执行记录：EngineeringChangeListPage 换壳（2026-12-13，已提交）
+
+落地范围（4 文件）：
+
+| 文件 | 改动 |
+|---|---|
+| `meta/schemas/engineering_change.yaml` | 新增 `ui_view_config`（9 列 + `list.data_source` + `pageSize: 20`），字段名用运行时认的 `minWidth`（驼峰） |
+| `src/views/EngineeringChangeListPage.vue` | `<el-table>` 9 列 + `el-pagination` → `MetaListPage`（`embedded` / `hide-toolbar` / 关详情与自动 CRUD / 空行操作） |
+| `src/views/__tests__/EngineeringChangeListPage.spec.js` | 保留 5 例断言，补 3 项隔离 |
+| `e2e/smoke/ui-meta-enum.smoke.spec.js` | 分页器定位从 `ec-pagination` 改为 `.ec-table .el-pagination` |
+
+保留契约：title-bar「新建变更」（`ec-create`）、状态筛选（`ec-status-filter` / `ec-search` / `ec-reset`）、页内错误 `el-alert`（`ec-list-error`）、行点击进详情、`ec-table` / `ec-row-no` / `ec-row-status` / `ec-row-auto-apply(-due)`。
+
+**§13.2 前提 2 更正**：`data_source` 只作声明，页面取数仍走自有 `fetcher`（`listChanges` 的 `{success, data}` 裸透传契约），不使用 `buildFetcher`。原因：保留 `listChanges` 可避免依赖后端 `{items,total}` 信封口径；声明 `data_source` 的实际作用是让字段引用校验对 `item_no` / `project_no` / `line_count`（SQL 投影，非 BO fields）整体跳过。
+
+行为等价性逐项核对（3 处必要偏差，均有原因）：
+
+1. **`effective_date` / `created_at` / `line_count` 改用 `cell-*` 插槽输出原值**：`metaTransformService.transformColumns` 对 `(_at|_time|_date)$` 强制 `type: datetime`，会把 `2026-11-20` 渲染为「2026年11月20日 08:00」；插槽保持换壳前「原值直出」。
+2. **取数失败返回空页而非抛错**：页面 `el-alert` 已呈现错误消息，同时以 `{success:true, data:{items:[],total:0}}` 返回，让列表清空旧行（等价换壳前 `rows=[] / total=0`）；抛错会额外弹出全局 ElMessage 并依赖 catch 分支清空。
+3. **分页器无 `data-test`**：分页由 `MetaListPage` 内部 `MetaListPagination` 渲染（`.el-pagination`），E2E 改选择器，其余断言不变。
+
+验收：
+
+- `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **8 passed**（含 `test_real_corpus_clean` 全量语料零违规）；
+- `npx vitest run src/views/__tests__/EngineeringChangeListPage.spec.js` → **5 passed**。
+
+单测隔离补充（换壳后挂载真实 `MetaListPage` 暴露的 3 个坑）：
+
+1. `useMenuPermissions.loadMenuPermissions` 会等 `authStore.sessionReady`，未就绪轮询上限 **5s** ⇒ 每个用例 +5s；必须手动置 `sessionReady = true`；
+2. 不卸载会累积 watcher / resize 监听，耗时逐例线性增长 ⇒ `enableAutoUnmount(afterEach)`；
+3. `MetaListTableHeader` 在 happy-dom 下每列约 1s（9 列 ≈ 8.6s，必超默认 5s 超时）⇒ 用例内 `stubs: { MetaListTableHeader: true }`（表头不属于本页被测范围）；另 mock `apiV1/apiV2.get` 隔离 field-policies 真实网络（否则 ECONNRESET）。
+
+未纳入本批：状态列未声明 `type: status`（现用 `cell-status` 插槽挂 `EnumTag`，与全站枚举渲染保持一致）；列偏好/导出等 `MetaListPage` 默认能力随换壳一并获得。

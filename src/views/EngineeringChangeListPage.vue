@@ -42,91 +42,68 @@
         :title="error"
       />
 
-      <el-table
-        v-loading="loading"
-        :data="rows"
-        row-key="id"
+      <!-- [M2 2026-12-13] 换壳为元数据列表：9 列来自 engineering_change.yaml 的 ui_view_config，
+           保留原页面的筛选、错误提示、行点击与 4 个自定义单元格插槽 -->
+      <MetaListPage
+        ref="listRef"
         class="ec-table"
         data-test="ec-table"
+        object-type="engineering_change"
+        display-mode="embedded"
+        hide-toolbar
+        :enable-detail="false"
+        :enable-auto-crud="false"
+        :row-actions-override="[]"
+        :options="{ fetcher, pageSize: 20 }"
+        empty-text="暂无工程变更单"
         @row-click="handleRowClick"
       >
-        <el-table-column prop="change_no" label="变更单号" min-width="150">
-          <template #default="{ row }">
-            <el-link type="primary" data-test="ec-row-no" @click.stop="goDetail(row)">
-              {{ row.change_no || '—' }}
-            </el-link>
-          </template>
-        </el-table-column>
-        <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <EnumTag
-              enum-name="engineering_change_status"
-              :value="row.status"
-              data-test="ec-row-status"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="物料" min-width="150" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ itemLabel(row) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="项目" min-width="150" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ projectLabel(row) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="生效日" width="120">
-          <template #default="{ row }">
-            {{ row.effective_date || '—' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="自动应用" width="150">
-          <template #default="{ row }">
-            <el-tag
-              v-if="isAutoApply(row)"
-              size="small"
-              type="success"
-              data-test="ec-row-auto-apply"
-            >自动</el-tag>
-            <span v-else class="ec-muted">—</span>
-            <el-tag
-              v-if="isAutoApplyOverdue(row)"
-              size="small"
-              type="warning"
-              class="ec-due-tag"
-              data-test="ec-row-auto-apply-due"
-            >待应用</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="明细数" width="90">
-          <template #default="{ row }">
-            {{ row.line_count ?? 0 }}
-          </template>
-        </el-table-column>
-        <el-table-column label="创建时间" width="170">
-          <template #default="{ row }">
-            {{ row.created_at || '—' }}
-          </template>
-        </el-table-column>
-        <template #empty>
-          <span data-test="ec-empty">暂无工程变更单</span>
+        <template #cell-change_no="{ row }">
+          <el-link type="primary" data-test="ec-row-no" @click.stop="goDetail(row)">
+            {{ row.change_no || '—' }}
+          </el-link>
         </template>
-      </el-table>
-
-      <div class="ec-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50, 100]"
-          layout="total, sizes, prev, pager, next"
-          data-test="ec-pagination"
-          @current-change="load"
-          @size-change="handleSizeChange"
-        />
-      </div>
+        <template #cell-status="{ row }">
+          <EnumTag
+            enum-name="engineering_change_status"
+            :value="row.status"
+            data-test="ec-row-status"
+          />
+        </template>
+        <template #cell-item_no="{ row }">
+          {{ itemLabel(row) }}
+        </template>
+        <template #cell-project_no="{ row }">
+          {{ projectLabel(row) }}
+        </template>
+        <!-- 生效日 / 创建时间：元数据把 *_date / *_at 统一按 datetime 格式化，
+             本页沿用换壳前「原值直出」的展示口径，故用插槽覆盖 -->
+        <template #cell-effective_date="{ row }">
+          {{ row.effective_date || '—' }}
+        </template>
+        <template #cell-created_at="{ row }">
+          {{ row.created_at || '—' }}
+        </template>
+        <template #cell-line_count="{ row }">
+          {{ row.line_count ?? 0 }}
+        </template>
+        <template #cell-is_auto_apply="{ row }">
+          <el-tag
+            v-if="isAutoApply(row)"
+            size="small"
+            type="success"
+            data-test="ec-row-auto-apply"
+          >自动</el-tag>
+          <span v-else class="ec-muted">—</span>
+          <el-tag
+            v-if="isAutoApplyOverdue(row)"
+            size="small"
+            type="warning"
+            class="ec-due-tag"
+            data-test="ec-row-auto-apply-due"
+          >待应用</el-tag>
+        </template>
+      </MetaListPage>
     </div>
   </PageShell>
 </template>
@@ -135,6 +112,7 @@
 import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { PageShell, AppButton } from '@/components/common'
+import MetaListPage from '@/components/business/MetaListPage/MetaListPage.vue'
 import { listChanges } from '@/services/domain/D06/engineeringChangeService'
 import { getEnum } from '@/services/meta/metaEnumService'
 import EnumTag from '@/components/meta/EnumTag.vue'
@@ -145,13 +123,9 @@ defineOptions({ name: 'EngineeringChangeListPage' })
 // 前端不再维护 label/color 副本。
 const router = useRouter()
 
+const listRef = ref(null)
 const filters = reactive({ status: '' })
 const statusOptions = ref([])
-const rows = ref([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = ref(20)
-const loading = ref(false)
 const error = ref('')
 
 function itemLabel(row) {
@@ -186,20 +160,40 @@ function isAutoApplyOverdue(row) {
   return String(row.effective_date).slice(0, 10) <= localToday()
 }
 
+/**
+ * 元数据列表取数：沿用 listChanges 契约（{page, page_size, status} → {success, data}）。
+ * 失败时页内 alert 已提示，这里回传空页以清空旧数据（与换壳前 rows/total 归零一致）。
+ */
+async function fetcher(params) {
+  const query = { page: params.page, page_size: params.pageSize }
+  if (filters.status) query.status = filters.status
+
+  try {
+    const result = await listChanges(query)
+    if (!result?.success) {
+      error.value = result?.message || '工程变更单列表查询失败'
+      return { success: true, data: { items: [], total: 0 } }
+    }
+    error.value = ''
+    return result
+  } catch (e) {
+    error.value = e?.message || '工程变更单列表查询失败'
+    return { success: true, data: { items: [], total: 0 } }
+  }
+}
+
+function reloadFromFirstPage() {
+  if (listRef.value?.pagination) listRef.value.pagination.current = 1
+  listRef.value?.loadList?.()
+}
+
 function handleSearch() {
-  page.value = 1
-  load()
+  reloadFromFirstPage()
 }
 
 function handleReset() {
   filters.status = ''
-  page.value = 1
-  load()
-}
-
-function handleSizeChange() {
-  page.value = 1
-  load()
+  reloadFromFirstPage()
 }
 
 function goCreate() {
@@ -211,34 +205,9 @@ function goDetail(row) {
   router.push({ name: 'engineering-change-detail', params: { id: String(row.id) } })
 }
 
-function handleRowClick(row) {
-  goDetail(row)
-}
-
-async function load() {
-  loading.value = true
-  error.value = ''
-  const params = { page: page.value, page_size: pageSize.value }
-  if (filters.status) params.status = filters.status
-
-  try {
-    const result = await listChanges(params)
-    if (!result.success) {
-      error.value = result.message || '工程变更单列表查询失败'
-      rows.value = []
-      total.value = 0
-      return
-    }
-    const payload = result.data || {}
-    rows.value = Array.isArray(payload) ? payload : (payload.items || [])
-    total.value = Array.isArray(payload) ? payload.length : (payload.total || 0)
-  } catch (e) {
-    error.value = e?.message || '工程变更单列表查询失败'
-    rows.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
+// MetaListPage 的 row-click 载荷是 { row, column, event }，兼容直接传 row 的调用
+function handleRowClick(payload) {
+  goDetail(payload?.row || payload)
 }
 
 async function loadStatusEnum() {
@@ -254,7 +223,6 @@ async function loadStatusEnum() {
 onMounted(() => {
   // 枚举仅用于筛选下拉项，不应阻塞列表首屏（后端旧版本无枚举端点时列表仍可用）
   void loadStatusEnum()
-  load()
 })
 </script>
 
@@ -295,11 +263,5 @@ onMounted(() => {
 
 .ec-table {
   width: 100%;
-}
-
-.ec-pagination {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: var(--spacing-sm);
 }
 </style>

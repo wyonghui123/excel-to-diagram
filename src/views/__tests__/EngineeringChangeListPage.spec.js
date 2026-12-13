@@ -1,7 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/authStore'
+
+// 换壳后每个用例都会挂载完整的 MetaListPage：不卸载会累积 watcher / resize 监听，
+// 后续用例耗时逐例增长直至 5s 超时。
+enableAutoUnmount(afterEach)
 
 const mocks = vi.hoisted(() => ({
   listChanges: vi.fn()
@@ -33,7 +38,35 @@ vi.mock('@/services/meta/metaEnumService', () => ({
   })
 }))
 
+import { metaService } from '@/services/meta/metaService'
+// [M2 2026-12-13] 换壳后 MetaListPage 内部仍会调 field-policies 等真实端点，
+// 单元测试必须隔离网络，否则 ECONNRESET 会让用例挂到 5s 超时。
+import { apiV1, apiV2 } from '@/utils/httpClient'
+
 import EngineeringChangeListPage from '../EngineeringChangeListPage.vue'
+
+vi.spyOn(apiV1, 'get').mockResolvedValue({ success: false, data: null })
+vi.spyOn(apiV2, 'get').mockResolvedValue({ success: false, data: null })
+
+// [M2 2026-12-13] 页面换壳为 MetaListPage：列来自 ui-meta，单元测试不允许走真实网络。
+// 列顺序/标签与 engineering_change.yaml 的 ui_view_config.list.columns 保持一致。
+vi.spyOn(metaService, 'getUiMeta').mockResolvedValue({
+  list: {
+    columns: [
+      { field: 'change_no', label: '变更单号' },
+      { field: 'title', label: '标题' },
+      { field: 'status', label: '状态' },
+      { field: 'item_no', label: '物料' },
+      { field: 'project_no', label: '项目' },
+      { field: 'effective_date', label: '生效日' },
+      { field: 'is_auto_apply', label: '自动应用' },
+      { field: 'line_count', label: '明细数' },
+      { field: 'created_at', label: '创建时间' }
+    ],
+    actions: [],
+    filters: []
+  }
+})
 
 const router = createRouter({
   history: createMemoryHistory(),
@@ -87,12 +120,23 @@ const ITEMS = [
 ]
 
 function mountPage() {
-  return mount(EngineeringChangeListPage, { global: { plugins: [router] } })
+  return mount(EngineeringChangeListPage, {
+    global: { plugins: [router], stubs: { MetaListTableHeader: true } }
+  })
+}
+
+// [M2 2026-12-13] MetaListPage → useMenuPermissions.loadMenuPermissions 会等待
+// authStore.sessionReady（未就绪时轮询上限 5s），单测无应用启动流程，必须手动置位。
+function prepareAuthStore() {
+  const auth = useAuthStore()
+  auth.sessionReady = true
+  auth.user = null
 }
 
 describe('EngineeringChangeListPage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    prepareAuthStore()
     vi.clearAllMocks()
   })
 

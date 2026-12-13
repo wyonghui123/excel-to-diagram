@@ -53,7 +53,8 @@ test.describe('T13-9 元数据下发冒烟', () => {
     await expect(page.locator('[data-test="ec-table"]')).toBeVisible()
     await expect(page.locator('[data-test="ec-status-filter"]')).toBeVisible()
     await expect(page.locator('[data-test="ec-search"]')).toBeVisible()
-    await expect(page.locator('[data-test="ec-pagination"]')).toBeVisible()
+    // [M2 2026-12-13] 列表换壳为 MetaListPage，分页器由通用组件渲染（无 data-test 钩子）
+    await expect(page.locator('[data-test="ec-table"] .el-pagination')).toBeVisible()
 
     // 首屏允许 0 行（空库），但表格/分页必须已渲染
     const errorAlert = page.locator('[data-test="ec-list-error"]')

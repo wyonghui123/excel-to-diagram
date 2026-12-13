@@ -466,3 +466,51 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+# [M2 2026-12-13] 列表视图声明（工程变更单列表页换壳为 MetaListPage）。
+# item_no / project_no / line_count 是列表接口的 SQL 投影（engineering_change_service.py），
+# 不在本对象 fields 内；因此必须同时声明 data_source，字段引用校验才按外部数据整体跳过。
+ui_view_config:
+  version: 2
+  list:
+    title: 工程变更
+    data_source:
+      url: /api/v1/engineering-changes
+      method: get
+      items_path: data.items
+      total_path: total
+      params_map:
+        page: page
+        page_size: pageSize
+        status: status
+        item_id: item_id
+        project_id: project_id
+    pageSize: 20
+    columns:
+      - field: change_no
+        label: 变更单号
+        width: 150
+      - field: title
+        label: 标题
+        minWidth: 200
+      - field: status
+        label: 状态
+        width: 110
+      - field: item_no
+        label: 物料
+        minWidth: 150
+      - field: project_no
+        label: 项目
+        minWidth: 150
+      - field: effective_date
+        label: 生效日
+        width: 120
+      - field: is_auto_apply
+        label: 自动应用
+        width: 150
+      - field: line_count
+        label: 明细数
+        width: 90
+      - field: created_at
+        label: 创建时间
+        width: 170
