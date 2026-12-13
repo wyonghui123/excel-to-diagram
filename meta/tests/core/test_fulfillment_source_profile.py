@@ -39,6 +39,8 @@ CREATE TABLE fulfillment_source_profiles (
     validate_action VARCHAR(120),
     writeback_action VARCHAR(120),
     completion_basis VARCHAR(32) NOT NULL DEFAULT 'fulfilled_qty',
+    acceptance_source VARCHAR(32) NOT NULL DEFAULT 'none',
+    service_settlement_mode VARCHAR(16),
     enabled BOOLEAN NOT NULL DEFAULT 1,
     description VARCHAR(500),
     created_at DATETIME,

@@ -19,6 +19,7 @@ from meta.tests.inventory_test_doubles import (
     ORG_ID,
     MemDS,
     build_db,
+    mark_batch_tracked,
     seed,
 )
 
@@ -28,6 +29,9 @@ SO_LINE_ID = 501
 
 def _conn(with_balance=10):
     conn = seed(build_db())
+    # FR-05：本文件挂批次余额，物料须显式标记批次管理，否则过账会把 batch_id
+    # 归一为 0，与预留侧 batch_id 不一致导致 I9 投影匹配不到余额行。
+    mark_batch_tracked(conn, ITEM_ID)
     if with_balance:
         InventoryPostingService(MemDS(conn)).post([{
             'transaction_type': 'RCV_PO',

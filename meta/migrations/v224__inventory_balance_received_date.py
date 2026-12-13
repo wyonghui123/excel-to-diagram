@@ -33,12 +33,6 @@ TX_TABLE = 'inventory_transactions'
 COLUMN = 'first_received_date'
 COLUMN_DDL = 'DATETIME NULL'  # 与 generated_schema.sql 的 date 字段映射一致
 
-KEY_COLUMNS = (
-    'org_id', 'location_id', 'item_id', 'batch_id', 'stock_status',
-    'stock_segment_type', 'project_id', 'project_task_id',
-    'sales_order_line_id', 'owner_party_id',
-)
-
 REQUIRED_SQLITE = (3, 33, 0)
 
 
@@ -93,11 +87,19 @@ def _backfill(conn):
     if COLUMN not in _column_info(conn, BAL_TABLE):
         print('  - [SKIP] 列缺失，跳过回填')
         return 0
-    from meta.services.inventory_aging_service import InventoryAgingService
+    from meta.services.inventory_aging_service import (
+        MATCH_COLUMNS, InventoryAgingService)
 
+    # 历史库此刻可能尚未执行 v395（custodian_party_id 等后加列），
+    # 只按两表实际共有的匹配键回填，避免 no such column。
+    balance_cols = set(_column_info(conn, BAL_TABLE))
+    tx_cols = set(_column_info(conn, TX_TABLE))
+    match_columns = tuple(
+        col for col in MATCH_COLUMNS
+        if col in balance_cols and col in tx_cols)
     select_sql = InventoryAgingService.first_received_date_sql(
-        org_filter=False)
-    match = ' AND '.join('b.%s = a.%s' % (col, col) for col in KEY_COLUMNS)
+        org_filter=False, match_columns=match_columns)
+    match = ' AND '.join('b.%s = a.%s' % (col, col) for col in match_columns)
     update_sql = (
         'UPDATE %s AS b\n'
         'SET %s = a.first_received_date\n'

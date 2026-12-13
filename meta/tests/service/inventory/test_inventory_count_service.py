@@ -240,7 +240,9 @@ def test_auto_approve_disabled_keeps_submitted_even_in_tolerance():
 
 def test_post_generates_count_difference_adjustment_and_balances():
     conn = adj.build_adjustment_db()
-    adj.post_balance(conn, 10)
+    # FR-05：批次管理物料过账必须带批次，两侧余额都挂在同一批次下，
+    # 盘点行才有 batch_id 可传给差异调整。
+    adj.post_balance(conn, 10, batch_id=inv.BATCH_ID)
     adj.post_balance(conn, 5, batch_id=inv.BATCH_ID,
                      stock_status='inspection')
 
@@ -290,7 +292,7 @@ def test_post_generates_count_difference_adjustment_and_balances():
         assert tx['source_doc_id'] == count_id
     assert {tx['code'] for tx in txs} == {'COUNT_INCREASE', 'COUNT_DECREASE'}
 
-    assert adj.balance_qty(conn) == 12.0
+    assert adj.balance_qty(conn, batch_id=inv.BATCH_ID) == 12.0
     assert adj.balance_qty(conn, batch_id=inv.BATCH_ID,
                            stock_status='inspection') == 3.0
 

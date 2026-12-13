@@ -12,6 +12,11 @@ description: 需求分批与分配入口（不产账）
 display_name_field: wave_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 波次
   category: business_document

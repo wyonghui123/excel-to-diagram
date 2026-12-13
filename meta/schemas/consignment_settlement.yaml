@@ -15,6 +15,12 @@ description: 供应商寄售结算单（期间级；兼作消耗建议 / 发票�
 display_name_field: settlement_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
 semantics:
   meaning: 供应商寄售结算单
   category: business_object

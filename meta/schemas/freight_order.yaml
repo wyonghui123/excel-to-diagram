@@ -16,6 +16,11 @@ description: 运费结算单（承运商计费 / 发票匹配锚点）
 display_name_field: freight_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 运费结算单
   category: business_object

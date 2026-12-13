@@ -14,6 +14,11 @@ display_name_field: negotiation_no
 generic_api_mode: full
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: purchase_org_id
+  write_check: true
+
 semantics:
   meaning: 供应商询价/信息征询
   category: business_object

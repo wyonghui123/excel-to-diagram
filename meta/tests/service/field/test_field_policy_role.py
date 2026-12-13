@@ -264,8 +264,8 @@ def _inline_yaml(**overrides):
             "id": "po_submit", "name": "提交", "type": "state_transition",
             "state_field": "status", "from_states": ["draft"], "to_state": "submitted",
         }],
-        "states": [{"code": "draft", "label": "草稿", "category": "initial"},
-                   {"code": "submitted", "label": "已提交"}],
+        "states": [{"code": "draft", "label": "草稿", "category": "initial", "seq": 1},
+                   {"code": "submitted", "label": "已提交", "seq": 2}],
     }
     data.update(overrides)
     return data

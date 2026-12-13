@@ -16,6 +16,12 @@ description: 供应商寄售消耗（事件级；确认时转移所有权并快�
 display_name_field: consumption_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
 semantics:
   meaning: 供应商寄售消耗确认单
   category: business_object

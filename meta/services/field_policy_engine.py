@@ -338,6 +338,10 @@ class FieldPolicyEngine:
         # 显式 allow_override 的放松声明保留原优先级（角色策略仍在字段定义之前生效）。
         if self._relaxed_by_override(field_id, EFFECT_READONLY, context):
             return True
+        # [S7.4] 状态矩阵未显式声明时，document_profile 推导的过账只读仍是硬约束；
+        # R2 归一改写只看了显式矩阵，漏掉该兜底会误判过账后字段可编辑。
+        if self._state_policy(field_id, context) in (EFFECT_HIDDEN, EFFECT_READONLY):
+            return False
 
         field_def = self._get_field(field_id)
         if self._is_readonly_always(field_def):

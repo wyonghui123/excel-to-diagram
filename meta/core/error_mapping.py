@@ -93,6 +93,18 @@ BO_HTTP_STATUS: Dict[str, int] = {
     # [P4] 数量 / 金额口径不符 → 409
     'DN_QTY_EXCEED': 409,
     'INVOICE_AMOUNT_MISMATCH': 409,
+    # [HCM 自助/考勤桥接] 批量运维与外部桥接失败统一 5xx；参数/口径冲突 4xx/409
+    'ABSENCE_OPS_FAILED': 500,
+    'ATTENDANCE_RECALC_FAILED': 500,
+    'AUDIT_WRITE_FAILED': 500,
+    'LABOR_TYPE_INVALID': 400,
+    'TIMESHEET_BRIDGE_HOURS_INVALID': 400,
+    'TIMESHEET_BRIDGE_TIME_ENTRY_MISSING': 409,
+    'TIMESHEET_BRIDGE_HOURS_MISMATCH': 409,
+    # [QMS] 质量判定值非法 → 400
+    'QUALITY_RESULT_INVALID': 400,
+    # [供应商协同] 供应商订单时间录入被锁定 → 409
+    'SUPPLIER_ORDER_TIME_ENTRY_BLOCKED': 409,
 }
 
 _CONFLICTS = {
@@ -113,6 +125,9 @@ CODE_KEYWORDS = frozenset({
     'code', 'error_code', 'fallback_code', 'domain_code', 'unexpected_code',
     'missing_id_code',
 })
+
+#: 成功信封码（如 `code='OK'`）：不是错误码，覆盖率检查跳过。
+NON_ERROR_CODES = frozenset({'OK'})
 
 
 def http_status_for(code: str) -> int:
@@ -158,11 +173,15 @@ def missing_codes(codes: Iterable[str]) -> Set[str]:
 
     [P7-B5] 空串不是错误码（DTO 的 `code=""` 占位、成功信封等），直接跳过，
     避免把 `errors|<platform>|` 这种空键写进基线。
+    成功信封码（NON_ERROR_CODES，如 `code='OK'`）同理跳过。
     """
-    return {code for code in codes if code and code not in KNOWN_HTTP_STATUS}
+    return {code for code in codes
+            if code and code not in NON_ERROR_CODES
+            and code not in KNOWN_HTTP_STATUS}
 
 
 __all__ = [
     'CODE_KEYWORDS', 'DEFAULT_HTTP_STATUS', 'KNOWN_HTTP_STATUS',
-    'collect_service_codes', 'http_status_for', 'missing_codes',
+    'NON_ERROR_CODES', 'collect_service_codes', 'http_status_for',
+    'missing_codes',
 ]

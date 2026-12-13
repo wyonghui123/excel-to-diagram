@@ -15,6 +15,12 @@ description: 客户寄售消耗单（客户现场库存消耗确认 / 冲销）
 display_name_field: consumption_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  function: inventory
+  write_check: true
+
 semantics:
   meaning: 客户寄售消耗单
   category: business_object

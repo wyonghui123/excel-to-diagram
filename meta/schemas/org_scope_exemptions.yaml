@@ -39,6 +39,12 @@ exemptions:
     reason: primary_org_id 为用户主组织；规格 24 §5.1 明确主组织只作默认上下文、不授予数据访问
   - object: service_catalog_item
     reason: 服务目录项，default_provider_org_id 为默认服务提供组织，不是行归属组织
+  - object: org_unit
+    reason: 人事组织主数据，security_org_id 只是换算到安全组织的引用（只做换算、不复制权限），不是行归属组织
+  - object: type_definition
+    reason: 类型定义配置，transit_org_id 为内部调拨默认在途货权组织，属于配置项而非行级数据归属
+  - object: global_assignment
+    reason: 外派分配关系表，host_org_id 为接收方组织参与方，行归属随员工/主记录而非接收组织
 
   # ── 单据参与方组织（业务参考字段） ──
   - object: requisition
@@ -57,3 +63,7 @@ exemptions:
     reason: 寻源规则行，source_org_id 为来源组织，属于配置数据
   - object: attachment_extraction
     reason: 附件抽取记录为派生数据，buyer_org_id 是票面解析出的购买方组织（业务参考），行归属随附件挂接的业务对象
+  - object: delivery
+    reason: 统一交付头承载出站/入站/调拨三向，org_id 库存组织、purchase_org_id 采购组织、inventory_org_id 收货组织、transit_org_id 在途组织均为参与方，行归属由单据链（订单/收货）派生
+  - object: purchase_receipt_delivery
+    reason: 采购收货-交付写锚关联表，org_id / purchase_org_id / inventory_org_id 均为写锚参与方组织，行归属随 delivery 与收货链派生

@@ -15,6 +15,11 @@ description: 客户寄售地点（客户现场库存位置映射；locations 表
 display_name_field: code
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 客户寄售地点
   category: business_object

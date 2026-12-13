@@ -92,7 +92,10 @@ def test_child_table_boundary_flags():
     # 禁止下发权限 / 路由 / 菜单
     assert 'seeds' not in raw
     assert 'routes' not in raw
-    assert 'ui_view_config' not in raw
+    # [HCM P1 T14] 自助端「申请明细 · 变更行」表格列由 ui_view_config.list 唯一声明；
+    # 子表仍禁止借 ui 配置生成菜单 / 表单 / 路由入口。
+    ui_cfg = raw.get('ui_view_config') or {}
+    assert set(ui_cfg) <= {'skip_auto_menu', 'list'}
 
 
 def test_enums_are_inline_not_registered():

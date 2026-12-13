@@ -13,6 +13,11 @@ table_name: transport_appointments
 description: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
 display_name_field: appointment_no
 aspects: [audit_aspect]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
 skip_generic_api: true
 skip_auto_menu: true
 

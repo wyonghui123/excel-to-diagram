@@ -88,27 +88,33 @@ class InventoryAgingService:
     # 共用 SQL：FIFO 首个未清层日期
     # ------------------------------------------------------------------
     @staticmethod
-    def first_received_date_sql(org_filter: bool = True) -> str:
+    def first_received_date_sql(org_filter: bool = True,
+                                match_columns: Optional[Sequence[str]] = None
+                                ) -> str:
         """返回“最早未清入库层日期”的 CTE SQL（§5.3）。
 
         org_filter=True  : SQL 含两处 `WHERE org_id = ?`（receipt / outbound），
                           调用方需传 2 个相同参数。
         org_filter=False : 不按组织过滤，结果多一列 org_id（按组织分组）。
+        match_columns    : FIFO 匹配键；默认 MATCH_COLUMNS。历史库可能尚未执行
+                          v395（custodian_party_id 等后加列），迁移回填时须传
+                          实际存在的列，否则 SQL 报 no such column。
         """
+        columns = tuple(match_columns or MATCH_COLUMNS)
         where = 'WHERE org_id = ? AND ' if org_filter else 'WHERE '
         select_prefix = '' if org_filter else 'org_id,\n         '
         partition_prefix = 'org_id, ' if not org_filter else ''
         group_prefix = 'org_id, ' if not org_filter else ''
         final_prefix = '' if org_filter else 'r.org_id,\n       '
         match_join = '\n  AND '.join(
-            'o.%s = r.%s' % (col, col) for col in MATCH_COLUMNS)
+            'o.%s = r.%s' % (col, col) for col in columns)
         select_keys = ',\n         '.join(
             'COALESCE(batch_id, 0) AS batch_id' if col == 'batch_id' else col
-            for col in MATCH_COLUMNS)
+            for col in columns)
         group_keys = ',\n           '.join(
             'COALESCE(batch_id, 0)' if col == 'batch_id' else col
-            for col in MATCH_COLUMNS)
-        final_keys = ',\n       '.join('r.%s' % col for col in MATCH_COLUMNS)
+            for col in columns)
+        final_keys = ',\n       '.join('r.%s' % col for col in columns)
         return (
             'WITH receipt AS (\n'
             '  SELECT %(sp)s%(keys)s,\n'
@@ -148,7 +154,7 @@ class InventoryAgingService:
             'fp': final_prefix, 'final_keys': final_keys,
             'match_join': match_join,
             'final_group': ',\n         '.join(
-                'r.%s' % col for col in MATCH_COLUMNS),
+                'r.%s' % col for col in columns),
         }
 
     # ------------------------------------------------------------------

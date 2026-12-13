@@ -22,9 +22,10 @@ from meta.tests.service.attachment.test_attachment import db_path  # noqa: F401 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIR = PROJECT_ROOT / 'meta' / 'schemas'
-FRONTEND_SERVICE = PROJECT_ROOT / 'src' / 'services' / 'attachmentService.js'
+# 前端服务按域分目录：src/services/meta/*
+FRONTEND_SERVICE = PROJECT_ROOT / 'src' / 'services' / 'meta' / 'attachmentService.js'
 FRONTEND_SECTION = (
-    PROJECT_ROOT / 'src' / 'components' / 'common' / 'ObjectPage' / 'AttachmentSection.vue'
+    PROJECT_ROOT / 'src' / 'components' / 'business' / 'ObjectPage' / 'AttachmentSection.vue'
 )
 
 ENUM_TYPE_ID = 'attachment_category'

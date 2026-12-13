@@ -12,6 +12,11 @@ description: 波次选单/分配/切任务配置模板（复用执行段快照�
 display_name_field: code
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 波次模板
   category: business_config

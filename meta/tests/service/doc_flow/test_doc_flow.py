@@ -256,6 +256,8 @@ def _write_manifest(app_dir: Path, doc_flow_node):
                 {"id": "quantity", "name": "数量", "type": "float", "db_column": "quantity",
                  "required": True},
             ],
+            # 池注册闭合校验：演示规则用 'default' 池，必须在 BO 声明
+            "doc_flow": {"pools": [{"pool": "default"}]},
         }, allow_unicode=True), encoding="utf-8",
     )
     (app_dir / "schemas" / "demo_delivery.yaml").write_text(

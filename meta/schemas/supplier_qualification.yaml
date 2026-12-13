@@ -15,6 +15,11 @@ display_name_field: qualification_no
 generic_api_mode: read_only
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 供应商资格结论
   category: business_object

@@ -115,9 +115,18 @@ def test_card_idempotency_unique_indexes(raw):
 def test_action_runtime_declares_all_lifecycle_actions():
     declarations = [item for item in load_declarations()
                     if item.object_type == 'equipment']
-    assert {item.action_ref for item in declarations} == ACTION_REFS
+    # [MES P1] 设备停机/复产挂在 equipment_downtime_actions，不属生命周期动作集
+    lifecycle = [
+        item for item in declarations
+        if item.handler_ref.startswith('meta.services.asset_lifecycle_actions:')
+    ]
+    assert {item.action_ref for item in lifecycle} == ACTION_REFS
+    assert {
+        item.action_ref for item in declarations
+        if item.handler_ref.startswith('meta.services.equipment_downtime_actions:')
+    } == {'equipment.open_downtime', 'equipment.close_downtime'}
 
-    for declaration in declarations:
+    for declaration in lifecycle:
         kwargs = declaration.kwargs
         assert kwargs.get('permission_required', '').startswith('equipment:'), \
             declaration.action_ref
@@ -130,7 +139,7 @@ def test_action_runtime_declares_all_lifecycle_actions():
         assert declaration.handler_ref.startswith(
             'meta.services.asset_lifecycle_actions:'), declaration.action_ref
 
-    install = next(item for item in declarations
+    install = next(item for item in lifecycle
                    if item.action_ref == 'equipment.install')
     assert install.kwargs['input_schema'].get('required') == [
         'equipment_id', 'location_id']

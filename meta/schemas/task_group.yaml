@@ -16,6 +16,11 @@ description: 任务分组与派工单元（不产账、不存进度）
 display_name_field: group_no
 aspects: [audit_aspect]
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 semantics:
   meaning: 派工包
   category: business_document
