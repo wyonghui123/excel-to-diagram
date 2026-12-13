@@ -27,7 +27,7 @@ from meta.core.feature_flags import is_enabled
 from meta.services.document_approval_gate import (
     DocumentApprovalGate,
     DocumentApprovalGateError,
-    create_approval_task,
+    flush_approval_task,
 )
 from meta.services.sales_contract_guard_service import (
     SalesContractGuardError,
@@ -464,18 +464,8 @@ class SalesOrderGuardInterceptor(Interceptor):
                 }
 
     def _create_approval_task(self, context: 'ActionContext') -> None:
-        extra = getattr(context, 'extra', None) or {}
-        info = extra.pop(_SO_APPROVAL_FLAG, None)
-        if not info:
-            return
-        result = getattr(context, 'result', None)
-        if result is not None and not getattr(result, 'success', True):
-            return
-        actor = str(getattr(context, 'user_id', '') or
-                    getattr(context, 'user_name', '') or '')
-        create_approval_task(context.data_source, ORDER_OBJECT,
-                             info['record_id'],
-                             info.get('policy_snapshot'), actor)
+        """提交已落库后补建审批待办（避免持久化失败留下孤儿任务）。"""
+        flush_approval_task(context, ORDER_OBJECT, _SO_APPROVAL_FLAG)
 
     # ---------------- 内部 ----------------
 

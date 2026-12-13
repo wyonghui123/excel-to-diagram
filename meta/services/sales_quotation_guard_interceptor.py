@@ -34,7 +34,7 @@ from meta.core.interceptors.base import Interceptor
 from meta.services.document_approval_gate import (
     DocumentApprovalGate,
     DocumentApprovalGateError,
-    create_approval_task,
+    flush_approval_task,
 )
 from meta.services.sales_quotation_amount_service import (
     SalesQuotationAmountService,
@@ -302,18 +302,7 @@ class SalesQuotationGuardInterceptor(Interceptor):
                 }
 
     def _create_approval_task(self, context) -> None:
-        extra = getattr(context, 'extra', None) or {}
-        info = extra.pop(_APPROVAL_FLAG, None)
-        if not info:
-            return
-        result = getattr(context, 'result', None)
-        if result is not None and not getattr(result, 'success', True):
-            return
-        actor = str(getattr(context, 'user_id', '') or
-                    getattr(context, 'user_name', '') or '')
-        create_approval_task(context.data_source, QUOTE_OBJECT,
-                             info['record_id'],
-                             info.get('policy_snapshot'), actor)
+        flush_approval_task(context, QUOTE_OBJECT, _APPROVAL_FLAG)
 
     # ------------------------------------------------------------------
     # 内部

@@ -891,3 +891,86 @@ def test_ssot_exception_blocks_have_meta():
     }
     assert validate_meta(broken, EXCEPTION_RULE_IDS), '豁免块缺元数据应判红'
     assert validate_exception_entries(broken), '豁免条目缺元数据应判红'
+
+
+# ---------------------------------------------------------------------------
+# P10-4：表名常量 = meta/schemas 的镜像（SSOT 第三道闸门）
+# ---------------------------------------------------------------------------
+SCHEMAS_DIR = Path(__file__).resolve().parents[1] / 'schemas'
+
+TABLE_CONST_RE = re.compile(
+    r'^(?:TABLE|LINE_TABLE|HEADER_TABLE|[A-Z][A-Z0-9_]*_TABLE)$')
+
+# 非 BO 支撑表：DDL 由平台服务/迁移维护，不在 meta/schemas 声明（P10-4 探针实测）
+SUPPORT_TABLES = frozenset({
+    'access_audit_logs',
+    'approval_policies',
+    'approval_policy_conditions',
+    'approval_policy_steps',
+    'attribute_promotion',
+    'audit_logs_archive',
+    'audit_purge_ctx',
+    'change_events_archive',
+    'doc_flow_edges',
+    'document_revision_changes',
+    'document_revisions',
+    'inventory_transaction_types',
+    'menu_sync_guard',
+    'notification_inbox',
+    'notification_templates',
+    'payment_allocations',
+    'pii_backfill_state',
+    'position_budget',
+    'rate_table',
+    'rf_telemetry_events',
+})
+
+
+def _schema_table_names() -> set:
+    """读 meta/schemas/*.yaml 的 depth-0 `table_name:` 声明。"""
+    names = set()
+    for path in SCHEMAS_DIR.glob('*.yaml'):
+        for line in path.read_text(encoding='utf-8').splitlines():
+            if line.startswith('table_name:'):
+                names.add(line.split(':', 1)[1].strip().strip('"\''))
+                break
+    return names
+
+
+def _service_table_constants() -> dict:
+    """AST 收集 meta/services 内表名常量（只取小写字面量，排除规则码）。"""
+    found = {}
+    for path in SERVICES_DIR.rglob('*.py'):
+        text = path.read_text(encoding='utf-8')
+        if 'TABLE' not in text:
+            continue
+        tree = ast.parse(text)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            value = node.value
+            if not isinstance(value, ast.Constant):
+                continue
+            if not isinstance(value.value, str) or not value.value.islower():
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and TABLE_CONST_RE.match(target.id):
+                    found.setdefault(value.value, []).append(
+                        '%s:%s' % (path.name, node.lineno))
+    return found
+
+
+def test_service_table_constants_mirror_schema_declarations():
+    """P10-4：表名常量必须能在 meta/schemas 找到同名声明（或属支撑表白名单）。
+
+    常量保留（不强迫改读 MetadataResolver），但不得成为与 YAML 竞争的第二真源：
+    新增表若未在 schema 声明，此断言即判红。
+    """
+    declared = _schema_table_names()
+    assert len(declared) > 400, 'schema 表名解析异常，检查 schemas 目录'
+    drifting = {
+        value: sites
+        for value, sites in _service_table_constants().items()
+        if value not in declared and value not in SUPPORT_TABLES
+    }
+    assert not drifting, '表名常量缺少 schema 声明: %s' % drifting

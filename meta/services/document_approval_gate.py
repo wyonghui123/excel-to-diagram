@@ -220,10 +220,14 @@ def defer_approval_task(context, record_id: Any,
     }
 
 
-def flush_approval_task(context, object_type: str) -> Optional[str]:
-    """写后补建登记过的审批任务；未登记 / 写失败则不建。返回任务 id。"""
+def flush_approval_task(context, object_type: str,
+                        flag_key: str = DEFERRED_APPROVAL_KEY) -> Optional[str]:
+    """写后补建登记过的审批任务；未登记 / 写失败则不建。返回任务 id。
+
+    `flag_key` 由调用方注入（各域登记键不同），其余判定逐字保留。
+    """
     extra = getattr(context, 'extra', None) or {}
-    info = extra.pop(DEFERRED_APPROVAL_KEY, None)
+    info = extra.pop(flag_key, None)
     if not info:
         return None
     result = getattr(context, 'result', None)

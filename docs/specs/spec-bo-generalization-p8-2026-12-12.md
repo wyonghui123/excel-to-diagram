@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 方案登记（2026-12-13，未执行）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 待办
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -400,6 +400,41 @@ def atomic(data_source): ...
 - 导入清理：`line_guard` / `sales_quotation` / `demand_entry` 的模块级 `ValidationFailedError` 导入改为 `raise_validation`（其余引用已归零）；`sales_contract` / `purchase_contract` 因另有一处直接 `raise ValidationFailedError` 保留原导入。
 - 保留未动：`sales_contract:112` / `purchase_contract:103` / `project_task:173` 三处直接构造（details 内容不同，非同一事实）。
 - 验证：`compileall` 10 文件通过；定向 11 个测试文件 **P=384 / F=2**，两条失败均与本批无关 —— `test_interceptor_policy_hit_marks_pending_and_creates_task`（B2 已登记的 `pc_approval` 背景红）、`test_domain_guard_error_defaults`（`bo_error.py:39` `self.details = details or {}` 恒非 None，与测试断言矛盾，两文件均为 HEAD 干净版本）；`test_layering_contract` **P=26 / F=5**，5 条全部命中背景红清单，`core_services_import_lines` 仍为 54（该断言未失败）。
+
+### P10-2 实施记录（2026-12-13，评估后**不执行**）
+
+实测 4 处 `_sync_params` 是 3 种语义（非「形态一致」）：
+
+| 站点 | 语义 | 关键差异 |
+|---|---|---|
+| `sales_quotation_guard_interceptor.py:452` | 无条件 `context.params.update(values)` | 3 行，唯一可合并站点 |
+| `purchase_order_guard_interceptor.py:266` | `field not in data` 跳过；create 或值变才写 | **字段存在且为 None 时会写 None** |
+| `purchase_contract_guard_interceptor.py:282` | `value is None` 跳过 | **值为 None 时不写**（与上一行行为相反） |
+| `customer_invoice/common.py:120` | 签名不同：操作 `params` dict + `_to_param` 转换 | 非 context 方法 |
+
+结论：purchase 两处在「字段显式传 None」时行为相反，逐位不等价；唯一可合并站点仅 1 处 / 3 行，为单点造 `ActionContext.sync_params` 违反判据 4。**`ActionContext` 不新增方法**；`effective_data` 亦维持 B2 结论（V1/V4 已在 `Interceptor.effective_row`，V2/V3 语义不同）。
+
+### P10-3 实施记录（2026-12-13，**已由 P6-B4 收敛，无需动作**）
+
+- 行号：6 处 `_next_line_no` 全部已是 `next_line_no(...)` 或 `LineItems.next_sequence(...)` 的一行委托（`customer_invoice:373` / `vendor_invoice:306` / `transfer_order:733` / `subcontract:1054` / `sales_order_expand:437` / `inventory_adjustment:798`），步长走 `document.line_sequence` 声明 —— 无第二真源。
+- 单号：`_allocate_no` 5 处的 `allocate_for` payload 键各不相同（`consumption_date` / `issue_date`+`delivery_date`+`order_date` / `document_type_id`+`business_date`+`date_field`），兜底日期格式、异常吞与否亦不同 ⇒ **单号是域策略而非机械重复**，不合并。
+
+### P10-4 实施记录（2026-12-13，探针 + 棘轮，**不改 60 个常量**）
+
+临时探针（AST 扫 `meta/services` + 逐行读 `meta/schemas/*.yaml` depth-0 `table_name`，脚本不入库）实测：**432 个表名常量引用点 / 220 个唯一值**，与 YAML 声明比对结果 —— **BO 表零漂移**；20 个值属非 BO 支撑表（`approval_policies` 及其 conditions/steps、`document_revisions` 及其 changes、`access_audit_logs`、`audit_logs_archive`、`audit_purge_ctx`、`change_events_archive`、`notification_inbox`、`notification_templates`、`attribute_promotion`、`doc_flow_edges`、`inventory_transaction_types`、`menu_sync_guard`、`payment_allocations`、`pii_backfill_state`、`position_budget`、`rate_table`、`rf_telemetry_events`）。
+
+**处置调整（替代原「常量改读 `MetadataResolver`」）**：零漂移下改读元数据是纯改装成本 + 运行期解析开销，收益为 0；改为加 **棘轮测试** `test_service_table_constants_mirror_schema_declarations`（落在 `meta/tests/test_layering_contract.py`，扫描前先做 `'TABLE' not in text` 文本快筛，耗时 4.76s）：表名常量值必须 ∈ YAML 声明 ∪ 上述支撑表白名单，新增表未声明即判红。第二真源由此降级为「受校验镜像」，漂移零容忍且无需改 60 个文件。
+
+### P10-5 实施记录（2026-12-13）
+
+- 前置发现：6 处 `_create_approval_task` 中 **4 处已是 `flush_approval_task(context, OBJECT)` 一行调用**（purchase_order / purchase_contract / sales_contract），仅 flag 键不同。
+- 改动：`document_approval_gate.py::flush_approval_task` 增加 `flag_key: str = DEFERRED_APPROVAL_KEY` 参数（default 不变 ⇒ 上述 4 处零改动）；`sales_quotation` / `sales_order` 两个 10 行方法体改一行委托，注入 `_APPROVAL_FLAG`（`sales_quotation_approval`）/ `_SO_APPROVAL_FLAG`（`sales_order_approval`），同时 `create_approval_task` 导入换为 `flush_approval_task`。
+- 保留：`demand_entry`（无 `result.success` 判定、走 service 方法且有 `except` 告警）、`case_service`（对象/语义不同）。
+- 验证：9 个测试文件 **P=335 / F=1**，唯一失败 `test_interceptor_policy_hit_marks_pending_and_creates_task`（§3 已登记的 `pc_approval` 背景红，本批前后一致）。
+
+### P10-6 状态：未执行
+
+金额/舍入 92 处差异清单属只读产出，需先与产品确认舍入口径（`ROUND_HALF_UP` vs 声明式 `rounding_mode`）再决定是否立 P11；本轮未产出清单，登记为待办。
 
 ### 9.6 非目标
 
