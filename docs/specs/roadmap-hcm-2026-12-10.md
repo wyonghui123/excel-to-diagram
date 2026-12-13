@@ -1,7 +1,7 @@
 # HCM 后续模块路线图（对标 Oracle Fusion HCM）
 
-> v1.1 · 2026-12-11 · 性质：**规划文档（非实现规格）**
-> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；Phase B 待启动
+> v1.2 · 2026-12-13 · 性质：**规划文档（非实现规格）**
+> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；**Phase B 部分落码**（B1 / B5 P0 / B1.1 薪酬结果承接与工资条；B2 / B3 / B4 / B6 待启动）
 > 上游：
 > - [Oracle Fusion 劳动力管理研究报告](research-fusion-workforce-management-2026-12-05.md) §6（HCM 产品家族）
 > - [Oracle Fusion 考勤深研](research-fusion-attendance-2026-12-10.md)
@@ -11,13 +11,15 @@
 > - [HCM 员工自助门户 P0/P1](spec-hcm-employee-self-service-portal-2026-12-09.md)
 > 范围：HCM 域后续模块的排序、边界、依赖与验收口径。
 > 非范围：具体表结构 / 接口签名（由各模块 spec 落）、薪酬引擎算法、第三方 ATS 渠道对接。
-> 变更：v1.0 首版（依据仓库现状盘点与 Fusion 25B/26B 能力域整理）；v1.1（2026-12-11）回填 Phase A 交付记录，据实修正 §1/§2/§3 基线与 §6.2 C7 口径。
+> 变更：v1.0 首版（依据仓库现状盘点与 Fusion 25B/26B 能力域整理）；v1.1（2026-12-11）回填 Phase A 交付记录，据实修正 §1/§2/§3 基线与 §6.2 C7 口径；v1.2（2026-12-13）回填 Phase B 已落码状态（§0/§1/§2/§3），并把工资条规格编号由 B6 改标 **B1.1**（B6 保留给 HR 工单，避免撞号）。
 
 ---
 
 ## 0. 结论先行
 
 > 2026-12-11 回填：Phase A 已闭环（A1–A6，见 §5.1），下列排序结论不变；当前起点 = Phase B（B1 薪酬输入最优先）。
+>
+> 2026-12-13 回填：B1（薪酬输入）、B5 P0（福利）、B1.1（薪酬结果承接与工资条）已落码；**当前起点 = Phase B 剩余 4 项**，建议顺序 **B6 → B4 → B3 → B2**（B6 可直接复用自助门户与通用任务/审批；B4 借助既有资质/技能链闭环最快；B2 最重且 Q4 渠道直连仍待定，需先定「需求 → Offer → 既有 hire」的最小闭环）。
 
 1. **L1 Core HR 已基本闭环**（人员、任职、组织职位编制、入转调离、旅程、资质技能、合规、权限投影、自助门户 P0/P1、外部用工），当前缺的不是“再加一个主数据对象”，而是 **L2 事务层**。
 2. **下一个最该做的是考勤与假期（Absence + Time & Labor）**，理由不是“Fusion 有”，而是仓库里已有三块相邻资产：`shift` / `calendar_shift` / `employee_shift_assignment`（班次与人员排班关系）、`time_entry`（项目工时）、`timesheet`（外部用工工时单）。缺的是 **假期额度（应计/余额）** 与 **可支付工时规则链**，补齐后 HCM 才形成“休假—工时—结算”闭环。
@@ -46,10 +48,13 @@
 | 考勤与工时（A4） | 打卡采集、打卡规则、工时制度、日结果、异常申诉、补卡、加班与调休台账 | `attendance_punch_*`、`attendance_work_time_system`、`attendance_daily_result`、`attendance_exception_appeal`、`attendance_makeup_request`、`comp_time_ledger` |
 | 假期（A1–A3） | 假勤类型、假期计划、应计规则与作业、台账（批号核销/FEFO/结转/到期）、申请与证明 | `absence_type` / `absence_plan` / `absence_accrual_rule` / `absence_ledger` / `absence_request(_day)` / `absence_certification` |
 | 薪资输入（A6） | 周期汇总关账、薪资输入批次与明细、导出动作 | `attendance_period_summary` / `attendance_payroll_input(_line)`、`attendance_payroll_service` |
+| 薪资输入（B1） | 薪资关系、工资项、薪资周期、社保/个税参数表、导出方案（不自研计税引擎） | `employee_payroll_profile` / `payroll_item` / `payroll_period` / `payroll_export_profile`、`payroll_export_service` |
+| 薪酬结果承接（B1.1） | 外部结果批次导入 / 对账门禁 / 发布 / 撤销、工资条快照、员工自助查看与 PDF、打印归档 | `payroll_result_batch` / `payroll_result_line` / `payslip`、`payroll_result_service`、`/api/v1/self/payslips` |
+| 福利（B5 P0） | 福利计划、资格、费率与保额、参保（含家属）、缴费生成 | 14 表 `benefit_*`、`benefit_*_service` |
 
 ### 1.2 未实现
 
-- **Payroll**：薪资关系、工资项、薪资周期、算薪、社保个税（Phase A 仅产出 `attendance_payroll_input` 批次与导出）。
+- **Payroll**：算薪引擎与社保/个税计算（B1 已交付输入四类 + 导出，B1.1 已交付结果承接 + 工资条，均不自研引擎）；银行代发与 GL 过账（P2/P3）。
 - **Scheduling 深化**：需求预测、自动排班、换班竞标（A5 已交付换班 / 开放班次认领与合规校验）。
 - **Recruiting**：招聘需求、候选人、面试、Offer。
 - **Talent**：绩效与目标、培训、继任、职业发展、动态技能、人力规划。
@@ -62,7 +67,7 @@
 | 层 | Fusion 模块 | 本平台状态 |
 |---|---|---|
 | L1 Core HR | Core HR、Document Records、Journeys、Workforce Structures | **已覆盖** |
-| L2 事务 | Absence Management、Time and Labor、Workforce Scheduling、Payroll、Benefits、Compensation、Recruiting | Absence / Time & Labor / Scheduling **已覆盖（Phase A）**；Payroll / Benefits / Compensation / Recruiting **缺失** |
+| L2 事务 | Absence Management、Time and Labor、Workforce Scheduling、Payroll、Benefits、Compensation、Recruiting | Absence / Time & Labor / Scheduling **已覆盖（Phase A）**；Payroll（B1 输入 + B1.1 结果承接/工资条）、Benefits（P0）**已覆盖**；Compensation / Recruiting **缺失** |
 | L3 人才 | Performance + Goals、Learning、Succession、Career Development、Dynamic Skills、Workforce Modeling | **仅技能匹配** |
 | 横切 | HR Help Desk、Digital Assistant、HCM Analytics | 缺失（平台有通用报表/指标能力可复用） |
 
@@ -81,9 +86,9 @@
 | 排班 | **A5 完成**：考勤组、班次模式、排班发布、换班/开放班次、合规校验 | 需求预测、自动排班、竞标 | P2 |
 | 工时 | **A4 完成**：打卡/规则/工时制度/日结果/异常申诉/补卡/加班与调休 | 规则链配置化程度待补 | P2 |
 | 假期 | **A1–A3 完成**：类型/计划/应计/台账批号/申请/证明/结转 | 法定工龄口径已补（H12），无剩余 P0 | — |
-| 薪酬 | Phase A 产出薪资输入批次与导出 | 薪资关系、工资项、社保个税（不自研引擎） | P1 |
-| 招聘 | 无 | 需求 → Offer → 入职衔接 | P2 |
-| 绩效 / 培训 / 福利 | 无 | 目标、评估、课程、计划参保 | P2 |
+| 薪酬 | **B1 完成**：薪资关系 / 工资项 / 周期 / 导出；**B1.1 完成**：结果承接 / 对账 / 发布 / 工资条（含 PDF） | 算薪与社保个税引擎（不做）；银行代发 / GL 过账（P2/P3） | — |
+| 招聘 | 无 | 需求 → Offer → 入职衔接（B2） | P1 |
+| 绩效 / 培训 / 福利 | 福利 **B5 P0 完成**（计划 / 参保 / 缴费）；绩效与培训无 | 目标、评估、课程 | P2 |
 | 继任 / 职业 / 人力规划 / 分析 | 无 | 人才盘点、编制模拟、指标 | P3 |
 
 ---
@@ -151,7 +156,8 @@ A6 收尾（导出就绪门禁 / 报文契约）、规则链配置校验、请�
 
 | 编号 | 模块 | 内容 | 依赖 |
 |---|---|---|---|
-| B1 | 薪酬输入 | 薪资关系、工资项、周期汇总、社保/个税参数表、导出；**不自研计税引擎**（计件输入侧已落码） | A6 |
+| B1 | 薪酬输入 | 薪资关系、工资项、周期汇总、社保/个税参数表、导出；**不自研计税引擎**（计件输入侧已落码）。**已落码（2026-12-12）**，迁移 v534 / v536 / v537 / v538 / v539 / v540 | A6 |
+| B1.1 | 薪酬结果承接 + 工资条 | 外部薪资结果回传（导入 / 对账门禁 / 发布 / 撤销）、`payslip` 发布快照、员工自助查看与 PDF 归档。**已落码（2026-12-13）**，迁移 v548 | B1 |
 | B2 | 招聘 ATS | 招聘需求 → 候选人 → 面试 → Offer → 调用既有 `hire` | 岗位编制、入职编排 |
 | B3 | 绩效与目标 | 目标库、评估周期、评级、校准 | 任职、岗位 |
 | B4 | 培训 | 课程、报名、完成记录 → 回写资质/技能 | 资质、技能 |
