@@ -117,6 +117,10 @@ def _row(ds, table, values, id_val, status=None):
             row[c] = values[c]
         elif c == 'id':
             row[c] = id_val
+        elif c == 'uid':
+            # uid 交给 DataSource._stamp_uid 按注册表生成；写入哨兵值会被
+            # 判为非法 uid（UidError: uid 格式非法: 'PROBE'）。
+            continue
         elif c.endswith('_id'):
             row[c] = None
         else:
