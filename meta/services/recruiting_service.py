@@ -50,7 +50,10 @@ RETENTION_PARAM = 'hcm_recruiting_candidate_retention_months'
 # ---------------------------------------------------------------------------
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    # 平台时间原语唯一入口（门禁 inline_time 要求），勿再本地拼 strftime
+    from meta.core.coercion import now_str
+
+    return now_str()
 
 
 def _normalize_dt(value: Any) -> Optional[str]:
