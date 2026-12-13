@@ -22,9 +22,15 @@ from meta.tests.shared.fixtures import make_token
 
 
 def _mk_token(roles=None, perms=None, user_id='1', username='mw_test'):
+    # 每次生成唯一 jti：make_token 的 payload 是确定性的，若不加 jti，
+    # 登出用例拉黑的 token 会在 meta/token_blacklist.db 里永久命中，
+    # 导致后续任何一次运行的有效 token 用例被误判为 token_blacklisted。
+    import uuid
+
     return make_token(
         user_id=user_id, username=username, display_name='MW Tester',
         email='mw@test.com', roles=roles or ['admin'], permissions=perms or ['*'],
+        jti=str(uuid.uuid4()),
     )
 
 

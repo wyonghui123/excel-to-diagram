@@ -111,7 +111,7 @@ class BusinessActionMeta:
     output_schema: Optional[Dict[str, Any]] = None  # JSON Schema 描述出参
     requires_auth: bool = True           # 是否需要登录
     requires_admin: bool = False         # 是否需要 admin 权限
-    visibility: str = 'normal'           # normal / important / internal
+    visibility: str = 'normal'           # normal / important / internal / backend（仅后端入口）
     idempotent: bool = False             # 幂等性 (重复调用结果一致)
     # [DECORATIVE] v3.4: 区分 Action (写) vs Function (读/计算) - SAP CAP / Palantir 模式
     operation_type: str = 'action'       # 'action' (写) | 'function' (读/计算)

@@ -1252,6 +1252,8 @@ UI_PARAMS_ALLOWED = {
     "sort_field", "sort_direction",
     # M2 task_run：作业执行记录筛选参数
     "job_code", "status", "source", "from", "to",
+    # 工程变更列表页（ca496c2d 换壳 MetaListPage）：按物料/项目过滤
+    "item_id", "project_id",
 }
 _UI_CONDITION_OPS = ("in", "equals", "not_empty")
 _UI_PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")

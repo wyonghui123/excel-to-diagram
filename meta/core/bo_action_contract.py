@@ -43,7 +43,8 @@ ACTION_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
 
 # 封闭取值域（与 BusinessActionMeta 默认值一致）
 OPERATION_TYPES = ("action", "function")
-VISIBILITIES = ("normal", "important", "internal")
+# backend：仅后端 / 定时作业入口（不渲染前端按钮），见 absence_plan.expire_all 等
+VISIBILITIES = ("normal", "important", "internal", "backend")
 PRECONDITION_KINDS = ("input_present", "input_equals", "input_in")
 
 # [E3 2026-11-11] 治理级别；灰度模式 warn=不阻断（放行），strict=阻断
