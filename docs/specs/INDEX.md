@@ -1,17 +1,25 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 543 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 550 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (417)
+## （根目录） (424)
 
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 585 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
-- [HCM 薪酬结果承接与工资条（B6 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 309 行 · 2026-12-13
+- [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 598 行 · 2026-12-13
+- [HCM 薪酬结果承接与工资条（B6 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 402 行 · 2026-12-13
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 300 行 · 2026-12-13
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 618 行 · 2026-12-13
+- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 230 行 · 2026-12-13
+- [零售头部产品研究（二）：SAP · Dynamics 365 · Shopify · 中国连锁](research-retail-head-products-2026-12-13.md) · 196 行 · 2026-12-13
+- [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-13
+- [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-13
+- [商品主数据头部产品研究（四）：变体 · 条码 · 包装换算 · 称重 · 可售范围](research-item-master-data-2026-12-13.md) · 196 行 · 2026-12-13
+- [Oracle Fusion 与 Salesforce 的「零售」能力研究（订单寻源 · 门店履约 · 零售执行）](research-fusion-salesforce-retail-2026-12-13.md) · 245 行 · 2026-12-13
 - [国内头部产品二次研究（P2 认领回收 + ATP 口径）](research-cn-oms-2026-12-13.md) · 186 行 · 2026-12-13
 - [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 410 行 · 2026-12-12
 - [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 622 行 · 2026-12-12
@@ -22,7 +30,6 @@
 - [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 442 行 · 2026-12-12
 - [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
-- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 228 行 · 2026-12-12
 - [Workday Benefits 深研：Benefit Group 为中心、事件驱动与费用三件套](research-workday-benefits-2026-12-12.md) · 301 行 · 2026-12-12
 - [SAP 福利（Benefits）深研：双产品线、规则驱动与额度模型](research-sap-benefits-2026-12-12.md) · 283 行 · 2026-12-12
 - [其他头部福利产品深研：一体化 HCM / 福利专用平台 / SMB 捆绑 / PEO / 中国本土](research-other-benefits-vendors-2026-12-12.md) · 286 行 · 2026-12-12

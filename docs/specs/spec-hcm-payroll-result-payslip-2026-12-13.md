@@ -1,7 +1,7 @@
 # HCM 薪酬结果承接与工资条（B6 / P1）：细化实现方案
 
-> v1.1 · 2026-12-13 · 性质：**实现规格（未落码；v1.1 细化到元数据/契约级并完成单一事实审视）**
-> 变更：新增 §2.6 元数据契约、§3.6 错误码与事务边界、§4.4 API 契约；`payslip.status` 改用 `payslip_status`；撤销动作归属批次；对账白名单改为数据驱动；§10 重写为审视报告（修正清单见 §10.3）。
+> v1.2 · 2026-12-13 · 性质：**实现规格（T1–T7 已落码；迁移 v548；交付记录见 §7.1）**
+> 变更：v1.2（2026-12-13）回填交付记录（§7.1）与 roadmap §5；v1.1 细化到元数据/契约级并完成单一事实审视；新增 §2.6 元数据契约、§3.6 错误码与事务边界、§4.4 API 契约；`payslip.status` 改用 `payslip_status`；撤销动作归属批次；对账白名单改为数据驱动；§10 重写为审视报告（修正清单见 §10.3）。
 > 上游：
 > - [roadmap §5 Phase B](roadmap-hcm-2026-12-10.md)（B1 已落码，本规格为 B1 的下游承接）
 > - [spec-hcm-payroll-b1-2026-12-12.md](spec-hcm-payroll-b1-2026-12-12.md)（导出契约 / 17 键 DTO / 批次状态机）
@@ -306,6 +306,20 @@
 | **T7** | 收尾 | 回填 roadmap §5、本规格状态、跑 `gen_specs_index.py` | `python d:\filework\test.py --file meta/tests/service/payroll/test_payroll_result_service.py` 全绿；`--failed` 无新增 |
 
 依赖：T1 → T2/T3（可并行）→ T4 → T5/T6 → T7。
+
+### 7.1 交付记录（2026-12-13 回填）
+
+| 编号 | 交付物 | 迁移 / 提交 |
+|---|---|---|
+| T1 | `payroll_result_batch` / `payroll_result_line` / `payslip` 三个 BO YAML + `payroll_result_status` / `payslip_status` 两枚举 + 4 权限码 | v548，`1465c8b5` |
+| T2 | `payroll_result_service.import_payroll_result`（幂等 + 汇总二次校验） | `2df29186` |
+| T3 | `reconcile_payroll_result`（strict / warn + `override_reason` 事件） | `e6900d01` |
+| T4 | `publish_payroll_result` / `revoke_payroll_result` + 工资条快照与明细回填 | `4632084c` |
+| T5 | `/api/v1/self/payslips` 三端点 + `Payslips.vue` / `PayslipDetail.vue` + 段级 `parent_field` | `4b99fd00` / `ae26dc7a` / `2848e38e` |
+| T6 | `payslip/payslip` 标准打印模板 + `NON_FORMAL_STATES` 增 `revoked` + `field_sets.print_header` 白名单 | `3c9d7535` |
+| T7 | 收尾：本篇状态与 §7.1、roadmap §5 回填、`gen_specs_index.py` 重生成 | 本次提交 |
+
+> T6 的模板与默认绑定由 `payslip_templates.ensure_default_template` 在 App 装配期幂等写入（首装种子），不占迁移号；失败只告警，不影响启动（员工侧退回平台默认版式）。
 
 ---
 
