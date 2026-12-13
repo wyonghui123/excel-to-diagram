@@ -194,12 +194,13 @@ import {
 
 const message = useMessage()
 
+// 文案与色调以后端为准：meta/schemas/equipment.yaml 的 operational_status.enum_values
 const STATUS_LABELS = {
   RUNNING: '运行',
-  IDLE: '待机',
+  IDLE: '空闲',
   SETUP: '换型',
   DOWN: '停机',
-  MAINTENANCE: '保养',
+  MAINTENANCE: '维保中',
   OFFLINE: '离线'
 }
 

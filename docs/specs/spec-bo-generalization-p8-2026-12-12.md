@@ -668,3 +668,41 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 严格口径（`const *columns* = [ ... field:` ≥3）全仓仅 **1** 个文件（`src/composables/conditionRule/rule-helpers.ts`，且非表格声明）。此前「13 处内联 columns」实为把 `<el-table-column>` 手写表格计入；实际手写表格 **17** 个 views（另有 1 个 spec 文件）：`EngineeringChange*` 3 个、`signature/*` 4 个、`RuleCenter*` 2 个、`PermissionSetCenter` / `MetaReportPage` / `EquipmentRuntimeBoard` / `SupplierUninvoicedLedger` / `ComponentComparison` / `NotificationSettingsPage` / `SourcingRuleDetailContent` / `ThemePreview`。其中 diff 页、看板、权限矩阵、签名子表属定制渲染，迁移到 `MetaTable` 会改布局与文案 ⇒ **不做存量批量迁移**，只约定「新增列 / 改序优先改 BO YAML」。
 
 **新增守卫（规则 4）**：`src/constants/taskStatus.js` 的 11 态键集合必须与 `meta/core/task_schema.py::TASK_STATUSES` 逐项一致（只比代码集合，不比文案）——该文件是展示副本，候选枚举以后端为准，前端不得先长出后端不存在的状态。`test_frontend_convention_guard.py` 现为 4 条，全部通过。
+
+## 12. 非通用 Vue 组件盘点：合理存在 vs 可元数据化（2026-12-13）
+
+### 12.1 口径与现状
+
+- `src/views/**` 共 **65** 个 .vue；`src/components/business/**` 104 个，其中通用渲染器族约 20 个（`MetaTable` / `MetaListPage` / `MetaForm` / `MetaDialog` / `DetailPage*` / `ObjectPage*` / `GenericObjectList` / `MultiObjectManagementPage` / `ValueHelp*` / `EnumSelect` / `InlineEditCell` / `TableHeaderFilter` / `FilterBar` / `PageShell`）。
+- 已使用元数据渲染器的 views：**8** 个（ComponentComparison、GenericTabContainer、BenefitWorkbench、ArchDataManagement、AuditLogManagement、JobSchedules、PrintPlatform、TaskRuns）。
+- 仍含手写 `<el-table-column>` 的生产页面：**17** 个（另有 1 个 spec）。
+
+### 12.2 合理存在、不建议元数据化的定制页（按判据）
+
+| 判据 | 文件 | 原因 |
+|---|---|---|
+| 结构不是「行 × 列」 | PermissionSetCenter / PermissionSetDetailContent / MenuPermissionMatrix / ResourceActionMatrix / PermissionConfigPanel | 权限矩阵勾选 + 范围下沉 + 快照回滚 |
+| 表达式 / 步骤编排 | RuleCenterPage / ApprovalPolicyPanel / ConditionRule* | 条件树、步骤编辑、试算三层交互；无 `approval_policy.yaml` |
+| 画布 / 图表 | ArchWorkspaceNew / AADiagramApp(7) / ArchDataChart* / ConfigApp | mermaid/SVG 渲染、缩放重排、桌面布局 |
+| 并排比对 | EngineeringChangeDiffPage | 左右结构 diff 高亮 |
+| 运行时聚合 / 一次性入口 | EquipmentRuntimeBoard、AuditLogManagement 概览段、SupplierUninvoicedLedger KPI 段、SignRequestPage、VerifyView、LoginPage、HandlingUnitSeal、mobile/* | 数据源不是 BO 行集，或 token / 扫码驱动 |
+
+### 12.3 可转候选（按收益排序，均有 YAML 取证）
+
+| 级 | 页面 | YAML 现状 | 动作 |
+|---|---|---|---|
+| 高 | EngineeringChangeListPage / DetailPage | `engineering_change.yaml`（469 行）**ui_view_config / detail / form 三者全无** | 唯一「零 UI 配置」的 BO 页面：补 uvc(9 列) + detail 分区后换 MetaTable / DetailPage |
+| 高 | SignatureRequestListPage | uvc + detail 已有，列已来自 YAML | 仅剩 action 列手写，补 `actions:` 即可 |
+| 中 | SupplierUninvoicedLedger | uvc 有，detail / form 无 | 列表段可转，KPI / 账期聚合保留代码 |
+| 中 | MetaReportPage | 报表配置已存在（`inventory_balance.yaml` 等的 `report:` 块） | 表格已配置驱动；钻取面板 3 个 desc 改为声明 |
+| 中 | NotificationSettingsPage | `notification_delivery.yaml` 三项齐全 | 7 列 + 6 form 属「一对象一订阅」批次语义，需新增 facet |
+| 中 | SignatureRequestCreatePage | 无 form | 场景→服务商→参与方三步联动，需 form + 依赖声明 |
+| 低 | SourcingRuleDetailContent / JobSchedules / Payslip* / RequestsView | 三项齐全，或无对应 BO | 试算与运行态列强耦合，维持现状 |
+
+### 12.4 已执行：文案以后端为准
+
+`EquipmentRuntimeBoard.vue` 的 `STATUS_LABELS` 对齐 `equipment.yaml::operational_status.enum_values`：`IDLE` 待机→**空闲**、`MAINTENANCE` 保养→**维保中**（6 个色调原本已与后端 `color` 一致）。其余 4 类本地表后端无枚举，保持前端文案，待补 YAML 时再迁。
+
+### 12.5 结论
+
+前端不缺渲染器，缺的是 **BO 侧的 UI 声明**：`ui_view_config` 已覆盖 444 个 YAML，但像 `engineering_change` 这种有 BO、有列表页的域反而是零配置。所以下一步不是继续写通用组件，而是给「已有手写页面」的 BO 补 uvc/detail/form，再逐个换壳；每换一个都通过 `test_frontend_convention_guard.py` 的基线下调记账。
