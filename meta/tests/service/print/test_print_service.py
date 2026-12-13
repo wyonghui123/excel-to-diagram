@@ -242,6 +242,25 @@ def test_print_document_draft_is_not_formal(fake_repo, monkeypatch, context):
     assert run['watermark'] == 'DRAFT'
 
 
+def test_formal_flags_revoked_is_not_formal():
+    """[B6/T6] 已撤销（REVOKED）按非正式件处理：盖 DRAFT 水印、不占正式序号。
+
+    工资条 `status=REVOKED` 走平台统一状态词表，不引入薪资专用水印分支。
+    """
+    publish = {'state': 'PUBLISHED', 'doc_no': 'PAY-2026-11-001', 'has_numbering': True}
+    assert print_service._formal_flags(publish) == {'is_formal': 1, 'watermark': 'NONE'}
+
+    for state in ('REVOKED', 'revoked', 'Revoked'):
+        flags = print_service._formal_flags(
+            {'state': state, 'doc_no': 'PAY-2026-11-001', 'has_numbering': True})
+        assert flags == {'is_formal': 0, 'watermark': 'DRAFT'}, state
+
+    # 无编号单据（如工资条期次未生成编号）同样不因 REVOKED 改变优先级
+    flags = print_service._formal_flags(
+        {'state': 'REVOKED', 'doc_no': '', 'has_numbering': False})
+    assert flags == {'is_formal': 0, 'watermark': 'DRAFT'}
+
+
 def test_print_document_failure_leaves_failed_run(fake_repo, context):
     fake_repo['templates'][7] = _template(7)
 

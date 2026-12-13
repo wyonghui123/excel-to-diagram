@@ -38,7 +38,10 @@ from meta.services.print_template_service import (
 from meta.core.coercion import now_str
 
 #: 非正式状态（打印件需叠加 DRAFT 水印）
-NON_FORMAL_STATES = frozenset({'draft', 'void', 'voided', 'cancelled', 'canceled'})
+#: [B6/T6 2026-12-13] 增 `revoked`：工资条 REVOKED（已撤销）不属于正式件，
+#: 由平台统一水印逻辑接管（不额外引入薪资专用水印分支）。
+NON_FORMAL_STATES = frozenset({'draft', 'void', 'voided', 'cancelled',
+                               'canceled', 'revoked'})
 
 #: 可归档触发方式（预览不落 run / 不归档）
 ARCHIVE_TRIGGERS = frozenset({'print', 'download', 'batch'})

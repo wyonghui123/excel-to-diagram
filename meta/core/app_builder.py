@@ -196,6 +196,16 @@ class ApplicationBuilder:
         except Exception as exc:  # noqa: BLE001 启动种子失败不阻断
             logger.warning(f"[AppBuilder] 证明模板默认种子失败: {exc}")
 
+        # [B6/T6 2026-12-13] 工资条标准打印模板种子：首装写 system 模板 + 默认绑定（幂等）。
+        # 失败不阻断装配——员工侧 PDF 会退回平台默认版式（或模板不可用错误）。
+        try:
+            from meta.services.payslip_templates import ensure_default_template
+            seeded = ensure_default_template(ds)
+            if seeded:
+                logger.info(f"[AppBuilder] 工资条打印模板种子已写入: {seeded} 条")
+        except Exception as exc:  # noqa: BLE001 启动种子失败不阻断
+            logger.warning(f"[AppBuilder] 工资条打印模板种子失败: {exc}")
+
         logger.info("[AppBuilder] All services initialized")
         return self
 

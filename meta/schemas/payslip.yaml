@@ -67,6 +67,15 @@ generic_api_mode: read_only
 print_templates:
   enabled: true
 
+# [B6/T6] 打印变量白名单收窄：根对象只暴露「期间 + 三项汇总 + 币种」。
+# 工号来自明细子集合（payroll_result_line.employee_no）；身份证 / 银行卡等 PII
+# 字段不在工资条任何白名单中（本对象也从未声明这些字段）。
+field_sets:
+  - id: print_header
+    name: 打印表头
+    fields: [period_code, period_start, period_end, currency,
+             gross_amount, deduction_amount, net_amount]
+
 fields:
   - id: id
     name: ID
