@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 服务测试在内存库建最小表（复用 v548 批次/明细 DDL）并直接翻批次状态构造门禁场景。
+"""薪资结果导入服务（B6 / P1-T2）：首导 / 幂等替换 / 汇总校验 / 币种与行校验 / 状态门禁。
+
+依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.6
+  · 首导落库：status=IMPORTED，汇总三列 = 明细聚合，员工数去重统计
+  · 幂等：(tenant_id, source_system, source_batch_no) 重导全量替换明细，批次 id 不变
+  · 校验失败零写入：TOTAL_MISMATCH / MULTI_CURRENCY / INVALID_LINE（带行号）
+  · 状态门禁：PUBLISHED → IMMUTABLE；REVOKED → INVALID_STATE
+"""
+
+import sqlite3
+
+import pytest
+
+from meta.migrations import v548__hcm_payroll_result_payslip as v548
+from meta.services import payroll_result_service as svc
+
+PERIOD_DDL = """CREATE TABLE payroll_periods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_code VARCHAR(40) NOT NULL,
+    period_start DATETIME,
+    period_end DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'OPEN',
+    org_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
+EMPLOYEE_DDL = """CREATE TABLE employees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_no VARCHAR(40) NOT NULL,
+    name VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
+CURRENCY_DDL = """CREATE TABLE currencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(3) NOT NULL,
+    name VARCHAR(100),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)"""
+
+
+@pytest.fixture
+def conn():
+    connection = sqlite3.connect(':memory:')
+    connection.row_factory = sqlite3.Row
+    for sql in (PERIOD_DDL, EMPLOYEE_DDL, CURRENCY_DDL,
+                v548.TABLE_BATCH_SQL, v548.TABLE_LINE_SQL):
+        connection.execute(sql)
+    for sql in v548.INDEX_BATCH_SQLS + v548.INDEX_LINE_SQLS:
+        connection.execute(sql)
+    connection.execute(
+        "INSERT INTO payroll_periods (id, period_code, period_start, period_end, "
+        "status, tenant_id) VALUES (1, '2026-12', '2026-12-01', '2026-12-31', "
+        "'OPEN', 1)")
+    connection.execute(
+        "INSERT INTO employees (id, employee_no, name, tenant_id) VALUES "
+        "(1, 'E001', '张三', 1)")
+    connection.execute(
+        "INSERT INTO employees (id, employee_no, name, tenant_id) VALUES "
+        "(2, 'E002', '李四', 1)")
+    connection.execute(
+        "INSERT INTO currencies (id, code, name, tenant_id) VALUES (1, 'CNY', '人民币', 1)")
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+def _payload():
+    """2 名员工 × 应发/扣款 + 单位成本/统计项（后两类不进净额）。"""
+    return {
+        'payroll_period_id': 1,
+        'source_system': 'SAP_HCM',
+        'source_batch_no': 'B-001',
+        'currency_id': 1,
+        'total': {'employee_count': 2, 'gross': 13000.0,
+                  'deduction': 2000.0, 'net': 11000.0},
+        'lines': [
+            {'employee_id': 1, 'employee_no': 'E001', 'item_code': 'BASE_SALARY',
+             'item_name': '基本工资', 'category': 'EARNING', 'amount': 8000,
+             'currency': 'CNY', 'source_line_no': 1},
+            {'employee_id': 2, 'employee_no': 'E002', 'item_code': 'BASE_SALARY',
+             'item_name': '基本工资', 'category': 'EARNING', 'amount': 5000,
+             'currency': 'CNY', 'source_line_no': 2},
+            {'employee_id': 1, 'employee_no': 'E001', 'item_code': 'SOCIAL_INSURANCE',
+             'item_name': '社保个人部分', 'category': 'DEDUCTION', 'amount': 1200,
+             'currency': 'CNY', 'source_line_no': 3},
+            {'employee_id': 2, 'employee_no': 'E002', 'item_code': 'SOCIAL_INSURANCE',
+             'item_name': '社保个人部分', 'category': 'DEDUCTION', 'amount': 800,
+             'currency': 'CNY', 'source_line_no': 4},
+            {'employee_id': 1, 'employee_no': 'E001', 'item_code': 'EMPLOYER_INSURANCE',
+             'item_name': '单位社保', 'category': 'EMPLOYER_COST', 'amount': 3000,
+             'currency': 'CNY', 'source_line_no': 5},
+            {'employee_id': 1, 'employee_no': 'E001', 'item_code': 'ATTENDANCE_DAYS',
+             'item_name': '出勤天数', 'category': 'STATISTIC', 'quantity': 22,
+             'unit': 'DAY', 'amount': 22, 'currency': 'CNY', 'source_line_no': 6},
+        ],
+    }
+
+
+def _count(conn, table):
+    return conn.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+
+
+def _batch(conn, tenant_id=1, source_batch_no='B-001'):
+    return conn.execute(
+        'SELECT * FROM payroll_result_batches WHERE tenant_id = ? AND '
+        'source_batch_no = ?', (tenant_id, source_batch_no)).fetchone()
+
+
+# ----------------------------------------------------------------------
+# 首导：落库 + 聚合
+# ----------------------------------------------------------------------
+def test_首次导入落库与汇总聚合(conn):
+    result = svc.import_payroll_result(conn, 1, _payload())
+
+    assert result['status'] == svc.STATUS_IMPORTED
+    assert result['replaced'] is False
+    assert result['employee_count'] == 2
+    assert result['gross_total'] == 13000.0
+    assert result['deduction_total'] == 2000.0
+    assert result['net_total'] == 11000.0
+    assert result['line_count'] == 6
+
+    batch = _batch(conn)
+    assert batch['id'] == result['id']
+    assert batch['code'] == result['code']
+    assert batch['status'] == 'IMPORTED'
+    assert batch['imported_at']
+    assert batch['payroll_period_id'] == 1
+    assert batch['currency_id'] == 1
+    assert batch['net_total'] == 11000.0
+    assert _count(conn, 'payroll_result_lines') == 6
+
+
+def test_未声明币种的明细按批次币种落库(conn):
+    payload = _payload()
+    for line in payload['lines']:
+        line.pop('currency', None)
+
+    svc.import_payroll_result(conn, 1, payload)
+
+    currencies = {row['currency'] for row in conn.execute(
+        'SELECT currency FROM payroll_result_lines').fetchall()}
+    assert currencies == {'CNY'}
+
+
+# ----------------------------------------------------------------------
+# 幂等：同来源批次全量替换
+# ----------------------------------------------------------------------
+def test_同来源批次重导全量替换明细(conn):
+    first = svc.import_payroll_result(conn, 1, _payload())
+
+    again = _payload()
+    again['lines'].append({
+        'employee_id': 1, 'employee_no': 'E001', 'item_code': 'BONUS',
+        'item_name': '绩效奖金', 'category': 'EARNING', 'amount': 100,
+        'currency': 'CNY', 'source_line_no': 7,
+    })
+    again['total'] = {'employee_count': 2, 'gross': 13100.0,
+                      'deduction': 2000.0, 'net': 11100.0}
+
+    second = svc.import_payroll_result(conn, 1, again)
+
+    assert second['replaced'] is True
+    assert second['id'] == first['id']
+    assert second['code'] == first['code']
+    assert second['line_count'] == 7
+    assert second['gross_total'] == 13100.0
+
+    assert _count(conn, 'payroll_result_batches') == 1
+    assert _count(conn, 'payroll_result_lines') == 7
+    batch = _batch(conn)
+    assert batch['status'] == 'IMPORTED'
+    assert batch['gross_total'] == 13100.0
+
+
+def test_不同来源系统的同批次号相互独立(conn):
+    svc.import_payroll_result(conn, 1, _payload())
+
+    other = _payload()
+    other['source_system'] = 'WORKDAY'
+
+    svc.import_payroll_result(conn, 1, other)
+
+    assert _count(conn, 'payroll_result_batches') == 2
+
+
+# ----------------------------------------------------------------------
+# 校验失败零写入
+# ----------------------------------------------------------------------
+def test_汇总与明细聚合不一致零写入(conn):
+    payload = _payload()
+    payload['total']['gross'] = 12999.0
+
+    with pytest.raises(ValueError, match=svc.CODE_TOTAL_MISMATCH):
+        svc.import_payroll_result(conn, 1, payload)
+
+    assert _count(conn, 'payroll_result_batches') == 0
+    assert _count(conn, 'payroll_result_lines') == 0
+
+
+def test_员工数与明细不一致零写入(conn):
+    payload = _payload()
+    payload['total']['employee_count'] = 3
+
+    with pytest.raises(ValueError, match=svc.CODE_TOTAL_MISMATCH):
+        svc.import_payroll_result(conn, 1, payload)
+
+    assert _count(conn, 'payroll_result_batches') == 0
+
+
+def test_明细多币种零写入(conn):
+    payload = _payload()
+    payload['lines'][1]['currency'] = 'USD'
+
+    with pytest.raises(ValueError, match=svc.CODE_MULTI_CURRENCY):
+        svc.import_payroll_result(conn, 1, payload)
+
+    assert _count(conn, 'payroll_result_batches') == 0
+    assert _count(conn, 'payroll_result_lines') == 0
+
+
+@pytest.mark.parametrize('mutate, keyword', [
+    (lambda line: line.update({'amount': 0}), 'amount'),
+    (lambda line: line.update({'category': 'OTHER'}), 'category'),
+    (lambda line: line.update({'employee_no': 'E999'}), '不匹配'),
+    (lambda line: line.update({'employee_id': 99, 'employee_no': 'E099'}), '不存在'),
+])
+def test_非法行带行号零写入(conn, mutate, keyword):
+    payload = _payload()
+    mutate(payload['lines'][2])  # 第 3 行（source_line_no = 3）
+
+    with pytest.raises(ValueError) as excinfo:
+        svc.import_payroll_result(conn, 1, payload)
+
+    message = str(excinfo.value)
+    assert svc.CODE_INVALID_LINE in message
+    assert '第 3 行' in message
+    assert keyword in message
+    assert _count(conn, 'payroll_result_batches') == 0
+
+
+def test_周期不存在被拒(conn):
+    payload = _payload()
+    payload['payroll_period_id'] = 999
+
+    with pytest.raises(ValueError, match=svc.CODE_PERIOD_NOT_FOUND):
+        svc.import_payroll_result(conn, 1, payload)
+
+
+def test_币种不存在被拒(conn):
+    payload = _payload()
+    payload['currency_id'] = 999
+
+    with pytest.raises(ValueError, match=svc.CODE_CURRENCY_NOT_FOUND):
+        svc.import_payroll_result(conn, 1, payload)
+
+
+# ----------------------------------------------------------------------
+# 状态门禁
+# ----------------------------------------------------------------------
+def test_已发布批次拒绝重导(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    conn.execute("UPDATE payroll_result_batches SET status = 'PUBLISHED', "
+                 "published_at = '2026-12-31 10:00:00' WHERE id = ?",
+                 (imported['id'],))
+
+    with pytest.raises(ValueError, match=svc.CODE_IMMUTABLE):
+        svc.import_payroll_result(conn, 1, _payload())
+
+    batch = _batch(conn)
+    assert batch['status'] == 'PUBLISHED'
+    assert _count(conn, 'payroll_result_lines') == 6
+
+
+def test_已撤销批次拒绝重导(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    conn.execute("UPDATE payroll_result_batches SET status = 'REVOKED' WHERE id = ?",
+                 (imported['id'],))
+
+    with pytest.raises(ValueError, match=svc.CODE_INVALID_STATE):
+        svc.import_payroll_result(conn, 1, _payload())
+
+    assert _count(conn, 'payroll_result_lines') == 6
+
+
+def test_已对账批次重导回到已导入(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    conn.execute("UPDATE payroll_result_batches SET status = 'RECONCILED', "
+                 "reconcile_summary_json = '{\"missing\": 0}' WHERE id = ?",
+                 (imported['id'],))
+
+    result = svc.import_payroll_result(conn, 1, _payload())
+
+    assert result['replaced'] is True
+    batch = _batch(conn)
+    assert batch['status'] == 'IMPORTED'
+    assert batch['reconcile_summary_json'] is None

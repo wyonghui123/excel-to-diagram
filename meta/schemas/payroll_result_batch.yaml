@@ -6,9 +6,10 @@
 # 口径:
 #   · 只承接外部结果，不做任何薪资计算；汇总三列只允许由明细聚合写入（服务层守）。
 #   · 幂等键 (tenant_id, source_system, source_batch_no)；同文件重传用 source_file_hash 快速判重。
-#   · 状态只经 transitions 迁移（state_action.apply_state），服务不裸写 status。
-#   · reconcile / publish / revoke 暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）；
-#     import 的 handler 随 T2 服务落码后再补 action_runtime，当前仅前端口令按钮（client-only）。
+#   · 状态只经 transitions 迁移（state_action.apply_state）；import 是创建动作，
+#     落库即 IMPORTED（重导回到 IMPORTED），由 payroll_result_service 守不变量。
+#   · import 挂 handler（payroll_result_service）；reconcile / publish / revoke
+#     由 transitions 驱动，暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）。
 # ============================================
 
 id: payroll_result_batch
@@ -607,8 +608,84 @@ transitions:
     permission: payroll_result_batch:revoke
 
 # 运行期动作：reconcile / publish / revoke 由 transitions 驱动，通用迁移执行器承接；
-# import 需要「解析文件 + 幂等替换明细」的事务逻辑，handler 随 T2 服务落码后补入本块。
+# import 需要「入参校验 + 幂等替换明细 + 汇总聚合」的事务逻辑，挂服务 handler。
 action_runtime:
+  - action_ref: payroll_result_batch.import
+    handler: meta.services.payroll_result_service:import_payroll_result_handler
+    description: 导入外部薪资结果（JSON）：校验汇总与明细聚合一致后落库，幂等替换明细
+    reason: 需在同一事务内完成行级校验、幂等替换明细与批次汇总重算，通用 CRUD 无法表达
+    permission: payroll_result_batch:import
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [payload]
+      properties:
+        payload:
+          type: object
+          required: [payroll_period_id, source_system, source_batch_no, currency_id, total, lines]
+          properties:
+            payroll_period_id:
+              type: integer
+            source_system:
+              type: string
+            source_batch_no:
+              type: string
+            attendance_payroll_input_id:
+              type: integer
+            currency_id:
+              type: integer
+            source_file_hash:
+              type: string
+            total:
+              type: object
+              required: [employee_count, gross, deduction, net]
+              properties:
+                employee_count:
+                  type: integer
+                gross:
+                  type: number
+                deduction:
+                  type: number
+                net:
+                  type: number
+            lines:
+              type: array
+              items:
+                type: object
+                required: [employee_id, employee_no, item_code, item_name, category, amount]
+                properties:
+                  employee_id:
+                    type: integer
+                  employee_no:
+                    type: string
+                  item_code:
+                    type: string
+                  item_name:
+                    type: string
+                  category:
+                    type: string
+                  quantity:
+                    type: number
+                  unit:
+                    type: string
+                  amount:
+                    type: number
+                  currency:
+                    type: string
+                  cost_center_code:
+                    type: string
+                  source_line_no:
+                    type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
   - action_ref: payroll_result_batch.reconcile
     description: 对账（IMPORTED → RECONCILED），差异摘要先写入 reconcile_summary_json
     reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
@@ -685,6 +762,7 @@ ui_view_config:
     searchFields: [code, source_batch_no]
     actions:
       - id: import
+        action: payroll_result_batch.import
         label: 导入结果
         icon: upload
         type: primary
