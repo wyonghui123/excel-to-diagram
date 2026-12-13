@@ -125,6 +125,7 @@ API 测试覆盖不了格式、样式、数据验证、注释 —— **Excel 文
 15. 造数写死 `code` 或手拼 HTTP payload → 并发/重跑冲突、字段易漂移，用工厂唯一标识（`fixed-literal-code`）。
 16. 用 `unittest.TestCase` 子类写用例 → fixture 只能按名注入、不能按参数取 `db`/工厂，等于逼着自建脚手架；用模块级 `test_*` + fixture（`testcase-class`），确需 `subTest`/`setUpClass` 时文件头加 `ALLOW_TESTCASE` + 理由。
 17. 模块级 `sys.path.insert(...)` 修 import → pytest 已把仓库根注入 `sys.path`，手写路径说明 import 假设本身有问题；删掉并修正 import（`sys-path-hack`）。
+18. setup 类 helper / fixture 准备段里 `except: pass`（或只打日志）→ 前置失败被吞，用例在「数据没造出来」的状态下继续跑而假绿；非预期异常必须 `raise`（`setup-swallow-except`），确需容错时收窄异常类型并在用例里断言预期，或文件头加 `ALLOW_SWALLOW_EXCEPT` + 理由。
 
 ## 10. 命名与结构
 

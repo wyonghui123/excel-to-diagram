@@ -38,6 +38,9 @@
                           ALLOW_TESTCASE + 理由
 - sys-path-hack           模块级改写 sys.path（low）：pytest 已把仓库根注入 sys.path，
                           手写 insert 说明 import 路径假设本身有问题
+- setup-swallow-except    setup 类 helper（setup_*/_ensure_*/_seed_* 等，清理语义除外）
+                          的 except 未重新抛出（medium）：前置失败被吞后用例假绿；
+                          确需容错时文件头加 ALLOW_SWALLOW_EXCEPT + 理由
 
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
@@ -105,6 +108,17 @@ CREATE_METHODS = frozenset({
     "post", "put", "create", "create_object", "bulk_create", "insert", "add",
 })
 # [TEST-QUALITY P0] 风格 / 脚手架口径
+# [TEST-QUALITY P1] setup 类 helper：失败被吞 → 用例假绿
+SETUP_HELPER_RE = re.compile(
+    r"^(setUp|setUpClass|setUpModule|setUpTestData|setup|"
+    r"_?(ensure|prepare|seed|init|bootstrap|provision)(_\w+)?$)"
+)
+CLEANUP_HINT_RE = re.compile(r"(cleanup|teardown|tearDown|_drop|_remove|_delete|_purge)")
+BEST_EFFORT_RE = re.compile(r"IF (NOT )?EXISTS", re.I)
+BEST_EFFORT_NAME_RE = re.compile(r"(CREATE|DDL|ALTER|DROP)", re.I)
+LOG_METHODS = frozenset({
+    "debug", "info", "warning", "warn", "error", "exception", "critical", "print",
+})
 SYS_PATH_CALLS = frozenset({
     "sys.path.insert", "sys.path.append", "path.insert", "path.append",
 })
@@ -138,6 +152,7 @@ CHECKS = {
     "fixed-literal-code": ("low", "创建 payload 写死 code：负向用例可保留，正向造数用工厂唯一标识"),
     "testcase-class": ("medium", "unittest.TestCase 子类：无法按参数注入 fixture（db/工厂），新用例用模块级 test_*"),
     "sys-path-hack": ("low", "模块级改写 sys.path：pytest 已注入仓库根，手写路径说明 import 假设有问题"),
+    "setup-swallow-except": ("medium", "setup 类 helper 的 except 未重新抛出：前置失败被吞后用例假绿"),
 }
 
 
@@ -479,6 +494,98 @@ def _sys_path_hacks(tree):
     return sorted(lines)
 
 
+def _setup_helpers(tree):
+    """(函数, 行号上限, 类别)：setup 类 helper 全量判；fixture 只判 yield 前的准备段。"""
+    helpers = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            funcs = [node]
+        elif isinstance(node, ast.ClassDef):
+            funcs = [m for m in node.body
+                     if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        else:
+            continue
+        for func in funcs:
+            decos = {
+                _dotted(d.func if isinstance(d, ast.Call) else d).rsplit(".", 1)[-1]
+                for d in func.decorator_list
+            }
+            is_setup = bool(SETUP_HELPER_RE.match(func.name)) \
+                and not CLEANUP_HINT_RE.search(func.name)
+            is_fixture = "fixture" in decos
+            if not (is_setup or is_fixture):
+                continue
+            limit = _first_yield_line(func) if is_fixture else None
+            helpers.append((func, limit, "setup" if is_setup else "fixture"))
+    return helpers
+
+
+def _first_yield_line(func_node):
+    """fixture 内第一处 yield 的行号（之后是清理段，吞异常不算风险）。"""
+    for node in ast.walk(func_node):
+        if isinstance(node, (ast.Yield, ast.YieldFrom)):
+            return node.lineno
+    return None
+
+
+def _swallow_except_handlers(func_node, limit=None):
+    """函数内「静默吞掉」的 except handler：(行号, 是否只有 pass/日志/空返回)。
+
+    只判函数自身的语句树（不进嵌套类/函数），且只认「什么也没做」的 handler；
+    有补偿调用（如 fallback 实现）视为有意降级，不报。
+    """
+    hits = []
+    for sub in _walk_own_stmts(func_node):
+        if not isinstance(sub, ast.Try):
+            continue
+        if limit is not None and sub.lineno > limit:
+            continue
+        if _best_effort_ddl(sub):
+            continue  # 幂等 DDL（IF [NOT] EXISTS / CREATE_TABLE 等）：失败会在首次查询时显性暴露
+        for handler in sub.handlers:
+            if handler.type is not None and _dotted(handler.type).rsplit(".", 1)[-1] in (
+                    "ImportError", "ModuleNotFoundError"):
+                continue  # 可选依赖兜底
+            if not _quiet_handler(handler):
+                continue
+            hits.append((handler.lineno, True))
+    return hits
+
+
+def _walk_own_stmts(node):
+    """遍历自身语句树，不进嵌套函数/类/lambda。"""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield child
+        yield from _walk_own_stmts(child)
+
+
+def _best_effort_ddl(try_node):
+    """try 内是幂等 DDL（字面量 IF [NOT] EXISTS 或 CREATE_TABLE 类常量名）。"""
+    for node in ast.walk(try_node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and BEST_EFFORT_RE.search(node.value):
+            return True
+        if isinstance(node, ast.Name) and BEST_EFFORT_NAME_RE.search(node.id):
+            return True
+    return False
+
+
+def _quiet_handler(handler):
+    """handler 体只有 pass / 日志调用 / 空 return（真正的静默吞异常）。"""
+    for stmt in handler.body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Return) and stmt.value is None:
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) \
+                and _dotted(stmt.value.func).rsplit(".", 1)[-1] in LOG_METHODS:
+            continue
+        return False
+    return True
+
+
 STATUS_TOKEN = "status_code"
 PAYLOAD_ATTRS = ("json", "data", "text", "content")
 PAYLOAD_CALLS = ("json", "get_json", "get_data", "get", "len")
@@ -681,6 +788,7 @@ def scan(files, strict=False):
         allow_raw_sql = "ALLOW_RAW_SQL" in text
         allow_sleep = "ALLOW_SLEEP" in text
         allow_testcase = "ALLOW_TESTCASE" in text
+        allow_swallow = "ALLOW_SWALLOW_EXCEPT" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
 
@@ -927,6 +1035,21 @@ def scan(files, strict=False):
                 rel, hacks[0], "sys-path-hack",
                 f"模块级改写 sys.path {len(hacks)} 处：pytest 已把仓库根注入 sys.path，"
                 "手写 insert 说明 import 路径假设有问题，删掉它并修正 import 或用相对包导入"))
+
+        # ── [TEST-QUALITY P1] setup 类 helper 吞异常 → 前置失败静默、用例假绿
+        if not allow_swallow:
+            for func, limit, kind in _setup_helpers(tree):
+                hits = _swallow_except_handlers(func, limit)
+                if not hits:
+                    continue
+                lineno, _quiet = hits[0]
+                stage = "fixture 准备段" if kind == "fixture" else "setup 阶段"
+                findings.append(Finding(
+                    rel, lineno, "setup-swallow-except",
+                    f"{func.name}() 有 {len(hits)} 处 except 静默吞掉"
+                    f"（pass/仅日志/空返回，首个 L{lineno}）："
+                    f"{stage}失败被吞后用例会假绿；收窄异常类型、非预期异常必须 raise，"
+                    "确需容错时文件头加 ALLOW_SWALLOW_EXCEPT + 理由"))
 
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(

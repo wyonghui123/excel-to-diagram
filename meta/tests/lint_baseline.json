@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-13T10:19:07",
+  "generated_at": "2026-12-13T10:44:41",
   "note": "ratchet 基线（只降不升）：按 code|file 计数冻结存量问题，新增或计数增加即阻断；不追踪行号（行号随无关改动漂移）",
   "counts": {
     "duplicate-fixture-def|meta/tests/api/test_access_audit_api.py": 2,
@@ -1037,6 +1037,7 @@
     "raw-insert-in-test|meta/tests/unit/test_job_executor_registry.py": 1,
     "raw-insert-in-test|meta/tests/unit/test_pii_access_audit_migration.py": 1,
     "raw-insert-in-test|meta/tests/unit/test_seed_generator.py": 1,
+    "setup-swallow-except|meta/tests/test_utils.py": 1,
     "status-only-assert|meta/tests/api/test_audit_management_api.py": 2,
     "status-only-assert|meta/tests/api/test_enum_all.py": 4,
     "status-only-assert|meta/tests/api/test_key_template_api.py": 1,
