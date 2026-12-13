@@ -143,6 +143,7 @@
       "properties": {
         "title": { "type": "string" },
         "layout": { "type": "string" },
+        "customFetcher": { "type": "string" },
         "tabs": {
           "type": "array",
           "items": {
@@ -165,7 +166,8 @@
             "properties": {
               "title": { "type": "string" },
               "fields": { "type": "array" },
-              "columns": { "type": "array" }
+              "columns": { "type": "array" },
+              "customFetcher": { "type": "string" }
             }
           }
         }

@@ -6,11 +6,14 @@
      新代码应改用 meta.core.repository_support.column_exists / table_exists；
   2. meta/api 中使用 `page_size` 却未走 parse_query_spec 的文件数 <= 基线；
      响应信封定义文件 meta/api/_response_contract.py 不计入。
+  3. meta/services 中自写状态迁移表（TRANSITIONS 家族）的文件数 <= 基线；
+     新代码应改用 BO YAML 的 transitions: 声明（§10.4 M2）。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 layering/code_size 棘轮一致。
 基线文件：meta/tests/ssot_adoption_baseline.json。
 """
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -67,6 +70,16 @@ def _api_page_size_files():
     return sorted(files)
 
 
+def _service_transition_tables():
+    pattern = re.compile(
+        r'^\s*(TRANSITIONS|REQUEST_TRANSITIONS|TASK_TRANSITIONS|'
+        r'STATUS_TRANSITIONS)\s*[:=]', re.M)
+    base = ROOT / 'meta' / 'services'
+    return sorted(
+        p.relative_to(ROOT).as_posix() for p in _py_files(base)
+        if pattern.search(p.read_text(encoding='utf-8')))
+
+
 def test_pragma_table_info_ratchet():
     baseline = _load_baseline()
     actual = _pragma_files()
@@ -92,3 +105,16 @@ def test_api_page_size_parse_query_spec_ratchet():
         '新增文件：{2}'.format(len(actual), limit, added))
     _shrink(api_page_size_without_parse_query_spec_files=len(actual),
             api_page_size_without_parse_query_spec_list=actual)
+
+
+def test_service_transition_table_ratchet():
+    baseline = _load_baseline()
+    actual = _service_transition_tables()
+    limit = baseline['service_transition_table_files']
+    added = sorted(set(actual) - set(baseline['service_transition_table_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了服务内自写状态迁移表：{0} > {1}。'
+        '请改用 BO YAML 的 transitions: 声明（参考 state_machine_loader）。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(service_transition_table_files=len(actual),
+            service_transition_table_list=actual)

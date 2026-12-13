@@ -54,5 +54,12 @@
     "meta/api/rule_center_api.py",
     "meta/api/signature_api.py",
     "meta/api/supplier_uninvoiced_api.py"
+  ],
+  "service_transition_table_files": 4,
+  "service_transition_table_list": [
+    "meta/services/attribute_promotion_service.py",
+    "meta/services/rebate_contract_service.py",
+    "meta/services/signature/constants.py",
+    "meta/services/task_group_service.py"
   ]
 }
