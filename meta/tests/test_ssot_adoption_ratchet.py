@@ -9,7 +9,9 @@
   3. meta/services 中自写状态迁移表（TRANSITIONS 家族）的文件数 <= 基线；
      新代码应改用 BO YAML 的 transitions: 声明（§10.4 M2）。
   4. meta/services 中自写 LIMIT ? OFFSET ? 且未导入 sql_paging 的文件数 <= 基线；
-  5. meta/services 中自拼 IN 占位符且未导入 sql_predicates 的文件数 <= 基线。
+  5. meta/services 中自拼 IN 占位符且未导入 sql_predicates 的文件数 <= 基线；
+  6. 本地重定义 `_scoped_query` / `_atomic` / `_created_id` / `_raise_validation`
+     的文件数 <= 基线（口径 = 符号重定义，不是底层写法，避免误报）。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 layering/code_size 棘轮一致。
 基线文件：meta/tests/ssot_adoption_baseline.json。
@@ -104,6 +106,18 @@ def _in_clause_files():
         lambda text: "','.join(" in text and "'?'" in text)
 
 
+def _local_def_files(names):
+    """按「本地重定义能力符号」计数：`def _scoped_query(` 等。"""
+    base = ROOT / 'meta' / 'services'
+    patterns = [re.compile(r'^\s*def %s\(' % re.escape(n), re.M) for n in names]
+    result = []
+    for path in _py_files(base):
+        text = path.read_text(encoding='utf-8')
+        if any(pattern.search(text) for pattern in patterns):
+            result.append(path.relative_to(ROOT).as_posix())
+    return sorted(result)
+
+
 def test_pragma_table_info_ratchet():
     baseline = _load_baseline()
     actual = _pragma_files()
@@ -166,3 +180,59 @@ def test_in_clause_adoption_ratchet():
         '请改用 meta.core.sql_predicates.in_clause(column, values)，'
         '空集语义（=0 行 / 恒真）由调用方显式声明。'.format(len(actual), limit))
     _shrink(in_clause_adoption_files=len(actual))
+
+
+def test_scoped_query_local_definition_ratchet():
+    baseline = _load_baseline()
+    actual = _local_def_files(['_scoped_query'])
+    limit = baseline['scoped_query_local_definition_files']
+    added = sorted(
+        set(actual) - set(baseline['scoped_query_local_definition_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了本地 _scoped_query 定义：{0} > {1}。'
+        '请改用 meta.core.data_access.scoped_query（无租户作用域需求时直接 ds.query）。'
+        '存量 11 处为委托壳或语义相反（fail-open），只降不升。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(scoped_query_local_definition_files=len(actual),
+            scoped_query_local_definition_list=actual)
+
+
+def test_atomic_local_definition_ratchet():
+    baseline = _load_baseline()
+    actual = _local_def_files(['_atomic'])
+    limit = baseline['atomic_local_definition_files']
+    assert len(actual) <= limit, (
+        'meta/services 新增了本地 _atomic 定义：{0} > {1}。'
+        '请改用 `with meta.core.data_access.atomic(ds):`。'
+        '新增文件：{2}'.format(len(actual), limit, actual))
+    _shrink(atomic_local_definition_files=len(actual))
+
+
+def test_created_id_local_definition_ratchet():
+    baseline = _load_baseline()
+    actual = _local_def_files(['_created_id'])
+    limit = baseline['created_id_local_definition_files']
+    added = sorted(
+        set(actual) - set(baseline['created_id_local_definition_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了本地 _created_id 定义：{0} > {1}。'
+        '请改用 meta.core.action_kernel.created_id(result, error_cls, code)，'
+        '错误类/错误码/文案由调用方注入。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(created_id_local_definition_files=len(actual),
+            created_id_local_definition_list=actual)
+
+
+def test_raise_validation_local_definition_ratchet():
+    baseline = _load_baseline()
+    actual = _local_def_files(['_raise_validation'])
+    limit = baseline['raise_validation_local_definition_files']
+    added = sorted(
+        set(actual) - set(baseline['raise_validation_local_definition_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了本地 _raise_validation 定义：{0} > {1}。'
+        '请改用 meta.core.exceptions.raise_validation（带字段/规则上下文）。'
+        '存量 8 处为守卫拦截器专用签名，只降不升。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(raise_validation_local_definition_files=len(actual),
+            raise_validation_local_definition_list=actual)

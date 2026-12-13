@@ -1,6 +1,6 @@
 {
   "reason": "P11-1 采纳棘轮基线：新代码须走 meta.core.repository_support 与 meta.core.query_spec.parse_query_spec；数值只允许下调",
-  "updated_at": "2026-12-13",
+  "updated_at": "auto",
   "pragma_table_info_files": 27,
   "pragma_table_info_list": [
     "meta/services/approval_task_service.py",
@@ -75,5 +75,38 @@
     "meta/services/related_tasks_service.py",
     "meta/services/strategic_contract_clause_insight.py"
   ],
-  "in_clause_adoption_files": 80
+  "in_clause_adoption_files": 80,
+  "scoped_query_local_definition_files": 11,
+  "scoped_query_local_definition_list": [
+    "meta/services/consignment_consumption_service.py",
+    "meta/services/consignment_service.py",
+    "meta/services/consignment_settlement_service.py",
+    "meta/services/customer_consignment_service.py",
+    "meta/services/employee_self_service_service.py",
+    "meta/services/grir_accrual_service.py",
+    "meta/services/pricing_service.py",
+    "meta/services/receipt/access_mixin.py",
+    "meta/services/self_service_fulfill_interceptor.py",
+    "meta/services/stock_segment_service.py",
+    "meta/services/work_definition_service.py"
+  ],
+  "atomic_local_definition_files": 0,
+  "created_id_local_definition_files": 4,
+  "created_id_local_definition_list": [
+    "meta/services/internal_iso_pairing_service.py",
+    "meta/services/requisition_po_conversion.py",
+    "meta/services/sales_quotation_conversion_service.py",
+    "meta/services/transfer_order_from_allocation.py"
+  ],
+  "raise_validation_local_definition_files": 8,
+  "raise_validation_local_definition_list": [
+    "meta/services/demand_entry_guard_interceptor.py",
+    "meta/services/project_task_guard_interceptor.py",
+    "meta/services/purchase_contract_guard_interceptor.py",
+    "meta/services/purchase_order_guard_interceptor.py",
+    "meta/services/sales_contract_guard_interceptor.py",
+    "meta/services/sales_order_guard_interceptor.py",
+    "meta/services/sales_quotation_guard_interceptor.py",
+    "meta/services/type_definition_guard_interceptor.py"
+  ]
 }
