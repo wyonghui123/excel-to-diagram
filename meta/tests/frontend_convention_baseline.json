@@ -1,0 +1,30 @@
+{
+  "reason": "前端通用化棘轮基线（F3，spec §11.3）：views 内 pageSize 字面量 / 硬编码 '/api/' 前缀 / 本地字面量状态映射，数值只允许下调",
+  "updated_at": "auto",
+  "views_page_size_literal_files": 3,
+  "views_page_size_literal_list": [
+    "src/views/SystemManagement/AuditLogManagement.vue",
+    "src/views/TaskBoard/TaskBoard.vue",
+    "src/views/TaskCenter/TaskCenter.vue"
+  ],
+  "raw_api_prefix_files": 8,
+  "raw_api_prefix_list": [
+    "src/components/business/ReadonlyAggregateSection/ReadonlyAggregateSection.vue",
+    "src/services/domain/D05/equipmentRuntimeService.js",
+    "src/services/domain/D08/supplierUninvoicedService.js",
+    "src/services/domain/P05/printService.js",
+    "src/services/integration/integrationService.js",
+    "src/services/meta/metaResourceService.js",
+    "src/services/platform/rfTelemetry.js",
+    "src/views/MetaReportPage.vue"
+  ],
+  "local_status_map_files": 6,
+  "local_status_map_list": [
+    "src/adapters/work/wmsTaskAdapter.js",
+    "src/components/business/ObjectPage/BidComparison.vue",
+    "src/components/business/ObjectPage/RelatedTasksSection.vue",
+    "src/components/business/ObjectPage/usePartyRelations.js",
+    "src/constants/taskStatus.js",
+    "src/views/Equipment/EquipmentRuntimeBoard.vue"
+  ]
+}

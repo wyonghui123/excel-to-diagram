@@ -616,3 +616,39 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 ### 10.5 不做清单
 
 税务/容差（`tolerance.py`、`receipt_tolerance.py`、payroll 舍入）/ 状态归约（`status_reducers.py:25/41`）/ 谓词求值（`rule_predicate.py:188`）/ 状态投影映射（`status_projection.py:53/83`）/ `DEFAULT_AMOUNT_FIELDS` 再扩展 / `write_scope` 灰度开关 / 89 个 `STATUS_*` 常量文件（`^\s*STATUS_X =` 口径）批量改写（同名不同义：展示列表 ≠ 迁移表）/ 300 个裸 SQL 文件存量改写（净收益 ≤2 行/处，仅约束新增）。
+
+## 11. 前端元数据化 / 通用化登记（F 批次，2026-12-13）
+
+### 11.1 盘点口径
+
+`src` 非测试源文件 **569**（`.vue` 236：views 65 / components 171；另有 `apps/tms` / `apps/warehouse` 两个子应用未核验）。结论与后端同构：**通道已有、采纳率低**。
+
+已有元数据资产：后端 `ui_view_config:` **444** 个 YAML（411 含 `columns:`）经 `/ui-meta` 下发；`UIListViewColumn` 30+ 字段（`enum_values` / `filter_type` / `value_help_config` / `format` / `computed` / `display_field` / `hidden_in_list` / `visible_when` / `roles`）；`/api/meta/enums/{name}` + `useEnumMeta`（按 `schema_version` 缓存，`String(value)` 归一）。
+采用率（非测试文件计数）：`ui_view_config` 21 · `useMetaList` 25 · `DetailPage` 27 · `MetaTable` 6 · `useEnumOptions` 7 · `useFieldPolicy` 7 · `usePermissionMeta` 4 · `valueHelpRegistry` 3 · **`useEnumMeta` 2**。
+
+### 11.2 F1a 只读核验：17 处状态映射命中分类
+
+| 类别 | 数 | 文件 |
+|---|---|---|
+| 本地字面量副本（需收口） | 5 | `wmsTaskAdapter.js`（`WMS_STATUS_LABELS` 6 态）· `EquipmentRuntimeBoard.vue`（设备运行 6 态）· `usePartyRelations.js`（active/inactive）· `RelatedTasksSection.vue`（对象任务 7 态 + `statusOptions`）· `BidComparison.vue`（谈判 6 态 + 3 张附加映射） |
+| 唯一真源（后端缺端点） | 1 | `constants/taskStatus.js`（task.v1 11 态；文件头自述「后端暂无任务状态 label 端点」，`/api/v2/meta/enums/task_status` 指向 project_task，语义不同） |
+| 引用常量 / 通用组件入参 | 4 | `TaskBoard.vue`（引用常量）· `MobileTaskExecute.vue`（引用 adapter）· `DetailPage.vue`（`statusMap` prop）· `MetaTable.vue`（消费 `col.statusMap`） |
+| 从元数据 / 枚举端点派生（正确用法） | 7 | `RequestsView.vue`（`columns.enum_values`）· `SignatureRequestListPage.vue` · `SignRequestPage.vue` · `EngineeringChangeListPage.vue`（`getEnum`）· `TaskRuns.vue`（`labelOf`）· `ObjectDetailPage.vue`（`entityMeta.fields[].enum_values` + 兜底）· `PartyRelationsSection.vue` |
+
+合计 17 ⇒ 真正需元数据化的是 **6 个本地表**，不是 17。补充判据：`RelatedTasksSection.vue` 的 7 态与 `taskStatus.js` 的 11 态**同名不同义**（前者无 `ready/claimed/...`，是对象页任务卡片），不得合并。
+
+### 11.3 F3 已执行：三条棘轮
+
+`meta/tests/test_frontend_convention_guard.py` + `frontend_convention_baseline.json`（失败文案均含「改用 X」）：
+
+1. `src/views/**` 的 `pageSize: <数字>`，基线 **3**（AuditLogManagement / TaskBoard / TaskCenter）→ 改读 `ui_view_config.pageSize`；
+2. 硬编码 `'/api/'` 前缀，基线 **8**（已排除平台客户端 `src/utils/api.js`、`src/utils/httpClient.js` 与 `src/test/**`）→ 改走 `@/utils/httpClient`；
+3. 本地字面量状态映射（`STATUS_LABEL*` / `statusOptions` / `statusMap` 直接赋字面量），基线 **6** → 改走后端枚举或 `taskStatus.js`。
+
+**不做**金额格式棘轮：`toFixed(2)` 的 6 文件里 `platform/diagram/mermaid/tooltip/useTooltip.js` 占 12 处且是 tooltip 定位，属误报，不构成金额口径。
+
+### 11.4 后续（未执行）
+
+- **F1b**：后端补 `task_status`（11 态 label/tone）等枚举端点，把 `taskStatus.js` 与 5 个本地表降级为消费方（须逐位对齐文案，不改现有中文）。
+- **F2**：13 处页面内联 `columns` 改 `ui_view_config`（`MetaTable` 已支持覆盖）。
+- 不做：i18n 批量迁移（497 个中文文件 vs `t()` 仅 6）、echarts / 样式元数据化、在 `src/config` 新建业务状态表（会成为第三份真源）。
