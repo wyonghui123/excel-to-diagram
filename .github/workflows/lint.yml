@@ -65,6 +65,27 @@ jobs:
     - name: Lint test assets (ratchet)
       run: python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json
 
+  test-asset-lint-changed:
+    name: Test Asset Lint (changed, medium)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    # 增量门禁：只判本 PR 改动的测试文件，历史问题由 baseline 冻结。
+    # 比全量门禁严一档：medium 也阻断（skip 无 reason / 弱断言等新增用例常见姿势）。
+    - name: Lint changed test assets (medium)
+      run: python scripts/lint_tests.py --changed origin/${{ github.base_ref }} --fail-on medium --baseline meta/tests/lint_baseline.json
+
   meta-lint:
     name: Meta Lint (doc-flow / R21)
     runs-on: ubuntu-latest

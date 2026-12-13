@@ -8,6 +8,18 @@ globs: "meta/tests/**/*,tests/**/*"
 
 > v1.2 | 新增/改测试、排查失败必读。演进：v1.1 加 Excel(§8)，v1.2 拆 4 子文件。
 
+## 0. 新增用例必读卡（30 秒，按序执行）
+
+1. **先搜再写**：`grep -rn "<行为名>" meta/tests/`；同名/同行为的用例先复用或参数化，不要复制粘贴（`duplicate-test-def` 存量 247 处）。
+2. **选层**：纯逻辑→`core/`、`service/`；HTTP 契约→`api/`；跨系统全链路→`e2e/`。禁止在 `api/` 补纯计算断言。
+3. **复制骨架**：正例 `meta/tests/_templates/test_file_template.py.tpl`；反例 `meta/tests/_templates/examples/`（每个反例头注对应 lint code）。
+4. **正向 + 失败路径**：至少 1 条字段级断言（用 `assert_created_roundtrip`）+ 1 条 4xx / `pytest.raises`。只断 `status_code == 200` 会被 `status-only-assert` 拦。
+5. **跑增量门禁**：`python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium`（pre-commit 同样会跑）。
+6. **跑单文件**：`python d:\filework\test.py --file meta/tests/<layer>/test_<行为>.py`。
+
+三条最常见的坏味道：`skip-without-reason`（skip 无 reason）、`assert-return-only`（return 当断言）、`status-only-assert`（只断 2xx）。
+`--strict` 另有 `no-error-path` / `no-assert` / `missing-marker` 提示，不阻断。
+
 ## 1. 核心原则
 
 - **独立性**：任意单测/顺序/跨文件组合都须通过；单跑过、suite 挂 = 污染，必修。

@@ -16,6 +16,8 @@
 新增用例规范（[TEST-EFF P1]，默认开启，改的是「新写用例的默认姿势」）：
 - skip-without-reason      skip 未写 reason（无法区分环境缺省与逃避）
 - assert-return-only       test_* 用 return 返回结果，pytest 丢弃返回值 = 没断言
+- status-only-assert       成功路径只断言 2xx 状态码、无任何字段断言（4xx/5xx 拒绝类
+                           只断状态码属标准写法，不判）
 - data-volume-fixture      用例内 range>=500 / page_size>=1000（慢且不增信息量）
 - template-header-literal  断言里写死 3 个以上中文字面量表头（模板演进即假失败/假绿）
 - quarantine-entry-incomplete / quarantine-expired
@@ -27,6 +29,7 @@
 - no-assert           test_* 内既无 assert 也无断言 helper 调用
 - direct-create-app   自行 create_app() 而非共享 app 工厂
 - hardcoded-version-id 硬编码 version_id = 1
+- no-error-path       文件内只有 2xx 断言，无 4xx/异常路径（info 提示，不阻断）
 
 用法：
     python scripts/lint_tests.py
@@ -34,6 +37,9 @@
     python scripts/lint_tests.py --fail-on high     # 供 CI / 提交前门禁
     python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json
                                                     # ratchet：存量冻结，只降不升
+    python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json \
+        --fail-on medium                            # 只判本次改动文件里的新增问题
+                                                    # （pre-commit / PR 增量门禁用）
     python scripts/lint_tests.py --write-baseline meta/tests/lint_baseline.json
 
 退出码：0 正常；1 存在 >= --fail-on 级别的问题；2 参数/路径错误。
@@ -44,6 +50,7 @@ import ast
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from collections import defaultdict
 from datetime import date, datetime
@@ -87,6 +94,7 @@ CHECKS = {
     "data-volume-fixture": ("high", "测试里造大体积数据（range>=500 / page_size>=1000），慢且不增加信息量"),
     "skip-without-reason": ("medium", "skip 没写 reason，后人无法判断是环境缺省还是逃避"),
     "assert-return-only": ("medium", "test_* 用 return 返回结果，pytest 不校验返回值，等于没断言"),
+    "status-only-assert": ("medium", "成功路径只断言 2xx、无字段断言，写库丢字段/单位换算/默认值覆盖发现不了"),
     "template-header-literal": ("low", "模板表头写死字面量，模板演进后要么假失败要么假绿"),
     "quarantine-entry-incomplete": ("medium", "quarantine 条目缺 nodeid/category/reason/owner/expires_at，债务无人认领"),
     "quarantine-expired": ("high", "quarantine 条目已过隔离期，必须修复、重新登记或删除"),
@@ -94,6 +102,7 @@ CHECKS = {
     "no-assert": ("medium", "test_* 内没有任何断言"),
     "direct-create-app": ("low", "自行 create_app() 绕过共享工厂/预热"),
     "hardcoded-version-id": ("low", "硬编码 version_id = 1"),
+    "no-error-path": ("info", "文件内只有 2xx 断言，无 4xx/异常路径（提示）"),
 }
 
 
@@ -319,6 +328,120 @@ def _return_values(test_node):
             continue
         lines.append(node.lineno)
     return lines
+
+
+STATUS_TOKEN = "status_code"
+PAYLOAD_ATTRS = ("json", "data", "text", "content")
+PAYLOAD_CALLS = ("json", "get_json", "get_data", "get", "len")
+ASSERTION_HELPER_PREFIXES = ("assert", "expect", "check", "verify", "ensure", "should")
+# 只校验状态码的断言 helper：它们本身不能算「校验了响应体」，否则
+# `assert_status(resp, [200])` 这种最常见的偷懒写法会整片漏检。
+STATUS_HELPER_NAMES = ("assert_status", "assert_status_code")
+
+
+def _mentions_status(assert_node):
+    for sub in ast.walk(assert_node.test):
+        if isinstance(sub, ast.Attribute) and sub.attr == STATUS_TOKEN:
+            return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) \
+                and STATUS_TOKEN in sub.value:
+            return True
+    return False
+
+
+def _asserts_payload(assert_node):
+    """断言里是否校验了响应体/字段（Subscript、字符串比较、payload 属性或取数调用）。"""
+    for sub in ast.walk(assert_node.test):
+        if isinstance(sub, ast.Subscript):
+            return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            return True
+        if isinstance(sub, ast.Attribute) and sub.attr in PAYLOAD_ATTRS:
+            return True
+        if isinstance(sub, ast.Call) and _dotted(sub.func).rsplit(".", 1)[-1] in PAYLOAD_CALLS:
+            return True
+    return False
+
+
+def _calls_assertion_helper(test_node, exclude=()):
+    """调用本文件断言 helper（assert_* / _expect_* / check_* ...）等价于已断言。
+
+    `exclude` 用于排除「只校验状态码」的 helper（见 STATUS_HELPER_NAMES）。
+    """
+    for sub in _walk_own(test_node):
+        if not isinstance(sub, ast.Call):
+            continue
+        base = _dotted(sub.func).rsplit(".", 1)[-1].lstrip("_").lower()
+        if base.startswith(ASSERTION_HELPER_PREFIXES) and base not in exclude:
+            return True
+    return False
+
+
+def _status_contract(test_node):
+    """判定「成功路径只断状态码」，并回报文件级「有无失败路径」线索。
+
+    返回 (只断状态码的断言行号或 None, 是否断言了 status_code, 是否含失败路径)。
+    4xx/5xx 拒绝类用例只断状态码是契约测试的标准写法，不在判定范围内。
+    `assert resp.status_code == 200` 与 `assert_status(resp, [200])` 两种写法等价处理。
+    """
+    status_linenos = []
+    ints = []
+    payload = False
+    has_error = False
+    for node in _walk_own(test_node):
+        if isinstance(node, ast.Assert):
+            if _mentions_status(node):
+                status_linenos.append(node.lineno)
+                for sub in ast.walk(node.test):
+                    if isinstance(sub, ast.Constant) \
+                            and isinstance(sub.value, int) \
+                            and not isinstance(sub.value, bool):
+                        ints.append(sub.value)
+                        if sub.value >= 400:
+                            has_error = True
+            if _asserts_payload(node):
+                payload = True
+        elif isinstance(node, ast.Call):
+            name = _dotted(node.func).rsplit(".", 1)[-1].lstrip("_").lower()
+            if name in ("raises", "warns", "deprecated_call"):
+                has_error = True
+            if name in STATUS_HELPER_NAMES:
+                status_linenos.append(node.lineno)
+                for arg in node.args[1:]:
+                    for sub in ast.walk(arg):
+                        if isinstance(sub, ast.Constant) \
+                                and isinstance(sub.value, int) \
+                                and not isinstance(sub.value, bool):
+                            ints.append(sub.value)
+                            if sub.value >= 400:
+                                has_error = True
+    has_status = bool(status_linenos)
+    only = None
+    if has_status and not payload \
+            and not _calls_assertion_helper(test_node, exclude=STATUS_HELPER_NAMES):
+        if any(200 <= value < 300 for value in ints) \
+                and not any(value >= 400 for value in ints):
+            only = status_linenos[0]
+    return only, has_status, has_error
+
+
+def _git_changed_files(base):
+    """相对 `base` 有变更的文件（含未跟踪），返回 resolve 后的路径集合；失败返回 None。"""
+    commands = [["git", "diff", "--name-only", "--diff-filter=AM", base]]
+    if base == "HEAD":
+        commands.append(["git", "ls-files", "--others", "--exclude-standard"])
+    paths = set()
+    for cmd in commands:
+        try:
+            out = subprocess.run(
+                cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"[changed] git 命令失败（{cmd[-1]}）：{exc}", file=sys.stderr)
+            return None
+        for line in out.splitlines():
+            if line.strip():
+                paths.add((REPO_ROOT / line.strip()).resolve())
+    return paths
 
 
 def _cjk_header_literals(tree, lines):
@@ -582,6 +705,8 @@ def scan(files, strict=False):
                 "否则后人无法区分「环境缺省」与「逃避」"))
 
         allow_data_volume = "ALLOW_DATA_VOLUME" in text or "performance" in path.parts
+        file_has_status = False
+        file_has_error = False
         for test_node in all_test_defs:
             if not allow_data_volume:
                 for lineno, what in _large_data_calls(test_node):
@@ -593,6 +718,15 @@ def scan(files, strict=False):
                 findings.append(Finding(
                     rel, lineno, "assert-return-only",
                     f"{test_node.name} 用 return 返回结果，pytest 会丢弃返回值；改用 assert"))
+            only_lineno, has_status, has_error = _status_contract(test_node)
+            file_has_status = file_has_status or has_status
+            file_has_error = file_has_error or has_error
+            if only_lineno:
+                findings.append(Finding(
+                    rel, only_lineno, "status-only-assert",
+                    f"{test_node.name} 只断言 2xx 状态码、无字段断言："
+                    "创建/更新接口发现不了写库丢字段、单位换算、默认值覆盖；"
+                    "至少断言 1 个字段，或改用 shared/assertions.assert_created_roundtrip"))
 
         for lineno, headers in _cjk_header_literals(tree, text.splitlines()):
             findings.append(Finding(
@@ -603,6 +737,10 @@ def scan(files, strict=False):
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
                 rel, 0, "missing-marker", "模块级无 pytestmark"))
+        if strict and file_has_status and not file_has_error:
+            findings.append(Finding(
+                rel, 0, "no-error-path",
+                "文件内只有 2xx 断言，未覆盖 4xx/异常路径（提示，不阻断）"))
         if strict:
             for lineno, line in enumerate(text.splitlines(), 1):
                 if VERSION_ID_RE.search(line):
@@ -725,6 +863,10 @@ def main(argv=None):
                              "新增或计数增加才阻断")
     parser.add_argument("--write-baseline", default=None,
                         help="把当前扫描结果写成 ratchet 基线 JSON 后退出")
+    parser.add_argument("--changed", nargs="?", const="HEAD", default=None,
+                        metavar="BASE",
+                        help="只扫相对 BASE（默认 HEAD，即未提交改动）有变更的测试文件；"
+                             "配合 --baseline 实现「改动文件内不得新增问题」，供 pre-commit 用")
     args = parser.parse_args(argv)
 
     root = (Path(args.root) if args.root else REPO_ROOT / "meta" / "tests").resolve()
@@ -733,6 +875,14 @@ def main(argv=None):
         return 2
 
     files = collect_files(root, args.include_conftest)
+    if args.changed is not None:
+        changed = _git_changed_files(args.changed)
+        if changed is None:
+            print("[changed] 退回全量扫描（changing set 不可用）", file=sys.stderr)
+        else:
+            total = len(files)
+            files = [p for p in files if p.resolve() in changed]
+            print(f"[changed] 相对 {args.changed} 有改动：{len(files)}/{total} 个测试文件")
     findings, file_count, test_count = scan(files, strict=args.strict)
     # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
     if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():

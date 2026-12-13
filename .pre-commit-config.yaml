@@ -138,3 +138,14 @@ repos:
         env:
           TEST_ENTRY: "1"
         stages: [pre-push]
+
+      # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；
+      #     比 CI 全量（--fail-on high）更严：medium 也拦（skip 无 reason / 弱断言等
+      #     新增用例最常犯的姿势）。--changed 只扫改动文件，亚秒级。
+      - id: test-asset-lint-changed
+        name: Test asset lint (changed, medium)
+        entry: python scripts/lint_tests.py --changed --baseline meta/tests/lint_baseline.json --fail-on medium
+        language: system
+        pass_filenames: false
+        files: ^meta/tests/.*\.py$
+        stages: [pre-commit]
