@@ -720,3 +720,17 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 校验缺口：`ui_view_config.schema.json` 根节点是 `additionalProperties: true`，`report` / `stats` / `markers` / `queues` **均未进 schema**，键名拼错不会报错（与 `customFetcher` 那次静默丢弃同型）。
 
 ⇒ 下一步价值不在新增 KPI 能力，而在三件事：①把 `report` / `stats` / `markers` / `queues` 补进 schema 校验；②把 `MetaResourcePage` 的 4 个硬编码指标改成声明字段；③其余散落 KPI 页面迁到 `report:`。
+
+### 12.7 校验缺口已封堵（2026-12-13，第 ① 项）
+
+纯校验改动，零行为变更：`meta/tools/ui_view_config.schema.json` 新增 `report` / `reportFilter` / `reportKpi` / `reportChart` / `reportTable` / `reportDrilldown` / `stats` / `markers` / `queues` 九个 `$defs`；根 `properties` 挂 `report`，`list.properties` 挂 `stats` / `markers` / `queues`。
+
+收紧口径：
+- `report`：`additionalProperties: false`，`required: ["endpoint"]`，键限 `title/description/endpoint/filters/kpis/chart/table/drilldown` ⇒ 把 `kpis` 拼成 `kpi` 会直接报错，不再「静默无指标」。
+- `stats`：`additionalProperties: false`，`required: ["url"]`，只许 `url` / `items_from` ⇒ 拼错 `items_from` 会报错。
+- `markers`：保留业务键任意（`overdue` / `held` 等由域自定义），只约束值为 object。
+- `queues`：`required: ["id", "label"]`，`filter` 为 object。
+
+守卫：`meta/tests/architecture/test_ui_view_config_schema.py` 新增 3 例负向/正向用例（`report.kpi` 拼错被拦、完整 `report` 声明通过、`stats.item_from` 拼错被拦），文件现为 8 例；实跑 `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **8 passed**，含 `test_real_corpus_clean` 全量 444 个 YAML 零违规。
+
+②（`MetaResourcePage` 4 个硬编码指标声明化）与 ③（散落 KPI 页面迁 `report:`）属行为变更，需单独排期。

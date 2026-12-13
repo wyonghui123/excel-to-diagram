@@ -62,3 +62,44 @@ def test_null_default_sort_allowed():
     raw = _raw(ui_view_config={"list": {"defaultSort": None}})
     result = validate_docs(docs=[("demo.yaml", raw)])
     assert result["schema"] == []
+
+
+def test_report_kpi_typo_blocked():
+    """report 键名收紧：kpis 拼成 kpi 必须报错，不再静默无指标。"""
+    raw = _raw(ui_view_config={
+        "report": {"endpoint": "/api/v1/demo/report", "kpi": [{"field": "amount", "label": "金额"}]},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert len(result["schema"]) == 1
+    label, where, message = result["schema"][0]
+    assert (label, where) == ("demo.yaml", "report")
+    assert "kpi" in message
+
+
+def test_report_valid_declaration_allowed():
+    """完整 report 声明（filters/kpis/chart/table/drilldown）应通过。"""
+    raw = _raw(ui_view_config={
+        "report": {
+            "title": "库存账龄",
+            "endpoint": "/api/v1/demo/report",
+            "filters": [{"field": "warehouse_id", "type": "value_help", "required": True}],
+            "kpis": [{"field": "total_qty", "label": "在手数量", "format": "number"}],
+            "chart": {"type": "bar", "data_field": "summary", "value_field": "amount"},
+            "table": {"data_field": "rows", "page_size": 20, "row_key": ["id"],
+                      "columns": [{"field": "amount", "label": "金额"}]},
+            "drilldown": {"endpoint": "/api/v1/demo/detail", "only_when_group_by": "warehouse",
+                          "param_map": {"warehouse_id": "warehouse_id"}},
+        },
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert result["schema"] == []
+
+
+def test_stats_typo_blocked():
+    """list.stats 只允许 url / items_from；拼错应报错。"""
+    raw = _raw(ui_view_config={
+        "list": {"stats": {"url": "/api/v1/demo/stats", "item_from": "by_status"}},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert len(result["schema"]) == 1
+    assert "item_from" in result["schema"][0][2]

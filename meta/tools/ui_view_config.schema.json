@@ -11,6 +11,7 @@
     "list": { "$ref": "#/$defs/list" },
     "form": { "$ref": "#/$defs/form" },
     "detail": { "$ref": "#/$defs/detail" },
+    "report": { "$ref": "#/$defs/report" },
     "variants": {
       "type": "object",
       "additionalProperties": { "type": "object" }
@@ -103,6 +104,9 @@
             "params_map": { "type": "object" }
           }
         },
+        "stats": { "$ref": "#/$defs/stats" },
+        "markers": { "$ref": "#/$defs/markers" },
+        "queues": { "$ref": "#/$defs/queues" },
         "pageSize": { "type": "integer" },
         "detail_mode": { "type": "string" }
       }
@@ -170,6 +174,105 @@
               "customFetcher": { "type": "string" }
             }
           }
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "description": "声明式分析页（KPI + 图表 + 明细 + 下钻）。键名收紧：拼错如 kpi: 会直接报错，不再静默无指标。",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "filters": { "type": "array", "items": { "$ref": "#/$defs/reportFilter" } },
+        "kpis": { "type": "array", "items": { "$ref": "#/$defs/reportKpi" } },
+        "chart": { "$ref": "#/$defs/reportChart" },
+        "table": { "$ref": "#/$defs/reportTable" },
+        "drilldown": { "$ref": "#/$defs/reportDrilldown" }
+      }
+    },
+    "reportFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string" },
+        "target_type": { "type": "string" },
+        "required": { "type": "boolean" },
+        "default": { "type": ["string", "number", "boolean", "null", "array"] },
+        "options": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+      }
+    },
+    "reportKpi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "label"],
+      "properties": {
+        "field": { "type": "string" },
+        "label": { "type": "string" },
+        "format": { "type": "string" }
+      }
+    },
+    "reportChart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "data_field": { "type": "string" },
+        "category_field": { "type": "string" },
+        "value_field": { "type": "string" }
+      }
+    },
+    "reportTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data_field": { "type": "string" },
+        "page_size": { "type": "integer" },
+        "row_key": { "type": ["string", "array"] },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } }
+      }
+    },
+    "reportDrilldown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "only_when_group_by": { "type": "string" },
+        "param_map": { "type": "object" }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "description": "列表页顶部指标条：只声明取数入口，指标项由后端聚合返回（items 的 label/count）。",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string" },
+        "items_from": { "type": "string" }
+      }
+    },
+    "markers": {
+      "type": "object",
+      "description": "行标记（超期/挂起等）：键为业务标记名，值为判定配置。",
+      "additionalProperties": { "type": "object" }
+    },
+    "queues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "filter": { "type": "object" }
         }
       }
     }
