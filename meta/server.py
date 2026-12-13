@@ -1220,6 +1220,12 @@ def create_app(db_path=None):
     #   缺登记时 /scan 返回 404、列表被通用 BO 路由兜底。
     from meta.api.handling_unit_api import handling_unit_bp
     app.register_blueprint(handling_unit_bp)
+    # [T12 2026-12-13] 条码解析统一入口（POS / WMS / 导入共用）。
+    from meta.api.item_barcode_api import item_barcode_bp
+    app.register_blueprint(item_barcode_bp)
+    # [T15 2026-12-13] 款式聚合只读查询（style_code 等值分组，不建父行）。
+    from meta.api.item_style_api import item_style_bp
+    app.register_blueprint(item_style_bp)
     # [P8 2026-11-06] 库存库龄只读报表/明细（薄路由）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.inventory_aging_api import inventory_aging_bp

@@ -4,8 +4,14 @@
 # 语义: 物料级换算率, 唯一读法 —— 「1 个 uom_id 等于 factor 个该物料的基本单位 base_uom」
 #       方向写死 (与 SAP UMREZ/UMREN 商、Oracle 1 DZ = 12 EA 同向), 不存在「反向」写法;
 #       换算单位之间不直连, 一律经 base_uom 中转 (图深恒 1, 结构上不可能成环)
-# 键: 唯一 (item_id, uom_id)。factor = 1 个 uom_id 折合多少个 base_uom
+# 键: 唯一 (item_id, uom_id)；并唯一 (item_id, level_no)
 # 存储: factor 落 REAL (SQLite 8 字节双精度), > 0 与 ≤10 位小数由字段 constraints 强制
+#
+# [T3 2026-12-13] 商品主数据 spec §4.3 / §12.2 T3：
+#  - level_no   包装层级（1 = 第一层包装，2 = 第二层…），同商品内唯一；factor 随层级严格递增
+#  - is_sales_uom 是否允许按该单位销售（POS 选单位 / 扫箱码按箱卖）
+#  - deletion_policy: restrict（主数据禁物理删除；「被库存/未结单据引用」的服务层守卫落点未定，见 spec §4.3 I-13）
+#  - 层级语义只做声明与唯一键；「factor 递增」是服务层守卫（T6 validate_item_levels，2026-12-13 已落）
 
 id: item_uom_conversion
 name: 物料单位换算
@@ -21,6 +27,11 @@ org_scope:
 
 semantics:
   category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
 
 fields:
   - id: id
@@ -130,6 +141,40 @@ fields:
     ui:
       widget: input
 
+  - id: level_no
+    name: 包装层级
+    type: integer
+    db_column: level_no
+    required: true
+    default: 1
+    description: 相对基本单位的包装深度（1 = 第一层包装，如 1 盒 = 10 个；2 = 第二层，如 1 箱 = 12 盒）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 包装层级序号
+      filterable: true
+      filter_type: number
+      filter_label: 包装层级
+    ui:
+      widget: number
+
+  - id: is_sales_uom
+    name: 可销售单位
+    type: boolean
+    db_column: is_sales_uom
+    required: true
+    default: false
+    description: 是否允许按该单位销售（POS 选单位 / 扫箱码按箱卖）
+    semantics:
+      meaning: 是否可销售单位
+      filterable: true
+      filter_type: enum
+      filter_label: 可销售
+    ui:
+      widget: switch
+
   - id: description
     name: 备注
     type: text
@@ -145,6 +190,10 @@ indexes:
   - fields: [item_id, uom_id]
     unique: true
     name: idx_item_uom_conv_unique
+  # 包装层级：同商品内层级序号唯一（level_no 从 1 起，factor 严格递增由服务层守卫）
+  - fields: [item_id, level_no]
+    unique: true
+    name: idx_item_uom_conv_level_unique
   - fields: [item_id]
     name: idx_item_uom_conv_item
   - fields: [uom_id]
@@ -176,6 +225,10 @@ ui_view_config:
     title: 单位换算
     description: 该物料的换算率（1 个换算单位 = N 个基本单位）
     columns:
+      - field: level_no
+        width: 100
+        type: number
+        align: right
       - field: uom_id
         width: 200
         render_as: association
@@ -185,6 +238,8 @@ ui_view_config:
         width: 120
         type: number
         align: right
+      - field: is_sales_uom
+        width: 110
       - field: description
         width: 240
         type: ellipsis
@@ -198,7 +253,7 @@ ui_view_config:
         type: primary
         permission: item_uom_conversion:create
     defaultSort:
-      field: id
+      field: level_no
       order: asc
 
   form:
@@ -208,7 +263,8 @@ ui_view_config:
       - title: 基本信息
         columns:
           - fields: [item_id, uom_id]
-          - fields: [factor]
+          - fields: [factor, level_no]
+          - fields: [is_sales_uom]
       - title: 其他信息
         columns:
           - fields: [description]
@@ -224,6 +280,8 @@ ui_view_config:
           - item_id
           - uom_id
           - factor
+          - level_no
+          - is_sales_uom
           - description
 
 nested:

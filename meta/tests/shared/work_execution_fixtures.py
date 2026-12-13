@@ -880,11 +880,24 @@ def add_item(conn, item_id, base_uom=UOM_ID):
 
 
 def add_item_barcode(conn, barcode, item_id=ITEM_ID):
-    """给物料补条码列（精简库默认无 barcode；RF 扫码校验用）。"""
+    """给物料补主条码（真源 item_barcodes；RF 扫码校验用）。
+
+    同步写派生列 items.barcode 仅为本文件内既有断言服务，
+    业务代码只允许读 item_barcodes（I-35）。
+    """
+    create_tables(conn, ['item_barcodes'])
     columns = [row[1] for row in conn.execute('PRAGMA table_info(items)')]
     if 'barcode' not in columns:
         conn.execute('ALTER TABLE items ADD COLUMN barcode VARCHAR(30)')
     conn.execute('UPDATE items SET barcode = ? WHERE id = ?', [barcode, item_id])
+    tenant = (conn.execute(
+        'SELECT COALESCE(tenant_id, 1) FROM items WHERE id = ?',
+        [item_id]).fetchone() if 'tenant_id' in columns else None)
+    conn.execute(
+        'INSERT INTO item_barcodes '
+        '(item_id, barcode, barcode_type, is_primary, status, tenant_id) '
+        "VALUES (?, ?, 'gtin', 1, 'active', ?)",
+        [item_id, barcode, tenant[0] if tenant else 1])
     conn.commit()
     return barcode
 

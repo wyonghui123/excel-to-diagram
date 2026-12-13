@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 _CONFIG_TABLE = 'configurations'
 _VALUE_TABLE = 'configuration_values'
 _ITEM_TABLE = 'items'
+_ATTR_VALUE_TABLE = 'item_attribute_values'
+_ATTR_DEF_TABLE = 'attribute_definitions'
 
 _ITEM_OBJECT = 'item'
 _CONFIG_OBJECT = 'configuration'
@@ -135,6 +137,8 @@ class VariantItemMaterializeService:
             try:
                 with self.ds.transaction():
                     item_id = self.ds.insert(_ITEM_TABLE, row)
+                    # T13（Q1 缺口）：变式物料的属性值同步落 item_attribute_values
+                    self._sync_attribute_values(item_id, configuration_id)
                     self.ds.update(_CONFIG_TABLE, configuration_id,
                                    {'variant_item_id': item_id})
                     self._audit_create_item(item_id, code)
@@ -229,6 +233,60 @@ class VariantItemMaterializeService:
             return None
 
     # ------------------------------------------------------------------
+    # 属性值（T13 / Q1：配置值 → item_attribute_values）
+    # ------------------------------------------------------------------
+    def _sync_attribute_values(self, item_id: Any,
+                               configuration_id: Any) -> None:
+        """把配置实例的参数值写入变式物料（L0 行，`org_id` 为空）。
+
+        `(item_id, attr_code)` 命中即更新、否则插入；同一 `attr_code` 多行时取
+        首行（按 `seq`）。属性定义缺失 / 缺表一律降级为 `attribute_id=None`，
+        不阻断物化 —— 属性值不是物料成立的硬前提。
+        """
+        rows = self.ds.query(
+            f"SELECT attribute_code, value_text, value_number, value_boolean"
+            f" FROM {_VALUE_TABLE}"
+            " WHERE configuration_id = ?"
+            " ORDER BY attribute_code, seq",
+            [configuration_id])
+        seen = set()
+        for row in rows:
+            code = str(row.get('attribute_code') or '').strip()
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            payload = {
+                'item_id': item_id,
+                'attribute_id': self._attribute_id(code),
+                'attr_code': code,
+                'value_text': _scalar_value(row.get('value_text'), str),
+                'value_number': _scalar_value(row.get('value_number'), float),
+                'value_boolean': _scalar_value(row.get('value_boolean'), int),
+            }
+            try:
+                existing = self.ds.query(
+                    f"SELECT id FROM {_ATTR_VALUE_TABLE}"
+                    " WHERE item_id = ? AND attr_code = ? AND org_id IS NULL",
+                    [item_id, code])
+                if existing:
+                    self.ds.update(_ATTR_VALUE_TABLE, existing[0]['id'], payload)
+                else:
+                    self.ds.insert(_ATTR_VALUE_TABLE, payload)
+            except Exception as exc:  # noqa: BLE001 - 属性值降级不阻断物化
+                logger.warning(
+                    '[variant-materialize] 物料 %s 属性 %s 写入失败: %s',
+                    item_id, code, exc)
+
+    def _attribute_id(self, code: str) -> Optional[int]:
+        """属性字典桥接：`attr_code` → `attribute_definitions.id`（缺失为 None）。"""
+        try:
+            rows = self.ds.query(
+                f"SELECT id FROM {_ATTR_DEF_TABLE} WHERE code = ? LIMIT 1", [code])
+        except Exception:  # noqa: BLE001 - 老库缺表降级
+            return None
+        return rows[0]['id'] if rows else None
+
+    # ------------------------------------------------------------------
     # 复用
     # ------------------------------------------------------------------
     def _link_variant(self, configuration: Dict[str, Any], item_id: Any) -> None:
@@ -316,6 +374,18 @@ def _display_value(row: Dict[str, Any]) -> str:
         if text:
             return text
     return ''
+
+
+def _scalar_value(value: Any, cast) -> Any:
+    """空串视为缺失（配置值来源可能写 ''），其余按目标列类型转换。"""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _is_unique_conflict(exc: Exception) -> bool:

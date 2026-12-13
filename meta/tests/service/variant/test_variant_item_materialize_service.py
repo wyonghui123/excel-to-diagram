@@ -126,6 +126,12 @@ def ds():
             configuration_id INTEGER, attribute_code TEXT, seq INTEGER,
             value_text TEXT, value_number REAL, value_boolean INTEGER,
             source TEXT, source_rule_id INTEGER);
+        CREATE TABLE attribute_definitions (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT UNIQUE, name TEXT, data_type TEXT);
+        CREATE TABLE item_attribute_values (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER, attribute_id INTEGER, attr_code TEXT, org_id INTEGER,
+            value_text TEXT, value_number REAL, value_boolean INTEGER,
+            value_date TEXT, value_datetime TEXT, description TEXT);
         CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT,
             object_type TEXT, object_id TEXT, action TEXT, field_name TEXT,
             old_value TEXT, new_value TEXT, user_id TEXT, user_name TEXT,
@@ -150,6 +156,10 @@ def ds():
 
 def _seed(data_source):
     now = '2026-10-30 00:00:00'
+    insert(data_source, 'attribute_definitions', rows=[
+        dict(id=11, code='color', name='颜色', data_type='string'),
+        dict(id=12, code='size', name='尺寸', data_type='string'),
+    ])
     insert(data_source, 'items', rows=[
         dict(id=MODEL_ITEM, code='MODEL-A', name='模型A', structure_role='model',
              item_type='goods', status='active', item_group_id=5, base_uom=1,
@@ -512,6 +522,47 @@ def test_auto_policy_reuses_variant_for_same_hash(ds):
     assert second is not None and second['created'] is False
     assert second['item_id'] == first['item_id']
     assert _items_count(ds) == 4  # 3 模型 + 1 变式物料
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 12. T13：属性值落 item_attribute_values（Q1 缺口）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _attr_values(data_source, item_id):
+    return data_source.query(
+        'SELECT * FROM item_attribute_values WHERE item_id = ? ORDER BY attr_code',
+        [item_id])
+
+
+def test_materialize_writes_attribute_values(ds):
+    result = VariantItemMaterializeService(ds).materialize(SOLVED)
+
+    rows = _attr_values(ds, result['item_id'])
+    assert [(r['attr_code'], r['value_text']) for r in rows] == [
+        ('color', 'red'), ('size', 'L')]
+    # 字典桥接：attribute_id 按 code 解析，org_id 走 L0（空）
+    assert [r['attribute_id'] for r in rows] == [11, 12]
+    assert all(r['org_id'] is None for r in rows)
+
+
+def test_materialize_reuse_does_not_duplicate_attribute_values(ds):
+    service = VariantItemMaterializeService(ds)
+    first = service.materialize(SOLVED)
+    service.materialize(SAME_HASH)
+
+    assert len(_attr_values(ds, first['item_id'])) == 2
+
+
+def test_materialize_attribute_values_degrade_without_definition(ds):
+    """字典缺失 → attribute_id=None，但值仍落库（属性值不阻断物化）。"""
+    ds.execute('DELETE FROM attribute_definitions')
+    ds.commit()
+
+    result = VariantItemMaterializeService(ds).materialize(OTHER_HASH)
+
+    rows = _attr_values(ds, result['item_id'])
+    assert len(rows) == 2
+    assert all(r['attribute_id'] is None for r in rows)
 
 
 def test_project_tagged_configuration_materializes_unchanged(ds):

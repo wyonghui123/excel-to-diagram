@@ -23,6 +23,7 @@ from meta.tests.inventory_test_doubles import (
     ORG_ID,
     MemDS,
     build_db,
+    mark_batch_tracked,
     seed,
 )
 
@@ -92,7 +93,9 @@ def test_atp_is_segment_scoped():
 
 
 def test_atp_location_scope_counts_unpinned_reservations():
+    # 本组用例按批次粒度核对余额，需物料为批次管理（FR-05）
     conn = seed(build_db())
+    mark_batch_tracked(conn, ITEM_ID)
     _post(conn, 10, DEFAULT_SEGMENT, 'owned-in')
     _reservation(conn, 'RSV-ATP-1', 4, 1)  # 不限定库位/批次
 
@@ -109,6 +112,7 @@ def test_atp_location_scope_counts_unpinned_reservations():
 
 def test_pinned_reservation_not_counted_in_other_batch():
     conn = seed(build_db())
+    mark_batch_tracked(conn, ITEM_ID)
     _post(conn, 10, DEFAULT_SEGMENT, 'owned-in')
     _reservation(conn, 'RSV-ATP-2', 5, 2, location_id=LOCATION_ID,
                  batch_id=BATCH_ID)

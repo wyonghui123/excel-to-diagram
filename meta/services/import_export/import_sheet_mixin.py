@@ -119,7 +119,26 @@ class ImportSheetMixin:
             if rec:
                 return rec
 
-        # 2) 兜底: 直接查 DB
+        # 2) 条码解析：导入单元格填条码时与 POS / WMS 共用同一实现（T12）。
+        # L0 不直接 import L2 商品服务，经 hook_registry 延迟解析（组合根登记）。
+        if target_bo == 'items':
+            source = ds if ds is not None else getattr(self, 'data_source', None)
+            if source is not None:
+                try:
+                    from meta.core.hook_registry import get_hook
+                    barcode_service = get_hook('item.barcode_service')(source)
+                    for cand in candidates:
+                        if not isinstance(cand, str) or not cand.strip():
+                            continue
+                        hit = barcode_service.resolve_by_barcode(cand.strip())
+                        if hit:
+                            return {'id': hit['item_id'],
+                                    'code': hit.get('item_code'),
+                                    'name': hit.get('item_name')}
+                except Exception as e:  # noqa: BLE001 - 未注册 / 缺表 / 脏码不阻断导入
+                    logger.warning(f"[Import] 条码解析失败 (target={target_bo}): {e}")
+
+        # 3) 兜底: 直接查 DB
         if ds is not None:
             try:
                 from meta import get_meta_object

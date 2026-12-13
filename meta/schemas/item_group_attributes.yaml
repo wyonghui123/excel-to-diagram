@@ -1,0 +1,261 @@
+# 物料组属性模板 (Item Group Attribute) — 类目级默认属性模板
+# 依据: docs/specs/spec-item-master-data-2026-12-13.md §4.5 / §5.2 I-19 / I-20 / §12.2 T14
+#
+# 口径:
+#  - 一行 = 某类目（item_groups）下某个属性（attribute_definitions.code）的模板项
+#  - 属性必须存在且 status='active'（I-19）；停用属性不得新增模板
+#  - 父类目模板对子类目生效：读取时沿 parent_id 向上合并，子类目同 code 覆盖父类目，
+#    不复制模板行（I-20）；生效范围判定由 ItemGroupAttributeService 负责
+#  - 本表是子表：由 item_groups 详情的 child_sections 挂载，不单独出菜单
+
+id: item_group_attribute
+name: 物料组属性模板
+table_name: item_group_attributes
+description: 物料组（类目）级属性模板（必填 / 默认值 / 排序；沿父类目继承）
+display_name_field: attribute_code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 物料组属性模板
+  category: link_entity
+  business_key: [item_group_id, attribute_code]
+  display_name_field: attribute_code
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+nested:
+  enabled: true
+  parent: item_group
+  children: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: item_group_id
+    name: 物料组
+    type: integer
+    db_column: item_group_id
+    required: true
+    description: 所属物料组（类目）；父类目模板自动对子类目生效
+    semantics:
+      meaning: 模板所属物料组
+      display:
+        type: association
+        target_type: item_group
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料组
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: item_group
+      multiple: false
+
+  - id: attribute_code
+    name: 属性编码
+    type: string
+    db_column: attribute_code
+    required: true
+    max_length: 60
+    description: 引用 attribute_definitions.code（必须存在且 active，I-19）
+    semantics:
+      meaning: 模板属性编码
+      display:
+        type: association
+        target_type: attribute_definition
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 属性
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: attribute_definition
+        value_field: code
+        display_field: name
+        code_field: code
+        filter: "status = 'active'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 160
+          - field: name
+            label: 名称
+            width: 200
+          - field: data_type
+            label: 类型
+            width: 100
+    ui:
+      widget: select
+      relation: attribute_definition
+      multiple: false
+
+  - id: is_required
+    name: 必填
+    type: boolean
+    db_column: is_required
+    required: true
+    default: false
+    description: 该属性在本类目（及其子类目）内是否必填
+    semantics:
+      meaning: 是否必填
+      filterable: true
+      filter_type: enum
+      filter_label: 必填
+      filter_scope: local
+    ui:
+      widget: checkbox
+
+  - id: default_value_text
+    name: 默认值
+    type: text
+    db_column: default_value_text
+    nullable: true
+    description: 默认值（按属性 data_type 解析，须落在值域内；空 = 无默认）
+    semantics:
+      meaning: 模板默认值（文本承载，按属性类型解析）
+    ui:
+      widget: input
+
+  - id: display_order
+    name: 排序
+    type: integer
+    db_column: display_order
+    required: true
+    default: 100
+    description: 模板内展示顺序（升序）
+    semantics:
+      meaning: 模板展示顺序
+      filterable: true
+      filter_type: number
+      filter_label: 排序
+      filter_scope: local
+    ui:
+      widget: number
+
+indexes:
+  - fields: [item_group_id, attribute_code]
+    unique: true
+    name: uq_item_group_attribute
+    description: 同一类目下同一属性只允许一条模板行
+  - fields: [attribute_code]
+    name: idx_item_group_attribute_code
+    description: 按属性反查使用了该模板的类目
+
+relations:
+  - id: item_group_attribute_to_group
+    name: 物料组
+    type: reference
+    target: item_group
+    source_field: item_group_id
+    target_field: id
+    cardinality: N:1
+    description: 模板所属类目（真外键；删除类目 restrict）
+  # attribute_code → attribute_definitions.code 为逻辑引用：两列类型不同（编码 vs 主键），
+  # 落真外键会生成 FOREIGN KEY (attribute_code) REFERENCES attribute_definitions(id) 的错误约束。
+  # 由 value_help（target_bo: attribute_definition, value_field: code）+ 服务层校验 status='active' 表达。
+  # 同口径参见 item_structure_attribute.yaml。
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 属性模板
+    description: 物料组属性模板（必填 / 默认值 / 排序）
+    columns:
+      - field: item_group_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item_group
+        display_field: name
+      - field: attribute_code
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attribute_definition
+        display_field: name
+      - field: is_required
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: default_value_text
+        width: 180
+      - field: display_order
+        width: 90
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - attribute_code
+      - default_value_text
+    defaultSort:
+      field: display_order
+      order: asc
+
+  form:
+    title: 属性模板
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [item_group_id, attribute_code]
+          - fields: [is_required, display_order]
+      - title: 默认值
+        columns:
+          - fields: [default_value_text]
+
+  detail:
+    layout: tabs
+    title: "属性模板详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - item_group_id
+          - attribute_code
+          - is_required
+          - default_value_text
+          - display_order

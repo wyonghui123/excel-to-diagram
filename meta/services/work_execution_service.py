@@ -242,16 +242,30 @@ def _validate_location(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None
 
 
 def _validate_item(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    """物料扫码校验：商品编码或 item_barcodes 任一命中即通过（T12）。
+
+    条码唯一真源是 item_barcodes（I-35），不再读派生列 items.barcode。
+    解析规则与 POS / 导入共用 `ItemBarcodeService.resolve_by_barcode`。
+    """
     item_id = ctx['item_id']
-    expected_barcode = svc._scalar('items', 'barcode', item_id)
     expected_item_code = svc._scalar('items', 'code', item_id)
-    if ctx['item_code'] not in {_norm(expected_barcode),
-                                _norm(expected_item_code)}:
-        raise InventoryError(
-            'TASK_SCAN_ITEM_MISMATCH', '物料不符',
-            {'task_id': ctx['task_id'],
-             'expected': expected_item_code or expected_barcode,
-             'scanned': ctx['evidence'].get('item_code')})
+    scanned_raw = ctx['evidence'].get('item_code')
+    if _norm(scanned_raw) == _norm(expected_item_code):
+        return
+
+    from meta.services.item_barcode_service import ItemBarcodeService
+    try:
+        hit = ItemBarcodeService(svc.ds).resolve_by_barcode(
+            scanned_raw, location_id=ctx.get('location_id'))
+    except Exception:  # noqa: BLE001 - 缺表 / 脏码一律按未命中
+        hit = None
+    if hit and str(hit['item_id']) == str(item_id):
+        return
+
+    raise InventoryError(
+        'TASK_SCAN_ITEM_MISMATCH', '物料不符',
+        {'task_id': ctx['task_id'], 'expected': expected_item_code,
+         'scanned': ctx['evidence'].get('item_code')})
 
 
 def _validate_batch(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:

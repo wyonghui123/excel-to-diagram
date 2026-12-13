@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-13 12:11:24.221247
+-- 生成时间: 2026-12-13 16:43:50.104136
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5015,6 +5015,7 @@ CREATE TABLE IF NOT EXISTS items (
     sales_uom INTEGER,
     min_order_qty REAL,
     order_multiple REAL,
+    is_weighted INTEGER NOT NULL DEFAULT 0,
     net_weight REAL,
     gross_weight REAL,
     serial_tracked INTEGER DEFAULT 0,
@@ -5022,6 +5023,8 @@ CREATE TABLE IF NOT EXISTS items (
     require_on_issue INTEGER DEFAULT 0,
     batch_tracked INTEGER NOT NULL DEFAULT 0,
     shelf_life_days INTEGER,
+    near_expiry_days INTEGER,
+    min_remaining_shelf_life_days INTEGER,
     storage_condition_id INTEGER,
     abc_class VARCHAR(200) CHECK (abc_class IN ('A', 'B', 'C')),
     volume REAL,
@@ -5035,6 +5038,7 @@ CREATE TABLE IF NOT EXISTS items (
     requires_installation INTEGER NOT NULL DEFAULT 0,
     maintainable INTEGER NOT NULL DEFAULT 0,
     barcode VARCHAR(30),
+    style_code VARCHAR(40),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'frozen', 'inactive')),
     revision_no INTEGER NOT NULL DEFAULT 1,
     created_at DATETIME,
@@ -5065,6 +5069,27 @@ CREATE TABLE IF NOT EXISTS item_attribute_values (
     FOREIGN KEY (attribute_id) REFERENCES attribute_definitions(id)
 )
 
+-- 商品条码: 商品条码（GTIN / 店内码 / PLU / 供应商码；1:N，非库存维度）
+CREATE TABLE IF NOT EXISTS item_barcodes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL,
+    barcode VARCHAR(30) NOT NULL,
+    barcode_type VARCHAR(20) NOT NULL DEFAULT 'gtin' CHECK (barcode_type IN ('gtin', 'internal', 'plu', 'supplier')),
+    uom_id INTEGER,
+    location_id INTEGER,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
+)
+
 -- 物料组: 物料组（树形分类对象，被物料引用）
 CREATE TABLE IF NOT EXISTS item_groups (
     created_by VARCHAR(200),
@@ -5082,6 +5107,40 @@ CREATE TABLE IF NOT EXISTS item_groups (
     uid TEXT(40),
     UNIQUE (tenant_id, code),
     FOREIGN KEY (parent_id) REFERENCES item_groups(id)
+)
+
+-- 物料组属性模板: 物料组（类目）级属性模板（必填 / 默认值 / 排序；沿父类目继承）
+CREATE TABLE IF NOT EXISTS item_group_attributes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_group_id INTEGER NOT NULL,
+    attribute_code VARCHAR(60) NOT NULL,
+    is_required INTEGER NOT NULL DEFAULT 0,
+    default_value_text TEXT,
+    display_order INTEGER NOT NULL DEFAULT 100,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (item_group_id) REFERENCES item_groups(id)
+)
+
+-- 商品门店可售: 商品门店可售范围（可售 / 停售 / 禁售；不承载价格与库存）
+CREATE TABLE IF NOT EXISTS item_listings (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'listed' CHECK (status IN ('listed', 'delisted', 'blocked')),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    source VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'rule')),
+    block_reason TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
 )
 
 -- 物料结构: 物料结构头（一版结构；行见 item_structure_line）
@@ -5164,6 +5223,8 @@ CREATE TABLE IF NOT EXISTS item_uom_conversions (
     item_id INTEGER NOT NULL,
     uom_id INTEGER NOT NULL,
     factor REAL NOT NULL,
+    level_no INTEGER NOT NULL DEFAULT 1,
+    is_sales_uom INTEGER NOT NULL DEFAULT 0,
     description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -13129,8 +13190,8 @@ CREATE INDEX IF NOT EXISTS idx_item_status ON items(status)
 CREATE INDEX IF NOT EXISTS idx_item_base_uom ON items(base_uom)
 CREATE INDEX IF NOT EXISTS idx_item_sales_uom ON items(sales_uom)
 CREATE INDEX IF NOT EXISTS idx_item_tax_classification ON items(tax_classification_id)
+CREATE INDEX IF NOT EXISTS idx_item_style_code ON items(style_code)
 CREATE INDEX IF NOT EXISTS idx_items_name ON items(name)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_items_barcode ON items(tenant_id, barcode)
 CREATE INDEX IF NOT EXISTS idx_items_tenant ON items(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_items_uid ON items(uid)
 
@@ -13140,6 +13201,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_item_attr_l0 ON item_attribute_values(ite
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_item_attr_l2 ON item_attribute_values(item_id, attr_code, org_id) WHERE org_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_item_attr_org ON item_attribute_values(org_id)
 
+-- Indexes for 商品条码
+CREATE INDEX IF NOT EXISTS idx_item_barcodes_location_id ON item_barcodes(location_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_barcode_global ON item_barcodes(tenant_id, barcode) WHERE location_id IS NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_barcode_store ON item_barcodes(tenant_id, location_id, barcode) WHERE location_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_barcode_primary ON item_barcodes(tenant_id, item_id) WHERE is_primary = 1
+CREATE INDEX IF NOT EXISTS idx_item_barcode_uom ON item_barcodes(uom_id)
+CREATE INDEX IF NOT EXISTS idx_item_barcodes_id ON item_barcodes(id)
+CREATE INDEX IF NOT EXISTS idx_item_barcodes_tenant ON item_barcodes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_barcodes_uid ON item_barcodes(uid)
+
 -- Indexes for 物料组
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_group_code ON item_groups(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_item_group_parent ON item_groups(parent_id)
@@ -13147,6 +13218,22 @@ CREATE INDEX IF NOT EXISTS idx_item_group_status ON item_groups(status)
 CREATE INDEX IF NOT EXISTS idx_item_groups_name ON item_groups(name)
 CREATE INDEX IF NOT EXISTS idx_item_groups_tenant ON item_groups(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_item_groups_uid ON item_groups(uid)
+
+-- Indexes for 物料组属性模板
+CREATE INDEX IF NOT EXISTS idx_item_group_attributes_item_group_id ON item_group_attributes(item_group_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_group_attribute ON item_group_attributes(tenant_id, item_group_id, attribute_code)
+CREATE INDEX IF NOT EXISTS idx_item_group_attribute_code ON item_group_attributes(attribute_code)
+CREATE INDEX IF NOT EXISTS idx_item_group_attributes_display_order ON item_group_attributes(display_order)
+CREATE INDEX IF NOT EXISTS idx_item_group_attributes_tenant ON item_group_attributes(tenant_id)
+
+-- Indexes for 商品门店可售
+CREATE INDEX IF NOT EXISTS idx_item_listings_location_id ON item_listings(location_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_listing_scope ON item_listings(tenant_id, item_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_item_listing_location_status ON item_listings(location_id, status)
+CREATE INDEX IF NOT EXISTS idx_item_listing_item ON item_listings(item_id)
+CREATE INDEX IF NOT EXISTS idx_item_listings_id ON item_listings(id)
+CREATE INDEX IF NOT EXISTS idx_item_listings_tenant ON item_listings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_item_listings_uid ON item_listings(uid)
 
 -- Indexes for 物料结构
 CREATE INDEX IF NOT EXISTS idx_item_structures_item_id ON item_structures(item_id)
@@ -13170,9 +13257,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_item_structure_lines_uid ON item_structure_
 
 -- Indexes for 物料单位换算
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_uom_conv_unique ON item_uom_conversions(tenant_id, item_id, uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_item_uom_conv_level_unique ON item_uom_conversions(tenant_id, item_id, level_no)
 CREATE INDEX IF NOT EXISTS idx_item_uom_conv_item ON item_uom_conversions(item_id)
 CREATE INDEX IF NOT EXISTS idx_item_uom_conv_uom ON item_uom_conversions(uom_id)
-CREATE INDEX IF NOT EXISTS idx_item_uom_conversions_id ON item_uom_conversions(id)
 CREATE INDEX IF NOT EXISTS idx_item_uom_conversions_tenant ON item_uom_conversions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_item_uom_conversions_uid ON item_uom_conversions(uid)
 

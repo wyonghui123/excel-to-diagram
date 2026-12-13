@@ -398,6 +398,18 @@ ui_view_config:
           - status
           - description
 
+  # 类目属性模板（item_group_attribute，parent_field=item_group_id）
+  #   按平台通用机制挂到详情页签；父类目模板对子类目生效由服务层沿 parent_id 合并（I-20）
+  child_sections:
+    - child_object: item_group_attribute
+      title: 属性模板
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+      rowMutability: fullEditable
+
 category_config:
   create_permission: item_group:create
   update_permission: item_group:update

@@ -1,0 +1,452 @@
+# 商品条码 (Item Barcode) — 商品主数据子表（1:N，非库存维度）
+# 依据: docs/specs/spec-item-master-data-2026-12-13.md §4.2 / §5.1（I-33…I-35）/ §12.2 T2
+#
+# 口径:
+#  - 一个商品多码；条码本身不是库存维度（不进库存平衡、不产生批次）
+#  - 三级唯一：① 全局码（location_id 为空）租户内唯一；② 门店码（location_id 非空）租户 + 门店内唯一；
+#    ③ 主码：每商品最多 1 条 is_primary = 1（仅展示 / 打印，不参与解析优先级）
+#  - 解析顺序（全局码 → 门店码 → 主码 → 历史码）由 item_barcode_service 固定实现（T4），不靠索引表达
+#  - 条码变更不版本化（I-07）：revision 只覆盖 items 主表，本表靠审计留痕
+#  - [去重副作用 · 平台机制] schema_generator._deduplicate_indexes 按字段组合去重、唯一索引覆盖
+#    同字段普通索引 ⇒ 不声明 (item_id) 普通索引（沿用 item_attribute_values 先例）；
+#    本表每商品 1–3 行，按 item_id 全量扫描代价可接受
+
+id: item_barcode
+name: 商品条码
+table_name: item_barcodes
+description: 商品条码（GTIN / 店内码 / PLU / 供应商码；1:N，非库存维度）
+display_name_field: barcode
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 商品条码
+  category: core_entity
+  business_key: [barcode]
+  display_name_field: barcode
+
+# 子表挂载：随 items 详情页 tab 展示（items.yaml → ui_view_config.child_sections）
+parent_object: item
+hierarchy:
+  enabled: true
+  parent_field: item_id
+
+org_scope:
+  mode: global
+
+# 与 items / item_uom_conversions 同口径：租户内数据（唯一索引自动前置 tenant_id）
+tenancy: tenant
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    required: true
+    description: 所属商品引用
+    semantics:
+      meaning: 所属商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: barcode
+    name: 条码
+    type: string
+    db_column: barcode
+    required: true
+    max_length: 30
+    description: 条码值（GTIN-13/14、店内码、PLU 或供应商码；按 barcode_type 由服务层校验）
+    semantics:
+      meaning: 条码值
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 条码
+    ui:
+      widget: input
+
+  # 码型只影响校验与展示，不改变解析顺序（解析顺序见 I-34）
+  - id: barcode_type
+    name: 码型
+    type: string
+    db_column: barcode_type
+    required: true
+    default: gtin
+    max_length: 20
+    description: 条码类型（GTIN / 店内码 / PLU / 供应商码）
+    enum_values:
+      - value: gtin
+        label: GTIN
+        color: primary
+      - value: internal
+        label: 店内码
+        color: info
+      - value: plu
+        label: PLU
+        color: warning
+      - value: supplier
+        label: 供应商码
+        color: default
+    # 枚举种子 item_barcode_type 在 T8 迁移落地
+    value_help:
+      source:
+        type: enum
+        enum_type_id: item_barcode_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 条码类型
+      filterable: true
+      filter_type: enum
+      filter_label: 码型
+    ui:
+      widget: select
+
+  # 空 = 基本单位；非空必须已存在于该商品的 item_uom_conversions（服务层校验，T4）
+  - id: uom_id
+    name: 包装单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 该码对应的销售包装单位（为空表示基本单位；非空须存在于该商品的单位换算中）
+    semantics:
+      meaning: 条码对应包装单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name} ({code})"
+        columns:
+          - field: code
+            label: 编码
+            width: 120
+          - field: name
+            label: 名称
+            width: 160
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+
+  # 空 = 连锁全局码；非空 = 该门店/仓专用码（I-35）
+  - id: location_id
+    name: 适用门店
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 适用门店（为空表示连锁全局码；非空表示该门店专用码）
+    semantics:
+      meaning: 条码适用门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        # 条码只允许挂在门店类地点（warehouse_role = store）
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  # 主码仅用于展示 / 打印默认值；解析顺序固定为全局码 → 门店码 → 主码 → 历史码（I-34）
+  - id: is_primary
+    name: 主码
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 是否主码（每商品最多 1 条；仅影响展示 / 打印默认值，不改变解析顺序）
+    semantics:
+      meaning: 是否主码
+      filterable: true
+      filter_type: enum
+      filter_label: 主码
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 条码状态（停用码仍保留用于历史解析，但不参与新单录入）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+      - value: inactive
+        label: 停用
+        color: default
+    # 枚举种子 item_barcode_status 在 T8 迁移落地
+    value_help:
+      source:
+        type: enum
+        enum_type_id: item_barcode_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 条码状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: description
+    name: 备注
+    type: text
+    db_column: description
+    nullable: true
+    description: 条码备注（如包装规格：整箱 / 单瓶）
+    semantics:
+      meaning: 条码备注
+    ui:
+      widget: textarea
+
+indexes:
+  # 全局码：租户内唯一（生成时自动前置 tenant_id）
+  - fields: [barcode]
+    unique: true
+    name: uq_item_barcode_global
+    type: partial
+    condition: location_id IS NULL
+    description: 全局码租户内唯一（location_id 为空的行）
+  # 门店码：租户 + 门店内唯一
+  - fields: [location_id, barcode]
+    unique: true
+    name: uq_item_barcode_store
+    type: partial
+    condition: location_id IS NOT NULL
+    description: 门店码租户 + 门店内唯一（location_id 非空的行）
+  # 主码：每商品最多 1 条
+  - fields: [item_id]
+    unique: true
+    name: uq_item_barcode_primary
+    type: partial
+    condition: is_primary = 1
+    description: 主码唯一（每商品最多 1 条 is_primary = 1）
+  - fields: [uom_id]
+    name: idx_item_barcode_uom
+
+relations:
+  - id: item_barcode_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 所属商品引用（真外键；删除商品时 restrict）
+  - id: item_barcode_to_uom
+    name: 包装单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 条码对应包装单位（为空表示基本单位；真外键）
+  - id: item_barcode_to_location
+    name: 适用门店
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 适用门店引用（为空表示连锁全局码；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 商品条码
+    description: 该商品的条码清单（全局码 / 门店码 / 主码）
+    columns:
+      - field: barcode
+        width: 180
+        filterable: true
+        filter_type: string
+      - field: barcode_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: uom_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: uom
+        display_field: name
+      - field: location_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: is_primary
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    actions:
+      - id: create
+        label: 新增条码
+        icon: plus
+        type: primary
+        permission: item_barcode:create
+    defaultSort:
+      field: id
+      order: asc
+
+  form:
+    title: 商品条码信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [item_id, barcode]
+          - fields: [barcode_type, uom_id]
+          - fields: [location_id, is_primary]
+      - title: 状态与其他
+        columns:
+          - fields: [status]
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: "商品条码详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - item_id
+          - barcode
+          - barcode_type
+          - uom_id
+          - location_id
+          - is_primary
+          - status
+          - description
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

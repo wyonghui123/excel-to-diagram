@@ -49,9 +49,11 @@ def register_orchestration_ports() -> None:
     """L0 → 领域编排端口（P6）：core 编排只经 hook 延迟解析域实现。"""
     from meta.services import reversal_primitives, sourcing_service
     from meta.services.inventory_posting_service import InventoryPostingService
+    from meta.services.item_barcode_service import ItemBarcodeService
     from meta.services.vendor_invoice_match_service import VendorInvoiceMatchService
 
     register_hook('sourcing.service', sourcing_service, replace=True)
+    register_hook('item.barcode_service', ItemBarcodeService, replace=True)
     register_hook('vendor_invoice.consumed_qty', VendorInvoiceMatchService,
                   replace=True)
     register_hook('reversal.primitives', reversal_primitives, replace=True)

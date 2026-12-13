@@ -107,10 +107,6 @@ alternative_keys:
     unique: true
     lookup: true
     primary: true
-  - id: barcode
-    fields: [barcode]
-    unique: true
-    lookup: true
 
 fields:
   - id: id
@@ -642,6 +638,22 @@ fields:
       placeholder: "未指定（不限制）"
       unit_hint: 数量
 
+  # [T1 2026-12-13] 散称/按重计价标识；签发后冻结（spec §7.1），改动须停用旧建新
+  - id: is_weighted
+    name: 称重计价
+    type: boolean
+    db_column: is_weighted
+    required: true
+    default: false
+    description: 散称/按重（按量）计价销售；影响 POS 必须录数量、条码可缺省、禁用序列号
+    semantics:
+      meaning: 物料是否按重量计价
+      freeze_on_issue: true
+    ui:
+      widget: switch
+      fieldGroup: 计量信息
+      fieldGroupPosition: 100
+
   - id: net_weight
     name: 净重
     type: float
@@ -746,6 +758,41 @@ fields:
       widget: number
       fieldGroup: 批次
       fieldGroupPosition: 210
+
+  # [T1 2026-12-13] 临期阈值与收货剩余效期下限；仅 shelf_life_days 非空时可填（spec I-02）
+  - id: near_expiry_days
+    name: 临期阈值
+    type: integer
+    db_column: near_expiry_days
+    nullable: true
+    description: 距到期日不超过该天数即视为临期；供零售折价/下架判定读取（唯一真源）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 0
+    semantics:
+      meaning: 物料临期预警天数
+    ui:
+      widget: number
+      fieldGroup: 批次
+      fieldGroupPosition: 230
+
+  - id: min_remaining_shelf_life_days
+    name: 收货剩余保质期下限
+    type: integer
+    db_column: min_remaining_shelf_life_days
+    nullable: true
+    description: 收货时允许的最小剩余保质期（天），低于则拒收或走审批放行
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 物料收货剩余效期下限
+    ui:
+      widget: number
+      fieldGroup: 批次
+      fieldGroupPosition: 240
 
   # W10 / SOT-29：物料要求的温区是判定权威；库位侧只声明「能提供」的温区
   - id: storage_condition_id
@@ -954,17 +1001,37 @@ fields:
       fieldGroup: 资产段
       fieldGroupPosition: 40
 
-  # I 外部标识（主值；配对值走 item_xref 子表）
+  # I 外部标识（派生只读；唯一真源 = item_barcodes 子表，spec I-35）
   - id: barcode
     name: 主条码
     type: string
     db_column: barcode
     nullable: true
     max_length: 30
-    description: 主条码（EAN / GTIN）
+    description: 主条码（由 item_barcodes 同事务派生，只读展示 / 导出；不允许独立写入）
     semantics:
       meaning: 物料主条码
       searchable: true
+      derived: true
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  # [T1 2026-12-13] 同款聚合键（标签非实体，spec I-40）：只用于等值分组，不建款式主数据
+  - id: style_code
+    name: 款式编码
+    type: string
+    db_column: style_code
+    nullable: true
+    max_length: 40
+    description: 同款聚合键（如「经典 500ml」）；可空，仅作标签，不产生款式父行
+    semantics:
+      meaning: 物料同款聚合编码
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 款式
     ui:
       widget: input
 
@@ -1145,6 +1212,8 @@ indexes:
     name: idx_item_sales_uom
   - fields: [tax_classification_id]
     name: idx_item_tax_classification
+  - fields: [style_code]
+    name: idx_item_style_code
 
 relations:
   - id: item_to_item_group
@@ -1241,6 +1310,8 @@ ui_view_config:
         render_as: association
         target_type: item_group
         display_field: name
+      - field: style_code
+        width: 140
       - field: base_uom
         width: 110
         render_as: association
@@ -1266,6 +1337,7 @@ ui_view_config:
       - name
       - spec
       - barcode
+      - style_code
     actions:
       - id: create
         label: 新建物料
@@ -1303,15 +1375,17 @@ ui_view_config:
         columns:
           - fields: [code, name]
           - fields: [spec, item_type]
-          - fields: [item_group_id]
+          - fields: [item_group_id, style_code]
       - title: 计量信息
         columns:
           - fields: [base_uom, sales_uom]
+          - fields: [is_weighted]
           - fields: [barcode]
           - fields: [net_weight, gross_weight]
       - title: 存储与批次
         columns:
           - fields: [storage_condition_id, shelf_life_days]
+          - fields: [near_expiry_days, min_remaining_shelf_life_days]
       - title: 销售参数
         columns:
           - fields: [min_order_qty, order_multiple]
@@ -1340,8 +1414,10 @@ ui_view_config:
           - spec
           - item_type
           - item_group_id
+          - style_code
           - base_uom
           - sales_uom
+          - is_weighted
           - min_order_qty
           - order_multiple
           - barcode
@@ -1349,6 +1425,9 @@ ui_view_config:
           - gross_weight
           - tax_classification_id
           - storage_condition_id
+          - shelf_life_days
+          - near_expiry_days
+          - min_remaining_shelf_life_days
           - billing_method_default
           - required_resource_type
           - standard_duration
@@ -1365,6 +1444,14 @@ ui_view_config:
   child_sections:
     - child_object: item_uom_conversion
       title: 单位换算
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+      rowMutability: fullEditable
+    - child_object: item_barcode
+      title: 条码
       display: tab
       pageSize: 10
       useMetaList: true

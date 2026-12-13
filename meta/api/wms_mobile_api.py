@@ -207,6 +207,24 @@ def _scalar(ds, table: str, column: str, row_id: Any) -> Any:
     return rows[0]['v'] if rows else None
 
 
+def _primary_barcode(ds, item_id: Any) -> Optional[str]:
+    """商品主条码：唯一真源 = item_barcodes（spec I-35），items.barcode 只是派生列。
+
+    取启用态、优先 is_primary；缺表 / 查询失败一律 None（辅助字段降级）。
+    """
+    if is_blank(item_id):
+        return None
+    try:
+        sql, params = apply_tenant_scope(
+            'SELECT barcode AS v FROM item_barcodes WHERE item_id = ? '
+            "AND status = 'active' ORDER BY is_primary DESC, id ASC LIMIT 1",
+            [item_id], 'item_barcodes', data_source=ds)
+        rows = ds.query(sql, params)
+    except Exception:  # noqa: BLE001 - 老库缺表不阻断详情
+        return None
+    return rows[0]['v'] if rows else None
+
+
 def _open_exceptions(ds, task_id: str) -> List[Dict[str, Any]]:
     """未处置异常（open / 待审核 / 已升级）；v387 起 manual_review 不再写 resolved。"""
     try:
@@ -330,7 +348,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
         'to_location': None,
         'item': {'id': item_id, 'code': row['item_code'],
                  'name': row['item_name'],
-                 'barcode': _scalar(ds, 'items', 'barcode', item_id),
+                 'barcode': _primary_barcode(ds, item_id),
                  'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
                                                 item_id))},
         'batch': ({'id': batch_id, 'batch_no': row['batch_no'],
@@ -521,7 +539,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
                             if not is_blank(row.get('to_location_id')) else None),
             'item': {'id': item_id, 'code': row.get('item_code'),
                      'name': row.get('item_name'),
-                     'barcode': _scalar(ds, 'items', 'barcode', item_id),
+                     'barcode': _primary_barcode(ds, item_id),
                      'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
                                                     item_id))},
             'batch': ({'id': batch_id, 'batch_no': row.get('batch_no'),

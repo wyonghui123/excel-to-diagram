@@ -6,7 +6,7 @@
   docs/superpowers/specs/2026-10-24-uom-group-tier-upgrade/spec.md §4（二期）
 
 优先级 43（在 ConstraintValidationInterceptor 42 之后、HierarchyValidationInterceptor 45 之前）；
-仅对 item_uom_conversion / uom_conversion（创建/更新）、item（创建/更新）、
+仅对 item_uom_conversion（创建 / 更新 / 删除）、uom_conversion（创建/更新）、item（创建/更新）、
 uom / uom_group（更新）生效，其余对象 / 动作零开销短路。判定口径见
 meta/services/uom_conversion_guard_service.py。
 
@@ -48,7 +48,10 @@ class UomConversionGuardInterceptor(Interceptor):
     def should_execute(self, context: 'ActionContext') -> bool:
         object_id = getattr(context.meta_object, 'id', None)
         action = context.action
-        if object_id in _CONVERSION_OBJECTS:
+        if object_id == GUARDED_ITEM_CONVERSION:
+            # 创建 / 更新（V2/V4/V5/I-09）+ 删除（I-13 / Q7）
+            return action in _WRITE_ACTIONS or action == 'crud_delete'
+        if object_id == GUARDED_GROUP_CONVERSION:
             return action in _WRITE_ACTIONS
         if object_id == GUARDED_ITEM:
             # item：创建校验 sales_uom（V-SU-1），更新校验 base_uom / sales_uom
@@ -63,6 +66,10 @@ class UomConversionGuardInterceptor(Interceptor):
         params = dict(context.params or {})
 
         try:
+            if object_id == GUARDED_ITEM_CONVERSION and context.action == 'crud_delete':
+                # I-13 / Q7：被库存台账 / 销售单位 / 未结单据引用时禁删
+                service.validate_item_conversion_delete(context.old_data)
+                return
             if object_id in _CONVERSION_OBJECTS:
                 data = params
                 if context.action == 'crud_update':
@@ -72,6 +79,12 @@ class UomConversionGuardInterceptor(Interceptor):
                     data = merged
                 if object_id == GUARDED_ITEM_CONVERSION:
                     service.validate_conversion_write(data)
+                    # T6：层级唯一 + factor 严格递增（更新时排除自身）
+                    service.validate_item_levels(
+                        data.get('item_id'), data.get('level_no'),
+                        data.get('factor'),
+                        exclude_id=(context.object_id
+                                    if context.action == 'crud_update' else None))
                 else:
                     service.validate_group_conversion_write(data)
             elif object_id == GUARDED_ITEM:
@@ -79,13 +92,21 @@ class UomConversionGuardInterceptor(Interceptor):
                     # V-SU-1：创建时 item_id 尚不可用，仅按传入值做组内换算判定
                     service.validate_item_sales_uom(
                         None, params.get('sales_uom'), params.get('base_uom'))
+                    # 补 §5.2 不变量：I-01 / I-02 / I-30（创建无旧行）
+                    service.validate_item_master_fields(None, params)
                 else:
+                    # T5：签发后冻结项（code/item_type/base_uom/is_weighted）
+                    service.validate_item_immutable_fields(
+                        context.object_id, params)
                     if 'base_uom' in params:
                         service.validate_item_update(
                             context.object_id, params.get('base_uom'))
                     if 'sales_uom' in params:
                         service.validate_item_sales_uom(
                             context.object_id, params.get('sales_uom'))
+                    # 补 §5.2 不变量：I-01 / I-02 / I-10 / I-30
+                    service.validate_item_master_fields(
+                        context.object_id, params, old_data=context.old_data)
             elif object_id == GUARDED_UOM:
                 if 'status' in params:
                     service.validate_uom_update(context.object_id, params.get('status'))

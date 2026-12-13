@@ -29,7 +29,8 @@ from meta.services.uom_conversion_guard_service import (
 class _FakeDS:
     def __init__(self, items=None, uoms=None, conv_by_item=None, conv_by_uom=None,
                  groups=None, group_conv_by_uom=None, group_conv_by_group=None,
-                 groups_by_base=None):
+                 groups_by_base=None, tx_by_item=None, balance_by_item=None,
+                 conv_rows=None):
         self.items = items or {}
         self.uoms = uoms or {}
         self.conv_by_item = conv_by_item or {}
@@ -38,6 +39,9 @@ class _FakeDS:
         self.group_conv_by_uom = group_conv_by_uom or {}
         self.group_conv_by_group = group_conv_by_group or {}
         self.groups_by_base = groups_by_base or {}
+        self.tx_by_item = tx_by_item or {}
+        self.balance_by_item = balance_by_item or {}
+        self.conv_rows = conv_rows or {}
 
     def query(self, sql, params):
         if 'FROM items' in sql:
@@ -49,6 +53,8 @@ class _FakeDS:
         if 'FROM uom_groups' in sql and 'COUNT(*)' not in sql:
             row = self.groups.get(params[0])
             return [row] if row else []
+        if 'FROM item_uom_conversions' in sql and 'COUNT(*)' not in sql:
+            return list(self.conv_rows.get(params[0], []))
         if 'COUNT(*)' in sql:
             if 'FROM item_uom_conversions' in sql:
                 table = self.conv_by_item if 'WHERE item_id' in sql else self.conv_by_uom
@@ -57,6 +63,10 @@ class _FakeDS:
                     else self.group_conv_by_uom
             elif 'FROM uom_groups' in sql:
                 table = self.groups_by_base
+            elif 'FROM inventory_transactions' in sql:
+                table = self.tx_by_item
+            elif 'FROM inventory_balances' in sql:
+                table = self.balance_by_item
             else:
                 raise AssertionError(f'未预期的 SQL: {sql}')
             return [{'cnt': table.get(params[0], 0)}]
@@ -352,6 +362,27 @@ class TestInterceptorWiring:
                      {'id': 5, 'uom_id': 10},
                      old_data={'id': 5, 'item_id': 1, 'uom_id': 20}, ds=ds))
 
+    def test_conversion_level_conflict_raises(self):
+        """T6：同商品层级重复在写入前被拦。"""
+        ds = _FakeDS(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE},
+                     conv_rows={1: _conv_rows((5, 1, 10))})
+        with pytest.raises(ValidationFailedError) as e:
+            self.itc.before_action(
+                _ctx('item_uom_conversion', 'crud_create',
+                     {'item_id': 1, 'uom_id': 20, 'level_no': 1, 'factor': 20},
+                     ds=ds))
+        assert '包装层级' in str(e.value)
+
+    def test_conversion_update_level_excludes_self(self):
+        """T6：更新自身层级/换算率时不与旧行比较。"""
+        ds = _FakeDS(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE},
+                     conv_rows={1: _conv_rows((5, 1, 10), (6, 2, 12))})
+        assert self.itc.before_action(
+            _ctx('item_uom_conversion', 'crud_update',
+                 {'id': 6, 'factor': 24},
+                 old_data={'id': 6, 'item_id': 1, 'uom_id': 20,
+                           'level_no': 2, 'factor': 12}, ds=ds)) is None
+
     def test_item_base_uom_change_raises(self):
         ds = _FakeDS(items={1: ITEM_ACTIVE}, conv_by_item={1: 1})
         with pytest.raises(ValidationFailedError):
@@ -398,3 +429,132 @@ class TestInterceptorWiring:
         ds = _FakeDS(groups={1: GROUP_ACTIVE}, group_conv_by_group={1: 1})
         assert self.itc.before_action(
             _ctx('uom_group', 'crud_update', {'id': 1, 'name': '新组名'}, ds=ds)) is None
+
+    def test_item_frozen_field_raises_with_approval_hint(self):
+        """T5：已签发且有交易 ⇒ 拦在 change_request 通道前。"""
+        ds = _FakeDS(items={1: ITEM_ISSUED}, tx_by_item={1: 2})
+        with pytest.raises(ValidationFailedError) as e:
+            self.itc.before_action(
+                _ctx('item', 'crud_update', {'id': 1, 'code': 'SKU009'}, ds=ds))
+        assert 'change_request' in str(e.value)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# T5 —— 商品签发后冻结项（spec §7.1 / I-03 / I-04）
+# ─────────────────────────────────────────────────────────────────────────────
+
+ITEM_ISSUED = {'id': 1, 'code': 'SKU001', 'item_type': 'goods', 'base_uom': 10,
+               'sales_uom': None, 'is_weighted': 0, 'status': 'active'}
+
+
+class TestItemImmutableFields:
+    def _svc(self, items=None, tx=None, balances=None):
+        return UomConversionGuardService(
+            _FakeDS(items={1: ITEM_ISSUED} if items is None else items,
+                    tx_by_item=tx, balance_by_item=balances))
+
+    @pytest.mark.parametrize('changes', [
+        {'base_uom': 11},
+        {'code': 'SKU002'},
+        {'item_type': 'service'},
+        {'is_weighted': True},
+    ], ids=['base_uom', 'code', 'item_type', 'is_weighted'])
+    def test_rejects_frozen_field_after_posting(self, changes):
+        with pytest.raises(UomConversionGuardError) as e:
+            self._svc(tx={1: 3}).validate_item_immutable_fields(1, changes)
+        assert e.value.rule == 'item_immutable_after_posting'
+        assert 'change_request' in str(e.value)
+        assert 'SKU001' in str(e.value)
+
+    def test_rejects_when_nonzero_balance_without_transactions(self):
+        with pytest.raises(UomConversionGuardError):
+            self._svc(balances={1: 1}).validate_item_immutable_fields(
+                1, {'base_uom': 11})
+
+    def test_draft_item_is_not_frozen(self):
+        svc = UomConversionGuardService(
+            _FakeDS(items={1: {**ITEM_ISSUED, 'status': 'draft'}},
+                    tx_by_item={1: 5}))
+        assert svc.validate_item_immutable_fields(1, {'base_uom': 11}) is None
+
+    def test_issued_without_postings_allows_change(self):
+        assert self._svc().validate_item_immutable_fields(1, {'base_uom': 11}) is None
+
+    def test_unchanged_value_is_noop(self):
+        svc = self._svc(tx={1: 3})
+        assert svc.validate_item_immutable_fields(
+            1, {'base_uom': 10, 'is_weighted': 'false'}) is None
+
+    def test_non_frozen_fields_are_ignored(self):
+        assert self._svc(tx={1: 3}).validate_item_immutable_fields(
+            1, {'name': '新名', 'barcode': '6901234567890'}) is None
+
+    def test_missing_item_fails_open(self):
+        assert self._svc(items={}).validate_item_immutable_fields(
+            999, {'base_uom': 11}) is None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# T6 —— 换算层级（spec §4.3 / I-09：level_no 唯一 + factor 严格递增）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _conv_rows(*rows):
+    """按 (id, level_no, factor) 生成单商品换算行。"""
+    return [{'id': i, 'level_no': lv, 'factor': ft} for i, lv, ft in rows]
+
+
+class TestItemLevels:
+    def _svc(self, rows, item_id=1):
+        return UomConversionGuardService(
+            _FakeDS(conv_rows={item_id: rows}) if rows is not None
+            else _RaisingDS())
+
+    def test_rejects_duplicate_level(self):
+        svc = self._svc(_conv_rows((5, 1, 10)))
+        with pytest.raises(UomConversionGuardError) as e:
+            svc.validate_item_levels(1, 1, 20)
+        assert e.value.rule == 'level_no_duplicate'
+        assert e.value.field_name == '包装层级'
+
+    def test_rejects_factor_not_greater_than_lower_level(self):
+        svc = self._svc(_conv_rows((5, 1, 10)))
+        with pytest.raises(UomConversionGuardError) as e:
+            svc.validate_item_levels(1, 2, 10)
+        assert e.value.rule == 'factor_not_increasing'
+        assert e.value.field_name == '换算率'
+
+    def test_rejects_factor_greater_than_upper_level(self):
+        svc = self._svc(_conv_rows((5, 1, 10), (6, 3, 100)))
+        with pytest.raises(UomConversionGuardError) as e:
+            svc.validate_item_levels(1, 2, 100)
+        assert e.value.rule == 'factor_not_increasing'
+
+    def test_accepts_strictly_increasing(self):
+        svc = self._svc(_conv_rows((5, 1, 10)))
+        assert svc.validate_item_levels(1, 2, 12) is None
+
+    def test_update_excludes_self(self):
+        svc = self._svc(_conv_rows((5, 1, 10), (6, 2, 12)))
+        assert svc.validate_item_levels(1, 2, 24, exclude_id=6) is None
+        with pytest.raises(UomConversionGuardError):
+            svc.validate_item_levels(1, 2, 8, exclude_id=6)
+
+    def test_legacy_disorder_does_not_block_unrelated_write(self):
+        """其他层级之间已乱序（2 层 20 > 4 层 5）不影响 1 层写入。"""
+        svc = self._svc(_conv_rows((5, 2, 20), (6, 4, 5)))
+        assert svc.validate_item_levels(1, 1, 10) is None
+
+    @pytest.mark.parametrize('level_no, factor', [
+        (None, 10), (1, None), ('x', 10), (1, 'y'),
+    ], ids=['no_level', 'no_factor', 'bad_level', 'bad_factor'])
+    def test_missing_or_invalid_params_fail_open(self, level_no, factor):
+        svc = self._svc(_conv_rows((5, 1, 10)))
+        assert svc.validate_item_levels(1, level_no, factor) is None
+
+    def test_query_failure_fails_open(self):
+        assert self._svc(None).validate_item_levels(1, 1, 10) is None
+
+
+class _RaisingDS:
+    def query(self, sql, params):
+        raise RuntimeError('db down')

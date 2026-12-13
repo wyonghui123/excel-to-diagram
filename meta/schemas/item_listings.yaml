@@ -1,0 +1,393 @@
+# 商品门店可售 (Item Listing) — 商品 × 门店 可售范围（新建，非库存维度）
+# 依据: docs/specs/spec-item-master-data-2026-12-13.md §4.4 / §5.1（I-14…I-18）/ §12.2 T10
+#
+# 口径:
+#  - 一行 = 一个商品在一个门店的可售状态；不承载价格、不承载库存（F13 单一事实）
+#  - 有效 listing = status='listed' 且 today ∈ [valid_from, valid_to]（空视为不限，I-14）
+#  - blocked 优先于 listed：即使窗口有效也禁止开单，block_reason 必填（I-15）
+#  - 父商品（structure_role='model'）禁止建 listing；变体各自建（I-16）
+#  - 停售 / 禁售不动库存：余额仍可调拨、退货回架、报损（I-17）
+#  - 批量生成由 ItemListingService 按类目 × 门店展开成行，不在表内存规则（I-18）
+
+id: item_listing
+name: 商品门店可售
+table_name: item_listings
+description: 商品门店可售范围（可售 / 停售 / 禁售；不承载价格与库存）
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 商品门店可售
+  category: core_entity
+  business_key: [item_id, location_id]
+
+# 门店可售是租户内数据（位置 / 商品均租户内），唯一索引自动前置 tenant_id
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    required: true
+    description: 商品引用（父商品 structure_role='model' 禁止建 listing）
+    semantics:
+      meaning: 可售商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: location_id
+    name: 门店
+    type: integer
+    db_column: location_id
+    required: true
+    description: 门店引用（必须 warehouse_role='store'）
+    semantics:
+      meaning: 可售门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: status
+    name: 可售状态
+    type: string
+    db_column: status
+    required: true
+    default: listed
+    max_length: 20
+    description: 可售状态（可售 / 停售 / 禁售；禁售优先于可售窗口）
+    enum_values:
+      - value: listed
+        label: 可售
+        color: success
+        is_initial: true
+      - value: delisted
+        label: 停售
+        color: info
+      - value: blocked
+        label: 禁售
+        color: danger
+    semantics:
+      meaning: 门店可售状态
+      filterable: true
+      filter_type: enum
+      filter_label: 可售状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: item_listing_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: valid_from
+    name: 生效开始
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 生效开始日期（含；空 = 立即生效）
+    semantics:
+      meaning: 可售窗口开始
+      filterable: true
+      filter_type: date
+      filter_label: 生效开始
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 生效结束
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 生效结束日期（含；空 = 长期有效；必须不早于生效开始）
+    semantics:
+      meaning: 可售窗口结束
+      filterable: true
+      filter_type: date
+      filter_label: 生效结束
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: manual
+    max_length: 20
+    description: 维护来源（手工维护 / 按类目与门店批量生成）
+    enum_values:
+      - value: manual
+        label: 手工维护
+        color: default
+        is_initial: true
+      - value: rule
+        label: 规则生成
+        color: info
+    semantics:
+      meaning: 可售记录来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: item_listing_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  # blocked 时必填（I-15）；constraint_engine 的 conditional_required 声明 + 服务层双保险
+  - id: block_reason
+    name: 禁售原因
+    type: text
+    db_column: block_reason
+    nullable: true
+    description: 禁售原因（质量 / 合规；status='blocked' 时必填）
+    constraints:
+      - type: conditional_required
+        condition: "params.get('status') == 'blocked'"
+        message: 禁售必须填写禁售原因
+        severity: error
+    semantics:
+      meaning: 禁售原因
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  # 商品 × 门店唯一（生成时自动前置 tenant_id）
+  - fields: [item_id, location_id]
+    unique: true
+    name: uq_item_listing_scope
+    description: 同一商品在同一门店只允许一条可售记录
+  # 门店可售清单按门店 + 状态检索
+  - fields: [location_id, status]
+    name: idx_item_listing_location_status
+  # 商品维度回查（唯一索引前缀已覆盖，保留声明以对齐 §4.4）
+  - fields: [item_id]
+    name: idx_item_listing_item
+
+relations:
+  - id: item_listing_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 可售商品引用（真外键；删除商品 restrict）
+  - id: item_listing_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 可售门店引用（必须 store；真外键）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 商品门店可售
+    description: 商品 × 门店 可售范围（可售 / 停售 / 禁售）
+    columns:
+      - field: item_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: location_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: valid_from
+        width: 120
+        format: date
+      - field: valid_to
+        width: 120
+        format: date
+      - field: source
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: block_reason
+        width: 200
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - block_reason
+    defaultSort:
+      field: id
+      order: asc
+
+  form:
+    title: 商品门店可售
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [item_id, location_id]
+          - fields: [status, source]
+      - title: 生效窗口
+        columns:
+          - fields: [valid_from, valid_to]
+      - title: 禁售
+        columns:
+          - fields: [block_reason]
+
+  detail:
+    layout: tabs
+    title: "商品门店可售详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - item_id
+          - location_id
+          - status
+          - valid_from
+          - valid_to
+          - source
+          - block_reason
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+# [C8] 菜单种子：由 MenuAutoGenerator 按声明幂等落库；归入 material-bom 分组（BO 前缀 item）
+seeds:
+  bo: item_listing
+  permissions:
+    - item_listing:read
+    - item_listing:create
+    - item_listing:update
+    - item_listing:delete
+  menus:
+    - {menu_code: item_listing-list, menu_path: /item-listings, required_permissions: [item_listing:read]}
