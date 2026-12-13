@@ -126,6 +126,8 @@ API 测试覆盖不了格式、样式、数据验证、注释 —— **Excel 文
 16. 用 `unittest.TestCase` 子类写用例 → fixture 只能按名注入、不能按参数取 `db`/工厂，等于逼着自建脚手架；用模块级 `test_*` + fixture（`testcase-class`），确需 `subTest`/`setUpClass` 时文件头加 `ALLOW_TESTCASE` + 理由。
 17. 模块级 `sys.path.insert(...)` 修 import → pytest 已把仓库根注入 `sys.path`，手写路径说明 import 假设本身有问题；删掉并修正 import（`sys-path-hack`）。
 18. setup 类 helper / fixture 准备段里 `except: pass`（或只打日志）→ 前置失败被吞，用例在「数据没造出来」的状态下继续跑而假绿；非预期异常必须 `raise`（`setup-swallow-except`），确需容错时收窄异常类型并在用例里断言预期，或文件头加 `ALLOW_SWALLOW_EXCEPT` + 理由。
+19. `pytest.raises(Exception)` 兜底 → `TypeError`/`AttributeError` 也被当作预期错误放行，断言在最该失败时通过；改用具体异常类型 + `match=` 或断言 `.code`（`raises-broad`），确需兜底时文件头加 `ALLOW_BROAD_RAISES` + 理由。
+20. 测试直连开发库 `meta/architecture.db` → 数据漂移/并发写入导致假通过或顺序依赖，CI 上不可复现；用 `db` fixture 或 `tmp_path` 快照（`real-db-dependency`），确需只读时文件头加 `ALLOW_REAL_DB` + 理由。
 
 ## 10. 命名与结构
 

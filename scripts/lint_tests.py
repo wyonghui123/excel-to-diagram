@@ -41,6 +41,12 @@
 - setup-swallow-except    setup 类 helper（setup_*/_ensure_*/_seed_* 等，清理语义除外）
                           的 except 未重新抛出（medium）：前置失败被吞后用例假绿；
                           确需容错时文件头加 ALLOW_SWALLOW_EXCEPT + 理由
+- raises-broad            pytest.raises(Exception/BaseException) 未收窄（medium）：
+                          TypeError/AttributeError 也会被当作预期错误放行；确需兜底时
+                          文件头加 ALLOW_BROAD_RAISES + 理由
+- real-db-dependency      测试直连开发库 architecture.db（medium）：数据漂移/并发写入
+                          会导致假通过或顺序依赖；改用 db fixture 或 tmp_path 快照，
+                          确需只读时文件头加 ALLOW_REAL_DB + 理由
 
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
@@ -153,6 +159,8 @@ CHECKS = {
     "testcase-class": ("medium", "unittest.TestCase 子类：无法按参数注入 fixture（db/工厂），新用例用模块级 test_*"),
     "sys-path-hack": ("low", "模块级改写 sys.path：pytest 已注入仓库根，手写路径说明 import 假设有问题"),
     "setup-swallow-except": ("medium", "setup 类 helper 的 except 未重新抛出：前置失败被吞后用例假绿"),
+    "raises-broad": ("medium", "pytest.raises(Exception) 未收窄异常类型：真实缺陷也会被当作预期错误放行"),
+    "real-db-dependency": ("medium", "测试直连开发库 architecture.db：数据漂移/并发写入导致假通过或顺序依赖"),
 }
 
 
@@ -586,6 +594,75 @@ def _quiet_handler(handler):
     return True
 
 
+RAISES_SPECIFIC_RE = re.compile(r"\b(\w+)\.(code|error_code|value|message|args)\b")
+
+
+def _validated_exc_names(tree):
+    """模块内被断言过 .code/.value 等细节的异常变量名（含 with ... as exc 后置断言）。"""
+    return {m.group(1) for n in ast.walk(tree) if isinstance(n, ast.Assert)
+            for m in RAISES_SPECIFIC_RE.finditer(ast.unparse(n.test))}
+
+
+def _raises_broad(tree):
+    """pytest.raises(Exception/BaseException) 且未收窄、未校验错误细节的行号。"""
+    validated = _validated_exc_names(tree)
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.With):
+            continue
+        for item in node.items:
+            ctx = item.context_expr
+            if not isinstance(ctx, ast.Call):
+                continue
+            if _dotted(ctx.func).rsplit(".", 1)[-1] != "raises" or not ctx.args:
+                continue
+            first = ctx.args[0]
+            if not (isinstance(first, ast.Name) and first.id in ("Exception", "BaseException")):
+                continue
+            if "match" in {kw.arg for kw in ctx.keywords}:
+                continue
+            if isinstance(item.optional_vars, ast.Name) and item.optional_vars.id in validated:
+                continue
+            # with 块内断言了错误码/消息，说明已校验具体语义，不算「广撒网」
+            if any(isinstance(n, ast.Assert) and RAISES_SPECIFIC_RE.search(ast.unparse(n.test))
+                   for n in ast.walk(node)):
+                continue
+            hits.append(ctx.lineno)
+    return hits
+
+
+REAL_DB_NAME = "architecture.db"
+
+
+def _contains_real_db(node):
+    return any(isinstance(n, ast.Constant) and isinstance(n.value, str)
+               and REAL_DB_NAME in n.value for n in ast.walk(node))
+
+
+def _real_db_connects(tree):
+    """测试直接连接开发库 architecture.db 的调用行号（temp/快照路径豁免）。"""
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if _dotted(node.func).rsplit(".", 1)[-1] not in ("get_data_source", "connect"):
+            continue
+        args = list(node.args) + [kw.value for kw in node.keywords]
+        for a in args:
+            if not _contains_real_db(a):
+                continue
+            text = ast.unparse(a)
+            if re.search(r"tmp|tempfile", text):
+                break
+            # 仅字面量或 __file__ 相对定位视为「硬编码开发库」；
+            # fixture 提供的临时目录变量（如 Path(d) / "architecture.db"）豁免。
+            if "__file__" not in text and not isinstance(a, ast.Constant):
+                break
+            hits.append(node.lineno)
+            break
+    return hits
+
+
 STATUS_TOKEN = "status_code"
 PAYLOAD_ATTRS = ("json", "data", "text", "content")
 PAYLOAD_CALLS = ("json", "get_json", "get_data", "get", "len")
@@ -789,6 +866,8 @@ def scan(files, strict=False):
         allow_sleep = "ALLOW_SLEEP" in text
         allow_testcase = "ALLOW_TESTCASE" in text
         allow_swallow = "ALLOW_SWALLOW_EXCEPT" in text
+        allow_broad = "ALLOW_BROAD_RAISES" in text
+        allow_real_db = "ALLOW_REAL_DB" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
 
@@ -1050,6 +1129,24 @@ def scan(files, strict=False):
                     f"（pass/仅日志/空返回，首个 L{lineno}）："
                     f"{stage}失败被吞后用例会假绿；收窄异常类型、非预期异常必须 raise，"
                     "确需容错时文件头加 ALLOW_SWALLOW_EXCEPT + 理由"))
+
+        # ── [TEST-QUALITY P1] 异常断言过宽 → 真实缺陷被当作预期错误放行
+        if not allow_broad:
+            for lineno in _raises_broad(tree):
+                findings.append(Finding(
+                    rel, lineno, "raises-broad",
+                    "pytest.raises(Exception) 未收窄异常类型：TypeError/AttributeError "
+                    "也会被当作预期错误放行；改为具体异常类型，并加 match= 或断言错误码；"
+                    "确需兜底时文件头加 ALLOW_BROAD_RAISES + 理由"))
+
+        # ── [TEST-QUALITY P1] 直连开发库 → 数据漂移 / 并发污染
+        if not allow_real_db and path.name != "conftest.py" and "/e2e/" not in rel.replace("\\", "/"):
+            for lineno in _real_db_connects(tree):
+                findings.append(Finding(
+                    rel, lineno, "real-db-dependency",
+                    "测试直连开发库 architecture.db：开发库数据漂移或并发写入会导致"
+                    "假通过/顺序依赖；改用 db fixture 或 tmp_path 快照；确需只读时"
+                    "文件头加 ALLOW_REAL_DB + 理由"))
 
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
