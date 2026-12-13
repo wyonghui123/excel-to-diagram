@@ -8,6 +8,8 @@
      响应信封定义文件 meta/api/_response_contract.py 不计入。
   3. meta/services 中自写状态迁移表（TRANSITIONS 家族）的文件数 <= 基线；
      新代码应改用 BO YAML 的 transitions: 声明（§10.4 M2）。
+  4. meta/services 中自写 LIMIT ? OFFSET ? 且未导入 sql_paging 的文件数 <= 基线；
+  5. meta/services 中自拼 IN 占位符且未导入 sql_predicates 的文件数 <= 基线。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 layering/code_size 棘轮一致。
 基线文件：meta/tests/ssot_adoption_baseline.json。
@@ -80,6 +82,28 @@ def _service_transition_tables():
         if pattern.search(p.read_text(encoding='utf-8')))
 
 
+def _services_without_primitive(primitive, detector):
+    base = ROOT / 'meta' / 'services'
+    result = []
+    for path in _py_files(base):
+        text = path.read_text(encoding='utf-8')
+        if primitive not in text and detector(text):
+            result.append(path.relative_to(ROOT).as_posix())
+    return sorted(result)
+
+
+def _sql_paging_files():
+    return _services_without_primitive(
+        'meta.core.sql_paging',
+        lambda text: re.search(r'LIMIT\s+\?\s+OFFSET\s+\?', text))
+
+
+def _in_clause_files():
+    return _services_without_primitive(
+        'meta.core.sql_predicates',
+        lambda text: "','.join(" in text and "'?'" in text)
+
+
 def test_pragma_table_info_ratchet():
     baseline = _load_baseline()
     actual = _pragma_files()
@@ -118,3 +142,27 @@ def test_service_transition_table_ratchet():
         '新增文件：{2}'.format(len(actual), limit, added))
     _shrink(service_transition_table_files=len(actual),
             service_transition_table_list=actual)
+
+
+def test_sql_paging_adoption_ratchet():
+    baseline = _load_baseline()
+    actual = _sql_paging_files()
+    limit = baseline['sql_paging_adoption_files']
+    added = sorted(set(actual) - set(baseline['sql_paging_adoption_list']))
+    assert len(actual) <= limit, (
+        'meta/services 新增了未走分页内核的 LIMIT ? OFFSET ? 自写：{0} > {1}。'
+        '请改用 meta.core.sql_paging.page_query（COUNT 取值 + 参数顺序统一）。'
+        '新增文件：{2}'.format(len(actual), limit, added))
+    _shrink(sql_paging_adoption_files=len(actual),
+            sql_paging_adoption_list=actual)
+
+
+def test_in_clause_adoption_ratchet():
+    baseline = _load_baseline()
+    actual = _in_clause_files()
+    limit = baseline['in_clause_adoption_files']
+    assert len(actual) <= limit, (
+        'meta/services 新增了未走 IN 内核的自拼占位符：{0} > {1}。'
+        '请改用 meta.core.sql_predicates.in_clause(column, values)，'
+        '空集语义（=0 行 / 恒真）由调用方显式声明。'.format(len(actual), limit))
+    _shrink(in_clause_adoption_files=len(actual))

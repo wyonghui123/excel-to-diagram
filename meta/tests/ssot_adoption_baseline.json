@@ -61,5 +61,19 @@
     "meta/services/rebate_contract_service.py",
     "meta/services/signature/constants.py",
     "meta/services/task_group_service.py"
-  ]
+  ],
+  "sql_paging_adoption_files": 10,
+  "sql_paging_adoption_list": [
+    "meta/services/association_service.py",
+    "meta/services/batch_trace_service.py",
+    "meta/services/customer_invoice/schedule_mixin.py",
+    "meta/services/doc_flow_service.py",
+    "meta/services/engineering_change_service.py",
+    "meta/services/import_staging_service.py",
+    "meta/services/notification_inbox_service.py",
+    "meta/services/print_repository.py",
+    "meta/services/related_tasks_service.py",
+    "meta/services/strategic_contract_clause_insight.py"
+  ],
+  "in_clause_adoption_files": 80
 }
