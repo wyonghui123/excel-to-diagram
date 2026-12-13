@@ -294,3 +294,7 @@ def atomic(data_source): ...
 - 新增 `meta/core/business_object_names.py`（9 个常量逐字迁移）；`meta/services/business_object_names.py` 改为同名再导出，`layers` / `domains` / `prefix_registry` 登记不变；`core/asset_rule_codes.py` 与 `core/document_object_refs.py` 改 core 导入（后者 docstring 同步为「真源在 core」）。
 - 基线 56 → **54**（-2）。
 - 验证：`compileall` 通过；`test_layering_contract.py` **P=26 / F=5 / S=2**，5 红与 P9-1 同源（全为背景）。
+
+### P9-3 评估结论（2026-12-13，未执行）
+
+实测 `confirmation_token_service.py` 165 行（纯 sqlite3 + `core.db_path`，无域依赖），但下沉需联动 4 处守卫基线：`meta/config/platform_baseline.json`（`raw_sql|confirmation_token_service|consume/issue/release` + `raw_write|...|_now`）、`meta/tests/service/tenant/tenant_raw_sql_files.json`（按 `meta/services/confirmation_token_service.py` 路径记键）、`layering_baseline.json:2194` 的 `^confirmation_token_service$` 归层登记、`test_service_style_guard.py:144` 的 basename 白名单。收益仅 -2 行，成本为守卫基线迁移 + 快照重签 → **不执行**，保留原位（`action_kernel` 继续延迟 import）。
