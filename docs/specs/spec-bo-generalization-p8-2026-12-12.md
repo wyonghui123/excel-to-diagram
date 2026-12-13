@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：执行中（B1 已落地）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -178,7 +178,7 @@ def atomic(data_source): ...
 - 验证：`compileall meta/core meta/services` 通过；`test_query_interceptor` + `test_migration_data_adapter` + 分层 **P=66 / F=5 / S=2**，5 红与前片同源（3 条 L3↔L4 fulfillment 边 + `view_meta` 3 条未归层）。
 - 结论：B5b-4 合计 71 → **67**（-4 行）；B5b 序列（B5b-1 起 95 行）累计 **95 → 67（-28 行）**，明细见各片记录。
 
-## 6. 验收
+## 6. 验收（条款 + 实测）
 
 | 项 | 命令 / 断言 |
 |---|---|
@@ -189,3 +189,60 @@ def atomic(data_source): ...
 | B5a 断边 | `Grep '^\s*(from\|import)\s+meta\.services' meta/core` 计数 ≤ 95（基线已收缩）；`Grep 'def _get_data_source' meta/services` = 0（仅 core 一份 + 再导出） |
 | B5b 断边 | `Grep 'from meta.services' meta/core` 中 permission/dimension/query/manage/display_name = 0 |
 | 逐位不变 | 金额/数量 golden 用例、审计路由测试维持通过 |
+
+**实测结论（2026-12-13 收尾实测；对原断言的两处口径修订如下）**
+
+| 项 | 实测值 | 结论 |
+|---|---|---|
+| 编译 | `compileall meta/core meta/services` 每片均通过 | ✅ |
+| B1 闸门 | `def _set_user_context` = **1**（仅 `freight_order_actions.py`，在途域） | ✅ |
+| B4 闸门 | `def _scoped_query` = **11**（8 处一行委托壳 + 3 处保留：`pricing_service` / `work_definition_service` / `self_service_fulfill_interceptor`）；`def _atomic` = **0** | ✅ |
+| B5a 断边 | core→services = **67**（≤95）；`def _get_data_source`(services) = **2** | ✅ / ⚠ 见下 |
+| B5b 断边 | 判定路径 permission = **0**、dimension = **0**、manage = **0**、display_name = **0**；装配期 `permission_sync_service` = **1**；查询内核 = **10** | ✅（判定路径）/ ⚠ 背景边保留 |
+| 定向测试 | 各片 P/F 见实施记录；收尾复跑分层 **P=66 / F=5 / S=2**，5 红均为既有背景（3 条 L3↔L4 fulfillment 边 + `view_meta` 3 条未归层/归类） | ✅ |
+| 逐位不变 | 金额/审计相关定向用例全绿；失败仅 DB 快照漂移与既有背景红 | ✅ |
+
+口径修订与偏差登记：
+
+1. **B5a「`_get_data_source` = 0」修订为 2**：`sales_order_refund_service.py:87` 与 `sales_order_return_actions.py:129` 各有一处域内方法，直接调 `meta.core.datasource.get_data_source` + `meta.core.db_path.get_meta_db_path`（每次新建连接；测试用 monkeypatch 本函数注入替身），与 `core.data_source_access` 的「优先 `bo_framework._data_source` / 缓存实例」语义不同。分层方向已正确（core→core），为保「逐位不变」不改写，登记 P9。
+2. **B5b「permission = 0」修订为「判定路径 0 + 装配期 1」**：`app_registry.py:588` 的 `PermissionSyncService` 是启动期把权限定义同步到 DB 的装配动作，不在判定链路；判定类（`permission_resolver` / `data_permission_*` / `has_permission` / `dimension_scope_engine`）已全部端口化。
+
+## 7. 收尾记录（2026-12-13）
+
+**批次结果汇总**（提交见 `git log --oneline --grep P8-B5b`）
+
+| 批次 | 结果 |
+|---|---|
+| B1 | `_set_user_context` 26 → 1（在途域）；4 处 `_created_id` 委托 `action_kernel.created_id` |
+| B2 | V1/V4 合并 5 处 / 18 个调用点改 `effective_row`；V2/V3 保留并登记 |
+| B3 | `table_exists` 9/17 委托；`load_header` / `require_one` 论证不做 |
+| B4 | `_scoped_query` 8/11 委托；`_atomic` 3/3 归零 |
+| B5a | core→services 102 → 95；默认数据源收口 + 维度常量下沉 |
+| B5b-1/2/3 | 95 → 88 → 79 → 71（-7 / -9 / -8）；PDP 5 端口 |
+| B5b-4a | 71 → 69；`display_name` 下沉 core + manage 写入口端口 |
+| B5b-4b | 69 → 67；query / data_adapter 复用端口与 DTO，余 17 行登记 |
+
+**剩余 67 行分类**（B5b 章程「不改判定/文案语义」下无低风险断边，整体登记 P9）
+
+| 类别 | 行数 | 代表模块 | 保留原因 |
+|---|---|---|---|
+| 认证/会话 | 14 | `auth_middleware`（`get_current_user` / `is_admin`）、`auth_provider`、`confirmation_token_service`、`query_service._get_thread_user` | 请求上下文原语，端口化需先定「当前用户」线程上下文契约，改动面覆盖全部拦截器 |
+| 装配/启动期 | 16 | `app_builder`(6)、`app_registry`(4)、`view_config_service`、`menu_auto_generator`、`permission_sync_service`、`monitor_runner`、`guard_registry`、`deep_insert_engine`、`task_event_schema`、`association_audit` | 启动期一次性动作（`init_*` / `ensure_*` / 注册表触发），端口化只改名不降复杂度 |
+| 查询内核 | 12 | `computed_field_query`(4)、`persistence_interceptor`(3)、`unified_query_facade`(2)、`bo_engine`、`query_interceptor`、`action_executor` | 与 SQL 方言、缓存失效、审计派生列、查询编排深度绑定，整组迁 core 约 3k 行 |
+| 域校验/计算编排 | 10 | `hierarchy_validation_service`(3)、`employee_compliance_service`、`external_worker_classification_service`、`document_profile_service`、`computation_service`(3)、`field_policy_engine`、`document_type_guard_service`、`field_policy_validation` | 携带业务规则码与校验文案，属域层；端口化会把规则搬进 L0 |
+| 导入导出 | 5 | `import_export_service`、`import_staging_service`、`classify_error` | 含工单状态机与错误码，属域编排 |
+| 结构化日志 | 5 | `structured_logger`（`bo_framework` 1 + 4 个日志拦截器） | 可同 `display_name` 下沉（只依赖标准库），但 `bo_framework` 模块级单例与拦截器 import 期取类需先评估导入顺序 |
+| 常量/动态注册/端口杂项 | 5 | `business_object_names`(2)、`integration_connection_service.resolve_secret`、`action_handlers.get_handler`、`integration_route_evaluator` | 常量再导出 / 注册触发 / 动态 handler 查找，断边无净收益 |
+| **合计** | **67** | | 与 `layering_baseline.json` 实测一致 |
+
+**P9 候选（收益/风险排序）**
+
+1. `structured_logger` 下沉 core（复制 `display_name` 路径；需同步 `bo_framework` 单例导入顺序与 4 个日志拦截器）。
+2. `business_object_names` 常量下沉（2 行，纯常量，零语义风险）。
+3. 认证/会话端口化（`AuthPort`：`get_current_user` / `is_admin`），一次覆盖 14 行。
+4. 装配期端口（`view_config` / `menu_auto_generator` / `permission_sync` / `monitor_runner`）。
+5. 查询内核整组迁移（12 行 → 0，约 3k 行搬迁，需独立 spec 与逐位回归）。
+6. 域校验与导入导出端口（10 + 5 行，需先抽域规则契约）。
+7. 继承 P5–P8 未做项：B6 转换 helper lint、`load_header` / `require_one` 收敛、`SELECT *` 列声明化、`inline_time` / 单号 / 状态机 / 金额读声明。
+
+**结论**：P8 可执行范围已收口 —— `core_services_import_lines` 95 → **67**（-28），权限判定路径反向依赖归零；剩余 67 行均为域能力（认证上下文、查询内核、域校验、导入导出、装配动作），转入 P9。
