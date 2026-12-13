@@ -809,6 +809,7 @@ ui_view_config:
 
 - 列：`v-for="column in visibleColumns"`，`useSignatureMeta` 从 `/ui-meta` 取 `list.columns`，**不是手写列表**。
 - 残留 ①：action 列读 `row.allowed_actions`（后端按行下发动作集）。`MetaResourcePage` 的 `list.actions` 是静态声明 + `visible_when` / `roles` 过滤，**无法表达「可执行动作由服务端按行返回」** ⇒ 换壳前需给 `MetaListPage` 加 per-row actions（`rowActionsOverride` 已存在，可由父页从 `row.allowed_actions` 映射，属小改）。
+  **2026-12-13 结论**：`rowActionsOverride` 只能渲染成 `el-dropdown` 单入口，会改变「行内多按钮」形态；改用新增的 `extraColumns`（纯 UI 追加列）+ `#cell-__actions` 插槽，见 §13.8。
 - 残留 ②：「场景」筛选虽在 YAML 声明（`signature_request.yaml:241`，`filter_type: select`），但页面用的是 `scenes` 接口的 name/code 双语选项，声明里的 `options` 无法承载 ⇒ 保留页内筛选或补 `options_source`。
 - 残留 ③：关键字 `q` 硬编码（uvc 无 `searchFields`）。
 - 另发现：uvc 列存在 **三种写法**——`{field,label}`（validator 认）、`{key,title,position}`（`signature_request.yaml` 用）、`{prop,...}`（`MetaListPage` 用）。schema 对 `key/title/position` 走 `additionalProperties: true` 放行，等于**列键名不在校验范围**；`MetaListPage` 归一化时需同时认三种，属后续统一项。
@@ -820,7 +821,7 @@ ui_view_config:
 ### 13.6 下一步（按 ROI，均需单独批准）
 
 1. ~~`EngineeringChangeListPage` 换壳~~ → **已执行，见 §13.7**；
-2. `SignatureRequestListPage` 换壳：先加 per-row actions 能力，再删 `columnUtils` 本地 badge 副本（`MetaListTableCell` 已有同能力）；
+2. ~~`SignatureRequestListPage` 换壳~~ → **已执行，见 §13.8**（未用 per-row actions 映射，改用新增的 `extraColumns` + 插槽能力保持行内按钮形态）；
 3. `EngineeringChangeDetailPage` 头部 + 两个只读 tab 声明化：需 2 个 `customFetcher`；
 4. `SupplierUninvoicedLedger` / `NotificationSettingsPage`：需 facet 声明化，收益低于 1–3，暂缓。
 
@@ -857,3 +858,46 @@ ui_view_config:
 3. `MetaListTableHeader` 在 happy-dom 下每列约 1s（9 列 ≈ 8.6s，必超默认 5s 超时）⇒ 用例内 `stubs: { MetaListTableHeader: true }`（表头不属于本页被测范围）；另 mock `apiV1/apiV2.get` 隔离 field-policies 真实网络（否则 ECONNRESET）。
 
 未纳入本批：状态列未声明 `type: status`（现用 `cell-status` 插槽挂 `EnumTag`，与全站枚举渲染保持一致）；列偏好/导出等 `MetaListPage` 默认能力随换壳一并获得。
+
+### 13.8 执行记录：SignatureRequestListPage 换壳 + `extraColumns` 能力（2026-12-13）
+
+落地范围（6 文件）：
+
+| 文件 | 改动 |
+|---|---|
+| `src/components/business/MetaListPage/MetaListPage.vue` | 新增 prop `extraColumns`（默认 `[]`），与既有 `extraRowActions` / `extraBatchActions` 同层 |
+| `src/components/business/MetaListPage/useMetaListPage.js` | 把 `extraColumns` 以 computed 注入 `useMetaListColumns` 的 ctx |
+| `src/components/business/MetaListPage/useMetaListColumns.js` | `tableColumns` 末尾追加 UI 列，并强制 `sortable/filterable/resizable=false`；不进列偏好、不进移动端 importance 降级 |
+| `meta/schemas/signature_request.yaml` | 10 列补 `sortable: false, filterable: false` |
+| `src/views/signature/SignatureRequestListPage.vue` | `<el-table>` 10 列 + `el-pagination` → `MetaListPage`（`embedded` / `hide-toolbar` / 关详情与自动 CRUD / 空行操作） |
+| `src/views/signature/__tests__/SignatureRequestListPage.spec.js` | 新增 6 例 |
+
+能力取舍（为什么不复用 `rowActionsOverride`、也不把动作列写进 YAML）：
+
+1. `rowActionsOverride` 最终由 `MetaListTableView` 渲染成单个 `el-dropdown`（`MoreFilled`），会把「行内 2–3 个按钮」降级成二级菜单，属 UX 变更；且它要求父页按行构造数组，与「每行 `allowed_actions` 不同」天然契合但仍受渲染形态限制。
+2. 在 uvc 里声明一个 `__actions` 列需要同时补 `list.data_source` 才能过字段引用校验，等于把纯 UI 列写进领域 YAML，违背「YAML 只描述领域视图」的口径。
+3. 故新增 `extraColumns`：列对象由页面给出（`prop/label/width/fixed`），渲染完全由 `#cell-<prop>` 插槽接管，单元格逻辑留在页面。存量页面不传该 prop，行为零变化（`MetaListPage/__tests__` 77 例回归通过）。
+
+页面桥接（3 处，全部在页面侧，不下沉）：
+
+- **分页语义**：后端是 `{limit, offset}`，`MetaListPage` 传 `{page, pageSize}` ⇒ 在 `fetcher` 内换算 `limit=pageSize, offset=(page-1)*pageSize`；URL 里的 `page` 只在**首次**加载生效（深链/刷新），之后完全由分页器驱动，避免深链多打一次请求。
+- **URL query 同步**：`status`（逗号串）/`scene`/`origin`/`q`/`page` 在 `fetcher` 内比对后 `router.replace`，保持链接可分享；无 watcher，不会形成回环。
+- **筛选选项单一来源**：状态/来源标签与枚举取自 `MetaListPage` 已加载的 `metaConfig.list.columns`（`defineExpose` 暴露），**不再二次调用 `/ui-meta`**；场景仍取 `scenes` 接口（含 name/code 双语）。
+
+`columnUtils` 未整体删除：`formatCell` 仍被本页时间列插槽复用，`optionLabel` / `optionBadgeType` 仍被 `SignRequestPage` 与 `SignatureRequestDetailPage` 使用；徽标渲染改由 `MetaListTableCell` 的 `isBadgeColumn` 分支负责，两份实现暂并存（后续统一项见 §13.4）。
+
+保留契约：title-bar「新建签署」、筛选卡（状态多选 / 场景 / 来源 / 关键字 300ms 防抖 + 查询/重置）、行点击进详情、行内 `SignatureActionBar`（`allowed_actions` 直接下发，前端不做条件判断）、动作成功后刷新列表、错误提示。
+
+行为等价性偏差（5 处，均为渲染口径，无业务逻辑变化）：
+
+1. **`created_at` / `completed_at` 改用 `cell-*` 插槽**：`transformColumns` 对 `_at` 列强制 `type: datetime`，会把 `2026-12-01 09:20:00` 渲染为「2026年12月1日 09:20」；插槽复用 `columnUtils.formatCell` 输出原口径。
+2. **表头交互关闭**：列表接口只支持 `page + status/scene/origin/q`，`sortable/filterable` 默认 true 会产生「点了没反应」的伪排序/伪筛选 ⇒ 在 YAML 逐列关闭（不是 `hidden_sort/hidden_filter`：后端只认 `sortable/filterable`，前端私有键到不了页面）。
+3. **分页布局含跳页输入框**：`MetaListPagination` 用 `MetaListPage` 默认 layout（`total, sizes, prev, pager, next, jumper`），原页无 jumper；`pageSizes` 仍为 `[20,50,100]`。
+4. **表格高度受 `embedded` 约束**：`tableMaxHeight` 使表格在卡片内最高约 420px（内部滚动），原页是随页面滚动；换来的是移动端仍渲染表格（`display-mode="page"` 会切卡片视图，卡片不含 `extraColumns`，会丢掉行内动作）。
+5. **空值/徽标兜底差**：文本列 `''` 由原「`-`」变为空白（`MetaListTableCell` 只对 `null/undefined` 补 `-`）；未命中颜色的枚举徽标由 `info` 变为 `primary`。两项均不影响可读性与语义。
+
+验收：
+
+- `npx vitest run src/views/signature/__tests__/SignatureRequestListPage.spec.js` → **6 passed**（首次取数参数、筛选回第一页 + URL、深链页码、行点击、行内动作、失败清空）；
+- `npx vitest run src/components/business/MetaListPage/__tests__` → **77 passed**（`extraColumns` 未影响存量行为）；
+- `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **8 passed**（含全量语料零违规）。

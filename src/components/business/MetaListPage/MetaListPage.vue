@@ -319,6 +319,13 @@ const props = defineProps({
     type: Array,
     default: null
   },
+  // [2026-12-13] 纯 UI 追加列（如「行内操作」列）：只追加在元数据列之后，
+  //   不参与列序个性化/隐藏，也不进入移动端列降级的分级集合；
+  //   单元格由复用方通过 `#cell-<prop>` 插槽完全接管。
+  extraColumns: {
+    type: Array,
+    default: () => []
+  },
   // [FIX 2026-06-14] 排除的列 key 列表（page 模式生效，传入后从 meta columns 过滤掉指定 key）
   // 适用场景: 子对象页的 children 列表 (如 product → version) 隐藏冗余的父对象列
   excludeColumnKeys: {

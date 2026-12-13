@@ -507,6 +507,7 @@ const interactions = useMetaListInteractions(props, {
   const columnsState = useMetaListColumns(props, {
     emit,
     preferredColumns,
+    extraColumns: computed(() => props.extraColumns),
     searchFields,
     paginationConfig,
     pagination,

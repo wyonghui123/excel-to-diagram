@@ -235,16 +235,19 @@ ui_view_config:
   list:
     pageSize: 20
     columns:
-      - {key: request_no, title: 签署编号, width: 160, position: 1}
-      - {key: subject, title: 主题, width: 220, position: 2}
-      - {key: status, title: 状态, width: 100, position: 3, filter_type: select}
-      - {key: scene, title: 场景, width: 120, position: 4, filter_type: select}
-      - {key: origin, title: 来源, width: 100, position: 5, filter_type: select}
-      - {key: business_object_type, title: 业务类型, width: 120, position: 6}
-      - {key: business_object_id, title: 业务对象 ID, width: 110, position: 7}
-      - {key: requested_by, title: 发起人, width: 120, position: 8}
-      - {key: created_at, title: 创建时间, width: 160, position: 9}
-      - {key: completed_at, title: 完成时间, width: 160, position: 10}
+      # [2026-12-13] 本列表不支持表头排序/表头筛选（列表接口只接受分页 +
+      #   status/scene/origin/q 过滤），逐列关闭表头交互，避免点了无效果的
+      #   伪排序/伪筛选；筛选入口在页面顶部筛选卡。
+      - {key: request_no, title: 签署编号, width: 160, position: 1, sortable: false, filterable: false}
+      - {key: subject, title: 主题, width: 220, position: 2, sortable: false, filterable: false}
+      - {key: status, title: 状态, width: 100, position: 3, filter_type: select, sortable: false, filterable: false}
+      - {key: scene, title: 场景, width: 120, position: 4, filter_type: select, sortable: false, filterable: false}
+      - {key: origin, title: 来源, width: 100, position: 5, filter_type: select, sortable: false, filterable: false}
+      - {key: business_object_type, title: 业务类型, width: 120, position: 6, sortable: false, filterable: false}
+      - {key: business_object_id, title: 业务对象 ID, width: 110, position: 7, sortable: false, filterable: false}
+      - {key: requested_by, title: 发起人, width: 120, position: 8, sortable: false, filterable: false}
+      - {key: created_at, title: 创建时间, width: 160, position: 9, sortable: false, filterable: false}
+      - {key: completed_at, title: 完成时间, width: 160, position: 10, sortable: false, filterable: false}
   detail:
     layout: tabs
     facets:

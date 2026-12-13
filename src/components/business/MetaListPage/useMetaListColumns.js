@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, unref } from 'vue'
 import { useBreakpoints } from '@/composables/useBreakpoints'
 import EnumService from '@/services/meta/enumService'
 import { resolveEnumTagType } from '@/utils/enumColor'
@@ -11,6 +11,7 @@ export function useMetaListColumns (props, ctx) {
   const {
     emit,
     preferredColumns,
+    extraColumns,
     searchFields,
     paginationConfig,
     pagination,
@@ -60,15 +61,36 @@ const searchPlaceholder = computed(() => {
   return `搜索 ${labels[0]} 等 ${labels.length} 项...`
 })
 
+/* [2026-12-13] 纯 UI 追加列（如「行内操作」列）。
+   与元数据列分开处理，保证不影响存量页面：
+     - 不参与 useListPreferences 的列序/隐藏；
+     - 不参与窄屏 importance 降级（否则会被当成高优列或直接丢失）；
+     - 强制关闭排序/筛选/拖拽，避免表头出现无效交互；
+     - 单元格由复用方 `#cell-<prop>` 插槽接管渲染。
+   未传 extraColumns 时（存量页面）行为完全不变。 */
+const uiExtraColumns = computed(() =>
+  (unref(extraColumns) || []).map(col => ({
+    sortable: false,
+    filterable: false,
+    showOverflowTooltip: false,
+    resizable: false,
+    align: 'left',
+    ...col
+  }))
+)
+
 const tableColumns = computed(() => {
   // [M3] 整页列表使用个性化列序/隐藏；embedded/dialog 的 prefs 为空，等价 visibleColumns
   const columns = preferredColumns.value
-  if (!isMobile.value) return columns
+  const extra = uiExtraColumns.value
+  // 追加列始终排在数据列之后（含 fixed: right 的操作列）
+  const withExtra = (cols) => (extra.length ? [...cols, ...extra] : cols)
+  if (!isMobile.value) return withExtra(columns)
   const keep = columns.filter(c => c.importance === 'high')
   // 无high 列时不降级，否则表格会被清空
   return keep.length > 0 && keep.length < columns.length
-    ? keep
-    : columns
+    ? withExtra(keep)
+    : withExtra(columns)
 })
 
 /* ==========================================================================
