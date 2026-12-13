@@ -1,3 +1,5 @@
+import { evaluateCondition } from '@/utils/safeExpression'
+
 /**
  * 封闭条件文法求值器（单层 {field, in|equals|not_empty}）。
  *
@@ -30,4 +32,16 @@ export function evalCondition(condition, row) {
     return condition.not_empty ? !empty : empty
   }
   return true
+}
+
+/**
+ * [13.10 B1 2026-12-13] 字段级条件统一入口：兼容两种合法形态。
+ *  - 封闭文法（dict）：走 evalCondition，未知形态 fail-open；
+ *  - legacy 字符串表达式（存量 19 个字段都是这种）：走 safeExpression，
+ *    解析失败 fail-closed（按"不显示/不必填"处理，避免把错误声明当恒真）。
+ */
+export function evalAnyCondition(condition, row) {
+  if (!condition) return true
+  if (typeof condition === 'string') return evaluateCondition(condition, row)
+  return evalCondition(condition, row)
 }

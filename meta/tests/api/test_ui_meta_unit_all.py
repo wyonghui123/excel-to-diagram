@@ -163,6 +163,83 @@ def test_column_criticality_passthrough_and_degrade():
     assert 'criticality' not in extra_key
 
 
+# ---------------------------------------------------------------- [13.10 B1]
+class _StubUI:
+    def __init__(self, visible_when=None, readonly_when=None, required_when=None):
+        self.options = []
+        self.visible_when = visible_when
+        self.readonly_when = readonly_when
+        self.required_when = required_when
+
+
+class _StubField:
+    def __init__(self, field_id, ui):
+        self.id = field_id
+        self.name = field_id
+        self.ui = ui
+
+
+class _StubMeta:
+    def __init__(self, fields):
+        self.fields = fields
+
+
+class _StubViewConfig:
+    def __init__(self, detail):
+        self.detail = detail
+
+
+def test_field_conditions_legacy_string_passthrough_and_closed_grammar():
+    from meta.api.meta_api import _field_conditions
+    from meta.core.models_ui_config import UIDetailFacet, UIDetailViewConfig
+
+    ui = _StubUI(
+        visible_when="status == 'DRAFT'",
+        readonly_when={'field': 'status', 'equals': 'APPROVED'},
+        required_when={'field': 'code', 'not_empty': True},
+    )
+    states = _field_conditions(ui, 'code', _FIELD_MAP, [], 'form.fields.code')
+    # legacy 字符串原样透传（不迁移、不改写）
+    assert states['visible_when'] == "status == 'DRAFT'"
+    assert states['readonly_when'] == {'field': 'status', 'equals': 'APPROVED'}
+    assert states['required_when'] == {'field': 'code', 'not_empty': True}
+
+    warnings = []
+    bad = _field_conditions(
+        _StubUI(required_when={'field': 'code', 'and': []}), 'code',
+        _FIELD_MAP, warnings, 'form.fields.code')
+    assert 'required_when' not in bad
+    assert warnings[-1]['code'] == 'UNKNOWN_CONDITION'
+
+    unknown = _field_conditions(
+        _StubUI(readonly_when={'field': 'no_such_field', 'equals': 1}), 'code',
+        _FIELD_MAP, warnings, 'form.fields.code')
+    assert 'readonly_when' not in unknown
+    assert warnings[-1]['code'] == 'UNKNOWN_FIELD'
+
+    # 空声明 ⇒ 空 dict（调用方不写键，payload 逐字不变）
+    assert _field_conditions(_StubUI(), 'code', _FIELD_MAP, [], 'x') == {}
+
+
+def test_detail_block_emits_field_states_only_when_declared():
+    from meta.api.meta_api import _detail_block
+    from meta.core.models_ui_config import UIDetailFacet, UIDetailViewConfig
+
+    clean = _detail_block(
+        _StubViewConfig(UIDetailViewConfig(
+            facets=[UIDetailFacet(title='s', fields=['code'])])),
+        _StubMeta([_StubField('code', _StubUI())]))
+    assert 'field_states' not in clean['sections'][0]
+
+    aged = _detail_block(
+        _StubViewConfig(UIDetailViewConfig(
+            facets=[UIDetailFacet(title='s', fields=['code'])])),
+        _StubMeta([_StubField('code', _StubUI(
+            readonly_when={'field': 'code', 'equals': 'CLOSED'}))]))
+    assert aged['sections'][0]['field_states'] == {
+        'code': {'readonly_when': {'field': 'code', 'equals': 'CLOSED'}}}
+
+
 def test_action_visible_when_and_roles_degrade():
     warnings = []
     payload = _action_to_dict(

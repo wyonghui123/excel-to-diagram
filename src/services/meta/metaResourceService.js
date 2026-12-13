@@ -353,6 +353,11 @@ export function toFormControls(fields, {
       placeholder: field.placeholder || '',
       defaultValue: field.default ?? (type === 'switch' ? false : ''),
       options: (field.options || []).map((opt) => ({ value: opt.value, label: opt.label })),
+      // [13.10 B1 2026-12-13] 条件原样带到表单控件：显隐/必填由 MetaForm 按
+      //   当前模型实时求值（此处不做一次性过滤，避免创建态初始为空时误判）。
+      visible_when: field.visible_when || null,
+      required_when: field.required_when || null,
+      readonly_when: field.readonly_when || null,
     }
   })
 }

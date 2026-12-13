@@ -974,3 +974,25 @@ ui_view_config:
 | **B4 动态筛选项** | `UIFilterDefinition.options_source`（`{type: 'api', url, label_field, value_field, ttl_ms}`）→ `_filters_block` 原样透传 → 前端首次展开懒加载 + TTL 5min + in-flight 去重，失败回退静态 `options` | 生产 YAML 零 `options_source` ⇒ 全部走静态 `options`（现行为） | 后端 schema 校验 + 前端 vitest：无声明不请求、命中缓存、失败回退 |
 
 **明确不做**：legacy 字符串条件迁移成 dict；`sales_order_line` 的 5 个字段（其可见性依赖 `billing_relevance` / `billing_method`，属销售定价域在途范围，待域负责人确认后再试点）；视图继承 / Draft / 多表单按角色（P7 已判不做）。
+
+#### 13.10.3 实施记录：B2 criticality（2026-12-13，已提交 `ced9f783`）
+
+| 层 | 改动 | 零回归依据 |
+|---|---|---|
+| 模型 / 加载 | `UIListViewColumn.criticality: dict`；`yaml_loader` 只接受 dict | 生产 YAML 零声明 ⇒ 恒 `{}` |
+| 下发 | `_list_column_dict` 校验 `when` 封闭文法 + `style` 白名单（`warning/danger/success/muted`）+ 无多余键；非法 `_warn` 后丢弃整个 `criticality` | 未声明时 payload 不新增键 |
+| 前端 | `useMetaListColumns` 导出纯函数 `buildCriticalityMap` / `resolveCellClassName`；`MetaListPage` 仅在 `hasCriticality` 为真时给 `el-table` 传 `:cell-class-name` | 映射恒空 ⇒ 不传函数 ⇒ DOM 不变 |
+| 样式 | `MetaListTableView` 4 条 `td.cell-criticality-*`（带 hex 兜底） | 类名不产生 ⇒ 不命中 |
+| 验证 | `vitest MetaListPage/__tests__` 86 passed（含 `criticality.spec.js` 9 例）；`test_ui_meta_unit_all.py` 18 passed / 2 failed（`recruiting_service` 缺模块，pre-existing，提交前后失败数一致） | — |
+
+#### 13.10.4 实施记录：B1 字段级条件接线（2026-12-13）
+
+| 层 | 改动 | 零回归依据 |
+|---|---|---|
+| 模型 / 加载 | `FieldUI.required_when: Optional[dict]`；`yaml_loader` 只接受 dict | 生产 YAML 零声明 |
+| 下发 | 新增 `_field_conditions(ui, field_id, field_map, warnings, where)`：`visible_when` 字符串原样透传 / dict 走封闭文法；`readonly_when` / `required_when` 只走封闭文法；`_form_block` 与 `_detail_block` 共用 | 全空返回 `{}` ⇒ `item.update({})` 不新增键；`section['field_states']` 仅非空写入 |
+| 详情 | `detail.sections[].field_states: {fieldId: {visible_when|readonly_when|required_when}}`（新增可选键） | 无声明对象 payload 逐字不变 |
+| 前端 | `src/utils/conditionDict.js` 增 `evalAnyCondition`（dict → `evalCondition` fail-open；字符串 → `safeExpression.evaluateCondition` fail-closed）；`toFormControls` 透传三个条件键（null 兜底）；`MetaForm.vue` 的 `visibleFields` 增加条件显隐 + 条件必填复制，隐藏字段跳过校验 | 无声明时 `.map` 短路返回原数组元素、`isFieldRequired` 回落 `field.required` ⇒ 引用与行为不变 |
+| 验证 | `vitest MetaForm.conditions.spec.js` 5 passed、`MetaForm.dual_mode.spec.js` 7 passed、`MetaListPage/__tests__` 86 passed、`metaResourceService.*.spec.js` 27 passed；`test_ui_meta_unit_all.py` 18 passed / 2 failed（同 pre-existing） | — |
+
+**B1 已知偏差（如实登记）**：详情侧条件**尚未接线**。真实渲染链路为 `DetailPage.vue → DetailPageContent.vue → ObjectPage → FieldGroupSection.vue`（`DetailSection.vue` 仅有导出、无生产引用），渲染单元是 `section.fieldGroups`，本轮未动；`field_states` 目前只是随 payload 下发的可选键，待详情渲染侧批量接入。另：字段级条件试点对象仍按 13.10.2「明确不做」执行——`type_definition` 生效、`sales_order_line` 5 个字段待销售定价域确认。

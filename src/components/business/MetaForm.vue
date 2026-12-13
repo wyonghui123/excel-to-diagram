@@ -143,6 +143,7 @@ import AppSelect from '@/components/ui/AppSelect/AppSelect.vue'
 import ValueHelpField from './ValueHelpField.vue'
 import BoSelectorDualMode from './ValueHelp/BoSelectorDualMode.vue'
 import { resolveValueHelpSelector, VALUE_HELP_SELECTOR } from '@/constants/valueHelpRegistry'
+import { evalAnyCondition } from '@/utils/conditionDict'
 
 const props = defineProps({
   fields: {
@@ -320,9 +321,21 @@ const visibleFields = computed(() => {
     if (typeof visibilityFn === 'function') {
       return visibilityFn(formData)
     }
+    // [13.10 B1 2026-12-13] 元数据字段级条件：未声明时恒 true（行为不变）
+    if (f.visible_when) return evalAnyCondition(f.visible_when, formData)
     return true
+  }).map(f => {
+    // 必填态随模型实时变化：仅在有效必填与静态声明不一致时复制对象，
+    // 未声明 required_when 的字段保持原引用（模板比较零成本）。
+    const required = isFieldRequired(f)
+    return required === !!f.required ? f : { ...f, required }
   })
 })
+
+function isFieldRequired (field) {
+  if (field.required) return true
+  return !!field.required_when && evalAnyCondition(field.required_when, formData)
+}
 
 function setFormData(data) {
   initFormData(data)
@@ -367,6 +380,11 @@ function validateField(key) {
     delete errors[key]
     return true
   }
+  // [13.10 B1] 条件隐藏的字段不参与校验（与其不显示保持一致）
+  if (!visibleFields.value.some(f => f.key === key)) {
+    delete errors[key]
+    return true
+  }
 
   const val = formData[key]
 
@@ -383,7 +401,7 @@ function validateField(key) {
         return false
       }
     }
-  } else if (field.required && (val == null || String(val).trim() === '')) {
+  } else if (isFieldRequired(field) && (val == null || String(val).trim() === '')) {
     // 原必填逻辑：仅在无 fieldPolicy 时生效
     errors[key] = field.requiredMessage || `${field.label}不能为空`
     return false

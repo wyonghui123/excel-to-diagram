@@ -1022,6 +1022,10 @@ def parse_ui_annotation(data: Dict[str, Any]) -> UIAnnotation:
             data.get("readonly_when") if isinstance(data.get("readonly_when"), dict) else None
         ),
         roles=[str(r) for r in (data.get("roles") or []) if isinstance(r, str) and r],
+        # [13.10 B1] 条件必填：同 readonly_when 口径，只接受 dict
+        required_when=(
+            data.get("required_when") if isinstance(data.get("required_when"), dict) else None
+        ),
     )
 
 

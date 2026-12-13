@@ -388,6 +388,38 @@ def _valid_roles(roles: Any) -> bool:
     return isinstance(roles, list) and all(isinstance(r, str) and r for r in roles)
 
 
+def _field_conditions(ui: Any, field_id: str, field_map: dict,
+                      warnings: list, where: str) -> dict:
+    """字段级展示条件（表单与详情共用）。
+
+    - `visible_when`：legacy 字符串原样透传（存量 19 个字段都是这种形态，
+      前端按表达式消费）；dict 形态走封闭文法校验。
+    - `readonly_when` / `required_when`：只接受封闭文法，非法即丢弃该键。
+    返回只含合法项；全空时返回 {}，调用方据此决定是否写入新键。
+    """
+    states = {}
+    visible_when = getattr(ui, 'visible_when', None)
+    if visible_when:
+        if isinstance(visible_when, str):
+            states['visible_when'] = visible_when
+        else:
+            error = _validate_condition(visible_when, field_map)
+            if error:
+                _warn(warnings, error, f'{where}.visible_when', '条件非法，已忽略 visible_when')
+            else:
+                states['visible_when'] = dict(visible_when)
+    for name in ('readonly_when', 'required_when'):
+        condition = getattr(ui, name, None)
+        if not condition:
+            continue
+        error = _validate_condition(condition, field_map)
+        if error:
+            _warn(warnings, error, f'{where}.{name}', f'条件非法，已忽略 {name}')
+        else:
+            states[name] = dict(condition)
+    return states
+
+
 def _action_to_dict(action: Any, field_map: dict = None, warnings: list = None) -> dict:
     """动作声明统一成 dict（字符串形态保留 id/label），不注入 enabled。"""
     if isinstance(action, dict):
@@ -542,7 +574,7 @@ def _list_block(config, meta_obj, warnings: list = None) -> dict:
     }
 
 
-def _detail_block(config, meta_obj) -> dict:
+def _detail_block(config, meta_obj, warnings: list = None) -> dict:
     detail = getattr(config, 'detail', None)
     if not detail:
         return _empty_block('detail')
@@ -555,6 +587,10 @@ def _detail_block(config, meta_obj) -> dict:
         declared_labels = dict(getattr(facet, 'field_labels', None) or {})
         field_labels = {}
         field_options = {}
+        # [13.10 B1 2026-12-13] 字段级显隐/只读/必填条件随详情分区下发：
+        #   此前详情只拿到字段 id，条件类声明必须在页面侧另找一份元数据。
+        #   仅非空时写入该键（未声明的对象 payload 逐字不变）。
+        field_states = {}
         for field_id in fields:
             meta_field = field_map.get(field_id)
             field_labels[field_id] = (
@@ -564,7 +600,12 @@ def _detail_block(config, meta_obj) -> dict:
             options = list(getattr(ui, 'options', None) or [])
             if options:
                 field_options[field_id] = options
-        sections.append({
+            if ui is not None:
+                states = _field_conditions(
+                    ui, field_id, field_map, warnings, f'detail.fields.{field_id}')
+                if states:
+                    field_states[field_id] = states
+        section = {
             'key': facet.key or facet.id or '',
             'label': facet.label or facet.title or facet.i18n_key or '',
             'fields': fields,
@@ -575,7 +616,10 @@ def _detail_block(config, meta_obj) -> dict:
             # [13.9 2026-12-13] 只读自定义分区（影响预览等）的取数标识随分区下发：
             #   页面侧按该标识注册本地 fetcher，不再靠 key/标题猜测数据来源。
             'customFetcher': getattr(facet, 'customFetcher', '') or '',
-        })
+        }
+        if field_states:
+            section['field_states'] = field_states
+        sections.append(section)
     return {
         'sections': sections,
         'tabs': [_tab_dict(t) for t in getattr(detail, 'section_tabs', [])],
@@ -620,17 +664,10 @@ def _form_block(config, meta_obj, warnings: list = None) -> dict:
             help_text = getattr(ui, 'help_text', '')
             if help_text:
                 item['help_text'] = help_text
-            if ui.visible_when:
-                item['visible_when'] = ui.visible_when
-            # [M0 2026-11-16] 条件只读 + 字段级角色：仅非空时下发
-            readonly_when = getattr(ui, 'readonly_when', None)
-            if readonly_when:
-                error = _validate_condition(readonly_when, field_map)
-                if error:
-                    _warn(warnings, error, f'form.fields.{field_id}.readonly_when',
-                          '条件非法，已忽略 readonly_when')
-                else:
-                    item['readonly_when'] = dict(readonly_when)
+            # [13.10 B1] 字段级条件（visible/readonly/required）统一由 helper 产出：
+            #   legacy 字符串 visible_when 原样透传；非法条件 warn 后丢弃。
+            item.update(_field_conditions(
+                ui, field_id, field_map, warnings, f'form.fields.{field_id}'))
             field_roles = list(getattr(ui, 'roles', None) or [])
             if field_roles:
                 item['roles'] = field_roles
@@ -761,7 +798,7 @@ def get_ui_meta(object_type: str):
 
     builders = (
         ('list', lambda: _list_block(config, meta_obj, warnings)),
-        ('detail', lambda: _detail_block(config, meta_obj)),
+        ('detail', lambda: _detail_block(config, meta_obj, warnings)),
         ('form', lambda: _form_block(config, meta_obj, warnings)),
         ('filters', lambda: _filters_block(config, meta_obj)),
         ('field_policies', lambda: _policies_block(meta_obj)),

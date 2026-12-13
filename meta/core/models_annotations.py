@@ -296,6 +296,9 @@ class UIAnnotation:
     #   注意：visible_when 仍是 legacy 字符串表达式（详情页/表单已按表达式消费），
     #   M0 不改其类型，字段级条件只新增 readonly_when。
     readonly_when: Optional[Dict[str, Any]] = None
+    # [13.10 B1 2026-12-13] 条件必填（同封闭文法）。语义：静态 required
+    #   与 required_when 取「或」——静态声明必填时条件不改变必填性。
+    required_when: Optional[Dict[str, Any]] = None
     # [M0] 字段级角色过滤（仅展示层，空数组 = 不限制）。
     roles: List[str] = field(default_factory=list)
 
