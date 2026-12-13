@@ -17,6 +17,7 @@ from meta.core.pii_access_audit import (
     QUERY_ACTION,
     write_audit,
 )
+from meta.core.sql_paging import page_query
 
 #: 允许返回给前端的元数据列（白名单）
 AUDIT_COLUMNS = (
@@ -63,14 +64,11 @@ def query_audit(ds, *, tenant_id: int, from_ts: str, to_ts: str,
     """分页查询审计元数据；默认按 ``created_at DESC, id DESC``。"""
     where, params = _build_where(tenant_id, from_ts, to_ts, filters or {})
     count_sql = 'SELECT COUNT(*) FROM %s WHERE %s' % (AUDIT_TABLE, where)
-    total_row = ds.execute(count_sql, params).fetchone()
-    total = int(total_row[0] or 0) if total_row else 0
-
     sql = ('SELECT %s FROM %s WHERE %s '
            'ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
            % (', '.join(AUDIT_COLUMNS), AUDIT_TABLE, where))
-    offset = (page - 1) * size
-    rows = ds.query(sql, params + [size, offset])
+    total, rows = page_query(ds, count_sql, sql, params,
+                             limit=size, offset=(page - 1) * size)
     return {
         'items': [dict(row) for row in rows],
         'total': total,

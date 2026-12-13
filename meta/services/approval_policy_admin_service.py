@@ -21,6 +21,7 @@ from meta.core.models import registry
 from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
+from meta.core.sql_paging import page_query
 
 logger = logging.getLogger(__name__)
 
@@ -231,17 +232,15 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
         params.extend([like, like])
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
 
-    total_rows = ds.query(
-        'SELECT COUNT(*) AS n FROM %s%s' % (POLICY_TABLE, clause), params)
-    total = int((total_rows[0].get('n') if total_rows else 0) or 0)
-
-    rows = ds.query(
+    total, rows = page_query(
+        ds,
+        'SELECT COUNT(*) AS n FROM %s%s' % (POLICY_TABLE, clause),
         'SELECT id, code, name, scope_bo, trigger_action, priority, status, '
         '       task_type, version, effective_from, effective_to, description, '
         '       updated_at '
         'FROM %s%s ORDER BY priority DESC, id DESC LIMIT ? OFFSET ?'
         % (POLICY_TABLE, clause),
-        params + [int(limit), int(offset)])
+        params, limit=int(limit), offset=int(offset))
 
     ids = [row.get('id') for row in rows]
     conditions: Dict[Any, List[Dict[str, Any]]] = {}
