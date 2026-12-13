@@ -24,6 +24,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.doc_flow_reconcile import scan
+from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.migrations import v214__doc_flow_shipment_issue_rule as v214
 from meta.migrations import v222__doc_flow_return_shipment_rule as v222
@@ -150,10 +151,9 @@ def _db(with_rule=True, return_in=False):
     conn = inv.build_db()
     inv.seed(conn)
     conn.executescript(_SHIPMENT_DDL)
-    conn.execute(v214.EDGE_TABLE_DDL)
-    for _, ddl in v214.EDGE_INDEXES:
-        conn.execute(ddl)
-    conn.execute(v214.CONSUMED_VIEW_DDL)
+    # 边表/索引/消耗视图用平台当前规范建（v214 仅为历史 DDL，
+    # 结构已随 derive/reversal 扩列，复用会导致 scan 检出假漂移）。
+    ensure_doc_flow_edge_tables(_ShipDS(conn))
     if with_rule:
         conn.execute(v214.RULE_TABLE_DDL)
         ds = _ShipDS(conn)

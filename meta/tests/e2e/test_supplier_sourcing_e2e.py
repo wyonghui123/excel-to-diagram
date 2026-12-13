@@ -369,6 +369,12 @@ def test_contract_outcome_returns_draft_and_activation_flag(tmp_path):
     _enable_flow(tmp_path / 'e2e_contract.db', ds)
     ds.execute(v286.CONTRACT_DDL)
     ds.execute(v286.LINE_DDL)
+    # v286 是历史 DDL，当前 generated_schema 已给两张合同表补租户列；
+    # 服务按 tenant_id 隔离查询，夹具需与现网 schema 对齐。
+    ds.execute('ALTER TABLE purchase_contracts ADD COLUMN tenant_id '
+               'INTEGER NOT NULL DEFAULT 1')
+    ds.execute('ALTER TABLE purchase_contract_lines ADD COLUMN tenant_id '
+               'INTEGER NOT NULL DEFAULT 1')
     for _name, ddl in v286.INDEXES:
         ds.execute(ddl)
     sequence = ds.execute(
@@ -525,7 +531,8 @@ def test_reopen_blocked_by_receipts(tmp_path):
     ds.execute(
         'CREATE TABLE purchase_order_schedules ('
         ' id INTEGER PRIMARY KEY AUTOINCREMENT,'
-        ' line_id INTEGER, received_qty REAL DEFAULT 0)')
+        ' line_id INTEGER, received_qty REAL DEFAULT 0,'
+        ' tenant_id INTEGER NOT NULL DEFAULT 1)')
     ds.execute(
         'INSERT INTO purchase_order_schedules (line_id, received_qty) '
         'VALUES (?, 1)', [po_line['id']])

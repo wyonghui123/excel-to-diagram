@@ -115,6 +115,7 @@ EXPECTED_COLUMNS = {
         "meta TEXT",
         "updated_at DATETIME",
         "tenant_id INTEGER NOT NULL DEFAULT 1",
+        "uid TEXT(40)",
     ],
     "task": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -127,6 +128,7 @@ EXPECTED_COLUMNS = {
         "app_id VARCHAR(200)",
         "executor_type VARCHAR(200) NOT NULL",
         "executor_assignee VARCHAR(200)",
+        "executor_resource_id INTEGER",
         "executor_candidates TEXT",
         "assign_policy VARCHAR(200) DEFAULT 'direct'",
         "executor_config TEXT",
@@ -153,6 +155,13 @@ EXPECTED_COLUMNS = {
         "doc_ref_id VARCHAR(200)",
         "line_refs TEXT",
         "stage_no INTEGER DEFAULT 1",
+        "task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', "
+        "'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', "
+        "'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', "
+        "'acceptance', 'data_collection', 'service_visit', 'asset_operation'))",
+        "group_id INTEGER",
+        "group_seq INTEGER",
+        "origin_key VARCHAR(120)",
         "created_by VARCHAR(200)",
         "created_at DATETIME",
         "started_at DATETIME",
@@ -161,6 +170,7 @@ EXPECTED_COLUMNS = {
         "meta TEXT",
         "updated_at DATETIME",
         "tenant_id INTEGER NOT NULL DEFAULT 1",
+        "uid TEXT(40)",
     ],
     "task_event": [
         "id VARCHAR(200) PRIMARY KEY",
@@ -218,6 +228,8 @@ EXPECTED_INDEXES = {
         "CREATE INDEX IF NOT EXISTS idx_run_workflow ON workflow_runs(workflow_id)",
         "CREATE INDEX IF NOT EXISTS idx_run_key ON workflow_runs(workflow_key)",
         "CREATE INDEX IF NOT EXISTS idx_workflow_runs_tenant ON workflow_runs(tenant_id)",
+        # uid S1 下发后生成器为单据头补全局唯一身份索引
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_workflow_runs_uid ON workflow_runs(uid)",
     ],
     "task": [
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_code ON tasks(tenant_id, code)",
@@ -228,13 +240,20 @@ EXPECTED_INDEXES = {
         "CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_doc ON tasks(doc_ref)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_approval_ref ON tasks(doc_ref_type, doc_ref_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_tasks_kind_status ON tasks(task_kind, status)",
+        "CREATE INDEX IF NOT EXISTS idx_tasks_group_seq ON tasks(group_id, group_seq)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_origin_key ON tasks(tenant_id, origin_key)",
         "CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks(tenant_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_uid ON tasks(uid)",
     ],
     "task_event": [
         "CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, occurred_at)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_run ON task_events(workflow_run_id)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_type ON task_events(event_type, occurred_at)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_doc ON task_events(doc_ref)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_task_events_confirm ON "
+        "task_events(tenant_id, task_id, event_type, doc_ref) WHERE doc_ref IS NOT "
+        "NULL AND event_type IN ('confirm', 'production_report')",
         "CREATE INDEX IF NOT EXISTS idx_task_events_trace ON task_events(trace_id)",
         "CREATE INDEX IF NOT EXISTS idx_task_events_tenant ON task_events(tenant_id)",
     ],

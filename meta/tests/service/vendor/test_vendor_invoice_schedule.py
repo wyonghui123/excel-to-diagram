@@ -259,7 +259,11 @@ def test_create_hook_fills_supplier_default_only_when_blank(tmp_path, monkeypatc
     ds = make_env(tmp_path)
     seed_vendor_account(ds, default_payment_term_id=PAYMENT_TERM_ID)
     from meta.api import bo_api
+    from meta.api.bo import common as bo_common
+    # _apply_create_defaults 的真源在 meta.api.bo.common，其内部按模块全局
+    # 解析 _get_data_source；只补丁 bo_api 不会生效。
     monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(bo_common, '_get_data_source', lambda: ds)
 
     filled = bo_api._apply_create_defaults(
         'vendor_invoice', {'supplier_account_id': SUPPLIER_ACCOUNT_ID})

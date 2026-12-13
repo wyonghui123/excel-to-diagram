@@ -231,7 +231,9 @@ def test_fresh_creates_tables_indexes_enums_permissions_menus(tmp_path):
 
     assert _scalar(db, 'SELECT COUNT(*) FROM enum_types')[0] == len(ENUM_SEEDS)
     expected_values = sum(len(seed[3]) for seed in ENUM_SEEDS)
-    assert expected_values == 29
+    # [P0-3 2026-11-22] definition_kind 扩 maintenance / standard_operation，
+    # 枚举值种子 29 → 31。
+    assert expected_values == 31
     assert _scalar(db, 'SELECT COUNT(*) FROM enum_values')[0] == expected_values
 
     assert _scalar(db, 'SELECT COUNT(*) FROM permissions')[0] == len(PERMISSIONS)

@@ -147,6 +147,10 @@ def post_balance(conn: sqlite3.Connection, qty: float,
                  transaction_type: str = 'RCV_PO',
                  source_key: Optional[str] = None) -> Dict[str, Any]:
     """用日常入账快速制造余额（默认组织/库位/物料/单位取 INV-1 种子）。"""
+    if batch_id:
+        # 显式给批次时必须把物料标记为批次管理，否则过账把批次归一为 0，
+        # 与随后按 batch_id 断言的余额对不上。
+        inv.mark_batch_tracked(conn, item_id)
     service = inv.posting_service(conn)
     key = source_key or 'test:balance:%d' % next(_balance_seq)
     entry = {

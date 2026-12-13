@@ -96,6 +96,21 @@ fields:
     db_column: category_id
     nullable: true
     description: 品类 id（按品类结算时使用）
+    # D1：引用主数据锚必须显式声明 status 过滤，避免 draft/inactive 品类静默放行
+    value_help:
+      source:
+        type: bo
+        target_bo: item_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
     semantics:
       meaning: 品类
       display:

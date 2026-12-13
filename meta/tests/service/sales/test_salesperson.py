@@ -17,6 +17,7 @@ import sqlite3
 import pytest
 
 from meta.api import bo_api
+from meta.api.bo import common as bo_common
 from meta.services.salesperson_service import SalespersonService
 from meta.tests.factories._salesperson_helpers import (
     SqliteDS,
@@ -53,7 +54,8 @@ def conn():
 
 
 def _install(monkeypatch, ds):
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
+    # T13 拆分后默认值函数落在 meta/api/bo/common.py，patch 实际执行模块
+    monkeypatch.setattr(bo_common, '_get_data_source', lambda: ds)
 
 
 class TestResolve:

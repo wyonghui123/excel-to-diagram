@@ -51,7 +51,9 @@ class FakeDS:
         return True
 
     def execute(self, command, params=None):
-        self.executes.append((command, list(params or [])))
+        # 租户守卫用 PRAGMA table_info 探测列，属基础设施调用，不计入业务写断言
+        if not str(command).lstrip().upper().startswith('PRAGMA'):
+            self.executes.append((command, list(params or [])))
         return types.SimpleNamespace(rowcount=1)
 
 

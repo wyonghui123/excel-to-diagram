@@ -77,7 +77,8 @@ def test_domain_guard_error_defaults():
     assert err.field_name == ''
     assert err.rule == 'GUARD_VIOLATION'
     assert err.status_code == 422
-    assert err.details is None
+    # [P4 信封] BoDomainError 统一把 details 归一为空 dict，避免 None/{} 双形态
+    assert err.details == {}
 
 
 def test_domain_guard_error_explicit_fields():

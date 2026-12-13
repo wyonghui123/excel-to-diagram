@@ -204,6 +204,7 @@ CREATE TABLE purchase_order_lines (
     uom_id INTEGER,
     qty REAL,
     unit_price REAL,
+    net_amount REAL,
     tax_code_id INTEGER,
     tax_rate_percent REAL,
     tax_recoverable INTEGER,
@@ -228,6 +229,7 @@ CREATE TABLE demand_allocations (
     target_line_id INTEGER,
     target_schedule_id INTEGER,
     qty REAL,
+    net_amount REAL,
     status TEXT,
     project_id INTEGER,
     project_task_id INTEGER

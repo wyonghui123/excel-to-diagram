@@ -53,9 +53,14 @@ def inserted_audit_logs():
     测试结束自动清理 (DELETE FROM audit_logs WHERE id IN (...)).
     """
     from meta.core.datasource import get_data_source
-    ds = get_data_source("sqlite", database="meta/architecture.db")
-    if not os.path.exists("meta/architecture.db"):
-        pytest.skip("meta/architecture.db 不存在, 跳过")
+    # test.py 会把应用库重定向到 worker 快照（SQLITE_DB_PATH/ARCH_DB_PATH），
+    # 写死 meta/architecture.db 会插到 app 读不到的库，查询恒为 0 条。
+    db_path = (os.environ.get('SQLITE_DB_PATH')
+               or os.environ.get('ARCH_DB_PATH')
+               or 'meta/architecture.db')
+    ds = get_data_source("sqlite", database=db_path)
+    if not os.path.exists(db_path):
+        pytest.skip("%s 不存在, 跳过" % db_path)
 
     TEST_ROLE_ID = _rand_id()
     OTHER_ROLE_ID = _rand_id()

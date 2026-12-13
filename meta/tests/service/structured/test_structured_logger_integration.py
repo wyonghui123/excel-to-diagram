@@ -135,21 +135,19 @@ def test_audit_log_yaml_ui_config():
     
     columns = schema['ui_view_config']['list']['columns']
     column_fields = [col['field'] for col in columns]
-    
-    assert 'log_category' in column_fields, "缺少 log_category 列"
-    assert 'log_level' in column_fields, "缺少 log_level 列"
-    
-    for col in columns:
-        if col['field'] == 'log_category':
-            assert col.get('filterable') == True, "log_category 应该可过滤"
-            assert col.get('sortable') == True, "log_category 应该可排序"
-            assert 'filter_options' in col, "log_category 应该有 filter_options"
-        if col['field'] == 'log_level':
-            assert col.get('filterable') == True, "log_level 应该可过滤"
-            assert col.get('sortable') == True, "log_level 应该可排序"
-            assert 'filter_options' in col, "log_level 应该有 filter_options"
-    
-    print("[PASS] audit_log.yaml UI 配置正确，过滤和排序在列配置中定义")
+
+    # [M1 2026-11-16] /api/v1/audit/logs 不返回 log_category / log_level，
+    # 列表列恒为空，已从列表列移除；详情页仍展示这两列。
+    assert 'log_category' not in column_fields
+    assert 'log_level' not in column_fields
+    detail_fields = [
+        f for tab in schema['ui_view_config']['detail']['tabs']
+        for f in tab.get('fields', [])
+    ]
+    assert 'log_category' in detail_fields
+    assert 'log_level' in detail_fields
+
+    print("[PASS] audit_log.yaml UI 配置正确，死列已移出列表、详情保留")
 
 
 def test_metadata_driven_filtering():

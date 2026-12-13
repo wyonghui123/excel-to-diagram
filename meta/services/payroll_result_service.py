@@ -28,6 +28,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import now_str
+from meta.core.tolerance import KIND_AMOUNT, epsilon
+
 _ENTITY = 'payroll_result_batch'
 _TABLE = 'payroll_result_batches'
 _LINE_TABLE = 'payroll_result_lines'
@@ -44,8 +47,8 @@ STATUS_REVOKED = 'REVOKED'
 #: 可被重导覆盖的批次状态（PUBLISHED 冻结、REVOKED 需新批次号）
 _REPLACEABLE_STATUSES = (STATUS_IMPORTED, STATUS_RECONCILED)
 
-#: 汇总与明细聚合的容差（元，规格 §3.6）
-TOTAL_TOLERANCE = 0.01
+#: 汇总与明细聚合的容差（元，规格 §3.6）；单一真源派生，禁止内联字面量
+TOTAL_TOLERANCE = float(epsilon(KIND_AMOUNT, 2, half=False))
 
 CODE_INVALID_PAYLOAD = 'PAYROLL_RESULT_INVALID_PAYLOAD'
 CODE_INVALID_LINE = 'PAYROLL_RESULT_INVALID_LINE'
@@ -91,7 +94,7 @@ UNITS = frozenset({'MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE'})
 # 基础工具
 # ----------------------------------------------------------------------
 def _now_text() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _rows(conn, sql: str, params: Any) -> List[Dict[str, Any]]:

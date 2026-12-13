@@ -23,6 +23,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.core.coercion import now_str
 from meta.services.payroll_item_service import (
     PAY_FREQUENCY_FALLBACK,
     declared_default,
@@ -62,7 +63,7 @@ def _as_iso(value: Any) -> Optional[str]:
 
 
 def _now_text() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()
 
 
 def _rows(conn, sql: str, params: Any) -> List[Dict[str, Any]]:

@@ -72,9 +72,15 @@ def build_work_execution_db(planned=10.0, with_reservation=False):
         "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
     conn.execute('UPDATE locations SET org_id = ? WHERE org_id IS NULL',
                  [ORG_ID])
+    # stock_status / 段维度必须显式给值：on_hand 按 stock_status 与段列等值过滤
+    # （默认 owned + 0 哨兵），NULL 会命中 0 库存 → 出账被
+    # 负库存守卫（INV_NEGATIVE_STOCK）拒绝。
     conn.execute(
         'INSERT INTO inventory_balances (org_id, location_id, item_id, '
-        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, 1000)',
+        'batch_id, qty_on_hand, stock_status, stock_segment_type, '
+        'project_id, project_task_id, sales_order_line_id, owner_party_id, '
+        "custodian_party_id) VALUES (?, ?, ?, ?, 1000, 'unrestricted', "
+        "'owned', 0, 0, 0, 0, 0)",
         [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID])
     conn.execute(
         'INSERT INTO task_kind_profiles (kind, label, category, '
@@ -1232,6 +1238,9 @@ def build_putaway_db(planned=10.0):
     create_tables(conn, list(TABLES) + [
         'location_classes', 'rule_traces', 'handling_units'])
     seed(conn)
+    # 批次管理：过账按 material 的 batch_tracked 决定是否保留 batch_id，
+    # 未标记时批次被归一为 0，与下面按 BATCH_ID 播种的余额对不上。
+    mark_batch_tracked(conn, ITEM_ID)
     _ensure_location_class_column(conn)
     _ensure_item_volume_column(conn)
     conn.execute(
@@ -1239,7 +1248,10 @@ def build_putaway_db(planned=10.0):
         "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
     conn.execute(
         'INSERT INTO inventory_balances (org_id, location_id, item_id, '
-        'batch_id, qty_on_hand) VALUES (?, ?, ?, ?, 1000)',
+        'batch_id, qty_on_hand, stock_status, stock_segment_type, '
+        'project_id, project_task_id, sales_order_line_id, owner_party_id, '
+        "custodian_party_id) VALUES (?, ?, ?, ?, 1000, 'unrestricted', "
+        "'owned', 0, 0, 0, 0, 0)",
         [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID])
     add_location_class(conn, PUTAWAY_CLASS_ID)
     conn.execute('UPDATE locations SET location_class_id = ? WHERE id = ?',

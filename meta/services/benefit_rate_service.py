@@ -21,12 +21,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import (Decimal, InvalidOperation,
+from decimal import (Decimal,
                      ROUND_CEILING as _DEC_CEILING,
                      ROUND_FLOOR as _DEC_FLOOR,
                      ROUND_HALF_UP as _DEC_HALF_UP)
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from meta.core.guard_support import as_decimal_or_raise
 from meta.services import benefit_plan_service as plan_service
 
 CODE_RATE_NOT_FOUND = 'BENEFIT_RATE_NOT_FOUND'
@@ -72,12 +73,12 @@ ACTIVE = 'ACTIVE'
 # 基础工具
 # ----------------------------------------------------------------------
 def _decimal(value: Any, label: str = '数值') -> Optional[Decimal]:
+    """数值归一；空值返回 None，非法值抛 BENEFIT_STATE_INVALID。"""
     if value in (None, ''):
         return None
-    try:
-        return Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        raise ValueError('%s: %s 不是合法数值（%s）' % (CODE_INVALID, label, value))
+    return as_decimal_or_raise(
+        value,
+        message='%s: %s 不是合法数值（%s）' % (CODE_INVALID, label, value))
 
 
 def _as_date(value: Any) -> Optional[date]:

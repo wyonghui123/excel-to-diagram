@@ -55,8 +55,9 @@ class ProcessInstructionError(BoDomainError):
     """过程指令业务校验错误（拦截器转为 ValidationFailedError）。"""
 
     def __init__(self, message: str, field_name: Optional[str] = None,
-                 rule: str = ''):
-        super().__init__(message, rule=rule, field_name=field_name)
+                 rule: str = '', code: str = '', details: Any = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _text(value: Any) -> str:

@@ -168,10 +168,26 @@ def _do_enums(conn):
             print('[v440]   + %s.%s' % (type_id, code))
 
 
+def _boolean_column_names(conn):
+    """v438 冷建库仍是旧列名（v444 才改名），YAML 直建库已是 is_ 前缀。
+
+    两种库都可能在迁移链上出现，按实际列名选择，避免冷构建 INSERT
+    报 "no column named is_allow_release" 导致整笔事务回滚。
+    """
+    cols = {row[1] for row in conn.execute('PRAGMA table_info("contract_types")')}
+    if 'is_allow_release' in cols:
+        return ('is_allow_release', 'is_signature_required', 'is_auto_renew',
+                'is_obligation_enabled')
+    return ('allow_release', 'requires_signature', 'auto_renew',
+            'obligation_enabled')
+
+
 def _do_contract_types(conn):
     if not _table_exists(conn, 'contract_types'):
         print('[v440] SKIP: contract_types 不存在')
         return
+    allow_col, signature_col, renew_col, obligation_col = \
+        _boolean_column_names(conn)
     for (code, name, category, allow_release, requires_signature,
          obligation_enabled) in CONTRACT_TYPE_SEEDS:
         if conn.execute(
@@ -181,12 +197,13 @@ def _do_contract_types(conn):
             continue
         conn.execute(
             "INSERT INTO contract_types ("
-            "code, name, category, is_allow_release, is_signature_required, "
+            "code, name, category, {0}, {1}, "
             "default_template_id, approval_route_id, required_clause_codes, "
-            "renewal_remind_days, is_auto_renew, renewal_term_months, "
-            "is_obligation_enabled, retention_years, status, tenant_id, created_at"
+            "renewal_remind_days, {2}, renewal_term_months, "
+            "{3}, retention_years, status, tenant_id, created_at"
             ") VALUES (?, ?, ?, ?, ?, NULL, NULL, '[]', 60, 0, 12, ?, 10, "
-            "'active', 1, datetime('now'))",
+            "'active', 1, datetime('now'))".format(
+                allow_col, signature_col, renew_col, obligation_col),
             (code, name, category, allow_release, requires_signature,
              obligation_enabled))
         print('[v440] NEW: 合同类型 %s (%s)' % (code, name))

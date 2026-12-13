@@ -600,8 +600,9 @@ def test_org_scope_candidates_are_derived():
     required = required_org_scope_bos(registry_obj)
     assert required
     assert required.issubset(candidates)
-    assert len(required) == 111
-    # 111 项已声明对象全部来自推导，不存在 Python 常量清单
+    assert len(required) == 129
+    # 129 项已声明对象全部来自推导，不存在 Python 常量清单
+    # [HCM B2 2026-12-13] 招聘域 7 个 BO 等新增对象使推导集合 111 → 129
     import meta.core.org_scope_validator as validator_module
     assert not hasattr(validator_module, 'REQUIRED_ORG_SCOPE_BOS')
 

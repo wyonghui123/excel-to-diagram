@@ -801,14 +801,22 @@ def test_po_update_keeps_snapshot_when_org_unchanged():
     assert 'purchase_legal_entity_id' not in data
 
 
-def test_receipt_rejects_org_mismatching_po_legal_entity():
+def test_receipt_rejects_org_mismatching_po_legal_entity(monkeypatch):
+    """[INV-IT-2] 收货法人取收货组织上溯、PO 法人取 PO.org_id 上溯；
+    快照 purchase_legal_entity_id 不再作为事实（组织树不可用时回退 id）。
+    种子组织树里 2 挂在法人 1 下，两侧上溯都得到 1；这里模拟组织树不可用
+    （上溯返回 None），验证回退各自 id 后仍能拦截。"""
     conn = _po_db()
-    _add_po(conn, org_id=1, purchase_legal_entity_id=10)
+    _add_po(conn, org_id=2, purchase_legal_entity_id=2)
+    svc = receipt_guard_svc(conn)
+    # 法人上溯在 ReceiptService（守卫委托 prepare_header），替身实例上打桩
+    monkeypatch.setattr(svc.service, '_legal_entity_of', lambda org_id: None)
 
     with pytest.raises(ReceiptError) as exc:
-        receipt_guard_svc(conn).prepare_create({
+        svc.prepare_create({
             'source_doc_type': 'purchase_order',
             'source_doc_id': 1,
+            'org_id': 1,
             'document_type_id': 1,
             'receipt_date': '2026-11-02',
         })

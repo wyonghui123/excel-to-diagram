@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from meta.core.coercion import as_decimal
 from meta.services import benefit_plan_service as plan_service
 
 CODE_PROFILE_NOT_FOUND = 'BENEFIT_ELIGIBILITY_PROFILE_NOT_FOUND'
@@ -80,12 +81,8 @@ def _as_date(value: Any) -> Optional[date]:
 
 
 def _to_number(value: Any) -> Optional[Decimal]:
-    if value in (None, ''):
-        return None
-    try:
-        return Decimal(str(value).strip())
-    except Exception:
-        return None
+    """条件行取值 → Decimal；空值 / 非法值返回 None（本函数不报错）。"""
+    return as_decimal(value.strip() if isinstance(value, str) else value)
 
 
 def _years_between(start: Optional[date], end: date) -> Optional[Decimal]:

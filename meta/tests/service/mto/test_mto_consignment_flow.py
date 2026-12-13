@@ -35,6 +35,9 @@ TASK_ID = 201
 
 def _env():
     conn = seed(build_db())
+    # FR-05 起过账强制「批次物料挂批、非批次物料 batch_id=0」；
+    # 本文件按批次过账/查询，夹具需把物料声明为批次管理。
+    conn.execute('UPDATE items SET batch_tracked = 1 WHERE id = ?', [ITEM_ID])
     conn.execute('CREATE TABLE sales_orders '
                  '(id INTEGER PRIMARY KEY, status TEXT, org_id INTEGER)')
     conn.execute('CREATE TABLE sales_order_lines '

@@ -33,6 +33,9 @@ TASK_ID = 201
 
 def _conn(with_balance=10):
     conn = seed(build_db())
+    # FR-05 起过账强制「批次物料挂批、非批次物料 batch_id=0」；
+    # 本文件全部按批次预留，夹具需把物料声明为批次管理。
+    conn.execute('UPDATE items SET batch_tracked = 1 WHERE id = ?', [ITEM_ID])
     if with_balance:
         posting = InventoryPostingService(MemDS(conn))
         posting.post([{

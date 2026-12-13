@@ -104,8 +104,9 @@ class TestWorkOrderProjectMount:
             for f in column['fields']
         ]
         assert 'project_id' in form_fields
+        # activity_timeline 等非字段分区只有 props、没有 fields，收集时跳过
         detail_fields = [
-            f for facet in ui['detail']['facets']
+            f for facet in ui['detail']['facets'] if 'fields' in facet
             for f in facet['fields']
         ]
         assert 'project_id' in detail_fields
@@ -298,13 +299,15 @@ class TestShipmentProjectAnchor:
     """G6：交货单按 project_id 归集（项目 360 发货段的数据前提）。"""
 
     def test_project_id_declared_nullable_without_fk(self):
-        field = _field(_load_raw('shipment'), 'project_id')
+        """[31377f3b] shipment 改为 deliveries 只读视图：项目锚点经视图透传，视图不承载索引。"""
+        raw = _load_raw('shipment')
+        field = _field(raw, 'project_id')
         assert field is not None
         assert field['nullable'] is True
         assert field['semantics']['display']['target_type'] == 'project'
-        indexes = {i['name'] for i in _load_raw('shipment')['indexes']}
-        assert v177.PROJECT_INDEX in indexes
-        relations = {r['id'] for r in _load_raw('shipment')['relations']}
+        assert raw['object_type'] == 'view'
+        assert 'project_id' in raw['view_definition']
+        relations = {r['id'] for r in raw['relations']}
         assert 'shipment_to_project' not in relations
 
     def test_migration_adds_column_and_index(self, tmp_path):
@@ -433,8 +436,9 @@ class TestFulfillmentOrderProjectAnchor:
             for f in column['fields']
         ]
         assert 'project_id' in form_fields
+        # activity_timeline 等非字段分区只有 props、没有 fields，收集时跳过
         detail_fields = [
-            f for facet in ui['detail']['facets']
+            f for facet in ui['detail']['facets'] if 'fields' in facet
             for f in facet['fields']
         ]
         assert 'project_id' in detail_fields

@@ -76,7 +76,9 @@ def test_request_status_badges_cover_all_states(api_client):
         col for col in data['list']['columns'] if col['field'] == 'status')
     labels = {opt['label'] for opt in status_col['enum_values']}
     assert len(labels) == len(status_col['enum_values'])
-    assert status_col['filterable'] is True
+    # [9f9a3ae0] 列表接口不支持表头筛选，signature_request 10 列统一 filterable=false，
+    # 筛选入口在页面顶部筛选卡；此处只守「不得出现伪筛选」，徽标覆盖见下一条。
+    assert status_col['filterable'] is False
     assert set(status_col['badge_colors']) == {
         str(opt['value']) for opt in status_col['enum_values']}
 

@@ -134,9 +134,25 @@ def metas(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def service(metas, tmp_path):
+def service(metas, tmp_path, monkeypatch):
+    from meta.core import uid as uid_module
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.table_name_validator import invalidate_cache
+
+    # 假表 tft_* 不进生产 uid 注册表；进程内补类型码 TFT（new_uid 会校验 values 集）。
+    _real_load_registry = uid_module._load_registry
+
+    class _TestRegistry(dict):
+        def get(self, key, default=None):
+            return dict.get(self, key) or (
+                'TFT' if str(key).startswith('tft_') else default)
+
+    def _registry_with_test_tables():
+        reg = _TestRegistry(_real_load_registry())
+        reg['tft_invoices'] = 'TFT'
+        return reg
+
+    monkeypatch.setattr(uid_module, '_load_registry', _registry_with_test_tables)
 
     app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
     platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))

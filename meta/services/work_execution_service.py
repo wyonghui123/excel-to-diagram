@@ -2942,11 +2942,12 @@ class WorkExecutionService:
             'resolved_at': current.get('resolved_at') or now,
         }
         if str(current.get('status') or '') == 'open':
+            # task_exceptions 无 updated_at 列（见 generated_schema.sql），
+            # 迁移只落状态与处置字段。
             apply_state(self.ds, 'task_exception', 'task_exceptions',
                         'task_exception_escalate', exception_id,
-                        extra_fields=fields)
+                        extra_fields=fields, updated_at_column=None)
         else:
-            fields['updated_at'] = now
             repo.update_allowed(exception_id, fields)
         return target
 

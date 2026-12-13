@@ -182,6 +182,14 @@ class FakeDS:
     def __init__(self):
         self.queries = []
 
+    def execute(self, sql, params=None):
+        # tenant_sql_guard.has_tenant_column 用 PRAGMA 探针；桩库声明带 tenant_id。
+        class _Cursor:
+            def fetchall(self):
+                return [(0, 'id', 'INTEGER', 0, None, 0),
+                        (1, 'tenant_id', 'INTEGER', 0, None, 0)]
+        return _Cursor()
+
     def query(self, sql, params=None):
         self.queries.append((sql, list(params or [])))
         text = ' '.join(sql.lower().split())
@@ -318,6 +326,10 @@ class SqliteDS:
         cursor = self._connection.execute(sql, list(params or []))
         columns = [desc[0] for desc in cursor.description]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+    def execute(self, sql, params=None):
+        # 租户列探针（has_tenant_column）走 execute + fetchall，直接透传连接。
+        return self._connection.execute(sql, list(params or []))
 
 
 def load_fixture():

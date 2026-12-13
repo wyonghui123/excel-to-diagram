@@ -329,7 +329,10 @@ ENUM_SEEDS = (
     ('definition_kind', '作业定义类型', '作业定义的场景类型',
      (('routing', '工艺路线', 'Routing'),
       ('recipe', '配方', 'Recipe'),
-      ('service_template', '服务模板', 'Service Template'))),
+      ('service_template', '服务模板', 'Service Template'),
+      # [P0-3 2026-11-22] MES P1 扩值：资产保养清单 / 标准工序
+      ('maintenance', '保养清单', 'Maintenance'),
+      ('standard_operation', '标准工序', 'Standard Operation'))),
     ('work_definition_status', '作业定义状态', '作业定义与其工序的状态取值',
      (('draft', '草稿', 'Draft'),
       ('active', '生效', 'Active'),

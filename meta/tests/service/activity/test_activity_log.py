@@ -11,6 +11,7 @@ import pytest
 from flask import Flask, g
 
 from meta.api import bo_api
+from meta.api.bo import activity as bo_activity
 from meta.core import activity_log as core
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.tenant_context import tenant_scope
@@ -192,8 +193,9 @@ def api_app(monkeypatch, ds):
     app = Flask(__name__)
     app.config['TESTING'] = True
     app.register_blueprint(bo_api.bo_bp)
-    monkeypatch.setattr(bo_api, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(bo_api, '_activity_object_denied', lambda *args: False)
+    # T13 拆分后留言 / 删除视图落在 meta/api/bo/activity.py，patch 实际执行模块
+    monkeypatch.setattr(bo_activity, '_get_data_source', lambda: ds)
+    monkeypatch.setattr(bo_activity, '_activity_object_denied', lambda *args: False)
     return app
 
 
@@ -208,7 +210,7 @@ def _invoke(app, view, args, path, method='GET', json=None, user=None):
 
 def test_api_note_customer_visibility_400(api_app):
     body, status = _invoke(
-        api_app, bo_api.create_object_note, ('sales_order', 9),
+        api_app, bo_activity.create_object_note, ('sales_order', 9),
         '/api/v2/bo/sales_order/9/notes', method='POST',
         json={'body': 'x', 'visibility': 'customer'})
     assert status == 400
@@ -217,7 +219,7 @@ def test_api_note_customer_visibility_400(api_app):
 
 def test_api_note_author_from_login(api_app):
     body, status = _invoke(
-        api_app, bo_api.create_object_note, ('sales_order', 9),
+        api_app, bo_activity.create_object_note, ('sales_order', 9),
         '/api/v2/bo/sales_order/9/notes', method='POST',
         json={'body': '登录用户留言'}, user={'user_id': 'u7'})
     assert status == 200
@@ -229,14 +231,14 @@ def test_api_delete_only_author_or_admin(api_app, ds):
     entry = _add_note(ds, author='u1')
 
     body, status = _invoke(
-        api_app, bo_api.delete_activity_log_entry, (entry['id'],),
+        api_app, bo_activity.delete_activity_log_entry, (entry['id'],),
         '/api/v2/bo/activity-log/%d' % entry['id'], method='DELETE',
         user={'user_id': 'u2', 'permissions': []})
     assert status == 403
     assert body['success'] is False
 
     body, status = _invoke(
-        api_app, bo_api.delete_activity_log_entry, (entry['id'],),
+        api_app, bo_activity.delete_activity_log_entry, (entry['id'],),
         '/api/v2/bo/activity-log/%d' % entry['id'], method='DELETE',
         user={'user_id': 'admin', 'permissions': ['*']})
     assert status == 200
