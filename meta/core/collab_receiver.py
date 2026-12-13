@@ -31,7 +31,11 @@ from meta.core.collaboration_port import (
 )
 from meta.core.tenant_context import tenant_scope
 from meta.core.uid import UidError, parse_uid, type_code_for_table
-from meta.services.manage_service import CreateRequest, ManageService, UpdateRequest
+from meta.core.manage_contract import (
+    CreateRequest,
+    UpdateRequest,
+    get_manage_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +128,7 @@ class ServiceInboundReceiver:
 
     def __init__(self, data_source) -> None:
         self._ds = data_source
-        self._service = ManageService(data_source)
+        self._service = get_manage_service(data_source)
 
     # ------------------------------------------------------------------
     # ExchangeReceiver

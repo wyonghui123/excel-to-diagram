@@ -11,7 +11,7 @@ from meta.core.action_constants import CRUD_CREATE, CRUD_UPDATE, CRUD_DELETE
 from meta.core.table_name_validator import validate_table_name
 from meta.core.association_engine import AssociationEngine
 from meta.core.deep_insert_engine import DeepInsertEngine
-from meta.services.display_name_service import DisplayNameService
+from meta.core.display_name_service import DisplayNameService
 from meta.core.ui_config.config_builder import UIConfigBuilder
 from meta.core.ui_config.value_help_formatter import value_help_to_dict as _value_help_to_dict_impl
 

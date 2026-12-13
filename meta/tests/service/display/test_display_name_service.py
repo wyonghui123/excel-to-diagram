@@ -15,7 +15,7 @@ Phase 13 DisplayNameService 单元测试
 """
 
 import pytest
-from meta.services.display_name_service import DisplayNameService, DisplayNameContext
+from meta.core.display_name_service import DisplayNameService, DisplayNameContext
 from meta.core.models import registry, MetaObject, MetaField, MetaRelation, ObjectType, FieldType
 
 

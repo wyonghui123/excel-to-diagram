@@ -63,6 +63,21 @@ def register_pdp_ports() -> None:
     from meta.services import pdp_ports_impl  # noqa: F401  模块导入即完成登记
 
 
+def register_manage_ports() -> None:
+    """L0 → 写入口端口（P8-B5b-4）：协同接收端只经端口延迟解析 ManageService。
+
+    工厂内部延迟解析类，保留既有用例对
+    `meta.services.manage_service.ManageService` 的 monkeypatch 语义。
+    """
+    from meta.core.manage_contract import MANAGE_SERVICE_HOOK
+
+    def build_manage_service(data_source):
+        from meta.services.manage_service import ManageService
+        return ManageService(data_source)
+
+    register_hook(MANAGE_SERVICE_HOOK, build_manage_service, replace=True)
+
+
 def register_event_subscriptions() -> None:
     """L3 事件处理器订阅（P3）：由组合根注册，L3 不 import L4 注册表。"""
     from meta.services import asset_card_handlers
@@ -381,4 +396,5 @@ register_work_asset_ports()
 register_event_subscriptions()
 register_orchestration_ports()
 register_pdp_ports()
+register_manage_ports()
 register_extension_ports()

@@ -155,6 +155,16 @@ def atomic(data_source): ...
 - 棘轮收缩：`core_services_import_lines` 79 → **71**（-8 行，实测计数复核 = 71）；权限维度类反向依赖（`dimension` / `permission_resolver` / `permission_service` / `data_permission_*`）在 `meta/core` 内已为 **0**。
 - 验证：`compileall meta/core meta/services` 通过；关联/所有者自动授权/拦截器单测/数据权限服务与过滤/写范围五组 **P=243 / F=0 / S=7**；分层 + 钩子 + 装配 **P=60 / F=2**（同样只余上述 3 条既知 L3↔L4 红）。
 
+**B5b-4a 实施记录（2026-12-13）**
+
+- 实测 B5b-4 为 **23 行**（非估 11 行），其中查询内核（`persistence_interceptor` / `computed_field_query` / `migration/*` / `unified_query_facade` / `query_interceptor` 等）占 15+ 行且语义耦合深，故拆 **4a 安全子集（2 行）** / **4b 查询内核**。
+- `display_name_service` **不走端口**：`DisplayNameService` 只依赖 `meta.core.models`，而 `bo_framework` 在模块级构造单例（`bo_framework = BOFramework()`），若用 hook 则「`wiring` 必须先于 `bo_framework` 被导入」会成为隐式启动约束（脚本 / CLI 入口首当其冲）。按「平台原语下沉」直接迁入 `meta/core/display_name_service.py`（类体逐字未改），4 处 import（`bo_framework` / `audit_api` 延迟 import / 2 个测试文件）改 core 路径；`layers` 的 `^display_name_service$` 与 `domains.prefix_registry.display_name` 同步移除，`silent_except_baseline` 路径同步更新。
+- `manage_service`（DTO 与类同源，无法整组端口化）拆两步：`CreateRequest` / `UpdateRequest`（值对象，仅依赖标准库）下沉 `meta/core/manage_contract.py`，`meta/services/manage_service.py` 从 core 导入同名类 —— 既有 `from meta.services.manage_service import CreateRequest` 全部保持可用；`ManageService` 本体走端口 `manage.service`（`meta/core/manage_contract.get_manage_service(ds)`），工厂在 `wiring.register_manage_ports()` 内**延迟解析类**（保留既有 monkeypatch 语义），`collab_receiver.__init__` 改端口取用。
+- 取用时机核对：`ServiceInboundReceiver` 在请求期/装配期构造（`server.create_app` 与测试 fixture），其时 `wiring` 已导入，不触发 import 期顺序问题；`display_name` 因模块级单例才必须下沉，两者处置不同。
+- 棘轮收缩：`core_services_import_lines` 71 → **69**（-2 行，实测复核 = 69）。
+- 验证：`compileall meta/core meta/services` 通过；显示名（framework 集成 + 服务单测）、协同接收 / 挂起、audit 标签、分层 **P=162 / F=5 / S=2**；5 红均为既有背景（3 条 L3↔L4 边来自 fulfillment 提交；3 条 `view_meta` 未归层 / 未归类 / 无域归属来自已提交 `8a62ea6a feat(hcm)` 新增的 `meta/services/view_meta.py`）。`scripts/lint_silent_except.py` 无 `display_name` 相关新增（全局 new=130 为他人提交漂移）。
+- 剩余（B5b-4b，单独评估，语义耦合过深则登记保留及原因）：`persistence_interceptor`(3) / `computed_field_query`(4) / `migration/data_adapter`(5，仅请求 DTO 可复用本片产物) / `migration/profile`(1) / `unified_query_facade`(2) / `query_interceptor`(2) / `hierarchy_validation`(2) 等查询内核。
+
 ## 6. 验收
 
 | 项 | 命令 / 断言 |

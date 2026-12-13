@@ -276,6 +276,6 @@ class TestDisplayNameServiceInBOFramework:
     
     def test_display_name_service_is_correct_type(self, bo_framework):
         """TC-BF-DNS-002: DisplayNameService类型正确"""
-        from meta.services.display_name_service import DisplayNameService
+        from meta.core.display_name_service import DisplayNameService
         
         assert isinstance(bo_framework._display_name_service, DisplayNameService)

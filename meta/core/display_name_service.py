@@ -2,6 +2,11 @@
 """
 DisplayNameService - 统一显示名称服务
 
+[P8-B5b-4 2026-12-13] 由 `meta/services/display_name_service.py` 迁入 core：
+本类只依赖 `meta.core.models`（MetaRegistry / MetaObject），属平台原语；
+`bo_framework` 在模块级构造单例时需要它，若留在 services 会造成 core→services
+反向依赖（且导入顺序敏感）。对外行为逐位不变。
+
 设计原则：
   - 单一事实：fields[].name 是所有场景的默认显示名称
   - 视图覆盖：ui_view_config 中的 title 仅在不同于 field.name 时使用

@@ -225,7 +225,7 @@ meta/services/deletion_service.py|_get_foreign_key_column|Exception||1
 meta/services/deletion_service.py|get_deletion_policy|Exception||1
 meta/services/deletion_service.py|get_table_name|Exception||1
 meta/services/dimension_scope_engine.py|_get_all_resource_types|Exception||1
-meta/services/display_name_service.py|get_association_display|(KeyError, ValueError, IndexError)||1
+meta/core/display_name_service.py|get_association_display|(KeyError, ValueError, IndexError)||1
 meta/services/document_approval_decision.py|_set_user_context|Exception||1
 meta/services/draft_batch_save.py|_pre_validate_fk_scope|Exception||1
 meta/services/draft_batch_save.py|batch_save_handler|Exception||1

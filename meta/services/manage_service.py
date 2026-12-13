@@ -13,21 +13,8 @@ from meta.core.hook_registry import get_hook
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class CreateRequest:
-    object_type: str
-    data: Dict[str, Any]
-    skip_validation: bool = False
-    skip_audit: bool = False
-
-
-@dataclass
-class UpdateRequest:
-    object_type: str
-    id: Any
-    data: Dict[str, Any]
-    skip_validation: bool = False
-    skip_audit: bool = False
+# [P8-B5b-4 2026-12-13] 请求 DTO 下沉 core（值对象契约），此处再导出保持既有 import 点不变。
+from meta.core.manage_contract import CreateRequest, UpdateRequest
 
 
 @dataclass

@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 71,
+  "core_services_import_lines": 69,
   "present_blacklisted_modules": [],
   "blacklisted_modules": [
     "receipt_service",
@@ -1197,12 +1197,6 @@
         "owner": "platform",
         "since": "2026-12-13"
       },
-      "display_name": {
-        "domain": "P06",
-        "layer": "L0",
-        "owner": "platform",
-        "since": "2026-12-05"
-      },
       "doc_flow": {
         "domain": "X1",
         "layer": "L0",
@@ -2205,7 +2199,6 @@
           "^dimension_scope_engine$",
           "^pdp_ports_impl$",
           "^dim_scope_relationship_includer$",
-          "^display_name_service$",
           "^doc_flow_",
           "^document_extraction",
           "^document_invariants$",

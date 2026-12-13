@@ -1397,7 +1397,7 @@ def _get_display_name_service():
     if _display_name_service is not None:
         return _display_name_service
     try:
-        from meta.services.display_name_service import DisplayNameService
+        from meta.core.display_name_service import DisplayNameService
         from meta.core.yaml_loader import registry as _yaml_registry
         _display_name_service = DisplayNameService(_yaml_registry)
     except Exception as _e:
