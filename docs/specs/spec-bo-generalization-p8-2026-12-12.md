@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）；§9.8 为三轮领域层审视登记，P12-1（`core/sql_paging` + 2 样板）/ P12-2（三条口径棘轮）已执行，P12-3 只读核验后判定不做
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -535,3 +535,42 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 - 基础设施表自持 19（`permission_cache` 4、`token_blacklist_service` / `subflow_template_store` / `document_extraction/queue` 各 3、`import_staging_service` / `audit_hash_chain` 各 2、`rf_telemetry_service` / `message_recorder` 各 1）与单行短事务 11（`confirmation_token_service` 4、`approval_policy_admin` / `case_remediation_task` / `delivery_discrepancy_confirm` / `document_extraction/compliance` / `pii_export` / `pii_reveal` / `benefit_actions` 各 1）均属自持写路径，保留。
 - **多步写中途提交候选 22 处**（唯一「应入 UoW」面）：`case_service.py` 18（`open_case` / `add_line` / `add_link` / `remove_link` / `change_stage` / `propose_action` / `decide_action` / `execute_action` ×3 / `complete_action` / `cancel_action` / `resolve_case` / `verify_effectiveness` / `close_case` / `reopen_case` / `cancel_case`）、`attachment_service.py` 2（`upload_and_link` / `create_link`）、`item_structure_baseline_service.py` 2（`create_or_update` / `refresh`）。
 - 结论：**不做通用事务内核下沉**。`case_service` 是域内状态机写路径，合并为单事务会改变「部分成功」的可观测语义，需独立 spec；`attachment` / `baseline` 各 2 处，净收益 ≤2 行/处，触反向判据，暂不动。
+
+## 9.8 三轮领域层审视（P12 登记，2026-12-13）
+
+第三轮把「还能再下沉什么」按同一判据重扫。结论先行：**逐位等价的新增下沉面已枯竭**；重复量大头的真实性质是「同名不同义」，批量合并会改行为，故方向转为「一个窄内核 + 三条口径棘轮」。
+
+### 9.8.1 候选实测与等价性判定
+
+| 候选 | 实测 | 内核现状 | 判定 |
+|---|---|---|---|
+| 手拼 `IN (?, ...)` | 170 处 / 77 文件 | `sql_predicates.in_clause`（P11-2） | 空集语义改变 → 只按改动顺手替换（9.7 记录） |
+| `round(` / `ROUND_HALF_UP` 金额舍入 | `round(` 49 文件、`ROUND_HALF_UP` 11 文件 | `amount_kernel` + `rounding`（采纳 2 文件） | **不同义**：多数为数量/展示舍入，非金额 → 不做 |
+| 本地 `_as_bool` / `_truthy` | 15 文件 | `coercion.as_bool`（`1/true/yes/y`） | **不同义**：3 档 token 集（含 `on` / `enabled` / 反向黑名单） |
+| 本地 `_to_int` / `_num` / `_dec` | 34 处 / 30 文件 | `coercion.as_int / as_decimal` | **不同义**：本地失败回落 `0`，内核回落 `None`（即已判不做的「标量默认 0」） |
+| 本地 `_now` 家族 | 17 文件（其中 `datetime.now().isoformat()` 33 文件） | `coercion.now_str / now_iso`（秒级，已采纳 60 文件） | **不同义**：内核 `timespec='seconds'`，本地带微秒 |
+| 本地 `_loads` 家族 | 15 处 / 14 文件 | `coercion.as_json(text, default)` | **半同义**：回落值 4 派（`None` / `{}` / `[]` / raise） |
+| `SELECT COUNT(*)` + `LIMIT ? OFFSET ?` | 15 处 / 12 文件 | 无（`query_builder.paginate` 只服务元数据 QB） | **同构** → P12-1 |
+| 本地 `_get_ds()` | 13 处 / 13 文件（12 非在途） | `data_source_access.get_data_source()` | 体逐字同形，但内核版**带缓存 + 优先 `bo_framework._data_source`** → 连接语义不同，不委托 |
+| `INSERT INTO audit_logs` | 4 处 / 3 文件 | `audit_service.write_business_audit` | 本地写 `reason_code/field_name/old_value/new_value/...` 扩展列，内核签名仅 6 参 → 不采纳 |
+| `updated_at = ?` 赋值 | 182 处 / 66 文件 | `coercion.now_str` | 1 行/处且嵌在多列 SET 中间 → 触反向判据 |
+| 懒建表 DDL / 软删除 / UNIQUE 冲突 / 缓存 bump / 状态机适配器 / `_rows` / `LIKE` | 8/8、8/2、4/3、5/4、15/15、22/22、39/27 | 部分有内核 | ≤2 行/处、<3 文件同形或已是内核包装 → 不做 |
+
+反向依赖复核：`meta/core` → `meta/services` = **54 行 / 30 文件**（B5b 基线 67，-19%），剩余集中 `structured_logger` 5、`view_config_service` 4、`computation_service` 4 等日志/查询/装配类，属端口未下沉的合法残留。
+
+### 9.8.2 P12 批次
+
+| 批次 | 做什么 | 出口条件 |
+|---|---|---|
+| **P12-1** | 新增 `core/sql_paging.py`（`first_value` / `count_value` / `page_query`），先采纳 2 个样板站点 | 15/12 中的 2 处模板归零；其余按改动顺手推进 |
+| **P12-2** | 三条口径棘轮（本地布尔助手 15 / 微秒 ISO 33 / 本地 JSON 助手 14），只降不升 | 新增第 4 种 token 集、新增微秒时间戳、新增本地 `_loads` 即红 |
+| **P12-3** | 只读核验 `_get_ds` 委托、审计写入采纳 | 已核：两者均不等价 → 不做，不立批次 |
+
+### 9.8.3 实施记录（2026-12-13）
+
+- **P12-1**：`meta/core/sql_paging.py` 只统一「COUNT 取值 + 参数拼接顺序」，SQL 文本与 ORDER BY 仍归调用方（各域列集合/排序口径不同，模板化即拼接业务 SQL）。行工厂三派（`fetchone()[0]` / dict `['n']` / `[0][0]`）用 `first_value` 归一；`params + [limit, offset]` 顺序保持原样。采纳：
+  - `access_audit_query_service.query_audit`：原 `ds.execute(...).fetchone()` 元组行 → `page_query`（行为等价：同一 SQL、同一绑定参数顺序、`int(x or 0)`）。
+  - `approval_policy_admin_service.list_policies`：原 dict 行 `['n']` → `page_query`（`int((x or 0))` 等价）。
+  - 单测 `meta/tests/core/test_sql_paging.py`：dict / tuple / 空行 / NULL / `None` params 共 5 例。
+- **P12-2**：`meta/tests/test_ssot_convention_ratchet.py` + `ssot_convention_baseline.json`（15 / 33 / 14），语法与 P11-1 棘轮一致（实测更小自动写回，只降不升）。基线取全量 `meta/services`（含在途域），不做域排除——棘轮只约束「新增」。
+- **P12-3**：`_get_ds` 13 处体逐字为 `get_data_source('sqlite', database=get_meta_db_path())`，委托缓存版会改变「每次新建 vs 复用连接」语义；`audit_logs` 4 处扩展列超出 `write_business_audit` 签名。两者均**不做**，到此闭合，不再立批次。
