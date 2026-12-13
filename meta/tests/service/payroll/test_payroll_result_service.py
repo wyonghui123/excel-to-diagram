@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 服务测试在内存库建最小表（复用 v548 批次/明细 DDL）并直接翻批次状态构造门禁场景。
-"""薪资结果承接服务（B6 / P1-T2 导入 + T3 对账）。
+"""薪资结果承接服务（B6 / P1-T2 导入 + T3 对账 + T4 发布撤销）。
 
-依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.2 / §3.6
+依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 ~ §3.6
   · 首导落库：status=IMPORTED，汇总三列 = 明细聚合，员工数去重统计
   · 幂等：(tenant_id, source_system, source_batch_no) 重导全量替换明细，批次 id 不变
   · 校验失败零写入：TOTAL_MISMATCH / MULTI_CURRENCY / INVALID_LINE（带行号）
   · 状态门禁：PUBLISHED → IMMUTABLE；REVOKED → INVALID_STATE
   · 对账：结果明细 vs B1 导出基线（payroll_item → source_item_code 映射），
     strict 差异先落摘要再抛 PayrollReconcileDiff；warn 需 override_reason 放行
+  · 发布：工资条快照 = 明细聚合（逐分相等），回填 payslip_id；撤销保留数据但员工不可见
 """
 
 import sqlite3
@@ -76,9 +77,11 @@ def conn():
     connection.row_factory = sqlite3.Row
     for sql in (PERIOD_DDL, EMPLOYEE_DDL, CURRENCY_DDL, PAYROLL_INPUT_DDL,
                 PAYROLL_INPUT_LINE_DDL, PAYROLL_ITEM_DDL,
-                v548.TABLE_BATCH_SQL, v548.TABLE_LINE_SQL):
+                v548.TABLE_BATCH_SQL, v548.TABLE_LINE_SQL,
+                v548.TABLE_PAYSLIP_SQL):
         connection.execute(sql)
-    for sql in v548.INDEX_BATCH_SQLS + v548.INDEX_LINE_SQLS:
+    for sql in (v548.INDEX_BATCH_SQLS + v548.INDEX_LINE_SQLS
+                + v548.INDEX_PAYSLIP_SQLS):
         connection.execute(sql)
     connection.execute(
         "INSERT INTO payroll_periods (id, period_code, period_start, period_end, "
@@ -507,3 +510,181 @@ def test_对账数量口径差异计入quantity_mismatch(conn):
     assert summary['counts']['quantity_mismatch'] == 1
     assert summary['counts']['missing'] == 0
     assert summary['samples']['mismatch'][0]['field'] == 'quantity'
+
+
+# ----------------------------------------------------------------------
+# 发布 / 撤销（T4）：工资条快照投影与员工侧可见性
+# ----------------------------------------------------------------------
+def _lock_period(conn):
+    conn.execute("UPDATE payroll_periods SET status = 'LOCKED' WHERE id = 1")
+
+
+def _reconciled(conn):
+    """导入 + 零差异对账，返回批次 id（发布前置）。"""
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    svc.reconcile_payroll_result(conn, 1, imported['id'])
+    return imported['id']
+
+
+def test_发布生成工资条快照并回填明细(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+
+    result = svc.publish_payroll_result(conn, 1, batch_id)
+
+    assert result['status'] == svc.STATUS_PUBLISHED
+    assert result['payslip_count'] == 2
+    assert result['gross_total'] == 13000.0
+    assert result['deduction_total'] == 2000.0
+    assert result['net_total'] == 11000.0
+
+    slips = conn.execute(
+        'SELECT * FROM payslips WHERE tenant_id = 1 AND batch_id = ? '
+        'ORDER BY employee_id', (batch_id,)).fetchall()
+    assert len(slips) == 2
+    first, second = slips
+    assert (first['employee_id'], first['gross_amount'],
+            first['deduction_amount'], first['net_amount']) == (1, 8000.0, 1200.0, 6800.0)
+    assert (second['employee_id'], second['net_amount']) == (2, 4200.0)
+    assert first['status'] == 'PUBLISHED'
+    assert first['currency'] == 'CNY'
+    assert first['period_code'] == '2026-12'
+    assert first['published_at']
+
+    # 明细回填 payslip_id（工资条快照到明细的归属唯一）
+    for slip in slips:
+        orphans = conn.execute(
+            'SELECT COUNT(*) FROM payroll_result_lines WHERE tenant_id = 1 '
+            'AND batch_id = ? AND employee_id = ? AND payslip_id IS NULL',
+            (batch_id, slip['employee_id'])).fetchone()[0]
+        assert orphans == 0
+
+    batch = _batch(conn)
+    assert batch['status'] == 'PUBLISHED'
+    assert batch['published_at']
+
+
+def test_非已对账批次拒绝发布(conn):
+    imported = svc.import_payroll_result(conn, 1, _payload())
+    _lock_period(conn)
+
+    with pytest.raises(ValueError, match=svc.CODE_NOT_RECONCILED):
+        svc.publish_payroll_result(conn, 1, imported['id'])
+
+    assert _batch(conn)['status'] == 'IMPORTED'
+    assert _count(conn, 'payslips') == 0
+
+
+def test_周期未锁定拒绝发布(conn):
+    batch_id = _reconciled(conn)  # 周期仍为 OPEN
+
+    with pytest.raises(ValueError, match=svc.CODE_PERIOD_NOT_LOCKED):
+        svc.publish_payroll_result(conn, 1, batch_id)
+
+    assert _batch(conn)['status'] == 'RECONCILED'
+    assert _count(conn, 'payslips') == 0
+
+
+def test_重复发布幂等(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    first = svc.publish_payroll_result(conn, 1, batch_id)
+    second = svc.publish_payroll_result(conn, 1, batch_id)
+
+    assert second['idempotent'] is True
+    assert second['payslip_count'] == first['payslip_count']
+    assert second['published_at'] == first['published_at']
+    assert _count(conn, 'payslips') == 2
+
+
+def test_撤销后工资条不可见且数据保留(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+    payslip_id = conn.execute(
+        'SELECT id FROM payslips WHERE tenant_id = 1 AND employee_id = 1'
+    ).fetchone()[0]
+
+    result = svc.revoke_payroll_result(conn, 1, batch_id, '工资核算错误，重新回传')
+
+    assert result['status'] == svc.STATUS_REVOKED
+    assert result['payslip_count'] == 2
+    assert _batch(conn)['status'] == 'REVOKED'
+    # 数据保留：行数不变，仅投影状态改写
+    assert _count(conn, 'payslips') == 2
+    assert conn.execute(
+        'SELECT COUNT(*) FROM payslips WHERE status = ?',
+        (svc.STATUS_REVOKED,)).fetchone()[0] == 2
+    # 员工侧不再可见
+    listing = svc.list_employee_payslips(conn, 1, 1)
+    assert listing['items'] == [] and listing['total'] == 0
+    with pytest.raises(ValueError, match=svc.CODE_PAYSLIP_NOT_FOUND):
+        svc.get_employee_payslip(conn, 1, 1, payslip_id)
+
+
+def test_撤销必须提供原因(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+
+    with pytest.raises(ValueError, match=svc.CODE_INVALID_PAYLOAD):
+        svc.revoke_payroll_result(conn, 1, batch_id, '   ')
+
+    assert _batch(conn)['status'] == 'PUBLISHED'
+    assert conn.execute(
+        'SELECT COUNT(*) FROM payslips WHERE status = ?',
+        (svc.STATUS_PUBLISHED,)).fetchone()[0] == 2
+
+
+def test_未发布批次拒绝撤销(conn):
+    batch_id = _reconciled(conn)  # 仍为 RECONCILED
+
+    with pytest.raises(ValueError, match=svc.CODE_INVALID_STATE):
+        svc.revoke_payroll_result(conn, 1, batch_id, '不需要撤销')
+
+
+def test_员工只能查看本人工资条(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+    own = conn.execute(
+        'SELECT id FROM payslips WHERE tenant_id = 1 AND employee_id = 1'
+    ).fetchone()[0]
+
+    detail = svc.get_employee_payslip(conn, 1, 1, own)
+    assert detail['payslip']['id'] == own
+    assert detail['payslip']['net_amount'] == 6800.0
+
+    # 员工 2 查看员工 1 的工资条：统一 NOT_FOUND 口径（不泄露存在性）
+    with pytest.raises(ValueError, match=svc.CODE_PAYSLIP_NOT_FOUND):
+        svc.get_employee_payslip(conn, 1, 2, own)
+
+
+def test_工资条明细按类别分组(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+    payslip_id = conn.execute(
+        'SELECT id FROM payslips WHERE tenant_id = 1 AND employee_id = 1'
+    ).fetchone()[0]
+
+    groups = svc.group_payslip_lines(conn, 1, payslip_id)
+
+    assert [row['item_name'] for row in groups['earnings']] == ['基本工资']
+    assert [row['amount'] for row in groups['deductions']] == [1200.0]
+    assert [row['amount'] for row in groups['employer_costs']] == [3000.0]
+    # STATISTIC（出勤天数）不进工资条
+    assert all(row['item_name'] != '出勤天数'
+               for rows in groups.values() for row in rows)
+
+
+def test_列表只返回已发布工资条(conn):
+    batch_id = _reconciled(conn)
+    _lock_period(conn)
+    svc.publish_payroll_result(conn, 1, batch_id)
+
+    listing = svc.list_employee_payslips(conn, 1, 1)
+
+    assert listing['total'] == 1
+    assert listing['items'][0]['period_code'] == '2026-12'
+    assert listing['items'][0]['net_amount'] == 6800.0

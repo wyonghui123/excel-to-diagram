@@ -8,8 +8,9 @@
 #   · 幂等键 (tenant_id, source_system, source_batch_no)；同文件重传用 source_file_hash 快速判重。
 #   · 状态只经 transitions 迁移（state_action.apply_state）；import 是创建动作，
 #     落库即 IMPORTED（RECONCILED 重导经 reimport 回退），由 payroll_result_service 守不变量。
-#   · import（入参校验 + 幂等替换 + 汇总聚合）与 reconcile（基线逐项比对）挂服务 handler；
-#     publish / revoke 由 transitions 驱动，暂以通用迁移动作注册（决策见规格 §2.6 + §10.3 F-1）。
+#   · import（入参校验 + 幂等替换 + 汇总聚合）、reconcile（基线逐项比对）、
+#     publish（工资条快照投影）与 revoke（工资条可见性撤销）均挂服务 handler；
+#     目标状态仍只来自本文件 transitions（决策见规格 §2.6 + §10.3 F-1）。
 # ============================================
 
 id: payroll_result_batch
@@ -612,8 +613,8 @@ transitions:
     to: REVOKED
     permission: payroll_result_batch:revoke
 
-# 运行期动作：publish / revoke 由 transitions 驱动，通用迁移执行器承接；
-# import（入参校验 + 幂等替换明细 + 汇总聚合）与 reconcile（基线逐项比对）挂服务 handler。
+# 运行期动作：import / reconcile / publish / revoke 均挂服务 handler，
+# 目标状态只由 transitions 声明 + state_action.apply_state 推进。
 action_runtime:
   - action_ref: payroll_result_batch.import
     handler: meta.services.payroll_result_service:import_payroll_result_handler
@@ -720,22 +721,10 @@ action_runtime:
         message:
           type: string
   - action_ref: payroll_result_batch.publish
+    handler: meta.services.payroll_result_service:publish_payroll_result_handler
     description: 发布（RECONCILED → PUBLISHED），同事务生成员工工资条快照
-    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
+    reason: 需在同一事务内投影工资条快照、回填明细 payslip_id 并推进状态，通用迁移执行器无法表达
     permission: payroll_result_batch:publish
-    governance: audit
-    idempotent: false
-    input_schema:
-      type: object
-      properties:
-        id:
-          type: integer
-        payroll_result_batch_id:
-          type: integer
-  - action_ref: payroll_result_batch.revoke
-    description: 撤销（PUBLISHED → REVOKED），工资条同步置 REVOKED，员工不可见
-    reason: 目标状态只来自 transitions，通用迁移执行器即可推进状态
-    permission: payroll_result_batch:revoke
     governance: audit
     idempotent: true
     input_schema:
@@ -745,6 +734,42 @@ action_runtime:
           type: integer
         payroll_result_batch_id:
           type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: payroll_result_batch.revoke
+    handler: meta.services.payroll_result_service:revoke_payroll_result_handler
+    description: 撤销（PUBLISHED → REVOKED），工资条同步置 REVOKED，员工不可见
+    reason: 需同事务改写工资条可见性并记录撤销原因，通用迁移执行器无法表达
+    permission: payroll_result_batch:revoke
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [reason]
+      properties:
+        id:
+          type: integer
+        payroll_result_batch_id:
+          type: integer
+        reason:
+          type: string
+          maxLength: 200
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
 
 ui_view_config:
   # 不设独立菜单：结果批次是薪酬工作台的子页（按周期进入）。

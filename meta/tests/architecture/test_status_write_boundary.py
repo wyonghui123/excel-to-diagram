@@ -76,6 +76,9 @@ _LEGACY_WRITES = {
     'inventory_reservation_service.py': 7,
     'pricing_service.py': 1,
     'print_repository.py': 6,
+    # payslips 为批次动作的投影快照，规格 §2.3 / §10.3 F-1 明确不设独立 transitions；
+    # 撤销是唯一投影写回点（publish 走 DDL 默认 PUBLISHED，不裸写）。
+    'payroll_result_service.py': 1,
     'org_party_mirror_service.py': 1,
     'production_reporting_service.py': 2,
     'purchase_order_guard_service.py': 1,

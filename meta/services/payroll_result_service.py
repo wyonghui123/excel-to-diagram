@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
-"""HCM 薪资结果承接服务（B6 / P1-T2 + T3）。
+"""HCM 薪资结果承接服务（B6 / P1-T2 导入 + T3 对账 + T4 发布/撤销）。
 
-依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 / §3.2 / §3.6 / §4.1
+依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 ~ §3.5 / §3.6 / §4.1
 
 职责（只做结果承接，不做任何薪资计算；金额一律来自外部系统）:
   · import_payroll_result：校验入参 → 幂等替换明细 → 聚合回写批次汇总（T2）
   · reconcile_payroll_result：与 B1 导出批次逐项比对，差异即阻断发布（T3）
-  · 对应 action_runtime handler：import / reconcile
+  · publish_payroll_result：同事务投影工资条快照 + 回填明细 payslip_id（T4）
+  · revoke_payroll_result：工资条置 REVOKED（行保留，员工侧不可见）（T4）
+  · 员工侧查询：list_employee_payslips / get_employee_payslip / group_payslip_lines
+  · 对应 action_runtime handler：import / reconcile / publish / revoke
 
 约定:
   · 校验失败零写入：全部校验在 DELETE / INSERT 之前完成，事务由调用方负责。
@@ -28,6 +31,7 @@ from typing import Any, Dict, List, Optional
 _ENTITY = 'payroll_result_batch'
 _TABLE = 'payroll_result_batches'
 _LINE_TABLE = 'payroll_result_lines'
+_PAYSLIP_TABLE = 'payslips'
 _PERIOD_TABLE = 'payroll_periods'
 _EMPLOYEE_TABLE = 'employees'
 _CURRENCY_TABLE = 'currencies'
@@ -53,6 +57,9 @@ CODE_PERIOD_NOT_FOUND = 'PAYROLL_PERIOD_NOT_FOUND'
 CODE_CURRENCY_NOT_FOUND = 'PAYROLL_CURRENCY_NOT_FOUND'
 CODE_RECONCILE_DIFF = 'PAYROLL_RESULT_RECONCILE_DIFF'
 CODE_BASELINE_MISSING = 'PAYROLL_RESULT_BASELINE_MISSING'
+CODE_NOT_RECONCILED = 'PAYROLL_RESULT_NOT_RECONCILED'
+CODE_PERIOD_NOT_LOCKED = 'PAYROLL_PERIOD_NOT_LOCKED'
+CODE_PAYSLIP_NOT_FOUND = 'PAYSLIP_NOT_FOUND'
 
 #: 对账模式（规格 §3.2）：strict 有差异即阻断；warn 需 override_reason 放行
 RECONCILE_STRICT = 'strict'
@@ -758,6 +765,259 @@ def reconcile_payroll_result(conn, tenant_id: int, batch_id: Any,
 
 
 # ----------------------------------------------------------------------
+# 发布 / 撤销（T4）：工资条快照投影 + 批次状态门禁
+# ----------------------------------------------------------------------
+#: 员工侧列表默认 / 最大条数（规格 §3.5：最近 12 期）
+DEFAULT_PAYSLIP_LIMIT = 12
+MAX_PAYSLIP_LIMIT = 50
+
+#: 工资条对外字段（不含薪资明细与个人信息）
+_PAYSLIP_PUBLIC_COLUMNS = ('id', 'period_code', 'period_start', 'period_end',
+                           'gross_amount', 'deduction_amount', 'net_amount',
+                           'currency', 'published_at')
+
+#: 工资条明细分组（STATISTIC 不进工资条）
+_LINE_GROUPS = {'EARNING': 'earnings', 'DEDUCTION': 'deductions',
+                'EMPLOYER_COST': 'employer_costs'}
+
+
+def _payslip_totals(conn, tenant_id: int, batch_id: int) -> List[Dict[str, Any]]:
+    """按员工聚合结果明细：应发 = EARNING 合计，扣款 = DEDUCTION 合计。"""
+    return _rows(
+        conn,
+        "SELECT employee_id, "
+        "SUM(CASE WHEN category = 'EARNING' THEN amount ELSE 0 END) AS gross, "
+        "SUM(CASE WHEN category = 'DEDUCTION' THEN amount ELSE 0 END) AS deduction "
+        "FROM %s WHERE tenant_id = ? AND batch_id = ? "
+        "GROUP BY employee_id ORDER BY employee_id" % _LINE_TABLE,
+        (tenant_id, batch_id))
+
+
+def _payslip_count(conn, tenant_id: int, batch_id: int) -> int:
+    row = conn.execute(
+        'SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND batch_id = ?'
+        % _PAYSLIP_TABLE, (tenant_id, batch_id)).fetchone()
+    return int(row[0] if row else 0)
+
+
+def publish_payroll_result(conn, tenant_id: int, batch_id: Any) -> Dict[str, Any]:
+    """发布：RECONCILED → PUBLISHED，同事务投影工资条快照并回填明细 payslip_id。
+
+    前置（规格 §3.3）：批次已对账、薪资周期非 OPEN、快照逐分等于明细聚合。
+    已发布重复调用直接返回现状（幂等）。
+
+    Raises:
+        ValueError: PAYROLL_RESULT_NOT_RECONCILED / PAYROLL_PERIOD_NOT_LOCKED /
+            PAYROLL_RESULT_TOTAL_MISMATCH / PAYROLL_RESULT_INVALID_STATE
+    """
+    batch = _load_batch(conn, tenant_id, batch_id)
+    batch_id = int(batch['id'])
+    code = batch.get('code')
+    status = str(batch.get('status') or '').upper()
+    if status == STATUS_PUBLISHED:
+        return {
+            'id': batch_id, 'code': code, 'status': STATUS_PUBLISHED,
+            'idempotent': True,
+            'employee_count': int(batch.get('employee_count') or 0),
+            'net_total': _money(batch.get('net_total')),
+            'payslip_count': _payslip_count(conn, tenant_id, batch_id),
+            'published_at': batch.get('published_at'),
+        }
+    if status != STATUS_RECONCILED:
+        raise ValueError('%s: 批次 %s 状态 %s 不允许发布（需 RECONCILED）'
+                         % (CODE_NOT_RECONCILED, code, status))
+
+    period = _resolve_period(conn, tenant_id, batch.get('payroll_period_id'))
+    if str(period.get('status') or '').upper() == 'OPEN':
+        raise ValueError('%s: 薪资周期 %s 仍为 OPEN，锁定后才能发布'
+                         % (CODE_PERIOD_NOT_LOCKED, period.get('period_code')))
+
+    totals = _payslip_totals(conn, tenant_id, batch_id)
+    if not totals:
+        raise ValueError('%s: 批次 %s 无明细，无法生成工资条'
+                         % (CODE_TOTAL_MISMATCH, code))
+    gross = _money(sum(float(row['gross'] or 0) for row in totals))
+    deduction = _money(sum(float(row['deduction'] or 0) for row in totals))
+    net = _money(gross - deduction)
+    if (len(totals) != int(batch.get('employee_count') or 0)
+            or _differs(gross, batch.get('gross_total'))
+            or _differs(deduction, batch.get('deduction_total'))
+            or _differs(net, batch.get('net_total'))):
+        raise ValueError(
+            '%s: 工资条快照与批次汇总不一致（%s 人 / 应发 %s / 扣款 %s / 实发 %s）'
+            % (CODE_TOTAL_MISMATCH, len(totals), gross, deduction, net))
+
+    currency = _resolve_currency_code(conn, tenant_id, batch.get('currency_id'))
+    now = _now_text()
+    for row in totals:
+        employee_id = int(row['employee_id'])
+        emp_gross = _money(row['gross'])
+        emp_deduction = _money(row['deduction'])
+        # status 走 DDL 默认 PUBLISHED（发布快照即为可见态）
+        cursor = conn.execute(
+            'INSERT INTO %s (batch_id, employee_id, period_code, period_start, '
+            'period_end, currency, gross_amount, deduction_amount, net_amount, '
+            'published_at, org_id, created_at, updated_at, tenant_id) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % _PAYSLIP_TABLE,
+            (batch_id, employee_id, period.get('period_code'),
+             period.get('period_start'), period.get('period_end'), currency,
+             emp_gross, emp_deduction, _money(emp_gross - emp_deduction),
+             now, batch.get('org_id'), now, now, tenant_id))
+        conn.execute(
+            'UPDATE %s SET payslip_id = ?, updated_at = ? '
+            'WHERE tenant_id = ? AND batch_id = ? AND employee_id = ?'
+            % _LINE_TABLE,
+            (cursor.lastrowid, now, tenant_id, batch_id, employee_id))
+
+    from meta.core.state_action import apply_state
+    apply_state(conn, _ENTITY, _TABLE, 'publish', batch_id,
+                extra_fields={'published_at': now})
+    from meta.core.change_event_emitter import ChangeEventEmitter
+    ChangeEventEmitter(conn, _ENTITY).emit(
+        batch_id, 'payroll_result.published',
+        {'status': (STATUS_RECONCILED, STATUS_PUBLISHED),
+         'employee_count': (int(batch.get('employee_count') or 0), len(totals)),
+         'net_total': (_money(batch.get('net_total')), net)})
+
+    return {
+        'id': batch_id, 'code': code, 'status': STATUS_PUBLISHED,
+        'employee_count': len(totals),
+        'gross_total': gross, 'deduction_total': deduction, 'net_total': net,
+        'payslip_count': len(totals),
+        'published_at': now,
+    }
+
+
+def revoke_payroll_result(conn, tenant_id: int, batch_id: Any,
+                          reason: Optional[str] = None) -> Dict[str, Any]:
+    """撤销：PUBLISHED → REVOKED，工资条同事务置 REVOKED（行保留，员工侧不可见）。
+
+    Args:
+        reason: 撤销原因（必填，≤200 字；写 change_event，不覆盖对账放行原因）。
+
+    Raises:
+        ValueError: PAYROLL_RESULT_INVALID_PAYLOAD（原因缺失/超长）/
+            PAYROLL_RESULT_INVALID_STATE（非 PUBLISHED）/
+            PAYROLL_RESULT_INVALID_STATE（批次不存在）
+    """
+    text = str(reason or '').strip()
+    if not text:
+        raise ValueError('%s: 撤销原因必填' % CODE_INVALID_PAYLOAD)
+    if len(text) > 200:
+        raise ValueError('%s: 撤销原因不能超过 200 字' % CODE_INVALID_PAYLOAD)
+
+    batch = _load_batch(conn, tenant_id, batch_id)
+    batch_id = int(batch['id'])
+    code = batch.get('code')
+    status = str(batch.get('status') or '').upper()
+    if status == STATUS_REVOKED:
+        return {
+            'id': batch_id, 'code': code, 'status': STATUS_REVOKED,
+            'idempotent': True,
+            'payslip_count': _payslip_count(conn, tenant_id, batch_id),
+        }
+    if status != STATUS_PUBLISHED:
+        raise ValueError('%s: 批次 %s 状态 %s 不允许撤销（需 PUBLISHED）'
+                         % (CODE_INVALID_STATE, code, status))
+
+    # 工资条无独立状态机（规格 §10.3 F-1）：撤销是唯一投影写回点
+    cursor = conn.execute(
+        'UPDATE %s SET status = ?, updated_at = ? '
+        'WHERE tenant_id = ? AND batch_id = ? AND status = ?'
+        % _PAYSLIP_TABLE,
+        (STATUS_REVOKED, _now_text(), tenant_id, batch_id, STATUS_PUBLISHED))
+    affected = int(cursor.rowcount or 0)
+
+    from meta.core.state_action import apply_state
+    apply_state(conn, _ENTITY, _TABLE, 'revoke', batch_id)
+    from meta.core.change_event_emitter import ChangeEventEmitter
+    ChangeEventEmitter(conn, _ENTITY).emit(
+        batch_id, 'payroll_result.revoked',
+        {'status': (STATUS_PUBLISHED, STATUS_REVOKED),
+         'reason': (None, text),
+         'payslip_count': (affected, affected)})
+
+    return {
+        'id': batch_id, 'code': code, 'status': STATUS_REVOKED,
+        'payslip_count': affected,
+    }
+
+
+# ----------------------------------------------------------------------
+# 员工侧查询（T4 服务层；HTTP 端点见 T5）
+# ----------------------------------------------------------------------
+def list_employee_payslips(conn, tenant_id: int, employee_id: Any,
+                           limit: Any = DEFAULT_PAYSLIP_LIMIT) -> Dict[str, Any]:
+    """员工工资条列表（最近 N 期，默认 12）：只返回 PUBLISHED。"""
+    employee = _as_number(employee_id)
+    if employee is None:
+        raise ValueError('%s: employee_id 必填' % CODE_INVALID_PAYLOAD)
+    size = _as_number(limit)
+    size = int(size) if size is not None else DEFAULT_PAYSLIP_LIMIT
+    size = max(1, min(size, MAX_PAYSLIP_LIMIT))
+    rows = _rows(
+        conn,
+        'SELECT %s FROM %s WHERE tenant_id = ? AND employee_id = ? '
+        "AND status = 'PUBLISHED' ORDER BY period_start DESC, id DESC LIMIT ?"
+        % (', '.join(_PAYSLIP_PUBLIC_COLUMNS), _PAYSLIP_TABLE),
+        (tenant_id, int(employee), size))
+    total = conn.execute(
+        'SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND employee_id = ? '
+        "AND status = 'PUBLISHED'" % _PAYSLIP_TABLE,
+        (tenant_id, int(employee))).fetchone()[0]
+    return {'items': rows, 'total': int(total or 0)}
+
+
+def group_payslip_lines(conn, tenant_id: int, payslip_id: Any) -> Dict[str, Any]:
+    """工资条明细分组：应发 / 扣款 / 单位成本（不含 STATISTIC）。"""
+    value = _as_number(payslip_id)
+    if value is None:
+        raise ValueError('%s: payslip_id 必填' % CODE_INVALID_PAYLOAD)
+    rows = _rows(
+        conn,
+        'SELECT item_name, category, quantity, unit, amount FROM %s '
+        'WHERE tenant_id = ? AND payslip_id = ? ORDER BY category, id'
+        % _LINE_TABLE,
+        (tenant_id, int(value)))
+    groups: Dict[str, List[Dict[str, Any]]] = {
+        'earnings': [], 'deductions': [], 'employer_costs': []}
+    for row in rows:
+        bucket = _LINE_GROUPS.get(str(row.get('category') or ''))
+        if bucket is None:
+            continue  # STATISTIC 不进工资条
+        groups[bucket].append({
+            'item_name': row.get('item_name'),
+            'quantity': row.get('quantity'),
+            'unit': row.get('unit'),
+            'amount': _money(row.get('amount')),
+        })
+    return groups
+
+
+def get_employee_payslip(conn, tenant_id: int, employee_id: Any,
+                         payslip_id: Any) -> Dict[str, Any]:
+    """员工查询本人工资条；非本人 / 已撤销 / 不存在统一 PAYSLIP_NOT_FOUND。"""
+    employee = _as_number(employee_id)
+    payslip = _as_number(payslip_id)
+    if employee is None or payslip is None:
+        raise ValueError('%s: employee_id / payslip_id 必填'
+                         % CODE_INVALID_PAYLOAD)
+    rows = _rows(
+        conn,
+        'SELECT %s FROM %s WHERE tenant_id = ? AND employee_id = ? AND id = ? '
+        "AND status = 'PUBLISHED'"
+        % (', '.join(_PAYSLIP_PUBLIC_COLUMNS), _PAYSLIP_TABLE),
+        (tenant_id, int(employee), int(payslip)))
+    if not rows:
+        raise ValueError('%s: 工资条 #%s 不存在或不可见'
+                         % (CODE_PAYSLIP_NOT_FOUND, int(payslip)))
+    return {
+        'payslip': rows[0],
+        'groups': group_payslip_lines(conn, tenant_id, int(payslip)),
+    }
+
+
+# ----------------------------------------------------------------------
 # action_runtime 适配层（与 B1 payroll_batch_export_handler 同一模式）
 # ----------------------------------------------------------------------
 def _data_source():
@@ -845,3 +1105,44 @@ def reconcile_payroll_result_handler(params, context=None):
         return success(dict(result), '对账完成')
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
         return failure_from_exception(exc, 'PAYROLL_RESULT_RECONCILE_FAILED')
+
+
+def _merge_params(params: Mapping) -> Dict[str, Any]:
+    """动作入参合并：可嵌套在 `payload` 内，顶层非空值优先。"""
+    body = params or {}
+    merged: Dict[str, Any] = {}
+    nested = body.get('payload') if isinstance(body, Mapping) else None
+    if isinstance(nested, Mapping):
+        merged.update(nested)
+    if isinstance(body, Mapping):
+        merged.update({key: value for key, value in body.items()
+                       if key != 'payload' and value is not None})
+    return merged
+
+
+def publish_payroll_result_handler(params, context=None):
+    """发布动作：入参 `{id}`；同事务生成工资条快照并推进 PUBLISHED。"""
+    from meta.core.action_kernel import failure_from_exception, success
+    try:
+        tenant_id = _tenant_id()
+        batch_id = _record_id(_merge_params(params))
+        result = _run_in_transaction(
+            lambda ds: publish_payroll_result(ds, tenant_id, batch_id))
+        return success(dict(result), '薪资结果已发布')
+    except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
+        return failure_from_exception(exc, 'PAYROLL_RESULT_PUBLISH_FAILED')
+
+
+def revoke_payroll_result_handler(params, context=None):
+    """撤销动作：入参 `{id, reason}`；原因必填，工资条同事务置 REVOKED。"""
+    from meta.core.action_kernel import failure_from_exception, success
+    try:
+        tenant_id = _tenant_id()
+        merged = _merge_params(params)
+        batch_id = _record_id(merged)
+        reason = merged.get('reason') or merged.get('revoke_reason')
+        result = _run_in_transaction(
+            lambda ds: revoke_payroll_result(ds, tenant_id, batch_id, reason))
+        return success(dict(result), '薪资结果已撤销')
+    except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
+        return failure_from_exception(exc, 'PAYROLL_RESULT_REVOKE_FAILED')
