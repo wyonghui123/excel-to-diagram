@@ -1,0 +1,782 @@
+# Retail 模块构建分析（域分解 · 对象清单 · 分期）
+
+> 状态：**草案 v0.8（2026-12-13，待裁决）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）。
+> 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）。
+
+## 0. 先更正上一轮的切口错误
+
+上一份研究把「零售」当成**订单履约的一个场景**来对标（寻源、拆单、挂起、变更），所以结论全落在履约机制上。这是切口错位：
+
+- **零售模块的重心不在履约**，而在「**门店 × 商品 × 价格促销 × POS 交易 × 门店库存作业**」这五件事。
+- 履约（全渠道订单、自提、发货）只是零售模块的**一个入口**，而且我们平台已经有 `fulfillment_order` / `fulfillment_pickup` / 履约编排。
+- 外部产品也印证这一点：Oracle Retail 的模块划分是 **RMS（商品）/ RPM（价格促销）/ RA（配货）/ SIM（门店库存作业）/ Xstore（POS）**；Salesforce 的零售侧是 **Commerce Cloud（数字商务）+ POS（移动优先、离线模式、BOPIS、clienteling）+ OMS**。**没有一家把「零售」等同于「履约」。**
+
+因此上一份文档降级为「全渠道订单入口」子切片，本篇重新按**模块构建**分析。
+
+---
+
+## 1. 结论先行
+
+1. 我们的零售模块应是**独立域（domain=retail）**，下设 6 个子领域：门店与班次 / 门店库存作业 / 价格与促销 / POS 交易 / 退货换货 / 日结对账。
+2. **80% 的底座已存在**：`items`、`rate_table + pricing_determination`（价目表与取价）、`inventory_balance`（含 `stock_status` / `stock_segment_type` 维度）、`receipt` / `transfer_order` / `inventory_count` / `inventory_adjustment`（门店库存作业可直接复用）、`tasks`（差异闭环）、审批/审计/权限/维度。
+3. **真正缺的是 4 类对象**：门店经营属性、POS 交易族、促销规则族、班次日结族。合计约 **22 个新对象**（含日清单、班次声明、条码子表），不新建执行引擎、不建第二套库存。
+4. **另有 1 组跨域扩展**：`items` 需补「称重标识 / PLU / 一品多码」，`item_uom_conversion` 需补「销售包装层级」。这不是零售对象，但缺了它，生鲜与便利店业态**无法开单**（国内 3/5 家明确具备，见国内研究 N2–N4）。
+5. **三轮研究（Oracle/Salesforce、SAP/D365/Shopify、国内 9 家）整体收敛**：共识 8 条、真分歧 3 条（已裁决）、差距 3 处——**差距在商品主数据与门店治理开关，不在架构**（见 §2.5）。
+6. 最关键的三个建模决策：**POS 交易独立于 `sales_order`**；**门店库存零新表（可售 = `stock_status='unrestricted'` × `stock_segment_type='owned'`，不扩货权枚举）**；**促销=规则声明+纯函数求值+行级价格快照**。
+
+---
+
+## 2. 外部产品怎么切「零售模块」
+
+| 产品线 | 模块构成 | 对我们最有借鉴价值的一块 |
+|---|---|---|
+| Oracle Retail（RMS 系） | RMS 商品与成本/收货/库存估值；**RPM 价格与促销**（常规调价 / 清仓 / 促销，含 buy-get、按 zone 定价）；**RA 配货与补货**；**SIM 门店库存作业**（收货、盘点、调整、调拨、退货、补货）；Xstore POS | **RPM 的「价格事件」模型**：调价/清仓/促销三类活动，各带审批与生效时间窗；以及 **SIM 把门店收货/盘点/调整/调拨当成同族作业** |
+| Salesforce | Commerce Cloud（数字商务）+ **POS**（移动优先、**离线模式**、BOPIS、clienteling、2027-01 GA 的店员 Agent）+ OMS + OCI 库存 + Consumer Goods Cloud（门店拜访/陈列审计） | **POS 的离线优先与幂等**；**BOPIS 用同一套订单与库存**；**clienteling 把会员画像嵌进收银台** |
+| Fusion SCM | Order Management / Inventory / Promising（供应链中台） | 不是零售模块；只借用「承诺口径」 |
+
+> 读法：Oracle 给的是**完整的零售商品-价格-门店作业链路**，Salesforce 给的是**POS 与全渠道体验**。我们要建的是前者（后端记录与规则），体验层不在本期。
+
+### 2.5 三轮研究的收敛与分歧（整体视角）
+
+**收敛（8 条，三轮一致）**
+
+| # | 共识 | Oracle / Fusion | SAP / D365 / Shopify | 国内 9 家 |
+|---|---|---|---|---|
+| G1 | 零售是**交易 + 位置 + 规则**，不是履约 | RMS / RPM / SIM 分模块 | 同左 | 收银 + 营采 + 损耗 |
+| G2 | 门店就是库存位置，不建第二个地点实体 | SIM | Shopify 多地点 | 银豹 / 有赞 |
+| G3 | 价格与促销**单点求值**，终端只落账 | RPM 价格事件 | SAP OPPS 单真源 | 收银自动匹配 |
+| G4 | 交易与库存是两笔账，交易不可改只能冲正 | — | POS 审计 | 日结不改单 |
+| G5 | 支付只登记，清结算在外部 | — | — | 聚合支付 + 分账在外 |
+| G6 | 离线必须有幂等键且序号落盘 | — | Salesforce / D365 / Shopify | 银豹 / 思迅 / 烽林 |
+| G7 | 调价与促销必须有时间窗 + 审批 | RPM Create→Approve→Execute | D365 定价优先级 | 调价单 / 售价调整 |
+| G8 | 会员是独立域，交易只存标识 | OMS 引用会员 | Shopify 客户 | 有赞 / 微盟 |
+
+**真分歧（3 条）与裁决**
+
+| # | 分歧 | 两种做法 | 裁决 | 理由 |
+|---|---|---|---|---|
+| X1 | 店内能否发起履约 | Shopify：店内下单可从任意地点发货；Oracle：POS 只卖货 | **POS 不发起履约**（维持） | 已有 `fulfillment_order` 独立编排；POS 发起会形成第二条履约入口，库存预占双写 |
+| X2 | 促销并发 | D365 三模式（含 Compound）；国内只说「自动匹配」，不公开并发规则 | **一期 exclusive，字段预留**（D-R5） | 无叠加用例；但不预留 `concurrency_mode`/`priority` 会污染已落快照 |
+| X3 | 加盟治理 | 超盒算强管控 vs 美宜佳弱管控 | **三档开关**（D-R11） | 两极都是真实商业模型，不是配置偏好；硬编码任何一种都会丢掉另一半市场 |
+
+**我们与头部的真实差距（不在架构）**
+
+1. **商品主数据**：称重 / PLU / 一品多码 / 多包装，头部近乎标配，我们缺（§4.3）。
+2. **门店治理开关**：价格三档、负库存、日清与临期，头部都是开关，我们是空白（D-R11–D-R13）。
+3. **终端**：头部把 POS 前端与硬件做成独立产品线，我们不碰（D-R16）。
+4. **我们的相对优势**：审批、审计、维度数据范围、成本核算、任务闭环——头部 SaaS 弱。这决定我们不应照抄「轻量 SaaS」形态，而应做**可被外部 POS 接入的规则与账务中台**。
+
+---
+
+## 3. 平台现状盘点（决定「建什么、复用什么」）
+
+### 3.1 已经可以复用的
+
+| 能力 | 现有对象/端口 | 复用方式 |
+|---|---|---|
+| 商品主数据 | `items` / `product` / `item_group` / `item_uom_conversion` | 直接引用 |
+| 价目表与取价 | `rate_table` / `rate_record` / `pricing_determination` / `pricing_api` | 零售价 = 按门店/区域维度的价目表行；取价链路不改 |
+| 税 | `tax_code` / `tax_rate` / `tax_classification` | 直接引用 |
+| 库存与余额 | `inventory_balance`（唯一键含 `org_id, location_id, item_id, batch_id, stock_status, stock_segment_type, project_id…`） | **门店库存不建新表** |
+| 库存作业 | `receipt` / `transfer_order` / `inventory_count` / `inventory_adjustment` / `inventory_issue` | 门店收货/调拨/盘点/调整直接复用 |
+| 履约入口 | `sales_order` / `fulfillment_order` / `fulfillment_pickup` | BOPIS、门店发货走既有链路 |
+| 人工闭环 | `tasks` + 状态机 + 认领（claim/direct）+ SLA + 收件箱 | 盘点差异、日结差异、退货审批 |
+| 权限与数据范围 | `permission*` / `dimension_bindings` / `data_permission` | 按门店收窄 |
+| 审计与审批 | `audit_log` / `approval_policy` / `change_request` | 调价、促销、盘点差异审批 |
+
+### 3.2 真正缺的（按重要性）
+
+| 缺口 | 说明 | 是否新建对象 |
+|---|---|---|
+| 门店经营属性 | 营业时间、门店类型（直营/加盟）、店长、收银台、门店状态 | 是（1:1 扩展表） |
+| 班次与钱箱 | 收银员班次、备用金、现金盘点 | 是 |
+| POS 交易 | 交易/行/支付/折扣，离线补传 | 是（交易族） |
+| 价格与促销 | 门店价、促销活动、促销规则、适用范围 | 是（规则族） |
+| 退货 | 引用原交易行的退货与退款 | 是（关联表） |
+| 日结 | 日结单、支付对账、差异 | 是 |
+| 会员/储值 | 会员、等级、储值/礼品卡 | **边界外（二期评估）** |
+
+---
+
+## 4. 建议的域分解与对象清单
+
+### 4.1 子领域划分（domain=retail）
+
+| 子领域 | 承担什么 | 期次 |
+|---|---|---|
+| 门店与班次 | 门店经营属性、营业日历、收银台、班次、钱箱 | R1 |
+| 门店库存作业 | 收货、调拨、盘点、调整、门店可售口径 | R2 |
+| 价格与促销 | 门店价、调价、清仓、促销、价格快照 | R3 |
+| POS 交易 | 交易、行、支付、折扣、离线幂等 | R4 |
+| 退货换货 | 引用原交易的退货与退款 | R5 |
+| 日结对账 | 日结、支付对账、差异闭环 | R6 |
+
+### 4.2 对象清单（18 个对象组：20 张本域新建表 + 1 张已落地跨域表 + 3 个只读投影）
+
+> v0.6 / v0.8 实现层复核：原「22 个建表对象」中 #8/#9/#10 复用既有对象（不建表）；#20 `item_barcodes` 已由 item-master spec T2 落地（v552）。故本域实际新建 **17 组 / 20 张表**（#18/#19/#22 各含两张表）。v0.8：#6 `store_stock_policy` 并入控制参数（`retail.restock_lead_days` / `retail.auto_replenish`），不再建表 → 对象组 19→18、本域新建表 21→20。
+
+| # | 对象 | 新建/扩展 | 关键点 | 期次 |
+|---|---|---|---|---|
+| 1 | `store_profile` | 新建（1:1 挂 `location`） | 门店类型（直营/加盟/联营）、**价格管控三档**、**负库存策略**、**营业日切点**、营业状态、店长、默认价目表/税区 | R1 |
+| 2 | `store_calendar` | 新建 | 营业时段与例外（节假日/临时闭店） | R1 |
+| 3 | `store_cash_register` | 新建 | 收银台与设备绑定 | R1 |
+| 4 | `store_shift` | 新建 | 班次（收银员、收银台、开始/结束、**四态**、`business_date`） | R1 |
+| 5 | `cash_drawer_session` | 新建 | 备用金、现金收支、差异 | R1 |
+| 6 | `store_stock_policy` | **不建表**（并入控制参数） | 门店补货行为开关：`retail.restock_lead_days` / `retail.auto_replenish`（见 §4.4.11）；不承载可售口径（D-R21） | R2 |
+| 7 | `store_receipt_note` | 新建（薄） | 门店收货确认与差异（挂 `receipt`） | R2 |
+| 8 | `store_replenishment_request` | **不建表**（复用 `transfer_order`） | 门店要货：`transfer_order` 补 `source` + `replenishment_request_no` 两列（见 §4.4.13） | R2 |
+| 9 | `retail_price` | **不建表**（复用 `rate_record` + 新增 `key_schema`） | 门店价 = 价目表行 `keys={location_id,item_id}`；新增 `factor_catalog` 的 `location` 因子 + `key_schema(code=store_item)`（见 D-R19 / §4.4.10） | R3 |
+| 10 | `price_change_request` | 复用 `change_request` + 类型 | 调价/清仓审批 | R3 |
+| 11 | `promotion` | 新建 | 活动头（时间窗、渠道、状态） | R3 |
+| 12 | `promotion_rule` | 新建 | 规则（折扣/门槛/买赠/组合），**声明式** | R3 |
+| 13 | `promotion_scope` | 新建 | 适用门店/商品/会员范围 | R3 |
+| 14 | `retail_transaction` | 新建 | 交易头（门店、设备、班次、小票号、离线键） | R4 |
+| 15 | `retail_transaction_line` | 新建 | 行（商品、数量、原价、成交价、快照） | R4 |
+| 16 | `retail_payment` | 新建 | 支付行（方式、金额、外部参考号），**只登记** | R4 |
+| 17 | `retail_transaction_discount` | 新建 | 折扣分摊到行（促销/手工/券） | R4 |
+| 18 | `retail_return` / `retail_return_line` | 新建 | **必须引用原交易行**；退款=支付行反向 | R5 |
+| 19 | `store_day_close` / `_line` | 新建 | 日结与支付对账；差异 → `tasks` | R6 |
+| 20 | `item_barcodes` | 新建（跨域子表，挂 `items`；字段级见 §4.3 独立 spec） | 一品多码：GTIN / 店内码 / PLU / 供应商码，共用一份库存；秤码不入表 | R2 |
+| 21 | `store_shift_declaration` | 新建（挂 `store_shift`） | 起始金额声明、支付方式声明（可多次，盲关后可补录） | R1 |
+| 22 | `store_stock_clearance` / `_line` | 新建 | 日清单：清零 + 报损 + 折价档位 | R3 |
+
+只读投影（不建表）：门店可售量视图、小票视图、日结汇总视图——按现有「只读派生」惯例实现。
+
+### 4.3 商品主数据扩展（跨域；字段级已独立成 spec）
+
+> **字段级设计、迁移与分期已移到独立 spec**：[spec-item-master-data-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-item-master-data-2026-12-13.md)（研究：[research-item-master-data-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-item-master-data-2026-12-13.md)）。本节只保留零售侧的**引用约束**；`item_barcodes` 即对象清单第 20 项，其余为跨域扩展，不单独计入零售对象。
+
+| 对象 | 现状 | 需要补 | 零售侧引用约束 |
+|---|---|---|---|
+| `items` | `base_uom` / `barcode`（单条码）/ `net_weight` / `gross_weight` | `is_weighted`（称重商品）、`near_expiry_days`（临期阈值）、`min_remaining_shelf_life_days`（收货剩余期）、`style_code`（同款聚合，M3） | 称重商品无 PLU 不能开单；临期阈值供 R3 折价/下架判定；R3「同款/同系列」促销按 `style_code` 聚合 |
+| `item_barcodes` | 新建子表（单列 `barcode` 不够） | GTIN / 店内码 / PLU / 供应商码，`uom_id` 标包装层级 | 任一码命中即同一 `item_id`；多码共用一份 `inventory_balance`；秤码不入表 |
+| `item_uom_conversions` | `(item_id, uom_id) → factor`，1 个 uom = factor 个 `base_uom` | `level_no`（包装层级）、`is_sales_uom`（可售单位） | 扫箱码按箱价成交、库存只按 `base_uom` 记账；拆零/组装走单据，不改 `factor` |
+| `item_listings` | 新建 | 门店可售状态 + 有效期 + 禁售原因 | 无有效 listing ⇒ 拒新单；退货不受限；停售不动库存 |
+| `item_structures`（`usage='sales'`） | 已有结构/BOM 与 `bundle_fulfillment_policy` | 组合商品口径（explode / pre_packed） | explode 过账必须带结构版本快照 |
+
+> 边界：以上属**物料主数据域**，由 `items` 的签发冻结规则（`code/item_type/base_uom` 冻结，建议扩 `is_weighted`）与审批承接，零售模块只读不改。R2 三条硬验收（称重无 PLU 不能开单、一品多码共用库存、散/提/箱只按 `base_uom` 记账）分别由该 spec 的 I-06 / I-05 / I-11 承接。**款式（SPU）不建父行**：R3「同款/同系列」促销只按 `items.style_code` 聚合（该 spec I-29/I-30），不引入第二套商品层级。条码查询与扫码解析一律走 `item_barcodes`（`items.barcode` 是派生只读镜像，真源见该 spec I-35），零售侧不得读 `items.barcode` 做判定。
+
+### 4.4 关键对象字段与状态机（字段级草案，非 DDL）
+
+> 定位：本节是 **schema 设计的输入**，不是 DDL。命名沿用平台既有惯例（`snake_case`、外键 `*_id`、`status` 枚举、软删 `deleted_at`）；枚举写成 `{a,b,c}`。真正建表由 `meta/schemas/*.yaml` 生成并走迁移，本节只固定**字段语义与不变量**。
+> 只列「会改变行为」的字段，通用字段（`id`/`created_at`/`updated_at`/`version`/`org_id`）不再重复。
+> 4.4.10 / 4.4.11 / 4.4.13 为「复用 / 参数-不建表」落点说明；4.4.14–4.4.16 为 v0.6 追加的 3 张 R1 薄对象（补全 §4.2 清单的 20 张表）。
+
+#### 4.4.1 `store_profile`（R1，1:1 挂 `location`）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `location_id` | FK | unique, not null | 校验该 location 的 `warehouse_role='store'`；一个门店最多一条 profile |
+| `franchise_type` | enum | `{direct,franchise,joint}`，默认 `direct` | D-R14：模型支持三态，业务一期只跑直营 |
+| `price_control_mode` | enum | `{central,store_editable,store_range}`，默认 `central` | D-R11；`store_range` 时下面两项至少填一项 |
+| `min_margin_pct` | numeric(6,4) | 0–1，可空 | 门店改价毛利率下限 |
+| `max_discount_pct` | numeric(6,4) | 0–1，可空 | 门店改价最大折扣 |
+| `day_cutoff_time` | time | 默认 `00:00` | D-R17 营业日切点；早于切点提交的交易归前一营业日 |
+| `manager_employee_id` | FK | 可空 | 店长（承接审批与任务认领） |
+| `default_rate_table_id` / `default_tax_classification_id` | FK | 可空 | 门店缺省价目表与税务分类。**税分类只在门店为独立纳税主体时填**；税码求值仍归税域单点，retail 不自己算税（D-R19 / D-R21） |
+| `status` | enum | `{active,suspended,closed}`，默认 `active` | 停业/关店 |
+
+不变量：
+1. 无 profile 的 `location` **不能开班次、不能建交易**（R1 验收③）。
+2. `status ≠ active` 时：禁止开班次/建交易/门店收货；允许退货、查询与日结收尾。
+3. `price_control_mode='store_range'` 且两项阈值均为空 → 视为配置不完整，门店改价**一律拒绝**（不是「不限」）。
+4. 负库存策略**不落本表**：门店级开关读控制参数 `allow_negative_stock`（`inventory_guard_service` 已按 org / location 作用域解析），本表不得新增同义列（D-R21）。
+
+#### 4.4.2 `store_shift`（R1）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` / `register_id` | FK | not null | 收银台来自 `store_cash_register` |
+| `business_date` | date | not null | 开班时按 `day_cutoff_time` 冻结，后续不再变 |
+| `shift_no` | text | unique(`store_id`,`business_date`,`register_id`,`shift_no`) | 门店当日第几班 |
+| `opened_by_employee_id` / `opened_at` | FK / ts | not null | |
+| `blind_closed_at` / `closed_at` | ts | 可空 | 盲关时间与关账时间分离 |
+| `closed_by_employee_id` | FK | 可空 | 允许非开班人关账（交接场景） |
+| `status` | enum | `{open,suspended,blind_closed,closed,voided}` | 四态 + 无交易作废 |
+
+状态机：
+
+```
+            suspend                resume
+  open ───────────────> suspended ─────────> open
+   │  │                     │
+   │  └── blind_close ──────┴──> blind_closed ── declare + close ──> closed
+   │                                      │
+   └────────── cancel（仅当无 posted 交易）─┴──────────────> voided
+```
+
+不变量：
+1. 同一 `register_id` 同时刻**最多一个** `open|suspended` 班次（部分唯一索引）。`blind_closed` 已释放收银台，允许同台开新班。
+2. `blind_closed → open` **禁止**；`closed → open` **禁止**；`closed` 是终态。
+3. `blind_close` 前置：该班次 `posting_state='pending'` 的交易必须为 0（离线未补传不许关班时需显式强制，且写审计）。
+4. 班次不落销售汇总字段：班次合计、支付合计由交易表**派生视图**给出（避免第二份账）。
+5. 溢短只在 `closed` 时计算，且只算 `tender_type='cash'`（非现金差异属日结对账，不属钱箱）。
+
+#### 4.4.3 `store_shift_declaration`（R1）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `shift_id` | FK | not null | |
+| `type` | enum | `{start_amount,tender_declaration}` | 起始金额 / 支付方式声明 |
+| `tender_type` | enum | `{cash,card,wechat,alipay,voucher,other}`，`start_amount` 恒为 `cash` | |
+| `amount` | numeric(18,4) | ≥ 0 | 声明金额（不是系统计算值） |
+| `declared_by_employee_id` / `declared_at` | FK / ts | not null | |
+| `post_blind` | bool | 默认 `false` | 盲关后补录标记 |
+| `note` | text | 可空 | 补录原因（`post_blind=true` 时必填） |
+
+不变量：
+1. `start_amount` 每班**恰好一次**，且必须早于该班首笔 `posted` 交易。
+2. `tender_declaration` 可多次追加；**盲关后补录只追加、不覆盖**，`post_blind=true`。
+3. 声明是**人工事实**，系统不得用计算值回填；溢短 = 声明合计 − 系统应收。
+4. 起始金额的唯一事实源是本表：`cash_drawer_session.opening_float` 只能由 `start_amount` 派生回填，不得独立录入（D-R22）。
+
+#### 4.4.4 `retail_transaction`（R4）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` / `register_id` / `shift_id` | FK | not null | |
+| `business_date` | date | not null，提交时冻结 | 与班次一致；跨切点交易归前一营业日 |
+| `receipt_no` | text | unique(`store_id`,`receipt_no`) | 对外小票号，由门店号 + 收银机号 + 序号构成 |
+| `device_id` / `local_seq` | text / int | unique(`store_id`,`device_id`,`local_seq`) | D-R7 离线幂等键；`local_seq` 必须**落盘**（进程重启不回零） |
+| `occurred_at` / `submitted_at` | ts | not null | 客户端发生时间 / 服务端接收时间；库存过账按 `occurred_at` 排序 |
+| `channel` | enum | `{pos,online_pickup,marketplace}`，默认 `pos` | D-R15；后两值只作订单来源 |
+| `external_order_ref` | text | 可空 | 线上单引用，非空时 `channel≠pos` |
+| `currency` | text | not null | 单币种（门店币种） |
+| `gross_amount` / `discount_amount` / `net_amount` / `tax_amount` | numeric(18,4) | ≥ 0 | 金额恒等式见下 |
+| `rounding_amount` / `paid_amount` / `change_amount` | numeric(18,4) | | 抹零、实收、找零 |
+| `member_ref` | text | 可空 | 只存会员标识，不建会员表（G8） |
+| `status` | enum | `{draft,suspended,posted,voided}` | 业务状态 |
+| `posting_state` | enum | `{pending,posted,failed}`，默认 `pending` | 库存/账务落地状态，与 `status` **正交** |
+| `posting_error` | text | 可空 | `failed` 时必填，进任务池 |
+| `reversal_of_transaction_id` | FK 自引用 | 可空 | 整单冲正指向原交易 |
+
+金额恒等式（服务端入口校验，不满足直接 `VALIDATION`）：
+`net_amount = gross_amount − discount_amount`；`paid_amount = net_amount + tax_amount + rounding_amount`；`change_amount = paid_amount − 应收`。
+
+状态机：
+
+```
+draft ──挂单──> suspended ──恢复──> draft
+draft ──提交──> posted
+posted ──冲正──> voided（新建反向交易，原单不变）
+draft|suspended ──本地作废──> voided（未过账，不产生库存与资金事实）
+```
+
+不变量：
+1. `posted` 后**除 `status→voided` 外任何字段不可改**（含金额、行、支付）；冲正不改原单，落一张 `reversal_of_transaction_id` 的反向交易。
+2. `status='posted'` 且 `posting_state='failed'` 是**合法组合**：交易是事实，库存未落地；必须进任务池重试，不得阻塞下一笔。
+3. `posted` 与 `posting_state='pending'` 的组合只允许出现在离线补传途中，`blind_close` 前必须清空或在审计中说明。
+4. 重复提交同一幂等键 → 返回**已存在的原交易**（HTTP 200），不新建、不重复扣库。
+
+#### 4.4.5 `retail_transaction_line` / `retail_payment` / `retail_transaction_discount`（R4）
+
+| 对象 | 关键字段 | 不变量 |
+|---|---|---|
+| `retail_transaction_line` | `transaction_id`、`line_no`、`item_id`、`barcode_used`、`uom_id`、`quantity`、`unit_price`（原价）、`line_gross`、`discount_allocated`、`line_net`、`tax_amount`、`price_source ∈ {rate_table,manual,promotion,clearance}`、`promotion_hits`(JSON `[{rule_id,rule_version,tier_index,amount}]`)、`manual_price_reason`、`approved_by` | `Σ discount_allocated = header.discount_amount`；`line_net = line_gross − discount_allocated`；`quantity > 0`（退货走 `retail_return_line`）；`price_source='manual'` 必须有原因 + 审批人 |
+| `retail_payment` | `transaction_id`、`line_no`、`direction ∈ {in,out}`、`tender_type`、`amount`、`external_ref`、`status ∈ {registered,reversed}`、`authorized_at`、`captured_at` | `Σ direction='in'` = `paid_amount`；只登记不接网关（D-R6）；退款行 `direction='out'` 必须引用原支付行 |
+| `retail_transaction_discount` | `transaction_id`、`line_no`、`source ∈ {promotion,manual,coupon,rounding}`、`rule_id`、`rule_version`、`amount` | 每笔折扣必须有 `source`；`source='promotion'` 必须有 `rule_id + rule_version`（可复算） |
+
+> `price_source` 与 `promotion_hits` 是「**事后能复算出同样的价**」的唯一依据（D-R4）。快照只存 `rule_id/version/tier/amount`，不存整条规则（§9 风险 2）。
+
+#### 4.4.6 `promotion` / `promotion_rule` / `promotion_scope`（R3）
+
+| 对象 | 关键字段 | 说明 |
+|---|---|---|
+| `promotion` | `code`、`name`、`channel`、`status ∈ {draft,approved,active,expired,revoked}`、`valid_from/valid_to`、`approval_request_id` | 活动头；**审批通过 ≠ 生效**，还要在时间窗内 |
+| `promotion_rule` | `promotion_id`、`type ∈ {amount_off,percent_off,buy_x_get_y,nth_discount,bundle_price,time_window_discount,member_price}`、`concurrency_mode ∈ {exclusive,best_price}`、`priority`（默认 100，小者优先）、`condition`(JSON)、`benefit`(JSON)、`version` | D-R5：字段预留 `best_price`，一期只实现 `exclusive` |
+| `promotion_scope` | `promotion_id`、`scope_type ∈ {store,store_group,store_type,item,item_group,category,member_tier}`、`scope_ref` | 支持按门店类型收窄（D-R14 加盟场景） |
+
+求值契约：
+- 纯函数 `evaluate(cart, context) → hits[]`，无副作用、不写库。
+- `condition` 只允许声明式表达（金额门槛 / 件数门槛 / 商品集合 / 时段 / 会员层级），**不允许脚本或表达式注入**。
+- 同一行在 `exclusive` 下取 `priority` 最小的一条；同优先级按 `rule.version` 新者优先，仍相同则取金额最大，并记 `tier_index`。
+- 命中结果同时写 `retail_transaction_line.promotion_hits` 与 `retail_transaction_discount`。
+
+#### 4.4.7 `retail_return` / `retail_return_line`（R5）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` / `register_id` / `shift_id` | FK | not null | 退货发生门店（可能与原交易不同店） |
+| `return_no` | text | unique(`store_id`,`return_no`) | |
+| `original_transaction_id` | FK | 可空 | 空 = 无原单退货，**必须审批**（D-R8） |
+| `return_type` | enum | `{customer,price_adjust,damage}` | 客退 / 差价补偿 / 报损退回 |
+| `status` | enum | `{draft,pending_approval,approved,posted,rejected}` | |
+| `refund_tender_mode` | enum | `{same_as_original,override}` | `override`（换渠道退款）需审批 |
+| `refund_total` | numeric(18,4) | ≥ 0 | |
+| `retail_return_line.original_line_id` | FK | 可空 | 有原单时必须填 |
+| `retail_return_line.reason_code` | enum | `{quality,wrong_item,no_receipt,cross_store,other}` | `no_receipt` 与 `cross_store` 强制审批 |
+| `retail_return_line.restock` / `stock_segment` | bool / enum | | 是否回可售段；报损回 `damaged` 段 |
+| `refund_payment_id` | FK | 可空 | 指向原支付行（`refund_tender_mode='same_as_original'` 时必填） |
+
+不变量：
+1. 累计退货量（含本次）≤ 原行 `quantity − 已退量`；`price_adjust` 例外但须引用原行。
+2. `refund_total ≤ 原行净额`（`price_adjust` 按差额算）。
+3. 跨店（`store_id ≠ 原交易 store_id`）需：原店/本店 `store_profile` 允许 + 权限点 + 审计；**库存回本店**，损耗归属按配置（默认本店承担）。
+4. 退款支付行的 `tender_type` 必须与原支付行一致；不一致走 `override` + 审批。
+
+#### 4.4.8 `store_day_close` / `_line`（R6）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` / `business_date` | FK / date | unique 组合 | 一店一营业日一条 |
+| `status` | enum | `{open,counting,balanced,diff_pending,closed}` | |
+| `expected_by_tender` / `declared_by_tender` / `diff_by_tender` | JSON | 键 = `tender_type` | 期望 / 声明 / 差异 |
+| `diff_total` | numeric(18,4) | | 差异合计（可负） |
+| `closed_by_employee_id` / `closed_at` / `note` | | | |
+
+状态机：
+
+```
+open ──> counting ──> balanced ──> closed
+                  └─> diff_pending ──> balanced（调平）
+                                  └──> closed（带差异关账，必须审批）
+```
+
+不变量：
+1. `closed` 后该营业日的交易、支付、班次**全部只读**；需要更正只能走次日调整凭证（D-R9）。
+2. 差异只生成 `tasks` + 调整凭证，**不修改交易**。
+3. `expected_by_tender` 必须能从支付行逐笔下钻复核（R6 验收④）。
+4. 日结不等于财务关账：不复用财务期间语义（§9 风险 4）。
+5. `expected_by_tender` / `declared_by_tender` / `_line` 是**关账时点只读快照**：对外口径与凭证生成一律从 `retail_payment` 与声明表聚合，禁止把快照当账务真源回读（D-R22）。
+
+#### 4.4.9 `store_stock_clearance` / `_line`（R3，日清）
+
+| 字段 | 约束 | 说明 |
+|---|---|---|
+| `store_id` / `business_date` / `cutoff_time` | not null | 日清基准 |
+| `status ∈ {draft,approved,executed,cancelled}` | | 审批后才可执行 |
+| `_line.item_id` / `batch_id` / `qty_before` / `qty_cleared` / `qty_damaged` | | 清零与报损分开记 |
+| `_line.disposal_mode ∈ {discard,staff_meal,transfer}` | | 报损去向 |
+| `_line.discount_tiers`(JSON `[{after_minutes,discount_pct}]`) | | 时段阶梯，如 19:00 起每 30 分钟降 10% |
+
+不变量：
+1. 折价**不写 `rate_table`**，而是生成本日 `time_window_discount` 促销实例；交易行 `price_source='clearance'` + `promotion_hits.tier_index`。
+2. 执行后清零量必须走 `inventory_adjustment` 报损/转移，不得直接改余额（R2 验收）。
+3. 日清只作用于当日必须卖完的货；**临期**（批次效期）走另一条链路，不混用（D-R13）。
+
+#### 4.4.10 门店价（R3，**不建表**，D-R19）
+
+| 落点 | 内容 | 说明 |
+|---|---|---|
+| `factor_catalog` | 新增 `location` 因子（`object_type='location'`，`field_id='location_id'`） | 让 `key_schema.key_fields` 能引用门店 |
+| `key_schema` | 新增 `code='store_item'`，`key_fields=[location_id, item_id]` | 门店 × 商品；元素必须能在 `factor_catalog.field_id` 中解析 |
+| `rate_table` | 复用 `type='standard'` + `owner_org_id`（销售组织） | 不加维度列 |
+| `rate_record` | `keys={location_id,item_id}` + `uom_id` + 金额 + 生效窗 | 门店价真源 |
+| `change_request` | 调价走既有审批 + 生效期 | 不建 `retail_price` |
+
+不变量：
+1. 门店价只走 `rate_table` / `rate_record` 取价链（含生效期与审批），retail 侧**不得**另存一份价。
+2. `rate_record.keys` 必须与 `key_schema` 完全对齐；缺键 = 不命中，不允许缺省补全。
+3. 区域价若确需 `store_group`，在同一 `factor_catalog` 另登记组因子 + 第二组 `key_schema`，不建第二套价表；本期不做。
+
+#### 4.4.11 门店补货策略（R2，**不建表**，控制参数）
+
+| 参数 | 作用域 | 默认 | 说明 |
+|---|---|---|---|
+| `retail.restock_lead_days` | org / location | 1 | 补货提前期（天） |
+| `retail.auto_replenish` | org / location | `false` | 是否允许自动生成要货（落 `transfer_order.source='replenishment'`） |
+| `inventory_allow_negative` | org / location | `false` | 既有参数，retail 只读不新造（`inventory_guard_service`） |
+
+落点：按各 BO 的 `seeds.control_parameters` 声明 `{code, name, domain: retail}`，由 seed 生成器幂等落 `control_parameter_defs`；门店差异用参数作用域（dims 带 `location_id`）表达，**不建门店策略表**。
+
+不变量：
+1. **不承载可售口径**：可售定义是平台常量 `stock_status='unrestricted' ∧ stock_segment_type='owned'`（D-R3），不得门店化；唯一函数 `retail_availability_service.available()` 供 `/retail/availability`、POS 行校验、要货建议共用。
+2. **不新增** `stock_segment_type` 值；陈列/暂存拆分不在本期（D-R3）。
+3. 参数只存**行为开关与阈值**，不存业务数据；变更落 `audit_log`（D-R18 同口径）。
+
+#### 4.4.12 `store_receipt_note`（R2，薄）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `receipt_id` | FK | not null，unique | 一张收货单一条店侧确认 |
+| `store_id` | FK | not null | |
+| `received_by_employee_id` | FK | not null | 收货人 |
+| `received_at` | datetime | not null | |
+| `variance_qty` / `variance_amount` | numeric(18,4) | 默认 0 | 店侧差异（不写回 `receipt_line`） |
+| `status` | enum | `{draft,confirmed,disputed}` | |
+| `dispute_task_id` | FK | 可空 | 差异生成任务后回填 |
+
+不变量：
+1. 收货数量事实仍以 `receipt` / `receipt_line` 为准，本表**只存店侧确认与差异**，禁止双写数量。
+2. 确认状态若有差异，必须生成 `tasks`（R2 验收③）。
+3. `confirmed` 后不可改；更正走冲销 + 新确认单。
+
+#### 4.4.13 门店要货（R2，**不建表**）
+
+| 落点 | 内容 |
+|---|---|
+| `transfer_order` | 补 `source ∈ {manual,replenishment}`（默认 `manual`）+ `replenishment_request_no`（可空） |
+| 状态 | 复用转单 `draft→submitted→approved→…`，不另起状态机 |
+| 差异 | 要货量与实际配货量差异落 `transfer_order_line` 既有数量差，不新增列 |
+
+不变量：
+1. 要货不新起单据类型；审批、配货、收货链路全部复用 `transfer_order`。
+2. `source='replenishment'` 只影响报表归集与自动生成入口，不改变单据语义。
+
+#### 4.4.14 `store_calendar`（R1，薄）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` | FK | not null，与 `business_date` 联合唯一 | 挂 `location`（门店） |
+| `business_date` | date | not null | 营业日（不是自然日，见 D-R17） |
+| `open_time` / `close_time` | time | 可空 | 都空 = 24 小时营业；都填则 `open_time < close_time` |
+| `status` | enum | `{open,closed,holiday}`，默认 `open` | `closed`=临时闭店；`holiday`=节假日 |
+| `note` | text | 可空 | 闭店/节假日原因 |
+
+不变量：
+1. 营业日独立于自然日：`store_profile.day_cutoff_time` 决定交易归属的 `business_date`，本表只声明该日的营业时段与例外（D-R17）。
+2. `status ∈ {closed,holiday}` 时 `shift_open` 拒绝建班次，除非带 `force=true` 并落审计（与 D-R18 手工开钱箱同口径）。
+3. `(store_id, business_date)` 唯一：一天一条，不做时段多条。
+4. 「今天能否开单」= `store_profile.status='active'` ∧ 本表当日 `status='open'`（无记录按 `open` 处理）；判定只在 `shift_open` 一处实现，不得在别处各算一遍（D-R21）。
+
+#### 4.4.15 `store_cash_register`（R1，薄）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` | FK | not null | 挂 `location`（门店） |
+| `code` | varchar(40) | not null，同店唯一 | 收银台编号（如 `POS-01`） |
+| `device_id` | varchar(64) | 可空，`(store_id, device_id)` 唯一 | POS 设备标识；离线幂等键的组成（D-R7） |
+| `status` | enum | `{active,inactive}`，默认 `active` | 停用不再被新班次引用 |
+| `remark` | text | 可空 | |
+
+不变量：
+1. 停用只改 `status`，不删行：历史班次与交易仍需引用。
+2. 同一收银台同一时刻只能有一个 `open` 状态的 `store_shift`（§4.4.2 不变量在本表侧的落点）。
+3. `device_id` 是离线幂等键 (`store_id`,`device_id`,`local_seq`) 的一部分；未绑定设备的收银台不允许离线开单。
+
+#### 4.4.16 `cash_drawer_session`（R1，薄）
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `store_id` / `shift_id` | FK | not null | `shift_id` 只允许关联 `open` 班次 |
+| `opened_by_employee_id` / `opened_at` | FK / datetime | not null | 开钱箱人与时间 |
+| `opening_float` | numeric(18,4) | not null，默认 0 | 备用金**派生快照**：由 `store_shift_declaration(type='start_amount')` 回填，不可独立录入（D-R22） |
+| `closing_count` / `expected_cash` | numeric(18,4) | 可空（关账时填） | 实点现金 / 系统应有现金 |
+| `status` | enum | `{open,closed}`，默认 `open` | |
+| `forced_open` | bool | 默认 `false` | 非正常流程开箱 |
+| `force_reason` | text | 可空，`forced_open=true` 时必填 | |
+
+不变量：
+1. 手工开钱箱（`forced_open=true`）必须写 `audit_log` 并填 `force_reason`（D-R18）。
+2. 溢短（`closing_count - expected_cash`）只记录不调整账：差异进 `store_day_close._line` 与 `tasks`，与 D-R9 同口径。
+3. `shift_id` 只能指向 `status='open'` 的班次；班次关闭后不得新开钱箱。
+
+---
+
+## 5. 关键建模决策（D-R1…D-R22）
+
+| # | 决策 | 理由 |
+|---|---|---|
+| D-R1 | **门店不新建实体**：沿用 `location`，门店 = `location_type in ('site','warehouse')` + `warehouse_role='store'`（现有枚举），经营属性放 `store_profile`（1:1） | `location` 是账/地分离的事实源（`inventory_balance`、调拨、履约都引用它）；新建 `store` 表会制造第二个「地点」事实。**不建议**为此新增 `location_type='store'`——会牵动树规则与账务口径 |
+| D-R2 | **POS 交易独立于 `sales_order`** | 即时结算、一笔交易多笔支付、含税口径、退货必须引用原交易、小票号与离线键、交易不可改只能冲正——这五条都与 `sales_order` 的可改、可拆、走履约链路的语义冲突 |
+| D-R3 | **门店库存零新表**（v0.6 修订）：可售 = `stock_status='unrestricted'` 且 `stock_segment_type='owned'`；锁定 = `stock_status='blocked'`；**不扩 `stock_segment_type`** | `inventory_balance` 唯一键已含 `stock_status` 与 `stock_segment_type`；但后者枚举是**货权轴**（`owned` / `sales_order_line` / `supplier_consignment` / `customer_owned` / `supplier_custody` / `project_task`），且已被 `customer_consignment_service`、`inventory_reservation_service` 按值分支消费；「陈列/暂存」塞进去会污染语义。「可用/冻结」轴本来就有 `stock_status`，不需要新维度 |
+| D-R4 | **促销 = 规则声明 + 纯函数求值 + 行级快照** | 三家的教训一致：促销逻辑一旦写成流程/代码分支就不可追溯。快照保证「事后复算得出同样的价」 |
+| D-R5 | **修正 v0.2**：`promotion_rule` 预留 `concurrency_mode ∈ {exclusive, best_price}` + `priority`；一期只实现 `exclusive`（一行同时只命中一个促销），不做叠加与分摊 | 叠加需要「优先级 + 可否叠加 + 分摊」，无真实用例前是过度设计；但字段不预留，二期改模型就要动已落的交易快照（D365 三模式佐证） |
+| D-R6 | **支付只登记不接网关**：`retail_payment` 存方式/金额/外部参考号，清结算在外部 | 支付网关涉及合规与资金，平台不该持有 |
+| D-R7 | **离线幂等键** = (`store_id`, `device_id`, `local_seq`) 唯一 | Salesforce POS 的「离线模式」证明这是零售 POS 的硬需求；没有幂等键，补传必然重复扣库 |
+| D-R8 | **修正 v0.2**：退货必须引用原交易行；**默认同店，跨店退货可配置且需权限**，退款行须与原支付行一一对应 | 防「无源退货」失真；但 Shopify 支持任意地点退换、国内多地政策鼓励「异地异店无理由退货」，一刀切禁止会变成死规则 |
+| D-R9 | **日结差异不改交易**，只生成任务 + 调整凭证 | 与 P2「事件账为准」同源：已发生的交易是事实，差异是另一张凭证 |
+| D-R10 | 数据范围复用**位置维度**；不新增 `store` 权限维度 | 现有维度体系已能按 `location` 收窄；新增维度会让权限矩阵翻倍 |
+| D-R11 | **门店级价格管控模式**：`store_profile.price_control_mode ∈ {central, store_editable, store_range}`；`store_range` 需带 `min_margin` / `max_discount`；门店改价一律走 `change_request` 留痕 | 有赞「强管控 / 自定义价格 / 建议售价区间」三档 + 拉卡拉「改价开关 + 折扣上限」；美宜佳（弱管控）与超盒算（强管控）两极共存，硬编码必失败 |
+| D-R12 | **门店负库存售卖走控制参数** `allow_negative_stock`（默认关闭，按 org / location 作用域解析）；**不落** `store_profile` / `store_stock_policy` 列（D-R21） | 银豹「0 库存销售管理」是国内默认可配项；写死「禁止负库存」会让新店与鲜食店无法营业。平台已有 `inventory_guard_service` 的参数解析，复用即单源 |
+| D-R13 | **日清与临期分离**：日清 = 日清单据（清零 + 时段阶梯折价）；临期 = 批次效期 + 预警 + 折价；两者都落价格快照，**不引入算法** | 思迅「日清管当天必须卖完的货、临期管保质期内的货」双机制；钱大妈 19:00 起每半小时降一折；美团小象的临期算法属优化域 |
+| D-R14 | **冻结 §10-Q1**：模型支持加盟（`franchise_type` 三态 + `price_control_mode` 三档 + `promotion_scope` 门店类型维度），**业务一期只做直营**，加盟结算（商品归属/毛利分成/账期）不做，单列 R7 评估 | 美宜佳（弱管控）与超盒算（强管控）两极都是真实商业模型，开关化才能同时覆盖；只建直营模型会让二期改门店属性、价格表维度、促销 scope、权限矩阵四处，且历史交易已落快照不可补算 |
+| D-R15 | **冻结 §10-Q2**：线上**只作订单来源**。`retail_transaction` 增 `channel` + `external_order_ref`；线上单进既有 `sales_order` / `fulfillment_pickup`，不建购物车/详情页/内容/营销 | 国内 SaaS 的线上商城本质是私域营销产品，复杂度在装修、玩法、支付分账，与 6 子域几乎不重叠；我们已有订单与履约落点 |
+| D-R16 | **冻结 §10-Q3**：**不自研 POS 前端**。交付 = 取价/建交易/离线补传三端点 + 幂等与审计规则；`store_cash_register` 只登记外部设备标识 | 海鼎/科脉/银豹把前端与硬件做成独立产品线；SAP 的切口正是「POS Data Transfer & Audit」；自研要背设备驱动、票据模板、离线库、多端更新四件事 |
+| D-R17 | **营业日独立于自然日**：`store_profile.day_cutoff_time` 定义切点，交易**提交时冻结** `business_date`（唯一入口 `resolve_business_date(store, occurred_at)`）；班次、日结、门店库存作业全部按 `business_date` 归集 | 便利店/夜宵店的凌晨交易必须归前一营业日，否则日结永远对不平；`occurred_at` 只用于库存过账排序。**注：未检索到厂商公开的切点细则，本条属行业惯例推断，需业务确认时段（常见 00:00 / 03:00 / 06:00）** |
+| D-R18 | **敏感操作审计清单**（落 `audit_log`，R4 硬验收）：手工改价、折扣超限、抹零、整单作废/冲正、手工开钱箱、挂单超时清理、无原单退货、跨店退货、盲关后补录声明、负库存售卖 | 防损是零售的真实成本项；国内 9 家中 7 家把「改价/作废/开钱箱」列为店长级权限；这些动作**不需要新对象**，但必须有「谁/何时/哪台设备/原值→新值」四要素 |
+| D-R19 | **平台对象映射修正**：① 门店「税区」改为 `default_tax_classification_id`（平台无地域税区）；② 门店价**不新增价目表维度列**，而是往 `factor_catalog` 登记 `location` 因子 + 新建 `key_schema(code=store_item)`，价目行落既有 `rate_record.keys` | 实测：税只有 `tax_classification`（客户/供应商/物料**用途**轴）+ `tax_code` + `tax_rate`，无地域列；`rate_table` 只有 `owner_org_id`/`party_id`，没有 location 维度；现成 `key_schema` 只有 `[item_id]`、`[carrier_id,lane_id]`。走 factor/key_schema 能复用审批、生效期与价格快照；若给 `rate_table` 加维度列会分裂取价真源 |
+| D-R20 | **迟到交易（离线补传）不回写已关班次**：交易按 `occurred_at` 归原 `business_date` 入账，但班次/日结**不重开**；班次已 `blind_closed/closed` 或日结已关时，入账后生成「日结后调整」凭证 + 待办任务（复用 D-R9 的差异口径），`/sync` 返回 200 + `settlement_posted=false` | 原 §6.1 把「班次已关」定为 400 `VALIDATION`（不可重试），与 D-R7「离线补传必须能入账」直接冲突。已发生交易是事实，不能被关账挡掉；差异必须另立凭证而不是回填历史 |
+| D-R21 | **配置与口径只留一个落点**：① 负库存 → 控制参数 `allow_negative_stock`（不落 `store_profile` / `store_stock_policy` 列）；② 可售口径 = 平台常量 `unrestricted × owned` + `retail_availability_service` 唯一函数（不门店化）；③ 备用金事实源 = `store_shift_declaration(type='start_amount')`；④ `business_date` 唯一入口 `resolve_business_date(store, occurred_at)`，落盘即冻结；⑤ 条码真源 = `item_barcodes`；⑥ 门店补货/负库存策略走控制参数（不建 `store_stock_policy`） | 平台已有 `ControlParameterResolver` 解析 `PARAM_ALLOW_NEGATIVE`（`inventory_guard_service`），再在门店表写一列就是第二份开关；口径一旦门店化，日结、履约、可用量报表三处必然分叉；`items.barcode` 已是派生列（item-master I-35），双读必不一致 |
+| D-R22 | **派生与快照不得当账**：① `cash_drawer_session.opening_float`、`store_day_close` 的 `*_by_tender` / `_line` 是关账时点**只读快照**，对外口径与凭证一律从 `retail_payment` 与声明表聚合；② `promotion_rule` 用 `rule_type` 枚举 + `params` JSON + `params_schema_version` + 求值器注册表，新增规则类型只注册、不改核心；③ POS 写端点必须复用 `action_executor` 的审计与只读剥离 | 双账最先在备用金、日结差异、促销复算三处暴露；规则类型若写成 `if rule_type == …` 分支，就把「元数据驱动」退化成「代码驱动」，二期加规则要改核心；绕过 `action_executor` 会丢掉 D-R18 要求的「谁/何时/哪台设备/原值→新值」四要素 |
+
+---
+
+## 6. 与既有模块的接口（禁止新建执行引擎）
+
+| 接口 | 方向 | 约束 |
+|---|---|---|
+| 库存 | POS 交易 → `inventory_issue`/`inventory_transaction` | 必须走既有过账服务，**不允许直接改 `inventory_balance`** |
+| 价格 | POS/价签 → `pricing_api` | 促销求值结果作为「成交价」输入，不绕过定价服务 |
+| 履约 | 门店发货/BOPIS → `fulfillment_order` / `fulfillment_pickup` | POS 不发起履约；履约不读写 POS 交易 |
+| 任务 | 盘点差异、日结差异、退货审批 → `tasks` | 用 claim 策略 + SLA，不新建「异常池」 |
+| 事件 | 全部动作 → `state_changed` + `changed_fields` | 不新增事件类型族 |
+| 权限 | 收银员 / 店长 / 区域经理 | 用 `permission_set` + 位置维度，不硬编码角色名 |
+
+### 6.1 POS 集成契约（对外唯一入口）
+
+> D-R16 的落地物就是本节：平台只暴露下面这组端点，前端（外部 POS / 自助收银 / 移动收银 / 安卓秤）按契约对接，平台不提供任何界面。
+
+| 端点 | 方法 | 幂等键 | 用途 | 关键返回 |
+|---|---|---|---|---|
+| `/retail/price-eval` | POST | 无（纯读） | 取价 + 促销求值，支持单行与整车两种入参 | `unit_price`、`tax`、`hits[{rule_id,rule_version,tier_index,amount}]`、`business_date`、`snapshot_version` |
+| `/retail/transactions` | POST | (`store_id`,`device_id`,`local_seq`) | 建交易；重复键返回**已存在的原交易**（200，非 409） | `transaction_id`、`receipt_no`、`posting_state` |
+| `/retail/transactions/{id}/sync` | POST | 批次内逐条同键 | 离线补传：逐条幂等，**部分失败不回滚整批** | 每条 `accepted` / `rejected{error_class,message}` |
+| `/retail/returns` | POST | (`store_id`,`device_id`,`local_seq`)，与交易共用序列空间 | 退货/退款；同键重放返回原结果 | `return_id`、`refund_payment_ids` |
+| `/retail/availability` | GET | 无 | 门店可售量（可选，只读投影） | `on_hand`、`reserved`、`available` |
+
+**错误分类**（前端必须按类处理，不得一律重试）
+
+| 类 | HTTP | 含义 | 前端动作 |
+|---|---|---|---|
+| `VALIDATION` | 400 | 金额恒等式不成立、商品不在门店范围、称重商品缺 PLU、**在线**交易落在已关班次 | 修正后重提，**不可重试同报文**；离线补传的迟到交易不在此列，按 D-R20 返回 200 + 调整凭证 |
+| `CONFLICT` | 409 | 同幂等键但内容不一致、跨店退货未授权、价格快照版本过期 | 人工介入 / 重新取价 |
+| `TRANSIENT` | 503 | 过账服务繁忙、DB 瞬时不可用 | 指数退避重试（同键安全） |
+| `AUTH` | 401/403 | 权限或数据范围不足 | 提示店长授权 |
+
+**约束（这些是契约的一部分，不是建议）**
+
+1. **促销只在服务端求值**（D-R4 / SAP OPPS 单真源）：前端提交的是 `rule_id + rule_version + tier_index` 引用，**服务端重校验并自行计算金额**；不信任前端传来的折扣金额。
+2. **前端不缓存价格作为成交依据**，只缓存「最近下发的价格快照包」（由 `/retail/price-eval` 批量模式生成，不新增端点）；联网时必须重取。
+3. **离线动作白名单**：允许 开班次、开单、现金/已离线授权的支付登记、引用本地已有交易的退货、盲关；**不允许** 审批、日结关账、价格与促销维护、跨店退货、无原单退货（与 D365「按操作声明在线/离线可用性」同源）。
+4. **过账时序**：库存过账按 `occurred_at` 排序，接收按 `submitted_at`；同秒冲突按 (`device_id`,`local_seq`) 定序。
+5. **离线差额处理（设计推断，需自测）**：恢复后若服务端重算价与离线成交价不一致，**不修改已成交金额**，而是落一条 `adjustment` 折扣行并在任务池生成待确认项；差异超阈值（可配）转人工。**此条未在厂商公开文档中找到对应做法，属我们的设计推断，R4 必须先跑离线场景验证。**
+6. **审计**：四个写端点每次调用都写 `audit_log`（`device_id` + 操作人 + `request_id`），敏感动作另按 D-R18 清单加记原值/新值。
+7. **迟到交易（D-R20）**：离线补传成功但班次已 `blind_closed/closed` 或日结已关时，接口仍返 200（`settlement_posted=false`），系统在后台生成「日结后调整」凭证 + 待办任务；**禁止**把已关班次改回 open，也禁止把交易塞进 `day_close` 的历史汇总。
+
+---
+
+## 7. 分期与硬验收
+
+| 期 | 内容 | 硬验收（不满足不算完成） |
+|---|---|---|
+| **R0** | 边界冻结：域/子领域/对象清单/不采纳清单定稿 | ① §10 三问按建议冻结为 D-R14 / D-R15 / D-R16；② 18 个对象组（20 张本域新建表；#20 `item_barcodes` 已落地、#6 走控制参数不建表）与 3 个只读投影、§8 不采纳清单逐条确认；③ §4.4 字段草案与状态机进入 schema 设计评审并通过；④ §6.1 端点清单与错误分类经外部 POS 厂商确认可达；⑤ **retail 域注册**（`layering_baseline` 的 `domains.order` + 子包映射）且 `unclassified_policy=fail` 不报错 |
+| **R1** | 门店与班次（对象 1–5、21） | ① 门店可被 `inventory_balance`/调拨/履约引用且不新增地点表；② 营业时段可解析出「此刻是否营业」；③ 无门店不能开班次；④ 班次关闭必须有现金盘点；⑤ 班次四态 `open/suspended/blind_closed/closed` 可流转，盲关先释放收银台、后补声明；⑥ 「声明起始金额 / 支付方式声明 / 关账算溢短」是三个独立动作；⑦ 备用金定额在门店配置层，班次只能引用不能改写 |
+| **R2** | 门店库存作业（对象 6–8、20，复用既有单据与参数） | ① 余额唯一键不变；② 门店收货/盘点/调拨全部走既有服务；③ 盘点差异必须生成任务，不允许静默调整；④ 可售量 = 余额 − 预占 − 锁定，口径只有一处；⑤ 称重商品无 PLU 不能开单；⑥ 一品多码共用一份库存；⑦ 散/提/箱三包装下余额与成本只按 `base_uom` 记账 |
+| **R3** | 价格与促销（对象 9–13、22） | ① 同一行同一时刻只有一个生效价；② 促销命中结果必须写行级快照；③ 调价与促销生效走审批 + 时间窗，不靠后台作业「改价」；④ 促销下线后自动回落常规价；⑤ 时段阶梯折价按「经过分钟数」自动降档，并在交易行留下命中档位；⑥ 门店改价受 `price_control_mode` 约束（三档）并留痕 |
+| **R4** | POS 交易（对象 14–17） | ① (`store_id`,`device_id`,`local_seq`) 唯一且重复补传不重复扣库；② 交易只可冲正/退货，不可改；③ 多笔支付合计 = 应收；④ 交易与 `sales_order` 无隐式耦合；⑤ 离线序号必须落盘（进程重启不回零）；⑥ 交易审计可追溯（谁、何时、哪台设备、哪条规则） |
+| **R5** | 退货换货（对象 18） | ① 退货行必须引用原交易行；② 退款行与原支付行可一一对应；③ 跨店退货**默认拒绝、可配置开启且需权限**，每次跨店退货可审计 |
+| **R6** | 日结对账（对象 19） | ① 差异只生成任务与调整凭证；② 关账后交易只读；③ 日结合计与支付行合计可逐笔对平；④ 日结按支付方式归集，差异可下钻到具体交易；⑤ 抹零/退款差异可定位到单据 |
+
+> 会员/储值/礼品卡、线上商城前端、配货补货算法：**不在 R1–R6**，另立期次评估。
+
+### 7.1 决策 → 期次映射（防「决策悬空」）
+
+| 期次 | 必须落地的决策 | 不在本期落地但**字段/契约必须预留** |
+|---|---|---|
+| R0 | D-R14 / D-R15 / D-R16 冻结；D-R1 / D-R3 复核 | — |
+| R1 | D-R11 价格管控三档；D-R17 营业日切点；D-R18 班次与钱箱相关审计项 | `franchise_type`（R1 建字段，R7 才用结算语义） |
+| R2 | §4.3 商品主数据扩展（称重 / PLU / 一品多码 / 多包装层级）；D-R12 负库存策略 | `item_barcode` 的秤码类型（先建码型，不接秤） |
+| R3 | D-R5 促销并发字段与 `exclusive` 实现；D-R13 日清与临期分离 | `concurrency_mode='best_price'`；`promotion_scope.member_tier` / `promotion_rule` 的 `member_price` / `retail_transaction.member_ref`（只建值，数据源待会员域）；`retail_price` 不建表，走 D-R19 的 factor/key_schema |
+| R4 | D-R2 / D-R6 / D-R7；D-R18 交易侧审计项（改价、超限折扣、作废、抹零、开钱箱） | `channel='marketplace'`（只建值） |
+| R5 | D-R8（默认同店、跨店可配 + 权限）；D-R18 退货侧审计项 | 线上单退货引用口径（R5 开工前定） |
+| R6 | D-R9（差异不改交易） | — |
+
+反向检查（每条决策都必须有唯一归属期）：D-R1→R0/R1，D-R2→R4，D-R3→R0/R2，D-R4→R3，D-R5→R3，D-R6→R4，D-R7→R4，D-R8→R5，D-R9→R6，D-R10→R1，D-R11→R1，D-R12→R2，D-R13→R3，D-R14→R0，D-R15→R0/R4，D-R16→R0/R4，D-R17→R1，D-R18→R1/R4/R5，D-R19→R0/R3，D-R20→R4/R6，D-R21→R1/R2/R4，D-R22→R1/R4/R6。
+
+---
+
+## 8. 明确不做（连同理由）
+
+| 不做 | 理由 |
+|---|---|
+| POS 硬件驱动、票据打印、钱箱硬件对接 | 属于终端工程，平台只到「交易与钱箱记录」 |
+| 支付网关与清结算 | 合规与资金边界，只登记外部参考号 |
+| 会员营销云 / 积分引擎 / 优惠券发行 | 营销域独立，零售一期只需「会员标识」字段预留 |
+| 商品设计/PLM、供应商协同 | 属 `items` 与采购域，已有能力 |
+| 配货与自动补货算法（RA 类） | 需要预测与网络优化，属供应链计划；一期只做「要货单」 |
+| 离线多端冲突合并（同一单被两台设备改） | 零售 POS 天然「一单一次提交」，冲突合并是伪需求 |
+| 门店级多币种结算 | 单币种 + 税区即可；多币种属财务域 |
+| 电子秤价格下发 / 秤端价格表同步 | 秤是终端设备，价格权威在服务端；平台只提供取价端点，不下发设备价格表（D-R16） |
+| 削价签 / 电子价签（ESL）打印与下发 | 属终端与硬件生态；平台只保证「同一时刻只有一个生效价」这一数据前提 |
+| 联营分账 / 加盟资金结算 | 涉及资金合规与账期，属财务与结算域，单列 R7 评估（D-R14） |
+| 分部位拆解（整猪 → 部位）与组合商品 BOM 拆分 | 属加工/拆解与物料转换，不是零售交易；如需要走 `item` 转换单据 |
+| AI 秤图像识别（识别商品/数量） | 计算机视觉产品，与交易记录无关；只影响前端录入方式 |
+| 远程值守 / 智能巡检 / 能耗监控 | 属门店运营 IoT，与 6 子域无交集（国内研究中的「合并表达」项） |
+
+---
+
+## 9. 风险与外部对标要点
+
+1. **「门店不是仓库」的度**：门店有陈列/暂存/试穿/破损，若强行映射成仓库库位会产生大量伪库位。v0.6 口径只用 `stock_status`（可用/冻结）表达可售，**不扩 `stock_segment_type`、不引入门店库位树**；若后续确需「陈列区/后仓」物理拆分，另立 `storage_section` 维度并重新评估 `inventory_balance` 唯一键（见 D-R3）。
+2. **价格快照的存储成本**：促销价必须快照，但快照会放大交易表；建议快照只存「成交价 + 命中规则 id + 规则版本」，不存整条规则。
+3. **离线补传的顺序**：离线期间可能发生「先卖后盘」，补传后盘点结果会失真。建议离线交易带 `occurred_at`，库存过账按 `occurred_at` 排序而非接收时间。
+4. **日结与财务期间**：日结不是财务关账，不要复用 `payroll_period`/财务期间语义，避免第二套关账口径。
+5. **一品多码的盘点口径**：多码共用一份库存会让「按条码盘点」产生歧义，盘点与报损必须按物料而不是按条码，否则同一商品在两张单里被算两次。
+6. **时段折价的跨档结账**：阶梯折价按行命中档位，同一笔交易的不同行可能落在不同档（跨档瞬间），快照必须按行记录档位而不是按单记录。
+
+---
+
+## 10. 三个问题的建议（v0.2 新增，确认后冻结为 D-R14…D-R16）
+
+> 依据：国内 9 个样本（海鼎 / 多点 / 思迅 / 科脉 / 银豹 / 有赞 / 微盟 / 美宜佳 / 钱大妈）+ 海外 5 个样本。每条给「推荐 / 依据 / 不选的代价 / 对分期的影响」。
+
+### Q1 业态范围：是否含加盟？
+
+**推荐：业务只做直营连锁；模型必须支持加盟，但不做加盟结算。**
+
+- 落地：`store_profile` 增 `franchise_type ∈ {direct, franchise, joint}` 与 `price_control_mode`（D-R11），不新增门店实体。
+- 依据：国内两极都真实存在——美宜佳「三不做」让加盟商自主调商品结构与促销；超盒算反过来「定价权在总部、不许自发促销」。有赞把它做成「按门店开启自定义价格 + 建议售价区间」，拉卡拉做成「门店改价开关 + 折扣上限」。四家都是**开关**，没有一家用两套模型。
+- 不选的代价：只建直营模型，二期接加盟要同时改门店属性、价格表维度、促销适用范围、权限矩阵四处，且交易行已落价格快照，历史无法补算。
+- 分期影响：R1 增两个枚举字段（不新增对象）；R3 的 `promotion_scope` 增「门店类型 / 门店清单」维度；加盟结算（商品归属、毛利分成、账期）单列 R7，不做。
+- 附加约束（美宜佳配货争议的教训）：总部下发的任何指令（价格、促销、订货上限）必须可配置、可审计、可关闭，且对门店可见。
+
+### Q2 线上边界：只作订单来源，还是建商城前端？
+
+**推荐：只作订单来源。**
+
+- 落地：`retail_transaction` 增 `channel ∈ {pos, online_pickup, marketplace}` 与 `external_order_ref`；线上单进入既有 `sales_order` / `fulfillment_pickup`，零售模块只负责门店侧取货与落账，不建购物车、商品详情、内容与营销页。
+- 依据：国内 SaaS 的线上商城（有赞/微盟/银豹小程序）本质是私域营销产品，复杂度在内容装修、营销玩法、支付与分账，与本模块 6 子域几乎不重叠；多点/海鼎也把线上视为渠道接入。我们已有 `sales_order` + `fulfillment_*` 正是订单来源的落点。
+- 不选的代价：会把零售一期拖成电商平台，同时与营销域、支付域、内容域冲突，交付面成倍放大。
+- 分期影响：R4 只加两个字段，不新增对象；R5 需在开工前定一条：线上来的退货引用「原交易行」还是「线上订单行」。
+- 一个国内特有的线上规则提前记录：网单「称重退差」（按实际称重多退少补）属 R5 退款行规则，不是促销。
+
+### Q3 终端边界：POS 前端自研，还是只做后端？
+
+**推荐：只做后端 + 对外 POS 集成契约，不自研 POS 前端。**
+
+- 落地：交付物 = 三个端点（取价/促销求值、建交易、离线补传）+ 幂等与审计规则；前端由外部 POS / 自助收银 / 移动收银 / 安卓秤对接；`store_cash_register` 只登记外部设备标识。
+- 依据：海鼎（PC/自助/移动/AI 秤）、科脉（安卓收银机/平板/分拣秤）、银豹（云 POS）都把前端与硬件做成独立产品线；SAP 的切口正是「POS Data Transfer & Audit」——总部只接交易与审计，不碰终端。硬件驱动、票据模板、离线本地库是三条长期负担。
+- 不选的代价：自研前端要背设备驱动、打印模板、离线数据库、多端更新四件事，任何一件都会拖住 R4。
+- 分期影响：R4 验收从「有收银界面」改为「外部 POS 可完成一笔含促销、多支付、离线补传的交易」；R1 收银台改为登记设备；R6 日结仍由我方出（对账在服务端）。
+- 一个前提：既然是外部前端，**促销求值必须由服务端返回**（SAP OPPS 单真源），前端不得自算促销，只能落账。
+
+### 冻结建议
+
+三问若按上确认，建议直接冻结为 **D-R14（模型支持加盟、业务只做直营、结算不做）/ D-R15（线上只作订单来源）/ D-R16（不自研 POS 前端）**，并按本节改写 R1–R6 验收口径。若 Q1 选「一期就含加盟」，则 R3 促销 scope 与 R1 价格管控必须先做，且 R7 结算同期插入，整体顺延。
+
+---
+
+## 11. 开放问题与下一步
+
+### 11.1 三轮研究未验证的缺口（诚实标注，不当作已确认事实）
+
+| # | 缺口 | 影响 | 建议验证方式 |
+|---|---|---|---|
+| 1 | SAP OPPS 在多活动同时命中时的裁决细节（公开资料只说「单一真源」） | 影响 D-R5 二期 `best_price` 的取舍规则 | 找 SAP 零售实施顾问或客户样例；一期不受阻 |
+| 2 | D365 跨店退货的权限与库存归属细则 | 影响 D-R8 的默认值（回本店还是回原店）与损耗承担 | 官方 Partner 文档 / 试用环境实测 |
+| 3 | 海鼎、多点的数据模型级字段（PLU、称重精度、多包装换算方向） | 影响 §4.3 的字段粒度（`factor` 方向与精度） | 需要真实客户样例或接口文档；当前结论为中置信度 |
+| 4 | 有赞「建议售价区间」的粒度（按商品 / 按门店 / 按类目） | 影响 `store_profile.min_margin_pct` 放在门店级是否够 | 产品试用或帮助中心细则 |
+| 5 | 跨店退货的库存归属与损耗承担 | 影响 R5 的默认策略与凭证科目 | 需业务方拍定（见 §11.2） |
+| 6 | 营业日切点的厂商公开口径 | D-R17 目前属**行业惯例推断** | 需业务确认时段；同时确认「凌晨交易归前一日」是否符合财务口径 |
+| 7 | 离线价格快照 + 恢复后差额处理 | §6.1 第 5 条属**设计推断** | R4 必须先跑离线场景自测（断网 → 改价 → 恢复） |
+
+### 11.2 待业务裁决（R0 门禁必须先答）
+
+1. **营业日切点**取哪个值（00:00 / 03:00 / 06:00）？是否所有业态统一？
+2. **跨店退货默认回哪家店**的库存？损耗（折价/报损）由本店还是原店承担？
+3. **现金溢短阈值**（超过多少必须店长审批 / 转任务）？是否按门店等级分档？
+4. **负库存**是否对鲜食/日配业态开例外（D-R12 默认关闭）？
+
+### 11.3 下一步（R0 交付物）
+
+1. **schema 骨架**：按 §4.4 的 16 节字段（含 4.4.10 / 4.4.11 / 4.4.13 三节「复用 / 参数-不建表」说明、4.4.14–4.4.16 三张 R1 薄表），在 `meta/schemas/` 起草 18 个对象组 / 20 张表的 YAML（先骨架 + 唯一键 + 枚举，不写迁移）。
+2. **POS 契约**：把 §6.1 四个写端点整理成 OpenAPI 草稿，交 1–2 家外部 POS 厂商确认可达性。
+3. **字段评审**：以 §4.4 的「不变量」逐条过评审，重点三条——交易 `posted` 不可变、班次 `blind_closed` 释放收银台、退货累计量约束。
+4. **样本画像**：取 3 家直营门店（标准超市 / 便利店 / 生鲜）画「一天的业务流」，用来验证 R1–R6 的期次切分是否成立。
+5. **域注册**：在 `meta/tests/layering_baseline.json` 的 `domains.order` 增 retail 域代码，并补 `subpackage_domains` 映射（现为 D01–D10 + X1/X3 + P01–P06，`unclassified_policy="fail"`）；同时登记菜单层级前缀、权限维度复用 `location`。**此项未完成时 R1 任何新模块都会分层检查失败。**
+
+---
+
+## 12. 实现方案（v0.6 新增）
+
+### 12.1 批次与迁移清单
+
+| 批次 | 迁移 | 表（本域新建） | 前置 |
+|---|---|---|---|
+| R0 | 无迁移 | — | §11.3 五项（域注册 / 骨架 YAML / POS 契约 / 字段评审 / 样本画像） |
+| R1 | `v560` | `store_profile` / `store_calendar` / `store_cash_register` / `store_shift` / `store_shift_declaration` / `cash_drawer_session`（6） | 域注册完成；`location.warehouse_role='store'` |
+| R1b | `v561` | —（仅枚举种子：`tender_type` 走 DB 枚举以便门店扩展；`shift_status` / `declaration_type` / `cash_movement_type`） | `v560` |
+| R2 | `v562` | `store_receipt_note`（1）+ `seeds.control_parameters` 两条（`retail.restock_lead_days` / `retail.auto_replenish`，幂等落 `control_parameter_defs`）+ `transfer_order` 扩 `source` / `replenishment_request_no` | `v560`；`inventory_balance` 投影可读 |
+| R3 | `v563` | `promotion` / `promotion_rule` / `promotion_scope` / `store_stock_clearance` / `_line`（5）+ `meta/seeds/pricing.yaml` 增 factor 与 key_schema | `v562`；§12.4 取价链路验证通过 |
+| R4 | `v564` | `retail_transaction` / `_line` / `retail_payment` / `retail_transaction_discount`（4） | `v561`（tender）；`v563`（促销快照）；库存过账服务 |
+| R5 | `v565` | `retail_return` / `retail_return_line`（2） | `v564` |
+| R6 | `v566` | `store_day_close` / `_line`（2） | `v564` / `v565` |
+
+合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子，本域从 `v560` 起；若被并行占用则顺延并同步本表。
+
+### 12.2 schema 与平台门禁
+
+每个 YAML 必须全绿（顺序执行，缺一不可）：
+
+```
+python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+python -m meta.tools.schema_lint --fail-on-stale
+python tools/gen_tenant_tables.py --check --tracked-only
+python tools/gen_uid_type_codes.py --check --tracked-only
+python -m meta.tools.declaration_gate
+python -m meta.tools.validate_ui_view_config
+```
+
+写法约束（本轮 22 处 lint 违规的教训）：
+- 只读派生字段：`semantics.readonly_always: true`（仅 `ui.editable: false` 不满足 LINT-1）；
+- 有 `enum_values` 的字段若引用 DB 枚举：必须 `value_help.source.type='enum'` + `enum_type_id`，且该枚举类型必须在同一批迁移里播种（LINT-2）；
+- boolean 字段 id 用 `is_` / `has_` 前缀（LINT-6）；存量例外只能进 `schema_lint_baseline.json`，且该文件只减不增；
+- 新表必须同时登记 `tenant_tables` 与 `uid_type_codes`，否则 `DataSource.insert` 抛 `UidError`；
+- 同表同字段组合只能声明一条部分唯一索引（`where` 条件不参与去重）。
+
+### 12.3 服务 / 端点 / 守卫落点
+
+| 批次 | 服务 | 端点 | 守卫（`guard_registry`） |
+|---|---|---|---|
+| R1 | `store_shift_service.py`（开班 / 挂起 / 盲关 / 关账 / 三段声明） | `GET /api/v1/retail/stores/{id}`（读） | `shift_open`：无 profile / 非营业时段 / 同台双开 → 拒；`shift_close`：`pending_posting>0` 或现金盘点缺失 → 拒 |
+| R2 | `retail_availability_service.py`（唯一可售口径）、`store_receipt_service.py`（薄） | `GET /api/v1/retail/availability?store_id=&item_ids=` | `availability`：只读投影，禁止直写余额 |
+| R3 | `promotion_service.py`（纯函数 `evaluate(rules, cart, at)`）、`meta/seeds/pricing.yaml` | 内部调用，无独立端点 | `promotion_publish`：生效窗重叠 / 同优先级互斥 → 拒 |
+| R4 | `retail_transaction_service.py` + 库存过账适配 | `POST /api/v1/retail/transactions`、`POST /retail/transactions/{id}/sync` | `txn_post`：金额恒等式、称重 PLU、listing 有效、班次归属；过账幂等键 = `transaction_id` |
+| R5 | `retail_return_service.py` | `POST /api/v1/retail/returns` | `return_create`：累计退货量、跨店策略、原单状态 |
+| R6 | `store_day_close_service.py` | `POST /api/v1/retail/day-close` | `day_close`：按 tender 归集必须闭合；差异 → `tasks` + `inventory_adjustment`（D-R9 / D-R20） |
+
+全部端点落 `meta/api/retail_api.py`（§6.1 的 4 写 1 读）；写路径复用 `action_executor` 的审计与 `readonly_always` 剥离，不在 service 里重复实现。
+
+### 12.4 取价链路改造（R3 前置，无建表）
+
+1. `meta/seeds/pricing.yaml` 增 `factor_catalog: location` 与 `key_schema: store_item`（声明式幂等 upsert，**不写迁移**）；
+2. 跑 seed，确认 `factor_catalog.field_id` 能被 `key_schema.key_fields` 解析；
+3. 用 2 条 `rate_record`（门店价 / 全局价）验证命中优先级：门店 > 全局；缺键不命中；
+4. 验证通过后 R3 的「门店价」验收才算可执行（`retail_price` 已改为不建表，见 D-R19）。
+
+### 12.5 测试与验收
+
+| 层 | 文件 | 命令 |
+|---|---|---|
+| 迁移 | `meta/tests/migrations/test_v560_store_foundation.py` 等（每批一个） | `python d:\filework\test.py --file meta/tests/migrations/test_v560_store_foundation.py` |
+| 服务 | `meta/tests/services/test_store_shift_service.py` 等 | 同上逐文件 |
+| 契约 | `meta/tests/api/test_retail_api.py`（幂等 / 错误码 / 离线补传） | 同上 |
+| E2E | 一笔完整销售（开班 → 交易 → 支付 → 盲关 → 日结） | `python d:\filework\test.py --file tests/e2e/...`（按既有 e2e 目录惯例） |
+
+硬验收：R1 四态流转 + 同台互斥；R2 可售口径唯一函数；R3 生效窗唯一；R4 金额恒等式 + 幂等重放 0 重复过账；R5 累计退货量；R6 日结差异不改交易。
+
+### 12.6 风险与回滚
+
+- 每个迁移照 `v555` 模板带 `migrate` / `verify` / `rollback`；「加列」与「数据回填」必须拆成两个迁移，回填失败可单独回滚；
+- 表登记进 `tenant_tables` / `uid_type_codes` 后注册表只增；撤销表时保留注册项并标记 deprecated，不删条目；
+- 域注册失败时先跑分层检查定位 `unclassified_policy="fail"` 命中的模块，再补 `subpackage_domains`；**禁止**把 policy 临时改成 ignore。
+
+---
+
+## CHANGELOG
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v0.1 | 2026-12-13 | 初稿：域分解、19 个对象、D-R1…D-R10、R0–R6 分期、三问待裁决 |
+| v0.2 | 2026-12-13 | ① D-R5 修正：预留 `concurrency_mode` + `priority`，一期只做 `exclusive`；② D-R8 修正：跨店退货由「默认禁止」改为「默认同店、跨店可配 + 权限」；③ R1 补班次四态与三段声明动作、备用金定额下沉门店配置；④ 新增 §4.3 商品主数据扩展（称重/PLU/一品多码/多包装层级）；⑤ 新增 D-R11 价格管控三档、D-R12 负库存策略、D-R13 日清与临期分离；⑥ R2/R3/R4/R5/R6 硬验收补项；⑦ §9 补 2 条风险；⑧ §10 由「待裁决」改为「带依据的建议 + 分期影响」，新增国内研究上游 |
+| v0.3 | 2026-12-13 | ① 新增 §2.5 三轮研究整体收敛：共识 G1–G8、真分歧 X1–X3（已裁决）、与头部的差距判定（在商品主数据与门店治理开关，不在架构）；② 对象清单 19 → 22（新增 `item_barcode`、`store_shift_declaration`、`store_stock_clearance`）；③ 新增 §4.4 字段级草案与状态机（9 组对象，含 `store_shift` 四态流转、`retail_transaction` 业务状态与过账状态正交、退货累计量约束、日结差异不改交易）；④ 决策表 D-R1…D-R13 → D-R1…D-R18（新增 D-R14 加盟模型/直营业务、D-R15 线上只作订单来源、D-R16 不自研 POS 前端、D-R17 营业日独立于自然日、D-R18 敏感操作审计清单）；⑤ 新增 §6.1 POS 集成契约（四写端点 + 一读端点、四类错误、离线白名单、促销单真源约束）；⑥ 新增 §7.1 决策→期次映射与反向检查；⑦ R0 验收改为四条门禁；⑧ §8 追加 6 条不采纳；⑨ 新增 §11 开放问题（7 条未验证缺口 + 4 条待裁决 + R0 交付物） |
+| v0.4 | 2026-12-13 | ① 商品主数据独立成 spec（`spec-item-master-data-2026-12-13.md`），§4.3 降为引用约束 + 指向；② 补 `item_listings`（门店可售）与 `item_structures(usage='sales')` 两条引用约束；③ `item_barcode` 统一为表名 `item_barcodes`，明确秤码不入表；④ 冻结集建议扩 `is_weighted`；⑤ 交易行快照追加 `uom_factor_snapshot` / 结构版本 / `is_weighted_snapshot`（由主数据 spec §6.3 提出） |
+| v0.5 | 2026-12-13 | 同步主数据 spec v0.3：`items` 引用约束补 `style_code`（同款聚合，M3）；R3 按款促销只按 `style_code` 聚合，不建 SPU 父行；文首版本号补齐 v0.4 遗漏 |
+| v0.6 | 2026-12-13 | 按平台实证校正 8 项：① D-R3 改为「可售 = `stock_status` × `stock_segment_type='owned'`」，不扩货权枚举（后者被 consignment / reservation 服务按值分支消费）；② 新增 D-R19：税区→`tax_classification`、门店价走 `factor_catalog(location)` + `key_schema(store_item)`，`retail_price` 与 `store_replenishment_request` 改为不建表；③ 新增 D-R20 迟到交易规则，修 §6.1「班次已关=400」与 D-R7 的冲突；④ 对象计数改 19 组 / 21 张本域新建表（#8/#9/#10 复用、#20 已落地）；⑤ §4.4 补 3 组薄对象字段草案 + 1 节门店价取价契约；⑥ R0 验收补域注册；⑦ §7.1 补会员维度预留；⑧ 新增 §12 实现方案（迁移 v560–v566、服务 / 端点 / 守卫 / 测试落点） |
+| v0.7 | 2026-12-13 | 按「单一事实源 × 元数据模型驱动」复核，8 处收敛：① 删 `store_profile.allow_negative_stock` 与 `store_stock_policy.sellable_stock_status` / `sellable_segment_type` / `allow_negative_stock`——负库存回归控制参数、可售口径回归平台常量 + 唯一函数；② 新增 D-R21（参数 / 口径 / 备用金 / `business_date` / 条码各留一个落点）与 D-R22（派生快照不当账、促销求值器注册表、POS 端点复用 `action_executor` 审计）；③ `opening_float` 标派生快照，日结 `*_by_tender` / `_line` 标只读快照；④ `default_tax_classification_id` 限定为独立纳税主体；⑤ 「今天能否开单」判定单点（`store_profile.status` ∧ `store_calendar.status`）；⑥ 扫码走 `item_barcodes`（`items.barcode` 为派生镜像）；⑦ D-R12 / D-R17 同步改写；⑧ §4.2 第 6 项口径同步。表数不变（19 组 / 21 张） |
+| v0.8 | 2026-12-13 | `store_stock_policy` **并入控制参数**：新增 `retail.restock_lead_days` / `retail.auto_replenish`（org / location 作用域，经 `seeds.control_parameters` 幂等落 `control_parameter_defs`），不建表；对象组 19→**18**、本域新建表 21→**20**，同步 §4.2 标题与注、§4.4 导语与 4.4.11、§7 R0 验收②与 R2 映射、§11.3、§12.1（R2 及合计）、D-R21 第⑥条 |
+
+---
+
+## Sources
+
+外部：
+- [Oracle Retail Merchandising System / RA / SIM 模块说明（OCI 文档）](http://docs.oracle.com/en-us/iaas/Content/database-at-gcp/gcpoa-oracle-applications-oa-retail-merchandising-system.html)
+- [Oracle Retail Price Management（RPM）能力说明](http://docs.oracle.com/cd/E76310_01/pdf/160/html/implementation_guide/MOM%20Applications.htm)
+- [Oracle Retail Merchandising（官方产品页）](https://www.oracle.com/kr/retail/merchandising/)
+- [RPM 价格事件生命周期：Create → Approve → Execute（第三方，中低置信度）](https://blog.retailcoder.com/blog/rpm-price-event-lifecycle-create-approve-execute)
+- [Salesforce POS（官方产品页，离线模式）](https://www.salesforce.com/in/commerce/point-of-sale/)
+- [Salesforce BOPIS（官方页）](https://www.salesforce.com/in/commerce/increase-conversion-with-pos/)
+- [Salesforce Commerce Cloud Innovations（Dreamforce '26，店员 Agent GA 2027-01）](https://www.salesforce.com/ca/commerce/innovations/)
+- [Salesforce Unified Retail Commerce（clienteling）](https://www.salesforce.com/commerce/unified-commerce/unified-retail-commerce/)
+
+仓库内：
+- [location.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/location.yaml)（`location_type` / `warehouse_role=store`）
+- [inventory_balance.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/inventory_balance.yaml)（`stock_status` / `stock_segment_type` 唯一键）
+- [items.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/items.yaml)（`base_uom` / `barcode` / `net_weight`，无 PLU）
+- [item_uom_conversion.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/item_uom_conversion.yaml)（`(item_id, uom_id) → factor`）
+- [pricing_determination.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/pricing_determination.yaml)（取价链路）
+- [fulfillment_pickup.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/fulfillment_pickup.yaml)（BOPIS 入口）
+- [research-retail-head-products-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-2026-12-13.md)（SAP / D365 / Shopify / 中国连锁）
+- [research-retail-cn-head-products-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-cn-head-products-2026-12-13.md)（国内头部深化）
