@@ -31,6 +31,14 @@
 - raw-insert-in-test      已声明 ALLOW_RAW_SQL 的用例仍直接写 DML 造数（放行≠推荐）
 - fixed-literal-code      创建 payload 写死 code（负向用例可保留，正向造数用工厂唯一标识）
 
+风格与脚手架（[TEST-QUALITY P0]）：
+- testcase-class          unittest.TestCase 子类（medium）：不能按参数注入 db/工厂
+                          fixture，只能自建脚手架；新用例改用模块级 test_*。确需
+                          unittest 断言接口（subTest/setUpClass）时文件头加
+                          ALLOW_TESTCASE + 理由
+- sys-path-hack           模块级改写 sys.path（low）：pytest 已把仓库根注入 sys.path，
+                          手写 insert 说明 import 路径假设本身有问题
+
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
 - no-assert           test_* 内既无 assert 也无断言 helper 调用
@@ -96,6 +104,10 @@ CANONICAL_FIXTURES = frozenset({
 CREATE_METHODS = frozenset({
     "post", "put", "create", "create_object", "bulk_create", "insert", "add",
 })
+# [TEST-QUALITY P0] 风格 / 脚手架口径
+SYS_PATH_CALLS = frozenset({
+    "sys.path.insert", "sys.path.append", "path.insert", "path.append",
+})
 
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -124,6 +136,8 @@ CHECKS = {
     "duplicate-fixture-def": ("low", "本地重复定义通用 fixture（ds/conn/api_client…）：改用 shared/fixtures"),
     "raw-insert-in-test": ("low", "已声明 ALLOW_RAW_SQL 的用例仍直接写 DML 造数：放行≠推荐"),
     "fixed-literal-code": ("low", "创建 payload 写死 code：负向用例可保留，正向造数用工厂唯一标识"),
+    "testcase-class": ("medium", "unittest.TestCase 子类：无法按参数注入 fixture（db/工厂），新用例用模块级 test_*"),
+    "sys-path-hack": ("low", "模块级改写 sys.path：pytest 已注入仓库根，手写路径说明 import 假设有问题"),
 }
 
 
@@ -436,6 +450,35 @@ def _fixed_literal_codes(test_node):
     return hits
 
 
+def _testcase_classes(tree):
+    """unittest.TestCase 子类（含 test 方法）的 (行号, 类名, test 方法数)。"""
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        bases = {_dotted(b) for b in node.bases}
+        if not any(b.rsplit(".", 1)[-1] == "TestCase" for b in bases):
+            continue
+        methods = [
+            m for m in node.body
+            if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and m.name.startswith("test") and not _is_fixture(m)
+        ]
+        if methods:
+            hits.append((node.lineno, node.name, len(methods)))
+    return hits
+
+
+def _sys_path_hacks(tree):
+    """模块级改写 sys.path 的行号（函数内的 import 兜底 hack 不判）。"""
+    lines = []
+    for node in tree.body:
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call) and _dotted(sub.func) in SYS_PATH_CALLS:
+                lines.append(sub.lineno)
+    return sorted(lines)
+
+
 STATUS_TOKEN = "status_code"
 PAYLOAD_ATTRS = ("json", "data", "text", "content")
 PAYLOAD_CALLS = ("json", "get_json", "get_data", "get", "len")
@@ -637,6 +680,7 @@ def scan(files, strict=False):
         content_hash[_normalized_hash(text)].append(rel)
         allow_raw_sql = "ALLOW_RAW_SQL" in text
         allow_sleep = "ALLOW_SLEEP" in text
+        allow_testcase = "ALLOW_TESTCASE" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
 
@@ -867,6 +911,22 @@ def scan(files, strict=False):
                     rel, lineno, "fixed-literal-code",
                     f"{test_node.name} 造数写死 code='{code_value}'："
                     "负向用例可保留，正向造数用工厂唯一标识，避免并发/重跑冲突"))
+
+        # ── [TEST-QUALITY P0] 风格 / 脚手架：unittest 子类 / 手改 sys.path
+        if not allow_testcase:
+            for lineno, cls_name, method_count in _testcase_classes(tree):
+                findings.append(Finding(
+                    rel, lineno, "testcase-class",
+                    f"{cls_name} 是 unittest.TestCase 子类（{method_count} 个 test 方法）："
+                    "fixture 只能按名注入、不能按参数取 db/工厂，等于逼着自建脚手架；"
+                    "新用例用模块级 test_* + fixture；确需 subTest/setUpClass 时"
+                    "文件头加 ALLOW_TESTCASE + 理由"))
+        hacks = _sys_path_hacks(tree)
+        if hacks:
+            findings.append(Finding(
+                rel, hacks[0], "sys-path-hack",
+                f"模块级改写 sys.path {len(hacks)} 处：pytest 已把仓库根注入 sys.path，"
+                "手写 insert 说明 import 路径假设有问题，删掉它并修正 import 或用相对包导入"))
 
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
