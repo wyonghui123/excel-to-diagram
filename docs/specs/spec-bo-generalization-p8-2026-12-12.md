@@ -691,8 +691,8 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 
 | 级 | 页面 | YAML 现状 | 动作 |
 |---|---|---|---|
-| 高 | EngineeringChangeListPage / DetailPage | `engineering_change.yaml`（469 行）**ui_view_config / detail / form 三者全无** | 唯一「零 UI 配置」的 BO 页面：补 uvc(9 列) + detail 分区后换 MetaTable / DetailPage |
-| 高 | SignatureRequestListPage | uvc + detail 已有，列已来自 YAML | 仅剩 action 列手写，补 `actions:` 即可 |
+| 高 | EngineeringChangeListPage / DetailPage | `engineering_change.yaml`（469 行）**ui_view_config / detail / form 三者全无** | 唯一「零 UI 配置」的 BO 页面：补 uvc(9 列，含 4 列服务投影，须同时声明 `list.data_source`，见 §13.2) + detail 分区后换 MetaTable / DetailPage |
+| 高 | SignatureRequestListPage | uvc + detail 已有，列已来自 YAML | action 列按行下发 `allowed_actions`，补 `actions:` 不够，需 per-row actions 能力（见 §13.4） |
 | 中 | SupplierUninvoicedLedger | uvc 有，detail / form 无 | 列表段可转，KPI / 账期聚合保留代码 |
 | 中 | MetaReportPage | 报表配置已存在（`inventory_balance.yaml` 等的 `report:` 块） | 表格已配置驱动；钻取面板 3 个 desc 改为声明 |
 | 中 | NotificationSettingsPage | `notification_delivery.yaml` 三项齐全 | 7 列 + 6 form 属「一对象一订阅」批次语义，需新增 facet |
@@ -734,3 +734,92 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 守卫：`meta/tests/architecture/test_ui_view_config_schema.py` 新增 3 例负向/正向用例（`report.kpi` 拼错被拦、完整 `report` 声明通过、`stats.item_from` 拼错被拦），文件现为 8 例；实跑 `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **8 passed**，含 `test_real_corpus_clean` 全量 444 个 YAML 零违规。
 
 ②（`MetaResourcePage` 4 个硬编码指标声明化）与 ③（散落 KPI 页面迁 `report:`）属行为变更，需单独排期。
+
+## 13. 手写表格页逐页深入（17 文件 / 189 列，2026-12-13，只读）
+
+### 13.1 实测清单
+
+口径：`src/views/**` 内 `<el-table-column` 计数（含动态列与 spec 外的 dev 页）。
+
+| 文件 | 列数 | 结论 | 一句话依据 |
+|---|---|---|---|
+| EngineeringChangeDetailPage | 28 | **B/C** | 头部 14 项可声明；明细 tab 15 列带增删改不可声明；两个影响 tab 需 `customFetcher` |
+| ApprovalPolicyPanel | 30 | C | 条件表达式 + 步骤编辑器，无对应 BO YAML |
+| ComponentComparison | 17 | — | 已在 8 个元数据渲染器页面内，子表是比对样例数据，非 BO 行集 |
+| SupplierUninvoicedLedger | 14 | B | 列可 uvc；KPI/账龄/计提口径与 `includeInactive` 开关窗保留 |
+| RuleCenterPage | 13 | C | 条件树 / 步骤编辑 / 试算三层交互 |
+| SignatureRequestCreatePage | 13 | C | 场景→服务商→参与方三步联动 + 草稿行编辑，无 `form:` |
+| EquipmentRuntimeBoard | 11 | C | 运行时聚合 + 停机事件展开行 |
+| SourcingRuleDetailContent | 10 | C | rank/scope/violation 三张试算结果表，无 BO 绑定 |
+| ThemePreview | 10 | C | `views/dev` 主题样例页 |
+| EngineeringChangeListPage | 9 | **A/B** | 唯一「零 UI 配置」BO 列表页，9 列中 4 列是服务投影 |
+| EngineeringChangeDiffPage | 8 | C | 左右并排 diff 高亮 + 勾选应用 |
+| NotificationSettingsPage | 7 | B | 7 列属「对象 × 事件 × 通道」订阅合成视图，需新增 facet |
+| PermissionSetCenter | 6 | C | 权限矩阵勾选 + 范围下沉 |
+| MetaReportPage | 5 | B | 表格已由 `report.table.columns` 驱动，剩余为 3 个 desc 面板 |
+| SignatureRequestPanel | 4 | B | 对象页内嵌只读签署面板，2 列已来自 uvc |
+| SignatureRequestListPage | 2 | **A** | 列已 100% 来自 uvc；2 个 column = 动态列 + action 列 |
+| SignatureSubTable | 2 | — | 动态列 `v-for column.label`，本身已配置驱动 |
+
+级别定义：**A** = 换壳零残留；**B** = 换壳 + 1–3 个 `cell-*` / `action` 插槽或 `customFetcher`；**C** = 结构或交互不是「行 × 列」，不换。
+
+### 13.2 EngineeringChangeListPage：A/B，但有 3 个硬前提
+
+列 → 声明映射（`engineering_change.yaml` 现无 `ui_view_config`）：
+
+| 列 | 数据来源 | uvc 声明 | 处理 |
+|---|---|---|---|
+| 变更单号 | BO `change_no` | `{field: change_no}` | `el-link` 跳详情 → 留 `cell-change_no` 插槽 |
+| 标题 | BO `title` | `{field: title}` | 直列 |
+| 状态 | 枚举 `engineering_change_status` | `{field: status, type: status}` | `MetaListTableCell` 已支持 badge 渲染，无需插槽 |
+| 物料 | 服务投影 `item_no` / `item_name`（`engineering_change_service.py:978`） | `{field: item_no}` | 组合列，留插槽或拆两列 |
+| 项目 | 服务投影 `project_no` / `project_name`（同 L980） | `{field: project_no}` | 同上 |
+| 生效日 | BO `effective_date` | `{field: effective_date}` | 直列 |
+| 自动应用 | BO `is_auto_apply` + 前端组合判定（approved 且到期） | `{field: is_auto_apply}` | 双 tag，必须 `cell-is_auto_apply` 插槽；或后端补 `markers:` |
+| 明细数 | 服务投影 `line_count`（同 L952 子查询） | `{field: line_count}` | 直列 |
+| 创建时间 | 系统字段 | `{field: created_at}` | 直列 |
+
+**前提 1（否则 CI 红）**：`item_no` / `project_no` / `line_count` 不在 BO `fields` 里，若不声明 `list.data_source`，`validate_ui_view_config.py` 会把这 3 列判为未知字段。该校验在 `data_source` 存在时整体跳过 columns（已读实现），所以两者必须同时补：
+
+```yaml
+ui_view_config:
+  list:
+    data_source:
+      url: /api/v1/engineering-changes
+      method: get
+      items_path: items
+      total_path: total
+      params_map: {page: page, page_size: page_size, status: status, item_id: item_id, project_id: project_id}
+    pageSize: 20
+    columns: [...]   # 上表 9 列
+```
+
+**前提 2（换壳第一个验收点）**：`/api/v1/engineering-changes` 需返回 `{items, total}` 信封（`buildFetcher` 按 `items_path` / `total_path` 取数）；现有 `listChanges` 是裸透传，信封未与后端核对过。
+
+**前提 3（行为不变）**：行点击跳详情、状态筛选默认值、`data-test` 选择器均属现有测试契约，换壳时须逐项保留（`data-test` 至少 8 个）。收益：-9 列手写 + 去掉 `statusOptions` 本地副本 + 复用筛选栏/分页/列偏好；代价：4 个插槽（链接、物料、项目、自动应用）。
+
+### 13.3 EngineeringChangeDetailPage：头部可声明，三 tab 两个要 `customFetcher`
+
+- 头部 14 项 `el-descriptions` → `detail.tabs[0].fields` 可整体声明；仅「到期自动应用」是 `el-switch` + 权限 + 写操作，声明为只读字段 + 开关移交 title-bar action。
+- 明细 tab：15 列 + 增/改/删 + 编辑弹层，且 `component_item_id` / `target_structure_id` 为条件必填（`engineering_change_service.py:676` 起）→ 保留手写；`MetaListPage.inlineEdit` 不支持条件必填与 operation 类型。
+- 相关结构 9 列 / 受影响工单 5 列：数据来自 `getImpact`（`GET /engineering-changes/<id>/where-used`），不是列表 API → 只能经 `detail.facets[].customFetcher`（schema 已支持，§10.4 M2 刚补）转入，否则维持手写。
+- 结论：28 列可声明化 28（14 头 + 9 + 5），但需注册 2 个 `customFetcher` 与 1 个 action 插槽；本批只登记，不动代码。
+
+### 13.4 SignatureRequestListPage：残留 3 处，其中 1 处是组件能力缺口
+
+- 列：`v-for="column in visibleColumns"`，`useSignatureMeta` 从 `/ui-meta` 取 `list.columns`，**不是手写列表**。
+- 残留 ①：action 列读 `row.allowed_actions`（后端按行下发动作集）。`MetaResourcePage` 的 `list.actions` 是静态声明 + `visible_when` / `roles` 过滤，**无法表达「可执行动作由服务端按行返回」** ⇒ 换壳前需给 `MetaListPage` 加 per-row actions（`rowActionsOverride` 已存在，可由父页从 `row.allowed_actions` 映射，属小改）。
+- 残留 ②：「场景」筛选虽在 YAML 声明（`signature_request.yaml:241`，`filter_type: select`），但页面用的是 `scenes` 接口的 name/code 双语选项，声明里的 `options` 无法承载 ⇒ 保留页内筛选或补 `options_source`。
+- 残留 ③：关键字 `q` 硬编码（uvc 无 `searchFields`）。
+- 另发现：uvc 列存在 **三种写法**——`{field,label}`（validator 认）、`{key,title,position}`（`signature_request.yaml` 用）、`{prop,...}`（`MetaListPage` 用）。schema 对 `key/title/position` 走 `additionalProperties: true` 放行，等于**列键名不在校验范围**；`MetaListPage` 归一化时需同时认三种，属后续统一项。
+
+### 13.5 C 级不换的 11 个（一句一因）
+
+`ApprovalPolicyPanel`（条件树试算）/ `RuleCenterPage`（三层编辑）/ `PermissionSetCenter`（矩阵勾选 + 快照回滚）/ `EngineeringChangeDiffPage`（并排高亮）/ `SignatureRequestCreatePage`（三步联动草稿）/ `EquipmentRuntimeBoard`（运行时聚合 + 停机展开）/ `SourcingRuleDetailContent`（试算三表）/ `SupplierUninvoicedLedger` 的 KPI 段（账期口径聚合）/ `NotificationSettingsPage` 的订阅语义（对象×事件×通道合成行）/ `ComponentComparison`（比对样例子表）/ `ThemePreview`（dev 样例）。
+
+### 13.6 下一步（按 ROI，均需单独批准）
+
+1. `EngineeringChangeListPage` 换壳：补 uvc + `data_source` + 4 插槽，验收点最清晰（唯一零配置 BO）；
+2. `SignatureRequestListPage` 换壳：先加 per-row actions 能力，再删 `columnUtils` 本地 badge 副本（`MetaListTableCell` 已有同能力）；
+3. `EngineeringChangeDetailPage` 头部 + 两个只读 tab 声明化：需 2 个 `customFetcher`；
+4. `SupplierUninvoicedLedger` / `NotificationSettingsPage`：需 facet 声明化，收益低于 1–3，暂缓。
