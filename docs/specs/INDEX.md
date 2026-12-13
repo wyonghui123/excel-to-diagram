@@ -7,7 +7,7 @@
 ## （根目录） (427)
 
 - [招聘（ATS）头部产品竞品研究：Fusion / Workday 之外](research-recruiting-head-vendors-2026-12-13.md) · 367 行 · 2026-12-13
-- [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 479 行 · 2026-12-13
+- [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 574 行 · 2026-12-13
 - [Fusion / Workday 招聘（Recruiting）对标研究](research-fusion-workday-recruiting-2026-12-13.md) · 361 行 · 2026-12-13
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 585 行 · 2026-12-13
