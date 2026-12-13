@@ -128,6 +128,9 @@ API 测试覆盖不了格式、样式、数据验证、注释 —— **Excel 文
 18. setup 类 helper / fixture 准备段里 `except: pass`（或只打日志）→ 前置失败被吞，用例在「数据没造出来」的状态下继续跑而假绿；非预期异常必须 `raise`（`setup-swallow-except`），确需容错时收窄异常类型并在用例里断言预期，或文件头加 `ALLOW_SWALLOW_EXCEPT` + 理由。
 19. `pytest.raises(Exception)` 兜底 → `TypeError`/`AttributeError` 也被当作预期错误放行，断言在最该失败时通过；改用具体异常类型 + `match=` 或断言 `.code`（`raises-broad`），确需兜底时文件头加 `ALLOW_BROAD_RAISES` + 理由。
 20. 测试直连开发库 `meta/architecture.db` → 数据漂移/并发写入导致假通过或顺序依赖，CI 上不可复现；用 `db` fixture 或 `tmp_path` 快照（`real-db-dependency`），确需只读时文件头加 `ALLOW_REAL_DB` + 理由。
+21. 弱断言：`assert result`、或全用例只有 `assert x is not None` → 只证明「有值」不证明「值对」，实现返回空对象也能通过；关键返回值至少断言一个业务字段/数量/错误码。评审关注，不设门禁（存量 4%，语义需人判）。
+22. 条件断言：断言包在 `if` 里且无 `else` → 分支不进入时用例零校验仍算通过；条件语义确需分支时，改为参数化两组用例，或在 `else` 分支 `pytest.fail`。评审关注，不设门禁（存量 11%）。
+23. 同构多数据用例：复制 5 行以上、仅数据不同的用例 → 用 `@pytest.mark.parametrize` 合并（当前采用率 13.8%）；语义不同的场景不要硬合并，保留独立用例便于定位。评审关注，不设门禁。
 
 ## 10. 命名与结构
 
