@@ -14,7 +14,12 @@
  */
 import { apiRoot, apiV1, apiV2 } from '@/utils/httpClient'
 import { resolveFormFieldType } from '@/utils/fieldWidgets'
+import { evalCondition } from '@/utils/conditionDict'
 import { ElMessageBox } from 'element-plus'
+
+// [13.10 B2 2026-12-13] 求值器下沉到 utils/conditionDict，供列表/表单/详情共用；
+//   此处原样再导出，既有 import 与单测（metaResourceService.conditions.spec.js）零改动。
+export { evalCondition }
 
 const API_V2_PREFIX = '/api/v2'
 const API_V1_PREFIX = '/api/v1'
@@ -195,26 +200,6 @@ export function rolesAllowed(roles) {
   if (!Array.isArray(roles) || roles.length === 0) return true
   if (!Array.isArray(_currentRoles)) return true
   return roles.some((role) => _currentRoles.includes(role))
-}
-
-export function evalCondition(condition, row) {
-  if (!condition || typeof condition !== 'object') return true
-  const field = condition.field
-  if (!field) return true
-  const current = row ? row[field] : undefined
-  if (Array.isArray(condition.in)) {
-    return condition.in.map((item) => String(item)).includes(String(current))
-  }
-  if (Object.prototype.hasOwnProperty.call(condition, 'equals')) {
-    if (current === condition.equals) return true
-    if (current === null || current === undefined) return false
-    return String(current) === String(condition.equals)
-  }
-  if (Object.prototype.hasOwnProperty.call(condition, 'not_empty')) {
-    const empty = current === null || current === undefined || current === ''
-    return condition.not_empty ? !empty : empty
-  }
-  return true
 }
 
 export function isVisible(decl, row) {

@@ -1189,6 +1189,8 @@ def parse_ui_list_view_column(data: Dict[str, Any]) -> UIListViewColumn:
         #   加载期只做类型降级（不新增抛错路径，避免配错导致对象整体加载失败）。
         visible_when=data.get("visible_when") if isinstance(data.get("visible_when"), dict) else {},
         roles=[str(r) for r in (data.get("roles") or []) if isinstance(r, str) and r],
+        # [13.10 B2 2026-12-13] 条件告警样式：加载期只做类型降级，语义校验在 ui-meta 下发时完成
+        criticality=data.get("criticality") if isinstance(data.get("criticality"), dict) else {},
     )
 
 

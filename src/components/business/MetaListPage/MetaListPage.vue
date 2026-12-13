@@ -120,6 +120,7 @@
           :handle-row-dbl-click="handleRowDblClick"
           :selection-config="selectionConfig"
           :table-columns="tableColumns"
+          :cell-class-name="hasCriticality ? cellClassName : undefined"
           :get-column-width="getColumnWidth"
           :inline-edit-mode="inlineEditMode"
           :header-filter-values="headerFilterValues"
@@ -521,6 +522,8 @@ const {
   isMobile,
   searchPlaceholder,
   tableColumns,
+  hasCriticality,
+  cellClassName,
   useCardView,
   effectivePaginationLayout,
   effectivePagerCount,

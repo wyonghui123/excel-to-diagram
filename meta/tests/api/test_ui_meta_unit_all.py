@@ -127,6 +127,40 @@ def test_column_without_declaration_keeps_payload_shape():
     payload = _list_column_dict(UIListViewColumn(key='code'), _FIELD_MAP, [])
     assert 'visible_when' not in payload
     assert 'roles' not in payload
+    # [13.10 B2] 未声明 criticality ⇒ 键不出现（存量 payload 逐字不变）
+    assert 'criticality' not in payload
+
+
+def test_column_criticality_passthrough_and_degrade():
+    warnings = []
+    valid = _list_column_dict(
+        UIListViewColumn(key='status', criticality={
+            'when': {'field': 'status', 'equals': 'failed'}, 'style': 'danger'}),
+        _FIELD_MAP, warnings)
+    assert valid['criticality'] == {'when': {'field': 'status', 'equals': 'failed'},
+                                    'style': 'danger'}
+    assert warnings == []
+
+    bad_style = _list_column_dict(
+        UIListViewColumn(key='status', criticality={
+            'when': {'field': 'status', 'equals': 'failed'}, 'style': 'blink'}),
+        _FIELD_MAP, warnings)
+    assert 'criticality' not in bad_style
+    assert warnings[-1]['code'] == 'UNKNOWN_STYLE'
+
+    bad_condition = _list_column_dict(
+        UIListViewColumn(key='status', criticality={
+            'when': {'field': 'status', 'and': []}, 'style': 'warning'}),
+        _FIELD_MAP, warnings)
+    assert 'criticality' not in bad_condition
+    assert warnings[-1]['code'] == 'UNKNOWN_CONDITION'
+
+    extra_key = _list_column_dict(
+        UIListViewColumn(key='status', criticality={
+            'when': {'field': 'status', 'equals': 'failed'}, 'style': 'warning',
+            'icon': 'x'}),
+        _FIELD_MAP, warnings)
+    assert 'criticality' not in extra_key
 
 
 def test_action_visible_when_and_roles_degrade():

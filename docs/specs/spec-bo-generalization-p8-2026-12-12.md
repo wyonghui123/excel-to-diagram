@@ -935,3 +935,42 @@ ui_view_config:
 - `python d:\filework\test.py --file meta/tests/architecture/test_ui_view_config_schema.py` → **9 passed**；
 - `python d:\filework\test.py --file meta/tests/api/test_ui_meta_unit_all.py` → **17 passed**；
 - `npx vitest run src/views/__tests__/EngineeringChangeDetailPage.spec.js` → **12 passed**（新增「头部标签来自声明」「影响分区列集/标签来自声明」两例）。
+
+### 13.10 条件能力「已下发未消费」审计 + 四批接线方案（2026-12-13，B0 只读）
+
+#### 13.10.1 B0 实测（脚本遍历 27 个加载中的 YAML，`visible_when` / `readonly_when` / `required_when` / `roles` 全量 83 处）
+
+| 声明位置 | 处数 | 形态 | 当前是否被消费 |
+|---|---|---|---|
+| `ui_view_config.detail.actions[].visible_when` | 38 | legacy 字符串（`status == 'DRAFT'` / `in [...]` / `and` 组合） | **是**（DetailPage L304 走 `evaluateCondition`） |
+| `ui_actions.<id>.visible_when` | 12 | 同上字符串，4 处是裸 `true` | **是**（列表/详情动作统一入口） |
+| `ui_view_config.list.actions[].visible_when` | 2 | dict `{field, in}` | **是**（`isActionVisible`） |
+| `fields[].ui.visible_when` | **19**（`sales_order_line` 5 + `type_definition` 14） | legacy 字符串，含 `and` 二元表达式 | **否**——`_form_block` 原样下发（meta_api L603），但 `MetaForm.vue` / `DetailSection.vue` 均未读取 |
+| `rules[].required_when` | 1（`vendor_invoice_line`） | 域规则表达式（非 UI 条件） | 是（规则引擎自己的口径，与本批无关） |
+| `readonly_when` | **0** | — | 后端 `_form_block` / `_policies_block` 已支持并校验，前端仅 `MetaResourcePage` 侧的 `isFieldReadonly` 有用 |
+| 列级 `visible_when` / `roles` | **0** | — | 后端 `_list_column_dict` 支持并下发，前端仅 `MetaResourcePage` 消费 |
+| `roles` | 5（仅 `meta/schemas/examples/sales_order_enhanced.yaml`，示例文件不入生产加载） | 字符串数组 | 生产 YAML **零声明** |
+
+结论：
+
+1. **字段级条件存量只有 2 个对象 / 19 个字段，且全在「详情与表单都未消费」的真空区** ⇒ 接线等于让这 19 个字段从「恒显示」变为「条件显示」，是唯一可能改变现网观感的地方，必须先单对象试点。
+2. `readonly_when`、列级条件、`roles` 三者在生产 YAML **零声明** ⇒ 相关消费逻辑接入属于纯新增，无存量行为变化，零回归。
+3. 字段级 `visible_when` 是 legacy 字符串（含 `and`），**不进封闭文法**：封闭文法 `{field, in|equals|not_empty}` 只用于新增的 `required_when` / `readonly_when` / `criticality.when`。字符串条件交前端 `evaluateCondition`（已有，支持 `==` / `in` / `and` / `or`）解析，不做迁移。
+
+#### 13.10.2 四批方案（各自独立提交、独立回滚）
+
+**共性约束（每批都必须满足）**
+
+- 未声明 ⇒ 输出逐字不变：后端只在条件非空时写入新键；前端 computed 在无声明时**短路返回原数组/原引用**，不产生新对象。
+- 非法声明 ⇒ 后端 `_warn` 后丢弃该键（前端按未声明处理，fail-open 显示）。
+- 求值顺序：权限（`field_policies` / `roles`）→ 条件；可见性取**交集**（任一 false 即隐藏），只读取**并集**（任一 true 即只读），必填 = 静态 `required || required_when`。
+- schema `meta/tools/ui_view_config.schema.json` 只增 optional properties，**不收紧 `additionalProperties`**（存量 YAML 有大量未列键）。
+
+| 批 | 落点 | 零回归依据 | 验证出口 |
+|---|---|---|---|
+| **B2 criticality**（先做） | `UIListViewColumn.criticality` → `_list_column_dict` 下发 → `useMetaListColumns` 一次性算 `cellClassMap` → `MetaListTableView` `:cell-class-name` | 生产 YAML **零 `criticality` 声明** ⇒ 类名映射恒空，表格 DOM 不变 | 后端 ui-meta 契约测试（合法/非法/缺省三态）+ 前端 vitest（空声明无 class、有声明命中） |
+| **B1 字段级条件接线** | `FieldUI.required_when` + `_form_block` 校验下发 + `_detail_block` 新增 `field_states`（与 form 共用 helper，仅非空写入）+ `src/utils/conditionDict.js`（从 `metaResourceService` 抽出 `evalCondition`，原处 re-export）+ `DetailSection` 按 `field_states` 过滤/只读 + `MetaForm` computed 接三条件 | `readonly_when` / `required_when` 零存量；`visible_when` 仅 `sales_order_line` / `type_definition`，**先只对 `type_definition` 试点**，其余对象未声明 ⇒ 快照不变 | `test_ui_meta_unit_all` 新增 3 例；`DetailSection` / `MetaForm` vitest 各 2 例（无声明快照 + 有声明生效） |
+| **B3 命名视图** | `src/components/business/MetaListPage/useListViewPresets.js`（纯 localStorage，key = `objectType`，存「列可见集 + 顺序 + 列宽 + 排序 + 筛选」），复用现有列设置单一通道，**不进 URL** | 纯前端新增 hook，未接入时页面无变化；不动 `useMetaListColumns` 既有 API | vitest：存取往返、未知 key 忽略、版本不匹配丢弃 |
+| **B4 动态筛选项** | `UIFilterDefinition.options_source`（`{type: 'api', url, label_field, value_field, ttl_ms}`）→ `_filters_block` 原样透传 → 前端首次展开懒加载 + TTL 5min + in-flight 去重，失败回退静态 `options` | 生产 YAML 零 `options_source` ⇒ 全部走静态 `options`（现行为） | 后端 schema 校验 + 前端 vitest：无声明不请求、命中缓存、失败回退 |
+
+**明确不做**：legacy 字符串条件迁移成 dict；`sales_order_line` 的 5 个字段（其可见性依赖 `billing_relevance` / `billing_method`，属销售定价域在途范围，待域负责人确认后再试点）；视图继承 / Draft / 多表单按角色（P7 已判不做）。

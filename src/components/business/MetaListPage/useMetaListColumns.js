@@ -2,6 +2,30 @@ import { computed, ref, unref } from 'vue'
 import { useBreakpoints } from '@/composables/useBreakpoints'
 import EnumService from '@/services/meta/enumService'
 import { resolveEnumTagType } from '@/utils/enumColor'
+import { evalCondition } from '@/utils/conditionDict'
+
+/**
+ * [13.10 B2 2026-12-13] 纯函数（导出仅为可单测）：从列声明构建
+ * prop → criticality 映射；无声明时返回空 Map（调用方据此走零开销路径）。
+ */
+export function buildCriticalityMap (columns) {
+  const map = new Map()
+  for (const col of columns || []) {
+    const crit = col && col.criticality
+    if (crit && crit.when && crit.style) map.set(col.prop, crit)
+  }
+  return map
+}
+
+/**
+ * [13.10 B2 2026-12-13] 纯函数：el-table 的 cell-class-name 求值；
+ * 未声明该列或条件未命中返回 ''（等价于不加类名）。
+ */
+export function resolveCellClassName (criticalityMap, row, column) {
+  const crit = criticalityMap.get(column && column.property)
+  if (!crit) return ''
+  return evalCondition(crit.when, row) ? `cell-criticality-${crit.style}` : ''
+}
 
 /**
  * [T14 拆分] MetaListPage 列 / 卡片 / FK / 枚举徽标等展示派生逻辑。
@@ -26,6 +50,19 @@ export function useMetaListColumns (props, ctx) {
   } = ctx
 
   const { isMobile } = useBreakpoints()
+
+  /* [13.10 B2 2026-12-13] 列级条件告警样式（Fiori criticality 窄口径）。
+     - 只在「列上有声明」时建一次 Map（prop → {when, style}）；
+     - 生产 YAML 零声明 ⇒ Map 恒空，hasCriticality=false，父组件把
+       cell-class-name 绑成 undefined，el-table 完全走原路径（零额外开销）；
+     - 命中条件才加 `cell-criticality-<style>`，不改取值/可编辑性/排序。 */
+  const criticalityMap = computed(() => buildCriticalityMap(columns.value))
+
+  const hasCriticality = computed(() => criticalityMap.value.size > 0)
+
+  function cellClassName (scope) {
+    return resolveCellClassName(criticalityMap.value, scope && scope.row, scope && scope.column)
+  }
 
 // [DECORATIVE] [NEW] v1.3 / FR-6.4: 读取 display_value（优先后端注入）
 // getCellValue 已处理 display_values，此处薄封装供模板用
@@ -453,6 +490,8 @@ function getFilterWidth(column) {
     isMobile,
     searchPlaceholder,
     tableColumns,
+    hasCriticality,
+    cellClassName,
     useCardView,
     effectivePaginationLayout,
     effectivePagerCount,

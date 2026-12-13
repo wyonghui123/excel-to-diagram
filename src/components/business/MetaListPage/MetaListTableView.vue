@@ -13,6 +13,7 @@
       :data="data"
       :row-key="rowKey"
       :row-class-name="options.rowClassName || undefined"
+      :cell-class-name="cellClassName || undefined"
       :default-sort="defaultSort"
       :sort="sortInfo"
       border
@@ -191,6 +192,8 @@ defineProps({
   data: { type: Array, default: () => [] },
   rowKey: String,
   options: { type: Object, default: () => ({}) },
+  // [13.10 B2 2026-12-13] 列级条件告警样式；未声明 criticality 时父组件传 undefined
+  cellClassName: Function,
   defaultSort: Object,
   sortInfo: {},
   tableHeight: {},
@@ -258,6 +261,27 @@ defineProps({
 
 .custom-table {
   height: 100%;
+}
+
+/* [13.10 B2 2026-12-13] 列级条件告警样式：只改底色/文字色，不影响取值与交互。
+   未声明 criticality 的页面拿不到这些类名，样式规则保持不生效。 */
+:deep(.el-table td.cell-criticality-warning) {
+  background-color: var(--color-warning-bg, #fdf6ec);
+  color: var(--color-warning, #b88230);
+}
+
+:deep(.el-table td.cell-criticality-danger) {
+  background-color: var(--color-danger-bg, #fef0f0);
+  color: var(--color-danger, #c45656);
+}
+
+:deep(.el-table td.cell-criticality-success) {
+  background-color: var(--color-success-bg, #f0f9eb);
+  color: var(--color-success, #529b2e);
+}
+
+:deep(.el-table td.cell-criticality-muted) {
+  color: var(--color-text-secondary, #909399);
 }
 
 :deep(.el-table .el-table__header th .cell) {

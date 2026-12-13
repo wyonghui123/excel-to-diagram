@@ -64,7 +64,27 @@
         "target_type": { "type": "string" },
         "display_field": { "type": "string" },
         "type": { "type": "string" },
-        "widget": { "$ref": "#/$defs/widget" }
+        "widget": { "$ref": "#/$defs/widget" },
+        "criticality": {
+          "type": "object",
+          "description": "条件告警样式：when 命中时给单元格加 cell-criticality-<style>（仅展示层）。",
+          "additionalProperties": false,
+          "required": ["when", "style"],
+          "properties": {
+            "when": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field"],
+              "properties": {
+                "field": { "type": "string" },
+                "in": { "type": "array" },
+                "equals": {},
+                "not_empty": { "type": "boolean" }
+              }
+            },
+            "style": { "type": "string", "enum": ["warning", "danger", "success", "muted"] }
+          }
+        }
       }
     },
     "action": {

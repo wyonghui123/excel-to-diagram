@@ -359,6 +359,8 @@ def _warn(warnings: list, code: str, where: str, message: str) -> None:
 
 #: M0 条件文法：只允许 {field, in|equals|not_empty} 单层（禁止嵌套/表达式）。
 _CONDITION_OPS = ('in', 'equals', 'not_empty')
+#: [13.10 B2] 列级条件告警样式白名单（CSS 类名后缀，前端按此拼类名）。
+_CRITICALITY_STYLES = ('warning', 'danger', 'success', 'muted')
 
 
 def _validate_condition(condition: Any, field_map: dict = None) -> str:
@@ -499,6 +501,24 @@ def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
     roles = list(getattr(col, 'roles', None) or [])
     if roles:
         payload['roles'] = roles
+    # [13.10 B2 2026-12-13] 条件告警样式：条件走封闭文法，样式取白名单；
+    #   任一项非法即整条丢弃（与 visible_when 同口径，前端按未声明处理）。
+    criticality = getattr(col, 'criticality', None) or {}
+    if criticality:
+        style = criticality.get('style')
+        when = criticality.get('when')
+        error = _validate_condition(when, field_map)
+        if error:
+            _warn(warnings, error, f'list.columns.{col.key}.criticality.when',
+                  '条件非法，已忽略 criticality')
+        elif style not in _CRITICALITY_STYLES:
+            _warn(warnings, 'UNKNOWN_STYLE', f'list.columns.{col.key}.criticality.style',
+                  '样式非法，已忽略 criticality')
+        elif set(criticality) - {'when', 'style'}:
+            _warn(warnings, 'UNKNOWN_STYLE', f'list.columns.{col.key}.criticality',
+                  '存在未识别键，已忽略 criticality')
+        else:
+            payload['criticality'] = {'when': dict(when), 'style': style}
     return payload
 
 

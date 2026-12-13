@@ -55,6 +55,10 @@ class UIListViewColumn:
     visible_when: Dict[str, Any] = field(default_factory=dict)
     # [M0] 列级角色过滤（仅展示层；空数组 = 不限制）。
     roles: List[str] = field(default_factory=list)
+    # [13.10 B2 2026-12-13] 条件告警样式（Fiori criticality 的窄口径移植）：
+    #   {"when": {field, in|equals|not_empty}, "style": "warning|danger|success|muted"}
+    #   仅影响单元格类名，不改变取值/可编辑性；未声明时为空 dict，表格 DOM 不变。
+    criticality: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

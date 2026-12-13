@@ -107,7 +107,9 @@ export function transformColumns(yamlColumns, options = {}) {
 
       // [M0 2026-11-16] 条件可见性 / 角色过滤（未声明时为 null/[]，行为不变）
       visible_when: col.visible_when || null,
-      roles: col.roles || []
+      roles: col.roles || [],
+      // [13.10 B2 2026-12-13] 条件告警样式（未声明时为 null，表格 DOM 不变）
+      criticality: col.criticality || null
     }
   })
   return sortColumnsByDefaultOrder(transformed, options.fields || [], options.columnOrder || {})
