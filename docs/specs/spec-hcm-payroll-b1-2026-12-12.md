@@ -1,6 +1,6 @@
 # HCM Phase B1 薪酬输入：细化实现方案
 
-> v1.4 · 2026-12-12 · 性质：**实现规格（T1–T7 已落码；实际迁移号 v534 / v536 / v537 / v538 / v539 / v540，v535 被 MTO 占用、v542 补 `ATT_PIECE_RATE_RETRO` 的 item_code CHECK；自审结论见 §10）**
+> v1.5 · 2026-12-13 · 性质：**实现规格（T1–T7 已落码；实际迁移号 v534 / v536 / v537 / v538 / v539 / v540，v535 被 MTO 占用、v542 补 `ATT_PIECE_RATE_RETRO` 的 item_code CHECK；自审结论见 §10；v1.5 回填：§0「现状」列为 v1.0 基线，四件套 / 参保城市 / 明细两列均已落码）**
 > 上游：
 > - [roadmap §5 Phase B / §8 Q3 / §8 Q1](roadmap-hcm-2026-12-10.md)
 > - [考勤假勤拍板建议 Q7（社保个税只做字段与 profile）](decision-hcm-attendance-2026-12-10.md)
@@ -22,6 +22,8 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 | 周期 | 只有 `attendance_period_summary`（考勤关账快照），无发薪周期与发薪日 | 新 BO `payroll_period`（OPEN → LOCKED → EXPORTED → CLOSED） |
 | 导出方案 | `build_payroll_export_payload` 输出固定字段 + 固定币种 CNY，无目标系统列映射、无参保城市 | 新 BO `payroll_export_profile`（列映射 + 目标系统 + 币种 + 城市） |
 | 参保城市 | 决策 Q7 要求 `attendance_payroll_input_line` 增 `social_insurance_city` / `payroll_profile_code`，**未落码** | 字典 `social_insurance_city` + 明细两列（导出快照） |
+
+> 2026-12-13 回填：上表「现状」是 v1.0 写规格时的事实。截至今日 `employee_payroll_profile` / `payroll_item` / `payroll_period` / `payroll_export_profile` / `social_insurance_city` 均已落码，`attendance_payroll_input_line` 已含 `social_insurance_city` / `payroll_profile_code` 两列快照；「B1 补什么」列即实际交付，验证见 §7 与 100 个薪资用例。
 
 社保/个税口径按 Q7 收窄：**不做计算**，个税只引用既有 `tax_code` / `tax_rate` / `tax_classification`，社保只落「参保城市 + 参考参数（最低工资/基数上下限）」，参考参数**只允许**用于校验与导出，禁止被任何计算路径读取（CI 守卫，见 §7）。
 

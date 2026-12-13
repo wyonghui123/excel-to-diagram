@@ -175,6 +175,30 @@ def test_calendar_override_wins_in_group_rate(conn):
     assert svc.resolve_group_rate(conn, 1, 1, '2026-12-15') == 3.8
 
 
+def test_invalid_ot_rates_json_logs_warning_and_falls_back(conn, caplog):
+    """R4：存量脏数据读取侧不静默——回落内置默认但记录 OT_RATES_INVALID。"""
+    conn.execute("UPDATE attendance_work_time_systems SET ot_rates='{not json' WHERE id=1")
+    conn.commit()
+    with caplog.at_level('WARNING', logger='meta.services.holiday_calendar_service'):
+        assert svc.resolve_effective_rate(conn, 1, 1, 'REST_DAY') == 2.0
+    messages = [r.getMessage() for r in caplog.records]
+    assert any('OT_RATES_INVALID' in m and 'system_id=1' in m and 'ot_rates' in m
+               for m in messages)
+
+
+def test_invalid_ot_rate_values_log_warning(conn, caplog):
+    """R4：非数值 / 非正数倍率跳过并告警，不静默吞掉。"""
+    conn.execute('UPDATE attendance_work_time_systems SET ot_rates=? WHERE id=1',
+                 (json.dumps({'WEEKDAY': 'abc', 'REST_DAY': 0, 'HOLIDAY': 3.0}),))
+    conn.commit()
+    with caplog.at_level('WARNING', logger='meta.services.holiday_calendar_service'):
+        assert svc.resolve_effective_rate(conn, 1, 1, 'WEEKDAY') == 1.5
+        assert svc.resolve_effective_rate(conn, 1, 1, 'REST_DAY') == 2.0
+    messages = [r.getMessage() for r in caplog.records]
+    assert any('WEEKDAY' in m and '不是数字' in m for m in messages)
+    assert any('REST_DAY' in m and '必须大于 0' in m for m in messages)
+
+
 # ---------------------------------------------------------------------------
 # 区间统计
 # ---------------------------------------------------------------------------

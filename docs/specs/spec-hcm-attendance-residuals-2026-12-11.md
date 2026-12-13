@@ -1,6 +1,6 @@
 # HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）
 
-> v1.3 · 2026-12-12 · 性质：**实现规格（R1 已落码 `a08a0dc2`；R3 / R4 待评审）**
+> v1.4 · 2026-12-13 · 性质：**实现规格（R1 已落码 `a08a0dc2`；R3 已落码；R4 已落码，落点在写入口 H4 + 读取侧告警，见 §4.4）**
 > 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) §5.2 与 [spec-hcm-attendance-leave-2026-12-10.md](spec-hcm-attendance-leave-2026-12-10.md) §5 A6 / §12.11
 > 前置：Phase A（A1–A6）已落码，v500–v517；本规格只处理**收尾缺口**，不扩 Phase B 范围
 
@@ -185,12 +185,22 @@ def build_payroll_export_payload(conn, tenant_id, batch_id) -> dict:
 - 扩展 `meta/tests/service/test_holiday_calendar_service.py`（若不存在则并入 overtime 用例）：非法 JSON / 负倍率 / 缺键 → 明确错误码；合法配置优先级不变。
 - 既有 `test_attendance_schedule_generator.py` 的「无工时制度回落默认」用例保持通过（默认值未变）。
 
+### 4.4 落码记录（2026-12-13）
+
+| 缺口 | 落码位置 | 与上文的差异 |
+|---|---|---|
+| 非法 JSON / 负值 / 非数值拦截 | `meta/core/json_contract.py` 的 `validate_ot_rates` / `validate_allowance_rules`（提交 `460f3c4c`「H4 JSON 结构契约」），由写入口 `meta/api/bo/common.py` 的 `validate_object_json` 调用 | 校验落在**写入口**而非 `_loads_dict`：新增脏数据在保存时即被拒绝，报错带字段名 |
+| 存量脏数据可排障 | `holiday_calendar_service._loads_dict` / `load_ot_rates` 记录 `OT_RATES_INVALID: system_id=… 字段 ot_rates …` WARNING | 读取侧**不 fail-closed**（避免历史脏数据阻断加班/薪资计算），只把静默失败改为可观测告警 + 仍回落内置默认 |
+| 默认值不可见 | `attendance_work_time_system.yaml`：`ot_rates` 描述补「未配置时按法定内置默认 1.5 / 2 / 3 倍」+ `ui.placeholder` 示例；`min_rest_minutes` / `max_weekly_minutes` 原已有 `default` + 描述 | 未给 `ot_rates` 加 DB `default`：JSON 列默认值会进 DDL，且该字段 `required: true`，兜底语义由代码常量承担 |
+
+测试：`meta/tests/service/holiday/test_holiday_calendar_service.py` 14 passed（新增「非法 JSON 告警 + 回落」「非数值 / 非正倍率告警」两例）；`meta/tests/core/test_json_contract.py` 18 passed。
+
 ## 5. 排期与依赖
 
 | 顺序 | 项 | 依赖 | 理由 |
 |---|---|---|---|
-| 1 | **R3 导出契约** | 无 | B1 薪酬输入的直接前置，工作量最小、收益最直接 |
-| 2 | R4 规则配置校验 | 无 | 与 R3 同属服务层小改，可同批 |
+| 1 | **R3 导出契约** | 无 | B1 薪酬输入的直接前置，工作量最小、收益最直接 — **已落码** |
+| 2 | R4 规则配置校验 | 无 | 与 R3 同属服务层小改，可同批 — **已落码**（写入口 H4 + 读取侧告警，见 §4.4） |
 | 3 | R1 原因字典 | 无 | 独立 BO，可并行或随后；迁移 **v533**（v532 被 MTO 占用；B1 从 v534 起）— **已落码 `a08a0dc2`** |
 | — | R2 多消费方 | 触发条件 | 不做 |
 

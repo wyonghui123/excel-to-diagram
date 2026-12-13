@@ -18,9 +18,12 @@
 from __future__ import annotations
 
 import json as _json
+import logging
 import sqlite3
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 DAY_TYPE_WORKDAY = 'workday'
 DAY_TYPE_HOLIDAY = 'holiday'
@@ -252,33 +255,57 @@ def count_workdays(conn: sqlite3.Connection, tenant_id: int, calendar_id: int,
 # 倍率派生
 # ---------------------------------------------------------------------------
 
-def _loads_dict(value: Any) -> Dict[str, Any]:
+def _loads_dict(value: Any, field: str = 'ot_rates',
+                system_id: Any = None) -> Dict[str, Any]:
+    """解析工时制度 JSON 字段；非法值回落空字典，但记录 OT_RATES_INVALID 告警。
+
+    写入口已由 ``meta.core.json_contract.validate_object_json``（H4）拦截非法值，
+    此处兜的是存量脏数据：回落行为不变（仍走内置默认），只是不再静默失败。
+    """
     if not value:
         return {}
     try:
         data = _json.loads(value) if isinstance(value, str) else value
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        logger.warning(
+            'OT_RATES_INVALID: system_id=%s 字段 %s 非法 JSON，已回落内置默认: %s',
+            system_id, field, exc)
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        logger.warning(
+            'OT_RATES_INVALID: system_id=%s 字段 %s 不是 JSON 对象，已回落内置默认',
+            system_id, field)
+        return {}
+    return data
 
 
 def load_ot_rates(conn: sqlite3.Connection, tenant_id: int,
                   group_id: int) -> Dict[str, float]:
     """考勤组工时制度配置的倍率；非法/缺失按空处理（回落内置默认）。"""
     row = conn.execute(
-        'SELECT wts.ot_rates FROM attendance_work_time_systems wts '
+        'SELECT wts.id, wts.ot_rates FROM attendance_work_time_systems wts '
         'JOIN attendance_groups g ON g.work_time_system_id = wts.id '
         'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
         (tenant_id, group_id),
     ).fetchone()
     if not row:
         return {}
+    system_id, raw = row[0], row[1]
     result: Dict[str, float] = {}
-    for key, value in _loads_dict(row[0]).items():
+    for key, value in _loads_dict(raw, 'ot_rates', system_id).items():
         try:
-            result[str(key)] = float(value)
+            rate = float(value)
         except (TypeError, ValueError):
+            logger.warning(
+                'OT_RATES_INVALID: system_id=%s 字段 ot_rates 的 %s 不是数字，已跳过',
+                system_id, key)
             continue
+        if rate <= 0:
+            logger.warning(
+                'OT_RATES_INVALID: system_id=%s 字段 ot_rates 的 %s 必须大于 0，已跳过',
+                system_id, key)
+            continue
+        result[str(key)] = rate
     return result
 
 

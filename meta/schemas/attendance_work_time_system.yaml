@@ -285,7 +285,7 @@ fields:
     type: json
     db_column: ot_rates
     required: true
-    description: 加班倍率契约（工作日 / 休息日 / 法定节假日）
+    description: 加班倍率契约（工作日 / 休息日 / 法定节假日）；未配置时按法定内置默认 1.5 / 2 / 3 倍
     semantics:
       meaning: 加班倍率配置
       json_contract:
@@ -303,6 +303,7 @@ fields:
             description: 法定节假日加班倍率
     ui:
       widget: textarea
+      placeholder: '{"WEEKDAY": 1.5, "REST_DAY": 2, "HOLIDAY": 3}'
       fieldGroup: 加班阈值
       fieldGroupPosition: 100
 
