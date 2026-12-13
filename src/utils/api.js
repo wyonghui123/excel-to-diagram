@@ -43,7 +43,11 @@ export const selfServiceApi = {
     apiV1.post(`/self/benefits/enrollments/${enrollmentId}/dependents`,
       { dependent_id: dependentId }),
   removeBenefitDependent: (enrollmentId, dependentId) =>
-    apiV1.delete(`/self/benefits/enrollments/${enrollmentId}/dependents/${dependentId}`)
+    apiV1.delete(`/self/benefits/enrollments/${enrollmentId}/dependents/${dependentId}`),
+  // 我的工资条（B6 P1）：已发布批次投影，未发布/他人 id 统一 404
+  listPayslips: (params = {}) => apiV1.get('/self/payslips', { params }),
+  getPayslip: (id) => apiV1.get(`/self/payslips/${id}`),
+  downloadPayslipPdf: (id) => apiV1.download(`/self/payslips/${id}/pdf`)
 }
 
 /**

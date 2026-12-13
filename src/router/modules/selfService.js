@@ -38,6 +38,19 @@ export default [
     meta: { title: '我的福利', requiresAuth: true, hiddenFromMenu: true }
   },
   {
+    // [B6/T5] 我的工资条：只含本人已发布结果（未发布/他人 id 服务端 404）
+    path: '/self-service/payslips',
+    name: 'self-service-payslips',
+    component: () => import('@/views/self-service/PayslipsView.vue'),
+    meta: { title: '我的工资条', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
+    path: '/self-service/payslips/:id',
+    name: 'self-service-payslip-detail',
+    component: () => import('@/views/self-service/PayslipDetailView.vue'),
+    meta: { title: '工资条详情', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
     path: '/self-service/requests',
     name: 'self-service-requests',
     component: () => import('@/views/self-service/RequestsView.vue'),
