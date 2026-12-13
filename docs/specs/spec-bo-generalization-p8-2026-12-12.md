@@ -287,7 +287,7 @@ def atomic(data_source): ...
 - 测试 patch 目标同步 21 处（`meta.services.auth_middleware.is_admin` → `meta.core.user_context.is_admin`）：`test_write_scope_phase2_hook.py` 18 + `test_write_scope_interceptor.py` 2 + `rls/tests/test_ai_agent_role.py` 1。
 - 基线 67 → **56**（-11）。
 - 验证：`compileall meta/core meta/services` 通过；定向 6 文件 **P=98 / F=5 / S=2**，5 红全为背景（3 条 `L3↔L4` fulfillment 边 + `view_meta` 未归层/未归类/无域归属）；`rls/tests/test_ai_agent_role.py` 8P/1F，失败用例 `test_x_agent_id_header_does_not_grant_ai_agent` 依赖 `has_request_context()`，因无请求上下文在 `permission_interceptor.py:124` 提前放行 —— patch 目标只改 `is_admin` 返回值（两侧均 False），与本批无关，属背景红。
-- **未做**：flask `g` 与 thread-local 双真源的语义合并 —— 合并会改变后台线程的 `is_admin` 判定，需单独验证 worker 路径，留作 P9-1b。
+- **P9-1b 双真源合并（已实施）**：`current_user()` 改为「有 flask 请求上下文时只读 `g.current_user`，否则读线程局部 user，两者皆无返回 None」。隔离口径：web 请求线程内同步导出路径 `export_import_api.py:471-481` 设置的 thread-local 不清理，但请求上下文存在时优先读 `g`，不受污染；后台 job / async export / import 三处写入均已有 `finally: clear_thread_user_id()`（`job_handlers.py:154-156`、`export_import_api.py:704-707` / `:1106-1110`），线程复用时不串用户。验证：定向 8 文件 **P=172 / F=5 / S=3**，5 红全为背景（3 条 `L3↔L4` fulfillment 边 + `view_meta` 未归层/未归类/无域归属），is_admin / thread_local / graceful_export / write_scope / export_import_api / job_dispatch 全绿；语义合并不改变 import 行数，基线维持 54。
 
 ### P9-2 实施记录（2026-12-13）
 

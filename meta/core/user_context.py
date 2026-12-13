@@ -3,9 +3,9 @@
 
 依据: docs/specs/spec-bo-generalization-p8-2026-12-12.md §8（P9-1 用户上下文下沉 core）
 
-口径（与迁移前逐字等价，零语义变更）：
-  · `current_user()`：读 flask `g.current_user`；无应用上下文时抛 RuntimeError，
-    由调用方（`is_admin`、action_kernel）保留原有兜底，不在本模块吞异常；
+口径（P9-1b 双真源收敛）：
+  · `current_user()`：有 flask 请求上下文时只读 `g.current_user`；否则读线程局部
+    user；两者皆无返回 None（调用方保留原有兜底，不在本模块抛异常）；
   · `is_admin(user_info=None)`：拥有 `'*'` 通配权限即视为管理员，判定收敛到
     `core.permission_gate.is_admin_user`；
   · 线程局部 user：供无 flask.g 的 async export/import / 后台作业线程使用，
@@ -24,18 +24,32 @@ _thread_local = threading.local()
 
 
 def current_user() -> Optional[Dict[str, Any]]:
-    """当前请求用户（flask `g.current_user`），未登录返回 None。"""
-    from flask import g
+    """当前用户：flask 请求上下文优先，其次后台线程局部（job / export / import）。
 
-    return getattr(g, 'current_user', None)
+    [P8-P9-1b] 双真源收敛口径：
+      · 有请求上下文时**只读** `g.current_user` —— 后台线程遗留的 thread-local
+        不会污染 web 请求（`export_import_api` 同步导出路径在线程内设置后不清理）；
+      · 无请求上下文（job / export / import 线程）读 `_thread_local.user`，
+        使后台线程的 `is_admin` / 审计用户不再退化为「未登录」；
+      · 两者都没有时返回 None（原实现抛 RuntimeError，调用方均已有 try/except
+        兜底，对外行为等价）。
+    """
+    try:
+        from flask import g, has_app_context, has_request_context
+
+        if has_app_context() and has_request_context():
+            return getattr(g, 'current_user', None)
+    except Exception:  # noqa: BLE001 - flask 不可用或上下文探测失败时走线程局部
+        pass
+    return getattr(_thread_local, 'user', None)
 
 
 def is_admin(user_info: Optional[Dict[str, Any]] = None) -> bool:
     """是否拥有 `'*'` 通配权限（V1 简化口径：只查通配）。
 
     Args:
-        user_info: 可选用户信息 dict；为 None 时从 flask `g.current_user` 取。
-            纯单元测试等无应用上下文场景视为未登录。
+        user_info: 可选用户信息 dict；为 None 时取 `current_user()`（请求上下文
+            优先，后台线程局部兜底）。纯单元测试等均无上下文场景视为未登录。
     """
     if user_info is None:
         try:
