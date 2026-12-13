@@ -39,12 +39,20 @@ class UpdateRequest:
     skip_audit: bool = False
 
 
+@dataclass
+class DeleteRequest:
+    object_type: str
+    id: Any
+    force: bool = False
+    cascade: bool = False
+
+
 def get_manage_service(data_source: Any) -> Any:
     """按数据源取写入口（组合根登记）；未登记时抛 HookNotRegistered。"""
     return get_hook(MANAGE_SERVICE_HOOK)(data_source)
 
 
 __all__ = [
-    'MANAGE_SERVICE_HOOK', 'CreateRequest', 'UpdateRequest',
+    'MANAGE_SERVICE_HOOK', 'CreateRequest', 'UpdateRequest', 'DeleteRequest',
     'get_manage_service',
 ]

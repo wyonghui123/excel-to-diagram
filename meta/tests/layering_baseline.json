@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 69,
+  "core_services_import_lines": 67,
   "present_blacklisted_modules": [],
   "blacklisted_modules": [
     "receipt_service",

@@ -138,8 +138,8 @@ class QueryInterceptor(Interceptor):
             return
 
         try:
-            from meta.services.manage_service import ManageService
-            service = ManageService(context.data_source)
+            from meta.core.manage_contract import get_manage_service
+            service = get_manage_service(context.data_source)
             can_delete_map = service.batch_check_can_delete(context.object_type, items)
             for item in items:
                 if isinstance(item, dict):

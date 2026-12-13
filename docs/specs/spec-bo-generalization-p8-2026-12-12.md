@@ -118,7 +118,7 @@ def atomic(data_source): ...
 | **B5b-1** | `RESOURCE_TABLE_MAP` / `PARENT_FIELD_MAP` 静态映射 | 字面搬移到 `core/pdp/dimension_tables.py`，services 侧再导出，core 8 处调用点改 core 导入 | -7 | 零（纯常量） |
 | **B5b-2** | `DimensionScopeEngine` 实例化 | `core/pdp/ports.py` 注册表 + `get_dimension_engine(data_source)`；services 启动注入实现，core 只调 factory | -9 | 低（构造参数固定 `data_source`，无状态共享） |
 | **B5b-3** | `PermissionResolver` / `DataPermissionService` / `DataPermissionFilter` / `has_permission` | 同一注册表扩 `PermissionPort`；注入点在 `app_builder`（组合根） | -8 | 中（读路径判定，需权限用例全跑） |
-| **B5b-4** | `query_service` / `manage_service` / `import_*` / `display_name_service` | 先抽 `QueryPort` / `ManagePort` / `ImportPort` / `DisplayNamePort`；查询/管理类走 factory，导入类逐文件迁并补用例 | -11 | 高（跨读写下单链路，单独立批） |
+| **B5b-4** | `query_service` / `manage_service` / `import_*` / `display_name_service` | 先抽 `QueryPort` / `ManagePort` / `ImportPort` / `DisplayNamePort`；查询/管理类走 factory，导入类逐文件迁并补用例 | -11 | 高（跨读写下单链路，单独立批；实测 23 行，拆 4a/4b 后实减 **4 行**，余 19 行登记 P9） |
 
 **执行纪律**
 1. 每片开工前确认 `git status` 中待改文件无他人未提交改动；`app_builder.py` 当前有并发 Agent 改动 ⇒ **B5b-2/3 暂停至其提交**，禁止夹带提交。
@@ -164,6 +164,19 @@ def atomic(data_source): ...
 - 棘轮收缩：`core_services_import_lines` 71 → **69**（-2 行，实测复核 = 69）。
 - 验证：`compileall meta/core meta/services` 通过；显示名（framework 集成 + 服务单测）、协同接收 / 挂起、audit 标签、分层 **P=162 / F=5 / S=2**；5 红均为既有背景（3 条 L3↔L4 边来自 fulfillment 提交；3 条 `view_meta` 未归层 / 未归类 / 无域归属来自已提交 `8a62ea6a feat(hcm)` 新增的 `meta/services/view_meta.py`）。`scripts/lint_silent_except.py` 无 `display_name` 相关新增（全局 new=130 为他人提交漂移）。
 - 剩余（B5b-4b，单独评估，语义耦合过深则登记保留及原因）：`persistence_interceptor`(3) / `computed_field_query`(4) / `migration/data_adapter`(5，仅请求 DTO 可复用本片产物) / `migration/profile`(1) / `unified_query_facade`(2) / `query_interceptor`(2) / `hierarchy_validation`(2) 等查询内核。
+
+**B5b-4b 实施记录（2026-12-13）**
+
+- 安全项再减 **2 行**（69 → **67**）：
+  1. `interceptors/query_interceptor.py` 的 `_check_can_delete` 改 `get_manage_service(context.data_source)`（复用 4a 端口；`except` 内 fail-open 语义原样保留）。
+  2. `migration/data_adapter.py` 的 `DeleteRequest` 改由 `meta.core.manage_contract` 导入；`DeleteRequest` 与另两个请求 DTO 一并下沉（`services/manage_service.py` 再导出，既有 import 点零改动）。
+- **保留 17 行及原因**（B5b 章程：不改判定/文案语义，高风险不硬推）：
+  - `computed_field_query`(4) / `persistence_interceptor`(3) / `query_interceptor`(1，`computation_service`)：`services.query.computed_subqueries` / `computed_utils` / `virtual_sort` 与 `computation_service` 深度绑定 SQL 方言、缓存失效与审计派生列，整组迁 core 约 3k 行；单独端口化等于把查询内核搬进 L0，超出本批风险预算 → P9。
+  - `unified_query_facade`(2)：`query_service` / `query_models` 是查询语义总入口（分页/条件/权限叠加），core 仅门面转发；端口化会让 core 承担查询编排 → P9。
+  - `migration/profile`(1) / `migration/data_adapter`(3)：`ImportExportService` / `ImportStagingService` / `classify_error` 属导入导出域编排（含工单状态机与错误码），非平台原语 → 保留。
+  - `hierarchy_validation_interceptor`(2)：`validate_update` / `validate_delete` 携带业务校验文案与层级规则，属域校验 → 保留。
+- 验证：`compileall meta/core meta/services` 通过；`test_query_interceptor` + `test_migration_data_adapter` + 分层 **P=66 / F=5 / S=2**，5 红与前片同源（3 条 L3↔L4 fulfillment 边 + `view_meta` 3 条未归层）。
+- 结论：B5b-4 合计 71 → **67**（-4 行）；B5b 序列（B5b-1 起 95 行）累计 **95 → 67（-28 行）**，明细见各片记录。
 
 ## 6. 验收
 

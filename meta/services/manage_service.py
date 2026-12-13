@@ -14,15 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 # [P8-B5b-4 2026-12-13] 请求 DTO 下沉 core（值对象契约），此处再导出保持既有 import 点不变。
-from meta.core.manage_contract import CreateRequest, UpdateRequest
-
-
-@dataclass
-class DeleteRequest:
-    object_type: str
-    id: Any
-    force: bool = False
-    cascade: bool = False
+from meta.core.manage_contract import CreateRequest, DeleteRequest, UpdateRequest
 
 
 @dataclass

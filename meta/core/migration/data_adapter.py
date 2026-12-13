@@ -720,7 +720,7 @@ class DataAdapter:
             deleted = 0
             failed = 0
             messages = []
-            from meta.services.manage_service import DeleteRequest
+            from meta.core.manage_contract import DeleteRequest
 
             for record_id in ids:
                 try:
