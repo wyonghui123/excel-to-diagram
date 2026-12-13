@@ -1,24 +1,25 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 553 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 554 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (427)
+## （根目录） (428)
 
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 585 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
-- [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 612 行 · 2026-12-13
-- [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 641 行 · 2026-12-13
+- [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 613 行 · 2026-12-13
+- [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 895 行 · 2026-12-13
 - [HCM 薪酬结果承接与工资条（B1.1 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 403 行 · 2026-12-13
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 859 行 · 2026-12-13
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 937 行 · 2026-12-13
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-13
 - [零售头部产品研究（二）：SAP · Dynamics 365 · Shopify · 中国连锁](research-retail-head-products-2026-12-13.md) · 196 行 · 2026-12-13
 - [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-13
 - [招聘（ATS）头部产品竞品研究：Fusion / Workday 之外](research-recruiting-head-vendors-2026-12-13.md) · 367 行 · 2026-12-13
+- [招聘 ATS（B2）缺口维度竞品研究：9 个未覆盖能力](research-recruiting-gaps-2026-12-13.md) · 160 行 · 2026-12-13
 - [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-13
 - [商品主数据头部产品研究（四）：变体 · 条码 · 包装换算 · 称重 · 可售范围](research-item-master-data-2026-12-13.md) · 196 行 · 2026-12-13
 - [Fusion / Workday 招聘（Recruiting）对标研究](research-fusion-workday-recruiting-2026-12-13.md) · 361 行 · 2026-12-13

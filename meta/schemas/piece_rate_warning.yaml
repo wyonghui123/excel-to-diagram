@@ -251,6 +251,11 @@ fields:
       - value: BLOCK
         label: 阻断
         color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: piece_rate_warning_severity
+        sort_by: sort_order
     semantics:
       meaning: 预警严重级别
       filterable: true

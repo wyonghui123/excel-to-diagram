@@ -53,6 +53,11 @@ fields:
         label: 服务车
       - value: returns
         label: 退货
+    value_help:
+      source:
+        type: enum
+        enum_type_id: stocking_type
+        sort_by: sort_order
 
   - id: stock_segment_type
     name: 库存段类型
@@ -74,6 +79,11 @@ fields:
         label: 供应商保管
       - value: customer_owned
         label: 客户所有
+    value_help:
+      source:
+        type: enum
+        enum_type_id: stock_segment_type
+        sort_by: sort_order
 
   - id: allowed
     name: 允许

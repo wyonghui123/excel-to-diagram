@@ -371,6 +371,7 @@ fields:
         decimal_places: 4
     semantics:
       meaning: 运费合计金额
+      readonly_always: true
       data_category: amount
     ui:
       widget: number
@@ -401,8 +402,14 @@ fields:
         label: 已关闭
         color: default
         category: inactive
+    value_help:
+      source:
+        type: enum
+        enum_type_id: freight_order_status
+        sort_by: sort_order
     semantics:
       meaning: 运费单状态
+      readonly_always: true
       filterable: true
       filter_type: enum
     ui:
@@ -417,6 +424,7 @@ fields:
     description: 计费冻结时间
     semantics:
       meaning: 计费冻结时间
+      readonly_always: true
     ui:
       widget: datetime
       editable: false
@@ -429,6 +437,7 @@ fields:
     description: 全部计费行匹配发票的时间
     semantics:
       meaning: 运费开票完成时间
+      readonly_always: true
     ui:
       widget: datetime
       editable: false
@@ -441,6 +450,7 @@ fields:
     description: 关闭时间
     semantics:
       meaning: 运费单关闭时间
+      readonly_always: true
     ui:
       widget: datetime
       editable: false

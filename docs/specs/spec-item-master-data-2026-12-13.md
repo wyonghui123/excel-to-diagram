@@ -1,6 +1,6 @@
 # 商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围
 
-> 状态：**草案 v0.17（2026-12-13，待裁决）**。字段级设计，不是 DDL；建表仍由 `meta/schemas/*.yaml` 生成并走迁移。
+> 状态：**草案 v0.18（2026-12-13，待裁决）**。字段级设计，不是 DDL；建表仍由 `meta/schemas/*.yaml` 生成并走迁移。
 > v0.3：新增 §4.9 SKU / 款式层判定（不建 SKU/SPU 对象，`items` 即 SKU，补 `style_code` 软聚合键）；§9 验收已按 §11.2 默认值写死；Q1 由代码验证闭合。
 > v0.4：新增 §5.1 单一事实矩阵（13 项事实 → 唯一可写真源）、冲突裁决顺序、变更通道矩阵，并补 I-33…I-40；`items.barcode` 明确降级为派生只读列；补 3 条不采纳。
 > v0.5：按「元数据模型驱动」取证校正换算两层语义（§5.1.1 / F7 / I-34）；新增 §11.3 六项缺口核验（含平台部分唯一索引、`freeze_on_issue` 无运行时消费）；新增 §12 平台约束 7 条 + 15 个实现任务。
@@ -16,6 +16,7 @@
 > v0.15：T9 / T12 / T15 落地并取证（条码 23 passed + 换算守卫 71 passed；条码解析统一入口 `GET /api/v1/items/resolve-barcode` 注册到两处 app，WMS `_validate_item` 与导入 `_resolve_bo_lookup` 均改走 `ItemBarcodeService.resolve_by_barcode`；款式聚合只读服务 + 5 passed，不建表 / 不建外键）。
 > v0.16：主线遗漏审计补齐（T16 商品主数据不变量守卫 I-01 / I-02 / I-10 / I-30 + Listing I-06 + T15 查询接口；26 + 14 + 2 passed，既有换算守卫 71 / 销售单位 / 导入解析 / 款式服务回归全绿，分层守卫仍为存量 2 项失败且无新增边）。
 > v0.17：两项未闭合收口（T17 换算行删除守卫 I-13 / Q7 口径落地 + T7 `items.barcode` BO 直写实证）；T17 新增 12 项用例，同文件 38 passed，换算守卫 71 / 销售单位 11 回归全绿。
+> v0.18：C8 记录的 22 处跨域 schema lint 存量违规清零（非商品域改动）：LINT-1 11 处补 `semantics.readonly_always`；LINT-2 6 处补 `value_help.source`（`stocking_type` / `freight_order_status` / `piece_rate_warning_severity` 由 v559 播种，`stock_segment_type` 追加 `supplier_custody`）；LINT-6 5 个存量布尔字段按 lint 口径入 `schema_lint_baseline.json`；`sync_schema --check` 与 `schema_lint --fail-on-stale` 均 exit 0。
 > 上游研究：[research-item-master-data-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-item-master-data-2026-12-13.md)（SAP / D365 / Shopify / 国内 / GS1）。
 > 下游：[spec-retail-module-scope-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-retail-module-scope-2026-12-13.md) §4.3 的字段级职责由本 spec 接管，零售侧只保留引用约束。
 > 底座：`meta/schemas/` 下 `items` / `item_uom_conversion` / `item_structure` / `item_structure_line` / `item_structure_attribute` / `item_attribute_values` / `item_xref` / `item_group`，以及 `uom`、`batches`。
@@ -562,7 +563,7 @@ resolve(code, location_id) -> {item, uom, quantity?, amount?, source}
 | C5 | `freeze_on_issue` 只有声明，无运行时消费 | V6 | 冻结 = 写守卫，不是写字段属性 |
 | C6 | `change_request` 用通用 `target_object_type` + `target_object_id` + `target_revision_no` | `change_request.yaml` L5 / L39 | 审批可复用，不新建审批对象（§7.2 成立） |
 | C7 | 条件必填 / 字段只读：**支持**，但不是 `required_when` 字段属性 | 条件必填 `constraint_engine.py` L89 / L212（`constraints[type=conditional_required]`）；只读 `meta/services/field_policy_engine.py` + `meta/core/interceptors/field_policy_interceptor.py`；前端 `useFieldPolicy.js` L47-49 声明后端为唯一判定源 | `block_reason` 用字段 `constraints: [{type: conditional_required, condition: "status == 'blocked'"}]`；`items.barcode` 只读用 `semantics.immutable`，服务端拦截生效 |
-| C8 | `sync_schema --check` 的 lint 阶段存在 **22 处存量违规**（`benefit_*` / `freight_order*` / `inventory_count` / `location` / `piece_rate*` / `stock_segment_stocking_policy`，全部为 LINT-1/2/6），与商品域改动无关；`--generate` 本身成功，exit 1 只来自 lint | 2026-12-13 实测：`--generate` 成功；`--check --against snapshot` 漂移 `0/0/0/0`、lint 22 处；`--tracked-only --no-lint` 返回 OK | 判漂移只看统计行（表/列/类型/CHECK 合计 0），不要以 exit code 为唯一标准；新增 schema 后必须确认违规清单里**没有本域对象**；LINT-6 要求新布尔字段以 `is_` 开头 |
+| C8 | 原 22 处 lint 存量违规**已清零（v0.18）**：LINT-1 11 处补 `semantics.readonly_always`；LINT-2 6 处补 `value_help.source`（枚举种子见 v559）；LINT-6 5 处按「存量字段进 baseline」口径豁免 | 2026-12-13 复验：`sync_schema --check --against snapshot --tracked-only` exit 0；`schema_lint --fail-on-stale` exit 0（无死豁免）；v559 迁移测试 3 passed；运费 13 / 计件 70 / MES 34 passed | 新增 schema 后仍须确认违规清单里没有本域对象；新布尔字段继续以 `is_` 开头 |
 | C9 | 新对象未显式写 `tenancy` 时按 `semantics.category` 推断：`business*` → `tenant`，其余 → `platform`（**不注入 `tenant_id`**，唯一索引也不前置租户列） | `meta/core/schema_generator.py` `resolve_tenancy` L56-72；2026-12-13 实测：`item_barcodes.yaml` 未声明时生成的表无 `tenant_id`，三索引也无租户前缀 | 业务子表一律显式 `tenancy: tenant`（本次已加）；生成后用 DDL 断言 `tenant_id` 存在 |
 
 ### 12.2 任务清单（按里程碑归属）

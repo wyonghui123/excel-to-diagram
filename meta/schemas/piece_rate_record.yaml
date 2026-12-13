@@ -509,6 +509,7 @@ fields:
         result_type: dropdown
     semantics:
       meaning: 单价快照来源
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 单价来源
@@ -528,6 +529,7 @@ fields:
     description: 命中的计件单价规则（手工单价为空）
     semantics:
       meaning: 计件规则引用
+      readonly_always: true
       display:
         type: association
         target_type: piece_rate_rule
@@ -594,6 +596,7 @@ fields:
     description: 单价解析快照；INPUT={"source":"INPUT","price":x}，RULE 含命中输入/分段/候选数
     semantics:
       meaning: 单价解析快照
+      readonly_always: true
       json_contract:
         type: object
         properties:

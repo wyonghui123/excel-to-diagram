@@ -211,6 +211,11 @@ fields:
       - value: returns
         label: 退货
         color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: stocking_type
+        sort_by: sort_order
     semantics:
       meaning: 库位承载库存的用途（决定可放置库存段、是否参与盘点与可用量）
       filterable: true

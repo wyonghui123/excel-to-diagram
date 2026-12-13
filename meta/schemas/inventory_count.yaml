@@ -277,6 +277,11 @@ fields:
         label: 服务车
       - value: returns
         label: 退货
+    value_help:
+      source:
+        type: enum
+        enum_type_id: stocking_type
+        sort_by: sort_order
     semantics:
       meaning: 按库位用途限定盘点范围
       filterable: true

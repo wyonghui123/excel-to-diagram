@@ -104,6 +104,7 @@ fields:
     description: 计费时费率快照（JSON 文本，只写一次）
     semantics:
       meaning: 费率快照
+      readonly_always: true
     ui:
       widget: textarea
       editable: false
@@ -178,6 +179,7 @@ fields:
     description: 反查命中的供应商发票行主键（只写引用，不回写金额）
     semantics:
       meaning: 命中发票行引用
+      readonly_always: true
     ui:
       widget: number
       editable: false
@@ -190,6 +192,7 @@ fields:
     description: 发票行匹配时间
     semantics:
       meaning: 发票匹配时间
+      readonly_always: true
     ui:
       widget: datetime
       editable: false
