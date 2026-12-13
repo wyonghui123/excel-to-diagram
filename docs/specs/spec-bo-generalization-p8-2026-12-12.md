@@ -1,7 +1,7 @@
 # Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
 
 > 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
-> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）；§9.8 为三轮领域层审视登记，P12-1（`core/sql_paging` + 2 样板）/ P12-2（三条口径棘轮）已执行，P12-3 只读核验后判定不做；§9.9 为 12-12~12-13 通用化/下沉复盘登记（只读复盘，元数据/配置化方向另立研究）
+> 状态：已完成（2026-12-13 收尾；B1–B5b 全部落地，剩余项登记 P9）；§9 为 P10 登记，其中 P10-1 / P10-4 / P10-5 已执行，P10-2 / P10-3 评估后不执行，P10-6 两项均已登记（只读清单 + 第二项逐对象评估，结论均不改代码）；§9.7 为二轮领域层审视登记，P11-1（两条 SSOT 采纳棘轮）/ P11-2（`in_clause` 内核 + 3 站点样板）已执行，P11-3（IN 空集面 / `.commit()` 归属清单）已产出（只读，结论不立批量批次）；§9.8 为三轮领域层审视登记，P12-1（`core/sql_paging` + 2 样板）/ P12-2（三条口径棘轮）已执行，P12-3 只读核验后判定不做；§9.9 为 12-12~12-13 通用化/下沉复盘登记；§10 为元数据/配置化研究（M1 只读核验已执行，M2/M3 登记未执行）
 > 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -582,4 +582,37 @@ Q 的 38 处按「精度 \| 舍入模式」分五组：
 - **方法论沉淀**：①先做等价性判定再下沉（B2 报告 9 处同形，实测 4 变体，只合 5 处）；②反向判据「净收益 ≤2 行/处不做」；③棘轮替代批量替换；④「不做」也是交付物（P9-3 / P10-2/3 / P10-6 / P11-3 / P12-3 均留有实测证据与否决理由）。
 - **不足**：①内核存量采用率低（`in_clause` 3/170、`sql_paging` 2/15），收益押在新增代码与棘轮上；②数字口径反复（调研代理 `_now` 8 实为 33、`in_clause` 114 实为 170），每条口径需自己 Grep 复核；③本 spec 已 576 行，三层登记推高维护成本；④背景红未基线化（`test_status_write_boundary` 2 红、`test_layering_contract` 5 红常驻），每批验证需背对照实验；⑤B1 / P9-1 单批波及 74 调用点 / 21 处 patch，风险集中。
 - **后续口径**：分页剩余 13 处 / `in_clause` 剩余 167 处按「改动时顺手替换」推进，不再单独立批；建议下一轮优先建「背景红基线」而非再开 P13 审视（三轮结论一致：逐位等价的下沉面已枯竭）。
-- **元数据 / 配置化**：本轮全部产出均为「代码级原语 + 棘轮」，未触及元数据驱动；该方向另立研究（不在本节范围）。
+- **元数据 / 配置化**：本轮全部产出均为「代码级原语 + 棘轮」，未触及元数据驱动；该方向见 §10。
+
+## 10. 元数据 / 配置化研究（2026-12-13，只读 + M1 核验）
+
+### 10.1 结论
+
+机制齐备，缺口在**采用率**，与 §9 同因。处置沿用 P8–P12 节奏：只读核验 → 小批接入 → 棘轮冻结；**不新增第四套配置机制**。
+
+口径修正（代理首轮 → 自复核，教训同 9.9 ②）：`meta/services` 下 `.py` 实为 **636**（代理 479）；`MetadataResolver` 覆盖 **63** 文件（代理 51）；`field_policies:` 已声明于 **27** 个 BO YAML（代理称仅 1 处，属误判）；`transitions:` **118** 文件、`ui_view_config:` **444** 文件、`meta/schemas` YAML **495** 个，三项一致。
+
+### 10.2 现有通道（已成熟，不再扩展）
+
+表结构（495 YAML → `schema_generator`）/ 视图（444 + `ui_view_config.schema.json` 校验）/ 状态机（`transitions:` 118 + `state_machine_loader` + guard + declaration 测试）/ 审批（`approval:` 25 + 三表纯 DB）/ 编号（`numbering:` 53 + `_sequences`）/ 校验（`validations:` 10 + `metadata_driven_validator`）/ 权限（`permission_rules_v2`）/ 打印（DB 三表）/ 查询规格（`query_spec`）/ 字段策略（`field_policies:` 27 + `field_policy_engine`）。
+
+### 10.3 M1 核验结果（4 处服务内迁移表）
+
+| 服务定义 | YAML 对应 | 判定 |
+|---|---|---|
+| `rebate_contract_service.py:83`（7 动作，三元组含时间戳字段） | `rebate_contract.yaml:633` 七条同义，且多 `permission` 字段 | **YAML 为超集**；接入需补时间戳字段，否则 `approved_at` 回填丢失 |
+| `task_group_service.py:29`（5 动作，二元组） | `task_group.yaml:526` 五条同义，动作名带 `task_group_` 前缀 | **重复**；不做前缀映射会分叉 |
+| `signature/constants.py:39/52`（REQUEST/TASK 各 8 状态） | `signature_request.yaml` / `signature_task.yaml` **无 `transitions:`** | **不迁**：回调乱序合法，YAML 表达不了 |
+| `attribute_promotion_service.py:45`（5 状态纯映射） | 无对应 BO YAML | **不迁**：平台内部生命周期，非 BO 对象 |
+
+结论：真正可归零的仅 2 处，且都不是「删代码」——服务需改读 YAML 并保留时间戳/前缀映射，净收益 ≈ 0。故 M3 改为**一致性守卫**，不删常量。
+
+### 10.4 后续批次（本批未执行）
+
+- **M2（棘轮）**：①新增第 5 份服务内迁移表即红（现有 4 处冻结）；②`ui_view_config.schema.json` 补 `customFetcher`（实测该键在 schema 中不存在，仅文档描述）。
+- **M3（守卫测试）**：对 `rebate_contract` / `task_group` 断言服务 `TRANSITIONS` 与 YAML 逐条一致，防分叉；不改生产代码。
+- **M4（延后）**：文案 / 错误码收口（`ErrorCode` 实测 10 文件在用，i18n 未成型）。
+
+### 10.5 不做清单
+
+税务/容差（`tolerance.py`、`receipt_tolerance.py`、payroll 舍入）/ 状态归约（`status_reducers.py:25/41`）/ 谓词求值（`rule_predicate.py:188`）/ 状态投影映射（`status_projection.py:53/83`）/ `DEFAULT_AMOUNT_FIELDS` 再扩展 / `write_scope` 灰度开关 / 89 个 `STATUS_*` 常量文件（`^\s*STATUS_X =` 口径）批量改写（同名不同义：展示列表 ≠ 迁移表）/ 300 个裸 SQL 文件存量改写（净收益 ≤2 行/处，仅约束新增）。
