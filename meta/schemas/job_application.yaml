@@ -584,6 +584,12 @@ action_runtime:
     permission: job_application:reject
     governance: audit
     idempotent: false
+  - action_ref: job_application.scan_sla
+    handler: meta.services.recruiting_service:scan_stage_sla_handler
+    description: 系统批处理：扫描超阶段 SLA 的进行中申请并抛 stage_sla_breached
+    reason: 需按 (申请, 阶段, 进入时间) 幂等去重后写 change_events，属系统作业
+    governance: audit
+    idempotent: true
 
 # [B2 RECRUITING 2026-12-13] 编号/权限声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
 seeds:

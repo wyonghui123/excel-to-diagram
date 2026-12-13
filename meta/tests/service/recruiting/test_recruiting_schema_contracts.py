@@ -334,8 +334,8 @@ def test_动作处理器接线():
     handlers = {
         'recruiting_requisition': {
             'submit', 'hold', 'resume', 'close', 'cancel'},
-        'candidate': {'purge'},
-        'job_application': {'move_stage', 'reject'},
+        'candidate': {'purge', 'purge_expired'},
+        'job_application': {'move_stage', 'reject', 'scan_sla'},
         'interview': {'schedule', 'reschedule', 'submit_feedback', 'close'},
         'interview_participants': {'submit_feedback'},
         'offer': {'issue', 'submit', 'revise', 'accept', 'decline', 'withdraw',

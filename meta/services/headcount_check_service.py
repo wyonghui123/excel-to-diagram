@@ -399,15 +399,18 @@ def admission_check(
         org_id: Optional[int] = None, position: Optional[str] = None,
         delta: int = 1, as_of_date: Optional[str] = None,
         mode: Optional[str] = None, budgeted_fte: Optional[float] = None,
-        tenant_id: Optional[int] = None) -> Dict[str, Any]:
+        tenant_id: Optional[int] = None,
+        occupied_override: Optional[int] = None) -> Dict[str, Any]:
     """六校验点统一入口（招聘需求 / Offer / 入职 / 调动 / 外派 / 外包准入）。
 
     仅校验 ``checkpoint`` 取值合法后委托 ``headcount_check``，保证六个调用点
-    使用同一口径（C7）。
+    使用同一口径（C7）。``occupied_override`` 供招聘 Offer 等按岗位口径的
+    调用方直接传入已算好的占用数（B2 T7）。
     """
     if checkpoint not in CHECKPOINTS:
         raise ValueError('未知的编制校验点: %s' % checkpoint)
     return headcount_check(
         data_source, org_id=org_id, position=position, delta=delta,
         as_of_date=as_of_date, mode=mode, budgeted_fte=budgeted_fte,
-        tenant_id=tenant_id, checkpoint=checkpoint)
+        tenant_id=tenant_id, checkpoint=checkpoint,
+        occupied_override=occupied_override)

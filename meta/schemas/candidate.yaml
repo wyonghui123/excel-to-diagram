@@ -576,6 +576,13 @@ action_runtime:
           type: object
         message:
           type: string
+  - action_ref: candidate.purge_expired
+    handler: meta.services.recruiting_service:purge_expired_candidates_handler
+    description: 系统批处理：匿名化 retention_until 已过的候选人（幂等，保留去重哈希）
+    reason: 需批量改写 PII 并按 anonymized_at 幂等去重，属系统作业无人工单条权限
+    permission: candidate:purge
+    governance: audit
+    idempotent: true
 
 # [B2 RECRUITING 2026-12-13] 编号/权限/参数声明的唯一真源（平台守卫禁止新增 bo_seed 登记）。
 seeds:
