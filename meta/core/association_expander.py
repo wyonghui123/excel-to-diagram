@@ -165,6 +165,10 @@ class AssociationExpander:
         for row in rows:
             if isinstance(row, dict):
                 pk_value = row.get(target_pk)
+                # [FIX 2026-12-14] dict 行必须显式赋值 row_dict：此前漏了这一步，
+                # 走到 rows_by_pk[pk_value] = row_dict 时抛 UnboundLocalError，
+                # 被调用方 except 吞掉 → 关联数据**从来没注入成功过**（SQLite 默认返回 tuple 才没暴露）。
+                row_dict = dict(row)
             else:
                 # tuple/list → 第一列 = pk
                 pk_value = row[0]
