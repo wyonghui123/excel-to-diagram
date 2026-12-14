@@ -67,6 +67,7 @@
           <MetaListTableCell
             :row="row"
             :column="column"
+            :cell-renderers="cellRenderers"
             :inline-edit-mode="inlineEditMode"
             :inline-edit-config="inlineEditConfig"
             :is-externally-controlled="isExternallyControlled"
@@ -205,6 +206,8 @@ defineProps({
   handleRowDblClick: Function,
   selectionConfig: { type: Object, default: () => ({}) },
   tableColumns: { type: Array, default: () => [] },
+  // [N2] 单元格渲染器闸门（默认关闭，避免搜索帮助/详情子表等复用方被影响）
+  cellRenderers: { type: Boolean, default: false },
   getColumnWidth: Function,
   inlineEditMode: Boolean,
   headerFilterValues: { type: Object, default: () => ({}) },

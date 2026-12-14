@@ -55,6 +55,7 @@
       :view-name="effectiveView"
       :options="listOptions"
       :enable-detail="false"
+      :cell-renderers="true"
       :enable-auto-crud="false"
       @toolbar-action="onToolbarAction"
     >

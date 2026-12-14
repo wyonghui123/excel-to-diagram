@@ -15,6 +15,7 @@ import {
   progressPercent,
   registerCellRenderer,
   resolveCellRenderer,
+  resolveCellRendererFor,
 } from '@/components/business/MetaListPage/cellRenderers'
 
 describe('cellRenderers 注册表', () => {
@@ -37,6 +38,19 @@ describe('cellRenderers 注册表', () => {
     expect(resolveCellRenderer('custom_x')).toBe(custom)
     expect(registerCellRenderer('', custom)).toBe(false)
     expect(registerCellRenderer('bad', 'string')).toBe(false)
+  })
+
+  it('闸门关闭时一律返回 null（复用方零影响）', () => {
+    const column = { renderer: 'status' }
+    expect(resolveCellRendererFor(column, false)).toBeNull()
+    expect(resolveCellRendererFor(column, undefined)).toBeNull()
+  })
+
+  it('闸门开启时按列声明解析，未知 id / 非字符串仍返回 null', () => {
+    expect(resolveCellRendererFor({ renderer: 'status' }, true)).toBeTruthy()
+    expect(resolveCellRendererFor({ renderer: 'not_exist' }, true)).toBeNull()
+    expect(resolveCellRendererFor({ renderer: 1 }, true)).toBeNull()
+    expect(resolveCellRendererFor(null, true)).toBeNull()
   })
 })
 

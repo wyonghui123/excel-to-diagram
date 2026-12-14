@@ -7,6 +7,7 @@
       :enable-detail="enableDetail"
       :enable-auto-crud="enableAutoCrud"
       :extra-batch-actions="extraBatchActions"
+  :cell-renderers="true"
       @detail="(payload) => $emit('detail', payload)"
       @row-dblclick="handleRowDblClick"
       @batch-action="handleBatchAction"

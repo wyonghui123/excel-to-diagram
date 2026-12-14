@@ -97,16 +97,18 @@
 import { formatDate } from '@/composables/useMetaList'
 import InlineEditCell from './InlineEditCell.vue'
 import FkLinkField from '@/components/business/FkLinkField/FkLinkField.vue'
-import { resolveCellRenderer } from './cellRenderers'
+import { resolveCellRendererFor } from './cellRenderers'
 
-/** [N2] 列声明 renderer 且命中注册表时优先用渲染器；未声明/未命中返回 null（走原分支） */
+/** [N2] 渲染器闸门：仅显式开启的列表壳才消费 renderer，复用方默认关闭 */
 function getCellRenderer(column) {
-  return resolveCellRenderer(column?.renderer)
+  return resolveCellRendererFor(column, props.cellRenderers)
 }
 
 defineOptions({ name: 'MetaListTableCell' })
 
-defineProps({
+const props = defineProps({
+  /** [N2] 单元格渲染器闸门；默认关闭，只有元数据列表壳显式开启 */
+  cellRenderers: { type: Boolean, default: false },
   row: { type: Object, required: true },
   column: { type: Object, required: true },
   inlineEditMode: Boolean,

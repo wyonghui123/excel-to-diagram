@@ -107,6 +107,7 @@
           </template>
         </MetaListCardView>
         <MetaListTableView
+    :cell-renderers="cellRenderers"
           v-else
           :table-ref="tableRef"
           :table-key="tableKey"
@@ -262,6 +263,8 @@ import { useDynamicFilterOptions } from './useDynamicFilterOptions'
 defineOptions({ name: 'MetaListPage' })
 
 const props = defineProps({
+  // [N2] 单元格渲染器闸门：默认关闭，仅 object_list / worklist 等元数据列表壳显式开启
+  cellRenderers: { type: Boolean, default: false },
   objectType: {
     type: String,
     required: true

@@ -35,6 +35,16 @@ export function resolveCellRenderer(id) {
   return registry.get(key) || null
 }
 
+/**
+ * 带闸门的解析：只有调用方显式开启（`enabled=true`）且列声明了 renderer 时才返回渲染器。
+ * 闸门默认关闭，保证 SearchHelpDialog / 详情子表 / AssignmentDialog 等复用方零影响。
+ */
+export function resolveCellRendererFor(column, enabled) {
+  if (!enabled) return null
+  if (!column || typeof column.renderer !== 'string' || !column.renderer) return null
+  return resolveCellRenderer(column.renderer)
+}
+
 export function listCellRenderers() {
   return Array.from(registry.keys())
 }
