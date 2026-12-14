@@ -1117,12 +1117,6 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
-      "consistency": {
-        "domain": "P06",
-        "layer": "L0",
-        "owner": "platform",
-        "since": "2026-12-05"
-      },
       "contract": {
         "domain": "D06",
         "layer": "L1",
@@ -1398,12 +1392,6 @@
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-10"
-      },
-      "index_generator": {
-        "domain": "P06",
-        "layer": "L0",
-        "owner": "platform",
-        "since": "2026-12-05"
       },
       "integration": {
         "domain": "P04",

@@ -896,7 +896,6 @@ ApplicationBuilder.build() 完整启动链
 | | `cross_object_chain` | 跨对象链执行（独立模块） | — |
 | **条件/索引** | `ConditionEvaluator` | 条件表达式求值（权限/验证/触发条件） | — |
 | | `IndexRuleEngine` | 索引规则管理 | — |
-| | `index_generator` | 索引生成器 | BUILDER |
 | **Action** | `ActionExecutor` | MetaAction 执行引擎 | **STRATEGY** (Action Handler) |
 | | `StandardActionLoader` | 12 标准动作加载 | FACTORY |
 | **[NEW] 维度/一致性** | `RuntimeDimensionResolver` | 运行时维度解析 | — |

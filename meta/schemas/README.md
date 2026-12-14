@@ -71,7 +71,7 @@
 
 ### 无对应 YAML 的配套文件
 
-`generated_schema.sql` · `index_generator.py` · `model_registry.py` · `schema_loader.py`
+`generated_schema.sql` · `model_registry.py` · `schema_loader.py`
 
 ## 如何阅读
 

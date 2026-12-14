@@ -509,7 +509,6 @@ CascadeSelect 和 ValueHelp parameter_bindings 是同一概念的不同配置方
 | [cache_monitor.py](file:///d:/filework/excel-to-diagram/meta/services/cache_monitor.py) | 缓存命中率/容量监控 | 否 | 可选 |
 | [i18n_service.py](file:///d:/filework/excel-to-diagram/meta/services/i18n_service.py) | 国际化服务 | 否 | 可选 |
 | [date_format_service.py](file:///d:/filework/excel-to-diagram/meta/services/date_format_service.py) | 日期格式化统一服务 | 否 | 可选 |
-| [index_generator.py](file:///d:/filework/excel-to-diagram/meta/services/index_generator.py) | 数据库索引生成服务 | 否 | 可选 |
 
 ### 7.3 ViewConfigService 详细分析
 
