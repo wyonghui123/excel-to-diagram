@@ -12,6 +12,10 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
+from meta.services import promotion_service as promotion_module  # noqa: E402
+from meta.services.document_approval_gate import (  # noqa: E402
+    DocumentApprovalGateError,
+)
 from meta.services.promotion_service import PromotionService  # noqa: E402
 from meta.services.retail_common import RetailError  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
@@ -26,6 +30,12 @@ def ds():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
+    # 审批策略表（空 = 未配置策略，走平台「免审批」口径）
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS approval_policies ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, scope_bo TEXT, '
+        'trigger_action TEXT, status TEXT, code TEXT, name TEXT, '
+        'priority INTEGER, effective_from TEXT)')
     data_source = MemDataSource(conn)
     try:
         yield data_source
@@ -169,3 +179,86 @@ def test_load_context_excludes_not_yet_effective(ds):
     assert [row['id'] for row in context] == [promotion_id]
     assert context[0]['rules'] == []
     assert context[0]['scopes'] == []
+
+
+# ------------------------------------------------------------- 审批入口（R3.1）
+def test_submit_approval_auto_approves_without_policy(ds):
+    """未命中审批策略 = 平台「免审批」：直接 approved，仍不生效。"""
+    promotion_id = _promotion(ds, status='draft')
+    _scope(ds, promotion_id)
+    result = PromotionService(ds).submit_approval(promotion_id, actor='qa')
+    assert result['required'] is False
+    assert result['promotion']['status'] == 'approved'
+    assert ds.find_by_id('promotions', promotion_id)['status'] == 'approved'
+
+
+def test_submit_approval_creates_task_and_keeps_draft(ds, monkeypatch):
+    """命中策略：建审批待办，活动保持 draft（approved 由决策链推进）。"""
+    promotion_id = _promotion(ds, status='draft')
+    _scope(ds, promotion_id)
+    monkeypatch.setattr(
+        promotion_module, 'resolve_submit_policy',
+        lambda *args, **kwargs: {'required': True, 'policy_code': 'PROMO',
+                                 'policy_snapshot': {'steps': []}})
+    monkeypatch.setattr(
+        promotion_module.ApprovalTaskService, 'create_task',
+        lambda self, object_type, record_id, **kwargs: 'task-1')
+
+    result = PromotionService(ds).submit_approval(promotion_id)
+    assert result['required'] is True
+    assert result['task_id'] == 'task-1'
+    assert ds.find_by_id('promotions', promotion_id)['status'] == 'draft'
+
+
+def test_submit_approval_requires_scope(ds):
+    promotion_id = _promotion(ds, status='draft')
+    with pytest.raises(RetailError) as error:
+        PromotionService(ds).submit_approval(promotion_id)
+    assert error.value.code == 'PROMOTION_SCOPE_REQUIRED'
+
+
+def test_submit_approval_rejects_invalid_window(ds):
+    promotion_id = _promotion(ds, status='draft',
+                              valid_from=VALID_TO, valid_to=VALID_FROM)
+    _scope(ds, promotion_id)
+    with pytest.raises(RetailError) as error:
+        PromotionService(ds).submit_approval(promotion_id)
+    assert error.value.code == 'PROMOTION_WINDOW_INVALID'
+
+
+def test_submit_approval_is_idempotent_when_approved(ds):
+    promotion_id = _promotion(ds, status='approved')
+    result = PromotionService(ds).submit_approval(promotion_id)
+    assert result['already_approved'] is True
+    assert result['promotion']['status'] == 'approved'
+
+
+def test_submit_approval_rejects_terminal_status(ds):
+    promotion_id = _promotion(ds, status='revoked')
+    with pytest.raises(RetailError) as error:
+        PromotionService(ds).submit_approval(promotion_id)
+    assert error.value.code == 'PROMOTION_STATE_INVALID'
+
+
+def test_submit_approval_wraps_policy_error(ds, monkeypatch):
+    promotion_id = _promotion(ds, status='draft')
+    _scope(ds, promotion_id)
+
+    def _boom(*args, **kwargs):
+        raise DocumentApprovalGateError('审批策略解析失败: boom')
+
+    monkeypatch.setattr(promotion_module, 'resolve_submit_policy', _boom)
+    with pytest.raises(RetailError) as error:
+        PromotionService(ds).submit_approval(promotion_id)
+    assert error.value.code == 'PROMOTION_APPROVAL_RESOLVE_FAILED'
+
+
+def test_reject_keeps_draft_and_rejects_approved(ds):
+    draft_id = _promotion(ds, status='draft', code='D1')
+    service = PromotionService(ds)
+    assert service.reject(draft_id)['status'] == 'draft'
+
+    approved_id = _promotion(ds, status='approved', code='A9')
+    with pytest.raises(RetailError) as error:
+        service.reject(approved_id)
+    assert error.value.code == 'PROMOTION_STATE_INVALID'

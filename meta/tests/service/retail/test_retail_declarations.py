@@ -76,3 +76,42 @@ def test_guards_are_declared_and_registered():
         assert data.get('guards'), '%s 未声明 guards[]' % name
         assert validate_guard_references(data, source=name) == [], (
             '%s 声明了未实现的守卫' % name)
+
+
+# ------------------------------------------------------------ R3.1 审批入口
+R31_SCHEMA = 'promotions.yaml'
+R31_ACTIONS = {
+    'promotion.submit_approval', 'promotion.approve', 'promotion.reject',
+    'promotion.publish', 'promotion.revoke',
+}
+
+
+def test_promotion_approval_entry_declared():
+    """R3.1：促销提交审批 / 审批通过 / 驳回三件套 + `approval:` 注册。"""
+    data = _load(R31_SCHEMA)
+    actions = {item.get('action_ref') for item in data.get('actions') or []}
+    runtime = {item.get('action_ref')
+               for item in data.get('action_runtime') or []}
+    assert R31_ACTIONS <= actions
+    assert actions == runtime
+    for item in data.get('actions') or []:
+        permission = ((item.get('authorization') or {})
+                      .get('permission') or '')
+        assert permission.startswith('retail:'), (
+            '动作 %s 缺 retail:* 权限码' % item.get('action_ref'))
+
+    declared = {item.action_ref: item for item in load_declarations()}
+    assert declared['promotion.submit_approval'].handler_ref
+    assert declared['promotion.reject'].handler_ref
+    approve = declared['promotion.approve']
+    assert approve.is_generic
+    assert approve.generic_options()['bo_status'] == 'approved'
+    assert approve.generic_options()['require_status'] == ['draft']
+
+    approval = data.get('approval') or {}
+    assert approval.get('table') == 'promotions'
+    assert approval.get('title_field') == 'code'
+    assert approval.get('approve_permission') == 'retail:approve_promotion'
+    permissions = (data.get('seeds') or {}).get('permissions') or []
+    assert {'retail:submit_promotion', 'retail:approve_promotion'} \
+        <= set(permissions)

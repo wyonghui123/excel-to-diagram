@@ -5,6 +5,7 @@
   · `store_shift.open` / `suspend` / `resume` / `blind_close` / `close` / `void`
   · `store_shift_declaration.add`
   · `cash_drawer_session.open` / `close`
+  · `promotion.submit_approval` / `reject`（发布 / 撤销 / 日清执行见 R3 段）
 
 口径：
   · 只做机械转发：取 actor → 实例化服务 → 调方法 → 领域错误码透传；
@@ -184,6 +185,43 @@ def post_receipt_note_handler(params: Dict[str, Any],
 
 
 # --------------------------------------------------------------------- 促销
+def submit_promotion_approval_handler(params: Dict[str, Any],
+                                      context=None) -> Dict[str, Any]:
+    """BO Action：`promotion.submit_approval`（draft → 审批通道）。
+
+    命中审批策略建 ``tasks(type='approval')``，未命中按平台口径免审批直接
+    ``approved``；活动状态推进交由服务层（审批与生效分离）。
+    """
+    params = dict(params or {})
+
+    def action():
+        outcome = PromotionService(_data_source()).submit_approval(
+            _promotion_id(params), params, actor=_actor(params))
+        if outcome.get('already_approved'):
+            return _ok(outcome, '促销已审批通过，无需重复提交')
+        if outcome.get('required'):
+            if outcome.get('task_id'):
+                return _ok(outcome, '促销已提交审批，待办 %s'
+                           % outcome.get('task_id'))
+            return _ok(outcome, '促销已在审批中（在途待办未重复创建）')
+        return _ok(outcome, '促销免审批已置 approved，可发布生效')
+
+    return _run(action)
+
+
+def reject_promotion_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`promotion.reject`（审批驳回，活动保持 draft）。"""
+    params = dict(params or {})
+
+    def action():
+        promotion = PromotionService(_data_source()).reject(
+            _promotion_id(params), params, actor=_actor(params))
+        return _ok(promotion, '促销审批已驳回，活动仍为草稿')
+
+    return _run(action)
+
+
 def publish_promotion_handler(params: Dict[str, Any],
                               context=None) -> Dict[str, Any]:
     """BO Action：`promotion.publish`（approved → active）。"""

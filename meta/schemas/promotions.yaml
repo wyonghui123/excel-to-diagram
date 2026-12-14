@@ -1,0 +1,471 @@
+# 促销活动 (Promotion) — 活动头：时间窗 / 渠道 / 状态（R3 / v566）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1
+#
+# 口径:
+#  - 审批通过 ≠ 生效：status='approved' 仍须落在 valid_from ~ valid_to 内才算 active（审批与生效分离）
+#  - 状态机：draft → approved → active → expired；除 expired 外任一状态 → revoked，revoked 不可复活
+#  - 活动头不落规则与范围：分别落 promotion_rule / promotion_scope，本表只管时间窗、渠道与状态
+#  - 交易行只存 rule_id + rule_version 快照，不复制整条活动（复算依据 D-R4）
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
+
+id: promotion
+name: 促销活动
+table_name: promotions
+description: 促销活动头（编码、名称、渠道、时间窗、状态、审批单引用）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 促销活动
+  category: core_entity
+  business_key: [code]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 活动编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 活动编码（运营可读，租户内唯一）
+    semantics:
+      meaning: 活动编码
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 活动编码
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: name
+    name: 活动名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 活动名称（对外展示与报表口径）
+    semantics:
+      meaning: 活动名称
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 活动名称
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: channel
+    name: 适用渠道
+    type: string
+    db_column: channel
+    required: true
+    default: all
+    max_length: 20
+    description: 适用渠道（all / pos / online_pickup / marketplace；与交易 channel 同枚举语义）
+    enum_values:
+      - value: all
+        label: 全渠道
+        color: default
+        is_initial: true
+      - value: pos
+        label: 门店 POS
+        color: primary
+      - value: online_pickup
+        label: 线上自提
+        color: info
+      - value: marketplace
+        label: 平台外卖
+        color: warning
+    semantics:
+      meaning: 适用渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 适用渠道
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: promotion_channel
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: status
+    name: 活动状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 活动状态（draft / approved / active / expired / revoked）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: default
+        is_initial: true
+      - value: approved
+        label: 已审批
+        color: info
+      - value: active
+        label: 生效中
+        color: success
+      - value: expired
+        label: 已过期
+        color: default
+      - value: revoked
+        label: 已撤销
+        color: danger
+    semantics:
+      meaning: 活动状态
+      filterable: true
+      filter_type: enum
+      filter_label: 活动状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: promotion_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: valid_from
+    name: 生效时间
+    type: datetime
+    db_column: valid_from
+    required: true
+    description: 时间窗起（生效时刻，含）；精确到分，避免秒级抖动导致跨日不一致
+    semantics:
+      meaning: 活动生效时间
+      data_category: time
+      filterable: true
+      filter_type: date
+      filter_label: 生效时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: valid_to
+    name: 失效时间
+    type: datetime
+    db_column: valid_to
+    required: true
+    description: 时间窗止（失效时刻，含）；valid_to 必须晚于 valid_from（服务层校验）
+    semantics:
+      meaning: 活动失效时间
+      data_category: time
+      filterable: true
+      filter_type: date
+      filter_label: 失效时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: approval_request_id
+    name: 审批单
+    type: integer
+    db_column: approval_request_id
+    nullable: true
+    description: 促销审批单引用（审批通过只改 approved，不直接置 active）
+    semantics:
+      meaning: 审批单
+      display:
+        type: association
+        target_type: process_instance
+        display_field: process_no
+      filterable: true
+      filter_type: relation
+      filter_label: 审批单
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: process_instance
+        value_field: id
+        display_field: process_no
+        code_field: process_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{process_no}"
+        columns:
+          - field: process_no
+            label: 流程号
+            width: 180
+    ui:
+      widget: select
+      relation: process_instance
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_promotions_code
+    description: 活动编码租户内唯一
+  - fields: [status, valid_from, valid_to]
+    name: ix_promotions_status_window
+    description: 按状态扫时间窗（生效 / 过期批处理）
+
+relations:
+  - id: promotion_to_process_instance
+    name: 审批单
+    type: reference
+    target: process_instance
+    source_field: approval_request_id
+    target_field: id
+    cardinality: N:1
+    description: 促销审批单（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 促销活动
+    description: 活动时间窗、渠道与状态
+    columns:
+      - field: code
+        width: 160
+        filterable: true
+        filter_type: text
+      - field: name
+        width: 240
+        filterable: true
+        filter_type: text
+      - field: channel
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: valid_from
+        width: 160
+        filterable: true
+        filter_type: date
+      - field: valid_to
+        width: 160
+        filterable: true
+        filter_type: date
+    searchFields:
+      - code
+      - name
+    defaultSort:
+      field: valid_from
+      order: desc
+  form:
+    title: 促销活动
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [channel, status]
+      - title: 时间窗与审批
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [approval_request_id]
+  detail:
+    layout: tabs
+    title: "促销活动详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - code
+          - name
+          - channel
+          - status
+          - valid_from
+          - valid_to
+          - approval_request_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+# [R3.1 2026-12-14] 审批对象注册（唯一真源 = 本段；策略仍由 DB approval_policy 维护）。
+#   促销不新建审批表：提交审批 → tasks(type='approval')；决策动作 promotion.approve
+#   / promotion.reject 由 approval_meta_loader 按 BO id 派生，与 D-R39 同口径。
+approval:
+  table: promotions
+  amount_fields: []
+  title_prefix: 促销活动审批
+  title_field: code
+  approve_permission: retail:approve_promotion
+
+# [R3 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32）：
+#   审批通过 ≠ 生效：approved 只表示审批完成，active 还须落在 [valid_from, valid_to)；
+#   过期按时间窗判定，不依赖后台作业（§12.7.7 B 状态机）。
+# [R3.1 2026-12-14] 补审批入口：draft → 审批通道（submit_approval）→ approved。
+actions:
+  - id: promotion_submit_approval
+    name: 提交审批
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.submit_approval"
+    description: "提交审批（draft → 审批通道；时间窗合法 + scope 非空，命中策略建待办，未命中免审批置 approved）"
+    action_ref: promotion.submit_approval
+    authorization:
+      permission: retail:submit_promotion
+  - id: promotion_approve
+    name: 审批通过
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.approve"
+    description: "审批通过（draft → approved；仅审批决策链调用，不置 active）"
+    action_ref: promotion.approve
+    authorization:
+      permission: retail:approve_promotion
+  - id: promotion_reject
+    name: 审批驳回
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.reject"
+    description: "审批驳回（活动保持 draft，可修改后重提）"
+    action_ref: promotion.reject
+    authorization:
+      permission: retail:approve_promotion
+  - id: promotion_publish
+    name: 发布促销
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.publish"
+    description: "发布促销（approved → active；时间窗合法 + scope 非空 + 同 scope 窗口 priority 唯一）"
+    action_ref: promotion.publish
+    authorization:
+      permission: retail:publish_promotion
+  - id: promotion_revoke
+    name: 撤销促销
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.revoke"
+    description: "撤销促销（除 expired 外任一状态 → revoked；必须填写 reason，revoked 不可复活）"
+    action_ref: promotion.revoke
+    authorization:
+      permission: retail:revoke_promotion
+
+action_runtime:
+  - action_ref: promotion.submit_approval
+    handler: meta.services.retail_actions:submit_promotion_approval_handler
+    description: "提交审批：时间窗 / scope 预检 + 审批策略解析（命中建待办，未命中免审批）"
+    permission: retail:submit_promotion
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+    output_schema: &promotion_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+  - action_ref: promotion.approve
+    description: "审批通过（draft → approved，经 BO 框架写；不推进 active）"
+    permission: retail:approve_promotion
+    governance: audit
+    idempotent: true
+    require_status: [draft]
+    framework_update: true
+    bo_status: approved
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *promotion_envelope
+  - action_ref: promotion.reject
+    handler: meta.services.retail_actions:reject_promotion_handler
+    description: "审批驳回：活动保持 draft（驳回事实落审批任务与审计）"
+    permission: retail:approve_promotion
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *promotion_envelope
+  - action_ref: promotion.publish
+    handler: meta.services.retail_actions:publish_promotion_handler
+    description: "发布促销：状态机 + 守卫（窗口 / scope / priority）"
+    permission: retail:publish_promotion
+    governance: audit
+    idempotent: false
+  - action_ref: promotion.revoke
+    handler: meta.services.retail_actions:revoke_promotion_handler
+    description: "撤销促销：revoked 不可复活"
+    permission: retail:revoke_promotion
+    governance: audit
+    idempotent: true
+
+guards:
+  - name: retail_promotion_publish
+    actions: [crud_update]
+
+seeds:
+  permissions:
+    - retail:submit_promotion
+    - retail:approve_promotion
+    - retail:publish_promotion
+    - retail:revoke_promotion

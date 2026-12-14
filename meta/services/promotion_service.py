@@ -6,9 +6,11 @@
 口径:
   · **唯一求值入口**：POS / 读端点的促销求值一律经 ``evaluate_line``，内部调用
     纯函数求值器 ``promotion_evaluator.evaluate``（D-R37）；服务层不自算折扣。
-  · **审批与生效分离**：``approved`` 只表示审批通道（``change_request`` /
-    ``approval_policy``）已通过；``active`` 还须落在 ``[valid_from, valid_to)``。
-    发布只做 ``approved → active``，草稿直接发布一律拒（审批唯一通道 D-R39）。
+  · **审批与生效分离**：``approved`` 只表示审批通道（``approval_policy`` +
+    ``tasks(type='approval')``）已通过；``active`` 还须落在 ``[valid_from, valid_to)``。
+    ``submit_approval`` 是进入审批的唯一入口（命中策略建待办，未命中按平台口径
+    免审批直接 approved），发布只做 ``approved → active``，草稿直接发布一律拒
+    （审批唯一通道 D-R39）。
   · **单表状态机**：只改 ``promotions.status``，一个 ``_transition()``（D-R35）；
     ``expired`` 由时间窗判定，不依赖后台作业；``revoked`` 不可复活。
   · **范围单点写入**：``promotion_scopes.scope_ref`` 是唯一真源，派生回填列
@@ -20,6 +22,10 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.coercion import as_int
+from meta.services.approval_task_service import ApprovalTaskService
+from meta.services.document_approval_gate import (
+    DocumentApprovalGateError, resolve_submit_policy,
+)
 from meta.services.promotion_evaluator import PriceQuote, evaluate
 from meta.services.retail_common import (
     RetailError, now, scoped_rows, tenant_id,
@@ -174,19 +180,7 @@ class PromotionService:
                 % (promotion_id, status),
                 {'promotion_id': promotion_id, 'status': status})
 
-        valid_from = _moment(promotion.get('valid_from'))
-        valid_to = _moment(promotion.get('valid_to'))
-        if valid_from >= valid_to:
-            raise RetailError(
-                'PROMOTION_WINDOW_INVALID',
-                '活动 %s 失效时间必须晚于生效时间（%s ≥ %s）'
-                % (promotion_id, valid_from, valid_to),
-                {'field_name': 'valid_to'})
-        if not self.list_scopes(promotion_id):
-            raise RetailError(
-                'PROMOTION_SCOPE_REQUIRED',
-                '活动 %s 未声明适用范围，不能发布' % promotion_id,
-                {'promotion_id': promotion_id})
+        valid_from, valid_to = self._ensure_window_and_scope(promotion)
         conflict = self._priority_conflict(promotion, valid_from, valid_to)
         if conflict:
             raise RetailError(
@@ -219,7 +213,95 @@ class PromotionService:
         return self._transition(promotion_id, status, STATUS_REVOKED,
                                 actor=actor)
 
+    # ---------------------------------------------------------- 审批通道
+    def submit_approval(self, promotion_id: Any, payload: Dict[str, Any] = None,
+                        actor: Optional[str] = None) -> Dict[str, Any]:
+        """提交审批：``draft`` → 审批通道（不新建审批引擎，D-R39）。
+
+        审批唯一通道 = ``approval_policy`` + ``tasks(type='approval')``：
+
+          · 命中策略 → 建一条审批待办（``doc_ref_type='promotion'``），
+            活动保持 ``draft``，审批决策由 ``promotion.approve`` / ``.reject`` 推进；
+          · 未命中策略（含 ``approval_enabled=false``）→ 平台口径「免审批」，
+            直接落 ``approved``，仍须过时间窗 / scope 校验。
+
+        ``approved`` 只是审批完成，不等于生效——生效仍由 ``publish`` 负责。
+        """
+        payload = dict(payload or {})
+        promotion = self.require_promotion(promotion_id)
+        status = str(promotion.get('status') or '').strip()
+        if status in (STATUS_APPROVED, STATUS_ACTIVE):
+            return {'promotion': promotion, 'required': False,
+                    'task_id': None, 'already_approved': True}
+        if status in TERMINAL_STATUSES:
+            raise RetailError(
+                'PROMOTION_STATE_INVALID',
+                '活动 %s 处于 %s，不能提交审批' % (promotion_id, status),
+                {'promotion_id': promotion_id, 'status': status})
+        if status != STATUS_DRAFT:
+            raise RetailError(
+                'PROMOTION_STATE_INVALID',
+                '活动 %s 处于 %s，只有草稿可以提交审批' % (promotion_id, status),
+                {'promotion_id': promotion_id, 'status': status})
+        # 提交即预检发布前置（时间窗 / scope），避免审批通过后才发现不可发布
+        self._ensure_window_and_scope(promotion)
+
+        try:
+            outcome = resolve_submit_policy(self.ds, 'promotion', promotion_id)
+        except DocumentApprovalGateError as error:
+            raise RetailError(
+                'PROMOTION_APPROVAL_RESOLVE_FAILED', str(error),
+                {'promotion_id': promotion_id}) from error
+
+        if not outcome.get('required'):
+            promotion = self._transition(promotion_id, STATUS_DRAFT,
+                                         STATUS_APPROVED, actor=actor)
+            return {'promotion': promotion, 'required': False,
+                    'task_id': None, 'already_approved': False}
+
+        task_id = ApprovalTaskService(self.ds).create_task(
+            'promotion', promotion_id,
+            policy_snapshot=outcome.get('policy_snapshot'),
+            actor=str(actor or ''))
+        return {'promotion': self.require_promotion(promotion_id),
+                'required': True, 'task_id': task_id, 'already_approved': False}
+
+    def reject(self, promotion_id: Any, payload: Dict[str, Any] = None,
+               actor: Optional[str] = None) -> Dict[str, Any]:
+        """审批驳回：活动**保持** ``draft``（可修改后重提），不改状态列。
+
+        驳回事实由审批任务（``tasks``）与审计承载；已通过 / 已生效的活动
+        不走驳回（需先 ``revoke``），避免审批结果被覆盖。
+        """
+        payload = dict(payload or {})
+        promotion = self.require_promotion(promotion_id)
+        status = str(promotion.get('status') or '').strip()
+        if status != STATUS_DRAFT:
+            raise RetailError(
+                'PROMOTION_STATE_INVALID',
+                '活动 %s 处于 %s，只有草稿可以被驳回' % (promotion_id, status),
+                {'promotion_id': promotion_id, 'status': status})
+        return promotion
+
     # ---------------------------------------------------------------- 内部
+    def _ensure_window_and_scope(self, promotion: Dict[str, Any]):
+        """时间窗与 scope 前置条件（提交审批 / 发布共用）。返回 (from, to)。"""
+        promotion_id = promotion.get('id')
+        valid_from = _moment(promotion.get('valid_from'))
+        valid_to = _moment(promotion.get('valid_to'))
+        if valid_from >= valid_to:
+            raise RetailError(
+                'PROMOTION_WINDOW_INVALID',
+                '活动 %s 失效时间必须晚于生效时间（%s ≥ %s）'
+                % (promotion_id, valid_from, valid_to),
+                {'field_name': 'valid_to'})
+        if not self.list_scopes(promotion_id):
+            raise RetailError(
+                'PROMOTION_SCOPE_REQUIRED',
+                '活动 %s 未声明适用范围，不能提交审批 / 发布' % promotion_id,
+                {'promotion_id': promotion_id})
+        return valid_from, valid_to
+
     def _transition(self, promotion_id: Any, from_status: str,
                     to_status: str,
                     actor: Optional[str] = None) -> Dict[str, Any]:
