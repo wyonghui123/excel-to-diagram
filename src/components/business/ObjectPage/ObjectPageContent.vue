@@ -34,64 +34,14 @@
               </div>
               <div class="op-section-content">
                 <slot :name="`section-${mainSection.key}`">
-                  <FieldGroupSection
-                    v-if="mainSection.type === 'standard'"
-                    :section="mainSection"
-                    :form-data="formData"
-                    :field-defs="fieldDefs"
-                    :editing="editing"
-                    :value-help-field-keys="valueHelpFieldKeys"
-                    :enum-field-keys="enumFieldKeys"
-                    :object-type="objectType"
-                    :object-id="objectId"
-                    :card-size="cardSize"
-                    :form-render-key="formRenderKey"
-                    :is-cascade-field="isCascadeField"
-                    :get-cascade-parent="getCascadeParent"
-                    @field-update="$emit('field-update', $event)"
-                    @field-display-update="$emit('field-display-update', $event)"
-                    @out-mapping="$emit('out-mapping', $event)"
-                  />
-
-                  <AssociationSection
-                    v-else-if="mainSection.type === 'association' || mainSection.type === 'annotation'"
-                    :ref="el => setAssociationRef(mainSection.key, el)"
-                    :section="mainSection"
-                    :object-type="objectType"
-                    :object-id="objectId"
-                    :editing="editing"
-                    :ui-config="uiConfig"
-                    @request-edit="$emit('update:editing', true)"
-                    @open-assign="$emit('open-assign', $event)"
-                    @refresh="(payload) => $emit('refresh', payload)"
-                    @embedded-action="(payload, section) => $emit('row-action', { ...payload, section })"
-                  />
-
-                  <AttachmentSection
-                    v-else-if="mainSection.type === 'attachment'"
-                    :object-type="objectType"
-                    :object-id="objectId"
-                    :section="mainSection"
-                  />
-
-                  <HistorySection
-                    v-else-if="mainSection.type === 'history'"
-                    :ref="el => setHistoryRef(mainSection.key, el)"
-                    :object-type="objectType"
-                    :object-id="objectId"
-                    :parent-object-type="mainSection.parentObjectType || effectiveParentObjectType"
-                    :parent-object-id="mainSection.parentObjectId || objectId"
+                  <component
+                    :is="resolveSectionComponent(mainSection, { fallback: null, allowed: MAIN_CONTENT_SECTION_TYPES })"
+                    :ref="el => setSectionRef(mainSection, el)"
+                    v-bind="sectionProps(mainSection)"
                   />
                 </slot>
               </div>
             </template>
-          </template>
-
-          <template v-else-if="section.type === 'readonly_aggregate'">
-            <ReadonlyAggregateSection
-              :endpoint="resolveEndpoint(section)"
-              :fetch-fn="section.props?.fetchFn || null"
-            />
           </template>
 
           <template v-else-if="section.type === 'custom' && section.component">
@@ -122,53 +72,13 @@
             <slot :name="`section-${section.key}`" />
           </template>
 
-          <HistorySection
-            v-else-if="section.type === 'history'"
-            :ref="el => setHistoryRef(section.key, el)"
-            :object-type="objectType"
-            :object-id="objectId"
-            :parent-object-type="section.parentObjectType || effectiveParentObjectType"
-            :parent-object-id="section.parentObjectId || objectId"
-          />
-
-          <AssociationSection
-            v-else-if="section.type === 'association' || section.type === 'annotation'"
-            :ref="el => setAssociationRef(section.key, el)"
-            :section="section"
-            :object-type="objectType"
-            :object-id="objectId"
-            :editing="editing"
-            :ui-config="uiConfig"
-            @request-edit="$emit('update:editing', true)"
-            @open-assign="$emit('open-assign', $event)"
-            @refresh="(payload) => $emit('refresh', payload)"
-            @embedded-action="(payload, section) => $emit('row-action', { ...payload, section })"
-          />
-
-          <AttachmentSection
-            v-else-if="section.type === 'attachment'"
-            :object-type="objectType"
-            :object-id="objectId"
-            :section="section"
-          />
-
-          <FieldGroupSection
+          <!-- [F13-3] 其余类型统一走注册表：standard / association / annotation /
+               attachment / history / readonly_aggregate，未知类型兜底 FieldGroupSection -->
+          <component
             v-else
-            :section="section"
-            :form-data="formData"
-            :field-defs="fieldDefs"
-            :editing="editing"
-            :value-help-field-keys="valueHelpFieldKeys"
-            :enum-field-keys="enumFieldKeys"
-            :object-type="objectType"
-            :object-id="objectId"
-            :card-size="cardSize"
-            :form-render-key="formRenderKey"
-            :is-cascade-field="isCascadeField"
-            :get-cascade-parent="getCascadeParent"
-            @field-update="$emit('field-update', $event)"
-            @field-display-update="$emit('field-display-update', $event)"
-            @out-mapping="$emit('out-mapping', $event)"
+            :is="resolveSectionComponent(section)"
+            :ref="el => setSectionRef(section, el)"
+            v-bind="sectionProps(section)"
           />
 
           <!-- [v44 2026-08-27] permissions section 的 slot 已在 line 94 v-else-if 内显式渲染，
@@ -188,12 +98,13 @@
 import { ref, computed, watch, getCurrentInstance } from 'vue'
 import { nextTick } from 'vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
-import FieldGroupSection from './FieldGroupSection.vue'
-import AssociationSection from './AssociationSection.vue'
-import AttachmentSection from './AttachmentSection.vue'
-import HistorySection from './HistorySection.vue'
 import PermissionConfigPanel from '@/components/business/security/PermissionConfigPanel.vue'
-import ReadonlyAggregateSection from '../ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
+// [F13-3] 分区类型 → 组件 / prop 集合统一由注册表提供，模板只保留 custom 特例
+import {
+  MAIN_CONTENT_SECTION_TYPES,
+  buildSectionProps,
+  resolveSectionComponent
+} from './sectionRegistry'
 
 const MAIN_CONTENT_TAB_KEY = '__main_content__'
 
@@ -294,6 +205,47 @@ function setAssociationRef(key, el) {
     associationRefs.value[key] = el
   } else {
     delete associationRefs.value[key]
+  }
+}
+
+// [F13-3] 分区渲染上下文：prop 值与事件转发集中一处，由 registry 按 type 取用
+const sectionCtx = computed(() => ({
+  objectType: props.objectType,
+  objectId: props.objectId,
+  formData: props.formData,
+  fieldDefs: props.fieldDefs,
+  editing: props.editing,
+  valueHelpFieldKeys: props.valueHelpFieldKeys,
+  enumFieldKeys: props.enumFieldKeys,
+  cardSize: props.cardSize,
+  formRenderKey: props.formRenderKey,
+  isCascadeField: props.isCascadeField,
+  getCascadeParent: props.getCascadeParent,
+  uiConfig: props.uiConfig,
+  parentObjectType: effectiveParentObjectType.value,
+  resolveEndpoint,
+  handlers: {
+    onFieldUpdate: (payload) => emit('field-update', payload),
+    onFieldDisplayUpdate: (payload) => emit('field-display-update', payload),
+    onOutMapping: (payload) => emit('out-mapping', payload),
+    onRequestEdit: () => emit('update:editing', true),
+    onOpenAssign: (payload) => emit('open-assign', payload),
+    onRefresh: (payload) => emit('refresh', payload),
+    onEmbeddedAction: (payload, section) => emit('row-action', { ...payload, section })
+  }
+}))
+
+function sectionProps(section) {
+  return buildSectionProps(section, sectionCtx.value)
+}
+
+// [F13-3] 注册表渲染后，ref 按类型分发回原有收集器（association/annotation 与 history）
+function setSectionRef(section, el) {
+  if (!section) return
+  if (section.type === 'association' || section.type === 'annotation') {
+    setAssociationRef(section.key, el)
+  } else if (section.type === 'history') {
+    setHistoryRef(section.key, el)
   }
 }
 

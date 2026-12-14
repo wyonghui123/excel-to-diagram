@@ -82,11 +82,16 @@ describe('L1-L3 详情页面稳定化改造 (2026-06-18)', () => {
       expect(contentSrc).toMatch(/associationRefs\.value\[key\]\s*=\s*el/)
     })
 
-    it('2.3 AssociationSection 绑定 :ref="el => setAssociationRef(...)"', () => {
-      // 应至少有 2 处（mainContentSections + tab sections）
+    it('2.3 association/annotation 的 ref 经 setSectionRef 分发到 setAssociationRef', () => {
+      // [F13-3] 注册表渲染后，模板统一绑定 :ref="el => setSectionRef(...)"，
+      // 由 setSectionRef 按 type 分发到原有收集器（association/annotation → associationRefs）
+      expect(contentSrc).toMatch(/function\s+setSectionRef\s*\(\s*section\s*,\s*el\s*\)/)
+      expect(contentSrc).toMatch(/setSectionRef\(section,\s*el\)/)
+      expect(contentSrc).toMatch(/setSectionRef\(mainSection,\s*el\)/)
       const matches = contentSrc.match(/setAssociationRef\s*\(/g)
       expect(matches).not.toBeNull()
-      expect(matches.length).toBeGreaterThanOrEqual(3)  // 2 bind + 1 lookup
+      expect(matches.length).toBeGreaterThanOrEqual(2)  // 1 定义 + 1 分发
+      expect(contentSrc).toMatch(/section\.type\s*===\s*['"]association['"]\s*\|\|\s*section\.type\s*===\s*['"]annotation['"]/)
     })
 
     it('2.4 onTabChange 切到 association/annotation tab 触发 refresh()', () => {

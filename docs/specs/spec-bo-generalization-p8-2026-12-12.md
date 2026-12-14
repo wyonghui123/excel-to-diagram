@@ -1480,7 +1480,7 @@ ui_view_config:
 
 **设计（仅渲染层，不动 builder）**：
 
-1. 新增 `src/components/business/DetailPage/sectionRegistry.js`：
+1. 新增 `src/components/business/ObjectPage/sectionRegistry.js`（分区组件与 `buildSectionProps` 都在这层，放 ObjectPage 避免反向依赖）：
    ```js
    export const SECTION_COMPONENTS = Object.freeze({
      standard: FieldGroupSection,
@@ -1502,7 +1502,7 @@ ui_view_config:
 | 等价性口径 | 每个 type 的 prop 集合、事件监听（`field-update` / `field-display-update` / `out-mapping` / `request-edit` / `open-assign` / `refresh` / `embedded-action`）、`ref` 注册（`setAssociationRef` / `setHistoryRef`）必须逐项保留 |
 | 零回归 | 生产详情页 DOM 不变；`ObjectPageContent` 现有 spec（`ObjectPage.fk-link` / `ObjectPage.association`）继续通过 |
 | 收益（如实） | `ObjectPageContent.vue` 模板 148 行 → 约 30 行；新增注册表约 90 行 ⇒ **净行数减少有限**，真实收益是「新增 section 只改 1 处」 |
-| 新增守卫 | `ObjectPageContent.vue` 内 `section.type ===` 比较数基线 **8 → 4**（保留 `main_content` / `custom` / 未知兜底） |
+| 新增守卫 | 不新增棘轮规则：模板比较数由 `ObjectPage/__tests__/sectionRegistry.spec.js` 的 prop 白名单断言覆盖（比正则计行更稳） |
 | 验收 | 新增 `ObjectPage/__tests__/sectionRegistry.spec.js`：①6 种可注册 type 解析到预期组件；②未知 type 回落 `FieldGroupSection`；③用 `stubs` 逐 type 断言传入 props 与现状等价（重点 `association` 的 12 个绑定与 `history` 的 4 个） |
 | 不做 | 不合并 `detailSections.js` 的 tabs / facets 双分支（见 15.5）；不改 `main_content` 的二级循环 |
 
@@ -1560,7 +1560,7 @@ ui_view_config:
 | 字段类型 → EP 控件 | `utils/fieldWidgets.js`（15.3 落地后） | 无 |
 | 字段类型 → MetaForm 语义控件 | `resolveFormFieldType` | 无 |
 | 列 → 编辑类型 | `metaTransformService.inferFieldEditConfig` | 无 |
-| section 类型 → 组件 | `DetailPage/sectionRegistry.js`（15.4 落地后） | 无 |
+| section 类型 → 组件 | `ObjectPage/sectionRegistry.js`（15.4 已落地） | 无 |
 | 只读描述单元格格式 | `viewDescriptor.formatCell` | 主栈 `MetaListTableCell` 的 N2/renderer 链（列表专用） |
 
 ### 15.10 分期（各自独立提交、独立回滚）
