@@ -529,16 +529,17 @@ function rulesColumnsFor(step) {
   ])
 }
 
-function valueText(value) {
-  if (value == null || value === '') return messages.value.value_missing
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
-}
-
+// [F15-B3 2026-12-14] 两处「对象序列化 + 空值占位」原本各写一份，此处合并：
+//   空值文案是唯一差异（表格用 '-'，条件/因子文案用 i18n 的 value_missing）。
 function formatCell(value) {
   if (value == null || value === '') return '-'
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
+}
+
+function valueText(value) {
+  if (value == null || value === '') return messages.value.value_missing
+  return formatCell(value)
 }
 
 function decisionMeta(stepOrValue) {
