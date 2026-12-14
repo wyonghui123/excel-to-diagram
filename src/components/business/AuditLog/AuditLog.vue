@@ -245,11 +245,10 @@ import { computed, ref, watch } from 'vue'
 import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppCollapse from '@/components/ui/AppCollapse/AppCollapse.vue'
 import { dateFormatService } from '@/services/platform/DateFormatService'
-import { getActionLabel, getUserNameDisplay, isInternalField, isInternalAction, getFieldLabel, getFieldValueDisplay, getObjectTypeLabel, parseTargetDisplay } from '@/utils/auditLogFormat'
-import { useAuditMetaStore } from '@/stores/auditMetaStore'
+import { getActionLabel, getUserNameDisplay, isInternalField, isInternalAction, getFieldLabel, getFieldValueDisplay, getObjectTypeLabel, parseTargetDisplay, isActionEnumLoaded } from '@/utils/auditLogFormat'
 
-// [P1-E] action 枚举是否已从后端加载（决定未命中 action 显示「未知」还是原值）
-const _auditMetaStore = useAuditMetaStore()
+// [P1-E] action 枚举是否已加载（决定未命中 action 显示「未知」还是原值）
+//   判据在 utils 层（组件不直接依赖 stores，见 FE 分层守卫 B→X）
 
 const props = defineProps({
   logs: {
@@ -623,7 +622,7 @@ function formatAction(action) {
   if (!action) return '未知'
   const label = getActionLabel(action)
   if (label && label !== action) return label
-  return _auditMetaStore.loaded ? '未知' : action
+  return isActionEnumLoaded() ? '未知' : action
 }
 
 function formatUserName(userName) {

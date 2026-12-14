@@ -105,6 +105,21 @@ const HIDDEN_ACTIONS = new Set([
 ])
 
 /**
+ * action 枚举是否已从后端加载
+ *
+ * [P1-E 2026-12-15] 业务组件（components/business/**）不得直接 import stores/
+ * （FE 分层守卫 B→X），因此把「枚举是否加载」的判据收口在这里：
+ *   - 已加载 → 未命中的 action 显示「未知」（不把技术 action 暴露给业务用户）
+ *   - 未加载 → 保留原值（后端不可用/未登录时整列不会变「未知」）
+ *
+ * @returns {boolean}
+ */
+export function isActionEnumLoaded() {
+  const store = _getMetaStore()
+  return !!(store && store.loaded)
+}
+
+/**
  * action → 业务动作
  * @param {string} action - 后端 action 字段
  * @param {object} [log] - 完整日志对象 (可选, 优先读后端注入的 action_label)
