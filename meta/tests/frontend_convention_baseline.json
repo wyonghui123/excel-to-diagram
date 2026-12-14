@@ -26,5 +26,7 @@
     "src/components/business/ObjectPage/usePartyRelations.js",
     "src/constants/taskStatus.js",
     "src/views/Equipment/EquipmentRuntimeBoard.vue"
-  ]
+  ],
+  "element_widget_map_files": 0,
+  "element_widget_map_list": []
 }

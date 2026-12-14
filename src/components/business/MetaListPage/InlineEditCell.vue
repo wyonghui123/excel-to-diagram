@@ -123,30 +123,8 @@ import { Edit } from '@element-plus/icons-vue'
 import ValueHelpField from '@/components/business/ValueHelpField.vue'
 import { boService } from '@/services/meta/boService.js'
 import { formatDate } from '@/composables/useMetaList'
-// [FIX] 显式导入 Element Plus 组件以支持动态 <component :is> 渲染
-//   - unplugin-vue-components 只能自动导入模板中的字面量标签
-//   - 动态 :is="字符串" 不会触发自动导入，必须显式 import
-import {
-  ElInput,
-  ElInputNumber,
-  ElSelect,
-  ElDatePicker,
-  ElSwitch,
-  ElCheckbox
-} from 'element-plus'
-
-const ELEMENT_PLUS_WIDGET_MAP = {
-  'el-input': ElInput,
-  'el-input-number': ElInputNumber,
-  'el-select': ElSelect,
-  'el-date-picker': ElDatePicker,
-  'el-switch': ElSwitch,
-  'el-checkbox': ElCheckbox
-}
-
-function resolveWidgetComponent(widgetName) {
-  return ELEMENT_PLUS_WIDGET_MAP[widgetName] || ElInput
-}
+// [F13-2] 控件映射统一走 @/utils/fieldWidgets（原 ELEMENT_PLUS_WIDGET_MAP / typeMap 已收口）
+import { resolveWidgetByEditType, resolveWidgetComponent } from '@/utils/fieldWidgets'
 
 const props = defineProps({
   row: {
@@ -222,19 +200,8 @@ const isModified = computed(() => {
 })
 
 const inputComponent = computed(() => {
-  const typeMap = {
-    'text': 'el-input',
-    'number': 'el-input-number',
-    'switch': 'el-switch',
-    'checkbox': 'el-checkbox',
-    'select': 'el-select',
-    'date': 'el-date-picker',
-    'datetime': 'el-date-picker'
-  }
-  // [FIX] 返回真正的组件引用，而非字符串
-  //  - unplugin-vue-components 只能自动导入模板字面量标签
-  //  - 动态 :is="字符串" 会渲染成字面量 HTML 元素，需显式 import 后用组件引用
-  return resolveWidgetComponent(typeMap[props.fieldConfig?.type] || 'el-input')
+  // [F13-2] 编辑类型 → el-* 的映射收口到 fieldWidgets；动态 :is 需组件引用而非字符串
+  return resolveWidgetComponent(resolveWidgetByEditType(props.fieldConfig?.type))
 })
 
 const inputProps = computed(() => {

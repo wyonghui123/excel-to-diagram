@@ -80,6 +80,8 @@ import metaService from '@/services/meta/metaService'
 import boService from '@/services/meta/boService'
 // [NEW 2026-06-10] KeyTemplate 集成
 import { useKeyTemplateFormSync } from '@/composables/useKeyTemplateFormSync'
+// [F13-2] 字段类型 → el-* 映射统一走 fieldWidgets（原本地 _mapFieldTypeToWidget 已收口）
+import { resolveWidgetByFieldType } from '@/utils/fieldWidgets'
 import {
   suggestKeyTemplateCode as _suggestKeyTemplateCodeSvc,
   fetchKeyTemplateConfig as _fetchKeyTemplateConfigSvc,
@@ -186,20 +188,6 @@ const effectiveFieldDefs = computed(() => {
   return merged
 })
 
-function _mapFieldTypeToWidget(fieldType) {
-  const map = {
-    'string': 'el-input',
-    'text': 'el-input',
-    'integer': 'el-input-number',
-    'float': 'el-input-number',
-    'boolean': 'el-switch',
-    'date': 'el-date-picker',
-    'datetime': 'el-date-picker',
-    'json': 'el-input'
-  }
-  return (fieldType || '').toLowerCase() in map ? map[fieldType.toLowerCase()] : 'el-input'
-}
-
 async function loadFieldMeta() {
   if (!props.autoLoadMeta || !props.objectType) return
   try {
@@ -260,7 +248,7 @@ async function loadFieldMeta() {
           // 根据是否有 valueHelp 决定 widget：有 valueHelp 时强制为 value_help（即使 ui.widget 是 select）
           const widget = valueHelp
             ? 'value_help'
-            : (f.ui?.widget || _mapFieldTypeToWidget(f.type))
+            : (f.ui?.widget || resolveWidgetByFieldType(f.type))
 
           defs[f.id] = {
             label: f.name || f.id,

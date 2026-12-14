@@ -14,6 +14,10 @@
   4. src/constants/taskStatus.js 的状态键集合必须与后端
      meta/core/task_schema.py::TASK_STATUSES 逐项一致（只比代码集合，不看文案）：
      该文件是展示副本，候选枚举以 task_schema 为准，前端不得先长出后端没有的状态。
+  5. 不得新增 `const ELEMENT_PLUS_WIDGET_MAP`：字段类型/编辑类型 → el-* 控件的
+     映射只允许在 src/utils/fieldWidgets.js（resolveWidgetComponent /
+     resolveWidgetByFieldType / resolveWidgetByEditType），组件内再建一份会漂移
+     （历史两份已出现 `number` 别名差异，见 spec §15.3）。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 ssot_adoption / layering 一致。
 基线文件：meta/tests/frontend_convention_baseline.json。
@@ -38,6 +42,8 @@ _RAW_API_PREFIX = re.compile(r'''['"]/api/''')
 _LOCAL_STATUS_MAP = re.compile(
     r'^\s*(?:export\s+)?const\s+\w*(?:STATUS_LABELS|STATUS_LABEL|statusOptions|statusMap)'
     r'\s*=\s*(?:Object\.freeze\()?\s*[\[{]', re.M)
+#: 规则 5：字段控件映射表（只允许出现在 src/utils/fieldWidgets.js，见 ::_element_widget_map_files）。
+_ELEMENT_WIDGET_MAP_DEF = re.compile(r'^\s*const\s+ELEMENT_PLUS_WIDGET_MAP\s*=', re.M)
 
 #: 平台客户端与测试工厂：'/api/' 前缀是它们的职责，不计入规则 2。
 _RAW_API_ALLOW = frozenset({'src/utils/api.js', 'src/utils/httpClient.js'})
@@ -106,6 +112,15 @@ def _local_status_map_files():
     return sorted(result)
 
 
+def _element_widget_map_files():
+    """规则 5：出现 `const ELEMENT_PLUS_WIDGET_MAP` 的生产文件（应始终为空）。"""
+    result = []
+    for path in _production_files():
+        if _ELEMENT_WIDGET_MAP_DEF.search(path.read_text(encoding='utf-8', errors='ignore')):
+            result.append(path.relative_to(ROOT).as_posix())
+    return sorted(result)
+
+
 def test_views_page_size_literal_ratchet():
     baseline = _load_baseline()
     actual = _views_page_size_files()
@@ -144,6 +159,20 @@ def test_local_status_map_ratchet():
         '不要各自新建映射表。新增文件：{2}'.format(len(actual), limit, added))
     _shrink(local_status_map_files=len(actual),
             local_status_map_list=actual)
+
+
+def test_element_widget_map_ratchet():
+    """规则 5：组件内不得再建字段控件映射表（唯一入口 src/utils/fieldWidgets.js）。"""
+    baseline = _load_baseline()
+    actual = _element_widget_map_files()
+    limit = baseline['element_widget_map_files']
+    assert len(actual) <= limit, (
+        '检测到组件内新增 ELEMENT_PLUS_WIDGET_MAP：{0} > {1}。'
+        '字段类型/编辑类型 → el-* 控件请改用 @/utils/fieldWidgets 的 '
+        'resolveWidgetComponent / resolveWidgetByFieldType / resolveWidgetByEditType，'
+        '不要在组件内再建一份映射。新增文件：{2}'.format(len(actual), limit, actual))
+    _shrink(element_widget_map_files=len(actual),
+            element_widget_map_list=actual)
 
 
 def _js_task_status_keys():

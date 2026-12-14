@@ -130,15 +130,9 @@ import { inject, computed } from 'vue'
 // [FIX] 显式导入 Element Plus 组件以支持动态 <component :is> 渲染
 //   - unplugin-vue-components 只能自动导入模板中的字面量标签
 //   - 动态 :is="字符串" 不会触发自动导入，必须显式 import
-import {
-  ElInput,
-  ElInputNumber,
-  ElSelect,
-  ElDatePicker,
-  ElSwitch,
-  ElRadioGroup,
-  ElCheckbox
-} from 'element-plus'
+// [F13-2] 控件映射统一走 @/utils/fieldWidgets（原 ELEMENT_PLUS_WIDGET_MAP / 类型表已收口）
+import { ElInput } from 'element-plus'
+import { resolveWidgetByFieldType, resolveWidgetComponent } from '@/utils/fieldWidgets'
 
 // [NEW 2026-06-10] 注入 KeyTemplate 上下文（由 ObjectPageShell 提供）
 // 通过 provide/inject 模式，避免在 ObjectPageContent / FieldGroupSection 中转 props
@@ -172,16 +166,6 @@ const isFieldDirtyFinal = (key) => {
     return result === true
   }
   return false
-}
-
-const ELEMENT_PLUS_WIDGET_MAP = {
-  'el-input': ElInput,
-  'el-input-number': ElInputNumber,
-  'el-select': ElSelect,
-  'el-date-picker': ElDatePicker,
-  'el-switch': ElSwitch,
-  'el-radio-group': ElRadioGroup,
-  'el-checkbox': ElCheckbox
 }
 
 const props = defineProps({
@@ -306,27 +290,9 @@ function defaultIsFieldDirty() {
   return false
 }
 
-function _mapFieldTypeToWidget(fieldType) {
-  const map = {
-    'string': 'el-input',
-    'text': 'el-input',
-    'integer': 'el-input-number',
-    'float': 'el-input-number',
-    'boolean': 'el-switch',
-    'date': 'el-date-picker',
-    'datetime': 'el-date-picker',
-    'json': 'el-input'
-  }
-  return (fieldType || '').toLowerCase() in map ? map[fieldType.toLowerCase()] : 'el-input'
-}
-
 function resolveWidgetName(name) {
   if (name.startsWith('el-')) return name
   return `el-${name}`
-}
-
-function resolveWidgetComponent(widgetName) {
-  return ELEMENT_PLUS_WIDGET_MAP[widgetName] || ElInput
 }
 
 function getFieldLabel(key) {
@@ -570,7 +536,7 @@ function getFieldWidget(key) {
     if (known) return known
     return resolveWidgetName(def.widget)
   }
-  return _mapFieldTypeToWidget(def.type)
+  return resolveWidgetByFieldType(def.type)
 }
 
 function getFieldProps(key) {
