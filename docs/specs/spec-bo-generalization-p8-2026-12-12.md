@@ -1561,6 +1561,8 @@ F13-5b 落地方案（建议）：
 
 **落地状态（5b-1 已完成）**：`RequestCreateView.vue` 的证明信息段改由 `MetaForm`（`layout="horizontal" label-position="left" label-width="110px"`）渲染，字段来自 `toMetaFormFields(payloadFields, { resolveOptions })`；`visibleFields` / `isFieldVisible` 仅保留给 `buildPayload` 做「隐藏字段不入 payload」。为支撑等价性，`MetaForm` 补了两处**纯增量**能力：`date` 类型分支（原生 date 输入）与 `maxlength` 绑定（此前 max_length 会丢）。`selfServiceViews.spec.js` 的标签选择器扩展为 `.el-form-item__label, .mf-label`。视觉差异（控件宽度由固定 px 变为弹性、label 与控件的间距）需人工截图比对后决定是否进入 5b-2。
 
+**5b-2 不需要单独批次**：`RequestCreateView` 是所有目录共用的单页，payload 段一改即覆盖全部目录，不存在「逐目录切换」。剩余只有两个视觉决策：①控件宽度是否回到固定 px（若需要，给 MetaForm 加可选 `controlWidth`，不默认开）；②`date` 是否换回 `el-date-picker`（当前用原生 date 输入，与全站 Element Plus 观感不一致）。
+
 ### 15.7 F13-6 自助描述栈：不并轨，加一条守卫
 
 
