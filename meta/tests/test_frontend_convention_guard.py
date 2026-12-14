@@ -18,6 +18,12 @@
      映射只允许在 src/utils/fieldWidgets.js（resolveWidgetComponent /
      resolveWidgetByFieldType / resolveWidgetByEditType），组件内再建一份会漂移
      （历史两份已出现 `number` 别名差异，见 spec §15.3）。
+  6. src/views/self-service/** 不得出现本地只读格式化（`replace('T'` 与
+     三元 `? '是' : '否'`）：只读描述档的日期/布尔/空值口径由
+     src/utils/viewDescriptor.js 单点提供（spec §15.7）。
+  7. `const NON_HIERARCHY_LABELS` 只允许出现在 src/services/meta/hierarchyService.js：
+     非层级对象的中文名/图标曾在该文件与 useHierarchyTypes.js 各存一份
+     （spec §16.2 F14-A1）。
 
 棘轮语义：实测更小时自动写回基线（只降不升），与 ssot_adoption / layering 一致。
 基线文件：meta/tests/frontend_convention_baseline.json。
@@ -44,6 +50,12 @@ _LOCAL_STATUS_MAP = re.compile(
     r'\s*=\s*(?:Object\.freeze\()?\s*[\[{]', re.M)
 #: 规则 5：字段控件映射表（只允许出现在 src/utils/fieldWidgets.js，见 ::_element_widget_map_files）。
 _ELEMENT_WIDGET_MAP_DEF = re.compile(r'^\s*const\s+ELEMENT_PLUS_WIDGET_MAP\s*=', re.M)
+#: 规则 6：自助页本地只读格式化（日期 ISO 截断 / 布尔中文三元）。
+_SELF_SERVICE_LOCAL_FORMAT = re.compile(r"replace\(\s*'T'|\?\s*'是'\s*:\s*'否'")
+#: 规则 7：非层级对象中文名（唯一真源在 hierarchyService）。
+_NON_HIERARCHY_LABELS_DEF = re.compile(
+    r'^\s*(?:export\s+)?const\s+NON_HIERARCHY_LABELS\s*=', re.M)
+_NON_HIERARCHY_LABELS_ALLOW = frozenset({'src/services/meta/hierarchyService.js'})
 
 #: 平台客户端与测试工厂：'/api/' 前缀是它们的职责，不计入规则 2。
 _RAW_API_ALLOW = frozenset({'src/utils/api.js', 'src/utils/httpClient.js'})
@@ -121,6 +133,30 @@ def _element_widget_map_files():
     return sorted(result)
 
 
+def _self_service_local_format_files():
+    """规则 6：自助页出现本地只读格式化的文件。"""
+    result = []
+    for path in _production_files():
+        rel = path.relative_to(ROOT).as_posix()
+        if not rel.startswith('src/views/self-service/'):
+            continue
+        if _SELF_SERVICE_LOCAL_FORMAT.search(path.read_text(encoding='utf-8', errors='ignore')):
+            result.append(rel)
+    return sorted(result)
+
+
+def _non_hierarchy_label_files():
+    """规则 7：定义 NON_HIERARCHY_LABELS 的文件（只允许 hierarchyService）。"""
+    result = []
+    for path in _production_files():
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in _NON_HIERARCHY_LABELS_ALLOW:
+            continue
+        if _NON_HIERARCHY_LABELS_DEF.search(path.read_text(encoding='utf-8', errors='ignore')):
+            result.append(rel)
+    return sorted(result)
+
+
 def test_views_page_size_literal_ratchet():
     baseline = _load_baseline()
     actual = _views_page_size_files()
@@ -173,6 +209,34 @@ def test_element_widget_map_ratchet():
         '不要在组件内再建一份映射。新增文件：{2}'.format(len(actual), limit, actual))
     _shrink(element_widget_map_files=len(actual),
             element_widget_map_list=actual)
+
+
+def test_self_service_local_format_guard():
+    """规则 6：自助页不得自写只读格式化（口径单点在 viewDescriptor.js）。"""
+    baseline = _load_baseline()
+    actual = _self_service_local_format_files()
+    limit = baseline['self_service_local_format_files']
+    assert len(actual) <= limit, (
+        '自助页新增了本地只读格式化：{0} > {1}。'
+        '日期/布尔/空值口径请走 @/utils/viewDescriptor 的 formatCell / formatValue，'
+        '不要在页面里写 replace(\'T\') 或 ? \'是\' : \'否\'。新增文件：{2}'.format(
+            len(actual), limit, actual))
+    _shrink(self_service_local_format_files=len(actual),
+            self_service_local_format_list=actual)
+
+
+def test_non_hierarchy_labels_single_source():
+    """规则 7：非层级对象中文名只允许 hierarchyService 定义一份。"""
+    baseline = _load_baseline()
+    actual = _non_hierarchy_label_files()
+    limit = baseline['non_hierarchy_labels_files']
+    assert len(actual) <= limit, (
+        '检测到 NON_HIERARCHY_LABELS 出现第二份定义：{0} > {1}。'
+        '该表唯一真源是 src/services/meta/hierarchyService.js，'
+        'useHierarchyTypes 等消费方请直接引用，不要复制。新增文件：{2}'.format(
+            len(actual), limit, actual))
+    _shrink(non_hierarchy_labels_files=len(actual),
+            non_hierarchy_labels_list=actual)
 
 
 def _js_task_status_keys():

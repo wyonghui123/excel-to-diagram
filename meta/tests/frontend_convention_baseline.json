@@ -28,5 +28,9 @@
     "src/views/Equipment/EquipmentRuntimeBoard.vue"
   ],
   "element_widget_map_files": 0,
-  "element_widget_map_list": []
+  "element_widget_map_list": [],
+  "self_service_local_format_files": 0,
+  "self_service_local_format_list": [],
+  "non_hierarchy_labels_files": 0,
+  "non_hierarchy_labels_list": []
 }

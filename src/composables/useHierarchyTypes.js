@@ -12,14 +12,6 @@
 import { ref, computed, inject } from 'vue'
 import * as hierarchyService from '@/services/meta/hierarchyService'
 
-const NON_HIERARCHY_LABELS = {
-  relationship: '关联关系'
-}
-
-const NON_HIERARCHY_ICONS = {
-  relationship: 'Connection'
-}
-
 /**
  * 最小回退配置（仅结构性字段，不含 label/icon/children_field）
  *
