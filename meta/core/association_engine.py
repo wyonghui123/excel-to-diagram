@@ -1274,7 +1274,11 @@ class AssociationEngine:
         try:
             sql = f"SELECT COUNT(*) FROM {src_table} WHERE id = ? AND {source_key} IS NOT NULL"
             cursor = context.data_source.execute(sql, [src_id])
-            count = cursor.fetchone()[0] if cursor.fetchone() else 0
+            # [FIX 2026-12-14] 原写法 `cursor.fetchone()[0] if cursor.fetchone() else 0` 取了
+            # 两次行：条件先消费掉唯一一行，再取 [0] 得到 None → TypeError → 被下方
+            # except 吞掉 → reference 关联的 count 恒为 0（前端角标永远不显示）。
+            row = cursor.fetchone()
+            count = row[0] if row else 0
             return ActionResult(success=True, data={'count': count})
         except Exception as e:
             logger.error(f"[AssociationEngine] reference count error: {e}")
