@@ -1074,3 +1074,115 @@ ui_view_config:
 | 验证 | 新增 `DetailPage/__tests__/detailSections.conditions.spec.js` 3 passed（声明时挂载 / 仅 `field_labels` 时不新增键 / 无 `detail` 块保持原样）；`src/components/business/DetailPage` 全量 26 passed |
 | 旁路观察 | `AuditLogDetail`（7 例）与 `MasterDetailLayout`（7 例）在本次旁路回归里失败，断言为 `CREATE` 文案、`300px` 宽度等，两组件与 `detailSections.js` 无引用关系，且相对 HEAD 无改动，判为既有失败面 |
 | 未做 | 不在 `form.sections` 分支按后端分区 key 做精确映射（无消费场景）；不改后端 payload 形态 |
+
+## 14. 元数据驱动深化（N1–N4）：契约细化 + 性能预算（2026-12-14，登记未执行）
+
+### 14.0 与既有判定的一致性（先读，防重复排期）
+
+本轮**不推翻** §11.4/§11.5/§12.3 的既有结论，只在其上加「能力层」而非「存量迁移」：
+
+| 既有判定 | 本轮的边界 |
+|---|---|
+| F2「内联 columns 不做存量批量迁移」（§11.5） | N2 只服务**新增/已换壳页**，不回头改 17 个手写表格页 |
+| F1b「补后端枚举不执行」（§11.5，文案漂移 2/6 + 会生成 CHECK 约束） | N1 不要求给 `JobSchedules` / `IntegrationImports` 补枚举；这两页维持本地文案，等文案轴确认 |
+| §12.2「11 类定制页合理存在」 | N1–N4 一律不动这些页面；`AADiagramApp` / 权限矩阵 / diff 页不在范围内 |
+| §12.6「KPI 只做了一半」 | N1 就是它的收口项（`MetaResourcePage` 4 个硬编码指标声明化 + 散落 KPI 迁 `report:`） |
+
+口径提醒：`ui_view_config` 已有 **444** 个 YAML（411 含 `columns`），缺口不是「再加一套配置」，而是**同一套配置的运行时维度**（变体、分层、骨架、渲染器）。
+
+### 14.1 头部产品对标（设计依据，2026-12-14 调研）
+
+| 机制 | 代表产品 | 我们的对应物 | 差距 |
+|---|---|---|---|
+| 注解/元数据生成页面 | SAP Fiori elements（`UI.LineItem` / `UI.Facets` / `UI.HeaderInfo`） | `ui_view_config` + `/ui-meta` 五块 | 无（已等价） |
+| 页面骨架（floorplan） | SAP：List Report / Worklist / Object Page / Overview / ALP | `pageRegistry.page_type` 5 类 | **缺 worklist / overview**，KPI 只能手写 |
+| 字段/分区级规则 | Salesforce Dynamic Forms + `UiFormulaRule`；ServiceNow UI Policy（无脚本设 visible/readOnly/mandatory） | `field_states`（`visible_when` / `readonly_when` / `required_when`） | 有机制、刚补通链路（§13.10.10）、**无可视化配置与预览** |
+| 扩展点 | SAP extension point；Odoo `inherit_id` + `xpath`；Salesforce 自定义 LWC 放进标准区域 | `cell-*` 插槽透传 + `customFetcher` | 有口子、**无注册表协议**，各页自起炉灶 |
+| 视图变体 | SAP variant management；Salesforce 按 record type / app / profile 绑定页面 | B3 命名视图（localStorage，`meta-ui:list-views:*`） | 仅前端私有快照，**服务端无变体、不能按角色绑定** |
+| 元数据分层 | 用友标准/扩展/租户三层元数据；Odoo 增量继承 | 无（YAML 整份替换） | **结构性缺失**，定制只能改源码 |
+
+结论：头部产品的共性不是「全部元数据化」，而是把**骨架、字段规则、扩展点**三件事协议化，业务交互留给代码。N1–N4 按这个顺序排。
+
+### 14.2 N1：补 worklist / overview 两个 floorplan（优先，成本最低）
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `pageRegistry.PAGE_TYPE` 增 `WORKLIST='worklist'`、`OVERVIEW='overview'`；`PAGE_TYPE_COMPONENTS` 指向新组件 `GenericWorklist` / `GenericOverview`；`PAGE_TYPE_ROUTE_TEMPLATES` 同步 |
+| 元数据来源 | 复用已下发且已过 schema 的 `list.stats`（`url` + `items_from`）、`list.markers`、`list.queues`（§12.6/§12.7）与 `report.kpis` |
+| 后端 | 零 DDL、零新表；`stats.url` 指向既有域端点（如按状态计数），不新增聚合端点 |
+| 前端 | `GenericOverview` 通用 KPI 卡 + `report.kpis` 渲染；`GenericWorklist` = 队列 tab（`queues[]`）→ 复用 `MetaListPage`；`MetaResourcePage` 的 4 个硬编码指标（`retry_exhausted` / `retryable` / `total` / `avg_latency_ms`）改为声明字段 |
+| 零回归 | 未声明 `stats` / `queues` 的对象仍走原 `object_list` 路由；`MetaResourcePage` 手写指标在声明缺省时保留（迁移期双读） |
+| 验收 | ① `notification_delivery` 在 overview 骨架下与现状像素级一致；② `case.yaml` 的 `markers` 在 worklist 下可用；③ 不新增任何 `<el-table-column>` 手写 |
+
+### 14.3 N2：单元格渲染器注册表（替代「每页手写列」）
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `ui_view_config.list.columns[].renderer: string`（枚举：`status` / `progress` / `money` / `percent` / `datetime` / `link` / `diff`）+ 可选 `rendererOptions: object`；schema（`ui_view_config.schema.json`）`additionalProperties:false` 落地，拼错即报错 |
+| 前端 | 新增 `src/components/business/MetaListPage/cellRenderers.js`：`register(id, comp)` + `resolve(id)`，内置 7 个；`MetaListTable` 按 `column.renderer` 取组件，**取不到回落现有 `MetaListTableCell`**（零回归） |
+| 边界 | 只覆盖「视觉形态」；业务取数仍在页面（`customFetcher` / `data_source`）。不碰 `cell-*` 插槽，插槽优先级更高 |
+| 验收 | ① 新增页禁止手写 `<el-table-column>`（守卫计数只降不升）；② 内置渲染器各 1 例 vitest；③ 未声明 `renderer` 的列渲染结果与现状逐字一致 |
+
+### 14.4 N3：视图变体服务端化（B3 的升级，不是推翻）
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `ui_view_config.variants[]`：`{id, label, roles[], record_types[], columns?, filters?, sort?, pageSize?}`；`/ui-meta` 默认**只下发 `variants[].{id,label,roles}` 轻量索引**，完整定义走 `/ui-meta?view=<id>` |
+| 前端 | `useListDisplay` 按当前角色命中变体 → 覆盖 `list` 段；`useListViewPresets`（已提交 `85586cbf`）降级为「用户私有变体」，与服务端变体并存（本地优先，可重置） |
+| 缓存 | `metaService` 的 cacheKey 必须纳入 `view id` + 角色集合哈希，否则换角色后读旧缓存（正确性 + 性能双重问题） |
+| 零回归 | 未声明 `variants` ⇒ payload 与现状逐字一致；本地命名视图存储键不变 |
+| 验收 | ① 同 BO 两角色看到不同列且互不串缓存；② 变体定义缺失/非法时回落 default 并 warn；③ 首屏请求数不增加（索引随 ui-meta 下发） |
+
+### 14.5 N4：元数据分层（`extends` + 差异声明，仅登记前置）
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `ui_view_config: { extends: <base_object>, list: { columns_add: [], columns_remove: [], columns_override: {} }, ... }`；**禁止**跨域 extends，**限制深度 ≤ 2**，图检测防环 |
+| 后端 | 启动期/构建期预计算「合并快照」，运行时只读快照；`/_meta/debug/effective` 回显每键来源层（用友 M3 同型需求） |
+| 守卫 | `test_ui_view_config_schema.py` 必须校验**合并后**结果；新增层纳入 `test_frontend_convention_guard.py` 口径 |
+| 前置 | 需文案/域负责人确认；DDL 无影响（纯 UI 层）；未确认前**不排期**、不冻结接口 |
+| 明确不做 | 不做租户级 YAML 落库、不做运行时热更新、不做跨对象继承 |
+
+### 14.6 性能风险审视（专章，按「成本发生点」逐项）
+
+现状基线（已核验）：`/ui-meta` 有 `metaService` 缓存（`_getCacheKey` + `_getCached`，`forceRefresh` 可绕）；`useMetaListColumns` 的 columns / `criticalityMap` 均为 `computed`（列数组身份稳定）；`evalAnyCondition` 的 dict 分支是纯比较，legacy 字符串分支调 `safeExpression.evaluateCondition`，**全文件无编译缓存**（grep `cache|Map` 0 命中）。
+
+| # | 风险点 | 触发条件 | 影响 | 缓解（写进验收） |
+|---|---|---|---|---|
+| P-1 | `stats` 每次列表页多 1 个 HTTP + 1 次聚合查询 | 声明 `list.stats` 的页面 | 首屏多 RTT；无索引时 `GROUP BY status` 全表扫 | KPI 后置渲染（首屏表格先出）、按 `(object, 筛选哈希)` 做 60s 记忆化、失败静默；后端要求 `(tenant_id, status)` 有索引，聚合 SQL 必须带 `tenant_id` |
+| P-2 | `variants` 撑大 ui-meta | 一个 BO 声明 N 个变体 | payload 线性膨胀；解析耗时 | 索引与定义分离（14.4）；单对象变体上限 10；`ui-meta` 体积预算见 14.7 |
+| P-3 | 变体 / 分层参与缓存但未进 key | 角色切换、配置更新 | 读旧配置（表现为「改了不生效」） | cacheKey = `object + view + rolesHash + schema_version`；配置变更递增 `schema_version` 即天然失效 |
+| P-4 | `renderer` 注册表把函数放进响应式对象 | 列 meta 被 `reactive` 包装 | Vue 深代理函数、列身份抖动 ⇒ 整表重渲染 | 注册表模块级冻结 + `markRaw`；列数组保持 `computed`；禁止模板内联闭包 |
+| P-5 | `field_states` legacy 字符串每次求值都解析 | 详情分区多 + `formData` 高频变化 | 每字段每次重算都走解析器 | `evaluateCondition` 加「表达式→编译结果」LRU（上限 200）；`visibleGroups` 保持 `computed`（现状已满足）；单分区字段数 > 200 时告警 |
+| P-6 | 分层合并放在请求期 | 每请求 × 每租户 | `/ui-meta` P95 上升、CPU 抖动 | 合并只在启动/构建期做；运行时只读快照 + 进程内 LRU；深度 ≤2 |
+| P-7 | 通用 KPI / 队列页引入轮询 | worklist 复用列表轮询 | 多 tab 下请求叠加 | 统一走 `useVisiblePolling`（已存在），后台 tab 暂停；最小间隔 30s |
+| P-8 | 动态筛选项放大请求 | 一页多字段声明 `options_source` | N 字段 × 1 请求 | 已有 TTL + in-flight 去重（`useDynamicFilterOptions`）；新增「同 url 合并为 1 次」约束 |
+
+### 14.7 性能预算（先立口径，数值待基线实测后锁定）
+
+| 指标 | 预算（初稿） | 度量方式 |
+|---|---|---|
+| `/ui-meta` 响应体 | 单对象 ≤ 60KB（当前最大对象实测后定基线） | 后端脚本遍历 444 YAML 统计 |
+| `/ui-meta` P95 | 不高于改动前 +10% | 本地压测 / 单测耗时门禁 |
+| 列表首屏 | 不新增阻塞请求：KPI、统计、筛选项全部后置 | 前端 vitest 断言首屏请求序列 |
+| 表格交互 | 500 行 × 20 列，排序/筛选 p95 < 100ms | `performance.now()` 测试用例 |
+| UI 渲染 | `field_states` 求值次数 ≤ 字段数 × 1（每次 formData 变更） | 求值器 spy 计数 |
+| 后端慢文件 | 不新增 20s+ 文件（沿用 test.py PERF-GATE） | `test.py --file` 汇总 |
+
+### 14.8 分期与提交粒度（每期独立可回滚，默认不声明即原行为）
+
+1. **N1a**：`MetaResourcePage` 4 个硬编码指标声明化（纯前端，零后端）。
+2. **N1b**：`pageRegistry` 增 `overview` + `GenericOverview`（先只读 `report.kpis`）。
+3. **N1c**：`worklist` + `queues` 复用 `MetaListPage`。
+4. **N2**：`renderer` 字段 + schema + 注册表 + 7 个内置渲染器（先不迁任何页面）。
+5. **N3**：`variants` 索引下发 + 角色命中（本地命名视图不动）。
+6. **N4**：仅出设计稿与守卫原型，**不排期**。
+
+每期提交口径沿用本 Spec：显式 pathspec、单独 commit、spec 对应小节回填实测数字。
+
+### 14.9 待确认前提 / 不做清单
+
+- `JobSchedules` / `IntegrationImports` 的状态文案：后端无枚举，补 YAML 会产生 CHECK 约束（§11.5）⇒ **等文案轴确认**，本轮不做。
+- 17 个手写表格页（189 列）：**不做存量迁移**（§13.1/§11.5）；只在新增页启用 N2。
+- 不做：租户级 YAML 落库、运行时热更新、跨对象继承、`report` 之外的图表元数据化、i18n 批量迁移（§11.4 已判定）。
+- 需要基线数据才能锁定的：14.7 全部数值；N2 的表格交互基线须先在现有 `MetaListPage` 上实测一次再定阈值。
