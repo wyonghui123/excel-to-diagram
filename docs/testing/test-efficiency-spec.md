@@ -1092,7 +1092,10 @@ T1–T3 触及模块的实测值（验证治理有效，而非仅"有入口"）�
 **仍红（6 个守卫文件，跨域债/需 owner 决策，本轮不动）**：
 - `test_layer_write_boundaries`：`pii_backfill_service` 按 schema 动态收集目标表后 `ds.update(table, ...)`，静态表名要求无法满足；`layering_baseline.json` 的 `dynamic_table_violations` 政策"只降不升" → 需 PII owner 决定"静态分派改造"或"基线豁免"。
 - ~~`test_numbering_boundary`~~：**已修（v5.54）**——`DocumentNumberService.load_sequence_config()` 新增（带租户回落），`automation_task_service` / `equipment_downtime_service` 改走门面；`pii_export_service` 文件名加微秒。
-- `test_status_write_boundary`：`attendance_shift_swap` / `fulfillment_orchestration` / `piece_rate` 裸 `SET status`，`attendance_payroll_export` 2→4、`shipment` 10→12；须改 `state_action.apply_state`，属各域状态机改造。
+- `test_status_write_boundary`：3 个新文件裸写 + 2 个文件计数上涨。**改造可行性已取证（v5.55）**：
+  - 可分两类。**动作型**（可用 `apply_state` 表达）＝`attendance_shift_swap_service.py:88/299/321`、`fulfillment_orchestration_service.py:925`、`piece_rate_service.py:712`、`attendance_payroll_export_service.py:666`（周期 `LOCKED→EXPORTED`）。
+  - **派生/重算型**（`apply_state` 语义不适用，因为不是「动作驱动的状态迁移」）＝`attendance_payroll_export_service.py:451`（重建批次幂等回退 `DRAFT`）、`:593`（按明细非空计算 `READY/DRAFT` 就绪门禁）。这两处只能登记豁免或扩展守卫识别派生写，**不能**改 `apply_state`。
+  - 硬约束两个：① `attendance_payroll_input` / `attendance_period_summary` / `piece_rate_record` 三个 schema 当前 `transitions=0`，改造前必须先补声明；② 这些服务内部是 `sqlite3.Connection` 级事务（共享 `conn`，S20 要求 `status/exported_at/exported_by` 同语句原子写），而 `apply_state` 走 `DataSource`，直接替换会破坏事务原子性 → 需给 `apply_state` 加 conn 适配或在该层开子事务。
 - `test_code_size_ratchet`：25+ 文件超行数基线（`yaml_loader` 4782/4724、`models` 2125 等），基线明确"只允许下调"，非本轮可解。
 - `test_layering_contract`：`meta/services` 新增 L4→L3 2 条、L3→L4 1 条；`layering_baseline.json` 正被并行会话编辑（+40 行 D11），不可同改同文件。
 - `test_state_guard_all`：**name/ui_hints.label 类已修（v5.54）**——8 个 schema 共 ~100 条状态规则补齐 `name` 与 `ui_hints.label`，守卫 `enum_values` 兼容字符串列表；**残留**：44 条 `action_ref` 覆盖缺口（集中在 `task.*` 转移，需先在动词词表登记）+ 4 个对象用大写状态值（`automation_task` / `absence_request` / `attendance_exception_appeal` / `overtime_request`，改小写会波及规则/API/前端，需各域 owner 决策）。
