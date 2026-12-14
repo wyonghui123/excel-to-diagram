@@ -23,7 +23,7 @@
 
 - 文件级：1,873 个文件，**<60% 375 个**，**=0% 37 个**。
 - <60% 且语句数 TOP10：`query_service` 56.3%/1279、`write_scope_interceptor` 48.9%/1212、`permission_dimension_api` 51.3%/1186、`association_engine` 32.2%/1119、`manage_api` 47.8%/962、`migration_runner` 59.6%/742、`export_import_api` 43.6%/660、`org_service` 29.1%/656、`app_builder` 41.8%/603、`fulfillment_reconcile` 55.9%/551。
-- 优先补齐方向：`association_engine`（v2 关联查询接线前提）、`org_service`、`export_import_api` 三处语句多且覆盖低，收益最大。
+- 优先补齐方向：见下方「补测排期（高杠杆清单）」——按「语句多 + 覆盖低」排序，不再按文件百分比排序（小文件 0% 没有杠杆）。
 
 ### 门禁口径（v5.59，`codecov.yml`）
 
@@ -44,6 +44,48 @@
 | `meta/services` | 79.2% | 行覆盖 ≥ 80% | 补测主战场（业务规则都在这里） |
 | `meta/core` | 75.4% | 行覆盖 ≥ 80% + 变异测试抽检 | 引擎层错一行影响全局 |
 | `meta/api` | 59.1% | **契约计数**（每端点 ≥1 条 2xx + ≥1 条 4xx） | 薄转发层，行覆盖 ROI 低 |
+
+### 补测排期（高杠杆清单，v5.61）
+
+口径：语句 ≥300 且行覆盖 <60%，按「未执行行」降序 —— 这 25 个文件吃掉 **8,991 行 = 全仓缺失的 12.2%**，
+是补测 ROI 最高的部分；34 个 0% 小文件不在其中（补一个 386 行的未接线文件不如先判「删/接」）。
+
+| 域 | 文件（未执行行） | 域小计 |
+|---|---|--:|
+| core 引擎/拦截 | `association_engine`(759) · `interceptors/write_scope_interceptor`(619) · `app_builder`(351) · `migration_runner`(310) · `async_audit_writer`(254) · `fulfillment_reconcile`(243) | 2,536 |
+| services | `query_service`(580) · `org_service`(465) · `subflow_engine`(364) | 1,409 |
+| api | `permission_dimension_api`(577) · `manage_api`(502) · `special_routes_api`(419) · `role_menu_api`(386) · `export_import_api`(372) · `user_api`(337) · `bo/architecture`(332) · `integration_module_api`(282) · `role_api`(253) · `permission_set_menu_api`(252) · `bo_action_api`(231) · `bo/permissions`(217) · `bo/helpers`(211) · `management_dimension_api`(180) | 5,051 |
+| tools / migrations | `sync_schema`(238) · `v227__purchase_return_object`(257) | 495 |
+
+逐文件明细（含分支口径）用脚本现取，不要手抄：
+
+```powershell
+python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
+    --from-json test_temp/coverage-branch.json
+```
+
+**分域处置策略**：
+
+| 域 | 策略 | 理由 |
+|---|---|---|
+| services | 按业务规则补 parametrize 组合 | 规则密集，缺口就是漏测的边界 |
+| core | 先补 `association_engine`（v2 关联查询切换的前置依赖），再补拦截器 | 切换前无等价性用例 = 无保护重构 |
+| api | 不追行覆盖，改「每端点 2xx + 4xx 契约」 | 薄转发层，行覆盖 ROI 低 |
+| 0% 文件（34 个） | 先判「删 / 接 / 补 smoke」，再谈覆盖率 | `role_menu_api`(386)、`subflow_engine`(364) 属整文件未接线 |
+
+### 采集策略：两级跑批（v5.61）
+
+一次全量 27,165 项耗时约 58 分钟，不能挂在每次改动上。两级分工：
+
+| 层级 | 触发 | 命令 | 用途 |
+|---|---|---|---|
+| 全量 | 夜间 / 发版前 | `python scripts/coverage_snapshot.py --mode line --scope all` | 刷基线、刷 <60% 清单 |
+| 影响面 | PR / 本地改动 | `python scripts/coverage_snapshot.py --mode line --scope changed` | 快速看本次改动是否被覆盖 |
+| 单域 | 定位问题 | `python scripts/coverage_snapshot.py --mode line --scope file --paths meta/tests/service/audit` | 验证链路（**结果不能当基线**，分母不全） |
+
+脚本已内置三步：`coverage erase`（防旧数据引用已删模块导致 exit 1）→ 采集 → `combine` + `json`；
+百分比只用 JSON 原子字段计算（行 = `covered_lines/num_statements`，分支 = `(num_branches-missing_branches)/num_branches`），
+**不使用** `coverage report` 的 Cover 混合列。md 片段落在 `test_temp/coverage_snapshot_<mode>.md`，贴文档无需手抄。
 
 ### 分支覆盖口径（`branch=True`，独立记账）
 
