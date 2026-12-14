@@ -78,6 +78,18 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 判定方法：`meta\.(api|services|core|schemas)\.<模块名>` 全仓引用扫描 + 字符串/动态注册二次扫描 + 实际路由实现位置比对。
 **0% ≠ 死代码**：34 个里只有 5 个确定是死代码，其余 29 个"有入口但测试没跑到"或"只在官方收集范围外有测试"。
 
+**进展（v5.63）**：已点亮 4 个（223 语句）
+
+| 模块 | 语句 | 行覆盖 | 分支覆盖 | 做法 |
+|---|--:|--:|--:|---|
+| `core/query_plan_cache` | 57 | 100% | 100% | 新增 `meta/tests/core/test_query_plan_cache.py`（命中/TTL/LRU/失效/签名） |
+| `core/_descendant_subquery` | 40 | 100% | 100% | 新增 `meta/tests/core/test_descendant_subquery.py`（SQL 形状 + 三种 None 兜底） |
+| `core/service_executor` | 77 | 94.8% | 88.9% | `tests/unit/` → `meta/tests/core/`（**有测试但不在收集范围**） |
+| `core/menu_bo_linker` | 49 | 87.8% | 68.8% | 同上 |
+
+> 后两个暴露的是**收集口径问题**而非缺测试：`tests/unit/` 不在 `test.py` 的收集路径内。若还有同类，优先迁目录而不是重写用例。
+
+
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
 
 | 文件 | 语句 | 证据 |
