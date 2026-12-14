@@ -42,13 +42,47 @@ CREATE TABLE IF NOT EXISTS locations (
 
 RETAIL_GUARD_NAMES = {
     'retail_shift_open', 'retail_shift_close', 'retail_declaration_add',
-    'retail_drawer_open', 'retail_drawer_close',
+    'retail_drawer_open', 'retail_drawer_close', 'retail_receipt_note_post',
 }
+
+RECEIPTS_DDL = """
+CREATE TABLE IF NOT EXISTS receipts (
+    id INTEGER PRIMARY KEY,
+    receipt_no TEXT,
+    status TEXT,
+    deliver_to_location_id INTEGER,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    tenant_id INTEGER
+)
+"""
+
+RECEIPT_LINES_DDL = """
+CREATE TABLE IF NOT EXISTS receipt_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receipt_id INTEGER,
+    item_id INTEGER,
+    tenant_id INTEGER
+)
+"""
+
+ITEM_LISTINGS_DDL = """
+CREATE TABLE IF NOT EXISTS item_listings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER,
+    location_id INTEGER,
+    status TEXT,
+    tenant_id INTEGER
+)
+"""
 
 
 def _build_env():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.execute(LOCATIONS_DDL)
+    conn.execute(RECEIPTS_DDL)
+    conn.execute(RECEIPT_LINES_DDL)
+    conn.execute(ITEM_LISTINGS_DDL)
     for table in TABLE_ORDER:
         conn.execute(TABLE_SQLS[table])
     for statement in INDEX_SQLS:
@@ -74,6 +108,19 @@ def _build_env():
         'business_date': BUSINESS_DATE, 'shift_no': '001',
         'opened_by_employee_id': EMPLOYEE_ID,
         'opened_at': '2026-12-14 08:00:00', 'status': 'open', 'tenant_id': 1})
+    ds.insert('receipts', {
+        'id': 900, 'receipt_no': 'RC-900', 'status': 'posted',
+        'deliver_to_location_id': STORE_ID,
+        'source_doc_type': 'transfer_order', 'source_doc_id': 88,
+        'tenant_id': 1})
+    ds.insert('receipts', {
+        'id': 901, 'receipt_no': 'RC-901', 'status': 'draft',
+        'deliver_to_location_id': STORE_ID, 'tenant_id': 1})
+    ds.insert('receipt_lines', {
+        'receipt_id': 900, 'item_id': 100, 'tenant_id': 1})
+    ds.insert('item_listings', {
+        'item_id': 100, 'location_id': STORE_ID, 'status': 'listed',
+        'tenant_id': 1})
     return {'conn': conn, 'ds': ds}
 
 
@@ -99,7 +146,7 @@ def _run(name, ctx):
 # ---------------------------------------------------------------------------
 
 def test_retail_guards_are_registered():
-    """5 个 R1 守卫在 GUARDS 注册（YAML 加载期可解析）。"""
+    """5 个 R1 守卫 + 1 个 R2 守卫在 GUARDS 注册（YAML 加载期可解析）。"""
     assert RETAIL_GUARD_NAMES <= set(GUARDS)
 
 
@@ -267,3 +314,69 @@ def test_drawer_close_guard_requires_count(env):
         env, action='crud_update', old_data={'status': 'open'},
         params={'status': 'closed', 'closing_count': 180},
         row_id=600)).ok
+
+# ---------------------------------------------------------------------------
+# retail_receipt_note_post（R2）
+# ---------------------------------------------------------------------------
+
+def _receipt_note_ctx(env, params, old_data=None, row_id=None):
+    return _ctx(env, params=params, old_data=old_data, row_id=row_id)
+
+
+def test_receipt_note_guard_passes_valid_draft(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': STORE_ID, 'status': 'draft'}))
+    assert result.ok
+
+
+def test_receipt_note_guard_rejects_unposted_receipt(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 901, 'store_id': STORE_ID, 'status': 'draft'}))
+    assert not result.ok
+    assert result.rule == 'RETAIL_RECEIPT_NOTE_INVALID'
+
+
+def test_receipt_note_guard_rejects_store_mismatch(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': OTHER_STORE_ID, 'status': 'draft'}))
+    assert not result.ok
+    assert result.field_name == 'store_id'
+
+
+def test_receipt_note_guard_blocks_confirmed_with_variance(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': STORE_ID, 'status': 'confirmed',
+        'variance_qty': -1}))
+    assert not result.ok
+    assert result.field_name == 'status'
+
+
+def test_receipt_note_guard_requires_task_for_disputed(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': STORE_ID, 'status': 'disputed',
+        'variance_qty': -1}))
+    assert not result.ok
+    assert result.field_name == 'dispute_task_id'
+
+    ok = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': STORE_ID, 'status': 'disputed',
+        'variance_qty': -1, 'dispute_task_id': 'task-1'}))
+    assert ok.ok
+
+
+def test_receipt_note_guard_blocks_edit_after_confirmed(env):
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(
+        env, {'variance_amount': 0}, old_data={
+            'status': 'confirmed', 'receipt_id': 900, 'store_id': STORE_ID},
+        row_id=950))
+    assert not result.ok
+    assert result.field_name == 'status'
+
+
+def test_receipt_note_guard_requires_listed_items(env):
+    env['ds'].insert('receipt_lines', {
+        'receipt_id': 900, 'item_id': 200, 'tenant_id': 1})
+    result = _run('retail_receipt_note_post', _receipt_note_ctx(env, {
+        'receipt_id': 900, 'store_id': STORE_ID, 'status': 'draft'}))
+    assert not result.ok
+    assert 'listing_required' in result.message

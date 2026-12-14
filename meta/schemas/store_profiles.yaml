@@ -482,6 +482,14 @@ ui_view_config:
           - default_tax_classification_id
           - status
 
+# [R2 2026-12-14] 门店补货行为开关走控制参数，不建门店策略表（§4.4.11）。
+#   domain 只能取 control_parameter_defs.domain 既有域（inventory），
+#   R2 不重建该表；门店差异用参数作用域（dims 带 location_id）表达。
+seeds:
+  control_parameters:
+    - {code: retail.restock_lead_days, name: 补货提前期（天）, domain: inventory}
+    - {code: retail.auto_replenish, name: 自动补货, domain: inventory}
+
 audit:
   enabled: true
   create:

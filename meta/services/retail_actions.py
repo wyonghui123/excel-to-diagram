@@ -19,6 +19,7 @@ from typing import Any, Dict
 from meta.core.action_kernel import failure as _fail, success as _ok
 from meta.services.cash_drawer_service import CashDrawerService
 from meta.services.retail_common import RetailError
+from meta.services.store_receipt_service import StoreReceiptService
 from meta.services.store_shift_service import StoreShiftService
 
 
@@ -166,6 +167,20 @@ def close_drawer_handler(params: Dict[str, Any],
     return _run(action)
 
 
+# --------------------------------------------------------------------- 收货
+def post_receipt_note_handler(params: Dict[str, Any],
+                              context=None) -> Dict[str, Any]:
+    """BO Action：`store_receipt_note.post`（店侧确认收货，差异→tasks）。"""
+    params = dict(params or {})
+
+    def action():
+        note = StoreReceiptService(_data_source()).confirm_note(
+            _note_id(params), params, actor=_actor(params))
+        return _ok(note, '收货确认已提交')
+
+    return _run(action)
+
+
 # --------------------------------------------------------------------- 入参
 def _shift_id(params: Dict[str, Any]) -> Any:
     return params.get('shift_id') or params.get('id')
@@ -173,3 +188,7 @@ def _shift_id(params: Dict[str, Any]) -> Any:
 
 def _session_id(params: Dict[str, Any]) -> Any:
     return params.get('session_id') or params.get('id')
+
+
+def _note_id(params: Dict[str, Any]) -> Any:
+    return params.get('note_id') or params.get('id')

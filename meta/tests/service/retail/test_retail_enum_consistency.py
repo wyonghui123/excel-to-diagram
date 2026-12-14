@@ -20,6 +20,10 @@ pytestmark = pytest.mark.unit
 from meta.core import yaml_compat as yaml  # noqa: E402
 from meta.migrations.v560__retail_store_tables import TABLE_SQLS  # noqa: E402
 from meta.migrations.v561__retail_enum_seed import NEW_ENUMS  # noqa: E402
+from meta.migrations.v565__retail_store_inventory_works import (  # noqa: E402
+    COLUMN_ADDS as R2_COLUMN_ADDS,
+    NEW_ENUMS as R2_ENUMS,
+)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
@@ -106,3 +110,31 @@ def test_tender_type_is_extensible_without_ddl_check():
     assert _yaml_values(EXTENSIBLE_ENUM) == seed
     assert _ddl_check_values(
         'store_shift_declarations', 'tender_type') is None
+
+
+def _r2_seed_values(enum_type_id):
+    for current, _name, _mutability, values in R2_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v565 未播种枚举 %s' % enum_type_id)
+
+
+def _r2_ddl_check_values(column):
+    """从 v565 扩列声明解析 ``CHECK (column IN (...))`` 的值集。"""
+    declaration = dict(R2_COLUMN_ADDS).get(column) or ''
+    marker = '%s IN (' % column
+    index = declaration.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = declaration.find(')', start)
+    raw = declaration[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+def test_transfer_order_source_is_consistent():
+    """R2：``transfer_orders.source`` 三处一致（YAML / v565 seed / 扩列 CHECK）。"""
+    seed = _r2_seed_values('transfer_order_source')
+    assert seed == {'manual', 'replenishment'}
+    assert _yaml_values('transfer_order_source') == seed, 'YAML 与 v565 seed 漂移'
+    assert _r2_ddl_check_values('source') == seed, '扩列 CHECK 与 v565 seed 漂移'

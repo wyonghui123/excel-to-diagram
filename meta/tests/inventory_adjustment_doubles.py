@@ -35,9 +35,35 @@ def install_adjustment(conn: sqlite3.Connection) -> sqlite3.Connection:
     return conn
 
 
+TASKS_DDL = """
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    origin_key TEXT,
+    title TEXT,
+    description TEXT,
+    type TEXT,
+    status TEXT,
+    priority TEXT,
+    executor_type TEXT,
+    assign_policy TEXT,
+    inputs TEXT,
+    doc_ref TEXT,
+    doc_ref_type TEXT,
+    doc_ref_id TEXT,
+    created_by TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    tenant_id INTEGER
+)
+"""
+
+
 def build_adjustment_db() -> sqlite3.Connection:
-    """一步到位：v201 三表 + 主数据种子 + v203 全部对象。"""
-    return install_adjustment(inv.seed())
+    """一步到位：v201 三表 + 主数据种子 + v203 全部对象 + tasks（R2 差异任务）。"""
+    conn = install_adjustment(inv.seed())
+    conn.execute(TASKS_DDL)
+    conn.commit()
+    return conn
 
 
 def _upsert_param(conn: sqlite3.Connection, code: str, value: Any,

@@ -211,6 +211,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "tabs", "kpi",
         # [M2 2026-11-30] 通用分析看板声明（见 AnalyticsBoard 组件）
         "analytics_board",
+        # [N3a 2026-12-14] 角色默认变体索引；消费方 yaml_loader.parse_ui_view_config
+        "variant_access",
     }),
     # [M2 2026-11-30] 分析看板声明键；kpis/default_measures 引用
     #   analytical_model.fact.measures[].id，default_dimensions 引用 dimensions[].id。

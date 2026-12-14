@@ -1,6 +1,6 @@
 # Retail 模块构建分析（域分解 · 对象清单 · 分期）
 
-> 状态：**草案 v0.11（2026-12-14，R1.5 已落地：抽函数 + 动作/守卫/权限登记 + 枚举一致性 + 门店可营业读端点）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
+> 状态：**草案 v0.14（2026-12-14，R2 ③ 落地：盘点差异过账派生 `tasks`，R2 硬验收七条全部闭合）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
 > 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）。
 
 ## 0. 先更正上一轮的切口错误
@@ -379,7 +379,7 @@ open ──> counting ──> balanced ──> closed
 | `retail.auto_replenish` | org / location | `false` | 是否允许自动生成要货（落 `transfer_order.source='replenishment'`） |
 | `inventory_allow_negative` | org / location | `false` | 既有参数，retail 只读不新造（`inventory_guard_service`） |
 
-落点：按各 BO 的 `seeds.control_parameters` 声明 `{code, name, domain: retail}`，由 seed 生成器幂等落 `control_parameter_defs`；门店差异用参数作用域（dims 带 `location_id`）表达，**不建门店策略表**。
+落点：按各 BO 的 `seeds.control_parameters` 声明 `{code, name, domain}`（`store_profiles.yaml`），由 seed 生成器幂等落 `control_parameter_defs`；门店差异用参数作用域（dims 带 `location_id`）表达，**不建门店策略表**。`control_parameter_defs.domain` 的 CHECK 不含 `retail`（sales/procurement/inventory/tolerance/platform/demand/billing/document/hcm），R2 不重建该表，两条参数落 `inventory` 域，`code` 保持 `retail.*` 命名。
 
 不变量：
 1. **不承载可售口径**：可售定义是平台常量 `stock_status='unrestricted' ∧ stock_segment_type='owned'`（D-R3），不得门店化；唯一函数 `retail_availability_service.available()` 供 `/retail/availability`、POS 行校验、要货建议共用。
@@ -557,7 +557,7 @@ open ──> counting ──> balanced ──> closed
 |---|---|---|
 | **R0** | 边界冻结：域/子领域/对象清单/不采纳清单定稿 | ① §10 三问按建议冻结为 D-R14 / D-R15 / D-R16；② 18 个对象组（20 张本域新建表；#20 `item_barcodes` 已落地、#6 走控制参数不建表）与 3 个只读投影、§8 不采纳清单逐条确认；③ §4.4 字段草案与状态机进入 schema 设计评审并通过；④ §6.1 端点清单与错误分类经外部 POS 厂商确认可达；⑤ **retail 域注册**（`layering_baseline` 的 `domains.order` + 子包映射）且 `unclassified_policy=fail` 不报错 |
 | **R1** | 门店与班次（对象 1–5、21） | ① 门店可被 `inventory_balance`/调拨/履约引用且不新增地点表；② 营业时段可解析出「此刻是否营业」；③ 无门店不能开班次；④ 班次关闭必须有现金盘点；⑤ 班次四态 `open/suspended/blind_closed/closed` 可流转，盲关先释放收银台、后补声明；⑥ 「声明起始金额 / 支付方式声明 / 关账算溢短」是三个独立动作；⑦ 备用金定额在门店配置层，班次只能引用不能改写 |
-| **R2** | 门店库存作业（对象 6–8、20，复用既有单据与参数） | ① 余额唯一键不变；② 门店收货/盘点/调拨全部走既有服务；③ 盘点差异必须生成任务，不允许静默调整；④ 可售量 = 余额 − 预占 − 锁定，口径只有一处；⑤ 称重商品无 PLU 不能开单；⑥ 一品多码共用一份库存；⑦ 散/提/箱三包装下余额与成本只按 `base_uom` 记账 |
+| **R2** | 门店库存作业（对象 6–8、20，复用既有单据与参数） | ① 余额唯一键不变；② 门店收货/盘点/调拨全部走既有服务；③ 盘点差异过账必须生成 `tasks`（`origin_key=inventory_count:<id>`，差异凭证仍是差异调整单），不允许只调账不建任务；④ 可售量 = 余额 − 预占 − 锁定，口径只有一处；⑤ 称重商品无 PLU 不能开单；⑥ 一品多码共用一份库存；⑦ 散/提/箱三包装下余额与成本只按 `base_uom` 记账 |
 | **R3** | 价格与促销（对象 9–13、22） | ① 同一行同一时刻只有一个生效价；② 促销命中结果必须写行级快照；③ 调价与促销生效走审批 + 时间窗，不靠后台作业「改价」；④ 促销下线后自动回落常规价；⑤ 时段阶梯折价按「经过分钟数」自动降档，并在交易行留下命中档位；⑥ 门店改价受 `price_control_mode` 约束（三档）并留痕 |
 | **R4** | POS 交易（对象 14–17） | ① (`store_id`,`device_id`,`local_seq`) 唯一且重复补传不重复扣库；② 交易只可冲正/退货，不可改；③ 多笔支付合计 = 应收；④ 交易与 `sales_order` 无隐式耦合；⑤ 离线序号必须落盘（进程重启不回零）；⑥ 交易审计可追溯（谁、何时、哪台设备、哪条规则） |
 | **R5** | 退货换货（对象 18） | ① 退货行必须引用原交易行；② 退款行与原支付行可一一对应；③ 跨店退货**默认拒绝、可配置开启且需权限**，每次跨店退货可审计 |
@@ -713,13 +713,13 @@ open ──> counting ──> balanced ──> closed
 | R1 | `v560` | `store_profile` / `store_calendar` / `store_cash_register` / `store_shift` / `store_shift_declaration` / `cash_drawer_session`（6） | 域注册完成；`location.warehouse_role='store'` |
 | R1b | `v561` | —（仅枚举种子：`tender_type` 走 DB 枚举以便门店扩展；`shift_status` / `declaration_type` / 钱箱状态；`cash_movement_type` **不播种**，见 D-R23） | `v560` |
 | R1.5 | 无迁移 | —（元数据登记：`is_store_open` / `cash_totals` 抽函数、`actions[]` / `guards[]` / 权限码、枚举一致性测试、`GET /stores/{id}` 契约测试） | R1 完成；§12.7.4 清单全绿 |
-| R2 | `v562` | `store_receipt_note`（1）+ `seeds.control_parameters` 两条（`retail.restock_lead_days` / `retail.auto_replenish`，幂等落 `control_parameter_defs`）+ `transfer_order` 扩 `source` / `replenishment_request_no` | `v560`；`inventory_balance` 投影可读 |
-| R3 | `v563` | `promotion` / `promotion_rule` / `promotion_scope` / `store_stock_clearance` / `_line`（5）+ `meta/seeds/pricing.yaml` 增 factor 与 key_schema | `v562`；§12.4 取价链路验证通过 |
-| R4 | `v564` | `retail_transaction` / `_line` / `retail_payment` / `retail_transaction_discount`（4） | `v561`（tender）；`v563`（促销快照）；库存过账服务 |
-| R5 | `v565` | `retail_return` / `retail_return_line`（2） | `v564` |
-| R6 | `v566` | `store_day_close` / `_line`（2） | `v564` / `v565` |
+| R2 | `v565` | `store_receipt_notes`（1）+ `seeds.control_parameters` 两条（`retail.restock_lead_days` / `retail.auto_replenish`，幂等落 `control_parameter_defs`）+ `transfer_order` 扩 `source` / `replenishment_request_no` | `v560`；`inventory_balance` 投影可读 |
+| R3 | `v566` | `promotion` / `promotion_rule` / `promotion_scope` / `store_stock_clearance` / `_line`（5）+ `meta/seeds/pricing.yaml` 增 factor 与 key_schema | `v565`；§12.4 取价链路验证通过 |
+| R4 | `v567` | `retail_transaction` / `_line` / `retail_payment` / `retail_transaction_discount`（4） | `v561`（tender）；`v566`（促销快照）；库存过账服务 |
+| R5 | `v568` | `retail_return` / `retail_return_line`（2） | `v567` |
+| R6 | `v569` | `store_day_close` / `_line`（2） | `v567` / `v568` |
 
-合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子，本域从 `v560` 起；若被并行占用则顺延并同步本表。
+合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子；`v562`–`v564` 又被 HCM 招聘并行批次占用，故 R2 顺延为 `v565`、R3–R6 为 `v566`–`v569`（原 v562–v566）；再被占用则继续顺延并同步本表。
 
 R6 另需 `seeds.control_parameters` 增 `retail.cash_variance_threshold`（默认 20，org / store 作用域，不建表，见 D-R28）；若 D-R23 在 R4 评审通过新增 `cash_drawer_movement`，则该表单独走一次迁移评审，本表的 20 张不变。
 
@@ -748,7 +748,7 @@ python -m meta.tools.validate_ui_view_config
 | 批次 | 服务 | 端点 | 守卫（`guard_registry`） |
 |---|---|---|---|
 | R1 | `store_shift_service.py`（开班 / 挂起 / 盲关 / 关账 / 三段声明） | `GET /api/v1/retail/stores/{id}`（读） | `shift_open`：无 profile / 非营业时段 / 同台双开 → 拒；`shift_close`：`pending_posting>0` 或现金盘点缺失 → 拒 |
-| R2 | `retail_availability_service.py`（唯一可售口径）、`store_receipt_service.py`（薄） | `GET /api/v1/retail/availability?store_id=&item_ids=` | `availability`：只读投影，禁止直写余额 |
+| R2 | `retail_availability_service.py`（唯一可售口径）、`store_receipt_service.py`（薄） | `GET /api/v1/retail/availability?store_id=&item_ids=` | `retail_receipt_note_post`：收货单归属 / 已过账 / 差异必须挂任务 / `listing_required` / `transfer_linked`；可售量只读投影，禁止直写余额 |
 | R3 | `promotion_service.py`（纯函数 `evaluate(rules, cart, at)`）、`meta/seeds/pricing.yaml` | 内部调用，无独立端点 | `promotion_publish`：生效窗重叠 / 同优先级互斥 → 拒 |
 | R4 | `retail_transaction_service.py` + 库存过账适配 | `POST /api/v1/retail/transactions`、`POST /retail/transactions/{id}/sync` | `txn_post`：金额恒等式、称重 PLU、listing 有效、班次归属；过账幂等键 = `transaction_id` |
 | R5 | `retail_return_service.py` | `POST /api/v1/retail/returns` | `return_create`：累计退货量、跨店策略、原单状态 |
@@ -825,7 +825,7 @@ python -m meta.tools.validate_ui_view_config
 
 > 命名约定：`action_ref = <对象>.<动作>`；`permission = retail:<显式动作>`（跨对象不重名：`retail:open_shift` / `retail:close_drawer`，不用裸 `retail:open`）。guard 名全局唯一。
 >
-> 实现位置：**`meta/core/retail_guards.py`**（不在 `meta/services/`）。原因：守卫名必须在 YAML 加载期就注册进 `guard_registry.GUARDS`（fail-closed 校验），而 core 层不得依赖 services（分层棘轮）；故守卫实现随 `guard_registry` 导入末尾注册，只复刻阻塞性事实（profile/register/status/force/声明存在性），营业日历与营业日换算仍只在服务层判定。R1.5 已落 **5 个 R1 守卫**；R2–R6 的 5 个 guard 名随各自对象落地时补实现（先登记会用未实现守卫名 ⇒ 加载期报错）。
+> 实现位置：**`meta/core/retail_guards.py`**（不在 `meta/services/`）。原因：守卫名必须在 YAML 加载期就注册进 `guard_registry.GUARDS`（fail-closed 校验），而 core 层不得依赖 services（分层棘轮）；故守卫实现随 `guard_registry` 导入末尾注册，只复刻阻塞性事实（profile/register/status/force/声明存在性），营业日历与营业日换算仍只在服务层判定。R1.5 已落 **5 个 R1 守卫**、R2 已落 `retail_receipt_note_post`；R3–R6 的 4 个 guard 名随各自对象落地时补实现（先登记会用未实现守卫名 ⇒ 加载期报错）。
 >
 > 动作实现：`action_runtime[].handler` 统一指向 `meta/services/retail_actions.py`（薄转发层），端点走通用动作 API `POST /api/v2/action/<action_ref>`，不新增专用蓝图。
 
@@ -842,19 +842,20 @@ python -m meta.tools.validate_ui_view_config
 
 #### 12.7.4 元数据登记检查表（每批验收都跑）
 
-| 项 | R1 现状 | 验收命令 / 文件 |
+| 项 | R1/R2 现状 | 验收命令 / 文件 |
 |---|---|---|
-| schema YAML + 唯一键 + 索引 | 完成 | `python -m meta.tools.schema_lint --fail-on-stale` |
-| 迁移 `migrate/verify/rollback` | 完成（v560/v561） | `python d:\filework\test.py --file meta/tests/migrations/test_v560_store_foundation.py` |
+| schema YAML + 唯一键 + 索引 | 完成（R2 增 `transfer_order.source` / `replenishment_request_no`） | `python -m meta.tools.schema_lint --fail-on-stale` |
+| 迁移 `migrate/verify/rollback` | 完成（v560/v561/v565；含 v560 六表 DDL 与快照逐字一致） | `test_v560_store_foundation.py` + `test_v565_store_inventory_works.py` |
 | tenant_tables / uid_type_codes | 完成 | `python tools/gen_tenant_tables.py --check --tracked-only` 等两脚本 |
-| 分层 / 前缀 / 菜单登记 | 完成 | `meta/tests/test_layering_contract.py` |
-| `actions[]` + `authorization.permission` | **R1.5 完成**（9 个动作，`retail:*`） | `python -m meta.tools.declaration_gate` + `test_retail_declarations.py` |
-| `guards[]` + `GUARDS` 实现 | **R1.5 完成**（5 个 R1 守卫） | `declaration_gate` + `meta/tests/service/retail/test_retail_guards.py` |
-| 枚举三处一致 | **R1.5 完成** | `meta/tests/service/retail/test_retail_enum_consistency.py` |
+| 分层 / 前缀 / 菜单登记 | 完成（R2 两个新服务无新增越层边） | `meta/tests/test_layering_contract.py` |
+| `actions[]` + `authorization.permission` | R1.5 完成 9 个；R2 完成 `store_receipt_note.post`（共 10 个，`retail:*`） | `python -m meta.tools.declaration_gate` + `test_retail_declarations.py` |
+| `guards[]` + `GUARDS` 实现 | R1.5 完成 5 个；R2 完成 `retail_receipt_note_post` | `declaration_gate` + `meta/tests/service/retail/test_retail_guards.py` |
+| 枚举三处一致 | R1.5 完成（8 locked + tender 例外）；R2 增 `transfer_order_source`（YAML / v565 seed / 扩列 CHECK） | `meta/tests/service/retail/test_retail_enum_consistency.py`（10 条） |
 | 金额派生字段 `readonly_always` | R1 完成（`opening_float`），R4 前置待补 | `schema_lint` LINT-1 |
-| 服务测试 | 完成（19 条 R1 + 14 条 guard + 3 条登记 + 9 条枚举 = 45 条） | `python d:\filework\test.py --file meta/tests/service/retail/` |
-| API 路由 + guard 集成 | **R1.5 完成**（`GET /api/v1/retail/stores/{id}`，4 条契约） | `python d:\filework\test.py --file meta/tests/api/test_retail_api.py` |
-| 权限码落库（`permissions` 行） | 待补：R1.5 无迁移，`retail:*` 行随 R2 迁移播种 | `bo_seed_requirements.yaml` 暂无 retail 条目，不阻塞门禁 |
+| 服务测试 | 完成（66 条：R1 19 + 守卫 21 + 登记 3 + 枚举 10 + 可售 6 + 收货 7） | `python d:\filework\test.py --file meta/tests/service/retail/` |
+| API 路由 + guard 集成 | R1.5 完成 `GET /stores/{id}`；R2 完成 `GET /availability`（共 8 条契约） | `python d:\filework\test.py --file meta/tests/api/test_retail_api.py` |
+| 权限码落库（`permissions` 行） | **R2 完成**：v565 播种 9 个 R1 码 + `retail:post_receipt_note`；「角色=权限集」，迁移不写 `permission_set_permissions`（见 §12.7.6 B） | `test_v565_store_inventory_works.py` |
+| 盘点差异任务（R2 ③） | **完成**：`inventory_count_service.post` 在过账事务内建 `tasks`（`origin_key=inventory_count:<id>`，口径见 §12.7.6 A），返回 `variance_task_id` | `meta/tests/service/inventory/test_inventory_count_variance_task.py`（4 条） |
 
 #### 12.7.5 修正顺序（R1.5，插在 R1 与 R2 之间）
 
@@ -864,6 +865,44 @@ python -m meta.tools.validate_ui_view_config
 4. **补测试**：枚举一致性（D-R33）、guard 单测、动作登记契约、`GET /stores/{id}` 契约 —— ✅ 完成（45 + 4 条）；
 5. **跑六门禁**：§12.2 六条 + `test_layering_contract.py` + 租户 raw SQL 护栏 —— ✅ 六门禁全绿；`test_layering_contract.py` 残留 3 条 HEAD 既有越层（`fulfillment_*` / `work_order_fulfillment_actions`，与本域无关，未改基线）；租户路径 13 passed / 4 skipped；
 6. R2 起每批按 §12.7.4 清单逐项打勾，缺一项不算完成。
+
+#### 12.7.6 R2 收口细化：盘点差异任务 + 权限集口径（v0.13）
+
+**A. 盘点差异 → 任务（R2 硬验收③）**
+
+| 项 | 口径 |
+|---|---|
+| 落点 | `meta/services/inventory_count_service.py::post`（既有差异过账入口），在 `_post_once` 事务内、`_apply_transition` 之后派生；**不新建零售盘点服务、不写第二套调整** |
+| 触发 | 过账成功且差异行非空（`diffs` 非空）→ 建 1 条 `tasks`；差异为 0 时该入口本就禁止过账（`INV_COUNT_NO_DIFF`），故无需特判 |
+| 幂等键 | `origin_key = inventory_count:<count_id>`（与 `store_receipt_notes` 的 `retail_receipt_note:<note_id>` 同构；`ensure_task` 命中即复用） |
+| 任务字段 | `type='story'`、`status='pending'`、`priority='P1'`、`executor_type='human'`、`assign_policy='claim'`、`doc_ref_type='inventory_count'`、`doc_ref_id=<count_id>`；`inputs` 落 `{count_id, count_no, location_id, variance_line_count, variance_qty, adjustment_no}`（盘点行无金额列，不派生金额） |
+| 与账务关系 | 差异凭证仍是 `inventory_adjustments`（`source_doc_type='inventory_count'`）；任务只承载「原因复核 / 复盘 / 责任闭环」，**不得再生成调整单**，也不回写盘点行 |
+| 更正 | 盘点更正（红冲差异调整单）后任务保留，由任务处理结果收口；不回写任务状态到盘点单 |
+| 验收 | 新增 `meta/tests/service/inventory/test_inventory_count_variance_task.py`：① 有差异过账 → 恰好 1 条任务且 `origin_key` 命中；② 重复触发（并发/重试）不重复建；③ 差异为 0 / 未过账 → 不建任务；④ 更正红冲后任务仍存在 |
+
+> 与 R2 收货侧的关系：`store_receipt_notes` 的差异任务已在 R2 落地（v0.12），两处都用 `ensure_task` + `origin_key`，是同一模式的两个落点，不抽公共抽象（输入与生命周期不同）。
+
+**B. 权限落库与「角色 = 权限集」（v0.13 澄清）**
+
+| 概念 | 平台实体 | 说明 |
+|---|---|---|
+| 角色 | `permission_sets` | UI 上的「角色」就是权限集，一行一个角色；`is_system=1` 为系统预置 |
+| 角色 → 用户 | `user_permission_sets` / `org_permission_sets` | 直接授权与组织授权两条入口；鉴权时合并 |
+| 角色 → 权限 | `permission_set_permissions` | `granted=1` 授予、`granted=0` 显式排除；**零售迁移不写本表** |
+| 超级管理员 | 权限集含权限码 `*` | 鉴权按 `'*'` 通配，新播种的 `retail:*` 自动覆盖，无需逐条绑定 |
+
+R2 落地口径（已按此实现）：
+
+1. 迁移 `v565` 只播种 `permissions` 行（9 个 R1 动作码 + `retail:post_receipt_note`），`code` 全局唯一、`resource_type='retail'`；
+2. **不自动创建业务权限集、不默认写 `permission_set_permissions`**：权限集是租户配置，写进迁移会把示例配置固化成数据；
+3. 运营在权限集界面勾选 `retail:*` 授权（走既有 `permission_set_permissions` 全量替换接口，授权留痕）；
+4. 若后续确需预置「零售店长 / 收银员」权限集，另立迁移：`permission_sets(code='retail_store_manager', is_system=1)` + `permission_set_permissions` 绑定，**不塞进 v565**；
+5. 校验：`test_v565_store_inventory_works.py` 断言 10 个权限码存在；权限集绑定不在本域测试范围。
+
+**C. 外部阻塞台账（不计入本域验收）**
+
+- `declaration_gate` 因他人 HEAD 的 `notification_delivery.yaml:variant_access` 报错（工作区未改动该文件）；
+- `test_layering_contract.py` 残留 3 条 HEAD 既有越层边（`fulfillment_*` / `work_order_fulfillment_actions`），R2 两个新服务无新增边。
 
 ---
 
@@ -882,6 +921,9 @@ python -m meta.tools.validate_ui_view_config
 | v0.9 | 2026-12-14 | 第二轮头部产品研究回填（Toast / D365 / Xstore / Shopify / Square / Lightspeed / SFCC / Oracle / 美团 / 银豹 / 思迅 / 海鼎 / 有赞）：① 新增 D-R23 现金收支明细延后（R1 不建表，禁止复用 `retail_payment`）、D-R24 门店角色不加触发器、D-R25 tender 值域与可用性分层、D-R26 营业日切点默认值、D-R27 跨店退货默认本店入库、D-R28 现金溢短阈值与审批、D-R29 促销确定性裁决与按行分摊、D-R30 离线只做基础收银；② §11.1 缺口 5 收口 / 2 部分收口；§11.2 给出建议默认值；新增 §11.4 研究结论；③ D-R17 切点注记由「行业推断」改为厂商证据；④ §12.1 R1b 去掉 `cash_movement_type` 播种、R6 增 `retail.cash_variance_threshold`；⑤ 新增研究文档 `research-retail-head-products-r2-2026-12-14.md` |
 | v0.10 | 2026-12-14 | 按「单一事实源 × 元数据模型驱动」复核已提交 R1 代码与 20 张表 YAML：① 新增 D-R31 可营业判定与现金合计各一函数（`is_store_open` / `cash_totals`）、D-R32 动作/守卫/权限三件套必须同时登记、D-R33 枚举三处一致（YAML / seed / CHECK）并补 drift 测试、D-R34 金额与派生字段 `readonly_always`（交易头/行 11 个字段）、D-R35 状态机单表 + 单 `_transition()`；② 新增 §12.7：7 条实现偏差（D-1…D-7）、16 条 SSOT 清单、8 组动作/guard/权限矩阵、元数据登记检查表、R1.5 修正顺序；③ §12.3 增动作矩阵指针；④ 明确 R1 现状为「服务层完成、元数据登记未完成」 |
 | v0.11 | 2026-12-14 | R1.5 落地（偏差 D-1/D-2/D-4/D-5/D-7 收口）：① `StoreProfileService.is_store_open` 返回 verdict 并供 `open_shift` / 读端点共用；② `CashDrawerService.cash_totals(shift_id)` / `day_totals(store_id, business_date)` 公开，关箱改由声明派生 `expected_cash`；③ `resolve_business_date` / `parse_cutoff` / `date_key` 下沉 `retail_common`（`store_shift_service` 保留同名入口）；④ 新增 `meta/core/retail_guards.py`（5 个 R1 守卫，末尾随 `guard_registry` 注册）+ `meta/services/retail_actions.py`（9 个 handler）+ 三张 R1 YAML 的 `actions[]` / `action_runtime[]` / `guards[]`（权限码 `retail:<显式动作>`）；⑤ 新增 `GET /api/v1/retail/stores/{id}`（`meta/api/retail_api.py`，server/app_builder 双登记）；⑥ 新增 4 个测试文件共 49 条；六门禁 + 租户护栏全绿，剩余 3 条分层越层为 HEAD 既有 |
+| v0.12 | 2026-12-14 | R2 落地（门店库存作业，复用既有单据与参数）：① 迁移顺延为 `v565`（v562–v564 被 HCM 招聘占用），R3–R6 顺延 `v566`–`v569`；② 新建 `store_receipt_notes`（1 表，`dispute_task_id` 改 VARCHAR(200) 对齐 `tasks.id`）；③ `transfer_orders` 扩 `source`（DB 枚举 `transfer_order_source`）+ `replenishment_request_no`；④ 新增 `retail_availability_service`（委托 `StockAvailabilityService`，唯一可售口径：`unrestricted × owned` − 活跃预留）+ `store_receipt_service`（差异→`tasks`，`origin_key` 幂等，不双写收货数量）；⑤ 新增守卫 `retail_receipt_note_post`、动作 `store_receipt_note.post`、端点 `GET /api/v1/retail/availability`；⑥ v565 播种 10 个 `retail:*` 权限码 + 2 个控制参数（`domain=inventory`，因 `control_parameter_defs.domain` CHECK 不含 retail）；⑦ 测试 65 + 5 + 8 条全绿，schema 五门禁绿（`declaration_gate` 因他人 HEAD 既有 `notification_delivery.yaml:variant_access` 报错，与本域无关） |
+| v0.13 | 2026-12-14 | R2 收口审计：① 补 `meta/tests/migrations/test_v560_store_foundation.py`（v560 六表 DDL 与快照逐字一致 + v560/v561 migrate/verify/rollback/幂等，4 条）；② 枚举一致性补 `transfer_order_source`（YAML / v565 seed / 扩列 CHECK），枚举测试 10 条、零售服务 66 条全绿；③ 新增 §12.7.6：A 盘点差异→任务口径（落点 `inventory_count_service.post`、`origin_key=inventory_count:<id>`、差异凭证仍为调整单、验收 4 条）；B 权限落库口径澄清（角色=`permission_sets`、授权=`permission_set_permissions`、管理员靠 `*` 通配、迁移不写权限集绑定）；C 外部阻塞台账；④ §7 R2 ③ 与 §12.7.4 检查表同步（新增盘点差异任务行） |
+| v0.14 | 2026-12-14 | R2 ③ 落地：`inventory_count_service.post` 在过账事务内、`_apply_transition` 之后按 `origin_key=inventory_count:<id>` 幂等派生差异 `tasks`（`type='story'`/`P1`/`human`/`claim`，`doc_ref_type='inventory_count'`，`inputs` 含 `variance_line_count`/`variance_qty`/`adjustment_no`），返回 `variance_task_id`；差异凭证仍为差异调整单，不回写盘点行；新增 `test_inventory_count_variance_task.py` 4 条（有差异建 1 条 / 幂等 / 零差异不建 / 更正保留），盘点 22 + 调整 17 + 冻结 7 条回归全绿；R2 硬验收七条闭合 |
 
 ---
 

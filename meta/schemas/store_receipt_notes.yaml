@@ -254,10 +254,11 @@ fields:
 
   - id: dispute_task_id
     name: 差异处理任务
-    type: integer
+    type: string
     db_column: dispute_task_id
     nullable: true
-    description: 差异处理任务引用（差异非 0 时生成，处理完成后保留）
+    max_length: 200
+    description: 差异处理任务引用（tasks.id 为字符串；差异非 0 时生成，处理完成后保留）
     semantics:
       meaning: 差异处理任务
       display:
@@ -435,3 +436,33 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R2 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32）：
+#   收货数量事实仍在 receipt / receipt_line，本对象只承担店侧确认与差异；
+#   差异非 0 必须生成 tasks，confirmed 后不可改（§4.4.12）。
+actions:
+  - id: store_receipt_note_post
+    name: 店侧收货确认
+    type: action
+    method: POST
+    path: "/api/v2/action/store_receipt_note.post"
+    description: "店侧确认收货（差异非 0 自动生成差异任务；confirmed 后不可改）"
+    action_ref: store_receipt_note.post
+    authorization:
+      permission: retail:post_receipt_note
+
+action_runtime:
+  - action_ref: store_receipt_note.post
+    handler: meta.services.retail_actions:post_receipt_note_handler
+    description: "店侧收货确认：差异 → tasks，不双写收货数量"
+    permission: retail:post_receipt_note
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_receipt_note_post
+    actions: [crud_create, crud_update]
+
+seeds:
+  permissions:
+    - retail:post_receipt_note

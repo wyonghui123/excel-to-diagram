@@ -21,6 +21,7 @@
   ⑤ cancel 仅解除冻结，不删除快照行；posted 盘点单不可取消。
 """
 
+import json
 import logging
 from dataclasses import replace
 from datetime import date, datetime
@@ -48,6 +49,7 @@ from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.rule_hold_service import RuleHoldService
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str, today_str
+from meta.core.tenant_context import current_tenant_id
 
 logger = logging.getLogger(__name__)
 
@@ -594,9 +596,13 @@ class InventoryCountService:
                     'post', header, now=now,
                     extra_sets={'posted_at': now,
                                 'generated_adjustment_id': adjustment_id})
+                # R2 ③：差异过账后派生差异任务（origin_key 幂等，不回写盘点行）
+                variance_task_id = self._ensure_variance_task(
+                    header, diffs, adjustment_no, user_name, now)
             return {'count_id': header['id'], 'count_no': count_no,
                     'status': STATUS_POSTED, 'adjustment_id': adjustment_id,
                     'adjustment_no': adjustment_no,
+                    'variance_task_id': variance_task_id,
                     'created': result.get('created', 0)}
 
         payload = run_idempotent(self.ds, idem_key, _post_once)['result']
@@ -605,6 +611,54 @@ class InventoryCountService:
             header['id'], count_no, payload.get('adjustment_no'),
             payload.get('created'))
         return payload
+
+    def _ensure_variance_task(self, header: Dict[str, Any],
+                              diffs: List[Any], adjustment_no: str,
+                              user_name: Any, now: str) -> str:
+        """盘点差异任务（R2 ③）：按 ``origin_key`` 幂等，只做闭环不做账。
+
+        差异凭证仍是差异调整单；任务承载原因复核 / 复盘 / 责任归属，
+        不回写盘点行，也不得再生成调整单（spec-retail §12.7.6 A）。
+        """
+        from meta.core.child_task import ensure_task
+
+        count_id = header['id']
+        count_no = header.get('count_no')
+        total_qty = round(sum(variance for _line, variance in diffs), 6)
+
+        def factory() -> Dict[str, Any]:
+            inputs = {
+                'count_id': count_id,
+                'count_no': count_no,
+                'location_id': header.get('location_id'),
+                'variance_line_count': len(diffs),
+                'variance_qty': total_qty,
+                'adjustment_no': adjustment_no,
+            }
+            return {
+                'title': '盘点差异处理：盘点单 %s' % count_no,
+                'description': (
+                    '盘点差异 %d 行、合计数量 %s，差异已由调整单 %s 过账；'
+                    '请复核差异原因 / 复盘 / 责任归属，不回写盘点行'
+                    % (len(diffs), total_qty, adjustment_no)),
+                'type': 'story',
+                'status': 'pending',
+                'priority': 'P1',
+                'executor_type': 'human',
+                'assign_policy': 'claim',
+                'inputs': json.dumps(inputs, ensure_ascii=False),
+                'doc_ref': str(count_id),
+                'doc_ref_type': 'inventory_count',
+                'doc_ref_id': str(count_id),
+                'created_by': user_name,
+                'created_at': now,
+                'tenant_id': current_tenant_id(),
+            }
+
+        task_id, _created = ensure_task(
+            self.ds, key={'origin_key': 'inventory_count:%s' % count_id},
+            factory=factory)
+        return task_id
 
     def correct(self, count_id: Any, reason: str,
                 user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

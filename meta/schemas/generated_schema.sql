@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-14 00:23:53.517393
+-- 生成时间: 2026-12-14 13:33:29.873008
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10124,7 +10124,7 @@ CREATE TABLE IF NOT EXISTS store_receipt_notes (
     variance_qty REAL NOT NULL DEFAULT 0,
     variance_amount REAL NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'disputed')),
-    dispute_task_id INTEGER,
+    dispute_task_id VARCHAR(200),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (store_id) REFERENCES locations(id),
@@ -11082,6 +11082,8 @@ CREATE TABLE IF NOT EXISTS transfer_orders (
     carrier_name VARCHAR(100),
     waybill_no VARCHAR(50),
     remark TEXT,
+    source VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'replenishment')),
+    replenishment_request_no VARCHAR(40),
     reversal_of_transfer_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,

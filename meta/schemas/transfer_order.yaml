@@ -577,6 +577,61 @@ fields:
     ui:
       widget: textarea
 
+  # [R2 2026-12-14] 门店要货复用调拨单（spec-retail-module-scope §4.4.13）：
+  #   source 只影响报表归集与自动生成入口，不改变单据语义；
+  #   replenishment_request_no 是自动补货批次号，人工单据为空。
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: manual
+    max_length: 20
+    description: 单据来源（人工 / 自动补货）；仅影响归集与入口，不改变单据语义
+    enum_values:
+      - value: manual
+        label: 人工
+        color: default
+        is_initial: true
+      - value: replenishment
+        label: 自动补货
+        color: primary
+    semantics:
+      meaning: 调拨单来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: transfer_order_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      readonly: true
+
+  - id: replenishment_request_no
+    name: 要货批次号
+    type: string
+    db_column: replenishment_request_no
+    nullable: true
+    max_length: 40
+    description: 自动补货生成的要货批次号（source=replenishment 时写入）
+    semantics:
+      meaning: 门店要货批次号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
   # 反向调拨：由原单互换调出 / 调入组织与库位生成的反向草稿单
   - id: reversal_of_transfer_id
     name: 反向原单

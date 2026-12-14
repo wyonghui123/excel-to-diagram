@@ -24,6 +24,7 @@ RETAIL_SHIFT_CLOSE_BLOCKED = 'RETAIL_SHIFT_CLOSE_BLOCKED'
 RETAIL_DECLARATION_INVALID = 'RETAIL_DECLARATION_INVALID'
 RETAIL_DRAWER_INVALID = 'RETAIL_DRAWER_INVALID'
 RETAIL_DRAWER_CLOSE_INVALID = 'RETAIL_DRAWER_CLOSE_INVALID'
+RETAIL_RECEIPT_NOTE_INVALID = 'RETAIL_RECEIPT_NOTE_INVALID'
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
@@ -35,6 +36,20 @@ DECLARATION_TYPES = frozenset({'start_amount', 'tender_declaration'})
 STATUS_OPEN = 'open'
 STATUS_CLOSED = 'closed'
 STATUS_BLIND_CLOSED = 'blind_closed'
+
+RECEIPT_NOTE_DRAFT = 'draft'
+RECEIPT_NOTE_CONFIRMED = 'confirmed'
+RECEIPT_NOTE_DISPUTED = 'disputed'
+RECEIPT_NOTE_STATUSES = frozenset({
+    RECEIPT_NOTE_DRAFT, RECEIPT_NOTE_CONFIRMED, RECEIPT_NOTE_DISPUTED,
+})
+
+
+def _to_float(value: Any) -> float:
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _to_int(value: Any) -> int:
@@ -320,8 +335,103 @@ def retail_drawer_close(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+# ------------------------------------------------------------------- 收货确认
+@register('retail_receipt_note_post')
+def retail_receipt_note_post(ctx: GuardContext) -> GuardResult:
+    """店侧收货确认：收货单归属 / 已过账 / 差异必须挂任务 / confirmed 不可改。
+
+    只拦绕过服务层的通用 CRUD 写（``crud_create`` / ``crud_update``）；
+    正常路径由 ``StoreReceiptService`` 承担，差异任务也由它派生。
+    """
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    row_id = _to_int(ctx.row_id)
+
+    receipt_id = _to_int(data.get('receipt_id')) or _to_int(old.get('receipt_id'))
+    store_id = _to_int(data.get('store_id')) or _to_int(old.get('store_id'))
+    if not receipt_id and row_id:
+        note = _load_one(
+            ctx, 'SELECT receipt_id, store_id FROM store_receipt_notes '
+            'WHERE id = ?', [row_id])
+        if note:
+            receipt_id = _to_int(note.get('receipt_id'))
+            store_id = store_id or _to_int(note.get('store_id'))
+    if not receipt_id:
+        return GuardResult.fail('必须指定收货单', 'receipt_id',
+                                RETAIL_RECEIPT_NOTE_INVALID)
+    if not store_id:
+        return GuardResult.fail('必须指定门店', 'store_id',
+                                RETAIL_RECEIPT_NOTE_INVALID)
+
+    old_status = _text(old.get('status'))
+    if old_status == RECEIPT_NOTE_CONFIRMED:
+        return GuardResult.fail(
+            '已确认的收货确认单不可修改（更正走冲销 + 新确认单）', 'status',
+            RETAIL_RECEIPT_NOTE_INVALID)
+
+    receipt = _load_one(
+        ctx, 'SELECT id, status, deliver_to_location_id, source_doc_type, '
+        'source_doc_id FROM receipts WHERE id = ?', [receipt_id])
+    if receipt is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not receipt:
+        return GuardResult.fail('收货单 %s 不存在' % receipt_id, 'receipt_id',
+                                RETAIL_RECEIPT_NOTE_INVALID)
+
+    receipt_store = _to_int(receipt.get('deliver_to_location_id'))
+    if receipt_store and receipt_store != store_id:
+        return GuardResult.fail(
+            '门店 %s 与收货单目的库位 %s 不一致' % (store_id, receipt_store),
+            'store_id', RETAIL_RECEIPT_NOTE_INVALID)
+    if (_text(receipt.get('source_doc_type')) == 'transfer_order'
+            and not _to_int(receipt.get('source_doc_id'))):
+        return GuardResult.fail(
+            '调拨来源收货单缺少来源单据（transfer_linked）', 'receipt_id',
+            RETAIL_RECEIPT_NOTE_INVALID)
+    if _text(receipt.get('status')) != 'posted':
+        return GuardResult.fail(
+            '收货单 %s 状态为 %s，只有已过账收货单可做店侧确认'
+            % (receipt_id, receipt.get('status')),
+            'receipt_id', RETAIL_RECEIPT_NOTE_INVALID)
+
+    target = _text(data.get('status')) or old_status or RECEIPT_NOTE_DRAFT
+    if target not in RECEIPT_NOTE_STATUSES:
+        return GuardResult.fail('确认状态非法: %r' % target, 'status',
+                                RETAIL_RECEIPT_NOTE_INVALID)
+    has_variance = (
+        abs(_to_float(data.get('variance_qty', old.get('variance_qty')))) > 1e-9
+        or abs(_to_float(data.get('variance_amount',
+                                  old.get('variance_amount')))) > 1e-9)
+    if target == RECEIPT_NOTE_CONFIRMED and has_variance:
+        return GuardResult.fail(
+            '存在差异必须置 disputed 并生成差异任务，不能直接 confirmed',
+            'status', RETAIL_RECEIPT_NOTE_INVALID)
+    if target == RECEIPT_NOTE_DISPUTED:
+        if not has_variance:
+            return GuardResult.fail('无差异不应置 disputed', 'status',
+                                    RETAIL_RECEIPT_NOTE_INVALID)
+        if not _text(data.get('dispute_task_id')):
+            return GuardResult.fail(
+                '差异必须生成差异处理任务并回填 dispute_task_id',
+                'dispute_task_id', RETAIL_RECEIPT_NOTE_INVALID)
+
+    unlisted = _count(
+        ctx,
+        'SELECT COUNT(*) AS n FROM receipt_lines rl WHERE rl.receipt_id = ? '
+        'AND NOT EXISTS (SELECT 1 FROM item_listings il '
+        'WHERE il.item_id = rl.item_id AND il.location_id = ? '
+        "AND il.status = 'listed')", [receipt_id, store_id])
+    if unlisted is None:
+        return GuardResult.pass_()
+    if unlisted:
+        return GuardResult.fail(
+            '收货行存在门店未上架商品 %d 个（listing_required）' % unlisted,
+            'store_id', RETAIL_RECEIPT_NOTE_INVALID)
+    return GuardResult.pass_()
+
+
 __all__: List[str] = [
     'RETAIL_SHIFT_INVALID', 'RETAIL_SHIFT_CLOSE_BLOCKED',
     'RETAIL_DECLARATION_INVALID', 'RETAIL_DRAWER_INVALID',
-    'RETAIL_DRAWER_CLOSE_INVALID',
+    'RETAIL_DRAWER_CLOSE_INVALID', 'RETAIL_RECEIPT_NOTE_INVALID',
 ]
