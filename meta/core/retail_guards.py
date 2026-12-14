@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.coercion import as_bool, as_int
@@ -29,6 +30,8 @@ RETAIL_RECEIPT_NOTE_INVALID = 'RETAIL_RECEIPT_NOTE_INVALID'
 RETAIL_PROMOTION_PUBLISH_INVALID = 'RETAIL_PROMOTION_PUBLISH_INVALID'
 RETAIL_CLEARANCE_APPLY_INVALID = 'RETAIL_CLEARANCE_APPLY_INVALID'
 RETAIL_STORE_PRICE_INVALID = 'RETAIL_STORE_PRICE_INVALID'
+RETAIL_TXN_SUBMIT_INVALID = 'RETAIL_TXN_SUBMIT_INVALID'
+RETAIL_TXN_VOID_INVALID = 'RETAIL_TXN_VOID_INVALID'
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
@@ -58,6 +61,13 @@ CLEARANCE_EXECUTED = 'executed'
 PRICE_CONTROL_CENTRAL = 'central'
 PRICE_CONTROL_STORE = 'store'
 PRICE_CONTROL_STORE_RANGE = 'store_range'
+
+#: POS 交易（R4）状态字面量：与 YAML enum_values、v568 seed、DDL CHECK 一致
+TXN_STATUS_POSTED = 'posted'
+TXN_STATUS_VOIDED = 'voided'
+TXN_STATUSES = frozenset({'draft', 'suspended', 'posted', 'voided'})
+
+AMOUNT_EPS = 1e-4
 
 
 def _to_float(value: Any) -> float:
@@ -746,10 +756,172 @@ def retail_clearance_apply(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+# ------------------------------------------------------------------- POS 交易
+def _business_date_of(moment: Any, cutoff: Any) -> str:
+    """营业日复刻（D-R17）：唯一实现仍是 ``retail_common.resolve_business_date``，
+    本守卫只做阻塞性复刻（core 不得反向依赖 services，见分层棘轮）。"""
+    text = str(moment or '').strip().replace('T', ' ')
+    stamp = None
+    for parser in (datetime.fromisoformat, lambda value: datetime.strptime(
+            value[:16], '%Y-%m-%d %H:%M'), lambda value: datetime.strptime(
+            value[:10], '%Y-%m-%d')):
+        try:
+            stamp = parser(text)
+            break
+        except (TypeError, ValueError):
+            continue
+    if stamp is None:
+        stamp = datetime.now()
+    day = stamp.date()
+    parts = str(cutoff or '00:00').strip().split(':')
+    try:
+        hour, minute = int(parts[0]), int(parts[1] if len(parts) > 1 else 0)
+    except (TypeError, ValueError):
+        hour, minute = 0, 0
+    if (stamp.hour, stamp.minute) < (hour, minute):
+        day -= timedelta(days=1)
+    return day.isoformat()
+
+
+@register('retail_txn_submit')
+def retail_txn_submit(ctx: GuardContext) -> GuardResult:
+    """POS 交易直写：只复刻头级阻塞性事实（服务层 ``_assert_amounts`` 是 SSOT）。
+
+    · 门店已配置经营属性且 active；
+    · 收银台 / 班次归属门店（班次已关不阻塞：迟到交易，D-R48）；
+    · 头级金额恒等式：``net = gross − discount``、``paid = net + tax + rounding``、
+      ``change = paid − net``。
+    """
+    data = ctx.effective_data
+    store_id = _to_int(data.get('store_id'))
+    register_id = _to_int(data.get('register_id'))
+    shift_id = _to_int(data.get('shift_id'))
+    if not store_id:
+        return GuardResult.fail('交易必须指定门店', 'store_id',
+                                RETAIL_TXN_SUBMIT_INVALID)
+    if not register_id:
+        return GuardResult.fail('交易必须指定收银台', 'register_id',
+                                RETAIL_TXN_SUBMIT_INVALID)
+    if not shift_id:
+        return GuardResult.fail('交易必须指定班次', 'shift_id',
+                                RETAIL_TXN_SUBMIT_INVALID)
+
+    profile = _load_one(
+        ctx, 'SELECT id, status, day_cutoff_time FROM store_profiles '
+        'WHERE location_id = ?', [store_id])
+    if profile is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not profile:
+        return GuardResult.fail(
+            '门店 %s 未配置经营属性，不能建交易' % store_id, 'store_id',
+            RETAIL_TXN_SUBMIT_INVALID)
+    if _text(profile.get('status')) != 'active':
+        return GuardResult.fail(
+            '门店 %s 经营状态为 %s，不能建交易'
+            % (store_id, profile.get('status')), 'store_id',
+            RETAIL_TXN_SUBMIT_INVALID)
+
+    register = _load_one(
+        ctx, 'SELECT id, store_id FROM store_cash_registers WHERE id = ?',
+        [register_id])
+    if register is not None:
+        if not register:
+            return GuardResult.fail('收银台 %s 不存在' % register_id,
+                                    'register_id', RETAIL_TXN_SUBMIT_INVALID)
+        if _to_int(register.get('store_id')) != store_id:
+            return GuardResult.fail(
+                '收银台 %s 不属于门店 %s' % (register_id, store_id),
+                'register_id', RETAIL_TXN_SUBMIT_INVALID)
+
+    shift = _load_one(
+        ctx, 'SELECT id, store_id FROM store_shifts WHERE id = ?', [shift_id])
+    if shift is not None:
+        if not shift:
+            return GuardResult.fail('班次 %s 不存在' % shift_id, 'shift_id',
+                                    RETAIL_TXN_SUBMIT_INVALID)
+        if _to_int(shift.get('store_id')) != store_id:
+            return GuardResult.fail(
+                '班次 %s 不属于门店 %s（归属错，不是迟到交易）'
+                % (shift_id, store_id), 'shift_id',
+                RETAIL_TXN_SUBMIT_INVALID)
+
+    status = _text(data.get('status')) or 'draft'
+    if status not in TXN_STATUSES:
+        return GuardResult.fail('交易状态非法: %r' % status, 'status',
+                                RETAIL_TXN_SUBMIT_INVALID)
+    gross = _to_float(data.get('gross_amount'))
+    discount = _to_float(data.get('discount_amount'))
+    net = _to_float(data.get('net_amount'))
+    tax = _to_float(data.get('tax_amount'))
+    rounding = _to_float(data.get('rounding_amount'))
+    paid = _to_float(data.get('paid_amount'))
+    change = _to_float(data.get('change_amount'))
+    if abs(net - (gross - discount)) > AMOUNT_EPS:
+        return GuardResult.fail(
+            '净额不勾稽：net=%s ≠ gross−discount=%s'
+            % (net, gross - discount), 'net_amount',
+            RETAIL_TXN_SUBMIT_INVALID)
+    if abs(paid - (net + tax + rounding)) > AMOUNT_EPS:
+        return GuardResult.fail(
+            '实收不勾稽：paid=%s ≠ net+tax+rounding=%s'
+            % (paid, net + tax + rounding), 'paid_amount',
+            RETAIL_TXN_SUBMIT_INVALID)
+    if abs(change - (paid - net)) > AMOUNT_EPS:
+        return GuardResult.fail(
+            '找零不勾稽：change=%s ≠ paid−net=%s' % (change, paid - net),
+            'change_amount', RETAIL_TXN_SUBMIT_INVALID)
+    return GuardResult.pass_()
+
+
+@register('retail_txn_void')
+def retail_txn_void(ctx: GuardContext) -> GuardResult:
+    """作废边界（D-R50）：仅 ``posted`` 且当日未日结；跨日 / 已日结 → R5 退货。"""
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    target = _text(data.get('status'))
+    if target != TXN_STATUS_VOIDED:
+        return GuardResult.pass_()
+    old_status = _text(old.get('status'))
+    if old_status and old_status != TXN_STATUS_POSTED:
+        return GuardResult.fail(
+            '只有 posted 交易可作废（当前 %s）' % old_status, 'status',
+            RETAIL_TXN_VOID_INVALID)
+
+    business_date = _text(old.get('business_date') or data.get('business_date'))
+    if business_date:
+        store_id = _to_int(old.get('store_id') or data.get('store_id'))
+        profile = _load_one(
+            ctx, 'SELECT day_cutoff_time FROM store_profiles WHERE location_id = ?',
+            [store_id]) if store_id else None
+        if profile is not None:
+            today = _business_date_of(
+                datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                (profile or {}).get('day_cutoff_time'))
+            if business_date[:10] != today:
+                return GuardResult.fail(
+                    '交易营业日 %s 非当前营业日 %s（跨日作废禁止，走退货）'
+                    % (business_date[:10], today), 'status',
+                    RETAIL_TXN_VOID_INVALID)
+
+    closed = _count(
+        ctx,
+        "SELECT COUNT(*) AS n FROM store_day_closes "
+        "WHERE store_id = ? AND business_date <= ? AND status = 'closed'",
+        [_to_int(old.get('store_id') or data.get('store_id')), business_date])
+    if closed is None:
+        return GuardResult.pass_()  # 夹具缺表 / R6 未建
+    if closed:
+        return GuardResult.fail(
+            '营业日 %s 已日结，不能作废（走退货）' % business_date,
+            'status', RETAIL_TXN_VOID_INVALID)
+    return GuardResult.pass_()
+
+
 __all__: List[str] = [
     'RETAIL_SHIFT_INVALID', 'RETAIL_SHIFT_CLOSE_BLOCKED',
     'RETAIL_DECLARATION_INVALID', 'RETAIL_DRAWER_INVALID',
     'RETAIL_DRAWER_CLOSE_INVALID', 'RETAIL_RECEIPT_NOTE_INVALID',
     'RETAIL_PROMOTION_PUBLISH_INVALID', 'RETAIL_CLEARANCE_APPLY_INVALID',
-    'RETAIL_STORE_PRICE_INVALID',
+    'RETAIL_STORE_PRICE_INVALID', 'RETAIL_TXN_SUBMIT_INVALID',
+    'RETAIL_TXN_VOID_INVALID',
 ]

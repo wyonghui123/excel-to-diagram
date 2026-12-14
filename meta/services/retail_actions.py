@@ -24,6 +24,7 @@ from meta.services.retail_common import RetailError
 from meta.services.store_clearance_service import StoreClearanceService
 from meta.services.store_receipt_service import StoreReceiptService
 from meta.services.store_shift_service import StoreShiftService
+from meta.services.retail_transaction_service import RetailTransactionService
 
 
 def _data_source():
@@ -262,6 +263,55 @@ def apply_clearance_handler(params: Dict[str, Any],
     return _run(action)
 
 
+# --------------------------------------------------------------- POS 交易（R4）
+def submit_transaction_handler(params: Dict[str, Any],
+                               context=None) -> Dict[str, Any]:
+    """BO Action：`retail_transaction.submit`（幂等提交，重复补传返回原单）。"""
+    params = dict(params or {})
+
+    def action():
+        receipt = RetailTransactionService(_data_source()).submit(
+            params, actor=_actor(params))
+        if receipt.get('duplicate'):
+            return _ok(receipt, '交易已存在，返回原单（不重复扣库）')
+        if not receipt.get('settlement_posted', True):
+            return _ok(receipt, '交易已落账（迟到交易，settlement_posted=false）')
+        return _ok(receipt, '交易已落账，库存过账待执行')
+
+    return _run(action)
+
+
+def post_transaction_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`retail_transaction.post`（库存过账 / 重试，幂等）。"""
+    params = dict(params or {})
+
+    def action():
+        receipt = RetailTransactionService(_data_source()).post(
+            _transaction_id(params), actor=_actor(params))
+        if receipt.get('posting_state') == 'failed':
+            return _fail('库存过账失败，已生成重试任务',
+                         'RETAIL_TXN_POSTING_FAILED')
+        return _ok(receipt, '库存已过账')
+
+    return _run(action)
+
+
+def void_transaction_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`retail_transaction.void`（当日作废，生成反向交易）。"""
+    params = dict(params or {})
+
+    def action():
+        result = RetailTransactionService(_data_source()).void(
+            _transaction_id(params), params, actor=_actor(params))
+        message = ('交易已作废（已存在反向交易）' if result.get('duplicate')
+                   else '交易已作废，反向交易已生成')
+        return _ok(result, message)
+
+    return _run(action)
+
+
 # --------------------------------------------------------------------- 入参
 def _shift_id(params: Dict[str, Any]) -> Any:
     return params.get('shift_id') or params.get('id')
@@ -282,3 +332,8 @@ def _promotion_id(params: Dict[str, Any]) -> Any:
 def _clearance_id(params: Dict[str, Any]) -> Any:
     return (params.get('store_stock_clearance_id')
             or params.get('clearance_id') or params.get('id'))
+
+
+def _transaction_id(params: Dict[str, Any]) -> Any:
+    return (params.get('transaction_id')
+            or params.get('retail_transaction_id') or params.get('id'))

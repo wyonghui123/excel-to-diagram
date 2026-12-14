@@ -38,6 +38,7 @@ from meta.services.pricing_service import PricingError, PricingService
 from meta.services.promotion_service import PromotionService
 from meta.services.retail_availability_service import RetailAvailabilityService
 from meta.services.retail_common import RetailError
+from meta.services.retail_transaction_service import RetailTransactionService
 from meta.services.store_profile_service import StoreProfileService
 
 retail_bp = Blueprint('retail', __name__, url_prefix='/api/v1/retail')
@@ -176,6 +177,69 @@ def get_prices():
 
 #: 门店价查找序列（pricing 种子：门店 × 物料 → 物料）
 STORE_LOOKUP_SEQUENCE = 'LK_STORE_ITEM'
+
+
+# ---------------------------------------------------------------- POS 交易（R4）
+def _txn_service() -> RetailTransactionService:
+    if _data_source is None:
+        init_services()
+    return RetailTransactionService(_data_source)
+
+
+def _actor() -> str:
+    try:
+        from meta.core.user_context import current_user
+
+        user = current_user() or {}
+    except Exception:  # noqa: BLE001 - 无请求上下文时回落 system
+        user = {}
+    return (user.get('user_id') or user.get('id') or user.get('username')
+            or 'system')
+
+
+def _txn_status(exc: RetailError) -> int:
+    return 404 if exc.code == 'RETAIL_TXN_NOT_FOUND' else 400
+
+
+@retail_bp.route('/transactions', methods=['POST'])
+def submit_transaction():
+    """提交 / 离线补传（幂等键命中返回原单，HTTP 200）。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        receipt = _txn_service().submit(payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _txn_status(exc)
+    message = ('交易已存在，返回原单' if receipt.get('duplicate')
+               else ('交易已落账（迟到交易）'
+                     if not receipt.get('settlement_posted', True)
+                     else '交易已落账，库存过账待执行'))
+    return jsonify({'success': True, 'data': receipt, 'message': message})
+
+
+@retail_bp.route('/transactions/<int:transaction_id>/sync', methods=['POST'])
+def sync_transaction(transaction_id: int):
+    """迟到交易同步：推进过账状态并回执 ``settlement_posted``，不改金额。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        receipt = _txn_service().sync(transaction_id, payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _txn_status(exc)
+    return jsonify({'success': True, 'data': receipt, 'message': '交易状态已同步'})
+
+
+@retail_bp.route('/transactions/<int:transaction_id>', methods=['GET'])
+def get_transaction(transaction_id: int):
+    """重放 / 对账读回执（含交易头、行、支付与折扣明细）。"""
+    service = _txn_service()
+    try:
+        transaction = service.require_transaction(transaction_id)
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _txn_status(exc)
+    receipt = service._receipt(transaction, duplicate=False)
+    receipt['lines'] = service.list_lines(transaction_id)
+    receipt['payments'] = service.list_payments(transaction_id)
+    receipt['discounts'] = service.list_discounts(transaction_id)
+    return jsonify({'success': True, 'data': receipt})
 
 
 def _base_price(pricing, resolved, store_id, item_id, at):

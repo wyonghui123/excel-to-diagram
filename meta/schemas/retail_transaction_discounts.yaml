@@ -273,6 +273,11 @@ fields:
       clearable: true
 
 indexes:
+  # [R4 2026-12-14] D-R56：business_key 必须有同名唯一索引（折扣明细为唯一真源）
+  - fields: [transaction_id, line_no, source]
+    unique: true
+    name: uq_retail_transaction_discount_key
+    description: 同一交易同一行同一折扣来源唯一（D-R53 / D-R56）
   - fields: [transaction_id, line_no]
     name: ix_retail_transaction_discount_line
     description: 按交易 + 行号取折扣明细（分摊校验）

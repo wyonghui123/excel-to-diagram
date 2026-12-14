@@ -292,6 +292,13 @@ fields:
       clearable: true
 
 indexes:
+  # [R4 2026-12-14] D-R51：支付幂等键（external_ref 为空不约束）
+  - fields: [tender_type, external_ref]
+    unique: true
+    name: uq_retail_payment_external_ref
+    type: partial
+    condition: external_ref IS NOT NULL
+    description: 同一支付方式下外部参考号唯一（空值不约束）
   - fields: [transaction_id, line_no]
     unique: true
     name: uq_retail_payment_line_no

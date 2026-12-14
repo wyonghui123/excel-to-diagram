@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-14 13:33:29.873008
+-- 生成时间: 2026-12-14 21:27:55.309805
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -14922,6 +14922,7 @@ CREATE INDEX IF NOT EXISTS idx_resource_territory_assignments_tenant ON resource
 CREATE UNIQUE INDEX IF NOT EXISTS ux_resource_territory_assignments_uid ON resource_territory_assignments(uid)
 
 -- Indexes for POS 支付行
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_payment_external_ref ON retail_payments(tenant_id, tender_type, external_ref) WHERE external_ref IS NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_payment_line_no ON retail_payments(tenant_id, transaction_id, line_no)
 CREATE INDEX IF NOT EXISTS ix_retail_payment_transaction_direction ON retail_payments(transaction_id, direction)
 CREATE INDEX IF NOT EXISTS ix_retail_payment_tender ON retail_payments(tender_type)
@@ -14963,6 +14964,7 @@ CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)
 
 -- Indexes for POS 交易折扣
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_discount_key ON retail_transaction_discounts(tenant_id, transaction_id, line_no, source)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_discount_line ON retail_transaction_discounts(transaction_id, line_no)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_discount_promotion ON retail_transaction_discounts(promotion_id)
 CREATE INDEX IF NOT EXISTS idx_retail_transaction_discounts_tenant ON retail_transaction_discounts(tenant_id)

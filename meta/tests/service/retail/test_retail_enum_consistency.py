@@ -27,6 +27,9 @@ from meta.migrations.v565__retail_store_inventory_works import (  # noqa: E402
 from meta.migrations.v566__retail_pricing_promotion import (  # noqa: E402
     NEW_ENUMS as R3_ENUMS, TABLE_SQLS as R3_TABLE_SQLS,
 )
+from meta.migrations.v568__retail_transactions import (  # noqa: E402
+    NEW_ENUMS as R4_ENUMS, TABLE_SQLS as R4_TABLE_SQLS,
+)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
@@ -204,3 +207,66 @@ def test_r3_enum_targets_cover_all_seeded_enums():
     """R3 播种的 7 个枚举都必须有对应的三处一致性断言。"""
     assert {row[0] for row in R3_ENUM_TARGETS} == {
         row[0] for row in R3_ENUMS}
+
+
+# --------------------------------------------------------------- R4（v568）
+#: enum_type_id → (table, column)；R4 全部 locked；tender_type 复用 v561
+R4_ENUM_TARGETS = (
+    ('retail_channel', 'retail_transactions', 'channel'),
+    ('retail_transaction_status', 'retail_transactions', 'status'),
+    ('retail_posting_state', 'retail_transactions', 'posting_state'),
+    ('retail_line_type', 'retail_transaction_lines', 'line_type'),
+    ('retail_price_source', 'retail_transaction_lines', 'price_source'),
+    ('retail_payment_direction', 'retail_payments', 'direction'),
+    ('retail_payment_status', 'retail_payments', 'status'),
+    ('retail_discount_type', 'retail_transaction_discounts', 'source'),
+)
+
+
+def _r4_seed_values(enum_type_id):
+    for current, _name, _mutability, values in R4_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v568 未播种枚举 %s' % enum_type_id)
+
+
+def _r4_mutability(enum_type_id):
+    for current, _name, mutability, _values in R4_ENUMS:
+        if current == enum_type_id:
+            return mutability
+    raise AssertionError('v568 未播种枚举 %s' % enum_type_id)
+
+
+def _r4_table_sql(table):
+    prefix = 'CREATE TABLE IF NOT EXISTS %s (' % table
+    for sql in R4_TABLE_SQLS:
+        if sql.startswith(prefix):
+            return sql
+    return ''
+
+
+def _r4_ddl_check_values(table, column):
+    sql = _r4_table_sql(table)
+    marker = '%s IN (' % column
+    index = sql.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = sql.find(')', start)
+    raw = sql[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+@pytest.mark.parametrize('enum_type_id, table, column', R4_ENUM_TARGETS)
+def test_r4_locked_enum_is_consistent(enum_type_id, table, column):
+    """R4 locked 枚举：YAML / v568 seed / DDL CHECK 三处完全一致。"""
+    assert _r4_mutability(enum_type_id) == 'locked'
+    seed = _r4_seed_values(enum_type_id)
+    assert _yaml_values(enum_type_id) == seed, 'YAML enum_values 与 v568 seed 漂移'
+    assert _r4_ddl_check_values(table, column) == seed, 'DDL CHECK 与 v568 seed 漂移'
+
+
+def test_r4_enum_targets_cover_all_seeded_enums():
+    """R4 播种的 8 个枚举都必须有对应的三处一致性断言。"""
+    assert {row[0] for row in R4_ENUM_TARGETS} == {
+        row[0] for row in R4_ENUMS}

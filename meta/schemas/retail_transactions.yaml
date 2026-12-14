@@ -242,6 +242,8 @@ fields:
     description: 服务端接收时间（幂等键冲突时以首次接收为准）
     semantics:
       meaning: 服务端接收时间
+      # [R4 2026-12-14] 只读派生（D-R57）：服务端写入，终端不得直传
+      readonly_always: true
     ui:
       widget: datetime
 
@@ -319,6 +321,8 @@ fields:
     description: 原价合计（Σ 行 line_gross）
     semantics:
       meaning: 原价合计
+      # [R4 2026-12-14] 只读派生（D-R57）：服务层按行汇总
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -335,6 +339,8 @@ fields:
     description: 折扣合计（Σ 行 discount_allocated）
     semantics:
       meaning: 折扣合计
+      # [R4 2026-12-14] 只读派生（D-R53 / D-R57）：明细为唯一真源
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -350,6 +356,8 @@ fields:
     description: 净额（net_amount = gross_amount − discount_amount）
     semantics:
       meaning: 净额
+      # [R4 2026-12-14] 只读派生（D-R57）
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -366,6 +374,8 @@ fields:
     description: 税额（Σ 行 tax_amount）
     semantics:
       meaning: 税额
+      # [R4 2026-12-14] 只读派生（D-R57）
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -382,6 +392,8 @@ fields:
     description: 抹零金额（可正可负）
     semantics:
       meaning: 抹零金额
+      # [R4 2026-12-14] 只读派生（D-R57）
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -396,6 +408,8 @@ fields:
     description: 实收金额（paid_amount = net_amount + tax_amount + rounding_amount）
     semantics:
       meaning: 实收金额
+      # [R4 2026-12-14] 只读派生（D-R57）
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -412,6 +426,8 @@ fields:
     description: 找零金额（change_amount = paid_amount − 应收）
     semantics:
       meaning: 找零金额
+      # [R4 2026-12-14] 只读派生（D-R57）
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
@@ -492,6 +508,8 @@ fields:
         color: danger
     semantics:
       meaning: 过账状态
+      # [R4 2026-12-14] 只读派生（D-R49 / D-R57）：只由过账适配写
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 过账状态
@@ -518,6 +536,8 @@ fields:
     description: 过账失败原因（posting_state='failed' 时必填，进任务池重试）
     semantics:
       meaning: 过账失败原因
+      # [R4 2026-12-14] 只读派生（D-R49 / D-R57）
+      readonly_always: true
     ui:
       widget: textarea
       rows: 2
@@ -806,3 +826,69 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R4 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32 / §12.7.8 B）：
+#   · submit：交易事实落库（幂等键命中返回原单，status=posted + posting_state=pending）；
+#   · post：库存过账 / 重试（幂等键 source_doc_type='retail_transaction'，失败只落 failed + tasks）；
+#   · void：当日纠错（新建反向交易，原单只改 status=voided；跨日 / 已日结 → R5 退货）。
+#   写路径经 action_executor（审计 + readonly_always 剥离），服务层只承载业务判定。
+actions:
+  - id: retail_transaction_submit
+    name: 提交 POS 交易
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_transaction.submit"
+    description: "提交 / 离线补传（幂等键 (store_id,device_id,local_seq)，命中返回原单 duplicate=true）"
+    action_ref: retail_transaction.submit
+    authorization:
+      permission: retail:submit_transaction
+  - id: retail_transaction_post
+    name: 交易库存过账
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_transaction.post"
+    description: "库存过账 / 重试（幂等 source_doc_id=transaction_id；失败落 posting_state=failed + tasks）"
+    action_ref: retail_transaction.post
+    authorization:
+      permission: retail:post_transaction
+  - id: retail_transaction_void
+    name: 作废 POS 交易
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_transaction.void"
+    description: "当日作废（新建反向交易 reversal_of_transaction_id；跨日 / 已日结拒绝，走 R5 退货）"
+    action_ref: retail_transaction.void
+    authorization:
+      permission: retail:void_transaction
+
+action_runtime:
+  - action_ref: retail_transaction.submit
+    handler: meta.services.retail_actions:submit_transaction_handler
+    description: "提交交易：V1–V12 校验 + 头 / 行 / 支付 / 折扣落库"
+    permission: retail:submit_transaction
+    governance: audit
+    idempotent: false
+  - action_ref: retail_transaction.post
+    handler: meta.services.retail_actions:post_transaction_handler
+    description: "库存过账 / 重试（幂等，失败不回滚交易）"
+    permission: retail:post_transaction
+    governance: audit
+    idempotent: true
+  - action_ref: retail_transaction.void
+    handler: meta.services.retail_actions:void_transaction_handler
+    description: "当日作废（反向交易 + 库存冲正，原单只改状态）"
+    permission: retail:void_transaction
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_txn_submit
+    actions: [crud_create]
+  - name: retail_txn_void
+    actions: [crud_update]
+
+seeds:
+  permissions:
+    - retail:submit_transaction
+    - retail:post_transaction
+    - retail:void_transaction

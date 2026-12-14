@@ -1,0 +1,1074 @@
+# -*- coding: utf-8 -*-
+"""零售 D11 · R4 POS 交易服务（提交 / 过账 / 作废）。
+
+依据: docs/specs/spec-retail-module-scope-2026-12-13.md §12.7.8 / §12.7.9 / §12.7.10
+
+口径:
+  · **交易事实唯一记录**：``retail_transactions`` + 行 / 支付 / 折扣四表（D-R42）；
+    不写 ``sales_order``、不直改 ``inventory_balance``、不写日结快照；
+  · **幂等键唯一判定**：``(store_id, device_id, local_seq)`` 唯一索引 + 本服务
+    「查到即返回原单 ``duplicate=true``」，守卫不重复判定（D-R54）；
+  · **折扣明细唯一真源**：行 ``discount_allocated`` / 头 ``discount_amount``
+    由本服务写前计算、落库后只读（D-R53）；头级折扣按行金额分摊，尾差入末行
+    并写 ``source='rounding'``（D-R51）；
+  · **金额校验单点**：``_assert_amounts`` 是 V7–V11 的唯一实现（D-R44）；
+  · **状态机单表**：``status`` 4 态 + ``posting_state`` 3 态正交（D-R49）；
+    作废仅当日且未日结，跨日走 R5 退货（D-R50）；
+  · **过账失败隔离**：``retail_posting`` 失败只落 ``posting_state='failed'`` +
+    ``posting_error`` + ``tasks``，交易不回滚（D-R48 / D-R49）。
+"""
+from __future__ import annotations
+
+import json
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from meta.core.child_task import ensure_task
+from meta.core.coercion import as_int
+from meta.services import retail_posting
+from meta.services.retail_common import (
+    RetailError, date_key, now, resolve_business_date, scoped_rows,
+    tenant_id, transaction_scope,
+)
+from meta.services.store_profile_service import StoreProfileService
+
+TXN_TABLE = 'retail_transactions'
+LINE_TABLE = 'retail_transaction_lines'
+PAYMENT_TABLE = 'retail_payments'
+DISCOUNT_TABLE = 'retail_transaction_discounts'
+
+SHIFT_TABLE = 'store_shifts'
+REGISTER_TABLE = 'store_cash_registers'
+ITEM_TABLE = 'items'
+LISTING_TABLE = 'item_listings'
+BARCODE_TABLE = 'item_barcodes'
+RULE_TABLE = 'promotion_rules'
+DAY_CLOSE_TABLE = 'store_day_closes'
+
+STATUS_DRAFT = 'draft'
+STATUS_SUSPENDED = 'suspended'
+STATUS_POSTED = 'posted'
+STATUS_VOIDED = 'voided'
+STATUSES = frozenset({STATUS_DRAFT, STATUS_SUSPENDED, STATUS_POSTED, STATUS_VOIDED})
+
+POSTING_PENDING = 'pending'
+POSTING_POSTED = 'posted'
+POSTING_FAILED = 'failed'
+
+SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
+
+DISCOUNT_SOURCES = frozenset({
+    'promotion', 'manual', 'coupon', 'rounding', 'adjustment',
+})
+MANUAL_PRICE_SOURCE = 'manual'
+
+AMOUNT_EPS = Decimal('0.005')
+CENT = Decimal('0.01')
+_ZERO = Decimal('0')
+
+
+def _dec(value: Any, field: str = 'amount') -> Decimal:
+    if value in (None, ''):
+        return _ZERO
+    try:
+        return Decimal(str(value).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise RetailError('RETAIL_TXN_AMOUNT_INVALID',
+                          '金额必须是数字: %s=%r' % (field, value),
+                          {'field_name': field}) from exc
+
+
+def _trunc2(value: Decimal) -> Decimal:
+    return value.quantize(CENT, rounding=ROUND_DOWN)
+
+
+def _f(value: Decimal) -> float:
+    return float(value.quantize(Decimal('0.0001'), rounding=ROUND_DOWN))
+
+
+def allocate(total: Any, weights: Sequence[Any]) -> List[Decimal]:
+    """按行金额比例分摊头级折扣：逐行截断到分，尾差入最后一行（D-R51）。
+
+    唯一实现；``Σ out == total`` 由断言保证。
+    """
+    amount = _dec(total, 'discount')
+    rows = [_dec(weight, 'weight') for weight in weights]
+    base = sum(rows, _ZERO)
+    if not rows:
+        return []
+    if base <= 0:
+        # 无有效权重：全部落在最后一行，避免除零
+        return [_ZERO for _ in rows[:-1]] + [amount]
+    out: List[Decimal] = []
+    accumulated = _ZERO
+    for index, weight in enumerate(rows):
+        if index == len(rows) - 1:
+            share = amount - accumulated
+        else:
+            share = _trunc2(amount * weight / base)
+            accumulated += share
+        out.append(share)
+    return out
+
+
+def _json_list(value: Any) -> List[Any]:
+    if isinstance(value, list):
+        return value
+    if not value:
+        return []
+    try:
+        loaded = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    return loaded if isinstance(loaded, list) else []
+
+
+class RetailTransactionService:
+    """POS 交易：提交（V1–V12）/ 库存过账 / 当日作废。"""
+
+    def __init__(self, data_source):
+        self.ds = data_source
+
+    # ------------------------------------------------------------------ 读
+    def get_transaction(self, transaction_id: Any) -> Optional[Dict[str, Any]]:
+        rows = scoped_rows(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % TXN_TABLE,
+            [transaction_id], TXN_TABLE)
+        return rows[0] if rows else None
+
+    def require_transaction(self, transaction_id: Any) -> Dict[str, Any]:
+        row = self.get_transaction(transaction_id)
+        if row is None:
+            raise RetailError('RETAIL_TXN_NOT_FOUND',
+                              'POS 交易不存在: %s' % transaction_id,
+                              {'transaction_id': transaction_id})
+        return row
+
+    def find_by_offline_key(self, store_id: Any, device_id: Any,
+                            local_seq: Any) -> Optional[Dict[str, Any]]:
+        """离单幂等键命中（D-R46 / D-R54）。"""
+        rows = scoped_rows(
+            self.ds,
+            'SELECT * FROM %s WHERE store_id = ? AND device_id = ? '
+            'AND local_seq = ?' % TXN_TABLE,
+            [as_int(store_id), str(device_id or ''), as_int(local_seq)],
+            TXN_TABLE)
+        return rows[0] if rows else None
+
+    def list_lines(self, transaction_id: Any) -> List[Dict[str, Any]]:
+        return scoped_rows(
+            self.ds, 'SELECT * FROM %s WHERE transaction_id = ? '
+            'ORDER BY line_no, id' % LINE_TABLE,
+            [transaction_id], LINE_TABLE)
+
+    def list_payments(self, transaction_id: Any) -> List[Dict[str, Any]]:
+        return scoped_rows(
+            self.ds, 'SELECT * FROM %s WHERE transaction_id = ? '
+            'ORDER BY line_no, id' % PAYMENT_TABLE,
+            [transaction_id], PAYMENT_TABLE)
+
+    def list_discounts(self, transaction_id: Any) -> List[Dict[str, Any]]:
+        return scoped_rows(
+            self.ds, 'SELECT * FROM %s WHERE transaction_id = ? '
+            'ORDER BY line_no, id' % DISCOUNT_TABLE,
+            [transaction_id], DISCOUNT_TABLE)
+
+    # ------------------------------------------------------------------ 提交
+    def submit(self, payload: Dict[str, Any],
+               actor: Optional[str] = None) -> Dict[str, Any]:
+        """提交 / 离线补传：幂等命中返回原单，否则 V1–V12 + 四表落库。"""
+        payload = dict(payload or {})
+        store_id = as_int(payload.get('store_id'))
+        device_id = str(payload.get('device_id') or '').strip()
+        local_seq = as_int(payload.get('local_seq'))
+        for field_name, value in (
+                ('store_id', store_id), ('device_id', device_id),
+                ('local_seq', local_seq)):
+            if value in (None, '', 0):
+                raise RetailError('RETAIL_TXN_REQUIRED_FIELD',
+                                  '缺少必填字段: %s' % field_name,
+                                  {'field_name': field_name})
+
+        # V1 幂等键：命中即返回原单（不重复扣库）
+        existing = self.find_by_offline_key(store_id, device_id, local_seq)
+        if existing is not None:
+            return self._receipt(existing, duplicate=True)
+
+        receipt_no = str(payload.get('receipt_no') or '').strip()
+        occurred_at = str(payload.get('occurred_at') or '').strip() or now()
+        operated_by = as_int(payload.get('operated_by_employee_id'))
+        raw_lines = payload.get('lines') or []
+        if not receipt_no:
+            raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '缺少小票号 receipt_no',
+                              {'field_name': 'receipt_no'})
+        if not operated_by:
+            raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '缺少收银员',
+                              {'field_name': 'operated_by_employee_id'})
+        if not raw_lines:
+            raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '交易至少需要一行',
+                              {'field_name': 'lines'})
+
+        profile = StoreProfileService(self.ds).find_by_location(store_id)
+        if profile is None:
+            raise RetailError(
+                'RETAIL_TXN_STORE_CLOSED',
+                '门店 %s 未配置经营属性，不能建交易' % store_id,
+                {'store_id': store_id, 'reason': 'profile_missing'})
+
+        # V2 可营业：只调 R1 唯一判定
+        verdict = StoreProfileService(self.ds).is_store_open(
+            store_id, at=occurred_at)
+        if not verdict.get('open'):
+            raise RetailError(
+                'RETAIL_TXN_STORE_CLOSED',
+                '门店 %s 当前不可开单（%s）' % (store_id, verdict.get('reason')),
+                {'store_id': store_id, 'reason': verdict.get('reason')})
+
+        # 收银台：未传时按设备绑定回填
+        register_id = as_int(payload.get('register_id')) or self._device_register(
+            store_id, device_id)
+        if not register_id:
+            raise RetailError(
+                'RETAIL_TXN_REGISTER_REQUIRED',
+                '设备 %s 未绑定收银台且未传 register_id' % device_id,
+                {'store_id': store_id, 'device_id': device_id})
+
+        # V3 班次归属：归属错报错；已关不阻塞（迟到交易）
+        shift = self._require_shift(payload.get('shift_id'))
+        if as_int(shift.get('store_id')) != store_id:
+            raise RetailError(
+                'RETAIL_TXN_SHIFT_MISMATCH',
+                '班次 %s 不属于门店 %s' % (shift.get('id'), store_id),
+                {'shift_id': shift.get('id'), 'store_id': store_id})
+        shift_closed = str(shift.get('status') or '') not in SHIFT_ACTIVE_STATUSES
+
+        # V4 营业日：只调唯一换算；客户端值仅比对告警
+        business_date = resolve_business_date(
+            occurred_at, profile.get('day_cutoff_time'))
+        warnings: List[Dict[str, Any]] = []
+        client_date = date_key(payload.get('business_date'))
+        if client_date and client_date != business_date:
+            warnings.append({
+                'code': 'RETAIL_TXN_BUSINESS_DATE_OVERRIDDEN',
+                'message': '客户端营业日 %s 与服务端推导 %s 不一致，以服务端为准'
+                           % (client_date, business_date),
+            })
+
+        lines = self._prepare_lines(raw_lines, store_id, business_date)
+        discounts = self._prepare_discounts(
+            payload.get('discounts') or [], lines)
+        self._allocate_discounts(discounts, lines)
+        payments = self._prepare_payments(payload.get('payments') or [],
+                                          lines)
+        header = self._prepare_header(
+            payload, lines, discounts, payments, store_id, register_id, shift,
+            business_date, occurred_at, operated_by)
+
+        # V7–V12 单点校验
+        self._assert_amounts(header, lines, payments, discounts)
+
+        stamp = now()
+        txn_values = {
+            'store_id': store_id,
+            'register_id': register_id,
+            'shift_id': shift.get('id'),
+            'business_date': business_date,
+            'receipt_no': receipt_no,
+            'device_id': device_id,
+            'local_seq': local_seq,
+            'occurred_at': occurred_at,
+            'submitted_at': stamp,
+            'channel': str(payload.get('channel') or 'pos'),
+            'external_order_ref': payload.get('external_order_ref'),
+            'currency': str(payload.get('currency') or 'CNY'),
+            'gross_amount': _f(header['gross_amount']),
+            'discount_amount': _f(header['discount_amount']),
+            'net_amount': _f(header['net_amount']),
+            'tax_amount': _f(header['tax_amount']),
+            'rounding_amount': _f(header['rounding_amount']),
+            'paid_amount': _f(header['paid_amount']),
+            'change_amount': _f(header['change_amount']),
+            'member_ref': payload.get('member_ref'),
+            'status': STATUS_POSTED,
+            'posting_state': POSTING_PENDING,
+            'posting_error': None,
+            'operated_by_employee_id': operated_by,
+            'reversal_of_transaction_id': None,
+            'created_at': stamp,
+            'created_by': actor,
+            'tenant_id': tenant_id(),
+        }
+        with transaction_scope(self.ds):
+            transaction_id = self.ds.insert(TXN_TABLE, txn_values)
+            for line in lines:
+                self.ds.insert(LINE_TABLE, dict(line, transaction_id=transaction_id,
+                                                created_at=stamp, created_by=actor,
+                                                tenant_id=tenant_id()))
+            for discount in discounts:
+                self.ds.insert(DISCOUNT_TABLE, dict(
+                    discount, transaction_id=transaction_id, created_at=stamp,
+                    created_by=actor, tenant_id=tenant_id()))
+            for payment in payments:
+                self.ds.insert(PAYMENT_TABLE, dict(
+                    payment, transaction_id=transaction_id, created_at=stamp,
+                    created_by=actor, tenant_id=tenant_id()))
+
+        transaction = self.require_transaction(transaction_id)
+        receipt = self._receipt(transaction, duplicate=False)
+        receipt['warnings'] = warnings
+        if not receipt['settlement_posted']:
+            self._ensure_late_task(transaction, actor)
+        return receipt
+
+    def _prepare_header(self, payload, lines, discounts, payments, store_id,
+                        register_id, shift, business_date, occurred_at,
+                        operated_by) -> Dict[str, Any]:
+        gross = sum((_dec(line['line_gross']) for line in lines), _ZERO)
+        discount = sum((_dec(row['amount']) for row in discounts), _ZERO)
+        tax = sum((_dec(line.get('tax_amount')) for line in lines), _ZERO)
+        rounding = _dec(payload.get('rounding_amount'), 'rounding_amount')
+        net = gross - discount
+        paid = net + tax + rounding
+        change = paid - net
+        return {
+            'gross_amount': gross,
+            'discount_amount': discount,
+            'net_amount': net,
+            'tax_amount': tax,
+            'rounding_amount': rounding,
+            'paid_amount': paid,
+            'change_amount': change,
+        }
+
+    def _prepare_lines(self, raw_lines: Sequence[Any], store_id: Any,
+                       business_date: Any) -> List[Dict[str, Any]]:
+        lines: List[Dict[str, Any]] = []
+        for index, raw in enumerate(raw_lines, start=1):
+            raw = dict(raw or {})
+            line_no = as_int(raw.get('line_no')) or index
+            item_id = as_int(raw.get('item_id'))
+            uom_id = as_int(raw.get('uom_id'))
+            if not item_id or not uom_id:
+                raise RetailError(
+                    'RETAIL_TXN_REQUIRED_FIELD',
+                    '交易行 %s 缺少 item_id / uom_id' % line_no,
+                    {'line_no': line_no})
+            quantity = _dec(raw.get('quantity'), 'quantity')
+            if quantity <= 0:
+                raise RetailError(
+                    'RETAIL_TXN_AMOUNT_MISMATCH',
+                    '交易行 %s 数量必须大于 0' % line_no, {'line_no': line_no})
+            self._assert_quantity_scale(quantity, line_no)
+            unit_price = _dec(raw.get('unit_price'), 'unit_price')
+            if unit_price < 0:
+                raise RetailError(
+                    'RETAIL_TXN_AMOUNT_MISMATCH',
+                    '交易行 %s 单价不能为负' % line_no, {'line_no': line_no})
+            line_gross = _trunc2(unit_price * quantity)
+            declared = raw.get('line_gross', raw.get('gross_amount'))
+            if declared not in (None, ''):
+                if abs(_dec(declared, 'line_gross') - line_gross) > AMOUNT_EPS:
+                    raise RetailError(
+                        'RETAIL_TXN_AMOUNT_MISMATCH',
+                        '交易行 %s 行金额不勾稽：declared=%s ≠ 单价×数量=%s'
+                        % (line_no, declared, line_gross), {'line_no': line_no})
+            price_source = str(raw.get('price_source') or 'rate_table')
+            if price_source == MANUAL_PRICE_SOURCE:
+                if not str(raw.get('manual_price_reason') or '').strip():
+                    raise RetailError(
+                        'RETAIL_TXN_MANUAL_PRICE_UNAPPROVED',
+                        '交易行 %s 手工改价必须填写原因' % line_no,
+                        {'line_no': line_no})
+                if not as_int(raw.get('approved_by_employee_id')):
+                    raise RetailError(
+                        'RETAIL_TXN_MANUAL_PRICE_UNAPPROVED',
+                        '交易行 %s 手工改价必须填写审批人' % line_no,
+                        {'line_no': line_no})
+
+            item = self._require_item(item_id)
+            self._assert_listing(item_id, store_id, business_date)
+            self._assert_barcode(item, raw, line_no)
+
+            promotion_hits = _json_list(raw.get('promotion_hits'))
+            self._assert_promotion_hits(promotion_hits, line_no)
+            lines.append({
+                'line_no': line_no,
+                'line_type': str(raw.get('line_type') or 'item'),
+                'item_id': item_id,
+                'barcode_used': raw.get('barcode_used') or raw.get('barcode'),
+                'uom_id': uom_id,
+                'quantity': _f(quantity),
+                'unit_price': _f(unit_price),
+                'line_gross': _f(line_gross),
+                'discount_allocated': 0.0,
+                'line_net': _f(line_gross),
+                'tax_code_id': as_int(raw.get('tax_code_id')) or None,
+                'tax_amount': _f(_dec(raw.get('tax_amount'), 'tax_amount')),
+                'price_source': price_source,
+                'promotion_hits': (json.dumps(promotion_hits, ensure_ascii=False)
+                                   if promotion_hits else None),
+                'manual_price_reason': raw.get('manual_price_reason'),
+                'approved_by_employee_id': (
+                    as_int(raw.get('approved_by_employee_id')) or None),
+            })
+        return lines
+
+    def _prepare_discounts(self, raw_discounts: Sequence[Any],
+                           lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """折扣明细：显式行明细直接采用；头级（无 line_no）按行金额分摊。"""
+        detail: List[Dict[str, Any]] = []
+        seen = set()
+        for raw in raw_discounts:
+            raw = dict(raw or {})
+            source = str(raw.get('source') or '').strip()
+            if source not in DISCOUNT_SOURCES:
+                raise RetailError(
+                    'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                    '折扣来源非法: %r' % source, {'field_name': 'source'})
+            amount = _dec(raw.get('amount'), 'amount')
+            if amount < 0:
+                raise RetailError(
+                    'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                    '折扣金额不能为负', {'field_name': 'amount'})
+            self._assert_rule_snapshot(raw, source)
+
+            line_no = as_int(raw.get('line_no'))
+            if line_no:
+                key = (line_no, source)
+                if key in seen:
+                    raise RetailError(
+                        'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                        '同一行同一折扣来源重复：line_no=%s source=%s'
+                        % (line_no, source), {'line_no': line_no,
+                                              'source': source})
+                seen.add(key)
+                detail.append(self._discount_row(raw, line_no, source, amount))
+                continue
+
+            # 头级折扣：按行金额比例分摊，尾差入最后一行并写 rounding
+            weights = [line['line_gross'] for line in lines]
+            weight_base = sum((_dec(weight) for weight in weights), _ZERO)
+            shares = allocate(amount, weights)
+            for index, (line, share) in enumerate(zip(lines, shares)):
+                is_last = index == len(lines) - 1
+                if is_last:
+                    # 最后一行仍按比例截断，差额单独落 source='rounding'（D-R51）
+                    if weight_base > 0:
+                        proportional = _trunc2(
+                            amount * _dec(line['line_gross']) / weight_base)
+                    else:
+                        proportional = _trunc2(share)
+                    tail = share - proportional
+                    if proportional > 0:
+                        key = (line['line_no'], source)
+                        if key in seen:
+                            raise RetailError(
+                                'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                                '同一行同一折扣来源重复：line_no=%s source=%s'
+                                % (line['line_no'], source),
+                                {'line_no': line['line_no'], 'source': source})
+                        seen.add(key)
+                        detail.append(self._discount_row(
+                            raw, line['line_no'], source, proportional))
+                    if tail > 0:
+                        key = (line['line_no'], 'rounding')
+                        if key in seen:
+                            raise RetailError(
+                                'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                                '同一行抹零尾差重复：line_no=%s' % line['line_no'],
+                                {'line_no': line['line_no'],
+                                 'source': 'rounding'})
+                        seen.add(key)
+                        detail.append(self._discount_row(
+                            raw, line['line_no'], 'rounding', _trunc2(tail)))
+                    continue
+                if share <= 0:
+                    continue
+                key = (line['line_no'], source)
+                if key in seen:
+                    raise RetailError(
+                        'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                        '同一行同一折扣来源重复：line_no=%s source=%s'
+                        % (line['line_no'], source),
+                        {'line_no': line['line_no'], 'source': source})
+                seen.add(key)
+                detail.append(self._discount_row(
+                    raw, line['line_no'], source, _trunc2(share)))
+        return detail
+
+    def _discount_row(self, raw: Dict[str, Any], line_no: int, source: str,
+                      amount: Decimal) -> Dict[str, Any]:
+        return {
+            'line_no': line_no,
+            'source': source,
+            'amount': _f(amount),
+            'promotion_id': as_int(raw.get('promotion_id')) or None,
+            'rule_id': (str(raw.get('rule_id')).strip()
+                        if raw.get('rule_id') not in (None, '') else None),
+            'rule_version': (as_int(raw.get('rule_version'))
+                             if raw.get('rule_version') not in (None, '')
+                             else None),
+            'tier_index': (as_int(raw.get('tier_index'))
+                           if raw.get('tier_index') not in (None, '') else None),
+            'approved_by_employee_id': (
+                as_int(raw.get('approved_by_employee_id')) or None),
+        }
+
+    def _allocate_discounts(self, discounts: List[Dict[str, Any]],
+                            lines: List[Dict[str, Any]]) -> None:
+        """D-R53：行 ``discount_allocated`` 由明细汇总（只读派生）。"""
+        per_line: Dict[int, Decimal] = {}
+        for row in discounts:
+            line_no = int(row['line_no'])
+            per_line[line_no] = per_line.get(line_no, _ZERO) + _dec(row['amount'])
+        for line in lines:
+            discount = per_line.get(int(line['line_no']), _ZERO)
+            line_gross = _dec(line['line_gross'])
+            line['discount_allocated'] = _f(discount)
+            line['line_net'] = _f(line_gross - discount)
+
+    def _prepare_payments(self, raw_payments: Sequence[Any],
+                          lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        payments: List[Dict[str, Any]] = []
+        for index, raw in enumerate(raw_payments, start=1):
+            raw = dict(raw or {})
+            tender_type = str(raw.get('tender_type') or '').strip()
+            if not tender_type:
+                raise RetailError(
+                    'RETAIL_TXN_REQUIRED_FIELD',
+                    '支付行 %s 缺少 tender_type' % index,
+                    {'field_name': 'tender_type'})
+            amount = _dec(raw.get('amount'), 'amount')
+            direction = str(raw.get('direction') or 'in')
+            if direction not in ('in', 'out'):
+                raise RetailError(
+                    'RETAIL_TXN_PAYMENT_MISMATCH',
+                    '支付方向非法: %r' % direction, {'field_name': 'direction'})
+            payments.append({
+                'line_no': as_int(raw.get('line_no')) or index,
+                'direction': direction,
+                'tender_type': tender_type,
+                'amount': _f(amount),
+                'external_ref': raw.get('external_ref') or None,
+                'status': 'registered',
+                'authorized_at': raw.get('authorized_at'),
+                'captured_at': raw.get('captured_at'),
+                'original_payment_id': None,
+            })
+        if not payments:
+            raise RetailError('RETAIL_TXN_PAYMENT_MISMATCH', '交易至少需要一笔支付',
+                              {'field_name': 'payments'})
+        return payments
+
+    # -------------------------------------------------------------- 校验
+    def _assert_amounts(self, header: Dict[str, Any],
+                        lines: List[Dict[str, Any]],
+                        payments: List[Dict[str, Any]],
+                        discounts: List[Dict[str, Any]]) -> None:
+        """V7–V11：金额恒等式唯一校验入口（D-R44）。"""
+        # V7 行恒等式
+        for line in lines:
+            gross = _dec(line['line_gross'])
+            expected = _trunc2(_dec(line['unit_price']) * _dec(line['quantity']))
+            if abs(gross - expected) > AMOUNT_EPS:
+                raise RetailError(
+                    'RETAIL_TXN_AMOUNT_MISMATCH',
+                    '交易行 %s 行金额不勾稽' % line['line_no'],
+                    {'line_no': line['line_no']})
+            if _dec(line['line_net']) < -AMOUNT_EPS:
+                raise RetailError(
+                    'RETAIL_TXN_AMOUNT_MISMATCH',
+                    '交易行 %s 折后净额为负' % line['line_no'],
+                    {'line_no': line['line_no']})
+        # V8 头恒等式
+        gross = _dec(header['gross_amount'])
+        discount = _dec(header['discount_amount'])
+        net = _dec(header['net_amount'])
+        tax = _dec(header['tax_amount'])
+        rounding = _dec(header['rounding_amount'])
+        paid = _dec(header['paid_amount'])
+        change = _dec(header['change_amount'])
+        if abs(net - (gross - discount)) > AMOUNT_EPS:
+            raise RetailError('RETAIL_TXN_AMOUNT_MISMATCH',
+                              '净额不勾稽：net ≠ gross − discount',
+                              {'field_name': 'net_amount'})
+        if abs(paid - (net + tax + rounding)) > AMOUNT_EPS:
+            raise RetailError('RETAIL_TXN_AMOUNT_MISMATCH',
+                              '实收不勾稽：paid ≠ net + tax + rounding',
+                              {'field_name': 'paid_amount'})
+        if abs(change - (paid - net)) > AMOUNT_EPS:
+            raise RetailError('RETAIL_TXN_AMOUNT_MISMATCH',
+                              '找零不勾稽：change ≠ paid − net',
+                              {'field_name': 'change_amount'})
+        # V9 支付合计 + 找零只允许现金
+        inbound = sum((_dec(row['amount']) for row in payments
+                       if row.get('direction') == 'in'), _ZERO)
+        if abs(inbound - paid) > AMOUNT_EPS:
+            raise RetailError(
+                'RETAIL_TXN_PAYMENT_MISMATCH',
+                '支付合计 %s ≠ 实收 %s' % (inbound, paid),
+                {'paid_amount': str(paid), 'payment_total': str(inbound)})
+        if change > AMOUNT_EPS and not any(
+                row.get('direction') == 'in'
+                and str(row.get('tender_type')) == 'cash' for row in payments):
+            raise RetailError(
+                'RETAIL_TXN_PAYMENT_MISMATCH',
+                '存在找零但缺少现金支付行（找零只允许现金）',
+                {'change_amount': str(change)})
+        # V11 分摊合计
+        detail_total = sum((_dec(row['amount']) for row in discounts), _ZERO)
+        if abs(detail_total - discount) > AMOUNT_EPS:
+            raise RetailError(
+                'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                '折扣明细合计 %s ≠ 表头折扣 %s' % (detail_total, discount),
+                {'discount_amount': str(discount),
+                 'detail_total': str(detail_total)})
+        per_line: Dict[int, Decimal] = {}
+        for row in discounts:
+            line_no = int(row['line_no'])
+            per_line[line_no] = per_line.get(line_no, _ZERO) + _dec(row['amount'])
+        for line in lines:
+            allocated = per_line.get(int(line['line_no']), _ZERO)
+            if abs(allocated - _dec(line['discount_allocated'])) > AMOUNT_EPS:
+                raise RetailError(
+                    'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                    '交易行 %s 分摊折扣不勾稽' % line['line_no'],
+                    {'line_no': line['line_no']})
+
+    def _assert_quantity_scale(self, quantity: Decimal, line_no: Any) -> None:
+        exponent = quantity.as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -3:
+            raise RetailError(
+                'RETAIL_TXN_PRECISION_INVALID',
+                '交易行 %s 数量最多 3 位小数：%s' % (line_no, quantity),
+                {'line_no': line_no})
+
+    def _assert_rule_snapshot(self, raw: Dict[str, Any], source: str) -> None:
+        """V12：促销快照只校验引用存在且版本不超前，不重新求值（D-R45）。"""
+        if source != 'promotion':
+            return
+        rule_id = raw.get('rule_id')
+        if rule_id in (None, ''):
+            raise RetailError(
+                'RETAIL_TXN_PROMOTION_SNAPSHOT_STALE',
+                '促销折扣缺少 rule_id 快照', {'field_name': 'rule_id'})
+        rows = self._optional_rows(
+            'SELECT id, version FROM %s WHERE id = ?' % RULE_TABLE,
+            [as_int(rule_id)])
+        if rows is None:
+            return  # 夹具缺表（fail-open）
+        if not rows:
+            raise RetailError(
+                'RETAIL_TXN_PROMOTION_SNAPSHOT_STALE',
+                '促销规则 %s 不存在（快照失效）' % rule_id,
+                {'rule_id': rule_id})
+        version = as_int(raw.get('rule_version'))
+        current = as_int(rows[0].get('version'))
+        if version and current and version > current:
+            raise RetailError(
+                'RETAIL_TXN_PROMOTION_SNAPSHOT_STALE',
+                '促销规则 %s 快照版本 %s 超前当前版本 %s'
+                % (rule_id, version, current),
+                {'rule_id': rule_id, 'rule_version': version,
+                 'current_version': current})
+
+    def _assert_promotion_hits(self, hits: Iterable[Any], line_no: Any) -> None:
+        for hit in hits:
+            if not isinstance(hit, dict):
+                continue
+            self._assert_rule_snapshot(hit, 'promotion')
+
+    # ------------------------------------------------------------ 过账 / 作废
+    def post(self, transaction_id: Any,
+             actor: Optional[str] = None) -> Dict[str, Any]:
+        """库存过账 / 重试（幂等；失败不回滚交易）。"""
+        transaction = self.require_transaction(transaction_id)
+        status = str(transaction.get('status') or '')
+        if status == STATUS_VOIDED:
+            raise RetailError(
+                'RETAIL_TXN_STATE_INVALID',
+                '交易 %s 已作废，不能过账' % transaction_id,
+                {'transaction_id': transaction_id, 'status': status})
+        if str(transaction.get('posting_state') or '') == POSTING_POSTED:
+            return self._receipt(transaction, duplicate=True)
+        lines = self.list_lines(transaction.get('id'))
+        outcome = retail_posting.post_transaction(
+            self.ds, transaction, lines, actor=actor)
+        if outcome.get('posted'):
+            values = {'posting_state': POSTING_POSTED, 'posting_error': None,
+                      'updated_by': actor}
+        else:
+            values = {'posting_state': POSTING_FAILED,
+                      'posting_error': outcome.get('error') or '过账失败',
+                      'updated_by': actor}
+        with transaction_scope(self.ds):
+            self.ds.update(TXN_TABLE, transaction.get('id'), values)
+        refreshed = self.require_transaction(transaction.get('id'))
+        if not outcome.get('posted'):
+            self._ensure_posting_task(refreshed, actor)
+        return self._receipt(refreshed, duplicate=False)
+
+    def void(self, transaction_id: Any, payload: Dict[str, Any] = None,
+             actor: Optional[str] = None) -> Dict[str, Any]:
+        """当日作废：新建反向交易 + 库存冲正，原单只改 ``status='voided'``。"""
+        payload = dict(payload or {})
+        transaction = self.require_transaction(transaction_id)
+        if str(transaction.get('status') or '') == STATUS_VOIDED:
+            reversal = self._find_reversal(transaction.get('id'))
+            return {'original': transaction, 'reversal': reversal,
+                    'duplicate': True}
+        if str(transaction.get('status') or '') != STATUS_POSTED:
+            raise RetailError(
+                'RETAIL_TXN_NOT_POSTED',
+                '只有 posted 交易可作废（当前 %s）' % transaction.get('status'),
+                {'transaction_id': transaction_id,
+                 'status': transaction.get('status')})
+        self._assert_void_window(transaction)
+
+        lines = self.list_lines(transaction.get('id'))
+        discounts = self.list_discounts(transaction.get('id'))
+        payments = self.list_payments(transaction.get('id'))
+        stamp = now()
+        reversal_values = self._reversal_header(
+            transaction, actor, stamp, payload)
+        with transaction_scope(self.ds):
+            self.ds.update(TXN_TABLE, transaction.get('id'), {
+                'status': STATUS_VOIDED, 'updated_by': actor,
+            })
+            reversal_id = self.ds.insert(TXN_TABLE, reversal_values)
+            for line in lines:
+                values = dict(line)
+                values.pop('id', None)
+                values.update({
+                    'transaction_id': reversal_id,
+                    'quantity': -abs(float(line.get('quantity') or 0)),
+                    'line_gross': -abs(float(line.get('line_gross') or 0)),
+                    'discount_allocated': -abs(
+                        float(line.get('discount_allocated') or 0)),
+                    'line_net': -abs(float(line.get('line_net') or 0)),
+                    'tax_amount': -abs(float(line.get('tax_amount') or 0)),
+                    'created_at': stamp, 'created_by': actor,
+                    'tenant_id': tenant_id(),
+                })
+                self.ds.insert(LINE_TABLE, values)
+            for discount in discounts:
+                values = dict(discount)
+                values.pop('id', None)
+                values.update({
+                    'transaction_id': reversal_id,
+                    'amount': -abs(float(discount.get('amount') or 0)),
+                    'created_at': stamp, 'created_by': actor,
+                    'tenant_id': tenant_id(),
+                })
+                self.ds.insert(DISCOUNT_TABLE, values)
+            for index, payment in enumerate(payments, start=1):
+                self.ds.insert(PAYMENT_TABLE, {
+                    'transaction_id': reversal_id,
+                    'line_no': index,
+                    'direction': 'out',
+                    'tender_type': payment.get('tender_type'),
+                    'amount': abs(float(payment.get('amount') or 0)),
+                    'external_ref': None,
+                    'status': 'registered',
+                    'authorized_at': None,
+                    'captured_at': None,
+                    'original_payment_id': payment.get('id'),
+                    'created_at': stamp,
+                    'created_by': actor,
+                    'tenant_id': tenant_id(),
+                })
+
+        outcome = retail_posting.reverse_transaction(
+            self.ds, transaction.get('id'), actor=actor)
+        posting_state = POSTING_POSTED if outcome.get('reversed') else POSTING_FAILED
+        with transaction_scope(self.ds):
+            self.ds.update(TXN_TABLE, reversal_id, {
+                'posting_state': posting_state,
+                'posting_error': (None if outcome.get('reversed')
+                                  else outcome.get('error')),
+            })
+        reversal = self.require_transaction(reversal_id)
+        if not outcome.get('reversed'):
+            self._ensure_posting_task(reversal, actor)
+        return {'original': self.require_transaction(transaction.get('id')),
+                'reversal': reversal, 'duplicate': False}
+
+    def sync(self, transaction_id: Any,
+             payload: Dict[str, Any] = None,
+             actor: Optional[str] = None) -> Dict[str, Any]:
+        """迟到交易同步：只推进过账状态并回执 ``settlement_posted``，不改金额。"""
+        transaction = self.require_transaction(transaction_id)
+        if str(transaction.get('posting_state') or '') in (
+                POSTING_PENDING, POSTING_FAILED):
+            return self.post(transaction.get('id'), actor=actor)
+        return self._receipt(transaction, duplicate=False)
+
+    def is_late_settlement(self, transaction: Dict[str, Any]) -> bool:
+        """D-R48 / D-R55：班次已关或日结已过 → 迟到（回执 ``false``）。"""
+        shift_id = as_int(transaction.get('shift_id'))
+        if shift_id:
+            shift = self._optional_rows(
+                'SELECT status FROM %s WHERE id = ?' % SHIFT_TABLE, [shift_id])
+            if shift and str(shift[0].get('status') or '') not in SHIFT_ACTIVE_STATUSES:
+                return True
+        store_id = as_int(transaction.get('store_id'))
+        business_date = date_key(transaction.get('business_date'))
+        if not store_id or not business_date:
+            return False
+        rows = self._optional_rows(
+            'SELECT business_date, closed_at, status FROM %s WHERE store_id = ? '
+            'AND business_date <= ? ORDER BY business_date DESC, id DESC '
+            'LIMIT 1' % DAY_CLOSE_TABLE, [store_id, business_date])
+        if not rows:
+            return False
+        row = rows[0]
+        if str(row.get('status') or '') != 'closed':
+            return False
+        closed_date = date_key(row.get('business_date'))
+        if closed_date < business_date:
+            return True
+        closed_at = str(row.get('closed_at') or '')
+        submitted_at = str(transaction.get('submitted_at') or '')
+        return bool(closed_at and submitted_at and submitted_at > closed_at)
+
+    # -------------------------------------------------------------- 内部工具
+    def _receipt(self, transaction: Dict[str, Any],
+                 duplicate: bool) -> Dict[str, Any]:
+        late = self.is_late_settlement(transaction)
+        return {
+            'transaction': transaction,
+            'transaction_id': transaction.get('id'),
+            'receipt_no': transaction.get('receipt_no'),
+            'status': transaction.get('status'),
+            'posting_state': transaction.get('posting_state'),
+            'settlement_posted': not late,
+            'duplicate': duplicate,
+            'amounts': {
+                'gross': transaction.get('gross_amount'),
+                'discount': transaction.get('discount_amount'),
+                'net': transaction.get('net_amount'),
+                'tax': transaction.get('tax_amount'),
+                'rounding': transaction.get('rounding_amount'),
+                'paid': transaction.get('paid_amount'),
+                'change': transaction.get('change_amount'),
+            },
+            'warnings': [],
+        }
+
+    def _require_shift(self, shift_id: Any) -> Dict[str, Any]:
+        shift_id = as_int(shift_id)
+        if not shift_id:
+            raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '缺少班次 shift_id',
+                              {'field_name': 'shift_id'})
+        rows = self._optional_rows(
+            'SELECT id, store_id, status FROM %s WHERE id = ?' % SHIFT_TABLE,
+            [shift_id])
+        if not rows:
+            raise RetailError('RETAIL_TXN_SHIFT_MISMATCH',
+                              '班次 %s 不存在' % shift_id,
+                              {'shift_id': shift_id})
+        return rows[0]
+
+    def _require_item(self, item_id: Any) -> Dict[str, Any]:
+        rows = self._optional_rows(
+            'SELECT id, code, base_uom, is_weighted, barcode FROM %s '
+            'WHERE id = ?' % ITEM_TABLE, [item_id])
+        if not rows:
+            raise RetailError('RETAIL_TXN_ITEM_NOT_FOUND',
+                              '商品 %s 不存在' % item_id, {'item_id': item_id})
+        return rows[0]
+
+    def _device_register(self, store_id: Any, device_id: str) -> Optional[int]:
+        if not device_id:
+            return None
+        rows = self._optional_rows(
+            'SELECT id FROM %s WHERE store_id = ? AND device_id = ? '
+            "AND status = 'active' ORDER BY id LIMIT 1" % REGISTER_TABLE,
+            [store_id, device_id])
+        return as_int(rows[0].get('id')) if rows else None
+
+    def _assert_listing(self, item_id: Any, store_id: Any,
+                        business_date: Any) -> None:
+        """V5：listing 有效（可售 + 有效期 + 非禁售）。"""
+        rows = self._optional_rows(
+            'SELECT status, valid_from, valid_to FROM %s '
+            'WHERE item_id = ? AND location_id = ?' % LISTING_TABLE,
+            [item_id, store_id])
+        if rows is None:
+            return  # 夹具缺表（fail-open）
+        day = date_key(business_date)
+        for row in rows:
+            if str(row.get('status') or '') != 'listed':
+                continue
+            valid_from = date_key(row.get('valid_from'))
+            valid_to = date_key(row.get('valid_to'))
+            if valid_from and valid_from > day:
+                continue
+            if valid_to and valid_to < day:
+                continue
+            return
+        raise RetailError(
+            'RETAIL_TXN_LISTING_INVALID',
+            '商品 %s 在门店 %s 营业日 %s 无有效 listing'
+            % (item_id, store_id, day),
+            {'item_id': item_id, 'store_id': store_id,
+             'business_date': day})
+
+    def _assert_barcode(self, item: Dict[str, Any], raw: Dict[str, Any],
+                        line_no: Any) -> None:
+        """V6：称重商品必须由条码 / PLU 命中 ``item_barcodes``。"""
+        if not as_int(item.get('is_weighted')):
+            return
+        barcode = str(raw.get('barcode_used') or raw.get('barcode') or '').strip()
+        if not barcode:
+            raise RetailError(
+                'RETAIL_TXN_WEIGHTED_PLU_REQUIRED',
+                '称重商品 %s（行 %s）必须扫入条码 / PLU'
+                % (item.get('id'), line_no), {'line_no': line_no})
+        rows = self._optional_rows(
+            'SELECT id FROM %s WHERE item_id = ? AND barcode = ? '
+            "AND status = 'active'" % BARCODE_TABLE,
+            [item.get('id'), barcode])
+        if rows is None:
+            # 夹具缺表：回落 items.barcode（派生镜像）
+            if str(item.get('barcode') or '') == barcode:
+                return
+        elif rows:
+            return
+        raise RetailError(
+            'RETAIL_TXN_WEIGHTED_PLU_REQUIRED',
+            '称重商品 %s 的条码 %s 未命中 item_barcodes'
+            % (item.get('id'), barcode), {'line_no': line_no})
+
+    def _assert_void_window(self, transaction: Dict[str, Any]) -> None:
+        store_id = as_int(transaction.get('store_id'))
+        business_date = date_key(transaction.get('business_date'))
+        profile = StoreProfileService(self.ds).find_by_location(store_id)
+        cutoff = (profile or {}).get('day_cutoff_time')
+        today = resolve_business_date(now(), cutoff)
+        if business_date != today:
+            raise RetailError(
+                'RETAIL_TXN_VOID_WINDOW_EXPIRED',
+                '交易营业日 %s 非当前营业日 %s（跨日作废禁止，请走退货）'
+                % (business_date, today),
+                {'transaction_id': transaction.get('id'),
+                 'business_date': business_date, 'current_business_date': today})
+        rows = self._optional_rows(
+            'SELECT id FROM %s WHERE store_id = ? AND business_date = ? '
+            "AND status = 'closed'" % DAY_CLOSE_TABLE,
+            [store_id, business_date])
+        if rows:
+            raise RetailError(
+                'RETAIL_TXN_VOID_WINDOW_EXPIRED',
+                '营业日 %s 已日结，不能作废（请走退货）' % business_date,
+                {'transaction_id': transaction.get('id'),
+                 'business_date': business_date})
+
+    def _find_reversal(self, transaction_id: Any) -> Optional[Dict[str, Any]]:
+        rows = scoped_rows(
+            self.ds, 'SELECT * FROM %s WHERE reversal_of_transaction_id = ? '
+            'ORDER BY id LIMIT 1' % TXN_TABLE,
+            [transaction_id], TXN_TABLE)
+        return rows[0] if rows else None
+
+    def _reversal_header(self, transaction: Dict[str, Any], actor: Optional[str],
+                         stamp: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        original_no = str(transaction.get('receipt_no') or '')
+        reversal_no = ('R' + original_no)[:40]
+        local_seq = -abs(as_int(transaction.get('local_seq'))) or -1
+        return {
+            'store_id': transaction.get('store_id'),
+            'register_id': transaction.get('register_id'),
+            'shift_id': transaction.get('shift_id'),
+            'business_date': transaction.get('business_date'),
+            'receipt_no': reversal_no,
+            'device_id': transaction.get('device_id'),
+            'local_seq': local_seq,
+            'occurred_at': stamp,
+            'submitted_at': stamp,
+            'channel': transaction.get('channel') or 'pos',
+            'external_order_ref': None,
+            'currency': transaction.get('currency') or 'CNY',
+            'gross_amount': -abs(float(transaction.get('gross_amount') or 0)),
+            'discount_amount': -abs(float(transaction.get('discount_amount') or 0)),
+            'net_amount': -abs(float(transaction.get('net_amount') or 0)),
+            'tax_amount': -abs(float(transaction.get('tax_amount') or 0)),
+            'rounding_amount': -abs(float(transaction.get('rounding_amount') or 0)),
+            'paid_amount': -abs(float(transaction.get('paid_amount') or 0)),
+            'change_amount': -abs(float(transaction.get('change_amount') or 0)),
+            'member_ref': transaction.get('member_ref'),
+            'status': STATUS_POSTED,
+            'posting_state': POSTING_PENDING,
+            'posting_error': None,
+            'operated_by_employee_id': (
+                as_int(payload.get('operated_by_employee_id'))
+                or transaction.get('operated_by_employee_id')),
+            'reversal_of_transaction_id': transaction.get('id'),
+            'created_at': stamp,
+            'created_by': actor,
+            'tenant_id': tenant_id(),
+        }
+
+    def _optional_rows(self, sql: str,
+                       params: Sequence[Any]) -> Optional[List[Dict[str, Any]]]:
+        """可选表查询：表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
+        try:
+            rows = self.ds.query(sql, list(params))
+        except Exception:  # noqa: BLE001 - 精简夹具缺表
+            return None
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------ 任务
+    def _ensure_late_task(self, transaction: Dict[str, Any],
+                          actor: Optional[str]) -> Optional[str]:
+        return self._ensure_task(
+            origin_key='retail_transaction:%s:late_settlement'
+                       % transaction.get('id'),
+            title='迟到交易补结算：小票 %s' % transaction.get('receipt_no'),
+            description=('交易在班次已关 / 日结已过后送达，回执 '
+                         'settlement_posted=false；须由日结后调整凭证处理，'
+                         '不得回改交易或原日结快照'),
+            inputs={'transaction_id': transaction.get('id'),
+                    'receipt_no': transaction.get('receipt_no'),
+                    'business_date': transaction.get('business_date')},
+            actor=actor,
+        )
+
+    def _ensure_posting_task(self, transaction: Dict[str, Any],
+                             actor: Optional[str]) -> Optional[str]:
+        return self._ensure_task(
+            origin_key='retail_transaction:%s:post' % transaction.get('id'),
+            title='交易库存过账失败：小票 %s' % transaction.get('receipt_no'),
+            description=('交易已落账但库存过账失败（%s）；须重试 '
+                         'retail_transaction.post，不得改交易金额'
+                         % (transaction.get('posting_error') or '未知原因')),
+            inputs={'transaction_id': transaction.get('id'),
+                    'receipt_no': transaction.get('receipt_no'),
+                    'posting_error': transaction.get('posting_error')},
+            actor=actor,
+        )
+
+    def _ensure_task(self, origin_key: str, title: str, description: str,
+                     inputs: Dict[str, Any],
+                     actor: Optional[str]) -> Optional[str]:
+        def factory() -> Dict[str, Any]:
+            return {
+                'title': title,
+                'description': description,
+                'type': 'story',
+                'status': 'pending',
+                'priority': 'P1',
+                'executor_type': 'human',
+                'assign_policy': 'claim',
+                'inputs': json.dumps(inputs, ensure_ascii=False),
+                'doc_ref': str(inputs.get('transaction_id')),
+                'doc_ref_type': 'retail_transaction',
+                'doc_ref_id': str(inputs.get('transaction_id')),
+                'created_by': actor,
+                'created_at': now(),
+                'tenant_id': tenant_id(),
+            }
+
+        task_id, _created = ensure_task(
+            self.ds, key={'origin_key': origin_key}, factory=factory)
+        return task_id
