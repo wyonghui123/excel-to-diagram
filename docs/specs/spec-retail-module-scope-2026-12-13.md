@@ -1,7 +1,7 @@
 # Retail 模块构建分析（域分解 · 对象清单 · 分期）
 
-> 状态：**草案 v0.18（2026-12-14，R2 已提交 `ccaeec17`；R3 已提交 `4549836b`（v566 五表 / 7 枚举 / 3 权限码 / 门店价种子 + 3 服务 + 3 动作 + 3 守卫 + `GET /retail/prices`）；R3.1 审批入口收口（v567 二权限码 + `submit_approval` / `approve` / `reject`，§12.7.7 修订）；R4 细化至 §12.7.8 / D-R42–D-R49，迁移号顺延为 v568–v570）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
-> 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）。
+> 状态：**草案 v0.20（2026-12-14，R2 已提交 `ccaeec17`；R3 已提交 `4549836b`（v566 五表 / 7 枚举 / 3 权限码 / 门店价种子 + 3 服务 + 3 动作 + 3 守卫 + `GET /retail/prices`）；R3.1 已提交 `f288b8e2`（v567 二权限码 + `submit_approval` / `approve` / `reject`）；R4 细化至 §12.7.8 + §12.7.9 实现契约 + §12.7.10 单一事实源复核 / D-R42–D-R57，迁移号顺延为 v568–v570）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
+> 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）、[research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)（交易上传 / 交易号 / 当日作废 / 折扣分摊尾差 / 支付幂等）。
 
 ## 0. 先更正上一轮的切口错误
 
@@ -836,8 +836,8 @@ python -m meta.tools.validate_ui_view_config
 | R1 | `store_shift_declaration` | `store_shift_declaration.add` | `retail_declaration_add` | `start_amount_once`、`before_first_posted`、`post_blind_requires_note` |
 | R1 | `cash_drawer_session` | `cash_drawer_session.open` / `close` | `retail_drawer_open`、`retail_drawer_close` | `shift_open`、`force_requires_reason`、`closing_count_required`、`variance_threshold` |
 | R2 | `store_receipt_note` | `store_receipt_note.post` | `retail_receipt_note_post` | `listing_required`、`transfer_linked` |
-| R3 | `promotion` / `store_stock_clearance` | `promotion.publish` / `promotion.revoke`；`store_stock_clearance.apply` | `retail_promotion_publish`、`retail_clearance_apply` | 促销：`window_overlap`、`priority_unique`、`scope_min_one`、`approved_only`；日清：`clearance_approved`、`qty_identity`、`tier_required` |
-| R4 | `retail_transaction` | `retail_transaction.submit` / `post` / `void` | `retail_txn_post` | `amount_identity`、`weighing_plu`、`listing_valid`、`shift_belongs`、`idempotent_key` |
+| R3 / R3.1 | `promotion` / `store_stock_clearance` | `promotion.submit_approval` / `promotion.approve` / `promotion.reject` / `promotion.publish` / `promotion.revoke`；`store_stock_clearance.apply` | `retail_promotion_publish`、`retail_clearance_apply` | 审批：`draft_only`、`policy_resolved`（未命中即免审批）、`window_valid`、`scope_min_one`；发布：`approved_only`、`window_overlap`、`priority_unique`；日清：`clearance_approved`、`qty_identity`、`tier_required` |
+| R4 | `retail_transaction` | `retail_transaction.submit` / `post` / `void` | `retail_txn_submit`、`retail_txn_void` | `amount_identity`、`weighing_plu`、`listing_valid`、`shift_belongs`、`payment_sum`、`discount_sum`、`void_window`（当日未日结）；幂等键**不进守卫**（唯一索引权威，D-R54） |
 | R5 | `retail_return` | `retail_return.create` | `retail_return_create` | `returnable_qty`、`cross_store_permission`、`origin_status` |
 | R6 | `store_day_close` | `store_day_close.close` | `retail_day_close` | `all_shifts_closed`、`tender_reconciled`、`variance_approved` |
 
@@ -972,26 +972,30 @@ R2 落地口径（已按此实现）：
 
 > 目标：R4 不建第二套订单、不建第二个库存、不在终端自算金额。4 张表（4 个对象 YAML）**已声明且在 `generated_schema.sql` 中**（字段 / 索引 / 枚举 `value_help` 齐），本轮只补「迁移 + 动作 / 守卫 / 权限 + 服务 + 端点 + 测试」五件事。
 
-**A. SSOT 裁定（新增 D-R42…D-R49）**
+**A. SSOT 裁定（新增 D-R42…D-R52）**
 
 | 编号 | 唯一事实源 | 落点 | 被禁止 |
 |---|---|---|---|
 | D-R42 交易事实 | `retail_transactions`（+ `_lines` / `retail_payments` / `retail_transaction_discounts`）是零售销售事实的唯一记录 | R4 四表；`sales_order` 只在 `channel≠pos` 时作为订单来源引用 `external_order_ref` | 交易回写 `sales_order`；POS 发起履约（X1）；为零售另建订单表 |
 | D-R43 库存过账 | 既有 `inventory_issue`（销售出库）/ `inventory_adjustment`（冲正 / 报损），`source_doc_type='retail_transaction'` + `source_doc_id=transaction_id` | `retail_posting.py`（薄适配）；过账幂等键 = `transaction_id` | 直改 `inventory_balance`；交易行自算余额；两套幂等键 |
 | D-R44 金额恒等式 | 头 3 条：`net = gross − discount`、`paid = net + tax + rounding`、`change = paid − 应收`；行 2 条：`line_net = line_gross − discount_allocated`、`Σ discount_allocated = header.discount_amount` | `retail_transaction_service._assert_amounts`（唯一校验入口，提交前执行）；守卫 `retail_txn_submit` 只复刻**阻塞性事实** | 前端 / 终端算最终金额；DB 触发器；服务与守卫两套阈值 |
-| D-R45 价格与促销快照 | R3 `PriceQuote` → 行 `unit_price` / `price_source` / `promotion_hits` + `retail_transaction_discounts`（`rule_id` / `rule_version` / `tier_index` / `amount`） | R3 `promotion_service.evaluate_line` 的唯一调用方是 R4 提交入口 | 交易侧重新求值或自算折扣；复制规则体；改价行不落 `manual_price_reason` + `approved_by_employee_id` |
+| D-R45 价格与促销快照 | R3 `PriceQuote` → 行 `unit_price` / `price_source` / `promotion_hits` + `retail_transaction_discounts`（`rule_id` / `rule_version` / `tier_index` / `amount`） | `PromotionService.evaluate_line` 只服务「POS 报价端点 `GET /retail/prices` + R4 提交」，R4 落账**只接受快照、不调用求值** | 交易侧重新求值或自算折扣；复制规则体；改价行不落 `manual_price_reason` + `approved_by_employee_id` |
 | D-R46 幂等与离线序号 | 唯一索引 `(store_id, device_id, local_seq)`；命中即返回**已存在原交易**（HTTP 200） | `retail_transaction_service.submit`；序号由终端落盘并随单上传 | 服务端补号 / 重排；重复提交新建单；用 `receipt_no` 当唯一幂等键 |
 | D-R47 支付只登记 | `retail_payments`（`Σ direction='in' = paid_amount`）；不接网关、不做清结算（D-R6） | R4 只写 `direction='in'`；`out`（退款）由 R5 产生，字段已预留 | 接支付网关；支付行改金额；用支付行反推交易金额 |
 | D-R48 迟到交易 | D-R20 口径落地：班次已关 / 日结已过仍 **200** + 回执 `settlement_posted=false`，生成日结后调整凭证 + `tasks` | 提交入口返回标记；`retail_posting.py` 不阻塞；R6 消费该标记 | 回改交易或日结快照；以 4xx 拒单；把晚到交易塞回原日结 |
 | D-R49 状态机 | `status`（`draft/suspended/posted/voided`）单表 `_transition`；`posting_state`（`pending/posted/failed`）**正交**、只由过账适配写 | 服务层 + 守卫；`posted` 后除 `voided` 外全字段只读（声明式 `state_field_immutability` + 服务层复刻） | 双状态机；`posted` 后改金额 / 行 / 支付；用 `posting_state` 表达业务状态 |
+| D-R50 作废边界 | 「作废 = 当日纠错，跨日只能退货」：`void` 仅当 `status='posted'` ∧ 该营业日未日结（无 `store_day_close` 或未关） | `retail_txn_void` 守卫 + 服务层复刻；跨日 → R5 `retail_return`（凭原单行，可退数量 ≤ 原行 − 已退） | 跨日 / 已日结作废；用 `void` 表达退货；改原单行数量（Oracle Post Void 仅当日，见研究报告 §3） |
+| D-R51 尾差与支付幂等键 | 行分摊 `Truncate(比例 × 头折扣, 2)`，**尾差入最后一行**写 `source='rounding'`，保证 `Σ discount_allocated = header.discount_amount`；支付行复用既有 `retail_payments.external_ref`，在 `(tender_type, external_ref)` 上唯一（`external_ref` 为空不约束） | `_assert_amounts` + 索引补齐；R4 只登记但键先建 | 按件摊导致 ±1 分（Shopify 口径）；把「头金额」当可调项；用交易号当支付幂等键（D365 另设 `PaymentTransactionReferenceData`） |
+| D-R52 关班在途交易 | 关班前「在途 / 未过账」必须可见：R6 校验存在 `posting_state ∈ {pending, failed}` 或未送达标记的交易 → 阻塞项 + `tasks` | R4 只保证 `posting_state` 与 `sync` 回执可查，不写关班逻辑 | R4 关班前自动重试过账；把在途交易当已结算（Xstore 未审阅离线单不得关店 / D365 关班校验未同步） |
 
 **B. 元数据登记清单（R4 必须齐）**
 
 | 项 | 内容 |
 |---|---|
-| 新表（v568） | 4 张已声明：`retail_transactions`（business_key `store_id+receipt_no`，唯一 `uq_retail_transaction_offline_key(store_id,device_id,local_seq)`）/ `retail_transaction_lines`（`transaction_id+line_no`）/ `retail_payments`（`transaction_id+line_no`）/ `retail_transaction_discounts`（`transaction_id+line_no+source`）；DDL 与 `generated_schema.sql` 逐字一致（迁移脚本照抄，不手写第二份） |
+| 新表（v568） | 4 张已声明：`retail_transactions`（business_key `store_id+receipt_no`，唯一 `uq_retail_transaction_offline_key(store_id,device_id,local_seq)`）/ `retail_transaction_lines`（`transaction_id+line_no`）/ `retail_payments`（`transaction_id+line_no`）/ `retail_transaction_discounts`（`transaction_id+line_no+source`）；DDL 与 `generated_schema.sql` 逐字一致（迁移脚本照抄，不手写第二份）。**缺口**：`retail_transaction_discounts` 的 business_key 无对应唯一索引 → 需补 `uq_retail_transaction_discount_key(transaction_id,line_no,source)` |
 | 枚举（8 个 locked） | `retail_channel`、`retail_transaction_status`、`retail_posting_state`、`retail_line_type`、`retail_price_source`、`retail_payment_direction`、`retail_payment_status`、`retail_discount_type` → v568 seed + YAML `value_help` + DDL CHECK 三处一致（D-R33）；`tender_type` 复用 v561（extensible，不生成 CHECK） |
-| 只读 / 派生 | 头 `gross_amount / discount_amount / net_amount / tax_amount / rounding_amount / paid_amount / change_amount / posting_state / posting_error`，行 `line_gross / discount_allocated / line_net / promotion_hits` 标 `readonly_always`（LINT-1）——**当前 YAML 缺，R4 补齐** |
+| 只读 / 派生 | 头 `submitted_at / gross_amount / discount_amount / net_amount / tax_amount / rounding_amount / paid_amount / change_amount / posting_state / posting_error`，行 `line_gross / discount_allocated / line_net / tax_amount / promotion_hits` 标 `readonly_always`（LINT-1）——**当前 YAML 缺，R4 补齐** |
+| 字段补齐（先改 YAML + 快照，再进 v568） | `retail_payments.external_ref` **已存在**，缺唯一索引：补 `uq_retail_payment_external_ref(tender_type, external_ref)`（`external_ref` 为空不约束，D-R51 支付幂等键，R4 只登记但键先建） |
 | 动作 / 守卫 / 权限 | `retail_transaction.submit`（`retail:submit_transaction`，守卫 `retail_txn_submit`）/ `retail_transaction.post`（`retail:post_transaction`，过账与重试）/ `retail_transaction.void`（`retail:void_transaction`，守卫 `retail_txn_void`）——四张对象 YAML 的 `actions[]` / `action_runtime[]` / `guards[]` / `seeds.permissions` **当前全部缺失**，R4 一次补齐（D-R32 三件套） |
 | 端点 | `POST /api/v1/retail/transactions`（提交 / 离线补传，幂等返回原单）、`POST /api/v1/retail/transactions/{id}/sync`（迟到交易回执与补传状态）、`GET /api/v1/retail/transactions/{id}`（重放 / 对账读回执） |
 | 状态机 | `status` 4 态单表 `_transition`；`posting_state` 3 态正交；`posted` 后除冲正外全字段只读；`status='posted' ∧ posting_state='failed'` 是**合法组合**（交易是事实、库存未落地 → `tasks` 重试） |
@@ -1017,13 +1021,199 @@ R2 落地口径（已按此实现）：
 | ⑥ 审计可追溯 | 动作 `governance: audit` + `operated_by_employee_id` / `manual_price_reason` / `approved_by_employee_id` | `::test_manual_price_requires_reason_and_approver` |
 | ⑦ 迟到交易 200 + `settlement_posted=false` | `submit` 回执 + `retail_posting.py` 不阻塞 + R6 消费 | `::test_late_transaction_after_shift_close` |
 
-**E. 待裁决（R4 开篇确认）**
+**E. 待裁决 → 已裁决（v0.19，依据 [research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md) §0 / §8）**
 
-1. `submit` 与 `post` 是否对终端合并为一次调用：建议**端点合并、内部两段**（交易事实与库存投影解耦，失败只落 `posting_state='failed'`），避免离线终端实现两段提交；
-2. `receipt_no` 生成方：建议终端生成（门店号 + 收银机号 + 序号）并随单上传，平台只校验 `uq_retail_transaction_receipt` 唯一，不做补号；
-3. 未过账作废（`draft|suspended → voided`）是否留行：建议保留原行但 `posting_state='pending'` 不落库存；冲正只对 `status='posted'`；
-4. 折扣分摊尾差：建议服务层按行金额比例分摊、尾差入最后一行并写 `source='rounding'`，保证 `Σ discount_allocated = header.discount_amount` 严格成立；
-5. `channel='marketplace'` 的 `external_order_ref` 是否加唯一约束：建议只建值不加唯一（货源在订单域，零售侧只做引用）。
+| # | 原问题 | 裁决 | 依据 |
+|---|---|---|---|
+| E1 | `submit` 与 `post` 是否对终端合并 | **对外一次提交、内部两段**：交易事实先落 `status='posted'`，库存投影走 `posting_state`；失败只落 `failed` + 待办，不回滚交易 | 报告 §1 / §6；D-R48 |
+| E2 | `receipt_no` 生成方 | **终端生成** `<store_code>-<device_no>-<local_seq 补零>`；平台只校验同店唯一（`uq_retail_transaction_receipt`），不补号、不做跨店连续 | 报告 §2（D365 撞号教训、禁止离线顺序整数） |
+| E3 | 未过账作废是否留行 | **留行**：`status='voided'` 保留头行、`posting_state` 不推进；**跨日或已日结不得作废** → 只能 R5 退货（新 D-R50） | 报告 §3（Xstore Post Void 仅当日） |
+| E4 | 折扣分摊尾差 | **严格相等**：逐行 `Truncate(比例 × 头折扣, 2)`，尾差入最后一行并写 `source='rounding'`；测试断言 `Σ = header.discount_amount` | 报告 §4；D-R51 |
+| E5 | `external_order_ref` 唯一性 | **只建值不加唯一**（货源在订单域）；但 `retail_payments.tender_ref` 在 `(store_id, tender_type, tender_ref)` 上唯一 | 报告 §5；D-R51 |
+
+> 另新增 **D-R52**（关班须看见 `posting_state ∈ {pending, failed}` 的在途交易 → R6 阻塞项 + `tasks`，R4 只落标记）。
+
+#### 12.7.9 R4 实现契约（API / 校验顺序 / 错误码 / 分摊算法）
+
+**A. 端点与 DTO**
+
+| 端点 | 方法 | 语义 |
+|---|---|---|
+| `/api/v1/retail/transactions` | POST | 提交 / 离线补传（幂等）；返回交易回执 |
+| `/api/v1/retail/transactions/{id}/sync` | POST | 迟到交易同步：只更新 `settlement_posted` 与补传状态，不改金额 |
+| `/api/v1/retail/transactions/{id}` | GET | 重放 / 对账读回执（含 `duplicate` 语义的原始单） |
+
+```json
+{
+  "store_id": 12,
+  "register_id": 3,
+  "device_id": "POS-03",
+  "shift_id": 8801,
+  "local_seq": 1287,
+  "receipt_no": "S012-POS03-00001287",
+  "occurred_at": "2026-12-14 19:58:12",
+  "business_date": "2026-12-14",
+  "channel": "pos",
+  "operated_by_employee_id": 771,
+  "rounding_amount": "0.00",
+  "lines": [
+    {"line_no": 1, "item_id": 10021, "uom_id": 3, "barcode": "6901234567890",
+     "quantity": "0.486", "unit_price": "19.90", "price_source": "store_price",
+     "gross_amount": "9.67",
+     "promotion_hits": [{"rule_id": 77, "rule_version": 3, "tier_index": 1, "amount": "1.00"}]}
+  ],
+  "discounts": [{"line_no": 1, "source": "promotion", "rule_id": 77,
+                 "rule_version": 3, "amount": "1.00"}],
+  "payments": [{"line_no": 1, "tender_type": "wechat", "amount": "8.67",
+                "external_ref": "4200002198202612145812"}]
+}
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "transaction_id": 50121,
+    "receipt_no": "S012-POS03-00001287",
+    "status": "posted",
+    "posting_state": "pending",
+    "settlement_posted": true,
+    "duplicate": false,
+    "amounts": {"gross": "9.67", "discount": "1.00", "net": "8.67",
+                "tax": "0.00", "rounding": "0.00", "paid": "8.67", "change": "0.00"}
+  },
+  "message": "交易已落账，库存过账待执行"
+}
+```
+
+| API 字段 | DB 落点 | 口径 |
+|---|---|---|
+| `store_id` / `device_id` / `local_seq` | 同名列 | **幂等键**，唯一索引 `uq_retail_transaction_offline_key` |
+| `register_id` | `register_id` | R1 收银台（与 `device_id` 绑定）；未传时按设备绑定回填，缺绑定 → `RETAIL_TXN_REGISTER_REQUIRED` |
+| `receipt_no` | `retail_transactions.receipt_no` | 终端生成，同店唯一；平台不补号 |
+| `occurred_at` | `occurred_at` | 终端本地成交时刻，**不重算**；`submitted_at` 由服务端写（只读，用于度量离线时长） |
+| `business_date` | `business_date` | 服务端按 `store_profile` 营业日切点推导；客户端值仅审计比对，不一致记 warning 不阻塞 |
+| `unit_price` / `price_source` / `promotion_hits` | `retail_transaction_lines.*` | R3 `PriceQuote` 快照，**不重新求值**（D-R45） |
+| `discounts[]` | `retail_transaction_discounts` | 行级分摊事实；尾差行 `source='rounding'` |
+| `payments[].external_ref` | `retail_payments.external_ref` | 外部参考号（字段已存在），`(tender_type, external_ref)` 唯一（D-R51） |
+| `settlement_posted` | 回执派生（不落列） | 班次已关 / 日结已过 → `false` + 日结后调整 + `tasks`（D-R48） |
+
+**B. 校验顺序（fail-fast，V1 命中即返回，不进入后续校验）**
+
+| # | 规则 | 错误码 |
+|---|---|---|
+| V1 | `(store_id, device_id, local_seq)` 命中既有交易 → 返回原单 `duplicate=true`（HTTP 200） | —（不是错误） |
+| V2 | 门店可营业：**只调** `StoreProfileService.is_store_open(location_id, at)`（R1 唯一判定，不另写开关组合） | `RETAIL_TXN_STORE_CLOSED` |
+| V3 | 班次归属：`shift.store_id = store_id` 且 `shift.status ∈ {open, suspended}`；已关 → **不阻塞**，标迟到交易 | `RETAIL_TXN_SHIFT_MISMATCH`（归属错才报） |
+| V4 | 营业日推导：**只调** `retail_common.resolve_business_date(occurred_at, store_profile.day_cutoff_time)`；与客户端不一致只记 warning，不采信客户端值 | —（warning） |
+| V5 | listing 有效（可售 + 有效期 + 非禁售）；退货不受限（R5） | `RETAIL_TXN_LISTING_INVALID` |
+| V6 | 称重商品必须由条码 / PLU 命中 `item_barcodes`（`is_sales_uom`）；数量 3 位小数、金额 2 位 | `RETAIL_TXN_WEIGHTED_PLU_REQUIRED` / `RETAIL_TXN_PRECISION_INVALID` |
+| V7 | 行恒等式：`line_gross ≈ unit_price × quantity`（截到分）、`line_net = line_gross − discount_allocated ≥ 0` | `RETAIL_TXN_AMOUNT_MISMATCH` |
+| V8 | 头恒等式：`net = gross − discount`、`paid = net + tax + rounding`、`change = paid − net` | `RETAIL_TXN_AMOUNT_MISMATCH` |
+| V9 | 支付合计：`Σ direction='in' = paid_amount`，找零只允许现金 | `RETAIL_TXN_PAYMENT_MISMATCH` |
+| V10 | 手工改价必须带 `manual_price_reason` + `approved_by_employee_id` | `RETAIL_TXN_MANUAL_PRICE_UNAPPROVED` |
+| V11 | 分摊合计：`Σ discounts.amount = header.discount_amount` 且与行 `discount_allocated` 汇总一致 | `RETAIL_TXN_DISCOUNT_SUM_MISMATCH` |
+| V12 | 促销快照：`rule_id` 存在且 `rule_version ≤` 当前版本（不重算、不改价） | `RETAIL_TXN_PROMOTION_SNAPSHOT_STALE` |
+| — | 作废窗口（D-R50）：跨日 / 已日结 → 引导退货 | `RETAIL_TXN_VOID_WINDOW_EXPIRED` |
+
+**C. 折扣分摊算法（D-R51，服务层唯一实现）**
+
+```python
+def allocate(total, weights):
+    """按行金额比例分摊头级折扣：逐行截断到分，尾差入最后一行。"""
+    base, acc, out = sum(weights), Decimal("0"), []
+    for index, weight in enumerate(weights):
+        if index == len(weights) - 1:
+            share = total - acc                    # 尾差入最后一行
+        else:
+            share = (total * weight / base).quantize(Decimal("0.01"), ROUND_DOWN)
+            acc += share
+        out.append(share)
+    return out
+```
+
+约束：`weights` 用行 `line_gross`（不扣先行折扣）；舍入一律 `ROUND_DOWN`；尾差行写 `source='rounding'` 便于对账回溯；`Σ out == total` 由断言保证。
+
+**D. 状态迁移（`status` × `posting_state`）**
+
+| 事件 | 前置 `status` | 后置 `status` | 后置 `posting_state` | 副作用 |
+|---|---|---|---|---|
+| `submit`（幂等未命中） | — | `posted` | `pending` | 落头 / 行 / 支付 / 折扣 + V1–V12 |
+| `submit`（幂等命中） | 任意 | 不变 | 不变 | 返回原单 `duplicate=true`，**不重复扣库** |
+| `post` 成功 | `posted` | `posted` | `posted` | `inventory_issue` 过账（`source_doc_id=transaction_id`） |
+| `post` 失败 | `posted` | `posted` | `failed` | `posting_error` + `tasks(origin_key='retail_transaction:<id>:post')`，可重试 |
+| `void`（未日结） | `posted` | `voided` | 不变 | 新建反向交易 `reversal_of_transaction_id` + 库存冲正；原单只改状态 |
+| `void`（跨日 / 已日结） | `posted` | 拒 | — | `RETAIL_TXN_VOID_WINDOW_EXPIRED` → R5 退货 |
+| 迟到提交 | — | `posted` | `pending` | `settlement_posted=false` + 日结后调整 + `tasks` |
+
+**E. 过账时序（幂等）**
+
+1. `submit` → `posting_state='pending'`；
+2. `post` 先按 `(source_doc_type='retail_transaction', source_doc_id)` 查 `inventory_issue`，已存在直接返回（幂等）；
+3. 调 `inventory_issue_service` 按交易行生成出库（数量正数、方向出库，含 bom 展开）；
+4. 成功 → `posted`；失败 → `failed` + `posting_error` + `tasks`；
+5. 重试 = 重调 `retail_transaction.post`（不新建交易、不改金额）。
+
+**F. R4 测试清单（按 B/D 逐条落）**
+
+| 用例 | 覆盖 |
+|---|---|
+| `test_replay_returns_original_transaction` / `test_submit_does_not_double_issue` / `test_local_seq_conflict_rejected` | V1 / D-R46 |
+| `test_store_closed_rejected` | V2 |
+| `test_shift_mismatch_rejected` | V3 |
+| `test_late_transaction_after_shift_close` | V3 / D-R48 |
+| `test_listing_invalid_rejected` / `test_listing_inactive_ok_for_return` | V5 |
+| `test_weighted_item_requires_barcode` / `test_quantity_scale_rejected` | V6 |
+| `test_line_amount_identity` / `test_header_amount_identity` | V7 / V8 |
+| `test_payment_sum_equals_paid_amount` | V9 |
+| `test_manual_price_requires_reason_and_approver` | V10 |
+| `test_discount_allocation_remainder_on_last_line` | V11 / D-R51 |
+| `test_promotion_snapshot_not_reevaluated` | V12 / D-R45 |
+| `test_void_same_day_creates_reversal` / `test_void_after_day_close_rejected` / `test_posted_transaction_is_immutable` | D-R50 |
+| `test_posting_failure_keeps_transaction_posted` / `test_post_is_idempotent` | D-R43 / E |
+| `test_pending_posting_visible_for_shift_close` | D-R52 |
+
+#### 12.7.10 R4 复核：单一事实源 × 元数据模型（v0.20）
+
+> 复核对象：§12.7.8 / §12.7.9 与四张 R4 对象 YAML 的实际声明（不是设计稿）。方法同 §12.7.7：**同一事实是否只在一个地方可写**、**同一判定是否只实现一次**、**元数据是否承载住了口径**。
+
+**A. 复核结论（7 项，均已在本轮修正或落为裁定）**
+
+| # | 问题（证据） | 性质 | 处理 |
+|---|---|---|---|
+| 1 | 折扣额在**三处可写**：`retail_transactions.discount_amount`、`retail_transaction_lines.discount_allocated`、`retail_transaction_discounts.amount`；V11 同时约束三者 → 可「三方各写一半」仍各自自洽 | 双源 | **D-R53**：明细为唯一真源，行 / 头为只读派生 |
+| 2 | 幂等键在**三处判定**：`uq_retail_transaction_offline_key` 唯一索引、V1 服务层查询、§12.7.3 守卫 `idempotent_key` | 规则复制 | **D-R54**：守卫撤掉幂等判定，只留索引 + 服务层「查到即返回原单」 |
+| 3 | `settlement_posted` 声明「回执派生不落列」，但 D-R48 要生成日结后调整、D-R52 要 R6 查在途 → **无载体可查** | 悬空引用 | **D-R55**：只读投影 `v_retail_transaction_late_settlement`，禁止加标记列 |
+| 4 | `retail_transaction_discounts` 声明 `business_key: [transaction_id, line_no, source]`，但索引只有非唯一 `ix_retail_transaction_discount_line` | 元数据自相矛盾 | **D-R56**：business_key 必须有同名唯一索引（R4 补 `uq_retail_transaction_discount_key`） |
+| 5 | 四张表 `semantics.readonly_always` **全为空**，而 §12.7.8 B 声称「11 个只读派生」 | 元数据未承载 | **D-R57**：R4 补头 10 + 行 5 个 `readonly_always`，与 D-R34 同口径 |
+| 6 | `retail_payments.external_ref` 字段已存在，但 §12.7.8 此前写成「新增 `tender_ref`」；且该表无 `store_id`，唯一键不可能带店 | 事实错误 | 已改为 `uq_retail_payment_external_ref(tender_type, external_ref)`（空值不约束） |
+| 7 | `retail_transactions.register_id` 有列但 DTO / 映射没有；支付 `status / authorized_at / captured_at` 未定写入方 | 契约漏项 | DTO 补 `register_id`；R4 **只写** `direction / amount / tender_type / external_ref`，三个支付状态列留空由外部接入方回写（不新增枚举值） |
+
+**B. 新增裁定（D-R53…D-R57）**
+
+| 编号 | 唯一真源 | 派生 / 只读 | 被禁止 |
+|---|---|---|---|
+| D-R53 折扣三层 | `retail_transaction_discounts`（`transaction_id + line_no + source` 唯一） | 行 `discount_allocated = Σ 本行明细`、头 `discount_amount = Σ 行`，均由服务层写入前计算、落库后只读 | 直接改行 / 头折扣额；三处各自校验；把 `source='rounding'` 当第二种真源 |
+| D-R54 幂等判定 | DB 唯一索引 `uq_retail_transaction_offline_key` | 服务层「查到即返回原单 `duplicate=true`」 | 守卫再查一次；终端重试新建单；用 `receipt_no` 当幂等键 |
+| D-R55 迟到结算可见性 | 事实 = 交易 `business_date` / `submitted_at` + `store_day_close.closed_at` | 只读投影 `v_retail_transaction_late_settlement`（`status='posted'` 且 `submitted_at > 日结 closed_at` 或 `business_date <` 已关日结日） | 在交易表加 `settlement_posted` / `late_flag` 列；R6 自己再算一套 |
+| D-R56 business_key 即唯一键 | YAML `semantics.business_key` 必须对应同名唯一索引 | 迁移脚本照抄快照 | 声明 business_key 却只建普通索引；在服务层模拟唯一性 |
+| D-R57 只读派生收敛 | 金额 / 时间戳 / 投影状态只由服务层或过账适配写 | 头 `submitted_at / gross_amount / discount_amount / net_amount / tax_amount / rounding_amount / paid_amount / change_amount / posting_state / posting_error`；行 `line_gross / discount_allocated / line_net / tax_amount / promotion_hits` | 终端直传最终金额；守卫重算金额；UI 可编辑派生列 |
+
+**C. 已同步修正（v0.20）**
+
+- §12.7.8 A：D-R45 措辞改为「`evaluate_line` 只服务报价端点 + 提交，落账不调用求值」；D-R51 改用既有 `external_ref`；
+- §12.7.8 B：新表行补 `uq_retail_transaction_discount_key`；只读列表补 `submitted_at` 与行 `tax_amount`；字段补齐行改为「索引补齐」；
+- §12.7.9 A：DTO 补 `register_id`、`payments[].external_ref`、`submitted_at` 服务端写入说明；
+- §12.7.9 B：V2 写死 `StoreProfileService.is_store_open`、V4 写死 `retail_common.resolve_business_date`；
+- §12.7.3：守卫判定去掉 `idempotent_key`（D-R54）。
+
+**D. 复核后仍保留的「看似双写」（合法）**
+
+| 现象 | 为什么不是双源 |
+|---|---|
+| `receipt_no` 与 `(store, device, local_seq)` 都唯一 | 前者是**可读凭证号**（终端生成、同店唯一），后者是**幂等键**（机器维度）；两者语义不同、互不推导（D-R46） |
+| `posting_state` 与 `inventory_issue` 都存在 | `posting_state` 是投影（只由 `retail_posting` 写），重建依据是过账单据；D-R43 已限定「投影不反推业务状态」 |
+| `status='posted'` 与 `posting_state='failed'` 并存 | 交易是事实、库存是投影，失败隔离是刻意设计（§12.7.8 D-R49） |
 
 ---
 
@@ -1049,6 +1239,8 @@ R2 落地口径（已按此实现）：
 | v0.16 | 2026-12-14 | R3 落地：① `v566__retail_pricing_promotion.py` 建 5 表（DDL 与 `generated_schema.sql` 逐字一致、26 条索引）+ 7 locked 枚举 + 3 权限码 + 幂等门店价种子（`factor_catalog(location)` / `key_schema(store_item)` / `lookup_sequence(LK_STORE_ITEM)`）；② `promotion_evaluator`（纯函数，范围=同维 OR / 跨维 AND）+ `promotion_service`（单表状态机 + 发布/撤销 + 上下文装配）+ `store_clearance_service`（按档位生成 `CLEAR-<store>-<date>-<line>` 促销实例 + 报损调整单草稿）；③ 守卫 `retail_promotion_publish` / `retail_clearance_apply` / `retail_store_price_change`（三档改价，挂 `rate_record.yaml`）+ 3 个动作 handler + `GET /api/v1/retail/prices`（门店价优先 / 缺失回落）；④ 派生列 `readonly_always`（`promotion_scopes` 三列、`store_stock_clearance_lines.qty_before`）；⑤ 测试 6 + 14 + 11 + 9 + 15 + 5 + 守卫 8 + 枚举 8 条，零售服务 133 条全绿；六门禁中 `validate_ui_view_config` 为他人 HEAD 既有失败（`offer.yaml:countdown`）、分层剩 3 条 HEAD 既有越层边 + 招聘域登记缺口 |
 | v0.17 | 2026-12-14 | R3.1 审批入口收口：① `promotions.yaml` 增 `approval:` 段（`table` / `title_field` / `amount_fields: []` / `approve_permission`）+ 3 个动作（`submit_approval` / `approve` / `reject`）与 `action_runtime`（approve 走 `framework_update` + `require_status:[draft]` + `bo_status:approved`）；② `PromotionService.submit_approval` / `reject` + 时间窗 / scope 预检抽函数 `_ensure_window_and_scope`（提交与发布共用）；③ `v567__retail_promotion_approval.py` 播 `retail:submit_promotion` / `retail:approve_promotion`；④ D-R39 口径改写（审批 = `approval_policy` + `tasks`，`change_request` 不承载促销）；⑤ 测试 8 + 5 条，零售服务 141 条全绿；⑥ 迁移号顺延：R4–R6 = v568–v570 |
 | v0.18 | 2026-12-14 | R4 细化（POS 交易，只写 spec）：新增 §12.7.8 A SSOT 裁定 **D-R42–D-R49**（交易事实 / 库存过账 / 金额恒等式 / 价格快照 / 幂等与离线序号 / 支付只登记 / 迟到交易 / 状态机正交）；B 元数据登记清单（v568 四表与快照逐字一致、8 个 locked 枚举三处一致、只读派生字段待补、动作 + 守卫 + 权限三件套全缺、3 端点、迁移测试）；C 服务落点（`retail_transaction_service` + `retail_posting` 薄适配，不写余额 / 订单 / 日结快照）；D 验收映射（§7 R4 ①–⑦ 每条落到测试）；E 5 项待裁决（submit/post 合并、`receipt_no` 生成方、未过账作废、折扣尾差、`external_order_ref` 唯一性）；§7 R4 补 ⑦ 迟到交易，§12.1 / §12.3 的 R4 行与迁移号同步为 v568 |
+| v0.19 | 2026-12-14 | R4 实现方案细化（第三轮头部产品研究回填，只写 spec）：① 新增研究 [research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)，7 条结论（离线补传=待确认凭证、禁离线顺序整数号、当日作废跨日退货、尾差入末行、支付独立幂等键、关班须见在途交易、离线时长是厂商策略）；② 新增 **D-R50 作废边界**（`void` 仅当日且未日结，跨日走 R5 退货）、**D-R51 尾差与支付幂等键**（`Truncate` + 尾差入末行 + `external_ref` 唯一）、**D-R52 关班在途交易**（R6 阻塞项）；③ §12.7.8 E 五项待裁决全部裁决；④ 新增 **§12.7.9 实现契约**：3 端点 + 请求 / 响应 DTO + API↔DB 字段映射、V1–V12 校验顺序与 10 个错误码、分摊伪代码、`status × posting_state` 迁移表、过账幂等时序、17 条测试清单；⑤ §12.7.8 B 记支付幂等键缺口（迁移前先改 YAML 与快照） |
+| v0.20 | 2026-12-14 | 按「单一事实源 × 元数据模型驱动」复核 R4（§12.7.10）：① **7 项问题**——折扣额三层可写、幂等键三处判定、`settlement_posted` 无载体、business_key 无唯一索引、`readonly_always` 全缺、`external_ref` 误写为新增字段、`register_id` 与支付状态列无归属；② 新增裁定 **D-R53 折扣三层**（明细唯一真源，行 / 头只读派生）、**D-R54 幂等判定**（只留唯一索引 + 服务层）、**D-R55 迟到结算可见性**（只读投影，禁加标记列）、**D-R56 business_key 即唯一键**、**D-R57 只读派生收敛**（头 10 + 行 5）；③ 同步修正 §12.7.8 A/B、§12.7.9 A/B、§12.7.3（守卫去掉 `idempotent_key`）；④ 补「看似双写但合法」4 条说明（`receipt_no` vs 幂等键、`posting_state` vs 过账单据、`posted ∧ failed` 并存） |
 
 ---
 
