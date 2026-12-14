@@ -1686,3 +1686,103 @@ F13-5b 落地方案（建议）：
 - 不做「前端不再持有任何中文 label」的目标——审计/任务/权限等上下文缺少后端 label 端点，强行收口等于改文案或加请求。
 - 不做日期格式、页大小、列宽的存量批量统一（都会改现有展示）。
 - 不把 `enumColor` / 运行时 `labelMap` / 聚合页展示词表纳入 SSOT 违背清单（16.0 已判为合规）。
+
+## 17. 前端领域层收口 F15：死代码 → 原语采用率 → 配置化边界（2026-12-14）
+
+> 承接 §15（分派逻辑几份）、§16（事实值几份）。本节回答第三个问题：**还剩哪些「手写」是原语已存在却没被采用**，以及哪些只能登记不做。范围 `src/views/**`、`src/components/**`、`src/services/**`、`src/composables/**`，只读盘点已完成，本节为设计 + 实施记录。
+
+### 17.0 判据（与 §16.0 并列，不重叠）
+
+本轮只收三类，其余一律登记：
+
+| 类 | 定义 | 判据 |
+|---|---|---|
+| **A 死代码** | 定义处全仓无引用（含模板/脚本/导出） | `grep` 只命中定义行；删除后 `compileall`+定向 spec 无变化 |
+| **B 采用率** | 原语已存在，重复的是**调用写法**而非事实 | 转换后逐字保留文案/按钮字/交互顺序，只把样板换成一行 |
+| **C 配置化边界** | 事实已由 YAML 承载，前端另留一份 | 本轮**只登记**，改渲染属视觉变更，需产品确认 |
+
+不算（沿用 §16.0）：`viewDescriptor` / `fieldWidgets` / `sectionRegistry` 已收口的分派；聚合页展示词表；运行时从后端派生的 `labelMap`。
+
+### 17.1 实测清单
+
+| 模式 | 规模 | 证据 | 现成原语 | 处置 |
+|---|---|---|---|---|
+| A 动作语义/图标映射死表 | 55 行 | `ObjectPage/Header.vue:86-140`（`ACTION_SEMANTIC_MAP` 9 + `DEFAULT_ACTION_ICONS` 36 + `inferSemantic` + `getDefaultActionIcon`） | `ObjectPageShell.vue:304` 另有一份**在用**的语义映射（Shell 先算 `semantic/variant` 再传 `visibleActions`） | **F15-A1 删除** |
+| B 自写单元格格式化 | 2 函数 | `RuleTrace/RuleTracePanel.vue:532-542`（`valueText` + `formatCell` 同逻辑两份） | `utils/viewDescriptor.js:37 formatCell` | **F15-B3 复用** |
+| B 手写确认弹窗 | 28 处 / 20 文件 | `ElMessageBox.confirm` 生产代码：views 14/7、components 10/9、composables 3/2、services 1/1 | 声明式 `components/ui/ConfirmDialog.vue`（3 处用）、元数据驱动 `useListActions.js:481` / `metaResourceService.js:257` | **F15-B1 下沉 `utils/confirmAction.js`** |
+| B 列表响应解包 | 12 处语义等价 | `useVersionContext.js:100,138`、`RelationScopeSection.vue:549,614,624,625`、`ObjectScopeSection.vue:605-607`、`BoListSelector.vue:165`、`ProfileView.vue:178`、`permissionService.js:457` | `services/meta/associationService.js:128 extractItems` | **F15-B2 判不做**（见 17.3） |
+| C 动作图标 | 36 键兜底表 | YAML 已有 `actions[].icon`（`absence_plan.yaml:436/487`、`absence_request.yaml:713`），`ObjectPageShell.vue:326` 已透传 | YAML | **登记**：渲染图标属视觉变更 |
+
+### 17.2 批次设计
+
+#### F15-A1 删除 Header 死表（零行为）
+
+- 删除 `ObjectPage/ObjectPageHeader.vue:86-140` 整段（含上方注释）。保留 `showStateTransitionGroup` / `handleAction` / `handleStateTransitionRefresh`。
+- 零回归依据：模板只消费 `act.variant`（`:34`）与 `act.label`，不消费 `icon`/`semantic`；`grep -r "getDefaultActionIcon\|DEFAULT_ACTION_ICONS" src` 仅命中定义行；`ACTION_SEMANTIC_MAP` 在 Header 内无调用方（`inferSemantic` 未被任何函数调用）。
+- 验证：`npx vitest run src/components/business/ObjectPage`。
+
+#### F15-B3 `formatCell` 复用（零行为）
+
+- `RuleTracePanel.vue` 的 `formatCell` 改调 `utils/viewDescriptor.formatCell`（签名 `(row, descriptor)`，此处传 `{}` 取不到值，故改为「保留本地 `-` 空值口径，仅复用对象序列化」：`value === '' → '-'`、`typeof value === 'object' → JSON.stringify`）。
+- 说明：`viewDescriptor.formatCell(row, descriptor)` 是「按列描述符取值 + 格式化」，与 RuleTrace 的「裸值格式化」不同层，故不动 `viewDescriptor`，只把 RuleTrace 内**两个**同逻辑函数合并为 `formatCell` 并让 `valueText` 复用它（`valueText` 仅换空值文案）。
+- 验证：`npx vitest run src/components/business/RuleTrace`（无 spec 时跑 business 全量）。
+
+#### F15-B1 确认弹窗下沉（零行为）
+
+新增 `src/utils/confirmAction.js`：
+
+```js
+export async function confirmAction({
+  message, title = '确认操作', confirmText = '确定',
+  cancelText = '取消', type = 'warning', ...options
+} = {}) → boolean
+```
+
+- 语义：`ElMessageBox.confirm` 的 **cancel/close 归一为 `false`**，确认 `true`；不吞其他异常之外的差异（仍只 catch 后返 false，与现状 `catch { return }` 等价）。
+- 分层：放 `utils/**`（FE-L0），满足守卫规则 3/6/9；`services` / `composables` / `views` / `components` 均可 import。
+- 转换口径（**只转「try 块内仅有 confirm」的站点**）：
+  ```js
+  // before
+  try { await ElMessageBox.confirm(msg, title, { confirmButtonText:'确定', cancelButtonText:'取消', type:'warning' }) }
+  catch (e) { return }
+  // after
+  if (!(await confirmAction({ message: msg, title }))) return
+  ```
+- 零回归边界：逐处保留 `message` / `title` / `confirmButtonText` / `cancelButtonText` / `type` 原文；**不统一**文案差异（如 `EngineeringChangeDetailPage.vue:985` 的「返回」照旧）。
+- **不转**的站点（try 块内含业务逻辑或 catch 有其它语义）：`useListActions.js:206`（try 包住整段批量删除）、`:481`（catch 已返 false，属等价实现，无收益）、`metaResourceService.js:261`（返回 `{ok,message}` 结构）。这三处只登记。
+- 分批：**B1a** = `src/views/**` 7 文件 / 14 处；**B1b** = `src/components/**` 9 文件 / 10 处。
+- 验证：`npx vitest run src/views src/components/business/DetailPage src/components/business/ObjectPage src/components/task`（按改动文件所在目录）。
+
+#### F15-B2 判不做（见 17.3）
+
+### 17.3 不做清单（本轮结论，勿再提）
+
+- **F15-B2 响应解包收口**：`extractItems` 在 `services/meta/associationService.js`（FE-L1 业务服务），而 12 个等价站点多在 composables / 组件 / views。直接 import 会把 associationService 整模块（含 HTTP 依赖）拉进这些调用方；下沉到 `utils/responseItems.js` 又需同时改 `associationService` 导出、`auditLogService:18` 导入、`associationService.spec.js` 的 `extractItems` 用例与 `auditLogService.spec.js:21` 的 mock 目标，**净收益（约 12 行）低于改动面与耦合成本**。保留现状，新增代码仍可用 `extractItems`。
+- **C 类动作图标渲染**：YAML `actions[].icon` 已在，但 Header 当前不渲染图标；恢复渲染属视觉变更，需产品确认后才做（否则只保留 A1 删除）。
+- **空态统一**：`el-empty` 生产 31 处 vs `components/ui/EmptyState.vue`（业务侧 0 采用）。替换会改图标/尺寸/间距，非零回归；只约定「新增空态优先 EmptyState」。
+- **手写 el-table 列样板迁移**：`AmountBreakdownPanel.vue:54-217`、`DocFlowTracePanel.vue:14-31`、`ImportStepPreview.vue:93-116`、`ImportStepResult.vue:120-186`、`PrintRunsDrawer.vue:16-69` 等，均为固定列聚合面板；迁 `DescriptorTable` 会改列宽/排序/插槽契约。只约定「新面板走 DescriptorTable」。
+- **`StateTransitionButtons` 入参弹窗与 `DetailPage.vue:87-148` 合并**：前者只渲染纯文本输入，后者按 `field.type` 分 4 支（select/date/number/text）；合并会改变状态流转弹窗的控件类型。只登记「新动作参数按 `type` 声明」。
+- **`ComponentComparison.vue`（8344 行）/ `RuleCenterPage.vue`（1212 行）**：非元数据 BO 域、无 YAML 真源可对齐，不动。
+
+### 17.4 实施记录（2026-12-14）
+
+| 批次 | 提交 | 改动面 | 验证 |
+|---|---|---|---|
+| F15-A1 | `55faa134` | `ObjectPageHeader.vue` -56 行（语义映射 9 + 图标兜底表 36 + 2 个未调用函数 + 注释） | `npx vitest run src/components/business/ObjectPage` → 6 文件 / 76 用例通过 |
+| F15-B3 | 与 A1 同批之后单独提交 | `RuleTracePanel.vue` `valueText` 改为复用 `formatCell`（空值文案仍取 i18n） | SFC `compileScript`+`compileTemplate` 通过；该组件无独立 spec |
+| F15-B1a | `18a56fdb` | 新增 `src/utils/confirmAction.js`（53 行）；views 6 文件 10 处改委托 | `EngineeringChangeDetailPage.spec.js` 通过；6 个改动 SFC 编译通过；`src/views` 全量 3 红均为**既有**环境问题（`PermissionSetDetailContent.spec21` 连真实 3000 端口失败、`EngineeringChangeListPage`/`LoginPage-i18n` 与本批无关） |
+| F15-B1b | `45ecff36` | components 5 文件 5 处改委托 | `npx vitest run src/components/task src/components/business/security src/components/business/ObjectPage` → 6 文件全通过 |
+
+**B1 口径修正（实测后收敛，13/28 处不转）**：
+
+| 站点 | 数量 | 不转原因 |
+|---|---|---|
+| `ComponentComparison.vue:5641/5659/5834/5877` | 4 | 组件示例页 demo 函数，用 `.then/.catch` 且取消有独立提示（`showConfirm` 会弹「操作已取消」），转布尔语义会丢反馈 |
+| `DetailPage.vue:409/453` | 2 | 走 `await import('element-plus')` 动态导入（拆包），改静态 import 会破坏懒加载 |
+| `useDetailPage.js:574` | 1 | try 块同时包住 `boService.delete`，且 `catch` 用 `e !== 'cancel'` 区分取消与失败 |
+| `ObjectChildSection.vue:449` | 1 | try 块同时包住 `deleteChild()` 调用 |
+| `useListActions.js:206/481` | 2 | `:206` try 包住整段批量删除；`:481` catch 已返 `false`，与 `confirmAction` 等价、无收益 |
+| `useListPreferences.js:261` | 1 | `ElMessageBox` 由工厂参数注入（DI），改静态 import 会绕过注入 |
+| `metaResourceService.js:257` | 1 | 返回 `{ok, message}` 结构而非布尔，属元数据动作协议的一部分 |
+| `usePartyRelations.js:397` | 1 | 已是 `.then(()=>true).catch(()=>false)` 布尔口径，转换无净收益 |
+| **合计** | **13** | 保留现状，后续新增一律用 `confirmAction` |
