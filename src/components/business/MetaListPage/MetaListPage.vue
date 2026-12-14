@@ -105,6 +105,7 @@
         :filters="filterValues"
         :row-key="rowKey"
         :loading="loading"
+        :total="pagination.total"
         @event-click="handleBusinessKeyClick"
         @anchor-change="setCalendarAnchor"
         @filter-change="onCalendarFilterChange"

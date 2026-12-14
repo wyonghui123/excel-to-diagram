@@ -1,5 +1,8 @@
 <template>
   <div class="meta-calendar-view" data-test="meta-calendar-view" v-loading="loading">
+    <div v-if="showTruncated" class="meta-calendar-view__hint" data-test="calendar-truncated">
+      已加载 {{ rows.length }} 条 / 共 {{ total }} 条，请收窄筛选以显示全部
+    </div>
     <div class="meta-calendar-view__bar">
       <div class="meta-calendar-view__nav">
         <el-button size="small" data-test="calendar-prev" @click="shift(-1)">‹</el-button>
@@ -115,7 +118,8 @@ const props = defineProps({
   filterFields: { type: Array, default: () => [] },
   filters: { type: Object, default: () => ({}) },
   rowKey: { type: String, default: 'id' },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  total: { type: Number, default: 0 }
 })
 
 const emit = defineEmits(['event-click', 'anchor-change', 'view-change', 'filter-change'])
@@ -134,6 +138,7 @@ const cells = computed(() => (
 ))
 const eventsByDate = computed(() => groupRowsByDate(props.rows, props.dateField))
 const rangeLabel = computed(() => calendarRangeLabel(effectiveAnchor.value, mode.value))
+const showTruncated = computed(() => props.total > props.rows.length)
 const textFilterFields = computed(() => props.filterFields.filter(
   (field) => ['input', 'text', 'search'].includes(String(field?.type || 'input'))
 ))
@@ -195,6 +200,12 @@ function today() {
   flex-direction: column;
   overflow: hidden;
   padding: var(--spacing-sm);
+}
+
+.meta-calendar-view__hint {
+  margin-bottom: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
 }
 
 .meta-calendar-view__bar {

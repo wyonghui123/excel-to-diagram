@@ -113,11 +113,17 @@ export function resolveCardFields(columns, cardFieldKeys = []) {
 
 /**
  * 卡片取值：直接使用后端下发的值（PII 已掩码），仅做枚举 label 映射与空值兜底。
- * 前端不得二次脱敏、不得拼接未下发字段。
+ * 外键列（*_id）优先取后端下发的 `{prop}_display` / `{prop去id}_name` 展示值，
+ * 与表格单元格同口径；前端不得二次脱敏、不得拼接未下发字段。
  */
 export function formatCardValue(row, field) {
   if (!row || !field) return '-'
-  const raw = row[field.prop]
+  let raw = row[field.prop]
+  if (field.prop.endsWith('_id')) {
+    const displayKey = `${field.prop}_display`
+    const nameKey = `${field.prop.replace(/_id$/, '')}_name`
+    raw = row[displayKey] ?? row[nameKey] ?? raw
+  }
   if (raw === undefined || raw === null || raw === '') return '-'
   const options = field.enum_values || []
   const hit = options.find((option) => String(option.value) === String(raw))

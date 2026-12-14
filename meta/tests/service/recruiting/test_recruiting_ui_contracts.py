@@ -92,6 +92,27 @@ def test_job_application_board_view_declaration():
     assert board.get('move_action') in action_ids
 
 
+def test_job_application_move_stage_is_row_action_and_drag_payload_derivable():
+    """B11/B3：看板拖拽消费行级可用性；目标字段与行 id 参数可从 input_schema 推导。"""
+    from meta.core.action_runtime_loader import load_declarations
+    from meta.core.models import registry
+    from meta.services.row_action_availability import collect_row_actions
+
+    meta = registry.get('job_application')
+    assert meta is not None
+    row_action_ids = {item.get('id') for item in collect_row_actions(meta)}
+    assert 'move_stage' in row_action_ids
+
+    declaration = next(item for item in load_declarations()
+                       if item.action_ref == 'job_application.move_stage')
+    schema = declaration.kwargs.get('input_schema') or {}
+    properties = schema.get('properties') or {}
+    # move_field：group_field=stage ⇒ to_stage；id 参数：整数数组 ⇒ application_ids
+    assert 'to_stage' in properties
+    assert 'application_ids' in properties
+    assert properties['application_ids'].get('type') == 'array'
+
+
 def test_interview_calendar_view_declaration():
     """§5.3 ③ 面试日历：日期字段 = 既有 datetime，面试官筛选复用既有可筛选列。"""
     views = _list_config('interview').get('views') or {}

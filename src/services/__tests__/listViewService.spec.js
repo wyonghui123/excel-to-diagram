@@ -78,6 +78,13 @@ describe('resolveCardFields / formatCardValue', () => {
     expect(formatCardValue({ candidate_id: '王**' }, { prop: 'candidate_id' })).toBe('王**')
     expect(formatCardValue({ candidate_id: '' }, { prop: 'candidate_id' })).toBe('-')
   })
+
+  it('外键列优先展示后端下发的 display / name（与表格同口径）', () => {
+    const field = { prop: 'candidate_id' }
+    expect(formatCardValue({ candidate_id: 7, candidate_id_display: '李四' }, field)).toBe('李四')
+    expect(formatCardValue({ candidate_id: 7, candidate_name: '王五' }, field)).toBe('王五')
+    expect(formatCardValue({ candidate_id: 7 }, field)).toBe('7')
+  })
 })
 
 describe('groupRowsByField', () => {

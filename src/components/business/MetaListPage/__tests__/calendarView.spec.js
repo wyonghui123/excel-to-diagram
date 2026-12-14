@@ -40,6 +40,15 @@ describe('MetaCalendarView', () => {
       .findAll('[data-test="calendar-event"]')).toHaveLength(1)
   })
 
+  it('数据被截断时提示收窄筛选（B6）', () => {
+    const wrapper = _mount({ total: 120 })
+    const hint = wrapper.find('[data-test="calendar-truncated"]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('120')
+    expect(_mount({ total: rows.length }).find('[data-test="calendar-truncated"]').exists())
+      .toBe(false)
+  })
+
   it('月/周 42/7 格，标题展示锚点区间', () => {
     const wrapper = _mount()
     expect(wrapper.findAll('[data-test="calendar-cell"]')).toHaveLength(42)
