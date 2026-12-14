@@ -162,7 +162,7 @@ A6 收尾（导出就绪门禁 / 报文契约）、规则链配置校验、请�
 | B3 | 绩效与目标 | 目标库、评估周期、评级、校准 | 任职、岗位 |
 | B4 | 培训 | 课程、报名、完成记录 → 回写资质/技能 | 资质、技能 |
 | B5 | 福利 | 福利计划、参保、员工缴费；**P0 已落码（2026-12-12）**，迁移 v545 / v546 / v547 | B1 |
-| B6 | HR 工单 | 人事问询 / 事务异常 / 投诉申诉；复用 `case` + `case_type`（不建 `hr_ticket`）；新增 `case_message`（回复/内部备注分域）与 `kb_article`（知识库）；首响+解决双 SLA、自动关闭/重开、CSAT；规格 [spec-hcm-hr-helpdesk-b6](spec-hcm-hr-helpdesk-b6-2026-12-14.md) v1.1（D-B6-01…20，含知识库 AI 就绪约束：`sensitivity` 检索前置过滤、反馈事件化，见 [KB+AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md)）。**规格已出，待落码**（T1–T10）；不做全渠道/邮件入站、Omnichannel、FCR/自助解决率对外口径 | 自助门户 |
+| B6 | HR 工单 | 人事问询 / 事务异常 / 投诉申诉；复用 `case` + `case_type`（不建 `hr_ticket`）；新增 `case_message`（回复/内部备注分域）与 `kb_article`（知识库）；首响+解决双 SLA、自动关闭/重开、CSAT；规格 [spec-hcm-hr-helpdesk-b6](spec-hcm-hr-helpdesk-b6-2026-12-14.md) v1.2（D-B6-01…26，含 AI 就绪与单一事实/元数据驱动约束：`sensitivity` 检索前置过滤、反馈事件化、权限归 `case:*`、声明位置矩阵；见 [KB+AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md)）。**规格已出，待落码**（T1–T10）；不做全渠道/邮件入站、Omnichannel、FCR/自助解决率对外口径 | 自助门户 |
 
 > 2026-12-12 回填：B1 已落码（T1–T7，迁移 v534 / v536 / v537 / v538 / v539 / v540；规格 [spec-hcm-payroll-b1-2026-12-12.md](spec-hcm-payroll-b1-2026-12-12.md)）。范围仍按 K8 / Q7 收窄：只做薪资关系、工资项、周期、导出方案四类输入与导出，不自研计税与社保计算引擎；B5 的依赖（薪资关系）已具备。
 >
