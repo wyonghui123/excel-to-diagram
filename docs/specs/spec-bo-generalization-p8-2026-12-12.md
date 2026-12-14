@@ -1103,11 +1103,15 @@ ui_view_config:
 
 结论：头部产品的共性不是「全部元数据化」，而是把**骨架、字段规则、扩展点**三件事协议化，业务交互留给代码。N1–N4 按这个顺序排。
 
-### 14.2 N1：补 worklist / overview 两个 floorplan（优先，成本最低）
+### 14.2 N1：补 worklist floorplan（overview 经核查取消）
+
+> **核查结论（2026-12-14，实施前）**：`overview` **不新增**。`report` floorplan 已端到端存在——后端 `yaml_loader.parse_ui_report_config` → `UIReportConfig`（`kpis` / `chart` / `table` / `drilldown`），前端 `src/views/MetaReportPage.vue` 已按 `config.kpis` 渲染 KPI 卡并按 `format` 格式化。再加一个 `overview` 只会与 `report` 语义重复。
+> 因此 N1b 收敛为：**KPI 页一律复用 `report`**；列表页顶部 KPI 改用 14.11 落地的 `list.stats.metrics`（并入 N1c）。
+> 另登记一个暂不修的已知缺口：`PAGE_TYPE.DASHBOARD` 在 `PAGE_TYPE_COMPONENTS` 无登记，`dynamicRoutes` 会静默回落 `object_list`（仅 console 警告，`src/router/dynamicRoutes.js:79-81`）；当前无 YAML/菜单声明该类型，故只记录、不改。
 
 | 项 | 内容 |
 |---|---|
-| 契约 | `pageRegistry.PAGE_TYPE` 增 `WORKLIST='worklist'`、`OVERVIEW='overview'`；`PAGE_TYPE_COMPONENTS` 指向新组件 `GenericWorklist` / `GenericOverview`；`PAGE_TYPE_ROUTE_TEMPLATES` 同步 |
+| 契约 | `pageRegistry.PAGE_TYPE` 只增 `WORKLIST='worklist'`；`PAGE_TYPE_COMPONENTS` 指向新组件 `GenericWorklist`；`PAGE_TYPE_ROUTE_TEMPLATES` 同步 |
 | 元数据来源 | 复用已下发且已过 schema 的 `list.stats`（`url` + `items_from`）、`list.markers`、`list.queues`（§12.6/§12.7）与 `report.kpis` |
 | 后端 | 零 DDL、零新表；`stats.url` 指向既有域端点（如按状态计数），不新增聚合端点 |
 | 前端 | `GenericOverview` 通用 KPI 卡 + `report.kpis` 渲染；`GenericWorklist` = 队列 tab（`queues[]`）→ 复用 `MetaListPage`；`MetaResourcePage` 的 4 个硬编码指标（`retry_exhausted` / `retryable` / `total` / `avg_latency_ms`）改为声明字段 |
@@ -1172,8 +1176,8 @@ ui_view_config:
 ### 14.8 分期与提交粒度（每期独立可回滚，默认不声明即原行为）
 
 1. **N1a**：`MetaResourcePage` 4 个硬编码指标声明化（纯前端，零后端）。
-2. **N1b**：`pageRegistry` 增 `overview` + `GenericOverview`（先只读 `report.kpis`）。
-3. **N1c**：`worklist` + `queues` 复用 `MetaListPage`。
+2. **N1b（已取消）**：`overview` 与既有 `report` floorplan 重复，改为 KPI 页复用 `report`（见 14.2 核查结论）。
+3. **N1c**：`worklist` + `queues` 复用 `MetaListPage`，顶部 KPI 读 `list.stats.metrics`。
 4. **N2**：`renderer` 字段 + schema + 注册表 + 7 个内置渲染器（先不迁任何页面）。
 5. **N3**：`variants` 索引下发 + 角色命中（本地命名视图不动）。
 6. **N4**：仅出设计稿与守卫原型，**不排期**。
