@@ -6,8 +6,12 @@
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
+
+from meta.core.models_annotations import SemanticAnnotation
+from meta.core.ui_config.field_extractor import FieldExtractor
 
 SCHEMA_DIR = Path(__file__).resolve().parents[4] / 'meta' / 'schemas'
 
@@ -63,6 +67,30 @@ def test_candidate_pii_declared_and_reveal_permission_aligned():
     email_pii = fields['email']['semantics']['pii']
     assert email_pii['mask'] == 'redacted'
     assert email_pii['reveal_permission'] == 'candidate:sensitive_read'
+
+
+def test_field_extractor_exposes_pii_to_ui():
+    """§5.3 前端揭示入口依赖：字段级 pii 必须随 ui-config 下发给前端。"""
+    fields = {field['id']: field for field in _load('candidate')['fields']}
+
+    def _extract(field_id):
+        semantics = SemanticAnnotation()
+        semantics.pii = dict(fields[field_id]['semantics']['pii'])
+        field = SimpleNamespace(
+            id=field_id, name=fields[field_id].get('name', ''),
+            field_type=None, declared_type='string', required=False,
+            unique=False, ui=None, semantics=semantics,
+            computed=False, compute_expr=None,
+        )
+        return FieldExtractor().extract(field)
+
+    phone = _extract('phone')
+    assert phone['semantics']['pii'] == {
+        'level': 'L3', 'mask': 'last4',
+        'reveal_permission': 'candidate:sensitive_read',
+    }
+    # redacted 策略同样透出（前端仅据 mask 判定「是否需要揭示」，不重复脱敏）
+    assert _extract('email')['semantics']['pii']['mask'] == 'redacted'
 
 
 def test_interview_list_filters_by_interviewer():

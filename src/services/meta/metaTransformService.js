@@ -438,6 +438,12 @@ export function enrichColumnsWithFieldMeta(columns, fields, metaConfig = null) {
       if (matchedField.hidden_in_list === true) {
         col.hidden_in_list = true
       }
+      // [PII 2026-12-14] 透传字段级 PII 声明（level / mask / reveal_permission），
+      // 列表列据此展示掩码值并给出「揭示」入口；未声明的列不新增键，DOM 不变。
+      const piiRule = matchedField.semantics?.pii || matchedField.pii
+      if (piiRule && typeof piiRule === 'object') {
+        col.pii = piiRule
+      }
     }
   })
 

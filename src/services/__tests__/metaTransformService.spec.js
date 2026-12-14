@@ -276,6 +276,24 @@ describe('metaTransformService', () => {
       const result = enrichColumnsWithFieldMeta(columns, [])
       expect(result[0].type).toBe('text')
     })
+
+    // [PII 2026-12-14] 字段级 pii 声明透传到列，供列表单元格决定掩码/揭示入口
+    it('should propagate semantics.pii to column', () => {
+      const columns = [{ prop: 'phone', type: 'text' }]
+      const fields = [{
+        id: 'phone',
+        semantics: { pii: { level: 'L3', mask: 'last4', reveal_permission: 'candidate:sensitive_read' } }
+      }]
+      const result = enrichColumnsWithFieldMeta(columns, fields)
+      expect(result[0].pii).toEqual({
+        level: 'L3', mask: 'last4', reveal_permission: 'candidate:sensitive_read'
+      })
+    })
+
+    it('should not add pii key to columns without declaration', () => {
+      const result = enrichColumnsWithFieldMeta([{ prop: 'name' }], [{ id: 'name', semantics: {} }])
+      expect('pii' in result[0]).toBe(false)
+    })
   })
 
   // ===== getDefaultOrdering =====

@@ -117,6 +117,17 @@ class FieldExtractor:
             if 'import_visible' in semantics and semantics['import_visible'] is False:
                 info['import_visible'] = False
 
+        # [PII 2026-12-14] 字段级 PII 声明透给前端（与 pii_targets / field_masking_service
+        # 同源）：读面默认掩码值由后端在响应里写入，前端仅据此判断「是否可揭示」与
+        # 需要的权限码，不参与取值脱敏。只透白名单键，避免把加密细节外泄。
+        pii = _get('pii', None)
+        if isinstance(pii, dict) and pii:
+            pii_info = {key: pii.get(key)
+                        for key in ('level', 'mask', 'reveal_permission')
+                        if pii.get(key)}
+            if pii_info:
+                sdata['pii'] = pii_info
+
         info['semantics'] = sdata
 
     def _apply_overrides(self, field_id, field_type_str, vis):

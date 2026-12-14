@@ -114,6 +114,7 @@
           :loading="loading"
           :data="data"
           :row-key="rowKey"
+          :object-type="objectType"
           :options="options"
           :default-sort="defaultSort"
           :sort-info="sortInfo"

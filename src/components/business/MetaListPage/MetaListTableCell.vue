@@ -76,6 +76,17 @@
       {{ row[column.prop] ?? '-' }}
     </slot>
 
+    <!-- [PII 2026-12-14] 敏感列：展示后端掩码值，具备权限时可单次揭示 -->
+    <PiiRevealValue
+      v-else-if="isPiiColumn(column)"
+      :object-type="objectType || ''"
+      :record-id="row[rowKeyProp]"
+      :field-key="column.prop"
+      :field="column"
+      :label="column.label"
+      :value="getCellDisplayValue(row, column)"
+    />
+
     <template v-else>
       <template v-if="column.format === 'datetime' || column.type === 'datetime'">
         {{ formatDate(getCellDisplayValue(row, column)) }}
@@ -98,6 +109,14 @@ import { formatDate } from '@/composables/useMetaList'
 import InlineEditCell from './InlineEditCell.vue'
 import FkLinkField from '@/components/business/FkLinkField/FkLinkField.vue'
 import { resolveCellRendererFor } from './cellRenderers'
+import PiiRevealValue from '@/components/business/PiiReveal/PiiRevealValue.vue'
+import { isMaskedPiiField } from '@/utils/piiField'
+import { computed } from 'vue'
+
+/** [PII 2026-12-14] 列声明 semantics.pii.mask 时按敏感列渲染（揭示入口按权限出现） */
+function isPiiColumn(column) {
+  return isMaskedPiiField(column)
+}
 
 /** [N2] 渲染器闸门：仅显式开启的列表壳才消费 renderer，复用方默认关闭 */
 function getCellRenderer(column) {
@@ -111,6 +130,9 @@ const props = defineProps({
   cellRenderers: { type: Boolean, default: false },
   row: { type: Object, required: true },
   column: { type: Object, required: true },
+  /** [PII 2026-12-14] 揭示接口需要的对象类型与主键字段名 */
+  objectType: { type: String, default: '' },
+  rowKey: { type: String, default: 'id' },
   inlineEditMode: Boolean,
   inlineEditConfig: { type: Object, default: null },
   isExternallyControlled: Boolean,
@@ -141,6 +163,9 @@ const props = defineProps({
   getBadgeDisplayValue: Function,
   getCellDisplayValue: Function,
 })
+
+/** 揭示行键：默认 id（BO 通用主键），列表自定义 rowKey 时跟随 */
+const rowKeyProp = computed(() => props.rowKey || 'id')
 </script>
 
 <style scoped>

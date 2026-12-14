@@ -18,6 +18,16 @@
       >
         {{ getEnumLabel(fieldKey, formData[fieldKey]) }}
       </el-tag>
+      <!-- [PII 2026-12-14] 敏感字段：后端默认掩码，具备权限码时可单次揭示 -->
+      <PiiRevealValue
+        v-else-if="isPiiField(fieldKey)"
+        :object-type="objectType || ''"
+        :record-id="objectId"
+        :field-key="fieldKey"
+        :field="fieldDefs[fieldKey]"
+        :label="getFieldLabel(fieldKey)"
+        :value="formatReadValue(fieldKey)"
+      />
       <span
         v-else
         :class="['op-field-value', isBusinessKey(fieldKey) && 'op-field-value--primary']"
@@ -113,6 +123,8 @@
 <script setup>
 import ValueHelpField from '../ValueHelpField.vue'
 import FkLinkField from '../FkLinkField/FkLinkField.vue'
+import PiiRevealValue from '../PiiReveal/PiiRevealValue.vue'
+import { isMaskedPiiField } from '@/utils/piiField'
 import { dateFormatService } from '@/services/platform/DateFormatService'
 import { inject, computed } from 'vue'
 // [FIX] 显式导入 Element Plus 组件以支持动态 <component :is> 渲染
@@ -326,6 +338,11 @@ function getFieldLabel(key) {
 //   用于 view 模式下让主key 字段值用 YonDesign primary 橙色显示
 function isBusinessKey(key) {
   return props.fieldDefs[key]?.business_key === true
+}
+
+/** [PII 2026-12-14] 该字段是否由后端按 semantics.pii.mask 掩码展示 */
+function isPiiField(key) {
+  return isMaskedPiiField(props.fieldDefs?.[key])
 }
 
 function isRequired(key) {

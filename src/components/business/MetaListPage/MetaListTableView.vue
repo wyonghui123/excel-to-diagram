@@ -67,6 +67,8 @@
           <MetaListTableCell
             :row="row"
             :column="column"
+            :object-type="objectType"
+            :row-key="rowKey || 'id'"
             :cell-renderers="cellRenderers"
             :inline-edit-mode="inlineEditMode"
             :inline-edit-config="inlineEditConfig"
@@ -192,6 +194,8 @@ defineProps({
   loading: Boolean,
   data: { type: Array, default: () => [] },
   rowKey: String,
+  /** [PII 2026-12-14] 敏感列揭示需要的对象类型 */
+  objectType: { type: String, default: '' },
   options: { type: Object, default: () => ({}) },
   // [13.10 B2 2026-12-13] 列级条件告警样式；未声明 criticality 时父组件传 undefined
   cellClassName: Function,
