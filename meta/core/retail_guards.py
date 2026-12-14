@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.coercion import as_bool, as_int
@@ -25,6 +26,9 @@ RETAIL_DECLARATION_INVALID = 'RETAIL_DECLARATION_INVALID'
 RETAIL_DRAWER_INVALID = 'RETAIL_DRAWER_INVALID'
 RETAIL_DRAWER_CLOSE_INVALID = 'RETAIL_DRAWER_CLOSE_INVALID'
 RETAIL_RECEIPT_NOTE_INVALID = 'RETAIL_RECEIPT_NOTE_INVALID'
+RETAIL_PROMOTION_PUBLISH_INVALID = 'RETAIL_PROMOTION_PUBLISH_INVALID'
+RETAIL_CLEARANCE_APPLY_INVALID = 'RETAIL_CLEARANCE_APPLY_INVALID'
+RETAIL_STORE_PRICE_INVALID = 'RETAIL_STORE_PRICE_INVALID'
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
@@ -43,6 +47,17 @@ RECEIPT_NOTE_DISPUTED = 'disputed'
 RECEIPT_NOTE_STATUSES = frozenset({
     RECEIPT_NOTE_DRAFT, RECEIPT_NOTE_CONFIRMED, RECEIPT_NOTE_DISPUTED,
 })
+
+#: 促销 / 日清（R3）状态字面量：与 YAML enum_values、v566 seed、DDL CHECK 一致
+PROMOTION_ACTIVE = 'active'
+PROMOTION_PUBLISHABLE_STATUSES = frozenset({'approved'})
+CLEARANCE_APPROVED = 'approved'
+CLEARANCE_EXECUTED = 'executed'
+
+#: 门店价格管控三档（store_price_control_mode 枚举）
+PRICE_CONTROL_CENTRAL = 'central'
+PRICE_CONTROL_STORE = 'store'
+PRICE_CONTROL_STORE_RANGE = 'store_range'
 
 
 def _to_float(value: Any) -> float:
@@ -77,6 +92,84 @@ def _count(ctx: GuardContext, sql: str,
     if row is None:
         return None
     return int(row.get('n') or 0)
+
+
+def _load_all(ctx: GuardContext, sql: str,
+              params: Sequence[Any]) -> Optional[List[Dict[str, Any]]]:
+    """多行查询；表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
+    try:
+        return [dict(row) for row in ctx.query(sql, params)]
+    except Exception:  # noqa: BLE001 - 精简夹具缺表
+        return None
+
+
+def _json_list(value: Any) -> List[Any]:
+    """json 列可能是已解析数组或文本；非数组一律视为空（档位未声明）。"""
+    if isinstance(value, list):
+        return value
+    if not value:
+        return []
+    try:
+        loaded = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    return loaded if isinstance(loaded, list) else []
+
+
+def _json_dict(value: Any) -> Dict[str, Any]:
+    """json 键列可能是已解析对象或文本；非对象一律视为空。"""
+    if isinstance(value, dict):
+        return value
+    if not value:
+        return {}
+    try:
+        loaded = json.loads(value)
+    except (TypeError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _optional_float(value: Any) -> Optional[float]:
+    if value is None or str(value).strip() == '':
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _base_price_of(ctx: GuardContext, data: Mapping,
+                   item_id: int) -> Optional[float]:
+    """同价目表中「只含 item_id 键」的物料基础价（门店价区间校验的基准）。"""
+    table_id = _to_int(data.get('rate_table_id'))
+    if not item_id or not table_id:
+        return None
+    rows = _load_all(
+        ctx, "SELECT keys, value, rate FROM rate_records "
+             "WHERE rate_table_id = ? AND status = 'active'", [table_id])
+    if not rows:
+        return None
+    for row in rows:
+        keys = _json_dict(row.get('keys'))
+        if _to_int(keys.get('location_id')):
+            continue
+        if _to_int(keys.get('item_id')) != item_id:
+            continue
+        raw = row.get('value') if row.get('value') is not None else row.get('rate')
+        return _optional_float(raw)
+    return None
+
+
+def _item_cost(ctx: GuardContext, item_id: int) -> Optional[float]:
+    """物料成本（用于 min_margin_pct）；成本列缺失返回 ``None``（不猜）。"""
+    row = _load_one(ctx, 'SELECT * FROM items WHERE id = ?', [item_id])
+    if not row:
+        return None
+    for column in ('standard_cost', 'moving_average_cost', 'last_cost'):
+        cost = _optional_float(row.get(column))
+        if cost is not None:
+            return cost
+    return None
 
 
 def _force_without_reason(data: Mapping, field_name: str = 'force') -> bool:
@@ -430,8 +523,233 @@ def retail_receipt_note_post(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+# ------------------------------------------------------------------- 门店改价
+@register('retail_store_price_change')
+def retail_store_price_change(ctx: GuardContext) -> GuardResult:
+    """门店价三档约束（D-R11 / §12.7.7 D「三档改价约束」）。
+
+    只对**含 ``location_id`` 键**的费率记录生效（即门店价）；其余费率记录
+    （物料基础价、运输价等）一律放行——门槛由各自的业务守卫负责。
+
+      · ``central``     集中管控：门店价只能由总部价目表下发，门店不得维护；
+      · ``store``       门店自主：放行；
+      · ``store_range`` 区间管控：``min_margin_pct`` / ``max_discount_pct``
+        至少配一项（YAML 不变量），并按同价目表的物料基础价校验折扣上限。
+    """
+    data = ctx.effective_data
+    keys = _json_dict(data.get('keys'))
+    location_id = _to_int(keys.get('location_id'))
+    if not location_id:
+        return GuardResult.pass_()
+
+    profile = _load_one(
+        ctx, 'SELECT price_control_mode, min_margin_pct, max_discount_pct '
+        'FROM store_profiles WHERE location_id = ?', [location_id])
+    if profile is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not profile:
+        return GuardResult.fail(
+            '门店 %s 未配置经营属性，不能维护门店价' % location_id, 'keys',
+            RETAIL_STORE_PRICE_INVALID)
+
+    mode = _text(profile.get('price_control_mode'))
+    if mode == PRICE_CONTROL_CENTRAL:
+        return GuardResult.fail(
+            '门店 %s 为集中管控（central），门店价只能由总部价目表下发'
+            % location_id, 'keys', RETAIL_STORE_PRICE_INVALID)
+    if mode == PRICE_CONTROL_STORE:
+        return GuardResult.pass_()
+    if mode != PRICE_CONTROL_STORE_RANGE:
+        return GuardResult.fail(
+            '门店 %s 的价格管控档位 %r 非法（central / store / store_range）'
+            % (location_id, mode), 'keys', RETAIL_STORE_PRICE_INVALID)
+
+    max_discount = _optional_float(profile.get('max_discount_pct'))
+    min_margin = _optional_float(profile.get('min_margin_pct'))
+    if max_discount is None and min_margin is None:
+        return GuardResult.fail(
+            '门店 %s 为 store_range，但未配置 min_margin_pct / max_discount_pct，'
+            '门店改价一律拒绝' % location_id, 'keys',
+            RETAIL_STORE_PRICE_INVALID)
+
+    price = _to_float(data.get('value') if data.get('value') is not None
+                      else data.get('rate'))
+    if price <= 0:
+        return GuardResult.fail(
+            '门店价必须为正数（当前 %s）' % price, 'value',
+            RETAIL_STORE_PRICE_INVALID)
+
+    item_id = _to_int(keys.get('item_id'))
+    base_price = _base_price_of(ctx, data, item_id)
+    if base_price is None:
+        return GuardResult.fail(
+            '同价目表缺少物料 %s 的基础价，无法校验门店价区间' % item_id,
+            'keys', RETAIL_STORE_PRICE_INVALID)
+    if base_price <= 0:
+        return GuardResult.fail(
+            '物料 %s 基础价非正（%s），无法校验门店价区间'
+            % (item_id, base_price), 'keys', RETAIL_STORE_PRICE_INVALID)
+
+    discount = 1.0 - price / base_price
+    if max_discount is not None and discount > max_discount + 1e-9:
+        return GuardResult.fail(
+            '门店价折扣 %s 超过上限 %s（基础价 %s / 门店价 %s）'
+            % (round(discount, 4), max_discount, base_price, price), 'value',
+            RETAIL_STORE_PRICE_INVALID)
+
+    if min_margin is not None:
+        cost = _item_cost(ctx, item_id)
+        if cost is None:
+            return GuardResult.fail(
+                '物料 %s 缺少成本口径，无法校验 min_margin_pct' % item_id,
+                'value', RETAIL_STORE_PRICE_INVALID)
+        margin = (price - cost) / price if price else 0.0
+        if margin < min_margin - 1e-9:
+            return GuardResult.fail(
+                '门店价毛利率 %s 低于下限 %s（成本 %s / 门店价 %s）'
+                % (round(margin, 4), min_margin, cost, price), 'value',
+                RETAIL_STORE_PRICE_INVALID)
+    return GuardResult.pass_()
+
+
+# ------------------------------------------------------------------- 促销发布
+@register('retail_promotion_publish')
+def retail_promotion_publish(ctx: GuardContext) -> GuardResult:
+    """促销发布：``approved → active`` 且时间窗合法 / scope 非空 / 同 scope 窗口内
+    ``priority`` 唯一（§12.7.7 B）。
+
+    只拦绕过服务层的通用 CRUD 写（``crud_update``）；正常路径由
+    ``PromotionService.publish`` 承担，本守卫复刻阻塞性事实。
+    注：求值器对「无 scope 行」按「全门店」处理（§4.4.6），发布守卫仍要求显式
+    声明 scope —— 避免「上线忘了圈范围」把活动误投全部门店。
+    """
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if _text(data.get('status')) != PROMOTION_ACTIVE:
+        return GuardResult.pass_()
+    if _text(old.get('status')) == PROMOTION_ACTIVE:
+        return GuardResult.pass_()  # 已生效行的其它字段更新不重复裁决
+    old_status = _text(old.get('status'))
+    if old_status and old_status not in PROMOTION_PUBLISHABLE_STATUSES:
+        return GuardResult.fail(
+            '活动当前状态为 %s，发布只能从 approved 发起（审批唯一通道）'
+            % old_status, 'status', RETAIL_PROMOTION_PUBLISH_INVALID)
+
+    valid_from = _text(data.get('valid_from'))
+    valid_to = _text(data.get('valid_to'))
+    if not valid_from or not valid_to:
+        return GuardResult.fail(
+            '发布促销必须声明生效时间与失效时间', 'valid_from',
+            RETAIL_PROMOTION_PUBLISH_INVALID)
+    if valid_from >= valid_to:
+        return GuardResult.fail(
+            '促销失效时间必须晚于生效时间（%s ≥ %s）' % (valid_from, valid_to),
+            'valid_to', RETAIL_PROMOTION_PUBLISH_INVALID)
+
+    promotion_id = _to_int(data.get('id')) or _to_int(ctx.row_id)
+    if not promotion_id:
+        return GuardResult.fail(
+            '发布促销必须指向已存在的活动（先 draft / approved 再发布）', 'id',
+            RETAIL_PROMOTION_PUBLISH_INVALID)
+
+    scopes = _count(
+        ctx, 'SELECT COUNT(*) AS n FROM promotion_scopes WHERE promotion_id = ?',
+        [promotion_id])
+    if scopes is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not scopes:
+        return GuardResult.fail(
+            '促销 %s 未声明适用范围，不能发布（scope_min_one）' % promotion_id,
+            'promotion_id', RETAIL_PROMOTION_PUBLISH_INVALID)
+
+    conflicts = _count(
+        ctx,
+        'SELECT COUNT(*) AS n FROM promotions p '
+        '  JOIN promotion_rules r ON r.promotion_id = p.id '
+        '  JOIN promotion_rules r2 ON r2.promotion_id = ? '
+        '  JOIN promotion_scopes s ON s.promotion_id = p.id '
+        '  JOIN promotion_scopes s2 ON s2.promotion_id = ? '
+        " WHERE p.status = 'active' AND p.id <> ? "
+        '   AND r.priority = r2.priority '
+        '   AND s.scope_type = s2.scope_type AND s.scope_ref = s2.scope_ref '
+        '   AND p.valid_from < ? AND p.valid_to > ?',
+        [promotion_id, promotion_id, promotion_id, valid_to, valid_from])
+    if conflicts is None:
+        return GuardResult.pass_()
+    if conflicts:
+        return GuardResult.fail(
+            '同一范围同一时间窗内已有同优先级活动生效（priority_unique 冲突 %d 处）'
+            % conflicts, 'priority', RETAIL_PROMOTION_PUBLISH_INVALID)
+    return GuardResult.pass_()
+
+
+# ------------------------------------------------------------------- 日清执行
+@register('retail_clearance_apply')
+def retail_clearance_apply(ctx: GuardContext) -> GuardResult:
+    """日清执行：``approved → executed``，且数量勾稽 / 档位存在 / 报损去向完整。
+
+    数量勾稽（§4.4.9 不变量）：``qty_before = qty_cleared + qty_damaged``；
+    折价不写价目表（D-R40），故执行前必须在行上声明档位契约 ``discount_tiers``。
+    """
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if _text(data.get('status')) != CLEARANCE_EXECUTED:
+        return GuardResult.pass_()
+    if _text(old.get('status')) != CLEARANCE_APPROVED:
+        return GuardResult.fail(
+            '日清单只有 approved 状态可执行（当前 %s）'
+            % (_text(old.get('status')) or '未知'),
+            'status', RETAIL_CLEARANCE_APPLY_INVALID)
+
+    clearance_id = (_to_int(old.get('id')) or _to_int(ctx.row_id)
+                    or _to_int(data.get('id')))
+    if not clearance_id:
+        return GuardResult.fail('日清执行必须指定日清单', 'id',
+                                RETAIL_CLEARANCE_APPLY_INVALID)
+
+    lines = _load_all(
+        ctx,
+        'SELECT id, line_no, qty_before, qty_cleared, qty_damaged, '
+        'disposal_mode, discount_tiers FROM store_stock_clearance_lines '
+        'WHERE store_stock_clearance_id = ?', [clearance_id])
+    if lines is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not lines:
+        return GuardResult.fail(
+            '日清单 %s 没有明细行，不能执行' % clearance_id, 'id',
+            RETAIL_CLEARANCE_APPLY_INVALID)
+
+    for line in lines:
+        line_no = _to_int(line.get('line_no'))
+        before = _to_float(line.get('qty_before'))
+        cleared = _to_float(line.get('qty_cleared'))
+        damaged = _to_float(line.get('qty_damaged'))
+        if abs(before - (cleared + damaged)) > 1e-4:
+            return GuardResult.fail(
+                '日清行 %s 数量不勾稽：qty_before=%s ≠ qty_cleared+qty_damaged=%s'
+                % (line_no, before, cleared + damaged), 'qty_before',
+                RETAIL_CLEARANCE_APPLY_INVALID)
+        if cleared < 0 or damaged < 0:
+            return GuardResult.fail(
+                '日清行 %s 数量不能为负' % line_no, 'qty_cleared',
+                RETAIL_CLEARANCE_APPLY_INVALID)
+        if cleared + damaged <= 0:
+            continue
+        if not _json_list(line.get('discount_tiers')):
+            return GuardResult.fail(
+                '日清行 %s 缺少折价档位 discount_tiers（tier_required）' % line_no,
+                'discount_tiers', RETAIL_CLEARANCE_APPLY_INVALID)
+        if damaged > 0 and not _text(line.get('disposal_mode')):
+            return GuardResult.fail(
+                '日清行 %s 报损数量大于 0，必须填写废弃方式 disposal_mode'
+                % line_no, 'disposal_mode', RETAIL_CLEARANCE_APPLY_INVALID)
+    return GuardResult.pass_()
+
+
 __all__: List[str] = [
     'RETAIL_SHIFT_INVALID', 'RETAIL_SHIFT_CLOSE_BLOCKED',
     'RETAIL_DECLARATION_INVALID', 'RETAIL_DRAWER_INVALID',
     'RETAIL_DRAWER_CLOSE_INVALID', 'RETAIL_RECEIPT_NOTE_INVALID',
+    'RETAIL_PROMOTION_PUBLISH_INVALID', 'RETAIL_CLEARANCE_APPLY_INVALID',
+    'RETAIL_STORE_PRICE_INVALID',
 ]

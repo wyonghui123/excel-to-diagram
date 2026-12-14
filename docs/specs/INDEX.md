@@ -1,13 +1,14 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 556 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 557 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (430)
+## （根目录） (431)
 
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 967 行 · 2026-12-14
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1395 行 · 2026-12-14
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1025 行 · 2026-12-14
+- [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 248 行 · 2026-12-14
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1421 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [零售 POS 头部产品研究（第二轮）：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决](research-retail-head-products-r2-2026-12-14.md) · 162 行 · 2026-12-14

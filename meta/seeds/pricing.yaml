@@ -38,6 +38,13 @@ records:
       source_type: static
       is_price_relevant: true
       description: 客户：客户级价目（二期键使用）
+    # [零售 R3 2026-12-14] 门店价维度（D-R19 / D-R36）：让 key_schema.key_fields 能引用门店；
+    #   门店价 = rate_record.keys={location_id, item_id}，不建 retail_price 表。
+    - object_type: location
+      field_id: location_id
+      source_type: master
+      is_price_relevant: true
+      description: 门店：门店价匹配维度（rate_record.keys={location_id,item_id}）
     # [运输 P1 2026-11-24] 运输运价维度。field_id 是因子标识（运行时 slot_keys 的键名），
     #   由 TransportPricingService 从 shipment/lane 上下文填充；不建主数据外键。
     - object_type: carrier
@@ -61,6 +68,11 @@ records:
       name: 运输匹配键
       key_fields: [carrier_id, lane_id]
       description: 按承运商 + 线路匹配运价记录
+    # [零售 R3] 门店 × 物料；门店价匹配键（D-R19 / §4.4.10）
+    - code: store_item
+      name: 门店 × 物料匹配键
+      key_fields: [location_id, item_id]
+      description: 按门店 + 物料匹配门店价（rate_record.keys={location_id,item_id}）
 
   lookup_sequence:
     - code: LK_ITEM_STD
@@ -75,6 +87,15 @@ records:
         - seq: 1
           key_schema: {bo: key_schema, code: KS_TRANSPORT}
       description: 首槽位按承运商 + 线路键查运价记录
+    # [零售 R3] 门店价优先、缺失回落物料基础价：命中即止（rate_record.hit_policy 默认 exclusive）
+    - code: LK_STORE_ITEM
+      name: 门店价查找序列
+      steps:
+        - seq: 10
+          key_schema: {bo: key_schema, code: store_item}
+        - seq: 20
+          key_schema: {bo: key_schema, code: KS_ITEM}
+      description: 先按门店 × 物料取门店价，未命中回落物料基础价（门店价下线回落）
 
   rate_type:
     - code: RT_LIST_PRICE

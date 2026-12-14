@@ -73,7 +73,7 @@
         "render_as": { "type": "string" },
         "renderer": {
           "type": "string",
-          "enum": ["status", "progress", "money", "percent", "datetime"],
+          "enum": ["status", "progress", "money", "percent", "datetime", "countdown"],
           "description": "[N2] 单元格渲染器 id，必须命中前端 cellRenderers 注册表；未声明走默认渲染。"
         },
         "renderer_options": { "type": "object" },

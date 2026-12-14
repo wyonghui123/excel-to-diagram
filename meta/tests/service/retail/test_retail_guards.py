@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS locations (
 RETAIL_GUARD_NAMES = {
     'retail_shift_open', 'retail_shift_close', 'retail_declaration_add',
     'retail_drawer_open', 'retail_drawer_close', 'retail_receipt_note_post',
+    'retail_promotion_publish', 'retail_clearance_apply',
 }
 
 RECEIPTS_DDL = """
@@ -146,7 +147,7 @@ def _run(name, ctx):
 # ---------------------------------------------------------------------------
 
 def test_retail_guards_are_registered():
-    """5 个 R1 守卫 + 1 个 R2 守卫在 GUARDS 注册（YAML 加载期可解析）。"""
+    """5 个 R1 守卫 + 1 个 R2 守卫 + 2 个 R3 守卫在 GUARDS 注册（YAML 加载期可解析）。"""
     assert RETAIL_GUARD_NAMES <= set(GUARDS)
 
 
@@ -380,3 +381,183 @@ def test_receipt_note_guard_requires_listed_items(env):
         'receipt_id': 900, 'store_id': STORE_ID, 'status': 'draft'}))
     assert not result.ok
     assert 'listing_required' in result.message
+
+
+# ---------------------------------------------------------------------------
+# R3：retail_promotion_publish / retail_clearance_apply
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def r3_env():
+    from meta.migrations.v566__retail_pricing_promotion import TABLE_SQLS as R3
+
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    for ddl in R3:
+        conn.execute(ddl)
+    ds = MemDataSource(conn)
+    try:
+        yield {'conn': conn, 'ds': ds}
+    finally:
+        conn.close()
+
+
+def _promotion_row(ds, status='approved', code='P1'):
+    return ds.insert('promotions', {
+        'code': code, 'name': code, 'channel': 'all', 'status': status,
+        'valid_from': '2026-12-14 00:00', 'valid_to': '2026-12-15 00:00',
+        'tenant_id': 1,
+    })
+
+
+def _promotion_rule(ds, promotion_id, priority=100):
+    return ds.insert('promotion_rules', {
+        'promotion_id': promotion_id, 'type': 'percent_off',
+        'concurrency_mode': 'exclusive', 'priority': priority,
+        'benefit': '{"percent": 0.2}', 'version': 1, 'tenant_id': 1,
+    })
+
+
+def _promotion_scope(ds, promotion_id, scope_ref='9'):
+    return ds.insert('promotion_scopes', {
+        'promotion_id': promotion_id, 'scope_type': 'item',
+        'scope_ref': scope_ref, 'item_id': int(scope_ref), 'tenant_id': 1,
+    })
+
+
+def _promotion_ctx(r3_env, params, old_data=None):
+    return GuardContext(
+        object_id='promotion', action='crud_update', params=dict(params),
+        old_data=dict(old_data or {}), data_source=r3_env['ds'],
+        row_id=(old_data or {}).get('id'))
+
+
+def test_promotion_publish_guard_passes_approved_with_scope(r3_env):
+    promotion_id = _promotion_row(r3_env['ds'])
+    _promotion_rule(r3_env['ds'], promotion_id)
+    _promotion_scope(r3_env['ds'], promotion_id)
+    result = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env,
+        {'id': promotion_id, 'status': 'active',
+         'valid_from': '2026-12-14 00:00', 'valid_to': '2026-12-15 00:00'},
+        {'id': promotion_id, 'status': 'approved'}))
+    assert result.ok
+
+
+def test_promotion_publish_guard_requires_approved_origin(r3_env):
+    promotion_id = _promotion_row(r3_env['ds'], status='draft')
+    _promotion_scope(r3_env['ds'], promotion_id)
+    result = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env,
+        {'id': promotion_id, 'status': 'active',
+         'valid_from': '2026-12-14 00:00', 'valid_to': '2026-12-15 00:00'},
+        {'id': promotion_id, 'status': 'draft'}))
+    assert not result.ok
+    assert result.field_name == 'status'
+
+
+def test_promotion_publish_guard_requires_window(r3_env):
+    promotion_id = _promotion_row(r3_env['ds'])
+    _promotion_scope(r3_env['ds'], promotion_id)
+    missing = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env, {'id': promotion_id, 'status': 'active'},
+        {'id': promotion_id, 'status': 'approved', 'valid_from': '',
+         'valid_to': ''}))
+    assert not missing.ok
+    inverted = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env,
+        {'id': promotion_id, 'status': 'active',
+         'valid_from': '2026-12-15 00:00', 'valid_to': '2026-12-14 00:00'},
+        {'id': promotion_id, 'status': 'approved'}))
+    assert not inverted.ok
+    assert inverted.field_name == 'valid_to'
+
+
+def test_promotion_publish_guard_requires_scope(r3_env):
+    promotion_id = _promotion_row(r3_env['ds'])
+    result = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env,
+        {'id': promotion_id, 'status': 'active',
+         'valid_from': '2026-12-14 00:00', 'valid_to': '2026-12-15 00:00'},
+        {'id': promotion_id, 'status': 'approved'}))
+    assert not result.ok
+    assert result.field_name == 'promotion_id'
+
+
+def test_promotion_publish_guard_blocks_priority_conflict(r3_env):
+    active_id = _promotion_row(r3_env['ds'], status='active', code='A1')
+    _promotion_rule(r3_env['ds'], active_id, priority=50)
+    _promotion_scope(r3_env['ds'], active_id)
+    pending_id = _promotion_row(r3_env['ds'], code='A2')
+    _promotion_rule(r3_env['ds'], pending_id, priority=50)
+    _promotion_scope(r3_env['ds'], pending_id)
+    result = _run('retail_promotion_publish', _promotion_ctx(
+        r3_env,
+        {'id': pending_id, 'status': 'active',
+         'valid_from': '2026-12-14 00:00', 'valid_to': '2026-12-15 00:00'},
+        {'id': pending_id, 'status': 'approved'}))
+    assert not result.ok
+    assert result.field_name == 'priority'
+
+
+def _clearance_rows(ds, status='approved', qty_before=3.0, qty_cleared=2.0,
+                    qty_damaged=1.0, tiers='[{"after_minutes":0,'
+                                           '"discount_pct":0.3}]',
+                    disposal_mode='discard'):
+    clearance_id = ds.insert('store_stock_clearances', {
+        'store_id': 7, 'business_date': '2026-12-14', 'cutoff_time': '22:00',
+        'status': status, 'tenant_id': 1,
+    })
+    ds.insert('store_stock_clearance_lines', {
+        'store_stock_clearance_id': clearance_id, 'line_no': 1, 'item_id': 9,
+        'qty_before': qty_before, 'qty_cleared': qty_cleared,
+        'qty_damaged': qty_damaged, 'disposal_mode': disposal_mode or None,
+        'discount_tiers': tiers, 'tenant_id': 1,
+    })
+    return clearance_id
+
+
+def _clearance_ctx(r3_env, clearance_id, old_status='approved'):
+    return GuardContext(
+        object_id='store_stock_clearance', action='crud_update',
+        params={'id': clearance_id, 'status': 'executed'},
+        old_data={'id': clearance_id, 'status': old_status},
+        data_source=r3_env['ds'], row_id=clearance_id)
+
+
+def test_clearance_apply_guard_passes_balanced_lines(r3_env):
+    clearance_id = _clearance_rows(r3_env['ds'])
+    assert _run('retail_clearance_apply',
+                _clearance_ctx(r3_env, clearance_id)).ok
+
+
+def test_clearance_apply_guard_requires_approved(r3_env):
+    clearance_id = _clearance_rows(r3_env['ds'], status='draft')
+    result = _run('retail_clearance_apply',
+                  _clearance_ctx(r3_env, clearance_id, old_status='draft'))
+    assert not result.ok
+    assert result.field_name == 'status'
+
+
+def test_clearance_apply_guard_blocks_qty_mismatch(r3_env):
+    clearance_id = _clearance_rows(r3_env['ds'], qty_before=3.0,
+                                   qty_cleared=2.0, qty_damaged=0.5)
+    result = _run('retail_clearance_apply',
+                  _clearance_ctx(r3_env, clearance_id))
+    assert not result.ok
+    assert result.field_name == 'qty_before'
+
+
+def test_clearance_apply_guard_requires_tiers(r3_env):
+    clearance_id = _clearance_rows(r3_env['ds'], tiers='')
+    result = _run('retail_clearance_apply',
+                  _clearance_ctx(r3_env, clearance_id))
+    assert not result.ok
+    assert result.field_name == 'discount_tiers'
+
+
+def test_clearance_apply_guard_requires_disposal_mode(r3_env):
+    clearance_id = _clearance_rows(r3_env['ds'], disposal_mode='')
+    result = _run('retail_clearance_apply',
+                  _clearance_ctx(r3_env, clearance_id))
+    assert not result.ok
+    assert result.field_name == 'disposal_mode'

@@ -1,4 +1,4 @@
-# 促销规则 (Promotion Rule) — 声明式规则：类型 / 并发 / 优先级 / 门槛与优惠（R3 / v563 待建）
+# 促销规则 (Promotion Rule) — 声明式规则：类型 / 并发 / 优先级 / 门槛与优惠（R3 / v566）
 # 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1
 #
 # 口径:
@@ -7,7 +7,7 @@
 #  - concurrency_mode 一期只实现 exclusive（同一行取 priority 最小者）；best_price 仅预留字段
 #  - priority 默认 100，小者优先；同优先级比 version 新者，仍相同取优惠金额最大者
 #  - 交易快照只引用 rule_id + version；规则变更必须新版本行，旧版本不覆盖不删除
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
 
 id: promotion_rule
 name: 促销规则

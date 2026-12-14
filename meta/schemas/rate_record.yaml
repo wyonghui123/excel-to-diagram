@@ -644,3 +644,11 @@ import_export:
   cascade_import: false
   conflict_strategy: upsert
   conflict_key: code
+
+# [零售 R3 2026-12-14] 门店价三档约束（D-R11 / §12.7.7 D「三档改价约束」）：
+#   守卫只对 keys 含 location_id 的费率记录（门店价）生效；物料基础价 / 运输价等
+#   非门店价记录一律放行。central = 禁止门店维护；store = 放行；
+#   store_range = 按 store_profiles.min_margin_pct / max_discount_pct 校验。
+guards:
+  - name: retail_store_price_change
+    actions: [crud_create, crud_update]

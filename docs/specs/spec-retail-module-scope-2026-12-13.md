@@ -1,6 +1,6 @@
 # Retail 模块构建分析（域分解 · 对象清单 · 分期）
 
-> 状态：**草案 v0.14（2026-12-14，R2 ③ 落地：盘点差异过账派生 `tasks`，R2 硬验收七条全部闭合）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
+> 状态：**草案 v0.16（2026-12-14，R2 已提交 `ccaeec17`；R3 已实现：v566 五表 / 7 枚举 / 3 权限码 / 门店价种子 + 3 服务 + 3 动作 + 3 守卫 + `GET /retail/prices`，§12.7.7 / D-R36–D-R41 已落地）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
 > 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）。
 
 ## 0. 先更正上一轮的切口错误
@@ -835,14 +835,14 @@ python -m meta.tools.validate_ui_view_config
 | R1 | `store_shift_declaration` | `store_shift_declaration.add` | `retail_declaration_add` | `start_amount_once`、`before_first_posted`、`post_blind_requires_note` |
 | R1 | `cash_drawer_session` | `cash_drawer_session.open` / `close` | `retail_drawer_open`、`retail_drawer_close` | `shift_open`、`force_requires_reason`、`closing_count_required`、`variance_threshold` |
 | R2 | `store_receipt_note` | `store_receipt_note.post` | `retail_receipt_note_post` | `listing_required`、`transfer_linked` |
-| R3 | `promotion` | `promotion.publish` / `disable` | `retail_promotion_publish` | `window_overlap`、`priority_unique`、`scope_min_one` |
+| R3 | `promotion` / `store_stock_clearance` | `promotion.publish` / `promotion.revoke`；`store_stock_clearance.apply` | `retail_promotion_publish`、`retail_clearance_apply` | 促销：`window_overlap`、`priority_unique`、`scope_min_one`、`approved_only`；日清：`clearance_approved`、`qty_identity`、`tier_required` |
 | R4 | `retail_transaction` | `retail_transaction.submit` / `post` / `void` | `retail_txn_post` | `amount_identity`、`weighing_plu`、`listing_valid`、`shift_belongs`、`idempotent_key` |
 | R5 | `retail_return` | `retail_return.create` | `retail_return_create` | `returnable_qty`、`cross_store_permission`、`origin_status` |
 | R6 | `store_day_close` | `store_day_close.close` | `retail_day_close` | `all_shifts_closed`、`tender_reconciled`、`variance_approved` |
 
 #### 12.7.4 元数据登记检查表（每批验收都跑）
 
-| 项 | R1/R2 现状 | 验收命令 / 文件 |
+| 项 | R1–R3 现状 | 验收命令 / 文件 |
 |---|---|---|
 | schema YAML + 唯一键 + 索引 | 完成（R2 增 `transfer_order.source` / `replenishment_request_no`） | `python -m meta.tools.schema_lint --fail-on-stale` |
 | 迁移 `migrate/verify/rollback` | 完成（v560/v561/v565；含 v560 六表 DDL 与快照逐字一致） | `test_v560_store_foundation.py` + `test_v565_store_inventory_works.py` |
@@ -856,6 +856,8 @@ python -m meta.tools.validate_ui_view_config
 | API 路由 + guard 集成 | R1.5 完成 `GET /stores/{id}`；R2 完成 `GET /availability`（共 8 条契约） | `python d:\filework\test.py --file meta/tests/api/test_retail_api.py` |
 | 权限码落库（`permissions` 行） | **R2 完成**：v565 播种 9 个 R1 码 + `retail:post_receipt_note`；「角色=权限集」，迁移不写 `permission_set_permissions`（见 §12.7.6 B） | `test_v565_store_inventory_works.py` |
 | 盘点差异任务（R2 ③） | **完成**：`inventory_count_service.post` 在过账事务内建 `tasks`（`origin_key=inventory_count:<id>`，口径见 §12.7.6 A），返回 `variance_task_id` | `meta/tests/service/inventory/test_inventory_count_variance_task.py`（4 条） |
+| R3 表 / 种子 / 枚举 | **完成**：v566 五表（DDL 与快照逐字一致）+ `meta/seeds/pricing.yaml` 补 `location` 因子 / `store_item` key_schema / `LK_STORE_ITEM` 序列 + 7 个枚举三处一致（§12.7.7 B） | `test_v566_pricing_promotion.py`（6 条）+ 枚举一致性 R3 段（8 条） |
+| R3 动作 / 守卫 / 权限 / 端点 | **完成**：`promotion.publish` / `promotion.revoke` / `store_stock_clearance.apply` + `retail_promotion_publish` / `retail_clearance_apply` + `retail_store_price_change`（三档改价约束，挂 `rate_record`）+ 3 个权限码 + `GET /api/v1/retail/prices` | `test_promotion_service.py` / `test_store_clearance_service.py` / `test_store_price.py` / `test_retail_prices_api.py` |
 
 #### 12.7.5 修正顺序（R1.5，插在 R1 与 R2 之间）
 
@@ -904,6 +906,60 @@ R2 落地口径（已按此实现）：
 - `declaration_gate` 因他人 HEAD 的 `notification_delivery.yaml:variant_access` 报错（工作区未改动该文件）；
 - `test_layering_contract.py` 残留 3 条 HEAD 既有越层边（`fulfillment_*` / `work_order_fulfillment_actions`），R2 两个新服务无新增边。
 
+#### 12.7.7 R3 审视：单一事实源 × 元数据模型（v0.15）
+
+> 目标：R3（价格与促销）不引入第二套价格、第二套审批、第二个求值入口。以下逐项给出唯一事实源（SSOT）、落点与被禁止的写法。
+
+**A. SSOT 裁定（新增 D-R36…D-R41）**
+
+| 编号 | 唯一事实源 | 落点 | 被禁止 |
+|---|---|---|---|
+| D-R36 门店价 | 价目表 `rate_record`（`keys={location_id,item_id}`）+ `key_schema(code='store_item')` + `factor_catalog` 的 `location` 因子 | `meta/seeds/pricing.yaml` 幂等补种子；取价仍走 `pricing_determination` | 不建 `retail_price` 表；不在 `store_profile` / `items` 存门店价；不改取价引擎 |
+| D-R37 唯一生效价 | `pricing_determination` 出基础价，促销只在其上叠加；求值唯一实现 `promotion_evaluator.evaluate(ctx)` **纯函数**（只读上下文、不写库），唯一调用入口 `promotion_service` | R3 新服务 `promotion_evaluator.py` + `promotion_service.py` | 终端 / POS 自算折扣；求值器内写库；一期启用 `best_price` 组合模式（`exclusive` 之外不启用） |
+| D-R38 适用范围 | `promotion_scopes.scope_ref`（business_key 已含 `promotion_id, scope_type, scope_ref`） | `store_id` / `item_id` / `item_group_id` 仅回填派生列，服务单点写入 | 派生列可手填（必须 `readonly_always`）；同一 scope 写两种表示 |
+| D-R39 审批 | `change_request` + `approval_policy`（调价 / 促销发布 / 清货执行共用） | `promotions.approval_request_id` 只存外部审批单标识；`promotion_to_process_instance` 只做编排跟踪 | 审批与编排各自驱动状态；促销自建审批表 |
+| D-R40 清货价格 | `promotion` + `promotion_rule`（执行时按档位生成实例，时间窗 = 当日剩余时段） | `store_stock_clearance_lines.discount_tiers` 只是档位契约 | 把清货价写进 `rate_table`；给清货行加价格字段；清货执行时自算折后价 |
+| D-R41 清货库存 | `inventory_adjustment`（`source_doc_type='store_stock_clearance'`） | 清货/报损只生成调整单；服务层校验 `qty_before = qty_cleared + qty_damaged` | 直接改 `inventory_balance`；回写清货行数量 |
+
+> 与 R2 的衔接口径：可售量（SSOT #10）与价格（SSOT #11）互不引用——促销不读可售量、可售量不算促销；POS 行校验时先查可售再取价。
+
+**B. 元数据登记清单（R3 必须齐，少一项不算完成）**
+
+| 项 | 内容 |
+|---|---|
+| 新表（v566） | `promotions` / `promotion_rules` / `promotion_scopes` / `store_stock_clearances` / `store_stock_clearance_lines`（5 张；不建 `retail_price`） |
+| 种子 | `meta/seeds/pricing.yaml` 增 `factor_catalog` 的 `location` 因子 + `key_schema(code='store_item')`（幂等）；不新增价目表结构 |
+| 枚举（7 个） | `promotion_channel`、`promotion_status`、`promotion_rule_type`、`promotion_concurrency_mode`、`promotion_scope_type`、`store_stock_clearance_status`、`store_clearance_disposal_mode` → YAML `value_help` + v566 seed + DDL CHECK 三处一致，`test_retail_enum_consistency.py` 增 R3 段 |
+| 动作 / 守卫 / 权限 | `promotion.publish`（`retail:publish_promotion`，守卫 `retail_promotion_publish`：审批已通过 / 时间窗合法 / scope 非空 / 同 scope+窗口 `priority` 唯一）；`promotion.revoke`（`retail:revoke_promotion`）；`store_stock_clearance.apply`（`retail:apply_clearance`，守卫 `retail_clearance_apply`：状态 approved / 数量勾稽 / 档位存在）——**§12.7.3 原表只列了 promotion，日清单三件套本次补齐** |
+| 读端点 | `GET /api/v1/retail/prices?store_id=&item_ids=&at=`：取价 + 促销命中预览（只读，复用 `pricing_api` + evaluator，不新写取价） |
+| 状态机 | `promotions` 5 态（draft/approved/active/expired/revoked）与 `store_stock_clearances` 4 态（draft/approved/executed/cancelled）各**单表** `_transition`；`active` 进入条件 = approved ∧ `at ∈ [valid_from, valid_to)`；过期按时间窗判定，不依赖后台作业 |
+| 只读/派生 | `promotion_scopes.store_id/item_id/item_group_id`、`store_stock_clearance_lines.qty_before`、R4 行快照 `unit_price / line_gross / discount_allocated / line_net / price_source / promotion_hits` 一律 `readonly_always`（LINT-1） |
+| 迁移测试 | `test_v566_pricing_promotion.py`：migrate/verify/rollback + 7 枚举 + 权限码 + factor/key_schema 幂等 |
+
+**C. 服务落点（不越层）**
+
+- `meta/services/promotion_evaluator.py`：纯函数求值（输入：门店/商品/数量/会员标识/时间；输出：`PriceQuote{unit_price, price_source, promotion_hits}`），无 DB 写、无框架依赖；
+- `meta/services/promotion_service.py`：活动生命周期 + 审批联动 + 发布/撤销守卫对接；
+- `meta/services/store_clearance_service.py`：日清执行——生成促销实例（D-R40）+ 调 `inventory_adjustment_service` 报损（D-R41）+ 回填执行状态；
+- 门店价读写：复用 `rate_record` 的既有 CRUD + `change_request`，**不新增零售价格服务**。
+
+**D. R3 验收映射**
+
+| 验收（§7 R3） | 落点 | 测试 |
+|---|---|---|
+| 同一行同一时刻只有一个生效价 | evaluator `exclusive` + `priority` 唯一 | `test_promotion_evaluator.py` |
+| 行级价格快照 | `PriceQuote` 契约（R4 落 `retail_transaction_lines` 快照字段） | `test_promotion_evaluator.py`（输出契约） |
+| 调价/促销必须审批 + 时间窗 | `promotion_service` 状态机 + `change_request` | `test_promotion_service.py` |
+| 门店价下线回落 | `rate_record` 门店价缺失 → 区域/基础价 | `test_store_price.py` |
+| 日清阶梯折价 | 档位 → 促销实例 → 求值 | `test_store_clearance_service.py` |
+| 三档改价约束 | `store_profile.price_control_mode`（central 拒绝门店价；store_range 校验 `min_margin_pct` / `max_discount_pct`） | `test_store_price.py` |
+
+**E. 待裁决（R3 开篇时确认）**
+
+1. 清货促销实例编码与失效点：建议 `CLEAR-<store_id>-<business_date>-<line_no>`，失效时间 = 营业日切点（复用 `resolve_business_date`），不新写换算；
+2. `promotion_rules.version` 升级后，交易快照只存 `rule_id + version`，不存规则体；
+3. `promotions.channel` 与 `retail_transactions.channel` 是否合并枚举：建议保持独立（前者是活动投放渠道，后者是交易渠道），只约束取值交集。
+
 ---
 
 ## CHANGELOG
@@ -924,6 +980,8 @@ R2 落地口径（已按此实现）：
 | v0.12 | 2026-12-14 | R2 落地（门店库存作业，复用既有单据与参数）：① 迁移顺延为 `v565`（v562–v564 被 HCM 招聘占用），R3–R6 顺延 `v566`–`v569`；② 新建 `store_receipt_notes`（1 表，`dispute_task_id` 改 VARCHAR(200) 对齐 `tasks.id`）；③ `transfer_orders` 扩 `source`（DB 枚举 `transfer_order_source`）+ `replenishment_request_no`；④ 新增 `retail_availability_service`（委托 `StockAvailabilityService`，唯一可售口径：`unrestricted × owned` − 活跃预留）+ `store_receipt_service`（差异→`tasks`，`origin_key` 幂等，不双写收货数量）；⑤ 新增守卫 `retail_receipt_note_post`、动作 `store_receipt_note.post`、端点 `GET /api/v1/retail/availability`；⑥ v565 播种 10 个 `retail:*` 权限码 + 2 个控制参数（`domain=inventory`，因 `control_parameter_defs.domain` CHECK 不含 retail）；⑦ 测试 65 + 5 + 8 条全绿，schema 五门禁绿（`declaration_gate` 因他人 HEAD 既有 `notification_delivery.yaml:variant_access` 报错，与本域无关） |
 | v0.13 | 2026-12-14 | R2 收口审计：① 补 `meta/tests/migrations/test_v560_store_foundation.py`（v560 六表 DDL 与快照逐字一致 + v560/v561 migrate/verify/rollback/幂等，4 条）；② 枚举一致性补 `transfer_order_source`（YAML / v565 seed / 扩列 CHECK），枚举测试 10 条、零售服务 66 条全绿；③ 新增 §12.7.6：A 盘点差异→任务口径（落点 `inventory_count_service.post`、`origin_key=inventory_count:<id>`、差异凭证仍为调整单、验收 4 条）；B 权限落库口径澄清（角色=`permission_sets`、授权=`permission_set_permissions`、管理员靠 `*` 通配、迁移不写权限集绑定）；C 外部阻塞台账；④ §7 R2 ③ 与 §12.7.4 检查表同步（新增盘点差异任务行） |
 | v0.14 | 2026-12-14 | R2 ③ 落地：`inventory_count_service.post` 在过账事务内、`_apply_transition` 之后按 `origin_key=inventory_count:<id>` 幂等派生差异 `tasks`（`type='story'`/`P1`/`human`/`claim`，`doc_ref_type='inventory_count'`，`inputs` 含 `variance_line_count`/`variance_qty`/`adjustment_no`），返回 `variance_task_id`；差异凭证仍为差异调整单，不回写盘点行；新增 `test_inventory_count_variance_task.py` 4 条（有差异建 1 条 / 幂等 / 零差异不建 / 更正保留），盘点 22 + 调整 17 + 冻结 7 条回归全绿；R2 硬验收七条闭合 |
+| v0.15 | 2026-12-14 | R3 审视（单一事实源 × 元数据模型）：新增 §12.7.7 A SSOT 裁定 **D-R36–D-R41**（门店价唯一来源=价目表 + `store_item` key_schema；唯一生效价=evaluator 纯函数 + `exclusive`；范围唯一真源=`scope_ref`，回填列须 `readonly_always`；审批唯一通道=`change_request`；清货价格=促销实例、清货库存=调整单）；B 元数据登记清单（v566 五表、pricing 种子、7 枚举三处一致、3 动作 + 2 守卫 + 3 权限码、`GET /retail/prices`、单表状态机、迁移测试）；C 服务落点（`promotion_evaluator` / `promotion_service` / `store_clearance_service`，不新增价格服务）；D 验收映射；E 3 项待裁决；同步 §12.7.3 R3 行（补日清单三件套）与 §12.7.4 R3 行 |
+| v0.16 | 2026-12-14 | R3 落地：① `v566__retail_pricing_promotion.py` 建 5 表（DDL 与 `generated_schema.sql` 逐字一致、26 条索引）+ 7 locked 枚举 + 3 权限码 + 幂等门店价种子（`factor_catalog(location)` / `key_schema(store_item)` / `lookup_sequence(LK_STORE_ITEM)`）；② `promotion_evaluator`（纯函数，范围=同维 OR / 跨维 AND）+ `promotion_service`（单表状态机 + 发布/撤销 + 上下文装配）+ `store_clearance_service`（按档位生成 `CLEAR-<store>-<date>-<line>` 促销实例 + 报损调整单草稿）；③ 守卫 `retail_promotion_publish` / `retail_clearance_apply` / `retail_store_price_change`（三档改价，挂 `rate_record.yaml`）+ 3 个动作 handler + `GET /api/v1/retail/prices`（门店价优先 / 缺失回落）；④ 派生列 `readonly_always`（`promotion_scopes` 三列、`store_stock_clearance_lines.qty_before`）；⑤ 测试 6 + 14 + 11 + 9 + 15 + 5 + 守卫 8 + 枚举 8 条，零售服务 133 条全绿；六门禁中 `validate_ui_view_config` 为他人 HEAD 既有失败（`offer.yaml:countdown`）、分层剩 3 条 HEAD 既有越层边 + 招聘域登记缺口 |
 
 ---
 

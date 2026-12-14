@@ -24,6 +24,9 @@ from meta.migrations.v565__retail_store_inventory_works import (  # noqa: E402
     COLUMN_ADDS as R2_COLUMN_ADDS,
     NEW_ENUMS as R2_ENUMS,
 )
+from meta.migrations.v566__retail_pricing_promotion import (  # noqa: E402
+    NEW_ENUMS as R3_ENUMS, TABLE_SQLS as R3_TABLE_SQLS,
+)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
@@ -138,3 +141,66 @@ def test_transfer_order_source_is_consistent():
     assert seed == {'manual', 'replenishment'}
     assert _yaml_values('transfer_order_source') == seed, 'YAML 与 v565 seed 漂移'
     assert _r2_ddl_check_values('source') == seed, '扩列 CHECK 与 v565 seed 漂移'
+
+
+# --------------------------------------------------------------- R3（v566）
+#: enum_type_id → (table, column)；R3 全部 locked
+R3_ENUM_TARGETS = (
+    ('promotion_channel', 'promotions', 'channel'),
+    ('promotion_status', 'promotions', 'status'),
+    ('promotion_rule_type', 'promotion_rules', 'type'),
+    ('promotion_concurrency_mode', 'promotion_rules', 'concurrency_mode'),
+    ('promotion_scope_type', 'promotion_scopes', 'scope_type'),
+    ('store_stock_clearance_status', 'store_stock_clearances', 'status'),
+    ('store_clearance_disposal_mode', 'store_stock_clearance_lines',
+     'disposal_mode'),
+)
+
+
+def _r3_seed_values(enum_type_id):
+    for current, _name, _mutability, values in R3_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v566 未播种枚举 %s' % enum_type_id)
+
+
+def _r3_mutability(enum_type_id):
+    for current, _name, mutability, _values in R3_ENUMS:
+        if current == enum_type_id:
+            return mutability
+    raise AssertionError('v566 未播种枚举 %s' % enum_type_id)
+
+
+def _r3_table_sql(table):
+    prefix = 'CREATE TABLE IF NOT EXISTS %s (' % table
+    for sql in R3_TABLE_SQLS:
+        if sql.startswith(prefix):
+            return sql
+    return ''
+
+
+def _r3_ddl_check_values(table, column):
+    sql = _r3_table_sql(table)
+    marker = '%s IN (' % column
+    index = sql.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = sql.find(')', start)
+    raw = sql[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+@pytest.mark.parametrize('enum_type_id, table, column', R3_ENUM_TARGETS)
+def test_r3_locked_enum_is_consistent(enum_type_id, table, column):
+    """R3 locked 枚举：YAML / v566 seed / DDL CHECK 三处完全一致。"""
+    assert _r3_mutability(enum_type_id) == 'locked'
+    seed = _r3_seed_values(enum_type_id)
+    assert _yaml_values(enum_type_id) == seed, 'YAML enum_values 与 v566 seed 漂移'
+    assert _r3_ddl_check_values(table, column) == seed, 'DDL CHECK 与 v566 seed 漂移'
+
+
+def test_r3_enum_targets_cover_all_seeded_enums():
+    """R3 播种的 7 个枚举都必须有对应的三处一致性断言。"""
+    assert {row[0] for row in R3_ENUM_TARGETS} == {
+        row[0] for row in R3_ENUMS}

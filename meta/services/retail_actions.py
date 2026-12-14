@@ -18,7 +18,9 @@ from typing import Any, Dict
 
 from meta.core.action_kernel import failure as _fail, success as _ok
 from meta.services.cash_drawer_service import CashDrawerService
+from meta.services.promotion_service import PromotionService
 from meta.services.retail_common import RetailError
+from meta.services.store_clearance_service import StoreClearanceService
 from meta.services.store_receipt_service import StoreReceiptService
 from meta.services.store_shift_service import StoreShiftService
 
@@ -181,6 +183,47 @@ def post_receipt_note_handler(params: Dict[str, Any],
     return _run(action)
 
 
+# --------------------------------------------------------------------- 促销
+def publish_promotion_handler(params: Dict[str, Any],
+                              context=None) -> Dict[str, Any]:
+    """BO Action：`promotion.publish`（approved → active）。"""
+    params = dict(params or {})
+
+    def action():
+        promotion = PromotionService(_data_source()).publish(
+            _promotion_id(params), params, actor=_actor(params))
+        return _ok(promotion, '促销已发布')
+
+    return _run(action)
+
+
+def revoke_promotion_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`promotion.revoke`（→ revoked，不可复活）。"""
+    params = dict(params or {})
+
+    def action():
+        promotion = PromotionService(_data_source()).revoke(
+            _promotion_id(params), params, actor=_actor(params))
+        return _ok(promotion, '促销已撤销')
+
+    return _run(action)
+
+
+# --------------------------------------------------------------------- 日清
+def apply_clearance_handler(params: Dict[str, Any],
+                            context=None) -> Dict[str, Any]:
+    """BO Action：`store_stock_clearance.apply`（促销实例 + 报损调整单）。"""
+    params = dict(params or {})
+
+    def action():
+        result = StoreClearanceService(_data_source()).apply(
+            _clearance_id(params), params, actor=_actor(params))
+        return _ok(result, '日清已执行')
+
+    return _run(action)
+
+
 # --------------------------------------------------------------------- 入参
 def _shift_id(params: Dict[str, Any]) -> Any:
     return params.get('shift_id') or params.get('id')
@@ -192,3 +235,12 @@ def _session_id(params: Dict[str, Any]) -> Any:
 
 def _note_id(params: Dict[str, Any]) -> Any:
     return params.get('note_id') or params.get('id')
+
+
+def _promotion_id(params: Dict[str, Any]) -> Any:
+    return params.get('promotion_id') or params.get('id')
+
+
+def _clearance_id(params: Dict[str, Any]) -> Any:
+    return (params.get('store_stock_clearance_id')
+            or params.get('clearance_id') or params.get('id'))

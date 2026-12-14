@@ -1,4 +1,4 @@
-# 促销活动 (Promotion) — 活动头：时间窗 / 渠道 / 状态（R3 / v563 待建）
+# 促销活动 (Promotion) — 活动头：时间窗 / 渠道 / 状态（R3 / v566）
 # 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1
 #
 # 口径:
@@ -6,7 +6,7 @@
 #  - 状态机：draft → approved → active → expired；除 expired 外任一状态 → revoked，revoked 不可复活
 #  - 活动头不落规则与范围：分别落 promotion_rule / promotion_scope，本表只管时间窗、渠道与状态
 #  - 交易行只存 rule_id + rule_version 快照，不复制整条活动（复算依据 D-R4）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
 
 id: promotion
 name: 促销活动
@@ -338,3 +338,49 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R3 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32）：
+#   审批通过 ≠ 生效：approved 只表示审批完成，active 还须落在 [valid_from, valid_to)；
+#   过期按时间窗判定，不依赖后台作业（§12.7.7 B 状态机）。
+actions:
+  - id: promotion_publish
+    name: 发布促销
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.publish"
+    description: "发布促销（approved → active；时间窗合法 + scope 非空 + 同 scope 窗口 priority 唯一）"
+    action_ref: promotion.publish
+    authorization:
+      permission: retail:publish_promotion
+  - id: promotion_revoke
+    name: 撤销促销
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.revoke"
+    description: "撤销促销（除 expired 外任一状态 → revoked；必须填写 reason，revoked 不可复活）"
+    action_ref: promotion.revoke
+    authorization:
+      permission: retail:revoke_promotion
+
+action_runtime:
+  - action_ref: promotion.publish
+    handler: meta.services.retail_actions:publish_promotion_handler
+    description: "发布促销：状态机 + 守卫（窗口 / scope / priority）"
+    permission: retail:publish_promotion
+    governance: audit
+    idempotent: false
+  - action_ref: promotion.revoke
+    handler: meta.services.retail_actions:revoke_promotion_handler
+    description: "撤销促销：revoked 不可复活"
+    permission: retail:revoke_promotion
+    governance: audit
+    idempotent: true
+
+guards:
+  - name: retail_promotion_publish
+    actions: [crud_update]
+
+seeds:
+  permissions:
+    - retail:publish_promotion
+    - retail:revoke_promotion

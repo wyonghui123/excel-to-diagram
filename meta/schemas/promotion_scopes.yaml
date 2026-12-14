@@ -1,4 +1,4 @@
-# 促销适用范围 (Promotion Scope) — 活动作用维度（R3 / v563 待建）
+# 促销适用范围 (Promotion Scope) — 活动作用维度（R3 / v566）
 # 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1 / D-R14 / D-R19
 #
 # 口径:
@@ -6,7 +6,7 @@
 #  - 同一活动同一 scope_type 的 scope_ref 唯一（uq_promotion_scopes_scope）
 #  - 范围是收窄不是放宽：无范围行 = 全门店；有行则只命中声明维度，缺键不命中
 #  - 会员等级 / 款式维度以 scope_ref 编码承载（本期不建等级表与款式表，款式取商品 style_code）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
 
 id: promotion_scope
 name: 促销适用范围
@@ -160,6 +160,7 @@ fields:
     description: scope_type='store' 时由 scope_ref 解析回填的门店外键（用于权限过滤与索引）
     semantics:
       meaning: 门店
+      readonly_always: true
       display:
         type: association
         target_type: location
@@ -206,6 +207,7 @@ fields:
     description: scope_type in (item) 时由 scope_ref 解析回填的商品外键
     semantics:
       meaning: 商品
+      readonly_always: true
       display:
         type: association
         target_type: item
@@ -251,6 +253,7 @@ fields:
     description: scope_type='item_group' 时由 scope_ref 解析回填的商品组外键
     semantics:
       meaning: 商品组
+      readonly_always: true
       display:
         type: association
         target_type: item_group

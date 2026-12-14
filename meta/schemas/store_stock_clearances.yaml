@@ -1,4 +1,4 @@
-# 日清单 (Store Stock Clearance) — 门店日清：清零 / 报损 / 折价（R3 / v563 待建）
+# 日清单 (Store Stock Clearance) — 门店日清：清零 / 报损 / 折价（R3 / v566）
 # 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.9 / §12.1 / D-R13
 #
 # 口径:
@@ -6,7 +6,7 @@
 #  - 状态机：draft → approved → executed；draft / approved → cancelled；executed 不可逆，更正走新清单
 #  - 审批通过前不得执行（executed 只能由 approved 转来，服务层校验）
 #  - 折价不写 rate_table：按行 discount_tiers 生成当日 time_window_discount 促销实例（D-R13）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
 
 id: store_stock_clearance
 name: 门店日清单
@@ -247,3 +247,33 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R3 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32）：
+#   执行日清 = 生成促销实例（D-R40）+ 生成报损调整单（D-R41），不改 rate_table、
+#   不直接改 inventory_balance；数量勾稽与档位存在性由守卫复刻（§12.7.7 B）。
+actions:
+  - id: store_stock_clearance_apply
+    name: 执行日清
+    type: action
+    method: POST
+    path: "/api/v2/action/store_stock_clearance.apply"
+    description: "执行日清（approved → executed；数量勾稽 + 档位存在 → 促销实例 + 报损调整单）"
+    action_ref: store_stock_clearance.apply
+    authorization:
+      permission: retail:apply_clearance
+
+action_runtime:
+  - action_ref: store_stock_clearance.apply
+    handler: meta.services.retail_actions:apply_clearance_handler
+    description: "日清执行：按档位生成 time_window_discount 促销实例 + 生成报损调整单"
+    permission: retail:apply_clearance
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_clearance_apply
+    actions: [crud_update]
+
+seeds:
+  permissions:
+    - retail:apply_clearance

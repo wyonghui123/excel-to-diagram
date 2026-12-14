@@ -1585,6 +1585,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "promotion": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
+      },
       "process_instance": {
         "domain": "D10",
         "layer": "L1",

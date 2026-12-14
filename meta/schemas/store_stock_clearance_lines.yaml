@@ -1,4 +1,4 @@
-# 日清行 (Store Stock Clearance Line) — 逐商品清零 / 报损 / 折价档位（R3 / v563 待建）
+# 日清行 (Store Stock Clearance Line) — 逐商品清零 / 报损 / 折价档位（R3 / v566）
 # 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.9 / §12.1
 #
 # 口径:
@@ -6,7 +6,7 @@
 #  - 清零与报损分开记：qty_before 应等于 qty_cleared + qty_damaged（服务层校验，本表不写回库存）
 #  - disposal_mode 只对 qty_damaged > 0 的行生效；qty_cleared > 0 执行时报损，不直接改 inventory_balance
 #  - discount_tiers 是时段阶梯契约 [{after_minutes, discount_pct}]，执行时生成促销实例，不落 rate_table
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v566 播种（D-R33：YAML / seed / CHECK 三处一致）
 
 id: store_stock_clearance_line
 name: 日清行
@@ -198,6 +198,7 @@ fields:
     description: 日清基准时刻的可用数量（来自库存派生，不写回）
     semantics:
       meaning: 清零前数量
+      readonly_always: true
       data_category: number
     ui:
       widget: number
