@@ -59,6 +59,10 @@ class UIListViewColumn:
     #   {"when": {field, in|equals|not_empty}, "style": "warning|danger|success|muted"}
     #   仅影响单元格类名，不改变取值/可编辑性；未声明时为空 dict，表格 DOM 不变。
     criticality: Dict[str, Any] = field(default_factory=dict)
+    # [N2 2026-12-14] 单元格渲染器（仅展示层）：renderer 命中前端注册表时替代默认渲染；
+    #   未声明为空串 ⇒ 前端走原单元格分支，表格 DOM 不变。
+    renderer: str = ""
+    renderer_options: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

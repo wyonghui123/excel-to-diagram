@@ -141,3 +141,17 @@ def test_stats_metrics_typo_blocked():
     result = validate_docs(docs=[("demo.yaml", raw)])
     # 缺少必填 label + 未知键 lable，schema 会报多条；只要命中未知键即可
     assert any("lable" in err[2] for err in result["schema"])
+
+
+def test_column_renderer_enum():
+    """[N2] columns[].renderer 必须命中内置白名单，拼错即报错。"""
+    ok = _raw(ui_view_config={
+        "list": {"columns": [{"key": "progress", "renderer": "progress"}]},
+    })
+    assert validate_docs(docs=[("demo.yaml", ok)])["schema"] == []
+
+    bad = _raw(ui_view_config={
+        "list": {"columns": [{"key": "progress", "renderer": "progressbar"}]},
+    })
+    result = validate_docs(docs=[("demo.yaml", bad)])
+    assert result["schema"]

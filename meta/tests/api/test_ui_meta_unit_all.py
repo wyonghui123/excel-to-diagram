@@ -389,6 +389,30 @@ def test_enum_type_version_filter_yaml_declares_dynamic_options():
     }
 
 
+def test_list_column_passes_renderer():
+    """[N2] 列声明 renderer 时透传；未声明时 payload 不含该键（零回归）。"""
+    from types import SimpleNamespace
+    from meta.api.meta_api import _list_column_dict
+
+    def _col(**extra):
+        base = dict(
+            key='progress', title='进度', width=120, position=0, importance=1,
+            sortable=False, filterable=False, filter_type='', filter_options=[],
+            filter_placeholder='', enum_type='', enum_values=[], field_type='',
+            api_param_key='', format='', hidden_in_list=False, computed=False,
+        )
+        base.update(extra)
+        return SimpleNamespace(**base)
+
+    payload = _list_column_dict(_col(renderer='progress', renderer_options={'max': 50}), {})
+    assert payload['renderer'] == 'progress'
+    assert payload['renderer_options'] == {'max': 50}
+
+    legacy = _list_column_dict(_col(), {})
+    assert 'renderer' not in legacy
+    assert 'renderer_options' not in legacy
+
+
 @pytest.fixture(scope='module')
 def api_client():
     from meta.tests.conftest import get_shared_app

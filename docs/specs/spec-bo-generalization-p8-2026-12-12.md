@@ -1231,3 +1231,17 @@ N1b 取消后，N1 只剩 worklist。核查发现**不需要新组件**：`MetaR
 | 验证 | `pageRegistry.spec.js` **5 passed**（含 worklist 组件+模板断言）；前端分层守卫 `test_frontend_layering_guard.py` **11 passed**（新增 `router → components/business` 的懒加载引用未越层） |
 | 边界 | 不改 `MetaResourcePage` 内部；不改 `queues` / `stats` payload 形态；不新增 YAML |
 | 未做 | 不做 N2 渲染器注册表；不做 `DASHBOARD` 组件登记（14.2 已登记为已知缺口） |
+
+### 14.13 实施记录：N2 单元格渲染器注册表（2026-12-14，已提交）
+
+目标：让「列视觉形态」可声明，同时**不迁移任何存量页**（F2 边界）。实现路径是「注册表 + 单一插入点」：`MetaListTableCell` 只在最前面加一个分支，未命中就落回原 `v-if` 链。
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `list.columns[].renderer`（枚举：`status` / `progress` / `money` / `percent` / `datetime`）+ 可选 `renderer_options`；schema 对 `renderer` 做 enum 校验（`$defs/column` 的 `additionalProperties` 本来就是 `true`，故只加白名单、不收紧其他键，避免历史列报错） |
+| 后端 | `UIListViewColumn` 增 `renderer` / `renderer_options`；`yaml_loader` 解析；`meta_api._list_column_dict` **仅在非空时**写入 payload（未声明 ⇒ payload 与历史逐字一致） |
+| 前端 | 新增 `cellRenderers.js`（`register/resolve/list` + 5 个内置渲染器 + 4 个可单测格式化函数）；`MetaListTableCell` 首分支 `v-if="getCellRenderer(column)"`，原 `FkLinkField` 改 `v-else-if`，后续分支顺序不变 |
+| 未内置 | `link`（已由 `column.link` / 业务键链接覆盖，重复无收益）、`diff`（缺双值契约，待真实消费方再设计）——已在 schema enum 与代码注释中同步，避免「文档有、代码无」 |
+| 零回归 | 未声明 `renderer` 的列 `resolveCellRenderer` 返回 `null`，走原分支；插槽 `cell-*` 优先级仍高于渲染器；未改 `MetaListPage` 其他层 |
+| 验证 | 前端 `cellRenderers.spec.js` **7 passed**；`MetaListPage` + `ObjectPage` 回归 **184 passed**（13 文件）；后端 `test_ui_view_config_schema.py` **12 passed**（含 `progressbar` 拼错拦截）；`test_ui_meta_unit_all.py` **35 passed**（新增「声明透传 / 未声明不出键」两断言） |
+| 边界 | 不改可编辑性（inline edit 仍优先）；不取数、不发请求；不迁移 17 个手写表格页 |

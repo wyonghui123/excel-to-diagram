@@ -60,6 +60,12 @@
         "filterable": { "type": "boolean" },
         "filter_type": { "type": "string" },
         "render_as": { "type": "string" },
+        "renderer": {
+          "type": "string",
+          "enum": ["status", "progress", "money", "percent", "datetime"],
+          "description": "[N2] 单元格渲染器 id，必须命中前端 cellRenderers 注册表；未声明走默认渲染。"
+        },
+        "renderer_options": { "type": "object" },
         "format": { "type": "string" },
         "target_type": { "type": "string" },
         "display_field": { "type": "string" },

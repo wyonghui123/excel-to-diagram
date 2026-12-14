@@ -25,8 +25,16 @@
   />
 
   <template v-if="!inlineEditMode">
+    <!-- [N2] 声明 renderer 的列由注册表渲染；未声明/未命中回落原 v-if 链 -->
+    <component
+      v-if="getCellRenderer(column)"
+      :is="getCellRenderer(column)"
+      :value="getCellValue(row, column.prop)"
+      :row="row"
+      :column="column"
+    />
     <FkLinkField
-      v-if="isFkColumn(column)"
+      v-else-if="isFkColumn(column)"
       :value="getFkIdValue(row, column)"
       :display-value="getFkDisplayValue(row, column)"
       :target-object-type="getFkTargetObjectType(column)"
@@ -89,6 +97,12 @@
 import { formatDate } from '@/composables/useMetaList'
 import InlineEditCell from './InlineEditCell.vue'
 import FkLinkField from '@/components/business/FkLinkField/FkLinkField.vue'
+import { resolveCellRenderer } from './cellRenderers'
+
+/** [N2] 列声明 renderer 且命中注册表时优先用渲染器；未声明/未命中返回 null（走原分支） */
+function getCellRenderer(column) {
+  return resolveCellRenderer(column?.renderer)
+}
 
 defineOptions({ name: 'MetaListTableCell' })
 

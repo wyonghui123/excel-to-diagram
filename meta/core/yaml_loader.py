@@ -1195,6 +1195,8 @@ def parse_ui_list_view_column(data: Dict[str, Any]) -> UIListViewColumn:
         roles=[str(r) for r in (data.get("roles") or []) if isinstance(r, str) and r],
         # [13.10 B2 2026-12-13] 条件告警样式：加载期只做类型降级，语义校验在 ui-meta 下发时完成
         criticality=data.get("criticality") if isinstance(data.get("criticality"), dict) else {},
+        renderer=str(data.get("renderer") or ""),
+        renderer_options=data.get("renderer_options") if isinstance(data.get("renderer_options"), dict) else {},
     )
 
 

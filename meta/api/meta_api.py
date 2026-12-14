@@ -521,6 +521,11 @@ def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
         'computed': bool(col.computed),
         'searchable': bool(getattr(col, 'searchable', True)),
     }
+    # [N2 2026-12-14] 单元格渲染器：仅非空时下发（未声明 ⇒ payload 与历史逐字一致）
+    if getattr(col, 'renderer', ''):
+        payload['renderer'] = col.renderer
+        if getattr(col, 'renderer_options', None):
+            payload['renderer_options'] = col.renderer_options
     # [M0 2026-11-16] 条件可见性 / 角色：仅非空时下发（未声明 ⇒ 输出不变）
     visible_when = getattr(col, 'visible_when', None) or {}
     if visible_when:
