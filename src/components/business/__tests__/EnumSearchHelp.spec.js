@@ -2,28 +2,25 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import EnumSearchHelp from '@/components/business/EnumSearchHelp.vue'
+import { EnumService } from '@/services/meta/enumService'
 
-const mockFetch = vi.fn()
-global.fetch = mockFetch
+// [TESTFIX 2026-12-14] 组件已改为经 EnumService.loadOptions 取数（内部走 httpClient），
+// 直接 mock 服务比 mock 全局 fetch 稳定：不再耦合 URL 分页参数、fetch options 与响应形状。
+vi.mock('@/services/meta/enumService', () => ({
+  EnumService: { loadOptions: vi.fn() }
+}))
 
-const mockCategoriesResponse = {
-  success: true,
-  data: {
-    data: [
-      { code: 'default', name: '默认', metadata: { description: '默认维度' } },
-      { code: 'language', name: '语言', metadata: { description: '多语言支持' } },
-      { code: 'region', name: '地区', metadata: { description: '地理区域' } },
-      { code: 'priority', name: '优先级', metadata: { description: '优先级设置' } }
-    ]
-  }
-}
+const MOCK_OPTIONS = [
+  { value: 'default', label: '默认' },
+  { value: 'language', label: '语言' },
+  { value: 'region', label: '地区' },
+  { value: 'priority', label: '优先级' }
+]
 
 describe('EnumSearchHelp', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockFetch.mockResolvedValue({
-      json: () => Promise.resolve(mockCategoriesResponse)
-    })
+    EnumService.loadOptions.mockResolvedValue(MOCK_OPTIONS)
   })
 
   describe('基本渲染', () => {
@@ -154,13 +151,14 @@ describe('EnumSearchHelp', () => {
       await wrapper.find('.btn-search-help').trigger('click')
       await nextTick()
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        '/api/v1/enum-types/dimension_key/values?page_size=100&is_active=true'
+      expect(EnumService.loadOptions).toHaveBeenCalledWith(
+        'dimension_key',
+        { useHighSpeedEndpoint: false }
       )
     })
 
     it('应该显示加载状态', async () => {
-      mockFetch.mockImplementation(() => new Promise(() => {}))
+      EnumService.loadOptions.mockImplementation(() => new Promise(() => {}))
 
       const wrapper = mount(EnumSearchHelp, {
         props: {
@@ -194,9 +192,7 @@ describe('EnumSearchHelp', () => {
     })
 
     it('无数据时应该显示空状态', async () => {
-      mockFetch.mockResolvedValue({
-        json: () => Promise.resolve({ success: true, data: { data: [] } })
-      })
+      EnumService.loadOptions.mockResolvedValue([])
 
       const wrapper = mount(EnumSearchHelp, {
         props: {
@@ -343,7 +339,7 @@ describe('EnumSearchHelp', () => {
       expect(wrapper.emitted('select')[0][0]).toEqual({
         code: 'default',
         name: '默认',
-        description: '默认维度'
+        description: ''
       })
     })
 

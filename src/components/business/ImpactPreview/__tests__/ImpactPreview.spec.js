@@ -6,11 +6,18 @@
  * 本 spec 无需再写自己的 vi.mock。
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref, computed } from 'vue'
 
 import ImpactPreview from '../ImpactPreview.vue'
+
+// [TESTFIX 2026-12-14] 下方用例用 vi.stubGlobal('URL', {...}) 替换了全局 URL，
+// 必须还原：否则同 worker 的后续 spec 里 `new URL(...)` 会抛 "URL is not a constructor"
+// （MetaForm.getProductIdForField 等真实业务路径会中招）。
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const mockImpactData = {
   domainCount: 2,

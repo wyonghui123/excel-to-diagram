@@ -16,6 +16,24 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import MetaForm from '@/components/business/MetaForm.vue'
 
+// [TESTFIX 2026-12-14] 固定 selector 解析结果：本文件断言的是 MetaForm 的分支选择，
+// 不应受其他 spec 对 valueHelpRegistry 的注册/重置影响（全量单线程运行时曾出现顺序相关失败）。
+vi.mock('@/constants/valueHelpRegistry', async (importOriginal) => {
+  const actual = await importOriginal()
+  const BO_DUAL = actual.VALUE_HELP_SELECTOR.BO_DUAL
+  const DEFAULT_SELECTOR = actual.VALUE_HELP_SELECTOR.VALUE_HELP
+  return {
+    ...actual,
+    resolveValueHelpSelector: (targetBo, { requireRegistered = false } = {}) => {
+      if (targetBo === 'business_object') return BO_DUAL
+      if (requireRegistered) {
+        throw new Error(`[valueHelpRegistry] 未登记的 target_bo: "${targetBo}"`)
+      }
+      return DEFAULT_SELECTOR
+    }
+  }
+})
+
 // Mock 子组件, 检查哪个被渲染
 const BoSelectorDualModeStub = {
   name: 'BoSelectorDualMode',

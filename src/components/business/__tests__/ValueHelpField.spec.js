@@ -17,7 +17,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
+import { createRouter, createMemoryHistory } from 'vue-router'
 import ValueHelpField from '@/components/business/ValueHelpField.vue'
+
+// [TESTFIX 2026-12-14] 组件新增 injectVersionContext（内部用 useRoute 监听版本切换），
+// 挂载必须提供 router，否则 useRoute() 返回 undefined 直接抛错。
+const testRouter = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: '/', component: { template: '<div />' } }],
+})
 
 function makeValueHelpMock(overrides = {}) {
   return {
@@ -53,26 +61,29 @@ const createWrapper = (props = {}, opts = {}) => {
       ...props,
     },
     global: {
+      plugins: [testRouter],
+      // [TESTFIX 2026-12-14] 键名改 PascalCase：setup.js 用 config.global.plugins 注册了
+      // ElementPlus，VTU 按组件名（ElSelect）匹配 stub，小写键在已注册组件下不再生效
       stubs: {
-        'el-select': {
+        ElSelect: {
           name: 'el-select',
           template: '<div class="el-select-stub" @click="$emit(\'visible-change\', true)"><slot /></div>',
           props: ['modelValue', 'multiple', 'filterable', 'loading', 'disabled', 'placeholder', 'clearable'],
           emits: ['update:modelValue', 'visible-change', 'remove-tag', 'clear'],
         },
-        'el-option': { name: 'el-option', template: '<div class="el-option-stub" :data-value="value" :data-label="label"></div>', props: ['value', 'label'] },
-        'el-input': {
+        ElOption: { name: 'el-option', template: '<div class="el-option-stub" :data-value="value" :data-label="label"></div>', props: ['value', 'label'] },
+        ElInput: {
           name: 'el-input',
           template: '<input class="el-input-stub" :value="modelValue" @click="$emit(\'click\')" @input="$emit(\'update:modelValue\', $event.target.value)" />',
           props: ['modelValue', 'disabled', 'placeholder'],
         },
-        'el-autocomplete': {
+        ElAutocomplete: {
           name: 'el-autocomplete',
           template: '<div class="el-autocomplete-stub" @click="$emit(\'visible-change\', true)"><slot /></div>',
           props: ['modelValue', 'fetchSuggestions', 'disabled', 'placeholder'],
           emits: ['update:modelValue', 'select', 'visible-change', 'clear'],
         },
-        'el-icon': { name: 'el-icon', template: '<i class="el-icon-stub"><slot /></i>' },
+        ElIcon: { name: 'el-icon', template: '<i class="el-icon-stub"><slot /></i>' },
         SearchHelpDialog: { name: 'SearchHelpDialog', template: '<div class="search-help-dialog-stub" />', props: ['visible', 'valueHelpConfig', 'multiple', 'selectedValue'], emits: ['update:visible', 'confirm'] },
       },
     },
