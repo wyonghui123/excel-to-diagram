@@ -423,6 +423,13 @@ def accept_offer(ds, offer_id: int, *, actor: str = 'system',
                            'CANDIDATE_NOT_FOUND')
     resolved_person = int(person_id) if person_id else _ensure_person(ds, candidate)
 
+    # A-23：同一候选人已有在册雇佣 → 拒绝重复入职（不同 Offer 走不同 request_id，
+    # 平台 hire() 只在同 request_id 内幂等，故此处显式守卫）
+    existing = _one(ds, "SELECT employee_id FROM employment WHERE person_id = ? "
+                        "AND status = 'active' LIMIT 1", (resolved_person,))
+    if existing and existing.get('employee_id'):
+        raise ValueError('RECRUITING_DUPLICATE_HIRE')
+
     from meta.services.employee_lifecycle_service import hire
     hire_result = hire(
         ds,

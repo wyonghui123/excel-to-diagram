@@ -43,6 +43,7 @@ PROJECTED_STAGES = ('OFFER', 'ACCEPTED', 'HIRED')
 
 SLA_PARAM = 'hcm_recruiting_stage_sla_days'
 RETENTION_PARAM = 'hcm_recruiting_candidate_retention_months'
+REPLACEMENT_HEADCOUNT_PARAM = 'hcm_recruiting_replacement_occupies_headcount'
 
 
 # ---------------------------------------------------------------------------
@@ -207,12 +208,46 @@ def create_requisition(ds, data: Dict[str, Any], *, actor_id: Optional[int] = No
         ds, 'recruiting_requisition', REQUISITION_TABLE, 'requisition_no', 'RQ',
         'created_at', now)
 
-    result = _admission(ds, payload, checkpoint='requisition', delta=int(payload['headcount_planned']), mode='warn')
+    delta, headcount_note = _requisition_delta(ds, payload)
+    result = _admission(ds, payload, checkpoint='requisition', delta=delta, mode='warn')
 
     new_id = ds.insert(REQUISITION_TABLE, payload)
     row = _load(ds, REQUISITION_TABLE, new_id)
     return {'id': new_id, 'requisition_no': payload['requisition_no'],
-            'status': 'DRAFT', 'admission': result, 'requisition': row}
+            'status': 'DRAFT', 'admission': result,
+            'capacity_warning': _capacity_warning(result),
+            'headcount_delta': delta, 'headcount_note': headcount_note,
+            'requisition': row}
+
+
+def _requisition_delta(ds, payload: Dict[str, Any]) -> tuple:
+    """按需求类型折算编制增量（A-24）：POOL 恒不占编制，REPLACEMENT 看参数开关。"""
+    planned = int(payload.get('headcount_planned') or 0)
+    req_type = str(payload.get('requisition_type') or 'NEW').upper()
+    if req_type == 'POOL':
+        return 0, 'pool_not_occupying'
+    if req_type == 'REPLACEMENT':
+        try:
+            raw = read_parameter(ds, REPLACEMENT_HEADCOUNT_PARAM, 'false')
+        except Exception:  # noqa: BLE001 - 参数缺失按不占编制（保守）
+            raw = 'false'
+        if str(raw).strip().lower() not in ('1', 'true', 'yes', 'on'):
+            return 0, 'replacement_not_occupying'
+    return planned, None
+
+
+def _capacity_warning(result: Optional[Dict[str, Any]]) -> Optional[str]:
+    """把编制校验结果压成一句告警（A-3）；未超编返回 None。"""
+    if not isinstance(result, dict):
+        return None
+    if result.get('error'):
+        return '编制校验失败：{0}'.format(result['error'])
+    detail = result.get('detail') or {}
+    if detail.get('reason') != 'exceeded':
+        return None
+    return '岗位编制不足：占用 {0} + 计划 {1} 超过预算 {2}'.format(
+        detail.get('occupied', detail.get('capacity', '?')),
+        detail.get('delta', '?'), detail.get('budgeted_fte', '?'))
 
 
 def _admission(ds, payload: Dict[str, Any], *, checkpoint: str, delta: int,
@@ -220,11 +255,14 @@ def _admission(ds, payload: Dict[str, Any], *, checkpoint: str, delta: int,
     """编制软校验；平台异常不影响业务单据创建（fail-open，§2.1）。"""
     if not payload.get('position_id'):
         return {'ok': True, 'skipped': 'no_position'}
+    if not delta:
+        # POOL / 不占编制的 REPLACEMENT：不进入占用比较（A-24）
+        return {'ok': True, 'skipped': 'zero_delta'}
     try:
         from meta.services.headcount_check_service import admission_check
         return admission_check(
             ds, checkpoint=checkpoint, org_id=int(payload['org_unit_id']),
-            position=str(payload['position_id']), delta=max(int(delta or 1), 1),
+            position=str(payload['position_id']), delta=max(int(delta), 1),
             as_of_date=str(payload.get('target_start_date') or _as_date(_now())),
             mode=mode, budgeted_fte=payload.get('budgeted_fte'),
             occupied_override=occupied_override)

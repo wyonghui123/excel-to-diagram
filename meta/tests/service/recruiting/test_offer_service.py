@@ -15,10 +15,12 @@ from meta.services.offer_service import (
     expire_offers,
     issue_offer,
     issue_offer_handler,
+    mark_issued,
     submit_offer,
     submit_offer_handler,
     withdraw_offer,
 )
+from meta.services.recruiting_service import create_application
 
 
 def test_issue_offer_creates_draft_with_snapshot(db, make_application):
@@ -225,3 +227,49 @@ def test_handlers_wire_issue_submit_and_mark_issued(db, make_application,
 
     blocked = issue_offer_handler({})
     assert blocked['success'] is False
+
+
+def test_accept_expired_offer_rejected(db, make_issued_offer):
+    created = make_issued_offer(expires_on='2026-01-01')
+
+    with pytest.raises(ValueError) as exc:
+        accept_offer(db.ds, created['offer_id'])
+    assert 'OFFER_EXPIRED' in str(exc.value)
+
+    offer = db.ds.query('SELECT * FROM offers WHERE id = ?', [created['offer_id']])[0]
+    assert offer['status'] == 'ISSUED'
+    assert not offer['hire_employee_id']
+
+
+def test_duplicate_hire_for_same_candidate_rejected(db, recruiting_seed,
+                                                    make_requisition,
+                                                    make_candidate):
+    candidate = make_candidate()
+    offers = []
+    for _ in range(2):
+        application = create_application(db.ds, {
+            'candidate_id': candidate['id'],
+            'requisition_id': make_requisition(),
+        })
+        created = issue_offer(db.ds, application_id=application['id'],
+                              base_salary=20000,
+                              currency_id=recruiting_seed['currency_id'],
+                              proposed_start_date='2026-03-01',
+                              expires_on='2026-12-31')
+        submit_offer(db.ds, created['offer_id'], actor='b2.tester')
+        apply_state(db.ds, 'offer', 'offers', 'approve', created['offer_id'])
+        mark_issued(db.ds, created['offer_id'], actor='b2.tester')
+        offers.append(created)
+
+    first = accept_offer(db.ds, offers[0]['offer_id'])
+    assert first['employee_id'] > 0
+    employees_before = db.ds.query('SELECT COUNT(*) AS c FROM employees')[0]['c']
+
+    with pytest.raises(ValueError) as exc:
+        accept_offer(db.ds, offers[1]['offer_id'])
+    assert 'RECRUITING_DUPLICATE_HIRE' in str(exc.value)
+
+    assert db.ds.query('SELECT COUNT(*) AS c FROM employees')[0]['c'] == employees_before
+    second = db.ds.query('SELECT * FROM offers WHERE id = ?',
+                         [offers[1]['offer_id']])[0]
+    assert not second['hire_employee_id']
