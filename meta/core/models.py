@@ -35,7 +35,8 @@ from meta.core.models_value_help import (
     ValueHelpDisplayColumn, ValueHelpPresentation,
 )
 from meta.core.models_ui_config import (
-    UIListViewColumn, UIListViewConfig, UIDetailFacet, UIDetailTab,
+    UIListViewColumn, UIListViewConfig, UIListViewsConfig,
+    UIBoardViewConfig, UICalendarViewConfig, UIDetailFacet, UIDetailTab,
     UIDetailViewConfig, UIFormColumn, UIFormSection, UIFormViewConfig,
     UITabConfig,
     UIFilterDefinition, UIFilterViewConfig, ChangeEventConfig,

@@ -1258,6 +1258,9 @@ UI_PARAMS_ALLOWED = {
 _UI_CONDITION_OPS = ("in", "equals", "not_empty")
 _UI_PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
 _UI_VARIANT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+#: [B2 §5.3 ②③ 2026-12-14] list.views 允许的呈现模式（V1）
+UI_VIEW_MODES = ("table", "board", "calendar")
+UI_CALENDAR_VIEW_MODES = ("month", "week")
 
 
 def _ui_schema_field_ids(raw: dict) -> set:
@@ -1308,8 +1311,273 @@ def _ui_check_placeholders(url, field_ids: set, where: str, violations: list, la
         violations.append((label, where, "R-UI-05：非法占位符 {%s}" % token))
 
 
+def _ui_field_map(raw: dict) -> dict:
+    return {
+        str(field.get("id") or field.get("name")): field
+        for field in raw.get("fields") or ()
+        if isinstance(field, dict) and (field.get("id") or field.get("name"))
+    }
+
+
+def _ui_enum_values(field: dict) -> list:
+    values = []
+    for option in field.get("enum_values") or ():
+        if isinstance(option, dict) and option.get("value") not in (None, ""):
+            values.append(str(option["value"]))
+        elif isinstance(option, str) and option:
+            values.append(option)
+    return values
+
+
+def _ui_declares_enum(field: dict) -> bool:
+    """字段是否声明了枚举取值（列顺序 SSOT 的前提）。"""
+    if _ui_enum_values(field):
+        return True
+    if str(field.get("enum_type") or "").strip():
+        return True
+    source = (field.get("value_help") or {}).get("source") or {}
+    return isinstance(source, dict) and bool(str(source.get("enum_type_id") or "").strip())
+
+
+def _ui_list_column_keys(lst: dict) -> set:
+    keys = set()
+    for column in lst.get("columns") or ():
+        if not isinstance(column, dict):
+            continue
+        key = column.get("key") or column.get("field")
+        if key:
+            keys.add(str(key))
+    return keys
+
+
+def _ui_list_action_map(lst: dict) -> dict:
+    actions = {}
+    for action in lst.get("actions") or ():
+        if isinstance(action, dict):
+            action_id = action.get("id") or action.get("key")
+        else:
+            action_id = action
+        if action_id:
+            actions[str(action_id)] = action
+    return actions
+
+
+def _ui_list_filter_keys(lst: dict) -> set:
+    """可筛选 key：显式 filters ∪ filterable 列（筛选 SSOT 在 filterable 列）。"""
+    keys = set()
+    for item in lst.get("filters") or ():
+        if isinstance(item, dict):
+            key = item.get("key") or item.get("field")
+            if key:
+                keys.add(str(key))
+        elif isinstance(item, str) and item:
+            keys.add(item)
+    for column in lst.get("columns") or ():
+        if not isinstance(column, dict) or column.get("filterable") is not True:
+            continue
+        key = column.get("key") or column.get("field")
+        if key:
+            keys.add(str(key))
+    return keys
+
+
+def _ui_runtime_actions(raw: dict) -> dict:
+    runtime = {}
+    for item in raw.get("action_runtime") or ():
+        if isinstance(item, dict) and item.get("action_ref"):
+            runtime[str(item["action_ref"])] = item
+    return runtime
+
+
+def _ui_derive_move_field(input_schema, group_field: str) -> str:
+    """从 action input_schema 推导移动目标参数（唯一命名口径，避免第二份声明）。"""
+    if not isinstance(input_schema, dict):
+        return ""
+    properties = input_schema.get("properties")
+    if not isinstance(properties, dict):
+        return ""
+    for name in ("to_" + group_field, "target_" + group_field, group_field):
+        if name in properties:
+            return name
+    return ""
+
+
+def _lint_list_views(label: str, prefix: str, lst: dict, raw: dict,
+                     violations: list) -> None:
+    """V1–V7：list.views（table/board/calendar）语义校验。
+
+    只引用不重定义：动作 id / 列 key / 筛选 key / 枚举顺序必须命中既有元数据；
+    任何自定义项都是硬失败（与 §2.2 一致）。
+    """
+    views = lst.get("views")
+    if views is None:
+        return
+    where = prefix + ".list.views"
+    if not isinstance(views, dict):
+        violations.append((label, where, "V1：views 必须是对象"))
+        return
+
+    # ---- V1: enabled / default ----
+    raw_enabled = views.get("enabled", ["table"])
+    if not isinstance(raw_enabled, list) or any(
+            not isinstance(item, str) or not item.strip() for item in raw_enabled):
+        violations.append((label, where + ".enabled", "V1：enabled 必须是非空字符串数组"))
+        enabled = ["table"]
+    else:
+        enabled = [item.strip() for item in raw_enabled]
+        unknown = [item for item in enabled if item not in UI_VIEW_MODES]
+        if unknown:
+            violations.append(
+                (label, where + ".enabled",
+                 "V1：未知视图 %s（允许：%s）" % (",".join(unknown), "/".join(UI_VIEW_MODES))))
+    default = views.get("default", "table")
+    if not isinstance(default, str) or default not in enabled:
+        violations.append(
+            (label, where + ".default", "V1：default 必须是 enabled 中的一项"))
+
+    field_map = _ui_field_map(raw)
+    column_keys = _ui_list_column_keys(lst)
+
+    # ---- V2–V4/V7: board ----
+    board = views.get("board")
+    if board is not None:
+        board_where = where + ".board"
+        if not isinstance(board, dict):
+            violations.append((label, board_where, "V2：board 必须是对象"))
+        else:
+            group_field = str(board.get("group_field") or "").strip()
+            enum_values = []
+            if not group_field:
+                violations.append(
+                    (label, board_where + ".group_field", "V2：group_field 必填"))
+            else:
+                field = field_map.get(group_field)
+                if field is None:
+                    violations.append(
+                        (label, board_where + ".group_field",
+                         "V2：字段 %r 不存在于 schema" % group_field))
+                elif not _ui_declares_enum(field):
+                    violations.append(
+                        (label, board_where + ".group_field",
+                         "V2：%r 未声明枚举（列顺序 SSOT = enum_value.sort_order）" % group_field))
+                else:
+                    enum_values = _ui_enum_values(field)
+
+            card_fields = board.get("card_fields")
+            if card_fields is not None:
+                if not isinstance(card_fields, list) or any(
+                        not isinstance(item, str) or not item for item in card_fields):
+                    violations.append(
+                        (label, board_where + ".card_fields", "V3：card_fields 必须是字符串数组"))
+                else:
+                    for key in card_fields:
+                        if key not in column_keys:
+                            violations.append(
+                                (label, board_where + ".card_fields",
+                                 "V3：%r 不是 list.columns 的既有列" % key))
+
+            column_order = board.get("column_order")
+            if column_order is not None:
+                if not isinstance(column_order, list) or any(
+                        not isinstance(item, str) or not item for item in column_order):
+                    violations.append(
+                        (label, board_where + ".column_order", "V2：column_order 必须是字符串数组"))
+                elif enum_values:
+                    for value in column_order:
+                        if value not in enum_values:
+                            violations.append(
+                                (label, board_where + ".column_order",
+                                 "V2：%r 不是 %r 的枚举值" % (value, group_field)))
+
+            collapsed = board.get("collapsed_columns")
+            if collapsed is not None:
+                if not isinstance(collapsed, list) or any(
+                        not isinstance(item, str) or not item for item in collapsed):
+                    violations.append(
+                        (label, board_where + ".collapsed_columns", "V7：必须是字符串数组"))
+                elif enum_values:
+                    for value in collapsed:
+                        if value not in enum_values:
+                            violations.append(
+                                (label, board_where + ".collapsed_columns",
+                                 "V7：%r 不是 %r 的枚举值" % (value, group_field)))
+
+            move_action = board.get("move_action")
+            move_field = str(board.get("move_field") or "").strip()
+            if move_action is not None and not isinstance(move_action, str):
+                violations.append(
+                    (label, board_where + ".move_action", "V4：move_action 必须是动作 id 字符串"))
+            elif move_action:
+                action_entry = _ui_list_action_map(lst).get(move_action)
+                if action_entry is None:
+                    violations.append(
+                        (label, board_where + ".move_action",
+                         "V4：%r 不是 list.actions 的既有 id" % move_action))
+                else:
+                    action_ref = ""
+                    if isinstance(action_entry, dict):
+                        action_ref = str(action_entry.get("action")
+                                         or action_entry.get("action_ref") or "")
+                    runtime = _ui_runtime_actions(raw).get(action_ref) if action_ref else None
+                    if runtime is None:
+                        violations.append(
+                            (label, board_where + ".move_action",
+                             "V4：动作 %r 未在 action_runtime 注册" % (action_ref or move_action)))
+                    else:
+                        schema = runtime.get("input_schema")
+                        properties = (schema or {}).get("properties") if isinstance(schema, dict) else {}
+                        if move_field and not (isinstance(properties, dict)
+                                               and move_field in properties):
+                            violations.append(
+                                (label, board_where + ".move_field",
+                                 "V4：%r 不在动作 input_schema.properties 中" % move_field))
+                        elif not move_field and not _ui_derive_move_field(schema, group_field):
+                            violations.append(
+                                (label, board_where + ".move_action",
+                                 "V4：无法从 input_schema 推导移动目标参数（请声明 move_field）"))
+
+    # ---- V5/V6: calendar ----
+    calendar = views.get("calendar")
+    if calendar is not None:
+        cal_where = where + ".calendar"
+        if not isinstance(calendar, dict):
+            violations.append((label, cal_where, "V5：calendar 必须是对象"))
+        else:
+            for key in ("date_field", "end_field"):
+                value = str(calendar.get(key) or "").strip()
+                if not value:
+                    if key == "date_field":
+                        violations.append((label, cal_where + ".date_field", "V5：date_field 必填"))
+                    continue
+                field = field_map.get(value)
+                if field is None:
+                    violations.append(
+                        (label, cal_where + "." + key, "V5：字段 %r 不存在于 schema" % value))
+                elif str(field.get("type") or "").strip().lower() != "datetime":
+                    violations.append(
+                        (label, cal_where + "." + key, "V5：字段 %r 必须是 datetime" % value))
+            default_view = str(calendar.get("default_view") or "month").strip().lower()
+            if default_view not in UI_CALENDAR_VIEW_MODES:
+                violations.append(
+                    (label, cal_where + ".default_view",
+                     "V5：default_view ∈ {%s}" % ",".join(UI_CALENDAR_VIEW_MODES)))
+            filter_fields = calendar.get("filter_fields")
+            if filter_fields is not None:
+                if not isinstance(filter_fields, list) or any(
+                        not isinstance(item, str) or not item for item in filter_fields):
+                    violations.append(
+                        (label, cal_where + ".filter_fields", "V6：必须是字符串数组"))
+                else:
+                    filter_keys = _ui_list_filter_keys(lst)
+                    for key in filter_fields:
+                        if key not in filter_keys:
+                            violations.append(
+                                (label, cal_where + ".filter_fields",
+                                 "V6：%r 不是 list.filters 的既有 key" % key))
+
+
 def _lint_ui_view_block(label: str, prefix: str, cfg: dict, field_ids: set, violations: list,
-                        strict: bool = False) -> None:
+                        strict: bool = False, raw: dict = None) -> None:
     """strict=True（version>=2）才启用列字段存在性/filter_type 硬校验；
     v1 语义已冻结，仅校验新声明（条件/roles/data_source）。"""
     lst = cfg.get("list")
@@ -1397,6 +1665,10 @@ def _lint_ui_view_block(label: str, prefix: str, cfg: dict, field_ids: set, viol
                     column["visible_when"], field_ids, where + ".visible_when", violations, label)
             _ui_check_roles(column.get("roles"), where + ".roles", violations, label)
 
+    # [B2 §5.3 ②③ 2026-12-14] 视图模式声明（V1–V7）：未声明 ⇒ 零校验/零输出
+    if raw is not None:
+        _lint_list_views(label, prefix, lst, raw, violations)
+
 
 def lint_ui_config(docs=None) -> tuple:
     """R-UI-01..08：ui_view_config / variants / 条件文法 lint。"""
@@ -1448,7 +1720,7 @@ def lint_ui_config(docs=None) -> tuple:
                 (label, "ui_view_config.variants", "R-UI-01：声明 variants 必须 version: 2"))
 
         _lint_ui_view_block(
-            label, "ui_view_config", cfg, field_ids, violations, strict=(version >= 2))
+            label, "ui_view_config", cfg, field_ids, violations, strict=(version >= 2), raw=raw)
 
         for name, patch in variants.items():
             where = "ui_view_config.variants.%s" % name
@@ -1468,7 +1740,7 @@ def lint_ui_config(docs=None) -> tuple:
                 violations.append((label, where, "R-UI-07：合并失败 %s" % exc))
                 continue
             merged.pop("variants", None)
-            _lint_ui_view_block(label, where, merged, field_ids, violations, strict=True)
+            _lint_ui_view_block(label, where, merged, field_ids, violations, strict=True, raw=raw)
 
     return violations, scanned
 

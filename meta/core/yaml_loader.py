@@ -178,6 +178,9 @@ from meta.core.models import (
     I18nKey,
     UIListViewColumn,
     UIListViewConfig,
+    UIListViewsConfig,
+    UIBoardViewConfig,
+    UICalendarViewConfig,
     UIDetailFacet,
     UIDetailViewConfig,
     UIFormColumn,
@@ -1372,6 +1375,93 @@ def _parse_resource_list_actions(raw: Any, where: str) -> List[Dict[str, Any]]:
     return actions
 
 
+LIST_VIEW_MODES = ('table', 'board', 'calendar')
+CALENDAR_VIEW_MODES = ('month', 'week')
+
+
+def _str_list(value: Any) -> List[str]:
+    """字符串数组的类型降级：非数组 ⇒ 空；丢弃非字符串/空串项。"""
+    if not isinstance(value, list):
+        return []
+    return [item.strip() for item in value
+            if isinstance(item, str) and item.strip()]
+
+
+def _parse_optional_positive_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _parse_list_views(data: Any, where: str) -> Optional[UIListViewsConfig]:
+    """解析 ``list.views``（看板/日历呈现层声明）。
+
+    加载期只做类型降级（非法声明告警后忽略，不抛错），语义校验由 ui-config
+    lint（V1–V7）承担 —— 与 ``visible_when`` / ``criticality`` 的降级口径一致：
+    配错视图不得导致对象整体加载失败。
+    """
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        logger.warning('[yaml_loader] %s 必须是对象，已忽略 views 声明', where)
+        return None
+
+    raw_enabled = data.get('enabled')
+    enabled = _str_list(raw_enabled)
+    unknown = [item for item in enabled if item not in LIST_VIEW_MODES]
+    if unknown:
+        logger.warning('[yaml_loader] %s.enabled 含未知视图 %s，已忽略', where, unknown)
+        enabled = [item for item in enabled if item in LIST_VIEW_MODES]
+    if not enabled:
+        enabled = ['table']
+
+    default = data.get('default')
+    default = default.strip() if isinstance(default, str) else ''
+    if not default or default not in enabled:
+        if default:
+            logger.warning(
+                '[yaml_loader] %s.default=%r 不在 enabled 中，回退 %s',
+                where, default, 'table' if 'table' in enabled else enabled[0])
+        default = 'table' if 'table' in enabled else enabled[0]
+
+    board = None
+    raw_board = data.get('board')
+    if isinstance(raw_board, dict):
+        board = UIBoardViewConfig(
+            group_field=str(raw_board.get('group_field') or '').strip(),
+            column_order=_str_list(raw_board.get('column_order')),
+            card_fields=_str_list(raw_board.get('card_fields')),
+            move_action=str(raw_board.get('move_action') or '').strip(),
+            move_field=str(raw_board.get('move_field') or '').strip(),
+            collapsed_columns=_str_list(raw_board.get('collapsed_columns')),
+            page_size=_parse_optional_positive_int(raw_board.get('page_size')),
+        )
+    elif raw_board is not None:
+        logger.warning('[yaml_loader] %s.board 必须是对象，已忽略', where)
+
+    calendar = None
+    raw_calendar = data.get('calendar')
+    if isinstance(raw_calendar, dict):
+        raw_default_view = str(raw_calendar.get('default_view') or 'month').strip().lower()
+        calendar = UICalendarViewConfig(
+            date_field=str(raw_calendar.get('date_field') or '').strip(),
+            end_field=str(raw_calendar.get('end_field') or '').strip(),
+            title_field=str(raw_calendar.get('title_field') or '').strip(),
+            default_view=raw_default_view if raw_default_view in CALENDAR_VIEW_MODES else 'month',
+            filter_fields=_str_list(raw_calendar.get('filter_fields')),
+            page_size=_parse_optional_positive_int(raw_calendar.get('page_size')),
+        )
+    elif raw_calendar is not None:
+        logger.warning('[yaml_loader] %s.calendar 必须是对象，已忽略', where)
+
+    return UIListViewsConfig(
+        default=default,
+        enabled=enabled,
+        board=board,
+        calendar=calendar,
+    )
+
+
 def parse_ui_list_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]] = None) -> UIListViewConfig:
     """解析列表视图配置
 
@@ -1433,6 +1523,8 @@ def parse_ui_list_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]]
         # [K10e 2026-11-20] 行标记与预设队列（原样透传，前端/列表读模型消费）
         markers=data.get("markers", {}) or {},
         queues=data.get("queues", []) or [],
+        # [B2 §5.3 ②③ 2026-12-14] 视图模式（未声明 ⇒ None，payload 不含 views）
+        views=_parse_list_views(data.get("views"), 'ui_view_config.list.views'),
     )
 
 

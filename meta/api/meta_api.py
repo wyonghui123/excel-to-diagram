@@ -583,6 +583,102 @@ def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
     return payload
 
 
+def _list_views_dict(views, meta_obj, list_config, warnings: list = None):
+    """[B2 §5.3 ②③ 2026-12-14] 视图模式下发（table/board/calendar）。
+
+    未声明 ``list.views`` ⇒ 返回 None（payload 不出现该键，前端零变化）。
+    视图只引用既有元数据：card_fields 是 list.columns 的 key，move 的 action id /
+    参数由 list.actions + action_runtime.input_schema 派生，不在此重定义。
+    """
+    if views is None:
+        return None
+    enabled = [item for item in (getattr(views, 'enabled', None) or []) if item]
+    if not enabled:
+        return None
+    payload = {'default': getattr(views, 'default', 'table') or 'table',
+               'enabled': enabled}
+
+    board = getattr(views, 'board', None)
+    if board is not None and 'board' in enabled:
+        board_payload = {
+            'group_field': getattr(board, 'group_field', '') or '',
+            'card_fields': list(getattr(board, 'card_fields', None) or []),
+            'collapsed_columns': list(getattr(board, 'collapsed_columns', None) or []),
+        }
+        column_order = list(getattr(board, 'column_order', None) or [])
+        if column_order:
+            board_payload['column_order'] = column_order
+        move = _board_move_dict(board, meta_obj, list_config, warnings)
+        if move:
+            board_payload['move'] = move
+        payload['board'] = board_payload
+
+    calendar = getattr(views, 'calendar', None)
+    if calendar is not None and 'calendar' in enabled:
+        payload['calendar'] = {
+            'date_field': getattr(calendar, 'date_field', '') or '',
+            'end_field': getattr(calendar, 'end_field', '') or '',
+            'title_field': getattr(calendar, 'title_field', '') or '',
+            'default_view': getattr(calendar, 'default_view', 'month') or 'month',
+            'filter_fields': list(getattr(calendar, 'filter_fields', None) or []),
+        }
+    return payload
+
+
+def _board_move_dict(board, meta_obj, list_config, warnings: list = None):
+    """看板拖拽动作派生：list.actions 既有 id → action_runtime.input_schema。"""
+    action_id = str(getattr(board, 'move_action', '') or '').strip()
+    if not action_id:
+        return None
+    action_ref = ''
+    for action in getattr(list_config, 'actions', None) or []:
+        if isinstance(action, dict):
+            ident = action.get('id') or action.get('key')
+            if str(ident or '') == action_id:
+                action_ref = str(action.get('action') or action.get('action_ref') or '')
+                break
+    object_id = str(getattr(meta_obj, 'id', '') or '')
+    if not action_ref:
+        action_ref = '{0}.{1}'.format(object_id, action_id)
+
+    group_field = str(getattr(board, 'group_field', '') or '').strip()
+    move_field = str(getattr(board, 'move_field', '') or '').strip()
+    id_field = ''
+    try:
+        from meta.core.action_runtime_loader import load_declarations
+        declaration = next(
+            (item for item in load_declarations() if item.action_ref == action_ref), None)
+    except Exception as exc:  # noqa: BLE001 - 声明加载失败只降级拖拽
+        declaration = None
+        _warn(warnings, 'VIEW_MOVE_UNAVAILABLE', 'list.views.board.move_action',
+              '动作声明读取失败，已禁用看板拖拽: {0}'.format(exc))
+    if declaration is not None:
+        schema = declaration.kwargs.get('input_schema')
+        properties = schema.get('properties') if isinstance(schema, dict) else None
+        if isinstance(properties, dict):
+            if not move_field and group_field:
+                for name in ('to_' + group_field, 'target_' + group_field, group_field):
+                    if name in properties:
+                        move_field = name
+                        break
+            for name, spec in properties.items():
+                if not isinstance(spec, dict) or spec.get('type') != 'array':
+                    continue
+                items = spec.get('items')
+                if isinstance(items, dict) and items.get('type') in (
+                        'integer', 'number', 'string'):
+                    id_field = name
+                    break
+    if not move_field:
+        _warn(warnings, 'VIEW_MOVE_UNAVAILABLE', 'list.views.board.move_action',
+              '无法从动作 input_schema 推导移动目标参数，已禁用看板拖拽')
+        return None
+    move = {'action': action_id, 'action_ref': action_ref, 'field': move_field}
+    if id_field:
+        move['id_field'] = id_field
+    return move
+
+
 def _list_block(config, meta_obj, warnings: list = None) -> dict:
     lst = getattr(config, 'list', None)
     if not lst:
@@ -593,7 +689,7 @@ def _list_block(config, meta_obj, warnings: list = None) -> dict:
     stats = dict(getattr(lst, 'stats', None) or {}) or None
     # [K10e 2026-11-20] 行标记与预设队列：未声明时下发 null / []（前端零影响）
     markers = dict(getattr(lst, 'markers', None) or {}) or None
-    return {
+    payload = {
         'columns': [_list_column_dict(col, field_map, warnings) for col in lst.columns],
         'actions': [_action_to_dict(a, field_map, warnings) for a in lst.actions],
         'data_source': data_source,
@@ -601,6 +697,11 @@ def _list_block(config, meta_obj, warnings: list = None) -> dict:
         'markers': markers,
         'queues': list(getattr(lst, 'queues', None) or []),
     }
+    # [B2 §5.3 ②③] 仅声明 views 的对象追加该键（其余对象 payload 逐字不变）
+    views = _list_views_dict(getattr(lst, 'views', None), meta_obj, lst, warnings)
+    if views:
+        payload['views'] = views
+    return payload
 
 
 def _detail_block(config, meta_obj, warnings: list = None) -> dict:

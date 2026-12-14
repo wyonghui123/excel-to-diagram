@@ -614,6 +614,17 @@ ui_view_config:
     defaultSort:
       field: scheduled_start
       order: asc
+    # [B2 §5.3 ③ 2026-12-14] 面试日历（呈现层）：日期字段为既有 datetime 列，
+    #   面试官筛选复用既有 filterable 列 interviewer_id。
+    views:
+      default: calendar
+      enabled: [table, calendar]
+      calendar:
+        date_field: scheduled_start
+        end_field: scheduled_end
+        title_field: application_id
+        default_view: month
+        filter_fields: [interviewer_id]
   form:
     title: 面试
     layout: vertical

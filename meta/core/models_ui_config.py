@@ -66,6 +66,48 @@ class UIListViewColumn:
 
 
 @dataclass
+class UIBoardViewConfig:
+    """看板视图声明（呈现层，不新增取数/权限口径）。
+
+    见 docs/specs/spec-list-views-board-calendar-2026-12-14.md §2.1：
+    列顺序唯一真源是 ``enum_value.sort_order``，``column_order`` 只做覆盖；
+    动作/列/筛选一律引用 list 既有声明（不在此重复定义）。
+    """
+    group_field: str = ""
+    column_order: List[str] = field(default_factory=list)
+    card_fields: List[str] = field(default_factory=list)
+    move_action: str = ""
+    move_field: str = ""
+    collapsed_columns: List[str] = field(default_factory=list)
+    # 非 table 视图的取数上限；None = 复用 list.pageSize（不新增魔数）
+    page_size: Optional[int] = None
+
+
+@dataclass
+class UICalendarViewConfig:
+    """日历视图声明（呈现层；事件落格由前端按锚点区间过滤）。"""
+    date_field: str = ""
+    end_field: str = ""
+    title_field: str = ""
+    default_view: str = "month"
+    filter_fields: List[str] = field(default_factory=list)
+    page_size: Optional[int] = None
+
+
+@dataclass
+class UIListViewsConfig:
+    """列表呈现视图集合（table / board / calendar）。
+
+    仅在 YAML 显式声明 ``ui_view_config.list.views`` 时非空；未声明对象的
+    ui-meta payload 不出现该键，前端 DOM / 请求与改造前逐字一致。
+    """
+    default: str = "table"
+    enabled: List[str] = field(default_factory=list)
+    board: Optional[UIBoardViewConfig] = None
+    calendar: Optional[UICalendarViewConfig] = None
+
+
+@dataclass
 class UIListViewConfig:
     """列表视图配置"""
     columns: List[UIListViewColumn] = field(default_factory=list)
@@ -90,6 +132,9 @@ class UIListViewConfig:
     # [K10e 2026-11-20] 行标记（超期/挂起）与预设队列；仅声明后由后端/前端消费。
     markers: Dict[str, Any] = field(default_factory=dict)
     queues: List[Dict[str, Any]] = field(default_factory=list)
+    # [B2 §5.3 ②③ 2026-12-14] 视图模式（table/board/calendar）声明。
+    #   None = 未声明 ⇒ ui-meta 不输出 views，前端零变化。
+    views: Optional[UIListViewsConfig] = None
 
 
 @dataclass

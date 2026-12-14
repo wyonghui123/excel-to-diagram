@@ -80,6 +80,30 @@ def test_all_objects_have_three_state_ui_config():
         assert _list_config(bo).get('columns'), '%s 缺列表列' % bo
 
 
+def test_job_application_board_view_declaration():
+    """§5.3 ② 申请看板：列 = 枚举值、移动动作引用 list.actions 既有 id。"""
+    views = _list_config('job_application').get('views') or {}
+    assert views.get('default') == 'board'
+    assert views.get('enabled') == ['table', 'board']
+    board = views.get('board') or {}
+    assert board.get('group_field') == 'stage'
+    assert board.get('collapsed_columns') == ['REJECTED', 'WITHDRAWN']
+    action_ids = {item.get('id') for item in _list_config('job_application').get('actions') or []}
+    assert board.get('move_action') in action_ids
+
+
+def test_interview_calendar_view_declaration():
+    """§5.3 ③ 面试日历：日期字段 = 既有 datetime，面试官筛选复用既有可筛选列。"""
+    views = _list_config('interview').get('views') or {}
+    assert views.get('default') == 'calendar'
+    assert views.get('enabled') == ['table', 'calendar']
+    calendar = views.get('calendar') or {}
+    assert calendar.get('date_field') == 'scheduled_start'
+    assert calendar.get('end_field') == 'scheduled_end'
+    assert calendar.get('filter_fields') == ['interviewer_id']
+    assert _column('interview', 'interviewer_id').get('filterable') is True
+
+
 def test_sub_objects_skip_auto_menu():
     for bo in MAIN_OBJECTS:
         assert _load(bo)['ui_view_config'].get('skip_auto_menu') is False

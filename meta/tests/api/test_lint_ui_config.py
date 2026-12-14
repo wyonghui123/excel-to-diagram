@@ -141,3 +141,122 @@ def test_existing_schemas_have_zero_violations():
     violations, scanned = lint_ui_config()
     assert scanned > 0
     assert violations == []
+
+
+# ---------------------------------------------------------------- [B2 §5.3 ②③]
+def _views_doc(views, fields=None, actions=None, action_runtime=None):
+    raw = {
+        'id': 'demo',
+        'fields': fields or [
+            {'id': 'stage', 'type': 'string', 'enum_values': [
+                {'value': 'A'}, {'value': 'B'}, {'value': 'CLOSED'}]},
+            {'id': 'start_at', 'type': 'datetime'},
+            {'id': 'status', 'type': 'string'},
+        ],
+        'ui_view_config': {
+            'list': {
+                'columns': [
+                    {'field': 'stage', 'filterable': True, 'filter_type': 'select'},
+                    {'field': 'start_at'},
+                    {'field': 'status', 'filterable': True, 'filter_type': 'input'},
+                ],
+                'actions': actions if actions is not None else [
+                    {'id': 'move', 'action': 'demo.move', 'position': 'row'},
+                    {'id': 'bad_move', 'action': 'demo.bad_move', 'position': 'row'},
+                ],
+                'views': views,
+            },
+        },
+    }
+    if action_runtime is not None:
+        raw['action_runtime'] = action_runtime
+    return [('demo.yaml', raw)]
+
+
+_VALID_RUNTIME = [{
+    'action_ref': 'demo.move',
+    'handler': 'meta.services.demo:move',
+    'input_schema': {'type': 'object', 'properties': {
+        'ids': {'type': 'array', 'items': {'type': 'integer'}},
+        'to_stage': {'type': 'string'},
+    }},
+}]
+
+
+def _view_text(views, **kwargs):
+    _violations, text = _reasons(_views_doc(views, **kwargs))
+    return text
+
+
+def test_views_valid_board_and_calendar_pass():
+    text = _view_text({
+        'default': 'board',
+        'enabled': ['table', 'board', 'calendar'],
+        'board': {
+            'group_field': 'stage',
+            'card_fields': ['status'],
+            'move_action': 'move',
+            'collapsed_columns': ['CLOSED'],
+        },
+        'calendar': {
+            'date_field': 'start_at',
+            'default_view': 'week',
+            'filter_fields': ['status'],
+        },
+    }, action_runtime=_VALID_RUNTIME)
+    assert text == ''
+
+
+def test_v1_rejects_unknown_view_and_default_not_enabled():
+    text = _view_text({'default': 'gantt', 'enabled': ['table', 'gantt']})
+    assert 'V1' in text
+
+
+def test_v2_rejects_non_enum_group_field_and_unknown_column_order():
+    text = _view_text({'enabled': ['table', 'board'], 'board': {
+        'group_field': 'status', 'column_order': ['NOPE']}})
+    assert 'V2' in text
+
+
+def test_v3_rejects_card_field_not_in_columns():
+    text = _view_text({'enabled': ['table', 'board'], 'board': {
+        'group_field': 'stage', 'card_fields': ['ghost']}})
+    assert 'V3' in text
+
+
+def test_v4_rejects_move_action_not_in_list_actions():
+    text = _view_text({'enabled': ['table', 'board'], 'board': {
+        'group_field': 'stage', 'move_action': 'ghost_move'}})
+    assert 'V4' in text
+
+
+def test_v4_rejects_action_missing_from_action_runtime():
+    text = _view_text({'enabled': ['table', 'board'], 'board': {
+        'group_field': 'stage', 'move_action': 'bad_move'}},
+        action_runtime=_VALID_RUNTIME)
+    assert 'V4' in text
+
+
+def test_v5_rejects_non_datetime_date_field():
+    text = _view_text({'enabled': ['table', 'calendar'], 'calendar': {
+        'date_field': 'status'}})
+    assert 'V5' in text
+
+
+def test_v6_rejects_filter_not_in_filters():
+    text = _view_text({'enabled': ['table', 'calendar'], 'calendar': {
+        'date_field': 'start_at', 'filter_fields': ['ghost']}})
+    assert 'V6' in text
+
+
+def test_v7_rejects_collapsed_value_not_in_enum():
+    text = _view_text({'enabled': ['table', 'board'], 'board': {
+        'group_field': 'stage', 'collapsed_columns': ['NOPE']}})
+    assert 'V7' in text
+
+
+def test_views_undeclared_keeps_zero_violations():
+    violations, _ = _reasons(_doc({
+        'list': {'columns': [{'field': 'status'}]},
+    }))
+    assert violations == []

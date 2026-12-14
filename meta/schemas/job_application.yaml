@@ -645,6 +645,7 @@ ui_view_config:
         icon: swap
         type: primary
         permission: job_application:move_stage
+        position: row
       - id: reject
         action: job_application.reject
         label: 淘汰
@@ -654,6 +655,16 @@ ui_view_config:
     defaultSort:
       field: applied_at
       order: desc
+    # [B2 §5.3 ② 2026-12-14] 阶段看板（呈现层）：列顺序 = job_application_stage
+    #   枚举的 sort_order；移动动作引用 list.actions 既有 id，不在此重定义。
+    views:
+      default: board
+      enabled: [table, board]
+      board:
+        group_field: stage
+        card_fields: [candidate_id, requisition_id, applied_at, stage_entered_at]
+        move_action: move_stage
+        collapsed_columns: [REJECTED, WITHDRAWN]
   form:
     title: 求职申请
     layout: vertical
