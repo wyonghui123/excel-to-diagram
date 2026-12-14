@@ -564,6 +564,7 @@
 //   类型定义收敛到 ../constants/permissionConstants.ts（单一真源）
 import { ref, reactive, computed, watch, nextTick, onMounted } from 'vue'
 import { ElSelect, ElOption, ElOptionGroup, ElInput, ElTag, ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import AppCard from '@/components/ui/AppCard/AppCard.vue'
 import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
@@ -1520,15 +1521,11 @@ async function clearRowCondition(row) {
   const data = scopeMatrixLocal.value[rt]
   if (!data) return
   const label = props.resourceTypeLabels[rt] || row.label || rt
-  try {
-    await ElMessageBox.confirm(
-      `确定删除「${label}」的配置规则吗？`,
-      '删除确认',
-      { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
-    )
-  } catch {
-    return // 用户取消
-  }
+  const confirmed = await confirmAction({
+    message: `确定删除「${label}」的配置规则吗？`,
+    title: '删除确认'
+  })
+  if (!confirmed) return // 用户取消
   const ruleId = data._rule_id
   if (ruleId) {
     try {

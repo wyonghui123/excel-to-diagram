@@ -23,7 +23,7 @@
  * 纯搬移自父组件，行为不变：查询 / 批量移除 / 选择器 / 表格全部在此子域。
  */
 import { ref, computed, shallowRef, inject } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import MetaListPage from '../MetaListPage/MetaListPage.vue'
 import boService from '@/services/meta/boService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
@@ -194,15 +194,8 @@ async function handleBatchAction(event) {
 
   if (action.key === 'batch_unassign') {
     const confirmMsg = action.confirm || '确定要移除选中的项目吗？'
-    try {
-      await ElMessageBox.confirm(confirmMsg, '批量移除', {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      })
-    } catch {
-      return
-    }
+    const confirmed = await confirmAction({ message: confirmMsg, title: '批量移除' })
+    if (!confirmed) return
 
     const results = []
     const errors = []

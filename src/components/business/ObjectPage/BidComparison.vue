@@ -178,6 +178,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import AwardDialog from './AwardDialog.vue'
@@ -338,15 +339,12 @@ function handlePublish() {
 }
 
 async function handleClose() {
-  try {
-    await ElMessageBox.confirm('关闭后将停止接收报价，确定关闭该谈判吗？', '关闭谈判', {
-      type: 'warning',
-      confirmButtonText: '关闭',
-      cancelButtonText: '取消',
-    })
-  } catch (_) {
-    return
-  }
+  const confirmed = await confirmAction({
+    message: '关闭后将停止接收报价，确定关闭该谈判吗？',
+    title: '关闭谈判',
+    confirmText: '关闭'
+  })
+  if (!confirmed) return
   runAction('close', '已关闭')
 }
 

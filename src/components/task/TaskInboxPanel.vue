@@ -122,7 +122,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { AppCard, AppButton } from '@/components/common'
 import { useTaskInbox } from '@/composables/useTaskInbox'
 import { BATCH_MAX_SIZE } from '@/services/domain/X1/taskService'
@@ -234,11 +234,11 @@ async function runBatch(decision) {
     return
   }
   const action = batchActionLabels[decision]
-  try {
-    await ElMessageBox.confirm(`确认${action}选中的 ${ids.length} 项审批任务？`, '批量审批', { type: 'warning' })
-  } catch (_) {
-    return
-  }
+  const confirmed = await confirmAction({
+    message: `确认${action}选中的 ${ids.length} 项审批任务？`,
+    title: '批量审批'
+  })
+  if (!confirmed) return
   // 点击前预判：无权限/状态已变化的项先排除，避免逐条 403
   const { decidable, blocked } = await precheckDecidable(ids, decision)
   if (!decidable.length) {

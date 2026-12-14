@@ -93,7 +93,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { useMessage } from '@/composables/useMessage'
 import {
   runPermissionAudit,
@@ -148,15 +148,12 @@ async function rerunAudit() {
 
 async function handleCleanup() {
   // [规范] 确认弹窗统一使用 ElMessageBox 标准组件
-  try {
-    await ElMessageBox.confirm(
-      '将删除不属于任何已分配菜单的"排除(Deny)"残留记录。已授予的功能权限不会被删除。确认清理？',
-      '一键清理',
-      { confirmButtonText: '清理', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    return // 用户取消
-  }
+  const confirmed = await confirmAction({
+    message: '将删除不属于任何已分配菜单的"排除(Deny)"残留记录。已授予的功能权限不会被删除。确认清理？',
+    title: '一键清理',
+    confirmText: '清理'
+  })
+  if (!confirmed) return // 用户取消
   cleaning.value = true
   try {
     const res: any = await cleanupPermissionResidue(props.permissionSetId)
