@@ -73,6 +73,27 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 | api | 不追行覆盖，改「每端点 2xx + 4xx 契约」 | 薄转发层，行覆盖 ROI 低 |
 | 0% 文件（34 个） | 先判「删 / 接 / 补 smoke」，再谈覆盖率 | `role_menu_api`(386)、`subflow_engine`(364) 属整文件未接线 |
 
+### API 契约计数（v5.68 实算，`scripts/api_contract_audit.py`）
+
+api 域的口径不是行覆盖而是「每端点 ≥1 条 2xx + ≥1 条 4xx」，此前只是原则，现在有可复算的脚本：
+
+```powershell
+python scripts/api_contract_audit.py --top 30      # 汇总 + test_temp/api_contract_audit.md
+python scripts/api_contract_audit.py --missing     # 只列未覆盖端点
+python scripts/api_contract_audit.py --json        # 机器可读
+```
+
+| 指标 | 值 |
+|---|---|
+| 端点总数（method × rule） | 755 |
+| 有测试调用（≥1 条 2xx 路径） | **324（42.9%）** |
+| 有 4xx 断言 | **244（32.3%）** |
+| 测试里的 client 调用 | 1,947（未匹配到路由 391） |
+
+- **口径说明**：静态启发式——枚举 `@bp.route/get/post/...` 装饰器（前缀按 `Blueprint(url_prefix=...)` 解析，跨文件按蓝图变量名兜底）→ 扫描测试里的 `client.<method>('<字面量路径>')` → 规则 `<int:id>` 段匹配任意段；4xx 判定 = 同一测试函数体内出现 400/401/403/404/409/422 字面量。
+- **局限**：拼接/变量路径、`url_for` 调用统计不到（391 条未匹配即此类 + 少量前缀推断失败）；不同蓝图同前缀会合并计数。要运行时证据另加探针，**不要拿本表当行覆盖**。
+- **处置顺序**：先补「0 调用」且属核心业务读写的模块（`signature_api` 21 / `integration_module_api` 20 / `task_inbox_api` 15 / `role_api` 14），再补「有调用但无 4xx」的模块（如 `org_api` 5 调用 0 条 4xx）。
+
 ### 0% 模块处置清单（v5.62，34 个逐个取证）
 
 判定方法：`meta\.(api|services|core|schemas)\.<模块名>` 全仓引用扫描 + 字符串/动态注册二次扫描 + 实际路由实现位置比对。
