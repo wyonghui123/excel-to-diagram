@@ -1,6 +1,6 @@
 # HCM B6 HR 工单（HR Help Desk）规格
 
-- 版本：v1.0（2026-12-14）
+- 版本：v1.1（2026-12-14）
 - 范围：HCM Phase B6「HR 工单」——员工问询/事务异常/投诉申诉的受理、处理、SLA、知识库与满意度
 - 对标依据：[research-hcm-hr-helpdesk-b6-2026-12-14.md](research-hcm-hr-helpdesk-b6-2026-12-14.md)（Oracle Fusion Help Desk / Workday Help，16 条来源）
 - 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) B6；平台既有 [Case 规格](spec-platform-case-2026-11-19/spec.md)、[共享服务中心对象模型](spec-shared-service-center-object-model-2026-10-31.md)
@@ -27,6 +27,11 @@
 | D-B6-13 | 自动关闭/重开 | `case_type.config.close_after_days`（默认 7）自动关闭；`reopen_days`（默认 7）内可重开 |
 | D-B6-14 | 知识关联 | 「相关文章」按同分类取已发布 3 篇；不做语义推荐；工单引用文章写 `case_link(relation='kb_article')` |
 | D-B6-15 | CSAT/报表口径 | 首响/解决是否超时由时间戳运行时计算（不落超时布尔列）；FCR/自助解决率**不做** |
+| D-B6-16 | AI 就绪总原则 | 一期**不做 AI 功能**，但知识库必须做成「可被机器安全消费的政策对象」：稳定 ID、版本、内容 hash、Markdown、可下推敏感级、有效期、反馈事件、来源留痕（见 [KB AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md)） |
+| D-B6-17 | 知识敏感级 | `kb_article.sensitivity ∈ {PUBLIC, INTERNAL, HR_ONLY, CONFIDENTIAL}`，**检索 SQL 前置过滤**，不允许只做 UI 遮蔽；员工侧仅 `PUBLIC/INTERNAL` |
+| D-B6-18 | 反馈事件化 | 新增 `kb_article_feedback`（`helpful` / `reason_code` / `query_text` / `source`）；文章上有用性计数改为读时聚合，不落可写汇总列 |
+| D-B6-19 | 内容溯源 | 新增 `content_hash` / `reviewed_by` / `reviewed_at` / `ai_generated`（默认 false，先留字段）；`summary` 必填且要求「一句话结论 + 适用范围」 |
+| D-B6-20 | AI 红线 | 不做向量库/GraphRAG/agent runtime/自动发布；二期 RAG 必须「带引用、权限前置、supervised 执行」；**AI 不输出录用/晋升/绩效等雇佣决策建议**（EU AI Act 高风险边界） |
 
 ---
 
@@ -63,6 +68,7 @@
 - 邮件入站/出站线程、IM/Assistant/SMS、Omnichannel 排队与坐席容量。
 - 第二套工单/任务/审批模型；自建 BI；知识 AI 翻译/摘要。
 - FCR、自助解决率（deflection）对外口径。
+- 知识库 AI（问答/摘要/翻译/自动打标）与 agent 执行工单动作（二期按 research-hcm-kb-agentic-ai 路线再评估）。
 - 候选人/外部非员工受理（B6 仅在职员工与 HR 代理）。
 
 ---
@@ -123,24 +129,41 @@
 | `id` | integer | 主键 |
 | `article_no` | string(32) | 编号，`number_sequences` 前缀 `KB`，唯一 |
 | `title` | string(200) | 标题（必填） |
-| `summary` | string(500) | 摘要（列表/搜索展示） |
-| `body` | text | 正文（Markdown 子集，前端只做安全渲染） |
+| `summary` | string(300) | 摘要（必填，发布时校验；要求「一句话结论 + 适用范围」，供列表/搜索/未来 AI 引用） |
+| `body` | text | 正文（Markdown 子集；标题层级即未来 chunk 边界） |
 | `category_code` | string(40) | 分类，枚举 `kb_article_category` |
-| `audience` | string(16) | `EMPLOYEE` / `HR_ONLY`，默认 `EMPLOYEE` |
+| `sensitivity` | string(16) | `PUBLIC` / `INTERNAL` / `HR_ONLY` / `CONFIDENTIAL`，默认 `INTERNAL`；**检索前置过滤** |
 | `status` | string(16) | `draft` / `in_review` / `published` / `archived` |
 | `version` | integer | 版本号（每次发布 +1） |
+| `content_hash` | string(64) | 正文字符串 hash（去重/重嵌入/审计） |
 | `owner_user_id` | string(64) | 文章负责人 |
 | `published_at` | datetime | 发布时间 |
 | `expires_at` | datetime | 过期时间（到期提醒负责人复核） |
 | `last_reviewed_at` | datetime | 最近复核时间 |
-| `helpful_yes` / `helpful_no` | integer | 有用/无用计数（默认 0） |
-| `view_count` | integer | 浏览计数（默认 0） |
+| `reviewed_by` | string(64) | 最近一次发布/复核人 |
+| `ai_generated` | boolean | 是否 AI 生成/改写（默认 false，一期只留字段） |
+| `view_count` | integer | 浏览计数（默认 0，缓存口径，可重建） |
 | `created_at` / `updated_at` | datetime | 审计 |
 
 约束与索引：
-- `title` 必填；`status='published'` 时 `published_at` 必填、`category_code` 必填。
+- `title` / `summary` 必填；`status='published'` 时 `published_at` 必填、`category_code` 必填、`summary` 非空。
 - 索引 `idx_kb_articles_status_category (status, category_code, updated_at)`、`idx_kb_articles_expires (expires_at)`。
-- 员工侧只返回 `status='published' AND audience='EMPLOYEE' AND (expires_at IS NULL OR expires_at > now)`。
+- 员工侧只返回 `status='published' AND sensitivity IN ('PUBLIC','INTERNAL') AND (expires_at IS NULL OR expires_at > now)`；该条件必须出现在检索 SQL，而非前端过滤。
+
+#### 2.4.1 `kb_article_feedback`（新增）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | integer | 主键 |
+| `article_id` | integer FK `kb_articles.id` | 文章，`ON DELETE CASCADE` |
+| `helpful` | boolean | 有用/无用 |
+| `reason_code` | string(32) | 枚举 `kb_feedback_reason`（内容过时/不适用/看不懂/找不到/其他） |
+| `query_text` | string(300) | 用户当时的搜索词或问题原文（缺口挖掘原料，允许为空） |
+| `source` | string(16) | `SEARCH` / `ARTICLE` / `CASE` |
+| `user_id` | string(64) | 反馈人（可空） |
+| `created_at` | datetime | 时间 |
+
+约束：同一用户同一文章同一天只计一次（服务层幂等）；文章列表的有用率由本表**读时聚合**，不写回文章计数。
 
 ### 2.5 枚举（新增）
 
@@ -148,7 +171,9 @@
 |---|---|---|
 | `kb_article_category` | `POLICY` 政策制度 / `BENEFITS` 福利 / `PAYROLL` 薪酬 / `ATTENDANCE` 考勤假期 / `TRAINING` 培训 / `OTHER` 其他 | 文章分类、工单分类联动 |
 | `kb_article_status` | `draft` / `in_review` / `published` / `archived` | 文章生命周期 |
-| `kb_article_audience` | `EMPLOYEE` / `HR_ONLY` | 可见范围 |
+| `kb_article_sensitivity` | `PUBLIC` 全员 / `INTERNAL` 内部员工 / `HR_ONLY` HR 专用 / `CONFIDENTIAL` HR 主管 | 检索前置权限标签 |
+| `kb_feedback_reason` | `OUTDATED` 内容过时 / `NOT_APPLICABLE` 不适用 / `UNCLEAR` 看不懂 / `NOT_FOUND` 找不到 / `OTHER` 其他 | 反馈原因 |
+| `kb_feedback_source` | `SEARCH` / `ARTICLE` / `CASE` | 反馈来源 |
 | `case_channel` | `PORTAL` / `AGENT` / `IMPORT` / `API` | 建单来源（写入 `case.remark` 结构化前缀或 `source_object_type`，见 §2.7） |
 
 > `case_message.visibility` / `direction` 用字段内联 `enum_values`，不注册全局枚举，避免与平台其他域耦合。
@@ -240,10 +265,10 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 - 生命周期：`draft → in_review → published → archived`；`in_review → draft` 可退回；发布时 `published_at=now`、`version += 1`。
 - 权限：`kb_article:manage` 可建/改草稿；`kb_article:publish` 可发布/归档；员工只读已发布。
-- 搜索：标题/摘要/正文/分类关键词（`ILIKE`，上限 50 条）；只返回员工可见文章。
-- 反馈：`POST /self/help/articles/<id>/feedback {helpful: true|false}`，计数 +1；同一用户同一文章一期允许重复但不刷量（按天去重）。
+- 搜索：标题/摘要/正文/分类关键词（`ILIKE`，上限 50 条）；**SQL 前置** `status='published'` + `sensitivity IN ('PUBLIC','INTERNAL')` + 未过期。
+- 反馈：`POST /self/help/articles/<id>/feedback {helpful, reason_code?, query_text?, source}` → 写 `kb_article_feedback` 事件；同日同人同文去重；文章列表的有用率读时聚合。
 - 关联：工单详情可「引用文章」→ 写 `case_link(relation='kb_article', object_type='kb_article', object_id=<id>)`；文章详情展示「被哪些工单引用」仅 HR 可见。
-- 推荐：建单页按 `category_code` 取已发布 3 篇；不做语义推荐。
+- 推荐：建单页按 `category_code` 取已发布 3 篇；不做语义推荐；一期不建向量/图谱。
 
 ### 3.9 事务类请求边界
 
@@ -258,9 +283,9 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/self/help/articles?q=&category=&limit=` | 搜索已发布文章（仅 `audience=EMPLOYEE`） |
+| GET | `/api/v1/self/help/articles?q=&category=&limit=` | 搜索已发布文章（`sensitivity IN (PUBLIC, INTERNAL)`，未过期） |
 | GET | `/api/v1/self/help/articles/<id>` | 文章详情（浏览数 +1） |
-| POST | `/api/v1/self/help/articles/<id>/feedback` | 有用/无用反馈 |
+| POST | `/api/v1/self/help/articles/<id>/feedback` | 反馈事件：`{helpful, reason_code?, query_text?, source}` |
 | POST | `/api/v1/self/help/cases` | 建单（title/type/description/attachments） |
 | GET | `/api/v1/self/help/cases` | 我的工单（仅本人；不含 INTERNAL） |
 | GET | `/api/v1/self/help/cases/<id>` | 工单详情 + PUBLIC 消息时间线 + CSAT 状态 |
@@ -328,14 +353,15 @@ UI 约束：
 |---|---|
 | 1 | `case` 加列：`confidential` / `first_response_due_at` / `first_responded_at` / `csat_score` / `csat_comment` / `csat_submitted_at`（全部可空，带默认值），索引 `idx_cases_first_response (status, first_response_due_at)` |
 | 2 | 新表 `case_messages`（租户列 + 索引 `(case_id, created_at)`），`case_id` 外键 `ON DELETE CASCADE` |
-| 3 | 新表 `kb_articles`（租户列 + 两个索引），`article_no` 唯一 |
-| 4 | 枚举：`kb_article_category` / `kb_article_status` / `kb_article_audience` / `case_channel` |
-| 5 | 权限：§6 的 11 个权限码，按 HR 代理/主管/知识管理员/全员分组 |
-| 6 | 控制参数：`HR_SLA_SCAN_MINUTES=15`、`HR_DEFAULT_FIRST_RESPONSE_HOURS=8`、`HR_DEFAULT_CLOSE_AFTER_DAYS=7`、`HR_DEFAULT_REOPEN_DAYS=7`、`HR_CSAT_ENABLED=true` |
-| 7 | `case_type` 种子：`HR_POLICY_INQUIRY`（政策咨询）、`HR_TRANSACTION_ISSUE`（事务异常）、`HR_COMPLAINT`（投诉建议）、`HR_CASE_APPEAL`（争议申诉）；`domain='hr'`，`stages` 按 §2.6，`config` 写首响/关闭/重开/CSAT/模板 |
-| 8 | 编号：`number_sequences` 前缀 `KB`（文章）；`case` 复用既有编号 |
-| 9 | 菜单：员工「帮助中心」、HR「工单工作台」「知识库」；通过 BO YAML 声明，不手写菜单 SQL |
-| 10 | 快照：执行 `sync_schema --generate` 更新 `generated_schema.sql`，迁移与快照同提交 |
+| 3 | 新表 `kb_articles`（租户列 + 两个索引），`article_no` 唯一；含 `sensitivity` / `content_hash` / `reviewed_by` / `reviewed_at` / `ai_generated` |
+| 4 | 新表 `kb_article_feedback`（租户列 + 索引 `(article_id, created_at)`） |
+| 5 | 枚举：`kb_article_category` / `kb_article_status` / `kb_article_sensitivity` / `kb_feedback_reason` / `kb_feedback_source` / `case_channel` |
+| 6 | 权限：§6 的 11 个权限码，按 HR 代理/主管/知识管理员/全员分组 |
+| 7 | 控制参数：`HR_SLA_SCAN_MINUTES=15`、`HR_DEFAULT_FIRST_RESPONSE_HOURS=8`、`HR_DEFAULT_CLOSE_AFTER_DAYS=7`、`HR_DEFAULT_REOPEN_DAYS=7`、`HR_CSAT_ENABLED=true` |
+| 8 | `case_type` 种子：`HR_POLICY_INQUIRY`（政策咨询）、`HR_TRANSACTION_ISSUE`（事务异常）、`HR_COMPLAINT`（投诉建议）、`HR_CASE_APPEAL`（争议申诉）；`domain='hr'`，`stages` 按 §2.6，`config` 写首响/关闭/重开/CSAT/模板 |
+| 9 | 编号：`number_sequences` 前缀 `KB`（文章）；`case` 复用既有编号 |
+| 10 | 菜单：员工「帮助中心」、HR「工单工作台」「知识库」；通过 BO YAML 声明，不手写菜单 SQL |
+| 11 | 快照：执行 `sync_schema --generate` 更新 `generated_schema.sql`，迁移与快照同提交 |
 
 ---
 
@@ -351,7 +377,7 @@ UI 约束：
 | A-6 | 重开 | 窗口内重开成功且 `reopen_count+1`；超窗/超次数拒绝；解决/关闭字段被清空 |
 | A-7 | CSAT | 1–5 一次提交；重复提交拒绝；未解决不可提交；可按分数聚合 |
 | A-8 | 知识生命周期 | `draft→in_review→published→archived` 合法；无 `kb_article:publish` 不能发布；发布 `version+1`、写 `published_at` |
-| A-9 | 文章搜索 | 只返回 `published + EMPLOYEE + 未过期`；`HR_ONLY` 与草稿不可见 |
+| A-9 | 文章搜索 | 只返回 `published + sensitivity∈(PUBLIC,INTERNAL) + 未过期`；`HR_ONLY/CONFIDENTIAL` 与草稿不可见 |
 | A-10 | 文章关联 | 工单引用文章写 `case_link(relation='kb_article')`；不重复插入 |
 | A-11 | SLA 扫描 | 首响/解决超期各通知一次（去重键生效）；挂起期间不提醒；作业幂等 |
 | A-12 | 机密工单 | 无 `hr_case:view_confidential` 不可见；机密工单不可跨组共享 |
@@ -359,6 +385,7 @@ UI 约束：
 | A-14 | UI 契约 | `case` / `kb_article` 的 list/detail/actions/filters/markers 与规格一致；员工侧无内部备注入口 |
 | A-15 | 权限与租户 | 权限矩阵逐条断言；新增表租户隔离查询不出跨租户数据 |
 | A-16 | 迁移契约 | 迁移建表/加列与 `generated_schema.sql` 快照一致；`tolerance` 门禁通过 |
+| A-17 | AI 就绪契约 | `kb_article` 的 `sensitivity` 过滤发生在检索 SQL；`kb_article_feedback` 事件含原因码/查询原文且同日去重；`content_hash`/`reviewed_by`/`ai_generated` 可读写；发布必须非空 `summary` 与有效 `sensitivity`；员工侧永不返回 `HR_ONLY/CONFIDENTIAL` |
 
 ---
 
@@ -366,16 +393,16 @@ UI 约束：
 
 | # | 范围 | 主要文件 | 验收 |
 |---|---|---|---|
-| T1 | 对象与迁移 | `meta/schemas/case.yaml`（加列）、新增 `case_message.yaml` / `kb_article.yaml`、迁移（表/列/枚举/权限/参数/编号）、快照 | A-1/A-16 |
+| T1 | 对象与迁移 | `meta/schemas/case.yaml`（加列）、新增 `case_message.yaml` / `kb_article.yaml` / `kb_article_feedback.yaml`、迁移（表/列/枚举/权限/参数/编号）、快照 | A-1/A-16/A-17 |
 | T2 | HR 服务内核 | `meta/services/hr_helpdesk_service.py`：建单/回复/首响/内部备注/分派/认领/升级/解决/关闭/重开/CSAT | A-2/A-3/A-6/A-7 |
 | T3 | SLA 与作业 | `hr_helpdesk_sla_scan`（首响/解决超期、自动关闭、CSAT 邀请、去重） | A-5/A-11 |
 | T4 | 员工自助 API | `meta/api/self_service_api.py` 新增 `/self/help/*`，内部备注双重过滤 | A-1/A-4/A-7/A-9 |
-| T5 | 知识库服务 | `meta/services/kb_article_service.py`：生命周期/搜索/反馈/关联 | A-8/A-9/A-10 |
+| T5 | 知识库服务 | `meta/services/kb_article_service.py`：生命周期/检索前置权限过滤/反馈事件/聚合/关联 | A-8/A-9/A-10/A-17 |
 | T6 | HR 工作台 UI | `case` 的 `ui_view_config`（列表/详情/动作/标记）+ 消息时间线 + 内部备注分栏 | A-14 |
 | T7 | 员工帮助中心 UI | 自助帮助中心、我的工单、详情/CSAT | A-1/A-4/A-7/A-14 |
-| T8 | 知识库管理 UI | `kb_article` 列表/详情/发布/归档/过期标记 | A-8/A-14 |
+| T8 | 知识库管理 UI | `kb_article` 列表/详情/发布/归档/过期标记/反馈原因查看 | A-8/A-14/A-17 |
 | T9 | 种子与菜单 | 4 个 HR case_type、知识分类、菜单、控制参数默认值 | A-1/A-14 |
-| T10 | 契约与回归 | `test_hr_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`、`test_ui_helpdesk_contracts.py`、前端 vitest | A-1–A-16 |
+| T10 | 契约与回归 | `test_hr_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`（含 AI 就绪与权限过滤）、`test_ui_helpdesk_contracts.py`、前端 vitest | A-1–A-17 |
 
 ---
 
@@ -407,3 +434,4 @@ UI 约束：
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-14 | 首版：复用 `case`/`case_type`，新增 `case_message` / `kb_article`；确认 SLA/队列/机密/消息/知识/CSAT 口径（D-B6-01…15） |
+| v1.1 | 2026-12-14 | 引入「AI 就绪」约束（D-B6-16…20）：`sensitivity` 检索前置过滤、`content_hash`/`reviewed_by`/`ai_generated`、`kb_article_feedback` 事件化、A-17 验收；依据 [KB + 智能体 AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md) |
