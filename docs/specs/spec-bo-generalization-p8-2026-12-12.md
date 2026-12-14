@@ -1559,6 +1559,8 @@ F13-5b 落地方案（建议）：
 
 验收清单（5b-1）：标签宽度与对齐、必填星号位置、错误提示位置、`purpose=other` 时 `purpose_note` 的显隐与必填、提交后 payload 与现状逐键一致（`buildPayload` 不改）。
 
+**落地状态（5b-1 已完成）**：`RequestCreateView.vue` 的证明信息段改由 `MetaForm`（`layout="horizontal" label-position="left" label-width="110px"`）渲染，字段来自 `toMetaFormFields(payloadFields, { resolveOptions })`；`visibleFields` / `isFieldVisible` 仅保留给 `buildPayload` 做「隐藏字段不入 payload」。为支撑等价性，`MetaForm` 补了两处**纯增量**能力：`date` 类型分支（原生 date 输入）与 `maxlength` 绑定（此前 max_length 会丢）。`selfServiceViews.spec.js` 的标签选择器扩展为 `.el-form-item__label, .mf-label`。视觉差异（控件宽度由固定 px 变为弹性、label 与控件的间距）需人工截图比对后决定是否进入 5b-2。
+
 ### 15.7 F13-6 自助描述栈：不并轨，加一条守卫
 
 

@@ -29,6 +29,7 @@
           :class="{ 'mf-input--error': errors[field.key] }"
           :placeholder="field.placeholder || `请输入${field.label}`"
           :disabled="field.disabled"
+          :maxlength="field.maxlength || undefined"
           :autocomplete="field.type === 'password' ? 'new-password' : undefined"
           :aria-required="field.required ? 'true' : undefined"
           :aria-invalid="errors[field.key] ? 'true' : undefined"
@@ -57,12 +58,28 @@
           :class="{ 'mf-textarea--error': errors[field.key] }"
           :placeholder="field.placeholder || `请输入${field.label}`"
           :rows="field.rows || 3"
+          :maxlength="field.maxlength || undefined"
           :disabled="field.disabled"
           :aria-required="field.required ? 'true' : undefined"
           :aria-invalid="errors[field.key] ? 'true' : undefined"
           :aria-describedby="errors[field.key] ? `mf-error-${field.key}` : undefined"
           @blur="validateField(field.key)"
         ></textarea>
+
+        <!-- [F13-5b] 日期：payload_schema 的 date/datetime 映射到原生 date 输入
+             （此前 MetaForm 无 date 分支，未映射会渲染成空） -->
+        <input
+          v-else-if="field.type === 'date'"
+          v-model="formData[field.key]"
+          type="date"
+          class="mf-input"
+          :class="{ 'mf-input--error': errors[field.key] }"
+          :disabled="field.disabled"
+          :aria-required="field.required ? 'true' : undefined"
+          :aria-invalid="errors[field.key] ? 'true' : undefined"
+          :aria-describedby="errors[field.key] ? `mf-error-${field.key}` : undefined"
+          @blur="validateField(field.key)"
+        />
 
         <AppSelect
           v-else-if="field.type === 'select' || (field.options && field.options.length > 0)"

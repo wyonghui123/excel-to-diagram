@@ -46,7 +46,8 @@ describe('payloadSchemaFields（F13-5a 纯映射）', () => {
     const note = payloadFieldToFormField(CERT_FIELDS[1])
     expect(note.required_when).toEqual({ field: 'purpose', equals: 'other' })
     expect(note.visible_when).toEqual({ field: 'purpose', equals: 'other' })
-    expect(note.required).toBeUndefined()
+    // 与页面原 isFieldRequired 一致：条件必填也先显示 *
+    expect(note.required).toBe(true)
     expect(note.maxlength).toBe(64)
   })
 

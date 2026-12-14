@@ -38,62 +38,17 @@
           <el-date-picker v-model="form.need_date" type="date" value-format="YYYY-MM-DD" style="width: 220px" />
         </el-form-item>
 
-        <!-- 证明/续期表单：字段定义来自目录 payload_schema，前端不写字段常量 -->
+        <!-- 证明/续期表单：字段定义来自目录 payload_schema，前端不写字段常量
+             [F13-5b-1] 渲染交给 MetaForm：horizontal + 左标签 110px，与上方 el-form 对齐 -->
         <template v-if="hasPayload">
           <el-divider content-position="left">证明信息</el-divider>
-          <el-form-item
-            v-for="field in visibleFields"
-            :key="field.key"
-            :label="field.label"
-            :required="isFieldRequired(field)"
-          >
-            <el-select
-              v-if="isEnumField(field)"
-              v-model="form.payload[field.key]"
-              placeholder="请选择"
-              style="width: 320px"
-            >
-              <el-option
-                v-for="option in enumOptions(field)"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-            <el-select
-              v-else-if="field.type === 'ref'"
-              v-model="form.payload[field.key]"
-              placeholder="请选择"
-              style="width: 360px"
-            >
-              <el-option
-                v-for="row in holdings"
-                :key="row.id"
-                :label="holdingLabel(row)"
-                :value="row.id"
-              />
-            </el-select>
-            <el-date-picker
-              v-else-if="field.type === 'date'"
-              v-model="form.payload[field.key]"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 220px"
-            />
-            <el-switch
-              v-else-if="field.type === 'bool'"
-              v-model="form.payload[field.key]"
-            />
-            <el-input
-              v-else
-              v-model="form.payload[field.key]"
-              :maxlength="field.max_length || undefined"
-              :type="field.type === 'text' ? 'textarea' : 'text'"
-              :rows="3"
-              :placeholder="field.pattern ? '附件存储路径（attachments/...）' : ''"
-              style="width: 420px"
-            />
-          </el-form-item>
+          <MetaForm
+            v-model="form.payload"
+            :fields="payloadFormFields"
+            layout="horizontal"
+            label-position="left"
+            label-width="110px"
+          />
         </template>
       </el-form>
     </AppCard>
@@ -166,6 +121,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PageShell } from '@/components/common'
 import { AppCard } from '@/components/ui'
+import MetaForm from '@/components/business/MetaForm.vue'
+import { toMetaFormFields } from '@/utils/payloadSchemaFields'
 import { selfServiceApi } from '@/utils/api'
 import { useMessage } from '@/composables/useMessage'
 
@@ -240,8 +197,7 @@ function isFieldRequired(field) {
   return Boolean(field.required || field.required_when)
 }
 
-function isEnumField(field) {
-  return field.type === 'enum' || field.type === 'enum_type'
+function isEnumField(field) {  return field.type === 'enum' || field.type === 'enum_type'
 }
 
 function enumLabel(field, value) {
@@ -269,6 +225,16 @@ function holdingLabel(row) {
     .join(' · ')
   return extra ? `${name}（${extra}）` : name
 }
+
+// [F13-5b-1] payload_schema → MetaForm 字段（纯映射在 utils，页面只提供候选项来源）
+const payloadFormFields = computed(() => toMetaFormFields(payloadFields.value, {
+  resolveOptions: (field) => {
+    if (field.type === 'ref') {
+      return holdings.value.map((row) => ({ value: row.id, label: holdingLabel(row) }))
+    }
+    return isEnumField(field) ? enumOptions(field) : undefined
+  }
+}))
 
 function initPayload() {
   const payload = {}

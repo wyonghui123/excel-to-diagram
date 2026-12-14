@@ -89,7 +89,11 @@ function schemaCatalog() {
 }
 
 function labels(wrapper) {
-  return wrapper.findAll('.el-form-item__label').map((node) => node.text())
+  // [F13-5b-1] payload 段改由 MetaForm 渲染，标签类名为 .mf-label；
+  // 顶部固定字段仍是 el-form-item
+  return wrapper
+    .findAll('.el-form-item__label, .mf-label')
+    .map((node) => node.text().replace(/\s*\*$/, ''))
 }
 
 describe('RequestCreateView', () => {

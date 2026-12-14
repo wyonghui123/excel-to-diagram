@@ -58,7 +58,9 @@ export function payloadFieldToFormField(field, { options } = {}) {
   if (source.default !== undefined) {
     result.defaultValue = source.default
   }
-  if (source.required) {
+  if (source.required || (source.required_when && source.required_when.field)) {
+    // 与 RequestCreateView 原 isFieldRequired 一致：声明了条件必填就先显示 *，
+    // 真正的「何时必填」由 required_when 在提交校验时判定
     result.required = true
   }
   if (source.required_when && source.required_when.field) {
