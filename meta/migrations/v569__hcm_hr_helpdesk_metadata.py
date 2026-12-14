@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 建表/加列/索引/业务种子迁移按平台既有口径直写 DDL 与播种表。
 """v569 —— HCM B6 HR 工单（T1）：3 张表 + 7 列 + 4 条业务索引 + 4 个 case_type
-+ 3 个原因枚举 + 2 个控制参数 + 1 个编号序列 + 13 个权限镜像。
++ 3 个原因枚举 + 2 个控制参数 + 1 个编号序列 + 10 个权限镜像。
 
 依据:
   docs/specs/spec-hcm-hr-helpdesk-b6-2026-12-14.md §2（对象模型）/ §6（权限）/
@@ -224,9 +224,9 @@ NEW_ENUMS = (
 #: HR 工单阶段顺序（§2.6；lint L3：首=初始、末=验证）
 HR_STAGES = ('triage', 'assigned', 'in_progress', 'waiting_employee', 'resolved')
 
-#: 6 个 HR 动作（与 case.yaml action_runtime 声明一致）
-HR_ACTIONS = ('hr_claim', 'hr_assign', 'hr_escalate', 'hr_resolve',
-              'hr_close', 'hr_reopen')
+#: 6 个服务台通用动作码（与 case.yaml action_runtime 声明一致；HR/IT/财务共用）
+HR_ACTIONS = ('claim', 'assign', 'escalate', 'helpdesk_resolve',
+              'helpdesk_close', 'helpdesk_reopen')
 
 #: 4 个 HR case_type（§7 步 8）；SLA/关闭/重开口径只在 config（D-B6-24）。
 #: close_codes 取值必须是 case.close_code 的内联枚举值（列级 CHECK 不扩）。
@@ -361,13 +361,10 @@ SEQUENCES = (
 #: 权限码镜像（唯一声明位置 = BO YAML seeds.permissions；本表只是落库镜像）。
 #: (code, 中文名, 声明文件)
 PERMISSION_SEED = (
-    ('case:read_hr', '读取 HR 工单', 'case.yaml'),
-    ('case:process_hr', '处理 HR 工单', 'case.yaml'),
-    ('case:assign_hr', '分派 HR 工单', 'case.yaml'),
-    ('case:escalate_hr', '升级 HR 工单', 'case.yaml'),
-    ('case:close_hr', '关闭 HR 工单', 'case.yaml'),
-    ('case:reopen_hr', '重开 HR 工单', 'case.yaml'),
-    ('case:view_hr_confidential', '查看机密 HR 工单', 'case.yaml'),
+    ('case:process', '处理服务台工单', 'case.yaml'),
+    ('case:assign', '分派服务台工单', 'case.yaml'),
+    ('case:escalate', '升级服务台工单', 'case.yaml'),
+    ('case:view_confidential', '查看机密服务台工单', 'case.yaml'),
     ('kb_article:read', '读取知识文章', 'kb_article.yaml'),
     ('kb_article:manage', '管理知识文章', 'kb_article.yaml'),
     ('kb_article:publish', '发布/归档知识文章', 'kb_article.yaml'),

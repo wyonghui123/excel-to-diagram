@@ -19,7 +19,7 @@
 | D-B6-05 | 知识库 | 新增 `kb_article`；分类用枚举 `kb_article_category`，不建分类表；工单关联复用 `case_link` |
 | D-B6-06 | SLA | `case.due_at` 表示解决时限；新增可选 `first_response_due_at` / `first_responded_at` 表示首响；**改派不重置**；期限在建单时固化 |
 | D-B6-07 | On Hold | 复用 `holds(object_type='case')`；一期**只暂停提醒，不自动延长 due**（需延长由主管手工改期） |
-| D-B6-08 | 机密工单 | `case.confidential`（布尔，默认 false），仅 `case:view_hr_confidential` 可读，禁止跨组共享 |
+| D-B6-08 | 机密工单 | `case.confidential`（布尔，默认 false），仅 `case:view_confidential` 可读，禁止跨组共享 |
 | D-B6-09 | 满意度 | `case.csat_score` / `csat_comment` / `csat_submitted_at`，解决后一次提交，不建问卷引擎 |
 | D-B6-10 | 渠道 | 一期仅门户（员工自助 + HR 代理建单）；不做邮件入站、IM、Assistant、SMS |
 | D-B6-11 | 任务与审批 | 处理动作复用 `tasks`（升级/审批时才生成），不建 `hr_task`；工单本身不生成任务 |
@@ -229,11 +229,11 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 | 事实 | 唯一写入口 | 读侧/派生 |
 |---|---|---|
 | `case.status` / `stage` | `CaseService`（HR 动作只调用） | UI 只读徽标；列表内联编辑禁用 |
-| `owner_user_id` / `org_id` | `hr_claim` / `hr_assign` 动作 | 队列视图只读 |
+| `owner_user_id` / `org_id` | `claim` / `assign` 动作 | 队列视图只读 |
 | `first_response_due_at` / `due_at` | 建单时按 `case_type.config` 固化（`CaseService`） | 超时一律时间戳比较 |
 | `first_responded_at` | 首条代理人 PUBLIC 消息（只写一次） | 不可编辑 |
-| `resolved_*` / `closed_*` | `hr_resolve` / `hr_close` / 自动关闭作业 | 不可编辑 |
-| `reopen_count` | `hr_reopen` / 员工重开（仅 +1） | 只读 |
+| `resolved_*` / `closed_*` | `helpdesk_resolve` / `helpdesk_close` / 自动关闭作业 | 不可编辑 |
+| `reopen_count` | `helpdesk_reopen` / 员工重开（仅 +1） | 只读 |
 | `csat_*` | CSAT 提交接口（一次） | 报表只读 |
 | `kb_article.version` / `published_at` / `reviewed_*` | 发布/归档动作（`kb_article_service`） | 正文编辑仅限 `draft/in_review` |
 | `kb_article.view_count` | 详情读取（缓存，可重建） | 不作为业务判定 |
@@ -248,7 +248,7 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 | 服务 | 职责 |
 |---|---|
-| `meta/services/hr_helpdesk_service.py` | 建单、回复、内部备注、分派/认领、升级、解决、关闭、重开、CSAT、SLA 扫描 |
+| `meta/services/helpdesk_service.py` | 建单、回复、内部备注、分派/认领、升级、解决、关闭、重开、CSAT、SLA 扫描 |
 | `meta/services/kb_article_service.py` | 文章创建/提交评审/发布/归档、反馈事件、搜索、可见性策略 |
 | `CaseService`（既有） | 状态/阶段流转、权限校验、审计；HR 服务只调用不绕过 |
 
@@ -273,15 +273,15 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 ### 3.4 分派、认领、升级
 
 - 认领：`owner_user_id` 为空 → 当前代理；`stage='assigned'`；写审计。
-- 分派：需 `case:assign_hr`；改 `owner_user_id` + `org_id`（可选）；**不重算** `first_response_due_at` / `due_at`（D-B6-06）。
-- 升级：需 `case:escalate_hr`；提升 `severity`、通知上级、可选创建 `task(type='hr_escalation')` 指向责任人；不改变 SLA 时间戳。
+- 分派：需 `case:assign`；改 `owner_user_id` + `org_id`（可选）；**不重算** `first_response_due_at` / `due_at`（D-B6-06）。
+- 升级：需 `case:escalate`；提升 `severity`、通知上级、可选创建 `task(type='hr_escalation')` 指向责任人；不改变 SLA 时间戳。
 - 动作可用性一律由 `case_type.allowed_action_codes` + 行级 `_available_actions` 下发，前端不自行判断状态。
 
 ### 3.5 解决、关闭、重开
 
-- 解决：需 `case:process_hr`；校验 `resolution_note` 非空、`close_code` 命中 `case_type.config.close_codes`（`close_requires_verification` 时必填）；写 `resolved_at/by`、`status='resolved'`、`stage='resolved'`；触发 CSAT 邀请作业。
-- 关闭：手工（`case:close_hr`）或自动（作业）；写 `closed_at/by`、`status='closed'`。
-- 重开：员工/代理在窗口内可重开（`case:reopen_hr` 或本人）；校验见 §2.6；写 `reopen_count += 1` 并清空解决/关闭字段。
+- 解决：需 `case:process`；校验 `resolution_note` 非空、`close_code` 命中 `case_type.config.close_codes`（`close_requires_verification` 时必填）；写 `resolved_at/by`、`status='resolved'`、`stage='resolved'`；触发 CSAT 邀请作业。
+- 关闭：手工（`case:close`）或自动（作业）；写 `closed_at/by`、`status='closed'`。
+- 重开：员工/代理在窗口内可重开（`case:reopen` 或本人）；校验见 §2.6；写 `reopen_count += 1` 并清空解决/关闭字段。
 
 ### 3.6 CSAT
 
@@ -338,8 +338,8 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 - 列表/详情：`/api/v2/bo/case`（筛选 `case_type_code` / `status` / `owner_user_id` / `confidential`）。
 - 动作（在 `case.yaml` 声明，并加入每个 HR `case_type.allowed_action_codes`）：
-  - `hr_claim`（认领）、`hr_assign`（分派，入参 `owner_user_id`/`org_id`）、`hr_escalate`（升级，入参 `severity`/`reason`）
-  - `hr_resolve`（解决，入参 `resolution_note`/`close_code`）、`hr_close`、`hr_reopen`
+  - `claim`（认领）、`assign`（分派，入参 `owner_user_id`/`org_id`）、`escalate`（升级，入参 `severity`/`reason`）
+  - `helpdesk_resolve`（解决，入参 `resolution_note`/`close_code`）、`helpdesk_close`、`helpdesk_reopen`
 - 消息：`/api/v2/bo/case_message` 受 `case_message:create` 保护；内部备注需 `case_message:read_internal`。
 
 ---
@@ -368,23 +368,29 @@ UI 约束：
 
 | 权限码 | 授予 | 作用 |
 |---|---|---|
-| `case:read_hr` | HR 代理 | 读 HR 域 case（受组织范围约束） |
-| `case:process_hr` | HR 代理 | 回复/内部备注/解决 |
-| `case:assign_hr` | HR 主管 | 分派/改派 |
-| `case:escalate_hr` | HR 主管 | 升级 |
-| `case:close_hr` | HR 主管/系统 | 关闭 |
-| `case:reopen_hr` | 员工（本人）/HR 代理 | 重开 |
-| `case:view_hr_confidential` | HR 主管 | 读机密工单 |
+| `case:read` | HR 代理 | 读 HR 域 case（受组织范围约束） |
+| `case:process` | HR 代理 | 回复/内部备注/解决 |
+| `case:assign` | HR 主管 | 分派/改派 |
+| `case:escalate` | HR 主管 | 升级 |
+| `case:close` | HR 主管/系统 | 关闭 |
+| `case:reopen` | 员工（本人）/HR 代理 | 重开 |
+| `case:view_confidential` | HR 主管 | 读机密工单 |
 | `kb_article:read` | 全员 | 读已发布文章 |
 | `kb_article:manage` | HR 知识管理员 | 建/改草稿、提交评审 |
 | `kb_article:publish` | HR 知识管理员 | 发布/归档 |
+| `case_message:read` | 工单可见人 | 读 PUBLIC 消息 |
+| `case_message:create` | 员工（本人）/HR 代理 | 写消息/内部备注 |
 | `case_message:read_internal` | HR 代理 | 读内部备注 |
+
+> **v1.4 通用化**：上表是「服务台 profile」的授权口径，权限码本身域无关——
+> `resolve`/`close`/`reopen` 直接复用平台既有 `case:resolve`/`case:close`/`case:reopen`，
+> 不再造 `*_hr` 专用码；IT/财务/行政服务台接入只需新增 `case_type` 行并复用同一组权限。
 
 数据范围：
 - 员工：`opened_by = 当前用户`，且不返回 `INTERNAL`。
-- HR 代理：`case_type.domain='hr'` + `org_scope`；`confidential=true` 需额外 `case:view_hr_confidential`。
+- HR 代理：`case_type.domain='hr'` + `org_scope`；`confidential=true` 需额外 `case:view_confidential`。
 - 跨组织协作：仅通过分派显式授权，不做默认全局可见。
-- 权限码随对象声明：`case:*` 写 `case.yaml` 的 `permissions`，`kb_article:*` / `case_message:*` 各自写对应 BO YAML，**不在迁移里手写权限**。
+- 权限码随对象声明：`case:*` 写 `case.yaml` 的 `seeds.permissions`，`kb_article:*` / `case_message:*` 各自写对应 BO YAML；迁移只做镜像落库，一致性由 A-18 契约测试断言。
 
 ---
 
@@ -434,7 +440,7 @@ UI 约束：
 | A-9 | 文章搜索 | 只返回 `published + sensitivity∈(PUBLIC,INTERNAL) + 未过期`；`HR_ONLY/CONFIDENTIAL` 与草稿不可见 |
 | A-10 | 文章关联 | 工单引用文章写 `case_link(relation='knowledge_article', object_type='kb_article')`；不重复插入 |
 | A-11 | SLA 扫描 | 首响/解决超期各通知一次（去重键生效）；挂起期间不提醒；作业幂等 |
-| A-12 | 机密工单 | 无 `case:view_hr_confidential` 不可见；机密工单不可跨组共享 |
+| A-12 | 机密工单 | 无 `case:view_confidential` 不可见；机密工单不可跨组共享 |
 | A-13 | 事务边界 | 证明/信息变更仍走 `service_request`，既定契约测试不回归 |
 | A-14 | UI 契约 | `case` / `kb_article` 的 list/detail/actions/filters/markers 与规格一致；员工侧无内部备注入口 |
 | A-15 | 权限与租户 | 权限矩阵逐条断言；新增表租户隔离查询不出跨租户数据 |
@@ -449,7 +455,7 @@ UI 约束：
 | # | 范围 | 主要文件 | 验收 |
 |---|---|---|---|
 | T1 | 对象与元数据 | BO YAML：`case.yaml`（字段/渠道/权限/6 动作/列表与详情配置）、新增 `case_message.yaml` / `kb_article.yaml` / `kb_article_feedback.yaml`；迁移：表/列/索引/业务种子；`case_type.domain` + `case_link.relation` 枚举扩展；快照 | A-1/A-16/A-17/A-18 |
-| T2 | HR 服务内核 | `meta/services/hr_helpdesk_service.py`：建单/回复/首响/内部备注/分派/认领/升级/解决/关闭/重开/CSAT | A-2/A-3/A-6/A-7 |
+| T2 | HR 服务内核 | `meta/services/helpdesk_service.py`：建单/回复/首响/内部备注/分派/认领/升级/解决/关闭/重开/CSAT | A-2/A-3/A-6/A-7 |
 | T3 | SLA 与作业 | `hr_helpdesk_sla_scan`（首响/解决超期、自动关闭、CSAT 邀请、去重） | A-5/A-11 |
 | T4 | 员工自助 API | `meta/api/self_service_api.py` 新增 `/self/help/*`，内部备注双重过滤 | A-1/A-4/A-7/A-9 |
 | T5 | 知识库服务 | `meta/services/kb_article_service.py`：生命周期/检索前置权限过滤/反馈事件/聚合/关联 | A-8/A-9/A-10/A-17 |
@@ -457,7 +463,7 @@ UI 约束：
 | T7 | 员工帮助中心 UI | 自助帮助中心、我的工单、详情/CSAT | A-1/A-4/A-7/A-14 |
 | T8 | 知识库管理 UI | `kb_article` 列表/详情/发布/归档/过期标记/反馈原因查看 | A-8/A-14/A-17 |
 | T9 | 种子与配置 | 4 个 HR case_type（stages/allowed_action_codes/config）、知识分类映射、菜单、`HR_SLA_SCAN_MINUTES` / `HR_CSAT_ENABLED` | A-1/A-14/A-18 |
-| T10 | 契约与回归 | `test_hr_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`（含 AI 就绪与权限过滤）、`test_ui_helpdesk_contracts.py`、`test_helpdesk_metadata_contract.py`（config lint/声明位置）、前端 vitest | A-1–A-18 |
+| T10 | 契约与回归 | `test_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`（含 AI 就绪与权限过滤）、`test_ui_helpdesk_contracts.py`、`test_helpdesk_metadata_contract.py`（config lint/声明位置）、前端 vitest | A-1–A-18 |
 
 ---
 
@@ -479,7 +485,7 @@ UI 约束：
 
 ## §11 测试与门禁
 
-- 后端：`python d:\filework\test.py --file meta/tests/service/hr/test_hr_helpdesk_service.py,meta/tests/api/test_hr_helpdesk_self_service.py,meta/tests/service/hr/test_kb_article.py,meta/tests/api/test_ui_helpdesk_contracts.py,meta/tests/api/test_helpdesk_metadata_contract.py`
+- 后端：`python d:\filework\test.py --file meta/tests/service/hr/test_helpdesk_service.py,meta/tests/api/test_hr_helpdesk_self_service.py,meta/tests/service/hr/test_kb_article.py,meta/tests/api/test_ui_helpdesk_contracts.py,meta/tests/api/test_helpdesk_metadata_contract.py`
 - 迁移/快照：`python d:\filework\test.py --file meta/tests/migrations`（或仓库既有 tolerance 门禁）
 - 前端：`npx vitest run src/views/self/__tests__ src/components/business/HelpCenter/__tests__`（按 T7/T8 实际路径）
 - 数据边界：租户 SQL 门禁、PII 默认掩码、权限矩阵逐条断言。
@@ -493,4 +499,5 @@ UI 约束：
 | v1.0 | 2026-12-14 | 首版：复用 `case`/`case_type`，新增 `case_message` / `kb_article`；确认 SLA/队列/机密/消息/知识/CSAT 口径（D-B6-01…15） |
 | v1.1 | 2026-12-14 | 引入「AI 就绪」约束（D-B6-16…20）：`sensitivity` 检索前置过滤、`content_hash`/`reviewed_by`/`ai_generated`、`kb_article_feedback` 事件化、A-17 验收；依据 [KB + 智能体 AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md) |
 | v1.2 | 2026-12-14 | 单一事实/元数据驱动修订（D-B6-21…26）：权限归真实对象（`case:*`）、渠道/请求人/分类唯一事实、`case_type.config` 无第二套默认、单一写入口、声明位置矩阵、`case_link.relation='knowledge_article'`、`case_type.domain` 增 `hr`、A-18 元数据契约 |
+| v1.4 | 2026-12-15 | 服务台内核通用化：动作改域中性 `case.claim/assign/escalate/helpdesk_resolve/helpdesk_close/helpdesk_reopen`，服务改 `meta/services/helpdesk_service:HelpdeskService`（HR 只是 `case_type.domain='hr'` profile）；权限改为 `case:process/assign/escalate/view_confidential` + 复用 `case:resolve/close/reopen`，删除全部 `*_hr` 专用码；IT/财务/行政服务台可直接复用同一动作与权限 |
 | v1.3 | 2026-12-14 | T1 落码：BO YAML（`case` 字段/权限/6 动作/UI、`case_message`、`kb_article`、`kb_article_feedback`）+ 迁移 `v569`（3 表/7 列/4 条索引/4 个 HR `case_type`/3 个原因枚举/2 参数/KB 序列/13 权限镜像）+ 快照与能力矩阵重生成；布尔以 0/1 integer 承载、枚举补 `value_help`（平台 lint 口径） |

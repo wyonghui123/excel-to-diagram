@@ -890,15 +890,15 @@ ui_view_config:
         refresh: true
       # [B6 2026-12-14] HR 工作台行级动作：是否可用由 case_type.allowed_action_codes +
       #   后端 available_actions 判定，前端不自行按状态判断。
-      - id: hr_claim
-        action: case.hr_claim
+      - id: claim
+        action: case.claim
         label: 认领
-        permission: case:process_hr
+        permission: case:process
         position: row
-      - id: hr_resolve
-        action: case.hr_resolve
+      - id: helpdesk_resolve
+        action: case.helpdesk_resolve
         label: 解决
-        permission: case:process_hr
+        permission: case:resolve
         position: row
   form:
     title: 案例
@@ -962,30 +962,31 @@ ui_view_config:
         label: 新增关联
       - action: case.remove_link
         label: 移除关联
-      # [B6 2026-12-14] HR 工作台动作：均声明在 case.yaml action_runtime，
-      #   可用性由 case_type.allowed_action_codes + 后端 available_actions 下发。
-      - action: case.hr_claim
+      # [B6 2026-12-14] 服务台通用动作（HR/IT/财务/行政共用）：声明在 case.yaml
+      #   action_runtime；可用性由 case_type.allowed_action_codes + 后端
+      #   available_actions 下发，前端不按状态硬编码。
+      - action: case.claim
         label: 认领
-      - action: case.hr_assign
+      - action: case.assign
         label: 分派
         input_fields:
           - {field: owner_user_id, label: 责任人, type: text, required: true}
           - {field: org_id, label: 组织, type: number}
-      - action: case.hr_escalate
+      - action: case.escalate
         label: 升级
         input_fields:
           - {field: severity, label: 严重度, type: select, required: true}
           - {field: reason, label: 升级原因, type: textarea}
-      - action: case.hr_resolve
-        label: 解决
+      - action: case.helpdesk_resolve
+        label: 解决工单
         variant: primary
         input_fields:
           - {field: resolution_note, label: 解决说明, type: textarea, rows: 3, required: true}
           - {field: close_code, label: 关闭原因, type: select}
-      - action: case.hr_close
-        label: 关闭
-      - action: case.hr_reopen
-        label: 重开
+      - action: case.helpdesk_close
+        label: 关闭工单
+      - action: case.helpdesk_reopen
+        label: 重开工单
         input_fields:
           - {field: reason, label: 重开原因, type: textarea, required: true}
     tabs:
@@ -1386,36 +1387,39 @@ action_runtime:
         reason: {type: string}
     output_schema: *case_envelope
 
-  # ==================== [B6 2026-12-14] HR 工单动作 ====================
-  # 状态/阶段/责任人/SLA 时间戳的唯一写入口是 HrHelpdeskService（内部调用 CaseService），
-  # 这里只声明动作与权限；service 调用型声明在调用时惰性导入，T2 落地实现。
-  - action_ref: case.hr_claim
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  # ==================== [B6 2026-12-14] 服务台（Help Desk）通用动作 ====================
+  # 域无关内核：HR 工单只是 case_type.domain 的一个 profile，IT/财务/行政服务台可直接复用
+  # 同一组动作与权限。状态/阶段/责任人/SLA 时间戳的唯一写入口是 HelpdeskService
+  # （内部调用 CaseService），这里只声明动作与权限；业务实现在 T2。
+  # 解决/关闭/重开不与平台 case.resolve/close/reopen 合并：后者面向「处置型案例」
+  # （需处置动作终结/效果验证），服务台面向「问答型工单」（首响/CSAT），语义不同。
+  - action_ref: case.claim
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: claim
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
-    description: "认领 HR 工单（owner_user_id 为空时置当前代理人）"
-    permission: case:process_hr
+    description: "认领工单（owner_user_id 为空时置当前代理人）"
+    permission: case:process
     governance: audit
     idempotent: true
-    input_schema: &hr_case_id_schema
+    input_schema: &helpdesk_case_id_schema
       type: object
-      properties: &hr_case_id_props
+      properties: &helpdesk_case_id_props
         case_id: {type: integer}
         id: {type: integer}
     output_schema: *case_envelope
 
-  - action_ref: case.hr_assign
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  - action_ref: case.assign
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: assign
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
       owner_user_id: "{params.owner_user_id}"
       org_id: "{params.org_id}"
-    description: "分派/改派 HR 工单（不重算首响/解决时限）"
-    permission: case:assign_hr
+    description: "分派/改派工单（不重算首响/解决时限）"
+    permission: case:assign
     governance: audit
     idempotent: true
     input_schema:
@@ -1429,16 +1433,16 @@ action_runtime:
         org_id: {type: integer}
     output_schema: *case_envelope
 
-  - action_ref: case.hr_escalate
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  - action_ref: case.escalate
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: escalate
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
       severity: "{params.severity}"
       reason: "{params.reason}"
-    description: "升级 HR 工单（提升严重度并通知上级，不改 SLA 时间戳）"
-    permission: case:escalate_hr
+    description: "升级工单（提升严重度并通知上级，不改 SLA 时间戳）"
+    permission: case:escalate
     governance: audit
     idempotent: false
     input_schema:
@@ -1452,16 +1456,16 @@ action_runtime:
         reason: {type: string}
     output_schema: *case_envelope
 
-  - action_ref: case.hr_resolve
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  - action_ref: case.helpdesk_resolve
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: resolve
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
       note: "{params.resolution_note}"
       close_code: "{params.close_code}"
-    description: "解决 HR 工单（解决说明必填，关闭原因须命中 case_type.config.close_codes）"
-    permission: case:process_hr
+    description: "解决工单（解决说明必填，关闭原因须命中 case_type.config.close_codes）"
+    permission: case:resolve
     governance: audit
     idempotent: true
     input_schema:
@@ -1475,28 +1479,28 @@ action_runtime:
         close_code: {type: string}
     output_schema: *case_envelope
 
-  - action_ref: case.hr_close
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  - action_ref: case.helpdesk_close
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: close
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
-    description: "关闭 HR 工单（已解决后手工关闭）"
-    permission: case:close_hr
+    description: "关闭工单（已解决后手工关闭）"
+    permission: case:close
     governance: audit
     idempotent: true
-    input_schema: *hr_case_id_schema
+    input_schema: *helpdesk_case_id_schema
     output_schema: *case_envelope
 
-  - action_ref: case.hr_reopen
-    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+  - action_ref: case.helpdesk_reopen
+    service: "meta.services.helpdesk_service:HelpdeskService"
     method: reopen
     arg_map:
       case_id: "{id}"
       actor: "{actor}"
       reason: "{params.reason}"
-    description: "重开 HR 工单（窗口与次数上限取 case_type.config.reopen_days，reopen_count+1）"
-    permission: case:reopen_hr
+    description: "重开工单（窗口与次数上限取 case_type.config.reopen_days，reopen_count+1）"
+    permission: case:reopen
     governance: audit
     idempotent: true
     input_schema:
@@ -1510,13 +1514,11 @@ action_runtime:
     output_schema: *case_envelope
 
 # [B6 2026-12-14] 权限码唯一声明位置 = 本 YAML（D-B6-21/26）；迁移只把声明镜像进
-#   permissions 表，不另行新增权限事实。
+#   permissions 表，不另行新增权限事实。解决/关闭/重开复用平台既有 case:resolve /
+#   case:close / case:reopen，不另造 HR 专用码。
 seeds:
   permissions:
-    - case:read_hr
-    - case:process_hr
-    - case:assign_hr
-    - case:escalate_hr
-    - case:close_hr
-    - case:reopen_hr
-    - case:view_hr_confidential
+    - case:process
+    - case:assign
+    - case:escalate
+    - case:view_confidential

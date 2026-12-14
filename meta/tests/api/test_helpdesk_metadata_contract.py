@@ -32,8 +32,9 @@ _NEW_CASE_FIELDS = {
     'csat_score', 'csat_comment', 'csat_submitted_at',
 }
 
-_HR_ACTIONS = {'hr_claim', 'hr_assign', 'hr_escalate', 'hr_resolve',
-               'hr_close', 'hr_reopen'}
+#: 服务台通用动作码（域无关；HR 只是 case_type.domain 的一个 profile）
+HELPDESK_ACTIONS = {'claim', 'assign', 'escalate', 'helpdesk_resolve',
+                    'helpdesk_close', 'helpdesk_reopen'}
 
 
 def _yaml(bo_id):
@@ -112,6 +113,10 @@ def test_hr_permission_codes_attached_to_real_objects():
         resource_type = code.split(':', 1)[0]
         assert resource_type in {'case', 'kb_article', 'case_message'}
         assert not code.startswith('hr_case:')
+        # 域无关：不出现 HR 品牌，复用平台既有 case:resolve/close/reopen
+        assert '_hr' not in code and 'hr_' not in code
+    codes = {code for code, *_rest in v569.PERMISSION_SEED}
+    assert not ({'case:resolve', 'case:close', 'case:reopen'} & codes)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -130,21 +135,23 @@ def test_business_seed_rows_only_in_migration():
         assert 'code: %s' % spec['code'] not in schema_text, spec['code']
 
 
-def test_hr_actions_declared_in_case_yaml_and_used_by_every_type():
+def test_helpdesk_actions_are_domain_neutral_and_used_by_every_type():
     raw = _yaml('case')
     actions = _declared_actions(raw)
-    assert _HR_ACTIONS <= set(actions)
-    for name in _HR_ACTIONS:
+    assert HELPDESK_ACTIONS <= set(actions)
+    for name in HELPDESK_ACTIONS:
         entry = actions[name]
-        assert entry.get('service', '').endswith(':HrHelpdeskService')
+        # 域无关内核：不允许 HR 专用服务/权限命名
+        assert entry.get('service', '').endswith(':HelpdeskService')
         assert entry.get('permission', '').startswith('case:')
+        assert '_hr' not in entry['permission']
 
     detail_actions = {(item.get('action') or '').split('.', 1)[-1]
                       for item in (raw['ui_view_config']['detail'].get('actions') or ())}
-    assert _HR_ACTIONS <= detail_actions
+    assert HELPDESK_ACTIONS <= detail_actions
 
     for spec in v569.CASE_TYPES:
-        assert set(spec['allowed_action_codes']) == _HR_ACTIONS
+        assert set(spec['allowed_action_codes']) == HELPDESK_ACTIONS
 
 
 # ─────────────────────────────────────────────────────────────────────────────
