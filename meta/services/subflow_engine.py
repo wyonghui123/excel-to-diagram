@@ -317,11 +317,13 @@ def execute_subflow(
             if r.get('alias') and r.get('success'):
                 alias_data[r['alias']] = {'success': r['success'], 'data': r.get('data'), 'message': r.get('message')}
 
-            if atomic and not r.get('success'):
-                transaction_failed = True
-                # [DECORATIVE] v3.6 C-6: on_error 补偿
+            if r.get('success') is False:
+                # [FIX 2026-12-14] on_error 补偿不再依赖 atomic：步骤自己声明了补偿动作，
+                # 失败时就该执行（Saga）。此前只在 atomic=True 时才补偿，声明被静默忽略。
                 _run_on_error(step, r, registry, context or {}, user_info, results)
-                break
+                if atomic:
+                    transaction_failed = True
+                    break
 
         # [DECORATIVE] v3.6 C-1: 并行组
         for group_idx, group in enumerate(parallel_groups):
@@ -332,6 +334,8 @@ def execute_subflow(
             group_results = _execute_parallel_group(
                 group, registry, context or {}, user_info, alias_data, transaction_context
             )
+            # 按 step_index ('parallel_i') 反查原始 step，补偿动作在 step 上声明
+            step_by_index = {s.get('step_index'): s for s in group}
             for r in group_results:
                 results.append(r)
                 _emit_progress(progress_callback, 'step_complete', r)
@@ -339,10 +343,14 @@ def execute_subflow(
                 if r.get('alias') and r.get('success'):
                     alias_data[r['alias']] = {'success': r['success'], 'data': r.get('data'), 'message': r.get('message')}
 
-                if atomic and not r.get('success'):
-                    transaction_failed = True
-                    _run_on_error(r, r, registry, context or {}, user_info, results)
-                    break
+                if r.get('success') is False:
+                    # [FIX 2026-12-14] 原来把「结果」当「步骤」传，r.get('on_error') 恒为 None，
+                    # 并行组的失败补偿从未真正执行。改为按 step_index 找回声明 on_error 的步骤。
+                    origin = step_by_index.get(r.get('step_index'), r)
+                    _run_on_error(origin, r, registry, context or {}, user_info, results)
+                    if atomic:
+                        transaction_failed = True
+                        break
 
     except Exception as e:
         logger.exception(f"[Subflow] {name} exception: {e}")
@@ -452,6 +460,9 @@ def _expand_subflow_templates(steps, templates):
                     expanded.append(new_step)
             else:
                 logger.warning(f"[Subflow] Template '{step['subflow']}' not found")
+                # [FIX 2026-12-14] 模板不存在不再静默丢弃该步：templates 由请求体传入，
+                # 拼错模板名原来会把整步抹掉并回报"全部成功"，属同类静默失效。
+                expanded.append({'_missing_template': step['subflow'], 'as': step.get('as')})
         else:
             expanded.append(step)
     return expanded
@@ -511,6 +522,16 @@ def _group_parallel_steps(steps):
 def _execute_single_step(step, registry, context, user_info, alias_data, transaction_context):
     """执行单个 step (含 timeout / retry / on_error)"""
     step_start = time.time()
+    missing_template = step.get('_missing_template')
+    if missing_template:
+        return {
+            'step_index': step.get('step_index'),
+            'action_id': None,
+            'alias': step.get('as'),
+            'success': False,
+            'message': f"嵌套模板 '{missing_template}' 不存在",
+        }, None
+
     action_id = step.get('action_id')
     if not action_id:
         return _skip_or_error_result(step, "action_id 必填"), None
