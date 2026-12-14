@@ -772,11 +772,21 @@ class AssociationEngine:
                 op_params['tgt_id'] = tgt_id
                 if pass_metadata:
                     op_params['metadata'] = metadata if isinstance(metadata, dict) else {}
+                # [FIX 2026-12-14] ActionContext.object_type 是只读属性（= meta_object.id），
+                # 不能当构造参数传；此前非 m2m（reference/composition）的批量
+                # assign/unassign 每次都在这里 TypeError → 端点直接 500。
+                # 改为传 meta_object，并把用户/租户/追踪上下文一并透传（审计要用）。
                 op_context = ActionContext(
-                    object_type=context.object_type,
+                    meta_object=context.meta_object,
                     action=f'batch_{operation_name}',
                     params=op_params,
                     data_source=context.data_source,
+                    user_id=context.user_id,
+                    tenant_id=context.tenant_id,
+                    user_name=context.user_name,
+                    ip_address=context.ip_address,
+                    trace_id=context.trace_id,
+                    user_info=context.user_info,
                 )
                 result = operation_method(op_context)
                 results.append({'target_id': tgt_id, 'success': result.success, 'message': result.message})
