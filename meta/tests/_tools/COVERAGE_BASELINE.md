@@ -156,6 +156,23 @@ python scripts/api_contract_audit.py --json        # 机器可读
 
 > 本轮无源码改动：`orphan_tx_detector` 的 `_reset_app_state` 写 `_in_transaction`、读 `in_transaction` 属性，与真实 `SqlAdapter`（属性由 `_write_queue.in_transaction` → `_in_transaction` 派生）一致；最初按"扁平属性"写假对象导致用例红，属**测试脚手架与实现不同构**，已按真实结构对齐（这条经验对后续补数据源相关模块通用）。
 
+**进展（v5.69）**：`core/association_engine` 分派与批量层（1,119 语句，6.5% → **16.6%**，分支 13.1%）
+
+| 覆盖面 | 内容 |
+|---|---|
+| 分派表 | `_DISPATCH_TABLE` 全部 19 条 `operation × type` 映射逐条参数化验证明到正确私有实现 |
+| kind 过滤 | 非法 kind 报错；与声明 kind 不一致时 query 返回空、count 返回 0；一致时正常下钻 |
+| 未声明关联 | associate / assign / dissociate / unassign / query 各自走 fallback，count 返回 0（不会 500） |
+| composition | dissociate / unassign 返回可执行提示（"删除子对象"/"不支持取消关联"），而非"未知类型" |
+| 批量 | 空 target_ids 短路；非 m2m 逐条回退；部分失败如实计入 `success_count` |
+| bulk m2m | assign 单条多值 `INSERT OR IGNORE`；unassign 先查现存再 `DELETE`（无现存不发 DELETE）；SQL 异常回退逐条；元数据不完整（缺 through/source_key/target_key/src_id）一律回退 |
+| 批量查询 | 空 source_ids / 无元数据 → 空结果；m2m / composition / one_to_many / reverse_m2m 四类分派；未知类型返回空 |
+
+> **真 bug（本轮修复）**：`_batch_operation` 逐条回退时用 `ActionContext(object_type=...)` 构造上下文，而 `object_type` 是只读属性（`= meta_object.id`）不是字段 → `TypeError` 被端点层吞成 500。也就是说 **reference / composition 类型的批量 assign / unassign 从来没成功过**（m2m 走 bulk 分支，恰好绕开）。修复：传 `meta_object`，并透传 `user_id/tenant_id/user_name/ip_address/trace_id/user_info`（逐条子操作的审计需要）。
+>
+> **仍未覆盖（约 83%）**：各私有实现里的真实 SQL 执行路径（`_associate_m2m` / `_assign_reference` / `_query_composition` 等）、enrich 计算列、审计异步写。这些需要真 DB fixture（m2m 中间表 + FK 表），下一步按「m2m assign/dissociate/query + 反向查询」四条主链路补。
+
+
 
 
 
