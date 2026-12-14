@@ -6,6 +6,8 @@
  */
 
 import { nextTick, unref, isRef } from 'vue'
+import { pickVariantName } from '@/utils/variantAccess'
+import { useAuthStore } from '@/stores/authStore'
 
 export function createListDisplay(ctx) {
   const {
@@ -101,6 +103,15 @@ export function createListDisplay(ctx) {
   const { autoLoad, policyIsEditable, isNewRowCheck } = fieldPolicy
   let _uiMetaFallbackWarned = false
 
+  /** [N3c] 登录角色（字符串或 {name}）；无 pinia 上下文（单测/预览）时返回空数组，不抛错 */
+  function _userRoles() {
+    try {
+      return useAuthStore()?.user?.roles || []
+    } catch {
+      return []
+    }
+  }
+
 
   /**
    * 加载元数据配置
@@ -114,7 +125,15 @@ export function createListDisplay(ctx) {
 
     // [T13-9 2026-11-13] 优先聚合端点 ui-meta；其内部已含失败回退旧 3 端点（§13.8）
     try {
-      const uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: config.viewName })
+      let uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: config.viewName })
+      // [N3c 2026-12-14] 角色默认变体：仅在对象声明 variant_access 且未显式指定视图时生效。
+      //   命中时以 ?view= 再取一次（该对象才多一次请求）；未命中/未声明 ⇒ 请求链路不变。
+      if (!config.viewName) {
+        const roleVariant = pickVariantName(uiMeta, _userRoles)
+        if (roleVariant) {
+          uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: roleVariant })
+        }
+      }
       if (uiMeta && typeof uiMeta === 'object') {
         metaConfig.value = {
           ...uiMeta,

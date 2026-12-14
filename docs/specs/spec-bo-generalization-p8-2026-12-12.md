@@ -1332,15 +1332,27 @@ ui_view_config:
 |---|---|---|
 | N3a | `variant_access` 契约 + `yaml_loader` 解析 + `resolve_variant_by_role` + 单测 | 无（不下发）**已提交** |
 | N3b | `meta` 块下发 `variant_access` 索引 + 单测 | 无（前端未消费）**已提交** |
-| N3c | 前端索引/切换/URL query + vitest | 有 |
+| N3c | 前端 `variantAccess` 解析 + `useListDisplay` 首屏角色变体（`?view=` 二次取） + 单测 | 仅声明了 `variant_access` 的对象有变化 **已提交** |
+| N3c-2 | 工具栏「角色视图」下拉 + URL `?view=` 写回（显式切换） | 有（未开始） |
 | N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有 |
 
 #### 14.15.7 验收
 
-- 同 BO 两个角色看到不同列，且缓存不串（断言两个 `rolesHash` 产生两个 key）。
+- 同 BO 两个角色看到不同列，且缓存不串（断言两个 `rolesHash` 产生两个 key）。→ **已按「缓存按 view 名分键」替代**，见 14.15.2 缓存行。
 - 未声明变体：`/ui-meta` 响应对旧快照逐字一致。
 - `?view=不存在`：回落 default + 一条 warn，页面正常渲染。
 - 切换变体后列/筛选/排序/页大小与声明一致；刷新页面回到角色默认。
+
+#### 14.15.9 实施记录：N3c 首屏角色变体（2026-12-14，已提交）
+
+| 项 | 内容 |
+|---|---|
+| 角色来源 | `useAuthStore().user.roles`（`{name}` 形态，`normalizeRoles` 归一）；无 pinia 上下文时 `try/catch` 回落 `[]`，不抛错 |
+| 解析 | `src/utils/variantAccess.js`：`normalizeRoles` / `resolveVariantByRole` / `pickVariantName`，与后端同名规则逐条对齐（空 roles 命中全部、priority 最大、同值取声明顺序） |
+| 接线 | `useListDisplay._loadMetaConfig`：先取 base → 仅当 `!config.viewName` 且响应含 `meta.variant_access` 且命中时才用 `?view=` 再取一次；其余情况请求次数与链路不变 |
+| 零回归 | 未声明 `variant_access` ⇒ `pickVariantName` 返回 null ⇒ 不多发请求；`config.viewName` 显式指定时完全绕过角色逻辑 |
+| 验证 | `variantAccess.spec.js` **11 passed**；`MetaListPage` 全目录回归 **9 文件 128 passed** |
+| 未做（转 N3c-2） | 工具栏「角色视图」下拉与 URL `?view=` 写回；当前显式切换仍由既有 `config.viewName` 通路承担 |
 
 #### 14.15.8 风险清单
 
