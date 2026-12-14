@@ -69,8 +69,47 @@
       />
     </slot>
 
+    <!-- [B2 §5.3 ②③ 2026-12-14] Display As：仅 views.enabled.length > 1 时出现 -->
+    <MetaListViewSwitcher
+      v-if="listViewShowSwitcher"
+      :modes="listViewModes"
+      :model-value="listViewMode"
+      @update:model-value="setListViewMode"
+    />
+
     <slot name="table">
-      <div class="table-section">
+      <MetaBoardView
+        v-if="isBoardView"
+        :object-type="objectType"
+        :columns="boardColumns"
+        :rows="data"
+        :card-fields="boardCardFields"
+        :group-field="boardGroupField"
+        :move="boardMove"
+        :collapsed="boardCollapsed"
+        :row-key="rowKey"
+        :title-field="boardTitleField"
+        :loading="loading"
+        :total="pagination.total"
+        @card-click="handleBusinessKeyClick"
+      />
+      <MetaCalendarView
+        v-else-if="isCalendarView"
+        :rows="data"
+        :date-field="calendarDateField"
+        :end-field="calendarEndField"
+        :title-field="calendarTitleField"
+        :default-view="calendarDefaultView"
+        :anchor="calendarAnchor"
+        :filter-fields="calendarFilterFields"
+        :filters="filterValues"
+        :row-key="rowKey"
+        :loading="loading"
+        @event-click="handleBusinessKeyClick"
+        @anchor-change="setCalendarAnchor"
+        @filter-change="onCalendarFilterChange"
+      />
+      <div v-else class="table-section">
         <MetaListCardView
           v-if="useCardView"
           :loading="loading"
@@ -198,6 +237,7 @@
 
     <slot name="pagination">
       <MetaListPagination
+        v-if="isTableView"
         :show-pagination="showPagination"
         :pagination="pagination"
         :pagination-config="paginationConfig"
@@ -249,6 +289,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { useListActionStore } from '@/stores/listActionStore'
 import InlineEditToolbar from './InlineEditToolbar.vue'
 import NavigationSourceInfo from './NavigationSourceInfo.vue'
@@ -262,6 +303,12 @@ import MetaListPagination from './MetaListPagination.vue'
 import MetaListDialogs from './MetaListDialogs.vue'
 // [13.10 B4 2026-12-13] 动态筛选项：面板首次展开时懒加载（未声明 options_source 的字段零影响）
 import { useDynamicFilterOptions } from './useDynamicFilterOptions'
+// [B2 §5.3 ②③ 2026-12-14] 列表呈现层：Display As + 看板 / 日历（仅声明 views 时挂载）
+import MetaListViewSwitcher from './MetaListViewSwitcher.vue'
+import MetaBoardView from './MetaBoardView.vue'
+import MetaCalendarView from './MetaCalendarView.vue'
+import { useListViewMode } from '@/composables/useListViewMode'
+import { resolveBoardColumns, resolveCardFields } from '@/services/meta/listViewService'
 
 // [FR-004] 声明组件名以支持 keep-alive include 白名单匹配
 defineOptions({ name: 'MetaListPage' })
@@ -611,6 +658,70 @@ const {
   applyRoleView
 } = useMetaListPage(props, emit, { useListActionStore })
 
+// [B2 §5.3 ②③ 2026-12-14] 视图模式状态（未声明 views ⇒ hasViews=false，走原表格分支）
+const {
+  views: listViews,
+  hasViews: hasListViews,
+  currentView: listViewMode,
+  anchor: calendarAnchor,
+  setView: setListViewMode,
+  setAnchor: setCalendarAnchor
+} = useListViewMode({ metaConfig, urlSync: isPageMode.value })
+
+const listViewModes = computed(() => listViews.value.enabled)
+const listViewShowSwitcher = computed(() => hasListViews.value)
+const isTableView = computed(() => !hasListViews.value || listViewMode.value === 'table')
+const isBoardView = computed(
+  () => hasListViews.value && listViewMode.value === 'board' && !!listViews.value.board
+)
+const isCalendarView = computed(
+  () => hasListViews.value && listViewMode.value === 'calendar' && !!listViews.value.calendar
+)
+
+// 看板：列顺序取枚举声明（column_order 仅覆盖），卡片字段引用既有列
+const boardGroupField = computed(() => listViews.value.board?.group_field || '')
+const boardCollapsed = computed(() => listViews.value.board?.collapsed_columns || [])
+const boardMove = computed(() => listViews.value.board?.move || null)
+const boardTitleField = computed(() => (
+  listViews.value.board?.title_field || metaConfig.value?.display_name_field || ''
+))
+const boardColumns = computed(() => resolveBoardColumns(
+  columns.value,
+  boardGroupField.value,
+  listViews.value.board?.column_order || []
+))
+const boardCardFields = computed(() => resolveCardFields(
+  columns.value, listViews.value.board?.card_fields || []
+))
+
+// 日历：日期字段与筛选一律引用既有列/筛选声明
+const calendarDateField = computed(() => listViews.value.calendar?.date_field || '')
+const calendarEndField = computed(() => listViews.value.calendar?.end_field || '')
+const calendarTitleField = computed(() => (
+  listViews.value.calendar?.title_field || metaConfig.value?.display_name_field || ''
+))
+const calendarDefaultView = computed(() => listViews.value.calendar?.default_view || 'month')
+const calendarFilterFields = computed(() => {
+  const keys = listViews.value.calendar?.filter_fields || []
+  if (!keys.length) return []
+  return keys.map((key) => {
+    const column = (columns.value || []).find(
+      (item) => (item.prop || item.key) === key)
+    return {
+      key,
+      title: column?.label || key,
+      type: column?.filter_type || 'input',
+      options: column?.filter_options || column?.enum_values || []
+    }
+  })
+})
+
+function onCalendarFilterChange({ key, value }) {
+  if (!key) return
+  handleFilterChange(key, value === '' ? undefined : value)
+  onKeywordSearch()
+}
+
 // [13.10 B4 2026-12-13] 动态筛选项：仅声明了 options_source 的字段在展开时拉取，
 //   失败回退静态 options；缓存 TTL 由声明决定（缺省 5min），并发请求去重。
 const { dynamicOptions: dynamicFilterOptions } = useDynamicFilterOptions({
@@ -621,8 +732,6 @@ defineExpose({
   tableRef,
   // [FIX 2026-06-29] 暴露 onRowAction 让 MOMP/GenericObjectList 等父组件可在 dblclick 时触发 action
   onRowAction,
-  // [单据流 2026-11-08] 派生完成后父组件刷新列表
-  refresh,
   metaConfig,
   data,
   loading,
