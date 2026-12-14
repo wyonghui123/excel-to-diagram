@@ -19,6 +19,9 @@ export function buildDetailFieldDefs({ entityMeta, effectiveMode, id }) {
     const backendReadonly = f.readonly === true
     const uiEditable = f.ui?.editable
     
+    // 可编辑性求交：后端字段声明（editable/readonly/semantics）∩ 通用展示规则。
+    // 注意：这里只做「字段级通用只读规则」，不承载字段级策略（如按角色/状态的
+    // field_policies，由后端下发、useFieldPolicy 消费）；不要把业务策略加到这里。
     const fieldEditable = uiEditable !== false 
       && f.id !== 'id' 
       && !backendNotEditable

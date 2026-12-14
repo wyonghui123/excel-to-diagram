@@ -13,10 +13,13 @@ import { ref, computed, inject } from 'vue'
 import * as hierarchyService from '@/services/meta/hierarchyService'
 
 /**
- * 最小回退配置（仅结构性字段，不含 label/icon/children_field）
+ * 最小回退配置（降级路径兜底，**非真源**）
  *
- * 当 metaObject 未被注入时使用。所有 UI 增强信息（label、icon、children_field）
- * 由 YAML 单一事实源提供，不在此重复。
+ * 正常路径：label / display_name / children_field 由各对象 YAML 的
+ * `hierarchies[0].levels` 提供（唯一事实源），本文件只消费不定义。
+ * 仅当 metaObject 未被注入（如独立使用该 composable 或元数据请求失败）时，
+ * 才用下表兜底渲染中文名；因此这里的中文与 YAML 可能短暂不一致，
+ * 修正时以 YAML 为准（见 spec §16.2 F14-A2）。
  */
 const MINIMAL_FALLBACK_CONFIG = {
   levels: [

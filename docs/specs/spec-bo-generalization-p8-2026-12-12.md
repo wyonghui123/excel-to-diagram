@@ -1621,8 +1621,8 @@ ui_view_config:
 | 项 | 动作 | 零回归依据 |
 |---|---|---|
 | F14-A1 | 删 `useHierarchyTypes.js:15-21` 的两份未使用常量 | 全文件无引用（grep 仅定义行） |
-| F14-A2 | `MINIMAL_FALLBACK_CONFIG` 只保留 `levels[].object_type / children_field / kind` 与 `root_type / anchor_type`，去掉 `label` / `display_name`；取值处已有 `level?.label || level?.display_name || type` 回落 | 仅当 `metaObject` 未注入（降级路径）才用到；若确认降级路径需要中文，则保留但加注释说明「兜底，非真源」——**二选一由执行时定**，两者都不改正常路径 |
-| F14-A3 | `sub_domain` 文案统一：以 YAML `display_name` 为准，`auditLogFormat` 的 fallback 表向它对齐 | **会改审计日志文案**（「子域」→「子领域」）⇒ 属文案变更，需文案轴确认，**默认不做**，仅登记 |
+| F14-A2 | `MINIMAL_FALLBACK_CONFIG` 只保留 `levels[].object_type / children_field / kind` 与 `root_type / anchor_type`，去掉 `label` / `display_name`；取值处已有 `level?.label || level?.display_name || type` 回落 | **已采纳保守方案**：保留中文表 + 把自相矛盾的注释改为「降级路径兜底，非真源，修正以 YAML 为准」（注释-only，零行为；见 `useHierarchyTypes.js:15-23`） |
+| F14-A3 | `sub_domain` 文案统一：以 YAML `display_name` 为准，`auditLogFormat` 的 fallback 表向它对齐 | **不做**（会改审计日志文案「子域」→「子领域」，属文案轴变更），只登记 |
 
 ### 16.3 B 类处置（前端副本 → 后端真源，全部登记不排期）
 
@@ -1643,12 +1643,12 @@ ui_view_config:
 | 日期时间格式 | 登记「4 处实现」；**不合并**，因为合并会改展示（`MetaListTableCell` 走本地化中文、descriptor 走 ISO 截断、transform 走强制 datetime） | 若将来统一，必须以「列声明 `renderer/format`」为准（§14.3 N2 已有 `datetime` 渲染器） |
 | 默认页大小 | 只约定「新增页面从 YAML `pageSize` 读，代码里不写字面量」；存量 5 处不迁移 | §11.3 守卫规则 1 已存在，基线 3；本条把 `composables/**` 也纳入「新增」口径需另议 |
 | 列宽 | `IMPACT_COLUMN_SIZES` 在 `detail.facets` 声明化后应删除（§13.9 只搬了列集与标签，未搬宽度） | 属 §13.9 的遗留，非新批次 |
-| 字段可编辑性 | 明确求交顺序（§13.10.2 已定：权限 → 条件），并把 `detailFieldDefs.js:22-38` 标注为「通用只读规则，不含字段级策略」 | 不改代码；避免被误当成第二份策略源 |
+| 字段可编辑性 | 明确求交顺序（§13.10.2 已定：权限 → 条件），并把 `detailFieldDefs.js` 标注为「通用只读规则，不含字段级策略」 | **已执行**：`detailFieldDefs.js:22-25` 加注释（零行为），避免被误当成第二份策略源 |
 
 ### 16.5 与 §15 的关系
 
 - §15 解决「同一**分派逻辑**写了几份」；§16 解决「同一**事实值**定义了几份」。二者不重叠：`fieldWidgets` / `sectionRegistry` 落地后，§16 的 C 类仍然存在。
-- 优先级：**F13-1（死代码）→ F13-2（控件映射）→ F14-A1（未使用常量）**，三者都是零行为；F14-A2/A3 与 B 类均需确认。
+- 优先级：**F13-1（死代码）→ F13-2（控件映射）→ F14-A1（未使用常量）→ F13-3（分区注册表）→ F13-5a（表单适配器）**，前五批均已执行且零行为；F14-A2 已采纳「保留 + 注释澄清」，F14-A3 与 B 类均不做（文案轴 / 缺后端端点）。
 - 新增守卫建议（与 §15 的守卫同文件累计）：**规则 7**：`NON_HIERARCHY_LABELS` 只允许出现在 `services/meta/hierarchyService.js`（基线 2 → 1）。
 
 ### 16.6 不做清单
