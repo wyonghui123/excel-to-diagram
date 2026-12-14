@@ -191,6 +191,141 @@ function evaluateClause(clause, record, prefix) {
 }
 
 /**
+ * [P-5 2026-12-14] 表达式编译缓存。
+ * 背景：YAML 里的 legacy 字符串条件此前每次求值都重做顶层拆分、算子反向扫描，
+ * 并在 `resolvePath` 里为每个子句新建一次 prefix 正则；详情分区/表单字段多时是纯重复劳动。
+ * 做法：把「解析」与「求值」拆开，按 `(prefix, expr)` 缓存编译结果（上限 500，LRU 淘汰）。
+ * 零行为变更：编译期只做纯字符串解析（拆分/算子/字面量），运行时仍是同一套比较语义；
+ * 编译失败则不缓存结果、回落原「逐次解析」路径，错误信息与 fail-closed 行为保持一致。
+ */
+const COMPILED_CACHE_LIMIT = 500
+const compiledCache = new Map()
+
+function toPathParts(rawPath, prefix) {
+  const cleanPath = String(rawPath).trim()
+    .replace(new RegExp('^' + escapeRegex(prefix) + '\\.'), '')
+    .replace(/^record\./, '')
+    .replace(/^self\./, '')
+  return cleanPath.split('.')
+}
+
+/** 与 resolvePath 同语义的「已解析路径」读取（禁止段在读取时检查，保证报错时机不变） */
+function readPath(parts, record) {
+  for (const part of parts) {
+    if (FORBIDDEN_PATH_SEGMENTS.has(part)) {
+      throw new Error('Forbidden path access: ' + part)
+    }
+  }
+  let value = record
+  for (const part of parts) {
+    if (value === null || value === undefined) return undefined
+    value = value[part]
+  }
+  return value
+}
+
+function compileClause(clause, prefix) {
+  let working = clause.trim()
+  let negate = false
+  if (working.startsWith('!')) {
+    negate = true
+    working = working.substring(1).trim()
+  }
+
+  const inParts = splitTopLevel(working, ' in ')
+  if (inParts.length === 2) {
+    const list = parseArrayLiteral(inParts[1])
+    if (list) {
+      return { kind: 'in', negate, parts: toPathParts(inParts[0], prefix), list }
+    }
+  }
+
+  const opInfo = findComparisonOp(working)
+  if (opInfo) {
+    const leftPath = working.substring(0, opInfo.index).trim()
+    const rightRaw = working.substring(opInfo.index + opInfo.op.length).trim()
+    return {
+      kind: 'cmp',
+      negate,
+      parts: toPathParts(leftPath, prefix),
+      op: opInfo.op,
+      right: resolveLiteral(rightRaw)
+    }
+  }
+
+  return { kind: 'truthy', negate, parts: toPathParts(working, prefix) }
+}
+
+function runClause(clause, record) {
+  if (clause.kind === 'in') {
+    const leftValue = readPath(clause.parts, record)
+    const result = clause.list.some(v => v === leftValue || String(v) === String(leftValue))
+    return clause.negate ? !result : result
+  }
+  if (clause.kind === 'cmp') {
+    const leftValue = readPath(clause.parts, record)
+    const result = compare(leftValue, clause.op, clause.right)
+    return clause.negate ? !result : result
+  }
+  const value = readPath(clause.parts, record)
+  return clause.negate ? !value : !!value
+}
+
+function compileExpression(trimmed, prefix) {
+  // or 优先级低于 and：先拆 or，再在子句内拆 and
+  const orParts = splitTopLevel(trimmed, ' or ')
+  if (orParts.length > 1) {
+    const groups = orParts.map(part =>
+      splitTopLevel(part, ' and ').map(clause => compileClause(clause, prefix)))
+    return record => groups.some(group => group.every(clause => runClause(clause, record)))
+  }
+  const clauses = splitTopLevel(trimmed, ' and ').map(clause => compileClause(clause, prefix))
+  return record => clauses.every(clause => runClause(clause, record))
+}
+
+function getCompiled(trimmed, prefix) {
+  const key = prefix + '\u0000' + trimmed
+  if (compiledCache.has(key)) {
+    const cached = compiledCache.get(key)
+    compiledCache.delete(key)
+    compiledCache.set(key, cached)
+    return cached
+  }
+  let compiled = null
+  try {
+    compiled = compileExpression(trimmed, prefix)
+  } catch {
+    compiled = null
+  }
+  if (compiledCache.size >= COMPILED_CACHE_LIMIT) {
+    compiledCache.delete(compiledCache.keys().next().value)
+  }
+  compiledCache.set(key, compiled)
+  return compiled
+}
+
+/** 测试与调试用：清空 / 读取编译缓存条目数 */
+export function clearCompiledCache() {
+  compiledCache.clear()
+}
+
+export function getCompiledCacheSize() {
+  return compiledCache.size
+}
+
+/** 原「逐次解析」路径：仅当编译失败时回落，语义与历史实现逐字一致 */
+function evaluateUncached(trimmed, record, prefix) {
+  const orParts = splitTopLevel(trimmed, ' or ')
+  if (orParts.length > 1) {
+    return orParts.some(part =>
+      splitTopLevel(part, ' and ').every(clause => evaluateClause(clause, record, prefix))
+    )
+  }
+  return splitTopLevel(trimmed, ' and ')
+    .every(clause => evaluateClause(clause, record, prefix))
+}
+
+/**
  * Evaluate a YAML-defined condition expression against a record.
  *
  * @param {string} expr - The condition expression (e.g. "row.is_current !== true")
@@ -208,15 +343,10 @@ export function evaluateCondition(expr, record, prefix) {
   prefix = prefix || 'row'
 
   try {
-    // or 优先级低于 and：先拆 or，再在子句内拆 and
-    const orParts = splitTopLevel(trimmed, ' or ')
-    if (orParts.length > 1) {
-      return orParts.some(part =>
-        splitTopLevel(part, ' and ').every(clause => evaluateClause(clause, record, prefix))
-      )
-    }
-    return splitTopLevel(trimmed, ' and ')
-      .every(clause => evaluateClause(clause, record, prefix))
+    // 命中编译缓存直接求值；编译失败返回 null 时走下面的原「逐次解析」路径
+    const compiled = getCompiled(trimmed, prefix)
+    if (compiled) return compiled(record)
+    return evaluateUncached(trimmed, record, prefix)
   } catch (e) {
     console.error('[safeExpression] Evaluation failed for "' + trimmed + '", fail-closed:', e.message)
     return false
