@@ -49,11 +49,26 @@
 
 - 配置：[`.coveragerc.branch`](file:///d:/filework/excel-to-diagram/.coveragerc.branch)（与 `.coveragerc` 同 source/omit，仅多 `branch = True`，
   数据文件独立为 `test_temp/.coverage-branch`）。
-- 为什么不合并进主口径：partial branch 会把百分比**拉低**，与 73.6% 不可直接比较，
-  故分支数只做「独立基线 + 趋势」，不参与 `codecov.yml` 的 patch/project 状态。
-- 链路验证（2026-12-14，样本 = `meta/tests/service/audit` 465 项）：
-  `coverage combine` 合并 2 个片段，TOTAL 213,506 语句 / 77,840 分支 / **BrPart=1,968** / 16.6%
-  —— BrPart 非 0 证明分支探查生效；**样本非权威**，全量分支基线待下一次全量跑批补齐。
+- 为什么不合并进主口径：branch 模式下 report 的 Cover 列会把 partial branch 计入缺口，
+  数值天然低于行口径，与 73.6% 不可直接比较，故只做「独立基线 + 趋势」，
+  不参与 `codecov.yml` 的 project/patch 状态。
+- **全量实测（2026-12-14，v5.60）**：`test.py --all --chunks 8 --no-perf-gate`，
+  27,165 项（P=26,721 / F=43 / S=410），耗时 3,467.88s；`coverage combine --rcfile=.coveragerc.branch` 合并 43 个片段：
+
+| 指标 | 值 |
+|---|---|
+| 语句数 | 280,707 |
+| 未执行语句 | 73,455 |
+| 分支数 | 103,318 |
+| 部分分支（BrPart） | 20,169 |
+| report Cover | **71.1%** |
+
+- 跨口径只比「语句数」，不比百分比：本次 280,707 vs 行口径 280,391（差 316 来自两次
+  报告之间源码快照差异），可视为同一分母；百分比差异（71.1% vs 73.6%）即分支视角的增量信息。
+- F=43 属夹具/旧数据漂移（与 v5.57 的 F=60 同源），不影响覆盖率有效性（只有已执行行计入覆盖）。
+- **单目录跑批不能当基线**：`--file meta/tests/service/audit` 的 TOTAL 语句数只有 213,506，
+  远低于全量 280,707（分母不同），只用于验证链路可用。
+
 
 
 ## 历史基线（2026-05-29，已被上文取代）
