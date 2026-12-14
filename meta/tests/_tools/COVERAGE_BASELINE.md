@@ -99,6 +99,21 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 > 场景补测顺带挖出真 bug：`eval_skip_if` 对布尔值生成 JS 风格 `true/false` 再 `eval` → `NameError` 被 except 吞掉，**条件跳过静默失效**（等价于 `skip_if` 没写）。已改 `repr()`；全仓无 YAML 使用 `skip_if`，行为变更面为零。
 > 引擎剩余缺口集中在：并行步组、atomic 事务回滚、timeout/retry、`on_error` 补偿、嵌套模板展开——都属"多步编排进阶场景"，下一批按此推进。
 
+**进展（v5.65）**：子流程编排进阶场景（引擎 45.6% → **85.8%**，分支 41.6% → **86.2%**；用例 9 → 35 项）
+
+| 模块 | 语句 | 行覆盖 | 分支覆盖 | 覆盖的业务场景 |
+|---|--:|--:|--:|---|
+| `services/subflow_engine` | 372 | 85.8% | 86.2% | 并行步组（组内全执行、串行优先）/ atomic（成功 COMMIT、失败 ROLLBACK 且中断后续）/ on_error 补偿（非原子也执行、补偿失败只记录）/ timeout+retry（三种 backoff 恢复、重试耗尽、异常兜住、超时降级）/ 嵌套模板（params 合并、alias 透传、缺失显式失败）/ dry-run 副作用预测 / 编排层异常兜底 / 变量引用与条件表达式兜底语义 |
+| `services/subflow_template_store` | 105 | 83.8% | 77.3% | 同上轮（本轮无新增缺口） |
+| `services/subflow_metrics` | 68 | 95.6% | 71.4% | 同上轮 |
+
+> 本轮又挖出 3 个编排层缺陷（均为「声明了但静默不生效」）：
+> ① 并行组失败时把**结果**当**步骤**传给 `_run_on_error`，`r.get('on_error')` 恒为 `None` → 并行组声明的补偿**从未执行**；改为按 `step_index` 反查原始 step。
+> ② `on_error` 只在 `atomic=True` 分支被调用，非原子子流程声明补偿也**静默忽略**；改为任何失败步都补偿（跳过步 `success=None` 不触发）。
+> ③ 嵌套模板名不存在时整步被丢弃、流程仍报「全部成功」（`templates` 由请求体传入，拼错即静默少跑一步）；改为产出失败步 → `SUBFLOW_STEP_FAILED`。
+>
+> 引擎剩余 ~14% 缺口属「不可达 / 需重环境」：`_write_audit`（需真实 DB + 用户上下文）、并行组 Flask `app_context` 分支、`signal.SIGALRM` 超时块（Windows 无该信号）。
+
 
 
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
