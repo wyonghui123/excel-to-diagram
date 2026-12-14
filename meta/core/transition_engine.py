@@ -258,8 +258,20 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
 _TRANSITION_CACHE: Dict[str, Tuple[tuple, Dict[str, List['Transition']]]] = {}
 _TRANSITION_CACHE_LIMIT = 8
 
+#: [v5.56] 仓库 schema 目录签名缓存：524 个 yaml 的 stat 合计约 36ms，
+#: 而 `apply_state` 每次迁移都会经 `load_transitions` 重算一次签名，编排类流程
+#: （数百次迁移）会被放大成秒级。仅缓存仓库固定目录（进程内不会热改 schema，
+#: 需要热改时调 `clear_transition_cache`）；测试传入的临时目录仍逐次 stat，
+#: 保持「目录改动自动失效」的既有语义。
+_SIGNATURE_CACHE: Dict[str, tuple] = {}
+
 
 def _dir_signature(base: Path) -> tuple:
+    fixed = Path(base) == SCHEMA_DIR
+    if fixed:
+        cached = _SIGNATURE_CACHE.get(str(base))
+        if cached is not None:
+            return cached
     items = []
     try:
         paths = list(base.glob('*.yaml'))
@@ -272,12 +284,16 @@ def _dir_signature(base: Path) -> tuple:
             continue
         items.append((path.name, st.st_mtime_ns, st.st_size))
     items.sort()
-    return tuple(items)
+    signature = tuple(items)
+    if fixed:
+        _SIGNATURE_CACHE[str(base)] = signature
+    return signature
 
 
 def clear_transition_cache() -> None:
     """清空迁移声明缓存（测试改写 schema 后需要强制重解析时调用）。"""
     _TRANSITION_CACHE.clear()
+    _SIGNATURE_CACHE.clear()
 
 
 def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transition]]:

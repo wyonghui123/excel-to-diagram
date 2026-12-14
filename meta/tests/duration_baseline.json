@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-13T15:15:19",
+  "generated_at": "2026-12-14T11:46:07",
   "source": "scripts/update_duration_baseline.py 合并 test_temp\\test_durations.json（并集，保留未覆盖旧值）",
   "threshold_seconds": 20.0,
   "top_n": 0,
-  "profiled_files": 1260,
+  "profiled_files": 1261,
   "files": {
     "meta/tests/_consolidated/test_p0_other_domains.py": 10.86,
     "meta/tests/_consolidated/test_p1_api_domains.py": 14.52,
@@ -349,7 +349,7 @@
     "meta/tests/service/attendance/test_attendance_comp_time_service.py": 0.09,
     "meta/tests/service/attendance/test_attendance_daily_result_calculator.py": 0.38,
     "meta/tests/service/attendance/test_attendance_overtime_service.py": 0.17,
-    "meta/tests/service/attendance/test_attendance_payroll_export_service.py": 0.11,
+    "meta/tests/service/attendance/test_attendance_payroll_export_service.py": 2.33,
     "meta/tests/service/attendance/test_attendance_period_summary_service.py": 0.09,
     "meta/tests/service/attendance/test_attendance_punch_service.py": 0.1,
     "meta/tests/service/attendance/test_attendance_schedule_generator.py": 0.11,
@@ -614,7 +614,7 @@
     "meta/tests/service/foundation/test_foundation_status_wiring.py": 11.34,
     "meta/tests/service/friendly/test_friendly_condition.py": 0.11,
     "meta/tests/service/fulfillment/test_fulfillment_actions.py": 0.1,
-    "meta/tests/service/fulfillment/test_fulfillment_orchestration.py": 5.18,
+    "meta/tests/service/fulfillment/test_fulfillment_orchestration.py": 19.63,
     "meta/tests/service/fulfillment/test_fulfillment_order_line_service.py": 1.83,
     "meta/tests/service/fulfillment/test_fulfillment_routing.py": 0.07,
     "meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py": 6.24,
@@ -999,11 +999,11 @@
     "meta/tests/service/service/test_service_style_guard.py": 11.27,
     "meta/tests/service/service/test_services_integration.py": 0.03,
     "meta/tests/service/shipment/test_shipment_guard_interceptor.py": 0.32,
-    "meta/tests/service/shipment/test_shipment_issue_doc_flow.py": 0.33,
+    "meta/tests/service/shipment/test_shipment_issue_doc_flow.py": 1.85,
     "meta/tests/service/shipment/test_shipment_return_doc_flow.py": 0.5,
-    "meta/tests/service/shipment/test_shipment_reverse.py": 0.41,
-    "meta/tests/service/shipment/test_shipment_service.py": 0.74,
-    "meta/tests/service/shipment/test_shipment_single_fact.py": 0.27,
+    "meta/tests/service/shipment/test_shipment_reverse.py": 1.56,
+    "meta/tests/service/shipment/test_shipment_service.py": 1.64,
+    "meta/tests/service/shipment/test_shipment_single_fact.py": 1.31,
     "meta/tests/service/signature/test_signature_api_list.py": 7.01,
     "meta/tests/service/signature/test_signature_callback.py": 8.79,
     "meta/tests/service/signature/test_signature_create_entry.py": 5.76,
@@ -1264,6 +1264,7 @@
     "meta/tests/unit/test_version_visibility_unit.py": 0.23,
     "meta/tests/unit/test_workflow_engine.py": 12.52,
     "meta/tests/api/test_permission_set_menu_audit.py": 21.02,
-    "meta/tests/api/test_audit_api_contract.py": 83.86
+    "meta/tests/api/test_audit_api_contract.py": 83.86,
+    "meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py": 27.14
   }
 }
