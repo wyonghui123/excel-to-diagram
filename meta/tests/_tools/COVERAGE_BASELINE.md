@@ -177,6 +177,23 @@ python scripts/api_contract_audit.py --json        # 机器可读
 
 
 
+**进展（v5.70）**：`core/association_engine` 真实 SQL 主链路（1,120 语句，16.6% → **44.9%**，分支 13.1% → **33.3%**；30 项）
+
+| 覆盖面 | 内容 |
+|---|---|
+| m2m 写入 | assign 落中间表 / 重复分配幂等（"已关联，无需重复操作"）/ associate 写 `metadata_fields` 默认值 + 目标显示名取 `display_name_field` / unassign、dissociate 真删行 / 源或目标不存在时明确报错且不写库 |
+| m2m 查询 | `INNER JOIN` 中间表（`j.*` 只取非冲突列）+ 默认 `ORDER BY id DESC` / `filters` 编译后加 `t.` 别名 / `search` 多文本字段 OR / `ordering` 白名单字段 / 分页 / 源无关联返回空 |
+| reverse_m2m | 目标侧反查（角色→订单）走 `t.id IN (SELECT ...)` + 搜索过滤 |
+| reference | assign 回写源表 FK / unassign 清空 FK / FK 声明必填时**拒绝取消且不动库** / 按 FK 查目标 / FK 为空返回空 |
+| composition | 查子对象（过滤 / 搜索 / 默认排序）/ count / assign 把已有子行改挂到新父对象 |
+| 基数约束 | `max_cardinality=1` + `allow_reassign` → 先清旧 FK 再分配；不允许 → 拒绝且中间表不变 |
+
+> **真 bug（本轮修复）**：`_count_reference` 写成 `cursor.fetchone()[0] if cursor.fetchone() else 0`——条件先消费掉唯一一行，再取 `[0]` 得到 `None` → `TypeError` 被下方 `except` 吞掉 → **reference 关联的 count 恒为 0**（前端角标永远不显示；SQL 本身没问题，是取值写错）。修复：只取一次行再判断。
+>
+> **脚手架**：数据源是真实内存 sqlite（建表造数在 `meta/tests/association_engine_doubles.py`，避免测试文件带 raw SQL 被 conftest 整文件 skip）；元数据用 `SimpleNamespace` 替身，只覆盖引擎实际读取的 `id / name / table_name / display_name_field / fields / associations / get_field`——`registry.get` 是同一单例，引擎与 validators 共享，因此一次 patch 覆盖全链路。
+>
+> **仍未覆盖**：`_batch_query_*` 的 SQL 细节、enrich 的 computed count 列、审计异步写入（本轮是真实调用，但目标表不存在 → 走的是"吞异常"分支）。
+
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
 
 | 文件 | 语句 | 证据 |
