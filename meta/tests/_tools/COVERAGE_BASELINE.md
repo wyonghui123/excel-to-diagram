@@ -79,7 +79,6 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 **0% ≠ 死代码**：34 个里只有 5 个确定是死代码，其余 29 个"有入口但测试没跑到"或"只在官方收集范围外有测试"。
 
 **进展（v5.63）**：已点亮 4 个（223 语句）
-
 | 模块 | 语句 | 行覆盖 | 分支覆盖 | 做法 |
 |---|--:|--:|--:|---|
 | `core/query_plan_cache` | 57 | 100% | 100% | 新增 `meta/tests/core/test_query_plan_cache.py`（命中/TTL/LRU/失效/签名） |
@@ -88,6 +87,18 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 | `core/menu_bo_linker` | 49 | 87.8% | 68.8% | 同上 |
 
 > 后两个暴露的是**收集口径问题**而非缺测试：`tests/unit/` 不在 `test.py` 的收集路径内。若还有同类，优先迁目录而不是重写用例。
+
+**进展（v5.64）**：子流程场景簇（537 语句，按业务场景补测，而非按行补）
+
+| 模块 | 语句 | 行覆盖 | 分支覆盖 | 覆盖的业务场景 |
+|---|--:|--:|--:|---|
+| `services/subflow_engine` | 364 | 45.6% | 41.6% | dry-run 只出计划不调用动作 / 空步骤业务错误 / 串行 + `$alias.data.x` 传参 / `skip_if` 条件跳过 / 单步失败判整体失败 / SSE 进度事件序列 |
+| `services/subflow_template_store` | 105 | 83.8% | 77.3% | 命名模板 set→get→list→`{{param}}` 渲染→delete→二次删除幂等失败 / 未知模板渲染返回 `[]` |
+| `services/subflow_metrics` | 68 | 95.6% | 71.4% | 成功+失败两次执行后的聚合（executions/steps/unique/failure_rate/按 action/最近列表最新在前）/ 空态归零 |
+
+> 场景补测顺带挖出真 bug：`eval_skip_if` 对布尔值生成 JS 风格 `true/false` 再 `eval` → `NameError` 被 except 吞掉，**条件跳过静默失效**（等价于 `skip_if` 没写）。已改 `repr()`；全仓无 YAML 使用 `skip_if`，行为变更面为零。
+> 引擎剩余缺口集中在：并行步组、atomic 事务回滚、timeout/retry、`on_error` 补偿、嵌套模板展开——都属"多步编排进阶场景"，下一批按此推进。
+
 
 
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
