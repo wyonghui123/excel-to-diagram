@@ -1534,7 +1534,33 @@ ui_view_config:
 
 **新发现的枚举副本（登记，不执行）**：`RequestCreateView.vue:187-197` 的 `ENUM_LABELS` 是 `cert_purpose` / `language` 两份本地字典。后端 `cert_purpose` 已在迁移中登记 6 值（`v486:179-187`），但 **`schooling` 文案漂移**：前端「入学」vs 后端「子女入学」；`language` 后端无枚举。⇒ 与 §11.5 F1b 同型，**改消费后端会改文案**，只登记进「枚举/文案对齐清单」，本批次不动。
 
+#### 15.6.1 头部产品对照与 F13-5b 方案建议（2026-12-14 调研）
+
+| 产品 | 表单布局事实 | 与本项目的对应 |
+|---|---|---|
+| SAP Fiori | **推荐标签在字段上方**；双列用 12:12:0（label 列 : field 列 : 空列）；Object Page 表单按屏宽 1/2/3/4 列 | 我们全站是左标签 + `label-width`；`MetaForm.labelPosition` 默认 `top`，这正是换过去视觉会变的原因 |
+| Salesforce Lightning | Dynamic Forms 把「字段/分区」拆成独立组件，用 **visibility rules** 按记录值/设备控制显隐；Record Form 只收 `fields` 数组 + `layout-type`（Full/Compact），布局由管理员配置 | 与我们的 `sections[]` + `visible_when` + `page_type` 同构，说明「声明式分区 + 条件显隐」方向正确 |
+| ServiceNow | 明确分两层：**View / View Rule** 管整表布局（按角色、条件、设备切表单），**UI Policy** 管单字段 显隐/必填/只读/清空 | 对应我们的 `ui_view_config`（布局）与 `field_policies` / `field_states`（策略）；印证 §13.10.2 的求交顺序 |
+| Dynamics 365 | 用 **FastTabs 分组**而非传统 tab；按任务顺序排字段；首个分组默认完整可见、不滚动 | 对应 `detail.sections` 的 tab 分组与「首个 tab 不滚动」原则 |
+
+结论（三条）：
+
+1. **不为减代码而改视觉**。头部产品的主流其实是「标签在上 + 响应式 1–4 列」，但项目全站是左标签；单页切换会制造不一致。故 5b 应做**视觉等价**，把「top-label 规范升级」作为独立提案（需全站口径 + 响应式列数），不夹在 5b 里。
+2. **MetaForm 已具备等价能力**：`layout`（vertical/horizontal/inline）、`labelPosition`（top/left/none）、`labelWidth` 均可传。5b 只需 `layout="horizontal" label-position="left" label-width="110px"`，差异收敛到 DOM 结构与间距，不再有「标签换行位置」这类语义差异。
+3. **ServiceNow 的两层分离值得写进规范**：布局（View）与字段策略（UI Policy）不要混在一个声明里。我们目前 `ui_view_config` 与 `field_policies` 已分离，5b 不应把必填/显隐规则塞进 `payload_schema.fields` 的布局字段。
+
+F13-5b 落地方案（建议）：
+
+| 步 | 内容 | 视觉 | 风险 |
+|---|---|---|---|
+| 5b-1 | 仅 `HR_EMPLOYMENT_CERT` 一个目录：`toMetaFormFields(fields, { resolveOptions })` + `<MetaForm layout="horizontal" label-position="left" label-width="110px" />`；外层保留顶部 3 个字段的 `el-form` | 间距/标签宽度可能有 1–2px 差异，需截图比对 | 低（单目录，可回滚） |
+| 5b-2 | 其余目录切换，删除页面里的 `isEnumField/enumOptions/初始化` 分支 | 同上 | 中（逐个目录验收） |
+| 5b-3（独立） | 全站表单规范升级（top-label + 响应式列） | 全面变化 | 高，需单独 spec |
+
+验收清单（5b-1）：标签宽度与对齐、必填星号位置、错误提示位置、`purpose=other` 时 `purpose_note` 的显隐与必填、提交后 payload 与现状逐键一致（`buildPayload` 不改）。
+
 ### 15.7 F13-6 自助描述栈：不并轨，加一条守卫
+
 
 | 项 | 结论 |
 |---|---|
