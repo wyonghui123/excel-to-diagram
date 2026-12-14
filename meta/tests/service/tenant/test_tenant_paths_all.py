@@ -156,6 +156,11 @@ ALLOWLIST = {
     # 全局后台 thread 按 id 跨租户扫描未决异常（与 audit_retry_worker 同类）；
     # hu_exceptions 是平台异常队列（只有 org_id，无 tenant_id 列），无法加租户谓词。
     ("meta/core/exception_queue.py", "hu_exceptions"),
+
+    # ---- 2026-12-14 审计 hash 链写入端（FR-014 接线）----
+    # 链是**全局**的（跨租户），取「上一行 row_hash」必须看到所有租户的尾巴；
+    # 加 tenant 谓词会让每个租户各起一条链，破坏串链口径。
+    ("meta/core/audit_hash.py", "audit_logs"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
@@ -165,6 +170,9 @@ ALLOWLIST = {
 # 加 tenant 谓词会静默漏更新，故豁免。
 WRITE_ALLOWLIST = {
     ("meta/services/audit_hash_chain.py", "audit_logs"),
+    # 原生连接（HCM 等 sqlite3.Connection 直连路径）退回 execute 插入同一行，
+    # 全局链口径同上，故一并豁免。
+    ("meta/core/audit_hash.py", "audit_logs"),
     ("meta/services/audit_retry_worker.py", "audit_logs"),
     ("meta/services/change_event_archive.py", "audit_logs"),
     ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),

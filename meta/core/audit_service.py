@@ -14,6 +14,7 @@ _logger = _logging.getLogger(__name__)
 from openpyxl import Workbook
 
 from meta.core.datasource import DataSource
+from meta.core.audit_hash import insert_chained_record
 
 
 # ============================================================================
@@ -895,7 +896,9 @@ class AuditService:
                     'cascade_root_action': cascade_root_action,
                 }
 
-                self.ds.insert(self.AUDIT_TABLE, record)
+                # [hash 链 FR-014 2026-12-14] 写入即串链（prev_hash/row_hash），
+                # 供 meta/services/audit_hash_chain.py 离线校验/补齐。
+                insert_chained_record(self.ds, self.AUDIT_TABLE, record)
             
             if not getattr(self.ds, 'in_transaction', False):
                 self.ds.commit()
@@ -908,7 +911,7 @@ class AuditService:
             traceback.print_exc()
             
             try:
-                self.ds.insert(self.AUDIT_TABLE, {
+                insert_chained_record(self.ds, self.AUDIT_TABLE, {
                     'object_type': object_type or '_unknown',
                     'object_id': str(object_id) if object_id is not None else '',
                     'action': action,

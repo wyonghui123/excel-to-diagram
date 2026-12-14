@@ -1,217 +1,183 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-audit_hash_chain.py — 防篡改 hash chain (FR-014, TBD-1 决策)
+"""audit_hash_chain — 防篡改 hash 链（FR-014）的离线校验 / 补齐入口。
 
-设计:
-  - prev_hash = 上一条 row_hash, 首条为 "0" * 64
-  - row_hash = sha256(prev_hash + canonical_json(payload))
-  - 写入 audit_logs.prev_hash / row_hash
-  - verify_chain(start_id): 从 start_id 算到最新, 不匹配返告警
+算法与字段口径的唯一真源在 ``meta/core/audit_hash.py``（写入端
+``AuditService.log`` 也用它串链），本模块只保留运维职责：
 
-API:
-  - compute_row_hash(prev_hash, record_dict) -> str
-  - backfill_chain(conn, start_id=0) -> int  # 返处理的行数
-  - verify_chain(conn, start_id=0) -> List[dict]  # 返篡改列表 (空=OK)
+  - ``backfill_chain(conn, start_id)``：把历史**未串链**（row_hash IS NULL）的行
+    按 id 顺序补上 prev_hash / row_hash；
+  - ``verify_chain(conn, start_id)``：校验链连续性与内容 hash，返回篡改列表。
+
+注意（保留期清理）：``audit_retention_service`` 会删除过期旧行，链头被删后首行
+的 prev_hash 不再等于链起点。``verify_chain(start_id=0)`` 以「首条已串链行的
+stored prev_hash」为锚（trust-on-first-use），因此头部裁剪不会误报；中部断链
+与内容篡改仍能检出。
+
+CLI::
+
+    python -m meta.services.audit_hash_chain verify [--start-id N]
+    python -m meta.services.audit_hash_chain backfill [--start-id N]
 """
+import argparse
 import sqlite3
-import hashlib
-import json
+import sys
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any, Dict, List
+
+from meta.core.audit_hash import (  # noqa: F401  (HASH_FIELDS 保持对外可导入)
+    HASH_FIELDS,
+    ZERO_HASH,
+    compute_row_hash,
+    reset_chain_cache,
+)
 from meta.core.db_path import get_meta_db_path
 
-
-# 字段顺序必须稳定 (canonical)
-# 注: action_kind / parent_action_id 在 AuditRecord (v2 设计) 里有, 但 schema 没加, 暂排除
-HASH_FIELDS = [
-    "object_type", "object_id", "action", "field_name",
-    "old_value", "new_value", "user_id", "user_name",
-    "ip_address", "user_agent", "trace_id", "transaction_id",
-    "agent_id", "agent_session_id", "tool_call_id",
-    "log_category", "log_level", "outcome",
-    "parent_object_type", "parent_object_id",
-    "cascade_root_id", "cascade_root_action", "created_at",
-    "extra_data",  # 字典会被 JSON 序列化
-]
+AUDIT_TABLE = 'audit_logs'
 
 
-def _canonical_payload(record: Dict[str, Any]) -> str:
-    """构造规范化的 payload 字符串 (字段顺序固定)"""
-    payload = {}
-    for f in HASH_FIELDS:
-        v = record.get(f)
-        # 字典 / 列表 → JSON
-        if isinstance(v, (dict, list)):
-            payload[f] = json.dumps(v, ensure_ascii=False, sort_keys=True)
-        else:
-            payload[f] = v if v is not None else ""
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
-
-
-def compute_row_hash(prev_hash: str, record: Dict[str, Any]) -> str:
-    """计算单条记录的 row_hash
-
-    Args:
-        prev_hash: 上一条的 row_hash, 首条为 "0" * 64
-        record: 当前记录的 dict
-    Returns:
-        64 字符的 SHA-256 hex string
-    """
-    payload = _canonical_payload(record)
-    raw = (prev_hash + payload).encode('utf-8')
-    return hashlib.sha256(raw).hexdigest()
+def _last_hash_before(conn: sqlite3.Connection, start_id: int) -> str:
+    """start_id 之前最近一条已串链行的 row_hash。"""
+    cur = conn.execute(
+        f"SELECT row_hash FROM {AUDIT_TABLE} WHERE id < ? AND row_hash IS NOT NULL "
+        "ORDER BY id DESC LIMIT 1",
+        (start_id,),
+    )
+    row = cur.fetchone()
+    return (row[0] if row and row[0] else ZERO_HASH)
 
 
 def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500) -> int:
-    """从 start_id 开始 backfill 全部 prev_hash/row_hash
+    """补齐未串链的历史行（只补第一条已串链行之前的空洞）。
+
+    中部空洞（已串链行之后仍有 NULL 行）无法只补当前行——后续行的 prev_hash
+    已经指向更早的哈希，补了反而制造断链。此类情况打印告警并跳过，交由人工
+    决定是否全量重建。
 
     Returns:
-        处理的行数
+        实际补链的行数
     """
     cur = conn.execute(
-        "SELECT id FROM audit_logs WHERE id >= ? ORDER BY id ASC",
+        f"SELECT id FROM {AUDIT_TABLE} WHERE id >= ? AND row_hash IS NULL ORDER BY id ASC",
         (start_id,),
     )
-    all_ids = [r[0] for r in cur.fetchall()]
-    if not all_ids:
+    null_ids = [r[0] for r in cur.fetchall()]
+    if not null_ids:
         return 0
 
-    # 找 start_id 之前的最新 row_hash (链起点)
-    prev_hash = "0" * 64
-    if start_id > 0:
-        cur = conn.execute(
-            "SELECT row_hash FROM audit_logs WHERE id < ? ORDER BY id DESC LIMIT 1",
-            (start_id,),
-        )
-        row = cur.fetchone()
-        if row and row[0]:
-            prev_hash = row[0]
+    cur = conn.execute(
+        f"SELECT MIN(id) FROM {AUDIT_TABLE} WHERE row_hash IS NOT NULL"
+    )
+    first_hashed = cur.fetchone()[0]
 
+    fillable = [i for i in null_ids if first_hashed is None or i < first_hashed]
+    skipped = len(null_ids) - len(fillable)
+    if skipped:
+        print(f"  [WARN] {skipped} 条空洞位于已串链行之后，本次跳过（需全量重建）")
+    if not fillable:
+        return 0
+
+    prev_hash = _last_hash_before(conn, fillable[0])
     processed = 0
-    for i in range(0, len(all_ids), batch):
-        ids = all_ids[i:i + batch]
+    for i in range(0, len(fillable), batch):
+        ids = fillable[i:i + batch]
         placeholders = ','.join('?' for _ in ids)
         cur = conn.execute(
-            f"SELECT {', '.join(HASH_FIELDS)}, id FROM audit_logs "
+            f"SELECT {', '.join(HASH_FIELDS)}, id FROM {AUDIT_TABLE} "
             f"WHERE id IN ({placeholders}) ORDER BY id ASC",
             ids,
         )
-        rows = cur.fetchall()
-        for row in rows:
+        for row in cur.fetchall():
             rec_id = row[-1]
-            rec = {f: row[idx] for idx, f in enumerate(HASH_FIELDS)}
-            new_hash = compute_row_hash(prev_hash, rec)
+            record = {field: row[idx] for idx, field in enumerate(HASH_FIELDS)}
+            row_prev = prev_hash
+            prev_hash = compute_row_hash(prev_hash, record)
             conn.execute(
-                "UPDATE audit_logs SET prev_hash=?, row_hash=? WHERE id=?",
-                (prev_hash, new_hash, rec_id),
+                f"UPDATE {AUDIT_TABLE} SET prev_hash=?, row_hash=? WHERE id=?",
+                (row_prev, prev_hash, rec_id),
             )
-            prev_hash = new_hash
             processed += 1
         conn.commit()
-        print(f"  [BACKFILL] {processed}/{len(all_ids)} done")
+        print(f"  [BACKFILL] {processed}/{len(fillable)} done")
+    reset_chain_cache()
     return processed
 
 
 def verify_chain(conn: sqlite3.Connection, start_id: int = 0) -> List[Dict[str, Any]]:
-    """验证 hash chain 是否被篡改
+    """校验 hash 链，返回篡改/断链记录（空列表表示通过）。
 
-    Returns:
-        篡改的记录列表 (空 = OK)
+    规则：
+      1. 跳过未串链行（row_hash IS NULL，历史遗留，交给 backfill）；
+      2. 已串链行的 prev_hash 必须等于前一条已串链行的 row_hash；
+      3. row_hash 必须等于 sha256(prev_hash + payload)。
     """
     cur = conn.execute(
-        "SELECT id FROM audit_logs WHERE id >= ? ORDER BY id ASC",
+        f"SELECT id, prev_hash, row_hash, {', '.join(HASH_FIELDS)} FROM {AUDIT_TABLE} "
+        "WHERE id >= ? ORDER BY id ASC",
         (start_id,),
     )
-    all_ids = [r[0] for r in cur.fetchall()]
-    if not all_ids:
-        return []
+    rows = cur.fetchall()
 
-    prev_hash = "0" * 64
-    if start_id > 0:
-        cur = conn.execute(
-            "SELECT row_hash FROM audit_logs WHERE id < ? ORDER BY id DESC LIMIT 1",
-            (start_id,),
-        )
-        row = cur.fetchone()
-        if row and row[0]:
-            prev_hash = row[0]
-
-    tampered = []
-    placeholders = ','.join('?' for _ in all_ids)
-    cur = conn.execute(
-        f"SELECT id, prev_hash, row_hash, {', '.join(HASH_FIELDS)} FROM audit_logs "
-        f"WHERE id IN ({placeholders}) ORDER BY id ASC",
-        all_ids,
-    )
-    for row in cur.fetchall():
-        rec_id = row[0]
-        stored_prev = row[1]
-        stored_hash = row[2]
-        rec = {f: row[idx + 3] for idx, f in enumerate(HASH_FIELDS)}
-        # 1. prev_hash 必须等于上一条的 row_hash
+    prev_hash = _last_hash_before(conn, start_id) if start_id > 0 else ZERO_HASH
+    anchored = start_id > 0
+    tampered: List[Dict[str, Any]] = []
+    for row in rows:
+        rec_id, stored_prev, stored_hash = row[0], row[1], row[2]
+        if not stored_hash:
+            continue  # 未串链的历史行：不算篡改，由 backfill 处理
+        if not anchored:
+            # 链头锚定：首条已串链行以自身 prev_hash 为起点（容忍保留期裁剪）
+            prev_hash, anchored = stored_prev or ZERO_HASH, True
+        record = {field: row[idx + 3] for idx, field in enumerate(HASH_FIELDS)}
         if stored_prev != prev_hash:
             tampered.append({
-                "id": rec_id, "type": "prev_hash_mismatch",
-                "expected": prev_hash, "actual": stored_prev,
+                'id': rec_id, 'type': 'prev_hash_mismatch',
+                'expected': prev_hash, 'actual': stored_prev,
             })
-            # 用 stored_hash 继续, 不要中断
-            prev_hash = stored_hash or "0" * 64
+            prev_hash = stored_hash
             continue
-        # 2. row_hash 必须等于 sha256(prev + payload)
-        computed = compute_row_hash(prev_hash, rec)
+        computed = compute_row_hash(prev_hash, record)
         if stored_hash != computed:
             tampered.append({
-                "id": rec_id, "type": "row_hash_mismatch",
-                "expected": computed, "actual": stored_hash,
+                'id': rec_id, 'type': 'row_hash_mismatch',
+                'expected': computed, 'actual': stored_hash,
             })
-        prev_hash = stored_hash or "0" * 64
+        prev_hash = stored_hash
     return tampered
 
 
-# ============ 自测 ============
+def _connect() -> sqlite3.Connection:
+    return sqlite3.connect(str(Path(get_meta_db_path())))
 
-if __name__ == "__main__":
-    from pathlib import Path
-    DB = Path(get_meta_db_path())
-    conn = sqlite3.connect(str(DB))
+
+def main(argv: List[str] = None) -> int:
+    parser = argparse.ArgumentParser(description='audit_logs hash chain 运维入口')
+    parser.add_argument('command', choices=['verify', 'backfill'])
+    parser.add_argument('--start-id', type=int, default=0)
+    args = parser.parse_args(argv)
+
+    conn = _connect()
     try:
-        print("=== 1. Backfill hash chain ===")
-        n = backfill_chain(conn)
-        print(f"  处理 {n} 条\n")
+        if args.command == 'backfill':
+            print('=== backfill hash chain ===')
+            n = backfill_chain(conn, start_id=args.start_id)
+            print(f'  补齐 {n} 条')
+            return 0
 
-        print("=== 2. Verify chain ===")
-        tampered = verify_chain(conn)
-        if tampered:
-            print(f"  [ALERT] 检测到 {len(tampered)} 条篡改:")
-            for t in tampered[:5]:
-                print(f"    ID={t['id']} {t['type']}: expected={t['expected'][:16]}... actual={t['actual'][:16] if t['actual'] else None}...")
-        else:
-            print("  [OK] chain 完整无篡改")
-
-        # 3. 模拟篡改 (修改 1 条) → verify 应能检出
-        print("\n=== 3. 篡改模拟 ===")
-        cur = conn.execute("SELECT id FROM audit_logs WHERE row_hash IS NOT NULL LIMIT 1")
-        first_id = cur.fetchone()
-        if first_id:
-            tid = first_id[0]
-            cur = conn.execute("SELECT new_value FROM audit_logs WHERE id=?", (tid,))
-            old_val = cur.fetchone()[0]
-            new_val = (old_val or "") + "_TAMPERED"
-            conn.execute("UPDATE audit_logs SET new_value=? WHERE id=?", (new_val, tid))
-            conn.commit()
-            print(f"  模拟改 ID={tid} new_value")
-            tampered2 = verify_chain(conn, start_id=tid)
-            if tampered2:
-                print(f"  [DETECTED] verify_chain 检出 {len(tampered2)} 条篡改")
-            else:
-                print("  [MISS] verify_chain 未检出 (BUG)")
-            # 还原
-            conn.execute("UPDATE audit_logs SET new_value=? WHERE id=?", (old_val, tid))
-            conn.execute("UPDATE audit_logs SET row_hash=NULL, prev_hash=NULL WHERE id=?", (tid,))
-            conn.commit()
-            # 从 tid 之前再 backfill
-            backfill_chain(conn, start_id=tid)
-            print("  已还原")
+        print('=== verify hash chain ===')
+        tampered = verify_chain(conn, start_id=args.start_id)
+        if not tampered:
+            print('  [OK] chain 完整无篡改')
+            return 0
+        print(f'  [ALERT] 检测到 {len(tampered)} 条异常:')
+        for item in tampered[:20]:
+            actual = (item['actual'] or '')[:16]
+            print(f"    ID={item['id']} {item['type']}: "
+                  f"expected={item['expected'][:16]}... actual={actual}...")
+        return 1
     finally:
         conn.close()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
