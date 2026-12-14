@@ -13,6 +13,7 @@
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 import logging
+import re
 
 from meta.core.hook_registry import get_hook
 from meta.core.models import registry, MetaComputation, RuleType
@@ -26,6 +27,9 @@ from meta.services.query.computed_subqueries import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: count_children 的 where 字段最终会拼进 SQL，只接受合法标识符（元数据列名）
+_SAFE_COLUMN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
 @dataclass
@@ -194,6 +198,44 @@ class ComputationService:
         rule_computed = computation_service.get_computed_columns_from_rules(meta_obj.id)
         return computation_service.merge_computed_columns(ui_computed_columns, rule_computed)
 
+    @staticmethod
+    def _children_where_sql(meta_obj, computation: Dict[str, Any]):
+        """把 ``computation.where`` 编译成参数化 SQL 片段 + 参数。
+
+        ``where`` 是子对象字段过滤（如 ``{stage: HIRED}``），字段必须是子对象上
+        声明过的列；未声明的键记告警后跳过（不猜列名，避免拼出无效列）。
+        返回的片段以 ``' AND '`` 开头，可直接附加在 ``fk = ?`` 之后。
+        """
+        where = computation.get('where')
+        if not isinstance(where, dict) or not where:
+            return '', ()
+
+        clauses: List[str] = []
+        params: List[Any] = []
+        for key, value in where.items():
+            field = meta_obj.get_field(str(key))
+            column = getattr(field, 'db_column', '') if field else ''
+            if not column or not _SAFE_COLUMN.match(column):
+                logger.warning(
+                    '[computation] count_children.where 字段不可用: %s.%s', 
+                    getattr(meta_obj, 'id', '?'), key)
+                continue
+            if value is None:
+                clauses.append(f'{column} IS NULL')
+            elif isinstance(value, (list, tuple, set, frozenset)):
+                values = list(value)
+                if not values:
+                    continue
+                clauses.append(f"{column} IN ({','.join(['?'] * len(values))})")
+                params.extend(values)
+            else:
+                clauses.append(f'{column} = ?')
+                params.append(value)
+
+        if not clauses:
+            return '', ()
+        return ' AND ' + ' AND '.join(clauses), tuple(params)
+
     def _count_children(self, data_source, object_type: str, record_id: int,
                         computation: Dict[str, Any]) -> int:
         target_object = computation.get('target_object') or computation.get('child_object', '')
@@ -214,8 +256,10 @@ class ComputationService:
             return 0
 
         try:
-            sql = f"SELECT COUNT(*) FROM {table_name} WHERE {fk_field} = ?"
-            cursor = data_source.execute(sql, (record_id,))
+            where_sql, where_params = self._children_where_sql(meta_obj, computation)
+            sql = (f"SELECT COUNT(*) FROM {table_name} WHERE {fk_field} = ?"
+                   f"{where_sql}")
+            cursor = data_source.execute(sql, (record_id,) + where_params)
             row = cursor.fetchone()
             return row[0] if row else 0
         except Exception:
@@ -271,14 +315,16 @@ class ComputationService:
 
         try:
             placeholders = ','.join(['?'] * len(unique_ids))
+            where_sql, where_params = self._children_where_sql(meta_obj, computation)
             sql = (
                 f"SELECT {fk_field}, COUNT(*) AS cnt "
                 f"FROM {table_name} "
                 f"WHERE {fk_field} IN ({placeholders}) "
-                f"AND {fk_field} IS NOT NULL "
+                f"AND {fk_field} IS NOT NULL"
+                f"{where_sql} "
                 f"GROUP BY {fk_field}"
             )
-            cursor = data_source.execute(sql, tuple(unique_ids))
+            cursor = data_source.execute(sql, tuple(unique_ids) + where_params)
             count_map = {row[0]: row[1] for row in cursor.fetchall()}
 
             for record in records:

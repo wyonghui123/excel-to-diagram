@@ -600,6 +600,16 @@ ui_view_config:
         filter_type: select
       - field: headcount_planned
         width: 100
+      # [B2 §5.3 ①] 入职进度：按 job_application.stage='HIRED' 读时派生（无 headcount_filled 列）
+      - field: hired_count
+        title: 已入职
+        width: 90
+        computed: true
+        computation:
+          type: count_children
+          child_object: job_application
+          foreign_key: requisition_id
+          where: {stage: HIRED}
       - field: priority
         width: 90
         filterable: true
@@ -681,3 +691,49 @@ ui_view_config:
         label: 状态
         type: fields
         fields: [status, closed_at, version]
+    # 状态动作组：`action` 指向 action_runtime 动作引用；提交时后端按
+    # checkpoint='requisition' 做编制软校验，超编随返回值 capacity_warning 告警。
+    actions:
+      - id: submit
+        label: 提交
+        icon: send
+        variant: primary
+        permission: recruiting_requisition:submit
+        action: recruiting_requisition.submit
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "提交后进入审批；岗位编制超预算时只告警不阻断，确定提交吗？"
+      - id: hold
+        label: 冻结
+        icon: pause
+        variant: secondary
+        permission: recruiting_requisition:hold
+        action: recruiting_requisition.hold
+        visible_when: "status == 'OPEN'"
+        confirm_message: "冻结后不再接受新申请，确定冻结吗？"
+      - id: resume
+        label: 恢复
+        icon: play
+        variant: secondary
+        permission: recruiting_requisition:resume
+        action: recruiting_requisition.resume
+        visible_when: "status == 'ON_HOLD'"
+      - id: close
+        label: 关闭
+        icon: close
+        variant: danger
+        permission: recruiting_requisition:close
+        action: recruiting_requisition.close
+        visible_when:
+          field: status
+          in: [OPEN, ON_HOLD]
+        confirm_message: "关闭后未终态的申请将转 WITHDRAWN，确定关闭吗？"
+      - id: cancel
+        label: 取消
+        icon: undo
+        variant: secondary
+        permission: recruiting_requisition:cancel
+        action: recruiting_requisition.cancel
+        visible_when:
+          field: status
+          in: [DRAFT, PENDING_APPROVAL]
+        confirm_message: "取消后需求不可恢复，确定取消吗？"

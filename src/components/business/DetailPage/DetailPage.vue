@@ -425,6 +425,12 @@ async function runBusinessAction(action) {
   })
 
   if (result?.success) {
+    // [B2 §5.3 ①] 业务动作可返回软告警（如招聘需求提交时编制超预算）：
+    //   动作成功但附带 capacity_warning 时用 warning 提示，不当作失败。
+    const warning = result.data?.capacity_warning
+    if (warning) {
+      message.warning(warning, 6000)
+    }
     message.success(result.message || '操作成功')
     handleRefresh()
   } else {

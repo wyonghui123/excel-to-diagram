@@ -197,4 +197,18 @@ describe('L1-L3 详情页面稳定化改造 (2026-06-18)', () => {
       expect(onActivatedMatch[0]).toMatch(/console\.debug/)
     })
   })
+
+  describe('业务动作软告警（B2 §5.3 ①）', () => {
+    const detailSrc = readFile('components/business/DetailPage/DetailPage.vue')
+
+    it('6.1 动作成功但返回 capacity_warning 时用 warning 提示，不当作失败', () => {
+      const actionMatch = detailSrc.match(/async\s+function\s+runBusinessAction\s*\([\s\S]*?\n\}/)
+      expect(actionMatch).not.toBeNull()
+      const body = actionMatch[0]
+      expect(body).toMatch(/result\.data\?\.capacity_warning/)
+      expect(body).toMatch(/message\.warning\s*\(\s*warning/)
+      // 告警分支在 success 分支内，仍继续走成功提示 + 刷新
+      expect(body).toMatch(/message\.warning[\s\S]*?message\.success[\s\S]*?handleRefresh/)
+    })
+  })
 })

@@ -47,6 +47,30 @@ def test_offer_expires_on_countdown_renderer():
     assert active_when.get('in') == ['ISSUED']
 
 
+def test_requisition_hired_progress_column():
+    """§5.3 ① 需求列表：入职进度按 stage='HIRED' 读时派生，不落 filled 列。"""
+    column = _column('recruiting_requisition', 'hired_count')
+    assert column.get('computed') is True
+    computation = column.get('computation') or {}
+    assert computation.get('type') == 'count_children'
+    assert computation.get('child_object') == 'job_application'
+    assert computation.get('foreign_key') == 'requisition_id'
+    assert computation.get('where') == {'stage': 'HIRED'}
+
+
+def test_requisition_detail_actions_follow_status_machine():
+    """§5.3 ① 详情页动作入口：action 引用 action_runtime，按 status 显隐。"""
+    detail = _load('recruiting_requisition')['ui_view_config']['detail']
+    actions = {item['id']: item for item in detail.get('actions') or []}
+    assert set(actions) == {'submit', 'hold', 'resume', 'close', 'cancel'}
+    assert actions['submit']['action'] == 'recruiting_requisition.submit'
+    assert actions['submit']['visible_when'] == "status == 'DRAFT'"
+    assert actions['resume']['visible_when'] == "status == 'ON_HOLD'"
+    assert actions['close']['visible_when'] == {'field': 'status', 'in': ['OPEN', 'ON_HOLD']}
+    assert actions['cancel']['visible_when'] == {
+        'field': 'status', 'in': ['DRAFT', 'PENDING_APPROVAL']}
+
+
 def test_all_objects_have_three_state_ui_config():
     for bo in MAIN_OBJECTS + SUB_OBJECTS:
         ui = _load(bo).get('ui_view_config') or {}

@@ -6,10 +6,13 @@
 REPLACEMENT 受参数开关控制、接受 Offer 后 HIRED 派生计数 +1。
 """
 
+from meta.core.models import registry
+from meta.services.computation_service import computation_service
 from meta.services.offer_service import accept_offer
 from meta.services.recruiting_service import (
     count_hired_applications,
     create_requisition,
+    submit_requisition,
 )
 
 
@@ -64,6 +67,55 @@ def test_replacement_follows_parameter_switch(db, recruiting_seed):
     assert on['headcount_delta'] == 2
     assert on['headcount_note'] is None
     assert on['capacity_warning']
+
+
+def test_submit_requisition_reruns_soft_check(db, recruiting_seed):
+    """A-3：提交时重跑编制软校验，超编仍提交成功但返回 capacity_warning。"""
+    created = _requisition(db, recruiting_seed)
+
+    result = submit_requisition(db.ds, created['id'],
+                                actor_id=recruiting_seed['user_id'])
+
+    assert result['status'] == 'PENDING_APPROVAL'
+    assert result['headcount_delta'] == 2
+    assert result['admission']['ok'] is True
+    assert result['admission']['detail']['reason'] == 'exceeded'
+    assert result['capacity_warning']
+
+
+def test_submit_pool_requisition_has_no_warning(db, recruiting_seed):
+    """POOL 需求提交不占编制，告警为空。"""
+    created = _requisition(db, recruiting_seed, requisition_type='POOL',
+                           headcount_planned=5, budgeted_fte=0.5)
+
+    result = submit_requisition(db.ds, created['id'])
+
+    assert result['status'] == 'PENDING_APPROVAL'
+    assert result['headcount_delta'] == 0
+    assert result['capacity_warning'] is None
+
+
+def test_hired_count_column_reads_stage_hired(db, make_issued_offer):
+    """§5.3 ① 入职进度列：count_children + where(stage=HIRED) 读时派生。"""
+    created = make_issued_offer()
+    offer = db.ds.query('SELECT * FROM offers WHERE id = ?', [created['offer_id']])[0]
+    application = db.ds.query('SELECT * FROM job_applications WHERE id = ?',
+                              [offer['application_id']])[0]
+    requisition_id = application['requisition_id']
+
+    meta_obj = registry.get('recruiting_requisition')
+    columns = computation_service.collect_computed_columns(meta_obj)
+    assert [c['key'] for c in columns] == ['hired_count']
+
+    rows = [{'id': requisition_id}]
+    computation_service.compute_batch(db.ds, 'recruiting_requisition', rows, columns)
+    assert rows[0]['hired_count'] == 0
+
+    accept_offer(db.ds, created['offer_id'])
+
+    rows = [{'id': requisition_id}]
+    computation_service.compute_batch(db.ds, 'recruiting_requisition', rows, columns)
+    assert rows[0]['hired_count'] == 1
 
 
 def test_accept_offer_derives_hired_count(db, make_issued_offer):

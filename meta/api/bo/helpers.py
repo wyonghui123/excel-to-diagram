@@ -330,6 +330,30 @@ def _attach_list_markers(object_type, items):
         logger.warning('[bo_api] 列表行标记注入失败（不影响列表）: %s', exc)
 
 
+def _apply_list_computed_columns(object_type, items):
+    """[B2 §5.3 ① 2026-12-14] 列表行注入 UI 计算列（与导出/排序同口径）。
+
+    取数口径统一走 ``computation_service.collect_computed_columns``：只对
+    ``ui_view_config.list.columns`` 里声明了 ``computed: true`` + ``computation``
+    的列做批量计算（count_children 等为 1 条 GROUP BY SQL，非 N+1）。
+    无声明 → 零查询；计算失败 → 只告警，不改变列表返回。
+    """
+    if not items:
+        return
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return
+    try:
+        from meta.services.computation_service import computation_service
+        columns = computation_service.collect_computed_columns(meta_obj)
+        if not columns:
+            return
+        computation_service.compute_batch(
+            _get_data_source(), object_type, items, columns)
+    except Exception as exc:  # noqa: BLE001 - 计算列失败不得影响列表
+        logger.warning('[bo_api] 列表计算列注入失败（不影响列表）: %s', exc)
+
+
 def _attach_computed(object_type, rows):
     """[§23.8 改造 2] 声明式计算字段：list/detail 自动注入只读 `__computed`。
 

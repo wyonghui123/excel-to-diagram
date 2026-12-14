@@ -297,6 +297,8 @@ def query_bo(object_type):
             _attach_inline_actions(object_type, raw_data)
             # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
             _attach_list_markers(object_type, raw_data)
+            # [B2 §5.3 ①] UI 计算列（入职进度等）注入列表行
+            _apply_list_computed_columns(object_type, raw_data)
             # [§23.8 改造 2] 声明式汇总：list 注入只读 __computed
             _attach_computed(object_type, raw_data)
             # 返回 { items: [], total: 20, filters: [] } 格式
@@ -318,6 +320,8 @@ def query_bo(object_type):
                 _attach_inline_actions(object_type, result.data['items'])
                 # [K10e 2026-11-20] 超期/挂起行标记（纯新增键）
                 _attach_list_markers(object_type, result.data['items'])
+                # [B2 §5.3 ①] UI 计算列（入职进度等）注入列表行
+                _apply_list_computed_columns(object_type, result.data['items'])
                 # [§23.8 改造 2] 声明式汇总：list 注入只读 __computed
                 _attach_computed(object_type, result.data['items'])
             return ok(result.data, message=result.message)

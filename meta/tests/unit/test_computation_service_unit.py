@@ -180,6 +180,50 @@ class TestCountChildren:
         assert records[0]["child_count"] == 2
         assert records[1]["child_count"] == 0
 
+    def test_count_children_where_filters_rows(self, mock_ds):
+        """where 按子对象字段过滤（B2 §5.3 ① 入职进度口径）"""
+        result = computation_service._count_children(
+            mock_ds, "domain", 1,
+            {"target_object": "sub_domain", "foreign_key": "domain_id",
+             "where": {"name": "SD1"}},
+        )
+        assert result == 1
+
+    def test_count_children_where_in_and_null(self, mock_ds):
+        """where 支持集合（IN）与 None（IS NULL）"""
+        in_result = computation_service._count_children(
+            mock_ds, "domain", 1,
+            {"target_object": "sub_domain", "foreign_key": "domain_id",
+             "where": {"name": ["SD1", "SD2"]}},
+        )
+        assert in_result == 2
+        null_result = computation_service._count_children(
+            mock_ds, "domain", 1,
+            {"target_object": "sub_domain", "foreign_key": "domain_id",
+             "where": {"name": None}},
+        )
+        assert null_result == 0
+
+    def test_count_children_where_unknown_field_ignored(self, mock_ds):
+        """未声明字段不拼 SQL（不猜列名），退化为无条件统计"""
+        result = computation_service._count_children(
+            mock_ds, "domain", 1,
+            {"target_object": "sub_domain", "foreign_key": "domain_id",
+             "where": {"no_such_field": "x"}},
+        )
+        assert result == 2
+
+    def test_batch_count_children_where_filters_rows(self, mock_ds):
+        """批量路径同样应用 where 过滤"""
+        records = [{"id": 1}, {"id": 2}]
+        computation_service._batch_count_children(
+            mock_ds, "domain", records, "hired",
+            {"target_object": "sub_domain", "foreign_key": "domain_id",
+             "where": {"name": "SD3"}},
+        )
+        assert records[0]["hired"] == 0
+        assert records[1]["hired"] == 1
+
 
 # =============================================================================
 # TestCountRelations

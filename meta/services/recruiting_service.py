@@ -290,7 +290,14 @@ def _requisition_state_action(ds, requisition_id: int, action: str,
 
 
 def submit_requisition(ds, requisition_id: int, *, actor_id: Optional[int] = None) -> Dict[str, Any]:
-    """提交需求审批：DRAFT → PENDING_APPROVAL，并创建审批任务（D4 只接 2 点）。"""
+    """提交需求审批：DRAFT → PENDING_APPROVAL，并创建审批任务（D4 只接 2 点）。
+
+    提交前按 ``checkpoint='requisition'`` 重跑**软校验**（mode='warn'）：
+    创建后编制/预算可能被其他单据占用，超编只在返回值告警，不阻断提交（§2.1 / A-3）。
+    """
+    row = _must_load(ds, REQUISITION_TABLE, requisition_id, 'REQUISITION_NOT_FOUND')
+    delta, headcount_note = _requisition_delta(ds, row)
+    admission = _admission(ds, row, checkpoint='requisition', delta=delta, mode='warn')
     result = _requisition_state_action(ds, requisition_id, 'submit')
     try:
         from meta.services.approval_task_service import ApprovalTaskService
@@ -300,6 +307,9 @@ def submit_requisition(ds, requisition_id: int, *, actor_id: Optional[int] = Non
         result['task_id'] = task_id
     except Exception as error:  # noqa: BLE001 - 任务创建失败不回滚状态（平台任务可补建）
         result['task_error'] = str(error)
+    result.update({'admission': admission,
+                   'capacity_warning': _capacity_warning(admission),
+                   'headcount_delta': delta, 'headcount_note': headcount_note})
     _emit(ds, 'recruiting_requisition', int(requisition_id), 'requisition_submitted',
           {'status': (result.get('from_state'), result.get('to_state'))})
     return result
