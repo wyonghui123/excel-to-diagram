@@ -1334,7 +1334,7 @@ ui_view_config:
 | N3b | `meta` 块下发 `variant_access` 索引 + 单测 | 无（前端未消费）**已提交** |
 | N3c | 前端 `variantAccess` 解析 + `useListDisplay` 首屏角色变体（`?view=` 二次取） + 单测 | 仅声明了 `variant_access` 的对象有变化 **已提交** |
 | N3c-2 | 工具栏「角色视图」下拉 + URL `?view=` 写回（显式切换） | 有（未开始） |
-| N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有 |
+| N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有（admin 命中才有变化）**已提交** |
 
 #### 14.15.7 验收
 
@@ -1353,6 +1353,19 @@ ui_view_config:
 | 零回归 | 未声明 `variant_access` ⇒ `pickVariantName` 返回 null ⇒ 不多发请求；`config.viewName` 显式指定时完全绕过角色逻辑 |
 | 验证 | `variantAccess.spec.js` **11 passed**；`MetaListPage` 全目录回归 **9 文件 128 passed** |
 | 未做（转 N3c-2） | 工具栏「角色视图」下拉与 URL `?view=` 写回；当前显式切换仍由既有 `config.viewName` 通路承担 |
+
+#### 14.15.10 实施记录：N3d 试点（notification_delivery，2026-12-14，已提交）
+
+选它的原因：已有 `data_source` + `stats.metrics` + `actions` 的完整声明（N1a 刚落地），且「排障视角」对列的需求与默认视角差异明显，能真正验证变体价值。
+
+| 项 | 内容 |
+|---|---|
+| 声明 | `version: 2`；`variants.ops_triage`（`title` 改「通知投递（排障）」，追加 `status/attempts/next_retry_at/last_error`，`_remove` 掉 `target`）；`variant_access.ops_triage = {roles: [admin], priority: 10}` |
+| 生效范围 | 仅 `roles` 命中 `admin` 的用户；其余角色 `resolve_variant_by_role` 返回 None ⇒ 请求链路与页面与试点前逐字一致 |
+| 合并验证 | `apply_variant` 后 `target` 被移除、追加列顺序保持声明顺序、`title` 生效、**基础视图未被就地修改** |
+| 验证 | `test_ui_meta_unit_all.py` **39 passed**（新增试点用例）；`test_ui_meta_all.py` **46 passed**；`test_ui_view_config_schema.py` **12 passed**；`test_lint_ui_config.py` **12 passed** |
+| 已登记前提 | 角色名 `admin` 取自现有角色体系假设；若库中无该角色名，则**无人命中**，仍是零变化（不会误伤）——试点前需由业务确认角色名 |
+| 回滚 | 删除 `variants` / `variant_access` / `version: 2` 三处即回到试点前，无代码依赖 |
 
 #### 14.15.8 风险清单
 

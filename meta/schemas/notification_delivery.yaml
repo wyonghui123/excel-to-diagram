@@ -352,6 +352,27 @@ ui_view_config:
     color: '#f59e0b'
     sort_order: 58
     parent: system
+  # [N3d 2026-12-14] 视图变体试点：admin 默认看「排障视角」（窄列 + 重试相关前置），
+  #   其余角色完全不命中 ⇒ 与试点前逐字一致。变体只做 patch 合并（M0 语义）。
+  version: 2
+  variants:
+    ops_triage:
+      list:
+        title: 通知投递（排障）
+        columns:
+          - field: status
+            width: 100
+          - field: attempts
+            width: 90
+          - field: next_retry_at
+            width: 160
+          - field: last_error
+            width: 240
+            type: ellipsis
+          - field: target
+            _remove: true
+  variant_access:
+    ops_triage: {roles: [admin], priority: 10}
   list:
     detail_mode: drawer
     title: 通知投递

@@ -471,6 +471,36 @@ def test_variant_index_only_when_declared():
     }
 
 
+def test_notification_delivery_variant_pilot():
+    """[N3d] 试点对象：admin 命中 ops_triage，其余角色不命中；合并只影响变体视图。"""
+    from pathlib import Path
+    import yaml
+    from meta.core.yaml_loader import parse_ui_view_config
+    from meta.core.ui_config.variant_merge import apply_variant, resolve_variant_by_role
+
+    schema = Path(__file__).resolve().parents[2] / 'schemas' / 'notification_delivery.yaml'
+    raw = yaml.safe_load(schema.read_text(encoding='utf-8'))
+    cfg = parse_ui_view_config(raw['ui_view_config'])
+
+    assert cfg.version == 2
+    assert 'ops_triage' in cfg.variants
+    assert resolve_variant_by_role(cfg.variant_access, ['admin']) == 'ops_triage'
+    assert resolve_variant_by_role(cfg.variant_access, ['sales']) is None
+
+    base_fields = [col.key for col in cfg.list.columns]
+    assert 'target' in base_fields
+
+    merged, _warnings = apply_variant(cfg, cfg.variants['ops_triage'])
+    merged_fields = [col.key for col in merged.list.columns]
+    assert 'target' not in merged_fields
+    # 追加列保持声明顺序（合并语义：新键追加到末尾，已存在键原位更新）
+    assert merged_fields.index('status') < merged_fields.index('attempts') \
+        < merged_fields.index('next_retry_at')
+    assert merged.list.title == '通知投递（排障）'
+    # 基础视图未被就地修改
+    assert [col.key for col in cfg.list.columns] == base_fields
+
+
 @pytest.fixture(scope='module')
 def api_client():
     from meta.tests.conftest import get_shared_app
