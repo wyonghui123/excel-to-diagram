@@ -501,6 +501,8 @@ transitions:
 rules:
   - id: confirm_customer_consignment_consumption
     name: 确认客户寄售消耗单
+    ui_hints:
+      label: 确认客户寄售消耗单
     type: state_transition
     action_ref: customer_consignment_consumption:confirm
     state_field: status
@@ -518,6 +520,8 @@ rules:
         value: current_user
   - id: reverse_customer_consignment_consumption
     name: 冲销客户寄售消耗单
+    ui_hints:
+      label: 冲销客户寄售消耗单
     type: state_transition
     action_ref: customer_consignment_consumption:reverse
     state_field: status
@@ -553,6 +557,8 @@ indexes:
 relations:
   - id: customer_consignment_consumption_to_org
     name: 库存组织
+    ui_hints:
+      label: 库存组织
     type: reference
     target: org
     source_field: org_id
@@ -561,6 +567,8 @@ relations:
     description: 库存组织引用
   - id: customer_consignment_consumption_to_customer
     name: 客户
+    ui_hints:
+      label: 客户
     type: reference
     target: customer_account
     source_field: customer_account_id
@@ -569,6 +577,8 @@ relations:
     description: 客户（售达方）引用
   - id: customer_consignment_consumption_to_site
     name: 客户寄售地点
+    ui_hints:
+      label: 客户寄售地点
     type: reference
     target: customer_consignment_site
     source_field: site_id

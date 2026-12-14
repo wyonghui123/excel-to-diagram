@@ -280,12 +280,17 @@ def _state_objects():
     return pairs
 
 
+def _enum_items(field):
+    """enum_values 兼容两种合法写法：dict 列表（含 value/category）与纯字符串列表。"""
+    for item in getattr(field, 'enum_values', None) or []:
+        yield item if isinstance(item, dict) else {'value': item}
+
+
 def _declared_states(obj, state_field):
     """状态字段的取值：优先字段 enum_values，其次对象级 states。"""
     for field in getattr(obj, 'fields', None) or []:
         if field.id == state_field:
-            values = [str(item.get('value')) for item in
-                      (getattr(field, 'enum_values', None) or [])
+            values = [str(item['value']) for item in _enum_items(field)
                       if item.get('value') is not None]
             if values:
                 return values
@@ -299,7 +304,7 @@ def _initial_states(obj, state_field):
     for field in getattr(obj, 'fields', None) or []:
         if field.id != state_field:
             continue
-        for item in getattr(field, 'enum_values', None) or []:
+        for item in _enum_items(field):
             if item.get('is_initial') or item.get('category') == 'initial':
                 initial.add(str(item.get('value')))
     for state in getattr(obj, 'states', None) or []:

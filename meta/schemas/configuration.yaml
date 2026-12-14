@@ -512,6 +512,8 @@ transitions:
 rules:
   - id: solve_configuration
     name: 求解完成
+    ui_hints:
+      label: 求解完成
     type: state_transition
     state_field: status
     from_states: [draft, invalid]
@@ -520,6 +522,8 @@ rules:
 
   - id: invalidate_configuration
     name: 标记无效
+    ui_hints:
+      label: 标记无效
     type: state_transition
     state_field: status
     from_states: [draft]
@@ -528,6 +532,8 @@ rules:
 
   - id: reopen_configuration
     name: 退回草稿
+    ui_hints:
+      label: 退回草稿
     type: state_transition
     state_field: status
     from_states: [invalid]
@@ -536,6 +542,8 @@ rules:
 
   - id: freeze_configuration
     name: 冻结
+    ui_hints:
+      label: 冻结
     type: state_transition
     state_field: status
     from_states: [solved]
@@ -544,6 +552,8 @@ rules:
 
   - id: supersede_configuration
     name: 替代
+    ui_hints:
+      label: 替代
     type: state_transition
     state_field: status
     from_states: [solved, frozen]

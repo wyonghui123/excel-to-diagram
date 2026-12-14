@@ -494,6 +494,8 @@ transitions:
 
 rules:
   - id: task_pending_to_ready
+    ui_hints:
+      label: 调度就绪
     name: 调度就绪
     type: state_transition
     state_field: status
@@ -504,6 +506,8 @@ rules:
     guards: [deps_satisfied]
 
   - id: task_pending_to_cancelled
+    ui_hints:
+      label: 取消（待调度）
     name: 取消（待调度）
     type: state_transition
     state_field: status
@@ -513,6 +517,8 @@ rules:
     description: 创建者/引擎取消
 
   - id: task_ready_to_claimed
+    ui_hints:
+      label: 认领
     name: 认领
     type: state_transition
     state_field: status
@@ -523,6 +529,8 @@ rules:
     guards: [claimable]
 
   - id: task_ready_to_skipped
+    ui_hints:
+      label: 条件边跳过
     name: 条件边跳过
     type: state_transition
     state_field: status
@@ -533,6 +541,8 @@ rules:
     guards: [edge_condition_failed]
 
   - id: task_ready_to_cancelled
+    ui_hints:
+      label: 取消（就绪）
     name: 取消（就绪）
     type: state_transition
     state_field: status
@@ -542,6 +552,8 @@ rules:
     description: 创建者/管理员取消
 
   - id: task_claimed_to_in_progress
+    ui_hints:
+      label: 开始执行
     name: 开始执行
     type: state_transition
     state_field: status
@@ -551,6 +563,8 @@ rules:
     description: executor 接手；注入 trace span
 
   - id: task_claimed_to_ready
+    ui_hints:
+      label: 认领回收
     name: 认领回收
     type: state_transition
     state_field: status
@@ -561,6 +575,8 @@ rules:
     guards: [claim_timed_out]
 
   - id: task_claimed_to_cancelled
+    ui_hints:
+      label: 取消（已认领）
     name: 取消（已认领）
     type: state_transition
     state_field: status
@@ -570,6 +586,8 @@ rules:
     description: 创建者/管理员取消
 
   - id: task_in_progress_to_waiting_approval
+    ui_hints:
+      label: 进入审批
     name: 进入审批
     type: state_transition
     state_field: status
@@ -580,6 +598,8 @@ rules:
     guards: [reviewer_configured]
 
   - id: task_waiting_approval_to_in_progress
+    ui_hints:
+      label: 驳回返修
     name: 驳回返修
     type: state_transition
     state_field: status
@@ -590,6 +610,8 @@ rules:
     guards: [review_permission]
 
   - id: task_waiting_approval_to_done
+    ui_hints:
+      label: 审核通过
     name: 审核通过
     type: state_transition
     state_field: status
@@ -600,6 +622,8 @@ rules:
     guards: [approve_authorized]
 
   - id: task_waiting_approval_to_failed
+    ui_hints:
+      label: 审核拒绝
     name: 审核拒绝
     type: state_transition
     state_field: status
@@ -610,6 +634,8 @@ rules:
     guards: [review_permission]
 
   - id: task_waiting_approval_to_cancelled
+    ui_hints:
+      label: 取消（待审批）
     name: 取消（待审批）
     type: state_transition
     state_field: status
@@ -619,6 +645,8 @@ rules:
     description: 创建者/管理员取消
 
   - id: task_in_progress_to_blocked
+    ui_hints:
+      label: 阻塞
     name: 阻塞
     type: state_transition
     state_field: status
@@ -628,6 +656,8 @@ rules:
     description: executor（外部等待/依赖失败）
 
   - id: task_blocked_to_in_progress
+    ui_hints:
+      label: 阻塞解除
     name: 阻塞解除
     type: state_transition
     state_field: status
@@ -637,6 +667,8 @@ rules:
     description: 引擎（阻塞解除）
 
   - id: task_in_progress_to_done
+    ui_hints:
+      label: 执行完成
     name: 执行完成
     type: state_transition
     state_field: status
@@ -647,6 +679,8 @@ rules:
     guards: [acceptance_passed]
 
   - id: task_in_progress_to_failed
+    ui_hints:
+      label: 执行失败
     name: 执行失败
     type: state_transition
     state_field: status
@@ -656,6 +690,8 @@ rules:
     description: executor 异常 / timeout / cancel；按 retry_policy 判定后续
 
   - id: task_in_progress_to_cancelled
+    ui_hints:
+      label: 取消（执行中）
     name: 取消（执行中）
     type: state_transition
     state_field: status
@@ -665,6 +701,8 @@ rules:
     description: 创建者/引擎（若可中断）
 
   - id: task_failed_to_ready
+    ui_hints:
+      label: 重试就绪
     name: 重试就绪
     type: state_transition
     state_field: status
@@ -675,6 +713,8 @@ rules:
     guards: [retry_available]
 
   - id: task_failed_to_dead
+    ui_hints:
+      label: 转死信
     name: 转死信
     type: state_transition
     state_field: status
@@ -685,6 +725,8 @@ rules:
     guards: [retry_exhausted]
 
   - id: task_failed_to_cancelled
+    ui_hints:
+      label: 取消（已失败）
     name: 取消（已失败）
     type: state_transition
     state_field: status
@@ -694,6 +736,8 @@ rules:
     description: 创建者/管理员取消
 
   - id: task_dead_to_ready
+    ui_hints:
+      label: 死信重放
     name: 死信重放
     type: state_transition
     state_field: status

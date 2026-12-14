@@ -620,6 +620,8 @@ rules:
     to_state: DISPATCHED
     triggers: [before_update]
     action_ref: "automation_task:dispatch"
+    ui_hints:
+      label: 下发
 
   - id: accept_automation_task
     name: 设备受理
@@ -629,6 +631,8 @@ rules:
     to_state: ACCEPTED
     triggers: [before_update]
     action_ref: "automation_task:accept"
+    ui_hints:
+      label: 受理
 
   - id: start_automation_task
     name: 开始执行
@@ -638,6 +642,8 @@ rules:
     to_state: IN_PROGRESS
     triggers: [before_update]
     action_ref: "automation_task:start"
+    ui_hints:
+      label: 开始
 
   - id: complete_automation_task
     name: 执行完成
@@ -647,6 +653,8 @@ rules:
     to_state: COMPLETED
     triggers: [before_update]
     action_ref: "automation_task:complete"
+    ui_hints:
+      label: 完成
 
   - id: fail_automation_task
     name: 执行失败
@@ -656,6 +664,8 @@ rules:
     to_state: FAILED
     triggers: [before_update]
     action_ref: "automation_task:fail"
+    ui_hints:
+      label: 失败
 
   - id: cancel_automation_task
     name: 取消任务
@@ -665,6 +675,8 @@ rules:
     to_state: CANCELLED
     triggers: [before_update]
     action_ref: "automation_task:cancel"
+    ui_hints:
+      label: 取消
 
   - id: retry_automation_task
     name: 重试任务
@@ -674,3 +686,5 @@ rules:
     to_state: DISPATCHED
     triggers: [before_update]
     action_ref: "automation_task:retry"
+    ui_hints:
+      label: 重试

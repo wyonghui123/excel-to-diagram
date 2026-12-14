@@ -362,6 +362,8 @@ ui_view_config:
 
 rules:
   - id: confirm_transport_appointment
+    ui_hints:
+      label: 确认预约
     name: 确认预约
     type: state_transition
     state_field: status
@@ -371,6 +373,8 @@ rules:
     action_ref: "transport_appointment:confirm"
 
   - id: check_in_transport_appointment
+    ui_hints:
+      label: 签到
     name: 签到
     type: state_transition
     state_field: status
@@ -380,6 +384,8 @@ rules:
     action_ref: "transport_appointment:check_in"
 
   - id: complete_transport_appointment
+    ui_hints:
+      label: 完成预约
     name: 完成预约
     type: state_transition
     state_field: status
@@ -389,6 +395,8 @@ rules:
     action_ref: "transport_appointment:complete"
 
   - id: cancel_transport_appointment
+    ui_hints:
+      label: 取消预约
     name: 取消预约
     type: state_transition
     state_field: status

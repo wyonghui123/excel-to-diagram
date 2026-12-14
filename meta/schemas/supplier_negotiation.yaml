@@ -328,6 +328,7 @@ rules:
     to_state: awarded
     triggers: [before_update]
     ui_hints:
+      label: 授标
       hidden: true
 
 indexes:

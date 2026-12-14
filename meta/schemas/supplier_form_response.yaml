@@ -221,6 +221,9 @@ transitions:
 
 rules:
   - id: sr_transition_submit
+    name: 草稿 → 已提交
+    ui_hints:
+      label: 草稿 → 已提交
     type: state_transition
     state_field: status
     from_states: [draft]
@@ -228,6 +231,9 @@ rules:
     action_ref: submit_response
     description: 草稿提交
   - id: sr_transition_return
+    name: 已提交 → 已退回
+    ui_hints:
+      label: 已提交 → 已退回
     type: state_transition
     state_field: status
     from_states: [submitted]
@@ -235,6 +241,9 @@ rules:
     action_ref: return_response
     description: 提交后退回补正
   - id: sr_transition_resubmit
+    name: 已退回 → 已提交
+    ui_hints:
+      label: 已退回 → 已提交
     type: state_transition
     state_field: status
     from_states: [returned]
@@ -242,6 +251,9 @@ rules:
     action_ref: resubmit_response
     description: 退回后重新提交
   - id: sr_transition_accept
+    name: 已提交 → 已受理
+    ui_hints:
+      label: 已提交 → 已受理
     type: state_transition
     state_field: status
     from_states: [submitted]
@@ -249,6 +261,9 @@ rules:
     action_ref: accept_response
     description: 受理应答
   - id: sr_transition_reject
+    name: 已提交 → 已拒绝
+    ui_hints:
+      label: 已提交 → 已拒绝
     type: state_transition
     state_field: status
     from_states: [submitted]
@@ -265,6 +280,8 @@ indexes:
 relations:
   - id: supplier_form_response_to_process
     name: 所属流程
+    ui_hints:
+      label: 所属流程
     type: reference
     target: supplier_lifecycle_process
     source_field: process_id
@@ -273,6 +290,8 @@ relations:
     description: 所属供应商生命周期流程
   - id: supplier_form_response_to_version
     name: 模板版本
+    ui_hints:
+      label: 模板版本
     type: reference
     target: supplier_form_template_version
     source_field: template_version_id

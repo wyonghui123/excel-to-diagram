@@ -355,6 +355,8 @@ relations: []
 rules:
   - id: submit_process_instance
     name: 提交流程
+    ui_hints:
+      label: 提交流程
     type: state_transition
     state_field: state
     from_states: [draft]
@@ -364,6 +366,8 @@ rules:
 
   - id: request_approval_process_instance
     name: 提交审批
+    ui_hints:
+      label: 提交审批
     type: state_transition
     state_field: state
     from_states: [in_progress]
@@ -373,6 +377,8 @@ rules:
 
   - id: approve_process_instance
     name: 审批通过
+    ui_hints:
+      label: 审批通过
     type: state_transition
     state_field: state
     from_states: [pending_approval]
@@ -382,6 +388,8 @@ rules:
 
   - id: reject_process_instance
     name: 审批驳回
+    ui_hints:
+      label: 审批驳回
     type: state_transition
     state_field: state
     from_states: [pending_approval]
@@ -391,6 +399,8 @@ rules:
 
   - id: schedule_process_instance
     name: 进入待生效
+    ui_hints:
+      label: 进入待生效
     type: state_transition
     state_field: state
     from_states: [approved]
@@ -400,6 +410,8 @@ rules:
 
   - id: withdraw_process_instance
     name: 撤回流程
+    ui_hints:
+      label: 撤回流程
     type: state_transition
     state_field: state
     from_states: [approved]
@@ -409,6 +421,8 @@ rules:
 
   - id: start_process_instance
     name: 开始执行
+    ui_hints:
+      label: 开始执行
     type: state_transition
     state_field: state
     from_states: [approved_waiting]
@@ -418,6 +432,8 @@ rules:
 
   - id: fail_process_instance
     name: 执行失败
+    ui_hints:
+      label: 执行失败
     type: state_transition
     state_field: state
     from_states: [approved_waiting]
@@ -427,6 +443,8 @@ rules:
 
   - id: complete_process_instance
     name: 执行完成
+    ui_hints:
+      label: 执行完成
     type: state_transition
     state_field: state
     from_states: [processing]
@@ -436,6 +454,8 @@ rules:
 
   - id: correct_process_instance
     name: 更正流程
+    ui_hints:
+      label: 更正流程
     type: state_transition
     state_field: state
     from_states: [processing]
@@ -445,6 +465,8 @@ rules:
 
   - id: reverse_process_instance
     name: 冲销流程
+    ui_hints:
+      label: 冲销流程
     type: state_transition
     state_field: state
     from_states: [processing]
@@ -454,6 +476,8 @@ rules:
 
   - id: reactivate_process_instance
     name: 恢复流程
+    ui_hints:
+      label: 恢复流程
     type: state_transition
     state_field: state
     from_states: [failed]
@@ -463,6 +487,8 @@ rules:
 
   - id: resume_process_instance
     name: 恢复后继续执行
+    ui_hints:
+      label: 恢复后继续执行
     type: state_transition
     state_field: state
     from_states: [reactivated]
