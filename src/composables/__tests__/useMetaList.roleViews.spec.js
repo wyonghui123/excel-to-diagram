@@ -51,9 +51,10 @@ function viewConfig() {
 }
 
 /** ui-meta 返回数据对象本身（非 {success,data} 包裹） */
-function uiMeta(variantAccess) {
+function uiMeta(variantAccess, effectiveView) {
   const meta = { schema_version: 1, label: '演示对象' }
   if (variantAccess) meta.variant_access = variantAccess
+  if (effectiveView) meta.effective_view = effectiveView
   return {
     object_type: 'demo_object',
     schema_version: 1,
@@ -68,13 +69,13 @@ function uiMeta(variantAccess) {
   }
 }
 
-async function initWithUiMeta(variantAccess) {
-  metaService.getUiMeta.mockResolvedValue(uiMeta(variantAccess))
+async function initWithUiMeta(variantAccess, effectiveView, options = {}) {
+  metaService.getUiMeta.mockResolvedValue(uiMeta(variantAccess, effectiveView))
   metaService.getViewConfig.mockResolvedValue(viewConfig())
   boService.query.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
   boService.evaluateActions.mockResolvedValue({ success: true, data: {} })
 
-  const meta = useMetaList('demo_object', {})
+  const meta = useMetaList('demo_object', options)
   await meta.init()
   await flushPromises()
   await flushPromises()
@@ -148,5 +149,34 @@ describe('useMetaList 角色视图索引（N3c-2）', () => {
     expect(changed).toBe(true)
     expect(meta.viewName.value).toBe(null)
     expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object', { view: null })
+  })
+})
+
+describe('useMetaList 深链视图（N3c-3）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it('显式 viewName 首屏直接带 ?view=，不再走角色默认', async () => {
+    const meta = await initWithUiMeta(ACCESS, 'ops_triage', { viewName: 'ops_triage' })
+
+    expect(metaService.getUiMeta).toHaveBeenCalledTimes(1)
+    expect(metaService.getUiMeta).toHaveBeenCalledWith('demo_object', { view: 'ops_triage' })
+    expect(meta.viewName.value).toBe('ops_triage')
+  })
+
+  it('失效深链：后端回落 default 时 viewName 校正为空（状态与数据一致）', async () => {
+    const meta = await initWithUiMeta(ACCESS, 'default', { viewName: 'not_exist' })
+
+    expect(meta.viewName.value).toBe(null)
+  })
+
+  it('无 viewName 时即使 effective_view=default 也不改动（零回归）', async () => {
+    const meta = await initWithUiMeta(ACCESS, 'default')
+
+    expect(meta.viewName.value).toBe(null)
+    expect(metaService.getUiMeta).toHaveBeenCalledTimes(1)
   })
 })

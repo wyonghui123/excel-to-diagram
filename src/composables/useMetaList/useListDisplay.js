@@ -137,6 +137,14 @@ export function createListDisplay(ctx) {
         }
       }
       if (uiMeta && typeof uiMeta === 'object') {
+        // [N3c-3 2026-12-14] 失效深链自愈：显式请求的视图未被后端采用（回落 default）时，
+        //   把 viewName 校正为实际生效值，避免「状态说视图 A、数据是基础视图」。
+        //   未显式请求（viewName 为空）或响应缺少 meta.effective_view 时不处理，行为不变。
+        const requestedView = viewName.value
+        const effectiveView = uiMeta.meta?.effective_view
+        if (requestedView && typeof effectiveView === 'string' && effectiveView && effectiveView !== requestedView) {
+          viewName.value = effectiveView === 'default' ? null : effectiveView
+        }
         metaConfig.value = {
           ...uiMeta,
           list: {

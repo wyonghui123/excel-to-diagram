@@ -1334,6 +1334,7 @@ ui_view_config:
 | N3b | `meta` 块下发 `variant_access` 索引 + 单测 | 无（前端未消费）**已提交** |
 | N3c | 前端 `variantAccess` 解析 + `useListDisplay` 首屏角色变体（`?view=` 二次取） + 单测 | 仅声明了 `variant_access` 的对象有变化 **已提交** |
 | N3c-2 | 工具栏「角色视图」下拉 + URL `?view=` 写回（显式切换） | 有（仅声明 `variant_access` 的对象多一个入口）**已提交** |
+| N3c-3 | 深链读取（`?view=` 首屏生效）+ 失效回落时清理 URL + 验收修订 | 有（仅 page 模式且 URL 带 view）**已提交** |
 | N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有（admin 命中才有变化）**已提交** |
 
 #### 14.15.7 验收
@@ -1341,7 +1342,7 @@ ui_view_config:
 - 同 BO 两个角色看到不同列，且缓存不串（断言两个 `rolesHash` 产生两个 key）。→ **已按「缓存按 view 名分键」替代**，见 14.15.2 缓存行。
 - 未声明变体：`/ui-meta` 响应对旧快照逐字一致。
 - `?view=不存在`：回落 default + 一条 warn，页面正常渲染。
-- 切换变体后列/筛选/排序/页大小与声明一致；刷新页面回到角色默认。
+- 切换变体后列/筛选/排序/页大小与声明一致；带 `?view=` 时刷新停留在该视图，未带时按角色默认；`?view=` 不存在时回落 default 且地址栏被清理（见 14.15.12）。
 
 #### 14.15.9 实施记录：N3c 首屏角色变体（2026-12-14，已提交）
 
@@ -1380,8 +1381,33 @@ ui_view_config:
 | URL 写回 | 非阻塞（不 await），失败/无 router（单测、嵌入式）静默跳过，不影响已切换的视图与数据；仅携带 `view`，其余查询参数原样保留 |
 | 验证 | 新增 `useMetaList.roleViews.spec.js` **6 passed**（索引派生 / `?view=` 重载 / 同名不重载 / 未命中不多发请求）；新增 `MetaListPage/__tests__/roleViews.spec.js` **8 passed**（入口门控 / 命令归一化 / 切换顺序 / URL 写回与清理 / 同名不重载）；`MetaListPage` 全目录 + `variantAccess.spec.js` **10 文件 136 passed**（原基线 128） |
 | 契约守卫更新 | `useMetaList.return_keys.spec.js` 快照新增 `roleViews` / `setViewName` / `viewName` 三键（公开 API 的显式变更） |
-| 未做 | URL **深链读取**（首屏从 `?view=` 反向初始化）留作后续；本轮只写回，不改变首屏「角色默认变体」优先级 |
+| 未做 | ~~URL 深链读取~~ 已由 §14.15.12（N3c-3）补齐；「角色默认命中」不在下拉中高亮（`viewName` 仍为空）留后续 |
 | 已知无关失败 | `fetcher.spec.js` / `useMetaList.consumer|scenarios|removeNewRow.spec.js` 等源文本守卫仍失败（`executeDelete` 已迁至 `useMetaListPage.js`、AssociationSection 改版，均为存量问题，与本次无关） |
+
+#### 14.15.12 实施记录：N3c-3 深链读取与失效自愈（2026-12-14，已提交）
+
+| 项 | 内容 |
+|---|---|
+| 读取 | `useMetaListPage` 在调用 `useMetaList` 之前取一次 `route.query.view` 快照（仅 `displayMode === 'page'`；数组取首项；空串归一为 null）；`props.viewName` 非空时 prop 优先 |
+| 优先级 | `?view=`（或 prop）> 角色默认变体 > 基础视图；未带 view 的请求链路与 N3c 逐字一致 |
+| 生效判定 | 复用后端既有字段：ui-meta 的 `meta.effective_view`（非法 view 回落 `default` 并带 `UNKNOWN_VIEW` warning），前端不另造校验 |
+| 状态自愈 | `useListDisplay._loadMetaConfig`：显式请求的 view 与 `effective_view` 不一致时，把 `viewName` 校正为实际生效值（`default` ⇒ null），避免「状态说 A、数据是 B」 |
+| URL 自愈 | `useMetaListPage` watch `metaConfig.meta.effective_view`：来自 URL 的 view 未被采用时删除地址栏 `view`，其余 query 原样保留；prop 传入的视图不动地址栏 |
+| 零回归 | 未带 `?view=` ⇒ 不读 URL、不清理 URL，请求次数与 N3c 一致；embedded / dialog 完全不受地址栏影响 |
+| 验证 | `useMetaList.roleViews.spec.js` 9 passed（含 3 个深链用例）；`MetaListPage/__tests__/roleViews.spec.js` 13 passed（含 5 个深链/自愈用例）；`MetaListPage` 全目录 + 两守卫 **11 文件 147 passed** |
+| 未做 | 「角色默认命中」时下拉不高亮（`viewName` 仍为空，展示正确但入口无选中态）；用户级「上次视图」偏好记忆（见 14.15.13 优先级判断） |
+
+#### 14.15.13 长期方案评估：变体稳定 ID（2026-12-14，结论：暂不必要）
+
+| 项 | 内容 |
+|---|---|
+| 现状 | URL、`variant_access` 索引、`?view=` 全部以**变体名**（YAML `variants` 的 key）作标识；对照 SAP Fiori 明确要求 URL 传变体 **ID** 而非名称 |
+| 差异根因 | SAP 的变体由终端用户在运行时创建、可重命名（用户级 variant，故需不可变 ID）；本项目的变体是**元数据声明**，随 YAML 发布、重命名走配置变更流程，不存在用户侧随意改名 |
+| 风险敞口 | ① 变体重命名 ⇒ 历史书签/分享链接断链（静默回到基础视图）；② 名称含空格/中文需 URL 编码；③ 本地「上次视图」偏好需按名清理 |
+| 零成本缓解 | ① 命名规范：ASCII snake_case、语义稳定；② 重命名时在 `variant_access` 保留旧名别名指向同一 patch，过渡一个版本；③ N3c-3 的失效自愈已把断链降级为「回落 + 地址栏清理」 |
+| 引入 ID 的触发条件（任一满足再做） | ① 支持终端用户创建/重命名共享变体；② 变体需要「显示名 / 标识」分离（本地化）；③ 需要变体版本化或审计；④ 单对象变体数 > 10 且名称不稳定 |
+| 若要做的最小代价 | `variant_access` 增 `id` + `yaml_loader` 解析（缺省用名称兼容）+ `?view=` 同时接受 id 与名 + 前端索引下发 id + 试点对象补 id；属跨层契约变更，需独立分期 |
+| 优先级判断 | 低于「用户级上次视图偏好」：后者直接影响终端用户每次进列表的体验，ID 化只降低低频的改名断链成本。建议先做偏好记忆，ID 化暂缓并保留本评估作为触发依据 |
 
 #### 14.15.8 风险清单
 

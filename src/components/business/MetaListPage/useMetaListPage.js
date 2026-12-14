@@ -1,5 +1,5 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useMetaList } from '@/composables/useMetaList'
 import { useListPreferences, applyColumnOrder, filterHiddenColumns, resolvePageSize } from '@/composables/useListPreferences'
 import { useAssociationNavigation } from '@/composables/useAssociationNavigation'
@@ -20,6 +20,7 @@ import { useListViewPresets, useViewPresetActions } from './useListViewPresets'
 export function useMetaListPage (props, emit, { useListActionStore }) {
 
 const router = useRouter()
+const route = useRoute()
 const message = useCrudMessage()
 const { objectTypeRouteMap, loadMenuPermissions: loadPermissions } = useMenuPermissions()
 const tableRef = ref(null)
@@ -27,6 +28,24 @@ const coordinator = inject('refreshCoordinator', null)
 // [FIX 2026-06-11] 点击循环状态: 0=无排序, 1=升序, 2=降序
 // 单独维护避免依赖 Element Plus 内部状态 (自定义 sortable 时不可靠)
 const sortClickCycle = ref(new Map())
+
+/**
+ * [N3c-3 2026-12-14] 深链读取：URL `?view=` 作为首屏视图名。
+ * - 仅整页列表（page 模式）读取，embedded / dialog 复用不受地址栏影响；
+ * - `props.viewName` 显式传入时 prop 优先，URL 不参与；
+ * - 只取一次快照、不做 watch：运行期切换由 applyRoleView 写回，避免反向触发重载。
+ */
+function _readRouteViewName() {
+  try {
+    const raw = route?.query?.view
+    const name = Array.isArray(raw) ? raw[0] : raw
+    return typeof name === 'string' && name.trim() ? name.trim() : null
+  } catch (e) {
+    return null
+  }
+}
+const routeViewName = props.displayMode === 'page' ? _readRouteViewName() : null
+const initialViewName = props.viewName || routeViewName
 
 
 const metaList = useMetaList(computed(() => props.objectType), {
@@ -45,7 +64,7 @@ const metaList = useMetaList(computed(() => props.objectType), {
   extraRowActions: props.extraRowActions,
   toolbarActionsOverride: props.toolbarActionsOverride,
   batchActionsOverride: props.batchActionsOverride,
-  viewName: props.viewName || null,
+  viewName: initialViewName,
   fetcher: props.options.fetcher,
   inlineEdit: props.options.inlineEdit,
   initialFilters: props.initialFilters
@@ -131,6 +150,25 @@ const {
   roleViews,
   setViewName
 } = metaList
+
+/* [N3c-3 2026-12-14] 失效深链自愈：URL 带的视图未被后端采用（`meta.effective_view` 回落 default）
+ * 时从地址栏移除 `view`，避免「链接看着是排障视图、实际展示基础视图」。
+ * 只处理来自 URL 的视图名；`props.viewName` 显式传入时不动地址栏。 */
+watch(
+  () => metaConfig.value?.meta?.effective_view,
+  (effective) => {
+    if (!routeViewName) return
+    if (typeof effective !== 'string' || !effective || effective === routeViewName) return
+    const query = { ...(router?.currentRoute?.value?.query || {}) }
+    if (query.view !== routeViewName) return
+    delete query.view
+    try {
+      router?.replace?.({ query })
+    } catch (e) {
+      // URL 清理失败不影响已加载的数据
+    }
+  }
+)
 
 /* ==========================================================================
    [M3 2026-11-16] 列表个性化（spec §4.10）

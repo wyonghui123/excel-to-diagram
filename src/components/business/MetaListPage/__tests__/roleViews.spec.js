@@ -13,7 +13,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, ref, nextTick } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { ElDropdown } from 'element-plus'
 import { setupPinia } from '@/test/setup'
@@ -22,11 +22,16 @@ const holder = vi.hoisted(() => ({
   viewName: null,
   roleViews: null,
   setViewName: null,
-  loadList: null
+  loadList: null,
+  metaConfig: null,
+  useMetaListCalls: null
 }))
 
 vi.mock('@/composables/useMetaList', () => ({
-  useMetaList: () => createMetaListMock(holder)
+  useMetaList: (objectType, options) => {
+    if (holder.useMetaListCalls) holder.useMetaListCalls.push({ objectType, options })
+    return createMetaListMock(holder)
+  }
 }))
 
 import { useMetaListPage } from '../useMetaListPage'
@@ -52,7 +57,8 @@ function createMetaListMock(box) {
     viewName: box.viewName,
     roleViews: box.roleViews,
     setViewName: box.setViewName,
-    loadList: box.loadList
+    loadList: box.loadList,
+    metaConfig: box.metaConfig
   }
 
   return new Proxy(defaults, {
@@ -85,7 +91,7 @@ function createTestRouter() {
 }
 
 /** 只挂载 useMetaListPage，不渲染整页 */
-function mountHarness(router) {
+function mountHarness(router, propsOverride = {}) {
   const pinia = setupPinia()
   let state = null
   const Harness = defineComponent({
@@ -106,7 +112,10 @@ function mountHarness(router) {
     },
     template: '<div class="harness">{{ roleViews.length }}</div>'
   })
-  const wrapper = mount(Harness, { global: { plugins: [pinia, router] } })
+  const wrapper = mount(Harness, {
+    props: propsOverride,
+    global: { plugins: [pinia, router] }
+  })
   return { wrapper, state }
 }
 
@@ -167,6 +176,8 @@ describe('applyRoleView 接线（N3c-2）', () => {
       return true
     })
     holder.loadList = vi.fn(async () => {})
+    holder.metaConfig = ref(null)
+    holder.useMetaListCalls = []
   })
 
   it('角色视图索引透出到页面状态', async () => {
@@ -220,6 +231,71 @@ describe('applyRoleView 接线（N3c-2）', () => {
     expect(changed).toBe(false)
     expect(holder.setViewName).not.toHaveBeenCalled()
     expect(holder.loadList).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.query.view).toBe('ops_triage')
+  })
+})
+
+describe('深链视图读取与失效自愈（N3c-3）', () => {
+  let router
+
+  beforeEach(() => {
+    router = createTestRouter()
+    holder.viewName = ref(null)
+    holder.roleViews = ref([{ name: 'ops_triage', roles: ['admin'], priority: 10 }])
+    holder.setViewName = vi.fn(async (name) => {
+      holder.viewName.value = name || null
+      return true
+    })
+    holder.loadList = vi.fn(async () => {})
+    holder.metaConfig = ref(null)
+    holder.useMetaListCalls = []
+  })
+
+  it('URL ?view= 作为首屏视图名传给 useMetaList', async () => {
+    await router.push({ path: '/notification-delivery', query: { view: 'ops_triage' } })
+
+    mountHarness(router)
+
+    expect(holder.useMetaListCalls).toHaveLength(1)
+    expect(holder.useMetaListCalls[0].options.viewName).toBe('ops_triage')
+  })
+
+  it('props.viewName 显式传入时优先于 URL', async () => {
+    await router.push({ path: '/notification-delivery', query: { view: 'ops_triage' } })
+
+    mountHarness(router, { viewName: 'prop_view' })
+
+    expect(holder.useMetaListCalls[0].options.viewName).toBe('prop_view')
+  })
+
+  it('embedded / dialog 不读取 URL 的 view', async () => {
+    await router.push({ path: '/notification-delivery', query: { view: 'ops_triage' } })
+
+    mountHarness(router, { displayMode: 'embedded' })
+
+    expect(holder.useMetaListCalls[0].options.viewName).toBe(null)
+  })
+
+  it('失效深链：effective_view 回落 default 时清理地址栏 view，其余参数保留', async () => {
+    await router.push({ path: '/notification-delivery', query: { view: 'not_exist', keep: '1' } })
+    mountHarness(router)
+
+    holder.metaConfig.value = { meta: { effective_view: 'default' } }
+    await nextTick()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.view).toBeUndefined()
+    expect(router.currentRoute.value.query.keep).toBe('1')
+  })
+
+  it('有效深链：effective_view 与 URL 一致时保留 view', async () => {
+    await router.push({ path: '/notification-delivery', query: { view: 'ops_triage' } })
+    mountHarness(router)
+
+    holder.metaConfig.value = { meta: { effective_view: 'ops_triage' } }
+    await nextTick()
+    await flushPromises()
+
     expect(router.currentRoute.value.query.view).toBe('ops_triage')
   })
 })
