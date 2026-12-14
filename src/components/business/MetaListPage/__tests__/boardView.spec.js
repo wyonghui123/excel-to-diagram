@@ -68,6 +68,9 @@ describe('MetaBoardView', () => {
     expect(collapsed.text()).toContain('展开')
   })
 
+  // [TESTFIX 2026-12-14] 拖拽两条用例要真实挂载 + 走完一次 async 动作，单跑约 0.6s；
+  // 全量并行跑时（49 文件 / 795 用例）会被 CPU 争用拖到 5s 默认上限之外而假失败。
+  // 只放宽这两条，其余用例保持默认上限以保留“真挂起”的发现能力。
   it('拖拽成功：调用既有动作 id 并局部更新分组字段（A-4）', async () => {
     const wrapper = _mount()
     const card = wrapper.find('[data-row-id="1"]')
@@ -80,7 +83,7 @@ describe('MetaBoardView', () => {
       { to_stage: 'SCREENING', application_ids: [1] })
     expect(wrapper.props('rows')[0].stage).toBe('SCREENING')
     expect(wrapper.emitted('move')[0][0]).toMatchObject({ to: 'SCREENING', success: true })
-  })
+  }, 20000)
 
   it('动作失败：卡片回滚原位并抛失败事件（A-4）', async () => {
     executeAction.mockResolvedValue({ success: false, message: '阶段冲突' })
@@ -92,7 +95,7 @@ describe('MetaBoardView', () => {
 
     expect(wrapper.props('rows')[0].stage).toBe('APPLIED')
     expect(wrapper.emitted('move')[0][0]).toMatchObject({ from: 'APPLIED', success: false })
-  })
+  }, 20000)
 
   it('无障碍等价入口：卡片提供「移动到…」菜单（A-5）', () => {
     const wrapper = _mount()

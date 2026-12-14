@@ -48,6 +48,14 @@ vi.mock('@/composables/useValueHelp', () => ({
   useValueHelp: vi.fn(() => makeValueHelpMock()),
 }))
 
+// [TESTFIX 2026-12-14] injectVersionContext 是模块级单例，首次调用即 init() 并
+// fire-and-forget 地 fetchProducts()；该函数内部 useAuthStore() 在无 Pinia 的
+// 测试环境抛错，形成 unhandled rejection（全量跑时污染输出）。
+// 本 spec 只关心 tree 模式的版本兜底值，直接给最小形状即可。
+vi.mock('@/composables/useVersionContext', () => ({
+  injectVersionContext: () => ({ selectedVersionId: ref(null) }),
+}))
+
 import { useValueHelp } from '@/composables/useValueHelp'
 
 const createWrapper = (props = {}, opts = {}) => {
