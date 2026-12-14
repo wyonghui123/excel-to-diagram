@@ -109,6 +109,12 @@
 | `csat_submitted_at` | datetime | 满意度提交时间 |
 
 > 不新增 `sla_breached` 布尔列：首响/解决是否超时一律由时间戳比较运行时得出，避免双源。
+>
+> **T1 落码口径（2026-12-14）**：`confidential` / `kb_article.ai_generated` /
+> `kb_article_feedback.helpful` 在 YAML 用 `integer` 0/1 承载（平台 schema lint
+> LINT-6：新增 `boolean` 字段必须 `is_` 前缀；与 B2 `recontact_allowed` 同口径），
+> 物理列仍是 `INTEGER`，语义与字段名不变；枚举字段统一补
+> `value_help.source {type: enum, enum_type_id}` 以过 LINT-2（值集仍内联声明）。
 
 ### 2.3 `case_message`（新增）
 
@@ -487,3 +493,4 @@ UI 约束：
 | v1.0 | 2026-12-14 | 首版：复用 `case`/`case_type`，新增 `case_message` / `kb_article`；确认 SLA/队列/机密/消息/知识/CSAT 口径（D-B6-01…15） |
 | v1.1 | 2026-12-14 | 引入「AI 就绪」约束（D-B6-16…20）：`sensitivity` 检索前置过滤、`content_hash`/`reviewed_by`/`ai_generated`、`kb_article_feedback` 事件化、A-17 验收；依据 [KB + 智能体 AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md) |
 | v1.2 | 2026-12-14 | 单一事实/元数据驱动修订（D-B6-21…26）：权限归真实对象（`case:*`）、渠道/请求人/分类唯一事实、`case_type.config` 无第二套默认、单一写入口、声明位置矩阵、`case_link.relation='knowledge_article'`、`case_type.domain` 增 `hr`、A-18 元数据契约 |
+| v1.3 | 2026-12-14 | T1 落码：BO YAML（`case` 字段/权限/6 动作/UI、`case_message`、`kb_article`、`kb_article_feedback`）+ 迁移 `v569`（3 表/7 列/4 条索引/4 个 HR `case_type`/3 个原因枚举/2 参数/KB 序列/13 权限镜像）+ 快照与能力矩阵重生成；布尔以 0/1 integer 承载、枚举补 `value_help`（平台 lint 口径） |

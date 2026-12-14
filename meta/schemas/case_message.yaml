@@ -1,0 +1,223 @@
+# ============================================
+# Case 消息（case_messages）
+# 依据: docs/specs/spec-hcm-hr-helpdesk-b6-2026-12-14.md §2.3
+#
+# 定位: HR 工单会话层。员工可见回复（PUBLIC）与内部备注（INTERNAL）分域存储，
+#       员工侧任何接口/导出/通知都不得序列化 INTERNAL（服务层 + API 层双重过滤）。
+#
+# 单一事实:
+#   · 首响时间 → cases.first_responded_at（由首条 AGENT+PUBLIC 消息触发，只写一次）
+#   · 工单状态 → cases.status / cases.stage（消息不改变状态，只由服务层联动 stage）
+#   · 附件     → attachment_links(target_type='case_message')
+# ============================================
+
+id: case_message
+name: 工单消息
+table_name: case_messages
+description: 工单消息（员工可见回复 / 内部备注分域）
+parent_object: case
+
+hierarchy:
+  parent_field: case_id
+
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 工单消息
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 工单消息
+    - Case Message
+
+deletion_policy:
+  mode: cascade
+
+import_export:
+  auto_crud: false
+# [B6 2026-12-14] 只读档位：写面只经 HrHelpdeskService（首响/阶段联动不可绕过）。
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: case_message:read
+    list: case_message:read
+    create: case_message:create
+    update: case_message:create
+    delete: case_message:create
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: case_id
+    name: 工单
+    type: integer
+    db_column: case_id
+    required: true
+    description: 所属工单（父字段）
+    semantics:
+      meaning: 所属工单
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      hidden_in_form: true
+
+  # [B6 2026-12-14] 分域：PUBLIC 员工可见 / INTERNAL 内部备注（员工侧永不返回）
+  - id: visibility
+    name: 可见域
+    type: string
+    db_column: visibility
+    required: true
+    default: PUBLIC
+    max_length: 16
+    enum_values:
+      - value: PUBLIC
+        label: 员工可见
+        color: primary
+        is_initial: true
+      - value: INTERNAL
+        label: 内部备注
+        color: warning
+    semantics:
+      meaning: 消息可见域（INTERNAL 仅在 HR 侧可见）
+      filterable: true
+      filter_type: enum
+      filter_label: 可见域
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_message_visibility
+    ui:
+      widget: select
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: EMPLOYEE
+    max_length: 16
+    enum_values:
+      - value: EMPLOYEE
+        label: 员工
+      - value: AGENT
+        label: 代理人
+      - value: SYSTEM
+        label: 系统
+    semantics:
+      meaning: 消息方向（作者类型）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_message_direction
+    ui:
+      widget: select
+
+  - id: body
+    name: 正文
+    type: text
+    db_column: body
+    required: true
+    description: 消息正文
+    semantics:
+      meaning: 消息正文
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: author_user_id
+    name: 作者用户
+    type: string
+    db_column: author_user_id
+    nullable: true
+    max_length: 64
+    description: 作者用户 id（系统消息可空）
+    semantics:
+      meaning: 作者用户引用
+    ui:
+      widget: input
+      readonly: true
+
+  - id: author_name
+    name: 作者姓名
+    type: string
+    db_column: author_name
+    nullable: true
+    max_length: 120
+    description: 作者姓名快照
+    semantics:
+      meaning: 作者姓名快照
+    ui:
+      widget: input
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间（一期不开放编辑）
+    semantics:
+      meaning: 更新时间
+    ui:
+      widget: datetime
+      readonly: true
+
+indexes:
+  - fields: [case_id, created_at]
+    name: idx_case_messages_case
+    description: 工单时间线
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 工单消息
+    columns:
+      - field: case_id
+        width: 120
+      - field: visibility
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: direction
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: author_name
+        width: 120
+      - field: created_at
+        width: 160
+    searchFields: [body]
+    defaultSort:
+      field: created_at
+      order: asc
+  detail:
+    layout: vertical
+    title: 工单消息
+    tabs:
+      - id: basic
+        label: 消息
+        type: fields
+        fields: [case_id, visibility, direction, body, author_user_id, author_name, created_at]
+
+seeds:
+  permissions:
+    - case_message:read
+    - case_message:create
+    - case_message:read_internal

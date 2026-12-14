@@ -179,6 +179,37 @@ fields:
     ui:
       widget: input
 
+  # [B6 2026-12-14] HR 工单渠道：唯一渠道事实（请求人仍看 opened_by）；
+  #   禁止用 source_object_type / remark 表达渠道（D-B6-22）。
+  - id: channel
+    name: 渠道
+    type: string
+    db_column: channel
+    nullable: true
+    max_length: 16
+    description: PORTAL/AGENT/IMPORT/API（枚举 case_channel）
+    enum_values:
+      - value: PORTAL
+        label: 员工门户
+      - value: AGENT
+        label: 代理建单
+      - value: IMPORT
+        label: 批量导入
+      - value: API
+        label: 接口
+    semantics:
+      meaning: 建单渠道（唯一渠道事实）
+      filterable: true
+      filter_type: enum
+      filter_label: 渠道
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_channel
+    ui:
+      widget: select
+      clearable: true
+
   - id: title
     name: 标题
     type: string
@@ -255,6 +286,22 @@ fields:
       filter_label: 严重度
     ui:
       widget: select
+
+  # [B6 2026-12-14] 机密工单：仅 case:view_hr_confidential 可读，禁止跨组共享（D-B6-08）。
+  - id: confidential
+    name: 机密
+    type: integer
+    db_column: confidential
+    required: true
+    default: 0
+    description: 机密工单标记（0 否 / 1 是；integer 承载，不新增 boolean 字段）
+    semantics:
+      meaning: 机密工单（读取需 case:view_hr_confidential）
+      filterable: true
+      filter_type: boolean
+      filter_label: 机密
+    ui:
+      widget: switch
 
   - id: status
     name: 状态
@@ -482,6 +529,35 @@ fields:
       widget: datetime
       readonly: true
 
+  # [B6 2026-12-14] 首响时限/首响时间：建单时按 case_type.config.first_response_hours
+  #   固化，改派不重置；是否超时一律时间戳比较，不落超时布尔列（D-B6-06/15）。
+  - id: first_response_due_at
+    name: 首响时限
+    type: datetime
+    db_column: first_response_due_at
+    nullable: true
+    description: 首次响应到期（建单固化）
+    semantics:
+      meaning: 首次响应时限
+      filterable: true
+      filter_type: date
+      filter_label: 首响时限
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: first_responded_at
+    name: 首响时间
+    type: datetime
+    db_column: first_responded_at
+    nullable: true
+    description: 首条员工可见代理人回复时间（只写一次）
+    semantics:
+      meaning: 首次响应实际时间
+    ui:
+      widget: datetime
+      readonly: true
+
   - id: resolved_at
     name: 解决时间
     type: datetime
@@ -607,6 +683,43 @@ fields:
       widget: number
       readonly: true
 
+  # [B6 2026-12-14] 满意度：解决后一次提交，不建问卷引擎（D-B6-09）。
+  - id: csat_score
+    name: 满意度分值
+    type: integer
+    db_column: csat_score
+    nullable: true
+    description: 1–5（仅已解决/已关闭可提交一次）
+    semantics:
+      meaning: 满意度分值（1–5）
+    ui:
+      widget: number
+      readonly: true
+
+  - id: csat_comment
+    name: 满意度备注
+    type: text
+    db_column: csat_comment
+    nullable: true
+    description: 满意度文字反馈
+    semantics:
+      meaning: 满意度备注
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: csat_submitted_at
+    name: 满意度提交时间
+    type: datetime
+    db_column: csat_submitted_at
+    nullable: true
+    description: 提交时间（非空即已提交，拒绝重复提交）
+    semantics:
+      meaning: 满意度提交时间
+    ui:
+      widget: datetime
+      readonly: true
+
   - id: parent_case_id
     name: 父案例
     type: integer
@@ -689,6 +802,10 @@ indexes:
   - fields: [due_at, status]
     name: idx_cases_due
     description: 超期扫描
+  # [B6 2026-12-14] 首响超期扫描（first_responded_at IS NULL + 时限已过）
+  - fields: [status, first_response_due_at]
+    name: idx_cases_first_response
+    description: 首响超期扫描
   - fields: [parent_case_id]
     name: idx_cases_parent
     description: 父子 / 复发追溯
@@ -719,6 +836,16 @@ ui_view_config:
         width: 120
       - field: liability_party_type
         width: 120
+      - field: channel
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: confidential
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: first_response_due_at
+        width: 160
       - field: due_at
         width: 160
       - field: owner_user_id
@@ -736,6 +863,12 @@ ui_view_config:
         field: due_at
         status_field: status
         terminal: [resolved, closed, cancelled]
+      # [B6 2026-12-14] 首响超期：首响时限已过且尚未首响
+      first_response_overdue:
+        field: first_response_due_at
+        status_field: status
+        terminal: [resolved, closed, cancelled]
+        responded_field: first_responded_at
       held:
         object_types: [case, case_action]
     # [K10e 2026-11-20] 预设队列：$current_user 由前端替换为登录用户 id
@@ -755,6 +888,18 @@ ui_view_config:
           url: /api/v2/action/case.open
         success_message: 案例已登记
         refresh: true
+      # [B6 2026-12-14] HR 工作台行级动作：是否可用由 case_type.allowed_action_codes +
+      #   后端 available_actions 判定，前端不自行按状态判断。
+      - id: hr_claim
+        action: case.hr_claim
+        label: 认领
+        permission: case:process_hr
+        position: row
+      - id: hr_resolve
+        action: case.hr_resolve
+        label: 解决
+        permission: case:process_hr
+        position: row
   form:
     title: 案例
     layout: vertical
@@ -817,6 +962,32 @@ ui_view_config:
         label: 新增关联
       - action: case.remove_link
         label: 移除关联
+      # [B6 2026-12-14] HR 工作台动作：均声明在 case.yaml action_runtime，
+      #   可用性由 case_type.allowed_action_codes + 后端 available_actions 下发。
+      - action: case.hr_claim
+        label: 认领
+      - action: case.hr_assign
+        label: 分派
+        input_fields:
+          - {field: owner_user_id, label: 责任人, type: text, required: true}
+          - {field: org_id, label: 组织, type: number}
+      - action: case.hr_escalate
+        label: 升级
+        input_fields:
+          - {field: severity, label: 严重度, type: select, required: true}
+          - {field: reason, label: 升级原因, type: textarea}
+      - action: case.hr_resolve
+        label: 解决
+        variant: primary
+        input_fields:
+          - {field: resolution_note, label: 解决说明, type: textarea, rows: 3, required: true}
+          - {field: close_code, label: 关闭原因, type: select}
+      - action: case.hr_close
+        label: 关闭
+      - action: case.hr_reopen
+        label: 重开
+        input_fields:
+          - {field: reason, label: 重开原因, type: textarea, required: true}
     tabs:
       # [K10e 2026-11-20] 通用阶段步进：阶段来源 = case_types.stages，当前值 = stage
       - id: stage
@@ -831,7 +1002,7 @@ ui_view_config:
         label: 基本信息
         type: fields
         order: 10
-        fields: [case_no, case_type_code, title, severity, status, stage, owner_user_id, org_id, liability_party_type, liability_party_id, reason_code, reason_text]
+        fields: [case_no, case_type_code, title, severity, status, stage, owner_user_id, org_id, liability_party_type, liability_party_id, reason_code, reason_text, channel, confidential]
       - id: source
         label: 来源
         type: fields
@@ -875,6 +1046,7 @@ ui_view_config:
               claim: 索赔
               inventory_txn: 库存事务
               service_request: 服务请求
+              knowledge_article: 知识文章
               other: 其他
           execution:
             object: case_action
@@ -892,7 +1064,7 @@ ui_view_config:
         label: 时限与闭环
         type: fields
         order: 70
-        fields: [detected_at, opened_at, opened_by, due_at, resolved_at, resolved_by, closed_at, closed_by, close_code, resolution_note, root_cause, containment_summary, reopen_count, total_qty, total_amount, doc_version, description, remark]
+        fields: [detected_at, opened_at, opened_by, due_at, first_response_due_at, first_responded_at, resolved_at, resolved_by, closed_at, closed_by, close_code, resolution_note, root_cause, containment_summary, reopen_count, csat_score, csat_comment, csat_submitted_at, total_qty, total_amount, doc_version, description, remark]
       # [K10e 2026-11-20] 通用活动时间线：审计 + 任务事件（无二次存储）
       - id: history
         label: 历史
@@ -1213,3 +1385,138 @@ action_runtime:
         id: {type: integer}
         reason: {type: string}
     output_schema: *case_envelope
+
+  # ==================== [B6 2026-12-14] HR 工单动作 ====================
+  # 状态/阶段/责任人/SLA 时间戳的唯一写入口是 HrHelpdeskService（内部调用 CaseService），
+  # 这里只声明动作与权限；service 调用型声明在调用时惰性导入，T2 落地实现。
+  - action_ref: case.hr_claim
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: claim
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+    description: "认领 HR 工单（owner_user_id 为空时置当前代理人）"
+    permission: case:process_hr
+    governance: audit
+    idempotent: true
+    input_schema: &hr_case_id_schema
+      type: object
+      properties: &hr_case_id_props
+        case_id: {type: integer}
+        id: {type: integer}
+    output_schema: *case_envelope
+
+  - action_ref: case.hr_assign
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: assign
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+      owner_user_id: "{params.owner_user_id}"
+      org_id: "{params.org_id}"
+    description: "分派/改派 HR 工单（不重算首响/解决时限）"
+    permission: case:assign_hr
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - owner_user_id
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        owner_user_id: {type: string}
+        org_id: {type: integer}
+    output_schema: *case_envelope
+
+  - action_ref: case.hr_escalate
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: escalate
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+      severity: "{params.severity}"
+      reason: "{params.reason}"
+    description: "升级 HR 工单（提升严重度并通知上级，不改 SLA 时间戳）"
+    permission: case:escalate_hr
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - severity
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        severity: {type: string}
+        reason: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.hr_resolve
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: resolve
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+      note: "{params.resolution_note}"
+      close_code: "{params.close_code}"
+    description: "解决 HR 工单（解决说明必填，关闭原因须命中 case_type.config.close_codes）"
+    permission: case:process_hr
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - resolution_note
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        resolution_note: {type: string}
+        close_code: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.hr_close
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: close
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+    description: "关闭 HR 工单（已解决后手工关闭）"
+    permission: case:close_hr
+    governance: audit
+    idempotent: true
+    input_schema: *hr_case_id_schema
+    output_schema: *case_envelope
+
+  - action_ref: case.hr_reopen
+    service: "meta.services.hr_helpdesk_service:HrHelpdeskService"
+    method: reopen
+    arg_map:
+      case_id: "{id}"
+      actor: "{actor}"
+      reason: "{params.reason}"
+    description: "重开 HR 工单（窗口与次数上限取 case_type.config.reopen_days，reopen_count+1）"
+    permission: case:reopen_hr
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    output_schema: *case_envelope
+
+# [B6 2026-12-14] 权限码唯一声明位置 = 本 YAML（D-B6-21/26）；迁移只把声明镜像进
+#   permissions 表，不另行新增权限事实。
+seeds:
+  permissions:
+    - case:read_hr
+    - case:process_hr
+    - case:assign_hr
+    - case:escalate_hr
+    - case:close_hr
+    - case:reopen_hr
+    - case:view_hr_confidential

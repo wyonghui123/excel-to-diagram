@@ -1,0 +1,226 @@
+# ============================================
+# 知识文章反馈（kb_article_feedback）
+# 依据: docs/specs/spec-hcm-hr-helpdesk-b6-2026-12-14.md §2.4.1 / §3.8
+#
+# 定位: 有用/无用的事件流（含搜索词原文与来源），是「文章有用率」与
+#       「知识缺口挖掘」的唯一事实来源。
+#
+# 单一事实:
+#   · 有用率 / 原因分布 → 本表读时聚合，不写回 kb_articles 汇总列（D-B6-18）；
+#   · 同日同人同文只计一次由服务层幂等（本表不建唯一索引，保留多次事件原始证据）。
+# ============================================
+
+id: kb_article_feedback
+name: 知识文章反馈
+table_name: kb_article_feedback
+description: 知识文章反馈事件（有用/无用 + 原因码 + 搜索词原文 + 来源）
+parent_object: kb_article
+
+hierarchy:
+  parent_field: article_id
+
+tenancy: tenant
+
+semantics:
+  meaning: 知识文章反馈事件
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 文章反馈
+    - KB Feedback
+
+deletion_policy:
+  mode: cascade
+
+import_export:
+  auto_crud: false
+# [B6 2026-12-14] 只读档位：反馈只由自助接口/服务写入（幂等去重不可绕过）。
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: kb_article:read
+    list: kb_article:read
+    create: kb_article:read
+    update: kb_article:manage
+    delete: kb_article:manage
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: article_id
+    name: 文章
+    type: integer
+    db_column: article_id
+    required: true
+    description: 所属文章（父字段）
+    semantics:
+      meaning: 所属文章
+      display:
+        type: association
+        target_type: kb_article
+        display_field: title
+    ui:
+      widget: select
+      relation: kb_article
+      hidden_in_form: true
+
+  - id: helpful
+    name: 是否有用
+    type: integer
+    db_column: helpful
+    required: true
+    description: 1=有用 / 0=无用（integer 承载，不新增 boolean 字段）
+    semantics:
+      meaning: 有用标记
+    ui:
+      widget: switch
+
+  - id: reason_code
+    name: 反馈原因
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 32
+    description: OUTDATED/NOT_APPLICABLE/UNCLEAR/NOT_FOUND/OTHER（枚举 kb_feedback_reason）
+    enum_values:
+      - value: OUTDATED
+        label: 内容过时
+      - value: NOT_APPLICABLE
+        label: 不适用
+      - value: UNCLEAR
+        label: 看不懂
+      - value: NOT_FOUND
+        label: 找不到
+      - value: OTHER
+        label: 其他
+    semantics:
+      meaning: 无用反馈原因（helpful=0 时使用）
+      filterable: true
+      filter_type: enum
+      filter_label: 反馈原因
+    value_help:
+      source:
+        type: enum
+        enum_type_id: kb_feedback_reason
+    ui:
+      widget: select
+      clearable: true
+
+  - id: query_text
+    name: 搜索词/问题原文
+    type: string
+    db_column: query_text
+    nullable: true
+    max_length: 300
+    description: 用户当时的搜索词或问题原文（缺口挖掘原料，可空）
+    semantics:
+      meaning: 搜索词或问题原文
+    ui:
+      widget: input
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: ARTICLE
+    max_length: 16
+    description: SEARCH/ARTICLE/CASE（枚举 kb_feedback_source）
+    enum_values:
+      - value: SEARCH
+        label: 搜索结果
+      - value: ARTICLE
+        label: 文章详情
+        is_initial: true
+      - value: CASE
+        label: 工单详情
+    semantics:
+      meaning: 反馈来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+    value_help:
+      source:
+        type: enum
+        enum_type_id: kb_feedback_source
+    ui:
+      widget: select
+
+  - id: user_id
+    name: 反馈人
+    type: string
+    db_column: user_id
+    nullable: true
+    max_length: 64
+    description: 反馈用户（同日同人同文服务层去重）
+    semantics:
+      meaning: 反馈人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: created_at
+    name: 反馈时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 反馈时间
+    semantics:
+      meaning: 反馈时间
+      filterable: true
+      filter_type: date
+      filter_label: 反馈时间
+    ui:
+      widget: datetime
+      readonly: true
+
+indexes:
+  - fields: [article_id, created_at]
+    name: idx_kb_article_feedback_article
+    description: 按文章聚合有用率
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 知识文章反馈
+    columns:
+      - field: article_id
+        width: 120
+      - field: helpful
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: reason_code
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: source
+        width: 100
+      - field: query_text
+        width: 240
+      - field: created_at
+        width: 160
+    searchFields: [query_text]
+    defaultSort:
+      field: created_at
+      order: desc
+  detail:
+    layout: vertical
+    title: 知识文章反馈
+    tabs:
+      - id: basic
+        label: 反馈
+        type: fields
+        fields: [article_id, helpful, reason_code, source, query_text, user_id, created_at]

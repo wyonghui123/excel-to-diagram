@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: 073d4404591b
-generated_at: '2026-12-13T16:02:17Z'
+version: b16fb969d22f
+generated_at: '2026-12-14T15:27:39Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 511
-  classified: 502
+  yaml_scanned: 514
+  classified: 505
   unclassified: 9
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -20,7 +20,7 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 42
+      master_data: 44
     objects:
     - annotation
     - attachment
@@ -30,6 +30,7 @@ archetypes:
     - carrier_external_code
     - carrier_transport_mode
     - case_link
+    - case_message
     - collab_identity_alias
     - collab_inbound_hold
     - delivery_ledger
@@ -39,6 +40,7 @@ archetypes:
     - hierarchies
     - import_staging_rows
     - integration_connection
+    - kb_article_feedback
     - location_class_container_type
     - location_format_segment
     - message_occurrence
@@ -66,35 +68,35 @@ archetypes:
     - work_plan_line
     capabilities:
       audit:
-        enabled: 41
+        enabled: 43
         declared: 30
-        total: 42
-        coverage: 41/42
+        total: 44
+        coverage: 43/44
       numbering:
         enabled: 0
         declared: 0
-        total: 42
-        coverage: 0/42
+        total: 44
+        coverage: 0/44
       state_machine:
         enabled: 0
         declared: 0
-        total: 42
-        coverage: 0/42
+        total: 44
+        coverage: 0/44
       posting:
         enabled: 0
         declared: 0
-        total: 42
-        coverage: 0/42
+        total: 44
+        coverage: 0/44
       soft_delete:
         enabled: 0
-        declared: 9
-        total: 42
-        coverage: 0/42
+        declared: 11
+        total: 44
+        coverage: 0/44
       revision:
         enabled: 0
         declared: 0
-        total: 42
-        coverage: 0/42
+        total: 44
+        coverage: 0/44
     gaps:
       audit:
       - signature_event
@@ -107,6 +109,7 @@ archetypes:
       - carrier_external_code
       - carrier_transport_mode
       - case_link
+      - case_message
       - collab_identity_alias
       - collab_inbound_hold
       - delivery_ledger
@@ -116,6 +119,7 @@ archetypes:
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - kb_article_feedback
       - location_class_container_type
       - location_format_segment
       - message_occurrence
@@ -150,6 +154,7 @@ archetypes:
       - carrier_external_code
       - carrier_transport_mode
       - case_link
+      - case_message
       - collab_identity_alias
       - collab_inbound_hold
       - delivery_ledger
@@ -159,6 +164,7 @@ archetypes:
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - kb_article_feedback
       - location_class_container_type
       - location_format_segment
       - message_occurrence
@@ -193,6 +199,7 @@ archetypes:
       - carrier_external_code
       - carrier_transport_mode
       - case_link
+      - case_message
       - collab_identity_alias
       - collab_inbound_hold
       - delivery_ledger
@@ -202,6 +209,7 @@ archetypes:
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - kb_article_feedback
       - location_class_container_type
       - location_format_segment
       - message_occurrence
@@ -236,6 +244,7 @@ archetypes:
       - carrier_external_code
       - carrier_transport_mode
       - case_link
+      - case_message
       - collab_identity_alias
       - collab_inbound_hold
       - delivery_ledger
@@ -245,6 +254,7 @@ archetypes:
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - kb_article_feedback
       - location_class_container_type
       - location_format_segment
       - message_occurrence
@@ -279,6 +289,7 @@ archetypes:
       - carrier_external_code
       - carrier_transport_mode
       - case_link
+      - case_message
       - collab_identity_alias
       - collab_inbound_hold
       - delivery_ledger
@@ -288,6 +299,7 @@ archetypes:
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - kb_article_feedback
       - location_class_container_type
       - location_format_segment
       - message_occurrence
@@ -479,7 +491,7 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 84
+      transactional: 85
       master_data: 1
     objects:
     - adjustment
@@ -524,6 +536,7 @@ archetypes:
     - job_application
     - journey
     - journey_task
+    - kb_article
     - measurement_record
     - offer
     - offer_revisions
@@ -569,35 +582,35 @@ archetypes:
     - workflow_run
     capabilities:
       audit:
-        enabled: 85
+        enabled: 86
         declared: 76
-        total: 85
-        coverage: 85/85
+        total: 86
+        coverage: 86/86
       numbering:
-        enabled: 19
-        declared: 19
-        total: 85
-        coverage: 19/85
+        enabled: 20
+        declared: 20
+        total: 86
+        coverage: 20/86
       state_machine:
         enabled: 20
         declared: 20
-        total: 85
-        coverage: 20/85
+        total: 86
+        coverage: 20/86
       posting:
         enabled: 10
         declared: 10
-        total: 85
-        coverage: 10/85
+        total: 86
+        coverage: 10/86
       soft_delete:
         enabled: 0
-        declared: 72
-        total: 85
-        coverage: 0/85
+        declared: 73
+        total: 86
+        coverage: 0/86
       revision:
         enabled: 1
         declared: 1
-        total: 85
-        coverage: 1/85
+        total: 86
+        coverage: 1/86
     gaps:
       numbering:
       - adjustment
@@ -703,6 +716,7 @@ archetypes:
       - job_application
       - journey
       - journey_task
+      - kb_article
       - measurement_record
       - offer
       - offer_revisions
@@ -770,6 +784,7 @@ archetypes:
       - job_application
       - journey
       - journey_task
+      - kb_article
       - measurement_record
       - offer
       - offer_revisions
@@ -850,6 +865,7 @@ archetypes:
       - job_application
       - journey
       - journey_task
+      - kb_article
       - measurement_record
       - offer
       - offer_revisions
@@ -936,6 +952,7 @@ archetypes:
       - job_application
       - journey
       - journey_task
+      - kb_article
       - measurement_record
       - offer
       - offer_revisions

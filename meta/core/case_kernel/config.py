@@ -24,6 +24,8 @@ CASE_TYPE_INVALID = 'CASE_TYPE_INVALID'
 #: §4.1 L1 业务域白名单
 DOMAIN_WHITELIST: Tuple[str, ...] = (
     'quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance',
+    # [B6 2026-12-14] HR 工单域（case_type.domain 同步声明）
+    'hr',
     'generic')
 
 SEVERITIES: Tuple[str, ...] = ('minor', 'major', 'critical')

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-14 21:27:55.309805
+-- 生成时间: 2026-12-14 23:35:24.620634
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1721,11 +1721,13 @@ CREATE TABLE IF NOT EXISTS cases (
     source_object_type VARCHAR(60) NOT NULL,
     source_object_id VARCHAR(64) NOT NULL,
     source_doc_no VARCHAR(40),
+    channel VARCHAR(16) CHECK (channel IN ('PORTAL', 'AGENT', 'IMPORT', 'API')),
     title VARCHAR(200) NOT NULL,
     description TEXT,
     reason_code VARCHAR(40),
     reason_text TEXT,
     severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (severity IN ('minor', 'major', 'critical')),
+    confidential INTEGER NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'in_progress', 'resolved', 'closed', 'cancelled')),
     stage VARCHAR(40) NOT NULL DEFAULT 'triage',
     liability_party_type VARCHAR(20) CHECK (liability_party_type IN ('supplier', 'customer', 'carrier', 'internal', 'insurer', 'none')),
@@ -1739,6 +1741,8 @@ CREATE TABLE IF NOT EXISTS cases (
     opened_at DATETIME NOT NULL,
     opened_by VARCHAR(64) NOT NULL,
     due_at DATETIME,
+    first_response_due_at DATETIME,
+    first_responded_at DATETIME,
     resolved_at DATETIME,
     resolved_by VARCHAR(64),
     closed_at DATETIME,
@@ -1748,6 +1752,9 @@ CREATE TABLE IF NOT EXISTS cases (
     root_cause TEXT,
     containment_summary TEXT,
     reopen_count INTEGER NOT NULL DEFAULT 0,
+    csat_score INTEGER,
+    csat_comment TEXT,
+    csat_submitted_at DATETIME,
     parent_case_id INTEGER,
     external_ref VARCHAR(100),
     doc_version INTEGER NOT NULL DEFAULT 1,
@@ -1825,11 +1832,27 @@ CREATE TABLE IF NOT EXISTS case_links (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id INTEGER NOT NULL,
-    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'other')),
+    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'other')),
     object_type VARCHAR(60) NOT NULL,
     object_id VARCHAR(64) NOT NULL,
     direction VARCHAR(10) CHECK (direction IN ('in', 'out')),
     remark VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 工单消息: 工单消息（员工可见回复 / 内部备注分域）
+CREATE TABLE IF NOT EXISTS case_messages (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER NOT NULL,
+    visibility VARCHAR(16) NOT NULL DEFAULT 'PUBLIC' CHECK (visibility IN ('PUBLIC', 'INTERNAL')),
+    direction VARCHAR(16) NOT NULL DEFAULT 'EMPLOYEE' CHECK (direction IN ('EMPLOYEE', 'AGENT', 'SYSTEM')),
+    body TEXT NOT NULL,
+    author_user_id VARCHAR(64),
+    author_name VARCHAR(120),
+    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
@@ -1841,7 +1864,7 @@ CREATE TABLE IF NOT EXISTS case_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(32) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'generic')),
+    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'generic')),
     source_object_types TEXT NOT NULL,
     default_severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (default_severity IN ('minor', 'major', 'critical')),
     stages TEXT NOT NULL,
@@ -5444,6 +5467,47 @@ CREATE TABLE IF NOT EXISTS journey_tasks (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 知识文章: 知识文章（政策/操作知识，含敏感级/版本/复核/过期与反馈事件）
+CREATE TABLE IF NOT EXISTS kb_articles (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_no VARCHAR(32) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    summary VARCHAR(300) NOT NULL,
+    body TEXT,
+    category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'OTHER')),
+    sensitivity VARCHAR(16) NOT NULL DEFAULT 'INTERNAL' CHECK (sensitivity IN ('PUBLIC', 'INTERNAL', 'HR_ONLY', 'CONFIDENTIAL')),
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'published', 'archived')),
+    version INTEGER NOT NULL DEFAULT 1,
+    content_hash VARCHAR(64),
+    owner_user_id VARCHAR(64),
+    published_at DATETIME,
+    expires_at DATETIME,
+    last_reviewed_at DATETIME,
+    reviewed_by VARCHAR(64),
+    ai_generated INTEGER NOT NULL DEFAULT 0,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, article_no)
+)
+
+-- 知识文章反馈: 知识文章反馈事件（有用/无用 + 原因码 + 搜索词原文 + 来源）
+CREATE TABLE IF NOT EXISTS kb_article_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_id INTEGER NOT NULL,
+    helpful INTEGER NOT NULL,
+    reason_code VARCHAR(32) CHECK (reason_code IN ('OUTDATED', 'NOT_APPLICABLE', 'UNCLEAR', 'NOT_FOUND', 'OTHER')),
+    query_text VARCHAR(300),
+    source VARCHAR(16) NOT NULL DEFAULT 'ARTICLE' CHECK (source IN ('SEARCH', 'ARTICLE', 'CASE')),
+    user_id VARCHAR(64),
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 匹配键表: 匹配键表（业务别名：条件表）——用哪些因子的组合做键
@@ -12893,6 +12957,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_cases_no ON cases(tenant_id, case_no)
 CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status, case_type_code)
 CREATE INDEX IF NOT EXISTS idx_cases_source ON cases(source_object_type, source_object_id)
 CREATE INDEX IF NOT EXISTS idx_cases_due ON cases(due_at, status)
+CREATE INDEX IF NOT EXISTS idx_cases_first_response ON cases(status, first_response_due_at)
 CREATE INDEX IF NOT EXISTS idx_cases_parent ON cases(parent_case_id)
 CREATE INDEX IF NOT EXISTS idx_cases_tenant ON cases(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_cases_uid ON cases(uid)
@@ -12912,6 +12977,10 @@ CREATE INDEX IF NOT EXISTS idx_case_lines_tenant ON case_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_case_links ON case_links(tenant_id, case_id, relation, object_type, object_id)
 CREATE INDEX IF NOT EXISTS idx_case_links_target ON case_links(object_type, object_id)
 CREATE INDEX IF NOT EXISTS idx_case_links_tenant ON case_links(tenant_id)
+
+-- Indexes for 工单消息
+CREATE INDEX IF NOT EXISTS idx_case_messages_case ON case_messages(case_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_case_messages_tenant ON case_messages(tenant_id)
 
 -- Indexes for 案例类型
 CREATE UNIQUE INDEX IF NOT EXISTS uq_case_types_code ON case_types(tenant_id, code)
@@ -14007,6 +14076,17 @@ CREATE INDEX IF NOT EXISTS idx_journey_task_journey_code ON journey_tasks(journe
 CREATE INDEX IF NOT EXISTS idx_journey_task_due_date ON journey_tasks(due_date)
 CREATE INDEX IF NOT EXISTS idx_journey_tasks_tenant ON journey_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_journey_tasks_uid ON journey_tasks(uid)
+
+-- Indexes for 知识文章
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_articles_no ON kb_articles(tenant_id, article_no)
+CREATE INDEX IF NOT EXISTS idx_kb_articles_status_category ON kb_articles(status, category_code, updated_at)
+CREATE INDEX IF NOT EXISTS idx_kb_articles_expires ON kb_articles(expires_at)
+CREATE INDEX IF NOT EXISTS idx_kb_articles_tenant ON kb_articles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_kb_articles_uid ON kb_articles(uid)
+
+-- Indexes for 知识文章反馈
+CREATE INDEX IF NOT EXISTS idx_kb_article_feedback_article ON kb_article_feedback(article_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_kb_article_feedback_tenant ON kb_article_feedback(tenant_id)
 
 -- Indexes for 匹配键表
 CREATE UNIQUE INDEX IF NOT EXISTS idx_key_schema_code ON key_schemas(code)

@@ -1,0 +1,516 @@
+# ============================================
+# 知识文章（kb_articles）
+# 依据: docs/specs/spec-hcm-hr-helpdesk-b6-2026-12-14.md §2.4 / §3.8
+#
+# 定位: 员工自助与 HR 代理共用的政策/操作知识对象（草稿 → 评审 → 发布 → 归档）。
+#
+# 单一事实 / 边界:
+#   · 可见性唯一出口 = kb_article_service.visible_articles_query(role)：
+#       status='published' AND sensitivity IN ('PUBLIC','INTERNAL') AND 未过期，
+#       条件必须出现在检索 SQL，不做前端遮蔽（D-B6-17）。
+#   · 有用率/反馈原因分布 = kb_article_feedback 读时聚合，不落可写汇总列（D-B6-18）。
+#   · view_count 是浏览缓存，允许重建，不作为任何业务判定依据。
+#   · category_code 是字段级封闭枚举；工单类型 → 文章分类的映射写在
+#     case_type.config.kb_category，不在服务端硬编码（D-B6-23）。
+# ============================================
+
+id: kb_article
+name: 知识文章
+table_name: kb_articles
+description: 知识文章（政策/操作知识，含敏感级/版本/复核/过期与反馈事件）
+display_name_field: title
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 知识文章
+  category: business_document
+  business_key: [article_no]
+  aliases:
+    - 知识文章
+    - 知识库
+    - KB Article
+  display_name_field: title
+
+deletion_policy:
+  mode: restrict
+
+import_export:
+  auto_crud: false
+# [B6 2026-12-14] 只读档位：生命周期（提交评审/发布/归档）只经 KbArticleService 动作。
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: kb_article:read
+    list: kb_article:read
+    create: kb_article:manage
+    update: kb_article:manage
+    delete: kb_article:manage
+
+numbering:
+  no_field: article_no
+  date_field: created_at
+  fallback_sequence_code: KB
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: article_no
+    name: 文章编号
+    type: string
+    db_column: article_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 业务编号（默认序列 KB，事务外取号）
+    semantics:
+      meaning: 文章业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 文章标题
+    semantics:
+      meaning: 文章标题
+      searchable: true
+    ui:
+      widget: input
+
+  # [B6 2026-12-14] 发布必填：一句话结论 + 适用范围（供列表/搜索/未来 AI 引用）
+  - id: summary
+    name: 摘要
+    type: string
+    db_column: summary
+    required: true
+    max_length: 300
+    description: 摘要（发布时校验非空：一句话结论 + 适用范围）
+    semantics:
+      meaning: 文章摘要
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: body
+    name: 正文
+    type: text
+    db_column: body
+    nullable: true
+    description: 正文（Markdown 子集；标题层级即未来 chunk 边界）
+    semantics:
+      meaning: 文章正文
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: category_code
+    name: 分类
+    type: string
+    db_column: category_code
+    nullable: true
+    max_length: 40
+    description: POLICY/BENEFITS/PAYROLL/ATTENDANCE/TRAINING/OTHER（枚举 kb_article_category）
+    enum_values:
+      - value: POLICY
+        label: 政策制度
+      - value: BENEFITS
+        label: 福利
+      - value: PAYROLL
+        label: 薪酬
+      - value: ATTENDANCE
+        label: 考勤假期
+      - value: TRAINING
+        label: 培训
+      - value: OTHER
+        label: 其他
+    semantics:
+      meaning: 文章分类（发布时必填）
+      filterable: true
+      filter_type: enum
+      filter_label: 分类
+    value_help:
+      source:
+        type: enum
+        enum_type_id: kb_article_category
+    ui:
+      widget: select
+      clearable: true
+
+  # [B6 2026-12-14] 检索前置权限标签：员工侧只可见 PUBLIC / INTERNAL
+  - id: sensitivity
+    name: 敏感级
+    type: string
+    db_column: sensitivity
+    required: true
+    default: INTERNAL
+    max_length: 16
+    description: PUBLIC/INTERNAL/HR_ONLY/CONFIDENTIAL（枚举 kb_article_sensitivity）
+    enum_values:
+      - value: PUBLIC
+        label: 全员
+      - value: INTERNAL
+        label: 内部员工
+        is_initial: true
+      - value: HR_ONLY
+        label: HR 专用
+        color: warning
+      - value: CONFIDENTIAL
+        label: HR 主管
+        color: danger
+    semantics:
+      meaning: 敏感级（检索 SQL 前置过滤）
+      filterable: true
+      filter_type: enum
+      filter_label: 敏感级
+    value_help:
+      source:
+        type: enum
+        enum_type_id: kb_article_sensitivity
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: draft/in_review/published/archived（枚举 kb_article_status）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: in_review
+        label: 评审中
+        color: warning
+      - value: published
+        label: 已发布
+        color: success
+      - value: archived
+        label: 已归档
+        color: info
+        category: inactive
+    semantics:
+      meaning: 文章生命周期状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    value_help:
+      source:
+        type: enum
+        enum_type_id: kb_article_status
+    ui:
+      widget: select
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 版本号（每次发布 +1）
+    semantics:
+      meaning: 文章版本号
+    ui:
+      widget: number
+      readonly: true
+
+  # [B6 2026-12-14] 内容指纹：去重/重嵌入/审计（AI 就绪，D-B6-19）
+  - id: content_hash
+    name: 内容指纹
+    type: string
+    db_column: content_hash
+    nullable: true
+    max_length: 64
+    description: 正文内容 hash（sha256，去重/重嵌入/审计）
+    semantics:
+      meaning: 正文内容指纹
+    ui:
+      widget: input
+      readonly: true
+
+  - id: owner_user_id
+    name: 负责人
+    type: string
+    db_column: owner_user_id
+    nullable: true
+    max_length: 64
+    description: 文章负责人（过期提醒对象）
+    semantics:
+      meaning: 文章负责人
+      filterable: true
+      filter_type: string
+      filter_label: 负责人
+    ui:
+      widget: input
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时间（status=published 时必填）
+    semantics:
+      meaning: 发布时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: expires_at
+    name: 过期时间
+    type: datetime
+    db_column: expires_at
+    nullable: true
+    description: 过期时间（到期提醒负责人复核）
+    semantics:
+      meaning: 文章过期时间
+      filterable: true
+      filter_type: date
+      filter_label: 过期时间
+    ui:
+      widget: datetime
+
+  - id: last_reviewed_at
+    name: 最近复核时间
+    type: datetime
+    db_column: last_reviewed_at
+    nullable: true
+    description: 最近复核时间
+    semantics:
+      meaning: 最近复核时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: reviewed_by
+    name: 复核人
+    type: string
+    db_column: reviewed_by
+    nullable: true
+    max_length: 64
+    description: 最近一次发布/复核人
+    semantics:
+      meaning: 复核人
+    ui:
+      widget: input
+      readonly: true
+
+  # [B6 2026-12-14] AI 就绪字段：一期只留字段（默认 false），不做自动生成（D-B6-16）
+  - id: ai_generated
+    name: AI 生成
+    type: integer
+    db_column: ai_generated
+    required: true
+    default: 0
+    description: 是否 AI 生成/改写（0 否 / 1 是；integer 承载，一期只留字段）
+    semantics:
+      meaning: AI 生成标记
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: view_count
+    name: 浏览数
+    type: integer
+    db_column: view_count
+    required: true
+    default: 0
+    description: 浏览计数（缓存，可重建，不作为业务判定）
+    semantics:
+      meaning: 浏览计数缓存
+    ui:
+      widget: number
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 最后更新时间
+    semantics:
+      meaning: 最后更新时间
+    ui:
+      widget: datetime
+      readonly: true
+
+indexes:
+  - fields: [article_no]
+    name: uq_kb_articles_no
+    unique: true
+    description: 同一租户内文章编号唯一
+  - fields: [status, category_code, updated_at]
+    name: idx_kb_articles_status_category
+    description: 已发布按分类检索
+  - fields: [expires_at]
+    name: idx_kb_articles_expires
+    description: 过期提醒扫描
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 知识文章
+    columns:
+      - field: article_no
+        width: 150
+        sortable: true
+      - field: title
+        width: 240
+      - field: category_code
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: sensitivity
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: version
+        width: 80
+      - field: published_at
+        width: 160
+      - field: expires_at
+        width: 160
+      - field: last_reviewed_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [article_no, title, summary]
+    defaultSort:
+      field: updated_at
+      order: desc
+    markers:
+      expired:
+        field: expires_at
+        status_field: status
+        active: [published]
+    actions:
+      - id: submit_review
+        action: kb_article.submit_review
+        label: 提交评审
+        permission: kb_article:manage
+        position: row
+      - id: publish
+        action: kb_article.publish
+        label: 发布
+        permission: kb_article:publish
+        position: row
+      - id: archive
+        action: kb_article.archive
+        label: 归档
+        permission: kb_article:publish
+        position: row
+  detail:
+    layout: tabs
+    title: "{record.article_no} {record.title}"
+    actions:
+      - action: kb_article.submit_review
+        label: 提交评审
+      - action: kb_article.publish
+        label: 发布
+        variant: primary
+      - action: kb_article.archive
+        label: 归档
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [article_no, title, summary, category_code, sensitivity, status, version, owner_user_id]
+      - id: content
+        label: 正文
+        type: fields
+        order: 20
+        fields: [body]
+      - id: lifecycle
+        label: 生命周期
+        type: fields
+        order: 30
+        fields: [published_at, expires_at, last_reviewed_at, reviewed_by, ai_generated, content_hash, view_count, created_at, updated_at]
+
+action_runtime:
+  - action_ref: kb_article.submit_review
+    service: "meta.services.kb_article_service:KbArticleService"
+    method: submit_review
+    arg_map:
+      article_id: "{id}"
+      actor: "{actor}"
+    description: "提交文章评审（draft → in_review）"
+    permission: kb_article:manage
+    governance: audit
+    idempotent: true
+    input_schema: &kb_article_id_schema
+      type: object
+      properties:
+        article_id: {type: integer}
+        id: {type: integer}
+    output_schema: &kb_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+  - action_ref: kb_article.publish
+    service: "meta.services.kb_article_service:KbArticleService"
+    method: publish
+    arg_map:
+      article_id: "{id}"
+      actor: "{actor}"
+    description: "发布文章（写 published_at、version+1、reviewed_by/last_reviewed_at、content_hash）"
+    permission: kb_article:publish
+    governance: audit
+    idempotent: false
+    input_schema: *kb_article_id_schema
+    output_schema: *kb_envelope
+  - action_ref: kb_article.archive
+    service: "meta.services.kb_article_service:KbArticleService"
+    method: archive
+    arg_map:
+      article_id: "{id}"
+      actor: "{actor}"
+    description: "归档文章（published → archived）"
+    permission: kb_article:publish
+    governance: audit
+    idempotent: true
+    input_schema: *kb_article_id_schema
+    output_schema: *kb_envelope
+
+# [B6 2026-12-14] 权限码/编号唯一声明位置 = 本 YAML（D-B6-26）；迁移只镜像落库。
+seeds:
+  numbering:
+    code: KB
+    name: 知识文章编号
+    pattern: 'KB-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+  permissions:
+    - kb_article:read
+    - kb_article:manage
+    - kb_article:publish

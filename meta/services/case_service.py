@@ -114,9 +114,10 @@ MANUAL_SOURCE_OBJECT_TYPE = 'manual'
 SEVERITY_BY_EQUIPMENT_CRITICALITY = {'A': 'critical', 'B': 'major', 'C': 'minor'}
 
 #: 链接关系白名单（与 case_links CHECK 一致）
+#: [B6 2026-12-14] knowledge_article：HR 工单 ↔ 知识文章（D-B6-14）
 LINK_RELATIONS = (
     'counterparty_document', 'finance_document', 'claim',
-    'inventory_txn', 'service_request', 'other',
+    'inventory_txn', 'service_request', 'knowledge_article', 'other',
 )
 
 #: 可继续编辑行的案件状态

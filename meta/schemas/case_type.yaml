@@ -91,7 +91,7 @@ fields:
     required: true
     default: generic
     max_length: 30
-    description: quality/delivery/service/audit/compliance/maintenance/generic
+    description: quality/delivery/service/audit/compliance/maintenance/hr/generic
     enum_values:
       - value: quality
         label: 质量
@@ -106,6 +106,10 @@ fields:
       # [P0-1 2026-11-22] 资产域维保：报修（MAINT_NOTIFICATION）/ 故障（MAINT_FAILURE）
       - value: maintenance
         label: 维保
+      # [B6 2026-12-14] HR 工单域：HR_POLICY_INQUIRY / HR_TRANSACTION_ISSUE /
+      #   HR_COMPLAINT / HR_CASE_APPEAL（与 case_kernel DOMAIN_WHITELIST 同步）
+      - value: hr
+        label: 人事
       - value: generic
         label: 通用
     semantics:
