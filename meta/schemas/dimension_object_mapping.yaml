@@ -178,6 +178,45 @@ dimension_object_mappings:
         field: territory_id
         filter_type: fk
 
+  # [retail R0 2026-12-14] location 维度复用（不新建维度/不建第二套门店实体）:
+  #   门店 = locations 中 warehouse_role='store' 的行（D-R2/G2），因此数据范围直接复用
+  #   location 维度，选父门店自动含子门店（locations.parent_id 自引用树 BFS 展开）。
+  #   零售表一律存 store_id（= locations.id），不回查 store_profile。
+  - dimension_code: location
+    dimension_type: generic
+    description: 门店/位置维度（复用 locations，零售数据范围按门店收窄）
+    value_table: locations
+    value_field: id
+    filter_through_hierarchy: true
+    applies_to:
+      - bo: store_profile
+        field: location_id
+        filter_type: direct
+      - bo: store_calendar
+        field: store_id
+        filter_type: fk
+      - bo: store_cash_register
+        field: store_id
+        filter_type: fk
+      - bo: store_shift
+        field: store_id
+        filter_type: fk
+      - bo: store_receipt_note
+        field: store_id
+        filter_type: fk
+      - bo: store_stock_clearance
+        field: store_id
+        filter_type: fk
+      - bo: retail_transaction
+        field: store_id
+        filter_type: fk
+      - bo: retail_return
+        field: store_id
+        filter_type: fk
+      - bo: store_day_close
+        field: store_id
+        filter_type: fk
+
   # ────────────────────────────────────────
   # 通用维度示例 (region / department / business_line 预留)
   # 启用方法: 取消注释并配置对应字段
@@ -231,6 +270,7 @@ dimension_priority:
   org: 50            # [P4-Org-01 已激活] 组织维度（generic，数据范围维度）
   position: 55       # [Q12 M3-1a 已激活] 职位维度（generic，只读）
   territory: 60      # [TER-M4 已激活] 销售区域维度（generic，责任田）
+  location: 65       # [retail R0 已激活] 门店/位置维度（generic，复用 locations）
   # region: 5       # 通用维度优先级通常更高
   # department: 6
 

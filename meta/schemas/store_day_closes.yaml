@@ -1,0 +1,476 @@
+# 门店日结 (Store Day Close) — 门店 × 营业日对账 / 关账（R6 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.8
+#
+# 口径:
+#  - 一店一营业日一条：(store_id, business_date) 唯一
+#  - 日结是账务快照不当账：expected_by_tender / declared_by_tender / diff_by_tender 为关账时点只读快照，
+#    对外口径与凭证生成一律从 retail_payment 与声明行聚合，禁止回读快照当账务真源（D-R22）
+#  - 状态机：open → counting → balanced → closed；counting → diff_pending → balanced（调平）| closed（带差异关账须审批）
+#  - 差异只生成 tasks + 调整凭证，不修改交易与支付；closed 后当日交易 / 支付 / 班次全部只读（D-R9）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_day_close
+name: 门店日结
+table_name: store_day_closes
+description: 门店日结（门店、营业日、期望/声明/差异快照、关账人/关账时间）
+display_name_field: business_date
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店日结
+  category: core_entity
+  business_key: [store_id, business_date]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: business_date
+    name: 营业日
+    type: date
+    db_column: business_date
+    required: true
+    description: 营业日（按 store_profile.day_cutoff_time 切日，与交易归属一致）
+    semantics:
+      meaning: 营业日
+      filterable: true
+      filter_type: date
+      filter_label: 营业日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: status
+    name: 日结状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: 日结状态（open / counting / balanced / diff_pending / closed）
+    enum_values:
+      - value: open
+        label: 待盘点
+        color: info
+        is_initial: true
+      - value: counting
+        label: 盘点中
+        color: warning
+      - value: balanced
+        label: 已调平
+        color: success
+      - value: diff_pending
+        label: 差异待处理
+        color: danger
+      - value: closed
+        label: 已关账
+        color: default
+    semantics:
+      meaning: 日结状态
+      filterable: true
+      filter_type: enum
+      filter_label: 日结状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_day_close_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: transaction_count
+    name: 交易笔数
+    type: integer
+    db_column: transaction_count
+    required: true
+    description: 交易笔数快照（Σ 已 posted 交易，只读派生，不当账）
+    semantics:
+      meaning: 交易笔数快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      min: 0
+
+  - id: sales_net_amount
+    name: 销售净额
+    type: decimal
+    db_column: sales_net_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 销售净额快照（Σ 交易行净额，只读派生，不当账）
+    semantics:
+      meaning: 销售净额快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+
+  - id: refund_amount
+    name: 退款额
+    type: decimal
+    db_column: refund_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 退款额快照（Σ 已 posted 退货，只读派生，不当账）
+    semantics:
+      meaning: 退款额快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+      min: 0
+
+  - id: discount_amount
+    name: 折扣额
+    type: decimal
+    db_column: discount_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 折扣额快照（Σ 交易行优惠，只读派生，不当账）
+    semantics:
+      meaning: 折扣额快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+      min: 0
+
+  - id: expected_by_tender
+    name: 支付方式期望
+    type: json
+    db_column: expected_by_tender
+    nullable: true
+    description: 按支付方式的系统期望金额快照（键 = tender_type，值 = 金额）
+    semantics:
+      meaning: 按支付方式的系统期望金额快照
+      readonly_always: true
+      json_contract:
+        type: object
+        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 金额（4 位小数）
+    ui:
+      widget: json
+      editable: false
+
+  - id: declared_by_tender
+    name: 支付方式声明
+    type: json
+    db_column: declared_by_tender
+    nullable: true
+    description: 按支付方式的人工声明金额（键 = tender_type，值 = 金额）
+    semantics:
+      meaning: 按支付方式的人工声明金额
+      json_contract:
+        type: object
+        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 金额（4 位小数）
+    ui:
+      widget: json
+
+  - id: diff_by_tender
+    name: 支付方式差异
+    type: json
+    db_column: diff_by_tender
+    nullable: true
+    description: 按支付方式的差异快照（声明 − 期望，可负；只读派生）
+    semantics:
+      meaning: 按支付方式的差异快照
+      readonly_always: true
+      json_contract:
+        type: object
+        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 差异金额（可负）
+    ui:
+      widget: json
+      editable: false
+
+  - id: diff_total
+    name: 差异合计
+    type: decimal
+    db_column: diff_total
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 差异合计（Σ 各行差异，可负；只读派生，不作账务调整依据）
+    semantics:
+      meaning: 差异合计
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+
+  - id: closed_by_employee_id
+    name: 关账人
+    type: integer
+    db_column: closed_by_employee_id
+    nullable: true
+    description: 关账人（closed 时必填）
+    semantics:
+      meaning: 关账人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+
+  - id: closed_at
+    name: 关账时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关账时间（closed 时必填）
+    semantics:
+      meaning: 关账时间
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: is_locked
+    name: 已锁定
+    type: boolean
+    db_column: is_locked
+    required: true
+    default: false
+    description: 关账锁定标记（closed 置真，此后当日交易 / 支付 / 班次只读）
+    semantics:
+      meaning: 是否已关账锁定
+    ui:
+      widget: switch
+
+  - id: note
+    name: 说明
+    type: text
+    db_column: note
+    nullable: true
+    description: 关账说明（带差异关账时须写明原因）
+    semantics:
+      meaning: 说明
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  - fields: [store_id, business_date]
+    unique: true
+    name: uq_store_day_close_store_date
+    description: 一店一营业日一条
+  - fields: [status]
+    name: ix_store_day_close_status
+    description: 按日结状态查待盘点 / 差异待处理
+
+relations:
+  - id: store_day_close_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+  - id: store_day_close_to_employee_closed
+    name: 关账人
+    type: reference
+    target: employee
+    source_field: closed_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 关账人（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店日结
+    description: 门店营业日对账与关账（快照不当作账）
+    columns:
+      - field: store_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: business_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: transaction_count
+        width: 110
+      - field: sales_net_amount
+        width: 140
+      - field: diff_total
+        width: 130
+      - field: closed_at
+        width: 160
+    searchFields:
+      - note
+    defaultSort:
+      field: business_date
+      order: desc
+  form:
+    title: 门店日结
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, business_date]
+          - fields: [status]
+      - title: 关账快照
+        columns:
+          - fields: [transaction_count, sales_net_amount]
+          - fields: [refund_amount, discount_amount]
+          - fields: [expected_by_tender]
+          - fields: [declared_by_tender]
+          - fields: [diff_by_tender, diff_total]
+      - title: 关账
+        columns:
+          - fields: [closed_by_employee_id, closed_at]
+          - fields: [is_locked]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "门店日结详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - business_date
+          - status
+          - transaction_count
+          - sales_net_amount
+          - refund_amount
+          - discount_amount
+          - expected_by_tender
+          - declared_by_tender
+          - diff_by_tender
+          - diff_total
+          - closed_by_employee_id
+          - closed_at
+          - is_locked
+          - note
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

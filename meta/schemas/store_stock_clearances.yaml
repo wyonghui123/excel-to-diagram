@@ -1,0 +1,249 @@
+# 日清单 (Store Stock Clearance) — 门店日清：清零 / 报损 / 折价（R3 / v563 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.9 / §12.1 / D-R13
+#
+# 口径:
+#  - 一店一营业日一张日清单（store_id + business_date 唯一）；cutoff_time 是当日日清基准时刻
+#  - 状态机：draft → approved → executed；draft / approved → cancelled；executed 不可逆，更正走新清单
+#  - 审批通过前不得执行（executed 只能由 approved 转来，服务层校验）
+#  - 折价不写 rate_table：按行 discount_tiers 生成当日 time_window_discount 促销实例（D-R13）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_stock_clearance
+name: 门店日清单
+table_name: store_stock_clearances
+description: 门店日清单（门店、营业日、日清基准时刻、状态；明细见 store_stock_clearance_line）
+display_name_field: status
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店日清单
+  category: core_entity
+  business_key: [store_id, business_date]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: business_date
+    name: 营业日
+    type: date
+    db_column: business_date
+    required: true
+    description: 营业日（沿用 store_profile.day_cutoff_time 冻结口径，与班次 / 交易同源）
+    semantics:
+      meaning: 营业日
+      filterable: true
+      filter_type: date
+      filter_label: 营业日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: cutoff_time
+    name: 日清基准时刻
+    type: string
+    db_column: cutoff_time
+    required: true
+    max_length: 8
+    pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    description: 当日日清基准时刻（HH:MM，当地时间）；到点后按此清单触发折价与清零
+    semantics:
+      meaning: 日清基准时刻
+      filterable: true
+      filter_type: string
+      filter_label: 日清基准时刻
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: status
+    name: 日清状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 日清状态（draft / approved / executed / cancelled）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: default
+        is_initial: true
+      - value: approved
+        label: 已审批
+        color: info
+      - value: executed
+        label: 已执行
+        color: success
+      - value: cancelled
+        label: 已取消
+        color: danger
+    semantics:
+      meaning: 日清状态
+      filterable: true
+      filter_type: enum
+      filter_label: 日清状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_stock_clearance_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+indexes:
+  - fields: [store_id, business_date]
+    unique: true
+    name: uq_store_stock_clearances_store_date
+    description: 一店一营业日只允许一张日清单
+  - fields: [status, business_date]
+    name: ix_store_stock_clearances_status_date
+    description: 按状态扫当日待执行 / 待审批清单
+
+relations:
+  - id: store_stock_clearance_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店日清单
+    description: 日清基准时刻与执行状态
+    columns:
+      - field: store_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: business_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: cutoff_time
+        width: 120
+        filterable: true
+        filter_type: text
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: business_date
+      order: desc
+  form:
+    title: 门店日清单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, business_date]
+          - fields: [cutoff_time, status]
+  detail:
+    layout: tabs
+    title: "门店日清单详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - business_date
+          - cutoff_time
+          - status
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

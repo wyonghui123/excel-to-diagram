@@ -1,0 +1,407 @@
+# POS 交易折扣 (Retail Transaction Discount) — 折扣分摊到行（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.5 / §6.1.5 / D-R4 / D-R11
+#
+# 口径:
+#  - 交易只落价格快照、不改库存原价：折扣只落在成交快照上，绝不回写价目表 / 商品原价
+#  - 折扣必须分摊到行：line_no 指向 retail_transaction_lines，Σ amount 必须等于对应行的
+#    discount_allocated（表头 discount_amount 再与 Σ 行一致）
+#  - 每笔折扣必须有来源：source 标识促销 / 手工 / 券 / 抹零；促销只存
+#    rule_id + rule_version + tier_index 引用，不复制规则本体
+#  - 离线改价差异（§6.1.5）以 source='adjustment' 落一条调整折扣行留痕
+#  - promotion 对象在 R3 落地，本表先按前向引用登记 promotion_id（可空）
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_transaction_discount
+name: POS 交易折扣
+table_name: retail_transaction_discounts
+description: POS 交易折扣（折扣类型、金额、分摊行、促销引用与审批人）
+display_name_field: source
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 交易折扣
+  category: core_entity
+  business_key: [transaction_id, line_no, source]
+
+parent_object: retail_transaction
+hierarchy:
+  enabled: true
+  parent_field: transaction_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: transaction_id
+    name: POS 交易
+    type: integer
+    db_column: transaction_id
+    required: true
+    description: 所属 POS 交易
+    semantics:
+      meaning: 所属 POS 交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      filterable: true
+      filter_type: relation
+      filter_label: POS 交易
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction
+        value_field: id
+        display_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_transaction
+      multiple: false
+
+  - id: line_no
+    name: 分摊行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 折扣分摊到的交易行号（必须存在于 retail_transaction_lines）
+    semantics:
+      meaning: 分摊行号
+    ui:
+      widget: number
+      min: 1
+
+  - id: source
+    name: 折扣来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 20
+    description: 折扣来源类型（promotion / manual / coupon / rounding / adjustment）
+    enum_values:
+      - value: promotion
+        label: 促销
+        color: info
+      - value: manual
+        label: 手工折扣
+        color: warning
+      - value: coupon
+        label: 券
+        color: primary
+      - value: rounding
+        label: 抹零
+        color: default
+      - value: adjustment
+        label: 离线差异调整
+        color: danger
+    semantics:
+      meaning: 折扣来源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 折扣类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_discount_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: amount
+    name: 折扣金额
+    type: decimal
+    db_column: amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 分摊到本行的折扣金额（Σ = 行 discount_allocated）
+    semantics:
+      meaning: 折扣金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: promotion_id
+    name: 促销
+    type: integer
+    db_column: promotion_id
+    nullable: true
+    description: 促销引用（source='promotion' 时必填；promotion 对象 R3 落地）
+    semantics:
+      meaning: 促销
+      display:
+        type: association
+        target_type: promotion
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: promotion
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: promotion
+      multiple: false
+      clearable: true
+
+  - id: rule_id
+    name: 规则标识
+    type: string
+    db_column: rule_id
+    nullable: true
+    max_length: 64
+    description: 促销规则标识快照（不复制规则本体）
+    semantics:
+      meaning: 促销规则标识
+    ui:
+      widget: input
+
+  - id: rule_version
+    name: 规则版本
+    type: integer
+    db_column: rule_version
+    nullable: true
+    description: 规则版本快照（事后按版本复算）
+    semantics:
+      meaning: 规则版本
+    ui:
+      widget: number
+      min: 0
+
+  - id: tier_index
+    name: 阶梯序号
+    type: integer
+    db_column: tier_index
+    nullable: true
+    description: 命中的阶梯序号（整单阶梯门槛用）
+    semantics:
+      meaning: 阶梯序号
+    ui:
+      widget: number
+      min: 0
+
+  - id: approved_by_employee_id
+    name: 折扣审批人
+    type: integer
+    db_column: approved_by_employee_id
+    nullable: true
+    description: 手工折扣审批人（source='manual' 时必填，受权限阈值约束）
+    semantics:
+      meaning: 折扣审批人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [transaction_id, line_no]
+    name: ix_retail_transaction_discount_line
+    description: 按交易 + 行号取折扣明细（分摊校验）
+  - fields: [promotion_id]
+    name: ix_retail_transaction_discount_promotion
+    description: 按促销回溯折扣用量（效果归因）
+
+relations:
+  - id: retail_transaction_discount_to_transaction
+    name: POS 交易
+    type: reference
+    target: retail_transaction
+    source_field: transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 所属交易（删除 cascade）
+  - id: retail_transaction_discount_to_promotion
+    name: 促销
+    type: reference
+    target: promotion
+    source_field: promotion_id
+    target_field: id
+    cardinality: N:1
+    description: 促销引用（可空，R3 落地）
+  - id: retail_transaction_discount_to_employee_approved
+    name: 折扣审批人
+    type: reference
+    target: employee
+    source_field: approved_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 手工折扣审批人（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 交易折扣
+    description: 折扣分摊到交易行，只存规则引用
+    columns:
+      - field: transaction_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      - field: line_no
+        width: 100
+      - field: source
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 130
+      - field: promotion_id
+        width: 180
+        render_as: association
+        target_type: promotion
+        display_field: name
+      - field: rule_id
+        width: 160
+      - field: rule_version
+        width: 100
+      - field: approved_by_employee_id
+        width: 140
+        render_as: association
+        target_type: employee
+        display_field: name
+    searchFields:
+      - rule_id
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: POS 交易折扣
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [transaction_id, line_no]
+          - fields: [source, amount]
+      - title: 规则引用
+        columns:
+          - fields: [promotion_id]
+          - fields: [rule_id, rule_version]
+          - fields: [tier_index, approved_by_employee_id]
+  detail:
+    layout: tabs
+    title: "POS 交易折扣详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - transaction_id
+          - line_no
+          - source
+          - amount
+      - id: rule
+        label: 规则引用
+        type: fields
+        fields:
+          - promotion_id
+          - rule_id
+          - rule_version
+          - tier_index
+          - approved_by_employee_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

@@ -1,0 +1,745 @@
+# POS 退货单 (Retail Return) — 门店退货单头（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.7 / §6.2 / D-R12
+#
+# 口径:
+#  - 退货必须引用原交易：original_transaction_id 为空（无原单退货）或有原单但跨店
+#    （original_store_id ≠ store_id）时必须走审批，不能直通
+#  - 原交易、原门店、营业日、退款合计、状态是退货单必备口径；退货原因落在
+#    retail_return_lines.reason_code（行级），无原单退货每行都必须给原因
+#  - 交易只落价格快照、不改库存原价：退款按原行成交价快照退回，不做二次定价
+#  - 离线幂等键 (store_id, device_id, local_seq) 与交易共用同一设备序号空间，唯一
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_return
+name: POS 退货单
+table_name: retail_returns
+description: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
+display_name_field: return_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 退货单
+  category: core_entity
+  business_key: [store_id, return_no]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 退款门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 退款门店引用（退货发生地）
+    semantics:
+      meaning: 退款门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 退款门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: original_store_id
+    name: 原交易门店
+    type: integer
+    db_column: original_store_id
+    nullable: true
+    description: 原交易门店快照（与原交易不一致即跨店退货，必须审批）
+    semantics:
+      meaning: 原交易门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  - id: register_id
+    name: 收银台
+    type: integer
+    db_column: register_id
+    required: true
+    description: 收银台引用
+    semantics:
+      meaning: 收银台
+      display:
+        type: association
+        target_type: store_cash_register
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: store_cash_register
+        value_field: id
+        display_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 编号
+            width: 140
+          - field: device_id
+            label: 设备
+            width: 160
+    ui:
+      widget: select
+      relation: store_cash_register
+      multiple: false
+
+  - id: shift_id
+    name: 班次
+    type: integer
+    db_column: shift_id
+    required: true
+    description: 所属班次
+    semantics:
+      meaning: 所属班次
+      display:
+        type: association
+        target_type: store_shift
+        display_field: shift_no
+    value_help:
+      source:
+        type: bo
+        target_bo: store_shift
+        value_field: id
+        display_field: shift_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{shift_no}"
+        columns:
+          - field: shift_no
+            label: 班次号
+            width: 140
+          - field: status
+            label: 状态
+            width: 120
+    ui:
+      widget: select
+      relation: store_shift
+      multiple: false
+
+  - id: business_date
+    name: 营业日
+    type: date
+    db_column: business_date
+    required: true
+    description: 退货营业日（提交时冻结，归属关班校验）
+    semantics:
+      meaning: 退货营业日
+      filterable: true
+      filter_type: date
+      filter_label: 营业日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: return_no
+    name: 退货单号
+    type: string
+    db_column: return_no
+    required: true
+    max_length: 40
+    description: 对外退货单号（与 store_id 组合唯一）
+    semantics:
+      meaning: 对外退货单号
+    ui:
+      widget: input
+
+  - id: device_id
+    name: 收银设备
+    type: string
+    db_column: device_id
+    required: true
+    max_length: 64
+    description: 收银设备标识（离线幂等键的一部分，与交易共用序号空间）
+    semantics:
+      meaning: 收银设备标识
+    ui:
+      widget: input
+
+  - id: local_seq
+    name: 本地序号
+    type: integer
+    db_column: local_seq
+    required: true
+    description: 设备本地序号（D-R7 离线幂等键，与交易共用同一序号空间）
+    semantics:
+      meaning: 设备本地序号
+    ui:
+      widget: number
+      min: 1
+
+  - id: original_transaction_id
+    name: 原交易
+    type: integer
+    db_column: original_transaction_id
+    nullable: true
+    description: 原交易引用（无原单退货为空，必须审批且逐行给原因）
+    semantics:
+      meaning: 原交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      filterable: true
+      filter_type: relation
+      filter_label: 原交易
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction
+        value_field: id
+        display_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_transaction
+      multiple: false
+      clearable: true
+
+  - id: return_type
+    name: 退货类型
+    type: string
+    db_column: return_type
+    required: true
+    default: customer
+    max_length: 20
+    description: 退货类型（customer / price_adjust / damage）
+    enum_values:
+      - value: customer
+        label: 客户退货
+        color: info
+        is_initial: true
+      - value: price_adjust
+        label: 改价补单
+        color: warning
+      - value: damage
+        label: 报损退回
+        color: danger
+    semantics:
+      meaning: 退货类型
+      filterable: true
+      filter_type: enum
+      filter_label: 退货类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_return_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: status
+    name: 业务状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 业务状态（draft / pending_approval / approved / posted / rejected）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: pending_approval
+        label: 待审批
+        color: warning
+      - value: approved
+        label: 已审批
+        color: primary
+      - value: posted
+        label: 已过账
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+    semantics:
+      meaning: 业务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 业务状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_return_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: refund_tender_mode
+    name: 退款方式
+    type: string
+    db_column: refund_tender_mode
+    required: true
+    default: same_as_original
+    max_length: 20
+    description: 退款方式（same_as_original / override；override 必须审批并留痕）
+    enum_values:
+      - value: same_as_original
+        label: 原路退回
+        color: success
+        is_initial: true
+      - value: override
+        label: 指定方式
+        color: warning
+    semantics:
+      meaning: 退款方式
+      filterable: true
+      filter_type: enum
+      filter_label: 退款方式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_refund_tender_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: refund_total
+    name: 退款合计
+    type: decimal
+    db_column: refund_total
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 退款合计（= Σ 行 line_refund_amount，不含税外溢）
+    semantics:
+      meaning: 退款合计
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: refund_payment_id
+    name: 原支付行
+    type: integer
+    db_column: refund_payment_id
+    nullable: true
+    description: 原支付行引用（refund_tender_mode=same_as_original 时必填；override 时留空并另记退款支付行）
+    semantics:
+      meaning: 原支付行
+      display:
+        type: association
+        target_type: retail_payment
+        display_field: line_no
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_payment
+        value_field: id
+        display_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 支付行号
+            width: 120
+          - field: tender_type
+            label: 支付方式
+            width: 140
+          - field: amount
+            label: 金额
+            width: 130
+    ui:
+      widget: select
+      relation: retail_payment
+      multiple: false
+      clearable: true
+
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    required: true
+    description: 客户端发生时间（库存回库按 occurred_at 排序）
+    semantics:
+      meaning: 客户端发生时间
+    ui:
+      widget: datetime
+
+  - id: submitted_at
+    name: 接收时间
+    type: datetime
+    db_column: submitted_at
+    required: true
+    description: 服务端接收时间（幂等键冲突时以首次接收为准）
+    semantics:
+      meaning: 服务端接收时间
+    ui:
+      widget: datetime
+
+  - id: operated_by_employee_id
+    name: 操作人
+    type: integer
+    db_column: operated_by_employee_id
+    required: true
+    description: 操作人（退货必须可追溯到人）
+    semantics:
+      meaning: 操作人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+indexes:
+  - fields: [store_id, return_no]
+    unique: true
+    name: uq_retail_return_no
+    description: 门店内退货单号唯一
+  - fields: [store_id, device_id, local_seq]
+    unique: true
+    name: uq_retail_return_offline_key
+    description: 离线幂等键（与交易共用设备序号空间，D-R7）
+  - fields: [original_transaction_id]
+    name: ix_retail_return_original_transaction
+    description: 按原交易查全部退货（可退数量累计校验）
+  - fields: [store_id, business_date]
+    name: ix_retail_return_store_date
+    description: 按门店 + 营业日汇总退货
+  - fields: [status]
+    name: ix_retail_return_status
+    description: 按状态查待审批 / 待过账
+  - fields: [original_store_id]
+    name: ix_retail_return_original_store
+    description: 按原交易门店查跨店退货
+
+relations:
+  - id: retail_return_to_store
+    name: 退款门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 退款门店（删除 restrict）
+  - id: retail_return_to_original_store
+    name: 原交易门店
+    type: reference
+    target: location
+    source_field: original_store_id
+    target_field: id
+    cardinality: N:1
+    description: 原交易门店快照（可空，跨店判断）
+  - id: retail_return_to_register
+    name: 收银台
+    type: reference
+    target: store_cash_register
+    source_field: register_id
+    target_field: id
+    cardinality: N:1
+    description: 收银台（删除 restrict）
+  - id: retail_return_to_shift
+    name: 班次
+    type: reference
+    target: store_shift
+    source_field: shift_id
+    target_field: id
+    cardinality: N:1
+    description: 班次（删除 restrict）
+  - id: retail_return_to_original_transaction
+    name: 原交易
+    type: reference
+    target: retail_transaction
+    source_field: original_transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 原交易（可空，无原单退货需审批）
+  - id: retail_return_to_refund_payment
+    name: 原支付行
+    type: reference
+    target: retail_payment
+    source_field: refund_payment_id
+    target_field: id
+    cardinality: N:1
+    description: 原支付行（可空，原路退回时必填）
+  - id: retail_return_to_employee
+    name: 操作人
+    type: reference
+    target: employee
+    source_field: operated_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 操作人（删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 退货单
+    description: 门店退货单（引用原交易与原门店）
+    columns:
+      - field: return_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: store_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: original_transaction_id
+        width: 200
+        render_as: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      - field: original_store_id
+        width: 180
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: business_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: occurred_at
+        width: 160
+      - field: return_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: refund_total
+        width: 130
+      - field: refund_payment_id
+        width: 140
+        render_as: association
+        target_type: retail_payment
+        display_field: line_no
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+    searchFields:
+      - return_no
+    defaultSort:
+      field: occurred_at
+      order: desc
+  form:
+    title: POS 退货单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, original_store_id]
+          - fields: [register_id, shift_id]
+          - fields: [business_date, return_no]
+          - fields: [device_id, local_seq]
+      - title: 原交易与退款
+        columns:
+          - fields: [original_transaction_id, return_type]
+          - fields: [refund_tender_mode, refund_payment_id, refund_total]
+          - fields: [occurred_at, submitted_at]
+          - fields: [operated_by_employee_id, status]
+  detail:
+    layout: tabs
+    title: "POS 退货单详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - original_store_id
+          - register_id
+          - shift_id
+          - business_date
+          - return_no
+          - device_id
+          - local_seq
+      - id: refund
+        label: 原交易与退款
+        type: fields
+        fields:
+          - original_transaction_id
+          - return_type
+          - refund_tender_mode
+          - refund_payment_id
+          - refund_total
+          - occurred_at
+          - submitted_at
+          - operated_by_employee_id
+          - status
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

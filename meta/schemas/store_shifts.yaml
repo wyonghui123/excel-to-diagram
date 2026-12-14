@@ -1,0 +1,465 @@
+# 收银班次 (Store Shift) — 收银员开班 / 交接 / 盲关 / 关账（R1 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.2 / §12.1
+#
+# 口径:
+#  - business_date 在开班时按 store_profile.day_cutoff_time 冻结，后续不再变（D-R17）
+#  - 状态机：open → suspended → open；open/suspended → blind_closed → closed；无 posted 交易时可 → voided
+#  - 同一 register 同时刻最多一个 open|suspended 班次（服务层校验 + 应用锁）
+#  - 班次不落销售汇总字段：班次合计/支付合计由交易表派生视图给出（避免第二份账）
+#  - 溢短只在 closed 时计算，且只算 tender_type='cash'（非现金差异属日结对账）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_shift
+name: 收银班次
+table_name: store_shifts
+description: 收银班次（门店、收银台、收银员、营业日、开班/盲关/关账）
+display_name_field: shift_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 收银班次
+  category: core_entity
+  business_key: [store_id, business_date, register_id, shift_no]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: register_id
+    name: 收银台
+    type: integer
+    db_column: register_id
+    required: true
+    description: 收银台引用（store_cash_register）
+    semantics:
+      meaning: 收银台
+      display:
+        type: association
+        target_type: store_cash_register
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 收银台
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_cash_register
+        value_field: id
+        display_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 收银台编号
+            width: 140
+    ui:
+      widget: select
+      relation: store_cash_register
+      multiple: false
+
+  - id: business_date
+    name: 营业日
+    type: date
+    db_column: business_date
+    required: true
+    description: 营业日（开班时冻结；跨切点交易归前一营业日）
+    semantics:
+      meaning: 营业日
+      filterable: true
+      filter_type: date
+      filter_label: 营业日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: shift_no
+    name: 班次号
+    type: string
+    db_column: shift_no
+    required: true
+    max_length: 20
+    description: 门店当日第几班（由门店号 + 营业日 + 收银台 + 序号构成）
+    semantics:
+      meaning: 班次号
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 班次号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: opened_by_employee_id
+    name: 开班人
+    type: integer
+    db_column: opened_by_employee_id
+    required: true
+    description: 开班收银员
+    semantics:
+      meaning: 开班收银员
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+  - id: opened_at
+    name: 开班时间
+    type: datetime
+    db_column: opened_at
+    required: true
+    description: 开班时间
+    semantics:
+      meaning: 开班时间
+      filterable: true
+      filter_type: date
+      filter_label: 开班时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: blind_closed_at
+    name: 盲关时间
+    type: datetime
+    db_column: blind_closed_at
+    nullable: true
+    description: 盲关时间（与关账时间分离）
+    semantics:
+      meaning: 盲关时间
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: closed_at
+    name: 关账时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关账时间（closed 时必填）
+    semantics:
+      meaning: 关账时间
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: closed_by_employee_id
+    name: 关账人
+    type: integer
+    db_column: closed_by_employee_id
+    nullable: true
+    description: 关账人（允许非开班人关账，交接场景）
+    semantics:
+      meaning: 关账人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+
+  - id: status
+    name: 班次状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: 班次状态（open / suspended / blind_closed / closed / voided）
+    enum_values:
+      - value: open
+        label: 营业中
+        color: success
+        is_initial: true
+      - value: suspended
+        label: 挂起
+        color: warning
+      - value: blind_closed
+        label: 已盲关
+        color: info
+      - value: closed
+        label: 已关账
+        color: default
+      - value: voided
+        label: 已作废
+        color: danger
+    semantics:
+      meaning: 班次状态
+      filterable: true
+      filter_type: enum
+      filter_label: 班次状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_shift_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+indexes:
+  - fields: [store_id, business_date, register_id, shift_no]
+    unique: true
+    name: uq_store_shift_no
+    description: 同店同营业日同收银台班次号唯一
+  - fields: [register_id, status]
+    name: ix_store_shift_register_status
+    description: 按收银台查在班班次（open / suspended 互斥由服务层校验）
+
+relations:
+  - id: store_shift_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+  - id: store_shift_to_register
+    name: 收银台
+    type: reference
+    target: store_cash_register
+    source_field: register_id
+    target_field: id
+    cardinality: N:1
+    description: 收银台引用（删除 restrict）
+  - id: store_shift_to_employee_opened
+    name: 开班人
+    type: reference
+    target: employee
+    source_field: opened_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 开班收银员（删除 restrict）
+  - id: store_shift_to_employee_closed
+    name: 关账人
+    type: reference
+    target: employee
+    source_field: closed_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 关账人（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 收银班次
+    description: 收银员班次、盲关与关账
+    columns:
+      - field: store_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: business_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: register_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: store_cash_register
+        display_field: code
+      - field: shift_no
+        width: 120
+        filterable: true
+        filter_type: text
+      - field: opened_by_employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields:
+      - shift_no
+    defaultSort:
+      field: opened_at
+      order: desc
+  form:
+    title: 收银班次
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, register_id]
+          - fields: [business_date, shift_no]
+          - fields: [status]
+      - title: 开班与关账
+        columns:
+          - fields: [opened_by_employee_id, opened_at]
+          - fields: [blind_closed_at, closed_at]
+          - fields: [closed_by_employee_id]
+  detail:
+    layout: tabs
+    title: "收银班次详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - register_id
+          - business_date
+          - shift_no
+          - status
+          - opened_by_employee_id
+          - opened_at
+          - blind_closed_at
+          - closed_at
+          - closed_by_employee_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

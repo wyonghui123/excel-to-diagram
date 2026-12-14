@@ -1,0 +1,729 @@
+openapi: 3.1.0
+info:
+  title: Retail POS Integration API（草稿）
+  version: 0.1.0-draft
+  description: |
+    R0 交付物②：按 `docs/specs/spec-retail-module-scope-2026-12-13.md` §6.1 整理的
+    对外唯一入口草稿，供 1–2 家外部 POS 厂商确认可达性。**不是最终契约**，实现期为 R4。
+
+    平台不提供 POS 界面（D-R16），只提供下面 5 个端点。四条契约级约束：
+
+    1. 促销只在服务端求值（D-R4）：前端只回传 `rule_id + rule_version + tier_index`，
+       服务端重校验并自行计算金额，**不信任前端折扣金额**。
+    2. 前端不得缓存价格作为成交依据，只缓存 `/retail/price-eval` 批量下发的快照包；
+       联网时必须重取（`snapshot_version` 不匹配 → 409 CONFLICT）。
+    3. 离线动作白名单：开班次 / 开单 / 现金或已离线授权支付登记 / 引用本地已有交易的退货 / 盲关。
+       审批、日结关账、价格与促销维护、跨店退货、无原单退货 **一律在线**。
+    4. 所有写端点必须复用平台 `action_executor`（审计 + 权限 + 校验 + 事务），
+       禁止在 POS 专用路由内直接写表。
+  contact:
+    name: 零售域（R0 草稿）
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: erp.example.com
+
+tags:
+  - name: retail-pos
+    description: 门店收银（取价 / 交易 / 离线补传 / 退货 / 可售）
+
+security:
+  - bearerAuth: []
+
+paths:
+  /retail/price-eval:
+    post:
+      tags: [retail-pos]
+      operationId: retailPriceEval
+      summary: 取价 + 促销求值（纯读，可单行或整车）
+      description: |
+        纯读端点，**无幂等键**，不写库（除命中统计）。单行模式提交 `line`，
+        整车模式提交 `lines`（互斥）。返回的行价与命中明细即成交快照的唯一来源。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceEvalRequest'
+      responses:
+        '200':
+          description: 求值结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceEvalResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/TransientError'
+
+  /retail/transactions:
+    post:
+      tags: [retail-pos]
+      operationId: retailCreateTransaction
+      summary: 建交易（整单提交，幂等）
+      description: |
+        幂等键 = (`store_id`, `device_id`, `local_seq`)。**同键重放返回已存在的原交易**
+        （200 + 原 `transaction_id`），不是 409；只有「同键但内容不一致」才 409。
+        在线交易落在已关班次（`blind_closed` / `closed`）→ 400 VALIDATION。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransactionRequest'
+      responses:
+        '200':
+          description: 已创建或幂等命中的原交易
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateTransactionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/TransientError'
+
+  /retail/transactions/{id}/sync:
+    post:
+      tags: [retail-pos]
+      operationId: retailSyncTransactions
+      summary: 离线补传（批次内逐条幂等，部分失败不回滚）
+      description: |
+        每条按 (`store_id`, `device_id`, `local_seq`) 独立判幂等与合法性；
+        单条失败只把该条标为 `rejected`，其余照常入库（**禁止整批回滚**）。
+        迟到交易（班次已盲关/关账或日结已关，D-R20）仍返 `accepted`，
+        但 `settlement_posted=false`，平台后台生成「日结后调整」凭证 + 待办任务；
+        禁止把班次改回 open，禁止把交易塞进历史日结汇总。
+        过账时序：库存按 `occurred_at` 排序，接收按 `submitted_at`；
+        同秒冲突按 (`device_id`, `local_seq`) 定序。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 批次锚点交易 ID（仅用于幂等作用域与审计串联，不要求该交易成功）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batch_id, transactions]
+              properties:
+                batch_id:
+                  type: string
+                  maxLength: 64
+                transactions:
+                  type: array
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/CreateTransactionRequest'
+      responses:
+        '200':
+          description: 逐条结果（HTTP 恒 200，结果看 accepted/rejected）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batch_id, results]
+                properties:
+                  batch_id:
+                    type: string
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SyncItemResult'
+        '503':
+          $ref: '#/components/responses/TransientError'
+
+  /retail/returns:
+    post:
+      tags: [retail-pos]
+      operationId: retailCreateReturn
+      summary: 退货 / 退款（整单提交，幂等）
+      description: |
+        幂等键 = (`store_id`, `device_id`, `local_seq`)，**与交易共用序列空间**；
+        同键重放返回原结果（含原 `refund_payment_ids`）。
+        必须引用原交易行（`original_line_id`），累计退货量不得超过原行数量；
+        跨店退货与无原单退货不在离线白名单内，需在线且另走授权。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReturnRequest'
+      responses:
+        '200':
+          description: 已创建或幂等命中的原退货单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateReturnResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/TransientError'
+
+  /retail/availability:
+    get:
+      tags: [retail-pos]
+      operationId: retailAvailability
+      summary: 门店可售量（只读投影，可选）
+      description: |
+        只读投影，不建表：`on_hand` / `reserved` / `available` 由
+        `inventory_balance` 派生，口径 = `stock_status='unrestricted'` ∧
+        `stock_segment_type='owned'`（D-R3），不扩货权枚举。
+      parameters:
+        - name: store_id
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: item_ids
+          in: query
+          required: true
+          schema:
+            type: string
+          description: 逗号分隔，最多 200 个
+      responses:
+        '200':
+          description: 可售量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  store_id:
+                    type: integer
+                  lines:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AvailabilityLine'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/TransientError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DeviceId:
+      name: X-Device-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+      description: 收银设备号；与 store_id 共同构成离线幂等作用域
+    IdempotencyKey:
+      name: X-Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 96
+      description: 建议值 `{store_id}:{device_id}:{local_seq}`，服务端仍以报文三元组为准
+
+  responses:
+    ValidationError:
+      description: 400 VALIDATION（修正后重提，不可重试同报文）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error_class: VALIDATION
+            code: AMOUNT_IDENTITY_BROKEN
+            message: 行金额合计与整单净额不一致
+            request_id: 0f0c1a9e-6f3a-4f5e-9a1b-2c3d4e5f6a7b
+    ConflictError:
+      description: 409 CONFLICT（人工介入或重新取价）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error_class: CONFLICT
+            code: SNAPSHOT_VERSION_EXPIRED
+            message: 价格快照版本已过期，请重新取价
+            request_id: 0f0c1a9e-6f3a-4f5e-9a1b-2c3d4e5f6a7b
+    TransientError:
+      description: 503 TRANSIENT（指数退避重试，同键安全）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error_class: TRANSIENT
+            code: POSTING_BUSY
+            message: 库存过账繁忙
+            request_id: 0f0c1a9e-6f3a-4f5e-9a1b-2c3d4e5f6a7b
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error_class, code, message, request_id]
+      properties:
+        error_class:
+          type: string
+          enum: [VALIDATION, CONFLICT, TRANSIENT, AUTH]
+        code:
+          type: string
+          maxLength: 64
+        message:
+          type: string
+        request_id:
+          type: string
+          description: 与 audit_log.request_id 对应
+
+    PriceEvalRequest:
+      type: object
+      required: [store_id]
+      properties:
+        store_id:
+          type: integer
+        business_date:
+          type: string
+          format: date
+          description: 缺省由 resolve_business_date 唯一入口推导（D-R17）
+        member_ref:
+          type: string
+          maxLength: 64
+          description: 会员标识，仅透传，不落会员域
+        channel:
+          type: string
+          enum: [pos, self_checkout, mobile_pos, scale]
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/PriceEvalLine'
+
+    PriceEvalLine:
+      type: object
+      required: [item_id, quantity]
+      properties:
+        line_no:
+          type: integer
+        item_id:
+          type: integer
+        uom_id:
+          type: integer
+        barcode_used:
+          type: string
+          maxLength: 64
+          description: 实际扫到的码（一品多码任一命中即同一 item_id）
+        quantity:
+          type: number
+          description: 按 uom_id 计量；称重商品为实际重量
+        snapshot_version:
+          type: string
+          description: 前端上次拿到的快照版本；不匹配 409
+
+    PriceEvalResponse:
+      type: object
+      required: [business_date, snapshot_version, lines]
+      properties:
+        business_date:
+          type: string
+          format: date
+        snapshot_version:
+          type: string
+        currency:
+          type: string
+          maxLength: 3
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PriceEvalLineResult'
+        totals:
+          $ref: '#/components/schemas/AmountTotals'
+
+    PriceEvalLineResult:
+      type: object
+      required: [line_no, unit_price, line_net, tax, hits]
+      properties:
+        line_no:
+          type: integer
+        unit_price:
+          type: number
+        line_net:
+          type: number
+        tax:
+          type: number
+        price_source:
+          type: string
+          enum: [rate_table, promotion, manual, offline_snapshot]
+        hits:
+          type: array
+          description: 命中的促销规则（服务端唯一真源，前端只回传引用）
+          items:
+            type: object
+            required: [rule_id, rule_version, amount]
+            properties:
+              rule_id:
+                type: integer
+              rule_version:
+                type: integer
+              tier_index:
+                type: integer
+              amount:
+                type: number
+
+    AmountTotals:
+      type: object
+      properties:
+        gross_amount:
+          type: number
+        discount_amount:
+          type: number
+        net_amount:
+          type: number
+        tax_amount:
+          type: number
+        rounding_amount:
+          type: number
+        paid_amount:
+          type: number
+        change_amount:
+          type: number
+
+    CreateTransactionRequest:
+      type: object
+      required: [store_id, device_id, local_seq, occurred_at, lines, payments]
+      properties:
+        store_id:
+          type: integer
+        device_id:
+          type: string
+          maxLength: 64
+        local_seq:
+          type: integer
+          description: 设备本地单调序号，落盘，离线重启不得回绕
+        register_id:
+          type: integer
+        shift_id:
+          type: integer
+        business_date:
+          type: string
+          format: date
+          description: 前端可留空；服务端按 store_profile.day_cutoff_time 解析并冻结（D-R17）
+        receipt_no:
+          type: string
+          maxLength: 64
+        occurred_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+          description: 离线补传时为实际上传时间
+        channel:
+          type: string
+          enum: [pos, self_checkout, mobile_pos, scale]
+        external_order_ref:
+          type: string
+          maxLength: 64
+        member_ref:
+          type: string
+          maxLength: 64
+        offline_snapshot_version:
+          type: string
+          description: 离线成交时使用的价格快照版本；在线交易留空
+        reversal_of_transaction_id:
+          type: integer
+          description: 整单冲正时指向原交易（交易不可改，只能冲正）
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TransactionLine'
+        discounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionDiscount'
+        payments:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Payment'
+
+    TransactionLine:
+      type: object
+      required: [line_no, line_type, item_id, quantity, unit_price, line_net]
+      properties:
+        line_no:
+          type: integer
+        line_type:
+          type: string
+          enum: [sale, return, deposit, fee]
+        item_id:
+          type: integer
+        barcode_used:
+          type: string
+          maxLength: 64
+        uom_id:
+          type: integer
+        quantity:
+          type: number
+        unit_price:
+          type: number
+        line_gross:
+          type: number
+        discount_allocated:
+          type: number
+        line_net:
+          type: number
+        tax_code_id:
+          type: integer
+        tax_amount:
+          type: number
+        price_source:
+          type: string
+          enum: [rate_table, promotion, manual, offline_snapshot]
+        promotion_hits:
+          type: array
+          description: 只传引用，金额由服务端重算
+          items:
+            type: object
+            required: [rule_id, rule_version]
+            properties:
+              rule_id:
+                type: integer
+              rule_version:
+                type: integer
+              tier_index:
+                type: integer
+        manual_price_reason:
+          type: string
+          maxLength: 255
+        approved_by_employee_id:
+          type: integer
+
+    TransactionDiscount:
+      type: object
+      required: [source, amount]
+      properties:
+        line_no:
+          type: integer
+        source:
+          type: string
+          enum: [promotion, manual, coupon, rounding, adjustment]
+        amount:
+          type: number
+        promotion_id:
+          type: integer
+        rule_id:
+          type: integer
+          description: 对齐 retail_transaction_discount.rule_id
+        rule_version:
+          type: integer
+        tier_index:
+          type: integer
+        approved_by_employee_id:
+          type: integer
+
+    Payment:
+      type: object
+      required: [line_no, direction, tender_type, amount]
+      properties:
+        line_no:
+          type: integer
+        direction:
+          type: string
+          enum: [in, out]
+        tender_type:
+          type: string
+          description: DB 枚举 tender_type（门店可扩展）；支付只登记，不接网关
+          maxLength: 32
+        amount:
+          type: number
+        external_ref:
+          type: string
+          maxLength: 96
+          description: 卡号后四位 / 交易流水号 / 券码
+        authorized_at:
+          type: string
+          format: date-time
+          description: 离线授权时间（离线白名单内允许）
+        captured_at:
+          type: string
+          format: date-time
+
+    CreateTransactionResponse:
+      type: object
+      required: [transaction_id, receipt_no, posting_state]
+      properties:
+        transaction_id:
+          type: integer
+        receipt_no:
+          type: string
+        business_date:
+          type: string
+          format: date
+        posting_state:
+          type: string
+          enum: [pending, posted, failed, reversed]
+        settlement_posted:
+          type: boolean
+          description: 迟到交易为 false（D-R20），平台另生成调整凭证与待办
+        idempotent_replay:
+          type: boolean
+          description: true 表示同键命中，返回的是已存在的原交易
+        snapshot_version:
+          type: string
+
+    SyncItemResult:
+      type: object
+      required: [local_seq, accepted]
+      properties:
+        local_seq:
+          type: integer
+        accepted:
+          type: boolean
+        transaction_id:
+          type: integer
+        settlement_posted:
+          type: boolean
+        rejected:
+          type: object
+          properties:
+            error_class:
+              type: string
+              enum: [VALIDATION, CONFLICT, AUTH]
+            message:
+              type: string
+
+    CreateReturnRequest:
+      type: object
+      required: [store_id, device_id, local_seq, occurred_at, return_type, lines, refund_tender_mode]
+      properties:
+        store_id:
+          type: integer
+        device_id:
+          type: string
+          maxLength: 64
+        local_seq:
+          type: integer
+          description: 与交易共用序列空间
+        register_id:
+          type: integer
+        shift_id:
+          type: integer
+        original_transaction_id:
+          type: integer
+          description: 无原单退货（需在线授权）时留空
+        original_store_id:
+          type: integer
+          description: 跨店退货时的原门店
+        return_no:
+          type: string
+          maxLength: 64
+        return_type:
+          type: string
+          enum: [refund, exchange, price_adjust]
+        refund_tender_mode:
+          type: string
+          enum: [same_as_original, override]
+        refund_payment_id:
+          type: integer
+          description: same_as_original 时必填（原支付行）
+        refund_total:
+          type: number
+        occurred_at:
+          type: string
+          format: date-time
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ReturnLine'
+
+    ReturnLine:
+      type: object
+      required: [line_no, original_line_id, item_id, quantity, line_refund_amount]
+      properties:
+        line_no:
+          type: integer
+        original_line_id:
+          type: integer
+          description: 必须引用原交易行；累计退货量不得超过原行数量
+        item_id:
+          type: integer
+        uom_id:
+          type: integer
+        quantity:
+          type: number
+        unit_price:
+          type: number
+        line_refund_amount:
+          type: number
+        tax_code_id:
+          type: integer
+        tax_amount:
+          type: number
+        reason_code:
+          type: string
+          maxLength: 32
+        is_restock:
+          type: boolean
+          description: 是否回架可售
+        return_stock_status:
+          type: string
+          enum: [unrestricted, blocked]
+          description: 不回架时落 blocked（报损），不新增 stock_segment 枚举
+
+    CreateReturnResponse:
+      type: object
+      required: [return_id, return_no, refund_payment_ids]
+      properties:
+        return_id:
+          type: integer
+        return_no:
+          type: string
+        idempotent_replay:
+          type: boolean
+        refund_payment_ids:
+          type: array
+          items:
+            type: integer
+        refund_total:
+          type: number
+
+    AvailabilityLine:
+      type: object
+      properties:
+        item_id:
+          type: integer
+        uom_id:
+          type: integer
+        on_hand:
+          type: number
+        reserved:
+          type: number
+        available:
+          type: number

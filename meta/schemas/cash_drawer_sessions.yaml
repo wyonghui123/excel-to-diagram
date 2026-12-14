@@ -1,0 +1,413 @@
+# 钱箱会话 (Cash Drawer Session) — 开箱 / 关箱 / 现金差异（R1 薄对象 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.16 / §12.1
+#
+# 口径:
+#  - opening_float 是派生快照：由 store_shift_declaration(type='start_amount') 回填，不可独立录入（D-R22），
+#    故声明为只读字段（semantics.readonly_always）
+#  - shift_id 只能指向 status='open' 的班次；班次关闭后不得新开钱箱
+#  - 手工开钱箱（is_forced_open=true）必须写 audit_log 并填 force_reason（D-R18）
+#  - 溢短（closing_count - expected_cash）只记录不调整账：差异进 store_day_close._line 与 tasks（D-R9）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: cash_drawer_session
+name: 钱箱会话
+table_name: cash_drawer_sessions
+description: 钱箱会话（开箱、备用金派生快照、实点与应有现金、差异）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 钱箱会话
+  category: core_entity
+  business_key: [shift_id, opened_at]
+
+parent_object: store_shift
+hierarchy:
+  enabled: true
+  parent_field: shift_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: shift_id
+    name: 班次
+    type: integer
+    db_column: shift_id
+    required: true
+    description: 所属班次（只允许关联 status='open' 的班次）
+    semantics:
+      meaning: 所属班次
+      display:
+        type: association
+        target_type: store_shift
+        display_field: shift_no
+      filterable: true
+      filter_type: relation
+      filter_label: 班次
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_shift
+        value_field: id
+        display_field: shift_no
+        filter: "status = 'open'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{shift_no}"
+        columns:
+          - field: shift_no
+            label: 班次号
+            width: 140
+    ui:
+      widget: select
+      relation: store_shift
+      multiple: false
+
+  - id: opened_by_employee_id
+    name: 开箱人
+    type: integer
+    db_column: opened_by_employee_id
+    required: true
+    description: 开箱人
+    semantics:
+      meaning: 开箱人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+  - id: opened_at
+    name: 开箱时间
+    type: datetime
+    db_column: opened_at
+    required: true
+    description: 开箱时间
+    semantics:
+      meaning: 开箱时间
+    ui:
+      widget: datetime
+
+  - id: opening_float
+    name: 备用金
+    type: decimal
+    db_column: opening_float
+    required: true
+    precision: 18
+    scale: 4
+    default: 0
+    description: 备用金派生快照（由 start_amount 声明回填；只读，不可独立录入）
+    semantics:
+      meaning: 备用金（派生快照）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: closing_count
+    name: 实点现金
+    type: decimal
+    db_column: closing_count
+    precision: 18
+    scale: 4
+    nullable: true
+    description: 实点现金（关箱时填写；system 不自动回填）
+    semantics:
+      meaning: 实点现金
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: expected_cash
+    name: 应有现金
+    type: decimal
+    db_column: expected_cash
+    precision: 18
+    scale: 4
+    nullable: true
+    description: 系统应有现金（关箱时由现金支付与收支派生写入）
+    semantics:
+      meaning: 系统应有现金
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: 钱箱状态
+    enum_values:
+      - value: open
+        label: 开箱
+        color: success
+        is_initial: true
+      - value: closed
+        label: 关箱
+        color: default
+    semantics:
+      meaning: 钱箱状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: cash_drawer_session_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: is_forced_open
+    name: 手工开箱
+    type: boolean
+    db_column: is_forced_open
+    required: true
+    default: false
+    description: 非正常流程开箱（true 时必须写审计并填 force_reason）
+    semantics:
+      meaning: 是否手工开箱
+    ui:
+      widget: switch
+
+  - id: force_reason
+    name: 手工开箱原因
+    type: text
+    db_column: force_reason
+    nullable: true
+    description: 手工开箱原因（is_forced_open=true 时必填）
+    semantics:
+      meaning: 手工开箱原因
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  - fields: [shift_id, status]
+    name: ix_cash_drawer_session_shift_status
+    description: 按班次查开/关箱（同一班次最多一个 open 由服务层校验）
+
+relations:
+  - id: cash_drawer_session_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+  - id: cash_drawer_session_to_shift
+    name: 班次
+    type: reference
+    target: store_shift
+    source_field: shift_id
+    target_field: id
+    cardinality: N:1
+    description: 所属班次（删除 cascade）
+  - id: cash_drawer_session_to_employee
+    name: 开箱人
+    type: reference
+    target: employee
+    source_field: opened_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 开箱人（删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 钱箱会话
+    description: 开箱、备用金、实点与应有现金
+    columns:
+      - field: store_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: shift_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: store_shift
+        display_field: shift_no
+      - field: opened_at
+        width: 160
+      - field: opening_float
+        width: 130
+      - field: closing_count
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields:
+      - force_reason
+    defaultSort:
+      field: opened_at
+      order: desc
+  form:
+    title: 钱箱会话
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, shift_id]
+          - fields: [opened_by_employee_id, opened_at]
+          - fields: [status]
+      - title: 现金
+        columns:
+          - fields: [opening_float]
+          - fields: [closing_count, expected_cash]
+      - title: 手工开箱
+        columns:
+          - fields: [is_forced_open]
+          - fields: [force_reason]
+  detail:
+    layout: tabs
+    title: "钱箱会话详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - shift_id
+          - opened_by_employee_id
+          - opened_at
+          - opening_float
+          - closing_count
+          - expected_cash
+          - status
+          - is_forced_open
+          - force_reason
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

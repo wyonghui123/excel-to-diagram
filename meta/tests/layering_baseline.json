@@ -52,6 +52,7 @@
       "D07",
       "D10",
       "D09",
+      "D11",
       "X1",
       "P01",
       "P02",
@@ -504,6 +505,22 @@
           "^storage_condition",
           "^territory",
           "^uom"
+        ]
+      },
+      "D11": {
+        "name": "零售（门店与 POS）",
+        "kind": "business",
+        "module_patterns": [
+          "^store_",
+          "^retail_",
+          "^promotion",
+          "^cash_drawer_"
+        ],
+        "schema_patterns": [
+          "^store_",
+          "^retail_",
+          "^promotion",
+          "^cash_drawer_"
         ]
       },
       "X1": {
@@ -2035,6 +2052,24 @@
         "layer": "L0",
         "owner": "hcm",
         "since": "2026-12-13"
+      },
+      "cash_drawer": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
+      },
+      "retail": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
+      },
+      "store": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
       }
     },
     "schema_domain_exceptions": [],
@@ -2074,6 +2109,9 @@
       ],
       "D10": [
         "L1"
+      ],
+      "D11": [
+        "L4"
       ],
       "X1": [
         "L1"
@@ -2502,7 +2540,11 @@
           "^reverse_consumption$",
           "^reversal_primitives$",
           "^rebate",
-          "^strategic_contract"
+          "^strategic_contract",
+          "^store_",
+          "^retail_",
+          "^promotion",
+          "^cash_drawer_"
         ],
         "may_import": [
           "L0",

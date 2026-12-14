@@ -1,0 +1,211 @@
+# -*- coding: utf-8 -*-
+"""零售 D11 · R1 钱箱会话服务（开箱 / 关箱 / 现金差异）。
+
+依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.16 / §12.3
+
+口径:
+  · ``opening_float`` 是派生快照：只能由 ``store_shift_declaration(type='start_amount')``
+    回填，本服务拒绝外部独立录入（D-R22）；
+  · ``shift_id`` 只能指向 ``status='open'`` 的班次；班次关闭后不得新开钱箱；
+  · 手工开钱箱（``is_forced_open=true``）必须填 ``force_reason``（审计由调用方落，D-R18）；
+  · 溢短 = ``closing_count - expected_cash``，只记录不调账，差异进日结与 ``tasks``（D-R9）；
+  · ``expected_cash`` = 备用金 + 现金收付净额；R1 无交易表时退化为备用金，
+    R4 起由 ``retail_payments``（cash + registered，join posted 交易）派生。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from meta.core.coercion import as_bool, as_int
+from meta.services.retail_common import (
+    RetailError, now, scoped_rows, tenant_id, transaction_scope,
+)
+from meta.services.store_shift_service import (
+    DECLARATION_TABLE, DRAWER_TABLE, STATUS_OPEN, StoreShiftService,
+)
+
+PAYMENT_TABLE = 'retail_payments'
+TXN_TABLE = 'retail_transactions'
+
+SESSION_OPEN = 'open'
+SESSION_CLOSED = 'closed'
+
+
+class CashDrawerService:
+    """钱箱会话：开箱（备用金派生）/ 关箱（实点与应有现金）。"""
+
+    def __init__(self, data_source):
+        self.ds = data_source
+
+    # ------------------------------------------------------------------ 读
+    def get_session(self, session_id: Any) -> Optional[Dict[str, Any]]:
+        rows = scoped_rows(
+            self.ds, 'SELECT * FROM cash_drawer_sessions WHERE id = ?',
+            [session_id], DRAWER_TABLE)
+        return rows[0] if rows else None
+
+    def require_session(self, session_id: Any) -> Dict[str, Any]:
+        session = self.get_session(session_id)
+        if session is None:
+            raise RetailError('DRAWER_SESSION_NOT_FOUND',
+                              '钱箱会话不存在: %s' % session_id,
+                              {'session_id': session_id})
+        return session
+
+    def list_sessions(self, shift_id: Any) -> List[Dict[str, Any]]:
+        rows = scoped_rows(
+            self.ds,
+            'SELECT * FROM cash_drawer_sessions WHERE shift_id = ? '
+            'ORDER BY opened_at ASC, id ASC',
+            [shift_id], DRAWER_TABLE)
+        return rows
+
+    def derive_opening_float(self, shift_id: Any) -> float:
+        """备用金快照 = 该班次 ``start_amount`` 声明合计（D-R22）。"""
+        rows = scoped_rows(
+            self.ds,
+            "SELECT COALESCE(SUM(amount), 0) AS total "
+            "FROM store_shift_declarations WHERE shift_id = ? "
+            "AND type = 'start_amount'",
+            [shift_id], DECLARATION_TABLE)
+        return float(rows[0].get('total') or 0.0) if rows else 0.0
+
+    # ---------------------------------------------------------------- 开箱
+    def open_session(self, payload: Dict[str, Any],
+                     actor: Optional[str] = None) -> Dict[str, Any]:
+        """开箱：班次必须 ``open``；备用金由声明派生，不接受外部录入。"""
+        payload = dict(payload or {})
+        shift_id = as_int(payload.get('shift_id'))
+        if shift_id is None:
+            raise RetailError('DRAWER_SHIFT_REQUIRED', '必须指定班次',
+                              {'field_name': 'shift_id'})
+        shift = StoreShiftService(self.ds).require_shift(shift_id)
+
+        if payload.get('opening_float') not in (None, ''):
+            raise RetailError(
+                'DRAWER_OPENING_FLOAT_READONLY',
+                'opening_float 为派生快照，只能由 start_amount 声明回填（D-R22）',
+                {'field_name': 'opening_float'})
+
+        forced = as_bool(payload.get('is_forced_open'))
+        force_reason = str(payload.get('force_reason') or '').strip()
+        if forced:
+            if not force_reason:
+                raise RetailError(
+                    'DRAWER_FORCE_REASON_REQUIRED',
+                    '手工开钱箱必须填写 force_reason（D-R18）',
+                    {'field_name': 'force_reason'})
+        elif str(shift.get('status') or '') != STATUS_OPEN:
+            raise RetailError(
+                'DRAWER_SHIFT_NOT_OPEN',
+                '班次 %s 处于 %s，不能开钱箱' % (shift_id, shift.get('status')),
+                {'shift_id': shift_id, 'status': shift.get('status')})
+
+        store_id = as_int(payload.get('store_id')) or as_int(shift.get('store_id'))
+        if as_int(store_id) != as_int(shift.get('store_id')):
+            raise RetailError(
+                'DRAWER_STORE_MISMATCH',
+                '钱箱门店 %s 与班次门店 %s 不一致'
+                % (store_id, shift.get('store_id')),
+                {'store_id': store_id, 'shift_id': shift_id})
+
+        if self._open_session_count(shift_id):
+            raise RetailError(
+                'DRAWER_SESSION_OPEN_EXISTS',
+                '班次 %s 已有未关闭的钱箱会话' % shift_id,
+                {'shift_id': shift_id})
+
+        opened_by = (as_int(payload.get('opened_by_employee_id'))
+                     or as_int(shift.get('opened_by_employee_id')))
+        values = {
+            'store_id': store_id,
+            'shift_id': shift_id,
+            'opened_by_employee_id': opened_by,
+            'opened_at': str(payload.get('opened_at') or now()),
+            'opening_float': self.derive_opening_float(shift_id),
+            'status': SESSION_OPEN,
+            'is_forced_open': 1 if forced else 0,
+            'force_reason': force_reason or None,
+            'tenant_id': tenant_id(),
+            'created_at': now(),
+            'created_by': actor,
+        }
+        with transaction_scope(self.ds):
+            session_id = self.ds.insert(DRAWER_TABLE, values)
+        return self.get_session(session_id) or {}
+
+    # ---------------------------------------------------------------- 关箱
+    def close_session(self, session_id: Any, payload: Dict[str, Any],
+                      actor: Optional[str] = None) -> Dict[str, Any]:
+        """关箱：实点必填；``expected_cash`` 与差异只记录不调账。"""
+        payload = dict(payload or {})
+        session = self.require_session(session_id)
+        if str(session.get('status') or '') != SESSION_OPEN:
+            raise RetailError(
+                'DRAWER_SESSION_CLOSED',
+                '钱箱会话 %s 已关闭' % session_id,
+                {'session_id': session_id, 'status': session.get('status')})
+
+        closing_count = self._closing_count(payload.get('closing_count'))
+        expected_cash = self._expected_cash(session)
+        self.ds.update(DRAWER_TABLE, session_id, {
+            'closing_count': closing_count,
+            'expected_cash': expected_cash,
+            'status': SESSION_CLOSED,
+            'updated_by': actor,
+        })
+        return self.get_session(session_id) or {}
+
+    # ---------------------------------------------------------------- 内部
+    def _open_session_count(self, shift_id: Any) -> int:
+        rows = scoped_rows(
+            self.ds,
+            "SELECT COUNT(*) AS n FROM cash_drawer_sessions "
+            "WHERE shift_id = ? AND status = 'open'",
+            [shift_id], DRAWER_TABLE)
+        return int(rows[0].get('n') or 0) if rows else 0
+
+    def _expected_cash(self, session: Dict[str, Any]) -> float:
+        """应有现金 = 备用金 + 现金收付净额（无交易表时退化为备用金）。"""
+        opening = float(session.get('opening_float') or 0.0)
+        if not (self._table_exists(PAYMENT_TABLE)
+                and self._table_exists(TXN_TABLE)):
+            return opening
+        tid = tenant_id()
+        rows = scoped_rows(
+            self.ds,
+            "SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' "
+            "THEN p.amount ELSE -p.amount END), 0) AS flow "
+            'FROM retail_payments p '
+            'JOIN retail_transactions t ON t.id = p.transaction_id '
+            "WHERE p.tenant_id = ? AND t.tenant_id = ? "
+            "AND p.tender_type = 'cash' AND p.status = 'registered' "
+            "AND t.status = 'posted' AND t.shift_id = ?",
+            [tid, tid, session.get('shift_id')], PAYMENT_TABLE)
+        cash_flow = float(rows[0].get('flow') or 0.0) if rows else 0.0
+        return opening + cash_flow
+
+    def _table_exists(self, table_name: str) -> bool:
+        rows = scoped_rows(
+            self.ds,
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            [table_name], 'sqlite_master')
+        return bool(rows)
+
+    @staticmethod
+    def _closing_count(value: Any) -> float:
+        if value is None or value == '':
+            raise RetailError('DRAWER_CLOSING_COUNT_REQUIRED',
+                              '关箱必须填写实点金额 closing_count',
+                              {'field_name': 'closing_count'})
+        try:
+            count = float(value)
+        except (TypeError, ValueError):
+            raise RetailError('DRAWER_CLOSING_COUNT_INVALID',
+                              '实点金额必须是数字: %r' % value,
+                              {'field_name': 'closing_count'})
+        if count < 0:
+            raise RetailError('DRAWER_CLOSING_COUNT_INVALID',
+                              '实点金额必须 ≥ 0: %r' % count,
+                              {'field_name': 'closing_count'})
+        return count

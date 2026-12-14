@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-13 20:58:11.982821
+-- 生成时间: 2026-12-14 00:23:53.517393
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1870,6 +1870,29 @@ CREATE TABLE IF NOT EXISTS case_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
+)
+
+-- 钱箱会话: 钱箱会话（开箱、备用金派生快照、实点与应有现金、差异）
+CREATE TABLE IF NOT EXISTS cash_drawer_sessions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    opened_by_employee_id INTEGER NOT NULL,
+    opened_at DATETIME NOT NULL,
+    opening_float REAL NOT NULL DEFAULT 0,
+    closing_count REAL,
+    expected_cash REAL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    is_forced_open INTEGER NOT NULL DEFAULT 0,
+    force_reason TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id)
 )
 
 -- 变更事件: 变更事件记录所有业务对象的变更事件，支持事件驱动架构和通知分发
@@ -7231,6 +7254,63 @@ CREATE TABLE IF NOT EXISTS project_task_dependencies (
     FOREIGN KEY (successor_task_id) REFERENCES project_tasks(id)
 )
 
+-- 促销活动: 促销活动头（编码、名称、渠道、时间窗、状态、审批单引用）
+CREATE TABLE IF NOT EXISTS promotions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'pos', 'online_pickup', 'marketplace')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'active', 'expired', 'revoked')),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME NOT NULL,
+    approval_request_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id)
+)
+
+-- 促销规则: 促销规则（规则类型、并发模式、优先级、门槛/优惠 JSON、参数契约版本、规则版本）
+CREATE TABLE IF NOT EXISTS promotion_rules (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    promotion_id INTEGER NOT NULL,
+    type VARCHAR(30) NOT NULL CHECK (type IN ('amount_off', 'percent_off', 'buy_x_get_y', 'nth_discount', 'bundle_price', 'time_window_discount', 'member_price')),
+    concurrency_mode VARCHAR(20) NOT NULL DEFAULT 'exclusive' CHECK (concurrency_mode IN ('exclusive', 'best_price')),
+    priority INTEGER NOT NULL DEFAULT 100,
+    condition TEXT,
+    benefit TEXT NOT NULL,
+    params_schema_version VARCHAR(20) NOT NULL DEFAULT 'v1',
+    version INTEGER NOT NULL DEFAULT 1,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (promotion_id) REFERENCES promotions(id)
+)
+
+-- 促销适用范围: 促销适用范围（范围类型 + 引用值；门店 / 商品 / 商品组外键为解析落地列）
+CREATE TABLE IF NOT EXISTS promotion_scopes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    promotion_id INTEGER NOT NULL,
+    scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('store', 'store_group', 'store_type', 'item', 'item_group', 'category', 'member_tier')),
+    scope_ref VARCHAR(64) NOT NULL,
+    store_id INTEGER,
+    item_id INTEGER,
+    item_group_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (promotion_id) REFERENCES promotions(id),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (item_group_id) REFERENCES item_groups(id)
+)
+
 -- 采购合同: 采购合同头（承诺单据；行见 purchase_contract_line）
 CREATE TABLE IF NOT EXISTS purchase_contracts (
     created_at DATETIME,
@@ -8524,6 +8604,184 @@ CREATE TABLE IF NOT EXISTS resource_territory_assignments (
     FOREIGN KEY (territory_id) REFERENCES territories(id)
 )
 
+-- POS 支付行: POS 支付行（交易、行号、收/退款方向、支付方式、金额、外部参考号与状态）
+CREATE TABLE IF NOT EXISTS retail_payments (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaction_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    direction VARCHAR(20) NOT NULL DEFAULT 'in' CHECK (direction IN ('in', 'out')),
+    tender_type VARCHAR(20) NOT NULL,
+    amount REAL NOT NULL,
+    external_ref VARCHAR(128),
+    status VARCHAR(20) NOT NULL DEFAULT 'registered' CHECK (status IN ('registered', 'reversed')),
+    authorized_at DATETIME,
+    captured_at DATETIME,
+    original_payment_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (original_payment_id) REFERENCES retail_payments(id)
+)
+
+-- POS 退货单: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
+CREATE TABLE IF NOT EXISTS retail_returns (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    original_store_id INTEGER,
+    register_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    return_no VARCHAR(40) NOT NULL,
+    device_id VARCHAR(64) NOT NULL,
+    local_seq INTEGER NOT NULL,
+    original_transaction_id INTEGER,
+    return_type VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (return_type IN ('customer', 'price_adjust', 'damage')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'posted', 'rejected')),
+    refund_tender_mode VARCHAR(20) NOT NULL DEFAULT 'same_as_original' CHECK (refund_tender_mode IN ('same_as_original', 'override')),
+    refund_total REAL NOT NULL DEFAULT 0,
+    refund_payment_id INTEGER,
+    occurred_at DATETIME NOT NULL,
+    submitted_at DATETIME NOT NULL,
+    operated_by_employee_id INTEGER NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (original_store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (original_transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (refund_payment_id) REFERENCES retail_payments(id),
+    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id)
+)
+
+-- POS 退货行: POS 退货行（原交易行、商品、数量、退款金额、原因与回库状态）
+CREATE TABLE IF NOT EXISTS retail_return_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    retail_return_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    original_line_id INTEGER,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    quantity REAL NOT NULL,
+    unit_price REAL,
+    line_refund_amount REAL NOT NULL,
+    tax_code_id INTEGER,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    reason_code VARCHAR(30) NOT NULL DEFAULT 'other' CHECK (reason_code IN ('quality', 'wrong_item', 'no_receipt', 'cross_store', 'price_adjust', 'other')),
+    is_restock INTEGER NOT NULL DEFAULT 1,
+    return_stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (return_stock_status IN ('unrestricted', 'blocked')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (retail_return_id) REFERENCES retail_returns(id),
+    FOREIGN KEY (original_line_id) REFERENCES retail_transaction_lines(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id)
+)
+
+-- POS 交易: POS 交易（门店、收银台、班次、营业日、小票号、离线幂等键、金额与过账状态）
+CREATE TABLE IF NOT EXISTS retail_transactions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    register_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    receipt_no VARCHAR(40) NOT NULL,
+    device_id VARCHAR(64) NOT NULL,
+    local_seq INTEGER NOT NULL,
+    occurred_at DATETIME NOT NULL,
+    submitted_at DATETIME NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'pos' CHECK (channel IN ('pos', 'online_pickup', 'marketplace')),
+    external_order_ref VARCHAR(64),
+    currency VARCHAR(3) NOT NULL DEFAULT 'CNY',
+    gross_amount REAL NOT NULL,
+    discount_amount REAL NOT NULL DEFAULT 0,
+    net_amount REAL NOT NULL,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    rounding_amount REAL NOT NULL DEFAULT 0,
+    paid_amount REAL NOT NULL,
+    change_amount REAL NOT NULL DEFAULT 0,
+    member_ref VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'suspended', 'posted', 'voided')),
+    posting_state VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (posting_state IN ('pending', 'posted', 'failed')),
+    posting_error TEXT,
+    operated_by_employee_id INTEGER NOT NULL,
+    reversal_of_transaction_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (reversal_of_transaction_id) REFERENCES retail_transactions(id)
+)
+
+-- POS 交易折扣: POS 交易折扣（折扣类型、金额、分摊行、促销引用与审批人）
+CREATE TABLE IF NOT EXISTS retail_transaction_discounts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaction_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    source VARCHAR(20) NOT NULL CHECK (source IN ('promotion', 'manual', 'coupon', 'rounding', 'adjustment')),
+    amount REAL NOT NULL,
+    promotion_id INTEGER,
+    rule_id VARCHAR(64),
+    rule_version INTEGER,
+    tier_index INTEGER,
+    approved_by_employee_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (promotion_id) REFERENCES promotions(id),
+    FOREIGN KEY (approved_by_employee_id) REFERENCES employees(id)
+)
+
+-- POS 交易行: POS 交易行（商品、条码、数量、原价、成交价、行金额、税码与价格快照）
+CREATE TABLE IF NOT EXISTS retail_transaction_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaction_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    line_type VARCHAR(20) NOT NULL DEFAULT 'item' CHECK (line_type IN ('item', 'service', 'fee', 'deposit')),
+    item_id INTEGER NOT NULL,
+    barcode_used VARCHAR(64),
+    uom_id INTEGER NOT NULL,
+    quantity REAL NOT NULL,
+    unit_price REAL NOT NULL,
+    line_gross REAL NOT NULL,
+    discount_allocated REAL NOT NULL DEFAULT 0,
+    line_net REAL NOT NULL,
+    tax_code_id INTEGER,
+    tax_amount REAL NOT NULL DEFAULT 0,
+    price_source VARCHAR(20) NOT NULL DEFAULT 'rate_table' CHECK (price_source IN ('rate_table', 'manual', 'promotion', 'clearance')),
+    promotion_hits TEXT,
+    manual_price_reason TEXT,
+    approved_by_employee_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
+    FOREIGN KEY (approved_by_employee_id) REFERENCES employees(id)
+)
+
 -- 规则挂起: 规则命中后的挂起明细；部分唯一索引保证同一对象同一规则只有一条 active 行
 CREATE TABLE IF NOT EXISTS holds (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -9746,6 +10004,213 @@ CREATE TABLE IF NOT EXISTS storage_conditions (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
+)
+
+-- 门店营业日历: 门店营业日历（营业日时段、临时闭店与节假日例外）
+CREATE TABLE IF NOT EXISTS store_calendars (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    open_time VARCHAR(8),
+    close_time VARCHAR(8),
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'holiday')),
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id)
+)
+
+-- 门店收银台: 门店收银台（编号、POS 设备绑定、启停状态）
+CREATE TABLE IF NOT EXISTS store_cash_registers (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    code VARCHAR(40) NOT NULL,
+    device_id VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    remark TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id)
+)
+
+-- 门店日结: 门店日结（门店、营业日、期望/声明/差异快照、关账人/关账时间）
+CREATE TABLE IF NOT EXISTS store_day_closes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'counting', 'balanced', 'diff_pending', 'closed')),
+    transaction_count INTEGER NOT NULL,
+    sales_net_amount REAL NOT NULL,
+    refund_amount REAL NOT NULL,
+    discount_amount REAL NOT NULL,
+    expected_by_tender TEXT,
+    declared_by_tender TEXT,
+    diff_by_tender TEXT,
+    diff_total REAL,
+    closed_by_employee_id INTEGER,
+    closed_at DATETIME,
+    is_locked INTEGER NOT NULL DEFAULT 0,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
+)
+
+-- 门店日结行: 门店日结行（按支付方式的系统应收、声明实收、差异与状态）
+CREATE TABLE IF NOT EXISTS store_day_close_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_day_close_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    tender_type VARCHAR(20) NOT NULL CHECK (tender_type IN ('cash', 'card', 'wechat', 'alipay', 'voucher', 'other')),
+    expected_amount REAL NOT NULL,
+    declared_amount REAL NOT NULL,
+    diff_amount REAL,
+    diff_type VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (diff_type IN ('none', 'shortage', 'overage', 'tender_mismatch', 'other')),
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'balanced', 'diff_pending')),
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_day_close_id) REFERENCES store_day_closes(id)
+)
+
+-- 门店经营属性: 门店经营属性（1:1 挂 location；价格管控、营业日切点、门店状态）
+CREATE TABLE IF NOT EXISTS store_profiles (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    location_id INTEGER NOT NULL,
+    franchise_type VARCHAR(20) NOT NULL DEFAULT 'direct' CHECK (franchise_type IN ('direct', 'franchise', 'joint')),
+    price_control_mode VARCHAR(20) NOT NULL DEFAULT 'central' CHECK (price_control_mode IN ('central', 'store_editable', 'store_range')),
+    min_margin_pct REAL,
+    max_discount_pct REAL,
+    day_cutoff_time VARCHAR(8) NOT NULL DEFAULT '00:00',
+    manager_employee_id INTEGER,
+    default_rate_table_id INTEGER,
+    default_tax_classification_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'closed')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, location_id),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (manager_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (default_rate_table_id) REFERENCES rate_tables(id),
+    FOREIGN KEY (default_tax_classification_id) REFERENCES tax_classifications(id)
+)
+
+-- 门店收货确认: 门店收货确认（收货单、门店、收货人、差异数量/金额、确认状态、差异处理任务）
+CREATE TABLE IF NOT EXISTS store_receipt_notes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receipt_id INTEGER NOT NULL,
+    store_id INTEGER NOT NULL,
+    received_by_employee_id INTEGER NOT NULL,
+    received_at DATETIME NOT NULL,
+    variance_qty REAL NOT NULL DEFAULT 0,
+    variance_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'disputed')),
+    dispute_task_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (received_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (dispute_task_id) REFERENCES tasks(id)
+)
+
+-- 收银班次: 收银班次（门店、收银台、收银员、营业日、开班/盲关/关账）
+CREATE TABLE IF NOT EXISTS store_shifts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    register_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    shift_no VARCHAR(20) NOT NULL,
+    opened_by_employee_id INTEGER NOT NULL,
+    opened_at DATETIME NOT NULL,
+    blind_closed_at DATETIME,
+    closed_at DATETIME,
+    closed_by_employee_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'suspended', 'blind_closed', 'closed', 'voided')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id),
+    FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
+    FOREIGN KEY (opened_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
+)
+
+-- 班次金额声明: 班次金额声明（起始金额 / 支付方式声明；盲关后可补录）
+CREATE TABLE IF NOT EXISTS store_shift_declarations (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shift_id INTEGER NOT NULL,
+    type VARCHAR(30) NOT NULL CHECK (type IN ('start_amount', 'tender_declaration')),
+    tender_type VARCHAR(20) NOT NULL,
+    amount REAL NOT NULL,
+    declared_by_employee_id INTEGER NOT NULL,
+    declared_at DATETIME NOT NULL,
+    is_post_blind INTEGER NOT NULL DEFAULT 0,
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
+    FOREIGN KEY (declared_by_employee_id) REFERENCES employees(id)
+)
+
+-- 门店日清单: 门店日清单（门店、营业日、日清基准时刻、状态；明细见 store_stock_clearance_line）
+CREATE TABLE IF NOT EXISTS store_stock_clearances (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL,
+    business_date DATETIME NOT NULL,
+    cutoff_time VARCHAR(8) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'executed', 'cancelled')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_id) REFERENCES locations(id)
+)
+
+-- 日清行: 日清行（商品、批次、清零前数量、清零数量、报损数量、废弃方式、折价档位）
+CREATE TABLE IF NOT EXISTS store_stock_clearance_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_stock_clearance_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    batch_id INTEGER,
+    qty_before REAL NOT NULL,
+    qty_cleared REAL NOT NULL DEFAULT 0,
+    qty_damaged REAL NOT NULL DEFAULT 0,
+    disposal_mode VARCHAR(20) CHECK (disposal_mode IN ('discard', 'staff_meal', 'transfer')),
+    discount_tiers TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (store_stock_clearance_id) REFERENCES store_stock_clearances(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (batch_id) REFERENCES batches(id)
 )
 
 -- 供应商问卷答案: 供应商问卷单题答案
@@ -12452,6 +12917,12 @@ CREATE INDEX IF NOT EXISTS idx_case_types_name ON case_types(name)
 CREATE INDEX IF NOT EXISTS idx_case_types_tenant ON case_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_case_types_uid ON case_types(uid)
 
+-- Indexes for 钱箱会话
+CREATE INDEX IF NOT EXISTS ix_cash_drawer_session_shift_status ON cash_drawer_sessions(shift_id, status)
+CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_opened_at ON cash_drawer_sessions(opened_at)
+CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_tenant ON cash_drawer_sessions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cash_drawer_sessions_uid ON cash_drawer_sessions(uid)
+
 -- Indexes for 变更事件
 CREATE INDEX IF NOT EXISTS idx_change_events_object_type ON change_events(object_type)
 CREATE INDEX IF NOT EXISTS idx_change_events_object_id ON change_events(object_id)
@@ -14078,6 +14549,28 @@ CREATE INDEX IF NOT EXISTS idx_ptd_successor ON project_task_dependencies(succes
 CREATE INDEX IF NOT EXISTS idx_project_task_dependencies_tenant ON project_task_dependencies(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_task_dependencies_uid ON project_task_dependencies(uid)
 
+-- Indexes for 促销活动
+CREATE UNIQUE INDEX IF NOT EXISTS uq_promotions_code ON promotions(tenant_id, code)
+CREATE INDEX IF NOT EXISTS ix_promotions_status_window ON promotions(status, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_promotions_tenant ON promotions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_promotions_uid ON promotions(uid)
+
+-- Indexes for 促销规则
+CREATE INDEX IF NOT EXISTS idx_promotion_rules_promotion_id ON promotion_rules(promotion_id)
+CREATE INDEX IF NOT EXISTS ix_promotion_rules_promotion_priority ON promotion_rules(promotion_id, priority)
+CREATE INDEX IF NOT EXISTS ix_promotion_rules_type ON promotion_rules(type)
+CREATE INDEX IF NOT EXISTS idx_promotion_rules_tenant ON promotion_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_rules_uid ON promotion_rules(uid)
+
+-- Indexes for 促销适用范围
+CREATE INDEX IF NOT EXISTS idx_promotion_scopes_promotion_id ON promotion_scopes(promotion_id)
+CREATE INDEX IF NOT EXISTS idx_promotion_scopes_item_id ON promotion_scopes(item_id)
+CREATE INDEX IF NOT EXISTS idx_promotion_scopes_item_group_id ON promotion_scopes(item_group_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_promotion_scopes_scope ON promotion_scopes(tenant_id, promotion_id, scope_type, scope_ref)
+CREATE INDEX IF NOT EXISTS ix_promotion_scopes_store_promotion ON promotion_scopes(store_id, promotion_id)
+CREATE INDEX IF NOT EXISTS idx_promotion_scopes_tenant ON promotion_scopes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_scopes_uid ON promotion_scopes(uid)
+
 -- Indexes for 采购合同
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_contract_no ON purchase_contracts(tenant_id, contract_no)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_supplier ON purchase_contracts(supplier_party_id)
@@ -14426,6 +14919,62 @@ CREATE INDEX IF NOT EXISTS idx_resource_territory_assignment_territory ON resour
 CREATE INDEX IF NOT EXISTS idx_resource_territory_assignments_tenant ON resource_territory_assignments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_resource_territory_assignments_uid ON resource_territory_assignments(uid)
 
+-- Indexes for POS 支付行
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_payment_line_no ON retail_payments(tenant_id, transaction_id, line_no)
+CREATE INDEX IF NOT EXISTS ix_retail_payment_transaction_direction ON retail_payments(transaction_id, direction)
+CREATE INDEX IF NOT EXISTS ix_retail_payment_tender ON retail_payments(tender_type)
+CREATE INDEX IF NOT EXISTS ix_retail_payment_original ON retail_payments(original_payment_id)
+CREATE INDEX IF NOT EXISTS idx_retail_payments_tenant ON retail_payments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_payments_uid ON retail_payments(uid)
+
+-- Indexes for POS 退货单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_no ON retail_returns(tenant_id, store_id, return_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_offline_key ON retail_returns(tenant_id, store_id, device_id, local_seq)
+CREATE INDEX IF NOT EXISTS ix_retail_return_original_transaction ON retail_returns(original_transaction_id)
+CREATE INDEX IF NOT EXISTS ix_retail_return_store_date ON retail_returns(store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_return_status ON retail_returns(status)
+CREATE INDEX IF NOT EXISTS ix_retail_return_original_store ON retail_returns(original_store_id)
+CREATE INDEX IF NOT EXISTS idx_retail_returns_occurred_at ON retail_returns(occurred_at)
+CREATE INDEX IF NOT EXISTS idx_retail_returns_tenant ON retail_returns(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_returns_uid ON retail_returns(uid)
+
+-- Indexes for POS 退货行
+CREATE INDEX IF NOT EXISTS idx_retail_return_lines_retail_return_id ON retail_return_lines(retail_return_id)
+CREATE INDEX IF NOT EXISTS idx_retail_return_lines_uom_id ON retail_return_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_retail_return_lines_tax_code_id ON retail_return_lines(tax_code_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_line_no ON retail_return_lines(tenant_id, retail_return_id, line_no)
+CREATE INDEX IF NOT EXISTS ix_retail_return_line_original ON retail_return_lines(original_line_id)
+CREATE INDEX IF NOT EXISTS ix_retail_return_line_item ON retail_return_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_retail_return_lines_tenant ON retail_return_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_return_lines_uid ON retail_return_lines(uid)
+
+-- Indexes for POS 交易
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_receipt ON retail_transactions(tenant_id, store_id, receipt_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_offline_key ON retail_transactions(tenant_id, store_id, device_id, local_seq)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_store_date ON retail_transactions(store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(shift_id)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_reversal ON retail_transactions(reversal_of_transaction_id)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
+CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)
+
+-- Indexes for POS 交易折扣
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_discount_line ON retail_transaction_discounts(transaction_id, line_no)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_discount_promotion ON retail_transaction_discounts(promotion_id)
+CREATE INDEX IF NOT EXISTS idx_retail_transaction_discounts_tenant ON retail_transaction_discounts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transaction_discounts_uid ON retail_transaction_discounts(uid)
+
+-- Indexes for POS 交易行
+CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_uom_id ON retail_transaction_lines(uom_id)
+CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_tax_code_id ON retail_transaction_lines(tax_code_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_line_no ON retail_transaction_lines(tenant_id, transaction_id, line_no)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_transaction ON retail_transaction_lines(transaction_id)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_item ON retail_transaction_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_tenant ON retail_transaction_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transaction_lines_uid ON retail_transaction_lines(uid)
+
 -- Indexes for 规则挂起
 CREATE INDEX IF NOT EXISTS idx_holds_active ON holds(object_type, record_id) WHERE released_at IS NULL
 CREATE UNIQUE INDEX IF NOT EXISTS uq_holds_active ON holds(tenant_id, object_type, record_id, rule_key) WHERE released_at IS NULL
@@ -14767,6 +15316,71 @@ CREATE INDEX IF NOT EXISTS idx_storage_condition_status ON storage_conditions(st
 CREATE INDEX IF NOT EXISTS idx_storage_conditions_name ON storage_conditions(name)
 CREATE INDEX IF NOT EXISTS idx_storage_conditions_tenant ON storage_conditions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_storage_conditions_uid ON storage_conditions(uid)
+
+-- Indexes for 门店营业日历
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_calendar_store_date ON store_calendars(tenant_id, store_id, business_date)
+CREATE INDEX IF NOT EXISTS idx_store_calendars_tenant ON store_calendars(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_calendars_uid ON store_calendars(uid)
+
+-- Indexes for 门店收银台
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_cash_register_code ON store_cash_registers(tenant_id, store_id, code)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_cash_register_device ON store_cash_registers(tenant_id, store_id, device_id)
+CREATE INDEX IF NOT EXISTS idx_store_cash_registers_tenant ON store_cash_registers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_cash_registers_uid ON store_cash_registers(uid)
+
+-- Indexes for 门店日结
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_day_close_store_date ON store_day_closes(tenant_id, store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_store_day_close_status ON store_day_closes(status)
+CREATE INDEX IF NOT EXISTS idx_store_day_closes_tenant ON store_day_closes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_day_closes_uid ON store_day_closes(uid)
+
+-- Indexes for 门店日结行
+CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_store_day_close_id ON store_day_close_lines(store_day_close_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_day_close_line_tender ON store_day_close_lines(tenant_id, store_day_close_id, tender_type)
+CREATE INDEX IF NOT EXISTS ix_store_day_close_line_diff_type ON store_day_close_lines(diff_type)
+CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_line_no ON store_day_close_lines(line_no)
+CREATE INDEX IF NOT EXISTS idx_store_day_close_lines_tenant ON store_day_close_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_day_close_lines_uid ON store_day_close_lines(uid)
+
+-- Indexes for 门店经营属性
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_profile_location ON store_profiles(tenant_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_store_profiles_id ON store_profiles(id)
+CREATE INDEX IF NOT EXISTS idx_store_profiles_tenant ON store_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_profiles_uid ON store_profiles(uid)
+
+-- Indexes for 门店收货确认
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_receipt_notes_receipt ON store_receipt_notes(tenant_id, receipt_id)
+CREATE INDEX IF NOT EXISTS ix_store_receipt_notes_store_status ON store_receipt_notes(store_id, status)
+CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_received_at ON store_receipt_notes(received_at)
+CREATE INDEX IF NOT EXISTS idx_store_receipt_notes_tenant ON store_receipt_notes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_receipt_notes_uid ON store_receipt_notes(uid)
+
+-- Indexes for 收银班次
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_no ON store_shifts(tenant_id, store_id, business_date, register_id, shift_no)
+CREATE INDEX IF NOT EXISTS ix_store_shift_register_status ON store_shifts(register_id, status)
+CREATE INDEX IF NOT EXISTS idx_store_shifts_opened_at ON store_shifts(opened_at)
+CREATE INDEX IF NOT EXISTS idx_store_shifts_tenant ON store_shifts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shifts_uid ON store_shifts(uid)
+
+-- Indexes for 班次金额声明
+CREATE INDEX IF NOT EXISTS ix_store_shift_declaration_shift_type ON store_shift_declarations(shift_id, type)
+CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_declared_at ON store_shift_declarations(declared_at)
+CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_tenant ON store_shift_declarations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shift_declarations_uid ON store_shift_declarations(uid)
+
+-- Indexes for 门店日清单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_stock_clearances_store_date ON store_stock_clearances(tenant_id, store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_store_stock_clearances_status_date ON store_stock_clearances(status, business_date)
+CREATE INDEX IF NOT EXISTS idx_store_stock_clearances_tenant ON store_stock_clearances(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearances_uid ON store_stock_clearances(uid)
+
+-- Indexes for 日清行
+CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_store_stock_clearance_id ON store_stock_clearance_lines(store_stock_clearance_id)
+CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_batch_id ON store_stock_clearance_lines(batch_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_stock_clearance_lines_line ON store_stock_clearance_lines(tenant_id, store_stock_clearance_id, line_no)
+CREATE INDEX IF NOT EXISTS ix_store_stock_clearance_lines_item ON store_stock_clearance_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_store_stock_clearance_lines_tenant ON store_stock_clearance_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_store_stock_clearance_lines_uid ON store_stock_clearance_lines(uid)
 
 -- Indexes for 供应商问卷答案
 CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_attachment_id ON supplier_form_answer(attachment_id)

@@ -1,0 +1,507 @@
+# 门店经营属性 (Store Profile) — 1:1 挂 location（R1 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.1 / §12.1
+#
+# 口径:
+#  - 一个 warehouse_role='store' 的 location 最多一条 profile；无 profile 不能开班次/建交易
+#  - 价格管控三档（D-R11）：central / store_editable / store_range；
+#    store_range 时 min_margin_pct 与 max_discount_pct 至少填一项，否则门店改价一律拒绝
+#  - 负库存不落本表：门店级开关读控制参数 allow_negative_stock（inventory_guard_service 解析 org/location）
+#  - 营业日切点 day_cutoff_time 只在此声明一次，交易归属 business_date 由 resolve_business_date 统一计算（D-R17/D-R21）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_profile
+name: 门店经营属性
+table_name: store_profiles
+description: 门店经营属性（1:1 挂 location；价格管控、营业日切点、门店状态）
+display_name_field: location_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店经营属性
+  category: core_entity
+  business_key: [location_id]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: location_id
+    name: 门店
+    type: integer
+    db_column: location_id
+    required: true
+    unique: true
+    description: 门店引用（必须 warehouse_role='store'；一个门店最多一条 profile）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: franchise_type
+    name: 门店类型
+    type: string
+    db_column: franchise_type
+    required: true
+    default: direct
+    max_length: 20
+    description: 门店类型（直营 / 加盟 / 联营；一期业务只跑直营）
+    enum_values:
+      - value: direct
+        label: 直营
+        color: success
+        is_initial: true
+      - value: franchise
+        label: 加盟
+        color: warning
+      - value: joint
+        label: 联营
+        color: info
+    semantics:
+      meaning: 门店经营类型
+      filterable: true
+      filter_type: enum
+      filter_label: 门店类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_franchise_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: price_control_mode
+    name: 价格管控
+    type: string
+    db_column: price_control_mode
+    required: true
+    default: central
+    max_length: 20
+    description: 门店价格管控档位（总部定价 / 门店可改 / 门店区间内可改）
+    enum_values:
+      - value: central
+        label: 总部定价
+        color: default
+        is_initial: true
+      - value: store_editable
+        label: 门店可改
+        color: warning
+      - value: store_range
+        label: 区间内可改
+        color: info
+    semantics:
+      meaning: 门店价格管控档位
+      filterable: true
+      filter_type: enum
+      filter_label: 价格管控
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_price_control_mode
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: min_margin_pct
+    name: 最低毛利率
+    type: decimal
+    db_column: min_margin_pct
+    precision: 6
+    scale: 4
+    nullable: true
+    description: 门店改价毛利率下限（0–1；price_control_mode='store_range' 时与 max_discount_pct 至少填一项）
+    semantics:
+      meaning: 门店改价毛利率下限
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+      max: 1
+
+  - id: max_discount_pct
+    name: 最大折扣率
+    type: decimal
+    db_column: max_discount_pct
+    precision: 6
+    scale: 4
+    nullable: true
+    description: 门店改价最大折扣（0–1；price_control_mode='store_range' 时与 min_margin_pct 至少填一项）
+    semantics:
+      meaning: 门店改价最大折扣率
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+      max: 1
+
+  - id: day_cutoff_time
+    name: 营业日切点
+    type: string
+    db_column: day_cutoff_time
+    required: true
+    default: "00:00"
+    max_length: 8
+    pattern: "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+    description: 营业日切点（HH:MM[:SS]；早于切点提交的交易归前一营业日）
+    semantics:
+      meaning: 营业日切点
+    ui:
+      widget: input
+
+  - id: manager_employee_id
+    name: 店长
+    type: integer
+    db_column: manager_employee_id
+    nullable: true
+    description: 店长员工引用（承接审批与任务认领）
+    semantics:
+      meaning: 店长
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 店长
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+
+  - id: default_rate_table_id
+    name: 默认价目表
+    type: integer
+    db_column: default_rate_table_id
+    nullable: true
+    description: 门店缺省价目表（取价链路仍归定价域单点求值）
+    semantics:
+      meaning: 门店缺省价目表
+      display:
+        type: association
+        target_type: rate_table
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_table
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: rate_table
+      multiple: false
+      clearable: true
+
+  - id: default_tax_classification_id
+    name: 默认税务分类
+    type: integer
+    db_column: default_tax_classification_id
+    nullable: true
+    description: 门店默认税务分类（仅独立纳税主体填写；税码求值仍归税域单点）
+    semantics:
+      meaning: 门店默认税务分类
+      display:
+        type: association
+        target_type: tax_classification
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: tax_classification
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: tax_classification
+      multiple: false
+      clearable: true
+
+  - id: status
+    name: 门店状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 门店营业状态（停业/关店时禁止开班次与建交易，允许退货与日结收尾）
+    enum_values:
+      - value: active
+        label: 营业中
+        color: success
+        is_initial: true
+      - value: suspended
+        label: 暂停营业
+        color: warning
+      - value: closed
+        label: 已关店
+        color: danger
+    semantics:
+      meaning: 门店营业状态
+      filterable: true
+      filter_type: enum
+      filter_label: 门店状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_profile_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+indexes:
+  - fields: [location_id]
+    unique: true
+    name: uq_store_profile_location
+    description: 一个门店最多一条经营属性
+
+relations:
+  - id: store_profile_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（必须 warehouse_role='store'；删除 restrict）
+  - id: store_profile_to_employee
+    name: 店长
+    type: reference
+    target: employee
+    source_field: manager_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 店长引用（可空）
+  - id: store_profile_to_rate_table
+    name: 默认价目表
+    type: reference
+    target: rate_table
+    source_field: default_rate_table_id
+    target_field: id
+    cardinality: N:1
+    description: 门店缺省价目表引用（可空）
+  - id: store_profile_to_tax_classification
+    name: 默认税务分类
+    type: reference
+    target: tax_classification
+    source_field: default_tax_classification_id
+    target_field: id
+    cardinality: N:1
+    description: 门店默认税务分类引用（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店经营属性
+    description: 门店价格管控、营业日切点与营业状态
+    columns:
+      - field: location_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: franchise_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: price_control_mode
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: day_cutoff_time
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields:
+      - day_cutoff_time
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 门店经营属性
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [location_id, manager_employee_id]
+          - fields: [franchise_type, status]
+      - title: 价格管控
+        columns:
+          - fields: [price_control_mode]
+          - fields: [min_margin_pct, max_discount_pct]
+      - title: 营业与缺省
+        columns:
+          - fields: [day_cutoff_time]
+          - fields: [default_rate_table_id]
+          - fields: [default_tax_classification_id]
+  detail:
+    layout: tabs
+    title: "门店经营属性详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - location_id
+          - franchise_type
+          - price_control_mode
+          - min_margin_pct
+          - max_discount_pct
+          - day_cutoff_time
+          - manager_employee_id
+          - default_rate_table_id
+          - default_tax_classification_id
+          - status
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

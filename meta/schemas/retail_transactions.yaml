@@ -1,0 +1,808 @@
+# POS 交易 (Retail Transaction) — 门店收银小票头（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.4 / §6.1 / D-R7 / D-R20
+#
+# 口径:
+#  - 交易只落价格快照、不改库存原价：行价与优惠以 retail_transaction_line 快照为准，绝不回写
+#    rate_table / 成本 / 商品主数据
+#  - 交易不可改只能冲正：posted 后除 status→voided 外任何字段不可改；冲正新建反向交易
+#    （reversal_of_transaction_id），原单保持不变
+#  - 离线幂等键 (store_id, device_id, local_seq) 唯一；同键重放返回已存在的原交易（HTTP 200），
+#    不新建、不重复扣库（D-R7）
+#  - status 与 posting_state 正交：posted + failed 是合法组合（交易是事实、库存未落地），
+#    必须进 tasks 重试且不阻塞下一笔
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_transaction
+name: POS 交易
+table_name: retail_transactions
+description: POS 交易（门店、收银台、班次、营业日、小票号、离线幂等键、金额与过账状态）
+display_name_field: receipt_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 交易
+  category: core_entity
+  business_key: [store_id, receipt_no]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: register_id
+    name: 收银台
+    type: integer
+    db_column: register_id
+    required: true
+    description: 收银台引用（设备绑定与离线能力以收银台为准）
+    semantics:
+      meaning: 收银台
+      display:
+        type: association
+        target_type: store_cash_register
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 收银台
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_cash_register
+        value_field: id
+        display_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 编号
+            width: 140
+          - field: device_id
+            label: 设备
+            width: 160
+    ui:
+      widget: select
+      relation: store_cash_register
+      multiple: false
+
+  - id: shift_id
+    name: 班次
+    type: integer
+    db_column: shift_id
+    required: true
+    description: 所属班次（在线交易落在已关班次直接 VALIDATION）
+    semantics:
+      meaning: 所属班次
+      display:
+        type: association
+        target_type: store_shift
+        display_field: shift_no
+      filterable: true
+      filter_type: relation
+      filter_label: 班次
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_shift
+        value_field: id
+        display_field: shift_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{shift_no}"
+        columns:
+          - field: shift_no
+            label: 班次号
+            width: 140
+          - field: status
+            label: 状态
+            width: 120
+    ui:
+      widget: select
+      relation: store_shift
+      multiple: false
+
+  - id: business_date
+    name: 营业日
+    type: date
+    db_column: business_date
+    required: true
+    description: 营业日（提交时冻结；按 store_profile.day_cutoff_time 切日，跨切点交易归前一营业日）
+    semantics:
+      meaning: 营业日
+      filterable: true
+      filter_type: date
+      filter_label: 营业日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: receipt_no
+    name: 小票号
+    type: string
+    db_column: receipt_no
+    required: true
+    max_length: 40
+    description: 对外小票号（门店号 + 收银机号 + 序号；与 store_id 组合唯一）
+    semantics:
+      meaning: 对外小票号
+    ui:
+      widget: input
+
+  - id: device_id
+    name: 收银设备
+    type: string
+    db_column: device_id
+    required: true
+    max_length: 64
+    description: 收银设备标识（离线幂等键的一部分；未绑定设备的收银台不允许离线开单）
+    semantics:
+      meaning: 收银设备标识
+    ui:
+      widget: input
+
+  - id: local_seq
+    name: 本地序号
+    type: integer
+    db_column: local_seq
+    required: true
+    description: 设备本地序号（D-R7 离线幂等键；必须落盘，进程重启不回零）
+    semantics:
+      meaning: 设备本地序号
+    ui:
+      widget: number
+      min: 1
+
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    required: true
+    description: 客户端发生时间（库存过账按 occurred_at 排序）
+    semantics:
+      meaning: 客户端发生时间
+    ui:
+      widget: datetime
+
+  - id: submitted_at
+    name: 接收时间
+    type: datetime
+    db_column: submitted_at
+    required: true
+    description: 服务端接收时间（幂等键冲突时以首次接收为准）
+    semantics:
+      meaning: 服务端接收时间
+    ui:
+      widget: datetime
+
+  - id: channel
+    name: 交易渠道
+    type: string
+    db_column: channel
+    required: true
+    default: pos
+    max_length: 20
+    description: 交易渠道（pos / online_pickup / marketplace；后两者只作订单来源）
+    enum_values:
+      - value: pos
+        label: POS 门店
+        color: success
+        is_initial: true
+      - value: online_pickup
+        label: 线上下单门店提
+        color: info
+      - value: marketplace
+        label: 外部市场
+        color: warning
+    semantics:
+      meaning: 交易渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 交易渠道
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_channel
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: external_order_ref
+    name: 外部订单号
+    type: string
+    db_column: external_order_ref
+    nullable: true
+    max_length: 64
+    description: 线上单引用（非空时 channel ≠ pos）
+    semantics:
+      meaning: 外部订单号
+    ui:
+      widget: input
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    required: true
+    default: CNY
+    max_length: 3
+    description: 单币种（取门店币种）
+    semantics:
+      meaning: 币种
+    ui:
+      widget: input
+
+  - id: gross_amount
+    name: 原价合计
+    type: decimal
+    db_column: gross_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 原价合计（Σ 行 line_gross）
+    semantics:
+      meaning: 原价合计
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: discount_amount
+    name: 折扣合计
+    type: decimal
+    db_column: discount_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 折扣合计（Σ 行 discount_allocated）
+    semantics:
+      meaning: 折扣合计
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: net_amount
+    name: 净额
+    type: decimal
+    db_column: net_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 净额（net_amount = gross_amount − discount_amount）
+    semantics:
+      meaning: 净额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: tax_amount
+    name: 税额
+    type: decimal
+    db_column: tax_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 税额（Σ 行 tax_amount）
+    semantics:
+      meaning: 税额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: rounding_amount
+    name: 抹零金额
+    type: decimal
+    db_column: rounding_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 抹零金额（可正可负）
+    semantics:
+      meaning: 抹零金额
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: paid_amount
+    name: 实收金额
+    type: decimal
+    db_column: paid_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 实收金额（paid_amount = net_amount + tax_amount + rounding_amount）
+    semantics:
+      meaning: 实收金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: change_amount
+    name: 找零金额
+    type: decimal
+    db_column: change_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 找零金额（change_amount = paid_amount − 应收）
+    semantics:
+      meaning: 找零金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: member_ref
+    name: 会员标识
+    type: string
+    db_column: member_ref
+    nullable: true
+    max_length: 64
+    description: 会员标识（只建值，不建会员表；数据源待会员域）
+    semantics:
+      meaning: 会员标识
+    ui:
+      widget: input
+
+  - id: status
+    name: 业务状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 业务状态（draft / suspended / posted / voided）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: suspended
+        label: 挂单
+        color: warning
+      - value: posted
+        label: 已过账
+        color: success
+      - value: voided
+        label: 已作废
+        color: default
+    semantics:
+      meaning: 业务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 业务状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_transaction_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: posting_state
+    name: 过账状态
+    type: string
+    db_column: posting_state
+    required: true
+    default: pending
+    max_length: 20
+    description: 库存/账务落地状态（pending / posted / failed；与 status 正交）
+    enum_values:
+      - value: pending
+        label: 待过账
+        color: info
+        is_initial: true
+      - value: posted
+        label: 已过账
+        color: success
+      - value: failed
+        label: 过账失败
+        color: danger
+    semantics:
+      meaning: 过账状态
+      filterable: true
+      filter_type: enum
+      filter_label: 过账状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_posting_state
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: posting_error
+    name: 过账错误
+    type: text
+    db_column: posting_error
+    nullable: true
+    description: 过账失败原因（posting_state='failed' 时必填，进任务池重试）
+    semantics:
+      meaning: 过账失败原因
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: operated_by_employee_id
+    name: 收银员
+    type: integer
+    db_column: operated_by_employee_id
+    required: true
+    description: 操作人（审计可追溯：谁、何时、哪台设备、哪条规则）
+    semantics:
+      meaning: 收银员
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+  - id: reversal_of_transaction_id
+    name: 冲正原交易
+    type: integer
+    db_column: reversal_of_transaction_id
+    nullable: true
+    description: 整单冲正指向的原交易（本单为反向交易时填写）
+    semantics:
+      meaning: 冲正原交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction
+        value_field: id
+        display_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_transaction
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [store_id, receipt_no]
+    unique: true
+    name: uq_retail_transaction_receipt
+    description: 门店内小票号唯一
+  - fields: [store_id, device_id, local_seq]
+    unique: true
+    name: uq_retail_transaction_offline_key
+    description: 离线幂等键（D-R7；同键重放返回原交易，不重复扣库）
+  - fields: [store_id, business_date]
+    name: ix_retail_transaction_store_date
+    description: 按门店 + 营业日查小票
+  - fields: [shift_id]
+    name: ix_retail_transaction_shift
+    description: 按班次汇总（日结 / 关班校验 pending_posting）
+  - fields: [status]
+    name: ix_retail_transaction_status
+    description: 按业务状态查挂单 / 作废
+  - fields: [posting_state]
+    name: ix_retail_transaction_posting
+    description: 按过账状态查失败 / 待补传
+  - fields: [reversal_of_transaction_id]
+    name: ix_retail_transaction_reversal
+    description: 反查冲正关系（原单 → 反向交易）
+  - fields: [occurred_at]
+    name: ix_retail_transaction_occurred
+    description: 按发生时间排序过账（D-R20 迟到交易）
+
+relations:
+  - id: retail_transaction_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+  - id: retail_transaction_to_register
+    name: 收银台
+    type: reference
+    target: store_cash_register
+    source_field: register_id
+    target_field: id
+    cardinality: N:1
+    description: 收银台（删除 restrict）
+  - id: retail_transaction_to_shift
+    name: 班次
+    type: reference
+    target: store_shift
+    source_field: shift_id
+    target_field: id
+    cardinality: N:1
+    description: 所属班次（删除 restrict）
+  - id: retail_transaction_to_employee
+    name: 收银员
+    type: reference
+    target: employee
+    source_field: operated_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 收银员（删除 restrict）
+  - id: retail_transaction_to_reversal_of
+    name: 冲正原交易
+    type: reference
+    target: retail_transaction
+    source_field: reversal_of_transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 整单冲正指向原交易（自引用，可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 交易
+    description: 门店收银小票（只可冲正 / 退货，不可改）
+    columns:
+      - field: receipt_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: store_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: business_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: occurred_at
+        width: 160
+      - field: net_amount
+        width: 130
+      - field: paid_amount
+        width: 130
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: posting_state
+        width: 110
+        filterable: true
+        filter_type: select
+    searchFields:
+      - receipt_no
+      - external_order_ref
+      - member_ref
+    defaultSort:
+      field: occurred_at
+      order: desc
+  form:
+    title: POS 交易
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, register_id]
+          - fields: [shift_id, business_date]
+          - fields: [receipt_no, occurred_at]
+          - fields: [device_id, local_seq]
+      - title: 金额
+        columns:
+          - fields: [gross_amount, discount_amount]
+          - fields: [net_amount, tax_amount]
+          - fields: [rounding_amount, paid_amount]
+          - fields: [change_amount, currency]
+      - title: 状态与过账
+        columns:
+          - fields: [status, posting_state]
+          - fields: [operated_by_employee_id, submitted_at]
+          - fields: [reversal_of_transaction_id]
+          - fields: [posting_error]
+      - title: 渠道
+        columns:
+          - fields: [channel, external_order_ref]
+          - fields: [member_ref]
+  detail:
+    layout: tabs
+    title: "POS 交易详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - register_id
+          - shift_id
+          - business_date
+          - receipt_no
+          - occurred_at
+          - submitted_at
+          - device_id
+          - local_seq
+          - channel
+          - external_order_ref
+          - member_ref
+          - operated_by_employee_id
+      - id: amount
+        label: 金额
+        type: fields
+        fields:
+          - currency
+          - gross_amount
+          - discount_amount
+          - net_amount
+          - tax_amount
+          - rounding_amount
+          - paid_amount
+          - change_amount
+      - id: posting
+        label: 状态与冲正
+        type: fields
+        fields:
+          - status
+          - posting_state
+          - posting_error
+          - reversal_of_transaction_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

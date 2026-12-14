@@ -1,0 +1,341 @@
+# 班次金额声明 (Store Shift Declaration) — 起始金额 / 支付方式声明（R1 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.3 / §12.1
+#
+# 口径:
+#  - 声明是人工事实，系统不得用计算值回填；溢短 = 声明合计 − 系统应收
+#  - start_amount 每班恰好一次，且必须早于该班首笔 posted 交易；此时 tender_type 恒为 cash
+#  - tender_declaration 可多次追加；盲关后补录只追加、不覆盖（is_post_blind=true，note 必填）
+#  - 起始金额的唯一事实源是本表：cash_drawer_session.opening_float 只能由 start_amount 派生回填（D-R22）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；tender_type 走 DB 枚举，R1b v561 播种
+
+id: store_shift_declaration
+name: 班次金额声明
+table_name: store_shift_declarations
+description: 班次金额声明（起始金额 / 支付方式声明；盲关后可补录）
+display_name_field: type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 班次金额声明
+  category: core_entity
+  business_key: [shift_id, type, declared_at]
+
+parent_object: store_shift
+hierarchy:
+  enabled: true
+  parent_field: shift_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: shift_id
+    name: 班次
+    type: integer
+    db_column: shift_id
+    required: true
+    description: 所属班次
+    semantics:
+      meaning: 所属班次
+      display:
+        type: association
+        target_type: store_shift
+        display_field: shift_no
+    value_help:
+      source:
+        type: bo
+        target_bo: store_shift
+        value_field: id
+        display_field: shift_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{shift_no}"
+        columns:
+          - field: shift_no
+            label: 班次号
+            width: 140
+    ui:
+      widget: select
+      relation: store_shift
+      multiple: false
+
+  - id: type
+    name: 声明类型
+    type: string
+    db_column: type
+    required: true
+    max_length: 30
+    description: 声明类型（起始金额 / 支付方式声明）
+    enum_values:
+      - value: start_amount
+        label: 起始金额
+        color: primary
+      - value: tender_declaration
+        label: 支付方式声明
+        color: info
+    semantics:
+      meaning: 声明类型
+      filterable: true
+      filter_type: enum
+      filter_label: 声明类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: shift_declaration_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: tender_type
+    name: 支付方式
+    type: string
+    db_column: tender_type
+    required: true
+    max_length: 20
+    description: 支付方式（走 DB 枚举以便门店扩展；type=start_amount 时恒为 cash）
+    # [retail R1 2026-12-14] 不写 enum_values：DB 枚举 tender_type 为唯一真源且可扩，
+    #   若在 YAML 固化取值会生成 CHECK 约束，门店新增支付方式就需改 DDL（违反 R1b 口径）。
+    semantics:
+      meaning: 支付方式
+      filterable: true
+      filter_type: enum
+      filter_label: 支付方式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: tender_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: amount
+    name: 声明金额
+    type: decimal
+    db_column: amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 声明金额（人工清点值，不是系统计算值；≥ 0）
+    semantics:
+      meaning: 声明金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: declared_by_employee_id
+    name: 声明人
+    type: integer
+    db_column: declared_by_employee_id
+    required: true
+    description: 声明人
+    semantics:
+      meaning: 声明人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+  - id: declared_at
+    name: 声明时间
+    type: datetime
+    db_column: declared_at
+    required: true
+    description: 声明时间
+    semantics:
+      meaning: 声明时间
+    ui:
+      widget: datetime
+
+  - id: is_post_blind
+    name: 盲关后补录
+    type: boolean
+    db_column: is_post_blind
+    required: true
+    default: false
+    description: 盲关后补录标记（true 时 note 必填，只追加不覆盖）
+    semantics:
+      meaning: 是否盲关后补录
+    ui:
+      widget: switch
+
+  - id: note
+    name: 说明
+    type: text
+    db_column: note
+    nullable: true
+    description: 补录原因（is_post_blind=true 时必填）
+    semantics:
+      meaning: 说明
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  - fields: [shift_id, type]
+    name: ix_store_shift_declaration_shift_type
+    description: 按班次查声明（start_amount 恰好一次由服务层校验）
+
+relations:
+  - id: store_shift_declaration_to_shift
+    name: 班次
+    type: reference
+    target: store_shift
+    source_field: shift_id
+    target_field: id
+    cardinality: N:1
+    description: 所属班次（删除 cascade）
+  - id: store_shift_declaration_to_employee
+    name: 声明人
+    type: reference
+    target: employee
+    source_field: declared_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 声明人（删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 班次金额声明
+    description: 起始金额与支付方式声明（含盲关后补录）
+    columns:
+      - field: shift_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: store_shift
+        display_field: shift_no
+      - field: type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: tender_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 140
+      - field: declared_at
+        width: 160
+      - field: is_post_blind
+        width: 110
+    searchFields:
+      - note
+    defaultSort:
+      field: declared_at
+      order: desc
+  form:
+    title: 班次金额声明
+    layout: vertical
+    sections:
+      - title: 声明
+        columns:
+          - fields: [shift_id, type]
+          - fields: [tender_type, amount]
+          - fields: [declared_by_employee_id, declared_at]
+      - title: 补录
+        columns:
+          - fields: [is_post_blind]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "班次金额声明详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - shift_id
+          - type
+          - tender_type
+          - amount
+          - declared_by_employee_id
+          - declared_at
+          - is_post_blind
+          - note
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

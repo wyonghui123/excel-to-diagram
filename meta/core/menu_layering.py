@@ -29,6 +29,9 @@ GROUPS = (
      'icon': 'Calendar', 'color': '#6366f1'},
     {'code': 'sales', 'name': '销售履约', 'sort': 20,
      'icon': 'ShoppingCart', 'color': '#10b981'},
+    # [retail R0 2026-12-14] 零售（门店与 POS）独立顶层分组：门店/班次/促销/交易/日结
+    {'code': 'retail-operations', 'name': '零售运营', 'sort': 25,
+     'icon': 'Shop', 'color': '#ec4899'},
     {'code': 'procurement', 'name': '采购履约', 'sort': 30,
      'icon': 'ShoppingBag', 'color': '#f59e0b'},
     {'code': 'inventory-transfer', 'name': '库存与调拨', 'sort': 40,
@@ -86,6 +89,10 @@ _BO_RULES = (
     ('sales', (
         r'^(sales_|delivery|shipment|fulfillment_|demand_|allocation_|wave|'
         r'transport_|customer_invoice|customer_consignment)',
+    )),
+    # [retail R0 2026-12-14] 零售域：门店/班次/钱箱/促销/交易/退货/日结
+    ('retail-operations', (
+        r'^(store_|retail_|promotion|cash_drawer_)',
     )),
     ('production-execution', (
         r'^(work_order|work_plan|work_execution|production_|warehouse_task|'

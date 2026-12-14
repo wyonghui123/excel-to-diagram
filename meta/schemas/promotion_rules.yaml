@@ -1,0 +1,358 @@
+# 促销规则 (Promotion Rule) — 声明式规则：类型 / 并发 / 优先级 / 门槛与优惠（R3 / v563 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1
+#
+# 口径:
+#  - 规则参数（params）= condition（门槛）⊕ benefit（优惠）两段 JSON，只允许声明式表达，禁止脚本注入
+#  - params_schema_version 约束两段 JSON 的键白名单；规则变更升 version，不改历史行
+#  - concurrency_mode 一期只实现 exclusive（同一行取 priority 最小者）；best_price 仅预留字段
+#  - priority 默认 100，小者优先；同优先级比 version 新者，仍相同取优惠金额最大者
+#  - 交易快照只引用 rule_id + version；规则变更必须新版本行，旧版本不覆盖不删除
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: promotion_rule
+name: 促销规则
+table_name: promotion_rules
+description: 促销规则（规则类型、并发模式、优先级、门槛/优惠 JSON、参数契约版本、规则版本）
+display_name_field: type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 促销规则
+  category: core_entity
+  business_key: [promotion_id, type, version]
+
+parent_object: promotion
+hierarchy:
+  enabled: true
+  parent_field: promotion_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: promotion_id
+    name: 促销活动
+    type: integer
+    db_column: promotion_id
+    required: true
+    description: 所属活动引用（规则随活动级联）
+    semantics:
+      meaning: 促销活动
+      display:
+        type: association
+        target_type: promotion
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 促销活动
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: promotion
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 活动编码
+            width: 160
+          - field: name
+            label: 活动名称
+            width: 240
+    ui:
+      widget: select
+      relation: promotion
+      multiple: false
+
+  - id: type
+    name: 规则类型
+    type: string
+    db_column: type
+    required: true
+    max_length: 30
+    description: 规则类型（amount_off / percent_off / buy_x_get_y / nth_discount / bundle_price / time_window_discount / member_price）
+    enum_values:
+      - value: amount_off
+        label: 满减
+        color: primary
+      - value: percent_off
+        label: 折扣
+        color: primary
+      - value: buy_x_get_y
+        label: 买赠
+        color: info
+      - value: nth_discount
+        label: 第 N 件优惠
+        color: info
+      - value: bundle_price
+        label: 组合价
+        color: info
+      - value: time_window_discount
+        label: 时段折价
+        color: warning
+      - value: member_price
+        label: 会员价
+        color: success
+    semantics:
+      meaning: 规则类型
+      filterable: true
+      filter_type: enum
+      filter_label: 规则类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: promotion_rule_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: concurrency_mode
+    name: 并发模式
+    type: string
+    db_column: concurrency_mode
+    required: true
+    default: exclusive
+    max_length: 20
+    description: 并发模式（exclusive = 排他，同一行只取一条；best_price = 择优，本期预留不启用）
+    enum_values:
+      - value: exclusive
+        label: 排他
+        color: primary
+        is_initial: true
+      - value: best_price
+        label: 择优
+        color: default
+    semantics:
+      meaning: 并发模式
+      filterable: true
+      filter_type: enum
+      filter_label: 并发模式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: promotion_concurrency_mode
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 排他优先级（小者优先；同优先级比 version 新者）
+    semantics:
+      meaning: 规则优先级
+      data_category: number
+      filterable: true
+      filter_type: number
+      filter_label: 优先级
+      filter_scope: local
+    ui:
+      widget: number
+      step: 1
+
+  - id: condition
+    name: 门槛条件
+    type: json
+    db_column: condition
+    nullable: true
+    description: 声明式门槛（空 = 无门槛）；键集合由 params_schema_version 约束
+    semantics:
+      meaning: 规则门槛条件
+      json_contract:
+        type: object
+        description: 允许 min_amount / min_qty / item_selector / time_window / member_tier_codes 等键，服务层按版本白名单校验
+    ui:
+      widget: textarea
+
+  - id: benefit
+    name: 优惠结果
+    type: json
+    db_column: benefit
+    required: true
+    description: 声明式优惠结果（减免金额 / 折扣率 / 赠品 / 定价），服务层解释，不得内嵌脚本
+    semantics:
+      meaning: 优惠结果
+      json_contract:
+        type: object
+        description: 按 type 取不同键：amount / percent / gift_item + gift_qty / bundle_amount / tier_table
+    ui:
+      widget: textarea
+
+  - id: params_schema_version
+    name: 参数契约版本
+    type: string
+    db_column: params_schema_version
+    required: true
+    default: v1
+    max_length: 20
+    description: condition / benefit 的 JSON 契约版本（用于历史规则复算与升级校验）
+    semantics:
+      meaning: 参数契约版本
+      filterable: true
+      filter_type: string
+      filter_label: 参数契约版本
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: version
+    name: 规则版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 规则版本（变更即新行 + version+1，交易快照引用此值）
+    semantics:
+      meaning: 规则版本
+      data_category: number
+      filterable: true
+      filter_type: number
+      filter_label: 规则版本
+      filter_scope: local
+    ui:
+      widget: number
+      step: 1
+
+indexes:
+  - fields: [promotion_id, priority]
+    name: ix_promotion_rules_promotion_priority
+    description: 按活动取规则并按优先级排序（排他裁决）
+  - fields: [type]
+    name: ix_promotion_rules_type
+    description: 按规则类型统计与报表
+
+relations:
+  - id: promotion_rule_to_promotion
+    name: 促销活动
+    type: reference
+    target: promotion
+    source_field: promotion_id
+    target_field: id
+    cardinality: N:1
+    description: 所属活动（父级，删除 cascade）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 促销规则
+    description: 规则的声明式门槛、优惠与优先级
+    columns:
+      - field: promotion_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: promotion
+        display_field: name
+      - field: type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: concurrency_mode
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: priority
+        width: 100
+        filterable: true
+        filter_type: number
+      - field: params_schema_version
+        width: 120
+      - field: version
+        width: 90
+    defaultSort:
+      field: priority
+      order: asc
+  form:
+    title: 促销规则
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [promotion_id, type]
+          - fields: [concurrency_mode, priority]
+      - title: 规则参数
+        columns:
+          - fields: [condition]
+          - fields: [benefit]
+          - fields: [params_schema_version, version]
+  detail:
+    layout: tabs
+    title: "促销规则详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - promotion_id
+          - type
+          - concurrency_mode
+          - priority
+          - condition
+          - benefit
+          - params_schema_version
+          - version
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

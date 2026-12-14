@@ -1,0 +1,421 @@
+# POS 支付行 (Retail Payment) — 交易支付登记（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.5 / D-R6
+#
+# 口径:
+#  - 只登记不接网关 / 不清结算：本表只落「这笔交易用什么方式收了多少钱」，
+#    不对接支付网关、不与银行 / 渠道对账（D-R6）
+#  - 金额恒等式：Σ direction='in' 的 amount = 交易 paid_amount；退款行 direction='out'
+#    必须引用原支付行（original_payment_id）
+#  - 退款行 tender_type 必须与原支付行一致；不一致走退货单 override + 审批
+#  - 交易只落价格快照、不改库存原价：支付行不参与定价，也不回写商品 / 价目表
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_payment
+name: POS 支付行
+table_name: retail_payments
+description: POS 支付行（交易、行号、收/退款方向、支付方式、金额、外部参考号与状态）
+display_name_field: line_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 支付行
+  category: core_entity
+  business_key: [transaction_id, line_no]
+
+parent_object: retail_transaction
+hierarchy:
+  enabled: true
+  parent_field: transaction_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: transaction_id
+    name: POS 交易
+    type: integer
+    db_column: transaction_id
+    required: true
+    description: 所属 POS 交易
+    semantics:
+      meaning: 所属 POS 交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      filterable: true
+      filter_type: relation
+      filter_label: POS 交易
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction
+        value_field: id
+        display_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_transaction
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（同一交易内顺序编号）
+    semantics:
+      meaning: 行号
+    ui:
+      widget: number
+      min: 1
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    required: true
+    default: in
+    max_length: 20
+    description: 收/退款方向（in = 收款，out = 退款）
+    enum_values:
+      - value: in
+        label: 收款
+        color: success
+        is_initial: true
+      - value: out
+        label: 退款
+        color: warning
+    semantics:
+      meaning: 收/退款方向
+      filterable: true
+      filter_type: enum
+      filter_label: 方向
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_payment_direction
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: tender_type
+    name: 支付方式
+    type: string
+    db_column: tender_type
+    required: true
+    max_length: 20
+    description: 支付方式（走 DB 枚举以便门店扩展；退款行须与原支付行一致）
+    # [retail R1 2026-12-14] 不写 enum_values：DB 枚举 tender_type 为唯一真源且可扩，
+    #   固化取值会生成 CHECK 约束，门店新增支付方式就必须改 DDL。
+    semantics:
+      meaning: 支付方式
+      filterable: true
+      filter_type: enum
+      filter_label: 支付方式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: tender_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: amount
+    name: 金额
+    type: decimal
+    db_column: amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 本行收/退款金额
+    semantics:
+      meaning: 收/退款金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: external_ref
+    name: 外部参考号
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 128
+    description: 外部参考号（卡单号 / 渠道流水号；仅登记，不接网关）
+    semantics:
+      meaning: 外部参考号
+    ui:
+      widget: input
+
+  - id: status
+    name: 支付行状态
+    type: string
+    db_column: status
+    required: true
+    default: registered
+    max_length: 20
+    description: 支付行状态（registered / reversed）
+    enum_values:
+      - value: registered
+        label: 已登记
+        color: success
+        is_initial: true
+      - value: reversed
+        label: 已冲正
+        color: default
+    semantics:
+      meaning: 支付行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 支付行状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_payment_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: authorized_at
+    name: 授权时间
+    type: datetime
+    db_column: authorized_at
+    nullable: true
+    description: 离线授权时间（现金外方式由前端上报，离线时以本地时钟为准）
+    semantics:
+      meaning: 授权时间
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: captured_at
+    name: 扣款时间
+    type: datetime
+    db_column: captured_at
+    nullable: true
+    description: 扣款完成时间（仅登记回执，不接网关）
+    semantics:
+      meaning: 扣款时间
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: original_payment_id
+    name: 原支付行
+    type: integer
+    db_column: original_payment_id
+    nullable: true
+    description: 退款行指向的原支付行（direction='out' 时必填）
+    semantics:
+      meaning: 原支付行
+      display:
+        type: association
+        target_type: retail_payment
+        display_field: line_no
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_payment
+        value_field: id
+        display_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 90
+          - field: tender_type
+            label: 支付方式
+            width: 120
+    ui:
+      widget: select
+      relation: retail_payment
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [transaction_id, line_no]
+    unique: true
+    name: uq_retail_payment_line_no
+    description: 同一交易内支付行号唯一
+  - fields: [transaction_id, direction]
+    name: ix_retail_payment_transaction_direction
+    description: 按交易聚合收/退款合计（Σ in = paid_amount）
+  - fields: [tender_type]
+    name: ix_retail_payment_tender
+    description: 按支付方式归集（日结与支付方式声明）
+  - fields: [original_payment_id]
+    name: ix_retail_payment_original
+    description: 按原支付行查退款行（一一对应校验）
+
+relations:
+  - id: retail_payment_to_transaction
+    name: POS 交易
+    type: reference
+    target: retail_transaction
+    source_field: transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 所属交易（删除 cascade）
+  - id: retail_payment_to_original_payment
+    name: 原支付行
+    type: reference
+    target: retail_payment
+    source_field: original_payment_id
+    target_field: id
+    cardinality: N:1
+    description: 退款行指向的原支付行（自引用，可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 支付行
+    description: 交易支付登记（只登记不清结算）
+    columns:
+      - field: transaction_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      - field: line_no
+        width: 90
+      - field: direction
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: tender_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 130
+      - field: external_ref
+        width: 200
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: captured_at
+        width: 160
+    searchFields:
+      - external_ref
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: POS 支付行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [transaction_id, line_no]
+          - fields: [direction, tender_type]
+          - fields: [amount, status]
+          - fields: [external_ref]
+      - title: 时间与退款
+        columns:
+          - fields: [authorized_at, captured_at]
+          - fields: [original_payment_id]
+  detail:
+    layout: tabs
+    title: "POS 支付行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - transaction_id
+          - line_no
+          - direction
+          - tender_type
+          - amount
+          - external_ref
+          - status
+          - authorized_at
+          - captured_at
+          - original_payment_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

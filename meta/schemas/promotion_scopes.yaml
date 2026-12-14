@@ -1,0 +1,424 @@
+# 促销适用范围 (Promotion Scope) — 活动作用维度（R3 / v563 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.6 / §12.1 / D-R14 / D-R19
+#
+# 口径:
+#  - scope_ref 是适用范围的唯一真源；store_id / item_id / item_group_id 由其解析回填，只用于权限过滤与索引
+#  - 同一活动同一 scope_type 的 scope_ref 唯一（uq_promotion_scopes_scope）
+#  - 范围是收窄不是放宽：无范围行 = 全门店；有行则只命中声明维度，缺键不命中
+#  - 会员等级 / 款式维度以 scope_ref 编码承载（本期不建等级表与款式表，款式取商品 style_code）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: promotion_scope
+name: 促销适用范围
+table_name: promotion_scopes
+description: 促销适用范围（范围类型 + 引用值；门店 / 商品 / 商品组外键为解析落地列）
+display_name_field: scope_ref
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 促销适用范围
+  category: core_entity
+  business_key: [promotion_id, scope_type, scope_ref]
+
+parent_object: promotion
+hierarchy:
+  enabled: true
+  parent_field: promotion_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: promotion_id
+    name: 促销活动
+    type: integer
+    db_column: promotion_id
+    required: true
+    description: 所属活动引用（范围随活动级联）
+    semantics:
+      meaning: 促销活动
+      display:
+        type: association
+        target_type: promotion
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 促销活动
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: promotion
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 活动编码
+            width: 160
+          - field: name
+            label: 活动名称
+            width: 240
+    ui:
+      widget: select
+      relation: promotion
+      multiple: false
+
+  - id: scope_type
+    name: 范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 20
+    description: 范围类型（store / store_group / store_type / item / item_group / category / member_tier）
+    enum_values:
+      - value: store
+        label: 门店
+        color: primary
+        is_initial: true
+      - value: store_group
+        label: 门店分组
+        color: info
+      - value: store_type
+        label: 门店类型
+        color: info
+      - value: item
+        label: 商品
+        color: success
+      - value: item_group
+        label: 商品组
+        color: success
+      - value: category
+        label: 品类
+        color: success
+      - value: member_tier
+        label: 会员等级
+        color: warning
+    semantics:
+      meaning: 范围类型
+      filterable: true
+      filter_type: enum
+      filter_label: 范围类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: promotion_scope_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: scope_ref
+    name: 引用值
+    type: string
+    db_column: scope_ref
+    required: true
+    max_length: 64
+    description: 随 scope_type 解释的引用值（store→location.id；item→items.id；item_group→item_groups.id；category / store_group / store_type / member_tier → 既有编码；款式→style_code）
+    semantics:
+      meaning: 范围引用值
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 引用值
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    nullable: true
+    description: scope_type='store' 时由 scope_ref 解析回填的门店外键（用于权限过滤与索引）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: scope_type in (item) 时由 scope_ref 解析回填的商品外键
+    semantics:
+      meaning: 商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 商品编码
+            width: 160
+          - field: name
+            label: 商品名称
+            width: 240
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+
+  - id: item_group_id
+    name: 商品组
+    type: integer
+    db_column: item_group_id
+    nullable: true
+    description: scope_type='item_group' 时由 scope_ref 解析回填的商品组外键
+    semantics:
+      meaning: 商品组
+      display:
+        type: association
+        target_type: item_group
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品组
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 组编码
+            width: 160
+          - field: name
+            label: 组名称
+            width: 200
+    ui:
+      widget: select
+      relation: item_group
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [promotion_id, scope_type, scope_ref]
+    unique: true
+    name: uq_promotion_scopes_scope
+    description: 同一活动同一范围类型同一引用值唯一
+  - fields: [store_id, promotion_id]
+    name: ix_promotion_scopes_store_promotion
+    description: 按门店反查适用活动（数据权限过滤）
+
+relations:
+  - id: promotion_scope_to_promotion
+    name: 促销活动
+    type: reference
+    target: promotion
+    source_field: promotion_id
+    target_field: id
+    cardinality: N:1
+    description: 所属活动（父级，删除 cascade）
+  - id: promotion_scope_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店维度（可空，由 scope_ref 解析）
+  - id: promotion_scope_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 商品维度（可空，由 scope_ref 解析）
+  - id: promotion_scope_to_item_group
+    name: 商品组
+    type: reference
+    target: item_group
+    source_field: item_group_id
+    target_field: id
+    cardinality: N:1
+    description: 商品组维度（可空，由 scope_ref 解析）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 促销适用范围
+    description: 活动作用到哪些门店 / 商品 / 会员等级
+    columns:
+      - field: promotion_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: promotion
+        display_field: name
+      - field: scope_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: scope_ref
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: store_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: item_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+    searchFields:
+      - scope_ref
+    defaultSort:
+      field: scope_type
+      order: asc
+  form:
+    title: 促销适用范围
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [promotion_id, scope_type]
+          - fields: [scope_ref]
+      - title: 解析维度
+        columns:
+          - fields: [store_id, item_id]
+          - fields: [item_group_id]
+  detail:
+    layout: tabs
+    title: "促销适用范围详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - promotion_id
+          - scope_type
+          - scope_ref
+          - store_id
+          - item_id
+          - item_group_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

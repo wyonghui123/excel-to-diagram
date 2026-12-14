@@ -1,0 +1,416 @@
+# 日清行 (Store Stock Clearance Line) — 逐商品清零 / 报损 / 折价档位（R3 / v563 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.9 / §12.1
+#
+# 口径:
+#  - 行是日清单的明细子表（parent_object=store_stock_clearance），随头级联删除
+#  - 清零与报损分开记：qty_before 应等于 qty_cleared + qty_damaged（服务层校验，本表不写回库存）
+#  - disposal_mode 只对 qty_damaged > 0 的行生效；qty_cleared > 0 执行时报损，不直接改 inventory_balance
+#  - discount_tiers 是时段阶梯契约 [{after_minutes, discount_pct}]，执行时生成促销实例，不落 rate_table
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_stock_clearance_line
+name: 日清行
+table_name: store_stock_clearance_lines
+description: 日清行（商品、批次、清零前数量、清零数量、报损数量、废弃方式、折价档位）
+display_name_field: line_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 日清行
+  category: core_entity
+  business_key: [store_stock_clearance_id, line_no]
+
+parent_object: store_stock_clearance
+hierarchy:
+  enabled: true
+  parent_field: store_stock_clearance_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_stock_clearance_id
+    name: 日清单
+    type: integer
+    db_column: store_stock_clearance_id
+    required: true
+    description: 所属日清单（父级，随头级联）
+    semantics:
+      meaning: 所属日清单
+      display:
+        type: association
+        target_type: store_stock_clearance
+        display_field: business_date
+      filterable: true
+      filter_type: relation
+      filter_label: 日清单
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_stock_clearance
+        value_field: id
+        display_field: business_date
+        code_field: status
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{business_date}"
+        columns:
+          - field: business_date
+            label: 营业日
+            width: 140
+          - field: status
+            label: 状态
+            width: 110
+    ui:
+      widget: select
+      relation: store_stock_clearance
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 清单内行序号（从 1 起，稳定排序）
+    semantics:
+      meaning: 行号
+      data_category: number
+      filterable: true
+      filter_type: number
+      filter_label: 行号
+      filter_scope: local
+    ui:
+      widget: number
+      step: 1
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    required: true
+    description: 商品引用（日清对象，需启用批次或效期跟踪）
+    semantics:
+      meaning: 商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 商品编码
+            width: 160
+          - field: name
+            label: 商品名称
+            width: 240
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: batch_id
+    name: 批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 批次引用（非批次管理商品留空；日清按批次计清零量）
+    semantics:
+      meaning: 批次
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
+      filterable: true
+      filter_type: relation
+      filter_label: 批次
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: batch
+        value_field: id
+        display_field: batch_no
+        code_field: batch_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{batch_no}"
+        columns:
+          - field: batch_no
+            label: 批次号
+            width: 180
+    ui:
+      widget: select
+      relation: batch
+      multiple: false
+      clearable: true
+
+  - id: qty_before
+    name: 清零前数量
+    type: decimal
+    db_column: qty_before
+    required: true
+    precision: 18
+    scale: 4
+    description: 日清基准时刻的可用数量（来自库存派生，不写回）
+    semantics:
+      meaning: 清零前数量
+      data_category: number
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: qty_cleared
+    name: 清零数量
+    type: decimal
+    db_column: qty_cleared
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 报损 / 转出清零的数量（执行时生成 inventory_adjustment）
+    semantics:
+      meaning: 清零数量
+      data_category: number
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: qty_damaged
+    name: 报损数量
+    type: decimal
+    db_column: qty_damaged
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 实物报损数量（需配合 disposal_mode 记录去向）
+    semantics:
+      meaning: 报损数量
+      data_category: number
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: disposal_mode
+    name: 废弃方式
+    type: string
+    db_column: disposal_mode
+    nullable: true
+    max_length: 20
+    description: 报损去向（discard / staff_meal / transfer）；qty_damaged = 0 时留空
+    enum_values:
+      - value: discard
+        label: 直接丢弃
+        color: danger
+      - value: staff_meal
+        label: 员工餐
+        color: info
+      - value: transfer
+        label: 转赠 / 调拨
+        color: default
+    semantics:
+      meaning: 废弃方式
+      filterable: true
+      filter_type: enum
+      filter_label: 废弃方式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_clearance_disposal_mode
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      clearable: true
+
+  - id: discount_tiers
+    name: 折价档位
+    type: json
+    db_column: discount_tiers
+    nullable: true
+    description: 时段阶梯折价（[{after_minutes, discount_pct}]，按分钟递增、折扣单调不降）
+    semantics:
+      meaning: 折价档位
+      json_contract:
+        type: array
+        description: 元素契约 {after_minutes:int>=0, discount_pct:decimal(6,4)}；执行时转成当日 time_window_discount 促销实例
+    ui:
+      widget: textarea
+
+indexes:
+  - fields: [store_stock_clearance_id, line_no]
+    unique: true
+    name: uq_store_stock_clearance_lines_line
+    description: 同一日清单内行号唯一
+  - fields: [item_id]
+    name: ix_store_stock_clearance_lines_item
+    description: 按商品回溯日清历史
+
+relations:
+  - id: store_stock_clearance_line_to_clearance
+    name: 日清单
+    type: reference
+    target: store_stock_clearance
+    source_field: store_stock_clearance_id
+    target_field: id
+    cardinality: N:1
+    description: 所属日清单（父级，删除 cascade）
+  - id: store_stock_clearance_line_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 商品引用（删除 restrict）
+  - id: store_stock_clearance_line_to_batch
+    name: 批次
+    type: reference
+    target: batch
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 批次引用（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 日清行
+    description: 逐商品清零、报损与折价档位
+    columns:
+      - field: line_no
+        width: 90
+        filterable: true
+        filter_type: number
+      - field: item_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: batch_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: batch
+        display_field: batch_no
+      - field: qty_before
+        width: 120
+      - field: qty_cleared
+        width: 120
+      - field: qty_damaged
+        width: 120
+      - field: disposal_mode
+        width: 110
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 日清行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_stock_clearance_id, line_no]
+          - fields: [item_id, batch_id]
+      - title: 数量与处置
+        columns:
+          - fields: [qty_before, qty_cleared]
+          - fields: [qty_damaged, disposal_mode]
+          - fields: [discount_tiers]
+  detail:
+    layout: tabs
+    title: "日清行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_stock_clearance_id
+          - line_no
+          - item_id
+          - batch_id
+          - qty_before
+          - qty_cleared
+          - qty_damaged
+          - disposal_mode
+          - discount_tiers
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

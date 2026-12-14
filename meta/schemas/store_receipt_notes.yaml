@@ -1,0 +1,437 @@
+# 门店收货确认 (Store Receipt Note) — 挂收货单的店侧确认与差异（R2 / v562 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.12 / §12.1
+#
+# 口径:
+#  - 收货数量事实仍以 receipt / receipt_line 为准，本表只存店侧确认与差异，禁止双写数量
+#  - 一张收货单只允许一条确认（receipt_id 唯一）；confirmed 后不可改，更正走冲销 + 新确认单
+#  - 差异（variance_qty / variance_amount）非 0 时必须生成 tasks 并回填 dispute_task_id
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_receipt_note
+name: 门店收货确认
+table_name: store_receipt_notes
+description: 门店收货确认（收货单、门店、收货人、差异数量/金额、确认状态、差异处理任务）
+display_name_field: status
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店收货确认
+  category: core_entity
+  business_key: [receipt_id]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: receipt_id
+    name: 收货单
+    type: integer
+    db_column: receipt_id
+    required: true
+    description: 收货单引用（一张收货单只允许一条店侧确认）
+    semantics:
+      meaning: 收货单
+      display:
+        type: association
+        target_type: receipt
+        display_field: receipt_no
+      filterable: true
+      filter_type: relation
+      filter_label: 收货单
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: receipt
+        value_field: id
+        display_field: receipt_no
+        code_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 收货单号
+            width: 180
+    ui:
+      widget: select
+      relation: receipt
+      multiple: false
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: received_by_employee_id
+    name: 收货人
+    type: integer
+    db_column: received_by_employee_id
+    required: true
+    description: 收货确认员工引用
+    semantics:
+      meaning: 收货人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 收货人
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+
+  - id: received_at
+    name: 收货时间
+    type: datetime
+    db_column: received_at
+    required: true
+    description: 店侧确认收货的时刻（确认时间的事实源）
+    semantics:
+      meaning: 收货确认时间
+      data_category: time
+      filterable: true
+      filter_type: date
+      filter_label: 收货时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: variance_qty
+    name: 差异数量
+    type: decimal
+    db_column: variance_qty
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 实收与应收的数量差（正=多收，负=短收；数量以 receipt_line 为准，本字段只记差异）
+    semantics:
+      meaning: 收货差异数量
+      data_category: number
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: variance_amount
+    name: 差异金额
+    type: decimal
+    db_column: variance_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 差异数量按收货单进价折算的金额差（仅用于对账提示，不参与库存成本）
+    semantics:
+      meaning: 收货差异金额
+      data_category: number
+    ui:
+      widget: number
+      step: 0.0001
+
+  - id: status
+    name: 确认状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 确认状态（draft / confirmed / disputed）
+    enum_values:
+      - value: draft
+        label: 待确认
+        color: default
+        is_initial: true
+      - value: confirmed
+        label: 已确认
+        color: success
+      - value: disputed
+        label: 有差异
+        color: warning
+    semantics:
+      meaning: 收货确认状态
+      filterable: true
+      filter_type: enum
+      filter_label: 确认状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_receipt_note_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: dispute_task_id
+    name: 差异处理任务
+    type: integer
+    db_column: dispute_task_id
+    nullable: true
+    description: 差异处理任务引用（差异非 0 时生成，处理完成后保留）
+    semantics:
+      meaning: 差异处理任务
+      display:
+        type: association
+        target_type: task
+        display_field: title
+      filterable: true
+      filter_type: relation
+      filter_label: 差异处理任务
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: task
+        value_field: id
+        display_field: title
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {title}"
+        columns:
+          - field: code
+            label: 任务号
+            width: 160
+          - field: title
+            label: 标题
+            width: 240
+    ui:
+      widget: select
+      relation: task
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [receipt_id]
+    unique: true
+    name: uq_store_receipt_notes_receipt
+    description: 一张收货单只允许一条店侧确认
+  - fields: [store_id, status]
+    name: ix_store_receipt_notes_store_status
+    description: 按门店查待确认 / 有差异的收货确认
+
+relations:
+  - id: store_receipt_note_to_receipt
+    name: 收货单
+    type: reference
+    target: receipt
+    source_field: receipt_id
+    target_field: id
+    cardinality: N:1
+    description: 收货单引用（删除 restrict）
+  - id: store_receipt_note_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+  - id: store_receipt_note_to_employee
+    name: 收货人
+    type: reference
+    target: employee
+    source_field: received_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 收货确认员工（删除 restrict）
+  - id: store_receipt_note_to_task
+    name: 差异处理任务
+    type: reference
+    target: task
+    source_field: dispute_task_id
+    target_field: id
+    cardinality: N:1
+    description: 差异处理任务（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店收货确认
+    description: 店侧收货确认与差异处理
+    columns:
+      - field: receipt_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: receipt
+        display_field: receipt_no
+      - field: store_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: received_by_employee_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: received_at
+        width: 160
+        filterable: true
+        filter_type: date
+      - field: variance_qty
+        width: 120
+      - field: variance_amount
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: received_at
+      order: desc
+  form:
+    title: 门店收货确认
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [receipt_id, store_id]
+          - fields: [received_by_employee_id, received_at]
+      - title: 差异与确认
+        columns:
+          - fields: [variance_qty, variance_amount]
+          - fields: [status, dispute_task_id]
+  detail:
+    layout: tabs
+    title: "门店收货确认详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - receipt_id
+          - store_id
+          - received_by_employee_id
+          - received_at
+          - variance_qty
+          - variance_amount
+          - status
+          - dispute_task_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

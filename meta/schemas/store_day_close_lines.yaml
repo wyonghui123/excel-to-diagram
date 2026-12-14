@@ -1,0 +1,399 @@
+# 门店日结行 (Store Day Close Line) — 按支付方式的期望 / 声明 / 差异逐行（R6 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.8
+#
+# 口径:
+#  - 一行 = 一个 tender_type（支付方式）；(store_day_close_id, tender_type) 唯一
+#  - 日结是账务快照不当账：expected_amount / diff_amount 为关账时点只读派生，禁止回读当账务真源（D-R22）
+#  - diff_amount = declared_amount − expected_amount（可负）；差异只生成 tasks + 调整凭证，不改交易与支付
+#  - 行随日结冻结：日结 closed 后整表只读（D-R9）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_day_close_line
+name: 门店日结行
+table_name: store_day_close_lines
+description: 门店日结行（按支付方式的系统应收、声明实收、差异与状态）
+display_name_field: tender_type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店日结行
+  category: core_entity
+  business_key: [store_day_close_id, tender_type]
+
+parent_object: store_day_close
+hierarchy:
+  enabled: true
+  parent_field: store_day_close_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_day_close_id
+    name: 门店日结
+    type: integer
+    db_column: store_day_close_id
+    required: true
+    description: 所属门店日结
+    semantics:
+      meaning: 所属门店日结
+      display:
+        type: association
+        target_type: store_day_close
+        display_field: business_date
+      filterable: true
+      filter_type: relation
+      filter_label: 门店日结
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: store_day_close
+        value_field: id
+        display_field: business_date
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{business_date}"
+        columns:
+          - field: business_date
+            label: 营业日
+            width: 140
+          - field: status
+            label: 状态
+            width: 120
+    ui:
+      widget: select
+      relation: store_day_close
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（同一日结内按支付方式顺序编号）
+    semantics:
+      meaning: 行号
+    ui:
+      widget: number
+      min: 1
+
+  - id: tender_type
+    name: 支付方式
+    type: string
+    db_column: tender_type
+    required: true
+    max_length: 20
+    description: 支付方式（一行一种）
+    enum_values:
+      - value: cash
+        label: 现金
+        color: success
+      - value: card
+        label: 银行卡
+        color: primary
+      - value: wechat
+        label: 微信
+        color: success
+      - value: alipay
+        label: 支付宝
+        color: info
+      - value: voucher
+        label: 券
+        color: warning
+      - value: other
+        label: 其他
+        color: default
+    semantics:
+      meaning: 支付方式
+      filterable: true
+      filter_type: enum
+      filter_label: 支付方式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: tender_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: expected_amount
+    name: 系统应收
+    type: decimal
+    db_column: expected_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 系统应收金额（由支付行逐笔聚合的只读快照，不当账）
+    semantics:
+      meaning: 系统应收金额快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+
+  - id: declared_amount
+    name: 实收金额
+    type: decimal
+    db_column: declared_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 实收 / 对账值（人工清点声明值）
+    semantics:
+      meaning: 实收金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: diff_amount
+    name: 差异
+    type: decimal
+    db_column: diff_amount
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 差异（声明 − 系统应收，可负；只读派生，仅用于生成 tasks 与调整凭证）
+    semantics:
+      meaning: 差异金额
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      step: 0.0001
+
+  - id: diff_type
+    name: 差异类型
+    type: string
+    db_column: diff_type
+    required: true
+    default: none
+    max_length: 20
+    description: 差异类型（none / shortage / overage / tender_mismatch / other）
+    enum_values:
+      - value: none
+        label: 无差异
+        color: success
+        is_initial: true
+      - value: shortage
+        label: 短款
+        color: danger
+      - value: overage
+        label: 长款
+        color: warning
+      - value: tender_mismatch
+        label: 支付方式串账
+        color: info
+      - value: other
+        label: 其他
+        color: default
+    semantics:
+      meaning: 差异类型
+      filterable: true
+      filter_type: enum
+      filter_label: 差异类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_day_close_diff_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: status
+    name: 行状态
+    type: string
+    db_column: status
+    required: true
+    default: open
+    max_length: 20
+    description: 行状态（open / balanced / diff_pending）
+    enum_values:
+      - value: open
+        label: 待对账
+        color: info
+        is_initial: true
+      - value: balanced
+        label: 已调平
+        color: success
+      - value: diff_pending
+        label: 差异待处理
+        color: danger
+    semantics:
+      meaning: 行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_day_close_line_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: note
+    name: 说明
+    type: text
+    db_column: note
+    nullable: true
+    description: 差异说明（diff_type 非 none 时须写明原因）
+    semantics:
+      meaning: 说明
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  - fields: [store_day_close_id, tender_type]
+    unique: true
+    name: uq_store_day_close_line_tender
+    description: 同一日结下每个支付方式仅一行
+  - fields: [diff_type]
+    name: ix_store_day_close_line_diff_type
+    description: 按差异类型查待处理差异
+
+relations:
+  - id: store_day_close_line_to_store_day_close
+    name: 门店日结
+    type: reference
+    target: store_day_close
+    source_field: store_day_close_id
+    target_field: id
+    cardinality: N:1
+    description: 所属日结（删除 cascade）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店日结行
+    description: 按支付方式的系统应收、实收与差异
+    columns:
+      - field: store_day_close_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: store_day_close
+        display_field: business_date
+      - field: line_no
+        width: 90
+      - field: tender_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: expected_amount
+        width: 140
+      - field: declared_amount
+        width: 140
+      - field: diff_amount
+        width: 130
+      - field: diff_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+    searchFields:
+      - note
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 门店日结行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_day_close_id, line_no]
+          - fields: [tender_type, status]
+      - title: 金额与差异
+        columns:
+          - fields: [expected_amount, declared_amount]
+          - fields: [diff_amount, diff_type]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "门店日结行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_day_close_id
+          - line_no
+          - tender_type
+          - expected_amount
+          - declared_amount
+          - diff_amount
+          - diff_type
+          - status
+          - note
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

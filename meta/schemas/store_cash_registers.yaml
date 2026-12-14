@@ -1,0 +1,262 @@
+# 门店收银台 (Store Cash Register) — 收银台与设备绑定（R1 薄对象 / v560 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.15 / §12.1
+#
+# 口径:
+#  - 停用只改 status，不删行：历史班次与交易仍需引用
+#  - 同一收银台同一时刻只能有一个 open 状态的 store_shift（服务层部分唯一校验）
+#  - device_id 是离线幂等键 (store_id, device_id, local_seq) 的组成；未绑定设备不允许离线开单
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: store_cash_register
+name: 门店收银台
+table_name: store_cash_registers
+description: 门店收银台（编号、POS 设备绑定、启停状态）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店收银台
+  category: core_entity
+  business_key: [store_id, code]
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: store_id
+    name: 门店
+    type: integer
+    db_column: store_id
+    required: true
+    description: 门店引用（挂 warehouse_role='store' 的 location）
+    semantics:
+      meaning: 门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        filter: "warehouse_role = 'store'"
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+
+  - id: code
+    name: 收银台编号
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 收银台编号（如 POS-01；同店唯一）
+    semantics:
+      meaning: 收银台编号
+      searchable: true
+      filterable: true
+      filter_type: string
+      filter_label: 收银台编号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: device_id
+    name: 设备标识
+    type: string
+    db_column: device_id
+    max_length: 64
+    nullable: true
+    description: POS 设备唯一标识（离线幂等键组成；同店唯一）
+    semantics:
+      meaning: POS 设备标识
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 启停状态（停用不再被新班次引用）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: default
+    semantics:
+      meaning: 收银台启停状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: store_cash_register_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      rows: 2
+
+indexes:
+  - fields: [store_id, code]
+    unique: true
+    name: uq_store_cash_register_code
+    description: 同店收银台编号唯一
+  - fields: [store_id, device_id]
+    unique: true
+    name: uq_store_cash_register_device
+    description: 同店设备标识唯一（device_id 为空时不受约束）
+
+relations:
+  - id: store_cash_register_to_location
+    name: 门店
+    type: reference
+    target: location
+    source_field: store_id
+    target_field: id
+    cardinality: N:1
+    description: 门店引用（删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店收银台
+    description: 收银台编号、POS 设备绑定与启停
+    columns:
+      - field: store_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: code
+        width: 140
+        filterable: true
+        filter_type: text
+      - field: device_id
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: remark
+        width: 220
+    searchFields:
+      - code
+      - device_id
+      - remark
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 门店收银台
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [store_id, code]
+          - fields: [device_id, status]
+      - title: 备注
+        columns:
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: "门店收银台详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - store_id
+          - code
+          - device_id
+          - status
+          - remark
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

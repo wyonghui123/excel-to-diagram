@@ -1,0 +1,600 @@
+# POS 退货行 (Retail Return Line) — 退货单行级退款与回库（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.7 / §6.2 / D-R12
+#
+# 口径:
+#  - 必须引用原交易行：original_line_id 可空仅限无原单退货；有原单时每行都必须回指原行
+#  - 可退数量硬约束：Σ 同一原行的已退 quantity（已过账退货）≤ 原行 quantity，超退直接 VALIDATION
+#  - 交易只落价格快照、不改库存原价：unit_price 取原行成交价快照，退款不做二次定价
+#  - 回库口径：is_restock=true 回可售段；报损不回可售时 return_stock_status='blocked'
+#    （平台不新增 stock_segment_type 值，D-R3）
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_return_line
+name: POS 退货行
+table_name: retail_return_lines
+description: POS 退货行（原交易行、商品、数量、退款金额、原因与回库状态）
+display_name_field: line_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 退货行
+  category: core_entity
+  business_key: [retail_return_id, line_no]
+
+parent_object: retail_return
+hierarchy:
+  enabled: true
+  parent_field: retail_return_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: retail_return_id
+    name: POS 退货单
+    type: integer
+    db_column: retail_return_id
+    required: true
+    description: 所属退货单
+    semantics:
+      meaning: 所属退货单
+      display:
+        type: association
+        target_type: retail_return
+        display_field: return_no
+      filterable: true
+      filter_type: relation
+      filter_label: 退货单
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_return
+        value_field: id
+        display_field: return_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{return_no}"
+        columns:
+          - field: return_no
+            label: 退货单号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_return
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（同一退货单内顺序编号）
+    semantics:
+      meaning: 行号
+    ui:
+      widget: number
+      min: 1
+
+  - id: original_line_id
+    name: 原交易行
+    type: integer
+    db_column: original_line_id
+    nullable: true
+    description: 原交易行引用（无原单退货为空，必须审批并给原因）
+    semantics:
+      meaning: 原交易行
+      display:
+        type: association
+        target_type: retail_transaction_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 原交易行
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction_line
+        value_field: id
+        display_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 90
+          - field: barcode_used
+            label: 扫入条码
+            width: 160
+    ui:
+      widget: select
+      relation: retail_transaction_line
+      multiple: false
+      clearable: true
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    required: true
+    description: 退货商品引用（与原行商品一致）
+    semantics:
+      meaning: 退货商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: uom_id
+    name: 退货单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 退货单位引用（与原行成交单位一致）
+    semantics:
+      meaning: 退货单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: quantity
+    name: 退货数量
+    type: decimal
+    db_column: quantity
+    required: true
+    precision: 18
+    scale: 4
+    description: 退货数量（> 0，且 Σ 已退数量 ≤ 原行可退数量）
+    semantics:
+      meaning: 退货数量
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0.0001
+
+  - id: unit_price
+    name: 原成交单价
+    type: decimal
+    db_column: unit_price
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 原行成交单价快照（改价补单用于差额计算；不重新取价）
+    semantics:
+      meaning: 原成交单价快照
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+      clearable: true
+
+  - id: line_refund_amount
+    name: 行退款金额
+    type: decimal
+    db_column: line_refund_amount
+    required: true
+    precision: 18
+    scale: 4
+    description: 行退款金额（Σ = 退货单 refund_total）
+    semantics:
+      meaning: 行退款金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: tax_code_id
+    name: 税码
+    type: integer
+    db_column: tax_code_id
+    nullable: true
+    description: 税码引用（与原行一致；免税为空）
+    semantics:
+      meaning: 税码
+      display:
+        type: association
+        target_type: tax_code
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: tax_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: tax_code
+      multiple: false
+      clearable: true
+
+  - id: tax_amount
+    name: 行税额
+    type: decimal
+    db_column: tax_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 行退款税额（按税码与退款金额计算）
+    semantics:
+      meaning: 行退款税额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: reason_code
+    name: 退货原因
+    type: string
+    db_column: reason_code
+    required: true
+    default: other
+    max_length: 30
+    description: 退货原因（quality / wrong_item / no_receipt / cross_store / price_adjust / other）
+    enum_values:
+      - value: quality
+        label: 质量问题
+        color: danger
+      - value: wrong_item
+        label: 错发 / 买错
+        color: warning
+      - value: no_receipt
+        label: 无原单
+        color: warning
+      - value: cross_store
+        label: 跨店退货
+        color: info
+      - value: price_adjust
+        label: 改价补单
+        color: primary
+      - value: other
+        label: 其他
+        color: default
+        is_initial: true
+    semantics:
+      meaning: 退货原因
+      filterable: true
+      filter_type: enum
+      filter_label: 退货原因
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_return_reason_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: is_restock
+    name: 回可售库存
+    type: boolean
+    db_column: is_restock
+    required: true
+    default: true
+    description: 是否回可售段（false 表示报损 / 不回可售）
+    semantics:
+      meaning: 是否回可售库存
+    ui:
+      widget: switch
+
+  - id: return_stock_status
+    name: 回库库存状态
+    type: string
+    db_column: return_stock_status
+    required: true
+    default: unrestricted
+    max_length: 20
+    description: 回库落账的库存状态（unrestricted = 可售；blocked = 报损冻结）
+    enum_values:
+      - value: unrestricted
+        label: 可售
+        color: success
+        is_initial: true
+      - value: blocked
+        label: 冻结
+        color: danger
+    semantics:
+      meaning: 回库库存状态
+      filterable: true
+      filter_type: enum
+      filter_label: 回库库存状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_return_stock_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+indexes:
+  - fields: [retail_return_id, line_no]
+    unique: true
+    name: uq_retail_return_line_no
+    description: 同一退货单内行号唯一
+  - fields: [original_line_id]
+    name: ix_retail_return_line_original
+    description: 按原交易行累计已退数量（可退数量校验）
+  - fields: [item_id]
+    name: ix_retail_return_line_item
+    description: 按商品回溯退货原因与回库
+
+relations:
+  - id: retail_return_line_to_return
+    name: POS 退货单
+    type: reference
+    target: retail_return
+    source_field: retail_return_id
+    target_field: id
+    cardinality: N:1
+    description: 所属退货单（删除 cascade）
+  - id: retail_return_line_to_original_line
+    name: 原交易行
+    type: reference
+    target: retail_transaction_line
+    source_field: original_line_id
+    target_field: id
+    cardinality: N:1
+    description: 原交易行（可空，无原单退货需审批）
+  - id: retail_return_line_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 退货商品（删除 restrict）
+  - id: retail_return_line_to_uom
+    name: 退货单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 退货单位（删除 restrict）
+  - id: retail_return_line_to_tax_code
+    name: 税码
+    type: reference
+    target: tax_code
+    source_field: tax_code_id
+    target_field: id
+    cardinality: N:1
+    description: 税码（可空，删除 restrict）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 退货行
+    description: 退货行级退款与回库
+    columns:
+      - field: retail_return_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: retail_return
+        display_field: return_no
+      - field: line_no
+        width: 90
+      - field: original_line_id
+        width: 160
+        render_as: association
+        target_type: retail_transaction_line
+        display_field: line_no
+      - field: item_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: quantity
+        width: 110
+      - field: unit_price
+        width: 130
+      - field: line_refund_amount
+        width: 140
+      - field: reason_code
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_restock
+        width: 100
+      - field: return_stock_status
+        width: 130
+        filterable: true
+        filter_type: select
+    searchFields:
+      - reason_code
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: POS 退货行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [retail_return_id, line_no]
+          - fields: [original_line_id, item_id]
+          - fields: [uom_id, quantity]
+      - title: 退款
+        columns:
+          - fields: [unit_price, line_refund_amount]
+          - fields: [tax_code_id, tax_amount]
+          - fields: [reason_code]
+      - title: 回库
+        columns:
+          - fields: [is_restock, return_stock_status]
+  detail:
+    layout: tabs
+    title: "POS 退货行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - retail_return_id
+          - line_no
+          - original_line_id
+          - item_id
+          - uom_id
+          - quantity
+      - id: refund
+        label: 退款
+        type: fields
+        fields:
+          - unit_price
+          - line_refund_amount
+          - tax_code_id
+          - tax_amount
+          - reason_code
+      - id: stock
+        label: 回库
+        type: fields
+        fields:
+          - is_restock
+          - return_stock_status
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

@@ -1,0 +1,655 @@
+# POS 交易行 (Retail Transaction Line) — 小票行级价格快照（R4 / v564 待建）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.5 / D-R4
+#
+# 口径:
+#  - 交易只落价格快照、不改库存原价：unit_price / line_gross / discount_allocated / line_net
+#    是成交时点快照，绝不回写 rate_table、成本或商品主数据
+#  - price_source + promotion_hits 是「事后能复算出同样的价」的唯一依据；快照只存
+#    rule_id / rule_version / tier_index / amount，不存整条规则
+#  - 金额恒等式：line_net = line_gross − discount_allocated；Σ discount_allocated = 表头 discount_amount
+#  - quantity > 0（退货走 retail_return_line）；price_source='manual' 必须有原因 + 审批人
+#  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
+#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+
+id: retail_transaction_line
+name: POS 交易行
+table_name: retail_transaction_lines
+description: POS 交易行（商品、条码、数量、原价、成交价、行金额、税码与价格快照）
+display_name_field: line_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: POS 交易行
+  category: core_entity
+  business_key: [transaction_id, line_no]
+
+parent_object: retail_transaction
+hierarchy:
+  enabled: true
+  parent_field: transaction_id
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: transaction_id
+    name: POS 交易
+    type: integer
+    db_column: transaction_id
+    required: true
+    description: 所属 POS 交易
+    semantics:
+      meaning: 所属 POS 交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      filterable: true
+      filter_type: relation
+      filter_label: POS 交易
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_transaction
+        value_field: id
+        display_field: receipt_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{receipt_no}"
+        columns:
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_transaction
+      multiple: false
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（同一交易内顺序编号）
+    semantics:
+      meaning: 行号
+    ui:
+      widget: number
+      min: 1
+
+  - id: line_type
+    name: 行类型
+    type: string
+    db_column: line_type
+    required: true
+    default: item
+    max_length: 20
+    description: 行类型（item / service / fee / deposit）
+    enum_values:
+      - value: item
+        label: 商品
+        color: success
+        is_initial: true
+      - value: service
+        label: 服务
+        color: info
+      - value: fee
+        label: 费用
+        color: warning
+      - value: deposit
+        label: 押金
+        color: default
+    semantics:
+      meaning: 行类型
+      filterable: true
+      filter_type: enum
+      filter_label: 行类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_line_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    required: true
+    description: 商品引用（服务 / 费用行同样引用对应商品或服务项）
+    semantics:
+      meaning: 商品
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 商品
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: barcode_used
+    name: 扫入条码
+    type: string
+    db_column: barcode_used
+    nullable: true
+    max_length: 64
+    description: 成交时扫入的条码快照（一品多码共用一份库存，按扫入码留痕）
+    semantics:
+      meaning: 扫入条码
+    ui:
+      widget: input
+
+  - id: uom_id
+    name: 成交单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 成交单位引用（散 / 提 / 箱多包装，余额仍按 base_uom 记账）
+    semantics:
+      meaning: 成交单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  - id: quantity
+    name: 数量
+    type: decimal
+    db_column: quantity
+    required: true
+    precision: 18
+    scale: 4
+    description: 成交数量（> 0；退货走零售退货运单）
+    semantics:
+      meaning: 成交数量
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0.0001
+
+  - id: unit_price
+    name: 原价单价
+    type: decimal
+    db_column: unit_price
+    required: true
+    precision: 18
+    scale: 4
+    description: 原价单价快照（取价链路结果，不读 rate_table 现价）
+    semantics:
+      meaning: 原价单价快照
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: line_gross
+    name: 行原价金额
+    type: decimal
+    db_column: line_gross
+    required: true
+    precision: 18
+    scale: 4
+    description: 行原价金额（= unit_price × quantity）
+    semantics:
+      meaning: 行原价金额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: discount_allocated
+    name: 分摊折扣
+    type: decimal
+    db_column: discount_allocated
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 分摊到本行的折扣（与 retail_transaction_discount 行分摊一致）
+    semantics:
+      meaning: 分摊折扣
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: line_net
+    name: 行净额
+    type: decimal
+    db_column: line_net
+    required: true
+    precision: 18
+    scale: 4
+    description: 行净额（line_net = line_gross − discount_allocated）
+    semantics:
+      meaning: 行净额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: tax_code_id
+    name: 税码
+    type: integer
+    db_column: tax_code_id
+    nullable: true
+    description: 税码引用（免税商品为空）
+    semantics:
+      meaning: 税码
+      display:
+        type: association
+        target_type: tax_code
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: tax_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: tax_code
+      multiple: false
+      clearable: true
+
+  - id: tax_amount
+    name: 行税额
+    type: decimal
+    db_column: tax_amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 行税额（按税码与净额计算）
+    semantics:
+      meaning: 行税额
+    ui:
+      widget: number
+      step: 0.0001
+      min: 0
+
+  - id: price_source
+    name: 价格来源
+    type: string
+    db_column: price_source
+    required: true
+    default: rate_table
+    max_length: 20
+    description: 价格来源（rate_table / manual / promotion / clearance）
+    enum_values:
+      - value: rate_table
+        label: 价目表
+        color: success
+        is_initial: true
+      - value: manual
+        label: 手工改价
+        color: warning
+      - value: promotion
+        label: 促销
+        color: info
+      - value: clearance
+        label: 日清折价
+        color: danger
+    semantics:
+      meaning: 价格来源
+      filterable: true
+      filter_type: enum
+      filter_label: 价格来源
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: retail_price_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+
+  - id: promotion_hits
+    name: 促销命中快照
+    type: json
+    db_column: promotion_hits
+    nullable: true
+    description: 命中快照（只存引用，不存整条规则；事后可复算同价）
+    semantics:
+      meaning: 促销命中快照
+      json_contract:
+        type: array
+        description: "[{rule_id, rule_version, tier_index, amount}]"
+    ui:
+      widget: json
+
+  - id: manual_price_reason
+    name: 改价原因
+    type: text
+    db_column: manual_price_reason
+    nullable: true
+    description: 手工改价原因（price_source='manual' 时必填）
+    semantics:
+      meaning: 手工改价原因
+    ui:
+      widget: textarea
+      rows: 2
+
+  - id: approved_by_employee_id
+    name: 改价审批人
+    type: integer
+    db_column: approved_by_employee_id
+    nullable: true
+    description: 改价审批人（price_source='manual' 时必填）
+    semantics:
+      meaning: 改价审批人
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+
+indexes:
+  - fields: [transaction_id, line_no]
+    unique: true
+    name: uq_retail_transaction_line_no
+    description: 同一交易内行号唯一
+  - fields: [transaction_id]
+    name: ix_retail_transaction_line_transaction
+    description: 按交易取全部行（金额恒等式校验）
+  - fields: [item_id]
+    name: ix_retail_transaction_line_item
+    description: 按商品回溯成交价与促销命中
+
+relations:
+  - id: retail_transaction_line_to_transaction
+    name: POS 交易
+    type: reference
+    target: retail_transaction
+    source_field: transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 所属交易（删除 cascade）
+  - id: retail_transaction_line_to_item
+    name: 商品
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 商品引用（删除 restrict）
+  - id: retail_transaction_line_to_uom
+    name: 成交单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 成交单位（删除 restrict）
+  - id: retail_transaction_line_to_tax_code
+    name: 税码
+    type: reference
+    target: tax_code
+    source_field: tax_code_id
+    target_field: id
+    cardinality: N:1
+    description: 税码（可空，删除 restrict）
+  - id: retail_transaction_line_to_employee_approved
+    name: 改价审批人
+    type: reference
+    target: employee
+    source_field: approved_by_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 改价审批人（可空）
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: POS 交易行
+    description: 小票行级价格快照与优惠分摊
+    columns:
+      - field: transaction_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: retail_transaction
+        display_field: receipt_no
+      - field: line_no
+        width: 90
+      - field: line_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: item_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: quantity
+        width: 110
+      - field: unit_price
+        width: 120
+      - field: line_gross
+        width: 130
+      - field: discount_allocated
+        width: 120
+      - field: line_net
+        width: 130
+      - field: price_source
+        width: 120
+        filterable: true
+        filter_type: select
+    searchFields:
+      - barcode_used
+      - manual_price_reason
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: POS 交易行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [transaction_id, line_no]
+          - fields: [line_type, item_id]
+          - fields: [barcode_used, uom_id]
+          - fields: [quantity]
+      - title: 价格快照
+        columns:
+          - fields: [unit_price, line_gross]
+          - fields: [discount_allocated, line_net]
+          - fields: [tax_code_id, tax_amount]
+          - fields: [price_source]
+      - title: 促销与改价
+        columns:
+          - fields: [promotion_hits]
+          - fields: [manual_price_reason, approved_by_employee_id]
+  detail:
+    layout: tabs
+    title: "POS 交易行详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - transaction_id
+          - line_no
+          - line_type
+          - item_id
+          - barcode_used
+          - uom_id
+          - quantity
+      - id: price
+        label: 价格快照
+        type: fields
+        fields:
+          - unit_price
+          - line_gross
+          - discount_allocated
+          - line_net
+          - tax_code_id
+          - tax_amount
+          - price_source
+          - promotion_hits
+          - manual_price_reason
+          - approved_by_employee_id
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

@@ -1,11 +1,14 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 554 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 555 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (428)
+## （根目录） (429)
 
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1188 行 · 2026-12-14
+- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
+- [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 782 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
@@ -14,8 +17,6 @@
 - [HCM 薪酬结果承接与工资条（B1.1 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 403 行 · 2026-12-13
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1024 行 · 2026-12-13
-- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-13
 - [零售头部产品研究（二）：SAP · Dynamics 365 · Shopify · 中国连锁](research-retail-head-products-2026-12-13.md) · 196 行 · 2026-12-13
 - [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-13
 - [招聘（ATS）头部产品竞品研究：Fusion / Workday 之外](research-recruiting-head-vendors-2026-12-13.md) · 367 行 · 2026-12-13
