@@ -5,6 +5,8 @@
  *       展示辅助只做格式化，不取数。
  */
 import { describe, it, expect } from 'vitest'
+import { h } from 'vue'
+import { mount } from '@vue/test-utils'
 import {
   badgeType,
   enumLabel,
@@ -19,9 +21,9 @@ import {
 } from '@/components/business/MetaListPage/cellRenderers'
 
 describe('cellRenderers 注册表', () => {
-  it('内置 5 个渲染器', () => {
+  it('内置 6 个渲染器', () => {
     expect(listCellRenderers().sort()).toEqual(
-      ['datetime', 'money', 'percent', 'progress', 'status'],
+      ['countdown', 'datetime', 'money', 'percent', 'progress', 'status'],
     )
   })
 
@@ -86,5 +88,54 @@ describe('展示辅助', () => {
     expect(formatDateTime('2026-12-14 09:05:00')).toBe('2026-12-14 09:05')
     expect(formatDateTime('not-a-date')).toBe('not-a-date')
     expect(formatDateTime('')).toBe('-')
+  })
+})
+
+describe('countdown 渲染器（B2 §5.3 Offer 接受截止倒计时）', () => {
+  const Countdown = resolveCellRenderer('countdown')
+
+  function renderCountdown(value, row, options = {}) {
+    return mount({
+      render: () => h(Countdown, {
+        value,
+        row,
+        column: { prop: 'expires_on', renderer: 'countdown', renderer_options: options },
+      }),
+    })
+  }
+
+  it('已签发：按剩余天数分级并着色', () => {
+    const near = new Date()
+    near.setDate(near.getDate() + 2)
+    const iso = `${near.getFullYear()}-${String(near.getMonth() + 1).padStart(2, '0')}-${String(near.getDate()).padStart(2, '0')}`
+
+    const wrapper = renderCountdown(iso, { status: 'ISSUED' }, { warning_days: 3 })
+    expect(wrapper.text()).toBe('剩 2 天')
+    expect(wrapper.find('.cell-renderer-countdown--warning').exists()).toBe(true)
+  })
+
+  it('今天到期 / 已过期标红', () => {
+    const today = new Date()
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    expect(renderCountdown(todayIso, { status: 'ISSUED' }).text()).toBe('今天到期')
+
+    const past = new Date()
+    past.setDate(past.getDate() - 5)
+    const pastIso = `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}-${String(past.getDate()).padStart(2, '0')}`
+    const wrapper = renderCountdown(pastIso, { status: 'ISSUED' })
+    expect(wrapper.text()).toBe('已过期 5 天')
+    expect(wrapper.find('.cell-renderer-countdown--danger').exists()).toBe(true)
+  })
+
+  it('active_when 未命中（已接受/已撤回）退化为原值', () => {
+    const wrapper = renderCountdown('2026-12-20', { status: 'ACCEPTED' }, {
+      active_when: { field: 'status', in: ['ISSUED'] },
+    })
+    expect(wrapper.text()).toBe('2026-12-20')
+  })
+
+  it('空值 / 非法日期展示 -', () => {
+    expect(renderCountdown('', { status: 'ISSUED' }).text()).toBe('-')
+    expect(renderCountdown('not-a-date', { status: 'ISSUED' }).text()).toBe('-')
   })
 })

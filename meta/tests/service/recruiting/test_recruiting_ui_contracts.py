@@ -36,6 +36,17 @@ def _column(bo, field):
     raise AssertionError('%s 缺少列 %s' % (bo, field))
 
 
+def test_offer_expires_on_countdown_renderer():
+    """§5.3 Offer 列表：expires_on 倒计时，且只在「已签发」状态生效。"""
+    column = _column('offer', 'expires_on')
+    assert column.get('renderer') == 'countdown'
+    options = column.get('renderer_options') or {}
+    assert options.get('warning_days') == 3
+    active_when = options.get('active_when') or {}
+    assert active_when.get('field') == 'status'
+    assert active_when.get('in') == ['ISSUED']
+
+
 def test_all_objects_have_three_state_ui_config():
     for bo in MAIN_OBJECTS + SUB_OBJECTS:
         ui = _load(bo).get('ui_view_config') or {}

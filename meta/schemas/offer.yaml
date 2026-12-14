@@ -883,6 +883,13 @@ ui_view_config:
         width: 110
       - field: expires_on
         width: 130
+        # [B2 §5.3] 接受截止倒计时：仅「已签发」状态显示剩余天数，≤3 天告警、过期标红
+        renderer: countdown
+        renderer_options:
+          warning_days: 3
+          active_when:
+            field: status
+            in: [ISSUED]
       - field: issued_at
         width: 160
     selection:

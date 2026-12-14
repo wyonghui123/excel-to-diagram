@@ -109,7 +109,10 @@ export function transformColumns(yamlColumns, options = {}) {
       visible_when: col.visible_when || null,
       roles: col.roles || [],
       // [13.10 B2 2026-12-13] 条件告警样式（未声明时为 null，表格 DOM 不变）
-      criticality: col.criticality || null
+      criticality: col.criticality || null,
+      // [B2 §5.3 2026-12-14] 单元格渲染器与选项（未声明时为 null，走原 v-if 渲染链）
+      renderer: col.renderer || null,
+      renderer_options: col.renderer_options || null
     }
   })
   return sortColumnsByDefaultOrder(transformed, options.fields || [], options.columnOrder || {})

@@ -8,12 +8,14 @@
  * 边界：只负责「展示形态」，不取数、不发请求、不改可编辑性；
  *       页面私有交互仍走 `cell-*` 具名插槽（插槽优先级更高）。
  *
- * 内置：status / progress / money / percent / datetime。
+ * 内置：status / progress / money / percent / datetime / countdown。
  * 未内置 link / diff：`link` 已由 `column.link` + 业务键链接覆盖；`diff` 缺双值契约，
  * 待有真实消费方再设计，避免先造语义。
  */
 import { h } from 'vue'
 import { ElProgress, ElTag } from 'element-plus'
+import { formatCountdown } from '@/utils/countdown'
+import { evalCondition } from '@/utils/conditionDict'
 
 const registry = new Map()
 
@@ -142,8 +144,37 @@ const DateTimeRenderer = (props) => h(
   formatDateTime(props.value),
 )
 
+/**
+ * 倒计时（B2 §5.3）：`renderer_options.active_when` 未命中时退化为原值，
+ * 避免「已接受/已撤回」的 Offer 还显示「剩 N 天」。
+ */
+const COUNTDOWN_COLORS = {
+  danger: 'var(--el-color-danger)',
+  warning: 'var(--el-color-warning)',
+}
+
+const CountdownRenderer = (props) => {
+  const { value, row, column } = props
+  const options = column?.renderer_options || {}
+  if (options.active_when && row && !evalCondition(options.active_when, row)) {
+    return h(
+      'span',
+      { class: 'cell-renderer-countdown' },
+      value === null || value === undefined || value === '' ? '-' : String(value),
+    )
+  }
+  const { text, level } = formatCountdown(value, options)
+  const style = COUNTDOWN_COLORS[level] ? { color: COUNTDOWN_COLORS[level] } : undefined
+  return h(
+    'span',
+    { class: `cell-renderer-countdown cell-renderer-countdown--${level}`, style },
+    text,
+  )
+}
+
 registerCellRenderer('status', StatusRenderer)
 registerCellRenderer('progress', ProgressRenderer)
 registerCellRenderer('money', MoneyRenderer)
 registerCellRenderer('percent', PercentRenderer)
 registerCellRenderer('datetime', DateTimeRenderer)
+registerCellRenderer('countdown', CountdownRenderer)
