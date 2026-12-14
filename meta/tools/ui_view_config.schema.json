@@ -280,12 +280,28 @@
     },
     "stats": {
       "type": "object",
-      "description": "列表页顶部指标条：只声明取数入口，指标项由后端聚合返回（items 的 label/count）。",
+      "description": "列表页顶部指标条：声明取数入口与可选的指标项（metrics）；未声明 metrics 时前端按历史硬编码渲染。",
       "additionalProperties": false,
       "required": ["url"],
       "properties": {
         "url": { "type": "string" },
-        "items_from": { "type": "string" }
+        "items_from": { "type": "string" },
+        "metrics": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "placement": { "type": "string", "enum": ["card", "hint"] },
+              "suffix": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "markers": {

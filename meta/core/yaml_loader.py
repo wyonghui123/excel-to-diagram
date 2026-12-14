@@ -1276,7 +1276,36 @@ def _parse_list_stats(data: Any, where: str) -> Dict[str, Any]:
     items_from = str(data.get('items_from') or '')
     if items_from and not _DOT_PATH_RE.match(items_from):
         raise ValueError(f'{where}.items_from: 必须是点路径，实际为 {items_from!r}')
-    return {'url': url, 'method': method, 'items_from': items_from}
+    # [N1a 2026-12-14] 指标项声明化：key/label 必填，placement 只允许 card / hint
+    metrics_raw = data.get('metrics') or []
+    if not isinstance(metrics_raw, list):
+        raise ValueError(f'{where}.metrics: 必须是数组')
+    if len(metrics_raw) > 12:
+        raise ValueError(f'{where}.metrics: 最多 12 项，实际为 {len(metrics_raw)}')
+    metrics: List[Dict[str, str]] = []
+    for index, item in enumerate(metrics_raw):
+        if not isinstance(item, dict):
+            raise ValueError(f'{where}.metrics[{index}]: 必须是对象')
+        key = str(item.get('key') or '').strip()
+        label = str(item.get('label') or '').strip()
+        if not key or not label:
+            raise ValueError(f'{where}.metrics[{index}]: key / label 都必须是非空字符串')
+        placement = str(item.get('placement') or 'card').strip()
+        if placement not in ('card', 'hint'):
+            raise ValueError(
+                f'{where}.metrics[{index}].placement: 只支持 card / hint，实际为 {placement!r}')
+        metric = {'key': key, 'label': label, 'placement': placement}
+        suffix = str(item.get('suffix') or '')
+        if suffix:
+            metric['suffix'] = suffix
+        title = str(item.get('title') or '')
+        if title:
+            metric['title'] = title
+        metrics.append(metric)
+    result = {'url': url, 'method': method, 'items_from': items_from}
+    if metrics:
+        result['metrics'] = metrics
+    return result
 
 
 def _parse_resource_list_actions(raw: Any, where: str) -> List[Dict[str, Any]]:

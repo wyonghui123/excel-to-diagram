@@ -299,6 +299,21 @@ def test_ui_meta_returns_stats(api_client):
     assert stats['items_from'] == 'by_status'
 
 
+def test_ui_meta_returns_stats_metrics(api_client):
+    """[N1a] 生产 YAML 的 stats.metrics 必须原样下发，顺序即渲染顺序。"""
+    stats = _ui_meta_data_source(api_client, 'notification_delivery')['list']['stats']
+    metrics = stats['metrics']
+    assert [m['key'] for m in metrics] == [
+        'retry_exhausted', 'total', 'retryable', 'avg_latency_ms',
+    ]
+    assert metrics[0] == {
+        'key': 'retry_exhausted', 'label': '重试耗尽', 'placement': 'card',
+        'title': 'status=failed 且无下次重试：重试预算已耗尽（终态）',
+    }
+    assert metrics[1]['suffix'] == ' 条'
+    assert metrics[3]['suffix'] == 'ms'
+
+
 def test_ui_meta_returns_action_http(api_client):
     actions = _ui_meta_data_source(api_client, 'integration_connection')['list']['actions']
     by_id = {action['id']: action for action in actions}

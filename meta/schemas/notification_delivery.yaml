@@ -367,6 +367,12 @@ ui_view_config:
     stats:
       url: /api/v2/integrations/deliveries/stats
       items_from: by_status
+      # [N1a 2026-12-14] 指标条声明化：card=独立指标卡，hint=右侧补充说明（顺序即渲染顺序）
+      metrics:
+        - {key: retry_exhausted, label: 重试耗尽, placement: card, title: 'status=failed 且无下次重试：重试预算已耗尽（终态）'}
+        - {key: total, label: 共, placement: hint, suffix: ' 条'}
+        - {key: retryable, label: 可重试, placement: hint, suffix: ' 条'}
+        - {key: avg_latency_ms, label: 平均投递耗时, placement: hint, suffix: ms}
     # [S8] 单条重试：仅 RETRYABLE_STATUSES（failed / skipped / dead）可点，其余置灰
     actions:
       - id: retry

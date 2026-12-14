@@ -6,18 +6,31 @@
         <span class="stat-label">{{ item.label || item.value }}</span>
         <b class="stat-value">{{ item.count }}</b>
       </div>
-      <div v-if="statsData.retry_exhausted !== undefined" class="stat">
-        <span class="stat-label" title="status=failed 且无下次重试：重试预算已耗尽（终态）">重试耗尽</span>
-        <b class="stat-value">{{ statsData.retry_exhausted }}</b>
-      </div>
-      <span class="spacer" />
-      <span class="hint">
-        共 {{ statsData.total }} 条
-        <template v-if="statsData.retryable !== undefined"> · 可重试 {{ statsData.retryable }} 条</template>
-        <template v-if="statsData.avg_latency_ms !== null && statsData.avg_latency_ms !== undefined">
-          · 平均投递耗时 {{ statsData.avg_latency_ms }}ms
+      <!-- [N1a 2026-12-14] 声明 list.stats.metrics 时由元数据渲染；未声明保持历史硬编码（零回归） -->
+      <template v-if="declaredMetrics.length">
+        <div v-for="metric in metricCards" :key="metric.key" class="stat">
+          <span class="stat-label" :title="metric.title || ''">{{ metric.label }}</span>
+          <b class="stat-value">{{ statsData[metric.key] }}</b>
+        </div>
+        <template v-if="metricHintText">
+          <span class="spacer" />
+          <span class="hint">{{ metricHintText }}</span>
         </template>
-      </span>
+      </template>
+      <template v-else>
+        <div v-if="statsData.retry_exhausted !== undefined" class="stat">
+          <span class="stat-label" title="status=failed 且无下次重试：重试预算已耗尽（终态）">重试耗尽</span>
+          <b class="stat-value">{{ statsData.retry_exhausted }}</b>
+        </div>
+        <span class="spacer" />
+        <span class="hint">
+          共 {{ statsData.total }} 条
+          <template v-if="statsData.retryable !== undefined"> · 可重试 {{ statsData.retryable }} 条</template>
+          <template v-if="statsData.avg_latency_ms !== null && statsData.avg_latency_ms !== undefined">
+            · 平均投递耗时 {{ statsData.avg_latency_ms }}ms
+          </template>
+        </span>
+      </template>
     </div>
 
     <!-- [K10e 2026-11-20] 预设队列：声明 list.queues 后生效；$current_user 替换为登录用户 -->
@@ -95,6 +108,8 @@ import {
   buildFetcher, emptyFormModel, fetchStats, formModelFromRow, isActionEnabled,
   isActionVisible, payloadFromForm, runAction, toFormControls, warnOnce,
 } from '@/services/meta/metaResourceService'
+// [N1a] 指标条声明选择器：未声明 metrics 时返回空集合，模板回落历史硬编码
+import { buildHintText, pickCardMetrics } from '@/utils/resourceStats'
 
 defineOptions({ name: 'MetaResourcePage' })
 
@@ -151,6 +166,13 @@ const saving = ref(false)
 const statsConfig = computed(() => uiMeta.value?.list?.stats || null)
 const statsData = ref(null)
 const statItems = computed(() => statsData.value?.items || [])
+// [N1a] 指标条：声明 stats.metrics 时由元数据决定卡片与补充说明，未声明则为空（走历史渲染）
+const declaredMetrics = computed(() => {
+  const metrics = uiMeta.value?.list?.stats?.metrics
+  return Array.isArray(metrics) ? metrics : []
+})
+const metricCards = computed(() => pickCardMetrics(declaredMetrics.value, statsData.value))
+const metricHintText = computed(() => buildHintText(declaredMetrics.value, statsData.value))
 const rowActions = computed(() => (uiMeta.value?.list?.actions || []).filter(
   (action) => (action.position || 'row') === 'row',
 ))

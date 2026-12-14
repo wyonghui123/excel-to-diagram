@@ -108,10 +108,36 @@ def test_report_valid_declaration_allowed():
 
 
 def test_stats_typo_blocked():
-    """list.stats 只允许 url / items_from；拼错应报错。"""
+    """list.stats 只允许 url / items_from / metrics；拼错应报错。"""
     raw = _raw(ui_view_config={
         "list": {"stats": {"url": "/api/v1/demo/stats", "item_from": "by_status"}},
     })
     result = validate_docs(docs=[("demo.yaml", raw)])
     assert len(result["schema"]) == 1
     assert "item_from" in result["schema"][0][2]
+
+
+def test_stats_metrics_declared():
+    """[N1a] stats.metrics 是合法声明：key/label 必填，placement/suffix/title 可选。"""
+    raw = _raw(ui_view_config={
+        "list": {"stats": {
+            "url": "/api/v1/demo/stats",
+            "metrics": [
+                {"key": "retry_exhausted", "label": "重试耗尽", "title": "终态"},
+                {"key": "total", "label": "共", "placement": "hint", "suffix": "条"},
+            ],
+        }},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert result["schema"] == []
+
+
+def test_stats_metrics_typo_blocked():
+    """[N1a] metrics 项内拼错键（lable）必须被 schema 拦下。"""
+    raw = _raw(ui_view_config={
+        "list": {"stats": {"url": "/api/v1/demo/stats",
+                           "metrics": [{"key": "total", "lable": "共"}]}},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    # 缺少必填 label + 未知键 lable，schema 会报多条；只要命中未知键即可
+    assert any("lable" in err[2] for err in result["schema"])

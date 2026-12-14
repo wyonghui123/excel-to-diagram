@@ -1200,3 +1200,17 @@ P-5 是 §14.6 里唯一「已上线代码当场存在」的性能项：`evalAny
 | 验证 | 新增 `src/utils/__tests__/safeExpression.spec.js` **9 passed**（常量/非对象 fail-closed/比较·取反·`in`·and-or 优先级/`record.`·`self.`·自定义 prefix/禁止路径 fail-closed/同表达式 50 次只编译 1 次/prefix 分条/620 条不超上限/命中结果稳定）；消费方回归 `metaResourceService.conditions` + `FieldGroupSection.conditions` + `useFieldPolicy` 共 **44 passed**（4 文件）；全量 `metaResourceService*` + `MetaListPage` **139 passed**（10 文件） |
 | 性能预期 | 每次求值省去 2 次 `splitTopLevel`、1 次 `findComparisonOp` 反向扫描与「子句数 × 1」次 `new RegExp`；具体降幅**待基线实测**，本批不写未测数字 |
 | 未做 | 不做 AST 化 / 短路求值改写（会改变错误暴露顺序）；不加运行时开关（缓存对结果不可观测）；不清理 `resolvePath`（回落路径仍需要） |
+
+### 14.11 实施记录：N1a 指标条声明化（2026-12-14，已提交）
+
+§12.6 遗留的「KPI 只做了一半」在此收口：`MetaResourcePage` 里 4 个通知投递专属指标（`retry_exhausted` / `total` / `retryable` / `avg_latency_ms`）从模板硬编码改为 **`list.stats.metrics[]` 声明驱动**。
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `list.stats.metrics[] = {key, label, placement?, suffix?, title?}`；`placement` 只允许 `card`（默认，独立指标卡）/`hint`（右侧补充说明，按声明顺序用 ` · ` 连接）；上限 12 项；`key`/`label` 必填 |
+| 后端 | `yaml_loader._parse_list_stats` 新增 metrics 解析与校验（非法即抛 `ValueError`，错误信息带 `where.metrics[i]` 定位）；`meta/tools/ui_view_config.schema.json` 的 `stats` 定义补 `metrics`，`additionalProperties:false` 保证拼错即拦 |
+| 前端 | 新增纯函数 `src/utils/resourceStats.js`（`pickCardMetrics` / `buildHintText`）；`MetaResourcePage` 只加 3 个 computed，模板按 `declaredMetrics.length` 分支 |
+| 零回归 | **未声明 `metrics` ⇒ 走原硬编码模板分支**（`v-else` 保留历史 DOM 与文案）；`notification_delivery.yaml` 声明的 suffix 用 `' 条'`（带前导空格）、`ms`（不带），与历史文案逐字一致；`items`（按状态计数）仍由 `items_from` 驱动，未改 |
+| 验证 | 前端 `resourceStats.spec.js` **6 passed**；后端 `test_ui_view_config_schema.py` **11 passed**（含 N1a 正例 + `lable` 拼错拦截）；`test_ui_meta_all.py` **46 passed**（新增 metrics 下发顺序/suffix/title 断言）；`test_ui_meta_unit_all.py` **34 passed** |
+| 边界 | 只做「取数后的展示映射」；指标数值仍由各域 `stats.url` 聚合端点提供，不新增聚合端点、不改 SQL、无 DDL/无 schema 漂移（纯 UI 层） |
+| 未做 | 不做 `overview` floorplan（N1b）、不做通用 KPI 卡组件抽离（N1c）；不迁移其他页面的 KPI 手写块 |
