@@ -124,6 +124,18 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 
 > 又挖出一个真 bug：`AssociationExpander._expand_one` 的 dict 行分支只取了 `pk_value` 却没赋值 `row_dict`，下一行 `rows_by_pk[pk_value] = row_dict` 抛 `UnboundLocalError`，被外层 `except` 吞掉 → **关联数据从来没注入成功过**（只有 tuple 行 + 白名单字段这一条路径能跑通，SQLite 默认返回 tuple 才没暴露）。修法：dict 行补 `row_dict = dict(row)`。
 
+**进展（v5.67）**：运行期基础设施簇（377 语句，按故障场景补测）
+
+| 模块 | 语句 | 行覆盖 | 分支覆盖 | 覆盖的业务场景 |
+|---|--:|--:|--:|---|
+| `core/async_interceptor_engine` | 129 | 96.1% | 89.2% | 四组分类（只读/读写/写/异步，未登记类型默认读写组）/ before 依赖顺序、after 逆序 / `should_execute=False` 跳过 / 无 hook 容错 / 异步审计投递与被拒降级同步 / error 阶段逆序且单点异常不扩散 / 只读超时不阻断 |
+| `core/sql_slow_query_logger` | 85 | 100% | 100% | 阈值判定 / 记录字段归一（SQL 截 500、params 截 200、耗时留 3 位）/ 环形缓冲只留最近 N 条但累计计数 / 同分钟达阈值告警、回调异常隔离 / avg+p95 与空态归零 / JSON Lines 落盘与落盘失败吞掉 |
+| `core/orphan_tx_detector` | 106 | 91.5% | 82.1% | 拿不到写连接跳过 / SQLite 在事务而应用层说不在 → 强制 ROLLBACK + 重置标志 / ROLLBACK 失败兜底关连接 / 反向标志污染只重置不回滚 / 探测异常记 probe_error / 状态一致 clean / 关闭配置、重复 start、stop join、循环异常吞掉 |
+| `core/doc_flow_mapping_hooks` | 57 | 100% | 100% | 上下文只暴露 source/head/now/user / condition 空表达式恒成立、求值失败按不成立 / transform 非法表达式与运行期异常均为字段级错误 / lookup_ref 整表载入并实例内缓存、未命中字段级错误 / 码表载入失败降级空表 |
+
+> 本轮无源码改动：`orphan_tx_detector` 的 `_reset_app_state` 写 `_in_transaction`、读 `in_transaction` 属性，与真实 `SqlAdapter`（属性由 `_write_queue.in_transaction` → `_in_transaction` 派生）一致；最初按"扁平属性"写假对象导致用例红，属**测试脚手架与实现不同构**，已按真实结构对齐（这条经验对后续补数据源相关模块通用）。
+
+
 
 
 
