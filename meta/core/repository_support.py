@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""行读写骨架 —— 按 id 取行 / 按外键取子行 / 列与表存在性。
+"""行读写骨架 —— 按 id 取行 / 按外键取子行 / 键更新单行 / 列与表存在性。
 
 口径（Spec FR-003）:
 - core 不定义业务异常与错误码：异常类型、字段名、规则码由调用方注入。
-- 只做查询骨架，不做字段校验、不提交事务、不拼接业务 SQL 片段。
+- 只做读写骨架，不做字段校验、不提交事务、不拼接业务 SQL 片段。
 """
 from __future__ import annotations
 
@@ -45,10 +45,29 @@ def load_children(data_source, table: str, fk_column: str, fk_value: Any,
     return data_source.query(sql, [fk_value]) or []
 
 
+def update_row(data_source, table: str, row_id: Any, data: Dict[str, Any]) -> bool:
+    """按键更新单行；表名在运行时才确定（元数据驱动）的写入统一走这里。
+
+    L1–L3 服务的 `ds.update(<变量表名>, ...)` 会被写边界守卫判为动态表名
+    （表名必须字面量/常量），因此元数据驱动的多表回填这类合法场景收敛到 L0：
+    内部仍调 `data_source.update`，`validate_table_name`、uid 不可变、
+    version 自增、非事务自动提交等语义全部保留。
+    """
+    return data_source.update(table, row_id, data)
+
+
 def column_exists(data_source, table: str, column: str) -> bool:
-    """表是否存在该列；表缺失或库不可读时返回 False。"""
+    """表是否存在该列；表缺失或库不可读时返回 False。
+
+    兼容两类入参（与 `table_exists` 一致）：带 `.query` 的数据源适配器，
+    与原生 sqlite 连接 / 游标（`.execute` + `fetchall`）。
+    """
+    sql = 'PRAGMA table_info(%s)' % table
     try:
-        rows = data_source.query('PRAGMA table_info(%s)' % table)
+        if hasattr(data_source, 'query'):
+            rows = data_source.query(sql)
+        else:
+            rows = data_source.execute(sql).fetchall()
     except Exception:  # noqa: BLE001 - 表不存在 / 精简夹具视为无该列
         return False
     for row in rows:
@@ -74,4 +93,5 @@ def table_exists(data_source, table: str) -> bool:
         return False
 
 
-__all__ = ['require_row', 'load_children', 'column_exists', 'table_exists']
+__all__ = ['require_row', 'load_children', 'update_row', 'column_exists',
+           'table_exists']

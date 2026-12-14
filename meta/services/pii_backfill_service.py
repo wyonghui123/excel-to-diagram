@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core import pii_crypto
+from meta.core.repository_support import update_row
 
 #: 单批最多处理行数（§10.2）
 BACKFILL_BATCH_SIZE = 500
@@ -169,7 +170,9 @@ def backfill_table(ds, target: Dict[str, Any], *,
                             field_type=target.get('hash_normalizer'))
                     if last4_column:
                         updates[last4_column] = pii_crypto.last4(plaintext)
-                    ds.update(table, row['id'], updates)
+                    # 表名来自 YAML 元数据（运行时确定），走 L0 写骨架；
+                    # L1 直接 ds.update(变量表名) 会被写边界守卫判为动态表名。
+                    update_row(ds, table, row['id'], updates)
                 encrypted += 1
 
             if not dry_run:

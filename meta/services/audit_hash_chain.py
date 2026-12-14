@@ -32,16 +32,18 @@ from meta.core.audit_hash import (  # noqa: F401  (HASH_FIELDS 保持对外可�
     reset_chain_cache,
 )
 from meta.core.db_path import get_meta_db_path
+from meta.core.repository_support import column_exists
 
 AUDIT_TABLE = 'audit_logs'
 
 
 def _assert_chain_columns(conn: sqlite3.Connection) -> None:
     """老库（v318 迁移前 / 极简 DDL）没有链列时给出可执行提示，而不是 "no such column"。"""
-    names = {row[1] for row in conn.execute(f"PRAGMA table_info({AUDIT_TABLE})").fetchall()}
-    if not {'prev_hash', 'row_hash'} <= names:
+    missing = [name for name in ('prev_hash', 'row_hash')
+               if not column_exists(conn, AUDIT_TABLE, name)]
+    if missing:
         raise RuntimeError(
-            f'{AUDIT_TABLE} 缺 prev_hash/row_hash 列：先跑 meta/migrations/v318 审计链迁移，'
+            f'{AUDIT_TABLE} 缺 {"/".join(missing)} 列：先跑 meta/migrations/v318 审计链迁移，'
             '或用新 DDL（meta/scripts/init_database.py）重建库后再 backfill/verify。')
 
 
