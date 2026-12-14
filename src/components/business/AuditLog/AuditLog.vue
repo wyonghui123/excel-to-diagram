@@ -246,6 +246,10 @@ import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppCollapse from '@/components/ui/AppCollapse/AppCollapse.vue'
 import { dateFormatService } from '@/services/platform/DateFormatService'
 import { getActionLabel, getUserNameDisplay, isInternalField, isInternalAction, getFieldLabel, getFieldValueDisplay, getObjectTypeLabel, parseTargetDisplay } from '@/utils/auditLogFormat'
+import { useAuditMetaStore } from '@/stores/auditMetaStore'
+
+// [P1-E] action 枚举是否已从后端加载（决定未命中 action 显示「未知」还是原值）
+const _auditMetaStore = useAuditMetaStore()
 
 const props = defineProps({
   logs: {
@@ -613,7 +617,13 @@ function formatTime(time) {
 
 function formatAction(action) {
   // [FIX 2026-06-15 业务化审查] 用统一工具函数覆盖全部 action, 避免 "未知"
-  return getActionLabel(action)
+  // [P1-E] action 中文来自后端枚举；未命中时：
+  //   - 枚举已加载 → 明确显示「未知」（避免把技术 action 暴露给业务用户）
+  //   - 枚举未加载（后端不可用/未登录）→ 保留原值，避免整列变「未知」
+  if (!action) return '未知'
+  const label = getActionLabel(action)
+  if (label && label !== action) return label
+  return _auditMetaStore.loaded ? '未知' : action
 }
 
 function formatUserName(userName) {

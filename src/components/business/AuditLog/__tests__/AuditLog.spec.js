@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
+import { useAuditMetaStore } from '@/stores/auditMetaStore'
 import AuditLog from '../AuditLog.vue'
 
 // 修复 AppButton / AppCollapse 内部 useStore 报错 + 子组件真实 fetch 触发
@@ -10,6 +11,19 @@ const _origMatchMedia = globalThis.matchMedia
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  // [P1-E] action 文案来自后端枚举（/audit/meta/actions → auditMetaStore）
+  const auditMetaStore = useAuditMetaStore()
+  auditMetaStore.actions = [
+    { value: 'CREATE', label: '创建', color: 'success' },
+    { value: 'UPDATE', label: '更新', color: 'info' },
+    { value: 'DELETE', label: '删除', color: 'danger' },
+    { value: 'LOGIN', label: '登录', color: '' },
+    { value: 'ASSIGN', label: '分配', color: '' },
+    { value: 'REVOKE', label: '撤销', color: 'warning' },
+    { value: 'ASSOCIATE', label: '添加关联', color: '' },
+    { value: 'DISSOCIATE', label: '移除关联', color: '' },
+  ]
+  auditMetaStore.loaded = true
   globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true, status: 200,
     json: async () => ({ success: true, data: [], message: '' })
@@ -302,7 +316,7 @@ describe('AuditLog 组件', () => {
         props: { logs: [mockLogs[1]], loading: false }
       })
       expect(wrapper.find('.al-detail').exists()).toBe(true)
-      expect(wrapper.text()).toContain('name')
+      expect(wrapper.text()).toContain('名称')
       expect(wrapper.text()).toContain('旧名称')
       expect(wrapper.text()).toContain('新名称')
       expect(wrapper.text()).toContain('→')
@@ -568,19 +582,19 @@ describe('AuditLog 分组合并 (方案 A)', () => {
     const logs = [
       makeCreateLog(1, 'username', 'ASDL', { trace_id: 't-A', created_at: '2026-06-09T16:01:00' }),
       makeCreateLog(2, 'display_name', 'LSKDJFLK', { trace_id: 't-A' }),
-      makeCreateLog(3, 'id', 1453, { trace_id: 't-B', created_at: '2026-06-09T16:01:02' })
+      makeCreateLog(3, 'status', 'active', { trace_id: 't-B', created_at: '2026-06-09T16:01:02' })
     ]
     const wrapper = mount(AuditLog, { props: { logs, loading: false } })
     const groups = wrapper.vm.groupedLogs
     expect(groups.length).toBe(1)
     expect(groups[0].items.length).toBe(3)
-    expect(groups[0].items.map(it => it.field_name).sort()).toEqual(['display_name', 'id', 'username'])
+    expect(groups[0].items.map(it => it.field_name).sort()).toEqual(['display_name', 'status', 'username'])
   })
 
   it('不同 trace 但超过 5s 间隔的 CREATE 不应合并', () => {
     const logs = [
       makeCreateLog(1, 'username', 'ASDL', { trace_id: 't-A', created_at: '2026-06-09T16:01:00' }),
-      makeCreateLog(2, 'id', 1453, { trace_id: 't-B', created_at: '2026-06-09T16:01:30' })
+      makeCreateLog(2, 'status', 'active', { trace_id: 't-B', created_at: '2026-06-09T16:01:30' })
     ]
     const wrapper = mount(AuditLog, { props: { logs, loading: false } })
     const groups = wrapper.vm.groupedLogs
@@ -590,7 +604,7 @@ describe('AuditLog 分组合并 (方案 A)', () => {
   it('不同 object_type 的同 trace 条目应作为 _children 渲染', () => {
     const logs = [
       makeCreateLog(1, 'username', 'ASDL', { object_type: 'user', trace_id: 't-X' }),
-      makeCreateLog(2, 'id', 1, { object_type: 'user_preference', object_id: 99, trace_id: 't-X' })
+      makeCreateLog(2, 'status', 'active', { object_type: 'user_preference', object_id: 99, trace_id: 't-X' })
     ]
     const wrapper = mount(AuditLog, { props: { logs, loading: false } })
     const groups = wrapper.vm.groupedLogs
@@ -604,7 +618,7 @@ describe('AuditLog 分组合并 (方案 A)', () => {
     const logs = [
       makeCreateLog(1, 'username', 'ASDL', { object_type: 'user', trace_id: 't-Y' }),
       makeCreateLog(2, 'display_name', 'LSKDJFLK', { object_type: 'user', trace_id: 't-Y' }),
-      makeCreateLog(3, 'id', 1, { object_type: 'user_preference', object_id: 99, trace_id: 't-Y' })
+      makeCreateLog(3, 'status', 'active', { object_type: 'user_preference', object_id: 99, trace_id: 't-Y' })
     ]
     const wrapper = mount(AuditLog, { props: { logs, loading: false } })
     expect(wrapper.text()).toContain('2 项变更')

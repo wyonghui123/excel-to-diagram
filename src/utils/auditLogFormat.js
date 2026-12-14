@@ -83,7 +83,7 @@ export const OBJECT_TYPE_LABELS = {
   product: '产品',
   version: '版本',
   domain: '领域',
-  sub_domain: '子域',
+  sub_domain: '子领域',
   service_module: '服务模块',
   business_object: '业务对象',
   relationship: '业务关系',

@@ -1648,7 +1648,7 @@ F13-5b 落地方案（建议）：
 |---|---|---|
 | F14-A1 | 删 `useHierarchyTypes.js:15-21` 的两份未使用常量 | 全文件无引用（grep 仅定义行） |
 | F14-A2 | `MINIMAL_FALLBACK_CONFIG` 只保留 `levels[].object_type / children_field / kind` 与 `root_type / anchor_type`，去掉 `label` / `display_name`；取值处已有 `level?.label || level?.display_name || type` 回落 | **已采纳保守方案**：保留中文表 + 把自相矛盾的注释改为「降级路径兜底，非真源，修正以 YAML 为准」（注释-only，零行为；见 `useHierarchyTypes.js:15-23`） |
-| F14-A3 | `sub_domain` 文案统一：以 YAML `display_name` 为准，`auditLogFormat` 的 fallback 表向它对齐 | **不做**（会改审计日志文案「子域」→「子领域」，属文案轴变更），只登记 |
+| F14-A3 | `sub_domain` 文案统一：以 YAML `display_name` 为准，`auditLogFormat` 的 fallback 表向它对齐 | **已执行**：`auditLogFormat` 由「子域」改为「子领域」（与 YAML、`AuditLog.vue` 注释、审计列表现有测试一致）；审计列表的 action 未命中改为按「枚举是否已加载」决定显示「未知」还是原值 |
 
 ### 16.3 B 类处置（前端副本 → 后端真源，全部登记不排期）
 

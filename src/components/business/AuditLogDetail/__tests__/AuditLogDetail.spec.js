@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import { mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
+import { useAuditMetaStore } from '@/stores/auditMetaStore'
 
 // 修复子组件 useStore 报错 + 真实 fetch 触发
 const _origFetch = globalThis.fetch
@@ -22,6 +23,17 @@ const _origMatchMedia = globalThis.matchMedia
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  // [P1-E] action 文案来自后端枚举（/audit/meta/actions → auditMetaStore），
+  // 本地 ACTION_LABELS 已于 P1-A 移除；测试直接灌入与 audit_log.yaml 一致的枚举。
+  const auditMetaStore = useAuditMetaStore()
+  auditMetaStore.actions = [
+    { value: 'CREATE', label: '创建', color: 'success' },
+    { value: 'UPDATE', label: '更新', color: 'info' },
+    { value: 'DELETE', label: '删除', color: 'danger' },
+    { value: 'ASSIGN', label: '分配', color: '' },
+    { value: 'REVOKE', label: '撤销', color: 'warning' },
+  ]
+  auditMetaStore.loaded = true
   globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true, status: 200,
     json: async () => ({ success: true, data: [], message: '' })
@@ -148,7 +160,12 @@ describe('AuditLogDetail', () => {
         { field: 'name', old_value: 'old', new_value: 'new' },
       ]
       const wrapper = await mountComponent({ log: createLog({ field_changes }) })
-      expect(wrapper.vm.changes).toEqual(field_changes)
+      // 组件会为变更行补 field_label（行级优先，缺失查本地表），故按业务字段断言
+      expect(wrapper.vm.changes).toHaveLength(1)
+      expect(wrapper.vm.changes[0]).toMatchObject({
+        field: 'name', old_value: 'old', new_value: 'new'
+      })
+      expect(typeof wrapper.vm.changes[0].field_label).toBe('string')
     })
 
     it('changes 无变更数据应返回空数组', async () => {
@@ -183,16 +200,15 @@ describe('AuditLogDetail', () => {
       expect(wrapper.text()).toContain('张三')
     })
 
-    it('应该显示对象类型', async () => {
+    it('应该显示对象类型（中文名）', async () => {
       const wrapper = await mountComponent({ log: createLog({ object_type: 'user' }) })
       expect(wrapper.text()).toContain('对象类型')
-      expect(wrapper.text()).toContain('user')
+      expect(wrapper.text()).toContain('用户')
     })
 
-    it('应该显示对象ID', async () => {
+    it('对象ID 不再展示（业务信息冗余，已在详情页内）', async () => {
       const wrapper = await mountComponent({ log: createLog({ object_id: 42 }) })
-      expect(wrapper.text()).toContain('对象ID')
-      expect(wrapper.text()).toContain('42')
+      expect(wrapper.text()).not.toContain('对象ID')
     })
 
     it('CREATE 操作应显示创建摘要', async () => {

@@ -253,7 +253,8 @@ const changes = computed(() => {
     .filter(c => !isInternalField(c.field))
     .map(c => ({
       ...c,
-      field_label: getFieldLabel(c.field),
+      // 行级注入的 field_label 优先（与后端 _enrich_log_labels 口径一致），缺失才查本地表
+      field_label: c.field_label || getFieldLabel(c.field),
       old_value: getFieldValueDisplay(c.old_value, c.field),
       new_value: getFieldValueDisplay(c.new_value, c.field),
     }))
