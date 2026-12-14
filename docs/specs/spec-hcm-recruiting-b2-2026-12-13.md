@@ -465,6 +465,20 @@ v1.3 不新增权限码（仍 21）：`interview.reschedule` 动作复用 `inter
 
 需求列表（`status` 徽标 + 计划/入职进度 + 预算告警）、申请看板（列 = `stage`，卡片手机号脱敏）、面试日历（按 `interviewer_id`）、Offer 列表（`status` + `expires_on` 倒计时 + 编制告警）。PII 默认掩码，揭示走既有 PII 揭示策略（`pii_reveal_*` 参数）。本期无候选人自助，`self_service_api.py` 不改。
 
+### 5.3.1 §5.3 视图与自助收尾（2026-12-14）
+
+落地形态：列表页 `Display As` 呈现层（`ui_view_config.list.views`），**不新增 `page_type`**；统一规格见 [列表视图模式（看板/日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md)。
+
+| 项 | 落点 | 收尾结论 |
+|---|---|---|
+| 需求列表 | `recruiting_requisition.list.hired_count`（读时派生）+ `status` 枚举徽标 | 预算/超编告警保持在提交动作回执（`capacity_warning`）；**不做**列表级告警列（需新增计算列/标记能力，另立平台任务） |
+| 申请看板 | `job_application.list.views.board` + `MetaBoardView`；`move_stage` 声明 `position: row` | 列顺序取 `job_application_stage` 枚举；拖拽与「移动到…」菜单统一走既有 `job_application.move_stage`；卡片值使用列表展示值（含 PII 掩码），`job_application` 无 phone 列，故不新增 PII 通道 |
+| 面试日历 | `interview.list.views.calendar` + `MetaCalendarView` | 事件按 `scheduled_start` 落格，`interviewer_id` 写回既有筛选；标题仅用 `title_field` 展示值，**不**在前端拼 `round_no`（轮次见表格列/详情，避免通用组件硬编码业务字段） |
+| Offer 列表 | `offer.list.expires_on` `renderer: countdown` + `status` 徽标 | 编制校验保持在接受动作（409 `RECRUITING_HEADCOUNT_EXCEEDED` / 告警回执）；**不做**列表级编制标记（同需求列表，需专门派生能力） |
+| 取数 | 非 table 视图复用当前页数据 | 保留「已加载 N 条 / 请收窄筛选」截断提示；`views.*.page_size` 已解析但前端不消费，本期不放大取数 |
+
+验收：`test_recruiting_ui_contracts.py`（A-9 声明）、`test_ui_meta_list_views.py`（A-1/A-11）、前端 `listViews` / `boardView` / `calendarView`（A-3–A-8/A-10）全绿；提交 `b640a451`（文法/下发）、`6ee81f05`（组件）、`dd099473`（外键展示/截断提示补漏）。
+
 ## §6 迁移与播种
 
 ### 6.1 `v558__hcm_recruiting_b2.py`（以落地时目录为准）

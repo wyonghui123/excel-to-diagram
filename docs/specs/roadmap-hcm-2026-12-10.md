@@ -1,7 +1,7 @@
 # HCM 后续模块路线图（对标 Oracle Fusion HCM）
 
 > v1.2 · 2026-12-13 · 性质：**规划文档（非实现规格）**
-> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；**Phase B 部分落码**（B1 / B5 P0 / B1.1 薪酬结果承接与工资条 / **B2 招聘 ATS 服务层与迁移**）；B3 / B4 / B6 待启动
+> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；**Phase B 部分落码**（B1 / B5 P0 / B1.1 薪酬结果承接与工资条 / **B2 招聘 ATS 服务层、迁移与 §5.3 视图**）；B3 / B4 / B6 待启动
 > 上游：
 > - [Oracle Fusion 劳动力管理研究报告](research-fusion-workforce-management-2026-12-05.md) §6（HCM 产品家族）
 > - [Oracle Fusion 考勤深研](research-fusion-attendance-2026-12-10.md)
@@ -19,7 +19,7 @@
 
 > 2026-12-11 回填：Phase A 已闭环（A1–A6，见 §5.1），下列排序结论不变；当前起点 = Phase B（B1 薪酬输入最优先）。
 >
-> 2026-12-14 回填：**B2 招聘 ATS 已落码**（T3–T13：7 对象 + `recruiting_service` / `offer_service` + v558 迁移 + v562/v563 作业与类型播种），Phase B 剩余 3 项，建议顺序 **B6 → B4 → B3**。B2 闭环边界已冻结为「需求 → Offer → 既有 `hire`」，D10–D18 决策摘要见 §5 B2 行。
+> 2026-12-14 回填：**B2 招聘 ATS 已落码**（T3–T13：7 对象 + `recruiting_service` / `offer_service` + v558 迁移 + v562/v563 作业与类型播种），**§5.3 视图 ①②③④ 已收口**（需求入职进度 / 申请看板 / 面试日历 / Offer 倒计时；呈现层通用规格 [spec-list-views-board-calendar-2026-12-14](spec-list-views-board-calendar-2026-12-14.md)，收尾决策见 B2 §5.3.1），Phase B 剩余 3 项，建议顺序 **B6 → B4 → B3**。B2 闭环边界已冻结为「需求 → Offer → 既有 `hire`」，D10–D18 决策摘要见 §5 B2 行。
 
 1. **L1 Core HR 已基本闭环**（人员、任职、组织职位编制、入转调离、旅程、资质技能、合规、权限投影、自助门户 P0/P1、外部用工），当前缺的不是“再加一个主数据对象”，而是 **L2 事务层**。
 2. **下一个最该做的是考勤与假期（Absence + Time & Labor）**，理由不是“Fusion 有”，而是仓库里已有三块相邻资产：`shift` / `calendar_shift` / `employee_shift_assignment`（班次与人员排班关系）、`time_entry`（项目工时）、`timesheet`（外部用工工时单）。缺的是 **假期额度（应计/余额）** 与 **可支付工时规则链**，补齐后 HCM 才形成“休假—工时—结算”闭环。
@@ -56,7 +56,7 @@
 
 - **Payroll**：算薪引擎与社保/个税计算（B1 已交付输入四类 + 导出，B1.1 已交付结果承接 + 工资条，均不自研引擎）；银行代发与 GL 过账（P2/P3）。
 - **Scheduling 深化**：需求预测、自动排班、换班竞标（A5 已交付换班 / 开放班次认领与合规校验）。
-- **Recruiting**：招聘需求、候选人、面试、Offer。
+- **Recruiting**：B2 已落码（2026-12-14，含 §5.3 ①②③④ 视图），不再列为未实现。
 - **Talent**：绩效与目标、培训、继任、职业发展、动态技能、人力规划。
 - **横切**：HR 工单、数字助手、人力分析。
 
@@ -67,7 +67,7 @@
 | 层 | Fusion 模块 | 本平台状态 |
 |---|---|---|
 | L1 Core HR | Core HR、Document Records、Journeys、Workforce Structures | **已覆盖** |
-| L2 事务 | Absence Management、Time and Labor、Workforce Scheduling、Payroll、Benefits、Compensation、Recruiting | Absence / Time & Labor / Scheduling **已覆盖（Phase A）**；Payroll（B1 输入 + B1.1 结果承接/工资条）、Benefits（P0）**已覆盖**；Compensation / Recruiting **缺失** |
+| L2 事务 | Absence Management、Time and Labor、Workforce Scheduling、Payroll、Benefits、Compensation、Recruiting | Absence / Time & Labor / Scheduling **已覆盖（Phase A）**；Payroll（B1 输入 + B1.1 结果承接/工资条）、Benefits（P0）、**Recruiting（B2）已覆盖**；Compensation **缺失** |
 | L3 人才 | Performance + Goals、Learning、Succession、Career Development、Dynamic Skills、Workforce Modeling | **仅技能匹配** |
 | 横切 | HR Help Desk、Digital Assistant、HCM Analytics | 缺失（平台有通用报表/指标能力可复用） |
 
@@ -87,7 +87,7 @@
 | 工时 | **A4 完成**：打卡/规则/工时制度/日结果/异常申诉/补卡/加班与调休 | 规则链配置化程度待补 | P2 |
 | 假期 | **A1–A3 完成**：类型/计划/应计/台账批号/申请/证明/结转 | 法定工龄口径已补（H12），无剩余 P0 | — |
 | 薪酬 | **B1 完成**：薪资关系 / 工资项 / 周期 / 导出；**B1.1 完成**：结果承接 / 对账 / 发布 / 工资条（含 PDF） | 算薪与社保个税引擎（不做）；银行代发 / GL 过账（P2/P3） | — |
-| 招聘 | 无 | 需求 → Offer → 入职衔接（B2） | P1 |
+| 招聘 | **B2 完成**：需求 / 候选人 / 面试 / Offer → 既有 `hire`；列表视图 ①–④（进度 / 看板 / 日历 / 倒计时） | 渠道直连、电子签、候选人门户（不做） | — |
 | 绩效 / 培训 / 福利 | 福利 **B5 P0 完成**（计划 / 参保 / 缴费）；绩效与培训无 | 目标、评估、课程 | P2 |
 | 继任 / 职业 / 人力规划 / 分析 | 无 | 人才盘点、编制模拟、指标 | P3 |
 
@@ -158,7 +158,7 @@ A6 收尾（导出就绪门禁 / 报文契约）、规则链配置校验、请�
 |---|---|---|---|
 | B1 | 薪酬输入 | 薪资关系、工资项、周期汇总、社保/个税参数表、导出；**不自研计税引擎**（计件输入侧已落码）。**已落码（2026-12-12）**，迁移 v534 / v536 / v537 / v538 / v539 / v540 | A6 |
 | B1.1 | 薪酬结果承接 + 工资条 | 外部薪资结果回传（导入 / 对账门禁 / 发布 / 撤销）、`payslip` 发布快照、员工自助查看与 PDF 归档。**已落码（2026-12-13）**，迁移 v548 | B1 |
-| B2 | 招聘 ATS | 招聘需求 → 候选人 → 面试 → Offer → 调用既有 `hire`（规格 [spec-hcm-recruiting-b2](spec-hcm-recruiting-b2-2026-12-13.md) **v1.3**：7 对象 / 10 枚举 / 21 权限 / 4 参数 / T1–T13；已拍板 D1–D18，含 SLA 报表、排期改期、再投递、事件口径）。**已落码 2026-12-14**：`recruiting_service` / `offer_service` + v558（7 表 / 12 索引）/ v562（3 条批量作业）/ v563（4 头类型挂编号）；决策摘要 D3 需求软校验·Offer 接受硬校验、D8 `filled` 派生不落列、D9 修订 append-only、D10/D11 aging 走 `stage_entered_at` 且 SLA 单阈值、D13 只标重不合并、D15 事件只写 `change_events` 由外部只读消费、D18 模板变量入 `snapshot_json` | 岗位编制、入职编排 |
+| B2 | 招聘 ATS | 招聘需求 → 候选人 → 面试 → Offer → 调用既有 `hire`（规格 [spec-hcm-recruiting-b2](spec-hcm-recruiting-b2-2026-12-13.md) **v1.3**：7 对象 / 10 枚举 / 21 权限 / 4 参数 / T1–T13；已拍板 D1–D18，含 SLA 报表、排期改期、再投递、事件口径）。**已落码 2026-12-14**：`recruiting_service` / `offer_service` + v558（7 表 / 12 索引）/ v562（3 条批量作业）/ v563（4 头类型挂编号）；**R5 视图收口 2026-12-14**：§5.3 ①②③④ 以列表呈现层落地（[通用视图规格](spec-list-views-board-calendar-2026-12-14.md)，收尾决策见 B2 §5.3.1）；决策摘要 D3 需求软校验·Offer 接受硬校验、D8 `filled` 派生不落列、D9 修订 append-only、D10/D11 aging 走 `stage_entered_at` 且 SLA 单阈值、D13 只标重不合并、D15 事件只写 `change_events` 由外部只读消费、D18 模板变量入 `snapshot_json` | 岗位编制、入职编排 |
 | B3 | 绩效与目标 | 目标库、评估周期、评级、校准 | 任职、岗位 |
 | B4 | 培训 | 课程、报名、完成记录 → 回写资质/技能 | 资质、技能 |
 | B5 | 福利 | 福利计划、参保、员工缴费；**P0 已落码（2026-12-12）**，迁移 v545 / v546 / v547 | B1 |
