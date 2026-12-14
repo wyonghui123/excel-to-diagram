@@ -975,15 +975,32 @@ def compute_stage_aging(ds, *, requisition_id: Optional[int] = None,
 
 def compute_funnel(ds, *, requisition_id: Optional[int] = None,
                    from_date: Any = None, to_date: Any = None) -> Dict[str, Any]:
-    """§3.2 报表契约：同申请同阶段只计一次首达（change_events 去重口径）。"""
+    """§3.2 报表契约：同申请同阶段只计一次首达（change_events 去重口径）。
+
+    APPLIED 是创建即进入的阶段，不产生 stage_changed 事件，故用 applied_at 计入。
+    """
     counts: Dict[str, set] = {stage: set() for stage in STAGES}
+    start = _normalize_dt(from_date)
+    end = _normalize_dt(to_date)
+    sql = 'SELECT id, applied_at FROM job_applications'
+    params: List[Any] = []
+    if requisition_id:
+        sql += ' WHERE requisition_id = ?'
+        params.append(int(requisition_id))
+    for row in _rows(ds, sql, tuple(params)):
+        at = _normalize_dt(row.get('applied_at'))
+        if start and at and at < start:
+            continue
+        if end and at and at > end:
+            continue
+        counts['APPLIED'].add(int(row['id']))
     for hit in _stage_first_hits(ds, requisition_id=requisition_id,
                                  from_date=from_date, to_date=to_date):
         if hit['stage'] in counts:
             counts[hit['stage']].add(hit['application_id'])
     return {'requisition_id': requisition_id,
-            'from_date': _normalize_dt(from_date),
-            'to_date': _normalize_dt(to_date),
+            'from_date': start,
+            'to_date': end,
             'counts': {stage: len(counts[stage]) for stage in STAGES}}
 
 

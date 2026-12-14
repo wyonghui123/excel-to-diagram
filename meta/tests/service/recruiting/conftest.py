@@ -10,11 +10,17 @@ import pytest
 
 from meta.core.state_action import apply_state
 from meta.core.task_idempotency import ensure_idempotency_table
-from meta.services.offer_service import issue_offer, mark_issued, submit_offer
+from meta.services.offer_service import (
+    issue_offer,
+    mark_issued,
+    revise_offer,
+    submit_offer,
+)
 from meta.services.recruiting_service import (
     create_application,
     create_requisition,
     register_candidate,
+    schedule_interview,
     submit_requisition,
 )
 
@@ -79,7 +85,8 @@ def recruiting_seed(db):
     ensure_idempotency_table(db.ds)
 
     return {'org_id': ORG_ID, 'user_id': USER_ID,
-            'position_id': POSITION_ID, 'currency_id': CURRENCY_ID}
+            'position_id': POSITION_ID, 'currency_id': CURRENCY_ID,
+            'interviewer_id': INTERVIEWER_ID, 'panel_id': PANEL_ID}
 
 
 @pytest.fixture
@@ -158,3 +165,50 @@ def make_issued_offer(db, make_offer):
             mark_issued(db.ds, created['offer_id'], actor='b2.tester')
         return created
     return _make
+
+
+@pytest.fixture
+def recruiting_demo_seed(db, recruiting_seed, make_requisition, make_candidate,
+                         make_application, make_offer):
+    """§6.3 演示种子：1 OPEN + 1 POOL 需求 / 3 候选人 / 2 申请 /
+    1 场 3 人 panel 面试 / 1 个 ISSUED Offer（rev2，含 1 条改薪修订）。"""
+    open_requisition = make_requisition()
+    pool_requisition = make_requisition(requisition_type='POOL',
+                                        headcount_planned=3)
+
+    candidates = [
+        make_candidate(name='陈一鸣', source_channel='REFERRAL'),
+        make_candidate(name='李明', source_channel='JOB_BOARD'),
+        make_candidate(name='王芳', source_channel='CAMPUS',
+                       consent_scope='FUTURE_OK', recontact_allowed=1,
+                       consent_reference='CRM-2026-001'),
+    ]
+
+    interview_application = make_application(requisition_id=open_requisition,
+                                             candidate_id=candidates[0]['id'])
+    interview = schedule_interview(db.ds, {
+        'application_id': interview_application['id'],
+        'mode': 'ONSITE',
+        'scheduled_start': '2026-12-20 14:00:00',
+        'scheduled_end': '2026-12-20 15:00:00',
+        'interviewer_id': recruiting_seed['user_id'],
+        'participant_ids': [INTERVIEWER_ID, PANEL_ID],
+    })
+
+    offer_application = make_application(requisition_id=open_requisition,
+                                         candidate_id=candidates[1]['id'])
+    offer = make_offer(application_id=offer_application['id'], base_salary=20000)
+    revise_offer(db.ds, offer['offer_id'],
+                 changes={'base_salary': 22000}, change_reason='候选人议薪')
+    apply_state(db.ds, 'offer', 'offers', 'approve', offer['offer_id'])
+    mark_issued(db.ds, offer['offer_id'], actor='b2.tester')
+
+    return {
+        'open_requisition': open_requisition,
+        'pool_requisition': pool_requisition,
+        'candidates': candidates,
+        'interview_application': interview_application,
+        'interview': interview,
+        'offer_application': offer_application,
+        'offer': offer,
+    }
