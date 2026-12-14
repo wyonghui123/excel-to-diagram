@@ -83,62 +83,6 @@ const showStateTransitionGroup = computed(() =>
   !props.editing
 )
 
-const ACTION_SEMANTIC_MAP = {
-  'edit': 'start_edit', 'create': 'start_edit', 'update': 'start_edit', 'modify': 'start_edit',
-  'save': 'save', 'submit': 'save', 'confirm': 'save',
-  'cancel': 'cancel_edit', 'close': 'cancel_edit',
-  'delete': 'delete', 'remove': 'delete', 'destroy': 'delete'
-}
-
-const DEFAULT_ACTION_ICONS = {
-  'edit': 'edit',
-  'save': 'check',
-  'cancel': 'close',
-  'delete': 'trash',
-  'create': 'plus',
-  'add': 'plus',
-  'submit': 'check',
-  'confirm': 'check',
-  'approve': 'check',
-  'reject': 'close',
-  'export': 'export',
-  'import': 'download',
-  'print': 'file',
-  'copy': 'copy',
-  'refresh': 'refresh',
-  'search': 'search',
-  'filter': 'filter',
-  'settings': 'settings',
-  'config': 'settings',
-  'more': 'chevron-right',
-  'view': 'eye',
-  'detail': 'eye',
-  'list': 'layers',
-  'link': 'link',
-  'assign': 'link',
-  'unassign': 'close',
-  'enable': 'check-circle',
-  'disable': 'x-circle',
-  'activate': 'check-circle',
-  'deactivate': 'x-circle',
-  'publish': 'export',
-  'unpublish': 'close',
-  'archive': 'file',
-  'restore': 'refresh'
-}
-
-function inferSemantic(actionKey) {
-  if (!actionKey) return 'default'
-  const key = String(actionKey).toLowerCase()
-  return ACTION_SEMANTIC_MAP[key] || key
-}
-
-function getDefaultActionIcon(actionKey) {
-  if (!actionKey) return 'chevron-right'
-  const key = String(actionKey).toLowerCase()
-  return DEFAULT_ACTION_ICONS[key] || 'chevron-right'
-}
-
 function handleAction(action) {
   emit('action', action)
 }
