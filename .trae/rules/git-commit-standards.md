@@ -45,3 +45,8 @@ description: Git Commit Message 格式规范 - type(scope): description [pm-auth
 3. **PM 授权标记** — 在主工作树 commit 时加 `[pm-authorized]`
 4. **使用 `--no-verify`** — 跳过 pre-commit hooks 避免 L2 误报
 5. **不要 commit 运行时产物** — logs/*.err, uploads/*.xlsx, videos/*.webm, DB backups
+6. **提交后必须核对内容**（多 Agent 工作树）— `git commit` 返回成功 / 看到 `[main xxx]` 不等于文件真的进了提交：
+   - 固定执行 `git show --stat --oneline HEAD`，核对 `changed files` 数量与本次应提交的文件一致
+   - 若 pathspec commit 只进了 1 个文件而其余仍为 `M`，是并发 Agent 的 `git add -A` / `checkout` 在 add 与 commit 之间挤掉了索引
+   - 处理：重新 `git add -- <显式文件清单>` + 再 commit，不要用 `git commit -a`、不要 stash 他人改动
+   - 收尾再跑 `git status --short -- <本次文件>` 确认无残留，避免「改一半就报完成」

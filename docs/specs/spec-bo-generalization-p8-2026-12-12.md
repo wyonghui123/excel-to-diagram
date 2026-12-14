@@ -1260,3 +1260,89 @@ N1b 取消后，N1 只剩 worklist。核查发现**不需要新组件**：`MetaR
 | 回归证据 | `MetaListPage` 全目录 + `ObjectChildSection` + `MetaListV2` + `ObjectPage` 批量 **15 文件 214 passed**；`MetaListPage.responsive.spec.js` 单跑 **14 passed** |
 | 已知波动（非本次引入） | 批量跑时 `EnumSearchHelp.spec.js` 8–9 例失败，单跑亦失败（8 failed / 15 passed），属既有失败面（`useRoute` 未注入），与 N2 无交集；批量与单跑数字差异来自用例间状态污染，已记录不修 |
 | 后续放行标准 | 某个复用方若要启用渲染器，必须先补「未声明 renderer 时 DOM 不变」的挂载断言，再在 spec 登记后才加 `:cell-renderers="true"` |
+
+### 14.15 N3 实施方案细化：服务端视图变体（设计稿，未执行）
+
+**目标**：同一 BO 按角色给出不同的列/筛选/排序/页大小，且配置只有一份真源（服务端）。B3 的本地命名视图保留为「用户私有叠加」，两者分层不互斥。
+**非目标**：变体可视化编辑器、运行时热更新、租户级落库（N4）。
+
+#### 14.15.1 契约
+
+```yaml
+ui_view_config:
+  variants:
+    - id: finance_view            # 必填，^[a-z][a-z0-9_]{1,39}$，单对象 ≤10 个
+      label: 财务视角             # 必填
+      roles: [finance, admin]     # 可选；空/缺省 = 所有角色命中
+      priority: 10                # 可选，默认 0；多命中取最大，同值取声明顺序
+      columns:
+        include: [tax_amount]     # 追加（按 field 去重，base 优先）
+        exclude: [internal_note]  # 移除
+        order: [code, name]       # 重排（未列出的保持 base 相对顺序）
+      filters: [...]              # 覆盖 base list.filters
+      sort: {field: code, order: asc}
+      pageSize: 20
+```
+
+- **叠加而非替换**：任一段缺省即继承 base，避免变体之间大面积复制 columns。
+- 未知 role 不报错、只是不命中（允许配置先于角色创建）。
+- `record_types` **暂不进契约**：当前前端无 record_type 数据来源，先不造死键；待有来源再作为独立小批次加入。
+
+#### 14.15.2 后端
+
+| 步骤 | 设计 |
+|---|---|
+| 解析 | `yaml_loader.parse_ui_view_variants(data, where)` → `List[UIVariantConfig]`；id 格式、数量上限、roles 为字符串数组、columns 三键均为字符串数组，非法即抛（错误信息带 `variants[i]`） |
+| 命中 | `_pick_variant(variants, roles)` 纯函数：过滤 `roles` 为空或与用户角色有交集 → 取 `priority` 最大 → 同值取声明顺序第一个；无命中返回 `None` |
+| 下发（默认） | payload 只加 `variants: [{id, label}]` 轻量索引；**未声明变体时该键完全不下发** |
+| 下发（选中） | `/ui-meta?view=<id>` 在服务端 `_apply_variant(list_block, variant)` 后下发完整 list 段；命中不到则回落 default + `warn UNKNOWN_VARIANT`（200，不 404，避免白屏） |
+| 合并 | `_apply_variant` 纯函数：include 追加 → exclude 过滤 → order 重排；filters/sort/pageSize 覆盖；不修改 base 对象（深拷贝局部） |
+| 缓存 | 前端 `metaService` 与后端 ui-meta 缓存 key 统一为 `object + view + rolesHash + schema_version`；**缺 rolesHash 会造成跨角色串缓存**，属本批最高风险 |
+
+#### 14.15.3 前端
+
+- `useListDisplay`：拿索引 → 与 `authStore` 角色求交 → 得到默认变体 id → **切换时才**请求 `?view=<id>`（首屏不预取），结果替换 `metaConfig.list`。
+- 入口：列表工具栏「角色视图」下拉（与 B3「视图」popover 分区展示，不合并），选择写入 URL `?view=`，可分享可回退。
+- 优先级：服务端变体 = 角色默认基线；本地命名视图应用后覆盖当前会话（刷新回角色默认），存储键 `meta-ui:list-views:<objectType>` 不变。
+- 降级：二次请求失败 → 保留 base 列表 + toast，不阻塞列表。
+
+#### 14.15.4 零回归条件
+
+1. 未声明 `variants` ⇒ 无索引键、无二次请求、payload 与现状逐字一致（快照断言）。
+2. URL 无 `?view=` ⇒ 现有请求链路完全不变。
+3. 本地命名视图行为与存储键不变（B3 提交 `85586cbf` 的用例必须继续全绿）。
+
+#### 14.15.5 性能约束（承接 §14.6 / §14.7）
+
+| 指标 | 预算 |
+|---|---|
+| 索引体积 | ≤200B / 对象；`/ui-meta` 总增幅 ≤5% |
+| 请求数 | 首屏 +0；仅在用户切换变体时 +1 |
+| 服务端成本 | `_apply_variant` 在 ui-meta 构建期完成，**不新增 SQL**；变体结果随 ui-meta 缓存复用 |
+| 缓存 | 变体请求命中 TTL 缓存；角色变更使 `rolesHash` 变化即自然失效 |
+
+#### 14.15.6 分阶段（每阶段独立提交、可回滚）
+
+| 阶段 | 内容 | 前端可见变化 |
+|---|---|---|
+| N3a | 契约 + `yaml_loader` 解析 + schema + 单测 | 无（不下发） |
+| N3b | `?view=` 选择 + `_apply_variant` + 缓存键 + 后端测试 | 无（前端未接线） |
+| N3c | 前端索引/切换/URL query + vitest | 有 |
+| N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有 |
+
+#### 14.15.7 验收
+
+- 同 BO 两个角色看到不同列，且缓存不串（断言两个 `rolesHash` 产生两个 key）。
+- 未声明变体：`/ui-meta` 响应对旧快照逐字一致。
+- `?view=不存在`：回落 default + 一条 warn，页面正常渲染。
+- 切换变体后列/筛选/排序/页大小与声明一致；刷新页面回到角色默认。
+
+#### 14.15.8 风险清单
+
+| 风险 | 等级 | 缓解 |
+|---|---|---|
+| 缓存缺 rolesHash → 用户看到别人的列 | 高 | key 单测 + 双角色集成用例 + 评审强制项 |
+| 变体与本地命名视图语义混淆 | 中 | UI 分区（角色视图 / 我的视图）+ 文档写明优先级 |
+| 变体爆炸导致 payload 膨胀 | 中 | ≤10/对象 + 索引 ≤200B + 体积断言 |
+| 变体声明与字段权限冲突 | 中 | 变体只改「可见列集合」，最终仍经 `field_policies` 过滤；不绕过权限 |
+| record_type 无来源 | 低 | 暂不进契约（14.15.1），避免死键 |
