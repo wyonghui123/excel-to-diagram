@@ -1,7 +1,7 @@
 # Retail 模块构建分析（域分解 · 对象清单 · 分期）
 
-> 状态：**草案 v0.20（2026-12-14，R2 已提交 `ccaeec17`；R3 已提交 `4549836b`（v566 五表 / 7 枚举 / 3 权限码 / 门店价种子 + 3 服务 + 3 动作 + 3 守卫 + `GET /retail/prices`）；R3.1 已提交 `f288b8e2`（v567 二权限码 + `submit_approval` / `approve` / `reject`）；R4 细化至 §12.7.8 + §12.7.9 实现契约 + §12.7.10 单一事实源复核 / D-R42–D-R57，迁移号顺延为 v568–v570）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
-> 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）、[research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)（交易上传 / 交易号 / 当日作废 / 折扣分摊尾差 / 支付幂等）。
+> 状态：**草案 v0.22（2026-12-14，R2 已提交 `ccaeec17`；R3 已提交 `4549836b`（v566 五表 / 7 枚举 / 3 权限码 / 门店价种子 + 3 服务 + 3 动作 + 3 守卫 + `GET /retail/prices`）；R3.1 已提交 `f288b8e2`（v567 二权限码 + `submit_approval` / `approve` / `reject`）；R4 已提交 `ffd4e464`（v568 四表 / 8 枚举 / 3 权限码 + 交易服务 / 过账适配 + 3 端点）；R6 细化至 §12.7.11 实现契约 + §12.7.12 单一事实源复核 / D-R58–D-R79，迁移号 v570）**。本文只做范围与建模分析，不含实现；v0.3 起细化到**对象字段、状态机与 POS 集成契约**；v0.4 商品主数据独立成 spec；v0.5 同步 `style_code` 款式聚合口径；v0.6 按平台实证校正 8 项（门店库存分段口径 / 税分类引用 / 门店价前置因子 / 对象计数 / 3 个薄对象不建表 / 迟到交易规则 / 域注册 / 会员预留标注）并新增 §12 实现方案；v0.7 按「单一事实源 × 元数据模型驱动」复核，回收 5 处双源字段并新增 D-R21 / D-R22；v0.8 将 `store_stock_policy` 并入控制参数（对象组 18 / 新建表 20）；v0.9 第二轮头部产品研究回填，新增 D-R23…D-R30（现金收支延后、门店角色约束、tender 分层、营业日默认值、跨店退货默认、溢短审批、促销裁决、离线收窄）；v0.10 按「单一事实源 × 元数据驱动」复核，新增 D-R31…D-R35（可营业判定/现金合计各一函数、动作守卫权限三件套、枚举三处一致、金额与派生字段只读、状态机单表）与 §12.7 审视清单。
+> 上游：`docs/specs/research-fusion-salesforce-retail-2026-12-13.md`（Oracle / Salesforce）、`docs/specs/research-retail-head-products-2026-12-13.md`（SAP / D365 / Shopify / 中国连锁）、`docs/specs/research-retail-cn-head-products-2026-12-13.md`（国内头部深化）、[research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）、[research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)（交易上传 / 交易号 / 当日作废 / 折扣分摊尾差 / 支付幂等）、[research-retail-day-close-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-day-close-2026-12-14.md)（日结边界 / 现金口径 / 差异审批 / 在途交易 / 外部渠道对账）。
 
 ## 0. 先更正上一轮的切口错误
 
@@ -322,24 +322,29 @@ draft|suspended ──本地作废──> voided（未过账，不产生库存�
 |---|---|---|---|
 | `store_id` / `business_date` | FK / date | unique 组合 | 一店一营业日一条 |
 | `status` | enum | `{open,counting,balanced,diff_pending,closed}` | |
-| `expected_by_tender` / `declared_by_tender` / `diff_by_tender` | JSON | 键 = `tender_type` | 期望 / 声明 / 差异 |
-| `diff_total` | numeric(18,4) | | 差异合计（可负） |
+| `expected_by_tender` / `declared_by_tender` / `diff_by_tender` | JSON | **v0.21 起废弃**（v570 删除） | 逐 tender 快照下沉到 `store_day_close_lines`（D-R58） |
 | `closed_by_employee_id` / `closed_at` / `note` | | | |
+
+> v0.21 / v0.22（R6 实现契约与复核，见 §12.7.11 / §12.7.12）：头 `expected_by_tender` / `declared_by_tender` / `diff_by_tender` / `diff_total` 四列在 v570 迁移删除；`is_locked` 删除（`status='closed'` 即锁定）；`_line.status` 删除（由头 `status` + `diff_amount` 派生）；`_line.tender_type` 不写 `enum_values`（DB 枚举唯一真源）。
 
 状态机：
 
 ```
-open ──> counting ──> balanced ──> closed
-                  └─> diff_pending ──> balanced（调平）
-                                  └──> closed（带差异关账，必须审批）
+open ──> counting（待补声明） ──> balanced ──> closed
+  ├──────────────────────────> balanced（无差异）
+  └──────────────────────────> diff_pending ──> balanced（调平）
+                                             └──> closed（带差异关账，必须审批）
 ```
 
 不变量：
-1. `closed` 后该营业日的交易、支付、班次**全部只读**；需要更正只能走次日调整凭证（D-R9）。
-2. 差异只生成 `tasks` + 调整凭证，**不修改交易**。
-3. `expected_by_tender` 必须能从支付行逐笔下钻复核（R6 验收④）。
-4. 日结不等于财务关账：不复用财务期间语义（§9 风险 4）。
-5. `expected_by_tender` / `declared_by_tender` / `_line` 是**关账时点只读快照**：对外口径与凭证生成一律从 `retail_payment` 与声明表聚合，禁止把快照当账务真源回读（D-R22）。
+1. `closed` 后该营业日的**已存在**交易、支付、班次行只读；迟到交易仍按 D-R20 / D-R48 入库，但不回写日结快照，只生成调整任务。
+2. 差异只生成 `tasks` + 既有调整单据（`inventory_issue` / 冲正交易），**不修改交易**；R6 不新建凭证表、不生成总账分录（D-R62 / D-R64）。
+3. `expected_by_tender` 必须能从支付行逐笔下钻复核（R6 验收④）；期望口径 = 支付行净额（`in − out`），现金不另加备用金（D-R60）。
+4. 日结不等于财务关账：不复用财务期间语义（§9 风险 4）；外部渠道账单（微信 / 支付宝 T+1）不在本期（D-R62）。
+5. `store_day_close_lines` 是**关账时点只读快照**：对外口径与下钻一律回 `retail_payments` / `retail_transactions` / `cash_drawer_sessions` / `store_shift_declarations` 聚合，禁止把快照当账务真源回读（D-R22 / D-R58）。
+6. 现金声明是**缴款口径**：`Σ(closing_count − opening_float)`；与 R1 钱箱溢短是同一个数，日结不得再算一套现金溢短（D-R61）。
+7. 关账前置：该营业日所有班次 `closed`、期望非零的 tender 均有声明、无 `posting_state ∈ {pending, failed}` 在途交易（D-R63 / D-R65）。
+8. `closed` 为终态，不提供重开；纠错走次日冲正 / 退货 / 差异任务（D-R67）。
 
 #### 4.4.9 `store_stock_clearance` / `_line`（R3，日清）
 
@@ -561,7 +566,7 @@ open ──> counting ──> balanced ──> closed
 | **R3** | 价格与促销（对象 9–13、22） | ① 同一行同一时刻只有一个生效价；② 促销命中结果必须写行级快照；③ 调价与促销生效走审批 + 时间窗，不靠后台作业「改价」；④ 促销下线后自动回落常规价；⑤ 时段阶梯折价按「经过分钟数」自动降档，并在交易行留下命中档位；⑥ 门店改价受 `price_control_mode` 约束（三档）并留痕 |
 | **R4** | POS 交易（对象 14–17） | ① (`store_id`,`device_id`,`local_seq`) 唯一且重复补传不重复扣库；② 交易只可冲正/退货，不可改；③ 多笔支付合计 = 应收；④ 交易与 `sales_order` 无隐式耦合；⑤ 离线序号必须落盘（进程重启不回零）；⑥ 交易审计可追溯（谁、何时、哪台设备、哪条规则）；⑦ 迟到交易（班次已关 / 日结已过）仍返 200 且 `settlement_posted=false`，只生成日结后调整 + 待办，禁回改（D-R20 / D-R48） |
 | **R5** | 退货换货（对象 18） | ① 退货行必须引用原交易行；② 退款行与原支付行可一一对应；③ 跨店退货**默认拒绝、可配置开启且需权限**，每次跨店退货可审计 |
-| **R6** | 日结对账（对象 19） | ① 差异只生成任务与调整凭证；② 关账后交易只读；③ 日结合计与支付行合计可逐笔对平；④ 日结按支付方式归集，差异可下钻到具体交易；⑤ 抹零/退款差异可定位到单据 |
+| **R6** | 日结对账（对象 19） | ① 差异只生成任务与既有调整单据，不改交易 / 支付 / 班次；② 关账后已存在交易 / 支付 / 班次只读（迟到交易不回写快照）；③ 日结期望合计与支付行净额逐 tender 对平（现金不含备用金）；④ 日结按支付方式归集，差异可下钻到支付行与具体交易；⑤ 抹零 / 退款差异可定位到单据；⑥ 全部班次 `closed` 且各有唯一已关箱记录 + 期望非零 tender 均有声明才能关账；⑦ `posting_state ∈ {pending, failed}` 在途交易阻断关账并产出任务；⑧ `close` 幂等、重复不重复建任务，`closed` 不重开；⑨ 日结现金差异 = Σ 钱箱溢短 − 迟到现金净额（`day_totals` 交叉断言）；⑩ 串账（`tender_mismatch`）可自动分类 |
 
 > 会员/储值/礼品卡、线上商城前端、配货补货算法：**不在 R1–R6**，另立期次评估。
 
@@ -575,9 +580,9 @@ open ──> counting ──> balanced ──> closed
 | R3 | D-R5 促销并发字段与 `exclusive` 实现；D-R13 日清与临期分离 | `concurrency_mode='best_price'`；`promotion_scope.member_tier` / `promotion_rule` 的 `member_price` / `retail_transaction.member_ref`（只建值，数据源待会员域）；`retail_price` 不建表，走 D-R19 的 factor/key_schema |
 | R4 | D-R2 / D-R6 / D-R7；D-R18 交易侧审计项（改价、超限折扣、作废、抹零、开钱箱） | `channel='marketplace'`（只建值） |
 | R5 | D-R8（默认同店、跨店可配 + 权限）；D-R18 退货侧审计项 | 线上单退货引用口径（R5 开工前定） |
-| R6 | D-R9（差异不改交易） | — |
+| R6 | D-R9（差异不改交易）；D-R58–D-R69（快照唯一落点 / 状态唯一 / 期望口径 / 声明口径 / 外部边界 / 班次边界 / 差异出口 / 在途阻断 / 差异审批 / 终态 / 幂等 / 下钻） | 渠道账单对账（R6.1 / R7）；`cash_drawer_movement`（D-R23，若 R6 评审通过再单列迁移） |
 
-反向检查（每条决策都必须有唯一归属期）：D-R1→R0/R1，D-R2→R4，D-R3→R0/R2，D-R4→R3，D-R5→R3，D-R6→R4，D-R7→R4，D-R8→R5，D-R9→R6，D-R10→R1，D-R11→R1，D-R12→R2，D-R13→R3，D-R14→R0，D-R15→R0/R4，D-R16→R0/R4，D-R17→R1，D-R18→R1/R4/R5，D-R19→R0/R3，D-R20→R4/R6，D-R21→R1/R2/R4，D-R22→R1/R4/R6。
+反向检查（每条决策都必须有唯一归属期）：D-R1→R0/R1，D-R2→R4，D-R3→R0/R2，D-R4→R3，D-R5→R3，D-R6→R4，D-R7→R4，D-R8→R5，D-R9→R6，D-R10→R1，D-R11→R1，D-R12→R2，D-R13→R3，D-R14→R0，D-R15→R0/R4，D-R16→R0/R4，D-R17→R1，D-R18→R1/R4/R5，D-R19→R0/R3，D-R20→R4/R6，D-R21→R1/R2/R4，D-R22→R1/R4/R6；D-R23–D-R35→R1/R3/R4/R6（见 §4.4 / §12.7）；D-R36–D-R41→R3；D-R42–D-R57→R4；D-R58–D-R69→R6。
 
 ---
 
@@ -718,11 +723,11 @@ open ──> counting ──> balanced ──> closed
 | R3.1 | `v567` | —（仅 2 个权限码：`retail:submit_promotion` / `retail:approve_promotion`；审批入口走 `approval_policy` + `tasks`，不建表） | `v566` |
 | R4 | `v568` | `retail_transaction` / `_line` / `retail_payment` / `retail_transaction_discount`（4；YAML 与 `generated_schema.sql` 已声明，缺迁移） | `v561`（tender）；`v566`（促销快照）；库存过账服务 |
 | R5 | `v569` | `retail_return` / `retail_return_line`（2） | `v568` |
-| R6 | `v570` | `store_day_close` / `_line`（2） | `v568` / `v569` |
+| R6 | `v570` | `store_day_close` / `_line`（2）+ 只读视图 `v_retail_transaction_late_settlement` / `v_retail_day_close_payment_detail` + 2 个枚举种子 + 3 个权限码 + `retail.cash_variance_threshold` 参数 | `v568` / `v569` |
 
 合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子；`v562`–`v564` 又被 HCM 招聘并行批次占用，故 R2 顺延为 `v565`、R3 为 `v566`；R3.1 审批入口收口占用 `v567`，R4–R6 顺延为 `v568`–`v570`（原 v567–v569）；再被占用则继续顺延并同步本表。
 
-R6 另需 `seeds.control_parameters` 增 `retail.cash_variance_threshold`（默认 20，org / store 作用域，不建表，见 D-R28）；若 D-R23 在 R4 评审通过新增 `cash_drawer_movement`，则该表单独走一次迁移评审，本表的 20 张不变。
+R6 另需 `seeds.control_parameters` 增 `retail.cash_variance_threshold`（默认 20，org / store 作用域，不建表，见 D-R28）；v570 同时播种 `store_day_close_status` / `store_day_close_diff_type` 两个枚举（v561 只播了 R1 枚举，别照抄「R1b 已播」的旧注释；`store_day_close_line_status` 随行 `status` 删除一并去掉）与 `retail:reconcile_day_close` / `retail:close_day` / `retail:approve_day_close_variance` 三个权限码。若 D-R23 在 R6 评审通过新增 `cash_drawer_movement`，则该表单独走一次迁移评审，本表的 20 张不变。
 
 ### 12.2 schema 与平台门禁
 
@@ -753,7 +758,7 @@ python -m meta.tools.validate_ui_view_config
 | R3 | `promotion_service.py`（纯函数 `evaluate(rules, cart, at)`）、`meta/seeds/pricing.yaml` | 内部调用，无独立端点 | `promotion_publish`：生效窗重叠 / 同优先级互斥 → 拒 |
 | R4 | `retail_transaction_service.py`（提交 / 幂等 / 金额恒等式 / 冲正）+ `retail_posting.py`（库存过账适配，薄） | `POST /api/v1/retail/transactions`、`POST /retail/transactions/{id}/sync`、`GET /api/v1/retail/transactions/{id}` | `retail_txn_submit`（原 `txn_post` 更名）：金额恒等式、称重 PLU、listing 有效、班次归属、幂等键 `(store,device,local_seq)`；`retail_txn_void`：仅 `posted` 可冲正、原单不改；过账幂等键 = `transaction_id`（`source_doc_type='retail_transaction'`） |
 | R5 | `retail_return_service.py` | `POST /api/v1/retail/returns` | `return_create`：累计退货量、跨店策略、原单状态 |
-| R6 | `store_day_close_service.py` | `POST /api/v1/retail/day-close` | `day_close`：按 tender 归集必须闭合；差异 → `tasks` + `inventory_adjustment`（D-R9 / D-R20） |
+| R6 | `store_day_close_service.py`（唯一期望 / 声明 / 差异函数；关账锁单 + 差异任务）+ 复用 `CashDrawerService.day_totals` / `StoreShiftService` 读事实 | `POST /api/v1/retail/day-close`、`POST /retail/day-close/{id}/reconcile`、`POST /retail/day-close/{id}/close`、`GET /retail/day-close/{id}`、`GET /retail/day-close/{id}/payments` | `retail_day_close_reconcile`：`closed` 不可再算；`retail_day_close`：`all_shifts_closed`、`tender_declared`、`no_in_transit_txn`、`tender_reconciled`、`variance_approved`（D-R63 / D-R65 / D-R66） |
 
 全部端点落 `meta/api/retail_api.py`（§6.1 的 4 写 1 读）；写路径复用 `action_executor` 的审计与 `readonly_always` 剥离，不在 service 里重复实现。
 
@@ -839,7 +844,7 @@ python -m meta.tools.validate_ui_view_config
 | R3 / R3.1 | `promotion` / `store_stock_clearance` | `promotion.submit_approval` / `promotion.approve` / `promotion.reject` / `promotion.publish` / `promotion.revoke`；`store_stock_clearance.apply` | `retail_promotion_publish`、`retail_clearance_apply` | 审批：`draft_only`、`policy_resolved`（未命中即免审批）、`window_valid`、`scope_min_one`；发布：`approved_only`、`window_overlap`、`priority_unique`；日清：`clearance_approved`、`qty_identity`、`tier_required` |
 | R4 | `retail_transaction` | `retail_transaction.submit` / `post` / `void` | `retail_txn_submit`、`retail_txn_void` | `amount_identity`、`weighing_plu`、`listing_valid`、`shift_belongs`、`payment_sum`、`discount_sum`、`void_window`（当日未日结）；幂等键**不进守卫**（唯一索引权威，D-R54） |
 | R5 | `retail_return` | `retail_return.create` | `retail_return_create` | `returnable_qty`、`cross_store_permission`、`origin_status` |
-| R6 | `store_day_close` | `store_day_close.close` | `retail_day_close` | `all_shifts_closed`、`tender_reconciled`、`variance_approved` |
+| R6 | `store_day_close` | `store_day_close.reconcile` / `close` | `retail_day_close_reconcile`、`retail_day_close` | `not_closed`（reconcile）；`all_shifts_closed`、`tender_declared`、`no_in_transit_txn`、`tender_reconciled`、`variance_approved`（close） |
 
 #### 12.7.4 元数据登记检查表（每批验收都跑）
 
@@ -1215,6 +1220,280 @@ def allocate(total, weights):
 | `posting_state` 与 `inventory_issue` 都存在 | `posting_state` 是投影（只由 `retail_posting` 写），重建依据是过账单据；D-R43 已限定「投影不反推业务状态」 |
 | `status='posted'` 与 `posting_state='failed'` 并存 | 交易是事实、库存是投影，失败隔离是刻意设计（§12.7.8 D-R49） |
 
+#### 12.7.11 R6 实现契约（日结对账，v0.21）
+
+> 依据：第四轮研究 [research-retail-day-close-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-day-close-2026-12-14.md)；R0 骨架 `meta/schemas/store_day_closes.yaml` / `store_day_close_lines.yaml`（v570 前先按本节修正）；R1 `CashDrawerService.day_totals` / `StoreShiftService` 已落地；R4 `retail_payments` / `retail_transactions` 已落地。
+
+**A. 待裁决与裁定（D-R58–D-R69）**
+
+| 编号 | 唯一真源 | 派生 / 只读 | 被禁止 |
+|---|---|---|---|
+| D-R58 日结快照唯一落点 | `store_day_close_lines`（`store_day_close_id + tender_type` 唯一）是逐 tender 期望 / 声明 / 差异的唯一快照 | 头 `transaction_count / sales_net_amount / refund_amount / discount_amount` 为只读汇总，由服务层一次写入 | 头 `expected_by_tender / declared_by_tender / diff_by_tender / diff_total` 四列（v570 删除）；从快照回写支付 / 生成凭证 |
+| D-R59 日结状态 | `store_day_close.status` 单表 `_transition`（D-R35） | 行状态由头 `status` + `diff_amount` / `diff_type` 派生，不落列 | `is_locked` 第二状态列（v570 删除）；行 `status` 列与 `store_day_close_line_status` 枚举（v0.22 删除）；端点 / 任务里散写 `if status == ...` |
+| D-R60 期望口径 | `retail_payments`：`Σ direction='in' − Σ direction='out'`，join `retail_transactions.status='posted'` 与 `business_date` | 行 `expected_amount` 只读；现金期望不含备用金；`day_totals` 只做交叉断言 | 日结自写 `SUM(payments)`；把 `opening_float` 加进期望；按 `posting_state` 过滤交易 |
+| D-R61 声明口径 | 现金 = `Σ(cash_drawer_sessions.closing_count − opening_float)`（仅 `status='closed'`，且每个 closed 班次**恰一条**钱箱记录）；非现金 = `Σ store_shift_declarations(type='tender_declaration')` | 行 `declared_amount` 只读快照；日结层不再录入；无已关箱 / 多箱记录阻断 | 日结二次录入声明；缺声明默认 0；在 R6 重算钱箱溢短 |
+| D-R62 日结边界 | 门店营业日 tender 对账 + 关账锁定 | 财务过账、渠道账单、总账期间均在域外 | 生成总账分录；接微信 / 支付宝账单；复用财务期间语义 |
+| D-R63 班次边界 | 班次 / 钱箱事实在 R1 | 日结只读汇总；关账前所有班次必须 `closed` | 日结改班次 / 钱箱；把 `blind_closed` 当完成；回写 `closing_count` |
+| D-R64 差异出口 | `tasks`（`origin_key=store_day_close:<id>:variance:<tender>`）+ 既有 `inventory_issue` / 冲正交易 | 差异任务幂等；迟到交易沿用 R4 `retail_transaction:<id>:late_settlement` | 新建凭证表；改交易 / 支付 / 班次；重复建任务 |
+| D-R65 在途阻断 | `retail_transactions.posting_state ∈ {pending, failed}` | 关账前置检查 + `tasks(origin_key='store_day_close:<id>:in_transit')` | 忽略在途交易；R6 代过账；提供 `force` 关账 |
+| D-R66 差异审批 | 阈值（现金 `retail.cash_variance_threshold`，默认 20；非现金 0）+ 对应差异任务完成 | `diff_type` 单函数分类；只有超阈值 / 非现金差异阻塞关账 | 自动调账；只警告不建任务；现金与非现金两套阈值实现 |
+| D-R67 关账终态 | `status='closed'` | 关账前可重复 `reconcile` | `reopen`；修改已关账快照；把「反结账」当成年结后能力 |
+| D-R68 幂等与并发 | `(store_id, business_date)` 唯一 + 条件更新 `WHERE status != 'closed'` | `ensure` / `reconcile` / `close` 均幂等；重复 `close` 返回原快照 | 重复建日结单；重复建任务；并发双写 |
+| D-R69 下钻与只读投影 | 支付行 / 交易行 / 钱箱会话 / 班次声明 | 视图 `v_retail_transaction_late_settlement`、`v_retail_day_close_payment_detail` | 从快照反推明细；在日结表冗余支付明细 |
+
+现金口径必须写成一条可断言的等式（D-R60 / D-R61）：
+
+```
+expected_by_tender[cash] = Σ retail_payments(cash, in) − Σ retail_payments(cash, out)
+declared_by_tender[cash] = Σ (cash_drawer_sessions.closing_count − opening_float)
+diff_by_tender[cash]     = declared − expected
+                         = Σ (closing_count − expected_cash)     # 与 R1 钱箱溢短同一个数
+day_totals.expected_cash − opening_float == expected_by_tender[cash]
+```
+
+非现金：
+
+```
+declared_by_tender[t] = Σ store_shift_declarations(type='tender_declaration', tender_type=t)
+                         WHERE shift.store_id = store AND shift.business_date = date
+```
+
+**B. 对象与元数据清单（v570）**
+
+| 表 / 对象 | 变更 | 关键列 | 索引 |
+|---|---|---|---|
+| `store_day_closes` | **改**：删 `expected_by_tender` / `declared_by_tender` / `diff_by_tender` / `diff_total` / `is_locked`；保留 `status` / 四个头级汇总 / `closed_by_employee_id` / `closed_at` / `note` | `status` 唯一工作流状态；`diff_total` 改查询聚合 | `uq_store_day_close_store_date`、`ix_store_day_close_status` |
+| `store_day_close_lines` | **改**：删 `status`；`expected_amount` / `declared_amount` / `diff_amount` / `diff_type` 全部只读；`tender_type` 不写 `enum_values`；行集合 = 期望 ∪ 声明 | `tender_type` 走 DB 枚举 `tender_type`（与 R1 同口径） | `uq_store_day_close_line_tender`、`ix_store_day_close_line_diff_type` |
+| 枚举 | **v570 播种** 2 个：`store_day_close_status`(5) / `store_day_close_diff_type`(5)；`store_day_close_line_status` 随行 `status` 删除 | 与 YAML `enum_values`、DB CHECK 三处一致（D-R33） | `v561` 只播了 R1 枚举，**不能沿用旧注释** |
+| 权限码 | **v570 播种** 3 个：`retail:reconcile_day_close` / `retail:close_day` / `retail:approve_day_close_variance` | `actions[].authorization.permission` 与迁移一致 | 迁移只播权限码，不绑权限集 |
+| 控制参数 | `retail.cash_variance_threshold`（默认 20，org / store） | 现金差异审批阈值（D-R28） | 幂等落 `control_parameter_defs` |
+| 只读视图 | `v_retail_transaction_late_settlement`（R4 欠账，D-R55）+ `v_retail_day_close_payment_detail`（日结 × tender × 支付行） | 视图不参与写路径 | 随 v570 建；定义变更须 DROP + CREATE |
+
+`readonly_always` 清单：头 `transaction_count / sales_net_amount / refund_amount / discount_amount`；行 `expected_amount / declared_amount / diff_amount / diff_type`。`closed_by_employee_id / closed_at / note` 只由 `close` 动作写。
+
+YAML 同步项（v570 前完成）：① 删除头三 JSON 列、`diff_total`、`is_locked`、行 `status`，并清理 `description` / `ui_view_config` 对它们的引用；② 行 `tender_type` 删除 `enum_values`，只保留 `value_help.source.enum`（DB 枚举唯一真源）；③ `store_day_closes.yaml` 增 `actions[]` / `action_runtime[]` / `guards[]`（`reconcile` / `close`）；④ 行 `declared_amount` / `diff_type` 标 `semantics.readonly_always: true`；⑤ 行 `note` 更名 `diff_reason`（或 description 写清「差异原因」，与头 `note` 区分）；⑥ `business_key` 与唯一索引同名（D-R56）；⑦ 顶部注释的迁移号改正为 v570。
+
+**C. 服务落点与单一函数**
+
+| 函数 | 职责 | 复用 / 禁止 |
+|---|---|---|
+| `StoreDayCloseService.ensure_day_close(store_id, business_date, actor)` | 幂等取 / 建 `open` 日结单 | 唯一键兜底；不重复建单 |
+| `StoreDayCloseService.reconcile(day_close_id, actor)` | 计算期望 / 声明 / 差异，写行快照，推进 `counting` / `balanced` / `diff_pending` | 只调 `expected_totals` / `declared_totals` / `classify_diff` |
+| `StoreDayCloseService.close(day_close_id, payload, actor)` | 守卫通过后置 `closed` + 写关账人 / 时间 + 差异任务 | 不改交易 / 支付 / 班次 |
+| `StoreDayCloseService.expected_totals(store_id, business_date)` | 唯一期望口径：现金调 `CashDrawerService.day_totals().cash_net`，非现金查 `retail_payments` | 禁止另写现金 SUM（D-6）；`posting_state` 不参与 |
+| `StoreDayCloseService.declared_totals(store_id, business_date)` | 唯一声明口径：现金 `closing_count − opening_float`，非现金班次声明 | 禁止日结层二次录入 |
+| `StoreDayCloseService.classify_diff(lines)` | 唯一差异分类：`none / shortage / overage / tender_mismatch / other` | 串账判定：`Σ diff ≈ 0` 且 ≥2 个 tender 非零 |
+| `StoreDayCloseService.variance_tasks(day_close)` | 按 `origin_key` 幂等 upsert 差异任务 | 不重复建任务 |
+| `StoreDayCloseService.in_transit_transactions(store_id, business_date)` | 查 `posting_state ∈ {pending, failed}` | 只读 R4 事实 |
+| `StoreDayCloseService.payment_detail(day_close_id, tender_type)` | 下钻支付行 + 交易 + 抹零 / 退款 | 从事实表查，不读快照 |
+
+差异分类伪代码（唯一实现）：
+
+```python
+def classify(diff, total_diff, non_zero_count):
+    if abs(diff) < Decimal("0.005"):
+        return "none"
+    if abs(total_diff) < Decimal("0.005") and non_zero_count >= 2:
+        return "tender_mismatch"          # 串账：各 tender 有差异但合计为零
+    return "shortage" if diff < 0 else "overage"
+```
+
+**D. 端点与 DTO**
+
+| 端点 | 方法 | 语义 |
+|---|---|---|
+| `/api/v1/retail/day-close` | POST | 幂等取 / 建日结单并返回当前快照（`store_id` + `business_date`） |
+| `/api/v1/retail/day-close/{id}/reconcile` | POST | 重算期望 / 声明 / 差异；`closed` 拒绝 |
+| `/api/v1/retail/day-close/{id}/close` | POST | 守卫 + 关账锁单 + 差异任务；幂等 |
+| `/api/v1/retail/day-close/{id}` | GET | 读日结快照 + blockers + 迟到交易数 |
+| `/api/v1/retail/day-close/{id}/payments` | GET | 按 `tender_type` 下钻支付行 / 交易 / 抹零 / 退款 |
+
+```json
+{
+  "store_id": 12,
+  "business_date": "2026-12-14"
+}
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "day_close_id": 301,
+    "status": "diff_pending",
+    "lines": [
+      {"tender_type": "cash", "expected_amount": "4820.00",
+       "declared_amount": "4800.00", "diff_amount": "-20.00",
+       "diff_type": "shortage"}
+    ],
+    "blockers": {"open_shift_count": 0, "missing_drawer_shifts": [],
+                 "missing_declarations": [],
+                 "in_transit_transaction_count": 0},
+    "late_transaction_count": 1
+  }
+}
+```
+
+```json
+{
+  "note": "现金短款 20 元，差异任务已审批",
+  "closed_by_employee_id": 771
+}
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "day_close_id": 301, "status": "closed",
+    "closed_at": "2026-12-15 03:10:00",
+    "duplicate": false,
+    "variance_task_ids": ["TASK-20261215-0007"]
+  }
+}
+```
+
+| API 字段 | DB 落点 | 口径 |
+|---|---|---|
+| `lines[].expected_amount` | `store_day_close_lines.expected_amount` | 支付行净额快照，只读（D-R60） |
+| `lines[].declared_amount` | `store_day_close_lines.declared_amount` | 钱箱缴款 / 班次声明聚合，只读（D-R61） |
+| `lines[].diff_amount` / `diff_type` | 同名列 | `declared − expected`；分类单函数（D-R66） |
+| `blockers.open_shift_count` | `store_shifts.status ∈ {open, suspended, blind_closed}` | 关账前置（D-R63） |
+| `blockers.missing_drawer_shifts` | `store_shifts.closed` 但无 `cash_drawer_sessions.status='closed'` | 现金声明前置（D-R61） |
+| `blockers.missing_declarations` | `store_shift_declarations` 缺失的 tender 列表 | 期望非零但无声明（D-R61） |
+| `blockers.in_transit_transaction_count` | `retail_transactions.posting_state ∈ {pending, failed}` | 关账前置（D-R65） |
+| `late_transaction_count` | `v_retail_transaction_late_settlement` | 只读投影（D-R55 / D-R69） |
+| `duplicate` | `close` 命中已关账时置真 | 幂等回执（D-R68） |
+
+**E. 校验顺序（fail-fast，命中即返回）**
+
+| # | 规则 | 错误码 |
+|---|---|---|
+| V1 | 门店存在且 `warehouse_role='store'`；`business_date` 由服务端按 `day_cutoff_time` 解析，不接受客户端覆盖 | `RETAIL_DAY_CLOSE_INVALID` |
+| V2 | `reconcile` 仅允许 `open / counting / diff_pending`；`closed` 直接拒绝 | `RETAIL_DAY_CLOSE_LOCKED` |
+| V3 | 所有班次 `status='closed'`；`open / suspended / blind_closed` 均阻断 | `RETAIL_DAY_CLOSE_SHIFT_OPEN` |
+| V4 | 期望非零的 tender 必须有声明（现金由 V4b 的钱箱记录保证；非现金由 `tender_declaration` 保证） | `RETAIL_DAY_CLOSE_DECLARATION_MISSING` |
+| V4b | 每个 `closed` 班次必须恰有一条 `cash_drawer_sessions.status='closed'` 的钱箱记录（`closing_count` 非空）；0 条 → `MISSING`，多条 → `AMBIGUOUS` | `RETAIL_DAY_CLOSE_DRAWER_MISSING` / `RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS` |
+| V5 | 无 `posting_state ∈ {pending, failed}` 在途交易；命中则建 / 更新 in-transit 任务 | `RETAIL_DAY_CLOSE_TXN_IN_TRANSIT` |
+| V6 | 内部断言：`expected_by_tender` 合计 = 支付行净额合计；现金 = `day_totals.cash_net` | `RETAIL_DAY_CLOSE_EXPECTED_MISMATCH` |
+| V7 | 现金声明 = `Σ(closing_count − opening_float)`；不得为负 | `RETAIL_DAY_CLOSE_DECLARED_MISMATCH` |
+| V8 | 差异分类与行 `diff_amount` 重算一致；串账只在合计约零时成立 | `RETAIL_DAY_CLOSE_DIFF_INVALID` |
+| V9 | 超阈值 / 非现金差异对应 `variance` 任务必须 `done` | `RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED` |
+| V10 | `close` 已 `closed` → 返回原快照 `duplicate=true`；并发条件更新失败 → 重读返回 | —（不是错误） |
+
+**F. 状态迁移与幂等**
+
+| 事件 | 前置 `status` | 后置 `status` | 副作用 |
+|---|---|---|---|
+| `ensure_day_close` | — | `open` | 按唯一键取 / 建；不计算 |
+| `reconcile`（无声明） | `open / counting / diff_pending` | `counting` | 写期望快照；等待补声明 |
+| `reconcile`（差异全零） | `open / counting / diff_pending` | `balanced` | 写行快照；不建任务 |
+| `reconcile`（有差异） | `open / counting / diff_pending` | `diff_pending` | 写行快照 + 幂等 upsert 差异任务 |
+| `close`（守卫通过） | `balanced / diff_pending` | `closed` | 写 `closed_by` / `closed_at` / `note`；置锁；差异任务保留 |
+| `close`（已关账） | `closed` | `closed` | 返回原快照 `duplicate=true`，不新建任务 |
+| `reconcile`（已关账） | `closed` | 拒 | `RETAIL_DAY_CLOSE_LOCKED` |
+
+约束：`closed` 后不提供 `reopen`；迟到交易仍可入库，但不回写快照，只保留 R4 的 `late_settlement` 任务（D-R20 / D-R48 / D-R67）。
+
+**G. 验收映射与测试清单**
+
+| §7 R6 验收 | 测试 | 断言 |
+|---|---|---|
+| ① 差异只生成任务与既有调整单据 | `test_day_close_variance_creates_tasks_without_touching_payments` | 任务数 = 差异 tender 数；支付 / 交易行金额不变 |
+| ② 关账后只读 | `test_day_close_closed_is_terminal` / `test_day_close_reconcile_after_close_rejected` | `closed` 后 `reconcile` / 改金额均拒；已存在行不变 |
+| ③ 期望与支付行逐 tender 对平 | `test_day_close_expected_equals_payment_sum_by_tender` | 每个 tender `expected == Σ payments` |
+| ④ 按 tender 归集且可下钻 | `test_day_close_drilldown_by_tender` | 下钻返回的 `payment_id` 集合与聚合来源一致 |
+| ⑤ 抹零 / 退款可定位 | `test_day_close_rounding_drilldown` / `test_day_close_refund_drilldown` | 返回 `rounding_amount != 0` 的交易与 `direction='out'` 支付行 |
+| ⑥ 班次 / 声明前置 | `test_day_close_requires_all_shifts_closed` / `test_day_close_requires_drawer_session` / `test_day_close_requires_declaration` | 对应错误码；不产生 `closed` |
+| ⑦ 在途过账阻断 | `test_day_close_blocks_pending_posting` | `RETAIL_DAY_CLOSE_TXN_IN_TRANSIT` + in-transit 任务 |
+| ⑧ 幂等 / 不重开 | `test_day_close_close_is_idempotent` / `test_day_close_has_no_reopen` | 重复 `close` 返回原快照；无 reopen 端点 / 动作 |
+| ⑨ 现金差异 = 钱箱溢短 | `test_day_close_cash_matches_drawer_variance` | `diff_cash == Σ(closing_count − expected_cash)` |
+| ⑩ 串账分类 | `test_day_close_classifies_tender_mismatch` | 两个 tender 反号且合计约零 → `tender_mismatch` |
+| v0.22 复核：tender 可扩展 | `test_day_close_tender_type_extensible` | 新增 DB 枚举 tender（如 `stored_value`）后日结行仍可落库、无 CHECK 失败 |
+| v0.22 复核：迟到现金桥接 | `test_day_close_late_cash_bridge` | `day_diff == Σ stored_over_short − late_cash_net` |
+| v0.22 复核：仅有声明的 tender | `test_day_close_declared_only_tender` | 期望 0 / 声明 > 0 的行存在且分类为 `overage` |
+| v0.22 复核：`diff_total` 不落库 | `test_day_close_diff_total_is_computed` | 表无 `diff_total`；响应合计 = Σ 行 |
+
+迁移 / 元数据测试：`meta/tests/migrations/test_v570_store_day_close.py`（两表 DDL 与快照逐字一致、`migrate / verify / rollback / 幂等`、3 枚举三处一致、3 权限码、参数幂等）；服务测试 `meta/tests/service/retail/test_store_day_close_service.py`；守卫 `test_retail_day_close_guards.py`；契约 `meta/tests/api/test_retail_day_close_api.py`。
+
+**H. 与既有裁决的边界**
+
+- D-6：现金合计只允许调 `day_totals`，R6 不自写 SUM；日结与关箱共用同一口径。
+- D-R9：差异不改交易 / 支付 / 班次，只落任务与既有调整单据。
+- D-R22：日结行是关账时点快照，不是账务真源；下钻一律回事实表。
+- D-R28：现金阈值与审批沿用 `retail.cash_variance_threshold`，不另造参数。
+- D-R48 / D-R55：迟到交易 200 + `settlement_posted=false`；R6 只消费 `v_retail_transaction_late_settlement`，不把迟到交易塞回快照。
+- D-R52：R6 负责「关账前看见在途」；R4 只保证 `posting_state` 可查。
+- D-R20：迟到交易是「新事实」，不是对已关账行的修改；`closed` 的只读约束只作用于已存在行。
+- D-R35 / D-R57：单表状态机 + 只读派生字段，R6 不新增第二套状态机或可编辑派生列。
+- D-R70 / D-R72 / D-R73：`tender_type` 值域只认 DB 枚举；行状态与头 `diff_total` 不落库，改查询派生。
+- D-R76：R1 `expected_cash` 是关箱时点快照，R6 现金差异用实时支付行重算；二者用 `day_diff = Σ stored_over_short − late_cash_net` 桥接。
+- D-R77：日结行集合 = 期望 tender ∪ 声明 tender，缺省 0；不允许只建期望 tender。
+- R1.5 补充项：`cash_drawer_sessions` 允许多次开 / 关箱，但每次的 `opening_float` 都取班次 `start_amount`，多箱场景会重复扣备用金；R6 先用「每班次恰一条 closed 钱箱」阻断，若业务确需多箱，R1.5 改为「后一箱 `opening_float` = 前一箱 `closing_count`」后再放开。同步给 `cash_drawer_sessions.expected_cash` 补 `readonly_always`（D-R79）。
+
+#### 12.7.12 R6 复核：单一事实源 × 元数据模型（v0.22）
+
+> 复核对象：§12.7.11 与两份 R6 YAML（`store_day_closes.yaml` / `store_day_close_lines.yaml`），并交叉检查 R1 `cash_drawer_sessions` / `store_shift_declarations` 与 R4 `retail_payments`。方法同 §12.7.7 / §12.7.10：**同一事实是否只在一个地方可写**、**同一判定是否只实现一次**、**元数据是否承载住了口径**。
+
+**A. 复核结论（10 项）**
+
+| # | 问题（证据） | 性质 | 处理 |
+|---|---|---|---|
+| 1 | `store_day_close_lines.tender_type` 在 YAML 固化了 6 个 `enum_values`（cash / card / wechat / alipay / voucher / other）；R1 `store_shift_declarations.tender_type` 明确**不写** `enum_values`（其 YAML 注释：DB 枚举 `tender_type` 唯一真源且可扩，写 YAML 会生成 CHECK，门店新增支付方式就得改 DDL） | 同一值域两个真源，且 R6 截断 R1 的扩展性 | **D-R70**：R6 行 `tender_type` 与 R1 同口径，删 `enum_values`，只留 `value_help.source.enum` |
+| 2 | `store_day_close_lines.declared_amount`（L161–174）、`diff_type`（L192–235）均无 `readonly_always`，UI 可编辑；与 §12.7.11 B「声明只来自 R1、分类由服务算」冲突 | 元数据未承载只读契约 | **D-R71**：两列补 `readonly_always`，只由 `declared_totals` / `classify_diff` 写 |
+| 3 | `store_day_close_lines.status`（L237–274）是头 `status` + `diff_amount` 的派生，却作为独立枚举列存储；与 D-R35 / D-R59 的「单表状态机」冲突 | 第二状态机风险 | **D-R72**：删除行 `status` 列与 `store_day_close_line_status` 枚举；行状态由头状态 + `diff_type` 计算 |
+| 4 | 头 `diff_total`（L255–269）与行 `diff_amount` 是同一事实的两份存储；行重算后头列可能漂移 | 派生值重复存储 | **D-R73**：删除 `diff_total`；头级合计由查询 `Σ diff_amount` 或视图返回 |
+| 5 | 两份 YAML 顶部仍写「R6 / v560 待建」「枚举类型在 R1b v561 播种」（`store_day_closes.yaml` L1/L10；`store_day_close_lines.yaml` L1/L9）；事实是 R6 = v570，v561 未播日结枚举 | 元数据注释与事实不符 | **D-R74**：v570 前改正注释；注释中的迁移号 / 枚举播种位置必须与 §12.1 一致 |
+| 6 | `store_day_closes.yaml` 无 `actions[]` / `action_runtime[]` / `guards[]`，而 §12.7.3 已声明 `store_day_close.reconcile` / `close` 与 `retail_day_close_reconcile` / `retail_day_close` | 元数据未承载动作契约 | **D-R75**：v570 前补齐三件套；guard 未实现前不得先写名（fail-closed） |
+| 7 | R1 `cash_drawer_sessions.expected_cash` 是**关箱时点快照**（YAML L214–226），R6 现金期望用 `day_totals().cash_net` **实时聚合**；班次关箱后、日结前到达的迟到现金（D-R48 允许）会让两者差一笔 | 跨表双源 | **D-R76**：R6 用实时口径；`day_diff = Σ stored_over_short − late_cash_net`；区分「迟于班次」与「迟于日结」 |
+| 8 | 日结行只按「期望 tender」生成，无法表达「期望 0、声明 > 0」的长款 tender；`expected_amount` / `declared_amount` 又都是 `required`、无 default | 行集合不完整 | **D-R77**：行集合 = 期望 ∪ 声明；缺省 0 由服务写，不给 DB default |
+| 9 | 头 `note`（关账说明）与行 `note`（差异原因）同名不同义；「超阈值必须有原因」无法用字段级 `required` 表达 | 语义重叠 + 元数据表达力边界 | **D-R78**：行 `note` 更名 `diff_reason`；条件必填由服务层 V9 强制，YAML 注释写明 |
+| 10 | `cash_drawer_sessions.expected_cash` 只由关箱服务写，但没有 `readonly_always`；`opening_float` 有 | R1 元数据缺口 | **D-R79**（R1.5）：补 `readonly_always`；`closing_count` 保持可写 |
+
+**B. 新增裁定（D-R70–D-R79）**
+
+| 编号 | 唯一真源 | 派生 / 只读 | 被禁止 |
+|---|---|---|---|
+| D-R70 支付方式值域 | DB 枚举 `tender_type`（可扩） | R6 行只保留 `value_help.source.enum` | 在 YAML 固化 6 个 `enum_values`；在 R6 另造 tender 枚举 |
+| D-R71 行金额与分类只读 | `declared_totals` / `classify_diff` 的写入结果 | `declared_amount` / `diff_amount` / `diff_type` 落库后只读 | 手工改声明 / 差异类型；UI 编辑派生列 |
+| D-R72 行状态不落库 | 头 `status` + 行 `diff_amount` / `diff_type` | 行状态由服务 / 视图计算 | 行 `status` 列；`store_day_close_line_status` 枚举；行级独立流转 |
+| D-R73 头差异不落库 | 行 `diff_amount` | 头合计 = `Σ 行 diff_amount`（查询 / 视图） | 头 `diff_total` 列；头行两份差异合计 |
+| D-R74 注释即契约 | §12.1 迁移清单 | YAML 顶部注释的迁移号 / 枚举位置随清单更新 | 注释写 v560 / v561 而实际是 v570 / v570；注释与事实不符 |
+| D-R75 动作三件套 | `actions[]` + `action_runtime[]` + `guards[]` + 权限码同批登记 | `retail_day_close_reconcile` / `retail_day_close` | 只有服务没有动作；先写未实现的 guard 名 |
+| D-R76 现金双源与迟到桥接 | R6 现金差异 = `Σ(closing_count − opening_float) − cash_net_live` | `day_diff = Σ stored_over_short − late_cash_net`；`expected_cash` 只作关箱快照 | 用 `expected_cash` 当账务真源；把迟到现金重复算进日结与调整 |
+| D-R77 行集合并集 | 期望 tender ∪ 声明 tender | 缺省 0 由服务写；纯长款行 `expected=0`、`declared>0` | 只建期望 tender；缺声明默认 0 |
+| D-R78 差异原因字段 | 行 `diff_reason`（人工原因） | `diff_type` 由服务分类；`note` 只作关账说明 | 头 / 行 `note` 混用；用 `note` 代替 `diff_reason` |
+| D-R79 R1 现金快照只读 | `cash_drawer_sessions.closing_count`（实点） | `expected_cash` / `opening_float` 只读派生 | 手工改 `expected_cash`；用 `expected_cash` 反推支付行 |
+
+**C. 已同步修正（v0.22）**
+
+- §4.4.8：字段表删除 `diff_total`；说明头三 JSON + `diff_total` + `is_locked` + 行 `status` 在 v570 删除；`tender_type` 不写 `enum_values`。
+- §12.7.11 A：D-R58 去 `diff_total`；D-R59 改为「行状态不落列」。
+- §12.7.11 B：v570 枚举 3 → **2**；行删 `status`；`readonly_always` 清单去 `diff_total` / `status`；YAML 同步项补 tender 值域、`diff_reason`、注释改正。
+- §12.7.11 D：响应去 `diff_total`（改由查询合计）。
+- §12.7.11 G：补 4 条测试（tender 可扩、迟到现金桥接、仅有声明的 tender、`diff_total` 不落库）。
+- §7 R6 ⑨：现金差异改为「Σ 钱箱溢短 − 迟到现金净额」。
+- §12.1 R6：`2 个枚举种子`；说明 `store_day_close_line_status` 随行 `status` 删除。
+
+**D. 复核后仍合法保留的「看似双写」**
+
+| 现象 | 为什么不是双源 |
+|---|---|
+| 头 `transaction_count` / `sales_net_amount` / `refund_amount` / `discount_amount` 与交易 / 支付事实 | 它们是**关账时点快照**，只由日结服务一次写入，不回读、不参与账务；下钻仍回事实表（D-R22） |
+| `closed_by_employee_id` / `closed_at` 与 `audit_log` 的操作人 / 时间 | 前者是业务事实（谁关的账），后者是审计流水；语义不同、互不推导 |
+| 行 `expected_amount` 与 `retail_payments` 实时合计 | 快照与事实的分层：关账后快照冻结，下钻用事实；不得用快照回写支付 |
+| 钱箱 `opening_float` 与班次 `start_amount` 声明 | `opening_float` 是派生快照（D-R22），R6 读快照；声明追加不影响已关箱记录 |
+| `v_retail_transaction_late_settlement` 与回执 `settlement_posted` | 回执字段是派生响应；视图是唯一可查询载体；两者都不新增交易列（D-R55） |
+
+**E. 两个层级的「迟到」必须分开**
+
+| 层级 | 判定 | 对日结的影响 |
+|---|---|---|
+| 迟于班次 | 交易提交时班次已 `blind_closed/closed`，但营业日未日结 | **计入**日结期望（实时支付行）；钱箱溢短用 D-R76 桥接解释；R4 的 `late_settlement` 任务仍保留 |
+| 迟于日结 | 交易提交时 `store_day_close.status='closed'` | **不计入**已冻结快照；只生成日结后调整任务 / 视图可见 |
+
+> 这条区分同时修掉了「D-R48 说迟到交易一律不进日结」与「日结前到的交易应属于当日」的潜在冲突：D-R48 的「不回写」应理解为**不回写已关账快照**，不是「营业日未关也不计入」。
+
 ---
 
 ## CHANGELOG
@@ -1241,6 +1520,8 @@ def allocate(total, weights):
 | v0.18 | 2026-12-14 | R4 细化（POS 交易，只写 spec）：新增 §12.7.8 A SSOT 裁定 **D-R42–D-R49**（交易事实 / 库存过账 / 金额恒等式 / 价格快照 / 幂等与离线序号 / 支付只登记 / 迟到交易 / 状态机正交）；B 元数据登记清单（v568 四表与快照逐字一致、8 个 locked 枚举三处一致、只读派生字段待补、动作 + 守卫 + 权限三件套全缺、3 端点、迁移测试）；C 服务落点（`retail_transaction_service` + `retail_posting` 薄适配，不写余额 / 订单 / 日结快照）；D 验收映射（§7 R4 ①–⑦ 每条落到测试）；E 5 项待裁决（submit/post 合并、`receipt_no` 生成方、未过账作废、折扣尾差、`external_order_ref` 唯一性）；§7 R4 补 ⑦ 迟到交易，§12.1 / §12.3 的 R4 行与迁移号同步为 v568 |
 | v0.19 | 2026-12-14 | R4 实现方案细化（第三轮头部产品研究回填，只写 spec）：① 新增研究 [research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)，7 条结论（离线补传=待确认凭证、禁离线顺序整数号、当日作废跨日退货、尾差入末行、支付独立幂等键、关班须见在途交易、离线时长是厂商策略）；② 新增 **D-R50 作废边界**（`void` 仅当日且未日结，跨日走 R5 退货）、**D-R51 尾差与支付幂等键**（`Truncate` + 尾差入末行 + `external_ref` 唯一）、**D-R52 关班在途交易**（R6 阻塞项）；③ §12.7.8 E 五项待裁决全部裁决；④ 新增 **§12.7.9 实现契约**：3 端点 + 请求 / 响应 DTO + API↔DB 字段映射、V1–V12 校验顺序与 10 个错误码、分摊伪代码、`status × posting_state` 迁移表、过账幂等时序、17 条测试清单；⑤ §12.7.8 B 记支付幂等键缺口（迁移前先改 YAML 与快照） |
 | v0.20 | 2026-12-14 | 按「单一事实源 × 元数据模型驱动」复核 R4（§12.7.10）：① **7 项问题**——折扣额三层可写、幂等键三处判定、`settlement_posted` 无载体、business_key 无唯一索引、`readonly_always` 全缺、`external_ref` 误写为新增字段、`register_id` 与支付状态列无归属；② 新增裁定 **D-R53 折扣三层**（明细唯一真源，行 / 头只读派生）、**D-R54 幂等判定**（只留唯一索引 + 服务层）、**D-R55 迟到结算可见性**（只读投影，禁加标记列）、**D-R56 business_key 即唯一键**、**D-R57 只读派生收敛**（头 10 + 行 5）；③ 同步修正 §12.7.8 A/B、§12.7.9 A/B、§12.7.3（守卫去掉 `idempotent_key`）；④ 补「看似双写但合法」4 条说明（`receipt_no` vs 幂等键、`posting_state` vs 过账单据、`posted ∧ failed` 并存） |
+| v0.21 | 2026-12-14 | R6 细化（第四轮头部产品研究回填，只写 spec）：① 新增研究 [research-retail-day-close-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-day-close-2026-12-14.md)，10 条结论（日结 ≠ 财务关账、全部班次关闭、钱箱口径 vs 营业款口径、在途阻断、阈值 + 原因 + 审批、外部渠道 T+1、反结账高风险、抹零 / 退款可定位、幂等）；② 新增 §12.7.11 A–H：**D-R58 快照唯一落点**（头三 JSON 列删除）、**D-R59 状态唯一**（删 `is_locked`，行 status 只读）、**D-R60 期望口径**（支付行净额，现金不含备用金）、**D-R61 声明口径**（现金 = `closing_count − opening_float`，与 R1 溢短同数）、**D-R62 日结边界**（不做财务 / 渠道对账）、**D-R63 班次边界**（全部 closed）、**D-R64 差异出口**（tasks + 既有单据，不建凭证表）、**D-R65 在途阻断**（pending / failed）、**D-R66 差异审批**（阈值 + 任务完成）、**D-R67 关账终态**（不 reopen）、**D-R68 幂等与并发**、**D-R69 下钻与只读投影**；③ 同步 §4.4.8 不变量、§7 R6 验收 ①–⑩、§7.1 R6 决策映射、§12.1 v570 清单（2 表 + 2 视图 + 3 枚举 + 3 权限码 + 1 参数）、§12.3 / §12.7.3 R6 行；④ 明确 v561 **未播**日结三枚举，v570 补播 |
+| v0.22 | 2026-12-14 | 按「单一事实源 × 元数据模型驱动」复核 R6（§12.7.12）：① **10 项问题**——`tender_type` 硬编码 6 值截断 R1 扩展性、`declared_amount` / `diff_type` 未标只读、行 `status` 第二状态机、头 `diff_total` 重复存储、YAML 注释仍写 v560 / v561、`actions[]` / `guards[]` 缺失、R1 `expected_cash` 关箱快照与 R6 实时现金双源、行集合漏「仅有声明」tender、头行 `note` 语义重叠、`cash_drawer_sessions.expected_cash` 未标只读；② 新增裁定 **D-R70 支付方式值域**（DB 枚举唯一，删 YAML `enum_values`）、**D-R71 行金额/分类只读**、**D-R72 行状态不落库**、**D-R73 头差异不落库**（删 `diff_total`）、**D-R74 注释即契约**、**D-R75 动作三件套**、**D-R76 现金双源与迟到桥接**（`day_diff = Σ stored_over_short − late_cash_net`）、**D-R77 行集合并集**、**D-R78 差异原因字段**（`diff_reason`）、**D-R79 R1 现金快照只读**；③ 同步 §4.4.8、§7 R6 ⑨、§12.1（R6 枚举 3→2）、§12.7.11 A/B/D/G/H；④ 新增「两个层级的迟到」口径：迟于班次计入日结并用桥接解释，迟于日结才不回写快照 |
 
 ---
 
@@ -1271,6 +1552,13 @@ def allocate(total, weights):
 - [思迅多包装换算（主商品单价 = 多单位零售价 ÷ 系数）](https://service.sixun.com.cn/KB/KBShareDetail.aspx?Faq_no=35202410140039)
 - [有赞建议售价区间按 SKU 级](https://help.youzan.com/displaylist/detail_4_5-2-42750)
 - [海鼎收银员对账单（审核后不可改）](https://docs.open.hydee.cn/h1/UserModuleOperationManual/7RetailCenter/CashiersStatement.html)
+- [Oracle Xstore Store Open and Close（所有 register 关闭 / retail period）](http://docs.oracle.com/en/industries/retail/retail-xstore-point-of-service/25.0/rpxug/store-open-and-close.htm)
+- [Oracle Xstore Register Open and Close（tender 清点 / 差异原因码）](https://docs.oracle.com/en/industries/retail/retail-xstore-point-of-service/24.0/rpxmo/register-open-and-close.htm)
+- [D365 Commerce Financial reconciliation（阈值 / 在途离线交易）](https://learn.microsoft.com/en-us/dynamics365/commerce/fin-recon)
+- [Shopify POS Cash tracking（float / expected / discrepancy）](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/cash-register-management/cash-tracking)
+- [思迅班次对账与长短款](https://service.sixun.com.cn/KB/OnlineDocReading.aspx?ID=258)
+- [微盟营业款对账（应缴 / 实缴 / 差异）](https://help.weimob.com/os/article/6585)
+- [微信支付下载账单（T+1 / 三个月 / hash）](https://pay.wechatpay.cn/doc/v3/merchant/4013071218)
 
 仓库内：
 - [location.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/location.yaml)（`location_type` / `warehouse_role=store`）
@@ -1282,3 +1570,5 @@ def allocate(total, weights):
 - [research-retail-head-products-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-2026-12-13.md)（SAP / D365 / Shopify / 中国连锁）
 - [research-retail-cn-head-products-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-cn-head-products-2026-12-13.md)（国内头部深化）
 - [research-retail-head-products-r2-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-head-products-r2-2026-12-14.md)（第二轮：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决）
+- [research-retail-pos-transaction-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-pos-transaction-2026-12-14.md)（第三轮：交易上传 / 交易号 / 当日作废 / 折扣尾差 / 支付幂等）
+- [research-retail-day-close-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-day-close-2026-12-14.md)（第四轮：日结边界 / 现金口径 / 差异审批 / 在途交易 / 外部对账）
