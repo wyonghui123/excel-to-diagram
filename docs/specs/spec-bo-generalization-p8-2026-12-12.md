@@ -1186,3 +1186,17 @@ ui_view_config:
 - 17 个手写表格页（189 列）：**不做存量迁移**（§13.1/§11.5）；只在新增页启用 N2。
 - 不做：租户级 YAML 落库、运行时热更新、跨对象继承、`report` 之外的图表元数据化、i18n 批量迁移（§11.4 已判定）。
 - 需要基线数据才能锁定的：14.7 全部数值；N2 的表格交互基线须先在现有 `MetaListPage` 上实测一次再定阈值。
+
+### 14.10 实施记录：P-5 表达式编译缓存（2026-12-14，已提交）
+
+P-5 是 §14.6 里唯一「已上线代码当场存在」的性能项：`evalAnyCondition` 的 legacy 字符串分支每次求值都要重做「or/and 顶层拆分 + 算子反向扫描」，且 `resolvePath` 会为**每个子句**新建一次 prefix 正则。存量 YAML 有 19 个字段走这条路径，详情/表单同屏字段多时是纯重复劳动。
+
+| 项 | 内容 |
+|---|---|
+| 落点 | `src/utils/safeExpression.js`：新增 `(prefix, expr) → 编译闭包` 的 LRU 缓存（上限 500），编译期预计算「or 分组 / and 子句 / 算子 / 字面量 / 路径分段」；运行时只做取值与比较 |
+| 语义等价 | 前置逻辑（空表达式→`true`、`true`/`false` 字面量、非对象记录→`false`、默认 `prefix='row'`）逐字未动；分支判定顺序仍是「取反 → `in` 列表 → 比较算子 → 真值」；禁止段（`__proto__` 等）检查仍在**读取时**抛错，报错文案与 fail-closed 行为不变 |
+| 回落设计 | 编译抛错 ⇒ 缓存存 `null` 并回落到原「逐次解析」实现（`evaluateUncached`），保证任何解析异常的错误信息与历史一致，不让优化改变失败面 |
+| 零回归 | 缓存是纯记忆化：结果只依赖 `(expr, prefix, record)`；未声明条件的对象完全不受影响；无新增依赖、无全局开关、无行为分支 |
+| 验证 | 新增 `src/utils/__tests__/safeExpression.spec.js` **9 passed**（常量/非对象 fail-closed/比较·取反·`in`·and-or 优先级/`record.`·`self.`·自定义 prefix/禁止路径 fail-closed/同表达式 50 次只编译 1 次/prefix 分条/620 条不超上限/命中结果稳定）；消费方回归 `metaResourceService.conditions` + `FieldGroupSection.conditions` + `useFieldPolicy` 共 **44 passed**（4 文件）；全量 `metaResourceService*` + `MetaListPage` **139 passed**（10 文件） |
+| 性能预期 | 每次求值省去 2 次 `splitTopLevel`、1 次 `findComparisonOp` 反向扫描与「子句数 × 1」次 `new RegExp`；具体降幅**待基线实测**，本批不写未测数字 |
+| 未做 | 不做 AST 化 / 短路求值改写（会改变错误暴露顺序）；不加运行时开关（缓存对结果不可观测）；不清理 `resolvePath`（回落路径仍需要） |
