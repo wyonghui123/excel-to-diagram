@@ -1419,3 +1419,240 @@ ui_view_config:
 | 变体爆炸导致 payload 膨胀 | 中 | ≤10/对象 + 索引 ≤200B + 体积断言 |
 | 变体声明与字段权限冲突 | 中 | 变体只改「可见列集合」，最终仍经 `field_policies` 过滤；不绕过权限 |
 | record_type 无来源 | 低 | 暂不进契约（14.15.1），避免死键 |
+
+## 15. 前端领域层通用化登记（F13，2026-12-14，只读复查 → 设计稿）
+
+> 本节只登记方案，**未执行**。口径沿用 §0 / §11–§14：未声明即原行为、每期独立提交可回滚、**文案与 DOM 逐位不变**、测试唯一入口 `python d:\filework\test.py`、前端 `npx vitest run <path>`、自有文件显式 pathspec commit、禁 `git stash`。
+
+### 15.1 复查结论：缺的不是组件，是「同一语义多份实现」
+
+§11–§14 解决的是「配置有没有被消费」；本轮复查 `src` 后发现残余问题集中在**分派层**——同一件事被写了 2–4 份，新增一种类型要改多处，且各处默认值已经不一致（见 15.3 的 `number` 别名差异）。
+
+| # | 同一语义 | 实现点（路径:行） | 实测 |
+|---|---|---|---|
+| 1 | 字段类型 → Element Plus 控件 | `ObjectPage/ObjectPageField.vue:177`（`ELEMENT_PLUS_WIDGET_MAP`）、`:309-321`（`_mapFieldTypeToWidget`）、`:552-574`（`getFieldWidget` 内 `widgetMap`）；`MetaListPage/InlineEditCell.vue:138-149`（同名 map + 同名 `resolveWidgetComponent`）、`:224-238`（`typeMap`） | 2 份组件映射（唯一差异：前者多 `el-radio-group`）+ 3 份类型表；`src/utils/fieldWidgets.js` 已存在但只做「语义类型归一」（`resolveFormFieldType`），消费者仅 `metaResourceService.js:336`、`jobParams.js:73` |
+| 2 | 字段类型 → 编辑类型（column → editType） | `services/meta/metaTransformService.js:509-555`（`inferFieldEditConfig`，`typeInferMap` + `widgetTypeMap`） | 第 4 份类型表；`InlineEditCell` 只消费它，不感知 YAML 字段类型 |
+| 3 | section 类型 → 组件 | `ObjectPage/ObjectPageContent.vue:29-176`（8 个 `section.type ===` 分支 + `permissions` 三处特例）；`DetailPage/detailSections.js:175-291`（tabs 分支）、`:293-351+`（facets 分支） | 同一套 7 种 type 语义在「渲染」「tabs 构建」「facets 构建」三处各写一遍；全仓无 `SECTION_COMPONENT*` 注册表 |
+| 4 | 元数据描述 → 只读渲染 | `services/view_meta.py:87-167` + `api/self_service_api.py` 18 处 `view_meta.*` 调用；前端 `components/self-service/DescriptorTable.vue`、`DescriptorFacets.vue`、`utils/viewDescriptor.js` | 自助栈（8 页 / 1668 行）是第二条元数据渲染链，与 `ui-meta` 主栈零复用 |
+| 5 | 表格渲染 | `MetaListPage` 族（el-table）、`business/MetaTable.vue`（1219 行自绘 DOM 表，4 消费方）、`DescriptorTable.vue`（63 行） | 三套表格并存 |
+
+已核验的「不需要动」的：`MetaListTableCell.vue:28-103` 的单元格分支属**展示形态**（N2 renderer 已覆盖扩展），不是控件分派，不纳入本轮。
+
+### 15.2 F13-1 死代码清理：`DetailSection.vue`（零风险）
+
+| 项 | 内容 |
+|---|---|
+| 现状 | `DetailPage/DetailSection.vue` **598 行**，是旧版字段表单；真实详情链路是 `DetailPage.vue → DetailPageContent.vue:29-84 → ObjectPage → ObjectPageContent → FieldGroupSection` |
+| 死代码证据 | ① 全 `src` 无 `<DetailSection` 标签（grep 0 命中）；② 唯一引用是桶导出 `DetailPage/index.js:2` 与 `components/common/index.js:18,36,64`；③ `main.js` 无 `app.component` 全局注册（L14 注释已改为按需导入）；④ `vite.config.js:83-84` 的 `Components()` 只挂 `ElementPlusResolver`，不扫本仓库目录，模板里不写 import 就不存在隐式解析；⑤ 无对应 spec 文件 |
+| 动作 | 删除 `DetailSection.vue`；`DetailPage/index.js` 去掉该导出；`components/common/index.js` 去掉 `DetailSection` 的 import / 具名导出 / default 对象键 |
+| 零回归 | 未实例化即无渲染；桶导出为具名导入，删除不改变任何已导入符号（`DetailPage` 保留） |
+| 验收 | `npx vitest run src/components/business/DetailPage`（26 例基线）+ `npx vitest run src/components/business/__tests__` 全绿；`npx vite build` 通过（可发现残留引用） |
+| 附带 | `docs/architecture/*` 有 6 处指向该文件（部分路径还是旧的 `src/components/common/DetailPage/`），属文档陈旧，**不改文档**，仅在此登记 |
+
+### 15.3 F13-2 控件映射去重（低风险，3 个前端文件 + 1 条守卫）
+
+**设计**：`src/utils/fieldWidgets.js` 从「只做语义归一」升级为**两层的唯一所在地**，但**不合并两种词汇表**（合并会改行为）：
+
+```
+控件层（EP 组件名）  WIDGET_COMPONENTS{ el-input, el-input-number, el-select, el-date-picker, el-switch, el-radio-group, el-checkbox }
+                     resolveWidgetComponent(name)            // 取不到回落 ElInput（与两处现状一致）
+                     resolveWidgetByFieldType(type)          // 逐字复制 ObjectPageField:_mapFieldTypeToWidget 的键集与默认值
+                     resolveWidgetByEditType(editType)       // 逐字复制 InlineEditCell:225-233 的键集与默认值
+语义层（MetaForm 用） resolveFormFieldType(widget, {hasOptions})   // 保持不变，仅补「从控件层表派生」的注释
+```
+
+**为什么不合成一个 `resolveWidget({type, widget, options})`**：两处入参词汇表不同——`ObjectPageField` 收 YAML 字段类型（`string/integer/float/boolean/date/datetime/json`），`InlineEditCell` 收 `inferFieldEditConfig` 产出的编辑类型（`text/number/switch/select/date/datetime/checkbox/value_help`），且 **`number` 只在后者被映射为 `el-input-number`**。合成一个函数必然要「顺手补齐别名」，那就会让 `ObjectPageField` 对 `type: number` 的字段从 `el-input` 变成 `el-input-number` ⇒ 行为变更，违反零回归。故只做「同表同居、各自入口」，把漂移变成同文件可见。
+
+| 落点 | 改动 | 零回归依据 |
+|---|---|---|
+| `src/utils/fieldWidgets.js` | 新增上述 2 张表 + 2 个入口（组件映射为两处现状的**并集**，`el-radio-group` 对 `InlineEditCell` 不可达） | 纯新增导出，未改 `resolveFormFieldType` |
+| `ObjectPage/ObjectPageField.vue` | 删除 `:133-141` 组件 import、`:177-185` map、`:328-330` `resolveWidgetComponent`，改从工具导入；`getFieldWidget` 的优先级（`options` → `def.widget` 已知表 → `resolveWidgetName(def.widget)` → 字段类型表 → `el-input`）保持在组件内，只把最后一步换成 `resolveWidgetByFieldType` | 优先级顺序与返回值逐字未改；`ValueHelpField` 特例仍在 `widgetMap` 内 |
+| `MetaListPage/InlineEditCell.vue` | 删除 `:129-149` import/map/resolver；`inputComponent` 改调 `resolveWidgetByEditType`；保留 `props.fieldConfig?.type` 的读取与 `inputProps` 分支 | `typeMap` 键集与默认 `el-input` 逐字一致 |
+| `test_frontend_convention_guard.py` | 新增规则 5：`ELEMENT_PLUS_WIDGET_MAP` 只允许出现在 `src/utils/fieldWidgets.js`，基线 **2 → 0** | 基线只降不升 |
+
+**不做**：不改 `MetaForm` 的模板分支（它渲染的是原生 input / `AppSelect`，带 ARIA 与校验，与 EP 控件表不是同一层）；不改 `inferFieldEditConfig` 的类型推断（属列→编辑语义，风险评估见 15.4 附注）。
+
+**验收**：新增 `src/utils/__tests__/fieldWidgets.spec.js`（≥8 例：两张表的键集快照、未知值回落、`number` 在两个入口的差异被显式断言）；回归 `npx vitest run src/components/business/MetaListPage`、`npx vitest run src/services/__tests__/metaTransformService.spec.js`；守卫 `python d:\filework\test.py --file meta/tests/test_frontend_convention_guard.py`。
+
+### 15.4 F13-3 section 渲染注册表（中风险，先渲染层）
+
+**现状**：`ObjectPageContent.vue` 模板 L9-179 中，`section.type` 的 8 个比较分支里 `permissions` 还有三处特例（L97-123、L174-176）；`detailSections.js` 生产的 type 只有 7 种：`standard` / `association` / `annotation` / `attachment` / `history` / `readonly_aggregate` / `custom`。
+
+**设计（仅渲染层，不动 builder）**：
+
+1. 新增 `src/components/business/DetailPage/sectionRegistry.js`：
+   ```js
+   export const SECTION_COMPONENTS = Object.freeze({
+     standard: FieldGroupSection,
+     association: AssociationSection,
+     annotation: AssociationSection,
+     attachment: AttachmentSection,
+     history: HistorySection,
+     readonly_aggregate: ReadonlyAggregateSection
+     // custom 无组件：由 section-* 插槽接管（保持现状）
+   })
+   export function resolveSectionComponent(section) { ... } // 未知 type 回落 FieldGroupSection（现状默认分支）
+   ```
+2. `ObjectPageContent` 模板改为：`main_content` 保留独立分支（它的渲染单元是 `mainContentSections` 子循环，不是 section 本身）→ 其余用 `<component :is="resolveSectionComponent(section)" v-bind="sectionProps(section)" />`。
+3. `sectionProps(section)` 是**逐 type 的显式白名单**（把现在模板里各分支绑定的 prop 原样搬进来），不做 `v-bind="$attrs"` 之类的隐式透传。
+4. `custom` **不进注册表**：`section.component`（动态组件）与 `section.key === 'permissions'`（插槽）两条分支原样保留在模板里，仅把 `standard` / `association` / `annotation` / `attachment` / `history` / `readonly_aggregate` 六种交给注册表。
+
+| 项 | 内容 |
+|---|---|
+| 等价性口径 | 每个 type 的 prop 集合、事件监听（`field-update` / `field-display-update` / `out-mapping` / `request-edit` / `open-assign` / `refresh` / `embedded-action`）、`ref` 注册（`setAssociationRef` / `setHistoryRef`）必须逐项保留 |
+| 零回归 | 生产详情页 DOM 不变；`ObjectPageContent` 现有 spec（`ObjectPage.fk-link` / `ObjectPage.association`）继续通过 |
+| 收益（如实） | `ObjectPageContent.vue` 模板 148 行 → 约 30 行；新增注册表约 90 行 ⇒ **净行数减少有限**，真实收益是「新增 section 只改 1 处」 |
+| 新增守卫 | `ObjectPageContent.vue` 内 `section.type ===` 比较数基线 **8 → 4**（保留 `main_content` / `custom` / 未知兜底） |
+| 验收 | 新增 `ObjectPage/__tests__/sectionRegistry.spec.js`：①6 种可注册 type 解析到预期组件；②未知 type 回落 `FieldGroupSection`；③用 `stubs` 逐 type 断言传入 props 与现状等价（重点 `association` 的 12 个绑定与 `history` 的 4 个） |
+| 不做 | 不合并 `detailSections.js` 的 tabs / facets 双分支（见 15.5）；不改 `main_content` 的二级循环 |
+
+### 15.5 F13-4 `detailSections.js` tabs/facets 归一（设计仅登记，暂不排期）
+
+同一批 type 在 L175-291（tabs）与 L293-351+（facets）各实现一次，但两处的**闸门条件不同**：tabs 分支依赖 `isEditing` / `formSections.length` / `isCollectionAssociation`，facets 分支依赖 `matchesVisibleWhen` / `customFetcher` 放行 / `cardinality`。归一的可行形态是「先归一成同一份 declaration，再由 `SECTION_BUILDERS[type]` 生产 section」，但**闸门本身无法归一**（它们语义不同，不是重复）。
+
+结论：**本轮不做**。理由与 §9.1 判据一致——函数体带业务语义、行为非逐位等价；若将来要做，前置条件是先为 7 种 type 各写一组「输入 declaration → 输出 section 数组」的金样测试（当前只有 `detailSections.conditions.spec.js` 3 例覆盖 `field_states`）。
+
+### 15.6 F13-5 `payload_schema` 表单适配（先做适配器，不换页面）
+
+**现状**：`views/self-service/RequestCreateView.vue:41-97` 手写 5 种控件分支（`enum` / `ref` / `date` / `bool` / 其余文本），字段声明来自后端 `payload_schema.fields`（`meta/migrations/v486__hcm_self_service_portal_p1.py:73-177`），前端不写字段常量（L41 注释自述）。而 `MetaForm` 已支持 `visible_when` / `required_when`（`:325`、`:335-337`）与 8 种语义控件。
+
+**已核验的映射可行性**：
+
+| payload_schema 键 | MetaForm 对应 | 处理 |
+|---|---|---|
+| `type: enum / enum_type` + `enum` / `enum_type` + `allow_other` / `other_key` | `type: 'select'` + `options` | `other` 选项由适配器追加（现状 `enumOptions` L254-263 同义） |
+| `type: ref` | `type: 'select'` + 页面提供的 `options`（holdings） | 选项来源留在页面 |
+| `type: date` / `bool` / `string` | `date` / `switch` / `text`（`max_length` → `maxlength` 需新增 prop） | 文本域按 `type === 'text'` 保持现状 |
+| `required_when: {field, eq}` | `{field, equals}` | 适配器改键名（`evalCondition` 只认 `equals`，`conditionDict.js:25`） |
+| `default` | `defaultValue` | 直接映射 |
+
+**分期**：
+
+- **F13-5a（零回归）**：只新增 `src/utils/payloadSchemaFields.js` 的纯函数 `toMetaFormFields(schema, { enumOptions })` + 单测；页面不改。
+- **F13-5b（视觉变化，需确认）**：`RequestCreateView` 的 payload 段换成 `<MetaForm :fields="…" v-model="form.payload" />`。**会改 DOM 与栅格**（`el-form-item` + `label-width:110px` → MetaForm 自带 `mf-item` 布局），属可接受偏差还是不做，**需产品确认**；未确认前停在 5a。
+- 保留在页面：`UPDATE_FIELDS`（L172-184）、变更明细行编辑器（L109-154）、三步联动、`buildPayload` 的数字归一（L287-295）。
+
+**新发现的枚举副本（登记，不执行）**：`RequestCreateView.vue:187-197` 的 `ENUM_LABELS` 是 `cert_purpose` / `language` 两份本地字典。后端 `cert_purpose` 已在迁移中登记 6 值（`v486:179-187`），但 **`schooling` 文案漂移**：前端「入学」vs 后端「子女入学」；`language` 后端无枚举。⇒ 与 §11.5 F1b 同型，**改消费后端会改文案**，只登记进「枚举/文案对齐清单」，本批次不动。
+
+### 15.7 F13-6 自助描述栈：不并轨，加一条守卫
+
+| 项 | 结论 |
+|---|---|
+| 能力差集（实测） | 自助栈缺：列偏好、命名视图、角色视图、筛选栏、`renderer`、`field_states`、行内动作声明；主栈缺：**游标分页**（`grep cursor src/composables/useMetaList` 0 命中，`MetaListPage` 只有 `page/pageSize`，无「加载更多」形态）、「一页多 section facets 只读渲染」的直接入口 |
+| 因此 | 两栈**短期不能互换**；把 8 个自助页迁到 `MetaListPage` 需先做游标分页 + append 模式，属独立 spec，收益（列偏好/视图）对员工自助场景价值低 |
+| 本轮动作 | ① 把 `viewDescriptor.js` 的「日期 ISO 截断 / 布尔是-否 / 空值 `-` / 枚举色」口径写入 §15.9 的口径表；② `test_frontend_convention_guard.py` 新增规则 6：`src/views/self-service/**` 不得出现 `replace('T'` 与三元 `? '是' : '否'` 两种本地格式化（基线 **0**，仅防新增；已实测该目录当前零命中）；③ **不合并** `DescriptorTable` / `DescriptorFacets` |
+| 不做 | 不把 `view_meta.py` 并入 `ui-meta`（后端两处口径已一致，合并只增回归面、不减行数） |
+
+### 15.8 三套表格栈：只登记差异，不合并
+
+| 栈 | 行数 | 消费方 | 不合并原因 |
+|---|---|---|---|
+| `MetaListPage` 族 | 762 + 子组件 | 通用列表壳 / 2 个换壳页 / 13 个复用方（§14.14） | — |
+| `MetaTable.vue` | 1219 | TaskRuns / PrintPlatform / JobSchedules / ComponentComparison | 自绘 DOM 表（非 el-table）+ 自带批量工具条，换成 el-table 会整体改 DOM/CSS，属视觉重构 |
+| `DescriptorTable.vue` | 63 | 6 个自助页 | 只读 + 游标数据形态，见 15.7 |
+
+唯一可做的低成本项：三栈的**日期格式化**各自实现（`MetaListTableCell` 走 `useMetaList.formatDate`、`DescriptorTable` 走 `viewDescriptor.formatCell`、`MetaTable` 内联），本轮只登记，不动。
+
+### 15.9 口径表（新增渲染逻辑唯一入口）
+
+| 语义 | 唯一实现 | 允许的第二种形态 |
+|---|---|---|
+| 字段类型 → EP 控件 | `utils/fieldWidgets.js`（15.3 落地后） | 无 |
+| 字段类型 → MetaForm 语义控件 | `resolveFormFieldType` | 无 |
+| 列 → 编辑类型 | `metaTransformService.inferFieldEditConfig` | 无 |
+| section 类型 → 组件 | `DetailPage/sectionRegistry.js`（15.4 落地后） | 无 |
+| 只读描述单元格格式 | `viewDescriptor.formatCell` | 主栈 `MetaListTableCell` 的 N2/renderer 链（列表专用） |
+
+### 15.10 分期（各自独立提交、独立回滚）
+
+| 期 | 内容 | 影响面 | 验收命令 |
+|---|---|---|---|
+| F13-1 | 删 `DetailSection.vue` + 两处导出 | 零（死代码） | `npx vitest run src/components/business/DetailPage`；`npx vite build` |
+| F13-2 | 控件映射去重 + 守卫规则 5 | 零（返回值逐字一致） | 新增 `fieldWidgets.spec.js`；`vitest MetaListPage` + `metaTransformService.spec.js`；`test_frontend_convention_guard.py` |
+| F13-3 | section 渲染注册表 + 守卫基线 | 零（DOM 不变） | 新增 `sectionRegistry.spec.js`；`vitest ObjectPage` + `DetailPage` |
+| F13-5a | `payloadSchemaFields.js` 纯函数 + 单测 | 零（页面未接） | 新增 `payloadSchemaFields.spec.js`；`test.py --file meta/tests/unit/test_document_primitives.py`（后端 schema 语义对照） |
+| F13-5b | `RequestCreateView` 换 MetaForm | **有视觉变化，需确认** | `vitest src/views/self-service` |
+| F13-4 / 15.7 / 15.8 | 仅登记，不排期 | 无 | — |
+
+### 15.11 风险清单
+
+| 风险 | 等级 | 缓解 |
+|---|---|---|
+| 注册表 `v-bind` 透传把未声明的 prop 灌进 section 组件 | 中 | `sectionProps` 必须逐 type 显式白名单，禁止 `$attrs` 透传；spec 用 `stubs` 断言 props 集合 |
+| 控件表去重时「顺手补别名」改变渲染 | 中 | 两个入口分别保留原表；`number` 差异写成显式断言（15.3） |
+| 删除 `DetailSection` 后文档引用断链 | 低 | 已在 15.2 登记 6 处陈旧文档，不改文档 |
+| `payload_schema` 适配器漏 `other_key` 联动 | 中 | 5a 单测覆盖 `purpose=other ⇒ purpose_note 必填`（与 `payload_schema.validate` 对齐） |
+| 守卫规则 5/6 误伤测试夹具 | 低 | 排除 `src/test/**` 与 `**/__tests__/**`（沿用规则 1–3 的排除口径） |
+
+## 16. 单一事实源（SSOT）审视：前端领域层（F14，2026-12-14，只读 → 处置登记）
+
+> 承接 §9.3（后端 SSOT）与 §15.9（前端口径表）。本节只回答一个问题：**同一个事实在前端/前后端之间被定义了几次，是否已经漂移**。未执行。
+
+### 16.0 判据
+
+算 SSOT 违背（三条同时满足）：
+
+1. 同一事实有 ≥2 处可独立定义（改一处另一处不会跟着变）；
+2. 至少一处的值已经与另一处**不一致**，或改了会被测试/文案约束挡住；
+3. 该事实**属于领域语义**（字段名、枚举文案、权限级别、可编辑性），不是纯展示词表。
+
+不算：`enumColor.js:8-30`（后端 `enum_values[].color` 是唯一真源，前端只做「颜色词 → el-tag type」一次归一，有注释与单测锁定）；`permissionService.js:48-62` 与 `useConditionRuleDialog.js:170-171` 的 `labelMap`（运行时从后端字段/对象配置派生，不是静态副本）；`SupplierUninvoicedLedger.vue:456-462` 等聚合页的 `*_LABELS`（数据源不是 BO 行集，无 YAML 可承载）。
+
+### 16.1 实测清单
+
+| 类 | 事实 | 定义点 | 漂移证据 | 是否已有单一入口 |
+|---|---|---|---|---|
+| A | 非层级对象类型的中文名 | `services/meta/hierarchyService.js:25`（`NON_HIERARCHY_LABELS`）、`:31`（`NON_HIERARCHY_ICONS`）vs `composables/useHierarchyTypes.js:15-21`（同名两份） | 两份完全相同；且 `useHierarchyTypes.js` 里的两份**从未被引用**（文件内 `NON_HIERARCHY_*` 仅定义、无使用，已 grep 确认） | 有（hierarchyService），前者是唯一在用的 |
+| A | 元数据层级的中文名/图标 | `useHierarchyTypes.js:29-40`（`MINIMAL_FALLBACK_CONFIG` 的 `label` / `display_name`）vs 各对象 YAML `display_name` | 注释（`:24-27`）自述「label/icon 由 YAML 单一事实源提供，不在此重复」，但表里仍写了 6 条 label ⇒ 注释与代码自相矛盾 | 部分（仅 `root_type` / `anchor_type` 真需要兜底） |
+| A | `sub_domain` 的中文名 | `utils/auditLogFormat.js:82`（`'子域'`）vs `useHierarchyTypes.js:34`（`'子领域'`） | **已漂移**（同一对象两种叫法，出现在审计日志与层级树两处） | 无 |
+| B | 对象类型 → 中文名（审计上下文） | `auditLogFormat.js:48-86`（38 键 `OBJECT_TYPE_LABELS`） | 注释 `:45-46` 自述「后端新增 `/audit/meta/object-types` 后本表可缩减」⇒ 已知是副本 | 部分（`getObjectTypeLabel` 优先后端注入，本表为 fallback） |
+| B | 字段 → 中文名（审计上下文） | `auditLogFormat.js:239`（`FIELD_LABELS`）、`:294`（`FIELD_VALUE_LABELS`）、`:473`、`:484`、`:577` 共 5 张表 | 与 `meta/schemas/*.yaml` 的 `fields[].name` 是同一事实 | 无 |
+| B | 权限级别文案 | `constants/permissionLevels.js:8-25` | 文件头 TODO 自述「后端 `meta_enum_api.PERMISSION_LEVELS` 为 none/read/write/admin，本文件保留 manage 以兼容历史数据；后续统一时删除本文件」⇒ 已知双份 | 无（`/api/v2/meta/enums/permission_level` 已存在但未接） |
+| B | 作业类型文案与看板顺序 | `constants/taskKind.js:11-23`（11 值）、`:30-34`（`BOARD_TAB_KINDS` 顺序）vs 后端 `meta/core/task_kind_profile` | 注释自述「口径与后端 task_kind_profile 一致」，靠人工同步 | 无 |
+| B | 任务状态 11 态 | `constants/taskStatus.js:13` | §11.5 已加守卫（键集合对齐 `TASK_STATUSES`，不比文案） | 守卫（仅键集） |
+| B | 证明用途/语言枚举文案 | `views/self-service/RequestCreateView.vue:187-197` | `schooling`「入学」vs 后端「子女入学」（§15.6） | 无 |
+| C | 日期时间的展示格式 | `composables/useMetaList` 的 `formatDate`（`MetaListTableCell.vue:108`）、`utils/viewDescriptor.js:43-45`（ISO `T` 截断）、`metaTransformService.transformColumns`（`(_at|_time|_date)$` 强制 `type: datetime`，§13.7 已登记）、`services/platform/DateFormatService`（`ObjectPageField.vue:128` 导入） | 同一 `2026-11-20` 在不同链路显示为「2026年11月20日 08:00」/「2026-11-20」/「2026-11-20 08:00:00」 | 无 |
+| C | 列表默认页大小 | `views/EngineeringChangeListPage.vue:57`（20）、`views/TaskCenter/TaskCenter.vue:94`（100）、`views/TaskBoard/TaskBoard.vue:114`（100）、`composables/useParentChild.js:46`（10）、`composables/useVersionContext.js:97`（1000）、各 YAML `pageSize` | 5 个默认值并存；§11.3 守卫只拦 `src/views/**` 的 `pageSize: <数字>`（基线 3） | 无（YAML 是应有真源） |
+| C | 列宽 | YAML `list.columns[].width` vs `EngineeringChangeDetailPage.vue` 的 `IMPACT_COLUMN_SIZES` | 后者已由 `detail.facets` 声明化（§13.9），但列宽仍在页面 | 部分（声明化后应删页面常量） |
+| C | 字段可编辑性 | 后端 `fields[].editable/readonly` + `field_policies` vs `DetailPage/detailFieldDefs.js:22-38`（前端再算一次 `fieldEditable` / `fieldReadonly`，含 `f.id === 'type'`、`business_key` 等 8 个条件） | 两处都能判「能否编辑」，前端这份含对象无关的通用规则，后端那份是字段级策略 | 无（权限求交顺序见 §13.10.2） |
+
+### 16.2 A 类处置（可立即收口，零行为）
+
+| 项 | 动作 | 零回归依据 |
+|---|---|---|
+| F14-A1 | 删 `useHierarchyTypes.js:15-21` 的两份未使用常量 | 全文件无引用（grep 仅定义行） |
+| F14-A2 | `MINIMAL_FALLBACK_CONFIG` 只保留 `levels[].object_type / children_field / kind` 与 `root_type / anchor_type`，去掉 `label` / `display_name`；取值处已有 `level?.label || level?.display_name || type` 回落 | 仅当 `metaObject` 未注入（降级路径）才用到；若确认降级路径需要中文，则保留但加注释说明「兜底，非真源」——**二选一由执行时定**，两者都不改正常路径 |
+| F14-A3 | `sub_domain` 文案统一：以 YAML `display_name` 为准，`auditLogFormat` 的 fallback 表向它对齐 | **会改审计日志文案**（「子域」→「子领域」）⇒ 属文案变更，需文案轴确认，**默认不做**，仅登记 |
+
+### 16.3 B 类处置（前端副本 → 后端真源，全部登记不排期）
+
+统一触发条件（任一满足才做）：① 后端已存在对应端点且返回 label；② 文案逐位一致（否则先走文案轴）；③ 有守卫能锁住「键集一致」。
+
+| 候选 | 缺什么 | 结论 |
+|---|---|---|
+| `auditLogFormat` 的 5 张表 | 后端无 `/audit/meta/field-labels`（对象类型已有 TODO） | 暂不接；先补端点，再按「键集守卫」迁移 |
+| `permissionLevels.js` | 端点已有（`/api/v2/meta/enums/permission_level`），但有 `manage` 历史值 | 待 D-1 决策（文件内 TODO 已登记），本轮不动 |
+| `taskKind.js` | 后端 `task_kind_profile` 是维度表，无展示端点；`BOARD_TAB_KINDS` 顺序属产品排序 | 不动；顺序表不属元数据 |
+| `TASK_STATUS_LABELS` / 5 处状态表 | 见 §11.5（后端缺枚举 / 会生成 CHECK 约束） | 维持既有结论 |
+| `ENUM_LABELS`（cert_purpose / language） | 见 §15.6（文案漂移 1/6 + language 无枚举） | 维持 §15.6 |
+
+### 16.4 C 类处置（同一事实多种表达）
+
+| 项 | 建议 | 备注 |
+|---|---|---|
+| 日期时间格式 | 登记「4 处实现」；**不合并**，因为合并会改展示（`MetaListTableCell` 走本地化中文、descriptor 走 ISO 截断、transform 走强制 datetime） | 若将来统一，必须以「列声明 `renderer/format`」为准（§14.3 N2 已有 `datetime` 渲染器） |
+| 默认页大小 | 只约定「新增页面从 YAML `pageSize` 读，代码里不写字面量」；存量 5 处不迁移 | §11.3 守卫规则 1 已存在，基线 3；本条把 `composables/**` 也纳入「新增」口径需另议 |
+| 列宽 | `IMPACT_COLUMN_SIZES` 在 `detail.facets` 声明化后应删除（§13.9 只搬了列集与标签，未搬宽度） | 属 §13.9 的遗留，非新批次 |
+| 字段可编辑性 | 明确求交顺序（§13.10.2 已定：权限 → 条件），并把 `detailFieldDefs.js:22-38` 标注为「通用只读规则，不含字段级策略」 | 不改代码；避免被误当成第二份策略源 |
+
+### 16.5 与 §15 的关系
+
+- §15 解决「同一**分派逻辑**写了几份」；§16 解决「同一**事实值**定义了几份」。二者不重叠：`fieldWidgets` / `sectionRegistry` 落地后，§16 的 C 类仍然存在。
+- 优先级：**F13-1（死代码）→ F13-2（控件映射）→ F14-A1（未使用常量）**，三者都是零行为；F14-A2/A3 与 B 类均需确认。
+- 新增守卫建议（与 §15 的守卫同文件累计）：**规则 7**：`NON_HIERARCHY_LABELS` 只允许出现在 `services/meta/hierarchyService.js`（基线 2 → 1）。
+
+### 16.6 不做清单
+
+- 不做「前端不再持有任何中文 label」的目标——审计/任务/权限等上下文缺少后端 label 端点，强行收口等于改文案或加请求。
+- 不做日期格式、页大小、列宽的存量批量统一（都会改现有展示）。
+- 不把 `enumColor` / 运行时 `labelMap` / 聚合页展示词表纳入 SSOT 违背清单（16.0 已判为合规）。
