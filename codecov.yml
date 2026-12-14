@@ -1,0 +1,43 @@
+# Codecov 门禁口径（2026-12-14 v5.59）
+#
+# 设计原则（对齐业界实践，见 docs/testing/test-efficiency-spec.md §11.7h）：
+#   1. project：**棘轮**——与目标分支（base）比较，只降不升，不设绝对阈值；
+#   2. patch：**增量**——PR 新增/改动行必须达到 70%，这是唯一「卡新债」的闸门；
+#   3. 不在 CI 里用 `--cov-fail-under` 卡总量：会催生空断言，且总量由
+#      meta/tests/_tools/COVERAGE_BASELINE.md 的实测基线维护。
+#
+# 权威数据来源：.github/workflows/tests.yml 的 `pytest --cov=meta --cov-report=xml`，
+# 与本地官方链路（COVERAGE_PROCESS_START + coverage_bootstrap）同源，均只算行覆盖。
+
+coverage:
+  precision: 1
+  round: down
+  range: "60...90"
+
+  status:
+    # 存量口径：与 base 比较（auto），允许 0.3 个百分点的抖动
+    project:
+      default:
+        target: auto
+        threshold: 0.3%
+        if_ci_failed: error
+        only_pulls: true
+    # 增量口径：本次 diff 触及的行
+    patch:
+      default:
+        target: 70%
+        threshold: 0%
+        only_pulls: true
+
+comment:
+  layout: "condensed_header, diff, files, footer"
+  behavior: default
+  require_changes: false
+
+# 与 .coveragerc 的 omit 保持一致（测试/模板/前端不在行覆盖口径内）
+ignore:
+  - "meta/tests"
+  - "e2e"
+  - "scripts"
+  - "docs"
+  - "meta/api/API_TEMPLATE.py"

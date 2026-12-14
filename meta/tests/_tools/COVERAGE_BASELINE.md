@@ -25,6 +25,37 @@
 - <60% 且语句数 TOP10：`query_service` 56.3%/1279、`write_scope_interceptor` 48.9%/1212、`permission_dimension_api` 51.3%/1186、`association_engine` 32.2%/1119、`manage_api` 47.8%/962、`migration_runner` 59.6%/742、`export_import_api` 43.6%/660、`org_service` 29.1%/656、`app_builder` 41.8%/603、`fulfillment_reconcile` 55.9%/551。
 - 优先补齐方向：`association_engine`（v2 关联查询接线前提）、`org_service`、`export_import_api` 三处语句多且覆盖低，收益最大。
 
+### 门禁口径（v5.59，`codecov.yml`）
+
+| 状态项 | 口径 | 值 | 目的 |
+|---|---|---|---|
+| `project` | 与 base 分支比较（棘轮） | `auto`，容差 0.3% | 存量只降不升，不设绝对阈值 |
+| `patch` | 本次 PR diff 触及行 | **70%**，容差 0 | 唯一「卡新债」的闸门 |
+
+- **不用** `--cov-fail-under` 卡总量：会催生空断言（Goodhart），总量由本文件的实测基线维护。
+- 业界量级参考（Google《Code Coverage Best Practices》）：
+  60% 可接受 / 75% 值得称赞 / 90% 典范；本仓 73.6% 属「可接受偏上」，
+  因此策略是**守住存量 + 只卡增量**，而非冲总量。
+
+### 域级差异化目标（v5.59）
+
+| 域 | 当前 | 目标口径 | 说明 |
+|---|:---:|---|---|
+| `meta/services` | 79.2% | 行覆盖 ≥ 80% | 补测主战场（业务规则都在这里） |
+| `meta/core` | 75.4% | 行覆盖 ≥ 80% + 变异测试抽检 | 引擎层错一行影响全局 |
+| `meta/api` | 59.1% | **契约计数**（每端点 ≥1 条 2xx + ≥1 条 4xx） | 薄转发层，行覆盖 ROI 低 |
+
+### 分支覆盖口径（`branch=True`，独立记账）
+
+- 配置：[`.coveragerc.branch`](file:///d:/filework/excel-to-diagram/.coveragerc.branch)（与 `.coveragerc` 同 source/omit，仅多 `branch = True`，
+  数据文件独立为 `test_temp/.coverage-branch`）。
+- 为什么不合并进主口径：partial branch 会把百分比**拉低**，与 73.6% 不可直接比较，
+  故分支数只做「独立基线 + 趋势」，不参与 `codecov.yml` 的 patch/project 状态。
+- 链路验证（2026-12-14，样本 = `meta/tests/service/audit` 465 项）：
+  `coverage combine` 合并 2 个片段，TOTAL 213,506 语句 / 77,840 分支 / **BrPart=1,968** / 16.6%
+  —— BrPart 非 0 证明分支探查生效；**样本非权威**，全量分支基线待下一次全量跑批补齐。
+
+
 ## 历史基线（2026-05-29，已被上文取代）
 
 | 模块 | 覆盖率 | 目标 | 差距 |
@@ -65,51 +96,40 @@ assert data['data']['name'] == expected_name
 - 特殊字符、SQL 注入、 XSS
 - 并发冲突、事务回滚
 
-### 3. 使用覆盖率工具
+### 3. 覆盖率采集（唯一合法链路）
 
-运行覆盖率测试:
-```bash
-# 单元测试覆盖率
-pytest --cov=meta.core --cov-report=term-missing tests/unit/
+**不要**用 `pytest --cov=...` / `PYTEST_ADDOPTS='--cov=...'`：会破坏 `!variant` 等自定义
+YAML 构造器注册，导致 variants 用例假失败并污染覆盖率画像（v5.57 §11.7h）。
 
-# 集成测试覆盖率
-pytest --cov=meta --cov-report=html tests/integration/
+```powershell
+# 行覆盖（权威口径）
+$env:COVERAGE_PROCESS_START = "d:\filework\excel-to-diagram\.coveragerc"
+$env:PYTHONPATH = "d:\filework\excel-to-diagram\scripts\coverage_bootstrap"
+python d:\filework\test.py --all --chunks 8 --no-perf-gate
+python -m coverage combine
+python -m coverage report
 
-# 生成 HTML 报告
-pytest --cov=meta --cov-report=html tests/
+# 分支覆盖（独立口径，把 .coveragerc 换成 .coveragerc.branch）
+python -m coverage combine --rcfile=.coveragerc.branch
+python -m coverage report --rcfile=.coveragerc.branch
 ```
+
+单文件/单目录复采同一链路，`--file` 替换 `--all --chunks 8` 即可。
 
 ---
 
-## 测试分层执行命令
+## 覆盖率目标（v5.59 口径）
 
-```bash
-# 只运行单元测试
-pytest -m unit tests/
+> 原「Phase 1 50% → Phase 3 75%」的分期表已废弃：那是 2026-05 的行覆盖爬坡计划，
+> 与当前 73.6% 的实测和「存量棘轮 + 增量 70%」的门禁口径冲突。
 
-# 只运行集成测试
-pytest -m integration tests/
-
-# 只运行 E2E 测试
-pytest -m e2e tests/
-
-# 跳过慢速测试
-pytest -m "not slow" tests/
-
-# 生成覆盖率报告
-pytest --cov=meta tests/ --cov-report=html
-```
-
----
-
-## 覆盖率目标
-
-| 阶段 | 覆盖率目标 | 时间 |
-|------|:----------:|:----:|
-| Phase 1 | 50% | 当前 |
-| Phase 2 | 65% | 1 周 |
-| Phase 3 | 75% | 2 周 |
-| 最终 | 80%+ | 持续 |
+| 维度 | 目标 | 执行方式 |
+|---|---|---|
+| 存量（project） | **不下降** | Codecov `target: auto`，容差 0.3%；本文件人工维护实测基线 |
+| 增量（patch） | PR diff 触及行 **≥ 70%** | Codecov `patch` 状态，仅 PR 生效 |
+| services / core | 80% | 按 `COVERAGE_BASELINE` 的 <60% TOP 清单排优先级 |
+| api | 契约计数（2xx + 4xx 各 ≥1） | 不追行覆盖，由 `test_*_api_contract` 承载 |
+| 分支 | 独立趋势，不设绝对阈值 | `.coveragerc.branch` 独立跑批（当前仅样本，待全量基线） |
 
 ---
 

@@ -1,0 +1,48 @@
+# -*- coding: utf-8 -*-
+# [v5.59] 分支覆盖口径（branch=True）——与 .coveragerc 的**行覆盖**分开记账。
+#
+# 为什么要单独一份：
+#   coverage.py 的 branch 口径会把「if 只走一边」计为 partial branch，
+#   从而把百分比**拉低**；与 .coveragerc 采出的 73.6% 行覆盖不可直接比较，
+#   因此数据文件、基线、门禁全部独立（分数线仍是发版/棘轮口径）。
+#
+# 用法（全量，与 .coveragerc 同一条官方链路，只换配置）：
+#   $env:COVERAGE_PROCESS_START = "d:\filework\excel-to-diagram\.coveragerc.branch"
+#   $env:PYTHONPATH = "d:\filework\excel-to-diagram\scripts\coverage_bootstrap"
+#   python d:\filework\test.py --all --chunks 8 --no-perf-gate
+#   python -m coverage combine --rcfile=.coveragerc.branch
+#   python -m coverage json --rcfile=.coveragerc.branch -o test_temp/coverage-branch.json
+#
+# 注意：不要用 `PYTEST_ADDOPTS='--cov ... --cov-branch'`（会破坏 !variant 等
+# 自定义 YAML 构造器注册，见 docs/testing/test-efficiency-spec.md §11.7h）。
+
+[run]
+parallel = True
+relative_files = True
+branch = True
+data_file = test_temp/.coverage-branch
+source =
+    meta
+omit =
+    meta/tests/*
+    meta/api/API_TEMPLATE.py
+    */__pycache__/*
+    */.venv/*
+    */site-packages/*
+
+[report]
+skip_empty = True
+omit =
+    meta/tests/*
+    meta/api/API_TEMPLATE.py
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError
+    if TYPE_CHECKING:
+    \.\.\.
+precision = 1
+show_missing = True
+
+[json]
+pretty_print = True
