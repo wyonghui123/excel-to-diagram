@@ -32,7 +32,8 @@ pytestmark = pytest.mark.unit
 
 # ──────────────── 元数据替身 ────────────────
 
-def _field(field_id, field_type='string', required=False, mandatory=False):
+def _field(field_id, field_type='string', required=False, mandatory=False,
+           computed=False, computation=None):
     """最小 MetaField：只提供引擎/校验器读取的属性。"""
     return types.SimpleNamespace(
         id=field_id,
@@ -40,6 +41,8 @@ def _field(field_id, field_type='string', required=False, mandatory=False):
         db_column=field_id,
         field_type=field_type,
         required=required,
+        computed=computed,
+        computation=computation or {},
         storage=None,
         semantics=types.SimpleNamespace(
             mandatory=mandatory, business_key=False, display_name=False),
@@ -95,6 +98,24 @@ ORDERS = {
     'target_entity': 'biz_order',
 }
 
+#: 声明了关联但缺 through/source_key/target_key：查询应返回空而不是报错
+BROKEN_ROLES = {
+    'name': 'roles_broken', 'type': 'many_to_many', 'target_entity': 'sys_role',
+}
+
+#: 中间表不存在：写入必须报错而不是静默成功
+GHOST_ROLES = dict(
+    ROLES, name='ghost_roles', through='ghost_through')
+
+
+def _assoc(**kwargs):
+    """association 元数据替身（对象形态，computed count 的查找需要属性访问）。"""
+    defaults = dict(through=None, source_key=None, target_key=None,
+                    target_entity=None, foreign_key_field=None,
+                    target_table=None, metadata_fields=None)
+    defaults.update(kwargs)
+    return types.SimpleNamespace(**defaults)
+
 
 @pytest.fixture
 def metas(monkeypatch):
@@ -105,17 +126,25 @@ def metas(monkeypatch):
             [_field('code'), _field('name'), _field('role_id', 'integer')],
             {'roles': dict(ROLES), 'roles_with_meta': dict(ROLES_WITH_META),
              'single_role': dict(SINGLE_ROLE), 'lines': dict(LINES),
-             'owner': dict(OWNER), 'primary_owner': dict(REASSIGNABLE_OWNER)}),
+             'owner': dict(OWNER), 'primary_owner': dict(REASSIGNABLE_OWNER),
+             'roles_broken': dict(BROKEN_ROLES), 'ghost_roles': dict(GHOST_ROLES)}),
         # 同一张物理表，但 role_id 声明为必填：用于 unassign 的前置校验
         'biz_order_strict': _meta(
             'biz_order_strict', '订单', 'biz_orders',
             [_field('code'), _field('name'),
              _field('role_id', 'integer', required=True)],
             {'owner': dict(OWNER)}),
+        # 对象形态的 associations：computed count（menus_count）需要属性访问
         'sys_role': _meta(
             'sys_role', '角色', 'sys_roles',
-            [_field('code'), _field('name')],
-            {'orders': dict(ORDERS)}),
+            [_field('code'), _field('name'), _field('created_at', 'date'),
+             _field('menus_count', 'integer', computed=True)],
+            [_assoc(name='orders', type='reverse_many_to_many',
+                    through='order_roles', source_key='role_id',
+                    target_key='order_id', target_entity='biz_order'),
+             _assoc(name='menus', type='many_to_many', through='role_menus',
+                    source_key='role_id', target_key='menu_id',
+                    target_entity='sys_menu')]),
         'order_line': _meta(
             'order_line', '订单行', 'order_lines',
             [_field('line_no', 'integer'), _field('amount', 'float'),
@@ -434,3 +463,215 @@ def test_cardinality_one_blocks_assignment_when_not_allowed(metas, db, engine):
     assert result.success is False
     assert result.message
     assert doubles.role_ids(db, 1) == [10, 11]
+
+
+# ──────────────── S7 过滤 / 排序编译（含 computed count） ────────────────
+
+def test_query_m2m_filters_with_in_list(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'code__in': 'admin,auditor'})
+
+    assert result.data['total'] == 2
+    assert {r['id'] for r in result.data['items']} == {10, 11}
+
+
+def test_query_m2m_filters_with_like_and_gte(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'name__like': '%管理%', 'id__gte': 10})
+
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [10]
+
+
+def test_query_m2m_filters_with_lte(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'id__lte': 10})
+
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [10]
+
+
+def test_query_m2m_filters_with_date_range(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'created_at_start': '2026-03-01',
+                                       'created_at_end': '2026-12-31'})
+
+    # 角色 10 建于 2026-01-05（被排除），角色 11 建于 2026-03-10
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [11]
+
+
+def test_query_m2m_filters_by_computed_count(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'menus_count__gte': 2})
+
+    # role_menus：角色 10 有 2 个菜单、11 有 0 个
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [10]
+
+
+def test_query_m2m_orders_by_computed_count(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, ordering='menus_count')
+
+    assert [r['id'] for r in result.data['items']] == [11, 10]
+    assert [r['menus_count'] for r in result.data['items']] == [0, 2]
+
+
+def test_query_m2m_skips_reserved_filter_keys(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, filters={'page': 1, 'keyword': 'x',
+                                       'code': 'admin'})
+
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [10]
+
+
+def test_query_m2m_ordering_falls_back_for_virtual_audit_field(metas, db, engine):
+    # "-updated_at:1"：先剥 Element Plus 的 ":1" 列索引，再因无物理列回退 id DESC
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, ordering='-updated_at:1')
+
+    assert [r['id'] for r in result.data['items']] == [11, 10]
+
+
+def test_query_m2m_drops_unsafe_ordering(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='roles',
+                    src_id=1, ordering='name; DROP TABLE sys_roles')
+
+    assert [r['id'] for r in result.data['items']] == [11, 10]
+    # 表还在：同一数据源再查一次仍然能算出 count
+    assert engine.count(_ctx(metas, 'biz_order',
+                             {'association_name': 'roles', 'src_id': 1}, db)
+                        ).data == {'count': 2}
+
+
+def test_query_m2m_empty_when_metadata_incomplete(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order',
+                    association_name='roles_broken', src_id=1)
+
+    assert result.success is True
+    assert result.data == []
+
+
+def test_m2m_associate_reports_sql_failure(metas, db, engine):
+    result = _write(metas, engine, 'associate', 'biz_order', db,
+                    association_name='ghost_roles', src_id=1,
+                    tgt_type='sys_role', tgt_id=10)
+
+    assert result.success is False
+    assert 'ghost_through' in result.message
+
+
+# ──────────────── S8 reference 的内存过滤 / 搜索 / 排序 ────────────────
+
+def test_reference_query_post_filters_and_search(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='owner',
+                    src_id=1, search='管理',
+                    filters={'code__in': 'admin,viewer',
+                             'name__like': '%管理%'})
+
+    assert result.data['total'] == 1
+    assert result.data['items'][0]['id'] == 10
+
+
+def test_reference_query_post_filter_excludes(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='owner',
+                    src_id=1, filters={'code': 'viewer'})
+
+    assert result.data['items'] == []
+    assert result.data['total'] == 0
+
+
+def test_reference_query_post_filter_date_range_and_ordering(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='owner',
+                    src_id=1, ordering='-name',
+                    filters={'created_at_start': '2026-01-01',
+                             'created_at_end': '2026-12-31'})
+    assert result.data['total'] == 1
+    assert result.data['items'][0]['id'] == 10
+
+    # 单边 _start：角色 10 建于 2026-01-05
+    later = _query(metas, db, engine, 'biz_order', association_name='owner',
+                   src_id=1, filters={'created_at_start': '2026-06-01'})
+    assert later.data['total'] == 0
+
+
+def test_reference_query_ignores_empty_filter_value(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order', association_name='owner',
+                    src_id=1, filters={'code': ''})
+
+    assert result.data['total'] == 1
+
+
+def test_reference_query_empty_when_source_missing(metas, db, engine):
+    result = _query(metas, db, engine, 'biz_order',
+                    association_name='owner', src_id=99)
+
+    assert result.data['items'] == []
+    assert result.data['total'] == 0
+
+
+# ──────────────── S9 批量查询（一屏多行） ────────────────
+
+def _batch(metas, db, engine, object_type, **params):
+    return engine.batch_query_associations(
+        _ctx(metas, object_type, params, db))
+
+
+def test_batch_query_m2m_returns_items_and_counts(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='roles', source_ids=[1, 2])
+
+    assert result.success is True
+    assert result.data['counts'] == {1: 2, 2: 1}
+    assert result.data['total'] == 3
+    assert [r['id'] for r in result.data['items']] == [10, 11, 12]
+
+
+def test_batch_query_m2m_applies_search(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='roles', source_ids=[1], search='审核')
+
+    assert result.data['counts'] == {1: 2}
+    assert result.data['total'] == 1
+    assert [r['id'] for r in result.data['items']] == [11]
+
+
+def test_batch_query_m2m_empty_when_no_target_rows(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='roles', source_ids=[99])
+
+    assert result.data == {'items': [], 'total': 0, 'counts': {}}
+
+
+def test_batch_query_m2m_incomplete_metadata_returns_empty(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='roles_broken', source_ids=[1])
+
+    assert result.data == {'items': [], 'total': 0, 'counts': {}}
+
+
+def test_batch_query_composition_counts_children(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='lines', source_ids=[1, 2])
+
+    assert result.data['counts'] == {1: 2, 2: 1}
+    assert result.data['total'] == 3
+    assert result.data['page'] == 1
+
+
+def test_batch_query_reverse_m2m_from_targets(metas, db, engine):
+    result = _batch(metas, db, engine, 'sys_role',
+                    association_name='orders', source_ids=[10, 12])
+
+    assert result.data['counts'] == {10: 1, 12: 1}
+    assert result.data['total'] == 2
+    assert [r['id'] for r in result.data['items']] == [1, 2]
+
+
+def test_batch_query_without_source_ids_returns_empty(metas, db, engine):
+    result = _batch(metas, db, engine, 'biz_order',
+                    association_name='roles', source_ids=[])
+
+    assert result.data == {'items': [], 'total': 0, 'counts': {}}

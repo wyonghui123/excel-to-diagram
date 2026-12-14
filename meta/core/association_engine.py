@@ -596,10 +596,16 @@ def _apply_assoc_list_post_filter(records: List[Dict[str, Any]], target_meta, pa
                             return str(actual) == str(val)
                         if op == 'like':
                             return str(val).replace('%', '') in str(actual)
-                        if op == 'gte':
-                            return float(actual) >= float(val)
-                        if op == 'lte':
-                            return float(actual) <= float(val)
+                        if op in ('gte', 'lte'):
+                            # [FIX 2026-12-14] 原实现只做 float() 比较：日期/编码等非数值
+                            # 字段会抛 ValueError → 条件恒不成立 → reference 关联按
+                            # 「创建时间区间」过滤永远返回空。非数值降级为字符串比较
+                            #（ISO 日期字典序 == 时间序）。
+                            try:
+                                left, right = float(actual), float(val)
+                            except (TypeError, ValueError):
+                                left, right = str(actual), str(val)
+                            return left >= right if op == 'gte' else left <= right
                     except (TypeError, ValueError):
                         return False
                     return False
@@ -1159,11 +1165,16 @@ class AssociationEngine:
         try:
             placeholders = ','.join(['?'] * len(source_ids))
 
-            count_sql = f"SELECT {target_key}, COUNT(*) as cnt FROM {through} WHERE {target_key} IN ({placeholders}) GROUP BY {target_key}"
+            # [FIX 2026-12-14] reverse_many_to_many 的 source_key 指向**本对象**（如
+            # permission_set_id）、target_key 指向要查出的目标（org_id）。原实现用
+            # target_key 去过滤 source_ids（把权限集 id 当组织 id 用），导致批量查询
+            # （一屏多行角标）恒为空——单条 `_query_reverse_m2m` 用的是 source_key，
+            # 两条路径语义因此不一致。这里对齐单条口径。
+            count_sql = f"SELECT {source_key}, COUNT(*) as cnt FROM {through} WHERE {source_key} IN ({placeholders}) GROUP BY {source_key}"
             cursor = context.data_source.execute(count_sql, source_ids)
             counts = {row[0]: row[1] for row in cursor.fetchall()}
 
-            reverse_ids_sql = f"SELECT DISTINCT j.{source_key} FROM {through} j WHERE j.{target_key} IN ({placeholders})"
+            reverse_ids_sql = f"SELECT DISTINCT j.{target_key} FROM {through} j WHERE j.{source_key} IN ({placeholders})"
             cursor = context.data_source.execute(reverse_ids_sql, source_ids)
             reverse_ids = [row[0] for row in cursor.fetchall()]
 
