@@ -529,7 +529,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { useMessage } from '@/composables/useMessage'
 import { useAuthStore } from '@/stores/authStore'
 import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
@@ -797,15 +797,11 @@ async function releaseHold(row) {
   const holdId = row?.id
   if (holdId === undefined || holdId === null) return
 
-  try {
-    await ElMessageBox.confirm(
-      msgText('release_confirm', { rule_key: row.rule_key || '' }),
-      messages.value.release_hold,
-      { type: 'warning' }
-    )
-  } catch {
-    return
-  }
+  const confirmed = await confirmAction({
+    message: msgText('release_confirm', { rule_key: row.rule_key || '' }),
+    title: messages.value.release_hold
+  })
+  if (!confirmed) return
 
   releasingId.value = holdId
   try {

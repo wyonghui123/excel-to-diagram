@@ -202,7 +202,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { useMessage } from '@/composables/useMessage'
 import { t } from '@/i18n'
 import { objectTypeService } from '@/services/meta/objectTypeService'
@@ -403,15 +403,11 @@ async function handleTest(row) {
 }
 
 async function handleDelete(row) {
-  try {
-    await ElMessageBox.confirm(
-      t('notification.settings.confirmDelete', '确认删除该订阅？'),
-      t('common.tip', '提示'),
-      { type: 'warning' },
-    )
-  } catch {
-    return
-  }
+  const confirmed = await confirmAction({
+    message: t('notification.settings.confirmDelete', '确认删除该订阅？'),
+    title: t('common.tip', '提示')
+  })
+  if (!confirmed) return
 
   const result = await deleteSubscription(row.id)
   if (result.success) {

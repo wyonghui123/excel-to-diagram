@@ -435,6 +435,7 @@
 import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { PageShell, AppCard, AppButton } from '@/components/common'
 import { useAuthStore } from '@/stores/authStore'
 import { can } from '@/services/domain/P02/permissionService'
@@ -817,15 +818,10 @@ async function submitLineForm() {
 }
 
 async function handleDeleteLine(row) {
-  try {
-    await ElMessageBox.confirm(`确认删除第 ${row.line_no} 行明细吗？`, '删除明细', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch (e) {
-    return
-  }
+  if (!(await confirmAction({
+    message: `确认删除第 ${row.line_no} 行明细吗？`,
+    title: '删除明细'
+  }))) return
   runAction(
     'delete-line',
     () => deleteLine(changeId.value, row.id),
@@ -934,32 +930,18 @@ async function runAction(action, fn, successText) {
 }
 
 async function handleSubmit() {
-  try {
-    await ElMessageBox.confirm(
-      '提交后仍可修改明细，修改会自动退回草稿；确定提交评审吗？',
-      '提交评审',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
-  } catch (e) {
-    return
-  }
+  if (!(await confirmAction({
+    message: '提交后仍可修改明细，修改会自动退回草稿；确定提交评审吗？',
+    title: '提交评审'
+  }))) return
   runAction('submit', () => submitChange(changeId.value), '已提交评审')
 }
 
 async function handleApprove() {
-  try {
-    await ElMessageBox.confirm('确认批准该工程变更单吗？', '批准', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch (e) {
-    return
-  }
+  if (!(await confirmAction({
+    message: '确认批准该工程变更单吗？',
+    title: '批准'
+  }))) return
   runAction('approve', () => approveChange(changeId.value), '已批准')
 }
 
@@ -979,28 +961,20 @@ async function handleReject() {
 }
 
 async function handleCancel() {
-  try {
-    await ElMessageBox.confirm('确认取消该工程变更单吗？', '取消', {
-      confirmButtonText: '确定',
-      cancelButtonText: '返回',
-      type: 'warning'
-    })
-  } catch (e) {
-    return
-  }
+  if (!(await confirmAction({
+    message: '确认取消该工程变更单吗？',
+    title: '取消',
+    cancelText: '返回'
+  }))) return
   runAction('cancel', () => cancelChange(changeId.value), '已取消')
 }
 
 async function handleApply() {
-  try {
-    await ElMessageBox.confirm(
-      '应用后将按生效日切换生产 BOM 结构行，且不可自动回滚，确定继续吗？',
-      '应用到生产 BOM',
-      { confirmButtonText: '确定应用', cancelButtonText: '取消', type: 'warning' }
-    )
-  } catch (e) {
-    return
-  }
+  if (!(await confirmAction({
+    message: '应用后将按生效日切换生产 BOM 结构行，且不可自动回滚，确定继续吗？',
+    title: '应用到生产 BOM',
+    confirmText: '确定应用'
+  }))) return
   runAction('apply', () => applyChange(changeId.value), '已应用到生产 BOM')
 }
 

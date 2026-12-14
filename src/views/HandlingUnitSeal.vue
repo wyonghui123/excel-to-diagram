@@ -132,7 +132,8 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import {
   batchSealHandlingUnits,
   scanHandlingUnit,
@@ -254,14 +255,12 @@ async function sealCurrent() {
 
 async function unsealCurrent() {
   if (!current.value) return
-  try {
-    await ElMessageBox.confirm(
-      `确认解封 ${current.value.hu.hu_no}？`, '解封确认',
-      { type: 'warning', confirmButtonText: '解封', cancelButtonText: '取消' }
-    )
-  } catch {
-    return
-  }
+  const confirmed = await confirmAction({
+    message: `确认解封 ${current.value.hu.hu_no}？`,
+    title: '解封确认',
+    confirmText: '解封'
+  })
+  if (!confirmed) return
   unsealing.value = true
   try {
     const res = await unsealHandlingUnit(current.value.hu.id)

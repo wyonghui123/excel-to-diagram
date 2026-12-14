@@ -133,7 +133,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Loading } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '@/utils/confirmAction'
 import { useMessage } from '@/composables/useMessage'
 import { useSignatureMeta } from '@/composables/useSignatureMeta'
 import { getSignContext, submitSignAction } from '@/services/domain/D06/signatureService'
@@ -290,21 +290,19 @@ async function load() {
   }
 }
 
-function trigger(action) {
+async function trigger(action) {
   if (action.id === 'decline') {
     declineReason.value = ''
     declineVisible.value = true
     return
   }
   if (action.confirm) {
-    ElMessageBox.confirm('签署结果不可撤销，是否确认？', action.label, {
-      type: 'warning',
-      confirmButtonText: action.label,
-      cancelButtonText: '取消'
+    const confirmed = await confirmAction({
+      message: '签署结果不可撤销，是否确认？',
+      title: action.label,
+      confirmText: action.label
     })
-      .then(() => submit(action))
-      .catch(() => {})
-    return
+    if (!confirmed) return
   }
   submit(action)
 }
