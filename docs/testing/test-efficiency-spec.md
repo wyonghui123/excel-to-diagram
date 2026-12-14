@@ -1213,7 +1213,7 @@ T1–T3 触及模块的实测值（验证治理有效，而非仅"有入口"）�
 
 **口径**
 
-1. **权威数据**：CI `pytest -q --cov=meta --cov-report=xml` + codecov 上传 `coverage.xml`（`.github/workflows/tests.yml`），以它作为行覆盖率唯一基线。
+1. **权威数据**：CI `pytest -q --cov=meta --cov-report=xml` + codecov 上传 `coverage.xml`（`.github/workflows/tests.yml`），并另存 Actions artifact `coverage`（`coverage.xml` + `coverage report` 文本摘要）作为 codecov 未配置 token / 私有仓库不可见时的兜底；以它作为行覆盖率唯一基线。
 2. **本地重采**：按 §11.7 T6 的官方链路——`COVERAGE_PROCESS_START=<repo>\.coveragerc`、`PYTHONPATH=<repo>\scripts\coverage_bootstrap`，再 `python test.py --all --chunks 8 --no-perf-gate`，最后 `coverage combine && coverage report`。该链路在单文件上已验证无假失败。
 3. **禁用姿势**：`PYTEST_ADDOPTS='--cov=...'`（pytest-cov 注入）。它会破坏 `!variant` 等自定义 YAML 构造器的注册时序，导致 variants 相关用例假失败，且失败会污染覆盖率画像（tracer 三种模式均复现）。
 

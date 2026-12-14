@@ -121,3 +121,21 @@ jobs:
       with:
         file: ./coverage.xml
         fail_ci_if_error: false
+
+    # [v5.57] codecov 兜底：未配置 token 或私有仓库看不到报告时，
+    # 仍可从 Actions artifact 取回 coverage.xml 与文本摘要。
+    - name: Coverage summary
+      if: always()
+      continue-on-error: true
+      run: python -m coverage report --skip-covered > coverage-report.txt
+
+    - name: Upload coverage artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage
+        path: |
+          coverage.xml
+          coverage-report.txt
+        if-no-files-found: warn
+        retention-days: 14
