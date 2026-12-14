@@ -107,7 +107,10 @@ def eval_skip_if(expression: str, alias_data: Dict[str, Any]) -> bool:
             elif node is None:
                 return "None"
             else:
-                return str(node).lower() if isinstance(node, bool) else str(node)
+                # [FIX 2026-12-14] bool 必须用 repr(True/False)：此前用 str(node).lower()
+                # 生成 JS 风格 true/false，eval 直接抛 NameError → skip_if 静默失效
+                # （走 except 分支返回 False，条件跳过等于没写）。
+                return repr(node) if isinstance(node, bool) else str(node)
 
         resolved = pattern.sub(replacer, expression)
         result = eval(resolved, {"__builtins__": {}}, {})
