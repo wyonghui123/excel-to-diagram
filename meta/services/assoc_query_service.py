@@ -77,7 +77,12 @@ class AssocQueryService:
             and target_key
         ):
             from meta.core.unified_query_protocol import is_safe_field
-            if is_safe_field(target_key) and is_safe_field(through):
+            # [审计 2026-12-14] source_key 同样拼进 SQL，必须一并校验，否则可注入
+            if (
+                is_safe_field(through)
+                and is_safe_field(source_key)
+                and is_safe_field(target_key)
+            ):
                 assoc_subquery = (
                     f"SELECT 1 FROM {through} "
                     f"WHERE {source_key} = ? AND {target_key} = bo.id"
@@ -136,6 +141,10 @@ class AssocQueryService:
         """查询引用关联记录（one_to_one / many_to_one）。
 
         M3 阶段：复用 list_associated。
+
+        [已知缺口 2026-12-14] 引用路径无 through 表 → 不注入任何过滤，当前等价于
+        未过滤的 target 列表。本服务目前无生产消费方，接线前须改为以
+        through=object_type、source_key='id'、target_key=source_key 的相关子查询。
         """
         return self.list_associated(
             object_type=object_type,

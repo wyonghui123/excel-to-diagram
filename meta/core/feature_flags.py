@@ -50,6 +50,8 @@ DEFAULT_FLAGS = {
     # [M4.5 2026-06-05] v2 路径（ListService / AssocQueryService）流量切换
     # 默认 false：所有路径仍走 v1（_do_list / _query_*）
     # 灰度打开：USE_V2_QUERY_LIST=true 切到 ListService
+    # [审计 2026-12-14] 当前未接线：全仓无 is_enabled('USE_V2_QUERY_*') 消费方，
+    # 打开也不生效；接线前请先在调用侧加分支并补 smoke。
     'USE_V2_QUERY_LIST': False,
     'USE_V2_QUERY_ASSOC': False,
     # [R2b 2026-11-21] 旧 `state_field_policies` 弃用告警（默认关闭，避免逐对象刷屏）。
