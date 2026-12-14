@@ -4,6 +4,10 @@
 背景: docs/specs 下有 400+ 篇 spec 且无索引, Agent 做需求分析只能全库 grep,
       容易漏读。本脚本按目录聚合生成单页索引 (标题 / 状态 / 更新时间)。
 
+口径: **只索引 git 跟踪的 spec**（`git ls-files`）。未跟踪的本地草稿 / 他人
+      在途文件不参与，避免 pre-commit 钩子因工作区脏文件反复重写索引而阻断提交。
+      git 不可用（非仓库 / 无 git 命令）时退化为扫描磁盘全部 *.md。
+
 用法:
   python scripts/gen_specs_index.py          # 生成或更新索引
   python scripts/gen_specs_index.py --check  # 只校验索引与磁盘是否一致 (CI 用)
@@ -15,6 +19,7 @@
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -59,11 +64,36 @@ def read_meta(path: Path):
     return title, status, datetime.fromtimestamp(date).strftime("%Y-%m-%d"), lines
 
 
+def _git_tracked_specs():
+    """git 跟踪的 docs/specs/**.md（绝对路径集合）；git 不可用返回 None。"""
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--", str(SPECS_DIR.relative_to(PROJECT_ROOT))],
+            cwd=str(PROJECT_ROOT), capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    paths = set()
+    for line in result.stdout.splitlines():
+        line = line.strip()
+        if not line.endswith(".md"):
+            continue
+        path = PROJECT_ROOT / line
+        if path.name == "INDEX.md":
+            continue
+        paths.add(path)
+    return paths
+
+
 def collect_entries():
     """按分组收集条目: {分组名: [(日期, 标题, 状态, 相对路径, 行数)]}"""
+    tracked = _git_tracked_specs()
+    candidates = sorted(tracked) if tracked is not None \
+        else sorted(SPECS_DIR.rglob("*.md"))
     groups = {}
-    for path in sorted(SPECS_DIR.rglob("*.md")):
-        if path.name == "INDEX.md":
+    for path in candidates:
+        if path.name == "INDEX.md" or not path.is_file():
             continue
         rel = path.relative_to(SPECS_DIR)
         group = rel.parts[0] if len(rel.parts) > 1 else "（根目录）"

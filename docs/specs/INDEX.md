@@ -1,14 +1,13 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 557 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 553 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (431)
+## （根目录） (427)
 
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1025 行 · 2026-12-14
-- [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 248 行 · 2026-12-14
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1421 行 · 2026-12-14
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1092 行 · 2026-12-14
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1658 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [零售 POS 头部产品研究（第二轮）：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决](research-retail-head-products-r2-2026-12-14.md) · 162 行 · 2026-12-14
@@ -23,11 +22,9 @@
 - [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-13
 - [招聘（ATS）头部产品竞品研究：Fusion / Workday 之外](research-recruiting-head-vendors-2026-12-13.md) · 367 行 · 2026-12-13
 - [招聘 ATS（B2）缺口维度竞品研究：9 个未覆盖能力](research-recruiting-gaps-2026-12-13.md) · 160 行 · 2026-12-13
-- [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-13
 - [商品主数据头部产品研究（四）：变体 · 条码 · 包装换算 · 称重 · 可售范围](research-item-master-data-2026-12-13.md) · 196 行 · 2026-12-13
 - [Fusion / Workday 招聘（Recruiting）对标研究](research-fusion-workday-recruiting-2026-12-13.md) · 361 行 · 2026-12-13
 - [Oracle Fusion 与 Salesforce 的「零售」能力研究（订单寻源 · 门店履约 · 零售执行）](research-fusion-salesforce-retail-2026-12-13.md) · 245 行 · 2026-12-13
-- [国内头部产品二次研究（P2 认领回收 + ATP 口径）](research-cn-oms-2026-12-13.md) · 186 行 · 2026-12-13
 - [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 410 行 · 2026-12-12
 - [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 622 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
@@ -57,7 +54,6 @@
 - [全球与亚洲头部考勤产品研究：能力对标与遗漏补充](research-global-attendance-products-2026-12-10.md) · 153 行 · 2026-12-10
 - [Oracle Fusion 考勤深研：Absence / Time & Labor / Scheduling](research-fusion-attendance-2026-12-10.md) · 363 行 · 2026-12-10
 - [中国头部考勤/假勤产品方案研究](research-cn-attendance-products-2026-12-10.md) · 354 行 · 2026-12-10
-- [HCM 考勤 ↔ 履约执行：跨域契约决策](decision-hcm-fulfillment-boundary-2026-12-10.md) · 160 行 · 2026-12-10
 - [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-09
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1040 行 · 2026-12-09
 - [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-09
