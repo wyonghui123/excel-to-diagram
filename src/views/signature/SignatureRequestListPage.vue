@@ -226,7 +226,7 @@ async function fetcher({ page, pageSize }) {
   }
 }
 
-const listOptions = { fetcher, pageSize: 20, pageSizes: [20, 50, 100] }
+const listOptions = { fetcher, pageSizes: [20, 50, 100] }
 
 function applyFilters() {
   const list = listRef.value

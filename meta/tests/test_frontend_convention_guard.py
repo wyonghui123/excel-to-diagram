@@ -58,7 +58,13 @@ _NON_HIERARCHY_LABELS_DEF = re.compile(
 _NON_HIERARCHY_LABELS_ALLOW = frozenset({'src/services/meta/hierarchyService.js'})
 
 #: 平台客户端与测试工厂：'/api/' 前缀是它们的职责，不计入规则 2。
-_RAW_API_ALLOW = frozenset({'src/utils/api.js', 'src/utils/httpClient.js'})
+#: useDynamicFilterOptions 按后端声明的 options_source.url 前缀路由到
+#: httpClient 命名空间（只比较前缀、不发请求），同属该职责。
+_RAW_API_ALLOW = frozenset({
+    'src/utils/api.js',
+    'src/utils/httpClient.js',
+    'src/components/business/MetaListPage/useDynamicFilterOptions.js',
+})
 _TEST_DIR_PREFIX = 'src/test/'
 
 #: 规则 4：前端任务状态展示副本（唯一真源文件）。

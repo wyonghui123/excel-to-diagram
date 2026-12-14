@@ -54,7 +54,7 @@
         :enable-detail="false"
         :enable-auto-crud="false"
         :row-actions-override="[]"
-        :options="{ fetcher, pageSize: 20 }"
+        :options="{ fetcher }"
         empty-text="暂无工程变更单"
         @row-click="handleRowClick"
       >

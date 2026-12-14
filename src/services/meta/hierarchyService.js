@@ -287,19 +287,20 @@ export function buildHierarchyFilterParams({ levels, scopeIds, objectType }) {
 export function buildRelationshipFilterParams(relationExtra) {
   const filters = {}
 
-  // 优先使用 relationIds（精确 ID 过滤）
-  if (relationExtra.relationIds?.length > 0) {
+  // 优先使用 relationIds（精确 ID 过滤）：有 ID 时不再生成 relation_code__in，
+  // 但分类过滤仍需生效（见 hierarchyService.spec「relationIds 和 relationCodes 同时存在」）。
+  const hasRelationIds = relationExtra.relationIds?.length > 0
+  if (hasRelationIds) {
     filters.id__in = relationExtra.relationIds.join(',')
-    return filters
   }
 
-  if (relationExtra.relationCodes.length > 0) {
+  if (!hasRelationIds && relationExtra.relationCodes.length > 0) {
     filters.relation_code__in = relationExtra.relationCodes.join(',')
   }
   if (relationExtra.categoryTypes.length > 0) {
     filters.category_types__in = relationExtra.categoryTypes.join(',')
   }
-  if (relationExtra.filterRelationCodes.length > 0) {
+  if (!hasRelationIds && relationExtra.filterRelationCodes.length > 0) {
     const existing = filters.relation_code__in ? filters.relation_code__in.split(',') : []
     const combined = existing.length > 0
       ? existing.filter(r => relationExtra.filterRelationCodes.includes(r))
