@@ -479,7 +479,8 @@ def build_export_file(ds, token_row: Dict[str, Any], token: str, *,
     else:
         raise ValueError(CODE_FORMAT_INVALID)
 
-    stamp = datetime.now().strftime('%Y%m%d%H%M%S')
+    # 含微秒：同一秒内多次导出不再撞名（守卫 test_numbering_boundary 禁秒级戳）
+    stamp = datetime.now().strftime('%Y%m%d%H%M%S%f')
     return {
         'content': content,
         'filename': 'pii_export_%s_%s.%s' % (object_type, stamp, extension),

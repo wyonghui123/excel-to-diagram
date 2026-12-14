@@ -158,12 +158,13 @@ class EquipmentDowntimeService:
 
     # ------------------------------------------------------------------ 取号
     def _next_downtime_no(self, start_at: str) -> str:
-        rows = self.ds.find('number_sequences', {'code': SEQUENCE_CODE})
-        if not rows:
+        from meta.services.document_number_service import DocumentNumberService
+
+        row = DocumentNumberService(self.ds).load_sequence_config(SEQUENCE_CODE)
+        if not row:
             raise EquipmentRuntimeError(
                 'EQUIPMENT_DOWNTIME_SEQUENCE_MISSING',
                 '编号序列 {0} 未配置，请先执行 v414 迁移'.format(SEQUENCE_CODE))
-        row = rows[0]
         config = {
             'code': row.get('code'),
             'name': row.get('name'),

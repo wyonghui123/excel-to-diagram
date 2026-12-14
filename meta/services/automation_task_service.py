@@ -218,14 +218,14 @@ class AutomationTaskService:
                            external_ref=external_ref)
 
     def _next_task_no(self) -> str:
-        rows = self.ds.query(
-            'SELECT * FROM number_sequences WHERE code = ?', [SEQUENCE_CODE])
-        if not rows:
+        from meta.services.document_number_service import DocumentNumberService
+
+        row = DocumentNumberService(self.ds).load_sequence_config(SEQUENCE_CODE)
+        if not row:
             raise AutomationTaskError(
                 'AUTOMATION_TASK_SEQUENCE_MISSING',
                 '编号序列 {0} 未配置，请先执行 v415 迁移'.format(SEQUENCE_CODE),
                 status=500)
-        row = rows[0]
         config = {
             'code': row.get('code'),
             'name': row.get('name'),

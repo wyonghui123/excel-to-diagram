@@ -203,6 +203,30 @@ class DocumentNumberService:
                 'ORDER BY id LIMIT 1', [code])
         return rows[0].get('id') if rows else None
 
+    def load_sequence_config(self, code):
+        """按 code 读取完整序列配置行（含租户回落），供领域服务取号复用。
+
+        领域层不得直连 `number_sequences`（CAP-05 / test_numbering_boundary），
+        统一从这里拿配置再交给 `NumberSequenceEngine.allocate`。
+        """
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import has_tenant_column
+
+        if not has_tenant_column(self._ds, 'number_sequences'):
+            rows = self._ds.query(
+                'SELECT * FROM number_sequences WHERE code = ?', [code])
+            return rows[0] if rows else None
+
+        tid = current_tenant_id()
+        rows = self._ds.query(
+            'SELECT * FROM number_sequences WHERE code = ? AND tenant_id = ? '
+            'ORDER BY id LIMIT 1', [code, tid])
+        if not rows and tid != 1:
+            rows = self._ds.query(
+                'SELECT * FROM number_sequences WHERE code = ? AND tenant_id = 1 '
+                'ORDER BY id LIMIT 1', [code])
+        return rows[0] if rows else None
+
     def _resolve_sequence_id(self, object_type, config, payload):
         type_table = config.get('type_table')
         # [返利域 RB-04] 类型字段可由 numbering.type_field 覆盖（默认 document_type_id），
