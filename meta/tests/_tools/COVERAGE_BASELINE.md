@@ -194,6 +194,21 @@ python scripts/api_contract_audit.py --json        # 机器可读
 >
 > **仍未覆盖**：`_batch_query_*` 的 SQL 细节、enrich 的 computed count 列、审计异步写入（本轮是真实调用，但目标表不存在 → 走的是"吞异常"分支）。
 
+**进展（v5.71）**：`core/association_engine` 过滤/排序编译与批量查询（44.9% → **69.3%**，分支 33.3% → **59.9%**；用例 30 → 53 项）
+
+| 覆盖面 | 内容 |
+|---|---|
+| filters 编译 | 精确 / `__in` 逗号串 / `__like` / `__gte` / `__lte` / `_start`+`_end` 日期区间配对 / 保留键（page、keyword）不参与过滤 |
+| computed count | `menus_count__gte` 走 through 表 COUNT 子查询（`(SELECT COUNT(*) ... = t.id)`）；`ordering=menus_count` 走同一子查询排序；enrich 真实注入 `menus_count` |
+| 排序编译 | 声明字段排序 / Element Plus `:N` 后缀剥离 / 虚拟审计字段（`updated_at`）无物理列时回退 `id DESC` / 非法字段名（含 `;`）被丢弃且不炸 SQL |
+| 错误路径 | 元数据缺 through/source_key/target_key → 查询返回空（不 500）/ 中间表不存在 → 关联写入报错而非静默成功 / 源对象不存在 → reference 查询返回空 |
+| reference 内存过滤 | 精确 + `__in` + `__like` + 搜索 + `_start`/`_end` 日期区间 + 排序（`-name`）+ 空值条件跳过 |
+| 批量查询 | m2m / composition / reverse_m2m 三类 counts + items + total；搜索过滤；无目标行 / 元数据不完整 / 空 source_ids 返回空 |
+
+> **又两个真 bug（本轮修复）**：
+> 1. `_batch_query_reverse_m2m` 用 **target_key** 过滤 `source_ids`（把「权限集 id」当「组织 id」用）、再用 target_key 取反向 id —— 单条 `_query_reverse_m2m` 用的是 source_key。结果：**批量查询（一屏多行的角标/列表）对 reverse_many_to_many 恒为空**，只有点进详情看单条才正常。已对齐单条口径。
+> 2. `_apply_assoc_list_post_filter` 的 `gte`/`lte` 只做 `float()`：日期/编码等非数值字段抛 `ValueError` → 条件恒不成立 → **reference 关联按「创建时间区间」过滤永远返回空**。改为非数值降级字符串比较（ISO 日期字典序即时间序）。
+
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
 
 | 文件 | 语句 | 证据 |
