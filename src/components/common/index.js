@@ -15,7 +15,7 @@ import { MasterDetailLayout } from './MasterDetailLayout'
 import { ObjectPage, ObjectPageWithChildren } from '../business/ObjectPage'
 import { ImpactPreview } from '../business/ImpactPreview'
 import { ConditionRuleEditor, ValueHelpSelector } from '../business/ConditionRuleEditor'
-import { DetailPage, DetailSection } from '../business/DetailPage'
+import { DetailPage } from '../business/DetailPage'
 import { AssignmentDialog } from '../business/AssignmentDialog'
 import { MetaListPage } from '../business/MetaListPage'
 import MetaResourcePage from '../business/MetaResourcePage.vue'
@@ -33,7 +33,7 @@ export { MasterDetailLayout } from './MasterDetailLayout'
 export { ObjectPage, ObjectPageWithChildren } from '../business/ObjectPage'
 export { ImpactPreview } from '../business/ImpactPreview'
 export { ConditionRuleEditor, ValueHelpSelector } from '../business/ConditionRuleEditor'
-export { DetailPage, DetailSection } from '../business/DetailPage'
+export { DetailPage } from '../business/DetailPage'
 export { AssignmentDialog } from '../business/AssignmentDialog'
 export { MetaTable, MetaForm, MetaDialog, EnumSelect, EnumSearchHelp, ValueHelpField, SearchHelpDialog, FilterBar }
 export { PermissionDimensionSelector } from '../business/PermissionDimensionSelector'
@@ -61,7 +61,6 @@ export default {
   ConditionRuleEditor,
   ValueHelpSelector,
   DetailPage,
-  DetailSection,
   AssignmentDialog,
   ValueHelpField,
   SearchHelpDialog,
