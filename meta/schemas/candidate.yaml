@@ -30,6 +30,9 @@ semantics:
     - 应聘者
     - candidate
   display_name_field: name
+  # [PII 2026-12-14] 对象级揭示权限（字段级 pii.reveal_permission 同码，由 pii_targets 派生）
+  pii:
+    reveal_permission: candidate:sensitive_read
 
 deletion_policy:
   mode: restrict
@@ -150,6 +153,11 @@ fields:
     description: 手机号（明文；精确查重键 ux_candidate_phone）
     semantics:
       meaning: 手机号
+      # [PII 2026-12-14] §5.3 读面默认掩码；揭示走对象级 candidate:sensitive_read
+      pii:
+        level: L3
+        mask: last4
+        reveal_permission: candidate:sensitive_read
     ui:
       widget: input
       fieldGroup: 联系方式
@@ -164,6 +172,11 @@ fields:
     description: 邮箱（明文；email_key_hash 用于精确查重）
     semantics:
       meaning: 邮箱
+      # [PII 2026-12-14] 读面全文脱敏；揭示走对象级 candidate:sensitive_read
+      pii:
+        level: L3
+        mask: redacted
+        reveal_permission: candidate:sensitive_read
     ui:
       widget: input
       fieldGroup: 联系方式

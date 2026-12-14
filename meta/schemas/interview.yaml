@@ -572,6 +572,8 @@ ui_view_config:
         sortable: true
       - field: interviewer_id
         width: 140
+        filterable: true
+        filter_type: input
       - field: status
         width: 110
         filterable: true

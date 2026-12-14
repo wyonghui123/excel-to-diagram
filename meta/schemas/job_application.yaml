@@ -615,8 +615,12 @@ ui_view_config:
         sortable: true
       - field: candidate_id
         width: 160
+        filterable: true
+        filter_type: input
       - field: requisition_id
         width: 160
+        filterable: true
+        filter_type: input
       - field: stage
         width: 120
         filterable: true
