@@ -114,6 +114,17 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 >
 > 引擎剩余 ~14% 缺口属「不可达 / 需重环境」：`_write_audit`（需真实 DB + 用户上下文）、并行组 Flask `app_context` 分支、`signal.SIGALRM` 超时块（Windows 无该信号）。
 
+**进展（v5.66）**：查询装配簇（360 语句，按业务场景补测）
+
+| 模块 | 语句 | 行覆盖 | 分支覆盖 | 覆盖的业务场景 |
+|---|--:|--:|--:|---|
+| `core/association_expander` | 134 | 95.5% | 93.1% | `?expand=user(id,name):products(...)` 解析 / N 条主记录只发 1 条 IN 查询 / 空外键注入 `None` 保留 key / 白名单字段 + tuple 行按字段名回填 / 深度与关联数护栏 / 元数据未声明关联时的默认外键兜底 / 关联查询失败不打断主结果 / 双层路径只注入第一层 |
+| `core/analytics_query_builder` | 156 | 100% | 90.3% | 物理维度 GROUP BY + 度量 / 虚拟字段 SQL 表达式当维度并自动补 6 个 LEFT JOIN / 9 种操作符映射 + `IS NULL`/`IS NOT NULL` 特判 / `in` 标量包裹 / 排序 + LIMIT / 非法维度与聚合被忽略 / `execute()` 按 `cursor.description` 映射 dict |
+| `services/dim_scope_relationship_includer` | 70 | 100% | 95.8% | 关系另一头 BO 引入后沿 BO→SM→SD→D 反推 / 反向关系 / camelCase 键兼容 / 关系缺一端忽略 / 多跳关系收敛 / 三层反查各自失败时降级不抛异常 |
+
+> 又挖出一个真 bug：`AssociationExpander._expand_one` 的 dict 行分支只取了 `pk_value` 却没赋值 `row_dict`，下一行 `rows_by_pk[pk_value] = row_dict` 抛 `UnboundLocalError`，被外层 `except` 吞掉 → **关联数据从来没注入成功过**（只有 tuple 行 + 白名单字段这一条路径能跑通，SQLite 默认返回 tuple 才没暴露）。修法：dict 行补 `row_dict = dict(row)`。
+
+
 
 
 **① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
