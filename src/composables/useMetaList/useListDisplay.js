@@ -97,6 +97,8 @@ export function createListDisplay(ctx) {
     utils,
     fieldPolicy,
     objectType: objectTypeRef,
+    // [N3c-2 2026-12-14] 当前视图名（ref，运行期可切换；默认取 options.viewName）
+    viewName,
     authStore: _authStore
   } = ctx
   const { handleError, _extractInlineAvailability, _dbgLog, _dbgTrace } = utils
@@ -125,10 +127,10 @@ export function createListDisplay(ctx) {
 
     // [T13-9 2026-11-13] 优先聚合端点 ui-meta；其内部已含失败回退旧 3 端点（§13.8）
     try {
-      let uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: config.viewName })
+      let uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: viewName.value })
       // [N3c 2026-12-14] 角色默认变体：仅在对象声明 variant_access 且未显式指定视图时生效。
       //   命中时以 ?view= 再取一次（该对象才多一次请求）；未命中/未声明 ⇒ 请求链路不变。
-      if (!config.viewName) {
+      if (!viewName.value) {
         const roleVariant = pickVariantName(uiMeta, _userRoles)
         if (roleVariant) {
           uiMeta = await metaService.getUiMeta(objectTypeRef.value, { view: roleVariant })
@@ -480,8 +482,25 @@ export function createListDisplay(ctx) {
     return _inferColumnWidthSvc(col)
   }
 
+
+  /**
+   * [N3c-2 2026-12-14] 切换视图并重载元数据（只重载元数据，列表由调用方决定是否刷新）。
+   * 同名切换视为无变化，直接返回 false，避免多余请求。
+   * @param {string|null} name - 视图变体名；空 = 基础视图
+   * @returns {Promise<boolean>} 是否发生了切换
+   * @private
+   */
+  async function _setViewName(name) {
+    const next = name || null
+    if (viewName.value === next) return false
+    viewName.value = next
+    await _loadMetaConfig()
+    return true
+  }
+
   return {
     _loadMetaConfig,
+    _setViewName,
     _transformMetaToComponentFormat,
     _transformColumns,
     _inferColumnPriority,

@@ -125,7 +125,11 @@ const {
   clearHoveredCell,
   navigableAssociations,
   getNavigableAssociations,
-  batchGetAssociationCounts
+  batchGetAssociationCounts,
+  // [N3c-2 2026-12-14] 视图切换
+  viewName,
+  roleViews,
+  setViewName
 } = metaList
 
 /* ==========================================================================
@@ -460,6 +464,25 @@ const {
   autoLoad: () => props.options.autoLoad !== false
 })
 
+/* [N3c-2 2026-12-14] 角色视图切换：重载元数据 → 刷新列表 → URL 写回 `?view=`。
+ * - 仅由工具栏「角色视图」下拉触发，未声明 variant_access 的对象没有该入口；
+ * - 同名切换不重载（setViewName 返回 false），避免无意义请求；
+ * - URL 写回是增强项：无 router（单测/嵌入式）或 replace 失败时静默跳过，不影响数据。 */
+async function applyRoleView(name) {
+  const next = name || null
+  const changed = next === viewName.value ? false : await setViewName(next)
+  if (changed) await loadList()
+  try {
+    const query = { ...(router?.currentRoute?.value?.query || {}) }
+    if (next) query.view = next
+    else delete query.view
+    router?.replace?.({ query })
+  } catch (e) {
+    // 忽略：URL 仅是深链入口，失败不影响已切换的视图
+  }
+  return changed
+}
+
 const isExternallyControlled = computed(() => props.externalEditing !== null)
 
 const isPageMode = computed(() => props.displayMode === 'page')
@@ -781,6 +804,8 @@ return {
     saveViewPreset,
     applyViewPreset,
     deleteViewPreset,
+    // [N3c-2 2026-12-14] 角色视图（viewName / roleViews 随 ...metaList 透出）
+    applyRoleView,
     isExternallyControlled,
     isPageMode,
     isEmbeddedOrDialogMode,

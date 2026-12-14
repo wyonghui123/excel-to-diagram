@@ -135,6 +135,34 @@
           </div>
         </div>
       </el-popover>
+      <!-- [N3c-2 2026-12-14] 角色视图：仅当元数据声明 variant_access 时出现（未声明 ⇒ 无此入口） -->
+      <el-dropdown
+        v-if="roleViews.length"
+        trigger="click"
+        placement="bottom-end"
+        @command="onApplyRoleView"
+      >
+        <el-button type="default" size="small" data-test="role-view-trigger">
+          <el-icon><View /></el-icon>
+          角色视图
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="view in roleViews"
+              :key="view.name"
+              :command="view.name"
+              :class="{ 'is-active': view.name === currentViewName }"
+              :data-test="`role-view-${view.name}`"
+            >
+              {{ view.name }}
+            </el-dropdown-item>
+            <el-dropdown-item v-if="currentViewName" command="" divided data-test="role-view-reset">
+              恢复默认视图
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <!-- [13.10 B3 2026-12-13] 命名视图：整存整取当前列设置 + 分页 + 筛选 + 排序 -->
       <el-popover
         v-if="isPreferencesEnabled"
@@ -226,7 +254,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { ArrowDown, ArrowUp, Edit, Setting, Star } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Edit, Setting, Star, View } from '@element-plus/icons-vue'
 import AssociationNavigationMenu from './AssociationNavigationMenu.vue'
 
 defineOptions({ name: 'MetaListToolbar' })
@@ -267,6 +295,9 @@ const props = defineProps({
   hiddenFilterFields: Array,
   advancedFilterVisible: Boolean,
   viewPresetNames: { type: Array, default: () => [] },
+  // [N3c-2 2026-12-14] 角色视图：来自 meta.variant_access 的变体索引；默认空 ⇒ 不渲染入口
+  roleViews: { type: Array, default: () => [] },
+  currentViewName: { type: String, default: '' },
 })
 
 const emit = defineEmits([
@@ -275,6 +306,7 @@ const emit = defineEmits([
   'save-view-preset',
   'apply-view-preset',
   'delete-view-preset',
+  'apply-role-view',
 ])
 
 // [13.10 B3 2026-12-13] 命名视图的输入框只是本地草稿，保存后清空
@@ -293,6 +325,11 @@ function confirmApplyViewPreset(name) {
 
 function confirmDeleteViewPreset(name) {
   emit('delete-view-preset', name)
+}
+
+// [N3c-2 2026-12-14] 角色视图切换：命令值为变体名，空字符串表示恢复默认视图
+function onApplyRoleView(name) {
+  emit('apply-role-view', name || null)
 }
 
 // 父组件持有 keyword / advancedFilterVisible 的 ref，子组件通过 v-model 回写，保证状态单一来源。

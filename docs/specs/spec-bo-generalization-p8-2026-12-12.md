@@ -1333,7 +1333,7 @@ ui_view_config:
 | N3a | `variant_access` 契约 + `yaml_loader` 解析 + `resolve_variant_by_role` + 单测 | 无（不下发）**已提交** |
 | N3b | `meta` 块下发 `variant_access` 索引 + 单测 | 无（前端未消费）**已提交** |
 | N3c | 前端 `variantAccess` 解析 + `useListDisplay` 首屏角色变体（`?view=` 二次取） + 单测 | 仅声明了 `variant_access` 的对象有变化 **已提交** |
-| N3c-2 | 工具栏「角色视图」下拉 + URL `?view=` 写回（显式切换） | 有（未开始） |
+| N3c-2 | 工具栏「角色视图」下拉 + URL `?view=` 写回（显式切换） | 有（仅声明 `variant_access` 的对象多一个入口）**已提交** |
 | N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有（admin 命中才有变化）**已提交** |
 
 #### 14.15.7 验收
@@ -1366,6 +1366,22 @@ ui_view_config:
 | 验证 | `test_ui_meta_unit_all.py` **39 passed**（新增试点用例）；`test_ui_meta_all.py` **46 passed**；`test_ui_view_config_schema.py` **12 passed**；`test_lint_ui_config.py` **12 passed** |
 | 已登记前提 | 角色名 `admin` 取自现有角色体系假设；若库中无该角色名，则**无人命中**，仍是零变化（不会误伤）——试点前需由业务确认角色名 |
 | 回滚 | 删除 `variants` / `variant_access` / `version: 2` 三处即回到试点前，无代码依赖 |
+
+#### 14.15.11 实施记录：N3c-2 角色视图下拉 + URL 写回（2026-12-14，已提交）
+
+| 项 | 内容 |
+|---|---|
+| 可写视图名 | `useMetaList/index.js` 新增 `viewName` ref（初值 `options.viewName`）替代 `config.viewName` 作为唯一读点；`useListDisplay._loadMetaConfig` 改读 `viewName.value` |
+| 切换入口 | `useListDisplay._setViewName(name)`：同名直接返回 `false`（不发请求），变更则写完 ref 后 `_loadMetaConfig()` 并以 `?view=<名>` 重取 ui-meta；对外暴露为 `setViewName` |
+| 索引透出 | `roleViews` computed 只读 `metaConfig.meta.variant_access`，产出 `[{name, roles, priority}]`；未声明 ⇒ `[]` |
+| 页面接线 | `useMetaListPage.applyRoleView(name)`：`setViewName`（变更时）→ `loadList()` → `router.replace({query:{...route.query, view}})`（`next=null` 时 `delete query.view`）；返回是否发生重载 |
+| UI | `MetaListToolbar` 右侧新增「角色视图」下拉，**仅 `roleViews.length > 0` 时渲染**，与 B3「视图（我的命名视图）」分区并列、互不合并；当前视图高亮，附带「恢复默认视图」 |
+| 零回归 | 未声明 `variant_access` ⇒ `roleViews` 为空 ⇒ 工具栏不出现新入口，`roleViews` 请求链路与 N3c 一致；`embedded` / `dialog`（非 page 模式）不渲染该入口；`options.viewName` 显式指定时行为与 N3c 前一致 |
+| URL 写回 | 非阻塞（不 await），失败/无 router（单测、嵌入式）静默跳过，不影响已切换的视图与数据；仅携带 `view`，其余查询参数原样保留 |
+| 验证 | 新增 `useMetaList.roleViews.spec.js` **6 passed**（索引派生 / `?view=` 重载 / 同名不重载 / 未命中不多发请求）；新增 `MetaListPage/__tests__/roleViews.spec.js` **8 passed**（入口门控 / 命令归一化 / 切换顺序 / URL 写回与清理 / 同名不重载）；`MetaListPage` 全目录 + `variantAccess.spec.js` **10 文件 136 passed**（原基线 128） |
+| 契约守卫更新 | `useMetaList.return_keys.spec.js` 快照新增 `roleViews` / `setViewName` / `viewName` 三键（公开 API 的显式变更） |
+| 未做 | URL **深链读取**（首屏从 `?view=` 反向初始化）留作后续；本轮只写回，不改变首屏「角色默认变体」优先级 |
+| 已知无关失败 | `fetcher.spec.js` / `useMetaList.consumer|scenarios|removeNewRow.spec.js` 等源文本守卫仍失败（`executeDelete` 已迁至 `useMetaListPage.js`、AssociationSection 改版，均为存量问题，与本次无关） |
 
 #### 14.15.8 风险清单
 

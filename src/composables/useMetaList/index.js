@@ -151,6 +151,24 @@ export function useMetaList(objectTypeOrRef, options = {}) {
   
   /** 元数据原始配置 */
   const metaConfig = ref(null)
+
+  /**
+   * [N3c-2 2026-12-14] 当前视图名（运行期可写，默认沿用 options.viewName）。
+   * 与 config.viewName 的区别：config 是构建期快照，viewName 供「角色视图」下拉切换使用。
+   */
+  const viewName = ref(config.viewName)
+
+  /**
+   * [N3c-2 2026-12-14] 角色视图索引（原样透出 ui-meta 的 meta.variant_access）。
+   * 未声明 ⇒ 空数组 ⇒ 工具栏不出现「角色视图」入口，行为与历史一致。
+   */
+  const roleViews = computed(() => {
+    const access = metaConfig.value?.meta?.variant_access
+    if (!access || typeof access !== 'object') return []
+    return Object.entries(access)
+      .filter(([, cfg]) => cfg && typeof cfg === 'object')
+      .map(([name, cfg]) => ({ name, roles: cfg.roles || [], priority: cfg.priority }))
+  })
   
   /** 列定义（Element Plus el-table-column 格式） */
   const columns = ref([])
@@ -443,6 +461,7 @@ export function useMetaList(objectTypeOrRef, options = {}) {
   }
   const ctx = {
     metaConfig, columns, filterFields, apiFilterConfigs, visibleFilterFields, permissionDenied,
+    viewName,
     toolbarActions, toolbarRightActions, rowActions, batchActions, exportFields, importOptions,
     data, actionAvailability, actionEvalFailed, loading, pagination, filteredTotalCount, sortInfo,
     filterValues, contextFilters, headerFilterValues, selectedRows, selectedIds, isAllPagesSelected,
@@ -477,7 +496,7 @@ export function useMetaList(objectTypeOrRef, options = {}) {
     isVueInternalProp, _addFilterParam, _getDefaultOrdering, _buildQueryParams, _formatDate, handleSelectionChange, selectAllCurrentPage, selectAllPages,
     clearAllSelection, _restoreSelectionState, handleAction, handleToolbarAction, handleBatchAction, handleBatchDelete, handleBatchExport, handleBatchImport,
     handleExportSuccess, handleImportSuccess, getRowActions, refreshActionAvailability, _showConfirm, _checkPermission, _evaluateCondition, emitActionEvent,
-    _loadMetaConfig, _transformMetaToComponentFormat, _transformColumns, _inferColumnPriority, _transformActions, _inferActionPosition, _mapVariant, _backfillColumnFilterType,
+    _loadMetaConfig, _setViewName, _transformMetaToComponentFormat, _transformColumns, _inferColumnPriority, _transformActions, _inferActionPosition, _mapVariant, _backfillColumnFilterType,
     _applyExcludeColumnKeys, _fixDatetimeColumns, _enrichColumnsWithFieldMeta, _inferColumnWidth, isCellEditable, _parseInlineEditConfig, enableInlineEdit, addNewRow,
     _suggestKeyTemplateCode, disableInlineEdit, startEditCell, finishEditCell, updateDraftValue, cancelCellEdit, removeNewRow, cancelInlineEdit,
     getDraftCreates, saveDraftValues, getFieldEditConfig, getCellValue, isEditing, isHovered, setHoveredCell, clearHoveredCell,
@@ -540,6 +559,10 @@ export function useMetaList(objectTypeOrRef, options = {}) {
     // 元数据和配置
     metaConfig,
     objectType: objectTypeRef,  // [FR-003] 暴露 ref（自动 unwrap，向后兼容）
+    // [N3c-2 2026-12-14] 视图切换：roleViews 未声明时为空数组；setViewName 只重载元数据
+    viewName,
+    roleViews,
+    setViewName: _setViewName,
     config,
     
     // 列表相关

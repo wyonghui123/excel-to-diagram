@@ -77,6 +77,8 @@ const EXPECTED_RETURN_KEYS = [
   'removeNewRow',
   'resetFilters',
   'resetHeaderFilter',
+  // [N3c-2 2026-12-14] 角色视图：索引 + 当前视图名 + 切换入口（未声明 variant_access 时索引为空）
+  'roleViews',
   'rowActions',
   'saveDraftValues',
   'searchFields',
@@ -88,6 +90,7 @@ const EXPECTED_RETURN_KEYS = [
   'selectionLimitHit',
   'setContextFilters',
   'setHoveredCell',
+  'setViewName',
   'showExportDialog',
   'showImportDialog',
   'sortInfo',
@@ -96,6 +99,7 @@ const EXPECTED_RETURN_KEYS = [
   'toolbarRightActions',
   'totalSelectedCount',
   'updateDraftValue',
+  'viewName',
   'visibleColumns',
   'visibleFilterFields',
 ]

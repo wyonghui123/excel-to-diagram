@@ -48,6 +48,9 @@
         :disable-inline-edit="disableInlineEdit"
         :hidden-filter-fields="hiddenFilterFields"
         :view-preset-names="viewPresetNames"
+        :role-views="roleViews"
+        :current-view-name="viewName"
+        @apply-role-view="applyRoleView"
         @save-view-preset="saveViewPreset"
         @apply-view-preset="applyViewPreset"
         @delete-view-preset="deleteViewPreset"
@@ -601,7 +604,11 @@ const {
   viewPresetNames,
   saveViewPreset,
   applyViewPreset,
-  deleteViewPreset
+  deleteViewPreset,
+  // [N3c-2 2026-12-14] 角色视图：viewName 为当前视图名（随切换更新），roleViews 来自 meta.variant_access
+  viewName,
+  roleViews,
+  applyRoleView
 } = useMetaListPage(props, emit, { useListActionStore })
 
 // [13.10 B4 2026-12-13] 动态筛选项：仅声明了 options_source 的字段在展开时拉取，
