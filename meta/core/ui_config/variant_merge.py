@@ -144,8 +144,49 @@ def apply_variant(base_config: Any, patch: Dict[str, Any]) -> Tuple[Any, List[st
     # 变体不携带文法版本/嵌套变体（保持基础视图的 version）。
     merged['version'] = getattr(base_config, 'version', 1) or 1
     merged['variants'] = {}
+    # 变体不携带角色索引（索引属于基础视图，合并后不再透出）
+    merged['variant_access'] = {}
 
     # 延迟 import：yaml_loader 会 import models_ui_config，避免模块级环。
     from meta.core.yaml_loader import parse_ui_view_config
 
     return parse_ui_view_config(merged, None), warnings
+
+
+def resolve_variant_by_role(
+    variant_access: Dict[str, Dict[str, Any]],
+    user_roles: Optional[List[str]],
+) -> Optional[str]:
+    """按角色解析默认变体名（纯函数，N3a）。
+
+    规则：
+      - `roles` 为空/缺省 ⇒ 任意角色命中；
+      - 否则与 `user_roles` 有交集才命中；
+      - 多命中取 `priority` 最大，同值取声明顺序在前者；
+      - 无命中返回 None（调用方回落基础视图）。
+
+    只做「选哪个变体」，不做合并；合并仍走 `apply_variant`。
+    """
+    if not isinstance(variant_access, dict) or not variant_access:
+        return None
+    granted = {
+        str(role).strip().lower()
+        for role in (user_roles or [])
+        if str(role).strip()
+    }
+    best: Optional[str] = None
+    best_priority: Optional[int] = None
+    for name, cfg in variant_access.items():
+        if not isinstance(cfg, dict):
+            continue
+        roles = cfg.get('roles') or []
+        if roles:
+            allowed = {str(role).strip().lower() for role in roles if str(role).strip()}
+            if not allowed or not granted.intersection(allowed):
+                continue
+        priority = cfg.get('priority', 0)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            priority = 0
+        if best_priority is None or priority > best_priority:
+            best, best_priority = str(name), priority
+    return best

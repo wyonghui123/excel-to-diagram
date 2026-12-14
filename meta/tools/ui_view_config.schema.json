@@ -15,6 +15,17 @@
     "variants": {
       "type": "object",
       "additionalProperties": { "type": "object" }
+    },
+    "variant_access": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "priority": { "type": "integer" }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "$defs": {

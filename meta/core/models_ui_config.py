@@ -398,6 +398,10 @@ class UIViewConfig:
     # [M0] 对象级变体 patch（原样保留，不在加载期求值；合并语义见
     #   meta/core/ui_config/variant_merge.py）。键 = 变体名。
     variants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # [N3a 2026-12-14] 变体角色索引：{变体名: {roles: [...], priority: int}}。
+    #   只决定「按角色默认选中哪个变体」，不改变 variants 的 patch 合并语义；
+    #   未声明 ⇒ 空 dict，行为与 M0 完全一致。
+    variant_access: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     # [C8 加固 2026-11-21] 菜单资格开关。此前 YAML 写了该键但解析器不收，
     #   menu_auto_generator 的 getattr 恒取到 False（165 个声明静默失效）。
     skip_auto_menu: bool = False

@@ -413,6 +413,43 @@ def test_list_column_passes_renderer():
     assert 'renderer_options' not in legacy
 
 
+def test_resolve_variant_by_role():
+    """[N3a] 角色→变体解析：roles 空命中全部、交集命中、priority 优先、同值取声明顺序。"""
+    from meta.core.ui_config.variant_merge import resolve_variant_by_role
+
+    access = {
+        'sales_view': {'roles': ['sales'], 'priority': 5},
+        'finance_view': {'roles': ['finance', 'admin'], 'priority': 10},
+        'common_view': {'roles': [], 'priority': 0},
+    }
+    assert resolve_variant_by_role(access, ['sales']) == 'sales_view'
+    assert resolve_variant_by_role(access, ['finance']) == 'finance_view'
+    assert resolve_variant_by_role(access, ['ADMIN']) == 'finance_view'
+    assert resolve_variant_by_role(access, ['guest']) == 'common_view'
+    assert resolve_variant_by_role(access, []) == 'common_view'
+    assert resolve_variant_by_role({}, ['sales']) is None
+    tie = {'a': {'roles': ['x'], 'priority': 1}, 'b': {'roles': ['x'], 'priority': 1}}
+    assert resolve_variant_by_role(tie, ['x']) == 'a'
+
+
+def test_parse_variant_access_keeps_valid_and_drops_invalid():
+    """[N3a] variant_access 只保留已声明变体；roles 归一为小写、非法项丢弃。"""
+    from meta.core.yaml_loader import parse_ui_view_config
+
+    config = parse_ui_view_config({
+        'version': 2,
+        'variants': {'sales_view': {'list': {'title': '销售'}}, 'finance_view': {}},
+        'variant_access': {
+            'sales_view': {'roles': ['Sales ', 'ADMIN'], 'priority': 3},
+            'finance_view': {'roles': 'admin'},
+            'ghost_view': {'roles': ['admin']},
+        },
+    })
+    assert config.variant_access == {
+        'sales_view': {'roles': ['sales', 'admin'], 'priority': 3},
+    }
+
+
 @pytest.fixture(scope='module')
 def api_client():
     from meta.tests.conftest import get_shared_app

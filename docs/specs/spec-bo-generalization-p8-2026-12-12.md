@@ -1266,37 +1266,42 @@ N1b 取消后，N1 只剩 worklist。核查发现**不需要新组件**：`MetaR
 **目标**：同一 BO 按角色给出不同的列/筛选/排序/页大小，且配置只有一份真源（服务端）。B3 的本地命名视图保留为「用户私有叠加」，两者分层不互斥。
 **非目标**：变体可视化编辑器、运行时热更新、租户级落库（N4）。
 
-#### 14.15.1 契约
+#### 14.15.0 核查修正（2026-12-14，实施前）
+
+本方案初稿假设 `variants` 是新文法（`variants: [{id, roles, columns...}]`）。核查代码后确认**该键已被 M0（2026-11-16）占用**：
+
+- `ui_view_config.variants` = `{变体名: patch}`，语义是「对基础视图的深合并补丁」（`meta/core/ui_config/variant_merge.py`，数组按稳定键合并、`_remove: true` 删除、禁止嵌套）。
+- 选择入口已存在：`ViewConfigService.get_view_config(object, view_name)` 用 `object:view` 做缓存键（`meta/services/view_config_service.py:202-248`）。
+- 因此 N3 **不新增并行文法**，只补两块缺口：**按角色自动选中哪个变体**、**缓存键缺角色维度**。
+
+#### 14.15.1 契约（修正后：只加索引键）
 
 ```yaml
 ui_view_config:
-  variants:
-    - id: finance_view            # 必填，^[a-z][a-z0-9_]{1,39}$，单对象 ≤10 个
-      label: 财务视角             # 必填
-      roles: [finance, admin]     # 可选；空/缺省 = 所有角色命中
-      priority: 10                # 可选，默认 0；多命中取最大，同值取声明顺序
-      columns:
-        include: [tax_amount]     # 追加（按 field 去重，base 优先）
-        exclude: [internal_note]  # 移除
-        order: [code, name]       # 重排（未列出的保持 base 相对顺序）
-      filters: [...]              # 覆盖 base list.filters
-      sort: {field: code, order: asc}
-      pageSize: 20
+  version: 2
+  variants:                      # 既有：变体名 → 补丁（M0 语义不变）
+    finance_view:
+      list: {title: 财务视角, columns: [{field: tax_amount}]}
+  variant_access:                # 新增：角色索引（N3a）
+    finance_view:                # 键必须是 variants 中已声明的变体名
+      roles: [finance, admin]    # 空/缺省 = 任意角色命中
+      priority: 10               # 缺省 0；多命中取最大，同值取声明顺序在前者
 ```
 
-- **叠加而非替换**：任一段缺省即继承 base，避免变体之间大面积复制 columns。
+- **职责分离**：`variants` 决定「变成什么样」，`variant_access` 决定「谁默认用它」。
+- 加载期语义：只保留 `variants` 中存在的变体名；`roles` 归一为小写；`roles` 非数组、`priority` 非整数 → 丢弃该条 + `logger.warning`（沿用 M0 的「配错降级、不阻塞加载」策略）。
 - 未知 role 不报错、只是不命中（允许配置先于角色创建）。
-- `record_types` **暂不进契约**：当前前端无 record_type 数据来源，先不造死键；待有来源再作为独立小批次加入。
+- `record_types` **暂不进契约**：前端无 record_type 来源，先不造死键。
 
 #### 14.15.2 后端
 
 | 步骤 | 设计 |
 |---|---|
-| 解析 | `yaml_loader.parse_ui_view_variants(data, where)` → `List[UIVariantConfig]`；id 格式、数量上限、roles 为字符串数组、columns 三键均为字符串数组，非法即抛（错误信息带 `variants[i]`） |
-| 命中 | `_pick_variant(variants, roles)` 纯函数：过滤 `roles` 为空或与用户角色有交集 → 取 `priority` 最大 → 同值取声明顺序第一个；无命中返回 `None` |
-| 下发（默认） | payload 只加 `variants: [{id, label}]` 轻量索引；**未声明变体时该键完全不下发** |
-| 下发（选中） | `/ui-meta?view=<id>` 在服务端 `_apply_variant(list_block, variant)` 后下发完整 list 段；命中不到则回落 default + `warn UNKNOWN_VARIANT`（200，不 404，避免白屏） |
-| 合并 | `_apply_variant` 纯函数：include 追加 → exclude 过滤 → order 重排；filters/sort/pageSize 覆盖；不修改 base 对象（深拷贝局部） |
+| 解析 | `yaml_loader.parse_ui_view_config` 增解析 `variant_access`（**已实现**）：只留已声明变体名、roles 小写归一、非法项 warn 丢弃；`UIViewConfig` 增 `variant_access` 字段 |
+| 命中 | `resolve_variant_by_role(access, user_roles)` 纯函数（**已实现**，位于 `variant_merge.py`）：roles 空命中全部 → 有交集命中 → priority 最大 → 同值取声明顺序；无命中返回 None |
+| 下发（默认） | 未显式指定视图时：用 `resolve_variant_by_role` 选一个变体名，再走既有 `get_view_config(object, view_name)`（即 M0 的合并与缓存通路）；未声明 `variant_access` ⇒ 传 `None`，行为与现状逐字一致 |
+| 下发（显式切换） | URL `?view=<name>` 优先于角色默认；变体名不存在 ⇒ 回落基础视图 + `warn UNKNOWN_VARIANT`（200，不 404） |
+| 合并 | 复用既有 `apply_variant`，**不新增合并逻辑**；`apply_variant` 已补 `variant_access={}`（变体本身不透出索引） |
 | 缓存 | 前端 `metaService` 与后端 ui-meta 缓存 key 统一为 `object + view + rolesHash + schema_version`；**缺 rolesHash 会造成跨角色串缓存**，属本批最高风险 |
 
 #### 14.15.3 前端
@@ -1325,7 +1330,7 @@ ui_view_config:
 
 | 阶段 | 内容 | 前端可见变化 |
 |---|---|---|
-| N3a | 契约 + `yaml_loader` 解析 + schema + 单测 | 无（不下发） |
+| N3a | `variant_access` 契约 + `yaml_loader` 解析 + `resolve_variant_by_role` + 单测 | 无（不下发）**已提交** |
 | N3b | `?view=` 选择 + `_apply_variant` + 缓存键 + 后端测试 | 无（前端未接线） |
 | N3c | 前端索引/切换/URL query + vitest | 有 |
 | N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有 |

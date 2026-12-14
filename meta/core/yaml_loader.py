@@ -1806,9 +1806,45 @@ def parse_ui_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]] = No
     elif raw_variants is not None:
         logger.warning("[YAML Loader] ui_view_config.variants 必须是对象，已忽略: %r", type(raw_variants))
 
+    # [N3a 2026-12-14] 变体角色索引：只保留 variants 中真实存在的变体名；
+    #   roles 必须是非空字符串数组（归一为小写），priority 必须是整数；
+    #   非法项丢弃并告警（与 variants 的「配错降级」策略一致，不阻塞加载）。
+    raw_access = data.get("variant_access")
+    variant_access: Dict[str, Any] = {}
+    if isinstance(raw_access, dict):
+        for name, cfg in raw_access.items():
+            if str(name) not in variants:
+                logger.warning(
+                    "[YAML Loader] variant_access 引用了未声明的变体 %s，已忽略", name)
+                continue
+            if not isinstance(cfg, dict):
+                logger.warning("[YAML Loader] variant_access.%s 必须是对象，已忽略", name)
+                continue
+            roles = cfg.get("roles")
+            if roles is not None and (
+                not isinstance(roles, list)
+                or any(not isinstance(r, str) or not r.strip() for r in roles)
+            ):
+                logger.warning(
+                    "[YAML Loader] variant_access.%s.roles 必须是字符串数组，已忽略该变体", name)
+                continue
+            priority = cfg.get("priority", 0)
+            if not isinstance(priority, int) or isinstance(priority, bool):
+                logger.warning(
+                    "[YAML Loader] variant_access.%s.priority 必须是整数，已忽略该变体", name)
+                continue
+            variant_access[str(name)] = {
+                "roles": [r.strip().lower() for r in (roles or [])],
+                "priority": priority,
+            }
+    elif raw_access is not None:
+        logger.warning(
+            "[YAML Loader] ui_view_config.variant_access 必须是对象，已忽略: %r", type(raw_access))
+
     return UIViewConfig(
         version=version,
         variants=variants,
+        variant_access=variant_access,
         list=list_config,
         detail=detail_config,
         form=form_config,
