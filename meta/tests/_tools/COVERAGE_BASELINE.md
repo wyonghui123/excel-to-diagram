@@ -73,6 +73,48 @@ python scripts/coverage_snapshot.py --mode branch --gaps --top 30 `
 | api | 不追行覆盖，改「每端点 2xx + 4xx 契约」 | 薄转发层，行覆盖 ROI 低 |
 | 0% 文件（34 个） | 先判「删 / 接 / 补 smoke」，再谈覆盖率 | `role_menu_api`(386)、`subflow_engine`(364) 属整文件未接线 |
 
+### 0% 模块处置清单（v5.62，34 个逐个取证）
+
+判定方法：`meta\.(api|services|core|schemas)\.<模块名>` 全仓引用扫描 + 字符串/动态注册二次扫描 + 实际路由实现位置比对。
+**0% ≠ 死代码**：34 个里只有 5 个确定是死代码，其余 29 个"有入口但测试没跑到"或"只在官方收集范围外有测试"。
+
+**① 已删除（5 个，633 行）** —— 全部满足「零代码引用 + 零覆盖 + 路由实现已在别处」：
+
+| 文件 | 语句 | 证据 |
+|---|--:|---|
+| `meta/api/role_menu_api.py` | 386 | `role_menu_bp` 从未注册；`/menu-permissions` 实现在 `api/bo/permissions.py` + `permission_set_menu_api.py`，用例打的是这些端点 |
+| `meta/api/role_dimension_scope_api.py` | 91 | 同上，`role_dim_bp` 从未注册；`ARCHITECTURE_V3.md:290` 已列其为 dead code |
+| `meta/api/audit_operation_api.py` | 71 | 零引用零注册（`models.py:1706` 只剩注释提到名字） |
+| `meta/api/_problem_details.py` | 67 | 唯一引用方是上一条（同为死代码） |
+| `meta/schemas/model_registry.py` | 18 | `ModelRegistry` 类零引用 |
+
+**② 有引用但没跑到（16 个，保留，补测试或补接线）**：
+
+| 模块 | 引用点 | 备注 |
+|---|---|---|
+| `services/subflow_engine`(364) / `subflow_template_store`(105) / `subflow_metrics`(68) | `api/bo_action_api.py:390,445` / `:380,503,528,550,567` / `:589` | 全是**函数内延迟导入**，用例没走到该分支 |
+| `core/association_expander`(133) / `query_plan_cache`(57) | `unified_query_facade.py:263` / `:181` | v2 查询链路的可选分支 |
+| `core/analytics_query_builder`(156) | `special_routes_api.py:791` | 特殊路由分支 |
+| `core/async_interceptor_engine`(129) | `bo_framework.py:160` | 异步拦截器开关分支 |
+| `core/sql_slow_query_logger`(85) | `sql_adapters.py:852` | 慢查询阈值分支 |
+| `core/_descendant_subquery`(40) | `persistence_interceptor.py:1382` | 层级过滤分支 |
+| `core/doc_flow_mapping_hooks`(57) | `doc_flow_derive_engine.py:353` | 单据流映射分支 |
+| `core/orphan_tx_detector`(106) | `tools/test_v007_15_e2e_deploy.py` ×3 | 只在部署脚本里用 |
+| `services/dim_scope_relationship_includer`(70) | `api/bo/architecture.py:90` | 维度范围分支 |
+| `core/permission_benchmark_suite`(171) | `meta/tests/performance/...` ×21 | **performance 目录默认排除**，跑 `--perf` 才有覆盖 |
+| `core/service_executor`(77) / `core/menu_bo_linker`(49) | `tests/unit/test_*.py` | 测试存在但 `tests/unit/` **不在官方收集范围**（只用 `meta/tests`） |
+| `core/declaration_guard`(183) | 仅自身 `python -m meta.core.declaration_guard` | 纯 CLI 工具，无调用方 |
+
+**③ 零引用但暂不删（13 个，待 owner 确认）**：
+
+- SQL 运维观测族（疑似「设计了没接线」）：`sql_monitor`(123)、`sql_prometheus_exporter`(102)、`sql_maintenance_scheduler`(93)、`sql_checkpoint_manager`(126)
+- 索引/变更/事务族：`deep_mutation_engine`(178)、`incremental_index_strategy`(164)、`cross_object_chain`(139)、`transaction_verifier`(53)、`list_service`(27)
+- 互引孤岛：`unit_of_work`(91) + `unified_mutation_facade`(120)（只互相引用，无外部入口）
+- 兼容壳（**不可删**，`layering_baseline.json` 有登记，删需同步改基线文件）：`services/action_audit`(3)、`services/business_object_names`(1)
+
+> 这批删除会牵动 `layering_baseline.json`（并行会话占用），故只登记不执行；确认后按「先删 → 再跑 `test_layering_contract` → 清理基线陈旧前缀」流程走。
+
+
 ### 采集策略：两级跑批（v5.61）
 
 一次全量 27,165 项耗时约 58 分钟，不能挂在每次改动上。两级分工：

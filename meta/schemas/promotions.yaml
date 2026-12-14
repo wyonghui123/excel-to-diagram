@@ -339,10 +339,48 @@ audit:
   dissociate:
     enabled: true
 
+# [R3.1 2026-12-14] 审批对象注册（唯一真源 = 本段；策略仍由 DB approval_policy 维护）。
+#   促销不新建审批表：提交审批 → tasks(type='approval')；决策动作 promotion.approve
+#   / promotion.reject 由 approval_meta_loader 按 BO id 派生，与 D-R39 同口径。
+approval:
+  table: promotions
+  amount_fields: []
+  title_prefix: 促销活动审批
+  title_field: code
+  approve_permission: retail:approve_promotion
+
 # [R3 2026-12-14] 动作 / 守卫 / 权限三件套（D-R32）：
 #   审批通过 ≠ 生效：approved 只表示审批完成，active 还须落在 [valid_from, valid_to)；
 #   过期按时间窗判定，不依赖后台作业（§12.7.7 B 状态机）。
+# [R3.1 2026-12-14] 补审批入口：draft → 审批通道（submit_approval）→ approved。
 actions:
+  - id: promotion_submit_approval
+    name: 提交审批
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.submit_approval"
+    description: "提交审批（draft → 审批通道；时间窗合法 + scope 非空，命中策略建待办，未命中免审批置 approved）"
+    action_ref: promotion.submit_approval
+    authorization:
+      permission: retail:submit_promotion
+  - id: promotion_approve
+    name: 审批通过
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.approve"
+    description: "审批通过（draft → approved；仅审批决策链调用，不置 active）"
+    action_ref: promotion.approve
+    authorization:
+      permission: retail:approve_promotion
+  - id: promotion_reject
+    name: 审批驳回
+    type: action
+    method: POST
+    path: "/api/v2/action/promotion.reject"
+    description: "审批驳回（活动保持 draft，可修改后重提）"
+    action_ref: promotion.reject
+    authorization:
+      permission: retail:approve_promotion
   - id: promotion_publish
     name: 发布促销
     type: action
@@ -363,6 +401,51 @@ actions:
       permission: retail:revoke_promotion
 
 action_runtime:
+  - action_ref: promotion.submit_approval
+    handler: meta.services.retail_actions:submit_promotion_approval_handler
+    description: "提交审批：时间窗 / scope 预检 + 审批策略解析（命中建待办，未命中免审批）"
+    permission: retail:submit_promotion
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+    output_schema: &promotion_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+  - action_ref: promotion.approve
+    description: "审批通过（draft → approved，经 BO 框架写；不推进 active）"
+    permission: retail:approve_promotion
+    governance: audit
+    idempotent: true
+    require_status: [draft]
+    framework_update: true
+    bo_status: approved
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *promotion_envelope
+  - action_ref: promotion.reject
+    handler: meta.services.retail_actions:reject_promotion_handler
+    description: "审批驳回：活动保持 draft（驳回事实落审批任务与审计）"
+    permission: retail:approve_promotion
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        promotion_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *promotion_envelope
   - action_ref: promotion.publish
     handler: meta.services.retail_actions:publish_promotion_handler
     description: "发布促销：状态机 + 守卫（窗口 / scope / priority）"
@@ -382,5 +465,7 @@ guards:
 
 seeds:
   permissions:
+    - retail:submit_promotion
+    - retail:approve_promotion
     - retail:publish_promotion
     - retail:revoke_promotion
