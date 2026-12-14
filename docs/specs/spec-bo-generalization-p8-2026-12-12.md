@@ -1245,3 +1245,18 @@ N1b 取消后，N1 只剩 worklist。核查发现**不需要新组件**：`MetaR
 | 零回归 | 未声明 `renderer` 的列 `resolveCellRenderer` 返回 `null`，走原分支；插槽 `cell-*` 优先级仍高于渲染器；未改 `MetaListPage` 其他层 |
 | 验证 | 前端 `cellRenderers.spec.js` **7 passed**；`MetaListPage` + `ObjectPage` 回归 **184 passed**（13 文件）；后端 `test_ui_view_config_schema.py` **12 passed**（含 `progressbar` 拼错拦截）；`test_ui_meta_unit_all.py` **35 passed**（新增「声明透传 / 未声明不出键」两断言） |
 | 边界 | 不改可编辑性（inline edit 仍优先）；不取数、不发请求；不迁移 17 个手写表格页 |
+
+### 14.14 回归风险加固：渲染器闸门 + 复用面矩阵（2026-12-14，已提交）
+
+`MetaListTable` / `MetaListTableCell` 不是 object_list 专属——`MetaListPage` 在 13 处被复用。若渲染器「默认生效」，任何复用方拿到带 `renderer` 的列都会改变 DOM。因此追加**显式闸门**，把「是否消费 renderer」变成调用方的决定。
+
+| 项 | 内容 |
+|---|---|
+| 闸门 | `MetaListPage` / `MetaListTableView` / `MetaListTableCell` 三级新增 `cellRenderers: Boolean = false`；`resolveCellRendererFor(column, enabled)` 在 `enabled=false` 时**无条件返回 null**（即使列声明了 renderer） |
+| 开启方（仅 2 处） | `GenericObjectList.vue`（object_list 壳）与 `MetaResourcePage.vue`（worklist/资源页壳）显式 `:cell-renderers="true"` |
+| 默认关闭方（13 处复用） | `SearchHelpDialog`、`AssignmentDialog`、`ObjectChildSection`、`AnnotationSection`、`AssociationSection`、`ManyToManySection`、`MetaListV2`、`MultiObjectManagementPage`、`SignatureRequestListPage`、`EngineeringChangeListPage`、`AuditLogManagement`、`BenefitWorkbench`、`ObjectDetailPage`——行为与改动前逐字一致 |
+| 命名冲突核查 | 全 `src` 中 `renderer` 仅有 `MetaListV2.cellRenderer`（函数，ve-table 私有键）与 `CanvasRenderer`（echarts）；无任何组件把 `column.renderer` 当既有语义使用，故不构成冲突 |
+| 二次防线 | `ui_view_config.schema.json` 对 `renderer` 做 enum 白名单（拼错在加载期报错）；`resolveCellRendererFor` 再校验必须是非空字符串 |
+| 回归证据 | `MetaListPage` 全目录 + `ObjectChildSection` + `MetaListV2` + `ObjectPage` 批量 **15 文件 214 passed**；`MetaListPage.responsive.spec.js` 单跑 **14 passed** |
+| 已知波动（非本次引入） | 批量跑时 `EnumSearchHelp.spec.js` 8–9 例失败，单跑亦失败（8 failed / 15 passed），属既有失败面（`useRoute` 未注入），与 N2 无交集；批量与单跑数字差异来自用例间状态污染，已记录不修 |
+| 后续放行标准 | 某个复用方若要启用渲染器，必须先补「未声明 renderer 时 DOM 不变」的挂载断言，再在 spec 登记后才加 `:cell-renderers="true"` |
