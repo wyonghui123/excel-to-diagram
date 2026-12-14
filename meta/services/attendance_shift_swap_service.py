@@ -25,6 +25,7 @@ from typing import Any, Dict, Optional
 
 from meta.services.attendance_schedule_generator import validate_assignment
 from meta.core.coercion import now_str
+from meta.core.transition_service import TransitionConflict
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -80,16 +81,17 @@ def _load_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_id: int,
     return schedule
 
 
-def _cas_status(conn: sqlite3.Connection, tenant_id: int, request_id: int,
-                from_status: str, to_status: str, extra_sql: str = '',
-                extra_params: tuple = ()) -> bool:
-    """状态 CAS 推进；返回是否命中（未命中即并发/幂等场景）。"""
-    cur = conn.execute(
-        f'UPDATE attendance_shift_swaps SET status=?, updated_at=? {extra_sql} '
-        f'WHERE tenant_id=? AND id=? AND status=?',
-        (to_status, now_str(), *extra_params, tenant_id, request_id, from_status),
-    )
-    return cur.rowcount > 0
+def _apply_status(conn: sqlite3.Connection, request_id: int, action: str,
+                  extra_fields: Optional[Dict[str, Any]] = None) -> None:
+    """状态写回唯一入口（边声明见 attendance_shift_swap.yaml `transitions`）。
+
+    `audit=False`：存量直写无字段审计，收敛后保持同等留痕口径；
+    与排班改写同属调用方事务（`conn` 级共享事务），不另开连接。
+    """
+    from meta.core.state_action import apply_state
+
+    apply_state(conn, 'attendance_shift_swap', 'attendance_shift_swaps', action,
+                request_id, extra_fields=extra_fields, audit=False)
 
 
 def _result(request_id: int, new_status: str, already_applied: bool = False,
@@ -149,14 +151,15 @@ def submit_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         to_status = STATUS_PENDING_APPROVAL
 
     # 用源排班快照回填 shift / seq / work_date / org（避免调用方漏填）
-    conn.execute(
-        'UPDATE attendance_shift_swaps SET shift_id=?, seq=?, work_date=?, '
-        'target_employee_id=?, status=?, updated_at=? '
-        'WHERE tenant_id=? AND id=? AND status=?',
-        (int(source['shift_id']), int(source['seq'] or 1), work_date,
-         int(target_emp) if target_emp else None, to_status, now_str(),
-         tenant_id, request_id, STATUS_DRAFT),
-    )
+    _apply_status(
+        conn, request_id,
+        'submit' if request_type == REQUEST_TYPE_SWAP else 'submit_open',
+        {
+            'shift_id': int(source['shift_id']),
+            'seq': int(source['seq'] or 1),
+            'work_date': work_date,
+            'target_employee_id': int(target_emp) if target_emp else None,
+        })
     return _result(request_id, to_status)
 
 
@@ -181,10 +184,10 @@ def confirm_peer(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         raise ValueError('PEER_MISMATCH: confirmed by %s, expected %s'
                          % (confirmed_by_employee_id, target_emp))
 
-    ok = _cas_status(conn, tenant_id, request_id, STATUS_PENDING_PEER,
-                     STATUS_PENDING_APPROVAL,
-                     extra_sql=', peer_confirmed_at=?', extra_params=(now_str(),))
-    if not ok:
+    try:
+        _apply_status(conn, request_id, 'confirm_peer',
+                      {'peer_confirmed_at': now_str()})
+    except TransitionConflict:
         current = _load_request(conn, tenant_id, request_id)['status']
         if current == STATUS_PENDING_APPROVAL:
             return _result(request_id, current, already_applied=True)
@@ -271,12 +274,16 @@ def approve_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         )
 
     now = now_str()
-    ok = _cas_status(
-        conn, tenant_id, request_id, STATUS_PENDING_APPROVAL, STATUS_APPLIED,
-        extra_sql=', approver_id=?, approved_at=?, applied_at=?, reason=COALESCE(?, reason)',
-        extra_params=(approver_id, now, now, comment),
-    )
-    if not ok:
+    fields: Dict[str, Any] = {
+        'approver_id': approver_id,
+        'approved_at': now,
+        'applied_at': now,
+    }
+    if comment is not None:
+        fields['reason'] = comment
+    try:
+        _apply_status(conn, request_id, 'approve', fields)
+    except TransitionConflict:
         raise ValueError('SHIFT_SWAP_STATUS_INVALID: concurrent update')
     return _result(request_id, STATUS_APPLIED, applied_schedule_ids=affected)
 
@@ -295,13 +302,10 @@ def reject_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
     if request['status'] not in (STATUS_PENDING_PEER, STATUS_PENDING_APPROVAL):
         raise ValueError('SHIFT_SWAP_STATUS_INVALID: %s' % request['status'])
     now = now_str()
-    conn.execute(
-        'UPDATE attendance_shift_swaps SET status=?, approver_id=?, approved_at=?, '
-        'reason=COALESCE(?, reason), updated_at=? '
-        'WHERE tenant_id=? AND id=? AND status IN (?, ?)',
-        (STATUS_REJECTED, approver_id, now, comment, now,
-         tenant_id, request_id, STATUS_PENDING_PEER, STATUS_PENDING_APPROVAL),
-    )
+    fields: Dict[str, Any] = {'approver_id': approver_id, 'approved_at': now}
+    if comment is not None:
+        fields['reason'] = comment
+    _apply_status(conn, request_id, 'reject', fields)
     return _result(request_id, STATUS_REJECTED)
 
 
@@ -317,12 +321,8 @@ def cancel_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
     if operator_employee_id is not None and \
             int(operator_employee_id) != int(request['requester_employee_id']):
         raise ValueError('PEER_MISMATCH: only requester can cancel')
-    conn.execute(
-        'UPDATE attendance_shift_swaps SET status=?, reason=COALESCE(?, reason), '
-        'updated_at=? WHERE tenant_id=? AND id=? AND status IN (?, ?, ?)',
-        (STATUS_CANCELLED, comment, now_str(), tenant_id, request_id,
-         STATUS_DRAFT, STATUS_PENDING_PEER, STATUS_PENDING_APPROVAL),
-    )
+    _apply_status(conn, request_id, 'cancel',
+                  {'reason': comment} if comment is not None else None)
     return _result(request_id, STATUS_CANCELLED)
 
 

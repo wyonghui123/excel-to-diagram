@@ -917,6 +917,18 @@ category_config:
   delete_permission: piece_rate_record:delete
   owner_auto_permission: false
 
+# 状态迁移（动作级单一真源）：状态写回只经 piece_rate_service.confirm / reverse，
+# 服务侧统一走 state_action.apply_state；金额重算与负数冲正行仍在服务事务内完成。
+transitions:
+  - action: confirm
+    from: [DRAFT]
+    to: CONFIRMED
+    permission: piece_rate_record:confirm
+  - action: reverse
+    from: [CONFIRMED]
+    to: REVERSED
+    permission: piece_rate_record:reverse
+
 action_runtime:
   - action_ref: piece_rate_record.confirm
     handler: meta.services.piece_rate_service:confirm_handler

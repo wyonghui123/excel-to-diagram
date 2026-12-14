@@ -329,7 +329,7 @@ class ShipmentService:
             if header['status'] != STATUS_DRAFT:
                 raise ShipmentError('仅草稿交货单可释放', field_name='status',
                                     rule='DN_STATE_INVALID')
-            return self._legacy_transition(delivery_id, STATUS_RELEASED)
+            return self._legacy_transition(delivery_id, 'release', STATUS_RELEASED)
         self._guard_header_transition(header, STATUS_RELEASED, '仅草稿交货单可释放')
         try:
             advance_milestone(self.ds, delivery_id, {'released_at': now_str()},
@@ -345,7 +345,7 @@ class ShipmentService:
             if header['status'] != STATUS_RELEASED:
                 raise ShipmentError('仅已释放交货单可拣货确认',
                                     field_name='status', rule='DN_STATE_INVALID')
-            return self._legacy_transition(delivery_id, STATUS_STAGED)
+            return self._legacy_transition(delivery_id, 'stage', STATUS_STAGED)
         facts = self._facts(delivery_id)
         if not facts.get('released_at') or facts.get('staged_at'):
             raise ShipmentError('仅已释放交货单可拣货确认', field_name='status',
@@ -1209,9 +1209,7 @@ class ShipmentService:
                 if header['status'] not in CANCELLABLE_HEADER_STATUSES:
                     raise ShipmentError('仅草稿或已释放的交货单可取消',
                                         field_name='status', rule='DN_STATE_INVALID')
-                self.ds.execute(
-                    'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                    % _header_table(), [STATUS_CANCELLED, now, delivery_id])
+                self._legacy_transition(delivery_id, 'cancel', STATUS_CANCELLED)
             else:
                 facts = self._facts(delivery_id)
                 if facts.get('cancelled_at') or facts.get('staged_at') \
@@ -1806,12 +1804,13 @@ class ShipmentService:
             new_id = int(rows[0]['id']) if rows else 0
         return new_id
 
-    def _legacy_transition(self, delivery_id: Any, status: str) -> Dict[str, Any]:
-        """旧库（无 deliveries 物理表）兼容：沿用视图状态列。"""
-        now = now_str()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % _header_table(),
-            [status, now, delivery_id])
+    def _legacy_transition(self, delivery_id: Any, action: str,
+                           status: str) -> Dict[str, Any]:
+        """旧库（无 deliveries 物理表）兼容：走声明式迁移（shipment.yaml 单一真源）。"""
+        from meta.core.state_action import apply_state
+
+        apply_state(self.ds, 'shipment', _header_table(), action, delivery_id,
+                    audit=False)
         return {'id': int(delivery_id), 'status': status}
 
     def _unified(self) -> bool:

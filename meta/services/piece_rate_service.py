@@ -687,6 +687,18 @@ def _recompute_amount(record: Dict[str, Any]) -> float:
         record.get('good_qty'), record.get('unit_price'), tiers)
 
 
+def _apply_status(conn: sqlite3.Connection, action: str, record_id: int,
+                  extra_fields: Optional[Dict[str, Any]] = None) -> None:
+    """状态写回唯一入口（边声明见 piece_rate_record.yaml `transitions`）。
+
+    `audit=False`：存量为直接 UPDATE，无字段级审计，收敛后保持同等留痕口径。
+    """
+    from meta.core.state_action import apply_state
+
+    apply_state(conn, 'piece_rate_record', 'piece_rate_records', action,
+                record_id, extra_fields=extra_fields, audit=False)
+
+
 def confirm_records(conn: sqlite3.Connection, tenant_id: int,
                     ids: Iterable[int]) -> Dict[str, Any]:
     """批量确认（DRAFT → CONFIRMED），确认时按快照重算一次金额。
@@ -698,7 +710,6 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
     record_ids = [int(i) for i in ids]
     if not record_ids:
         raise ValueError('PIECE_RECORD_IDS_REQUIRED')
-    now = now_str()
     confirmed = 0
     for record_id in record_ids:
         record = _load_record(conn, tenant_id, record_id)
@@ -708,11 +719,7 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
             raise ValueError('PIECE_RECORD_NOT_DRAFT')
         _check_qty_limit(conn, tenant_id, record)
         amount = _recompute_amount(record)
-        conn.execute(
-            'UPDATE piece_rate_records SET status = ?, amount = ?, updated_at = ? '
-            'WHERE tenant_id = ? AND id = ?',
-            (STATUS_CONFIRMED, amount, now, tenant_id, record_id),
-        )
+        _apply_status(conn, 'confirm', record_id, {'amount': amount})
         confirmed += 1
     return {'confirmed_count': confirmed, 'skipped_count': 0}
 
@@ -756,11 +763,7 @@ def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
     _ensure_not_locked(conn, tenant_id, int(record_id))
 
     now = now_str()
-    conn.execute(
-        'UPDATE piece_rate_records SET status = ?, updated_at = ? '
-        'WHERE tenant_id = ? AND id = ?',
-        (STATUS_REVERSED, now, tenant_id, int(record_id)),
-    )
+    _apply_status(conn, 'reverse', int(record_id))
 
     minutes = record['minutes']
     cur = conn.execute(

@@ -915,19 +915,29 @@ class FulfillmentOrchestrationService:
 
     def _transition_task(self, task: Dict[str, Any], src: str, dst: str, *,
                          reason: str, actor: str) -> None:
-        """受控迁移（状态机守卫 + 事件账同事务；并发下已变更则 fail-loud）。"""
+        """受控迁移（状态机守卫 + 事件账同事务；并发下已变更则 fail-loud）。
+
+        状态写回统一走 `state_action.apply_state`（边声明见 task.yaml
+        `transitions`，动作名 `task_<from>_to_<to>`）；`updated_at` 仍按任务域
+        现有 ISO 口径写入，与 `record_transition` 共用调用方事务。
+        """
+        from meta.core.state_action import apply_state
         from meta.core.task_event_schema import record_transition
         from meta.core.task_state_machine import TransitionContext, require_transition
 
         require_transition(src, dst, TransitionContext(
             actor=actor, actor_kind='human' if actor else 'system'))
-        cursor = self.ds.execute(
-            'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND status = ?',
-            (dst, now_iso(), task['id'], src))
-        if cursor.rowcount == 0:
-            raise OrchestrationStartError(
-                '任务 %s 状态已变化（期望 %s），挂起/释放未生效' % (task['id'], src),
-                rule=HOLD_STATE_CHANGED)
+        apply_state(
+            self.ds, 'task', 'tasks',
+            'task_{0}_to_{1}'.format(src, dst), task['id'],
+            record={'status': src},
+            extra_fields={'updated_at': now_iso()},
+            updated_at_column=None,
+            audit=False,
+            error_factory=lambda exc: OrchestrationStartError(
+                '任务 %s 状态已变化（期望 %s），挂起/释放未生效'
+                % (task['id'], src),
+                rule=HOLD_STATE_CHANGED))
         record_transition(
             self.ds, task_id=task['id'], from_status=src, to_status=dst,
             actor=actor or 'engine', actor_kind='human' if actor else 'system',

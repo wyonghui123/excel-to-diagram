@@ -357,7 +357,9 @@ relations:
 # 状态迁移：批次状态机（DRAFT → READY → EXPORTED）声明为单一事实源。
 # DRAFT 为创建初始态（generate_payroll_batch 落库即 DRAFT，非迁移）；
 # build / rebuild / export 由导出服务内部驱动（无人工迁移动作）。
-# 存量服务侧仍有裸写（test_status_write_boundary 已登记豁免，计数超基线属 B1-T7 既有欠账），B2 收敛到 apply_state。
+# build / rebuild 已在导出服务内收敛到 apply_state（状态写回唯一入口）；
+# export 仍为服务内单语句原子写（S20：status/exported_at/exported_by 同句落库），
+# 存量计数已登记在 test_status_write_boundary 豁免中。
 transitions:
   - action: build
     from: [DRAFT]

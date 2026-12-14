@@ -422,6 +422,20 @@ def _profile_snapshots(conn: sqlite3.Connection, tenant_id: int,
     return snapshots
 
 
+def _apply_batch_status(conn: sqlite3.Connection, action: str,
+                        batch_id: int) -> None:
+    """批次状态写回唯一入口（边声明见 attendance_payroll_input.yaml `transitions`）。
+
+    `rebuild`：重建前回退 DRAFT（DRAFT / READY → DRAFT）；
+    `build`：明细非空置 READY（DRAFT → READY）。
+    与明细重写共用调用方事务（`conn` 级共享事务），不另开连接。
+    """
+    from meta.core.state_action import apply_state
+
+    apply_state(conn, 'attendance_payroll_input', 'attendance_payroll_inputs',
+                action, batch_id, audit=False)
+
+
 def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                         batch_id: int) -> Dict[str, Any]:
     """幂等重建批次明细：先删后建。
@@ -447,11 +461,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         'WHERE tenant_id = ? AND batch_id = ?',
         (tenant_id, batch_id),
     )
-    conn.execute(
-        'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
-        'WHERE tenant_id = ? AND id = ?',
-        (BATCH_DRAFT, now_str(), tenant_id, batch_id),
-    )
+    _apply_batch_status(conn, 'rebuild', batch_id)
 
     employees = _employee_scope(conn, tenant_id, period_start, period_end, group_id)
     # 稽核快照全量覆盖（幂等）：无员工时也要写空快照，避免残留上次结果；
@@ -589,11 +599,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
 
     # 就绪门禁：明细非空才置 READY，空批次保持 DRAFT
     status = BATCH_READY if line_count > 0 else BATCH_DRAFT
-    conn.execute(
-        'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
-        'WHERE tenant_id = ? AND id = ?',
-        (status, now_str(), tenant_id, batch_id),
-    )
+    _apply_batch_status(conn, 'build' if line_count > 0 else 'rebuild', batch_id)
     return {'batch_id': batch_id, 'line_count': line_count, 'status': status}
 
 
