@@ -13,6 +13,7 @@ export const PAGE_TYPE = {
   OBJECT_DETAIL: 'object_detail',
   MULTI_OBJECT_HUB: 'multi_object_hub',
   REPORT: 'report',
+  WORKLIST: 'worklist',
   RULE_CENTER: 'rule_center',
   CUSTOM_PAGE: 'custom_page',
   DASHBOARD: 'dashboard',
@@ -27,6 +28,8 @@ export const PAGE_TYPE_COMPONENTS = {
   [PAGE_TYPE.OBJECT_DETAIL]: () => import('@/views/ObjectDetailPage.vue'),
   [PAGE_TYPE.MULTI_OBJECT_HUB]: () => import('@/views/GenericTabContainer.vue'),
   [PAGE_TYPE.REPORT]: () => import('@/views/MetaReportPage.vue'),
+  // [N1c 2026-12-14] worklist 复用资源页壳：list.queues 队列条 + list.stats 指标 + 行级动作已在该组件内
+  [PAGE_TYPE.WORKLIST]: () => import('@/components/business/MetaResourcePage.vue'),
   [PAGE_TYPE.RULE_CENTER]: () => import('@/views/RuleCenterPage.vue'),
 }
 
@@ -37,6 +40,7 @@ export const PAGE_TYPE_ROUTE_TEMPLATES = {
   [PAGE_TYPE.OBJECT_LIST]: '/objects/{primary_object_type}',
   [PAGE_TYPE.OBJECT_DETAIL]: '/objects/{primary_object_type}/{id}',
   [PAGE_TYPE.MULTI_OBJECT_HUB]: '/{menu_code}',
+  [PAGE_TYPE.WORKLIST]: '/{menu_code}',
   [PAGE_TYPE.CUSTOM_PAGE]: '/{menu_code}',
   [PAGE_TYPE.DASHBOARD]: '/{menu_code}',
 }

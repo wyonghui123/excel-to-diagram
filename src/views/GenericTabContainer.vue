@@ -122,7 +122,7 @@ const apiTabs = computed(() => {
     // 条件: 叶子 object_list，或「自身即页面」的 hub（isSelfPage）。
     // 非自页 hub（arch-data / master-data 等有 children 的）仍须走 children 分支，
     // 它们渲染的是聚合视图而非单个对象列表。
-    objectType: (child.page_type === PAGE_TYPE.OBJECT_LIST || isSelfPage)
+    objectType: ([PAGE_TYPE.OBJECT_LIST, PAGE_TYPE.WORKLIST].includes(child.page_type) || isSelfPage)
       ? child.primary_object_type
       : null,
     pageType: child.page_type,

@@ -84,7 +84,7 @@ function _resolveComponent(menu) {
 function _buildProps(menu) {
   const props = {}
 
-  if (menu.page_type === PAGE_TYPE.OBJECT_LIST || menu.page_type === PAGE_TYPE.REPORT) {
+  if ([PAGE_TYPE.OBJECT_LIST, PAGE_TYPE.REPORT, PAGE_TYPE.WORKLIST].includes(menu.page_type)) {
     if (menu.primary_object_type) {
       props.objectType = menu.primary_object_type
     }

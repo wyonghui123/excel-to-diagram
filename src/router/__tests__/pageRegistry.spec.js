@@ -13,12 +13,17 @@ describe('pageRegistry 唯一真源（T6）', () => {
   it('组件型 page_type 都有懒加载组件，custom_page/dashboard 不注册组件', () => {
     for (const type of [
       PAGE_TYPE.OBJECT_LIST, PAGE_TYPE.OBJECT_DETAIL, PAGE_TYPE.MULTI_OBJECT_HUB,
-      PAGE_TYPE.REPORT, PAGE_TYPE.RULE_CENTER
+      PAGE_TYPE.REPORT, PAGE_TYPE.RULE_CENTER, PAGE_TYPE.WORKLIST
     ]) {
       expect(typeof PAGE_TYPE_COMPONENTS[type]).toBe('function')
     }
     expect(PAGE_TYPE_COMPONENTS[PAGE_TYPE.CUSTOM_PAGE]).toBeUndefined()
     expect(PAGE_TYPE_COMPONENTS[PAGE_TYPE.DASHBOARD]).toBeUndefined()
+  })
+
+  it('worklist 复用资源页壳，路径模板按菜单编码（N1c）', () => {
+    expect(PAGE_TYPE.WORKLIST).toBe('worklist')
+    expect(PAGE_TYPE_ROUTE_TEMPLATES[PAGE_TYPE.WORKLIST]).toBe('/{menu_code}')
   })
 
   it('默认路径模板按 page_type 解析', () => {

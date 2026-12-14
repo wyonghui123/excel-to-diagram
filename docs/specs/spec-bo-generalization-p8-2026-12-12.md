@@ -1218,3 +1218,16 @@ P-5 是 §14.6 里唯一「已上线代码当场存在」的性能项：`evalAny
 | 验证 | 前端 `resourceStats.spec.js` **6 passed**；后端 `test_ui_view_config_schema.py` **11 passed**（含 N1a 正例 + `lable` 拼错拦截）；`test_ui_meta_all.py` **46 passed**（新增 metrics 下发顺序/suffix/title 断言）；`test_ui_meta_unit_all.py` **34 passed** |
 | 边界 | 只做「取数后的展示映射」；指标数值仍由各域 `stats.url` 聚合端点提供，不新增聚合端点、不改 SQL、无 DDL/无 schema 漂移（纯 UI 层） |
 | 未做 | 不做 `overview` floorplan（N1b）、不做通用 KPI 卡组件抽离（N1c）；不迁移其他页面的 KPI 手写块 |
+
+### 14.12 实施记录：N1c worklist floorplan（2026-12-14，已提交）
+
+N1b 取消后，N1 只剩 worklist。核查发现**不需要新组件**：`MetaResourcePage` 已经消费 `list.queues`（队列按钮条）、`list.stats`（指标条，14.11 已声明化）、行级动作与通用表单抽屉，因此 worklist 只是给它一个 page_type 入口。
+
+| 项 | 内容 |
+|---|---|
+| 契约 | `PAGE_TYPE` 增 `WORKLIST='worklist'`；组件映射到 `@/components/business/MetaResourcePage.vue`；路径模板 `/{menu_code}`（worklist 是「菜单即队列页」，不是 `/objects/{type}`） |
+| 4 个消费方 | `dynamicRoutes._buildProps` 把 `primary_object_type` 注入 `objectType`（与 object_list / report 同分支）；`GenericTabContainer` 让 hub 内 worklist 叶子 tab 也拿到 `objectType`（否则 `MetaResourcePage` 的必填 prop 缺失）；`routeTemplate` / `useMenuPermissions` 无需改动（自动从注册表取值） |
+| 零回归 | 新类型只新增键，既有 6 个 page_type 的映射、模板、props 分支逐字未改；未声明 worklist 的菜单行为不变 |
+| 验证 | `pageRegistry.spec.js` **5 passed**（含 worklist 组件+模板断言）；前端分层守卫 `test_frontend_layering_guard.py` **11 passed**（新增 `router → components/business` 的懒加载引用未越层） |
+| 边界 | 不改 `MetaResourcePage` 内部；不改 `queues` / `stats` payload 形态；不新增 YAML |
+| 未做 | 不做 N2 渲染器注册表；不做 `DASHBOARD` 组件登记（14.2 已登记为已知缺口） |
