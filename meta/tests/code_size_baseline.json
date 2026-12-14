@@ -25,7 +25,7 @@
     "meta/core/app_loader.py": 946,
     "meta/core/app_registry.py": 1053,
     "meta/core/association_engine.py": 1749,
-    "meta/core/audit_service.py": 1555,
+    "meta/core/audit_service.py": 1558,
     "meta/core/bo_framework.py": 1012,
     "meta/core/collaboration_port.py": 895,
     "meta/core/datasource.py": 833,

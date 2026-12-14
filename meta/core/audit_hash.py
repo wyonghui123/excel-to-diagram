@@ -24,8 +24,11 @@ import services，故算法与串链写入归 core；``meta/services/audit_hash_
 """
 import hashlib
 import json
+import logging
 import threading
 from typing import Any, Dict, Optional
+
+_logger = logging.getLogger(__name__)
 
 #: 链起点（首条记录的前驱 hash）
 ZERO_HASH = '0' * 64
@@ -45,6 +48,9 @@ HASH_FIELDS = (
 
 _CHAIN_LOCK = threading.RLock()
 _last_hash: Optional[str] = None
+
+#: 已确认「audit_logs 缺链列」的 DB 标识（降级判定缓存，避免重复 PRAGMA）
+_CHAIN_UNSUPPORTED = set()
 
 #: 入库时由列默认值补齐的字段（写入方省略该键 → DB 落默认值）。
 #: 若按空串参与 hash，校验时读回的是默认值 → 必然假篡改。
@@ -75,11 +81,50 @@ def compute_row_hash(prev_hash: str, record: Dict[str, Any]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _ds_key(ds) -> str:
+    """连接标识：优先 DB 路径，退化到对象 id（用于缓存「无链列」判定）。"""
+    for attr in ('db_path', 'path'):
+        value = getattr(ds, attr, None)
+        if value:
+            return str(value)
+    return 'id:{0}'.format(id(ds))
+
+
+def supports_chain(ds) -> bool:
+    """当前 DB 是否有 ``prev_hash`` / ``row_hash`` 列。
+
+    历史 DDL（``meta/scripts/init_database.py`` 的极简 13 列版本、v318 迁移前的
+    生产库）没有这两列。链是**可降级**的旁路能力：缺列时必须退回普通插入，
+    绝不能让审计写失败拖垮业务写（历史上正是这条导致 ``Failed to write audit
+    log: no such column: row_hash`` 并让用例拿不到审计行）。
+    """
+    key = _ds_key(ds)
+    if key in _CHAIN_UNSUPPORTED:
+        return False
+    try:
+        cur = ds.execute("PRAGMA table_info(audit_logs)")
+        rows = cur.fetchall() if cur is not None else []
+    except Exception:
+        rows = []
+    names = {row[1] for row in rows}
+    if {'prev_hash', 'row_hash'} <= names:
+        return True
+    if rows:
+        # 表存在但缺列 → 固化判定，避免每次插入都付一次 PRAGMA
+        _CHAIN_UNSUPPORTED.add(key)
+        _logger.warning(
+            '[audit_hash] audit_logs 缺 prev_hash/row_hash 列（%s），'
+            '本次降级为不串链；补齐请跑 meta/migrations/v318 或 init_database 新 DDL', key)
+    return False
+
+
 def last_chained_hash(ds) -> str:
     """读取最近一条**已串链**记录的 row_hash（无则返回链起点）。
 
     走 id 主键倒序扫描，遇到第一条非 NULL row_hash 即停；链健全时只读 1 行。
     """
+    if not supports_chain(ds):
+        return ZERO_HASH
     cur = ds.execute(
         "SELECT row_hash FROM audit_logs WHERE row_hash IS NOT NULL "
         "ORDER BY id DESC LIMIT 1"
@@ -118,6 +163,11 @@ def insert_chained_record(ds, table: str, record: Dict[str, Any]) -> Any:
         新行 id（DataSource.insert / cursor.lastrowid）
     """
     global _last_hash
+    if not supports_chain(ds):
+        # 降级：老 DDL 无链列，退回普通插入（审计不能因链能力缺失而丢行）
+        record.pop('prev_hash', None)
+        record.pop('row_hash', None)
+        return _insert_row(ds, table, record)
     with _CHAIN_LOCK:
         prev_hash = _last_hash or last_chained_hash(ds)
         record['prev_hash'] = prev_hash
@@ -128,6 +178,7 @@ def insert_chained_record(ds, table: str, record: Dict[str, Any]) -> Any:
 
 
 def reset_chain_cache() -> None:
-    """清空进程内链缓存（切换 DB / 离线 backfill 后必须调用）。"""
+    """清空进程内缓存（切换 DB / 离线 backfill / 补列后必须调用）。"""
     global _last_hash
     _last_hash = None
+    _CHAIN_UNSUPPORTED.clear()

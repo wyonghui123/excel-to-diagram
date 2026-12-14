@@ -23,7 +23,7 @@ from meta.core.audit_hash import (
     reset_chain_cache,
 )
 from meta.services.audit_hash_chain import backfill_chain, verify_chain
-from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests.shared.db_schema import AUDIT_LOGS_DDL, create_audit_logs
 
 pytestmark = pytest.mark.unit
 
@@ -148,3 +148,46 @@ def test_compute_row_hash_is_stable_across_type_affinity(conn):
     record = _record(object_id='123', user_id=123)
     assert compute_row_hash(ZERO_HASH, record) == compute_row_hash(
         ZERO_HASH, dict(record, object_id=123, user_id='123'))
+
+
+#: 老 DDL：v2 列齐全但**没有** prev_hash/row_hash（v318 迁移前的真实形态）
+_LEGACY_AUDIT_DDL = AUDIT_LOGS_DDL.replace(
+    '    prev_hash CHAR(64),\n    row_hash CHAR(64),\n', '')
+assert 'row_hash' not in _LEGACY_AUDIT_DDL, '老 DDL 构造失效：链列未被移除'
+
+
+def test_insert_degrades_on_legacy_schema():
+    """老库无 prev_hash/row_hash 时必须降级为普通插入，审计行不能丢。
+
+    回归：v5.58 接线后 `meta/scripts/init_database.py` 建出的极简库插入直接报
+    `no such column: row_hash`，审计行静默丢失（variant materialize 用例转红）。
+    """
+    reset_chain_cache()
+    conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    conn.execute(_LEGACY_AUDIT_DDL)
+    ds = _MemDS(conn)
+
+    row_id = insert_chained_record(ds, 'audit_logs', _record())
+
+    assert row_id
+    stored = conn.execute(
+        'SELECT object_type, new_value FROM audit_logs WHERE id = ?', (row_id,)).fetchone()
+    assert stored['object_type'] == 'user'
+    assert stored['new_value'] == 'b'
+
+
+def test_verify_and_backfill_reject_legacy_schema():
+    """老库跑离线 CLI 要给可执行提示，而不是裸的 `no such column`。"""
+    reset_chain_cache()
+    conn = sqlite3.connect(':memory:')
+    conn.execute(_LEGACY_AUDIT_DDL)
+
+    with pytest.raises(RuntimeError) as verify_err:
+        verify_chain(conn)
+    assert 'prev_hash' in str(verify_err.value)
+
+    with pytest.raises(RuntimeError) as backfill_err:
+        backfill_chain(conn)
+    assert 'prev_hash' in str(backfill_err.value)
+

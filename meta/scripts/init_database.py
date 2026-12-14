@@ -197,7 +197,9 @@ def init_database(force: bool = False):
             ip_address TEXT,
             user_agent TEXT,
             created_at TEXT,
-            extra_data TEXT
+            extra_data TEXT,
+            prev_hash CHAR(64),
+            row_hash CHAR(64)
         )
         """,
         """

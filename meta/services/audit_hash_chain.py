@@ -36,6 +36,15 @@ from meta.core.db_path import get_meta_db_path
 AUDIT_TABLE = 'audit_logs'
 
 
+def _assert_chain_columns(conn: sqlite3.Connection) -> None:
+    """老库（v318 迁移前 / 极简 DDL）没有链列时给出可执行提示，而不是 "no such column"。"""
+    names = {row[1] for row in conn.execute(f"PRAGMA table_info({AUDIT_TABLE})").fetchall()}
+    if not {'prev_hash', 'row_hash'} <= names:
+        raise RuntimeError(
+            f'{AUDIT_TABLE} 缺 prev_hash/row_hash 列：先跑 meta/migrations/v318 审计链迁移，'
+            '或用新 DDL（meta/scripts/init_database.py）重建库后再 backfill/verify。')
+
+
 def _last_hash_before(conn: sqlite3.Connection, start_id: int) -> str:
     """start_id 之前最近一条已串链行的 row_hash。"""
     cur = conn.execute(
@@ -57,6 +66,7 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
     Returns:
         实际补链的行数
     """
+    _assert_chain_columns(conn)
     cur = conn.execute(
         f"SELECT id FROM {AUDIT_TABLE} WHERE id >= ? AND row_hash IS NULL ORDER BY id ASC",
         (start_id,),
@@ -111,6 +121,7 @@ def verify_chain(conn: sqlite3.Connection, start_id: int = 0) -> List[Dict[str, 
       2. 已串链行的 prev_hash 必须等于前一条已串链行的 row_hash；
       3. row_hash 必须等于 sha256(prev_hash + payload)。
     """
+    _assert_chain_columns(conn)
     cur = conn.execute(
         f"SELECT id, prev_hash, row_hash, {', '.join(HASH_FIELDS)} FROM {AUDIT_TABLE} "
         "WHERE id >= ? ORDER BY id ASC",
