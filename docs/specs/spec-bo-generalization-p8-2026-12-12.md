@@ -1630,7 +1630,7 @@ ui_view_config:
 
 | 候选 | 缺什么 | 结论 |
 |---|---|---|
-| `auditLogFormat` 的 5 张表 | 后端无 `/audit/meta/field-labels`（对象类型已有 TODO） | 暂不接；先补端点，再按「键集守卫」迁移 |
+| `auditLogFormat` 的 5 张表 | **对象类型已接线**：不新增端点，直接读既有 `/meta/objects`（`objectTypeService`，启动已加载）；优先级 = 行级注入 → 本地别名表（文案钉死）→ 注册表 → 原值。**字段名表**仍依赖 `/audit/logs` 的逐行 `field_name_label` 注入（`_enrich_log_labels` 已用 DisplayNameService），故不补字段端点 | 已执行（P1-E），本地表退化为「历史别名 + 伪类型 + 文案钉死」，不再为新 BO 加键 |
 | `permissionLevels.js` | 端点已有（`/api/v2/meta/enums/permission_level`），但有 `manage` 历史值 | 待 D-1 决策（文件内 TODO 已登记），本轮不动 |
 | `taskKind.js` | 后端 `task_kind_profile` 是维度表，无展示端点；`BOARD_TAB_KINDS` 顺序属产品排序 | 不动；顺序表不属元数据 |
 | `TASK_STATUS_LABELS` / 5 处状态表 | 见 §11.5（后端缺枚举 / 会生成 CHECK 约束） | 维持既有结论 |

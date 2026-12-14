@@ -14,6 +14,7 @@
  */
 
 import { useAuditMetaStore } from '@/stores/auditMetaStore'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 
 // [P1-A] 懒加载 auditMetaStore 实例 (避免模块加载时 Pinia 未就绪)
 //   - 首次调用 _getMetaStore() 时 try useAuditMetaStore(), 失败/未就绪返回 null
@@ -44,6 +45,9 @@ function _getMetaStore() {
  *
  * TODO(P2): 后端新增 /audit/meta/object-types 接口后, getObjectTypeLabel 可改为
  *           auditMetaStore 优先 (与 getActionLabel 一致), 此表可进一步缩减.
+ * [P1-E 2026-12-14 已接线] 不再需要新端点：对象类型中文名直接读后端注册表
+ *   `/meta/objects`（objectTypeService，启动时已加载）。本表退化为「历史别名 +
+ *   审计伪类型 + 文案钉死」，**不再为新 BO 加键**；详见 getObjectTypeLabel。
  */
 export const OBJECT_TYPE_LABELS = {
   // 身份与权限
@@ -147,10 +151,15 @@ export function isInternalAction(action) {
  */
 export function getObjectTypeLabel(type, log) {
   if (!type) return ''
-  // 优先级 1: 后端注入的 label 字段
+  // 优先级 1: 后端注入的 label 字段（_enrich_log_labels，行级最权威）
   if (log && log.object_type_label) return log.object_type_label
-  // 优先级 2: 本地翻译表 (降级)
-  return OBJECT_TYPE_LABELS[type] || type
+  // 优先级 2: 本地别名表（历史别名 role/user_group、审计伪类型、需要钉死文案的键）
+  if (OBJECT_TYPE_LABELS[type]) return OBJECT_TYPE_LABELS[type]
+  // 优先级 3: 后端注册表 /meta/objects（新 BO 无需再往本地表加键）
+  const metaLabel = objectTypeService.labels && objectTypeService.labels[type]
+  if (metaLabel) return metaLabel
+  // 优先级 4: 原值
+  return type
 }
 
 /**
