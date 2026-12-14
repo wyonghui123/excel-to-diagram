@@ -1,16 +1,17 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 555 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 556 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (429)
+## （根目录） (430)
 
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1188 行 · 2026-12-14
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 925 行 · 2026-12-14
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1262 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
+- [零售 POS 头部产品研究（第二轮）：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决](research-retail-head-products-r2-2026-12-14.md) · 162 行 · 2026-12-14
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 782 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
 - [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 613 行 · 2026-12-13
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 895 行 · 2026-12-13

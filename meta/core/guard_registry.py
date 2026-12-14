@@ -1737,3 +1737,9 @@ def hu_nesting_invariants(ctx: GuardContext) -> GuardResult:
                 '容器嵌套深度超过上限 {0} 层'.format(depth_limit), 'parent_hu_id')
         current = _to_int(row.get('parent_hu_id'))
     return GuardResult.pass_()
+
+
+# [R1.5 2026-12-14] 零售域守卫（D11）在独立模块实现，导入即注册。
+# 放在文件末尾：``retail_guards`` 反向导入本模块的 GUARDS / GuardResult，
+# 必须等本模块定义完成后才执行，否则循环导入拿不到符号。
+from meta.core import retail_guards  # noqa: E402,F401  (注册副作用)

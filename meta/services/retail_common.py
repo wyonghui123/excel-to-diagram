@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Sequence
 
 from meta.core.coercion import now_str
@@ -21,6 +22,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 
 __all__ = (
     'RetailError', 'now', 'tenant_id', 'scoped_rows', 'transaction_scope',
+    'date_key', 'parse_cutoff', 'resolve_business_date',
 )
 
 
@@ -47,6 +49,53 @@ def now() -> str:
 def tenant_id() -> int:
     """当前租户 ID（无上下文回落默认租户 1）。"""
     return current_tenant_id()
+
+
+def date_key(value: Any) -> str:
+    """把日期 / 日期时间串截成 ``YYYY-MM-DD``（空值返回空串）。"""
+    return str(value or '').strip().replace('T', ' ')[:10]
+
+
+def parse_cutoff(value: Any) -> dtime:
+    """解析营业日切点 ``HH:MM[:SS]``；非法报 ``STORE_DAY_CUTOFF_INVALID``。"""
+    text = str(value or '00:00').strip()
+    for fmt in ('%H:%M', '%H:%M:%S'):
+        try:
+            return datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    raise RetailError('STORE_DAY_CUTOFF_INVALID',
+                      '营业日切点格式非法（HH:MM[:SS]）: %r' % value,
+                      {'field_name': 'day_cutoff_time'})
+
+
+def resolve_business_date(moment: Any = None,
+                          cutoff_time: Any = '00:00') -> str:
+    """按营业日切点换算 ``business_date``（早于切点归前一营业日，D-R17）。
+
+    唯一实现（SSOT #2）：班次、交易、日结共用，禁止各处另写换算。
+    ``moment`` 可传 ``datetime`` / ``YYYY-MM-DD[ HH:MM[:SS]]``；空值取当前时刻。
+    """
+    if isinstance(moment, datetime):
+        stamp = moment
+    elif isinstance(moment, date):
+        stamp = datetime.combine(moment, dtime(0, 0))
+    elif moment in (None, ''):
+        stamp = datetime.now()
+    else:
+        text = str(moment).strip().replace('T', ' ')
+        try:
+            stamp = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise RetailError('SHIFT_BUSINESS_DATE_INVALID',
+                              '营业日格式非法: %r' % moment,
+                              {'field_name': 'business_date'}) from exc
+
+    cutoff = parse_cutoff(cutoff_time)
+    business_day = stamp.date()
+    if stamp.time() < cutoff:
+        business_day -= timedelta(days=1)
+    return business_day.isoformat()
 
 
 def _rows(data_source: Any, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:

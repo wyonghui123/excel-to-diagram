@@ -339,3 +339,28 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R1.5 2026-12-14] 动作 / 守卫登记（D-R32）
+# 声明只追加不覆盖（D-R22）；起始金额每班一次且必须早于首笔 posted 交易。
+actions:
+  - id: store_shift_declaration_add
+    name: 追加声明
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift_declaration.add"
+    description: "追加声明（起始金额每班一次；盲关后补录需 note）"
+    action_ref: store_shift_declaration.add
+    authorization:
+      permission: retail:add_declaration
+
+action_runtime:
+  - action_ref: store_shift_declaration.add
+    handler: meta.services.retail_actions:add_declaration_handler
+    description: "追加声明：起始金额一次 + 早于首笔 posted + 盲关后补录需原因"
+    permission: retail:add_declaration
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_declaration_add
+    actions: [crud_create]

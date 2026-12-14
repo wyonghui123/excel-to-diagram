@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+"""零售 R1.5：枚举三处一致性（D-R33）。
+
+依据: docs/specs/spec-retail-module-scope-2026-12-13.md §12.7.1 D-5 / §12.7.4
+      D-R33（YAML ``enum_values`` / v561 seed / DDL CHECK 三处同值）
+
+口径：
+  · ``locked`` 枚举 = YAML 值集 == v561 seed == v560 DDL CHECK，三处必须完全相同；
+  · ``tender_type`` 是 ``extensible``（门店可增值）→ 只校验 YAML ↔ seed 相同，
+    且 DDL **不得**出现 CHECK（否则门店无法扩展支付方式）。
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core import yaml_compat as yaml  # noqa: E402
+from meta.migrations.v560__retail_store_tables import TABLE_SQLS  # noqa: E402
+from meta.migrations.v561__retail_enum_seed import NEW_ENUMS  # noqa: E402
+
+SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
+
+#: enum_type_id → (table, column)；locked 枚举（三处一致）
+LOCKED_ENUM_TARGETS = (
+    ('store_franchise_type', 'store_profiles', 'franchise_type'),
+    ('store_price_control_mode', 'store_profiles', 'price_control_mode'),
+    ('store_profile_status', 'store_profiles', 'status'),
+    ('store_calendar_status', 'store_calendars', 'status'),
+    ('store_cash_register_status', 'store_cash_registers', 'status'),
+    ('store_shift_status', 'store_shifts', 'status'),
+    ('shift_declaration_type', 'store_shift_declarations', 'type'),
+    ('cash_drawer_session_status', 'cash_drawer_sessions', 'status'),
+)
+
+EXTENSIBLE_ENUM = 'tender_type'
+
+
+def _seed_values(enum_type_id):
+    for current, _name, _mutability, values in NEW_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v561 未播种枚举 %s' % enum_type_id)
+
+
+def _mutability(enum_type_id):
+    for current, _name, mutability, _values in NEW_ENUMS:
+        if current == enum_type_id:
+            return mutability
+    raise AssertionError('v561 未播种枚举 %s' % enum_type_id)
+
+
+@lru_cache(maxsize=1)
+def _enum_index():
+    """一次性解析全部 schema：enum_type_id → 已声明值集（避免逐枚举重读）。"""
+    index = {}
+    for path in sorted(SCHEMA_DIR.glob('*.yaml')):
+        data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        for field in data.get('fields') or []:
+            if not isinstance(field, dict):
+                continue
+            source = ((field.get('value_help') or {}).get('source') or {})
+            enum_type_id = source.get('enum_type_id')
+            if not enum_type_id:
+                continue
+            values = {item.get('value') for item in (field.get('enum_values') or [])
+                      if isinstance(item, dict)}
+            index.setdefault(enum_type_id, set()).update(
+                value for value in values if value)
+    return {key: frozenset(value) for key, value in index.items()}
+
+
+def _yaml_values(enum_type_id):
+    """``enum_type_id`` 在全部 schema 中声明的 ``enum_values`` 值集。"""
+    return set(_enum_index().get(enum_type_id) or ())
+
+
+def _ddl_check_values(table, column):
+    """从 v560 DDL 解析 ``CHECK (column IN (...))`` 的值集；无 CHECK 返回 None。"""
+    sql = TABLE_SQLS.get(table) or ''
+    marker = '%s IN (' % column
+    index = sql.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = sql.find(')', start)
+    raw = sql[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+@pytest.mark.parametrize('enum_type_id, table, column', LOCKED_ENUM_TARGETS)
+def test_locked_enum_is_consistent(enum_type_id, table, column):
+    """locked 枚举：YAML / seed / DDL CHECK 三处完全一致。"""
+    assert _mutability(enum_type_id) == 'locked'
+    seed = _seed_values(enum_type_id)
+    assert _yaml_values(enum_type_id) == seed, 'YAML enum_values 与 v561 seed 漂移'
+    assert _ddl_check_values(table, column) == seed, 'DDL CHECK 与 v561 seed 漂移'
+
+
+def test_tender_type_is_extensible_without_ddl_check():
+    """tender_type：YAML ↔ seed 一致，且不写 DDL CHECK（门店可扩展）。"""
+    assert _mutability(EXTENSIBLE_ENUM) == 'extensible'
+    seed = _seed_values(EXTENSIBLE_ENUM)
+    assert _yaml_values(EXTENSIBLE_ENUM) == seed
+    assert _ddl_check_values(
+        'store_shift_declarations', 'tender_type') is None

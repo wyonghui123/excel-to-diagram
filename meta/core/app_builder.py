@@ -514,6 +514,13 @@ class ApplicationBuilder:
         app.register_blueprint(permission_bp)
         app.register_blueprint(intent_bp)
         app.register_blueprint(bo_action_bp)
+        # [零售 D11 R1.5 2026-12-14] 门店可营业状态只读（POS 开单前置，D-7）。
+        #   与 meta/server.py 同址登记；数据源注入用本 builder 的实例。
+        from meta.api.retail_api import (
+            init_services as init_retail_services, retail_bp,
+        )
+        init_retail_services(self._data_source)
+        app.register_blueprint(retail_bp)
         app.register_blueprint(db_admin_bp)
         app.register_blueprint(task_api_bp)
         app.register_blueprint(pricing_bp)

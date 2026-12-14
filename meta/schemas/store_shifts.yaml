@@ -463,3 +463,106 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R1.5 2026-12-14] 动作 / 守卫登记（D-R32）
+# 动作统一走通用动作端点 POST /api/v2/action/<action_ref>，权限码 retail:<动作>；
+# 守卫拦截绕过服务层的通用 CRUD 写（实现见 meta/core/retail_guards.py）。
+actions:
+  - id: store_shift_open
+    name: 开班
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.open"
+    description: "开班（门店可营业 + 收银台归属 + 同日同台唯一）"
+    action_ref: store_shift.open
+    authorization:
+      permission: retail:open_shift
+  - id: store_shift_suspend
+    name: 挂起
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.suspend"
+    description: "挂起班次（open → suspended）"
+    action_ref: store_shift.suspend
+    authorization:
+      permission: retail:suspend_shift
+  - id: store_shift_resume
+    name: 恢复
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.resume"
+    description: "恢复班次（suspended → open）"
+    action_ref: store_shift.resume
+    authorization:
+      permission: retail:resume_shift
+  - id: store_shift_blind_close
+    name: 盲关
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.blind_close"
+    description: "盲关班次（释放收银台；有待过账交易需 force + force_reason）"
+    action_ref: store_shift.blind_close
+    authorization:
+      permission: retail:blind_close_shift
+  - id: store_shift_close
+    name: 关账
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.close"
+    description: "关账（blind_closed → closed；需现金盘点声明）"
+    action_ref: store_shift.close
+    authorization:
+      permission: retail:close_shift
+  - id: store_shift_void
+    name: 作废班次
+    type: action
+    method: POST
+    path: "/api/v2/action/store_shift.void"
+    description: "作废班次（仅无 posted 交易；必须填 reason）"
+    action_ref: store_shift.void
+    authorization:
+      permission: retail:void_shift
+
+action_runtime:
+  - action_ref: store_shift.open
+    handler: meta.services.retail_actions:open_shift_handler
+    description: "开班：门店可营业 / 收银台归属 / 同台互斥"
+    permission: retail:open_shift
+    governance: audit
+    idempotent: false
+  - action_ref: store_shift.suspend
+    handler: meta.services.retail_actions:suspend_shift_handler
+    description: "挂起班次"
+    permission: retail:suspend_shift
+    governance: audit
+    idempotent: true
+  - action_ref: store_shift.resume
+    handler: meta.services.retail_actions:resume_shift_handler
+    description: "恢复班次"
+    permission: retail:resume_shift
+    governance: audit
+    idempotent: true
+  - action_ref: store_shift.blind_close
+    handler: meta.services.retail_actions:blind_close_shift_handler
+    description: "盲关班次（释放收银台）"
+    permission: retail:blind_close_shift
+    governance: audit
+    idempotent: false
+  - action_ref: store_shift.close
+    handler: meta.services.retail_actions:close_shift_handler
+    description: "关账（需现金盘点声明）"
+    permission: retail:close_shift
+    governance: audit
+    idempotent: false
+  - action_ref: store_shift.void
+    handler: meta.services.retail_actions:void_shift_handler
+    description: "作废班次（仅无 posted 交易）"
+    permission: retail:void_shift
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_shift_open
+    actions: [crud_create]
+  - name: retail_shift_close
+    actions: [crud_update]

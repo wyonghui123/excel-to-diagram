@@ -411,3 +411,45 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R1.5 2026-12-14] 动作 / 守卫登记（D-R32）
+# 备用金与应收现金都是派生值（D-R22 / SSOT #3·#4），动作只传班次与实点。
+actions:
+  - id: cash_drawer_session_open
+    name: 开箱
+    type: action
+    method: POST
+    path: "/api/v2/action/cash_drawer_session.open"
+    description: "开箱（班次须 open；opening_float 由 start_amount 派生）"
+    action_ref: cash_drawer_session.open
+    authorization:
+      permission: retail:open_drawer
+  - id: cash_drawer_session_close
+    name: 关箱
+    type: action
+    method: POST
+    path: "/api/v2/action/cash_drawer_session.close"
+    description: "关箱（实点必填；expected_cash 与溢短只记录不调账）"
+    action_ref: cash_drawer_session.close
+    authorization:
+      permission: retail:close_drawer
+
+action_runtime:
+  - action_ref: cash_drawer_session.open
+    handler: meta.services.retail_actions:open_drawer_handler
+    description: "开箱：班次 open + 备用金派生 + 单会话互斥"
+    permission: retail:open_drawer
+    governance: audit
+    idempotent: false
+  - action_ref: cash_drawer_session.close
+    handler: meta.services.retail_actions:close_drawer_handler
+    description: "关箱：实点必填，记录 expected_cash 与溢短"
+    permission: retail:close_drawer
+    governance: audit
+    idempotent: false
+
+guards:
+  - name: retail_drawer_open
+    actions: [crud_create]
+  - name: retail_drawer_close
+    actions: [crud_update]

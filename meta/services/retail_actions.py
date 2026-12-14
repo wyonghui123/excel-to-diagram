@@ -1,0 +1,175 @@
+# -*- coding: utf-8 -*-
+"""零售 D11 · R1 动作 handlers（声明于三张 R1 YAML 的 ``action_runtime``）。
+
+动作清单：
+  · `store_shift.open` / `suspend` / `resume` / `blind_close` / `close` / `void`
+  · `store_shift_declaration.add`
+  · `cash_drawer_session.open` / `close`
+
+口径：
+  · 只做机械转发：取 actor → 实例化服务 → 调方法 → 领域错误码透传；
+  · 业务判定与事务边界都在服务层（``is_store_open`` / ``cash_totals`` /
+    ``transaction_scope``），本模块不承载规则、不另开事务；
+  · 数据源由平台动作数据源解析，避免 handler 自己拼库路径。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from meta.core.action_kernel import failure as _fail, success as _ok
+from meta.services.cash_drawer_service import CashDrawerService
+from meta.services.retail_common import RetailError
+from meta.services.store_shift_service import StoreShiftService
+
+
+def _data_source():
+    from meta.core.action_audit import resolve_action_data_source
+
+    data_source = resolve_action_data_source()
+    if data_source is None:
+        raise RuntimeError('零售动作需要可用的数据源')
+    return data_source
+
+
+def _actor(params: Dict[str, Any]) -> Any:
+    for key in ('actor', 'user_id', 'operator'):
+        value = params.get(key)
+        if value not in (None, ''):
+            return value
+    try:
+        from meta.core.user_context import current_user
+
+        user = current_user() or {}
+    except Exception:  # noqa: BLE001 - 无请求上下文时回落 system
+        user = {}
+    return (user.get('user_id') or user.get('id') or user.get('username')
+            or 'system')
+
+
+def _run(action):
+    """统一执行：领域错误转失败回执（错误码原样透传）。"""
+    try:
+        return action()
+    except RetailError as exc:
+        return _fail(exc.message, exc.code)
+
+
+# --------------------------------------------------------------------- 班次
+def open_shift_handler(params: Dict[str, Any],
+                       context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.open`（开班）。"""
+    params = dict(params or {})
+
+    def action():
+        shift = StoreShiftService(_data_source()).open_shift(
+            params, actor=_actor(params))
+        return _ok(shift, '班次 %s 已开班' % shift.get('shift_no'))
+
+    return _run(action)
+
+
+def suspend_shift_handler(params: Dict[str, Any],
+                          context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.suspend`（挂起）。"""
+    params = dict(params or {})
+    return _run(lambda: _ok(
+        StoreShiftService(_data_source()).suspend_shift(
+            _shift_id(params), actor=_actor(params)), '班次已挂起'))
+
+
+def resume_shift_handler(params: Dict[str, Any],
+                         context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.resume`（恢复）。"""
+    params = dict(params or {})
+    return _run(lambda: _ok(
+        StoreShiftService(_data_source()).resume_shift(
+            _shift_id(params), actor=_actor(params)), '班次已恢复'))
+
+
+def blind_close_shift_handler(params: Dict[str, Any],
+                              context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.blind_close`（盲关，释放收银台）。"""
+    params = dict(params or {})
+
+    def action():
+        shift = StoreShiftService(_data_source()).blind_close_shift(
+            _shift_id(params), params, actor=_actor(params))
+        return _ok(shift, '班次已盲关')
+
+    return _run(action)
+
+
+def close_shift_handler(params: Dict[str, Any],
+                        context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.close`（关账，需现金盘点声明）。"""
+    params = dict(params or {})
+
+    def action():
+        shift = StoreShiftService(_data_source()).close_shift(
+            _shift_id(params), params, actor=_actor(params))
+        return _ok(shift, '班次已关账')
+
+    return _run(action)
+
+
+def void_shift_handler(params: Dict[str, Any],
+                       context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift.void`（作废，仅无 posted 交易）。"""
+    params = dict(params or {})
+
+    def action():
+        shift = StoreShiftService(_data_source()).void_shift(
+            _shift_id(params), params, actor=_actor(params))
+        return _ok(shift, '班次已作废')
+
+    return _run(action)
+
+
+# --------------------------------------------------------------------- 声明
+def add_declaration_handler(params: Dict[str, Any],
+                            context=None) -> Dict[str, Any]:
+    """BO Action：`store_shift_declaration.add`（追加声明）。"""
+    params = dict(params or {})
+
+    def action():
+        declaration = StoreShiftService(_data_source()).add_declaration(
+            _shift_id(params), params, actor=_actor(params))
+        return _ok(declaration, '声明已追加')
+
+    return _run(action)
+
+
+# --------------------------------------------------------------------- 钱箱
+def open_drawer_handler(params: Dict[str, Any],
+                        context=None) -> Dict[str, Any]:
+    """BO Action：`cash_drawer_session.open`（开箱，备用金派生）。"""
+    params = dict(params or {})
+
+    def action():
+        session = CashDrawerService(_data_source()).open_session(
+            params, actor=_actor(params))
+        return _ok(session, '钱箱已开箱')
+
+    return _run(action)
+
+
+def close_drawer_handler(params: Dict[str, Any],
+                         context=None) -> Dict[str, Any]:
+    """BO Action：`cash_drawer_session.close`（关箱，记录溢短）。"""
+    params = dict(params or {})
+
+    def action():
+        session = CashDrawerService(_data_source()).close_session(
+            _session_id(params), params, actor=_actor(params))
+        return _ok(session, '钱箱已关箱')
+
+    return _run(action)
+
+
+# --------------------------------------------------------------------- 入参
+def _shift_id(params: Dict[str, Any]) -> Any:
+    return params.get('shift_id') or params.get('id')
+
+
+def _session_id(params: Dict[str, Any]) -> Any:
+    return params.get('session_id') or params.get('id')

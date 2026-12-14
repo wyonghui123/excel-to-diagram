@@ -23,18 +23,18 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_bool, as_int
+# resolve_business_date 在此重新导出（实现与营业日 SSOT 在 retail_common）
 from meta.services.retail_common import (
-    RetailError, now, scoped_rows, tenant_id, transaction_scope,
+    RetailError, date_key, now, resolve_business_date, scoped_rows, tenant_id,
+    transaction_scope,
 )
 from meta.services.store_profile_service import StoreProfileService
 
 SHIFT_TABLE = 'store_shifts'
 REGISTER_TABLE = 'store_cash_registers'
-CALENDAR_TABLE = 'store_calendars'
 DECLARATION_TABLE = 'store_shift_declarations'
 DRAWER_TABLE = 'cash_drawer_sessions'
 TXN_TABLE = 'retail_transactions'
@@ -59,53 +59,7 @@ DECLARATION_TENDER = 'tender_declaration'
 DECLARATION_TYPES = frozenset({DECLARATION_START_AMOUNT, DECLARATION_TENDER})
 TENDER_CASH = 'cash'
 
-CALENDAR_BLOCKED_STATUSES = frozenset({'closed', 'holiday'})
 REGISTER_ACTIVE = 'active'
-
-
-def resolve_business_date(moment: Any = None,
-                          cutoff_time: Any = '00:00') -> str:
-    """按营业日切点换算 ``business_date``（早于切点归前一营业日，D-R17）。
-
-    ``moment`` 可传 ``datetime`` / ``YYYY-MM-DD[ HH:MM[:SS]]``；空值取当前时刻。
-    """
-    if isinstance(moment, datetime):
-        stamp = moment
-    elif isinstance(moment, date):
-        stamp = datetime.combine(moment, dtime(0, 0))
-    elif moment in (None, ''):
-        stamp = datetime.now()
-    else:
-        text = str(moment).strip().replace('T', ' ')
-        try:
-            stamp = datetime.fromisoformat(text)
-        except ValueError as exc:
-            raise RetailError('SHIFT_BUSINESS_DATE_INVALID',
-                              '营业日格式非法: %r' % moment,
-                              {'field_name': 'business_date'}) from exc
-
-    cutoff = _parse_cutoff(cutoff_time)
-    business_day = stamp.date()
-    if stamp.time() < cutoff:
-        business_day -= timedelta(days=1)
-    return business_day.isoformat()
-
-
-def _parse_cutoff(value: Any) -> dtime:
-    text = str(value or '00:00').strip()
-    for fmt in ('%H:%M', '%H:%M:%S'):
-        try:
-            return datetime.strptime(text, fmt).time()
-        except ValueError:
-            continue
-    raise RetailError('STORE_DAY_CUTOFF_INVALID',
-                      '营业日切点格式非法（HH:MM[:SS]）: %r' % value,
-                      {'field_name': 'day_cutoff_time'})
-
-
-def _date_key(value: Any) -> str:
-    text = str(value or '').strip().replace('T', ' ')
-    return text[:10]
 
 
 class StoreShiftService:
@@ -153,7 +107,22 @@ class StoreShiftService:
                               '开班缺少必填字段: %s' % ', '.join(missing),
                               {'missing': missing})
 
-        profile = StoreProfileService(self.ds).require_active_profile(store_id)
+        business_date = date_key(payload.get('business_date'))
+        verdict = StoreProfileService(self.ds).is_store_open(
+            store_id, business_date=business_date or None)
+        if verdict['reason'] == 'profile_missing':
+            raise RetailError(
+                'STORE_PROFILE_MISSING',
+                '门店 %s 未配置经营属性，不能开班次 / 建交易' % store_id,
+                {'location_id': store_id})
+        if verdict['reason'] == 'profile_inactive':
+            raise RetailError(
+                'STORE_PROFILE_INACTIVE',
+                '门店 %s 经营状态为 %s，不能开班次'
+                % (store_id, verdict['profile_status']),
+                {'location_id': store_id, 'status': verdict['profile_status']})
+        business_date = business_date or verdict['business_date']
+
         self._require_register(register_id, store_id)
 
         force = as_bool(payload.get('force'))
@@ -164,21 +133,13 @@ class StoreShiftService:
                 '强制开班必须填写 force_reason',
                 {'field_name': 'force_reason'})
 
-        business_date = (_date_key(payload.get('business_date'))
-                         or resolve_business_date(None,
-                                                  profile.get('day_cutoff_time')))
-        if not business_date:
-            raise RetailError('SHIFT_BUSINESS_DATE_INVALID', '营业日为空',
-                              {'field_name': 'business_date'})
-
-        calendar_status = self._calendar_status(store_id, business_date)
-        if calendar_status in CALENDAR_BLOCKED_STATUSES and not force:
+        if not verdict['open'] and not force:
             raise RetailError(
                 'SHIFT_DAY_CLOSED',
                 '门店 %s 营业日 %s 为 %s，不能开班（如需开班请带 force）'
-                % (store_id, business_date, calendar_status),
+                % (store_id, business_date, verdict['calendar_status']),
                 {'store_id': store_id, 'business_date': business_date,
-                 'calendar_status': calendar_status})
+                 'calendar_status': verdict['calendar_status']})
 
         occupied = self._active_shift_on_register(register_id)
         if occupied is not None:
@@ -454,15 +415,6 @@ class StoreShiftService:
                 {'register_id': register_id, 'status': register.get('status')})
         return register
 
-    def _calendar_status(self, store_id: Any,
-                         business_date: str) -> Optional[str]:
-        rows = scoped_rows(
-            self.ds,
-            'SELECT status FROM store_calendars WHERE store_id = ? '
-            'AND date(business_date) = ? ORDER BY id DESC LIMIT 1',
-            [store_id, _date_key(business_date)], CALENDAR_TABLE)
-        return str(rows[0].get('status')) if rows else None
-
     def _active_shift_on_register(self, register_id: Any) -> Optional[Dict[str, Any]]:
         rows = scoped_rows(
             self.ds,
@@ -479,7 +431,7 @@ class StoreShiftService:
             'SELECT id FROM store_shifts WHERE store_id = ? '
             'AND date(business_date) = ? AND register_id = ? AND shift_no = ? '
             'LIMIT 1',
-            [store_id, _date_key(business_date), register_id, shift_no],
+            [store_id, date_key(business_date), register_id, shift_no],
             SHIFT_TABLE)
         return bool(rows)
 
@@ -489,7 +441,7 @@ class StoreShiftService:
             self.ds,
             'SELECT COUNT(*) AS n FROM store_shifts WHERE store_id = ? '
             'AND date(business_date) = ? AND register_id = ?',
-            [store_id, _date_key(business_date), register_id], SHIFT_TABLE)
+            [store_id, date_key(business_date), register_id], SHIFT_TABLE)
         used = int(rows[0].get('n') or 0) if rows else 0
         return '%03d' % (used + 1)
 

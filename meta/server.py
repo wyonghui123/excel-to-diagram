@@ -1268,6 +1268,10 @@ def create_app(db_path=None):
     from meta.api.bo_action_api import bo_action_bp
     app.register_blueprint(bo_action_bp)
 
+    # [零售 D11 R1.5 2026-12-14] 门店可营业状态只读（POS 开单前置，D-7）。
+    from meta.api.retail_api import retail_bp
+    app.register_blueprint(retail_bp)
+
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp
     app.register_blueprint(db_admin_bp)

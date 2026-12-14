@@ -9,6 +9,8 @@
   · ``shift_id`` 只能指向 ``status='open'`` 的班次；班次关闭后不得新开钱箱；
   · 手工开钱箱（``is_forced_open=true``）必须填 ``force_reason``（审计由调用方落，D-R18）；
   · 溢短 = ``closing_count - expected_cash``，只记录不调账，差异进日结与 ``tasks``（D-R9）；
+  · 现金合计只有一个入口（D-R31 / SSOT #4）：``cash_totals(shift_id)`` 供关箱与
+    日结共用，``day_totals(store_id, business_date)`` 供 R6 日结快照，禁止另写 SUM；
   · ``expected_cash`` = 备用金 + 现金收付净额；R1 无交易表时退化为备用金，
     R4 起由 ``retail_payments``（cash + registered，join posted 交易）派生。
 """
@@ -18,10 +20,11 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_bool, as_int
 from meta.services.retail_common import (
-    RetailError, now, scoped_rows, tenant_id, transaction_scope,
+    RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
 from meta.services.store_shift_service import (
-    DECLARATION_TABLE, DRAWER_TABLE, STATUS_OPEN, StoreShiftService,
+    DECLARATION_TABLE, DRAWER_TABLE, SHIFT_TABLE, STATUS_OPEN,
+    StoreShiftService,
 )
 
 PAYMENT_TABLE = 'retail_payments'
@@ -69,6 +72,41 @@ class CashDrawerService:
             "AND type = 'start_amount'",
             [shift_id], DECLARATION_TABLE)
         return float(rows[0].get('total') or 0.0) if rows else 0.0
+
+    def cash_totals(self, shift_id: Any) -> Dict[str, Any]:
+        """班次现金合计（SSOT #4）：备用金 + 现金收付净额。
+
+        关箱 ``expected_cash`` 与日结共用此函数（R1 无交易表时净额为 0）。
+        """
+        opening = self.derive_opening_float(shift_id)
+        cash_in, cash_out = self._cash_flow(shift_id=shift_id)
+        return {
+            'shift_id': as_int(shift_id),
+            'opening_float': opening,
+            'cash_in': cash_in,
+            'cash_out': cash_out,
+            'cash_net': cash_in - cash_out,
+            'expected_cash': opening + cash_in - cash_out,
+        }
+
+    def day_totals(self, store_id: Any,
+                   business_date: Any) -> Dict[str, Any]:
+        """营业日现金合计（SSOT #4）：门店各班次备用金 + 现金收付净额。
+
+        R6 日结只允许调本函数取现金口径，禁止自写 SUM。
+        """
+        opening = self._opening_float_total(store_id, business_date)
+        cash_in, cash_out = self._cash_flow(
+            store_id=store_id, business_date=business_date)
+        return {
+            'store_id': as_int(store_id),
+            'business_date': date_key(business_date),
+            'opening_float': opening,
+            'cash_in': cash_in,
+            'cash_out': cash_out,
+            'cash_net': cash_in - cash_out,
+            'expected_cash': opening + cash_in - cash_out,
+        }
 
     # ---------------------------------------------------------------- 开箱
     def open_session(self, payload: Dict[str, Any],
@@ -147,7 +185,8 @@ class CashDrawerService:
                 {'session_id': session_id, 'status': session.get('status')})
 
         closing_count = self._closing_count(payload.get('closing_count'))
-        expected_cash = self._expected_cash(session)
+        expected_cash = self.cash_totals(
+            session.get('shift_id')).get('expected_cash', 0.0)
         self.ds.update(DRAWER_TABLE, session_id, {
             'closing_count': closing_count,
             'expected_cash': expected_cash,
@@ -165,25 +204,53 @@ class CashDrawerService:
             [shift_id], DRAWER_TABLE)
         return int(rows[0].get('n') or 0) if rows else 0
 
-    def _expected_cash(self, session: Dict[str, Any]) -> float:
-        """应有现金 = 备用金 + 现金收付净额（无交易表时退化为备用金）。"""
-        opening = float(session.get('opening_float') or 0.0)
+    def _opening_float_total(self, store_id: Any,
+                             business_date: Any) -> float:
+        """营业日备用金合计 = 该门店该营业日全部 ``start_amount`` 声明之和。"""
+        rows = scoped_rows(
+            self.ds,
+            'SELECT COALESCE(SUM(d.amount), 0) AS total '
+            'FROM store_shift_declarations d '
+            'JOIN ' + SHIFT_TABLE + ' s ON s.id = d.shift_id '
+            "WHERE d.tenant_id = ? AND s.tenant_id = ? AND d.type = 'start_amount' "
+            'AND s.store_id = ? AND date(s.business_date) = ?',
+            [tenant_id(), tenant_id(), as_int(store_id),
+             date_key(business_date)], DECLARATION_TABLE)
+        return float(rows[0].get('total') or 0.0) if rows else 0.0
+
+    def _cash_flow(self, shift_id: Any = None, store_id: Any = None,
+                   business_date: Any = None) -> tuple:
+        """现金收付合计 = 现金支付 × posted 交易；缺表时返回 ``(0.0, 0.0)``。"""
         if not (self._table_exists(PAYMENT_TABLE)
                 and self._table_exists(TXN_TABLE)):
-            return opening
-        tid = tenant_id()
+            return 0.0, 0.0
+        conditions = [
+            'p.tenant_id = ?', 't.tenant_id = ?',
+            "p.tender_type = 'cash'", "p.status = 'registered'",
+            "t.status = 'posted'",
+        ]
+        params: List[Any] = [tenant_id(), tenant_id()]
+        if shift_id is not None:
+            conditions.append('t.shift_id = ?')
+            params.append(as_int(shift_id))
+        else:
+            conditions.append('t.store_id = ?')
+            conditions.append('date(t.business_date) = ?')
+            params.extend([as_int(store_id), date_key(business_date)])
         rows = scoped_rows(
             self.ds,
             "SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' "
-            "THEN p.amount ELSE -p.amount END), 0) AS flow "
+            'THEN p.amount ELSE 0 END), 0) AS cash_in, '
+            "COALESCE(SUM(CASE WHEN p.direction = 'out' "
+            'THEN p.amount ELSE 0 END), 0) AS cash_out '
             'FROM retail_payments p '
             'JOIN retail_transactions t ON t.id = p.transaction_id '
-            "WHERE p.tenant_id = ? AND t.tenant_id = ? "
-            "AND p.tender_type = 'cash' AND p.status = 'registered' "
-            "AND t.status = 'posted' AND t.shift_id = ?",
-            [tid, tid, session.get('shift_id')], PAYMENT_TABLE)
-        cash_flow = float(rows[0].get('flow') or 0.0) if rows else 0.0
-        return opening + cash_flow
+            'WHERE ' + ' AND '.join(conditions),
+            params, PAYMENT_TABLE)
+        if not rows:
+            return 0.0, 0.0
+        return (float(rows[0].get('cash_in') or 0.0),
+                float(rows[0].get('cash_out') or 0.0))
 
     def _table_exists(self, table_name: str) -> bool:
         rows = scoped_rows(

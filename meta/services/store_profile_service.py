@@ -12,7 +12,9 @@
     至少填一项（D-R11）；
   · 营业日切点 ``day_cutoff_time`` 是 ``business_date`` 的唯一声明点（D-R17），
     本服务只校验格式，业务日换算见 ``store_shift_service.resolve_business_date``；
-  · 负库存开关不落本表（D-R12），读 ``allow_negative_stock`` 控制参数。
+  · 负库存开关不落本表（D-R12），读 ``allow_negative_stock`` 控制参数；
+  · 「此刻能否开单」只有一个判定入口 ``is_store_open``（D-R31 / SSOT #1）：
+    profile 状态 ∧ 该营业日营业日历，开班 / 建交易 / 日结共用。
 """
 from __future__ import annotations
 
@@ -22,18 +24,22 @@ from typing import Any, Dict, Optional
 
 from meta.core.coercion import as_int
 from meta.services.retail_common import (
-    RetailError, now, scoped_rows, tenant_id, transaction_scope,
+    RetailError, date_key, now, resolve_business_date, scoped_rows, tenant_id,
+    transaction_scope,
 )
 
 PROFILE_TABLE = 'store_profiles'
 LOCATION_TABLE = 'locations'
+CALENDAR_TABLE = 'store_calendars'
 
 STORE_ROLE = 'store'
 LOCATION_ACTIVE = 'active'
+PROFILE_ACTIVE = 'active'
 
 FRANCHISE_TYPES = frozenset({'direct', 'franchise', 'joint'})
 PRICE_CONTROL_MODES = frozenset({'central', 'store_editable', 'store_range'})
-PROFILE_STATUSES = frozenset({'active', 'suspended', 'closed'})
+PROFILE_STATUSES = frozenset({PROFILE_ACTIVE, 'suspended', 'closed'})
+CALENDAR_BLOCKED_STATUSES = frozenset({'closed', 'holiday'})
 
 FK_COLUMNS = (
     'manager_employee_id', 'default_rate_table_id',
@@ -84,15 +90,81 @@ class StoreProfileService:
         return row
 
     def require_active_profile(self, location_id: Any) -> Dict[str, Any]:
-        """门店 profile 必须存在且 ``status='active'``（「今天能否开单」单点）。"""
-        row = self.require_profile(location_id)
-        if str(row.get('status') or '').strip() != 'active':
+        """要求门店可营业；返回 profile（错误码与 ``is_store_open`` 一致）。"""
+        verdict = self.is_store_open(location_id)
+        if verdict['open']:
+            return self.find_by_location(location_id) or {}
+        if verdict['reason'] == 'profile_missing':
+            raise RetailError(
+                'STORE_PROFILE_MISSING',
+                '门店 %s 未配置经营属性，不能开班次 / 建交易' % location_id,
+                {'location_id': location_id})
+        if verdict['reason'] == 'profile_inactive':
             raise RetailError(
                 'STORE_PROFILE_INACTIVE',
                 '门店 %s 经营状态为 %s，不能开班次'
-                % (location_id, row.get('status')),
-                {'location_id': location_id, 'status': row.get('status')})
-        return row
+                % (location_id, verdict['profile_status']),
+                {'location_id': location_id,
+                 'status': verdict['profile_status']})
+        raise RetailError(
+            'STORE_NOT_OPEN',
+            '门店 %s 营业日 %s 为 %s，当前不可开单'
+            % (location_id, verdict['business_date'],
+               verdict['calendar_status']),
+            {'location_id': location_id,
+             'business_date': verdict['business_date'],
+             'calendar_status': verdict['calendar_status']})
+
+    def is_store_open(self, location_id: Any, at: Any = None,
+                      business_date: Any = None) -> Dict[str, Any]:
+        """门店「此刻能否开单」唯一判定（D-R31 / SSOT #1）。
+
+        ``open = profile.status=='active' ∧ 该营业日营业日历未闭店``；
+        营业日由 ``store_profile.day_cutoff_time`` 从 ``at`` 换算，调用方已冻结
+        营业日时可直接传 ``business_date``。
+
+        返回 ``{open, reason, location_id, profile_status, calendar_status,
+        business_date, open_time, close_time}``；``reason`` ∈
+        ``profile_missing / profile_inactive / calendar_closed /
+        calendar_holiday``。本函数不抛业务错，由调用方据 ``reason`` 决定错误码
+        与是否接受 ``force``。
+        """
+        verdict = {
+            'open': False,
+            'reason': 'profile_missing',
+            'location_id': as_int(location_id),
+            'profile_status': None,
+            'calendar_status': None,
+            'business_date': date_key(business_date) or None,
+            'open_time': None,
+            'close_time': None,
+        }
+        profile = self.find_by_location(location_id)
+        if profile is None:
+            return verdict
+
+        verdict['profile_status'] = str(profile.get('status') or '').strip()
+        if not verdict['business_date']:
+            verdict['business_date'] = resolve_business_date(
+                at, profile.get('day_cutoff_time'))
+        calendar = self._calendar_row(location_id, verdict['business_date'])
+        if calendar is None:
+            verdict['calendar_status'] = 'open'  # 无记录按营业处理
+        else:
+            verdict['calendar_status'] = str(
+                calendar.get('status') or '').strip()
+            verdict['open_time'] = calendar.get('open_time')
+            verdict['close_time'] = calendar.get('close_time')
+
+        if verdict['profile_status'] != PROFILE_ACTIVE:
+            verdict['reason'] = 'profile_inactive'
+            return verdict
+        if verdict['calendar_status'] in CALENDAR_BLOCKED_STATUSES:
+            verdict['reason'] = 'calendar_' + verdict['calendar_status']
+            return verdict
+        verdict['open'] = True
+        verdict['reason'] = None
+        return verdict
 
     # ------------------------------------------------------------ 地点校验
     def assert_store_location(self, location_id: Any) -> Dict[str, Any]:
@@ -180,6 +252,17 @@ class StoreProfileService:
         with transaction_scope(self.ds):
             self.ds.update(PROFILE_TABLE, profile_id, values)
         return self.get_profile(profile_id) or {}
+
+    # ---------------------------------------------------------------- 内部
+    def _calendar_row(self, store_id: Any,
+                      business_date: Any) -> Optional[Dict[str, Any]]:
+        rows = scoped_rows(
+            self.ds,
+            'SELECT status, open_time, close_time FROM store_calendars '
+            'WHERE store_id = ? AND date(business_date) = ? '
+            'ORDER BY id DESC LIMIT 1',
+            [store_id, date_key(business_date)], CALENDAR_TABLE)
+        return rows[0] if rows else None
 
     # ---------------------------------------------------------------- 校验
     def _validated(self, payload: Dict[str, Any],
