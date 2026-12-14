@@ -114,8 +114,9 @@ def summarize(data: dict) -> dict:
     tot = data['totals']
     stmts = tot['num_statements']
     covered = tot['covered_lines']
-    branches = tot['num_branches']
-    miss_br = tot['missing_branches']
+    # 行口径的 JSON 不含 num_branches / missing_branches 键，故一律 get 兜底
+    branches = tot.get('num_branches', 0)
+    miss_br = tot.get('missing_branches', 0)
     return {
         'statements': stmts,
         'covered_lines': covered,
@@ -140,14 +141,15 @@ def gaps(data: dict, top: int = 20) -> list:
         cov = _pct(s['covered_lines'], s['num_statements'])
         if cov >= GAP_MAX_COVERAGE:
             continue
+        branches = s.get('num_branches', 0)
         rows.append({
             'file': path.replace('\\', '/'),
             'statements': s['num_statements'],
             'missing': s['missing_lines'],
             'line_pct': cov,
-            'branches': s['num_branches'],
-            'branch_pct': (_pct(s['num_branches'] - s['missing_branches'], s['num_branches'])
-                           if s['num_branches'] else None),
+            'branches': branches,
+            'branch_pct': (_pct(branches - s.get('missing_branches', 0), branches)
+                           if branches else None),
         })
     rows.sort(key=lambda r: -r['missing'])
     return rows[:top]
