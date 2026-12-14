@@ -8,7 +8,24 @@
 
 ---
 
-## 当前覆盖率状态
+## 当前覆盖率状态（2026-12-14 实测，v5.57）
+
+**采集方式**：`COVERAGE_PROCESS_START=.coveragerc` + `PYTHONPATH=scripts/coverage_bootstrap` + `python test.py --all --chunks 8 --no-perf-gate`，43 个 `.coverage.*` 片段 `coverage combine`。**不要**用 `PYTEST_ADDOPTS='--cov=...'`（会破坏 `!variant` 等自定义 YAML 构造器注册，见 `docs/testing/test-efficiency-spec.md` §11.7h）。
+
+**跑批口径**：Total 27,059（P=26,529 / F=60 / E=42 / S=437），耗时 3,109s。F/E 属夹具漂移，不影响覆盖率有效性（只有已执行行计入覆盖）。
+
+| 模块 | 覆盖率 | 语句数 | 未覆盖 | 目标 | 差距 |
+|------|:-------:|------:|------:|:----:|:----:|
+| meta/core（含 interceptors） | 75.4% | 71,083 | 17,477 | 80% | -4.6 |
+| meta/services | 79.2% | 112,735 | 23,448 | 70% | +9.2 |
+| meta/api | 59.1% | 25,052 | 10,248 | 80% | -20.9 |
+| **总计** | **73.6%** | **279,855** | **73,753** | **75%** | **-1.4** |
+
+- 文件级：1,873 个文件，**<60% 375 个**，**=0% 37 个**。
+- <60% 且语句数 TOP10：`query_service` 56.3%/1279、`write_scope_interceptor` 48.9%/1212、`permission_dimension_api` 51.3%/1186、`association_engine` 32.2%/1119、`manage_api` 47.8%/962、`migration_runner` 59.6%/742、`export_import_api` 43.6%/660、`org_service` 29.1%/656、`app_builder` 41.8%/603、`fulfillment_reconcile` 55.9%/551。
+- 优先补齐方向：`association_engine`（v2 关联查询接线前提）、`org_service`、`export_import_api` 三处语句多且覆盖低，收益最大。
+
+## 历史基线（2026-05-29，已被上文取代）
 
 | 模块 | 覆盖率 | 目标 | 差距 |
 |------|:-------:|:----:|:----:|
