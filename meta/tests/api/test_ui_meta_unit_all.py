@@ -450,6 +450,27 @@ def test_parse_variant_access_keeps_valid_and_drops_invalid():
     }
 
 
+def test_variant_index_only_when_declared():
+    """[N3b] variant_access 索引：未声明不出键；声明后归一 roles/priority。"""
+    from types import SimpleNamespace
+    from meta.api.meta_api import _variant_index
+
+    assert _variant_index(None) == {}
+    assert _variant_index(SimpleNamespace()) == {}
+    assert _variant_index(SimpleNamespace(
+        ui_view_config=SimpleNamespace(variant_access={}))) == {}
+
+    meta = SimpleNamespace(ui_view_config=SimpleNamespace(variant_access={
+        'finance_view': {'roles': ['finance'], 'priority': 10},
+        'broken': 'not-a-dict',
+        'odd_priority': {'roles': [], 'priority': 'high'},
+    }))
+    assert _variant_index(meta) == {
+        'finance_view': {'roles': ['finance'], 'priority': 10},
+        'odd_priority': {'roles': [], 'priority': 0},
+    }
+
+
 @pytest.fixture(scope='module')
 def api_client():
     from meta.tests.conftest import get_shared_app

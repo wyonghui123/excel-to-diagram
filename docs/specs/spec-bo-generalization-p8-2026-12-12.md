@@ -1299,14 +1299,14 @@ ui_view_config:
 |---|---|
 | 解析 | `yaml_loader.parse_ui_view_config` 增解析 `variant_access`（**已实现**）：只留已声明变体名、roles 小写归一、非法项 warn 丢弃；`UIViewConfig` 增 `variant_access` 字段 |
 | 命中 | `resolve_variant_by_role(access, user_roles)` 纯函数（**已实现**，位于 `variant_merge.py`）：roles 空命中全部 → 有交集命中 → priority 最大 → 同值取声明顺序；无命中返回 None |
-| 下发（默认） | 未显式指定视图时：用 `resolve_variant_by_role` 选一个变体名，再走既有 `get_view_config(object, view_name)`（即 M0 的合并与缓存通路）；未声明 `variant_access` ⇒ 传 `None`，行为与现状逐字一致 |
+| 下发（默认） | **角色选择在前端**：`/ui-meta` 的 `meta` 块下发 `variant_access` 索引（仅 `{roles, priority}`，不含 patch），前端用登录角色选默认变体后再带 `?view=` 取合并结果。**已实现**（`_variant_index`，未声明时不出键） |
 | 下发（显式切换） | URL `?view=<name>` 优先于角色默认；变体名不存在 ⇒ 回落基础视图 + `warn UNKNOWN_VARIANT`（200，不 404） |
 | 合并 | 复用既有 `apply_variant`，**不新增合并逻辑**；`apply_variant` 已补 `variant_access={}`（变体本身不透出索引） |
 | 缓存 | 前端 `metaService` 与后端 ui-meta 缓存 key 统一为 `object + view + rolesHash + schema_version`；**缺 rolesHash 会造成跨角色串缓存**，属本批最高风险 |
 
 #### 14.15.3 前端
 
-- `useListDisplay`：拿索引 → 与 `authStore` 角色求交 → 得到默认变体 id → **切换时才**请求 `?view=<id>`（首屏不预取），结果替换 `metaConfig.list`。
+- `useListDisplay`：拿索引 → 与 `authStore` 角色求交（复用 `resolve_variant_by_role` 同款规则）→ 命中则在**首次请求就带 `?view=`**（不先取 base 再取变体，避免双请求）；未命中走原请求链路。
 - 入口：列表工具栏「角色视图」下拉（与 B3「视图」popover 分区展示，不合并），选择写入 URL `?view=`，可分享可回退。
 - 优先级：服务端变体 = 角色默认基线；本地命名视图应用后覆盖当前会话（刷新回角色默认），存储键 `meta-ui:list-views:<objectType>` 不变。
 - 降级：二次请求失败 → 保留 base 列表 + toast，不阻塞列表。
@@ -1324,14 +1324,14 @@ ui_view_config:
 | 索引体积 | ≤200B / 对象；`/ui-meta` 总增幅 ≤5% |
 | 请求数 | 首屏 +0；仅在用户切换变体时 +1 |
 | 服务端成本 | `_apply_variant` 在 ui-meta 构建期完成，**不新增 SQL**；变体结果随 ui-meta 缓存复用 |
-| 缓存 | 变体请求命中 TTL 缓存；角色变更使 `rolesHash` 变化即自然失效 |
+| 缓存 | 复用既有 `object:view` 键（`view_config_service.get_view_config`）——按**变体名**分键，天然不存在「跨角色串缓存」；不引入 rolesHash（后端无调用方角色身份，强加只会引入伪造面） |
 
 #### 14.15.6 分阶段（每阶段独立提交、可回滚）
 
 | 阶段 | 内容 | 前端可见变化 |
 |---|---|---|
 | N3a | `variant_access` 契约 + `yaml_loader` 解析 + `resolve_variant_by_role` + 单测 | 无（不下发）**已提交** |
-| N3b | `?view=` 选择 + `_apply_variant` + 缓存键 + 后端测试 | 无（前端未接线） |
+| N3b | `meta` 块下发 `variant_access` 索引 + 单测 | 无（前端未消费）**已提交** |
 | N3c | 前端索引/切换/URL query + vitest | 有 |
 | N3d | 首个试点对象（1 个已有双角色场景的 BO） | 有 |
 
@@ -1346,7 +1346,8 @@ ui_view_config:
 
 | 风险 | 等级 | 缓解 |
 |---|---|---|
-| 缓存缺 rolesHash → 用户看到别人的列 | 高 | key 单测 + 双角色集成用例 + 评审强制项 |
+| 客户端声明的角色可被伪造 | 低 | 角色只决定「默认展示哪套列」，不构成授权边界；字段可读性与可编辑性仍由 `field_policies` 兜底；缓存按 view 名分键，不会串 |
+| 后端无调用方角色身份 | 已确认 | `meta_api` 中 `roles` 历来只是「列/字段的角色元数据」，无 `current_user`；故 N3 不引入服务端角色判定，避免造出可伪造的信任边界 |
 | 变体与本地命名视图语义混淆 | 中 | UI 分区（角色视图 / 我的视图）+ 文档写明优先级 |
 | 变体爆炸导致 payload 膨胀 | 中 | ≤10/对象 + 索引 ≤200B + 体积断言 |
 | 变体声明与字段权限冲突 | 中 | 变体只改「可见列集合」，最终仍经 `field_policies` 过滤；不绕过权限 |

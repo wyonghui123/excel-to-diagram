@@ -388,6 +388,30 @@ def _valid_roles(roles: Any) -> bool:
     return isinstance(roles, list) and all(isinstance(r, str) and r for r in roles)
 
 
+def _variant_index(meta_obj) -> dict:
+    """[N3b 2026-12-14] 变体角色索引：只下发 {变体名: {roles, priority}}，不含 patch。
+
+    用途：前端按自己的登录角色选中默认变体后，再带 `?view=<名>` 取合并结果。
+    未声明 `variant_access` ⇒ 返回空 dict，调用方不下发该键（payload 与历史一致）。
+    """
+    base = getattr(meta_obj, 'ui_view_config', None) if meta_obj else None
+    access = getattr(base, 'variant_access', None) or {}
+    if not isinstance(access, dict):
+        return {}
+    index: dict = {}
+    for name, cfg in access.items():
+        if not isinstance(cfg, dict):
+            continue
+        priority = cfg.get('priority', 0)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            priority = 0
+        index[str(name)] = {
+            'roles': [str(role) for role in (cfg.get('roles') or [])],
+            'priority': priority,
+        }
+    return index
+
+
 def _field_conditions(ui: Any, field_id: str, field_map: dict,
                       warnings: list, where: str) -> dict:
     """字段级展示条件（表单与详情共用）。
@@ -895,6 +919,11 @@ def get_ui_meta(object_type: str):
     if explain:
         meta_block['sources'] = _ui_view_sources(
             object_type, view if effective_view != 'default' else None)
+
+    # [N3b] 仅在声明 variant_access 时下发角色索引（未声明 ⇒ 键不存在，payload 不变）
+    variant_index = _variant_index(meta_obj)
+    if variant_index:
+        meta_block['variant_access'] = variant_index
 
     data.update({
         'object_type': object_type,
