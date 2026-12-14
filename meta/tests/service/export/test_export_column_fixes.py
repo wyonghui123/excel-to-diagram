@@ -105,6 +105,34 @@ class TestExportVisibleFallback:
             print(f"[PASS] relationship.{field_id} export={result}")
 
 
+class TestPiiFieldsExcludedFromGenericExport:
+    """[PII 2026-12-14] L3/L4 声明字段不经通用导出
+
+    通用导出没有审批 / 水印 / 一次性下载，导出明文会绕过「PII 默认掩码」；
+    授权导出走 /api/v2/person/pii/export（L3 审批；L4 拒绝）。
+    """
+
+    def test_candidate_pii_fields_excluded(self):
+        from meta.core.models import registry
+
+        ie_svc = ImportExportService(None)
+        obj = registry.get('candidate')
+        assert obj is not None, 'candidate 未注册'
+
+        phone = next((f for f in obj.fields if f.id == 'phone'), None)
+        email = next((f for f in obj.fields if f.id == 'email'), None)
+        assert phone is not None and email is not None
+
+        # phone=L3+last4 / email=L3+redacted：通用导出应排除
+        assert ie_svc._should_export_field(obj, phone) is False
+        assert ie_svc._should_export_field(obj, email) is False
+
+        # 非 PII 字段不受影响（保持既有导出口径）
+        name = next((f for f in obj.fields if f.id == 'name'), None)
+        assert name is not None
+        assert ie_svc._should_export_field(obj, name) is True
+
+
 class TestBoDensityExclusion:
     """[G-05] bo_density 不导出测试
 

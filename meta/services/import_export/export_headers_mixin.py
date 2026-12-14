@@ -710,6 +710,15 @@ class ExportHeadersMixin:
         if sensitivity in ('restricted', 'confidential'):
             return False
 
+        # [PII 2026-12-14] L3/L4 字段不走通用导出：通用导出没有审批、水印与一次性下载，
+        # 直接导出会绕过「PII 默认掩码」。授权导出请走 /api/v2/person/pii/export
+        # （L3 审批 + 水印 + 一次性 token；L4 该通道亦禁止）。
+        pii = getattr(getattr(field, 'semantics', None), 'pii', None)
+        if isinstance(pii, dict) and pii:
+            level = str(pii.get('level') or '').upper()
+            if level in ('L3', 'L4') or pii.get('mask'):
+                return False
+
         # [REMOVED BUG-V023 2026-06-27] business_key 早返回已删除 (理由见 docstring)
         # if getattr(field.semantics, 'business_key', False):
         #     return True
