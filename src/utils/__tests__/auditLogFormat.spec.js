@@ -22,7 +22,8 @@ describe('auditLogFormat.getObjectTypeLabel（P1-E SSOT 接线）', () => {
     }
     expect(getObjectTypeLabel('role')).toBe('权限集（历史）')
     expect(getObjectTypeLabel('user_group')).toBe('组织（历史）')
-    expect(getObjectTypeLabel('sub_domain')).toBe('子域')
+    // sub_domain 于 2026-12-14 统一为「子领域」（与 /meta/objects 下发的 label 一致）
+    expect(getObjectTypeLabel('sub_domain')).toBe('子领域')
     expect(getObjectTypeLabel('__audit_failure__')).toBe('审计异常')
     expect(getObjectTypeLabel('product')).toBe('产品')
   })

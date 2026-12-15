@@ -22,7 +22,8 @@ import { ElMessageBox } from 'element-plus'
  * 弹出确认框并返回是否确认。
  *
  * @param {Object} options
- * @param {string} options.message 正文（必填；缺省视为取消，直接返回 false）
+ * @param {string} options.message 正文（由调用方提供；本模块不做空值兜底，
+ *   空文案仍会弹出空正文确认框，与 `ElMessageBox.confirm` 既有行为一致）
  * @param {string} [options.title] 标题，默认「确认操作」
  * @param {string} [options.confirmText] 确认按钮文字，默认「确定」
  * @param {string} [options.cancelText] 取消按钮文字，默认「取消」
@@ -38,7 +39,6 @@ export async function confirmAction({
   type = 'warning',
   ...rest
 } = {}) {
-  if (!message) return false
   try {
     await ElMessageBox.confirm(message, title, {
       confirmButtonText: confirmText,
