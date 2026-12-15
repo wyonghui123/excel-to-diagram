@@ -51,7 +51,7 @@ def test_status_block_supports_scalar_enum_values():
 
     assert block['field'] == 'status'
     assert [item['value'] for item in block['options']] == [
-        'draft', 'published', 'closed', 'evaluating', 'awarded', 'cancelled']
+        'draft', 'published', 'bidding_closed', 'evaluating', 'awarded', 'cancelled']
     assert block['options'][0]['label'] == 'draft'
 
 

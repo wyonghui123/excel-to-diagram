@@ -518,6 +518,7 @@ rules:
     state_field: status
     from_states: [draft, invalid]
     to_state: solved
+    action_ref: configuration:solve
     triggers: [before_update]
 
   - id: invalidate_configuration
@@ -528,6 +529,7 @@ rules:
     state_field: status
     from_states: [draft]
     to_state: invalid
+    action_ref: configuration:invalidate
     triggers: [before_update]
 
   - id: reopen_configuration
@@ -538,6 +540,7 @@ rules:
     state_field: status
     from_states: [invalid]
     to_state: draft
+    action_ref: configuration:reopen
     triggers: [before_update]
 
   - id: freeze_configuration
@@ -548,6 +551,7 @@ rules:
     state_field: status
     from_states: [solved]
     to_state: frozen
+    action_ref: configuration:freeze
     triggers: [before_update]
 
   - id: supersede_configuration
@@ -558,4 +562,5 @@ rules:
     state_field: status
     from_states: [solved, frozen]
     to_state: superseded
+    action_ref: configuration:supersede
     triggers: [before_update]

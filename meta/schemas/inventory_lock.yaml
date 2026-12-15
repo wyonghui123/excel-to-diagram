@@ -365,12 +365,15 @@ transitions:
   - action: release
     from: [active]
     to: released
+  - action: expire
+    from: [active]
+    to: expired
 
 rules:
   - id: release_inventory_lock
     name: 释放锁定
     type: state_transition
-    action_ref: release
+    action_ref: inventory_lock:release
     state_field: status
     from_states: [active]
     to_state: released
@@ -380,6 +383,19 @@ rules:
       icon: lock_open
       confirm_message: "确定要释放此锁定吗？释放后不可回退。"
       highlight: true
+
+  - id: expire_inventory_lock
+    name: 过期失效
+    type: state_transition
+    action_ref: inventory_lock:expire
+    state_field: status
+    from_states: [active]
+    to_state: expired
+    triggers: [before_update]
+    ui_hints:
+      label: 过期
+      icon: clock
+      confirm_message: "锁定到期后将自动失效，确定标记为过期吗？"
 
 indexes:
   - fields: [org_id, item_id, status]

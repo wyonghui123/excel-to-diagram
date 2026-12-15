@@ -34,7 +34,7 @@ CREATE TABLE attendance_exception_appeals (
     reason VARCHAR(500),
     evidence_document_id INTEGER,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),
@@ -54,7 +54,7 @@ CREATE TABLE attendance_makeup_requests (
     reason VARCHAR(500),
     evidence_document_id INTEGER,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),
@@ -197,7 +197,7 @@ from meta.services import attendance_exception_appeal_service as appeal_svc  # n
 from meta.services import attendance_makeup_service as makeup_svc  # noqa: E402
 
 
-def _make_appeal(conn, *, employee_id=E, status='SUBMITTED'):
+def _make_appeal(conn, *, employee_id=E, status='submitted'):
     cur = conn.execute(
         'INSERT INTO attendance_exception_appeals '
         '(tenant_id, employee_id, group_id, work_date, exception_type, status) '
@@ -207,7 +207,7 @@ def _make_appeal(conn, *, employee_id=E, status='SUBMITTED'):
     return cur.lastrowid
 
 
-def _make_makeup(conn, *, employee_id=E, status='SUBMITTED'):
+def _make_makeup(conn, *, employee_id=E, status='submitted'):
     cur = conn.execute(
         'INSERT INTO attendance_makeup_requests '
         '(tenant_id, employee_id, group_id, work_date, punch_type, '
@@ -252,7 +252,7 @@ def test_appeal_recalc_failure_enqueues_once(conn, monkeypatch):
 
     result = appeal_svc.approve_appeal(conn, T, appeal_id, approver_id=501)
 
-    assert result['new_status'] == 'APPROVED'
+    assert result['new_status'] == 'approved'
     assert result['recalculated'] is True
     rows = _queued(conn)
     assert len(rows) == 1
@@ -290,7 +290,7 @@ def test_makeup_recalc_failure_enqueues(conn, monkeypatch):
     result = makeup_svc.approve_makeup_request(
         conn, T, request_id, approver_id=501)
 
-    assert result['new_status'] == 'APPROVED'
+    assert result['new_status'] == 'approved'
     rows = _queued(conn)
     assert len(rows) == 1
     assert rows[0][0] == 'ATTENDANCE_RECALC_FAILED'

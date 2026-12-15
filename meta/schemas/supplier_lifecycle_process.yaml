@@ -587,7 +587,7 @@ rules:
   - id: invite_process
     name: 邀请供应商
     type: state_transition
-    action_ref: invite
+    action_ref: supplier_lifecycle_process:invite
     state_field: status
     from_states: [draft]
     to_state: invited
@@ -598,7 +598,7 @@ rules:
   - id: begin_process
     name: 开始填写
     type: state_transition
-    action_ref: begin
+    action_ref: supplier_lifecycle_process:begin
     state_field: status
     from_states: [invited]
     to_state: in_progress
@@ -609,7 +609,7 @@ rules:
   - id: submit_process
     name: 提交流程
     type: state_transition
-    action_ref: submit
+    action_ref: supplier_lifecycle_process:submit
     state_field: status
     from_states: [draft, in_progress]
     to_state: in_review
@@ -621,7 +621,7 @@ rules:
   - id: submit_form_process
     name: 供应商提交
     type: state_transition
-    action_ref: submit_form
+    action_ref: supplier_lifecycle_process:submit_form
     state_field: status
     from_states: [invited, in_progress]
     to_state: submitted
@@ -632,7 +632,7 @@ rules:
   - id: review_process
     name: 进入审批
     type: state_transition
-    action_ref: review
+    action_ref: supplier_lifecycle_process:review
     state_field: status
     from_states: [submitted]
     to_state: in_review
@@ -643,7 +643,7 @@ rules:
   - id: complete_process
     name: 完成流程
     type: state_transition
-    action_ref: complete
+    action_ref: supplier_lifecycle_process:complete
     state_field: status
     from_states: [approved]
     to_state: completed
@@ -654,7 +654,7 @@ rules:
   - id: expire_process
     name: 流程失效
     type: state_transition
-    action_ref: expire
+    action_ref: supplier_lifecycle_process:expire
     state_field: status
     from_states: [in_review]
     to_state: expired
@@ -665,7 +665,7 @@ rules:
   - id: cancel_process
     name: 取消流程
     type: state_transition
-    action_ref: cancel
+    action_ref: supplier_lifecycle_process:cancel
     state_field: status
     from_states: [draft, invited, in_progress, submitted, in_review]
     to_state: cancelled
@@ -677,7 +677,7 @@ rules:
   - id: approve_process
     name: 批准流程
     type: state_transition
-    action_ref: approve
+    action_ref: supplier_lifecycle_process:approve
     state_field: status
     from_states: [in_review]
     to_state: approved
@@ -689,7 +689,7 @@ rules:
   - id: reject_process
     name: 拒绝流程
     type: state_transition
-    action_ref: reject
+    action_ref: supplier_lifecycle_process:reject
     state_field: status
     from_states: [in_review, submitted]
     to_state: rejected
@@ -701,7 +701,7 @@ rules:
   - id: return_process
     name: 退回流程
     type: state_transition
-    action_ref: return
+    action_ref: supplier_lifecycle_process:return
     state_field: status
     from_states: [in_review]
     to_state: in_progress

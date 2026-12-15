@@ -34,11 +34,11 @@ logger = logging.getLogger(__name__)
 TABLE = 'attendance_makeup_requests'
 ORIGIN_TYPE = 'MAKEUP_REQUEST'
 
-STATUS_DRAFT = 'DRAFT'
-STATUS_SUBMITTED = 'SUBMITTED'
-STATUS_APPROVED = 'APPROVED'
-STATUS_REJECTED = 'REJECTED'
-STATUS_CANCELLED = 'CANCELLED'
+STATUS_DRAFT = 'draft'
+STATUS_SUBMITTED = 'submitted'
+STATUS_APPROVED = 'approved'
+STATUS_REJECTED = 'rejected'
+STATUS_CANCELLED = 'cancelled'
 
 PUNCH_IN = 'IN'
 PUNCH_OUT = 'OUT'
@@ -216,7 +216,7 @@ def evaluate_makeup_quota(
     sql = (
         "SELECT COUNT(*), COALESCE(SUM(duration_minutes), 0) FROM {0} "
         "WHERE tenant_id=? AND employee_id=? "
-        "  AND status IN ('SUBMITTED', 'APPROVED') "
+        "  AND status IN ('submitted', 'approved') "
         "  AND work_date BETWEEN ? AND ?".format(TABLE)
     )
     args = [tenant_id, employee_id, month_start, month_end]
@@ -259,7 +259,7 @@ def _assert_no_duplicate_request(conn: sqlite3.Connection, tenant_id: int,
     """同一员工同一天同一打卡类型只允许一张在途/已通过补签。"""
     row = conn.execute(
         "SELECT id FROM {0} WHERE tenant_id=? AND employee_id=? AND work_date=? "
-        "  AND punch_type=? AND status IN ('SUBMITTED', 'APPROVED') AND id<>? "
+        "  AND punch_type=? AND status IN ('submitted', 'approved') AND id<>? "
         "LIMIT 1".format(TABLE),
         (tenant_id, request['employee_id'], request['work_date'],
          request['punch_type'], request['id']),
@@ -490,7 +490,7 @@ def cancel_makeup_request(
         (STATUS_SUBMITTED,), STATUS_CANCELLED,
         extra_set=('decision_note=COALESCE(?, decision_note)',),
         extra_params=(comment,),
-        forbidden={'APPROVED': 'MAKEUP_CANCEL_FORBIDDEN: 已通过的补签不可取消'},
+        forbidden={'approved': 'MAKEUP_CANCEL_FORBIDDEN: 已通过的补签不可取消'},
         not_found_code='MAKEUP_REQUEST_NOT_FOUND',
         invalid_state_code='MAKEUP_REQUEST_STATE_INVALID',
     )

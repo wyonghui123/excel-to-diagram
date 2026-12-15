@@ -370,7 +370,7 @@ def _employee_scope(conn: sqlite3.Connection, tenant_id: int, period_start: str,
             "WHERE tenant_id = ? AND status = 'CONFIRMED' AND work_date BETWEEN ? AND ? "
             'UNION '
             'SELECT employee_id FROM absence_requests '
-            "WHERE tenant_id = ? AND status = 'APPROVED' "
+            "WHERE tenant_id = ? AND status = 'approved' "
             '  AND date(start_at) BETWEEN ? AND ? '
             'UNION '
             'SELECT employee_id FROM piece_rate_records '
@@ -541,7 +541,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         'FROM absence_requests r '
         'JOIN absence_types t ON t.id = r.absence_type_id '
         '  AND t.tenant_id = r.tenant_id '
-        "WHERE r.tenant_id = ? AND r.status = 'APPROVED' "
+        "WHERE r.tenant_id = ? AND r.status = 'approved' "
         f'  AND date(r.start_at) BETWEEN ? AND ? AND r.employee_id IN ({marks}) '
         'GROUP BY r.employee_id, t.is_paid, r.unit',
         (tenant_id, period_start, period_end) + tuple(employees),

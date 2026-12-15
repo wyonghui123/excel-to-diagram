@@ -117,7 +117,7 @@ CREATE TABLE absence_requests (
     end_at DATETIME,
     total_quantity DECIMAL(10, 4) NOT NULL DEFAULT 0,
     unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
-    status VARCHAR(16) NOT NULL DEFAULT 'APPROVED',
+    status VARCHAR(16) NOT NULL DEFAULT 'approved',
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
 );
@@ -330,7 +330,7 @@ def _add_ot(conn, employee_id, work_date, minutes, ot_type='WEEKDAY',
 
 
 def _add_absence(conn, employee_id, absence_type_id, quantity, unit,
-                 start_at='2026-12-05 09:00:00', status='APPROVED'):
+                 start_at='2026-12-05 09:00:00', status='approved'):
     conn.execute(
         "INSERT INTO absence_requests "
         "(employee_id, absence_type_id, start_at, end_at, total_quantity, unit, status) "

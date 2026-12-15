@@ -107,7 +107,7 @@ def confirm_overtime(
 
     (employee_id, work_date, planned_minutes, _request_ot_type,
      comp_type, org_id, status) = request
-    if status != 'APPROVED':
+    if status != 'approved':
         raise ValueError('OVERTIME_REQUEST_NOT_APPROVED')
 
     minutes = approved_minutes if approved_minutes is not None else planned_minutes

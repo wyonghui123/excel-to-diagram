@@ -45,6 +45,7 @@ from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table
 from meta.migrations import v231__doc_flow_transfer_doc_rules as v231
 from meta.migrations import v325__supplier_sourcing as v325
 from meta.migrations import v327__supplier_sourcing_flow as v327
+from meta.migrations import v573__supplier_negotiation_bidding_closed as v573
 from meta.services.doc_flow_service import DocFlowService
 from meta.services.stage_indicator_service import describe_stages
 from meta.services.supplier_award_service import award
@@ -365,6 +366,7 @@ def _build_template_db():
     make_base_db(path)
     ok, _output = migrate_quietly(path)
     assert ok is True, 'v325 迁移失败'
+    assert v573.migrate(path, skip_backup=True) is True, 'v573 迁移失败'
     conn = sqlite3.connect(str(path), isolation_level=None)
     try:
         seed_master_data(conn)
@@ -612,7 +614,7 @@ def test_close_only_from_published(tmp_path):
 
         publish(ds, negotiation_id, user_id=1, now=STAMP)
         row = close(ds, negotiation_id, user_id=1, now=STAMP)
-        assert row['status'] == 'closed'
+        assert row['status'] == 'bidding_closed'
         assert row['closed_at'] == STAMP
     finally:
         conn.close()

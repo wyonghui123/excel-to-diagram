@@ -38,9 +38,9 @@ TASK_TABLE = MetadataResolver.table_name('automation_task', 'automation_tasks')
 SEQUENCE_CODE = 'AUTOMATION_TASK_NO'
 REASON_SCOPE = 'automation_task'
 
-STATUSES = ('CREATED', 'DISPATCHED', 'ACCEPTED', 'IN_PROGRESS',
-            'COMPLETED', 'FAILED', 'CANCELLED')
-TERMINAL_STATUSES = ('COMPLETED', 'CANCELLED')
+STATUSES = ('created', 'dispatched', 'accepted', 'in_progress',
+            'completed', 'failed', 'cancelled')
+TERMINAL_STATUSES = ('completed', 'cancelled')
 TASK_TYPES = ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')
 EXTERNAL_SYSTEMS = ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')
 DEFAULT_MAX_ATTEMPTS = 3
@@ -199,7 +199,7 @@ class AutomationTaskService:
             'equipment_id': _as_int(data.get('equipment_id')),
             'external_system': external_system or None,
             'external_ref': external_ref or None,
-            'status': 'CREATED',
+            'status': 'created',
             'payload': _json_payload(data.get('payload')),
             'is_retryable': 1 if as_bool(data.get('is_retryable')) else 0,
             'attempt_count': 0,
@@ -308,7 +308,7 @@ class AutomationTaskService:
                 'AUTOMATION_TASK_TRANSITION_INVALID',
                 '未知动作 {0}'.format(action))
         froms, to_status = transitions[action]
-        current = (task.get('status') or '').upper()
+        current = str(task.get('status') or '').strip()
         result = {'from_status': current, 'to_status': to_status,
                   'skipped': None}
         if current == to_status:

@@ -3,9 +3,9 @@
 
 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §12.8 S19 / R-LEV-6 / R-LEV-7
 范围:
-  · 请假审批：SUBMITTED → APPROVED 写投影 + ledger.USE；重复审批幂等
-  · 请假驳回：SUBMITTED → REJECTED，不写余额；重复驳回幂等
-  · 加班审批：SUBMITTED → APPROVED 后委托加班认定；重复审批不重复认定
+  · 请假审批：submitted → approved 写投影 + ledger.USE；重复审批幂等
+  · 请假驳回：submitted → rejected，不写余额；重复驳回幂等
+  · 加班审批：submitted → approved 后委托加班认定；重复审批不重复认定
   · 非法状态 / 跨租户 / 不存在
 """
 import os
@@ -60,7 +60,7 @@ CREATE TABLE absence_requests (
     total_quantity REAL NOT NULL DEFAULT 0,
     unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
     reason_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     approver_id INTEGER,
     approved_at DATETIME,
     updated_at DATETIME
@@ -83,7 +83,7 @@ CREATE TABLE overtime_requests (
     ot_type VARCHAR(16) NOT NULL DEFAULT 'WEEKDAY',
     comp_type VARCHAR(16) NOT NULL DEFAULT 'PAY',
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     updated_at DATETIME
 );
 
@@ -117,7 +117,7 @@ def conn():
     c.close()
 
 
-def _insert_absence_request(conn, status='SUBMITTED', tenant_id=T,
+def _insert_absence_request(conn, status='submitted', tenant_id=T,
                             employee_id=E, quantity=2.0):
     cur = conn.execute(
         'INSERT INTO absence_requests (tenant_id, employee_id, absence_type_id, '
@@ -134,7 +134,7 @@ def _insert_absence_request(conn, status='SUBMITTED', tenant_id=T,
     return request_id
 
 
-def _insert_overtime_request(conn, status='SUBMITTED', tenant_id=T):
+def _insert_overtime_request(conn, status='submitted', tenant_id=T):
     cur = conn.execute(
         'INSERT INTO overtime_requests (tenant_id, employee_id, work_date, '
         'planned_minutes, status) VALUES (?, ?, ?, 120, ?)',
@@ -155,13 +155,13 @@ def test_approve_absence_request_writes_projection_and_ledger(conn):
 
     result = svc.approve_absence_request(conn, T, request_id, approver_id=9)
 
-    assert result['new_status'] == 'APPROVED'
+    assert result['new_status'] == 'approved'
     assert result['already_applied'] is False
     assert result['total_quantity'] == 2.0
     row = conn.execute(
         'SELECT status, approver_id, approved_at FROM absence_requests WHERE id=?',
         (request_id,)).fetchone()
-    assert row[0] == 'APPROVED'
+    assert row[0] == 'approved'
     assert row[1] == 9
     assert row[2]
     ledger = conn.execute(
@@ -190,13 +190,13 @@ def test_reject_absence_request_does_not_write_ledger(conn):
     result = svc.reject_absence_request(conn, T, request_id, approver_id=9)
     again = svc.reject_absence_request(conn, T, request_id)
 
-    assert result['new_status'] == 'REJECTED'
+    assert result['new_status'] == 'rejected'
     assert result['already_applied'] is False
     assert again['already_applied'] is True
     status = conn.execute(
         'SELECT status, approver_id FROM absence_requests WHERE id=?',
         (request_id,)).fetchone()
-    assert status[0] == 'REJECTED'
+    assert status[0] == 'rejected'
     assert status[1] == 9
     assert conn.execute(
         "SELECT COUNT(*) FROM absence_ledgers WHERE event_type='USE'"
@@ -204,7 +204,7 @@ def test_reject_absence_request_does_not_write_ledger(conn):
 
 
 def test_absence_request_invalid_state_rejected(conn):
-    request_id = _insert_absence_request(conn, status='DRAFT')
+    request_id = _insert_absence_request(conn, status='draft')
     with pytest.raises(ValueError, match='ABSENCE_REQUEST_STATE_INVALID'):
         svc.approve_absence_request(conn, T, request_id)
 
@@ -238,7 +238,7 @@ def test_approve_overtime_request_cas_then_confirm(conn, monkeypatch):
 
     assert result == {
         'request_id': request_id,
-        'new_status': 'APPROVED',
+        'new_status': 'approved',
         'already_applied': False,
         'record_id': 77,
         'rate': 1.5,
@@ -247,11 +247,11 @@ def test_approve_overtime_request_cas_then_confirm(conn, monkeypatch):
     assert calls == [(T, request_id, 90, 'REQUEST')]
     status = conn.execute(
         'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0]
-    assert status == 'APPROVED'
+    assert status == 'approved'
 
 
 def test_approve_overtime_request_is_idempotent(conn, monkeypatch):
-    request_id = _insert_overtime_request(conn, status='APPROVED')
+    request_id = _insert_overtime_request(conn, status='approved')
     calls = []
     monkeypatch.setattr(
         svc, 'confirm_overtime',
@@ -273,11 +273,11 @@ def test_reject_overtime_request(conn):
     assert again['already_applied'] is True
     status = conn.execute(
         'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0]
-    assert status == 'REJECTED'
+    assert status == 'rejected'
 
 
 def test_overtime_invalid_state_rejected(conn):
-    request_id = _insert_overtime_request(conn, status='DRAFT')
+    request_id = _insert_overtime_request(conn, status='draft')
     with pytest.raises(ValueError, match='OVERTIME_REQUEST_STATE_INVALID'):
         svc.reject_overtime_request(conn, T, request_id)
 
@@ -288,28 +288,28 @@ def test_overtime_not_found(conn):
 
 
 # ---------------------------------------------------------------------------
-# 提交（DRAFT → SUBMITTED）
+# 提交（draft → submitted）
 # ---------------------------------------------------------------------------
 
 def test_submit_absence_request_transitions_draft(conn):
-    request_id = _insert_absence_request(conn, status='DRAFT')
+    request_id = _insert_absence_request(conn, status='draft')
 
     result = svc.submit_absence_request(conn, T, request_id)
     again = svc.submit_absence_request(conn, T, request_id)
 
     assert result == {
         'request_id': request_id,
-        'new_status': 'SUBMITTED',
+        'new_status': 'submitted',
         'already_applied': False,
     }
     assert again['already_applied'] is True
     status = conn.execute(
         'SELECT status FROM absence_requests WHERE id=?', (request_id,)).fetchone()[0]
-    assert status == 'SUBMITTED'
+    assert status == 'submitted'
 
 
 def test_submit_absence_request_rejects_non_draft(conn):
-    request_id = _insert_absence_request(conn, status='APPROVED')
+    request_id = _insert_absence_request(conn, status='approved')
     with pytest.raises(ValueError, match='ABSENCE_REQUEST_STATE_INVALID'):
         svc.submit_absence_request(conn, T, request_id)
 
@@ -320,21 +320,21 @@ def test_submit_absence_request_not_found(conn):
 
 
 def test_submit_overtime_request_transitions_draft(conn):
-    request_id = _insert_overtime_request(conn, status='DRAFT')
+    request_id = _insert_overtime_request(conn, status='draft')
 
     result = svc.submit_overtime_request(conn, T, request_id)
     again = svc.submit_overtime_request(conn, T, request_id)
 
-    assert result['new_status'] == 'SUBMITTED'
+    assert result['new_status'] == 'submitted'
     assert result['already_applied'] is False
     assert again['already_applied'] is True
     status = conn.execute(
         'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0]
-    assert status == 'SUBMITTED'
+    assert status == 'submitted'
 
 
 def test_submit_overtime_request_rejects_non_draft(conn):
-    request_id = _insert_overtime_request(conn, status='APPROVED')
+    request_id = _insert_overtime_request(conn, status='approved')
     with pytest.raises(ValueError, match='OVERTIME_REQUEST_STATE_INVALID'):
         svc.submit_overtime_request(conn, T, request_id)
 
@@ -352,23 +352,23 @@ def handler_env(conn, monkeypatch):
 
 
 def test_absence_submit_handler_envelope(handler_env):
-    request_id = _insert_absence_request(handler_env, status='DRAFT')
+    request_id = _insert_absence_request(handler_env, status='draft')
 
     result = svc.absence_request_submit_handler(
         {'id': request_id, 'absence_request_id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'SUBMITTED'
+    assert result['data']['new_status'] == 'submitted'
     assert result['data']['request_id'] == request_id
 
 
 def test_absence_submit_handler_uses_id_key_fallback(handler_env):
-    request_id = _insert_absence_request(handler_env, status='DRAFT')
+    request_id = _insert_absence_request(handler_env, status='draft')
 
     result = svc.absence_request_submit_handler({'absence_request_id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'SUBMITTED'
+    assert result['data']['new_status'] == 'submitted'
 
 
 def test_absence_approve_handler_passes_approver(handler_env, monkeypatch):
@@ -378,7 +378,7 @@ def test_absence_approve_handler_passes_approver(handler_env, monkeypatch):
     result = svc.absence_request_approve_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'APPROVED'
+    assert result['data']['new_status'] == 'approved'
     assert result['data']['ledger_id']
     approver = handler_env.execute(
         'SELECT approver_id FROM absence_requests WHERE id=?',
@@ -392,16 +392,16 @@ def test_absence_reject_handler_envelope(handler_env):
     result = svc.absence_request_reject_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'REJECTED'
+    assert result['data']['new_status'] == 'rejected'
 
 
 def test_overtime_submit_handler_envelope(handler_env):
-    request_id = _insert_overtime_request(handler_env, status='DRAFT')
+    request_id = _insert_overtime_request(handler_env, status='draft')
 
     result = svc.overtime_request_submit_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'SUBMITTED'
+    assert result['data']['new_status'] == 'submitted'
 
 
 def test_overtime_approve_handler_envelope(handler_env, monkeypatch):
@@ -414,7 +414,7 @@ def test_overtime_approve_handler_envelope(handler_env, monkeypatch):
     result = svc.overtime_request_approve_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'APPROVED'
+    assert result['data']['new_status'] == 'approved'
     assert result['data']['record_id'] == 77
 
 
@@ -424,11 +424,11 @@ def test_overtime_reject_handler_envelope(handler_env):
     result = svc.overtime_request_reject_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'REJECTED'
+    assert result['data']['new_status'] == 'rejected'
 
 
 def test_handler_failure_envelope_keeps_business_code(handler_env):
-    request_id = _insert_absence_request(handler_env, status='DRAFT')
+    request_id = _insert_absence_request(handler_env, status='draft')
 
     result = svc.absence_request_approve_handler({'id': request_id})
 
@@ -444,7 +444,7 @@ def test_handler_missing_record_id(handler_env):
 
 
 # ---------------------------------------------------------------------------
-# 取消（SUBMITTED / APPROVED → CANCELLED）
+# 取消（submitted / approved → cancelled）
 # ---------------------------------------------------------------------------
 
 from meta.services.absence_calc_service import read_balance  # noqa: E402
@@ -463,11 +463,11 @@ def test_cancel_submitted_absence_closes_without_ledger(conn):
 
     assert result == {
         'request_id': request_id,
-        'new_status': 'CANCELLED',
+        'new_status': 'cancelled',
         'already_applied': False,
     }
     assert conn.execute(
-        'SELECT status FROM absence_requests WHERE id=?', (request_id,)).fetchone()[0] == 'CANCELLED'
+        'SELECT status FROM absence_requests WHERE id=?', (request_id,)).fetchone()[0] == 'cancelled'
     assert _use_ledger_count(conn, request_id) == 0
 
 
@@ -478,7 +478,7 @@ def test_cancel_approved_absence_reverses_balance(conn):
 
     result = svc.cancel_absence_request(conn, T, request_id)
 
-    assert result['new_status'] == 'CANCELLED'
+    assert result['new_status'] == 'cancelled'
     assert result['already_applied'] is False
     assert result['reversed'] is True
     assert result['ledger_id']
@@ -503,7 +503,7 @@ def test_cancel_absence_is_idempotent(conn):
     assert read_balance(conn, T, E, 1) == 10.0
 
 
-@pytest.mark.parametrize('status', ['DRAFT', 'REJECTED'])
+@pytest.mark.parametrize('status', ['draft', 'rejected'])
 def test_cancel_absence_rejects_other_states(conn, status):
     request_id = _insert_absence_request(conn, status=status)
     with pytest.raises(ValueError, match='ABSENCE_REQUEST_STATE_INVALID'):
@@ -523,15 +523,15 @@ def test_cancel_submitted_overtime_closes_without_reversal(conn, monkeypatch):
 
     result = svc.cancel_overtime_request(conn, T, request_id)
 
-    assert result['new_status'] == 'CANCELLED'
+    assert result['new_status'] == 'cancelled'
     assert result['already_applied'] is False
     assert calls == []
     assert conn.execute(
-        'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0] == 'CANCELLED'
+        'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0] == 'cancelled'
 
 
 def test_cancel_approved_overtime_reverses_record(conn, monkeypatch):
-    request_id = _insert_overtime_request(conn, status='APPROVED')
+    request_id = _insert_overtime_request(conn, status='approved')
     conn.execute(
         "INSERT INTO overtime_records (tenant_id, employee_id, request_id, status) "
         "VALUES (?, ?, ?, 'CONFIRMED')", (T, E, request_id))
@@ -547,23 +547,23 @@ def test_cancel_approved_overtime_reverses_record(conn, monkeypatch):
     result = svc.cancel_overtime_request(conn, T, request_id)
     again = svc.cancel_overtime_request(conn, T, request_id)
 
-    assert result['new_status'] == 'CANCELLED'
+    assert result['new_status'] == 'cancelled'
     assert result['reversed'] is True
     assert result['record_id'] is not None
     assert result['comp_time_ledger_id'] == 88
     assert calls[0][0] == T
-    assert 'CANCELLED' in (calls[0][2] or '')
+    assert 'cancelled' in (calls[0][2] or '')
     assert len(calls) == 1
     assert again['already_applied'] is True
 
 
 def test_absence_cancel_handler_envelope(handler_env):
-    request_id = _insert_absence_request(handler_env, status='APPROVED')
+    request_id = _insert_absence_request(handler_env, status='approved')
 
     result = svc.absence_request_cancel_handler({'id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'CANCELLED'
+    assert result['data']['new_status'] == 'cancelled'
     assert result['data']['request_id'] == request_id
 
 
@@ -574,4 +574,4 @@ def test_overtime_cancel_handler_envelope(handler_env):
         {'overtime_request_id': request_id})
 
     assert result['success'] is True
-    assert result['data']['new_status'] == 'CANCELLED'
+    assert result['data']['new_status'] == 'cancelled'

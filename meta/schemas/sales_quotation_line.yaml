@@ -861,6 +861,7 @@ rules:
     state_field: status
     from_states: [open]
     to_state: closed
+    action_ref: sales_quotation_line:close
     triggers: [before_update]
     ui_hints:
       label: 关闭
@@ -873,6 +874,7 @@ rules:
     state_field: status
     from_states: [open]
     to_state: cancelled
+    action_ref: sales_quotation_line:cancel
     triggers: [before_update]
     ui_hints:
       label: 取消

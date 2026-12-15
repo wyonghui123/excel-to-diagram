@@ -15,8 +15,8 @@
 #   · status / approver_id / approved_at / applied_at / peer_confirmed_at 是审批与
 #     生效流程的本地投影，唯一写者为 action_runtime 处理器，故 status 无默认值。
 #   · source_schedule_id 必须是 PUBLISHED 的排班；target_schedule_id 仅 SWAP 必填。
-#   · 状态机: DRAFT → PENDING_PEER（SWAP）→ PENDING_APPROVAL → APPLIED；
-#             OPEN 提交即 PENDING_APPROVAL；PENDING_* 均可 REJECTED / CANCELLED。
+#   · 状态机: draft → pending_peer（SWAP）→ pending_approval → applied；
+#             OPEN 提交即 pending_approval；PENDING_* 均可 rejected / cancelled。
 # ============================================
 
 id: attendance_shift_swap
@@ -379,22 +379,22 @@ fields:
     max_length: 16
     description: 申请状态（唯一写者为动作处理器，无默认值）
     enum_values:
-      - value: DRAFT
+      - value: draft
         label: 草稿
         color: info
-      - value: PENDING_PEER
+      - value: pending_peer
         label: 待对方确认
         color: primary
-      - value: PENDING_APPROVAL
+      - value: pending_approval
         label: 待审批
         color: warning
-      - value: APPLIED
+      - value: applied
         label: 已生效
         color: success
-      - value: REJECTED
+      - value: rejected
         label: 已驳回
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: default
     value_help:
@@ -743,7 +743,7 @@ ui_view_config:
         variant: primary
         permission: attendance_shift_swap:submit
         action: attendance_shift_swap.submit
-        visible_when: "status == 'DRAFT'"
+        visible_when: "status == 'draft'"
         confirm_message: "提交换班后需对方确认并进入主管审批，确定提交吗？"
       - id: confirm_peer
         label: 对方确认
@@ -751,7 +751,7 @@ ui_view_config:
         variant: primary
         permission: attendance_shift_swap:confirm_peer
         action: attendance_shift_swap.confirm_peer
-        visible_when: "status == 'PENDING_PEER'"
+        visible_when: "status == 'pending_peer'"
         confirm_message: "确认接受该换班后进入主管审批，确定确认吗？"
       - id: approve
         label: 审批通过
@@ -759,7 +759,7 @@ ui_view_config:
         variant: primary
         permission: attendance_shift_swap:approve
         action: attendance_shift_swap.approve
-        visible_when: "status == 'PENDING_APPROVAL'"
+        visible_when: "status == 'pending_approval'"
         confirm_message: "通过后将立即改写两条排班并校验休息与周工时，确定通过吗？"
       - id: reject
         label: 驳回
@@ -767,7 +767,7 @@ ui_view_config:
         variant: danger
         permission: attendance_shift_swap:reject
         action: attendance_shift_swap.reject
-        visible_when: "status == 'PENDING_PEER' or status == 'PENDING_APPROVAL'"
+        visible_when: "status == 'pending_peer' or status == 'pending_approval'"
         input_fields:
           - {field: comment, label: 驳回原因, type: textarea, required: true}
       - id: cancel
@@ -776,7 +776,7 @@ ui_view_config:
         variant: secondary
         permission: attendance_shift_swap:cancel
         action: attendance_shift_swap.cancel
-        visible_when: "status == 'DRAFT' or status == 'PENDING_PEER' or status == 'PENDING_APPROVAL'"
+        visible_when: "status == 'draft' or status == 'pending_peer' or status == 'pending_approval'"
         confirm_message: "取消后换班申请关闭，已生效的换班不可取消，确定取消吗？"
 
 category_config:
@@ -802,29 +802,29 @@ approval:
 
 transitions:
   - action: submit
-    from: [DRAFT]
-    to: PENDING_PEER
+    from: [draft]
+    to: pending_peer
     permission: attendance_shift_swap:submit
   # OPEN 类型无对手方：提交直接进入主管审批（同一 submit 处理器按 request_type 分流）
   - action: submit_open
-    from: [DRAFT]
-    to: PENDING_APPROVAL
+    from: [draft]
+    to: pending_approval
     permission: attendance_shift_swap:submit
   - action: confirm_peer
-    from: [PENDING_PEER]
-    to: PENDING_APPROVAL
+    from: [pending_peer]
+    to: pending_approval
     permission: attendance_shift_swap:confirm_peer
   - action: approve
-    from: [PENDING_APPROVAL]
-    to: APPLIED
+    from: [pending_approval]
+    to: applied
     permission: attendance_shift_swap:approve
   - action: reject
-    from: [PENDING_PEER, PENDING_APPROVAL]
-    to: REJECTED
+    from: [pending_peer, pending_approval]
+    to: rejected
     permission: attendance_shift_swap:reject
   - action: cancel
-    from: [DRAFT, PENDING_PEER, PENDING_APPROVAL]
-    to: CANCELLED
+    from: [draft, pending_peer, pending_approval]
+    to: cancelled
     permission: attendance_shift_swap:cancel
 
 rules:
@@ -832,8 +832,8 @@ rules:
     name: 提交换班
     type: state_transition
     state_field: status
-    from_states: [DRAFT]
-    to_state: PENDING_PEER
+    from_states: [draft]
+    to_state: pending_peer
     triggers: [before_update]
     action_ref: "attendance_shift_swap:submit"
     ui_hints:
@@ -845,8 +845,8 @@ rules:
     name: 对方确认
     type: state_transition
     state_field: status
-    from_states: [PENDING_PEER]
-    to_state: PENDING_APPROVAL
+    from_states: [pending_peer]
+    to_state: pending_approval
     triggers: [before_update]
     action_ref: "attendance_shift_swap:confirm_peer"
     ui_hints:
@@ -858,8 +858,8 @@ rules:
     name: 审批通过
     type: state_transition
     state_field: status
-    from_states: [PENDING_APPROVAL]
-    to_state: APPLIED
+    from_states: [pending_approval]
+    to_state: applied
     triggers: [before_update]
     action_ref: "attendance_shift_swap:approve"
     ui_hints:
@@ -872,8 +872,8 @@ rules:
     name: 审批驳回
     type: state_transition
     state_field: status
-    from_states: [PENDING_PEER, PENDING_APPROVAL]
-    to_state: REJECTED
+    from_states: [pending_peer, pending_approval]
+    to_state: rejected
     triggers: [before_update]
     action_ref: "attendance_shift_swap:reject"
     ui_hints:
@@ -885,8 +885,8 @@ rules:
     name: 取消换班
     type: state_transition
     state_field: status
-    from_states: [DRAFT, PENDING_PEER, PENDING_APPROVAL]
-    to_state: CANCELLED
+    from_states: [draft, pending_peer, pending_approval]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "attendance_shift_swap:cancel"
     ui_hints:
@@ -897,7 +897,7 @@ rules:
 action_runtime:
   - action_ref: attendance_shift_swap.submit
     handler: meta.services.attendance_shift_swap_service:shift_swap_submit_handler
-    description: "提交换班/开放班次（SWAP: DRAFT→PENDING_PEER；OPEN: DRAFT→PENDING_APPROVAL）"
+    description: "提交换班/开放班次（SWAP: draft→pending_peer；OPEN: draft→pending_approval）"
     reason: "提交须校验源/对方排班均为 PUBLISHED 且归属正确，并走 CAS 幂等推进，通用 CRUD 无法完成"
     permission: attendance_shift_swap:submit
     governance: audit
@@ -922,7 +922,7 @@ action_runtime:
 
   - action_ref: attendance_shift_swap.confirm_peer
     handler: meta.services.attendance_shift_swap_service:shift_swap_confirm_peer_handler
-    description: "对方确认换班（PENDING_PEER → PENDING_APPROVAL）"
+    description: "对方确认换班（pending_peer → pending_approval）"
     reason: "确认人必须是对方员工本人，且状态推进须 CAS 幂等，通用 CRUD 无法表达"
     permission: attendance_shift_swap:confirm_peer
     governance: audit
@@ -947,7 +947,7 @@ action_runtime:
 
   - action_ref: attendance_shift_swap.approve
     handler: meta.services.attendance_shift_swap_service:shift_swap_approve_handler
-    description: "审批通过并生效（PENDING_APPROVAL → APPLIED；同事务改写排班并校验合规）"
+    description: "审批通过并生效（pending_approval → applied；同事务改写排班并校验合规）"
     reason: "生效须在同事务内改写两条排班（source=SWAP）并通过最小休息/周工时校验，通用 CRUD 无法原子完成"
     permission: attendance_shift_swap:approve
     governance: audit
@@ -974,7 +974,7 @@ action_runtime:
 
   - action_ref: attendance_shift_swap.reject
     handler: meta.services.attendance_shift_swap_service:shift_swap_reject_handler
-    description: "驳回换班（PENDING_PEER / PENDING_APPROVAL → REJECTED）"
+    description: "驳回换班（pending_peer / pending_approval → rejected）"
     reason: "驳回须限定来源状态并写审批人投影，通用 CRUD 无法表达条件写"
     permission: attendance_shift_swap:reject
     governance: audit
@@ -999,7 +999,7 @@ action_runtime:
 
   - action_ref: attendance_shift_swap.cancel
     handler: meta.services.attendance_shift_swap_service:shift_swap_cancel_handler
-    description: "取消换班（DRAFT / PENDING_* → CANCELLED；已生效不可取消）"
+    description: "取消换班（draft / PENDING_* → cancelled；已生效不可取消）"
     reason: "取消须限定来源状态且仅发起人可操作，通用 CRUD 无法表达"
     permission: attendance_shift_swap:cancel
     governance: audit

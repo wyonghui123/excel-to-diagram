@@ -31,7 +31,7 @@ CREATE TABLE attendance_exception_appeals (
     reason VARCHAR(500),
     evidence_document_id INTEGER,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),

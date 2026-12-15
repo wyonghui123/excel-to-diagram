@@ -1355,6 +1355,7 @@ rules:
     state_field: status
     from_states: [draft]
     to_state: submitted
+    action_ref: sales_quotation:submit
     triggers: [before_update]
     ui_hints:
       label: 提交
@@ -1367,6 +1368,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: accepted
+    action_ref: sales_quotation:accept
     triggers: [before_update]
     ui_hints:
       label: 接受
@@ -1380,6 +1382,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: rejected
+    action_ref: sales_quotation:reject
     triggers: [before_update]
     ui_hints:
       label: 拒绝
@@ -1392,6 +1395,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: draft
+    action_ref: sales_quotation:withdraw
     triggers: [before_update]
     ui_hints:
       label: 撤回
@@ -1404,6 +1408,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: expired
+    action_ref: sales_quotation:expire
     triggers: [before_update]
     ui_hints:
       label: 过期
@@ -1416,6 +1421,7 @@ rules:
     state_field: status
     from_states: [draft, submitted]
     to_state: cancelled
+    action_ref: sales_quotation:cancel
     triggers: [before_update]
     ui_hints:
       label: 取消
@@ -1428,6 +1434,7 @@ rules:
     state_field: status
     from_states: [draft, submitted, accepted]
     to_state: revised
+    action_ref: sales_quotation:revise
     triggers: [before_update]
     ui_hints:
       label: 修订
@@ -1440,6 +1447,7 @@ rules:
     state_field: status
     from_states: [submitted, accepted, expired]
     to_state: submitted
+    action_ref: sales_quotation:renew
     triggers: [before_update]
     ui_hints:
       label: 延期

@@ -156,7 +156,7 @@ def publish(negotiation_id: int):
 @login_required
 @require_permission('supplier_negotiation:update')
 def close(negotiation_id: int):
-    """关闭谈判：published → closed（无中标结论与原因写入审计）。
+    """关闭谈判：published → bidding_closed（无中标结论与原因写入审计）。
 
     请求体（可空）：
         conclusion  选填  关闭结论（≤200 字符）
@@ -178,7 +178,7 @@ def close(negotiation_id: int):
 @login_required
 @require_permission('supplier_negotiation:update')
 def start_negotiation_evaluation(negotiation_id: int):
-    """开始评估：closed → evaluating；可选把指定响应置 shortlisted。
+    """开始评估：bidding_closed → evaluating；可选把指定响应置 shortlisted。
 
     请求体（可空）：
         response_ids  选填  要置为 shortlisted 的报价 id 数组

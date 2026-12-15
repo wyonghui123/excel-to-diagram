@@ -32,7 +32,7 @@ CREATE TABLE overtime_requests (
     comp_type VARCHAR(16) NOT NULL DEFAULT 'COMP_TIME',
     reason VARCHAR(256),
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -165,7 +165,7 @@ _CALENDAR_DAY_TYPE = {
 }
 
 
-def _make_request(conn, *, status='APPROVED', comp_type='COMP_TIME',
+def _make_request(conn, *, status='approved', comp_type='COMP_TIME',
                   planned_minutes=120, ot_type='REST_DAY',
                   work_date='2026-01-10', employee_id=E, org_id=9,
                   tenant_id=T, calendar_day_type=None):
@@ -224,7 +224,7 @@ def test_confirm_missing_request(conn):
 
 
 def test_confirm_rejects_unapproved_request(conn):
-    rid = _make_request(conn, status='SUBMITTED')
+    rid = _make_request(conn, status='submitted')
     with pytest.raises(ValueError) as exc:
         confirm_overtime(conn, T, rid)
     assert 'OVERTIME_REQUEST_NOT_APPROVED' in str(exc.value)

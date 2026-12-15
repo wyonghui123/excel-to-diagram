@@ -213,7 +213,7 @@ def _add_punch(conn, punch_time, punch_type, status='VALID'):
     conn.commit()
 
 
-def _add_leave(conn, quantity, unit, status='APPROVED'):
+def _add_leave(conn, quantity, unit, status='approved'):
     cur_type = conn.execute(
         "INSERT INTO absence_types (unit) VALUES (?)", (unit,),
     )
@@ -238,7 +238,7 @@ def _add_ot(conn, minutes, status='CONFIRMED', work_date=WORK_DATE):
     conn.commit()
 
 
-def _add_appeal(conn, exception_type, status='APPROVED', work_date=WORK_DATE):
+def _add_appeal(conn, exception_type, status='approved', work_date=WORK_DATE):
     conn.execute(
         "INSERT INTO attendance_exception_appeals "
         "(employee_id, work_date, exception_type, status) VALUES (?, ?, ?, ?)",
@@ -290,7 +290,7 @@ def test_late_waived_by_approved_appeal(conn):
     _add_schedule(conn)
     _add_punch(conn, '09:30:00', 'IN')
     _add_punch(conn, '18:00:00', 'OUT')
-    _add_appeal(conn, 'LATE', status='APPROVED')
+    _add_appeal(conn, 'LATE', status='approved')
 
     result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
 
@@ -302,7 +302,7 @@ def test_early_leave_waived_by_approved_appeal(conn):
     _add_schedule(conn)
     _add_punch(conn, '09:00:00', 'IN')
     _add_punch(conn, '17:00:00', 'OUT')
-    _add_appeal(conn, 'EARLY', status='APPROVED')
+    _add_appeal(conn, 'EARLY', status='approved')
 
     result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
 
@@ -315,7 +315,7 @@ def test_appeal_type_is_exclusive(conn):
     _add_schedule(conn)
     _add_punch(conn, '09:30:00', 'IN')
     _add_punch(conn, '17:00:00', 'OUT')
-    _add_appeal(conn, 'LATE', status='APPROVED')
+    _add_appeal(conn, 'LATE', status='approved')
 
     result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
 
@@ -324,7 +324,7 @@ def test_appeal_type_is_exclusive(conn):
     assert result['result_status'] == STATUS_EARLY
 
 
-@pytest.mark.parametrize('status', ['DRAFT', 'SUBMITTED', 'REJECTED', 'CANCELLED'])
+@pytest.mark.parametrize('status', ['draft', 'submitted', 'rejected', 'cancelled'])
 def test_unapproved_appeal_does_not_waive(conn, status):
     _add_schedule(conn)
     _add_punch(conn, '09:30:00', 'IN')

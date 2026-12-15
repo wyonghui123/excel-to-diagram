@@ -634,7 +634,7 @@ rules:
     state_field: status
     from_states: [draft]
     to_state: submitted
-    action_ref: inventory_issue.submit
+    action_ref: inventory_issue:submit
     triggers: [before_update]
     ui_hints:
       label: 提交
@@ -647,7 +647,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: approved
-    action_ref: inventory_issue.approve
+    action_ref: inventory_issue:approve
     triggers: [before_update]
     ui_hints:
       label: 审批
@@ -661,7 +661,7 @@ rules:
     state_field: status
     from_states: [approved]
     to_state: issued
-    action_ref: inventory_issue.issue
+    action_ref: inventory_issue:issue
     triggers: [before_update]
     ui_hints:
       label: 出库
@@ -675,7 +675,7 @@ rules:
     state_field: status
     from_states: [issued]
     to_state: closed
-    action_ref: inventory_issue.close
+    action_ref: inventory_issue:close
     triggers: [before_update]
     ui_hints:
       label: 关闭
@@ -688,7 +688,7 @@ rules:
     state_field: status
     from_states: [draft, submitted, approved]
     to_state: cancelled
-    action_ref: inventory_issue.cancel
+    action_ref: inventory_issue:cancel
     triggers: [before_update]
     ui_hints:
       label: 取消
@@ -701,7 +701,7 @@ rules:
     state_field: status
     from_states: [issued]
     to_state: reversed
-    action_ref: inventory_issue.reverse
+    action_ref: inventory_issue:reverse
     triggers: [before_update]
     ui_hints:
       label: 红冲

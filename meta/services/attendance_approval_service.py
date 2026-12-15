@@ -47,11 +47,11 @@ from meta.services.attendance_exception_appeal_service import (
 ABSENCE_TABLE = 'absence_requests'
 OVERTIME_TABLE = 'overtime_requests'
 
-STATUS_DRAFT = 'DRAFT'
-STATUS_SUBMITTED = 'SUBMITTED'
-STATUS_APPROVED = 'APPROVED'
-STATUS_REJECTED = 'REJECTED'
-STATUS_CANCELLED = 'CANCELLED'
+STATUS_DRAFT = 'draft'
+STATUS_SUBMITTED = 'submitted'
+STATUS_APPROVED = 'approved'
+STATUS_REJECTED = 'rejected'
+STATUS_CANCELLED = 'cancelled'
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +277,7 @@ def cancel_overtime_request(
             }
         reversal = reverse_overtime(
             conn_, tenant_id, int(record[0]),
-            remark='overtime_request#{0} CANCELLED'.format(request_id))
+            remark='overtime_request#{0} cancelled'.format(request_id))
         return {
             'reversed': True,
             'record_id': reversal['record_id'],

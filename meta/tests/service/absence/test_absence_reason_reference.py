@@ -46,7 +46,7 @@ CREATE TABLE absence_requests (
     absence_type_id INTEGER NOT NULL,
     reason_id INTEGER,
     reason VARCHAR(500),
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     updated_at DATETIME,
     FOREIGN KEY (reason_id) REFERENCES absence_reasons(id)
 );
@@ -74,12 +74,12 @@ def conn():
         '(id, tenant_id, employee_id, absence_type_id, reason_id, status) '
         'VALUES (?, ?, ?, ?, ?, ?)',
         [
-            (10, 1, 100, 1, 1, 'DRAFT'),
-            (11, 1, 100, 1, 2, 'DRAFT'),
-            (12, 1, 100, 1, 3, 'DRAFT'),
-            (13, 1, 100, 1, 4, 'DRAFT'),
-            (14, 1, 100, 1, 5, 'DRAFT'),
-            (15, 1, 100, 1, None, 'DRAFT'),
+            (10, 1, 100, 1, 1, 'draft'),
+            (11, 1, 100, 1, 2, 'draft'),
+            (12, 1, 100, 1, 3, 'draft'),
+            (13, 1, 100, 1, 4, 'draft'),
+            (14, 1, 100, 1, 5, 'draft'),
+            (15, 1, 100, 1, None, 'draft'),
         ],
     )
     c.commit()
@@ -140,25 +140,25 @@ def test_未选原因直接返回空(conn, empty):
 
 def test_提交时放行合法原因(conn):
     result = submit_absence_request(conn, TENANT, 10)
-    assert result['new_status'] == 'SUBMITTED'
+    assert result['new_status'] == 'submitted'
     assert result['already_applied'] is False
-    assert _status(conn, 10) == 'SUBMITTED'
+    assert _status(conn, 10) == 'submitted'
 
 
 def test_提交时拦截跨类型原因(conn):
     with pytest.raises(ValueError, match='ABSENCE_REASON_TYPE_MISMATCH'):
         submit_absence_request(conn, TENANT, 11)
-    assert _status(conn, 11) == 'DRAFT'
+    assert _status(conn, 11) == 'draft'
 
 
 def test_提交时拦截停用原因(conn):
     with pytest.raises(ValueError, match='ABSENCE_REASON_INACTIVE'):
         submit_absence_request(conn, TENANT, 12)
-    assert _status(conn, 12) == 'DRAFT'
+    assert _status(conn, 12) == 'draft'
 
 
 def test_提交时放行未选原因(conn):
-    assert submit_absence_request(conn, TENANT, 15)['new_status'] == 'SUBMITTED'
+    assert submit_absence_request(conn, TENANT, 15)['new_status'] == 'submitted'
 
 
 def test_已提交幂等分支不重复校验(conn):
@@ -167,4 +167,4 @@ def test_已提交幂等分支不重复校验(conn):
         "UPDATE absence_reasons SET status='INACTIVE' WHERE id=1")
     result = submit_absence_request(conn, TENANT, 10)
     assert result['already_applied'] is True
-    assert _status(conn, 10) == 'SUBMITTED'
+    assert _status(conn, 10) == 'submitted'

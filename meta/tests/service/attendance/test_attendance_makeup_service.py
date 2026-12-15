@@ -7,7 +7,7 @@
   · 月度限额 evaluate_makeup_quota（次数 / 分钟 / 在途计入 / 升级 / 自身排除）
   · submit（快照 + 窗口 + 限额 fail-fast + 幂等 + 同类型在途去重）
   · approve（落人工打卡 origin_type/origin_id + 回填 + 触发重算 + 幂等）
-  · reject / cancel（CAS 与 APPROVED 不可取消）
+  · reject / cancel（CAS 与 approved 不可取消）
 """
 import os
 import sqlite3
@@ -38,7 +38,7 @@ CREATE TABLE attendance_makeup_requests (
     reason VARCHAR(500),
     evidence_document_id INTEGER,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),
@@ -153,7 +153,7 @@ def _rule_update(conn, **kwargs):
 
 def _make_request(conn, *, work_date=WORK_DATE, punch_type='IN',
                   requested_punch_time='2026-12-09 09:20:00',
-                  status='DRAFT', employee_id=E, group_id=None,
+                  status='draft', employee_id=E, group_id=None,
                   duration_minutes=0):
     cur = conn.execute(
         'INSERT INTO attendance_makeup_requests '
@@ -236,8 +236,8 @@ def test_window_disabled_when_zero():
 
 def test_quota_times_limit_blocks(conn):
     _rule_update(conn, makeup_max_times_per_month=2)
-    _make_request(conn, status='SUBMITTED')
-    _make_request(conn, status='APPROVED')
+    _make_request(conn, status='submitted')
+    _make_request(conn, status='approved')
     quota = svc.evaluate_makeup_quota(conn, T, E, WORK_DATE, 0)
     assert quota['allowed'] is False
     assert quota['escalated'] is False
@@ -247,7 +247,7 @@ def test_quota_times_limit_blocks(conn):
 
 def test_quota_times_limit_escalates(conn):
     _rule_update(conn, makeup_max_times_per_month=1, makeup_escalate_after=1)
-    _make_request(conn, status='SUBMITTED')
+    _make_request(conn, status='submitted')
     quota = svc.evaluate_makeup_quota(conn, T, E, WORK_DATE, 0)
     assert quota['allowed'] is True
     assert quota['escalated'] is True
@@ -255,7 +255,7 @@ def test_quota_times_limit_escalates(conn):
 
 def test_quota_minutes_limit(conn):
     _rule_update(conn, makeup_max_times_per_month=0, makeup_max_minutes=60)
-    _make_request(conn, status='APPROVED', duration_minutes=40)
+    _make_request(conn, status='approved', duration_minutes=40)
     quota = svc.evaluate_makeup_quota(conn, T, E, WORK_DATE, 30)
     assert quota['allowed'] is False
     assert any('MINUTES' in r for r in quota['reasons'])
@@ -263,9 +263,9 @@ def test_quota_minutes_limit(conn):
 
 def test_quota_ignores_closed_statuses_and_other_months(conn):
     _rule_update(conn, makeup_max_times_per_month=1)
-    _make_request(conn, status='REJECTED')
-    _make_request(conn, status='CANCELLED')
-    _make_request(conn, work_date='2026-11-09', status='APPROVED')
+    _make_request(conn, status='rejected')
+    _make_request(conn, status='cancelled')
+    _make_request(conn, work_date='2026-11-09', status='approved')
     quota = svc.evaluate_makeup_quota(conn, T, E, WORK_DATE, 0)
     assert quota['allowed'] is True
     assert quota['usage']['count'] == 0
@@ -273,7 +273,7 @@ def test_quota_ignores_closed_statuses_and_other_months(conn):
 
 def test_quota_excludes_self(conn):
     _rule_update(conn, makeup_max_times_per_month=1)
-    request_id = _make_request(conn, status='SUBMITTED')
+    request_id = _make_request(conn, status='submitted')
     quota = svc.evaluate_makeup_quota(
         conn, T, E, WORK_DATE, 0, exclude_request_id=request_id)
     assert quota['allowed'] is True
@@ -301,7 +301,7 @@ def test_submit_snapshots_group_duration_and_status(conn):
     row = conn.execute(
         'SELECT status, group_id, duration_minutes FROM attendance_makeup_requests '
         'WHERE id=?', (request_id,)).fetchone()
-    assert row == ('SUBMITTED', GROUP, 20)
+    assert row == ('submitted', GROUP, 20)
 
 
 def test_submit_blocks_on_window(conn):
@@ -310,22 +310,22 @@ def test_submit_blocks_on_window(conn):
     with pytest.raises(ValueError) as exc:
         svc.submit_makeup_request(conn, T, request_id, today=date(2026, 12, 20))
     assert 'MAKEUP_WINDOW_EXCEEDED' in str(exc.value)
-    assert _status(conn, request_id) == 'DRAFT'
+    assert _status(conn, request_id) == 'draft'
 
 
 def test_submit_blocks_on_quota(conn):
     _rule_update(conn, makeup_max_times_per_month=1)
-    _make_request(conn, status='SUBMITTED')
+    _make_request(conn, status='submitted')
     request_id = _make_request(conn, punch_type='OUT',
                                requested_punch_time='2026-12-09 18:10:00')
     with pytest.raises(ValueError) as exc:
         svc.submit_makeup_request(conn, T, request_id, today=date(2026, 12, 11))
     assert 'MAKEUP_LIMIT_EXCEEDED' in str(exc.value)
-    assert _status(conn, request_id) == 'DRAFT'
+    assert _status(conn, request_id) == 'draft'
 
 
 def test_submit_duplicate_active_request(conn):
-    existing = _make_request(conn, status='SUBMITTED')
+    existing = _make_request(conn, status='submitted')
     request_id = _make_request(conn)
     with pytest.raises(ValueError) as exc:
         svc.submit_makeup_request(conn, T, request_id, today=date(2026, 12, 11))
@@ -334,10 +334,10 @@ def test_submit_duplicate_active_request(conn):
 
 
 def test_submit_idempotent(conn):
-    request_id = _make_request(conn, status='SUBMITTED')
+    request_id = _make_request(conn, status='submitted')
     result = svc.submit_makeup_request(conn, T, request_id)
     assert result['already_applied'] is True
-    assert result['new_status'] == 'SUBMITTED'
+    assert result['new_status'] == 'submitted'
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +349,7 @@ def test_approve_writes_punch_and_recalculates(conn, monkeypatch):
         "INSERT INTO attendance_schedules (employee_id, work_date, planned_start, planned_end) "
         "VALUES (?, ?, '2026-12-09 09:00:00', '2026-12-09 18:00:00')", (E, WORK_DATE))
     request_id = _make_request(
-        conn, group_id=GROUP, duration_minutes=20, status='SUBMITTED')
+        conn, group_id=GROUP, duration_minutes=20, status='submitted')
 
     calls = []
 
@@ -360,7 +360,7 @@ def test_approve_writes_punch_and_recalculates(conn, monkeypatch):
     monkeypatch.setattr(svc, 'recalculate_range', _fake_recalc)
 
     result = svc.approve_makeup_request(conn, T, request_id, approver_id=501, comment='同意')
-    assert result['new_status'] == 'APPROVED'
+    assert result['new_status'] == 'approved'
     assert result['recalculated'] is True
     assert result['punch_record_id']
 
@@ -381,7 +381,7 @@ def test_approve_writes_punch_and_recalculates(conn, monkeypatch):
 
 
 def test_approve_idempotent(conn, monkeypatch):
-    request_id = _make_request(conn, group_id=GROUP, status='SUBMITTED')
+    request_id = _make_request(conn, group_id=GROUP, status='submitted')
     monkeypatch.setattr(svc, 'recalculate_range',
                         lambda *a, **k: {'processed': 1, 'failed': 0})
     first = svc.approve_makeup_request(conn, T, request_id)
@@ -393,10 +393,10 @@ def test_approve_idempotent(conn, monkeypatch):
 
 
 def test_approve_rechecks_quota(conn, monkeypatch):
-    # 本月已有 1 张 APPROVED（限额事后收紧到 1 次），审批复查须拦住第 2 张
-    _make_request(conn, work_date='2026-12-08', punch_type='OUT', status='APPROVED')
+    # 本月已有 1 张 approved（限额事后收紧到 1 次），审批复查须拦住第 2 张
+    _make_request(conn, work_date='2026-12-08', punch_type='OUT', status='approved')
     _rule_update(conn, makeup_max_times_per_month=1)
-    request_id = _make_request(conn, group_id=GROUP, status='SUBMITTED')
+    request_id = _make_request(conn, group_id=GROUP, status='submitted')
     monkeypatch.setattr(svc, 'recalculate_range',
                         lambda *a, **k: {'processed': 1, 'failed': 0})
     with pytest.raises(ValueError) as exc:
@@ -406,28 +406,28 @@ def test_approve_rechecks_quota(conn, monkeypatch):
 
 
 def test_reject_does_not_write_punch(conn):
-    request_id = _make_request(conn, status='SUBMITTED')
+    request_id = _make_request(conn, status='submitted')
     result = svc.reject_makeup_request(conn, T, request_id, approver_id=501, comment='不可')
-    assert result['new_status'] == 'REJECTED'
-    assert _status(conn, request_id) == 'REJECTED'
+    assert result['new_status'] == 'rejected'
+    assert _status(conn, request_id) == 'rejected'
     assert _punch_rows(conn) == []
 
 
 def test_cancel_submitted(conn):
-    request_id = _make_request(conn, status='SUBMITTED')
+    request_id = _make_request(conn, status='submitted')
     result = svc.cancel_makeup_request(conn, T, request_id)
-    assert result['new_status'] == 'CANCELLED'
-    assert _status(conn, request_id) == 'CANCELLED'
+    assert result['new_status'] == 'cancelled'
+    assert _status(conn, request_id) == 'cancelled'
 
 
 def test_cancel_approved_forbidden(conn):
-    request_id = _make_request(conn, status='APPROVED')
+    request_id = _make_request(conn, status='approved')
     with pytest.raises(ValueError) as exc:
         svc.cancel_makeup_request(conn, T, request_id)
     assert 'MAKEUP_CANCEL_FORBIDDEN' in str(exc.value)
 
 
 def test_cancel_idempotent(conn):
-    request_id = _make_request(conn, status='CANCELLED')
+    request_id = _make_request(conn, status='cancelled')
     result = svc.cancel_makeup_request(conn, T, request_id)
     assert result['already_applied'] is True

@@ -284,19 +284,19 @@ fields:
     max_length: 16
     description: 审批状态（审批实例投影，唯一写者为审批回调，业务端不可直接修改）
     enum_values:
-      - value: DRAFT
+      - value: draft
         label: 草稿
         color: info
-      - value: SUBMITTED
+      - value: submitted
         label: 已提交
         color: warning
-      - value: APPROVED
+      - value: approved
         label: 已通过
         color: success
-      - value: REJECTED
+      - value: rejected
         label: 已驳回
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: default
     value_help:
@@ -482,18 +482,18 @@ approval:
 
 transitions:
   - action: submit
-    from: [DRAFT]
-    to: SUBMITTED
+    from: [draft]
+    to: submitted
     permission: overtime_request:submit
   - action: approve
-    from: [SUBMITTED]
-    to: APPROVED
+    from: [submitted]
+    to: approved
   - action: reject
-    from: [SUBMITTED]
-    to: REJECTED
+    from: [submitted]
+    to: rejected
   - action: cancel
-    from: [SUBMITTED, APPROVED]
-    to: CANCELLED
+    from: [submitted, approved]
+    to: cancelled
     permission: overtime_request:cancel
 
 rules:
@@ -501,8 +501,8 @@ rules:
     name: 提交加班
     type: state_transition
     state_field: status
-    from_states: [DRAFT]
-    to_state: SUBMITTED
+    from_states: [draft]
+    to_state: submitted
     triggers: [before_update]
     action_ref: "overtime_request:submit"
     ui_hints:
@@ -514,8 +514,8 @@ rules:
     name: 审批通过
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: APPROVED
+    from_states: [submitted]
+    to_state: approved
     triggers: [before_update]
     action_ref: "overtime_request:approve"
     ui_hints:
@@ -528,8 +528,8 @@ rules:
     name: 审批驳回
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: REJECTED
+    from_states: [submitted]
+    to_state: rejected
     triggers: [before_update]
     action_ref: "overtime_request:reject"
     ui_hints:
@@ -541,8 +541,8 @@ rules:
     name: 取消加班
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED, APPROVED]
-    to_state: CANCELLED
+    from_states: [submitted, approved]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "overtime_request:cancel"
     ui_hints:
@@ -553,7 +553,7 @@ rules:
 action_runtime:
   - action_ref: overtime_request.submit
     handler: meta.services.attendance_approval_service:overtime_request_submit_handler
-    description: "提交加班申请（DRAFT → SUBMITTED；幂等）"
+    description: "提交加班申请（draft → submitted；幂等）"
     reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进，通用 CRUD 更新一律拒绝写状态"
     permission: overtime_request:submit
     governance: audit
@@ -577,7 +577,7 @@ action_runtime:
 
   - action_ref: overtime_request.approve
     handler: meta.services.attendance_approval_service:overtime_request_approve_handler
-    description: "加班审批通过（SUBMITTED → APPROVED，回执 new_status=APPROVED；同事务认定加班）"
+    description: "加班审批通过（submitted → approved，回执 new_status=approved；同事务认定加班）"
     reason: "生效需在同事务内写加班记录与补偿台账（confirm_overtime）并保证幂等，通用 CRUD 无法原子完成"
     permission: overtime_request:approve
     governance: audit
@@ -605,7 +605,7 @@ action_runtime:
 
   - action_ref: overtime_request.reject
     handler: meta.services.attendance_approval_service:overtime_request_reject_handler
-    description: "加班审批驳回（SUBMITTED → REJECTED，回执 new_status=REJECTED；不认定加班）"
+    description: "加班审批驳回（submitted → rejected，回执 new_status=rejected；不认定加班）"
     reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进"
     permission: overtime_request:reject
     governance: audit
@@ -620,7 +620,7 @@ action_runtime:
 
   - action_ref: overtime_request.cancel
     handler: meta.services.attendance_approval_service:overtime_request_cancel_handler
-    description: "取消加班申请（SUBMITTED/APPROVED → CANCELLED，回执 new_status=CANCELLED；已认定的同事务冲销加班记录与调休额度，幂等）"
+    description: "取消加班申请（submitted/approved → cancelled，回执 new_status=cancelled；已认定的同事务冲销加班记录与调休额度，幂等）"
     reason: "取消需在同事务内冲销加班认定（reverse_overtime）并 CAS 幂等推进，通用 CRUD 无法原子完成"
     permission: overtime_request:cancel
     governance: audit

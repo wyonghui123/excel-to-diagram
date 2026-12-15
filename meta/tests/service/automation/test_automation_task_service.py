@@ -107,7 +107,7 @@ def test_create_allocates_number_and_defaults(ds):
 
     assert task['task_no'].startswith('AT-')
     assert task['task_no'].endswith('-00001')
-    assert task['status'] == 'CREATED'
+    assert task['status'] == 'created'
     assert task['attempt_count'] == 0
     assert task['is_retryable'] == 0
     assert task['duplicate'] is False
@@ -148,14 +148,14 @@ def test_happy_path_completes_with_timestamps(ds):
     task = _create(ds)
 
     dispatched = service.dispatch(task['id'])
-    assert dispatched['task']['status'] == 'DISPATCHED'
+    assert dispatched['task']['status'] == 'dispatched'
     assert dispatched['task']['attempt_count'] == 1
     assert dispatched['task']['dispatched_at']
 
-    assert service.accept(task['id'])['task']['status'] == 'ACCEPTED'
-    assert service.start(task['id'])['task']['status'] == 'IN_PROGRESS'
+    assert service.accept(task['id'])['task']['status'] == 'accepted'
+    assert service.start(task['id'])['task']['status'] == 'in_progress'
     completed = service.complete(task['id'])
-    assert completed['task']['status'] == 'COMPLETED'
+    assert completed['task']['status'] == 'completed'
     assert completed['task']['completed_at']
 
 
@@ -166,7 +166,7 @@ def test_illegal_transition_rejected(ds):
         _service(ds).complete(task['id'])
     assert excinfo.value.code == 'AUTOMATION_TASK_TRANSITION_INVALID'
     assert excinfo.value.status == 409
-    assert excinfo.value.details['from'] == 'CREATED'
+    assert excinfo.value.details['from'] == 'created'
 
 
 def test_same_status_is_idempotent_skip(ds):
@@ -198,7 +198,7 @@ def test_fail_requires_reason_and_marks_failed(ds):
     assert excinfo.value.code == 'AUTOMATION_TASK_FAIL_REASON_REQUIRED'
 
     failed = service.fail(task['id'], 'PATH_BLOCKED')
-    assert failed['task']['status'] == 'FAILED'
+    assert failed['task']['status'] == 'failed'
     assert failed['task']['fail_reason_code'] == 'PATH_BLOCKED'
 
 
@@ -211,7 +211,7 @@ def test_retry_guards_and_resets(ds, monkeypatch):
     service.fail(task['id'], 'PATH_BLOCKED')
 
     retried = service.retry(task['id'])
-    assert retried['task']['status'] == 'DISPATCHED'
+    assert retried['task']['status'] == 'dispatched'
     assert retried['task']['attempt_count'] == 2
     assert retried['task']['fail_reason_code'] is None
 
@@ -240,7 +240,7 @@ def test_cancel_from_in_progress_and_terminal_guard(ds):
     service.start(task['id'])
 
     cancelled = service.cancel(task['id'])
-    assert cancelled['task']['status'] == 'CANCELLED'
+    assert cancelled['task']['status'] == 'cancelled'
     assert cancelled['task']['completed_at']
 
     with pytest.raises(AutomationTaskError) as excinfo:
@@ -254,11 +254,11 @@ def test_report_aliases_advance_status(ds):
     task = _create(ds)
     service.dispatch(task['id'])
 
-    assert service.report(task['task_no'], 'accepted')['task']['status'] == 'ACCEPTED'
-    assert service.report(task['task_no'], 'started')['task']['status'] == 'IN_PROGRESS'
+    assert service.report(task['task_no'], 'accepted')['task']['status'] == 'accepted'
+    assert service.report(task['task_no'], 'started')['task']['status'] == 'in_progress'
     done = service.report(task['task_no'], 'completed',
                           occurred_at='2026-11-30 10:00:00')
-    assert done['task']['status'] == 'COMPLETED'
+    assert done['task']['status'] == 'completed'
     assert done['task']['completed_at'] == '2026-11-30 10:00:00'
 
 
@@ -303,4 +303,4 @@ def test_report_failed_without_reason_leaves_rejected_receipt(ds):
     assert len(events) == 1
     assert events[0]['status'] == 'REJECTED'
     assert events[0]['error_code'] == 'AUTOMATION_TASK_FAIL_REASON_REQUIRED'
-    assert ds.find('automation_tasks', {'id': task['id']})[0]['status'] == 'DISPATCHED'
+    assert ds.find('automation_tasks', {'id': task['id']})[0]['status'] == 'dispatched'

@@ -8,10 +8,10 @@
 #
 # 【写入者约束】
 #   - status / approver_id / decided_at / decision_note 是审批实例的本地投影，
-#     唯一写者为审批回调处理器（提交动作只写 DRAFT → SUBMITTED），故 status 无默认值。
+#     唯一写者为审批回调处理器（提交动作只写 draft → submitted），故 status 无默认值。
 #   - group_id 为提交时的考勤组快照（只读），供审批通过时定位重算范围。
-#   - 状态机: DRAFT → SUBMITTED → APPROVED / REJECTED；APPROVED 不可取消（V1），
-#     取消仅允许 SUBMITTED → CANCELLED。
+#   - 状态机: draft → submitted → approved / rejected；approved 不可取消（V1），
+#     取消仅允许 submitted → cancelled。
 #   - 关账保护: 周期汇总已 CLOSED / EXPORTED 的日期不允许审批通过（只允许 OPEN 周期申诉）。
 # ============================================
 
@@ -263,19 +263,19 @@ fields:
     max_length: 16
     description: 申诉状态（attendance_request_status；唯一写者为审批回调，无默认值）
     enum_values:
-      - value: DRAFT
+      - value: draft
         label: 草稿
         color: info
-      - value: SUBMITTED
+      - value: submitted
         label: 已提交
         color: primary
-      - value: APPROVED
+      - value: approved
         label: 已通过
         color: success
-      - value: REJECTED
+      - value: rejected
         label: 已驳回
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: default
     value_help:
@@ -564,7 +564,7 @@ ui_view_config:
         type: fields
         fields: [status, approver_id, decided_at, decision_note]
     # 三态动作组（P5）：按 status 显隐，`action` 指向 action_runtime 动作引用
-    #   DRAFT → 提交；SUBMITTED → 审批通过 / 驳回 / 取消；APPROVED / REJECTED / CANCELLED → 只读
+    #   draft → 提交；submitted → 审批通过 / 驳回 / 取消；approved / rejected / cancelled → 只读
     actions:
       - id: submit
         label: 提交
@@ -572,7 +572,7 @@ ui_view_config:
         variant: primary
         permission: attendance_exception_appeal:submit
         action: attendance_exception_appeal.submit
-        visible_when: "status == 'DRAFT'"
+        visible_when: "status == 'draft'"
         confirm_message: "提交后进入审批；同一日期同一异常类型不可重复申诉，确定提交吗？"
       - id: approve
         label: 审批通过
@@ -580,7 +580,7 @@ ui_view_config:
         variant: primary
         permission: attendance_exception_appeal:approve
         action: attendance_exception_appeal.approve
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         input_fields:
           - {field: comment, label: 审批意见, type: textarea}
       - id: reject
@@ -589,7 +589,7 @@ ui_view_config:
         variant: danger
         permission: attendance_exception_appeal:reject
         action: attendance_exception_appeal.reject
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         input_fields:
           - {field: comment, label: 驳回原因, type: textarea, required: true}
       - id: cancel
@@ -598,7 +598,7 @@ ui_view_config:
         variant: secondary
         permission: attendance_exception_appeal:cancel
         action: attendance_exception_appeal.cancel
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         confirm_message: "审批中取消将直接关闭该申诉；已通过的申诉不可取消，确定取消吗？"
 
 category_config:
@@ -624,18 +624,18 @@ approval:
 
 transitions:
   - action: submit
-    from: [DRAFT]
-    to: SUBMITTED
+    from: [draft]
+    to: submitted
     permission: attendance_exception_appeal:submit
   - action: approve
-    from: [SUBMITTED]
-    to: APPROVED
+    from: [submitted]
+    to: approved
   - action: reject
-    from: [SUBMITTED]
-    to: REJECTED
+    from: [submitted]
+    to: rejected
   - action: cancel
-    from: [SUBMITTED]
-    to: CANCELLED
+    from: [submitted]
+    to: cancelled
     permission: attendance_exception_appeal:cancel
 
 rules:
@@ -643,8 +643,8 @@ rules:
     name: 提交申诉
     type: state_transition
     state_field: status
-    from_states: [DRAFT]
-    to_state: SUBMITTED
+    from_states: [draft]
+    to_state: submitted
     triggers: [before_update]
     action_ref: "attendance_exception_appeal:submit"
     ui_hints:
@@ -656,8 +656,8 @@ rules:
     name: 申诉通过
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: APPROVED
+    from_states: [submitted]
+    to_state: approved
     triggers: [before_update]
     action_ref: "attendance_exception_appeal:approve"
     ui_hints:
@@ -670,8 +670,8 @@ rules:
     name: 申诉驳回
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: REJECTED
+    from_states: [submitted]
+    to_state: rejected
     triggers: [before_update]
     action_ref: "attendance_exception_appeal:reject"
     ui_hints:
@@ -683,8 +683,8 @@ rules:
     name: 取消申诉
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: CANCELLED
+    from_states: [submitted]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "attendance_exception_appeal:cancel"
     ui_hints:
@@ -695,7 +695,7 @@ rules:
 action_runtime:
   - action_ref: attendance_exception_appeal.submit
     handler: meta.services.attendance_approval_service:appeal_submit_handler
-    description: "提交考勤异常申诉（DRAFT → SUBMITTED；校验重复申诉与周期关账状态）"
+    description: "提交考勤异常申诉（draft → submitted；校验重复申诉与周期关账状态）"
     reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进；重复校验须与状态推进同事务"
     permission: attendance_exception_appeal:submit
     governance: audit
@@ -719,8 +719,8 @@ action_runtime:
 
   - action_ref: attendance_exception_appeal.approve
     handler: meta.services.attendance_approval_service:appeal_approve_handler
-    description: "申诉审批通过（SUBMITTED → APPROVED；同事务重算当日日结果，豁免迟到 / 早退）"
-    reason: "免罚依赖日结果重算（计算器读取 APPROVED 申诉豁免该类异常），通用 CRUD 无法原子完成"
+    description: "申诉审批通过（submitted → approved；同事务重算当日日结果，豁免迟到 / 早退）"
+    reason: "免罚依赖日结果重算（计算器读取 approved 申诉豁免该类异常），通用 CRUD 无法原子完成"
     permission: attendance_exception_appeal:approve
     governance: audit
     idempotent: true
@@ -745,7 +745,7 @@ action_runtime:
 
   - action_ref: attendance_exception_appeal.reject
     handler: meta.services.attendance_approval_service:appeal_reject_handler
-    description: "申诉审批驳回（SUBMITTED → REJECTED；不重算）"
+    description: "申诉审批驳回（submitted → rejected；不重算）"
     reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进并写审批人投影"
     permission: attendance_exception_appeal:reject
     governance: audit
@@ -760,7 +760,7 @@ action_runtime:
 
   - action_ref: attendance_exception_appeal.cancel
     handler: meta.services.attendance_approval_service:appeal_cancel_handler
-    description: "取消申诉（SUBMITTED → CANCELLED；已通过不可取消）"
+    description: "取消申诉（submitted → cancelled；已通过不可取消）"
     reason: "取消需 CAS 幂等推进且限定来源状态，通用 CRUD 无法表达条件写"
     permission: attendance_exception_appeal:cancel
     governance: audit

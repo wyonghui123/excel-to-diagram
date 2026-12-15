@@ -748,6 +748,7 @@ rules:
     state_field: status
     from_states: [draft]
     to_state: active
+    action_ref: sales_contract:activate
     triggers: [before_update]
     ui_hints:
       label: 审批生效
@@ -760,6 +761,7 @@ rules:
     state_field: status
     from_states: [active]
     to_state: closed
+    action_ref: sales_contract:close
     triggers: [before_update]
     ui_hints:
       label: 关闭
@@ -772,6 +774,7 @@ rules:
     state_field: status
     from_states: [active]
     to_state: terminated
+    action_ref: sales_contract:terminate
     triggers: [before_update]
     ui_hints:
       label: 终止

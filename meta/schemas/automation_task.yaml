@@ -5,7 +5,7 @@
 #   ① task_no = 我方对外幂等键（下发），唯一且不可改；
 #   ② (external_system, external_ref) = 外部来单去重键（二者非空时唯一）；
 #   ③ status 唯一写入口 AutomationTaskService，任何代码不得直接 UPDATE status；
-#   ④ COMPLETED / CANCELLED 为终态；FAILED 仅允许 retry；
+#   ④ completed / cancelled 为终态；failed 仅允许 retry；
 #   ⑤ payload 只放设备私有字段，业务可查询字段必须建列（评审 P4）。
 
 id: automation_task
@@ -242,30 +242,30 @@ fields:
     type: string
     db_column: status
     required: true
-    default: CREATED
+    default: created
     max_length: 16
     description: 任务状态（7 态）；唯一写入口 AutomationTaskService
     enum_values:
-      - value: CREATED
+      - value: created
         label: 已创建
         color: info
         is_initial: true
-      - value: DISPATCHED
+      - value: dispatched
         label: 已下发
         color: primary
-      - value: ACCEPTED
+      - value: accepted
         label: 已受理
         color: primary
-      - value: IN_PROGRESS
+      - value: in_progress
         label: 执行中
         color: warning
-      - value: COMPLETED
+      - value: completed
         label: 已完成
         color: success
-      - value: FAILED
+      - value: failed
         label: 已失败
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: info
     value_help:
@@ -378,7 +378,7 @@ fields:
     type: datetime
     db_column: started_at
     nullable: true
-    description: 开始执行时刻（IN_PROGRESS 时效统计，不允许用 updated_at 冒充）
+    description: 开始执行时刻（in_progress 时效统计，不允许用 updated_at 冒充）
     semantics:
       meaning: 开始执行时刻
     ui:
@@ -474,7 +474,7 @@ action_runtime:
   - action_ref: automation_task.dispatch
     reason: "下发需写 attempt_count、创建运行记录并投递执行消息，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:dispatch_handler
-    description: "下发任务（CREATED→DISPATCHED，attempt_count+1）"
+    description: "下发任务（created→dispatched，attempt_count+1）"
     permission: automation_task:dispatch
     governance: audit
     idempotent: true
@@ -487,7 +487,7 @@ action_runtime:
   - action_ref: automation_task.cancel
     reason: "取消需校验终态并记录取消原因与审计轨迹，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:cancel_handler
-    description: "取消任务（非终态→CANCELLED）"
+    description: "取消任务（非终态→cancelled）"
     permission: automation_task:cancel
     governance: audit
     idempotent: true
@@ -501,7 +501,7 @@ action_runtime:
   - action_ref: automation_task.retry
     reason: "重试需校验 is_retryable 与次数上限并重建运行记录，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:retry_handler
-    description: "重试失败任务（FAILED→DISPATCHED，is_retryable 且未超上限）"
+    description: "重试失败任务（failed→dispatched，is_retryable 且未超上限）"
     permission: automation_task:retry
     governance: audit
     idempotent: true
@@ -549,17 +549,17 @@ ui_view_config:
         label: 下发
         permission: automation_task:dispatch
         visibleWhen:
-          status: [CREATED]
+          status: [created]
       - action: automation_task.cancel
         label: 取消
         permission: automation_task:cancel
         visibleWhen:
-          status: [CREATED, DISPATCHED, ACCEPTED, IN_PROGRESS]
+          status: [created, dispatched, accepted, in_progress]
       - action: automation_task.retry
         label: 重试
         permission: automation_task:retry
         visibleWhen:
-          status: [FAILED]
+          status: [failed]
   form:
     title: 自动化任务
     layout: vertical
@@ -616,8 +616,8 @@ rules:
     name: 下发任务
     type: state_transition
     state_field: status
-    from_states: [CREATED]
-    to_state: DISPATCHED
+    from_states: [created]
+    to_state: dispatched
     triggers: [before_update]
     action_ref: "automation_task:dispatch"
     ui_hints:
@@ -627,8 +627,8 @@ rules:
     name: 设备受理
     type: state_transition
     state_field: status
-    from_states: [DISPATCHED]
-    to_state: ACCEPTED
+    from_states: [dispatched]
+    to_state: accepted
     triggers: [before_update]
     action_ref: "automation_task:accept"
     ui_hints:
@@ -638,8 +638,8 @@ rules:
     name: 开始执行
     type: state_transition
     state_field: status
-    from_states: [ACCEPTED]
-    to_state: IN_PROGRESS
+    from_states: [accepted]
+    to_state: in_progress
     triggers: [before_update]
     action_ref: "automation_task:start"
     ui_hints:
@@ -649,8 +649,8 @@ rules:
     name: 执行完成
     type: state_transition
     state_field: status
-    from_states: [IN_PROGRESS]
-    to_state: COMPLETED
+    from_states: [in_progress]
+    to_state: completed
     triggers: [before_update]
     action_ref: "automation_task:complete"
     ui_hints:
@@ -660,8 +660,8 @@ rules:
     name: 执行失败
     type: state_transition
     state_field: status
-    from_states: [DISPATCHED, ACCEPTED, IN_PROGRESS]
-    to_state: FAILED
+    from_states: [dispatched, accepted, in_progress]
+    to_state: failed
     triggers: [before_update]
     action_ref: "automation_task:fail"
     ui_hints:
@@ -671,8 +671,8 @@ rules:
     name: 取消任务
     type: state_transition
     state_field: status
-    from_states: [CREATED, DISPATCHED, ACCEPTED, IN_PROGRESS]
-    to_state: CANCELLED
+    from_states: [created, dispatched, accepted, in_progress]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "automation_task:cancel"
     ui_hints:
@@ -682,8 +682,8 @@ rules:
     name: 重试任务
     type: state_transition
     state_field: status
-    from_states: [FAILED]
-    to_state: DISPATCHED
+    from_states: [failed]
+    to_state: dispatched
     triggers: [before_update]
     action_ref: "automation_task:retry"
     ui_hints:

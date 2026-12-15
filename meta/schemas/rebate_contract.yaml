@@ -729,6 +729,18 @@ rules:
     ui_hints:
       label: 取消
       icon: close
+  - id: expire_rebate_contract
+    name: 过期失效
+    type: state_transition
+    action_ref: rebate_contract:expire
+    state_field: status
+    from_states: [released, locked]
+    to_state: expired
+    triggers: [before_update]
+    ui_hints:
+      label: 过期
+      icon: clock
+      confirm_message: "合同到期后失效，确定标记为过期？"
 
 indexes:
   - fields: [code, version]

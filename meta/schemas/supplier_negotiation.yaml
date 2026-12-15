@@ -82,7 +82,7 @@ fields:
     db_column: status
     required: true
     default: draft
-    enum_values: [draft, published, closed, evaluating, awarded, cancelled]
+    enum_values: [draft, published, bidding_closed, evaluating, awarded, cancelled]
     ui: { widget: select, editable: false }
 
   - id: purchase_org_id
@@ -253,18 +253,18 @@ transitions:
     permission: "supplier_negotiation:publish"
   - action: close
     from: [published]
-    to: closed
+    to: bidding_closed
     permission: "supplier_negotiation:close"
   - action: start_evaluation
-    from: [closed]
+    from: [bidding_closed]
     to: evaluating
     permission: "supplier_negotiation:start_evaluation"
   - action: cancel
-    from: [draft, published, closed, evaluating]
+    from: [draft, published, bidding_closed, evaluating]
     to: cancelled
     permission: "supplier_negotiation:cancel"
   - action: award
-    from: [evaluating, closed]
+    from: [evaluating, bidding_closed]
     to: awarded
     permission: "supplier_negotiation:award"
 
@@ -288,7 +288,7 @@ rules:
     action_ref: supplier_negotiation:close
     state_field: status
     from_states: [published]
-    to_state: closed
+    to_state: bidding_closed
     triggers: [before_update]
     ui_hints:
       label: 关闭
@@ -299,7 +299,7 @@ rules:
     type: state_transition
     action_ref: supplier_negotiation:start_evaluation
     state_field: status
-    from_states: [closed]
+    from_states: [bidding_closed]
     to_state: evaluating
     triggers: [before_update]
     ui_hints:
@@ -311,7 +311,7 @@ rules:
     type: state_transition
     action_ref: supplier_negotiation:cancel
     state_field: status
-    from_states: [draft, published, closed, evaluating]
+    from_states: [draft, published, bidding_closed, evaluating]
     to_state: cancelled
     triggers: [before_update]
     ui_hints:
@@ -324,7 +324,7 @@ rules:
     type: state_transition
     action_ref: supplier_negotiation:award
     state_field: status
-    from_states: [evaluating, closed]
+    from_states: [evaluating, bidding_closed]
     to_state: awarded
     triggers: [before_update]
     ui_hints:
@@ -391,7 +391,7 @@ ui_view_config:
         options:
           - { value: draft, label: 草稿 }
           - { value: published, label: 已发布 }
-          - { value: closed, label: 已截止 }
+          - { value: bidding_closed, label: 已截止 }
           - { value: evaluating, label: 评估中 }
           - { value: awarded, label: 已授标 }
           - { value: cancelled, label: 已取消 }
@@ -429,7 +429,7 @@ ui_view_config:
           stages:
             - { code: draft, label: 草稿 }
             - { code: published, label: 已发布 }
-            - { code: closed, label: 已截止 }
+            - { code: bidding_closed, label: 已截止 }
             - { code: evaluating, label: 评估中 }
             - { code: awarded, label: 已授标 }
             - { code: cancelled, label: 已取消 }

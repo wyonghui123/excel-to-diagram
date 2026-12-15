@@ -198,7 +198,7 @@ def _load_leave_minutes(conn: sqlite3.Connection, tenant_id: int,
         'JOIN absence_types t ON t.id=r.absence_type_id '
         'WHERE d.tenant_id=? AND r.tenant_id=? AND t.tenant_id=? '
         '  AND r.employee_id=? AND d.work_date=? AND r.status=?',
-        (tenant_id, tenant_id, tenant_id, employee_id, work_date, 'APPROVED'),
+        (tenant_id, tenant_id, tenant_id, employee_id, work_date, 'approved'),
     ).fetchall()
     total = 0.0
     for quantity, unit in rows:
@@ -222,7 +222,7 @@ def _load_waivers(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
     rows = conn.execute(
         'SELECT exception_type FROM attendance_exception_appeals '
         'WHERE tenant_id=? AND employee_id=? AND work_date=? AND status=?',
-        (tenant_id, employee_id, work_date, 'APPROVED'),
+        (tenant_id, employee_id, work_date, 'approved'),
     ).fetchall()
     types = {str(row[0]).upper() for row in rows}
     return 'LATE' in types, 'EARLY' in types

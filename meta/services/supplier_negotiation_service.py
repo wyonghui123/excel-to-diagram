@@ -5,7 +5,7 @@
       docs/specs/spec-supplier-sourcing-object-model-2026-11-20.md v1.2（业务真源）
 
 口径:
-  · 状态机 draft → published → closed → evaluating → awarded；任意可编辑态可 cancelled；
+  · 状态机 draft → published → bidding_closed → evaluating → awarded；任意可编辑态可 cancelled；
   · 状态不通过 BOFramework.update 写，避免与只读档位 / 权限拦截器冲突（spec §6）；
   · 读用 `ds.query`，写用 `ds.execute`，尽量包在 `ds.transaction()` 内；
   · 每次写操作后写一条 `audit_logs`（object_type='supplier_negotiation'）；
@@ -36,7 +36,7 @@ RESPONSE_LINE_TABLE = 'supplier_response_lines'
 AUDIT_OBJECT_TYPE = 'supplier_negotiation'
 
 #: 允许取消的谈判状态
-CANCELLABLE_STATUSES = ('draft', 'published', 'closed', 'evaluating')
+CANCELLABLE_STATUSES = ('draft', 'published', 'bidding_closed', 'evaluating')
 
 #: 谈判类型 → 编号序列 code（v325 种子）
 _SEQUENCE_CODE_BY_TYPE = {'rfq': 'RFQ', 'rfi': 'RFI'}
@@ -546,11 +546,11 @@ def publish(ds, negotiation_id: Any, *, user_id: Any = None,
 def close(ds, negotiation_id: Any, *, user_id: Any = None,
           now: Any = None, conclusion: str = '',
           reason: str = '') -> Dict[str, Any]:
-    """关闭谈判：published → closed，写 closed_at。
+    """关闭谈判：published → bidding_closed，写 closed_at。
 
     无中标口径（spec §17.5.1）：带 `conclusion` / `reason` 的关闭视为“无中标”
     终态——未授标行置 `cancelled`，释放请购→寻源边，结论与原因写入审计；
-    不带结论的关闭仍是 `published → closed → evaluating` 的普通流转，不动行与边。
+    不带结论的关闭仍是 `published → bidding_closed → evaluating` 的普通流转，不动行与边。
     """
     negotiation = _load(ds, negotiation_id)
     if str(negotiation.get('status')) != 'published':
@@ -589,7 +589,7 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
                     negotiation_id, stamp))
         write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'close',
                      user_id=user_id,
-                     extra={'from_status': 'published', 'to_status': 'closed',
+                     extra={'from_status': 'published', 'to_status': 'bidding_closed',
                             'conclusion': conclusion, 'reason': reason,
                             'cancelled_line_count': len(unawarded_ids),
                             'released_edges': released},
@@ -602,7 +602,7 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
                      now: Any = None) -> Dict[str, Any]:
     """开始评估：closed → evaluating；可选把指定响应置 shortlisted。"""
     negotiation = _load(ds, negotiation_id)
-    if str(negotiation.get('status')) != 'closed':
+    if str(negotiation.get('status')) != 'bidding_closed':
         raise SupplierSourcingError(
             'INVALID_STATUS',
             '谈判 {0} 当前状态 {1}，只有 closed 才能开始评估'.format(
@@ -627,7 +627,7 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
             shortlisted = ids
         write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'start_evaluation',
                      user_id=user_id,
-                     extra={'from_status': 'closed', 'to_status': 'evaluating',
+                     extra={'from_status': 'bidding_closed', 'to_status': 'evaluating',
                             'response_ids': shortlisted}, )
     return _load(ds, negotiation_id)
 

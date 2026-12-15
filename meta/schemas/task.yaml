@@ -501,6 +501,7 @@ rules:
     state_field: status
     from_states: [pending]
     to_state: ready
+    action_ref: task:dispatch
     triggers: [before_update]
     description: 引擎调度器；发 task.ready 事件，进入分配队列
     guards: [deps_satisfied]
@@ -513,6 +514,7 @@ rules:
     state_field: status
     from_states: [pending]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/引擎取消
 
@@ -524,6 +526,7 @@ rules:
     state_field: status
     from_states: [ready]
     to_state: claimed
+    action_ref: task:claim
     triggers: [before_update]
     description: human 抢单 / 引擎自动分派；记 claim 人与时间
     guards: [claimable]
@@ -536,6 +539,7 @@ rules:
     state_field: status
     from_states: [ready]
     to_state: skipped
+    action_ref: task:skip
     triggers: [before_update]
     description: 引擎（条件边判定）；通知依赖方按 skipped 语义处理
     guards: [edge_condition_failed]
@@ -548,6 +552,7 @@ rules:
     state_field: status
     from_states: [ready]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/管理员取消
 
@@ -559,6 +564,7 @@ rules:
     state_field: status
     from_states: [claimed]
     to_state: in_progress
+    action_ref: task:start
     triggers: [before_update]
     description: executor 接手；注入 trace span
 
@@ -570,6 +576,7 @@ rules:
     state_field: status
     from_states: [claimed]
     to_state: ready
+    action_ref: task:release
     triggers: [before_update]
     description: 引擎自动回收；通知原认领人
     guards: [claim_timed_out]
@@ -582,6 +589,7 @@ rules:
     state_field: status
     from_states: [claimed]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/管理员取消
 
@@ -593,6 +601,7 @@ rules:
     state_field: status
     from_states: [in_progress]
     to_state: waiting_approval
+    action_ref: task:request_approval
     triggers: [before_update]
     description: executor（needs_review / interrupt / 人工提交）；生成审核子任务
     guards: [reviewer_configured]
@@ -605,6 +614,7 @@ rules:
     state_field: status
     from_states: [waiting_approval]
     to_state: in_progress
+    action_ref: task:rework
     triggers: [before_update]
     description: 审核人驳回返修；审核意见写入 WORKLOG
     guards: [review_permission]
@@ -617,6 +627,7 @@ rules:
     state_field: status
     from_states: [waiting_approval]
     to_state: done
+    action_ref: task:approve
     triggers: [before_update]
     description: 审核人通过
     guards: [approve_authorized]
@@ -629,6 +640,7 @@ rules:
     state_field: status
     from_states: [waiting_approval]
     to_state: failed
+    action_ref: task:reject
     triggers: [before_update]
     description: 审核人拒绝且不可返修
     guards: [review_permission]
@@ -641,6 +653,7 @@ rules:
     state_field: status
     from_states: [waiting_approval]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/管理员取消
 
@@ -652,6 +665,7 @@ rules:
     state_field: status
     from_states: [in_progress]
     to_state: blocked
+    action_ref: task:block
     triggers: [before_update]
     description: executor（外部等待/依赖失败）
 
@@ -663,6 +677,7 @@ rules:
     state_field: status
     from_states: [blocked]
     to_state: in_progress
+    action_ref: task:unblock
     triggers: [before_update]
     description: 引擎（阻塞解除）
 
@@ -674,6 +689,7 @@ rules:
     state_field: status
     from_states: [in_progress]
     to_state: done
+    action_ref: task:complete
     triggers: [before_update]
     description: executor 完成；outputs 回写，触发下游 deps 重算
     guards: [acceptance_passed]
@@ -686,6 +702,7 @@ rules:
     state_field: status
     from_states: [in_progress]
     to_state: failed
+    action_ref: task:fail
     triggers: [before_update]
     description: executor 异常 / timeout / cancel；按 retry_policy 判定后续
 
@@ -697,6 +714,7 @@ rules:
     state_field: status
     from_states: [in_progress]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/引擎（若可中断）
 
@@ -708,6 +726,7 @@ rules:
     state_field: status
     from_states: [failed]
     to_state: ready
+    action_ref: task:retry
     triggers: [before_update]
     description: 引擎（retry 未超限，指数退避）
     guards: [retry_available]
@@ -720,6 +739,7 @@ rules:
     state_field: status
     from_states: [failed]
     to_state: dead
+    action_ref: task:dead
     triggers: [before_update]
     description: 引擎（retry 超限）；死信 + 告警
     guards: [retry_exhausted]
@@ -732,6 +752,7 @@ rules:
     state_field: status
     from_states: [failed]
     to_state: cancelled
+    action_ref: task:cancel
     triggers: [before_update]
     description: 创建者/管理员取消
 
@@ -743,6 +764,7 @@ rules:
     state_field: status
     from_states: [dead]
     to_state: ready
+    action_ref: task:replay
     triggers: [before_update]
     description: 人工干预后重放
 

@@ -142,7 +142,7 @@ def _add_shift_rule(c, employee_id, work_date, start, end, seq=1, shift_id=1,
 
 def _add_request(c, request_type='SWAP', requester=100, target=None,
                  source_schedule_id=1, target_schedule_id=None,
-                 work_date='2026-12-07', status='DRAFT'):
+                 work_date='2026-12-07', status='draft'):
     cur = c.execute(
         'INSERT INTO attendance_shift_swaps (tenant_id, request_type, '
         'requester_employee_id, target_employee_id, work_date, shift_id, seq, '
@@ -161,10 +161,10 @@ def _add_request(c, request_type='SWAP', requester=100, target=None,
 def test_submit_swap_backfills_snapshot_and_moves_to_pending_peer(conn):
     src = _add_shift_rule(conn, 100, '2026-12-07', '09:00', '18:00')
     tgt = _add_shift_rule(conn, 200, '2026-12-07', '09:00', '18:00')
-    rid = _add_request(conn, 'SWAP', 100, 200, src, tgt, status='DRAFT')
+    rid = _add_request(conn, 'SWAP', 100, 200, src, tgt, status='draft')
 
     result = submit_request(conn, 1, rid)
-    assert result['new_status'] == 'PENDING_PEER'
+    assert result['new_status'] == 'pending_peer'
 
     row = conn.execute(
         'SELECT work_date, shift_id, seq, status FROM attendance_shift_swaps WHERE id=?',
@@ -172,7 +172,7 @@ def test_submit_swap_backfills_snapshot_and_moves_to_pending_peer(conn):
     assert row[0] == '2026-12-07'
     assert row[1] == 1
     assert row[2] == 1
-    assert row[3] == 'PENDING_PEER'
+    assert row[3] == 'pending_peer'
 
 
 def test_submit_swap_requires_published_target(conn):
@@ -196,7 +196,7 @@ def test_confirm_peer_rejects_other_employee(conn):
     assert 'PEER_MISMATCH' in str(exc.value)
 
     result = confirm_peer(conn, 1, rid, confirmed_by_employee_id=200)
-    assert result['new_status'] == 'PENDING_APPROVAL'
+    assert result['new_status'] == 'pending_approval'
     peer_at = conn.execute(
         'SELECT peer_confirmed_at FROM attendance_shift_swaps WHERE id=?', (rid,)).fetchone()
     assert peer_at[0]
@@ -210,7 +210,7 @@ def test_approve_swap_exchanges_employees_and_marks_swap_source(conn):
     confirm_peer(conn, 1, rid, confirmed_by_employee_id=200)
 
     result = approve_request(conn, 1, rid, approver_id=900)
-    assert result['new_status'] == 'APPLIED'
+    assert result['new_status'] == 'applied'
     assert sorted(result['applied_schedule_ids']) == sorted([src, tgt])
 
     rows = conn.execute(
@@ -221,7 +221,7 @@ def test_approve_swap_exchanges_employees_and_marks_swap_source(conn):
     row = conn.execute(
         'SELECT status, approver_id, approved_at, applied_at FROM attendance_shift_swaps '
         'WHERE id=?', (rid,)).fetchone()
-    assert row[0] == 'APPLIED'
+    assert row[0] == 'applied'
     assert row[1] == 900
     assert row[2] and row[3]
 
@@ -247,7 +247,7 @@ def test_approve_swap_rejected_when_rest_too_short(conn):
     # 审批失败后单据停在待审批，排班未被改写
     assert conn.execute(
         'SELECT status FROM attendance_shift_swaps WHERE id=?', (rid,)).fetchone()[0] \
-        == 'PENDING_APPROVAL'
+        == 'pending_approval'
     assert conn.execute(
         'SELECT employee_id FROM attendance_schedules WHERE id=?', (src,)).fetchone()[0] == 100
 
@@ -260,7 +260,7 @@ def test_submit_open_goes_direct_to_pending_approval(conn):
     src = _add_shift_rule(conn, 100, '2026-12-07', '09:00', '18:00')
     rid = _add_request(conn, 'OPEN', 100, None, src)
     result = submit_request(conn, 1, rid)
-    assert result['new_status'] == 'PENDING_APPROVAL'
+    assert result['new_status'] == 'pending_approval'
 
 
 def test_approve_open_reassigns_to_claimer(conn):
@@ -269,7 +269,7 @@ def test_approve_open_reassigns_to_claimer(conn):
     submit_request(conn, 1, rid)
 
     result = approve_request(conn, 1, rid, approver_id=900, claimer_employee_id=200)
-    assert result['new_status'] == 'APPLIED'
+    assert result['new_status'] == 'applied'
     assert conn.execute(
         'SELECT employee_id, source FROM attendance_schedules WHERE id=?', (src,)).fetchone() \
         == (200, 'SWAP')
@@ -313,14 +313,14 @@ def test_reject_and_cancel_transitions(conn):
     submit_request(conn, 1, rid)
 
     assert reject_request(conn, 1, rid, approver_id=900, comment='业务高峰')['new_status'] \
-        == 'REJECTED'
+        == 'rejected'
     # 已驳回不可取消
     with pytest.raises(ValueError):
         cancel_request(conn, 1, rid)
 
     rid2 = _add_request(conn, 'OPEN', 100, None, src)
     submit_request(conn, 1, rid2)
-    assert cancel_request(conn, 1, rid2, operator_employee_id=100)['new_status'] == 'CANCELLED'
+    assert cancel_request(conn, 1, rid2, operator_employee_id=100)['new_status'] == 'cancelled'
 
     # 非发起人不可取消
     rid3 = _add_request(conn, 'OPEN', 100, None, src)

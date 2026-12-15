@@ -26,11 +26,11 @@ logger = logging.getLogger(__name__)
 
 TABLE = 'attendance_exception_appeals'
 
-STATUS_DRAFT = 'DRAFT'
-STATUS_SUBMITTED = 'SUBMITTED'
-STATUS_APPROVED = 'APPROVED'
-STATUS_REJECTED = 'REJECTED'
-STATUS_CANCELLED = 'CANCELLED'
+STATUS_DRAFT = 'draft'
+STATUS_SUBMITTED = 'submitted'
+STATUS_APPROVED = 'approved'
+STATUS_REJECTED = 'rejected'
+STATUS_CANCELLED = 'cancelled'
 
 #: 允许申诉的异常类型（与 YAML enum_values = attendance_appeal_type 一致）
 EXCEPTION_LATE = 'LATE'
@@ -101,7 +101,7 @@ def _assert_no_duplicate_appeal(conn: sqlite3.Connection, tenant_id: int,
     """同一员工同一天同一异常类型只允许一张在途/已通过申诉。"""
     row = conn.execute(
         "SELECT id FROM {0} WHERE tenant_id=? AND employee_id=? AND work_date=? "
-        "  AND exception_type=? AND status IN ('SUBMITTED', 'APPROVED') AND id<>? "
+        "  AND exception_type=? AND status IN ('submitted', 'approved') AND id<>? "
         "LIMIT 1".format(TABLE),
         (tenant_id, appeal['employee_id'], appeal['work_date'],
          appeal['exception_type'], appeal['id']),
@@ -289,7 +289,7 @@ def cancel_appeal(
         (STATUS_SUBMITTED,), STATUS_CANCELLED,
         extra_set=('decision_note=COALESCE(?, decision_note)',),
         extra_params=(comment,),
-        forbidden={'APPROVED': 'APPEAL_CANCEL_FORBIDDEN: 已通过的申诉不可取消'},
+        forbidden={'approved': 'APPEAL_CANCEL_FORBIDDEN: 已通过的申诉不可取消'},
         not_found_code='APPEAL_NOT_FOUND',
         invalid_state_code='APPEAL_STATE_INVALID',
         id_field='appeal_id',

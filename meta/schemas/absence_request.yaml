@@ -4,12 +4,12 @@
 #
 # 【写入者约束】
 #   - status / approver_id / approved_at 是审批实例的本地投影，
-#     唯一写者为审批回调处理器（提交动作只写 DRAFT → SUBMITTED）；
+#     唯一写者为审批回调处理器（提交动作只写 draft → submitted）；
 #     通用 CRUD 更新一律拒绝，故三者均为 readonly_always。
 #   - total_quantity 是同事务回填的只读汇总，真源为 absence_request_day.quantity；
 #     任何写入前后须满足 total_quantity = Σ quantity。
-#   - 状态机: DRAFT → SUBMITTED → APPROVED → CANCELLED / REJECTED；
-#     APPROVED 后写 absence_ledger(USE)，取消写 REVERSE。
+#   - 状态机: draft → submitted → approved → cancelled / rejected；
+#     approved 后写 absence_ledger(USE)，取消写 REVERSE。
 # ============================================
 
 id: absence_request
@@ -445,20 +445,20 @@ fields:
     max_length: 16
     description: 申请状态（absence_request_status；唯一写者为审批回调，无默认值）
     enum_values:
-      - value: DRAFT
+      - value: draft
         label: 草稿
         color: info
         is_initial: true
-      - value: SUBMITTED
+      - value: submitted
         label: 已提交
         color: primary
-      - value: APPROVED
+      - value: approved
         label: 已通过
         color: success
-      - value: REJECTED
+      - value: rejected
         label: 已驳回
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: default
     value_help:
@@ -685,18 +685,18 @@ approval:
 
 transitions:
   - action: submit
-    from: [DRAFT]
-    to: SUBMITTED
+    from: [draft]
+    to: submitted
     permission: absence_request:submit
   - action: approve
-    from: [SUBMITTED]
-    to: APPROVED
+    from: [submitted]
+    to: approved
   - action: reject
-    from: [SUBMITTED]
-    to: REJECTED
+    from: [submitted]
+    to: rejected
   - action: cancel
-    from: [SUBMITTED, APPROVED]
-    to: CANCELLED
+    from: [submitted, approved]
+    to: cancelled
     permission: absence_request:cancel
 
 rules:
@@ -704,8 +704,8 @@ rules:
     name: 提交请假
     type: state_transition
     state_field: status
-    from_states: [DRAFT]
-    to_state: SUBMITTED
+    from_states: [draft]
+    to_state: submitted
     triggers: [before_update]
     action_ref: "absence_request:submit"
     ui_hints:
@@ -717,8 +717,8 @@ rules:
     name: 审批通过
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: APPROVED
+    from_states: [submitted]
+    to_state: approved
     triggers: [before_update]
     action_ref: "absence_request:approve"
     ui_hints:
@@ -731,8 +731,8 @@ rules:
     name: 审批驳回
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: REJECTED
+    from_states: [submitted]
+    to_state: rejected
     triggers: [before_update]
     action_ref: "absence_request:reject"
     ui_hints:
@@ -744,8 +744,8 @@ rules:
     name: 取消请假
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED, APPROVED]
-    to_state: CANCELLED
+    from_states: [submitted, approved]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "absence_request:cancel"
     ui_hints:
@@ -756,7 +756,7 @@ rules:
 action_runtime:
   - action_ref: absence_request.submit
     handler: meta.services.attendance_approval_service:absence_request_submit_handler
-    description: "提交请假申请（DRAFT → SUBMITTED；幂等）"
+    description: "提交请假申请（draft → submitted；幂等）"
     reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进，通用 CRUD 更新一律拒绝写状态"
     permission: absence_request:submit
     governance: audit
@@ -780,7 +780,7 @@ action_runtime:
 
   - action_ref: absence_request.approve
     handler: meta.services.attendance_approval_service:absence_request_approve_handler
-    description: "请假审批通过（SUBMITTED → APPROVED，回执 new_status=APPROVED；同事务写 ledger.USE）"
+    description: "请假审批通过（submitted → approved，回执 new_status=approved；同事务写 ledger.USE）"
     reason: "生效需在同事务内写 absence_ledger(USE) 并保证幂等，通用 CRUD 无法原子完成状态投影与台账扣减"
     permission: absence_request:approve
     governance: audit
@@ -808,7 +808,7 @@ action_runtime:
 
   - action_ref: absence_request.reject
     handler: meta.services.attendance_approval_service:absence_request_reject_handler
-    description: "请假审批驳回（SUBMITTED → REJECTED，回执 new_status=REJECTED；不写台账）"
+    description: "请假审批驳回（submitted → rejected，回执 new_status=rejected；不写台账）"
     reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进并写审批人投影"
     permission: absence_request:reject
     governance: audit
@@ -823,7 +823,7 @@ action_runtime:
 
   - action_ref: absence_request.cancel
     handler: meta.services.attendance_approval_service:absence_request_cancel_handler
-    description: "取消请假申请（SUBMITTED/APPROVED → CANCELLED，回执 new_status=CANCELLED；已通过的同事务写 ledger.REVERSE 回补余额，幂等）"
+    description: "取消请假申请（submitted/approved → cancelled，回执 new_status=cancelled；已通过的同事务写 ledger.REVERSE 回补余额，幂等）"
     reason: "取消需在同事务内回补已扣减台账（REVERSE）并 CAS 幂等推进，通用 CRUD 无法原子完成"
     permission: absence_request:cancel
     governance: audit

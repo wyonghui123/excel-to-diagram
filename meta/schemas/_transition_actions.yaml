@@ -79,3 +79,65 @@ transition_verbs:
   - consumed
   - returned
   - scrapped
+
+  # ── 合同/任务/供应源/流程等对象状态机动作 ──
+  - confirm_peer
+  - dispatch
+  - issue
+  - rate
+  - invoice
+  - mark_ready
+  - confirm_pickup
+  - expire
+  - request_approval
+  - schedule
+  - withdraw
+  - correct
+  - reactivate
+  - accrue
+  - skip
+  - lock
+  - unlock
+  - calculate
+  - settle
+  - publish
+  - start_evaluation
+  - award
+  - check_in
+  - solve
+  - invalidate
+  - freeze
+  - supersede
+  - activate
+  - terminate
+  - renew
+  - record
+  - manage
+  - invite
+  - begin
+  - submit_form
+  - review
+  - return
+  - resubmit
+  - claim
+  - rework
+  - block
+  - unblock
+  - dead
+  - replay
+
+# 对象 id 与权限命名空间不一致的存量登记（action_ref 前缀允许取别名）：
+#   inspection / inspection_plan 的权限码沿用 quality_inspection:* / quality_plan:*，
+#   由各自 schema 的 authorization.permissions 声明；此处登记别名以便 lint 校验。
+permission_namespaces:
+  inspection: quality_inspection
+  inspection_plan: quality_plan
+
+# 终态出边的业务例外登记（需带依据；仅对登记对象 + 指定 from→to 放行）：
+#   · purchase_contract closed→active：C-PC-12 受控重开（余量>0 + 原因必填 + 重走审批）
+#   · rebate_settlement posted→closed：过账后归档关闭（正向推进，非回退）
+terminal_outbound_exceptions:
+  - {object: purchase_contract, from: closed, to: active,
+     reason: "C-PC-12 受控重开"}
+  - {object: rebate_settlement, from: posted, to: closed,
+     reason: "过账后归档关闭"}

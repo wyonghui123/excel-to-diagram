@@ -5,7 +5,7 @@
       docs/specs/spec-supplier-sourcing-object-model-2026-11-20.md v1.2（N-24 有效修订）
 
 口径:
-  · 允许报价的谈判状态：published / closed / evaluating；
+  · 允许报价的谈判状态：published / bidding_closed / evaluating；
   · 供应商必须在受邀名单内；报价行必须属于本谈判且未取消；
   · `due_at` 之后是否接受迟到报价由谈判头 `allow_late_response` 决定；
   · `revision_no = COALESCE(MAX(revision_no),0)+1`（同谈判同供应商），
@@ -32,7 +32,7 @@ from meta.services.supplier_negotiation_service import (
 AUDIT_OBJECT_TYPE = 'supplier_response'
 
 #: 允许提交报价的谈判状态
-RESPONSE_ALLOWED_STATUSES = ('published', 'closed', 'evaluating')
+RESPONSE_ALLOWED_STATUSES = ('published', 'bidding_closed', 'evaluating')
 
 #: 允许撤回的响应状态
 WITHDRAWABLE_STATUSES = ('submitted', 'shortlisted')

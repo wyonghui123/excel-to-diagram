@@ -235,10 +235,10 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
           now: Any = None) -> Dict[str, Any]:
     """行级授标：校验 → 写响应行 / 响应头 / 谈判 → 价格事实 → PO 草稿。"""
     negotiation = _load(ds, negotiation_id)
-    if str(negotiation.get('status')) not in ('closed', 'evaluating'):
+    if str(negotiation.get('status')) not in ('bidding_closed', 'evaluating'):
         raise SupplierSourcingError(
             'NEGOTIATION_NOT_EVALUATING',
-            '谈判 {0} 当前状态 {1}，只有 closed / evaluating 才能授标'.format(
+            '谈判 {0} 当前状态 {1}，只有 bidding_closed / evaluating 才能授标'.format(
                 negotiation.get('negotiation_no'), negotiation.get('status')),
             status_code=409)
     if not isinstance(awards, list) or not awards:

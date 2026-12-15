@@ -228,7 +228,7 @@ rules:
     state_field: status
     from_states: [draft]
     to_state: submitted
-    action_ref: submit_response
+    action_ref: supplier_form_response:submit
     description: 草稿提交
   - id: sr_transition_return
     name: 已提交 → 已退回
@@ -238,7 +238,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: returned
-    action_ref: return_response
+    action_ref: supplier_form_response:return
     description: 提交后退回补正
   - id: sr_transition_resubmit
     name: 已退回 → 已提交
@@ -248,7 +248,7 @@ rules:
     state_field: status
     from_states: [returned]
     to_state: submitted
-    action_ref: resubmit_response
+    action_ref: supplier_form_response:resubmit
     description: 退回后重新提交
   - id: sr_transition_accept
     name: 已提交 → 已受理
@@ -258,7 +258,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: accepted
-    action_ref: accept_response
+    action_ref: supplier_form_response:accept
     description: 受理应答
   - id: sr_transition_reject
     name: 已提交 → 已拒绝
@@ -268,7 +268,7 @@ rules:
     state_field: status
     from_states: [submitted]
     to_state: rejected
-    action_ref: reject_response
+    action_ref: supplier_form_response:reject
     description: 拒绝应答
 
 indexes:

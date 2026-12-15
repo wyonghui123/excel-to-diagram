@@ -121,7 +121,7 @@ def test_sealed_before_due_returns_403(api_env):
 def test_open_mode_returns_comparison_matrix(api_env):
     client, _conn, ds = api_env
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     add_response(ds, negotiation_id, SUPPLIER_A, 1, [(line_id, 100, 10.5)])
     add_response(ds, negotiation_id, SUPPLIER_B, 1, [(line_id, 100, 11.2)])
@@ -155,7 +155,7 @@ def test_open_mode_returns_comparison_matrix(api_env):
 def test_effective_responses_exclude_old_revision(api_env):
     client, _conn, ds = api_env
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     # 供应商 A 提交两版；旧版价格不得出现在矩阵里
     add_response(ds, negotiation_id, SUPPLIER_A, 1, [(line_id, 100, 10.0)])
@@ -174,7 +174,7 @@ def test_effective_responses_exclude_old_revision(api_env):
 def test_blind_mode_masks_supplier_name_after_due(api_env):
     client, _conn, ds = api_env
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='blind', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='blind', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     add_response(ds, negotiation_id, SUPPLIER_A, 1, [(line_id, 100, 10.0)])
     add_response(ds, negotiation_id, SUPPLIER_B, 1, [(line_id, 100, 11.0)])
@@ -195,7 +195,7 @@ def test_comparison_converts_currency_and_marks_best(api_env):
     client, conn, ds = api_env
     _seed_usd(conn, rate=7.0)
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     add_response(ds, negotiation_id, SUPPLIER_A, 1, [(line_id, 100, 10.0)])
     add_response(ds, negotiation_id, SUPPLIER_B, 1, [(line_id, 100, 1.2)],
@@ -225,7 +225,7 @@ def test_comparison_missing_fx_rate_returns_422(api_env):
     client, conn, ds = api_env
     _seed_usd(conn, rate=None)
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     add_response(ds, negotiation_id, SUPPLIER_A, 1,
                  [(line_ids[0], 100, 10.0)], currency_id=2)
 
@@ -246,7 +246,7 @@ def test_comparison_converts_uom_to_negotiation_unit(api_env):
     conn.execute("INSERT INTO item_uom_conversions (item_id, uom_id, factor) "
                  "VALUES (901, 3, 1000)")
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     ds.execute('UPDATE supplier_negotiation_lines SET uom_id = 4 WHERE id = ?',
                [line_id])
@@ -271,7 +271,7 @@ def test_comparison_uom_conversion_missing_returns_422(api_env):
     """单位不同且无换算关系 → UOM_CONVERSION_MISSING。"""
     client, _conn, ds = api_env
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     response_a = add_response(ds, negotiation_id, SUPPLIER_A, 1,
                               [(line_ids[0], 100, 10.0)])
     ds.execute('UPDATE supplier_response_lines SET uom_id = 4 '
@@ -287,7 +287,7 @@ def test_expired_response_excluded_from_comparison(api_env):
     """报价有效期已过 → 不进入比价矩阵。"""
     client, conn, ds = api_env
     negotiation_id, line_ids = create_negotiation(
-        ds, visibility_mode='open', due_at=DUE_PAST, status='closed')
+        ds, visibility_mode='open', due_at=DUE_PAST, status='bidding_closed')
     line_id = line_ids[0]
     add_response(ds, negotiation_id, SUPPLIER_A, 1, [(line_id, 100, 10.0)])
     response_b = add_response(ds, negotiation_id, SUPPLIER_B, 1,

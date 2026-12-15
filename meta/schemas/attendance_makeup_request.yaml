@@ -10,12 +10,12 @@
 #
 # 【写入者约束】
 #   - status / approver_id / decided_at / decision_note 是审批实例的本地投影，
-#     唯一写者为审批回调处理器（提交动作只写 DRAFT → SUBMITTED），故 status 无默认值。
+#     唯一写者为审批回调处理器（提交动作只写 draft → submitted），故 status 无默认值。
 #   - group_id 为提交时的考勤组快照；duration_minutes 为服务层单点计算的补签时长
 #     （分钟，用于月度限额），两者均为 readonly_always。
 #   - punch_record_id 由审批通过处理器回填，一张补签单只落一条打卡（U(tenant,origin_type,origin_id)）。
-#   - 状态机: DRAFT → SUBMITTED → APPROVED / REJECTED → CANCELLED（仅 SUBMITTED 可取消，
-#     APPROVED 后打卡流水 append-only 不可撤回，故 V1 不允许）。
+#   - 状态机: draft → submitted → approved / rejected → cancelled（仅 submitted 可取消，
+#     approved 后打卡流水 append-only 不可撤回，故 V1 不允许）。
 # ============================================
 
 id: attendance_makeup_request
@@ -323,19 +323,19 @@ fields:
     max_length: 16
     description: 申请状态（attendance_request_status；唯一写者为审批回调，无默认值）
     enum_values:
-      - value: DRAFT
+      - value: draft
         label: 草稿
         color: info
-      - value: SUBMITTED
+      - value: submitted
         label: 已提交
         color: primary
-      - value: APPROVED
+      - value: approved
         label: 已通过
         color: success
-      - value: REJECTED
+      - value: rejected
         label: 已驳回
         color: danger
-      - value: CANCELLED
+      - value: cancelled
         label: 已取消
         color: default
     value_help:
@@ -641,7 +641,7 @@ ui_view_config:
         type: fields
         fields: [punch_record_id]
     # 三态动作组（P5）：按 status 显隐，`action` 指向 action_runtime 动作引用
-    #   DRAFT → 提交；SUBMITTED → 审批通过 / 驳回 / 取消；APPROVED / REJECTED / CANCELLED → 只读
+    #   draft → 提交；submitted → 审批通过 / 驳回 / 取消；approved / rejected / cancelled → 只读
     actions:
       - id: submit
         label: 提交
@@ -649,7 +649,7 @@ ui_view_config:
         variant: primary
         permission: attendance_makeup_request:submit
         action: attendance_makeup_request.submit
-        visible_when: "status == 'DRAFT'"
+        visible_when: "status == 'draft'"
         confirm_message: "提交后进入审批，审批通过将写入人工打卡并重算当日日结果，确定提交吗？"
       - id: approve
         label: 审批通过
@@ -657,7 +657,7 @@ ui_view_config:
         variant: primary
         permission: attendance_makeup_request:approve
         action: attendance_makeup_request.approve
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         input_fields:
           - {field: comment, label: 审批意见, type: textarea}
       - id: reject
@@ -666,7 +666,7 @@ ui_view_config:
         variant: danger
         permission: attendance_makeup_request:reject
         action: attendance_makeup_request.reject
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         input_fields:
           - {field: comment, label: 驳回原因, type: textarea, required: true}
       - id: cancel
@@ -675,7 +675,7 @@ ui_view_config:
         variant: secondary
         permission: attendance_makeup_request:cancel
         action: attendance_makeup_request.cancel
-        visible_when: "status == 'SUBMITTED'"
+        visible_when: "status == 'submitted'"
         confirm_message: "取消后该补签申请关闭；已通过的补签不可取消，确定取消吗？"
 
 category_config:
@@ -701,18 +701,18 @@ approval:
 
 transitions:
   - action: submit
-    from: [DRAFT]
-    to: SUBMITTED
+    from: [draft]
+    to: submitted
     permission: attendance_makeup_request:submit
   - action: approve
-    from: [SUBMITTED]
-    to: APPROVED
+    from: [submitted]
+    to: approved
   - action: reject
-    from: [SUBMITTED]
-    to: REJECTED
+    from: [submitted]
+    to: rejected
   - action: cancel
-    from: [SUBMITTED]
-    to: CANCELLED
+    from: [submitted]
+    to: cancelled
     permission: attendance_makeup_request:cancel
 
 rules:
@@ -720,8 +720,8 @@ rules:
     name: 提交补签
     type: state_transition
     state_field: status
-    from_states: [DRAFT]
-    to_state: SUBMITTED
+    from_states: [draft]
+    to_state: submitted
     triggers: [before_update]
     action_ref: "attendance_makeup_request:submit"
     ui_hints:
@@ -733,8 +733,8 @@ rules:
     name: 审批通过
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: APPROVED
+    from_states: [submitted]
+    to_state: approved
     triggers: [before_update]
     action_ref: "attendance_makeup_request:approve"
     ui_hints:
@@ -747,8 +747,8 @@ rules:
     name: 审批驳回
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: REJECTED
+    from_states: [submitted]
+    to_state: rejected
     triggers: [before_update]
     action_ref: "attendance_makeup_request:reject"
     ui_hints:
@@ -760,8 +760,8 @@ rules:
     name: 取消补签
     type: state_transition
     state_field: status
-    from_states: [SUBMITTED]
-    to_state: CANCELLED
+    from_states: [submitted]
+    to_state: cancelled
     triggers: [before_update]
     action_ref: "attendance_makeup_request:cancel"
     ui_hints:
@@ -772,7 +772,7 @@ rules:
 action_runtime:
   - action_ref: attendance_makeup_request.submit
     handler: meta.services.attendance_approval_service:makeup_request_submit_handler
-    description: "提交补签申请（DRAFT → SUBMITTED；校验可追溯窗口与月度限额，超限且配置升级时标记 escalated）"
+    description: "提交补签申请（draft → submitted；校验可追溯窗口与月度限额，超限且配置升级时标记 escalated）"
     reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进；限额与窗口校验须与状态推进同事务"
     permission: attendance_makeup_request:submit
     governance: audit
@@ -798,7 +798,7 @@ action_runtime:
 
   - action_ref: attendance_makeup_request.approve
     handler: meta.services.attendance_approval_service:makeup_request_approve_handler
-    description: "补签审批通过（SUBMITTED → APPROVED；同事务复查限额、落人工打卡并重算当日日结果）"
+    description: "补签审批通过（submitted → approved；同事务复查限额、落人工打卡并重算当日日结果）"
     reason: "生效需在同事务内落 punch_record（origin_type/origin_id 去重）并重算日结果，通用 CRUD 无法原子完成"
     permission: attendance_makeup_request:approve
     governance: audit
@@ -825,7 +825,7 @@ action_runtime:
 
   - action_ref: attendance_makeup_request.reject
     handler: meta.services.attendance_approval_service:makeup_request_reject_handler
-    description: "补签审批驳回（SUBMITTED → REJECTED；不落打卡、不重算）"
+    description: "补签审批驳回（submitted → rejected；不落打卡、不重算）"
     reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进并写审批人投影"
     permission: attendance_makeup_request:reject
     governance: audit
@@ -840,7 +840,7 @@ action_runtime:
 
   - action_ref: attendance_makeup_request.cancel
     handler: meta.services.attendance_approval_service:makeup_request_cancel_handler
-    description: "取消补签申请（SUBMITTED → CANCELLED；已通过不可取消，打卡流水 append-only）"
+    description: "取消补签申请（submitted → cancelled；已通过不可取消，打卡流水 append-only）"
     reason: "取消需 CAS 幂等推进且限定来源状态，通用 CRUD 无法表达条件写"
     permission: attendance_makeup_request:cancel
     governance: audit

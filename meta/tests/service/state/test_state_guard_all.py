@@ -385,8 +385,22 @@ def test_no_duplicate_edges():
         + '\n'.join(violations))
 
 
+def _terminal_outbound_exceptions():
+    from pathlib import Path
+    import yaml
+    vocab = yaml.safe_load(
+        (Path(__file__).resolve().parents[3] / 'schemas'
+         / '_transition_actions.yaml').read_text(encoding='utf-8')) or {}
+    return {
+        (str(item['object']), str(item['from']), str(item['to']))
+        for item in vocab.get('terminal_outbound_exceptions') or []
+        if item.get('object') and item.get('from') and item.get('to')
+    }
+
+
 def test_states_reachable_and_terminal_closed():
     violations = []
+    exceptions = _terminal_outbound_exceptions()
     for obj, rules in _state_objects():
         fields = {r.state_field for r in rules}
         for state_field in fields:
@@ -408,7 +422,9 @@ def test_states_reachable_and_terminal_closed():
                 for from_state in getattr(rule, 'from_states', None) or []:
                     from_state = str(from_state)
                     if (from_state in terminal
-                            and (from_state, str(rule.to_state)) not in TERMINAL_OUTBOUND_ALLOWED):
+                            and (from_state, str(rule.to_state)) not in TERMINAL_OUTBOUND_ALLOWED
+                            and (obj.id, from_state, str(rule.to_state))
+                            not in exceptions):
                         violations.append(
                             f'{obj.id}: 终态 {from_state} 存在出边 → {rule.to_state}'
                             f'（{rule.id}）')
@@ -441,13 +457,24 @@ def test_action_ref_declared():
 
     合法形态只有两种：
       · 标准动作 id（_standard_actions.yaml）
-      · <object>:<verb>，object 等于规则所属对象 id，verb 在
-        _transition_actions.yaml 的 transition_verbs 中声明。
+      · <object>:<verb>，object 等于规则所属对象 id（或在
+        _transition_actions.yaml 的 permission_namespaces 登记为权限命名空间别名），
+        verb 在 transition_verbs 中声明。
     """
     standard_ids = _load_ids('_standard_actions.yaml', 'standard_actions')
     verbs = _load_ids('_transition_actions.yaml', 'transition_verbs')
+    from pathlib import Path
+    import yaml
+    vocab = yaml.safe_load(
+        (Path(__file__).resolve().parents[3] / 'schemas'
+         / '_transition_actions.yaml').read_text(encoding='utf-8')) or {}
+    namespaces = {str(k): str(v) for k, v in
+                  (vocab.get('permission_namespaces') or {}).items()}
     violations = []
     for obj, rules in _state_objects():
+        allowed_prefixes = {obj.id}
+        if obj.id in namespaces:
+            allowed_prefixes.add(namespaces[obj.id])
         for rule in rules:
             ref = str(getattr(rule, 'action_ref', '') or '').strip()
             if ref in standard_ids:
@@ -456,7 +483,7 @@ def test_action_ref_declared():
             if not sep:
                 violations.append(
                     f'{obj.id}.{rule.id}: {ref!r} 既非标准动作 id，也不是 <object>:<verb>')
-            elif prefix != obj.id:
+            elif prefix not in allowed_prefixes:
                 violations.append(
                     f'{obj.id}.{rule.id}: {ref!r} 前缀与所属对象 {obj.id!r} 不一致')
             elif verb not in verbs:
