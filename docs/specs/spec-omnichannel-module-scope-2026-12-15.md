@@ -1,6 +1,6 @@
 # Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）
 
-> 状态：**评审稿 v0.3（2026-12-15：v0.3 补头部产品缺口 §4.10/取货时段/客服操作矩阵等，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.4（2026-12-15：v0.4 单一事实审视结论与真源矩阵见 §1.6，并修正结算规则双源/策略与预占对账/会员手机号真源等；v0.3 补头部产品缺口 §4.10/取货时段/客服操作矩阵等；v0.2 与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
 > 上游：`research-omnichannel-retail-2026-12-15.md`（全渠道研究）、`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖收缩版）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10 / T23–T30 / 单一事实）、`spec-retail-module-scope-2026-12-13.md`（v0.23：R1–R6 已落地、D-R15/D-R16/D-R98）、`spec-pii-permission-adaptation-2026-12-15.md`（PII/revealable 口径）、`spec-integration-module-2026-11-15.md`。
 > 范围：只做**范围、对象契约、状态机、规则口径、分期任务卡**，不含实现代码；字段级以「对象契约表」表达（非 DDL，落地时按 DDL 规范转 YAML）。
 > 迁移号占位：O1=`v580`、O2=`v581`、O3=复用/无新表（如需 =`v582`）、O4=`v583`、O5=财务域另排（**开发前按当时最新迁移号重排；注意 retail 离线 T4 已预占 `v578`**）。
@@ -27,7 +27,7 @@
 | 0.13 | 会员 OneID | 新增 `domain=member`：以 `member_account` 为主，`member_identity` 归并（手机号规范化哈希 / unionid / openid / 会员卡号 / 平台会员号），`member_tier` 等级定义 + `member_growth_ledger` 单点积分成长账本（只追加）；平台权益按 `member_channel_capability` 矩阵拒绝/降级，**不承诺全渠道全权益通**；储值/礼品卡二期（独立负债账本，归财务） |
 | 0.14 | 会员与业务表连接 | 订单/POS 只存 `member_ref`（= `member_account.member_no`，与零售 R-14 一致）；`customer_accounts` 仍是 B2B，不复用；归并/合并/解绑写 `member_merge_log` + `audit_logs` |
 | 0.15 | 价格/促销 | 复用 `rate_table/rate_record/pricing_determination` 与 `promotions*`（`channel` 枚举扩展 `ecommerce`/`all` 语义按 domain-rule 完成）；平台外部优惠只在 `channel_order_ext`/`channel_after_sale` 记录与对账，不双写价格 |
-| 0.16 | 结算/业绩归属 | 归财务域 + `order_processing_rule(rule_type='settlement')`（或财务域 `settlement_rule`）；零售日结 `store_day_closes` 只算门店钱箱/交易，**不混线上履约**；门店全渠道贡献走读模型 `store_performance_view` |
+| 0.16 | 结算/业绩归属 | 规则统一复用 `order_processing_rule(rule_type='settlement')` + `rule_hit_log`（**不另建 `settlement_rule` 表**）；计算/归属事实/凭证归财务域（O5）；零售日结 `store_day_closes` 只算门店钱箱/交易，**不混线上履约**；门店全渠道贡献走读模型 `store_performance_view`（只读投影） |
 | 0.17 | 离线 POS | 先交付 retail T4（`v578`）；全渠道只定义仲裁规则：本地成交（`is_offline=1`, `occurred_at` 时间戳）优先于线上软锁；恢复后回传 → 若冲突则线上单改派/退款，差异进盘点调整 + `tasks` |
 | 0.18 | 即时零售/O2O | O6 独立适配面（美团闪购/饿了么/京东秒达/淘宝闪购/抖音小时达 + 同城配送），复用 `channel_shop`/`channel_order_raw`/集成连接；不阻塞 O1–O5 |
 | 0.19 | 加盟/寄售 | 默认不共享：`location_fulfillment_profile.share_policy='excluded'`（或 `location_party` 权属判定），只做展示/引流不参与 ATP/路由；共享需前置权属与内部结算协议 |
@@ -87,7 +87,7 @@
 | 通退通换 | `sales_orders(return/exchange)` / `retail_returns` / 库存回补/隔离 / 财务退款 | 售后入口 `cases`/`service_request`、`after_sale` 策略、验货任务、仲裁跟踪 | O3 |
 | 会员 OneID/权益 | `party(person)` + `member_account/identity/tier/growth_ledger/consent/merge_log/channel_capability` | 会员子域自身即事实；平台绑定走官方接口 | O4 |
 | 价格/促销 | `rate_table/rate_record/pricing_determination`、`promotions/promotion_rules/promotion_scopes` | 渠道/会员 scope 扩展、外部优惠记录口径 | O2/O4 |
-| 结算/归属 | 财务域（O5 spec）：`settlement_rule`、`store_performance_fact`、`store_commission_ledger`、`internal_settlement`；平台账单 `channel_settlement_bill(_line)` 归**电商域（B2C spec §2.9）所有**，财务只读消费 | 规则入参、读模型 `store_performance_view`；日结隔离 | O5 |
+| 结算/归属 | 规则=`order_processing_rule(rule_type='settlement')`（本 spec §2.4）；事实=财务域（O5 spec）：`store_performance_fact`、`store_commission_ledger`、`internal_settlement`；平台账单 `channel_settlement_bill(_line)` 归**电商域（B2C spec §2.9）所有**，财务只读消费 | 规则命中、读模型 `store_performance_view`；日结隔离 | O5 |
 | 客服/治理 | `cases` / `service_request` / `task` / `approval` / `audit_logs` / `holds` | 全渠道 case_type、工作台读模型、权限/PII/审计 | O3/O4 |
 | 离线/即时零售 | retail T4（`retail_transactions.is_offline`）+ 集成适配器（`channel_shop`/`channel_order_raw`） | 冲突仲裁规则、告警与补偿任务 | O6 |
 
@@ -115,6 +115,42 @@
 | 门店履约档案 / 门店作业 / 门店业绩归属 | **本 spec**（O1–O5） | B2C 平台单可经 OMS 路由下发到门店并复用，但不在 B2C 建门店配置 | B2C 只提供平台单与回传；门店侧策略归本 spec |
 
 **路线依赖（建议统一排期）**：B2C P0（平台接入/原始单/转 `sales_orders`，含 `channel_shop`）可独立先跑；共享底座（本 spec O1 策略/ATP + O2 规则引擎）需与 B2C P0 并行或前置，否则 B2C P1（审单/库存同步/停发）无法闭环；B2C P2 依赖本 spec O3（售后策略）与 O5（财务对账/账单确认）；本 spec O4（会员 OneID/平台绑定）排在 B2C P0 之后；O6 按业务触发。
+
+### 1.6 单一事实审视（SSOT 审计，2026-12-15 v0.4）
+
+本节记录跨两份 spec 与既有事实对象的 SSOT 审计结论与固化规则；原则：**一个业务事实只有一个真源；镜像/投影/缓存只读可重建；派生量不得反向成为真源**。
+
+**审计发现与处置（F-O-1…F-O-8）**：
+
+| # | 发现 | 风险 | 处置（v0.4） |
+|---|---|---|---|
+| F-O-1 | 结算/归属规则存在 `settlement_rule` 与 `order_processing_rule(rule_type='settlement')` 两套定义 | 双规则源、命中不可回溯 | **统一为 `order_processing_rule(settlement)` + `rule_hit_log`**；删除 `settlement_rule` 表；财务域只扩参数/计算（§2.7/§7.6） |
+| F-O-2 | 展示锁/安全缓冲同时有档案默认值（`location_fulfillment_profile`）与策略参数（`inventory_policy`） | 覆盖关系不清导致重复扣减或漏扣 | 明确**回落链**：策略精确匹配 > 策略粗粒度（逐字段回落）> 档案默认值 > 0；合并在 `inventory_policy_service` 一次求值，仅按合并结果生成预占，不二次扣减（§2.3/§4.2） |
+| F-O-3 | `inventory_policy`（配置）与 `inventory_reservation(stock_display/stock_safety)`（运行期占用）可能漂移 | 账面有缓冲、实际预占不符 → 超卖/少卖 | 真源：策略=配置、预占=运行期；增加**策略预占对账任务**（§4.2 刷新触发+每日全量），期望 vs 实际差异自动修正 + KPI 告警；ATP 只读预占不再读 policy 数值（§4.1） |
+| F-O-4 | 会员手机号同时存于 `member_account.primary_phone`（明文）与 `member_identity`（hash） | 双写不一致导致归并错误 | `member_identity(phone/global)` = 绑定/唯一性真源；`member_account.primary_phone` = **唯一明文加密存储处**（PII revealable）；`primary_phone_hash` = **派生索引缓存**（只能由主身份同步写入，服务对账修复）；禁止其他表存明文手机号（§2.5.1/§2.5.2/§5.3） |
+| F-O-5 | 派生/缓存字段与读模型（ATP、门店产能负载、会员余额/成长/等级、视图、KPI） | 被当事实写入或不同步 | 全部标记「投影/缓存/只读」：无写接口、只能由服务重算、可重建；真源矩阵见下；写权限仅服务账户/异步任务 |
+| F-O-6 | 售后存在 `cases` 工作流状态、`channel_after_sale` 平台镜像、退货单/退款执行三种状态 | 状态互相覆盖、谁为准不清 | 执行事实=`sales_orders(return/exchange)`+库存+财务退款；`cases`=内部工作流；`channel_after_sale`=平台镜像（只读投影，由平台事件与执行回执推进）；三者禁止双向覆盖（B2C spec §2.12） |
+| F-O-7 | `fulfillment_order_line.decision_key` 与 `rule_hit_log` 决策证据 | `decision_key` 被当作独立配置/真源 | `decision_key` 仅**指针**（指向 `rule_hit_log.rule_id/version`）；决策证据以 `rule_hit_log`（append-only）为准；改规则不影响历史决策 |
+| F-O-8 | 退货地点存在规则动作、门店档案 `return_to_location_id`、B2C `channel_shop.default_return_location_id` 多处 | 退货路由不确定 | 优先级：`after_sale` 规则 `route_return_location` 命中 > 平台单 `channel_shop.default_return_location_id` / 门店单 `location_fulfillment_profile.return_to_location_id` > `location.address_id`/仓库；每次落命中日志与选择原因 |
+
+**真源矩阵（必须遵守）**：
+
+| 数据/字段 | 真源（唯一写入） | 投影/缓存（只读可重建） | 约束/对账 |
+|---|---|---|---|
+| 订单/退货/换货 | `sales_orders(_lines)` | `omni_order_view`、平台 `channel_after_sale` | 禁止其他表存订单数量账；投影可重建 |
+| POS 即时交易 | `retail_transactions`/`retail_returns` | `omni_order_view`、门店日结既有表 | B2C 不写 POS 事实 |
+| 实物库存 | `inventory_balance`/`inventory_transaction` | ATP 查询结果（不落表）、KPI | 所有出入库走库存域服务 |
+| 锁定/预占 | `inventory_reservation`/`inventory_lock` | `reserved_breakdown`（查询返回） | 展示/安全预占由策略刷新 upsert + 每日对账（F-O-3） |
+| 渠道配额占用 | `inventory_quota_ledger`（append-only）/`inventory_allocation_rules`（配置） | `quota.remaining` 查询计算 | 不得直接改 `used_qty` 作为真源（由 ledger 汇总/服务维护） |
+| 门店履约配置 | `location_fulfillment_profile` + `inventory_policy` | 策略合并结果（不落表）、`store_capacity_view`（负载派生） | 参数合并单点（F-O-2）；当前负载不落表 |
+| 规则配置/命中 | `order_processing_rule`（配置）+ `rule_hit_log`（证据 append-only） | `decision_key`（指针） | 命中日志不可改；规则变更只影响后续 |
+| 会员身份 | `member_identity`（绑定/唯一性）+ `member_account`（账户/唯一明文手机号） | `primary_phone_hash`（派生索引） | 手机号写入仅经会员服务；对账修复派生索引 |
+| 会员积分/成长/等级 | `member_growth_ledger`（append-only）+ `member_tier`（配置） | `member_account.points_balance/growth_total/tier_id`（缓存） | 只允许重算回写；并发非负校验在账本 |
+| 售后执行/退款/结算 | `sales_orders(return/exchange)`+库存+财务域（退款/凭证） | `cases`（工作流）、`channel_after_sale`（平台镜像）、`store_performance_view` | 镜像/工作流不得覆盖执行事实；状态由事件驱动 |
+| 门店全渠道业绩 | 财务域 `store_performance_fact`/`store_commission_ledger`（O5） | `store_performance_view`、KPI | `store_day_closes` 不含线上金额（测试断言） |
+| 平台账单/结算 | B2C `channel_settlement_bill(_line)`（平台证据）+ 财务域账务 | 订单/SKU 利润（财务域计算） | 全渠道只读引用，不建第二套账单表 |
+
+**禁止事项（守卫测试覆盖）**：①任何服务对投影/缓存/读模型表直接写入；②在订单/会员/库存事实表之外存第二份数量账或明文 PII；③在规则表外硬编码策略分支；④将平台镜像或 `rule_hit_log` 反写为业务事实；⑤绕过 `rule_hit_log` 解释决策。
 
 ---
 
@@ -339,7 +375,7 @@
 | `close` | active | closed | 需 `points_balance=0` 且无 `granted` 营销类 consent 或已全部撤回；注销后 `member_identity` 置 `unbound`、手机号掩码保留；禁止物理删除（合规留存） |
 | 其他 | — | — | `closed` 终态；`merged` 不可再被合并/冻结 |
 
-**守卫**：`G-MA-1` `party.party_type='person'`；`G-MA-2` 修改 `points_balance/growth_total` 仅允许服务账户写入（接口/导入均只读）+ 并发以账本重算为准；`G-MA-3` `primary_phone` 变更必须同步 `primary_phone_hash` 并写审计。
+**守卫**：`G-MA-1` `party.party_type='person'`；`G-MA-2` 修改 `points_balance/growth_total` 仅允许服务账户写入（接口/导入均只读）+ 并发以账本重算为准；`G-MA-3` `primary_phone` 仅允许会员服务写入（**唯一明文加密存储处 + PII revealable**），变更必须同步 `member_identity(phone/global)` 与派生 `primary_phone_hash` 并写审计；绑定/唯一性真源=`member_identity`，`primary_phone_hash` 为派生索引缓存（对账修复，§1.6 F-O-4）。
 
 **索引**：`uidx_ma_member_no (tenant_id, member_no)`；`uidx_ma_party (tenant_id, party_id)`；`idx_ma_phone_hash (tenant_id, primary_phone_hash)`；`idx_ma_status_merged (tenant_id, status, merged_into_member_id)`；`idx_ma_tier (tenant_id, tier_id)`。
 
@@ -368,7 +404,7 @@
 - 部分唯一索引 `uidx_mi_active_identity (tenant_id, identity_type, identity_value_hash, channel) WHERE status='active'`：**一个活跃身份只能绑定一个 active 会员**。
 - 绑定时若命中他人 active 身份：① 若双方无冲突且策略允许 → 触发归并任务（`merge` 需权限/审批）；② 否则拒绝并返回 `MEMBER_IDENTITY_CONFLICT`（进 `task`），**禁止静默覆盖**。
 - 平台类身份（`platform_member`/`openid`/`unionid`）写入前必须校验 `member_channel_capability(channel_code, 'identity_bind')` 为 `supported/limited` 且 `is_enabled`；`unsupported` 直接拒绝 `MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED`，不落库。
-- 手机号明文只落 `member_account.primary_phone`；`member_identity` 不存明文。
+- 手机号明文只落 `member_account.primary_phone`；`member_identity` 不存明文；**绑定与唯一性真源=`member_identity`（`phone/channel='global'`）**，`member_account.primary_phone_hash` 仅为派生索引缓存（由主身份同步写入，对账任务可修复），禁止其他表/服务另存手机号明文或独立真相（§1.6 F-O-4）。
 - **索引**：`idx_mi_member (tenant_id, member_id, status)`；`idx_mi_lookup (tenant_id, identity_type, identity_value_hash, channel)`。
 
 #### 2.5.3 `member_tier`（等级定义配置）
@@ -502,7 +538,7 @@ append-only 守卫；`unmerge` 必须能找到对应 `merge` 快照。
 
 | 对象（财务域规划） | 关键字段（草案） | 归属 | 输入事件/来源 |
 |---|---|---|---|
-| `settlement_rule` | `rule_key/rule_type ∈ {platform_commission, performance_attribution, guide_commission, delivery_fee, subsidy_share, internal_settlement}`、`condition/action`（同 §4.6 DSL）、生效期 | 财务域（O5） | `order_processing_rule(rule_type='settlement')` 命中结果 |
+| 结算/归属规则（不另建表） | 规则条件/动作统一复用 `order_processing_rule(rule_type='settlement')` + `rule_hit_log`（本 spec §2.4/§4.6）；财务域只扩展 `settlement` 动作参数/计算服务（platform_commission/performance_attribution/guide_commission/delivery_fee/subsidy_share/internal_settlement） | 规则配置=全渠道规则表；计算/账务=财务域（O5） | 规则命中经 `rule_hit_log` 传递；**不再存在第二套 `settlement_rule` 表** |
 | `store_performance_fact` | `sales_order_id/sales_order_line_id/location_id/performance_type ∈ {ship_from_store, bopis, boris, retail} /amount/qty/period/rule_hit_id` | 财务域（O5） | 订单完成/退货完成事件；**只读投影**，不进 `store_day_closes` |
 | `store_commission_ledger` | `employee_id/store_id/order_id/amount/rule_id/period/status` | 财务域（O5） | 导购/门店激励 |
 | `internal_settlement` | `from_org_id/to_org_id/party_id/settlement_type ∈ {franchise, consignment, cross_entity}/amount/period/status/agreement_ref` | 财务域（O5） | 加盟/寄售/跨法人；D-O13 共享前置协议 |
@@ -668,6 +704,7 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
    - `avg_daily_sales_7d` 取近 7 日该门店该物料有效出库（POS + 履约）日均，无历史 = 0；`safety_buffer_days` 为空视为 0。
    - 若无匹配策略且门店档案默认值为 0 → 不建预占（视为 0 缓冲，但保持告警指标可见）。
 4. **刷新触发**：①策略创建/修改；②门店档案默认值修改；③库存余额变动超过阈值（事件驱动，60s 合并）；④每日定时（凌晨，处理动态天数）；⑤盘点/调整完成后；⑥离线同步完成后。
+   - **策略预占对账（F-O-3，v0.4）**：每日全量 + 增量对账，按合并策略（§2.3 回落链）重算期望 `stock_display/stock_safety` 与现有有效预占对比；差异自动修正（upsert/释放）并记 KPI/告警 `INVENTORY_POLICY_DRIFT`；修正只走库存域预占服务，幂等；策略（配置）与预占（运行期）真源分离，ATP 只读预占。
 5. **刷新实现约束**：
    - 按 `reservation_key` upsert：`display:{policy_id}:{location_id}:{item_id}:{uom_id}` / `safety:{policy_id}:{location_id}:{item_id}:{uom_id}`；
    - 预占数量增加/减少均写库存域预占服务（不直接 UPDATE 表）；数量为 0 时释放预占（`status='closed'` 或按既有释放动作）；
@@ -1056,7 +1093,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
 | `O1-T1` 元数据与迁移 | O0 | `location_fulfillment_profile`、`inventory_policy`、`order_processing_rule`、`rule_hit_log` 的 YAML + 迁移（表/枚举/权限码/守卫）；配置表 `skip_auto_menu`；状态机 `transitions`（档案） | 元数据 lint/schema 同步测试通过；枚举三处一致；权限码自动派生；迁移可重复执行/可回滚策略明确 |
-| `O1-T2` 策略匹配与刷新 | O1-T1 | `inventory_policy_service.resolve(scope)`（§2.3/§4.2）+ 刷新任务（事件/定时）；按 `reservation_key` upsert `stock_display/stock_safety` 预占，支持释放；`share_policy != shared` 不生成 | 匹配优先级/回落可解释（返回命中策略链）；刷新幂等；preview 验证缓冲不重复扣减；失败告警 task |
+| `O1-T2` 策略匹配与刷新 | O1-T1 | `inventory_policy_service.resolve(scope)`（§2.3/§4.2）+ 刷新任务（事件/定时）+ 策略预占对账（F-O-3，期望 vs 实际差异修正与 `INVENTORY_POLICY_DRIFT` 告警）；按 `reservation_key` upsert `stock_display/stock_safety` 预占，支持释放；`share_policy != shared` 不生成 | 匹配优先级/回落可解释（返回命中策略链）；刷新/对账幂等；preview 验证缓冲不重复扣减；失败告警 task；漂移可在一次对账内收敛 |
 | `O1-T3` ATP 服务与锁生命周期 | O1-T2 | `omni_atp_service.query/batch`（§4.1 唯一公式 + 分层明细）；`POST /api/omni/atp/query`；软→硬锁转换服务（下单软锁 TTL、支付转硬锁、取消/超时释放任务） | ATP 分层与公式单测；并发抢购 E2E 不超卖（软锁 TTL、硬锁不释放）；`atp_channel` ≤ 配额剩余；`realtime=true` 在下单事务内复核 |
 | `O1-T4` 门店档案 API 与守卫 | O1-T1 | 档案 CRUD + `pause/resume/disable/enable` 动作端点/权限/审计；`G-LFP-1..4` 守卫；门店数据范围接入 | 加盟/寄售共享被拒（`OMNI_SHARE_OWNERSHIP_FORBIDDEN`）；停用门店不可路由/不可提；越权访问被拒并审计 |
 | `O1-T5` 盘点校准与 KPI 埋点 | O1-T3 | 盘点差异审批后触发预占刷新与软锁重派 task；KPI 采集：库存准确率、负 ATP 告警、刷新延迟 | 盘点后 ATP 正确重算；软锁不足生成告警 task；KPI 端点返回数据口径可追溯 |
@@ -1107,7 +1144,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
-| `O5-T1` 结算规则与归属投影 | O2, O3, O4-T5, 财务域 | 财务域 `settlement_rule/store_performance_fact/store_commission_ledger/internal_settlement` + `order_processing_rule(rule_type='settlement')` 对接；门店履约/退货/导购业绩归属口径经财务确认 | 规则命中引用 `rule_hit_log` 可回溯；`store_day_closes` 不混入线上金额（测试断言）；门店/导购/渠道归属经财务确认 |
+| `O5-T1` 结算规则与归属投影 | O2, O3, O4-T5, 财务域 | 复用 `order_processing_rule(rule_type='settlement')` + `rule_hit_log`（不另建 `settlement_rule`）；财务域扩 `settlement` 动作参数与计算服务，建 `store_performance_fact/store_commission_ledger/internal_settlement`；门店履约/退货/导购业绩归属口径经财务确认 | 规则命中引用 `rule_hit_log` 可回溯；`store_day_closes` 不混入线上金额（测试断言）；门店/导购/渠道归属经财务确认 |
 | `O5-T2` 平台佣金/账单对账与内部结算 | O5-T1, B2C `channel_settlement_bill` | 平台账单导入与订单/退款/佣金/补贴匹配；差异生成 task；加盟/寄售内部结算前置协议校验（`G-LFP-2`） | 试点期间平台账单差异闭环；差异任务可追踪；共享准入与协议校验通过；日结/总账隔离 |
 
 ### 7.7 O6 扩展（按业务单独立项，不阻塞 O1–O5）
@@ -1141,7 +1178,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | 契约/遍历 | 新表声明权限/字段策略/PII/动作，元数据遍历测试自动覆盖；OpenAPI 与路由不漂移 | 契约测试全绿 |
 | 权限/数据范围/PII | 店长本店、店员仅任务、客服跨店查单审计、加盟隔离；手机号揭示权限+审计；同意撤回门禁 | 越权 403 + 审计记录存在 |
 | 幂等/并发 | 软锁 TTL 释放、支付转硬锁重复回调、路由重放、积分重复回调、核销码重复 | 重复请求不重复副作用；余额非负 |
-| 架构守卫 | 禁止 `omni_orders/omni_inventory/omni_member` 类新表；禁止服务层硬编码门店/平台/停发；ATP 公式单点（无重复实现）；订单表无会员明细列 | 守卫测试通过 |
+| 架构守卫 | 禁止 `omni_orders/omni_inventory/omni_member` 类新表；禁止服务层硬编码门店/平台/停发；ATP 公式单点（无重复实现）；订单表无会员明细列；**SSOT 守卫（§1.6）**：投影/缓存/视图无写接口、禁止第二处明文手机号、`settlement_rule` 不存在（统一 `order_processing_rule(settlement)`）、`rule_hit_log` append-only、`decision_key` 仅指针 | 守卫测试通过；SSOT 真源矩阵逐项断言 |
 | E2E | O1 并发抢购；O2 SFS/BOPIS 全链路+超时重派；O3 BORIS+换货；O4 归并+积分+视图权限 | 试点场景通过 |
 | 回归 | 既有零售 R1–R6、OMS、退货、权限测试 | `--failed` 0 回归 |
 
@@ -1168,7 +1205,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | Q5 | BORIS 规则（品类/时限/退款/加盟/BISRO） | 直营试点、默认 `window_days=7`、需验货、原路退优先；BISRO/加盟售后 O6 | `after_sale` 规则种子可覆盖 | 默认规则可执行；拒绝码正确；加盟不承接 BORIS（`return_center_enabled` 控制） |
 | Q6 | 会员 OneID 渠道/归并键/能力 | 手机号 + unionid（+ openid+shop_id / 会员卡）；自建轻量会员核心；储值 O6；能力矩阵默认 `unsupported` | `member_channel_capability` + `member_earn` 规则 | 归并/冲突/能力拒绝用例通过；对外说明取自 `limitation_note` |
 | Q7 | 价格/促销一致性 | 允许渠道差异价（按价表/渠道因子），同渠道同商品同等级唯一；平台活动仅记录/对账；会员价按等级因子 | 价表/取价因子与促销 scope | 取价不双写；平台优惠只落外部字段；对账差异进任务（O5） |
-| Q8 | 结算/业绩归属/分账 | 财务域主导（O5）；`settlement` 规则 + `store_performance_fact` 投影；日结不混线上 | 财务域 `settlement_rule` + 内部结算协议 | 日结隔离测试通过；归属可回溯规则版本；加盟共享前台协议校验 |
+| Q8 | 结算/业绩归属/分账 | 财务域主导（O5）；`order_processing_rule(settlement)` + `store_performance_fact` 投影；日结不混线上 | 财务域 `settlement` 动作参数/计算服务 + 内部结算协议 | 日结隔离测试通过；归属可回溯规则版本；加盟共享前台协议校验 |
 | Q9 | 离线 POS | 需要；先 retail T4（`v578`）；仲裁规则 §4.4（物理成交优先于软锁，冲突进 task/盘点） | `inventory_policy.offline_priority`（默认 true） | 离线冲突用例：软锁让位、硬锁进 task；KPI 有冲突数 |
 | Q10 | 数据权限 | 店长本店订单+任务+本店会员脱敏；跨店查单需显式权限+审计；PII revealable | 权限码 + 数据范围配置 | 越权拒绝与审计记录测试通过 |
 | Q11 | 统一视图/客服 | 需要；读模型只读 + 复用 `cases/task` 闭环；SLA/升级走 `cases.due_at`/`task.sla` | 视图端点权限 + case_type 种子 | 跨渠道查单完整、来源可追溯、无写接口；KPI 可查询 |
@@ -1196,6 +1233,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | v0.1 | 2026-12-15 | 由 `research-omnichannel-retail-2026-12-15.md`（v0.1）细化：冻结 11 张新表（`location_fulfillment_profile`、`inventory_policy`、`order_processing_rule`、`rule_hit_log` + 会员 7 表）、字段/索引/守卫/状态机、四层库存与 ATP 公式、5 维路由、锁生命周期与离线仲裁、售后策略与两条退货链、规则 DSL、会员 OneID/积分等级/能力矩阵、权限/PII/审计矩阵、API/事件/错误码、O0–O6 任务卡与门禁 DoD、Q1–Q12 默认值验收 |
 | v0.2 | 2026-12-15 | 与 B2C 电商 spec 跨文档对齐：新增 §1.5 边界/单一真源/路线依赖；`channel_settlement_bill(_line)` 归属电商域（B2C spec 所有，本 spec 只读引用）；规则白名单登记处确认为本 spec 并并入 B2C 扩展（`route.select_carrier` 等）；ATP 服务统一接收 `listing_override` 计算 `platform_report_qty`/下架阈值；`channel_code` 枚举统一来源 B2C `channel_shop`；`delivery_restriction` 接入路由硬过滤；迁移依赖说明（O4 晚于 B2C P0） |
 | v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：新增 §4.10 承诺重算/门店短拣替代/部分履约；BOPIS 附近门店/时段/curbside（复用 `delivery_slot`）；§3.4 C1a RMA/退货物流/取件与举证；§2.6 复用 `carrier_capability`；§5.2 客服操作能力矩阵；§2.5.1 `member_account.home_location_id`；§6.1 取货门店查询与时段/curbside API；`task_kind` 与 O2 任务卡验收补充 |
+| v0.4 | 2026-12-15 | 单一事实审视（§1.6）：修正结算规则双源（删除 `settlement_rule`，统一 `order_processing_rule(settlement)`）；明确策略与档案默认值回落链（F-O-2）与策略预占对账（F-O-3）；会员手机号真源/派生缓存（F-O-4）；投影/缓存/只读模型与真源矩阵、售后三态真源（F-O-5/6）；`decision_key` 仅指针（F-O-7）；退货地点优先级（F-O-8）；同步 O1-T2/测试/守卫 |
 
 ## 上游与参考
 

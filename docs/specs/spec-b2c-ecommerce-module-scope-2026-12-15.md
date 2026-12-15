@@ -1,6 +1,6 @@
 # Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）
 
-> 状态：**评审稿 v0.3（2026-12-15：v0.3 补头部产品缺口 §2.4/§2.8/§3.4/§3.5/§3.7/§6，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.4（2026-12-15：v0.4 单一事实审视见 §2.12，raw 改版本追加与镜像/真源矩阵；v0.3 补头部产品缺口 §2.4/§2.8/§3.4/§3.5/§3.7/§6，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
 > 上游：`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 为准；v0.1 通用自营 B2C 仅作对照与未来自营立项参考）、`spec-omnichannel-module-scope-2026-12-15.md`（v0.1：全渠道策略层；**`order_processing_rule`/`rule_hit_log`/`inventory_policy` 归其所有，本 spec 复用不重建**）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10、T23–T30、单一事实）、`spec-integration-module-2026-11-15.md`、`spec-pii-permission-adaptation-2026-12-15.md`。
 > 范围口径：**全部交易发生在第三方电商平台**（淘宝天猫/京东/抖音/拼多多/微信小店/小红书/快手/得物等），不做自营商城前端/购物车/结算/支付网关/平台会员/平台券（D-E15）。本模块 ≈「多平台订单中台 / 电商 ERP 接入层」。
 > 迁移号占位：P0=`v584`、P1=`v585`、P2=`v586`（**开发前按当时最新迁移号重排；全渠道 spec 占位 O1=`v580`/O2=`v581`/O4=`v583`**）。
@@ -16,7 +16,7 @@
 | 0.2 | 事实归属 | 订单/退货/换货 = `sales_orders`（`channel='ecommerce'`、`order_source=平台码`、`source_order_no=平台单号`，唯一键 `(tenant_id, order_source, source_order_no)`）；库存/预占/配额 = `inventory_*`；履约/发货/面单 = `fulfillment_*` / `deliveries` / `shipments` / `carrier` / `freight_order`；售后执行 = `sales_orders(return/exchange)` + 库存回补 + 财务 L1 退款；规则 = 全渠道 `order_processing_rule` / `rule_hit_log` |
 | 0.3 | 新建表（本 spec 冻结，共 9 张） | P0：`channel_shop`、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing`（5 张）；P1：`delivery_restriction`（1 张）；P2：`channel_after_sale`、`channel_settlement_bill`、`channel_settlement_line`（3 张） |
 | 0.4 | 复用不建表 | 订单/退货/换货 `sales_orders(_lines)`；商家赚取/退回的款项由平台结算（**无支付意图/尝试/回调表**）；`sales_order_discount` 不入本模式（平台优惠只镜像到 `channel_order_ext`）；库存/配额/ATP 复用全渠道 `inventory_policy` + `omni_atp_service`；规则引擎复用全渠道 `order_processing_rule`/`rule_hit_log`（§2.7 扩展白名单）；履约/面单/轨迹复用 `fulfillment_orders/lines`、`deliveries`、`shipments`、`carrier`、`freight_order`、`handling_unit`、`delivery_slots`、`change_requests`、`holds`；集成复用 `integration_connection`/投递/staging/`task_runs`；治理复用 `task`/`approval`/`audit_logs`/RBAC/PII |
-| 0.5 | 原始单分层 | 平台原始单/退款单落 `channel_order_raw`（staging/证据，可重放映射），**数量账/履约账只在 `sales_orders`**；raw 不直接驱动库存/财务（D-E13） |
+| 0.5 | 原始单分层 | 平台原始单/退款单落 `channel_order_raw`（staging/证据，**按 `raw_payload_version` 版本追加、旧版本只读**，可重放映射），**数量账/履约账只在 `sales_orders`**；raw 不直接驱动库存/财务（D-E13、§2.12 F-E-1） |
 | 0.6 | 状态分离 | 平台状态与内部状态分离，映射配置在 `channel_shop.status_mapping`（JSON，带版本）；映射目标仅允许内部事件白名单 `confirm/cancel/close/ship/complete/ignore`；未知状态**不猜测**，挂起进异常队列 + `task`（D-E14） |
 | 0.7 | 幂等与去重 | 平台推送/回调先落 `channel_inbound_event`，唯一 `(tenant_id, shop_id, external_event_id)`；订单转销售单幂等键 `(tenant_id, order_source, source_order_no)`；状态映射重放不重复建单/不重复预占；乱序按 platform `occurred_at` 排序，旧事件标 `ignored` 留痕 |
 | 0.8 | 订单接入链路 | 推送/轮询 → `channel_inbound_event` 去重 → 拉单/解析 → `channel_order_raw` 落档（`parse_status`）→ 商品映射校验（`channel_listing`）→ 地址解密/脱敏（PII 权限+审计）→ `sales_orders(channel='ecommerce')`+`channel_order_ext` → 库存预占（软/硬锁走全渠道 ATP 锁服务）→ 交 OMS 履约；任一校验失败进 `tasks` 异常队列，不丢单 |
@@ -103,7 +103,7 @@
 |---|---|---|---|---|---|---|
 | 1 | `channel_shop` | `channel_shops` | 主数据/配置 | P0 `v584` | `(tenant_id, channel_code, external_shop_id)` 唯一 | `status: draft / active / expired / disabled` |
 | 2 | `channel_inbound_event` | `channel_inbound_events` | 收件箱（薄） | P0 `v584` | `(tenant_id, shop_id, external_event_id)` 唯一 | `status: received / processing / processed / failed / ignored` |
-| 3 | `channel_order_raw` | `channel_order_raws` | staging/证据 | P0 `v584` | `(tenant_id, shop_id, raw_type, external_order_no)` 唯一 | `parse_status: received / parsed / mapped / rejected / ignored` |
+| 3 | `channel_order_raw` | `channel_order_raws` | staging/证据（版本追加） | P0 `v584` | `(tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)` 唯一 | `parse_status: received / parsed / mapped / rejected / ignored / superseded` |
 | 4 | `channel_order_ext` | `channel_order_exts` | 扩展（1:1） | P0 `v584` | `sales_order_id` 唯一；`(tenant_id, shop_id, external_order_no)` 唯一 | 无自有状态机（外部状态镜像） |
 | 5 | `channel_listing` | `channel_listings` | 映射/同步配置 | P0 `v584`（映射）/P1 同步策略 | `(tenant_id, shop_id, item_id)` 唯一 | `publish_status: draft/listed/delisted/rejected/blocked`；`sync_status: pending/synced/failed/blocked` |
 | 6 | `delivery_restriction` | `delivery_restrictions` | 配置 | P1 `v585` | 无唯一；按作用域/生效期匹配 | `status: active / cancelled` |
@@ -186,12 +186,12 @@
 | `tenant_id` | integer | 是 | — | — | |
 | `shop_id` | integer | 是 | — | FK `channel_shop.id` | 来源店铺 |
 | `raw_type` | string(16) | 是 | `order` | `order` / `refund` | 原始类型：平台订单 / 平台退款单（退款单落同表，`external_order_no` 存平台退款单号或 `external_order_no` 字段含义由类型约定） |
-| `external_order_no` | string(64) | 是 | — | `(tenant_id, shop_id, raw_type, external_order_no)` 唯一 | 平台单号（订单号或退款单号） |
+| `external_order_no` | string(64) | 是 | — | 与 `raw_payload_version` 组成 `(tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)` 唯一 | 平台单号（订单号或退款单号） |
 | `external_status` | string(64) | 否 | — | — | 平台原始状态（原值，不翻译） |
-| `raw_payload` | json | 是 | — | 加密/脱敏；收件人字段可存密文引用并附脱敏快照 | 平台原始报文（或归一化后的完整结构） |
-| `raw_payload_hash` | string(64) | 是 | — | — | 当前报文哈希（判断平台是否更新） |
-| `raw_payload_version` | integer | 是 | `1` | 每次平台报文变化 +1 | 报文版本 |
-| `parse_status` | string(16) | 是 | `received` | `received` / `parsed` / `mapped` / `rejected` / `ignored` | 处理状态机 |
+| `raw_payload` | json | 是 | — | 加密/脱敏；收件人字段可存密文引用并附脱敏快照；**写入后不可修改**（新版本追加新行） | 平台原始报文（该版本完整证据） |
+| `raw_payload_hash` | string(64) | 是 | — | — | 该版本报文哈希（判断平台是否更新/去重） |
+| `raw_payload_version` | integer | 是 | `1` | 同一原单从 1 递增；新报文变化时新增一行 `+1`，旧行置 `superseded` 只读 | 报文版本 |
+| `parse_status` | string(16) | 是 | `received` | `received` / `parsed` / `mapped` / `rejected` / `ignored` / `superseded`（旧版本被新版本取代，只读，不参与映射） | 处理状态机（仅最新版本可流转） |
 | `sales_order_id` | integer | 否 | — | FK `sales_orders.id`；`parse_status='mapped'` 时必填 | 映射后的内部销售单 |
 | `error_code` | string(64) | 否 | — | 如 `ITEM_MAPPING_MISSING` / `ADDRESS_DECRYPT_FAILED` / `STATUS_UNKNOWN` | 失败原因码 |
 | `error_message` | string(500) | 否 | — | — | 失败详情（不含明文 PII） |
@@ -200,8 +200,8 @@
 | `fetched_at` | datetime | 是 | now | — | 拉取/接收时间 |
 | `created_at` / `updated_at` | datetime | 审计 | — | — | |
 
-**状态机**：`receive`（received）→ `parse`（parsed）→ `map`（映射成功→mapped + 回填 `sales_order_id`）；解析/映射失败 → `rejected`（`error_code/message`、`retry_count+1`，进异常 `task`）；平台取消单/无需处理（如已取消/测试单按规则）→ `ignored`；`remap`（`rejected/parsed → parsed → mapped`，重放不重复建单，按销售单幂等键复用已有 `sales_order_id`）；已 `mapped` 的原始单收到平台更新（报文版本变化）时：不直接改 `sales_orders` 数量账，允许按状态映射触发内部变更事件（`confirm/ship/cancel/close/complete`）或改址 `change_requests`，数量差异/新增行走人工 `task`（D-E13）。
-**约束/索引**：`uidx_cor_key (tenant_id, shop_id, raw_type, external_order_no)`；`idx_cor_parse (tenant_id, parse_status, fetched_at)`；`idx_cor_sales_order (sales_order_id)`；`idx_cor_batch (fetch_batch_no)`；raw 记录禁止物理删除（≥留存期后归档）。
+**状态机（版本化追加，单一事实审视 F-E-1）**：`receive`（received）→ `parse`（parsed）→ `map`（映射成功→mapped + 回填 `sales_order_id`）；解析/映射失败 → `rejected`（`error_code/message`、`retry_count+1`，进异常 `task`）；平台取消单/无需处理（如已取消/测试单按规则）→ `ignored`；`remap`（最新版本 `rejected/parsed → parsed → mapped`，重放不重复建单，按销售单幂等键复用已有 `sales_order_id`）；已 `mapped` 的原始单收到平台更新（报文变化）时：**新增版本行**（`raw_payload_version+1`、`raw_payload_hash` 变化；旧版本置 `superseded` 只读证据），新版本不直接改 `sales_orders` 数量账，允许按状态映射触发内部变更事件（`confirm/ship/cancel/close/complete`）或改址 `change_requests`，数量差异/新增行走人工 `task`（D-E13）；映射服务只读取该原单最新版本（`MAX(raw_payload_version)`）。
+**约束/索引**：`uidx_cor_key (tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)`；`idx_cor_latest (tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)`（取最新版本）；`idx_cor_parse (tenant_id, parse_status, fetched_at)`；`idx_cor_sales_order (sales_order_id)`；`idx_cor_batch (fetch_batch_no)`；raw 版本行禁止物理删除/内容修改（≥留存期后归档），仅允许 `rejected/parsed → parsed/mapped` 与旧版本置 `superseded`。
 
 ### 2.5 `channel_order_ext`（渠道订单扩展，1:1 挂 `sales_orders`）
 
@@ -239,6 +239,7 @@
 **守卫/约束**：
 - `G-COE-1` `sales_order.channel='ecommerce'`、`order_source` 与 `channel_shop` 对应、`source_order_no = external_order_no`（服务校验，缺一拒绝映射）。
 - `G-COE-2` `buyer_nickname` / 收件人掩码字段遵循 PII 规范，禁止写入明文；`invoice_info` 税号等按需掩码。
+- `G-COE-3`（SSOT，§2.12）`channel_order_ext` 的平台状态/平台费用/掩码/发票引用均为**镜像/投影**：禁止回写 `sales_orders` 数量金额、禁止作为财务/发票真源；内部状态变更只由 `sales_orders`/履约/售后执行事实驱动；`buyer_id` 仅平台买家标识镜像，不是会员身份（`member_identity` 仅在 O4 官方绑定时建立关系）。
 - 索引：`uidx_coe_order (tenant_id, sales_order_id)`；`uidx_coe_ext (tenant_id, shop_id, external_order_no)`；`idx_coe_deadline (tenant_id, ship_deadline_at)`（超时扫描）；`idx_coe_shop_status (tenant_id, shop_id, external_status)`。
 
 ### 2.6 `channel_listing`（渠道货品映射与同步配置）
@@ -279,6 +280,7 @@
 **守卫/索引**：
 - `G-CL-1` `mapping_status='disabled'` 或 `publish_status in (delisted, blocked)` 时不参与订单映射自动通过（`ITEM_MAPPING_MISSING`/`LISTING_NOT_ACTIVE` 进 task）。
 - `G-CL-2` `stock_sync_mode='fixed_virtual'` 需 `items` 标记为预售/虚拟类目且 `fixed_virtual_approval_id` 指向已批准 `approval` + 审计；否则拒绝 `VIRTUAL_STOCK_NOT_ALLOWED`。
+- `G-CL-3`（SSOT，§2.12）`channel_listing` 是 SKU 渠道映射的**唯一真源**；`platform_title/platform_price/platform_images/last_synced_price/last_synced_qty` 仅镜像/回执投影，不写回 `items`/内部价表/库存；同步失败/差异只进 `sync_status`/`last_error` 与 `task`，不得反向改内部真源。
 - 索引：`uidx_cl_item (tenant_id, shop_id, item_id)`；`uidx_cl_sku (tenant_id, shop_id, external_sku_id)`；`idx_cl_sync (tenant_id, sync_status, last_sync_at)`；`idx_cl_mapping (tenant_id, shop_id, mapping_status)`。
 
 ### 2.7 `delivery_restriction`（停发区域/承运商不可用配置，P1）
@@ -349,6 +351,7 @@
 **守卫/索引**：
 - `G-CA-1` 镜像不反写内部执行事实：内部执行状态以 `internal_return_order_id`/`internal_exchange_order_id`/`refund_request_ref` 指向对象为准；仅当对应对象完成才允许 `completed`。
 - `G-CA-2` `items_mapping` 中 `item_id` 为空时生成映射缺失 `task`，阻断自动退款，允许人工补齐；`actual_refund_amount` 不得超过原始订单行可退金额（服务校验，差异进仲裁 task）。
+- `G-CA-3`（SSOT，§2.12）售后执行/退款真源=`sales_orders(return/exchange)` + 库存回补 + 财务退款记录；`channel_after_sale` 的 `status/actual_refund_amount/refund_request_ref/internal_*_order_id` 均为只读镜像/引用（由执行回执与平台事件推进）；`items_mapping` 仅为平台行映射快照，解析商品以 `channel_listing` 为准，禁止以镜像金额反写销售/财务事实。
 - 索引：`uidx_cas_no (tenant_id, shop_id, external_after_sale_no)`；`idx_cas_order (tenant_id, sales_order_id)`；`idx_cas_status (tenant_id, status, platform_deadline_at)`；`idx_cas_arbitration (tenant_id, arbitration_status)`。
 
 ### 2.9 `channel_settlement_bill` / `channel_settlement_line`（平台账单/结算单，P2，财务联合）
@@ -455,6 +458,44 @@
 **约束**：
 - B2C 不得新增独立规则表或硬编码 if-else（`if channel_code == 'taobao'` 只允许出现在适配器包内部，且只做报文解析/能力差异，不承载业务策略）；违反由架构守卫扫描。
 - 平台状态变化触发的内部事件仅白名单 `confirm/cancel/close/ship/complete/ignore`，在 `channel_shop.status_mapping` 配置；`rule_type='review'` 等策略动作引用该事件执行结果，禁止未知状态猜测写入。
+
+### 2.12 单一事实审视（SSOT 审计，2026-12-15 v0.4）
+
+与全渠道 spec §1.6 对齐：**平台接入层只做「平台事实的证据/镜像 + 映射/同步编排」；业务事实一律归既有事实对象**；镜像/投影/缓存只读可重建，不反向成为真源。
+
+**审计发现与处置（F-E-1…F-E-8）**：
+
+| # | 发现 | 风险 | 处置（v0.4） |
+|---|---|---|---|
+| F-E-1 | `channel_order_raw` 原设计单行覆盖 payload（版本号+1 但旧报文丢失） | 证据不可追溯、映射/对账争议无原始版本 | 改为**版本追加**：唯一键含 `raw_payload_version`，新报文新增行、旧行置 `superseded` 只读；映射/重映射只读最新版本（§2.4/§4.1 A3） |
+| F-E-2 | `channel_inbound_event.payload` 与 `channel_order_raw.raw_payload` 都可能存完整原始数据 | 双份 PII 证据、来源混淆 | 事件表仅作**去重/信封证据**（最小化 payload/脱敏/加密），业务映射只读 `channel_order_raw`（完整快照）；两者留存/清理分别任务化；不得从事件 payload 直接建单 |
+| F-E-3 | `channel_order_ext` 存平台状态/金额摘要/掩码/发票引用，易被当内部真源 | 双写/覆盖内部订单状态与金额 | 明确镜像/投影属性（`G-COE-3`）：内部状态=`sales_orders`，内部金额=`sales_orders`/财务，发票=`invoice_info` 仅引用发票域，掩码为派生展示；禁止回写 |
+| F-E-4 | `buyer_id` 与全渠道会员 `member_identity` 可能双写同一平台买家 | 两个「会员真源」 | `buyer_id` 只是平台交易镜像；会员真实身份仅由全渠道 O4 在 `member_identity` 经官方绑定建立；B2C 不维护会员、不双写；如需关联走只读引用/事件 |
+| F-E-5 | 商品映射同时出现在 `channel_listing`、`channel_after_sale.items_mapping`、raw 解析行 | 映射冲突/口径不一 | **`channel_listing` 为 SKU 映射唯一真源**；售后/原单解析中的 SKU 仅为历史快照证据，回填时必须校验映射表；冲突进 `task`/`mapping_status='conflict'`，不以快照反写映射 |
+| F-E-6 | 平台费用摘要（ext）与 `channel_settlement_line`（账单）与财务账 | 佣金/费用多源不一致 | ext 平台费用为**下单时摘要快照**；平台费用/退款真源以 `channel_settlement_line`（平台账单证据）+ 财务域账务为准；对账差异生成 `task`（`SETTLEMENT_LINE_DIFF`），不覆盖历史摘要、不回写内部订单金额 |
+| F-E-7 | `channel_after_sale.actual_refund_amount/status` 与财务退款/退货单 | 镜像与执行冲突 | 执行真源=销售退货/换货单+库存+财务退款；镜像字段只读回填（`G-CA-3`）；仅当执行完成+平台完成才 `completed`；差异进 `task`/仲裁，不伪造完成 |
+| F-E-8 | `channel_listing.platform_price/last_synced_*` 与内部价表/库存 | 平台镜像污染内部价/库存 | 平台价/同步回执仅镜像；内部价=`rate_table/rate_record/pricing_determination`，库存=`inventory_*`+全渠道 ATP；同步单向（内部→平台）+ 回执，冲突人工/任务处理 |
+
+**真源矩阵（B2C 侧写入约束）**：
+
+| 数据/字段 | 真源（唯一写入） | 只读镜像/投影/证据 | 约束/对账 |
+|---|---|---|---|
+| 平台原始订单/退款单 | `channel_order_raw`（按版本 append-only） | `channel_order_ext` 摘要、异常队列视图 | 旧版本只读；映射只读最新；留存到期归档审计 |
+| 平台推送/回调 | `channel_inbound_event`（去重/信封证据） | 消费 worker 读取后转 raw/业务 | 不直接建单；重复事件幂等 |
+| 内部订单/金额/退货/换货 | `sales_orders(_lines)` | `channel_order_ext`（平台镜像字段）、`GET /api/ecommerce/orders` 读模型 | 禁止 ext/raw 写数量账 |
+| SKU 渠道映射 | `channel_listing` | `items_mapping`/raw 解析快照（历史证据） | 映射冲突进 task；不回写主数据 |
+| 库存/可售/配额 | `inventory_*` + 全渠道 `inventory_policy`/ATP | `channel_listing.last_synced_qty`（回执）、平台侧数量 | 同步单向+回执；差异任务 |
+| 价格 | `rate_table/rate_record/pricing_determination` | `channel_listing.platform_price/last_synced_price` | 平台镜像只读；不回写内部价 |
+| 买家身份 | 平台（外部）；如启用 O4 → 全渠道 `member_identity` | `channel_order_ext.buyer_id`（交易镜像） | B2C 不建会员身份/不双写 |
+| 售后执行/退款 | `sales_orders(return/exchange)`+库存+财务域 | `channel_after_sale`（平台镜像/引用）、`cases` 工作流 | 镜像不覆盖执行；金额以财务/退货单为准 |
+| 平台费用/账单 | `channel_settlement_bill(_line)`（平台证据）+ 财务账务 | `channel_order_ext.platform_*`（下单快照）、利润计算（财务域） | 差异进 task；账单确认后只读 |
+| 发票 | 发票域 | `channel_order_ext.invoice_info`（状态/引用快照） | 上传平台结果回写镜像；不建发票表 |
+| 店铺/授权/状态映射 | `channel_shop`（配置） | `token_expires_at` 等运行提示 | 凭据只存引用；映射变更版本+审计 |
+| 规则配置/命中 | 全渠道 `order_processing_rule`/`rule_hit_log` | —（B2C 不建规则存储） | 白名单单一登记处；命中日志 append-only |
+
+**禁止事项（守卫测试覆盖）**：①覆盖/修改已写入的 raw 版本行；②用 `channel_inbound_event.payload` 直接建单/驱动资金；③写 `channel_order_ext` 平台字段回内部订单/财务真源；④B2C 自建会员身份/价格/库存/规则/账单之外的平行表；⑤镜像状态跳过执行事实直接完成；⑥在适配器层外硬编码平台策略分支。
+
+---
 
 ---
 
@@ -573,7 +614,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 |---|---|---|---|
 | A1 | 平台推送回调 | `POST /api/ecommerce/inbound/{channel_code}/{shop_key}`（适配器验签、归一化）→ 写 `channel_inbound_event` | 唯一 `(shop_id, external_event_id)`；重复直接返回 200 已受理；验签失败拒绝并审计；接口快速返回，异步消费 |
 | A2 | 轮询补偿 | 定时任务（`sync_config.pull_interval_sec`/`backfill_days`）按游标拉单/售后/退款 → 写 `channel_inbound_event` 或直接写 raw（批量） | 游标/批次幂等（`fetch_batch_no`）；平台限流退避；轮询与推送并发时按 raw 唯一键去重 |
-| A3 | 拉取订单详情并落 raw | 适配器 `fetch_order_detail` → `channel_order_raw`（`raw_type='order'`，`parse_status='received'`） | 唯一 `(shop_id, raw_type, external_order_no)`；平台更新报文时更新 payload/version 并按状态映射处理；不改数量账 |
+| A3 | 拉取订单详情并落 raw | 适配器 `fetch_order_detail` → `channel_order_raw`（`raw_type='order'`，`parse_status='received'`；每次报文变化新增版本行） | 唯一 `(shop_id, raw_type, external_order_no, raw_payload_version)`；新版本追加 + 旧版本 `superseded` 只读；映射只读最新版本；不改数量账 |
 | A4 | 商品映射校验 | 校验 `items`/`channel_listing`（`mapping_status`/`publish_status`） | 缺映射/停用/冲突 → `parse_status='rejected'`、`error_code='ITEM_MAPPING_MISSING'` → 异常 `task`（人工补映射后 `remap`） |
 | A5 | 地址解密/脱敏 | 适配器 `decrypt_address`（PII 权限+用途+审计），生成订单地址快照；`channel_order_ext` 存密文引用与掩码 | 解密失败 → `rejected` + `ADDRESS_DECRYPT_FAILED` task；明文只在履约必要范围使用，不落日志 |
 | A6 | 转内部销售单 | 映射服务校验幂等键 `(tenant_id, order_source, source_order_no)`：不存在则创建 `sales_orders(channel='ecommerce', order_source=渠道码/店铺键, source_order_no=平台单号)` + 行；存在则复用并更新 ext | 重复推送不重复建单；数量/金额以 raw/平台单为准写入一次；映射成功 `parse_status='mapped'`、回填 `sales_order_id` |
@@ -788,7 +829,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 |---|---|---|---|
 | `P0-T1` 元数据与迁移 | P0-0 | `channel_shop`、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing` 的 YAML + 迁移（表/枚举/权限码/守卫/状态机）；`skip_auto_menu` 按配置表口径；`channel_code` 枚举与全渠道共享 | 元数据 lint/schema 同步/枚举三处一致/权限派生通过；迁移可重复执行；`sales_orders` 幂等复用不新建订单表（架构测试） |
 | `P0-T2` 店铺授权与适配 SPI 骨架 | P0-T1 | `channel_shop` CRUD + `activate/disable` 动作 + 审计；`channel_adapter_registry` + SPI 接口定义 + 首平台适配包（授权/验签/订单 DTO/地址解密接口）；token 临期提醒/刷新任务 | 未注册适配器无法激活；授权过期店铺禁止同步（`CHANNEL_AUTH_EXPIRED`）；token 仅存引用；验签失败审计 |
-| `P0-T3` 入站事件与拉单落档 | P0-T2 | 回调入口（验签→`channel_inbound_event`→快速 200）；轮询任务（游标/批次）；消费 worker（CAS 认领/重试/死信→task）；raw 落档与版本更新（`channel_order_raw`） | 重复推送/重放不重复落档（唯一键）；乱序旧事件 `ignored`；失败重试退避与死信任务；未知事件/未签名拒绝并审计；峰值压测达标 |
+| `P0-T3` 入站事件与拉单落档 | P0-T2 | 回调入口（验签→`channel_inbound_event`→快速 200）；轮询任务（游标/批次）；消费 worker（CAS 认领/重试/死信→task）；raw 版本追加落档（`channel_order_raw`：新报文新增版本行、旧行 `superseded` 只读，§2.12 F-E-1） | 重复推送/重放不重复落档（唯一键含版本）；乱序旧事件 `ignored`；旧版本不可修改且不参与映射；失败重试退避与死信任务；未知事件/未签名拒绝并审计；峰值压测达标 |
 | `P0-T4` 映射与转单（核心） | P0-T3 | `channel_order_map_service`：商品映射校验（`channel_listing`）、地址解密/脱敏（PII 审计）、`sales_orders` 建单（幂等键 `order_source+source_order_no`）+ 行 + `channel_order_ext`；失败 `rejected` + 异常 task；`remap` 支持 | 平台单→`sales_orders(channel='ecommerce')` 幂等（重复回放不重单）；缺映射/解密失败/未知状态均进异常任务并留 raw；地址明文不落日志；`channel_order_ext` 1:1 一致；订单号/金额/行数量正确 |
 | `P0-T5` 映射维护、异常队列与读模型 | P0-T1..T4 | `channel_listing` 映射 CRUD/冲突检测；`GET /api/ecommerce/exceptions` 与 `GET /api/ecommerce/orders`（只读投影）；`channel_shop.status_mapping` 校验/版本/审计；OpenAPI 草稿同步 | 异常队列可按类型/店铺/SLA 过滤并闭环；映射冲突阻断并告警；读模型字段来自事实表可追溯、无写接口；跨店铺访问被拒并审计 |
 | `P0-T6` 门禁与测试 | P0-T1..T5 | 元数据/枚举/权限/契约测试；幂等/重放/乱序/版本更新用例；PII 掩码与解密审计用例；状态映射白名单/未知状态用例；架构守卫（禁第二套订单/库存表、禁业务层平台 if-else、禁明文 PII 日志）；沙箱/测试店铺端到端（授权→拉单→raw→sales_order→ext） | 新增测试全绿；`test.py --failed` 无回归；幂等/乱序/失败路径证据；架构守卫通过 |
@@ -844,7 +885,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 |---|---|---|
 | 元数据/迁移 | YAML 字段/枚举/索引/守卫/状态机可加载；迁移重复执行安全；配置表 `skip_auto_menu` | lint 0 错误；权限码自动派生默认不授权 |
 | 枚举一致性 | 新增枚举三处一致（YAML/DB seed/CHECK 口径） | 一致 |
-| 幂等/重放/乱序 | 重复入站事件、重复平台推送、重复 `remap`、重复发货回传、重复账单导入；乱序旧事件 `ignored`；raw 报文版本更新 | 不重单/不重复预占/不重复发货/不重复退款；幂等返回原结果；旧事件留痕 |
+| 幂等/重放/乱序 | 重复入站事件、重复平台推送、重复 `remap`、重复发货回传、重复账单导入；乱序旧事件 `ignored`；raw 版本追加（旧版本 `superseded` 只读）；映射只读最新版本 | 不重单/不重复预占/不重复发货/不重复退款；幂等返回原结果；旧事件/旧版本留痕不可改 |
 | 状态映射 | 白名单校验；未映射/未知状态不猜测→异常 task；映射版本变更审计；重放不自动改历史 | 非法映射拒绝 `CHANNEL_STATUS_MAPPING_INVALID`；未知状态进 task |
 | 适配器隔离 | 适配 SPI 契约测试（统一 DTO/错误/能力声明）；多平台（含 mock 适配器）共用业务服务；架构守卫扫描业务层平台分支 | 新增平台仅增适配包；业务层无 `if channel_code ==` 策略分支 |
 | 规则/拆分/合并 | 审单/挂起/拦截/拆仓/合单/赠品/停发/快递优选表驱动测试；`rule_hit_log` 可回溯；不改订单行 | 关键动作与拒绝/兜底用例通过；血缘可查 |
@@ -854,6 +895,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | 预售/发票 | 预售单按 `pre_sale_ship_at` 挂起释放/拆单（不重复收款）；发票域开票→适配器上传→`invoice_info` 回写/失败重试（能力不支持降级登记） | 预售不提前释放履约；发票上传幂等/失败可追踪；不新建发票/预售表 |
 | 对账 | 导入去重；订单/SKU/售后/费用匹配；差异任务；确认后只读 | 差异有原因+闭环；权限仅财务确认 |
 | 权限/数据范围/PII | 店铺授权范围；跨店拒绝+审计；地址解密权限+审计；掩码读面；原始报文脱敏/留存；凭据不回显 | 越权 403；每次揭示/解密/重放/重映射有审计；明文不落日志 |
+| SSOT 守卫（§2.12） | raw 版本行 append-only/旧版本只读；映射只读最新；`channel_inbound_event.payload` 不直接建单；ext 镜像字段不回写订单/财务/发票/库存；`buyer_id` 不生成 `member_identity`；`items_mapping` 不回写 `channel_listing`；费用摘要/账单/财务差异进 task；投影/视图只读 | 架构/契约测试逐项断言；写入越权/镜像污染用例被拒 |
 | 回归 | 既有销售/库存/OMS/零售/全渠道测试 | `--failed` 0 回归 |
 
 ### 8.3 每期 DoD
@@ -907,6 +949,8 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | v0.1 | 2026-12-15 | 由 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖模式）细化：冻结 9 张新表（`channel_shop`、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing`、`delivery_restriction`、`channel_after_sale`、`channel_settlement_bill`、`channel_settlement_line`）、字段/索引/守卫/状态机、状态映射与事件白名单、规则扩展契约（复用全渠道 `order_processing_rule`/`rule_hit_log`）、库存同步防超卖公式、停发/面单/发货回传、售后闭环、账单对账、适配 SPI、API/事件/错误码、权限/PII/审计、P0–P3 任务卡与门禁 DoD、Q1–Q10 默认验收 |
 | v0.2 | 2026-12-15 | 与全渠道 spec 跨文档对齐：§1.2 明确单一所有者（规则白名单归全渠道、`channel_settlement_bill`/`channel_shop`/`delivery_restriction` 归本 spec）；§3.3 ATP 改为透传 `listing_override` 由 `omni_atp_service` 一次计算（新增 `fixed_virtual_approval_id`）；§3.5 增加与全渠道售后入口/`cases`/幂等键/事件契约衔接；迁移依赖（O4 晚于 P0、P1/P2 依赖 O1/O2/O3/O5）；CHANGELOG 记录 |
 | v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`；`channel_after_sale` 增 `return_tracking_no/return_shipped_at/return_received_at/platform_evidence_refs`；§3.2 预售单处理；§3.4 复用 `carrier_capability` 快递优选；§3.5 退货物流/收货/举证；新增 §3.7 发票上传/隐私号续期/揽收超时与虚假发货风险；§4.3 C6 合规监控；SPI 增 `get_return_label`/`submit_after_sale_evidence`/`upload_invoice`/`refresh_privacy_number`；task_kind/事件/错误码/验收/测试补充 |
+
+| v0.4 | 2026-12-15 | 单一事实审视（§2.12）：`channel_order_raw` 改版本追加（唯一键含 `raw_payload_version`，旧版本 `superseded` 只读；F-E-1）；事件 payload 与 raw 边界（F-E-2）；ext 镜像/投影与真源矩阵（F-E-3/4/6）；`buyer_id`≠会员身份（F-E-4）；`channel_listing` 为映射真源（F-E-5）；售后镜像不反写执行/财务（F-E-7）；平台价/同步回执不污染内部价/库存（F-E-8）；新增守卫 `G-COE-3/G-CL-3/G-CA-3`、SSOT 测试与验收 |
 
 ## 上游与参考
 
