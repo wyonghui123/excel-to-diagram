@@ -52,13 +52,10 @@ class ChannelInventorySyncService:
             'inputs': dumps_json(inputs or {}), 'created_at': now(),
         }
         cols = [key for key in row if table_has_column(self.ds, 'tasks', key)]
-        try:
-            self.ds.execute(
-                'INSERT INTO tasks (%s) VALUES (%s)'
-                % (', '.join(cols), ', '.join('?' for _ in cols)),
-                [row[key] for key in cols])
-        except Exception:  # noqa: BLE001 - tasks CHECK 未含新 kind 时不阻断
-            return None
+        self.ds.execute(
+            'INSERT INTO tasks (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [row[key] for key in cols])
         return code
 
     @staticmethod
@@ -161,7 +158,7 @@ class ChannelInventorySyncService:
                         'debounce_bucket': bucket,
                         'debounce_seconds': debounce}
         task_id = self._task(
-            'channel_stock_sync', code,
+            None, code,
             '渠道库存同步 listing=%s trigger=%s' % (listing_id, trigger),
             {'biz_type': 'channel_listing', 'biz_id': as_int(listing_id),
              'listing_id': as_int(listing_id), 'shop_id':
@@ -271,7 +268,7 @@ class ChannelInventorySyncService:
         if readback_qty is not None and \
                 abs(as_float(readback_qty) - platform_qty) > 1e-9:
             task_id = self._task(
-                'channel_sync_conflict',
+                'channel_stock_sync_failed',
                 'channel_sync_conflict:%s:%s' % (
                     as_int(listing.get('id')), as_float(readback_qty)),
                 '渠道库存回读不一致 listing=%s' % listing_id,
@@ -310,7 +307,7 @@ class ChannelInventorySyncService:
         dead_task_id = None
         if not retryable:
             dead_task_id = self._task(
-                'channel_sync_dead_letter',
+                'channel_stock_sync_failed',
                 'channel_sync_dead_letter:%s:%s' % (
                     as_int(listing.get('id')), as_int(attempt)),
                 '渠道库存同步死信 listing=%s' % listing.get('id'),

@@ -120,7 +120,9 @@ def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
         'SELECT kind FROM task_kind_profiles ORDER BY kind').fetchall()]
     assert set(kinds) == {
         'store_pick', 'store_pack', 'store_handover', 'pickup_verify',
-        'return_inspect', 'replenish', 'curbside_checkin'}
+        'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate',
+        'offline_conflict', 'channel_off_shelf', 'store_short_pick',
+        'promise_recalc', 'pickup_slot_release'}
     rules = conn.execute(
         'SELECT rule_key, rule_type, condition, action FROM '
         'order_processing_rules ORDER BY rule_key').fetchall()

@@ -225,7 +225,7 @@ fields:
     db_column: task_kind
     nullable: true
     max_length: 40
-    description: 作业动作；空 = 非作业类任务（审批/自动化）。14 值受控枚举（作业层 §2.1）
+    description: 作业动作；空 = 非作业类任务（审批/自动化）。43 值受控枚举（含全渠道门店/电商渠道任务）
     enum_values:
       - value: wms_pick
         label: 拣货
@@ -268,6 +268,93 @@ fields:
         color: info
       - value: asset_operation
         label: 资产作业
+        color: warning
+      - value: store_pick
+        label: 门店拣货
+        color: primary
+      - value: store_pack
+        label: 门店打包
+        color: success
+      - value: store_handover
+        label: 门店交接
+        color: info
+      - value: pickup_verify
+        label: 自提核销
+        color: success
+      - value: return_inspect
+        label: 退货验收
+        color: warning
+      - value: replenish
+        label: 门店补货
+        color: warning
+      - value: curbside_checkin
+        label: 路边自提签到
+        color: info
+      - value: atp_calibrate
+        label: ATP 校准
+        color: info
+      - value: offline_conflict
+        label: 离线冲突处理
+        color: danger
+      - value: channel_off_shelf
+        label: 渠道下架
+        color: warning
+      - value: store_short_pick
+        label: 门店短拣
+        color: danger
+      - value: promise_recalc
+        label: 承诺重算
+        color: warning
+      - value: pickup_slot_release
+        label: 自提时段释放
+        color: info
+      - value: channel_map_missing
+        label: 渠道映射缺失
+        color: warning
+      - value: channel_status_unmapped
+        label: 渠道状态未映射
+        color: warning
+      - value: channel_address_decrypt_failed
+        label: 地址解密失败
+        color: danger
+      - value: channel_order_exception
+        label: 渠道订单异常
+        color: warning
+      - value: channel_stock_sync_failed
+        label: 渠道库存同步失败
+        color: danger
+      - value: channel_waybill_failed
+        label: 面单取号失败
+        color: danger
+      - value: channel_ship_overdue
+        label: 发货超时预警
+        color: warning
+      - value: channel_collection_overdue
+        label: 揽收超时
+        color: danger
+      - value: channel_false_shipment_risk
+        label: 虚假发货风险
+        color: danger
+      - value: channel_invoice_upload
+        label: 发票上传
+        color: info
+      - value: channel_privacy_number_expiry
+        label: 隐私号续期
+        color: warning
+      - value: channel_presale_due
+        label: 预售到期
+        color: info
+      - value: channel_after_sale_deadline
+        label: 售后时限
+        color: warning
+      - value: channel_arbitration
+        label: 平台仲裁
+        color: danger
+      - value: channel_settlement_diff
+        label: 结算对账差异
+        color: danger
+      - value: channel_auth_expiry
+        label: 渠道授权到期
         color: warning
     value_help:
       source:

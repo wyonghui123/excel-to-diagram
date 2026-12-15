@@ -88,13 +88,10 @@ class OmniPickupService:
         cols = [key for key in row if table_has_column(self.ds, 'tasks', key)]
         if not cols:
             return None
-        try:
-            self.ds.execute(
-                'INSERT INTO tasks (%s) VALUES (%s)'
-                % (', '.join(cols), ', '.join('?' for _ in cols)),
-                [row[key] for key in cols])
-        except Exception:  # noqa: BLE001 - 既有 tasks CHECK 未含新 kind 时不阻断
-            return None
+        self.ds.execute(
+            'INSERT INTO tasks (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [row[key] for key in cols])
         return code
 
     # ------------------------------------------------------------------

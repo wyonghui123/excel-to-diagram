@@ -57,7 +57,78 @@ CREATE TABLE IF NOT EXISTS tasks (
     task_kind VARCHAR(40), inputs TEXT, created_by VARCHAR(200),
     created_at DATETIME
 );
+CREATE TABLE IF NOT EXISTS inventory_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reservation_key VARCHAR(120), org_id INTEGER, item_id INTEGER,
+    uom_id INTEGER, location_id INTEGER, demand_object_type VARCHAR(40),
+    demand_object_id INTEGER, demand_line_id INTEGER,
+    qty_reserved REAL DEFAULT 0, qty_fulfilled REAL DEFAULT 0,
+    peg_type VARCHAR(10), status VARCHAR(20) DEFAULT 'open',
+    source_doc_type VARCHAR(40), source_doc_id INTEGER, source_line_id INTEGER,
+    batch_id INTEGER, remark VARCHAR(500), valid_to DATETIME,
+    created_by VARCHAR(200), updated_at DATETIME, tenant_id INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS change_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_object_type VARCHAR(60), target_object_id VARCHAR(64),
+    target_revision_no INTEGER, status VARCHAR(20),
+    reason_code VARCHAR(40), summary TEXT,
+    submitted_by VARCHAR(60), submitted_at DATETIME,
+    created_by VARCHAR(200), updated_by VARCHAR(200),
+    created_at DATETIME, updated_at DATETIME, tenant_id INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS change_request_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_request_id INTEGER, line_key VARCHAR(64),
+    field_name VARCHAR(60), old_value TEXT, new_value TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
 """
+
+
+class _FakeReservationService:
+    def __init__(self, active_ids=None):
+        self.synced = []
+        self.rebuilt = []
+        self.released = []
+        self._seq = 2000
+        self._active_ids = dict(active_ids or {})
+
+    def sync_reservation(self, payload):
+        self.synced.append(dict(payload))
+        self._seq += 1
+        reservation = {
+            'id': self._seq,
+            'reservation_key': payload.get('reservation_key'),
+            'location_id': payload.get('location_id'),
+            'item_id': payload.get('item_id'),
+            'qty_reserved': payload.get('qty_reserved'),
+            'status': 'open',
+        }
+        return {'reservation': reservation, 'created': True}
+
+    def rebuild_reservation(self, payload, reason=''):
+        self.rebuilt.append((dict(payload), reason))
+        old = self._active_ids.pop(payload.get('demand_object_id'), [])
+        self.released.extend(old)
+        self._seq += 1
+        reservation = {
+            'id': self._seq,
+            'reservation_key': payload.get('reservation_key'),
+            'location_id': payload.get('location_id'),
+            'item_id': payload.get('item_id'),
+            'qty_reserved': payload.get('qty_reserved'),
+            'status': 'open',
+        }
+        return {'reservation': reservation, 'created': True,
+                'released_ids': old}
+
+    def _active(self, payload):
+        return []
+
+    def release_reservation(self, reservation_id, reason=''):
+        self.released.append(reservation_id)
+        return {'id': reservation_id, 'status': 'cancelled'}
 
 
 def _setup(add_other_store: bool = False, other_stock=None):
@@ -76,6 +147,22 @@ def _setup(add_other_store: bool = False, other_stock=None):
             add_balance(ds, other_stock, location_id=OTHER_LOCATION_ID,
                         item_id=ITEM_ID, org_id=OTHER_ORG_ID)
     return conn, ds
+
+
+def _seed_reservation(conn, reservation_id: int, line_id: int, qty: float,
+                      location_id: int = LOCATION_ID,
+                      item_id: int = ITEM_ID, key: str = None):
+    conn.execute(
+        "INSERT INTO inventory_reservations (id, reservation_no, "
+        "reservation_key, org_id, item_id, uom_id, location_id, "
+        "demand_object_type, demand_object_id, demand_line_id, qty_reserved, "
+        "qty_fulfilled, peg_type, status, source_doc_type, source_doc_id, "
+        "source_line_id, created_by) VALUES "
+        "(?, ?, ?, 1, ?, 3, ?, 'fulfillment_line', ?, ?, ?, 0, 'hard', 'open', "
+        "'fulfillment_order', 700, ?, 'tester')",
+        [reservation_id, 'RES-%s' % reservation_id,
+         key or ('fol:%s' % line_id), item_id, location_id, line_id,
+         line_id, qty, line_id])
 
 
 def _insert_line(conn, line_id: int, qty: float = 5,
@@ -148,13 +235,17 @@ def test_recalculate_promises_blocks_without_atp():
 def test_short_pick_reallocate_splits_to_other_store_with_atp():
     conn, ds = _setup(add_other_store=True, other_stock=10)
     _insert_line(conn, 20, qty=5)
+    _seed_reservation(conn, 301, 20, 5)
     conn.commit()
-    result = OmniPromiseService(ds).report_short_pick(
+    fake = _FakeReservationService()
+    service = OmniPromiseService(ds, reservation_service=fake)
+    result = service.report_short_pick(
         20, 2, reason='damaged', strategy='re_allocate', moment=MOMENT)
     assert result['status'] == 'applied'
     assert result['action'] == 're_allocate'
     detail = result['result']
     assert detail['mode'] == 'split'
+    assert detail['decision_key'].startswith('rule:')
     child = ds.query(
         'SELECT * FROM fulfillment_order_lines WHERE id = ?',
         [detail['new_line_id']])[0]
@@ -162,10 +253,20 @@ def test_short_pick_reallocate_splits_to_other_store_with_atp():
     assert child['qty_requested'] == 2
     assert child['location_id'] == OTHER_LOCATION_ID
     assert child['split_reason'] == 'insufficient_inventory'
+    assert child['decision_key'].startswith('rule:')
     original = ds.query(
         'SELECT * FROM fulfillment_order_lines WHERE id = 20')[0]
     assert original['qty_requested'] == 3
     assert original['short_reason'] == 'damaged'
+    assert original['decision_key'].startswith('rule:')
+    # 预占联动：原行减量 sync(3)，子行新建硬预留(2 @ 新门店)
+    synced_by_line = {payload['demand_object_id']: payload
+                      for payload in fake.synced}
+    assert synced_by_line[20]['qty_reserved'] == 3
+    assert synced_by_line[detail['new_line_id']]['qty_reserved'] == 2
+    assert synced_by_line[detail['new_line_id']]['location_id'] == \
+        OTHER_LOCATION_ID
+    assert synced_by_line[detail['new_line_id']]['peg_type'] == 'hard'
     tasks = ds.query(
         "SELECT * FROM tasks WHERE task_kind = 'store_short_pick' "
         "AND code LIKE 'short_pick:fol:20:%'")
@@ -249,8 +350,11 @@ def test_short_pick_cancel_and_refund_idempotent():
     conn, ds = _setup()
     _insert_line(conn, 40, qty=4)
     _insert_line(conn, 41, qty=1)
+    _seed_reservation(conn, 401, 40, 4)
+    _seed_reservation(conn, 402, 41, 1)
     conn.commit()
-    service = OmniPromiseService(ds)
+    fake = _FakeReservationService()
+    service = OmniPromiseService(ds, reservation_service=fake)
     first = service.report_short_pick(
         40, 2, reason='out_of_stock', strategy='cancel_and_refund',
         moment=MOMENT)
@@ -259,10 +363,13 @@ def test_short_pick_cancel_and_refund_idempotent():
     assert refund['idempotency_key'] == 'order:700:line:40:cancel'
     line = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 40')[0]
     assert line['qty_cancelled'] == 2 and line['status'] == 'pending'
+    assert fake.synced[-1]['qty_reserved'] == 2
+    assert fake.synced[-1]['reservation_key'] == 'fol:40'
     replay = service.report_short_pick(
         40, 2, reason='out_of_stock', strategy='cancel_and_refund',
         moment=MOMENT)
     assert replay['result']['idempotent'] is True
+    assert len(fake.synced) == 1
     assert ds.query(
         'SELECT qty_cancelled FROM fulfillment_order_lines WHERE id = 40'
     )[0]['qty_cancelled'] == 2
@@ -276,6 +383,7 @@ def test_short_pick_cancel_and_refund_idempotent():
     line41 = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 41')[0]
     assert line41['status'] == 'cancelled' and line41['cancelled_at']
     assert full['result']['line_status'] == 'cancelled'
+    assert 402 in fake.released
 
 
 def test_timeout_redispatch_reroutes_via_rule_and_logs():
@@ -288,8 +396,11 @@ def test_timeout_redispatch_reroutes_via_rule_and_logs():
                  promised_ship='2026-12-14', promised_delivery='2026-12-15')
     _insert_line(conn, 51, qty=2, status='picking',
                  promised_ship='2026-12-20', promised_delivery='2026-12-21')
+    _seed_reservation(conn, 501, 50, 2)
     conn.commit()
-    result = OmniPromiseService(ds).redispatch_overdue(
+    fake = _FakeReservationService(active_ids={50: [501]})
+    service = OmniPromiseService(ds, reservation_service=fake)
+    result = service.redispatch_overdue(
         moment='2026-12-15 10:00:00', location_id=LOCATION_ID,
         order={'channel': 'retail'})
     assert result['evaluated'] == 1
@@ -301,9 +412,33 @@ def test_timeout_redispatch_reroutes_via_rule_and_logs():
     line50 = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 50')[0]
     line51 = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 51')[0]
     assert line50['location_id'] == OTHER_LOCATION_ID
+    assert line50['decision_key'].startswith('rule:')
     assert parse_date(line50['promised_ship_date']) != '2026-12-14'
     assert line51['location_id'] == LOCATION_ID
     assert parse_date(line51['promised_ship_date']) == '2026-12-20'
+    # 跨店重派重建预留（旧店释放、新店新建）
+    assert len(fake.rebuilt) == 1
+    rebuilt_payload, _reason = fake.rebuilt[0]
+    assert rebuilt_payload['location_id'] == OTHER_LOCATION_ID
+    assert rebuilt_payload['qty_reserved'] == 2
+    assert 501 in fake.released
+    # 超时重派落 OMS change_requests 改派申请
+    cr_id = item['result']['change_request_id']
+    assert cr_id
+    requests = ds.query(
+        'SELECT * FROM change_requests WHERE id = ?', [cr_id])
+    assert len(requests) == 1
+    assert requests[0]['target_object_type'] == 'fulfillment_order_line'
+    assert requests[0]['target_object_id'] == '50'
+    assert requests[0]['reason_code'] == 'REDISPATCH_TIMEOUT'
+    assert requests[0]['status'] == 'submitted'
+    cr_lines = ds.query(
+        'SELECT * FROM change_request_lines WHERE change_request_id = ?',
+        [cr_id])
+    assert len(cr_lines) == 1
+    assert cr_lines[0]['field_name'] == 'location_id'
+    assert cr_lines[0]['old_value'] == str(LOCATION_ID)
+    assert cr_lines[0]['new_value'] == str(OTHER_LOCATION_ID)
     logs = ds.query(
         "SELECT * FROM rule_hit_logs WHERE trace_key = ?",
         [item['trace_key']])

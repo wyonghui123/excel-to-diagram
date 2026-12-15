@@ -290,7 +290,9 @@ def test_curbside_checkin_idempotent_and_workspace_masking():
     assert workspace['counts']['pickups_ready'] == 1
     assert set(workspace['task_kinds']) == {
         'store_pick', 'store_pack', 'store_handover', 'pickup_verify',
-        'curbside_checkin', 'return_inspect', 'replenish'}
+        'curbside_checkin', 'return_inspect', 'replenish', 'atp_calibrate',
+        'offline_conflict', 'channel_off_shelf', 'store_short_pick',
+        'promise_recalc', 'pickup_slot_release'}
     pickup = workspace['pickups'][0]
     assert pickup['authorized_pickup_name'] == '李*'
     assert pickup['authorized_pickup_phone'] == '139****78'

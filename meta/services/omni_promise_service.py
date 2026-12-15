@@ -30,13 +30,14 @@ class OmniPromiseService:
     LINE_TABLE = 'fulfillment_order_lines'
 
     def __init__(self, data_source, policy_service=None, atp_service=None,
-                 routing_service=None):
+                 routing_service=None, reservation_service=None):
         self.ds = data_source
         self.policy = policy_service or OmniPolicyService(data_source)
         self.atp = atp_service or OmniAtpService(
             data_source, policy_service=self.policy)
         self.routing = routing_service or OmniRoutingService(
             data_source, policy_service=self.policy, atp_service=self.atp)
+        self._reservation_svc = reservation_service
 
     # ------------------------------------------------------------------
     # helpers
@@ -54,6 +55,159 @@ class OmniPromiseService:
         return max(0.0, as_float(line.get('qty_requested')) -
                    as_float(line.get('qty_fulfilled')) -
                    as_float(line.get('qty_cancelled')))
+
+    @staticmethod
+    def _reserved_target(line: Dict[str, Any]) -> float:
+        """履约行仍需占用的库存量（需求剩余口径，不低于已核销量）。"""
+        requested = as_float(line.get('qty_requested'))
+        fulfilled = as_float(line.get('qty_fulfilled'))
+        cancelled = as_float(line.get('qty_cancelled'))
+        return max(fulfilled, requested - cancelled)
+
+    def _reservation_api(self):
+        if self._reservation_svc is None:
+            from meta.services.inventory_reservation_service import (
+                InventoryReservationService,
+            )
+            self._reservation_svc = InventoryReservationService(self.ds)
+        return self._reservation_svc
+
+    def _active_line_reservations(self, line_id: int) -> List[Dict[str, Any]]:
+        if not table_has_column(self.ds, 'inventory_reservations', 'id'):
+            return []
+        try:
+            return rows(
+                self.ds,
+                "SELECT * FROM inventory_reservations WHERE "
+                "demand_object_type = 'fulfillment_line' AND "
+                "demand_object_id = ? AND status IN "
+                "('open', 'partially_fulfilled') ORDER BY id",
+                [as_int(line_id)])
+        except Exception:  # noqa: BLE001 - 测试最小库无预留表时跳过
+            return []
+
+    def _org_for_location(self, location_id: int,
+                          fallback: Any = None) -> int:
+        if table_has_column(self.ds, 'location_fulfillment_profiles',
+                            'org_id'):
+            found = rows(
+                self.ds,
+                'SELECT org_id FROM location_fulfillment_profiles '
+                'WHERE location_id = ? ORDER BY id LIMIT 1',
+                [as_int(location_id)])
+            if found and as_int(found[0].get('org_id')):
+                return as_int(found[0].get('org_id'))
+        return as_int(fallback) or tenant_id()
+
+    def _reservation_payload(self, line_id: int, line: Dict[str, Any],
+                             qty: float, location_id: int,
+                             item_id: Optional[int], key: str,
+                             base: Dict[str, Any] = None) -> Dict[str, Any]:
+        base = base or {}
+        org_id = as_int(base.get('org_id')) or self._org_for_location(
+            location_id, line.get('org_id'))
+        return {
+            'reservation_key': key,
+            'org_id': org_id,
+            'item_id': as_int(item_id or line.get('item_id')),
+            'uom_id': as_int(base.get('uom_id')) or
+            as_int(line.get('uom_id')) or 3,
+            'location_id': as_int(location_id),
+            'batch_id': as_int(base.get('batch_id')) or None,
+            'demand_object_type': 'fulfillment_line',
+            'demand_object_id': as_int(line_id),
+            'demand_line_id': as_int(base.get('demand_line_id')) or
+            as_int(line.get('order_line_id')) or None,
+            'qty_reserved': as_float(qty),
+            'peg_type': 'hard',
+            'valid_to': None,
+            'source_doc_type': 'fulfillment_order',
+            'source_doc_id': as_int(line.get('fulfillment_order_id')) or
+            as_int(base.get('source_doc_id')) or None,
+            'source_line_id': as_int(line_id),
+            'created_by': 'system:omni',
+            'remark': 'O2-T4 履约行库存联动',
+        }
+
+    def _release_line_reservations(self, line_id: int,
+                                   reason: str) -> List[int]:
+        released: List[int] = []
+        for row in self._active_line_reservations(line_id):
+            reservation_id = as_int(row.get('id'))
+            try:
+                self._reservation_api().release_reservation(
+                    reservation_id, reason)
+                released.append(reservation_id)
+            except Exception as exc:  # noqa: BLE001
+                code = str(getattr(exc, 'code', '') or '')
+                if 'STATE_INVALID' in code.upper() or \
+                        'NOT_FOUND' in code.upper():
+                    continue
+                raise OmniError(
+                    'OMNI_RESERVATION_SYNC_FAILED',
+                    '释放履约行预留失败: %s' % (str(exc)[:160]),
+                    {'fulfillment_line_id': line_id,
+                     'reservation_id': reservation_id},
+                    http_status=409)
+        return released
+
+    def _sync_line_reservation(self, line_id: int, line: Dict[str, Any],
+                               qty: float, location_id: int,
+                               item_id: Optional[int], moment: str,
+                               reason: str = '',
+                               create_if_missing: bool = True
+                               ) -> Dict[str, Any]:
+        """履约行数量/地点/商品变化后同步库存硬预留（唯一预占事实）。"""
+        if not table_has_column(self.ds, 'inventory_reservations', 'id'):
+            return {'action': 'skipped', 'released': [],
+                    'reservation': None}
+        line_id = as_int(line_id)
+        location_id = as_int(location_id or line.get('location_id'))
+        item_id = as_int(item_id or line.get('item_id'))
+        active = self._active_line_reservations(line_id)
+        if qty <= 1e-9:
+            released = self._release_line_reservations(
+                line_id, reason or '履约行预留数量归零')
+            return {'action': 'released' if released else 'none',
+                    'released': released, 'reservation': None}
+        if active:
+            primary = active[0]
+            for extra in active[1:]:
+                try:
+                    self._reservation_api().release_reservation(
+                        as_int(extra.get('id')),
+                        reason or '清理重复活跃预留')
+                except Exception:  # noqa: BLE001
+                    continue
+            same_target = (
+                as_int(primary.get('location_id')) == location_id and
+                as_int(primary.get('item_id')) == item_id)
+            if same_target:
+                payload = self._reservation_payload(
+                    line_id, line, qty, location_id, item_id,
+                    str(primary.get('reservation_key') or
+                        'fol:%s' % line_id), base=primary)
+                result = self._reservation_api().sync_reservation(payload)
+                return {'action': 'synced', 'released': [],
+                        'reservation': result.get('reservation')}
+            new_key = 'fol:%s:loc%s:item%s' % (
+                line_id, location_id, item_id)
+            payload = self._reservation_payload(
+                line_id, line, qty, location_id, item_id, new_key,
+                base=primary)
+            result = self._reservation_api().rebuild_reservation(
+                payload, reason=reason or '重派/替代重建预留')
+            return {'action': 'rebuilt',
+                    'released': result.get('released_ids') or [],
+                    'reservation': result.get('reservation')}
+        if not create_if_missing:
+            return {'action': 'none', 'released': [], 'reservation': None}
+        payload = self._reservation_payload(
+            line_id, line, qty, location_id, item_id,
+            'fol:%s' % line_id)
+        result = self._reservation_api().sync_reservation(payload)
+        return {'action': 'created', 'released': [],
+                'reservation': result.get('reservation')}
 
     def _line(self, line_id: int) -> Dict[str, Any]:
         found = rows(
@@ -96,13 +250,10 @@ class OmniPromiseService:
         cols = [key for key in row if table_has_column(self.ds, 'tasks', key)]
         if not cols:
             return None
-        try:
-            self.ds.execute(
-                'INSERT INTO tasks (%s) VALUES (%s)'
-                % (', '.join(cols), ', '.join('?' for _ in cols)),
-                [row[key] for key in cols])
-        except Exception:  # noqa: BLE001 - tasks CHECK 未含新 kind 时不阻断主流程
-            return None
+        self.ds.execute(
+            'INSERT INTO tasks (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [row[key] for key in cols])
         return code
 
     def _candidate_profiles(self, exclude: Optional[int] = None
@@ -312,11 +463,13 @@ class OmniPromiseService:
 
     def _create_split_line(self, original: Dict[str, Any], qty: float,
                            chosen: Dict[str, Any], split_reason: str,
-                           moment: str, item_id: Optional[int] = None
-                           ) -> Optional[int]:
+                           moment: str, item_id: Optional[int] = None,
+                           decision_key: Optional[str] = None
+                           ) -> int:
         cols = self._columns(self.LINE_TABLE)
         if not cols:
-            return None
+            raise OmniError('FULFILLMENT_LINE_SPLIT_FAILED',
+                            '履约行表不可用，无法拆行')
         row = dict(original)
         row.pop('id', None)
         location_id = as_int(chosen.get('location_id'))
@@ -333,8 +486,8 @@ class OmniPromiseService:
             'split_reason': split_reason,
             'parent_line_id': as_int(original.get('id')),
             'split_seq': 1,
-            'decision_key': 'redispatch:%s:%s' % (
-                location_id, moment[:19]),
+            'decision_key': decision_key or (
+                'rule:0:v0:%s' % location_id),
             'decided_at': moment,
             'promised_ship_date': chosen.get('promised_ship_date'),
             'promised_delivery_date': chosen.get('promised_delivery_date'),
@@ -347,29 +500,39 @@ class OmniPromiseService:
             if key in original:
                 row[key] = original.get(key)
         keys = [key for key in row if key in cols]
-        try:
-            cursor = self.ds.execute(
-                'INSERT INTO fulfillment_order_lines (%s) VALUES (%s)'
-                % (', '.join(keys), ', '.join('?' for _ in keys)),
-                [row[key] for key in keys])
-            return as_int(getattr(cursor, 'lastrowid', 0)) or None
-        except Exception:  # noqa: BLE001 - 精简夹具/受约束表无法拆行时返回 None
-            return None
+        cursor = self.ds.execute(
+            'INSERT INTO fulfillment_order_lines (%s) VALUES (%s)'
+            % (', '.join(keys), ', '.join('?' for _ in keys)),
+            [row[key] for key in keys])
+        new_id = as_int(getattr(cursor, 'lastrowid', 0))
+        if not new_id:
+            raise OmniError('FULFILLMENT_LINE_SPLIT_FAILED',
+                            '拆行写入失败', {'fulfillment_line_id':
+                                            as_int(original.get('id'))})
+        return new_id
 
     def _reroute_or_split(self, line: Dict[str, Any], qty: float,
                           chosen: Dict[str, Any], moment: str,
                           short_reason: Optional[str] = None,
                           split_reason: str = 'insufficient_inventory',
                           item_id: Optional[int] = None,
-                          mode_hint: str = 'reroute') -> Dict[str, Any]:
-        """整行/剩余量重选门店：未履约时原地改派，已有履约则拆子行。"""
+                          mode_hint: str = 'reroute',
+                          decision_key: Optional[str] = None
+                          ) -> Dict[str, Any]:
+        """整行/剩余量重选门店：未履约时原地改派，已有履约则拆子行。
+
+        同步联动 inventory_reservations：改量 sync、改地点/替代品 rebuild、
+        拆行时原子行减量 + 子行新建硬预留，避免履约数量与库存预占脱节。
+        """
         line_id = as_int(line.get('id'))
         location_id = as_int(chosen.get('location_id'))
         fulfilled = as_float(line.get('qty_fulfilled'))
         open_qty = self._open_qty(line)
+        target_item = as_int(item_id or line.get('item_id'))
+        pointer = decision_key or ('rule:0:v0:%s' % location_id)
         updates: Dict[str, Any] = {
             'location_id': location_id,
-            'decision_key': 'redispatch:%s:%s' % (location_id, moment[:19]),
+            'decision_key': pointer,
             'decided_at': moment,
             'promised_ship_date': chosen.get('promised_ship_date'),
             'promised_delivery_date': chosen.get('promised_delivery_date'),
@@ -379,21 +542,44 @@ class OmniPromiseService:
             updates['short_reason'] = short_reason
         if fulfilled <= 0 and abs(qty - open_qty) < 1e-9:
             self._update_line(line_id, updates)
+            merged = dict(line, **updates)
+            sync = self._sync_line_reservation(
+                line_id, merged, self._reserved_target(merged),
+                location_id, target_item, moment,
+                reason=short_reason or '原地改派', create_if_missing=True)
             return {'mode': mode_hint, 'location_id': location_id,
                     'new_line_id': None,
+                    'decision_key': pointer,
                     'promised_ship_date': chosen.get('promised_ship_date'),
-                    'promised_delivery_date': chosen.get('promised_delivery_date')}
+                    'promised_delivery_date': chosen.get('promised_delivery_date'),
+                    'reservation_sync': sync}
         new_line_id = self._create_split_line(
-            line, qty, chosen, split_reason, moment, item_id=item_id)
-        updates['qty_requested'] = max(
+            line, qty, chosen, split_reason, moment, item_id=item_id,
+            decision_key=pointer)
+        new_requested = max(
             0.0, as_float(line.get('qty_requested')) - as_float(qty))
+        updates['qty_requested'] = new_requested
         if short_reason:
             updates['short_reason'] = short_reason
         self._update_line(line_id, updates)
+        merged = dict(line, **updates)
+        original_sync = self._sync_line_reservation(
+            line_id, merged, self._reserved_target(merged),
+            line.get('location_id'), line.get('item_id'), moment,
+            reason=short_reason or '拆行减量', create_if_missing=False)
+        child_line = dict(merged, id=new_line_id, location_id=location_id,
+                          item_id=target_item, qty_requested=as_float(qty))
+        child_sync = self._sync_line_reservation(
+            new_line_id, child_line, as_float(qty), location_id, target_item,
+            moment, reason=short_reason or '拆行子行新建预留',
+            create_if_missing=True)
         return {'mode': 'split', 'location_id': location_id,
                 'new_line_id': new_line_id,
+                'decision_key': pointer,
                 'promised_ship_date': chosen.get('promised_ship_date'),
-                'promised_delivery_date': chosen.get('promised_delivery_date')}
+                'promised_delivery_date': chosen.get('promised_delivery_date'),
+                'reservation_sync': {
+                    'original': original_sync, 'child': child_sync}}
 
     # ------------------------------------------------------------------
     # §4.10.2 门店短拣/缺货上报与 redispatch 动作
@@ -531,7 +717,8 @@ class OmniPromiseService:
                     'candidates': self._compact_candidates(result)}
         detail = self._reroute_or_split(
             line, qty, chosen, moment, short_reason=short_reason,
-            split_reason='insufficient_inventory', mode_hint='reroute')
+            split_reason='insufficient_inventory', mode_hint='reroute',
+            decision_key=result.get('decision_key'))
         return dict(detail, status='applied',
                     candidates=self._compact_candidates(result))
 
@@ -550,20 +737,23 @@ class OmniPromiseService:
         if not sub_id:
             return {'status': 'blocked', 'reason': 'SUBSTITUTE_ITEM_REQUIRED'}
         current_location = as_int(line.get('location_id'))
-        channel = (order or {}).get('channel') or line.get('channel') or 'all'
         scope = 'same_store'
         location_id = current_location
         chosen: Dict[str, Any] = {}
-        try:
-            atp = self.atp.compute_atp(
-                current_location, sub_id, channel=channel, moment=moment)
-            same_ok = as_float(atp.get('atp_base')) + 1e-9 >= qty
-        except OmniError:
-            same_ok = False
+        decision_key: Optional[str] = None
+        line_spec = {'fulfillment_line_id': line_id, 'item_id': sub_id,
+                     'qty': qty, 'uom_id': line.get('uom_id')}
+        same_ctx = self._routing_order(
+            order, moment, [{'location_id': current_location}])
+        same_result = self.routing.preview(same_ctx, [line_spec])
+        same_selected = same_result.get('selected') or {}
+        same_ok = (
+            same_result.get('status') == 'selected' and
+            as_int(same_result.get('selected_location_id')) ==
+            current_location and bool(same_selected.get('feasible')))
         if same_ok:
-            chosen = {'location_id': current_location,
-                      'promised_ship_date': line.get('promised_ship_date'),
-                      'promised_delivery_date': line.get('promised_delivery_date')}
+            chosen = same_selected
+            decision_key = same_result.get('decision_key')
         else:
             candidates = self._candidate_profiles()
             if not candidates:
@@ -572,8 +762,6 @@ class OmniPromiseService:
                 order, moment,
                 [{'location_id': as_int(row.get('location_id'))}
                  for row in candidates])
-            line_spec = {'fulfillment_line_id': line_id, 'item_id': sub_id,
-                         'qty': qty, 'uom_id': line.get('uom_id')}
             result = self.routing.preview(ctx, [line_spec])
             selected = result.get('selected') or {}
             if result.get('status') != 'selected' or not selected.get('feasible'):
@@ -595,6 +783,7 @@ class OmniPromiseService:
             scope = 'cross_store'
             location_id = as_int(selected.get('location_id'))
             chosen = selected
+            decision_key = result.get('decision_key')
         proposal = {
             'item_id': sub_id,
             'location_id': location_id,
@@ -628,7 +817,7 @@ class OmniPromiseService:
             line, qty, chosen, moment,
             short_reason=str(line.get('short_reason') or 'short_pick'),
             split_reason='customer_request', item_id=sub_id,
-            mode_hint='substitute')
+            mode_hint='substitute', decision_key=decision_key)
         # 子行已按替代品创建；整行改派场景需把原行商品替换为替代品
         if detail.get('mode') == 'substitute' and not detail.get('new_line_id'):
             self._update_line(line_id, {'item_id': sub_id})
@@ -650,6 +839,7 @@ class OmniPromiseService:
             return {'status': 'applied', 'idempotent': True,
                     'refund_request': loads_json(
                         existing[0].get('action_result'), {}) or {},
+                    'reservation_sync': {'action': 'idempotent_skip'},
                     'task_id': None}
         cancelled = as_float(line.get('qty_cancelled')) + qty
         requested = as_float(line.get('qty_requested'))
@@ -663,6 +853,11 @@ class OmniPromiseService:
             updates['cancelled_at'] = moment
             updates['status_reason'] = 'short_pick_cancel_and_refund'
         self._update_line(line_id, updates)
+        merged = dict(line, **updates)
+        reservation_sync = self._sync_line_reservation(
+            line_id, merged, self._reserved_target(merged),
+            line.get('location_id'), line.get('item_id'), moment,
+            reason='short_pick_cancel_and_refund', create_if_missing=False)
         refund_request = {
             'idempotency_key': idem_key,
             'order_id': order_id,
@@ -681,6 +876,7 @@ class OmniPromiseService:
         return {'status': 'applied', 'idempotent': False,
                 'refund_request': refund_request,
                 'qty_cancelled': cancelled,
+                'reservation_sync': reservation_sync,
                 'line_status': 'cancelled' if fully_cancelled
                 else str(line.get('status') or 'pending')}
 
@@ -690,6 +886,65 @@ class OmniPromiseService:
                  'feasible': entry.get('feasible'),
                  'reasons': entry.get('infeasible_reasons')}
                 for entry in result.get('candidates') or []]
+
+    def _ensure_redispatch_request(self, line: Dict[str, Any],
+                                   action_type: str,
+                                   detail: Dict[str, Any], moment: str,
+                                   actor: Any = None) -> Optional[int]:
+        """超时重派落 OMS change_requests（复用既有改派申请事实）。"""
+        if not table_has_column(self.ds, 'change_requests', 'id'):
+            return None
+        line_id = str(as_int(line.get('id')))
+        existing = rows(
+            self.ds,
+            "SELECT id FROM change_requests WHERE target_object_type = "
+            "'fulfillment_order_line' AND target_object_id = ? AND "
+            "reason_code = 'REDISPATCH_TIMEOUT' AND status IN "
+            "('draft', 'submitted') ORDER BY id DESC LIMIT 1", [line_id])
+        if existing:
+            return as_int(existing[0].get('id')) or None
+        applied = detail.get('status') == 'applied'
+        new_location = detail.get('location_id')
+        summary = '超时重派 %s：门店 %s → %s' % (
+            action_type, line.get('location_id'), new_location or '待人工')
+        cols = self._columns('change_requests')
+        row = {
+            'target_object_type': 'fulfillment_order_line',
+            'target_object_id': line_id,
+            'target_revision_no': as_int(line.get('change_version'), 1) or 1,
+            'status': 'submitted' if applied else 'draft',
+            'reason_code': 'REDISPATCH_TIMEOUT',
+            'summary': summary[:500],
+            'submitted_by': str(actor or 'system:omni') if applied else None,
+            'submitted_at': moment if applied else None,
+            'created_by': str(actor or 'system:omni'),
+            'updated_by': str(actor or 'system:omni'),
+            'created_at': moment, 'updated_at': moment,
+            'tenant_id': tenant_id(),
+        }
+        keys = [key for key in row if key in cols]
+        cursor = self.ds.execute(
+            'INSERT INTO change_requests (%s) VALUES (%s)'
+            % (', '.join(keys), ', '.join('?' for _ in keys)),
+            [row[key] for key in keys])
+        request_id = as_int(getattr(cursor, 'lastrowid', 0))
+        if request_id and table_has_column(
+                self.ds, 'change_request_lines', 'id'):
+            line_cols = self._columns('change_request_lines')
+            line_row = {
+                'change_request_id': request_id,
+                'line_key': 'location',
+                'field_name': 'location_id',
+                'old_value': str(line.get('location_id') or ''),
+                'new_value': str(new_location or ''),
+                'tenant_id': tenant_id(),
+            }
+            lkeys = [key for key in line_row if key in line_cols]
+            self.ds.execute(
+                'INSERT INTO change_request_lines (%s) VALUES (%s)'
+                % (', '.join(lkeys), ', '.join('?' for _ in lkeys)),
+                [line_row[key] for key in lkeys])
+        return request_id or None
 
     # ------------------------------------------------------------------
     # §4.10 / A9 超时重派
@@ -766,6 +1021,10 @@ class OmniPromiseService:
                 detail = {'status': 'manual',
                           'reason': 'ACTION_REQUIRES_MANUAL',
                           'action': action_type}
+            if action_type in ('reroute_order', 're_allocate'):
+                detail['change_request_id'] = \
+                    self._ensure_redispatch_request(
+                        line, action_type, detail, moment, actor)
             outcome = 'applied' if detail.get('status') == 'applied' \
                 else 'blocked'
             if outcome != 'applied':

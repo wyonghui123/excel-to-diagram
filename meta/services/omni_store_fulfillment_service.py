@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from meta.services.omni_common import as_int, dumps_json, now, rows, \
-    scoped_rows, table_has_column
+from meta.services.omni_common import as_int, dumps_json, loads_json, now, \
+    rows, scoped_rows, table_has_column
 from meta.services.omni_pickup_service import mask_name, mask_phone
+
+STORE_TASK_KINDS = (
+    'store_pick', 'store_pack', 'store_handover', 'pickup_verify',
+    'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate',
+    'offline_conflict', 'channel_off_shelf', 'store_short_pick',
+    'promise_recalc', 'pickup_slot_release',
+)
 
 
 class OmniStoreFulfillmentService:
@@ -58,11 +65,28 @@ class OmniStoreFulfillmentService:
                 pickups.append(item)
         task_count = 0
         if table_has_column(self.ds, 'tasks', 'id'):
+            local_line_ids = {as_int(row.get('id')) for row in lines}
+            task_cols = [
+                col for col in ('id', 'inputs', 'doc_ref_type', 'doc_ref_id')
+                if table_has_column(self.ds, 'tasks', col)]
             found = rows(
                 self.ds,
-                "SELECT COUNT(*) AS c FROM tasks WHERE status IN "
-                "('pending', 'in_progress')")
-            task_count = as_int(found[0].get('c')) if found else 0
+                "SELECT %s FROM tasks WHERE status IN "
+                "('pending', 'in_progress')" % ', '.join(task_cols or ['id']))
+            for task in found:
+                payload = loads_json(task.get('inputs'), {}) or {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                if as_int(payload.get('location_id')) == location_id:
+                    task_count += 1
+                    continue
+                if as_int(payload.get('fulfillment_line_id')) in local_line_ids:
+                    task_count += 1
+                    continue
+                if str(task.get('doc_ref_type') or '') == \
+                        'fulfillment_order_line' and \
+                        as_int(task.get('doc_ref_id')) in local_line_ids:
+                    task_count += 1
         return {
             'location_id': location_id,
             'generated_at': now(),
@@ -77,9 +101,7 @@ class OmniStoreFulfillmentService:
             },
             'fulfillment_lines': lines,
             'pickups': pickups,
-            'task_kinds': ['store_pick', 'store_pack', 'store_handover',
-                           'pickup_verify', 'curbside_checkin',
-                           'return_inspect', 'replenish'],
+            'task_kinds': list(STORE_TASK_KINDS),
         }
 
     @staticmethod
@@ -117,12 +139,9 @@ class OmniStoreFulfillmentService:
             }
             cols = [key for key in row
                     if table_has_column(self.ds, 'tasks', key)]
-            try:
-                self.ds.execute(
-                    'INSERT INTO tasks (%s) VALUES (%s)'
-                    % (', '.join(cols), ', '.join('?' for _ in cols)),
-                    [row[key] for key in cols])
-                created.append(code)
-            except Exception:  # noqa: BLE001
-                continue
+            self.ds.execute(
+                'INSERT INTO tasks (%s) VALUES (%s)'
+                % (', '.join(cols), ', '.join('?' for _ in cols)),
+                [row[key] for key in cols])
+            created.append(code)
         return created

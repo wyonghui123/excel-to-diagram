@@ -297,7 +297,8 @@ def test_merge_and_combine_only_plan_tasks_without_new_orders():
     assert merge['status'] == 'merge_planned'
     assert merge['task_id']
     task = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_merge_candidate'")[0]
+        "SELECT * FROM tasks WHERE code = 'channel_merge_candidate:105'")[0]
+    assert task['task_kind'] == 'channel_order_exception'
     assert task['status'] == 'pending'
     combine = service.plan_fulfillment(
         105, context={'seller_flag': 'combine', 'buyer_id_hash': 'buyer-1'},

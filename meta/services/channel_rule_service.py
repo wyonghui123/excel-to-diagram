@@ -90,13 +90,10 @@ class ChannelRuleService:
             'inputs': dumps_json(inputs or {}), 'created_at': now(),
         }
         cols = [key for key in row if table_has_column(self.ds, 'tasks', key)]
-        try:
-            self.ds.execute(
-                'INSERT INTO tasks (%s) VALUES (%s)'
-                % (', '.join(cols), ', '.join('?' for _ in cols)),
-                [row[key] for key in cols])
-        except Exception:  # noqa: BLE001 - tasks CHECK 未含新 kind 时不阻断
-            return None
+        self.ds.execute(
+            'INSERT INTO tasks (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [row[key] for key in cols])
         return code
 
     @staticmethod
@@ -284,7 +281,7 @@ class ChannelRuleService:
                     moment: str = None) -> Dict[str, Any]:
         order_id = as_int(order.get('id'))
         reason_code = str(params.get('reason_code') or 'REVIEW_HOLD')
-        task_kind = str(params.get('task_kind') or 'channel_order_review')
+        task_kind = str(params.get('task_kind') or 'channel_order_exception')
         hold_id = None
         if table_has_column(self.ds, 'holds', 'id'):
             row = {
@@ -318,7 +315,8 @@ class ChannelRuleService:
         order_id = as_int(order.get('id'))
         level = as_int(params.get('level'), 1) or 1
         task_id = self._task(
-            'channel_risk_review', 'channel_risk:%s:%s' % (order_id, level),
+            'channel_order_exception',
+            'channel_risk:%s:%s' % (order_id, level),
             '订单风控标记 sales_order=%s level=%s' % (order_id, level),
             {'biz_type': 'sales_order', 'biz_id': order_id,
              'sales_order_id': order_id, 'risk_level': level,
@@ -582,7 +580,7 @@ class ChannelRuleService:
         }
         if action_type == 'hold_for_combine':
             task_id = self._task(
-                'channel_hold_combine',
+                'channel_order_exception',
                 'channel_hold_combine:%s' % as_int(sales_order_id),
                 '审单等待合单 sales_order=%s' % sales_order_id,
                 {'biz_type': 'sales_order',
@@ -593,7 +591,7 @@ class ChannelRuleService:
             return result
         if action_type == 'merge_orders':
             task_id = self._task(
-                'channel_merge_candidate',
+                'channel_order_exception',
                 'channel_merge_candidate:%s' % as_int(sales_order_id),
                 '审单候选合单 sales_order=%s' % sales_order_id,
                 {'biz_type': 'sales_order',
@@ -642,7 +640,7 @@ class ChannelRuleService:
         result['lines'] = created_lines
         if result['exceptions']:
             result['exception_task_id'] = self._task(
-                'channel_fulfillment_exception',
+                'channel_order_exception',
                 'channel_fulfillment_exception:%s' % as_int(sales_order_id),
                 '拆仓缺货异常 sales_order=%s' % sales_order_id,
                 {'biz_type': 'sales_order',

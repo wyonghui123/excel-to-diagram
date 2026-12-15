@@ -210,7 +210,7 @@ def test_debounce_merges_within_window_and_event_fanout():
     assert third['merged'] is False
     assert third['code'] != first['code']
     bucket_tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_stock_sync'")
+        "SELECT * FROM tasks WHERE code LIKE 'channel_stock_sync:%'")
     assert len(bucket_tasks) == 2
     events = service.on_stock_event(
         ITEM_ID, moment='2026-12-15 10:02:00')
@@ -239,7 +239,8 @@ def test_failed_push_retry_then_dead_letter_task():
     assert third['retryable'] is False
     assert third['dead_letter_task_id']
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_sync_dead_letter'")
+        "SELECT * FROM tasks WHERE code LIKE 'channel_sync_dead_letter:%'")
+    assert tasks and tasks[0]['task_kind'] == 'channel_stock_sync_failed'
     assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
     listing = ds.query(
         'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]
@@ -269,7 +270,8 @@ def test_readback_mismatch_creates_conflict_task_without_overwrite():
     assert conflict['readback_qty'] == 7
     assert conflict['task_id']
     tasks = ds.query(
-        "SELECT * FROM tasks WHERE task_kind = 'channel_sync_conflict'")
+        "SELECT * FROM tasks WHERE code LIKE 'channel_sync_conflict:%'")
+    assert tasks and tasks[0]['task_kind'] == 'channel_stock_sync_failed'
     assert len(tasks) == 1 and tasks[0]['status'] == 'pending'
     listing = ds.query(
         'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]

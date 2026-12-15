@@ -2,12 +2,14 @@
 """v582 — 全渠道 O2 履约种子（无新表）。
 
 内容（幂等，按唯一键判重）:
-  · task_kind_profiles: store_pick / store_pack / store_handover / pickup_verify /
-    return_inspect / replenish / curbside_checkin（task_kind 作业画像）
+  · task_kind_profiles: 13 个全渠道作业画像（store_pick / store_pack /
+    store_handover / pickup_verify / return_inspect / replenish /
+    curbside_checkin / atp_calibrate / offline_conflict / channel_off_shelf /
+    store_short_pick / promise_recalc / pickup_slot_release）
   · order_processing_rules 默认种子: ROUTE_DEFAULT / REDISPATCH_DEFAULT / REVIEW_FALLBACK
   · menus 显式入口: 门店履约工作台（omni_store_workbench）
 
-不修改 tasks.task_kind CHECK（既有生产表受锁）；作业类型画像先以 task_kind_profiles 为真源。
+task_kind CHECK 的扩展由后续 v584 迁移统一重建 tasks 表完成（本迁移只负责画像种子）。
 """
 from __future__ import annotations
 
@@ -35,6 +37,18 @@ TASK_KIND_SEED = (
      'transfer_order,fulfillment_order_line', 'none', 'P2'),
     ('curbside_checkin', '路边自提签到', 'process', 'none',
      'fulfillment_pickup', 'none', 'P2'),
+    ('atp_calibrate', 'ATP 校准', 'process', 'none',
+     'location_fulfillment_profile,inventory_policy', 'none', 'P2'),
+    ('offline_conflict', '离线冲突处理', 'exception', 'none',
+     'retail_transaction', 'none', 'P2'),
+    ('channel_off_shelf', '渠道下架', 'process', 'none',
+     'channel_listing', 'none', 'P2'),
+    ('store_short_pick', '门店短拣', 'exception', 'none',
+     'fulfillment_order_line', 'none', 'P2'),
+    ('promise_recalc', '承诺重算', 'process', 'none',
+     'fulfillment_order_line', 'none', 'P2'),
+    ('pickup_slot_release', '自提时段释放', 'process', 'none',
+     'fulfillment_pickup,delivery_slot', 'none', 'P2'),
 )
 
 DEFAULT_RULES = (
@@ -229,7 +243,7 @@ def verify_conn(conn):
     if problems:
         print('[v582 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v582 verify] OK: 7 task_kind_profiles / 3 默认规则 / 1 工作台菜单')
+    print('[v582 verify] OK: 13 task_kind_profiles / 3 默认规则 / 1 工作台菜单')
     return True
 
 
