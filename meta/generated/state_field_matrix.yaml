@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 87695fd5566d
+version: 66b8e7ad0fdb
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 73
-  covered: 73
+  total: 74
+  covered: 74
   uncovered: []
 objects:
   absence_request:
@@ -576,6 +576,36 @@ objects:
         - target_object_id
         - target_object_type
         - target_revision_no
+        hidden: []
+        required: []
+        writable_fields: []
+  configuration:
+    schema: configuration.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      frozen:
+        readonly:
+        - config_hash
+        - model_item_id
+        - structure_id
+        hidden: []
+        required: []
+        writable_fields: []
+      solved:
+        readonly:
+        - config_hash
+        - model_item_id
+        - structure_id
+        hidden: []
+        required: []
+        writable_fields: []
+      superseded:
+        readonly:
+        - config_hash
+        - model_item_id
+        - structure_id
         hidden: []
         required: []
         writable_fields: []

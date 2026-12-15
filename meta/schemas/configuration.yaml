@@ -46,7 +46,9 @@ audit:
     enabled: true
 
 semantics:
-  category: business_config
+  # [B9 2026-12-16] 配置实例结果层（solved/frozen/superseded 求解状态机），
+  # 非发布型配置（draft→published→archived），归入业务对象由单据画像与迁移约束承载。
+  category: business_object
 
 fields:
   - id: id
@@ -564,3 +566,23 @@ rules:
     to_state: superseded
     action_ref: configuration:supersede
     triggers: [before_update]
+
+# [B9 2026-12-16] 单据画像 + 状态目录 + 状态字段策略
+document:
+  business_date_field: solved_at
+  state_field: status
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: invalid, label: "不可配置", category: normal, seq: 2}
+  - {code: solved, label: "已求解", category: normal, seq: 3}
+  - {code: frozen, label: "已冻结", category: normal, seq: 4}
+  - {code: superseded, label: "已替代", category: terminal, seq: 5}
+
+state_field_policies:
+  solved:
+    readonly: [model_item_id, structure_id, config_hash]
+  frozen:
+    readonly: [model_item_id, structure_id, config_hash]
+  superseded:
+    readonly: [model_item_id, structure_id, config_hash]
