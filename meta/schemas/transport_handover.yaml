@@ -7,6 +7,11 @@
 #   - discrepancy_code 只做现场记录；需要调账走收货/发货差异单或 case_action
 #   - 无预约到场允许（appointment_id 为空），是否强制由仓参数控制
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: transport_handover
 name: 月台交接
 table_name: transport_handovers

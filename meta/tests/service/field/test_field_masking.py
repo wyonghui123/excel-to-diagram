@@ -338,3 +338,40 @@ class TestReadApiMasking:
         _assert_no_plain_hash(row)
         assert row.get('password_hash', REDACTED) == REDACTED
         assert row.get('password_history', REDACTED) == REDACTED
+
+
+# ────────────────────────────────────────
+# B6：新增 PII 声明的 mask_record 行为
+# ────────────────────────────────────────
+class TestB6PiiMasking:
+    @pytest.mark.unit
+    def test_attendance_punch_device_fields_redacted(self):
+        masked = mask_record('attendance_punch_record', {
+            'id': 1,
+            'location_lat': 31.2,
+            'location_lng': 121.4,
+            'wifi_bssid': 'AA:BB',
+            'device_fingerprint': 'fp',
+            'ip_address': '10.0.0.1',
+        })
+        for key in ('location_lat', 'location_lng', 'wifi_bssid',
+                    'device_fingerprint', 'ip_address'):
+            assert masked[key] == REDACTED
+
+    @pytest.mark.unit
+    def test_change_line_new_value_auto_masks_by_shape(self):
+        phone = mask_record('person_change_request_line', {
+            'id': 1, 'new_value': '13800138000'})
+        assert phone['new_value'] == '138****8000'
+        text = mask_record('person_change_request_line', {
+            'id': 1, 'new_value': '上海市浦东新区 1 号'})
+        assert text['new_value'] == REDACTED
+
+    @pytest.mark.unit
+    def test_candidate_offer_and_payload_redacted(self):
+        assert mask_record('candidate', {
+            'id': 1, 'birth_date': '1990-01-01'})['birth_date'] == REDACTED
+        assert mask_record('offer', {
+            'id': 1, 'base_salary': 30000})['base_salary'] == REDACTED
+        assert mask_record('self_service_request_payload', {
+            'id': 1, 'payload_json': '{"mobile":"13800138000"}'})['payload_json'] == REDACTED

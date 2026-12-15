@@ -7,6 +7,11 @@
 #   - 无预约到场允许（handover.appointment_id 为空 + note），不强制本表先存在
 #   - 改窗/改门留痕由 audit_aspect 记录，不另建事件表
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: transport_appointment
 name: 月台预约
 document:

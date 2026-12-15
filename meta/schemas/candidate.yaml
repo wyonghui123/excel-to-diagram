@@ -139,6 +139,7 @@ fields:
     description: 出生日期（PII）
     semantics:
       meaning: 出生日期
+      pii: {level: L3, mask: redacted, reveal_permission: candidate:sensitive_read}
     ui:
       widget: date
       fieldGroup: 基本信息

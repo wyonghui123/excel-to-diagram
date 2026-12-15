@@ -6,6 +6,11 @@
 #   - 三量存聚合值，事实源是 production_task_outputs；recompute 必须零漂移（SOT-E9）
 #   - batch_policy 创建时从 work_definition 快照，后续定义变更不回写
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: production_task
 name: 生产任务事实
 table_name: production_tasks

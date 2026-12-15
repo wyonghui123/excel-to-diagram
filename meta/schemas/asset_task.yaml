@@ -6,6 +6,11 @@
 #   - 资产移动只更新 equipment.location_id（位置投影）；0 inventory_transaction、0 warehouse_task
 #   - 保管人用字符串快照（from/to），不建人员关联表
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: asset_task
 name: 资产作业任务
 table_name: asset_tasks

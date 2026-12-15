@@ -163,6 +163,7 @@ fields:
     semantics:
       meaning: 变更后的目标值（PII 载体）
       sensitivity: restricted
+      pii: {level: L3, mask: auto, revealable: false}
     ui:
       widget: textarea
 

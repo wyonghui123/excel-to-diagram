@@ -6,6 +6,11 @@
 #   ② 多次部分提货由 fulfillment_pickup_lines 承载（头状态由服务层派生）。
 #   ③ confirm_pickup / expire 为状态迁移；到期回收顺序由服务层执行。
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: fulfillment_pickup
 name: 提货单
 table_name: fulfillment_pickups

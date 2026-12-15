@@ -74,6 +74,7 @@ fields:
       meaning: 申请意图（表单值）的唯一真源
       sensitivity: restricted
       hint: 列表/详情默认不整段回显，只回显白名单字段
+      pii: {level: L3, mask: redacted, revealable: false}
     ui:
       widget: textarea
       visible: false

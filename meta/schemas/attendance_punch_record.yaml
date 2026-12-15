@@ -270,7 +270,7 @@ fields:
     semantics:
       meaning: 打卡纬度
       data_category: number
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: attendance_punch_record:sensitive_read}
     ui:
       widget: number
       fieldGroup: 定位与环境
@@ -287,7 +287,7 @@ fields:
     semantics:
       meaning: 打卡经度
       data_category: number
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: attendance_punch_record:sensitive_read}
     ui:
       widget: number
       fieldGroup: 定位与环境
@@ -303,7 +303,7 @@ fields:
     semantics:
       meaning: WIFI BSSID
       data_category: code
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: attendance_punch_record:sensitive_read}
     ui:
       widget: input
       fieldGroup: 定位与环境
@@ -334,7 +334,7 @@ fields:
     semantics:
       meaning: 设备指纹
       data_category: code
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: attendance_punch_record:sensitive_read}
     ui:
       widget: input
       fieldGroup: 定位与环境
@@ -350,7 +350,7 @@ fields:
     semantics:
       meaning: 来源 IP 地址
       data_category: code
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: attendance_punch_record:sensitive_read}
     ui:
       widget: input
       fieldGroup: 定位与环境

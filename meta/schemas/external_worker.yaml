@@ -226,6 +226,7 @@ fields:
     description: 出生日期（person_profile 未承载，故置于本表）
     semantics:
       meaning: 出生日期
+      pii: {level: L3, mask: redacted, reveal_permission: external_worker:sensitive_read}
     ui:
       widget: date
 

@@ -6,6 +6,11 @@
 #   ② provider_id 在 submit 时固化，后续配置变更不追溯。
 #   ③ 同一文档不允许两个未终结请求（服务层 + 查询约束）。
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: signature_request
 name: 签署请求
 table_name: signature_requests

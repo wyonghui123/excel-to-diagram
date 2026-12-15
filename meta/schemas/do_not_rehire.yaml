@@ -214,7 +214,7 @@ fields:
     semantics:
       meaning: 不再录用原因说明
       searchable: true
-      sensitive: true
+      pii: {level: L3, mask: redacted, reveal_permission: do_not_rehire:sensitive_read}
     ui:
       widget: textarea
 

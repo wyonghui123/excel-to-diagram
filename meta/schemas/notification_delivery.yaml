@@ -123,7 +123,9 @@ fields:
     db_column: target
     max_length: 500
     description: 实际投递地址（可能含带 token 的 URL，列表默认脱敏展示）
-    semantics: {sensitive: true, export_visible: false}
+    semantics:
+      export_visible: false
+      pii: {level: L3, mask: redacted, revealable: false}
     ui: {widget: text, title: 投递目标, width: 240}
   - id: target_type
     name: 目标类型

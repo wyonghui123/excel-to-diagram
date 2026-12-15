@@ -167,3 +167,105 @@ def test_person_profile_and_contact_mask_output_unchanged():
         'value': '上海市浦东新区 1 号',
     })
     assert address_contact['value'] == '[REDACTED]'
+
+
+_B6_PII_FIELDS = (
+    ('attendance_punch_record', 'location_lat',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'attendance_punch_record:sensitive_read'}),
+    ('attendance_punch_record', 'location_lng',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'attendance_punch_record:sensitive_read'}),
+    ('attendance_punch_record', 'wifi_bssid',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'attendance_punch_record:sensitive_read'}),
+    ('attendance_punch_record', 'device_fingerprint',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'attendance_punch_record:sensitive_read'}),
+    ('attendance_punch_record', 'ip_address',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'attendance_punch_record:sensitive_read'}),
+    ('do_not_rehire', 'reason_detail',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'do_not_rehire:sensitive_read'}),
+    ('notification_delivery', 'target',
+     {'level': 'L3', 'mask': 'redacted', 'revealable': False}),
+    ('person_change_request_line', 'new_value',
+     {'level': 'L3', 'mask': 'auto', 'revealable': False}),
+    ('self_service_request_payload', 'payload_json',
+     {'level': 'L3', 'mask': 'redacted', 'revealable': False}),
+    ('candidate', 'birth_date',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'candidate:sensitive_read'}),
+    ('external_worker', 'birth_date',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'external_worker:sensitive_read'}),
+    ('offer', 'base_salary',
+     {'level': 'L3', 'mask': 'redacted',
+      'reveal_permission': 'offer:sensitive_read'}),
+)
+
+
+@pytest.mark.parametrize('object_type,field_id,expected', _B6_PII_FIELDS)
+def test_b6_pii_fields_declared(object_type, field_id, expected):
+    _obj, field = _field(object_type, field_id)
+    pii = field.semantics.pii
+    assert isinstance(pii, dict), '%s.%s 缺 semantics.pii' % (object_type, field_id)
+    for key, value in expected.items():
+        assert pii.get(key) == value, '%s.%s.%s=%r' % (
+            object_type, field_id, key, pii.get(key))
+
+
+def test_b6_revealable_false_fields_have_no_target():
+    for object_type, field_id in (
+            ('notification_delivery', 'target'),
+            ('person_change_request_line', 'new_value'),
+            ('self_service_request_payload', 'payload_json')):
+        assert resolve_target(object_type, field_id) is None
+        assert ('%s:decrypt' % object_type) not in derive_object_permissions(
+            registry.get(object_type))
+
+
+def test_b6_reveal_permissions_derived_for_new_codes():
+    for object_type, expected_code in (
+            ('attendance_punch_record', 'attendance_punch_record:sensitive_read'),
+            ('do_not_rehire', 'do_not_rehire:sensitive_read'),
+            ('external_worker', 'external_worker:sensitive_read'),
+            ('offer', 'offer:sensitive_read')):
+        assert expected_code in derive_object_permissions(
+            registry.get(object_type))
+    target = resolve_target('external_worker', 'birth_date')
+    assert target is not None
+    assert target['permission'] == 'external_worker:sensitive_read'
+    assert target['level'] == 'L3'
+
+
+def test_b6_mask_strategies_for_new_pii_fields():
+    masked = mask_record('attendance_punch_record', {
+        'id': 1,
+        'location_lat': 31.23,
+        'location_lng': 121.47,
+        'wifi_bssid': 'AA:BB:CC:DD:EE:FF',
+        'device_fingerprint': 'fp-001',
+        'ip_address': '10.0.0.8',
+    })
+    assert masked['location_lat'] == '[REDACTED]'
+    assert masked['wifi_bssid'] == '[REDACTED]'
+    assert masked['ip_address'] == '[REDACTED]'
+
+    assert mask_record('do_not_rehire', {
+        'id': 1, 'reason_detail': '严重违纪'})['reason_detail'] == '[REDACTED]'
+    assert mask_record('notification_delivery', {
+        'id': 1, 'target': 'alice@example.com'})['target'] == '[REDACTED]'
+    assert mask_record('person_change_request_line', {
+        'id': 1, 'new_value': '13800138000'})['new_value'] == '138****8000'
+    assert mask_record('person_change_request_line', {
+        'id': 1, 'new_value': '上海市浦东新区 1 号'})['new_value'] == '[REDACTED]'
+    assert mask_record('self_service_request_payload', {
+        'id': 1, 'payload_json': '{"mobile":"13800138000"}'})['payload_json'] == '[REDACTED]'
+    assert mask_record('candidate', {
+        'id': 1, 'birth_date': '1990-01-01'})['birth_date'] == '[REDACTED]'
+    assert mask_record('external_worker', {
+        'id': 1, 'birth_date': '1990-01-01'})['birth_date'] == '[REDACTED]'
+    assert mask_record('offer', {
+        'id': 1, 'base_salary': 30000})['base_salary'] == '[REDACTED]'

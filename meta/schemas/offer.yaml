@@ -336,6 +336,7 @@ fields:
     description: 月薪（本期单币种）
     semantics:
       meaning: 月薪
+      pii: {level: L3, mask: redacted, reveal_permission: offer:sensitive_read}
     ui:
       widget: number
       fieldGroup: 录用条件

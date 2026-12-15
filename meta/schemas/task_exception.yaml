@@ -7,6 +7,11 @@
 #   - 只有命中升级条件才建 case；现场可闭环不建案
 #   - 处置矩阵（exception_type × resolution）在服务层校验（P0-T5），非法组合 422
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: task_exception
 name: 作业异常
 document:

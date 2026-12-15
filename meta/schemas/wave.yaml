@@ -5,6 +5,11 @@
 #   - 不存模板字段（A6：零残留）
 #   - qty_requested 是拆分决策，发布后只读
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: wave
 name: 波次
 document:

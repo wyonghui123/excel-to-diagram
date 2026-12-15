@@ -7,6 +7,11 @@
 #   - 快照字段 qty / batch_id / stock_status 创建后不可改，不一致时任务失败、不回写快照
 #   - 移动类 task_kind 必须存在本行；非移动类必须不存在（创建时校验）
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: warehouse_task
 name: 仓储任务物理事实
 table_name: warehouse_tasks

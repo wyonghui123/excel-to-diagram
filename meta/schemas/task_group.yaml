@@ -9,6 +9,11 @@
 #   - 执行人继承：组上的 executor_* 是默认值，任务上的执行人是覆盖值，创建时不复制（R4）
 #   - work_area_id 只做派工队列，不复制到任务（SOT-E17）
 
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
 id: task_group
 name: 派工包
 document:
