@@ -2,6 +2,7 @@
 
 > 日期：2026-12-15｜性质：**只读评估**（本清单不含代码/角色/迁移改动）
 > 关联：`spec-bo-generalization-p8-2026-12-12.md` §18（D14-11）、`spec-hcm-pii-encryption-access-audit-2026-12-07.md`、`spec-pii-metadata-driven-targets-2026-12-08.md`
+> **已采纳并实施（2026-12-15）**：决策与落地方案见 `spec-pii-permission-adaptation-2026-12-15.md`（批 1–4）。四项拍板结论：① 演示用 `admin`/手工权限集，暂不建角色模板；② 履约提货人永久脱敏不建码、销售/采购联系人共享 `order_contact:sensitive_read`、电子签参与者 `esign_contact:sensitive_read`；③ HCM 遗留 `restricted` 统一补齐 `semantics.pii`（短期保留 `restricted` 兼容，永久脱敏不可揭示）；④ 既有 5 码不改名，新码统一 `:sensitive_read` 并由架构守卫约束。
 
 ## 0. 结论摘要
 

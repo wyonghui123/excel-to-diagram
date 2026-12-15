@@ -192,6 +192,57 @@ def test_derived_permissions_are_seeded(tmp_path):
     assert not dropped, '存量权限码被删除: %s' % dropped
 
 
+def test_pii_reveal_permissions_not_auto_granted_to_editor_viewer(tmp_path):
+    """默认角色矩阵守卫：揭示码只建码不授权，editor/viewer 不得自动拿到。"""
+    db_path = str(tmp_path / 'pii_role_binding.db')
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(
+            'CREATE TABLE permissions ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
+            'name TEXT, resource_type TEXT, action TEXT)')
+        conn.execute(
+            'CREATE TABLE permission_sets ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
+        conn.execute(
+            'CREATE TABLE permission_set_permissions ('
+            'permission_set_id INTEGER, permission_id INTEGER, '
+            'UNIQUE(permission_set_id, permission_id))')
+        conn.executemany(
+            'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
+            [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
+        conn.commit()
+    finally:
+        conn.close()
+
+    ds = get_data_source('sqlite', database=db_path)
+    try:
+        PermissionSyncService(ds).sync_all()
+    finally:
+        ds.disconnect()
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        seed_role_permissions(conn)
+        granted = {
+            row['code']
+            for row in conn.execute(
+                'SELECT p.code FROM permission_set_permissions psp '
+                'JOIN permissions p ON p.id = psp.permission_id '
+                'JOIN permission_sets ps ON ps.id = psp.permission_set_id '
+                "WHERE ps.code IN ('editor', 'viewer')")
+        }
+    finally:
+        conn.close()
+
+    for code in ('candidate:sensitive_read',
+                 'order_contact:sensitive_read',
+                 'esign_contact:sensitive_read'):
+        assert code not in granted, '揭示码不得自动授予 editor/viewer: %s' % code
+
+
 def test_new_pii_field_is_auto_seeded_without_migration(tmp_path):
     """[P2-③] 验收：临时 PII 字段声明 → 同步后出现 ``probe:decrypt``，且不自动授权。"""
     db_path = str(tmp_path / 'probe.db')

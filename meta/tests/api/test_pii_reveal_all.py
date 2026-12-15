@@ -134,6 +134,14 @@ DOCUMENT_DDL = (
     'document_no TEXT,'
     'is_sensitive INTEGER NOT NULL DEFAULT 0)'
 )
+CANDIDATE_DDL = (
+    'CREATE TABLE IF NOT EXISTS candidates ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'tenant_id INTEGER NOT NULL DEFAULT 1,'
+    'name TEXT,'
+    'phone TEXT,'
+    'email TEXT)'
+)
 # [P2-①] 审批策略唯一真源的最小结构：策略 / 条件 / 步骤（空表 = 无策略回退）
 POLICY_DDL = (
     'CREATE TABLE IF NOT EXISTS approval_policies ('
@@ -217,6 +225,7 @@ def _db_template(tmp_path_factory):
     register_table_name('person_identifications')
     register_table_name('tasks')
     register_table_name('person_documents')
+    register_table_name('candidates')
     register_table_name('approval_policies')
     register_table_name('approval_policy_conditions')
     register_table_name('approval_policy_steps')
@@ -228,6 +237,7 @@ def _db_template(tmp_path_factory):
         conn.execute(PERM_DDL)
         conn.execute(TASKS_DDL)
         conn.execute(DOCUMENT_DDL)
+        conn.execute(CANDIDATE_DDL)
         conn.execute(POLICY_DDL)
         conn.execute(POLICY_CONDITION_DDL)
         conn.execute(POLICY_STEP_DDL)
@@ -861,3 +871,72 @@ def test_same_record_different_fields_create_separate_tasks(client, ds):
                          headers=AUTH).get_json()['data']
     assert first['task_id'] != second['task_id']
     assert len(ds.query('SELECT id FROM tasks')) == 2
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [PII 2026-12-15] candidate 揭示主链（spec-pii-permission-adaptation B4）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _insert_candidate(ds, phone='13800001234', email='li@example.com'):
+    return ds.insert('candidates', {
+        'tenant_id': 1,
+        'name': '李四',
+        'phone': phone,
+        'email': email,
+    })
+
+
+def _candidate_body(record_id, field):
+    return {
+        'object_type': 'candidate',
+        'record_id': record_id,
+        'field': field,
+        'purpose_code': 'compliance_review',
+        'reason': '招聘合规抽查候选人联系方式',
+    }
+
+
+class TestCandidateReveal:
+    @pytest.mark.parametrize('field,plaintext', [
+        ('phone', '13800001234'),
+        ('email', 'li@example.com'),
+    ])
+    def test_success_requires_candidate_sensitive_read(self, ds, client,
+                                                        field, plaintext):
+        _FakeTokenService.user = {
+            'user_id': 7, 'username': 'recruiter',
+            'permissions': ['candidate:sensitive_read'],
+        }
+        record_id = _insert_candidate(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_candidate_body(record_id, field),
+                           headers=AUTH)
+
+        assert resp.status_code == 200, resp.get_json()
+        assert resp.get_json()['data'] == {
+            'value': plaintext, 'expires_in': 0}
+        assert resp.headers['Cache-Control'] == 'no-store'
+
+        rows = _audit_rows(ds)
+        assert len(rows) == 1
+        assert tuple(rows[0]) == (
+            'pii_reveal', 'candidate', field, 'compliance_review',
+            '招聘合规抽查候选人联系方式', 'success', '')
+
+    def test_denied_without_permission_and_audited(self, ds, client):
+        _FakeTokenService.user = {
+            'user_id': 7, 'username': 'viewer',
+            'permissions': ['candidate:read'],
+        }
+        record_id = _insert_candidate(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_candidate_body(record_id, 'phone'),
+                           headers=AUTH)
+
+        assert resp.status_code == 403
+        assert resp.get_json()['error_code'] == 'PII_FORBIDDEN'
+        rows = _audit_rows(ds)
+        assert len(rows) == 1
+        assert tuple(rows[0]) == (
+            'pii_reveal', 'candidate', 'phone', 'compliance_review',
+            '招聘合规抽查候选人联系方式', 'denied', 'PII_FORBIDDEN')

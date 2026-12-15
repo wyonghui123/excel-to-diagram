@@ -1,7 +1,7 @@
 # Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）
 
 > 日期：2026-12-15｜前序研究：`research-pii-permission-inventory-2026-12-15.md`
-> 状态：进行中（批 1–4 完成后更新为已完成）
+> 状态：已完成（批 1–4 全部落地）
 
 ## 0. 实现契约摘要（执行期只读本节）
 
@@ -79,7 +79,7 @@
 - `_mask_pii_value` 新增策略：`phone` → `_mask_phone`（`138****8000`）；`email` → `_mask_email`（`a***@domain`）；`auto` → 复用 restricted 值形态判定（邮箱 / 手机号 / 其他整体 `[REDACTED]`）。
 - 当前读面会先跑 restricted 计划再跑 pii 计划，两者输出逐位一致（`138****8000`、`a***@example.com`、地址 `[REDACTED]`），既有 `test_field_masking` 断言不变。
 - 保留 `sensitivity: restricted`：导出继续排除；`_build_plan` 继续兼容未迁移字段。
-- 自助接口 `meta/api/self_service_api.py` 通过服务层直读 DB 组装快照，不经过 `mask_record`，员工本人看到自己的完整联系方式，不受本批影响（以既有自助测试回归确认）。
+- 自助接口 `meta/api/self_service_api.py` 通过服务层直读 DB 组装快照，不经过 `mask_record`；但 `employee_self_service_service._project_rows` 会按元数据 `semantics.pii.level` 裁剪 L3/L4 列。为保持 §7「本人联系方式 L1 自见明文」，新增 `_SELF_VISIBLE_PII_FIELDS`（`person_profile.mobile/email`、`person_contact.value`）白名单放行；其余 L3/L4 字段照旧整列裁剪。
 - 本批不改变「能否揭示」：上述字段沿用原 restricted 的不可揭示语义（`revealable: false`）；若后续业务需要揭示，改声明 `<object>:sensitive_read` 并走权限集授予。
 
 ## 5. B4 契约：candidate 揭示主链测试与决策固化
@@ -103,4 +103,15 @@
 
 ## 7. 实施记录
 
-（按批补充）
+| 批次 | 提交 | 验证结果 |
+|---|---|---|
+| B1 | `86adaa07` | `test_pii_targets` 10 passed；`test_pii_metadata_guard` 6 passed（移除 quarantine 条目后原 skipped 用例转绿） |
+| B2 | `3fd7f52d` | 新增 `test_pii_schema_declarations` 4 passed；回归：`test_field_masking` 23、`test_signature_ui_meta` 9、`test_signature_api_list` 8、`test_sales_order_header_snapshot` 58 passed |
+| B3 | `e19f2cc3` | `test_pii_schema_declarations` 10 passed；运行期发现自助快照因 `pii.level=L3` 裁剪本人联系方式，补 `_SELF_VISIBLE_PII_FIELDS` 后 `test_employee_self_service_service` 52、`test_self_service_api` 38 passed；`test_field_masking` 23、`test_pii_metadata_guard` 6 passed |
+| B4 | 本批 | `test_pii_reveal_all` 44 passed（含 candidate phone/email 揭示成功/拒绝审计）；`test_pii_metadata_guard` 7 passed（新增 editor/viewer 默认不获揭示码守卫） |
+
+**落地说明**：
+- 新揭示码 `order_contact:sensitive_read`、`esign_contact:sensitive_read` 由 `permission_sync_service` 自动建码；当前由 `admin` 通配或手工权限集授予，未新增角色/迁移。
+- 行级 Owner scope（发件人仅能看自己发起的签署参与方）未实现，登记为后续评估项；当前控制为域权限码 + 访问审计。
+- 导出排除依赖 `export_headers_mixin._should_export_field` 的 PII 规则（L3/L4 或声明 mask 一律不走通用导出），B2/B3 字段已自动覆盖且测试断言。
+- 既有 5 个揭示码保持原样；新增命名守卫禁止再引入非 `:sensitive_read` 的新码或默认 `:decrypt` 兜底落到真实 YAML。
