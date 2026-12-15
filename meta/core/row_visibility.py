@@ -103,11 +103,19 @@ def inject_query_condition(context) -> None:
     marker = '_row_visibility_applied'
     if extra.get(marker):
         return
-    conds.append({
-        'field': policy['field'],
-        'operator': 'in',
-        'value': list(policy['allowed_values']),
-    })
+    allowed = list(policy['allowed_values'])
+    if len(allowed) == 1:
+        cond = {'field': policy['field'], 'operator': 'eq', 'value': allowed[0]}
+    else:
+        # 用 or 组而非 in：data_permission_filter 回写时会把 in 的 values 弄丢
+        cond = {
+            'type': 'or',
+            'conditions': [
+                {'field': policy['field'], 'operator': 'eq', 'value': v}
+                for v in allowed
+            ],
+        }
+    conds.append(cond)
     extra[marker] = True
 
 

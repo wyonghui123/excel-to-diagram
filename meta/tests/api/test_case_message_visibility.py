@@ -14,10 +14,10 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def _headers(permissions):
+def _headers(permissions, user_id='1'):
     from meta.tests.shared.fixtures import make_token
     token = make_token(
-        username='vis_user', display_name='Vis User',
+        user_id=user_id, username='vis_user', display_name='Vis User',
         # 角色用 admin 以通过数据维度作用域，功能权限只用传入的 permissions 精确控制
         roles=[{'name': 'admin', 'code': 'admin'}],
         permissions=permissions,
@@ -42,6 +42,20 @@ def admin_headers():
 @pytest.fixture(scope='module')
 def reader_headers():
     return _headers(['case_message:read', 'case:read'])
+
+
+@pytest.fixture(scope='module')
+def reader_detail_headers():
+    # 隔离 user_id 避开共享库里 admin 用户的数据维度作用域，单条读只验证行级可见性
+    return _headers(['case_message:read', 'case:read'], user_id='987654')
+
+
+@pytest.fixture(scope='module')
+def internal_detail_headers():
+    return _headers(
+        ['case_message:read', 'case:read', 'case_message:read_internal'],
+        user_id='987654',
+    )
 
 
 @pytest.fixture(scope='module')
@@ -103,17 +117,17 @@ def test_reader_without_internal_permission_hidden_in_list(
 
 
 def test_reader_without_internal_permission_detail_is_404(
-    shared, reader_headers, rows,
+    shared, reader_detail_headers, rows,
 ):
     app, client = shared
     ok_resp = client.get(
         f"/api/v2/bo/case_message/{rows['ids']['PUBLIC']}",
-        headers=reader_headers,
+        headers=reader_detail_headers,
     )
     assert ok_resp.status_code == 200
     denied_resp = client.get(
         f"/api/v2/bo/case_message/{rows['ids']['INTERNAL']}",
-        headers=reader_headers,
+        headers=reader_detail_headers,
     )
     assert denied_resp.status_code == 404
 
@@ -124,8 +138,14 @@ def test_reader_with_internal_permission_sees_internal(
     app, client = shared
     items = _list_ids(client, internal_reader_headers, rows['case_id'])
     assert rows['ids']['INTERNAL'] in items
+
+
+def test_reader_with_internal_permission_detail_allowed(
+    shared, internal_detail_headers, rows,
+):
+    app, client = shared
     resp = client.get(
         f"/api/v2/bo/case_message/{rows['ids']['INTERNAL']}",
-        headers=internal_reader_headers,
+        headers=internal_detail_headers,
     )
     assert resp.status_code == 200
