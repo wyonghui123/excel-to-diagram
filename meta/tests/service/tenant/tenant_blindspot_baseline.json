@@ -737,10 +737,6 @@
    "pct_dynamic": 3,
    "join_tenant": 0
   },
-  "meta/services/work_order_service.py": {
-   "pct_dynamic": 45,
-   "join_tenant": 0
-  },
   "meta/tools/billing_due_list.py": {
    "pct_dynamic": 0,
    "join_tenant": 2

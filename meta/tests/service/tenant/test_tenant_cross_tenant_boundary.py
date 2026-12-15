@@ -10,6 +10,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B4 WorkOrderClosureService（未清任务 / 工序 / 许可 / 物料 / 预留）
   B5 StoreDayCloseService（任务回查）
   B6 InventoryReservationService（预留查询 / 按来源释放 / SO 行联查）
+  B7 WorkOrderService（工单/里程碑/许可/覆盖命中读写隔离）
 """
 
 from __future__ import annotations
@@ -330,6 +331,95 @@ def test_inventory_reservation_cross_tenant_isolated(tmp_path):
         assert svc._load(1)['status'] == STATUS_OPEN
 
 
+# ---------------------------------------------------------------------------
+# B7 WorkOrderService
+# ---------------------------------------------------------------------------
+
+def test_work_order_cross_tenant_isolated(tmp_path):
+    from meta.services import work_order_service as wos
+
+    ds = _ds(tmp_path, 'work_order_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE work_orders (id INTEGER PRIMARY KEY, '
+            'work_order_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sla_milestones (id INTEGER PRIMARY KEY, '
+            'work_order_id INTEGER, milestone_type TEXT, state TEXT, '
+            'due_at TEXT, warn_at TEXT, started_at TEXT, '
+            'paused_total_minutes INTEGER, completed_at TEXT, '
+            'warned_at TEXT, breached_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_order_permits (id INTEGER PRIMARY KEY, '
+            'work_order_id INTEGER, permit_no TEXT, status TEXT, '
+            'returned_by TEXT, returned_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sla_coverages (id INTEGER PRIMARY KEY, name TEXT, '
+            'org_id INTEGER, calendar_id INTEGER, start_date TEXT, '
+            'end_date TEXT, active INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sla_coverage_rules (id INTEGER PRIMARY KEY, '
+            'coverage_id INTEGER, severity TEXT, channel TEXT, '
+            'first_response_minutes INTEGER, '
+            'first_response_warn_minutes INTEGER, '
+            'resolution_minutes INTEGER, resolution_warn_minutes INTEGER, '
+            'seq INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO work_orders (id, work_order_no, status, tenant_id) "
+            "VALUES (1, 'WO-202612-0009', 'In Progress', 2)")
+        ds.execute(
+            "INSERT INTO sla_milestones (id, work_order_id, milestone_type, "
+            "state, tenant_id) VALUES (1, 1, 'resolution', 'Running', 2)")
+        ds.execute(
+            "INSERT INTO work_order_permits (id, work_order_id, permit_no, "
+            "status, tenant_id) VALUES (1, 1, 'PT-1', 'issued', 2)")
+        ds.execute(
+            "INSERT INTO sla_coverages (id, name, org_id, calendar_id, "
+            "start_date, end_date, active, tenant_id) "
+            "VALUES (1, 'T2 Sla', NULL, NULL, NULL, NULL, 1, 2)")
+        ds.execute(
+            "INSERT INTO sla_coverage_rules (id, coverage_id, severity, "
+            "channel, seq, tenant_id) VALUES (1, 1, 'high', NULL, 1, 2)")
+
+    svc = wos.WorkOrderService(ds)
+
+    with tenant_scope(1):
+        with pytest.raises(wos.WorkOrderError):
+            svc._require_work_order(1)
+        assert svc._load_milestones(1) == []
+        with pytest.raises(wos.WorkOrderError):
+            svc.revoke_permit(1)
+        match = svc.match_coverage({'severity': 'high'})
+        assert match.get('coverage') is None
+        # 租户 1 取号不得把租户 2 的单号算进序号
+        new_no = svc._next_work_order_no()
+        assert new_no.endswith('-%04d' % 1)
+        new_id = svc._insert('work_orders', {
+            'work_order_no': new_no, 'status': 'New'})
+        stamped = ds.query(
+            'SELECT tenant_id FROM work_orders WHERE id = ?', [new_id])
+        assert stamped[0]['tenant_id'] == 1
+
+    with tenant_scope(2):
+        assert svc._require_work_order(1)['work_order_no'] == 'WO-202612-0009'
+        assert [row['id'] for row in svc._load_milestones(1)] == [1]
+        match = svc.match_coverage({'severity': 'high'})
+        assert match.get('coverage', {}).get('id') == 1
+        # 租户 1 的作废尝试不得影响租户 2 的许可
+        still = ds.query(
+            'SELECT status FROM work_order_permits WHERE id = ?', [1])
+        assert still[0]['status'] == 'issued'
+        assert svc._next_work_order_no().endswith('-0010')
+        svc.revoke_permit(1)
+        revoked = ds.query(
+            'SELECT status FROM work_order_permits WHERE id = ?', [1])
+        assert revoked[0]['status'] == 'cancelled'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -338,6 +428,8 @@ def test_all_case_tables_are_tenant_scoped():
         woc.TASK_TABLE, woc.OPERATION_TABLE, woc.PERMIT_TABLE,
         woc.COMPONENT_TABLE, woc.RESERVATION_TABLE, sdc.TASK_TABLE,
         'inventory_reservations', 'sales_order_lines',
+        'work_orders', 'sla_milestones', 'work_order_permits',
+        'sla_coverages', 'sla_coverage_rules',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

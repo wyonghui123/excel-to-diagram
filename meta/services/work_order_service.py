@@ -74,7 +74,9 @@ from meta.core.asset_rule_params import (
     typed_default,
 )
 from meta.core.coercion import as_float, now_str, now_str as _now  # noqa: F401  (_now 供同包模块再导出)
-from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task
@@ -460,7 +462,8 @@ class WorkOrderService:
         milestones: List[Dict[str, Any]] = []
         if match.get('coverage') and match.get('rule'):
             coverage = match['coverage']
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET coverage_id = ?, updated_at = ? WHERE id = ?'
                 % WORK_ORDER_TABLE, [coverage.get('id'), now, work_order_id])
             milestones = self._create_milestones(
@@ -841,7 +844,8 @@ class WorkOrderService:
         day = str(as_of or now_str())[:10]
 
         try:
-            structures = self.ds.query(
+            structures = tenant_scoped_query(
+                self.ds,
                 "SELECT id, item_id, usage, alternative_no, revision, base_qty, "
                 "status, valid_from, valid_to FROM %s "
                 "WHERE item_id = ? AND usage = ? AND status = ? "
@@ -860,7 +864,8 @@ class WorkOrderService:
 
         structure_id = structures[0].get('id')
         try:
-            lines = self.ds.query(
+            lines = tenant_scoped_query(
+                self.ds,
                 "SELECT id, structure_id, line_no, component_item_id, qty_per, "
                 "fixed_qty, scrap_rate, optional_flag, default_qty, min_qty, max_qty "
                 "FROM %s WHERE structure_id = ? "
@@ -948,7 +953,8 @@ class WorkOrderService:
         trace_id = uuid4().hex
         cost_rule_key = RULES[WO_ISSUE_COST_FINALIZED]['rule_key']
         try:
-            head = self.ds.query(
+            head = tenant_scoped_query(
+                self.ds,
                 'SELECT released_at, status, cost_finalized_at, project_id, '
                 'order_id, order_line_id FROM %s '
                 'WHERE id = ?' % WORK_ORDER_TABLE, [work_order_id])
@@ -989,7 +995,8 @@ class WorkOrderService:
                                  rule=WO_ISSUE_NOT_RELEASED,
                                  details={'trace_id': trace_id})
 
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ? AND work_order_id = ?'
             % COMPONENT_TABLE, [component_id, work_order_id])
         if not rows:
@@ -1135,7 +1142,8 @@ class WorkOrderService:
         """
         self._require_work_order(work_order_id)
         trace_id = uuid4().hex
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ? AND work_order_id = ?'
             % COMPONENT_TABLE, [component_id, work_order_id])
         if not rows:
@@ -1151,7 +1159,8 @@ class WorkOrderService:
                                  details={'trace_id': trace_id})
         component = rows[0]
         try:
-            head = self.ds.query(
+            head = tenant_scoped_query(
+                self.ds,
                 'SELECT released_at, project_id, order_id, order_line_id '
                 'FROM %s WHERE id = ?' % WORK_ORDER_TABLE, [work_order_id])
         except Exception as error:  # noqa: BLE001 - 旧库缺列时放行
@@ -1266,7 +1275,8 @@ class WorkOrderService:
             or applied.get(str(component_id)) or {}
         if 'qty_issued' in values:
             return float(values['qty_issued'])
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT qty_issued FROM %s WHERE id = ?' % COMPONENT_TABLE,
             [component_id])
         return as_float(rows[0].get('qty_issued')) if rows else 0.0
@@ -1356,7 +1366,8 @@ class WorkOrderService:
         if _blank(task_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT status FROM %s WHERE id = ?' % TASK_TABLE,
                 [str(task_id)])
         except Exception as error:  # noqa: BLE001 - 旧库缺表时按未审批处理
@@ -1504,7 +1515,8 @@ class WorkOrderService:
     def _budget_limit(self, work_order_id: Any, amount: float):
         """返回 (上限, 承诺, 口径, 工单行)；缺预算 / 缺列返回 None（跳过）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT project_id, budget_amount, %s FROM %s WHERE id = ?'
                 % (BUDGET_TASK_COLUMN, WORK_ORDER_TABLE), [work_order_id])
         except Exception as error:  # noqa: BLE001 - 旧库缺列时不阻断
@@ -1522,7 +1534,8 @@ class WorkOrderService:
         if _blank(project_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT budget_amount FROM %s WHERE id = ?' % PROJECT_TABLE,
                 [project_id])
         except Exception as error:  # noqa: BLE001
@@ -1538,7 +1551,8 @@ class WorkOrderService:
     def _latest_cost_total(self, work_order_id: Any) -> float:
         """最新成本行 total_actual_amount；表缺失 / 无行按 0。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT total_actual_amount FROM %s WHERE work_order_id = ? '
                 'ORDER BY as_of DESC, id DESC LIMIT 1' % COST_TABLE,
                 [work_order_id])
@@ -1551,7 +1565,8 @@ class WorkOrderService:
                            exclude_work_order_id: Any) -> float:
         """项目内其它工单的最新成本合计（每单取 MAX(id) 行）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT c.total_actual_amount FROM %s c '
                 'JOIN (SELECT work_order_id AS wid, MAX(id) AS mid FROM %s '
                 '      GROUP BY work_order_id) x '
@@ -1639,7 +1654,8 @@ class WorkOrderService:
                                     work_order_id: Any) -> Dict[int, int]:
         """重展开前的逐组件任务归属；`structure_line_id` 为稳定键。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT structure_line_id, project_task_id FROM %s '
                 'WHERE work_order_id = ?' % COMPONENT_TABLE, [work_order_id])
         except Exception:  # 旧库/测试库缺列 → 无归属可保留
@@ -1655,7 +1671,8 @@ class WorkOrderService:
     def _work_order_task_id(self, work_order_id: Any) -> int:
         """工单头任务，作为组件任务段的默认归属。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT project_task_id FROM %s WHERE id = ?'
                 % WORK_ORDER_TABLE, [work_order_id])
         except Exception:  # 旧库缺列 → 无默认任务段
@@ -1685,7 +1702,8 @@ class WorkOrderService:
             }
 
         if demand_type == SOURCE_DEMAND_SCHEDULE:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, order_id, line_id, schedule_kind, promised_qty '
                 'FROM %s WHERE id = ?' % SCHEDULE_TABLE, [demand_id])
             if not rows:
@@ -1711,7 +1729,8 @@ class WorkOrderService:
                 'qty': qty,
             }
 
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, order_id, item_id, qty FROM %s WHERE id = ?'
             % ORDER_LINE_TABLE, [demand_id])
         if not rows:
@@ -1732,7 +1751,8 @@ class WorkOrderService:
         if _blank(line_id):
             return {'item_id': None, 'qty': None}
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, item_id, qty FROM %s WHERE id = ?' % ORDER_LINE_TABLE,
                 [line_id])
         except Exception as e:
@@ -1747,7 +1767,8 @@ class WorkOrderService:
         if _blank(order_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT customer_account_id FROM %s WHERE id = ?'
                 % SALES_ORDER_TABLE, [order_id])
         except Exception as e:
@@ -1756,7 +1777,8 @@ class WorkOrderService:
         return rows[0].get('customer_account_id') if rows else None
 
     def _reject_service_schedule(self, schedule_id: Any) -> None:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, schedule_kind FROM %s WHERE id = ?' % SCHEDULE_TABLE,
             [schedule_id])
         if not rows:
@@ -1777,7 +1799,8 @@ class WorkOrderService:
         day = str(payload.get('opened_at') or now_str())[:10]
 
         try:
-            coverages = self.ds.query(
+            coverages = tenant_scoped_query(
+                self.ds,
                 'SELECT id, name, org_id, calendar_id, start_date, end_date, active '
                 'FROM %s' % COVERAGE_TABLE)
         except Exception as e:  # 表未就绪 → 视为未命中（fail-open）
@@ -1868,7 +1891,8 @@ class WorkOrderService:
         return dims_for_work_order(self.ds, work_order, item_group_id)
 
     def _release_operation_count(self, work_order_id: Any) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT COUNT(*) AS cnt FROM %s WHERE work_order_id = ? "
             "AND status <> ?" % OPERATION_TABLE,
             [work_order_id, OPERATION_STATUS_CANCELLED])
@@ -1955,7 +1979,8 @@ class WorkOrderService:
         返回是否走了强制完成。
         """
         rule_key = RULES[WO_TECO_COUNT_POINT_PENDING]['rule_key']
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT seq, operation_name, status FROM %s "
             "WHERE work_order_id = ? AND count_point = 1 "
             "AND status NOT IN (?, ?) ORDER BY seq"
@@ -2085,7 +2110,8 @@ class WorkOrderService:
             return {}
         placeholders = ', '.join('?' * len(item_ids))
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, item_group_id FROM %s WHERE id IN (%s)'
                 % (ITEM_TABLE, placeholders), list(item_ids))
         except Exception as error:  # noqa: BLE001 旧库缺列时维度留空
@@ -2103,7 +2129,8 @@ class WorkOrderService:
         表结构不可用（旧库 / 单测子集）时返回 None，调用方按跳过处理。
         """
         try:
-            components = self.ds.query(
+            components = tenant_scoped_query(
+                self.ds,
                 'SELECT id, component_item_id, qty_required, optional_flag '
                 'FROM %s WHERE work_order_id = ?' % COMPONENT_TABLE,
                 [work_order.get('id')])
@@ -2122,7 +2149,8 @@ class WorkOrderService:
             return []
         placeholders = ', '.join('?' * len(component_ids))
         try:
-            reservations = self.ds.query(
+            reservations = tenant_scoped_query(
+                self.ds,
                 'SELECT demand_object_id, qty_reserved, qty_fulfilled, org_id '
                 'FROM %s WHERE demand_object_type = ? '
                 'AND demand_object_id IN (%s) AND status IN (%s)'
@@ -2225,7 +2253,8 @@ class WorkOrderService:
     def _load_permits(self, work_order_id: Any) -> Optional[List[Dict[str, Any]]]:
         """工单下的全部许可；许可表不可用时返回 None（跳过门禁）。"""
         try:
-            return self.ds.query(
+            return tenant_scoped_query(
+                self.ds,
                 'SELECT id, permit_no, permit_type, status, valid_from, '
                 'valid_to, issued_by, issued_at, returned_by, returned_at '
                 'FROM %s WHERE work_order_id = ? ORDER BY id' % PERMIT_TABLE,
@@ -2290,7 +2319,8 @@ class WorkOrderService:
                       actor: Any = None) -> Dict[str, Any]:
         """作废许可（cancelled）；已签发许可被作废后不再满足释放门禁。"""
         trace_id = uuid4().hex
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, work_order_id, permit_no, status FROM %s WHERE id = ?'
             % PERMIT_TABLE, [permit_id])
         if not rows:
@@ -2460,7 +2490,8 @@ class WorkOrderService:
         for milestone in self._load_milestones(work_order.get('id')):
             if str(milestone.get('state')) not in MILESTONE_PAUSABLE:
                 continue
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET state = ?, updated_at = ? WHERE id = ?'
                 % MILESTONE_TABLE, [MILESTONE_PAUSED, occurred, milestone.get('id')])
             paused.append(milestone.get('id'))
@@ -2493,7 +2524,8 @@ class WorkOrderService:
                 due_at = self.compute_due_at(due_at, paused_minutes, calendar_id)
             if paused_minutes > 0 and not _blank(warn_at):
                 warn_at = self.compute_due_at(warn_at, paused_minutes, calendar_id)
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET state = ?, paused_total_minutes = ?, due_at = ?, '
                 'warn_at = ?, updated_at = ? WHERE id = ?' % MILESTONE_TABLE,
                 [MILESTONE_RUNNING, total, due_at, warn_at, occurred,
@@ -2570,7 +2602,8 @@ class WorkOrderService:
             accepted = promised = 0.0
             signoff = False
             try:
-                schedule_rows = list(self.ds.query(
+                schedule_rows = list(tenant_scoped_query(
+                    self.ds,
                     'SELECT id, status, accepted_qty, promised_qty FROM %s '
                     'WHERE id = ?' % SCHEDULE_TABLE, [schedule_id]) or [])
                 schedule = schedule_rows[0] if schedule_rows else {}
@@ -2582,7 +2615,8 @@ class WorkOrderService:
             if signoff and promised > 0 and accepted < promised - 1e-4:
                 schedule_status = schedule.get('status')
             else:
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     "UPDATE %s SET status = 'completed', updated_at = ? WHERE id = ?"
                     % SCHEDULE_TABLE, [occurred, schedule_id])
                 schedule_status = 'completed'
@@ -2606,7 +2640,8 @@ class WorkOrderService:
             due_at = milestone.get('due_at')
             warn_at = milestone.get('warn_at')
             if not _blank(due_at) and now_dt >= _parse_dt(due_at):
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET state = ?, breached_at = ?, completed_at = ?, '
                     'updated_at = ? WHERE id = ?' % MILESTONE_TABLE,
                     [MILESTONE_BREACHED, _fmt(now_dt), _fmt(now_dt),
@@ -2616,7 +2651,8 @@ class WorkOrderService:
                                 'state': MILESTONE_BREACHED, 'at': _fmt(now_dt)})
             elif not _blank(warn_at) and now_dt >= _parse_dt(warn_at) \
                     and str(milestone.get('state')) != MILESTONE_WARNED:
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET state = ?, warned_at = ?, updated_at = ? WHERE id = ?'
                     % MILESTONE_TABLE,
                     [MILESTONE_WARNED, _fmt(now_dt), _fmt(now_dt),
@@ -2631,7 +2667,8 @@ class WorkOrderService:
         if _blank(order_id):
             return SERVICE_STATUS_NONE
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 "SELECT status FROM %s WHERE order_id = ? AND schedule_kind = 'service'"
                 % SCHEDULE_TABLE, [order_id])
         except Exception as e:
@@ -2698,12 +2735,14 @@ class WorkOrderService:
         occurred_at = _fmt(_parse_dt(occurred))
         due_at = milestone.get('due_at')
         if _blank(due_at) or _parse_dt(occurred) <= _parse_dt(due_at):
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET state = ?, completed_at = ?, updated_at = ? WHERE id = ?'
                 % MILESTONE_TABLE,
                 [MILESTONE_MET, occurred_at, occurred_at, milestone.get('id')])
             return MILESTONE_MET
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET state = ?, completed_at = ?, breached_at = ?, '
             'updated_at = ? WHERE id = ?' % MILESTONE_TABLE,
             [MILESTONE_BREACHED, occurred_at, occurred_at, occurred_at,
@@ -2712,7 +2751,8 @@ class WorkOrderService:
 
     def _hold_elapsed_minutes(self, work_order_id: Any, now: Any) -> int:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 "SELECT occurred_at FROM %s WHERE work_order_id = ? "
                 "AND event_type = 'hold' ORDER BY occurred_at DESC, id DESC LIMIT 1"
                 % EVENT_TABLE, [work_order_id])
@@ -2727,7 +2767,8 @@ class WorkOrderService:
         if _blank(calendar_id):
             return DEFAULT_DAY_MASK
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT day_mask_mon, day_mask_tue, day_mask_wed, '
                 'day_mask_thu, day_mask_fri, day_mask_sat, day_mask_sun '
                 'FROM %s WHERE id = ?' % CALENDAR_TABLE, [calendar_id])
@@ -2744,7 +2785,8 @@ class WorkOrderService:
     def _is_workday(self, day, calendar_id: Any, mask: tuple) -> bool:
         if not _blank(calendar_id):
             try:
-                rows = self.ds.query(
+                rows = tenant_scoped_query(
+                    self.ds,
                     "SELECT day_type FROM %s WHERE calendar_id = ? "
                     "AND substr(date, 1, 10) = ?" % CALENDAR_DAY_TABLE,
                     [calendar_id, day.strftime('%Y-%m-%d')])
@@ -2777,7 +2819,8 @@ class WorkOrderService:
 
     def _load_rules(self, coverage_id: Any) -> List[Dict[str, Any]]:
         try:
-            return self.ds.query(
+            return tenant_scoped_query(
+                self.ds,
                 'SELECT id, coverage_id, severity, channel, '
                 'first_response_minutes, first_response_warn_minutes, '
                 'resolution_minutes, resolution_warn_minutes, seq '
@@ -2803,7 +2846,8 @@ class WorkOrderService:
         if _blank(coverage_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT calendar_id FROM %s WHERE id = ?' % COVERAGE_TABLE,
                 [coverage_id])
         except Exception:
@@ -2814,7 +2858,8 @@ class WorkOrderService:
         if _blank(work_order_id):
             raise WorkOrderError('工单 ID 不能为空', field_name='id',
                                  rule='ST_NOT_FOUND')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
             [work_order_id])
         if not rows:
@@ -2852,7 +2897,8 @@ class WorkOrderService:
             raise WorkOrderError('工单必须挂载服务计划行（R-ST-0）',
                                  field_name='schedule_id',
                                  rule='ST_SCHEDULE_INVALID')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, order_id, line_id, schedule_kind, promised_date, status '
             'FROM %s WHERE id = ?' % SCHEDULE_TABLE, [schedule_id])
         if not rows:
@@ -2866,7 +2912,8 @@ class WorkOrderService:
         return schedule
 
     def _load_milestones(self, work_order_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(
+            self.ds,
             'SELECT id, work_order_id, milestone_type, state, due_at, warn_at, '
             'started_at, paused_total_minutes, completed_at, warned_at, '
             'breached_at FROM %s WHERE work_order_id = ? ORDER BY id'
@@ -2887,7 +2934,8 @@ class WorkOrderService:
     def _next_work_order_no(self) -> str:
         """旧格式回落（门面未声明取号规则时使用）。"""
         prefix = 'WO-%s-' % datetime.now().strftime('%Y%m')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT work_order_no FROM %s WHERE work_order_no LIKE ? '
             'ORDER BY id DESC LIMIT 1' % WORK_ORDER_TABLE, [prefix + '%'])
         seq = 1
@@ -2915,7 +2963,7 @@ class WorkOrderService:
                         columns.remove(column)
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             table, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [row[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _trace(self, trace_id: Any, rule_key: str, decision: str,
