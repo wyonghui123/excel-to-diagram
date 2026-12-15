@@ -233,7 +233,8 @@ class DocumentNumberService:
         type_field = config.get('type_field') or 'document_type_id'
         type_id = payload.get(type_field)
         if type_table and type_id not in (None, ''):
-            rows = self._ds.query(
+            rows = tenant_scoped_query(
+                self._ds,
                 'SELECT number_sequence_id FROM %s WHERE id = ?' % type_table,
                 [type_id])
             return rows[0].get('number_sequence_id') if rows else None

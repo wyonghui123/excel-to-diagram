@@ -276,7 +276,8 @@ class WorkOrderClosureService(WorkOrderService):
                                    reason='工单取消释放未发料预留')
         schedule_id = work_order.get('schedule_id')
         if not _blank(schedule_id):
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 "UPDATE %s SET status = 'cancelled', updated_at = ? WHERE id = ?"
                 % SCHEDULE_TABLE, [occurred, schedule_id])
 
