@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_decimal
@@ -31,8 +32,7 @@ from meta.services.rebate_volume_service import RebateVolumeService
 ACTIVE_SETTLEMENT_STATUSES = ('posted', 'closed')
 
 
-def _dec(value: Any, default: str = '0') -> Decimal:
-    return as_decimal(value, Decimal(default))
+_dec = partial(as_decimal, default=Decimal('0'))
 
 
 def _json(value: Any, default: Any) -> Any:

@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.audit_service import AuditService
-from meta.core.coercion import as_bool
+from meta.core.coercion import as_bool, is_blank
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 _TABLE = 'item_group_attributes'
@@ -156,7 +156,7 @@ class ItemGroupAttributeService:
         missing = [
             item['attribute_code']
             for item in self.resolve_template(group_id)
-            if item['is_required'] and self._is_blank(
+            if item['is_required'] and is_blank(
                 data.get(item['attribute_code']))
         ]
         if missing:
@@ -170,7 +170,7 @@ class ItemGroupAttributeService:
         result = dict(values or {})
         for item in self.resolve_template(group_id):
             code = item['attribute_code']
-            if self._is_blank(result.get(code)):
+            if is_blank(result.get(code)):
                 default = item.get('default_value_text')
                 if default not in (None, ''):
                     result[code] = default
@@ -334,10 +334,6 @@ class ItemGroupAttributeService:
             raise ItemGroupAttributeError(
                 f'默认值 {text} 不在枚举清单 {ref} 内',
                 'DEFAULT_VALUE_DOMAIN_VIOLATION', 'default_value_text')
-
-    @staticmethod
-    def _is_blank(value: Any) -> bool:
-        return value is None or (isinstance(value, str) and not value.strip())
 
     # ------------------------------------------------------------------
     # 审计

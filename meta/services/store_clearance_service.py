@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import as_int
+from meta.core.coercion import as_int, as_json
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -69,19 +69,12 @@ def _shift_minutes(moment: str, minutes: int) -> str:
     return shifted.strftime('%H:%M')
 
 
-def _loads(value: Any) -> List[Dict[str, Any]]:
-    import json
-
-    if isinstance(value, list):
-        return [row for row in value if isinstance(row, dict)]
-    if not value:
+def _tier_rows(value: Any) -> List[Dict[str, Any]]:
+    """折价档位 JSON 列为对象或文本；只保留 dict 行，非法回落空列表。"""
+    loaded = value if isinstance(value, list) else as_json(value, [])
+    if not isinstance(loaded, list):
         return []
-    try:
-        loaded = json.loads(value)
-    except (TypeError, ValueError):
-        return []
-    return [row for row in loaded if isinstance(row, dict)] if isinstance(
-        loaded, list) else []
+    return [row for row in loaded if isinstance(row, dict)]
 
 
 class StoreClearanceService:
@@ -188,7 +181,7 @@ class StoreClearanceService:
                      'qty_cleared': cleared, 'qty_damaged': damaged})
             if cleared + damaged <= 0:
                 continue
-            if not _loads(line.get('discount_tiers')):
+            if not _tier_rows(line.get('discount_tiers')):
                 raise RetailError(
                     'CLEARANCE_TIER_REQUIRED',
                     '日清行 %s 缺少折价档位 discount_tiers' % line_no,
@@ -227,7 +220,7 @@ class StoreClearanceService:
         })
 
         cutoff = valid_from[11:16]
-        tiers = _loads(line.get('discount_tiers'))
+        tiers = _tier_rows(line.get('discount_tiers'))
         for index, tier in enumerate(tiers):
             after_minutes = int(float(tier.get('after_minutes') or 0))
             percent = float(tier.get('discount_pct') or 0.0)

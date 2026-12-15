@@ -19,6 +19,7 @@ import json
 import logging
 from datetime import date, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from meta.core.contracts import finance as finance_contracts
@@ -33,9 +34,8 @@ DEFAULT_DECIMALS = 2
 _ZERO = Decimal('0')
 
 
-def _dec(value: Any) -> Decimal:
-    """回溯容错口径：脏值按 0（与金额内核的强校验不同）。"""
-    return as_decimal(value, _ZERO)
+#: 回溯容错口径：脏值按 0（与金额内核的强校验不同）。
+_dec = partial(as_decimal, default=_ZERO)
 
 
 def _round(value: Decimal, decimals: int) -> Decimal:

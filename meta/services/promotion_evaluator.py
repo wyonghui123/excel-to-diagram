@@ -18,9 +18,10 @@
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from meta.core.coercion import as_json
 
 PRICE_SOURCE_PROMOTION = 'promotion'
 PRICE_SOURCE_BASE = 'base'
@@ -75,19 +76,6 @@ class PriceQuote:
             'discount_amount': self.discount_amount,
             'promotion_hits': [dict(hit) for hit in self.promotion_hits],
         }
-
-
-def _loads(value: Any, default: Any) -> Any:
-    """json 列可能是已解析对象或文本；非法一律回落默认值。"""
-    if value is None or value == '':
-        return default
-    if isinstance(value, (dict, list)):
-        return value
-    try:
-        loaded = json.loads(value)
-    except (TypeError, ValueError):
-        return default
-    return loaded
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -179,7 +167,8 @@ def scope_matches(scopes: Optional[Sequence[Dict[str, Any]]],
 def condition_matches(condition: Any, qty: float, line_amount: float,
                       at: Any = None) -> bool:
     """门槛判定：``min_amount`` / ``min_qty`` / ``time_window``（缺键即满足）。"""
-    data = _loads(condition, {})
+    data = condition if isinstance(condition, (dict, list)) else as_json(
+        condition, {})
     if not isinstance(data, dict) or not data:
         return True
     if 'min_amount' in data and line_amount < _num(data.get('min_amount')):
@@ -204,7 +193,9 @@ def rule_discount(rule: Dict[str, Any], unit_price: float,
     rule_type = _text(rule.get('type'))
     if rule_type not in SUPPORTED_RULE_TYPES:
         return 0.0
-    benefit = _loads(rule.get('benefit'), {})
+    raw_benefit = rule.get('benefit')
+    benefit = raw_benefit if isinstance(raw_benefit, (dict, list)) else as_json(
+        raw_benefit, {})
     if not isinstance(benefit, dict):
         return 0.0
 

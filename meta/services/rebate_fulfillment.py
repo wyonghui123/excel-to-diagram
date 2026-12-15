@@ -16,6 +16,7 @@ from __future__ import annotations
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Callable, Dict, Optional
 from meta.core.coercion import now_iso
+from meta.core.guard_support import as_decimal as _dec
 
 FULFILLMENT_METHODS = ('credit_note', 'ap_offset', 'cash')
 DEFAULT_METHOD = 'credit_note'
@@ -23,11 +24,6 @@ DEFAULT_METHOD = 'credit_note'
 _Q4 = Decimal('0.0001')
 _Q6 = Decimal('0.000001')
 
-
-def _dec(value: Any) -> Decimal:
-    if value is None or value == '':
-        return Decimal('0')
-    return Decimal(str(value))
 
 #: 方向 × 兑现形态 → 兑现单据类型（与 rebate_settlement.fulfillment_doc_type 口径一致）
 FULFILLMENT_DOC_TYPES = {

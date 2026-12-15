@@ -33,6 +33,7 @@
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.coercion import as_bool
 from meta.core.tenant_context import current_tenant_id
 from meta.services.uom_quantity_service import UomQuantityService
 
@@ -75,13 +76,6 @@ def _normalize_field_value(value: Any) -> Any:
         if low in ('true', 'false'):
             return 1 if low == 'true' else 0
     return value
-
-
-def _truthy(value: Any) -> bool:
-    """布尔口径：None / 空串 / 'false' / 0 均为否。"""
-    if value is None or value == '':
-        return False
-    return bool(_normalize_field_value(value))
 
 
 def _to_number(value: Any) -> Optional[float]:
@@ -497,7 +491,7 @@ class UomConversionGuardService:
 
     def _validate_weighted_fields(self, merged: Dict[str, Any]) -> None:
         """I-01：称重商品必须是小数单位、不序列号管理、不充当结构模型。"""
-        if not _truthy(merged.get('is_weighted')):
+        if not as_bool(merged.get('is_weighted')):
             return
         base_uom = merged.get('base_uom')
         if base_uom not in (None, ''):
@@ -507,7 +501,7 @@ class UomConversionGuardService:
                     '称重商品的基本单位必须支持小数（小数位 ≥ 1），'
                     '当前单位只能表达整数数量',
                     field_name='基本单位', rule='weighted_uom_precision')
-        if _truthy(merged.get('serial_tracked')):
+        if as_bool(merged.get('serial_tracked')):
             raise UomConversionGuardError(
                 '称重商品不允许启用序列号管理（称重数量无法按件编号）',
                 field_name='序列号管理', rule='weighted_serial_tracking')
@@ -520,7 +514,7 @@ class UomConversionGuardService:
     def _validate_expiry_fields(self, merged: Dict[str, Any]) -> None:
         """I-02：临期 / 最小剩余保质期阈值的字段级前提与大小关系。"""
         shelf = _to_number(merged.get('shelf_life_days'))
-        batch_tracked = _truthy(merged.get('batch_tracked'))
+        batch_tracked = as_bool(merged.get('batch_tracked'))
         near = _to_number(merged.get('near_expiry_days'))
         min_remaining = _to_number(merged.get('min_remaining_shelf_life_days'))
 
@@ -585,7 +579,7 @@ class UomConversionGuardService:
         row = self._fetch_conversion_sales_flag(item_id, sales_uom)
         if not row or row.get('is_sales_uom') is None:
             return  # 行 / 列取不到 → fail-open，交由 V-SU-1 判定可换算性
-        if not _truthy(row.get('is_sales_uom')):
+        if not as_bool(row.get('is_sales_uom')):
             raise UomConversionGuardError(
                 '销售单位必须在单位换算行上标记「可销售单位」（is_sales_uom=true）',
                 field_name='销售单位', rule='sales_uom_flag_required')
