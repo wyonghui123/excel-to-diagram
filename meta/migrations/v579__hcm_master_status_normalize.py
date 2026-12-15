@@ -94,6 +94,8 @@ def _table_sql(conn, table):
 def migrate(db_path, skip_backup=False):
     # skip_backup: MigrationRunner 已统一备份
     conn = sqlite3.connect(str(db_path), timeout=30)
+    prev_legacy = conn.execute('PRAGMA legacy_alter_table').fetchone()[0]
+    conn.execute('PRAGMA legacy_alter_table = ON')
     try:
         print('[v579] 开始: 主数据状态归一为 active/inactive')
         rebuilt = []
@@ -144,6 +146,7 @@ def migrate(db_path, skip_backup=False):
         conn.rollback()
         raise
     finally:
+        conn.execute('PRAGMA legacy_alter_table = %d' % int(prev_legacy))
         conn.execute('PRAGMA foreign_keys=ON')
         conn.close()
 
