@@ -289,10 +289,12 @@ B1 已删除 transitions 的 `benefit_contribution`、`employee_payroll_profile`
 
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
-| B0 | 待执行 | 待执行 |
-| B1 | 待执行 | 待执行 |
-| B2 | 待执行 | 待执行 |
-| B3 | 待执行 | 待执行 |
-| B4 | 待执行 | 待执行 |
-| B5 | 待执行 | 待执行 |
-| B6 | 待执行 | 待执行 |
+| B0 | `2eb8dccb` | 修复 `serial_number_service` 模块级元数据解析并补动作 reason；`platform_check --actions` 恢复正常 |
+| B1 | `bae69aad` | taxonomy 归位（9 缺分类 / 51 status_enum / 11 禁 transitions / action_runtime / document）；taxonomy parity 与域回归通过，`platform_check --taxonomy` ERROR=0 |
+| B2 | `a8507a81` | 26 对象补 `state_transition` 规则 + 3 个 transitions 缺口 + parity 守卫；状态机守卫与回归通过，`platform_check --transitions` ERROR=0 |
+| B3 | `69808478` | 7 对象补 `document.numbering`+序列、5 对象去重顶层 `numbering`、7 对象登记不取号、16 对象补 `document` 画像；新增 `v580` 序列播种、`test_numbering_declarations.py` 与文档号服务/demand_entry/engineering_change 回归通过 |
+| B4 | `1d5ab59e` | 12 事实单据补 `state_field_policies`，矩阵生成器新增 5 个批处理/计提对象豁免并重生成 `state_field_matrix.yaml`；`test_state_field_policy_all` 18 passed，field-policies 0 violation（覆盖 36/78） |
+| B5 | `a2174795` | `supplier_negotiation` 补 approval、`record_validations` 接入声明校验执行链、新增 `v581` 幂等种子闭合；`test_b5_seed_closure.py` / `test_validation_rule_execution.py` 及 record/declaration 相关 552 passed；干净临时库 `bo_completeness --check` 0 ERROR / 1 WARN |
+| B6 | `f9cad09e` | 7 个失效 `sensitive` 字段改 `semantics.pii`、5 字段补声明、13 对象补 `deletion_policy`；新增 `test_pii_declaration_guard.py` 并扩展 PII/masking 回归，相关 69 passed |
+| B7 | `0a8dcff2` | `declaration_schema` 嵌套校验（semantics.pii 枚举/未知键、numbering、deletion_policy、approval）+ `declaration_consumers` 消费者登记；`declaration_gate` YAML 0 错误 / 未登记消费者 0，嵌套校验与消费者测试通过 |
+| 收尾 | `a2a30e80` | doc-flow 无状态对象放宽 `state_field` 必填、`delivery` 补 `doc_effect` 逆向豁免、`shipment_advice_actions` 导入修复；`lint_metamodel --all` 0 violation（doc-flow/numbering/field-policies，覆盖 36/78），`platform_check --schema --actions --policy --transitions --taxonomy` ERROR=0（125 条存量 WARN） |
