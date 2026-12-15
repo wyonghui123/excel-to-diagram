@@ -570,3 +570,9 @@ ui_view_config:
                  org_from_id, org_to_id, location_from_id, location_to_id,
                  batch_from_id, batch_to_id, usage_from, usage_to, quality_from,
                  quality_to, doc_type, doc_id, line_id, remark]
+
+# [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []

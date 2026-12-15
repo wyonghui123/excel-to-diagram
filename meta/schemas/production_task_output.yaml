@@ -260,3 +260,9 @@ ui_view_config:
         fields: [id, task_id, output_line_id, item_id, uom_id, batch_id,
                  qty_good, qty_rejected, qty_scrapped, scrap_reason_code,
                  created_at]
+
+# [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []

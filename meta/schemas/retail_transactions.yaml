@@ -912,3 +912,9 @@ seeds:
     - retail:submit_transaction
     - retail:post_transaction
     - retail:void_transaction
+
+# [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
