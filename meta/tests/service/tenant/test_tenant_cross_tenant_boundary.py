@@ -12,6 +12,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B6 InventoryReservationService（预留查询 / 按来源释放 / SO 行联查）
   B7 WorkOrderService（工单/里程碑/许可/覆盖命中读写隔离）
   B8 SerialNumberService（按号查历史 / 主档回查 / 单据链接计数）
+  B9 HandlingUnitService（容器按号查找 / 内容与子容器读取）
 """
 
 from __future__ import annotations
@@ -485,6 +486,62 @@ def test_serial_number_cross_tenant_isolated(tmp_path):
         assert svc.line_link_count('shipment', 5) == 1
 
 
+# ---------------------------------------------------------------------------
+# B9 HandlingUnitService
+# ---------------------------------------------------------------------------
+
+def test_handling_unit_cross_tenant_isolated(tmp_path):
+    from meta.services.handling_unit_service import HandlingUnitService
+
+    ds = _ds(tmp_path, 'handling_unit_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE handling_units (id INTEGER PRIMARY KEY, '
+            'hu_no TEXT, org_id INTEGER, parent_hu_id INTEGER, '
+            'root_hu_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_unit_items (id INTEGER PRIMARY KEY, '
+            'hu_id INTEGER, content_type TEXT, child_hu_id INTEGER, '
+            'item_id INTEGER, qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, org_id, parent_hu_id, "
+            "root_hu_id, status, tenant_id) "
+            "VALUES (1, 'HU-T2', 100, NULL, 1, 'open', 2)")
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, org_id, parent_hu_id, "
+            "root_hu_id, status, tenant_id) "
+            "VALUES (2, 'HU-T1', 100, NULL, 2, 'open', 1)")
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, org_id, parent_hu_id, "
+            "root_hu_id, status, tenant_id) "
+            "VALUES (3, 'HU-T2-CHILD', 100, 1, 1, 'open', 2)")
+        ds.execute(
+            "INSERT INTO handling_unit_items (id, hu_id, content_type, "
+            "child_hu_id, item_id, qty, tenant_id) "
+            "VALUES (1, 1, 'hu', 3, NULL, 0, 2)")
+        ds.execute(
+            "INSERT INTO handling_unit_items (id, hu_id, content_type, "
+            "child_hu_id, item_id, qty, tenant_id) "
+            "VALUES (2, 2, 'hu', NULL, 10, 5, 1)")
+
+    svc = HandlingUnitService(ds)
+
+    with tenant_scope(1):
+        assert svc._find_hu('HU-T2', 100) is None
+        assert svc._find_hu('HU-T1', 100)['id'] == 2
+        assert svc._children(1) == []
+        contents = svc._contents(2)
+        assert [row['id'] for row in contents] == [2]
+
+    with tenant_scope(2):
+        assert svc._find_hu('HU-T2', 100)['id'] == 1
+        assert [row['id'] for row in svc._contents(1)] == [1]
+        assert [row['child_hu_id'] for row in svc._children(1)] == [3]
+        assert svc._contents(2) == []
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -496,6 +553,7 @@ def test_all_case_tables_are_tenant_scoped():
         'work_orders', 'sla_milestones', 'work_order_permits',
         'sla_coverages', 'sla_coverage_rules',
         'serial_numbers', 'serial_transactions', 'document_serial_links',
+        'handling_units', 'handling_unit_items',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

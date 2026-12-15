@@ -30,6 +30,9 @@ from meta.services.hu_event_service import HuEventService
 from meta.core.exception_queue import HuExceptionService
 from meta.core.guard_support import is_blank as _blank
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +296,7 @@ class HandlingUnitService:
         if not _blank(org_id):
             sql += ' AND org_id = ?'
             params.append(org_id)
-        rows = self.ds.query(sql + ' ORDER BY id', params)
+        rows = tenant_scoped_query(self.ds, sql + ' ORDER BY id', params)
         return rows[0] if rows else None
 
     def _resolve_hu(self, ref: Any, org_id: Any = None) -> Dict[str, Any]:
@@ -315,11 +318,11 @@ class HandlingUnitService:
         return any(row.get('name') == column for row in rows)
 
     def _contents(self, hu_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE hu_id = ? ORDER BY id' % ITEM_TABLE, [hu_id])
 
     def _children(self, hu_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE hu_id = ? AND content_type = ? '
             'AND child_hu_id IS NOT NULL ORDER BY id' % ITEM_TABLE,
             [hu_id, CONTENT_HU])
@@ -332,7 +335,7 @@ class HandlingUnitService:
             if current is None or int(current) in chain:
                 break
             chain.append(int(current))
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT parent_hu_id FROM %s WHERE id = ?' % _hu_table(), [current])
             current = rows[0].get('parent_hu_id') if rows else None
         return chain
@@ -355,7 +358,7 @@ class HandlingUnitService:
         if _blank(location_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT org_id FROM %s WHERE id = ?' % _location_table(),
                 [location_id])
         except Exception:
@@ -444,7 +447,7 @@ class HandlingUnitService:
         if not _blank(location_id):
             sql += ' AND location_id = ?'
             params.append(location_id)
-        tops = self.ds.query(sql, params)
+        tops = tenant_scoped_query(self.ds, sql, params)
         result['checked'] = len(tops)
         hu_totals: Dict[Any, float] = {}
         for top in tops:
@@ -456,7 +459,7 @@ class HandlingUnitService:
         if not hu_totals:
             return result
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT item_id, batch_id, location_id, '
                 'SUM(qty_on_hand) AS qty FROM %s WHERE org_id = ? '
                 'GROUP BY item_id, batch_id, location_id' % _balance_table(),
@@ -528,7 +531,7 @@ class HandlingUnitService:
                                org_id=org_id) or 'allow').strip().lower()
         if mode == 'allow':
             return
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT item_id, batch_id FROM %s WHERE hu_id = ? '
             'AND content_type = ? AND batch_id IS NOT NULL' % ITEM_TABLE,
             [hu['id'], CONTENT_MATERIAL])
@@ -585,7 +588,7 @@ class HandlingUnitService:
             batch_id = line.get('batch_id')
             qty = _as_float(line.get('qty'))
             if not _blank(line.get('serial_id')):
-                rows = self.ds.query(
+                rows = tenant_scoped_query(self.ds, 
                     'SELECT item_id, batch_id FROM %s WHERE id = ?'
                     % _serial_table(), [line.get('serial_id')])
                 if rows:
@@ -609,7 +612,7 @@ class HandlingUnitService:
         direction = (DIRECTION_OUT
                      if doc_type in (DOC_SHIPMENT, DOC_TRANSFER)
                      else DIRECTION_IN)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT qty FROM %s WHERE doc_type = ? AND doc_id = ? '
             'AND COALESCE(line_id, 0) = ? AND direction = ?'
             % DOC_HU_LINK_TABLE,
@@ -643,7 +646,7 @@ class HandlingUnitService:
         matched: List[Dict[str, Any]] = []
         for (item_id, batch_id), qty in need.items():
             required = packed + qty
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, qty_reserved, qty_fulfilled FROM %s '
                 'WHERE org_id = ? AND item_id = ? AND status IN (?, ?) '
                 'AND (valid_to IS NULL OR valid_to >= ?) '
@@ -720,7 +723,7 @@ class HandlingUnitService:
         """单据行 → 校验上下文；批次优先取行字段，其次按 lot_no 解析。"""
         batch_id = line.get('batch_id')
         if _blank(batch_id) and not _blank(line.get('lot_no')):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE item_id = ? AND org_id = ? '
                 'AND batch_no = ?' % _batch_table(),
                 [line.get('item_id'), org_id,
@@ -742,7 +745,7 @@ class HandlingUnitService:
             "WHERE i.content_type = 'material' "
             'GROUP BY i.item_id, i.batch_id'
             % (ITEM_TABLE, ITEM_TABLE))
-        return self.ds.query(sql, [hu_id])
+        return tenant_scoped_query(self.ds, sql, [hu_id])
 
     def _rows_by_id(self, table: str,
                     ids: List[int]) -> Dict[int, Dict[str, Any]]:
@@ -750,7 +753,7 @@ class HandlingUnitService:
         if not ids:
             return {}
         placeholders = ','.join('?' * len(ids))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id IN (%s)' % (table, placeholders), ids)
         return {int(row['id']): row for row in rows}
 
@@ -1004,13 +1007,13 @@ class HandlingUnitService:
             columns.insert(2, 'container_type_id')
             values.insert(2, data.get('container_type_id'))
         with self.ds.transaction():
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (%s) VALUES (%s)'
                 % (_hu_table(), ', '.join(columns),
                    ', '.join('?' * len(columns))),
                 values)
             hu_id = int(cursor.lastrowid)
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
                 [hu_id if _blank(root_id) else root_id, hu_id])
             self._event_service().append_event(hu_id, TXN_CREATE, now,
@@ -1021,12 +1024,12 @@ class HandlingUnitService:
             # FR-001 建箱原子性：带 parent 时必须同时写父箱嵌套行 + pack 事件，
             # 避免产生「父箱看不到子箱」的壳箱（三者同事务）。
             if _hardening_enabled() and not _blank(root_id):
-                existing = self.ds.query(
+                existing = tenant_scoped_query(self.ds, 
                     'SELECT id FROM %s WHERE hu_id = ? AND content_type = ? '
                     'AND child_hu_id = ?' % ITEM_TABLE,
                     [parent_id, CONTENT_HU, hu_id])
                 if not existing:
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, '
                         'created_at) VALUES (?, ?, ?, 0, ?)' % ITEM_TABLE,
                         [parent_id, CONTENT_HU, hu_id, now])
@@ -1076,7 +1079,7 @@ class HandlingUnitService:
                         hu, line, content_type, doc, location)
                 packed += 1
             if not _blank(location) and int(location) != int(hu.get('location_id') or 0):
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET location_id = ?, updated_at = ? WHERE id = ?'
                     % _hu_table(), [location, now_str(), hu['id']])
             # FR-004：pack 阶段质量/效期只告警，入队放在主写入之后。
@@ -1145,17 +1148,17 @@ class HandlingUnitService:
                 raise HandlingUnitError(
                     '子容器已属于其他上层容器：%s' % current_parent,
                     field_name='child_hu_id', rule='HU_CHILD_HAS_PARENT')
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE hu_id = ? AND child_hu_id = ?' % ITEM_TABLE,
             [hu['id'], child_id])
         if existing:
             return
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, created_at) '
             "VALUES (?, ?, ?, 0, ?)" % ITEM_TABLE,
             [hu['id'], CONTENT_HU, child_id, now_str()])
         root = hu.get('root_hu_id') or hu['id']
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET parent_hu_id = ?, root_hu_id = ?, updated_at = ? '
             'WHERE id = ?' % _hu_table(), [hu['id'], root, now_str(), child_id])
         self._recalc_root(child_id, root)
@@ -1165,7 +1168,7 @@ class HandlingUnitService:
 
     def _recalc_root(self, hu_id: Any, root_id: Any) -> None:
         for descendant in self._descendant_ids(hu_id):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
                 [root_id, descendant])
 
@@ -1175,7 +1178,7 @@ class HandlingUnitService:
         serial_id = line.get('serial_id')
         serial_batch_id = None
         if _blank(serial_id) and not _blank(line.get('serial_no')):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE item_id = ? AND org_id = ? '
                 'AND serial_no = ?' % _serial_table(),
                 [line.get('item_id'), hu['org_id'],
@@ -1198,7 +1201,7 @@ class HandlingUnitService:
                     '序列号 %s 不在库，当前 %s' % (
                         serial.get('serial_no'), serial.get('usage_status')),
                     field_name='serial_id', rule='HU_SERIAL_NOT_IN_STORES')
-            existing = self.ds.query(
+            existing = tenant_scoped_query(self.ds, 
                 'SELECT hu_id FROM %s WHERE serial_id = ?' % ITEM_TABLE,
                 [serial_id])
             if existing:
@@ -1231,7 +1234,7 @@ class HandlingUnitService:
             batch_id = self._validate_batch_binding(hu, line, serial)
         else:
             batch_id = line.get('batch_id') or serial_batch_id
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (hu_id, content_type, item_id, batch_id, serial_id, '
             ' qty, uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             % ITEM_TABLE,
@@ -1256,7 +1259,7 @@ class HandlingUnitService:
         if _blank(item_id):
             return False
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT serial_tracked FROM %s WHERE id = ?'
                 % MetadataResolver.table_name('item'), [item_id])
         except Exception:
@@ -1304,7 +1307,7 @@ class HandlingUnitService:
                 line = dict(raw or {})
                 serial_id, serial = self._resolve_assign_serial(hu, line)
                 self._consume_pending_row(hu, serial)
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'INSERT INTO %s (hu_id, content_type, item_id, batch_id, '
                     ' serial_id, qty, uom_id, created_at) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
@@ -1324,7 +1327,7 @@ class HandlingUnitService:
                                line: Dict[str, Any]):
         serial_id = line.get('serial_id')
         if _blank(serial_id) and not _blank(line.get('serial_no')):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE item_id = ? AND org_id = ? '
                 'AND serial_no = ?' % _serial_table(),
                 [line.get('item_id'), hu.get('org_id'),
@@ -1349,7 +1352,7 @@ class HandlingUnitService:
             raise HandlingUnitError(
                 '序列不处于在库状态，不能补录', field_name='serial_id',
                 rule='HU_SERIAL_NOT_IN_STORES')
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT hu_id FROM %s WHERE serial_id = ? AND content_type = ?'
             % ITEM_TABLE, [serial_id, CONTENT_MATERIAL])
         if existing and int(existing[0].get('hu_id') or 0) != int(hu['id']):
@@ -1374,11 +1377,11 @@ class HandlingUnitService:
         row = matched[0]
         left = _as_float(row.get('qty')) - 1.0
         if left > 0:
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET qty = ? WHERE id = ?' % ITEM_TABLE,
                 [left, row['id']])
         else:
-            self.ds.execute('DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
+            tenant_scoped_execute(self.ds, 'DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
                             [row['id']])
 
     def unpack(self, hu_id: Any, lines: Optional[List[Any]] = None,
@@ -1394,12 +1397,12 @@ class HandlingUnitService:
             for row in targets:
                 if row.get('content_type') == CONTENT_HU and row.get('child_hu_id'):
                     child_id = row['child_hu_id']
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET parent_hu_id = NULL, root_hu_id = id, '
                         'updated_at = ? WHERE id = ?' % _hu_table(),
                         [now_str(), child_id])
                     self._recalc_root(child_id, child_id)
-                self.ds.execute('DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
+                tenant_scoped_execute(self.ds, 'DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
                                 [row['id']])
                 self._event_service().append_event(hu['id'], TXN_UNPACK,
                                  serial_id=row.get('serial_id'),
@@ -1577,7 +1580,7 @@ class HandlingUnitService:
                                     rule='HU_NOT_EMPTY')
         # FR-004：仍有已发运单据关系时拒绝作废，不做静默删除。
         if _hardening_enabled() and document_links_ready(self.ds):
-            shipped = self.ds.query(
+            shipped = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE hu_id = ? AND link_type = ? LIMIT 1'
                 % DOC_HU_LINK_TABLE, [hu['id'], LINK_TYPE_SHIPPED])
             if shipped:
@@ -1592,12 +1595,12 @@ class HandlingUnitService:
                                  child_hu_id=hu['id'],
                                  from_hu_id=hu['parent_hu_id'],
                                  to_hu_id=None, remark='作废解除嵌套')
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'DELETE FROM %s WHERE child_hu_id = ?' % ITEM_TABLE,
                     [hu['id']])
             # FR-004：清理本容器在单据桥表中的 planned / packed 行（shipped 已前置拒绝）。
             if _hardening_enabled() and document_links_ready(self.ds):
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'DELETE FROM %s WHERE hu_id = ? AND link_type IN (?, ?)'
                     % DOC_HU_LINK_TABLE,
                     [hu['id'], LINK_TYPE_PLANNED, LINK_TYPE_PACKED])
@@ -1641,11 +1644,11 @@ class HandlingUnitService:
         now = now_str()
         with self.ds.transaction():
             for descendant in moved:
-                rows = self.ds.query(
+                rows = tenant_scoped_query(self.ds, 
                     'SELECT location_id FROM %s WHERE id = ?' % _hu_table(),
                     [descendant])
                 from_location = rows[0].get('location_id') if rows else None
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET location_id = ?, updated_at = ? WHERE id = ?'
                     % _hu_table(), [to_location_id, now, descendant])
                 self._event_service().append_event(descendant, TXN_MOVE, now,
@@ -1698,17 +1701,17 @@ class HandlingUnitService:
                                             rule='HU_CONTENT_LOCATION_MISMATCH')
                 if _blank(target.get('location_id')) \
                         and not _blank(source.get('location_id')):
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET location_id = ? WHERE id = ?' % _hu_table(),
                         [source['location_id'], target['id']])
                     target['location_id'] = source['location_id']
                 rows = self._contents(source['id'])
                 for row in rows:
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET hu_id = ? WHERE id = ?' % ITEM_TABLE,
                         [target['id'], row['id']])
                     if row.get('content_type') == CONTENT_HU:
-                        self.ds.execute(
+                        tenant_scoped_execute(self.ds, 
                             'UPDATE %s SET parent_hu_id = ?, root_hu_id = ?, '
                             'updated_at = ? WHERE id = ?' % _hu_table(),
                             [target['id'], target.get('root_hu_id') or target['id'],
@@ -1770,15 +1773,15 @@ class HandlingUnitService:
         with self.ds.transaction():
             if _blank(target.get('location_id')) \
                     and not _blank(source.get('location_id')):
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET location_id = ? WHERE id = ?' % _hu_table(),
                     [source['location_id'], target['id']])
             for row in rows:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET hu_id = ? WHERE id = ?' % ITEM_TABLE,
                     [target['id'], row['id']])
                 if row.get('content_type') == CONTENT_HU:
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET parent_hu_id = ?, root_hu_id = ?, '
                         'updated_at = ? WHERE id = ?' % _hu_table(),
                         [target['id'], target.get('root_hu_id') or target['id'],
@@ -1914,7 +1917,7 @@ class HandlingUnitService:
                                     rule=error.rule or 'HU_SERIAL_NOT_IN_STORES')
 
     def reverse_hu_transaction(self, hu_txn_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % _tx_table(), [hu_txn_id])
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM %s WHERE id = ?' % _tx_table(), [hu_txn_id])
         if not rows:
             raise HandlingUnitError('容器事件不存在：%s' % hu_txn_id,
                                     field_name='id', rule='HU_NOT_FOUND')
@@ -1946,7 +1949,7 @@ class HandlingUnitService:
                     line_id=txn.get('line_id'),
                     remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))['txn_id'])
                 # P0-T9：冲销事件回指原事件（一原事件仅一条冲销）
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET reversal_of_hu_transaction_id = ? '
                     'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
                     % _tx_table(), [txn['id'], rev_id])
@@ -1961,7 +1964,7 @@ class HandlingUnitService:
         try:
             with self.ds.transaction():
                 # CAS 占位：-1 表示「冲销中」；已被冲销/正在冲销则拒绝重复。
-                cursor = self.ds.execute(
+                cursor = tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET reversal_of_hu_transaction_id = -1 '
                     'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
                     % _tx_table(), [txn['id']])
@@ -1982,7 +1985,7 @@ class HandlingUnitService:
                     remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind),
                     key_suffix='src:%s' % txn['id'])['txn_id'])
                 # 冲销事件 id 回写源事件（替换 -1 占位）
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET reversal_of_hu_transaction_id = ? '
                     'WHERE id = ?' % _tx_table(), [rev_id, txn['id']])
         except Exception:
@@ -2107,14 +2110,14 @@ class HandlingUnitService:
     def _undo_pack(self, txn: Dict[str, Any], hu: Dict[str, Any],
                    now: str) -> None:
         if txn.get('serial_id'):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'DELETE FROM %s WHERE hu_id = ? AND serial_id = ?' % ITEM_TABLE,
                 [hu['id'], txn['serial_id']])
         if txn.get('child_hu_id'):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'DELETE FROM %s WHERE hu_id = ? AND child_hu_id = ?' % ITEM_TABLE,
                 [hu['id'], txn['child_hu_id']])
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET parent_hu_id = NULL, root_hu_id = id, '
                 'updated_at = ? WHERE id = ?' % _hu_table(),
                 [now, txn['child_hu_id']])
@@ -2122,13 +2125,13 @@ class HandlingUnitService:
         elif not txn.get('serial_id') and _hardening_enabled():
             # FR-019：qty 型装箱事件不携带物料信息，按「同箱 + 无序列/无子箱」
             # 取最新一条 material/packaging 行配对（reverse_document 按 id DESC）。
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE hu_id = ? AND serial_id IS NULL '
                 'AND child_hu_id IS NULL AND content_type IN (?, ?) '
                 'ORDER BY id DESC LIMIT 1' % ITEM_TABLE,
                 [hu['id'], CONTENT_MATERIAL, CONTENT_PACKAGING])
             if rows:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'DELETE FROM %s WHERE id = ?' % ITEM_TABLE, [rows[0]['id']])
 
     def reverse_document(self, doc_type: str, doc_id: Any,
@@ -2140,7 +2143,7 @@ class HandlingUnitService:
         可按 org_id 限定作用域，单条失败入队后继续。
         """
         if not _hardening_enabled():
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE doc_type = ? AND doc_id = ? '
                 'AND txn_type IN (?, ?, ?, ?) ORDER BY id DESC' % _tx_table(),
                 [doc_type, doc_id, TXN_PACK, TXN_SHIP, TXN_MOVE, TXN_CREATE])
@@ -2173,7 +2176,7 @@ class HandlingUnitService:
         if not _blank(org_id):
             sql += ' AND h.org_id = ?'
             params.append(org_id)
-        rows = self.ds.query(sql + ' ORDER BY t.id DESC', params)
+        rows = tenant_scoped_query(self.ds, sql + ' ORDER BY t.id DESC', params)
         reversed_count = 0
         exceptions: List[Dict[str, Any]] = []
         for row in rows:
@@ -2239,7 +2242,7 @@ class HandlingUnitService:
         item['location_id'] = hu.get('location_id')
         serial_id = row.get('serial_id')
         if not _blank(serial_id):
-            serials = self.ds.query(
+            serials = tenant_scoped_query(self.ds, 
                 'SELECT serial_no, usage_status, quality_status, item_id, '
                 'batch_id, current_location_id FROM %s WHERE id = ?' % _serial_table(),
                 [serial_id])
@@ -2259,7 +2262,7 @@ class HandlingUnitService:
         return item
 
     def _txn_history(self, hu_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE hu_id = ? ORDER BY txn_at, id' % _tx_table(),
             [hu_id])
 
@@ -2295,13 +2298,13 @@ class HandlingUnitService:
         if not _blank(org_id):
             sql += ' AND org_id = ?'
             params.append(org_id)
-        serials = self.ds.query(sql, params)
+        serials = tenant_scoped_query(self.ds, sql, params)
         if not serials:
             raise HandlingUnitError('序列号不存在：%s' % serial_no,
                                     field_name='serial_no', rule='HU_NOT_FOUND')
         matches = []
         for serial in serials:
-            item_rows = self.ds.query(
+            item_rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE serial_id = ?' % ITEM_TABLE, [serial['id']])
             current = None
             path: List[Dict[str, Any]] = []
@@ -2322,7 +2325,7 @@ class HandlingUnitService:
                 'serial': serial,
                 'current_hu': current,
                 'path': path,
-                'history': self.ds.query(
+                'history': tenant_scoped_query(self.ds, 
                     'SELECT * FROM %s WHERE serial_id = ? ORDER BY txn_at, id'
                     % _tx_table(), [serial['id']]),
             })
@@ -2342,7 +2345,7 @@ class HandlingUnitService:
             'JOIN tree t ON i.hu_id = t.id '
             "WHERE i.content_type = 'material' AND i.item_id = ?"
             % (ITEM_TABLE, ITEM_TABLE))
-        rows = self.ds.query(sql, [hu_id, item_id])
+        rows = tenant_scoped_query(self.ds, sql, [hu_id, item_id])
         return _as_float(rows[0].get('qty')) if rows else 0.0
 
     def _assert_packed_qty(self, hu_id: Any, org_id: Any,
@@ -2386,7 +2389,7 @@ class HandlingUnitService:
         links_ready = document_links_ready(self.ds)
         existing: List[Dict[str, Any]] = []
         if links_ready:
-            existing = self.ds.query(
+            existing = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE doc_type = ? AND doc_id = ? '
                 'AND COALESCE(line_id, 0) = ? AND direction = ? LIMIT 1'
                 % DOC_HU_LINK_TABLE,
@@ -2409,7 +2412,7 @@ class HandlingUnitService:
                                    'HU_NOT_FOUND')
         org_id = header.get('inventory_org_id') or header.get('org_id')
         location_id = header.get('deliver_to_location_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         packed = 0
@@ -2530,7 +2533,7 @@ class HandlingUnitService:
 
     def _receipt_contents(self, line: Dict[str, Any], org_id: Any) \
             -> List[Dict[str, Any]]:
-        serials = self.ds.query(
+        serials = tenant_scoped_query(self.ds, 
             'SELECT serial_id FROM %s WHERE doc_type = ? AND line_id = ? '
             'ORDER BY id' % _link_table(), [DOC_RECEIPT, line.get('id')])
         qty = _as_float(line.get('qty_received')) - _as_float(line.get('qty_rejected'))
@@ -2550,7 +2553,7 @@ class HandlingUnitService:
     def _resolve_batch(self, org_id: Any, item_id: Any, lot_no: Any) -> Any:
         if _blank(lot_no):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE item_id = ? AND org_id = ? AND batch_no = ?'
             % _batch_table(), [item_id, org_id, str(lot_no).strip()])
         if rows:
@@ -2581,7 +2584,7 @@ class HandlingUnitService:
         header = self._require_row(_shipment_table(), shipment_id, '交货单',
                                    'HU_NOT_FOUND')
         org_id = self._location_org(header.get('ship_from_location_id'))
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
         groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -2628,7 +2631,7 @@ class HandlingUnitService:
         from_org = header.get('from_org_id')
         to_org = header.get('to_org_id')
         to_location = header.get('to_location_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE transfer_order_id = ? AND status <> ?'
             % _transfer_line_table(), [transfer_order_id, 'cancelled'])
         groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -2725,7 +2728,7 @@ class HandlingUnitService:
                                  'HU_LINE_NOT_FOUND')
         total = _as_float(line_qty if line_qty is not None
                           else line.get('qty'))
-        allocated_rows = self.ds.query(
+        allocated_rows = tenant_scoped_query(self.ds, 
             'SELECT qty FROM %s WHERE doc_type = ? AND COALESCE(line_id, 0) = ? '
             'AND direction = ?' % DOC_HU_LINK_TABLE,
             [doc_type, line_id or 0, direction or (
@@ -2761,7 +2764,7 @@ class HandlingUnitService:
         """单据 → 容器正向清单（含容器号与状态）。"""
         if not document_links_ready(self.ds):
             return []
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT l.*, h.hu_no, h.status AS hu_status, h.hu_type, '
             'h.org_id AS hu_org_id '
             'FROM %s l JOIN %s h ON h.id = l.hu_id '
@@ -2772,7 +2775,7 @@ class HandlingUnitService:
         """容器 → 单据反查清单。"""
         if not document_links_ready(self.ds):
             return []
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE hu_id = ? ORDER BY id' % DOC_HU_LINK_TABLE,
             [hu_id])
 
@@ -2781,10 +2784,10 @@ class HandlingUnitService:
         if not document_links_ready(self.ds):
             return []
         if _blank(org_id):
-            return self.ds.query(
+            return tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE tentative = 1 ORDER BY id'
                 % DOC_HU_LINK_TABLE)
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE tentative = 1 AND org_id = ? ORDER BY id'
             % DOC_HU_LINK_TABLE, [org_id])
 
@@ -2799,7 +2802,7 @@ class HandlingUnitService:
         if not _blank(org_id):
             sql += ' AND org_id = ?'
             params.append(org_id)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         now = now_str()
         for row in rows:
             current = row.get('link_type')
@@ -2809,7 +2812,7 @@ class HandlingUnitService:
                 target = LINK_TYPE_PLANNED
             else:
                 continue
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET link_type = ?, updated_at = ? WHERE id = ?'
                 % DOC_HU_LINK_TABLE, [target, now, row['id']])
 
@@ -2829,7 +2832,7 @@ class HandlingUnitService:
             return int(existing['id'])
         now = now_str()
         doc = doc or {}
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (hu_no, hu_type, packaging_item_id, org_id, '
             ' location_id, parent_hu_id, root_hu_id, status, is_reusable, '
             ' cycle_no, gross_weight, tare_weight, net_weight, volume, uom_id, '
@@ -2850,7 +2853,7 @@ class HandlingUnitService:
         if parent_id is not None:
             parent = self._get_hu(parent_id)
             root_id = parent.get('root_hu_id') or target_id
-        self.ds.execute('UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
+        tenant_scoped_execute(self.ds, 'UPDATE %s SET root_hu_id = ? WHERE id = ?' % _hu_table(),
                         [root_id, target_id])
         self._event_service().append_event(target_id, TXN_CREATE, now, **doc)
 
@@ -2859,19 +2862,19 @@ class HandlingUnitService:
                 child = self._get_hu(row['child_hu_id'])
                 child_id = self._clone_tree(child, org_id, location_id, doc,
                                             target_id)
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, '
                     ' created_at) VALUES (?, ?, ?, 0, ?)' % ITEM_TABLE,
                     [target_id, CONTENT_HU, child_id, now])
                 continue
             batch_id = None
             if row.get('batch_id'):
-                src_batch = self.ds.query(
+                src_batch = tenant_scoped_query(self.ds, 
                     'SELECT batch_no FROM %s WHERE id = ?' % _batch_table(),
                     [row['batch_id']])
                 batch_no = src_batch[0].get('batch_no') if src_batch else None
                 batch_id = self._resolve_batch(org_id, row.get('item_id'), batch_no)
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (hu_id, content_type, item_id, batch_id, serial_id, qty, '
                 ' uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
                 [target_id, row.get('content_type') or CONTENT_MATERIAL,
@@ -2892,7 +2895,7 @@ class HandlingUnitService:
         """
         if not _alignment_enabled() or _blank(source_serial_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % _serial_table(),
             [source_serial_id])
         if not rows:
@@ -2918,7 +2921,7 @@ class HandlingUnitService:
         target_id = int(target['id'])
         if target_id != int(source_serial_id) \
                 and _blank(target.get('parent_serial_id')):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET parent_serial_id = ?, relation_type = ?, '
                 ' updated_at = ? WHERE id = ?' % _serial_table(),
                 [source_serial_id, 'transfer', now_str(), target_id])
