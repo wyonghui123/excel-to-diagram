@@ -104,6 +104,8 @@ class TestRoleCRUD:
         yield ds
 
         ds.disconnect()
+        from meta.core.datasource import _clear_data_source_cache_for_testing
+        _clear_data_source_cache_for_testing()
         if os.path.exists(db_path):
             os.unlink(db_path)
 

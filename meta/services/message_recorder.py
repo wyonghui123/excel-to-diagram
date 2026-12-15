@@ -196,24 +196,28 @@ class MessageRecorder:
         db_path = getattr(self.ds, '_db_path', None)
         if not db_path:
             return self._insert_same_connection(row)
+        conn = None
         try:
-            with sqlite3.connect(str(db_path), timeout=5) as conn:
-                existing = conn.execute(
-                    'SELECT id FROM %s WHERE dedupe_key = ?' % TABLE,
-                    (row['dedupe_key'],),
-                ).fetchone()
-                if existing:
-                    return existing[0]
-                columns = [key for key in row if row[key] is not None]
-                placeholders = ', '.join('?' for _ in columns)
-                sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-                    TABLE, ', '.join(columns), placeholders)
-                cursor = conn.execute(sql, tuple(row[key] for key in columns))
-                conn.commit()
-                return cursor.lastrowid
+            conn = sqlite3.connect(str(db_path), timeout=5)
+            existing = conn.execute(
+                'SELECT id FROM %s WHERE dedupe_key = ?' % TABLE,
+                (row['dedupe_key'],),
+            ).fetchone()
+            if existing:
+                return existing[0]
+            columns = [key for key in row if row[key] is not None]
+            placeholders = ', '.join('?' for _ in columns)
+            sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+                TABLE, ', '.join(columns), placeholders)
+            cursor = conn.execute(sql, tuple(row[key] for key in columns))
+            conn.commit()
+            return cursor.lastrowid
         except Exception as exc:  # noqa: BLE001 - 锁冲突时退回当前连接
             logger.warning('[message] 独立连接写入失败，回落当前连接: %s', exc)
             return self._insert_same_connection(row)
+        finally:
+            if conn is not None:
+                conn.close()
 
     def _find_by_dedupe_key(self, dedupe_key: str) -> Optional[Any]:
         try:
