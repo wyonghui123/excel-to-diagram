@@ -248,7 +248,7 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 | 服务 | 职责 |
 |---|---|
-| `meta/services/helpdesk_service.py` | 建单、回复、内部备注、分派/认领、升级、解决、关闭、重开、CSAT、SLA 扫描 |
+| `meta/services/helpdesk.py` | 建单、回复、内部备注、分派/认领、升级、解决、关闭、重开、CSAT、SLA 扫描 |
 | `meta/services/kb_article_service.py` | 文章创建/提交评审/发布/归档、反馈事件、搜索、可见性策略 |
 | `CaseService`（既有） | 状态/阶段流转、权限校验、审计；HR 服务只调用不绕过 |
 
@@ -455,7 +455,7 @@ UI 约束：
 | # | 范围 | 主要文件 | 验收 |
 |---|---|---|---|
 | T1 | 对象与元数据 | BO YAML：`case.yaml`（字段/渠道/权限/6 动作/列表与详情配置）、新增 `case_message.yaml` / `kb_article.yaml` / `kb_article_feedback.yaml`；迁移：表/列/索引/业务种子；`case_type.domain` + `case_link.relation` 枚举扩展；快照 | A-1/A-16/A-17/A-18 |
-| T2 | HR 服务内核 | `meta/services/helpdesk_service.py`：建单/回复/首响/内部备注/分派/认领/升级/解决/关闭/重开/CSAT | A-2/A-3/A-6/A-7 |
+| T2 | HR 服务内核 | `meta/services/helpdesk.py`：建单/回复/首响/内部备注/分派/认领/升级/解决/关闭/重开/CSAT | A-2/A-3/A-6/A-7 |
 | T3 | SLA 与作业 | `hr_helpdesk_sla_scan`（首响/解决超期、自动关闭、CSAT 邀请、去重） | A-5/A-11 |
 | T4 | 员工自助 API | `meta/api/self_service_api.py` 新增 `/self/help/*`，内部备注双重过滤 | A-1/A-4/A-7/A-9 |
 | T5 | 知识库服务 | `meta/services/kb_article_service.py`：生命周期/检索前置权限过滤/反馈事件/聚合/关联 | A-8/A-9/A-10/A-17 |

@@ -1394,7 +1394,7 @@ action_runtime:
   # 解决/关闭/重开不与平台 case.resolve/close/reopen 合并：后者面向「处置型案例」
   # （需处置动作终结/效果验证），服务台面向「问答型工单」（首响/CSAT），语义不同。
   - action_ref: case.claim
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: claim
     arg_map:
       case_id: "{id}"
@@ -1411,7 +1411,7 @@ action_runtime:
     output_schema: *case_envelope
 
   - action_ref: case.assign
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: assign
     arg_map:
       case_id: "{id}"
@@ -1434,7 +1434,7 @@ action_runtime:
     output_schema: *case_envelope
 
   - action_ref: case.escalate
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: escalate
     arg_map:
       case_id: "{id}"
@@ -1457,7 +1457,7 @@ action_runtime:
     output_schema: *case_envelope
 
   - action_ref: case.helpdesk_resolve
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: resolve
     arg_map:
       case_id: "{id}"
@@ -1480,7 +1480,7 @@ action_runtime:
     output_schema: *case_envelope
 
   - action_ref: case.helpdesk_close
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: close
     arg_map:
       case_id: "{id}"
@@ -1493,7 +1493,7 @@ action_runtime:
     output_schema: *case_envelope
 
   - action_ref: case.helpdesk_reopen
-    service: "meta.services.helpdesk_service:HelpdeskService"
+    service: "meta.services.helpdesk:HelpdeskService"
     method: reopen
     arg_map:
       case_id: "{id}"

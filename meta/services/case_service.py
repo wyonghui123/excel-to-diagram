@@ -79,6 +79,7 @@ import meta.services.case_executors  # noqa: F401 - 导入即注册领域执行�
 from meta.core.case_kernel.lifecycle import (
     CaseLifecycleError,
     assert_action_transition,
+    assert_stage,
     assert_transition,
     is_case_terminal,
     next_stage,
@@ -122,6 +123,9 @@ LINK_RELATIONS = (
 
 #: 可继续编辑行的案件状态
 EDITABLE_CASE_STATUSES = ('draft', 'open', 'in_progress')
+
+#: [B6 2026-12-14] 建单渠道（与 case.yaml channel 内联枚举一致）
+CASE_CHANNELS = ('PORTAL', 'AGENT', 'IMPORT', 'API')
 
 #: 动作组 / 动作码常量
 ACTION_GROUP_DISPOSITION = 'disposition'
@@ -659,6 +663,23 @@ class CaseService:
             due_at = (datetime.now() + timedelta(days=cfg.due_days)).isoformat(
                 sep=' ', timespec='seconds')
 
+        # [B6 2026-12-14] 服务台 profile：首响时限在建单时按 case_type.config
+        #   first_response_hours 固化一次，改派/配置变更不影响存量（D-B6-06/24）。
+        first_response_due_at = payload.get('first_response_due_at')
+        if not first_response_due_at:
+            hours = (cfg.config or {}).get('first_response_hours')
+            if hours not in (None, ''):
+                first_response_due_at = (
+                    datetime.now() + timedelta(hours=float(hours))).isoformat(
+                    sep=' ', timespec='seconds')
+
+        channel = str(payload.get('channel') or '').strip() or None
+        if channel and channel not in CASE_CHANNELS:
+            raise CaseError(
+                CASE_TYPE_INVALID,
+                'channel={0!r} 非法（合法值: {1}）'.format(
+                    channel, list(CASE_CHANNELS)))
+
         # 取号必须在业务事务之前（引擎拒绝事务内取号）
         case_no = str(payload.get('case_no') or '').strip()
         if not case_no:
@@ -699,6 +720,9 @@ class CaseService:
                 'opened_at': opened_at,
                 'opened_by': actor,
                 'due_at': due_at,
+                'channel': channel,
+                'confidential': 1 if payload.get('confidential') else 0,
+                'first_response_due_at': first_response_due_at,
                 'external_ref': payload.get('external_ref'),
                 'remark': payload.get('remark'),
                 'reopen_count': 0,
@@ -1646,6 +1670,121 @@ class CaseService:
             )
             if updated.get('severity') == 'critical':
                 on_case_opened(self._ds, updated, actor)
+            self._emit(CASE_REOPENED, case_id, {
+                'case_id': case_id,
+                'case_no': case.get('case_no'),
+                'reason': reason,
+                'reopen_count': updated.get('reopen_count'),
+            })
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return updated
+
+    # ──────────────────────────────────────────────────────────────
+    # 12b. 服务台支持（B6 2026-12-14）
+    #
+    # 服务台（HR/IT/财务/行政）需要三类平台没有单独动作的迁移：
+    #   · open → in_progress（首条回复/认领后进入处理中）
+    #   · 阶段回退仅用于 waiting_employee → in_progress 与重开
+    #   · resolved → in_progress（未关闭时重开）
+    # 这些仍是「status/stage 的单一写入口在 CaseService」，服务台只调用。
+    # ──────────────────────────────────────────────────────────────
+
+    def begin_processing(self, case_id: Any, actor: str = '',
+                         commit: bool = True) -> Dict[str, Any]:
+        """open → in_progress（幂等：已在 in_progress 直接返回）。"""
+        case = self._require_case(case_id)
+        if case.get('status') == 'in_progress':
+            return case
+        try:
+            assert_transition(case.get('status'), 'in_progress')
+        except CaseLifecycleError as exc:
+            raise _as_error(exc)
+        started = self._transaction(commit)
+        try:
+            updated = self._update_case(
+                case, status='in_progress', updated_by=actor)
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return updated
+
+    def set_stage(self, case_id: Any, stage: str, actor: str = '',
+                  allow_regress: bool = False,
+                  commit: bool = True) -> Dict[str, Any]:
+        """按 case_type.stages 设置阶段。
+
+        allow_regress=True 仅用于服务台声明过的回退边（waiting_employee →
+        in_progress、重开 → in_progress），回退目标仍必须在类型配置内。
+        """
+        case = self._require_case(case_id)
+        if is_case_terminal(case.get('status')) or case.get('status') == 'closed':
+            raise CaseError(
+                CASE_TRANSITION_INVALID,
+                '案件状态 {0!r} 不允许推进阶段'.format(case.get('status')))
+        cfg = self._load_type_for_case(case)
+        from_stage = str(case.get('stage') or '')
+        if allow_regress:
+            assert_stage(cfg, stage)
+            target = str(stage)
+        else:
+            try:
+                target = next_stage(cfg, from_stage, stage)
+            except CaseLifecycleError as exc:
+                raise _as_error(exc)
+        if target == from_stage:
+            return case
+        started = self._transaction(commit)
+        try:
+            updated = self._update_case(case, stage=target, updated_by=actor)
+            self._emit(CASE_STAGE_CHANGED, case_id, {
+                'case_id': case_id,
+                'case_no': case.get('case_no'),
+                'from_stage': from_stage,
+                'to_stage': target,
+            })
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return updated
+
+    def resume_case(self, case_id: Any, reason: str, actor: str = '',
+                    commit: bool = True) -> Dict[str, Any]:
+        """resolved → in_progress（未关闭时重开；closed 请用 reopen_case）。"""
+        case = self._require_case(case_id)
+        if case.get('status') != 'resolved':
+            raise CaseError(
+                CASE_TRANSITION_INVALID,
+                '仅 resolved 案件可重开（当前 {0!r}）'.format(case.get('status')))
+        if not str(reason or '').strip():
+            raise CaseError(CASE_TRANSITION_INVALID, '重开必须填写原因')
+        try:
+            assert_transition(case.get('status'), 'in_progress')
+        except CaseLifecycleError as exc:
+            raise _as_error(exc)
+        started = self._transaction(commit)
+        try:
+            updated = self._update_case(
+                case,
+                status='in_progress',
+                reopen_count=int(case.get('reopen_count') or 0) + 1,
+                resolved_at=None,
+                resolved_by=None,
+                closed_at=None,
+                closed_by=None,
+                close_code=None,
+                updated_by=actor,
+            )
             self._emit(CASE_REOPENED, case_id, {
                 'case_id': case_id,
                 'case_no': case.get('case_no'),

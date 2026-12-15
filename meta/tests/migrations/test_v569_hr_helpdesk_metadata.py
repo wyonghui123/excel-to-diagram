@@ -228,8 +228,10 @@ def test_migrate_creates_tables_columns_and_seeds(db_path):
             domain, stages, actions, config = row
             assert domain == 'hr'
             assert json.loads(stages) == list(v569.HR_STAGES)
-            assert json.loads(actions) == list(v569.HR_ACTIONS)
+            # 服务台无处置动作：allowed_action_codes 为空
+            assert json.loads(actions) == []
             cfg = json.loads(config)
+            assert cfg['allowed_actions'] == list(v569.HR_ACTIONS)
             assert set(cfg) <= v569.CONFIG_KEYS
             assert cfg['kb_category'] in v569.KB_CATEGORIES
 

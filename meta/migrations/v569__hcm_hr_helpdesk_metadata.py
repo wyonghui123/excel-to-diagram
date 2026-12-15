@@ -224,7 +224,10 @@ NEW_ENUMS = (
 #: HR 工单阶段顺序（§2.6；lint L3：首=初始、末=验证）
 HR_STAGES = ('triage', 'assigned', 'in_progress', 'waiting_employee', 'resolved')
 
-#: 6 个服务台通用动作码（与 case.yaml action_runtime 声明一致；HR/IT/财务共用）
+#: 6 个服务台通用动作码（与 case.yaml action_runtime 声明一致；HR/IT/财务共用）。
+#: 注意：写 config.allowed_actions，**不写** allowed_action_codes ——
+#: 后者语义是「可提出的 case_action 执行器码」（lint L12 要求注册执行器），
+#: 服务台动作是 BO 动作而非处置动作，两者不是同一事实（D-B6-26）。
 HR_ACTIONS = ('claim', 'assign', 'escalate', 'helpdesk_resolve',
               'helpdesk_close', 'helpdesk_reopen')
 
@@ -239,7 +242,7 @@ CASE_TYPES = (
         'default_severity': 'minor',
         'stages': HR_STAGES,
         'reason_enum_type_id': 'HR_CASE_REASON',
-        'allowed_action_codes': HR_ACTIONS,
+        'allowed_action_codes': [],
         'due_days': 5,
         'action_due_days': 2,
         'verification_days': 7,
@@ -266,7 +269,7 @@ CASE_TYPES = (
         'default_severity': 'major',
         'stages': HR_STAGES,
         'reason_enum_type_id': 'HR_CASE_REASON',
-        'allowed_action_codes': HR_ACTIONS,
+        'allowed_action_codes': [],
         'due_days': 3,
         'action_due_days': 2,
         'verification_days': 7,
@@ -293,7 +296,7 @@ CASE_TYPES = (
         'default_severity': 'major',
         'stages': HR_STAGES,
         'reason_enum_type_id': 'HR_COMPLAINT_REASON',
-        'allowed_action_codes': HR_ACTIONS,
+        'allowed_action_codes': [],
         'due_days': 5,
         'action_due_days': 2,
         'verification_days': 7,
@@ -320,7 +323,7 @@ CASE_TYPES = (
         'default_severity': 'major',
         'stages': HR_STAGES,
         'reason_enum_type_id': 'HR_APPEAL_REASON',
-        'allowed_action_codes': HR_ACTIONS,
+        'allowed_action_codes': [],
         'due_days': 10,
         'action_due_days': 3,
         'verification_days': 7,
@@ -340,6 +343,11 @@ CASE_TYPES = (
                        '首响 8 小时、解决 10 天，需 HR 主管参与结论。',
     },
 )
+
+#: 服务台动作白名单写 config.allowed_actions；allowed_action_codes 保持空
+#: （后者只承载 case_action 执行器码，服务台没有处置动作，D-B6-26）
+for _case_type_spec in CASE_TYPES:
+    _case_type_spec['config']['allowed_actions'] = list(HR_ACTIONS)
 
 CASE_TYPE_CODES = tuple(item['code'] for item in CASE_TYPES)
 ENUM_IDS = tuple(item[0] for item in NEW_ENUMS)
@@ -378,6 +386,8 @@ CONFIG_KEYS = frozenset({
     'first_response_hours', 'close_after_days', 'reopen_days', 'csat_enabled',
     'close_codes', 'kb_category', 'eligible_org_types', 'reply_templates',
     'work_calendar',
+    # 服务台动作白名单（BO 动作码；与 case_action 执行器码 allowed_action_codes 分离）
+    'allowed_actions',
 })
 
 KB_CATEGORIES = frozenset({
@@ -699,10 +709,14 @@ def _verify_config(conn):
         if tuple(cfg.stages) != tuple(HR_STAGES):
             problems.append('%s stages=%r（期望 %r）'
                             % (spec['code'], cfg.stages, list(HR_STAGES)))
+        if cfg.allowed_action_codes:
+            problems.append('%s allowed_action_codes 应为空（服务台无处置动作）'
+                            % spec['code'])
+        declared_actions = set((cfg.config or {}).get('allowed_actions') or [])
         missing_actions = [code for code in HR_ACTIONS
-                           if code not in cfg.allowed_action_codes]
+                           if code not in declared_actions]
         if missing_actions:
-            problems.append('%s allowed_action_codes 缺 %s'
+            problems.append('%s config.allowed_actions 缺 %s'
                             % (spec['code'], missing_actions))
         config = dict(cfg.config or {})
         unknown = sorted(set(config) - CONFIG_KEYS)

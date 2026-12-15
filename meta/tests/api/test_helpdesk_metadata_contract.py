@@ -151,7 +151,10 @@ def test_helpdesk_actions_are_domain_neutral_and_used_by_every_type():
     assert HELPDESK_ACTIONS <= detail_actions
 
     for spec in v569.CASE_TYPES:
-        assert set(spec['allowed_action_codes']) == HELPDESK_ACTIONS
+        # 服务台动作白名单在 config.allowed_actions，allowed_action_codes 仅承载
+        # case_action 执行器码（服务台没有处置动作 → 必须为空，lint L12）
+        assert spec['allowed_action_codes'] == []
+        assert set(spec['config']['allowed_actions']) == HELPDESK_ACTIONS
 
 
 # ─────────────────────────────────────────────────────────────────────────────
