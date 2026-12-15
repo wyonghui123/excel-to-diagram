@@ -741,9 +741,7 @@ ui_view_config:
         variant: danger
         permission: recruiting_requisition:close
         action: recruiting_requisition.close
-        visible_when:
-          field: status
-          in: [OPEN, ON_HOLD]
+        visible_when: "status in ['OPEN', 'ON_HOLD']"
         confirm_message: "关闭后未终态的申请将转 WITHDRAWN，确定关闭吗？"
       - id: cancel
         label: 取消
@@ -751,7 +749,5 @@ ui_view_config:
         variant: secondary
         permission: recruiting_requisition:cancel
         action: recruiting_requisition.cancel
-        visible_when:
-          field: status
-          in: [DRAFT, PENDING_APPROVAL]
+        visible_when: "status in ['DRAFT', 'PENDING_APPROVAL']"
         confirm_message: "取消后需求不可恢复，确定取消吗？"

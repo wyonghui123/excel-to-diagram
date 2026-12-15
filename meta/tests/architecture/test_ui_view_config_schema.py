@@ -76,6 +76,27 @@ def test_null_default_sort_allowed():
     assert result["schema"] == []
 
 
+def test_action_visible_when_must_be_expression_string():
+    """[D14-03] 详情动作 visible_when 只允许字符串表达式；对象形态被 evaluateCondition 判恒真。
+
+    列表行动作走 evalCondition，对象形态是合法文法（如 case_action.yaml），不在此收紧。
+    """
+    object_form = {"field": "status", "in": ["OPEN", "ON_HOLD"]}
+    detail_raw = _raw(ui_view_config={
+        "detail": {"actions": [{"id": "close", "visible_when": object_form}]},
+    })
+    result = validate_docs(docs=[("demo.yaml", detail_raw)])
+    assert len(result["schema"]) == 1
+    list_raw = _raw(ui_view_config={
+        "list": {"actions": [{"id": "close", "visible_when": object_form}]},
+    })
+    assert validate_docs(docs=[("demo.yaml", list_raw)])["schema"] == []
+    ok_raw = _raw(ui_view_config={
+        "detail": {"actions": [{"id": "close", "visible_when": "status in ['OPEN']"}]},
+    })
+    assert validate_docs(docs=[("demo.yaml", ok_raw)])["schema"] == []
+
+
 def test_report_kpi_typo_blocked():
     """report 键名收紧：kpis 拼成 kpi 必须报错，不再静默无指标。"""
     raw = _raw(ui_view_config={

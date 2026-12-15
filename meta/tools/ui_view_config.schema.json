@@ -113,7 +113,20 @@
         "type": { "type": "string" },
         "icon": { "type": "string" },
         "permission": { "type": "string" },
-        "position": { "type": "string" }
+        "position": { "type": "string" },
+        "visible_when": {
+          "type": ["string", "object"],
+          "description": "列表行动作支持对象条件（evalCondition）；详情动作另见 detailAction（只允许字符串）。"
+        }
+      }
+    },
+    "detailAction": {
+      "allOf": [{ "$ref": "#/$defs/action" }],
+      "properties": {
+        "visible_when": {
+          "type": "string",
+          "description": "[D14-03] 详情动作显隐必须是 safeExpression 字符串；对象形态会被 evaluateCondition 判为恒真。"
+        }
       }
     },
     "list": {
@@ -185,6 +198,7 @@
         "title": { "type": "string" },
         "layout": { "type": "string" },
         "customFetcher": { "type": "string" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/detailAction" } },
         "data_source": {
           "type": "object",
           "description": "详情取数来源声明。声明后 detail 下的字段清单视为外部数据（专用端点/联查派生），不做本对象字段引用校验，与 list.data_source 同口径。"
