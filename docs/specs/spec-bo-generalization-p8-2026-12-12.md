@@ -1923,3 +1923,18 @@ export async function confirmAction({
 3. **D14-11 / P2**：`candidate:sensitive_read` 开箱不授任何角色是否符合安全预期（若演示需要 HR 揭示则补演示授权）。
 4. **D14-06 审计链改造**：异步审计批量串链是否接受「flush 时按批量一次性回读上一条 hash」带来的轻微写放大。
 5. **§17.6** 的 `RequestCreateView` 挂起仍在待处理；若先做 B1–B7，该项保持独立不阻塞。
+
+### 18.7 实施记录（2026-12-15 第一轮：B1 + B2）
+
+**环境备注**：执行期间有并发会话在同一工作树高频提交（零售 R5/供应商/HCM 自动化等），出现两次 `.git/index.lock` 残留锁（已确认无 git 进程后清理）和一次在途 schema 导致共享 app 启动失败；因此每批改完立即用显式 pathspec 提交。
+
+| 项 | 提交 | 改动 | 验证 |
+|---|---|---|---|
+| D14-01 + D14-02 | `518f5837` | `server.py` 白名单加 `retail`；`retail_api.py` 11 条路由接入 `login_required`/`require_permission`/`require_permission_any`（读接口登录即可、写接口映射 `retail:reconcile_day_close`/`retail:close_day`/`retail:submit_transaction`/`retail:post_transaction`）；3 个 retail API 测试文件补管理员登录态；新增 401/403 用例；集成测试新增 `test_retail_endpoints_not_blocked`（修复前 410 红，修复后已通过该断言） | `test_retail_api.py` 10 passed（含 2 条新鉴权用例）；prices/day_close 同轮通过；集成测试文件其余用例受并发方在途 `retail_returns.yaml`/守卫未完成影响，待复跑 |
+| D14-03 | `0dbdb39e` | `recruiting_requisition.yaml` close/cancel `visible_when` 改字符串表达式；`ui_view_config.schema.json` 新增 `$defs/detailAction`（详情动作 `visible_when` 仅字符串）并挂到 `detail.actions`；`test_ui_view_config_schema.py` 补对象形态拒绝/列表对象形态放行用例 | 待与 D14-14 同批复跑 `test_ui_view_config_schema.py` |
+| D14-14 | `1bab7f5a` | `kb_article.yaml` seeds.numbering 改 `SEQ:6`（对齐 B6 规格 §2.7 与 v569 镜像）；`test_helpdesk_metadata_contract.py` 增加 YAML↔迁移 pattern 一致性断言 | 待复跑（与 B6 契约同文件） |
+| D14-05 | `7d463567`、`c79eb805` | 新增 `meta/core/row_visibility.py`（策略表 + 查询条件注入 + 结果兜底）；`bo_framework._dispatch_interceptors` 挂载；新增 `test_case_message_visibility.py`（PUBLIC/INTERNAL 造数，列表/详情×有/无 `read_internal`）。关键修正：条件用 `eq`/`or` 组，不用 `in`（`data_permission_filter` 回写会丢 `in` 的 values 导致列表空） | 修正前 1 条失败（列表被过滤空）、修正后待复跑 4 条 |
+| D14-04 | `da2a9736`、`41f6c030` | `INFLIGHT_STATUSES` 去 `ACCEPTED`（ACCEPTED 的 `hire()` 已生成 assignment 计入 `count_position_occupancy`）；`_count_inflight_offers` 动态占位符；新增「容量 2 连续接受 2 份 Offer 成功」回归用例 | 首跑因占位符 bug 4 failed；修正后后台复跑中 |
+| D14-16 | 无需改动 | 已在并发提交 `74cb3bb4` 对齐：`action_runtime.action_ref` 采用点号是 loader 规范用法（与 `_transition_actions.yaml` docstring 示例一致），详情动作测试同步为点号；冒号形态属于 `state_transitions` 的 action_ref，两套命名空间并存非缺陷 | 关闭（误报） |
+
+**状态**：B1、B2 代码与测试已提交；B2 的 4 个测试文件需在并发会话稳定后复跑确认（`test_ui_view_config_schema.py`、`test_helpdesk_metadata_contract.py`、`test_case_message_visibility.py`、`test_offer_service.py`）。**B3（审计链）、B4（transition 缓存）、B5（零售驳回回执/作废并发）、B6（前端三项）、B7（门禁回收）尚未开始**，按 §18.3/§18.5 直接续做即可。
