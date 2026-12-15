@@ -4,6 +4,7 @@
       ref="metaListRef"
       :object-type="objectType"
       :options="listOptions"
+      :initial-filters="initialFilters"
       :enable-detail="enableDetail"
       :enable-auto-crud="enableAutoCrud"
       :extra-batch-actions="extraBatchActions"
@@ -56,6 +57,11 @@ const props = defineProps({
   enableAutoCrud: {
     type: Boolean,
     default: true
+  },
+  // [B6-T9 2026-12-15] 菜单声明下发的预设视图配置（page_config.initial_filters）
+  pageConfig: {
+    type: Object,
+    default: () => ({})
   }
 })
 
@@ -65,9 +71,15 @@ const metaListRef = ref(null)
 
 const listOptions = computed(() => ({
   autoLoad: true,
-  pageSize: props.pageSize,
+  pageSize: props.pageConfig?.page_size || props.pageSize,
   debug: props.debug
 }))
+
+// 预设视图筛选（菜单数据 → 列表初始过滤；前端不出现域/类型码硬编码）
+const initialFilters = computed(() => {
+  const filters = props.pageConfig?.initial_filters
+  return filters && typeof filters === 'object' ? filters : {}
+})
 
 // [FIX 2026-06-29] 行双击触发 detail action (与点击 detail 按钮行为一致)
 //   - Spec: docs/specs/useMetaList-refactor/spec-base-v1.0.0.md #15

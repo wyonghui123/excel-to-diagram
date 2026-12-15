@@ -808,6 +808,15 @@ def register_all_bo_actions(registry=None):
     except Exception as e:  # noqa: BLE001 - 可用性注册失败不阻断动作注册
         logger.warning("[BO Action] Case 动作可用性注册失败: %s", str(e))
 
+    # [B6-T8 2026-12-15] 知识文章动作可用性 provider（生命周期状态约束）
+    try:
+        from meta.services.kb_article_service import (
+            register_kb_article_availability,
+        )
+        register_kb_article_availability()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[BO Action] KB Article 动作可用性注册失败: %s", str(e))
+
     # ==================== 41-48: 供应商寄售消耗 / 结算 ====================
     # 8 个动作已迁至 consignment_consumption.yaml / consignment_settlement.yaml
     # 的 action_runtime 声明（P2-M2-B3）。

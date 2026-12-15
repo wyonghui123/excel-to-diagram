@@ -288,6 +288,17 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           icon: tab.icon || 'settings',
           type: 'custom'
         })
+      } else if (tab.type === 'case_messages' || tab.type === 'kb_feedback') {
+        // [B6-T6/T8 2026-12-15] 通用对象自定义面板：由 ui_view_config tab 声明，
+        // DetailPageContent 按 section.key / section.type 渲染对应通用组件。
+        sections.push({
+          key: tab.id || tab.type,
+          label: tab.label || '',
+          icon: tab.icon || (tab.type === 'case_messages' ? 'chat' : 'feedback'),
+          type: 'custom',
+          panelType: tab.type,
+          display: 'always'
+        })
       }
     }
   } else if (facets.length > 0) {

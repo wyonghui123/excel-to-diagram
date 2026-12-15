@@ -115,6 +115,25 @@ def _declared_enum_values(object_type: str, field_id: str) -> Tuple[str, ...]:
     return result
 
 
+def _declared_enum_entries(object_type: str, field_id: str) -> List[Dict[str, str]]:
+    """读取 BO 声明中字段的内联枚举 value/label（管理面板展示用）。"""
+    declaration = load_declaration(object_type) or {}
+    entries: List[Dict[str, str]] = []
+    for item in declaration.get('fields') or ():
+        if not isinstance(item, dict) or item.get('id') != field_id:
+            continue
+        for entry in item.get('enum_values') or ():
+            if isinstance(entry, dict):
+                value = entry.get('value')
+                if value not in (None, ''):
+                    entries.append({'value': str(value),
+                                    'label': str(entry.get('label') or value)})
+            elif entry not in (None, ''):
+                entries.append({'value': str(entry), 'label': str(entry)})
+        break
+    return entries
+
+
 def _assert_in_declared_enum(object_type: str, field_id: str, value: Any,
                              code: str, label: str) -> str:
     text = str(value if value is not None else '').strip()
@@ -501,6 +520,40 @@ class KbArticleService:
     # 3. 反馈事件 + 读时聚合
     # ──────────────────────────────────────────────────────────────
 
+    def list_feedback(self, article_id: Any) -> Dict[str, Any]:
+        """管理侧反馈面板：读时聚合 + 明细（原因/来源 label 来自 YAML）。"""
+        self._load_article(article_id)
+        rows = self._ds.query(
+            'SELECT * FROM kb_article_feedback WHERE tenant_id = ? '
+            'AND article_id = ? ORDER BY created_at DESC, id DESC',
+            [self._tenant_id, article_id])
+        reason_labels = {
+            entry['value']: entry['label']
+            for entry in _declared_enum_entries(
+                'kb_article_feedback', 'reason_code')
+        }
+        source_labels = {
+            entry['value']: entry['label']
+            for entry in _declared_enum_entries(
+                'kb_article_feedback', 'source')
+        }
+        items: List[Dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            code = str(item.get('reason_code') or '')
+            item['reason_label'] = reason_labels.get(code, code)
+            source = str(item.get('source') or '')
+            item['source_label'] = source_labels.get(source, source)
+            items.append(item)
+        return {
+            'stats': self.feedback_stats(article_id),
+            'items': items,
+            'reason_options': [
+                {'value': key, 'label': value}
+                for key, value in reason_labels.items()
+            ],
+        }
+
     def submit_feedback(self, article_id: Any, helpful: Any,
                         reason_code: Optional[str] = None,
                         query_text: str = '', source: str = DEFAULT_FEEDBACK_SOURCE,
@@ -659,6 +712,39 @@ class KbArticleService:
             [self._tenant_id, RELATION_KNOWLEDGE_ARTICLE,
              OBJECT_TYPE_KB_ARTICLE, str(article_id)])
         return [dict(row) for row in rows]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [B6-T8] 管理侧动作可用性（状态约束 + 动态原因选项）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def register_kb_article_availability() -> None:
+    """注册 kb_article 动作可用性 provider（幂等）。"""
+    from meta.services.ui_action_availability import register_availability
+    register_availability('kb_article', kb_article_availability)
+
+
+def kb_article_availability(record: Dict[str, Any], action_id: str,
+                            base: Dict[str, Any], data_source
+                            ) -> Optional[Dict[str, Any]]:
+    status = str(record.get('status') or '')
+    if action_id == 'kb_article.submit_review':
+        if status != STATUS_DRAFT:
+            return {'enabled': status == STATUS_IN_REVIEW,
+                    'reason': ('' if status == STATUS_IN_REVIEW
+                               else '仅草稿可提交评审')}
+        return {'enabled': True, 'reason': ''}
+    if action_id == 'kb_article.publish':
+        if status != STATUS_IN_REVIEW:
+            return {'enabled': False, 'reason': '仅评审中文章可发布'}
+        return {'enabled': True, 'reason': ''}
+    if action_id == 'kb_article.archive':
+        if status != STATUS_PUBLISHED:
+            return {'enabled': status == STATUS_ARCHIVED,
+                    'reason': ('' if status == STATUS_ARCHIVED
+                               else '仅已发布文章可归档')}
+        return {'enabled': True, 'reason': ''}
+    return None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

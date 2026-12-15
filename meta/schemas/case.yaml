@@ -811,6 +811,20 @@ indexes:
     description: 父子 / 复发追溯
 
 ui_view_config:
+  # [B6-T9 2026-12-15] 域入口 = 通用 case 页的预设视图（入口名称/筛选为菜单数据，
+  # 由 MenuAutoGenerator 生成；不新建 HR 专用页面/路由/组件）。
+  menu:
+    presets:
+      - code: hr-helpdesk
+        label: HR 服务台
+        path: /hr-helpdesk
+        parent: hr-core
+        icon: Service
+        color: "#409EFF"
+        sort_order: 30
+        description: HR 人事问询 / 投诉 / 申诉工单统一工作台
+        filters:
+          case_type_code__in: HR_POLICY_INQUIRY,HR_TRANSACTION_ISSUE,HR_COMPLAINT,HR_CASE_APPEAL
   list:
     detail_mode: drawer
     title: 案例
@@ -989,6 +1003,14 @@ ui_view_config:
         label: 重开工单
         input_fields:
           - {field: reason, label: 重开原因, type: textarea, required: true}
+      - action: case.post_message
+        label: 回复员工
+        input_fields:
+          - {field: body, label: 回复内容, type: textarea, rows: 3, required: true}
+      - action: case.add_internal_note
+        label: 内部备注
+        input_fields:
+          - {field: body, label: 内部备注, type: textarea, rows: 3, required: true}
     tabs:
       # [K10e 2026-11-20] 通用阶段步进：阶段来源 = case_types.stages，当前值 = stage
       - id: stage
@@ -1009,6 +1031,11 @@ ui_view_config:
         type: fields
         order: 20
         fields: [source_object_type, source_object_id, source_doc_no, parent_case_id, external_ref]
+      # [B6-T6] 工单消息时间线：员工可见回复与内部备注分栏（后端按权限过滤）
+      - id: messages
+        label: 消息
+        type: case_messages
+        order: 25
       - id: tasks
         label: 任务与审批
         type: association
@@ -1511,6 +1538,48 @@ action_runtime:
         case_id: {type: integer}
         id: {type: integer}
         reason: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.post_message
+    service: "meta.services.helpdesk:HelpdeskService"
+    method: post_message
+    arg_map:
+      case_id: "{id}"
+      body: "{params.body}"
+      actor: "{actor}"
+    description: "代理回复员工（PUBLIC 消息；首条触发首响）"
+    permission: case_message:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - body
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        body: {type: string}
+    output_schema: *case_envelope
+
+  - action_ref: case.add_internal_note
+    service: "meta.services.helpdesk:HelpdeskService"
+    method: add_internal_note
+    arg_map:
+      case_id: "{id}"
+      body: "{params.body}"
+      actor: "{actor}"
+    description: "代理写内部备注（INTERNAL；不触发首响）"
+    permission: case_message:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - body
+      properties:
+        case_id: {type: integer}
+        id: {type: integer}
+        body: {type: string}
     output_schema: *case_envelope
 
   - action_ref: case.helpdesk_sla_scan

@@ -369,6 +369,17 @@ indexes:
     description: 过期提醒扫描
 
 ui_view_config:
+  # [B6-T9 2026-12-15] 知识库入口（通用 kb_article 页预设视图，MenuAutoGenerator 生成）
+  menu:
+    presets:
+      - code: hr-knowledge
+        label: 知识库
+        path: /hr-knowledge
+        parent: hr-core
+        icon: Reading
+        color: "#67C23A"
+        sort_order: 40
+        description: 知识文章编写、评审、发布与反馈分析
   list:
     detail_mode: drawer
     title: 知识文章
@@ -453,6 +464,11 @@ ui_view_config:
         type: fields
         order: 30
         fields: [published_at, expires_at, last_reviewed_at, reviewed_by, ai_generated, content_hash, view_count, created_at, updated_at]
+      # [B6-T8] 反馈聚合 / 原因查看（读时聚合，原因 label 来自 YAML 枚举）
+      - id: feedback
+        label: 反馈分析
+        type: kb_feedback
+        order: 40
 
 action_runtime:
   - action_ref: kb_article.submit_review

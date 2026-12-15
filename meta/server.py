@@ -224,6 +224,8 @@ from meta.api.wms_task_confirm_api import wms_task_confirm_bp   # [A15 2026-11-2
 from meta.api.wms_mobile_api import wms_mobile_bp   # [P3-B2 2026-11-27] RF/移动端执行详情（只读）
 from meta.api.self_service_api import (   # [HCM 自助门户 P0 2026-12-09] /api/v1/self/*
     self_service_bp, init_self_service_api)
+from meta.api.helpdesk_api import (   # [B6-T6 2026-12-15] 服务台代理侧消息接口
+    helpdesk_bp, init_helpdesk_api)
 from meta.api.public_verify_api import (   # [HCM 自助门户 P1 2026-12-10] 公开核验
     public_verify_bp, init_public_verify_api)
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
@@ -1118,6 +1120,8 @@ def create_app(db_path=None):
     # [HCM 自助门户 P0 2026-12-09] /api/v1/self/*（app_builder 同址补齐）。
     init_self_service_api(data_source)
     app.register_blueprint(self_service_bp)
+    init_helpdesk_api(data_source)
+    app.register_blueprint(helpdesk_bp)
     # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII，未装配注册表 → 503）。
     init_public_verify_api(data_source)
     app.register_blueprint(public_verify_bp)

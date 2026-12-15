@@ -68,5 +68,24 @@ export default [
     name: 'self-service-request-detail',
     component: () => import('@/views/self-service/RequestDetailView.vue'),
     meta: { title: '申请详情', requiresAuth: true, hiddenFromMenu: true }
+  },
+  // [B6-T7 2026-12-15] 通用员工帮助中心（非 HR 专属：类型/分类/入口由服务配置下发）
+  {
+    path: '/self/help',
+    name: 'self-help',
+    component: () => import('@/views/self/HelpCenterView.vue'),
+    meta: { title: '帮助中心', requiresAuth: true }
+  },
+  {
+    path: '/self/help/cases',
+    name: 'self-help-cases',
+    component: () => import('@/views/self/MyHelpCasesView.vue'),
+    meta: { title: '我的工单', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
+    path: '/self/help/cases/:id',
+    name: 'self-help-case-detail',
+    component: () => import('@/views/self/HelpCaseDetailView.vue'),
+    meta: { title: '工单详情', requiresAuth: true, hiddenFromMenu: true }
   }
 ]

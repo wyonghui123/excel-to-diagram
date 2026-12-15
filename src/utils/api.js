@@ -51,6 +51,42 @@ export const selfServiceApi = {
 }
 
 /**
+ * [B6-T7 2026-12-15] 通用员工帮助中心（/api/v1/self/help/*）
+ * 可建单类型 / 分类 / 反馈原因均由服务端配置下发，前端不写死域或分类。
+ */
+export const selfHelpApi = {
+  getTypes: () => apiV1.get('/self/help/types'),
+  listArticles: (params = {}) => apiV1.get('/self/help/articles', { params }),
+  getArticle: (id) => apiV1.get(`/self/help/articles/${id}`),
+  submitArticleFeedback: (id, payload) =>
+    apiV1.post(`/self/help/articles/${id}/feedback`, payload),
+  createCase: (payload) => apiV1.post('/self/help/cases', payload),
+  listCases: (params = {}) => apiV1.get('/self/help/cases', { params }),
+  getCase: (id) => apiV1.get(`/self/help/cases/${id}`),
+  postMessage: (id, payload) =>
+    apiV1.post(`/self/help/cases/${id}/messages`, payload),
+  closeCase: (id, payload = {}) =>
+    apiV1.post(`/self/help/cases/${id}/close`, payload),
+  reopenCase: (id, payload = {}) =>
+    apiV1.post(`/self/help/cases/${id}/reopen`, payload),
+  submitCsat: (id, payload) =>
+    apiV1.post(`/self/help/cases/${id}/csat`, payload)
+}
+
+/**
+ * [B6-T6/T8 2026-12-15] 服务台工作台代理侧辅助接口
+ * 消息时间线 / 知识文章反馈面板；权限由后端接口校验。
+ */
+export const helpdeskApi = {
+  listMessages: (caseId) =>
+    apiV1.get(`/helpdesk/cases/${caseId}/messages`),
+  postMessage: (caseId, payload) =>
+    apiV1.post(`/helpdesk/cases/${caseId}/messages`, payload),
+  getArticleFeedback: (articleId) =>
+    apiV1.get(`/kb/articles/${articleId}/feedback`)
+}
+
+/**
  * 公开文书核验（无需登录，零 PII）
  * 依据: P1 规格 §6 / GET /api/v1/public/documents/verify/<code>
  */

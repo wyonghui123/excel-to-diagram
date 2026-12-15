@@ -455,3 +455,7 @@ class UIViewConfig:
     #   kpis/default_measures/default_dimensions 的 id 交叉引用由
     #   declaration_schema 在加载期校验；未声明时为空 dict。
     analytics_board: Dict[str, Any] = field(default_factory=dict)
+    # [B6-T9 2026-12-15] YAML `ui_view_config.menu` 原样透传：
+    #   `presets` 列表声明同一对象页的预设视图菜单（MenuAutoGenerator 生成，
+    #   不手写菜单 SQL）；顶层 `code/label/...` 仍由 init_menu_permissions 覆盖系统菜单。
+    menu: Dict[str, Any] = field(default_factory=dict)

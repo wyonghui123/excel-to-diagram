@@ -734,6 +734,67 @@ class HelpdeskService:
                 '工单不存在: {0!r}'.format(case_id))
         return case
 
+    def list_messages(self, case_id: Any,
+                      include_internal: bool = False) -> List[Dict[str, Any]]:
+        """代理侧时间线：按可见域过滤（INTERNAL 仅授权代理人可见）。"""
+        case = self._load_case(case_id)
+        clauses = ['tenant_id = ?', 'case_id = ?']
+        params: List[Any] = [self._tenant_id, case.get('id')]
+        if not include_internal:
+            clauses.append('visibility = ?')
+            params.append(VISIBILITY_PUBLIC)
+        rows = self._ds.query(
+            'SELECT * FROM case_messages WHERE {0} '
+            'ORDER BY created_at, id'.format(' AND '.join(clauses)), params)
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            if (not include_internal and
+                    str(item.get('visibility') or '') != VISIBILITY_PUBLIC):
+                continue
+            result.append(item)
+        return result
+
+    def list_help_types(self, org_id: Any = None) -> List[Dict[str, Any]]:
+        """自助入口可建单类型：仅返回声明了服务台 profile 的 case_type。"""
+        rows = self._ds.query(
+            'SELECT * FROM case_types WHERE tenant_id = ? AND status = ? '
+            'ORDER BY sort_order, id', [self._tenant_id, 'active'])
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            cfg = CaseTypeConfig.from_row(row)
+            config = dict(cfg.config or {})
+            if HELPDESK_PROFILE_KEY not in config:
+                continue
+            eligible = [int(item) for item in (config.get('eligible_org_types') or [])]
+            if eligible and org_id not in (None, ''):
+                try:
+                    if int(org_id) not in eligible:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            reasons: List[Dict[str, str]] = []
+            enum_type_id = row.get('reason_enum_type_id')
+            if enum_type_id:
+                values = self._ds.query(
+                    'SELECT code, name FROM enum_values WHERE enum_type_id = ? '
+                    'AND is_active = 1 ORDER BY sort_order, id', [enum_type_id])
+                reasons = [
+                    {'value': str(item.get('code')),
+                     'label': str(item.get('name') or item.get('code'))}
+                    for item in values if item.get('code')
+                ]
+            result.append({
+                'code': row.get('code'),
+                'name': row.get('name') or row.get('code'),
+                'description': row.get('description') or '',
+                'domain': row.get('domain') or '',
+                'kb_category': str(config.get('kb_category') or ''),
+                'default_severity': row.get('default_severity') or 'minor',
+                'reasons': reasons,
+            })
+        return result
+
     def employee_open_ticket(self, payload: Dict[str, Any], opened_by: str,
                              author_name: str = '', org_id: Any = None,
                              commit: bool = True) -> Dict[str, Any]:

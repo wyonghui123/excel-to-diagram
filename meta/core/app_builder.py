@@ -428,6 +428,10 @@ class ApplicationBuilder:
         from meta.api.self_service_api import (
             self_service_bp, init_self_service_api,
         )
+        # [B6-T6 2026-12-15] 服务台代理侧消息接口（与 /self/help 分域）。
+        from meta.api.helpdesk_api import (
+            helpdesk_bp, init_helpdesk_api,
+        )
         # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII）。
         from meta.api.public_verify_api import (
             public_verify_bp, init_public_verify_api,
@@ -505,6 +509,8 @@ class ApplicationBuilder:
         # [HCM 自助门户 P0 2026-12-09] 员工自助端点（身份一次解析后下传）。
         init_self_service_api(self._data_source)
         app.register_blueprint(self_service_bp)
+        init_helpdesk_api(self._data_source)
+        app.register_blueprint(helpdesk_bp)
         init_public_verify_api(self._data_source)
         app.register_blueprint(public_verify_bp)
         app.register_blueprint(meta_util_bp)

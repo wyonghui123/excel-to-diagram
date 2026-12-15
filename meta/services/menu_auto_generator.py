@@ -402,7 +402,51 @@ class MenuAutoGenerator:
 
                 if obj.ui_view_config.list and obj.ui_view_config.list.columns:
                     menus.append(self.generate_object_list_menu(obj))
+                    menus.extend(
+                        self.generate_preset_menus(obj))
         return menus
+
+    def generate_preset_menus(self, meta_obj: MetaObject) -> List[Dict]:
+        """[B6-T9 2026-12-15] 从 ui_view_config.menu.presets 生成预设视图菜单。
+
+        - 入口名称/路径/图标/排序/筛选全部来自 BO YAML（菜单是数据，不是代码分支）；
+        - 复用同一对象页（page_type=object_list + primary_object_type），
+          预设筛选放 page_config.initial_filters（由前端 GenericObjectList → MetaListPage 消费）；
+        - 与自动列表菜单同样 auto_generated=1，不写成 SQL 种子。
+        """
+        menu_cfg = getattr(meta_obj.ui_view_config, 'menu', None) or {}
+        presets = menu_cfg.get('presets') if isinstance(menu_cfg, dict) else None
+        if not presets:
+            return []
+        base = self.generate_object_list_menu(meta_obj)
+        results: List[Dict] = []
+        for preset in presets:
+            if not isinstance(preset, dict):
+                continue
+            code = str(preset.get('code') or '').strip()
+            if not code:
+                continue
+            item = dict(base)
+            item['menu_code'] = code
+            item['menu_name'] = str(
+                preset.get('label') or preset.get('name') or code)
+            item['menu_path'] = str(
+                preset.get('path') or preset.get('route') or f'/{code}')
+            item['parent_menu'] = str(
+                preset.get('parent') or base.get('parent_menu') or '')
+            item['icon'] = str(preset.get('icon') or 'Box')
+            item['color'] = str(preset.get('color') or '')
+            item['sort_order'] = int(preset.get('sort_order', 99))
+            item['description'] = str(preset.get('description') or '')
+            page_config = dict(base.get('page_config') or {})
+            if preset.get('title'):
+                page_config['page_title'] = str(preset['title'])
+            filters = preset.get('filters') or preset.get('initial_filters')
+            if isinstance(filters, dict) and filters:
+                page_config['initial_filters'] = filters
+            item['page_config'] = page_config
+            results.append(item)
+        return results
 
     def persist_to_db(self, data_source, menus: List[Dict] = None, force: bool = False) -> int:
         """将菜单记录持久化到 menus 导航表

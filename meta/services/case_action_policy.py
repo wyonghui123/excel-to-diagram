@@ -23,6 +23,18 @@ _EDITABLE_STATUSES = frozenset({'draft', 'open', 'in_progress'})
 _ACTION_PENDING_STATUSES = frozenset({'approval_pending'})
 _ACTION_CANCELLABLE_STATUSES = frozenset({'proposed', 'approval_pending', 'approved'})
 
+#: [B6-T6] 服务台通用动作 → HelpdeskService.available_actions 动作码
+_HELPDESK_ACTION_CODES = {
+    'case.claim': 'claim',
+    'case.assign': 'assign',
+    'case.escalate': 'escalate',
+    'case.helpdesk_resolve': 'helpdesk_resolve',
+    'case.helpdesk_close': 'helpdesk_close',
+    'case.helpdesk_reopen': 'helpdesk_reopen',
+}
+#: 服务台 profile 判定键（与 helpdesk.HELPDESK_PROFILE_KEY 一致）
+_HELPDESK_PROFILE_KEY = 'first_response_hours'
+
 
 def register_case_availability() -> None:
     """注册 Case / CaseAction 的可用性 provider（幂等）。"""
@@ -111,6 +123,20 @@ def case_availability(record: Dict[str, Any], action_id: str,
             'field': 'link_id', 'label': '关联记录', 'type': 'select',
             'required': True, 'options': _link_options(data_source, record.get('id')),
         }]}
+
+    if action_id in _HELPDESK_ACTION_CODES:
+        return _helpdesk_action_availability(
+            cfg, record, action_id, data_source)
+
+    if action_id in ('case.post_message', 'case.add_internal_note'):
+        if cfg is None or _HELPDESK_PROFILE_KEY not in (cfg.config or {}):
+            return _deny('该工单类型不是服务台类型')
+        if status in _TERMINAL_STATUSES:
+            return _deny('已关闭或已取消的工单不可发送消息')
+        label = '回复内容' if action_id == 'case.post_message' else '内部备注'
+        return {'input_fields': [{
+            'field': 'body', 'label': label, 'type': 'textarea',
+            'rows': 3, 'required': True}]}
 
     return None
 
@@ -219,6 +245,49 @@ def _has_executed_verification(data_source, case_id) -> bool:
         return bool(rows)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _helpdesk_action_availability(cfg: Optional[CaseTypeConfig], record,
+                                  action_id: str,
+                                  data_source) -> Dict[str, Any]:
+    """服务台动作可用性唯一来源 = HelpdeskService.available_actions。"""
+    if cfg is None or _HELPDESK_PROFILE_KEY not in (cfg.config or {}):
+        return _deny('该工单类型不是服务台类型')
+    code = _HELPDESK_ACTION_CODES[action_id]
+    try:
+        from meta.services.helpdesk import HelpdeskService
+        items = HelpdeskService(data_source).available_actions(record.get('id'))
+    except Exception:  # noqa: BLE001 - 可用性判定失败按不可用处理
+        return _deny('无法判定工单动作可用性')
+    matched = next(
+        (item for item in (items or []) if item.get('code') == code), None)
+    if matched is None:
+        return _deny('该工单类型未开启此动作')
+    result: Dict[str, Any] = {
+        'enabled': bool(matched.get('enabled')),
+        'reason': matched.get('reason') or '',
+    }
+    config = cfg.config or {}
+    if action_id == 'case.escalate':
+        result['input_fields'] = [
+            {'field': 'severity', 'label': '严重度', 'type': 'select',
+             'required': True,
+             'options': [{'value': 'major', 'label': 'major'},
+                         {'value': 'critical', 'label': 'critical'}]},
+            {'field': 'reason', 'label': '升级原因', 'type': 'textarea'},
+        ]
+    elif action_id == 'case.helpdesk_resolve':
+        close_codes = list(config.get('close_codes') or [])
+        if close_codes:
+            result['input_fields'] = [
+                {'field': 'resolution_note', 'label': '解决说明',
+                 'type': 'textarea', 'rows': 3, 'required': True},
+                {'field': 'close_code', 'label': '关闭原因', 'type': 'select',
+                 'required': bool(cfg.close_requires_verification),
+                 'options': [{'value': code, 'label': code}
+                             for code in close_codes]},
+            ]
+    return result
 
 
 def _deny(reason: str) -> Dict[str, Any]:

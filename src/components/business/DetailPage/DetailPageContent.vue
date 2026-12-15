@@ -78,6 +78,17 @@
             :object-id="objectId"
             :section="section"
           />
+          <!-- B6-T6 通用工单消息时间线 -->
+          <CaseMessageTimeline
+            v-else-if="section.panelType === 'case_messages' || section.type === 'case_messages' || section.key === 'messages'"
+            :case-id="objectId"
+            @changed="$emit('refresh')"
+          />
+          <!-- B6-T8 知识文章反馈聚合 -->
+          <ArticleFeedbackPanel
+            v-else-if="section.panelType === 'kb_feedback' || section.type === 'kb_feedback' || section.key === 'feedback'"
+            :article-id="objectId"
+          />
           <!-- Always render slot if provided by parent -->
           <slot v-else :name="`section-${section.key}`" :data="data" />
         </template>
@@ -103,6 +114,8 @@ import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import AmountBreakdownPanel from '@/components/business/AmountTrace/AmountBreakdownPanel.vue'
 import AttachmentSection from '@/components/business/ObjectPage/AttachmentSection.vue'
 import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
+import CaseMessageTimeline from '@/components/business/HelpCenter/CaseMessageTimeline.vue'
+import ArticleFeedbackPanel from '@/components/business/HelpCenter/ArticleFeedbackPanel.vue'
 
 // 共享内容体：drawer 与 standalone 两种外壳复用同一套状态分支 / 默认 slot /
 // ObjectPage / section-* 插槽覆盖 / 单据流追溯面板。

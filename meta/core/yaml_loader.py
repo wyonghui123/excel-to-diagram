@@ -1953,6 +1953,9 @@ def parse_ui_view_config(data: Dict[str, Any], fields: List[Dict[str, Any]] = No
         #   取值与交叉引用由 declaration_schema 校验）。
         analytics_board=(data.get("analytics_board")
                          if isinstance(data.get("analytics_board"), dict) else {}),
+        # [B6-T9 2026-12-15] 预设视图菜单声明（MenuAutoGenerator 消费）。
+        menu=(data.get("menu")
+              if isinstance(data.get("menu"), dict) else {}),
     )
 
 

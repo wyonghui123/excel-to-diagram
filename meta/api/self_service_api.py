@@ -531,6 +531,46 @@ def get_payslip_pdf(payslip_id: int):
 #   服务层 SQL + 结果侧双重过滤，本层不序列化任何 INTERNAL 内容。
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _declared_enum_entries(object_type: str, field_id: str):
+    """读取 BO YAML 内联枚举的 value/label（前端不维护第二份分类白名单）。"""
+    from meta.core.declaration_loader import load_declaration
+
+    declaration = load_declaration(object_type) or {}
+    entries = []
+    for field in declaration.get('fields') or ():
+        if not isinstance(field, dict) or field.get('id') != field_id:
+            continue
+        for item in field.get('enum_values') or ():
+            if isinstance(item, dict):
+                value = item.get('value')
+                if value not in (None, ''):
+                    entries.append({'value': str(value),
+                                    'label': str(item.get('label') or value)})
+            elif item not in (None, ''):
+                entries.append({'value': str(item), 'label': str(item)})
+        break
+    return entries
+
+
+@self_service_bp.route('/api/v1/self/help/types', methods=['GET'])
+@login_required
+@_handle
+def get_help_types():
+    """自助帮助中心元数据：可建单类型 / 分类 / 反馈原因全部来自配置。"""
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    items = HelpdeskService(ds).list_help_types(
+        org_id=getattr(ctx, 'org_unit_id', None))
+    return ok({
+        'items': items,
+        'categories': _declared_enum_entries('kb_article', 'category_code'),
+        'feedback_reasons': _declared_enum_entries(
+            'kb_article_feedback', 'reason_code'),
+        'feedback_sources': _declared_enum_entries(
+            'kb_article_feedback', 'source'),
+    })
+
+
 @self_service_bp.route('/api/v1/self/help/articles', methods=['GET'])
 @login_required
 @_handle
