@@ -26,6 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int
 from meta.core.guard_support import as_decimal_or_raise
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services import retail_posting
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
@@ -741,51 +742,56 @@ class RetailTransactionService:
         reversal_values = self._reversal_header(
             transaction, actor, stamp, payload)
         with transaction_scope(self.ds):
-            self.ds.update(TXN_TABLE, transaction.get('id'), {
-                'status': STATUS_VOIDED, 'updated_by': actor,
-            })
-            reversal_id = self.ds.insert(TXN_TABLE, reversal_values)
-            for line in lines:
-                values = dict(line)
-                values.pop('id', None)
-                values.update({
-                    'transaction_id': reversal_id,
-                    'quantity': -abs(float(line.get('quantity') or 0)),
-                    'line_gross': -abs(float(line.get('line_gross') or 0)),
-                    'discount_allocated': -abs(
-                        float(line.get('discount_allocated') or 0)),
-                    'line_net': -abs(float(line.get('line_net') or 0)),
-                    'tax_amount': -abs(float(line.get('tax_amount') or 0)),
-                    'created_at': stamp, 'created_by': actor,
-                    'tenant_id': tenant_id(),
-                })
-                self.ds.insert(LINE_TABLE, values)
-            for discount in discounts:
-                values = dict(discount)
-                values.pop('id', None)
-                values.update({
-                    'transaction_id': reversal_id,
-                    'amount': -abs(float(discount.get('amount') or 0)),
-                    'created_at': stamp, 'created_by': actor,
-                    'tenant_id': tenant_id(),
-                })
-                self.ds.insert(DISCOUNT_TABLE, values)
-            for index, payment in enumerate(payments, start=1):
-                self.ds.insert(PAYMENT_TABLE, {
-                    'transaction_id': reversal_id,
-                    'line_no': index,
-                    'direction': 'out',
-                    'tender_type': payment.get('tender_type'),
-                    'amount': abs(float(payment.get('amount') or 0)),
-                    'external_ref': None,
-                    'status': 'registered',
-                    'authorized_at': None,
-                    'captured_at': None,
-                    'original_payment_id': payment.get('id'),
-                    'created_at': stamp,
-                    'created_by': actor,
-                    'tenant_id': tenant_id(),
-                })
+            # [D14-13] 条件 UPDATE（CAS）：只有仍为 posted 才能抢占作废权；
+            # 并发第二个请求 rowcount=0 → 不写反向交易，按已作废幂等返回。
+            claimed = self._mark_voided(transaction.get('id'), actor)
+            if claimed:
+                reversal_id = self.ds.insert(TXN_TABLE, reversal_values)
+                for line in lines:
+                    values = dict(line)
+                    values.pop('id', None)
+                    values.update({
+                        'transaction_id': reversal_id,
+                        'quantity': -abs(float(line.get('quantity') or 0)),
+                        'line_gross': -abs(float(line.get('line_gross') or 0)),
+                        'discount_allocated': -abs(
+                            float(line.get('discount_allocated') or 0)),
+                        'line_net': -abs(float(line.get('line_net') or 0)),
+                        'tax_amount': -abs(float(line.get('tax_amount') or 0)),
+                        'created_at': stamp, 'created_by': actor,
+                        'tenant_id': tenant_id(),
+                    })
+                    self.ds.insert(LINE_TABLE, values)
+                for discount in discounts:
+                    values = dict(discount)
+                    values.pop('id', None)
+                    values.update({
+                        'transaction_id': reversal_id,
+                        'amount': -abs(float(discount.get('amount') or 0)),
+                        'created_at': stamp, 'created_by': actor,
+                        'tenant_id': tenant_id(),
+                    })
+                    self.ds.insert(DISCOUNT_TABLE, values)
+                for index, payment in enumerate(payments, start=1):
+                    self.ds.insert(PAYMENT_TABLE, {
+                        'transaction_id': reversal_id,
+                        'line_no': index,
+                        'direction': 'out',
+                        'tender_type': payment.get('tender_type'),
+                        'amount': abs(float(payment.get('amount') or 0)),
+                        'external_ref': None,
+                        'status': 'registered',
+                        'authorized_at': None,
+                        'captured_at': None,
+                        'original_payment_id': payment.get('id'),
+                        'created_at': stamp,
+                        'created_by': actor,
+                        'tenant_id': tenant_id(),
+                    })
+        if not claimed:
+            return {'original': self.require_transaction(transaction.get('id')),
+                    'reversal': self._find_reversal(transaction.get('id')),
+                    'duplicate': True}
 
         outcome = retail_posting.reverse_transaction(
             self.ds, transaction.get('id'), actor=actor)
@@ -972,6 +978,17 @@ class RetailTransactionService:
                 '营业日 %s 已日结，不能作废（请走退货）' % business_date,
                 {'transaction_id': transaction.get('id'),
                  'business_date': business_date})
+
+    def _mark_voided(self, transaction_id: Any,
+                     actor: Optional[str]) -> bool:
+        """CAS 置 ``voided``（仅 ``posted`` 可迁移），返回是否命中该行。"""
+        sql, params = apply_tenant_scope(
+            'UPDATE %s SET status = ?, updated_by = ? '
+            'WHERE id = ? AND status = ?' % TXN_TABLE,
+            [STATUS_VOIDED, actor, transaction_id, STATUS_POSTED],
+            TXN_TABLE, data_source=self.ds)
+        cursor = self.ds.execute(sql, params)
+        return int(getattr(cursor, 'rowcount', 0) or 0) == 1
 
     def _find_reversal(self, transaction_id: Any) -> Optional[Dict[str, Any]]:
         rows = scoped_rows(

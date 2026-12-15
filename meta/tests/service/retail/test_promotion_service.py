@@ -262,3 +262,54 @@ def test_reject_keeps_draft_and_rejects_approved(ds):
     with pytest.raises(RetailError) as error:
         service.reject(approved_id)
     assert error.value.code == 'PROMOTION_STATE_INVALID'
+
+
+def test_reject_decision_chain_returns_receipt_and_settles_task(ds, monkeypatch):
+    """D14-12：真实 create_task + 决策驳回主链；回执 new_status 使任务归位 failed。"""
+    from meta.core.bo_action_registry import bo_action_registry
+    from meta.core.decision_effect import DecisionEffectProtocol
+    from meta.core.task_event_schema import ensure_task_event_tables
+    from meta.core.task_idempotency import ensure_idempotency_table
+    from meta.core.task_schema import ensure_task_tables
+    from meta.core import approval_meta_loader
+    from meta.services import retail_actions
+    from meta.services import task_stage  # noqa: F401 - 注册 task_stage hook
+
+    ensure_task_tables(ds)
+    ensure_task_event_tables(ds)
+    ensure_idempotency_table(ds)
+    approval_meta_loader.reload()
+
+    promotion_id = _promotion(ds, status='draft')
+    _scope(ds, promotion_id)
+    monkeypatch.setattr(
+        promotion_module, 'resolve_submit_policy',
+        lambda *args, **kwargs: {'required': True, 'policy_code': 'PROMO',
+                                 'policy_snapshot': {'steps': []}})
+    monkeypatch.setattr(retail_actions, '_data_source', lambda: ds)
+
+    submitted = PromotionService(ds).submit_approval(promotion_id, actor='u-sub')
+    task_id = submitted['task_id']
+    assert task_id, 'create_task 必须真实建出待办（不得 mock）'
+
+    saved = dict(bo_action_registry._actions)
+    try:
+        bo_action_registry.clear()
+        bo_action_registry.register(
+            'promotion.reject', retail_actions.reject_promotion_handler,
+            description='test reject', object_type='promotion',
+            category='business',
+            input_schema={'type': 'object', 'properties': {}})
+        outcome = DecisionEffectProtocol(bo_action_registry).decide(
+            ds, task_id, decision='reject', comment='资料不全',
+            actor='u-1001', reviewer_permission=True, submitter_id='u-sub')
+    finally:
+        bo_action_registry.clear()
+        bo_action_registry._actions.update(saved)
+
+    assert outcome['status'] == 'completed'
+    assert outcome['task_status'] == 'failed'
+    assert outcome['receipt']['new_status'] == 'draft'
+    assert ds.query(
+        'SELECT status FROM tasks WHERE id = ?', [task_id])[0]['status'] == 'failed'
+    assert ds.find_by_id('promotions', promotion_id)['status'] == 'draft'

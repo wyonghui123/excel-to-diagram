@@ -215,6 +215,9 @@ INDEX_SQLS = (
     'ON retail_transactions(posting_state)',
     'CREATE INDEX IF NOT EXISTS ix_retail_transaction_reversal '
     'ON retail_transactions(reversal_of_transaction_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal '
+    'ON retail_transactions(tenant_id, reversal_of_transaction_id) '
+    'WHERE reversal_of_transaction_id IS NOT NULL',
     'CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred '
     'ON retail_transactions(occurred_at)',
     'CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant '
@@ -301,6 +304,7 @@ REQUIRED_COLUMNS = {
 REQUIRED_INDEXES = {
     TABLE_TXN: (
         'uq_retail_transaction_receipt', 'uq_retail_transaction_offline_key',
+        'uq_retail_transaction_reversal',
         'ix_retail_transaction_occurred', 'ux_retail_transactions_uid',
     ),
     TABLE_LINE: (

@@ -466,6 +466,33 @@ def test_void_same_day_creates_reversal(env):
     assert payments[0]['direction'] == 'out'
 
 
+def test_concurrent_void_creates_single_reversal(env, monkeypatch):
+    """D14-13：两个 void 同时通过前置检查 → 仅 1 条反向交易，后者返回 duplicate。"""
+    service = _service(env)
+    receipt = service.submit(_payload())
+    transaction_id = receipt['transaction_id']
+    original_assert = service._assert_void_window
+    raced = []
+
+    def _race_window(transaction):
+        original_assert(transaction)
+        if not raced:
+            raced.append(True)
+            # 模拟并发请求在本次前置检查通过后完成作废
+            _service(env).void(transaction_id)
+
+    monkeypatch.setattr(service, '_assert_void_window', _race_window)
+    result = service.void(transaction_id)
+
+    assert result['duplicate'] is True
+    assert result['original']['status'] == 'voided'
+    assert result['reversal']['reversal_of_transaction_id'] == transaction_id
+    rows = env.query(
+        'SELECT COUNT(*) AS n FROM retail_transactions '
+        'WHERE reversal_of_transaction_id = ?', [transaction_id])
+    assert rows[0]['n'] == 1, '并发作废不得生成第二条反向交易'
+
+
 def test_void_after_day_close_rejected(env):
     service = _service(env)
     receipt = service.submit(_payload())

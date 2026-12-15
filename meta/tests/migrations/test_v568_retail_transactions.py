@@ -64,7 +64,8 @@ def test_migrate_creates_four_tables_with_indexes(tmp_path):
     for table, columns in v568.REQUIRED_COLUMNS.items():
         assert set(columns) <= _columns(path, table), table
     assert {'uq_retail_transaction_offline_key',
-            'uq_retail_transaction_receipt'} <= _indexes(
+            'uq_retail_transaction_receipt',
+            'uq_retail_transaction_reversal'} <= _indexes(
                 path, 'retail_transactions')
     assert 'uq_retail_transaction_discount_key' in _indexes(
         path, 'retail_transaction_discounts')

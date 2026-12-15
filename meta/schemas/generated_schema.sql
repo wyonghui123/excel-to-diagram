@@ -15047,6 +15047,7 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(sh
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_reversal ON retail_transactions(reversal_of_transaction_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal ON retail_transactions(tenant_id, reversal_of_transaction_id) WHERE reversal_of_transaction_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
 CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)

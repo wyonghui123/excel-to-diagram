@@ -220,7 +220,10 @@ def reject_promotion_handler(params: Dict[str, Any],
     def action():
         promotion = PromotionService(_data_source()).reject(
             _promotion_id(params), params, actor=_actor(params))
-        return _ok(promotion, '促销审批已驳回，活动仍为草稿')
+        # [D14-12] 决策-生效协议要求回执 new_status，驳回与通过同口径
+        data = dict(promotion)
+        data['new_status'] = data.get('status') or 'draft'
+        return _ok(data, '促销审批已驳回，活动仍为草稿')
 
     return _run(action)
 

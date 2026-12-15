@@ -646,6 +646,12 @@ indexes:
   - fields: [reversal_of_transaction_id]
     name: ix_retail_transaction_reversal
     description: 反查冲正关系（原单 → 反向交易）
+  - fields: [reversal_of_transaction_id]
+    unique: true
+    type: partial
+    condition: "reversal_of_transaction_id IS NOT NULL"
+    name: uq_retail_transaction_reversal
+    description: 一笔原交易最多一条反向交易（作废并发唯一兜底）
   - fields: [occurred_at]
     name: ix_retail_transaction_occurred
     description: 按发生时间排序过账（D-R20 迟到交易）
