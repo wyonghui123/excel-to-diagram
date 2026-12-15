@@ -217,7 +217,8 @@ def test_followup_declared_on_ship_step_only():
 
 def test_advice_expected_at_uses_declared_hours(ds):
     svc, order_id, run_id = _start_stock_order(ds)
-    finished = '2026-12-12T09:00:00'
+    # 用当前时间起算，避免固定日期随系统时钟推移被判超期（48h 窗口）
+    finished = datetime.now().isoformat(timespec='seconds')
     update(ds, 'tasks', {'workflow_node_id': 'ship', 'workflow_run_id': run_id},
            status='done', finished_at=finished)
 

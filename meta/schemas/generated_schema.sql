@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-14 23:52:48.758688
+-- 生成时间: 2026-12-15 11:05:49.256497
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5785,7 +5785,7 @@ CREATE TABLE IF NOT EXISTS menus (
     menu_code VARCHAR(200) UNIQUE NOT NULL,
     menu_name VARCHAR(200) NOT NULL,
     menu_path VARCHAR(500),
-    page_type VARCHAR(200) NOT NULL DEFAULT 'object_list' CHECK (page_type IN ('object_list', 'object_detail', 'multi_object_hub', 'custom_page', 'dashboard', 'report', 'rule_center', '')),
+    page_type VARCHAR(200) NOT NULL DEFAULT 'object_list' CHECK (page_type IN ('object_list', 'object_detail', 'multi_object_hub', 'custom_page', 'dashboard', 'report', 'rule_center', 'worklist', '')),
     object_types TEXT,
     primary_object_type VARCHAR(100),
     bo_bindings TEXT,

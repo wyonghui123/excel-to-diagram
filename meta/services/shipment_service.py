@@ -329,7 +329,8 @@ class ShipmentService:
             if header['status'] != STATUS_DRAFT:
                 raise ShipmentError('仅草稿交货单可释放', field_name='status',
                                     rule='DN_STATE_INVALID')
-            return self._legacy_transition(delivery_id, 'release', STATUS_RELEASED)
+            return self._legacy_transition(delivery_id, 'release', STATUS_RELEASED,
+                                           record=header)
         self._guard_header_transition(header, STATUS_RELEASED, '仅草稿交货单可释放')
         try:
             advance_milestone(self.ds, delivery_id, {'released_at': now_str()},
@@ -345,7 +346,8 @@ class ShipmentService:
             if header['status'] != STATUS_RELEASED:
                 raise ShipmentError('仅已释放交货单可拣货确认',
                                     field_name='status', rule='DN_STATE_INVALID')
-            return self._legacy_transition(delivery_id, 'stage', STATUS_STAGED)
+            return self._legacy_transition(delivery_id, 'stage', STATUS_STAGED,
+                                           record=header)
         facts = self._facts(delivery_id)
         if not facts.get('released_at') or facts.get('staged_at'):
             raise ShipmentError('仅已释放交货单可拣货确认', field_name='status',
@@ -1209,7 +1211,8 @@ class ShipmentService:
                 if header['status'] not in CANCELLABLE_HEADER_STATUSES:
                     raise ShipmentError('仅草稿或已释放的交货单可取消',
                                         field_name='status', rule='DN_STATE_INVALID')
-                self._legacy_transition(delivery_id, 'cancel', STATUS_CANCELLED)
+                self._legacy_transition(delivery_id, 'cancel', STATUS_CANCELLED,
+                                        record=header)
             else:
                 facts = self._facts(delivery_id)
                 if facts.get('cancelled_at') or facts.get('staged_at') \
@@ -1805,12 +1808,16 @@ class ShipmentService:
         return new_id
 
     def _legacy_transition(self, delivery_id: Any, action: str,
-                           status: str) -> Dict[str, Any]:
-        """旧库（无 deliveries 物理表）兼容：走声明式迁移（shipment.yaml 单一真源）。"""
+                           status: str, record: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """旧库（无 deliveries 物理表）兼容：走声明式迁移（shipment.yaml 单一真源）。
+
+        ``record`` 为调用方已读的抬头快照，避免 apply_state 再查一次（假库/只读夹具
+        没有抬头行，重复查询会拿到空状态）。
+        """
         from meta.core.state_action import apply_state
 
         apply_state(self.ds, 'shipment', _header_table(), action, delivery_id,
-                    audit=False)
+                    record=record, audit=False)
         return {'id': int(delivery_id), 'status': status}
 
     def _unified(self) -> bool:

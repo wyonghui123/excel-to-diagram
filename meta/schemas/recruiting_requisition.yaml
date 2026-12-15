@@ -199,6 +199,24 @@ fields:
       fieldGroup: 编制与时间
       fieldGroupPosition: 10
 
+  # [2026-12-15] 入职进度派生列：列表列 computation 必须镜像到字段本体
+  # （v2 排序/过滤读 MetaField.computation，只写列表列会静默降级）。
+  - id: hired_count
+    name: 已入职
+    type: integer
+    storage: virtual
+    computed: true
+    description: 已入职人数（按 job_application.stage=HIRED 读时派生）
+    computation:
+      type: count_children
+      child_object: job_application
+      foreign_key: requisition_id
+      where: {stage: HIRED}
+    semantics:
+      meaning: 已入职人数
+    ui:
+      visible: false
+
   - id: requisition_type
     name: 需求类型
     type: string

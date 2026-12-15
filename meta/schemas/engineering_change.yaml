@@ -472,6 +472,9 @@ audit:
 # 不在本对象 fields 内；因此必须同时声明 data_source，字段引用校验才按外部数据整体跳过。
 ui_view_config:
   version: 2
+  # [v572 2026-12-15] 菜单由手工入口 engineering-change 承载（v463 落地），
+  # 生成器不再产出 engineering_change-list 自动入口（否则侧边栏双入口）。
+  skip_auto_menu: true
   list:
     title: 工程变更
     data_source:

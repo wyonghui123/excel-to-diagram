@@ -792,9 +792,9 @@ def _load_manifest_rule(tmp_path: Path, rule: dict):
 # ---------------------------------------------------------------------------
 
 class _Cursor:
-    def __init__(self, rows=None):
+    def __init__(self, rows=None, rowcount=0):
         self._rows = rows or []
-        self.rowcount = 0
+        self.rowcount = rowcount
 
     def fetchall(self):
         return self._rows
@@ -814,7 +814,9 @@ class FakeDS:
 
     def execute(self, sql, params=()):
         self.sql.append(('execute', sql, tuple(params)))
-        return _Cursor(self._edge_rows)
+        # 状态迁移走 apply_state 的 CAS UPDATE，假库需给出受影响行数语义
+        updated = str(sql).lstrip().upper().startswith('UPDATE')
+        return _Cursor(self._edge_rows, rowcount=1 if updated else 0)
 
     def query(self, sql, params=()):
         self.sql.append(('query', sql, tuple(params)))

@@ -442,6 +442,29 @@ class TestProductVersionUserRoleReadonlyMandatory:
         from openpyxl import load_workbook
         return load_workbook(result.file_path)
 
+    def _export_workbook_with_new_rows(self, object_type, empty_rows=5):
+        """级联导出并强制追加 create 新增行。
+
+        有数据时 export_cascade 默认不追加新增行（模板语义），本方法显式传
+        ``empty_rows_for_new``，用于断言「新增行 + 操作模式」接线。
+        """
+        from meta.core.datasource import get_data_source
+        from meta.tests.test_utils import get_test_db_path
+        from meta.services.query_service import QueryService
+        from meta.services.manage_service import ManageService
+        from meta.services.import_export_service import ImportExportService
+        ds = get_data_source('sqlite', database=get_test_db_path())
+        ie = ImportExportService(ds, ManageService(ds), QueryService(ds))
+        result = ie.export_cascade(object_type, options={
+            'include_operation_mode': True,
+            'protect_sheet': True,
+            'empty_rows_for_new': empty_rows,
+        })
+        if not result or not result.file_path:
+            return None
+        from openpyxl import load_workbook
+        return load_workbook(result.file_path)
+
     def _export_and_get_sheet(self, object_type, sheet_names):
         wb = self._export_workbook(object_type)
         if not wb:
@@ -543,7 +566,7 @@ class TestProductVersionUserRoleReadonlyMandatory:
 
     def test_06_product_export_cascade_sheets(self):
         """导出产品：级联输出领域/子领域/服务模块/业务对象 Sheet（Sheet 名演进）"""
-        wb = self._export_workbook('product')
+        wb = self._export_workbook_with_new_rows('product')
         if not wb:
             pytest.fail("产品导出失败")
 
