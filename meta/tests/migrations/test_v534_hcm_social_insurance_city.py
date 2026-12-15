@@ -34,7 +34,7 @@ def _q(db_path, sql, params=()):
         conn.close()
 
 
-def _insert(db_path, code, effective_from, tenant_id=1, status='ACTIVE'):
+def _insert(db_path, code, effective_from, tenant_id=1, status='active'):
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute(
@@ -91,7 +91,7 @@ def test_建表并建索引(tmp_path):
     # 字典可写入：默认状态 ACTIVE
     _insert(db_path, '310000', '2026-01-01')
     assert _q(db_path,
-              "SELECT code, status FROM social_insurance_cities")[0] == ('310000', 'ACTIVE')
+              "SELECT code, status FROM social_insurance_cities")[0] == ('310000', 'active')
 
 
 def test_重放幂等(tmp_path):

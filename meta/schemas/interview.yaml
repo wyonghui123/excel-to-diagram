@@ -16,6 +16,8 @@
 
 id: interview
 name: 面试
+document:
+  state_field: status
 table_name: interviews
 description: 面试轮次（主面试官汇总评分 + 改期计数 + 取消原因）
 display_name_field: id
@@ -24,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 面试
-  category: transactional
+  category: business_document
   aliases:
     - 面试
     - 面试轮次

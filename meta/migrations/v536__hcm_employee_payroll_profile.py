@@ -55,7 +55,7 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     bank_account_id INTEGER,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     change_reason VARCHAR(200),
     created_at DATETIME,
     updated_at DATETIME,

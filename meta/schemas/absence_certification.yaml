@@ -17,7 +17,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 请假证明
-  category: core_entity
+  category: business_document
   aliases:
     - 请假证明
     - 证明材料

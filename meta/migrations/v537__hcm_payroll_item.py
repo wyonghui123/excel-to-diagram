@@ -44,7 +44,7 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS payroll_items (
     is_taxable INTEGER NOT NULL DEFAULT 1,
     is_si_base INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 100,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -175,7 +175,7 @@ def _do_seeds(conn):
         conn.execute(
             'INSERT INTO %s (code, name, category, source_item_code, unit, calc_type, '
             'is_taxable, is_si_base, sort_order, status, tenant_id, created_at, updated_at) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, datetime('now'), datetime('now'))"
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, datetime('now'), datetime('now'))"
             % TABLE,
             (code, name, category, code, unit, calc_type,
              is_taxable, is_si_base, sort_order, TENANT_ID))

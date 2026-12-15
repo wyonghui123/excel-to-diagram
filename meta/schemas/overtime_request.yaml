@@ -10,6 +10,8 @@
 
 id: overtime_request
 name: 加班申请
+document:
+  state_field: status
 table_name: overtime_requests
 description: 加班申请单（日期、申请时长、加班类型、事由、补偿方式、审批状态）
 display_name_field: work_date
@@ -17,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 加班申请
-  category: core_entity
+  category: business_document
   aliases:
     - 加班申请
     - 加班单

@@ -41,7 +41,7 @@ ENUMS = (
     )),
     ('hcm_position_status', '岗位状态', (
         ('active', '启用', 'active'),
-        ('retired', '退役', 'retired'),
+        ('inactive', '停用', 'inactive'),
     )),
     ('hcm_employment_type', '雇佣类型', (
         ('full_time', '全日制', 'full_time'),

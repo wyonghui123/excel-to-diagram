@@ -140,7 +140,7 @@ def test_字典表已有其他租户行时本租户缺项显式失败():
         'calc_type TEXT, status TEXT)')
     conn.execute(
         "INSERT INTO payroll_items (tenant_id, code, source_item_code, calc_type, status) "
-        "VALUES (2, 'ATT_WORK_MINUTES', 'ATT_WORK_MINUTES', 'INPUT', 'ACTIVE')")
+        "VALUES (2, 'ATT_WORK_MINUTES', 'ATT_WORK_MINUTES', 'INPUT', 'active')")
     conn.commit()
     with pytest.raises(ValueError) as err:
         svc.load_item_rules(conn, 1)

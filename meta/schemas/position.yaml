@@ -10,6 +10,7 @@ description: 岗位主数据（HCM），任职与权限集绑定的锚点
 display_name_field: title
 
 semantics:
+  category: core_entity
   meaning: 岗位
   business_key: [code]
   display_name_field: title
@@ -123,7 +124,7 @@ fields:
     required: true
     default: active
     max_length: 16
-    enum_values: [active, retired]
+    enum_values: [active, inactive]
     description: 启用 / 退役（退役冻结新任职，历史保留）
     value_help:
       source:

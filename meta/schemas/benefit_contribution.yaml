@@ -380,16 +380,6 @@ relations:
     description: 镜像的薪资输入行引用（可空；过账时写入，不反写金额）
 
 # PENDING 为创建态，不声明 from: [] 的创建迁移。
-transitions:
-  - action: post
-    from: [PENDING]
-    to: POSTED
-    permission: benefit_contribution:post
-  - action: void
-    from: [PENDING, POSTED]
-    to: VOID
-    permission: benefit_contribution:void
-
 ui_view_config:
   # 不设独立菜单：缴费在薪酬工作台的福利过账分区展示。
   skip_auto_menu: true

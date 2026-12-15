@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 门店经营属性
-  category: core_entity
+  category: business_object
   business_key: [location_id]
 
 tenancy: tenant

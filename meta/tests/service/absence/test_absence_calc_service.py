@@ -25,7 +25,7 @@ CREATE TABLE absence_types (
     code VARCHAR(40) NOT NULL, name VARCHAR(128) NOT NULL,
     unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
     is_paid INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     UNIQUE (tenant_id, code)
 );
 

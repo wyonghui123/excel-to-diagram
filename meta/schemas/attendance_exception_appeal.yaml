@@ -17,6 +17,8 @@
 
 id: attendance_exception_appeal
 name: 考勤异常申诉
+document:
+  state_field: status
 table_name: attendance_exception_appeals
 description: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
 display_name_field: id
@@ -24,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 考勤异常申诉
-  category: core_entity
+  category: business_document
   aliases:
     - 申诉
     - 考勤申诉

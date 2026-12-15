@@ -50,7 +50,7 @@ ENUMS = (
     )),
     ('compliance_def_status', '合规定义状态', (
         ('active', '启用', 'active'),
-        ('retired', '已停用', 'retired'),
+        ('inactive', '已停用', 'inactive'),
     )),
     ('compliance_requirement_scope_type', '合规要求作用域类型', (
         ('position', '岗位', 'position'),

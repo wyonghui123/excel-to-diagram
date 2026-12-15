@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 员工日排班
-  category: core_entity
+  category: business_document
   aliases:
     - 日排班
     - 排班

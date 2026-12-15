@@ -2,7 +2,7 @@
 """M1 验收：job_family / job_grade / position 主数据（规格 §3.3 / §3.4）。
 
 覆盖：
-  - 职务族 / 职级编码租户内唯一，状态仅 active / retired；
+  - 职务族 / 职级编码租户内唯一，状态仅 active / inactive；
   - 职位编码唯一，容量与编制上限有默认值；
   - hiring_status / status 仅允许规格枚举；
   - 职位通过 job_family_code / job_grade_code 引用主数据，不冗余名称。
@@ -76,14 +76,14 @@ def test_position_defaults_and_enum_checks():
              'hiring_status': 'paused'}])
 
 
-def test_position_retired_status_allowed_and_reference_visible():
+def test_position_inactive_status_allowed_and_reference_visible():
     conn = _make_ds()
     h.seed(conn, 'position', [
         {'code': 'POS-010', 'title': '历史岗位', 'org_unit_id': 1,
-         'status': 'retired', 'hiring_status': 'closed', 'headcount_limit': 0,
+         'status': 'inactive', 'hiring_status': 'closed', 'headcount_limit': 0,
          'job_grade_code': 'P5'},
     ])
     row = conn.execute(
         'SELECT status, hiring_status, headcount_limit, job_grade_code '
         'FROM position WHERE code = ?', ('POS-010',)).fetchone()
-    assert row == ('retired', 'closed', 0, 'P5')
+    assert row == ('inactive', 'closed', 0, 'P5')

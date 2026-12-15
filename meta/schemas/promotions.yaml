@@ -10,6 +10,10 @@
 
 id: promotion
 name: 促销活动
+document:
+  number_field: code
+  business_date_field: valid_from
+  state_field: status
 table_name: promotions
 description: 促销活动头（编码、名称、渠道、时间窗、状态、审批单引用）
 display_name_field: name
@@ -17,7 +21,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 促销活动
-  category: core_entity
+  category: business_document
   business_key: [code]
 
 tenancy: tenant
@@ -487,3 +491,28 @@ seeds:
     - retail:approve_promotion
     - retail:publish_promotion
     - retail:revoke_promotion
+rules:
+  - id: approve_promotion
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: approved
+    triggers: [before_update]
+    action_ref: "promotion:approve"
+  - id: publish_promotion
+    name: 发布促销
+    type: state_transition
+    state_field: status
+    from_states: [approved]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "promotion:publish"
+  - id: revoke_promotion
+    name: 撤销促销
+    type: state_transition
+    state_field: status
+    from_states: [draft, approved, active]
+    to_state: revoked
+    triggers: [before_update]
+    action_ref: "promotion:revoke"

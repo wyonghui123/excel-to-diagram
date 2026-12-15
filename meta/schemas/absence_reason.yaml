@@ -4,7 +4,7 @@
 # 定位: absence_request 的细粒度原因字典（类型之下的二级分类）。
 # 边界:
 #   - 分类唯一维度 = absence_type_id，不设 category 枚举（两份分类必打架，§1.7 SSOT-1）。
-#   - 停用不删除：status=INACTIVE；被申请引用时禁止删除（deletion_policy restrict）。
+#   - 停用不删除：status=inactive；被申请引用时禁止删除（deletion_policy restrict）。
 #   - 不预置业务原因：迁移只播枚举（复用 active_status），原因集合属租户数据（§1.7 MD-3）。
 # 唯一键: U(tenant_id, code)。
 # ============================================
@@ -164,14 +164,14 @@ fields:
     db_column: status
     required: true
     max_length: 16
-    default: ACTIVE
+    default: active
     description: 启用状态（复用 active_status 枚举，不另建同值枚举）
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: default
     value_help:

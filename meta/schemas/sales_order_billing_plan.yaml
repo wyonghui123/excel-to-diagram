@@ -397,14 +397,6 @@ fields:
 
 # 状态迁移（MD-09 一次声明）：billed 由发票过账驱动，cancelled 由计划取消驱动。
 # S0 不建 UI 动作（actions/rules 留待 T13 与 billing_plan_service 一起接线）。
-transitions:
-  - action: bill
-    from: [planned]
-    to: billed
-  - action: cancel
-    from: [planned, billed]
-    to: cancelled
-
 indexes:
   # 同一订单行内期次号唯一（迁移时保留原 sales_order_schedules.id）
   - fields: [order_line_id, plan_no]

@@ -48,7 +48,7 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS payroll_export_profiles (
     column_mapping_json TEXT NOT NULL,
     quantity_decimal_places INTEGER NOT NULL DEFAULT 4,
     amount_decimal_places INTEGER NOT NULL DEFAULT 2,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -215,7 +215,7 @@ def _do_seeds(conn):
             'INSERT INTO %s (code, name, target_system, currency_id, file_format, '
             'column_mapping_json, quantity_decimal_places, amount_decimal_places, '
             "status, tenant_id, created_at, updated_at) VALUES (?, ?, ?, NULL, 'CSV', "
-            "?, 4, 2, 'ACTIVE', ?, datetime('now'), datetime('now'))" % TABLE,
+            "?, 4, 2, 'active', ?, datetime('now'), datetime('now'))" % TABLE,
             (code, name, target_system, mapping_json, TENANT_ID))
         inserted += 1
     print('  + INSERT 导出方案种子 %d 条' % inserted)

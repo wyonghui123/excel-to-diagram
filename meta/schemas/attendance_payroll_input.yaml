@@ -10,6 +10,8 @@
 
 id: attendance_payroll_input
 name: 薪资输入批次
+document:
+  state_field: status
 table_name: attendance_payroll_inputs
 description: 考勤薪资输入批次（周期、考勤组、版本、导出状态）
 display_name_field: period_start
@@ -17,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 薪资输入批次
-  category: core_entity
+  category: business_document
   aliases:
     - 薪资输入批次
     - 考勤薪资批次

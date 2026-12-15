@@ -153,11 +153,11 @@ def test_解析命中多条报歧义(conn):
     conn.execute(
         'INSERT INTO employee_payroll_profiles '
         '(employee_id, pay_frequency, currency_id, base_amount, effective_from, '
-        "status, tenant_id) VALUES (1, 'MONTHLY', 1, 3000, '2026-01-01', 'ACTIVE', 1)")
+        "status, tenant_id) VALUES (1, 'MONTHLY', 1, 3000, '2026-01-01', 'active', 1)")
     conn.execute(
         'INSERT INTO employee_payroll_profiles '
         '(employee_id, pay_frequency, currency_id, base_amount, effective_from, '
-        "status, tenant_id) VALUES (1, 'MONTHLY', 1, 3100, '2026-02-01', 'ACTIVE', 1)")
+        "status, tenant_id) VALUES (1, 'MONTHLY', 1, 3100, '2026-02-01', 'active', 1)")
     with pytest.raises(ValueError, match=svc.CODE_AMBIGUOUS):
         svc.resolve_profile(conn, 1, 1, '2026-03-01')
 
@@ -176,16 +176,16 @@ def test_跨租户隔离(conn):
 def test_关闭版本写生效止与inactive(conn):
     created = svc.create_profile(conn, 1, _profile(effective_to=None))
     result = svc.close_profile(conn, 1, created['id'], '2026-03-31')
-    assert result == {'id': created['id'], 'status': 'INACTIVE',
+    assert result == {'id': created['id'], 'status': 'inactive',
                       'effective_to': '2026-03-31', 'changed': True}
     status, effective_to = _status(conn, created['id'])
-    assert status == 'INACTIVE'
+    assert status == 'inactive'
     assert effective_to == '2026-03-31'
     assert svc.resolve_profile(conn, 1, 1, '2026-04-01') is None
 
     again = svc.close_profile(conn, 1, created['id'], '2026-04-15')
     assert again['changed'] is False
-    assert _status(conn, created['id']) == ('INACTIVE', '2026-03-31')
+    assert _status(conn, created['id']) == ('inactive', '2026-03-31')
 
 
 def test_关闭不存在的版本报not_found(conn):

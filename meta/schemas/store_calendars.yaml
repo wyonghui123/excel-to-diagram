@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 门店营业日历
-  category: core_entity
+  category: business_object
   business_key: [store_id, business_date]
 
 tenancy: tenant

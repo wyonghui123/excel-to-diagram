@@ -13,6 +13,7 @@ description: 员工在岗位 / 组织上的任职记录（HCM），支持一手�
 display_name_field: legacy_position_title
 
 semantics:
+  category: relationship
   meaning: 任职
   aliases:
     - 任职

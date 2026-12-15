@@ -92,7 +92,7 @@ def test_建表补列并建索引(tmp_path):
     finally:
         conn.close()
     assert _q(db_path, 'SELECT code, status FROM absence_reasons')[0] == (
-        'ANNUAL_PERSONAL', 'ACTIVE')
+        'ANNUAL_PERSONAL', 'active')
 
 
 def test_重放幂等(tmp_path):

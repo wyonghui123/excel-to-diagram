@@ -185,14 +185,14 @@ fields:
     db_column: status
     required: true
     max_length: 16
-    default: ACTIVE
+    default: active
     description: 启用状态（复用 active_status 枚举，不另建同值枚举）
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: default
     value_help:

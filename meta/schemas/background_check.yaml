@@ -15,7 +15,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 背景调查记录
-  category: core_entity
+  category: business_document
 
 deletion_policy:
   mode: restrict

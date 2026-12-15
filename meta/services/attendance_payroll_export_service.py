@@ -145,7 +145,7 @@ def _external_item_codes(conn: sqlite3.Connection,
         return {}
     rows = conn.execute(
         "SELECT source_item_code, code FROM payroll_items "
-        "WHERE tenant_id = ? AND status = 'ACTIVE' AND source_item_code IS NOT NULL",
+        "WHERE tenant_id = ? AND status = 'active' AND source_item_code IS NOT NULL",
         (tenant_id,),
     ).fetchall()
     return {row[0]: row[1] for row in rows if row[0]}
@@ -165,7 +165,7 @@ def _employee_currency_rows(conn: sqlite3.Connection, tenant_id: int,
         'SELECT DISTINCT c.code, c.status '
         'FROM employee_payroll_profiles p '
         'JOIN currencies c ON c.id = p.currency_id AND c.tenant_id = p.tenant_id '
-        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' AND p.currency_id IS NOT NULL "
+        "WHERE p.tenant_id = ? AND p.status = 'active' AND p.currency_id IS NOT NULL "
         '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
         f'  AND p.employee_id IN ({marks})',
         (tenant_id, on_date, on_date) + tuple(employee_ids),
@@ -406,11 +406,11 @@ def _profile_snapshots(conn: sqlite3.Connection, tenant_id: int,
         'FROM employee_payroll_profiles p '
         'LEFT JOIN social_insurance_cities c '
         '  ON c.id = p.social_insurance_city_id AND c.tenant_id = p.tenant_id '
-        "  AND c.status = 'ACTIVE' "
+        "  AND c.status = 'active' "
         'LEFT JOIN payroll_export_profiles ep '
         '  ON ep.id = p.payroll_export_profile_id AND ep.tenant_id = p.tenant_id '
-        "  AND ep.status = 'ACTIVE' "
-        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' "
+        "  AND ep.status = 'active' "
+        "WHERE p.tenant_id = ? AND p.status = 'active' "
         '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
         f'  AND p.employee_id IN ({marks}) '
         'ORDER BY p.employee_id, p.effective_from ASC',

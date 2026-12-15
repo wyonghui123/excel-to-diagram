@@ -10,6 +10,7 @@ tenancy: tenant
 description: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
 
 semantics:
+  category: relationship
   meaning: 雇佣关系
   aliases:
     - 雇佣关系

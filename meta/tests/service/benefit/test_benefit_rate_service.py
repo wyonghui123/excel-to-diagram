@@ -43,7 +43,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     pay_frequency VARCHAR(16) DEFAULT 'MONTHLY',
     currency_id INTEGER,
     base_amount REAL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -203,7 +203,7 @@ def _scenario(conn, pay_basis='BASE_SALARY', base_amount=8000):
                  "VALUES (10, 100, NULL, 'full_time', '2020-01-01', 1)")
     conn.execute('INSERT INTO employee_payroll_profiles (employee_id, employment_id, '
                  'pay_frequency, currency_id, base_amount, status, effective_from, '
-                 "tenant_id) VALUES (100, 10, 'MONTHLY', 1, ?, 'ACTIVE', '2020-01-01', 1)",
+                 "tenant_id) VALUES (100, 10, 'MONTHLY', 1, ?, 'active', '2020-01-01', 1)",
                  (base_amount,))
     group = plan_service.create_group(conn, 1, {
         'code': 'G1', 'name': '默认组', 'pay_basis': pay_basis,
@@ -221,7 +221,7 @@ def _rate(conn, plan_id, *, option_id=None, calc_method='PERCENT_OF_SALARY',
         'INSERT INTO benefit_rates (plan_id, option_id, calc_method, flat_amount, '
         'percent_rate, employer_share_percent, min_amount, max_amount, '
         'rounding_mode, rounding_unit, effective_from, effective_to, status, tenant_id) '
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'HALF_UP', 0.01, ?, ?, 'ACTIVE', ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'HALF_UP', 0.01, ?, ?, 'active', ?)",
         (plan_id, option_id, calc_method, flat_amount, percent_rate, share,
          min_amount, max_amount, effective_from, effective_to, tenant_id))
     return cursor.lastrowid
@@ -232,7 +232,7 @@ def _coverage(conn, plan_id, *, option_id=None, basis='FLAT', flat_amount=200000
     cursor = conn.execute(
         'INSERT INTO benefit_coverage_rules (plan_id, option_id, coverage_basis, '
         'flat_amount, salary_multiple, rounding_mode, rounding_unit, effective_from, '
-        "status, tenant_id) VALUES (?, ?, ?, ?, ?, 'HALF_UP', 0.01, ?, 'ACTIVE', ?)",
+        "status, tenant_id) VALUES (?, ?, ?, ?, ?, 'HALF_UP', 0.01, ?, 'active', ?)",
         (plan_id, option_id, basis, flat_amount, multiple, effective_from, tenant_id))
     return cursor.lastrowid
 

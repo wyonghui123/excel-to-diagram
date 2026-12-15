@@ -45,7 +45,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     pay_frequency VARCHAR(16) DEFAULT 'MONTHLY',
     currency_id INTEGER,
     base_amount REAL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -94,7 +94,7 @@ def _employee(conn, employee_id=100, employment_pk=10, status='active'):
                  (employment_pk, employee_id, status))
     conn.execute('INSERT INTO employee_payroll_profiles (employee_id, employment_id, '
                  'pay_frequency, currency_id, base_amount, status, effective_from, '
-                 "tenant_id) VALUES (?, ?, 'MONTHLY', 1, 8000, 'ACTIVE', '2020-01-01', 1)",
+                 "tenant_id) VALUES (?, ?, 'MONTHLY', 1, 8000, 'active', '2020-01-01', 1)",
                  (employee_id, employment_pk))
 
 
@@ -108,14 +108,14 @@ def _scenario(conn):
         'code': 'PL1', 'name': '医疗计划', 'effective_from': '2020-01-01'})
     conn.execute(
         'INSERT INTO benefit_options (code, name, coverage_target, status, tenant_id) '
-        "VALUES ('O1', '员工+配偶', 'FAMILY', 'ACTIVE', 1)")
+        "VALUES ('O1', '员工+配偶', 'FAMILY', 'active', 1)")
     option_id = conn.execute(
         "SELECT id FROM benefit_options WHERE code = 'O1'").fetchone()[0]
     plan_service.link_plan_option(conn, 1, plan['id'], option_id, is_default=True)
     conn.execute(
         'INSERT INTO benefit_eligibility_profiles (code, name, benefit_group_id, '
         'benefit_plan_id, combine_logic, effective_from, status, tenant_id) '
-        "VALUES ('EP1', '组级默认资格', ?, NULL, 'ALL', '2020-01-01', 'ACTIVE', 1)",
+        "VALUES ('EP1', '组级默认资格', ?, NULL, 'ALL', '2020-01-01', 'active', 1)",
         (group['id'],))
     window_id = conn.execute(
         'INSERT INTO benefit_enrollment_windows (code, name, window_type, '
@@ -272,12 +272,12 @@ def test_家属列表与挂接解绑(conn):
     assert linked == 1
 
     svc.remove_dependent(conn, _ctx(), enrollment_id, dependent_id)
-    # 解绑为软删除：行保留、状态置 INACTIVE
+    # 解绑为软删除：行保留、状态置 inactive
     status = conn.execute(
         'SELECT status FROM benefit_enrollment_dependents '
         'WHERE enrollment_id = ? AND dependent_id = ?',
         (enrollment_id, dependent_id)).fetchone()[0]
-    assert status == 'INACTIVE'
+    assert status == 'inactive'
 
 
 def test_非本人参保不可挂家属(conn):

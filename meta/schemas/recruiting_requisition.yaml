@@ -14,6 +14,8 @@
 
 id: recruiting_requisition
 name: 招聘需求
+document:
+  state_field: status
 table_name: recruiting_requisitions
 description: 招聘需求单（编制申请、审批、开放、冻结与关闭）
 display_name_field: requisition_no
@@ -22,7 +24,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 招聘需求
-  category: transactional
+  category: business_document
   aliases:
     - 招聘需求
     - 用人需求

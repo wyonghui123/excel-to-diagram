@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 收银班次
-  category: core_entity
+  category: business_document
   business_key: [store_id, business_date, register_id, shift_no]
 
 tenancy: tenant

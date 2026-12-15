@@ -1421,6 +1421,52 @@ action_runtime:
         remark: {type: string}
         org_id: {type: integer}
 
+  # ── 履约编排节点动作（由 fulfillment_order_line.yaml 迁入，归属工单对象）──
+  - action_ref: work_order.produce
+    handler: meta.services.fulfillment_action_registrations:work_order_produce_handler
+    description: "履约-生产工单（需求追溯 + 组件展开）"
+    reason: "生产完工需按需求追溯展开 BOM 组件，非工单单列更新"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.dispatch
+    handler: meta.services.fulfillment_action_registrations:work_order_dispatch_handler
+    description: "履约-服务派工（建服务工单）"
+    reason: "派工需创建服务工单并回填关联，跨表写入"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.install
+    handler: meta.services.fulfillment_action_registrations:work_order_install_handler
+    description: "履约-上门安装（服务工单 channel=install）"
+    reason: "安装工单 channel 固定为 install 且需按来源去重，非通用创建"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.confirm
+    handler: meta.services.fulfillment_action_registrations:work_order_confirm_handler
+    description: "履约-服务确认（resolve 工单）"
+    reason: "决策回执须返回 new_status 并走工单状态机，非单列更新"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.close
+    handler: meta.services.fulfillment_action_registrations:work_order_close_handler
+    description: "履约-工单关闭（resolve + service_status）"
+    reason: "关闭须同时 resolve 工单并写 service_status，跨字段联动"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
 ui_view_config:
   list:
     detail_mode: drawer

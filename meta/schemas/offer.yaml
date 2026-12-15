@@ -16,6 +16,8 @@
 
 id: offer
 name: Offer
+document:
+  state_field: status
 table_name: offers
 description: 录用通知（Offer 审批/签发/接受/拒绝/过期/撤回 + 修订版本链）
 display_name_field: offer_no
@@ -24,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 录用通知
-  category: transactional
+  category: business_document
   aliases:
     - Offer
     - 录用通知

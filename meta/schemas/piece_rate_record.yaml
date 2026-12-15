@@ -13,6 +13,8 @@
 
 id: piece_rate_record
 name: 计件记录
+document:
+  state_field: status
 table_name: piece_rate_records
 description: 计件产量事实（单价快照 + 服务端计算金额；期间计件工资率读时派生）
 display_name_field: work_date
@@ -20,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 计件记录
-  category: core_entity
+  category: business_document
   aliases:
     - 计件记录
     - 计件工资明细

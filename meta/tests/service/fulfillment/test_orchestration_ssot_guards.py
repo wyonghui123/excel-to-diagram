@@ -238,7 +238,7 @@ def test_business_handlers_have_no_hold_checks():
 
 def test_publish_gate_uses_yaml_action_set(ds):
     declared = {item.action_ref for item in load_declarations()
-                if item.source.split('[', 1)[0] == action_reg.DECLARATION_FILE}
+                if item.source.split('[', 1)[0] in action_reg.DECLARATION_FILES}
     node_actions = {code for code in declared if code in action_reg.HANDLERS}
     assert {'shipment.pick', 'shipment.ship', 'shipment.reverse'} <= node_actions
 

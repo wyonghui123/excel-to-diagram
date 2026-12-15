@@ -23,7 +23,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: POS 支付行
-  category: core_entity
+  category: transactional
   business_key: [transaction_id, line_no]
 
 parent_object: retail_transaction

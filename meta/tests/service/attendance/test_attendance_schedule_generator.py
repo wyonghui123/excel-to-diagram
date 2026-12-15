@@ -29,7 +29,7 @@ CREATE TABLE attendance_punch_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     code VARCHAR(40) NOT NULL, name VARCHAR(128) NOT NULL,
-    methods TEXT NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+    methods TEXT NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'active'
 );
 
 CREATE TABLE attendance_groups (

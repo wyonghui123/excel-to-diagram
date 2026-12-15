@@ -26,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 员工薪资关系
-  category: transactional
+  category: core_entity
   aliases:
     - 薪资关系
     - 薪资档案
@@ -447,14 +447,14 @@ fields:
     db_column: status
     required: true
     max_length: 16
-    default: ACTIVE
-    description: 启用状态（复用 active_status）；关闭 = 写 effective_to + INACTIVE，不物理删除
+    default: active
+    description: 启用状态（复用 active_status）；关闭 = 写 effective_to + inactive，不物理删除
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: default
     value_help:
@@ -572,14 +572,8 @@ relations:
     cardinality: N:1
     description: 发薪账户引用（可空；真外键）
 
-# 关闭（close）= 写 effective_to + INACTIVE；状态目标只来自本声明（单一事实源），
+# 关闭（close）= 写 effective_to + inactive；状态目标只来自本声明（单一事实源），
 # 服务侧走 state_action.apply_state，不出现裸写 status。
-transitions:
-  - action: close
-    from: [ACTIVE]
-    to: INACTIVE
-    permission: employee_payroll_profile:close
-
 ui_view_config:
   # 不设独立菜单：员工薪资关系是员工档案的 1:1 关系侧属性，收进员工详情页签。
   skip_auto_menu: true

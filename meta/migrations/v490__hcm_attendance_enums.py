@@ -95,8 +95,8 @@ ENUMS = (
         ('HOUR', '小时', 'HOUR'),
     )),
     ('active_status', '启用状态', (
-        ('ACTIVE', '启用', 'ACTIVE'),
-        ('INACTIVE', '停用', 'INACTIVE'),
+        ('active', '启用', 'active'),
+        ('inactive', '停用', 'inactive'),
     )),
     ('attendance_day_type', '考勤日期类型（派生）', (
         ('WORKDAY', '工作日', 'WORKDAY'),

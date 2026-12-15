@@ -758,3 +758,127 @@ action_runtime:
     requires_auth: true
     idempotent: true
     success_message: "提货核销成功"
+
+  # ── 履约行动作（由 fulfillment_order_line.yaml 迁入：行对象禁止独立动作，UI 挂抬头）──
+  - action_ref: fulfillment_order.reject_line
+    description: "拒绝履约行（须填写原因；非法状态迁移被拦截）"
+    service: "meta.services.fulfillment_order_line_service:FulfillmentOrderLineService"
+    method: transition
+    arg_map:
+      line_id: "{params.line_id}"
+      action: reject
+      reason: "{params.reason}"
+    input_schema:
+      type: object
+      required: [line_id, reason]
+      properties:
+        line_id:
+          type: integer
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: false
+    success_message: "履约行已拒绝"
+
+  - action_ref: fulfillment_order.hold_line
+    description: "挂起履约行（写入 holds 独立事实，不改变履约行状态）"
+    service: "meta.services.rule_hold_service:RuleHoldService"
+    method: apply
+    arg_map:
+      object_type: fulfillment_order_line
+      record_id: "{params.line_id}"
+      rule_key: "{params.rule_key}"
+      code: "{params.code}"
+      reason: "{params.reason}"
+      applied_by: "{actor}"
+    input_schema:
+      type: object
+      required: [line_id, rule_key]
+      properties:
+        line_id:
+          type: integer
+        rule_key:
+          type: string
+          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
+        code:
+          type: string
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    success_message: "履约行已挂起"
+
+  - action_ref: fulfillment_order.release_line_hold
+    description: "释放履约行挂起（须提供操作人；仅人工或规则可释放）"
+    service: "meta.services.rule_hold_service:RuleHoldService"
+    method: release
+    arg_map:
+      object_type: fulfillment_order_line
+      record_id: "{params.line_id}"
+      rule_key: "{params.rule_key}"
+      released_by: "{actor}"
+    input_schema:
+      type: object
+      required: [line_id, rule_key]
+      properties:
+        line_id:
+          type: integer
+        rule_key:
+          type: string
+          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    success_message: "履约行挂起已释放"
+
+line_transitions:
+  - action: allocate
+    from: [pending]
+    to: allocated
+  - action: release
+    from: [allocated]
+    to: released
+  - action: pick
+    from: [released]
+    to: picking
+  - action: pack
+    from: [picking]
+    to: packed
+  - action: ship
+    from: [packed]
+    to: shipped
+  - action: deliver
+    from: [shipped]
+    to: delivered
+  - action: pickup
+    from: [packed]
+    to: picked_up
+  # 提货核销通道（§6.7）可在未发运的行上直接部分/全部核销：
+  # 履约行当前状态即允许集合，由 metadata 声明而非服务内白名单。
+  - action: partial
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to: partially_fulfilled
+  - action: complete
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to: fulfilled
+    # [P2 2026-12-10] complete 只用于提货核销与验收通道；发运/收货由各自动作推进，
+    # 避免发运通道绕过实发数量直接置 fulfilled（spec §13.5-18 / §13.8.2）。
+    applies_to:
+      channels: [pickup, acceptance]
+  - action: cancel
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to: cancelled
+  - action: reject
+    from: [pending, allocated]
+    to: rejected
+

@@ -48,7 +48,7 @@ def _mapping(*pairs):
                       ensure_ascii=False)
 
 
-def _add_profile(conn, mapping, *, tenant_id=1, status='ACTIVE', q=4, a=2):
+def _add_profile(conn, mapping, *, tenant_id=1, status='active', q=4, a=2):
     conn.execute(
         'INSERT INTO payroll_export_profiles (code, name, target_system, file_format, '
         'column_mapping_json, quantity_decimal_places, amount_decimal_places, status, '
@@ -165,7 +165,7 @@ def test_读取启用方案并校验映射(conn):
 def test_停用或不存在方案被拒(conn):
     mapping = _mapping(('EmployeeNo', 'employee_no'), ('ItemCode', 'item_code'),
                        ('Amount', 'amount'))
-    inactive_id = _add_profile(conn, mapping, status='INACTIVE')
+    inactive_id = _add_profile(conn, mapping, status='inactive')
     with pytest.raises(ValueError, match='PAYROLL_EXPORT_PROFILE_NOT_FOUND'):
         svc.load_profile(conn, 1, inactive_id)
     with pytest.raises(ValueError, match='PAYROLL_EXPORT_PROFILE_NOT_FOUND'):

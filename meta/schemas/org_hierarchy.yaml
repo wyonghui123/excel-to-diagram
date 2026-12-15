@@ -13,6 +13,7 @@ tenancy: tenant
 description: 人事组织祖先-后代闭包关系，按生效日保留组织重组历史
 
 semantics:
+  category: relationship
   meaning: 人事组织层级闭包
   aliases:
     - 人事组织层级

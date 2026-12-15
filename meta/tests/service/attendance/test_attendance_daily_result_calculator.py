@@ -44,7 +44,7 @@ CREATE TABLE attendance_work_time_systems (
 );
 CREATE TABLE attendance_punch_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE attendance_groups (
@@ -183,7 +183,7 @@ def conn():
     # 基础配置：工时制 STANDARD（日标准 480 分钟）、考勤组 1、成员关系
     c.execute("INSERT INTO attendance_work_time_systems (id, day_start_time, standard_daily_minutes) "
               "VALUES (1, '00:00:00', 480)")
-    c.execute("INSERT INTO attendance_punch_rules (id, status) VALUES (1, 'ACTIVE')")
+    c.execute("INSERT INTO attendance_punch_rules (id, status) VALUES (1, 'active')")
     c.execute("INSERT INTO calendars (id, status) VALUES (1, 'active')")
     c.execute("INSERT INTO attendance_groups "
               "(id, work_time_system_id, calendar_id, punch_rule_id) VALUES (1, 1, 1, 1)")

@@ -28,7 +28,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 不再录用名单记录
-  category: core_entity
+  category: business_object
   aliases:
     - 不再录用
     - 黑名单

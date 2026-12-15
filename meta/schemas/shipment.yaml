@@ -1182,3 +1182,40 @@ action_runtime:
     requires_auth: false
     idempotent: true
     object_type: shipment
+
+  # ── 履约编排节点动作（由 fulfillment_order_line.yaml 迁入，归属发运对象）──
+  - action_ref: shipment.pick
+    handler: meta.services.fulfillment_action_registrations:shipment_pick_handler
+    description: "履约-拣货（交货单 release → staged）"
+    reason: "拣货需按交货行 item/location 生成发运行并推进 shipments 状态机，非单列写入"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.ship
+    handler: meta.services.fulfillment_action_registrations:shipment_ship_handler
+    description: "履约-发货确认（staged → shipped）"
+    reason: "发货要校验 staged 并联动扣减发货库存，须走 ShipmentService 守卫"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.deliver
+    handler: meta.services.fulfillment_action_registrations:shipment_deliver_handler
+    description: "履约-签收（shipped → delivered）"
+    reason: "签收联动交付完成节点与回签时间，需 service 侧幂等判定"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.reverse
+    handler: meta.services.fulfillment_action_registrations:shipment_reverse_handler
+    description: "履约-红冲（shipped / delivered → reversed）"
+    reason: "红冲须先校验发运/签收痕迹并回滚库存，通用执行器无此守卫"
+    category: fulfillment
+    governance: audit
+    requires_auth: false
+    idempotent: true

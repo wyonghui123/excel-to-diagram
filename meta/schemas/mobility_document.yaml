@@ -19,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 外派文书
-  category: core_entity
+  category: business_document
   aliases:
     - 外派文书
     - 派遣函

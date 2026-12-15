@@ -30,9 +30,10 @@ NODE_ACTIONS = (
 
 
 def _declared():
-    """本 BO 声明文件里的 action_runtime（`source` 形如 `<file>[<index>]`）。"""
+    """节点动作声明（已迁至 shipment.yaml / work_order.yaml）。"""
+    names = set(NODE_ACTIONS)
     return {item.action_ref: item for item in load_declarations()
-            if item.source.split('[', 1)[0] == reg.DECLARATION_FILE}
+            if item.action_ref in names}
 
 
 def test_node_actions_match_implementation_table():

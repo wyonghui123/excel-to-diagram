@@ -358,7 +358,7 @@ def add_dependent(conn, tenant_id: int, enrollment_id: Any,
         'enrollment_id': enrollment_id,
         'dependent_id': dependent_id,
         'coverage_from': row['effective_from'],
-        'status': 'ACTIVE',
+        'status': 'active',
         'created_at': now,
         'updated_at': now,
     }
@@ -379,13 +379,13 @@ def remove_dependent(conn, tenant_id: int, enrollment_id: Any,
     _require(conn, tenant_id, enrollment_id)
     repo = _repo(conn, tenant_id, _DEP_ENTITY)
     rows = repo.query('enrollment_id = ? AND dependent_id = ? AND status = ?',
-                      (enrollment_id, dependent_id, 'ACTIVE'), order_by='id')
+                      (enrollment_id, dependent_id, 'active'), order_by='id')
     if not rows:
         raise ValueError('%s: 参保 %s 未挂生效中的家属 %s'
                          % (CODE_NOT_FOUND, enrollment_id, dependent_id))
     day = _as_iso(coverage_to) or date.today().isoformat()
     repo.update_allowed(rows[0]['id'],
-                        {'status': 'INACTIVE', 'coverage_to': day,
+                        {'status': 'inactive', 'coverage_to': day,
                          'updated_at': repo.now()},
                         audit=False)
     return repo.fetch(rows[0]['id'])

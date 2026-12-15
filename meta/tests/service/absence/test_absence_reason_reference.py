@@ -31,7 +31,7 @@ CREATE TABLE absence_reasons (
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
@@ -62,11 +62,11 @@ def conn():
         '(id, tenant_id, code, name, absence_type_id, status) '
         'VALUES (?, ?, ?, ?, ?, ?)',
         [
-            (1, 1, 'ANNUAL_PERSONAL', '年假-个人事务', 1, 'ACTIVE'),
-            (2, 1, 'SICK_FAMILY', '病假-家属陪护', 2, 'ACTIVE'),
-            (3, 1, 'ANNUAL_OLD', '年假-已停用', 1, 'INACTIVE'),
-            (4, 1, 'COMMON_TRAFFIC', '通用-交通事故', None, 'ACTIVE'),
-            (5, 2, 'ANNUAL_OTHER_TENANT', '年假-他租户', 1, 'ACTIVE'),
+            (1, 1, 'ANNUAL_PERSONAL', '年假-个人事务', 1, 'active'),
+            (2, 1, 'SICK_FAMILY', '病假-家属陪护', 2, 'active'),
+            (3, 1, 'ANNUAL_OLD', '年假-已停用', 1, 'inactive'),
+            (4, 1, 'COMMON_TRAFFIC', '通用-交通事故', None, 'active'),
+            (5, 2, 'ANNUAL_OTHER_TENANT', '年假-他租户', 1, 'active'),
         ],
     )
     c.executemany(
@@ -164,7 +164,7 @@ def test_提交时放行未选原因(conn):
 def test_已提交幂等分支不重复校验(conn):
     submit_absence_request(conn, TENANT, 10)
     conn.execute(
-        "UPDATE absence_reasons SET status='INACTIVE' WHERE id=1")
+        "UPDATE absence_reasons SET status='inactive' WHERE id=1")
     result = submit_absence_request(conn, TENANT, 10)
     assert result['already_applied'] is True
     assert _status(conn, 10) == 'submitted'

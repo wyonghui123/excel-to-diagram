@@ -843,52 +843,10 @@ fields:
 
 # 状态迁移（§6.2 D；终态 fulfilled / cancelled / rejected 无出边）
 # partially_fulfilled 是部分完成标记，可继续推进到 fulfilled 或被取消。
-transitions:
-  - action: allocate
-    from: [pending]
-    to: allocated
-  - action: release
-    from: [allocated]
-    to: released
-  - action: pick
-    from: [released]
-    to: picking
-  - action: pack
-    from: [picking]
-    to: packed
-  - action: ship
-    from: [packed]
-    to: shipped
-  - action: deliver
-    from: [shipped]
-    to: delivered
-  - action: pickup
-    from: [packed]
-    to: picked_up
-  # 提货核销通道（§6.7）可在未发运的行上直接部分/全部核销：
-  # 履约行当前状态即允许集合，由 metadata 声明而非服务内白名单。
-  - action: partial
-    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
-    to: partially_fulfilled
-  - action: complete
-    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
-    to: fulfilled
-    # [P2 2026-12-10] complete 只用于提货核销与验收通道；发运/收货由各自动作推进，
-    # 避免发运通道绕过实发数量直接置 fulfilled（spec §13.5-18 / §13.8.2）。
-    applies_to:
-      channels: [pickup, acceptance]
-  - action: cancel
-    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
-    to: cancelled
-  - action: reject
-    from: [pending, allocated]
-    to: rejected
-
 rules:
   - id: allocate_fulfillment_order_line
     name: 分配
     type: state_transition
-    action_ref: fulfillment_order_line:allocate
     state_field: status
     from_states: [pending]
     to_state: allocated
@@ -901,7 +859,6 @@ rules:
   - id: release_fulfillment_order_line
     name: 释放
     type: state_transition
-    action_ref: fulfillment_order_line:release
     state_field: status
     from_states: [allocated]
     to_state: released
@@ -913,7 +870,6 @@ rules:
   - id: pick_fulfillment_order_line
     name: 拣货
     type: state_transition
-    action_ref: fulfillment_order_line:pick
     state_field: status
     from_states: [released]
     to_state: picking
@@ -925,7 +881,6 @@ rules:
   - id: pack_fulfillment_order_line
     name: 打包
     type: state_transition
-    action_ref: fulfillment_order_line:pack
     state_field: status
     from_states: [picking]
     to_state: packed
@@ -937,7 +892,6 @@ rules:
   - id: ship_fulfillment_order_line
     name: 发运
     type: state_transition
-    action_ref: fulfillment_order_line:ship
     state_field: status
     from_states: [packed]
     to_state: shipped
@@ -949,7 +903,6 @@ rules:
   - id: deliver_fulfillment_order_line
     name: 签收
     type: state_transition
-    action_ref: fulfillment_order_line:deliver
     state_field: status
     from_states: [shipped]
     to_state: delivered
@@ -961,7 +914,6 @@ rules:
   - id: pickup_fulfillment_order_line
     name: 自提核销
     type: state_transition
-    action_ref: fulfillment_order_line:pickup
     state_field: status
     from_states: [packed]
     to_state: picked_up
@@ -973,7 +925,6 @@ rules:
   - id: partial_fulfillment_order_line
     name: 部分完成
     type: state_transition
-    action_ref: fulfillment_order_line:partial
     state_field: status
     from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to_state: partially_fulfilled
@@ -985,7 +936,6 @@ rules:
   - id: complete_fulfillment_order_line
     name: 完成
     type: state_transition
-    action_ref: fulfillment_order_line:complete
     state_field: status
     from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to_state: fulfilled
@@ -997,7 +947,6 @@ rules:
   - id: cancel_fulfillment_order_line
     name: 取消
     type: state_transition
-    action_ref: fulfillment_order_line:cancel
     state_field: status
     from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to_state: cancelled
@@ -1010,7 +959,6 @@ rules:
   - id: reject_fulfillment_order_line
     name: 拒绝
     type: state_transition
-    action_ref: fulfillment_order_line:reject
     state_field: status
     from_states: [pending, allocated]
     to_state: rejected
@@ -1266,164 +1214,3 @@ ui_view_config:
 #   · hold / release_hold：复用 holds 独立事实，只拦动作，不改履约行状态。
 #     释放必须提供操作人（人工动作）；规则/系统自动释放走 RuleHoldService 直接调用，
 #     因此 fraud_review / compliance_review 只能“人工释放”或“规则释放”，不允许静默批量释放。
-action_runtime:
-  - action_ref: fulfillment_order_line.reject
-    description: "拒绝履约行（须填写原因；非法状态迁移被拦截）"
-    service: "meta.services.fulfillment_order_line_service:FulfillmentOrderLineService"
-    method: transition
-    arg_map:
-      line_id: "{id}"
-      action: reject
-      reason: "{params.reason}"
-    input_schema:
-      type: object
-      required: [reason]
-      properties:
-        reason:
-          type: string
-    permission: fulfillment_order:update
-    category: fulfillment
-    governance: audit
-    requires_auth: true
-    idempotent: false
-    success_message: "履约行已拒绝"
-
-  - action_ref: fulfillment_order_line.hold
-    description: "挂起履约行（写入 holds 独立事实，不改变履约行状态）"
-    service: "meta.services.rule_hold_service:RuleHoldService"
-    method: apply
-    arg_map:
-      object_type: fulfillment_order_line
-      record_id: "{id}"
-      rule_key: "{params.rule_key}"
-      code: "{params.code}"
-      reason: "{params.reason}"
-      applied_by: "{actor}"
-    input_schema:
-      type: object
-      required: [rule_key]
-      properties:
-        rule_key:
-          type: string
-          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
-        code:
-          type: string
-        reason:
-          type: string
-    permission: fulfillment_order:update
-    category: fulfillment
-    governance: audit
-    requires_auth: true
-    idempotent: true
-    success_message: "履约行已挂起"
-
-  - action_ref: fulfillment_order_line.release_hold
-    description: "释放履约行挂起（须提供操作人；仅人工或规则可释放）"
-    service: "meta.services.rule_hold_service:RuleHoldService"
-    method: release
-    arg_map:
-      object_type: fulfillment_order_line
-      record_id: "{id}"
-      rule_key: "{params.rule_key}"
-      released_by: "{actor}"
-    input_schema:
-      type: object
-      required: [rule_key]
-      properties:
-        rule_key:
-          type: string
-          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
-        reason:
-          type: string
-    permission: fulfillment_order:update
-    category: fulfillment
-    governance: audit
-    requires_auth: true
-    idempotent: true
-    success_message: "履约行挂起已释放"
-
-  # ── 履约编排节点业务动作（P1-E / F4 收尾）────────────────────────────────
-  # 注册唯一事实源：本清单。`meta.services.fulfillment_action_registrations`
-  # 仅保留 `HANDLERS`（action_id → 实现函数），元数据与注册由 loader 按此声明解析；
-  # 删除本清单任一条 ⇒ 注册期 `FULFILLMENT_ACTION_UNDECLARED` 直接报错（不静默兜底）。
-  # object_type 缺省取文件 id（fulfillment_order_line），动作针对的发运/工单由 handler 内部决定。
-  - action_ref: shipment.pick
-    handler: meta.services.fulfillment_action_registrations:shipment_pick_handler
-    description: "履约-拣货（交货单 release → staged）"
-    reason: "拣货需按交货行 item/location 生成发运行并推进 shipments 状态机，非单列写入"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: shipment.ship
-    handler: meta.services.fulfillment_action_registrations:shipment_ship_handler
-    description: "履约-发货确认（staged → shipped）"
-    reason: "发货要校验 staged 并联动扣减发货库存，须走 ShipmentService 守卫"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: shipment.deliver
-    handler: meta.services.fulfillment_action_registrations:shipment_deliver_handler
-    description: "履约-签收（shipped → delivered）"
-    reason: "签收联动交付完成节点与回签时间，需 service 侧幂等判定"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: shipment.reverse
-    handler: meta.services.fulfillment_action_registrations:shipment_reverse_handler
-    description: "履约-红冲（shipped / delivered → reversed）"
-    reason: "红冲须先校验发运/签收痕迹并回滚库存，通用执行器无此守卫"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: work_order.produce
-    handler: meta.services.fulfillment_action_registrations:work_order_produce_handler
-    description: "履约-生产工单（需求追溯 + 组件展开）"
-    reason: "生产完工需按需求追溯展开 BOM 组件，非工单单列更新"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: work_order.dispatch
-    handler: meta.services.fulfillment_action_registrations:work_order_dispatch_handler
-    description: "履约-服务派工（建服务工单）"
-    reason: "派工需创建服务工单并回填关联，跨表写入"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: work_order.install
-    handler: meta.services.fulfillment_action_registrations:work_order_install_handler
-    description: "履约-上门安装（服务工单 channel=install）"
-    reason: "安装工单 channel 固定为 install 且需按来源去重，非通用创建"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: work_order.confirm
-    handler: meta.services.fulfillment_action_registrations:work_order_confirm_handler
-    description: "履约-服务确认（resolve 工单）"
-    reason: "决策回执须返回 new_status 并走工单状态机，非单列更新"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true
-
-  - action_ref: work_order.close
-    handler: meta.services.fulfillment_action_registrations:work_order_close_handler
-    description: "履约-工单关闭（resolve + service_status）"
-    reason: "关闭须同时 resolve 工单并写 service_status，跨字段联动"
-    category: fulfillment
-    governance: audit
-    requires_auth: false
-    idempotent: true

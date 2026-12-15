@@ -148,7 +148,7 @@ def _evaluate_requirement(conn, person_id: int, requirement: Dict[str, Any],
     definition = _fetch_one(conn, definition_sql, definition_params)
     display_name = (definition or {}).get('name') or code
 
-    if definition is not None and (definition.get('status') or '').lower() == 'retired':
+    if definition is not None and (definition.get('status') or '').lower() == 'inactive':
         return _reason(
             'QUALIFICATION_DEF_RETIRED', code,
             '资质定义已停用：{0}'.format(display_name), False)

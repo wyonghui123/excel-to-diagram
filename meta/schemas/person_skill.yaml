@@ -26,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 人员技能持有
-  category: core_entity
+  category: business_object
   aliases:
     - 人员技能
     - 技能持有

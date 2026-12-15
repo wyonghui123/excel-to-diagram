@@ -42,7 +42,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     pay_frequency VARCHAR(16) DEFAULT 'MONTHLY',
     currency_id INTEGER,
     base_amount REAL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -94,7 +94,7 @@ def _employee(conn, employee_id=100):
 def _payroll_profile(conn, employee_id=100, base_amount=8000):
     conn.execute('INSERT INTO employee_payroll_profiles (employee_id, employment_id, '
                  'pay_frequency, currency_id, base_amount, status, effective_from, '
-                 "tenant_id) VALUES (?, ?, 'MONTHLY', 1, ?, 'ACTIVE', '2020-01-01', 1)",
+                 "tenant_id) VALUES (?, ?, 'MONTHLY', 1, ?, 'active', '2020-01-01', 1)",
                  (employee_id, employee_id // 10, base_amount))
 
 
@@ -111,11 +111,11 @@ def _scenario(conn):
         'INSERT INTO benefit_rates (plan_id, option_id, calc_method, percent_rate, '
         'employer_share_percent, rounding_mode, rounding_unit, effective_from, '
         "status, tenant_id) VALUES (?, NULL, 'PERCENT_OF_SALARY', 0.015, 60, "
-        "'HALF_UP', 0.01, '2020-01-01', 'ACTIVE', 1)", (plan['id'],))
+        "'HALF_UP', 0.01, '2020-01-01', 'active', 1)", (plan['id'],))
     conn.execute(
         'INSERT INTO benefit_coverage_rules (plan_id, option_id, coverage_basis, '
         'flat_amount, rounding_mode, rounding_unit, effective_from, status, tenant_id) '
-        "VALUES (?, NULL, 'FLAT', 200000, 'HALF_UP', 0.01, '2020-01-01', 'ACTIVE', 1)",
+        "VALUES (?, NULL, 'FLAT', 200000, 'HALF_UP', 0.01, '2020-01-01', 'active', 1)",
         (plan['id'],))
     return group, plan
 
@@ -222,7 +222,7 @@ def test_资格不通过被拒(conn):
     profile_id = conn.execute(
         'INSERT INTO benefit_eligibility_profiles (code, name, benefit_plan_id, '
         "combine_logic, effective_from, status, tenant_id) "
-        "VALUES ('EL1', '仅实习生', ?, 'ALL', '2020-01-01', 'ACTIVE', 1)",
+        "VALUES ('EL1', '仅实习生', ?, 'ALL', '2020-01-01', 'active', 1)",
         (plan['id'],)).lastrowid
     conn.execute(
         'INSERT INTO benefit_eligibility_criteria (profile_id, field_code, operator, '
@@ -380,12 +380,12 @@ def test_挂家属成功并解绑(conn):
     dependent_id = _dependent(conn)
 
     link = svc.add_dependent(conn, 1, enrollment['id'], dependent_id)
-    assert link['status'] == 'ACTIVE'
+    assert link['status'] == 'active'
     assert str(link['coverage_from'])[:10] == '2026-01-01'
 
     removed = svc.remove_dependent(conn, 1, enrollment['id'], dependent_id,
                                    '2026-06-30')
-    assert removed['status'] == 'INACTIVE'
+    assert removed['status'] == 'inactive'
     assert str(removed['coverage_to'])[:10] == '2026-06-30'
 
 

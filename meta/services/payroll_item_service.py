@@ -98,7 +98,7 @@ def load_item_rules(conn: sqlite3.Connection, tenant_id: int) -> Dict[str, Any]:
     try:
         rows = conn.execute(
             "SELECT source_item_code, calc_type FROM payroll_items "
-            "WHERE tenant_id = ? AND status = 'ACTIVE' "
+            "WHERE tenant_id = ? AND status = 'active' "
             "  AND source_item_code IS NOT NULL",
             (tenant_id,),
         ).fetchall()

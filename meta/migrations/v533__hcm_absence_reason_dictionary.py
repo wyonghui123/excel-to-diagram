@@ -38,7 +38,7 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS absence_reasons (
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,

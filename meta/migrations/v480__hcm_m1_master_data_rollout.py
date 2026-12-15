@@ -47,7 +47,7 @@ ALL_TABLES = EXISTING_HCM_TABLES + NEW_TABLES
 ENUMS = (
     ('hcm_job_master_status', '职务族职级状态', (
         ('active', '启用', 'active'),
-        ('retired', '退役', 'retired'),
+        ('inactive', '停用', 'inactive'),
     )),
     ('hcm_change_entity', '变更对象类型', (
         ('employment', '雇佣关系', 'employment'),

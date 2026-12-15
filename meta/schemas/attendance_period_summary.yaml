@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 考勤周期汇总快照
-  category: core_entity
+  category: business_document
   aliases:
     - 周期考勤汇总
     - 考勤关账快照

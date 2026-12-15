@@ -14,6 +14,8 @@
 
 id: absence_request
 name: 请假申请
+document:
+  state_field: status
 table_name: absence_requests
 description: 请假申请单（明细按日拆分，总量为明细汇总）
 display_name_field: id
@@ -21,7 +23,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 请假申请
-  category: core_entity
+  category: business_document
   aliases:
     - 请假申请
     - 请假单

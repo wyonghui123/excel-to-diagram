@@ -17,7 +17,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 考勤组
-  category: core_entity
+  category: business_object
   aliases:
     - 考勤组
     - attendance group

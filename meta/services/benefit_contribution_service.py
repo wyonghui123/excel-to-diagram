@@ -8,16 +8,16 @@
 职责:
   · generate_for_period：周期门禁（仅 OPEN）→ 取当期 ACTIVE 参保 → 读参保快照金额
     → 落 benefit_contributions（PENDING）→ 镜像薪资输入行 → POSTED
-  · void：apply_state（PENDING/POSTED → VOID）+ 同事务删除已镜像的薪资输入行
+  · void：交易事实状态 PENDING/POSTED → VOID + 同事务删除已镜像的薪资输入行
   · list_by_period：按薪酬周期列出缴费（带员工 / 计划）
 
 约定:
   · 金额只读参保快照（T7.3），本服务不重算、不做补差 / 拖欠（T7.7）。
   · 薪资行唯一写入口 = attendance_payroll_export_service.add_payroll_line（C8 / L6）。
   · 幂等键 = ux_benefit_contribution_enrollment_period；重跑计 skipped 不重镜像。
-  · 状态不改写裸 SQL：post / void 均走 meta.core.state_action.apply_state。
+  · 交易事实无独立状态机：post / void 经 MetaRepository 白名单字段写回。
 
-# ALLOW_RAW_SQL: 读查询与冲销删除明细行均带 tenant_id；状态写走 apply_state。
+# ALLOW_RAW_SQL: 读查询与冲销删除明细行均带 tenant_id；状态写走 MetaRepository。
 """
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.meta_repository import MetaRepository
-from meta.core.transition_service import TransitionConflict
 from meta.services import attendance_payroll_export_service as payroll_export
 from meta.services import payroll_item_service as item_service
 
@@ -152,20 +151,31 @@ def _mirror_lines(conn, tenant_id: int, batch_id: int,
     return line_ids
 
 
-def _apply_action(conn, row: Mapping[str, Any], action: str,
+#: 交易事实状态迁移（仅追加记录，更正靠 VOID 反向记录；角色非单据状态机）
+_ACTION_TRANSITIONS = {
+    'post': (('PENDING',), 'POSTED'),
+    'void': (('PENDING', 'POSTED'), 'VOID'),
+}
+
+
+def _apply_action(conn, tenant_id: int, row: Mapping[str, Any], action: str,
                   extra_fields: Optional[Mapping[str, Any]] = None) -> None:
     """状态写回统一入口；非法迁移映射为 BENEFIT_CONTRIBUTION_STATE_INVALID。"""
-    from meta.core.state_action import apply_state
-
+    rule = _ACTION_TRANSITIONS.get(action)
+    if rule is None:
+        raise ValueError('%s: 缴费 %s 未知动作 %s'
+                         % (CODE_STATE_INVALID, row.get('id'), action))
+    from_states, to_state = rule
+    if str(row.get('status') or '') not in from_states:
+        raise ValueError('%s: 缴费 %s 当前状态 %s 无法执行 %s'
+                         % (CODE_STATE_INVALID, row['id'], row.get('status'), action))
     fields = {key: value for key, value in dict(extra_fields or {}).items()
               if value is not None}
-    try:
-        apply_state(conn, _ENTITY, _TABLE, action, row['id'],
-                    extra_fields=fields, audit=False)
-    except TransitionConflict as exc:
-        raise ValueError('%s: 缴费 %s 当前状态 %s 无法执行 %s（%s）'
-                         % (CODE_STATE_INVALID, row['id'], row.get('status'),
-                            action, exc))
+    fields['status'] = to_state
+    updated = _repo(conn, tenant_id).update_allowed(row['id'], fields, audit=False)
+    if not updated:
+        raise ValueError('%s: 缴费 %s 当前状态 %s 无法执行 %s'
+                         % (CODE_STATE_INVALID, row['id'], row.get('status'), action))
 
 
 # ----------------------------------------------------------------------
@@ -238,7 +248,8 @@ def generate_for_period(conn, tenant_id: int, payroll_period_id: Any,
                             {'input_line_id': line_ids[0],
                              'updated_at': repo.now()},
                             audit=False)
-        _apply_action(conn, {'id': contribution_id, 'status': STATUS_PENDING},
+        _apply_action(conn, tenant_id,
+                      {'id': contribution_id, 'status': STATUS_PENDING},
                       'post', {'updated_at': repo.now()})
 
     return {'created': created, 'skipped': skipped, 'warnings': warnings}
@@ -261,7 +272,7 @@ def void(conn, tenant_id: int, contribution_id: Any, reason: Any) -> Dict[str, A
     row = rows[0]
 
     repo = _repo(conn, tenant_id)
-    _apply_action(conn, row, 'void',
+    _apply_action(conn, tenant_id, row, 'void',
                   {'void_reason': text, 'updated_at': repo.now()})
     conn.execute(
         'DELETE FROM %s WHERE tenant_id = ? AND source_type = ? AND source_id = ?'

@@ -46,8 +46,8 @@ _PLAN_OPTION_TABLE = 'benefit_plan_options'
 _PROFILE_TABLE = 'employee_payroll_profiles'
 _EMPLOYMENT_TABLE = 'employment'
 
-ACTIVE = 'ACTIVE'
-INACTIVE = 'INACTIVE'
+ACTIVE = 'active'
+INACTIVE = 'inactive'
 
 #: effective_to 为空时的比较上界（闭区间口径）
 _OPEN_END = '9999-12-31'

@@ -62,7 +62,7 @@ ITEMS_DDL = """CREATE TABLE payroll_items (
     is_taxable INTEGER DEFAULT 1,
     is_si_base INTEGER DEFAULT 0,
     is_pre_tax INTEGER DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
 )"""
 
 _ITEMS = ('BENEFIT_EE_PRE_TAX', 'BENEFIT_EE_POST_TAX',
@@ -82,7 +82,7 @@ def conn():
     for code in _ITEMS:
         connection.execute(
             'INSERT INTO payroll_items (tenant_id, code, source_item_code, '
-            "calc_type, unit, status) VALUES (1, ?, ?, 'FIXED', 'AMOUNT', 'ACTIVE')",
+            "calc_type, unit, status) VALUES (1, ?, ?, 'FIXED', 'AMOUNT', 'active')",
             (code, code))
     connection.execute(
         'INSERT INTO payroll_periods (id, period_code, period_start, period_end, '

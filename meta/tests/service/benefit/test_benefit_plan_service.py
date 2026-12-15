@@ -28,7 +28,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_id INTEGER NOT NULL,
     employment_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -52,7 +52,7 @@ def conn():
 
 
 def _group(conn, tenant_id=1, code='G1', legal_entity_id=None,
-           effective_from='2026-01-01', effective_to=None, status='ACTIVE'):
+           effective_from='2026-01-01', effective_to=None, status='active'):
     return svc.create_group(conn, tenant_id, {
         'code': code,
         'name': code,
@@ -71,7 +71,7 @@ def _employment(conn, employee_id=100, legal_entity_id=None, tenant_id=1):
 
 
 def _profile(conn, employee_id=100, employment_id=None, effective_from='2026-01-01',
-             effective_to=None, status='ACTIVE', tenant_id=1):
+             effective_to=None, status='active', tenant_id=1):
     cursor = conn.execute(
         'INSERT INTO employee_payroll_profiles (employee_id, employment_id, status, '
         'effective_from, effective_to, tenant_id) VALUES (?, ?, ?, ?, ?, ?)',
@@ -218,7 +218,7 @@ def test_解析薪资关系任职级(conn):
 
 def test_解析薪资关系零行即缺失(conn):
     employment_id = _employment(conn)
-    _profile(conn, employment_id=employment_id, status='INACTIVE')
+    _profile(conn, employment_id=employment_id, status='inactive')
 
     with pytest.raises(ValueError, match=svc.CODE_PROFILE_MISSING):
         svc.resolve_payroll_profile(conn, 1, employment_id, '2026-06-01')

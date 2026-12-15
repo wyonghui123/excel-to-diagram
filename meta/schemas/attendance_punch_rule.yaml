@@ -443,14 +443,14 @@ fields:
     db_column: status
     required: true
     max_length: 16
-    default: ACTIVE
+    default: active
     description: 启用状态（active_status）
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: default
     value_help:

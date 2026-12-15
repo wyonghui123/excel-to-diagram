@@ -24,7 +24,7 @@ from meta.services.attendance_payroll_export_service import LINE_DTO_KEYS
 
 _TABLE = 'payroll_export_profiles'
 
-STATUS_ACTIVE = 'ACTIVE'
+STATUS_ACTIVE = 'active'
 
 #: 列映射必含源字段：员工标识 / 工资项 + 数量或金额之一
 REQUIRED_SOURCE_FIELDS = ('employee_no', 'item_code')
@@ -122,7 +122,7 @@ def get_profile(conn, tenant_id: int, profile_id: Any) -> Optional[Dict[str, Any
 def load_profile(conn, tenant_id: int, profile_id: Any) -> Dict[str, Any]:
     """读取启用中的方案并校验映射；不存在 / 停用 → PAYROLL_EXPORT_PROFILE_NOT_FOUND。"""
     profile = get_profile(conn, tenant_id, profile_id)
-    if profile is None or str(profile.get('status') or '').upper() != STATUS_ACTIVE:
+    if profile is None or str(profile.get('status') or '').lower() != STATUS_ACTIVE:
         raise ValueError('PAYROLL_EXPORT_PROFILE_NOT_FOUND: 导出方案 %s 不可用'
                          % profile_id)
     profile = dict(profile)

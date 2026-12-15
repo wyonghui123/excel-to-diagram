@@ -18,7 +18,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 钱箱会话
-  category: core_entity
+  category: business_document
   business_key: [shift_id, opened_at]
 
 parent_object: store_shift

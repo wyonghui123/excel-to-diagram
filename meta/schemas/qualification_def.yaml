@@ -277,7 +277,7 @@ fields:
     enum_values:
       - value: active
         label: 启用
-      - value: retired
+      - value: inactive
         label: 已停用
     semantics:
       meaning: 资质定义状态

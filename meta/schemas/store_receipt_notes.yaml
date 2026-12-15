@@ -16,7 +16,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 门店收货确认
-  category: core_entity
+  category: business_document
   business_key: [receipt_id]
 
 tenancy: tenant

@@ -14,6 +14,8 @@
 
 id: store_day_close
 name: 门店日结
+document:
+  state_field: status
 table_name: store_day_closes
 description: 门店日结（门店、营业日、四个头级汇总、关账人/关账时间）
 display_name_field: business_date
@@ -21,7 +23,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 门店日结
-  category: core_entity
+  category: business_document
   business_key: [store_id, business_date]
 
 tenancy: tenant

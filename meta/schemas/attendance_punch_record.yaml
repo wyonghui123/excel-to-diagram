@@ -22,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 打卡流水记录
-  category: core_entity
+  category: transactional
   aliases:
     - 打卡记录
     - 打卡流水

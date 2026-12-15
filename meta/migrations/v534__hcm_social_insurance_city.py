@@ -40,7 +40,7 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS social_insurance_cities (
     si_base_lower REAL,
     si_base_upper REAL,
     effective_from DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,

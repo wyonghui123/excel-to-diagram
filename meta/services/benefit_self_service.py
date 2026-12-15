@@ -110,7 +110,7 @@ def _batch_eligibility(conn, tenant_id: int, ctx: Any, day: date,
         conn,
         'SELECT * FROM benefit_eligibility_profiles WHERE tenant_id = ? '
         'AND benefit_group_id = ? AND benefit_plan_id IS NULL '
-        "AND status = 'ACTIVE' AND effective_from <= ? "
+        "AND status = 'active' AND effective_from <= ? "
         "AND COALESCE(NULLIF(effective_to, ''), '%s') >= ? ORDER BY id"
         % _OPEN_END,
         (tenant_id, group['id'], day.isoformat(), day.isoformat()))
@@ -127,7 +127,7 @@ def _batch_eligibility(conn, tenant_id: int, ctx: Any, day: date,
         rows = _rows(
             conn,
             'SELECT * FROM benefit_eligibility_profiles WHERE tenant_id = ? '
-            'AND benefit_plan_id IN (%s) AND status = \'ACTIVE\' '
+            'AND benefit_plan_id IN (%s) AND status = \'active\' '
             "AND effective_from <= ? AND COALESCE(NULLIF(effective_to, ''), '%s') >= ? "
             'ORDER BY id' % (','.join('?' for _ in plan_ids), _OPEN_END),
             [tenant_id] + plan_ids + [day.isoformat(), day.isoformat()])

@@ -11,6 +11,8 @@
 
 id: benefit_enrollment_window
 name: 参保窗口
+document:
+  state_field: status
 table_name: benefit_enrollment_windows
 description: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
 display_name_field: code
@@ -19,7 +21,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 福利参保窗口
-  category: transactional
+  category: business_document
   aliases:
     - 参保窗口
     - 开放期

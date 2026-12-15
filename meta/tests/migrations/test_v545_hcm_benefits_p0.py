@@ -28,7 +28,7 @@ DDL = [
     "calc_type VARCHAR(16) NOT NULL DEFAULT 'INPUT', "
     'is_taxable INTEGER NOT NULL DEFAULT 1, is_si_base INTEGER NOT NULL DEFAULT 0, '
     'sort_order INTEGER NOT NULL DEFAULT 100, '
-    "status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', "
+    "status VARCHAR(16) NOT NULL DEFAULT 'active', "
     'created_at DATETIME, updated_at DATETIME, '
     'tenant_id INTEGER NOT NULL DEFAULT 1)',
     'CREATE UNIQUE INDEX ux_payroll_item_code ON payroll_items(tenant_id, code)',
@@ -189,7 +189,7 @@ def test_福利工资项种子四项口径(tmp_path):
         'SELECT code, category, unit, calc_type, status, tenant_id '
         'FROM payroll_items WHERE code LIKE "BENEFIT_%"')}
     assert set(rows) == {seed[0] for seed in v545.PAYROLL_ITEM_SEEDS}
-    assert rows['BENEFIT_EE_PRE_TAX'] == ('DEDUCTION', 'AMOUNT', 'FIXED', 'ACTIVE', 1)
+    assert rows['BENEFIT_EE_PRE_TAX'] == ('DEDUCTION', 'AMOUNT', 'FIXED', 'active', 1)
     assert rows['BENEFIT_EE_POST_TAX'][0] == 'DEDUCTION'
     assert rows['BENEFIT_ER_COST'][0] == 'EMPLOYER_COST'
     assert rows['BENEFIT_TAX_QUALIFIED'][0] == 'STATISTIC'

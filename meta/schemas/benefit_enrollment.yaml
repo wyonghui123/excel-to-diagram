@@ -12,6 +12,8 @@
 
 id: benefit_enrollment
 name: 参保记录
+document:
+  state_field: status
 table_name: benefit_enrollments
 description: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
 display_name_field: employee_id
@@ -20,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 福利参保记录
-  category: transactional
+  category: business_document
   aliases:
     - 参保记录
     - 福利参保

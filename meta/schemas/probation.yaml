@@ -13,6 +13,7 @@ tenancy: tenant
 description: 任职试用期记录（评审 / 延期 / 不通过），挂 assignment
 
 semantics:
+  category: relationship
   meaning: 试用期
   aliases:
     - 试用期

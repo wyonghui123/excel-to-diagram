@@ -250,7 +250,7 @@ CREATE TABLE employee_payroll_profiles (
     bank_account_id INTEGER,
     effective_from DATE NOT NULL,
     effective_to DATE,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE social_insurance_cities (
@@ -258,7 +258,7 @@ CREATE TABLE social_insurance_cities (
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
 );
 CREATE TABLE payroll_export_profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -270,7 +270,7 @@ CREATE TABLE payroll_export_profiles (
     column_mapping_json TEXT,
     quantity_decimal_places INTEGER NOT NULL DEFAULT 4,
     amount_decimal_places INTEGER NOT NULL DEFAULT 2,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE payroll_periods (
@@ -930,7 +930,7 @@ def test_missing_ot_rate_blocks_build(conn, monkeypatch):
 # B1-T6 明细两列快照（spec §2.6 / §10-S6）
 # ---------------------------------------------------------------------------
 
-def _add_city(conn, city_id, code, name='测试城市', tenant_id=1, status='ACTIVE'):
+def _add_city(conn, city_id, code, name='测试城市', tenant_id=1, status='active'):
     conn.execute(
         "INSERT INTO social_insurance_cities (id, code, name, tenant_id, status) "
         "VALUES (?, ?, ?, ?, ?)", (city_id, code, name, tenant_id, status))
@@ -946,7 +946,7 @@ def _add_export_profile(conn, profile_id, code, name='导出方案', tenant_id=1
 
 def _add_payroll_profile(conn, employee_id, city_id=None, export_profile_id=None,
                          effective_from='2026-01-01', effective_to=None,
-                         status='ACTIVE', tenant_id=1):
+                         status='active', tenant_id=1):
     conn.execute(
         "INSERT INTO employee_payroll_profiles "
         "(employee_id, pay_frequency, currency_id, social_insurance_city_id, "
@@ -959,7 +959,7 @@ def _add_payroll_profile(conn, employee_id, city_id=None, export_profile_id=None
 
 def _close_payroll_profile(conn, employee_id, effective_to='2026-11-30'):
     conn.execute(
-        "UPDATE employee_payroll_profiles SET effective_to = ?, status = 'INACTIVE' "
+        "UPDATE employee_payroll_profiles SET effective_to = ?, status = 'inactive' "
         "WHERE tenant_id = 1 AND employee_id = ?", (effective_to, employee_id))
     conn.commit()
 
@@ -1048,7 +1048,7 @@ def _create_payroll_items(conn, rows):
         'CREATE TABLE IF NOT EXISTS payroll_items ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(40) NOT NULL, '
         'name VARCHAR(120) NOT NULL, source_item_code VARCHAR(64), '
-        'calc_type VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT \'ACTIVE\', '
+        'calc_type VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT \'active\', '
         'tenant_id INTEGER NOT NULL DEFAULT 1)')
     for code, source_item_code, calc_type in rows:
         conn.execute(
@@ -1076,7 +1076,7 @@ def _create_currencies(conn, rows):
 
 def _create_export_profile(conn, profile_id, code, mapping,
                            target_system='SAP_HCM', currency_id=None,
-                           file_format='CSV', status='ACTIVE'):
+                           file_format='CSV', status='active'):
     conn.execute(
         'INSERT INTO payroll_export_profiles '
         '(id, code, name, target_system, currency_id, file_format, column_mapping_json, '
@@ -1319,9 +1319,9 @@ def test_snapshot_ignores_inactive_city_and_profile(conn):
     # 决策 D7：快照 join 只取 ACTIVE 的社保城市 / 导出方案，停用者不冻结进明细
     _add_employee(conn, 9214, 'E9214', '王五')
     _add_result(conn, 9214, '2026-12-01', worked=480)
-    _add_city(conn, 1, 'SH', '上海', status='INACTIVE')
+    _add_city(conn, 1, 'SH', '上海', status='inactive')
     _add_export_profile(conn, 1, 'STD_OFF')
-    conn.execute("UPDATE payroll_export_profiles SET status = 'INACTIVE' WHERE id = 1")
+    conn.execute("UPDATE payroll_export_profiles SET status = 'inactive' WHERE id = 1")
     conn.commit()
     _add_payroll_profile(conn, 9214, city_id=1, export_profile_id=1)
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)

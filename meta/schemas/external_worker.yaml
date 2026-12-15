@@ -32,7 +32,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 外部人员
-  category: core_entity
+  category: business_object
   aliases:
     - 外部人员
     - 外协人员

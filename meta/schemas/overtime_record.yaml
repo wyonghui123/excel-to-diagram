@@ -15,7 +15,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 加班认定记录
-  category: core_entity
+  category: transactional
   aliases:
     - 加班记录
     - 加班认定

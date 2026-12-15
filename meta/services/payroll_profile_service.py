@@ -8,7 +8,7 @@
   · 按日解析员工在指定日期生效的薪资关系版本（resolve_profile）
   · 金额口径校验 + 最低工资比对（validate_profile，纯函数，不触库）
   · 建版本前的区间重叠拦截与落库（create_profile）
-  · 关闭版本（close_profile：写 effective_to + INACTIVE，状态目标来自 YAML transitions）
+  · 关闭版本（close_profile：写 effective_to + inactive，主数据两态无状态机）
 
 约定:
   · 生效期按闭区间 [effective_from, effective_to] 比较（规格 §3 口径 `effective_to >= on_date`），
@@ -28,8 +28,8 @@ from meta.services.payroll_item_service import (
     declared_default,
 )
 
-_ACTIVE = 'ACTIVE'
-_INACTIVE = 'INACTIVE'
+_ACTIVE = 'active'
+_INACTIVE = 'inactive'
 _FREQUENCY_HOURLY = 'HOURLY'
 _ENTITY = 'employee_payroll_profile'
 _TABLE = 'employee_payroll_profiles'
@@ -281,7 +281,7 @@ def create_profile(conn, tenant_id: int, profile: Mapping[str, Any],
          profile.get('hourly_rate'), profile.get('social_insurance_city_id'),
          profile.get('bank_account_id'), _as_iso(profile.get('effective_from')),
          _as_iso(profile.get('effective_to')),
-         str(profile.get('status') or _ACTIVE).upper(),
+         str(profile.get('status') or _ACTIVE).lower(),
          profile.get('change_reason'), tenant_id))
     result['id'] = cursor.lastrowid
     return result
@@ -289,7 +289,7 @@ def create_profile(conn, tenant_id: int, profile: Mapping[str, Any],
 
 def close_profile(conn, tenant_id: int, profile_id: Any,
                   close_date: Any = None) -> Dict[str, Any]:
-    """关闭薪资关系：写 effective_to + INACTIVE（目标状态来自 YAML transitions）。
+    """关闭薪资关系：写 effective_to + inactive（主数据两态，无独立状态机）。
 
     已关闭的记录直接返回 changed=False（幂等），不改写历史。
     """
@@ -298,17 +298,19 @@ def close_profile(conn, tenant_id: int, profile_id: Any,
     if not rows:
         raise ValueError('%s: 薪资关系 %s 不存在' % (CODE_NOT_FOUND, profile_id))
     row = rows[0]
-    if str(row.get('status') or '').upper() != _ACTIVE:
+    if str(row.get('status') or '').lower() != _ACTIVE:
         return {'id': row['id'], 'status': row['status'],
                 'effective_to': row.get('effective_to'), 'changed': False}
 
     effective_to = _as_iso(close_date) or date.today().isoformat()
 
-    # 状态写入统一走 state_action（目标状态只来自 YAML transitions，禁止裸写 status）
-    from meta.core.state_action import apply_state
-    apply_state(conn, _ENTITY, _TABLE, 'close', profile_id,
-                extra_fields={'effective_to': effective_to},
-                audit=False)
+    # 主数据无独立状态机：关闭 = 写 effective_to + inactive，走平台仓储白名单写入
+    from meta.core.meta_repository import MetaRepository
+
+    updated = MetaRepository(conn, _ENTITY, tenant_id=tenant_id).update_allowed(
+        profile_id, {'status': _INACTIVE, 'effective_to': effective_to}, audit=False)
+    if not updated:
+        raise ValueError('%s: 薪资关系 %s 关闭失败' % (CODE_NOT_FOUND, profile_id))
     return {'id': row['id'], 'status': _INACTIVE,
             'effective_to': effective_to, 'changed': True}
 

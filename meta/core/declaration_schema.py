@@ -66,6 +66,8 @@ _BO_KEYS = frozenset({
     "key_template", "states", "state_field_policies", "requires_state_machine",
     # [T2 2026-11-19] 交付里程碑链 + 迁移表（delivery_state_machine 消费）
     "milestones", "transitions",
+    # [B1 2026-12-15] 行对象状态迁移由抬头持有（business_document_line 禁止 transitions）
+    "line_transitions",
     "revision_policy", "document", "doc_effect",
     "field_policies", "conditional_required_examples", "metrics",
     # [CAP-32 2026-12-01] 状态×字段冻结声明（field_freeze 消费）

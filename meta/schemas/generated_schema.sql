@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 15:08:20.613620
+-- 生成时间: 2026-12-15 20:12:47.120336
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS absence_reasons (
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS absence_types (
     payroll_effect VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (payroll_effect IN ('NONE', 'PAY', 'DEDUCT')),
     gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY' CHECK (gender_limit IN ('ANY', 'MALE', 'FEMALE')),
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -788,7 +788,7 @@ CREATE TABLE IF NOT EXISTS attendance_punch_rules (
     makeup_max_minutes INTEGER NOT NULL DEFAULT 0,
     makeup_escalate_after INTEGER NOT NULL DEFAULT 0,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1148,7 +1148,7 @@ CREATE TABLE IF NOT EXISTS benefit_coverage_rules (
     rounding_unit REAL NOT NULL DEFAULT 0.01,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1189,7 +1189,7 @@ CREATE TABLE IF NOT EXISTS benefit_eligibility_profiles (
     combine_logic VARCHAR(16) NOT NULL DEFAULT 'ALL' CHECK (combine_logic IN ('ALL', 'ANY')),
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1252,7 +1252,7 @@ CREATE TABLE IF NOT EXISTS benefit_enrollment_dependents (
     dependent_id INTEGER NOT NULL,
     coverage_from DATETIME NOT NULL,
     coverage_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1295,7 +1295,7 @@ CREATE TABLE IF NOT EXISTS benefit_groups (
     pay_basis VARCHAR(32) NOT NULL DEFAULT 'BASE_SALARY' CHECK (pay_basis IN ('BASE_SALARY', 'FIXED_AMOUNT', 'CUSTOM')),
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1311,7 +1311,7 @@ CREATE TABLE IF NOT EXISTS benefit_options (
     name VARCHAR(200) NOT NULL,
     coverage_target VARCHAR(32) NOT NULL DEFAULT 'EMPLOYEE' CHECK (coverage_target IN ('EMPLOYEE', 'EMPLOYEE_SPOUSE', 'EMPLOYEE_CHILD', 'FAMILY', 'CUSTOM')),
     sort_order INTEGER NOT NULL DEFAULT 100,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1334,7 +1334,7 @@ CREATE TABLE IF NOT EXISTS benefit_plans (
     sort_order INTEGER NOT NULL DEFAULT 100,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1369,7 +1369,7 @@ CREATE TABLE IF NOT EXISTS benefit_plan_years (
     legal_entity_id INTEGER,
     start_date DATETIME NOT NULL,
     end_date DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1386,7 +1386,7 @@ CREATE TABLE IF NOT EXISTS benefit_programs (
     legal_entity_id INTEGER,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1410,7 +1410,7 @@ CREATE TABLE IF NOT EXISTS benefit_rates (
     rounding_unit REAL NOT NULL DEFAULT 0.01,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -2064,7 +2064,7 @@ CREATE TABLE IF NOT EXISTS compliance_defs (
     default_validity_months INTEGER,
     is_evidence_required INTEGER DEFAULT 0,
     is_legally_required INTEGER DEFAULT 0,
-    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description VARCHAR(512),
     created_at DATETIME,
     updated_at DATETIME,
@@ -3624,7 +3624,7 @@ CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     bank_account_id INTEGER,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     change_reason VARCHAR(200),
     created_at DATETIME,
     updated_at DATETIME,
@@ -5418,8 +5418,9 @@ CREATE TABLE IF NOT EXISTS job_family (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(64) NOT NULL,
     name VARCHAR(200) NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 职级: 职级主数据（岗位分级维度，level 提供排序）
@@ -5428,8 +5429,9 @@ CREATE TABLE IF NOT EXISTS job_grade (
     code VARCHAR(64) NOT NULL,
     name VARCHAR(200) NOT NULL,
     level INTEGER NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 人员旅程: 跨部门任务容器（入职/离职/调动/外派旅程，含负责人、状态与截止日）
@@ -6156,7 +6158,8 @@ CREATE TABLE IF NOT EXISTS org_unit (
     manager_employee_id INTEGER,
     security_org_id INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 加班认定记录: 加班认定结果（认定分钟数、倍率快照、补偿方式、来源与状态）
@@ -6405,7 +6408,7 @@ CREATE TABLE IF NOT EXISTS payroll_export_profiles (
     column_mapping_json TEXT NOT NULL,
     quantity_decimal_places INTEGER NOT NULL DEFAULT 4,
     amount_decimal_places INTEGER NOT NULL DEFAULT 2,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -6428,7 +6431,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     is_si_base INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 100,
     is_pre_tax INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -6965,8 +6968,9 @@ CREATE TABLE IF NOT EXISTS position (
     fte_capacity REAL NOT NULL DEFAULT 1.0,
     headcount_limit INTEGER NOT NULL DEFAULT 1,
     hiring_status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (hiring_status IN ('open', 'frozen', 'closed')),
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 岗位权限集绑定: 岗位与权限集的多对多绑定（席位即权限来源）
@@ -7671,7 +7675,7 @@ CREATE TABLE IF NOT EXISTS qualification_defs (
     renewal_rule VARCHAR(32) DEFAULT 'none' CHECK (renewal_rule IN ('none', 'exam', 'training', 'ceu', 'employer_attest')),
     is_legally_required INTEGER DEFAULT 0,
     level_model TEXT,
-    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -9959,7 +9963,7 @@ CREATE TABLE IF NOT EXISTS social_insurance_cities (
     si_base_lower REAL,
     si_base_upper REAL,
     effective_from DATETIME NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -10060,7 +10064,8 @@ CREATE TABLE IF NOT EXISTS stock_segment_stocking_policies (
     allowed INTEGER NOT NULL DEFAULT 1,
     remark VARCHAR(200),
     created_at DATETIME,
-    updated_at DATETIME
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 存储条件: 仓储温区与湿度条件模板
@@ -10721,7 +10726,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL')),
     group_id INTEGER,
     group_seq INTEGER,
     origin_key VARCHAR(120),
@@ -14060,12 +14065,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_job_applications_uid ON job_applications(ui
 CREATE UNIQUE INDEX IF NOT EXISTS idx_job_family_code ON job_family(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_job_family_status ON job_family(status)
 CREATE INDEX IF NOT EXISTS idx_job_family_tenant ON job_family(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_job_family_uid ON job_family(uid)
 
 -- Indexes for 职级
 CREATE UNIQUE INDEX IF NOT EXISTS idx_job_grade_code ON job_grade(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_job_grade_level ON job_grade(level)
 CREATE INDEX IF NOT EXISTS idx_job_grade_status ON job_grade(status)
 CREATE INDEX IF NOT EXISTS idx_job_grade_tenant ON job_grade(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_job_grade_uid ON job_grade(uid)
 
 -- Indexes for 人员旅程
 CREATE UNIQUE INDEX IF NOT EXISTS uq_journey_no ON journeys(tenant_id, journey_no)
@@ -14279,6 +14286,7 @@ CREATE INDEX IF NOT EXISTS idx_org_unit_legal ON org_unit(legal_entity_id)
 CREATE INDEX IF NOT EXISTS idx_org_unit_security_org ON org_unit(security_org_id)
 CREATE INDEX IF NOT EXISTS idx_org_unit_status ON org_unit(status)
 CREATE INDEX IF NOT EXISTS idx_org_unit_tenant ON org_unit(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_unit_uid ON org_unit(uid)
 
 -- Indexes for 加班认定记录
 CREATE INDEX IF NOT EXISTS idx_overtime_records_employee_id ON overtime_records(employee_id)
@@ -14522,6 +14530,7 @@ CREATE INDEX IF NOT EXISTS idx_position_org_unit ON position(org_unit_id)
 CREATE INDEX IF NOT EXISTS idx_position_reports_to ON position(reports_to_position_id)
 CREATE INDEX IF NOT EXISTS idx_position_status ON position(status)
 CREATE INDEX IF NOT EXISTS idx_position_tenant ON position(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_position_uid ON position(uid)
 
 -- Indexes for 岗位权限集绑定
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_permission_set_unique ON position_permission_sets(tenant_id, position_id, permission_set_id)
@@ -15404,8 +15413,9 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(sup
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id)
 
 -- Indexes for 库位用途库存段策略
-CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(stocking_type, stock_segment_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(tenant_id, stocking_type, stock_segment_type)
 CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policy_type ON stock_segment_stocking_policies(stocking_type)
+CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policies_tenant ON stock_segment_stocking_policies(tenant_id)
 
 -- Indexes for 存储条件
 CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_condition_code ON storage_conditions(tenant_id, code)

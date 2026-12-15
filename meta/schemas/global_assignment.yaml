@@ -30,7 +30,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 全球外派主记录
-  category: core_entity
+  category: business_document
   aliases:
     - 外派
     - 派遣

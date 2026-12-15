@@ -14,6 +14,7 @@ description: 人事组织（HCM 主数据），通过 security_org_id 映射到�
 display_name_field: name
 
 semantics:
+  category: core_entity
   meaning: 人事组织
   business_key: [code]
   display_name_field: name

@@ -22,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: POS 交易
-  category: core_entity
+  category: business_document
   business_key: [store_id, receipt_no]
 
 tenancy: tenant

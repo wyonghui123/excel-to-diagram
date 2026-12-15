@@ -90,7 +90,7 @@ CREATE TABLE attendance_punch_rules (
     makeup_max_times_per_month INTEGER DEFAULT 3,
     makeup_max_minutes INTEGER DEFAULT 0,
     makeup_escalate_after INTEGER DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
 );
 
 CREATE TABLE org_unit (
@@ -145,9 +145,9 @@ def conn():
                  (id, tenant_id, code, name, ot_rates) VALUES (1, 1, 'STD', '标准工时', ?)""",
               (json.dumps({'WEEKDAY': 1.5, 'REST_DAY': 2.0, 'HOLIDAY': 3.0}),))
     c.execute("""INSERT INTO attendance_punch_rules (id, tenant_id, code, name, methods, status)
-                 VALUES (1, 1, 'PR-1', '默认打卡', '["GPS", "WIFI"]', 'ACTIVE')""")
+                 VALUES (1, 1, 'PR-1', '默认打卡', '["GPS", "WIFI"]', 'active')""")
     c.execute("""INSERT INTO attendance_punch_rules (id, tenant_id, code, name, methods, status)
-                 VALUES (2, 1, 'PR-2', '停用打卡', '["GPS"]', 'INACTIVE')""")
+                 VALUES (2, 1, 'PR-2', '停用打卡', '["GPS"]', 'inactive')""")
     c.execute("""INSERT INTO attendance_groups
                  (id, tenant_id, code, name, work_time_system_id, calendar_id, punch_rule_id,
                   approval_policy_id, effective_from, effective_to, status)

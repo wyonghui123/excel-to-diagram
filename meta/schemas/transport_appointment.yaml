@@ -9,6 +9,8 @@
 
 id: transport_appointment
 name: 月台预约
+document:
+  state_field: status
 table_name: transport_appointments
 description: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
 display_name_field: appointment_no
@@ -404,3 +406,21 @@ rules:
     to_state: cancelled
     triggers: [before_update]
     action_ref: "transport_appointment:cancel"
+
+transitions:
+  - action: confirm
+    from: [requested]
+    to: confirmed
+    permission: transport_appointment:confirm
+  - action: check_in
+    from: [confirmed]
+    to: checked_in
+    permission: transport_appointment:check_in
+  - action: complete
+    from: [checked_in]
+    to: completed
+    permission: transport_appointment:complete
+  - action: cancel
+    from: [requested, confirmed, checked_in]
+    to: cancelled
+    permission: transport_appointment:cancel

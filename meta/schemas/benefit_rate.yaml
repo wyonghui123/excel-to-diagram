@@ -348,14 +348,14 @@ fields:
     db_column: status
     required: true
     max_length: 16
-    default: ACTIVE
+    default: active
     description: 启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: default
     value_help:

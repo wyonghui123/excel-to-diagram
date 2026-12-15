@@ -20,6 +20,8 @@
 
 id: attendance_makeup_request
 name: 补签申请
+document:
+  state_field: status
 table_name: attendance_makeup_requests
 description: 缺卡补签申请单（审批通过后落人工打卡并重算日结果）
 display_name_field: id
@@ -27,7 +29,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 考勤补签申请
-  category: core_entity
+  category: business_document
   aliases:
     - 补签
     - 补签申请

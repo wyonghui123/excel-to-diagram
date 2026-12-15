@@ -15,7 +15,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 资质持有
-  category: core_entity
+  category: business_object
 
 deletion_policy:
   mode: restrict

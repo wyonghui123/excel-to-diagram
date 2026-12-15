@@ -58,7 +58,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     pay_frequency VARCHAR(16) DEFAULT 'MONTHLY',
     currency_id INTEGER,
     base_amount REAL,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -112,7 +112,7 @@ ITEMS_DDL = """CREATE TABLE payroll_items (
     is_si_base INTEGER DEFAULT 0,
     is_pre_tax INTEGER DEFAULT 0,
     sort_order INTEGER DEFAULT 100,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     created_at DATETIME,
     updated_at DATETIME
 )"""
@@ -155,7 +155,7 @@ def _employee(conn, employment_type='REGULAR', base_amount=8000):
     conn.execute(
         'INSERT INTO employee_payroll_profiles (employee_id, employment_id, '
         'pay_frequency, currency_id, base_amount, status, effective_from, tenant_id) '
-        "VALUES (?, ?, 'MONTHLY', 1, ?, 'ACTIVE', '2020-01-01', 1)",
+        "VALUES (?, ?, 'MONTHLY', 1, ?, 'active', '2020-01-01', 1)",
         (EMPLOYEE_ID, EMPLOYMENT_ID, base_amount))
 
 
@@ -166,7 +166,7 @@ def _rate(conn, plan_id, *, calc_method='COMPOSITE', flat_amount=500,
         'INSERT INTO benefit_rates (plan_id, option_id, calc_method, flat_amount, '
         'percent_rate, employer_share_percent, rounding_mode, rounding_unit, '
         "effective_from, status, tenant_id) VALUES (?, NULL, ?, ?, ?, ?, 'HALF_UP', "
-        "0.01, ?, 'ACTIVE', 1)",
+        "0.01, ?, 'active', 1)",
         (plan_id, calc_method, flat_amount, percent_rate,
          employer_share_percent, effective_from))
     return cursor.lastrowid
@@ -178,7 +178,7 @@ def _coverage(conn, plan_id, *, coverage_basis='MULTIPLE_OF_SALARY',
         'INSERT INTO benefit_coverage_rules (plan_id, option_id, coverage_basis, '
         'salary_multiple, min_amount, rounding_mode, rounding_unit, effective_from, '
         "status, tenant_id) VALUES (?, NULL, ?, ?, ?, 'HALF_UP', 0.01, "
-        "'2020-01-01', 'ACTIVE', 1)",
+        "'2020-01-01', 'active', 1)",
         (plan_id, coverage_basis, salary_multiple, min_amount))
     return cursor.lastrowid
 
@@ -187,7 +187,7 @@ def _eligibility(conn, group_id):
     cursor = conn.execute(
         'INSERT INTO benefit_eligibility_profiles (code, name, benefit_group_id, '
         "combine_logic, effective_from, status, tenant_id) VALUES "
-        "('EP1', '正式员工满一年', ?, 'ALL', '2020-01-01', 'ACTIVE', 1)",
+        "('EP1', '正式员工满一年', ?, 'ALL', '2020-01-01', 'active', 1)",
         (group_id,))
     profile_id = cursor.lastrowid
     conn.executemany(

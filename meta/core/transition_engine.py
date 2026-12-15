@@ -339,6 +339,23 @@ def load_transitions(schema_dir: Optional[Path] = None) -> Dict[str, List[Transi
                 raise TransitionError('；'.join(problems))
             result[str(object_id)] = transitions
 
+        # [B1 2026-12-15] 行对象状态迁移挂抬头：document.line_object 指定行对象，
+        # line_transitions 以行对象 id 纳入同一索引（行 YAML 不再自持 transitions）。
+        line_items = data.get('line_transitions')
+        if line_items:
+            line_object_id = str((data.get('document') or {}).get('line_object') or '')
+            if not line_object_id:
+                raise TransitionError(
+                    '{0}: 声明 line_transitions 必须提供 document.line_object'.format(path.name))
+            if not isinstance(line_items, list):
+                raise TransitionError('{0}: line_transitions 必须是列表'.format(path.name))
+            line_transitions: List[Transition] = []
+            for index, item in enumerate(line_items):
+                line_transitions.append(_parse_item(
+                    line_object_id, '{0}[line_transitions:{1}]'.format(path.name, index), item))
+            if line_transitions:
+                result[line_object_id] = result.get(line_object_id, []) + line_transitions
+
     if len(_TRANSITION_CACHE) >= _TRANSITION_CACHE_LIMIT:
         _TRANSITION_CACHE.pop(next(iter(_TRANSITION_CACHE)))
     _TRANSITION_CACHE[cache_key] = (signature, result)

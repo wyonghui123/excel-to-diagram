@@ -21,6 +21,8 @@
 
 id: attendance_shift_swap
 name: 换班申请
+document:
+  state_field: status
 table_name: attendance_shift_swaps
 description: 换班 / 开放班次申请单（审批通过后改写排班并标记 source=SWAP）
 display_name_field: id
@@ -28,7 +30,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 排班换班申请
-  category: core_entity
+  category: business_document
   aliases:
     - 换班
     - 换班申请

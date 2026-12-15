@@ -46,7 +46,7 @@ PROFILE_DDL = """CREATE TABLE employee_payroll_profiles (
     currency_id INTEGER,
     base_amount REAL,
     social_insurance_city_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -269,7 +269,7 @@ def _profile(conn, employee_id=100, employment_id=10, base_amount=8000,
              pay_frequency='MONTHLY', city_id=5, currency_id=1):
     conn.execute('INSERT INTO employee_payroll_profiles (employee_id, employment_id, '
                  'pay_frequency, currency_id, base_amount, social_insurance_city_id, '
-                 "status, effective_from, tenant_id) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', "
+                 "status, effective_from, tenant_id) VALUES (?, ?, ?, ?, ?, ?, 'active', "
                  "'2020-01-01', 1)",
                  (employee_id, employment_id, pay_frequency, currency_id,
                   base_amount, city_id))
@@ -330,7 +330,7 @@ def _profile_row(conn, *, plan_id=None, group_id=None, combine_logic='ALL'):
     cursor = conn.execute(
         'INSERT INTO benefit_eligibility_profiles (code, name, benefit_group_id, '
         'benefit_plan_id, combine_logic, effective_from, status, tenant_id) '
-        "VALUES (?, ?, ?, ?, ?, '2020-01-01', 'ACTIVE', 1)",
+        "VALUES (?, ?, ?, ?, ?, '2020-01-01', 'active', 1)",
         ('EL%d' % next_id, '资格档案', group_id, plan_id, combine_logic))
     return cursor.lastrowid
 

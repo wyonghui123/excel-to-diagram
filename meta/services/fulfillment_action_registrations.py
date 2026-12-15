@@ -604,8 +604,9 @@ def work_order_rework_handler(params: Dict[str, Any],
 # ─────────────────────────────────────────────────────────────────────────────
 
 #: 9 个节点业务动作的实现表（action_id → handler）。**注册声明在 YAML**：
-#: `meta/schemas/fulfillment_order_line.yaml` 的 `action_runtime` 是唯一事实源，
-#: 本表只放实现（P1-E / F4 收尾），避免「代码注册即实现」形成第二真源。
+#: `meta/schemas/shipment.yaml` / `meta/schemas/work_order.yaml` 的
+#: `action_runtime` 是唯一事实源（行对象禁止独立动作），本表只放实现
+#: （P1-E / F4 收尾），避免「代码注册即实现」形成第二真源。
 HANDLERS = {
     ACTION_PICK: shipment_pick_handler,
     ACTION_SHIP: shipment_ship_handler,
@@ -619,15 +620,15 @@ HANDLERS = {
 }
 
 #: `HANDLERS` 对应的声明文件（缺声明 → 注册期报错，不静默兜底）
-DECLARATION_FILE = "fulfillment_order_line.yaml"
+DECLARATION_FILES = ("shipment.yaml", "work_order.yaml")
 
 
 def _declared_actions() -> Dict[str, Any]:
-    """取 `DECLARATION_FILE` 内的 action_runtime 声明（其他文件不在本次范围）。"""
+    """取 `DECLARATION_FILES` 内的 action_runtime 声明（其他文件不在本次范围）。"""
     from meta.core.action_runtime_loader import load_declarations
 
     return {d.action_ref: d for d in load_declarations()
-            if d.source.split("[", 1)[0] == DECLARATION_FILE}
+            if d.source.split("[", 1)[0] in DECLARATION_FILES}
 
 
 def register_fulfillment_actions(registry=None):
@@ -641,7 +642,7 @@ def register_fulfillment_actions(registry=None):
     if missing:
         raise RuntimeError(
             "FULFILLMENT_ACTION_UNDECLARED: %s（%s 缺少 action_runtime 声明）"
-            % (", ".join(missing), DECLARATION_FILE))
+            % (", ".join(missing), "/".join(DECLARATION_FILES)))
 
     has = getattr(registry, "has", None)
     for action_id in HANDLERS:

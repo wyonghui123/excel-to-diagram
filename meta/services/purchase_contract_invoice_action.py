@@ -23,7 +23,6 @@ from typing import Any, Callable, Dict, Optional
 
 from meta.core.action_kernel import inject_user_context
 from meta.core.meta_repository import MetaRepository
-from meta.core.state_action import apply_state
 from meta.services.vendor_invoice_amount_service import VendorInvoiceAmountService
 from meta.services.vendor_invoice_match_service import (
     MATCH_UNMATCHED,
@@ -40,6 +39,7 @@ TYPE_INVOICE = 'VENDOR_INVOICE'
 
 MILESTONE_TYPES = ('advance', 'milestone', 'final')
 STATUS_PLANNED = 'planned'
+STATUS_INVOICED = 'invoiced'
 
 
 def _envelope_error(message: str, code: str) -> Dict[str, Any]:
@@ -197,14 +197,15 @@ class PurchaseContractInvoiceGenerator:
                 invoice_id, [dict(line_values, created_at=now)], now,
                 negate=False, match_status=MATCH_UNMATCHED,
                 link_original=False)
-            # [P4-0] 期次 planned → invoiced 走 apply_state（updated_at 由本方法统一）
-            apply_state(
-                self.ds, 'purchase_contract_schedule',
-                schedule_repo.table, 'invoice', schedule_id,
-                extra_fields={'invoice_id': invoice_id, 'updated_at': now},
-                updated_at_column=None,
-                error_factory=lambda error: PurchaseContractInvoiceError(
-                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED'))
+            # 期次属单据行：状态由抬头合同开票动作维护（无独立 transitions）
+            updated = schedule_repo.update_allowed(
+                schedule_id,
+                {'status': STATUS_INVOICED, 'invoice_id': invoice_id,
+                 'updated_at': now},
+                audit=False)
+            if not updated:
+                raise PurchaseContractInvoiceError(
+                    '期次状态已变化，发票生成回滚', 'SCHEDULE_NOT_PLANNED')
 
         self._audit(invoice_id)
 

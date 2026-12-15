@@ -17,7 +17,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 商品门店可售
-  category: core_entity
+  category: business_object
   business_key: [item_id, location_id]
 
 # 门店可售是租户内数据（位置 / 商品均租户内），唯一索引自动前置 tenant_id

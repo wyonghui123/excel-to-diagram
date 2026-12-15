@@ -46,7 +46,7 @@ CREATE TABLE attendance_punch_rules (
     makeup_max_minutes INTEGER NOT NULL DEFAULT 0,
     makeup_escalate_after INTEGER NOT NULL DEFAULT 0,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
     created_at DATETIME, updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -115,7 +115,7 @@ def conn():
     c.execute("""
         INSERT INTO attendance_punch_rules
             (tenant_id, code, name, methods, status)
-        VALUES (1, 'DEFAULT', '默认打卡规则', '["GPS","WIFI"]', 'ACTIVE')
+        VALUES (1, 'DEFAULT', '默认打卡规则', '["GPS","WIFI"]', 'active')
     """)
     c.execute("""
         INSERT INTO attendance_groups

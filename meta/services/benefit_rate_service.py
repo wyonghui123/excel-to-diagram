@@ -66,7 +66,7 @@ _ROUNDING_MAP = {
 
 DEFAULT_UNIT = Decimal('0.01')
 _OPEN_END = '9999-12-31'
-ACTIVE = 'ACTIVE'
+ACTIVE = 'active'
 
 
 # ----------------------------------------------------------------------

@@ -26,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 供应商费率卡
-  category: core_entity
+  category: business_object
   aliases:
     - 费率卡
     - 供应商费率

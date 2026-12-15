@@ -22,7 +22,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Dict, Optional
 
-_ACTIVE = 'ACTIVE'
+_ACTIVE = 'active'
 
 
 def validate_reason_reference(
@@ -63,7 +63,7 @@ def validate_reason_reference(
         'absence_type_id': row[3],
     }
 
-    status = (row[4] or '').upper()
+    status = (row[4] or '').lower()
     if status != _ACTIVE:
         raise ValueError(
             f'ABSENCE_REASON_INACTIVE: reason_id={reason_id} status={row[4]}')

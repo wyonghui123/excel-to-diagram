@@ -16,6 +16,7 @@ tenancy: shared
 tenancy_reason: 平台级库存用途口径配置，各租户共用，无租户维度
 
 semantics:
+  category: business_config
   meaning: 库位用途与库存段的允许矩阵
   business_key: [stocking_type, stock_segment_type]
   aliases:

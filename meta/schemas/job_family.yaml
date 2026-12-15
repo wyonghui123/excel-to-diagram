@@ -10,6 +10,7 @@ description: 职务族主数据（岗位分类维度）
 display_name_field: name
 
 semantics:
+  category: core_entity
   meaning: 职务族
   business_key: [code]
   display_name_field: name
@@ -49,7 +50,7 @@ fields:
     required: true
     default: active
     max_length: 16
-    enum_values: [active, retired]
+    enum_values: [active, inactive]
     description: 启用 / 退役（退役不参与新岗位选择，历史保留）
     value_help:
       source:
