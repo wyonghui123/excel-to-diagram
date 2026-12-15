@@ -52,6 +52,9 @@ from meta.services.stock_availability_service import (
 )
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, as_int, now_str
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +263,8 @@ class InventoryReservationService:
             columns.append('wave_line_id')
             values.append(wave_line_id)
         with self.ds.transaction():
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(
+                self.ds,
                 'INSERT INTO %s (%s) VALUES (%s)'
                 % (RESERVATION_TABLE, ', '.join(columns),
                    ', '.join('?' for _ in columns)),
@@ -292,8 +296,8 @@ class InventoryReservationService:
         if not item_id:
             return 0
         try:
-            rows = self.ds.query('SELECT base_uom FROM items WHERE id = ?',
-                                 [item_id])
+            rows = tenant_scoped_query(
+                self.ds, 'SELECT base_uom FROM items WHERE id = ?', [item_id])
         except Exception:
             return 0
         return _to_int(rows[0].get('base_uom')) if rows else 0
@@ -312,7 +316,8 @@ class InventoryReservationService:
                 '当前状态不可释放: %s' % row['status'],
                 {'reservation_id': reservation_id, 'status': row['status']})
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
                 [STATUS_CANCELLED,
@@ -373,7 +378,8 @@ class InventoryReservationService:
 
     def _active_by_demand(self, demand_type: str,
                           demand_id: int) -> list:
-        return self.ds.query(
+        return tenant_scoped_query(
+            self.ds,
             'SELECT id, reservation_key, location_id, batch_id, status '
             'FROM %s WHERE demand_object_type = ? AND demand_object_id = ? '
             'AND status IN (?, ?) ORDER BY id' % RESERVATION_TABLE,
@@ -403,7 +409,8 @@ class InventoryReservationService:
                 '当前状态不可关闭: %s' % row['status'],
                 {'reservation_id': reservation_id, 'status': row['status']})
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
                 [STATUS_CLOSED, reason or row.get('remark'), now_str(),
@@ -445,7 +452,8 @@ class InventoryReservationService:
             suffix = 'tx:%s' % tx_id
             remark = ('%s; %s' % (remark, suffix)).strip('; ')
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET qty_fulfilled = ?, status = ?, remark = ?, '
                 'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
                 [new_fulfilled, status, remark, now_str(), reservation_id])
@@ -533,7 +541,8 @@ class InventoryReservationService:
         total = _num(qty)
         if total <= 0 or not self._table_ready():
             return {'fulfilled': 0.0, 'remaining': total, 'reservations': []}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id FROM %s WHERE demand_object_type = ? '
             'AND demand_object_id = ? AND status IN (?, ?) ORDER BY id'
             % RESERVATION_TABLE,
@@ -566,7 +575,8 @@ class InventoryReservationService:
         total = _num(qty)
         if total <= 0 or not self._table_ready():
             return {'unfulfilled': 0.0, 'remaining': total, 'reservations': []}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id FROM %s WHERE demand_object_type = ? '
             'AND demand_object_id = ? AND status IN (?, ?) ORDER BY id DESC'
             % RESERVATION_TABLE,
@@ -589,7 +599,8 @@ class InventoryReservationService:
             if reason:
                 remark = ('%s; reverse: %s' % (remark, reason)).strip('; ')
             with self.ds.transaction():
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET qty_fulfilled = ?, status = ?, remark = ?, '
                     'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
                     [new_fulfilled, status, remark, now_str(), current['id']])
@@ -616,7 +627,8 @@ class InventoryReservationService:
         wo_id = _to_int(work_order_id)
         if wo_id <= 0 or not self._table_ready():
             return empty
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, qty_reserved, qty_fulfilled, demand_object_id '
             'FROM %s WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND demand_object_type = ? AND status IN (?, ?)'
@@ -652,7 +664,8 @@ class InventoryReservationService:
     def _load_component_factors(self, work_order_id: int) -> Dict[int, Dict]:
         """组件结构用量因子；表/列缺失时返回空（跳过自动核销）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, qty_required, qty_per, fixed_qty, scrap_rate, '
                 'optional_flag FROM work_order_components '
                 'WHERE work_order_id = ?', [work_order_id])
@@ -697,7 +710,8 @@ class InventoryReservationService:
         cond = ("status IN (?, ?) AND peg_type = ? "
                 "AND valid_to IS NOT NULL AND valid_to <> '' "
                 "AND valid_to < ?")
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, org_id FROM %s WHERE %s' % (RESERVATION_TABLE, cond),
             [STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, PEG_SOFT, moment])
         if not rows:
@@ -705,7 +719,8 @@ class InventoryReservationService:
         org_ids = sorted({_to_int(row.get('org_id')) for row in rows})
         expired_ids = [_to_int(row.get('id')) for row in rows]
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE %s'
                 % (RESERVATION_TABLE, cond),
                 [STATUS_EXPIRED, now_str(), STATUS_OPEN,
@@ -748,7 +763,8 @@ class InventoryReservationService:
             return empty
         if not self._table_ready():
             return empty
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, qty_reserved, qty_fulfilled FROM %s '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND status IN (?, ?) AND (valid_to IS NULL OR valid_to > ?)'
@@ -889,7 +905,8 @@ class InventoryReservationService:
             return 0.0
         clause, params = self._segment_clause(segment)
         scope_sql, scope_params = self._scope_clause(location_id, batch_id)
-        nodes = self.ds.query(
+        nodes = tenant_scoped_query(
+            self.ds,
             'SELECT DISTINCT demand_object_type, demand_object_id, '
             'demand_line_id FROM %s WHERE org_id = ? AND item_id = ? '
             'AND status IN (?, ?) AND (valid_to IS NULL OR valid_to > ?) '
@@ -901,7 +918,8 @@ class InventoryReservationService:
         placeholders = ', '.join('?' for _ in FUTURE_SUPPLY_TYPES)
         total = 0.0
         for node in nodes:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT COALESCE(SUM(allocated_qty), 0) AS total '
                 'FROM %s WHERE trace_type = ? AND peg_type = ? '
                 'AND (valid_to IS NULL OR valid_to > ?) '
@@ -1108,7 +1126,8 @@ class InventoryReservationService:
                 and _to_int(row.get('demand_line_id')) == component_id:
             return
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET demand_object_id = ?, demand_line_id = ?, '
                 'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
                 [component_id, component_id, now_str(), row.get('id')])
@@ -1116,7 +1135,8 @@ class InventoryReservationService:
     def _release_stale_components(self, work_order_id: int,
                                   active_keys: set) -> int:
         """释放结构行已消失的组件承诺（active_keys 之外的旧行）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, reservation_key FROM %s WHERE source_doc_type = ? '
             'AND source_doc_id = ? AND demand_object_type = ? '
             'AND status IN (?, ?)' % RESERVATION_TABLE,
@@ -1227,7 +1247,8 @@ class InventoryReservationService:
                                    source_doc_type: str, doc_id: int,
                                    active_keys: set) -> int:
         """释放已关闭 / 删除 / 不再满足行过滤的旧承诺。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, reservation_key FROM %s WHERE source_doc_type = ? '
             'AND source_doc_id = ? AND demand_object_type = ? '
             'AND status IN (?, ?)' % RESERVATION_TABLE,
@@ -1245,7 +1266,8 @@ class InventoryReservationService:
         if _to_int(row_id) <= 0:
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT * FROM %s WHERE id = ?' % table, [_to_int(row_id)])
         except Exception:
             return None
@@ -1255,7 +1277,8 @@ class InventoryReservationService:
                            doc_id: int) -> List[Dict[str, Any]]:
         """按策略过滤取行；表缺失时返回空（不影响单据写入）。"""
         try:
-            return self.ds.query(
+            return tenant_scoped_query(
+                self.ds,
                 'SELECT * FROM %s WHERE %s = ? AND %s' % (
                     policy['line_table'], policy['doc_field'],
                     policy['line_where']),
@@ -1302,7 +1325,8 @@ class InventoryReservationService:
                   else STATUS_PARTIALLY_FULFILLED
                   if fulfilled > 0 else STATUS_OPEN)
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET qty_reserved = ?, status = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
                 [target, status, now_str(), row['id']])
@@ -1326,14 +1350,15 @@ class InventoryReservationService:
         if _to_int(line_id):
             sql += ' AND source_line_id = ?'
             params.append(_to_int(line_id))
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         if not rows:
             return 0
         org_ids = sorted({_to_int(row.get('org_id')) for row in rows})
         ids = [_to_int(row.get('id')) for row in rows]
         with self.ds.transaction():
             placeholders = ', '.join('?' for _ in ids)
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id IN (%s)' % (RESERVATION_TABLE, placeholders),
                 [STATUS_CANCELLED, reason or None, now_str()] + ids)
@@ -1345,7 +1370,8 @@ class InventoryReservationService:
 
     def _load_sales_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 # 整行读取：兼容未加 project_task_id 的旧库 / 测试库
                 'SELECT l.*, o.org_id AS header_org_id, '
                 'o.status AS order_status '
@@ -1367,15 +1393,17 @@ class InventoryReservationService:
         if _to_int(work_order_id) <= 0:
             return None
         try:
-            rows = self.ds.query('SELECT * FROM work_orders WHERE id = ?',
-                                 [_to_int(work_order_id)])
+            rows = tenant_scoped_query(
+                self.ds, 'SELECT * FROM work_orders WHERE id = ?',
+                [_to_int(work_order_id)])
         except Exception:
             return None
         return rows[0] if rows else None
 
     def _load_work_order_components(self, work_order_id: int):
         try:
-            return self.ds.query(
+            return tenant_scoped_query(
+                self.ds,
                 # 整行读取：兼容未加 structure_line_id 的旧库 / 测试库
                 'SELECT * FROM work_order_components WHERE work_order_id = ? '
                 'ORDER BY id', [work_order_id])
@@ -1448,7 +1476,8 @@ class InventoryReservationService:
         table, column = mapping
         key = demand_line_id or demand_id
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT %s AS qty FROM %s WHERE id = ?' % (column, table),
                 [key])
         except Exception:
@@ -1462,7 +1491,8 @@ class InventoryReservationService:
         """返回该需求节点已核销量与活跃未核销承诺量。"""
         if not self._table_ready():
             return 0.0, 0.0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT COALESCE(SUM(qty_fulfilled), 0) AS fulfilled, '
             'COALESCE(SUM(CASE WHEN status IN (?, ?) '
             'THEN qty_reserved - qty_fulfilled ELSE 0 END), 0) AS open_qty '
@@ -1502,13 +1532,15 @@ class InventoryReservationService:
                  'owner_party_id': segment['owner_party_id']})
 
     def _by_key(self, key: str) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE reservation_key = ?' % RESERVATION_TABLE,
             [key])
         return rows[0] if rows else None
 
     def _load(self, reservation_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?' % RESERVATION_TABLE,
             [_to_int(reservation_id)])
         if not rows:

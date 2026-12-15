@@ -9,6 +9,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B3 FulfillmentOrchestrationService（履约单 / 行联查）
   B4 WorkOrderClosureService（未清任务 / 工序 / 许可 / 物料 / 预留）
   B5 StoreDayCloseService（任务回查）
+  B6 InventoryReservationService（预留查询 / 按来源释放 / SO 行联查）
 """
 
 from __future__ import annotations
@@ -258,6 +259,77 @@ def test_store_day_close_task_lookup_cross_tenant_isolated(tmp_path):
         assert svc._task_id('day_close:2') == '7'
 
 
+# ---------------------------------------------------------------------------
+# B6 InventoryReservationService
+# ---------------------------------------------------------------------------
+
+def test_inventory_reservation_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services import inventory_reservation_service as irs
+
+    ds = _ds(tmp_path, 'reservation_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_reservations ('
+            'id INTEGER PRIMARY KEY, reservation_key TEXT, '
+            'location_id INTEGER, batch_id INTEGER, org_id INTEGER, '
+            'demand_object_type TEXT, demand_object_id INTEGER, '
+            'demand_line_id INTEGER, status TEXT, qty_reserved REAL DEFAULT 0, '
+            'qty_fulfilled REAL DEFAULT 0, source_doc_type TEXT, '
+            'source_doc_id INTEGER, remark TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, org_id INTEGER, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_reservations (id, reservation_key, "
+            "demand_object_type, demand_object_id, demand_line_id, status, "
+            "qty_reserved, qty_fulfilled, source_doc_type, source_doc_id, "
+            "tenant_id) VALUES (1, 'K-T2', 'sales_order_line', 88, 501, ?, "
+            "10, 2, 'sales_order', 7, 2)", [STATUS_OPEN])
+        ds.execute(
+            "INSERT INTO inventory_reservations (id, reservation_key, "
+            "demand_object_type, demand_object_id, demand_line_id, status, "
+            "qty_reserved, qty_fulfilled, source_doc_type, source_doc_id, "
+            "tenant_id) VALUES (2, 'K-T1', 'sales_order_line', 88, 501, ?, "
+            "10, 2, 'sales_order', 7, 1)", [STATUS_OPEN])
+        ds.execute("INSERT INTO sales_orders (id, org_id, status, tenant_id) "
+                   "VALUES (1, 100, 'open', 2)")
+        ds.execute("INSERT INTO sales_orders (id, org_id, status, tenant_id) "
+                   "VALUES (2, 200, 'open', 1)")
+        ds.execute('INSERT INTO sales_order_lines (id, order_id, tenant_id) '
+                   'VALUES (10, 1, 2)')
+        ds.execute('INSERT INTO sales_order_lines (id, order_id, tenant_id) '
+                   'VALUES (20, 2, 1)')
+
+    svc = irs.InventoryReservationService(ds)
+
+    with tenant_scope(1):
+        assert svc._by_key('K-T2') is None
+        assert svc._by_key('K-T1')['id'] == 2
+        with pytest.raises(InventoryError):
+            svc._load(1)
+        assert svc._load(2)['id'] == 2
+        active = svc._active_by_demand('sales_order_line', 88)
+        assert [row['id'] for row in active] == [2]
+        assert svc._load_sales_order_line(10) is None
+        assert svc._load_sales_order_line(20)['header_org_id'] == 200
+        assert svc.release_by_source('sales_order', 7, reason='串租户检查') == 1
+
+    with tenant_scope(2):
+        assert svc._by_key('K-T2')['id'] == 1
+        assert [row['id'] for row in svc._active_by_demand('sales_order_line', 88)] == [1]
+        assert svc._load_sales_order_line(10)['header_org_id'] == 100
+        assert svc._load_sales_order_line(20) is None
+        # 租户 1 的按来源释放不得影响到租户 2 的预留
+        with pytest.raises(InventoryError):
+            svc._load(2)
+        assert svc._load(1)['status'] == STATUS_OPEN
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -265,6 +337,7 @@ def test_all_case_tables_are_tenant_scoped():
         fos.ORDERS_TABLE, fos.LINES_TABLE, fos.ITEMS_TABLE,
         woc.TASK_TABLE, woc.OPERATION_TABLE, woc.PERMIT_TABLE,
         woc.COMPONENT_TABLE, woc.RESERVATION_TABLE, sdc.TASK_TABLE,
+        'inventory_reservations', 'sales_order_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

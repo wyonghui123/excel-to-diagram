@@ -397,10 +397,6 @@
    "pct_dynamic": 15,
    "join_tenant": 1
   },
-  "meta/services/inventory_reservation_service.py": {
-   "pct_dynamic": 26,
-   "join_tenant": 1
-  },
   "meta/services/invoice_pricing_adapter.py": {
    "pct_dynamic": 2,
    "join_tenant": 0
