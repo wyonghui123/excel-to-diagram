@@ -87,6 +87,44 @@ CREATE TABLE sales_order_lines (
     gross_amount REAL, status VARCHAR(200) DEFAULT 'open',
     created_at DATETIME, updated_at DATETIME
 );
+CREATE TABLE holds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, object_type VARCHAR(200) NOT NULL,
+    record_id INTEGER NOT NULL, rule_key VARCHAR(200) NOT NULL,
+    code VARCHAR(200), reason VARCHAR(200), applied_by VARCHAR(200),
+    applied_at DATETIME NOT NULL, released_by VARCHAR(200),
+    released_at DATETIME, tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE fulfillment_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, fulfillment_no VARCHAR(32) NOT NULL,
+    order_id INTEGER NOT NULL, document_type_id INTEGER,
+    customer_account_id INTEGER, source_object_type VARCHAR(200),
+    source_object_id INTEGER, execution_channel VARCHAR(200),
+    direction VARCHAR(200), source_profile_key VARCHAR(80),
+    fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery',
+    status VARCHAR(200) NOT NULL DEFAULT 'draft', planned_date DATETIME,
+    notes VARCHAR(500), created_by VARCHAR(200), updated_by VARCHAR(200),
+    created_at DATETIME, updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE fulfillment_order_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_order_id INTEGER NOT NULL,
+    fulfillment_line_no VARCHAR(40) NOT NULL, order_line_id INTEGER NOT NULL,
+    source_line_object_type VARCHAR(200), source_line_id INTEGER,
+    parent_line_id INTEGER, split_seq INTEGER NOT NULL DEFAULT 1,
+    change_version INTEGER NOT NULL DEFAULT 1, item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL, location_id INTEGER,
+    qty_requested REAL NOT NULL, qty_allocated REAL NOT NULL DEFAULT 0,
+    qty_shipped REAL NOT NULL DEFAULT 0, qty_fulfilled REAL NOT NULL DEFAULT 0,
+    qty_cancelled REAL NOT NULL DEFAULT 0,
+    qty_backordered REAL NOT NULL DEFAULT 0,
+    status VARCHAR(200) NOT NULL DEFAULT 'pending',
+    split_reason VARCHAR(32), promised_ship_date DATETIME,
+    promised_delivery_date DATETIME, decision_key VARCHAR(120),
+    decided_at DATETIME, created_by VARCHAR(200), updated_by VARCHAR(200),
+    created_at DATETIME, updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 

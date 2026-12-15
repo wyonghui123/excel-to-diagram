@@ -5,10 +5,12 @@
 内容:
   · 1 张表 DDL（与 meta/schemas/generated_schema.sql 逐字一致）+ 索引
   · 3 组 locked 枚举 + 4 个权限码（幂等判重）
+  · B2C 审单/拆合/赠品种子规则（复用 order_processing_rules）
   · migrate/migrate_conn/verify/rollback
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -78,6 +80,41 @@ PERMISSION_SEED = (
     ('delivery_restriction:cancel', '停发配置 取消', 'delivery_restriction'),
 )
 
+#: B2C 审单/拆合/赠品种子规则（复用全渠道 order_processing_rules，不建第二规则表）
+#: (rule_key, name, rule_type, priority, condition, action, is_enabled)
+B2C_RULES = (
+    ('B2C_HOLD_STOP_SHIP', 'B2C 停发区域挂起', 'review', 10,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'},
+              {'field': 'is_stop_ship_region', 'op': 'eq', 'value': True}]},
+     {'type': 'hold_order', 'params': {
+         'reason_code': 'STOP_SHIP_REGION',
+         'task_kind': 'channel_order_exception'}}, 1),
+    ('B2C_HOLD_UNPAID', 'B2C 未支付挂起', 'review', 20,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'},
+              {'field': 'payment_status', 'op': 'ne', 'value': 'paid'}]},
+     {'type': 'hold_order', 'params': {
+         'reason_code': 'PAYMENT_NOT_PAID',
+         'task_kind': 'channel_order_exception'}}, 1),
+    ('B2C_HOLD_PRE_SALE', 'B2C 预售窗口前挂起', 'review', 15,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'},
+              {'field': 'is_pre_sale', 'op': 'eq', 'value': True},
+              {'field': 'promised_ship_hours', 'op': 'gt', 'value': 0}]},
+     {'type': 'hold_order', 'params': {
+         'reason_code': 'PRESALE_HOLD',
+         'task_kind': 'channel_order_exception'}}, 1),
+    ('B2C_AUTO_CONFIRM', 'B2C 默认自动确认', 'review', 100,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'}]},
+     {'type': 'auto_confirm', 'params': {}}, 1),
+    ('B2C_SPLIT_DEFAULT', 'B2C 默认拆仓', 'split_merge', 100,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'}]},
+     {'type': 'split_order', 'params': {'mode': 'first_fit'}}, 1),
+    ('B2C_GIFT_DEFAULT', 'B2C 赠品匹配（默认关闭，按店铺启用）', 'gift', 100,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'ecommerce'}]},
+     {'type': 'add_gift_line', 'params': {
+         'gift_item_id': 0, 'qty': 1,
+         'condition_ref': 'B2C_GIFT_DEFAULT'}}, 0),
+)
+
 REQUIRED_COLUMNS = {
     'delivery_restrictions': (
         'id', 'name', 'restriction_type', 'region_code', 'region_level',
@@ -108,6 +145,37 @@ def _columns(conn, table):
 def _indexes(conn, table):
     return [row[1] for row in conn.execute(
         'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+
+
+def _seed_rules(conn):
+    if not _has_table(conn, 'order_processing_rules'):
+        return 0
+    cols = set(_columns(conn, 'order_processing_rules'))
+    inserted = 0
+    for rule_key, name, rule_type, priority, condition, action, enabled in \
+            B2C_RULES:
+        if conn.execute(
+                'SELECT 1 FROM order_processing_rules WHERE tenant_id = ? '
+                'AND rule_key = ?', (TENANT_ID, rule_key)).fetchone():
+            continue
+        row = {
+            'rule_key': rule_key, 'name': name, 'rule_type': rule_type,
+            'channel': 'ecommerce', 'shop_id': None, 'priority': priority,
+            'condition': json.dumps(condition, ensure_ascii=False),
+            'action': json.dumps(action, ensure_ascii=False),
+            'is_stop_on_match': 1, 'valid_from': None, 'valid_to': None,
+            'is_enabled': enabled, 'version': 1,
+            'description': 'v583 B2C 审单/拆合/赠品种子规则',
+            'created_at': '2026-12-15 00:00:00',
+            'updated_at': '2026-12-15 00:00:00', 'tenant_id': TENANT_ID,
+        }
+        keys = [key for key in row if key in cols]
+        conn.execute(
+            'INSERT INTO order_processing_rules (%s) VALUES (%s)'
+            % (', '.join(keys), ', '.join('?' for _ in keys)),
+            [row[key] for key in keys])
+        inserted += 1
+    return inserted
 
 
 def migrate_conn(conn):
@@ -157,6 +225,7 @@ def migrate_conn(conn):
                 % (PERMISSION_TABLE, ', '.join(insert_cols),
                    ', '.join('?' for _ in insert_cols)),
                 [values[c] for c in insert_cols])
+    _seed_rules(conn)
     return True
 
 
@@ -207,6 +276,12 @@ def verify_conn(conn):
             if not conn.execute('SELECT 1 FROM %s WHERE code=?'
                                 % PERMISSION_TABLE, (code,)).fetchone():
                 problems.append('缺权限码: %s' % code)
+    if _has_table(conn, 'order_processing_rules'):
+        for rule_key, _, _, _, _, _, _ in B2C_RULES:
+            if not conn.execute(
+                    'SELECT 1 FROM order_processing_rules WHERE tenant_id = ? '
+                    'AND rule_key = ?', (TENANT_ID, rule_key)).fetchone():
+                problems.append('缺种子规则: %s' % rule_key)
     if problems:
         print('[v583 verify] FAIL: ' + '；'.join(problems))
         return False
@@ -235,6 +310,11 @@ def rollback(db_path):
         conn.execute('BEGIN IMMEDIATE')
         for table in reversed(TABLES):
             conn.execute('DROP TABLE IF EXISTS %s' % table)
+        if _has_table(conn, 'order_processing_rules'):
+            for rule_key, _, _, _, _, _, _ in B2C_RULES:
+                conn.execute(
+                    'DELETE FROM order_processing_rules WHERE tenant_id = ? '
+                    'AND rule_key = ?', (TENANT_ID, rule_key))
         if _has_table(conn, PERMISSION_TABLE):
             for code, _, _ in PERMISSION_SEED:
                 conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,

@@ -14,6 +14,7 @@ from meta.services.channel_exception_service import ChannelExceptionService
 from meta.services.channel_ingest_service import ChannelIngestService
 from meta.services.channel_listing_service import ChannelListingService
 from meta.services.channel_order_map_service import ChannelOrderMapService
+from meta.services.channel_rule_service import ChannelRuleService
 from meta.services.channel_shop_service import ChannelShopService
 from meta.services.delivery_restriction_service import (
     DeliveryRestrictionService,
@@ -336,6 +337,57 @@ def cancel_delivery_restriction(restriction_id: int):
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': record})
+
+
+# ------------------------------------------------------------------ 审单/拆合/指标
+@ecommerce_bp.route('/orders/<int:order_id>/review', methods=['POST'])
+@require_permission('sales_order:update')
+def review_channel_order(order_id: int):
+    body = _body()
+    try:
+        result = ChannelRuleService(_ds()).review_order(
+            order_id, context=body.get('context') or body,
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/fulfillment-plan',
+                    methods=['POST'])
+@require_permission('sales_order:update')
+def plan_channel_order_fulfillment(order_id: int):
+    body = _body()
+    try:
+        result = ChannelRuleService(_ds()).plan_fulfillment(
+            order_id, context=body.get('context') or body,
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/release-hold', methods=['POST'])
+@require_permission('sales_order:update')
+def release_channel_order_hold(order_id: int):
+    body = _body()
+    try:
+        result = ChannelRuleService(_ds()).release_hold(
+            order_id, actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/metrics/review', methods=['GET'])
+@require_permission('sales_order:read')
+def ecommerce_review_metrics():
+    try:
+        data = ChannelRuleService(_ds()).review_stats(
+            shop_id=as_int(request.args.get('shop_id')) or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': data})
 
 
 # ------------------------------------------------------------------ 只读读模型
