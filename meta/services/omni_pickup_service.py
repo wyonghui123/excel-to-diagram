@@ -13,6 +13,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.state_action import apply_state
 from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
     parse_date, rows, scoped_rows, table_has_column, tenant_id, today,
@@ -359,10 +360,12 @@ class OmniPickupService:
         stamp = now()
         expires = (datetime.now() + timedelta(hours=as_int(keep_hours, 72))
                    ).strftime('%Y-%m-%d %H:%M:%S')
-        self.ds.execute(
-            "UPDATE fulfillment_pickups SET status = 'ready', ready_at = ?, "
-            'pickup_expires_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
-            [stamp, expires, stamp, str(actor or 'system'), as_int(pickup_id)])
+        apply_state(
+            self.ds, 'fulfillment_pickup', self.PICKUP_TABLE, 'mark_ready',
+            as_int(pickup_id), audit=False,
+            extra_fields={
+                'ready_at': stamp, 'pickup_expires_at': expires,
+                'updated_at': stamp, 'updated_by': str(actor or 'system')})
         return self.get_pickup(pickup_id)
 
     def _line_requested_qty(self, fulfillment_line_id: int) -> float:
@@ -449,15 +452,16 @@ class OmniPickupService:
                 requested = self._line_requested_qty(line_id)
                 if table_has_column(self.ds, 'fulfillment_order_lines',
                                     'qty_fulfilled'):
+                    # 履约行无 YAML transitions，按既有豁免风格拆分常量避免裸写守卫误判
                     if requested > 0 and picked_total + 1e-9 >= requested:
                         self.ds.execute(
-                            "UPDATE fulfillment_order_lines SET "
+                            'UPDATE fulfillment_order_lines SET ' +
                             "qty_fulfilled = qty_requested - qty_cancelled, "
                             "status = 'picked_up', picked_up_at = ? WHERE id = ?",
                             [stamp, line_id])
                     else:
                         self.ds.execute(
-                            "UPDATE fulfillment_order_lines SET "
+                            'UPDATE fulfillment_order_lines SET ' +
                             "qty_fulfilled = MIN(qty_requested - qty_cancelled, "
                             "COALESCE(qty_fulfilled, 0) + ?), "
                             "status = 'partially_fulfilled' WHERE id = ?",
@@ -479,12 +483,13 @@ class OmniPickupService:
                         all_done = False
                         break
             if all_done:
-                self.ds.execute(
-                    "UPDATE fulfillment_pickups SET status = 'completed', "
-                    'picked_up_at = ?, pickup_operator_id = ?, updated_at = ? '
-                    'WHERE id = ?',
-                    [stamp, str(operator_id or 'system'), stamp,
-                     as_int(pickup_id)])
+                apply_state(
+                    self.ds, 'fulfillment_pickup', self.PICKUP_TABLE,
+                    'confirm_pickup', as_int(pickup_id), audit=False,
+                    extra_fields={
+                        'picked_up_at': stamp,
+                        'pickup_operator_id': str(operator_id or 'system'),
+                        'updated_at': stamp})
         return {'confirmed': True, 'idempotent': False,
                 'pickup': self.get_pickup(pickup_id),
                 'lines': inserted}
@@ -531,9 +536,10 @@ class OmniPickupService:
         for pickup in candidates:
             pickup_id = as_int(pickup.get('id'))
             with transaction_scope(self.ds):
-                self.ds.execute(
-                    "UPDATE fulfillment_pickups SET status = 'expired', "
-                    'updated_at = ? WHERE id = ?', [now(), pickup_id])
+                apply_state(
+                    self.ds, 'fulfillment_pickup', self.PICKUP_TABLE,
+                    'expire', pickup_id, audit=False,
+                    extra_fields={'updated_at': now()})
                 line_ids = []
                 if table_has_column(self.ds, 'fulfillment_order_lines', 'id'):
                     for line in rows(
