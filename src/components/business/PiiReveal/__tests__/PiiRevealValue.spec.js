@@ -8,6 +8,8 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/authStore'
 import PiiRevealValue from '@/components/business/PiiReveal/PiiRevealValue.vue'
+import MetaListTableCell from '@/components/business/MetaListPage/MetaListTableCell.vue'
+import ObjectPageField from '@/components/business/ObjectPage/ObjectPageField.vue'
 
 const MASKED_FIELD = {
   id: 'phone',
@@ -67,5 +69,85 @@ describe('PiiRevealValue', () => {
     setPermissions(['candidate:sensitive_read'])
     const wrapper = mountValue({ value: '' })
     expect(wrapper.find('.pii-value__text').text()).toBe('-')
+  })
+
+  // ── [D14-11 2026-12-15] 对象级 reveal_permission 回落 ──
+  const FIELD_ONLY_MASK = {
+    id: 'full_name',
+    semantics: { pii: { level: 'L3', mask: 'name' } }
+  }
+  const OBJECT_META = {
+    semantics: { pii: { reveal_permission: 'candidate:sensitive_read' } }
+  }
+
+  it('字段仅声明 mask、权限码在对象层：传 objectMeta 且有权限 → 揭示入口出现', () => {
+    setPermissions(['candidate:sensitive_read'])
+    const wrapper = mountValue({
+      field: FIELD_ONLY_MASK,
+      fieldKey: 'full_name',
+      objectMeta: OBJECT_META
+    })
+    expect(wrapper.find('.pii-value__toggle').exists()).toBe(true)
+  })
+
+  it('对象级权限但用户无权限码 → 不给揭示入口', () => {
+    setPermissions(['candidate:read'])
+    const wrapper = mountValue({
+      field: FIELD_ONLY_MASK,
+      fieldKey: 'full_name',
+      objectMeta: OBJECT_META
+    })
+    expect(wrapper.find('.pii-value__toggle').exists()).toBe(false)
+  })
+
+  it('未传 objectMeta 且字段无 reveal_permission → 无入口（回归护栏）', () => {
+    setPermissions(['candidate:sensitive_read'])
+    const wrapper = mountValue({ field: FIELD_ONLY_MASK, fieldKey: 'full_name' })
+    expect(wrapper.find('.pii-value__toggle').exists()).toBe(false)
+  })
+})
+
+describe('D14-11 调用点透传 objectMeta', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('MetaListTableCell 透传对象级语义使列表揭示入口生效', () => {
+    setPermissions(['candidate:sensitive_read'])
+    const column = {
+      prop: 'full_name',
+      label: '姓名',
+      pii: { level: 'L3', mask: 'name' }
+    }
+    const wrapper = mount(MetaListTableCell, {
+      props: {
+        row: { id: 7, full_name: '****' },
+        column,
+        objectType: 'dependent',
+        objectMeta: { semantics: { pii: { reveal_permission: 'candidate:sensitive_read' } } },
+        isFkColumn: () => false,
+        isBusinessKeyColumn: () => false,
+        isBadgeColumn: () => false,
+        getCellDisplayValue: () => '****'
+      }
+    })
+    expect(wrapper.find('.pii-value__toggle').exists()).toBe(true)
+  })
+
+  it('ObjectPageField 透传 objectMeta 到 PiiRevealValue', () => {
+    setPermissions(['candidate:sensitive_read'])
+    const wrapper = mount(ObjectPageField, {
+      props: {
+        fieldKey: 'full_name',
+        formData: { full_name: '****' },
+        fieldDefs: {
+          full_name: { label: '姓名', semantics: { pii: { level: 'L3', mask: 'name' } } }
+        },
+        objectType: 'dependent',
+        objectId: 7,
+        objectMeta: { semantics: { pii: { reveal_permission: 'candidate:sensitive_read' } } }
+      }
+    })
+    expect(wrapper.find('.pii-value__toggle').exists()).toBe(true)
   })
 })

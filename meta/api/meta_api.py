@@ -491,6 +491,16 @@ def _tab_dict(tab) -> dict:
     }
 
 
+def _object_semantics_payload(meta_obj) -> dict:
+    """[D14-11 2026-12-15] 对象级 semantics 下发（仅声明 PII 时出现，其余 payload 不变）。"""
+    try:
+        from meta.core.ui_config.field_extractor import extract_pii_rule
+        rule = extract_pii_rule(getattr(meta_obj, 'semantics', None))
+    except Exception:
+        rule = {}
+    return {'pii': rule} if rule else None
+
+
 def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
     """列表列下发（前端 MetaListPage 的唯一消费口径）。
 
@@ -545,6 +555,14 @@ def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
         'computed': bool(col.computed),
         'searchable': bool(getattr(col, 'searchable', True)),
     }
+    # [D14-11 2026-12-15] 字段级 PII 规则下发（仅声明时出现，供列表单元格出揭示入口）
+    try:
+        from meta.core.ui_config.field_extractor import extract_pii_rule
+        _col_pii = extract_pii_rule(getattr(meta_field, 'semantics', None)) if meta_field is not None else {}
+    except Exception:
+        _col_pii = {}
+    if _col_pii:
+        payload['pii'] = _col_pii
     # [N2 2026-12-14] 单元格渲染器：仅非空时下发（未声明 ⇒ payload 与历史逐字一致）
     if getattr(col, 'renderer', ''):
         payload['renderer'] = col.renderer
@@ -1033,6 +1051,9 @@ def get_ui_meta(object_type: str):
         'actions': merged_actions,
         'meta': meta_block,
     })
+    object_semantics = _object_semantics_payload(meta_obj)
+    if object_semantics:
+        data['semantics'] = object_semantics
 
     return jsonify({'success': True, 'data': data})
 

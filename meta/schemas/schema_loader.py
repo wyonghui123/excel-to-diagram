@@ -58,6 +58,15 @@ class SchemaLoader:
             # [FIX BUG-V051.2 2026-07-10 dev agent] 级联选择
             'cascade_select': getattr(meta, 'cascade_select', None) or [],
         }
+        # [D14-11 2026-12-15] 对象级 semantics.pii 仅在声明时下发
+        _obj_semantics = getattr(meta, 'semantics', None)
+        _obj_pii = getattr(_obj_semantics, 'pii', None) if _obj_semantics is not None else None
+        if isinstance(_obj_pii, dict) and _obj_pii:
+            _pii_info = {key: _obj_pii.get(key)
+                         for key in ('level', 'mask', 'reveal_permission')
+                         if _obj_pii.get(key)}
+            if _pii_info:
+                result['semantics'] = {'pii': _pii_info}
         for f in (meta.fields or []):
             result['fields'].append({
                 'id': getattr(f, 'id', ''),
@@ -218,6 +227,14 @@ def _serialize_semantics(semantics) -> dict:
             continue
         if val is not None and val is not False:
             result[attr] = val
+    # [D14-11 2026-12-15] 字段级 PII 声明透传（只透白名单键）
+    pii = getattr(semantics, 'pii', None)
+    if isinstance(pii, dict) and pii:
+        pii_info = {key: pii.get(key)
+                    for key in ('level', 'mask', 'reveal_permission')
+                    if pii.get(key)}
+        if pii_info:
+            result['pii'] = pii_info
     return result
 
 

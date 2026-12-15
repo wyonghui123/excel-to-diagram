@@ -158,6 +158,7 @@
           :data="data"
           :row-key="rowKey"
           :object-type="objectType"
+          :object-meta="metaConfig"
           :options="options"
           :default-sort="defaultSort"
           :sort-info="sortInfo"

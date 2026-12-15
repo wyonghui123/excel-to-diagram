@@ -25,6 +25,7 @@
         :record-id="objectId"
         :field-key="fieldKey"
         :field="fieldDefs[fieldKey]"
+        :object-meta="objectMeta"
         :label="getFieldLabel(fieldKey)"
         :value="formatReadValue(fieldKey)"
       />
@@ -199,6 +200,11 @@ const props = defineProps({
   },
   objectId: {
     type: [String, Number],
+    default: null
+  },
+  /** [D14-11] 对象级元数据（含 semantics.pii.reveal_permission，用于揭示鉴权） */
+  objectMeta: {
+    type: Object,
     default: null
   },
   isCascadeField: {

@@ -7,6 +7,7 @@ import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { objectTypeService } from '@/services/meta/objectTypeService'
 import { metaService } from '@/services/meta/metaService'
+import { LIST_VIEW_MODES } from '@/services/meta/listViewService'
 import { getIconComponent, getActionIcon } from './metaListIcons'
 import { useMetaListInteractions } from './useMetaListInteractions'
 import { useMetaListColumns } from './useMetaListColumns'
@@ -30,21 +31,34 @@ const coordinator = inject('refreshCoordinator', null)
 const sortClickCycle = ref(new Map())
 
 /**
- * [N3c-3 2026-12-14] 深链读取：URL `?view=` 作为首屏视图名。
+ * [N3c-3 2026-12-14 / D14-09 2026-12-15] 深链读取：URL `?variant=` 作为首屏角色视图名。
+ * - `?view=` 专属呈现模式（table/board/calendar），不再承载角色视图名；
+ * - 旧链接 `?view=<角色变体名>` 保留一次性兼容（值不是呈现模式时按变体读取）；
  * - 仅整页列表（page 模式）读取，embedded / dialog 复用不受地址栏影响；
  * - `props.viewName` 显式传入时 prop 优先，URL 不参与；
  * - 只取一次快照、不做 watch：运行期切换由 applyRoleView 写回，避免反向触发重载。
  */
-function _readRouteViewName() {
+function _readRouteVariant() {
   try {
-    const raw = route?.query?.view
-    const name = Array.isArray(raw) ? raw[0] : raw
-    return typeof name === 'string' && name.trim() ? name.trim() : null
+    const variantRaw = route?.query?.variant
+    const variant = Array.isArray(variantRaw) ? variantRaw[0] : variantRaw
+    if (typeof variant === 'string' && variant.trim()) {
+      return { name: variant.trim(), key: 'variant' }
+    }
+    const legacyRaw = route?.query?.view
+    const legacy = Array.isArray(legacyRaw) ? legacyRaw[0] : legacyRaw
+    if (typeof legacy === 'string' && legacy.trim()) {
+      const name = legacy.trim()
+      if (!LIST_VIEW_MODES.includes(name)) return { name, key: 'view' }
+    }
+    return null
   } catch (e) {
     return null
   }
 }
-const routeViewName = props.displayMode === 'page' ? _readRouteViewName() : null
+const routeVariant = props.displayMode === 'page' ? _readRouteVariant() : null
+const routeViewName = routeVariant?.name || null
+const routeViewKey = routeVariant?.key || null
 const initialViewName = props.viewName || routeViewName
 
 
@@ -160,8 +174,8 @@ watch(
     if (!routeViewName) return
     if (typeof effective !== 'string' || !effective || effective === routeViewName) return
     const query = { ...(router?.currentRoute?.value?.query || {}) }
-    if (query.view !== routeViewName) return
-    delete query.view
+    if (!routeViewKey || query[routeViewKey] !== routeViewName) return
+    delete query[routeViewKey]
     try {
       router?.replace?.({ query })
     } catch (e) {
@@ -502,9 +516,11 @@ const {
   autoLoad: () => props.options.autoLoad !== false
 })
 
-/* [N3c-2 2026-12-14] 角色视图切换：重载元数据 → 刷新列表 → URL 写回 `?view=`。
+/* [N3c-2 2026-12-14 / D14-09 2026-12-15] 角色视图切换：重载元数据 → 刷新列表 → URL 写回 `?variant=`。
  * - 仅由工具栏「角色视图」下拉触发，未声明 variant_access 的对象没有该入口；
  * - 同名切换不重载（setViewName 返回 false），避免无意义请求；
+ * - `?view=` 留给呈现模式（table/board/calendar），角色视图不再覆盖它；
+ * - 旧链接遗留的 `?view=<角色变体名>` 在切换时顺手清理；
  * - URL 写回是增强项：无 router（单测/嵌入式）或 replace 失败时静默跳过，不影响数据。 */
 async function applyRoleView(name) {
   const next = name || null
@@ -512,8 +528,10 @@ async function applyRoleView(name) {
   if (changed) await loadList()
   try {
     const query = { ...(router?.currentRoute?.value?.query || {}) }
-    if (next) query.view = next
-    else delete query.view
+    if (next) query.variant = next
+    else delete query.variant
+    const legacyView = typeof query.view === 'string' ? query.view : ''
+    if (legacyView && !LIST_VIEW_MODES.includes(legacyView)) delete query.view
     router?.replace?.({ query })
   } catch (e) {
     // 忽略：URL 仅是深链入口，失败不影响已切换的视图

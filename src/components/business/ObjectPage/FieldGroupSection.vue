@@ -32,6 +32,7 @@
           :enum-field-keys="enumFieldKeys"
           :object-type="objectType"
           :object-id="objectId"
+          :object-meta="objectMeta"
           :is-cascade-field="isCascadeField"
           :get-cascade-parent="getCascadeParent"
           :form-render-key="formRenderKey"
@@ -82,6 +83,11 @@ const props = defineProps({
   },
   objectId: {
     type: [String, Number],
+    default: null
+  },
+  /** [D14-11] 对象级元数据（透传给字段做 PII 揭示鉴权） */
+  objectMeta: {
+    type: Object,
     default: null
   },
   cardSize: {

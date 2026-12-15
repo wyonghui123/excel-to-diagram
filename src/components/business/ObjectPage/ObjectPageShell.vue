@@ -260,7 +260,9 @@ async function loadFieldMeta() {
             immutable: isImmutable,
             placeholder: f.placeholder || f.ui?.placeholder || '',
             options: f.enum_values || f.options || undefined,
-            valueHelp
+            valueHelp,
+            // [D14-11] 透传字段 semantics（含 pii），否则 ObjectPageField 无法识别敏感字段
+            semantics
           }
         }
         autoFieldDefs.value = defs

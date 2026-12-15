@@ -70,6 +70,17 @@ class TestUiMetaShape:
         assert isinstance(data["field_policies"], dict)
         assert isinstance(data["actions"], list)
 
+    def test_pii_semantics_delivered_for_object_and_columns(self, api_client):
+        """D14-11：对象级 reveal_permission + 列级 pii 声明必须在 ui-meta 下发。"""
+        resp = api_client.get('/api/v1/meta/dependent/ui-meta')
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        data = resp.get_json()['data']
+
+        assert data['semantics']['pii']['reveal_permission'] == 'dependent:decrypt'
+        columns = {col['field']: col for col in data['list']['columns']}
+        assert columns['full_name']['pii'] == {'level': 'L3', 'mask': 'name'}
+        assert columns['birth_date']['pii'] == {'level': 'L3', 'mask': 'redacted'}
+
     def test_actions_are_declaration_only(self, api_client):
         """ui-meta 不返回权限判定结果：动作不得携带 enabled 字段。"""
         data = _fetch_ui_meta(api_client)

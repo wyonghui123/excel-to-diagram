@@ -236,6 +236,13 @@ class UIConfigBuilder:
                 if excluded:
                     config['audit_history_excluded_child_object_types'] = list(excluded)
 
+        # [D14-11 2026-12-15] 对象级 semantics.pii 透传：字段仅声明 mask、
+        # 权限码声明在对象层时，前端 PiiRevealValue 需要 objectMeta 才出揭示入口。
+        from meta.core.ui_config.field_extractor import extract_object_pii_rule
+        object_pii = extract_object_pii_rule(meta_obj)
+        if object_pii:
+            config['semantics'] = {'pii': object_pii}
+
     def _inject_display_names(self, config, object_type, meta_obj):
         dns = self._dns
         display_field = getattr(meta_obj, 'display_name_field', None) or dns._infer_display_name_field(meta_obj)

@@ -83,6 +83,7 @@
       :record-id="row[rowKeyProp]"
       :field-key="column.prop"
       :field="column"
+      :object-meta="objectMeta"
       :label="column.label"
       :value="getCellDisplayValue(row, column)"
     />
@@ -132,6 +133,8 @@ const props = defineProps({
   column: { type: Object, required: true },
   /** [PII 2026-12-14] 揭示接口需要的对象类型与主键字段名 */
   objectType: { type: String, default: '' },
+  /** [D14-11] 对象级元数据（含 semantics.pii.reveal_permission） */
+  objectMeta: { type: Object, default: null },
   rowKey: { type: String, default: 'id' },
   inlineEditMode: Boolean,
   inlineEditConfig: { type: Object, default: null },

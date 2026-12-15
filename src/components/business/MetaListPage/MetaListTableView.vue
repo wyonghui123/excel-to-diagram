@@ -68,6 +68,7 @@
             :row="row"
             :column="column"
             :object-type="objectType"
+            :object-meta="objectMeta"
             :row-key="rowKey || 'id'"
             :cell-renderers="cellRenderers"
             :inline-edit-mode="inlineEditMode"
@@ -196,6 +197,8 @@ defineProps({
   rowKey: String,
   /** [PII 2026-12-14] 敏感列揭示需要的对象类型 */
   objectType: { type: String, default: '' },
+  /** [D14-11] 对象级元数据（含 semantics.pii.reveal_permission） */
+  objectMeta: { type: Object, default: null },
   options: { type: Object, default: () => ({}) },
   // [13.10 B2 2026-12-13] 列级条件告警样式；未声明 criticality 时父组件传 undefined
   cellClassName: Function,

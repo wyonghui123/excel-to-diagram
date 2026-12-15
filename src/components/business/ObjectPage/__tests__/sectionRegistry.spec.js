@@ -43,7 +43,7 @@ function makeCtx(overrides = {}) {
 
 const STANDARD_KEYS = [
   'section', 'formData', 'fieldDefs', 'editing', 'valueHelpFieldKeys', 'enumFieldKeys',
-  'objectType', 'objectId', 'cardSize', 'formRenderKey', 'isCascadeField',
+  'objectType', 'objectId', 'objectMeta', 'cardSize', 'formRenderKey', 'isCascadeField',
   'getCascadeParent', 'onFieldUpdate', 'onFieldDisplayUpdate', 'onOutMapping'
 ].sort()
 
@@ -77,7 +77,7 @@ describe('sectionRegistry 组件解析（F13-3）', () => {
 })
 
 describe('sectionRegistry prop 白名单（等价性契约）', () => {
-  it('standard：15 个 prop，集合与改造前模板逐项一致', () => {
+  it('standard：16 个 prop，集合与改造前模板逐项一致（+objectMeta 透传 PII 对象元数据）', () => {
     const ctx = makeCtx()
     const section = { key: 'base', type: 'standard' }
     const props = buildSectionProps(section, ctx)
@@ -86,6 +86,7 @@ describe('sectionRegistry prop 白名单（等价性契约）', () => {
     expect(props.formData).toBe(ctx.formData)
     expect(props.objectId).toBe(9)
     expect(props.editing).toBe(true)
+    expect(props.objectMeta).toBe(ctx.uiConfig)
   })
 
   it('association/annotation：9 个 prop，含 4 个事件监听', () => {

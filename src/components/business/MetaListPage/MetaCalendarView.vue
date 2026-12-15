@@ -97,6 +97,7 @@ import {
   buildWeekCells,
   calendarRangeLabel,
   currentAnchor,
+  dateKey,
   groupRowsByDate,
   parseDateTime,
   shiftAnchor
@@ -188,7 +189,8 @@ function shift(delta) {
 }
 
 function today() {
-  emit('anchor-change', currentAnchor())
+  // 周视图需要「今天所在周」，锚点必须带上日期；月视图仍用月粒度
+  emit('anchor-change', mode.value === 'week' ? dateKey(new Date()) : currentAnchor())
 }
 </script>
 

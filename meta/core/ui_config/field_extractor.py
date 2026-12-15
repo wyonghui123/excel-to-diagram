@@ -4,6 +4,25 @@ from meta.core.ui_config.config_constants import (
 from meta.core.ui_config.value_help_formatter import _make_json_safe
 
 
+#: 对外透传的 PII 白名单键（与 field_extractor 字段级口径一致，不外泄加密细节）
+PII_PUBLIC_KEYS = ('level', 'mask', 'reveal_permission')
+
+
+def extract_pii_rule(semantics) -> dict:
+    """从字段/对象的 semantics 提取可下发的 PII 规则（空规则返回 {}）。"""
+    if semantics is None:
+        return {}
+    pii = semantics.get('pii') if isinstance(semantics, dict) else getattr(semantics, 'pii', None)
+    if not isinstance(pii, dict) or not pii:
+        return {}
+    return {key: pii.get(key) for key in PII_PUBLIC_KEYS if pii.get(key)}
+
+
+def extract_object_pii_rule(meta_obj) -> dict:
+    """对象级 PII 规则（如 reveal_permission 声明在对象层时使用）。"""
+    return extract_pii_rule(getattr(meta_obj, 'semantics', None))
+
+
 class FieldExtractor:
 
     def extract(self, field):

@@ -87,6 +87,7 @@ export function buildSectionProps(section, ctx) {
     enumFieldKeys,
     objectType,
     objectId,
+    objectMeta: uiConfig || null,
     cardSize,
     formRenderKey,
     isCascadeField,

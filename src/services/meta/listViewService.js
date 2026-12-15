@@ -200,14 +200,25 @@ export function normalizeAnchor(value, now = new Date()) {
     const date = new Date(Number(year), Number(month) - 1, Number(day))
     if (date.getFullYear() === Number(year) && date.getMonth() === Number(month) - 1
         && date.getDate() === Number(day)) {
-      return `${year}-${month}`
+      return `${year}-${month}-${day}`
     }
   }
   return currentAnchor(now)
 }
 
 function _anchorDate(anchor, now = new Date()) {
-  const match = String(anchor || '').match(ANCHOR_MONTH_RE)
+  const text = String(anchor || '')
+  const dayMatch = text.match(ANCHOR_DAY_RE)
+  if (dayMatch) {
+    const date = new Date(Number(dayMatch[1]), Number(dayMatch[2]) - 1, Number(dayMatch[3]))
+    if (date.getFullYear() === Number(dayMatch[1])
+        && date.getMonth() === Number(dayMatch[2]) - 1
+        && date.getDate() === Number(dayMatch[3])) {
+      return date
+    }
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  }
+  const match = text.match(ANCHOR_MONTH_RE)
   if (!match) return new Date(now.getFullYear(), now.getMonth(), 1)
   return new Date(Number(match[1]), Number(match[2]) - 1, 1)
 }
@@ -243,7 +254,8 @@ function _startOfWeek(date) {
 
 /** 月视图 6×7 网格（周一起始，含相邻月补齐日）。 */
 export function buildMonthCells(anchor, now = new Date()) {
-  const first = _anchorDate(anchor, now)
+  const base = _anchorDate(anchor, now)
+  const first = new Date(base.getFullYear(), base.getMonth(), 1)
   const start = _startOfWeek(first)
   const todayKey = dateKey(now)
   const cells = []
@@ -293,15 +305,15 @@ export function groupRowsByDate(rows, dateField) {
   return groups
 }
 
-/** 锚点位移：month ±1 月；week ±7 天（返回 YYYY-MM）。 */
+/** 锚点位移：month ±1 月（返回 YYYY-MM）；week ±7 天（返回 YYYY-MM-DD，保留天）。 */
 export function shiftAnchor(anchor, mode, delta, now = new Date()) {
   const base = _anchorDate(anchor, now)
   if (mode === 'week') {
-    base.setDate(base.getDate() + 7 * delta)
-  } else {
-    base.setMonth(base.getMonth() + delta)
+    const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 7 * delta)
+    return dateKey(next)
   }
-  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}`
+  const next = new Date(base.getFullYear(), base.getMonth() + delta, 1)
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`
 }
 
 /** 视图内日期区间文案（本月 / 本周范围）。 */

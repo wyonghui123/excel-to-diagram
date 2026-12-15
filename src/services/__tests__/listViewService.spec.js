@@ -15,7 +15,9 @@ import {
   resolveCardFields,
   resolveListViews,
   shiftAnchor,
-  buildMonthCells
+  buildMonthCells,
+  buildWeekCells,
+  calendarRangeLabel
 } from '@/services/meta/listViewService'
 
 const columns = [
@@ -111,7 +113,8 @@ describe('isRowActionEnabled（B11：后端 available_actions 单一事实源）
 describe('日历锚点 / 网格 / 落格', () => {
   it('接受 YYYY-MM 与 YYYY-MM-DD，非法回落当前月', () => {
     expect(normalizeAnchor('2026-12')).toBe('2026-12')
-    expect(normalizeAnchor('2026-12-31')).toBe('2026-12')
+    // D14-10：周视图需要日期粒度，合法 YYYY-MM-DD 必须保留天
+    expect(normalizeAnchor('2026-12-31')).toBe('2026-12-31')
     expect(normalizeAnchor('2026-13')).toBe(normalizeAnchor(''))
     expect(normalizeAnchor('2026-02-30')).toBe(normalizeAnchor(''))
     expect(normalizeAnchor(undefined, new Date(2026, 0, 15))).toBe('2026-01')
@@ -138,7 +141,21 @@ describe('日历锚点 / 网格 / 落格', () => {
   it('月/周位移', () => {
     expect(shiftAnchor('2026-12', 'month', -1)).toBe('2026-11')
     expect(shiftAnchor('2026-12', 'month', 1)).toBe('2027-01')
-    expect(shiftAnchor('2026-12', 'week', 1)).toBe('2026-12')
-    expect(shiftAnchor('2026-12', 'week', -1)).toBe('2026-11')
+    // 月位移以月首日为基准，31 号不会溢出到下下月
+    expect(shiftAnchor('2026-01-31', 'month', 1)).toBe('2026-02')
+    // 周位移返回 YYYY-MM-DD 且不丢天（锚点为月时按该月 1 号起算）
+    expect(shiftAnchor('2026-12', 'week', 1)).toBe('2026-12-08')
+    expect(shiftAnchor('2026-12', 'week', -1)).toBe('2026-11-24')
+    expect(shiftAnchor('2026-12-08', 'week', 1)).toBe('2026-12-15')
+    expect(shiftAnchor('2026-12-08', 'week', -1)).toBe('2026-12-01')
+    expect(shiftAnchor('2026-12-29', 'week', 1)).toBe('2027-01-05')
+  })
+
+  it('周模式锚点带日期时范围按该日所在周解析（D14-10）', () => {
+    const cells = buildWeekCells('2026-12-10', new Date(2026, 11, 15))
+    expect(cells).toHaveLength(7)
+    expect(cells[0].key).toBe('2026-12-07')
+    expect(cells[6].key).toBe('2026-12-13')
+    expect(calendarRangeLabel('2026-12-10', 'week')).toBe('2026-12-07 ~ 2026-12-13')
   })
 })

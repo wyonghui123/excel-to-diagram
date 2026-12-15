@@ -81,4 +81,19 @@ describe('MetaCalendarView', () => {
     expect(wrapper.emitted('view-change')[0][0]).toBe('week')
     expect(wrapper.findAll('[data-test="calendar-cell"]')).toHaveLength(7)
   })
+
+  it('周视图翻页按周位移且保留日期粒度；今天带日期锚点（D14-10）', async () => {
+    const wrapper = _mount({ anchor: '2026-12-08', defaultView: 'week' })
+    expect(wrapper.find('[data-test="calendar-range"]').text()).toContain('2026-12-07 ~ 2026-12-13')
+
+    await wrapper.find('[data-test="calendar-next"]').trigger('click')
+    expect(wrapper.emitted('anchor-change').pop()[0]).toBe('2026-12-15')
+
+    await wrapper.find('[data-test="calendar-prev"]').trigger('click')
+    expect(wrapper.emitted('anchor-change').pop()[0]).toBe('2026-12-01')
+
+    await wrapper.find('[data-test="calendar-today"]').trigger('click')
+    const todayAnchor = wrapper.emitted('anchor-change').pop()[0]
+    expect(todayAnchor).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
 })
