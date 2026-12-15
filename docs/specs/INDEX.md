@@ -1,15 +1,16 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 560 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 561 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (434)
+## （根目录） (435)
 
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1812 行 · 2026-12-15
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1950 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
 - [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
 - [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
+- [研究：跨领域 PII 权限盘点与收敛建议（只读评估清单）](research-pii-permission-inventory-2026-12-15.md) · 86 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
