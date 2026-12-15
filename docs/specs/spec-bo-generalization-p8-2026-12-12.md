@@ -1810,3 +1810,116 @@ export async function confirmAction({
 | **F13-5b-1 `RequestCreateView` 两条用例稳定挂起** | `selfServiceViews.spec.js` 的「按 payload_schema 渲染字段」「payload_schema 为空时不渲染证明信息区块」每次 20s 超时（单跑、重复跑均复现）；同文件其余 4 例通过 | 挂起发生在 `mount(RequestCreateView)` 之后的 `flushPromises()`；**空 payload 那条根本不渲染 MetaForm 也挂** ⇒ 与 MetaForm 无关，在页面 setup 侧；同时伴随 `connect ECONNREFUSED ::1:3000` 的未处理拒绝（setup 真发了 HTTP） | ① 临时把该两条 timeout 抬到 120s，判定「慢」还是「死锁」；② 若是死锁，查 setup 里是否在 `await` 一个不会 settle 的请求；③ 顺手用 `mountOptions` 桩掉真实 HTTP，避免依赖 3000 端口 |
 
 > 结论：F13-5b-1 提交时的验证只覆盖 business 目录与审计用例，未跑 `src/views/self-service`，属验证遗漏；在修复前不建议把 5b-1 视为「已验收」。
+
+---
+
+## 18. 2026-12-14 全天改动复查（§17 之外）：发现登记与修复计划（2026-12-15）
+
+### 18.0 范围与方法
+
+- **范围**：`git log --since="2026-12-14 00:00" --until="2026-12-15 00:00"` 共 120 个提交。§17 已覆盖 F13/F14/F15 前端通用化与测试清理批次；本节覆盖其余全部改动，分五块：前端其余（视图模式/角色变体/PII/倒计时）、后端共享基础设施（表达式缓存/关联引擎/子流程/审计链/状态写回/取号）、零售域 R0–R4、招聘 B2 与 HR 工单 B6、测试门禁与脚本基线。
+- **方法**：只读 `git show` + 源码/契约静态对照；前端全量 `npx vitest run` 跑完（34 个失败文件均为既有红/环境依赖/跨文件污染，未发现 12-14 前端提交引入的新回归）；后端未跑全量（另一会话在跑），**后端结论均为静态取证**，修复前必须先补能复现的失败测试。
+- **结论**：1 个 P0、15 个 P1、若干 P2。零售域（410+鉴权）、招聘/工单（容量、状态、可见性）、审计链三类问题最集中。
+- **约束**：每批独立提交、可独立回滚；只按显式 pathspec `git add/commit -- <paths>`；禁 `git stash`；文档只写本文件；提交后 `git show --stat --oneline HEAD` 核对。
+
+### 18.1 编号与总览
+
+| 编号 | 级别 | 域 | 提交 | 主文件 | 一句话 |
+|---|---|---|---|---|---|
+| D14-01 | **P0** | 零售 | `f6df10d4` | `meta/server.py:1272-1273,1343` | 11 条 `/api/v1/retail/*` 不在 `V1_SPECIAL_PREFIXES`，被 410 中间件全拦 |
+| D14-02 | P1 | 零售 | `f6df10d4` | `meta/api/retail_api.py` | 11 条路由无登录/权限校验，匿名可调 POS/日结/关账 |
+| D14-03 | P1 | 招聘 | `1c3784c9` | `meta/schemas/recruiting_requisition.yaml:726,736` | close/cancel 的 `visible_when` 为对象形态，前端恒判 true，按钮恒显示 |
+| D14-04 | P1 | 招聘 | `28d2b16b`/`c65d8cf5` | `meta/services/offer_service.py:53,106,412,434` | `INFLIGHT_STATUSES` 含 `ACCEPTED` 且 accept 再 `+1`，与 `hire()` 占用双计 |
+| D14-05 | P1 | HR 工单 | `8bef7fbd` | `meta/schemas/case_message.yaml:223`、`v569:381` | `case_message:read_internal` 全仓无消费，INTERNAL 备注可被 `read` 权限直读 |
+| D14-06 | P1 | 审计链 | `5658e0cb` | `meta/core/audit_async_queue.py:205` | 异步批量 INSERT 不带 `prev_hash/row_hash`，绕过 `insert_chained_record` |
+| D14-07 | P1 | 审计链 | `ca7816d6` | `meta/core/audit_hash.py` `_last_hash`、`audit_service.py:914` | `_last_hash` 进程级全局且提交前更新；回滚/多库即永久断链；backfill 边界 verify 误报 |
+| D14-08 | P1 | 平台 | `af0bbd48` | `meta/core/transition_engine.py:269-296` | `_dir_signature` 对 `SCHEMA_DIR` 永久缓存，`reload` 未调 `clear_transition_cache` |
+| D14-09 | P1 | 前端 | `5081b915`/`6ee81f05` | `useListViewMode.js:51,62`、`useMetaListPage.js:38-48` | `?view=` 同时被展示模式和角色视图占用，互相覆盖/自愈删除 |
+| D14-10 | P1 | 前端 | `6ee81f05` | `src/services/meta/listViewService.js` `shiftAnchor` | 周视图偏移后仍返回 `YYYY-MM`，翻周/今天失效，单测固化错误 |
+| D14-11 | P1 | 前端 | `2b5a0255` | `ObjectPageField.vue:22-28`、`MetaListTableCell.vue:80-87`、`piiField.js` | 对象级 `semantics.pii.reveal_permission` 不可达（调用方未传 `objectMeta`） |
+| D14-12 | P1 | 零售 | `f288b8e2` | `meta/services/retail_actions.py:214-230`、`decision_effect.py:48,339` | 促销驳回回执缺 `new_status`，审批任务必报「未返回生效回执」 |
+| D14-13 | P1 | 零售 | `ffd4e464` | `meta/services/retail_transaction_service.py:711-745` | 作废状态检查在事务外、反向单无唯一约束，并发双作废生成两条反向单 |
+| D14-14 | P1 | HR 工单 | `8bef7fbd` | `kb_article.yaml:509` vs `v569:365-366` | KB 编号双真源：YAML `SEQ:4`、迁移 `SEQ:6` |
+| D14-15 | P1 | 门禁 | `13ec3bf3` | `codecov.yml:24,30`、`.github/workflows/tests.yml:15,17,19,89,116` | `only_pulls` + PR 不跑 `--cov`/不上传，增量与存量覆盖率门禁实际不生效 |
+| D14-16 | P1 | 工单 | `206c95b5` | `meta/schemas/work_order.yaml:1378,1401` vs `1515,1534` | `action_ref` 点号/冒号混用，同文件两套 id；权限与声明仍是冒号 |
+
+### 18.2 P0 详单
+
+#### D14-01 零售 11 条 API 被 v1 410 中间件拦截
+
+- **证据**：`meta/server.py:1272-1273` 注册 `retail_bp`（前缀 `/api/v1/retail`）；`V1_SPECIAL_PREFIXES`（`server.py:1343` 起）无 `'retail'`，全文件 grep `retail` 仅命中注册两行。`meta/tests/api/test_retail_api.py:93` 用裸 `Flask(__name__)` 建 client，不经过 `create_app()`，所以测试全绿。
+- **修复**：把 `'retail'` 加入 `server.py` 的 `V1_SPECIAL_PREFIXES`（`app_builder.py` 为历史存档不生效，不重复改）；同步补一条走完整 `create_app()` 的契约测试，断言 11 个端点不再 410 且命中真实 handler。
+- **验收**：新契约测试在修复前红（410）、修复后绿；`python d:\filework\test.py --file meta/tests/api/test_retail_api.py`。
+- **风险**：必须与 D14-02 同批完成，否则一解锁即暴露匿名写接口。
+
+### 18.3 P1 详单（按域）
+
+#### 零售域
+
+- **D14-02 无鉴权**：`meta/api/retail_api.py` 11 条路由均无 `login_required`/权限校验，与同域 settlement 等 API 惯例不符。修复：在蓝图层统一加登录与权限（按现有 `@require_permission`/装饰器惯例，逐端点位映射 `retail_*` 权限码，不写匿名白名单）。验收：未登录各端点返回 401；无权限用户 403。
+- **D14-12 促销驳回回执**：`retail_actions.py:214-230` 的 `reject_promotion_handler` 返回 `_ok(promotion)`，`data` 缺 `new_status`；`decision_effect.py:48,339` 默认 `receipt_key='new_status'`，缺键即报「BO 未返回生效回执」。修复方向二选一：①（推荐）handler 回执补 `new_status`（`promotion.status` 或 `'draft'`），与 approve 的 `framework_update` 回执形状对齐；② 审批配置显式声明 `effect_receipt_key`。验收：不 mock `create_task` 的 reject 主链测试，断言任务归位。
+- **D14-13 作废并发**：`retail_transaction_service.py:711-745` 状态检查（`STATUS_VOIDED`/`STATUS_POSTED`）与 `_assert_void_window` 在 `:734 with transaction_scope` 之前，且 `reversal_of_transaction_id` 只有普通索引。修复：事务内改为条件更新（`UPDATE ... SET status='voided' WHERE id=? AND status='posted'`，0 行=已被并发作废则重走幂等分支），并按 schema 生成器能力补唯一约束（若支持部分唯一索引则在 YAML 声明并重生成）。验收：并发两请求仅 1 条反向单、原单只改一次状态。
+
+#### 招聘 / HR 工单
+
+- **D14-03 close/cancel 恒显示**：`recruiting_requisition.yaml:726,736` 两条 `visible_when` 写成 `{field: status, in: [...]}` 对象；同文件其余动作（703/711/719）是字符串。`DetailPage.vue:304` 的 `evaluateCondition` 对非字符串直接返回 `true`。修复：改回字符串表达式（`"status in ['OPEN', 'ON_HOLD']"` / `"status in ['DRAFT', 'PENDING_APPROVAL']"`）；**同时补 schema 守卫**：actions 的 `visible_when` 仅允许字符串（放在现有 schema/声明类守卫里，先确认 `evaluateCondition` 的 `in` 语法支持）。验收：守卫能拦住对象形态；`test_work_order_detail_actions` 同类测试覆盖。
+- **D14-04 Offer 容量双计**：`offer_service.py:53` `INFLIGHT_STATUSES = ('ISSUED', 'ACCEPTED')`，`:106` 按此统计 `inflight`，`:412` accept 时 `delta=inflight + 1`，同事务 `:434` 调用 `hire()` 又生成 assignment 计入岗位占用 → 同一 Offer 被计两次。**修复前必须先读 `_offer_admission` 与 `hire()` 的占用口径**：若 `hire()` 已占编，则 accept 时不应再按 `+1` 叠加，`INFLIGHT_STATUSES` 也不应包含 `ACCEPTED`（除非刻意只按 Offer 计数）。验收：容量 2、先有一份 ACCEPTED Offer，再接受第二份合法 Offer 不得误报 `RECRUITING_HEADCOUNT_EXCEEDED`。
+- **D14-05 INTERNAL 备注越权**：`v569:381` 播种 `case_message:read_internal`，`case_message.yaml:223` 声明；全仓 grep 仅这两处引用，无代码消费，通用 BO 列表/详情只校验 `case_message:read`，`visibility=INTERNAL` 可直读（`helpdesk.py` 也没有过滤）。修复：在通用 BO 读取 `case_message` 处按可见性过滤（例如无 `case_message:read_internal` 时强制 `visibility != 'INTERNAL'`，或独立服务层投影），不要只在某个 API 打补丁；保持超级管理员/审计可见。验收：仅持 `case_message:read` 的账号 GET 列表断言不含 INTERNAL；持 `read_internal` 可见。
+- **D14-14 KB 编号双真源**：`kb_article.yaml:509` `KB-{DATE:yyyymm}-{SEQ:4}` vs `v569:365-366` `SEQ:6`。修复：先确认实际生效路径（迁移播种覆盖 YAML 还是反之），统一为同一 pattern；补一条守卫断言「schema 中 sequence pattern 与迁移 seed 一致」。验收：守卫通过；生成一篇 KB 编号位数符合统一后的规则。
+- **D14-16 工单 action_ref**：`work_order.yaml:1378,1401` 为 `work_order.invoice_service`，同文件 1515/1534 及权限、迁移、测试（`test_work_order_detail_actions.py:31`）均为 `work_order:invoice_service`。修复：统一为冒号，并加守卫「`action_ref` 必须是已声明 action id 集合成员」。验收：`test_work_order_detail_actions` 全绿 + 新守卫。
+
+#### 平台基础设施
+
+- **D14-06 异步审计绕过 hash 链**：`audit_async_queue.py:205` 的批量列不含 `prev_hash/row_hash`，直接 `INSERT INTO audit_logs`；`verify_chain` 跳过 NULL 行 → 业务主审计路径不在链内。修复：flush 批量改走 `insert_chained_record`（或在 `audit_hash.py` 提供批量串链版本，一次性算好 prev/row_hash 后同事务写入），保留性能；验收：flush 后 `verify_chain` 覆盖这些行且篡改可检出。
+- **D14-07 `_last_hash` 与 backfill 边界**：`audit_hash.py` 的 `_last_hash` 为进程级全局（未按 db_path 键控）且在事务提交前更新 → 事务回滚后下一条审计的 `prev_hash` 指向不存在的记录；多 DB 交替写同样串错；`audit_hash_chain.py` 在「历史 NULL 行 + 已串链行」混合场景 backfill 后 verify 会在边界报 `prev_hash_mismatch`。修复：`_last_hash` 按 `db_path` 键控并在写链时校验/回读最后一条已提交 hash（或提交后回写），提供测试用重置入口；backfill 跳过已在链上的行并保持边界 hash 连续。验收：①事务内写审计→ROLLBACK→再写→`verify_chain` 通过；②两个 data_source 交替写通过；③2 条 NULL + 1 条已串链行 backfill 后 verify 通过。
+- **D14-08 transition 热更缓存**：`transition_engine.py:269-296` `_dir_signature` 对仓库 `SCHEMA_DIR` 永久缓存；`clear_transition_cache()`（:293）全仓仅测试/定义自身引用；`meta_api.py` 的 `registry.reload`（:45、:1088）未调用。修复：`registry.reload`（或 YAML reload 入口）调用 `clear_transition_cache()`；或在签名缓存上加 mtime/目录版本失效。验收：同进程改 schema YAML → reload → `load_transitions` 立即反映新增/删除的 transition。
+
+#### 前端
+
+- **D14-09 `?view=` 双语义冲突**：`useListViewMode.js:7,51,62` 用 `route.query.view` 读写 table/board/calendar；`useMetaListPage.js:38-48` 把同一个 `?view=` 当角色视图名传给 `getUiMeta`，角色视图自愈 watcher 会清理非法 view。结果：`?view=board` 深链被当变体名并删除；切看板会覆盖角色视图参数。**待拍板方案**：角色视图参数改为 `?variant=`（`?view=` 专属展示模式），旧链接 `?view=<角色变体名>` 是否保留一次性映射需确认；改动涉及 `useMetaListPage.js`、`useListViewMode.js`、可能的后端/文档深链示例。验收：`?view=board` / `?view=calendar` 刷新仍为对应模式；角色视图切换与展示模式互不覆盖；补 composable 单测。
+- **D14-10 周视图锚点**：`listViewService.js` `shiftAnchor(anchor, mode, delta, now)` 的 week 分支加 7 天但返回值仍是 `${YYYY}-${MM}`，月内翻周不变；`MetaCalendarView.vue:186-192` 的周/今天都受影响，现有单测固化了错误行为。修复：周模式锚点保留日粒度（如 `YYYY-MM-DD` 或周起始日），月模式仍 `YYYY-MM`；同步修 `calendarRangeLabel` 与单测。验收：周视图点下一周/上一周/今天日期范围正确变化，月视图不受影响。
+- **D14-11 PII 对象级 reveal 不可达**：`piiField.js` `resolveRevealPermission(field, objectMeta)` 的回落读 `objectMeta.semantics.pii.reveal_permission`；`ObjectPageField.vue:22-28`、`MetaListTableCell.vue:80-87` 调用 `PiiRevealValue` 只传 `:field`，未传 `objectMeta` → 仅声明在对象层的字段（如 `dependent.full_name/birth_date`、`person_document.doc_no`）永远没有揭示按钮。修复：两处调用透传对象级元数据（并确认 `getUiMeta` 响应里确实带对象 `semantics`；若未下发则补后端下发或按 objectType 取 meta），补组件级测试；另确认 `candidate:sensitive_read` 开箱未授任何角色是否符合预期（演示 HR 账号能否揭示需拍板）。验收：有权限账号在详情与列表均出现揭示入口，无权限不出现。
+
+### 18.4 P2 登记（本轮不改，仅留档）
+
+| 类别 | 项 | 证据 |
+|---|---|---|
+| 零售 | 促销发布冲突守卫 SQL 漏 `tenant_id`（跨租户同 scope/priority 会误拦） | `meta/core/retail_guards.py:684-693`（`4549836b`） |
+| 零售 | `promotion_service._transition` 注释称 CAS，实际先 SELECT 再 UPDATE 且无 `WHERE status=from` | `meta/services/promotion_service.py:305-323`（`f288b8e2`） |
+| 零售 | `uq_store_shift_register_active` 只在迁移、未在 YAML/generated_schema（并发开班兜底丢失） | `meta/migrations/v560`（`b0e47393`） |
+| 零售 | v570 视图未同步进 `generated_schema.sql` | `22f569eb` |
+| 零售 | submit `offline_key` 查重在事务外；并发重复提交 IntegrityError 未转 4xx | `retail_transaction_service.py:193-301`（`ffd4e464`） |
+| 平台 | subflow `_run_on_error` 补偿在 atomic 事务/回滚内静默失效，`comp_params` 未 resolve_jinja2 | `meta/services/subflow_engine.py:329-361,658-677`（`b174c1f0`） |
+| 平台 | subflow `dry_run` 未展开模板；`step_index` 写键与读键不一致 | `subflow_engine.py:242-280,576` |
+| 平台 | `association_engine.count` 缺 `reverse_many_to_many`；批量 reverse/m2m 未接 filters/ordering | `meta/core/association_engine.py:62-66,1031`（`981b28ff`） |
+| 平台 | 状态写回收敛后部分 UPDATE 丢 `tenant_id` 谓词、异常映射回归；`_LEGACY_WRITES` 未收紧 | `c96cfd48`、`shipment_service.py:1807`、`test_status_write_boundary.py:49-63` |
+| 平台 | `ui_view_config.schema.json` 未收录 `list.views`（`additionalProperties: true` 下守卫不校验） | `meta/tools/ui_view_config.schema.json`（`b640a451`） |
+| 平台 | `migrate_v318_audit.py` 文案指向不存在的 v318；`schema_generator` 未含 hash 两列 | `ca7816d6` |
+| 工单 | B6 文档称 v569「13 权限镜像」，实际 YAML/迁移 10 条；`hr_helpdesk_service.py` 已改名 `helpdesk.py` | `8bef7fbd`、B6 文档 `9e059f6b` |
+| 前端 | 自动命中角色默认变体后未回写 `viewName`（工具栏无「恢复默认视图」、状态与列不一致） | `useListDisplay.js:133-137`（`5081b915`） |
+| 前端 | `roleViews` 未按当前用户角色过滤；后端显式 `view` 不校验角色（可切到未授予角色变体） | `useMetaList/index.js:165-171`（`5081b915`） |
+| 门禁 | 未知 SQL 由 `AssertionError` 改 `return []`；`==129` 改 `>=129`；红票号删除格式断言 | `e2152957`、`test_sales_order_defaults.py:15,26`、`test_rule_convergence_all.py:605`、`test_customer_invoice_guard.py:371-374` |
+| 门禁 | `skip_auto_menu` 连带跳过 `list.columns` 非空检查；字符串枚举包装后 initial 校验被跳过 | `653551a9`、`test_runtime_view_config_engine.py:54-57`、`2baceefc`、`test_state_guard_all.py:283-290` |
+| 门禁 | `coverage_snapshot.py --scope changed` 未传 `--base`（提交后采空数据仍放行）；`api_contract_audit.py` 4xx 判定过宽；`gen_specs_index.py` 用 mtime 且中文路径丢条目 | `cc34d178`、`c3632c34`、`b579dc6b` |
+
+### 18.5 修复批次（顺序即依赖）
+
+| 批次 | 内容 | 理由/验收门 |
+|---|---|---|
+| **B1（先做）** | D14-01 + D14-02：`retail` 入白名单 + 蓝图层鉴权 + 走 `create_app()` 的契约测试 | 两者必须同批，否则匿名 POS/日结可写；修复前测试先红 |
+| **B2** | D14-03、D14-04、D14-05、D14-14、D14-16：招聘/工单元数据与服务 | 每项先补失败测试；D14-03/16 顺带补 schema 守卫 |
+| **B3** | D14-06、D14-07：审计 hash 链 | 先写「flush 后 verify」「rollback 后 verify」两条测试 |
+| **B4** | D14-08：transition 缓存热更 | 同进程改 YAML→reload→load_transitions 单测 |
+| **B5** | D14-12、D14-13：零售审批回执、作废并发 | reject 主链不 mock `create_task`；并发只出 1 条反向单 |
+| **B6** | D14-09、D14-10、D14-11：前端 `?view=`/周视图/PII | D14-09 先拍板参数名；全部补 composable/组件级单测；`npx vitest run` 定向绿 + `npm run build` |
+| **B7** | D14-15 + §18.4 门禁放宽项回收 | 先决定覆盖率门禁是否真启用，再回收测试放宽断言 |
+
+**每批完成定义**：① 补的测试先红后绿；② 后端 `python d:\filework\test.py --file <改动测试>`（禁 pytest），前端 `npx vitest run <改动 spec>`；③ 跑 `test_layering_contract` / `test_frontend_layering_guard` / `test_frontend_convention_guard` 无新增失败；④ 每批单独提交 `-- <paths>`，提交后 `git show --stat --oneline HEAD` 核对文件数；⑤ 在本节追加实施记录（提交 hash + 验证命令 + 结果）。
+
+### 18.6 待拍板事项
+
+1. **D14-09**：角色视图参数改 `?variant=` 后，旧链接 `?view=<角色变体名>` 是否保留一次性兼容（影响深链示例与测试）。
+2. **D14-15**：是否让 PR 流水线跑 `--cov` 并上传 codecov（涉及耗时与 token/私有仓库可见性），还是仅定时任务保留、文档降级声明。
+3. **D14-11 / P2**：`candidate:sensitive_read` 开箱不授任何角色是否符合安全预期（若演示需要 HR 揭示则补演示授权）。
+4. **D14-06 审计链改造**：异步审计批量串链是否接受「flush 时按批量一次性回读上一条 hash」带来的轻微写放大。
+5. **§17.6** 的 `RequestCreateView` 挂起仍在待处理；若先做 B1–B7，该项保持独立不阻塞。
