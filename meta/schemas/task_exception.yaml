@@ -9,6 +9,8 @@
 
 id: task_exception
 name: 作业异常
+document:
+  state_field: status
 table_name: task_exceptions
 description: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
 display_name_field: exception_type
@@ -407,3 +409,29 @@ ui_view_config:
         fields: [task_id, seq, exception_type, status, expected_qty, actual_qty,
                  reason_code, resolution, case_id, resolved_by, resolved_at,
                  attachment_ref, note, created_at]
+
+rules:
+  - id: task_exception_escalate_task_exception
+    name: task_exception_escalate
+    type: state_transition
+    state_field: status
+    from_states: [open]
+    to_state: escalated
+    triggers: [before_update]
+    action_ref: "task_exception:task_exception_escalate"
+  - id: task_exception_resolve_task_exception
+    name: task_exception_resolve
+    type: state_transition
+    state_field: status
+    from_states: [open, escalated]
+    to_state: resolved
+    triggers: [before_update]
+    action_ref: "task_exception:task_exception_resolve"
+  - id: task_exception_cancel_task_exception
+    name: task_exception_cancel
+    type: state_transition
+    state_field: status
+    from_states: [open, escalated]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "task_exception:task_exception_cancel"

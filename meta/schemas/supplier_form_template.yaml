@@ -8,6 +8,8 @@
 
 id: supplier_form_template
 name: 供应商表单模板
+document:
+  state_field: status
 table_name: supplier_form_template
 description: 供应商注册/资格/变更/绩效问卷模板
 display_name_field: name
@@ -246,3 +248,21 @@ ui_view_config:
         type: association
         order: 20
         association: supplier_form_template_version
+
+rules:
+  - id: publish_template_supplier_form_template
+    name: 发布模板
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: published
+    triggers: [before_update]
+    action_ref: "supplier_form_template:publish_template"
+  - id: retire_template_supplier_form_template
+    name: 停用模板
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: retired
+    triggers: [before_update]
+    action_ref: "supplier_form_template:retire_template"

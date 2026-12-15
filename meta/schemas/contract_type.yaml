@@ -330,3 +330,21 @@ ui_view_config:
   detail:
     showChangeHistory: true
     showRelations: true
+
+rules:
+  - id: deactivate_contract_type
+    name: 停用
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    action_ref: "contract_type:deactivate"
+  - id: activate_contract_type
+    name: 启用
+    type: state_transition
+    state_field: status
+    from_states: [inactive]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "contract_type:activate"

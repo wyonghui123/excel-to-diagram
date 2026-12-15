@@ -7,6 +7,8 @@
 
 id: contract_obligation
 name: 合同义务
+document:
+  state_field: status
 table_name: contract_obligations
 display_name_field: title
 object_type: entity
@@ -279,3 +281,29 @@ ui_view_config:
   detail:
     showChangeHistory: true
     showRelations: true
+
+rules:
+  - id: mark_overdue_contract_obligation
+    name: 标记逾期
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: overdue
+    triggers: [before_update]
+    action_ref: "contract_obligation:mark_overdue"
+  - id: complete_contract_obligation
+    name: 完成
+    type: state_transition
+    state_field: status
+    from_states: [pending, overdue]
+    to_state: done
+    triggers: [before_update]
+    action_ref: "contract_obligation:complete"
+  - id: waive_contract_obligation
+    name: 豁免
+    type: state_transition
+    state_field: status
+    from_states: [pending, overdue]
+    to_state: waived
+    triggers: [before_update]
+    action_ref: "contract_obligation:waive"

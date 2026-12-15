@@ -8,6 +8,8 @@
 
 id: contract_revision
 name: 合同修订
+document:
+  state_field: status
 table_name: contract_revisions
 display_name_field: reason
 object_type: entity
@@ -59,6 +61,46 @@ rules:
     trigger: [before_save]
     condition: "(revision_type == 'amendment' and to_version_id is null) or (revision_type != 'amendment' and to_version_id is not null)"
     message: 仅 amendment 必须填写修订后版本，其余修订类型不得填写
+  - id: submit_contract_revision
+    name: 提交
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: submitted
+    triggers: [before_update]
+    action_ref: "contract_revision:submit"
+  - id: approve_contract_revision
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: approved
+    triggers: [before_update]
+    action_ref: "contract_revision:approve"
+  - id: reject_contract_revision
+    name: 驳回
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: rejected
+    triggers: [before_update]
+    action_ref: "contract_revision:reject"
+  - id: apply_contract_revision
+    name: 应用
+    type: state_transition
+    state_field: status
+    from_states: [approved]
+    to_state: applied
+    triggers: [before_update]
+    action_ref: "contract_revision:apply"
+  - id: cancel_contract_revision
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [submitted]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "contract_revision:cancel"
 
 indexes:
   - name: idx_contract_revisions_contract

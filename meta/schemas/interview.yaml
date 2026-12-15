@@ -671,3 +671,29 @@ ui_view_config:
         enableDetail: true
         enableAutoCrud: false
         rowMutability: readonly
+
+rules:
+  - id: submit_feedback_interview
+    name: 提交反馈
+    type: state_transition
+    state_field: status
+    from_states: [SCHEDULED]
+    to_state: COMPLETED
+    triggers: [before_update]
+    action_ref: "interview:submit_feedback"
+  - id: cancel_interview
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [SCHEDULED]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "interview:cancel"
+  - id: no_show_interview
+    name: 未到场
+    type: state_transition
+    state_field: status
+    from_states: [SCHEDULED]
+    to_state: NO_SHOW
+    triggers: [before_update]
+    action_ref: "interview:no_show"

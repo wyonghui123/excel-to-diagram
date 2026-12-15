@@ -8,6 +8,8 @@
 
 id: contract_clause
 name: 合同条款
+document:
+  state_field: status
 table_name: contract_clauses
 display_name_field: title
 object_type: entity
@@ -222,3 +224,21 @@ ui_view_config:
   detail:
     showChangeHistory: true
     showRelations: true
+
+rules:
+  - id: activate_contract_clause
+    name: 启用
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "contract_clause:activate"
+  - id: retire_contract_clause
+    name: 停用
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: retired
+    triggers: [before_update]
+    action_ref: "contract_clause:retire"

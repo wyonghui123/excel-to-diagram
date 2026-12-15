@@ -213,11 +213,11 @@ states:
   - { code: rejected, label: 已拒绝, category: terminal, seq: 5 }
 
 transitions:
-  - { action: submit_response, description: 提交应答, from: draft, to: submitted }
-  - { action: return_response, description: 退回应答, from: submitted, to: returned }
-  - { action: resubmit_response, description: 重新提交, from: returned, to: submitted }
-  - { action: accept_response, description: 受理应答, from: submitted, to: accepted }
-  - { action: reject_response, description: 拒绝应答, from: submitted, to: rejected }
+  - { action: submit, description: 提交应答, from: draft, to: submitted }
+  - { action: return, description: 退回应答, from: submitted, to: returned }
+  - { action: resubmit, description: 重新提交, from: returned, to: submitted }
+  - { action: accept, description: 受理应答, from: submitted, to: accepted }
+  - { action: reject, description: 拒绝应答, from: submitted, to: rejected }
 
 rules:
   - id: sr_transition_submit

@@ -829,3 +829,85 @@ ui_view_config:
       # 关联单据取整棵子树（effective）：link 通常写在装货的叶子箱，
       # 父托盘自身往往没有 link，direct 会让托盘选中时永远空表。
       document_hu_link_view: { field: hu_id }
+
+rules:
+  - id: seal_handling_unit
+    name: 封箱
+    type: state_transition
+    state_field: status
+    from_states: [open, sealed]
+    to_state: sealed
+    triggers: [before_update]
+    action_ref: "handling_unit:seal"
+  - id: unseal_handling_unit
+    name: 开箱
+    type: state_transition
+    state_field: status
+    from_states: [sealed]
+    to_state: open
+    triggers: [before_update]
+    action_ref: "handling_unit:unseal"
+  - id: reuse_handling_unit
+    name: 复用
+    type: state_transition
+    state_field: status
+    from_states: [open, sealed]
+    to_state: open
+    triggers: [before_update]
+    action_ref: "handling_unit:reuse"
+  - id: void_handling_unit
+    name: 作废
+    type: state_transition
+    state_field: status
+    from_states: [open, sealed, in_transit]
+    to_state: void
+    triggers: [before_update]
+    action_ref: "handling_unit:void"
+  - id: merge_handling_unit
+    name: 合并
+    type: state_transition
+    state_field: status
+    from_states: [open, sealed, in_transit]
+    to_state: void
+    triggers: [before_update]
+    action_ref: "handling_unit:merge"
+  - id: ship_handling_unit
+    name: 发运
+    type: state_transition
+    state_field: status
+    from_states: [sealed]
+    to_state: in_transit
+    triggers: [before_update]
+    action_ref: "handling_unit:ship"
+  - id: ship_direct_handling_unit
+    name: 直接发运
+    type: state_transition
+    state_field: status
+    from_states: [sealed]
+    to_state: shipped
+    triggers: [before_update]
+    action_ref: "handling_unit:ship_direct"
+  - id: unship_handling_unit
+    name: 取消发运
+    type: state_transition
+    state_field: status
+    from_states: [shipped, in_transit]
+    to_state: sealed
+    triggers: [before_update]
+    action_ref: "handling_unit:unship"
+  - id: receive_handling_unit
+    name: 收货
+    type: state_transition
+    state_field: status
+    from_states: [in_transit]
+    to_state: shipped
+    triggers: [before_update]
+    action_ref: "handling_unit:receive"
+  - id: return_empty_handling_unit
+    name: 空箱退回
+    type: state_transition
+    state_field: status
+    from_states: [shipped, in_transit]
+    to_state: open
+    triggers: [before_update]
+    action_ref: "handling_unit:return_empty"

@@ -1,5 +1,7 @@
 id: rebate_contract_type
 name: Rebate Contract Type
+document:
+  state_field: status
 table_name: rebate_contract_type
 description: 返利合同类型（配置对象）：承载默认口径、默认算法、兑现方式与审批阈值；仅在创建合同时下沉，运行时不回读。
 display_name_field: name
@@ -511,3 +513,21 @@ ui_view_config:
         columns:
           - fields: [is_approval_required, approval_threshold]
           - fields: [number_sequence_id, calendar_template]
+
+rules:
+  - id: activate_rebate_contract_type
+    name: 启用
+    type: state_transition
+    state_field: status
+    from_states: [draft, inactive]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "rebate_contract_type:activate"
+  - id: deactivate_rebate_contract_type
+    name: 停用
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: inactive
+    triggers: [before_update]
+    action_ref: "rebate_contract_type:deactivate"

@@ -880,3 +880,37 @@ ui_view_config:
         enableDetail: true
         enableAutoCrud: false
         rowMutability: readonly
+
+rules:
+  - id: reimport_payroll_result_batch
+    name: 重新导入
+    type: state_transition
+    state_field: status
+    from_states: [RECONCILED]
+    to_state: IMPORTED
+    triggers: [before_update]
+    action_ref: "payroll_result_batch:reimport"
+  - id: reconcile_payroll_result_batch
+    name: 对账
+    type: state_transition
+    state_field: status
+    from_states: [IMPORTED]
+    to_state: RECONCILED
+    triggers: [before_update]
+    action_ref: "payroll_result_batch:reconcile"
+  - id: publish_payroll_result_batch
+    name: 发布
+    type: state_transition
+    state_field: status
+    from_states: [RECONCILED]
+    to_state: PUBLISHED
+    triggers: [before_update]
+    action_ref: "payroll_result_batch:publish"
+  - id: revoke_payroll_result_batch
+    name: 撤销
+    type: state_transition
+    state_field: status
+    from_states: [PUBLISHED]
+    to_state: REVOKED
+    triggers: [before_update]
+    action_ref: "payroll_result_batch:revoke"

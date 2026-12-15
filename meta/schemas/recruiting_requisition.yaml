@@ -753,3 +753,61 @@ ui_view_config:
         action: recruiting_requisition.cancel
         visible_when: "status in ['DRAFT', 'PENDING_APPROVAL']"
         confirm_message: "取消后需求不可恢复，确定取消吗？"
+
+rules:
+  - id: submit_recruiting_requisition
+    name: 提交
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: PENDING_APPROVAL
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:submit"
+  - id: approve_recruiting_requisition
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_APPROVAL]
+    to_state: OPEN
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:approve"
+  - id: reject_recruiting_requisition
+    name: 驳回
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_APPROVAL]
+    to_state: DRAFT
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:reject"
+  - id: hold_recruiting_requisition
+    name: 暂停
+    type: state_transition
+    state_field: status
+    from_states: [OPEN]
+    to_state: ON_HOLD
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:hold"
+  - id: resume_recruiting_requisition
+    name: 恢复
+    type: state_transition
+    state_field: status
+    from_states: [ON_HOLD]
+    to_state: OPEN
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:resume"
+  - id: close_recruiting_requisition
+    name: 关闭
+    type: state_transition
+    state_field: status
+    from_states: [OPEN, ON_HOLD]
+    to_state: CLOSED
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:close"
+  - id: cancel_recruiting_requisition
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, PENDING_APPROVAL]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "recruiting_requisition:cancel"

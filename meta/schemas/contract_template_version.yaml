@@ -6,6 +6,8 @@
 
 id: contract_template_version
 name: 合同模板版本
+document:
+  state_field: status
 table_name: contract_template_versions
 display_name_field: version_no
 object_type: entity
@@ -56,6 +58,22 @@ rules:
     trigger: [before_save]
     condition: "status == 'published' and attachment_id is null"
     message: 发布模板版本必须提供正文附件
+  - id: publish_contract_template_version
+    name: 发布
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: published
+    triggers: [before_update]
+    action_ref: "contract_template_version:publish"
+  - id: retire_contract_template_version
+    name: 停用
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: retired
+    triggers: [before_update]
+    action_ref: "contract_template_version:retire"
 
 indexes:
   - name: uq_contract_template_version

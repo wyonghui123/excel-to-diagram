@@ -560,3 +560,29 @@ action_runtime:
           type: object
         message:
           type: string
+
+rules:
+  - id: build_attendance_payroll_input
+    name: 生成
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: READY
+    triggers: [before_update]
+    action_ref: "attendance_payroll_input:build"
+  - id: rebuild_attendance_payroll_input
+    name: 重建
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, READY]
+    to_state: DRAFT
+    triggers: [before_update]
+    action_ref: "attendance_payroll_input:rebuild"
+  - id: export_attendance_payroll_input
+    name: 导出
+    type: state_transition
+    state_field: status
+    from_states: [READY]
+    to_state: EXPORTED
+    triggers: [before_update]
+    action_ref: "attendance_payroll_input:export"

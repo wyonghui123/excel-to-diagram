@@ -11,6 +11,8 @@
 
 id: task_group
 name: 派工包
+document:
+  state_field: status
 table_name: task_groups
 description: 任务分组与派工单元（不产账、不存进度）
 display_name_field: group_no
@@ -586,3 +588,45 @@ ui_view_config:
         fields: [group_no, group_type, status, title, priority, work_area_id,
                  executor_type, executor_assignee, planned_start_at,
                  released_at, closed_at, org_id, remark]
+
+rules:
+  - id: task_group_release_task_group
+    name: task_group_release
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: released
+    triggers: [before_update]
+    action_ref: "task_group:task_group_release"
+  - id: task_group_assign_task_group
+    name: task_group_assign
+    type: state_transition
+    state_field: status
+    from_states: [released, assigned]
+    to_state: assigned
+    triggers: [before_update]
+    action_ref: "task_group:task_group_assign"
+  - id: task_group_start_task_group
+    name: task_group_start
+    type: state_transition
+    state_field: status
+    from_states: [assigned]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "task_group:task_group_start"
+  - id: task_group_close_task_group
+    name: task_group_close
+    type: state_transition
+    state_field: status
+    from_states: [released, assigned, in_progress]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "task_group:task_group_close"
+  - id: task_group_cancel_task_group
+    name: task_group_cancel
+    type: state_transition
+    state_field: status
+    from_states: [draft, released, assigned, in_progress]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "task_group:task_group_cancel"

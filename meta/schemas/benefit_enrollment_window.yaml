@@ -377,3 +377,21 @@ ui_view_config:
 category_config:
   category: master_data
   auto_menu: false
+
+rules:
+  - id: open_benefit_enrollment_window
+    name: 开放
+    type: state_transition
+    state_field: status
+    from_states: [PLANNED]
+    to_state: OPEN
+    triggers: [before_update]
+    action_ref: "benefit_enrollment_window:open"
+  - id: close_benefit_enrollment_window
+    name: 关闭
+    type: state_transition
+    state_field: status
+    from_states: [OPEN]
+    to_state: CLOSED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment_window:close"

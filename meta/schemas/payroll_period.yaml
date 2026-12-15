@@ -447,3 +447,29 @@ category_config:
   update_permission: payroll_period:update
   delete_permission: payroll_period:delete
   owner_auto_permission: false
+
+rules:
+  - id: lock_payroll_period
+    name: 锁定
+    type: state_transition
+    state_field: status
+    from_states: [OPEN]
+    to_state: LOCKED
+    triggers: [before_update]
+    action_ref: "payroll_period:lock"
+  - id: export_payroll_period
+    name: 导出
+    type: state_transition
+    state_field: status
+    from_states: [LOCKED]
+    to_state: EXPORTED
+    triggers: [before_update]
+    action_ref: "payroll_period:export"
+  - id: close_payroll_period
+    name: 关闭
+    type: state_transition
+    state_field: status
+    from_states: [EXPORTED]
+    to_state: CLOSED
+    triggers: [before_update]
+    action_ref: "payroll_period:close"

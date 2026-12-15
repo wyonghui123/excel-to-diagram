@@ -1154,3 +1154,61 @@ action_runtime:
           type: integer
         benefit_enrollment_id:
           type: integer
+
+rules:
+  - id: submit_benefit_enrollment
+    name: 提交
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: SUBMITTED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:submit"
+  - id: approve_benefit_enrollment
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: APPROVED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:approve"
+  - id: reject_benefit_enrollment
+    name: 驳回
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: REJECTED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:reject"
+  - id: activate_benefit_enrollment
+    name: 启用
+    type: state_transition
+    state_field: status
+    from_states: [APPROVED]
+    to_state: ACTIVE
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:activate"
+  - id: terminate_benefit_enrollment
+    name: 终止
+    type: state_transition
+    state_field: status
+    from_states: [ACTIVE]
+    to_state: ENDED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:terminate"
+  - id: cancel_benefit_enrollment
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, SUBMITTED]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:cancel"
+  - id: waive_benefit_enrollment
+    name: 豁免
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, SUBMITTED]
+    to_state: WAIVED
+    triggers: [before_update]
+    action_ref: "benefit_enrollment:waive"

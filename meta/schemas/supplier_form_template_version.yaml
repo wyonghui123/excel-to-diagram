@@ -8,6 +8,8 @@
 
 id: supplier_form_template_version
 name: 供应商表单模板版本
+document:
+  state_field: status
 table_name: supplier_form_template_version
 description: 供应商表单模板版本（题目 / 评分规则）
 display_name_field: version_no
@@ -241,3 +243,21 @@ ui_view_config:
         type: fields
         order: 10
         fields: [template_id, version_no, scoring_mode, status, published_at, published_by, schema_json]
+
+rules:
+  - id: publish_version_supplier_form_template_version
+    name: 发布版本
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: published
+    triggers: [before_update]
+    action_ref: "supplier_form_template_version:publish_version"
+  - id: retire_version_supplier_form_template_version
+    name: 停用版本
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: retired
+    triggers: [before_update]
+    action_ref: "supplier_form_template_version:retire_version"

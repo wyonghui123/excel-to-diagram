@@ -10,6 +10,8 @@
 
 id: supplier_response
 name: 供应商报价
+document:
+  state_field: status
 table_name: supplier_responses
 description: 供应商报价（按轮次修订；授标真源在报价行）
 display_name_field: response_no
@@ -376,3 +378,13 @@ ui_view_config:
         type: association
         order: 20
         association: supplier_response_line
+
+rules:
+  - id: withdraw_supplier_response
+    name: 撤回
+    type: state_transition
+    state_field: status
+    from_states: [submitted, shortlisted]
+    to_state: withdrawn
+    triggers: [before_update]
+    action_ref: "supplier_response:withdraw"

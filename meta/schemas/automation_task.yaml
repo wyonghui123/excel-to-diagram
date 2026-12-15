@@ -10,6 +10,8 @@
 
 id: automation_task
 name: 自动化任务
+document:
+  state_field: status
 table_name: automation_tasks
 description: 设备可执行指令（7 态，task_no 为对外幂等键）
 display_name_field: task_no
@@ -17,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 自动化任务
-  category: transactional
+  category: business_object
   business_key: [task_no]
   display_name_field: task_no
   aliases:
@@ -688,3 +690,26 @@ rules:
     action_ref: "automation_task:retry"
     ui_hints:
       label: 重试
+
+transitions:
+  - action: dispatch
+    from: [created]
+    to: dispatched
+  - action: accept
+    from: [dispatched]
+    to: accepted
+  - action: start
+    from: [accepted]
+    to: in_progress
+  - action: complete
+    from: [in_progress]
+    to: completed
+  - action: fail
+    from: [dispatched, accepted, in_progress]
+    to: failed
+  - action: cancel
+    from: [created, dispatched, accepted, in_progress]
+    to: cancelled
+  - action: retry
+    from: [failed]
+    to: dispatched

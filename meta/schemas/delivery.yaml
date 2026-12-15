@@ -14,6 +14,8 @@
 
 id: delivery
 name: 交付单
+document:
+  state_field: status
 table_name: deliveries
 # [S2 2026-11-21] 跨实例可交换：收货单（receipt 视图）与写锚共享本表，
 # 对外身份统一由 delivery 承载
@@ -799,3 +801,61 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+rules:
+  - id: release_delivery
+    name: 释放
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: released
+    triggers: [before_update]
+    action_ref: "delivery:release"
+  - id: cancel_delivery
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [draft, released]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "delivery:cancel"
+  - id: confirm_dispatched_delivery
+    name: 确认发运
+    type: state_transition
+    state_field: status
+    from_states: [released]
+    to_state: shipped
+    triggers: [before_update]
+    action_ref: "delivery:confirm_dispatched"
+  - id: confirm_received_delivery
+    name: 确认签收
+    type: state_transition
+    state_field: status
+    from_states: [released, shipped, arrived]
+    to_state: arrived
+    triggers: [before_update]
+    action_ref: "delivery:confirm_received"
+  - id: confirm_posted_delivery
+    name: 确认过账
+    type: state_transition
+    state_field: status
+    from_states: [shipped, arrived]
+    to_state: posted
+    triggers: [before_update]
+    action_ref: "delivery:confirm_posted"
+  - id: close_delivery
+    name: 关闭
+    type: state_transition
+    state_field: status
+    from_states: [arrived, posted]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "delivery:close"
+  - id: reverse_delivery
+    name: 反冲
+    type: state_transition
+    state_field: status
+    from_states: [shipped, posted]
+    to_state: reversed
+    triggers: [before_update]
+    action_ref: "delivery:reverse"

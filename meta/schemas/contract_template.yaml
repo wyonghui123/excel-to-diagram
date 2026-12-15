@@ -7,6 +7,8 @@
 
 id: contract_template
 name: 合同模板
+document:
+  state_field: status
 table_name: contract_templates
 display_name_field: name
 object_type: entity
@@ -237,3 +239,21 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+
+rules:
+  - id: activate_contract_template
+    name: 启用
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "contract_template:activate"
+  - id: retire_contract_template
+    name: 停用
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: retired
+    triggers: [before_update]
+    action_ref: "contract_template:retire"

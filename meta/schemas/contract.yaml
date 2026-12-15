@@ -165,6 +165,102 @@ rules:
     trigger: [before_save]
     condition: "amount is not null and amount < 0"
     message: 合同金额不得为负
+  - id: submit_contract
+    name: 提交
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: pending
+    triggers: [before_update]
+    action_ref: "contract:submit"
+  - id: publish_contract
+    name: 发布
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: published
+    triggers: [before_update]
+    action_ref: "contract:publish"
+  - id: reject_contract
+    name: 驳回
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: draft
+    triggers: [before_update]
+    action_ref: "contract:reject"
+  - id: cancel_contract
+    name: 取消
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "contract:cancel"
+  - id: hold_contract
+    name: 暂停
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: on_hold
+    triggers: [before_update]
+    action_ref: "contract:hold"
+  - id: resume_contract
+    name: 恢复
+    type: state_transition
+    state_field: status
+    from_states: [on_hold]
+    to_state: published
+    triggers: [before_update]
+    action_ref: "contract:resume"
+  - id: start_amendment_contract
+    name: 发起修订
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: draft_amendment
+    triggers: [before_update]
+    action_ref: "contract:start_amendment"
+  - id: submit_amendment_contract
+    name: 提交修订
+    type: state_transition
+    state_field: status
+    from_states: [draft_amendment]
+    to_state: pending
+    triggers: [before_update]
+    action_ref: "contract:submit_amendment"
+  - id: terminate_contract
+    name: 终止
+    type: state_transition
+    state_field: status
+    from_states: [published]
+    to_state: terminated
+    triggers: [before_update]
+    action_ref: "contract:terminate"
+  - id: close_contract
+    name: 关闭
+    type: state_transition
+    state_field: status
+    from_states: [expired]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "contract:close"
+  - id: expire_contract
+    name: 过期
+    type: state_transition
+    state_field: status
+    from_states: [published, on_hold]
+    to_state: expired
+    triggers: [before_update]
+    action_ref: "contract:expire"
+  - id: renew_contract
+    name: 续签
+    type: state_transition
+    state_field: status
+    from_states: [published, expired]
+    to_state: renewed
+    triggers: [before_update]
+    action_ref: "contract:renew"
 
 indexes:
   - name: uq_contract_no

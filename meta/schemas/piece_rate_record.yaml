@@ -983,3 +983,21 @@ action_runtime:
             new_status: {type: string}
             already_applied: {type: boolean}
         message: {type: string}
+
+rules:
+  - id: confirm_piece_rate_record
+    name: 确认
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: CONFIRMED
+    triggers: [before_update]
+    action_ref: "piece_rate_record:confirm"
+  - id: reverse_piece_rate_record
+    name: 反冲
+    type: state_transition
+    state_field: status
+    from_states: [CONFIRMED]
+    to_state: REVERSED
+    triggers: [before_update]
+    action_ref: "piece_rate_record:reverse"

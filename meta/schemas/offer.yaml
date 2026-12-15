@@ -999,3 +999,69 @@ ui_view_config:
         enableDetail: true
         enableAutoCrud: false
         rowMutability: readonly
+
+rules:
+  - id: submit_offer
+    name: 提交
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: PENDING_APPROVAL
+    triggers: [before_update]
+    action_ref: "offer:submit"
+  - id: approve_offer
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_APPROVAL]
+    to_state: ISSUED
+    triggers: [before_update]
+    action_ref: "offer:approve"
+  - id: reject_offer
+    name: 驳回
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_APPROVAL]
+    to_state: DRAFT
+    triggers: [before_update]
+    action_ref: "offer:reject"
+  - id: revise_offer
+    name: 修订
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, ISSUED, ACCEPTED]
+    to_state: PENDING_APPROVAL
+    triggers: [before_update]
+    action_ref: "offer:revise"
+  - id: accept_offer
+    name: 受理
+    type: state_transition
+    state_field: status
+    from_states: [ISSUED]
+    to_state: ACCEPTED
+    triggers: [before_update]
+    action_ref: "offer:accept"
+  - id: decline_offer
+    name: 拒绝
+    type: state_transition
+    state_field: status
+    from_states: [ISSUED]
+    to_state: DECLINED
+    triggers: [before_update]
+    action_ref: "offer:decline"
+  - id: withdraw_offer
+    name: 撤回
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, ISSUED, ACCEPTED]
+    to_state: WITHDRAWN
+    triggers: [before_update]
+    action_ref: "offer:withdraw"
+  - id: expire_offer
+    name: 过期
+    type: state_transition
+    state_field: status
+    from_states: [ISSUED]
+    to_state: EXPIRED
+    triggers: [before_update]
+    action_ref: "offer:expire"

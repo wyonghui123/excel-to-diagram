@@ -7,6 +7,8 @@
 
 id: wave
 name: 波次
+document:
+  state_field: status
 table_name: waves
 description: 需求分批与分配入口（不产账）
 display_name_field: wave_no
@@ -414,3 +416,37 @@ ui_view_config:
       - title: 概览
         fields: [wave_no, status, org_id, strategy_sequence_id, planned_start_at,
                  released_at, closed_at, remark]
+
+rules:
+  - id: wave_release_wave
+    name: wave_release
+    type: state_transition
+    state_field: status
+    from_states: [draft]
+    to_state: released
+    triggers: [before_update]
+    action_ref: "wave:wave_release"
+  - id: wave_start_wave
+    name: wave_start
+    type: state_transition
+    state_field: status
+    from_states: [released]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "wave:wave_start"
+  - id: wave_close_wave
+    name: wave_close
+    type: state_transition
+    state_field: status
+    from_states: [released, in_progress]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "wave:wave_close"
+  - id: wave_cancel_wave
+    name: wave_cancel
+    type: state_transition
+    state_field: status
+    from_states: [draft, released, in_progress]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "wave:wave_cancel"
