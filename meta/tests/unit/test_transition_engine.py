@@ -128,6 +128,63 @@ def test_real_schema_delivery_edges_load():
     assert edge is not None and edge.to_state == 'released'
 
 
+# ── [D14-08 2026-12-15] registry.reload 必须使 transition 签名/解析缓存失效 ──
+
+_DEMO_SCHEMA_TMPL = """
+id: demo
+name: 演示对象
+fields:
+  - id: id
+    type: integer
+    primary_key: true
+  - id: status
+    type: string
+transitions:
+  - action: {action}
+    from: [draft]
+    to: {to_state}
+"""
+
+
+def _fresh_registry():
+    """绕过单例构造一个独立 MetaRegistry，避免污染全局 registry 状态。"""
+    import threading
+
+    from meta.core.models import MetaRegistry
+
+    instance = object.__new__(MetaRegistry)
+    instance._schema_dir = ''
+    instance._instance_lock = threading.Lock()
+    instance._objects = {}
+    instance._initialized = False
+    instance._version = ''
+    instance._rule_chain_cache = {}
+    instance._ui_config_cache = {}
+    return instance
+
+
+def test_registry_reload_clears_transition_cache(tmp_path, monkeypatch):
+    """同进程改 schema YAML → registry.reload → load_transitions 立即反映变化。"""
+    from meta.core import app_registry
+
+    monkeypatch.setattr(app_registry, 'reapply_app_schemas', lambda: None)
+    engine.clear_transition_cache()
+    monkeypatch.setattr(engine, 'SCHEMA_DIR', tmp_path)
+
+    schema = tmp_path / 'demo.yaml'
+    _write(schema, _DEMO_SCHEMA_TMPL.format(action='submit', to_state='submitted'))
+    first = engine.load_transitions()
+    assert [t.action for t in first['demo']] == ['submit']
+    # 预热仓库固定目录签名缓存（首次 load_transitions() 已缓存）
+
+    _write(schema, _DEMO_SCHEMA_TMPL.format(action='approve', to_state='approved'))
+    _fresh_registry().reload(str(tmp_path))
+
+    second = engine.load_transitions()
+    assert [t.action for t in second['demo']] == ['approve']
+    assert [t.to_state for t in second['demo']] == ['approved']
+
+
 # ── [P2 2026-12-10] applies_to：通道/来源过滤 ──
 
 

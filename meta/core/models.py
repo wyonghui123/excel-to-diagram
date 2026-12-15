@@ -2001,6 +2001,11 @@ class MetaRegistry:
             self._rule_chain_cache = {}
             self._ui_config_cache = {}
 
+        # [D14-08] transition 引擎对仓库 SCHEMA_DIR 的目录签名/解析结果做了缓存，
+        # reload 后必须清空，否则同进程修改 YAML 仍返回旧声明。
+        from meta.core.transition_engine import clear_transition_cache
+        clear_transition_cache()
+
         # 热重载只用单个目录重建 _objects，apps/<app>/schemas 的 BO 会被丢弃；
         # 重放已加载应用的 schema，避免 /api/v2/bo/<app_bo> 报 Unknown object type。
         # legacy 模式（未加载任何应用）为空操作，零行为变化。
