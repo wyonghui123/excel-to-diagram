@@ -19,6 +19,7 @@
 #   R-TE-5 minutes 1–1440 整数；work_date 不得晚于今天
 #   R-TE-6 资源必须 is_active=1
 
+# 审批/取号豁免（B5）：工时记录为服务层自定义守卫（R-TE-1..6），不声明编号与审批策略。
 id: time_entry
 name: 工时记录
 table_name: time_entries

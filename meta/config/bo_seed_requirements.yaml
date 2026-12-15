@@ -243,6 +243,97 @@ requirements:
       - wo_completion_short_tolerance_percent
       - wo_completion_short_tolerance_qty
 
+  # [B5 2026-12-15] 5 个存量对象补登记（类型/编号序列/权限均与库现状对齐）
+  consignment_settlement:
+    types:
+      - [header, CSL_STD]
+    numbering: CSL
+    permissions:
+      - consignment_settlement:close
+      - consignment_settlement:confirm_supplier
+      - consignment_settlement:create
+      - consignment_settlement:delete
+      - consignment_settlement:generate
+      - consignment_settlement:issue
+      - consignment_settlement:read
+      - consignment_settlement:reverse
+      - consignment_settlement:update
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  delivery:
+    types:
+      - [header, internal_transfer]
+      - [header, purchase_delivery]
+      - [header, purchase_return]
+      - [header, sales_delivery]
+      - [header, sales_return]
+    numbering: DLV
+    permissions:
+      - delivery:create
+      - delivery:read
+      - delivery:update
+      - delivery:delete
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  quality_inspection:
+    types:
+      - [header, QIN_STD]
+      - [header, QPL_STD]
+    numbering: QIN
+    permissions:
+      - quality_inspection:cancel
+      - quality_inspection:complete
+      - quality_inspection:create
+      - quality_inspection:override_release
+      - quality_inspection:read
+      - quality_inspection:record
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  return_shipment:
+    types:
+      - [header, RS_CONSIGN]
+    numbering: null
+    permissions: []
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
+  vendor_invoice:
+    types:
+      - [header, VENDOR_INVOICE]
+      - [header, VENDOR_CREDIT_MEMO]
+      - [header, VENDOR_DEBIT_MEMO]
+      - [header, VENDOR_INVOICE_CANCEL]
+      - [header, VENDOR_PREPAYMENT]
+      - [line, VI_LINE_GOODS]
+      - [line, VI_LINE_SERVICE]
+      - [line, VI_LINE_FREIGHT]
+      - [line, VI_LINE_DISCOUNT]
+      - [line, VI_LINE_SURCHARGE]
+    numbering: VI
+    permissions:
+      - vendor_invoice:cancel
+      - vendor_invoice:create
+      - vendor_invoice:delete
+      - vendor_invoice:list
+      - vendor_invoice:match
+      - vendor_invoice:override_duplicate
+      - vendor_invoice:override_match
+      - vendor_invoice:post
+      - vendor_invoice:read
+      - vendor_invoice:reverse
+      - vendor_invoice:submit
+      - vendor_invoice:update
+    doc_flow_rules: []
+    doc_flow_source_bo: []
+    control_parameters: []
+
 exemptions:
   # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，
   # 暂不按完整种子登记；需求落地后删除豁免并登记。

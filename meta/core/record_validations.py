@@ -113,4 +113,55 @@ def validate_record(meta_obj: Any, record: Mapping[str, Any],
             accepted = item.get('values') or []
             if value not in accepted:
                 errors.append(_message(item, field))
+    errors.extend(_validate_declaration_rules(meta_obj, record))
+    return errors
+
+
+def _validate_declaration_rules(meta_obj: Any,
+                                record: Mapping[str, Any]) -> List[str]:
+    """执行对象 `rules[type=validation]`（trigger=before_save）声明。
+
+    [B5] 通用 CRUD / 动作 / 批量 / 深插入都汇聚到 validate_record，这里是
+    `rules[type=validation]` 的唯一执行入口；manual 触发的规则由既有守卫拦截器执行。
+    无声明或规则对象不可求值时零影响。
+    """
+    rules = getattr(meta_obj, 'rules', None) or ()
+    from meta.core.models import RuleTrigger, RuleType
+    if not any(getattr(rule, 'rule_type', None) == RuleType.VALIDATION
+               for rule in rules):
+        return []
+    try:
+        from meta.core.rule_executor import ExpressionEvaluator, RuleContext
+    except Exception as error:  # noqa: BLE001 - 规则执行异常不打断既有字段校验
+        logger.warning('[validations] 规则执行器不可用: %s', error)
+        return []
+    # 记录缺省字段补 None；同时提供 YAML 表达式里的 null 别名
+    data = dict(record)
+    for field in getattr(meta_obj, 'fields', None) or ():
+        field_id = getattr(field, 'id', None)
+        if field_id and field_id not in data:
+            data[field_id] = None
+    data.setdefault('null', None)
+    context = RuleContext(meta_obj, data)
+    errors: List[str] = []
+    for rule in rules:
+        if getattr(rule, 'rule_type', None) != RuleType.VALIDATION:
+            continue
+        triggers = getattr(rule, 'triggers', None) or ()
+        if triggers and RuleTrigger.BEFORE_SAVE not in triggers:
+            continue
+        condition = getattr(rule, 'condition', None) or ''
+        action = getattr(rule, 'action', None) or ''
+        try:
+            if condition and not ExpressionEvaluator.evaluate(condition, context):
+                continue
+            if condition and not action:
+                # 旧口径：仅声明 violation condition，命中即失败
+                errors.append(getattr(rule, 'message', '') or 'Validation failed')
+                continue
+            if action and not ExpressionEvaluator.evaluate(action, context):
+                errors.append(getattr(rule, 'message', '') or 'Validation failed')
+        except Exception as error:  # noqa: BLE001 - 单条规则求值失败不影响其余规则
+            logger.warning('[validations] 规则 %s 求值失败: %s',
+                           getattr(rule, 'id', ''), error)
     return errors
