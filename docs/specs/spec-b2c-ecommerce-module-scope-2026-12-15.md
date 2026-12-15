@@ -1,9 +1,10 @@
 # Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）
 
-> 状态：**评审稿 v0.1（2026-12-15，待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.2（2026-12-15：与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
 > 上游：`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 为准；v0.1 通用自营 B2C 仅作对照与未来自营立项参考）、`spec-omnichannel-module-scope-2026-12-15.md`（v0.1：全渠道策略层；**`order_processing_rule`/`rule_hit_log`/`inventory_policy` 归其所有，本 spec 复用不重建**）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10、T23–T30、单一事实）、`spec-integration-module-2026-11-15.md`、`spec-pii-permission-adaptation-2026-12-15.md`。
 > 范围口径：**全部交易发生在第三方电商平台**（淘宝天猫/京东/抖音/拼多多/微信小店/小红书/快手/得物等），不做自营商城前端/购物车/结算/支付网关/平台会员/平台券（D-E15）。本模块 ≈「多平台订单中台 / 电商 ERP 接入层」。
 > 迁移号占位：P0=`v584`、P1=`v585`、P2=`v586`（**开发前按当时最新迁移号重排；全渠道 spec 占位 O1=`v580`/O2=`v581`/O4=`v583`**）。
+> 跨 spec 依赖（与全渠道 spec §1.5 对齐）：`channel_shop` 由本 spec P0 建表，**全渠道 O4（平台会员绑定）必须晚于本 spec P0**；本 spec P1 依赖全渠道 O1/O2（策略/ATP/规则引擎），P2 依赖全渠道 O3/O5（售后策略/财务对账）；规则白名单单一登记处在全渠道 spec，ATP 公式由全渠道 `omni_atp_service` 单点计算（本 spec 只传 listing 覆盖参数）。
 
 ---
 
@@ -62,12 +63,14 @@
 
 | 能力 | 归属 | 本模块用法 |
 |---|---|---|
-| `order_processing_rule` / `rule_hit_log` | 全渠道 spec §2.4/§4.6 | **复用**；本 spec §2.7 声明平台模式扩展的 `rule_type` 映射、条件字段白名单与动作参数（实现前需同步更新全渠道 spec 白名单并补契约测试） |
-| `inventory_policy` / `omni_atp_service` | 全渠道 spec §2.3/§4.1 | **复用**；平台库存上报取 `atp_report_channel`，再叠加 `channel_listing` 级缓冲/阈值；不建第二本库存 |
+| `order_processing_rule` / `rule_hit_log` | 全渠道 spec §2.4/§4.6（**唯一登记处**） | **复用**；本 spec §2.11 为平台模式字段/动作明细，已并入全渠道 spec §2.4.3/§4.3/§4.5/§4.6 白名单；新增动作先改全渠道 spec + 契约测试，本模块不另建规则表 |
+| `inventory_policy` / `omni_atp_service` | 全渠道 spec §2.3/§4.1（**ATP 公式唯一实现**） | **复用**；查询时透传 `listing_override`（`channel_listing.safety_stock_buffer`/`off_shelf_threshold`/`fixed_virtual`+审批）由 ATP 服务一次算出 `platform_report_qty` 与下架阈值；本模块不重写扣减公式、不建第二本库存 |
 | `location_fulfillment_profile` | 全渠道 spec §2.2 | **复用**；多仓/门店发货/自提通过 `channel_shop.default_location_id`、`channel_listing` 与履约路由选择，不在本模块建门店档案 |
-| 售后策略 / `cases` / BORIS | 全渠道 spec §3.4/§4.5 | **复用**；`channel_after_sale` 作为平台售后镜像来源，策略与执行统一走全渠道 |
-| 会员子域 `member_*` | 全渠道 spec §2.5 | **本模式不启用**（D-E15；平台拥有买家与平台营销；私域会员另立 CRM 项目） |
-| `channel_shop` | **本 spec 所有** | 全渠道 spec 已预留 `channel_shop.id` 引用（如 `order_processing_rule.shop_id`、`channel_after_sale`、会员平台绑定），以本 spec 字段为准 |
+| 售后策略 / `cases` / BORIS | 全渠道 spec §3.4/§4.5 | **复用**；`channel_after_sale` 作为平台售后镜像来源，经契约触发全渠道售后入口/策略/执行（§3.5）；本模块不建第二套退货执行 |
+| 会员子域 `member_*` | 全渠道 spec §2.5 | **本模式不启用**（D-E15；平台拥有买家与平台营销；私域会员另立 CRM 项目）；仅 O4 立项时可用 `channel_order_ext.buyer_id` 做官方绑定来源，O4 晚于本 spec P0 |
+| `channel_shop` / `channel_code` 枚举 | **本 spec 所有** | 全渠道 spec 只引用 `channel_shop.id` 与同一 `channel_code` 枚举（`order_processing_rule.shop_id`、会员身份/能力矩阵），以本 spec 字段为准 |
+| `channel_settlement_bill(_line)` | **本 spec 所有**（§2.9） | 财务域/全渠道只读消费做对账/利润输入；本模块不建凭证/总账分录 |
+| `delivery_restriction` | **本 spec 所有**（§2.7） | 全渠道门店发货/快递优选可复用同一停发/承运商不可用配置（若启用），不重复定义 |
 
 ### 1.3 复用/不建红线
 
@@ -258,6 +261,7 @@
 | `price_ratio` | number(9,4) | 否 | — | >0–10；`price_sync_mode='ratio'` 时必填 | 渠道价系数（仅同步用，非定价真源） |
 | `stock_sync_mode` | string(20) | 是 | `shared_atp` | `shared_atp` / `manual` / `fixed_virtual` | 库存同步方式；`fixed_virtual` 仅预售类目+审批可用（§4.3） |
 | `virtual_stock_qty` | number(18,4) | 是 | `0` | ≥0；仅 `fixed_virtual` 生效 | 虚拟库存固定上限（默认 0=关闭） |
+| `fixed_virtual_approval_id` | integer | 否 | — | FK `approval.id`；`stock_sync_mode='fixed_virtual'` 时必填且须为已批准 | 虚拟库存启用审批引用（防绕过） |
 | `stock_sync_enabled` | boolean | 是 | `true` | — | 是否推送库存 |
 | `safety_stock_buffer` | number(18,4) | 是 | `0` | ≥0 | 本 SKU 渠道级额外缓冲（叠加在全渠道 `inventory_policy` 之后） |
 | `off_shelf_threshold` | number(18,4) | 否 | 空=不触发 | ≥0 | 可售跌破该值触发平台下架/停售任务 |
@@ -271,7 +275,7 @@
 
 **守卫/索引**：
 - `G-CL-1` `mapping_status='disabled'` 或 `publish_status in (delisted, blocked)` 时不参与订单映射自动通过（`ITEM_MAPPING_MISSING`/`LISTING_NOT_ACTIVE` 进 task）。
-- `G-CL-2` `stock_sync_mode='fixed_virtual'` 需 `items` 标记为预售/虚拟类目（或 `channel_listing.fixed_virtual_approval_id` 审批引用，字段可复用 `approval` 并在服务校验）+ 审计；否则拒绝 `VIRTUAL_STOCK_NOT_ALLOWED`。
+- `G-CL-2` `stock_sync_mode='fixed_virtual'` 需 `items` 标记为预售/虚拟类目且 `fixed_virtual_approval_id` 指向已批准 `approval` + 审计；否则拒绝 `VIRTUAL_STOCK_NOT_ALLOWED`。
 - 索引：`uidx_cl_item (tenant_id, shop_id, item_id)`；`uidx_cl_sku (tenant_id, shop_id, external_sku_id)`；`idx_cl_sync (tenant_id, sync_status, last_sync_at)`；`idx_cl_mapping (tenant_id, shop_id, mapping_status)`。
 
 ### 2.7 `delivery_restriction`（停发区域/承运商不可用配置，P1）
@@ -342,7 +346,7 @@
 
 ### 2.9 `channel_settlement_bill` / `channel_settlement_line`（平台账单/结算单，P2，财务联合）
 
-定位：平台账单批次与明细导入、匹配与差异任务；**不生成凭证/总账/资金流水**（财务域负责）；利润口径（成本/佣金/推广/退款摊销）由财务域基于本表与成本数据计算。
+定位：平台账单批次与明细导入、匹配与差异任务；**表归属电商域（本 spec，唯一所有者）；财务域/全渠道只读消费**，不重复建表；**不生成凭证/总账/资金流水**（财务域负责）；利润口径（成本/佣金/推广/退款摊销）由财务域基于本表与成本数据计算。
 
 #### 2.9.1 `channel_settlement_bill`（账单批次）
 
@@ -429,7 +433,7 @@
 
 ### 2.11 规则引擎扩展契约（复用全渠道 `order_processing_rule` / `rule_hit_log`）
 
-对象/字段/DSL/幂等日志以全渠道 spec §2.4/§4.6 为唯一契约；本 spec 声明平台售卖模式下的 **`rule_type` 映射** 与 **B2C 专用条件字段/动作参数白名单**（实现落地时把本表白名单合并进全渠道 spec §4.3/§4.5/§4.6 的字段白名单并同步契约测试，禁止只改代码）。
+对象/字段/DSL/幂等日志以全渠道 spec §2.4/§4.6 为唯一契约；本 spec 记录平台售卖模式下的 **`rule_type` 映射** 与 **B2C 专用条件字段/动作参数明细**。**2026-12-15 对齐后：权威白名单已合并登记到全渠道 spec §2.4.3/§4.3/§4.5/§4.6（含 `route.select_carrier` 等动作），本表仅作平台侧说明，不构成第二登记处**；后续新增字段/动作必须改全渠道 spec 白名单并补 `rule_type × action` 契约测试，禁止只改代码。
 
 | B2C 规则诉求 | 复用的 `rule_type` | B2C 条件字段（追加白名单） | 动作 `action.type` / 参数 | 结果落点 |
 |---|---|---|---|---|
@@ -496,15 +500,22 @@
 **可售上报公式（唯一口径，复用全渠道 ATP 服务）**：
 
 ```
-atp_report_channel = omni_atp_service.query(channel='ecommerce', location, item).atp_report_channel
-                     # 已含：on_hand − 预占 − 锁 − 展示锁/缓冲 − 配额约束 − inventory_policy.sync_buffer_qty
-platform_report_qty = max(0, atp_report_channel − channel_listing.safety_stock_buffer)
-若 channel_listing.stock_sync_mode='fixed_virtual' 且审批通过:
-  platform_report_qty = min(platform_report_qty, virtual_stock_qty)   # 仍需先满足物理可售下限
-否则（manual）不自动推送，仅人工触发
+# 唯一计算在 omni_atp_service（全渠道 spec §4.1），本模块只传 listing_override：
+res = omni_atp_service.query(
+    channel='ecommerce', location, item,
+    listing_override={
+        'safety_stock_buffer': channel_listing.safety_stock_buffer,
+        'off_shelf_threshold': channel_listing.off_shelf_threshold,
+        'stock_sync_mode': channel_listing.stock_sync_mode,
+        'virtual_stock_qty': channel_listing.virtual_stock_qty,
+        'fixed_virtual_approval_ref': channel_listing.fixed_virtual_approval_ref
+    })
+platform_report_qty = res.platform_report_qty   # = max(0, atp_report_channel − safety_stock_buffer)，再按审批 virtual 上限封顶
+off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否则 inventory_policy.off_shelf_threshold_qty
+否则（stock_sync_mode='manual'）不自动推送，仅人工触发
 ```
 
-- **阈值下架**：`platform_report_qty < off_shelf_threshold`（listing 级优先，空则取 `inventory_policy.off_shelf_threshold_qty`）→ 生成 `task(channel_off_shelf)`，适配器执行平台下架/停售；回补后可按阈值自动恢复上架（由任务/适配器能力决定，不静默）。
+- **阈值下架**：`platform_report_qty < off_shelf_threshold`（由 ATP 服务返回的有效阈值）→ 生成 `task(channel_off_shelf)`，适配器执行平台下架/停售；回补后可按阈值自动恢复上架（由任务/适配器能力决定，不静默）。
 - **推送时机**：库存变动事件（订单预占/扣减/取消/退货回补/盘点调整/调拨）+ 定时对账（默认 5–10 分钟增量，全量按日）；同一 SKU 合并防抖；批量推送（适配器批量接口/限流退避）。
 - **冲突与失败**：平台返回错误/限流 → `sync_status='failed'`、`last_error` 记录、重试（退避，最大次数进死信 task）；平台价格/库存回读不一致 → 差异 task，不自动强制覆盖（人工/审批）。
 - **超卖防线**：①账户级共享库存池（`inventory_*` 唯一）；②预留原子扣减（下单软/硬锁，TTL）；③缓冲（全局 `inventory_policy.sync_buffer_qty` + listing `safety_stock_buffer`）；④阈值下架；⑤大促渠道配额（`inventory_allocation_rules` + `inventory_quota_ledger`，P1）；⑥同步延迟监控告警（最后成功同步时间）。
@@ -527,6 +538,7 @@ platform_report_qty = max(0, atp_report_channel − channel_listing.safety_stock
 - **平台时限/仲裁**：`platform_deadline_at` 超时前提醒、超时后生成高优 `task`（`omni_arbitration`/`case_type='omni_arbitration'`）；仲裁结果写 `arbitration_status` 与审计；
 - **不变量**：`channel_after_sale` 只是镜像；金额/库存/退款/换货事实均在 `sales_orders`、`inventory_*`、财务；镜像 `completed` 必须由内部执行完成（退货单/退款请求/平台退款结果）驱动。
 - **PII**：售后原因/描述可能含客户信息，展示与导出遵循 PII 掩码；不得写日志明文。
+- **与全渠道售后入口的契约衔接**：`channel_after_sale` 为来源镜像；全渠道 `cases(case_type='omni_after_sale')` 的 `source_object_type='channel_after_sale'`、`source_object_id=channel_after_sale.id`、`external_ref=(shop_id:external_after_sale_no)`；统一幂等键 `(shop_id, external_after_sale_no)`（平台侧）与 `sales_return:{id}:refund:{seq}`（执行侧退款）；事件 `channel.after_sale.synced` 由全渠道售后服务消费并驱动策略判定（`rule_type='after_sale'`），本模块不重复实现售后策略。
 
 ### 3.6 平台账单对账与利润口径（P2，财务联合）
 
@@ -567,7 +579,7 @@ platform_report_qty = max(0, atp_report_channel − channel_listing.safety_stock
 | 步 | 动作 | 对象/服务 | 幂等/失败处理 |
 |---|---|---|---|
 | C1 | 库存变化事件/定时触发 | 订单预占/扣减/取消/退货回补/盘点调整 → 生成同步任务 | 合并防抖（同 SKU 窗口内合并）；任务 `run_key` 幂等 |
-| C2 | 计算平台可售 | `omni_atp_service.query(channel='ecommerce', ...)` → `atp_report_channel` → 扣 `safety_stock_buffer` → 应用 `fixed_virtual`（若审批）→ `platform_report_qty` | 同步只读库存事实，不建第二本库存；`sync_status` 更新 |
+| C2 | 计算平台可售 | `omni_atp_service.query(channel='ecommerce', ..., listing_override={...})` → 返回 `platform_report_qty` 与有效下架阈值（服务内一次算完，§3.3） | 同步只读库存事实，不建第二本库存、不重写公式；`sync_status` 更新 |
 | C3 | 阈值下架判断 | `platform_report_qty < off_shelf_threshold` → `task(channel_off_shelf)` → 适配器下架/停售 | 下架失败重试/告警；恢复上架不静默（走任务或明确策略） |
 | C4 | 推送库存/价格 | 适配器 `update_stock`/`update_price`（批量、限流退避、幂等键含 `shop_id+sku+version`） | 失败 `sync_status='failed'` + `last_error`，退避重试，超次数死信 task；平台回读不一致 → 差异 task |
 | C5 | 打单/取号 | 路由选定承运商后，适配器 `create_waybill`（面单账号来自 `channel_shop.waybill_account_ref`）→ 回执 `waybill_no`/`external_ref` 写 `shipments`/`deliveries`；打印次数/模板引用记备注或引用 | 取号失败重试/换承运商（若规则允许）；重复取号幂等（同 `shipment_id` 不重复生成面单） |
@@ -763,7 +775,7 @@ platform_report_qty = max(0, atp_report_channel − channel_listing.safety_stock
 
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
-| `P1-T1` 规则接入与审单/拆合 | P0-T4, 全渠道规则引擎（O2-T1） | 按 §2.11 将 B2C 白名单合并入全渠道规则 spec/求值器；种子规则（自动确认/异常挂起/默认拆仓/赠品/停发挂起）；结果落 `holds`/`fulfillment_orders/lines`/`task`；命中写 `rule_hit_log` | 自动审单率可统计；拦截/挂起/释放按规则；拆合单只改履约行/包裹并保留血缘（不改订单行、不建合并订单）；规则未命中 fail-closed 进异常；无平台分支硬编码 |
+| `P1-T1` 规则接入与审单/拆合 | P0-T4, 全渠道规则引擎（O2-T1） | 复用全渠道已登记白名单（§2.4.3/§4.3/§4.6 含 B2C 扩展，见 §2.11）与求值器；种子规则（自动确认/异常挂起/默认拆仓/赠品/停发挂起）；结果落 `holds`/`fulfillment_orders/lines`/`task`；命中写 `rule_hit_log` | 自动审单率可统计；拦截/挂起/释放按规则；拆合单只改履约行/包裹并保留血缘（不改订单行、不建合并订单）；规则未命中 fail-closed 进异常；无平台分支硬编码 |
 | `P1-T2` 库存/价格同步与防超卖 | P0-T5, 全渠道 ATP/策略（O1） | 复用 `omni_atp_service` 计算 `atp_report_channel`；`channel_listing` 级 `safety_stock_buffer`/`off_shelf_threshold`/`fixed_virtual`（审批）；同步任务（事件+定时、合并防抖、批量、退避、死信）；回执写 `last_synced_*`/`sync_status`；阈值下架 task | 并发下单/取消/退货回补下平台可售与 ATP 一致（不超卖）；缓冲/阈值生效；同步失败可重试/告警；虚拟库存未审批被拒；不建第二本库存（架构测试） |
 | `P1-T3` 停发与快递优选 | P1-T1 | `delivery_restriction` CRUD/cancel + 匹配服务；`route` 规则条件字段 `is_stop_ship_region`/`carrier_id`；快递优选权重与无可用承运商兜底 task | 停发区域/承运商不可用被正确过滤（不自动发货）；规则变更/停发变更审计；命中日志可解释 |
 | `P1-T4` 电子面单与发货回传/轨迹 | P0-T2, P0-T4, OMS 发货能力 | 面单取号/打印/回执登记（`shipments` `waybill_no/external_ref`）；一单多包发货回传（幂等键 `shop_id+shipment_no`）；发货时限（`ship_deadline_at`/平台 48h）预警与超时 task；轨迹拉取/异常（退回/拒收/停滞）task | 面单取号失败重试/换承运商（规则允许）；重复回传不重复发货；超时前预警/超时升级；微信等需上传发货信息能力按 `capabilities` 强制；轨迹异常进 task |
@@ -866,6 +878,7 @@ platform_report_qty = max(0, atp_report_channel − channel_listing.safety_stock
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-12-15 | 由 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖模式）细化：冻结 9 张新表（`channel_shop`、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing`、`delivery_restriction`、`channel_after_sale`、`channel_settlement_bill`、`channel_settlement_line`）、字段/索引/守卫/状态机、状态映射与事件白名单、规则扩展契约（复用全渠道 `order_processing_rule`/`rule_hit_log`）、库存同步防超卖公式、停发/面单/发货回传、售后闭环、账单对账、适配 SPI、API/事件/错误码、权限/PII/审计、P0–P3 任务卡与门禁 DoD、Q1–Q10 默认验收 |
+| v0.2 | 2026-12-15 | 与全渠道 spec 跨文档对齐：§1.2 明确单一所有者（规则白名单归全渠道、`channel_settlement_bill`/`channel_shop`/`delivery_restriction` 归本 spec）；§3.3 ATP 改为透传 `listing_override` 由 `omni_atp_service` 一次计算（新增 `fixed_virtual_approval_id`）；§3.5 增加与全渠道售后入口/`cases`/幂等键/事件契约衔接；迁移依赖（O4 晚于 P0、P1/P2 依赖 O1/O2/O3/O5）；CHANGELOG 记录 |
 
 ## 上游与参考
 

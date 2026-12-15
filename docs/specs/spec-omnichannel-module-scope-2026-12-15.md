@@ -1,9 +1,10 @@
 # Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）
 
-> 状态：**评审稿 v0.1（2026-12-15，待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.2（2026-12-15：与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
 > 上游：`research-omnichannel-retail-2026-12-15.md`（全渠道研究）、`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖收缩版）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10 / T23–T30 / 单一事实）、`spec-retail-module-scope-2026-12-13.md`（v0.23：R1–R6 已落地、D-R15/D-R16/D-R98）、`spec-pii-permission-adaptation-2026-12-15.md`（PII/revealable 口径）、`spec-integration-module-2026-11-15.md`。
 > 范围：只做**范围、对象契约、状态机、规则口径、分期任务卡**，不含实现代码；字段级以「对象契约表」表达（非 DDL，落地时按 DDL 规范转 YAML）。
 > 迁移号占位：O1=`v580`、O2=`v581`、O3=复用/无新表（如需 =`v582`）、O4=`v583`、O5=财务域另排（**开发前按当时最新迁移号重排；注意 retail 离线 T4 已预占 `v578`**）。
+> 跨 spec 依赖：`channel_shop` 由 `spec-b2c-ecommerce-module-scope-2026-12-15.md` P0 所有（`v584` 占位）；**全渠道 O4（平台会员绑定）必须晚于 B2C P0 建表**；B2C P1 依赖本 spec O1/O2（策略/ATP/规则引擎），B2C P2 依赖 O3/O5（售后策略/财务对账）。规则/ATP 的跨 spec 口径见 §1.5。
 
 ---
 
@@ -85,7 +86,7 @@
 | 通退通换 | `sales_orders(return/exchange)` / `retail_returns` / 库存回补/隔离 / 财务退款 | 售后入口 `cases`/`service_request`、`after_sale` 策略、验货任务、仲裁跟踪 | O3 |
 | 会员 OneID/权益 | `party(person)` + `member_account/identity/tier/growth_ledger/consent/merge_log/channel_capability` | 会员子域自身即事实；平台绑定走官方接口 | O4 |
 | 价格/促销 | `rate_table/rate_record/pricing_determination`、`promotions/promotion_rules/promotion_scopes` | 渠道/会员 scope 扩展、外部优惠记录口径 | O2/O4 |
-| 结算/归属 | 财务域（O5 spec）：`settlement_rule`、`store_performance_fact`、`store_commission_ledger`、`internal_settlement`；平台账单 `channel_settlement_bill(_line)`（B2C P2） | 规则入参、读模型 `store_performance_view`；日结隔离 | O5 |
+| 结算/归属 | 财务域（O5 spec）：`settlement_rule`、`store_performance_fact`、`store_commission_ledger`、`internal_settlement`；平台账单 `channel_settlement_bill(_line)` 归**电商域（B2C spec §2.9）所有**，财务只读消费 | 规则入参、读模型 `store_performance_view`；日结隔离 | O5 |
 | 客服/治理 | `cases` / `service_request` / `task` / `approval` / `audit_logs` / `holds` | 全渠道 case_type、工作台读模型、权限/PII/审计 | O3/O4 |
 | 离线/即时零售 | retail T4（`retail_transactions.is_offline`）+ 集成适配器（`channel_shop`/`channel_order_raw`） | 冲突仲裁规则、告警与补偿任务 | O6 |
 
@@ -96,6 +97,23 @@
 3. 不做即时零售、BISRO（门店买线上退）、储值/礼品卡、私域营销/券、预测补货/AI 路由（O6 按业务单独立项）。
 4. 不在 `retail` P0 之外重做 POS 终端；不修改 `retail_transactions` 历史语义。
 5. 不做「跨法人直接共享库存/直接跨店提货」（跨店提货走调拨交付两段，遵循 OMS V8）。
+
+### 1.5 与 B2C 电商 spec 的边界、单一真源与依赖（2026-12-15 对齐）
+
+两份 spec 共享同一事实层，**不是各自独立的系统**；保持两份文档（域与期次不同），通过以下单一真源与依赖约束整体执行：
+
+| 交叉对象/能力 | 唯一所有者 | 另一侧用法 | 约定 |
+|---|---|---|---|
+| `channel_shop` / `channel_code` 枚举、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing`、平台适配 SPI | **B2C spec**（P0–P1） | 全渠道 `order_processing_rule.shop_id`、`member_identity.shop_id`、会员能力矩阵 `channel_code` 只引用 | B2C spec 为字段/枚举唯一真源；全渠道不重复定义 |
+| `order_processing_rule` / `rule_hit_log` 与 DSL | **本 spec**（§2.4/§4.6） | B2C 审单/拆合/赠品/路由/售后策略复用同一表与求值器；B2C §2.11 为平台字段/动作明细，已合并登记到本 spec §2.4.3/§4.3/§4.5/§4.6 | 白名单单一登记处 = 本 spec；新增动作先改本 spec + 契约测试；B2C 禁止另建规则表 |
+| `inventory_policy` + ATP 公式 | **本 spec**（§2.3/§4.1） | B2C 通过 `omni_atp_service.query` 传 `listing_override`（`channel_listing.safety_stock_buffer`/`off_shelf_threshold`/`fixed_virtual`+审批），服务内一次算完 `platform_report_qty` 与下架阈值 | B2C 不重写 ATP 扣减公式；渠道配额仍用 `inventory_allocation_rules`/`inventory_quota_ledger` |
+| 售后策略 / `cases` / BORIS / 执行 | **本 spec**（§3.4/§4.5/§2.5） | B2C `channel_after_sale` 只做平台镜像与平台动作；触发全渠道 `after_sale` 策略与统一售后入口；幂等键 `(shop_id, external_after_sale_no)` + `sales_order_id` | B2C 不建第二套退货执行；镜像 `completed` 必须由内部执行/平台结果驱动 |
+| 会员 `member_*` / OneID / 能力矩阵 | **本 spec**（O4） | B2C 平台模式默认不启用（D-E15）；仅当 O4 立项时，用 `channel_order_ext.buyer_id` + 官方绑定作为身份来源 | B2C P0–P2 不依赖 `member_*`；O4 必须晚于 B2C P0 建表（`shop_id` 外键依赖） |
+| `channel_settlement_bill(_line)` | **B2C spec**（§2.9） | 财务域/全渠道只读消费，用于平台佣金/退款对账与利润输入 | 本 spec 不建账单表；财务凭证/总账归财务域 |
+| `delivery_restriction` | **B2C spec**（§2.7） | 全渠道门店发货/快递优选可引用同一停发/承运商不可用配置（若启用） | 不重复定义停发表；规则条件字段复用 |
+| 门店履约档案 / 门店作业 / 门店业绩归属 | **本 spec**（O1–O5） | B2C 平台单可经 OMS 路由下发到门店并复用，但不在 B2C 建门店配置 | B2C 只提供平台单与回传；门店侧策略归本 spec |
+
+**路线依赖（建议统一排期）**：B2C P0（平台接入/原始单/转 `sales_orders`，含 `channel_shop`）可独立先跑；共享底座（本 spec O1 策略/ATP + O2 规则引擎）需与 B2C P0 并行或前置，否则 B2C P1（审单/库存同步/停发）无法闭环；B2C P2 依赖本 spec O3（售后策略）与 O5（财务对账/账单确认）；本 spec O4（会员 OneID/平台绑定）排在 B2C P0 之后；O6 按业务触发。
 
 ---
 
@@ -271,7 +289,7 @@
 | `rule_type` | 典型动作 `action.type` | 结果落点 | 期次 |
 |---|---|---|---|
 | `review` | `hold_order` / `auto_confirm` / `reject_order` / `flag_risk` | `holds` / `sales_order.status` / `task` | B2C/O2 |
-| `route` | `select_store` / `select_warehouse` / `split_by_location` / `ban_location` | `fulfillment_order_line.location_id` / `decision_key` / `rule_hit_log` | O2 |
+| `route` | `select_store` / `select_warehouse` / `split_by_location` / `ban_location` / `select_carrier`（B2C 快递优选，参数见 B2C spec §2.11） | `fulfillment_order_line.location_id` / `decision_key` / `shipment.carrier` / `rule_hit_log` | O2/B2C P1 |
 | `split_merge` | `split_order` / `merge_orders` / `hold_for_combine` | `fulfillment_orders/lines`（`parent_line_id`/`split_reason`） | O2 |
 | `gift` | `add_gift_line` / `require_combined_ship` | 履约行/备注 | O2(可选) |
 | `after_sale` | `allow_return` / `deny_return` / `route_return_location` / `refund_mode` / `require_inspection` / `allow_exchange` | `cases` 处理结果 / `sales_orders(return)` / `retail_returns` / `fulfillment_pickup` | O3 |
@@ -279,7 +297,7 @@
 | `settlement` | `attribute_performance` / `split_commission` / `internal_settle` | 财务域（O5，§2.7） | O5 |
 | `member_earn` | `earn_points` / `earn_growth` / `tier_upgrade` | `member_growth_ledger` / `member_account`（§4.7） | O4 |
 
-> 动作白名单与 `condition` 字段白名单以本节为唯一契约；实现新增动作必须先改本 spec 并补 `rule_type × action` 契约测试（§8）。
+> 动作白名单与 `condition` 字段白名单以本节为唯一契约；实现新增动作必须先改本 spec 并补 `rule_type × action` 契约测试（§8）。B2C 平台模式扩展字段/动作明细见 `spec-b2c-ecommerce-module-scope-2026-12-15.md` §2.11，已并入本表与 §4.3/§4.5/§4.6 白名单（单一登记处 = 本 spec；B2C §2.11 为平台侧说明）。
 
 ### 2.5 会员子域对象（`domain=member`，O4）
 
@@ -324,6 +342,8 @@
 **索引**：`uidx_ma_member_no (tenant_id, member_no)`；`uidx_ma_party (tenant_id, party_id)`；`idx_ma_phone_hash (tenant_id, primary_phone_hash)`；`idx_ma_status_merged (tenant_id, status, merged_into_member_id)`；`idx_ma_tier (tenant_id, tier_id)`。
 
 #### 2.5.2 `member_identity`（会员渠道身份/归并键）
+
+> 渠道码枚举唯一来源 = B2C spec `channel_shop.channel_code`（`taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu` 等）；本表与 `member_channel_capability.channel_code` 复用同一枚举，不另定义第二套取值；平台类身份的 `shop_id` 引用 `channel_shop.id`（建表依赖见文首跨 spec 说明）。
 
 | 字段 | 类型 | 必填 | 默认 | 约束/枚举 | 说明 |
 |---|---|---|---|---|---|
@@ -482,7 +502,7 @@ append-only 守卫；`unmerge` 必须能找到对应 `merge` 快照。
 | `store_performance_fact` | `sales_order_id/sales_order_line_id/location_id/performance_type ∈ {ship_from_store, bopis, boris, retail} /amount/qty/period/rule_hit_id` | 财务域（O5） | 订单完成/退货完成事件；**只读投影**，不进 `store_day_closes` |
 | `store_commission_ledger` | `employee_id/store_id/order_id/amount/rule_id/period/status` | 财务域（O5） | 导购/门店激励 |
 | `internal_settlement` | `from_org_id/to_org_id/party_id/settlement_type ∈ {franchise, consignment, cross_entity}/amount/period/status/agreement_ref` | 财务域（O5） | 加盟/寄售/跨法人；D-O13 共享前置协议 |
-| `channel_settlement_bill(_line)` | 见 B2C v0.2 §11.4：账单批次/店铺/账期/订单/退款/佣金/推广/补贴/达人佣金/技术服务费/对账状态 | 财务域（O5，与 B2C P2 联合） | 平台账单导入，差异进 `task` |
+| `channel_settlement_bill(_line)` | 见 `spec-b2c-ecommerce-module-scope-2026-12-15.md` §2.9：账单批次/店铺/账期/订单/退款/佣金/推广/补贴/达人佣金/技术服务费/对账状态 | **电商域（B2C spec 所有）**；财务域与全渠道只读消费（不重复建表） | 平台账单导入与匹配（B2C P2）；差异进 `task`；利润/凭证在财务域 |
 
 **冻结边界**：
 1. 零售日结 `store_day_closes` **只统计门店钱箱/POS 交易/门店退货**，不包含线上履约单金额；门店全渠道贡献只在 `store_performance_fact` / 读模型体现（D-O10）。
@@ -621,6 +641,17 @@ atp_report_channel = max(0, atp_channel − COALESCE(policy.sync_buffer_qty, 0))
 
 **ATP 查询粒度**：`(tenant, channel, location, item, uom)`；批量最多 200 行；结果缓存 TTL ≤ 30s（可配置），缓存键含 `atp_version`；下单校验必须走**实时校验**（`realtime=true`，跳过缓存）。
 
+**渠道 listing 级覆盖（与 B2C `channel_listing` 的单一计算口径）**：`omni_atp_service.query` 接受可选 `listing_override`（来自 `channel_listing` 的 `safety_stock_buffer` / `off_shelf_threshold` / `stock_sync_mode='fixed_virtual'` + `virtual_stock_qty` + 审批引用）并在服务内一次算完：
+
+```
+platform_report_qty = max(0, atp_report_channel − listing.safety_stock_buffer)   # 追加扣除（默认 0）
+阈值下架判定阈值 = listing.off_shelf_threshold（非空优先） ?? inventory_policy.off_shelf_threshold_qty
+若 listing.stock_sync_mode='fixed_virtual' 且审批有效（非预售/未审批拒绝 VIRTUAL_STOCK_NOT_ALLOWED）：
+    platform_report_qty = min(platform_report_qty, listing.virtual_stock_qty)   # 仍需满足物理可售下限
+```
+
+B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数并消费结果（`platform_report_qty` 与 `off_shelf` 判定）；展示锁/安全缓冲仍只由 `inventory_policy` + 预占生成（§4.2），不与 listing 缓冲混淆。
+
 ### 4.2 `inventory_policy` 匹配与缓冲刷新（O1）
 
 1. **策略匹配**：按 §2.3 算法为目标 `(channel, location, item, category)` 合并出最终参数（逐字段回落）。
@@ -648,6 +679,7 @@ atp_report_channel = max(0, atp_channel − COALESCE(policy.sync_buffer_qty, 0))
 - 截单与承诺：`now ≤ cutoff_time` 才能当日发货；若订单要求 `need_by`，需 `now + handling_time_minutes + 运输时效 ≤ need_by`；
 - 产能：`daily_capacity_qty`（当日已分配履约行数量 + 本单 ≤ 日产能）；`max_open_orders`（在手未完成单数 + 1 ≤ 上限）；已超 → 淘汰；
 - 停发/暂停：`status='paused'` → 淘汰；`pause_reason` 不参与自动恢复；
+- 停发区域/承运商不可用：若启用 `delivery_restriction`（B2C spec §2.7 所有），按收货地区/承运商过滤；无可用承运商 → 淘汰或转人工 `task`；
 - ATP：目标门店该行 `atp_base ≥ 需求`（自提按行校验；发货同）；不允许以 0/负 ATP 选店；
 - 距离：超出 `route` 规则 `max_distance_km`（即时配送/同城）淘汰。
 
@@ -1132,6 +1164,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0.1 | 2026-12-15 | 由 `research-omnichannel-retail-2026-12-15.md`（v0.1）细化：冻结 11 张新表（`location_fulfillment_profile`、`inventory_policy`、`order_processing_rule`、`rule_hit_log` + 会员 7 表）、字段/索引/守卫/状态机、四层库存与 ATP 公式、5 维路由、锁生命周期与离线仲裁、售后策略与两条退货链、规则 DSL、会员 OneID/积分等级/能力矩阵、权限/PII/审计矩阵、API/事件/错误码、O0–O6 任务卡与门禁 DoD、Q1–Q12 默认值验收 |
+| v0.2 | 2026-12-15 | 与 B2C 电商 spec 跨文档对齐：新增 §1.5 边界/单一真源/路线依赖；`channel_settlement_bill(_line)` 归属电商域（B2C spec 所有，本 spec 只读引用）；规则白名单登记处确认为本 spec 并并入 B2C 扩展（`route.select_carrier` 等）；ATP 服务统一接收 `listing_override` 计算 `platform_report_qty`/下架阈值；`channel_code` 枚举统一来源 B2C `channel_shop`；`delivery_restriction` 接入路由硬过滤；迁移依赖说明（O4 晚于 B2C P0） |
 
 ## 上游与参考
 
