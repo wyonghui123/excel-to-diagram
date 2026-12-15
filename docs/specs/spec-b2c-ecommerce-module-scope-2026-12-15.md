@@ -1,6 +1,6 @@
 # Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）
 
-> 状态：**评审稿 v0.2（2026-12-15：与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.3（2026-12-15：v0.3 补头部产品缺口 §2.4/§2.8/§3.4/§3.5/§3.7/§6，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
 > 上游：`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 为准；v0.1 通用自营 B2C 仅作对照与未来自营立项参考）、`spec-omnichannel-module-scope-2026-12-15.md`（v0.1：全渠道策略层；**`order_processing_rule`/`rule_hit_log`/`inventory_policy` 归其所有，本 spec 复用不重建**）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10、T23–T30、单一事实）、`spec-integration-module-2026-11-15.md`、`spec-pii-permission-adaptation-2026-12-15.md`。
 > 范围口径：**全部交易发生在第三方电商平台**（淘宝天猫/京东/抖音/拼多多/微信小店/小红书/快手/得物等），不做自营商城前端/购物车/结算/支付网关/平台会员/平台券（D-E15）。本模块 ≈「多平台订单中台 / 电商 ERP 接入层」。
 > 迁移号占位：P0=`v584`、P1=`v585`、P2=`v586`（**开发前按当时最新迁移号重排；全渠道 spec 占位 O1=`v580`/O2=`v581`/O4=`v583`**）。
@@ -31,6 +31,7 @@
 | 0.17 | 读模型/异常 | `GET /api/ecommerce/exceptions`（异常/待办队列）、`GET /api/ecommerce/orders`（`sales_orders`+`channel_order_ext`+履约/售后投影，只读）；异常自动建 `task`（映射缺失、解密失败、未知状态、状态映射冲突、库存同步失败、面单失败、超时、对账差异） |
 | 0.18 | 分期 | P0 单平台纵向打通（`v584` 5 表 + 适配 SPI 1 个平台 + 原始单/映射/转单/失败任务）→ P1 审单/拆合/库存同步/面单回传/停发/快递优选（`v585` 1 表 + 复用全渠道规则与策略）→ P2 售后闭环+平台账单对账+订单/SKU 利润（`v586` 3 表，财务联合）→ P3 多平台复制/奇门 3PL/跨境/私域（按业务） |
 | 0.19 | 测试入口 | `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；门禁含元数据/枚举/权限/契约/幂等/重放/乱序/PII/架构守卫/E2E（§8） |
+| 0.20 | 头部缺口补充（v0.3） | 不新增表：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`、`channel_after_sale` 增退货物流/收货/举证字段；SPI 增发票上传/隐私号续期/售后举证/退货面单；快递优选复用全渠道 `carrier_capability`；补揽收超时/虚假发货风险任务与预售挂起释放（§2.4/§2.8/§3.4/§3.5/§3.7/§4.3/§6） |
 
 ---
 
@@ -222,6 +223,8 @@
 | `seller_flag` | string(32) | 否 | — | 平台旗帜/标记（如 绿旗/红旗/急） | 店铺标记 |
 | `remark` | string(500) | 否 | — | — | 内部备注 |
 | `promised_ship_at` | datetime | 否 | — | — | 平台承诺发货时间 |
+| `is_pre_sale` | boolean | 是 | `false` | — | 是否预售单（定金/尾款/预售发货窗口；审单挂起到 `pre_sale_ship_at` 前释放，按 OMS 发货计划/拆单；预售拆单走 `split_merge`） |
+| `pre_sale_ship_at` | datetime | 否 | — | `is_pre_sale=true` 时建议填写（平台预售发货时间）；缺失则按 `promised_ship_at`/规则估算并记 task | 预售最早可发货时间 |
 | `ship_deadline_at` | datetime | 否 | — | 如微信 48h/平台发货时限 | 平台发货截止时间（超时预警基准） |
 | `platform_discount_amount` | number(18,4) | 否 | — | ≥0 | 平台优惠合计（摘要/对账用，不写内部促销表） |
 | `platform_commission_amount` | number(18,4) | 否 | — | 可负 | 平台佣金摘要（若平台单接口提供；P2 以账单为准） |
@@ -331,6 +334,10 @@
 | `internal_exchange_order_id` | integer | 否 | — | FK `sales_orders.id`（换货替换单）；生成后回填 | 内部换货替换单引用 |
 | `refund_request_ref` | string(128) | 否 | — | 财务 L1 退款请求号/平台退款单号引用 | 退款执行引用（不存退款流水） |
 | `logistics_intercept_status` | string(16) | 是 | `none` | `none` / `requested` / `succeeded` / `failed` | 退款拦截物流状态（调用拦截结果） |
+| `return_tracking_no` | string(64) | 否 | — | — | 退货/寄回物流单号（平台填写或适配器回传；与内部退货单 `deliveries`/`shipments` 引用对齐） |
+| `return_shipped_at` | datetime | 否 | — | — | 买家寄出时间（用于平台时效/验货 SLA） |
+| `return_received_at` | datetime | 否 | — | — | 仓库/门店收货时间（收货登记，驱动验货/退款） |
+| `platform_evidence_refs` | json | 否 | — | 举证材料引用数组（图片/凭证/开箱视频等平台素材 ID 或对象存储引用；不存二进制） | 平台售后举证（上传/查询走适配器，受平台时限；审计） |
 | `raw_payload_ref` | integer | 否 | — | FK `channel_order_raw.id`（raw_type='refund' 或售后原始单） | 原始报文引用 |
 | `last_synced_at` | datetime | 否 | — | — | 最近平台同步时间 |
 | `remark` | string(500) | 否 | — | — | |
@@ -440,7 +447,7 @@
 | 审单/自动确认/拦截/风险 | `review` | `channel`、`shop_id`、`external_status`、`receiver_province_code`/`receiver_city_code`（脱敏地区码）、`is_stop_ship_region`（由 `delivery_restriction` 计算）、`order_amount`、`line_qty`、`item_tag`、`has_buyer_message`、`seller_flag`、`promised_ship_hours`、`is_pre_sale`、`risk_level`、`payment_status`（平台单为 `paid`）、`buyer_history_orders`（可空） | `auto_confirm` / `hold_order{reason_code, task_kind}` / `reject_order{reason_code}` / `flag_risk{level}` | `sales_orders` 确认/取消；`holds`；`task`（异常队列） |
 | 拆/合单 | `split_merge` | 同上 + `warehouse_id`（可用库存仓）、`has_multiple_warehouse_stock`、`is_pre_sale`、`buyer_id_hash`（短时多单合并） | `split_order{mode ∈ never/first_fit/split_by_location, by:[item_tag/warehouse]} ` / `merge_orders{window_minutes, require_same_receiver_mask}` / `hold_for_combine` | `fulfillment_orders/lines`（`parent_line_id`/`split_reason`/`split_seq`）；`shipments`/`handling_unit`；**不改订单行** |
 | 赠品/搭配 | `gift` | 同 `review` 字段 + `order_amount`、`category_id` | `add_gift_line{gift_item_id, qty, condition_ref}` / `require_combined_ship` | 履约行/包裹（赠品行标识），不新建销售订单 |
-| 指定仓/门店/快递优选 | `route` | 同 `review` + `warehouse_id`/`location_id`、`carrier_id`、`is_stop_ship_region`、`distance_km`、`need_by_hours`、`item_tag` | `select_warehouse{weights, candidate_locations, allow_split, fallback_location_id}` / `select_carrier{weights, candidate_carriers, exclude_carrier_ids}` | `fulfillment_order_line.location_id`/`shipment.carrier_name`（+`carrier_id` 若复用 `external_ref`/配置映射）；`rule_hit_log` |
+| 指定仓/门店/快递优选 | `route` | 同 `review` + `warehouse_id`/`location_id`、`carrier_id`、`is_stop_ship_region`、`distance_km`、`need_by_hours`、`item_tag`、`carrier_service_pref`（复用 `carrier_capability` 服务级别/能力/覆盖/生效期做加权匹配） | `select_warehouse{weights, candidate_locations, allow_split, fallback_location_id}` / `select_carrier{weights(cost/time/coverage/capability), candidate_carriers, exclude_carrier_ids, require_capabilities[]}` | `fulfillment_order_line.location_id`/`shipment.carrier_name`（+`carrier_id` 若复用 `external_ref`/配置映射）；`rule_hit_log` |
 | 超时/改派/发货时限 | `redispatch` | `promised_ship_hours`、`ship_deadline_at`、`platform_channel`（如 `wechat_shop` 48h） | `reroute_order` / `reassign_carrier` / `cancel_and_refund` | `change_requests`；OMS 改派；`task` |
 | 售后自动策略 | `after_sale` | 同全渠道 §4.5 + `shop_id`、`external_order_no`、`platform_arbitration_status`、`is_logistics_intercepted`、`refund_amount` | `allow_return` / `deny_return` / `route_return_location` / `refund_mode` / `require_inspection` / `allow_exchange` | `channel_after_sale` 状态推进；内部退货/换货单；退款请求 |
 | 对账归属（可选） | `settlement` | 同全渠道（O5） | `attribute_performance` / `split_commission` | 财务域（O5） |
@@ -491,6 +498,8 @@
 4. 评估 `split_merge`/`gift`/`route` 规则：生成 `fulfillment_orders/lines`（选仓/选店）与拆合单血缘；合单只改履约组织（`handling_unit`/`shipments` 包裹层），**不新建销售订单、不改订单行**（D-E18）；
 5. 交 OMS 履约；后续发货/签收/取消事件走状态映射更新 `sales_orders` 履约状态与库存/财务事实。
 
+**预售单（`channel_order_ext.is_pre_sale=true`）**：审单不得直接释放为可发；按 `pre_sale_ship_at` 与 OMS 发货计划（`sales_order_schedules`/backorder）在预售窗口释放履约，或按规则拆分现货/预售行（`split_merge`，履约行血缘）；定金/尾款/平台支付状态镜像不重复收款；预售缺货/延期按规则挂起或取消退款；平台预售规则（最晚发货时间、定金不退等）以平台侧为准并在 `channel_after_sale` 处理售后。
+
 **前置条件缺失**：商品映射缺失（`ITEM_MAPPING_MISSING`）、地址解密失败（`ADDRESS_DECRYPT_FAILED`）、未知状态（`STATUS_UNMAPPED`）、库存不足（`ATP_INSUFFICIENT`）一律进异常 `task`（带 `raw_id`/`sales_order_id`/原因码），不得跳过或伪造字段。
 
 ### 3.3 库存/价格同步与防超卖口径（P1）
@@ -508,7 +517,7 @@ res = omni_atp_service.query(
         'off_shelf_threshold': channel_listing.off_shelf_threshold,
         'stock_sync_mode': channel_listing.stock_sync_mode,
         'virtual_stock_qty': channel_listing.virtual_stock_qty,
-        'fixed_virtual_approval_ref': channel_listing.fixed_virtual_approval_ref
+        'fixed_virtual_approval_id': channel_listing.fixed_virtual_approval_id
     })
 platform_report_qty = res.platform_report_qty   # = max(0, atp_report_channel − safety_stock_buffer)，再按审批 virtual 上限封顶
 off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否则 inventory_policy.off_shelf_threshold_qty
@@ -524,7 +533,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 ### 3.4 停发/快递优选（P1）
 
 - 审单/路由前由服务查询 `delivery_restriction`（按收货地区码、承运商、当前时间有效）得出 `is_stop_ship_region`、`blocked_carrier_ids` 作为规则条件字段；
-- `route`（快递优选）：硬排除被停用/不可用承运商，再按配置权重（成本/时效/覆盖）打分选承运商；无可用承运商 → 不自动发货，生成 `task`（人工选择/换仓/延迟/取消）；面单取号失败重试，连续失败升级；
+- `route`（快递优选）：硬排除被停用/不可用承运商，再复用 `carrier_capability`（`carrier_name/service_level/capability/effective_from/to/status`，全渠道 spec §2.6）+ `carrier` 基础信息 + 路线/重量/成本参数，按配置权重（成本/时效/覆盖/能力匹配如冷链/大件/拦截/电子面单）打分选承运商与产品；无可用承运商 → 不自动发货，生成 `task`（人工选择/换仓/延迟/取消）；面单取号失败重试，连续失败升级；
 - 停发区域不自动取消已发货订单；仅影响新单审单与选快递；`stop_ship` 可选配置为 `hold_order` 或 `cancel_and_refund`（规则动作，默认 `hold_order`）。
 
 ### 3.5 售后策略与执行口径（P2）
@@ -537,6 +546,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 - **退款拦截物流**：已发货未签收且平台支持拦截时，`logistics_intercept_status` 记录 `requested/succeeded/failed`；失败则走退货回收/拒收流程；拦截请求幂等、结果回写；
 - **平台时限/仲裁**：`platform_deadline_at` 超时前提醒、超时后生成高优 `task`（`omni_arbitration`/`case_type='omni_arbitration'`）；仲裁结果写 `arbitration_status` 与审计；
 - **不变量**：`channel_after_sale` 只是镜像；金额/库存/退款/换货事实均在 `sales_orders`、`inventory_*`、财务；镜像 `completed` 必须由内部执行完成（退货单/退款请求/平台退款结果）驱动。
+- **退货物流、收货登记与举证**：平台售后退货单号/寄出时间/收货时间落 `channel_after_sale`（`return_tracking_no/return_shipped_at/return_received_at`），并与内部退货单 `deliveries/shipments` 引用对齐；平台要求上传举证材料时，经适配器 `submit_after_sale_evidence` 上传并保存 `platform_evidence_refs`（不存二进制；受平台时限，超时进 `channel_after_sale_deadline` task）；上门取件/退货面单经适配器 `get_return_label`（能力不支持则提示用户自行寄回并登记单号）；未登记寄出/无物流不进入验货完成；退货入库/验货仍复用全渠道 BORIS 流程。
 - **PII**：售后原因/描述可能含客户信息，展示与导出遵循 PII 掩码；不得写日志明文。
 - **与全渠道售后入口的契约衔接**：`channel_after_sale` 为来源镜像；全渠道 `cases(case_type='omni_after_sale')` 的 `source_object_type='channel_after_sale'`、`source_object_id=channel_after_sale.id`、`external_ref=(shop_id:external_after_sale_no)`；统一幂等键 `(shop_id, external_after_sale_no)`（平台侧）与 `sales_return:{id}:refund:{seq}`（执行侧退款）；事件 `channel.after_sale.synced` 由全渠道售后服务消费并驱动策略判定（`rule_type='after_sale'`），本模块不重复实现售后策略。
 
@@ -546,6 +556,12 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 - 匹配（§2.9.2）：`matching` → `matched` / `difference`；每条差异生成 `task`（含账单行、原因、责任人、SLA）；允许人工标注 `ignored`（有原因+审计）或修复后重跑匹配（仅未确认批次）。
 - 财务确认：`confirmed` 后只读；后续修正走新批次+冲正任务；凭证/总账/税务由财务域生成，本模块只提供账单事实与匹配结果。
 - 利润口径（财务确认后计算，不落本模块新表）：订单/SKU 利润 = 订单收入 − 商品成本 − 平台佣金 − 推广费（分摊） − 退款摊销 − 物流/面单成本（如有）；口径文档由财务域输出，本 spec 只要求 `sales_order_id`/`sales_order_line_id`/`item_id` 可关联。
+
+### 3.7 发票上传、隐私号续期与合规时效（P1/P2 补充）
+
+- **平台发票上传（与发票域协同）**：发票域按订单/售后完成开票后（不新建发票表，复用发票域对象与 `channel_order_ext.invoice_info` 快照/状态引用），生成 `task(channel_invoice_upload)` → 适配器 `upload_invoice(shop, invoice_ref, sales_order_id)`（能力声明 `invoice_upload`；不支持则仅登记/线下处理并记录说明）→ 回写 `invoice_info.status/ref`、`uploaded_at`；幂等键 `(shop_id, external_order_no, invoice_no)`；失败重试/进 task；发票红冲/作废按平台能力走重传。
+- **平台隐私号/地址密文续期**：平台隐私号/地址密文有有效期（`privacy_number_expires_at` 可由适配器事件/查询回填 `channel_order_ext` 备注或扩展字段，不新增表字段以适配器 DTO 返回为准）；临期/过期前生成 `task(channel_privacy_number_expiry)`；打单/配送前校验有效，过期则调用适配器 `refresh_privacy_number`（能力不支持则引导人工在平台续期并记录）；隐私号明文不落日志、不长期保存（刷新后按 PII 口径处理）。
+- **揽收超时/虚假发货风险**：面单已取号但超过配置时限未揽收/轨迹无更新，或 `ship_deadline_at` 临近/超时 → 生成 `task(channel_collection_overdue)` / `task(channel_false_shipment_risk)` 并预警；回传/揽收成功后关闭；考核指标（虚假发货风险数、揽收超时率、48h 发货达成率）进 KPI。
 
 ---
 
@@ -583,7 +599,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | C3 | 阈值下架判断 | `platform_report_qty < off_shelf_threshold` → `task(channel_off_shelf)` → 适配器下架/停售 | 下架失败重试/告警；恢复上架不静默（走任务或明确策略） |
 | C4 | 推送库存/价格 | 适配器 `update_stock`/`update_price`（批量、限流退避、幂等键含 `shop_id+sku+version`） | 失败 `sync_status='failed'` + `last_error`，退避重试，超次数死信 task；平台回读不一致 → 差异 task |
 | C5 | 打单/取号 | 路由选定承运商后，适配器 `create_waybill`（面单账号来自 `channel_shop.waybill_account_ref`）→ 回执 `waybill_no`/`external_ref` 写 `shipments`/`deliveries`；打印次数/模板引用记备注或引用 | 取号失败重试/换承运商（若规则允许）；重复取号幂等（同 `shipment_id` 不重复生成面单） |
-| C6 | 发货回传 | 交接完成（`shipments` 出库/交接）→ 适配器 `notify_shipment`（含一单多包：每个 `handling_unit`/包裹一个 `shipment` 回传）→ 回写 `channel_order_ext.external_status` | 幂等键 `(shop_id, shipment_no)`；失败重试进 task；微信小店等需上传发货信息的能力由适配器标记保证；超 `ship_deadline_at` 前预警/超时升级 |
+| C6 | 发货回传与合规监控 | 交接完成（`shipments` 出库/交接）→ 适配器 `notify_shipment`（含一单多包：每个 `handling_unit`/包裹一个 `shipment` 回传）→ 回写 `channel_order_ext.external_status`；面单取号后监控揽收与轨迹 | 幂等键 `(shop_id, shipment_no)`；失败重试进 task；微信小店等需上传发货信息的能力由适配器标记保证；超 `ship_deadline_at` 前预警/超时升级；已取号超时未揽收/轨迹停滞 → `channel_collection_overdue` / `channel_false_shipment_risk` task 与考核（§3.7） |
 | C7 | 轨迹/签收 | 适配器 `get_logistics_track` 定时拉取 → 运输节点/签收状态登记（引用 `shipments.external_ref` 或写标准轨迹，不建新表）→ `complete` 状态映射 | 轨迹异常（超时未更新/退回/拒收）生成 `task`；签收完成触发销售完成（按映射） |
 
 ### 4.4 旅程 D：平台售后闭环（P2）
@@ -652,6 +668,8 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | 买家标识/昵称 | 标识用哈希/token；昵称掩码 `revealable:false` | 读面掩码 |
 | 原始报文 `raw_payload` / `payload` | 加密/脱敏存储；含 PII 字段脱敏或密文引用；留存期默认 180 天可配；到期归档清理审计 | 读取需 `channel_order_raw:read`/`channel_inbound_event:read`；禁止明文导出到日志 |
 | 面单/物流信息 | 面单号/运单号/轨迹可查；收件地址不重复展示明文 | 按订单权限 |
+| 平台隐私号/地址密文 | 按有效期使用与续期（`refresh_privacy_number`）；临期/过期任务提醒；续期后旧明文不长期留存、不落日志；续期失败返回 `PRIVACY_NUMBER_EXPIRED` | 仅履约必要环节；调用审计 |
+| 售后举证材料/退货物流 | `platform_evidence_refs` 存引用（不存二进制），`return_tracking_no` 为物流单号（可展示）；客服/售后处理权限控制 | 按售后权限；删除/归档审计 |
 | 平台凭据 | `channel_shop.auth_token_ref`/`integration_connection.secret_ref` 仅引用；日志/接口不回显 | 仅接入管理员 |
 
 ### 5.4 审计事件（写 `audit_logs`）
@@ -674,14 +692,15 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 | 分组 | 方法（逻辑签名） | 说明 |
 |---|---|---|
-| 能力声明 | `capabilities() -> {order_pull, order_push, address_decrypt, waybill, shipment_notify, stock_update, price_update, after_sale_pull, after_sale_action, logistics_track, settlement_bill, shipment_info_upload}` | 每项 `supported/limited/unsupported` + 限制说明；`channel_listing`/同步任务据此跳过/拒绝，不静默失败 |
+| 能力声明 | `capabilities() -> {order_pull, order_push, address_decrypt, waybill, shipment_notify, stock_update, price_update, after_sale_pull, after_sale_action, logistics_track, settlement_bill, shipment_info_upload, invoice_upload, privacy_number_refresh, after_sale_evidence, return_label}` | 每项 `supported/limited/unsupported` + 限制说明；`channel_listing`/同步任务/发票/售后据此跳过/拒绝，不静默失败 |
 | 授权 | `build_authorize_url(state)` / `exchange_token(code)` / `refresh_token(shop)` / `revoke(shop)` | token 只写 `integration_connection`/凭据托管引用；刷新任务更新 `token_expires_at`、`token_refreshed_at` |
 | 回调 | `verify_signature(headers, raw_body)` / `normalize_event(payload) -> {event_type, external_event_id, occurred_at, external_order_no?, ...}` | 验签失败拒绝并审计；归一化事件写 `channel_inbound_event`；平台原始 body 留 hash |
 | 订单 | `fetch_orders(shop, cursor/since, page)` / `fetch_order_detail(shop, external_order_no)` | 返回平台原始结构（适配后统一 DTO）；分页/增量/限流信号 |
 | 地址 | `decrypt_address(shop, cipher_ref, purpose)` | 必须带用途与调用上下文（用于审计）；仅返回履约必要字段；异常归一 |
 | 物流 | `create_waybill(shop, shipment_dto)` / `notify_shipment(shop, shipment_dto, waybill_ref)` / `print_waybill(shop, waybill_ref, template?)` / `get_logistics_track(shop, tracking_no)` | 面单取号/打印模板/发货回传/轨迹；一单多包按每个包裹调用；幂等键由 `shop_id + shipment_no` 组成 |
 | 商品/库存/价格 | `update_stock(shop, [{external_sku_id, qty, version}])` / `update_price(shop, [{external_sku_id, price, version}])`（可选 `push_listing`） | 批量限流退避；返回逐 SKU 结果；版本号防乱序覆盖 |
-| 售后 | `fetch_after_sales(shop, since, cursor)` / `get_after_sale(shop, external_after_sale_no)` / `approve_after_sale(shop, ...)` / `reject_after_sale(shop, ...)` / `confirm_return_receipt(shop, ...)` / `refund(shop, ...)` / `intercept_logistics(shop, ...)` | 平台规则/时效/仲裁字段透传；动作幂等键：平台售后单号 + 动作类型 |
+| 售后 | `fetch_after_sales(shop, since, cursor)` / `get_after_sale(shop, external_after_sale_no)` / `approve_after_sale(shop, ...)` / `reject_after_sale(shop, ...)` / `confirm_return_receipt(shop, ...)` / `refund(shop, ...)` / `intercept_logistics(shop, ...)` / `get_return_label(shop, after_sale_ref)` / `submit_after_sale_evidence(shop, after_sale_ref, files[])` | 平台规则/时效/仲裁字段透传；退货面单/举证按 `capabilities`；动作幂等键：平台售后单号 + 动作类型 |
+| 合规与票据 | `upload_invoice(shop, invoice_ref, sales_order_id)` / `refresh_privacy_number(shop, order_or_waybill_ref)`（能力不支持返回 `CHANNEL_CAPABILITY_UNSUPPORTED`） | 发票上传与状态回写 `channel_order_ext.invoice_info`；隐私号临期/过期续期（§3.7）；不列明文手机号/地址到日志 |
 | 账单 | `list_settlement_bills(shop, period)` / `download_bill_detail(shop, bill_no)` | P2；文件/流写入文件引用 + hash，解析为 `channel_settlement_line` |
 | 消息 | `parse_message(shop, raw)`（若平台仅支持消息队列/奇门等） | 归一为入站事件；适配器不直接执行业务 |
 
@@ -724,10 +743,12 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | `channel.waybill.created` | 面单取号成功 | `{shipment_id, waybill_no, carrier}` | 打单/履约 |
 | `channel.shipment.notified` / `channel.shipment.notify_failed` | 发货回传平台 | `{shipment_id, shop_id, error?}` | 履约状态、超时监控 |
 | `channel.after_sale.synced` / `channel.after_sale.overdue` | 售后同步/时限超时 | `{after_sale_id, sales_order_id, status, deadline_at}` | 全渠道售后/仲裁 task |
+| `channel.collection.overdue` / `channel.false_shipment.risk` | 揽收超时/虚假发货风险 | `{shipment_id, shop_id, waybill_no, deadline_at, risk_type}` | 履约/运营 task、考核 |
+| `channel.invoice.uploaded` / `channel.privacy_number.expiring` | 发票上传完成/隐私号临期 | `{shop_id, sales_order_id?, expires_at?}` | 票据登记/续期 task |
 | `channel.bill.imported` / `channel.bill.diff_detected` | 账单导入/匹配完成 | `{bill_id, difference_count}` | 财务对账、task |
 | `channel.auth.expiring` | token 临期/过期 | `{shop_id, channel_code, expires_at}` | 提醒/刷新任务 |
 
-`task_kind` 种子（复用平台 `task`）：`channel_map_missing`、`channel_status_unmapped`、`channel_address_decrypt_failed`、`channel_order_exception`、`channel_stock_sync_failed`、`channel_off_shelf`、`channel_waybill_failed`、`channel_ship_overdue`、`channel_after_sale_deadline`、`channel_arbitration`、`channel_settlement_diff`、`channel_auth_expiry`。任务 `doc_ref_type/doc_ref_id` 指向对应 raw/listing/after_sale/bill/shop，`origin_key` 保证同对象同类型异常不重复建任务（可配置合并）。
+`task_kind` 种子（复用平台 `task`）：`channel_map_missing`、`channel_status_unmapped`、`channel_address_decrypt_failed`、`channel_order_exception`、`channel_stock_sync_failed`、`channel_off_shelf`、`channel_waybill_failed`、`channel_ship_overdue`、`channel_collection_overdue`、`channel_false_shipment_risk`、`channel_invoice_upload`、`channel_privacy_number_expiry`、`channel_pre_sale_due`、`channel_after_sale_deadline`、`channel_arbitration`、`channel_settlement_diff`、`channel_auth_expiry`。任务 `doc_ref_type/doc_ref_id` 指向对应 raw/listing/after_sale/bill/shop，`origin_key` 保证同对象同类型异常不重复建任务（可配置合并）。
 
 ### 6.4 关键错误码
 
@@ -748,6 +769,9 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | `AFTER_SALE_MAPPING_MISSING` / `AFTER_SALE_AMOUNT_EXCEEDED` | 售后行映射缺失/退款超可退 |
 | `AFTER_SALE_PLATFORM_OVERDUE` | 平台售后时限已超 |
 | `SETTLEMENT_BILL_DUPLICATE` | 重复导入同账单/文件哈希 |
+| `INVOICE_UPLOAD_FAILED` | 发票上传平台失败（重试/任务） |
+| `PRIVACY_NUMBER_EXPIRED` | 隐私号过期且续期不支持/失败 |
+| `AFTER_SALE_EVIDENCE_REQUIRED` | 平台售后需要举证材料但未上传/超时 |
 | `SETTLEMENT_LINE_DIFF` | 对账差异（明细行级，附 `diff_reason`） |
 
 ---
@@ -781,6 +805,8 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | `P1-T4` 电子面单与发货回传/轨迹 | P0-T2, P0-T4, OMS 发货能力 | 面单取号/打印/回执登记（`shipments` `waybill_no/external_ref`）；一单多包发货回传（幂等键 `shop_id+shipment_no`）；发货时限（`ship_deadline_at`/平台 48h）预警与超时 task；轨迹拉取/异常（退回/拒收/停滞）task | 面单取号失败重试/换承运商（规则允许）；重复回传不重复发货；超时前预警/超时升级；微信等需上传发货信息能力按 `capabilities` 强制；轨迹异常进 task |
 | `P1-T5` 取消/改址/拦截协同 | P1-T1 | 平台取消/买家取消事件→订单取消+释放预占+回传；平台改址→`change_requests` 三阶段门禁（复用 OMS）；缺货/无法履约→规则动作/退款请求；异常 task | 取消释放预占（库存回归+刷新预占）；改址阶段门禁正确；取消/拦截幂等；失败可见/可重试 |
 | `P1-T6` 门禁与测试 | P1-T1..T5 | 规则/拆分/合并单测；库存同步并发演练（超卖演练）；面单/回传幂等测试；停发/快递优选测试；超时预警测试；架构守卫与回归 | 全绿；`--failed` 无回归；并发扣减/释放不超卖证据；自动审单率指标可查 |
+
+> v0.3 补充能力落点（不新增表）：①P1-T4 验收补「揽收超时/虚假发货风险 task、轨迹异常、隐私号临期/续期（若平台支持）」；②P1-T1/P1-T2 验收补「预售单按 `pre_sale_ship_at` 挂起释放/拆单、`carrier_capability` 快递优选（P1-T3）」；③P2-T2 验收补「退货物流/收货登记/举证上传、退货面单（`get_return_label`）」；④P2-T4 验收补「发票域开票→适配器 `upload_invoice`→`channel_order_ext.invoice_info` 回写与失败任务」。
 
 ### 7.3 P2 售后闭环与业财对账（迁移 `v586`：3 表 `channel_after_sale`、`channel_settlement_bill(_line)`）
 
@@ -823,8 +849,9 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | 适配器隔离 | 适配 SPI 契约测试（统一 DTO/错误/能力声明）；多平台（含 mock 适配器）共用业务服务；架构守卫扫描业务层平台分支 | 新增平台仅增适配包；业务层无 `if channel_code ==` 策略分支 |
 | 规则/拆分/合并 | 审单/挂起/拦截/拆仓/合单/赠品/停发/快递优选表驱动测试；`rule_hit_log` 可回溯；不改订单行 | 关键动作与拒绝/兜底用例通过；血缘可查 |
 | 库存/防超卖 | 全渠道 ATP 口径一致性；listing 缓冲/阈值/虚拟审批；并发下单/取消/退货回补；同步失败重试/死信 | 不超卖（`platform_report_qty` 与 ATP 一致）；未审批虚拟库存拒绝；无第二本库存表 |
-| 面单/发货/轨迹 | 取号/回传/一单多包/幂等/超时预警/轨迹异常 task | 重复回传不重复发货；超时升级可见 |
-| 售后闭环 | 仅退款/退货退款/换货/补发；超可退拒绝；自动/人工阈值；平台时限/仲裁；镜像不反写事实 | 全链路通过；退款/拦截幂等；完成由执行事实驱动 |
+| 面单/发货/轨迹 | 取号/回传/一单多包/幂等/超时预警/轨迹异常 task；揽收超时/虚假发货风险任务；隐私号临期/续期（能力不支持降级）；承运商能力优选（`carrier_capability`） | 重复回传不重复发货；超时/揽收/虚假发货升级可见；无能力不静默失败；优选结果可解释 |
+| 售后闭环 | 仅退款/退货退款/换货/补发；超可退拒绝；自动/人工阈值；平台时限/仲裁；镜像不反写事实；退货物流/收货登记/举证上传/退货面单 | 全链路通过；退款/拦截幂等；完成由执行事实驱动；举证/退货物流缺失不进入验货完成；超时进 task |
+| 预售/发票 | 预售单按 `pre_sale_ship_at` 挂起释放/拆单（不重复收款）；发票域开票→适配器上传→`invoice_info` 回写/失败重试（能力不支持降级登记） | 预售不提前释放履约；发票上传幂等/失败可追踪；不新建发票/预售表 |
 | 对账 | 导入去重；订单/SKU/售后/费用匹配；差异任务；确认后只读 | 差异有原因+闭环；权限仅财务确认 |
 | 权限/数据范围/PII | 店铺授权范围；跨店拒绝+审计；地址解密权限+审计；掩码读面；原始报文脱敏/留存；凭据不回显 | 越权 403；每次揭示/解密/重放/重映射有审计；明文不落日志 |
 | 回归 | 既有销售/库存/OMS/零售/全渠道测试 | `--failed` 0 回归 |
@@ -879,6 +906,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 |---|---|---|
 | v0.1 | 2026-12-15 | 由 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖模式）细化：冻结 9 张新表（`channel_shop`、`channel_inbound_event`、`channel_order_raw`、`channel_order_ext`、`channel_listing`、`delivery_restriction`、`channel_after_sale`、`channel_settlement_bill`、`channel_settlement_line`）、字段/索引/守卫/状态机、状态映射与事件白名单、规则扩展契约（复用全渠道 `order_processing_rule`/`rule_hit_log`）、库存同步防超卖公式、停发/面单/发货回传、售后闭环、账单对账、适配 SPI、API/事件/错误码、权限/PII/审计、P0–P3 任务卡与门禁 DoD、Q1–Q10 默认验收 |
 | v0.2 | 2026-12-15 | 与全渠道 spec 跨文档对齐：§1.2 明确单一所有者（规则白名单归全渠道、`channel_settlement_bill`/`channel_shop`/`delivery_restriction` 归本 spec）；§3.3 ATP 改为透传 `listing_override` 由 `omni_atp_service` 一次计算（新增 `fixed_virtual_approval_id`）；§3.5 增加与全渠道售后入口/`cases`/幂等键/事件契约衔接；迁移依赖（O4 晚于 P0、P1/P2 依赖 O1/O2/O3/O5）；CHANGELOG 记录 |
+| v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`；`channel_after_sale` 增 `return_tracking_no/return_shipped_at/return_received_at/platform_evidence_refs`；§3.2 预售单处理；§3.4 复用 `carrier_capability` 快递优选；§3.5 退货物流/收货/举证；新增 §3.7 发票上传/隐私号续期/揽收超时与虚假发货风险；§4.3 C6 合规监控；SPI 增 `get_return_label`/`submit_after_sale_evidence`/`upload_invoice`/`refresh_privacy_number`；task_kind/事件/错误码/验收/测试补充 |
 
 ## 上游与参考
 

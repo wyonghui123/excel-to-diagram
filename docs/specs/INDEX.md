@@ -1,21 +1,22 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 567 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 568 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (441)
+## （根目录） (442)
 
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
 - [Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）](spec-pii-permission-adaptation-2026-12-15.md) · 117 行 · 2026-12-15
-- [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1176 行 · 2026-12-15
+- [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1207 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
 - [Spec：领域层规则配置补齐（taxonomy · 状态机 · 单据/取号 · 字段策略 · PII/生命周期）](spec-domain-rule-config-completion-2026-12-15.md) · 298 行 · 2026-12-15
 - [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
-- [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 889 行 · 2026-12-15
+- [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 917 行 · 2026-12-15
 - [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
 - [研究：跨领域 PII 权限盘点与收敛建议（只读评估清单）](research-pii-permission-inventory-2026-12-15.md) · 87 行 · 2026-12-15
 - [全渠道经营研究报告（统一库存 · 全渠道订单 · 门店履约 · 通退通换 · 会员 OneID · 结算与治理）](research-omnichannel-retail-2026-12-15.md) · 323 行 · 2026-12-15
+- [全渠道 × B2C 电商头部产品补充研究（规格缺口复盘）](research-omnichannel-b2c-benchmark-gap-2026-12-15.md) · 70 行 · 2026-12-15
 - [B2C 电商模块研究（领域分解 · 对象清单 · 分期建议）](research-b2c-ecommerce-module-2026-12-15.md) · 522 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14

@@ -1,6 +1,6 @@
 # Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）
 
-> 状态：**评审稿 v0.2（2026-12-15：与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.3（2026-12-15：v0.3 补头部产品缺口 §4.10/取货时段/客服操作矩阵等，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
 > 上游：`research-omnichannel-retail-2026-12-15.md`（全渠道研究）、`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖收缩版）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10 / T23–T30 / 单一事实）、`spec-retail-module-scope-2026-12-13.md`（v0.23：R1–R6 已落地、D-R15/D-R16/D-R98）、`spec-pii-permission-adaptation-2026-12-15.md`（PII/revealable 口径）、`spec-integration-module-2026-11-15.md`。
 > 范围：只做**范围、对象契约、状态机、规则口径、分期任务卡**，不含实现代码；字段级以「对象契约表」表达（非 DDL，落地时按 DDL 规范转 YAML）。
 > 迁移号占位：O1=`v580`、O2=`v581`、O3=复用/无新表（如需 =`v582`）、O4=`v583`、O5=财务域另排（**开发前按当时最新迁移号重排；注意 retail 离线 T4 已预占 `v578`**）。
@@ -36,6 +36,7 @@
 | 0.22 | 迁移与开关 | 新表按 `tenant_id` 隔离；配置表不自动挂菜单（`skip_auto_menu`）；功能开关按租户/门店配置在 `inventory_policy`/`location_fulfillment_profile` 的 `is_enabled`，不引入代码级 feature flag |
 | 0.23 | 测试入口 | 统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；每个期次附契约/状态机/门禁测试与 DoD（§8） |
 | 0.24 | 分期 | O1 门店档案+共享库存/ATP（`v580`）→ O2 门店履约（`v581`）→ O3 BORIS 售后 → O4 会员 OneID+统一视图/客服（`v583`）→ O5 财务域结算 → O6 按业务触发；先 1 区域 + 1–2 直营门店试点 |
+| 0.25 | 头部缺口补充（v0.3） | 不新增表：复用 `delivery_slot`（取货/路边自提时段容量）+ `carrier_capability`（承运商服务级别/能力）与 route 参数；新增流程/API/字段：承诺重算与短拣替代（§4.10）、BOPIS 附近门店/时段/curbside（§3.3/§6.1）、RMA/退货物流/取件（§3.4）、客服操作矩阵（§5.2）、会员归属门店 `home_location_id`（§2.5.1） |
 
 ---
 
@@ -293,7 +294,7 @@
 | `split_merge` | `split_order` / `merge_orders` / `hold_for_combine` | `fulfillment_orders/lines`（`parent_line_id`/`split_reason`） | O2 |
 | `gift` | `add_gift_line` / `require_combined_ship` | 履约行/备注 | O2(可选) |
 | `after_sale` | `allow_return` / `deny_return` / `route_return_location` / `refund_mode` / `require_inspection` / `allow_exchange` | `cases` 处理结果 / `sales_orders(return)` / `retail_returns` / `fulfillment_pickup` | O3 |
-| `redispatch` | `reroute_order` / `reassign_carrier` / `cancel_and_refund` | `change_requests` / OMS 改派 / `task` | O2 |
+| `redispatch` | `reroute_order` / `re_allocate` / `substitute_item` / `reassign_carrier` / `cancel_and_refund`（短拣/替代/承诺重算见 §4.10） | `change_requests` / OMS 改派 / 履约行 / `task` | O2 |
 | `settlement` | `attribute_performance` / `split_commission` / `internal_settle` | 财务域（O5，§2.7） | O5 |
 | `member_earn` | `earn_points` / `earn_growth` / `tier_upgrade` | `member_growth_ledger` / `member_account`（§4.7） | O4 |
 
@@ -321,6 +322,7 @@
 | `primary_phone_hash` | string(64) | 否 | — | 索引；服务计算（规范化后 SHA-256） | 归并查找键，不单独作为绑定事实（绑定事实在 `member_identity`） |
 | `register_channel` | string(32) | 是 | — | `pos` / `web` / `miniprogram` / 平台渠道码 | 首次入会渠道 |
 | `register_shop_id` | integer | 否 | — | FK `channel_shop.id`（平台店）或 `location.id`（门店，按 `register_channel` 口径） | 入会门店/店铺 |
+| `home_location_id` | integer | 否 | — | FK `location.id` | 归属/服务门店（招募/服务归属，用于门店业绩归属与导购服务；可空=未指定；变更审计） |
 | `register_at` | datetime | 是 | now | — | 入会时间 |
 | `last_active_at` | datetime | 否 | — | — | 最近一次识别/消费时间（异步更新） |
 | `remark` | string(500) | 否 | — | — | 备注 |
@@ -489,6 +491,8 @@ append-only 守卫；`unmerge` 必须能找到对应 `merge` 快照。
 | `task` | `type/status/doc_ref_type/doc_ref_id/due_at/sla/priority/origin_key` | 门店拣货/打包/交接/核销/验货/校准/重派任务 | 否 |
 | `holds` / `change_requests` / `approval` | 既有契约 | 挂起释放、改址/改派、权限审批 | 否 |
 | `party` / `party_addresses` | `party_type='person'` 等 | 会员身份底座与地址 | 否 |
+| `delivery_slot` | `location_id/slot_date/start_time/end_time/capacity/reserved_qty/cutoff_at`（按实际 schema 字段对齐） | BOPIS/curbside/即时配送的取货/送达时段容量与预约（不新建时段表） | 否 |
+| `carrier_capability` | `carrier_name/service_level/capability/effective_from/effective_to/status` 等 | 门店发货/快递优选的承运商服务级别、覆盖能力（冷链/大件/拦截/面单）、时效与成本评分输入 | 否（费率/成本估算可按 route action params 或既有运价配置，不私加列） |
 
 > 原则：若实现中发现必须扩列（如 `fulfillment_order_line` 缺 OMS 已规划的 `decision_key/decided_at`），按所属对象 spec 变更流程补，不在本 spec 私加列。
 
@@ -550,10 +554,11 @@ append-only 守卫；`unmerge` 必须能找到对应 `merge` 快照。
 
 | 步 | 动作 | 对象/服务 | 规则/幂等 |
 |---|---|---|---|
-| B1 | 下单选择自提门店 | ATP 查询 API（§6.1）返回门店 `pickup_atp` | **行级校验**：默认要求所选行在该店可提；购物车整单默认要求全部行可提（`allow_partial_pickup=false`），否则提示换店/拆单/调拨；不可超卖 |
+| B1 | 查询附近门店可提与时段 | `POST /api/omni/pickup/stores/query`：按收货地/定位返回距离、`pickup_atp`、门店能力（`bopis/curbside`）、可选取货时段（复用 `delivery_slot.capacity/reserved_qty/cutoff_at`） | 只读查询不占库存/时段；无能力/停用/加盟排除；可按距离排序与上限裁剪 |
+| B1a | 下单选择自提门店与时段 | 选店 + 时段预约（`delivery_slot` 占用/释放；容量满则不可选）；整单/行级校验（§B1） | 时段占用幂等（下单/支付超时释放）；`curbside` 需 `curbside_enabled=true`；不可超卖/超时段容量 |
 | B2 | 生成提货核销与预占 | `fulfillment_pickup`（`pickup_mode ∈ in_store/curbside/locker`、`pickup_code` 一次性、`authorized_pickup_name/phone`、`pickup_expires_at` = 备货完成 + 保留时长，默认 72h 可配）+ `inventory_reservation(peg_type='hard', demand_object_type='fulfillment_line')` | `pickup_code` 全局唯一且一次性；核销幂等键 `idempotency_key` |
 | B3 | 门店备货上架任务 | `task(store_pick)` → `fulfillment_pickup.status='ready'`（可部分 ready 按行） | 备货超时 → task 升级/重派 |
-| B4 | 到店核销/部分提货 | `confirm_fulfillment_pickup` + `fulfillment_pickup_lines(qty_picked)` | 部分提货后未提部分保持 pending/ready；核销需权限 `fulfillment_pickup:confirm`；受权提货人校验（PII 态不展示明文，掩码核对） |
+| B4 | 到店核销/部分提货/路边自提 | `confirm_fulfillment_pickup` + `fulfillment_pickup_lines(qty_picked)`；`curbside`：顾客到达签到（`task_kind='curbside_checkin'`，含到达时间/车位/车辆标识最小化记录）→ 店员送达核销 | 部分提货后未提部分保持 pending/ready；核销需权限 `fulfillment_pickup:confirm`；受权提货人校验（PII 态不展示明文，掩码核对）；签到/核销幂等 |
 | B5 | 到期未提回收 | 定时任务：`expire_fulfillment_pickup` → 释放预占 → 平台/订单侧按规则退款或退回可售 | 回收先于退款（遵循 OMS v35）；生成 `task` 通知顾客；加盟店不参与时不得选为自提店 |
 | B6 | 跨店提货（可选） | 按 OMS 规则走「调拨交付 → 到店 → 提货」两段 | 不做跨法人直接提货（V8） |
 
@@ -562,6 +567,7 @@ append-only 守卫；`unmerge` 必须能找到对应 `merge` 快照。
 | 步 | 动作 | 对象/服务 | 规则/幂等 |
 |---|---|---|---|
 | C1 | 发起售后 | 统一售后入口：`cases(case_type='omni_after_sale')`（来源：平台 `channel_after_sale` / 客服 / 门店 / 顾客） | 幂等键：`platform_after_sale_no` 或 `(order_id, line_id, request_seq)`；从平台同步时挂 `external_ref` |
+| C1a | RMA/退货码、取件与寄回 | 生成 RMA 参考（统一用退货单号/售后 case 号，不另建 RMA 表）；支持门店送修/自行寄回/上门取件预约（复用 `delivery_slot`/承运商与逆向物流；平台取件/面单走 B2C 适配器 `get_return_label`）；登记退货物流单号与寄出时间，到店/到仓收货登记 | 退货物流单号/收货/举证材料存 `channel_after_sale`（平台侧）或 case/退货单证据；幂等键 `after_sale_case_id`；未登记寄出/无物流不进入验货完成；平台举证时限进 task |
 | C2 | 原单定位与鉴权 | 按 `sales_order.source_order_no` / 手机号哈希 / 核销码查询；跨店查单需数据范围 + 审计 | PII 查看走 revealable + `sales_order:sensitive_read` |
 | C3 | 售后策略判定 | `order_processing_rule(rule_type='after_sale')`：窗口、品类可退、拆封/质检、原路退/门店代收、是否允许换货/仅退款、平台时效与仲裁 SLA、是否需验货 | 命中写 `rule_hit_log`；拒绝返回明确码 `AFTER_SALE_WINDOW_EXPIRED` 等；平台单同时校验平台规则（不满足平台时效即拒绝/转平台仲裁） |
 | C4 | 退货路径判定（BORIS） | 策略动作 `route_return_location`：门店可退（`return_center_enabled=true` 且 `share_policy='shared'`）或平台寄回/仓库 | 门店不可退 → 回落平台寄回；跨渠道退款方式按 `refund_mode/refund_channel` 配置 |
@@ -816,6 +822,17 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 - 盘点（`inventory_count`）+ 差异审批（`approval`）→ 库存调整（`inventory_adjustment`）→ 触发 §4.2 策略预占刷新 → 若因此导致已承诺软锁不足：按优先级保留硬锁，释放/重派软锁，生成 `task` 告警（`INVENTORY_CALIBRATION_SHORTAGE`）。
 - 盘点结果不影响零售日结（日结仍只算钱箱/交易）；校准记录进 KPI「库存准确率」。
 
+### 4.10 承诺重算、门店短拣/替代与部分履约（O2 补充）
+
+1. **承诺（Promise）与重算**：路由落 `promised_ship_date`/`promised_delivery_date`；当 ATP 变化（预占/锁/盘点/短拣）、门店停发/暂停、产能超限、承运商不可用/停发（`delivery_restriction`）或平台承诺变更时，重算受影响未发货履约行的承诺时间（`task_kind='promise_recalc'`，记原/新承诺与原因）；重算不修改已发货行；新承诺仍由 ATP + 产能 + 截单硬过滤校验，不满足则进入重派/拆单/取消流程。
+2. **门店短拣/缺货上报**：门店备货时发现实际不可拣（破损/账实不符/被占用）→ 在任务上提交短拣（数量/原因/证据最小化），生成 `task_kind='store_short_pick'` 并触发 `redispatch` 规则动作：
+   - `substitute_item`：经规则/人工确认可替代品（同 SKU 替代/等价品，需顾客/平台同意，差价按原单/规则处理；不私改销售订单数量，走换货/替换行）；
+   - `re_allocate`：剩余未拣数量重选门店/仓（拆单，保留 `parent_line_id`/`split_reason`，仍受 ATP/产能/停发过滤）；
+   - `cancel_and_refund`：无法履约部分按规则部分取消/退款（财务请求，幂等键 `order:{id}:line:{lid}:cancel`）；平台单需按平台规则回传。
+   - 短拣不得静默关闭任务或伪造拣货完成；短拣率进入 KPI（备货准确率/短拣率）。
+3. **部分发货/部分履约**：按行/按包裹部分履约（一单多包、部分提货、部分签收）复用 `fulfillment_order_lines`/`handling_units`/`shipments` 与 `sales_orders` 状态投影；未履约部分按规则保留 backorder（有承诺/窗口）或取消退款；部分履约不得重复预占（预占核销按实际履约数量）。
+4. **替代/短拣审批**：高价值或平台限制替代/部分取消时走 `approval`；全部动作写 `rule_hit_log` 与审计。
+
 ---
 
 ## 5. 权限、PII、审计与数据范围
@@ -846,6 +863,13 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 - **跨店查单**：默认拒绝；具备显式权限（如 `omni_order:cross_store_read`）才可查，每次写入 `audit_logs(action='cross_store_query', target_order_id, reason)`；地址/手机号仅在揭示权限下解密并单独审计。
 - **加盟/寄售门店**：数据范围默认只看本店 POS 与自有任务；不可看其他门店/线上客户 PII。
+- **客服操作能力矩阵（非只读工作台）**：客服在数据范围与权限内可执行（全部写审计，含前后值/原因/会话/工单号）：
+  - 查单/查会员（脱敏）/查物流/查退款进度（跨店查单审计）；
+  - 改地址/改约（限未发货/未备货完成阶段，遵循 OMS 改址三阶段门禁；门店自提改时段需 `delivery_slot` 容量校验）；
+  - 取消订单（未发货可直接取消并释放预占；已发货走拦截/退货）；部分取消/仅退款/补发/换货发起（转 `cases`/售后流程）；
+  - 退款/赔偿/优惠补偿需按金额阈值走 `approval`（阈值配置在规则/审批流，不写死代码）；超阈值无审批不得执行；
+  - 平台售后同步单的举证材料补充（引用 `channel_after_sale` 协议，不绕过平台时限）；
+  - 禁止：直接改价格/改库存数量/改已过账财务数据/删除审计；任何越权尝试记审计告警。
 
 ### 5.3 PII 与同意
 
@@ -920,6 +944,12 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 - 配套：`POST /api/omni/atp/locks/confirm`（下单/支付回调内部服务调用）、`POST /api/omni/atp/refresh`（策略刷新任务内部接口，带 scope 与幂等键）。
 - 服务：`omni_atp_service.query(...)` 单点实现（禁止在路由/售后/平台适配器内重复写公式）。
 
+**取货门店查询与时段预约 API（O2，补充）**：
+
+- `POST /api/omni/pickup/stores/query`（权限：`sales_order:read` 或自助场景公开只读带签名/限流）：入参 `{lat,lng | address/region_code, item_lines[], need_by?, pickup_mode}`；返回附近可提门店列表（距离、`pickup_atp`、能力开关、可选取货时段与剩余容量、停用状态）；**只读**，不占库存/不建预占；门店筛选复用 `location_fulfillment_profile`（`bopis_enabled/curbside_enabled/status/share_policy/ownership_type`）。
+- `POST /api/omni/pickup/slots/reserve` / `POST /api/omni/pickup/slots/release`（内部/下单链路）：基于 `delivery_slot`（`capacity/reserved_qty/cutoff_at`）原子占用/释放时段；幂等键 `order:{id}:slot:{slot_id}`；容量满返回 `PICKUP_SLOT_FULL`；超时未支付/取消自动释放。
+- `POST /api/omni/pickup/curbside/checkin`（顾客/店员，权限 `fulfillment_pickup:confirm` 或授权链接）：到达签到 → 生成/更新 `task_kind='curbside_checkin'` → 店员送达核销；仅记录最小必要信息（车位/车辆标识按 PII 口径短时保留）。
+
 ### 6.2 路由决策服务（O2）
 
 - 内部服务：`omni_routing_service.decide(sales_order_id, options={preview, force_location_id})` → 返回 `{plan: [{line_id, location_id, promised_ship_date, promised_delivery_date, score_breakdown, rule_id, rule_version}], split: bool, fallback: bool, hit_log_trace_key}`。
@@ -930,7 +960,7 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 ### 6.3 门店工作台读模型（O2）
 
 - `GET /api/omni/store/workspace`（权限：`task:read` + 本店数据范围）：聚合本店待办任务（发货拣货/打包/交接、自提备货/核销、退货验货、校准/冲突）、待自提提货单、异常告警、当前产能负载（`store_capacity_view`：`daily_capacity_qty / today_assigned_qty / open_order_qty / max_open_orders / remaining_capacity / load_ratio`）。
-- 任务执行复用既有 `task` 动作端点（完成/转派/升级），本 spec 只约定 `task_kind` 种子：`store_pick`、`store_pack`、`store_handover`、`pickup_verify`、`return_inspect`、`replenish`、`atp_calibrate`、`offline_conflict`、`channel_off_shelf`。
+- 任务执行复用既有 `task` 动作端点（完成/转派/升级），本 spec 只约定 `task_kind` 种子：`store_pick`、`store_pack`、`store_handover`、`pickup_verify`、`return_inspect`、`replenish`、`atp_calibrate`、`offline_conflict`、`channel_off_shelf`、`store_short_pick`、`promise_recalc`、`curbside_checkin`、`pickup_slot_release`。
 - 自提核销复用 `fulfillment_pickup` 既有动作（`ready`/`confirm`/`expire`/`cancel`），核销请求必须带 `idempotency_key`；部分提货写 `fulfillment_pickup_lines.qty_picked`。
 - 门店读模型**只读**：跨表组装 `fulfillment_order_lines` + `task` + `fulfillment_pickup` + 告警，不写任何事实表。
 
@@ -1042,8 +1072,8 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 |---|---|---|---|
 | `O2-T1` 规则引擎与 DSL | O1-T1 | `order_processing_rule` 求值器（§4.6：白名单/嵌套/优先级/`stop_on_match`/兜底/fail-closed）；动作执行器注册表；`rule_hit_log`（幂等/只追加）；规则 CRUD API + 解释查询 | 字段/动作白名单拒绝未声明项；同输入确定性选规则；命中日志可回溯规则版本；规则变更审计 |
 | `O2-T2` 5 维路由服务 | O2-T1, O1-T3 | `omni_routing_service.decide`（§4.3：硬过滤 + 5 维打分 + tie-break + 拆单/仓回落 + 承诺日期）；写 `fulfillment_order_line.location_id/decision_key/decided_at`；`POST /api/omni/routing/preview`；接入 OMS 建履约行前调用 | 硬过滤逐项用例通过（能力/停发/加盟/截单/产能/距离/ATP）；打分与 tie-break 可复现；无可行门店走拆单/仓/挂起；不改订单行；preview 不落事实 |
-| `O2-T3` 门店作业与自提核销 | O2-T2 | `task_kind` 种子（`store_pick/store_pack/store_handover/pickup_verify`）与任务生成（`origin_key` 幂等）；`GET /api/omni/store/workspace` + `store_capacity_view`；自提核销/部分提货/到期回收接入 `fulfillment_pickup(_lines)` | 门店任务从生成→完成闭环；部分提货核销码一次性/幂等；到期未提先回收再退款路径触发；门店只读本店数据；工作台不写事实 |
-| `O2-T4` 承诺监控与超时重派 | O2-T2, O2-T3 | 定时扫描 `promised_ship_date`/`pickup_expires_at` → `omni.fulfillment.timed_out` → `rule_type='redispatch'` 动作（催办/改派/换承运商/取消退款）；`change_requests` 接入；`task` 升级 SLA | 超时生成事件与升级 task；改派换店仍满足 ATP 与硬过滤并留血缘；`cancel_and_refund` 走财务请求；重派不修改销售订单行 |
+| `O2-T3` 门店作业与自提核销 | O2-T2 | `task_kind` 种子（`store_pick/store_pack/store_handover/pickup_verify/store_short_pick/curbside_checkin`）与任务生成（`origin_key` 幂等）；`GET /api/omni/store/workspace` + `store_capacity_view`；BOPIS 附近门店查询/时段预约（复用 `delivery_slot`）/curbside 签到；自提核销/部分提货/到期回收接入 `fulfillment_pickup(_lines)` | 门店任务从生成→完成闭环；时段容量并发占用不超卖/取消释放；部分提货核销码一次性/幂等；到期未提先回收再退款路径触发；门店只读本店数据；工作台不写事实 |
+| `O2-T4` 承诺重算/短拣替代与超时重派 | O2-T2, O2-T3 | 定时扫描 `promised_ship_date`/`pickup_expires_at` → `omni.fulfillment.timed_out` → `rule_type='redispatch'` 动作（催办/改派/换承运商/取消退款）；承诺重算（ATP/停发/产能/短拣触发）；门店短拣上报 → 替代/重派/部分取消退款（§4.10）；`change_requests` 接入；`task` 升级 SLA；承运商能力复用 `carrier_capability` | 超时生成事件与升级 task；改派换店/替代仍满足 ATP 与硬过滤并留血缘；短拣不静默关闭、不伪造完成；部分履约预占按实际核销不重复占用；`cancel_and_refund` 走财务请求；重派不修改销售订单行 |
 | `O2-T5` 订单接入与回传联调 | O2-T2, B2C 适配器 | 自营/平台订单进入 `sales_orders` 后自动触发路由与任务；发货/自提完成回传平台（幂等）；退货地址/面单引用 `location_fulfillment_profile` | 平台单或自营单走通 SFS 与 BOPIS 全链路；回传重复/失败可重试不重复发货；`omni_order_view` 可查全链路状态 |
 | `O2-T6` 门禁与测试 | O2-T1..T5 | 路由/规则单测（条件白名单、打分、兜底）、任务生成幂等测试、BOPIS E2E（备货→核销→部分提货→到期）、超时重派测试、权限/数据范围测试、架构守卫（禁硬编码门店/平台/停发） | 全绿；`--failed` 无回归；路由决策预览与落库一致；门店越权/跨店查询审计通过 |
 
@@ -1165,6 +1195,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 |---|---|---|
 | v0.1 | 2026-12-15 | 由 `research-omnichannel-retail-2026-12-15.md`（v0.1）细化：冻结 11 张新表（`location_fulfillment_profile`、`inventory_policy`、`order_processing_rule`、`rule_hit_log` + 会员 7 表）、字段/索引/守卫/状态机、四层库存与 ATP 公式、5 维路由、锁生命周期与离线仲裁、售后策略与两条退货链、规则 DSL、会员 OneID/积分等级/能力矩阵、权限/PII/审计矩阵、API/事件/错误码、O0–O6 任务卡与门禁 DoD、Q1–Q12 默认值验收 |
 | v0.2 | 2026-12-15 | 与 B2C 电商 spec 跨文档对齐：新增 §1.5 边界/单一真源/路线依赖；`channel_settlement_bill(_line)` 归属电商域（B2C spec 所有，本 spec 只读引用）；规则白名单登记处确认为本 spec 并并入 B2C 扩展（`route.select_carrier` 等）；ATP 服务统一接收 `listing_override` 计算 `platform_report_qty`/下架阈值；`channel_code` 枚举统一来源 B2C `channel_shop`；`delivery_restriction` 接入路由硬过滤；迁移依赖说明（O4 晚于 B2C P0） |
+| v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：新增 §4.10 承诺重算/门店短拣替代/部分履约；BOPIS 附近门店/时段/curbside（复用 `delivery_slot`）；§3.4 C1a RMA/退货物流/取件与举证；§2.6 复用 `carrier_capability`；§5.2 客服操作能力矩阵；§2.5.1 `member_account.home_location_id`；§6.1 取货门店查询与时段/curbside API；`task_kind` 与 O2 任务卡验收补充 |
 
 ## 上游与参考
 
