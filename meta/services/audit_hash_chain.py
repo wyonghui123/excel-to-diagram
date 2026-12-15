@@ -58,12 +58,59 @@ def _last_hash_before(conn: sqlite3.Connection, start_id: int) -> str:
     return (row[0] if row and row[0] else ZERO_HASH)
 
 
+def _rechain_tail(conn: sqlite3.Connection, after_id: int, prev_hash: str,
+                  batch: int = 500) -> int:
+    """补链后把已串链尾部重新接到新链尾（仅在边界不连续时才重算）。
+
+    历史 NULL 行位于首条已串链行之前时，该已串链行的 ``prev_hash`` 通常从链
+    起点算起；前序行补链后会生成新的链尾 hash，此时必须把整个已串链尾部按
+    顺序重算 ``prev_hash/row_hash``，否则 verify 会在边界报 ``prev_hash_mismatch``。
+    边界已连续时不做任何改写（保留原有校验结果）。
+    """
+    cur = conn.execute(
+        f"SELECT id, prev_hash FROM {AUDIT_TABLE} WHERE id > ? AND row_hash IS NOT NULL "
+        "ORDER BY id ASC LIMIT 1",
+        (after_id,),
+    )
+    first = cur.fetchone()
+    if first is None or first[1] == prev_hash:
+        return 0
+
+    cur = conn.execute(
+        f"SELECT id FROM {AUDIT_TABLE} WHERE id > ? AND row_hash IS NOT NULL ORDER BY id ASC",
+        (after_id,),
+    )
+    tail_ids = [r[0] for r in cur.fetchall()]
+    processed = 0
+    for i in range(0, len(tail_ids), batch):
+        ids = tail_ids[i:i + batch]
+        placeholders = ','.join('?' for _ in ids)
+        cur = conn.execute(
+            f"SELECT {', '.join(HASH_FIELDS)}, id FROM {AUDIT_TABLE} "
+            f"WHERE id IN ({placeholders}) ORDER BY id ASC",
+            ids,
+        )
+        for row in cur.fetchall():
+            rec_id = row[-1]
+            record = {field: row[idx] for idx, field in enumerate(HASH_FIELDS)}
+            row_prev = prev_hash
+            prev_hash = compute_row_hash(prev_hash, record)
+            conn.execute(
+                f"UPDATE {AUDIT_TABLE} SET prev_hash=?, row_hash=? WHERE id=?",
+                (row_prev, prev_hash, rec_id),
+            )
+            processed += 1
+        conn.commit()
+    return processed
+
+
 def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500) -> int:
     """补齐未串链的历史行（只补第一条已串链行之前的空洞）。
 
     中部空洞（已串链行之后仍有 NULL 行）无法只补当前行——后续行的 prev_hash
     已经指向更早的哈希，补了反而制造断链。此类情况打印告警并跳过，交由人工
-    决定是否全量重建。
+    决定是否全量重建。前序空洞补链后若已串链尾部边界不连续，会按顺序重算
+    尾部 hash 保持整链连续。
 
     Returns:
         实际补链的行数
@@ -111,6 +158,8 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
             processed += 1
         conn.commit()
         print(f"  [BACKFILL] {processed}/{len(fillable)} done")
+    if first_hashed is not None:
+        _rechain_tail(conn, fillable[-1], prev_hash, batch=batch)
     reset_chain_cache()
     return processed
 

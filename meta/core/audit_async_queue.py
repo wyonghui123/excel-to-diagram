@@ -31,6 +31,8 @@ from typing import Optional, Dict, Any, List
 
 # [V007.15 L4.5] observability metrics
 from meta.core.observability import metrics_inc
+# [D14-06] 异步批量写入同样串 hash 链（与同步路径同一套算法/字段口径）
+from meta.core.audit_hash import ZERO_HASH, compute_row_hash
 
 logger = logging.getLogger(__name__)
 
@@ -196,61 +198,127 @@ class AuditAsyncQueue:
             )
             self._mark_batch_failed(batch, str(e))
 
+    # audit_logs 表的 27 个字段 (V007.15 兼容 v2 schema)
+    _BASE_COLUMNS = (
+        "object_type", "object_id", "action", "field_name", "old_value", "new_value",
+        "user_id", "user_name", "ip_address", "user_agent", "created_at",
+        "trace_id", "transaction_id", "agent_id", "agent_session_id", "tool_call_id",
+        "agent_reasoning", "status", "extra_data", "parent_object_type", "parent_object_id",
+        "log_category", "log_level", "outcome", "retention_until", "cascade_root_id", "cascade_root_action"
+    )
+
+    @staticmethod
+    def _row_values(audit: Dict[str, Any]) -> tuple:
+        return (
+            audit.get('object_type') or '_unknown',
+            str(audit.get('object_id')) if audit.get('object_id') is not None else '',
+            audit.get('action') or 'UNKNOWN',
+            audit.get('field_name') or '',
+            str(audit.get('old_value')) if audit.get('old_value') is not None else '',
+            str(audit.get('new_value')) if audit.get('new_value') is not None else '',
+            str(audit.get('user_id')) if audit.get('user_id') is not None else '',
+            audit.get('user_name') or '',
+            audit.get('ip_address') or '',
+            audit.get('user_agent') or '',
+            audit.get('created_at') or '',
+            audit.get('trace_id'),
+            audit.get('transaction_id'),
+            audit.get('agent_id'),
+            audit.get('agent_session_id'),
+            audit.get('tool_call_id'),
+            audit.get('agent_reasoning'),
+            audit.get('status') or 'written',
+            audit.get('extra_data'),
+            audit.get('parent_object_type'),
+            str(audit.get('parent_object_id')) if audit.get('parent_object_id') is not None else None,
+            audit.get('log_category') or 'business',
+            audit.get('log_level') or 'INFO',
+            audit.get('outcome') or 'success',
+            audit.get('retention_until'),
+            str(audit.get('cascade_root_id')) if audit.get('cascade_root_id') is not None else None,
+            audit.get('cascade_root_action'),
+        )
+
+    @staticmethod
+    def _chain_record(audit: Dict[str, Any]) -> Dict[str, Any]:
+        """构造参与 hash 的行口径（与实际落库值一致，不产生默认值漂移）。"""
+        return {
+            'object_type': audit.get('object_type') or '_unknown',
+            'object_id': str(audit.get('object_id')) if audit.get('object_id') is not None else '',
+            'action': audit.get('action') or 'UNKNOWN',
+            'field_name': audit.get('field_name') or '',
+            'old_value': str(audit.get('old_value')) if audit.get('old_value') is not None else '',
+            'new_value': str(audit.get('new_value')) if audit.get('new_value') is not None else '',
+            'user_id': str(audit.get('user_id')) if audit.get('user_id') is not None else '',
+            'user_name': audit.get('user_name') or '',
+            'ip_address': audit.get('ip_address') or '',
+            'user_agent': audit.get('user_agent') or '',
+            'created_at': audit.get('created_at') or '',
+            'trace_id': audit.get('trace_id'),
+            'transaction_id': audit.get('transaction_id'),
+            'agent_id': audit.get('agent_id'),
+            'agent_session_id': audit.get('agent_session_id'),
+            'tool_call_id': audit.get('tool_call_id'),
+            'agent_reasoning': audit.get('agent_reasoning'),
+            'log_category': audit.get('log_category') or 'business',
+            'log_level': audit.get('log_level') or 'INFO',
+            'outcome': audit.get('outcome') or 'success',
+            'parent_object_type': audit.get('parent_object_type'),
+            'parent_object_id': str(audit.get('parent_object_id')) if audit.get('parent_object_id') is not None else None,
+            'cascade_root_id': str(audit.get('cascade_root_id')) if audit.get('cascade_root_id') is not None else None,
+            'cascade_root_action': audit.get('cascade_root_action'),
+            'retention_until': audit.get('retention_until'),
+            'extra_data': audit.get('extra_data'),
+        }
+
+    @staticmethod
+    def _conn_supports_chain(conn) -> bool:
+        try:
+            cur = conn.execute("PRAGMA table_info(audit_logs)")
+            names = {row[1] for row in cur.fetchall()}
+        except Exception:
+            return False
+        return {'prev_hash', 'row_hash'} <= names
+
+    @staticmethod
+    def _last_hash_on(conn) -> str:
+        cur = conn.execute(
+            "SELECT row_hash FROM audit_logs WHERE row_hash IS NOT NULL "
+            "ORDER BY id DESC LIMIT 1"
+        )
+        row = cur.fetchone() if cur is not None else None
+        if not row:
+            return ZERO_HASH
+        value = row[0] if isinstance(row, (tuple, list)) else row['row_hash']
+        return value or ZERO_HASH
+
     def _do_flush_batch(self, batch: List[Dict[str, Any]]) -> None:
         """批量 INSERT 到 audit_logs (1 个事务)
 
-        27 个字段 × N 条 = 1 个 INSERT 语句 (multi-row VALUES)
+        27 个字段 × N 条 = 1 个 INSERT 语句 (multi-row VALUES)；
+        表有 prev_hash/row_hash 列时在同事务内逐行补链（一次性回读上一条 hash）。
         """
-        # audit_logs 表的 27 个字段 (V007.15 兼容 v2 schema)
-        columns = (
-            "object_type", "object_id", "action", "field_name", "old_value", "new_value",
-            "user_id", "user_name", "ip_address", "user_agent", "created_at",
-            "trace_id", "transaction_id", "agent_id", "agent_session_id", "tool_call_id",
-            "agent_reasoning", "status", "extra_data", "parent_object_type", "parent_object_id",
-            "log_category", "log_level", "outcome", "retention_until", "cascade_root_id", "cascade_root_action"
-        )
-
-        # 构造 multi-row INSERT
-        placeholders = ",".join(["(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"] * len(batch))
-        sql = f"INSERT INTO audit_logs ({','.join(columns)}) VALUES {placeholders}"
-
-        params = []
-        for audit in batch:
-            row = (
-                audit.get('object_type') or '_unknown',
-                str(audit.get('object_id')) if audit.get('object_id') is not None else '',
-                audit.get('action') or 'UNKNOWN',
-                audit.get('field_name') or '',
-                str(audit.get('old_value')) if audit.get('old_value') is not None else '',
-                str(audit.get('new_value')) if audit.get('new_value') is not None else '',
-                str(audit.get('user_id')) if audit.get('user_id') is not None else '',
-                audit.get('user_name') or '',
-                audit.get('ip_address') or '',
-                audit.get('user_agent') or '',
-                audit.get('created_at') or '',
-                audit.get('trace_id'),
-                audit.get('transaction_id'),
-                audit.get('agent_id'),
-                audit.get('agent_session_id'),
-                audit.get('tool_call_id'),
-                audit.get('agent_reasoning'),
-                audit.get('status') or 'written',
-                audit.get('extra_data'),
-                audit.get('parent_object_type'),
-                str(audit.get('parent_object_id')) if audit.get('parent_object_id') is not None else None,
-                audit.get('log_category') or 'business',
-                audit.get('log_level') or 'INFO',
-                audit.get('outcome') or 'success',
-                audit.get('retention_until'),
-                str(audit.get('cascade_root_id')) if audit.get('cascade_root_id') is not None else None,
-                audit.get('cascade_root_action'),
-            )
-            params.extend(row)
+        base_rows = [self._row_values(audit) for audit in batch]
 
         # 提交到 WriteQueue
         def _do_execute(conn):
             conn.execute("BEGIN IMMEDIATE")
             try:
+                columns = self._BASE_COLUMNS
+                params: List[Any] = []
+                if self._conn_supports_chain(conn):
+                    prev_hash = self._last_hash_on(conn)
+                    columns = self._BASE_COLUMNS + ("prev_hash", "row_hash")
+                    for audit, row in zip(batch, base_rows):
+                        row_prev = prev_hash
+                        prev_hash = compute_row_hash(row_prev, self._chain_record(audit))
+                        params.extend(row + (row_prev, prev_hash))
+                else:
+                    for row in base_rows:
+                        params.extend(row)
+                placeholders = ",".join(
+                    "(" + ",".join("?" for _ in columns) + ")" for _ in batch)
+                sql = f"INSERT INTO audit_logs ({','.join(columns)}) VALUES {placeholders}"
                 conn.execute(sql, params)
                 conn.commit()
             except Exception:

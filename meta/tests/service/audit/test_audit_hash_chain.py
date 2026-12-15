@@ -150,6 +150,130 @@ def test_compute_row_hash_is_stable_across_type_affinity(conn):
         ZERO_HASH, dict(record, object_id=123, user_id='123'))
 
 
+class _TxDS:
+    """最小 DataSource 替身：只实现 execute / insert，**不**自动 commit（事务语义）。"""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, params or ())
+
+    def insert(self, table, data):
+        columns = list(data)
+        sql = "INSERT INTO {0} ({1}) VALUES ({2})".format(
+            table, ", ".join(columns), ", ".join("?" for _ in columns))
+        cur = self.conn.execute(sql, tuple(data.values()))
+        return cur.lastrowid
+
+
+def test_insert_after_rollback_keeps_chain_valid(conn):
+    """D14-07：事务内写审计后 ROLLBACK，下一条审计不得指向已回滚的行。"""
+    ds = _TxDS(conn)
+    insert_chained_record(ds, 'audit_logs', _record(object_id='committed'))
+    conn.commit()
+
+    insert_chained_record(ds, 'audit_logs', _record(object_id='rolled-back'))
+    conn.rollback()
+
+    new_id = insert_chained_record(ds, 'audit_logs', _record(object_id='after'))
+    conn.commit()
+
+    rows = conn.execute(
+        "SELECT id, prev_hash, row_hash FROM audit_logs ORDER BY id ASC"
+    ).fetchall()
+    assert rows[-1][0] == new_id
+    assert rows[-1][1] == rows[0][2], '回滚后的 prev_hash 必须指向上一条已提交行'
+    assert verify_chain(conn) == []
+
+
+def test_two_data_sources_alternate_chain_isolated(conn):
+    """D14-07：两个 DB 交替写审计，链不得串到另一个库。"""
+    other_conn = sqlite3.connect(':memory:')
+    create_audit_logs(other_conn)
+    try:
+        ds_a, ds_b = _MemDS(conn), _MemDS(other_conn)
+        insert_chained_record(ds_a, 'audit_logs', _record(object_id='a1'))
+        insert_chained_record(ds_b, 'audit_logs', _record(object_id='b1'))
+        insert_chained_record(ds_a, 'audit_logs', _record(object_id='a2'))
+        insert_chained_record(ds_b, 'audit_logs', _record(object_id='b2'))
+
+        rows_a = conn.execute(
+            "SELECT prev_hash, row_hash FROM audit_logs ORDER BY id ASC").fetchall()
+        rows_b = other_conn.execute(
+            "SELECT prev_hash, row_hash FROM audit_logs ORDER BY id ASC").fetchall()
+        assert rows_a[0][0] == ZERO_HASH and rows_b[0][0] == ZERO_HASH
+        assert rows_a[1][0] == rows_a[0][1]
+        assert rows_b[1][0] == rows_b[0][1]
+        assert verify_chain(conn) == []
+        assert verify_chain(other_conn) == []
+    finally:
+        other_conn.close()
+
+
+def test_backfill_mixed_null_then_chained_keeps_boundary_continuous(conn):
+    """D14-07：2 条 NULL + 1 条已串链行，backfill 后边界必须连续且 verify 通过。"""
+    ds = _MemDS(conn)
+    for i in range(2):
+        ds.insert('audit_logs', {
+            'object_type': 'user', 'object_id': i, 'action': 'CREATE',
+            'created_at': '2026-12-14T00:00:00', 'status': 'written',
+        })
+    # 历史 NULL 行之前未串链，新写入的串链行从链起点开始（prev = ZERO）
+    insert_chained_record(ds, 'audit_logs', _record(object_id='3'))
+
+    assert backfill_chain(conn) == 2
+
+    rows = conn.execute(
+        "SELECT id, prev_hash, row_hash FROM audit_logs ORDER BY id ASC"
+    ).fetchall()
+    assert all(row[1] and row[2] for row in rows)
+    assert rows[1][1] == rows[0][2]
+    assert rows[2][1] == rows[1][2], '已串链行边界 prev_hash 必须接到补链尾部'
+    assert verify_chain(conn) == []
+
+
+class _WriteQueueStub:
+    """WriteQueue 替身：同步在给定连接上执行回调（BEGIN/COMMIT 由回调自行处理）。"""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def submit_and_wait(self, func, *args, **kwargs):
+        return func(self.conn)
+
+
+def test_async_queue_flush_chains_rows_and_tamper_detected(conn):
+    """D14-06：异步队列 flush 的批量记录必须进入 hash 链且可篡改检出。"""
+    from meta.core.audit_async_queue import AuditAsyncQueue
+
+    queue = AuditAsyncQueue(_WriteQueueStub(conn), batch_size=50)
+    for i in range(3):
+        queue.enqueue({
+            'object_type': 'user', 'object_id': str(i), 'action': 'CREATE',
+            'field_name': '', 'old_value': '', 'new_value': 'x',
+            'user_id': '1', 'user_name': 'tester',
+            'created_at': '2026-12-14T00:00:00', 'status': 'written',
+        })
+    queue._flush_now()
+
+    rows = conn.execute(
+        "SELECT id, prev_hash, row_hash FROM audit_logs ORDER BY id ASC"
+    ).fetchall()
+    assert len(rows) == 3
+    assert all(row[1] and row[2] for row in rows), 'flush 行必须带 prev_hash/row_hash'
+    assert rows[0][1] == ZERO_HASH
+    assert rows[1][1] == rows[0][2]
+    assert rows[2][1] == rows[1][2]
+    assert verify_chain(conn) == []
+
+    conn.execute("UPDATE audit_logs SET new_value='tampered' WHERE id=?", (rows[1][0],))
+    conn.commit()
+    tampered = verify_chain(conn)
+    assert [item['id'] for item in tampered] == [rows[1][0]]
+    assert tampered[0]['type'] == 'row_hash_mismatch'
+
+
 #: 老 DDL：v2 列齐全但**没有** prev_hash/row_hash（v318 迁移前的真实形态）
 _LEGACY_AUDIT_DDL = AUDIT_LOGS_DDL.replace(
     '    prev_hash CHAR(64),\n    row_hash CHAR(64),\n', '')

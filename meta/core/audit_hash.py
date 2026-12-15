@@ -18,15 +18,16 @@ import services，故算法与串链写入归 core；``meta/services/audit_hash_
   3. 链是**全局**的（跨租户）。取上一行 hash 的查询故意不带 tenant 谓词，已登记
      ``meta/tests/service/tenant/test_tenant_paths_all.py`` 的 ALLOWLIST。
 
-并发：单进程内 ``_CHAIN_LOCK`` 串行 + 进程内缓存上一行 hash（首次回查 DB），
-保证「读上一行 → 计算 → 插入」不交叉。多进程部署需改为 ``BEGIN IMMEDIATE``；
+并发：单进程内 ``_CHAIN_LOCK`` 串行，并在锁内**回读 DB** 最后一条已提交 hash
+（不保留进程级全局缓存）。这样多个 DB 交替写互不串链，事务回滚后也不会把
+缓存里的「幽灵 hash」写进下一条记录。多进程部署需改为 ``BEGIN IMMEDIATE``；
 当前后端为单进程，故按进程内串行实现。
 """
 import hashlib
 import json
 import logging
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 _logger = logging.getLogger(__name__)
 
@@ -47,7 +48,6 @@ HASH_FIELDS = (
 )
 
 _CHAIN_LOCK = threading.RLock()
-_last_hash: Optional[str] = None
 
 #: 已确认「audit_logs 缺链列」的 DB 标识（降级判定缓存，避免重复 PRAGMA）
 _CHAIN_UNSUPPORTED = set()
@@ -162,23 +162,20 @@ def insert_chained_record(ds, table: str, record: Dict[str, Any]) -> Any:
     Returns:
         新行 id（DataSource.insert / cursor.lastrowid）
     """
-    global _last_hash
     if not supports_chain(ds):
         # 降级：老 DDL 无链列，退回普通插入（审计不能因链能力缺失而丢行）
         record.pop('prev_hash', None)
         record.pop('row_hash', None)
         return _insert_row(ds, table, record)
     with _CHAIN_LOCK:
-        prev_hash = _last_hash or last_chained_hash(ds)
+        # 回读当前 DB 已可见的最后一条已串链 hash（同事务内可见本事务未提交行，
+        # 回滚后自然回落到上一条已提交行；多 DB 各自独立）。
+        prev_hash = last_chained_hash(ds)
         record['prev_hash'] = prev_hash
         record['row_hash'] = compute_row_hash(prev_hash, record)
-        new_id = _insert_row(ds, table, record)
-        _last_hash = record['row_hash']
-        return new_id
+        return _insert_row(ds, table, record)
 
 
 def reset_chain_cache() -> None:
-    """清空进程内缓存（切换 DB / 离线 backfill / 补列后必须调用）。"""
-    global _last_hash
-    _last_hash = None
+    """清空进程内降级判定缓存（切换 DB / 离线 backfill / 补列后调用）。"""
     _CHAIN_UNSUPPORTED.clear()
