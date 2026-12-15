@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 1529f9a85b58
+version: 92a4e6d5a092
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 78
+  total: 79
   covered: 28
   uncovered:
   - absence_request
@@ -25,6 +25,7 @@ coverage:
   - contract_template_version
   - contract_version
   - delivery
+  - delivery_restriction
   - freight_order
   - fulfillment_pickup
   - grir_accrual_run
@@ -949,6 +950,12 @@ objects:
         writable_fields: []
   delivery:
     schema: delivery.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  delivery_restriction:
+    schema: delivery_restriction.yaml
     state_field: status
     posting_state: ''
     source: none

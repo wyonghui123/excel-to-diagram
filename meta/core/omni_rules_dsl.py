@@ -38,7 +38,8 @@ CONDITION_FIELDS: Dict[str, frozenset] = {
         'channel', 'shop_id', 'item_id', 'category_id', 'order_amount',
         'line_qty', 'need_by_hours', 'distance_km', 'location_id',
         'location_group_id', 'ownership_type', 'is_instant', 'has_gift',
-        'has_cold_chain', 'pickup_mode',
+        'has_cold_chain', 'pickup_mode', 'receiver_region_code', 'carrier_id',
+        'service_code', 'is_stop_ship_region', 'blocked_carrier_ids',
     }),
     'split_merge': frozenset({
         'channel', 'shop_id', 'location_id', 'warehouse_id', 'item_id',

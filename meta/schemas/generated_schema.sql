@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 20:12:47.120336
+-- 生成时间: 2026-12-15 22:49:51.834233
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1998,6 +1998,162 @@ CREATE TABLE IF NOT EXISTS change_subscriptions (
     FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
 )
 
+-- 渠道入站事件: 平台推送/回调收件箱（去重与信封证据；不直接建单）
+CREATE TABLE IF NOT EXISTS channel_inbound_events (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
+    external_event_id VARCHAR(128) NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    payload TEXT NOT NULL,
+    occurred_at DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'processing', 'processed', 'failed', 'ignored')),
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    error_message VARCHAR(500),
+    received_at DATETIME NOT NULL,
+    processed_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 渠道货品映射: 内部 SKU 与平台 SKU 映射、价格/库存同步模式与回执镜像
+CREATE TABLE IF NOT EXISTS channel_listings (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER,
+    external_spu_id VARCHAR(64),
+    external_sku_id VARCHAR(64) NOT NULL,
+    platform_title VARCHAR(200),
+    platform_price REAL,
+    platform_category_ref VARCHAR(128),
+    platform_images TEXT,
+    publish_status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (publish_status IN ('draft', 'listed', 'delisted', 'rejected', 'blocked')),
+    mapping_status VARCHAR(16) NOT NULL DEFAULT 'mapped' CHECK (mapping_status IN ('mapped', 'conflict', 'disabled')),
+    price_sync_mode VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (price_sync_mode IN ('manual', 'follow_rate_table', 'ratio')),
+    price_ratio REAL,
+    stock_sync_mode VARCHAR(20) NOT NULL DEFAULT 'shared_atp' CHECK (stock_sync_mode IN ('shared_atp', 'manual', 'fixed_virtual')),
+    virtual_stock_qty REAL NOT NULL DEFAULT 0,
+    fixed_virtual_approval_id INTEGER,
+    is_stock_sync_enabled INTEGER NOT NULL DEFAULT 1,
+    safety_stock_buffer REAL NOT NULL DEFAULT 0,
+    off_shelf_threshold REAL,
+    sync_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending', 'synced', 'failed', 'blocked')),
+    last_synced_price REAL,
+    last_synced_qty REAL,
+    last_sync_at DATETIME,
+    last_error VARCHAR(500),
+    remark VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id)
+)
+
+-- 渠道订单扩展: 销售单的渠道镜像扩展（平台状态/买家留言/承诺时限/平台费用/发票与密文引用），不存数量账
+CREATE TABLE IF NOT EXISTS channel_order_exts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sales_order_id INTEGER NOT NULL,
+    shop_id INTEGER NOT NULL,
+    external_order_no VARCHAR(64) NOT NULL,
+    raw_order_id INTEGER,
+    external_status VARCHAR(64),
+    external_status_updated_at DATETIME,
+    buyer_id VARCHAR(64),
+    buyer_nickname VARCHAR(100),
+    buyer_message VARCHAR(500),
+    seller_flag VARCHAR(32),
+    remark VARCHAR(500),
+    promised_ship_at DATETIME,
+    is_pre_sale INTEGER NOT NULL DEFAULT 0,
+    pre_sale_ship_at DATETIME,
+    ship_deadline_at DATETIME,
+    platform_discount_amount REAL,
+    platform_commission_amount REAL,
+    platform_fee_summary TEXT,
+    invoice_info TEXT,
+    address_cipher_ref VARCHAR(255),
+    receiver_name_mask VARCHAR(50),
+    receiver_phone_mask VARCHAR(32),
+    receiver_address_mask VARCHAR(255),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 渠道原始单: 平台原始订单/退款单 staging 与证据（按 raw_payload_version 追加，旧版本只读）
+CREATE TABLE IF NOT EXISTS channel_order_raws (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    raw_type VARCHAR(16) NOT NULL DEFAULT 'order' CHECK (raw_type IN ('order', 'refund')),
+    external_order_no VARCHAR(64) NOT NULL,
+    external_status VARCHAR(64),
+    raw_payload TEXT NOT NULL,
+    raw_payload_hash VARCHAR(64) NOT NULL,
+    raw_payload_version INTEGER NOT NULL DEFAULT 1,
+    parse_status VARCHAR(16) NOT NULL DEFAULT 'received' CHECK (parse_status IN ('received', 'parsed', 'mapped', 'rejected', 'ignored', 'superseded')),
+    sales_order_id INTEGER,
+    error_code VARCHAR(64),
+    error_message VARCHAR(500),
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    fetch_batch_no VARCHAR(64),
+    fetched_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 渠道店铺: 平台店铺接入、授权凭据引用、状态映射与同步配置
+CREATE TABLE IF NOT EXISTS channel_shops (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_code VARCHAR(32) NOT NULL CHECK (channel_code IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    shop_name VARCHAR(100) NOT NULL,
+    external_shop_id VARCHAR(64) NOT NULL,
+    auth_type VARCHAR(20) NOT NULL DEFAULT 'self_developed' CHECK (auth_type IN ('self_developed', 'isv')),
+    connection_id INTEGER,
+    token_expires_at DATETIME,
+    token_refreshed_at DATETIME,
+    auth_token_ref VARCHAR(255),
+    default_location_id INTEGER,
+    default_return_location_id INTEGER,
+    return_address_id INTEGER,
+    waybill_account_ref VARCHAR(128),
+    settlement_account_ref VARCHAR(128),
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'expired', 'disabled')),
+    status_mapping TEXT,
+    sync_config TEXT,
+    remark VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (default_location_id) REFERENCES locations(id),
+    FOREIGN KEY (default_return_location_id) REFERENCES locations(id),
+    FOREIGN KEY (return_address_id) REFERENCES addresses(id),
+    FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
+)
+
 -- 用工分类复核: 外部人员用工法律定性复核记录（触发原因、结论、复核人与证据）
 CREATE TABLE IF NOT EXISTS classification_reviews (
     created_by VARCHAR(200),
@@ -3259,6 +3415,29 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+)
+
+-- 停发与承运商不可用配置: 停发区域、延迟发货与承运商不可用配置，供审单/路由/快递优选过滤
+CREATE TABLE IF NOT EXISTS delivery_restrictions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name VARCHAR(100) NOT NULL,
+    restriction_type VARCHAR(20) NOT NULL DEFAULT 'stop_ship' CHECK (restriction_type IN ('stop_ship', 'delay_ship', 'carrier_unavailable')),
+    region_code VARCHAR(32),
+    region_level VARCHAR(16) CHECK (region_level IN ('province', 'city', 'district', 'zip')),
+    region_name VARCHAR(100),
+    carrier_id INTEGER,
+    service_code VARCHAR(32),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    reason VARCHAR(200) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled')),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 配送时段: 门店/配送中心的预约时段与容量（黑名单 = capacity 0）
@@ -5025,6 +5204,43 @@ CREATE TABLE IF NOT EXISTS inventory_locks (
     FOREIGN KEY (hu_id) REFERENCES handling_units(id)
 )
 
+-- 库存策略配置: 展示锁/安全缓冲/可售比例/同步缓冲/软锁 TTL/离线优先 等库存策略参数
+CREATE TABLE IF NOT EXISTS inventory_policies (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_name VARCHAR(100) NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'b2b', 'retail', 'ecommerce')),
+    location_id INTEGER,
+    location_group_id INTEGER,
+    item_id INTEGER,
+    category_id INTEGER,
+    priority INTEGER NOT NULL DEFAULT 100,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    display_lock_qty REAL,
+    display_lock_ratio REAL,
+    safety_buffer_qty REAL,
+    safety_buffer_ratio REAL,
+    safety_buffer_days REAL,
+    sellable_ratio REAL,
+    sync_buffer_qty REAL NOT NULL DEFAULT 0,
+    off_shelf_threshold_qty REAL,
+    soft_lock_ttl_minutes INTEGER NOT NULL DEFAULT 30,
+    is_offline_priority INTEGER NOT NULL DEFAULT 1,
+    allocation_rule_id INTEGER,
+    description VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (category_id) REFERENCES item_groups(id),
+    FOREIGN KEY (allocation_rule_id) REFERENCES inventory_allocation_rules(id)
+)
+
 -- 库存配额台账: 配额占用/释放流水（只追加，seq 在规则内唯一）
 CREATE TABLE IF NOT EXISTS inventory_quota_ledger (
     created_by VARCHAR(200),
@@ -5683,6 +5899,47 @@ CREATE TABLE IF NOT EXISTS location_format_segments (
     FOREIGN KEY (format_id) REFERENCES location_formats(id)
 )
 
+-- 门店履约档案: 门店/仓的履约能力、共享库存策略、截单时间与产能配置
+CREATE TABLE IF NOT EXISTS location_fulfillment_profiles (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    ownership_type VARCHAR(16) NOT NULL DEFAULT 'direct' CHECK (ownership_type IN ('direct', 'franchise', 'consignment', 'agency')),
+    share_policy VARCHAR(16) NOT NULL DEFAULT 'excluded' CHECK (share_policy IN ('shared', 'excluded', 'display_only')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'disabled')),
+    pause_reason VARCHAR(200),
+    is_ship_from_store_enabled INTEGER NOT NULL DEFAULT 0,
+    is_bopis_enabled INTEGER NOT NULL DEFAULT 0,
+    is_curbside_enabled INTEGER NOT NULL DEFAULT 0,
+    is_instant_delivery_enabled INTEGER NOT NULL DEFAULT 0,
+    is_return_center_enabled INTEGER NOT NULL DEFAULT 0,
+    is_exchange_receive_enabled INTEGER NOT NULL DEFAULT 0,
+    cutoff_time VARCHAR(8),
+    handling_time_minutes INTEGER NOT NULL DEFAULT 60,
+    daily_capacity_qty INTEGER,
+    max_open_orders INTEGER,
+    default_display_lock_qty REAL NOT NULL DEFAULT 0,
+    default_safety_buffer_qty REAL NOT NULL DEFAULT 0,
+    return_to_location_id INTEGER,
+    return_address_id INTEGER,
+    default_carrier_id INTEGER,
+    priority INTEGER NOT NULL DEFAULT 100,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    remark VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (return_to_location_id) REFERENCES locations(id),
+    FOREIGN KEY (return_address_id) REFERENCES addresses(id),
+    FOREIGN KEY (default_carrier_id) REFERENCES carriers(id)
+)
+
 -- 锁定代码: 库存锁定策略（原因 / 允许范围 / 分流程阻断）
 CREATE TABLE IF NOT EXISTS lock_codes (
     created_by VARCHAR(200),
@@ -6066,6 +6323,31 @@ CREATE TABLE IF NOT EXISTS operation_resource_requirements (
     FOREIGN KEY (resource_id) REFERENCES resources(id),
     FOREIGN KEY (required_skill_id) REFERENCES skills(id),
     FOREIGN KEY (usage_uom_id) REFERENCES uoms(id)
+)
+
+-- 全渠道规则配置: 审单/路由/拆合/赠品/售后/超时重派/结算归属/会员成长 规则配置（condition/action DSL）
+CREATE TABLE IF NOT EXISTS order_processing_rules (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_key VARCHAR(64) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
+    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'b2b', 'retail', 'ecommerce')),
+    shop_id INTEGER,
+    priority INTEGER NOT NULL DEFAULT 100,
+    condition TEXT NOT NULL,
+    action TEXT NOT NULL,
+    is_stop_on_match INTEGER NOT NULL DEFAULT 0,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 1,
+    description VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 组织: 组织（Org），用于组织用户和实现委托管理
@@ -8862,6 +9144,28 @@ CREATE TABLE IF NOT EXISTS retail_transaction_lines (
     FOREIGN KEY (approved_by_employee_id) REFERENCES employees(id)
 )
 
+-- 规则命中日志: 规则评估与命中证据（只追加，供解释链路与审计追溯）
+CREATE TABLE IF NOT EXISTS rule_hit_logs (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id INTEGER,
+    rule_version INTEGER,
+    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
+    biz_object_type VARCHAR(32) NOT NULL,
+    biz_object_id INTEGER NOT NULL,
+    biz_line_id INTEGER,
+    trace_key VARCHAR(128) NOT NULL,
+    is_matched INTEGER NOT NULL DEFAULT 0,
+    outcome VARCHAR(16) NOT NULL CHECK (outcome IN ('applied', 'fallback', 'blocked', 'skipped')),
+    action_result TEXT,
+    decided_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 规则挂起: 规则命中后的挂起明细；部分唯一索引保证同一对象同一规则只有一条 active 行
 CREATE TABLE IF NOT EXISTS holds (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10726,7 +11030,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation')),
     group_id INTEGER,
     group_seq INTEGER,
     origin_key VARCHAR(120),
@@ -13036,6 +13340,47 @@ CREATE INDEX IF NOT EXISTS idx_change_subscriptions_connection_id ON change_subs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_change_subscriptions_user_object_channel ON change_subscriptions(tenant_id, user_id, object_type, channel)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_tenant ON change_subscriptions(tenant_id)
 
+-- Indexes for 渠道入站事件
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cie_event ON channel_inbound_events(tenant_id, shop_id, external_event_id)
+CREATE INDEX IF NOT EXISTS idx_cie_status ON channel_inbound_events(status, received_at)
+CREATE INDEX IF NOT EXISTS idx_cie_type ON channel_inbound_events(event_type)
+CREATE INDEX IF NOT EXISTS idx_channel_inbound_events_tenant ON channel_inbound_events(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_inbound_events_uid ON channel_inbound_events(uid)
+
+-- Indexes for 渠道货品映射
+CREATE INDEX IF NOT EXISTS idx_channel_listings_item_id ON channel_listings(item_id)
+CREATE INDEX IF NOT EXISTS idx_channel_listings_uom_id ON channel_listings(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cl_item ON channel_listings(tenant_id, shop_id, item_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cl_sku ON channel_listings(tenant_id, shop_id, external_sku_id)
+CREATE INDEX IF NOT EXISTS idx_cl_sync ON channel_listings(sync_status, last_sync_at)
+CREATE INDEX IF NOT EXISTS idx_cl_mapping ON channel_listings(shop_id, mapping_status)
+CREATE INDEX IF NOT EXISTS idx_channel_listings_tenant ON channel_listings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_listings_uid ON channel_listings(uid)
+
+-- Indexes for 渠道订单扩展
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_coe_order ON channel_order_exts(tenant_id, sales_order_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_coe_ext ON channel_order_exts(tenant_id, shop_id, external_order_no)
+CREATE INDEX IF NOT EXISTS idx_coe_deadline ON channel_order_exts(ship_deadline_at)
+CREATE INDEX IF NOT EXISTS idx_coe_shop_status ON channel_order_exts(shop_id, external_status)
+CREATE INDEX IF NOT EXISTS idx_channel_order_exts_tenant ON channel_order_exts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_order_exts_uid ON channel_order_exts(uid)
+
+-- Indexes for 渠道原始单
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cor_key ON channel_order_raws(tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)
+CREATE INDEX IF NOT EXISTS idx_cor_latest ON channel_order_raws(raw_type, shop_id, external_order_no, raw_payload_version)
+CREATE INDEX IF NOT EXISTS idx_cor_parse ON channel_order_raws(parse_status, fetched_at)
+CREATE INDEX IF NOT EXISTS idx_cor_sales_order ON channel_order_raws(sales_order_id)
+CREATE INDEX IF NOT EXISTS idx_cor_batch ON channel_order_raws(fetch_batch_no)
+CREATE INDEX IF NOT EXISTS idx_channel_order_raws_tenant ON channel_order_raws(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_order_raws_uid ON channel_order_raws(uid)
+
+-- Indexes for 渠道店铺
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cs_shop ON channel_shops(tenant_id, channel_code, external_shop_id)
+CREATE INDEX IF NOT EXISTS idx_cs_status ON channel_shops(status)
+CREATE INDEX IF NOT EXISTS idx_cs_connection ON channel_shops(connection_id)
+CREATE INDEX IF NOT EXISTS idx_channel_shops_tenant ON channel_shops(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_shops_uid ON channel_shops(uid)
+
 -- Indexes for 用工分类复核
 CREATE UNIQUE INDEX IF NOT EXISTS uq_classification_review_no ON classification_reviews(tenant_id, review_no)
 CREATE INDEX IF NOT EXISTS idx_classification_review_worker ON classification_reviews(external_worker_id)
@@ -13383,6 +13728,13 @@ CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_
 CREATE INDEX IF NOT EXISTS idx_delivery_line_wo_operation ON delivery_lines(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_fulfillment ON delivery_lines(fulfillment_line_id) WHERE fulfillment_line_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id)
+
+-- Indexes for 停发与承运商不可用配置
+CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_carrier_id ON delivery_restrictions(carrier_id)
+CREATE INDEX IF NOT EXISTS idx_dr_region ON delivery_restrictions(region_code, status, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_dr_carrier ON delivery_restrictions(carrier_id, status)
+CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_tenant ON delivery_restrictions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_delivery_restrictions_uid ON delivery_restrictions(uid)
 
 -- Indexes for 配送时段
 CREATE INDEX IF NOT EXISTS idx_delivery_slots_location_id ON delivery_slots(location_id)
@@ -13929,6 +14281,15 @@ CREATE INDEX IF NOT EXISTS idx_inventory_lock_hu ON inventory_locks(hu_id, statu
 CREATE INDEX IF NOT EXISTS idx_inventory_locks_tenant ON inventory_locks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_locks_uid ON inventory_locks(uid)
 
+-- Indexes for 库存策略配置
+CREATE INDEX IF NOT EXISTS idx_inventory_policies_location_id ON inventory_policies(location_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_policies_item_id ON inventory_policies(item_id)
+CREATE INDEX IF NOT EXISTS idx_ip_scope ON inventory_policies(channel, item_id, category_id, location_id, location_group_id)
+CREATE INDEX IF NOT EXISTS idx_ip_enabled_valid ON inventory_policies(is_enabled, valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_ip_priority ON inventory_policies(priority, id)
+CREATE INDEX IF NOT EXISTS idx_inventory_policies_tenant ON inventory_policies(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_policies_uid ON inventory_policies(uid)
+
 -- Indexes for 库存配额台账
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_quota_ledger_seq ON inventory_quota_ledger(tenant_id, rule_id, seq)
 CREATE INDEX IF NOT EXISTS idx_inventory_quota_ledger_schedule ON inventory_quota_ledger(rule_id, schedule_id)
@@ -14154,6 +14515,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_location_formats_uid ON location_formats(ui
 CREATE UNIQUE INDEX IF NOT EXISTS uq_location_format_segment_seq ON location_format_segments(tenant_id, format_id, seq)
 CREATE INDEX IF NOT EXISTS idx_location_format_segments_tenant ON location_format_segments(tenant_id)
 
+-- Indexes for 门店履约档案
+CREATE INDEX IF NOT EXISTS idx_location_fulfillment_profiles_org_id ON location_fulfillment_profiles(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_lfp_location ON location_fulfillment_profiles(tenant_id, location_id)
+CREATE INDEX IF NOT EXISTS idx_lfp_org_status ON location_fulfillment_profiles(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_lfp_share ON location_fulfillment_profiles(share_policy, status)
+CREATE INDEX IF NOT EXISTS idx_location_fulfillment_profiles_tenant ON location_fulfillment_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_location_fulfillment_profiles_uid ON location_fulfillment_profiles(uid)
+
 -- Indexes for 锁定代码
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lock_code_code ON lock_codes(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_lock_code_scope ON lock_codes(scope_level, status)
@@ -14253,6 +14622,12 @@ CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_skill ON operation
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_substitute ON operation_resource_requirements(operation_id, substitute_group)
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirements_priority ON operation_resource_requirements(priority)
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirements_tenant ON operation_resource_requirements(tenant_id)
+
+-- Indexes for 全渠道规则配置
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_opr_key ON order_processing_rules(tenant_id, rule_key)
+CREATE INDEX IF NOT EXISTS idx_opr_match ON order_processing_rules(rule_type, channel, is_enabled, priority)
+CREATE INDEX IF NOT EXISTS idx_order_processing_rules_tenant ON order_processing_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_order_processing_rules_uid ON order_processing_rules(uid)
 
 -- Indexes for 组织
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_code ON orgs(tenant_id, code)
@@ -15080,6 +15455,14 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_transaction ON retail_tran
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_item ON retail_transaction_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_tenant ON retail_transaction_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transaction_lines_uid ON retail_transaction_lines(uid)
+
+-- Indexes for 规则命中日志
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rule_hit_trace ON rule_hit_logs(tenant_id, trace_key, rule_id, rule_version)
+CREATE INDEX IF NOT EXISTS idx_rule_hit_biz ON rule_hit_logs(biz_object_type, biz_object_id)
+CREATE INDEX IF NOT EXISTS idx_rule_hit_type_time ON rule_hit_logs(rule_type, decided_at)
+CREATE INDEX IF NOT EXISTS idx_rule_hit_logs_id ON rule_hit_logs(id)
+CREATE INDEX IF NOT EXISTS idx_rule_hit_logs_tenant ON rule_hit_logs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rule_hit_logs_uid ON rule_hit_logs(uid)
 
 -- Indexes for 规则挂起
 CREATE INDEX IF NOT EXISTS idx_holds_active ON holds(object_type, record_id) WHERE released_at IS NULL
@@ -16113,338 +16496,3 @@ CREATE INDEX IF NOT EXISTS idx_relationships_target_bo_id ON relationships(targe
 CREATE INDEX IF NOT EXISTS idx_relationships_version_source_target_type_dir ON relationships(version_id, source_bo_id, target_bo_id, relation_type, relation_direction)
 CREATE INDEX IF NOT EXISTS idx_relationships_version_type ON relationships(version_id, relation_code)
 CREATE INDEX IF NOT EXISTS idx_relationships_relation_desc ON relationships(relation_desc)
-
--- 门店履约档案: 门店/仓的履约能力、共享库存策略、截单时间与产能配置
-CREATE TABLE IF NOT EXISTS location_fulfillment_profiles (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    org_id INTEGER NOT NULL,
-    location_id INTEGER NOT NULL,
-    ownership_type VARCHAR(16) NOT NULL DEFAULT 'direct' CHECK (ownership_type IN ('direct', 'franchise', 'consignment', 'agency')),
-    share_policy VARCHAR(16) NOT NULL DEFAULT 'excluded' CHECK (share_policy IN ('shared', 'excluded', 'display_only')),
-    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'disabled')),
-    pause_reason VARCHAR(200),
-    is_ship_from_store_enabled INTEGER NOT NULL DEFAULT 0,
-    is_bopis_enabled INTEGER NOT NULL DEFAULT 0,
-    is_curbside_enabled INTEGER NOT NULL DEFAULT 0,
-    is_instant_delivery_enabled INTEGER NOT NULL DEFAULT 0,
-    is_return_center_enabled INTEGER NOT NULL DEFAULT 0,
-    is_exchange_receive_enabled INTEGER NOT NULL DEFAULT 0,
-    cutoff_time VARCHAR(8),
-    handling_time_minutes INTEGER NOT NULL DEFAULT 60,
-    daily_capacity_qty INTEGER,
-    max_open_orders INTEGER,
-    default_display_lock_qty REAL NOT NULL DEFAULT 0,
-    default_safety_buffer_qty REAL NOT NULL DEFAULT 0,
-    return_to_location_id INTEGER,
-    return_address_id INTEGER,
-    default_carrier_id INTEGER,
-    priority INTEGER NOT NULL DEFAULT 100,
-    effective_from DATETIME NOT NULL,
-    effective_to DATETIME,
-    remark VARCHAR(500),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (return_to_location_id) REFERENCES locations(id),
-    FOREIGN KEY (return_address_id) REFERENCES addresses(id),
-    FOREIGN KEY (default_carrier_id) REFERENCES carriers(id)
-)
-CREATE INDEX IF NOT EXISTS idx_location_fulfillment_profiles_org_id ON location_fulfillment_profiles(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_lfp_location ON location_fulfillment_profiles(tenant_id, location_id)
-CREATE INDEX IF NOT EXISTS idx_lfp_org_status ON location_fulfillment_profiles(org_id, status)
-CREATE INDEX IF NOT EXISTS idx_lfp_share ON location_fulfillment_profiles(share_policy, status)
-CREATE INDEX IF NOT EXISTS idx_location_fulfillment_profiles_tenant ON location_fulfillment_profiles(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_location_fulfillment_profiles_uid ON location_fulfillment_profiles(uid)
-
--- 库存策略配置: 展示锁/安全缓冲/可售比例/同步缓冲/软锁 TTL/离线优先 等库存策略参数
-CREATE TABLE IF NOT EXISTS inventory_policies (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    policy_name VARCHAR(100) NOT NULL,
-    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'b2b', 'retail', 'ecommerce')),
-    location_id INTEGER,
-    location_group_id INTEGER,
-    item_id INTEGER,
-    category_id INTEGER,
-    priority INTEGER NOT NULL DEFAULT 100,
-    valid_from DATETIME NOT NULL,
-    valid_to DATETIME,
-    is_enabled INTEGER NOT NULL DEFAULT 1,
-    display_lock_qty REAL,
-    display_lock_ratio REAL,
-    safety_buffer_qty REAL,
-    safety_buffer_ratio REAL,
-    safety_buffer_days REAL,
-    sellable_ratio REAL,
-    sync_buffer_qty REAL NOT NULL DEFAULT 0,
-    off_shelf_threshold_qty REAL,
-    soft_lock_ttl_minutes INTEGER NOT NULL DEFAULT 30,
-    is_offline_priority INTEGER NOT NULL DEFAULT 1,
-    allocation_rule_id INTEGER,
-    description VARCHAR(500),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (category_id) REFERENCES item_groups(id),
-    FOREIGN KEY (allocation_rule_id) REFERENCES inventory_allocation_rules(id)
-)
-CREATE INDEX IF NOT EXISTS idx_inventory_policies_location_id ON inventory_policies(location_id)
-CREATE INDEX IF NOT EXISTS idx_inventory_policies_item_id ON inventory_policies(item_id)
-CREATE INDEX IF NOT EXISTS idx_ip_scope ON inventory_policies(channel, item_id, category_id, location_id, location_group_id)
-CREATE INDEX IF NOT EXISTS idx_ip_enabled_valid ON inventory_policies(is_enabled, valid_from, valid_to)
-CREATE INDEX IF NOT EXISTS idx_ip_priority ON inventory_policies(priority, id)
-CREATE INDEX IF NOT EXISTS idx_inventory_policies_tenant ON inventory_policies(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_policies_uid ON inventory_policies(uid)
-
--- 全渠道规则配置: 审单/路由/拆合/赠品/售后/超时重派/结算归属/会员成长 规则配置（condition/action DSL）
-CREATE TABLE IF NOT EXISTS order_processing_rules (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rule_key VARCHAR(64) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
-    channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'b2b', 'retail', 'ecommerce')),
-    shop_id INTEGER,
-    priority INTEGER NOT NULL DEFAULT 100,
-    condition TEXT NOT NULL,
-    action TEXT NOT NULL,
-    is_stop_on_match INTEGER NOT NULL DEFAULT 0,
-    valid_from DATETIME,
-    valid_to DATETIME,
-    is_enabled INTEGER NOT NULL DEFAULT 1,
-    version INTEGER NOT NULL DEFAULT 1,
-    description VARCHAR(500),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_opr_key ON order_processing_rules(tenant_id, rule_key)
-CREATE INDEX IF NOT EXISTS idx_opr_match ON order_processing_rules(rule_type, channel, is_enabled, priority)
-CREATE INDEX IF NOT EXISTS idx_order_processing_rules_tenant ON order_processing_rules(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_order_processing_rules_uid ON order_processing_rules(uid)
-
--- 规则命中日志: 规则评估与命中证据（只追加，供解释链路与审计追溯）
-CREATE TABLE IF NOT EXISTS rule_hit_logs (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rule_id INTEGER,
-    rule_version INTEGER,
-    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
-    biz_object_type VARCHAR(32) NOT NULL,
-    biz_object_id INTEGER NOT NULL,
-    biz_line_id INTEGER,
-    trace_key VARCHAR(128) NOT NULL,
-    is_matched INTEGER NOT NULL DEFAULT 0,
-    outcome VARCHAR(16) NOT NULL CHECK (outcome IN ('applied', 'fallback', 'blocked', 'skipped')),
-    action_result TEXT,
-    decided_at DATETIME NOT NULL,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_rule_hit_trace ON rule_hit_logs(tenant_id, trace_key, rule_id, rule_version)
-CREATE INDEX IF NOT EXISTS idx_rule_hit_biz ON rule_hit_logs(biz_object_type, biz_object_id)
-CREATE INDEX IF NOT EXISTS idx_rule_hit_type_time ON rule_hit_logs(rule_type, decided_at)
-CREATE INDEX IF NOT EXISTS idx_rule_hit_logs_id ON rule_hit_logs(id)
-CREATE INDEX IF NOT EXISTS idx_rule_hit_logs_tenant ON rule_hit_logs(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_rule_hit_logs_uid ON rule_hit_logs(uid)
-
--- 渠道店铺: 平台店铺接入、授权凭据引用、状态映射与同步配置
-CREATE TABLE IF NOT EXISTS channel_shops (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    channel_code VARCHAR(32) NOT NULL CHECK (channel_code IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
-    shop_name VARCHAR(100) NOT NULL,
-    external_shop_id VARCHAR(64) NOT NULL,
-    auth_type VARCHAR(20) NOT NULL DEFAULT 'self_developed' CHECK (auth_type IN ('self_developed', 'isv')),
-    connection_id INTEGER,
-    token_expires_at DATETIME,
-    token_refreshed_at DATETIME,
-    auth_token_ref VARCHAR(255),
-    default_location_id INTEGER,
-    default_return_location_id INTEGER,
-    return_address_id INTEGER,
-    waybill_account_ref VARCHAR(128),
-    settlement_account_ref VARCHAR(128),
-    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'expired', 'disabled')),
-    status_mapping TEXT,
-    sync_config TEXT,
-    remark VARCHAR(500),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (default_location_id) REFERENCES locations(id),
-    FOREIGN KEY (default_return_location_id) REFERENCES locations(id),
-    FOREIGN KEY (return_address_id) REFERENCES addresses(id),
-    FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_cs_shop ON channel_shops(tenant_id, channel_code, external_shop_id)
-CREATE INDEX IF NOT EXISTS idx_cs_status ON channel_shops(status)
-CREATE INDEX IF NOT EXISTS idx_cs_connection ON channel_shops(connection_id)
-CREATE INDEX IF NOT EXISTS idx_channel_shops_tenant ON channel_shops(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_shops_uid ON channel_shops(uid)
-
--- 渠道入站事件: 平台推送/回调收件箱（去重与信封证据；不直接建单）
-CREATE TABLE IF NOT EXISTS channel_inbound_events (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    shop_id INTEGER NOT NULL,
-    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
-    external_event_id VARCHAR(128) NOT NULL,
-    payload_hash VARCHAR(64) NOT NULL,
-    payload TEXT NOT NULL,
-    occurred_at DATETIME,
-    status VARCHAR(16) NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'processing', 'processed', 'failed', 'ignored')),
-    retry_count INTEGER NOT NULL DEFAULT 0,
-    error_message VARCHAR(500),
-    received_at DATETIME NOT NULL,
-    processed_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_cie_event ON channel_inbound_events(tenant_id, shop_id, external_event_id)
-CREATE INDEX IF NOT EXISTS idx_cie_status ON channel_inbound_events(status, received_at)
-CREATE INDEX IF NOT EXISTS idx_cie_type ON channel_inbound_events(event_type)
-CREATE INDEX IF NOT EXISTS idx_channel_inbound_events_tenant ON channel_inbound_events(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_inbound_events_uid ON channel_inbound_events(uid)
-
--- 渠道原始单: 平台原始订单/退款单 staging 与证据（按 raw_payload_version 追加，旧版本只读）
-CREATE TABLE IF NOT EXISTS channel_order_raws (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    shop_id INTEGER NOT NULL,
-    raw_type VARCHAR(16) NOT NULL DEFAULT 'order' CHECK (raw_type IN ('order', 'refund')),
-    external_order_no VARCHAR(64) NOT NULL,
-    external_status VARCHAR(64),
-    raw_payload TEXT NOT NULL,
-    raw_payload_hash VARCHAR(64) NOT NULL,
-    raw_payload_version INTEGER NOT NULL DEFAULT 1,
-    parse_status VARCHAR(16) NOT NULL DEFAULT 'received' CHECK (parse_status IN ('received', 'parsed', 'mapped', 'rejected', 'ignored', 'superseded')),
-    sales_order_id INTEGER,
-    error_code VARCHAR(64),
-    error_message VARCHAR(500),
-    retry_count INTEGER NOT NULL DEFAULT 0,
-    fetch_batch_no VARCHAR(64),
-    fetched_at DATETIME NOT NULL,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_cor_key ON channel_order_raws(tenant_id, shop_id, raw_type, external_order_no, raw_payload_version)
-CREATE INDEX IF NOT EXISTS idx_cor_latest ON channel_order_raws(raw_type, shop_id, external_order_no, raw_payload_version)
-CREATE INDEX IF NOT EXISTS idx_cor_parse ON channel_order_raws(parse_status, fetched_at)
-CREATE INDEX IF NOT EXISTS idx_cor_sales_order ON channel_order_raws(sales_order_id)
-CREATE INDEX IF NOT EXISTS idx_cor_batch ON channel_order_raws(fetch_batch_no)
-CREATE INDEX IF NOT EXISTS idx_channel_order_raws_tenant ON channel_order_raws(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_order_raws_uid ON channel_order_raws(uid)
-
--- 渠道订单扩展: 销售单的渠道镜像扩展（平台状态/买家留言/承诺时限/平台费用/发票与密文引用），不存数量账
-CREATE TABLE IF NOT EXISTS channel_order_exts (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sales_order_id INTEGER NOT NULL,
-    shop_id INTEGER NOT NULL,
-    external_order_no VARCHAR(64) NOT NULL,
-    raw_order_id INTEGER,
-    external_status VARCHAR(64),
-    external_status_updated_at DATETIME,
-    buyer_id VARCHAR(64),
-    buyer_nickname VARCHAR(100),
-    buyer_message VARCHAR(500),
-    seller_flag VARCHAR(32),
-    remark VARCHAR(500),
-    promised_ship_at DATETIME,
-    is_pre_sale INTEGER NOT NULL DEFAULT 0,
-    pre_sale_ship_at DATETIME,
-    ship_deadline_at DATETIME,
-    platform_discount_amount REAL,
-    platform_commission_amount REAL,
-    platform_fee_summary TEXT,
-    invoice_info TEXT,
-    address_cipher_ref VARCHAR(255),
-    receiver_name_mask VARCHAR(50),
-    receiver_phone_mask VARCHAR(32),
-    receiver_address_mask VARCHAR(255),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
-    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
-)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_coe_order ON channel_order_exts(tenant_id, sales_order_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_coe_ext ON channel_order_exts(tenant_id, shop_id, external_order_no)
-CREATE INDEX IF NOT EXISTS idx_coe_deadline ON channel_order_exts(ship_deadline_at)
-CREATE INDEX IF NOT EXISTS idx_coe_shop_status ON channel_order_exts(shop_id, external_status)
-CREATE INDEX IF NOT EXISTS idx_channel_order_exts_tenant ON channel_order_exts(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_order_exts_uid ON channel_order_exts(uid)
-
--- 渠道货品映射: 内部 SKU 与平台 SKU 映射、价格/库存同步模式与回执镜像
-CREATE TABLE IF NOT EXISTS channel_listings (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    shop_id INTEGER NOT NULL,
-    item_id INTEGER NOT NULL,
-    uom_id INTEGER,
-    external_spu_id VARCHAR(64),
-    external_sku_id VARCHAR(64) NOT NULL,
-    platform_title VARCHAR(200),
-    platform_price REAL,
-    platform_category_ref VARCHAR(128),
-    platform_images TEXT,
-    publish_status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (publish_status IN ('draft', 'listed', 'delisted', 'rejected', 'blocked')),
-    mapping_status VARCHAR(16) NOT NULL DEFAULT 'mapped' CHECK (mapping_status IN ('mapped', 'conflict', 'disabled')),
-    price_sync_mode VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (price_sync_mode IN ('manual', 'follow_rate_table', 'ratio')),
-    price_ratio REAL,
-    stock_sync_mode VARCHAR(20) NOT NULL DEFAULT 'shared_atp' CHECK (stock_sync_mode IN ('shared_atp', 'manual', 'fixed_virtual')),
-    virtual_stock_qty REAL NOT NULL DEFAULT 0,
-    fixed_virtual_approval_id INTEGER,
-    is_stock_sync_enabled INTEGER NOT NULL DEFAULT 1,
-    safety_stock_buffer REAL NOT NULL DEFAULT 0,
-    off_shelf_threshold REAL,
-    sync_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending', 'synced', 'failed', 'blocked')),
-    last_synced_price REAL,
-    last_synced_qty REAL,
-    last_sync_at DATETIME,
-    last_error VARCHAR(500),
-    remark VARCHAR(500),
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    FOREIGN KEY (shop_id) REFERENCES channel_shops(id),
-    FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (uom_id) REFERENCES uoms(id)
-)
-CREATE INDEX IF NOT EXISTS idx_channel_listings_item_id ON channel_listings(item_id)
-CREATE INDEX IF NOT EXISTS idx_channel_listings_uom_id ON channel_listings(uom_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_cl_item ON channel_listings(tenant_id, shop_id, item_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_cl_sku ON channel_listings(tenant_id, shop_id, external_sku_id)
-CREATE INDEX IF NOT EXISTS idx_cl_sync ON channel_listings(sync_status, last_sync_at)
-CREATE INDEX IF NOT EXISTS idx_cl_mapping ON channel_listings(shop_id, mapping_status)
-CREATE INDEX IF NOT EXISTS idx_channel_listings_tenant ON channel_listings(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_listings_uid ON channel_listings(uid)

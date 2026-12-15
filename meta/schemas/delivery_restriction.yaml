@@ -1,0 +1,377 @@
+# 停发区域 / 承运商不可用配置 (delivery_restriction) — B2C 电商 P1
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.7 / §11.3
+
+id: delivery_restriction
+name: 停发与承运商不可用配置
+table_name: delivery_restrictions
+description: 停发区域、延迟发货与承运商不可用配置，供审单/路由/快递优选过滤
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 电商停发区域与承运商不可用配置
+  category: business_object
+  business_key: [name, restriction_type, valid_from]
+  aliases: [停发配置, 停发区域, 承运商不可用, Delivery Restriction]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+document:
+  state_field: status
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: delivery_restriction_scope_required
+    actions: [crud_create, crud_update]
+  - name: delivery_restriction_carrier_required
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: name
+    name: 配置名称
+    type: string
+    db_column: name
+    max_length: 100
+    required: true
+    description: 名称（如「新疆临时停发」）
+    semantics:
+      meaning: 停发配置名称
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: restriction_type
+    name: 限制类型
+    type: string
+    db_column: restriction_type
+    max_length: 20
+    required: true
+    default: stop_ship
+    enum_values: [stop_ship, delay_ship, carrier_unavailable]
+    description: 停发 / 延迟发货 / 承运商不可用
+    semantics:
+      meaning: 限制类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: delivery_restriction_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: region_code
+    name: 区域编码
+    type: string
+    db_column: region_code
+    max_length: 32
+    nullable: true
+    description: 行政区划码（省/市/区）或邮编；空=不限区域
+    semantics:
+      meaning: 收货区域编码
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+  - id: region_level
+    name: 区域层级
+    type: string
+    db_column: region_level
+    max_length: 16
+    nullable: true
+    enum_values: [province, city, district, zip]
+    description: 区域层级（省/市/区/邮编）
+    semantics:
+      meaning: 区域层级
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: delivery_region_level
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+  - id: region_name
+    name: 区域名称
+    type: string
+    db_column: region_name
+    max_length: 100
+    nullable: true
+    description: 区域名称（展示/匹配辅助）
+    semantics:
+      meaning: 区域名称
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+  - id: carrier_id
+    name: 承运商
+    type: integer
+    db_column: carrier_id
+    nullable: true
+    description: 限定承运商（空=不限）；carrier_unavailable 必填
+    semantics:
+      meaning: 承运商引用
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+  - id: service_code
+    name: 承运服务码
+    type: string
+    db_column: service_code
+    max_length: 32
+    nullable: true
+    description: 承运商服务/产品码（如标快/特惠）
+    semantics:
+      meaning: 承运服务码
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+  - id: valid_from
+    name: 生效开始
+    type: datetime
+    db_column: valid_from
+    required: true
+    description: 生效开始时间
+    semantics:
+      meaning: 生效开始时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 生效期
+      fieldGroupPosition: 30
+  - id: valid_to
+    name: 生效结束
+    type: datetime
+    db_column: valid_to
+    nullable: true
+    description: 生效结束时间（空=长期）
+    semantics:
+      meaning: 生效结束时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 生效期
+      fieldGroupPosition: 30
+  - id: reason
+    name: 原因
+    type: string
+    db_column: reason
+    max_length: 200
+    required: true
+    description: 原因（天气/疫情/平台规则/承运商停运）
+    semantics:
+      meaning: 停发原因
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: active
+    enum_values: [active, cancelled]
+    description: 配置状态（active/cancelled）
+    semantics:
+      meaning: 配置状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: delivery_restriction_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: delivery_restriction_carrier
+    name: 承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商引用（可空）
+
+indexes:
+  - name: idx_dr_region
+    fields: [region_code, status, valid_from, valid_to]
+    unique: false
+  - name: idx_dr_carrier
+    fields: [carrier_id, status]
+    unique: false
+
+transitions:
+  - action: cancel
+    from: [active]
+    to: cancelled
+    description: 取消停发配置（终态，新建替代）
+
+rules:
+  - id: dr_cancel_transition
+    name: 取消停发配置
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "delivery_restriction:cancel"
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 停发与承运商不可用配置
+    columns:
+      - field: name
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: restriction_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: region_code
+        width: 120
+        filterable: true
+        filter_type: text
+      - field: region_name
+        width: 140
+      - field: valid_from
+        width: 150
+      - field: valid_to
+        width: 150
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: reason
+        width: 200
+  form:
+    title: 停发与承运商不可用配置
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [name, restriction_type, status]
+          - fields: [reason]
+      - title: 适用范围
+        columns:
+          - fields: [region_level, region_code, region_name]
+          - fields: [carrier_id, service_code]
+      - title: 生效期
+        columns:
+          - fields: [valid_from, valid_to]
+  detail:
+    layout: tabs
+    title: 停发配置详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [name, restriction_type, status, reason]
+      - id: scope
+        label: 适用范围
+        type: fields
+        fields: [region_level, region_code, region_name, carrier_id, service_code]
+      - id: validity
+        label: 生效期
+        type: fields
+        fields: [valid_from, valid_to]
+
+category_config:
+  create_permission: delivery_restriction:create
+  update_permission: delivery_restriction:update
+  delete_permission: delivery_restriction:cancel
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - delivery_restriction:read
+    - delivery_restriction:create
+    - delivery_restriction:update
+    - delivery_restriction:cancel

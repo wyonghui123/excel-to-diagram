@@ -131,6 +131,28 @@ def channel_order_ext_mirror_fields_readonly(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('delivery_restriction_scope_required')
+def delivery_restriction_scope_required(ctx: GuardContext) -> GuardResult:
+    data = ctx.effective_data
+    if not str(data.get('region_code') or '').strip() and \
+            not as_int(data.get('carrier_id')):
+        return GuardResult.fail(
+            'region_code 与 carrier_id 至少填一项（G-DR-1）', 'region_code',
+            rule='DELIVERY_RESTRICTION_SCOPE_REQUIRED')
+    return GuardResult.pass_()
+
+
+@register('delivery_restriction_carrier_required')
+def delivery_restriction_carrier_required(ctx: GuardContext) -> GuardResult:
+    data = ctx.effective_data
+    if str(data.get('restriction_type') or '') == 'carrier_unavailable' and \
+            not as_int(data.get('carrier_id')):
+        return GuardResult.fail(
+            'carrier_unavailable 必须指定 carrier_id（G-DR-1）', 'carrier_id',
+            rule='DELIVERY_RESTRICTION_CARRIER_REQUIRED')
+    return GuardResult.pass_()
+
+
 @register('channel_listing_sku_required')
 def channel_listing_sku_required(ctx: GuardContext) -> GuardResult:
     data = ctx.effective_data

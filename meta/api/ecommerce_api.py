@@ -15,6 +15,9 @@ from meta.services.channel_ingest_service import ChannelIngestService
 from meta.services.channel_listing_service import ChannelListingService
 from meta.services.channel_order_map_service import ChannelOrderMapService
 from meta.services.channel_shop_service import ChannelShopService
+from meta.services.delivery_restriction_service import (
+    DeliveryRestrictionService,
+)
 
 ecommerce_bp = Blueprint('ecommerce', __name__, url_prefix='/api/ecommerce')
 _data_source = None
@@ -267,6 +270,69 @@ def update_channel_listing(listing_id: int):
     try:
         record = ChannelListingService(_ds()).update_listing(
             listing_id, _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+# ------------------------------------------------------------------ 停发配置
+@ecommerce_bp.route('/delivery-restrictions', methods=['GET'])
+@require_permission('delivery_restriction:read')
+def list_delivery_restrictions():
+    try:
+        items = DeliveryRestrictionService(_ds()).list_restrictions(
+            status=request.args.get('status') or None,
+            restriction_type=request.args.get('restriction_type') or None,
+            region_code=request.args.get('region_code') or None,
+            carrier_id=as_int(request.args.get('carrier_id')) or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/delivery-restrictions', methods=['POST'])
+@require_permission('delivery_restriction:create')
+def create_delivery_restriction():
+    try:
+        record = DeliveryRestrictionService(_ds()).create_restriction(
+            _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record}), 201
+
+
+@ecommerce_bp.route('/delivery-restrictions/<int:restriction_id>',
+                    methods=['GET'])
+@require_permission('delivery_restriction:read')
+def get_delivery_restriction(restriction_id: int):
+    try:
+        record = DeliveryRestrictionService(_ds()).get_restriction(
+            restriction_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@ecommerce_bp.route('/delivery-restrictions/<int:restriction_id>',
+                    methods=['PUT'])
+@require_permission('delivery_restriction:update')
+def update_delivery_restriction(restriction_id: int):
+    try:
+        record = DeliveryRestrictionService(_ds()).update_restriction(
+            restriction_id, _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@ecommerce_bp.route('/delivery-restrictions/<int:restriction_id>/cancel',
+                    methods=['POST'])
+@require_permission('delivery_restriction:cancel')
+def cancel_delivery_restriction(restriction_id: int):
+    try:
+        record = DeliveryRestrictionService(_ds()).cancel_restriction(
+            restriction_id, _actor())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': record})

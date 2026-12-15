@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""v583 — B2C 电商 P1：delivery_restriction（停发区域/承运商不可用配置）。
+
+依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.7 / §11.2–11.4
+内容:
+  · 1 张表 DDL（与 meta/schemas/generated_schema.sql 逐字一致）+ 索引
+  · 3 组 locked 枚举 + 4 个权限码（幂等判重）
+  · migrate/migrate_conn/verify/rollback
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+TENANT_ID = 1
+PERMISSION_TABLE = 'permissions'
+ENUM_TYPE_TABLE = 'enum_types'
+ENUM_VALUE_TABLE = 'enum_values'
+
+TABLE_SQLS = (
+    """
+    CREATE TABLE IF NOT EXISTS delivery_restrictions (
+        created_at DATETIME,
+        created_by VARCHAR(200),
+        updated_by VARCHAR(200),
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name VARCHAR(100) NOT NULL,
+        restriction_type VARCHAR(20) NOT NULL DEFAULT 'stop_ship' CHECK (restriction_type IN ('stop_ship', 'delay_ship', 'carrier_unavailable')),
+        region_code VARCHAR(32),
+        region_level VARCHAR(16) CHECK (region_level IN ('province', 'city', 'district', 'zip')),
+        region_name VARCHAR(100),
+        carrier_id INTEGER,
+        service_code VARCHAR(32),
+        valid_from DATETIME NOT NULL,
+        valid_to DATETIME,
+        reason VARCHAR(200) NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled')),
+        updated_at DATETIME,
+        tenant_id INTEGER NOT NULL DEFAULT 1,
+        uid TEXT(40),
+        FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+    )
+    """,
+)
+
+INDEX_SQLS = (
+    'CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_carrier_id '
+    'ON delivery_restrictions(carrier_id)',
+    'CREATE INDEX IF NOT EXISTS idx_dr_region '
+    'ON delivery_restrictions(region_code, status, valid_from, valid_to)',
+    'CREATE INDEX IF NOT EXISTS idx_dr_carrier '
+    'ON delivery_restrictions(carrier_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_tenant '
+    'ON delivery_restrictions(tenant_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_delivery_restrictions_uid '
+    'ON delivery_restrictions(uid)',
+)
+
+NEW_ENUMS = (
+    ('delivery_restriction_type', '停发限制类型', 'locked', (
+        ('stop_ship', '停发', 'STOP_SHIP'),
+        ('delay_ship', '延迟发货', 'DELAY_SHIP'),
+        ('carrier_unavailable', '承运商不可用', 'CARRIER_UNAVAILABLE'),
+    )),
+    ('delivery_region_level', '停发区域层级', 'locked', (
+        ('province', '省', 'PROVINCE'), ('city', '市', 'CITY'),
+        ('district', '区县', 'DISTRICT'), ('zip', '邮编', 'ZIP'),
+    )),
+    ('delivery_restriction_status', '停发配置状态', 'locked', (
+        ('active', '生效', 'ACTIVE'), ('cancelled', '已取消', 'CANCELLED'),
+    )),
+)
+
+PERMISSION_SEED = (
+    ('delivery_restriction:read', '停发配置 查看', 'delivery_restriction'),
+    ('delivery_restriction:create', '停发配置 创建', 'delivery_restriction'),
+    ('delivery_restriction:update', '停发配置 更新', 'delivery_restriction'),
+    ('delivery_restriction:cancel', '停发配置 取消', 'delivery_restriction'),
+)
+
+REQUIRED_COLUMNS = {
+    'delivery_restrictions': (
+        'id', 'name', 'restriction_type', 'region_code', 'region_level',
+        'region_name', 'carrier_id', 'service_code', 'valid_from', 'valid_to',
+        'reason', 'status', 'created_at', 'updated_at', 'tenant_id', 'uid',
+    ),
+}
+REQUIRED_INDEXES = {
+    'delivery_restrictions': (
+        'idx_delivery_restrictions_carrier_id', 'idx_dr_region',
+        'idx_dr_carrier',
+    ),
+}
+TABLES = tuple(REQUIRED_COLUMNS.keys())
+
+
+def _has_table(conn, name):
+    return bool(conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,)).fetchone())
+
+
+def _columns(conn, table):
+    return [row[1] for row in conn.execute(
+        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+
+
+def _indexes(conn, table):
+    return [row[1] for row in conn.execute(
+        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+
+
+def migrate_conn(conn):
+    for sql in TABLE_SQLS:
+        conn.execute(sql.strip())
+    for sql in INDEX_SQLS:
+        conn.execute(sql)
+    if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, enum_name, mutability, values in NEW_ENUMS:
+            if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                                (enum_type_id,)).fetchone():
+                conn.execute(
+                    'INSERT INTO %s (id, name, category, mutability, '
+                    'dimension_schema, description, created_at) '
+                    "VALUES (?, ?, 'business', ?, NULL, ?, datetime('now'))"
+                    % ENUM_TYPE_TABLE,
+                    (enum_type_id, enum_name, mutability, enum_name))
+            row = conn.execute(
+                'SELECT COALESCE(MAX(sort_order), 0) FROM %s WHERE enum_type_id=?'
+                % ENUM_VALUE_TABLE, (enum_type_id,)).fetchone()
+            order = int(row[0] or 0)
+            for code, name, name_en in values:
+                if conn.execute(
+                        'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?'
+                        % ENUM_VALUE_TABLE, (enum_type_id, code)).fetchone():
+                    continue
+                order += 1
+                conn.execute(
+                    'INSERT INTO %s (enum_type_id, code, name, name_en, '
+                    'sort_order, is_active, is_system, created_at) '
+                    "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))"
+                    % ENUM_VALUE_TABLE,
+                    (enum_type_id, code, name, name_en, order))
+    if _has_table(conn, PERMISSION_TABLE):
+        cols = set(_columns(conn, PERMISSION_TABLE))
+        for code, name, resource_type in PERMISSION_SEED:
+            if conn.execute('SELECT 1 FROM %s WHERE code=?' % PERMISSION_TABLE,
+                            (code,)).fetchone():
+                continue
+            values = {'code': code, 'name': name,
+                      'resource_type': resource_type,
+                      'action': code.split(':', 1)[1]}
+            insert_cols = [c for c in ('code', 'name', 'resource_type', 'action')
+                           if c in cols]
+            conn.execute(
+                'INSERT INTO %s (%s) VALUES (%s)'
+                % (PERMISSION_TABLE, ', '.join(insert_cols),
+                   ', '.join('?' for _ in insert_cols)),
+                [values[c] for c in insert_cols])
+    return True
+
+
+def migrate(db_path, skip_backup=False):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v583] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        print('[v583] 开始: B2C 电商 P1 停发配置（1 表/3 枚举/4 权限）')
+        conn.execute('BEGIN IMMEDIATE')
+        migrate_conn(conn)
+        conn.commit()
+        print('[v583] 迁移提交完成')
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def verify_conn(conn):
+    problems = []
+    for table, columns in REQUIRED_COLUMNS.items():
+        if not _has_table(conn, table):
+            problems.append('缺表 %s' % table)
+            continue
+        existing = set(_columns(conn, table))
+        missing = [c for c in columns if c not in existing]
+        if missing:
+            problems.append('%s 缺列: %s' % (table, ', '.join(missing)))
+        indexes = set(_indexes(conn, table))
+        missing_idx = [name for name in REQUIRED_INDEXES.get(table, ())
+                       if name not in indexes]
+        if missing_idx:
+            problems.append('%s 缺索引: %s' % (table, ', '.join(missing_idx)))
+    if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
+        for enum_type_id, _, _, values in NEW_ENUMS:
+            codes = {row[0] for row in conn.execute(
+                'SELECT code FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
+                (enum_type_id,)).fetchall()}
+            if codes != {value[0] for value in values}:
+                problems.append('枚举 %s 值集漂移' % enum_type_id)
+    if _has_table(conn, PERMISSION_TABLE):
+        for code, _, _ in PERMISSION_SEED:
+            if not conn.execute('SELECT 1 FROM %s WHERE code=?'
+                                % PERMISSION_TABLE, (code,)).fetchone():
+                problems.append('缺权限码: %s' % code)
+    if problems:
+        print('[v583 verify] FAIL: ' + '；'.join(problems))
+        return False
+    print('[v583 verify] OK: 1 张表 / 3 组枚举 / 4 权限码')
+    return True
+
+
+def verify(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        return verify_conn(conn)
+    finally:
+        conn.close()
+
+
+def rollback(db_path):
+    path = Path(db_path)
+    if not path.exists():
+        print('[v583 rollback] DB 不存在: %s' % path)
+        return False
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        for table in reversed(TABLES):
+            conn.execute('DROP TABLE IF EXISTS %s' % table)
+        if _has_table(conn, PERMISSION_TABLE):
+            for code, _, _ in PERMISSION_SEED:
+                conn.execute('DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
+                             (code,))
+        if _has_table(conn, ENUM_VALUE_TABLE):
+            for enum_type_id, _, _, _ in NEW_ENUMS:
+                conn.execute('DELETE FROM %s WHERE enum_type_id=?'
+                             % ENUM_VALUE_TABLE, (enum_type_id,))
+        if _has_table(conn, ENUM_TYPE_TABLE):
+            for enum_type_id, _, _, _ in NEW_ENUMS:
+                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
+                             (enum_type_id,))
+        conn.commit()
+        print('[v583 rollback] 已回滚 1 张表 / 3 组枚举 / 4 权限码')
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

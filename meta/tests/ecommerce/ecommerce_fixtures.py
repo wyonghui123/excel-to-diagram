@@ -6,6 +6,9 @@ import io
 from contextlib import redirect_stdout
 
 from meta.migrations.v581__ecommerce_channel_metadata import migrate_conn
+from meta.migrations.v583__ecommerce_delivery_restriction import (
+    migrate_conn as migrate_delivery_restriction,
+)
 from meta.services.channel_shop_service import ChannelShopService
 from meta.tests.shared.mocks import MemDataSource
 
@@ -44,6 +47,7 @@ CREATE TABLE items (
 );
 CREATE TABLE uoms (id INTEGER PRIMARY KEY, name VARCHAR(50));
 CREATE TABLE approvals (id INTEGER PRIMARY KEY, status VARCHAR(20));
+CREATE TABLE carriers (id INTEGER PRIMARY KEY, name VARCHAR(100));
 CREATE TABLE audit_logs (
     created_by VARCHAR(200), updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT, log_category VARCHAR(200),
@@ -102,6 +106,7 @@ def build_ecom_ds(shop_active: bool = True, dead_letter_threshold: int = 5):
     conn.commit()
     with redirect_stdout(io.StringIO()):
         migrate_conn(conn)
+        migrate_delivery_restriction(conn)
     ds = MemDataSource(conn)
     shop_id = None
     if shop_active:

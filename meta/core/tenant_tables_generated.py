@@ -134,6 +134,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'data_permissions',
     'deliveries',
     'delivery_lines',
+    'delivery_restrictions',
     'delivery_slots',
     'demand_allocations',
     'demand_trace_links',
