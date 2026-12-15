@@ -33,6 +33,7 @@ from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import OmniError, as_int
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_profile_service import OmniProfileService
+from meta.services.omni_routing_service import OmniRoutingService
 
 omni_bp = Blueprint('omni', __name__, url_prefix='/api/v1/omni')
 omni_compat_bp = Blueprint('omni_compat', __name__, url_prefix='/api/omni')
@@ -387,6 +388,45 @@ def expire_soft_locks():
 # ----------------------------------------------------------------------
 # 规则评估（解释预览）
 # ----------------------------------------------------------------------
+@omni_bp.route('/routing/preview', methods=['POST'])
+@require_permission('order_processing_rule:read')
+def routing_preview():
+    return _routing_impl(commit=False)
+
+
+@omni_bp.route('/routing/decide', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def routing_decide():
+    return _routing_impl(commit=True)
+
+
+@omni_compat_bp.route('/routing/preview', methods=['POST'])
+@require_permission('order_processing_rule:read')
+def routing_preview_compat():
+    return _routing_impl(commit=False)
+
+
+@omni_compat_bp.route('/routing/decide', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def routing_decide_compat():
+    return _routing_impl(commit=True)
+
+
+def _routing_impl(commit: bool):
+    body = _body()
+    order = body.get('order') or {}
+    if body.get('delivery_mode') and not order.get('delivery_mode'):
+        order['delivery_mode'] = body.get('delivery_mode')
+    lines = body.get('lines') or []
+    try:
+        service = OmniRoutingService(_ds())
+        result = service.decide(order, lines) if commit else \
+            service.preview(order, lines)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
 @omni_bp.route('/rules/evaluate', methods=['POST'])
 @require_permission('order_processing_rule:read')
 def evaluate_rules():
