@@ -209,7 +209,7 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 | `resolved` | 已解决 | 填写 `resolution_note` + `close_code`（若类型要求） | 自动/手工关闭 → `closed`；员工重开 → `in_progress` |
 
 规则：
-- **阶段与动作由元数据约束**：`case_type.stages` 声明阶段及顺序，`case_type.allowed_action_codes` 声明允许动作；服务层只按声明校验，**不在代码里维护第二张阶段/动作白名单**。HR 类型的 `stages` 必须按 `triage → assigned → in_progress → waiting_employee → resolved` 顺序声明（lint 校验）。
+- **阶段与动作由元数据约束**：`case_type.stages` 声明阶段及顺序，`case_type.config.allowed_actions` 声明服务台允许的 BO 动作；`case_type.allowed_action_codes` 只承载 `case_action` 执行器码（服务台无处置动作 → 恒为空，避免 lint L12 误判）；服务层只按声明校验，**不在代码里维护第二张阶段/动作白名单**。HR 类型的 `stages` 必须按 `triage → assigned → in_progress → waiting_employee → resolved` 顺序声明（lint 校验）。
 - **关闭原因由元数据约束**：`case_type.config.close_codes` 声明该类型可用的关闭原因；`case.close_code` 必须命中该列表（`close_requires_verification` 时必填）。
 - `status='resolved'` 必须伴随 `resolved_at`、`resolved_by`；`closed` 必须伴随 `closed_at`、`closed_by`。
 - 重开：`resolved_at` 在 `case_type.config.reopen_days`（默认 7）内且 `reopen_count < 3`；重开清空 `resolved_*` / `closed_*`，`reopen_count += 1`，`status='in_progress'`，`stage='in_progress'`。
@@ -275,7 +275,7 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 - 认领：`owner_user_id` 为空 → 当前代理；`stage='assigned'`；写审计。
 - 分派：需 `case:assign`；改 `owner_user_id` + `org_id`（可选）；**不重算** `first_response_due_at` / `due_at`（D-B6-06）。
 - 升级：需 `case:escalate`；提升 `severity`、通知上级、可选创建 `task(type='hr_escalation')` 指向责任人；不改变 SLA 时间戳。
-- 动作可用性一律由 `case_type.allowed_action_codes` + 行级 `_available_actions` 下发，前端不自行判断状态。
+- 动作可用性一律由 `case_type.config.allowed_actions` + `HelpdeskService.available_actions` 下发，前端不自行判断状态。
 
 ### 3.5 解决、关闭、重开
 
@@ -337,7 +337,7 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 ### 4.2 HR 代理（BO 既有端点 + 动作）
 
 - 列表/详情：`/api/v2/bo/case`（筛选 `case_type_code` / `status` / `owner_user_id` / `confidential`）。
-- 动作（在 `case.yaml` 声明，并加入每个 HR `case_type.allowed_action_codes`）：
+- 动作（在 `case.yaml` 声明，并加入每个 HR `case_type.config.allowed_actions`）：
   - `claim`（认领）、`assign`（分派，入参 `owner_user_id`/`org_id`）、`escalate`（升级，入参 `severity`/`reason`）
   - `helpdesk_resolve`（解决，入参 `resolution_note`/`close_code`）、`helpdesk_close`、`helpdesk_reopen`
 - 消息：`/api/v2/bo/case_message` 受 `case_message:create` 保护；内部备注需 `case_message:read_internal`。
@@ -405,7 +405,7 @@ UI 约束：
 | 5 | 字段级枚举：`kb_article_category` / `kb_article_status` / `kb_article_sensitivity` / `kb_feedback_reason` / `kb_feedback_source` / `case_channel` 均以 **BO YAML 内联 `enum_values`** 声明，**不写迁移种子** |
 | 6 | 权限：§6 的 11 个权限码写各自 BO YAML 的 `permissions`（`case.yaml` / `kb_article.yaml` / `case_message.yaml`），迁移不重复声明 |
 | 7 | 控制参数：仅 `HR_SLA_SCAN_MINUTES=15`、`HR_CSAT_ENABLED=true`（总开关）；SLA/关闭/重开/首响天数**只在 `case_type.config`**，不设全局默认 |
-| 8 | `case_type` 业务种子（迁移）：`HR_POLICY_INQUIRY` / `HR_TRANSACTION_ISSUE` / `HR_COMPLAINT` / `HR_CASE_APPEAL`；`domain='hr'`、`stages` 按 §2.6、`allowed_action_codes` 含 6 个 HR 动作、`config` 含 `first_response_hours` / `close_after_days` / `reopen_days` / `csat_enabled` / `close_codes` / `kb_category` / `eligible_org_types` |
+| 8 | `case_type` 业务种子（迁移）：`HR_POLICY_INQUIRY` / `HR_TRANSACTION_ISSUE` / `HR_COMPLAINT` / `HR_CASE_APPEAL`；`domain='hr'`、`stages` 按 §2.6、`allowed_action_codes` 为空、`config.allowed_actions` 含 6 个动作、`config` 含 `first_response_hours` / `close_after_days` / `reopen_days` / `csat_enabled` / `close_codes` / `kb_category` / `eligible_org_types` |
 | 9 | 平台枚举扩展：`case_type.domain` 新增 `hr`；`case_link.relation` 新增 `knowledge_article`；同步 lint 白名单（两者均在 YAML 内联枚举中声明） |
 | 10 | 编号/菜单：`number_sequences` 前缀 `KB`；菜单由 BO YAML 声明，不手写菜单 SQL |
 | 11 | 快照：执行 `sync_schema --generate` 更新 `generated_schema.sql`，迁移与快照同提交 |
@@ -499,5 +499,6 @@ UI 约束：
 | v1.0 | 2026-12-14 | 首版：复用 `case`/`case_type`，新增 `case_message` / `kb_article`；确认 SLA/队列/机密/消息/知识/CSAT 口径（D-B6-01…15） |
 | v1.1 | 2026-12-14 | 引入「AI 就绪」约束（D-B6-16…20）：`sensitivity` 检索前置过滤、`content_hash`/`reviewed_by`/`ai_generated`、`kb_article_feedback` 事件化、A-17 验收；依据 [KB + 智能体 AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md) |
 | v1.2 | 2026-12-14 | 单一事实/元数据驱动修订（D-B6-21…26）：权限归真实对象（`case:*`）、渠道/请求人/分类唯一事实、`case_type.config` 无第二套默认、单一写入口、声明位置矩阵、`case_link.relation='knowledge_article'`、`case_type.domain` 增 `hr`、A-18 元数据契约 |
+| v1.5 | 2026-12-15 | T2 落码：`meta/services/helpdesk.py`（建单/消息/首响/认领/分派/升级/解决/关闭/重开/CSAT/available_actions）+ `CaseService.begin_processing/set_stage/resume_case`；动作白名单从 `allowed_action_codes` 迁到 `config.allowed_actions`（前者只承载 case_action 执行器码，服务台恒为空以过 lint L12）；首响/解决时限在建单时固化，改派不重算 |
 | v1.4 | 2026-12-15 | 服务台内核通用化：动作改域中性 `case.claim/assign/escalate/helpdesk_resolve/helpdesk_close/helpdesk_reopen`，服务改 `meta/services/helpdesk_service:HelpdeskService`（HR 只是 `case_type.domain='hr'` profile）；权限改为 `case:process/assign/escalate/view_confidential` + 复用 `case:resolve/close/reopen`，删除全部 `*_hr` 专用码；IT/财务/行政服务台可直接复用同一动作与权限 |
 | v1.3 | 2026-12-14 | T1 落码：BO YAML（`case` 字段/权限/6 动作/UI、`case_message`、`kb_article`、`kb_article_feedback`）+ 迁移 `v569`（3 表/7 列/4 条索引/4 个 HR `case_type`/3 个原因枚举/2 参数/KB 序列/13 权限镜像）+ 快照与能力矩阵重生成；布尔以 0/1 integer 承载、枚举补 `value_help`（平台 lint 口径） |

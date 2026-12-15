@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 version: b16fb969d22f
-generated_at: '2026-12-14T16:08:01Z'
+generated_at: '2026-12-15T01:04:07Z'
 scan:
   schemas_dir: meta/schemas
   yaml_scanned: 514
