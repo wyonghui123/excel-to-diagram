@@ -1,0 +1,270 @@
+# -*- coding: utf-8 -*-
+"""跨租户负向回归（2026-12-15 P0）。
+
+OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源 + `tenant_scope`
+验证租户 1 读不到 / 改不到租户 2 的数据，租户 2 自身读写正常。
+覆盖 2026-12-15 三轮审计修复的核心服务：
+  B1 DocumentNumberService（序列 + 动态类型表）
+  B2 ShipmentService（订单 / 交货单读取）
+  B3 FulfillmentOrchestrationService（履约单 / 行联查）
+  B4 WorkOrderClosureService（未清任务 / 工序 / 许可 / 物料 / 预留）
+  B5 StoreDayCloseService（任务回查）
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("ALLOW_RAW_SQL", "1")
+
+import pytest
+
+from meta.core import tenancy
+from meta.core.datasource import get_data_source
+from meta.core.inventory_constants import STATUS_OPEN, STATUS_PARTIALLY_FULFILLED
+from meta.core.tenant_context import tenant_scope
+from meta.services import fulfillment_orchestration_service as fos
+from meta.services import shipment_service as ship_mod
+from meta.services import store_day_close_service as sdc
+from meta.services import work_order_closure_service as woc
+
+pytestmark = pytest.mark.unit
+
+
+def _ds(tmp_path, name):
+    return get_data_source('sqlite', database=str(tmp_path / name))
+
+
+# ---------------------------------------------------------------------------
+# B1 DocumentNumberService
+# ---------------------------------------------------------------------------
+
+def test_document_number_and_type_table_cross_tenant_isolated(tmp_path):
+    from meta.services.document_number_service import DocumentNumberService
+
+    ds = _ds(tmp_path, 'docnum_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE number_sequences (id INTEGER PRIMARY KEY, '
+                   'code TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute('CREATE TABLE contract_types (id INTEGER PRIMARY KEY, '
+                   'number_sequence_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO number_sequences (id, code, tenant_id) "
+                   "VALUES (11, 'SO', 1)")
+        ds.execute("INSERT INTO number_sequences (id, code, tenant_id) "
+                   "VALUES (22, 'SO', 2)")
+        ds.execute('INSERT INTO contract_types (id, number_sequence_id, tenant_id) '
+                   'VALUES (101, 11, 1)')
+        ds.execute('INSERT INTO contract_types (id, number_sequence_id, tenant_id) '
+                   'VALUES (202, 22, 2)')
+
+    svc = DocumentNumberService(ds)
+    config = {'type_table': 'contract_types', 'type_field': 'contract_type_id',
+              'no_field': 'order_no', 'date_field': 'order_date'}
+
+    with tenant_scope(1):
+        assert svc._resolve_sequence_by_code('SO') == 11
+        assert svc._resolve_sequence_id('order', config, {'contract_type_id': 202}) is None
+        assert svc._resolve_sequence_id('order', config, {'contract_type_id': 101}) == 11
+    with tenant_scope(2):
+        assert svc._resolve_sequence_by_code('SO') == 22
+        assert svc._resolve_sequence_id('order', config, {'contract_type_id': 202}) == 22
+        assert svc._resolve_sequence_id('order', config, {'contract_type_id': 101}) is None
+
+
+# ---------------------------------------------------------------------------
+# B2 ShipmentService
+# ---------------------------------------------------------------------------
+
+def test_shipment_order_and_header_cross_tenant_isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(ship_mod, '_header_table', lambda: 'deliveries')
+    monkeypatch.setattr(ship_mod, '_order_table', lambda: 'sales_orders')
+
+    ds = _ds(tmp_path, 'shipment_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, order_no TEXT, '
+                   'org_id INTEGER, order_date TEXT, status TEXT, '
+                   'ship_to_party_id INTEGER, ship_to_address_text TEXT, '
+                   'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute('CREATE TABLE deliveries (id INTEGER PRIMARY KEY, delivery_no TEXT, '
+                   'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO sales_orders (id, order_no, status, tenant_id) "
+                   "VALUES (1, 'SO-T2', 'open', 2)")
+        ds.execute("INSERT INTO sales_orders (id, order_no, status, tenant_id) "
+                   "VALUES (2, 'SO-T1', 'open', 1)")
+        ds.execute("INSERT INTO deliveries (id, delivery_no, status, tenant_id) "
+                   "VALUES (1, 'DN-T1', 'draft', 1)")
+        ds.execute("INSERT INTO deliveries (id, delivery_no, status, tenant_id) "
+                   "VALUES (2, 'DN-T2', 'draft', 2)")
+
+    svc = object.__new__(ship_mod.ShipmentService)
+    svc.ds = ds
+
+    with tenant_scope(1):
+        assert svc._load_order(1) is None
+        assert svc._load_order(2)['order_no'] == 'SO-T1'
+        with pytest.raises(ship_mod.ShipmentError) as exc:
+            svc._require_header(2)
+        assert exc.value.rule == 'DN_NOT_FOUND'
+        assert svc._require_header(1)['delivery_no'] == 'DN-T1'
+
+    with tenant_scope(2):
+        assert svc._load_order(1)['order_no'] == 'SO-T2'
+        assert svc._require_header(2)['delivery_no'] == 'DN-T2'
+
+
+# ---------------------------------------------------------------------------
+# B3 FulfillmentOrchestrationService
+# ---------------------------------------------------------------------------
+
+def test_fulfillment_order_and_lines_cross_tenant_isolated(tmp_path):
+    ds = _ds(tmp_path, 'fulfillment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, fulfillment_no TEXT, '
+            'order_id INTEGER, site_id INTEGER, fulfillment_type TEXT, '
+            'status TEXT, workflow_run_id TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % fos.ORDERS_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, fulfillment_line_no TEXT, '
+            'fulfillment_order_id INTEGER, item_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % fos.LINES_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, item_type TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % fos.ITEMS_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, fulfillment_no, fulfillment_type, status, tenant_id) '
+            "VALUES (1, 'FO-T2', 'delivery', 'draft', 2)" % fos.ORDERS_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, fulfillment_no, fulfillment_type, status, tenant_id) '
+            "VALUES (2, 'FO-T1', 'delivery', 'draft', 1)" % fos.ORDERS_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, item_type, tenant_id) '
+            "VALUES (50, 'physical', 2)" % fos.ITEMS_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, item_type, tenant_id) '
+            "VALUES (60, 'service', 1)" % fos.ITEMS_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, fulfillment_line_no, fulfillment_order_id, item_id, tenant_id) '
+            "VALUES (10, 'FL-T2', 1, 50, 2)" % fos.LINES_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, fulfillment_line_no, fulfillment_order_id, item_id, tenant_id) '
+            "VALUES (20, 'FL-T1', 2, 60, 1)" % fos.LINES_TABLE)
+
+    svc = object.__new__(fos.FulfillmentOrchestrationService)
+    svc.ds = ds
+
+    with tenant_scope(1):
+        with pytest.raises(fos.OrchestrationStartError):
+            svc._load_order(1)
+        assert svc._load_order(2)['fulfillment_no'] == 'FO-T1'
+        lines, _ = svc._load_lines(1)
+        assert lines == []
+        lines_t1, _ = svc._load_lines(2)
+        assert [line['fulfillment_line_no'] for line in lines_t1] == ['FL-T1']
+        assert lines_t1[0]['item_type'] == 'service'
+
+    with tenant_scope(2):
+        assert svc._load_order(1)['fulfillment_no'] == 'FO-T2'
+        lines_t2, source = svc._load_lines(1)
+        assert [line['fulfillment_line_no'] for line in lines_t2] == ['FL-T2']
+        assert source == 'items.item_type'
+
+
+# ---------------------------------------------------------------------------
+# B4 WorkOrderClosureService
+# ---------------------------------------------------------------------------
+
+def test_work_order_closure_queries_cross_tenant_isolated(tmp_path):
+    ds = _ds(tmp_path, 'work_order_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, code TEXT, status TEXT, '
+            'doc_ref TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)' % woc.TASK_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, seq INTEGER, '
+            'operation_name TEXT, status TEXT, work_order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % woc.OPERATION_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, permit_no TEXT, status TEXT, '
+            'work_order_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)' % woc.PERMIT_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, line_no INTEGER, '
+            'component_item_id INTEGER, qty_issued REAL, qty_returned REAL, '
+            'work_order_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)' % woc.COMPONENT_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, source_line_id INTEGER, '
+            'status TEXT, source_doc_type TEXT, source_doc_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % woc.RESERVATION_TABLE)
+
+        ds.execute(
+            "INSERT INTO %s (id, code, status, doc_ref, tenant_id) "
+            "VALUES (1, 'T-T2', 'pending', 'work_order:99', 2)" % woc.TASK_TABLE)
+        ds.execute(
+            "INSERT INTO %s (id, seq, operation_name, status, work_order_id, tenant_id) "
+            "VALUES (1, 10, 'op', 'pending', 99, 2)" % woc.OPERATION_TABLE)
+        ds.execute(
+            "INSERT INTO %s (id, permit_no, status, work_order_id, tenant_id) "
+            "VALUES (1, 'PM-T2', 'approved', 99, 2)" % woc.PERMIT_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, line_no, component_item_id, qty_issued, qty_returned, '
+            'work_order_id, tenant_id) VALUES (1, 10, 501, 5, 0, 99, 2)'
+            % woc.COMPONENT_TABLE)
+        ds.execute(
+            "INSERT INTO %s (id, source_line_id, status, source_doc_type, "
+            "source_doc_id, tenant_id) VALUES (1, 10, ?, 'work_order', 99, 2)"
+            % woc.RESERVATION_TABLE, [STATUS_OPEN])
+
+    svc = object.__new__(woc.WorkOrderClosureService)
+    svc.ds = ds
+
+    with tenant_scope(1):
+        assert svc._pending_tasks(99) == []
+        assert svc._pending_operations(99) == []
+        assert svc._open_permits(99) == []
+        assert svc._open_materials(99) == []
+        assert svc._open_reservations(99) == []
+
+    with tenant_scope(2):
+        assert len(svc._pending_tasks(99)) == 1
+        assert len(svc._pending_operations(99)) == 1
+        assert len(svc._open_permits(99)) == 1
+        assert len(svc._open_materials(99)) == 1
+        assert len(svc._open_reservations(99)) == 1
+
+
+# ---------------------------------------------------------------------------
+# B5 StoreDayCloseService
+# ---------------------------------------------------------------------------
+
+def test_store_day_close_task_lookup_cross_tenant_isolated(tmp_path):
+    ds = _ds(tmp_path, 'day_close_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, origin_key TEXT, status TEXT, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)' % sdc.TASK_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, origin_key, status, created_at, tenant_id) '
+            "VALUES (7, 'day_close:2', 'pending', '2026-01-01', 2)" % sdc.TASK_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, origin_key, status, created_at, tenant_id) '
+            "VALUES (8, 'day_close:2', 'pending', '2026-01-02', 1)" % sdc.TASK_TABLE)
+
+    svc = object.__new__(sdc.StoreDayCloseService)
+    svc.ds = ds
+
+    with tenant_scope(1):
+        assert svc._task_id('day_close:2') == '8'
+    with tenant_scope(2):
+        assert svc._task_id('day_close:2') == '7'
+
+
+def test_all_case_tables_are_tenant_scoped():
+    """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
+    tables = {
+        'number_sequences', 'contract_types', 'sales_orders', 'deliveries',
+        fos.ORDERS_TABLE, fos.LINES_TABLE, fos.ITEMS_TABLE,
+        woc.TASK_TABLE, woc.OPERATION_TABLE, woc.PERMIT_TABLE,
+        woc.COMPONENT_TABLE, woc.RESERVATION_TABLE, sdc.TASK_TABLE,
+    }
+    for table in sorted(tables):
+        assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

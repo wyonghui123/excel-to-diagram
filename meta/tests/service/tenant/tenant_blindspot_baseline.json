@@ -1,0 +1,768 @@
+{
+ "_note": "租户静态盲区基线（只降不升）：%s 动态表名 / JOIN 租户表按文件计数，新文件必须为 0；native_sqlite_files 为允许直连 sqlite3.connect 的存量文件集合。刷新：TENANT_BLINDSPOT_UPDATE=1 跑本文件测试（只允许下降）。",
+ "files": {
+  "meta/api/auth_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 4
+  },
+  "meta/api/bo/common.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/api/bo/helpers.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/api/diagnostics_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/api/integration_module_api.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 2
+  },
+  "meta/api/manage_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/api/menu_permission_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/api/permission_dimension_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/api/permission_set_dimension_scope_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/api/special_routes_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/api/stats_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/api/task_board_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 7
+  },
+  "meta/core/attribute_provider.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/bo_completeness.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/core/child_task.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/delivery/transit.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/core/derived_rollup.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/core/fulfillment_qty_materializer.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/core/fulfillment_reconcile.py": {
+   "pct_dynamic": 9,
+   "join_tenant": 8
+  },
+  "meta/core/fulfillment_source_profile.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/core/interceptors/line_guard_interceptor.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/job_run_store.py": {
+   "pct_dynamic": 62,
+   "join_tenant": 0
+  },
+  "meta/core/master_data_merge.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/core/migration/config_adapter.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/migration/data_adapter.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/core/notification_rule_evaluator.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/core/number_sequence_engine.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/core/optimistic_update.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/org_scope.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/pii_export_token.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/pii_reveal_grant.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/posting_stage.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/pricing_seed.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/core/qty_counter.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/core/repository_support.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/runtime_dimension_resolver.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/core/seed_declaration.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/core/status_projection.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/core/stocking_type_policy.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/core/task_assignee_resolver.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/core/upsert_children.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/access_audit_query_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/amount_recalc_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/approval_policy_admin_service.py": {
+   "pct_dynamic": 14,
+   "join_tenant": 0
+  },
+  "meta/services/asset_lifecycle_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/asset_task_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/attachment_service.py": {
+   "pct_dynamic": 18,
+   "join_tenant": 0
+  },
+  "meta/services/attribute_promotion_service.py": {
+   "pct_dynamic": 13,
+   "join_tenant": 0
+  },
+  "meta/services/batch_trace_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/batch_write_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/case_overdue_scanner.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/computation_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/condition_permission_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 7
+  },
+  "meta/services/config_rule_guard_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/consignment_consumption_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/consignment_settlement_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/customer_consignment_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/billing_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/common.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/consumption_mixin.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/credit_mixin.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/guard_mixin.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/lifecycle_mixin.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/line_build_mixin.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/lookup_mixin.py": {
+   "pct_dynamic": 18,
+   "join_tenant": 3
+  },
+  "meta/services/customer_invoice/persistence_mixin.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice/schedule_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/customer_invoice_guard_interceptor.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/data_permission_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/delivery_slot_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/demand_entry_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/demand_trace_service.py": {
+   "pct_dynamic": 10,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/compliance.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/metrics.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/pool.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/queue.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/resolvers.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/services/freight_order_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/fulfillment_order_line_service.py": {
+   "pct_dynamic": 9,
+   "join_tenant": 0
+  },
+  "meta/services/fulfillment_order_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/fulfillment_routing_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/handling_unit_service.py": {
+   "pct_dynamic": 82,
+   "join_tenant": 2
+  },
+  "meta/services/hu_consistency_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 11
+  },
+  "meta/services/hu_event_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/hu_projection_service.py": {
+   "pct_dynamic": 10,
+   "join_tenant": 0
+  },
+  "meta/services/import_export/export_query_mixin.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/import_export/lookup_mixin.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/import_export/permission_filter_mixin.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/import_staging_service.py": {
+   "pct_dynamic": 13,
+   "join_tenant": 0
+  },
+  "meta/services/integration_connection_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/internal_iso_guard_interceptor.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/internal_iso_match_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 13
+  },
+  "meta/services/internal_iso_pairing_service.py": {
+   "pct_dynamic": 13,
+   "join_tenant": 1
+  },
+  "meta/services/inventory_adjustment_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/inventory_aging_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 1
+  },
+  "meta/services/inventory_count_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/inventory_issue_from_allocation.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/inventory_issue_service.py": {
+   "pct_dynamic": 10,
+   "join_tenant": 0
+  },
+  "meta/services/inventory_posting_service.py": {
+   "pct_dynamic": 15,
+   "join_tenant": 1
+  },
+  "meta/services/inventory_reservation_service.py": {
+   "pct_dynamic": 26,
+   "join_tenant": 1
+  },
+  "meta/services/invoice_pricing_adapter.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/item_structure_baseline_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/labor_costing_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/labor_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/menu_permission_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 5
+  },
+  "meta/services/message_recorder.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/notification_inbox_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/org_context_resolver.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/org_scope_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/org_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/outsourcing_guard_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/party_account_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/party_address_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/payroll_item_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/permission_audit_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/permission_bundle_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/permission_resolver.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/permission_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/permission_set_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/permission_sync_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/pickup_service.py": {
+   "pct_dynamic": 12,
+   "join_tenant": 0
+  },
+  "meta/services/pii_backfill_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/pii_export_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/pricing_determination_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/print_repository.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/process_instruction_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/production_reporting_service.py": {
+   "pct_dynamic": 20,
+   "join_tenant": 2
+  },
+  "meta/services/project_task_guard.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/purchase_contract_guard_service.py": {
+   "pct_dynamic": 11,
+   "join_tenant": 0
+  },
+  "meta/services/purchase_contract_invoice_action.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/purchase_order_fulfillment_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/purchase_order_guard_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/purchase_pricing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/quality_inspection_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 4
+  },
+  "meta/services/query_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/receipt/allocation_mixin.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/cancel_reverse_mixin.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/creation_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/header_meta_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/inventory_posting_mixin.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/line_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/lookup_mixin.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/posting_mixin.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/receipt/reverse_prepare_mixin.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 2
+  },
+  "meta/services/receipt_actions.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/services/requisition_contract_sourcing.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/requisition_po_conversion.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/retail_posting.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/retail_return_posting.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/retail_transaction_service.py": {
+   "pct_dynamic": 9,
+   "join_tenant": 0
+  },
+  "meta/services/reversal_primitives.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/reverse_consumption.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/rule_hold_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/sales_contract_guard_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/sales_order_fulfillment_service.py": {
+   "pct_dynamic": 17,
+   "join_tenant": 0
+  },
+  "meta/services/sales_order_guard_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/sales_quotation_amount_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/sales_quotation_conversion_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/sales_quotation_guard_service.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 1
+  },
+  "meta/services/sales_quotation_pricing_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/salesperson_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/serial_number_service.py": {
+   "pct_dynamic": 74,
+   "join_tenant": 0
+  },
+  "meta/services/service_acceptance_facts.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/service_acceptance_service.py": {
+   "pct_dynamic": 12,
+   "join_tenant": 0
+  },
+  "meta/services/service_invoice_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/shipment_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/sourcing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/stock_availability_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/subcontract_pricing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/subcontract_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 20
+  },
+  "meta/services/supplier_uninvoiced_actions.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/task_dependency_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/task_group_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 1
+  },
+  "meta/services/territory_guard_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/trace_link_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/transfer_order_from_allocation.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/transfer_order_guard_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/transfer_order_service.py": {
+   "pct_dynamic": 17,
+   "join_tenant": 0
+  },
+  "meta/services/transfer_shipment_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/transport_appointment_service.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/transport_execution_service.py": {
+   "pct_dynamic": 13,
+   "join_tenant": 1
+  },
+  "meta/services/vendor_invoice_match/policies.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/wave_allocation_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/work_execution_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 11
+  },
+  "meta/services/work_order_execution_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/work_order_service.py": {
+   "pct_dynamic": 45,
+   "join_tenant": 0
+  },
+  "meta/tools/billing_due_list.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/tools/lint_metamodel.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  }
+ },
+ "native_sqlite_files": [
+  "meta/api/db_admin_api.py",
+  "meta/api/intent_api.py",
+  "meta/api/unified_permission_api.py",
+  "meta/services/audit_hash_chain.py",
+  "meta/services/change_event_archive.py",
+  "meta/services/confirmation_token_service.py",
+  "meta/services/hu_consistency_service.py",
+  "meta/services/message_recorder.py",
+  "meta/services/permission_cache.py"
+ ]
+}

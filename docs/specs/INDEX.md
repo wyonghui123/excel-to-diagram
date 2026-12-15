@@ -1,7 +1,7 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 569 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 571 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
 ## （根目录） (443)
@@ -636,6 +636,11 @@
 - [供应商寻源 P0 任务清单（tasks.md）](spec-supplier-sourcing-p0-impl-2026-11-21/tasks.md) · 135 行 · 2026-11-21
 - [供应商寻源 P0 实现规格（spec.md）](spec-supplier-sourcing-p0-impl-2026-11-21/spec.md) · 943 行 · 2026-11-21
 - [供应商寻源 P0 验收清单（checklist.md）](spec-supplier-sourcing-p0-impl-2026-11-21/checklist.md) · 42 行 · 2026-11-21
+
+## spec-tenant-hardening-2026-12-15 (2)
+
+- [任务清单（2026-12-15）](spec-tenant-hardening-2026-12-15/tasks.md) · 25 行 · 2026-12-15
+- [租户隔离加固 P0（2026-12-15）](spec-tenant-hardening-2026-12-15/spec.md) · 133 行 · 2026-12-15
 
 ## spec-tenant-model-2026-11-17 (29)
 
