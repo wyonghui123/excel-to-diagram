@@ -201,14 +201,14 @@ fields:
     required: true
     default: registered
     max_length: 20
-    description: 支付行状态（registered / reversed）
+    description: 支付行状态：实际只写 registered；reversed 为预留值——D-R95 反冲走冲正退货单负额 out 行（补偿式），不写本列
     enum_values:
       - value: registered
         label: 已登记
         color: success
         is_initial: true
       - value: reversed
-        label: 已冲正
+        label: 已冲正（预留，D-R95 不写）
         color: default
     semantics:
       meaning: 支付行状态

@@ -183,6 +183,23 @@ class RetailTransactionService:
             'ORDER BY line_no, id' % DISCOUNT_TABLE,
             [transaction_id], DISCOUNT_TABLE)
 
+    def list_by_member(self, member_ref: Any, store_id: Any = None,
+                       limit: int = 50) -> List[Dict[str, Any]]:
+        """按会员标识反查原单（只读；R-14 / D-R98 外部引用不改写交易）。"""
+        ref = str(member_ref or '').strip()
+        if not ref:
+            raise RetailError('RETAIL_TXN_MEMBER_REF_REQUIRED',
+                              '必须指定 member_ref',
+                              {'field_name': 'member_ref'})
+        params: List[Any] = [ref]
+        sql = 'SELECT * FROM %s WHERE member_ref = ?' % TXN_TABLE
+        if store_id is not None and as_int(store_id) is not None:
+            sql += ' AND store_id = ?'
+            params.append(as_int(store_id))
+        sql += ' ORDER BY business_date DESC, id DESC'
+        rows = scoped_rows(self.ds, sql, params, TXN_TABLE)
+        return rows[:max(1, min(as_int(limit) or 50, 200))]
+
     # ------------------------------------------------------------------ 提交
     def submit(self, payload: Dict[str, Any],
                actor: Optional[str] = None) -> Dict[str, Any]:

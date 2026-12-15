@@ -115,3 +115,75 @@ def test_promotion_approval_entry_declared():
     permissions = (data.get('seeds') or {}).get('permissions') or []
     assert {'retail:submit_promotion', 'retail:approve_promotion'} \
         <= set(permissions)
+
+
+# ------------------------------------------------- R4–R6 元数据遍历式契约（R-8）
+RETAIL_ACTION_PREFIXES = frozenset({
+    'store_shift', 'store_shift_declaration', 'cash_drawer_session',
+    'store_receipt_note', 'store_stock_clearance', 'store_day_close',
+    'retail_transaction', 'retail_return', 'promotion',
+})
+
+
+def _is_retail_action_ref(action_ref):
+    text = str(action_ref or '')
+    head = text.replace(':', '.').split('.')[0]
+    return head in RETAIL_ACTION_PREFIXES
+
+
+def _retail_action_schemas():
+    """按元数据自动发现零售域动作文件，不手写表名清单。"""
+    found = []
+    for path in sorted(SCHEMA_DIR.glob('*.yaml')):
+        data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        runtime = data.get('action_runtime') or []
+        refs = [item.get('action_ref') for item in runtime
+                if isinstance(item, dict)]
+        if any(_is_retail_action_ref(ref) for ref in refs):
+            found.append((path.name, data))
+    return found
+
+
+def test_all_retail_action_schemas_declared_and_consistent():
+    """R-8：所有零售域 YAML 的 actions / action_runtime / guards 元数据完整。"""
+    schemas = _retail_action_schemas()
+    names = {name for name, _ in schemas}
+    assert {
+        'store_shifts.yaml', 'cash_drawer_sessions.yaml',
+        'store_receipt_notes.yaml', 'store_stock_clearances.yaml',
+        'store_day_closes.yaml', 'retail_transactions.yaml',
+        'retail_returns.yaml', 'promotions.yaml',
+    } <= names
+
+    declared = {item.action_ref: item for item in load_declarations()}
+    for name, data in schemas:
+        actions = [item for item in data.get('actions') or []]
+        runtime = [item for item in data.get('action_runtime') or []]
+        action_refs = {item.get('action_ref') for item in actions}
+        runtime_refs = {item.get('action_ref') for item in runtime}
+        assert action_refs, '%s 未声明 actions[]' % name
+        assert action_refs == runtime_refs, (
+            '%s actions 与 action_runtime 不一致: %r'
+            % (name, action_refs ^ runtime_refs))
+        for item in actions:
+            permission = ((item.get('authorization') or {})
+                          .get('permission') or '')
+            assert permission.startswith('retail:'), (
+                '%s 动作 %s 缺 retail:* 权限码'
+                % (name, item.get('action_ref')))
+        for item in runtime:
+            ref = item.get('action_ref')
+            assert ref in declared, '%s 未在 action_runtime 加载: %s' % (name, ref)
+            declaration = declared[ref]
+            if declaration.handler_ref:
+                assert callable(resolve_handler(declaration.handler_ref)), (
+                    '%s handler 不可解析' % ref)
+            else:
+                assert declaration.is_generic, '%s 既无 handler 也非通用动作' % ref
+            permission = (item.get('permission')
+                          or declaration.kwargs.get('permission_required')
+                          or '')
+            assert permission.startswith('retail:'), (
+                '%s 权限码未按 retail:* 登记：%r' % (ref, permission))
+        assert validate_guard_references(data, source=name) == [], (
+            '%s 声明了未实现的守卫' % name)

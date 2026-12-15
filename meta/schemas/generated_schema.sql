@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 14:15:40.288788
+-- 生成时间: 2026-12-15 15:08:20.613620
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -15052,6 +15052,7 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(s
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal ON retail_transactions(tenant_id, reversal_of_transaction_id) WHERE reversal_of_transaction_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_member ON retail_transactions(member_ref, business_date)
 CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transactions_uid ON retail_transactions(uid)
 

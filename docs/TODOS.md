@@ -316,4 +316,6 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | R-14 | **P2** 会员反查缺索引与查询端点 | `member_ref` 在 `retail_transactions.yaml` 声明且可搜索，但 v568 无索引、无按会员列交易的只读端点 | 补 `ix_retail_transaction_member`（或与门店 / 日期组合索引）+ 只读查询端点（复用元数据搜索），不往退货表冗余会员列 | 无（低优先级） |
 | R-15 | **P2** 换货 1:1 元数据锁定 | `exchange_transaction_id` + `uq_retail_return_exchange_txn` 唯一索引 + 服务冲突校验三处一致锁定 1:1 | 按 **D-R99** 维持 1:1；若业务要一退多新单，新建关联表（每个新交易行最多引用一次），不改头 / 行多值 | 产品确认 |
 
-> 状态（v0.26，2026-12-15）：**R-9 / R-10 / R-11 / R-12 已修复并验证**（迁移 `v576__retail_return_inventory_align.py` + `retail_return_posting.py` + `retail_return_service.py`；测试 `test_retail_return_service.py` 30、`test_v576_retail_return_inventory_align.py` 2、R5 API 5 / 守卫 7 / 枚举 37、R6 日结 18 全绿；详见 spec §12.7.14 D）。R-13 为 P1 死枚举清理（现状行为已固定为补偿式，清理未做）。
+> 状态（v0.26，2026-12-15）：**R-9 / R-10 / R-11 / R-12 已修复并验证**（迁移 `v576__retail_return_inventory_align.py` + `retail_return_posting.py` + `retail_return_service.py`；测试 `test_retail_return_service.py` 30、`test_v576_retail_return_inventory_align.py` 2、R5 API 5 / 守卫 7 / 枚举 37、R6 日结 18 全绿；详见 spec §12.7.14 D）。
+>
+> 状态（v0.27，2026-12-15）：**R-4 / R-5 / R-7 / R-8 / R-13 / R-14 已完成并验证**——R-4 OpenAPI 重写 + `test_retail_api_contract.py` 漂移门禁；R-5 `test_retail_full_flow_e2e.py` 全链路 E2E（顺带修复 R6 日结两处 `float/Decimal` 混算）；R-7 线上 pickup 退货断言；R-8 `test_retail_declarations.py` 元数据遍历式；R-13 `status` 注明 `reversed` 预留；R-14 索引 `ix_retail_transaction_member`（v577）+ `GET /retail/transactions?member_ref=`。**无需业务决策项已清零**，剩余仅需决策项：R-1 / R-2 / R-3 / R-6 / R-15。

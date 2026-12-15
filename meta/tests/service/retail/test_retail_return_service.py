@@ -54,7 +54,8 @@ FIXTURE_DDL = (
     'is_returnable INTEGER DEFAULT 1, tenant_id INTEGER DEFAULT 1)',
     'CREATE TABLE retail_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'store_id INTEGER, register_id INTEGER, shift_id INTEGER, '
-    'business_date TEXT, receipt_no TEXT, status TEXT DEFAULT \'posted\', '
+    'business_date TEXT, receipt_no TEXT, channel TEXT DEFAULT \'pos\', '
+    'external_order_ref TEXT, status TEXT DEFAULT \'posted\', '
     'tenant_id INTEGER DEFAULT 1)',
     'CREATE TABLE retail_transaction_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'transaction_id INTEGER, line_no INTEGER, item_id INTEGER, uom_id INTEGER, '
@@ -711,3 +712,21 @@ def test_window_decision_reads_single_view_source(env):
     result = _service(env).create_return(_payload(local_seq=4101))
     assert result['status'] == 'pending_approval'
     assert 'window' in {item['code'] for item in result['reasons']}
+
+
+def test_online_pickup_return_references_original_transaction_line(env):
+    """R-7 / D-R98：门店已生成的线上 pickup 交易退货仍只引用原交易行。"""
+    env.update('retail_transactions', TXN_ID, {
+        'channel': 'online_pickup', 'external_order_ref': 'SO-2026-0001'})
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=5101))
+    posted = service.post_return(created['return_id'], {})
+    assert posted['status'] == 'posted'
+    line = env.query(
+        'SELECT original_line_id FROM retail_return_lines '
+        'WHERE retail_return_id = ?', [created['return_id']])[0]
+    assert line['original_line_id'] == LINE_A
+    # 不落 sales_order_line_id（D-R98 / D-R42）
+    columns = {row['name'] for row in env.query(
+        'PRAGMA table_info(retail_return_lines)')}
+    assert 'sales_order_line_id' not in columns

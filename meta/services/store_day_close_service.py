@@ -353,7 +353,7 @@ class StoreDayCloseService:
             if not tender:
                 continue
             expected[tender] = _round4(
-                expected.get(tender, 0.0) - _dec(row.get('amount_out')))
+                _dec(expected.get(tender, 0)) - _dec(row.get('amount_out')))
 
         cash_net = _round4(day.get('cash_net') or 0)
         if abs(expected.get(TENDER_CASH, 0.0) - cash_net) > AMOUNT_EPS:
@@ -807,7 +807,7 @@ class StoreDayCloseService:
             PAYMENT_TABLE)
         if return_refunds:
             refund_amount = _round4(
-                refund_amount + _dec(return_refunds[0].get('amount')))
+                _dec(refund_amount) + _dec(return_refunds[0].get('amount')))
         return {
             'transaction_count': count,
             'sales_net_amount': net_amount,

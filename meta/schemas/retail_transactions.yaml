@@ -655,6 +655,9 @@ indexes:
   - fields: [occurred_at]
     name: ix_retail_transaction_occurred
     description: 按发生时间排序过账（D-R20 迟到交易）
+  - fields: [member_ref, business_date]
+    name: ix_retail_transaction_member
+    description: 按会员标识反查原单（R-14；member_ref 只透传，不落会员域）
 
 relations:
   - id: retail_transaction_to_location

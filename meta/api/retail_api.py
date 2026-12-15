@@ -423,6 +423,29 @@ def get_return(return_id: int):
     return jsonify({'success': True, 'data': data})
 
 
+@retail_bp.route('/transactions', methods=['GET'])
+@login_required
+def list_member_transactions():
+    """按会员标识反查原单（只读；缺 member_ref → 400）。"""
+    member_ref = (request.args.get('member_ref') or '').strip()
+    if not member_ref:
+        error = RetailError('RETAIL_TXN_MEMBER_REF_REQUIRED',
+                            '必须指定 member_ref',
+                            {'field_name': 'member_ref'})
+        return jsonify(error.to_dict()), 400
+    store_id = as_int(request.args.get('store_id'))
+    limit = as_int(request.args.get('limit')) or 50
+    try:
+        rows = _txn_service().list_by_member(
+            member_ref, store_id=store_id, limit=limit)
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _txn_status(exc)
+    return jsonify({
+        'success': True,
+        'data': {'member_ref': member_ref, 'transactions': rows},
+    })
+
+
 @retail_bp.route('/transactions/<int:transaction_id>', methods=['GET'])
 @login_required
 def get_transaction(transaction_id: int):
