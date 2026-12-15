@@ -53,6 +53,15 @@ _GUARDED_FILES = (
     os.path.join('meta', 'api', 'pii_reveal_api.py'),
 )
 
+#: 既有 5 个揭示权限码：不孤立改名，后续随角色模板/权限迁移批量收敛
+_LEGACY_REVEAL_PERMISSIONS = frozenset({
+    'person_identification:decrypt',
+    'person_bank_account:decrypt',
+    'person_document:sensitive_read',
+    'dependent:decrypt',
+    'candidate:sensitive_read',
+})
+
 #: 曾经硬编码在代码里的对象/字段/标记清单；后续新目标只允许写进 YAML
 _FORBIDDEN_LITERALS = (
     'person_identification',
@@ -77,6 +86,45 @@ def test_reveal_chain_has_no_hardcoded_targets():
             if literal in source:
                 violations.append('%s 含硬编码目标字面量 %r'
                                   % (relative_path, literal))
+    assert not violations, '\n'.join(violations)
+
+
+def test_new_reveal_permission_codes_follow_sensitive_read_naming():
+    """新对象揭示码统一 ``<object>:sensitive_read``；既有 5 码白名单；禁止新增 ``:decrypt``。"""
+    violations = []
+    for obj in registry.all():
+        object_id = str(getattr(obj, 'id', '') or '')
+        sources = (
+            ('object', getattr(obj, 'semantics', None)),
+        ) + tuple(
+            ('field:%s' % (getattr(field, 'id', '') or ''), getattr(field, 'semantics', None))
+            for field in (getattr(obj, 'fields', None) or [])
+        )
+        for where, semantics in sources:
+            pii = getattr(semantics, 'pii', None) if semantics is not None else None
+            if not isinstance(pii, dict):
+                continue
+            code = str(pii.get('reveal_permission') or '').strip()
+            if not code:
+                continue
+            if code in _LEGACY_REVEAL_PERMISSIONS:
+                continue
+            if not code.endswith(':sensitive_read'):
+                violations.append(
+                    '%s.%s 声明了非规范揭示码 %r（须以 :sensitive_read 结尾）'
+                    % (object_id, where, code))
+
+    pii_targets.reset_cache()
+    for object_id, targets in pii_targets.get_targets().items():
+        for target in targets.values():
+            code = target.permission
+            if code in _LEGACY_REVEAL_PERMISSIONS:
+                continue
+            if not code.endswith(':sensitive_read'):
+                violations.append(
+                    '%s.%s 派生默认揭示码 %r（须显式声明 <object>:sensitive_read 或 revealable: false）'
+                    % (object_id, target.field, code))
+
     assert not violations, '\n'.join(violations)
 
 

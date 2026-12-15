@@ -865,13 +865,6 @@
       "expires_at": "2027-01-10"
     },
     {
-      "nodeid": "meta/tests/architecture/test_pii_metadata_guard.py::test_derived_permissions_are_seeded",
-      "category": "assertion",
-      "reason": "AssertionError: 派生入口未纳入 PII 揭示权限码: ['occupational_health_exam:decrypt']",
-      "owner": "unassigned",
-      "expires_at": "2027-01-10"
-    },
-    {
       "nodeid": "meta/tests/integration/test_schema_migration_drift.py::test_migrations_do_not_drift_from_yaml",
       "category": "assertion",
       "reason": "AssertionError: 全量迁移后的库结构与 YAML 期望漂移（典型原因：迁移里手写的建表/重建 DDL 没跟上 YAML 的枚举/类型变更）:",

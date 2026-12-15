@@ -10,6 +10,7 @@
   · 别名兼容历史口径：字段 id 与物理列名都可作为 ``field`` 入参；
   · 权限码优先级：字段 ``pii.reveal_permission`` > 对象 ``semantics.pii.reveal_permission``
     > ``<object>:decrypt``；
+  · ``pii.revealable: false`` 表示永久脱敏字段：不派生目标、不建权限码、不可揭示；
   · L4 对象 = 该对象所有派生目标 level 均为 L4（且至少一个），不再手写对象名集合；
   · ``conditional_on`` 声明「仅当该布尔列为真时才是高敏」，由调用方按行判断。
 """
@@ -82,6 +83,19 @@ def _as_text(value: Any) -> str:
     return str(value or '').strip()
 
 
+def _is_revealable(pii: Dict[str, Any]) -> bool:
+    """字段是否可揭示：未声明 ``revealable`` 默认可揭示，显式 false 变体视为永久脱敏。"""
+    if 'revealable' not in pii:
+        return True
+    value = pii.get('revealable')
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return True
+    return str(value).strip().lower() not in (
+        '0', 'false', 'no', 'n', 'f', '')
+
+
 def _build_targets() -> Dict[str, Dict[str, PiiTarget]]:
     result: Dict[str, Dict[str, PiiTarget]] = {}
     for meta_object in registry.all():
@@ -98,7 +112,7 @@ def _build_targets() -> Dict[str, Dict[str, PiiTarget]]:
             if _is_virtual(semantics):
                 continue
             pii = _pii_of(semantics)
-            if not pii:
+            if not pii or not _is_revealable(pii):
                 continue
 
             field_id = _as_text(getattr(meta_field, 'id', ''))

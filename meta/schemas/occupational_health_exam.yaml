@@ -180,6 +180,8 @@ fields:
       pii:
         level: L3
         mask: redacted
+        # [PII 2026-12-15] 限制说明仅做永久脱敏展示，不建揭示权限码、不可揭示
+        revealable: false
     ui:
       widget: textarea
       hidden_in_list: true

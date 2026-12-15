@@ -122,3 +122,54 @@ def test_unknown_object_or_field_returns_none():
     assert pii_targets.resolve_target('no_such_object', 'x') is None
     assert pii_targets.resolve_target('person_identification', 'nope') is None
     assert pii_targets.is_l4_object('no_such_object') is False
+
+
+def test_revealable_false_fields_are_not_targets():
+    """显式 revealable: false（永久脱敏）不得派生揭示目标，也不参与 L4 判定。"""
+    probe = MetaObject(
+        id='pii_probe_hidden', name='永久脱敏探测对象',
+        table_name='pii_probe_hidden')
+    probe.fields.append(MetaField(
+        id='permanent_secret', name='永久脱敏字段',
+        field_type=FieldType.STRING, db_column='permanent_secret',
+        semantics=SemanticAnnotation(
+            pii={'level': 'L4', 'mask': 'redacted', 'revealable': False})))
+    probe.fields.append(MetaField(
+        id='flagged_hidden', name='字符串 false 同样不可揭示',
+        field_type=FieldType.STRING, db_column='flagged_hidden',
+        semantics=SemanticAnnotation(
+            pii={'level': 'L3', 'mask': 'name', 'revealable': 'false'})))
+    registry.register(probe)
+    pii_targets.reset_cache()
+    try:
+        assert pii_targets.resolve_target(
+            'pii_probe_hidden', 'permanent_secret') is None
+        assert pii_targets.resolve_target(
+            'pii_probe_hidden', 'flagged_hidden') is None
+        assert 'pii_probe_hidden' not in pii_targets.get_targets()
+        assert pii_targets.is_l4_object('pii_probe_hidden') is False
+    finally:
+        registry.unregister('pii_probe_hidden')
+        pii_targets.reset_cache()
+
+
+def test_revealable_default_still_derives_target():
+    """未声明 revealable 时保持既有默认口径（可揭示），兼容存量声明。"""
+    probe = MetaObject(
+        id='pii_probe_default', name='默认可揭示探测对象',
+        table_name='pii_probe_default')
+    probe.fields.append(MetaField(
+        id='secret_text', name='敏感文本',
+        field_type=FieldType.STRING, db_column='secret_text',
+        semantics=SemanticAnnotation(
+            pii={'level': 'L3', 'mask': 'redacted'})))
+    registry.register(probe)
+    pii_targets.reset_cache()
+    try:
+        target = pii_targets.resolve_target(
+            'pii_probe_default', 'secret_text')
+        assert target is not None
+        assert target['permission'] == 'pii_probe_default:decrypt'
+    finally:
+        registry.unregister('pii_probe_default')
+        pii_targets.reset_cache()
