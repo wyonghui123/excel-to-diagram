@@ -87,6 +87,44 @@ def _fail(exc):
                     'message': str(exc), 'details': {}}), 500
 
 
+def _allowed_location_ids():
+    user = getattr(g, 'current_user', None) or {}
+    if not isinstance(user, dict):
+        return None
+    for key in ('data_scope_location_ids', 'manageable_location_ids',
+                'location_ids'):
+        value = user.get(key)
+        if value:
+            return [as_int(item) for item in value if as_int(item)]
+    return None
+
+
+def _ensure_location_scope(location_id: int):
+    """门店工作台数据范围：显式门店范围或组织范围校验。"""
+    loc_id = as_int(location_id)
+    org_ids = _allowed_org_ids()
+    loc_ids = _allowed_location_ids()
+    if org_ids is None and loc_ids is None:
+        return None
+    if loc_ids is not None and loc_id not in loc_ids:
+        return error_response(
+            '无权访问该门店数据', error_code='OMNI_DATA_SCOPE_DENIED',
+            status=403, details={'location_id': loc_id})
+    if org_ids is not None:
+        try:
+            found = _ds().query(
+                'SELECT org_id FROM locations WHERE id = ?', [loc_id]) or []
+        except Exception:  # noqa: BLE001
+            found = []
+        org_id = as_int(found[0].get('org_id')) if found else 0
+        if org_id and org_id not in org_ids:
+            return error_response(
+                '无权访问该门店数据', error_code='OMNI_DATA_SCOPE_DENIED',
+                status=403, details={'location_id': loc_id,
+                                     'org_id': org_id})
+    return None
+
+
 def _is_self_service() -> bool:
     try:
         from meta.services.auth_middleware import is_self_service
@@ -437,7 +475,7 @@ def _routing_impl(commit: bool):
 # ----------------------------------------------------------------------
 @omni_bp.route('/pickup/stores/query', methods=['POST'])
 @omni_compat_bp.route('/pickup/stores/query', methods=['POST'])
-@login_required
+@require_permission('sales_order:read')
 def pickup_query_stores():
     body = _body()
     try:
@@ -455,7 +493,7 @@ def pickup_query_stores():
 
 @omni_bp.route('/pickup/slots', methods=['GET'])
 @omni_compat_bp.route('/pickup/slots', methods=['GET'])
-@login_required
+@require_permission('sales_order:read')
 def pickup_query_slots():
     try:
         items = OmniPickupService(_ds()).query_slots(
@@ -469,7 +507,7 @@ def pickup_query_slots():
 
 @omni_bp.route('/pickup/slots/<int:slot_id>/reserve', methods=['POST'])
 @omni_compat_bp.route('/pickup/slots/<int:slot_id>/reserve', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_reserve_slot(slot_id: int):
     try:
         result = OmniPickupService(_ds()).reserve_slot(
@@ -481,7 +519,7 @@ def pickup_reserve_slot(slot_id: int):
 
 @omni_bp.route('/pickup/slots/<int:slot_id>/release', methods=['POST'])
 @omni_compat_bp.route('/pickup/slots/<int:slot_id>/release', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_release_slot(slot_id: int):
     try:
         result = OmniPickupService(_ds()).release_slot(
@@ -493,7 +531,7 @@ def pickup_release_slot(slot_id: int):
 
 @omni_bp.route('/pickup/slots/reserve', methods=['POST'])
 @omni_compat_bp.route('/pickup/slots/reserve', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_reserve_slot_by_body():
     body = _body()
     try:
@@ -506,7 +544,7 @@ def pickup_reserve_slot_by_body():
 
 @omni_bp.route('/pickup/slots/release', methods=['POST'])
 @omni_compat_bp.route('/pickup/slots/release', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_release_slot_by_body():
     body = _body()
     try:
@@ -519,7 +557,7 @@ def pickup_release_slot_by_body():
 
 @omni_bp.route('/pickup', methods=['POST'])
 @omni_compat_bp.route('/pickup', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_create():
     body = _body()
     try:
@@ -539,7 +577,7 @@ def pickup_create():
 
 @omni_bp.route('/pickup/<int:pickup_id>/ready', methods=['POST'])
 @omni_compat_bp.route('/pickup/<int:pickup_id>/ready', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_mark_ready(pickup_id: int):
     body = _body()
     try:
@@ -576,7 +614,7 @@ def pickup_confirm():
 @omni_bp.route('/pickup/<int:pickup_id>/curbside-checkin', methods=['POST'])
 @omni_compat_bp.route('/pickup/<int:pickup_id>/curbside-checkin',
                       methods=['POST'])
-@login_required
+@require_permission('fulfillment_pickup:confirm')
 def pickup_curbside_checkin(pickup_id: int):
     body = _body()
     try:
@@ -593,7 +631,7 @@ def pickup_curbside_checkin(pickup_id: int):
 
 @omni_bp.route('/pickup/curbside/checkin', methods=['POST'])
 @omni_compat_bp.route('/pickup/curbside/checkin', methods=['POST'])
-@login_required
+@require_permission('fulfillment_pickup:confirm')
 def pickup_curbside_checkin_by_body():
     body = _body()
     try:
@@ -611,7 +649,7 @@ def pickup_curbside_checkin_by_body():
 
 @omni_bp.route('/pickup/expire', methods=['POST'])
 @omni_compat_bp.route('/pickup/expire', methods=['POST'])
-@login_required
+@require_permission('sales_order:update')
 def pickup_expire():
     try:
         result = OmniPickupService(_ds()).expire_pickups(
@@ -625,11 +663,14 @@ def pickup_expire():
 @omni_bp.route('/store/workspace', methods=['GET'])
 @omni_compat_bp.route('/store-workspace', methods=['GET'])
 @omni_compat_bp.route('/store/workspace', methods=['GET'])
-@login_required
+@require_permission('task:read')
 def store_workspace():
+    location_id = as_int(request.args.get('location_id'))
+    denied = _ensure_location_scope(location_id)
+    if denied is not None:
+        return denied
     try:
-        result = OmniStoreFulfillmentService(_ds()).workspace(
-            as_int(request.args.get('location_id')))
+        result = OmniStoreFulfillmentService(_ds()).workspace(location_id)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

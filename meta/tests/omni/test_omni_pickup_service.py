@@ -344,4 +344,30 @@ def test_pickup_api_smoke(monkeypatch):
     workspace = client.get('/api/omni/store-workspace',
                            query_string={'location_id': 7})
     assert workspace.status_code == 200
-    assert workspace.get_json()['data']['readonly'] is True
+    data = workspace.get_json()['data']
+    assert data['readonly'] is True
+    assert {'daily_capacity_qty', 'today_assigned_qty', 'open_order_qty',
+            'max_open_orders', 'remaining_capacity',
+            'load_ratio'} <= set(data['store_capacity_view'])
+    # spec 别名 /api/omni/store/workspace
+    alias = client.get('/api/omni/store/workspace',
+                       query_string={'location_id': 7})
+    assert alias.status_code == 200
+    # 权限码缺失 → 403
+    state['user'] = {'user_id': 2, 'username': 'viewer',
+                     'permissions': ['sales_order:read']}
+    assert client.get('/api/omni/store/workspace',
+                      query_string={'location_id': 7}).status_code == 403
+    # 本店数据范围校验：仅授权门店 8 时访问 7 被拒
+    state['user'] = {'user_id': 3, 'username': 'store_manager',
+                     'permissions': ['task:read'],
+                     'data_scope_location_ids': [8]}
+    denied = client.get('/api/omni/store/workspace',
+                        query_string={'location_id': 7})
+    assert denied.status_code == 403
+    assert denied.get_json()['code'] == 'OMNI_DATA_SCOPE_DENIED'
+    state['user'] = {'user_id': 3, 'username': 'store_manager',
+                     'permissions': ['task:read'],
+                     'data_scope_location_ids': [7]}
+    assert client.get('/api/omni/store/workspace',
+                      query_string={'location_id': 7}).status_code == 200
