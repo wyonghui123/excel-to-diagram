@@ -906,7 +906,8 @@ class StoreDayCloseService:
 
     def _assert_store(self, store_id: int) -> None:
         rows = self._optional_scoped_rows(
-            'SELECT id, warehouse_role FROM locations WHERE id = ?', [store_id])
+            'SELECT id, warehouse_role FROM locations WHERE id = ?', [store_id],
+            'locations')
         if rows is None:
             return  # 精简夹具缺 locations 表
         if not rows:
@@ -927,7 +928,7 @@ class StoreDayCloseService:
             return text
         rows = self._optional_scoped_rows(
             'SELECT day_cutoff_time FROM store_profiles WHERE location_id = ?',
-            [store_id])
+            [store_id], 'store_profiles')
         cutoff = (rows[0].get('day_cutoff_time') if rows else None) or '00:00'
         from meta.services.retail_common import resolve_business_date
         return resolve_business_date(None, cutoff)

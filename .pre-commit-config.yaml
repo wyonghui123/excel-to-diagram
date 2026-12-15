@@ -136,18 +136,18 @@ repos:
         stages: [pre-commit]
 
       # 11. 租户 raw SQL 护栏（pre-push）：新增/修改查询漏 tenant 谓词即拦截。
-      #     用例已并入 test_tenant_paths_all.py（-k raw_sql）；TEST_ENTRY=1 通过
-      #     conftest 的「直接 pytest 硬阻断」（本 entry 属受控入口）。
-      #     四重口径（literal/dynamic/write + 按文件快照），约 75s，故放 pre-push。
-      #     存量债务见 meta/tests/service/tenant_raw_sql_baseline.json（append-only，只降不升）。
+      #     用例位于 meta/tests/service/tenant/test_tenant_paths_all.py（旧路径缺
+      #     tenant/ 且只跑 -k raw_sql 会漏掉账本/指纹/文件快照用例，已修正）。
+      #     通过 d:\filework\test.py 受控入口执行（自动设置 TEST_ENTRY=1，绕过
+      #     conftest 硬阻断；pre-commit 不支持 env: 键）。
+      #     四重口径（literal/dynamic/write + 按文件快照），约 25s，故放 pre-push。
+      #     存量债务见 meta/tests/service/tenant/tenant_raw_sql_baseline.json（append-only，只降不升）。
       - id: tenant-raw-sql-guard
         name: Tenant raw SQL guard
-        entry: python -m pytest meta/tests/service/test_tenant_paths_all.py -k raw_sql -q --tb=short
+        entry: python d:/filework/test.py --file meta/tests/service/tenant/test_tenant_paths_all.py
         language: system
         pass_filenames: false
-        files: ^meta/.*\.py$
-        env:
-          TEST_ENTRY: "1"
+        files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
         stages: [pre-push]
 
       # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；

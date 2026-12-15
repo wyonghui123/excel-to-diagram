@@ -22,7 +22,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.coercion import now_iso
-from meta.core.tenant_sql_guard import tenant_scoped_execute
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query)
 from meta.services.fulfillment_routing_service import (
     FulfillmentRoutingError,
     FulfillmentRoutingService,
@@ -818,7 +819,8 @@ class FulfillmentOrchestrationService:
         meta = dict(run.get('meta') or {})
         meta['superseded_by'] = new_run_id
         meta['superseded_at'] = now_iso()
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET meta = ? WHERE id = ?' % WORKFLOW_RUN_TABLE,
             (json.dumps(meta, ensure_ascii=False), str(old_run_id)))
 
@@ -1190,7 +1192,8 @@ class FulfillmentOrchestrationService:
     # ─────────────────────────────────────────────────────────────────────
 
     def _load_order(self, order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, fulfillment_no, order_id, site_id, fulfillment_type, '
             'status, workflow_run_id FROM %s WHERE id = ?' % ORDERS_TABLE,
             (order_id,))
@@ -1204,7 +1207,8 @@ class FulfillmentOrchestrationService:
     def _load_lines(self, order_id: Any) -> Tuple[List[Dict[str, Any]], str]:
         """行 + `items.item_type`（一次 LEFT JOIN，只读，不落列）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT l.id, l.fulfillment_line_no, l.item_id, '
                 'i.item_type AS item_type FROM %s l '
                 'LEFT JOIN %s i ON i.id = l.item_id '
@@ -1214,7 +1218,8 @@ class FulfillmentOrchestrationService:
         except Exception as exc:  # noqa: BLE001 —— items 未就绪时退回声明式降级
             logger.warning('[fulfillment_orchestration] 行 / item_type 联查失败，'
                            '按 channel_defaults 聚合: %s', exc)
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, fulfillment_line_no, item_id FROM %s '
                 'WHERE fulfillment_order_id = ? ORDER BY id' % LINES_TABLE,
                 (order_id,))
@@ -1366,7 +1371,8 @@ class FulfillmentOrchestrationService:
             logger.warning('[fulfillment_orchestration] 单 %s 已有 run %s，'
                            '忽略本次 run %s（一单一 run）', order_id, current, run_id)
             return False
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET workflow_run_id = ?, updated_at = ? WHERE id = ?'
             % ORDERS_TABLE, (run_id, now_iso(), order_id))
         return True

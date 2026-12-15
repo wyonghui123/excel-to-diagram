@@ -30,7 +30,8 @@ from meta.core.line_items import LineItems
 from meta.core.rollup import sum_by_key
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
-    has_tenant_column, tenant_condition, tenant_scoped_query)
+    has_tenant_column, tenant_condition, tenant_scoped_execute,
+    tenant_scoped_query)
 from meta.core.delivery.lifecycle import (
     DLV_TRANSIT_CONFIG_INVALID,
     DeliveryStateError,
@@ -466,13 +467,15 @@ class ShipmentService:
             for line in lines:
                 if line.get('status') == STATUS_CANCELLED:
                     continue
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET status = ?, shipped_qty = ?, updated_at = ? '
                     'WHERE id = ?' % FULFILLMENT_LINK_TABLE,
                     [STATUS_SHIPPED, line['shipped_qty'], now,
                      int(line['id'])])
         else:
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
                 'AND status <> ?' % _line_table(),
                 [STATUS_SHIPPED, now, delivery_id, STATUS_CANCELLED])
@@ -486,7 +489,8 @@ class ShipmentService:
                 raise self._state_error(
                     error, '仅拣货确认后的交货单可发运确认') from error
         else:
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, actual_ship_date = ?, updated_at = ? '
                 'WHERE id = ?' % _header_table(),
                 [STATUS_SHIPPED, now, now, delivery_id])
@@ -1042,7 +1046,8 @@ class ShipmentService:
         if _blank(row_id):
             return ''
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT %s FROM %s WHERE id = ?' % (column, table), [row_id])
         except Exception:
             return ''
@@ -1156,7 +1161,8 @@ class ShipmentService:
                 raise ShipmentError('仅已发运交货单可签收', field_name='status',
                                     rule='DN_STATE_INVALID')
             now = actual_arrival_date or now_str()
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, actual_arrival_date = ?, '
                 'signature_ref = ?, updated_at = ? WHERE id = ?' % _header_table(),
                 [STATUS_DELIVERED, now, signature_ref, now, delivery_id])
@@ -1183,21 +1189,24 @@ class ShipmentService:
                 raise self._state_error(error, '仅已发运交货单可签收') from error
             # [T13b] inventory 模式：在途库位 → 外部（POD 后不再回落自有库位）
             if self._transit_inventory(delivery_id):
-                transit_lines = self.ds.query(
+                transit_lines = tenant_scoped_query(
+                    self.ds,
                     'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
                     % FULFILLMENT_LINK_TABLE, [delivery_id, STATUS_CANCELLED])
                 self._post_transit_arrival(header, transit_lines, now)
         if self._unified():
             # A0：签收即写到货量（`arrived_qty` 的唯一生产写入口）。
             # 短装行按实发量到货；历史行无实发量时回落计划量。
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, '
                 'arrived_qty = COALESCE(shipped_qty, planned_qty), '
                 'updated_at = ? WHERE delivery_id = ? AND status <> ?'
                 % FULFILLMENT_LINK_TABLE,
                 [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
         else:
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
                 'AND status <> ?' % _line_table(),
                 [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
@@ -1234,10 +1243,12 @@ class ShipmentService:
                 except DeliveryStateError as error:
                     raise self._state_error(
                         error, '仅草稿或已释放的交货单可取消') from error
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ?' % _line_table(),
                 [STATUS_CANCELLED, now, delivery_id])
-            line_ids = [row['id'] for row in self.ds.query(
+            line_ids = [row['id'] for row in tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE delivery_id = ?' % _line_table(),
                 [header['id']])]
             release_target_edges(self.ds, 'shipment_line', line_ids,
@@ -1308,7 +1319,8 @@ class ShipmentService:
         `fulfillment_line_id`）；老库无该表或未接线时静默跳过。
         """
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT DISTINCT fulfillment_line_id FROM %s '
                 'WHERE delivery_id = ? AND fulfillment_line_id IS NOT NULL'
                 % FULFILLMENT_LINK_TABLE, [delivery_id])
@@ -1455,7 +1467,8 @@ class ShipmentService:
             'serial_no': merged.get('serial_no'),
             'updated_at': now_str(),
         }
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET schedule_id = ?, order_line_id = ?, item_id = ?, '
             'uom_id = ?, qty = ?, lot_no = ?, serial_no = ?, updated_at = ? '
             'WHERE id = ?' % _line_table(),
@@ -1641,7 +1654,8 @@ class ShipmentService:
         """旧格式 `<ORG>-DN-<yyyyMM>-<seq>`（序列未配置时的兼容回落）。"""
         prefix = '%s-DN-%s-' % (self._org_code(order.get('org_id')),
                                 self._period(order.get('order_date')))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT delivery_no FROM %s WHERE delivery_no LIKE ? '
             'ORDER BY delivery_no DESC LIMIT 1' % _header_table(),
             [prefix + '%'])
@@ -1664,8 +1678,9 @@ class ShipmentService:
     def _org_code(self, org_id: Any) -> str:
         if _blank(org_id):
             return 'ORG'
-        rows = self.ds.query('SELECT code FROM %s WHERE id = ?' % _org_table(),
-                             [org_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT code FROM %s WHERE id = ?' % _org_table(),
+            [org_id])
         code = rows[0].get('code') if rows else None
         return str(code) if not _blank(code) else 'ORG'
 
@@ -1777,7 +1792,8 @@ class ShipmentService:
             # [阶段二 M3] shipments 已降级为兼容视图 + 写穿透触发器，
             # INSTEAD OF INSERT 不更新 lastrowid（残留的是上一次真实插入的行号），
             # 视图写入后一律按单号回查，避免把旧行号当成新主键。
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE delivery_no = ? ORDER BY id DESC LIMIT 1'
                 % _header_table(), [row.get('delivery_no')])
             new_id = int(rows[0]['id']) if rows else 0
@@ -1808,7 +1824,8 @@ class ShipmentService:
         new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
         if not new_id or _is_view(self.ds, _line_table()):
             # 同上：视图触发写穿透后 lastrowid 失效，按抬头取最新行。
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE delivery_id = ? ORDER BY id DESC LIMIT 1'
                 % _line_table(), [delivery_id])
             new_id = int(rows[0]['id']) if rows else 0
@@ -1849,7 +1866,8 @@ class ShipmentService:
 
     def _view_status(self, delivery_id: Any) -> str:
         """回查兼容视图状态（旧字符串只从视图映射读取）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT status FROM %s WHERE id = ?' % _header_table(), [delivery_id])
         return str(rows[0].get('status')) if rows else ''
 
@@ -1882,7 +1900,8 @@ class ShipmentService:
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(order_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, order_no, org_id, order_date, status, '
             'ship_to_party_id, ship_to_address_text FROM %s WHERE id = ?' % _order_table(),
             [order_id])
@@ -1891,7 +1910,8 @@ class ShipmentService:
     def _load_schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(schedule_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, order_id, line_id, schedule_kind, plant_location_id, '
             'promised_date, promised_qty, status, '
             'COALESCE(delivered_qty, 0) AS delivered_qty '
@@ -1903,7 +1923,8 @@ class ShipmentService:
             return None
         # G15 P2：整行读取，兼容未加 project_task_id 的旧库/测试库；
         # 需要时取 order_line['project_task_id']（缺省视为 0）。
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?' % _order_line_table(), [line_id])
         return rows[0] if rows else None
 
@@ -1912,7 +1933,8 @@ class ShipmentService:
             raise ShipmentError('交货单 ID 不能为空', field_name='id',
                                 rule='DN_NOT_FOUND')
         # 整行读取：兼容旧库缺 project_id / owner_party_id 列
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?' % _header_table(), [delivery_id])
         if not rows:
             raise ShipmentError('交货单不存在', field_name='id',

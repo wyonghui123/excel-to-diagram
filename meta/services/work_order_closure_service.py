@@ -48,7 +48,7 @@ from meta.services.work_order_service import (
     _now,
 )
 from meta.core.coercion import as_float
-from meta.core.tenant_sql_guard import tenant_scoped_execute
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -493,7 +493,8 @@ class WorkOrderClosureService(WorkOrderService):
 
     def _pending_tasks(self, work_order_id: Any) -> List[Dict[str, Any]]:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, code, status FROM %s WHERE doc_ref = ?'
                 % TASK_TABLE, ['work_order:%s' % work_order_id])
         except Exception as error:  # noqa: BLE001 - 旧库/精简测试库无 tasks 表
@@ -505,7 +506,8 @@ class WorkOrderClosureService(WorkOrderService):
                 if str(row.get('status')) not in TASK_TERMINAL]
 
     def _pending_operations(self, work_order_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, seq, operation_name, status FROM %s '
             'WHERE work_order_id = ?' % OPERATION_TABLE, [work_order_id])
         return [{'id': row.get('id'), 'seq': row.get('seq'),
@@ -515,7 +517,8 @@ class WorkOrderClosureService(WorkOrderService):
                 if str(row.get('status')) not in OPERATION_TERMINAL]
 
     def _open_permits(self, work_order_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, permit_no, status FROM %s WHERE work_order_id = ?'
             % PERMIT_TABLE, [work_order_id])
         return [{'id': row.get('id'), 'permit_no': row.get('permit_no'),
@@ -524,7 +527,8 @@ class WorkOrderClosureService(WorkOrderService):
                 if str(row.get('status')) in PERMIT_OPEN]
 
     def _open_materials(self, work_order_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, line_no, component_item_id, qty_issued, qty_returned '
             'FROM %s WHERE work_order_id = ?' % COMPONENT_TABLE,
             [work_order_id])
@@ -539,7 +543,8 @@ class WorkOrderClosureService(WorkOrderService):
         try:
             from meta.core.inventory_constants import (
                 STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, source_line_id, status FROM %s '
                 'WHERE source_doc_type = ? AND source_doc_id = ? '
                 'AND status IN (?, ?)' % RESERVATION_TABLE,

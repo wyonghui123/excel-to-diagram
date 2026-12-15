@@ -206,6 +206,7 @@ def _is_return_order(ds, order_id: Any) -> bool:
             "LEFT JOIN type_definitions t ON t.id = o.document_type_id "
             "WHERE o.id = ?",
             (order_id,),
+            table='sales_orders',
         )
     except Exception:  # noqa: BLE001 - 旧库缺表按正向处理
         return False

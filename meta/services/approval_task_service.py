@@ -49,7 +49,8 @@ class ApprovalTaskService:
             return None
 
         placeholders = ', '.join('?' * len(TASK_TERMINAL_STATUSES))
-        active = self._ds.query(
+        active = tenant_scoped_query(
+            self._ds,
             "SELECT id FROM tasks WHERE type = 'approval' "
             'AND doc_ref_type = ? AND doc_ref_id = ? '
             'AND status NOT IN ({0})'.format(placeholders),

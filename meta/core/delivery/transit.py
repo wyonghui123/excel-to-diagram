@@ -98,6 +98,10 @@ def scan_overdue(ds: Any, now: Optional[datetime] = None) -> List[Dict[str, Any]
 
     超期天数 = (now - shipped_at).days - transit_overdue_days；
     `level`：超期 1 个阈值内为 `warning`，达到/超过 1 个阈值周期为 `critical`。
+
+    [租户边界] 本函数是平台级定时作业（`delivery_transit_reconcile_service`）
+    的跨租户扫描入口，按「全库未清单据」读取，不追加租户谓词（见
+    `test_tenant_paths_all.py` ALLOWLIST 的 deliveries/hu_exceptions 条目）。
     """
     current = _as_utc(now)
     try:
@@ -152,7 +156,12 @@ def scan_overdue(ds: Any, now: Optional[datetime] = None) -> List[Dict[str, Any]
 
 def transit_balance(ds: Any, org_id: Any, location_id: Any,
                     item_id: Any = None) -> Dict[int, float]:
-    """在途库位余额（按物料聚合）；表缺失时返回空字典。"""
+    """在途库位余额（按物料聚合）；表缺失时返回空字典。
+
+    [租户边界] `org_id` / `location_id` 为全局唯一主键，调用方（过账断言
+    与平台级日结对账）都以它们定位；日结对账需跨租户汇总，故不在此加
+    租户谓词（`inventory_balances` 的 `%s` 表名在静态护栏盲区外，已人工确认）。
+    """
     if not org_id or not location_id:
         return {}
     sql = ('SELECT item_id, COALESCE(SUM(qty_on_hand), 0) AS qty '
@@ -234,6 +243,9 @@ def reconcile(ds: Any, limit: int = 500,
 
     只读；返回差异清单（`delta <> 0`）。告警日志由本函数写，
     事件由 `enqueue_mismatch` 入 outbox（调用方负责事务边界）。
+
+    [租户边界] 平台级日结作业的跨租户对账入口，按全库聚合，不加租户谓词
+    （JOIN 的 deliveries / delivery_lines 见 ALLOWLIST 说明）。
     """
     day = reconcile_date or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     sql = (
