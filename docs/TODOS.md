@@ -320,8 +320,18 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 >
 > 状态（v0.27，2026-12-15）：**R-4 / R-5 / R-7 / R-8 / R-13 / R-14 已完成并验证**——R-4 OpenAPI 重写 + `test_retail_api_contract.py` 漂移门禁；R-5 `test_retail_full_flow_e2e.py` 全链路 E2E（顺带修复 R6 日结两处 `float/Decimal` 混算）；R-7 线上 pickup 退货断言；R-8 `test_retail_declarations.py` 元数据遍历式；R-13 `status` 注明 `reversed` 预留；R-14 索引 `ix_retail_transaction_member`（v577）+ `GET /retail/transactions?member_ref=`。**无需业务决策项已清零**，剩余仅需决策项：R-1 / R-2 / R-3 / R-6 / R-15。
 >
-> 研究结论（2026-12-15，头部产品对标）：
-> - **R-1 / R-3 → 随财务域一起做**：退款执行/清分与红冲发票分别属 L1 支付域与发票/税务域；零售只登记事实与引用（`retail_payments(out)`、`retail_returns`），待财务域定义 `credit_note/refund_execution`、红冲发票接口后做适配。
-> - **R-2 → 必要性低，建议关闭/挂起**：纯 POS 头部均单步处置；R5 已有 `restock/repair→receipt(inspection)/scrap→issue(blocked)`；仅门店设待检区/集中质检时走 `receipt_lines` 到货/拒收链路，不新增退货行列。
-> - **R-6 → 条件性，建议延后**：Oracle Xstore 支持单台双钱箱，D365 每硬件配置 2 钱箱/共享钱箱，Shopify 2026 现金管理转向「钱箱为中心、多设备共享」。触发条件：共享收银台 / 双钱箱 / 多设备共用一个钱箱；届时将钱箱实体从班次解耦。
-> - **R-15 → 建议关闭**：头部主流 1:1（Shopify / SAP ARM / D365 一退换生成一张新单；Square / Lightspeed 同车结算）；一对多由多次部分退货各自 1:1 实现（Oracle OMS），维持 D-R99。
+> 研究结论（2026-12-15，头部产品对标，已冻结）：
+> - **R-1 / R-3 → 转入「零售 × 财务」联合待办**：退款执行/清分与红冲发票分别属 L1 支付域与发票/税务域；零售只登记事实与引用（`retail_payments(out)`、`retail_returns`），待财务域定义 `credit_note/refund_execution`、红冲发票接口后做适配；联合契约点 = 状态归属/回写、支付流水映射、贷项&红字发票引用键、对账口径。
+> - **R-2 → 关闭（默认单步）**：纯 POS 头部均单步处置；R5 已有 `restock/repair→receipt(inspection)/scrap→issue(blocked)`；仅出现「门店待检区/集中质检」触发条件时走 `receipt_lines` 到货/拒收链路，不新增退货行列。
+> - **R-6 → 延后（条件触发）**：Oracle Xstore 支持单台双钱箱，D365 每硬件配置 2 钱箱/共享钱箱，Shopify 2026 现金管理转向「钱箱为中心、多设备共享」。触发条件：共享收银台 / 双钱箱 / 多设备共用一个钱箱；届时将钱箱实体从班次解耦（首箱取 `start_amount`，后续继承上一箱 `closing_count`，R6 改按钱箱校验）。
+> - **R-15 → 关闭**：头部主流 1:1（Shopify / SAP ARM / D365 一退换生成一张新单；Square / Lightspeed 同车结算）；一对多由多次部分退货各自 1:1 实现（Oracle OMS），维持 D-R99。
+>
+> 逆向 / 异常处理研究缺口（2026-12-15，待排期）：
+> - **R-16（P1）退货冲正非原子 + 已过账库存单无法冲销**：`reverse_return` 先提交「原单→reversed + 冲正单 approved」，再调 `post_return`；`reverse_disposition._cancel_doc` 对非草稿库存单据（已 posted/issued）抛原生 `ValueError` → API 未捕获（500），且原单已 reversed、冲正单停在 approved，重试 `reverse` 命中 `RETAIL_RETURN_REVERSAL_CONFLICT` 卡死。建议：建单+过账同一事务或失败补偿；`_cancel_doc` 转 `RetailError` 409 稳定码；已过账库存单据走库存域冲销/明确阻断流程；`reverse` 幂等重放（已有冲正单且 posted 直接回放，approved 续过账）。
+> - **R-17（P1）敏感动作审计未闭环（D-R18 / D-R22）**：POS API 直调服务，`retail_api.py` 与 retail/store 服务均无 `audit_log` 写入；手工改价、作废/冲正、手工开钱箱、无原单/跨店退货、盲关后补录等缺「谁/何时/哪台设备/原值→新值」四要素审计。建议：API 统一审计装饰器/复用 `action_audit`，敏感动作补审计断言。
+> - **R-18（P1）离线差额调整（D-R30 / §6.1-5）未实现**：交易无 `is_offline` 标记，`submit/sync` 不重算服务端价、不落 `source='adjustment'` 折扣行/待确认任务；仅 R5 退货有 `is_offline` 且强制审批。建议：补交易离线标记 + 恢复时价差校验（成交价权威、差额落 adjustment + task），跑「断网→改价→恢复」验收。
+> - **R-19（P1/P2）自动待审退货未进审批中心任务**：`create_return` 命中审批直接写 `pending_approval`（不建 `ApprovalTaskService` 任务）；`submit_approval` 对 pending 早退 `task_id=None`，审批任务只在 draft→pending 路径创建；`approve/reject` 不关闭任务。建议：建单需审时同步建审批任务，approve/reject 关闭任务。
+> - **R-20（P2）日结后调整仅有任务、无结构化调整凭证**：R4 `late_settlement` 与 R5 `adjustment` 均只建 `tasks`；D-R20/§6.1-7 要求「调整凭证 + 待办任务」，与 R6「不新建凭证表/不生成总账分录」（D-R62/D-R64）存在张力；建议与 R-1 财务域一并裁决调整凭证承载。
+> - **R-21（P2）错误分类/HTTP 契约未统一**：API 响应无 `error_class`（VALIDATION/CONFLICT/TRANSIENT/AUTH）；`_txn_status`/`_return_status` 各自映射、无 503 `TRANSIENT`，原生异常可能 500；建议统一错误包与状态映射并补契约测试。
+> - **R-22（P2）作废时未 issued 库存出库单未清理**：`retail_posting.reverse_transaction` 对非 issued 出库单直接 `skipped=True`（视为无需冲正），若过账停在 draft/submitted/approved，作废后残留库存单据；建议取消/关闭未 issued 草稿单或明确留痕。
+> - **R-23（P2，归 R-1 财务协同）退款执行失败/重试无状态**：`retail_payments(out)` 过账即写 `registered`，无外部退款失败/重试/挂账状态与任务；现金/日结按已退处理，实际退款失败不可见；随 L1 支付域统一。
