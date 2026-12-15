@@ -103,8 +103,9 @@ def _create_task(ds, offer_id: int, actor: str) -> Optional[str]:
 
 def _count_inflight_offers(ds, position_id: int,
                            exclude_offer_id: Optional[int] = None) -> int:
+    placeholders = ', '.join('?' for _ in INFLIGHT_STATUSES)
     sql = ('SELECT COUNT(*) AS n FROM offers WHERE position_id = ? '
-           'AND status IN (?, ?)')
+           'AND status IN (%s)' % placeholders)
     params: List[Any] = [int(position_id)] + list(INFLIGHT_STATUSES)
     if exclude_offer_id is not None:
         sql += ' AND id <> ?'
