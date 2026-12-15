@@ -200,6 +200,22 @@ def test_accept_blocked_when_inflight_offer_occupies_headcount(
     assert offer['hire_employee_id'] is None
 
 
+def test_accept_second_offer_when_capacity_still_available(
+        db, recruiting_seed, make_issued_offer):
+    """[D14-04] 容量 2：已接受 1 人占 1 → 接受第 2 份合法 Offer 不得误报超编。"""
+    db.conn.execute('UPDATE position SET headcount_limit = 2 WHERE id = ?',
+                    [recruiting_seed['position_id']])
+    db.conn.commit()
+
+    first = make_issued_offer()
+    assert accept_offer(db.ds, first['offer_id'])['employee_id'] > 0
+
+    second = make_issued_offer()
+    result = accept_offer(db.ds, second['offer_id'])
+    assert result['status'] == 'ACCEPTED'
+    assert result['employee_id'] > 0
+
+
 def test_handlers_wire_issue_submit_and_mark_issued(db, make_application,
                                                     monkeypatch):
     monkeypatch.setattr('meta.core.db_path.get_meta_db_path', lambda: db.path)

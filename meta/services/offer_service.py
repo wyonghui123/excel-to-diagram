@@ -50,7 +50,9 @@ SNAPSHOT_FIELDS = (
 REVISION_FIELDS = SNAPSHOT_FIELDS + ('variables',)
 
 #: 计为「在途 Offer」的状态（编制占用口径，§3.2 accept_offer）
-INFLIGHT_STATUSES = ('ISSUED', 'ACCEPTED')
+#: [D14-04 2026-12-15] 仅 ISSUED：ACCEPTED Offer 的 hire() 已生成 assignment，
+#: 在 count_position_occupancy 里已计为在岗占用，再计入此处会双重计数。
+INFLIGHT_STATUSES = ('ISSUED',)
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +408,7 @@ def accept_offer(ds, offer_id: int, *, actor: str = 'system',
         raise ValueError('OFFER_EXPIRED')
 
     now = _now()
-    # D8：占用 = 在岗（assignment）+ 在途 Offer（ISSUED/ACCEPTED，排除本单）
+    # D8：占用 = 在岗（assignment，含已接受 Offer 入职的 assignment）+ 在途 Offer（ISSUED，排除本单）
     inflight = _count_inflight_offers(ds, int(offer['position_id']),
                                       exclude_offer_id=int(offer_id))
     admission = _offer_admission(ds, offer, mode='block', delta=inflight + 1)
