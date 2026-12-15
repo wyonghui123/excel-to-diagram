@@ -349,3 +349,20 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 > - **T7（P2，R-22）** 交易作废库存草稿单清理（4 状态映射 + `stock_docs` 回执）
 > - **T8（P2，R-20/R-23，随 R-1）** 调整任务契约 + 退款失败投影/stub 入口
 > - 实施顺序：P1-1 T1+T2+T3（无迁移）→ P1-2 T4+T5+T6（仅 T4 迁移 `v578`）→ P2 T7+T8；每批独立提交，门禁+回归按 spec §12.7.16 D。
+
+---
+
+## P1 - B2C 电商模块研究（2026-12-15）
+
+> 研究稿：`docs/specs/research-b2c-ecommerce-module-2026-12-15.md`（口径：域分解 / 对象清单 / 分期建议 / 待裁决 Q1–Q10；未冻结 D-E1…D-E12）。
+
+| # | 结论/事项 | 说明 | 状态/下一步 |
+|---|---|---|---|
+| E-0 | B2C 电商定位 | 独立 `domain=ecommerce`（渠道交易域），不是零售购物车插件、不是 OMS 履约子系统；订单/库存/履约/退货/财务事实复用平台既有对象 | 已形成研究结论 |
+| E-1 | 平台可复用底座 | `sales_orders(channel=ecommerce + order_source/source_order_no 幂等)`、item 主数据（items/变体/类目/属性/条码）、`rate_table/pricing_determination`、`promotions*`（已有 channel/7 规则类型）、`inventory_*`、OMS/履约、集成模块（连接/投递/staging/task_runs）、tasks/approval/audit/PII | 已盘清 |
+| E-2 | 核心缺口 | 渠道店铺与授权、渠道货品发布映射、购物车/结算、优惠券与订单级促销分摊（不要建第二套引擎）、渠道订单扩展/售后同步、在线支付/退款编排（与 L1 联合）、B2C 会员/积分/储值（与 B2B CRM 分离） | 待细化 spec |
+| E-3 | 建议切口 | 先做「B2C 交易中台 + 渠道接入 API」；不做自研前端装修/CMS/支付通道/清结算/推荐/客服 IM/第二套库存订单 | 待评审冻结 D-E1…D-E12 |
+| E-4 | 分期建议 | E0 裁决 → E1 自营交易最小闭环（店铺/渠道货品/购物车/结算/下单/支付适配/预占/履约入口）→ E2 券+会员 → E3 第三方平台接入 → E4 售后/财务对账/储值 → E5 内容/私域扩展 | 待 spec 排任务卡 |
+| E-5 | 关键待裁决 | Q1 是否自研前端；Q2 支付/退款是否等 L1；Q3 会员/储值归属；Q4 渠道优先级；Q5 促销引擎是否抽平台共用；Q6 商品渠道内容/PIM；Q7 全渠道发货/BOPIS；Q8 含税/发票；Q9 平台接入自研 vs 第三方；Q10 内容/评价/客服/搜索推荐是否一期 | 需产品/财务/销售域共同拍板 |
+
+> 下一步：按 Q1–Q10 裁决结果输出 `spec-b2c-ecommerce-module-scope-2026-12-15.md`（字段级契约/状态机/Storefront API/渠道适配 SPI/E1 任务卡），开工前先定 L1 支付联合契约与 `sales_orders` 金额扩展（运费/折扣明细/含税口径）。
