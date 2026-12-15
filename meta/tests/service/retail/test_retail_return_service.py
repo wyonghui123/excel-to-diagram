@@ -14,7 +14,9 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v575__retail_returns as v575  # noqa: E402
+from meta.migrations import v576__retail_return_inventory_align as v576  # noqa: E402
 from meta.services.retail_common import RetailError  # noqa: E402
+from meta.services import retail_return_posting as posting  # noqa: E402
 from meta.services.retail_return_service import (  # noqa: E402
     RetailReturnService, compute_lines, query_returnable_lines,
     resolve_refund_matrix,
@@ -64,15 +66,33 @@ FIXTURE_DDL = (
     'CREATE TABLE control_parameter_values (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'control_parameter_id INTEGER, org_id INTEGER, specificity_rank INTEGER '
     'DEFAULT 100, value TEXT, status TEXT, tenant_id INTEGER, created_at TEXT)',
-    'CREATE TABLE receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-    'receipt_no TEXT, receipt_date TEXT, source_doc_type TEXT, '
-    'source_doc_id INTEGER, source_doc_no TEXT, org_id INTEGER, '
-    'deliver_to_location_id INTEGER, received_by TEXT, status TEXT, remark TEXT, '
-    'created_by TEXT, created_at TEXT, updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
-    'CREATE TABLE receipt_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-    'receipt_id INTEGER, line_no TEXT, source_line_id INTEGER, item_id INTEGER, '
-    'uom_id INTEGER, qty_received REAL, status TEXT, created_by TEXT, '
-    'created_at TEXT, updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
+    # 真实写锚点：deliveries / delivery_lines（receipts / receipt_lines 为只读视图）
+    'CREATE TABLE deliveries (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'delivery_no TEXT, doc_type TEXT DEFAULT \'purchase_delivery\', '
+    'direction TEXT DEFAULT \'inbound\', document_category TEXT DEFAULT \'standard\', '
+    'source_doc_type TEXT, source_doc_id INTEGER, source_doc_no TEXT, '
+    'org_id INTEGER, to_location_id INTEGER, planned_date TEXT, received_by TEXT, '
+    'status TEXT DEFAULT \'draft\', remark TEXT, reversal_of_id INTEGER, '
+    'reversed_at TEXT, cancelled_at TEXT, created_by TEXT, created_at TEXT, '
+    'updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
+    'CREATE TABLE delivery_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'delivery_id INTEGER, line_no INTEGER, source_line_id INTEGER, '
+    'item_id INTEGER, uom_id INTEGER, planned_qty REAL DEFAULT 0, '
+    'arrived_qty REAL, rejected_qty REAL, status TEXT DEFAULT \'draft\', '
+    'target_stock_status TEXT, remark TEXT, created_by TEXT, created_at TEXT, '
+    'updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
+    'CREATE VIEW receipts AS SELECT d.id, d.delivery_no AS receipt_no, '
+    'd.planned_date AS receipt_date, d.source_doc_type, d.source_doc_id, '
+    'd.source_doc_no, d.org_id, d.to_location_id AS deliver_to_location_id, '
+    'd.received_by, d.status, d.remark, d.reversal_of_id AS '
+    'reversal_of_receipt_id, d.created_at, d.updated_at, d.tenant_id '
+    'FROM deliveries d',
+    'CREATE VIEW receipt_lines AS SELECT l.id, l.delivery_id AS receipt_id, '
+    'CAST(l.line_no AS TEXT) AS line_no, l.source_line_id, l.item_id, '
+    'l.uom_id, COALESCE(l.arrived_qty, 0) AS qty_received, '
+    'COALESCE(l.rejected_qty, 0) AS qty_rejected, l.target_stock_status, '
+    'l.status, l.created_at, l.updated_at, l.tenant_id '
+    'FROM delivery_lines l',
     'CREATE TABLE inventory_issues (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'issue_no TEXT, issue_date TEXT, org_id INTEGER, location_id INTEGER, '
     'issue_type TEXT, source_doc_type TEXT, source_doc_id INTEGER, '
@@ -80,9 +100,10 @@ FIXTURE_DDL = (
     'remark TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, '
     'tenant_id INTEGER DEFAULT 1)',
     'CREATE TABLE inventory_issue_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-    'inventory_issue_id INTEGER, line_no INTEGER, item_id INTEGER, '
-    'uom_id INTEGER, qty REAL, from_location_id INTEGER, charge_basis TEXT, '
-    'line_status TEXT, issued_qty REAL, created_at TEXT, updated_at TEXT, '
+    'inventory_issue_id INTEGER, line_no INTEGER, source_line_id INTEGER, '
+    'item_id INTEGER, uom_id INTEGER, qty REAL, from_location_id INTEGER, '
+    'charge_basis TEXT, line_status TEXT, issued_qty REAL, '
+    'target_stock_status TEXT, created_at TEXT, updated_at TEXT, '
     'tenant_id INTEGER DEFAULT 1)',
     'CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, description TEXT, '
     'type TEXT, status TEXT, priority TEXT, executor_type TEXT, '
@@ -119,7 +140,7 @@ def env():
     for sql in v575.INDEX_SQLS:
         conn.execute(sql)
     conn.execute('CREATE VIEW v_retail_returnable_lines AS\n%s'
-                 % v575.VIEW_RETURNABLE_SQL)
+                 % v576.VIEW_RETURNABLE_SQL)
     conn.execute('CREATE VIEW v_retail_return_payment_summary AS\n%s'
                  % v575.VIEW_PAYMENT_SUMMARY_SQL)
     ds = MemDataSource(conn)
@@ -562,3 +583,131 @@ def test_snapshot_reads_header_lines_and_summary(env):
     assert len(snap['lines']) == 1
     assert snap['payments'][0]['tender_type'] == 'cash'
     _raises('RETAIL_RETURN_NOT_FOUND', lambda: service.snapshot(999999))
+
+
+# ------------------------------------------- §12.7.14 P0 修复（D-R91~D-R94）
+LINE_C = 7003
+
+
+def _seed_line_c(ds):
+    ds.insert('retail_transaction_lines', {
+        'id': LINE_C, 'transaction_id': TXN_ID, 'line_no': 3,
+        'item_id': ITEM_A, 'uom_id': UOM_ID, 'quantity': 1,
+        'unit_price': 10, 'line_net': 10, 'tax_code_id': 5,
+        'tax_amount': 1, 'tenant_id': 1})
+
+
+def test_post_multiline_return_writes_deliveries_write_anchor(env):
+    """D-R91 / D-R92 / D-R93：多行退货合并一张入库单，行级幂等且目标状态结构化。"""
+    _seed_line_c(env)
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=3101, lines=[
+        {'original_line_id': LINE_A, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+         'quantity': 1, 'reason_code': 'quality',
+         'inventory_disposition': 'restock'},
+        {'original_line_id': LINE_C, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+         'quantity': 1, 'reason_code': 'quality',
+         'inventory_disposition': 'repair'},
+    ]))
+    posted = service.post_return(created['return_id'], {})
+    refs = posted['stock_doc_refs']
+    assert len(refs) == 2
+    assert refs[0]['doc_id'] == refs[1]['doc_id']  # 同表头、多行
+
+    headers = env.query(
+        "SELECT * FROM deliveries WHERE doc_type = 'retail_return'")
+    assert len(headers) == 1
+    assert headers[0]['source_doc_type'] == 'retail_return'
+    assert headers[0]['source_doc_id'] == created['return_id']
+    assert 'stock_status' not in (headers[0].get('remark') or '')
+
+    lines = env.query(
+        'SELECT * FROM delivery_lines WHERE delivery_id = ? ORDER BY line_no',
+        [headers[0]['id']])
+    return_line_ids = {line['id'] for line in service.list_lines(
+        created['return_id'])}
+    assert len(lines) == 2
+    assert {row['source_line_id'] for row in lines} == return_line_ids
+    assert {row['target_stock_status'] for row in lines} == {
+        'unrestricted', 'inspection'}
+
+    # 只读视图自动投影（receipts / receipt_lines 不再被直接写）
+    assert env.query('SELECT COUNT(*) AS n FROM receipts')[0]['n'] == 1
+    assert env.query('SELECT COUNT(*) AS n FROM receipt_lines')[0]['n'] == 2
+    assert {row['target_stock_status'] for row in env.query(
+        'SELECT target_stock_status FROM receipt_lines')} == {
+        'unrestricted', 'inspection'}
+
+    # 行级幂等：同退货行重复处置不新增明细
+    return_row = service.require_return(created['return_id'])
+    return_lines = service.list_lines(created['return_id'])
+    replay = posting.post_disposition(env, return_row, return_lines[0],
+                                      actor='tester')
+    assert replay['duplicate'] is True
+    assert env.query(
+        'SELECT COUNT(*) AS n FROM delivery_lines')[0]['n'] == 2
+
+
+def test_post_multiline_issue_merges_and_blocks(env):
+    """D-R91 / D-R93：多行报损并同一出库单，行级幂等 + blocked 结构化。"""
+    _seed_line_c(env)
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=3102, lines=[
+        {'original_line_id': LINE_A, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+         'quantity': 1, 'reason_code': 'quality',
+         'inventory_disposition': 'scrap'},
+        {'original_line_id': LINE_C, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+         'quantity': 1, 'reason_code': 'quality',
+         'inventory_disposition': 'return_to_vendor'},
+    ]))
+    posted = service.post_return(created['return_id'], {})
+    assert len(posted['stock_doc_refs']) == 2
+    assert env.query('SELECT COUNT(*) AS n FROM inventory_issues')[0]['n'] == 1
+    lines = env.query(
+        'SELECT * FROM inventory_issue_lines ORDER BY line_no')
+    return_line_ids = {line['id'] for line in service.list_lines(
+        created['return_id'])}
+    assert len(lines) == 2
+    assert {row['source_line_id'] for row in lines} == return_line_ids
+    assert {row['target_stock_status'] for row in lines} == {'blocked'}
+
+
+def test_reverse_cancels_draft_docs_in_place(env):
+    """D-R91：冲正取消草稿单据（原单保留），不新建第二笔库存单据。"""
+    service = _service(env)
+    created = service.create_return(_payload(lines=[{
+        'original_line_id': LINE_A, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+        'quantity': 1, 'reason_code': 'quality',
+        'inventory_disposition': 'scrap'}]))
+    service.post_return(created['return_id'], {})
+    issue = env.query(
+        "SELECT * FROM inventory_issues WHERE source_doc_type = 'retail_return'")
+    assert len(issue) == 1 and issue[0]['status'] == 'draft'
+    service.reverse_return(created['return_id'], {'reason': '误操作'})
+    assert env.query('SELECT status FROM inventory_issues')[0]['status'] == 'cancelled'
+    assert env.query('SELECT COUNT(*) AS n FROM inventory_issues')[0]['n'] == 1
+
+    # 回库单同理：草稿入库单置 cancelled
+    _seed_line_c(env)
+    created2 = service.create_return(_payload(local_seq=3103))
+    service.post_return(created2['return_id'], {})
+    service.reverse_return(created2['return_id'], {'reason': '误操作'})
+    row = env.query("SELECT status FROM deliveries WHERE doc_type = 'retail_return'")
+    assert [r['status'] for r in row] == ['cancelled']
+
+
+def test_window_decision_reads_single_view_source(env):
+    """D-R94：超窗 / 价保窗口由 v_retail_returnable_lines 单源计算。"""
+    rows = query_returnable_lines(env, transaction_no='S010-500')
+    assert all('window_ok' in row and 'price_adjust_window_ok' in row
+               for row in rows)
+
+    env.update('store_profiles', 100, {'return_window_days': 30})
+    env.update('retail_transactions', TXN_ID,
+               {'business_date': _today(31)})
+    rows = query_returnable_lines(env, transaction_no='S010-500')
+    assert all(row['window_ok'] == 0 for row in rows)
+
+    result = _service(env).create_return(_payload(local_seq=4101))
+    assert result['status'] == 'pending_approval'
+    assert 'window' in {item['code'] for item in result['reasons']}

@@ -294,6 +294,25 @@ fields:
       meaning: 单位成本快照
       data_category: amount
 
+  - id: source_line_id
+    name: 源行 ID
+    type: integer
+    db_column: source_line_id
+    nullable: true
+    description: 来源业务行 id（如退货行 id，行级幂等键，D-R93）
+    semantics:
+      meaning: 源行业务行主键
+
+  - id: target_stock_status
+    name: 目标库存状态
+    type: string
+    db_column: target_stock_status
+    nullable: true
+    max_length: 20
+    description: 处置后的目标库存状态（报损 / 退回供应商为 blocked），结构化承载（D-R92）
+    semantics:
+      meaning: 目标库存状态
+
   - id: charge_basis
     name: 记账口径
     type: string

@@ -56,6 +56,7 @@ view_definition: |
          l.hu_no,
          l.hu_type,
          l.putaway_location_id,
+         l.target_stock_status,
          l.status,
          l.reversal_of_line_id,
          l.created_at,
@@ -64,7 +65,7 @@ view_definition: |
   FROM delivery_lines l
   WHERE l.delivery_id IN (
       SELECT d.id FROM deliveries d
-      WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+      WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return', 'retail_return')
              OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
              OR (d.doc_type = 'internal_transfer'
                  AND d.title_transfer_point = 'arrival')))

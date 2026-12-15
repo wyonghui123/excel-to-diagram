@@ -956,22 +956,16 @@ class RetailReturnService:
             mode, payload.get('payments') or [], refund_total,
             original_txn_id, matrix, is_no_receipt)
 
-        # V5 期限 / 价保（超窗进审批集合，不直接拒）
+        # V5 期限 / 价保（超窗进审批集合，不直接拒；D-R94 单源：
+        # 直接读 v_retail_returnable_lines 的 window_ok / price_adjust_window_ok）
         window_ok = True
-        if original_txn_id:
-            window_days = (as_int(profile.get('price_adjust_window_days'))
-                           if return_type == 'price_adjust'
-                           else as_int(profile.get('return_window_days')))
-            if window_days and window_days > 0:
-                try:
-                    from datetime import date as _date
-
-                    orig_day = date_key(original_txn.get('business_date'))
-                    elapsed = (_date.today()
-                               - _date.fromisoformat(orig_day)).days
-                except Exception:  # noqa: BLE001 - 非法日期视为不超窗
-                    elapsed = 0
-                window_ok = elapsed <= window_days
+        if original_txn_id and returnable_map:
+            sample = next(iter(returnable_map.values()))
+            flag_key = ('price_adjust_window_ok'
+                        if return_type == 'price_adjust' else 'window_ok')
+            flag = sample.get(flag_key)
+            if flag is not None:
+                window_ok = bool(as_int(flag))
 
         # V6 商品可退
         nonreturnable = self._nonreturnable_items(

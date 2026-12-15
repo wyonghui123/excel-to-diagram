@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 13:03:26.842361
+-- 生成时间: 2026-12-15 14:15:40.288788
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3251,6 +3251,7 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     hu_type VARCHAR(32),
     putaway_location_id INTEGER,
     reversal_of_line_id INTEGER,
+    target_stock_status VARCHAR(20),
     status VARCHAR(20) NOT NULL DEFAULT 'draft',
     remark TEXT,
     fulfillment_line_id INTEGER,
@@ -4974,6 +4975,8 @@ CREATE TABLE IF NOT EXISTS inventory_issue_lines (
     component_id INTEGER,
     batch_id INTEGER,
     unit_cost REAL,
+    source_line_id INTEGER,
+    target_stock_status VARCHAR(20),
     charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
     asset_category_code VARCHAR(60),
     project_id INTEGER,
@@ -8256,7 +8259,7 @@ CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
        d.updated_at,
        d.tenant_id
 FROM deliveries d
-WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return', 'retail_return')
        OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
        OR (d.doc_type = 'internal_transfer'
            AND d.title_transfer_point = 'arrival'))
@@ -8289,6 +8292,7 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        l.hu_no,
        l.hu_type,
        l.putaway_location_id,
+       l.target_stock_status,
        l.status,
        l.reversal_of_line_id,
        l.created_at,
@@ -8297,7 +8301,7 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
 FROM delivery_lines l
 WHERE l.delivery_id IN (
     SELECT d.id FROM deliveries d
-    WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return')
+    WHERE (d.doc_type IN ('purchase_delivery', 'purchase_return', 'retail_return')
            OR (d.doc_type = 'sales_return' AND d.source_doc_type = 'sales_return')
            OR (d.doc_type = 'internal_transfer'
                AND d.title_transfer_point = 'arrival')))
@@ -15046,7 +15050,6 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_store_date ON retail_transactio
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(shift_id)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)
-CREATE INDEX IF NOT EXISTS ix_retail_transaction_reversal ON retail_transactions(reversal_of_transaction_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_reversal ON retail_transactions(tenant_id, reversal_of_transaction_id) WHERE reversal_of_transaction_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_occurred ON retail_transactions(occurred_at)
 CREATE INDEX IF NOT EXISTS idx_retail_transactions_tenant ON retail_transactions(tenant_id)

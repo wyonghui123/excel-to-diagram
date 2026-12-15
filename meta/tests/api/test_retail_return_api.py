@@ -15,6 +15,7 @@ import sqlite3  # noqa: E402
 
 from meta.api.retail_api import init_services, retail_bp  # noqa: E402
 from meta.migrations import v575__retail_returns as v575  # noqa: E402
+from meta.migrations import v576__retail_return_inventory_align as v576  # noqa: E402
 from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.service.retail import (  # noqa: E402
@@ -45,7 +46,7 @@ def _build_env():
     for sql in v575.INDEX_SQLS:
         conn.execute(sql)
     conn.execute('CREATE VIEW v_retail_returnable_lines AS\n%s'
-                 % v575.VIEW_RETURNABLE_SQL)
+                 % v576.VIEW_RETURNABLE_SQL)
     conn.execute('CREATE VIEW v_retail_return_payment_summary AS\n%s'
                  % v575.VIEW_PAYMENT_SUMMARY_SQL)
     ds = MemDataSource(conn)

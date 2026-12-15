@@ -291,3 +291,29 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | F-18a | P2-4 工单回写 | 已完成 `b9c54465`：`operation_ids_for_row` 补 `doc_ref_type='work_order_operation'` 回链；工序状态走投影；控制参数 `work_order_auto_resolve` → `resolve_event`；不写 `qty_confirmed` | 同左 | spec v0.4 §4.6 |
 | F-18b | P2-5 离线确认 | 已完成 `b9e87d60`：v460 增 `offline_allowed / offline_ttl_minutes`；仅 `service_visit`；服务端复核本人/进行中/TTL/时钟偏移；冲突置 `conflict` 人工复核；`submitConfirm` 已接 `enqueue` | 同左 | spec v0.4 §4.7 |
 | F-18c | P2-6 照片 / 签名证据 | 已完成 `ea404a25`：`task` 开附件（20MB）；`RESULT_EVIDENCE_POLICY` 下发+校验；`attachments.sha256 + captured_at + actor` 审计；离线证据落 IndexedDB，重放先传后确认 | 同左 | spec v0.4 §4.8 |
+
+---
+
+## P1 - 零售主线待办（2026-12-15）
+
+> 来源：R5 实现复核（commit `9a781a4c`，spec `spec-retail-module-scope-2026-12-13.md` §4.4.7 / §12.7.13）+ 头部产品对标 + R1–R6 主线审计。
+
+| # | 事项 | 现状 | 目标 | 依赖 |
+|---|------|------|------|------|
+| R-1 | 退款事实与平台统一支付域（L1）衔接 | R5 退款落 `retail_payments(direction='out', retail_return_id, original_payment_id)`；本仓尚无 L1 `credit_note` / `refund_execution` 表与服务（`sales_order_refund_service` 仅以 hook `refund.l1_port` 预留） | 明确 `retail_payments` 是 L1 支付域在门店侧的账本 / 适配器；L1 落地后零售退款转发或对账同步，避免双账 | 平台 L1 支付域方案拍板 |
+| R-2 | 退货「实收 / 检验」两步 | R5 单步：录单 → 按行 `inventory_disposition` 过账；`retail_return_lines` 无实收 / 拒收列 | **D-R97 已裁定：不新增退货行列**；实收 / 拒收 / 检验真源 = `receipt_lines`（`delivery_lines.arrived_qty/rejected_qty/rejection_*`），如需两步走 `receipts` 到货 / 检验流程，退货侧只读投影 | 门店业务确认是否需要待检区（实现走 D-R91 写锚点） |
+| R-3 | R5 开放项（二期评估） | spec §12.7.13 J 列 4 项；v0.25 已裁定 3 项：退款执行 / 重试状态不落 `retail_payments`（D-R95，归 L1 支付域或 `tasks`）、线上单口径见 D-R98（R-7）、税务红冲属发票域（零售只出交易 / 退货事实）；会员反查转 R-14、一退多新单转 R-15 | 仅剩税务红冲对接方案待评估；不阻塞现行 R5 | 财务 / 发票域确认 |
+| R-4 | POS 集成契约与 OpenAPI 漂移 | `docs/api/retail-pos-openapi-draft.yaml` 仅 R0 五路径，`/retail/price-eval` 与已实现 `GET /retail/prices` 不一致；缺 `GET /stores/{id}`、`GET /returns/returnable-lines`、`POST /returns/{id}/post|reverse`、`GET /returns/{id}` 与日结 5 端点（create / reconcile / close / get / payments） | **D-R96**：以 `retail_api.py` 注册路由为唯一真源，同步 OpenAPI 草稿 + spec §6.1，并加漂移门禁测试（文档路径必须在路由中存在、实现端点必须登记） | 无（R4–R6 已实现） |
+| R-5 | 零售端到端 E2E 缺失 | spec §12.5 要求「开班 → 交易 → 支付 → 盲关 → 日结」E2E，`tests/e2e/` 无 retail 用例；R5 退货过账 / 冲正也无 E2E | 补一条端到端用例（含多支付 + 退货） | 测试环境 / 端口槽位 |
+| R-6 | R6 多钱箱场景待放开 | `store_day_closes` 按 D-R61 阻断「每 closed 班次恰一条钱箱记录」；`cash_drawer_sessions` 允许多次开关但 `opening_float` 均取 `start_amount`，多箱会重复扣备用金 | 业务确认需多箱时，按 spec §12.7.11 注改 R1.5：后一箱 `opening_float = 前一箱 closing_count` 后放开阻断 | 业务确认 |
+| R-7 | 线上单退货引用口径 | spec §7.1 R5 行要求「R5 开工前定」；现实现只引用 `retail_transaction_lines` | **D-R98 已冻结**：已生成 `retail_transaction`（`channel='online_pickup'`）的退货统一引用原交易行；未生成交易前的线上单退货走 `sales_order` 退货链；`retail_returns(_lines)` 不加 `sales_order_line_id`，跨域用 `external_order_ref` 追溯 | 待补一条线上 pickup 退货断言（产品知会即可） |
+| R-8 | R4–R6 声明契约测试缺位 | `test_retail_declarations.py` 只覆盖 R1 与 promotions（R3.1）；R4/R5/R6 的 `actions[] == action_runtime[]`、权限前缀 `retail:*` 无专门断言（仅全局 `declaration_gate` 兜底） | 改元数据遍历式：扫描全部零售域 YAML（`retail_*` / `store_*` / `promotions`）自动断言动作 / 运行时 / 守卫 / 权限，禁止手写表名清单 | 无（低优先级） |
+| R-9 | **P0** 处置过账绕过元数据写锚点 | `retail_return_posting.py` L101-114 直接 `insert('receipts'/'receipt_lines')`、L202/L204 直接 `update(..., 'reversed')`；二者是只读视图（`write_anchor: purchase_receipt_delivery(_line)`），真实库不可写；`inventory_issues` 也绕过 `InventoryIssueService`，直接改状态与红字单口径冲突；单测 L67/L72 自建物理表假绿 | 按 **D-R91** 改走 `ReceiptService` / `InventoryIssueService`；为 `retail_return` 登记合法来源通道并同步 `receipts`/`receipt_lines` 视图过滤；测试夹具改真实 schema（禁止伪表） | 需确认平台收 / 发服务准入（`delivery.doc_type` / `source_doc_type`） |
+| R-10 | **P0** 目标库存状态编码在 remark | `retail_return_posting.py` L93-95 / L140 将 `disposition`、`stock_status` 写入 `remark` 文本；`delivery_line` 无结构化目标库存状态 | 按 **D-R92** 在元数据增加结构化字段（目标库存状态 / 处置），下游过账按字段消费，禁止解析 remark | 随 R-9 一并改 |
+| R-11 | **P0** 多行退货幂等按表头去重丢行 | docstring 称键含 `source_line_id`，`_find_doc` 仅按 `(source_doc_type, source_doc_id)`；同处置第 2 行被 `duplicate=True` 吞掉；与 `inventory_issue`「一单多行」约束冲突 | 按 **D-R93**：表头唯一 + 明细按 `source_line_id` 幂等；同处置合并多行、不同目标状态分单；补多行（≥2 同处置 + 混合处置）过账测试 | 随 R-9 一并改 |
+| R-12 | **P0** 超窗判定双实现双时钟 | 视图 `v_retail_returnable_lines.window_ok` 用 UTC `julianday('now')`（v575 L342）；`create_return` V5 用本地 `date.today()`（`retail_return_service.py` L960-974）；跨零点时段展示与判定可分歧，回填 / 离线按今天而非营业日 | 按 **D-R94** 收敛为唯一判定（营业日 `business_date` + 门店时区 / 日切），投影与创建 / 审批共用 | 无（P0 可并行） |
+| R-13 | **P1** 退款状态 `reversed` 死枚举与双语义 | `retail_payments.status` 含 `registered/reversed`，但反冲由冲正退货单负额 `out` 行表达，无代码写 `reversed`；视图 / 日结只认 `registered` | 按 **D-R95** 保留补偿式（负额行），清理或注明 `reversed` 不用于支付行；L1 落地时执行状态归 L1 / `tasks` | 无 |
+| R-14 | **P2** 会员反查缺索引与查询端点 | `member_ref` 在 `retail_transactions.yaml` 声明且可搜索，但 v568 无索引、无按会员列交易的只读端点 | 补 `ix_retail_transaction_member`（或与门店 / 日期组合索引）+ 只读查询端点（复用元数据搜索），不往退货表冗余会员列 | 无（低优先级） |
+| R-15 | **P2** 换货 1:1 元数据锁定 | `exchange_transaction_id` + `uq_retail_return_exchange_txn` 唯一索引 + 服务冲突校验三处一致锁定 1:1 | 按 **D-R99** 维持 1:1；若业务要一退多新单，新建关联表（每个新交易行最多引用一次），不改头 / 行多值 | 产品确认 |
+
+> 状态（v0.26，2026-12-15）：**R-9 / R-10 / R-11 / R-12 已修复并验证**（迁移 `v576__retail_return_inventory_align.py` + `retail_return_posting.py` + `retail_return_service.py`；测试 `test_retail_return_service.py` 30、`test_v576_retail_return_inventory_align.py` 2、R5 API 5 / 守卫 7 / 枚举 37、R6 日结 18 全绿；详见 spec §12.7.14 D）。R-13 为 P1 死枚举清理（现状行为已固定为补偿式，清理未做）。

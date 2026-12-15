@@ -747,14 +747,14 @@ open ──> counting（待补声明） ──> balanced ──> closed
 | R3 | `v566` | `promotion` / `promotion_rule` / `promotion_scope` / `store_stock_clearance` / `_line`（5）+ `meta/seeds/pricing.yaml` 增 factor 与 key_schema | `v565`；§12.4 取价链路验证通过 |
 | R3.1 | `v567` | —（仅 2 个权限码：`retail:submit_promotion` / `retail:approve_promotion`；审批入口走 `approval_policy` + `tasks`，不建表） | `v566` |
 | R4 | `v568` | `retail_transaction` / `_line` / `retail_payment` / `retail_transaction_discount`（4；YAML 与 `generated_schema.sql` 已声明，缺迁移） | `v561`（tender）；`v566`（促销快照）；库存过账服务 |
-| R5 | `v573` | `retail_return` / `retail_return_line`（2）+ 4 个枚举种子（`retail_return_type` / `retail_return_status` / `retail_refund_tender_mode` / `retail_return_reason_code`）+ 8 个权限码 + 3 个参数（`retail.no_receipt_return_limit` / `retail.refund_tender_matrix` / `retail.allow_offline_return`）+ 2 个只读视图（`v_retail_returnable_lines` / `v_retail_return_payment_summary`）+ ALTER 3 表（`retail_payments` + `retail_return_id`、`items` + `is_returnable`、`store_profiles` + `return_window_days` / `price_adjust_window_days`） | `v568`（交易 / 支付）；`v570`（R6 日结，不改 R6） |
-| R6 | `v570` | `store_day_close` / `_line`（2）+ 只读视图 `v_retail_transaction_late_settlement` / `v_retail_day_close_payment_detail` + 2 个枚举种子 + 3 个权限码 + `retail.cash_variance_threshold` 参数 | `v568` / `v573` |
+| R5 | `v575` | `retail_return` / `retail_return_line`（2）+ 4 个枚举种子（`retail_return_type` / `retail_return_status` / `retail_refund_tender_mode` / `retail_return_reason_code`）+ 8 个权限码 + 3 个参数（`retail.no_receipt_return_limit` / `retail.refund_tender_matrix` / `retail.allow_offline_return`）+ 2 个只读视图（`v_retail_returnable_lines` / `v_retail_return_payment_summary`）+ ALTER 3 表（`retail_payments` + `retail_return_id`、`items` + `is_returnable`、`store_profiles` + `return_window_days` / `price_adjust_window_days`） | `v568`（交易 / 支付）；`v570`（R6 日结，不改 R6） |
+| R6 | `v570` | `store_day_close` / `_line`（2）+ 只读视图 `v_retail_transaction_late_settlement` / `v_retail_day_close_payment_detail` + 2 个枚举种子 + 3 个权限码 + `retail.cash_variance_threshold` 参数 | `v568` / `v575` |
 
-合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子；`v562`–`v564` 又被 HCM 招聘并行批次占用，故 R2 顺延为 `v565`、R3 为 `v566`；R3.1 审批入口收口占用 `v567`，R4–R6 顺延为 `v568`–`v570`（原 v567–v569）；再被占用则继续顺延并同步本表。R5 开工时 `v569` / `v571` 已被 HCM 批次占用、`v572` 已被工程变更迁移（`v572__engineering_change_auto_menu_cleanup.py`，`07011694`）占用，故 **R5 定号 `v573`**。
+合计 6+1+5+4+2+2 = **20 张表**，与 §4.2 口径一致。迁移号注意：`v558` 已被 HCM recruiting 占用、`v559` 已用于 schema lint 枚举种子；`v562`–`v564` 又被 HCM 招聘并行批次占用，故 R2 顺延为 `v565`、R3 为 `v566`；R3.1 审批入口收口占用 `v567`，R4–R6 顺延为 `v568`–`v570`（原 v567–v569）；再被占用则继续顺延并同步本表。R5 开工时 `v569` / `v571` 已被 HCM 批次占用、`v572` 已被工程变更迁移（`v572__engineering_change_auto_menu_cleanup.py`，`07011694`）占用，故 **R5 原定 `v573`**；开工时 `v573`（供应商谈判中标关闭）与 `v574`（HCM 自动化状态蛇形命名）亦被并行批次占用，R5 实际落 **`v575__retail_returns.py`**。
 
 R6 另需 `seeds.control_parameters` 增 `retail.cash_variance_threshold`（默认 20，org / store 作用域，不建表，见 D-R28）；v570 同时播种 `store_day_close_status` / `store_day_close_diff_type` 两个枚举（v561 只播了 R1 枚举，别照抄「R1b 已播」的旧注释；`store_day_close_line_status` 随行 `status` 删除一并去掉）与 `retail:reconcile_day_close` / `retail:close_day` / `retail:approve_day_close_variance` 三个权限码。若 D-R23 在 R6 评审通过新增 `cash_drawer_movement`，则该表单独走一次迁移评审，本表的 20 张不变。
 
-R5（`v573`）另需：`seeds.control_parameters` 增 `retail.no_receipt_return_limit`（默认 0 = 禁止无单退货）/ `retail.refund_tender_matrix`（JSON，退款方式允许集）/ `retail.allow_offline_return`（默认 false），并确认 D-R27 的 `retail.return.cross_store`（默认 false）已播种（未播则同批补）；4 个 locked 枚举（`retail_return_type` / `retail_return_status` / `retail_refund_tender_mode` / `retail_return_reason_code`；**不建** `retail_return_stock_status`，`return_stock_status` 已删）；8 个权限码（`retail:create_return` / `submit_return` / `approve_return` / `post_return` / `reverse_return` / `return_cross_store` / `override_return_tender` / `return_nonreturnable`）；两视图 `v_retail_returnable_lines`（原行 → 已退量 / 可退量 / 剩余净额 / 期限判定）与 `v_retail_return_payment_summary`（退货单 → tender / 金额汇总）；`ALTER` 三表（`retail_payments` 加 `retail_return_id` + 部分唯一约束 `(direction='out') = (retail_return_id IS NOT NULL)`、`items` 加 `is_returnable`、`store_profiles` 加 `return_window_days` / `price_adjust_window_days`），并同步对应 R1/R2/R4 YAML 与 `generated_schema.sql`。详见 §12.7.13。
+R5（`v575`，原定 `v573`）另需：`seeds.control_parameters` 增 `retail.no_receipt_return_limit`（默认 0 = 禁止无单退货）/ `retail.refund_tender_matrix`（JSON，退款方式允许集）/ `retail.allow_offline_return`（默认 false），并确认 D-R27 的 `retail.return.cross_store`（默认 false）已播种（未播则同批补）；4 个 locked 枚举（`retail_return_type` / `retail_return_status` / `retail_refund_tender_mode` / `retail_return_reason_code`；**不建** `retail_return_stock_status`，`return_stock_status` 已删）；8 个权限码（`retail:create_return` / `submit_return` / `approve_return` / `post_return` / `reverse_return` / `return_cross_store` / `override_return_tender` / `return_nonreturnable`）；两视图 `v_retail_returnable_lines`（原行 → 已退量 / 可退量 / 剩余净额 / 期限判定）与 `v_retail_return_payment_summary`（退货单 → tender / 金额汇总）；`ALTER` 三表（`retail_payments` 加 `retail_return_id` + 部分唯一约束 `(direction='out') = (retail_return_id IS NOT NULL)`、`items` 加 `is_returnable`、`store_profiles` 加 `return_window_days` / `price_adjust_window_days`），并同步对应 R1/R2/R4 YAML 与 `generated_schema.sql`。详见 §12.7.13。
 
 ### 12.2 schema 与平台门禁
 
@@ -888,13 +888,13 @@ python -m meta.tools.validate_ui_view_config
 | `actions[]` + `authorization.permission` | R1.5 完成 9 个；R2 完成 `store_receipt_note.post`（共 10 个，`retail:*`） | `python -m meta.tools.declaration_gate` + `test_retail_declarations.py` |
 | `guards[]` + `GUARDS` 实现 | R1.5 完成 5 个；R2 完成 `retail_receipt_note_post` | `declaration_gate` + `meta/tests/service/retail/test_retail_guards.py` |
 | 枚举三处一致 | R1.5 完成（8 locked + tender 例外）；R2 增 `transfer_order_source`（YAML / v565 seed / 扩列 CHECK） | `meta/tests/service/retail/test_retail_enum_consistency.py`（10 条） |
-| 金额派生字段 `readonly_always` | R1 完成（`opening_float`），R4 前置待补 | `schema_lint` LINT-1 |
+| 金额派生字段 `readonly_always` | R1 完成（`opening_float`）；R4 完成（D-R57：头 10 + 行 5） | `schema_lint` LINT-1 |
 | 服务测试 | 完成（66 条：R1 19 + 守卫 21 + 登记 3 + 枚举 10 + 可售 6 + 收货 7） | `python d:\filework\test.py --file meta/tests/service/retail/` |
 | API 路由 + guard 集成 | R1.5 完成 `GET /stores/{id}`；R2 完成 `GET /availability`（共 8 条契约） | `python d:\filework\test.py --file meta/tests/api/test_retail_api.py` |
 | 权限码落库（`permissions` 行） | **R2 完成**：v565 播种 9 个 R1 码 + `retail:post_receipt_note`；「角色=权限集」，迁移不写 `permission_set_permissions`（见 §12.7.6 B） | `test_v565_store_inventory_works.py` |
 | 盘点差异任务（R2 ③） | **完成**：`inventory_count_service.post` 在过账事务内建 `tasks`（`origin_key=inventory_count:<id>`，口径见 §12.7.6 A），返回 `variance_task_id` | `meta/tests/service/inventory/test_inventory_count_variance_task.py`（4 条） |
 | R3 表 / 种子 / 枚举 | **完成**：v566 五表（DDL 与快照逐字一致）+ `meta/seeds/pricing.yaml` 补 `location` 因子 / `store_item` key_schema / `LK_STORE_ITEM` 序列 + 7 个枚举三处一致（§12.7.7 B） | `test_v566_pricing_promotion.py`（6 条）+ 枚举一致性 R3 段（8 条） |
-| R5 表 / 种子 / 枚举 / 跨批 | **待实现（v573，见 §12.7.13 D/E/F/I）**：两表 + 4 locked 枚举 + 8 权限码 + 3 参数（+确认 `retail.return.cross_store`）+ 2 视图 + ALTER 3 表（`retail_payments` / `items` / `store_profiles`）+ R1 `_cash_flow` / R6 `expected_totals` 按方向分流 | `test_v573_retail_returns.py` + `test_retail_return_service.py` + `test_retail_returns_api.py` |
+| R5 表 / 种子 / 枚举 / 跨批 | **完成（v575，原定 v573；见 §12.7.13 D/E/F/I）**：两表 + 4 locked 枚举 + 8 权限码 + 4 参数（3 新增 + 补播 `retail.return.cross_store`）+ 2 视图 + ALTER 3 表（`retail_payments` / `items` / `store_profiles`）+ R1 `_cash_flow` / R6 `expected_totals` 按方向分流 | `test_v575_retail_returns.py` + `test_retail_return_service.py` + `test_retail_return_api.py` |
 | R3 动作 / 守卫 / 权限 / 端点 | **完成**：`promotion.publish` / `promotion.revoke` / `store_stock_clearance.apply` + `retail_promotion_publish` / `retail_clearance_apply` + `retail_store_price_change`（三档改价约束，挂 `rate_record`）+ 3 个权限码 + `GET /api/v1/retail/prices` | `test_promotion_service.py` / `test_store_clearance_service.py` / `test_store_price.py` / `test_retail_prices_api.py` |
 
 #### 12.7.5 修正顺序（R1.5，插在 R1 与 R2 之间）
@@ -1528,6 +1528,8 @@ def classify(diff, total_diff, non_zero_count):
 
 #### 12.7.13 R5 细化与复核：单一事实源 × 元数据模型（v0.23）
 
+> **落地注（v0.24）**：本节契约原定迁移 `v573`，因 `v573` / `v574` 被并行批次占用，实际落 `v575__retail_returns.py`；下文提到的 `v573` 均指原定号。测试文件实为 `test_v575_retail_returns.py` / `test_retail_return_api.py`，服务文件为 `retail_return_service.py` + `retail_return_posting.py`。
+
 > 复核对象：§4.4.7、两份 R0 骨架 YAML（`retail_returns.yaml` / `retail_return_lines.yaml`）；交叉核对 R1 `store_profiles` / `items`、R4 `retail_payments` / `retail_transactions` / `retail_posting.py`、R6 `store_day_close_service.py`（已提交 `22f569eb`）、`cash_drawer_service._cash_flow`，以及上游研究 [research-retail-returns-2026-12-15.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-returns-2026-12-15.md)。方法同 §12.7.7 / §12.7.10 / §12.7.12。
 
 ##### A. 复核结论（12 项问题）
@@ -1679,11 +1681,11 @@ def classify(diff, total_diff, non_zero_count):
 
 | 测试文件 | 用例 |
 |---|---|
-| `meta/tests/migrations/test_v573_retail_returns.py` | 两表 DDL 与快照逐字一致；4 枚举 locked 三处一致；8 权限码落 `permissions`；3 参数 + `retail.return.cross_store` 存在性；两视图可读；3 表 ALTER 幂等 / rollback / verify |
+| `meta/tests/migrations/test_v575_retail_returns.py` | 两表 DDL 与快照逐字一致；4 枚举 locked 三处一致；8 权限码落 `permissions`；3 参数 + `retail.return.cross_store` 存在性；两视图可读；3 表 ALTER 幂等 / rollback / verify |
 | 枚举三处一致（扩 `test_retail_enum_consistency.py`） | `retail_return_type` / `retail_return_status` / `retail_refund_tender_mode` / `retail_return_reason_code` |
 | 守卫 / 动作登记 | 3 守卫已实现（`retail_return_create` / `post` / `reverse`）+ 6 动作 + 动作权限码绑定（`declaration_gate` 绿） |
 | `test_retail_return_service.py` | 超退拒；三账相等断言；原路 tender 一致 + 累计 ≤ 原支付；override 需审批 + 权限；跨店三归属 + 原店已日结 → 调整任务；无单额度 0 拒 / 超限拒 / tender 限 `cash` / `stored_value`；`price_adjust` 只退差额；换货 1:1 + 禁负价行；冲正仅 `posted` + unique；`is_offline` 一律待审；处置映射 5 档；尾差随最后清空可退量行结清 |
-| `test_retail_returns_api.py` | 5 端点契约：创建返回 `approval_required` / `reasons`；重复幂等键返回原结果；`VALIDATION` / `CONFLICT` / `AUTH` 分类 |
+| `test_retail_return_api.py` | 5 端点契约：创建返回 `approval_required` / `reasons`；重复幂等键返回原结果；`VALIDATION` / `CONFLICT` / `AUTH` 分类 |
 | 跨批回归（R1 / R6） | F 节 4 条跨日 / 跨班 / 跨店 / 原店已日结用例；`cash_totals` 与 `day_totals` 在含 `out` 行时仍与现金桥接断言一致 |
 
 ##### J. 与既有裁决 / 研究的边界
@@ -1692,6 +1694,46 @@ def classify(diff, total_diff, non_zero_count):
 - **修正**：D-R35 曾写「退货状态并入交易终态」→ 退回单独立 6 态状态机（`reversed` 冲正口径）；D-R8 的跨店「默认禁止」→ 开关 + 权限 + 审计（D-R85）。
 - **相对研究收紧 4 处**：① D-R82 不落头 `refund_tender_type`、删头 `refund_payment_id`（真源 = 退款支付行）；② D-R84 删 `return_stock_status`（落账结果读库存单据，不落行）；③ D-R85 / D-R88 行 `tax_code_id` 直接复用为快照，不另建 `original_tax_code_id`；④ D-R90 成本回冲收窄为 R5 不做（平台无成本列 / 成本域缺失）。
 - **仍开放（不擅自决）**：退款支付行失败重试状态（研究风险 6）；换货「一退多新单」（研究风险 3）；会员维度反查原单（研究风险 1）；税务红冲发票（研究风险 5）——均留二期评估，不阻塞 R5。
+
+---
+
+#### 12.7.14 R5 交付后审视：单一事实源 × 元数据写锚点（v0.25）
+
+> 审视范围：R5（commit `9a781a4c`）处置过账 / 幂等 / 期限 / 退款状态 / 端点契约 / 实收检验 / 线上单口径；方法与 §12.7.7 / §12.7.10 / §12.7.12 相同。
+
+**A. 实证问题（8 项，P0 4 / P1 2 / P2 2）**
+
+| # | 问题 | 证据 | 性质 |
+|---|---|---|---|
+| A1 | 退货处置落账写入只读视图 | `receipt.yaml` / `receipt_line.yaml` 为 `object_type: view`（`write_anchor: purchase_receipt_delivery(_line)`），`receipts`/`receipt_lines` 视图仅含 `purchase_delivery/purchase_return/sales_return/internal_transfer(arrival)`（`generated_schema.sql` L8230-8300）；`retail_return_posting.py` L101-114 直接 `insert('receipts'/'receipt_lines')`、L202/L204 直接 `update(..., status='reversed')`，`inventory_issues` 也绕过 `InventoryIssueService`；单测在 `test_retail_return_service.py` L67/L72 自建物理 `receipts`/`receipt_lines` 表掩盖了视图不可写 | 绕过元数据写锚点 + 夹具与真实 schema 漂移（P0） |
+| A2 | 目标库存状态只存在 remark 文本 | `retail_return_posting.py` L93-95 / L140 将 `disposition` 与 `stock_status=unrestricted/inspection/blocked` 拼进 `remark`；`delivery` / `delivery_line` 无结构化 `stock_status`，下游过账无法可靠消费 | 业务判定值塞备注，元数据未承载（P0） |
+| A3 | 多行退货幂等按表头去重丢行 | `retail_return_posting.py` docstring L8-10 称键含 `source_line_id`，`_find_doc` L56-61 仅按 `(source_doc_type, source_doc_id)`；`post_disposition` 逐行调用 ⇒ 同处置第 2 行 `duplicate=True` 不再写行；且 `inventory_issue` 元数据是「同一业务单据一张出库单 + 多行」 | 文档与实现不一致，库存行丢失（P0） |
+| A4 | 超窗判定两套实现两套时钟 | 视图 `v_retail_returnable_lines.window_ok` 用 `CAST(julianday('now') - julianday(t.business_date) AS INTEGER)`（v575 L342，UTC）；`create_return` V5 用本地 `date.today()`（`retail_return_service.py` L960-974）；列表投影与创建/审批可分歧；离线/回填按今天而非营业日 | 同一规则双实现 + 时区漂移（P0） |
+| A5 | 退款行 `status='reversed'` 双语义 | `retail_payments.status` 枚举 `registered/reversed`；反冲由冲正退货单负额 `out` 行表达（`retail_return_service.py` L1178-1185）；R4/R5 无代码写 `retail_payments.status='reversed'`，视图 / 日结只按 `registered` 过滤 | 状态式 vs 补偿式并存，值域死分支（P1） |
+| A6 | POS 端点四处真源互相漂移 | `retail_api.py` 路由 vs YAML `actions[].path` vs `docs/api/retail-pos-openapi-draft.yaml`（仍是 `/retail/price-eval`，缺 R5/R6 端点）vs spec §6.1 | 文档未由真源派生 / 无漂移门禁（P1） |
+| A7 | 实收 / 检验的候选落点与既有真源冲突 | `receipt_line` 元数据已有 `qty_received` / `qty_rejected` / `rejection_reason_code` / `rejection_disposition`（映射 `delivery_lines.arrived_qty/rejected_qty/...`，`generated_schema.sql` L8280-8284）；R-2 若给 `retail_return_lines` 加列 → 与库存单据双写 | 跨对象双真源风险（P2，见 D-R97） |
+| A8 | 会员反查 / 换货关系基数无载体 | `member_ref` 在 `retail_transactions.yaml` 声明且列入搜索字段，但 v568 无 `member_ref` 索引、无按会员查询端点；`exchange_transaction_id` 受 `uq_retail_return_exchange_txn` 唯一索引锁 1:1 | 元数据声明与查询能力 / 关系基数不匹配（P2） |
+
+**B. 新增裁定**
+
+- **D-R91 退货处置落账只走元数据写锚点 / 领域服务**：`restock/repair → ReceiptService`（写 `deliveries` + `delivery_lines`），`scrap/return_to_vendor → InventoryIssueService`；`retail_return` 作为合法 `source_doc_type` 在 `delivery.doc_type`（或 `sales_return` + `source_doc_type='retail_return'` 通道）与 `receipts/receipt_lines` 视图过滤中登记；反冲走服务红字 / 冲销，禁止直接改视图或绕过服务改原单 `status`。测试夹具必须来自迁移后的真实 schema（或由元数据生成），禁止自建与视图同名的物理表。
+- **D-R92 处置目标结构化**：目标库存状态（`unrestricted/inspection/blocked`）必须落元数据字段（`delivery_lines` 或处置单结构化列），禁止写入 `remark`；退货行继续不落 `return_stock_status`（沿用 D-R84，读库存单据投影）。
+- **D-R93 表头唯一 + 行级幂等**：库存单据表头按 `(source_doc_type, source_doc_id)` 至多一张，明细按 `source_line_id`（退货行 id）幂等；同处置合并同一单据多行，不同目标库存状态分行 / 分单；补多行退货过账用例（≥2 行同处置 + 混合处置）。
+- **D-R94 期限判定单源**：`window_ok` 由唯一函数 / 同一 SQL 计算，入参 = 退货营业日（`business_date`）+ 门店时区 / 日切配置；列表投影与创建 / 审批共用同一结果；禁止 `julianday('now')` 与 `date.today()` 并存。
+- **D-R95 退款反冲 = 补偿事实**：原 `out` 行保持 `registered`，反冲由冲正退货单的负额 `out` 行承载；`retail_payments.status='reversed'` 不作为实际状态（YAML 注释 / 枚举清理或明确保留）；退款执行状态（成功 / 失败 / 重试）不落 `retail_payments`，归 L1 支付域或 `tasks`（同步约束 R-1 / R-3）。
+- **D-R96 路由真源与漂移门禁**：POS 端点唯一真源 = `retail_api.py` 注册路由；`docs/api/retail-pos-openapi-draft.yaml` 与 spec §6.1 由脚本校验（未实现路径、漏登记端点即失败），禁止手工维护多份清单。
+- **D-R97 实收检验真源 = 库存单据**：实收 / 拒收 / 检验结果唯一落点 = `receipt_lines`（`delivery_lines.arrived_qty/rejected_qty/rejection_*`）；`retail_return_lines` 不新增实收 / 拒收列；如需两步，走 `receipts` 到货 / 检验流程，退货侧只读投影（修订 TODOS R-2）。
+- **D-R98 线上单退货引用口径冻结**：门店已生成 `retail_transaction`（含 `channel='online_pickup'`）的退货只引用原交易行；未生成交易前的线上单退货走 `sales_order` 退货链（库存执行同属 `deliveries(doc_type='sales_return')`）；`retail_returns(_lines)` 不新增 `sales_order_line_id`，跨域以 `external_order_ref` 追溯（符合 D-R15 / D-R42 / D-R81）。
+- **D-R99 一退多新单预留**：现行 1:1 由 `exchange_transaction_id` + `uq_retail_return_exchange_txn` 锁定；开放一对多必须新建关联表（每个新交易行最多被引用一次），禁止在头 / 行塞多值或 JSON。
+
+**C. 待办同步**：`docs/TODOS.md` R-2 按 D-R97 修订；R-3 按 D-R95 / D-R98 归并；R-4 按 D-R96 改为漂移门禁；R-8 改元数据遍历式；新增 R-9…R-15（A1–A8 修复项）。
+
+**D. 落地状态（v0.26，2026-12-15）**：R-9 / R-10 / R-11 / R-12 已修复——
+- 新增 `meta/migrations/v576__retail_return_inventory_align.py`：`delivery_lines.target_stock_status`、`inventory_issue_lines.source_line_id / target_stock_status`；重建 `receipts` / `receipt_lines` 视图纳入 `doc_type='retail_return'` 并暴露 `target_stock_status`；重建 `v_retail_returnable_lines` 改用本地营业日（`day_cutoff_time`）并新增 `price_adjust_window_ok`；
+- `meta/services/retail_return_posting.py`：回库写 `deliveries` + `delivery_lines`、报损写 `inventory_issues` + `inventory_issue_lines`（不再写只读视图）；目标库存状态落结构化列；表头唯一 + 明细按 `source_line_id` 行级幂等；冲正取消草稿单据（`cancelled`，原单保留），已过账单据拒绝直接改状态；
+- `meta/services/retail_return_service.py` V5 直接读视图 `window_ok` / `price_adjust_window_ok`，删除本地 `date.today()` 重算；
+- 元数据：`delivery_line.yaml` / `inventory_issue_line.yaml` 增字段，`receipt.yaml` / `receipt_line.yaml` 视图定义同步并重生 `generated_schema.sql`；
+- 验证：`test_v576_retail_return_inventory_align.py`（2）、`test_retail_return_service.py`（30，含多行退货 / 行级幂等 / 冲正取消 / 窗口单源）全绿；R5 API 5、守卫 7、枚举一致 37、R6 日结 18 回归全绿；`sync_schema --check --against snapshot --tracked-only` / `declaration_gate` / `validate_ui_view_config` / `ruff E9` 均通过。
 
 ---
 
@@ -1722,6 +1764,9 @@ def classify(diff, total_diff, non_zero_count):
 | v0.21 | 2026-12-14 | R6 细化（第四轮头部产品研究回填，只写 spec）：① 新增研究 [research-retail-day-close-2026-12-14.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-day-close-2026-12-14.md)，10 条结论（日结 ≠ 财务关账、全部班次关闭、钱箱口径 vs 营业款口径、在途阻断、阈值 + 原因 + 审批、外部渠道 T+1、反结账高风险、抹零 / 退款可定位、幂等）；② 新增 §12.7.11 A–H：**D-R58 快照唯一落点**（头三 JSON 列删除）、**D-R59 状态唯一**（删 `is_locked`，行 status 只读）、**D-R60 期望口径**（支付行净额，现金不含备用金）、**D-R61 声明口径**（现金 = `closing_count − opening_float`，与 R1 溢短同数）、**D-R62 日结边界**（不做财务 / 渠道对账）、**D-R63 班次边界**（全部 closed）、**D-R64 差异出口**（tasks + 既有单据，不建凭证表）、**D-R65 在途阻断**（pending / failed）、**D-R66 差异审批**（阈值 + 任务完成）、**D-R67 关账终态**（不 reopen）、**D-R68 幂等与并发**、**D-R69 下钻与只读投影**；③ 同步 §4.4.8 不变量、§7 R6 验收 ①–⑩、§7.1 R6 决策映射、§12.1 v570 清单（2 表 + 2 视图 + 3 枚举 + 3 权限码 + 1 参数）、§12.3 / §12.7.3 R6 行；④ 明确 v561 **未播**日结三枚举，v570 补播 |
 | v0.22 | 2026-12-14 | 按「单一事实源 × 元数据模型驱动」复核 R6（§12.7.12）：① **10 项问题**——`tender_type` 硬编码 6 值截断 R1 扩展性、`declared_amount` / `diff_type` 未标只读、行 `status` 第二状态机、头 `diff_total` 重复存储、YAML 注释仍写 v560 / v561、`actions[]` / `guards[]` 缺失、R1 `expected_cash` 关箱快照与 R6 实时现金双源、行集合漏「仅有声明」tender、头行 `note` 语义重叠、`cash_drawer_sessions.expected_cash` 未标只读；② 新增裁定 **D-R70 支付方式值域**（DB 枚举唯一，删 YAML `enum_values`）、**D-R71 行金额/分类只读**、**D-R72 行状态不落库**、**D-R73 头差异不落库**（删 `diff_total`）、**D-R74 注释即契约**、**D-R75 动作三件套**、**D-R76 现金双源与迟到桥接**（`day_diff = Σ stored_over_short − late_cash_net`）、**D-R77 行集合并集**、**D-R78 差异原因字段**（`diff_reason`）、**D-R79 R1 现金快照只读**；③ 同步 §4.4.8、§7 R6 ⑨、§12.1（R6 枚举 3→2）、§12.7.11 A/B/D/G/H；④ 新增「两个层级的迟到」口径：迟于班次计入日结并用桥接解释，迟于日结才不回写快照 |
 | v0.23 | 2026-12-15 | R5 退货细化与「单一事实源 × 元数据模型」复核（§12.7.13，上游研究 [research-retail-returns-2026-12-15.md](file:///d:/filework/excel-to-diagram/docs/specs/research-retail-returns-2026-12-15.md)）：① **12 项问题**——退款归属跨 R1/R6 冲突（`retail_payments` 按原交易归属导致跨日 / 跨班 / 跨店退款写回原口径）、头 `refund_payment_id` 表达不了 1:N、头 `refund_tender_type` 与支付行双源、`retail_refund_tender_type` 枚举命名漂移、`is_restock` + `return_stock_status` + `damaged` 段三处双写、有原单行仍写 `unit_price`、4 列金额/税额未标只读、无单额度与商品可退 / 期限无载体、可退量视图未入清单、换货无 1:1 载体、D-R90 成本回冲无平台列、冲正 / 审批列 / `is_offline` / 权限命名 / `v569` 被占；② 新增裁定 **D-R80 无单退货例外化**、**D-R81 可退量投影 `v_retail_returnable_lines`**、**D-R82 退款 tender 唯一真源 = `retail_payments(direction='out', retail_return_id)`**、**D-R83 换货组合化**、**D-R84 处置意图唯一 = `inventory_disposition`**、**D-R85 跨店三归属**、**D-R86 离线收紧**、**D-R87 `items.is_returnable`**、**D-R88 退款额上限与 4 列只读**、**D-R89 期限 / 价保列**、**D-R90 成本回冲收窄（R5 不做）**；③ 迁移定号 **`v573`**（`v569` / `v571` 被 HCM 占用）：2 表 + 4 locked 枚举 + 8 权限码 + 3 参数 + 2 只读视图 + ALTER 3 表（`retail_payments` / `items` / `store_profiles`）；④ 同步 §4.4.7（字段全重写 + 6 态状态机 + 8 条不变量）、§4.2 #18、§7 R5 ①–⑧、§12.1 R5/R6、§12.3 R5、§12.7.2 #9 与新增 #17–#20、§12.7.3 R5；⑤ 明确跨批契约修正（F 节：R1 `_cash_flow` 与 R6 `expected_totals` / `refund_amount` / 下钻按方向分流同批修） |
+| v0.24 | 2026-12-15 | R5 落地收口 + 零售主线审计：① R5 迁移实际落 `v575__retail_returns.py`（原定 v573，v573/v574 被并行批次占用），同步 §12.1 / §12.7.4 / §12.7.13 的迁移号与测试文件名（`test_v575_retail_returns.py` / `test_retail_return_api.py`）；② §12.7.4 的 R5 行改「完成」，`readonly_always` 行补 R4（D-R57）；③ 主线遗漏与二期项登记 `docs/TODOS.md` R-1…R-8（L1 支付域衔接、实收/检验、R5 二期 4 项、POS OpenAPI 同步、E2E、R6 多钱箱、线上单退货引用口径、R4–R6 声明契约测试） |
+| v0.25 | 2026-12-15 | R5 交付后「单一事实源 × 元数据模型」复核（§12.7.14）：① **8 项实证问题**——处置过账写入只读视图 `receipts`/`receipt_lines`（夹具自建物理表假绿，`inventory_issues` 绕过服务且直接改 `reversed`）、目标库存状态仅编码在 `remark`、多行退货按表头幂等丢行（docstring 称含 `source_line_id` 实际 `_find_doc` 只按表头）、超窗判定双实现双时钟（视图 UTC `julianday('now')` vs 服务本地 `date.today()`）、`retail_payments.status='reversed'` 死枚举与负额补偿双语义、POS 端点四处真源漂移、实收检验候选列与 `receipt_lines` 双源、`member_ref` 无索引 / 换货 1:1 锁死；② 新增裁定 **D-R91 写锚点过账**、**D-R92 处置目标结构化**、**D-R93 表头唯一 + 行幂等**、**D-R94 期限单源**、**D-R95 退款补偿式反冲**、**D-R96 路由漂移门禁**、**D-R97 实收检验真源在 receipt_lines**、**D-R98 线上单退货引用冻结**、**D-R99 一退多新单预留**；③ 同步 `docs/TODOS.md` R-2/R-3/R-4/R-8 并新增 R-9…R-15 |
+| v0.26 | 2026-12-15 | §12.7.14 落地（R-9 / R-10 / R-11 / R-12）：新增迁移 `v576__retail_return_inventory_align.py`（结构化 `target_stock_status` / `source_line_id`、`receipts`/`receipt_lines` 视图纳入 `retail_return`、可退视图改本地营业日 + `price_adjust_window_ok`）；`retail_return_posting` 改落 `deliveries`/`delivery_lines` 与 `inventory_issues`/`inventory_issue_lines` 并实现行级幂等 / 草稿冲正取消；服务 V5 改读视图窗口结果；测试 30+2 新增/回归、门禁全绿 |
 
 ---
 

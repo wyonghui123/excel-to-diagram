@@ -403,6 +403,16 @@ fields:
     semantics:
       meaning: 行级冲销原行
 
+  - id: target_stock_status
+    name: 目标库存状态
+    type: string
+    db_column: target_stock_status
+    nullable: true
+    max_length: 20
+    description: 处置 / 入库的目标库存状态（unrestricted / inspection / blocked），禁止编码在 remark（D-R92）
+    semantics:
+      meaning: 目标库存状态
+
   - id: status
     name: 状态
     type: string
