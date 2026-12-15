@@ -360,17 +360,18 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 |---|---|---|---|
 | E-0 | B2C 电商定位 | 独立 `domain=ecommerce`（渠道交易域），不是零售购物车插件、不是 OMS 履约子系统；订单/库存/履约/退货/财务事实复用平台既有对象 | 已形成研究结论 |
 | E-1 | 平台可复用底座 | `sales_orders(channel=ecommerce + order_source/source_order_no 幂等)`、item 主数据（items/变体/类目/属性/条码）、`rate_table/pricing_determination`、`promotions*`（已有 channel/7 规则类型）、`inventory_*`、OMS/履约、集成模块（连接/投递/staging/task_runs）、tasks/approval/audit/PII | 已盘清 |
-| E-2 | 核心缺口 | 渠道店铺与授权、渠道货品发布映射、购物车/结算、优惠券与订单级促销分摊（不要建第二套引擎）、渠道订单扩展/售后同步、在线支付/退款编排（与 L1 联合）、B2C 会员/积分/储值（与 B2B CRM 分离） | 待细化 spec |
+| E-2 | 核心缺口 | 渠道店铺与授权、渠道货品发布映射、购物车/结算、优惠券与订单级促销分摊（不要建第二套引擎）、渠道订单扩展/售后同步、在线支付/退款编排（与 L1 联合）、B2C 会员/积分/储值（与 B2B CRM 分离） | v0.1 通用缺口（平台模式已收缩，见 E-6/E-11） |
 | E-3 | 建议切口 | 先做「B2C 交易中台 + 渠道接入 API」；不做自研前端装修/CMS/支付通道/清结算/推荐/客服 IM/第二套库存订单 | 待评审冻结 D-E1…D-E12 |
-| E-4 | 分期建议 | E0 裁决 → E1 自营交易最小闭环（店铺/渠道货品/购物车/结算/下单/支付适配/预占/履约入口）→ E2 券+会员 → E3 第三方平台接入 → E4 售后/财务对账/储值 → E5 内容/私域扩展 | 待 spec 排任务卡 |
+| E-4 | 分期建议 | E0 裁决 → E1 自营交易最小闭环（店铺/渠道货品/购物车/结算/下单/支付适配/预占/履约入口）→ E2 券+会员 → E3 第三方平台接入 → E4 售后/财务对账/储值 → E5 内容/私域扩展 | v0.1 通用分期（平台模式按 E-11 P0–P3） |
 | E-5 | 关键待裁决 | v0.1 Q1–Q10（前端/支付/会员/渠道优先级/促销归属等） | 需产品/财务/销售域共同拍板 |
 | E-6 | **场景收窄（v0.2 §11）** | 若全部在第三方平台售卖：砍掉自营前端/购物车/结算/支付网关/平台会员/平台券/内容；模块收缩为「平台电商订单中台 / 电商 ERP 接入层」，新表从 15–18 张降至核心 6–9 张（channel_shop / inbound_event / order_raw / order_ext / listing / processing_rule / after_sale / delivery_restriction / settlement_bill） | 已形成研究结论（§11） |
 | E-7 | 平台模式头部对照 | 国内：聚水潭/旺店通/万里牛/管易云·吉客云/快麦/跨境 ERP；海外：Linnworks/ChannelAdvisor/Shopify Marketplace Connect/Salesforce OMS；平台标准：淘宝奇门+聚石塔 RDS、京东沧海/数据推送、抖店服务商、拼多多、微信小程序发货信息管理 | 10 条共性见 §11.3 |
 | E-8 | 平台模式核心能力结论 | ①原始平台单 vs 系统销售单分层（`channel_order_raw` staging，数量账只在 `sales_orders`）；②平台状态与内部状态分离配置化；③审单/拦截/拆合单/赠品/路由统一规则引擎（`order_processing_rule`）；④共享库存池+缓冲/阈值下架/配额防超卖；⑤拆合单落履约行/包裹血缘不改订单行；⑥售后池+策略+退货/入库/退款/拦截闭环；⑦电子面单/快递路由/停发/时效合规；⑧平台账单对账与订单/SKU利润为一等公民 | 待冻结 D-E13…D-E20 |
-| E-9 | 平台模式分期 | P0 单平台纵向闭环（授权+原始单+映射+转 sales_orders+地址 PII+错误任务）→ P1 审单/拦截/拆合单/库存同步/电子面单/停发/轨迹预警 → P2 售后闭环+平台账单对账+利润 → P3 多平台复制/3PL/跨境/私域 | 待 spec 排任务卡 |
-| E-10 | 平台模式待裁决 | Q1 首平台/峰值；Q2 自研 vs 服务商/聚石塔/奇门；Q3 库存池/缓冲/配额；Q4 仓/门店/3PL/面单/优选；Q5 售后策略/退款拦截；Q6 对账深度/利润/凭证；Q7 会员客服评价是否不做；Q8 商品映射 vs 刊登；Q9 跨境；Q10 PII/原始报文留存 | 需产品/平台/财务/运营共同拍板 |
+| E-9 | 平台模式分期 | P0 单平台纵向闭环（授权+原始单+映射+转 sales_orders+地址 PII+错误任务）→ P1 审单/拦截/拆合单/库存同步/电子面单/停发/轨迹预警 → P2 售后闭环+平台账单对账+利润 → P3 多平台复制/3PL/跨境/私域 | 已细化任务卡（见 E-11 §7） |
+| E-10 | 平台模式待裁决 | Q1 首平台/峰值；Q2 自研 vs 服务商/聚石塔/奇门；Q3 库存池/缓冲/配额；Q4 仓/门店/3PL/面单/优选；Q5 售后策略/退款拦截；Q6 对账深度/利润/凭证；Q7 会员客服评价是否不做；Q8 商品映射 vs 刊登；Q9 跨境；Q10 PII/原始报文留存 | 需产品/平台/财务/运营共同拍板（spec §9 已给默认值） |
+| E-11 | Spec 细化 | `docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md`（v0.1，平台售卖模式）：9 张新表字段级契约（`channel_shop`/`channel_inbound_event`/`channel_order_raw`/`channel_order_ext`/`channel_listing`/`delivery_restriction`/`channel_after_sale`/`channel_settlement_bill(_line)`）、状态映射白名单、规则扩展契约（复用全渠道 `order_processing_rule`/`rule_hit_log`）、库存同步防超卖公式、面单/发货回传、售后闭环、账单对账、适配 SPI/API/事件/错误码、权限 PII 审计、P0–P3 任务卡与 DoD、Q1–Q10 默认验收 | 待评审冻结（D-E13…D-E20、Q1–Q10 默认值）；迁移占位 P0=v584/P1=v585/P2=v586 |
 
-> 下一步：若确认「全部平台售卖」，按 §11.7 Q1–Q10 与 D-E13…D-E20 裁决输出 `spec-b2c-ecommerce-module-scope-2026-12-15.md`（字段级契约、平台适配 SPI、状态映射、规则条件/动作 DSL、P0 单平台任务卡），并与 OMS/库存/财务对齐 `channel_order_raw→sales_orders` 边界、配额/同步策略接口、平台账单与利润口径。
+> 下一步：评审冻结 `spec-b2c-ecommerce-module-scope-2026-12-15.md`（v0.1 平台售卖模式）的 D-E13…D-E20 与 §9 Q1–Q10 默认值；按 §7.1 P0-0 选定 1 个主销平台/试点店铺/资质形态/仓配面单组合，随后 P0（`v584` 五表 + 适配 SPI 骨架 + 入站收件箱/原始单/映射转 `sales_orders`）开发；与全渠道 spec 对齐规则白名单（`order_processing_rule` 归全渠道）、`omni_atp_service` 库存上报与售后策略/账单财务口径。
 
 ---
 
