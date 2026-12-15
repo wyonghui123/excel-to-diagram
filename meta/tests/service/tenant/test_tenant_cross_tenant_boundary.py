@@ -13,6 +13,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B7 WorkOrderService（工单/里程碑/许可/覆盖命中读写隔离）
   B8 SerialNumberService（按号查历史 / 主档回查 / 单据链接计数）
   B9 HandlingUnitService（容器按号查找 / 内容与子容器读取）
+  B10 repository_support（require_row / load_children 通用读写骨架）
 """
 
 from __future__ import annotations
@@ -542,6 +543,52 @@ def test_handling_unit_cross_tenant_isolated(tmp_path):
         assert svc._contents(2) == []
 
 
+# ---------------------------------------------------------------------------
+# B10 repository_support
+# ---------------------------------------------------------------------------
+
+def test_repository_support_cross_tenant_isolated(tmp_path):
+    from meta.core.repository_support import load_children, require_row
+
+    class _NotFound(LookupError):
+        def __init__(self, message, field_name='', **kwargs):
+            super().__init__(message)
+            self.field_name = field_name
+            self.extra = kwargs
+
+    ds = _ds(tmp_path, 'repository_support_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'item_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO items (id, name, tenant_id) "
+                   "VALUES (1, 'T2', 2)")
+        ds.execute("INSERT INTO items (id, name, tenant_id) "
+                   "VALUES (2, 'T1', 1)")
+        ds.execute("INSERT INTO sales_order_lines (id, item_id, tenant_id) "
+                   "VALUES (1, 1, 2)")
+        ds.execute("INSERT INTO sales_order_lines (id, item_id, tenant_id) "
+                   "VALUES (2, 2, 1)")
+
+    with tenant_scope(1):
+        with pytest.raises(_NotFound):
+            require_row(ds, 'items', 1, error=_NotFound, field='id',
+                        not_found='不存在')
+        assert require_row(ds, 'items', 2, error=_NotFound, field='id',
+                           not_found='不存在')['name'] == 'T1'
+        assert [r['id'] for r in load_children(
+            ds, 'sales_order_lines', 'item_id', 2)] == [2]
+        assert load_children(ds, 'sales_order_lines', 'item_id', 1) == []
+    with tenant_scope(2):
+        assert require_row(ds, 'items', 1, error=_NotFound, field='id',
+                           not_found='不存在')['name'] == 'T2'
+        assert [r['id'] for r in load_children(
+            ds, 'sales_order_lines', 'item_id', 1)] == [1]
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -554,6 +601,7 @@ def test_all_case_tables_are_tenant_scoped():
         'sla_coverages', 'sla_coverage_rules',
         'serial_numbers', 'serial_transactions', 'document_serial_links',
         'handling_units', 'handling_unit_items',
+        'items', 'sales_order_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

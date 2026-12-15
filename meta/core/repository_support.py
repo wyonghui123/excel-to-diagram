@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from meta.core.coercion import is_blank
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 #: 错误文案：固定字符串，或延迟求值（需要拼接 row_id 时用）
 Message = Union[str, Callable[[], str]]
@@ -30,7 +31,8 @@ def require_row(data_source, table: str, row_id: Any, *, error: type, field: str
     """
     if blank is not None and is_blank(row_id):
         raise error(_render(blank), field_name=field, **error_kwargs)
-    rows = data_source.query('SELECT * FROM %s WHERE id = ?' % table, [row_id])
+    rows = tenant_scoped_query(
+        data_source, 'SELECT * FROM %s WHERE id = ?' % table, [row_id])
     if not rows:
         raise error(_render(not_found), field_name=field, **error_kwargs)
     return rows[0]
@@ -42,7 +44,7 @@ def load_children(data_source, table: str, fk_column: str, fk_value: Any,
     sql = 'SELECT * FROM %s WHERE %s = ?' % (table, fk_column)
     if order_by:
         sql += ' ORDER BY %s' % order_by
-    return data_source.query(sql, [fk_value]) or []
+    return tenant_scoped_query(data_source, sql, [fk_value]) or []
 
 
 def update_row(data_source, table: str, row_id: Any, data: Dict[str, Any]) -> bool:
