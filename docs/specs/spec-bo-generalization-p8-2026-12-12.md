@@ -1786,3 +1786,19 @@ export async function confirmAction({
 | `metaResourceService.js:257` | 1 | 返回 `{ok, message}` 结构而非布尔，属元数据动作协议的一部分 |
 | `usePartyRelations.js:397` | 1 | 已是 `.then(()=>true).catch(()=>false)` 布尔口径，转换无净收益 |
 | **合计** | **13** | 保留现状，后续新增一律用 `confirmAction` |
+
+### 17.5 复核（2026-12-15）：本轮通用化的遗漏与回归排查
+
+复核手段：`npm run build`（含 `check_chunk_cycles`）、`eslint` 定向、`test_frontend_convention_guard`（7/7）、`test_frontend_layering_guard`（11/11）、定向 spec + 全量 `npx vitest run`。
+
+**已修 3 项（本批引入）**
+
+| 项 | 问题 | 处置 |
+|---|---|---|
+| `confirmAction` 空 message 短路 | 初版 `if (!message) return false` 会在「文案缺失」时静默不弹框；`RuleCenterPage` 的 `msgText` 取自后端 messages，缺 key 时回 `''`（原行为＝弹空正文框，可继续确认）→ 属行为变更 | 去掉守卫，恢复 `ElMessageBox` 既有行为；补 `confirmAction.spec.js` 5 条（确认/取消/close/文案与 rest 透传/**空 message 仍弹框**） |
+| `auditLogFormat` 守卫断言过期 | `sub_domain` 文案 12-14 已统一为「子领域」，spec 仍断言「子域」 | 断言改为「子领域」并注明口径来源 |
+| `enumColor` 守卫脱靶 | 断言 `MetaListPage.vue` 含 `@/utils/enumColor`，但列渲染已拆到 `useMetaListColumns.js`，守卫长期空转 | 断言指向真正持有映射的文件，并保留「旧文件不得再出现 `TAG_TYPE_MAP`」 |
+
+**确认为既有红（非本批）**：`src/composables/__tests__/{fetcher,useMetaList.consumer,useMetaList.removeNewRow,useMetaList.scenarios}.spec.js` 断言的是 `AssociationSection.vue` 的历史文案（本批未改该文件，grep 全目录无本批文件引用）；`src/stores/__tests__/diagramConfigStore-*`、`src/layouts/__tests__/*-i18n`、`src/config/__tests__/menuConfig`、`src/services/__tests__/{boService,rfLocalState}` 同理与本批无依赖关系。`src/views` 3 红需真实 3000 端口（`ECONNREFUSED`），属环境性。
+
+**流程风险记录**：同一工作树存在多 Agent 并发提交（复核期间出现 `c546bc25` 等他人提交），本批 3 个文件的未提交修改曾被外部 restore 丢失一次；已改为「改完立即 `git add` + `git commit -- <paths>`」，并在提交后用 `git show --stat` 核对文件数。
