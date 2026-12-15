@@ -794,6 +794,22 @@ fields:
       fieldGroup: 批次
       fieldGroupPosition: 240
 
+  # [R5 2026-12-15] 商品级不可退开关（D-R87；v575 ALTER）：false 时退货进审批集合
+  # （需零售权限 retail:return_nonreturnable + 审计），不硬编码商品白名单。
+  - id: is_returnable
+    name: 允许退货
+    type: boolean
+    db_column: is_returnable
+    required: true
+    default: true
+    description: 是否允许退货（false 时退货进审批集合，需 retail:return_nonreturnable；D-R87）
+    semantics:
+      meaning: 允许退货
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: switch
+
   # W10 / SOT-29：物料要求的温区是判定权威；库位侧只声明「能提供」的温区
   - id: storage_condition_id
     name: 存储条件

@@ -373,6 +373,34 @@ fields:
     ui:
       widget: select
 
+  # [R5 2026-12-15] 退货期限与价保期（D-R89；v575 ALTER）：0 = 不限（兼容存量），
+  # 超窗只进审批集合不直接拒（§12.7.13 V5）。
+  - id: return_window_days
+    name: 退货期限（天）
+    type: integer
+    db_column: return_window_days
+    required: true
+    default: 0
+    description: 自原交易营业日起可无审批退货的天数（0 = 不限；超窗进审批集合）
+    semantics:
+      meaning: 退货期限（天）
+    ui:
+      widget: number
+      min: 0
+
+  - id: price_adjust_window_days
+    name: 价保期限（天）
+    type: integer
+    db_column: price_adjust_window_days
+    required: true
+    default: 0
+    description: 自原交易营业日起可无审批改价补差的天数（0 = 不限；超窗进审批集合）
+    semantics:
+      meaning: 价保期限（天）
+    ui:
+      widget: number
+      min: 0
+
 indexes:
   - fields: [location_id]
     unique: true
@@ -463,6 +491,7 @@ ui_view_config:
           - fields: [day_cutoff_time]
           - fields: [default_rate_table_id]
           - fields: [default_tax_classification_id]
+          - fields: [return_window_days, price_adjust_window_days]
   detail:
     layout: tabs
     title: "门店经营属性详情"
@@ -480,6 +509,8 @@ ui_view_config:
           - manager_employee_id
           - default_rate_table_id
           - default_tax_classification_id
+          - return_window_days
+          - price_adjust_window_days
           - status
 
 # [R2 2026-12-14] 门店补货行为开关走控制参数，不建门店策略表（§4.4.11）。

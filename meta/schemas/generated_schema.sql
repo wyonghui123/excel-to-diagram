@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 11:05:49.256497
+-- 生成时间: 2026-12-15 12:36:37.811255
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS absence_requests (
     approver_id INTEGER,
     approved_at DATETIME,
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -549,7 +549,7 @@ CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
     group_id INTEGER,
     reason VARCHAR(500) NOT NULL,
     evidence_document_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),
@@ -628,7 +628,7 @@ CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
     reason VARCHAR(500),
     evidence_document_id INTEGER,
     punch_record_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
     approver_id INTEGER,
     decided_at DATETIME,
     decision_note VARCHAR(500),
@@ -863,7 +863,7 @@ CREATE TABLE IF NOT EXISTS attendance_shift_swaps (
     source_schedule_id INTEGER NOT NULL,
     target_schedule_id INTEGER,
     reason VARCHAR(500),
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'PENDING_PEER', 'PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'pending_peer', 'pending_approval', 'applied', 'rejected', 'cancelled')),
     peer_confirmed_at DATETIME,
     approver_id INTEGER,
     approved_at DATETIME,
@@ -1001,7 +1001,7 @@ CREATE TABLE IF NOT EXISTS automation_tasks (
     equipment_id INTEGER,
     external_system VARCHAR(40) CHECK (external_system IN ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')),
     external_ref VARCHAR(64),
-    status VARCHAR(16) NOT NULL DEFAULT 'CREATED' CHECK (status IN ('CREATED', 'DISPATCHED', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'dispatched', 'accepted', 'in_progress', 'completed', 'failed', 'cancelled')),
     payload TEXT,
     is_retryable INTEGER NOT NULL DEFAULT 0,
     attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -5158,6 +5158,7 @@ CREATE TABLE IF NOT EXISTS items (
     shelf_life_days INTEGER,
     near_expiry_days INTEGER,
     min_remaining_shelf_life_days INTEGER,
+    is_returnable INTEGER NOT NULL DEFAULT 1,
     storage_condition_id INTEGER,
     abc_class VARCHAR(200) CHECK (abc_class IN ('A', 'B', 'C')),
     volume REAL,
@@ -6191,7 +6192,7 @@ CREATE TABLE IF NOT EXISTS overtime_requests (
     comp_type VARCHAR(16) NOT NULL DEFAULT 'PAY' CHECK (comp_type IN ('PAY', 'COMP_TIME')),
     reason VARCHAR(500),
     org_id INTEGER,
-    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -8674,7 +8675,7 @@ CREATE TABLE IF NOT EXISTS retail_payments (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    transaction_id INTEGER NOT NULL,
+    transaction_id INTEGER,
     line_no INTEGER NOT NULL,
     direction VARCHAR(20) NOT NULL DEFAULT 'in' CHECK (direction IN ('in', 'out')),
     tender_type VARCHAR(20) NOT NULL,
@@ -8684,10 +8685,12 @@ CREATE TABLE IF NOT EXISTS retail_payments (
     authorized_at DATETIME,
     captured_at DATETIME,
     original_payment_id INTEGER,
+    retail_return_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (transaction_id) REFERENCES retail_transactions(id),
-    FOREIGN KEY (original_payment_id) REFERENCES retail_payments(id)
+    FOREIGN KEY (original_payment_id) REFERENCES retail_payments(id),
+    FOREIGN KEY (retail_return_id) REFERENCES retail_returns(id)
 )
 
 -- POS 退货单: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
@@ -8706,10 +8709,13 @@ CREATE TABLE IF NOT EXISTS retail_returns (
     local_seq INTEGER NOT NULL,
     original_transaction_id INTEGER,
     return_type VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (return_type IN ('customer', 'price_adjust', 'damage')),
-    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'posted', 'rejected')),
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'posted', 'rejected', 'reversed')),
     refund_tender_mode VARCHAR(20) NOT NULL DEFAULT 'same_as_original' CHECK (refund_tender_mode IN ('same_as_original', 'override')),
     refund_total REAL NOT NULL DEFAULT 0,
-    refund_payment_id INTEGER,
+    approval_request_id INTEGER,
+    exchange_transaction_id INTEGER,
+    reversal_of_return_id INTEGER,
+    is_offline INTEGER NOT NULL DEFAULT 0,
     occurred_at DATETIME NOT NULL,
     submitted_at DATETIME NOT NULL,
     operated_by_employee_id INTEGER NOT NULL,
@@ -8720,11 +8726,13 @@ CREATE TABLE IF NOT EXISTS retail_returns (
     FOREIGN KEY (register_id) REFERENCES store_cash_registers(id),
     FOREIGN KEY (shift_id) REFERENCES store_shifts(id),
     FOREIGN KEY (original_transaction_id) REFERENCES retail_transactions(id),
-    FOREIGN KEY (refund_payment_id) REFERENCES retail_payments(id),
-    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id)
+    FOREIGN KEY (operated_by_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (approval_request_id) REFERENCES process_instances(id),
+    FOREIGN KEY (exchange_transaction_id) REFERENCES retail_transactions(id),
+    FOREIGN KEY (reversal_of_return_id) REFERENCES retail_returns(id)
 )
 
--- POS 退货行: POS 退货行（原交易行、商品、数量、退款金额、原因与回库状态）
+-- POS 退货行: POS 退货行（原交易行、商品、数量、退款金额、原因与库存处置）
 CREATE TABLE IF NOT EXISTS retail_return_lines (
     created_at DATETIME,
     created_by VARCHAR(200),
@@ -8741,8 +8749,8 @@ CREATE TABLE IF NOT EXISTS retail_return_lines (
     tax_code_id INTEGER,
     tax_amount REAL NOT NULL DEFAULT 0,
     reason_code VARCHAR(30) NOT NULL DEFAULT 'other' CHECK (reason_code IN ('quality', 'wrong_item', 'no_receipt', 'cross_store', 'price_adjust', 'other')),
-    is_restock INTEGER NOT NULL DEFAULT 1,
-    return_stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted' CHECK (return_stock_status IN ('unrestricted', 'blocked')),
+    inventory_disposition VARCHAR(30) NOT NULL DEFAULT 'restock' CHECK (inventory_disposition IN ('restock', 'repair', 'scrap', 'return_to_vendor', 'return_to_customer', 'none')),
+    loyalty_reversal_ref VARCHAR(100),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (retail_return_id) REFERENCES retail_returns(id),
@@ -10160,6 +10168,8 @@ CREATE TABLE IF NOT EXISTS store_profiles (
     default_rate_table_id INTEGER,
     default_tax_classification_id INTEGER,
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'closed')),
+    return_window_days INTEGER NOT NULL DEFAULT 0,
+    price_adjust_window_days INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, location_id),
@@ -10395,7 +10405,7 @@ CREATE TABLE IF NOT EXISTS supplier_negotiations (
     negotiation_no VARCHAR(200) NOT NULL,
     title VARCHAR(200) NOT NULL,
     negotiation_type VARCHAR(200) NOT NULL DEFAULT 'rfq' CHECK (negotiation_type IN ('rfq', 'rfi')),
-    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed', 'evaluating', 'awarded', 'cancelled')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'bidding_closed', 'evaluating', 'awarded', 'cancelled')),
     purchase_org_id INTEGER NOT NULL,
     buyer_user_id INTEGER NOT NULL,
     currency_id INTEGER,
@@ -15001,6 +15011,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_payment_line_no ON retail_payments(t
 CREATE INDEX IF NOT EXISTS ix_retail_payment_transaction_direction ON retail_payments(transaction_id, direction)
 CREATE INDEX IF NOT EXISTS ix_retail_payment_tender ON retail_payments(tender_type)
 CREATE INDEX IF NOT EXISTS ix_retail_payment_original ON retail_payments(original_payment_id)
+CREATE INDEX IF NOT EXISTS ix_retail_payment_retail_return ON retail_payments(retail_return_id)
 CREATE INDEX IF NOT EXISTS idx_retail_payments_tenant ON retail_payments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_payments_uid ON retail_payments(uid)
 
@@ -15011,6 +15022,9 @@ CREATE INDEX IF NOT EXISTS ix_retail_return_original_transaction ON retail_retur
 CREATE INDEX IF NOT EXISTS ix_retail_return_store_date ON retail_returns(store_id, business_date)
 CREATE INDEX IF NOT EXISTS ix_retail_return_status ON retail_returns(status)
 CREATE INDEX IF NOT EXISTS ix_retail_return_original_store ON retail_returns(original_store_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_exchange_txn ON retail_returns(tenant_id, exchange_transaction_id) WHERE exchange_transaction_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_return_reversal_of ON retail_returns(tenant_id, reversal_of_return_id) WHERE reversal_of_return_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS ix_retail_return_approval_request ON retail_returns(approval_request_id)
 CREATE INDEX IF NOT EXISTS idx_retail_returns_occurred_at ON retail_returns(occurred_at)
 CREATE INDEX IF NOT EXISTS idx_retail_returns_tenant ON retail_returns(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_returns_uid ON retail_returns(uid)

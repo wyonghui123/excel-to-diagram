@@ -29,6 +29,7 @@ from meta.services.store_shift_service import (
 
 PAYMENT_TABLE = 'retail_payments'
 TXN_TABLE = 'retail_transactions'
+RETURN_TABLE = 'retail_returns'
 
 SESSION_OPEN = 'open'
 SESSION_CLOSED = 'closed'
@@ -220,37 +221,90 @@ class CashDrawerService:
 
     def _cash_flow(self, shift_id: Any = None, store_id: Any = None,
                    business_date: Any = None) -> tuple:
-        """现金收付合计 = 现金支付 × posted 交易；缺表时返回 ``(0.0, 0.0)``。"""
+        """现金收付合计（按方向分流归属，D-R82 / D-R85；缺表返回 ``(0, 0)``）。
+
+        · ``in`` 行归属交易：``t.transaction_id → t.store_id / t.shift_id /
+          t.business_date``；
+        · ``out`` 行归属退货单：``r.retail_return_id → r.store_id / r.shift_id /
+          r.business_date``（退款扣本店本班，而非原交易那天那班）。
+        """
         if not (self._table_exists(PAYMENT_TABLE)
                 and self._table_exists(TXN_TABLE)):
             return 0.0, 0.0
-        conditions = [
-            'p.tenant_id = ?', 't.tenant_id = ?',
-            "p.tender_type = 'cash'", "p.status = 'registered'",
-            "t.status = 'posted'",
-        ]
-        params: List[Any] = [tenant_id(), tenant_id()]
-        if shift_id is not None:
-            conditions.append('t.shift_id = ?')
-            params.append(as_int(shift_id))
-        else:
-            conditions.append('t.store_id = ?')
-            conditions.append('date(t.business_date) = ?')
-            params.extend([as_int(store_id), date_key(business_date)])
-        rows = scoped_rows(
-            self.ds,
-            "SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' "
-            'THEN p.amount ELSE 0 END), 0) AS cash_in, '
-            "COALESCE(SUM(CASE WHEN p.direction = 'out' "
-            'THEN p.amount ELSE 0 END), 0) AS cash_out '
-            'FROM retail_payments p '
-            'JOIN retail_transactions t ON t.id = p.transaction_id '
-            'WHERE ' + ' AND '.join(conditions),
-            params, PAYMENT_TABLE)
-        if not rows:
-            return 0.0, 0.0
-        return (float(rows[0].get('cash_in') or 0.0),
-                float(rows[0].get('cash_out') or 0.0))
+        has_return_col = False
+        try:
+            columns = []
+            if hasattr(self.ds, 'get_table_columns'):
+                columns = self.ds.get_table_columns(PAYMENT_TABLE)
+            has_return_col = 'retail_return_id' in set(columns or [])
+        except Exception:  # noqa: BLE001 - 夹具缺 PRAGMA 能力
+            has_return_col = False
+        scope_sql = ('shift_id = ?' if shift_id is not None
+                     else 'store_id = ? AND date(business_date) = ?')
+        scope_params = ([as_int(shift_id)] if shift_id is not None
+                        else [as_int(store_id), date_key(business_date)])
+
+        if not has_return_col:
+            # 旧库 / 精简夹具：尚无 retail_return_id 列，沿用按交易聚合口径
+            legacy_sql = (
+                "SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' "
+                'THEN p.amount ELSE 0 END), 0) AS cash_in, '
+                "COALESCE(SUM(CASE WHEN p.direction = 'out' "
+                'THEN p.amount ELSE 0 END), 0) AS cash_out '
+                'FROM retail_payments p '
+                'JOIN retail_transactions t ON t.id = p.transaction_id '
+                'WHERE p.tenant_id = ? AND t.tenant_id = ? '
+                "AND p.tender_type = 'cash' AND p.status = 'registered' "
+                "AND t.status = 'posted' AND t." + scope_sql)
+            rows = scoped_rows(
+                self.ds, legacy_sql,
+                [tenant_id(), tenant_id()] + scope_params, PAYMENT_TABLE)
+            if not rows:
+                return 0.0, 0.0
+            return (float(rows[0].get('cash_in') or 0.0),
+                    float(rows[0].get('cash_out') or 0.0))
+
+        in_sql = (
+            "SELECT COALESCE(SUM(p.amount), 0) AS cash_in "
+            "FROM retail_payments p "
+            "JOIN retail_transactions t ON t.id = p.transaction_id "
+            "WHERE p.tenant_id = ? AND t.tenant_id = ? "
+            "AND p.tender_type = 'cash' AND p.status = 'registered' "
+            "AND p.direction = 'in' AND t.status = 'posted' "
+            "AND t." + scope_sql)
+        in_params: List[Any] = [tenant_id(), tenant_id()] + scope_params
+        rows = scoped_rows(self.ds, in_sql, in_params, PAYMENT_TABLE)
+        cash_in = float(rows[0].get('cash_in') or 0.0) if rows else 0.0
+
+        cash_out = 0.0
+        out_branches = []
+        out_params: List[Any] = []
+        # R5 退货退款：按退货单归属（本店本班发生日）
+        if self._table_exists(RETURN_TABLE):
+            out_branches.append(
+                "SELECT COALESCE(SUM(p.amount), 0) AS cash_out "
+                "FROM retail_payments p "
+                "JOIN retail_returns r ON r.id = p.retail_return_id "
+                "WHERE p.tenant_id = ? AND r.tenant_id = ? "
+                "AND p.tender_type = 'cash' AND p.status = 'registered' "
+                "AND p.direction = 'out' AND r.status = 'posted' "
+                "AND r." + scope_sql)
+            out_params.extend([tenant_id(), tenant_id()] + scope_params)
+        # R4 当日作废：out 行挂冲正交易（retail_return_id 为空），按交易归属
+        out_branches.append(
+            "SELECT COALESCE(SUM(p.amount), 0) AS cash_out "
+            "FROM retail_payments p "
+            "JOIN retail_transactions t ON t.id = p.transaction_id "
+            "WHERE p.tenant_id = ? AND t.tenant_id = ? "
+            "AND p.tender_type = 'cash' AND p.status = 'registered' "
+            "AND p.direction = 'out' AND p.retail_return_id IS NULL "
+            "AND t.status = 'posted' AND t." + scope_sql)
+        out_params.extend([tenant_id(), tenant_id()] + scope_params)
+        out_sql = ' UNION ALL '.join(out_branches)
+        rows = scoped_rows(self.ds, out_sql, out_params, PAYMENT_TABLE)
+        cash_out = sum(float(row.get('cash_out') or 0.0)
+                       for row in (rows or []))
+        return cash_in, cash_out
 
     def _table_exists(self, table_name: str) -> bool:
         rows = scoped_rows(

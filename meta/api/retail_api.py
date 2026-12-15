@@ -321,6 +321,108 @@ def sync_transaction(transaction_id: int):
     return jsonify({'success': True, 'data': receipt, 'message': '交易状态已同步'})
 
 
+# ---------------------------------------------------------------- 退货（R5）
+def _return_service():
+    if _data_source is None:
+        init_services()
+    from meta.services.retail_return_service import RetailReturnService
+
+    return RetailReturnService(_data_source)
+
+
+def _return_status(exc: RetailError) -> int:
+    if exc.code == 'RETAIL_RETURN_NOT_FOUND':
+        return 404
+    if exc.code == 'RETAIL_RETURN_FORBIDDEN':
+        return 403
+    if exc.code in (
+            'RETAIL_RETURN_STATE_INVALID',
+            'RETAIL_RETURN_IDEMPOTENCY_CONFLICT',
+            'RETAIL_RETURN_REVERSAL_CONFLICT',
+            'RETAIL_RETURN_EXCHANGE_CONFLICT'):
+        return 409
+    return 400
+
+
+@retail_bp.route('/returns', methods=['POST'])
+@require_permission('retail:create_return')
+def create_return():
+    """建单（V1–V11；免审直通 approved / 否则 pending_approval）。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        data = _return_service().create_return(payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _return_status(exc)
+    message = ('退货单已存在，返回原单' if data.get('duplicate')
+               else ('退货单已建单（待审批）' if data.get('approval_required')
+                     else '退货单已建单（已审批）'))
+    return jsonify({'success': True, 'data': data, 'message': message})
+
+
+@retail_bp.route('/returns/returnable-lines', methods=['GET'])
+@login_required
+def get_returnable_lines():
+    """可退量投影（每行 sold_qty / returned_qty / returnable_qty / remaining_net / window_ok）。"""
+    from meta.services.retail_return_service import query_returnable_lines
+
+    store_id = as_int(request.args.get('store_id')) or None
+    transaction_no = request.args.get('transaction_no') or None
+    raw_ids = [p.strip() for p in
+               (request.args.get('original_line_ids') or '').split(',')
+               if p.strip()]
+    try:
+        if _data_source is None:
+            init_services()
+        rows = query_returnable_lines(
+            _data_source, store_id=store_id,
+            original_line_ids=raw_ids or None, transaction_no=transaction_no)
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _return_status(exc)
+    return jsonify({'success': True,
+                    'data': {'store_id': store_id,
+                             'transaction_no': transaction_no,
+                             'lines': rows}})
+
+
+@retail_bp.route('/returns/<int:return_id>/post', methods=['POST'])
+@require_permission('retail:post_return')
+def post_return(return_id: int):
+    """过账：二次校验可退量 + 三账相等 + 处置映射 + 退款支付行。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        data = _return_service().post_return(
+            return_id, payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _return_status(exc)
+    return jsonify({'success': True, 'data': data,
+                    'message': '退货单已过账'})
+
+
+@retail_bp.route('/returns/<int:return_id>/reverse', methods=['POST'])
+@require_permission('retail:reverse_return')
+def reverse_return(return_id: int):
+    """冲正：新建冲正单并置原单 reversed。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        data = _return_service().reverse_return(
+            return_id, payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _return_status(exc)
+    return jsonify({'success': True, 'data': data,
+                    'message': '退货单已冲正'})
+
+
+@retail_bp.route('/returns/<int:return_id>', methods=['GET'])
+@login_required
+def get_return(return_id: int):
+    """读退货单：头 + 行 + 逐 tender 退款汇总（只读）。"""
+    try:
+        data = _return_service().snapshot(return_id)
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _return_status(exc)
+    return jsonify({'success': True, 'data': data})
+
+
 @retail_bp.route('/transactions/<int:transaction_id>', methods=['GET'])
 @login_required
 def get_transaction(transaction_id: int):

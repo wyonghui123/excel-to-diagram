@@ -33,6 +33,9 @@ from meta.migrations.v568__retail_transactions import (  # noqa: E402
 from meta.migrations.v570__retail_day_close import (  # noqa: E402
     NEW_ENUMS as R6_ENUMS, TABLE_SQLS as R6_TABLE_SQLS,
 )
+from meta.migrations.v575__retail_returns import (  # noqa: E402
+    NEW_ENUMS as R5_ENUMS, TABLE_SQLS as R5_TABLE_SQLS,
+)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
@@ -338,3 +341,72 @@ def test_r6_tender_type_has_no_ddl_check():
     """R6 行 tender_type 不写 CHECK（值域只认 DB 枚举，D-R70）。"""
     assert _r6_ddl_check_values(
         'store_day_close_lines', 'tender_type') is None
+
+
+# --------------------------------------------------------------- R5（v575）
+#: enum_type_id → (table, column)；R5 4 个枚举全部 locked；inventory_disposition 复用 R4 既有枚举
+R5_ENUM_TARGETS = (
+    ('retail_return_type', 'retail_returns', 'return_type'),
+    ('retail_return_status', 'retail_returns', 'status'),
+    ('retail_refund_tender_mode', 'retail_returns', 'refund_tender_mode'),
+    ('retail_return_reason_code', 'retail_return_lines', 'reason_code'),
+)
+
+
+def _r5_seed_values(enum_type_id):
+    for current, _name, _mutability, values in R5_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v575 未播种枚举 %s' % enum_type_id)
+
+
+def _r5_mutability(enum_type_id):
+    for current, _name, mutability, _values in R5_ENUMS:
+        if current == enum_type_id:
+            return mutability
+    raise AssertionError('v575 未播种枚举 %s' % enum_type_id)
+
+
+def _r5_table_sql(table):
+    prefix = 'CREATE TABLE IF NOT EXISTS %s (' % table
+    for sql in R5_TABLE_SQLS:
+        if sql.startswith(prefix):
+            return sql
+    return ''
+
+
+def _r5_ddl_check_values(table, column):
+    sql = _r5_table_sql(table)
+    marker = '%s IN (' % column
+    index = sql.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = sql.find(')', start)
+    raw = sql[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+@pytest.mark.parametrize('enum_type_id, table, column', R5_ENUM_TARGETS)
+def test_r5_locked_enum_is_consistent(enum_type_id, table, column):
+    """R5 locked 枚举：YAML / v575 seed / DDL CHECK 三处完全一致。"""
+    assert _r5_mutability(enum_type_id) == 'locked'
+    seed = _r5_seed_values(enum_type_id)
+    assert _yaml_values(enum_type_id) == seed, 'YAML enum_values 与 v575 seed 漂移'
+    assert _r5_ddl_check_values(table, column) == seed, 'DDL CHECK 与 v575 seed 漂移'
+
+
+def test_r5_enum_targets_cover_all_seeded_enums():
+    """R5 播种的 4 个枚举都必须有对应的三处一致性断言。"""
+    assert {row[0] for row in R5_ENUM_TARGETS} == {
+        row[0] for row in R5_ENUMS}
+
+
+def test_r5_inventory_disposition_reuses_sales_enum():
+    """退货行处置唯一落点复用 sales_order_line_inventory_disposition（D-R84）。"""
+    assert _yaml_values('sales_order_line_inventory_disposition') == {
+        'restock', 'repair', 'scrap', 'return_to_vendor',
+        'return_to_customer', 'none'}
+    assert _r5_ddl_check_values(
+        'retail_return_lines', 'inventory_disposition') == _yaml_values(
+            'sales_order_line_inventory_disposition')

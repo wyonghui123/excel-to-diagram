@@ -26,6 +26,7 @@ from meta.services.store_receipt_service import StoreReceiptService
 from meta.services.store_day_close_service import StoreDayCloseService
 from meta.services.store_shift_service import StoreShiftService
 from meta.services.retail_transaction_service import RetailTransactionService
+from meta.services.retail_return_service import RetailReturnService
 
 
 def _data_source():
@@ -342,6 +343,92 @@ def close_day_close_handler(params: Dict[str, Any],
     return _run(action)
 
 
+# --------------------------------------------------------------- 退货（R5）
+def _return_service() -> RetailReturnService:
+    return RetailReturnService(_data_source())
+
+
+def create_return_handler(params: Dict[str, Any],
+                          context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.create`（建单 + 免审直通 / 待审批）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().create_return(
+            params, actor=_actor(params))
+        message = ('退货单 %s 已建单（待审批）' % result.get('return_no')
+                   if result.get('approval_required')
+                   else '退货单 %s 已建单（已审批）' % result.get('return_no'))
+        return _ok(result, message)
+
+    return _run(action)
+
+
+def submit_return_approval_handler(params: Dict[str, Any],
+                                   context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.submit_approval`（提交审批）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().submit_approval(
+            _return_id(params), params, actor=_actor(params))
+        return _ok(result, '退货单已提交审批')
+
+    return _run(action)
+
+
+def approve_return_handler(params: Dict[str, Any],
+                           context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.approve`（审批通过）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().approve(
+            _return_id(params), params, actor=_actor(params))
+        return _ok(result, '退货单审批通过')
+
+    return _run(action)
+
+
+def reject_return_handler(params: Dict[str, Any],
+                          context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.reject`（审批驳回）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().reject(
+            _return_id(params), params, actor=_actor(params))
+        return _ok(result, '退货单已驳回')
+
+    return _run(action)
+
+
+def post_return_handler(params: Dict[str, Any],
+                        context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.post`（过账：处置 + 退款支付行）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().post_return(
+            _return_id(params), params, actor=_actor(params))
+        return _ok(result, '退货单已过账')
+
+    return _run(action)
+
+
+def reverse_return_handler(params: Dict[str, Any],
+                           context=None) -> Dict[str, Any]:
+    """BO Action：`retail_return.reverse`（冲正：新单 + 原单 reversed）。"""
+    params = dict(params or {})
+
+    def action():
+        result = _return_service().reverse_return(
+            _return_id(params), params, actor=_actor(params))
+        return _ok(result, '退货单已冲正')
+
+    return _run(action)
+
+
 # --------------------------------------------------------------------- 入参
 def _shift_id(params: Dict[str, Any]) -> Any:
     return params.get('shift_id') or params.get('id')
@@ -372,3 +459,8 @@ def _transaction_id(params: Dict[str, Any]) -> Any:
 def _day_close_id(params: Dict[str, Any]) -> Any:
     return (params.get('day_close_id')
             or params.get('store_day_close_id') or params.get('id'))
+
+
+def _return_id(params: Dict[str, Any]) -> Any:
+    return (params.get('return_id') or params.get('retail_return_id')
+            or params.get('id'))

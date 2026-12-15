@@ -340,6 +340,26 @@ class StoreDayCloseService:
             expected[tender] = _round4(
                 _dec(row.get('amount_in')) - _dec(row.get('amount_out')))
 
+        # [R5 2026-12-15] 退货退款按方向分流：out 行归属退货单（本店发生日，D-R85）
+        return_rows = self._optional_rows(
+            "SELECT p.tender_type AS tender_type, "
+            "COALESCE(SUM(p.amount), 0) AS amount_out "
+            "FROM retail_payments p "
+            "JOIN retail_returns r ON r.id = p.retail_return_id "
+            "WHERE p.tenant_id = ? AND r.tenant_id = ? "
+            "AND p.status = 'registered' AND p.direction = 'out' "
+            "AND r.status = 'posted' AND r.store_id = ? "
+            "AND date(r.business_date) = ? "
+            "GROUP BY p.tender_type",
+            [tenant_id(), tenant_id(), store_id, business_date],
+            PAYMENT_TABLE)
+        for row in return_rows or []:
+            tender = str(row.get('tender_type') or '').strip()
+            if not tender:
+                continue
+            expected[tender] = _round4(
+                expected.get(tender, 0.0) - _dec(row.get('amount_out')))
+
         cash_net = _round4(day.get('cash_net') or 0)
         if abs(expected.get(TENDER_CASH, 0.0) - cash_net) > AMOUNT_EPS:
             raise RetailError(
@@ -573,6 +593,39 @@ class StoreDayCloseService:
             'WHERE ' + ' AND '.join(conditions) + ' '
             'ORDER BY p.tender_type ASC, p.transaction_id ASC, p.line_no ASC',
             params, PAYMENT_TABLE) or []
+        # [R5 2026-12-15] 退货退款下钻：out 行按退货单归属本店发生日（D-R85）
+        return_conditions = [
+            'p.tenant_id = ?', 'r.tenant_id = ?',
+            "p.status = 'registered'", "p.direction = 'out'",
+            "r.status = 'posted'", 'r.store_id = ?',
+            'date(r.business_date) = ?',
+        ]
+        return_params: List[Any] = [tenant_id(), tenant_id(),
+                                    as_int(day_close.get('store_id')),
+                                    date_key(day_close.get('business_date'))]
+        if tender:
+            return_conditions.append('p.tender_type = ?')
+            return_params.append(tender)
+        return_rows = self._optional_rows(
+            'SELECT p.id AS payment_id, p.line_no AS line_no, '
+            'p.direction AS direction, p.tender_type AS tender_type, '
+            'p.amount AS amount, p.external_ref AS external_ref, '
+            'p.status AS payment_status, p.retail_return_id AS retail_return_id, '
+            'r.return_no AS return_no, r.return_no AS receipt_no, '
+            'r.business_date AS business_date, r.occurred_at AS occurred_at, '
+            '0 AS rounding_amount, 0 AS net_amount, r.status AS transaction_status, '
+            'NULL AS posting_state, p.transaction_id AS transaction_id '
+            'FROM retail_payments p '
+            'JOIN retail_returns r ON r.id = p.retail_return_id '
+            'WHERE ' + ' AND '.join(return_conditions) + ' '
+            'ORDER BY p.tender_type ASC, p.line_no ASC',
+            return_params, PAYMENT_TABLE) or []
+        if return_rows:
+            rows = list(rows) + [dict(row) for row in return_rows]
+            rows.sort(key=lambda row: (
+                str(row.get('tender_type') or ''),
+                as_int(row.get('transaction_id')) or 0,
+                as_int(row.get('line_no')) or 0))
         return {
             'day_close_id': day_close_id,
             'tender_type': tender or None,
@@ -746,6 +799,20 @@ class StoreDayCloseService:
             [tenant_id(), tenant_id(), store_id, business_date],
             PAYMENT_TABLE)
         refund_amount = _round4(refunds[0].get('amount')) if refunds else 0.0
+        # [R5 2026-12-15] 退货退款归本店发生日（D-R85）
+        return_refunds = self._optional_rows(
+            "SELECT COALESCE(SUM(p.amount), 0) AS amount "
+            "FROM retail_payments p "
+            "JOIN retail_returns r ON r.id = p.retail_return_id "
+            "WHERE p.tenant_id = ? AND r.tenant_id = ? "
+            "AND p.status = 'registered' AND p.direction = 'out' "
+            "AND r.status = 'posted' AND r.store_id = ? "
+            "AND date(r.business_date) = ?",
+            [tenant_id(), tenant_id(), store_id, business_date],
+            PAYMENT_TABLE)
+        if return_refunds:
+            refund_amount = _round4(
+                refund_amount + _dec(return_refunds[0].get('amount')))
         return {
             'transaction_count': count,
             'sales_net_amount': net_amount,

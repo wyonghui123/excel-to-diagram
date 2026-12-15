@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.coercion import as_bool, as_int
 from meta.core.guard_registry import GuardContext, GuardResult, register
+from meta.core.tenant_context import current_tenant_id as tenant_id
 
 RETAIL_SHIFT_INVALID = 'RETAIL_SHIFT_INVALID'
 RETAIL_SHIFT_CLOSE_BLOCKED = 'RETAIL_SHIFT_CLOSE_BLOCKED'
@@ -39,6 +40,19 @@ RETAIL_DAY_CLOSE_DRAWER_MISSING = 'RETAIL_DAY_CLOSE_DRAWER_MISSING'
 RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS = 'RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS'
 RETAIL_DAY_CLOSE_TXN_IN_TRANSIT = 'RETAIL_DAY_CLOSE_TXN_IN_TRANSIT'
 RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED = 'RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED'
+RETAIL_RETURN_INVALID = 'RETAIL_RETURN_INVALID'
+RETAIL_RETURN_POST_INVALID = 'RETAIL_RETURN_POST_INVALID'
+RETAIL_RETURN_REVERSE_INVALID = 'RETAIL_RETURN_REVERSE_INVALID'
+
+#: 退货（R5）状态与处置字面量（与 YAML / v575 seed / DDL CHECK 一致）
+RETURN_STATUSES = frozenset({
+    'draft', 'pending_approval', 'approved', 'posted', 'rejected', 'reversed',
+})
+RETURN_APPROVAL_STATUSES = frozenset({'approved', 'posted'})
+RETURN_DISPOSITIONS = frozenset({
+    'restock', 'repair', 'scrap', 'return_to_vendor',
+    'return_to_customer', 'none',
+})
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
@@ -1101,7 +1115,185 @@ def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
         return 20.0
 
 
+# ------------------------------------------------------------------- 退货
+def _param_bool(ctx: GuardContext, store_id: int, code: str,
+                default: bool = False) -> bool:
+    """读取布尔型控制参数（缺表 / 缺值回落默认值）。"""
+    row = _load_one(
+        ctx,
+        'SELECT v.value AS value, d.default_value AS default_value '
+        'FROM control_parameter_defs d '
+        'LEFT JOIN control_parameter_values v '
+        'ON v.control_parameter_id = d.id AND v.status = ? '
+        'AND v.tenant_id = d.tenant_id '
+        'AND (v.org_id = ? OR v.org_id IS NULL) '
+        'WHERE d.code = ? AND d.tenant_id = ? '
+        'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1',
+        ['active', store_id, code, tenant_id()])
+    if not row:
+        return default
+    value = row.get('value')
+    if value in (None, ''):
+        value = row.get('default_value')
+    if value in (None, ''):
+        return default
+    return bool(as_bool(value))
+
+
+@register('retail_return_create')
+def retail_return_create(ctx: GuardContext) -> GuardResult:
+    """退货建单直写：只复刻阻塞性事实（服务层 ``create_return`` 是 SSOT）。
+
+    · 上下文必填（store / register / shift）与状态合法；
+    · ``original_transaction_id`` 非空 ⇒ 原交易存在且 ``posted``（origin_status）；
+    · 跨店（``store_id ≠ original_store_id``）⇒ ``retail.return.cross_store`` 必须为真；
+    · 需审批事实（无原单 / 跨店 / override / 离线）不得直通 approved / posted。
+    """
+    data = ctx.effective_data
+    store_id = _to_int(data.get('store_id'))
+    if not store_id:
+        return GuardResult.fail('退货单必须指定退款门店', 'store_id',
+                                RETAIL_RETURN_INVALID)
+    status = _text(data.get('status')) or 'draft'
+    if status not in RETURN_STATUSES:
+        return GuardResult.fail('退货状态非法: %r' % status, 'status',
+                                RETAIL_RETURN_INVALID)
+    if status in ('posted', 'reversed'):
+        return GuardResult.fail('退货单不可直写为 %s（须经服务过账 / 冲正）'
+                                % status, 'status', RETAIL_RETURN_INVALID)
+
+    original_txn_id = _to_int(data.get('original_transaction_id'))
+    original_store_id = _to_int(data.get('original_store_id'))
+    if original_txn_id:
+        txn = _load_one(
+            ctx, 'SELECT id, store_id, status FROM retail_transactions '
+                 'WHERE id = ? AND tenant_id = ?',
+            [original_txn_id, tenant_id()])
+        if txn is not None:
+            if not txn:
+                return GuardResult.fail(
+                    '原交易 %s 不存在' % original_txn_id,
+                    'original_transaction_id', RETAIL_RETURN_INVALID)
+            if _text(txn.get('status')) != TXN_STATUS_POSTED:
+                return GuardResult.fail(
+                    '原交易 %s 状态为 %s，仅 posted 可退货'
+                    % (original_txn_id, txn.get('status')),
+                    'original_transaction_id', RETAIL_RETURN_INVALID)
+            if not original_store_id:
+                original_store_id = _to_int(txn.get('store_id'))
+
+    cross_store = bool(original_store_id
+                       and original_store_id != store_id)
+    if cross_store and not _param_bool(
+            ctx, store_id, 'retail.return.cross_store'):
+        return GuardResult.fail(
+            '门店 %s 未开启跨店退货（retail.return.cross_store=false）'
+            % store_id, 'original_store_id', RETAIL_RETURN_INVALID)
+
+    needs = []
+    if not original_txn_id:
+        needs.append('no_receipt')
+    if cross_store:
+        needs.append('cross_store')
+    if _text(data.get('refund_tender_mode')) == 'override':
+        needs.append('override')
+    if as_bool(data.get('is_offline')):
+        needs.append('offline')
+    if needs and status in RETURN_APPROVAL_STATUSES:
+        return GuardResult.fail(
+            '退货单命中审批集合 %s，不得直通 %s' % (sorted(needs), status),
+            'status', RETAIL_RETURN_INVALID)
+    return GuardResult.pass_()
+
+
+@register('retail_return_post')
+def retail_return_post(ctx: GuardContext) -> GuardResult:
+    """退货过账直写：``approved_only`` + 三账相等 + 处置映射合法。"""
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if _text(data.get('status')) != 'posted':
+        return GuardResult.pass_()
+    old_status = _text(old.get('status'))
+    if old_status and old_status != 'approved':
+        return GuardResult.fail(
+            '只有 approved 退货单可过账（当前 %s）' % old_status, 'status',
+            RETAIL_RETURN_POST_INVALID)
+
+    return_id = _to_int(old.get('id')) or _to_int(ctx.row_id)
+    if not return_id:
+        return GuardResult.pass_()
+
+    lines = _load_all(
+        ctx, 'SELECT line_refund_amount, inventory_disposition '
+             'FROM retail_return_lines WHERE retail_return_id = ? '
+             'AND tenant_id = ?',
+        [return_id, tenant_id()])
+    if lines is None:
+        return GuardResult.pass_()  # 夹具缺表
+    for line in lines:
+        disposition = _text(line.get('inventory_disposition'))
+        if disposition and disposition not in RETURN_DISPOSITIONS:
+            return GuardResult.fail(
+                '退货行处置非法: %r' % disposition,
+                'inventory_disposition', RETAIL_RETURN_POST_INVALID)
+
+    payments = _load_all(
+        ctx,
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM retail_payments "
+        "WHERE retail_return_id = ? AND direction = 'out' "
+        "AND status = 'registered' AND tenant_id = ?",
+        [return_id, tenant_id()])
+    if payments is None:
+        return GuardResult.pass_()  # 夹具缺表
+    head_total = _to_float(data.get('refund_total'))
+    line_total = sum(_to_float(row.get('line_refund_amount'))
+                     for row in lines)
+    pay_total = _to_float((payments or [{}])[0].get('total'))
+    if abs(line_total - head_total) > AMOUNT_EPS:
+        return GuardResult.fail(
+            '退款头行不相等：refund_total=%s ≠ Σ行=%s'
+            % (head_total, line_total), 'refund_total',
+            RETAIL_RETURN_POST_INVALID)
+    if abs(pay_total - head_total) > AMOUNT_EPS:
+        return GuardResult.fail(
+            '三账不等：refund_total=%s ≠ Σ退款支付行=%s'
+            % (head_total, pay_total), 'refund_total',
+            RETAIL_RETURN_POST_INVALID)
+    return GuardResult.pass_()
+
+
+@register('retail_return_reverse')
+def retail_return_reverse(ctx: GuardContext) -> GuardResult:
+    """退货冲正直写：``posted_only`` + 冲正唯一（原单只能被冲正一次）。"""
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if _text(data.get('status')) != 'reversed':
+        return GuardResult.pass_()
+    old_status = _text(old.get('status'))
+    if old_status and old_status != 'posted':
+        return GuardResult.fail(
+            '只有 posted 退货单可冲正（当前 %s）' % old_status, 'status',
+            RETAIL_RETURN_REVERSE_INVALID)
+    return_id = _to_int(old.get('id')) or _to_int(ctx.row_id)
+    if not return_id:
+        return GuardResult.pass_()
+    existing = _load_all(
+        ctx,
+        'SELECT id FROM retail_returns WHERE reversal_of_return_id = ? '
+        'AND id != ? AND tenant_id = ?',
+        [return_id, return_id, tenant_id()])
+    if existing is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if len(existing) > 1:
+        return GuardResult.fail(
+            '退货单 %s 存在多张冲正单，违反冲正唯一' % return_id,
+            'reversal_of_return_id', RETAIL_RETURN_REVERSE_INVALID)
+    return GuardResult.pass_()
+
+
 __all__: List[str] = [
+    'RETAIL_RETURN_INVALID', 'RETAIL_RETURN_POST_INVALID',
+    'RETAIL_RETURN_REVERSE_INVALID',
     'RETAIL_SHIFT_INVALID', 'RETAIL_SHIFT_CLOSE_BLOCKED',
     'RETAIL_DECLARATION_INVALID', 'RETAIL_DRAWER_INVALID',
     'RETAIL_DRAWER_CLOSE_INVALID', 'RETAIL_RECEIPT_NOTE_INVALID',

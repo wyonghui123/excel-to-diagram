@@ -1,15 +1,22 @@
-# POS 退货单 (Retail Return) — 门店退货单头（R4 / v564 待建）
-# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.7 / §6.2 / D-R12
+# POS 退货单 (Retail Return) — 门店退货单头（R5 / v575 建表）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.7 / §12.7.13 / D-R80–D-R90
 #
 # 口径:
 #  - 退货必须引用原交易：original_transaction_id 为空（无原单退货）或有原单但跨店
-#    （original_store_id ≠ store_id）时必须走审批，不能直通
+#    （original_store_id ≠ store_id）时必须走审批，不能直通（D-R80 / D-R85）
+#  - 退款 1:N = retail_payments(direction='out', retail_return_id, original_payment_id)；
+#    头不落 refund_payment_id / refund_tender_type，唯一真源 = 退款支付行（D-R82）
+#  - 退款归属按方向分流：in 行归属交易，out 行归属退货单（本店 / 本班 / 本营业日，D-R85）
 #  - 原交易、原门店、营业日、退款合计、状态是退货单必备口径；退货原因落在
 #    retail_return_lines.reason_code（行级），无原单退货每行都必须给原因
-#  - 交易只落价格快照、不改库存原价：退款按原行成交价快照退回，不做二次定价
-#  - 离线幂等键 (store_id, device_id, local_seq) 与交易共用同一设备序号空间，唯一
+#  - 退款额按原行净额快照退回：refund_total 为派生只读（readonly_always，D-R88）
+#  - 换货 = exchange_transaction_id 1:1 指向 R4 新交易，差价不落本表（D-R83）
+#  - 冲正 = 新单 reversal_of_return_id 指回原单（原单 posted → reversed，唯一）
+#  - 离线幂等键 (store_id, device_id, local_seq) 与交易共用同一设备序号空间，唯一（D-R7）
+#  - 状态机 6 态：draft / pending_approval / approved / posted / rejected / reversed（D-R35）
 #  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 枚举类型在 v575 播种（4 个 locked：retail_return_type / retail_return_status /
+#    retail_refund_tender_mode / retail_return_reason_code）
 
 id: retail_return
 name: POS 退货单
@@ -345,7 +352,7 @@ fields:
     required: true
     default: draft
     max_length: 20
-    description: 业务状态（draft / pending_approval / approved / posted / rejected）
+    description: 业务状态（draft / pending_approval / approved / posted / rejected / reversed）
     enum_values:
       - value: draft
         label: 草稿
@@ -363,6 +370,9 @@ fields:
       - value: rejected
         label: 已驳回
         color: danger
+      - value: reversed
+        label: 已冲正
+        color: muted
     semantics:
       meaning: 业务状态
       filterable: true
@@ -408,7 +418,7 @@ fields:
     value_help:
       source:
         type: enum
-        enum_type_id: retail_refund_tender_type
+        enum_type_id: retail_refund_tender_mode
         sort_by: sort_order
       behavior:
         multiple: false
@@ -427,56 +437,125 @@ fields:
     default: 0
     precision: 18
     scale: 4
-    description: 退款合计（= Σ 行 line_refund_amount，不含税外溢）
+    description: 退款合计（= Σ 行 line_refund_amount，不含税外溢；由 compute_lines 唯一计算）
     semantics:
       meaning: 退款合计
+      # [R5 2026-12-15] 只读派生（D-R88）：退款额唯一来源 = compute_lines，写入路径剥离
+      readonly_always: true
     ui:
       widget: number
       step: 0.0001
       min: 0
 
-  - id: refund_payment_id
-    name: 原支付行
+  - id: approval_request_id
+    name: 审批单
     type: integer
-    db_column: refund_payment_id
+    db_column: approval_request_id
     nullable: true
-    description: 原支付行引用（refund_tender_mode=same_as_original 时必填；override 时留空并另记退款支付行）
+    description: 退货审批单引用（走审批框架时回写；D-R82 / 同 promotion 范式）
     semantics:
-      meaning: 原支付行
+      meaning: 审批单
       display:
         type: association
-        target_type: retail_payment
-        display_field: line_no
+        target_type: process_instance
+        display_field: id
+    ui:
+      widget: select
+      relation: process_instance
+      multiple: false
+      clearable: true
+
+  - id: exchange_transaction_id
+    name: 换货新交易
+    type: integer
+    db_column: exchange_transaction_id
+    nullable: true
+    description: 换货 1:1 指向 R4 新交易（唯一；差价 = 新交易应收 − 退货净退，D-R83）
+    semantics:
+      meaning: 换货新交易
+      display:
+        type: association
+        target_type: retail_transaction
+        display_field: receipt_no
     value_help:
       source:
         type: bo
-        target_bo: retail_payment
+        target_bo: retail_transaction
         value_field: id
-        display_field: line_no
+        display_field: receipt_no
         apply_target_permissions: true
       behavior:
         multiple: false
         validation: true
         binding_strength: strict
-        min_search_length: 0
+        min_search_length: 2
       presentation:
         result_type: dropdown
-        display_format: "{line_no}"
+        display_format: "{receipt_no}"
         columns:
-          - field: line_no
-            label: 支付行号
+          - field: receipt_no
+            label: 小票号
+            width: 180
+          - field: business_date
+            label: 营业日
             width: 120
-          - field: tender_type
-            label: 支付方式
-            width: 140
-          - field: amount
-            label: 金额
-            width: 130
     ui:
       widget: select
-      relation: retail_payment
+      relation: retail_transaction
       multiple: false
       clearable: true
+
+  - id: reversal_of_return_id
+    name: 被冲正退货单
+    type: integer
+    db_column: reversal_of_return_id
+    nullable: true
+    description: 冲正来源（新单指向原退货单；原单 status → reversed，唯一）
+    semantics:
+      meaning: 被冲正退货单
+      display:
+        type: association
+        target_type: retail_return
+        display_field: return_no
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_return
+        value_field: id
+        display_field: return_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{return_no}"
+        columns:
+          - field: return_no
+            label: 退货单号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_return
+      multiple: false
+      clearable: true
+
+  - id: is_offline
+    name: 离线退货
+    type: boolean
+    db_column: is_offline
+    required: true
+    default: false
+    description: 离线生成标识（true 一律待审，不自动回库 / 不自动退款；开关 retail.allow_offline_return，D-R86）
+    semantics:
+      meaning: 离线退货标识
+    ui:
+      widget: switch
 
   - id: occurred_at
     name: 发生时间
@@ -561,6 +640,21 @@ indexes:
   - fields: [original_store_id]
     name: ix_retail_return_original_store
     description: 按原交易门店查跨店退货
+  - fields: [exchange_transaction_id]
+    unique: true
+    type: partial
+    condition: "exchange_transaction_id IS NOT NULL"
+    name: uq_retail_return_exchange_txn
+    description: 换货 1:1（新交易唯一指向一张退货单，D-R83）
+  - fields: [reversal_of_return_id]
+    unique: true
+    type: partial
+    condition: "reversal_of_return_id IS NOT NULL"
+    name: uq_retail_return_reversal_of
+    description: 冲正 1:1（原退货单只可被冲正一次）
+  - fields: [approval_request_id]
+    name: ix_retail_return_approval_request
+    description: 按审批单反查退货单
 
 relations:
   - id: retail_return_to_store
@@ -603,14 +697,6 @@ relations:
     target_field: id
     cardinality: N:1
     description: 原交易（可空，无原单退货需审批）
-  - id: retail_return_to_refund_payment
-    name: 原支付行
-    type: reference
-    target: retail_payment
-    source_field: refund_payment_id
-    target_field: id
-    cardinality: N:1
-    description: 原支付行（可空，原路退回时必填）
   - id: retail_return_to_employee
     name: 操作人
     type: reference
@@ -619,6 +705,30 @@ relations:
     target_field: id
     cardinality: N:1
     description: 操作人（删除 restrict）
+  - id: retail_return_to_process_instance
+    name: 审批单
+    type: reference
+    target: process_instance
+    source_field: approval_request_id
+    target_field: id
+    cardinality: N:1
+    description: 退货审批单（可空）
+  - id: retail_return_to_exchange_transaction
+    name: 换货新交易
+    type: reference
+    target: retail_transaction
+    source_field: exchange_transaction_id
+    target_field: id
+    cardinality: N:1
+    description: 换货 1:1 新交易（可空，唯一）
+  - id: retail_return_to_reversal_of_return
+    name: 被冲正退货单
+    type: reference
+    target: retail_return
+    source_field: reversal_of_return_id
+    target_field: id
+    cardinality: N:1
+    description: 冲正来源原退货单（可空，唯一）
 
 ui_view_config:
   showChangeHistory: true
@@ -660,11 +770,6 @@ ui_view_config:
         filter_type: select
       - field: refund_total
         width: 130
-      - field: refund_payment_id
-        width: 140
-        render_as: association
-        target_type: retail_payment
-        display_field: line_no
       - field: status
         width: 120
         filterable: true
@@ -687,8 +792,10 @@ ui_view_config:
       - title: 原交易与退款
         columns:
           - fields: [original_transaction_id, return_type]
-          - fields: [refund_tender_mode, refund_payment_id, refund_total]
+          - fields: [refund_tender_mode, refund_total]
+          - fields: [exchange_transaction_id, reversal_of_return_id]
           - fields: [occurred_at, submitted_at]
+          - fields: [is_offline, approval_request_id]
           - fields: [operated_by_employee_id, status]
   detail:
     layout: tabs
@@ -713,10 +820,13 @@ ui_view_config:
           - original_transaction_id
           - return_type
           - refund_tender_mode
-          - refund_payment_id
           - refund_total
+          - exchange_transaction_id
+          - reversal_of_return_id
           - occurred_at
           - submitted_at
+          - is_offline
+          - approval_request_id
           - operated_by_employee_id
           - status
 
@@ -743,3 +853,142 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+approval:
+  table: retail_returns
+  amount_fields: []
+  title_prefix: POS 退货单审批
+  title_field: return_no
+  approve_permission: retail:approve_return
+
+# [R5 2026-12-15] 动作 / 守卫 / 权限三件套（D-R32 / §12.7.3）：
+#   · create → 建单（compute_lines + needs_approval，免审直通 approved / 否则 pending_approval）
+#   · submit_approval / approve / reject → 审批通道（走通用动作 API，回写 approval_request_id）
+#   · post → 过账（二次校验可退量 + 三账断言 + 库存处置 + 退款支付行）
+#   · reverse → 冲正（新单 reversal_of_return_id，原单 posted → reversed）
+actions:
+  - id: retail_return_create
+    name: 创建退货单
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.create"
+    description: "建单（V1–V11 校验 + compute_lines + needs_approval；免审置 approved，否则 pending_approval）"
+    action_ref: retail_return.create
+    authorization:
+      permission: retail:create_return
+  - id: retail_return_submit_approval
+    name: 提交退货审批
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.submit_approval"
+    description: "提交审批（draft → pending_approval；走审批框架建待办并回写 approval_request_id）"
+    action_ref: retail_return.submit_approval
+    authorization:
+      permission: retail:submit_return
+  - id: retail_return_approve
+    name: 退货审批通过
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.approve"
+    description: "审批通过（pending_approval → approved；仅审批决策链调用）"
+    action_ref: retail_return.approve
+    authorization:
+      permission: retail:approve_return
+  - id: retail_return_reject
+    name: 退货审批驳回
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.reject"
+    description: "审批驳回（pending_approval → rejected；驳回后不可过账）"
+    action_ref: retail_return.reject
+    authorization:
+      permission: retail:approve_return
+  - id: retail_return_post
+    name: 过账退货单
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.post"
+    description: "过账（approved → posted：二次校验可退量 + 三账相等 + 处置映射 + 退款支付行 1:N）"
+    action_ref: retail_return.post
+    authorization:
+      permission: retail:post_return
+  - id: retail_return_reverse
+    name: 冲正退货单
+    type: action
+    method: POST
+    path: "/api/v2/action/retail_return.reverse"
+    description: "冲正（仅 posted；新建冲正单 reversal_of_return_id，原单 → reversed）"
+    action_ref: retail_return.reverse
+    authorization:
+      permission: retail:reverse_return
+
+action_runtime:
+  - action_ref: retail_return.create
+    handler: meta.services.retail_actions:create_return_handler
+    description: "建单：V1–V11 校验 + compute_lines + needs_approval + 幂等键"
+    permission: retail:create_return
+    governance: audit
+    idempotent: false
+  - action_ref: retail_return.submit_approval
+    handler: meta.services.retail_actions:submit_return_approval_handler
+    description: "提交审批：draft → pending_approval，走审批框架并回写审批单"
+    permission: retail:submit_return
+    governance: audit
+    idempotent: false
+  - action_ref: retail_return.approve
+    handler: meta.services.retail_actions:approve_return_handler
+    description: "审批通过：pending_approval → approved"
+    permission: retail:approve_return
+    governance: audit
+    idempotent: true
+    require_status: [pending_approval]
+    input_schema:
+      type: object
+      properties:
+        return_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+  - action_ref: retail_return.reject
+    handler: meta.services.retail_actions:reject_return_handler
+    description: "审批驳回：pending_approval → rejected"
+    permission: retail:approve_return
+    governance: audit
+    idempotent: true
+    require_status: [pending_approval]
+    input_schema:
+      type: object
+      properties:
+        return_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+  - action_ref: retail_return.post
+    handler: meta.services.retail_actions:post_return_handler
+    description: "过账：二次校验可退量 + 三账断言 + 处置映射 + 退款支付行（幂等）"
+    permission: retail:post_return
+    governance: audit
+    idempotent: true
+  - action_ref: retail_return.reverse
+    handler: meta.services.retail_actions:reverse_return_handler
+    description: "冲正：仅 posted，新建冲正单并回冲库存 / 退款（幂等）"
+    permission: retail:reverse_return
+    governance: audit
+    idempotent: true
+
+guards:
+  - name: retail_return_create
+    actions: [crud_create]
+  - name: retail_return_post
+    actions: [crud_update]
+  - name: retail_return_reverse
+    actions: [crud_update]
+
+seeds:
+  permissions:
+    - retail:create_return
+    - retail:submit_return
+    - retail:approve_return
+    - retail:post_return
+    - retail:reverse_return
+    - retail:return_cross_store
+    - retail:override_return_tender
+    - retail:return_nonreturnable

@@ -1,15 +1,18 @@
-# POS 支付行 (Retail Payment) — 交易支付登记（R4 / v564 待建）
-# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.5 / D-R6
+# POS 支付行 (Retail Payment) — 交易 / 退货支付登记（R4 v568 / R5 v575）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.5 / §12.7.13 / D-R6 / D-R82
 #
 # 口径:
-#  - 只登记不接网关 / 不清结算：本表只落「这笔交易用什么方式收了多少钱」，
+#  - 只登记不接网关 / 不清结算：本表只落「这笔交易 / 退货用什么方式收/退了多少钱」，
 #    不对接支付网关、不与银行 / 渠道对账（D-R6）
-#  - 金额恒等式：Σ direction='in' 的 amount = 交易 paid_amount；退款行 direction='out'
-#    必须引用原支付行（original_payment_id）
-#  - 退款行 tender_type 必须与原支付行一致；不一致走退货单 override + 审批
+#  - 归属按方向分流（D-R82 / D-R85）：
+#    · in 行 = 交易收款，transaction_id 必填，retail_return_id 必空；
+#    · out 行 = 退货退款，retail_return_id 必填（1:N，唯一真源），transaction_id 可空；
+#    部分约束 `(direction='out') = (retail_return_id IS NOT NULL)` 由 v575 触发器兜底。
+#  - 金额恒等式：Σ direction='in' 的 amount = 交易 paid_amount；退款行以
+#    retail_return_id 归属退货单，Σ out = 退货单 refund_total
+#  - 退款行 tender_type 与原支付行一致（原路退回）；不一致走退货单 override + 审批
 #  - 交易只落价格快照、不改库存原价：支付行不参与定价，也不回写商品 / 价目表
 #  - POS 写端点必须复用 action_executor（审计 + readonly_always 剥离），不在 service 重复实现（§12.3）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
 
 id: retail_payment
 name: POS 支付行
@@ -48,8 +51,8 @@ fields:
     name: POS 交易
     type: integer
     db_column: transaction_id
-    required: true
-    description: 所属 POS 交易
+    nullable: true
+    description: 所属 POS 交易（in 行必填；out 行为空，归属走 retail_return_id，D-R82）
     semantics:
       meaning: 所属 POS 交易
       display:
@@ -291,6 +294,50 @@ fields:
       multiple: false
       clearable: true
 
+  - id: retail_return_id
+    name: POS 退货单
+    type: integer
+    db_column: retail_return_id
+    nullable: true
+    description: 所属退货单（direction='out' 时必填，退款 1:N 唯一真源，D-R82）
+    semantics:
+      meaning: 所属退货单
+      display:
+        type: association
+        target_type: retail_return
+        display_field: return_no
+      filterable: true
+      filter_type: relation
+      filter_label: 退货单
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: retail_return
+        value_field: id
+        display_field: return_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 2
+      presentation:
+        result_type: dropdown
+        display_format: "{return_no}"
+        columns:
+          - field: return_no
+            label: 退货单号
+            width: 180
+          - field: business_date
+            label: 营业日
+            width: 120
+    ui:
+      widget: select
+      relation: retail_return
+      multiple: false
+      clearable: true
+
 indexes:
   # [R4 2026-12-14] D-R51：支付幂等键（external_ref 为空不约束）
   - fields: [tender_type, external_ref]
@@ -312,6 +359,9 @@ indexes:
   - fields: [original_payment_id]
     name: ix_retail_payment_original
     description: 按原支付行查退款行（一一对应校验）
+  - fields: [retail_return_id]
+    name: ix_retail_payment_retail_return
+    description: 按退货单查退款支付行（1:N；日结 / 钱箱按方向分流归属，D-R85）
 
 relations:
   - id: retail_payment_to_transaction
@@ -330,6 +380,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 退款行指向的原支付行（自引用，可空）
+  - id: retail_payment_to_retail_return
+    name: POS 退货单
+    type: reference
+    target: retail_return
+    source_field: retail_return_id
+    target_field: id
+    cardinality: N:1
+    description: 退款行归属的退货单（out 行必填，in 行必空）
 
 ui_view_config:
   showChangeHistory: true
@@ -363,6 +421,11 @@ ui_view_config:
         width: 110
         filterable: true
         filter_type: select
+      - field: retail_return_id
+        width: 180
+        render_as: association
+        target_type: retail_return
+        display_field: return_no
       - field: captured_at
         width: 160
     searchFields:
@@ -383,7 +446,7 @@ ui_view_config:
       - title: 时间与退款
         columns:
           - fields: [authorized_at, captured_at]
-          - fields: [original_payment_id]
+          - fields: [original_payment_id, retail_return_id]
   detail:
     layout: tabs
     title: "POS 支付行详情"
@@ -402,6 +465,7 @@ ui_view_config:
           - authorized_at
           - captured_at
           - original_payment_id
+          - retail_return_id
 
 audit:
   enabled: true
