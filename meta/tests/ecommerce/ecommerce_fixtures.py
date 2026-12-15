@@ -59,8 +59,8 @@ CREATE TABLE tasks (
     id VARCHAR(200) PRIMARY KEY, code VARCHAR(200), title VARCHAR(200) NOT NULL,
     description TEXT, type VARCHAR(200) DEFAULT 'story',
     status VARCHAR(200) DEFAULT 'pending', priority VARCHAR(200) DEFAULT 'P2',
-    executor_type VARCHAR(200) NOT NULL DEFAULT 'human', inputs TEXT,
-    created_at DATETIME
+    executor_type VARCHAR(200) NOT NULL DEFAULT 'human',
+    task_kind VARCHAR(40), inputs TEXT, created_at DATETIME
 );
 CREATE TABLE sales_orders (
     created_by VARCHAR(200), updated_by VARCHAR(200),
