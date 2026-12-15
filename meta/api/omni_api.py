@@ -33,6 +33,7 @@ from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import OmniError, as_int
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_pickup_service import OmniPickupService
+from meta.services.omni_promise_service import OmniPromiseService
 from meta.services.omni_profile_service import OmniProfileService
 from meta.services.omni_routing_service import OmniRoutingService
 from meta.services.omni_store_fulfillment_service import (
@@ -583,6 +584,67 @@ def store_workspace():
     try:
         result = OmniStoreFulfillmentService(_ds()).workspace(
             as_int(request.args.get('location_id')))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ----------------------------------------------------------------------
+# O2-T4 承诺重算 / 短拣替代 / 超时重派
+# ----------------------------------------------------------------------
+@omni_bp.route('/fulfillment/promises/recalc', methods=['POST'])
+@omni_compat_bp.route('/fulfillment/promises/recalc', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def promise_recalc():
+    body = _body()
+    try:
+        result = OmniPromiseService(_ds()).recalculate_promises(
+            fulfillment_line_ids=body.get('fulfillment_line_ids'),
+            fulfillment_order_id=as_int(body.get('fulfillment_order_id'))
+            or None,
+            location_id=as_int(body.get('location_id')) or None,
+            reason=body.get('reason') or 'atp_changed',
+            moment=body.get('now') or None,
+            order=body.get('order') or {})
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/fulfillment/short-picks', methods=['POST'])
+@omni_compat_bp.route('/fulfillment/short-picks', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def fulfillment_short_pick():
+    body = _body()
+    try:
+        result = OmniPromiseService(_ds()).report_short_pick(
+            fulfillment_line_id=as_int(body.get('fulfillment_line_id')),
+            short_qty=body.get('short_qty'),
+            reason=body.get('reason') or 'damaged',
+            evidence=body.get('evidence') or {},
+            actor=_actor(),
+            moment=body.get('now') or None,
+            strategy=body.get('strategy'),
+            substitute_item_id=body.get('substitute_item_id'),
+            consent=body.get('consent'),
+            approved=body.get('approved'),
+            order=body.get('order') or {})
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/fulfillment/redispatch', methods=['POST'])
+@omni_compat_bp.route('/fulfillment/redispatch', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def fulfillment_redispatch():
+    body = _body()
+    try:
+        result = OmniPromiseService(_ds()).redispatch_overdue(
+            moment=body.get('now') or None,
+            location_id=as_int(body.get('location_id')) or None,
+            actor=_actor(),
+            order=body.get('order') or {})
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
