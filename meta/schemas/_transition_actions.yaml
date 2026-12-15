@@ -50,6 +50,10 @@ transition_verbs:
   - receive
   - post
   - process
+  # ── 对账 / 盘点结果三态（R6 门店日结 reconcile 的三种目标状态）──
+  - count
+  - balance
+  - flag_diff
   - deliver
   - fail
   - mark_written

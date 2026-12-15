@@ -393,6 +393,76 @@ audit:
   dissociate:
     enabled: true
 
+# [R6 2026-12-14] 状态机声明（D-R59 / D-R67）
+# open → counting → balanced / diff_pending → closed；closed 是终态，无 reopen。
+# reconcile 的目标状态由服务层按差异结果决定，而同一 (from_state, action) 只允许
+# 一个目标状态，故按目标拆成 count / balance / flag_diff 三个动作；
+# 三个动作的 from_states 都含 closed 之外的源状态，closed 无出边（D-R67）。
+transitions:
+  - action: count
+    from: [open, balanced, diff_pending]
+    to: counting
+  - action: balance
+    from: [open, counting, diff_pending]
+    to: balanced
+  - action: flag_diff
+    from: [open, counting, balanced]
+    to: diff_pending
+  - action: close
+    from: [balanced, diff_pending]
+    to: closed
+
+rules:
+  - id: count_store_day_close
+    name: 盘点中
+    type: state_transition
+    state_field: status
+    from_states: [open, balanced, diff_pending]
+    to_state: counting
+    action_ref: store_day_close:count
+    triggers: [before_update]
+    ui_hints:
+      label: 盘点中
+      icon: clock
+
+  - id: balance_store_day_close
+    name: 已调平
+    type: state_transition
+    state_field: status
+    from_states: [open, counting, diff_pending]
+    to_state: balanced
+    action_ref: store_day_close:balance
+    triggers: [before_update]
+    ui_hints:
+      label: 已调平
+      icon: check
+
+  - id: flag_diff_store_day_close
+    name: 差异待处理
+    type: state_transition
+    state_field: status
+    from_states: [open, counting, balanced]
+    to_state: diff_pending
+    action_ref: store_day_close:flag_diff
+    triggers: [before_update]
+    ui_hints:
+      label: 差异待处理
+      icon: alert
+
+  - id: close_store_day_close
+    name: 关账
+    type: state_transition
+    state_field: status
+    from_states: [balanced, diff_pending]
+    to_state: closed
+    action_ref: store_day_close:close
+    triggers: [before_update]
+    ui_hints:
+      label: 关账
+      icon: lock
+      highlight: true
+      confirm_message: "关账后日结快照冻结、不再重算（不提供 reopen），确定关账吗？"
+
 # [R6 2026-12-14] 动作 / 守卫登记（D-R32 / D-R75）
 # 动作统一走通用动作端点 POST /api/v2/action/<action_ref>，权限码见 authorization；
 # 守卫拦截绕过服务层的通用 CRUD 写（实现见 meta/core/retail_guards.py）：

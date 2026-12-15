@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int
+from meta.core.state_action import apply_state
 from meta.services.cash_drawer_service import CashDrawerService
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
@@ -33,6 +34,7 @@ from meta.services.store_shift_service import (
     DECLARATION_TABLE, DRAWER_TABLE, SHIFT_TABLE,
 )
 
+DAY_CLOSE_OBJECT = 'store_day_close'
 HEAD_TABLE = 'store_day_closes'
 LINE_TABLE = 'store_day_close_lines'
 TXN_TABLE = 'retail_transactions'
@@ -51,6 +53,14 @@ DAY_CLOSE_STATUSES = frozenset({
 RECONCILABLE_STATUSES = frozenset({
     STATUS_OPEN, STATUS_COUNTING, STATUS_DIFF_PENDING,
 })
+
+#: reconcile 目标状态 → YAML 声明的迁移动作（同一 from_state 一个动作只能有一个目标）
+STATUS_ACTIONS = {
+    STATUS_COUNTING: 'count',
+    STATUS_BALANCED: 'balance',
+    STATUS_DIFF_PENDING: 'flag_diff',
+    STATUS_CLOSED: 'close',
+}
 
 DIFF_NONE = 'none'
 DIFF_SHORTAGE = 'shortage'
@@ -195,16 +205,7 @@ class StoreDayCloseService:
         existing = {str(row.get('tender_type')): row
                     for row in self.list_lines(day_close_id)}
         with transaction_scope(self.ds):
-            affected = self.ds.execute(
-                'UPDATE %s SET status = ?, updated_by = ? '
-                "WHERE id = ? AND status != 'closed' AND tenant_id = ?"
-                % HEAD_TABLE,
-                [status, actor, day_close_id, tenant_id()]).rowcount
-            if not affected:
-                raise RetailError(
-                    'RETAIL_DAY_CLOSE_LOCKED',
-                    '日结 %s 已关账，不能重算' % day_close_id,
-                    {'day_close_id': day_close_id, 'status': STATUS_CLOSED})
+            self._transition_status(day_close, status, actor)
             self._persist_lines(day_close_id, lines, existing, actor)
             self.ds.update(HEAD_TABLE, day_close_id, dict(
                 self._header_totals(store_id, business_date),
@@ -293,16 +294,16 @@ class StoreDayCloseService:
         note = str(payload.get('note') or '').strip()
 
         with transaction_scope(self.ds):
-            affected = self.ds.execute(
-                'UPDATE %s SET status = ?, closed_by_employee_id = ?, '
-                "closed_at = ?, note = ?, updated_by = ? "
-                "WHERE id = ? AND status != 'closed' AND tenant_id = ?"
-                % HEAD_TABLE,
-                [STATUS_CLOSED, closed_by, now(), note or None, actor,
-                 day_close_id, tenant_id()]).rowcount
-            if not affected:
+            try:
+                self._transition_status(
+                    day_close, STATUS_CLOSED, actor,
+                    {'closed_by_employee_id': closed_by, 'closed_at': now(),
+                     'note': note or None})
+            except RetailError:
                 refreshed = self.require_day_close(day_close_id)
-                return self._close_receipt(refreshed, duplicate=True)
+                if str(refreshed.get('status') or '') == STATUS_CLOSED:
+                    return self._close_receipt(refreshed, duplicate=True)
+                raise
 
         refreshed = self.require_day_close(day_close_id)
         task_ids = self.variance_tasks(day_close_id, lines=lines, actor=actor)
@@ -631,6 +632,35 @@ class StoreDayCloseService:
         }
 
     # ---------------------------------------------------------------- 内部
+    def _transition_status(self, day_close: Dict[str, Any], status: str,
+                           actor: Optional[str],
+                           extra_fields: Optional[Dict[str, Any]] = None
+                           ) -> None:
+        """状态回写唯一入口：按 ``store_day_closes.yaml`` 声明走 apply_state。
+
+        同状态重算不算迁移（CAS 空转），只刷 ``updated_by``；``closed`` 在
+        声明里没有出边，任何越界回写都会映射为 RETAIL_DAY_CLOSE_LOCKED。
+        """
+        day_close_id = day_close.get('id')
+        changes: Dict[str, Any] = {'updated_by': actor}
+        changes.update(extra_fields or {})
+        if str(day_close.get('status') or '') == status:
+            self.ds.update(HEAD_TABLE, day_close_id, changes)
+            return
+        action = STATUS_ACTIONS.get(status)
+        if action is None:
+            raise RetailError(
+                'RETAIL_DAY_CLOSE_INVALID',
+                '未声明的日结目标状态: %s' % status,
+                {'field_name': 'status', 'status': status})
+        apply_state(
+            self.ds, DAY_CLOSE_OBJECT, HEAD_TABLE, action, day_close_id,
+            extra_fields=changes, record=day_close, updated_at_column=None,
+            error_factory=lambda error: RetailError(
+                'RETAIL_DAY_CLOSE_LOCKED',
+                '日结 %s 状态已冻结或已被并发修改，请刷新后重试' % day_close_id,
+                {'day_close_id': day_close_id, 'status': status}))
+
     def _build_lines(self, expected: Dict[str, float],
                      declared: Dict[str, float]) -> List[Dict[str, Any]]:
         tenders = set(expected) | set(declared)
