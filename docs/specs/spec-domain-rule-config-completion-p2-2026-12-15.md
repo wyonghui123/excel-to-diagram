@@ -275,7 +275,7 @@ performance 域 13 个未跟踪 schema（`performance_*`、`goal`、`calibration
 
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
-| B8a | 待执行 | 待执行 |
+| B8a | `3be7c5e8` | ✅ SSOT 棘轮/边界 22/22；retail_transaction 27/27、return/approval 服务回归通过（`test_create_cross_store_requires_switch` 为基线种子重复参数行导致的既有失败，非本批引入）；loader 无 case/payslip S1；临时库 `v580/v581` 后 `bo_completeness` 0 ERROR/1 WARN；`lint_metamodel --all` & 常规 platform_check 0 violation/0 ERROR；`gen_capability_matrix --check` 仅剩漂移（待 WIP 合入后重生成） |
 | B8 | 待执行 | 待执行 |
 | B9 | 待执行 | 待执行 |
 | B10 | 待执行 | 待执行 |
