@@ -8,7 +8,7 @@
 
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1812 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1940 行 · 2026-12-15
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
 - [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14
