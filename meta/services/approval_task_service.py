@@ -21,7 +21,7 @@ from meta.core import task_assignee_resolver as resolver
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.hook_registry import get_hook
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +183,8 @@ class ApprovalTaskService:
         if not _has_task_column(self._ds, 'status'):
             return 0
         placeholders = ', '.join('?' * len(TASK_TERMINAL_STATUSES))
-        rows = self._ds.query(
+        rows = tenant_scoped_query(
+            self._ds,
             "SELECT id FROM tasks WHERE type = 'approval' "
             'AND doc_ref_type = ? AND doc_ref_id = ? '
             'AND status NOT IN ({0})'.format(placeholders),

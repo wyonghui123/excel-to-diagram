@@ -81,7 +81,7 @@ def _actor(context: Dict[str, Any]) -> str:
     return (context or {}).get("actor") or (context or {}).get("run_as") or "system"
 
 
-def _load_row(ds, sql: str, params: tuple, table: Optional[str] = None):
+def _scoped_load_row(ds, sql: str, params: tuple, table: Optional[str] = None):
     try:
         if table:
             sql, params = apply_tenant_scope(
@@ -96,7 +96,7 @@ def _task_row(ds, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     task_id = (context or {}).get("task_id")
     if not task_id:
         return None
-    row = _load_row(
+    row = _scoped_load_row(
         ds,
         "SELECT id, workflow_run_id, doc_ref, line_refs, inputs FROM tasks WHERE id = ?",
         (task_id,),
@@ -111,7 +111,7 @@ def _task_row(ds, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _run_inputs(ds, run_id: Any) -> Dict[str, Any]:
     if not run_id:
         return {}
-    row = _load_row(ds, "SELECT inputs FROM workflow_runs WHERE id = ?", (run_id,),
+    row = _scoped_load_row(ds, "SELECT inputs FROM workflow_runs WHERE id = ?", (run_id,),
                     table='workflow_runs')
     if row is None:
         return {}
@@ -193,14 +193,14 @@ def _shipment_id(data: Dict[str, Any], ds) -> Any:
         sql += ' AND ' + sh_cond
         params.extend(sh_params)
     sql += ' ORDER BY sh.id DESC LIMIT 1'
-    row = _load_row(ds, sql, tuple(params))
+    row = _scoped_load_row(ds, sql, tuple(params))
     return row[0] if row else None
 
 
 def _is_return_order(ds, order_id: Any) -> bool:
     """来源销售订单是否为退货类别（document_category='return'）。"""
     try:
-        row = _load_row(
+        row = _scoped_load_row(
             ds,
             "SELECT t.document_category FROM sales_orders o "
             "LEFT JOIN type_definitions t ON t.id = o.document_type_id "
@@ -215,7 +215,7 @@ def _is_return_order(ds, order_id: Any) -> bool:
 def _return_shipment_type_id(ds) -> Any:
     """启用的退货交货类型 id（scope_bo=shipment / level=header / category=return）。"""
     try:
-        row = _load_row(
+        row = _scoped_load_row(
             ds,
             "SELECT id FROM type_definitions WHERE scope_bo = 'shipment' "
             "AND level = 'header' AND document_category = 'return' "
@@ -234,7 +234,7 @@ def _work_order_id(data: Dict[str, Any], ds) -> Any:
     schedule_id = _schedule_id(data)
     if schedule_id in (None, ""):
         return None
-    row = _load_row(
+    row = _scoped_load_row(
         ds,
         "SELECT id FROM work_orders WHERE schedule_id = ? "
         "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1",
@@ -245,7 +245,7 @@ def _work_order_id(data: Dict[str, Any], ds) -> Any:
 
 
 def _shipment_status(ds, shipment_id: Any) -> Optional[str]:
-    row = _load_row(ds, "SELECT status FROM shipments WHERE id = ?", (shipment_id,),
+    row = _scoped_load_row(ds, "SELECT status FROM shipments WHERE id = ?", (shipment_id,),
                     table='shipments')
     return str(row[0]) if row else None
 
@@ -370,7 +370,7 @@ def shipment_reverse_handler(params: Dict[str, Any],
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _find_work_order(ds, where: str, params: tuple):
-    return _load_row(
+    return _scoped_load_row(
         ds,
         "SELECT id, status, order_id FROM work_orders WHERE %s "
         "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1" % where,
@@ -381,7 +381,7 @@ def _find_work_order(ds, where: str, params: tuple):
 
 def _find_produce_work_order(ds, where: str, params: tuple):
     """produce 专用：已取消工单也要取出（阻断重投产），活跃工单优先。"""
-    return _load_row(
+    return _scoped_load_row(
         ds,
         "SELECT id, status, order_id FROM work_orders WHERE %s "
         "ORDER BY CASE WHEN status = 'Cancelled' THEN 1 ELSE 0 END, "
@@ -547,7 +547,7 @@ def work_order_close_handler(params: Dict[str, Any],
         service = _work_order_service(ds)
         result = service.resolve_event(work_order_id, actor=_actor(context),
                                        note=data.get("note"))
-        row = _load_row(ds, "SELECT order_id FROM work_orders WHERE id = ?",
+        row = _scoped_load_row(ds, "SELECT order_id FROM work_orders WHERE id = ?",
                         (work_order_id,), table='work_orders')
         order_id = row[0] if row else data.get("order_id")
         service_status = service.derive_service_status(order_id) if order_id else None

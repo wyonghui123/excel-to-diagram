@@ -30,6 +30,7 @@ from meta.core.coercion import as_int
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.lookup_resolver import ResolutionError
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.core.lookup_sequence_validator import normalize_steps
 from meta.services.pricing_determination_service import (
     PricingDeterminationService,
@@ -512,8 +513,10 @@ def _slot_keys(pricing, sequence_code, values):
     """按序列槽位与 ``key_schemas.key_fields`` 组键（缺因子即该槽跳过）。"""
     if not sequence_code:
         return [{'item_id': values.get('item_id')}]
-    row = pricing._one(
+    rows = tenant_scoped_query(
+        pricing.ds,
         'SELECT steps FROM lookup_sequences WHERE code = ?', [sequence_code])
+    row = rows[0] if rows else None
     steps, _errors, _warnings = normalize_steps(
         (row or {}).get('steps'), source='lookup_sequence:%s' % sequence_code)
     slots = []

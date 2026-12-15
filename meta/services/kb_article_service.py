@@ -27,6 +27,7 @@ from meta.core.coercion import now_str
 from meta.core.declaration_loader import load_declaration
 from meta.core.sql_predicates import in_clause
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.case_service import CaseError, CaseService
 from meta.services.document_number_service import (
     DocumentNumberError,
@@ -206,7 +207,7 @@ class KbArticleService:
         return started
 
     def _load_article(self, article_id: Any) -> Dict[str, Any]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_articles WHERE id = ? AND tenant_id = ?',
             [article_id, self._tenant_id])
         if not rows:
@@ -449,7 +450,7 @@ class KbArticleService:
             where += (' AND (title LIKE ? OR summary LIKE ? '
                       'OR body LIKE ? OR category_code LIKE ?)')
             params.extend([pattern, pattern, pattern, pattern])
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_articles WHERE {0} '
             'ORDER BY view_count DESC, updated_at DESC, id DESC LIMIT ?'.format(where),
             params + [limit_value])
@@ -461,7 +462,7 @@ class KbArticleService:
         """文章详情（可见性经同一函数；浏览数缓存 +1；HR 附被引用工单）。"""
         where, params = visible_articles_query(
             role, now=now, tenant_id=self._tenant_id)
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_articles WHERE id = ? AND {0}'.format(where),
             [article_id] + params)
         if not rows:
@@ -489,7 +490,7 @@ class KbArticleService:
 
         映射只读 `case_type.config`（D-B6-23），不在服务端硬编码。
         """
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_types WHERE code = ? AND tenant_id = ?',
             [str(case_type_code or '').strip(), self._tenant_id])
         if not rows:
@@ -510,7 +511,7 @@ class KbArticleService:
         limit_value = max(1, min(limit_value, MAX_SEARCH_LIMIT))
         where, params = visible_articles_query(
             role, now=now, tenant_id=self._tenant_id)
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_articles WHERE {0} AND category_code = ? '
             'ORDER BY view_count DESC, updated_at DESC, id DESC LIMIT ?'.format(where),
             params + [kb_category, limit_value])
@@ -523,7 +524,7 @@ class KbArticleService:
     def list_feedback(self, article_id: Any) -> Dict[str, Any]:
         """管理侧反馈面板：读时聚合 + 明细（原因/来源 label 来自 YAML）。"""
         self._load_article(article_id)
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_article_feedback WHERE tenant_id = ? '
             'AND article_id = ? ORDER BY created_at DESC, id DESC',
             [self._tenant_id, article_id])
@@ -573,7 +574,7 @@ class KbArticleService:
         # 只有可见文章才能反馈（不可见文章按不存在处理）
         where, params = visible_articles_query(
             ROLE_EMPLOYEE, now=now_text, tenant_id=self._tenant_id)
-        exists = self._ds.query(
+        exists = tenant_scoped_query(self._ds, 
             'SELECT id FROM kb_articles WHERE id = ? AND {0}'.format(where),
             [article_id] + params)
         if not exists:
@@ -583,7 +584,7 @@ class KbArticleService:
         user = str(user_id or '').strip()
         if user:
             day_start, day_end = _day_bounds(now_text)
-            duplicated = self._ds.query(
+            duplicated = tenant_scoped_query(self._ds, 
                 'SELECT * FROM kb_article_feedback '
                 'WHERE tenant_id = ? AND article_id = ? AND user_id = ? '
                 'AND created_at >= ? AND created_at < ? ORDER BY id LIMIT 1',
@@ -612,7 +613,7 @@ class KbArticleService:
             if started:
                 self._ds.rollback()
             raise
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM kb_article_feedback WHERE id = ? AND tenant_id = ?',
             [feedback_id, self._tenant_id])
         result = dict(rows[0]) if rows else dict(data, id=feedback_id)
@@ -621,7 +622,7 @@ class KbArticleService:
 
     def feedback_stats(self, article_id: Any) -> Dict[str, Any]:
         """读时聚合：有用率 + 原因分布（不从文章列读汇总，D-B6-18）。"""
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT helpful, reason_code FROM kb_article_feedback '
             'WHERE tenant_id = ? AND article_id = ?',
             [self._tenant_id, article_id])
@@ -648,7 +649,7 @@ class KbArticleService:
         ids = [row.get('id') for row in result if row.get('id') is not None]
         if not ids:
             return result
-        stats_rows = self._ds.query(
+        stats_rows = tenant_scoped_query(self._ds, 
             'SELECT article_id, COUNT(*) AS total, '
             'SUM(CASE WHEN helpful = 1 THEN 1 ELSE 0 END) AS helpful_count '
             'FROM kb_article_feedback WHERE tenant_id = ? AND {0} '
@@ -672,7 +673,7 @@ class KbArticleService:
                           remark: str = '', commit: bool = True) -> Dict[str, Any]:
         """工单引用文章：写 case_link(knowledge_article)；重复引用幂等不重复插入。"""
         article = self._load_article(article_id)
-        existing = self._ds.query(
+        existing = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_links WHERE tenant_id = ? AND case_id = ? '
             'AND relation = ? AND object_type = ? AND object_id = ? LIMIT 1',
             [self._tenant_id, case_id, RELATION_KNOWLEDGE_ARTICLE,
@@ -691,7 +692,7 @@ class KbArticleService:
                 case_id, payload, actor=actor, commit=commit)
         except CaseError:
             # 并发/重复：回查既有链接，幂等返回
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT * FROM case_links WHERE tenant_id = ? AND case_id = ? '
                 'AND relation = ? AND object_type = ? AND object_id = ? LIMIT 1',
                 [self._tenant_id, case_id, RELATION_KNOWLEDGE_ARTICLE,
@@ -702,7 +703,7 @@ class KbArticleService:
 
     def cited_by_cases(self, article_id: Any) -> List[Dict[str, Any]]:
         """文章被哪些工单引用（仅 HR 详情展示）。"""
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT cl.case_id AS case_id, c.case_no AS case_no, '
             'c.title AS title, c.status AS status '
             'FROM case_links cl '

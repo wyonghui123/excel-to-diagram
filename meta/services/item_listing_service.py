@@ -21,7 +21,7 @@ from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.audit_service import AuditService
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_scoped_query
 
 _TABLE = 'item_listings'
 _ITEM_TABLE = 'items'
@@ -337,7 +337,8 @@ class ItemListingService:
     def _find_location(self, location_id: Any) -> Optional[Dict[str, Any]]:
         if location_id in (None, ''):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, warehouse_role FROM locations WHERE id = ?',
             [location_id])
         return rows[0] if rows else None

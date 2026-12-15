@@ -29,6 +29,7 @@ from meta.core.event_outbox import (
     ensure_outbox_table,
 )
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_scoped_execute
 
 logger = logging.getLogger(__name__)
 
@@ -291,8 +292,8 @@ def _enqueue_unique(ds: Any, contract: PublisherContract,
     `enqueue_event` 幂等命中时会返回既有 event_id（真值），不能直接用于计数；
     先查一次幂等键，保证返回值与 outbox 新增行数一致。
     """
-    existing = ds.execute(
-        f"SELECT 1 FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
+    existing = tenant_scoped_execute(
+        ds, f"SELECT 1 FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
         (dedupe_key,)).fetchone()
     if existing:
         return False

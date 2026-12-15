@@ -28,6 +28,7 @@ from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.exceptions import ConcurrentModificationError
 from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.document_number_service import DocumentNumberService
 
 REQUISITION_TABLE = 'recruiting_requisitions'
@@ -79,17 +80,17 @@ def _as_date(value: Any):
     return None if text is None else datetime.strptime(text[:10], '%Y-%m-%d').date()
 
 
-def _rows(ds, sql: str, params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]:
-    return list(ds.query(sql, tuple(params or ())))
+def _tenant_scoped_rows(ds, sql: str, params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]:
+    return list(tenant_scoped_query(ds, sql, params))
 
 
-def _one(ds, sql: str, params: Optional[Iterable[Any]] = None) -> Optional[Dict[str, Any]]:
-    rows = _rows(ds, sql, params)
+def _tenant_scoped_one(ds, sql: str, params: Optional[Iterable[Any]] = None) -> Optional[Dict[str, Any]]:
+    rows = _tenant_scoped_rows(ds, sql, params)
     return rows[0] if rows else None
 
 
 def _load(ds, table: str, row_id: Any) -> Optional[Dict[str, Any]]:
-    return _one(ds, 'SELECT * FROM {0} WHERE id = ?'.format(table), (int(row_id),))
+    return _tenant_scoped_one(ds, 'SELECT * FROM {0} WHERE id = ?'.format(table), (int(row_id),))
 
 
 def _must_load(ds, table: str, row_id: Any, code: str) -> Dict[str, Any]:
@@ -158,7 +159,7 @@ def _fallback_number(ds, table: str, no_field: str, prefix: str, date_field: str
     """序列取号失败时的旧格式回落：<PREFIX>-YYYYMM-####（事务外调用）。"""
     ym = date_value[:7].replace('-', '')
     pattern = '{0}-{1}-'.format(prefix, ym)
-    row = _one(ds, 'SELECT {0} AS no FROM {1} WHERE {0} LIKE ? ORDER BY {0} DESC LIMIT 1'
+    row = _tenant_scoped_one(ds, 'SELECT {0} AS no FROM {1} WHERE {0} LIKE ? ORDER BY {0} DESC LIMIT 1'
                .format(no_field, table), (pattern + '%',))
     seq = 1
     if row and row.get('no'):
@@ -351,7 +352,7 @@ def cancel_requisition(ds, requisition_id: int, *, reason: Optional[str] = None)
 
 def count_hired_applications(ds, requisition_id: int) -> int:
     """已入职数按 stage='HIRED' 派生（filled 不落列，§0 D8）。"""
-    row = _one(ds, "SELECT COUNT(*) AS c FROM job_applications "
+    row = _tenant_scoped_one(ds, "SELECT COUNT(*) AS c FROM job_applications "
                    "WHERE requisition_id = ? AND stage = 'HIRED'", (int(requisition_id),))
     return int((row or {}).get('c') or 0)
 
@@ -380,7 +381,7 @@ def detect_duplicate_candidate(ds, *, phone: Optional[str] = None,
             sql += ' AND id != ?'
             params.append(int(exclude_id))
         sql += ' ORDER BY id LIMIT 1'
-        row = _one(ds, sql, params)
+        row = _tenant_scoped_one(ds, sql, params)
         if row:
             return {'duplicate_of_candidate_id': int(row['id']),
                     'candidate_no': row.get('candidate_no'),
@@ -488,7 +489,7 @@ def create_application(ds, data: Dict[str, Any]) -> Dict[str, Any]:
     if requisition.get('status') != 'OPEN':
         raise ValueError('REQUISITION_NOT_OPEN')
 
-    active = _one(ds, 'SELECT id FROM job_applications WHERE candidate_id = ? '
+    active = _tenant_scoped_one(ds, 'SELECT id FROM job_applications WHERE candidate_id = ? '
                       'AND requisition_id = ? AND stage NOT IN (?, ?, ?) LIMIT 1',
                   (candidate_id, requisition_id) + TERMINAL_STAGES)
     if active:
@@ -496,7 +497,7 @@ def create_application(ds, data: Dict[str, Any]) -> Dict[str, Any]:
 
     now = _now()
     applied_at = _normalize_dt(payload.get('applied_at')) or now
-    row = _one(ds, 'SELECT COALESCE(MAX(attempt_no), 0) AS n FROM job_applications '
+    row = _tenant_scoped_one(ds, 'SELECT COALESCE(MAX(attempt_no), 0) AS n FROM job_applications '
                    'WHERE candidate_id = ? AND requisition_id = ?',
                (candidate_id, requisition_id))
 
@@ -621,7 +622,7 @@ def _interview_conflict(ds, interviewer_ids: List[int], start: str, end: str,
     if exclude_id:
         sql += ' AND i.id != ?'
         params.append(int(exclude_id))
-    return _one(ds, sql + ' ORDER BY i.scheduled_start LIMIT 1', params)
+    return _tenant_scoped_one(ds, sql + ' ORDER BY i.scheduled_start LIMIT 1', params)
 
 
 def schedule_interview(ds, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -652,7 +653,7 @@ def schedule_interview(ds, data: Dict[str, Any]) -> Dict[str, Any]:
 
     round_no = payload.get('round_no')
     if round_no in (None, ''):
-        row = _one(ds, 'SELECT COALESCE(MAX(round_no), 0) AS n FROM interviews '
+        row = _tenant_scoped_one(ds, 'SELECT COALESCE(MAX(round_no), 0) AS n FROM interviews '
                        'WHERE application_id = ?', (application_id,))
         round_no = int((row or {}).get('n') or 0) + 1
     now = _now()
@@ -706,7 +707,7 @@ def reschedule_interview(ds, interview_id: int, *, scheduled_start: Any,
     if end < start:
         raise ValueError('INVALID_TIME_RANGE')
     ids = [int(row['interviewer_id'])]
-    ids += [int(item['interviewer_id']) for item in _rows(
+    ids += [int(item['interviewer_id']) for item in _tenant_scoped_rows(
         ds, 'SELECT interviewer_id FROM interview_participants WHERE interview_id = ?',
         (int(interview_id),))]
     conflict = _interview_conflict(ds, ids, start, end, exclude_id=int(interview_id))
@@ -740,7 +741,7 @@ def submit_interview_feedback(ds, interview_id: int, *, score: int = None,
     if row.get('status') != 'SCHEDULED':
         raise ValueError('INTERVIEW_NOT_SCHEDULED')
     if participant_id in (None, '') and row.get('interviewer_id'):
-        owner = _one(ds, 'SELECT id FROM interview_participants WHERE interview_id = ? '
+        owner = _tenant_scoped_one(ds, 'SELECT id FROM interview_participants WHERE interview_id = ? '
                          'AND interviewer_id = ?', (int(interview_id), int(row['interviewer_id'])))
         if owner:
             participant_id = owner['id']
@@ -821,7 +822,7 @@ def days_in_stage(ds, *, as_of_date: Any = None, application_id: Optional[int] =
         params.append(int(requisition_id))
     sla = _sla_days(ds)
     rows = []
-    for item in _rows(ds, sql + ' ORDER BY stage_entered_at', params):
+    for item in _tenant_scoped_rows(ds, sql + ' ORDER BY stage_entered_at', params):
         entered = _normalize_dt(item.get('stage_entered_at'))
         days = 0
         if entered:
@@ -843,11 +844,11 @@ def _stage_first_hits(ds, *, requisition_id: Optional[int] = None,
     hits: Dict[Any, Dict[str, str]] = {}
     filtered: Optional[set] = None
     if requisition_id:
-        filtered = {int(row['id']) for row in _rows(
+        filtered = {int(row['id']) for row in _tenant_scoped_rows(
             ds, 'SELECT id FROM job_applications WHERE requisition_id = ?', (int(requisition_id),))}
     start = _normalize_dt(from_date)
     end = _normalize_dt(to_date)
-    for event in _rows(ds, sql):
+    for event in _tenant_scoped_rows(ds, sql):
         application_id = int(event['object_id'])
         if filtered is not None and application_id not in filtered:
             continue
@@ -882,7 +883,7 @@ def recruiting_funnel(ds, *, requisition_id: Optional[int] = None) -> Dict[str, 
 def time_to_hire(ds, *, requisition_id: Optional[int] = None) -> Dict[str, Any]:
     """口径写死（§0 D11）：tth = offers.issued_at − job_applications.applied_at；
     ttf = requisitions.created_at → 首个 HIRED。"""
-    tth_rows = _rows(
+    tth_rows = _tenant_scoped_rows(
         ds,
         "SELECT o.id AS offer_id, o.issued_at, a.applied_at FROM offers o "
         "JOIN job_applications a ON a.id = o.application_id "
@@ -899,12 +900,12 @@ def time_to_hire(ds, *, requisition_id: Optional[int] = None) -> Dict[str, Any]:
                             'tth_days': max((issued - applied).days, 0)})
 
     ttf_samples = []
-    requisitions = _rows(
+    requisitions = _tenant_scoped_rows(
         ds, 'SELECT id, requisition_no, created_at FROM recruiting_requisitions'
         + (' WHERE id = ?' if requisition_id else ''),
         (int(requisition_id),) if requisition_id else ())
     for requisition in requisitions:
-        hired = _one(
+        hired = _tenant_scoped_one(
             ds,
             "SELECT ce.object_id AS app_id, ce.created_at AS at FROM change_events ce "
             "JOIN job_applications a ON a.id = ce.object_id "
@@ -941,7 +942,7 @@ def scan_stage_sla(ds, *, as_of_date: Any = None, today: Any = None) -> Dict[str
     for item in rows:
         if not item.get('over_sla'):
             continue
-        marker = _one(
+        marker = _tenant_scoped_one(
             ds, "SELECT id FROM change_events WHERE object_type = 'job_application' "
                 "AND object_id = ? AND event_type = 'stage_sla_breached' "
                 "AND created_at >= ? LIMIT 1",
@@ -967,7 +968,7 @@ def compute_stage_aging(ds, *, requisition_id: Optional[int] = None,
     threshold = int(sla_days) if sla_days is not None else _sla_days(ds)
     allowed: Optional[set] = None
     if org_unit_id:
-        allowed = {int(row['id']) for row in _rows(
+        allowed = {int(row['id']) for row in _tenant_scoped_rows(
             ds, 'SELECT id FROM job_applications WHERE org_unit_id = ?',
             (int(org_unit_id),))}
     out: List[Dict[str, Any]] = []
@@ -997,7 +998,7 @@ def compute_funnel(ds, *, requisition_id: Optional[int] = None,
     if requisition_id:
         sql += ' WHERE requisition_id = ?'
         params.append(int(requisition_id))
-    for row in _rows(ds, sql, tuple(params)):
+    for row in _tenant_scoped_rows(ds, sql, tuple(params)):
         at = _normalize_dt(row.get('applied_at'))
         if start and at and at < start:
             continue
@@ -1043,7 +1044,7 @@ def compute_time_to_hire(ds, *, requisition_id: Optional[int] = None,
 def purge_expired_candidates(ds, today: Any = None, *, actor: str = 'system') -> Dict[str, Any]:
     """§2.6.2 / §9.2：批量匿名化过保留期候选人（幂等锚 = anonymized_at）。"""
     as_of = _as_date(today) or _as_date(_now())
-    rows = _rows(
+    rows = _tenant_scoped_rows(
         ds,
         "SELECT id FROM candidates WHERE anonymized_at IS NULL "
         "AND retention_until IS NOT NULL AND date(retention_until) < date(?)",

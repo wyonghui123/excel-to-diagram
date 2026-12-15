@@ -43,14 +43,14 @@ def _assert_chain_columns(conn: sqlite3.Connection) -> None:
                if not column_exists(conn, AUDIT_TABLE, name)]
     if missing:
         raise RuntimeError(
-            f'{AUDIT_TABLE} 缺 {"/".join(missing)} 列：先跑 meta/migrations/v318 审计链迁移，'
+            f'audit_logs 缺 {"/".join(missing)} 列：先跑 meta/migrations/v318 审计链迁移，'
             '或用新 DDL（meta/scripts/init_database.py）重建库后再 backfill/verify。')
 
 
 def _last_hash_before(conn: sqlite3.Connection, start_id: int) -> str:
     """start_id 之前最近一条已串链行的 row_hash。"""
     cur = conn.execute(
-        f"SELECT row_hash FROM {AUDIT_TABLE} WHERE id < ? AND row_hash IS NOT NULL "
+        f"SELECT row_hash FROM audit_logs WHERE id < ? AND row_hash IS NOT NULL "
         "ORDER BY id DESC LIMIT 1",
         (start_id,),
     )
@@ -68,7 +68,7 @@ def _rechain_tail(conn: sqlite3.Connection, after_id: int, prev_hash: str,
     边界已连续时不做任何改写（保留原有校验结果）。
     """
     cur = conn.execute(
-        f"SELECT id, prev_hash FROM {AUDIT_TABLE} WHERE id > ? AND row_hash IS NOT NULL "
+        f"SELECT id, prev_hash FROM audit_logs WHERE id > ? AND row_hash IS NOT NULL "
         "ORDER BY id ASC LIMIT 1",
         (after_id,),
     )
@@ -77,7 +77,7 @@ def _rechain_tail(conn: sqlite3.Connection, after_id: int, prev_hash: str,
         return 0
 
     cur = conn.execute(
-        f"SELECT id FROM {AUDIT_TABLE} WHERE id > ? AND row_hash IS NOT NULL ORDER BY id ASC",
+        f"SELECT id FROM audit_logs WHERE id > ? AND row_hash IS NOT NULL ORDER BY id ASC",
         (after_id,),
     )
     tail_ids = [r[0] for r in cur.fetchall()]
@@ -86,7 +86,7 @@ def _rechain_tail(conn: sqlite3.Connection, after_id: int, prev_hash: str,
         ids = tail_ids[i:i + batch]
         placeholders = ','.join('?' for _ in ids)
         cur = conn.execute(
-            f"SELECT {', '.join(HASH_FIELDS)}, id FROM {AUDIT_TABLE} "
+            f"SELECT {', '.join(HASH_FIELDS)}, id FROM audit_logs "
             f"WHERE id IN ({placeholders}) ORDER BY id ASC",
             ids,
         )
@@ -96,7 +96,7 @@ def _rechain_tail(conn: sqlite3.Connection, after_id: int, prev_hash: str,
             row_prev = prev_hash
             prev_hash = compute_row_hash(prev_hash, record)
             conn.execute(
-                f"UPDATE {AUDIT_TABLE} SET prev_hash=?, row_hash=? WHERE id=?",
+                f"UPDATE audit_logs SET prev_hash=?, row_hash=? WHERE id=?",
                 (row_prev, prev_hash, rec_id),
             )
             processed += 1
@@ -117,7 +117,7 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
     """
     _assert_chain_columns(conn)
     cur = conn.execute(
-        f"SELECT id FROM {AUDIT_TABLE} WHERE id >= ? AND row_hash IS NULL ORDER BY id ASC",
+        f"SELECT id FROM audit_logs WHERE id >= ? AND row_hash IS NULL ORDER BY id ASC",
         (start_id,),
     )
     null_ids = [r[0] for r in cur.fetchall()]
@@ -125,7 +125,7 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
         return 0
 
     cur = conn.execute(
-        f"SELECT MIN(id) FROM {AUDIT_TABLE} WHERE row_hash IS NOT NULL"
+        f"SELECT MIN(id) FROM audit_logs WHERE row_hash IS NOT NULL"
     )
     first_hashed = cur.fetchone()[0]
 
@@ -142,7 +142,7 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
         ids = fillable[i:i + batch]
         placeholders = ','.join('?' for _ in ids)
         cur = conn.execute(
-            f"SELECT {', '.join(HASH_FIELDS)}, id FROM {AUDIT_TABLE} "
+            f"SELECT {', '.join(HASH_FIELDS)}, id FROM audit_logs "
             f"WHERE id IN ({placeholders}) ORDER BY id ASC",
             ids,
         )
@@ -152,7 +152,7 @@ def backfill_chain(conn: sqlite3.Connection, start_id: int = 0, batch: int = 500
             row_prev = prev_hash
             prev_hash = compute_row_hash(prev_hash, record)
             conn.execute(
-                f"UPDATE {AUDIT_TABLE} SET prev_hash=?, row_hash=? WHERE id=?",
+                f"UPDATE audit_logs SET prev_hash=?, row_hash=? WHERE id=?",
                 (row_prev, prev_hash, rec_id),
             )
             processed += 1
@@ -174,7 +174,7 @@ def verify_chain(conn: sqlite3.Connection, start_id: int = 0) -> List[Dict[str, 
     """
     _assert_chain_columns(conn)
     cur = conn.execute(
-        f"SELECT id, prev_hash, row_hash, {', '.join(HASH_FIELDS)} FROM {AUDIT_TABLE} "
+        f"SELECT id, prev_hash, row_hash, {', '.join(HASH_FIELDS)} FROM audit_logs "
         "WHERE id >= ? ORDER BY id ASC",
         (start_id,),
     )

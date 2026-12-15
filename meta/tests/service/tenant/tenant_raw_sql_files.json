@@ -136,16 +136,6 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/api/role_dimension_scope_api.py": {
-   "literal": 2,
-   "dynamic": 1,
-   "write": 2
-  },
-  "meta/api/role_menu_api.py": {
-   "literal": 5,
-   "dynamic": 0,
-   "write": 3
-  },
   "meta/api/special_routes_api.py": {
    "literal": 1,
    "dynamic": 0,
@@ -360,11 +350,6 @@
    "literal": 3,
    "dynamic": 0,
    "write": 2
-  },
-  "meta/core/delivery/transit.py": {
-   "literal": 2,
-   "dynamic": 0,
-   "write": 0
   },
   "meta/core/delivery_watermark.py": {
    "literal": 0,
@@ -678,7 +663,7 @@
   },
   "meta/core/task_assignment.py": {
    "literal": 1,
-   "dynamic": 8,
+   "dynamic": 7,
    "write": 0
   },
   "meta/core/task_async.py": {
@@ -877,7 +862,7 @@
    "write": 0
   },
   "meta/services/automation_task_service.py": {
-   "literal": 1,
+   "literal": 0,
    "dynamic": 1,
    "write": 0
   },
@@ -1031,11 +1016,6 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/customer_sales_org_guard_service.py": {
-   "literal": 1,
-   "dynamic": 0,
-   "write": 0
-  },
   "meta/services/customer_sales_org_service.py": {
    "literal": 2,
    "dynamic": 0,
@@ -1131,11 +1111,6 @@
    "dynamic": 1,
    "write": 0
   },
-  "meta/services/fulfillment_action_registrations.py": {
-   "literal": 7,
-   "dynamic": 0,
-   "write": 0
-  },
   "meta/services/function_subscription_list.py": {
    "literal": 1,
    "dynamic": 0,
@@ -1160,11 +1135,6 @@
    "literal": 16,
    "dynamic": 0,
    "write": 0
-  },
-  "meta/services/hu_exception_service.py": {
-   "literal": 4,
-   "dynamic": 0,
-   "write": 2
   },
   "meta/services/import_export/export_association_mixin.py": {
    "literal": 0,
@@ -1257,7 +1227,7 @@
    "write": 0
   },
   "meta/services/inventory_guard_service.py": {
-   "literal": 9,
+   "literal": 8,
    "dynamic": 0,
    "write": 0
   },
@@ -1587,17 +1557,17 @@
    "write": 0
   },
   "meta/services/sales_order_amount_service.py": {
-   "literal": 4,
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/sales_order_expand_service.py": {
    "literal": 0,
-   "dynamic": 7,
+   "dynamic": 6,
    "write": 0
   },
   "meta/services/sales_order_guard_service.py": {
-   "literal": 10,
+   "literal": 9,
    "dynamic": 0,
    "write": 0
   },
@@ -1642,7 +1612,7 @@
    "write": 0
   },
   "meta/services/shipment_service.py": {
-   "literal": 6,
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
@@ -1667,7 +1637,7 @@
    "write": 0
   },
   "meta/services/subcontract_service.py": {
-   "literal": 36,
+   "literal": 35,
    "dynamic": 0,
    "write": 0
   },
@@ -1768,7 +1738,7 @@
   },
   "meta/services/uom_conversion_guard_service.py": {
    "literal": 0,
-   "dynamic": 7,
+   "dynamic": 4,
    "write": 0
   },
   "meta/services/uom_quantity_service.py": {
@@ -1779,11 +1749,6 @@
   "meta/services/user_authenticate.py": {
    "literal": 1,
    "dynamic": 0,
-   "write": 0
-  },
-  "meta/services/variant_item_materialize_service.py": {
-   "literal": 0,
-   "dynamic": 4,
    "write": 0
   },
   "meta/services/vendor_invoice_amount_service.py": {
@@ -1798,7 +1763,7 @@
   },
   "meta/services/vendor_invoice_guard_interceptor.py": {
    "literal": 0,
-   "dynamic": 3,
+   "dynamic": 2,
    "write": 0
   },
   "meta/services/vendor_invoice_match/adjustments.py": {
@@ -1859,11 +1824,6 @@
   "meta/services/work_execution_service.py": {
    "literal": 60,
    "dynamic": 1,
-   "write": 0
-  },
-  "meta/services/work_order_service.py": {
-   "literal": 2,
-   "dynamic": 0,
    "write": 0
   },
   "meta/tools/billing_due_list.py": {

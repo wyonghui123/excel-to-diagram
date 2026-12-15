@@ -28,6 +28,7 @@ from typing import Any, Dict, Optional
 from meta.core.amount_errors import SalesOrderAmountError
 from meta.core.amount_kernel import compute_line
 from meta.core.coercion import as_decimal
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.core.rounding import (
     DEFAULT_AMOUNT_DECIMALS,
     is_valid_rounding_mode,
@@ -305,7 +306,7 @@ class AmountWriter:
         if currency_id in (None, ''):
             return DEFAULT_DECIMALS
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT decimal_places FROM currencies WHERE id = ?', [currency_id])
         except Exception as e:
             logger.warning(f'[sales_order_amount] 读取币种精度失败: {e}')
@@ -323,7 +324,7 @@ class AmountWriter:
         if document_type_id in (None, ''):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT document_category FROM type_definitions WHERE id = ?',
                 [document_type_id])
         except Exception as e:
@@ -335,7 +336,7 @@ class AmountWriter:
                              order_date: Any) -> Optional[Decimal]:
         """取 [effective_from, effective_to) 覆盖订单日期的税率。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT rate_percent FROM tax_rates '
                 'WHERE tax_code_id = ? '
                 '  AND effective_from <= ? '
@@ -356,7 +357,7 @@ class AmountWriter:
         查不到 / 查失败 → 返回 None，调用方按 half-up 处理（回落默认，不中断）。
         """
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT rounding FROM tax_codes WHERE id = ?', [tax_code_id])
         except Exception as e:
             logger.warning(f'[sales_order_amount] 读取税码舍入方式失败: {e}')

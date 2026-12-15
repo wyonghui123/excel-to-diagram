@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.core.workflow_store import publish_workflow
 
 SCHEMA_FILE = (Path(__file__).resolve().parents[1]
@@ -456,7 +457,8 @@ WORKFLOW_KEYS: Tuple[str, ...] = tuple(TEMPLATES)
 def _rule_keys(data_source) -> Optional[Set[str]]:
     """读路由规则表引用到的 workflow_key；表未就绪返回 None（跳过校验 6）。"""
     try:
-        rows = data_source.query(
+        rows = tenant_scoped_query(
+            data_source,
             "SELECT DISTINCT workflow_key FROM fulfillment_routing_rules")
     except Exception:  # 规则表未建 / 连接不可用 → 交由路由层自己抛 DEFAULT_ROUTING_MISS
         return None

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.coercion import now_iso
+from meta.core.tenant_sql_guard import tenant_scoped_execute
 from meta.services.fulfillment_routing_service import (
     FulfillmentRoutingError,
     FulfillmentRoutingService,
@@ -905,8 +906,9 @@ class FulfillmentOrchestrationService:
                 continue
             release_task(self.ds, task_id, hold_code=CHANGE_IN_PROGRESS_HOLD,
                          reason=reason, actor=actor, actor_kind=actor_kind)
-            row = self.ds.execute('SELECT status FROM tasks WHERE id = ?',
-                                  (task_id,)).fetchone()
+            row = tenant_scoped_execute(
+                self.ds, 'SELECT status FROM tasks WHERE id = ?',
+                (task_id,)).fetchone()
             if row and str(row[0]) == 'blocked' and not stop_hold_codes(self.ds, task_id):
                 self._transition_task(task, 'blocked', 'in_progress',
                                       reason=reason, actor=actor or 'engine')
@@ -1137,7 +1139,8 @@ class FulfillmentOrchestrationService:
         if order_id in (None, ''):
             return None
         try:
-            row = self.ds.execute(
+            row = tenant_scoped_execute(
+                self.ds,
                 'SELECT MAX(e.created_at) FROM change_events e '
                 'JOIN deliveries d ON d.id = e.object_id '
                 "WHERE e.object_type = 'shipment' AND e.event_type = ? "

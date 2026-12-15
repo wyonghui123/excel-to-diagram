@@ -46,6 +46,7 @@ from meta.core.event_outbox import (
 )
 from meta.core.parameter_reader import read_parameter
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.case_service import SEVERITIES, CaseError, CaseService
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -134,7 +135,7 @@ class HelpdeskService:
         return started
 
     def _load_case(self, case_id: Any) -> Dict[str, Any]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM cases WHERE id = ? AND tenant_id = ?',
             [case_id, self._tenant_id])
         if not rows:
@@ -143,7 +144,7 @@ class HelpdeskService:
         return rows[0]
 
     def _type_row(self, case: Dict[str, Any]) -> Dict[str, Any]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_types WHERE id = ? AND tenant_id = ?',
             [case.get('case_type_id'), self._tenant_id])
         if not rows:
@@ -198,7 +199,7 @@ class HelpdeskService:
             if started:
                 self._ds.rollback()
             raise
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_messages WHERE id = ? AND tenant_id = ?',
             [message_id, self._tenant_id])
         return rows[0] if rows else {}
@@ -209,7 +210,7 @@ class HelpdeskService:
         if case.get('first_responded_at'):
             return case
         now = now_str()
-        self._ds.execute(
+        tenant_scoped_execute(self._ds, 
             'UPDATE cases SET first_responded_at = ?, updated_at = ?, '
             'updated_by = ? WHERE id = ? AND tenant_id = ? '
             'AND first_responded_at IS NULL',
@@ -231,7 +232,7 @@ class HelpdeskService:
                 HELPDESK_TYPE_NOT_SUPPORTED,
                 '建单必须提供 case_type_code 与 title')
 
-        type_rows = self._ds.query(
+        type_rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_types WHERE code = ? AND tenant_id = ?',
             [case_type_code, self._tenant_id])
         if not type_rows:
@@ -341,7 +342,7 @@ class HelpdeskService:
         now = now_str()
         started = self._transaction(commit)
         try:
-            self._ds.execute(
+            tenant_scoped_execute(self._ds, 
                 'UPDATE cases SET owner_user_id = ?, updated_at = ?, '
                 'updated_by = ? WHERE id = ? AND tenant_id = ?',
                 [actor, now, actor, case_id, self._tenant_id])
@@ -375,7 +376,7 @@ class HelpdeskService:
         params.extend([case_id, self._tenant_id])
         started = self._transaction(commit)
         try:
-            self._ds.execute(
+            tenant_scoped_execute(self._ds, 
                 'UPDATE cases SET {0} WHERE id = ? AND tenant_id = ?'.format(
                     ', '.join(fields)), params)
             if started and commit:
@@ -409,7 +410,7 @@ class HelpdeskService:
         now = now_str()
         started = self._transaction(commit)
         try:
-            self._ds.execute(
+            tenant_scoped_execute(self._ds, 
                 'UPDATE cases SET severity = ?, updated_at = ?, '
                 'updated_by = ? WHERE id = ? AND tenant_id = ?',
                 [target, now, actor, case_id, self._tenant_id])
@@ -540,7 +541,7 @@ class HelpdeskService:
         now = now_str()
         started = self._transaction(commit)
         try:
-            self._ds.execute(
+            tenant_scoped_execute(self._ds, 
                 'UPDATE cases SET csat_score = ?, csat_comment = ?, '
                 'csat_submitted_at = ?, updated_at = ?, updated_by = ? '
                 'WHERE id = ? AND tenant_id = ? AND csat_submitted_at IS NULL',
@@ -631,7 +632,7 @@ class HelpdeskService:
 
     def _scan_overdue_notices(self, now_dt: datetime,
                               result: Dict[str, Any]) -> None:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM cases WHERE tenant_id = ? '
             "AND status IN ('open', 'in_progress')", [self._tenant_id])
         for case in rows:
@@ -682,7 +683,7 @@ class HelpdeskService:
 
     def _scan_resolved(self, now_dt: datetime, actor: str, commit: bool,
                        result: Dict[str, Any]) -> None:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM cases WHERE tenant_id = ? AND status = ?',
             [self._tenant_id, 'resolved'])
         csat_global = self._csat_globally_enabled()
@@ -743,7 +744,7 @@ class HelpdeskService:
         if not include_internal:
             clauses.append('visibility = ?')
             params.append(VISIBILITY_PUBLIC)
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_messages WHERE {0} '
             'ORDER BY created_at, id'.format(' AND '.join(clauses)), params)
         result: List[Dict[str, Any]] = []
@@ -757,7 +758,7 @@ class HelpdeskService:
 
     def list_help_types(self, org_id: Any = None) -> List[Dict[str, Any]]:
         """自助入口可建单类型：仅返回声明了服务台 profile 的 case_type。"""
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_types WHERE tenant_id = ? AND status = ? '
             'ORDER BY sort_order, id', [self._tenant_id, 'active'])
         result: List[Dict[str, Any]] = []
@@ -776,7 +777,7 @@ class HelpdeskService:
             reasons: List[Dict[str, str]] = []
             enum_type_id = row.get('reason_enum_type_id')
             if enum_type_id:
-                values = self._ds.query(
+                values = tenant_scoped_query(self._ds, 
                     'SELECT code, name FROM enum_values WHERE enum_type_id = ? '
                     'AND is_active = 1 ORDER BY sort_order, id', [enum_type_id])
                 reasons = [
@@ -830,7 +831,7 @@ class HelpdeskService:
         if status:
             clauses.append('status = ?')
             params.append(str(status).strip())
-        return self._ds.query(
+        return tenant_scoped_query(self._ds, 
             'SELECT * FROM cases WHERE {0} '
             'ORDER BY opened_at DESC, id DESC LIMIT ?'.format(
                 ' AND '.join(clauses)),
@@ -840,7 +841,7 @@ class HelpdeskService:
                              opened_by: str) -> Dict[str, Any]:
         """员工工单详情：仅本人 + 仅 PUBLIC 消息（SQL 与结果侧双重过滤）。"""
         case = self._employee_case(case_id, opened_by)
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_messages WHERE tenant_id = ? AND case_id = ? '
             'AND visibility = ? ORDER BY created_at, id',
             [self._tenant_id, case.get('id'), VISIBILITY_PUBLIC])
@@ -913,7 +914,7 @@ class HelpdeskService:
                                 actor=str(opened_by), commit=commit)
 
     def _on_hold(self, case_id: Any) -> bool:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             "SELECT 1 FROM holds WHERE tenant_id = ? AND object_type = 'case' "
             'AND record_id = ? AND released_at IS NULL LIMIT 1',
             [self._tenant_id, case_id])
@@ -930,7 +931,7 @@ class HelpdeskService:
     def _enqueue_once(self, contract: PublisherContract, payload: Dict[str, Any],
                       dedupe_key: str, entity_id: Any) -> bool:
         """幂等入队；返回是否真正新增了事件行。"""
-        existing = self._ds.query(
+        existing = tenant_scoped_query(self._ds, 
             'SELECT event_id FROM event_outbox WHERE dedupe_key = ? LIMIT 1',
             [dedupe_key])
         if existing:

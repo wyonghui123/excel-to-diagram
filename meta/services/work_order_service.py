@@ -74,6 +74,7 @@ from meta.core.asset_rule_params import (
     typed_default,
 )
 from meta.core.coercion import as_float, now_str, now_str as _now  # noqa: F401  (_now 供同包模块再导出)
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task
@@ -1287,7 +1288,8 @@ class WorkOrderService:
         if _blank(item_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT base_uom FROM items WHERE id = ?', [item_id])
         except Exception as error:  # noqa: BLE001 - 精简夹具缺列
             logger.warning('[work_order] 读取物料基本单位失败: %s', error)
@@ -1666,7 +1668,8 @@ class WorkOrderService:
         """回查需求来源，冗余 order_id / order_line_id / customer_account_id / item_id / qty。"""
         if demand_type == SOURCE_DEMAND_PROJECT_TASK:
             # 计划层只产需求：项目任务不提供单据 / 物料 / 数量，仅锚定 project_id
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, project_id FROM project_tasks WHERE id = ?', [demand_id])
             if not rows:
                 raise WorkOrderError('需求来源项目任务不存在',
@@ -1903,7 +1906,8 @@ class WorkOrderService:
                         inputs={'operation_count': count})
             return
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT lifecycle_status FROM equipment WHERE id = ?',
                 [equipment_id])
         except Exception as error:  # noqa: BLE001 - 旧库缺表时放行
@@ -2965,7 +2969,8 @@ def component_issue_qty_stream(ds, parent_ids
         return {}
     marks = ','.join('?' * len(ids))
     result = {pid: {'qty_issued': 0.0} for pid in ids}
-    rows = ds.query(
+    rows = tenant_scoped_query(
+        ds,
         'SELECT id AS pid, COALESCE(qty_issued_opening, 0) AS qty '
         'FROM %s WHERE id IN (%s)' % (COMPONENT_TABLE, marks), ids)
     for row in rows:
@@ -2974,7 +2979,8 @@ def component_issue_qty_stream(ds, parent_ids
             result[pid]['qty_issued'] = as_float(row.get('qty')) or 0.0
 
     # 手工领料 / 退料：source_doc_type='work_order_component'（红冲行取原单来源）
-    rows = ds.query(
+    rows = tenant_scoped_query(
+        ds,
         'SELECT t.source_line_id AS pid, '
         'COALESCE(SUM(CASE '
         "WHEN ty.code = '{issue}' AND t.direction = 'out' THEN t.qty "
@@ -2999,7 +3005,8 @@ def component_issue_qty_stream(ds, parent_ids
             result[pid]['qty_issued'] += as_float(row.get('qty')) or 0.0
 
     # 委外发料：source_line_id = inventory_issue_lines.id → component_id 归组
-    rows = ds.query(
+    rows = tenant_scoped_query(
+        ds,
         'SELECT il.component_id AS pid, '
         "COALESCE(SUM(CASE WHEN t.direction = 'out' THEN t.qty "
         'ELSE -t.qty END), 0) AS qty '

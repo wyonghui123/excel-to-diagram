@@ -20,6 +20,7 @@ auto 产物在配置冻结时触发，直接 active。
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.audit_service import AuditService
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ class VariantItemMaterializeService:
 
     def _variant_summary(self, configuration_id: Any) -> str:
         """前 3 条配置值（按字段名排序）的显示值拼接。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT attribute_code, value_text, value_number, value_boolean"
             f" FROM {_VALUE_TABLE}"
             " WHERE configuration_id = ?"
@@ -243,7 +244,7 @@ class VariantItemMaterializeService:
         首行（按 `seq`）。属性定义缺失 / 缺表一律降级为 `attribute_id=None`，
         不阻断物化 —— 属性值不是物料成立的硬前提。
         """
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT attribute_code, value_text, value_number, value_boolean"
             f" FROM {_VALUE_TABLE}"
             " WHERE configuration_id = ?"
@@ -264,7 +265,7 @@ class VariantItemMaterializeService:
                 'value_boolean': _scalar_value(row.get('value_boolean'), int),
             }
             try:
-                existing = self.ds.query(
+                existing = tenant_scoped_query(self.ds, 
                     f"SELECT id FROM {_ATTR_VALUE_TABLE}"
                     " WHERE item_id = ? AND attr_code = ? AND org_id IS NULL",
                     [item_id, code])
@@ -280,7 +281,7 @@ class VariantItemMaterializeService:
     def _attribute_id(self, code: str) -> Optional[int]:
         """属性字典桥接：`attr_code` → `attribute_definitions.id`（缺失为 None）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 f"SELECT id FROM {_ATTR_DEF_TABLE} WHERE code = ? LIMIT 1", [code])
         except Exception:  # noqa: BLE001 - 老库缺表降级
             return None
@@ -302,7 +303,7 @@ class VariantItemMaterializeService:
     def _find_variant_item(self, model_item_id: Any,
                            config_hash: str) -> Dict[str, Any]:
         """D3：items 上的 provenance 两列即幂等真源（唯一索引兜底）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT id, code FROM {_ITEM_TABLE}"
             " WHERE variant_of_item_id = ? AND variant_config_hash = ?"
             " ORDER BY id LIMIT 1",
@@ -318,7 +319,7 @@ class VariantItemMaterializeService:
         多个 configuration 可复用同一物料（D3），若按 configuration 行计数，
         复用会让序号跳号；这里必须 COUNT(DISTINCT variant_item_id)。
         """
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT COUNT(DISTINCT variant_item_id) AS n FROM {_CONFIG_TABLE}"
             " WHERE model_item_id = ? AND variant_item_id IS NOT NULL",
             [model_item_id])
@@ -354,12 +355,12 @@ class VariantItemMaterializeService:
     # 查询
     # ------------------------------------------------------------------
     def _fetch_configuration(self, configuration_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT * FROM {_CONFIG_TABLE} WHERE id = ?", [configuration_id])
         return rows[0] if rows else {}
 
     def _fetch_item(self, item_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             f"SELECT * FROM {_ITEM_TABLE} WHERE id = ?", [item_id])
         return rows[0] if rows else {}
 

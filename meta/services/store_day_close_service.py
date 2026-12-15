@@ -326,7 +326,7 @@ class StoreDayCloseService:
         day = CashDrawerService(self.ds).day_totals(store_id, business_date)
 
         expected: Dict[str, float] = {}
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT p.tender_type AS tender_type, '
             "COALESCE(SUM(CASE WHEN p.direction = 'in' THEN p.amount "
             'ELSE 0 END), 0) AS amount_in, '
@@ -348,7 +348,7 @@ class StoreDayCloseService:
                 _dec(row.get('amount_in')) - _dec(row.get('amount_out')))
 
         # [R5 2026-12-15] 退货退款按方向分流：out 行归属退货单（本店发生日，D-R85）
-        return_rows = self._optional_rows(
+        return_rows = self._optional_scoped_rows(
             "SELECT p.tender_type AS tender_type, "
             "COALESCE(SUM(p.amount), 0) AS amount_out "
             "FROM retail_payments p "
@@ -386,7 +386,7 @@ class StoreDayCloseService:
         business_date = date_key(business_date)
         declared: Dict[str, float] = {}
 
-        drawer_rows = self._optional_rows(
+        drawer_rows = self._optional_scoped_rows(
             'SELECT cs.closing_count AS closing_count, '
             'cs.opening_float AS opening_float '
             'FROM cash_drawer_sessions cs '
@@ -401,7 +401,7 @@ class StoreDayCloseService:
                 _dec(row.get('closing_count')) - _dec(row.get('opening_float'))
                 for row in drawer_rows))
 
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT d.tender_type AS tender_type, '
             'COALESCE(SUM(d.amount), 0) AS amount '
             'FROM store_shift_declarations d '
@@ -439,7 +439,7 @@ class StoreDayCloseService:
 
     def cash_variance_threshold(self, org_id: Any = None) -> float:
         """现金差异审批阈值（``retail.cash_variance_threshold``，默认 20）。"""
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT v.value AS value, d.default_value AS default_value '
             'FROM control_parameter_defs d '
             'LEFT JOIN control_parameter_values v '
@@ -488,7 +488,7 @@ class StoreDayCloseService:
 
     def in_transit_transactions(self, store_id: Any,
                                 business_date: Any) -> List[Dict[str, Any]]:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT id, receipt_no, posting_state, status FROM retail_transactions '
             "WHERE store_id = ? AND date(business_date) = ? "
             "AND posting_state IN ('pending', 'failed') "
@@ -586,7 +586,7 @@ class StoreDayCloseService:
         if tender:
             conditions.append('p.tender_type = ?')
             params.append(tender)
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT p.id AS payment_id, p.transaction_id AS transaction_id, '
             'p.line_no AS line_no, p.direction AS direction, '
             'p.tender_type AS tender_type, p.amount AS amount, '
@@ -613,7 +613,7 @@ class StoreDayCloseService:
         if tender:
             return_conditions.append('p.tender_type = ?')
             return_params.append(tender)
-        return_rows = self._optional_rows(
+        return_rows = self._optional_scoped_rows(
             'SELECT p.id AS payment_id, p.line_no AS line_no, '
             'p.direction AS direction, p.tender_type AS tender_type, '
             'p.amount AS amount, p.external_ref AS external_ref, '
@@ -649,7 +649,7 @@ class StoreDayCloseService:
     def late_transaction_count(self, day_close: Dict[str, Any]) -> int:
         """迟到交易数（只读投影 ``v_retail_transaction_late_settlement``）。"""
         day_close_id = day_close.get('id')
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT COUNT(*) AS n FROM v_retail_transaction_late_settlement '
             'WHERE day_close_id = ?', [day_close_id],
             'v_retail_transaction_late_settlement')
@@ -782,7 +782,7 @@ class StoreDayCloseService:
             line['diff_reason'] = None
 
     def _header_totals(self, store_id: Any, business_date: Any) -> Dict[str, Any]:
-        txn = self._optional_rows(
+        txn = self._optional_scoped_rows(
             'SELECT COUNT(*) AS n, COALESCE(SUM(net_amount), 0) AS net_amount, '
             'COALESCE(SUM(discount_amount), 0) AS discount_amount '
             "FROM retail_transactions WHERE store_id = ? "
@@ -795,7 +795,7 @@ class StoreDayCloseService:
             count = int(txn[0].get('n') or 0)
             net_amount = _round4(txn[0].get('net_amount'))
             discount_amount = _round4(txn[0].get('discount_amount'))
-        refunds = self._optional_rows(
+        refunds = self._optional_scoped_rows(
             "SELECT COALESCE(SUM(p.amount), 0) AS amount "
             'FROM retail_payments p '
             'JOIN retail_transactions t ON t.id = p.transaction_id '
@@ -807,7 +807,7 @@ class StoreDayCloseService:
             PAYMENT_TABLE)
         refund_amount = _round4(refunds[0].get('amount')) if refunds else 0.0
         # [R5 2026-12-15] 退货退款归本店发生日（D-R85）
-        return_refunds = self._optional_rows(
+        return_refunds = self._optional_scoped_rows(
             "SELECT COALESCE(SUM(p.amount), 0) AS amount "
             "FROM retail_payments p "
             "JOIN retail_returns r ON r.id = p.retail_return_id "
@@ -875,7 +875,7 @@ class StoreDayCloseService:
 
     def _drawer_coverage(self, store_id: Any,
                          business_date: Any) -> Dict[str, List[int]]:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT s.id AS shift_id, COUNT(cs.id) AS n '
             'FROM store_shifts s '
             'LEFT JOIN cash_drawer_sessions cs ON cs.shift_id = s.id '
@@ -897,7 +897,7 @@ class StoreDayCloseService:
         return {'missing': missing, 'ambiguous': ambiguous}
 
     def _open_shift_count(self, store_id: Any, business_date: Any) -> int:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT COUNT(*) AS n FROM store_shifts WHERE store_id = ? '
             "AND date(business_date) = ? "
             "AND status IN ('open', 'suspended', 'blind_closed')",
@@ -905,7 +905,7 @@ class StoreDayCloseService:
         return int(rows[0].get('n') or 0) if rows else 0
 
     def _assert_store(self, store_id: int) -> None:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT id, warehouse_role FROM locations WHERE id = ?', [store_id])
         if rows is None:
             return  # 精简夹具缺 locations 表
@@ -925,7 +925,7 @@ class StoreDayCloseService:
         text = date_key(business_date)
         if text:
             return text
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT day_cutoff_time FROM store_profiles WHERE location_id = ?',
             [store_id])
         cutoff = (rows[0].get('day_cutoff_time') if rows else None) or '00:00'
@@ -935,7 +935,7 @@ class StoreDayCloseService:
     def _late_count_fallback(self, day_close: Dict[str, Any]) -> int:
         if str(day_close.get('status') or '') != STATUS_CLOSED:
             return 0
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             "SELECT COUNT(*) AS n FROM retail_transactions "
             "WHERE store_id = ? AND date(business_date) = ? AND status = 'posted' "
             "AND submitted_at > ?",
@@ -945,14 +945,14 @@ class StoreDayCloseService:
         return int(rows[0].get('n') or 0) if rows else 0
 
     def _task_id(self, origin_key: str) -> Optional[str]:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT id FROM tasks WHERE origin_key = ? '
             'ORDER BY created_at DESC, id DESC LIMIT 1', [origin_key],
             TASK_TABLE)
         return str(rows[0].get('id')) if rows else None
 
     def _task_status(self, origin_key: str) -> Optional[str]:
-        rows = self._optional_rows(
+        rows = self._optional_scoped_rows(
             'SELECT status FROM tasks WHERE origin_key = ? '
             'ORDER BY created_at DESC, id DESC LIMIT 1', [origin_key],
             TASK_TABLE)
@@ -983,7 +983,7 @@ class StoreDayCloseService:
             self.ds, key={'origin_key': origin_key}, factory=factory)
         return task_id
 
-    def _optional_rows(self, sql: str, params: Sequence[Any] = (),
+    def _optional_scoped_rows(self, sql: str, params: Sequence[Any] = (),
                        table: Optional[str] = None) -> Optional[List[Dict[str, Any]]]:
         """可选表查询：表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
         try:

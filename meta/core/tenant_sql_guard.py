@@ -250,3 +250,35 @@ def _split_at_tail(sql: str) -> Tuple[str, str, str]:
     if not match:
         return sql, '', ''
     return sql[:match.start()].rstrip(), ' ', sql[match.start():]
+
+
+def _scoped_sql(data_source: Any, sql: str,
+                params: Optional[Sequence[Any]] = None,
+                tenant_id: Optional[int] = None) -> Tuple[str, list]:
+    """按强制口径改写裸 SQL（单表谓词 + JOIN 别名 + 写语句租户列）。"""
+    from meta.core.tenant_sql_rewriter import rewrite_sql
+    if tenant_id is None:
+        from meta.core.tenant_context import current_tenant_id
+
+        tenant_id = current_tenant_id()
+    return rewrite_sql(
+        sql, list(params or ()), tenant_id=tenant_id, mode='enforce',
+        data_source=data_source)
+
+
+def tenant_scoped_query(data_source: Any, sql: str,
+                        params: Optional[Sequence[Any]] = None,
+                        tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """租户作用域查询统一封装：改写后执行并返回行列表。"""
+    scoped_sql, scoped_params = _scoped_sql(
+        data_source, sql, params, tenant_id=tenant_id)
+    return data_source.query(scoped_sql, tuple(scoped_params))
+
+
+def tenant_scoped_execute(data_source: Any, sql: str,
+                          params: Optional[Sequence[Any]] = None,
+                          tenant_id: Optional[int] = None) -> Any:
+    """租户作用域写语句统一封装：改写后执行。"""
+    scoped_sql, scoped_params = _scoped_sql(
+        data_source, sql, params, tenant_id=tenant_id)
+    return data_source.execute(scoped_sql, tuple(scoped_params))

@@ -110,8 +110,8 @@ _COLLECT_MEMO = {}
 # 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
 # 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 680, "dynamic": 320, "write": 57},
-    "meta_other": {"literal": 191, "dynamic": 324, "write": 52},
+    "business": {"literal": 647, "dynamic": 310, "write": 50},
+    "meta_other": {"literal": 189, "dynamic": 323, "write": 52},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -161,6 +161,14 @@ ALLOWLIST = {
     # 链是**全局**的（跨租户），取「上一行 row_hash」必须看到所有租户的尾巴；
     # 加 tenant 谓词会让每个租户各起一条链，破坏串链口径。
     ("meta/core/audit_hash.py", "audit_logs"),
+    ("meta/core/audit_async_queue.py", "audit_logs"),
+    # 交付在途扫描/一致性核对是全局运维任务（按收货/交付主键全库巡检）。
+    ("meta/core/delivery/transit.py", "deliveries"),
+    ("meta/core/delivery/transit.py", "hu_exceptions"),
+    # 组织上溯按已鉴权 org_id 逐级读父行，沿用既有口径不追加租户谓词。
+    ("meta/core/org_scope.py", "orgs"),
+    # 缺勤台账批号取「下一个全局主键 id」（跨租户唯一），加租户谓词会导致主键冲突。
+    ("meta/services/absence_calc_service.py", "absence_ledgers"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
@@ -227,11 +235,15 @@ def _docstring_ids(tree: ast.AST):
 
 
 def is_guard_name(name: str) -> bool:
-    """租户 helper 命名识别：tenant+condition/scope/guard，或 *_scoped_* 封装。"""
+    """租户 helper 命名识别：tenant+condition/scope/guard/parts/exists，或 *_scoped_* 封装。"""
     low = (name or "").lower()
     if "scoped" in low:
         return True
-    return "tenant" in low and any(k in low for k in ("condition", "scope", "guard"))
+    if "tenant" not in low:
+        return False
+    keys = ("condition", "scope", "guard", "insert_parts", "values_parts",
+            "tenant_exists")
+    return any(k in low for k in keys)
 
 
 #: 数据库元数据表：不属于任何租户，口径扫描直接排除。

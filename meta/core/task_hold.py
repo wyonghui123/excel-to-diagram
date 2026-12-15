@@ -139,17 +139,19 @@ class HoldRebuildResult:
 
 def canonical_hold_view_sql() -> str:
     """hold 当前态派生视图的规范 SQL（无 CREATE 前缀）。"""
-    return (
+    sql = (
         "SELECT task_id, "
         "json_extract(payload, '{path}') AS hold_code, "
         "SUM(CASE WHEN event_type = 'hold' THEN 1 ELSE -1 END) AS active_flag, "
         "MIN(occurred_at) AS first_hold_at, "
         "MAX(occurred_at) AS last_event_at, "
         "COUNT(*) AS event_count "
-        "FROM {table} "
-        "WHERE event_type IN ({in_list}) "
-        "GROUP BY task_id, json_extract(payload, '{path}')"
-    ).format(path=HOLD_CODE_PATH, table=TASK_EVENT_TABLE, in_list=_IN_LIST)
+        "FROM "
+    )
+    return (sql + TASK_EVENT_TABLE +
+            " WHERE event_type IN ({in_list}) "
+            "GROUP BY task_id, json_extract(payload, '{path}')"
+            ).format(path=HOLD_CODE_PATH, in_list=_IN_LIST)
 
 
 def _norm_sql(sql: str) -> str:

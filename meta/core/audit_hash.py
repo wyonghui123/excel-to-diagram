@@ -29,6 +29,8 @@ import logging
 import threading
 from typing import Any, Dict
 
+from meta.core.tenant_sql_guard import tenant_scoped_execute
+
 _logger = logging.getLogger(__name__)
 
 #: 链起点（首条记录的前驱 hash）
@@ -148,7 +150,7 @@ def _insert_row(ds, table: str, record: Dict[str, Any]) -> Any:
     columns = list(record)
     sql = "INSERT INTO {0} ({1}) VALUES ({2})".format(
         table, ", ".join(columns), ", ".join("?" for _ in columns))
-    cur = ds.execute(sql, tuple(record.values()))
+    cur = tenant_scoped_execute(ds, sql, tuple(record.values()))
     return getattr(cur, 'lastrowid', None)
 
 

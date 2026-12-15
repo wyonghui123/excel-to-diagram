@@ -106,7 +106,7 @@ def _text(value: Any) -> str:
     return str(value or '').strip()
 
 
-def _load_one(ctx: GuardContext, sql: str,
+def _scoped_load_one(ctx: GuardContext, sql: str,
               params: Sequence[Any]) -> Optional[Dict[str, Any]]:
     """单行查询；表 / 列缺失返回 ``None``（fail-open），无记录返回 ``{}``。"""
     try:
@@ -116,16 +116,16 @@ def _load_one(ctx: GuardContext, sql: str,
     return dict(rows[0]) if rows else {}
 
 
-def _count(ctx: GuardContext, sql: str,
+def _scoped_count(ctx: GuardContext, sql: str,
            params: Sequence[Any]) -> Optional[int]:
     """计数查询；表缺失返回 ``None``（fail-open）。"""
-    row = _load_one(ctx, sql, params)
+    row = _scoped_load_one(ctx, sql, params)
     if row is None:
         return None
     return int(row.get('n') or 0)
 
 
-def _load_all(ctx: GuardContext, sql: str,
+def _scoped_load_all(ctx: GuardContext, sql: str,
               params: Sequence[Any]) -> Optional[List[Dict[str, Any]]]:
     """多行查询；表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
     try:
@@ -175,7 +175,7 @@ def _base_price_of(ctx: GuardContext, data: Mapping,
     table_id = _to_int(data.get('rate_table_id'))
     if not item_id or not table_id:
         return None
-    rows = _load_all(
+    rows = _scoped_load_all(
         ctx, "SELECT keys, value, rate FROM rate_records "
              "WHERE rate_table_id = ? AND status = 'active'", [table_id])
     if not rows:
@@ -193,7 +193,7 @@ def _base_price_of(ctx: GuardContext, data: Mapping,
 
 def _item_cost(ctx: GuardContext, item_id: int) -> Optional[float]:
     """物料成本（用于 min_margin_pct）；成本列缺失返回 ``None``（不猜）。"""
-    row = _load_one(ctx, 'SELECT * FROM items WHERE id = ?', [item_id])
+    row = _scoped_load_one(ctx, 'SELECT * FROM items WHERE id = ?', [item_id])
     if not row:
         return None
     for column in ('standard_cost', 'moving_average_cost', 'last_cost'):
@@ -231,7 +231,7 @@ def retail_shift_open(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail('强制开班必须填写 force_reason', 'force_reason',
                                 RETAIL_SHIFT_INVALID)
 
-    profile = _load_one(
+    profile = _scoped_load_one(
         ctx, 'SELECT id, status FROM store_profiles WHERE location_id = ?',
         [store_id])
     if profile is None:
@@ -246,7 +246,7 @@ def retail_shift_open(ctx: GuardContext) -> GuardResult:
             % (store_id, profile.get('status')),
             'store_id', RETAIL_SHIFT_INVALID)
 
-    register = _load_one(
+    register = _scoped_load_one(
         ctx, 'SELECT id, store_id, status FROM store_cash_registers '
         'WHERE id = ?', [register_id])
     if register is None:
@@ -289,7 +289,7 @@ def retail_shift_close(ctx: GuardContext) -> GuardResult:
         return GuardResult.pass_()
 
     if target == STATUS_BLIND_CLOSED:
-        pending = _count(
+        pending = _scoped_count(
             ctx,
             "SELECT COUNT(*) AS n FROM retail_transactions "
             "WHERE shift_id = ? AND posting_state = 'pending'", [shift_id])
@@ -302,7 +302,7 @@ def retail_shift_close(ctx: GuardContext) -> GuardResult:
                 'status', RETAIL_SHIFT_CLOSE_BLOCKED)
         return GuardResult.pass_()
 
-    declared = _count(
+    declared = _scoped_count(
         ctx,
         "SELECT COUNT(*) AS n FROM store_shift_declarations "
         "WHERE shift_id = ? AND type = 'tender_declaration' "
@@ -326,7 +326,7 @@ def retail_declaration_add(ctx: GuardContext) -> GuardResult:
     if not shift_id or declaration_type not in DECLARATION_TYPES:
         return GuardResult.pass_()  # 必填 / 枚举由元数据与服务层负责
 
-    shift = _load_one(ctx, 'SELECT id, status FROM store_shifts WHERE id = ?',
+    shift = _scoped_load_one(ctx, 'SELECT id, status FROM store_shifts WHERE id = ?',
                       [shift_id])
     if shift is None:
         return GuardResult.pass_()
@@ -348,7 +348,7 @@ def retail_declaration_add(ctx: GuardContext) -> GuardResult:
             'is_post_blind', RETAIL_DECLARATION_INVALID)
 
     if declaration_type == 'start_amount':
-        exists = _count(
+        exists = _scoped_count(
             ctx,
             "SELECT COUNT(*) AS n FROM store_shift_declarations "
             "WHERE shift_id = ? AND type = 'start_amount'", [shift_id])
@@ -358,7 +358,7 @@ def retail_declaration_add(ctx: GuardContext) -> GuardResult:
             return GuardResult.fail(
                 '班次 %s 已有初始金额声明（每班恰好一次）' % shift_id, 'type',
                 RETAIL_DECLARATION_INVALID)
-        first = _load_one(
+        first = _scoped_load_one(
             ctx,
             "SELECT MIN(occurred_at) AS first_at FROM retail_transactions "
             "WHERE shift_id = ? AND status = 'posted'", [shift_id])
@@ -399,7 +399,7 @@ def retail_drawer_open(ctx: GuardContext) -> GuardResult:
             '手工开钱箱必须填写 force_reason（D-R18）', 'force_reason',
             RETAIL_DRAWER_INVALID)
 
-    shift = _load_one(
+    shift = _scoped_load_one(
         ctx, 'SELECT id, store_id, status FROM store_shifts WHERE id = ?',
         [shift_id])
     if shift is None:
@@ -420,7 +420,7 @@ def retail_drawer_open(ctx: GuardContext) -> GuardResult:
             '钱箱门店 %s 与班次门店 %s 不一致' % (store_id, shift_store_id),
             'store_id', RETAIL_DRAWER_INVALID)
 
-    opened = _count(
+    opened = _scoped_count(
         ctx,
         "SELECT COUNT(*) AS n FROM cash_drawer_sessions "
         "WHERE shift_id = ? AND status = 'open'", [shift_id])
@@ -474,7 +474,7 @@ def retail_receipt_note_post(ctx: GuardContext) -> GuardResult:
     receipt_id = _to_int(data.get('receipt_id')) or _to_int(old.get('receipt_id'))
     store_id = _to_int(data.get('store_id')) or _to_int(old.get('store_id'))
     if not receipt_id and row_id:
-        note = _load_one(
+        note = _scoped_load_one(
             ctx, 'SELECT receipt_id, store_id FROM store_receipt_notes '
             'WHERE id = ?', [row_id])
         if note:
@@ -493,7 +493,7 @@ def retail_receipt_note_post(ctx: GuardContext) -> GuardResult:
             '已确认的收货确认单不可修改（更正走冲销 + 新确认单）', 'status',
             RETAIL_RECEIPT_NOTE_INVALID)
 
-    receipt = _load_one(
+    receipt = _scoped_load_one(
         ctx, 'SELECT id, status, deliver_to_location_id, source_doc_type, '
         'source_doc_id FROM receipts WHERE id = ?', [receipt_id])
     if receipt is None:
@@ -539,7 +539,7 @@ def retail_receipt_note_post(ctx: GuardContext) -> GuardResult:
                 '差异必须生成差异处理任务并回填 dispute_task_id',
                 'dispute_task_id', RETAIL_RECEIPT_NOTE_INVALID)
 
-    unlisted = _count(
+    unlisted = _scoped_count(
         ctx,
         'SELECT COUNT(*) AS n FROM receipt_lines rl WHERE rl.receipt_id = ? '
         'AND NOT EXISTS (SELECT 1 FROM item_listings il '
@@ -573,7 +573,7 @@ def retail_store_price_change(ctx: GuardContext) -> GuardResult:
     if not location_id:
         return GuardResult.pass_()
 
-    profile = _load_one(
+    profile = _scoped_load_one(
         ctx, 'SELECT price_control_mode, min_margin_pct, max_discount_pct '
         'FROM store_profiles WHERE location_id = ?', [location_id])
     if profile is None:
@@ -683,7 +683,7 @@ def retail_promotion_publish(ctx: GuardContext) -> GuardResult:
             '发布促销必须指向已存在的活动（先 draft / approved 再发布）', 'id',
             RETAIL_PROMOTION_PUBLISH_INVALID)
 
-    scopes = _count(
+    scopes = _scoped_count(
         ctx, 'SELECT COUNT(*) AS n FROM promotion_scopes WHERE promotion_id = ?',
         [promotion_id])
     if scopes is None:
@@ -693,7 +693,7 @@ def retail_promotion_publish(ctx: GuardContext) -> GuardResult:
             '促销 %s 未声明适用范围，不能发布（scope_min_one）' % promotion_id,
             'promotion_id', RETAIL_PROMOTION_PUBLISH_INVALID)
 
-    conflicts = _count(
+    conflicts = _scoped_count(
         ctx,
         'SELECT COUNT(*) AS n FROM promotions p '
         '  JOIN promotion_rules r ON r.promotion_id = p.id '
@@ -738,7 +738,7 @@ def retail_clearance_apply(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail('日清执行必须指定日清单', 'id',
                                 RETAIL_CLEARANCE_APPLY_INVALID)
 
-    lines = _load_all(
+    lines = _scoped_load_all(
         ctx,
         'SELECT id, line_no, qty_before, qty_cleared, qty_damaged, '
         'disposal_mode, discount_tiers FROM store_stock_clearance_lines '
@@ -827,7 +827,7 @@ def retail_txn_submit(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail('交易必须指定班次', 'shift_id',
                                 RETAIL_TXN_SUBMIT_INVALID)
 
-    profile = _load_one(
+    profile = _scoped_load_one(
         ctx, 'SELECT id, status, day_cutoff_time FROM store_profiles '
         'WHERE location_id = ?', [store_id])
     if profile is None:
@@ -842,7 +842,7 @@ def retail_txn_submit(ctx: GuardContext) -> GuardResult:
             % (store_id, profile.get('status')), 'store_id',
             RETAIL_TXN_SUBMIT_INVALID)
 
-    register = _load_one(
+    register = _scoped_load_one(
         ctx, 'SELECT id, store_id FROM store_cash_registers WHERE id = ?',
         [register_id])
     if register is not None:
@@ -854,7 +854,7 @@ def retail_txn_submit(ctx: GuardContext) -> GuardResult:
                 '收银台 %s 不属于门店 %s' % (register_id, store_id),
                 'register_id', RETAIL_TXN_SUBMIT_INVALID)
 
-    shift = _load_one(
+    shift = _scoped_load_one(
         ctx, 'SELECT id, store_id FROM store_shifts WHERE id = ?', [shift_id])
     if shift is not None:
         if not shift:
@@ -911,7 +911,7 @@ def retail_txn_void(ctx: GuardContext) -> GuardResult:
     business_date = _text(old.get('business_date') or data.get('business_date'))
     if business_date:
         store_id = _to_int(old.get('store_id') or data.get('store_id'))
-        profile = _load_one(
+        profile = _scoped_load_one(
             ctx, 'SELECT day_cutoff_time FROM store_profiles WHERE location_id = ?',
             [store_id]) if store_id else None
         if profile is not None:
@@ -923,7 +923,7 @@ def retail_txn_void(ctx: GuardContext) -> GuardResult:
                     % (business_date[:10], today), 'status',
                     RETAIL_TXN_VOID_INVALID)
 
-    closed = _count(
+    closed = _scoped_count(
         ctx,
         "SELECT COUNT(*) AS n FROM store_day_closes "
         "WHERE store_id = ? AND business_date <= ? AND status = 'closed'",
@@ -967,7 +967,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
     if not store_id or not business_date:
         return GuardResult.pass_()
 
-    open_shifts = _count(
+    open_shifts = _scoped_count(
         ctx,
         'SELECT COUNT(*) AS n FROM store_shifts WHERE store_id = ? '
         "AND date(business_date) = ? "
@@ -978,7 +978,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
             '仍有 %s 个班次未 closed，不能关账' % open_shifts, 'status',
             RETAIL_DAY_CLOSE_SHIFT_OPEN)
 
-    coverage = _load_all(
+    coverage = _scoped_load_all(
         ctx,
         'SELECT s.id AS shift_id, COUNT(cs.id) AS n '
         'FROM store_shifts s '
@@ -1001,7 +1001,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
                 '班次 %s 缺少 closed 钱箱记录，不能关账' % missing, 'status',
                 RETAIL_DAY_CLOSE_DRAWER_MISSING)
 
-    expected_rows = _load_all(
+    expected_rows = _scoped_load_all(
         ctx,
         'SELECT p.tender_type AS tender_type, '
         "COALESCE(SUM(CASE WHEN p.direction = 'in' THEN p.amount "
@@ -1013,7 +1013,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
         'GROUP BY p.tender_type',
         [store_id, business_date])
     if expected_rows is not None:
-        declared_tenders = {row.get('tender_type') for row in (_load_all(
+        declared_tenders = {row.get('tender_type') for row in (_scoped_load_all(
             ctx,
             'SELECT DISTINCT d.tender_type AS tender_type '
             'FROM store_shift_declarations d '
@@ -1021,7 +1021,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
             "WHERE d.type = 'tender_declaration' AND s.store_id = ? "
             'AND date(s.business_date) = ?',
             [store_id, business_date]) or [])}
-        drawer_cash = _count(
+        drawer_cash = _scoped_count(
             ctx,
             'SELECT COUNT(*) AS n FROM cash_drawer_sessions cs '
             'JOIN store_shifts s ON s.id = cs.shift_id '
@@ -1044,7 +1044,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
                 '支付方式 %s 期望非零但缺少声明，不能关账' % sorted(missing),
                 'status', RETAIL_DAY_CLOSE_DECLARATION_MISSING)
 
-    in_transit = _count(
+    in_transit = _scoped_count(
         ctx,
         'SELECT COUNT(*) AS n FROM retail_transactions '
         'WHERE store_id = ? AND date(business_date) = ? '
@@ -1056,7 +1056,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
             'status', RETAIL_DAY_CLOSE_TXN_IN_TRANSIT)
 
     day_close_id = _to_int(old.get('id')) or _to_int(ctx.row_id)
-    lines = _load_all(
+    lines = _scoped_load_all(
         ctx,
         'SELECT tender_type, diff_amount, diff_type, diff_reason '
         'FROM store_day_close_lines WHERE store_day_close_id = ?',
@@ -1078,7 +1078,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
                 '支付方式 %s 差异 %s 超阈值，必须填写差异原因' % (tender, diff),
                 'status', RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED)
         origin_key = 'store_day_close:%s:variance:%s' % (day_close_id, tender)
-        status = _load_one(
+        status = _scoped_load_one(
             ctx, 'SELECT status FROM tasks WHERE origin_key = ? '
                  'ORDER BY created_at DESC, id DESC LIMIT 1', [origin_key])
         if status is None:
@@ -1093,7 +1093,7 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
 
 def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
     """现金差异阈值（控制参数；缺表 / 缺值回落 20）。"""
-    row = _load_one(
+    row = _scoped_load_one(
         ctx,
         'SELECT v.value AS value, d.default_value AS default_value '
         'FROM control_parameter_defs d '
@@ -1118,7 +1118,7 @@ def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
 def _param_bool(ctx: GuardContext, store_id: int, code: str,
                 default: bool = False) -> bool:
     """读取布尔型控制参数（缺表 / 缺值回落默认值）。"""
-    row = _load_one(
+    row = _scoped_load_one(
         ctx,
         'SELECT v.value AS value, d.default_value AS default_value '
         'FROM control_parameter_defs d '
@@ -1164,7 +1164,7 @@ def retail_return_create(ctx: GuardContext) -> GuardResult:
     original_txn_id = _to_int(data.get('original_transaction_id'))
     original_store_id = _to_int(data.get('original_store_id'))
     if original_txn_id:
-        txn = _load_one(
+        txn = _scoped_load_one(
             ctx, 'SELECT id, store_id, status FROM retail_transactions '
                  'WHERE id = ? AND tenant_id = ?',
             [original_txn_id, tenant_id()])
@@ -1222,7 +1222,7 @@ def retail_return_post(ctx: GuardContext) -> GuardResult:
     if not return_id:
         return GuardResult.pass_()
 
-    lines = _load_all(
+    lines = _scoped_load_all(
         ctx, 'SELECT line_refund_amount, inventory_disposition '
              'FROM retail_return_lines WHERE retail_return_id = ? '
              'AND tenant_id = ?',
@@ -1236,7 +1236,7 @@ def retail_return_post(ctx: GuardContext) -> GuardResult:
                 '退货行处置非法: %r' % disposition,
                 'inventory_disposition', RETAIL_RETURN_POST_INVALID)
 
-    payments = _load_all(
+    payments = _scoped_load_all(
         ctx,
         "SELECT COALESCE(SUM(amount), 0) AS total FROM retail_payments "
         "WHERE retail_return_id = ? AND direction = 'out' "
@@ -1276,7 +1276,7 @@ def retail_return_reverse(ctx: GuardContext) -> GuardResult:
     return_id = _to_int(old.get('id')) or _to_int(ctx.row_id)
     if not return_id:
         return GuardResult.pass_()
-    existing = _load_all(
+    existing = _scoped_load_all(
         ctx,
         'SELECT id FROM retail_returns WHERE reversal_of_return_id = ? '
         'AND id != ? AND tenant_id = ?',

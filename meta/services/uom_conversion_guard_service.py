@@ -35,6 +35,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.coercion import as_bool
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.uom_quantity_service import UomQuantityService
 
 logger = logging.getLogger(__name__)
@@ -586,31 +587,31 @@ class UomConversionGuardService:
 
     # ---------- 查询（可覆写，便于单测注入）----------
 
-    def _one(self, sql: str, params: list) -> Optional[Dict[str, Any]]:
+    def _tenant_scoped_one(self, sql: str, params: list) -> Optional[Dict[str, Any]]:
         try:
-            rows = self.ds.query(sql, params)
+            rows = tenant_scoped_query(self.ds, sql, params)
         except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
             logger.warning(f'[uom_conversion_guard] 查询失败: {e}')
             return None
         return rows[0] if rows else None
 
-    def _rows(self, sql: str, params: list) -> Optional[list]:
+    def _tenant_scoped_rows(self, sql: str, params: list) -> Optional[list]:
         """多行查询；失败返回 None（与「无行」的 [] 区分，供 fail-open 判定）。"""
         try:
-            return self.ds.query(sql, params)
+            return tenant_scoped_query(self.ds, sql, params)
         except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
             logger.warning(f'[uom_conversion_guard] 查询失败: {e}')
             return None
 
     def _fetch_item_conversions(self, item_id: Any) -> Optional[list]:
         """该物料的全部换算行（`level_no` / `factor` 用于层级校验）。"""
-        return self._rows(
+        return self._tenant_scoped_rows(
             f"SELECT id, level_no, factor FROM {self.ITEM_CONV_TABLE}"
             " WHERE item_id = ? AND tenant_id = ?",
             [item_id, int(current_tenant_id())])
 
     def _fetch_item(self, item_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one(
+        return self._tenant_scoped_one(
             "SELECT id, code, item_type, base_uom, sales_uom, is_weighted, status,"
             " item_group_id, shelf_life_days, batch_tracked, serial_tracked,"
             " structure_role, style_code, near_expiry_days,"
@@ -619,7 +620,7 @@ class UomConversionGuardService:
 
     def _fetch_uom_decimal_places(self, uom_id: Any) -> Optional[int]:
         """单位的小数位数（I-01 称重前提）；取不到返回 None（fail-open）。"""
-        row = self._one(
+        row = self._tenant_scoped_one(
             f"SELECT id, decimal_places FROM {self.UOM_TABLE} WHERE id = ?",
             [uom_id])
         if not row:
@@ -638,23 +639,23 @@ class UomConversionGuardService:
         if exclude_id is not None:
             sql += " AND id <> ?"
             params.append(exclude_id)
-        return self._rows(sql, params)
+        return self._tenant_scoped_rows(sql, params)
 
     def _fetch_conversion_sales_flag(self, item_id: Any,
                                      uom_id: Any) -> Optional[Dict[str, Any]]:
         """该商品指定单位的换算行（I-10 只需 `is_sales_uom`）。"""
-        return self._one(
+        return self._tenant_scoped_one(
             f"SELECT id, is_sales_uom FROM {self.ITEM_CONV_TABLE}"
             " WHERE item_id = ? AND uom_id = ? AND tenant_id = ?",
             [item_id, uom_id, int(current_tenant_id())])
 
     def _fetch_uom(self, uom_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one(
+        return self._tenant_scoped_one(
             f"SELECT id, name, status, uom_group_id FROM {self.UOM_TABLE} WHERE id = ?",
             [uom_id])
 
     def _fetch_group(self, group_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one(
+        return self._tenant_scoped_one(
             f"SELECT id, name, base_uom_id, status FROM {self.GROUP_TABLE} WHERE id = ?",
             [group_id])
 
@@ -708,7 +709,7 @@ class UomConversionGuardService:
         """未结单据行引用数（I-13 口径③）；表缺失 / 查询失败按 0 计（fail-open）。"""
         total = 0
         for table, condition in _OPEN_DOC_UOM_REFS:
-            rows = self._rows(
+            rows = self._tenant_scoped_rows(
                 f"SELECT COUNT(*) AS cnt FROM {table}"
                 f" WHERE item_id = ? AND uom_id = ? AND {condition}",
                 [item_id, uom_id])
@@ -721,7 +722,7 @@ class UomConversionGuardService:
         return total
 
     def _count(self, sql: str, params: list) -> int:
-        row = self._one(sql, params)
+        row = self._tenant_scoped_one(sql, params)
         if not row:
             return 0
         try:

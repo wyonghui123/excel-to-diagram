@@ -15,6 +15,7 @@ import os
 import re
 
 from meta.core.declaration_loader import load_declaration
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -76,11 +77,6 @@ def get_numbering_map():
         if config:
             result[name[:-5]] = config
     return result
-
-
-_SEQUENCE_SQL = (
-    'SELECT code, pattern, scope_fields, date_field, start_value, on_exhaust '
-    'FROM number_sequences WHERE id = ?')
 
 
 def resolve_document_numbering(object_type):
@@ -148,15 +144,15 @@ class DocumentNumberService:
         if sequence_id in (None, ''):
             return self._fail(config, required, '单据类型未绑定编号序列')
 
-        rows = self._ds.query(_SEQUENCE_SQL, [sequence_id])
-        if not rows:
+        sequence = self._sequence_row(sequence_id)
+        if not sequence:
             return self._fail(config, required, '编号序列 %s 不存在' % sequence_id)
 
         from meta.core.number_sequence_engine import (
             NumberSequenceEngine, NumberSequenceError)
         try:
             return NumberSequenceEngine(self._ds).allocate(
-                dict(rows[0]), {},
+                dict(sequence), {},
                 {config['date_field']: date_value})
         except NumberSequenceError as error:
             # 序列存在但分配失败（耗尽 / 模式非法）属异常，不受 required 影响
@@ -310,7 +306,10 @@ class DocumentNumberService:
         return number
 
     def _sequence_row(self, sequence_id):
-        rows = self._ds.query(_SEQUENCE_SQL, [sequence_id])
+        rows = tenant_scoped_query(
+            self._ds,
+            'SELECT code, pattern, scope_fields, date_field, start_value, on_exhaust '
+            'FROM number_sequences WHERE id = ?', [sequence_id])
         return dict(rows[0]) if rows else None
 
     def _match_sequence_value(self, config, sequence, payload, number):

@@ -48,6 +48,7 @@ from meta.services.work_order_service import (
     _now,
 )
 from meta.core.coercion import as_float
+from meta.core.tenant_sql_guard import tenant_scoped_execute
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,8 @@ class WorkOrderClosureService(WorkOrderService):
         幂等：同工单同 finalized_at 已有快照则复用（不重算、不覆盖）。
         """
         work_order_id = work_order.get('id')
-        existing = self.ds.execute(
+        existing = tenant_scoped_execute(
+            self.ds,
             "SELECT id FROM work_order_cost_snapshot "
             "WHERE work_order_id = ? AND finalized_at = ? "
             "ORDER BY id DESC LIMIT 1",
@@ -155,11 +157,13 @@ class WorkOrderClosureService(WorkOrderService):
         if existing:
             return existing[0]
 
-        material = float(self.ds.execute(
+        material = float(tenant_scoped_execute(
+            self.ds,
             "SELECT COALESCE(SUM(COALESCE(issue_cost_amount, 0)), 0) "
             "FROM work_order_components WHERE work_order_id = ?",
             [work_order_id]).fetchone()[0] or 0)
-        outsourced = float(self.ds.execute(
+        outsourced = float(tenant_scoped_execute(
+            self.ds,
             "SELECT COALESCE(SUM(COALESCE(vil.net_amount, 0)), 0) "
             "FROM vendor_invoice_lines vil "
             "LEFT JOIN receipt_lines rl ON rl.id = vil.receipt_line_id "
@@ -175,7 +179,8 @@ class WorkOrderClosureService(WorkOrderService):
 
         labor = 0.0
         try:
-            labor = float(self.ds.execute(
+            labor = float(tenant_scoped_execute(
+                self.ds,
                 "SELECT COALESCE(SUM(COALESCE(cost_amount, 0)), 0) "
                 "FROM time_entries WHERE work_order_id = ?",
                 [work_order_id]).fetchone()[0] or 0)
@@ -205,7 +210,8 @@ class WorkOrderClosureService(WorkOrderService):
              coverage['coverage_id'], coverage['covered_labor_amount'],
              coverage['covered_parts_amount'], covered, billable,
              source_hash, finalized_at, finalized_by, tenant_id, _now()])
-        row = self.ds.execute(
+        row = tenant_scoped_execute(
+            self.ds,
             "SELECT id FROM work_order_cost_snapshot "
             "WHERE work_order_id = ? AND finalized_at = ? "
             "ORDER BY id DESC LIMIT 1",

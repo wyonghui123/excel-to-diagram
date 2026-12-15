@@ -86,7 +86,9 @@ class GuardContext:
     def query(self, sql: str, params: Sequence[Any] = ()) -> List[Any]:
         if self.data_source is None:
             raise GuardNotImplemented('守卫需要 data_source 才能执行查询')
-        return self.data_source.query(sql, list(params))
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+
+        return tenant_scoped_query(self.data_source, sql, list(params))
 
     def with_declaration(self, declaration: Mapping) -> 'GuardContext':
         return replace(self, declaration=declaration)

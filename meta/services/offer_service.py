@@ -28,11 +28,11 @@ from meta.services.recruiting_service import (
     _load,
     _must_load,
     _now,
-    _one,
     _optional_int,
     _optional_str,
     _record_id,
-    _rows,
+    _tenant_scoped_one,
+    _tenant_scoped_rows,
     project_application_stage,
 )
 
@@ -77,7 +77,7 @@ def _snapshot(offer: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> 
 
 
 def _next_revision_no(ds, offer_id: int) -> int:
-    row = _one(ds, 'SELECT MAX(revision_no) AS no FROM offer_revisions WHERE offer_id = ?',
+    row = _tenant_scoped_one(ds, 'SELECT MAX(revision_no) AS no FROM offer_revisions WHERE offer_id = ?',
                (int(offer_id),))
     return int((row or {}).get('no') or 0) + 1
 
@@ -110,7 +110,7 @@ def _count_inflight_offers(ds, position_id: int,
     if exclude_offer_id is not None:
         sql += ' AND id <> ?'
         params.append(int(exclude_offer_id))
-    row = _one(ds, sql, tuple(params))
+    row = _tenant_scoped_one(ds, sql, tuple(params))
     return int((row or {}).get('n') or 0)
 
 
@@ -150,7 +150,7 @@ def _offer_admission(ds, offer: Dict[str, Any], *, mode: str, delta: int = 1) ->
 def _ensure_person(ds, candidate: Dict[str, Any]) -> int:
     """候选人 → persons（parties.party_type='person'）建档；按 candidate_no 幂等。"""
     code = candidate.get('candidate_no') or 'CAND-%s' % candidate.get('id')
-    rows = _rows(ds, 'SELECT id FROM parties WHERE code = ? AND party_type = ?',
+    rows = _tenant_scoped_rows(ds, 'SELECT id FROM parties WHERE code = ? AND party_type = ?',
                  (code, 'person'))
     if rows:
         return int(rows[0]['id'])
@@ -182,7 +182,7 @@ def issue_offer(ds, *, application_id: int, base_salary: Any = None,
                              'APPLICATION_NOT_FOUND')
     if application.get('stage') in ('REJECTED', 'WITHDRAWN'):
         raise ValueError('APPLICATION_CLOSED')
-    if _one(ds, 'SELECT id FROM offers WHERE application_id = ?',
+    if _tenant_scoped_one(ds, 'SELECT id FROM offers WHERE application_id = ?',
             (int(application_id),)):
         raise ValueError('RECRUITING_OFFER_DUPLICATE')
 
@@ -256,7 +256,7 @@ def submit_offer(ds, offer_id: int, *, actor: str = '') -> Dict[str, Any]:
     plan = apply_state(ds, 'offer', OFFER_TABLE, 'submit', int(offer_id), record=offer)
 
     revision_no = int(offer.get('current_revision_no') or 1)
-    revision = _one(ds, 'SELECT id, approval_instance_id FROM offer_revisions '
+    revision = _tenant_scoped_one(ds, 'SELECT id, approval_instance_id FROM offer_revisions '
                         'WHERE offer_id = ? AND revision_no = ?',
                     (int(offer_id), revision_no))
     if revision is None:
@@ -428,7 +428,7 @@ def accept_offer(ds, offer_id: int, *, actor: str = 'system',
 
     # A-23：同一候选人已有在册雇佣 → 拒绝重复入职（不同 Offer 走不同 request_id，
     # 平台 hire() 只在同 request_id 内幂等，故此处显式守卫）
-    existing = _one(ds, "SELECT employee_id FROM employment WHERE person_id = ? "
+    existing = _tenant_scoped_one(ds, "SELECT employee_id FROM employment WHERE person_id = ? "
                         "AND status = 'active' LIMIT 1", (resolved_person,))
     if existing and existing.get('employee_id'):
         raise ValueError('RECRUITING_DUPLICATE_HIRE')
@@ -518,7 +518,7 @@ def expire_offers(ds, *, today: Optional[str] = None,
                   actor: str = 'system') -> Dict[str, Any]:
     """批量过期：ISSUED 且 expires_on < today → EXPIRED（可重复执行收敛）。"""
     as_of = str(today or date.today().isoformat())[:10]
-    rows = _rows(ds, 'SELECT id, offer_no FROM offers WHERE status = ? '
+    rows = _tenant_scoped_rows(ds, 'SELECT id, offer_no FROM offers WHERE status = ? '
                      'AND expires_on IS NOT NULL AND date(expires_on) < date(?)',
                  ('ISSUED', as_of))
     expired: List[Dict[str, Any]] = []

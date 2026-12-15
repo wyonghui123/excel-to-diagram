@@ -29,7 +29,8 @@ from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.line_items import LineItems
 from meta.core.rollup import sum_by_key
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
+from meta.core.tenant_sql_guard import (
+    has_tenant_column, tenant_condition, tenant_scoped_query)
 from meta.core.delivery.lifecycle import (
     DLV_TRANSIT_CONFIG_INVALID,
     DeliveryStateError,
@@ -282,7 +283,8 @@ class ShipmentService:
 
     def _existing_fingerprint(self, existing: Dict[str, Any]) -> Tuple:
         """既有单指纹：`order_id` + 物理表 `delivery_lines` 的 `{(schedule_id, planned_qty)}`。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT schedule_id, planned_qty FROM delivery_lines WHERE delivery_id = ?',
             [int(existing['id'])])
         lines = tuple(sorted((int(row['schedule_id']),
@@ -592,14 +594,16 @@ class ShipmentService:
         if _blank(order_id):
             return
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT o.id, COALESCE(t.document_category, \'\') '
                 'AS document_category FROM sales_orders o '
                 'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
                 'WHERE o.id = ?', [order_id])
             if not rows or rows[0].get('document_category') != RETURN_CATEGORY:
                 return
-            lines = self.ds.query(
+            lines = tenant_scoped_query(
+                self.ds,
                 'SELECT id, return_reason FROM sales_order_lines '
                 "WHERE order_id = ? "
                 "AND (status IS NULL OR status <> 'cancelled')", [order_id])
@@ -724,7 +728,8 @@ class ShipmentService:
                                 field_name='inventory',
                                 rule='DN_ISSUE_NOT_POSTED')
 
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, source_line_id FROM inventory_transactions '
             'WHERE source_event_key = ?',
             [source['source_event_key']])
@@ -1083,7 +1088,8 @@ class ShipmentService:
         if _blank(item_id):
             return False
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
         except Exception:  # noqa: BLE001 - 精简夹具缺列按非批次处理
             return False
@@ -1494,7 +1500,8 @@ class ShipmentService:
     def _item_serial_flags(self, item_id: Any) -> Dict[str, Any]:
         if _blank(item_id):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT serial_tracked, require_on_issue FROM items WHERE id = ?',
             [item_id])
         return rows[0] if rows else {}
@@ -1825,7 +1832,7 @@ class ShipmentService:
         cached = getattr(self, '_unified_cache', None)
         if cached is None:
             try:
-                self.ds.query('SELECT 1 FROM deliveries LIMIT 1')
+                tenant_scoped_query(self.ds, 'SELECT 1 FROM deliveries LIMIT 1')
                 cached = True
             except Exception:  # noqa: BLE001 - 旧库/夹具无 deliveries
                 cached = False

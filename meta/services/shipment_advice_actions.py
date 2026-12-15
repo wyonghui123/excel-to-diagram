@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import tenant_scoped_execute
 from meta.services.fulfillment_action_registrations import (
     _actor,
     _err,
@@ -61,7 +62,7 @@ def record_carrier_advice_handler(params: Dict[str, Any],
     if not shipment_id:
         return _err("承运商回执缺少 shipment_id / doc_ref")
 
-    row = _load_row(
+    row = _scoped_load_row(
         ds,
         "SELECT id, status FROM shipments WHERE id = ?",
         (shipment_id,),
@@ -105,7 +106,8 @@ def _existing_advice_event(ds: Any, shipment_id: Any,
                            advice_no: str) -> Optional[int]:
     """回读同 `advice_no` 的回执事件 id（幂等判断的唯一依据）。"""
     try:
-        rows = ds.execute(
+        rows = tenant_scoped_execute(
+            ds,
             "SELECT id, new_values FROM change_events "
             "WHERE object_type = ? AND object_id = ? AND event_type = ? "
             "ORDER BY id DESC LIMIT 100",

@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.control_parameter_service import ControlParameterResolver
 from meta.core.rule_keys import DIMENSION_FIELDS
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import tenant_condition, tenant_scoped_query
 from meta.core.work_order_status import (
     WORK_ORDER_STATUS_CANCELLED,
     WORK_ORDER_STATUS_CLOSED,
@@ -77,19 +77,23 @@ class ToleranceBasisConflictError(ValueError):
         super().__init__(message)
         self.scope = scope or {}
 
-_COMPLETION_SQL = (
-    'SELECT d.source_doc_id AS work_order_id, '
-    'COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) AS qty '
-    'FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id '
-    "WHERE d.doc_type = 'purchase_delivery' "
-    "AND d.source_doc_type = 'work_order' "
-    "AND d.status = 'posted' "
-    "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
-    "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
-    "AND (l.status IS NULL OR l.status <> 'cancelled') "
-    'AND d.source_doc_id IN (%s)'
-    '%s'
-    ' GROUP BY d.source_doc_id')
+def _tenant_scoped_completion_rows(ds: Any, marks: str, extra: str,
+                                   params: Iterable[Any]) -> List[Dict[str, Any]]:
+    """完工入库量查询（走租户作用域封装；SQL 模板集中在此函数）。"""
+    sql = (
+        'SELECT d.source_doc_id AS work_order_id, '
+        'COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) AS qty '
+        'FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id '
+        "WHERE d.doc_type = 'purchase_delivery' "
+        "AND d.source_doc_type = 'work_order' "
+        "AND d.status = 'posted' "
+        "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
+        "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
+        "AND (l.status IS NULL OR l.status <> 'cancelled') "
+        'AND d.source_doc_id IN (%s)'
+        '%s'
+        ' GROUP BY d.source_doc_id') % (marks, extra)
+    return tenant_scoped_query(ds, sql, list(params))
 
 
 def _placeholders(count: int) -> str:
@@ -129,9 +133,9 @@ def completion_by_work_order(
         if cond_l:
             extra += ' AND ' + cond_l
             params.extend(params_l)
-    sql = _COMPLETION_SQL % (_placeholders(len(ids)), extra)
     try:
-        rows = ds.query(sql, params)
+        rows = _tenant_scoped_completion_rows(
+            ds, _placeholders(len(ids)), extra, params)
     except Exception as error:  # noqa: BLE001 - 旧库 / 精简测试库缺表
         logger.warning('[work_order_completion] 完工入库量查询降级为空: %s',
                        error)
@@ -144,8 +148,8 @@ def completion_qty(ds: Any, work_order_id: Any) -> Optional[float]:
     if work_order_id in (None, ''):
         return None
     try:
-        rows = ds.query(
-            _COMPLETION_SQL % (_placeholders(1), ''), [work_order_id])
+        rows = _tenant_scoped_completion_rows(
+            ds, _placeholders(1), '', [work_order_id])
     except Exception as error:  # noqa: BLE001 - 旧库缺表时降级
         logger.debug('[work_order_completion] 完工入库量查询跳过: %s', error)
         return None
@@ -155,7 +159,8 @@ def completion_qty(ds: Any, work_order_id: Any) -> Optional[float]:
 def planned_qty(ds: Any, work_order_id: Any) -> Optional[float]:
     """工单计划数量；缺工单 / 查询失败返回 None。"""
     try:
-        rows = ds.query(
+        rows = tenant_scoped_query(
+            ds,
             'SELECT COALESCE(planned_qty, 0) AS qty FROM work_orders '
             'WHERE id = ?', [work_order_id])
     except Exception as error:  # noqa: BLE001
@@ -169,7 +174,8 @@ def _work_order_row(ds: Any, work_order_id: Any) -> Optional[Dict[str, Any]]:
     if work_order_id in (None, ''):
         return None
     try:
-        rows = ds.query('SELECT * FROM work_orders WHERE id = ?', [work_order_id])
+        rows = tenant_scoped_query(
+            ds, 'SELECT * FROM work_orders WHERE id = ?', [work_order_id])
     except Exception as error:  # noqa: BLE001 - 旧库 / 精简测试库缺表
         logger.debug('[work_order_completion] 工单行查询跳过: %s', error)
         return None
@@ -306,7 +312,8 @@ def completion_summary(ds: Any, work_order_id: Any) -> Dict[str, Any]:
 
 def _open_component_count(ds: Any, work_order_id: Any) -> int:
     try:
-        rows = ds.query(
+        rows = tenant_scoped_query(
+            ds,
             'SELECT COUNT(*) AS cnt FROM work_order_components '
             'WHERE work_order_id = ? '
             'AND COALESCE(qty_issued, 0) > COALESCE(qty_returned, 0)',
