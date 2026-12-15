@@ -335,3 +335,5 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 > - **R-21（P2）错误分类/HTTP 契约未统一**：API 响应无 `error_class`（VALIDATION/CONFLICT/TRANSIENT/AUTH）；`_txn_status`/`_return_status` 各自映射、无 503 `TRANSIENT`，原生异常可能 500；建议统一错误包与状态映射并补契约测试。
 > - **R-22（P2）作废时未 issued 库存出库单未清理**：`retail_posting.reverse_transaction` 对非 issued 出库单直接 `skipped=True`（视为无需冲正），若过账停在 draft/submitted/approved，作废后残留库存单据；建议取消/关闭未 issued 草稿单或明确留痕。
 > - **R-23（P2，归 R-1 财务协同）退款执行失败/重试无状态**：`retail_payments(out)` 过账即写 `registered`，无外部退款失败/重试/挂账状态与任务；现金/日结按已退处理，实际退款失败不可见；随 L1 支付域统一。
+>
+> 以上 R-16…R-23 已在 spec §12.7.15（v0.28）细化为 **D-R100–D-R108** + 6 条流程 + 验收映射 + 实施顺序：P1 第一批 R-16/R-17/R-19 → 第二批 R-18（迁移预留 `v578`）/R-21 → 第三批 R-22 与随 R-1 财务域的 R-20/R-23。

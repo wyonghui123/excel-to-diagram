@@ -1761,6 +1761,88 @@ def classify(diff, total_diff, non_zero_count):
 
 ---
 
+#### 12.7.15 零售逆向与异常处理细化（v0.28，R-16–R-23）
+
+> 范围：R4 交易作废/冲正、R5 退货/退款/冲正/换货、R1 班次/钱箱、R2 收货/盘点差异、R6 日结/迟到/差异任务；对应 TODOS R-16…R-23。
+> 方法：延续「单一事实源 × 元数据模型驱动」，先对标头部产品，再给裁定、流程与验收。
+
+**A. 头部产品对标（2026-12-15 研究）**
+
+1. **审计与权限**：Shopify POS 2026 上线 POS activity log，把高风险动作记到**具体员工 + 时间 + 设备 + 门店**：钱箱操作（open/add/remove/mid-session count）、手工折扣（整车/行）、交易作废（void）、退货与退款、客户资料访问、经理 override；POS 权限对退货换货、折扣、自定义销售、离线刷卡、超窗退货等支持 `允许 / 拒绝 / 需要批准（经理 PIN）` 三档。Square 的 Activity Log 跟踪 refunds/discounts/voided transactions；Lightspeed X-Series API 提供 `audit:read` scope；有赞云 POS 对退货、改价、反结账单独授权。→ **审计四要素 + 经理 override 留痕是头部标配**。
+2. **退款失败不是二态**：Shopify 退款排障覆盖「失败/待处理」原因（超额、超退款期、chargeback/争议、银行不可入账、渠道报错），详情落订单时间线；Square Refunds API 定义 `PENDING / COMPLETED / FAILED / REJECTED`，失败后同一 payment 不允许再次退款、需改其他方式补偿；有赞销售退款单以「退款成功」消息对外通知。→ **退款义务事实与执行状态必须分层，失败要有任务/替代方式/对账出口**。
+3. **离线是显式模式而非隐藏状态**：Shopify POS 离线功能明示白名单（部分功能不可用；恢复联网自动同步）；Square 离线刷卡单次离线会话最长 24h、72h 内必须上传，否则过期且资金收不到；离线支付在完成入账前不可取消/退款；D365 Store Commerce 支持 100+ 离线操作（本地 SQLite + 恢复同步）；有赞离线收银恢复后自动回传并支持抽查。→ **离线标记、白名单、时长/过期、同步后校验需在契约层显式定义**。
+4. **作废与冲正边界**：Oracle Xstore Post Void 仅允许**当日**交易，作废重置 tender/till 统计但保留 void 记录；Lightspeed 作废销售回库存、需原因、不可撤销，已有退货的销售不可再作废；X-Series 的 voided return 不回库存、原销售也不能再作废；SAP 对已过账货物移动走 VL09 反向过账/取消单据，而非直接改原单状态。→ **当日作废 + 跨日退货/冲正双轨正确；已过账库存必须走领域红字/冲销，不能只靠取消草稿单**。
+5. **审批与调整凭证**：Shopify 退货/退款可要求经理 PIN 批准；SAP 高级退货有校验与审批工作流、自动贷项凭证与 GL 过账；有赞日结强调现金差异要查因、保留交班/现金上交/异常说明。→ **审批任务要闭环；调整凭证/总账归财务域，零售输出结构化事实与任务**。
+6. **重试与幂等**：Stripe 要求 POST 带幂等键、保留首响应至少 24h、同键同参重试安全；错误响应需可分类决定是否重试。→ **统一错误分类 + 幂等键保留窗口 + 仅 TRANSIENT 可自动重试**。
+
+**B. 新增裁定 D-R100–D-R108**
+
+- **D-R100 退货冲正原子性 / 幂等 / 已过账库存路径（R-16）**：
+  ① `reverse_return` 的「原单→reversed + 新建冲正单 + 冲正过账」必须在**同一事务**内完成，任一步失败全部回滚（原单保持 `posted`，不产生半成品冲正单）；
+  ② 冲正库存处置不得只支持取消草稿单：库存单据 `draft/submitted/approved` 经库存领域服务取消/关闭（留痕 `cancelled`）；已 `posted/issued`（含 receipt 已入库、issue 已出库）必须走库存领域**反向单据/红字冲销**（如反向收货/反向出库），禁止直接改状态；库存域不支持时以 `RetailError` 409 `RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED` 明确拒绝并给处理指引，**禁止原生 `ValueError` 外溢 500**；
+  ③ `reverse` 必须幂等：已存在冲正单且 `posted` → 直接回执原结果；存在冲正单且 `approved`（上次失败未过账）→ 续过账而非报 `REVERSAL_CONFLICT`；仅存在未完成但无法续做时返回稳定冲突码；
+  ④ 所有库存单据状态判定集中一个映射函数，测试覆盖 4 种单据状态。
+- **D-R101 敏感动作审计四要素（R-17，衔接 D-R18/D-R22）**：
+  所有敏感写动作在**业务事务内**写平台审计日志（同一连接/事务，业务失败不落审计），至少包含：**操作人 `actor_id`、发生时间、设备/门店（`device_id`/`register_id`/`store_id`）、对象与变更（`object_type/id`、`before→after` 或关键字段、`reason_code`/`approval_ref`/`operator_note`）**。覆盖清单：交易作废/冲正、退货建单/提交审批/批准/驳回/过账/冲正、手工改价与手工折扣、强制开箱、盲关后补录、无原单/跨店/超窗/override 退货、班次作废、日结关账/差异审批。POS API 走统一审计装饰器/服务，禁止绕过 `action_executor` 或服务层不写审计；新增只读审计查询（按对象/操作人/时间段）供排查。
+- **D-R102 离线模式契约与离线价差（R-18，衔接 D-R20/D-R30）**：
+  ① 交易头新增结构化 `is_offline`（及可选同步批次 `sync_batch_id`），由 POS 显式上报，禁止靠“班次已关/时间晚”推断；
+  ② 离线白名单服务端硬校验：允许 开班/开单（现金、自定义手工支付、离线授权卡）/原单退货（原 tender、现金或已配置允许渠道）/盲关；**禁止** 跨店退货、无原单退货、价保退货、改价/改税、日结、审批类动作——白名单外返回 401/400 `OFFLINE_ACTION_FORBIDDEN`（R5 现 `is_offline` 待审需收紧为硬拒矩阵）；
+  ③ 离线成交价权威、不改原单净额/支付行；恢复联网/同步时服务端重算参考价，差额绝对值 ≥ `retail.offline_price_diff_threshold`（默认 0.01）时写入 `retail_transaction_discounts` `source='adjustment'`（只读派生行）+ 任务 `retail_transaction:<id>:offline_price_diff`，供人工复核/补差；
+  ④ 离线时长参数 `retail.offline_max_hours`（默认 24h）：超窗仍可按 D-R20 补传，但标 `late_settlement` + 任务并禁止再接离线卡单新授权（过期口径参考 Square 72h 硬过期）；离线支付授权/捕获状态归 L1 支付域（见 D-R107）。
+- **D-R103 退货审批任务闭环（R-19）**：
+  ① `create_return` 判定需审时，**同一事务**创建 `ApprovalTaskService` 审批任务（`origin_key='retail_return:<id>:approval'` 幂等），`pending_approval` 必须关联 `approval_task_id`；任务创建失败整单回滚；
+  ② `submit_approval` 对已 `pending_approval` 幂等返回已有 `task_id`（不得早退 `None`）；
+  ③ `approve/reject` 在同一事务更新退货状态 + 关闭/取消审批任务 + 写审计（D-R101），重复审批幂等；驳回保留原因且不可过账；
+  ④ 审批中心/待办列表能看到全部待审退货，不再只有调用者手工查单。
+- **D-R104 日结后调整凭证边界与任务契约（R-20，衔接 D-R62/D-R64/R-1）**：
+  零售不新建总账凭证表、不生成会计分录（维持 D-R62/D-R64）；R4 迟到结算、R5 跨日/跨店冲正、R6 差异统一生成**结构化调整任务**，`inputs` 至少含 `adjustment_type`、`store_id`、`original_business_date`、`tender_type`、`amount`、`currency`、`source_doc_type/id`、`reason`、`requires_approval`、`finance_handoff_status`；由财务域凭证/调整单消费（联动 R-1）。未完成调整不阻塞已关日结，但进入未决清单，下一营业日/月结前必须关闭；本 spec 明确 D-R20 的“调整凭证”指财务域凭证，而非零售新建表。
+- **D-R105 统一错误分类与响应契约（R-21）**：
+  所有错误响应统一为 `{success:false, code, error_class, message, details, retryable}`，`error_class ∈ {VALIDATION, AUTH, NOT_FOUND, CONFLICT, TRANSIENT, INTERNAL}`；HTTP 映射：VALIDATION=400、AUTH=401/403、NOT_FOUND=404、CONFLICT=409、TRANSIENT=503、INTERNAL=500；仅 `TRANSIENT`/`retryable=true` 允许客户端自动退避重试；保留既有顶层 `code/message/details` 兼容（新增字段不破坏旧客户端）；服务层禁止裸异常外溢（统一异常转译 + 兜底 `INTERNAL` 带 trace_id）；每类至少一条契约测试。
+- **D-R106 交易作废的库存草稿清理（R-22）**：
+  `retail_posting.reverse_transaction` 对非 `issued` 出库单不得直接 `skipped=True`：`draft/submitted/approved` 经库存服务取消/作废并留痕；`issued` 走 `issue_service.reverse()`；任一失败 → 冲正交易 `posting_state='failed'` + `posting_error` + 任务 `retail_transaction:<reversal_id>:post`；作废回执返回 `stock_docs[{doc_type,doc_id,status}]`。测试覆盖 4 种出库单状态。
+- **D-R107 退款执行状态分层（R-23，衔接 R-1 / D-R95）**：
+  `retail_payments(direction='out')` 只表达**退款义务事实**（行 `status='registered'`，负额补偿冲正沿用 D-R95）；外部支付/卡退款的执行状态（`PENDING/COMPLETED/FAILED/REJECTED`、重试次数、失败原因）归 L1 支付域持有；零售只存只读投影/消费事件。执行失败时：① 生成任务 `retail_return:<id>:refund_failed`（含 `payment_id`/`tender_type`/`amount`/失败原因）；② 日结与对账投影暴露未决退款；③ 换其他 tender 重试必须 override 权限 + 审批 + 审计，不得删除/覆盖原 `out` 行；④ 现金退款即时交付仍按现金日结口径（D-R82）。L1 未落地前以人工补录任务闭环，禁止零售自建“退款成功/失败”主状态。
+- **D-R108 幂等与重试统一规则（支撑 R-16/R-18/R-21）**：
+  POST/PUT/PATCH 幂等键由客户端提供或按（`store_id`,`device_id`,`local_seq`）派生；服务端持久化首请求状态码 + 响应体并保留 ≥24h；同键同参返回首结果（200 重放），同键异参返回 409 `IDEMPOTENCY_KEY_REUSED`；仅 `TRANSIENT`/网络断开场景允许自动重试（同键同参、指数退避上限 24h）；业务冲突/校验失败不自动重试；过账失败任务重试必须走显式动作并写审计（D-R101）。
+
+**C. 细化流程规范**
+
+1. **退货冲正流程（R5）**：
+   - 前置：原单 `status='posted'`；`reversal_of_return_id` 唯一（`uq_retail_return_reversal`）；
+   - 步骤（单事务）：校验原单/是否已有冲正单（幂等分支）→ 建冲正单（行负数量/负金额、`business_date`=当前营业日、`is_offline=0` 或沿用原单离线属性、原 tender `out` 负行）→ 处置冲销（草稿单取消；已过账单走库存域反向单；不支持→409 回滚）→ 退款负行写入 → 更新原单 `reversed` + 冲正单 `posted` → 写审计（D-R101）→ 跨日/原店已日结 → 生成调整任务（D-R104）。
+   - 失败：任一步抛错事务回滚；原单仍 `posted`；API 返回 D-R105 错误包；可安全重试。
+2. **交易作废流程（R4）**：保持仅**当日且未日结**可 void（跨日/已日结引导走 R5，D-R50）；void 单事务：原单 CAS `posted→voided` + 建反向交易（支付行 `direction='out'` 挂 reversal 交易）+ 反向支付/折扣 + 库存草稿单取消或已 issued 反向（D-R106）+ 审计；库存反向失败：反向交易 `posting_state='failed'` + 任务，原单仍 voided（资金已冲），可通过任务重试库存，回执列 `stock_docs` 状态。
+3. **离线/迟到流程（R4/R5/R6）**：
+   - 离线端显式 `is_offline=1`，按白名单收单（D-R102）；同步 `/transactions/{id}/sync` 同键幂等逐条处理，单条失败不回滚整批（部分成功回执）；
+   - 服务端判定迟到：班次已盲关/关或日结已关 → `settlement_posted=false` + 任务；不回写已关日结快照（D-R20/D-R67）；
+   - 同步后价差 → `adjustment` 折扣行 + 复核任务（不改支付净额）；超 `offline_max_hours` → 标迟到并告警；
+   - 退款失败/离线卡捕获失败归 L1，生成任务并进未决退款清单（D-R107）。
+4. **审批流程（R5 与 R3.1 通用）**：建单/提交触发审批 → 同事务建 `ApprovalTaskService` 任务（D-R103）→ 授权人 `approve`/`reject`（同事务改状态 + 关任务 + 审计）；待审期间不得过账/落库存/退款；驳回为终态；审批结果可重放。
+5. **日结后调整流程（R4/R5/R6 → 财务）**：调整任务统一 payload（D-R104）→ 财务域消费生成凭证/调整单 → 回写 `finance_handoff_status` → 任务关闭；零售不直接写总账、不改历史日结快照。
+6. **错误与重试流程（API 通用）**：统一错误包（D-R105）→ 客户端按 `error_class` / `retryable` 决策；`TRANSIENT` 用同幂等键重试（≤24h，D-R108）；`CONFLICT` 拉取最新快照人工/流程处理；所有敏感动作失败/成功均留审计（成功+业务同事务，失败可按系统日志/安全审计另行记录）。
+
+**D. 验收映射（落地时按此补测试）**
+
+| 编号 | 关键验收用例 |
+|---|---|
+| R-16 | 冲正事务失败回滚（原单仍 posted、无半成品冲正单）；冲正草稿库存单取消成功；冲正库存单据已 posted/issued → 走库存反向或稳定 409 `RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED`（绝不 500）；`reverse` 重放已 posted 回执 / approved 续过账幂等；4 种库存单据状态映射 |
+| R-17 | 每个敏感动作写一条审计（操作人/时间/设备门店/对象/前后值/原因）；失败事务不落审计；API 走统一审计入口覆盖清单 |
+| R-18 | `is_offline` 显式标记；离线白名单外返回 `OFFLINE_ACTION_FORBIDDEN`；恢复同步价差落 `adjustment` 折扣行 + `offline_price_diff` 任务且不改净额/支付；超 `offline_max_hours` 标迟到；断网→改价→恢复 E2E |
+| R-19 | `create_return` 需审同事务建 `retail_return:<id>:approval` 任务；`submit_approval` 返回 task_id；approve/reject 关任务 + 审计 + 幂等；任务创建失败整单回滚 |
+| R-20 | 迟到/跨日调整任务 payload 含 D-R104 字段；财务回写 handoff 状态；无新增零售凭证表；历史日结快照未被改写 |
+| R-21 | 6 类 `error_class` 至少各一条响应契约；HTTP/retryable 映射正确；未捕获异常统一 `INTERNAL` 无裸 500；旧字段兼容 |
+| R-22 | 作废时出库单 draft/submitted/approved 均被取消留痕；issued 走反向；反向失败 → failed + `:<reversal>:post` 任务 + 回执 `stock_docs` |
+| R-23 | `out` 行保持 registered 事实；L1 失败事件 → `retail_return:<id>:refund_failed` 任务 + 未决退款投影；换 tender 重试需权限/审批/审计且不删原行 |
+
+**E. 实施顺序与迁移**
+
+1. **P1 第一批**：R-16（冲正原子性/库存反向路径）、R-17（审计）、R-19（审批任务闭环）——不改表或仅补索引/参数，优先修 P1。
+2. **P1 第二批**：R-18 离线（新增迁移 `v578`，落地前确认迁移号未被他批占用）：`retail_transactions.is_offline`、`retail.offline_price_diff_threshold`、`retail.offline_max_hours`、`retail_transaction_discounts.source='adjustment'` 校验 + 同步价差任务；R-21 错误包统一。
+3. **P2 第三批**：R-22 作废库存草稿清理；R-20 调整任务 payload/handoff（随 R-1 财务域）；R-23 退款执行投影/任务（随 R-1 财务域接口落地）。
+4. 迁移原则：不改历史日结快照与既有 `v576/v577`；新表/列只加不改语义；测试夹具沿用真实迁移 DDL。
+
+---
+
 ## CHANGELOG
 
 | 版本 | 日期 | 变更 |
@@ -1792,6 +1874,7 @@ def classify(diff, total_diff, non_zero_count):
 | v0.25 | 2026-12-15 | R5 交付后「单一事实源 × 元数据模型」复核（§12.7.14）：① **8 项实证问题**——处置过账写入只读视图 `receipts`/`receipt_lines`（夹具自建物理表假绿，`inventory_issues` 绕过服务且直接改 `reversed`）、目标库存状态仅编码在 `remark`、多行退货按表头幂等丢行（docstring 称含 `source_line_id` 实际 `_find_doc` 只按表头）、超窗判定双实现双时钟（视图 UTC `julianday('now')` vs 服务本地 `date.today()`）、`retail_payments.status='reversed'` 死枚举与负额补偿双语义、POS 端点四处真源漂移、实收检验候选列与 `receipt_lines` 双源、`member_ref` 无索引 / 换货 1:1 锁死；② 新增裁定 **D-R91 写锚点过账**、**D-R92 处置目标结构化**、**D-R93 表头唯一 + 行幂等**、**D-R94 期限单源**、**D-R95 退款补偿式反冲**、**D-R96 路由漂移门禁**、**D-R97 实收检验真源在 receipt_lines**、**D-R98 线上单退货引用冻结**、**D-R99 一退多新单预留**；③ 同步 `docs/TODOS.md` R-2/R-3/R-4/R-8 并新增 R-9…R-15 |
 | v0.26 | 2026-12-15 | §12.7.14 落地（R-9 / R-10 / R-11 / R-12）：新增迁移 `v576__retail_return_inventory_align.py`（结构化 `target_stock_status` / `source_line_id`、`receipts`/`receipt_lines` 视图纳入 `retail_return`、可退视图改本地营业日 + `price_adjust_window_ok`）；`retail_return_posting` 改落 `deliveries`/`delivery_lines` 与 `inventory_issues`/`inventory_issue_lines` 并实现行级幂等 / 草稿冲正取消；服务 V5 改读视图窗口结果；测试 30+2 新增/回归、门禁全绿 |
 | v0.27 | 2026-12-15 | §12.7.14 E 待办清理批（无需业务决策项）：R-4 OpenAPI 重写 + 路由漂移门禁测试；R-5 服务级全链路 E2E（并修复 R6 `store_day_close_service` 两处 `float/Decimal` 混算）；R-7 线上 pickup 退货断言；R-8 声明契约改元数据遍历式；R-13 `retail_payments.status='reversed'` 注明预留；R-14 `ix_retail_transaction_member`（v577 迁移）+ `list_by_member` + 只读 `GET /retail/transactions?member_ref=`；spec §6.1 端点表同步 17 个操作 |
+| v0.28 | 2026-12-15 | 新增 §12.7.15 逆向与异常处理细化（R-16–R-23，衔接 TODOS 研究缺口）：① 头部对标（Shopify POS activity log/POS permissions/refund troubleshooting/offline；Square Activity Log/Refunds API 状态/offline 72h；Lightspeed void/audit scope；Oracle Xstore Post Void；SAP ARM 审批/贷项与 VL09 反向过账；有赞退货改价反结账授权/离线回传；Stripe 幂等键保留）；② 新增裁定 **D-R100 冲正原子性/幂等/已过账库存反向**、**D-R101 敏感动作审计四要素**、**D-R102 离线显式标记/白名单/价差 adjustment+任务/离线时长**、**D-R103 退货审批任务闭环**、**D-R104 调整凭证边界与任务 payload（D-R20 的“凭证”归财务域）**、**D-R105 统一 error_class + HTTP/retryable**、**D-R106 作废库存草稿单清理**、**D-R107 退款执行状态分层（L1）**、**D-R108 幂等键 24h 与重试规则**；③ 细化 6 条流程（退货冲正/交易作废/离线迟到/审批/日结调整/错误重试）与 R-16…R-23 验收映射、实施顺序（P1 先 R-16/R-17/R-19，R-18 预留 `v578`）；④ 追加逆向/异常处理头部产品 Sources |
 
 ---
 
@@ -1829,6 +1912,28 @@ def classify(diff, total_diff, non_zero_count):
 - [思迅班次对账与长短款](https://service.sixun.com.cn/KB/OnlineDocReading.aspx?ID=258)
 - [微盟营业款对账（应缴 / 实缴 / 差异）](https://help.weimob.com/os/article/6585)
 - [微信支付下载账单（T+1 / 三个月 / hash）](https://pay.wechatpay.cn/doc/v3/merchant/4013071218)
+
+逆向 / 异常处理（v0.28 §12.7.15）：
+- [Shopify POS activity log（高危动作 + 员工/时间/设备/门店，含 manager override）](https://changelog.shopify.com/posts/pos-activity-log)
+- [Shopify Help Center | Activity log for Shopify POS](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/staff-management/pos-activity-log)
+- [Shopify Help Center | Shopify POS permissions（允许/拒绝/需要经理批准）](https://help.shopify.com/en/manual/your-account/users/roles/permissions/pos-permissions)
+- [Shopify Help Center | Troubleshooting failed or pending Shopify Payments refunds](https://help.shopify.com/en/manual/payments/shopify-payments/refunds-troubleshooting)
+- [Shopify Help Center | Shopify POS offline features](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/selling-offline/offline-features)
+- [Square Developer | Refunds API（PENDING/COMPLETED/FAILED/REJECTED）](https://developer.squareup.com/reference/square/refunds-api)
+- [Square Support Center | Process offline payments with Square（24h/72h）](https://www.square.com/help/ca/en/article/7777-process-card-payments-with-offline-mode)
+- [Square Advanced Access | Activity Log（refunds/discounts/voided transactions）](https://squareup.com/us/en/staff/advanced-access?p=t)
+- [Lightspeed Retail X-Series | Voiding sales using the sales history](https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534112747291-Voiding-sales-using-the-sales-history)
+- [Lightspeed Retail X-Series | What is a voided return?](https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534147164187-What-is-a-voided-return)
+- [Lightspeed X-Series API | OAuth Scopes（audit:read）](https://x-series-api.lightspeedhq.com/v2026.01/docs/scopes)
+- [Oracle Retail Xstore | Post Void（仅当日、重置 tender/till）](https://docs.oracle.com/en/industries/retail/retail-xstore-point-of-service/21.0/rpxug/void.htm)
+- [SAP S/4HANA | Reversal process for Goods Receipts（VL09 反向过账）](https://ganeshsapscm.com/2026/04/21/reversal-process-steps-for-different-type-of-goods-receipts-in-sap-s-4-hana/)
+- [SAP Advanced Returns | 退货订单 + 替换订单 + 入库检验](https://fenginfo.com/3689.html)
+- [Dynamics 365 Commerce | Offline POS functionality](https://learn.microsoft.com/fil-ph/dynamics365/commerce/dev-itpro/pos-offline-functionality)
+- [Dynamics 365 Commerce | Store Commerce mobile offline support（100+ offline ops）](https://learn.microsoft.com/en-us/dynamics365/commerce/dev-itpro/store-commerce-mobile)
+- [Stripe Documentation | Idempotent requests（保留首响应 ≥24h）](https://docs.stripe.com/api/idempotent_requests)
+- [Stripe Documentation | Advanced error handling / retries](https://stripe.com/docs/error-low-level)
+- [有赞 | 云 POS 数据安全（退货/改价/反结账单独授权 + 离线回传）](https://www.youzan.com/wenwen/questions/youzan-cloud-pos-data-security)
+- [有赞新零售 | 门店收银系统操作流程：从开班到日结不乱账](https://www.xinlingshou.com/contents/articles/78972.html)
 
 仓库内：
 - [location.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/location.yaml)（`location_type` / `warehouse_role=store`）
