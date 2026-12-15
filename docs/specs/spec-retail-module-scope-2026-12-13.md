@@ -1843,6 +1843,54 @@ def classify(diff, total_diff, non_zero_count):
 
 ---
 
+#### 12.7.16 逆向/异常处理实现方案与任务（v0.29，SSOT × 元数据审视）
+
+> 范围：把 §12.7.15 的 D-R100–D-R108 落成可实现的方案与任务（T1–T8）；本次只细化方案，不改代码。
+> 审视基准：**一个事实只有一个真源；能复用平台元数据/服务的不新建；禁止第二份枚举/清单/映射**。
+
+**A. 单一事实源审视结论（必须先改掉/避免的重复）**
+
+| # | 主题 | 唯一真源（现状/计划） | 本次约束（禁止事项） |
+|---|---|---|---|
+| A1 | 错误分类 / HTTP | `meta/services/retail_common.py::RetailError` + 新增 `ERROR_CLASS_HTTP`（唯一映射表） | 删除 `retail_api._txn_status` / `_return_status` 两套端点级映射；所有路由只走一个 `_error_response()`；其他模块不得再定义 class→status 表 |
+| A2 | 审计日志 | 平台 `audit_logs` + `meta.core.audit_service.write_business_audit()` / `AuditService.log()`；遵循 `.trae/rules/audit-compliance.md`（禁止直接 INSERT；审计失败不回滚业务，异步/独立事务 + 重试）；业务 YAML 的 `audit:` 声明仍为字段级真源 | 不新建 `retail_audit_logs` 表；四要素/前后值统一放 `extra_data`（键名固定：`actor_id/device_id/register_id/store_id/before/after/reason_code/approval_ref/trace_id`）；薄封装 `meta/services/retail_audit.py` 只做参数组装，不重写落库 |
+| A3 | 幂等 / 重试 | 平台 **已有** `meta/core/idempotency.py`（`read_client_key/assert_key_sane/fingerprint_payload/check_client_key`）+ `task_idempotency` 表（`claim_idempotent/complete_idempotent/get_idempotent`，`scope='http'`）；业务自然键继续用 `(store_id, device_id, local_seq)` 与状态幂等 | 不新建 HTTP 幂等表；不另写第二套 key 解析；`Idempotency-Key` 与 `_idempotency_key` 兼容走平台头读取；灰度参数 `retail.require_idempotency_key` 默认 `false`（开启后缺键返回 400），首响应结果写入 `task_idempotency.result` 保留 ≥24h |
+| A4 | 离线策略 | 交易字段 `retail_transactions.is_offline`（YAML + 迁移）+ 控制参数 `retail.offline_action_matrix`（JSON，白名单唯一清单）、`retail.offline_price_diff_threshold`、`retail.offline_max_hours`；`meta/services/retail_offline_policy.py` 唯一校验入口 | 白名单不得在 API/服务/OpenAPI 各写一份；现有 `is_offline` 仅 R5 有，R4 需补；存量行默认 `is_offline=0` |
+| A5 | 离线价差折扣行 | `retail_transaction_discounts`（`source` 复用既有枚举 `retail_discount_type` 的 `adjustment`，不新增枚举）；**元数据缺口**：现 `_assert_amounts/_allocate_discounts` 对全部折扣行求和，补 `affects_total INTEGER NOT NULL DEFAULT 1`（YAML + 迁移） | 价差备忘行写 `affects_total=0`，不参与头/行/支付三账断言与应付合计；`_payable_discount_total()` 作为唯一过滤入口，禁止各查询自行 SUM 全部折扣行；任务 `origin_key='retail_transaction:<id>:offline_price_diff'` |
+| A6 | 审批任务 | 平台 `tasks(type='approval')` + `retail_returns.yaml::approval`（已有 `approve_permission` 等）+ `ApprovalTaskService.create_task(object_type, record_id, actor=...)`；`retail_returns.approval_request_id` 继续存 `tasks.id`（不新增 `approval_task_id` 列） | 不新建审批表/不复制策略；需审建单与建任务同事务；在平台 `ApprovalTaskService` 补通用 `close_open_tasks(object_type, record_id, status, actor)`（决策动作直调 approve/reject 时兜底关闭），任务中心仍为唯一待办视图 |
+| A7 | 库存冲正 | 库存域服务：`ReceiptService.cancel`（仅 `draft`）/`ReceiptService.reverse`（已 `posted` 红冲）、`InventoryIssueService.cancel`（`draft/submitted/approved`）/`reverse`（`issued` 红冲）；文档状态枚举仍以库存 YAML 为准 | `retail_return_posting` / `retail_posting` 禁止直接 `UPDATE deliveries/inventory_issues` 状态；集中 `classify_stock_doc(kind, status)` 单一映射函数；`ReceiptService.reverse` 需取号/事务嵌套特性须在 T1 验证 |
+| A8 | 任务创建/载荷 | 平台 `tasks` + 抽公共 `meta/services/retail_tasks.py::ensure_task(origin_key, ...)`（现 R4/R5/R6 各自 `_ensure_task` 复制）；各任务 `inputs` 必填键集中定义（TASK_INPUT_CONTRACTS） | 不新建零售任务表；同 `origin_key` 只一条（`ensure_task` 幂等）；调整任务字段按 D-R104 固定 |
+| A9 | 退款执行状态 | L1 支付域（当前未落地）；零售 `retail_payments(direction='out').status` 只写 `registered` 事实，支付执行状态不落本表 | 不在零售新增退款状态枚举/不建“退款成功失败”主表；以 `retail_return:<id>:refund_failed` 任务 + 只读投影过渡（D-R107） |
+| A10 | 错误/审计/任务等元数据声明 | 优先复用既有 YAML：`retail_transactions.yaml`（新增 `is_offline` 字段）、`retail_transaction_discounts.yaml`（新增 `affects_total` 字段）；控制参数走既有 `control_parameter_defs/values`；无需新表/新对象 | 新字段需同步 `generated_schema.sql` 与迁移 `v578`；不改 v575/v576/v577 历史迁移；不新增错误码/参数的第二份清单 |
+
+**B. 实现任务分解（T1–T8，按实施批次排序）**
+
+| 任务 | 对应 | 文件/改动范围 | 关键实现要点 | 验证（沿 test.py 唯一入口） |
+|---|---|---|---|---|
+| **T1** 退货冲正原子化 + 库存领域反向 | R-16 / D-R100 | `meta/services/retail_return_service.py`、`meta/services/retail_return_posting.py`、`meta/api/retail_api.py`；测试 `test_retail_return_service.py`、`test_retail_return_api.py` | ① `reverse_return` 建单/冲正过账合入同一 `transaction_scope`，错误整体回滚；② `reverse` 幂等分支：已有冲正单 `posted` 回执、`approved` 续过账、`reversed` 冲突稳定码；③ 库存单据走 `ReceiptService`/`InventoryIssueService`（先 `classify_stock_doc`，draft→cancel、posted/issued→reverse、cancelled/reversed→幂等、submitted/approved 接收单→409 `RETAIL_RETURN_STOCK_DOC_STATE_INVALID`）；④ `ReceiptService.reverse` 取号在事务外的问题：先预检+预取号/验证嵌套透传，禁止半提交；⑤ 原生 `ValueError` 全转 `RetailError`；⑥ 新增 409 码 `RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED` / `..._STATE_INVALID` | `test_retail_return_service.py` 新增：失败回滚断言（原单仍 posted、无冲正单）、4 种库存状态、重放幂等、续过账；`test_retail_return_api.py` 409 而非 500；R6 日结/E2E 回归 18+1 |
+| **T2** 敏感动作审计四要素 | R-17 / D-R101 | 新增 `meta/services/retail_audit.py`（薄封装 `write_business_audit`）；改 `retail_return_service.py`、`retail_transaction_service.py`、`store_shift_service.py`、`cash_drawer_service.py`、`store_receipt_service.py`、`store_clearance_service.py`、`store_day_close_service.py`、`retail_api.py`；测试 `meta/tests/service/retail/test_retail_audit.py` | 覆盖清单见 D-R101；统一 `extra_data` 键（A2）；由服务层在业务成功后调用，不直接 INSERT；审计失败不影响业务（遵循规则，写失败日志+重试）；API 从请求上下文取 `device_id/register_id` 透传；审计读取复用平台审计查询接口（不新建表） | 逐敏感动作断言 `audit_logs` 行存在且 `actor_id/device_id/store_id/before/after/reason_code` 齐全；失败事务不落审计；用真实 `audit_logs` 迁移表做夹具 |
+| **T3** 退货审批任务闭环 | R-19 / D-R103 | `meta/services/retail_return_service.py`（create_return/submit_approval/approve/reject）、`meta/services/approval_task_service.py`（新增 `close_open_tasks`）；测试新增 `meta/tests/service/retail/test_retail_return_approval.py` | ① `needs_approval` 命中：insert 后同事务 `create_task('retail_return', return_id, actor)`，写 `approval_request_id=task_id`；`None` 则抛错回滚；② 免审仍直通 `approved`；③ `submit_approval` 对 pending 幂等返回 `approval_request_id`；④ `approve/reject` 同事务状态 + `close_open_tasks(..., 'done'/'cancelled')` + 审计；⑤ 重复 approve/reject 幂等 | 新增用例：需审建单产生 tasks 行并写回 `approval_request_id`；任务中心能查到；approve/reject 后任务进入终态；重复调用幂等；回滚不留半态 |
+| **T4** 离线标记/白名单/价差（含迁移 v578） | R-18 / D-R102、D-R108 | 迁移 `meta/migrations/v578__retail_offline_and_adjustment_flags.py`；YAML：`retail_transactions.yaml`（`is_offline` + 索引 `(store_id, is_offline, business_date)`）、`retail_transaction_discounts.yaml`（`affects_total`）；`generated_schema.sql` 重生；新增 `meta/services/retail_offline_policy.py`；改 `retail_transaction_service.py`、`retail_return_service.py`、`retail_api.py`；测试 `test_v578...py`、离线用例、`test_retail_api_contract.py`（若端点校验字段） | ① `v578` 仅加列/索引 + 4 个控制参数定义（`offline_action_matrix` 默认 JSON、`offline_price_diff_threshold=0.01`、`offline_max_hours=24`、`require_idempotency_key=false`）；② `retail_transactions.submit` 接收并落 `is_offline`；`sync` 对离线单重算价差，≥阈值时写 `affects_total=0` 的 `adjustment` 折扣行 + `offline_price_diff` 任务（不改净额/支付）；③ `retail_return_service` 离线请求按矩阵硬拒（跨店/无单/价保）；④ 超时 `offline_max_hours` 仍补传但标 `late_settlement` + 任务；⑤ `_payable_discount_total()` 唯一过滤入口（三账断言/汇总） | 迁移测试 3+；断网→改价→恢复：净额/支付不变 + adjustment 行 `affects_total=0` + 任务存在；白名单外返回 `OFFLINE_ACTION_FORBIDDEN`；`sync_schema --check --against snapshot --tracked-only` 通过 |
+| **T5** 统一错误分类契约 | R-21 / D-R105 | `meta/services/retail_common.py`（`RetailError` 增 `error_class/retryable/to_dict`、`ERROR_CLASS_HTTP`）、`meta/api/retail_api.py` 单一 `_error_response` 替换两套映射；新增 `meta/tests/api/test_retail_error_contract.py` | 6 类 error_class + retryable；HTTP 映射集中一处；删除 `_txn_status/_return_status`；兜底 `INTERNAL` 500 带 `trace_id`，不泄漏 SQL/堆栈；保留顶层 `code/message/details` 兼容 | 6 类至少各一例断言 envelope/HTTP/retryable；未捕获异常走 INTERNAL；旧 API 测试全绿；`POST /returns/x/reverse` 不再 500 |
+| **T6** 幂等键统一（平台复用） | D-R108 | 新增 `meta/api/retail_idempotency.py`（装饰器，复用 `meta.core.idempotency` + `task_idempotency.claim/complete/get`，`scope='http'`）；挂到 `retail_api.py` 写路由；测试 `meta/tests/api/test_retail_idempotency_api.py` | 读 `Idempotency-Key`（兼容参数 `_idempotency_key`）→ `assert_key_sane` + `fingerprint_payload` → `claim_idempotent`；同键同参重放存库首响应；同键异参 409 `IDEMPOTENCY_KEY_REUSED`；缺键时按参数 `retail.require_idempotency_key` 决定 400/业务自然键；仅 `TRANSIENT` 可重试的合同测试（客户端行为契约写入测试） | 同键同参两次仅执行一次业务（计数断言）；同键异参 409；缺键开关两种模式；无新增幂等表（复用 `task_idempotency`） |
+| **T7** 交易作废库存草稿清理 | R-22 / D-R106 | `meta/services/retail_posting.py`、`meta/services/retail_transaction_service.py`；测试 `meta/tests/service/retail/test_retail_void_stock_cleanup.py` | `reverse_transaction` 不再对非 issued 直接 `skipped=True`：按 `InventoryIssueService.cancel`（draft/submitted/approved）/`reverse`（issued）走库存域；任一失败 → 冲正交易 `posting_state=failed` + `posting_error` + 任务；作废回执增 `stock_docs[]` | 4 种出库单状态各一例；反向失败落任务并可重试；作废接口回执结构断言 |
+| **T8** 调整任务契约 + 退款失败投影 | R-20 / R-23 / D-R104、D-R107（随 R-1） | 新增/扩展 `meta/services/retail_tasks.py`（`ensure_task` + `TASK_INPUT_CONTRACTS`）；改 `retail_return_service`、`retail_transaction_service`、`store_day_close_service`；测试 `test_retail_tasks_contract.py` | ① 抽 `ensure_task` 统一 R4/R5/R6 任务创建；② 调整任务 payload 补齐 D-R104 字段（`finance_handoff_status`）；③ 预留 L1 失败事件入口 `record_refund_failure(return_id, payment_id, reason)` → 建 `retail_return:<id>:refund_failed` 任务，不写 `retail_payments.status` 新值；④ 日结/对账读取未决退款任务投影（只读查询） | 任务 payload 契约断言；`origin_key` 唯一；L1 stub 事件 → 任务 + 投影出现；不改历史日结快照；不新增零售状态枚举 |
+
+**C. 实施批次与依赖**
+
+1. **P1 第一批（T1 + T2 + T3）**：无新表、无新迁移（仅可选小索引）；T1 依赖 A7 库存服务能力验证，T2/T3 无前置；完成后跑 R5 服务/守卫/API + R6 18 + E2E + 全量门禁。
+2. **P1 第二批（T4 + T5 + T6）**：T4 唯一新增迁移 `v578`（列/索引/参数；不动历史数据）；T5/T6 复用平台错误/幂等设施，无 schema。
+3. **P2 第三批（T7 + T8）**：T7 无迁移；T8 中 R-20/R-23 需等 R-1 财务域接口约定，可先落任务契约与 stub 入口。
+4. 每批单独提交；只暂存本批文件；不修改他人 worktree/迁移；迁移号落地前确认未被占用（若 `v578` 已被占，顺延并在迁移号表记录）。
+
+**D. 完成定义（每任务 DoD）**
+
+- 代码：方案 A 表约束全部满足（无重复映射/清单/表）；错误/审计/任务/库存状态均有唯一入口。
+- 测试：对应新增断言 + 既有 R1–R6 回归全绿（`python d:\filework\test.py --file <path>`，禁 pytest）；E2E 扩一条覆盖退货冲正失败回滚与成功路径。
+- 门禁：`sync_schema --check --against snapshot --tracked-only`、`declaration_gate`、`validate_ui_view_config`、`ruff E9` 通过；spec §12.7.16 与 TODOS 状态同步更新。
+
+---
+
 ## CHANGELOG
 
 | 版本 | 日期 | 变更 |
@@ -1875,6 +1923,7 @@ def classify(diff, total_diff, non_zero_count):
 | v0.26 | 2026-12-15 | §12.7.14 落地（R-9 / R-10 / R-11 / R-12）：新增迁移 `v576__retail_return_inventory_align.py`（结构化 `target_stock_status` / `source_line_id`、`receipts`/`receipt_lines` 视图纳入 `retail_return`、可退视图改本地营业日 + `price_adjust_window_ok`）；`retail_return_posting` 改落 `deliveries`/`delivery_lines` 与 `inventory_issues`/`inventory_issue_lines` 并实现行级幂等 / 草稿冲正取消；服务 V5 改读视图窗口结果；测试 30+2 新增/回归、门禁全绿 |
 | v0.27 | 2026-12-15 | §12.7.14 E 待办清理批（无需业务决策项）：R-4 OpenAPI 重写 + 路由漂移门禁测试；R-5 服务级全链路 E2E（并修复 R6 `store_day_close_service` 两处 `float/Decimal` 混算）；R-7 线上 pickup 退货断言；R-8 声明契约改元数据遍历式；R-13 `retail_payments.status='reversed'` 注明预留；R-14 `ix_retail_transaction_member`（v577 迁移）+ `list_by_member` + 只读 `GET /retail/transactions?member_ref=`；spec §6.1 端点表同步 17 个操作 |
 | v0.28 | 2026-12-15 | 新增 §12.7.15 逆向与异常处理细化（R-16–R-23，衔接 TODOS 研究缺口）：① 头部对标（Shopify POS activity log/POS permissions/refund troubleshooting/offline；Square Activity Log/Refunds API 状态/offline 72h；Lightspeed void/audit scope；Oracle Xstore Post Void；SAP ARM 审批/贷项与 VL09 反向过账；有赞退货改价反结账授权/离线回传；Stripe 幂等键保留）；② 新增裁定 **D-R100 冲正原子性/幂等/已过账库存反向**、**D-R101 敏感动作审计四要素**、**D-R102 离线显式标记/白名单/价差 adjustment+任务/离线时长**、**D-R103 退货审批任务闭环**、**D-R104 调整凭证边界与任务 payload（D-R20 的“凭证”归财务域）**、**D-R105 统一 error_class + HTTP/retryable**、**D-R106 作废库存草稿单清理**、**D-R107 退款执行状态分层（L1）**、**D-R108 幂等键 24h 与重试规则**；③ 细化 6 条流程（退货冲正/交易作废/离线迟到/审批/日结调整/错误重试）与 R-16…R-23 验收映射、实施顺序（P1 先 R-16/R-17/R-19，R-18 预留 `v578`）；④ 追加逆向/异常处理头部产品 Sources |
+| v0.29 | 2026-12-15 | 新增 §12.7.16 逆向/异常处理实现方案与任务（SSOT × 元数据审视）：A 单一事实源结论 10 项（错误映射单一入口、审计复用 `audit_logs`/`write_business_audit` 不直接 INSERT、幂等复用平台 `meta.core.idempotency` + `task_idempotency` 不建新表、离线白名单/价差参数单一真源、折扣表新增 `affects_total` 备忘标记避免污染三账、审批复用 `ApprovalTaskService`+`approval_request_id`、库存冲正只走 `ReceiptService`/`InventoryIssueService`、任务抽 `retail_tasks.ensure_task`、退款状态归 L1）；B 任务分解 **T1–T8**（文件范围/实现要点/测试验证）；C 三批实施顺序与依赖（P1 T1–T3 无迁移；T4 唯一迁移 `v578`；P2 T7–T8）；D 每任务 DoD 与测试/门禁 |
 
 ---
 

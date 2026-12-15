@@ -337,3 +337,15 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 > - **R-23（P2，归 R-1 财务协同）退款执行失败/重试无状态**：`retail_payments(out)` 过账即写 `registered`，无外部退款失败/重试/挂账状态与任务；现金/日结按已退处理，实际退款失败不可见；随 L1 支付域统一。
 >
 > 以上 R-16…R-23 已在 spec §12.7.15（v0.28）细化为 **D-R100–D-R108** + 6 条流程 + 验收映射 + 实施顺序：P1 第一批 R-16/R-17/R-19 → 第二批 R-18（迁移预留 `v578`）/R-21 → 第三批 R-22 与随 R-1 财务域的 R-20/R-23。
+>
+> 实现方案与任务已按 SSOT × 元数据模型审视细化（spec §12.7.16，v0.29）：
+> - **单一事实源约束**：错误映射集中 `retail_common.ERROR_CLASS_HTTP` 单入口；审计复用平台 `audit_logs`/`write_business_audit`（不直接 INSERT、不建零售审计表）；幂等复用平台 `meta.core.idempotency` + `task_idempotency`（不建新表）；离线白名单/阈值/时长走控制参数单一清单；折扣新增 `affects_total` 备忘标记（价差 adjustment 行不参与三账）；审批复用 `ApprovalTaskService` + `approval_request_id`（不新增字段）；库存冲正只走 `ReceiptService`/`InventoryIssueService`；任务抽 `retail_tasks.ensure_task`；退款执行状态归 L1。
+> - **T1（P1，R-16）** 退货冲正原子化 + 库存领域反向（`ReceiptService`/`InventoryIssueService`，409 稳定码，回滚/幂等/续过账）
+> - **T2（P1，R-17）** 敏感动作审计四要素（`retail_audit.py` 薄封装 + 覆盖清单 + 审计测试）
+> - **T3（P1，R-19）** 退货审批任务闭环（create_return 同事务建任务 + `approval_request_id` + approve/reject 关任务）
+> - **T4（P1，R-18）** 离线标记/白名单/价差 + 迁移 `v578`（`retail_transactions.is_offline`、`retail_transaction_discounts.affects_total`、4 个参数）
+> - **T5（P1，R-21）** 统一错误分类契约（`error_class/retryable` + 单一错误响应，删两套端点映射）
+> - **T6（P1，D-R108）** 幂等键统一（复用平台 `idempotency`/`task_idempotency` 装饰器 + `retail.require_idempotency_key` 灰度）
+> - **T7（P2，R-22）** 交易作废库存草稿单清理（4 状态映射 + `stock_docs` 回执）
+> - **T8（P2，R-20/R-23，随 R-1）** 调整任务契约 + 退款失败投影/stub 入口
+> - 实施顺序：P1-1 T1+T2+T3（无迁移）→ P1-2 T4+T5+T6（仅 T4 迁移 `v578`）→ P2 T7+T8；每批独立提交，门禁+回归按 spec §12.7.16 D。
