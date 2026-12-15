@@ -30,7 +30,8 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 业务流程实例
-  category: transactional
+  # [B9 2026-12-16] 承载审批/待生效/执行/恢复业务状态机，非纯交易流水
+  category: business_object
   aliases:
     - 流程实例
     - 业务流程
@@ -495,3 +496,67 @@ rules:
     to_state: processing
     triggers: [before_update]
     action_ref: "process_instance:resume"
+
+# [B9 2026-12-16] 单据画像 + 状态目录 + 动作级迁移声明（与 rules 一一对齐）
+document:
+  number_field: process_no
+  business_date_field: effective_date
+  state_field: state
+  document_type_field: process_type
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: in_progress, label: "进行中", category: normal, seq: 2}
+  - {code: pending_approval, label: "待审批", category: normal, seq: 3}
+  - {code: approved, label: "已批准", category: normal, seq: 4}
+  - {code: approved_waiting, label: "已批准待生效", category: normal, seq: 5}
+  - {code: processing, label: "执行中", category: normal, seq: 6}
+  - {code: failed, label: "执行失败", category: normal, seq: 7}
+  - {code: completed, label: "已完成", category: terminal, seq: 8}
+  - {code: rejected, label: "已驳回", category: terminal, seq: 9}
+  - {code: withdrawn, label: "已撤回", category: terminal, seq: 10}
+  - {code: reactivated, label: "已恢复", category: normal, seq: 11}
+  - {code: corrected, label: "已更正", category: terminal, seq: 12}
+  - {code: reversed, label: "已冲销", category: terminal, seq: 13}
+
+transitions:
+  - {action: submit, from: [draft], to: in_progress}
+  - {action: request_approval, from: [in_progress], to: pending_approval}
+  - {action: approve, from: [pending_approval], to: approved}
+  - {action: reject, from: [pending_approval], to: rejected}
+  - {action: schedule, from: [approved], to: approved_waiting}
+  - {action: withdraw, from: [approved], to: withdrawn}
+  - {action: start, from: [approved_waiting], to: processing}
+  - {action: fail, from: [approved_waiting], to: failed}
+  - {action: complete, from: [processing], to: completed}
+  - {action: correct, from: [processing], to: corrected}
+  - {action: reverse, from: [processing], to: reversed}
+  - {action: reactivate, from: [failed], to: reactivated}
+  - {action: resume, from: [reactivated], to: processing}
+
+# [B9 2026-12-16] 非初始态锁定流程身份字段
+state_field_policies:
+  in_progress:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  pending_approval:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  approved:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  approved_waiting:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  processing:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  failed:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  completed:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  rejected:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  withdrawn:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  reactivated:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  corrected:
+    readonly: [process_no, process_type, effective_date, subject_party_id]
+  reversed:
+    readonly: [process_no, process_type, effective_date, subject_party_id]

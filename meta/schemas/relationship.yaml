@@ -1734,6 +1734,7 @@ rules:
   scope: cross_field
   rule: source_bo_id != target_bo_id
   message: 源业务对象和目标业务对象不能相同
+  triggers: [before_save]
   severity: error
   priority: 100
 ui_view_config:

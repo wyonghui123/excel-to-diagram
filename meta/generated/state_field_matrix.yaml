@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 637a28faea49
+version: 87695fd5566d
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 72
-  covered: 72
+  total: 73
+  covered: 73
   uncovered: []
 objects:
   absence_request:
@@ -2731,6 +2731,120 @@ objects:
         - process_code
         - unit_price
         - work_date
+        hidden: []
+        required: []
+        writable_fields: []
+  process_instance:
+    schema: process_instance.yaml
+    state_field: state
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      approved_waiting:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      corrected:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      failed:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      in_progress:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      processing:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      reactivated:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      reversed:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+      withdrawn:
+        readonly:
+        - effective_date
+        - process_no
+        - process_type
+        - subject_party_id
         hidden: []
         required: []
         writable_fields: []
