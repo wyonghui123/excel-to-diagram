@@ -195,6 +195,22 @@ def test_slots_reserve_no_oversell_release_and_cutoff():
     with pytest.raises(OmniError) as exc:
         service.release_slot(1, 1, idempotency_key='order:999:slot:1')
     assert exc.value.code == 'PICKUP_SLOT_HOLD_NOT_FOUND'
+    # 订单取消/支付超时按订单前缀批量释放 + pickup_slot_release task
+    order_key = 'order:600:slot:1'
+    service.reserve_slot(1, 1, idempotency_key=order_key, actor='tester',
+                         moment='2026-12-15 10:10:00')
+    released = service.release_order_slots(
+        600, reason='payment_timeout', actor='tester',
+        moment='2026-12-15 10:20:00')
+    assert len(released['released']) == 1
+    assert released['released'][0]['idempotency_key'] == order_key
+    assert released['released'][0]['remaining'] == 1
+    assert released['task_id']
+    task = ds.query(
+        "SELECT * FROM tasks WHERE task_kind = 'pickup_slot_release'")[0]
+    assert task['code'] == 'pickup_slot_release:order:600'
+    replay = service.release_order_slots(600, moment='2026-12-15 10:20:01')
+    assert replay['released'] == []
     with pytest.raises(OmniError) as exc:
         service.reserve_slot(2, 1)
     assert exc.value.code == 'PICKUP_SLOT_CUTOFF'

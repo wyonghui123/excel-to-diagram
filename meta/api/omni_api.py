@@ -569,6 +569,21 @@ def pickup_release_slot_by_body():
     return jsonify({'success': True, 'data': result})
 
 
+@omni_bp.route('/pickup/slots/release-order', methods=['POST'])
+@omni_compat_bp.route('/pickup/slots/release-order', methods=['POST'])
+@require_permission('sales_order:update')
+def pickup_release_order_slots():
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).release_order_slots(
+            as_int(body.get('order_id')),
+            reason=body.get('reason') or 'order_cancelled',
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
 @omni_bp.route('/pickup', methods=['POST'])
 @omni_compat_bp.route('/pickup', methods=['POST'])
 @require_permission('sales_order:update')

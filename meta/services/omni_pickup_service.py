@@ -333,6 +333,51 @@ class OmniPickupService:
             [qty, current, as_int(slot_id)])
         return self._slot_payload(slot_id)
 
+    def release_order_slots(self, order_id: int,
+                            reason: str = 'order_cancelled',
+                            actor: Any = None,
+                            moment: Optional[str] = None
+                            ) -> Dict[str, Any]:
+        """订单取消/支付超时：按 order:{id}:slot:{slot_id} 释放全部时段占用。"""
+        order_id = as_int(order_id)
+        if not table_has_column(self.ds, 'holds', 'id'):
+            return {'order_id': order_id, 'released': [], 'skipped': [],
+                    'task_id': None}
+        prefix = 'order:%s:slot:' % order_id
+        active = rows(
+            self.ds,
+            "SELECT * FROM holds WHERE object_type = 'delivery_slot' "
+            'AND rule_key LIKE ? AND released_at IS NULL ORDER BY id',
+            [prefix + '%'])
+        released: List[Dict[str, Any]] = []
+        skipped: List[Dict[str, Any]] = []
+        for hold in active:
+            key = str(hold.get('rule_key'))
+            slot_id = as_int(hold.get('record_id'))
+            try:
+                result = self.release_slot(
+                    slot_id, idempotency_key=key, actor=actor,
+                    moment=moment)
+                released.append({
+                    'slot_id': slot_id, 'idempotency_key': key,
+                    'hold_id': result.get('hold_id'),
+                    'remaining': result.get('remaining')})
+            except OmniError as exc:
+                skipped.append({'slot_id': slot_id,
+                                'idempotency_key': key,
+                                'error': exc.code})
+        task_id = None
+        if active:
+            task_id = self._task(
+                '自提时段释放 order=%s' % order_id,
+                '订单取消/超时释放时段占用：%s' % reason,
+                'pickup_slot_release',
+                {'order_id': order_id, 'reason': reason,
+                 'released': released, 'skipped': skipped},
+                code='pickup_slot_release:order:%s' % order_id)
+        return {'order_id': order_id, 'released': released,
+                'skipped': skipped, 'task_id': task_id}
+
     # ------------------------------------------------------------------
     # B2-B5 自提单生命周期
     # ------------------------------------------------------------------
