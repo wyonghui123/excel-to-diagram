@@ -134,6 +134,11 @@ fields:
     semantics:
       meaning: 联系方式内容（PII）
       sensitivity: restricted
+      # [PII 2026-12-15] 统一声明到 semantics.pii（L3 按值形态脱敏；保留 restricted 兼容）
+      pii:
+        level: L3
+        mask: auto
+        revealable: false
     ui:
       widget: input
 

@@ -40,6 +40,13 @@ _L2_LAST4_FIELDS = {
     'qualification_holding': ('certificate_no',),
 }
 
+#: 行政读面统一标注为 L3、但 §7 定为「本人自见明文」的字段。
+#: 自助快照只返回本人数据，不因管理面掩码声明被整列裁剪。
+_SELF_VISIBLE_PII_FIELDS = {
+    'person_profile': ('mobile', 'email'),
+    'person_contact': ('value',),
+}
+
 #: 需要以「****+末四位」派生输出、且不返回原列的字段（原列本身为 L3）。
 _L2_LAST4_DERIVED = {
     'person_identification': (('id_number_last4', 'id_number_masked'),),
@@ -125,12 +132,13 @@ def _project_rows(object_id: str, rows: List[Dict[str, Any]]) -> List[Dict[str, 
     levels = _pii_levels(object_id)
     last4_fields = _L2_LAST4_FIELDS.get(object_id, ())
     derived = _L2_LAST4_DERIVED.get(object_id, ())
+    self_visible = _SELF_VISIBLE_PII_FIELDS.get(object_id, ())
 
     projected: List[Dict[str, Any]] = []
     for row in rows:
         item = {}
         for key, value in row.items():
-            if levels.get(key) in _DENY_LEVELS:
+            if levels.get(key) in _DENY_LEVELS and key not in self_visible:
                 continue
             item[key] = _mask_last4(value) if key in last4_fields else value
         for last4_key, target_key in derived:

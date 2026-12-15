@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from meta.core.field_masking_service import mask_record
+from meta.core.field_masking_service import _mask_pii_value, mask_record
 from meta.core.models import registry
 from meta.core.pii_targets import resolve_target
 from meta.services.import_export.export_headers_mixin import ExportHeadersMixin
@@ -112,3 +112,58 @@ def test_signature_participant_contact_masked_and_revealable():
     check = _export_checker()
     assert check(obj, email_field) is False
     assert check(obj, mobile_field) is False
+
+
+@pytest.mark.parametrize('object_type,field_id,mask', [
+    ('person_profile', 'mobile', 'phone'),
+    ('person_profile', 'email', 'email'),
+    ('person_contact', 'value', 'auto'),
+    ('occupational_health_exam', 'restriction_note', 'redacted'),
+])
+def test_hcm_legacy_restricted_declared_in_semantics_pii(object_type, field_id, mask):
+    """HCM 遗留 restricted 字段补齐 semantics.pii，保持 restricted 兼容且不可揭示。"""
+    obj, field = _field(object_type, field_id)
+    assert field.semantics.sensitivity == 'restricted'
+    pii = field.semantics.pii
+    assert pii['level'] == 'L3'
+    assert pii['mask'] == mask
+    assert pii['revealable'] is False
+    assert resolve_target(object_type, field_id) is None
+    assert ('%s:decrypt' % object_type) not in derive_object_permissions(obj)
+
+
+def test_hcm_pii_mask_strategies_preserve_restricted_output():
+    assert _mask_pii_value('phone', '13800138000') == '138****8000'
+    assert _mask_pii_value('email', 'alice@example.com') == 'a***@example.com'
+    assert _mask_pii_value('auto', 'alice@example.com') == 'a***@example.com'
+    assert _mask_pii_value('auto', '13800138000') == '138****8000'
+    assert _mask_pii_value('auto', '上海市浦东新区 1 号') == '[REDACTED]'
+
+
+def test_person_profile_and_contact_mask_output_unchanged():
+    profile = mask_record('person_profile', {
+        'id': 1,
+        'mobile': '13800138000',
+        'email': 'alice@example.com',
+    })
+    assert profile['mobile'] == '138****8000'
+    assert profile['email'] == 'a***@example.com'
+
+    phone_contact = mask_record('person_contact', {
+        'contact_type': 'mobile',
+        'value': '13800138000',
+    })
+    assert phone_contact['contact_type'] == 'mobile'
+    assert phone_contact['value'] == '138****8000'
+
+    email_contact = mask_record('person_contact', {
+        'contact_type': 'email',
+        'value': 'alice@example.com',
+    })
+    assert email_contact['value'] == 'a***@example.com'
+
+    address_contact = mask_record('person_contact', {
+        'contact_type': 'address',
+        'value': '上海市浦东新区 1 号',
+    })
+    assert address_contact['value'] == '[REDACTED]'

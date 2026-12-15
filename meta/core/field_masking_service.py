@@ -199,6 +199,13 @@ def _mask_pii_value(strategy: Optional[str], value: Any) -> Any:
         if not compact:
             return REDACTED
         return '*' * max(len(compact) - 4, 0) + compact[-4:]
+    if strategy == 'phone':
+        return _mask_phone(text)
+    if strategy == 'email':
+        return _mask_email(text)
+    if strategy == 'auto':
+        # [PII 2026-12-15] 与 restricted 兼容口径一致：按值形态判定邮箱 / 手机号 / 其他
+        return _mask_value('restricted', text)
     return REDACTED
 
 

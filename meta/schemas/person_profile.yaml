@@ -139,6 +139,11 @@ fields:
       # [P3 2026-10-29] PII 字段级安全域：restricted ⇒ 导出链路排除该列
       # 仅声明敏感度，不改变写面脱敏 / UI 可见性 / 日志脱敏（三者语义不同）
       sensitivity: restricted
+      # [PII 2026-12-15] 统一声明到 semantics.pii（L3 永久脱敏；保留 restricted 兼容）
+      pii:
+        level: L3
+        mask: phone
+        revealable: false
 
   - id: email
     name: 电子邮箱
@@ -151,6 +156,11 @@ fields:
       meaning: 电子邮箱（PII；简位登记见头部注释）
       # [P3 2026-10-29] 同上：restricted ⇒ 导出排除；不影响写面 / UI / 日志
       sensitivity: restricted
+      # [PII 2026-12-15] 统一声明到 semantics.pii（L3 永久脱敏；保留 restricted 兼容）
+      pii:
+        level: L3
+        mask: email
+        revealable: false
 
 indexes:
   # [D2-A] 1:1 强制：party_id 全局唯一（无部分条件 —— 档案表恒为 person）
