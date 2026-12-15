@@ -29,12 +29,27 @@ from meta.services.employee_self_service_service import (
     resolve_self_context,
     submit_request,
 )
+from meta.services.helpdesk import HelpdeskService, HelpdeskServiceError
+from meta.services.kb_article_service import (
+    KbArticleService,
+    KbArticleServiceError,
+    ROLE_EMPLOYEE,
+)
 
 logger = logging.getLogger(__name__)
 
 self_service_bp = Blueprint('self_service', __name__)
 
 _data_source = None
+
+# [B6-T4] 服务台/知识库业务错误码 → HTTP 状态（未登记按 400）
+_SERVICE_ERROR_STATUS = {
+    'KB_ARTICLE_NOT_FOUND': 404,
+    'KB_FEEDBACK_INVALID': 400,
+    'HELPDESK_CASE_NOT_FOUND': 404,
+    'HELPDESK_ELIGIBILITY_DENIED': 403,
+    'HELPDESK_CSAT_DUPLICATE': 409,
+}
 
 
 def init_self_service_api(data_source=None) -> None:
@@ -70,6 +85,11 @@ def _handle(fn):
         except SelfServiceError as exc:
             return error_response(str(exc), code=exc.code,
                                   status=exc.status_code)
+        except (HelpdeskServiceError, KbArticleServiceError) as exc:
+            return error_response(
+                getattr(exc, 'message', None) or str(exc),
+                code=exc.code,
+                status=_SERVICE_ERROR_STATUS.get(exc.code, 400))
         except ValueError as exc:
             return error_response(str(exc), code='SELF_INVALID_PARAM',
                                   status=400)
@@ -503,6 +523,156 @@ def get_payslip_pdf(payslip_id: int):
     }
     return Response(result['pdf'], mimetype='application/pdf',
                     headers=headers)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [B6-T4 2026-12-15] 员工帮助中心（/api/v1/self/help/*）
+#   所有接口按当前登录人过滤；工单仅 opened_by=当前用户；INTERNAL 消息由
+#   服务层 SQL + 结果侧双重过滤，本层不序列化任何 INTERNAL 内容。
+# ─────────────────────────────────────────────────────────────────────────────
+
+@self_service_bp.route('/api/v1/self/help/articles', methods=['GET'])
+@login_required
+@_handle
+def get_help_articles():
+    ds = _get_data_source()
+    _current_context(ds, allow_terminated=True)
+    limit_text = request.args.get('limit')
+    items = KbArticleService(ds).search_articles(
+        q=request.args.get('q') or '',
+        category=request.args.get('category') or '',
+        limit=int(limit_text) if limit_text else 50,
+        role=ROLE_EMPLOYEE)
+    return ok({'items': items})
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/articles/<int:article_id>', methods=['GET'])
+@login_required
+@_handle
+def get_help_article_detail(article_id: int):
+    ds = _get_data_source()
+    _current_context(ds, allow_terminated=True)
+    article = KbArticleService(ds).get_article(
+        article_id, role=ROLE_EMPLOYEE)
+    return ok(article)
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/articles/<int:article_id>/feedback',
+    methods=['POST'])
+@login_required
+@_handle
+def post_help_article_feedback(article_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    body = request.get_json(silent=True) or {}
+    result = KbArticleService(ds).submit_feedback(
+        article_id, body.get('helpful'),
+        reason_code=body.get('reason_code'),
+        query_text=body.get('query_text') or '',
+        source=body.get('source') or 'ARTICLE',
+        user_id=str(ctx.user_id))
+    return ok(result, '反馈已提交')
+
+
+@self_service_bp.route('/api/v1/self/help/cases', methods=['POST'])
+@login_required
+@_handle
+def post_help_case():
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    case = HelpdeskService(ds).employee_open_ticket(
+        {
+            'case_type_code': (body.get('type')
+                               or body.get('case_type_code') or ''),
+            'title': body.get('title'),
+            'description': body.get('description'),
+            'reason_code': body.get('reason_code'),
+            'reason_text': body.get('reason_text'),
+        },
+        opened_by=str(ctx.user_id),
+        author_name=ctx.name or '',
+        org_id=getattr(ctx, 'org_unit_id', None))
+    return ok({'case': case}, '工单已提交')
+
+
+@self_service_bp.route('/api/v1/self/help/cases', methods=['GET'])
+@login_required
+@_handle
+def get_my_help_cases():
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    items = HelpdeskService(ds).list_my_cases(
+        str(ctx.user_id),
+        status=request.args.get('status') or None,
+        limit=request.args.get('limit') or 20)
+    return ok({'items': items})
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/cases/<int:case_id>', methods=['GET'])
+@login_required
+@_handle
+def get_help_case_detail(case_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    data = HelpdeskService(ds).employee_case_detail(
+        case_id, str(ctx.user_id))
+    return ok(data)
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/cases/<int:case_id>/messages', methods=['POST'])
+@login_required
+@_handle
+def post_help_case_message(case_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    message = HelpdeskService(ds).employee_post_message(
+        case_id, body.get('body') or '', str(ctx.user_id),
+        author_name=ctx.name or '')
+    return ok({'message': message}, '回复已发送')
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/cases/<int:case_id>/close', methods=['POST'])
+@login_required
+@_handle
+def post_help_case_close(case_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    case = HelpdeskService(ds).employee_close(case_id, str(ctx.user_id))
+    return ok({'case': case}, '工单已关闭')
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/cases/<int:case_id>/reopen', methods=['POST'])
+@login_required
+@_handle
+def post_help_case_reopen(case_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    case = HelpdeskService(ds).employee_reopen(
+        case_id, body.get('reason') or '', str(ctx.user_id))
+    return ok({'case': case}, '工单已重开')
+
+
+@self_service_bp.route(
+    '/api/v1/self/help/cases/<int:case_id>/csat', methods=['POST'])
+@login_required
+@_handle
+def post_help_case_csat(case_id: int):
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    case = HelpdeskService(ds).employee_submit_csat(
+        case_id, body.get('score'), comment=body.get('comment') or '',
+        opened_by=str(ctx.user_id))
+    return ok({'case': case}, '满意度已提交')
 
 
 def register_self_service_blueprint(app) -> None:

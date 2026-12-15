@@ -57,6 +57,7 @@ HELPDESK_TYPE_NOT_SUPPORTED = 'HELPDESK_TYPE_NOT_SUPPORTED'
 HELPDESK_ELIGIBILITY_DENIED = 'HELPDESK_ELIGIBILITY_DENIED'
 HELPDESK_ALREADY_CLAIMED = 'HELPDESK_ALREADY_CLAIMED'
 HELPDESK_OWNER_REQUIRED = 'HELPDESK_OWNER_REQUIRED'
+HELPDESK_REQUESTER_REQUIRED = 'HELPDESK_REQUESTER_REQUIRED'
 HELPDESK_SEVERITY_INVALID = 'HELPDESK_SEVERITY_INVALID'
 HELPDESK_STATE_INVALID = 'HELPDESK_STATE_INVALID'
 HELPDESK_NOTE_REQUIRED = 'HELPDESK_NOTE_REQUIRED'
@@ -719,6 +720,136 @@ class HelpdeskService:
                         _CSAT_CONTRACT, payload,
                         NOTIFY_KEY_CSAT.format(case_id), case_id):
                     result['csat_invited'].append(case_id)
+
+    # ──────────────────────────────────────────────────────────────
+    # 8. 员工自助边界（T4：仅本人 + INTERNAL 双重过滤）
+    # ──────────────────────────────────────────────────────────────
+
+    def _employee_case(self, case_id: Any, opened_by: str) -> Dict[str, Any]:
+        """员工侧取工单：opened_by 必须等于当前用户，否则按不存在处理。"""
+        case = self._load_case(case_id)
+        if str(case.get('opened_by') or '') != str(opened_by or '').strip():
+            raise HelpdeskServiceError(
+                HELPDESK_CASE_NOT_FOUND,
+                '工单不存在: {0!r}'.format(case_id))
+        return case
+
+    def employee_open_ticket(self, payload: Dict[str, Any], opened_by: str,
+                             author_name: str = '', org_id: Any = None,
+                             commit: bool = True) -> Dict[str, Any]:
+        """员工自助建单：强制 PORTAL 渠道、请求人=当前用户、不可自设机密/严重度/责任人。"""
+        opened_by = str(opened_by or '').strip()
+        if not opened_by:
+            raise HelpdeskServiceError(
+                HELPDESK_REQUESTER_REQUIRED, '缺少当前用户（请求人）')
+        data = dict(payload or {})
+        for key in ('confidential', 'owner_user_id', 'severity', 'channel'):
+            data.pop(key, None)
+        if author_name:
+            data['author_name'] = author_name
+        if org_id not in (None, ''):
+            data['org_id'] = org_id
+        return self.open_ticket(
+            dict(data, channel='PORTAL', source_object_type='employee',
+                 source_object_id=opened_by),
+            actor=opened_by, commit=commit)
+
+    def list_my_cases(self, opened_by: str, status: Optional[str] = None,
+                      limit: int = 20) -> List[Dict[str, Any]]:
+        """我的工单列表（仅 opened_by=当前用户）。"""
+        opened_by = str(opened_by or '').strip()
+        if not opened_by:
+            return []
+        try:
+            limit_value = max(1, min(int(limit), 100))
+        except (TypeError, ValueError):
+            limit_value = 20
+        clauses = ['tenant_id = ?', 'opened_by = ?']
+        params: List[Any] = [self._tenant_id, opened_by]
+        if status:
+            clauses.append('status = ?')
+            params.append(str(status).strip())
+        return self._ds.query(
+            'SELECT * FROM cases WHERE {0} '
+            'ORDER BY opened_at DESC, id DESC LIMIT ?'.format(
+                ' AND '.join(clauses)),
+            params + [limit_value])
+
+    def employee_case_detail(self, case_id: Any,
+                             opened_by: str) -> Dict[str, Any]:
+        """员工工单详情：仅本人 + 仅 PUBLIC 消息（SQL 与结果侧双重过滤）。"""
+        case = self._employee_case(case_id, opened_by)
+        rows = self._ds.query(
+            'SELECT * FROM case_messages WHERE tenant_id = ? AND case_id = ? '
+            'AND visibility = ? ORDER BY created_at, id',
+            [self._tenant_id, case.get('id'), VISIBILITY_PUBLIC])
+        messages = [dict(row) for row in rows
+                    if str(row.get('visibility')) == VISIBILITY_PUBLIC]
+        cfg = self._cfg(case)
+        config = self._require_profile(cfg)
+        status = str(case.get('status') or '')
+        csat_enabled = (bool(config.get('csat_enabled'))
+                        and self._csat_globally_enabled())
+        csat_submitted = bool(case.get('csat_submitted_at'))
+        reopen_enabled, reopen_reason = self._reopen_allowed(case, cfg)
+        close_enabled = status == 'resolved'
+        csat_ready = csat_enabled and status in ('resolved', 'closed')
+        if not csat_enabled:
+            csat_reason = '该类型未开启满意度'
+        elif csat_submitted:
+            csat_reason = '满意度已提交'
+        elif not csat_ready:
+            csat_reason = '仅已解决/已关闭工单可提交满意度'
+        else:
+            csat_reason = ''
+        return {
+            'case': case,
+            'messages': messages,
+            'csat': {
+                'enabled': csat_enabled,
+                'submitted': csat_submitted,
+                'score': case.get('csat_score'),
+                'comment': case.get('csat_comment'),
+                'submitted_at': case.get('csat_submitted_at'),
+            },
+            'available_actions': [
+                {'code': 'close', 'enabled': close_enabled,
+                 'reason': '' if close_enabled else '仅已解决工单可关闭'},
+                {'code': 'reopen', 'enabled': bool(reopen_enabled),
+                 'reason': reopen_reason},
+                {'code': 'csat',
+                 'enabled': csat_ready and not csat_submitted,
+                 'reason': csat_reason},
+            ],
+        }
+
+    def employee_post_message(self, case_id: Any, body: str, opened_by: str,
+                              author_name: str = '',
+                              commit: bool = True) -> Dict[str, Any]:
+        """员工回复：强制 PUBLIC + EMPLOYEE 方向。"""
+        self._employee_case(case_id, opened_by)
+        return self.post_message(
+            case_id, body, visibility=VISIBILITY_PUBLIC,
+            direction=DIRECTION_EMPLOYEE, actor=str(opened_by),
+            author_name=author_name, commit=commit)
+
+    def employee_close(self, case_id: Any, opened_by: str,
+                       commit: bool = True) -> Dict[str, Any]:
+        self._employee_case(case_id, opened_by)
+        return self.close(case_id, actor=str(opened_by), commit=commit)
+
+    def employee_reopen(self, case_id: Any, reason: str, opened_by: str,
+                        commit: bool = True) -> Dict[str, Any]:
+        self._employee_case(case_id, opened_by)
+        return self.reopen(case_id, reason, actor=str(opened_by),
+                           commit=commit)
+
+    def employee_submit_csat(self, case_id: Any, score: Any, comment: str = '',
+                             opened_by: str = '',
+                             commit: bool = True) -> Dict[str, Any]:
+        self._employee_case(case_id, opened_by)
+        return self.submit_csat(case_id, score, comment=comment,
+                                actor=str(opened_by), commit=commit)
 
     def _on_hold(self, case_id: Any) -> bool:
         rows = self._ds.query(
