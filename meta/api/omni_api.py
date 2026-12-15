@@ -491,6 +491,32 @@ def pickup_release_slot(slot_id: int):
     return jsonify({'success': True, 'data': result})
 
 
+@omni_bp.route('/pickup/slots/reserve', methods=['POST'])
+@omni_compat_bp.route('/pickup/slots/reserve', methods=['POST'])
+@login_required
+def pickup_reserve_slot_by_body():
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).reserve_slot(
+            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup/slots/release', methods=['POST'])
+@omni_compat_bp.route('/pickup/slots/release', methods=['POST'])
+@login_required
+def pickup_release_slot_by_body():
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).release_slot(
+            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
 @omni_bp.route('/pickup', methods=['POST'])
 @omni_compat_bp.route('/pickup', methods=['POST'])
 @login_required
@@ -565,6 +591,24 @@ def pickup_curbside_checkin(pickup_id: int):
     return jsonify({'success': True, 'data': result})
 
 
+@omni_bp.route('/pickup/curbside/checkin', methods=['POST'])
+@omni_compat_bp.route('/pickup/curbside/checkin', methods=['POST'])
+@login_required
+def pickup_curbside_checkin_by_body():
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).checkin_curbside(
+            as_int(body.get('pickup_id')),
+            idempotency_key=body.get('idempotency_key'),
+            arrival_at=body.get('arrival_at'),
+            parking_space_ref=body.get('parking_space_ref'),
+            vehicle_plate_mask=body.get('vehicle_plate_mask'),
+            operator_id=body.get('operator_id') or _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
 @omni_bp.route('/pickup/expire', methods=['POST'])
 @omni_compat_bp.route('/pickup/expire', methods=['POST'])
 @login_required
@@ -578,7 +622,9 @@ def pickup_expire():
 
 
 @omni_bp.route('/store-workspace', methods=['GET'])
+@omni_bp.route('/store/workspace', methods=['GET'])
 @omni_compat_bp.route('/store-workspace', methods=['GET'])
+@omni_compat_bp.route('/store/workspace', methods=['GET'])
 @login_required
 def store_workspace():
     try:

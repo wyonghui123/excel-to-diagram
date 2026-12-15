@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from meta.services.omni_common import as_int, dumps_json, loads_json, now, \
-    rows, scoped_rows, table_has_column
+from meta.services.omni_common import as_float, as_int, dumps_json, \
+    loads_json, now, rows, scoped_rows, table_has_column
 from meta.services.omni_pickup_service import mask_name, mask_phone
 
 STORE_TASK_KINDS = (
@@ -87,6 +87,7 @@ class OmniStoreFulfillmentService:
                         'fulfillment_order_line' and \
                         as_int(task.get('doc_ref_id')) in local_line_ids:
                     task_count += 1
+        capacity = self._capacity_view(location_id, lines)
         return {
             'location_id': location_id,
             'generated_at': now(),
@@ -99,9 +100,46 @@ class OmniStoreFulfillmentService:
                                       if p.get('status') == 'ready']),
                 'open_tasks': task_count,
             },
+            'store_capacity_view': capacity,
             'fulfillment_lines': lines,
             'pickups': pickups,
             'task_kinds': list(STORE_TASK_KINDS),
+        }
+
+    def _capacity_view(self, location_id: int,
+                       lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+        daily_capacity = None
+        max_open_orders = None
+        if table_has_column(self.ds, 'location_fulfillment_profiles',
+                            'location_id'):
+            profiles = scoped_rows(
+                self.ds,
+                'SELECT * FROM location_fulfillment_profiles '
+                'WHERE location_id = ? ORDER BY id LIMIT 1',
+                [location_id], 'location_fulfillment_profiles')
+            if profiles:
+                daily_capacity = as_int(
+                    profiles[0].get('daily_capacity_qty')) or None
+                max_open_orders = as_int(
+                    profiles[0].get('max_open_orders')) or None
+        today_assigned = round(sum(
+            as_float(line.get('qty_requested')) for line in lines), 4)
+        open_orders = len({as_int(line.get('fulfillment_order_id'))
+                           for line in lines
+                           if as_int(line.get('fulfillment_order_id'))})
+        remaining = None
+        load_ratio = None
+        if daily_capacity:
+            remaining = max(0.0, round(daily_capacity - today_assigned, 4))
+            load_ratio = round(today_assigned / daily_capacity, 4)
+        return {
+            'location_id': location_id,
+            'daily_capacity_qty': daily_capacity,
+            'today_assigned_qty': today_assigned,
+            'open_order_qty': open_orders,
+            'max_open_orders': max_open_orders,
+            'remaining_capacity': remaining,
+            'load_ratio': load_ratio,
         }
 
     @staticmethod
