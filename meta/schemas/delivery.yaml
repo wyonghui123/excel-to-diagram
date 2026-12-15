@@ -804,6 +804,12 @@ audit:
     enabled: true
     fields: changed_only
 
+# [B3/B7] 交付单 posted 可达但通用过账逆向不适用：红冲由销售退货/收货反冲场景单据承接。
+doc_effect:
+  reversal: false
+  reversal_waiver:
+    reason: 交付单红冲经销售退货/收货反冲单据承接（reverse_delivery 状态动作仅关闭原单），不声明通用过账逆向面
+
 rules:
   - id: release_delivery
     name: 释放

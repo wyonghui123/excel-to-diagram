@@ -772,6 +772,10 @@ def lint_doc_flow():
     # 3) document 声明：必填键 + 字段引用 / 状态值可解析（可选键不强制补齐）
     for label, _schema_id, document, own_fields, state_codes in documents:
         for key in DOC_REQUIRED_KEYS:
+            # [B3/B7] 无 states 声明的事实/执行对象（如 task 1:1 扩展）无状态列可挂，
+            # document.state_field 仅在对象声明状态机时必填。
+            if key == "state_field" and not state_codes:
+                continue
             if not str(document.get(key) or "").strip():
                 violations.append((label, "document.%s" % key, "必填键缺失"))
         for key in DOC_HEADER_FIELD_KEYS:

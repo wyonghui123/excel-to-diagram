@@ -27,10 +27,10 @@ from meta.services.fulfillment_action_registrations import (
     _actor,
     _err,
     _get_ds,
-    _load_row,
     _loads,
     _ok,
     _payload,
+    _scoped_load_row,
     _shipment_id,
 )
 
