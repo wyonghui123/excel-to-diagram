@@ -371,3 +371,23 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | E-10 | 平台模式待裁决 | Q1 首平台/峰值；Q2 自研 vs 服务商/聚石塔/奇门；Q3 库存池/缓冲/配额；Q4 仓/门店/3PL/面单/优选；Q5 售后策略/退款拦截；Q6 对账深度/利润/凭证；Q7 会员客服评价是否不做；Q8 商品映射 vs 刊登；Q9 跨境；Q10 PII/原始报文留存 | 需产品/平台/财务/运营共同拍板 |
 
 > 下一步：若确认「全部平台售卖」，按 §11.7 Q1–Q10 与 D-E13…D-E20 裁决输出 `spec-b2c-ecommerce-module-scope-2026-12-15.md`（字段级契约、平台适配 SPI、状态映射、规则条件/动作 DSL、P0 单平台任务卡），并与 OMS/库存/财务对齐 `channel_order_raw→sales_orders` 边界、配额/同步策略接口、平台账单与利润口径。
+
+---
+
+## P1 - 全渠道（Omnichannel / Unified Commerce）研究（2026-12-15）
+
+> 研究稿：`docs/specs/research-omnichannel-retail-2026-12-15.md`（v0.1：统一库存/ATP · 门店履约 · 通退通换 · 会员 OneID · 结算与治理；未冻结 D-O1…D-O15）。
+
+| # | 结论/事项 | 说明 | 状态/下一步 |
+|---|---|---|---|
+| O-0 | 定位 | 全渠道不是新交易系统，是跨域能力层：策略配置 + 编排 + 读模型；不建 omni_orders/omni_inventory/omni_member 第二套事实 | 已形成研究结论 |
+| O-1 | 平台已有底座 | 零售 R1–R6；OMS 统一架构（BOPIS/门店发货/BORIS G8/配额 G5/换货 G7/G1–G10/T23–T30）；`fulfillment_pickup`；`inventory_reservation/lock/allocation_rules/quota_ledger`；`cases`/`service_request`/`holds`/`tasks`/`approval`；集成模块 | 已盘清 |
+| O-2 | 核心缺口（8 块） | ①门店履约档案与产能；②ATP/四层库存策略（展示锁/缓冲/配额/软硬锁/离线优先/校准）；③门店履约作业与任务；④BORIS/通退通换策略与两条退货链编排；⑤会员 OneID/权益（无 C 端会员域）；⑥结算/业绩归属/分账；⑦离线 POS（retail T4 v578 未落地）；⑧即时零售/O2O 适配 + 统一视图/KPI/客服 | 待 spec 细化 |
+| O-3 | 头部对照 | 国际：Shopify（Unified Commerce/POS/Store Fulfillment/BOPIS）、Salesforce（Commerce+OMS+OCI 统一库存/档案）、Manhattan Active Omni（ActiveOrder/ActiveStore）、Oracle（Xstore+OROMS 订单主记录/60+旅程）、Dynamics 365 Commerce（跨法人内部订单/门店履约）、OneStock BORIS；国内：有赞连锁八大通/全渠道会员通、微盟、万里牛（四层库存/软硬锁/五维路由/三类门店履约/五类防超卖/分润）、旺店通一盘货、美团牵牛花/思迅聚合外卖；研究：McKinsey 跨渠道库存池、TU/e BOPS/BORS 换货留存 | 10 条收敛见 §2.4 |
+| O-4 | 一盘货操作口径 | 四层库存解耦（实物在架→展示/物理锁→渠道专属配额→ATP）+ 动态安全缓冲 + 软锁/硬锁 + 离线 POS 物理成交优先（时间戳仲裁）+ 盘点校准；门店履约需「ATP/承诺 + 路由 + 门店作业」三件套 | 待冻结 D-O3/D-O4/D-O5 |
+| O-5 | 售后口径 | BORIS（线上买门店退）优先（TU/e 证明提升换货/留存）；`cases`/服务请求做售后入口与仲裁记录；执行复用销售退货/`retail_returns`/库存回补/退款；按原渠道退款路径策略化，不强并退货表；换货=退货+替换单（G7） | 待冻结 D-O6/D-O7 |
+| O-6 | 会员/结算/离线 | 会员 OneID：官方渠道+手机号/unionid 归并，单点积分等级账本，平台能力矩阵，储值二期；结算/业绩归属归财务域+规则配置（平台佣金/门店归属/导购/加盟内部结算/配送费补贴）；离线 POS 先交付 retail T4 | 待冻结 D-O8/D-O10/D-O11/D-O13 |
+| O-7 | 分期建议 | O0 裁决试点 → O1 门店档案+共享库存/ATP → O2 门店履约（ship-from-store+BOPIS）→ O3 BORIS 售后 → O4 会员 OneID+统一视图/客服 → O5 结算/业绩归属/对账 → O6 即时零售/BISRO/离线深化/预测补货 | 推荐 1 区域+1–2 直营门店先试点 |
+| O-8 | 待裁决 Q1–Q12 | 场景与门店角色/共享范围/履约旅程优先级/即时零售是否做/BORIS 规则/会员渠道与归并键/价格一致性/结算归属/离线 POS/数据权限/统一视图客服/试点 KPI | 需业务/财务/门店/平台方共同拍板 |
+
+> 下一步：裁决 Q1–Q12 与 D-O1…D-O15 后输出 `spec-omnichannel-module-scope-2026-12-15.md`（`location_fulfillment_profile`、库存策略/ATP 契约、路由规则、门店作业与自提核销、BORIS 售后策略、会员 OneID、结算归属），与 OMS G1–G10/T23–T30 对齐不重复对象；试点先跑「共享库存/ATP + 门店发货或自提 + BORIS」。
