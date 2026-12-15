@@ -1,6 +1,6 @@
 # HCM B6 HR 工单（HR Help Desk）规格
 
-- 版本：v1.8（2026-12-15）
+- 版本：v1.9（2026-12-15）
 - 范围：HCM Phase B6「HR 工单」——员工问询/事务异常/投诉申诉的受理、处理、SLA、知识库与满意度
 - 对标依据：[research-hcm-hr-helpdesk-b6-2026-12-14.md](research-hcm-hr-helpdesk-b6-2026-12-14.md)（Oracle Fusion Help Desk / Workday Help，16 条来源）
 - 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) B6；平台既有 [Case 规格](spec-platform-case-2026-11-19/spec.md)、[共享服务中心对象模型](spec-shared-service-center-object-model-2026-10-31.md)
@@ -38,6 +38,9 @@
 | D-B6-24 | 配置单一事实 | 每个 HR 类型的 SLA/关闭/重开口径只写在 `case_type.config`（建单时固化到 `due_at`/`first_response_due_at`）；全局参数只保留扫描间隔与 CSAT 总开关，**不设第二套默认值** |
 | D-B6-25 | 单一写入口 | 状态/阶段/责任人/解决/关闭/重开/CSAT/SLA 时间戳只能由 `CaseService` 或 HR 动作写入；列表内联编辑禁用这些字段（见 §2.8） |
 | D-B6-26 | 元数据声明位置 | 字段/枚举/权限/动作/UI 声明在 BO YAML；表/列/索引/业务种子行（`case_type`）在迁移；**同一事实不得在 YAML 与迁移各写一份**（见 §7.1） |
+| D-B6-27 | 通用页面与入口 | **不建 HR 专用页面、路由或页面组件**：工单工作台复用通用 `case` 对象页，知识库管理复用通用 `kb_article` 对象页，员工帮助中心是通用自助页。菜单入口由 BO `ui_view_config.menu` 声明经既有 `MenuAutoGenerator` 生成（**不手写菜单 SQL**）；域入口（如“HR 服务台 / HR 工单”）只是同一 `case` 通用页面的**预设视图**（按 `case_type.domain`/类型码筛选），入口名称是菜单数据而非代码分支（见 §5.1） |
+| D-B6-28 | 元数据驱动 UI 单一事实 | 列/筛选/详情分区/动作展示/标记/内联编辑白名单只来自 `ui_view_config`；动作可用性（`enabled/reason`）只来自 `case_type.config.allowed_actions` + `HelpdeskService.available_actions`（员工侧由自助 API 下发）；可建单类型与推荐分类只来自 `case_type` 行及 `case_type.config.kb_category`；前端**不硬编码 `domain='hr'`、状态、分类、可见性**，不维护第二份 UI 白名单 |
+| D-B6-29 | 自助入口通用 | `/self/help`、`/self/help/cases` 是通用自助帮助中心（按登录人隔离、仅 PUBLIC 消息），不是 HR 专属页；入口展示名/可建类型/分类来自菜单声明与 `case_type` 配置，其他内部服务台新增 `case_type` 后可直接复用同一自助界面 |
 
 ---
 
@@ -239,6 +242,9 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 | `kb_article.view_count` | 详情读取（缓存，可重建） | 不作为业务判定 |
 | 有用率/反馈分布 | 无（只写 `kb_article_feedback` 事件） | 读时聚合 |
 | 列表内联编辑 | 仅 `title` / `description` / `severity` 等非状态字段（按 `case.yaml` 声明） | 状态/阶段/责任人/时间戳一律走动作 |
+| 页面列/筛选/详情分区/动作展示/标记 | `ui_view_config`（BO YAML） | ui-meta 下发；页面不硬编码 |
+| 动作可用性 `enabled/reason` | `case_type.config.allowed_actions` + `HelpdeskService.available_actions` | 前端只渲染，不自行判断状态 |
+| 菜单入口/视图预设 | BO `ui_view_config.menu` 声明（生成器产出菜单，不手写 SQL）；域入口预设按 `case_type.domain`/类型码筛选 | 菜单权限控制可见；不复制页面/路由 |
 
 ---
 
@@ -256,8 +262,10 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 输入：`title`、`case_type_code`、`description`、`severity`（可选）、`reason_code`（可选，取值由 `case_type.reason_enum_type_id` 约束）、附件、`confidential`（员工不可自设，默认 false）。
 
+边界：员工自助建单（`/api/v1/self/help/cases`）不接受 `severity` / `confidential` / `owner_user_id` / `channel`，由服务强制 `channel='PORTAL'`、`confidential=false`、请求人=当前用户并忽略越权字段；代理建单可按元数据传 `severity`、`owner_user_id`。
+
 步骤：
-1. 校验 `case_type.domain='hr'`、`status='active'`、当前用户具备该类型 eligibility（`case_type.config.eligible_org_types` 可选）。
+1. 校验服务台 profile（`case_type.config` 含 `first_response_hours`，**不按 `domain='hr'` 硬编码**——HR 只是 `case_type.domain='hr'` 的一类服务台数据）、`status='active'`、当前用户具备该类型 eligibility（`case_type.config.eligible_org_types` 可选）。
 2. 创建 `case`：`status='open'`、`stage='triage'`、`opened_by=当前用户`、`channel='PORTAL'`（代理建单为 `AGENT`）、`org_id` 取用户主组织。
 3. 固化 SLA：`first_response_due_at = now + case_type.config.first_response_hours`（工作时间日历）；`due_at = now + case_type.due_days`。**只在此刻计算一次，后续配置变更不影响存量**。
 4. 写首条 `case_message(visibility=PUBLIC, direction=EMPLOYEE, body=description)`。
@@ -349,23 +357,38 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 ---
 
-## §5 UI
+## §5 UI（通用页面，元数据驱动）
 
-| 页面 | 形态 | 要点 |
+| 页面（通用形态） | 形态 | 要点 |
 |---|---|---|
-| 员工帮助中心 `/self/help` | 自助页 | 搜索框 + 分类 + 热门文章 + 「联系 HR」建单入口；建单前展示同分类 3 篇推荐 |
+| 员工帮助中心 `/self/help` | 自助页（通用自助能力） | 搜索框 + 分类 + 热门文章 + 建单入口（展示名由菜单/配置提供，当前 HR 为「联系 HR」）；建单前展示同分类 3 篇推荐 |
 | 我的工单 `/self/help/cases` | 自助列表 | 状态/时间线/未读；`views` 只声明 `table`（不引入看板） |
-| 工单详情（员工） | 自助详情 | PUBLIC 消息时间线、附件、关闭/重开、CSAT（一次） |
-| HR 工单工作台 | `case` 对象列表（`ui_view_config`） | 筛选：类型/状态/责任人/机密/超期；标记：我的队列、首响超期、解决超期；动作：认领/分派/升级/解决/关闭 |
-| 工单详情（HR） | `case` 详情 | 基本信息、消息时间线（PUBLIC/INTERNAL 分栏）、SLA 倒计时、关联知识/事务、处置动作、审计 |
-| 知识库管理 | `kb_article` 对象列表/详情 | 状态筛选、过期提醒标记；动作：提交评审/发布/归档；预览 |
+| 工单详情（员工） | 自助详情 | PUBLIC 消息时间线、附件、关闭/重开、CSAT（一次）；可用动作来自自助 API 的 `available_actions` |
+| 通用 `case` 列表（工单工作台） | `case` 对象列表（`ui_view_config`） | 筛选：类型/状态/责任人/机密/超期；标记：我的队列、首响超期、解决超期；动作：认领/分派/升级/解决/关闭；示例入口“HR 服务台 / HR 工单”只是预设视图 |
+| 通用 `case` 详情（代理） | `case` 详情 | 基本信息、消息时间线（PUBLIC/INTERNAL 分栏）、SLA 倒计时、关联知识/事务、处置动作、审计 |
+| 通用 `kb_article` 列表/详情 | `kb_article` 对象页 | 状态筛选、过期提醒标记；动作：提交评审/发布/归档；预览；反馈聚合/原因展示 |
 
 UI 约束：
-- 复用 `MetaListPage` / `DetailPage` / `attachment` 组件；不新增页面形态。
+- 复用 `MetaListPage` / `DetailPage` / `attachment` 组件；**不新增 HR 专用页面/路由/页面组件**（D-B6-27）。
 - **内联编辑白名单**：仅 `title` / `description` / `severity`（按 `case.yaml` 声明）；`status` / `stage` / `owner_user_id` / `confidential` / SLA 与解决时间戳一律只能通过动作修改。
 - 员工侧消息渲染必须走服务层已过滤的数据，前端不再按 `visibility` 过滤（避免泄露双保险失效）。
 - 状态徽标用既有枚举 badge；SLA 倒计时用既有 `countdown` renderer（`due_at` / `first_response_due_at`）。
-- 筛选/标记/动作/列全部来自 `ui_view_config`，不在页面里硬编码 HR 状态或分类列表。
+- 筛选/标记/动作/列全部来自 `ui_view_config`，动作可用性来自 `available_actions`（服务端计算）；页面不硬编码 `domain='hr'`、HR 状态或分类列表（D-B6-28）。
+- 菜单入口由 `ui_view_config.menu` 声明生成，不写死 HR 页面分支；入口可见性走菜单权限。
+
+### 5.1 入口通用化（元数据驱动）
+
+| 入口示例 | 指向（同一份通用实现） | 唯一声明位置 | 约束 |
+|---|---|---|---|
+| 服务台 / 工单处理（展示名可用“HR 服务台”“HR 工单”） | 通用 `case` 列表/详情页的**预设视图**：筛选 `case_type.domain='hr'` 或类型码集合 | BO `ui_view_config.menu`（名称/路径/图标/权限/预设筛选）+ `case_type.domain` 数据 | 不复制页面/路由；未来 IT/财务/行政新增 `case_type.domain` 与预设即可复用 |
+| 知识库 / 知识库管理 | 通用 `kb_article` 列表/详情页 | `kb_article.yaml` 的 `ui_view_config.menu` + `kb_article:*` 权限 | 不绑定 HR；分类映射仅由 `case_type.config.kb_category` 数据驱动 |
+| 帮助中心（员工自助） | 通用 `/self/help`、`/self/help/cases` 等自助路由 | 自助入口/菜单声明 + 登录人上下文；可建类型来自服务台 `case_type` | 通用自助能力，不写死 HR 分支（D-B6-29） |
+
+入口通用化规则：
+- **菜单/入口是数据，不是代码分支**：名称、排序、图标、权限、默认筛选（预设视图）只声明一次，由生成器/菜单权限下发；迁移不手写菜单 SQL。
+- **页面只有一套**：`case` 列表/详情、`kb_article` 列表/详情、员工自助帮助中心各一份实现。
+- **域差异只在数据层**：`case_type` 行（`domain`/`stages`/`config`）与 `kb_article` 内容/分类；前端/服务端不得新增 `domain='hr'` 特判或 HR 专属组件/白名单。
+- 若 T6 需要“按域筛选入口”，在通用 `case` 列表增加基于 `case_type.domain` 的筛选参数/预设配置，而不是复制一套 HR 列表页。
 
 ---
 
@@ -393,7 +416,7 @@ UI 约束：
 
 数据范围：
 - 员工：`opened_by = 当前用户`，且不返回 `INTERNAL`。
-- HR 代理：`case_type.domain='hr'` + `org_scope`；`confidential=true` 需额外 `case:view_confidential`。
+- 服务台代理（当前授权口径为 `case_type.domain='hr'`）：按服务台域/类型授权 + `org_scope`；`confidential=true` 需额外 `case:view_confidential`；未来其他域接入沿用同一口径按 domain 扩权，不改权限码。
 - 跨组织协作：仅通过分派显式授权，不做默认全局可见。
 - 权限码随对象声明：`case:*` 写 `case.yaml` 的 `seeds.permissions`，`kb_article:*` / `case_message:*` 各自写对应 BO YAML；迁移只做镜像落库，一致性由 A-18 契约测试断言。
 
@@ -412,7 +435,7 @@ UI 约束：
 | 7 | 控制参数：仅 `HR_SLA_SCAN_MINUTES=15`、`HR_CSAT_ENABLED=true`（总开关）；SLA/关闭/重开/首响天数**只在 `case_type.config`**，不设全局默认 |
 | 8 | `case_type` 业务种子（迁移）：`HR_POLICY_INQUIRY` / `HR_TRANSACTION_ISSUE` / `HR_COMPLAINT` / `HR_CASE_APPEAL`；`domain='hr'`、`stages` 按 §2.6、`allowed_action_codes` 为空、`config.allowed_actions` 含 6 个动作、`config` 含 `first_response_hours` / `close_after_days` / `reopen_days` / `csat_enabled` / `close_codes` / `kb_category` / `eligible_org_types` |
 | 9 | 平台枚举扩展：`case_type.domain` 新增 `hr`；`case_link.relation` 新增 `knowledge_article`；同步 lint 白名单（两者均在 YAML 内联枚举中声明） |
-| 10 | 编号/菜单：`number_sequences` 前缀 `KB`；菜单由 BO YAML 声明，不手写菜单 SQL |
+| 10 | 编号：`number_sequences` 前缀 `KB`（迁移种子）；菜单：由 BO `ui_view_config.menu` 声明经既有 `MenuAutoGenerator` 产出（不手写菜单 SQL）；域入口（如 HR 服务台/HR 工单）只是通用 `case` 页面的预设视图，不建 HR 专用页面/路由 |
 | 11 | 快照：执行 `sync_schema --generate` 更新 `generated_schema.sql`，迁移与快照同提交 |
 
 ### 7.1 声明位置矩阵（防止双写）
@@ -425,8 +448,12 @@ UI 约束：
 | 可管理字典（HR 原因、关闭原因） | `enum_type` 表种子 | `case_type.reason_enum_type_id` / `config.close_codes` 引用 |
 | 阶段顺序、动作可用性、SLA 天数、分类映射 | `case_type.stages` / `allowed_action_codes` / `config` | lint 校验 + 服务读取 |
 | 知识可见性策略 | `kb_article_service.visible_articles_query(role)` 单一函数 | 单测断言；API/详情/推荐共用 |
+| 页面列/筛选/详情分区/动作展示/标记/内联编辑白名单 | BO `ui_view_config`（`case.yaml` / `kb_article.yaml`） | loader 读取；ui-meta 下发；页面不硬编码 |
+| 动作可用性（`enabled/reason`） | `case_type.config.allowed_actions` + `HelpdeskService.available_actions`（员工侧复用同一判定） | API 下发；前端只渲染 |
+| 菜单入口（名称/路径/图标/权限/预设筛选） | BO `ui_view_config.menu` 声明（生成器产出；不手写菜单 SQL） | 菜单权限控制可见；域入口预设按 `case_type.domain`/类型码筛选 |
+| 可建单类型 / 工单→文章分类映射 | `case_type` 业务行 + `case_type.config.kb_category`（迁移种子） | 服务/API 读取；不在代码或菜单里硬编码 |
 
-> 禁止：同一字段既在 YAML 又在迁移里定义；服务层维护第二份阶段/动作/分类/可见性白名单；`case.remark` 承载结构化业务事实。
+> 禁止：同一字段既在 YAML 又在迁移里定义；服务层维护第二份阶段/动作/分类/可见性白名单；`case.remark` 承载结构化业务事实；为 HR 复制专用页面/路由/组件或写死 `domain='hr'`；手写菜单 SQL 或把入口名称/预设筛选写进前端常量。
 
 ---
 
@@ -447,11 +474,12 @@ UI 约束：
 | A-11 | SLA 扫描 | 首响/解决超期各通知一次（去重键生效）；挂起期间不提醒；作业幂等 |
 | A-12 | 机密工单 | 无 `case:view_confidential` 不可见；机密工单不可跨组共享 |
 | A-13 | 事务边界 | 证明/信息变更仍走 `service_request`，既定契约测试不回归 |
-| A-14 | UI 契约 | `case` / `kb_article` 的 list/detail/actions/filters/markers 与规格一致；员工侧无内部备注入口 |
+| A-14 | UI 契约 | 通用 `case` / `kb_article` 页面的 list/detail/actions/filters/markers 与 `ui_view_config` 一致；动作可用性来自 `available_actions`；员工侧无内部备注入口；无 HR 专用页面/路由/页面组件 |
 | A-15 | 权限与租户 | 权限矩阵逐条断言；新增表租户隔离查询不出跨租户数据 |
 | A-16 | 迁移契约 | 迁移建表/加列与 `generated_schema.sql` 快照一致；`tolerance` 门禁通过 |
 | A-17 | AI 就绪契约 | `kb_article` 的 `sensitivity` 过滤发生在检索 SQL；`kb_article_feedback` 事件含原因码/查询原文且同日去重；`content_hash`/`reviewed_by`/`ai_generated` 可读写；发布必须非空 `summary` 与有效 `sensitivity`；员工侧永不返回 `HR_ONLY/CONFIDENTIAL` |
-| A-18 | 元数据单一事实 | 权限只在 BO YAML、表/列只在迁移、`case_type` 只在迁移种子；`case_type.config` 通过 lint（键/类型/阶段顺序/动作/close_codes/kb_category）；代码中不存在第二份阶段/分类/可见性白名单 |
+| A-18 | 元数据单一事实 | 权限只在 BO YAML、表/列只在迁移、`case_type` 只在迁移种子；`case_type.config` 通过 lint（键/类型/阶段顺序/动作/close_codes/kb_category）；代码中不存在第二份阶段/分类/可见性白名单；服务/前端不存在 `domain='hr'` 的建单或页面特判 |
+| A-19 | 通用入口与元数据驱动 UI | 菜单入口由 BO `ui_view_config.menu` 声明生成（无手写菜单 SQL）；“HR 服务台/HR 工单/知识库/帮助中心”均指向同一套通用页面/自助能力，HR 仅为预设视图/入口展示名；列/筛选/详情分区/动作展示只来自 `ui_view_config`，动作可用性只来自 `available_actions`，可建单类型/推荐分类只来自 `case_type` 数据；前端无硬编码 `domain='hr'`、HR 状态或分类列表 |
 
 ---
 
@@ -464,10 +492,10 @@ UI 约束：
 | T3 | SLA 与作业 | `hr_helpdesk_sla_scan`（首响/解决超期、自动关闭、CSAT 邀请、去重） | A-5/A-11 |
 | T4 | 员工自助 API | `meta/api/self_service_api.py` 新增 `/self/help/*`，内部备注双重过滤 | A-1/A-4/A-7/A-9 |
 | T5 | 知识库服务 | `meta/services/kb_article_service.py`：生命周期/检索前置权限过滤/反馈事件/聚合/关联 | A-8/A-9/A-10/A-17 |
-| T6 | HR 工作台 UI | `case` 的 `ui_view_config`（列表/详情/动作/标记）+ 消息时间线 + 内部备注分栏 | A-14 |
-| T7 | 员工帮助中心 UI | 自助帮助中心、我的工单、详情/CSAT | A-1/A-4/A-7/A-14 |
-| T8 | 知识库管理 UI | `kb_article` 列表/详情/发布/归档/过期标记/反馈原因查看 | A-8/A-14/A-17 |
-| T9 | 种子与配置 | 4 个 HR case_type（stages/allowed_action_codes/config）、知识分类映射、菜单、`HR_SLA_SCAN_MINUTES` / `HR_CSAT_ENABLED` | A-1/A-14/A-18 |
+| T6 | 通用 `case` 工作台 UI | 复用 `MetaListPage`/`DetailPage`，由 `ui_view_config` 驱动列表/详情/动作/标记；消息时间线组件 + 内部备注分栏；可选域预设视图（HR 入口仅菜单预设，不建专用页面/路由） | A-14/A-19 |
+| T7 | 通用员工帮助中心 UI | 自助帮助中心、我的工单、详情/CSAT；入口文案/可建类型/分类来自配置与服务下发，不写死 HR | A-1/A-4/A-7/A-14/A-19 |
+| T8 | 通用 `kb_article` 管理 UI | 列表/详情由 YAML 驱动；发布/归档动作、过期标记、反馈聚合/原因查看 | A-8/A-14/A-17/A-19 |
+| T9 | 种子与配置 | 4 个 HR `case_type`（stages/allowed_action_codes/config）、知识分类映射、菜单入口（由 BO `ui_view_config.menu` 声明生成，不手写菜单 SQL；含可选 HR 预设视图）、`HR_SLA_SCAN_MINUTES` / `HR_CSAT_ENABLED` | A-1/A-14/A-18/A-19 |
 | T10 | 契约与回归 | `test_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`（含 AI 就绪与权限过滤）、`test_ui_helpdesk_contracts.py`、`test_helpdesk_metadata_contract.py`（config lint/声明位置）、前端 vitest | A-1–A-18 |
 
 ---
@@ -510,3 +538,4 @@ UI 约束：
 | v1.6 | 2026-12-15 | T3 落码：`HelpdeskService.scan_sla`（首响/解决超期、自动关闭、CSAT 邀请；去重复用 `event_outbox.dedupe_key`，键 `case:{id}:first_response|resolution|csat`；挂起读 `holds` 跳过；非服务台类型跳过）、新增事件 `case.csat_invited`、动作 `case.helpdesk_sla_scan`、作业迁移 `v571__hcm_hr_helpdesk_jobs`（`hr_helpdesk_sla_scan`，cron `*/15 * * * *`，默认 disabled） |
 | v1.7 | 2026-12-15 | T5 落码：`kb_article_service.KbArticleService` 真实实现（生命周期 `create_article/update_article/submit_review/return_to_draft/publish/archive`；可见性唯一出口 `visible_articles_query(role)` SQL 前置；搜索/详情/推荐；反馈事件 `submit_feedback` 同日同人同文去重 + `feedback_stats` 读时聚合；`link_case_article`/`cited_by_cases` 复用 `case_link(relation='knowledge_article')`；枚举合法值读 BO 声明）+ 分层基线登记 `helpdesk`/`kb_article_service`（L1/X1）与 `kb_article*` schema 域归属 |
 | v1.8 | 2026-12-15 | T4 落码：`self_service_api.py` 新增 `/api/v1/self/help/*` 10 个端点（文章搜索/详情/反馈、建单/我的工单/详情/回复/关闭/重开/CSAT），错误码映射 404/403/409/400；`HelpdeskService` 增员工自助边界方法（`employee_open_ticket` 强制 PORTAL/请求人=当前用户/非机密、`list_my_cases` 仅本人、`employee_case_detail` PUBLIC 双重过滤 + CSAT/可用动作、`employee_post_message/close/reopen/submit_csat` 先校验归属） |
+| v1.9 | 2026-12-15 | 单一事实/元数据模型驱动审视：新增 D-B6-27/28/29（通用页面与入口、UI 单一事实、自助入口通用）；§5 改通用页面口径并新增 §5.1 入口通用化（菜单入口=数据+生成器、HR 入口只是 `case` 预设视图）；§3.2 建单校验改为服务台 profile 而非硬编码 `domain='hr'`；§2.8/§7.1 增补 UI/动作可用性/菜单入口/可建类型声明位置与禁止项；T6–T9 口径收敛、A-14 更新、新增 A-19 |
