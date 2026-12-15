@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
     demand_object_type VARCHAR(40),
     demand_object_id INTEGER
 );
+CREATE TABLE IF NOT EXISTS holds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, object_type VARCHAR(200) NOT NULL,
+    record_id INTEGER NOT NULL, rule_key VARCHAR(200) NOT NULL,
+    code VARCHAR(200), reason VARCHAR(200), applied_by VARCHAR(200),
+    applied_at DATETIME NOT NULL, released_by VARCHAR(200),
+    released_at DATETIME, tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -163,6 +170,31 @@ def test_slots_reserve_no_oversell_release_and_cutoff():
     assert exc.value.code == 'PICKUP_SLOT_FULL'
     assert exc.value.http_status == 409
     assert service.release_slot(1, 1)['remaining'] == 1
+    # 幂等键占用/释放：重复请求不重复扣减
+    key = 'order:500:slot:1'
+    first = service.reserve_slot(1, 1, idempotency_key=key, actor='tester',
+                                 moment='2026-12-15 10:00:00')
+    assert first['idempotent'] is False and first['remaining'] == 0
+    assert first['hold_id']
+    replay = service.reserve_slot(1, 1, idempotency_key=key, actor='tester',
+                                  moment='2026-12-15 10:00:01')
+    assert replay['idempotent'] is True and replay['remaining'] == 0
+    release_first = service.release_slot(
+        1, 1, idempotency_key=key, actor='tester',
+        moment='2026-12-15 10:05:00')
+    assert release_first['idempotent'] is False
+    assert release_first['remaining'] == 1
+    release_replay = service.release_slot(
+        1, 1, idempotency_key=key, actor='tester',
+        moment='2026-12-15 10:05:01')
+    assert release_replay['idempotent'] is True
+    assert release_replay['remaining'] == 1
+    with pytest.raises(OmniError) as exc:
+        service.reserve_slot(1, 1, idempotency_key=key)
+    assert exc.value.code == 'PICKUP_SLOT_KEY_RELEASED'
+    with pytest.raises(OmniError) as exc:
+        service.release_slot(1, 1, idempotency_key='order:999:slot:1')
+    assert exc.value.code == 'PICKUP_SLOT_HOLD_NOT_FOUND'
     with pytest.raises(OmniError) as exc:
         service.reserve_slot(2, 1)
     assert exc.value.code == 'PICKUP_SLOT_CUTOFF'

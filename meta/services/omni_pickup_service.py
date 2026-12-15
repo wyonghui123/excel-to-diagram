@@ -200,49 +200,20 @@ class OmniPickupService:
             })
         return result
 
-    def reserve_slot(self, slot_id: int, qty: int = 1) -> Dict[str, Any]:
-        qty = as_int(qty, 1)
-        if qty <= 0:
-            raise OmniError('PICKUP_SLOT_QTY_INVALID', '占用数量必须大于 0')
-        current = now()
-        cursor = self.ds.execute(
-            'UPDATE delivery_slots SET reserved_qty = reserved_qty + ?, '
-            'updated_at = ? WHERE id = ? AND reserved_qty + ? <= capacity '
-            'AND (cutoff_at IS NULL OR cutoff_at = \'\' OR cutoff_at > ?)',
-            [qty, current, as_int(slot_id), qty, current])
-        if getattr(cursor, 'rowcount', 0) == 0:
-            found = rows(self.ds, 'SELECT * FROM delivery_slots WHERE id = ?',
-                         [as_int(slot_id)])
-            if not found:
-                raise OmniError('PICKUP_SLOT_NOT_FOUND',
-                                '时段不存在: %s' % slot_id,
-                                {'slot_id': slot_id}, http_status=404)
-            slot = found[0]
-            cutoff = str(slot.get('cutoff_at') or '')
-            code = 'PICKUP_SLOT_CUTOFF' if cutoff and cutoff <= current \
-                else 'PICKUP_SLOT_FULL'
-            raise OmniError(code, '时段不可占用（已满或已截单）',
-                            {'slot_id': as_int(slot_id),
-                             'capacity': as_int(slot.get('capacity')),
-                             'reserved_qty': as_int(slot.get('reserved_qty'))},
-                            http_status=409)
-        slot = rows(self.ds, 'SELECT * FROM delivery_slots WHERE id = ?',
-                    [as_int(slot_id)])[0]
-        return {
-            'slot_id': as_int(slot_id),
-            'reserved_qty': as_int(slot.get('reserved_qty')),
-            'remaining': max(0, as_int(slot.get('capacity')) -
-                             as_int(slot.get('reserved_qty'))),
-        }
+    def _slot_hold(self, idempotency_key: str,
+                   slot_id: int) -> Optional[Dict[str, Any]]:
+        if not table_has_column(self.ds, 'holds', 'id'):
+            raise OmniError('PICKUP_SLOT_IDEMPOTENCY_UNAVAILABLE',
+                            'holds 表不可用，无法保证时段占用幂等',
+                            {'slot_id': as_int(slot_id)}, http_status=500)
+        found = rows(
+            self.ds,
+            "SELECT * FROM holds WHERE object_type = 'delivery_slot' "
+            'AND record_id = ? AND rule_key = ? ORDER BY id DESC LIMIT 1',
+            [as_int(slot_id), idempotency_key])
+        return found[0] if found else None
 
-    def release_slot(self, slot_id: int, qty: int = 1) -> Dict[str, Any]:
-        qty = as_int(qty, 1)
-        if qty <= 0:
-            raise OmniError('PICKUP_SLOT_QTY_INVALID', '释放数量必须大于 0')
-        self.ds.execute(
-            'UPDATE delivery_slots SET reserved_qty = '
-            'MAX(0, reserved_qty - ?), updated_at = ? WHERE id = ?',
-            [qty, now(), as_int(slot_id)])
+    def _slot_payload(self, slot_id: int) -> Dict[str, Any]:
         found = rows(self.ds, 'SELECT * FROM delivery_slots WHERE id = ?',
                      [as_int(slot_id)])
         if not found:
@@ -256,6 +227,111 @@ class OmniPickupService:
             'remaining': max(0, as_int(slot.get('capacity')) -
                              as_int(slot.get('reserved_qty'))),
         }
+
+    def reserve_slot(self, slot_id: int, qty: int = 1,
+                     idempotency_key: Optional[str] = None,
+                     actor: Any = None,
+                     moment: Optional[str] = None) -> Dict[str, Any]:
+        qty = as_int(qty, 1)
+        if qty <= 0:
+            raise OmniError('PICKUP_SLOT_QTY_INVALID', '占用数量必须大于 0')
+        current = str(moment or now())
+        key = str(idempotency_key or '').strip()
+        if key:
+            existing = self._slot_hold(key, slot_id)
+            if existing:
+                if existing.get('released_at'):
+                    raise OmniError(
+                        'PICKUP_SLOT_KEY_RELEASED',
+                        '该幂等键已释放，不能重复占用',
+                        {'slot_id': as_int(slot_id),
+                         'idempotency_key': key}, http_status=409)
+                return dict(self._slot_payload(slot_id), idempotent=True,
+                            hold_id=as_int(existing.get('id')))
+        hold_id = None
+        with transaction_scope(self.ds):
+            cursor = self.ds.execute(
+                'UPDATE delivery_slots SET reserved_qty = reserved_qty + ?, '
+                'updated_at = ? WHERE id = ? AND reserved_qty + ? <= capacity '
+                "AND (cutoff_at IS NULL OR cutoff_at = '' OR cutoff_at > ?)",
+                [qty, current, as_int(slot_id), qty, current])
+            if getattr(cursor, 'rowcount', 0) == 0:
+                found = rows(
+                    self.ds, 'SELECT * FROM delivery_slots WHERE id = ?',
+                    [as_int(slot_id)])
+                if not found:
+                    raise OmniError('PICKUP_SLOT_NOT_FOUND',
+                                    '时段不存在: %s' % slot_id,
+                                    {'slot_id': slot_id}, http_status=404)
+                slot = found[0]
+                cutoff = str(slot.get('cutoff_at') or '')
+                code = 'PICKUP_SLOT_CUTOFF' if cutoff and cutoff <= current \
+                    else 'PICKUP_SLOT_FULL'
+                raise OmniError(
+                    code, '时段不可占用（已满或已截单）',
+                    {'slot_id': as_int(slot_id),
+                     'capacity': as_int(slot.get('capacity')),
+                     'reserved_qty': as_int(slot.get('reserved_qty'))},
+                    http_status=409)
+            if key:
+                hold_row = {
+                    'object_type': 'delivery_slot',
+                    'record_id': as_int(slot_id), 'rule_key': key,
+                    'code': 'slot_reserved',
+                    'reason': dumps_json({'qty': qty,
+                                          'slot_id': as_int(slot_id)}),
+                    'applied_by': str(actor or 'system:omni'),
+                    'applied_at': current, 'tenant_id': tenant_id(),
+                }
+                cols = [c for c in hold_row
+                        if table_has_column(self.ds, 'holds', c)]
+                hcursor = self.ds.execute(
+                    'INSERT INTO holds (%s) VALUES (%s)'
+                    % (', '.join(cols), ', '.join('?' for _ in cols)),
+                    [hold_row[c] for c in cols])
+                hold_id = as_int(getattr(hcursor, 'lastrowid', 0))
+        return dict(self._slot_payload(slot_id), idempotent=False,
+                    hold_id=hold_id)
+
+    def release_slot(self, slot_id: int, qty: int = 1,
+                     idempotency_key: Optional[str] = None,
+                     actor: Any = None,
+                     moment: Optional[str] = None) -> Dict[str, Any]:
+        qty = as_int(qty, 1)
+        if qty <= 0:
+            raise OmniError('PICKUP_SLOT_QTY_INVALID', '释放数量必须大于 0')
+        current = str(moment or now())
+        key = str(idempotency_key or '').strip()
+        if key:
+            existing = self._slot_hold(key, slot_id)
+            if not existing:
+                raise OmniError(
+                    'PICKUP_SLOT_HOLD_NOT_FOUND',
+                    '未找到对应时段占用记录: %s' % key,
+                    {'slot_id': as_int(slot_id),
+                     'idempotency_key': key}, http_status=404)
+            if existing.get('released_at'):
+                return dict(self._slot_payload(slot_id), idempotent=True,
+                            hold_id=as_int(existing.get('id')))
+            payload = loads_json(existing.get('reason'), {}) or {}
+            hold_qty = as_int(payload.get('qty'), qty) or qty
+            with transaction_scope(self.ds):
+                self.ds.execute(
+                    'UPDATE delivery_slots SET reserved_qty = '
+                    'MAX(0, reserved_qty - ?), updated_at = ? WHERE id = ?',
+                    [hold_qty, current, as_int(slot_id)])
+                self.ds.execute(
+                    'UPDATE holds SET released_at = ?, released_by = ? '
+                    'WHERE id = ?',
+                    [current, str(actor or 'system:omni'),
+                     as_int(existing.get('id'))])
+            return dict(self._slot_payload(slot_id), idempotent=False,
+                        hold_id=as_int(existing.get('id')))
+        self.ds.execute(
+            'UPDATE delivery_slots SET reserved_qty = '
+            'MAX(0, reserved_qty - ?), updated_at = ? WHERE id = ?',
+            [qty, current, as_int(slot_id)])
+        return self._slot_payload(slot_id)
 
     # ------------------------------------------------------------------
     # B2-B5 自提单生命周期

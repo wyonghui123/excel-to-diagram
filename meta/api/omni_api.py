@@ -509,9 +509,13 @@ def pickup_query_slots():
 @omni_compat_bp.route('/pickup/slots/<int:slot_id>/reserve', methods=['POST'])
 @require_permission('sales_order:update')
 def pickup_reserve_slot(slot_id: int):
+    body = _body()
     try:
         result = OmniPickupService(_ds()).reserve_slot(
-            slot_id, as_int(_body().get('qty'), 1) or 1)
+            slot_id, as_int(body.get('qty'), 1) or 1,
+            idempotency_key=body.get('idempotency_key') or
+            request.headers.get('Idempotency-Key'),
+            actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
@@ -521,9 +525,13 @@ def pickup_reserve_slot(slot_id: int):
 @omni_compat_bp.route('/pickup/slots/<int:slot_id>/release', methods=['POST'])
 @require_permission('sales_order:update')
 def pickup_release_slot(slot_id: int):
+    body = _body()
     try:
         result = OmniPickupService(_ds()).release_slot(
-            slot_id, as_int(_body().get('qty'), 1) or 1)
+            slot_id, as_int(body.get('qty'), 1) or 1,
+            idempotency_key=body.get('idempotency_key') or
+            request.headers.get('Idempotency-Key'),
+            actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
@@ -536,7 +544,10 @@ def pickup_reserve_slot_by_body():
     body = _body()
     try:
         result = OmniPickupService(_ds()).reserve_slot(
-            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1)
+            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1,
+            idempotency_key=body.get('idempotency_key') or
+            request.headers.get('Idempotency-Key'),
+            actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
@@ -549,7 +560,10 @@ def pickup_release_slot_by_body():
     body = _body()
     try:
         result = OmniPickupService(_ds()).release_slot(
-            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1)
+            as_int(body.get('slot_id')), as_int(body.get('qty'), 1) or 1,
+            idempotency_key=body.get('idempotency_key') or
+            request.headers.get('Idempotency-Key'),
+            actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
