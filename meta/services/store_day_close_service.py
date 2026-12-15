@@ -27,6 +27,7 @@ from meta.core.child_task import ensure_task
 from meta.core.coercion import as_decimal, as_int
 from meta.core.state_action import apply_state
 from meta.services.cash_drawer_service import CashDrawerService
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -302,6 +303,17 @@ class StoreDayCloseService:
 
         refreshed = self.require_day_close(day_close_id)
         task_ids = self.variance_tasks(day_close_id, lines=lines, actor=actor)
+        log_retail_event(
+            self.ds, object_type='store_day_close', object_id=day_close_id,
+            action='close', actor=actor,
+            store_id=refreshed.get('store_id'),
+            before={'status': day_close.get('status'),
+                    'business_date': day_close.get('business_date')},
+            after={'status': STATUS_CLOSED,
+                   'closed_by_employee_id': closed_by,
+                   'variance_task_ids': task_ids},
+            reason_code=note or None,
+            extra={'note': note or None})
         return self._close_receipt(refreshed, duplicate=False,
                                    variance_task_ids=task_ids)
 

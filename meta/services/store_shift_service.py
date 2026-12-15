@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_bool, as_int
 # resolve_business_date 在此重新导出（实现与营业日 SSOT 在 retail_common）
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows, tenant_id,
     transaction_scope,
@@ -223,11 +224,21 @@ class StoreShiftService:
                 % (shift_id, pending),
                 {'shift_id': shift_id, 'pending_posting': pending})
 
+        before_status = str(shift.get('status') or '')
         self.ds.update(SHIFT_TABLE, shift_id, {
             'status': STATUS_BLIND_CLOSED,
             'blind_closed_at': str(payload.get('blind_closed_at') or now()),
             'updated_by': actor,
         })
+        log_retail_event(
+            self.ds, object_type='store_shift', object_id=shift_id,
+            action='blind_close', actor=actor,
+            register_id=shift.get('register_id'),
+            store_id=shift.get('store_id'),
+            before={'status': before_status},
+            after={'status': STATUS_BLIND_CLOSED, 'pending_posting': pending},
+            reason_code=force_reason or None,
+            extra={'force': force, 'force_reason': force_reason or None})
         return self.get_shift(shift_id) or {}
 
     # ---------------------------------------------------------------- 关账
@@ -283,10 +294,19 @@ class StoreShiftService:
                 '班次 %s 已有 %s 笔 posted 交易，不能作废' % (shift_id, posted),
                 {'shift_id': shift_id, 'posted_transactions': posted})
 
+        before_status = str(shift.get('status') or '')
         self.ds.update(SHIFT_TABLE, shift_id, {
             'status': STATUS_VOIDED,
             'updated_by': actor,
         })
+        log_retail_event(
+            self.ds, object_type='store_shift', object_id=shift_id,
+            action='void_shift', actor=actor,
+            register_id=shift.get('register_id'),
+            store_id=shift.get('store_id'),
+            before={'status': before_status},
+            after={'status': STATUS_VOIDED},
+            reason_code=reason)
         return self.get_shift(shift_id) or {}
 
     # ---------------------------------------------------------------- 声明
@@ -376,6 +396,20 @@ class StoreShiftService:
             if declaration_type == DECLARATION_START_AMOUNT:
                 # D-R22：钱箱 opening_float 只能由 start_amount 派生回填。
                 self._sync_opening_float(shift_id, amount)
+        if is_post_blind:
+            log_retail_event(
+                self.ds, object_type='store_shift', object_id=shift_id,
+                action='post_blind_declaration', actor=actor,
+                register_id=shift.get('register_id'),
+                store_id=shift.get('store_id'),
+                before={'status': status, 'is_post_blind': 0},
+                after={'is_post_blind': 1,
+                       'declaration_type': declaration_type,
+                       'tender_type': tender_type,
+                       'amount': amount},
+                reason_code=note or None,
+                extra={'declaration_id': declaration_id,
+                       'note': note or None})
         return self._load_declaration(declaration_id)
 
     # ---------------------------------------------------------------- 内部

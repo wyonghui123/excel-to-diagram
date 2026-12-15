@@ -40,7 +40,8 @@ class ApprovalTaskService:
     def create_task(self, object_type: str, record_id: Any, *,
                     policy_snapshot: Optional[Dict[str, Any]] = None,
                     actor: str = '',
-                    approver_selection: Optional[Any] = None) -> Optional[str]:
+                    approver_selection: Optional[Any] = None,
+                    origin_key: Optional[str] = None) -> Optional[str]:
         """返回任务 id；不适用（未知对象 / 缺 id / 已有在途任务）返回 None。"""
         meta = get_approval_meta(object_type)
         actions = meta.get('decision_actions') or {}
@@ -144,6 +145,8 @@ class ApprovalTaskService:
             'created_at': created_dt.isoformat(timespec='seconds'),
             'attempt': 1,
         }
+        if origin_key and _has_task_column(self._ds, 'origin_key'):
+            row['origin_key'] = str(origin_key)
         # 租户隔离：任务表有 tenant_id 列时在写入侧落值（旧库无列保持原 SQL）
         row = _scoped_task_row(self._ds, row)
         columns = ', '.join(row.keys())
@@ -166,6 +169,36 @@ class ApprovalTaskService:
         logger.info('[ApprovalTask] %s id=%s 建审批任务 %s',
                     object_type, record_id, task_id)
         return task_id
+
+    def close_open_tasks(self, object_type: str, record_id: Any,
+                         status: str = 'done', actor: str = '') -> int:
+        """关闭某单据未结审批任务（D-R103；幂等）。
+
+        ``status`` 仅接受终态 ``done`` / ``cancelled``；仅更新仍处于非终态的
+        ``type='approval'`` 任务，返回实际关闭条数。表缺失时返回 0（兼容夹具）。
+        """
+        target = str(status or '').strip().lower()
+        if target not in ('done', 'cancelled'):
+            raise ValueError('close_open_tasks status 必须为 done/cancelled')
+        if not _has_task_column(self._ds, 'status'):
+            return 0
+        placeholders = ', '.join('?' * len(TASK_TERMINAL_STATUSES))
+        rows = self._ds.query(
+            "SELECT id FROM tasks WHERE type = 'approval' "
+            'AND doc_ref_type = ? AND doc_ref_id = ? '
+            'AND status NOT IN ({0})'.format(placeholders),
+            [object_type, str(record_id)] + list(TASK_TERMINAL_STATUSES))
+        closed = 0
+        now = datetime.now().isoformat(timespec='seconds')
+        for row in rows or []:
+            payload: Dict[str, Any] = {'status': target}
+            if _has_task_column(self._ds, 'updated_at'):
+                payload['updated_at'] = now
+            if actor and _has_task_column(self._ds, 'updated_by'):
+                payload['updated_by'] = actor
+            self._ds.update('tasks', row.get('id'), payload)
+            closed += 1
+        return closed
 
     def _title_suffix(self, meta: Dict[str, Any], record_id: Any) -> str:
         field = meta.get('title_field')

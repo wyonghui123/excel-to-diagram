@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -188,7 +189,22 @@ class StoreReceiptService:
             values['status'] = NOTE_CONFIRMED
             with transaction_scope(self.ds):
                 self.ds.update(NOTE_TABLE, note['id'], values)
-        return self.get_note(note['id']) or {}
+        confirmed = self.get_note(note['id']) or {}
+        log_retail_event(
+            self.ds, object_type='store_receipt_note',
+            object_id=note['id'],
+            action='confirm_dispute'
+            if confirmed.get('status') == NOTE_DISPUTED else 'confirm',
+            actor=actor, store_id=note.get('store_id'),
+            before={'status': NOTE_DRAFT},
+            after={'status': confirmed.get('status'),
+                   'variance_qty': variance_qty,
+                   'variance_amount': variance_amount,
+                   'dispute_task_id': confirmed.get('dispute_task_id')},
+            reason_code=str(payload.get('reason')
+                            or payload.get('reason_code') or '') or None,
+            extra={'receipt_id': note.get('receipt_id')})
+        return confirmed
 
     # ---------------------------------------------------------------- 任务
     def _ensure_dispute_task(self, note: Dict[str, Any],

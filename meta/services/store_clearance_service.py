@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_int, as_json
 from meta.core.tolerance import KIND_AMOUNT, epsilon
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -153,6 +154,17 @@ class StoreClearanceService:
                 clearance, lines, actor=actor, reason=payload.get('reason'))
             self._transition(clearance_id, STATUS_EXECUTED, actor=actor)
 
+        log_retail_event(
+            self.ds, object_type='store_stock_clearance',
+            object_id=clearance_id, action='apply', actor=actor,
+            store_id=store_id,
+            before={'status': STATUS_APPROVED},
+            after={'status': STATUS_EXECUTED,
+                   'promotion_ids': [row.get('id') for row in promotions],
+                   'adjustment_id': adjustment.get('adjustment_id'),
+                   'adjustment_no': adjustment.get('adjustment_no')},
+            reason_code=str(payload.get('reason') or '') or None,
+            extra={'line_count': len(lines)})
         return {
             'clearance': self.get_clearance(clearance_id) or {},
             'promotions': promotions,

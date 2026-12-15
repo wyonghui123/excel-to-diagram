@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_bool, as_int
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -171,6 +172,20 @@ class CashDrawerService:
         }
         with transaction_scope(self.ds):
             session_id = self.ds.insert(DRAWER_TABLE, values)
+        if forced:
+            log_retail_event(
+                self.ds, object_type='cash_drawer_session',
+                object_id=session_id, action='force_open', actor=actor,
+                register_id=shift.get('register_id'),
+                store_id=store_id,
+                before={'shift_status': shift.get('status')},
+                after={'status': SESSION_OPEN,
+                       'is_forced_open': True,
+                       'force_reason': force_reason,
+                       'shift_id': shift_id},
+                reason_code=force_reason,
+                extra={'shift_id': shift_id,
+                       'opened_by_employee_id': opened_by})
         return self.get_session(session_id) or {}
 
     # ---------------------------------------------------------------- 关箱
@@ -194,6 +209,17 @@ class CashDrawerService:
             'status': SESSION_CLOSED,
             'updated_by': actor,
         })
+        log_retail_event(
+            self.ds, object_type='cash_drawer_session',
+            object_id=session_id, action='close', actor=actor,
+            store_id=session.get('store_id'),
+            before={'status': SESSION_OPEN,
+                    'opening_float': session.get('opening_float')},
+            after={'status': SESSION_CLOSED,
+                   'closing_count': closing_count,
+                   'expected_cash': expected_cash,
+                   'variance': float(closing_count) - float(expected_cash)},
+            extra={'shift_id': session.get('shift_id')})
         return self.get_session(session_id) or {}
 
     # ---------------------------------------------------------------- 内部

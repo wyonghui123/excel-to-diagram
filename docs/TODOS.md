@@ -340,9 +340,9 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 >
 > 实现方案与任务已按 SSOT × 元数据模型审视细化（spec §12.7.16，v0.29）：
 > - **单一事实源约束**：错误映射集中 `retail_common.ERROR_CLASS_HTTP` 单入口；审计复用平台 `audit_logs`/`write_business_audit`（不直接 INSERT、不建零售审计表）；幂等复用平台 `meta.core.idempotency` + `task_idempotency`（不建新表）；离线白名单/阈值/时长走控制参数单一清单；折扣新增 `affects_total` 备忘标记（价差 adjustment 行不参与三账）；审批复用 `ApprovalTaskService` + `approval_request_id`（不新增字段）；库存冲正只走 `ReceiptService`/`InventoryIssueService`；任务抽 `retail_tasks.ensure_task`；退款执行状态归 L1。
-> - **T1（P1，R-16）** 退货冲正原子化 + 库存领域反向（`ReceiptService`/`InventoryIssueService`，409 稳定码，回滚/幂等/续过账）
-> - **T2（P1，R-17）** 敏感动作审计四要素（`retail_audit.py` 薄封装 + 覆盖清单 + 审计测试）
-> - **T3（P1，R-19）** 退货审批任务闭环（create_return 同事务建任务 + `approval_request_id` + approve/reject 关任务）
+> - **T1（P1，R-16，已完成）** 退货冲正原子化 + 库存领域反向（`ReceiptService`/`InventoryIssueService`，409 稳定码，回滚/幂等/续过账）——验证：`test_retail_return_service.py` 新增回滚/续过账/领域 reverse 用例、`test_retail_return_api.py` 409 非 500、`test_retail_full_flow_e2e.py` 冲正回滚+成功路径
+> - **T2（P1，R-17，已完成）** 敏感动作审计四要素（`retail_audit.py` 薄封装 + 覆盖清单 + 审计测试）——验证：`test_retail_audit.py`（固定 `extra_data` 键、退货全生命周期、审计失败不影响业务、交易手工改价/折扣审计）
+> - **T3（P1，R-19，已完成）** 退货审批任务闭环（create_return 同事务建任务 + `approval_request_id` + approve/reject 关任务）——验证：`test_retail_return_approval.py`（建单建任务/origin_key/幂等提交/approve-reject 关任务/失败回滚/免审不建任务）
 > - **T4（P1，R-18）** 离线标记/白名单/价差 + 迁移 `v578`（`retail_transactions.is_offline`、`retail_transaction_discounts.affects_total`、4 个参数）
 > - **T5（P1，R-21）** 统一错误分类契约（`error_class/retryable` + 单一错误响应，删两套端点映射）
 > - **T6（P1，D-R108）** 幂等键统一（复用平台 `idempotency`/`task_idempotency` 装饰器 + `retail.require_idempotency_key` 灰度）

@@ -28,6 +28,7 @@ from meta.core.coercion import as_int
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services import retail_posting
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
     tenant_id, transaction_scope,
@@ -341,11 +342,78 @@ class RetailTransactionService:
                     created_by=actor, tenant_id=tenant_id()))
 
         transaction = self.require_transaction(transaction_id)
+        self._log_submit_audit(transaction, actor, lines, discounts)
         receipt = self._receipt(transaction, duplicate=False)
         receipt['warnings'] = warnings
         if not receipt['settlement_posted']:
             self._ensure_late_task(transaction, actor)
         return receipt
+
+    def _log_submit_audit(self, transaction: Dict[str, Any],
+                          actor: Optional[str],
+                          lines: Sequence[Dict[str, Any]],
+                          discounts: Sequence[Dict[str, Any]]) -> None:
+        """敏感动作审计（D-R101）：交易建单 + 手工改价 / 手工折扣。"""
+        scope = {
+            'actor': actor,
+            'device_id': transaction.get('device_id'),
+            'register_id': transaction.get('register_id'),
+            'store_id': transaction.get('store_id'),
+        }
+        log_retail_event(
+            self.ds, object_type='retail_transaction',
+            object_id=transaction.get('id'), action='create',
+            after={
+                'status': transaction.get('status'),
+                'posting_state': transaction.get('posting_state'),
+                'receipt_no': transaction.get('receipt_no'),
+                'net_amount': transaction.get('net_amount'),
+                'paid_amount': transaction.get('paid_amount'),
+                'business_date': transaction.get('business_date'),
+            },
+            **scope)
+        manual_lines = [line for line in lines
+                        if str(line.get('price_source') or '') == MANUAL_PRICE_SOURCE]
+        if manual_lines:
+            log_retail_event(
+                self.ds, object_type='retail_transaction',
+                object_id=transaction.get('id'), action='manual_price',
+                before={
+                    'unit_price': [line.get('unit_price') for line in manual_lines]},
+                after={
+                    'lines': [
+                        {'line_no': line.get('line_no'),
+                         'item_id': line.get('item_id'),
+                         'unit_price': line.get('unit_price'),
+                         'price_source': line.get('price_source'),
+                         'manual_price_reason': line.get('manual_price_reason')}
+                        for line in manual_lines]},
+                reason_code=next((str(line.get('manual_price_reason'))
+                                  for line in manual_lines
+                                  if line.get('manual_price_reason')), None),
+                approval_ref=next((line.get('approved_by_employee_id')
+                                   for line in manual_lines
+                                   if line.get('approved_by_employee_id')), None),
+                **scope)
+        manual_discounts = [row for row in discounts
+                            if str(row.get('source') or '') == 'manual']
+        if manual_discounts:
+            log_retail_event(
+                self.ds, object_type='retail_transaction',
+                object_id=transaction.get('id'), action='manual_discount',
+                before={'discount_amount': transaction.get('discount_amount')},
+                after={'discounts': [
+                    {'line_no': row.get('line_no'),
+                     'source': row.get('source'),
+                     'amount': row.get('amount'),
+                     'approved_by_employee_id':
+                         row.get('approved_by_employee_id')}
+                    for row in manual_discounts]},
+                approval_ref=next(
+                    (row.get('approved_by_employee_id')
+                     for row in manual_discounts
+                     if row.get('approved_by_employee_id')), None),
+                **scope)
 
     def _prepare_header(self, payload, lines, discounts, payments, store_id,
                         register_id, shift, business_date, occurred_at,
@@ -822,6 +890,20 @@ class RetailTransactionService:
         reversal = self.require_transaction(reversal_id)
         if not outcome.get('reversed'):
             self._ensure_posting_task(reversal, actor)
+        reason = str(payload.get('reason') or payload.get('reason_code')
+                     or '').strip()
+        log_retail_event(
+            self.ds, object_type='retail_transaction',
+            object_id=transaction.get('id'), action='void',
+            actor=actor, device_id=transaction.get('device_id'),
+            register_id=transaction.get('register_id'),
+            store_id=transaction.get('store_id'),
+            before={'status': STATUS_POSTED},
+            after={'status': STATUS_VOIDED,
+                   'reversal_transaction_id': reversal_id,
+                   'posting_state': posting_state},
+            reason_code=reason or None,
+            extra={'reversal_transaction_id': reversal_id})
         return {'original': self.require_transaction(transaction.get('id')),
                 'reversal': reversal, 'duplicate': False}
 

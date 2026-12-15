@@ -20,8 +20,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+import logging
+
 from meta.core.coercion import now_str
-from meta.services.retail_common import tenant_id
+from meta.services.retail_common import RetailError, tenant_id
+
+logger = logging.getLogger(__name__)
 
 SOURCE_DOC_TYPE = 'retail_return'
 
@@ -46,9 +50,6 @@ DISPOSITION_NO_DOC = frozenset({'return_to_customer', 'none'})
 ALL_DISPOSITIONS = frozenset(
     list(DISPOSITION_RECEIPT) + list(DISPOSITION_ISSUE)
     + list(DISPOSITION_NO_DOC))
-
-CANCELLABLE_STATUSES = frozenset({'draft', 'released', 'shipped', 'arrived'})
-
 
 def _store_org(data_source: Any, store_id: Any) -> Any:
     try:
@@ -270,40 +271,125 @@ def post_disposition(data_source: Any, return_row: Dict[str, Any],
     return ref
 
 
-def _cancel_doc(data_source: Any, table: str, doc: Dict[str, Any],
-                stamp: str) -> None:
-    status = str(doc.get('status') or 'draft').strip()
-    if status not in CANCELLABLE_STATUSES:
-        raise ValueError(
-            '库存单据 %s(id=%s) 已处于 %s，须走库存域冲销（D-R91）'
-            % (table, doc.get('id'), status))
-    payload: Dict[str, Any] = {'status': 'cancelled', 'updated_at': stamp}
-    if table == RECEIPT_HEADER_TABLE:
-        payload['cancelled_at'] = stamp
-    data_source.update(table, doc.get('id'), payload)
+def _stock_doc_ref(doc_type: str, doc: Dict[str, Any], no_col: str,
+                   *, action: str, duplicate: bool) -> Dict[str, Any]:
+    return {
+        'doc_type': doc_type,
+        'doc_id': doc.get('id'),
+        'doc_no': doc.get(no_col),
+        'stock_status': None,
+        'reversed': True,
+        'action': action,
+        'status': doc.get('status'),
+        'duplicate': duplicate,
+    }
+
+
+def _reverse_receipt_doc(data_source: Any, doc: Dict[str, Any],
+                         return_id: Any, actor: Optional[str]) -> Dict[str, Any]:
+    """回库单/待修单冲正：draft 走 ReceiptService.cancel，posted 走库存域红冲。
+
+    零售自建 ``deliveries`` 的 ``source_doc_type='retail_return'`` 不在
+    ``ReceiptService.reverse`` 支持的来源内（仅 PO/TO/WO），因此已过账回库单
+    返回稳定 409 ``RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED``，由库存域/财务域
+    处理红字后再冲正退货，禁止直接改状态或原生异常外溢（D-R100）。
+    """
+    status = str(doc.get('status') or 'draft').strip().lower()
+    doc_id = doc.get('id')
+    if status in ('cancelled', 'reversed', 'cancelled_at'):
+        return _stock_doc_ref('receipt', doc, 'delivery_no',
+                              action='cancelled', duplicate=True)
+    if status != 'draft':
+        code = ('RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED'
+                if status == 'posted' else
+                'RETAIL_RETURN_STOCK_DOC_STATE_INVALID')
+        raise RetailError(
+            code,
+            '回库单 %s 处于 %s，不能直接取消；已过账须由库存域红冲（D-R100）'
+            % (doc.get('delivery_no') or doc_id, status),
+            {'return_id': return_id, 'doc_type': 'receipt',
+             'doc_id': doc_id, 'status': status})
+    try:
+        from meta.services.receipt_service import ReceiptService
+        ReceiptService(data_source).cancel(doc_id)
+    except Exception as error:  # noqa: BLE001 - 领域异常统一转稳定业务码
+        logger.warning('[retail_return] 回库单 %s 取消失败: %s', doc_id, error)
+        raise RetailError(
+            'RETAIL_RETURN_STOCK_DOC_STATE_INVALID',
+            '回库单 %s 无法通过库存域取消: %s'
+            % (doc.get('delivery_no') or doc_id, error),
+            {'return_id': return_id, 'doc_type': 'receipt',
+             'doc_id': doc_id, 'status': status,
+             'reason': str(error)}) from error
+    return _stock_doc_ref('receipt', {'id': doc_id,
+                                      'delivery_no': doc.get('delivery_no'),
+                                      'status': 'cancelled'},
+                          'delivery_no', action='cancelled', duplicate=False)
+
+
+def _reverse_issue_doc(data_source: Any, doc: Dict[str, Any],
+                       return_id: Any, actor: Optional[str]) -> Dict[str, Any]:
+    """报损/退供出库单冲正：draft/submitted/approved → cancel；issued → reverse。"""
+    status = str(doc.get('status') or 'draft').strip().lower()
+    doc_id = doc.get('id')
+    if status in ('cancelled', 'reversed'):
+        return _stock_doc_ref('inventory_issue', doc, 'issue_no',
+                              action='cancelled', duplicate=True)
+    try:
+        from meta.services.inventory_issue_service import InventoryIssueService
+        service = InventoryIssueService(data_source)
+        if status in ('draft', 'submitted', 'approved'):
+            service.cancel(doc_id,
+                           remark='retail_return:%s reversed' % return_id,
+                           actor=actor)
+            action = 'cancelled'
+        elif status == 'issued':
+            service.reverse(doc_id,
+                            remark='retail_return:%s reversed' % return_id,
+                            actor=actor)
+            action = 'reversed'
+        else:
+            raise RetailError(
+                'RETAIL_RETURN_STOCK_DOC_STATE_INVALID',
+                '出库单 %s 处于 %s，不能冲正（D-R100）'
+                % (doc.get('issue_no') or doc_id, status),
+                {'return_id': return_id, 'doc_type': 'inventory_issue',
+                 'doc_id': doc_id, 'status': status})
+    except RetailError:
+        raise
+    except Exception as error:  # noqa: BLE001 - 领域异常统一转稳定业务码
+        logger.warning('[retail_return] 出库单 %s 冲正失败: %s', doc_id, error)
+        code = ('RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED'
+                if status == 'issued' else
+                'RETAIL_RETURN_STOCK_DOC_STATE_INVALID')
+        raise RetailError(
+            code,
+            '出库单 %s 状态 %s 无法通过库存域冲正: %s'
+            % (doc.get('issue_no') or doc_id, status, error),
+            {'return_id': return_id, 'doc_type': 'inventory_issue',
+             'doc_id': doc_id, 'status': status,
+             'reason': str(error)}) from error
+    return _stock_doc_ref(
+        'inventory_issue',
+        {'id': doc_id, 'issue_no': doc.get('issue_no'),
+         'status': 'cancelled' if action == 'cancelled' else 'reversed'},
+        'issue_no', action=action, duplicate=False)
 
 
 def reverse_disposition(data_source: Any, original_return_id: Any,
                         reversal_return: Dict[str, Any],
                         actor: Optional[str] = None) -> List[Dict[str, Any]]:
-    """冲正原退货单的库存单据（草稿取消，不新建第二笔事实，D-R91）。"""
+    """冲正原退货单的库存单据（库存域取消/红冲，不直接改状态，D-R100）。"""
     refs: List[Dict[str, Any]] = []
-    stamp = now_str()
-    for table, doc_type, no_col in (
-            (RECEIPT_HEADER_TABLE, 'receipt', 'delivery_no'),
-            (ISSUE_TABLE, 'inventory_issue', 'issue_no')):
-        existing = _find_doc(data_source, table, original_return_id)
-        if not existing:
-            continue
-        _cancel_doc(data_source, table, existing, stamp)
-        refs.append({
-            'doc_type': doc_type,
-            'doc_id': existing.get('id'),
-            'doc_no': existing.get(no_col),
-            'stock_status': None,
-            'reversed': True,
-            'duplicate': False,
-        })
+    receipt_doc = _find_doc(data_source, RECEIPT_HEADER_TABLE,
+                            original_return_id)
+    if receipt_doc:
+        refs.append(_reverse_receipt_doc(data_source, receipt_doc,
+                                         original_return_id, actor))
+    issue_doc = _find_doc(data_source, ISSUE_TABLE, original_return_id)
+    if issue_doc:
+        refs.append(_reverse_issue_doc(data_source, issue_doc,
+                                       original_return_id, actor))
     return refs
 
 

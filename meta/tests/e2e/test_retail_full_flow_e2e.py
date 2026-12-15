@@ -21,6 +21,7 @@ from meta.migrations import v575__retail_returns as v575  # noqa: E402
 from meta.migrations import v576__retail_return_inventory_align as v576  # noqa: E402
 from meta.services import retail_posting  # noqa: E402
 from meta.services.cash_drawer_service import CashDrawerService  # noqa: E402
+from meta.services.retail_common import RetailError  # noqa: E402
 from meta.services.retail_return_service import RetailReturnService  # noqa: E402
 from meta.services.retail_transaction_service import (  # noqa: E402
     RetailTransactionService,
@@ -286,3 +287,69 @@ def test_retail_full_flow_open_shift_to_day_close_with_return(env):
     assert closed_day['status'] == 'closed'
     payments = day_close.payment_detail(day['id'], 'cash')
     assert payments is not None
+
+
+def test_retail_return_reverse_failure_rollback_and_success(env):
+    """D-R100：冲正库存域冲突整体回滚（409 稳定码）+ 领域可取消时成功冲正。"""
+    ds = env['ds']
+    business_date = env['business_date']
+    shifts = StoreShiftService(ds)
+    txns = RetailTransactionService(ds)
+    returns = RetailReturnService(ds)
+
+    shift = shifts.open_shift({
+        'store_id': STORE_ID, 'register_id': REGISTER_ID,
+        'opened_by_employee_id': EMPLOYEE_ID, 'business_date': business_date})
+    now_text = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    receipt = txns.submit({
+        'store_id': STORE_ID, 'register_id': REGISTER_ID,
+        'shift_id': shift['id'], 'device_id': 'POS-03', 'local_seq': 2001,
+        'receipt_no': 'E2E-REV-0001', 'occurred_at': now_text,
+        'business_date': business_date,
+        'operated_by_employee_id': EMPLOYEE_ID,
+        'lines': [{'line_no': 1, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+                   'quantity': '1', 'unit_price': '10.00',
+                   'price_source': 'rate_table'}],
+        'payments': [{'line_no': 1, 'tender_type': 'cash',
+                      'amount': '10.00'}],
+    })
+    txn_id = receipt['transaction_id']
+    txns.post(txn_id)
+    original_line = txns.list_lines(txn_id)[0]
+    created = returns.create_return({
+        'store_id': STORE_ID, 'register_id': REGISTER_ID,
+        'shift_id': shift['id'], 'device_id': 'POS-03', 'local_seq': 2002,
+        'business_date': business_date, 'occurred_at': now_text,
+        'operated_by_employee_id': EMPLOYEE_ID,
+        'original_transaction_id': txn_id, 'return_type': 'customer',
+        'refund_tender_mode': 'same_as_original',
+        'lines': [{'original_line_id': original_line['id'],
+                   'item_id': ITEM_A, 'uom_id': UOM_ID, 'quantity': 1,
+                   'reason_code': 'quality',
+                   'inventory_disposition': 'restock'}],
+    })
+    returns.post_return(created['return_id'], {})
+    return_id = created['return_id']
+    delivery = ds.query(
+        "SELECT id FROM deliveries WHERE doc_type = 'retail_return'")[0]
+
+    # 回库单已 posted（库存域不可否）⇒ 冲正整体回滚
+    ds.update('deliveries', delivery['id'], {'status': 'posted'})
+    with pytest.raises(RetailError) as caught:
+        returns.reverse_return(return_id, {'reason': '冲突验证'})
+    assert caught.value.code == 'RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED'
+    assert returns.require_return(return_id)['status'] == 'posted'
+    assert ds.query(
+        'SELECT COUNT(*) AS n FROM retail_returns '
+        'WHERE reversal_of_return_id = ?', [return_id])[0]['n'] == 0
+
+    # 恢复草稿 ⇒ 领域取消回库单成功，原单 reversed、冲正单 posted
+    ds.update('deliveries', delivery['id'], {'status': 'draft'})
+    reversed_doc = returns.reverse_return(return_id, {'reason': '正常冲正'})
+    assert reversed_doc.get('resumed', False) is False
+    assert reversed_doc['status'] == 'posted'
+    assert reversed_doc['original_status'] == 'reversed'
+    assert returns.require_return(return_id)['status'] == 'reversed'
+    doc_after = ds.query('SELECT status FROM deliveries WHERE id = ?',
+                         [delivery['id']])[0]
+    assert doc_after['status'] in ('cancelled', 'draft')

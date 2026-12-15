@@ -171,6 +171,26 @@ def test_missing_return_returns_404_and_validation_400(client):
     assert bad.get_json()['code'] == 'RETAIL_RETURN_REQUIRED_FIELD'
 
 
+def test_reverse_stock_doc_conflict_returns_409_not_500(client):
+    """D-R100：库存域无法否（回库单已 posted）返回稳定 409 而非 500。"""
+    test_client, ds = client
+    created = test_client.post(BASE_URL, json=_payload()).get_json()['data']
+    return_id = created['return_id']
+    posted = test_client.post('%s/%s/post' % (BASE_URL, return_id), json={})
+    assert posted.status_code == 200
+    delivery = ds.query(
+        "SELECT id FROM deliveries WHERE doc_type = 'retail_return'")[0]
+    ds.update('deliveries', delivery['id'], {'status': 'posted'})
+
+    response = test_client.post(
+        '%s/%s/reverse' % (BASE_URL, return_id), json={'reason': '冲正'})
+    assert response.status_code == 409
+    assert response.get_json()['code'] == \
+        'RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED'
+    current = test_client.get('%s/%s' % (BASE_URL, return_id))
+    assert current.get_json()['data']['return']['status'] == 'posted'
+
+
 def test_post_and_reverse_require_state(client):
     test_client, _ds = client
     created = test_client.post(BASE_URL, json=_payload(lines=[{

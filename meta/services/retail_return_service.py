@@ -26,6 +26,7 @@ from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int, as_bool
 from meta.core.guard_support import as_decimal_or_raise
 from meta.services import retail_return_posting as posting
+from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
     tenant_id, transaction_scope,
@@ -759,6 +760,8 @@ class RetailReturnService:
             'status': row.get('status'),
             'approval_required': (approval_required
                                   if approval_required is not None else False),
+            'approval_task_id': row.get('approval_request_id'),
+            'approval_request_id': row.get('approval_request_id'),
             'reasons': reasons or [],
             'refund_total': float(row.get('refund_total') or 0),
             'returnable_lines': returnable_lines or [],
@@ -1033,12 +1036,86 @@ class RetailReturnService:
                 self.ds.insert(LINE_TABLE, dict(
                     line, retail_return_id=return_id, created_at=stamp,
                     created_by=actor, tenant_id=tenant_id()))
+            if approval_required:
+                self._ensure_approval_task(
+                    return_id, actor,
+                    policy_snapshot=self._policy_snapshot_for(return_id),
+                    strict=True)
         row = self.require_return(return_id)
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=return_id,
+            action='create', actor=actor, device_id=device_id,
+            register_id=register_id, store_id=store_id,
+            after={'status': row.get('status'),
+                   'refund_total': _f(refund_total),
+                   'return_type': return_type,
+                   'approval_required': approval_required},
+            reason_code=(decision['reasons'][0]
+                         if decision.get('reasons') else None),
+            approval_ref=row.get('approval_request_id'),
+            extra={'reasons': decision.get('reasons') or [],
+                   'original_transaction_id': original_txn_id})
         receipt = self._receipt(
             row, duplicate=False, approval_required=approval_required,
             reasons=decision['reasons'], returnable_lines=returnable_rows)
         receipt['payments'] = payment_check['payments']
         return receipt
+
+    # ------------------------------------------------------------ 审批任务（D-R103）
+    def _policy_snapshot_for(self, return_id: Any) -> Optional[Dict[str, Any]]:
+        try:
+            from meta.services.document_approval_gate import (
+                resolve_submit_policy,
+            )
+            outcome = resolve_submit_policy(
+                self.ds, 'retail_return', return_id)
+            return (outcome.get('policy_snapshot')
+                    if outcome.get('required') else None)
+        except Exception:  # noqa: BLE001 - 业务规则需审时不依赖策略配置
+            return None
+
+    def _ensure_approval_task(self, return_id: Any, actor: Optional[str],
+                              *, policy_snapshot: Optional[Dict[str, Any]] = None,
+                              strict: bool = True) -> Optional[str]:
+        """同事务创建审批任务并回写 ``approval_request_id=tasks.id``（幂等）。"""
+        row = self.require_return(return_id)
+        existing = row.get('approval_request_id')
+        if existing not in (None, ''):
+            return str(existing)
+        from meta.services.approval_task_service import ApprovalTaskService
+        try:
+            task_id = ApprovalTaskService(self.ds).create_task(
+                'retail_return', return_id, policy_snapshot=policy_snapshot,
+                actor=str(actor or ''),
+                origin_key='retail_return:%s:approval' % return_id)
+        except Exception as error:  # noqa: BLE001 - 建任务失败须回滚业务事务
+            if strict:
+                raise RetailError(
+                    'RETAIL_RETURN_APPROVAL_TASK_FAILED',
+                    '退货单 %s 审批任务创建失败: %s' % (return_id, error),
+                    {'return_id': return_id}) from error
+            return None
+        if not task_id:
+            if strict:
+                raise RetailError(
+                    'RETAIL_RETURN_APPROVAL_TASK_FAILED',
+                    '退货单 %s 审批任务创建失败（D-R103）' % return_id,
+                    {'return_id': return_id})
+            return None
+        task_id = str(task_id)
+        self.ds.update(RETURN_TABLE, return_id, {
+            'approval_request_id': task_id,
+            'updated_by': actor,
+        })
+        return task_id
+
+    def _close_approval_tasks(self, return_id: Any, status: str,
+                              actor: Optional[str]) -> None:
+        """审批决策后关闭未结审批任务（同事务；重复调用幂等）。"""
+        from meta.services.approval_task_service import ApprovalTaskService
+        ApprovalTaskService(self.ds).close_open_tasks(
+            'retail_return', return_id, status=status,
+            actor=str(actor or ''))
 
     # ------------------------------------------------------------ 审批通道
     def submit_approval(self, return_id: Any,
@@ -1049,39 +1126,61 @@ class RetailReturnService:
         row = self.require_return(return_id)
         status = str(row.get('status') or '').strip()
         if status in (STATUS_PENDING, STATUS_APPROVED, STATUS_POSTED):
+            existing_task_id = row.get('approval_request_id')
+            task_id = (str(existing_task_id)
+                       if existing_task_id not in (None, '') else None)
+            if status == STATUS_PENDING and not task_id:
+                with transaction_scope(self.ds):
+                    task_id = self._ensure_approval_task(
+                        return_id, actor,
+                        policy_snapshot=self._policy_snapshot_for(return_id),
+                        strict=True)
+                row = self.require_return(return_id)
             return {'return': row, 'required': status == STATUS_PENDING,
-                    'task_id': None, 'already_approved':
+                    'task_id': task_id,
+                    'already_approved':
                         status in (STATUS_APPROVED, STATUS_POSTED)}
         if status != STATUS_DRAFT:
             raise RetailError(
                 'RETAIL_RETURN_STATE_INVALID',
                 '退货单 %s 处于 %s，不能提交审批' % (return_id, status),
                 {'return_id': return_id, 'status': status})
-        row = self._transition(return_id, STATUS_PENDING, actor=actor)
         task_id = None
-        try:
-            from meta.services.approval_task_service import ApprovalTaskService
-            from meta.services.document_approval_gate import (
-                DocumentApprovalGateError, resolve_submit_policy,
-            )
+        with transaction_scope(self.ds):
+            row = self._transition(return_id, STATUS_PENDING, actor=actor)
             try:
-                outcome = resolve_submit_policy(self.ds, 'retail_return',
-                                                return_id)
-            except DocumentApprovalGateError as error:
+                from meta.services.document_approval_gate import (
+                    DocumentApprovalGateError, resolve_submit_policy,
+                )
+                try:
+                    outcome = resolve_submit_policy(self.ds, 'retail_return',
+                                                    return_id)
+                except DocumentApprovalGateError as error:
+                    raise RetailError(
+                        'RETAIL_RETURN_APPROVAL_RESOLVE_FAILED', str(error),
+                        {'return_id': return_id}) from error
+                if outcome.get('required'):
+                    task_id = self._ensure_approval_task(
+                        return_id, actor,
+                        policy_snapshot=outcome.get('policy_snapshot'),
+                        strict=True)
+                else:
+                    row = self._transition(return_id, STATUS_APPROVED,
+                                           actor=actor)
+            except RetailError:
+                raise
+            except Exception as error:  # noqa: BLE001 - 审批任务失败整体回滚
                 raise RetailError(
-                    'RETAIL_RETURN_APPROVAL_RESOLVE_FAILED', str(error),
+                    'RETAIL_RETURN_APPROVAL_TASK_FAILED',
+                    '退货单 %s 审批任务创建失败: %s' % (return_id, error),
                     {'return_id': return_id}) from error
-            if outcome.get('required'):
-                task_id = ApprovalTaskService(self.ds).create_task(
-                    'retail_return', return_id,
-                    policy_snapshot=outcome.get('policy_snapshot'),
-                    actor=str(actor or ''))
-            else:
-                row = self._transition(return_id, STATUS_APPROVED, actor=actor)
-        except RetailError:
-            raise
-        except Exception:  # noqa: BLE001 - 审批框架缺表 / 未配置时保持待审批
-            task_id = None
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=return_id,
+            action='submit_approval', actor=actor,
+            device_id=row.get('device_id'), register_id=row.get('register_id'),
+            store_id=row.get('store_id'), before={'status': status},
+            after={'status': row.get('status')}, approval_ref=task_id,
+            reason_code='submit_approval')
         return {'return': row,
                 'required': str(row.get('status')) == STATUS_PENDING,
                 'task_id': task_id,
@@ -1108,13 +1207,25 @@ class RetailReturnService:
                 'RETAIL_RETURN_FORBIDDEN',
                 '不可退商品退货审批需要权限 %s' % PERM_NONRETURNABLE,
                 {'required_permission': PERM_NONRETURNABLE})
-        approval_request_id = as_int(payload.get('approval_request_id')) or None
-        if approval_request_id:
-            self.ds.update(RETURN_TABLE, return_id, {
-                'approval_request_id': approval_request_id,
-                'updated_by': actor,
-            })
-        row = self._transition(return_id, STATUS_APPROVED, actor=actor)
+        raw_request_id = payload.get('approval_request_id')
+        approval_request_id = (str(raw_request_id)
+                               if raw_request_id not in (None, '') else None)
+        with transaction_scope(self.ds):
+            if approval_request_id:
+                self.ds.update(RETURN_TABLE, return_id, {
+                    'approval_request_id': approval_request_id,
+                    'updated_by': actor,
+                })
+            row = self._transition(return_id, STATUS_APPROVED, actor=actor)
+            self._close_approval_tasks(return_id, 'done', actor)
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=return_id,
+            action='approve', actor=actor,
+            device_id=row.get('device_id'),
+            register_id=row.get('register_id'), store_id=row.get('store_id'),
+            before={'status': status}, after={'status': STATUS_APPROVED},
+            reason_code='approval',
+            approval_ref=row.get('approval_request_id'))
         return {'return': row, 'already_approved': False}
 
     def reject(self, return_id: Any, payload: Dict[str, Any] = None,
@@ -1129,7 +1240,20 @@ class RetailReturnService:
                 'RETAIL_RETURN_STATE_INVALID',
                 '退货单 %s 处于 %s，不能驳回' % (return_id, status),
                 {'return_id': return_id, 'status': status})
-        row = self._transition(return_id, STATUS_REJECTED, actor=actor)
+        reason_code = str((payload or {}).get('reason')
+                          or (payload or {}).get('reason_code')
+                          or 'rejected')
+        with transaction_scope(self.ds):
+            row = self._transition(return_id, STATUS_REJECTED, actor=actor)
+            self._close_approval_tasks(return_id, 'cancelled', actor)
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=return_id,
+            action='reject', actor=actor,
+            device_id=row.get('device_id'),
+            register_id=row.get('register_id'), store_id=row.get('store_id'),
+            before={'status': status}, after={'status': STATUS_REJECTED},
+            reason_code=reason_code,
+            approval_ref=row.get('approval_request_id'))
         return {'return': row, 'duplicate': False}
 
     # ------------------------------------------------------------ 过账 / 冲正
@@ -1326,13 +1450,29 @@ class RetailReturnService:
                 self.ds, row, payments, actor=actor)
             row = self._transition(return_id, STATUS_POSTED, actor=actor)
         task_id = self._ensure_adjustment_task(row, actor)
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=return_id,
+            action='post', actor=actor, device_id=row.get('device_id'),
+            register_id=row.get('register_id'), store_id=row.get('store_id'),
+            before={'status': STATUS_APPROVED},
+            after={'status': STATUS_POSTED,
+                   'refund_total': float(header_total)},
+            reason_code='post',
+            approval_ref=row.get('approval_request_id'),
+            extra={'stock_doc_refs': stock_refs,
+                   'refund_payment_ids': payment_ids,
+                   'reversal_of_return_id': row.get('reversal_of_return_id')})
         return self._post_receipt(
             row, duplicate=False, refund_payment_ids=payment_ids,
             stock_doc_refs=stock_refs, adjustment_task_id=task_id)
 
     def reverse_return(self, return_id: Any, payload: Dict[str, Any] = None,
                        actor: Optional[str] = None) -> Dict[str, Any]:
-        """冲正：仅 posted；新建冲正单（``reversal_of_return_id``），原单 → reversed。"""
+        """冲正：仅 posted；建冲正单 + 冲正过账 + 原单 reversed 原子提交。
+
+        D-R100：失败整体回滚（原单保持 posted、无半成品冲正单）；
+        冲正单已存在时 posted 直接回执、approved 续过账（幂等重放）。
+        """
         payload = dict(payload or {})
         reason = str(payload.get('reason') or '').strip()
         if not reason:
@@ -1346,9 +1486,16 @@ class RetailReturnService:
             'SELECT * FROM %s WHERE reversal_of_return_id = ? AND tenant_id = ?'
             % RETURN_TABLE, [return_id, tenant_id()], RETURN_TABLE)
         if status == STATUS_REVERSED:
+            out_ids = ([pay.get('id') for pay in
+                        self.list_out_payments(existing.get('id'))]
+                       if existing else [])
             return {'return_id': (existing or {}).get('id'),
                     'original_id': return_id,
                     'original_status': STATUS_REVERSED,
+                    'status': (existing or {}).get('status'),
+                    'refund_payment_ids': out_ids,
+                    'stock_doc_refs': [],
+                    'adjustment_task_id': None,
                     'duplicate': True, 'return': existing,
                     'reason': reason}
         if status != STATUS_POSTED:
@@ -1357,12 +1504,69 @@ class RetailReturnService:
                 '只有 posted 退货单可冲正（当前 %s）' % status,
                 {'return_id': return_id, 'status': status})
         if existing:
+            existing_status = str(existing.get('status') or '').strip()
+            if existing_status == STATUS_POSTED:
+                with transaction_scope(self.ds):
+                    self._transition(return_id, STATUS_REVERSED, actor=actor)
+                existing = self.require_return(existing.get('id'))
+                out_ids = [pay.get('id') for pay in
+                           self.list_out_payments(existing.get('id'))]
+                log_retail_event(
+                    self.ds, object_type='retail_return',
+                    object_id=existing.get('id'), action='reverse',
+                    actor=actor, device_id=original.get('device_id'),
+                    register_id=original.get('register_id'),
+                    store_id=original.get('store_id'),
+                    before={'status': STATUS_POSTED},
+                    after={'status': STATUS_POSTED,
+                           'original_status': STATUS_REVERSED},
+                    reason_code='reverse_replay',
+                    extra={'original_return_id': return_id})
+                return {'return_id': existing.get('id'),
+                        'original_id': return_id,
+                        'original_status': STATUS_REVERSED,
+                        'status': existing.get('status'),
+                        'refund_payment_ids': out_ids,
+                        'stock_doc_refs': [],
+                        'adjustment_task_id': None,
+                        'duplicate': True, 'resumed': False,
+                        'reason': reason}
+            if existing_status == STATUS_APPROVED:
+                with transaction_scope(self.ds):
+                    posted = self.post_return(
+                        existing.get('id'),
+                        {'payments': [], 'reason': reason}, actor=actor)
+                    self._transition(return_id, STATUS_REVERSED, actor=actor)
+                log_retail_event(
+                    self.ds, object_type='retail_return',
+                    object_id=existing.get('id'), action='reverse',
+                    actor=actor, device_id=original.get('device_id'),
+                    register_id=original.get('register_id'),
+                    store_id=original.get('store_id'),
+                    before={'status': STATUS_APPROVED},
+                    after={'status': posted.get('status'),
+                           'original_status': STATUS_REVERSED},
+                    reason_code='reverse_resume',
+                    extra={'original_return_id': return_id,
+                           'reason_text': reason})
+                return {'return_id': existing.get('id'),
+                        'original_id': return_id,
+                        'original_status': STATUS_REVERSED,
+                        'status': posted.get('status'),
+                        'refund_payment_ids': posted.get(
+                            'refund_payment_ids'),
+                        'stock_doc_refs': posted.get('stock_doc_refs'),
+                        'adjustment_task_id': posted.get(
+                            'adjustment_task_id'),
+                        'duplicate': False, 'resumed': True,
+                        'reason': reason}
             raise RetailError(
                 'RETAIL_RETURN_REVERSAL_CONFLICT',
-                '退货单 %s 已存在冲正单 %s'
-                % (return_id, existing.get('id')),
+                '退货单 %s 已存在状态为 %s 的冲正单 %s'
+                % (return_id, existing_status, existing.get('id')),
                 {'return_id': return_id,
-                 'reversal_return_id': existing.get('id')})
+                 'reversal_return_id': existing.get('id'),
+                 'reversal_status': existing_status})
 
         profile = self._profile(original.get('store_id'))
         stamp = now()
@@ -1416,6 +1620,8 @@ class RetailReturnService:
             'created_by': actor,
             'tenant_id': tenant_id(),
         }
+        # D-R100：建冲正单 + 冲正过账 + 原单 reversed 单一事务；
+        # 库存域冲正失败（如回库单已 posted）整体回滚，绝不留半成品冲正单。
         with transaction_scope(self.ds):
             reversal_id = self.ds.insert(RETURN_TABLE, header)
             for line in original_lines:
@@ -1439,10 +1645,20 @@ class RetailReturnService:
                     'created_by': actor,
                     'tenant_id': tenant_id(),
                 })
-            original = self._transition(return_id, STATUS_REVERSED,
-                                        actor=actor)
-        posted = self.post_return(
-            reversal_id, {'payments': [], 'reason': reason}, actor=actor)
+            posted = self.post_return(
+                reversal_id, {'payments': [], 'reason': reason}, actor=actor)
+            self._transition(return_id, STATUS_REVERSED, actor=actor)
+        log_retail_event(
+            self.ds, object_type='retail_return', object_id=reversal_id,
+            action='reverse', actor=actor, device_id=device_id,
+            register_id=header.get('register_id'),
+            store_id=header.get('store_id'),
+            before={'status': STATUS_POSTED},
+            after={'status': posted.get('status'),
+                   'original_status': STATUS_REVERSED},
+            reason_code='reverse', approval_ref=None,
+            extra={'original_return_id': return_id,
+                   'reason_text': reason})
         return {'return_id': reversal_id,
                 'original_id': return_id,
                 'original_status': STATUS_REVERSED,

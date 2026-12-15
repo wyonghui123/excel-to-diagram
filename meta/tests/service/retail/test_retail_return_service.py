@@ -83,10 +83,15 @@ FIXTURE_DDL = (
     'target_stock_status TEXT, remark TEXT, created_by TEXT, created_at TEXT, '
     'updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
     'CREATE VIEW receipts AS SELECT d.id, d.delivery_no AS receipt_no, '
-    'd.planned_date AS receipt_date, d.source_doc_type, d.source_doc_id, '
-    'd.source_doc_no, d.org_id, d.to_location_id AS deliver_to_location_id, '
+    'NULL AS document_type_id, d.planned_date AS receipt_date, '
+    'NULL AS actual_arrival_date, d.source_doc_type, d.source_doc_id, '
+    'd.source_doc_no, NULL AS received_from_party_id, NULL AS reason_code, '
+    'NULL AS supplier_party_id, NULL AS supplier_delivery_no, d.org_id, '
+    'NULL AS purchase_org_id, NULL AS inventory_org_id, '
+    'd.to_location_id AS deliver_to_location_id, NULL AS project_id, '
     'd.received_by, d.status, d.remark, d.reversal_of_id AS '
-    'reversal_of_receipt_id, d.created_at, d.updated_at, d.tenant_id '
+    'reversal_of_receipt_id, NULL AS return_to, NULL AS reversed_at, '
+    'd.created_at, d.updated_at, d.tenant_id '
     'FROM deliveries d',
     'CREATE VIEW receipt_lines AS SELECT l.id, l.delivery_id AS receipt_id, '
     'CAST(l.line_no AS TEXT) AS line_no, l.source_line_id, l.item_id, '
@@ -110,7 +115,13 @@ FIXTURE_DDL = (
     'type TEXT, status TEXT, priority TEXT, executor_type TEXT, '
     'assign_policy TEXT, inputs TEXT, doc_ref TEXT, doc_ref_type TEXT, '
     'doc_ref_id TEXT, origin_key TEXT, created_by TEXT, created_at TEXT, '
-    'tenant_id INTEGER)',
+    'tenant_id INTEGER, code TEXT, app_id TEXT, executor_assignee TEXT, '
+    'executor_candidates TEXT, executor_config TEXT, stage_no INTEGER, '
+    'attempt INTEGER DEFAULT 1, sla TEXT, due_at TEXT, updated_at TEXT, '
+    'updated_by TEXT)',
+    'CREATE TABLE demand_allocations (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'target_bo TEXT, target_id INTEGER, target_line_id INTEGER, '
+    'updated_at TEXT, tenant_id INTEGER DEFAULT 1)',
     'CREATE TABLE store_day_closes (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'store_id INTEGER, business_date TEXT, status TEXT DEFAULT \'closed\', '
     'closed_at TEXT, tenant_id INTEGER DEFAULT 1)',
@@ -712,6 +723,101 @@ def test_window_decision_reads_single_view_source(env):
     result = _service(env).create_return(_payload(local_seq=4101))
     assert result['status'] == 'pending_approval'
     assert 'window' in {item['code'] for item in result['reasons']}
+
+
+# ------------------------------------------- §12.7.16 T1 / T3
+def test_reverse_atomic_rollback_when_receipt_already_posted(env):
+    """D-R100：库存域不可否（已 posted 回库单）⇒ 稳定 409 + 整体回滚。"""
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=6101))
+    service.post_return(created['return_id'], {})
+    delivery_id = env.query(
+        "SELECT id FROM deliveries WHERE doc_type = 'retail_return'")[0]['id']
+    env.update('deliveries', delivery_id, {'status': 'posted'})
+    payment_count = env.query(
+        'SELECT COUNT(*) AS n FROM retail_payments')[0]['n']
+
+    exc = _raises('RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED',
+                  lambda: service.reverse_return(
+                      created['return_id'], {'reason': '冲正'}))
+    assert exc.details['doc_type'] == 'receipt'
+    assert exc.details['doc_id'] == delivery_id
+    assert service.require_return(created['return_id'])['status'] == 'posted'
+    assert env.query(
+        'SELECT COUNT(*) AS n FROM retail_returns '
+        'WHERE reversal_of_return_id = ?',
+        [created['return_id']])[0]['n'] == 0
+    assert env.query(
+        'SELECT status FROM deliveries WHERE id = ?',
+        [delivery_id])[0]['status'] == 'posted'
+    assert env.query(
+        'SELECT COUNT(*) AS n FROM retail_payments')[0]['n'] == payment_count
+
+
+def test_reverse_issued_issue_delegates_inventory_domain_reverse(env, monkeypatch):
+    """D-R100：issued 出库单走 InventoryIssueService.reverse，不直改状态。"""
+    import meta.services.inventory_issue_service as issue_module
+
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=6102, lines=[{
+        'original_line_id': LINE_A, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+        'quantity': 1, 'reason_code': 'quality',
+        'inventory_disposition': 'scrap'}]))
+    service.post_return(created['return_id'], {})
+    issue_id = env.query(
+        "SELECT id FROM inventory_issues "
+        "WHERE source_doc_type = 'retail_return'")[0]['id']
+    env.update('inventory_issues', issue_id, {'status': 'issued'})
+    calls = []
+
+    class _FakeIssueService:
+        def __init__(self, ds):
+            self.ds = ds
+
+        def reverse(self, doc_id, remark=None, actor=None):
+            calls.append(('reverse', doc_id, remark, actor))
+            self.ds.update('inventory_issues', doc_id, {'status': 'reversed'})
+
+        def cancel(self, doc_id, remark=None, actor=None):  # pragma: no cover
+            calls.append(('cancel', doc_id, remark, actor))
+
+    monkeypatch.setattr(issue_module, 'InventoryIssueService',
+                        _FakeIssueService)
+    result = service.reverse_return(created['return_id'],
+                                    {'reason': '误操作'}, actor='mgr')
+    assert calls == [('reverse', issue_id,
+                      'retail_return:%s reversed' % created['return_id'],
+                      'mgr')]
+    assert result['status'] == 'posted'
+    assert result['original_status'] == 'reversed'
+    assert env.query('SELECT status FROM inventory_issues WHERE id = ?',
+                     [issue_id])[0]['status'] == 'reversed'
+
+
+def test_reverse_resumes_approved_reversal(env):
+    """D-R100：冲正单已存在且 approved ⇒ 续过账并回写原单 reversed。"""
+    service = _service(env)
+    created = service.create_return(_payload(local_seq=6103, lines=[{
+        'original_line_id': LINE_A, 'item_id': ITEM_A, 'uom_id': UOM_ID,
+        'quantity': 1, 'reason_code': 'quality',
+        'inventory_disposition': 'scrap'}]))
+    service.post_return(created['return_id'], {})
+    first = service.reverse_return(created['return_id'], {'reason': '首次'})
+    # 模拟中断：冲正单停在 approved、原单仍 posted、退款支付行未落
+    env.update('retail_returns', first['return_id'], {'status': 'approved'})
+    env.update('retail_returns', created['return_id'], {'status': 'posted'})
+    env.execute('DELETE FROM retail_payments WHERE retail_return_id = ?',
+                [first['return_id']])
+    resumed = service.reverse_return(created['return_id'],
+                                     {'reason': '续过账'}, actor='mgr')
+    assert resumed['resumed'] is True
+    assert resumed['duplicate'] is False
+    assert resumed['return_id'] == first['return_id']
+    assert resumed['status'] == 'posted'
+    assert resumed['original_status'] == 'reversed'
+    assert resumed['refund_payment_ids']
+    assert service.require_return(created['return_id'])['status'] == 'reversed'
+    assert service.require_return(first['return_id'])['status'] == 'posted'
 
 
 def test_online_pickup_return_references_original_transaction_line(env):
