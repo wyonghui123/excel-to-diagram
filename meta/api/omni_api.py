@@ -32,8 +32,12 @@ from meta.services.auth_middleware import login_required, require_permission
 from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import OmniError, as_int
 from meta.services.omni_policy_service import OmniPolicyService
+from meta.services.omni_pickup_service import OmniPickupService
 from meta.services.omni_profile_service import OmniProfileService
 from meta.services.omni_routing_service import OmniRoutingService
+from meta.services.omni_store_fulfillment_service import (
+    OmniStoreFulfillmentService,
+)
 
 omni_bp = Blueprint('omni', __name__, url_prefix='/api/v1/omni')
 omni_compat_bp = Blueprint('omni_compat', __name__, url_prefix='/api/omni')
@@ -422,6 +426,163 @@ def _routing_impl(commit: bool):
         service = OmniRoutingService(_ds())
         result = service.decide(order, lines) if commit else \
             service.preview(order, lines)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ----------------------------------------------------------------------
+# O2-T3 自提 / 时段 / 门店工作台
+# ----------------------------------------------------------------------
+@omni_bp.route('/pickup/stores/query', methods=['POST'])
+@omni_compat_bp.route('/pickup/stores/query', methods=['POST'])
+@login_required
+def pickup_query_stores():
+    body = _body()
+    try:
+        items = OmniPickupService(_ds()).query_stores(
+            items=body.get('items') or [],
+            distances=body.get('distances') or {},
+            mode=body.get('mode') or 'pickup',
+            limit=as_int(body.get('limit'), 20) or 20,
+            day=body.get('day'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@omni_bp.route('/pickup/slots', methods=['GET'])
+@omni_compat_bp.route('/pickup/slots', methods=['GET'])
+@login_required
+def pickup_query_slots():
+    try:
+        items = OmniPickupService(_ds()).query_slots(
+            location_id=as_int(request.args.get('location_id')),
+            day=request.args.get('day') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@omni_bp.route('/pickup/slots/<int:slot_id>/reserve', methods=['POST'])
+@omni_compat_bp.route('/pickup/slots/<int:slot_id>/reserve', methods=['POST'])
+@login_required
+def pickup_reserve_slot(slot_id: int):
+    try:
+        result = OmniPickupService(_ds()).reserve_slot(
+            slot_id, as_int(_body().get('qty'), 1) or 1)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup/slots/<int:slot_id>/release', methods=['POST'])
+@omni_compat_bp.route('/pickup/slots/<int:slot_id>/release', methods=['POST'])
+@login_required
+def pickup_release_slot(slot_id: int):
+    try:
+        result = OmniPickupService(_ds()).release_slot(
+            slot_id, as_int(_body().get('qty'), 1) or 1)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup', methods=['POST'])
+@omni_compat_bp.route('/pickup', methods=['POST'])
+@login_required
+def pickup_create():
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).create_pickup(
+            fulfillment_order_id=as_int(body.get('fulfillment_order_id')),
+            pickup_location_id=as_int(body.get('pickup_location_id')),
+            lines=body.get('lines') or [],
+            pickup_mode=body.get('pickup_mode') or 'in_store',
+            authorized_pickup_name=body.get('authorized_pickup_name'),
+            authorized_pickup_phone=body.get('authorized_pickup_phone'),
+            keep_hours=as_int(body.get('keep_hours'), 72) or 72,
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result}), 201
+
+
+@omni_bp.route('/pickup/<int:pickup_id>/ready', methods=['POST'])
+@omni_compat_bp.route('/pickup/<int:pickup_id>/ready', methods=['POST'])
+@login_required
+def pickup_mark_ready(pickup_id: int):
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).mark_ready(
+            pickup_id, keep_hours=as_int(body.get('keep_hours'), 72) or 72,
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup/confirm', methods=['POST'])
+@omni_compat_bp.route('/pickup/confirm', methods=['POST'])
+@login_required
+def pickup_confirm():
+    denied = _ensure_permission('fulfillment_pickup:confirm')
+    if denied is not None:
+        return denied
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).confirm_pickup(
+            pickup_id=as_int(body.get('pickup_id')),
+            pickup_code=body.get('pickup_code'),
+            items=body.get('items') or [],
+            idempotency_key=body.get('idempotency_key'),
+            operator_id=body.get('operator_id') or _actor(),
+            authorized_pickup_name=body.get('authorized_pickup_name'),
+            authorized_pickup_phone=body.get('authorized_pickup_phone'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup/<int:pickup_id>/curbside-checkin', methods=['POST'])
+@omni_compat_bp.route('/pickup/<int:pickup_id>/curbside-checkin',
+                      methods=['POST'])
+@login_required
+def pickup_curbside_checkin(pickup_id: int):
+    body = _body()
+    try:
+        result = OmniPickupService(_ds()).checkin_curbside(
+            pickup_id, idempotency_key=body.get('idempotency_key'),
+            arrival_at=body.get('arrival_at'),
+            parking_space_ref=body.get('parking_space_ref'),
+            vehicle_plate_mask=body.get('vehicle_plate_mask'),
+            operator_id=body.get('operator_id') or _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/pickup/expire', methods=['POST'])
+@omni_compat_bp.route('/pickup/expire', methods=['POST'])
+@login_required
+def pickup_expire():
+    try:
+        result = OmniPickupService(_ds()).expire_pickups(
+            moment=_body().get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/store-workspace', methods=['GET'])
+@omni_compat_bp.route('/store-workspace', methods=['GET'])
+@login_required
+def store_workspace():
+    try:
+        result = OmniStoreFulfillmentService(_ds()).workspace(
+            as_int(request.args.get('location_id')))
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

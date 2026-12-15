@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""全渠道 O2 · 门店工作台只读视图与门店作业任务（§3.2 / O2-T3）。"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from meta.services.omni_common import as_int, dumps_json, now, rows, \
+    scoped_rows, table_has_column
+from meta.services.omni_pickup_service import mask_name, mask_phone
+
+
+class OmniStoreFulfillmentService:
+    def __init__(self, data_source):
+        self.ds = data_source
+
+    def workspace(self, location_id: int) -> Dict[str, Any]:
+        """只读门店工作台：待办行/自提单/任务汇总（PII 掩码，不写事实）。"""
+        location_id = as_int(location_id)
+        lines: List[Dict[str, Any]] = []
+        if table_has_column(self.ds, 'fulfillment_order_lines', 'location_id'):
+            line_cols = {
+                (row.get('name') if isinstance(row, dict) else row[1])
+                for row in self.ds.query(
+                    'PRAGMA table_info("fulfillment_order_lines")')}
+            wanted = (
+                'id', 'fulfillment_order_id', 'item_id', 'uom_id',
+                'qty_requested', 'qty_fulfilled', 'status',
+                'promised_ship_date', 'promised_delivery_date',
+                'decision_key')
+            select_sql = ', '.join(
+                col if col in line_cols else 'NULL AS %s' % col
+                for col in wanted)
+            line_rows = rows(
+                self.ds,
+                'SELECT %s FROM fulfillment_order_lines WHERE location_id = ? '
+                "AND COALESCE(status, 'pending') NOT IN "
+                "('shipped', 'delivered', 'picked_up', 'fulfilled', "
+                "'cancelled', 'rejected') ORDER BY id" % select_sql,
+                [location_id])
+            for row in line_rows:
+                lines.append(dict(row))
+        pickups: List[Dict[str, Any]] = []
+        if table_has_column(self.ds, 'fulfillment_pickups', 'pickup_location_id'):
+            pickup_rows = rows(
+                self.ds,
+                'SELECT id, fulfillment_order_id, pickup_code, pickup_mode, '
+                'authorized_pickup_name, authorized_pickup_phone, ready_at, '
+                'pickup_expires_at, status FROM fulfillment_pickups WHERE '
+                "pickup_location_id = ? AND status IN ('pending', 'ready') "
+                'ORDER BY id', [location_id])
+            for row in pickup_rows:
+                item = dict(row)
+                item['authorized_pickup_name'] = mask_name(
+                    item.get('authorized_pickup_name'))
+                item['authorized_pickup_phone'] = mask_phone(
+                    item.get('authorized_pickup_phone'))
+                item['pickup_code'] = self._mask_code(item.get('pickup_code'))
+                pickups.append(item)
+        task_count = 0
+        if table_has_column(self.ds, 'tasks', 'id'):
+            found = rows(
+                self.ds,
+                "SELECT COUNT(*) AS c FROM tasks WHERE status IN "
+                "('pending', 'in_progress')")
+            task_count = as_int(found[0].get('c')) if found else 0
+        return {
+            'location_id': location_id,
+            'generated_at': now(),
+            'readonly': True,
+            'counts': {
+                'fulfillment_lines': len(lines),
+                'pickups_pending': len([p for p in pickups
+                                        if p.get('status') == 'pending']),
+                'pickups_ready': len([p for p in pickups
+                                      if p.get('status') == 'ready']),
+                'open_tasks': task_count,
+            },
+            'fulfillment_lines': lines,
+            'pickups': pickups,
+            'task_kinds': ['store_pick', 'store_pack', 'store_handover',
+                           'pickup_verify', 'curbside_checkin',
+                           'return_inspect', 'replenish'],
+        }
+
+    @staticmethod
+    def _mask_code(code: Any) -> Optional[str]:
+        text = str(code or '')
+        if len(text) <= 4:
+            return '****'
+        return text[:2] + '****' + text[-2:]
+
+    def ensure_store_tasks(self, fulfillment_line_id: int,
+                           location_id: int = None,
+                           kinds: Optional[List[str]] = None) -> List[str]:
+        """按 fol:{id}:{kind} 幂等生成门店作业任务（tasks 表受限时安全跳过）。"""
+        if not table_has_column(self.ds, 'tasks', 'id'):
+            return []
+        kinds = kinds or ['store_pick', 'store_pack', 'store_handover']
+        created = []
+        for kind in kinds:
+            code = 'fol:%s:%s' % (as_int(fulfillment_line_id),
+                                  kind.replace('store_', ''))
+            if table_has_column(self.ds, 'tasks', 'code'):
+                existing = rows(self.ds,
+                                'SELECT id FROM tasks WHERE code = ?', [code])
+                if existing:
+                    continue
+            row = {
+                'id': code, 'code': code,
+                'title': '门店作业 %s fol=%s' % (kind, as_int(fulfillment_line_id)),
+                'description': '门店履约作业任务',
+                'type': 'task', 'status': 'pending', 'priority': 'P1',
+                'executor_type': 'human', 'task_kind': kind,
+                'inputs': dumps_json({'fulfillment_line_id': as_int(fulfillment_line_id),
+                                      'location_id': location_id}),
+                'created_at': now(), 'created_by': 'system:omni',
+            }
+            cols = [key for key in row
+                    if table_has_column(self.ds, 'tasks', key)]
+            try:
+                self.ds.execute(
+                    'INSERT INTO tasks (%s) VALUES (%s)'
+                    % (', '.join(cols), ', '.join('?' for _ in cols)),
+                    [row[key] for key in cols])
+                created.append(code)
+            except Exception:  # noqa: BLE001
+                continue
+        return created
