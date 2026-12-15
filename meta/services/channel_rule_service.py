@@ -253,13 +253,13 @@ class ChannelRuleService:
             if status == 'draft':
                 apply_state(
                     self.ds, 'sales_order', 'sales_orders', 'submit', order_id,
-                    extra_fields={'updated_at': moment}, audit=False,
+                    extra_fields={'updated_at': moment}, audit=True,
                     record=order)
                 status = 'submitted'
             if status == 'submitted':
                 apply_state(
                     self.ds, 'sales_order', 'sales_orders', 'confirm', order_id,
-                    extra_fields={'updated_at': moment}, audit=False,
+                    extra_fields={'updated_at': moment}, audit=True,
                     record=dict(order, status='submitted'))
                 status = 'confirmed'
         except Exception as exc:  # noqa: BLE001
@@ -334,7 +334,7 @@ class ChannelRuleService:
             if str(order_status) != 'cancelled':
                 apply_state(
                     self.ds, 'sales_order', 'sales_orders', 'cancel', order_id,
-                    extra_fields={'updated_at': moment}, audit=False,
+                    extra_fields={'updated_at': moment}, audit=True,
                     record=order)
                 order_status = 'cancelled'
         except Exception as exc:  # noqa: BLE001

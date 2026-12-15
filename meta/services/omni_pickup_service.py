@@ -359,7 +359,7 @@ class OmniPickupService:
                    ).strftime('%Y-%m-%d %H:%M:%S')
         apply_state(
             self.ds, 'fulfillment_pickup', self.PICKUP_TABLE, 'mark_ready',
-            as_int(pickup_id), audit=False,
+            as_int(pickup_id), audit=True,
             extra_fields={
                 'ready_at': stamp, 'pickup_expires_at': expires,
                 'updated_at': stamp, 'updated_by': str(actor or 'system')})
@@ -482,7 +482,7 @@ class OmniPickupService:
             if all_done:
                 apply_state(
                     self.ds, 'fulfillment_pickup', self.PICKUP_TABLE,
-                    'confirm_pickup', as_int(pickup_id), audit=False,
+                    'confirm_pickup', as_int(pickup_id), audit=True,
                     extra_fields={
                         'picked_up_at': stamp,
                         'pickup_operator_id': str(operator_id or 'system'),
@@ -535,7 +535,7 @@ class OmniPickupService:
             with transaction_scope(self.ds):
                 apply_state(
                     self.ds, 'fulfillment_pickup', self.PICKUP_TABLE,
-                    'expire', pickup_id, audit=False,
+                    'expire', pickup_id, audit=True,
                     extra_fields={'updated_at': now()})
                 line_ids = []
                 if table_has_column(self.ds, 'fulfillment_order_lines', 'id'):

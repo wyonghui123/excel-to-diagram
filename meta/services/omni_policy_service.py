@@ -328,12 +328,270 @@ class OmniPolicyService:
                 return as_int(existing[0].get('id'))
         return as_int(getattr(cursor, 'lastrowid', 0))
 
+    RULE_TYPES = (
+        'review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch',
+        'settlement', 'member_earn',
+    )
+    RULE_CHANNELS = ('all', 'b2b', 'retail', 'ecommerce')
+
+    def _audit_rule(self, action: str, rule_id: int, old: Dict[str, Any],
+                    new: Dict[str, Any], actor: Any = None) -> None:
+        if not table_has_column(self.ds, 'audit_logs', 'action'):
+            return
+        try:
+            self.ds.execute(
+                'INSERT INTO audit_logs (created_by, updated_by, '
+                'log_category, log_level, object_type, object_id, action, '
+                'field_name, old_value, new_value, user_name, created_at) '
+                "VALUES (?, ?, 'business', 'INFO', 'order_processing_rule', "
+                "?, ?, '*', ?, ?, ?, ?)",
+                [str(actor or 'system'), str(actor or 'system'),
+                 as_int(rule_id), action, dumps_json(old or None),
+                 dumps_json(new or None), str(actor or 'system'), now()])
+        except Exception:  # noqa: BLE001 - 审计失败不影响规则写操作
+            pass
+
+    def list_rules(self, rule_type: Optional[str] = None,
+                   channel: Optional[str] = None,
+                   shop_id: Optional[int] = None,
+                   is_enabled: Optional[bool] = None
+                   ) -> List[Dict[str, Any]]:
+        sql = 'SELECT * FROM order_processing_rules WHERE 1 = 1'
+        params: List[Any] = []
+        if rule_type:
+            sql += ' AND rule_type = ?'
+            params.append(rule_type)
+        if channel:
+            sql += ' AND channel = ?'
+            params.append(channel)
+        if shop_id:
+            sql += ' AND shop_id = ?'
+            params.append(as_int(shop_id))
+        if is_enabled is not None:
+            sql += ' AND is_enabled = ?'
+            params.append(1 if is_enabled else 0)
+        sql += ' ORDER BY priority, id'
+        return scoped_rows(self.ds, sql, params, 'order_processing_rules')
+
+    def get_rule(self, rule_id_or_key: Any) -> Dict[str, Any]:
+        key = str(rule_id_or_key)
+        if key.isdigit():
+            found = scoped_rows(
+                self.ds, 'SELECT * FROM order_processing_rules WHERE id = ?',
+                [as_int(rule_id_or_key)], 'order_processing_rules')
+        else:
+            found = scoped_rows(
+                self.ds,
+                'SELECT * FROM order_processing_rules WHERE rule_key = ?',
+                [key], 'order_processing_rules')
+        if not found:
+            raise OmniError('ORDER_PROCESSING_RULE_NOT_FOUND',
+                            '规则不存在: %s' % rule_id_or_key,
+                            {'rule_id': rule_id_or_key}, http_status=404)
+        return found[0]
+
+    @staticmethod
+    def _json_or_value(value: Any, field_name: str) -> Any:
+        if isinstance(value, str):
+            try:
+                return loads_json(value)
+            except Exception:  # noqa: BLE001
+                raise OmniError('RULE_PAYLOAD_INVALID',
+                                '%s 不是合法 JSON' % field_name,
+                                {'field_name': field_name})
+        return value
+
+    def _validate_rule_row(self, row: Dict[str, Any]) -> None:
+        rule_type = str(row.get('rule_type') or '')
+        if rule_type not in self.RULE_TYPES:
+            raise OmniError('RULE_TYPE_INVALID', 'rule_type 不合法',
+                            {'rule_type': rule_type,
+                             'allowed': list(self.RULE_TYPES)})
+        channel = str(row.get('channel') or 'all')
+        if channel not in self.RULE_CHANNELS:
+            raise OmniError('RULE_CHANNEL_INVALID', 'channel 不合法',
+                            {'channel': channel,
+                             'allowed': list(self.RULE_CHANNELS)})
+        if not str(row.get('rule_key') or '').strip():
+            raise OmniError('RULE_FIELD_REQUIRED', 'rule_key 必填',
+                            {'field_name': 'rule_key'})
+        if not str(row.get('name') or '').strip():
+            raise OmniError('RULE_FIELD_REQUIRED', 'name 必填',
+                            {'field_name': 'name'})
+        condition = row.get('condition')
+        action = row.get('action')
+        if not isinstance(condition, dict):
+            raise OmniError('RULE_PAYLOAD_INVALID', 'condition 必须为对象',
+                            {'field_name': 'condition'})
+        if not isinstance(action, dict):
+            raise OmniError('RULE_PAYLOAD_INVALID', 'action 必须为对象',
+                            {'field_name': 'action'})
+        self.validate_rule_payload(rule_type, condition, action)
+        valid_from = parse_date(row.get('valid_from'))
+        valid_to = parse_date(row.get('valid_to'))
+        if valid_from and valid_to and str(valid_to) <= str(valid_from):
+            raise OmniError('RULE_VALIDITY_INVALID',
+                            'valid_to 必须晚于 valid_from',
+                            {'valid_from': valid_from, 'valid_to': valid_to})
+
+    def create_rule(self, data: Dict[str, Any],
+                    actor: Any = None) -> Dict[str, Any]:
+        source = dict(data or {})
+        row = {
+            'rule_key': str(source.get('rule_key') or
+                            source.get('id') or '').strip(),
+            'name': str(source.get('name') or '').strip(),
+            'rule_type': str(source.get('rule_type') or '').strip(),
+            'channel': str(source.get('channel') or 'all').strip(),
+            'shop_id': as_int(source.get('shop_id')) or None,
+            'priority': as_int(source.get('priority'), 100),
+            'condition': self._json_or_value(
+                source.get('condition'), 'condition'),
+            'action': self._json_or_value(source.get('action'), 'action'),
+            'is_stop_on_match': 1 if as_bool(
+                source.get('is_stop_on_match'), False) else 0,
+            'valid_from': source.get('valid_from'),
+            'valid_to': source.get('valid_to'),
+            'is_enabled': 1 if as_bool(source.get('is_enabled'), True) else 0,
+            'version': 1,
+            'description': source.get('description'),
+        }
+        self._validate_rule_row(row)
+        existing = scoped_rows(
+            self.ds,
+            'SELECT id FROM order_processing_rules WHERE rule_key = ?',
+            [row['rule_key']], 'order_processing_rules')
+        if existing:
+            raise OmniError('ORDER_PROCESSING_RULE_KEY_DUPLICATE',
+                            'rule_key 已存在: %s' % row['rule_key'],
+                            {'rule_key': row['rule_key']}, http_status=409)
+        stamp = now()
+        row.update({
+            'condition': dumps_json(row['condition']),
+            'action': dumps_json(row['action']),
+            'created_by': str(actor or 'system'),
+            'updated_by': str(actor or 'system'),
+            'created_at': stamp, 'updated_at': stamp,
+            'tenant_id': tenant_id(),
+        })
+        cols = [key for key in row
+                if table_has_column(self.ds, 'order_processing_rules', key)]
+        with transaction_scope(self.ds):
+            cursor = self.ds.execute(
+                'INSERT INTO order_processing_rules (%s) VALUES (%s)'
+                % (', '.join(cols), ', '.join('?' for _ in cols)),
+                [row[key] for key in cols])
+            rule_id = as_int(getattr(cursor, 'lastrowid', 0))
+            self._audit_rule('rule_create', rule_id, {}, row, actor)
+        return self.get_rule(rule_id)
+
+    def update_rule(self, rule_id: int, data: Dict[str, Any],
+                    actor: Any = None) -> Dict[str, Any]:
+        existing = self.get_rule(rule_id)
+        source = dict(data or {})
+        if str(source.get('rule_key') or '') and \
+                str(source.get('rule_key')) != str(existing.get('rule_key')):
+            raise OmniError('RULE_KEY_IMMUTABLE', 'rule_key 不允许修改',
+                            {'field_name': 'rule_key'})
+        merged = dict(existing)
+        merged['condition'] = loads_json(existing.get('condition'), {})
+        merged['action'] = loads_json(existing.get('action'), {})
+        semantic_changed = False
+        for field in ('name', 'channel', 'shop_id', 'priority', 'condition',
+                      'action', 'is_stop_on_match', 'valid_from', 'valid_to',
+                      'is_enabled', 'description'):
+            if field not in source:
+                continue
+            value = source[field]
+            if field in ('condition', 'action'):
+                value = self._json_or_value(value, field)
+            if field == 'is_stop_on_match':
+                value = 1 if as_bool(value, False) else 0
+            if field == 'is_enabled':
+                value = 1 if as_bool(value, True) else 0
+            if field == 'shop_id':
+                value = as_int(value) or None
+            merged[field] = value
+            if field in ('channel', 'shop_id', 'priority', 'condition',
+                         'action', 'is_stop_on_match', 'valid_from',
+                         'valid_to'):
+                semantic_changed = True
+        self._validate_rule_row(merged)
+        version = as_int(existing.get('version'), 1)
+        if semantic_changed:
+            version += 1
+        updates = {
+            'name': merged.get('name'),
+            'channel': merged.get('channel') or 'all',
+            'shop_id': merged.get('shop_id'),
+            'priority': as_int(merged.get('priority'), 100),
+            'condition': dumps_json(merged.get('condition') or {}),
+            'action': dumps_json(merged.get('action') or {}),
+            'is_stop_on_match': 1 if as_bool(
+                merged.get('is_stop_on_match'), False) else 0,
+            'valid_from': merged.get('valid_from'),
+            'valid_to': merged.get('valid_to'),
+            'is_enabled': 1 if as_bool(merged.get('is_enabled'), True) else 0,
+            'description': merged.get('description'),
+            'version': version,
+            'updated_by': str(actor or 'system'),
+            'updated_at': now(),
+        }
+        valid_cols = self._rule_columns()
+        updates = {key: value for key, value in updates.items()
+                   if key in valid_cols}
+        set_clause = ', '.join('%s = ?' % key for key in updates)
+        with transaction_scope(self.ds):
+            self.ds.execute(
+                'UPDATE order_processing_rules SET %s WHERE id = ?'
+                % set_clause,
+                list(updates.values()) + [as_int(existing.get('id'))])
+            self._audit_rule('rule_update', as_int(existing.get('id')),
+                             existing, updates, actor)
+        return self.get_rule(as_int(existing.get('id')))
+
+    def toggle_rule(self, rule_id: int, is_enabled: bool,
+                    actor: Any = None) -> Dict[str, Any]:
+        return self.update_rule(rule_id, {'is_enabled': bool(is_enabled)},
+                                actor)
+
+    def delete_rule(self, rule_id: int, actor: Any = None) -> Dict[str, Any]:
+        existing = self.get_rule(rule_id)
+        target_id = as_int(existing.get('id'))
+        with transaction_scope(self.ds):
+            self.ds.execute(
+                'DELETE FROM order_processing_rules WHERE id = ?',
+                [target_id])
+            self._audit_rule('rule_delete', target_id, existing, {}, actor)
+        return {'deleted': True, 'id': target_id,
+                'rule_key': existing.get('rule_key')}
+
+    def _rule_columns(self) -> set:
+        try:
+            return {
+                (row.get('name') if isinstance(row, dict) else row[1])
+                for row in self.ds.query(
+                    'PRAGMA table_info("order_processing_rules")')}
+        except Exception:  # noqa: BLE001
+            return set()
+
+    def explain_rules(self, rule_type: str, context: Dict[str, Any],
+                      channel: str = 'all',
+                      shop_id: Optional[int] = None,
+                      at: Any = None) -> Dict[str, Any]:
+        """解释查询：不写 rule_hit_log，返回逐条规则匹配/跳过原因。"""
+        return self.evaluate_rules(
+            rule_type, context, channel=channel, shop_id=shop_id,
+            biz_object_type='explain', biz_object_id=0, persist=False,
+            at=at, explain=True)
+
     def evaluate_rules(self, rule_type: str, context: Dict[str, Any],
                        channel: str = 'all', shop_id: Optional[int] = None,
                        biz_object_type: str = 'sales_order',
                        biz_object_id: Any = 0, biz_line_id: Any = None,
                        trace_key: str = None, persist: bool = True,
-                       at: Any = None) -> Dict[str, Any]:
+                       at: Any = None, explain: bool = False
+                       ) -> Dict[str, Any]:
         """按 priority 评估规则；命中/未命中均留痕（幂等）。"""
         ctx = dict(context or {})
         ctx.setdefault('channel', channel or 'all')
@@ -349,16 +607,29 @@ class OmniPolicyService:
         matched_actions: List[Any] = []
         applied_rule_ids: List[int] = []
         skipped_invalid: List[int] = []
+        details: List[Dict[str, Any]] = []
         stop = False
         for row in rules:
             rule_id = as_int(row.get('id'))
             rule_version = as_int(row.get('version'), 1)
             condition = loads_json(row.get('condition'), {})
             action = loads_json(row.get('action'), {})
+            detail = {
+                'rule_id': rule_id, 'rule_key': row.get('rule_key'),
+                'name': row.get('name'), 'priority': as_int(
+                    row.get('priority')),
+                'rule_version': rule_version, 'condition': condition,
+                'action': action,
+            }
             cond_errors = validate_condition(rule_type, condition)
             action_errors = validate_action(rule_type, action)
             if cond_errors or action_errors:
                 skipped_invalid.append(rule_id)
+                if explain:
+                    detail.update({
+                        'matched': False, 'skipped': True,
+                        'errors': (cond_errors + action_errors)[:5]})
+                    details.append(detail)
                 if persist:
                     self.log_rule_hit(
                         rule_id, rule_version, rule_type, biz_object_type,
@@ -367,6 +638,10 @@ class OmniPolicyService:
                         decided_at=moment)
                 continue
             matched = evaluate_condition(condition, ctx)
+            if explain:
+                detail.update({'matched': matched, 'skipped': False,
+                               'errors': []})
+                details.append(detail)
             if persist:
                 self.log_rule_hit(
                     rule_id, rule_version, rule_type, biz_object_type,
@@ -387,7 +662,7 @@ class OmniPolicyService:
             self.log_rule_hit(
                 0, 0, rule_type, biz_object_type, biz_object_id, biz_line_id,
                 trace, False, 'fallback', None, decided_at=moment)
-        return {
+        result = {
             'rule_type': rule_type,
             'trace_key': trace,
             'evaluated_rules': len(rules),
@@ -399,6 +674,9 @@ class OmniPolicyService:
             'applied_rule_ids': applied_rule_ids,
             'skipped_invalid_rule_ids': skipped_invalid,
         }
+        if explain:
+            result['rule_details'] = details
+        return result
 
     # ------------------------------------------------------------------
     # 缓冲刷新（§4.2.2 / §4.2.5）

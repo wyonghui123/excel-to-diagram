@@ -715,3 +715,98 @@ def evaluate_rules():
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/rules/explain', methods=['POST'])
+@omni_compat_bp.route('/rules/explain', methods=['POST'])
+@require_permission('order_processing_rule:read')
+def explain_rules():
+    body = _body()
+    try:
+        result = OmniPolicyService(_ds()).explain_rules(
+            body.get('rule_type') or 'route',
+            body.get('context') or {},
+            channel=body.get('channel') or 'all',
+            shop_id=as_int(body.get('shop_id')) or None,
+            at=body.get('at') or body.get('now'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/rules', methods=['GET'])
+@omni_compat_bp.route('/rules', methods=['GET'])
+@require_permission('order_processing_rule:read')
+def list_processing_rules():
+    try:
+        service = OmniPolicyService(_ds())
+        items = service.list_rules(
+            rule_type=request.args.get('rule_type') or None,
+            channel=request.args.get('channel') or None,
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            is_enabled=(None if request.args.get('is_enabled') is None
+                        else request.args.get('is_enabled').lower()
+                        in ('1', 'true', 'yes')))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@omni_bp.route('/rules', methods=['POST'])
+@omni_compat_bp.route('/rules', methods=['POST'])
+@require_permission('order_processing_rule:create')
+def create_processing_rule():
+    try:
+        record = OmniPolicyService(_ds()).create_rule(_body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record}), 201
+
+
+@omni_bp.route('/rules/<int:rule_id>', methods=['GET'])
+@omni_compat_bp.route('/rules/<int:rule_id>', methods=['GET'])
+@require_permission('order_processing_rule:read')
+def get_processing_rule(rule_id: int):
+    try:
+        record = OmniPolicyService(_ds()).get_rule(rule_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@omni_bp.route('/rules/<int:rule_id>', methods=['PUT'])
+@omni_compat_bp.route('/rules/<int:rule_id>', methods=['PUT'])
+@require_permission('order_processing_rule:update')
+def update_processing_rule(rule_id: int):
+    try:
+        record = OmniPolicyService(_ds()).update_rule(
+            rule_id, _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@omni_bp.route('/rules/<int:rule_id>', methods=['DELETE'])
+@omni_compat_bp.route('/rules/<int:rule_id>', methods=['DELETE'])
+@require_permission('order_processing_rule:delete')
+def delete_processing_rule(rule_id: int):
+    try:
+        result = OmniPolicyService(_ds()).delete_rule(rule_id, _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/rules/<int:rule_id>/toggle', methods=['POST'])
+@omni_compat_bp.route('/rules/<int:rule_id>/toggle', methods=['POST'])
+@require_permission('order_processing_rule:update')
+def toggle_processing_rule(rule_id: int):
+    body = _body()
+    try:
+        record = OmniPolicyService(_ds()).toggle_rule(
+            rule_id, bool(body.get('is_enabled')),
+            _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
