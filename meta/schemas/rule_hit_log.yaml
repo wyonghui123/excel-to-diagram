@@ -1,0 +1,328 @@
+# 规则命中日志 (rule_hit_log) — 全渠道 O1 · 只追加命中证据
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.16 / §2.4.2 / §11.3
+# 边界:
+#   - append-only（v580 迁移建 BEFORE UPDATE/DELETE 触发器拦截）；不建更新/删除动作
+#   - 幂等唯一 (tenant_id, trace_key, rule_id, rule_version)，rule_id 为空时以 0 参与
+
+id: rule_hit_log
+name: 规则命中日志
+table_name: rule_hit_logs
+description: 规则评估与命中证据（只追加，供解释链路与审计追溯）
+display_name_field: trace_key
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 规则命中日志
+  category: business_object
+  business_key: [trace_key]
+  aliases:
+    - 规则命中日志
+    - 命中证据
+    - Rule Hit Log
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+    fields: changed_only
+  delete:
+    enabled: false
+    fields: business_only
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: rule_id
+    name: 规则
+    type: integer
+    db_column: rule_id
+    nullable: true
+    description: 命中的规则 id（兜底/无命中为空）
+    semantics:
+      meaning: 命中规则引用
+      display:
+        type: association
+        target_type: order_processing_rule
+        display_field: name
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: order_processing_rule
+      multiple: false
+      clearable: true
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: rule_version
+    name: 规则版本
+    type: integer
+    db_column: rule_version
+    nullable: true
+    description: 命中时规则版本
+    semantics:
+      meaning: 命中时规则版本
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: rule_type
+    name: 规则类型
+    type: string
+    db_column: rule_type
+    max_length: 24
+    required: true
+    enum_values: [review, route, split_merge, gift, after_sale, redispatch, settlement, member_earn]
+    description: 规则类型（同 order_processing_rule.rule_type）
+    semantics:
+      meaning: 规则类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: order_processing_rule_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: biz_object_type
+    name: 业务对象类型
+    type: string
+    db_column: biz_object_type
+    max_length: 32
+    required: true
+    description: sales_order / fulfillment_order_line / case / sales_return / retail_return
+    semantics:
+      meaning: 业务对象类型
+      filterable: true
+      filter_type: select
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 业务对象
+      fieldGroupPosition: 20
+
+  - id: biz_object_id
+    name: 业务对象
+    type: integer
+    db_column: biz_object_id
+    required: true
+    description: 业务对象 id
+    semantics:
+      meaning: 业务对象 id
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 业务对象
+      fieldGroupPosition: 20
+
+  - id: biz_line_id
+    name: 业务对象行
+    type: integer
+    db_column: biz_line_id
+    nullable: true
+    description: 业务对象行 id
+    semantics:
+      meaning: 业务对象行 id
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 业务对象
+      fieldGroupPosition: 20
+
+  - id: trace_key
+    name: 幂等追踪键
+    type: string
+    db_column: trace_key
+    max_length: 128
+    required: true
+    description: 如 fulfillment_order_line:88:route / case:12:after_sale
+    semantics:
+      meaning: 幂等追踪键
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 业务对象
+      fieldGroupPosition: 20
+
+  - id: is_matched
+    name: 是否命中
+    type: boolean
+    db_column: is_matched
+    required: true
+    default: false
+    description: 是否命中（false=评估未命中，用于解释链路；规格字段 matched）
+    semantics:
+      meaning: 是否命中
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      read_only: true
+      fieldGroup: 决策结果
+      fieldGroupPosition: 30
+
+  - id: outcome
+    name: 结果
+    type: string
+    db_column: outcome
+    max_length: 16
+    required: true
+    enum_values: [applied, fallback, blocked, skipped]
+    description: applied / fallback / blocked / skipped
+    semantics:
+      meaning: 决策结果
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rule_hit_log_outcome
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 决策结果
+      fieldGroupPosition: 30
+
+  - id: action_result
+    name: 动作结果摘要
+    type: json
+    db_column: action_result
+    nullable: true
+    description: 选中的 location_id / 拆单结果 / 挂起原因 / 拒绝码
+    semantics:
+      meaning: 动作执行结果摘要
+    ui:
+      widget: json
+      read_only: true
+      fieldGroup: 决策结果
+      fieldGroupPosition: 30
+
+  - id: decided_at
+    name: 决策时间
+    type: datetime
+    db_column: decided_at
+    required: true
+    description: 决策时间
+    semantics:
+      meaning: 决策时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 决策结果
+      fieldGroupPosition: 30
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - name: uidx_rule_hit_trace
+    fields: [trace_key, rule_id, rule_version]
+    unique: true
+  - name: idx_rule_hit_biz
+    fields: [biz_object_type, biz_object_id]
+    unique: false
+  - name: idx_rule_hit_type_time
+    fields: [rule_type, decided_at]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: false
+  list:
+    detail_mode: drawer
+    title: 规则命中日志
+    columns:
+      - field: trace_key
+        width: 240
+        filterable: true
+        filter_type: text
+      - field: rule_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: rule_id
+        width: 100
+        render_as: association
+        target_type: order_processing_rule
+        display_field: name
+      - field: biz_object_type
+        width: 160
+      - field: biz_object_id
+        width: 100
+      - field: is_matched
+        width: 90
+      - field: outcome
+        width: 100
+      - field: decided_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 规则命中日志
+    layout: vertical
+    sections:
+      - title: 命中证据（只读）
+        columns:
+          - fields: [rule_id, rule_version, rule_type]
+          - fields: [biz_object_type, biz_object_id, biz_line_id, trace_key]
+          - fields: [is_matched, outcome, decided_at]
+          - fields: [action_result]
+  detail:
+    layout: tabs
+    title: 规则命中日志详情
+    tabs:
+      - id: basic
+        label: 命中证据
+        type: fields
+        fields: [rule_id, rule_version, rule_type, biz_object_type, biz_object_id, biz_line_id, trace_key, is_matched, outcome, action_result, decided_at]
+
+seeds:
+  permissions:
+    - rule_hit_log:read

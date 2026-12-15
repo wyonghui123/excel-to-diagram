@@ -1,0 +1,386 @@
+# 全渠道规则配置 (order_processing_rule) — 全渠道 O1 · 统一规则引擎配置载体
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.16 / §2.4.1 / §11.3
+# 边界:
+#   - 与 fulfillment_routing_rule 分工：后者只选工作流模板；本表做全渠道业务规则（判动作）
+#   - 不得硬编码门店/平台/停发；业务条件与动作统一落本表 + rule_hit_log
+#   - 不另建 settlement_rule 表（结算归属规则也走 rule_type='settlement'）
+
+id: order_processing_rule
+name: 全渠道规则配置
+table_name: order_processing_rules
+description: 审单/路由/拆合/赠品/售后/超时重派/结算归属/会员成长 规则配置（condition/action DSL）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 全渠道规则配置
+  category: business_object
+  business_key: [rule_key]
+  aliases:
+    - 全渠道规则
+    - 订单处理规则
+    - Order Processing Rule
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_rule_condition_fields_allowed
+    actions: [crud_create, crud_update]
+  - name: omni_rule_action_type_allowed
+    actions: [crud_create, crud_update]
+  - name: omni_rule_key_immutable_version
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: rule_key
+    name: 规则业务键
+    type: string
+    db_column: rule_key
+    max_length: 64
+    required: true
+    description: 规则业务键（大写字母数字下划线，如 SFS_ROUTE_DEFAULT），租户内唯一
+    semantics:
+      meaning: 规则业务键
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 规则名称
+    type: string
+    db_column: name
+    max_length: 100
+    required: true
+    description: 规则名称
+    semantics:
+      meaning: 规则名称
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: rule_type
+    name: 规则类型
+    type: string
+    db_column: rule_type
+    max_length: 24
+    required: true
+    enum_values: [review, route, split_merge, gift, after_sale, redispatch, settlement, member_earn]
+    description: review/route/split_merge/gift/after_sale/redispatch/settlement/member_earn
+    semantics:
+      meaning: 规则类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: order_processing_rule_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: channel
+    name: 适用渠道
+    type: string
+    db_column: channel
+    max_length: 20
+    required: true
+    default: all
+    enum_values: [all, b2b, retail, ecommerce]
+    description: 适用渠道
+    semantics:
+      meaning: 适用渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: omni_channel
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: shop_id
+    name: 平台店铺
+    type: integer
+    db_column: shop_id
+    nullable: true
+    description: 仅平台店铺维度规则（channel_shop 由 B2C P0 建表后启用；当前可空）
+    semantics:
+      meaning: 适用平台店铺
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: priority
+    name: 匹配优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 匹配顺序（小者优先）
+    semantics:
+      meaning: 优先级
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: condition
+    name: 条件表达式
+    type: json
+    db_column: condition
+    required: true
+    description: 条件 DSL（空对象=无条件命中兜底）
+    semantics:
+      meaning: 条件表达式
+    ui:
+      widget: json
+      fieldGroup: 规则内容
+      fieldGroupPosition: 40
+
+  - id: action
+    name: 动作
+    type: json
+    db_column: action
+    required: true
+    description: 动作与参数 DSL（action.type 按 rule_type 白名单校验）
+    semantics:
+      meaning: 动作定义
+    ui:
+      widget: json
+      fieldGroup: 规则内容
+      fieldGroupPosition: 40
+
+  - id: is_stop_on_match
+    name: 命中即停止
+    type: boolean
+    db_column: is_stop_on_match
+    required: true
+    default: false
+    description: 命中后是否停止匹配后续规则（规格字段 stop_on_match）
+    semantics:
+      meaning: 命中后停止匹配
+    ui:
+      widget: switch
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: valid_from
+    name: 生效时间
+    type: datetime
+    db_column: valid_from
+    nullable: true
+    description: 生效起始时间（空=立即）
+    semantics:
+      meaning: 生效起始时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: valid_to
+    name: 失效时间
+    type: datetime
+    db_column: valid_to
+    nullable: true
+    description: 失效时间（空=长期）
+    semantics:
+      meaning: 失效时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: is_enabled
+    required: true
+    default: true
+    description: 启用开关
+    semantics:
+      meaning: 是否启用
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 规则版本（每次修改 +1，命中留痕）
+    semantics:
+      meaning: 规则版本
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 匹配控制
+      fieldGroupPosition: 30
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    max_length: 500
+    nullable: true
+    description: 规则说明
+    semantics:
+      meaning: 规则说明
+    ui:
+      widget: textarea
+      fieldGroup: 规则内容
+      fieldGroupPosition: 40
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - name: uidx_opr_key
+    fields: [rule_key]
+    unique: true
+  - name: idx_opr_match
+    fields: [rule_type, channel, is_enabled, priority]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 全渠道规则配置
+    columns:
+      - field: rule_key
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: name
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: rule_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: channel
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: priority
+        width: 90
+      - field: is_enabled
+        width: 90
+      - field: version
+        width: 80
+  form:
+    title: 全渠道规则配置
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [rule_key, name, rule_type]
+          - fields: [channel, shop_id, priority]
+          - fields: [description]
+      - title: 匹配控制
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [is_stop_on_match, is_enabled, version]
+      - title: 规则内容
+        columns:
+          - fields: [condition]
+          - fields: [action]
+  detail:
+    layout: tabs
+    title: 全渠道规则配置详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [rule_key, name, rule_type, channel, shop_id, priority, description]
+      - id: control
+        label: 匹配控制
+        type: fields
+        fields: [valid_from, valid_to, is_stop_on_match, is_enabled, version]
+      - id: content
+        label: 规则内容
+        type: fields
+        fields: [condition, action]
+
+category_config:
+  create_permission: order_processing_rule:create
+  update_permission: order_processing_rule:update
+  delete_permission: order_processing_rule:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - order_processing_rule:read
+    - order_processing_rule:create
+    - order_processing_rule:update
+    - order_processing_rule:delete

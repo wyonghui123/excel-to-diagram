@@ -1276,6 +1276,11 @@ def create_app(db_path=None):
     from meta.api.retail_api import retail_bp
     app.register_blueprint(retail_bp)
 
+    # [全渠道 D12 O1 2026-12-15] 门店履约档案 / 策略 / ATP / 锁生命周期。
+    from meta.api.omni_api import omni_bp, omni_compat_bp
+    app.register_blueprint(omni_bp)
+    app.register_blueprint(omni_compat_bp)
+
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp
     app.register_blueprint(db_admin_bp)

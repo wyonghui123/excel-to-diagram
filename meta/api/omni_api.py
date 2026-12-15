@@ -1,0 +1,408 @@
+# -*- coding: utf-8 -*-
+"""全渠道 D12（O1）API：门店履约档案 / 策略预览 / ATP / 锁生命周期。
+
+依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §7.2（O1-T2/T3/T4）
+
+路由（v1）:
+  GET    /api/v1/omni/location-fulfillment-profiles
+  POST   /api/v1/omni/location-fulfillment-profiles
+  GET    /api/v1/omni/location-fulfillment-profiles/<id>
+  PUT    /api/v1/omni/location-fulfillment-profiles/<id>
+  POST   /api/v1/omni/location-fulfillment-profiles/<id>/actions/<action>
+  GET    /api/v1/omni/inventory-policies/resolve
+  POST   /api/v1/omni/inventory-policies/refresh
+  POST   /api/v1/omni/inventory-policies/reconcile
+  GET    /api/v1/omni/atp
+  POST   /api/v1/omni/atp/query   (+ 兼容别名 POST /api/omni/atp/query)
+  POST   /api/v1/omni/locks/soft
+  POST   /api/v1/omni/locks/<id>/convert-to-hard
+  POST   /api/v1/omni/locks/<id>/cancel
+  POST   /api/v1/omni/locks/expire
+  POST   /api/v1/omni/rules/evaluate
+"""
+from __future__ import annotations
+
+from flask import Blueprint, g, jsonify, request
+
+from meta.api._response_contract import error_response
+from meta.core.datasource import get_data_source
+from meta.core.db_path import get_meta_db_path
+from meta.core.permission_gate import evaluate_code
+from meta.services.auth_middleware import login_required, require_permission
+from meta.services.omni_atp_service import OmniAtpService
+from meta.services.omni_common import OmniError, as_int
+from meta.services.omni_policy_service import OmniPolicyService
+from meta.services.omni_profile_service import OmniProfileService
+
+omni_bp = Blueprint('omni', __name__, url_prefix='/api/v1/omni')
+omni_compat_bp = Blueprint('omni_compat', __name__, url_prefix='/api/omni')
+
+_data_source = None
+
+
+def init_services(data_source=None):
+    global _data_source
+    if data_source is not None:
+        _data_source = data_source
+    elif _data_source is None:
+        _data_source = get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _ds():
+    if _data_source is None:
+        init_services()
+    return _data_source
+
+
+def _allowed_org_ids():
+    user = getattr(g, 'current_user', None) or {}
+    if not isinstance(user, dict):
+        return None
+    for key in ('data_scope_org_ids', 'manageable_org_ids', 'org_ids'):
+        value = user.get(key)
+        if value:
+            return [as_int(item) for item in value if as_int(item)]
+    return None
+
+
+def _body() -> dict:
+    return request.get_json(silent=True) or {}
+
+
+def _fail(exc):
+    if isinstance(exc, OmniError):
+        return jsonify(exc.to_dict()), exc.http_status
+    code = getattr(exc, 'code', None)
+    if code:
+        return jsonify({'success': False, 'code': code,
+                        'message': str(exc),
+                        'details': getattr(exc, 'details', {}) or {}}), 400
+    return jsonify({'success': False, 'code': 'OMNI_INTERNAL_ERROR',
+                    'message': str(exc), 'details': {}}), 500
+
+
+def _is_self_service() -> bool:
+    try:
+        from meta.services.auth_middleware import is_self_service
+        return bool(is_self_service())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ensure_permission(code: str):
+    if _is_self_service():
+        return None
+    if not evaluate_code(getattr(g, 'current_user', None), code):
+        return error_response(
+            '您没有执行该操作的权限', error_code='forbidden', status=403,
+            details={'required_permission': code})
+    return None
+
+
+# ----------------------------------------------------------------------
+# 门店履约档案
+# ----------------------------------------------------------------------
+@omni_bp.route('/location-fulfillment-profiles', methods=['GET'])
+@require_permission('location_fulfillment_profile:read')
+def list_fulfillment_profiles():
+    try:
+        items = OmniProfileService(_ds()).list_profiles(
+            org_id=as_int(request.args.get('org_id')) or None,
+            location_id=as_int(request.args.get('location_id')) or None,
+            status=request.args.get('status') or None,
+            share_policy=request.args.get('share_policy') or None,
+            allowed_org_ids=_allowed_org_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@omni_bp.route('/location-fulfillment-profiles', methods=['POST'])
+@require_permission('location_fulfillment_profile:create')
+def create_fulfillment_profile():
+    try:
+        record = OmniProfileService(_ds()).create_profile(
+            _body(), actor=_actor(), allowed_org_ids=_allowed_org_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record}), 201
+
+
+@omni_bp.route('/location-fulfillment-profiles/<int:profile_id>', methods=['GET'])
+@require_permission('location_fulfillment_profile:read')
+def get_fulfillment_profile(profile_id: int):
+    try:
+        record = OmniProfileService(_ds()).get_profile(
+            profile_id, allowed_org_ids=_allowed_org_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@omni_bp.route('/location-fulfillment-profiles/<int:profile_id>', methods=['PUT'])
+@require_permission('location_fulfillment_profile:update')
+def update_fulfillment_profile(profile_id: int):
+    try:
+        record = OmniProfileService(_ds()).update_profile(
+            profile_id, _body(), actor=_actor(),
+            allowed_org_ids=_allowed_org_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@omni_bp.route('/location-fulfillment-profiles/<int:profile_id>/actions/<action>',
+               methods=['POST'])
+@login_required
+def act_fulfillment_profile(profile_id: int, action: str):
+    action = str(action or '').strip().lower()
+    permission = 'location_fulfillment_profile:%s' % action
+    denied = _ensure_permission(permission)
+    if denied is not None:
+        return denied
+    body = _body()
+    try:
+        record = OmniProfileService(_ds()).transition(
+            profile_id, action,
+            reason=body.get('pause_reason') or body.get('reason'),
+            actor=_actor(), allowed_org_ids=_allowed_org_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+def _actor():
+    user = getattr(g, 'current_user', None) or {}
+    if isinstance(user, dict):
+        return (user.get('username') or user.get('user_id') or
+                user.get('id') or 'system')
+    return 'system'
+
+
+# ----------------------------------------------------------------------
+# 策略预览 / 刷新 / 对账
+# ----------------------------------------------------------------------
+@omni_bp.route('/inventory-policies/resolve', methods=['GET'])
+@require_permission('inventory_policy:read')
+def resolve_inventory_policy():
+    try:
+        args = request.args
+        result = OmniPolicyService(_ds()).resolve_policy(
+            channel=args.get('channel') or 'all',
+            location_id=as_int(args.get('location_id')) or None,
+            item_id=as_int(args.get('item_id')) or None,
+            category_id=as_int(args.get('category_id')) or None,
+            location_group_ids=[
+                as_int(x) for x in (args.get('location_group_ids') or '').split(',')
+                if as_int(x)],
+            on_date=args.get('on_date') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/inventory-policies/refresh', methods=['POST'])
+@require_permission('inventory_policy:update')
+def refresh_inventory_buffers():
+    body = _body()
+    try:
+        result = OmniPolicyService(_ds()).refresh_buffers(
+            org_id=as_int(body.get('org_id')) or None,
+            location_id=as_int(body.get('location_id')),
+            item_id=as_int(body.get('item_id')),
+            channel=body.get('channel') or 'retail',
+            uom_id=as_int(body.get('uom_id')) or None,
+            avg_daily_sales=body.get('avg_daily_sales'),
+            on_date=body.get('on_date'),
+            actor=_actor(), trigger='api')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/inventory-policies/reconcile', methods=['POST'])
+@require_permission('inventory_policy:update')
+def reconcile_inventory_buffers():
+    body = _body()
+    try:
+        result = OmniPolicyService(_ds()).reconcile_reservations(
+            location_ids=body.get('location_ids'),
+            item_ids=body.get('item_ids'),
+            channel=body.get('channel') or 'retail',
+            on_date=body.get('on_date'),
+            dry_run=bool(body.get('dry_run')),
+            actor=_actor(), trigger='api')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ----------------------------------------------------------------------
+# ATP 查询 / 批量 / 实时校验
+# ----------------------------------------------------------------------
+def _listing_override_from(source: dict) -> dict:
+    keys = ('safety_stock_buffer', 'off_shelf_threshold', 'stock_sync_mode',
+            'virtual_stock_qty', 'fixed_virtual_approval_id',
+            'fixed_virtual_approval_approved', 'is_pre_sale', 'is_presale',
+            'approval_valid')
+    result = {}
+    for key in keys:
+        if key in source and source.get(key) not in (None, ''):
+            result[key] = source.get(key)
+    return result or None
+
+
+@omni_bp.route('/atp', methods=['GET'])
+@login_required
+def get_atp():
+    try:
+        args = request.args
+        listing = _listing_override_from(args)
+        result = OmniAtpService(_ds()).compute_atp(
+            location_id=as_int(args.get('location_id')),
+            item_id=as_int(args.get('item_id')),
+            channel=args.get('channel') or 'retail',
+            uom_id=as_int(args.get('uom_id')) or None,
+            category_id=as_int(args.get('category_id')) or None,
+            listing_override=listing,
+            on_date=args.get('on_date') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/atp/query', methods=['POST'])
+@login_required
+def query_atp():
+    return _query_atp_impl()
+
+
+@omni_compat_bp.route('/atp/query', methods=['POST'])
+@login_required
+def query_atp_compat():
+    return _query_atp_impl()
+
+
+def _query_atp_impl():
+    body = _body()
+    try:
+        service = OmniAtpService(_ds())
+        listing = body.get('listing_override')
+        if listing is None:
+            listing = _listing_override_from(body)
+        common = {
+            'channel': body.get('channel') or 'retail',
+            'uom_id': as_int(body.get('uom_id')) or None,
+            'category_id': as_int(body.get('category_id')) or None,
+            'listing_override': listing,
+            'on_date': body.get('on_date') or None,
+        }
+        if body.get('qty') is not None and body.get('location_id') \
+                and body.get('item_id'):
+            result = service.check_availability(
+                as_int(body.get('location_id')), as_int(body.get('item_id')),
+                body.get('qty'), **common)
+            return jsonify({'success': True, 'data': result})
+        items = body.get('items') or []
+        if items:
+            results = service.query(items, **common)
+        else:
+            results = [service.compute_atp(
+                location_id=as_int(body.get('location_id')),
+                item_id=as_int(body.get('item_id')), **common)]
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': results,
+                                              'total': len(results)}})
+
+
+# ----------------------------------------------------------------------
+# 锁生命周期
+# ----------------------------------------------------------------------
+@omni_bp.route('/locks/soft', methods=['POST'])
+@login_required
+def create_soft_lock():
+    body = _body()
+    try:
+        result = OmniAtpService(_ds()).create_soft_lock(
+            location_id=as_int(body.get('location_id')),
+            item_id=as_int(body.get('item_id')),
+            qty=body.get('qty'),
+            org_id=as_int(body.get('org_id')) or None,
+            uom_id=as_int(body.get('uom_id')) or None,
+            channel=body.get('channel') or 'retail',
+            order_id=as_int(body.get('order_id')) or None,
+            line_id=as_int(body.get('line_id')) or None,
+            reservation_key=body.get('reservation_key'),
+            ttl_minutes=as_int(body.get('ttl_minutes')) or None,
+            batch_id=as_int(body.get('batch_id')) or None,
+            category_id=as_int(body.get('category_id')) or None,
+            listing_override=body.get('listing_override'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result}), 201
+
+
+@omni_bp.route('/locks/<int:reservation_id>/convert-to-hard', methods=['POST'])
+@login_required
+def convert_soft_lock(reservation_id: int):
+    body = _body()
+    try:
+        result = OmniAtpService(_ds()).convert_soft_to_hard(
+            reservation_id,
+            fulfillment_line_id=as_int(body.get('fulfillment_line_id')) or None,
+            reservation_key=body.get('reservation_key'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/locks/<int:reservation_id>/cancel', methods=['POST'])
+@login_required
+def cancel_lock(reservation_id: int):
+    body = _body()
+    try:
+        result = OmniAtpService(_ds()).cancel_lock(
+            reservation_id, reason=body.get('reason') or 'cancelled')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/locks/expire', methods=['POST'])
+@login_required
+def expire_soft_locks():
+    body = _body()
+    try:
+        result = OmniAtpService(_ds()).expire_soft_locks(
+            moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ----------------------------------------------------------------------
+# 规则评估（解释预览）
+# ----------------------------------------------------------------------
+@omni_bp.route('/rules/evaluate', methods=['POST'])
+@require_permission('order_processing_rule:read')
+def evaluate_rules():
+    body = _body()
+    try:
+        result = OmniPolicyService(_ds()).evaluate_rules(
+            rule_type=body.get('rule_type') or 'route',
+            context=body.get('context') or {},
+            channel=body.get('channel') or 'all',
+            shop_id=as_int(body.get('shop_id')) or None,
+            biz_object_type=body.get('biz_object_type') or 'sales_order',
+            biz_object_id=body.get('biz_object_id') or 0,
+            biz_line_id=body.get('biz_line_id'),
+            trace_key=body.get('trace_key'),
+            persist=bool(body.get('persist', True)),
+            at=body.get('at'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})

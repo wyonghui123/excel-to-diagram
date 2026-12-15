@@ -1,30 +1,111 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 6ae0469b90aa
+version: b16fa134beef
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 40
-  covered: 24
+  total: 74
+  covered: 25
   uncovered:
+  - absence_request
+  - attendance_exception_appeal
+  - attendance_makeup_request
+  - attendance_payroll_input
+  - attendance_shift_swap
+  - automation_task
+  - benefit_enrollment
+  - benefit_enrollment_window
   - case
+  - contract_clause
+  - contract_obligation
+  - contract_revision
+  - contract_template
+  - contract_template_version
+  - contract_version
+  - delivery
   - freight_order
   - fulfillment_pickup
   - grir_accrual_run
+  - interview
+  - offer
+  - overtime_request
+  - payroll_period
+  - payroll_result_batch
+  - payslip
+  - piece_rate_record
+  - promotion
   - purchase_contract
   - rebate_accrual
   - rebate_accrual_calendar
+  - rebate_contract_type
   - rebate_settlement_calendar
   - rebate_settlement_run
+  - recruiting_requisition
   - requisition
   - sales_contract
   - sales_order
   - service_request
+  - store_day_close
   - supplier_form_response
+  - supplier_form_template
+  - supplier_form_template_version
+  - supplier_response
+  - task_exception
+  - task_group
+  - transport_appointment
   - vendor_invoice
+  - wave
   - work_order
 objects:
+  absence_request:
+    schema: absence_request.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  attendance_exception_appeal:
+    schema: attendance_exception_appeal.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  attendance_makeup_request:
+    schema: attendance_makeup_request.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  attendance_payroll_input:
+    schema: attendance_payroll_input.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  attendance_shift_swap:
+    schema: attendance_shift_swap.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  automation_task:
+    schema: automation_task.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  benefit_enrollment:
+    schema: benefit_enrollment.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  benefit_enrollment_window:
+    schema: benefit_enrollment_window.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   case:
     schema: case.yaml
     state_field: status
@@ -463,6 +544,42 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  contract_clause:
+    schema: contract_clause.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  contract_obligation:
+    schema: contract_obligation.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  contract_revision:
+    schema: contract_revision.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  contract_template:
+    schema: contract_template.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  contract_template_version:
+    schema: contract_template_version.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  contract_version:
+    schema: contract_version.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   customer_consignment_consumption:
     schema: customer_consignment_consumption.yaml
     state_field: status
@@ -654,6 +771,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  delivery:
+    schema: delivery.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   engineering_change:
     schema: engineering_change.yaml
     state_field: status
@@ -1224,6 +1347,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  interview:
+    schema: interview.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   inventory_adjustment:
     schema: inventory_adjustment.yaml
     state_field: status
@@ -1564,6 +1693,108 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  location_fulfillment_profile:
+    schema: location_fulfillment_profile.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      disabled:
+        readonly:
+        - cutoff_time
+        - daily_capacity_qty
+        - default_carrier_id
+        - default_display_lock_qty
+        - default_safety_buffer_qty
+        - effective_from
+        - effective_to
+        - handling_time_minutes
+        - is_bopis_enabled
+        - is_curbside_enabled
+        - is_exchange_receive_enabled
+        - is_instant_delivery_enabled
+        - is_return_center_enabled
+        - is_ship_from_store_enabled
+        - location_id
+        - max_open_orders
+        - org_id
+        - ownership_type
+        - priority
+        - return_address_id
+        - return_to_location_id
+        - share_policy
+        hidden: []
+        required: []
+        writable_fields: []
+      paused:
+        readonly:
+        - cutoff_time
+        - daily_capacity_qty
+        - default_carrier_id
+        - default_display_lock_qty
+        - default_safety_buffer_qty
+        - effective_from
+        - effective_to
+        - handling_time_minutes
+        - is_bopis_enabled
+        - is_curbside_enabled
+        - is_exchange_receive_enabled
+        - is_instant_delivery_enabled
+        - is_return_center_enabled
+        - is_ship_from_store_enabled
+        - location_id
+        - max_open_orders
+        - org_id
+        - ownership_type
+        - priority
+        - return_address_id
+        - return_to_location_id
+        - share_policy
+        hidden: []
+        required: []
+        writable_fields: []
+  offer:
+    schema: offer.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  overtime_request:
+    schema: overtime_request.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  payroll_period:
+    schema: payroll_period.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  payroll_result_batch:
+    schema: payroll_result_batch.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  payslip:
+    schema: payslip.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  piece_rate_record:
+    schema: piece_rate_record.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  promotion:
+    schema: promotions.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   purchase_contract:
     schema: purchase_contract.yaml
     state_field: status
@@ -1755,6 +1986,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  rebate_contract_type:
+    schema: rebate_contract_type.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   rebate_settlement:
     schema: rebate_settlement.yaml
     state_field: status
@@ -1992,6 +2229,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  recruiting_requisition:
+    schema: recruiting_requisition.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   requisition:
     schema: requisition.yaml
     state_field: status
@@ -2277,8 +2520,26 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  store_day_close:
+    schema: store_day_closes.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   supplier_form_response:
     schema: supplier_form_response.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  supplier_form_template:
+    schema: supplier_form_template.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  supplier_form_template_version:
+    schema: supplier_form_template_version.yaml
     state_field: status
     posting_state: ''
     source: none
@@ -2430,6 +2691,24 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  supplier_response:
+    schema: supplier_response.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  task_exception:
+    schema: task_exception.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  task_group:
+    schema: task_group.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   transfer_order:
     schema: transfer_order.yaml
     state_field: status
@@ -2550,8 +2829,20 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  transport_appointment:
+    schema: transport_appointment.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   vendor_invoice:
     schema: vendor_invoice.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  wave:
+    schema: wave.yaml
     state_field: status
     posting_state: ''
     source: none

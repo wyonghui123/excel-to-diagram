@@ -1,0 +1,910 @@
+# 门店履约档案 (location_fulfillment_profile) — 全渠道 O1 · 门店履约与共享库存
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.7 / §2.2 / §11.3
+# 边界:
+#   - 1:1 挂 location（location_id 唯一），不建第二套门店主数据
+#   - 产能/负载为运行期派生（读模型/实时查询），本表不存负载计数
+#   - 加盟/寄售默认不共享（share_policy=excluded 或 display_only），共享需前置权属协议
+
+id: location_fulfillment_profile
+name: 门店履约档案
+table_name: location_fulfillment_profiles
+description: 门店/仓的履约能力、共享库存策略、截单时间与产能配置
+display_name_field: location_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 门店履约档案
+  category: business_object
+  business_key: [location_id]
+  aliases:
+    - 门店履约档案
+    - 门店履约配置
+    - Location Fulfillment Profile
+
+tenancy: tenant
+
+document:
+  state_field: status
+
+deletion_policy:
+  mode: restrict
+  restrict_on: [location_id]
+  cascade_delete: []
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_profile_location_org_matches
+    actions: [crud_create, crud_update]
+  - name: omni_profile_share_policy_ownership
+    actions: [crud_create, crud_update]
+  - name: omni_profile_capability_dependency
+    actions: [crud_create, crud_update]
+  - name: omni_profile_capacity_nonnegative
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 所属库存组织（须与 location.org_id 一致）
+    semantics:
+      meaning: 档案所属组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 组织
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: location_id
+    name: 门店/仓
+    type: integer
+    db_column: location_id
+    required: true
+    description: 履约档案所属的门店/仓（1:1，唯一）
+    semantics:
+      meaning: 履约门店/仓
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 门店/仓
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: ownership_type
+    name: 经营归属
+    type: string
+    db_column: ownership_type
+    max_length: 16
+    required: true
+    default: direct
+    enum_values: [direct, franchise, consignment, agency]
+    description: 门店经营归属（直营/加盟/寄售/代理）
+    semantics:
+      meaning: 门店经营归属类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: location_fulfillment_profile_ownership_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: share_policy
+    name: 共享策略
+    type: string
+    db_column: share_policy
+    max_length: 16
+    required: true
+    default: excluded
+    enum_values: [shared, excluded, display_only]
+    description: 一盘货共享策略（共享/不共享/仅展示引流）
+    semantics:
+      meaning: 库存共享策略
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: location_fulfillment_profile_share_policy
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 共享库存
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: active
+    enum_values: [active, paused, disabled]
+    description: 档案状态（active 启用 / paused 暂停 / disabled 停用）
+    semantics:
+      meaning: 档案状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: location_fulfillment_profile_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: pause_reason
+    name: 暂停原因
+    type: string
+    db_column: pause_reason
+    max_length: 200
+    nullable: true
+    description: 暂停履约时必填
+    semantics:
+      meaning: 暂停原因
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: is_ship_from_store_enabled
+    name: 门店发货
+    type: boolean
+    db_column: is_ship_from_store_enabled
+    required: true
+    default: false
+    description: 是否可门店发货（ship_from_store_enabled）
+    semantics:
+      meaning: 门店发货能力开关
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: is_bopis_enabled
+    name: 门店自提
+    type: boolean
+    db_column: is_bopis_enabled
+    required: true
+    default: false
+    description: 是否支持 BOPIS 门店自提（bopis_enabled）
+    semantics:
+      meaning: 门店自提能力开关
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: is_curbside_enabled
+    name: 路边自提
+    type: boolean
+    db_column: is_curbside_enabled
+    required: true
+    default: false
+    description: 是否支持 curbside 路边自提（curbside_enabled，依赖即时配送）
+    semantics:
+      meaning: 路边自提能力开关
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: is_instant_delivery_enabled
+    name: 即时配送
+    type: boolean
+    db_column: is_instant_delivery_enabled
+    required: true
+    default: false
+    description: 是否支持即时配送（instant_delivery_enabled）
+    semantics:
+      meaning: 即时配送能力开关
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: is_return_center_enabled
+    name: 退货中心
+    type: boolean
+    db_column: is_return_center_enabled
+    required: true
+    default: false
+    description: 是否可接收全渠道退货（return_center_enabled）
+    semantics:
+      meaning: 退货中心能力开关
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: is_exchange_receive_enabled
+    name: 换货接收
+    type: boolean
+    db_column: is_exchange_receive_enabled
+    required: true
+    default: false
+    description: 是否可接收全渠道换货（exchange_receive_enabled）
+    semantics:
+      meaning: 换货接收能力开关
+    ui:
+      widget: switch
+      fieldGroup: 履约能力
+      fieldGroupPosition: 30
+
+  - id: cutoff_time
+    name: 截单时间
+    type: string
+    db_column: cutoff_time
+    max_length: 8
+    nullable: true
+    description: 当日截单时间（HH:mm，local time）
+    semantics:
+      meaning: 每日截单时间
+    ui:
+      widget: text
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: handling_time_minutes
+    name: 处理时长(分钟)
+    type: integer
+    db_column: handling_time_minutes
+    required: true
+    default: 60
+    description: 分拣/打包等门店作业处理时长
+    semantics:
+      meaning: 订单处理时长（分钟）
+    ui:
+      widget: number
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: daily_capacity_qty
+    name: 日产能
+    type: integer
+    db_column: daily_capacity_qty
+    nullable: true
+    description: 门店日最大履约件数（NULL 表示不限）
+    semantics:
+      meaning: 每日履约产能上限
+    ui:
+      widget: number
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: max_open_orders
+    name: 最大在办单量
+    type: integer
+    db_column: max_open_orders
+    nullable: true
+    description: 门店同时未完成履约单上限（NULL 表示不限）
+    semantics:
+      meaning: 最大在办单量
+    ui:
+      widget: number
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: default_display_lock_qty
+    name: 默认展示锁
+    type: number
+    db_column: default_display_lock_qty
+    required: true
+    default: 0
+    description: 门店缺省展示锁数量（inventory_policy 未命中时的兜底）
+    semantics:
+      meaning: 默认展示锁数量
+    ui:
+      widget: number
+      fieldGroup: 共享库存
+      fieldGroupPosition: 20
+
+  - id: default_safety_buffer_qty
+    name: 默认安全缓冲
+    type: number
+    db_column: default_safety_buffer_qty
+    required: true
+    default: 0
+    description: 门店缺省安全库存缓冲数量（inventory_policy 未命中时的兜底）
+    semantics:
+      meaning: 默认安全库存缓冲
+    ui:
+      widget: number
+      fieldGroup: 共享库存
+      fieldGroupPosition: 20
+
+  - id: return_to_location_id
+    name: 默认退货仓/门店
+    type: integer
+    db_column: return_to_location_id
+    nullable: true
+    description: 退货默认回寄/回落地点
+    semantics:
+      meaning: 默认退货接收地点
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 退货配置
+      fieldGroupPosition: 45
+
+  - id: return_address_id
+    name: 退货地址
+    type: integer
+    db_column: return_address_id
+    nullable: true
+    description: 默认退货地址
+    semantics:
+      meaning: 默认退货地址
+      display:
+        type: association
+        target_type: address
+        display_field: line1
+    value_help:
+      source:
+        type: bo
+        target_bo: address
+        value_field: id
+        display_field: line1
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      relation: address
+      multiple: false
+      clearable: true
+      fieldGroup: 退货配置
+      fieldGroupPosition: 45
+
+  - id: default_carrier_id
+    name: 默认承运商
+    type: integer
+    db_column: default_carrier_id
+    nullable: true
+    description: 门店发货默认承运商
+    semantics:
+      meaning: 默认承运商
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: carrier
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: true
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: priority
+    name: 履约优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 路由打分使用的履约优先级（越小越高）
+    semantics:
+      meaning: 履约优先级
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 作业参数
+      fieldGroupPosition: 40
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 配置生效起始日期
+    semantics:
+      meaning: 生效起始日期
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 50
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 配置失效日期（NULL 表示长期有效）
+    semantics:
+      meaning: 配置失效日期
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 50
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: location_fulfillment_profile_location
+    name: 门店/仓
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 门店/仓引用（真外键）
+  - id: location_fulfillment_profile_org
+    name: 组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 组织引用（真外键）
+  - id: location_fulfillment_profile_return_location
+    name: 默认退货地点
+    type: reference
+    target: location
+    source_field: return_to_location_id
+    target_field: id
+    cardinality: N:1
+    description: 默认退货地点引用（可空）
+  - id: location_fulfillment_profile_return_address
+    name: 默认退货地址
+    type: reference
+    target: address
+    source_field: return_address_id
+    target_field: id
+    cardinality: N:1
+    description: 默认退货地址引用（可空）
+  - id: location_fulfillment_profile_carrier
+    name: 默认承运商
+    type: reference
+    target: carrier
+    source_field: default_carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 默认承运商引用（可空）
+
+indexes:
+  - name: uidx_lfp_location
+    fields: [location_id]
+    unique: true
+  - name: idx_lfp_org_status
+    fields: [org_id, status]
+    unique: false
+  - name: idx_lfp_share
+    fields: [share_policy, status]
+    unique: false
+
+transitions:
+  - action: pause
+    from: [active]
+    to: paused
+    description: "暂停门店履约（必填 pause_reason）"
+  - action: resume
+    from: [paused]
+    to: active
+    description: "恢复门店履约"
+  - action: disable
+    from: [active, paused]
+    to: disabled
+    description: "停用门店履约档案"
+  - action: enable
+    from: [disabled]
+    to: active
+    description: "启用门店履约档案"
+
+rules:
+  - id: lfp_pause_transition
+    name: 暂停门店履约
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: paused
+    triggers: [before_update]
+    action_ref: "location_fulfillment_profile:pause"
+  - id: lfp_resume_transition
+    name: 恢复门店履约
+    type: state_transition
+    state_field: status
+    from_states: [paused]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "location_fulfillment_profile:resume"
+  - id: lfp_disable_transition
+    name: 停用门店履约档案
+    type: state_transition
+    state_field: status
+    from_states: [active, paused]
+    to_state: disabled
+    triggers: [before_update]
+    action_ref: "location_fulfillment_profile:disable"
+  - id: lfp_enable_transition
+    name: 启用门店履约档案
+    type: state_transition
+    state_field: status
+    from_states: [disabled]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "location_fulfillment_profile:enable"
+
+field_policies:
+  - id: lfp_paused_readonly
+    when:
+      state: [paused]
+    fields:
+      - org_id
+      - location_id
+      - ownership_type
+      - share_policy
+      - is_ship_from_store_enabled
+      - is_bopis_enabled
+      - is_curbside_enabled
+      - is_instant_delivery_enabled
+      - is_return_center_enabled
+      - is_exchange_receive_enabled
+      - cutoff_time
+      - handling_time_minutes
+      - daily_capacity_qty
+      - max_open_orders
+      - default_display_lock_qty
+      - default_safety_buffer_qty
+      - return_to_location_id
+      - return_address_id
+      - default_carrier_id
+      - priority
+      - effective_from
+      - effective_to
+    effect: readonly
+  - id: lfp_disabled_readonly
+    when:
+      state: [disabled]
+    fields:
+      - org_id
+      - location_id
+      - ownership_type
+      - share_policy
+      - is_ship_from_store_enabled
+      - is_bopis_enabled
+      - is_curbside_enabled
+      - is_instant_delivery_enabled
+      - is_return_center_enabled
+      - is_exchange_receive_enabled
+      - cutoff_time
+      - handling_time_minutes
+      - daily_capacity_qty
+      - max_open_orders
+      - default_display_lock_qty
+      - default_safety_buffer_qty
+      - return_to_location_id
+      - return_address_id
+      - default_carrier_id
+      - priority
+      - effective_from
+      - effective_to
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 门店履约档案
+    columns:
+      - field: location_id
+        width: 220
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: ownership_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: share_policy
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: priority
+        width: 100
+      - field: effective_from
+        width: 120
+  form:
+    title: 门店履约档案
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [org_id, location_id]
+          - fields: [ownership_type, share_policy, status]
+          - fields: [pause_reason]
+      - title: 履约能力
+        columns:
+          - fields: [is_ship_from_store_enabled, is_bopis_enabled, is_curbside_enabled]
+          - fields: [is_instant_delivery_enabled, is_return_center_enabled, is_exchange_receive_enabled]
+      - title: 共享库存与作业
+        columns:
+          - fields: [default_display_lock_qty, default_safety_buffer_qty]
+          - fields: [cutoff_time, handling_time_minutes]
+          - fields: [daily_capacity_qty, max_open_orders]
+          - fields: [priority, default_carrier_id]
+      - title: 退货与有效期
+        columns:
+          - fields: [return_to_location_id, return_address_id]
+          - fields: [effective_from, effective_to]
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: 门店履约档案详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [org_id, location_id, ownership_type, share_policy, status, pause_reason, remark]
+      - id: capabilities
+        label: 履约能力
+        type: fields
+        fields: [is_ship_from_store_enabled, is_bopis_enabled, is_curbside_enabled, is_instant_delivery_enabled, is_return_center_enabled, is_exchange_receive_enabled]
+      - id: stock
+        label: 共享库存与作业
+        type: fields
+        fields: [default_display_lock_qty, default_safety_buffer_qty, cutoff_time, handling_time_minutes, daily_capacity_qty, max_open_orders, priority, default_carrier_id]
+      - id: returns
+        label: 退货与有效期
+        type: fields
+        fields: [return_to_location_id, return_address_id, effective_from, effective_to]
+
+actions:
+  - id: location_fulfillment_profile_pause
+    name: 暂停履约
+    type: action
+    method: POST
+    path: "/api/v2/action/location_fulfillment_profile.pause"
+    description: "active → paused（必填 pause_reason）"
+    action_ref: location_fulfillment_profile.pause
+    authorization:
+      permission: location_fulfillment_profile:pause
+  - id: location_fulfillment_profile_resume
+    name: 恢复履约
+    type: action
+    method: POST
+    path: "/api/v2/action/location_fulfillment_profile.resume"
+    description: "paused → active"
+    action_ref: location_fulfillment_profile.resume
+    authorization:
+      permission: location_fulfillment_profile:resume
+  - id: location_fulfillment_profile_disable
+    name: 停用档案
+    type: action
+    method: POST
+    path: "/api/v2/action/location_fulfillment_profile.disable"
+    description: "active/paused → disabled"
+    action_ref: location_fulfillment_profile.disable
+    authorization:
+      permission: location_fulfillment_profile:disable
+  - id: location_fulfillment_profile_enable
+    name: 启用档案
+    type: action
+    method: POST
+    path: "/api/v2/action/location_fulfillment_profile.enable"
+    description: "disabled → active"
+    action_ref: location_fulfillment_profile.enable
+    authorization:
+      permission: location_fulfillment_profile:enable
+
+action_runtime:
+  - action_ref: location_fulfillment_profile.pause
+    handler: meta.services.omni_profile_service:pause_action_handler
+    description: "暂停门店履约"
+    reason: "状态机 + 守卫 + 审计需服务层编排"
+    permission: location_fulfillment_profile:pause
+    governance: audit
+    idempotent: false
+  - action_ref: location_fulfillment_profile.resume
+    handler: meta.services.omni_profile_service:resume_action_handler
+    description: "恢复门店履约"
+    reason: "状态机 + 守卫 + 审计需服务层编排"
+    permission: location_fulfillment_profile:resume
+    governance: audit
+    idempotent: false
+  - action_ref: location_fulfillment_profile.disable
+    handler: meta.services.omni_profile_service:disable_action_handler
+    description: "停用门店履约档案"
+    reason: "状态机 + 守卫 + 审计需服务层编排"
+    permission: location_fulfillment_profile:disable
+    governance: audit
+    idempotent: false
+  - action_ref: location_fulfillment_profile.enable
+    handler: meta.services.omni_profile_service:enable_action_handler
+    description: "启用门店履约档案"
+    reason: "状态机 + 守卫 + 审计需服务层编排"
+    permission: location_fulfillment_profile:enable
+    governance: audit
+    idempotent: false
+
+category_config:
+  create_permission: location_fulfillment_profile:create
+  update_permission: location_fulfillment_profile:update
+  delete_permission: location_fulfillment_profile:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - location_fulfillment_profile:read
+    - location_fulfillment_profile:create
+    - location_fulfillment_profile:update
+    - location_fulfillment_profile:delete
+    - location_fulfillment_profile:pause
+    - location_fulfillment_profile:resume
+    - location_fulfillment_profile:disable
+    - location_fulfillment_profile:enable

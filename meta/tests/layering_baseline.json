@@ -53,6 +53,7 @@
       "D10",
       "D09",
       "D11",
+      "D12",
       "X1",
       "P01",
       "P02",
@@ -530,6 +531,19 @@
           "^cash_drawer_"
         ]
       },
+      "D12": {
+        "name": "全渠道（Omnichannel / Unified Commerce）",
+        "kind": "business",
+        "module_patterns": [
+          "^omni_"
+        ],
+        "schema_patterns": [
+          "^location_fulfillment_profile$",
+          "^inventory_policy$",
+          "^order_processing_rule$",
+          "^rule_hit_log$"
+        ]
+      },
       "X1": {
         "name": "计划与编排协同",
         "kind": "capability",
@@ -815,6 +829,12 @@
       }
     },
     "prefix_registry": {
+      "omni": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-15"
+      },
       "offer_service": {
         "domain": "D10",
         "layer": "L1",
@@ -2147,6 +2167,9 @@
       "D11": [
         "L4"
       ],
+      "D12": [
+        "L4"
+      ],
       "X1": [
         "L1"
       ],
@@ -2584,7 +2607,8 @@
           "^retail_",
           "^promotion",
           "^cash_drawer_",
-          "^work_order_fulfillment_actions$"
+          "^work_order_fulfillment_actions$",
+          "^omni_"
         ],
         "may_import": [
           "L0",
