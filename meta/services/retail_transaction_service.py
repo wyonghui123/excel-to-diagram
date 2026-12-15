@@ -1080,14 +1080,24 @@ class RetailTransactionService:
 
     def _mark_voided(self, transaction_id: Any,
                      actor: Optional[str]) -> bool:
-        """CAS 置 ``voided``（仅 ``posted`` 可迁移），返回是否命中该行。"""
-        sql, params = apply_tenant_scope(
-            'UPDATE %s SET status = ?, updated_by = ? '
-            'WHERE id = ? AND status = ?' % TXN_TABLE,
-            [STATUS_VOIDED, actor, transaction_id, STATUS_POSTED],
-            TXN_TABLE, data_source=self.ds)
-        cursor = self.ds.execute(sql, params)
-        return int(getattr(cursor, 'rowcount', 0) or 0) == 1
+        """CAS 置 ``voided``（仅 ``posted`` 可迁移），返回是否命中该行。
+
+        [B8a 2026-12-16] 状态写走 `apply_state`（边声明见 retail_transactions.yaml
+        `transitions: void`），保留原状态审计口径与并发冲突返回 False 的幂等语义。
+        """
+        from meta.core.state_action import apply_state
+        from meta.core.transition_service import TransitionConflict
+
+        try:
+            apply_state(
+                self.ds, 'retail_transaction', TXN_TABLE, 'void',
+                transaction_id, extra_fields={'updated_by': actor},
+                updated_at_column=None, audit=False)
+            return True
+        except TransitionConflict as error:
+            if error.code in ('E_STATE_CONFLICT', 'E_TRANSITION_NOT_ALLOWED'):
+                return False
+            raise
 
     def _find_reversal(self, transaction_id: Any) -> Optional[Dict[str, Any]]:
         rows = scoped_rows(

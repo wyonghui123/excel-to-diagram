@@ -18,6 +18,7 @@
 
 | 批次 | 做什么 | 出口条件 |
 |---|---|---|
+| **B8a** | 前置 SSOT 止血（二次 SSOT 审视发现）：3 项 SSOT 棘轮失败、`case`/`payslip` loader S1、`shipment` org_scope、终态出边、运行库迁移复验 | SSOT 棘轮/边界测试全绿；loader 无 S1；`bo_completeness --check` 无 org_scope ERROR；retail 域回归通过 |
 | **B8** | 状态字段策略覆盖：42 个事实单据补 `state_field_policies`，清零未覆盖清单 | `field-policies` 0 violation，事实单据覆盖 78/78（或全部显式豁免） |
 | **B9** | 状态机/分类残余：7 个单据行 `transitions`、`fulfillment_order_line` 残余规则、`process_instance` 重分类、11 个主数据 `status_enum`、`configuration` 流约束 | `platform_check --taxonomy` 基线 WARN 清零（status_enum/transitions/action_runtime/configuration） |
 | **B10** | 单据画像补齐：14 个 `business_document` 补 `document`，4 个有 `state_transition` 缺 `document/transitions` 对象收口 | `doc-flow` 0 violation；除登记的日志/投影对象外业务单据 100% 有 `document` |
@@ -38,6 +39,24 @@
 | `declaration_gate` | YAML 声明错误 0；未登记消费者 0 |
 | 种子完备性 | 临时基库副本手动应用 `v580`/`v581` 后 `bo_completeness --check` 0 ERROR / 1 WARN（`fulfillment_order` 豁免至 2027-03-31）；未应用迁移时 34 个种子 ERROR（见 B13） |
 | 逐文件盘点 | 527 schema：`business_document` 78、`business_object` 57、`transactional` 32、`business_document_line` 66；已声明 `state_field_policies` 仅 13 个对象，有状态但无策略 252 个（其中开放通用 CRUD 227 个）；`deletion_policy` 缺失 26 个；`semantics.pii` 38 字段、失效 `sensitive` 残留 0 |
+
+### 1.1 二轮 SSOT 与元数据模型驱动审视（2026-12-16）
+
+| 检查 | 结果 |
+|---|---|
+| `platform_check --all`（全量机制） | 1032 问题：ERROR 386 / WARN 646；主要为 `table_const` 221 ERROR（服务硬编码表名，如 `retail_return_service` 12、`retail_transaction_service` 11、`employee_lifecycle_support` 9、`benefit_plan_service` 8）、`raw_sql` 79 ERROR、`raw_write` 12 ERROR、`db`/`seeds` 34/31 ERROR、`inline_time` 2 ERROR、`numeric_guard` 1 ERROR、`errors` 6 ERROR |
+| SSOT 棘轮与边界守卫（22 项） | **3 失败**：`retail_return_service` 新增本地 `TRANSITIONS` 表（5>4）、`in_clause` 81>80（新文件 `retail_return_service.py`）、`retail_transaction_service._mark_voided` 裸写 `SET status`；其余 19 项通过 |
+| 生成物一致性 | `specs/INDEX` ✅、`state_field_matrix` ✅（36/78）；`gen_capability_matrix.py --check` ❌（产物漂移 + loader S1） |
+| 元数据完整性 | `case`/`payslip` 的 `state_field_policies` 引用状态未被 loader 识别（`[S1]`）；`shipment.org_scope.field=org_id` 对象无该字段；`contract.expired` 与 `rebate_contract_type.inactive` 终态仍有出边（`STATE_TERMINAL_OUTGOING`） |
+
+**B8a 执行项（SSOT 止血，先于 B8）**：
+1. `retail_return_service`：删除本地 `TRANSITIONS` 常量，改从 `retail_returns.yaml` 顶层 `transitions:`（经 `load_transitions()`）校验状态迁移；两处自拼 IN 占位符（`original_line_id IN (...)`、`id IN (...)`）改用 `meta.core.sql_predicates.in_clause`。
+2. `retail_transaction_service._mark_voided`：改走 `state_action.apply_state`（对象 `retail_transaction`），`retail_transactions.yaml` 补 `void: posted → voided` 迁移声明；保留 CAS 失败返回 False 的幂等语义。
+3. 元数据一致性：`case.yaml` / `payslip.yaml` 补顶层 `states:`（与 `status` 枚举对齐，修复 loader `[S1]`）；`shipment.yaml` 的 `org_scope` 按 chain(host=location) 语义移除无效 `field: org_id`；`contract.yaml` 的 `expired`、`rebate_contract_type.yaml` 的 `inactive` 从 `terminal` 改 `normal`（两者均有合法出边：续约/关闭、重新启用）。
+4. 生成物与运行库：`bo_capability_matrix.yaml` 漂移记为**待 WIP 合入后重生成**（避免把未跟踪 performance schema 固化进产物，B13 处理）；临时库复验 `v580`/`v581` 应用后 `bo_completeness --check` 0 ERROR / 1 WARN。
+5. 注意：全量 `--all` 中 `table_const/raw_sql/raw_write` 的 300+ ERROR 属跨域服务存量迁移（超出本 spec 范围），在 §10 风险中列为后续 SSOT 专项，不纳入本轮批量改写。
+
+**B8a 出口**：SSOT 棘轮与边界守卫 22/22 通过；`gen_capability_matrix` 加载不再出现 `case`/`payslip` S1；`bo_completeness --check` 无 `org_scope` ERROR；retail 退货/交易服务测试通过；`lint_metamodel --all` 与常规 `platform_check` 5 项 0 violation/0 ERROR。
 
 ## 2. B8 状态字段策略覆盖
 
@@ -256,6 +275,7 @@ performance 域 13 个未跟踪 schema（`performance_*`、`goal`、`calibration
 
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
+| B8a | 待执行 | 待执行 |
 | B8 | 待执行 | 待执行 |
 | B9 | 待执行 | 待执行 |
 | B10 | 待执行 | 待执行 |

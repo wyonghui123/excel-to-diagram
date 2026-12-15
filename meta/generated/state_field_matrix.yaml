@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 1eba26158ed7
+version: 26930433d0af
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
@@ -161,7 +161,51 @@ objects:
         - detected_at
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - case_type_code
+        - case_type_id
+        - channel
+        - close_code
+        - closed_at
+        - closed_by
+        - confidential
+        - containment_summary
+        - csat_comment
+        - csat_score
+        - csat_submitted_at
+        - currency
+        - description
+        - doc_version
+        - due_at
+        - external_ref
+        - first_responded_at
+        - first_response_due_at
+        - id
+        - liability_party_id
+        - liability_party_type
+        - opened_at
+        - opened_by
+        - org_id
+        - owner_user_id
+        - parent_case_id
+        - reason_code
+        - reason_text
+        - remark
+        - reopen_count
+        - resolution_note
+        - resolved_at
+        - resolved_by
+        - root_cause
+        - severity
+        - source_doc_no
+        - source_object_id
+        - source_object_type
+        - stage
+        - status
+        - title
+        - total_amount
+        - total_qty
+        - updated_at
       in_progress:
         readonly:
         - case_no
@@ -2003,7 +2047,10 @@ objects:
         - published_at
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - id
+        - status
+        - updated_at
       REVOKED:
         readonly:
         - batch_id

@@ -27,6 +27,11 @@ state_field_policies:
   REVOKED:
     readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
 
+# [B8a 2026-12-16] 状态目录（批次状态投影，无独立 transitions）
+states:
+  - {code: PUBLISHED, label: 已发布, category: initial, seq: 1}
+  - {code: REVOKED, label: 已撤销, category: terminal, seq: 2}
+
 document:
   number_field: period_code
   business_date_field: period_start

@@ -80,7 +80,7 @@ states:
   - {code: published,       label: 已生效,   seq: 3}
   - {code: on_hold,         label: 已暂停,   seq: 4}
   - {code: draft_amendment, label: 修订草稿, seq: 5}
-  - {code: expired,         label: 已到期,   category: terminal, seq: 6}
+  - {code: expired,         label: 已到期,   category: normal,   seq: 6}
   - {code: terminated,      label: 已终止,   category: terminal, seq: 7}
   - {code: closed,          label: 已关闭,   category: terminal, seq: 8}
   - {code: renewed,         label: 已续约,   category: terminal, seq: 9}

@@ -861,6 +861,31 @@ approval:
   title_field: return_no
   approve_permission: retail:approve_return
 
+# [B8a 2026-12-16] 状态迁移单一真源（服务内 TRANSITIONS 表已移除）：
+#   draft → pending_approval → approved → posted → reversed；
+#   pending_approval → rejected（驳回后不可过账）。
+transitions:
+  - action: submit_approval
+    from: [draft]
+    to: pending_approval
+    permission: "retail:submit_return"
+  - action: approve
+    from: [pending_approval]
+    to: approved
+    permission: "retail:approve_return"
+  - action: reject
+    from: [pending_approval]
+    to: rejected
+    permission: "retail:approve_return"
+  - action: post
+    from: [approved]
+    to: posted
+    permission: "retail:post_return"
+  - action: reverse
+    from: [posted]
+    to: reversed
+    permission: "retail:reverse_return"
+
 # [R5 2026-12-15] 动作 / 守卫 / 权限三件套（D-R32 / §12.7.3）：
 #   · create → 建单（compute_lines + needs_approval，免审直通 approved / 否则 pending_approval）
 #   · submit_approval / approve / reject → 审批通道（走通用动作 API，回写 approval_request_id）

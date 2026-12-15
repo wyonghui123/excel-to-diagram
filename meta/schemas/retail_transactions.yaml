@@ -893,6 +893,14 @@ action_runtime:
     governance: audit
     idempotent: false
 
+# [B8a 2026-12-16] 存量交易仅允许 posted → voided 的状态迁移（作废）；
+# 新建交易直接落 posted（insert，不经状态迁移），故不声明 draft→posted 边。
+transitions:
+  - action: void
+    from: [posted]
+    to: voided
+    permission: "retail:void_transaction"
+
 guards:
   - name: retail_txn_submit
     actions: [crud_create]

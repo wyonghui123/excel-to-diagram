@@ -144,7 +144,7 @@ org_scope:
   mode: chain
   via: ship_from_location_id
   host: location
-  field: org_id
+  # [B8a 2026-12-16] chain 模式经 host=location 取 org_id；本对象无 org_id 字段，不再声明 field
   function: inventory
   write_check: true
 

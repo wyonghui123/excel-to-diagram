@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int, as_bool
 from meta.core.guard_support import as_decimal_or_raise
+from meta.core.sql_predicates import in_clause
 from meta.services import retail_return_posting as posting
 from meta.services.retail_audit import log_retail_event
 from meta.services.retail_common import (
@@ -57,16 +58,8 @@ STATUSES = frozenset({
     STATUS_REJECTED, STATUS_REVERSED,
 })
 
-#: 单表状态机（E 节）
-TRANSITIONS: Dict[str, frozenset] = {
-    STATUS_DRAFT: frozenset({STATUS_PENDING, STATUS_APPROVED}),
-    STATUS_PENDING: frozenset({STATUS_APPROVED, STATUS_REJECTED}),
-    STATUS_APPROVED: frozenset({STATUS_POSTED}),
-    STATUS_POSTED: frozenset({STATUS_REVERSED}),
-    STATUS_REJECTED: frozenset(),
-    STATUS_REVERSED: frozenset(),
-}
-
+# [B8a 2026-12-16] 状态迁移单一边界：真实边声明于 meta/schemas/retail_returns.yaml `transitions`，
+# 本服务只按声明校验目标状态（不再维护本地迁移表）。
 RETURN_TYPES = frozenset({'customer', 'price_adjust', 'damage'})
 TENDER_MODES = frozenset({'same_as_original', 'override'})
 DISPOSITIONS = frozenset({
@@ -217,8 +210,7 @@ def query_returnable_lines(data_source: Any, store_id: Any = None,
     if original_line_ids:
         ids = [as_int(item) for item in original_line_ids if as_int(item)]
         if ids:
-            sql += ' AND original_line_id IN (%s)' % ','.join(
-                '?' for _ in ids)
+            sql += ' AND ' + in_clause('original_line_id', ids)
             params.extend(ids)
     sql += ' ORDER BY original_transaction_id, line_no, original_line_id'
     try:
@@ -462,13 +454,19 @@ class RetailReturnService:
 
     def _transition(self, return_id: Any, to_status: str,
                     actor: Optional[str] = None) -> Dict[str, Any]:
-        """单表状态机（D-R35）：CAS 语义；仅允许 ``TRANSITIONS`` 中的迁移。"""
+        """按 YAML `transitions` 声明校验状态迁移；CAS 语义不变。"""
+        from meta.core.transition_engine import load_transitions
+
         row = self.require_return(return_id)
         current = str(row.get('status') or '').strip()
         if current == to_status:
             return row
-        allowed = TRANSITIONS.get(current, frozenset())
-        if to_status not in allowed:
+        declared = load_transitions().get('retail_return', ())
+        allowed = any(
+            str(current) in tuple(t.from_states)
+            and str(t.to_state) == str(to_status)
+            for t in declared)
+        if not allowed:
             raise RetailError(
                 'RETAIL_RETURN_STATE_INVALID',
                 '退货单 %s 处于 %s，不能转为 %s' % (return_id, current, to_status),
@@ -585,8 +583,8 @@ class RetailReturnService:
         ids = sorted({as_int(i) for i in item_ids if as_int(i)})
         if not ids:
             return []
-        sql = ('SELECT id, is_returnable FROM %s WHERE tenant_id = ? AND id IN (%s)'
-               % (ITEM_TABLE, ','.join('?' for _ in ids)))
+        sql = ('SELECT id, is_returnable FROM %s WHERE tenant_id = ? AND %s'
+               % (ITEM_TABLE, in_clause('id', ids)))
         try:
             rows = self.ds.query(sql, [tenant_id()] + ids)
         except Exception:  # noqa: BLE001 - 夹具缺 is_returnable 列
