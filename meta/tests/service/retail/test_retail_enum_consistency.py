@@ -6,8 +6,8 @@
 
 口径：
   · ``locked`` 枚举 = YAML 值集 == v561 seed == v560 DDL CHECK，三处必须完全相同；
-  · ``tender_type`` 是 ``extensible``（门店可增值）→ 只校验 YAML ↔ seed 相同，
-    且 DDL **不得**出现 CHECK（否则门店无法扩展支付方式）。
+  · ``tender_type`` 是 ``extensible``（门店可增值）→ **YAML 不写 enum_values**
+    （D-R70：DB 枚举是唯一真源），且 DDL 不得出现 CHECK。
 """
 
 from functools import lru_cache
@@ -29,6 +29,9 @@ from meta.migrations.v566__retail_pricing_promotion import (  # noqa: E402
 )
 from meta.migrations.v568__retail_transactions import (  # noqa: E402
     NEW_ENUMS as R4_ENUMS, TABLE_SQLS as R4_TABLE_SQLS,
+)
+from meta.migrations.v570__retail_day_close import (  # noqa: E402
+    NEW_ENUMS as R6_ENUMS, TABLE_SQLS as R6_TABLE_SQLS,
 )
 
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
@@ -110,10 +113,12 @@ def test_locked_enum_is_consistent(enum_type_id, table, column):
 
 
 def test_tender_type_is_extensible_without_ddl_check():
-    """tender_type：YAML ↔ seed 一致，且不写 DDL CHECK（门店可扩展）。"""
+    """tender_type：DB 枚举唯一真源（YAML 不写 enum_values），且无 DDL CHECK。"""
     assert _mutability(EXTENSIBLE_ENUM) == 'extensible'
-    seed = _seed_values(EXTENSIBLE_ENUM)
-    assert _yaml_values(EXTENSIBLE_ENUM) == seed
+    assert _seed_values(EXTENSIBLE_ENUM) == {
+        'cash', 'card', 'wechat', 'alipay', 'voucher', 'other'}
+    # D-R70：R6 行 YAML 已删除 6 个 enum_values，值域只认 DB 枚举（可扩）
+    assert _yaml_values(EXTENSIBLE_ENUM) == set()
     assert _ddl_check_values(
         'store_shift_declarations', 'tender_type') is None
 
@@ -270,3 +275,66 @@ def test_r4_enum_targets_cover_all_seeded_enums():
     """R4 播种的 8 个枚举都必须有对应的三处一致性断言。"""
     assert {row[0] for row in R4_ENUM_TARGETS} == {
         row[0] for row in R4_ENUMS}
+
+
+# --------------------------------------------------------------- R6（v570）
+#: enum_type_id → (table, column)；R6 全部 locked；tender_type 复用 v561
+R6_ENUM_TARGETS = (
+    ('store_day_close_status', 'store_day_closes', 'status'),
+    ('store_day_close_diff_type', 'store_day_close_lines', 'diff_type'),
+)
+
+
+def _r6_seed_values(enum_type_id):
+    for current, _name, _mutability, values in R6_ENUMS:
+        if current == enum_type_id:
+            return {code for code, _n, _en in values}
+    raise AssertionError('v570 未播种枚举 %s' % enum_type_id)
+
+
+def _r6_mutability(enum_type_id):
+    for current, _name, mutability, _values in R6_ENUMS:
+        if current == enum_type_id:
+            return mutability
+    raise AssertionError('v570 未播种枚举 %s' % enum_type_id)
+
+
+def _r6_table_sql(table):
+    prefix = 'CREATE TABLE IF NOT EXISTS %s (' % table
+    for sql in R6_TABLE_SQLS:
+        if sql.startswith(prefix):
+            return sql
+    return ''
+
+
+def _r6_ddl_check_values(table, column):
+    sql = _r6_table_sql(table)
+    marker = '%s IN (' % column
+    index = sql.find(marker)
+    if index < 0:
+        return None
+    start = index + len(marker)
+    end = sql.find(')', start)
+    raw = sql[start:end]
+    return {item.strip().strip("'") for item in raw.split(',') if item.strip()}
+
+
+@pytest.mark.parametrize('enum_type_id, table, column', R6_ENUM_TARGETS)
+def test_r6_locked_enum_is_consistent(enum_type_id, table, column):
+    """R6 locked 枚举：YAML / v570 seed / DDL CHECK 三处完全一致。"""
+    assert _r6_mutability(enum_type_id) == 'locked'
+    seed = _r6_seed_values(enum_type_id)
+    assert _yaml_values(enum_type_id) == seed, 'YAML enum_values 与 v570 seed 漂移'
+    assert _r6_ddl_check_values(table, column) == seed, 'DDL CHECK 与 v570 seed 漂移'
+
+
+def test_r6_enum_targets_cover_all_seeded_enums():
+    """R6 播种的 2 个枚举都必须有对应的三处一致性断言。"""
+    assert {row[0] for row in R6_ENUM_TARGETS} == {
+        row[0] for row in R6_ENUMS}
+
+
+def test_r6_tender_type_has_no_ddl_check():
+    """R6 行 tender_type 不写 CHECK（值域只认 DB 枚举，D-R70）。"""
+    assert _r6_ddl_check_values(
+        'store_day_close_lines', 'tender_type') is None

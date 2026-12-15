@@ -39,6 +39,7 @@ from meta.services.promotion_service import PromotionService
 from meta.services.retail_availability_service import RetailAvailabilityService
 from meta.services.retail_common import RetailError
 from meta.services.retail_transaction_service import RetailTransactionService
+from meta.services.store_day_close_service import StoreDayCloseService
 from meta.services.store_profile_service import StoreProfileService
 
 retail_bp = Blueprint('retail', __name__, url_prefix='/api/v1/retail')
@@ -177,6 +178,85 @@ def get_prices():
 
 #: 门店价查找序列（pricing 种子：门店 × 物料 → 物料）
 STORE_LOOKUP_SEQUENCE = 'LK_STORE_ITEM'
+
+
+# ---------------------------------------------------------------- 日结（R6）
+def _day_close_service() -> StoreDayCloseService:
+    if _data_source is None:
+        init_services()
+    return StoreDayCloseService(_data_source)
+
+
+def _day_close_status(exc: RetailError) -> int:
+    if exc.code == 'RETAIL_DAY_CLOSE_NOT_FOUND':
+        return 404
+    if exc.code == 'RETAIL_DAY_CLOSE_LOCKED':
+        return 409
+    return 400
+
+
+@retail_bp.route('/day-close', methods=['POST'])
+def create_day_close():
+    """幂等取 / 建日结单并返回当前快照（``store_id`` + ``business_date``）。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        service = _day_close_service()
+        day_close = service.ensure_day_close(
+            payload.get('store_id'), payload.get('business_date'),
+            actor=_actor())
+        data = service.snapshot(service.require_day_close(day_close.get('id')))
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _day_close_status(exc)
+    return jsonify({'success': True, 'data': data})
+
+
+@retail_bp.route('/day-close/<int:day_close_id>/reconcile', methods=['POST'])
+def reconcile_day_close(day_close_id: int):
+    """重算期望 / 声明 / 差异；``closed`` 拒绝（409）。"""
+    try:
+        data = _day_close_service().reconcile(
+            day_close_id, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _day_close_status(exc)
+    return jsonify({'success': True, 'data': data,
+                    'message': '日结已重算（%s）' % data.get('status')})
+
+
+@retail_bp.route('/day-close/<int:day_close_id>/close', methods=['POST'])
+def close_day_close(day_close_id: int):
+    """关账：守卫通过后置 ``closed`` 并落地差异任务（幂等）。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        data = _day_close_service().close(
+            day_close_id, payload, actor=_actor())
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _day_close_status(exc)
+    message = ('日结已关账，返回原快照' if data.get('duplicate')
+               else '日结已关账')
+    return jsonify({'success': True, 'data': data, 'message': message})
+
+
+@retail_bp.route('/day-close/<int:day_close_id>', methods=['GET'])
+def get_day_close(day_close_id: int):
+    """读日结快照 + blockers + 迟到交易数。"""
+    service = _day_close_service()
+    try:
+        day_close = service.require_day_close(day_close_id)
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _day_close_status(exc)
+    return jsonify({'success': True, 'data': service.snapshot(day_close)})
+
+
+@retail_bp.route('/day-close/<int:day_close_id>/payments', methods=['GET'])
+def get_day_close_payments(day_close_id: int):
+    """按 ``tender_type`` 下钻支付行 / 交易 / 抹零 / 退款（回事实表）。"""
+    service = _day_close_service()
+    try:
+        data = service.payment_detail(
+            day_close_id, request.args.get('tender_type'))
+    except RetailError as exc:
+        return jsonify(exc.to_dict()), _day_close_status(exc)
+    return jsonify({'success': True, 'data': data})
 
 
 # ---------------------------------------------------------------- POS 交易（R4）

@@ -23,6 +23,7 @@ from meta.services.promotion_service import PromotionService
 from meta.services.retail_common import RetailError
 from meta.services.store_clearance_service import StoreClearanceService
 from meta.services.store_receipt_service import StoreReceiptService
+from meta.services.store_day_close_service import StoreDayCloseService
 from meta.services.store_shift_service import StoreShiftService
 from meta.services.retail_transaction_service import RetailTransactionService
 
@@ -312,6 +313,35 @@ def void_transaction_handler(params: Dict[str, Any],
     return _run(action)
 
 
+# --------------------------------------------------------------------- 日结
+def reconcile_day_close_handler(params: Dict[str, Any],
+                                context=None) -> Dict[str, Any]:
+    """BO Action：`store_day_close.reconcile`（重算并写行快照）。"""
+    params = dict(params or {})
+
+    def action():
+        data = StoreDayCloseService(_data_source()).reconcile(
+            _day_close_id(params), actor=_actor(params))
+        return _ok(data, '日结已重算（%s）' % data.get('status'))
+
+    return _run(action)
+
+
+def close_day_close_handler(params: Dict[str, Any],
+                            context=None) -> Dict[str, Any]:
+    """BO Action：`store_day_close.close`（关账锁单 + 差异任务，幂等）。"""
+    params = dict(params or {})
+
+    def action():
+        data = StoreDayCloseService(_data_source()).close(
+            _day_close_id(params), params, actor=_actor(params))
+        if data.get('duplicate'):
+            return _ok(data, '日结已关账，返回原快照（不重复建任务）')
+        return _ok(data, '日结已关账')
+
+    return _run(action)
+
+
 # --------------------------------------------------------------------- 入参
 def _shift_id(params: Dict[str, Any]) -> Any:
     return params.get('shift_id') or params.get('id')
@@ -337,3 +367,8 @@ def _clearance_id(params: Dict[str, Any]) -> Any:
 def _transaction_id(params: Dict[str, Any]) -> Any:
     return (params.get('transaction_id')
             or params.get('retail_transaction_id') or params.get('id'))
+
+
+def _day_close_id(params: Dict[str, Any]) -> Any:
+    return (params.get('day_close_id')
+            or params.get('store_day_close_id') or params.get('id'))

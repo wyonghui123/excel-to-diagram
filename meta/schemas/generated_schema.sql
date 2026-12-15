@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-14 23:35:24.620634
+-- 生成时间: 2026-12-14 23:52:48.758688
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10103,7 +10103,7 @@ CREATE TABLE IF NOT EXISTS store_cash_registers (
     FOREIGN KEY (store_id) REFERENCES locations(id)
 )
 
--- 门店日结: 门店日结（门店、营业日、期望/声明/差异快照、关账人/关账时间）
+-- 门店日结: 门店日结（门店、营业日、四个头级汇总、关账人/关账时间）
 CREATE TABLE IF NOT EXISTS store_day_closes (
     created_at DATETIME,
     created_by VARCHAR(200),
@@ -10116,13 +10116,8 @@ CREATE TABLE IF NOT EXISTS store_day_closes (
     sales_net_amount REAL NOT NULL,
     refund_amount REAL NOT NULL,
     discount_amount REAL NOT NULL,
-    expected_by_tender TEXT,
-    declared_by_tender TEXT,
-    diff_by_tender TEXT,
-    diff_total REAL,
     closed_by_employee_id INTEGER,
     closed_at DATETIME,
-    is_locked INTEGER NOT NULL DEFAULT 0,
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -10130,7 +10125,7 @@ CREATE TABLE IF NOT EXISTS store_day_closes (
     FOREIGN KEY (closed_by_employee_id) REFERENCES employees(id)
 )
 
--- 门店日结行: 门店日结行（按支付方式的系统应收、声明实收、差异与状态）
+-- 门店日结行: 门店日结行（按支付方式的系统应收、声明实收与差异）
 CREATE TABLE IF NOT EXISTS store_day_close_lines (
     created_at DATETIME,
     created_by VARCHAR(200),
@@ -10138,13 +10133,12 @@ CREATE TABLE IF NOT EXISTS store_day_close_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     store_day_close_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
-    tender_type VARCHAR(20) NOT NULL CHECK (tender_type IN ('cash', 'card', 'wechat', 'alipay', 'voucher', 'other')),
+    tender_type VARCHAR(20) NOT NULL,
     expected_amount REAL NOT NULL,
     declared_amount REAL NOT NULL,
     diff_amount REAL,
     diff_type VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (diff_type IN ('none', 'shortage', 'overage', 'tender_mismatch', 'other')),
-    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'balanced', 'diff_pending')),
-    note TEXT,
+    diff_reason TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (store_day_close_id) REFERENCES store_day_closes(id)

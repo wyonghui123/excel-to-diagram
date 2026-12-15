@@ -32,6 +32,13 @@ RETAIL_CLEARANCE_APPLY_INVALID = 'RETAIL_CLEARANCE_APPLY_INVALID'
 RETAIL_STORE_PRICE_INVALID = 'RETAIL_STORE_PRICE_INVALID'
 RETAIL_TXN_SUBMIT_INVALID = 'RETAIL_TXN_SUBMIT_INVALID'
 RETAIL_TXN_VOID_INVALID = 'RETAIL_TXN_VOID_INVALID'
+RETAIL_DAY_CLOSE_LOCKED = 'RETAIL_DAY_CLOSE_LOCKED'
+RETAIL_DAY_CLOSE_SHIFT_OPEN = 'RETAIL_DAY_CLOSE_SHIFT_OPEN'
+RETAIL_DAY_CLOSE_DECLARATION_MISSING = 'RETAIL_DAY_CLOSE_DECLARATION_MISSING'
+RETAIL_DAY_CLOSE_DRAWER_MISSING = 'RETAIL_DAY_CLOSE_DRAWER_MISSING'
+RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS = 'RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS'
+RETAIL_DAY_CLOSE_TXN_IN_TRANSIT = 'RETAIL_DAY_CLOSE_TXN_IN_TRANSIT'
+RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED = 'RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED'
 
 SHIFT_ACTIVE_STATUSES = frozenset({'open', 'suspended'})
 SHIFT_TERMINAL_STATUSES = frozenset({'closed', 'voided'})
@@ -917,6 +924,183 @@ def retail_txn_void(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+# ------------------------------------------------------------------- 日结
+@register('retail_day_close_reconcile')
+def retail_day_close_reconcile(ctx: GuardContext) -> GuardResult:
+    """日结重算：``closed`` 后快照冻结，禁止再算 / 再改（D-R67 / not_closed）。"""
+    old_status = _text((ctx.old_data or {}).get('status'))
+    if old_status == 'closed':
+        return GuardResult.fail(
+            '日结已关账，快照冻结，不能重算或修改（不提供 reopen）', 'status',
+            RETAIL_DAY_CLOSE_LOCKED)
+    return GuardResult.pass_()
+
+
+@register('retail_day_close')
+def retail_day_close(ctx: GuardContext) -> GuardResult:
+    """关账前置（§12.7.3 / V3–V9）：班次全关 / 钱箱恰一条 / 声明齐全 /
+    无在途 / 差异已审批。只拦绕过服务层的通用 CRUD 写。"""
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if _text(data.get('status')) != 'closed':
+        return GuardResult.pass_()
+    old_status = _text(old.get('status'))
+    if old_status == 'closed':
+        return GuardResult.pass_()  # 幂等回执由服务层处理
+
+    store_id = _to_int(old.get('store_id') or data.get('store_id'))
+    business_date = _text(
+        old.get('business_date') or data.get('business_date'))[:10]
+    if not store_id or not business_date:
+        return GuardResult.pass_()
+
+    open_shifts = _count(
+        ctx,
+        'SELECT COUNT(*) AS n FROM store_shifts WHERE store_id = ? '
+        "AND date(business_date) = ? "
+        "AND status IN ('open', 'suspended', 'blind_closed')",
+        [store_id, business_date])
+    if open_shifts:
+        return GuardResult.fail(
+            '仍有 %s 个班次未 closed，不能关账' % open_shifts, 'status',
+            RETAIL_DAY_CLOSE_SHIFT_OPEN)
+
+    coverage = _load_all(
+        ctx,
+        'SELECT s.id AS shift_id, COUNT(cs.id) AS n '
+        'FROM store_shifts s '
+        'LEFT JOIN cash_drawer_sessions cs ON cs.shift_id = s.id '
+        "AND cs.status = 'closed' AND cs.closing_count IS NOT NULL "
+        'WHERE s.store_id = ? AND date(s.business_date) = ? '
+        "AND s.status = 'closed' GROUP BY s.id",
+        [store_id, business_date])
+    if coverage is not None:
+        missing = [row.get('shift_id') for row in coverage
+                   if _to_int(row.get('n')) == 0]
+        ambiguous = [row.get('shift_id') for row in coverage
+                     if _to_int(row.get('n')) > 1]
+        if ambiguous:
+            return GuardResult.fail(
+                '班次 %s 存在多条 closed 钱箱记录，不能关账' % ambiguous,
+                'status', RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS)
+        if missing:
+            return GuardResult.fail(
+                '班次 %s 缺少 closed 钱箱记录，不能关账' % missing, 'status',
+                RETAIL_DAY_CLOSE_DRAWER_MISSING)
+
+    expected_rows = _load_all(
+        ctx,
+        'SELECT p.tender_type AS tender_type, '
+        "COALESCE(SUM(CASE WHEN p.direction = 'in' THEN p.amount "
+        'ELSE -p.amount END), 0) AS net_amount '
+        'FROM retail_payments p '
+        'JOIN retail_transactions t ON t.id = p.transaction_id '
+        "WHERE p.status = 'registered' AND t.status = 'posted' "
+        'AND t.store_id = ? AND date(t.business_date) = ? '
+        'GROUP BY p.tender_type',
+        [store_id, business_date])
+    if expected_rows is not None:
+        declared_tenders = {row.get('tender_type') for row in (_load_all(
+            ctx,
+            'SELECT DISTINCT d.tender_type AS tender_type '
+            'FROM store_shift_declarations d '
+            'JOIN store_shifts s ON s.id = d.shift_id '
+            "WHERE d.type = 'tender_declaration' AND s.store_id = ? "
+            'AND date(s.business_date) = ?',
+            [store_id, business_date]) or [])}
+        drawer_cash = _count(
+            ctx,
+            'SELECT COUNT(*) AS n FROM cash_drawer_sessions cs '
+            'JOIN store_shifts s ON s.id = cs.shift_id '
+            "WHERE cs.status = 'closed' AND s.store_id = ? "
+            'AND date(s.business_date) = ?',
+            [store_id, business_date])
+        missing = []
+        for row in expected_rows:
+            tender = _text(row.get('tender_type'))
+            amount = _to_float(row.get('net_amount'))
+            if abs(amount) < AMOUNT_EPS:
+                continue
+            if tender == 'cash':
+                if not drawer_cash:
+                    missing.append('cash')
+            elif tender not in declared_tenders:
+                missing.append(tender)
+        if missing:
+            return GuardResult.fail(
+                '支付方式 %s 期望非零但缺少声明，不能关账' % sorted(missing),
+                'status', RETAIL_DAY_CLOSE_DECLARATION_MISSING)
+
+    in_transit = _count(
+        ctx,
+        'SELECT COUNT(*) AS n FROM retail_transactions '
+        'WHERE store_id = ? AND date(business_date) = ? '
+        "AND posting_state IN ('pending', 'failed')",
+        [store_id, business_date])
+    if in_transit:
+        return GuardResult.fail(
+            '仍有 %s 笔在途交易（pending / failed），不能关账' % in_transit,
+            'status', RETAIL_DAY_CLOSE_TXN_IN_TRANSIT)
+
+    day_close_id = _to_int(old.get('id')) or _to_int(ctx.row_id)
+    lines = _load_all(
+        ctx,
+        'SELECT tender_type, diff_amount, diff_type, diff_reason '
+        'FROM store_day_close_lines WHERE store_day_close_id = ?',
+        [day_close_id])
+    if lines is None:
+        return GuardResult.pass_()  # 夹具缺表
+    threshold = _cash_variance_threshold(ctx, store_id)
+    for line in lines:
+        tender = _text(line.get('tender_type'))
+        diff = _to_float(line.get('diff_amount'))
+        if _text(line.get('diff_type')) in ('', 'none'):
+            continue
+        blocking = (abs(diff) > threshold if tender == 'cash'
+                    else abs(diff) >= AMOUNT_EPS)
+        if not blocking:
+            continue
+        if not _text(line.get('diff_reason')):
+            return GuardResult.fail(
+                '支付方式 %s 差异 %s 超阈值，必须填写差异原因' % (tender, diff),
+                'status', RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED)
+        origin_key = 'store_day_close:%s:variance:%s' % (day_close_id, tender)
+        status = _load_one(
+            ctx, 'SELECT status FROM tasks WHERE origin_key = ? '
+                 'ORDER BY created_at DESC, id DESC LIMIT 1', [origin_key])
+        if status is None:
+            continue  # 夹具缺 tasks 表
+        if _text(status.get('status')) != 'done':
+            return GuardResult.fail(
+                '支付方式 %s 差异 %s 未审批完成（任务未 done），不能关账'
+                % (tender, diff), 'status',
+                RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED)
+    return GuardResult.pass_()
+
+
+def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
+    """现金差异阈值（控制参数；缺表 / 缺值回落 20）。"""
+    row = _load_one(
+        ctx,
+        'SELECT v.value AS value, d.default_value AS default_value '
+        'FROM control_parameter_defs d '
+        'LEFT JOIN control_parameter_values v '
+        'ON v.control_parameter_id = d.id AND v.status = ? '
+        'AND (v.org_id = ? OR v.org_id IS NULL) '
+        'WHERE d.code = ? ORDER BY (v.org_id IS NULL) ASC, '
+        'v.specificity_rank ASC LIMIT 1',
+        ['active', store_id, 'retail.cash_variance_threshold'])
+    if not row:
+        return 20.0
+    value = row.get('value')
+    if value in (None, ''):
+        value = row.get('default_value')
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 20.0
+
+
 __all__: List[str] = [
     'RETAIL_SHIFT_INVALID', 'RETAIL_SHIFT_CLOSE_BLOCKED',
     'RETAIL_DECLARATION_INVALID', 'RETAIL_DRAWER_INVALID',
@@ -924,4 +1108,9 @@ __all__: List[str] = [
     'RETAIL_PROMOTION_PUBLISH_INVALID', 'RETAIL_CLEARANCE_APPLY_INVALID',
     'RETAIL_STORE_PRICE_INVALID', 'RETAIL_TXN_SUBMIT_INVALID',
     'RETAIL_TXN_VOID_INVALID',
+    'RETAIL_DAY_CLOSE_LOCKED', 'RETAIL_DAY_CLOSE_SHIFT_OPEN',
+    'RETAIL_DAY_CLOSE_DECLARATION_MISSING', 'RETAIL_DAY_CLOSE_DRAWER_MISSING',
+    'RETAIL_DAY_CLOSE_DRAWER_AMBIGUOUS', 'RETAIL_DAY_CLOSE_TXN_IN_TRANSIT',
+    'RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED',
 ]
+

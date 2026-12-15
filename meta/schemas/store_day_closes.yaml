@@ -1,18 +1,21 @@
-# 门店日结 (Store Day Close) — 门店 × 营业日对账 / 关账（R6 / v560 待建）
-# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.8
+# 门店日结 (Store Day Close) — 门店 × 营业日对账 / 关账（R6 / v570 建表）
+# 依据: docs/specs/spec-retail-module-scope-2026-12-13.md §4.4.8 / §12.7.11 / §12.7.12
 #
 # 口径:
-#  - 一店一营业日一条：(store_id, business_date) 唯一
-#  - 日结是账务快照不当账：expected_by_tender / declared_by_tender / diff_by_tender 为关账时点只读快照，
-#    对外口径与凭证生成一律从 retail_payment 与声明行聚合，禁止回读快照当账务真源（D-R22）
-#  - 状态机：open → counting → balanced → closed；counting → diff_pending → balanced（调平）| closed（带差异关账须审批）
-#  - 差异只生成 tasks + 调整凭证，不修改交易与支付；closed 后当日交易 / 支付 / 班次全部只读（D-R9）
-#  - 本文件为 R0 骨架：只含字段/枚举/唯一键，不含迁移；枚举类型在 R1b v561 播种
+#  - 一店一营业日一条：(store_id, business_date) 唯一（D-R68）
+#  - 逐 tender 期望 / 声明 / 差异快照唯一落 store_day_close_lines（D-R58）；
+#    头四个汇总列是只读快照，由服务层一次写入，不回读、不当作账（D-R22）
+#  - 状态机单表：open → counting → balanced / diff_pending → closed（D-R59 / D-R35）；
+#    closed 是终态，不提供 reopen（D-R67）
+#  - 差异只生成 tasks + 既有调整单据，不修改交易 / 支付 / 班次（D-R9 / D-R64）
+#  - 头级差异合计由查询 Σ 行 diff_amount 派生，不落列（D-R73）
+#  - 迁移 v570 建表；2 个枚举（store_day_close_status / store_day_close_diff_type）
+#    由 v570 播种（v561 只播了 R1 枚举）
 
 id: store_day_close
 name: 门店日结
 table_name: store_day_closes
-description: 门店日结（门店、营业日、期望/声明/差异快照、关账人/关账时间）
+description: 门店日结（门店、营业日、四个头级汇总、关账人/关账时间）
 display_name_field: business_date
 aspects: [audit_aspect]
 
@@ -206,68 +209,6 @@ fields:
       step: 0.0001
       min: 0
 
-  - id: expected_by_tender
-    name: 支付方式期望
-    type: json
-    db_column: expected_by_tender
-    nullable: true
-    description: 按支付方式的系统期望金额快照（键 = tender_type，值 = 金额）
-    semantics:
-      meaning: 按支付方式的系统期望金额快照
-      readonly_always: true
-      json_contract:
-        type: object
-        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 金额（4 位小数）
-    ui:
-      widget: json
-      editable: false
-
-  - id: declared_by_tender
-    name: 支付方式声明
-    type: json
-    db_column: declared_by_tender
-    nullable: true
-    description: 按支付方式的人工声明金额（键 = tender_type，值 = 金额）
-    semantics:
-      meaning: 按支付方式的人工声明金额
-      json_contract:
-        type: object
-        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 金额（4 位小数）
-    ui:
-      widget: json
-
-  - id: diff_by_tender
-    name: 支付方式差异
-    type: json
-    db_column: diff_by_tender
-    nullable: true
-    description: 按支付方式的差异快照（声明 − 期望，可负；只读派生）
-    semantics:
-      meaning: 按支付方式的差异快照
-      readonly_always: true
-      json_contract:
-        type: object
-        description: 键 = tender_type（cash/card/wechat/alipay/voucher/other），值 = 差异金额（可负）
-    ui:
-      widget: json
-      editable: false
-
-  - id: diff_total
-    name: 差异合计
-    type: decimal
-    db_column: diff_total
-    nullable: true
-    precision: 18
-    scale: 4
-    description: 差异合计（Σ 各行差异，可负；只读派生，不作账务调整依据）
-    semantics:
-      meaning: 差异合计
-      readonly_always: true
-    ui:
-      widget: number
-      editable: false
-      step: 0.0001
-
   - id: closed_by_employee_id
     name: 关账人
     type: integer
@@ -321,24 +262,12 @@ fields:
       widget: datetime
       clearable: true
 
-  - id: is_locked
-    name: 已锁定
-    type: boolean
-    db_column: is_locked
-    required: true
-    default: false
-    description: 关账锁定标记（closed 置真，此后当日交易 / 支付 / 班次只读）
-    semantics:
-      meaning: 是否已关账锁定
-    ui:
-      widget: switch
-
   - id: note
     name: 说明
     type: text
     db_column: note
     nullable: true
-    description: 关账说明（带差异关账时须写明原因）
+    description: 关账说明（带差异关账时须写明原因；差异原因在行 diff_reason）
     semantics:
       meaning: 说明
     ui:
@@ -398,8 +327,6 @@ ui_view_config:
         width: 110
       - field: sales_net_amount
         width: 140
-      - field: diff_total
-        width: 130
       - field: closed_at
         width: 160
     searchFields:
@@ -419,13 +346,9 @@ ui_view_config:
         columns:
           - fields: [transaction_count, sales_net_amount]
           - fields: [refund_amount, discount_amount]
-          - fields: [expected_by_tender]
-          - fields: [declared_by_tender]
-          - fields: [diff_by_tender, diff_total]
       - title: 关账
         columns:
           - fields: [closed_by_employee_id, closed_at]
-          - fields: [is_locked]
           - fields: [note]
   detail:
     layout: tabs
@@ -442,13 +365,8 @@ ui_view_config:
           - sales_net_amount
           - refund_amount
           - discount_amount
-          - expected_by_tender
-          - declared_by_tender
-          - diff_by_tender
-          - diff_total
           - closed_by_employee_id
           - closed_at
-          - is_locked
           - note
 
 audit:
@@ -474,3 +392,50 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+
+# [R6 2026-12-14] 动作 / 守卫登记（D-R32 / D-R75）
+# 动作统一走通用动作端点 POST /api/v2/action/<action_ref>，权限码见 authorization；
+# 守卫拦截绕过服务层的通用 CRUD 写（实现见 meta/core/retail_guards.py）：
+#   · retail_day_close_reconcile：closed 后不得重算（not_closed，D-R67）
+#   · retail_day_close：关账前置 all_shifts_closed / tender_declared /
+#     no_in_transit_txn / tender_reconciled / variance_approved（§12.7.3）
+# 第三个权限码 retail:approve_day_close_variance 用于差异任务审批（V9），不单独建动作。
+actions:
+  - id: store_day_close_reconcile
+    name: 日结重算
+    type: action
+    method: POST
+    path: "/api/v2/action/store_day_close.reconcile"
+    description: "重算期望 / 声明 / 差异并写行快照（closed 拒绝）"
+    action_ref: store_day_close.reconcile
+    authorization:
+      permission: retail:reconcile_day_close
+  - id: store_day_close_close
+    name: 关账
+    type: action
+    method: POST
+    path: "/api/v2/action/store_day_close.close"
+    description: "关账锁单并生成差异任务（前置全部班次已关 / 声明齐全 / 无在途）"
+    action_ref: store_day_close.close
+    authorization:
+      permission: retail:close_day
+
+action_runtime:
+  - action_ref: store_day_close.reconcile
+    handler: meta.services.retail_actions:reconcile_day_close_handler
+    description: "日结重算：期望 / 声明 / 差异单函数计算，closed 拒绝"
+    permission: retail:reconcile_day_close
+    governance: audit
+    idempotent: true
+  - action_ref: store_day_close.close
+    handler: meta.services.retail_actions:close_day_close_handler
+    description: "关账：前置守卫通过后置 closed + 差异任务（幂等）"
+    permission: retail:close_day
+    governance: audit
+    idempotent: true
+
+guards:
+  - name: retail_day_close_reconcile
+    actions: [crud_update]
+  - name: retail_day_close
+    actions: [crud_update]
