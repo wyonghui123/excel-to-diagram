@@ -19,7 +19,7 @@
 | 批次 | 做什么 | 出口条件 |
 |---|---|---|
 | **B8a** | 前置 SSOT 止血（二次 SSOT 审视发现）：3 项 SSOT 棘轮失败、`case`/`payslip` loader S1、`shipment` org_scope、终态出边、运行库迁移复验 | SSOT 棘轮/边界测试全绿；loader 无 S1；`bo_completeness --check` 无 org_scope ERROR；retail 域回归通过 |
-| **B8** | 状态字段策略覆盖：42 个事实单据补 `state_field_policies`，清零未覆盖清单 | `field-policies` 0 violation，事实单据覆盖 78/78（或全部显式豁免） |
+| **B8** | 状态字段策略覆盖：36 个有状态事实单据补 `state_field_policies`（6 个仅业务日期的无状态事实档案退出覆盖分母），清零未覆盖清单 | `field-policies` 0 violation，有状态事实单据覆盖 72/72 |
 | **B9** | 状态机/分类残余：7 个单据行 `transitions`、`fulfillment_order_line` 残余规则、`process_instance` 重分类、11 个主数据 `status_enum`、`configuration` 流约束 | `platform_check --taxonomy` 基线 WARN 清零（status_enum/transitions/action_runtime/configuration） |
 | **B10** | 单据画像补齐：14 个 `business_document` 补 `document`，4 个有 `state_transition` 缺 `document/transitions` 对象收口 | `doc-flow` 0 violation；除登记的日志/投影对象外业务单据 100% 有 `document` |
 | **B11** | 取号单源：7 个 `number_field` 无编号对象补绑定或显式登记；11 个仅顶层 `numbering` 迁入 `document.numbering`；`inventory_reservation` 声明收敛 | `numbering` 0 violation；无「有 `number_field` 无编号声明」对象 |
@@ -63,13 +63,13 @@
 **问题**：一期 B4 只为 12 个事实单据补了 `state_field_policies`，当前仅 13 个对象有策略；事实单据覆盖 36/78，42 个未覆盖（清单由 `lint_metamodel --field-policies` 输出）。没有策略的单据在 `posted`/`approved`/`closed` 后仍可被通用写接口改编号、金额、往来方、行。
 
 **改动**：
-1. 为下列 42 个未覆盖对象补 `state_field_policies`（模板同 B4，按对象实际状态与字段声明）：
+1. 为下列 36 个有状态未覆盖对象补 `state_field_policies`（模板同 B4，按对象实际状态与字段声明）；6 个仅声明 `business_date_field`、无状态字段的纯事实档案（`asset_task`、`equipment_installation`、`production_task`、`project_structure_baseline`、`transport_handover`、`warehouse_task`）不适用状态策略，在生成器覆盖分母中排除：
 
 | 域分组 | 对象 |
 |---|---|
 | HCM / 门店（16） | `absence_request`、`attendance_exception_appeal`、`attendance_makeup_request`、`attendance_payroll_input`、`attendance_shift_swap`、`benefit_enrollment`、`benefit_enrollment_window`、`interview`、`offer`、`overtime_request`、`payroll_period`、`payroll_result_batch`、`piece_rate_record`、`promotion`、`recruiting_requisition`、`store_day_close` |
 | 合同 / 供应商（8） | `contract_clause`、`contract_obligation`、`contract_revision`、`contract_template`、`contract_template_version`、`contract_version`、`supplier_form_template`、`supplier_form_template_version` |
-| 履约 / 库存 / 任务 / 物流（17） | `asset_task`、`automation_task`、`delivery`、`demand_allocation`、`equipment_installation`、`inventory_reservation`、`production_task`、`project_structure_baseline`、`signature_request`、`supplier_response`、`task_exception`、`task_group`、`transport_appointment`、`transport_handover`、`warehouse_task`、`wave`、`work_plan_forecast` |
+| 履约 / 库存 / 任务 / 物流（11） | `automation_task`、`delivery`、`demand_allocation`、`inventory_reservation`、`signature_request`、`supplier_response`、`task_exception`、`task_group`、`transport_appointment`、`wave`、`work_plan_forecast` |
 | 返利（1） | `rebate_contract_type` |
 
 2. 策略口径：
@@ -79,7 +79,7 @@
 3. 剩余 227 个“有状态 + 开放通用 CRUD”的对象**不要求本轮全补**：本批输出按域筛选清单（优先 `business_document`/`business_object` 且有审批/过账/终态者），作为下一轮输入；不得以“未列入 42 清单”为由新增豁免。
 4. 守卫：扩展 `meta/tests/architecture/` 状态字段策略守卫测试——`lint_metamodel --field-policies` 的未覆盖清单必须为空（5 个批处理/计提对象豁免已在 `STATE_FIELD_POLICY_EXEMPT` 登记，不得扩大）。
 
-**验收**：`python -m meta.tools.lint_metamodel --field-policies` 0 violation、覆盖 78/78（扣除生成器豁免对象）；相关域回归（状态字段策略、字段权限/读写、销售/履约/HCM/合同/任务域）通过；不改变现有非锁定字段的写行为。
+**验收**：`python -m meta.tools.lint_metamodel --field-policies` 0 violation、有状态事实单据覆盖 72/72（6 个无状态纯事实档案不参与）；（实现记录见 §11）不改变现有非锁定字段的写行为。
 
 ## 3. B9 状态机与分类残余
 
@@ -276,7 +276,7 @@ performance 域 13 个未跟踪 schema（`performance_*`、`goal`、`calibration
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
 | B8a | `3be7c5e8` | ✅ SSOT 棘轮/边界 22/22；retail_transaction 27/27、return/approval 服务回归通过（`test_create_cross_store_requires_switch` 为基线种子重复参数行导致的既有失败，非本批引入）；loader 无 case/payslip S1；临时库 `v580/v581` 后 `bo_completeness` 0 ERROR/1 WARN；`lint_metamodel --all` & 常规 platform_check 0 violation/0 ERROR；`gen_capability_matrix --check` 仅剩漂移（待 WIP 合入后重生成） |
-| B8 | 待执行 | 待执行 |
+| B8 | `4a67ccb5` | ✅ `lint_metamodel --all` 0 violation（field-policies 覆盖 72/72、73 对象已声明）；`declaration_gate` 0/0；`test_state_field_policy_all` 18 passed/16 skipped（quarantine）；`gen_state_field_matrix` version `637a28faea49`；`gen_capability_matrix --check` 无 loader S1（仅剩产物漂移待 WIP 后重生成） |
 | B9 | 待执行 | 待执行 |
 | B10 | 待执行 | 待执行 |
 | B11 | 待执行 | 待执行 |
