@@ -24,8 +24,11 @@ from meta.core.action_kernel import (
 )
 from meta.core.guard_support import is_empty as _blank
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.work_order_status import WORK_ORDER_STATUS_CANCELLED
 from meta.services.receipt_service import ReceiptError, ReceiptService
-from meta.services.work_order_service import STATUS_CANCELLED, WORK_ORDER_TABLE
+
+STATUS_CANCELLED = WORK_ORDER_STATUS_CANCELLED
+WORK_ORDER_TABLE = 'work_orders'
 
 logger = logging.getLogger(__name__)
 

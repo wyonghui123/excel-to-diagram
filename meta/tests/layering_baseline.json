@@ -261,6 +261,7 @@
           "^delivery_",
           "^pickup_",
           "^fulfillment_",
+          "^work_order_fulfillment_actions$",
           "^wave_",
           "^stock_",
           "^demand_",
@@ -402,7 +403,9 @@
           "^headcount",
           "^internal_opportunity",
           "^gig_",
-          "^payroll_(profile|period|export_profile|item)_"
+          "^payroll_(profile|period|export_profile|item)_",
+          "^recruiting_",
+          "^offer_service$"
         ],
         "schema_patterns": [
           "^org_",
@@ -454,7 +457,11 @@
           "^payroll_result_",
           "^payslip",
           "^social_insurance_city",
-          "^piece_rate_"
+          "^piece_rate_",
+          "^candidate",
+          "^interview",
+          "^offer",
+          "^recruiting_"
         ]
       },
       "D09": {
@@ -808,6 +815,24 @@
       }
     },
     "prefix_registry": {
+      "offer_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
+      "recruiting": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
+      "work_order_fulfillment_actions": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "fulfillment",
+        "since": "2026-12-15"
+      },
       "access_audit_query_service": {
         "domain": "P03",
         "layer": "L0",
@@ -2404,7 +2429,9 @@
           "^master_data_change_interceptor$",
           "^user_group_service$",
           "^task_",
-          "^service_coverage_service$"
+          "^service_coverage_service$",
+          "^recruiting_",
+          "^offer_service$"
         ],
         "may_import": [
           "L0",
@@ -2455,7 +2482,8 @@
           "^vendor_payment_term_service$",
           "^configuration_match_service$",
           "^configuration_guard_interceptor$",
-          "^serial_tracking_guard_interceptor$"
+          "^serial_tracking_guard_interceptor$",
+          "^work_order_completion$"
         ],
         "may_import": [
           "L0",
@@ -2475,7 +2503,7 @@
         ],
         "module_patterns": [
           "^work_execution",
-          "^work_order",
+          "^work_order(?!_completion(?:$|\\.))",
           "^production_reporting",
           "^asset_task",
           "^equipment_",
@@ -2555,7 +2583,8 @@
           "^store_",
           "^retail_",
           "^promotion",
-          "^cash_drawer_"
+          "^cash_drawer_",
+          "^work_order_fulfillment_actions$"
         ],
         "may_import": [
           "L0",

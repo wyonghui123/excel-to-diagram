@@ -24,7 +24,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core.child_task import ensure_task
-from meta.core.coercion import as_int
+from meta.core.coercion import as_decimal, as_int
 from meta.core.state_action import apply_state
 from meta.services.cash_drawer_service import CashDrawerService
 from meta.services.retail_common import (
@@ -83,12 +83,7 @@ _CENT = Decimal('0.0001')
 
 
 def _dec(value: Any) -> Decimal:
-    if value in (None, ''):
-        return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (TypeError, ValueError):
-        return Decimal('0')
+    return as_decimal(value, Decimal('0'))
 
 
 def _round4(value: Any) -> float:

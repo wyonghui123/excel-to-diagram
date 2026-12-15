@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int
+from meta.core.guard_support import as_decimal_or_raise
 from meta.services import retail_posting
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
@@ -67,15 +68,23 @@ CENT = Decimal('0.01')
 _ZERO = Decimal('0')
 
 
+class _TxnAmountError(RetailError):
+    """把 guard_support 信封字段映射回 RetailError 既有签名。"""
+
+    def __init__(self, message: str, *, code: str = '', rule: str = '',
+                 field_name: Optional[str] = None, details: Any = None):
+        merged = dict(details or {})
+        if field_name is not None:
+            merged.setdefault('field_name', field_name)
+        super().__init__(code or 'RETAIL_TXN_AMOUNT_INVALID', message, merged)
+
+
 def _dec(value: Any, field: str = 'amount') -> Decimal:
-    if value in (None, ''):
-        return _ZERO
-    try:
-        return Decimal(str(value).strip())
-    except (InvalidOperation, ValueError) as exc:
-        raise RetailError('RETAIL_TXN_AMOUNT_INVALID',
-                          '金额必须是数字: %s=%r' % (field, value),
-                          {'field_name': field}) from exc
+    return as_decimal_or_raise(
+        value, default=_ZERO, error_cls=_TxnAmountError,
+        message='金额必须是数字: %s=%r' % (field, value),
+        field_name=field, rule='RETAIL_TXN_AMOUNT_INVALID',
+        code='RETAIL_TXN_AMOUNT_INVALID')
 
 
 def _trunc2(value: Decimal) -> Decimal:

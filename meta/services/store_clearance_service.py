@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_int, as_json
+from meta.core.tolerance import KIND_AMOUNT, epsilon
 from meta.services.retail_common import (
     RetailError, date_key, now, scoped_rows, tenant_id, transaction_scope,
 )
@@ -53,7 +54,8 @@ SCOPE_TYPE_ITEM = 'item'
 ADJUSTMENT_TYPE = 'scrap'
 ADJUSTMENT_REASON_CODE = 'store_clearance'
 
-QTY_TOLERANCE = 1e-4
+#: 数量勾稽容差 = 4 位小数最小单位（由 core.tolerance 派生，不写死字面量）。
+QTY_TOLERANCE = float(epsilon(KIND_AMOUNT, 4, half=False))
 
 
 def _cutoff_text(value: Any) -> str:

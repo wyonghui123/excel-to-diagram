@@ -92,6 +92,17 @@ FIXTURE_DDL = (
     'CREATE TABLE store_day_closes (id INTEGER PRIMARY KEY AUTOINCREMENT, '
     'store_id INTEGER, business_date TEXT, status TEXT DEFAULT \'closed\', '
     'closed_at TEXT, tenant_id INTEGER DEFAULT 1)',
+    'CREATE TABLE approval_policies (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'code TEXT, name TEXT, scope_bo TEXT, trigger_action TEXT, '
+    'priority INTEGER, effective_from TEXT, effective_to TEXT, '
+    'status TEXT, description TEXT)',
+    'CREATE TABLE approval_policy_conditions (id INTEGER PRIMARY KEY '
+    'AUTOINCREMENT, policy_id INTEGER, group_no INTEGER, logic TEXT, '
+    'field_id TEXT, operator TEXT, value_text TEXT, value_number REAL, '
+    'value_json TEXT)',
+    'CREATE TABLE approval_policy_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'policy_id INTEGER, step_no INTEGER, approver_type TEXT, approver_ref TEXT, '
+    'min_amount REAL, max_amount REAL, approve_mode TEXT, sla_hours INTEGER)',
     v575.PAYMENTS_V575_SQL,
 ) + tuple(v575.TABLE_SQLS)
 

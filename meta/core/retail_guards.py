@@ -18,7 +18,7 @@ import json
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from meta.core.coercion import as_bool, as_int
+from meta.core.coercion import as_bool, as_int, now_str
 from meta.core.guard_registry import GuardContext, GuardResult, register
 from meta.core.tenant_context import current_tenant_id as tenant_id
 
@@ -916,8 +916,7 @@ def retail_txn_void(ctx: GuardContext) -> GuardResult:
             [store_id]) if store_id else None
         if profile is not None:
             today = _business_date_of(
-                datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                (profile or {}).get('day_cutoff_time'))
+                now_str(), (profile or {}).get('day_cutoff_time'))
             if business_date[:10] != today:
                 return GuardResult.fail(
                     '交易营业日 %s 非当前营业日 %s（跨日作废禁止，走退货）'

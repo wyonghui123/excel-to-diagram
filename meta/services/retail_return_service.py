@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int, as_bool
+from meta.core.guard_support import as_decimal_or_raise
 from meta.services import retail_return_posting as posting
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
@@ -96,15 +97,23 @@ REASON_OFFLINE = 'offline'
 REASON_TENDER_MATRIX = 'tender_matrix'
 
 
+class _ReturnAmountError(RetailError):
+    """把 guard_support 信封字段映射回 RetailError 既有签名。"""
+
+    def __init__(self, message: str, *, code: str = '', rule: str = '',
+                 field_name: Optional[str] = None, details: Any = None):
+        merged = dict(details or {})
+        if field_name is not None:
+            merged.setdefault('field_name', field_name)
+        super().__init__(code or 'RETAIL_RETURN_INVALID', message, merged)
+
+
 def _dec(value: Any, field: str = 'amount') -> Decimal:
-    if value in (None, ''):
-        return _ZERO
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError) as exc:
-        raise RetailError('RETAIL_RETURN_INVALID',
-                          '金额 / 数量格式非法 %s: %r' % (field, value),
-                          {'field_name': field}) from exc
+    return as_decimal_or_raise(
+        value, default=_ZERO, error_cls=_ReturnAmountError,
+        message='金额 / 数量格式非法 %s: %r' % (field, value),
+        field_name=field, rule='RETAIL_RETURN_INVALID',
+        code='RETAIL_RETURN_INVALID')
 
 
 def _trunc2(value: Decimal) -> Decimal:
