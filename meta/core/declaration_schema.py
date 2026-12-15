@@ -125,6 +125,34 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # document.line_sequence：行序号步长（step 缺省 1；不引入零填充）
     'document.line_sequence': frozenset({"step"}),
+    # [B7 2026-12-15] 取号声明嵌套键（document.numbering / 顶层 numbering 共用）
+    'document.numbering': frozenset({
+        "enabled", "code", "name", "pattern", "no_field", "date_field",
+        "fallback_sequence_code", "scope_bo", "type_table", "type_field",
+        "fields", "start_value", "on_exhaust",
+    }),
+    'numbering': frozenset({
+        "enabled", "code", "name", "pattern", "no_field", "date_field",
+        "fallback_sequence_code", "scope_bo", "type_table", "type_field",
+        "fields", "start_value", "on_exhaust",
+    }),
+    # [B7 2026-12-15] 删除策略（deletion_policy 消费）
+    'deletion_policy': frozenset({"mode", "restrict_on", "cascade_delete"}),
+    # [B7 2026-12-15] 审批对象注册（approval_meta_loader 消费）
+    'approval': frozenset({
+        "table", "amount_fields", "title_field", "app_id", "id_key",
+        "title_prefix", "approve_permission", "context_object",
+        "decision_actions", "remediation_task",
+    }),
+    # [B7 2026-12-15] 字段/对象 PII 声明（parse_semantics → pii_targets / masking）
+    'semantics.pii': frozenset({
+        "level", "mask", "revealable", "reveal_permission", "encrypted",
+        "hash_of", "hash_normalizer", "last4_column", "plain_field",
+        "conditional_on",
+    }),
+    'deletion_policy.target': frozenset({
+        "table", "foreign_key", "field", "on_delete", "message", "condition",
+    }),
     # [P4-5a 2026-11-23] 状态动作并发策略（concurrency_policy 消费）
     'concurrency': frozenset({"field", "strategy", "required"}),
     # [P4-5b 2026-11-23] 审计声明（yaml_loader.parse_audit_config 消费）
@@ -545,6 +573,43 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     document = data.get('document')
     issues.extend(validate_keys('document', document, source=source,
                                 prefix='document'))
+    if isinstance(document, Mapping) and isinstance(document.get('numbering'), Mapping):
+        issues.extend(validate_keys(
+            'document.numbering', document.get('numbering'), source=source,
+            prefix='document.numbering'))
+    if isinstance(data.get('numbering'), Mapping):
+        issues.extend(validate_keys(
+            'numbering', data.get('numbering'), source=source,
+            prefix='numbering'))
+
+    # [B7 2026-12-15] 嵌套声明校验：语义/PII 枚举与未知键、删除策略、审批块
+    issues.extend(_validate_semantics_blocks(data, source))
+    deletion_policy = data.get('deletion_policy')
+    issues.extend(validate_keys('deletion_policy', deletion_policy,
+                                source=source, prefix='deletion_policy'))
+    if isinstance(deletion_policy, Mapping):
+        mode = deletion_policy.get('mode')
+        if mode not in (None, '', 'restrict', 'cascade'):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='deletion_policy.mode',
+                message='deletion_policy.mode 非法: {0!r}（允许 restrict/cascade）'.format(mode),
+                key='mode', source=source))
+        for list_key in ('restrict_on', 'cascade_delete'):
+            raw_items = deletion_policy.get(list_key)
+            if raw_items is None:
+                continue
+            if not isinstance(raw_items, list):
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='deletion_policy.{0}'.format(list_key),
+                    message='{0} 必须是数组'.format(list_key),
+                    key=list_key, source=source))
+                continue
+            for index, target in enumerate(raw_items):
+                issues.extend(validate_keys(
+                    'deletion_policy.target', target, source=source,
+                    prefix='deletion_policy.{0}[{1}]'.format(list_key, index)))
+    issues.extend(validate_keys('approval', data.get('approval'),
+                                source=source, prefix='approval'))
 
     # [P4-5a 2026-11-23] 状态动作并发策略
     issues.extend(validate_keys('concurrency', data.get('concurrency'),
@@ -669,6 +734,67 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                 config.get('analytics_board'), model, source,
                 'ui_view_configs.{0}.analytics_board'.format(name)))
     issues.extend(_validate_analytical_model(model, source))
+    return issues
+
+
+_PII_LEVELS = frozenset({'L1', 'L2', 'L3', 'L4'})
+_PII_MASKS = frozenset({'auto', 'redacted', 'phone', 'email', 'name', 'last4'})
+
+
+def _validate_semantics_blocks(data: Mapping[str, Any], source: str
+                               ) -> List[DeclarationIssue]:
+    """[B7 2026-12-15] semantics 嵌套校验：禁止未消费 sensitive 键，校验 pii 枚举/键。"""
+    issues: List[DeclarationIssue] = []
+
+    def _check(semantics: Any, prefix: str) -> None:
+        if not isinstance(semantics, Mapping):
+            return
+        if 'sensitive' in semantics:
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.sensitive',
+                message='semantics.sensitive 未被解析器消费，请改用 semantics.pii / sensitivity',
+                key='sensitive', suggestion='pii', source=source))
+        pii = semantics.get('pii')
+        if pii in (None, ''):
+            return
+        if not isinstance(pii, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.pii',
+                message='semantics.pii 必须是映射', key='pii', source=source))
+            return
+        issues.extend(validate_keys(
+            'semantics.pii', pii, source=source, prefix=prefix + '.pii'))
+        level = pii.get('level')
+        if level not in (None, '') and str(level) not in _PII_LEVELS:
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.pii.level',
+                message='semantics.pii.level 非法: {0!r}（允许 L1/L2/L3/L4）'.format(level),
+                key='level', source=source))
+        mask = pii.get('mask')
+        if mask not in (None, '') and str(mask) not in _PII_MASKS:
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.pii.mask',
+                message='semantics.pii.mask 非法: {0!r}（允许 {1}）'.format(
+                    mask, '/'.join(sorted(_PII_MASKS))),
+                key='mask', source=source))
+        revealable = pii.get('revealable')
+        if revealable not in (None, True, False):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.pii.revealable',
+                message='semantics.pii.revealable 必须是布尔值', key='revealable',
+                source=source))
+        code = pii.get('reveal_permission')
+        if code not in (None, '') and not isinstance(code, str):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.pii.reveal_permission',
+                message='semantics.pii.reveal_permission 必须是字符串',
+                key='reveal_permission', source=source))
+
+    _check(data.get('semantics'), 'semantics')
+    for index, field in enumerate(_as_list(data.get('fields'))):
+        if isinstance(field, Mapping):
+            field_id = field.get('id') or index
+            _check(field.get('semantics'), 'fields[{0}].semantics'.format(field_id))
     return issues
 
 

@@ -79,6 +79,25 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.line_sequence.next_line_no',
     ),
 
+    # ── [B7 2026-12-15] 取号/删除策略/审批/PII 嵌套声明 ──────────────
+    'numbering': (
+        'meta.services.document_number_service._read_numbering',
+    ),
+    'deletion_policy': (
+        'meta.core.interceptors.cascade_interceptor',
+        'meta.core.reference_restrict_checker',
+    ),
+    'deletion_policy.target': (
+        'meta.core.interceptors.cascade_interceptor',
+        'meta.core.reference_restrict_checker',
+    ),
+    'approval': ('meta.core.approval_meta_loader.get_approval_meta',),
+    'semantics.pii': (
+        'meta.core.yaml_loader.parse_semantics',
+        'meta.core.pii_targets.get_targets',
+        'meta.services.field_masking_service.mask_record',
+    ),
+
     # ── concurrency（[P4-5a] 状态动作行版本）─────────────────────────
     'concurrency': ('meta.core.concurrency_policy.get_policy',),
     'concurrency.field': ('meta.core.concurrency_policy.get_policy',),
