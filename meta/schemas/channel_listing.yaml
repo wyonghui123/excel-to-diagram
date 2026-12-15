@@ -1,0 +1,616 @@
+# 渠道货品映射 (channel_listing) — B2C 电商 P0 · SKU 映射唯一真源
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.6 / §11.3
+
+id: channel_listing
+name: 渠道货品映射
+table_name: channel_listings
+description: 内部 SKU 与平台 SKU 映射、价格/库存同步模式与回执镜像
+display_name_field: external_sku_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 渠道货品映射
+  category: business_object
+  business_key: [shop_id, item_id]
+  aliases: [渠道货品映射, 平台货品映射, Channel Listing]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: channel_listing_sku_required
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: shop_id
+    name: 店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 店铺
+    semantics:
+      meaning: 店铺
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: item_id
+    name: 内部SKU
+    type: integer
+    db_column: item_id
+    required: true
+    description: 内部 SKU
+    semantics:
+      meaning: 内部物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: uom_id
+    name: 销售单位
+    type: integer
+    db_column: uom_id
+    nullable: true
+    description: 销售单位（空=物料默认）
+    semantics:
+      meaning: 销售单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_spu_id
+    name: 平台SPU
+    type: string
+    db_column: external_spu_id
+    max_length: 64
+    nullable: true
+    description: 平台 SPU/商品 ID
+    semantics:
+      meaning: 平台 SPU ID
+    ui:
+      widget: input
+      fieldGroup: 映射键
+      fieldGroupPosition: 20
+  - id: external_sku_id
+    name: 平台SKU
+    type: string
+    db_column: external_sku_id
+    max_length: 64
+    required: true
+    description: 平台 SKU 映射键（同店铺唯一）
+    semantics:
+      meaning: 平台 SKU ID
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 映射键
+      fieldGroupPosition: 20
+  - id: platform_title
+    name: 平台标题镜像
+    type: string
+    db_column: platform_title
+    max_length: 200
+    nullable: true
+    description: 平台标题镜像（不回写 items.name）
+    semantics:
+      meaning: 平台标题镜像
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: platform_price
+    name: 平台售价镜像
+    type: number
+    db_column: platform_price
+    nullable: true
+    description: 平台当前售价镜像（非内部价格真源）
+    semantics:
+      meaning: 平台售价镜像
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: platform_category_ref
+    name: 平台类目引用
+    type: string
+    db_column: platform_category_ref
+    max_length: 128
+    nullable: true
+    description: 平台类目引用
+    semantics:
+      meaning: 平台类目引用
+    ui:
+      widget: input
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: platform_images
+    name: 平台图片列表
+    type: json
+    db_column: platform_images
+    nullable: true
+    description: 图片 URL 列表镜像（不建内容库）
+    semantics:
+      meaning: 平台图片列表镜像
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: publish_status
+    name: 发布状态
+    type: string
+    db_column: publish_status
+    max_length: 16
+    required: true
+    default: draft
+    enum_values: [draft, listed, delisted, rejected, blocked]
+    description: 平台发布状态（镜像/同步结果）
+    semantics:
+      meaning: 发布状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_listing_publish_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 40
+  - id: mapping_status
+    name: 映射状态
+    type: string
+    db_column: mapping_status
+    max_length: 16
+    required: true
+    default: mapped
+    enum_values: [mapped, conflict, disabled]
+    description: 映射可用性（一方内部 SKU ↔ 一外部 SKU）
+    semantics:
+      meaning: 映射状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_listing_mapping_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 40
+  - id: price_sync_mode
+    name: 价格同步方式
+    type: string
+    db_column: price_sync_mode
+    max_length: 20
+    required: true
+    default: manual
+    enum_values: [manual, follow_rate_table, ratio]
+    description: manual/follow_rate_table/ratio
+    semantics:
+      meaning: 价格同步方式
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_listing_price_sync_mode
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: price_ratio
+    name: 渠道价系数
+    type: number
+    db_column: price_ratio
+    nullable: true
+    description: ratio 模式的乘数（0–10；仅同步用）
+    semantics:
+      meaning: 渠道价系数
+    ui:
+      widget: number
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: stock_sync_mode
+    name: 库存同步方式
+    type: string
+    db_column: stock_sync_mode
+    max_length: 20
+    required: true
+    default: shared_atp
+    enum_values: [shared_atp, manual, fixed_virtual]
+    description: shared_atp/manual/fixed_virtual
+    semantics:
+      meaning: 库存同步方式
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_listing_stock_sync_mode
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: virtual_stock_qty
+    name: 虚拟库存上限
+    type: number
+    db_column: virtual_stock_qty
+    required: true
+    default: 0
+    description: 仅 fixed_virtual 生效（默认 0=关闭）
+    semantics:
+      meaning: 虚拟库存固定上限
+    ui:
+      widget: number
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: fixed_virtual_approval_id
+    name: 虚拟库存审批
+    type: integer
+    db_column: fixed_virtual_approval_id
+    nullable: true
+    description: fixed_virtual 启用审批引用（须已批准）
+    semantics:
+      meaning: 虚拟库存审批引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: is_stock_sync_enabled
+    name: 推送库存
+    type: boolean
+    db_column: is_stock_sync_enabled
+    required: true
+    default: true
+    description: 是否推送库存（规格字段 stock_sync_enabled）
+    semantics:
+      meaning: 是否推送库存
+    ui:
+      widget: switch
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: safety_stock_buffer
+    name: 渠道级安全缓冲
+    type: number
+    db_column: safety_stock_buffer
+    required: true
+    default: 0
+    description: 本 SKU 渠道级额外缓冲（叠加在全渠道 policy 之后）
+    semantics:
+      meaning: 渠道级安全缓冲
+    ui:
+      widget: number
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: off_shelf_threshold
+    name: 下架阈值
+    type: number
+    db_column: off_shelf_threshold
+    nullable: true
+    description: 可售跌破该值触发平台下架/停售任务（空=不触发）
+    semantics:
+      meaning: 渠道下架阈值
+    ui:
+      widget: number
+      fieldGroup: 同步配置
+      fieldGroupPosition: 50
+  - id: sync_status
+    name: 同步状态
+    type: string
+    db_column: sync_status
+    max_length: 16
+    required: true
+    default: pending
+    enum_values: [pending, synced, failed, blocked]
+    description: 最近一次同步结果（服务写）
+    semantics:
+      meaning: 同步状态
+      filterable: true
+      filter_type: select
+      readonly: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_listing_sync_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 状态
+      fieldGroupPosition: 40
+  - id: last_synced_price
+    name: 最近同步价格
+    type: number
+    db_column: last_synced_price
+    nullable: true
+    description: 最近一次成功推送价格（回执）
+    semantics:
+      meaning: 最近同步价格
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: last_synced_qty
+    name: 最近同步数量
+    type: number
+    db_column: last_synced_qty
+    nullable: true
+    description: 最近一次成功推送数量（回执）
+    semantics:
+      meaning: 最近同步数量
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: last_sync_at
+    name: 最近同步时间
+    type: datetime
+    db_column: last_sync_at
+    nullable: true
+    description: 最近同步时间
+    semantics:
+      meaning: 最近同步时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 30
+  - id: last_error
+    name: 最近同步错误
+    type: string
+    db_column: last_error
+    max_length: 500
+    nullable: true
+    description: 最近同步错误（脱敏）
+    semantics:
+      meaning: 最近同步错误
+      readonly: true
+    ui:
+      widget: textarea
+      read_only: true
+      fieldGroup: 状态
+      fieldGroupPosition: 40
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_listing_shop
+    name: 店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 店铺引用
+  - id: channel_listing_item
+    name: 内部SKU
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 内部物料引用
+  - id: channel_listing_uom
+    name: 销售单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 销售单位引用（可空）
+
+indexes:
+  - name: uidx_cl_item
+    fields: [shop_id, item_id]
+    unique: true
+  - name: uidx_cl_sku
+    fields: [shop_id, external_sku_id]
+    unique: true
+  - name: idx_cl_sync
+    fields: [sync_status, last_sync_at]
+    unique: false
+  - name: idx_cl_mapping
+    fields: [shop_id, mapping_status]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 渠道货品映射
+    columns:
+      - field: shop_id
+        width: 180
+        render_as: association
+        target_type: channel_shop
+        display_field: shop_name
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: external_sku_id
+        width: 160
+        filterable: true
+        filter_type: text
+      - field: mapping_status
+        width: 110
+      - field: publish_status
+        width: 110
+      - field: sync_status
+        width: 100
+  form:
+    title: 渠道货品映射
+    layout: vertical
+    sections:
+      - title: 映射键
+        columns:
+          - fields: [shop_id, item_id, uom_id]
+          - fields: [external_spu_id, external_sku_id, remark]
+      - title: 平台镜像
+        columns:
+          - fields: [platform_title, platform_price, platform_category_ref]
+          - fields: [platform_images, last_synced_price, last_synced_qty, last_sync_at]
+      - title: 状态
+        columns:
+          - fields: [publish_status, mapping_status, sync_status, last_error]
+      - title: 同步配置
+        columns:
+          - fields: [price_sync_mode, price_ratio, stock_sync_mode]
+          - fields: [virtual_stock_qty, fixed_virtual_approval_id, is_stock_sync_enabled]
+          - fields: [safety_stock_buffer, off_shelf_threshold]
+  detail:
+    layout: tabs
+    title: 渠道货品映射详情
+    tabs:
+      - id: mapping
+        label: 映射键
+        type: fields
+        fields: [shop_id, item_id, uom_id, external_spu_id, external_sku_id, remark]
+      - id: mirror
+        label: 平台镜像
+        type: fields
+        fields: [platform_title, platform_price, platform_category_ref, platform_images, last_synced_price, last_synced_qty, last_sync_at]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [publish_status, mapping_status, sync_status, last_error]
+      - id: sync
+        label: 同步配置
+        type: fields
+        fields: [price_sync_mode, price_ratio, stock_sync_mode, virtual_stock_qty, fixed_virtual_approval_id, is_stock_sync_enabled, safety_stock_buffer, off_shelf_threshold]
+
+category_config:
+  create_permission: channel_listing:create
+  update_permission: channel_listing:update
+  delete_permission: channel_listing:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_listing:read
+    - channel_listing:create
+    - channel_listing:update
+    - channel_listing:delete

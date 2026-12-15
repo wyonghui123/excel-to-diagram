@@ -1748,3 +1748,6 @@ from meta.core import retail_guards  # noqa: E402,F401  (注册副作用)
 
 # [O1 2026-12-15] 全渠道域守卫（D12）在独立模块实现，导入即注册。
 from meta.core import omni_guards  # noqa: E402,F401  (注册副作用)
+
+# [B2C P0 2026-12-15] 电商渠道域守卫（D13）导入即注册。
+from meta.core import channel_guards  # noqa: E402,F401  (注册副作用)

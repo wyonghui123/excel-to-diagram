@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: b16fa134beef
+version: 1529f9a85b58
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 74
-  covered: 25
+  total: 78
+  covered: 28
   uncovered:
   - absence_request
   - attendance_exception_appeal
@@ -17,6 +17,7 @@ coverage:
   - benefit_enrollment
   - benefit_enrollment_window
   - case
+  - channel_shop
   - contract_clause
   - contract_obligation
   - contract_revision
@@ -213,6 +214,181 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  channel_inbound_event:
+    schema: channel_inbound_event.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      failed:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      ignored:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      processed:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      processing:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      received:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_order_ext:
+    schema: channel_order_ext.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - address_cipher_ref
+        - buyer_id
+        - buyer_nickname
+        - external_order_no
+        - external_status
+        - external_status_updated_at
+        - invoice_info
+        - is_pre_sale
+        - platform_commission_amount
+        - platform_discount_amount
+        - platform_fee_summary
+        - pre_sale_ship_at
+        - promised_ship_at
+        - raw_order_id
+        - receiver_address_mask
+        - receiver_name_mask
+        - receiver_phone_mask
+        - sales_order_id
+        - ship_deadline_at
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_order_raw:
+    schema: channel_order_raw.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      ignored:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      mapped:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      parsed:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      received:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      superseded:
+        readonly:
+        - error_code
+        - error_message
+        - external_order_no
+        - external_status
+        - parse_status
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - sales_order_id
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_shop:
+    schema: channel_shop.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   consignment_consumption:
     schema: consignment_consumption.yaml
     state_field: status

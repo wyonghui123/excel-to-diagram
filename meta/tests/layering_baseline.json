@@ -28,6 +28,7 @@
     "unclassified_policy": "fail",
     "subpackage_domains": {
       "case_executors": "X1",
+      "channel_adapters": "D13",
       "customer_invoice": "D08",
       "document_extraction": "P05",
       "document_extraction/parsers": "P05",
@@ -54,6 +55,7 @@
       "D09",
       "D11",
       "D12",
+      "D13",
       "X1",
       "P01",
       "P02",
@@ -544,6 +546,21 @@
           "^rule_hit_log$"
         ]
       },
+      "D13": {
+        "name": "电商渠道（B2C Marketplace Integration）",
+        "kind": "business",
+        "module_patterns": [
+          "^channel_",
+          "^ecommerce_"
+        ],
+        "schema_patterns": [
+          "^channel_shop$",
+          "^channel_inbound_event$",
+          "^channel_order_raw$",
+          "^channel_order_ext$",
+          "^channel_listing$"
+        ]
+      },
       "X1": {
         "name": "计划与编排协同",
         "kind": "capability",
@@ -833,6 +850,12 @@
         "domain": "D12",
         "layer": "L4",
         "owner": "omnichannel",
+        "since": "2026-12-15"
+      },
+      "channel": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
         "since": "2026-12-15"
       },
       "offer_service": {
@@ -2170,6 +2193,9 @@
       "D12": [
         "L4"
       ],
+      "D13": [
+        "L4"
+      ],
       "X1": [
         "L1"
       ],
@@ -2608,7 +2634,8 @@
           "^promotion",
           "^cash_drawer_",
           "^work_order_fulfillment_actions$",
-          "^omni_"
+          "^omni_",
+          "^channel_"
         ],
         "may_import": [
           "L0",

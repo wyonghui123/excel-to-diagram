@@ -1281,6 +1281,10 @@ def create_app(db_path=None):
     app.register_blueprint(omni_bp)
     app.register_blueprint(omni_compat_bp)
 
+    # [B2C 电商 P0 2026-12-15] 渠道店铺 / 入站 / 原始单 / 货品映射 / 异常读模型。
+    from meta.api.ecommerce_api import ecommerce_bp
+    app.register_blueprint(ecommerce_bp)
+
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp
     app.register_blueprint(db_admin_bp)

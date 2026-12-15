@@ -1,0 +1,299 @@
+# -*- coding: utf-8 -*-
+"""B2C 电商 P0 API（D13）：渠道店铺 / 入站事件 / 原始单 / 货品映射 / 异常与订单读模型。"""
+from __future__ import annotations
+
+from flask import Blueprint, g, jsonify, request
+
+from meta.api._response_contract import error_response
+from meta.core.datasource import get_data_source
+from meta.core.db_path import get_meta_db_path
+from meta.core.permission_gate import evaluate_code
+from meta.services.auth_middleware import login_required, require_permission
+from meta.services.channel_common import OmniError, as_int
+from meta.services.channel_exception_service import ChannelExceptionService
+from meta.services.channel_ingest_service import ChannelIngestService
+from meta.services.channel_listing_service import ChannelListingService
+from meta.services.channel_order_map_service import ChannelOrderMapService
+from meta.services.channel_shop_service import ChannelShopService
+
+ecommerce_bp = Blueprint('ecommerce', __name__, url_prefix='/api/ecommerce')
+_data_source = None
+
+
+def init_services(data_source=None):
+    global _data_source
+    if data_source is not None:
+        _data_source = data_source
+    elif _data_source is None:
+        _data_source = get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _ds():
+    if _data_source is None:
+        init_services()
+    return _data_source
+
+
+def _body():
+    return request.get_json(silent=True) or {}
+
+
+def _actor():
+    user = getattr(g, 'current_user', None) or {}
+    if isinstance(user, dict):
+        return (user.get('username') or user.get('user_id') or
+                user.get('id') or 'system')
+    return 'system'
+
+
+def _fail(exc):
+    if isinstance(exc, OmniError):
+        return jsonify(exc.to_dict()), exc.http_status
+    code = getattr(exc, 'code', None)
+    if code:
+        return jsonify({'success': False, 'code': code, 'message': str(exc),
+                        'details': getattr(exc, 'details', {}) or {}}), 400
+    return jsonify({'success': False, 'code': 'ECOM_INTERNAL_ERROR',
+                    'message': str(exc), 'details': {}}), 500
+
+
+def _allowed_shop_ids():
+    user = getattr(g, 'current_user', None) or {}
+    if isinstance(user, dict):
+        value = user.get('shop_ids') or user.get('allowed_shop_ids')
+        if value:
+            return [as_int(x) for x in value if as_int(x)]
+    return None
+
+
+def _ensure_permission(code: str):
+    try:
+        from meta.services.auth_middleware import is_self_service
+        if is_self_service():
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    user = getattr(g, 'current_user', None)
+    if not evaluate_code(user, code):
+        return error_response('您没有执行该操作的权限', error_code='forbidden',
+                              status=403,
+                              details={'required_permission': code})
+    return None
+
+
+# ------------------------------------------------------------------ 店铺
+@ecommerce_bp.route('/channel-shops', methods=['GET'])
+@require_permission('channel_shop:read')
+def list_channel_shops():
+    try:
+        items = ChannelShopService(_ds()).list_shops(
+            channel_code=request.args.get('channel_code') or None,
+            status=request.args.get('status') or None,
+            allowed_shop_ids=_allowed_shop_ids())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/channel-shops', methods=['POST'])
+@require_permission('channel_shop:create')
+def create_channel_shop():
+    try:
+        record = ChannelShopService(_ds()).create_shop(_body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record}), 201
+
+
+@ecommerce_bp.route('/channel-shops/<int:shop_id>', methods=['GET'])
+@require_permission('channel_shop:read')
+def get_channel_shop(shop_id: int):
+    try:
+        record = ChannelShopService(_ds()).get_shop(shop_id)
+        allowed = _allowed_shop_ids()
+        if allowed is not None and shop_id not in allowed:
+            return jsonify({'success': False, 'code': 'CHANNEL_SHOP_SCOPE_DENIED',
+                            'message': '跨店访问被拒绝', 'details': {}}), 403
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@ecommerce_bp.route('/channel-shops/<int:shop_id>', methods=['PUT'])
+@require_permission('channel_shop:update')
+def update_channel_shop(shop_id: int):
+    try:
+        record = ChannelShopService(_ds()).update_shop(
+            shop_id, _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@ecommerce_bp.route('/channel-shops/<int:shop_id>/actions/<action>',
+                    methods=['POST'])
+@login_required
+def act_channel_shop(shop_id: int, action: str):
+    action = str(action or '').strip().lower()
+    denied = _ensure_permission('channel_shop:update')
+    if denied is not None:
+        return denied
+    body = _body()
+    try:
+        record = ChannelShopService(_ds()).transition(
+            shop_id, action, _actor(),
+            token_expires_at=body.get('token_expires_at'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+# ------------------------------------------------------------------ 入站 / 原始单
+@ecommerce_bp.route('/inbound', methods=['POST'])
+@require_permission('channel_inbound_event:create')
+def receive_inbound():
+    body = _body()
+    try:
+        result = ChannelIngestService(_ds()).receive_event(
+            shop_id=as_int(body.get('shop_id')),
+            event_type=body.get('event_type'),
+            payload=body.get('payload'),
+            external_event_id=body.get('external_event_id'),
+            occurred_at=body.get('occurred_at'),
+            payload_hash=body.get('payload_hash'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result}), 201
+
+
+@ecommerce_bp.route('/inbound-events', methods=['GET'])
+@require_permission('channel_inbound_event:read')
+def list_inbound_events():
+    try:
+        items = ChannelIngestService(_ds()).list_events(
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            status=request.args.get('status') or None,
+            event_type=request.args.get('event_type') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/inbound-events/<int:event_id>/process', methods=['POST'])
+@require_permission('channel_inbound_event:update')
+def process_inbound_event(event_id: int):
+    try:
+        result = ChannelIngestService(_ds()).process_event(
+            event_id, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/order-raw', methods=['GET'])
+@require_permission('channel_order_raw:read')
+def list_order_raw():
+    try:
+        items = ChannelIngestService(_ds()).list_raws(
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            parse_status=request.args.get('parse_status') or None,
+            latest_only=request.args.get('latest_only') in ('1', 'true', 'True'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/order-raw/append', methods=['POST'])
+@require_permission('channel_order_raw:create')
+def append_order_raw():
+    body = _body()
+    try:
+        result = ChannelIngestService(_ds()).append_raw(
+            shop_id=as_int(body.get('shop_id')),
+            raw_type=body.get('raw_type') or 'order',
+            external_order_no=body.get('external_order_no'),
+            raw_payload=body.get('raw_payload'),
+            external_status=body.get('external_status'),
+            fetch_batch_no=body.get('fetch_batch_no'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result}), 201
+
+
+@ecommerce_bp.route('/order-raw/<int:raw_id>/map', methods=['POST'])
+@require_permission('channel_order_raw:update')
+def map_order_raw(raw_id: int):
+    try:
+        result = ChannelOrderMapService(_ds()).map_raw(raw_id, _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 货品映射
+@ecommerce_bp.route('/channel-listings', methods=['GET'])
+@require_permission('channel_listing:read')
+def list_channel_listings():
+    try:
+        items = ChannelListingService(_ds()).list_listings(
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            mapping_status=request.args.get('mapping_status') or None,
+            sync_status=request.args.get('sync_status') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/channel-listings', methods=['POST'])
+@require_permission('channel_listing:create')
+def create_channel_listing():
+    try:
+        record = ChannelListingService(_ds()).create_listing(
+            _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record}), 201
+
+
+@ecommerce_bp.route('/channel-listings/<int:listing_id>', methods=['PUT'])
+@require_permission('channel_listing:update')
+def update_channel_listing(listing_id: int):
+    try:
+        record = ChannelListingService(_ds()).update_listing(
+            listing_id, _body(), _actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+# ------------------------------------------------------------------ 只读读模型
+@ecommerce_bp.route('/orders', methods=['GET'])
+@require_permission('channel_order_ext:read')
+def ecommerce_orders():
+    try:
+        items = ChannelExceptionService(_ds()).orders(
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            limit=as_int(request.args.get('limit'), 100) or 100)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})
+
+
+@ecommerce_bp.route('/exceptions', methods=['GET'])
+@require_permission('channel_order_raw:read')
+def ecommerce_exceptions():
+    try:
+        items = ChannelExceptionService(_ds()).exceptions(
+            shop_id=as_int(request.args.get('shop_id')) or None,
+            limit=as_int(request.args.get('limit'), 100) or 100)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {'items': items,
+                                              'total': len(items)}})

@@ -1,0 +1,535 @@
+# 渠道店铺与授权 (channel_shop) — B2C 电商 P0 · 平台售卖模式
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.2 / §11.3
+
+id: channel_shop
+name: 渠道店铺
+table_name: channel_shops
+description: 平台店铺接入、授权凭据引用、状态映射与同步配置
+display_name_field: shop_name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 电商平台店铺
+  category: business_object
+  business_key: [channel_code, external_shop_id]
+  aliases: [渠道店铺, 电商店铺, Channel Shop]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+document:
+  state_field: status
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: channel_shop_code_is_platform
+    actions: [crud_create, crud_update]
+  - name: channel_shop_status_mapping_valid
+    actions: [crud_create, crud_update]
+  - name: channel_shop_active_requires_connection
+    actions: [crud_create, crud_update]
+  - name: channel_shop_code_immutable
+    actions: [crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: channel_code
+    name: 平台渠道
+    type: string
+    db_column: channel_code
+    max_length: 32
+    required: true
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 平台渠道编码（仅允许平台码子集，G-CS-4）
+    semantics:
+      meaning: 平台渠道编码
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: shop_name
+    name: 店铺名称
+    type: string
+    db_column: shop_name
+    max_length: 100
+    required: true
+    description: 店铺名称
+    semantics:
+      meaning: 店铺名称
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_shop_id
+    name: 平台店铺ID
+    type: string
+    db_column: external_shop_id
+    max_length: 64
+    required: true
+    description: 平台侧店铺 ID（同渠道唯一）
+    semantics:
+      meaning: 平台侧店铺 ID
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: auth_type
+    name: 接入资质
+    type: string
+    db_column: auth_type
+    max_length: 20
+    required: true
+    default: self_developed
+    enum_values: [self_developed, isv]
+    description: 接入资质形态
+    semantics:
+      meaning: 接入资质形态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_auth_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: connection_id
+    name: 集成连接
+    type: integer
+    db_column: connection_id
+    nullable: true
+    description: 复用集成连接（凭据引用/验签/重试）；active 时必填
+    semantics:
+      meaning: 集成连接引用
+      display:
+        type: association
+        target_type: integration_connection
+        display_field: name
+    ui:
+      widget: select
+      relation: integration_connection
+      multiple: false
+      clearable: true
+      fieldGroup: 授权与连接
+      fieldGroupPosition: 20
+  - id: token_expires_at
+    name: Token过期时间
+    type: datetime
+    db_column: token_expires_at
+    nullable: true
+    description: 平台授权 token 过期时间
+    semantics:
+      meaning: Token 过期时间
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 授权与连接
+      fieldGroupPosition: 20
+  - id: token_refreshed_at
+    name: Token刷新时间
+    type: datetime
+    db_column: token_refreshed_at
+    nullable: true
+    description: 最近刷新时间
+    semantics:
+      meaning: Token 最近刷新时间
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 授权与连接
+      fieldGroupPosition: 20
+  - id: auth_token_ref
+    name: Token凭据引用
+    type: string
+    db_column: auth_token_ref
+    max_length: 255
+    nullable: true
+    description: 只存密钥托管引用，不存明文 token
+    semantics:
+      meaning: 凭据引用
+      pii: true
+    ui:
+      widget: input
+      fieldGroup: 授权与连接
+      fieldGroupPosition: 20
+  - id: default_location_id
+    name: 默认履约点
+    type: integer
+    db_column: default_location_id
+    nullable: true
+    description: 默认发货仓/履约点；active 时必填
+    semantics:
+      meaning: 默认发货仓/履约点
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 履约配置
+      fieldGroupPosition: 30
+  - id: default_return_location_id
+    name: 默认退货仓
+    type: integer
+    db_column: default_return_location_id
+    nullable: true
+    description: 默认退货收货仓
+    semantics:
+      meaning: 默认退货收货仓
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 履约配置
+      fieldGroupPosition: 30
+  - id: return_address_id
+    name: 默认退货地址
+    type: integer
+    db_column: return_address_id
+    nullable: true
+    description: 默认退货收件地址
+    semantics:
+      meaning: 默认退货地址
+      display:
+        type: association
+        target_type: address
+        display_field: line1
+    ui:
+      widget: select
+      relation: address
+      multiple: false
+      clearable: true
+      fieldGroup: 履约配置
+      fieldGroupPosition: 30
+  - id: waybill_account_ref
+    name: 面单账号引用
+    type: string
+    db_column: waybill_account_ref
+    max_length: 128
+    nullable: true
+    description: 平台电子面单账号引用
+    semantics:
+      meaning: 面单账号引用
+    ui:
+      widget: input
+      fieldGroup: 平台配置
+      fieldGroupPosition: 40
+  - id: settlement_account_ref
+    name: 结算账户引用
+    type: string
+    db_column: settlement_account_ref
+    max_length: 128
+    nullable: true
+    description: 平台结算账户外部引用
+    semantics:
+      meaning: 结算账户引用
+    ui:
+      widget: input
+      fieldGroup: 平台配置
+      fieldGroupPosition: 40
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: draft
+    enum_values: [draft, active, expired, disabled]
+    description: 店铺状态（draft/active/expired/disabled）
+    semantics:
+      meaning: 店铺状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_shop_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: status_mapping
+    name: 状态映射配置
+    type: json
+    db_column: status_mapping
+    nullable: true
+    description: 平台状态→内部事件映射（G-CS-2 白名单）
+    semantics:
+      meaning: 状态映射配置
+    ui:
+      widget: json
+      fieldGroup: 平台配置
+      fieldGroupPosition: 40
+  - id: sync_config
+    name: 同步配置
+    type: json
+    db_column: sync_config
+    nullable: true
+    description: pull_interval_sec/backfill_days/batch_size/retry_max/dead_letter_threshold
+    semantics:
+      meaning: 同步任务参数
+    ui:
+      widget: json
+      fieldGroup: 平台配置
+      fieldGroupPosition: 40
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_shop_location
+    name: 默认履约点
+    type: reference
+    target: location
+    source_field: default_location_id
+    target_field: id
+    cardinality: N:1
+    description: 默认发货仓/履约点引用（可空）
+  - id: channel_shop_return_location
+    name: 默认退货仓
+    type: reference
+    target: location
+    source_field: default_return_location_id
+    target_field: id
+    cardinality: N:1
+    description: 默认退货收货仓引用（可空）
+  - id: channel_shop_return_address
+    name: 默认退货地址
+    type: reference
+    target: address
+    source_field: return_address_id
+    target_field: id
+    cardinality: N:1
+    description: 默认退货地址引用（可空）
+  - id: channel_shop_connection
+    name: 集成连接
+    type: reference
+    target: integration_connection
+    source_field: connection_id
+    target_field: id
+    cardinality: N:1
+    description: 集成连接引用（可空）
+
+indexes:
+  - name: uidx_cs_shop
+    fields: [channel_code, external_shop_id]
+    unique: true
+  - name: idx_cs_status
+    fields: [status]
+    unique: false
+  - name: idx_cs_connection
+    fields: [connection_id]
+    unique: false
+
+transitions:
+  - action: activate
+    from: [draft, disabled]
+    to: active
+    description: 激活店铺（需 connection_id 与 default_location_id）
+  - action: auth_expire
+    from: [active]
+    to: expired
+    description: 授权过期（定时任务）
+  - action: ren_authorize
+    from: [expired]
+    to: active
+    description: 重新授权恢复
+  - action: disable
+    from: [draft, active, expired]
+    to: disabled
+    description: 停用店铺
+
+rules:
+  - id: cs_activate_transition
+    name: 激活店铺
+    type: state_transition
+    state_field: status
+    from_states: [draft, disabled]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "channel_shop:activate"
+  - id: cs_auth_expire_transition
+    name: 授权过期
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: expired
+    triggers: [before_update]
+    action_ref: "channel_shop:auth_expire"
+  - id: cs_ren_authorize_transition
+    name: 重新授权
+    type: state_transition
+    state_field: status
+    from_states: [expired]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "channel_shop:ren_authorize"
+  - id: cs_disable_transition
+    name: 停用店铺
+    type: state_transition
+    state_field: status
+    from_states: [draft, active, expired]
+    to_state: disabled
+    triggers: [before_update]
+    action_ref: "channel_shop:disable"
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 渠道店铺
+    columns:
+      - field: channel_code
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: shop_name
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: external_shop_id
+        width: 160
+      - field: auth_type
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: token_expires_at
+        width: 150
+  form:
+    title: 渠道店铺
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [channel_code, shop_name, external_shop_id]
+          - fields: [auth_type, status, remark]
+      - title: 授权与连接
+        columns:
+          - fields: [connection_id, auth_token_ref]
+          - fields: [token_expires_at, token_refreshed_at]
+      - title: 履约与平台配置
+        columns:
+          - fields: [default_location_id, default_return_location_id, return_address_id]
+          - fields: [waybill_account_ref, settlement_account_ref]
+          - fields: [status_mapping]
+          - fields: [sync_config]
+  detail:
+    layout: tabs
+    title: 渠道店铺详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [channel_code, shop_name, external_shop_id, auth_type, status, remark]
+      - id: auth
+        label: 授权与连接
+        type: fields
+        fields: [connection_id, auth_token_ref, token_expires_at, token_refreshed_at]
+      - id: config
+        label: 履约与平台配置
+        type: fields
+        fields: [default_location_id, default_return_location_id, return_address_id, waybill_account_ref, settlement_account_ref, status_mapping, sync_config]
+
+category_config:
+  create_permission: channel_shop:create
+  update_permission: channel_shop:update
+  delete_permission: channel_shop:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_shop:read
+    - channel_shop:create
+    - channel_shop:update
+    - channel_shop:delete
