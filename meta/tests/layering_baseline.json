@@ -534,6 +534,8 @@
           "^change_event",
           "^change_notification",
           "^case_",
+          "^helpdesk",
+          "^kb_article_",
           "^task_(group|dependency|participation|stage)",
           "^related_tasks_",
           "^automation_task",
@@ -558,6 +560,7 @@
           "^message_",
           "^event_",
           "^case",
+          "^kb_article",
           "^project",
           "^task",
           "^change_subscription",
@@ -1357,6 +1360,12 @@
         "owner": "platform",
         "since": "2026-12-06"
       },
+      "helpdesk": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
       "hierarchy": {
         "domain": "P06",
         "layer": "L0",
@@ -1440,6 +1449,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-06"
+      },
+      "kb_article": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
       },
       "labor": {
         "domain": "D04",
@@ -2333,6 +2348,8 @@
           "^event_",
           "^change_",
           "^case_",
+          "^helpdesk",
+          "^kb_article_",
           "^automation_task",
           "^rule_",
           "^employee_service",

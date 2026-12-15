@@ -1,6 +1,6 @@
 # HCM B6 HR 工单（HR Help Desk）规格
 
-- 版本：v1.6（2026-12-15）
+- 版本：v1.7（2026-12-15）
 - 范围：HCM Phase B6「HR 工单」——员工问询/事务异常/投诉申诉的受理、处理、SLA、知识库与满意度
 - 对标依据：[research-hcm-hr-helpdesk-b6-2026-12-14.md](research-hcm-hr-helpdesk-b6-2026-12-14.md)（Oracle Fusion Help Desk / Workday Help，16 条来源）
 - 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) B6；平台既有 [Case 规格](spec-platform-case-2026-11-19/spec.md)、[共享服务中心对象模型](spec-shared-service-center-object-model-2026-10-31.md)
@@ -508,3 +508,4 @@ UI 约束：
 | v1.4 | 2026-12-15 | 服务台内核通用化：动作改域中性 `case.claim/assign/escalate/helpdesk_resolve/helpdesk_close/helpdesk_reopen`，服务改 `meta/services/helpdesk_service:HelpdeskService`（HR 只是 `case_type.domain='hr'` profile）；权限改为 `case:process/assign/escalate/view_confidential` + 复用 `case:resolve/close/reopen`，删除全部 `*_hr` 专用码；IT/财务/行政服务台可直接复用同一动作与权限 |
 | v1.3 | 2026-12-14 | T1 落码：BO YAML（`case` 字段/权限/6 动作/UI、`case_message`、`kb_article`、`kb_article_feedback`）+ 迁移 `v569`（3 表/7 列/4 条索引/4 个 HR `case_type`/3 个原因枚举/2 参数/KB 序列/13 权限镜像）+ 快照与能力矩阵重生成；布尔以 0/1 integer 承载、枚举补 `value_help`（平台 lint 口径） |
 | v1.6 | 2026-12-15 | T3 落码：`HelpdeskService.scan_sla`（首响/解决超期、自动关闭、CSAT 邀请；去重复用 `event_outbox.dedupe_key`，键 `case:{id}:first_response|resolution|csat`；挂起读 `holds` 跳过；非服务台类型跳过）、新增事件 `case.csat_invited`、动作 `case.helpdesk_sla_scan`、作业迁移 `v571__hcm_hr_helpdesk_jobs`（`hr_helpdesk_sla_scan`，cron `*/15 * * * *`，默认 disabled） |
+| v1.7 | 2026-12-15 | T5 落码：`kb_article_service.KbArticleService` 真实实现（生命周期 `create_article/update_article/submit_review/return_to_draft/publish/archive`；可见性唯一出口 `visible_articles_query(role)` SQL 前置；搜索/详情/推荐；反馈事件 `submit_feedback` 同日同人同文去重 + `feedback_stats` 读时聚合；`link_case_article`/`cited_by_cases` 复用 `case_link(relation='knowledge_article')`；枚举合法值读 BO 声明）+ 分层基线登记 `helpdesk`/`kb_article_service`（L1/X1）与 `kb_article*` schema 域归属 |
