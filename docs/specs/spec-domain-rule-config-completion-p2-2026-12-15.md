@@ -280,5 +280,5 @@ performance 域 13 个未跟踪 schema（`performance_*`、`goal`、`calibration
 | B9 | `e2502e63` + `a7d6a11c`（部分） | ✅ 3.2 `process_instance` 改 `business_object` + `document`/`states` 13 态/`transitions` 13 条/`state_field_policies`（`test_process_instance_service` 8/8）；✅ 3.4 `configuration` 归 `business_object` + `document`/`states`/策略（`test_configuration_api` 26/26；taxonomy WARN 125→119，消除 6 条 config 流告警）；`lint_metamodel --all` 0 violation（覆盖 **74/74**）；`declaration_gate` 0/0；`gen_capability_matrix --check` 无 loader S1（仅产物漂移）。⏳ 待续：3.1 七个单据行状态机/action_runtime 清理及动作迁抬头；3.3 11 个主数据 `status_enum` 基线；另 6.4 `relationship` 校验已补 `triggers: [before_save]` |
 | B10 | 待执行 | 待执行 |
 | B11 | 待执行 | 待执行 |
-| B12 | 待执行 | 待执行 |
+| B12 | `ec68597a`（部分） | ✅ 6.3：25 个对象补 `deletion_policy`（默认 `mode: restrict`；`task` 因并行 WIP 未动）；6.4：`relationship.source_not_equal_target` 已补 `triggers: [before_save]`。`lint_metamodel --all` 0 violation、`declaration_gate` 0/0、常规 `platform_check` ERROR 0/119 存量 WARN。⏳ 待续：6.1 审批候选 17 对象判定、6.2 4 对象 `validations` 显式 trigger、6.5 96 个 action `reason`、6.6 `doc_effect` 10 处修复 + `v582__b12_decl_cleanup.py` |
 | B13 | 待执行 | 待执行 |
