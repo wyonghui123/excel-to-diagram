@@ -24,6 +24,21 @@
 id: requisition
 name: 采购申请
 
+# 字段状态策略（B4）：提交后锁定编号/申请方/交付方/需求日期等关键字段。
+state_field_policies:
+  draft:
+    readonly: [requisition_no]
+  submitted:
+    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, created_at]
+  approved:
+    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  rejected:
+    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  closed:
+    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+  cancelled:
+    readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:
   number_field: requisition_no

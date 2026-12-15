@@ -38,6 +38,16 @@ OUT_PATH = ROOT / "meta" / "generated" / "state_field_matrix.yaml"
 #: 过账后不可再改的单据头部字段（按 document: 段声明推导，无声明则为空）。
 POSTING_LOCK_KEYS = ("number_field", "business_date_field", "document_type_field")
 
+#: B4 显式豁免：批处理/计提运行对象无独立可编辑单据状态字段策略
+#: （登记见 spec-domain-rule-config-completion-2026-12-15 §6.3），不计入未覆盖清单。
+STATE_FIELD_POLICY_EXEMPT = frozenset({
+    "grir_accrual_run",
+    "rebate_accrual",
+    "rebate_accrual_calendar",
+    "rebate_settlement_calendar",
+    "rebate_settlement_run",
+})
+
 
 def _own_fields(raw) -> list:
     """对象自身字段 id（不含切面注入字段）。"""
@@ -146,6 +156,8 @@ def _collect():
 
         # 事实单据 = 声明了单据画像，或已声明状态字段矩阵（spec §5.2 的 15 张口径）。
         if not document and not declared and not inline:
+            continue
+        if object_id in STATE_FIELD_POLICY_EXEMPT:
             continue
 
         fact_ids.append(object_id)

@@ -26,6 +26,17 @@
 id: sales_contract
 name: 销售合同
 
+# 字段状态策略（B4）：生效/关闭/终止后锁定编号/往来方/币种/金额等关键字段。
+state_field_policies:
+  draft:
+    readonly: [contract_no]
+  active:
+    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+  closed:
+    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+  terminated:
+    readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
+
 document:
   number_field: contract_no
   business_date_field: contract_date

@@ -38,6 +38,21 @@
 id: work_order
 name: 服务工单
 
+# 字段状态策略（B4）：编号始终只读；进入处理中后锁定来源/对象/数量/预算等关键字段。
+state_field_policies:
+  "New":
+    readonly: [work_order_no, opened_at]
+  "In Progress":
+    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
+  "Waiting":
+    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
+  "Resolved":
+    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
+  "Closed":
+    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
+  "Cancelled":
+    readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；该对象无行子对象。
 document:
   number_field: work_order_no

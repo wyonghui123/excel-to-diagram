@@ -13,6 +13,19 @@ description: 履约单 1:1 提货头（一次性提货码 + 授权代提 + 提�
 display_name_field: pickup_code
 aspects: [audit_aspect]
 
+# 字段状态策略（B4）：待取/完成/过期/取消后锁定编号/履约单/提货方式/取件人等关键字段。
+state_field_policies:
+  pending:
+    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, pickup_expires_at]
+  ready:
+    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  completed:
+    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  expired:
+    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+  cancelled:
+    readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
+
 document:
   number_field: pickup_code
   business_date_field: ready_at

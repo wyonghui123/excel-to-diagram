@@ -34,6 +34,19 @@
 id: sales_order
 name: 销售订单
 
+# 字段状态策略（B4）：草稿后锁定编号，提交/确认/关闭后锁定往来方/币种/金额等关键字段。
+state_field_policies:
+  draft:
+    readonly: [order_no]
+  submitted:
+    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
+  confirmed:
+    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
+  closed:
+    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
+  cancelled:
+    readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；posting_state 待状态目录补齐后再填。
 document:
   number_field: order_no

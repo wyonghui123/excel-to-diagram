@@ -20,6 +20,13 @@ display_name_field: period_code
 tenancy: tenant
 aspects: [audit_aspect]
 
+# 字段状态策略（B4）：工资条为发布快照，发布/撤销后锁定员工/期间/金额等关键字段。
+state_field_policies:
+  PUBLISHED:
+    readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
+  REVOKED:
+    readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
+
 document:
   number_field: period_code
   business_date_field: period_start

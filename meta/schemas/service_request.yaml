@@ -20,6 +20,23 @@
 id: service_request
 name: 服务请求
 
+# 字段状态策略（B4）：提交后锁定编号/申请方/提供方/需求日期，终态锁定关闭时间。
+state_field_policies:
+  draft:
+    readonly: [request_no]
+  submitted:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, created_at]
+  approved:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  rejected:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  completed:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  closed:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+  cancelled:
+    readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:
   number_field: request_no

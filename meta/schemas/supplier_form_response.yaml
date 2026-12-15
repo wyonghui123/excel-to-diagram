@@ -19,6 +19,19 @@ hierarchy:
   enabled: true
   parent_field: process_id
 
+# 字段状态策略（B4）：提交/退回/接受/拒绝后锁定编号/流程/模板/评分/时间等关键字段。
+state_field_policies:
+  draft:
+    readonly: [response_no, process_id, template_version_id, created_at]
+  submitted:
+    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  returned:
+    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  accepted:
+    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+  rejected:
+    readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
+
 document:
   number_field: response_no
   business_date_field: created_at
