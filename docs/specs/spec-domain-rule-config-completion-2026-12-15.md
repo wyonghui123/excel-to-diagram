@@ -1,6 +1,6 @@
 # Spec：领域层规则配置补齐（taxonomy · 状态机 · 单据/取号 · 字段策略 · PII/生命周期）
 
-> 日期：2026-12-15｜状态：待执行
+> 日期：2026-12-15｜状态：已实施（B0–B7）
 > 关联：`spec-bo-generalization-p8-2026-12-12.md`、`spec-bo-metadata-single-source-2026-11-11.md`、`spec-pii-permission-adaptation-2026-12-15.md`、`meta/config/bo_capabilities.yaml`
 > 依据：本轮对 513 个 schema 的只读全量检查（`platform_check` / `lint_metamodel --all` / `bo_completeness --check`）
 
