@@ -28,8 +28,8 @@ ALLOWED_FIELD_TYPES = {'text', 'textarea', 'date', 'number', 'select'}
 INJECTED_FIELDS = {'work_order_id'}
 
 EXPECTED_VISIBILITY = {
-    'work_order:invoice_service': "order_type == 'service'",
-    'work_order:create_completion_receipt': "order_type == 'production'",
+    'work_order.invoice_service': "order_type == 'service'",
+    'work_order.create_completion_receipt': "order_type == 'production'",
 }
 
 
@@ -90,5 +90,5 @@ def test_detail_action_visibility_is_mutually_exclusive(schema):
         assert actual.get(action) == condition, (
             '%s 显隐条件必须为 %r，实际 %r'
             % (action, condition, actual.get(action)))
-    assert actual['work_order:invoice_service'] != \
-        actual['work_order:create_completion_receipt']
+    assert actual['work_order.invoice_service'] != \
+        actual['work_order.create_completion_receipt']

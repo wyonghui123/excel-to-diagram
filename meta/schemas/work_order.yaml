@@ -1512,7 +1512,7 @@ ui_view_config:
     # test_work_order_detail_actions.py 逐条校验，防两处声明漂移）。
     # 入参不含 work_order_id：详情页动作由执行器注入当前记录 id。
     actions:
-      - action: work_order:invoice_service
+      - action: work_order.invoice_service
         label: 服务开票
         variant: primary
         permission: work_order:invoice_service
@@ -1531,7 +1531,7 @@ ui_view_config:
           - field: remark
             label: 备注
             type: textarea
-      - action: work_order:create_completion_receipt
+      - action: work_order.create_completion_receipt
         label: 完工入库
         variant: default
         permission: work_order:create_completion_receipt
