@@ -1802,3 +1802,11 @@ export async function confirmAction({
 **确认为既有红（非本批）**：`src/composables/__tests__/{fetcher,useMetaList.consumer,useMetaList.removeNewRow,useMetaList.scenarios}.spec.js` 断言的是 `AssociationSection.vue` 的历史文案（本批未改该文件，grep 全目录无本批文件引用）；`src/stores/__tests__/diagramConfigStore-*`、`src/layouts/__tests__/*-i18n`、`src/config/__tests__/menuConfig`、`src/services/__tests__/{boService,rfLocalState}` 同理与本批无依赖关系。`src/views` 3 红需真实 3000 端口（`ECONNREFUSED`），属环境性。
 
 **流程风险记录**：同一工作树存在多 Agent 并发提交（复核期间出现 `c546bc25` 等他人提交），本批 3 个文件的未提交修改曾被外部 restore 丢失一次；已改为「改完立即 `git add` + `git commit -- <paths>`」，并在提交后用 `git show --stat` 核对文件数。
+
+### 17.6 复核遗留（未修，待处理）
+
+| 项 | 现象 | 已定位 | 下一步 |
+|---|---|---|---|
+| **F13-5b-1 `RequestCreateView` 两条用例稳定挂起** | `selfServiceViews.spec.js` 的「按 payload_schema 渲染字段」「payload_schema 为空时不渲染证明信息区块」每次 20s 超时（单跑、重复跑均复现）；同文件其余 4 例通过 | 挂起发生在 `mount(RequestCreateView)` 之后的 `flushPromises()`；**空 payload 那条根本不渲染 MetaForm 也挂** ⇒ 与 MetaForm 无关，在页面 setup 侧；同时伴随 `connect ECONNREFUSED ::1:3000` 的未处理拒绝（setup 真发了 HTTP） | ① 临时把该两条 timeout 抬到 120s，判定「慢」还是「死锁」；② 若是死锁，查 setup 里是否在 `await` 一个不会 settle 的请求；③ 顺手用 `mountOptions` 桩掉真实 HTTP，避免依赖 3000 端口 |
+
+> 结论：F13-5b-1 提交时的验证只覆盖 business 目录与审计用例，未跑 `src/views/self-service`，属验证遗漏；在修复前不建议把 5b-1 视为「已验收」。
