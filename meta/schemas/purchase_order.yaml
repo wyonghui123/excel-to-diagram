@@ -538,6 +538,11 @@ fields:
     semantics:
       meaning: 联系人姓名快照
       searchable: true
+      # [PII 2026-12-15] 外部联系人默认掩码；揭示走共享域码 order_contact:sensitive_read
+      pii:
+        level: L3
+        mask: name
+        reveal_permission: order_contact:sensitive_read
     ui:
       widget: input
 
@@ -551,6 +556,11 @@ fields:
     semantics:
       meaning: 联系电话快照
       searchable: true
+      # [PII 2026-12-15] 外部联系人默认掩码；揭示走共享域码 order_contact:sensitive_read
+      pii:
+        level: L3
+        mask: last4
+        reveal_permission: order_contact:sensitive_read
     ui:
       widget: input
 

@@ -124,6 +124,11 @@ fields:
     description: 代提授权人姓名（与手机同空或同非空）
     semantics:
       meaning: 授权代提人姓名
+      # [PII 2026-12-15] 外部提货人永久脱敏展示，不建揭示权限码
+      pii:
+        level: L3
+        mask: name
+        revealable: false
     ui:
       widget: input
 
@@ -136,6 +141,11 @@ fields:
     description: 代提授权人手机号（后四位参与核销双因子校验）
     semantics:
       meaning: 授权代提人手机号
+      # [PII 2026-12-15] 永久脱敏仅保留后四位用于核销展示，不建揭示权限码
+      pii:
+        level: L3
+        mask: last4
+        revealable: false
     ui:
       widget: input
 

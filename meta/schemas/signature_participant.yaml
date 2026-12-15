@@ -107,6 +107,13 @@ fields:
     db_column: email
     max_length: 200
     description: 发送签署链接的邮箱
+    semantics:
+      meaning: 参与者邮箱
+      # [PII 2026-12-15] 外部签署参与方默认脱敏；揭示走电子签域码（发件人/管理员类权限集）
+      pii:
+        level: L3
+        mask: redacted
+        reveal_permission: esign_contact:sensitive_read
     ui: {widget: input, fieldGroup: 联系, fieldGroupPosition: 60}
 
   - id: mobile
@@ -115,6 +122,13 @@ fields:
     db_column: mobile
     max_length: 40
     description: 短信/人脸认证手机
+    semantics:
+      meaning: 参与者手机
+      # [PII 2026-12-15] 外部签署参与方默认脱敏；揭示走电子签域码（发件人/管理员类权限集）
+      pii:
+        level: L3
+        mask: last4
+        reveal_permission: esign_contact:sensitive_read
     ui: {widget: input, fieldGroup: 联系, fieldGroupPosition: 70}
 
   - id: auth_level
