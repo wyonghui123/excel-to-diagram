@@ -98,13 +98,22 @@ WORK_ORDER_TABLE = 'work_orders'
 WORK_ORDER_COMPONENT_TABLE = 'work_order_components'
 
 #: 单据行表映射（用于按行 id 补读 serial_no，兼容未加列的旧替身）
-LINE_TABLE_BY_DOC = {
-    DOC_RECEIPT: _receipt_line_table(),
-    DOC_SHIPMENT: _shipment_line_table(),
+#: [B0] 惰性解析：模块导入期 registry 通常尚未加载，禁止在导入期调用无兜底的
+#: MetadataResolver.table_name()。
+_FIXED_LINE_TABLE_BY_DOC = {
     DOC_TRANSFER: TRANSFER_LINE_TABLE,
     DOC_ADJUSTMENT: ADJ_LINE_TABLE,
     DOC_COUNT: CNT_LINE_TABLE,
 }
+
+
+def _line_table_by_doc(doc_type: str) -> Optional[str]:
+    """按单据类型返回行表名；YAML 声明的表名优先于固定映射。"""
+    if doc_type == DOC_RECEIPT:
+        return _receipt_line_table()
+    if doc_type == DOC_SHIPMENT:
+        return _shipment_line_table()
+    return _FIXED_LINE_TABLE_BY_DOC.get(doc_type)
 
 STATUS_DEFINED = 'defined'
 STATUS_IN_STORES = 'in_stores'
@@ -2544,7 +2553,7 @@ class SerialNumberService:
         """读取行 `serial_no`；行字典缺列时按行 id 回查，旧替身无列返回空。"""
         if 'serial_no' in line:
             return normalize_serial_no(line.get('serial_no'))
-        table = LINE_TABLE_BY_DOC.get(doc_type)
+        table = _line_table_by_doc(doc_type)
         if not table or _blank(line.get('id')):
             return ''
         try:

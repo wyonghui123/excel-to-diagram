@@ -874,18 +874,21 @@ action_runtime:
   - action_ref: retail_transaction.submit
     handler: meta.services.retail_actions:submit_transaction_handler
     description: "提交交易：V1–V12 校验 + 头 / 行 / 支付 / 折扣落库"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：提交交易：V1–V12 校验 + 头 / 行 / 支付 / 折扣落库"
     permission: retail:submit_transaction
     governance: audit
     idempotent: false
   - action_ref: retail_transaction.post
     handler: meta.services.retail_actions:post_transaction_handler
     description: "库存过账 / 重试（幂等，失败不回滚交易）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：库存过账 / 重试（幂等，失败不回滚交易）"
     permission: retail:post_transaction
     governance: audit
     idempotent: true
   - action_ref: retail_transaction.void
     handler: meta.services.retail_actions:void_transaction_handler
     description: "当日作废（反向交易 + 库存冲正，原单只改状态）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：当日作废（反向交易 + 库存冲正，原单只改状态）"
     permission: retail:void_transaction
     governance: audit
     idempotent: false

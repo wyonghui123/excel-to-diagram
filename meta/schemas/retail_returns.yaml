@@ -926,18 +926,21 @@ action_runtime:
   - action_ref: retail_return.create
     handler: meta.services.retail_actions:create_return_handler
     description: "建单：V1–V11 校验 + compute_lines + needs_approval + 幂等键"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：建单：V1–V11 校验 + compute_lines + needs_approval + 幂等键"
     permission: retail:create_return
     governance: audit
     idempotent: false
   - action_ref: retail_return.submit_approval
     handler: meta.services.retail_actions:submit_return_approval_handler
     description: "提交审批：draft → pending_approval，走审批框架并回写审批单"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：提交审批：draft → pending_approval，走审批框架并回写审批单"
     permission: retail:submit_return
     governance: audit
     idempotent: false
   - action_ref: retail_return.approve
     handler: meta.services.retail_actions:approve_return_handler
     description: "审批通过：pending_approval → approved"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：审批通过：pending_approval → approved"
     permission: retail:approve_return
     governance: audit
     idempotent: true
@@ -951,6 +954,7 @@ action_runtime:
   - action_ref: retail_return.reject
     handler: meta.services.retail_actions:reject_return_handler
     description: "审批驳回：pending_approval → rejected"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：审批驳回：pending_approval → rejected"
     permission: retail:approve_return
     governance: audit
     idempotent: true
@@ -964,12 +968,14 @@ action_runtime:
   - action_ref: retail_return.post
     handler: meta.services.retail_actions:post_return_handler
     description: "过账：二次校验可退量 + 三账断言 + 处置映射 + 退款支付行（幂等）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：过账：二次校验可退量 + 三账断言 + 处置映射 + 退款支付行（幂等）"
     permission: retail:post_return
     governance: audit
     idempotent: true
   - action_ref: retail_return.reverse
     handler: meta.services.retail_actions:reverse_return_handler
     description: "冲正：仅 posted，新建冲正单并回冲库存 / 退款（幂等）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：冲正：仅 posted，新建冲正单并回冲库存 / 退款（幂等）"
     permission: retail:reverse_return
     governance: audit
     idempotent: true

@@ -438,12 +438,14 @@ action_runtime:
   - action_ref: cash_drawer_session.open
     handler: meta.services.retail_actions:open_drawer_handler
     description: "开箱：班次 open + 备用金派生 + 单会话互斥"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：开箱：班次 open + 备用金派生 + 单会话互斥"
     permission: retail:open_drawer
     governance: audit
     idempotent: false
   - action_ref: cash_drawer_session.close
     handler: meta.services.retail_actions:close_drawer_handler
     description: "关箱：实点必填，记录 expected_cash 与溢短"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：关箱：实点必填，记录 expected_cash 与溢短"
     permission: retail:close_drawer
     governance: audit
     idempotent: false

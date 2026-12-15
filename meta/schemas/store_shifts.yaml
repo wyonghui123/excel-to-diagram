@@ -527,36 +527,42 @@ action_runtime:
   - action_ref: store_shift.open
     handler: meta.services.retail_actions:open_shift_handler
     description: "开班：门店可营业 / 收银台归属 / 同台互斥"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：开班：门店可营业 / 收银台归属 / 同台互斥"
     permission: retail:open_shift
     governance: audit
     idempotent: false
   - action_ref: store_shift.suspend
     handler: meta.services.retail_actions:suspend_shift_handler
     description: "挂起班次"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：挂起班次"
     permission: retail:suspend_shift
     governance: audit
     idempotent: true
   - action_ref: store_shift.resume
     handler: meta.services.retail_actions:resume_shift_handler
     description: "恢复班次"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：恢复班次"
     permission: retail:resume_shift
     governance: audit
     idempotent: true
   - action_ref: store_shift.blind_close
     handler: meta.services.retail_actions:blind_close_shift_handler
     description: "盲关班次（释放收银台）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：盲关班次（释放收银台）"
     permission: retail:blind_close_shift
     governance: audit
     idempotent: false
   - action_ref: store_shift.close
     handler: meta.services.retail_actions:close_shift_handler
     description: "关账（需现金盘点声明）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：关账（需现金盘点声明）"
     permission: retail:close_shift
     governance: audit
     idempotent: false
   - action_ref: store_shift.void
     handler: meta.services.retail_actions:void_shift_handler
     description: "作废班次（仅无 posted 交易）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：作废班次（仅无 posted 交易）"
     permission: retail:void_shift
     governance: audit
     idempotent: false

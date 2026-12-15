@@ -357,6 +357,7 @@ action_runtime:
   - action_ref: store_shift_declaration.add
     handler: meta.services.retail_actions:add_declaration_handler
     description: "追加声明：起始金额一次 + 早于首笔 posted + 盲关后补录需原因"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：追加声明：起始金额一次 + 早于首笔 posted + 盲关后补录需原因"
     permission: retail:add_declaration
     governance: audit
     idempotent: false

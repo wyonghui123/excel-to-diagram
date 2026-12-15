@@ -266,6 +266,7 @@ action_runtime:
   - action_ref: store_stock_clearance.apply
     handler: meta.services.retail_actions:apply_clearance_handler
     description: "日清执行：按档位生成 time_window_discount 促销实例 + 生成报损调整单"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：日清执行：按档位生成 time_window_discount 促销实例 + 生成报损调整单"
     permission: retail:apply_clearance
     governance: audit
     idempotent: false

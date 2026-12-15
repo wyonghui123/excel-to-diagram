@@ -404,6 +404,7 @@ action_runtime:
   - action_ref: promotion.submit_approval
     handler: meta.services.retail_actions:submit_promotion_approval_handler
     description: "提交审批：时间窗 / scope 预检 + 审批策略解析（命中建待办，未命中免审批）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：提交审批：时间窗 / scope 预检 + 审批策略解析（命中建待办，未命中免审批）"
     permission: retail:submit_promotion
     governance: audit
     idempotent: false
@@ -436,6 +437,7 @@ action_runtime:
   - action_ref: promotion.reject
     handler: meta.services.retail_actions:reject_promotion_handler
     description: "审批驳回：活动保持 draft（驳回事实落审批任务与审计）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：审批驳回：活动保持 draft（驳回事实落审批任务与审计）"
     permission: retail:approve_promotion
     governance: audit
     idempotent: true
@@ -449,15 +451,31 @@ action_runtime:
   - action_ref: promotion.publish
     handler: meta.services.retail_actions:publish_promotion_handler
     description: "发布促销：状态机 + 守卫（窗口 / scope / priority）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：发布促销：状态机 + 守卫（窗口 / scope / priority）"
     permission: retail:publish_promotion
     governance: audit
     idempotent: false
   - action_ref: promotion.revoke
     handler: meta.services.retail_actions:revoke_promotion_handler
     description: "撤销促销：revoked 不可复活"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：撤销促销：revoked 不可复活"
     permission: retail:revoke_promotion
     governance: audit
     idempotent: true
+
+transitions:
+  - action: approve
+    from: [draft]
+    to: approved
+    permission: retail:approve_promotion
+  - action: publish
+    from: [approved]
+    to: active
+    permission: retail:publish_promotion
+  - action: revoke
+    from: [draft, approved, active]
+    to: revoked
+    permission: retail:revoke_promotion
 
 guards:
   - name: retail_promotion_publish

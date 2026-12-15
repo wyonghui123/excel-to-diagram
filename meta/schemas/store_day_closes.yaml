@@ -494,12 +494,14 @@ action_runtime:
   - action_ref: store_day_close.reconcile
     handler: meta.services.retail_actions:reconcile_day_close_handler
     description: "日结重算：期望 / 声明 / 差异单函数计算，closed 拒绝"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：日结重算：期望 / 声明 / 差异单函数计算，closed 拒绝"
     permission: retail:reconcile_day_close
     governance: audit
     idempotent: true
   - action_ref: store_day_close.close
     handler: meta.services.retail_actions:close_day_close_handler
     description: "关账：前置守卫通过后置 closed + 差异任务（幂等）"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：关账：前置守卫通过后置 closed + 差异任务（幂等）"
     permission: retail:close_day
     governance: audit
     idempotent: true

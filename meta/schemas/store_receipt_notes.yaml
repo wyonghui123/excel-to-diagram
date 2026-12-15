@@ -455,6 +455,7 @@ action_runtime:
   - action_ref: store_receipt_note.post
     handler: meta.services.retail_actions:post_receipt_note_handler
     description: "店侧收货确认：差异 → tasks，不双写收货数量"
+    reason: "服务层领域校验/事务编排，通用 CRUD 无法完成：店侧收货确认：差异 → tasks，不双写收货数量"
     permission: retail:post_receipt_note
     governance: audit
     idempotent: false
