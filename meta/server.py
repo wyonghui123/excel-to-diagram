@@ -1372,6 +1372,9 @@ def create_app(db_path=None):
         # "其他 v1 路径"误判为 410（实测 GET /api/v1/self/profile → 410，
         # 报文指向的 /api/v2/bo/self/profile 并非真实路由）。
         'self',
+        # [D14-01 2026-12-15] 零售域（D11）独立 Blueprint：/api/v1/retail/* 是门店/POS/日结
+        # 域内命令端点，非 BO CRUD；缺白名单会被本中间件按"其他 v1 路径"误判为 410。
+        'retail',
         # [P1 平台任务 2026-10-11] 平台任务 v1 REST（收件箱/任务/心跳/决策)是独立 Blueprint,
         # 非 BO 资源; 不加白名单会被本中间件按"其他 v1 路径"误判为 410
         # (实测: GET /api/v1/task-inbox → 410, 报文指向的 /api/v2/bo/task-inbox 并非真实 BO)

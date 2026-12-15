@@ -23,11 +23,28 @@ from meta.api.retail_api import init_services, retail_bp  # noqa: E402
 from meta.migrations.v560__retail_store_tables import (  # noqa: E402
     INDEX_SQLS, TABLE_ORDER, TABLE_SQLS,
 )
+from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
+from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 
 STORE_ID = 10
 NON_STORE_ID = 11
 NO_PROFILE_STORE_ID = 13
+
+# [D14-02] 端点已接入登录/权限守卫：测试统一以管理员登录态访问，鉴权用例单独覆盖
+TEST_USER = {
+    'user_id': 1, 'id': 1, 'username': 'retail_tester',
+    'permissions': ['*'], 'token_version': 0,
+}
+AUTH_HEADER = {'HTTP_AUTHORIZATION': 'Bearer test-token'}
+
+
+@pytest.fixture(autouse=True)
+def _auth(monkeypatch):
+    monkeypatch.setattr(
+        TokenService, 'verify_token', staticmethod(lambda token: dict(TEST_USER)))
+    monkeypatch.setattr(
+        token_blacklist_service, 'is_blacklisted', lambda token: False)
 
 LOCATIONS_DDL = """
 CREATE TABLE IF NOT EXISTS locations (
@@ -94,7 +111,9 @@ def client():
     app.config.update(TESTING=True)
     init_services(data_source)
     app.register_blueprint(retail_bp)
-    yield app.test_client(), data_source
+    test_client = app.test_client()
+    test_client.environ_base.update(AUTH_HEADER)
+    yield test_client, data_source
     conn.close()
 
 
@@ -189,3 +208,38 @@ def test_availability_rejects_missing_store(client):
         '/api/v1/retail/availability?store_id=999&item_ids=100')
     assert response.status_code == 404
     assert response.get_json()['code'] == 'STORE_LOCATION_NOT_FOUND'
+
+
+# ---------------------------------------------------------------------------
+# [D14-02] 鉴权：未登录 401；无权限写端点 403
+# ---------------------------------------------------------------------------
+
+def test_unauthenticated_requests_rejected():
+    app = Flask(__name__)
+    app.config.update(TESTING=True)
+    app.register_blueprint(retail_bp)
+    anonymous = app.test_client()
+    get_resp = anonymous.get('/api/v1/retail/stores/%s' % STORE_ID)
+    assert get_resp.status_code == 401
+    post_resp = anonymous.post('/api/v1/retail/transactions', json={})
+    assert post_resp.status_code == 401
+
+
+def test_write_endpoints_require_permission(client, monkeypatch):
+    monkeypatch.setattr(
+        TokenService, 'verify_token', staticmethod(lambda token: {
+            'user_id': 2, 'id': 2, 'username': 'no_perm_user',
+            'permissions': [], 'token_version': 0,
+        }))
+    http, _ds = client
+    cases = [
+        ('/api/v1/retail/transactions', {'json': {}}),
+        ('/api/v1/retail/transactions/1/sync', {'json': {}}),
+        ('/api/v1/retail/day-close', {'json': {}}),
+        ('/api/v1/retail/day-close/1/reconcile', {'json': {}}),
+        ('/api/v1/retail/day-close/1/close', {'json': {}}),
+    ]
+    for path, kwargs in cases:
+        response = http.post(path, **kwargs)
+        assert response.status_code == 403, path
+        assert response.get_json()['error_code'] == 'forbidden'

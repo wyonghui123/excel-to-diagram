@@ -12,11 +12,27 @@ from flask import Flask
 pytestmark = pytest.mark.unit
 
 from meta.api.retail_api import init_services, retail_bp  # noqa: E402
+from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
+from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.service.retail.test_store_day_close_service import (  # noqa: E402
     BUSINESS_DATE, EMPLOYEE_ID, STORE_ID, _build_env,
 )
 
 BASE_URL = '/api/v1/retail/day-close'
+
+# [D14-02] 端点已接入登录/权限守卫：测试以管理员登录态访问
+TEST_USER = {
+    'user_id': 1, 'id': 1, 'username': 'retail_tester',
+    'permissions': ['*'], 'token_version': 0,
+}
+
+
+@pytest.fixture(autouse=True)
+def _auth(monkeypatch):
+    monkeypatch.setattr(
+        TokenService, 'verify_token', staticmethod(lambda token: dict(TEST_USER)))
+    monkeypatch.setattr(
+        token_blacklist_service, 'is_blacklisted', lambda token: False)
 
 
 @pytest.fixture
@@ -26,6 +42,7 @@ def client():
     app.register_blueprint(retail_bp)
     init_services(context['ds'])
     with app.test_client() as test_client:
+        test_client.environ_base['HTTP_AUTHORIZATION'] = 'Bearer test-token'
         yield test_client, context
     context['conn'].close()
 
@@ -111,6 +128,7 @@ def test_missing_declaration_returns_400():
         app.register_blueprint(retail_bp)
         init_services(context['ds'])
         with app.test_client() as test_client:
+            test_client.environ_base['HTTP_AUTHORIZATION'] = 'Bearer test-token'
             day = _create(test_client)
             response = test_client.post(
                 '%s/%s/close' % (BASE_URL, day['day_close_id']),

@@ -107,6 +107,31 @@ class TestDomainCommandRoutesNotSunset:
             f"{resp.get_data(as_text=True)[:200]}"
         )
 
+    def test_retail_endpoints_not_blocked(self):
+        """[D14-01] 零售 R1–R6 全部 11 条端点必须放行，不能被 deprecate_v1_crud 判 410。"""
+        _, client = get_shared_app()
+        client.get("/api/v1/auth/dev-login?username=admin")
+        endpoints = [
+            ("GET", "/api/v1/retail/stores/1"),
+            ("GET", "/api/v1/retail/availability?store_id=1&item_ids=1"),
+            ("GET", "/api/v1/retail/prices?store_id=1&item_ids=1"),
+            ("POST", "/api/v1/retail/day-close"),
+            ("POST", "/api/v1/retail/day-close/1/reconcile"),
+            ("POST", "/api/v1/retail/day-close/1/close"),
+            ("GET", "/api/v1/retail/day-close/1"),
+            ("GET", "/api/v1/retail/day-close/1/payments"),
+            ("POST", "/api/v1/retail/transactions"),
+            ("POST", "/api/v1/retail/transactions/1/sync"),
+            ("GET", "/api/v1/retail/transactions/1"),
+        ]
+        for method, path in endpoints:
+            resp = (client.get(path) if method == "GET"
+                    else client.post(path, json={}))
+            assert resp.status_code != 410, (
+                f"[{method}] {path} 被 deprecate_v1_crud 拦截: "
+                f"{resp.get_data(as_text=True)[:200]}"
+            )
+
 
 class TestEnabledAppIntegration:
     """ENABLED_APPS=hello_world → 应用路由可达且平台路由不受影响"""

@@ -26,10 +26,26 @@ from meta.services.pricing_determination_service import (  # noqa: E402
     PricingDeterminationService,
 )
 from meta.services.pricing_service import PricingService  # noqa: E402
+from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
+from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 
 STORE_ID = 10
 ITEM_ID = 100
+
+# [D14-02] 端点已接入登录守卫：测试以管理员登录态访问
+TEST_USER = {
+    'user_id': 1, 'id': 1, 'username': 'retail_tester',
+    'permissions': ['*'], 'token_version': 0,
+}
+
+
+@pytest.fixture(autouse=True)
+def _auth(monkeypatch):
+    monkeypatch.setattr(
+        TokenService, 'verify_token', staticmethod(lambda token: dict(TEST_USER)))
+    monkeypatch.setattr(
+        token_blacklist_service, 'is_blacklisted', lambda token: False)
 
 LOCATIONS_DDL = """
 CREATE TABLE IF NOT EXISTS locations (
@@ -118,8 +134,10 @@ def client():
     app.config.update(TESTING=True)
     init_services(data_source)
     app.register_blueprint(retail_bp)
+    test_client = app.test_client()
+    test_client.environ_base['HTTP_AUTHORIZATION'] = 'Bearer test-token'
     try:
-        yield app.test_client(), data_source
+        yield test_client, data_source
     finally:
         conn.close()
 

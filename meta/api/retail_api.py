@@ -38,6 +38,9 @@ from meta.services.pricing_service import PricingError, PricingService
 from meta.services.promotion_service import PromotionService
 from meta.services.retail_availability_service import RetailAvailabilityService
 from meta.services.retail_common import RetailError
+from meta.services.auth_middleware import (
+    login_required, require_permission, require_permission_any,
+)
 from meta.services.retail_transaction_service import RetailTransactionService
 from meta.services.store_day_close_service import StoreDayCloseService
 from meta.services.store_profile_service import StoreProfileService
@@ -64,6 +67,7 @@ def _service() -> StoreProfileService:
 
 
 @retail_bp.route('/availability', methods=['GET'])
+@login_required
 def get_availability():
     """门店可售量（只读投影，唯一口径在服务层）。"""
     store_id = as_int(request.args.get('store_id'))
@@ -91,6 +95,7 @@ def get_availability():
 
 
 @retail_bp.route('/stores/<int:store_id>', methods=['GET'])
+@login_required
 def get_store(store_id: int):
     """门店经营属性 + 当前可营业判定。"""
     service = _service()
@@ -109,6 +114,7 @@ def get_store(store_id: int):
 
 
 @retail_bp.route('/prices', methods=['GET'])
+@login_required
 def get_prices():
     """门店取价 + 促销命中预览（只读，复用取价链路与求值器，D-R37）。
 
@@ -196,6 +202,7 @@ def _day_close_status(exc: RetailError) -> int:
 
 
 @retail_bp.route('/day-close', methods=['POST'])
+@require_permission('retail:reconcile_day_close')
 def create_day_close():
     """幂等取 / 建日结单并返回当前快照（``store_id`` + ``business_date``）。"""
     payload = request.get_json(silent=True) or {}
@@ -211,6 +218,7 @@ def create_day_close():
 
 
 @retail_bp.route('/day-close/<int:day_close_id>/reconcile', methods=['POST'])
+@require_permission('retail:reconcile_day_close')
 def reconcile_day_close(day_close_id: int):
     """重算期望 / 声明 / 差异；``closed`` 拒绝（409）。"""
     try:
@@ -223,6 +231,7 @@ def reconcile_day_close(day_close_id: int):
 
 
 @retail_bp.route('/day-close/<int:day_close_id>/close', methods=['POST'])
+@require_permission('retail:close_day')
 def close_day_close(day_close_id: int):
     """关账：守卫通过后置 ``closed`` 并落地差异任务（幂等）。"""
     payload = request.get_json(silent=True) or {}
@@ -237,6 +246,7 @@ def close_day_close(day_close_id: int):
 
 
 @retail_bp.route('/day-close/<int:day_close_id>', methods=['GET'])
+@login_required
 def get_day_close(day_close_id: int):
     """读日结快照 + blockers + 迟到交易数。"""
     service = _day_close_service()
@@ -248,6 +258,7 @@ def get_day_close(day_close_id: int):
 
 
 @retail_bp.route('/day-close/<int:day_close_id>/payments', methods=['GET'])
+@login_required
 def get_day_close_payments(day_close_id: int):
     """按 ``tender_type`` 下钻支付行 / 交易 / 抹零 / 退款（回事实表）。"""
     service = _day_close_service()
@@ -282,6 +293,7 @@ def _txn_status(exc: RetailError) -> int:
 
 
 @retail_bp.route('/transactions', methods=['POST'])
+@require_permission('retail:submit_transaction')
 def submit_transaction():
     """提交 / 离线补传（幂等键命中返回原单，HTTP 200）。"""
     payload = request.get_json(silent=True) or {}
@@ -297,6 +309,8 @@ def submit_transaction():
 
 
 @retail_bp.route('/transactions/<int:transaction_id>/sync', methods=['POST'])
+# 补传可能触发库存过账（服务层 sync → post），持提交或过账权限其一即可
+@require_permission_any('retail:submit_transaction', 'retail:post_transaction')
 def sync_transaction(transaction_id: int):
     """迟到交易同步：推进过账状态并回执 ``settlement_posted``，不改金额。"""
     payload = request.get_json(silent=True) or {}
@@ -308,6 +322,7 @@ def sync_transaction(transaction_id: int):
 
 
 @retail_bp.route('/transactions/<int:transaction_id>', methods=['GET'])
+@login_required
 def get_transaction(transaction_id: int):
     """重放 / 对账读回执（含交易头、行、支付与折扣明细）。"""
     service = _txn_service()
