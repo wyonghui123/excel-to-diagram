@@ -15,6 +15,8 @@
 id: delivery
 name: 交付单
 document:
+  number_field: delivery_no
+  business_date_field: planned_date
   state_field: status
 table_name: deliveries
 # [S2 2026-11-21] 跨实例可交换：收货单（receipt 视图）与写锚共享本表，

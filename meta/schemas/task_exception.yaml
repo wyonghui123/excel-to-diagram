@@ -11,6 +11,7 @@ id: task_exception
 name: 作业异常
 document:
   state_field: status
+  business_date_field: created_at
 table_name: task_exceptions
 description: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
 display_name_field: exception_type

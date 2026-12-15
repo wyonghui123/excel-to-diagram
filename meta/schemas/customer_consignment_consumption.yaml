@@ -459,20 +459,6 @@ guards:
       allowed_states: [draft]
       label: 消耗单
 
-numbering:
-  enabled: true
-  code: CCC
-  name: 客户寄售消耗单编号
-  pattern: CCC-{DATE:yyyymm}-{SEQ:6}
-  no_field: consumption_no
-  date_field: consumption_date
-  type_table: type_definitions
-  scope_bo: customer_consignment_consumption
-  fallback_sequence_code: CCC
-  fields:
-    - seq
-    - date
-
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 锁编号，confirmed 锁来源、
 # 期间与结算合计，reversed 终态整体只读；冲销写入字段不锁在 confirmed。

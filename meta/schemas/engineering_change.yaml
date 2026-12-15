@@ -21,6 +21,21 @@ document:
   line_object: engineering_change_line
   line_parent_field: change_id
   line_sequence_field: line_no
+  # 取号：沿用 EC-yyyyMM-4 位旧格式；序列行由 v580 迁移播种
+  numbering:
+    code: ENGINEERING_CHANGE_NO
+    pattern: 'EC-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    fallback_sequence_code: ENGINEERING_CHANGE_NO
+
+seeds:
+  numbering:
+    code: ENGINEERING_CHANGE_NO
+    name: 工程变更单编号
+    pattern: 'EC-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
 table_name: engineering_changes
 description: 工程 BOM 差异评审与生效（工程变更单头）
 display_name_field: change_no

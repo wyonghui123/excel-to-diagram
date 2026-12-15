@@ -14,6 +14,7 @@
 #     case_type.config.kb_category，不在服务端硬编码（D-B6-23）。
 # ============================================
 
+# 日志/投影对象（非单据）：不补 document 画像（登记见 spec-domain-rule-config-completion-2026-12-15 §5.4）。
 id: kb_article
 name: 知识文章
 table_name: kb_articles

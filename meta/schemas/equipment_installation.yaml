@@ -18,6 +18,10 @@ description: 设备安装使用期——设备在某位置的占用区间（acti
 display_name_field: id
 aspects: [audit_aspect]
 
+# 单据画像：业务日期（安装使用期无独立编号/状态列）
+document:
+  business_date_field: installed_at
+
 semantics:
   meaning: 设备安装使用期
   category: business_document

@@ -175,6 +175,9 @@ class DocumentNumberService:
         except DocumentNumberError as error:
             _warn_fallback(object_type, str(error))
             return fallback(), False
+        except Exception as error:  # 序列表缺失等环境不完整场景：回落旧格式
+            _warn_fallback(object_type, str(error))
+            return fallback(), False
         if not number:
             return fallback(), False
         return number, True

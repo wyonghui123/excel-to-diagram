@@ -2,6 +2,7 @@
 # 定义源：原 meta/core/task_schema.py::_build_workflow_run_meta()（逐字段平移，DDL 等价）
 # 纪律：平台机制对象 —— 不进通用 BO CRUD / agent 工具 / 自动菜单。
 # 刻意不建 status 列：Run 进度由子任务状态派生聚合。
+# 日志/投影对象（非单据）：不补 document 画像（登记见 spec-domain-rule-config-completion-2026-12-15 §5.4）。
 id: workflow_run
 name: 工作流运行实例
 table_name: workflow_runs

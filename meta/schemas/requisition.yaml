@@ -27,10 +27,26 @@ name: 采购申请
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:
   number_field: requisition_no
+  business_date_field: created_at
   state_field: status
   line_object: requisition_line
   line_parent_field: requisition_id
   line_sequence_field: line_no
+  # 取号：沿用 RQ-yyyyMMdd-6 位旧格式；序列行由 v580 迁移播种
+  numbering:
+    code: REQUISITION_NO
+    pattern: 'RQ-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: created_at
+    fallback_sequence_code: REQUISITION_NO
+
+seeds:
+  numbering:
+    code: REQUISITION_NO
+    name: 采购申请编号
+    pattern: 'RQ-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
 table_name: requisitions
 description: 采购申请头（承诺型需求单；行见 requisition_line）
 display_name_field: requisition_no

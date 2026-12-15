@@ -16,6 +16,10 @@ description: 项目结构基线指针（项目 × 物料 × 用途 × 替代号 
 display_name_field: id
 aspects: []
 
+# 单据画像：业务日期（结构基线指针，无独立编号/状态列）
+document:
+  business_date_field: captured_at
+
 authorization:
   check: true
   permissions:

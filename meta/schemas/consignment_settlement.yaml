@@ -349,14 +349,6 @@ states:
     category: terminal
     seq: 4
 
-# 取号：scope_bo 分支（头类型未绑定具体类型时取该 scope 的首个 header 类型序列）
-numbering:
-  no_field: settlement_no
-  date_field: period_end
-  type_table: type_definitions
-  scope_bo: consignment_settlement
-  fallback_sequence_code: CSL
-
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 仅锁结算单号（合计实时汇总）；
 # issued 锁期间/范围与冻结合计（供应商确认时间不锁）；closed/reversed 终态整体只读。

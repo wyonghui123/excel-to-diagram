@@ -23,11 +23,27 @@ name: 服务请求
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
 document:
   number_field: request_no
+  business_date_field: created_at
   state_field: status
   line_object: service_request_line
   line_parent_field: request_id
   line_sequence_field: line_no
   version_field: version
+  # 取号：沿用 SR-yyyyMMdd-6 位旧格式；序列行由 v580 迁移播种
+  numbering:
+    code: SERVICE_REQUEST_NO
+    pattern: 'SR-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: created_at
+    fallback_sequence_code: SERVICE_REQUEST_NO
+
+seeds:
+  numbering:
+    code: SERVICE_REQUEST_NO
+    name: 服务请求编号
+    pattern: 'SR-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
 # [P4-5a] 状态动作乐观锁：声明 version 为并发令牌（未传 version 时仍自增，不强制）
 concurrency:
   strategy: optimistic

@@ -14,6 +14,10 @@ display_name_field: task_id
 aspects: []
 skip_generic_api: true
 
+# 单据画像：业务日期（状态在 tasks，本表仅资产作业事实）
+document:
+  business_date_field: created_at
+
 semantics:
   meaning: 资产作业任务事实
   category: business_document

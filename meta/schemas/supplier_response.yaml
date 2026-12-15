@@ -11,6 +11,8 @@
 id: supplier_response
 name: 供应商报价
 document:
+  number_field: response_no
+  business_date_field: submitted_at
   state_field: status
 table_name: supplier_responses
 description: 供应商报价（按轮次修订；授标真源在报价行）

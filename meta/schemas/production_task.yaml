@@ -14,6 +14,10 @@ display_name_field: task_id
 aspects: []
 skip_generic_api: true
 
+# 单据画像：业务日期（状态在 task，本表仅报工头事实）
+document:
+  business_date_field: created_at
+
 semantics:
   meaning: 生产任务报工头
   category: business_document

@@ -37,6 +37,11 @@ description: 需求分配行（需求行与执行行之间的数量分配与成�
 display_name_field: demand_line_no
 aspects: [audit_aspect]
 
+# 单据画像：状态字段 / 业务日期（需求分配行）
+document:
+  state_field: status
+  business_date_field: demand_need_date
+
 semantics:
   meaning: 需求分配
   category: business_document

@@ -12,6 +12,7 @@
 #      已冲销行不可再被冲销（服务层）。
 #   ⑥ 本表是事件账，只增不改；不使用软删除。
 
+# 日志/投影对象（非单据）：不补 document 画像（登记见 spec-domain-rule-config-completion-2026-12-15 §5.4）。
 id: measurement_record
 name: 测量观测
 table_name: measurement_records

@@ -8,6 +8,8 @@
 id: wave
 name: 波次
 document:
+  number_field: wave_no
+  business_date_field: planned_start_at
   state_field: status
 table_name: waves
 description: 需求分批与分配入口（不产账）

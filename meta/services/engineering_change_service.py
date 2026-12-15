@@ -595,8 +595,8 @@ class EngineeringChangeService:
 
         now = now_str()
         actor = _text(actor) or None
+        change_no = self._allocate_change_no(now, eff_day.isoformat())
         with self._transaction():
-            change_no = self._next_change_no()
             change_id = self._insert(HEADER_TABLE, {
                 'change_no': change_no,
                 'title': _text(title),
@@ -880,6 +880,17 @@ class EngineeringChangeService:
             self._audit(change_id, 'delete_line', actor, old_status, new_status,
                         'line_id=%s' % line_id)
         return self.get_change(change_id)
+
+    def _allocate_change_no(self, now: str, effective_date: str) -> str:
+        """取号（事务外）：声明 numbering 走门面，否则回落旧格式。"""
+        from meta.services.document_number_service import DocumentNumberService
+
+        number, _via_facade = DocumentNumberService(self.ds).allocate_or_fallback(
+            'engineering_change',
+            {'change_no': None, 'created_at': now,
+             'effective_date': effective_date},
+            self._next_change_no)
+        return number
 
     def _next_change_no(self) -> str:
         prefix = 'EC-%s-' % datetime.now().strftime('%Y%m')

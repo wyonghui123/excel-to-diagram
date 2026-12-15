@@ -12,6 +12,8 @@
 id: task_group
 name: 派工包
 document:
+  number_field: group_no
+  business_date_field: planned_start_at
   state_field: status
 table_name: task_groups
 description: 任务分组与派工单元（不产账、不存进度）

@@ -41,7 +41,23 @@ name: 服务工单
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；该对象无行子对象。
 document:
   number_field: work_order_no
+  business_date_field: opened_at
   state_field: status
+  # 取号：沿用 WO-yyyyMM-4 位旧格式；序列行由 v580 迁移播种
+  numbering:
+    code: WORK_ORDER_NO
+    pattern: 'WO-{DATE:yyyymm}-{SEQ:4}'
+    date_field: opened_at
+    fallback_sequence_code: WORK_ORDER_NO
+
+seeds:
+  numbering:
+    code: WORK_ORDER_NO
+    name: 服务工单编号
+    pattern: 'WO-{DATE:yyyymm}-{SEQ:4}'
+    date_field: opened_at
+    start_value: 1
+    on_exhaust: error
 table_name: work_orders
 description: 服务工单头（SLA 里程碑见 sla_milestone，服务事件见 service_event）
 display_name_field: work_order_no

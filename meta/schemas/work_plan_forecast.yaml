@@ -21,6 +21,11 @@ description: 作业计划行到期预测（计划转工单的幂等入口）
 display_name_field: id
 aspects: [audit_aspect]
 
+# 单据画像：状态字段 / 业务日期（到期预测）
+document:
+  state_field: status
+  business_date_field: due_at
+
 semantics:
   meaning: 作业计划到期预测
   category: business_document

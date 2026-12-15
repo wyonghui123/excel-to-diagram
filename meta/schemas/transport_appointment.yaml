@@ -10,6 +10,8 @@
 id: transport_appointment
 name: 月台预约
 document:
+  number_field: appointment_no
+  business_date_field: scheduled_start_at
   state_field: status
 table_name: transport_appointments
 description: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）

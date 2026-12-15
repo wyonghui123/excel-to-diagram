@@ -22,6 +22,21 @@ document:
   line_object: fulfillment_order_line
   line_parent_field: fulfillment_order_id
   line_sequence_field: fulfillment_line_no
+  # 取号：沿用 FO-yyyyMM-3 位旧格式；序列行由 v580 迁移播种
+  numbering:
+    code: FULFILLMENT_ORDER_NO
+    pattern: 'FO-{DATE:yyyymm}-{SEQ:3}'
+    date_field: planned_date
+    fallback_sequence_code: FULFILLMENT_ORDER_NO
+
+seeds:
+  numbering:
+    code: FULFILLMENT_ORDER_NO
+    name: 履约单编号
+    pattern: 'FO-{DATE:yyyymm}-{SEQ:3}'
+    date_field: planned_date
+    start_value: 1
+    on_exhaust: error
 table_name: fulfillment_orders
 description: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
 display_name_field: fulfillment_no

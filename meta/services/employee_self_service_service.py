@@ -828,10 +828,12 @@ def _next_request_no(ds) -> str:
 
 def _allocate_request_no(ds) -> str:
     """提交取号：优先编号门面，未声明规则时回落到本地旧格式。"""
+    from meta.core.coercion import now_str
     from meta.services.document_number_service import DocumentNumberService
 
     number, _via_facade = DocumentNumberService(ds).allocate_or_fallback(
-        _SERVICE_REQUEST_OBJECT, {'request_no': None},
+        _SERVICE_REQUEST_OBJECT,
+        {'request_no': None, 'created_at': now_str()},
         lambda: _next_request_no(ds))
     return number
 

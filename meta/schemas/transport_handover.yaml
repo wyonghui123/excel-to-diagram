@@ -14,6 +14,10 @@ description: 装卸/回空的月台活动事实记录（不产账、不建任务
 display_name_field: doc_ref_id
 aspects: []
 
+# 单据画像：业务日期（现场交接事实，无独立编号/状态列）
+document:
+  business_date_field: actual_start_at
+
 semantics:
   meaning: 月台交接记录
   category: business_document

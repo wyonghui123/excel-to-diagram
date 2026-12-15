@@ -1841,12 +1841,7 @@ NUMBERING_DECL_KEYS = frozenset({
 })
 #: 存量双写豁免（只减不增）：迁移到 document.numbering 后须同步缩小。
 #: 值为该文件当前允许的重叠键；新增重叠键仍会报错。
-NUMBERING_OVERLAP_BASELINE = {
-    "consignment_consumption.yaml": {"scope_bo", "fallback_sequence_code"},
-    "consignment_settlement.yaml": {"scope_bo", "fallback_sequence_code"},
-    "customer_consignment_consumption.yaml": {"scope_bo", "fallback_sequence_code"},
-    "transfer_shipment.yaml": {"scope_bo", "fallback_sequence_code"},
-}
+NUMBERING_OVERLAP_BASELINE = {}
 
 
 def lint_numbering(docs=None):

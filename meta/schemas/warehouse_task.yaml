@@ -14,6 +14,10 @@ description: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 �
 display_name_field: task_id
 aspects: []
 
+# 单据画像：业务日期（状态/执行人在 task，本表仅物理事实）
+document:
+  business_date_field: created_at
+
 semantics:
   meaning: 仓储任务的物理事实
   category: business_document

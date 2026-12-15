@@ -21,7 +21,23 @@ hierarchy:
 
 document:
   number_field: response_no
+  business_date_field: created_at
   state_field: status
+  # 取号：SFR-yyyyMM-6 位；序列行由 v580 迁移播种
+  numbering:
+    code: SUPPLIER_FORM_RESPONSE_NO
+    pattern: 'SFR-{DATE:yyyymm}-{SEQ:6}'
+    date_field: created_at
+    fallback_sequence_code: SUPPLIER_FORM_RESPONSE_NO
+
+seeds:
+  numbering:
+    code: SUPPLIER_FORM_RESPONSE_NO
+    name: 供应商问卷应答编号
+    pattern: 'SFR-{DATE:yyyymm}-{SEQ:6}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
 
 semantics:
   meaning: 供应商问卷应答

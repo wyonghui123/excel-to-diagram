@@ -83,12 +83,6 @@ states:
     category: terminal
     seq: 4
 
-numbering:
-  no_field: freight_no
-  date_field: freight_date
-  fallback_sequence_code: FRT
-  pattern: 'FRT-{DATE:yyyymmdd}-{SEQ:6}'
-
 transitions:
   - action: rate
     from: [draft]

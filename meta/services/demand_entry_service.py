@@ -111,10 +111,13 @@ class DemandEntryService:
         _, column, prefix = spec
         if not _blank(payload.get(column)):
             return None
+        from meta.core.coercion import now_str
         from meta.services.document_number_service import DocumentNumberService
 
+        number_payload = dict(payload)
+        number_payload.setdefault('created_at', now_str())
         number, _via_facade = DocumentNumberService(self._ds).allocate_or_fallback(
-            object_type, payload,
+            object_type, number_payload,
             lambda: self._next_document_no(spec[0], column, prefix))
         return number
 

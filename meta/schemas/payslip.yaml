@@ -22,7 +22,23 @@ aspects: [audit_aspect]
 
 document:
   number_field: period_code
+  business_date_field: period_start
   state_field: status
+  # 取号：PS-yyyyMM-6 位；period_code 仍按批次周期快照写入，序列供打印单号/通用取号复用
+  numbering:
+    code: PAYSLIP_NO
+    pattern: 'PS-{DATE:yyyymm}-{SEQ:6}'
+    date_field: period_start
+    fallback_sequence_code: PAYSLIP_NO
+
+seeds:
+  numbering:
+    code: PAYSLIP_NO
+    name: 工资条编号
+    pattern: 'PS-{DATE:yyyymm}-{SEQ:6}'
+    date_field: period_start
+    start_value: 1
+    on_exhaust: error
 
 semantics:
   meaning: 工资条

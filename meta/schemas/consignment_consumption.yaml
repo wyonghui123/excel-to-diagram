@@ -279,14 +279,6 @@ states:
     category: terminal
     seq: 3
 
-# 取号：scope_bo 分支（头类型未绑定具体类型时取该 scope 的首个 header 类型序列）
-numbering:
-  no_field: consumption_no
-  date_field: consumption_date
-  type_table: type_definitions
-  scope_bo: consignment_consumption
-  fallback_sequence_code: CNS
-
 # ────────────────────────────────────────────
 # 状态流转（声明式；§4.1）
 # ────────────────────────────────────────────

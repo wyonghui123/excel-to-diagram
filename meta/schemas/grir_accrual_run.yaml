@@ -227,6 +227,7 @@ fields:
       readonly: true
 
 # 单据画像：状态字段 / 业务日期 / 行对象（run_no 由服务生成，不参与通用取号）
+# 不取号：document.number_field 保持为空（登记见 spec-domain-rule-config-completion-2026-12-15 §5.2）。
 document:
   business_date_field: as_of
   state_field: status

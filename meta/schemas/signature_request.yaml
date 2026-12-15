@@ -19,6 +19,12 @@ resource:
 
 skip_generic_api: true
 
+# 单据画像：编号 / 业务日期 / 状态字段（供通用单据能力识别）
+document:
+  number_field: request_no
+  business_date_field: submitted_at
+  state_field: status
+
 semantics:
   meaning: 电子签署请求
   category: business_document

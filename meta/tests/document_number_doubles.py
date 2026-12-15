@@ -66,6 +66,19 @@ def build_ds():
     return MemDS(conn)
 
 
+def build_numbering_ds(sequences):
+    """按 (code, name, pattern, date_field, start_value, on_exhaust, desc) 播种序列。"""
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn.executescript(SCHEMA)
+    for row in sequences:
+        conn.execute(
+            "INSERT INTO number_sequences "
+            "(code, name, pattern, date_field, start_value, on_exhaust, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'active')",
+            (row[0], row[1], row[2], row[3], row[4], row[5]))
+    return MemDS(conn)
+
+
 def insert_order_no(ds, table, order_no, row_id=None):
     if row_id is None:
         ds.execute('INSERT INTO %s (order_no) VALUES (?)' % table, [order_no])

@@ -12,6 +12,7 @@ semantics:
   sub_category: process_instance
   meaning: 返利结算运行
 
+# 不取号：document.number_field 保持为空（登记见 spec-domain-rule-config-completion-2026-12-15 §5.2）。
 document:
   # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
   state_field: status
