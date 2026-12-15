@@ -9,6 +9,9 @@ import pytest
 import yaml
 
 from meta.migrations import v580__omni_policy_metadata as v580
+from meta.migrations import v581__ecommerce_channel_metadata as v581
+from meta.migrations import v582__omni_fulfillment_seed as v582
+from meta.migrations import v583__ecommerce_delivery_restriction as v583
 
 pytestmark = pytest.mark.unit
 
@@ -20,11 +23,28 @@ SERVICE_FILES = [
     REPO_ROOT / 'meta' / 'services' / 'omni_profile_service.py',
     REPO_ROOT / 'meta' / 'api' / 'omni_api.py',
 ]
+NEW_SERVICE_FILES = [
+    REPO_ROOT / 'meta' / 'services' / 'omni_pickup_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'omni_promise_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'omni_store_fulfillment_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'channel_rule_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'channel_inventory_sync_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'delivery_restriction_service.py',
+]
+ALL_SERVICE_FILES = SERVICE_FILES + NEW_SERVICE_FILES
 SCHEMA_FILES = [
     REPO_ROOT / 'meta' / 'schemas' / 'location_fulfillment_profile.yaml',
     REPO_ROOT / 'meta' / 'schemas' / 'inventory_policy.yaml',
     REPO_ROOT / 'meta' / 'schemas' / 'order_processing_rule.yaml',
     REPO_ROOT / 'meta' / 'schemas' / 'rule_hit_log.yaml',
+]
+B2C_SCHEMA_FILES = [
+    REPO_ROOT / 'meta' / 'schemas' / 'channel_shop.yaml',
+    REPO_ROOT / 'meta' / 'schemas' / 'channel_inbound_event.yaml',
+    REPO_ROOT / 'meta' / 'schemas' / 'channel_order_raw.yaml',
+    REPO_ROOT / 'meta' / 'schemas' / 'channel_order_ext.yaml',
+    REPO_ROOT / 'meta' / 'schemas' / 'channel_listing.yaml',
+    REPO_ROOT / 'meta' / 'schemas' / 'delivery_restriction.yaml',
 ]
 
 FORBIDDEN_TABLES = (
@@ -61,33 +81,88 @@ def test_reservation_writes_delegated_to_inventory_service():
         r'DELETE\s+FROM\s+inventory_reservations',
         r'UPDATE\s+inventory_locks',
         r'INSERT\s+INTO\s+inventory_locks',
+        r'UPDATE\s+inventory_balances',
+        r'INSERT\s+INTO\s+inventory_balances',
     ]
-    for path in SERVICE_FILES:
+    for path in ALL_SERVICE_FILES:
         text = path.read_text(encoding='utf-8')
         for pattern in write_patterns:
             assert re.search(pattern, text, re.IGNORECASE) is None, \
-                '%s 直接写预占/锁表: %s' % (path.name, pattern)
+                '%s 直接写预占/锁/余额表: %s' % (path.name, pattern)
     policy_text = (REPO_ROOT / 'meta' / 'services' /
                    'omni_policy_service.py').read_text(encoding='utf-8')
     atp_text = (REPO_ROOT / 'meta' / 'services' /
                 'omni_atp_service.py').read_text(encoding='utf-8')
+    promise_text = (REPO_ROOT / 'meta' / 'services' /
+                    'omni_promise_service.py').read_text(encoding='utf-8')
     assert 'sync_reservation' in policy_text
     assert 'sync_reservation' in atp_text
     assert 'release_reservation' in policy_text
+    assert 'sync_reservation' in promise_text
+    assert 'rebuild_reservation' in promise_text
+    assert 'release_reservation' in promise_text
 
 
 def test_atp_formula_single_point():
-    formula_owners = []
-    for path in SERVICE_FILES:
+    formula_patterns = [
+        r'qty_on_hand\s*[-+*/]',
+        r'def\s+compute_atp\s*\(',
+        r'active_reservations\s*=',
+    ]
+    for path in ALL_SERVICE_FILES:
+        if path.name == 'omni_atp_service.py':
+            continue
         text = path.read_text(encoding='utf-8')
-        if 'atp_base' in text or 'platform_report_qty' in text:
-            formula_owners.append(path.name)
-    assert formula_owners == ['omni_atp_service.py']
+        for pattern in formula_patterns:
+            assert re.search(pattern, text) is None, \
+                '%s 重复实现 ATP 公式: %s' % (path.name, pattern)
     # 全渠道服务不得写死平台/门店分支
-    for path in SERVICE_FILES:
+    for path in ALL_SERVICE_FILES:
         text = path.read_text(encoding='utf-8')
         assert 'platform ==' not in text, path.name
         assert 'if store_id ==' not in text, path.name
+
+
+def test_all_new_tables_frozen_whitelist():
+    ddl = '\n'.join(
+        list(v580.TABLE_SQLS) + list(v581.TABLE_SQLS) + list(v583.TABLE_SQLS))
+    names = set(re.findall(
+        r'CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)',
+        ddl, re.IGNORECASE))
+    expected = {
+        'location_fulfillment_profiles', 'inventory_policies',
+        'order_processing_rules', 'rule_hit_logs',
+        'channel_shops', 'channel_inbound_events', 'channel_order_raws',
+        'channel_order_exts', 'channel_listings', 'delivery_restrictions',
+    }
+    assert len(names) == 10
+    assert names == expected
+    for forbidden in FORBIDDEN_TABLES:
+        assert forbidden not in names, forbidden
+    yaml_ids = set()
+    for path in B2C_SCHEMA_FILES:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        yaml_ids.add(data['table_name'])
+    assert yaml_ids <= names
+
+
+def test_task_kinds_declared_and_decision_key_pointer():
+    task = yaml.safe_load(
+        (REPO_ROOT / 'meta' / 'schemas' / 'task.yaml').read_text(
+            encoding='utf-8'))
+    field = [item for item in task['fields']
+             if item['id'] == 'task_kind'][0]
+    declared = {item['value'] for item in field['enum_values']}
+    required = {row[0] for row in v582.TASK_KIND_SEED}
+    required.update({
+        'store_short_pick', 'promise_recalc', 'pickup_slot_release',
+        'channel_off_shelf', 'channel_order_exception',
+        'channel_stock_sync_failed'})
+    assert required <= declared
+    promise_text = (REPO_ROOT / 'meta' / 'services' /
+                    'omni_promise_service.py').read_text(encoding='utf-8')
+    assert 'redispatch:%s:%s' not in promise_text
+    assert "decision_key or ('rule:0:v0:%s' % location_id)" in promise_text
 
 
 def test_rule_engine_has_no_script_eval_and_no_platform_branches():
