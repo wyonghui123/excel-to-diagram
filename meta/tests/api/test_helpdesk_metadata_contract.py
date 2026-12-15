@@ -9,7 +9,8 @@
      YAML 新增字段与迁移 CASE_COLUMNS 一一对应；
   2. 权限码只由 BO YAML seeds.permissions 声明，迁移 PERMISSION_SEED 是镜像，
      两边集合与归属文件必须一致；
-  3. 业务种子（4 个 HR case_type、控制参数、KB 序列）只在迁移；
+  3. 业务种子（4 个 HR case_type、控制参数）只在迁移；KB 编号由 kb_article.yaml
+     seeds.numbering 声明，迁移 SEQUENCES 镜像且 pattern 必须一致（[D14-14]）；
   4. case_type.config 结构合法：键白名单 / close_codes ⊆ case.close_code 枚举 /
      kb_category ∈ kb_article 分类枚举 / stages 顺序 / 动作 ⊆ YAML 声明；
   5. 知识库 AI 就绪字段存在，但不引入向量/图谱/agent 事实。
@@ -214,6 +215,10 @@ def test_kb_numbering_declared_in_both_yaml_and_migration():
     assert seeds_numbering.get('code') == 'KB'
     migration_codes = {code for code, *_rest in v569.SEQUENCES}
     assert migration_codes == {'KB'}
+    # [D14-14] 镜像必须逐字段一致，宽度 4 还是 6 曾经两处漂移
+    migration_pattern = {code: pattern for code, _name, pattern, *_rest
+                         in v569.SEQUENCES}
+    assert migration_pattern['KB'] == seeds_numbering.get('pattern')
 
 
 def test_case_message_visibility_domain_is_split():

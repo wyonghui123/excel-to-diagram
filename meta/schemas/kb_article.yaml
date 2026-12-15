@@ -506,7 +506,7 @@ seeds:
   numbering:
     code: KB
     name: 知识文章编号
-    pattern: 'KB-{DATE:yyyymm}-{SEQ:4}'
+    pattern: 'KB-{DATE:yyyymm}-{SEQ:6}'
     date_field: created_at
     start_value: 1
     on_exhaust: error
