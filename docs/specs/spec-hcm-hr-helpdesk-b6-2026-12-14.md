@@ -1,6 +1,6 @@
 # HCM B6 HR 工单（HR Help Desk）规格
 
-- 版本：v1.2（2026-12-14）
+- 版本：v1.6（2026-12-15）
 - 范围：HCM Phase B6「HR 工单」——员工问询/事务异常/投诉申诉的受理、处理、SLA、知识库与满意度
 - 对标依据：[research-hcm-hr-helpdesk-b6-2026-12-14.md](research-hcm-hr-helpdesk-b6-2026-12-14.md)（Oracle Fusion Help Desk / Workday Help，16 条来源）
 - 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) B6；平台既有 [Case 规格](spec-platform-case-2026-11-19/spec.md)、[共享服务中心对象模型](spec-shared-service-center-object-model-2026-10-31.md)
@@ -285,19 +285,24 @@ HR 阶段（`case.stage`，由 `case_type.stages` 声明）：
 
 ### 3.6 CSAT
 
-- 触发：`status='resolved'` 且 `case_type.config.csat_enabled=true`，解决后 1 天发送一次邀请（通知去重键 `case:{id}:csat`）。
+- 触发：`status='resolved'` 且 `case_type.config.csat_enabled=true` 且全局参数 `HR_CSAT_ENABLED` 非 false，且 `csat_submitted_at IS NULL`、未挂起、`resolved_at + 1 天 <= now` → 发一次邀请（事件 `case.csat_invited`，payload `case_id/case_no/opened_by/resolved_at`；去重键 `case:{id}:csat`）。
 - 提交：员工在门户对本人 case 提交 `csat_score`(1–5) + 可选 comment；`csat_submitted_at` 非空后拒绝重复提交。
 - 口径：仅已解决/已关闭可提交；**不**做对外 FCR 口径。
 
 ### 3.7 SLA 扫描作业
 
-`hr_helpdesk_sla_scan`（平台调度，间隔取控制参数 `HR_SLA_SCAN_MINUTES`，默认 15）：
-1. **首响超期**：`first_response_due_at < now` 且 `first_responded_at IS NULL` 且 `status IN (open,in_progress)` 且未挂起 → 通知责任人/主管（去重键 `case:{id}:first_response`）。
-2. **解决超期**：`due_at < now` 且 `status NOT IN (resolved,closed,cancelled)` → 通知责任人/主管（去重键 `case:{id}:resolution`）。
-3. **自动关闭**：`status='resolved'` 且 `resolved_at + case_type.config.close_after_days < now` → 调 `CaseService.close(system)`。
+`hr_helpdesk_sla_scan`（作业 `v571__hcm_hr_helpdesk_jobs`，执行器 `case.helpdesk_sla_scan` → `HelpdeskService.scan_sla`，cron `*/15 * * * *`，播种默认 disabled；扫描间隔控制参数 `HR_SLA_SCAN_MINUTES`，默认 15）：
+1. **首响超期**：`first_response_due_at <= now` 且 `first_responded_at IS NULL` 且 `status IN (open,in_progress)` 且未挂起 → 发 `case.overdue`（`kind='first_response'`，去重键 `case:{id}:first_response`）。
+2. **解决超期**：`due_at <= now` 且 `status IN (open,in_progress)` 且未挂起 → 发 `case.overdue`（`kind='resolution'`，去重键 `case:{id}:resolution`）。
+3. **自动关闭**：`status='resolved'` 且未挂起 且 `resolved_at + case_type.config.close_after_days <= now` → 调 `CaseService.close_case(actor=system)`；关闭门禁不满足（`CaseError`）跳过不阻塞扫描。
 4. **CSAT 邀请**：见 §3.6。
 
-要求：单次扫描幂等；通知去重落 `notification_dedupe`/消息中心既有机制；作业失败不阻断下一次。SLA/关闭天数只从 `case_type.config` 读取，**不存在全局默认值兜底**。
+落码口径（v1.6）：
+- 去重**复用平台 `event_outbox.dedupe_key`**（唯一部分索引 `ux_outbox_dedupe`），不新建 `notification_dedupe` 表；键已存在即跳过，单次扫描幂等。
+- 挂起判定读 `holds` 表（`tenant_id=? AND object_type='case' AND record_id=? AND released_at IS NULL`）；挂起期间跳过超期通知、自动关闭与 CSAT 邀请。
+- 仅 `case_type.config` 含 `first_response_hours` 的服务台类型参与扫描，非服务台类型跳过。
+- `scan_sla(now=None, actor='system', commit=True)` 返回 `{first_response_overdue, resolution_overdue, auto_closed, csat_invited}` 四组 case_id 列表。
+- 作业失败不阻断下一次。SLA/关闭天数只从 `case_type.config` 读取，**不存在全局默认值兜底**。
 
 ### 3.8 知识库
 
@@ -502,3 +507,4 @@ UI 约束：
 | v1.5 | 2026-12-15 | T2 落码：`meta/services/helpdesk.py`（建单/消息/首响/认领/分派/升级/解决/关闭/重开/CSAT/available_actions）+ `CaseService.begin_processing/set_stage/resume_case`；动作白名单从 `allowed_action_codes` 迁到 `config.allowed_actions`（前者只承载 case_action 执行器码，服务台恒为空以过 lint L12）；首响/解决时限在建单时固化，改派不重算 |
 | v1.4 | 2026-12-15 | 服务台内核通用化：动作改域中性 `case.claim/assign/escalate/helpdesk_resolve/helpdesk_close/helpdesk_reopen`，服务改 `meta/services/helpdesk_service:HelpdeskService`（HR 只是 `case_type.domain='hr'` profile）；权限改为 `case:process/assign/escalate/view_confidential` + 复用 `case:resolve/close/reopen`，删除全部 `*_hr` 专用码；IT/财务/行政服务台可直接复用同一动作与权限 |
 | v1.3 | 2026-12-14 | T1 落码：BO YAML（`case` 字段/权限/6 动作/UI、`case_message`、`kb_article`、`kb_article_feedback`）+ 迁移 `v569`（3 表/7 列/4 条索引/4 个 HR `case_type`/3 个原因枚举/2 参数/KB 序列/13 权限镜像）+ 快照与能力矩阵重生成；布尔以 0/1 integer 承载、枚举补 `value_help`（平台 lint 口径） |
+| v1.6 | 2026-12-15 | T3 落码：`HelpdeskService.scan_sla`（首响/解决超期、自动关闭、CSAT 邀请；去重复用 `event_outbox.dedupe_key`，键 `case:{id}:first_response|resolution|csat`；挂起读 `holds` 跳过；非服务台类型跳过）、新增事件 `case.csat_invited`、动作 `case.helpdesk_sla_scan`、作业迁移 `v571__hcm_hr_helpdesk_jobs`（`hr_helpdesk_sla_scan`，cron `*/15 * * * *`，默认 disabled） |

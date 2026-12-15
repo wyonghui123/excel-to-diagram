@@ -373,3 +373,83 @@ def test_available_actions_follow_state(env):
     assert actions['helpdesk_close']['enabled'] is True
     assert actions['helpdesk_reopen']['enabled'] is True
     assert actions['helpdesk_resolve']['enabled'] is False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. SLA 扫描（T3：超期通知去重 / 挂起不提醒 / 自动关闭 / CSAT 邀请）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_scan_sla_notifies_overdue_once_and_respects_hold(env):
+    case = _open(env)
+    held = _open(env, title='挂起工单')
+    past = '2026-12-01 10:00:00'
+    now = '2026-12-01 12:00:00'
+    env['ds'].execute(
+        'UPDATE cases SET first_response_due_at = ?, due_at = ? WHERE id IN (?, ?)',
+        [past, past, case['id'], held['id']])
+    insert(env['ds'], 'holds', object_type='case', record_id=held['id'],
+           rule_key='manual', applied_at='2026-12-01 09:00:00', tenant_id=1)
+
+    result = env['service'].scan_sla(now=now)
+    assert result['first_response_overdue'] == [case['id']]
+    assert result['resolution_overdue'] == [case['id']]
+
+    rows = env['ds'].query(
+        "SELECT dedupe_key, entity_id FROM event_outbox "
+        "WHERE event_name = 'case.overdue' ORDER BY id")
+    assert [r['dedupe_key'] for r in rows] == [
+        'case:{0}:first_response'.format(case['id']),
+        'case:{0}:resolution'.format(case['id']),
+    ]
+    assert all(r['entity_id'] == case['id'] for r in rows)
+
+    again = env['service'].scan_sla(now=now)
+    assert again['first_response_overdue'] == []
+    assert again['resolution_overdue'] == []
+    assert len(env['ds'].query(
+        "SELECT id FROM event_outbox WHERE event_name = 'case.overdue'")) == 2
+
+
+def test_scan_sla_auto_closes_and_invites_csat_once(env):
+    case = _open(env)
+    env['service'].resolve(case['id'], '已答复', actor='hr1',
+                           close_code='accepted')
+    old = (datetime.now() - timedelta(days=8)).strftime('%Y-%m-%d %H:%M:%S')
+    env['ds'].execute('UPDATE cases SET resolved_at = ? WHERE id = ?',
+                      [old, case['id']])
+
+    result = env['service'].scan_sla()
+    assert result['auto_closed'] == [case['id']]
+    assert result['csat_invited'] == [case['id']]
+    assert _row(env, case['id'])['status'] == 'closed'
+
+    again = env['service'].scan_sla()
+    assert again['auto_closed'] == []
+    assert again['csat_invited'] == []
+    csat_rows = env['ds'].query(
+        "SELECT dedupe_key FROM event_outbox WHERE event_name = 'case.csat_invited'")
+    assert [r['dedupe_key'] for r in csat_rows] == [
+        'case:{0}:csat'.format(case['id'])]
+
+
+def test_scan_sla_csat_invite_waits_a_day_and_skips_disabled_or_submitted(env):
+    fresh = _open(env, title='刚解决')
+    env['service'].resolve(fresh['id'], '已答复', actor='hr1',
+                           close_code='accepted')
+    disabled = _open(env, case_type_code='HR_NO_CSAT', title='关闭 CSAT')
+    env['service'].resolve(disabled['id'], '已答复', actor='hr1',
+                           close_code='accepted')
+    submitted = _open(env, title='已评价')
+    env['service'].resolve(submitted['id'], '已答复', actor='hr1',
+                           close_code='accepted')
+    env['service'].submit_csat(submitted['id'], 5, actor='emp1')
+
+    old = (datetime.now() - timedelta(days=2)).strftime('%Y-%m-%d %H:%M:%S')
+    env['ds'].execute(
+        'UPDATE cases SET resolved_at = ? WHERE id IN (?, ?)',
+        [old, disabled['id'], submitted['id']])
+
+    result = env['service'].scan_sla()
+    assert result['csat_invited'] == []
+    assert len(env['ds'].query(
+        "SELECT id FROM event_outbox WHERE event_name = 'case.csat_invited'")) == 0

@@ -17,6 +17,7 @@ from meta.core.event_names import (
     CASE_ACTION_PROPOSED,
     CASE_CANCELLED,
     CASE_CLOSED,
+    CASE_CSAT_INVITED,
     CASE_OPENED,
     CASE_OVERDUE,
     CASE_REOPENED,
@@ -26,7 +27,7 @@ from meta.core.event_names import (
 
 CASE_EVENT_INVALID = 'CASE_EVENT_INVALID'
 
-#: 内核可发布的 10 个 case.* 事件（与 event_names.ALL_EVENTS 同源）
+#: 内核可发布的 11 个 case.* 事件（与 event_names.ALL_EVENTS 同源）
 CASE_EVENT_NAMES = frozenset({
     CASE_OPENED,
     CASE_STAGE_CHANGED,
@@ -38,6 +39,7 @@ CASE_EVENT_NAMES = frozenset({
     CASE_CANCELLED,
     CASE_REOPENED,
     CASE_OVERDUE,
+    CASE_CSAT_INVITED,
 })
 
 

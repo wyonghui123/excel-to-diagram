@@ -1513,6 +1513,14 @@ action_runtime:
         reason: {type: string}
     output_schema: *case_envelope
 
+  - action_ref: case.helpdesk_sla_scan
+    service: "meta.services.helpdesk:HelpdeskService"
+    method: scan_sla
+    description: "系统批处理：服务台 SLA 扫描（首响/解决超期通知、挂起不提醒、自动关闭、CSAT 邀请）"
+    reason: 需按通知去重键幂等发事件并关闭到期工单，属系统作业
+    governance: audit
+    idempotent: true
+
 # [B6 2026-12-14] 权限码唯一声明位置 = 本 YAML（D-B6-21/26）；迁移只把声明镜像进
 #   permissions 表，不另行新增权限事实。解决/关闭/重开复用平台既有 case:resolve /
 #   case:close / case:reopen，不另造 HR 专用码。

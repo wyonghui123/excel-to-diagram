@@ -24,7 +24,11 @@
   `case_type.allowed_action_codes` 仅承载 case_action 执行器码，服务台无处置
   动作，恒为空（D-B6-26）。
 
-不做（T3/T4/T5）: 通知与去重、SLA 扫描作业、自助 HTTP 接口、知识库。
+T3 SLA 扫描: `scan_sla`（首响/解决超期通知、挂起不提醒、自动关闭、CSAT 邀请），
+通知去重落 event_outbox.dedupe_key（既有机制），键为
+`case:{id}:first_response` / `case:{id}:resolution` / `case:{id}:csat`。
+
+不做（T4/T5）: 自助 HTTP 接口、知识库。
 """
 from __future__ import annotations
 
@@ -32,7 +36,15 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.case_kernel.config import CaseTypeConfig
+from meta.core.case_kernel.events import build_case_event_payload
 from meta.core.coercion import now_str
+from meta.core.event_names import CASE_CSAT_INVITED, CASE_OVERDUE
+from meta.core.event_outbox import (
+    PublisherContract,
+    enqueue_event,
+    ensure_outbox_table,
+)
+from meta.core.parameter_reader import read_parameter
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_service import SEVERITIES, CaseError, CaseService
 
@@ -70,6 +82,22 @@ DIRECTION_SYSTEM = 'SYSTEM'
 
 #: 重开次数硬上限（spec §2.6；窗口天数走 case_type.config.reopen_days）
 MAX_REOPEN_COUNT = 3
+
+#: 控制参数（全局仅此两个；SLA/关闭/重开天数只在 case_type.config，D-B6-24）
+PARAM_CSAT_ENABLED = 'HR_CSAT_ENABLED'
+
+#: 通知去重键（spec §3.6/§3.7）
+NOTIFY_KEY_FIRST_RESPONSE = 'case:{0}:first_response'
+NOTIFY_KEY_RESOLUTION = 'case:{0}:resolution'
+NOTIFY_KEY_CSAT = 'case:{0}:csat'
+
+#: 解决后 N 天发 CSAT 邀请（spec §3.6）
+CSAT_INVITE_DELAY_DAYS = 1
+
+_OVERDUE_CONTRACT = PublisherContract(
+    app_id='platform', name=CASE_OVERDUE, entity='case', trigger='manual')
+_CSAT_CONTRACT = PublisherContract(
+    app_id='platform', name=CASE_CSAT_INVITED, entity='case', trigger='manual')
 
 _SEVERITY_RANK = {'minor': 1, 'major': 2, 'critical': 3}
 
@@ -568,6 +596,170 @@ class HelpdeskService:
         if datetime.now() > _parse_dt(base) + timedelta(days=int(days)):
             return False, '已超过重开窗口'
         return True, ''
+
+    # ──────────────────────────────────────────────────────────────
+    # 7. SLA 扫描（T3：首响/解决超期通知、挂起不提醒、自动关闭、CSAT 邀请）
+    # ──────────────────────────────────────────────────────────────
+
+    def scan_sla(self, now: Any = None, actor: str = 'system',
+                 commit: bool = True) -> Dict[str, Any]:
+        """扫描一次服务台工单；幂等（事件走 dedupe_key，关闭走状态守卫）。
+
+        返回本次实际触发的 id 列表：`first_response_overdue` /
+        `resolution_overdue` / `auto_closed` / `csat_invited`。
+        """
+        now_dt = _parse_dt_or_none(now) or datetime.now()
+        ensure_outbox_table(self._ds)
+        started = self._transaction(commit)
+        result: Dict[str, Any] = {
+            'first_response_overdue': [],
+            'resolution_overdue': [],
+            'auto_closed': [],
+            'csat_invited': [],
+        }
+        try:
+            self._scan_overdue_notices(now_dt, result)
+            self._scan_resolved(now_dt, actor, commit, result)
+            if started and commit:
+                self._ds.commit()
+        except Exception:
+            if started:
+                self._ds.rollback()
+            raise
+        return result
+
+    def _scan_overdue_notices(self, now_dt: datetime,
+                              result: Dict[str, Any]) -> None:
+        rows = self._ds.query(
+            'SELECT * FROM cases WHERE tenant_id = ? '
+            "AND status IN ('open', 'in_progress')", [self._tenant_id])
+        for case in rows:
+            try:
+                self._require_profile(self._cfg(case))
+            except HelpdeskServiceError:
+                continue  # 非服务台 profile 类型不归本作业管
+            if self._on_hold(case.get('id')):
+                continue  # 挂起期间不提醒
+            case_id = case.get('id')
+            first_due = _parse_dt_or_none(case.get('first_response_due_at'))
+            if (first_due is not None and not case.get('first_responded_at')
+                    and first_due <= now_dt):
+                payload = build_case_event_payload(
+                    CASE_OVERDUE,
+                    case_id=case_id,
+                    case_no=case.get('case_no'),
+                    kind='first_response',
+                    due_at=str(case.get('first_response_due_at')),
+                    overdue_hours=int(
+                        (now_dt - first_due).total_seconds() // 3600),
+                    stage=case.get('stage'),
+                    owner_user_id=case.get('owner_user_id'),
+                    org_id=case.get('org_id'),
+                )
+                if self._enqueue_once(
+                        _OVERDUE_CONTRACT, payload,
+                        NOTIFY_KEY_FIRST_RESPONSE.format(case_id), case_id):
+                    result['first_response_overdue'].append(case_id)
+            res_due = _parse_dt_or_none(case.get('due_at'))
+            if res_due is not None and res_due <= now_dt:
+                payload = build_case_event_payload(
+                    CASE_OVERDUE,
+                    case_id=case_id,
+                    case_no=case.get('case_no'),
+                    kind='resolution',
+                    due_at=str(case.get('due_at')),
+                    overdue_hours=int(
+                        (now_dt - res_due).total_seconds() // 3600),
+                    stage=case.get('stage'),
+                    owner_user_id=case.get('owner_user_id'),
+                    org_id=case.get('org_id'),
+                )
+                if self._enqueue_once(
+                        _OVERDUE_CONTRACT, payload,
+                        NOTIFY_KEY_RESOLUTION.format(case_id), case_id):
+                    result['resolution_overdue'].append(case_id)
+
+    def _scan_resolved(self, now_dt: datetime, actor: str, commit: bool,
+                       result: Dict[str, Any]) -> None:
+        rows = self._ds.query(
+            'SELECT * FROM cases WHERE tenant_id = ? AND status = ?',
+            [self._tenant_id, 'resolved'])
+        csat_global = self._csat_globally_enabled()
+        for case in rows:
+            try:
+                config = self._require_profile(self._cfg(case))
+            except HelpdeskServiceError:
+                continue
+            if self._on_hold(case.get('id')):
+                continue
+            case_id = case.get('id')
+            resolved_dt = _parse_dt_or_none(case.get('resolved_at'))
+            if resolved_dt is None:
+                continue
+            close_days = config.get('close_after_days')
+            if (close_days is not None
+                    and resolved_dt + timedelta(days=int(close_days)) < now_dt):
+                try:
+                    self._cases.close_case(case_id, actor=actor, commit=commit)
+                    result['auto_closed'].append(case_id)
+                except CaseError:
+                    pass  # 关闭门禁未满足（如需证据/验证）时跳过，不阻塞扫描
+            if (csat_global and config.get('csat_enabled')
+                    and not case.get('csat_submitted_at')
+                    and resolved_dt + timedelta(
+                        days=CSAT_INVITE_DELAY_DAYS) <= now_dt):
+                payload = build_case_event_payload(
+                    CASE_CSAT_INVITED,
+                    case_id=case_id,
+                    case_no=case.get('case_no'),
+                    opened_by=case.get('opened_by'),
+                    resolved_at=str(case.get('resolved_at')),
+                )
+                if self._enqueue_once(
+                        _CSAT_CONTRACT, payload,
+                        NOTIFY_KEY_CSAT.format(case_id), case_id):
+                    result['csat_invited'].append(case_id)
+
+    def _on_hold(self, case_id: Any) -> bool:
+        rows = self._ds.query(
+            "SELECT 1 FROM holds WHERE tenant_id = ? AND object_type = 'case' "
+            'AND record_id = ? AND released_at IS NULL LIMIT 1',
+            [self._tenant_id, case_id])
+        return bool(rows)
+
+    def _csat_globally_enabled(self) -> bool:
+        value = read_parameter(self._ds, PARAM_CSAT_ENABLED, True)
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return True
+        return str(value).strip().lower() not in ('0', 'false', 'no', 'off')
+
+    def _enqueue_once(self, contract: PublisherContract, payload: Dict[str, Any],
+                      dedupe_key: str, entity_id: Any) -> bool:
+        """幂等入队；返回是否真正新增了事件行。"""
+        existing = self._ds.query(
+            'SELECT event_id FROM event_outbox WHERE dedupe_key = ? LIMIT 1',
+            [dedupe_key])
+        if existing:
+            return False
+        event_id = enqueue_event(
+            self._ds, contract, entity_id, payload, dedupe_key=dedupe_key)
+        return event_id is not None
+
+
+def _parse_dt_or_none(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value
+    text = str(value or '').strip().replace('T', ' ')
+    if not text:
+        return None
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
 
 
 def _parse_dt(value: Any) -> datetime:

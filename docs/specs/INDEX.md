@@ -6,11 +6,11 @@
 
 ## （根目录） (433)
 
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1574 行 · 2026-12-14
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1574 行 · 2026-12-15
+- [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 510 行 · 2026-12-15
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1925 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14
-- [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 489 行 · 2026-12-14
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1688 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [零售 POS 头部产品研究（第三轮）：交易上传 / 交易号 / 作废 / 折扣分摊 / 支付幂等](research-retail-pos-transaction-2026-12-14.md) · 163 行 · 2026-12-14

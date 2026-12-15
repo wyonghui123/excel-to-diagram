@@ -63,6 +63,8 @@ CASE_CANCELLED = 'case.cancelled'
 CASE_REOPENED = 'case.reopened'
 #: Case / 动作超期（扫描器发布）
 CASE_OVERDUE = 'case.overdue'
+#: [B6-T3 2026-12-15] 服务台 CSAT 邀请（SLA 扫描作业发布）
+CASE_CSAT_INVITED = 'case.csat_invited'
 
 # ── [P0-8a 2026-11-23] 平台级资产设备事件（spec-asset-procurement-lifecycle）──
 #: 设备台账卡创建
@@ -223,6 +225,7 @@ ALL_EVENTS = frozenset({
     CASE_CANCELLED,
     CASE_REOPENED,
     CASE_OVERDUE,
+    CASE_CSAT_INVITED,
     ASSET_REGISTERED,
     ASSET_INSTALLED,
     ASSET_DISMANTLED,
