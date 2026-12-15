@@ -1,9 +1,9 @@
 # Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）
 
-> 状态：**评审稿 v0.4（2026-12-15：v0.4 单一事实审视见 §2.12，raw 改版本追加与镜像/真源矩阵；v0.3 补头部产品缺口 §2.4/§2.8/§3.4/§3.5/§3.7/§6，见 `research-omnichannel-b2c-benchmark-gap-2026-12-15.md`；v0.2 与全渠道 spec 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.5（2026-12-15：v0.5 元数据模型驱动审视与实现方案/迁移重排/文件清单见 §11；v0.4 单一事实审视见 §2.12；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
 > 上游：`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 为准；v0.1 通用自营 B2C 仅作对照与未来自营立项参考）、`spec-omnichannel-module-scope-2026-12-15.md`（v0.1：全渠道策略层；**`order_processing_rule`/`rule_hit_log`/`inventory_policy` 归其所有，本 spec 复用不重建**）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10、T23–T30、单一事实）、`spec-integration-module-2026-11-15.md`、`spec-pii-permission-adaptation-2026-12-15.md`。
 > 范围口径：**全部交易发生在第三方电商平台**（淘宝天猫/京东/抖音/拼多多/微信小店/小红书/快手/得物等），不做自营商城前端/购物车/结算/支付网关/平台会员/平台券（D-E15）。本模块 ≈「多平台订单中台 / 电商 ERP 接入层」。
-> 迁移号占位：P0=`v584`、P1=`v585`、P2=`v586`（**开发前按当时最新迁移号重排；全渠道 spec 占位 O1=`v580`/O2=`v581`/O4=`v583`**）。
+> 迁移号占位（**已被 §11.2 分配表取代，以 §11.2 为准**）：仓库最新迁移 `v579`（`v578/v579` 已被 HCM 占用）；本 spec 实现分配 P0=`v581`、P1=`v583`、P2=`v585`（全渠道 O1=`v580`、O2 种子=`v582`、O3 种子=`v584`、O4=`v586`；本 spec P0 必须早于全渠道 O4）。
 > 跨 spec 依赖（与全渠道 spec §1.5 对齐）：`channel_shop` 由本 spec P0 建表，**全渠道 O4（平台会员绑定）必须晚于本 spec P0**；本 spec P1 依赖全渠道 O1/O2（策略/ATP/规则引擎），P2 依赖全渠道 O3/O5（售后策略/财务对账）；规则白名单单一登记处在全渠道 spec，ATP 公式由全渠道 `omni_atp_service` 单点计算（本 spec 只传 listing 覆盖参数）。
 
 ---
@@ -32,6 +32,7 @@
 | 0.18 | 分期 | P0 单平台纵向打通（`v584` 5 表 + 适配 SPI 1 个平台 + 原始单/映射/转单/失败任务）→ P1 审单/拆合/库存同步/面单回传/停发/快递优选（`v585` 1 表 + 复用全渠道规则与策略）→ P2 售后闭环+平台账单对账+订单/SKU 利润（`v586` 3 表，财务联合）→ P3 多平台复制/奇门 3PL/跨境/私域（按业务） |
 | 0.19 | 测试入口 | `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；门禁含元数据/枚举/权限/契约/幂等/重放/乱序/PII/架构守卫/E2E（§8） |
 | 0.20 | 头部缺口补充（v0.3） | 不新增表：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`、`channel_after_sale` 增退货物流/收货/举证字段；SPI 增发票上传/隐私号续期/售后举证/退货面单；快递优选复用全渠道 `carrier_capability`；补揽收超时/虚假发货风险任务与预售挂起释放（§2.4/§2.8/§3.4/§3.5/§3.7/§4.3/§6） |
+| 0.21 | 元数据模型驱动实现（v0.5） | 建表唯一真源=BO YAML+生成器；迁移分配 P0 `v581` / P1 `v583` / P2 `v585`（§11.2）；9 个 BO 的 YAML 落点/23 组 locked 枚举/唯一索引与只读字段/只追加触发器/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为共享超集枚举、`channel_shop` 仅平台码子集（`G-CS-4`） |
 
 ---
 
@@ -119,7 +120,7 @@
 |---|---|---|---|---|---|
 | `id` | integer | 是 | 自增 | PK | 技术主键（全渠道 spec 引用 `shop_id`） |
 | `tenant_id` | integer | 是 | — | — | 租户隔离 |
-| `channel_code` | string(32) | 是 | — | `taobao` / `tmall` / `jd` / `douyin` / `pdd` / `wechat_shop` / `xhs` / `kuaishou` / `dewu`（可扩展；与全渠道 `member_channel_capability.channel_code` 同一枚举口径） | 平台渠道编码 |
+| `channel_code` | string(32) | 是 | — | 平台码子集：`taobao` / `tmall` / `jd` / `douyin` / `pdd` / `wechat_shop` / `xhs` / `kuaishou` / `dewu`（统一枚举 `channel_code` 为共享超集，另含 `global/pos/web/miniprogram` 供全渠道会员使用；本字段由守卫 `G-CS-4` 限定仅平台码，见 §11.3 M-E-1） | 平台渠道编码 |
 | `shop_name` | string(100) | 是 | — | — | 店铺名称 |
 | `external_shop_id` | string(64) | 是 | — | `(tenant_id, channel_code, external_shop_id)` 唯一 | 平台侧店铺 ID |
 | `auth_type` | string(20) | 是 | `self_developed` | `self_developed`（自研开放平台应用）/ `isv`（服务商授权） | 接入资质形态 |
@@ -151,6 +152,7 @@
 - `G-CS-1` `status='active'` 必须存在对应 `channel_code` 适配器且 `connection_id` 有效（集成连接 `enabled=true`）。
 - `G-CS-2` `status_mapping` 的键为外部状态原值，值对象 `{internal_event, active, remark}`；`internal_event ∈ {confirm, cancel, close, ship, complete, ignore}`；非白名单值拒绝保存 `CHANNEL_STATUS_MAPPING_INVALID`；修改 `status_mapping` 走审计（含前后快照与版本）。
 - `G-CS-3` `channel_code` 变更禁止（需新建店铺）；`external_shop_id` 不可复用。
+- `G-CS-4`（元数据 v0.5）`channel_code` 仅允许平台码子集（`taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu`）；`global/pos/web/miniprogram` 为会员侧共享超集值，写入 `channel_shop` 时拒绝 `CHANNEL_CODE_NOT_PLATFORM`。
 - 索引：`uidx_cs_shop (tenant_id, channel_code, external_shop_id)`；`idx_cs_status (tenant_id, status)`；`idx_cs_connection (connection_id)`。
 
 ### 2.3 `channel_inbound_event`（平台推送/回调收件箱，薄表）
@@ -819,6 +821,8 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 ## 7. 分期任务卡（P0–P3）
 
+> 元数据模型驱动细化（YAML 落点、迁移重排、文件清单、契约测试）见 §11（v0.5），任务卡交付路径以 §11.4 为准。
+
 > 任务卡编号 `P{期}-T{n}`；迁移为占位（开发前按最新号重排）；所有期次继承既有门禁（元数据/枚举/权限/契约/OpenAPI 漂移/测试入口 `python d:\filework\test.py --file ...`）。
 
 ### 7.1 P0 接入底座（单平台纵向打通；迁移 `v584`：5 表 + 枚举 + 权限 + 守卫）
@@ -942,6 +946,78 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 ---
 
+## 11. 元数据模型驱动审视与实现方案（v0.5）
+
+> 与全渠道 spec §11 同源：建表唯一真源 = BO YAML 经 `meta/core/schema_generator.py` 产出的 `meta/schemas/generated_schema.sql`；迁移 DDL 与之逐字一致；禁止手改 generated_schema.sql。工具：`meta/tools/{schema_lint,validate_ui_view_config,sync_schema,lint_metamodel}.py`、`scripts/sync_permission_codes.py`；测试入口 `python d:\filework\test.py --file <path>`。
+
+### 11.1 仓库元模型硬约束（实现前核对）
+
+1. 每个新 BO YAML 必备字段（同全渠道 §11.1）：`tenancy`、`org_scope`、`deletion_policy`、`audit`、`aspects`、`semantics`、`fields`（含 `enum_values{value,label,color,category,is_initial}`、`max_length`、`constraints`、`semantics.readonly`、`ui`）、`ui_view_config` 三态（list/form/detail，列不裸 ID）、`relations`、`indexes`；状态机对象写 `document.state_field` + `transitions` + `rules(action_ref)`；守卫写 `guards` 并在服务/验证器登记。
+2. **locked 枚举三处一致**：YAML `enum_values` ↔ 迁移 `NEW_ENUMS` 种子 ↔ DDL CHECK 同值。
+3. **唯一索引省略 `tenant_id`**（生成器自动补前导）；多列唯一通过 `indexes(unique: true)`；部分唯一用 `type: partial` + `condition`。
+4. **只追加/证据保护**：`channel_order_raw` 报文列不可改（触发器禁止 UPDATE `raw_payload/raw_payload_hash/raw_payload_version/external_order_no/raw_type/shop_id` 及 DELETE）；`channel_inbound_event.payload` 写入后只读（仅 `status/retry_count/error_message/processed_at` 可服务更新）；权限按 `category_config` + 迁移 `PERMISSION_SEED` 双落，幂等判重。
+5. **迁移编号现状**：仓库最新 `v579`（`v578/v579` 已被 HCM 占用）；原占位（P0 v584/P1 v585/P2 v586）与全渠道占位冲突且 O4 依赖 `channel_shop` 顺序不符，按 §11.2 重排（**取代文首占位**）。
+
+### 11.2 迁移编号重排（取代文首占位；跨两份 spec 一致）
+
+| 迁移号 | 文件（占位命名） | 期次 | 内容 | 依赖 |
+|---|---|---|---|---|
+| `v581` | `v581__ecommerce_channel_metadata.py` | P0 | 5 表 DDL（YAML 生成一致）+ 12 组枚举 + 权限 + raw/event 只读触发器 | —（必须早于全渠道 O4） |
+| `v583` | `v583__ecommerce_delivery_restriction.py` | P1 | 1 表 + 3 组枚举 + 权限 | v581, 全渠道 v580/v582 |
+| `v585` | `v585__ecommerce_after_sale_settlement.py` | P2 | 3 表 + 8 组枚举 + 权限 + 触发器/索引 | v581, v583, 全渠道 v584 |
+| 全渠道侧 | `v580/v582/v584/v586` | O1/O2/O3/O4 | 见全渠道 spec §11.2 | O4 依赖本 spec P0 v581 |
+
+### 11.3 本 spec 9 个 BO 的 YAML 元数据落点
+
+| 对象 | YAML | tenancy / org_scope | state_field · transitions | 删除/只读 | UI/菜单 |
+|---|---|---|---|---|---|
+| `channel_shop` | `channel_shop.yaml` | `tenant` / `global` | `status`；`activate/auth_expire/ren_authorize/disable` | `restrict`；`token_*`/`connection_id` 审计字段服务写 | `skip_auto_menu: true`；三态 |
+| `channel_inbound_event` | `channel_inbound_event.yaml` | `tenant` / `global` | 无（服务驱动 status） | `restrict`；payload/hash/event id 写入后只读 | `skip_auto_menu: true`；三态（只读） |
+| `channel_order_raw` | `channel_order_raw.yaml` | `tenant` / `global` | 无（服务驱动 parse_status） | 触发器禁改报文核心列/禁删；旧版本 `superseded` 只读 | `skip_auto_menu: true`；三态（只读） |
+| `channel_order_ext` | `channel_order_ext.yaml` | `tenant` / `global` | 无（镜像字段） | `restrict`；仅 `seller_flag/remark` 可人工改，其余镜像只读 | `skip_auto_menu: true`；三态 |
+| `channel_listing` | `channel_listing.yaml` | `tenant` / `global` | 无（`publish_status/sync_status` 镜像/同步状态，服务驱动） | `restrict`；`last_synced_*/last_error/sync_status` 只读 | `skip_auto_menu: true`；三态 |
+| `delivery_restriction` | `delivery_restriction.yaml` | `tenant` / `global` | `status`；`cancel`（active→cancelled） | `restrict`；`region_code` 变更审计 | `skip_auto_menu: true`；三态 |
+| `channel_after_sale` | `channel_after_sale.yaml` | `tenant` / `global` | 无（平台镜像状态，服务/事件驱动） | `restrict`；镜像状态、内部单引用、退款引用、物流/举证字段只读 | `skip_auto_menu: true`；三态 |
+| `channel_settlement_bill` | `channel_settlement_bill.yaml` | `tenant` / `global` | `status`；`confirm`（matched/difference→confirmed，财务权限；匹配由服务驱动） | `restrict`；确认后整体只读（`field_policies`） | `skip_auto_menu: true`；三态 |
+| `channel_settlement_line` | `channel_settlement_line.yaml` | `tenant` / `global` | 无（`match_status` 服务驱动） | `restrict`；匹配回填字段只读 | `skip_auto_menu: true`；三态（只读） |
+
+**元数据修正（M-E）**：
+- **M-E-1** `channel_code` 为**共享超集枚举**（`global/pos/web/miniprogram` + `taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu`）；本 spec `channel_shop.channel_code` 只允许平台码子集，新增守卫 `G-CS-4`（非平台码拒绝 `CHANNEL_CODE_NOT_PLATFORM`）；全渠道会员身份/能力矩阵复用同一枚举。
+- **M-E-2** 唯一/索引（YAML 省略 `tenant_id`）：`channel_order_raw` 唯一 `[shop_id, raw_type, external_order_no, raw_payload_version]`（生成器补 tenant 前导）；`channel_order_ext` 唯一 `[sales_order_id]` 与 `[shop_id, external_order_no]`；`channel_listing` 唯一 `[shop_id, item_id]` 与 `[shop_id, external_sku_id]`；`delivery_restriction` 普通索引 `[region_code, status, valid_from, valid_to]`、`[carrier_id, status]`；`channel_after_sale` 唯一 `[shop_id, external_after_sale_no]`；`channel_settlement_bill` 唯一 `[shop_id, bill_no]`；`channel_settlement_line` 唯一 `[bill_id, line_no]`；名称与 §2 一致。
+- **M-E-3** 只读/派生字段：`channel_order_raw`（payload/hash/version/报文字段触发器保护，旧版本 `superseded` 全字段只读）、`channel_inbound_event`（payload 只读）、`channel_order_ext`（除 `seller_flag/remark` 外镜像字段 readonly + `field_policies`）、`channel_listing`（`last_synced_*`/`last_error`/`sync_status` 服务写只读）、`channel_after_sale`（镜像/引用/金额/物流/举证只读）、`channel_settlement_bill/line`（金额/状态/匹配回填只读，确认后整体只读）均标 `semantics.readonly: true` + `ui.readonly`。
+- **M-E-4** 状态字段策略：仅**动作/人工驱动**的对象写 `document.state_field + transitions + rules`（`channel_shop`、`delivery_restriction`、`channel_settlement_bill.confirm`）；平台镜像/管道状态（`channel_inbound_event.status`、`channel_order_raw.parse_status`、`channel_listing.publish_status/sync_status`、`channel_after_sale.status`、`channel_settlement_line.match_status`）作为普通 enum 字段 + 只读，不暴露 UI 非法迁移，由服务/事件驱动并写审计。
+- **M-E-5** 守卫登记：`G-CS-1..4`、`G-COE-1..3`、`G-CL-1..3`、`G-CA-1..3`、`G-DR-1..2` 分别落 YAML `guards`（可元数据表达的，如状态映射白名单/必填）与服务验证器（跨表：`sales_order` 幂等、能力矩阵、可退金额等）；`channel_shop.status_mapping` 结构与目标事件白名单在服务/验证器校验并配测试；店铺级数据范围由服务过滤（不使用 `org_scope`）。
+- **M-E-6** 枚举清单（locked，三处一致）：P0 12 组（`channel_code`、`channel_shop_status`、`channel_auth_type`、`channel_inbound_event_type`、`channel_inbound_event_status`、`channel_order_raw_type`、`channel_order_raw_parse_status`、`channel_listing_publish_status`、`channel_listing_mapping_status`、`channel_listing_price_sync_mode`、`channel_listing_stock_sync_mode`、`channel_listing_sync_status`）；P1 3 组（`delivery_restriction_type`、`delivery_region_level`、`delivery_restriction_status`）；P2 8 组（`channel_after_sale_type`、`channel_after_sale_status`、`channel_arbitration_status`、`channel_intercept_status`、`settlement_bill_type`、`settlement_bill_status`、`settlement_line_type`、`settlement_line_match_status`）。
+- **M-E-7** 字段类型/关系：金额数量 `type: number` + `constraints`；`status_mapping/sync_config/raw_payload/payload/platform_fee_summary/invoice_info/items_mapping/platform_evidence_refs/arbitration.../raw_json` 用 `type: json`；时间用 `datetime`、日期用 `date`；`shop_id/sales_order_id/sales_order_line_id/item_id/bill_id/task_id/connection_id/carrier_id/default_location_id` 等声明 `relations(reference,N:1,可空)`；字符串按 §2 `max_length`。
+- **M-E-8** 菜单/UI：9 个 BO 均 `skip_auto_menu: true`（配置/镜像/证据/账单，禁止自动生成 CRUD 菜单），YAML 必须写全 `ui_view_config` 三态；入口由 2 个读模型页面承载（`电商渠道接入异常台`、`平台售后与对账`），菜单/权限由迁移 `v581`/`v585` 显式播种并直查 DB 核对（不以 exit 0 为准）。
+- **M-E-9** SSOT 触发器/约束在迁移中实现并在契约测试断言：raw 版本行 append-only；event payload 只读；ext 仅 `seller_flag/remark` 可人工改；bill `confirmed` 后只读；`channel_settlement_line` 唯一 `(bill_id, line_no)`；外键删除 `restrict`。
+
+### 11.4 细化任务卡与文件清单（对应 §7）
+
+| 任务卡 | 交付文件（建议路径，遵循仓库既有布局） | 迁移/元数据 | 验收补充 |
+|---|---|---|---|
+| `P0-T1` | `meta/schemas/{channel_shop,channel_inbound_event,channel_order_raw,channel_order_ext,channel_listing}.yaml`；`generated_schema.sql`；`meta/migrations/v581__ecommerce_channel_metadata.py`；`meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py` | v581：5 表 + 12 枚举 + 权限 + raw/event 触发器 | lint/`validate_ui_view_config`/`sync_schema` 通过；三处一致；部分/复合唯一索引断言；触发器拒改 raw 版本/拒删；迁移幂等与回滚（直查 DB） |
+| `P0-T2` | `meta/services/channel_adapter_registry.py` + `meta/services/channel_adapters/<首个平台>.py`（授权/验签/DTO/地址解密接口）；`channel_shop_service.py`；token 临期/刷新任务；API `/api/ecommerce/channel-shops*`；测试 | 复用 `channel_shop` | 未注册适配器/过期店铺拒绝；凭据仅引用；验签失败审计；激活/停用审计 |
+| `P0-T3` | `meta/services/channel_ingest_service.py`（回调入口/轮询/worker CAS/重试/死信 task）；`channel_order_raw` 版本追加服务；API `inbound`/`inbound-events`/`order-raw`；测试 | 无新表 | 重复/重放/乱序/版本追加不重单；旧版本 `superseded` 只读；死信 task；压测基线 |
+| `P0-T4` | `meta/services/channel_order_map_service.py`（映射校验/地址解密 PII 审计/转 `sales_orders`+`channel_order_ext`/异常 task/remap）；测试 | — | 幂等键 `(order_source, source_order_no)`；缺映射/解密失败/未知状态进 task；ext 镜像不回写；PII 无明文日志 |
+| `P0-T5` | `channel_listing_service.py` + API；`channel_exception_service.py` / 读模型 `/orders`、`/exceptions`；`status_mapping` 校验/版本/审计；OpenAPI 同步；测试 | — | 异常队列闭环；映射冲突阻断；读模型只读可溯源；跨店拒绝+审计 |
+| `P0-T6` | 契约/幂等/SSOT/架构守卫/E2E 测试 | — | `test.py --file` 全绿；`--failed` 无回归 |
+| `P1-T1` | 规则接入适配（调用全渠道 `omni_rule_engine`，B2C 白名单种子）；`channel_rule_service.py`；测试 | `v583` 之前：规则种子在 `v583` 同批或随全渠道 `v582` | 自动审单/挂起/拆合/赠品用例；命中日志回溯；无平台 if-else |
+| `P1-T2` | `meta/services/channel_inventory_sync_service.py`（调 `omni_atp_service` 透传 `listing_override`、合并防抖、批量重试、阈值下架 task、价格同步）；测试 | — | 不重写 ATP 公式；不超卖；同步失败/死信/回执断言 |
+| `P1-T3` | `delivery_restriction_service.py` + API；`meta/migrations/v583__ecommerce_delivery_restriction.py`；规则条件字段接入；测试 | v583：1 表 + 3 枚举 + 权限 | 停发/承运商不可用过滤；候选为空兜底 task；审计 |
+| `P1-T4` | `channel_waybill_service.py`（取号/打印/发货回传/一单多包/轨迹/揽收超时/虚假发货/隐私号续期）；测试 | — | 幂等/重试/超时升级；能力不支持降级；合规风险任务 |
+| `P1-T5` | 取消/改址/拦截协同（`change_requests` 接入、释放预占、回传）；测试 | — | 改址阶段门禁；取消幂等；释放预占回归 |
+| `P1-T6` | 契约/权限/PII/并发/回归测试 | — | 全绿；`--failed` 无回归 |
+| `P2-T1` | `meta/schemas/channel_after_sale.yaml` 等 3 YAML；`generated_schema.sql`；`meta/migrations/v585__ecommerce_after_sale_settlement.py`；`channel_after_sale_service.py`（镜像/同步/SPI 举证/退货面单）；`test_ecommerce_settlement_metadata_contract.py` | v585：3 表 + 8 枚举 + 权限 | 三处一致；镜像状态只读；触发器/唯一键；重复事件幂等 |
+| `P2-T2` | 售后执行桥接（触发全渠道 `after_sale` 策略/执行/退款请求；不重复实现）；测试 | — | 仅退款/退货退款/换货/补发用例；镜像不反写执行事实；超时仲裁任务 |
+| `P2-T3` | `channel_settlement_service.py`（导入/匹配/差异 task/确认只读）；API；测试 | — | 重复导入幂等；订单/SKU/售后/费用匹配；差异有原因+task；财务确认权限 |
+| `P2-T4` | 财务域利润/凭证接口输入（只读查询/事件；不建财务表）；`channel_invoice` 上传流程（发票域→SPI→`invoice_info` 回写）；测试 | — | 利润输入口径财务确认；发票上传幂等/失败 task；不进第二份财务流水 |
+| `P2-T5` | 契约/权限/SSOT/回归测试 | — | 全绿；`--failed` 无回归 |
+
+**落地顺序与验证**：每期按「YAML → 生成器刷新 `generated_schema.sql` → 迁移（DDL 逐字一致/枚举三处/权限/触发器/种子）→ 服务/适配器/API → 测试」推进；迁移提供 `verify()` 与回滚说明，改完直查 DB/Read 验证（L5）；测试统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest）。
+
+---
+
 ## CHANGELOG
 
 | 版本 | 日期 | 变更 |
@@ -951,6 +1027,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`；`channel_after_sale` 增 `return_tracking_no/return_shipped_at/return_received_at/platform_evidence_refs`；§3.2 预售单处理；§3.4 复用 `carrier_capability` 快递优选；§3.5 退货物流/收货/举证；新增 §3.7 发票上传/隐私号续期/揽收超时与虚假发货风险；§4.3 C6 合规监控；SPI 增 `get_return_label`/`submit_after_sale_evidence`/`upload_invoice`/`refresh_privacy_number`；task_kind/事件/错误码/验收/测试补充 |
 
 | v0.4 | 2026-12-15 | 单一事实审视（§2.12）：`channel_order_raw` 改版本追加（唯一键含 `raw_payload_version`，旧版本 `superseded` 只读；F-E-1）；事件 payload 与 raw 边界（F-E-2）；ext 镜像/投影与真源矩阵（F-E-3/4/6）；`buyer_id`≠会员身份（F-E-4）；`channel_listing` 为映射真源（F-E-5）；售后镜像不反写执行/财务（F-E-7）；平台价/同步回执不污染内部价/库存（F-E-8）；新增守卫 `G-COE-3/G-CL-3/G-CA-3`、SSOT 测试与验收 |
+| v0.5 | 2026-12-15 | 元数据模型驱动审视与实现方案（§11）：迁移重排（P0 `v581`/P1 `v583`/P2 `v585`；最新库 `v579`、`v578/v579` 已被 HCM 占用）；9 个 BO 的 YAML 落点/tenancy/org_scope/状态机策略/三态 UI+`skip_auto_menu`；`channel_code` 共享超集+平台子集守卫 `G-CS-4`（M-E-1）；唯一索引/只读字段/只追加触发器/23 组 locked 枚举/JSON/关系（M-E-2..9）；P0–P2 任务卡文件清单与验收（§11.4） |
 
 ## 上游与参考
 

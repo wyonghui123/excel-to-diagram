@@ -1,9 +1,9 @@
 # Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）
 
-> 状态：**评审稿 v0.4（2026-12-15：v0.4 单一事实审视结论与真源矩阵见 §1.6，并修正结算规则双源/策略与预占对账/会员手机号真源等；v0.3 补头部产品缺口 §4.10/取货时段/客服操作矩阵等；v0.2 与 B2C 电商 spec 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.5（2026-12-15：v0.5 元数据模型驱动审视与实现方案/文件清单/迁移重排见 §11；v0.4 单一事实审视见 §1.6；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
 > 上游：`research-omnichannel-retail-2026-12-15.md`（全渠道研究）、`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖收缩版）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10 / T23–T30 / 单一事实）、`spec-retail-module-scope-2026-12-13.md`（v0.23：R1–R6 已落地、D-R15/D-R16/D-R98）、`spec-pii-permission-adaptation-2026-12-15.md`（PII/revealable 口径）、`spec-integration-module-2026-11-15.md`。
 > 范围：只做**范围、对象契约、状态机、规则口径、分期任务卡**，不含实现代码；字段级以「对象契约表」表达（非 DDL，落地时按 DDL 规范转 YAML）。
-> 迁移号占位：O1=`v580`、O2=`v581`、O3=复用/无新表（如需 =`v582`）、O4=`v583`、O5=财务域另排（**开发前按当时最新迁移号重排；注意 retail 离线 T4 已预占 `v578`**）。
+> 迁移号占位（**已被 §11.2 分配表取代，以 §11.2 为准**）：仓库最新迁移 `v579`（`v578/v579` 已被 HCM 占用，原“retail T4 预占 v578”已过期，需重新占位）；本 spec 实现分配 O1=`v580`、O2 种子=`v582`、O3 种子=`v584`、O4=`v586`（B2C P0=`v581` 必须早于 O4）。
 > 跨 spec 依赖：`channel_shop` 由 `spec-b2c-ecommerce-module-scope-2026-12-15.md` P0 所有（`v584` 占位）；**全渠道 O4（平台会员绑定）必须晚于 B2C P0 建表**；B2C P1 依赖本 spec O1/O2（策略/ATP/规则引擎），B2C P2 依赖 O3/O5（售后策略/财务对账）。规则/ATP 的跨 spec 口径见 §1.5。
 
 ---
@@ -37,6 +37,7 @@
 | 0.23 | 测试入口 | 统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；每个期次附契约/状态机/门禁测试与 DoD（§8） |
 | 0.24 | 分期 | O1 门店档案+共享库存/ATP（`v580`）→ O2 门店履约（`v581`）→ O3 BORIS 售后 → O4 会员 OneID+统一视图/客服（`v583`）→ O5 财务域结算 → O6 按业务触发；先 1 区域 + 1–2 直营门店试点 |
 | 0.25 | 头部缺口补充（v0.3） | 不新增表：复用 `delivery_slot`（取货/路边自提时段容量）+ `carrier_capability`（承运商服务级别/能力）与 route 参数；新增流程/API/字段：承诺重算与短拣替代（§4.10）、BOPIS 附近门店/时段/curbside（§3.3/§6.1）、RMA/退货物流/取件（§3.4）、客服操作矩阵（§5.2）、会员归属门店 `home_location_id`（§2.5.1） |
+| 0.26 | 元数据模型驱动实现（v0.5） | 以仓库 BO YAML+生成器为建表唯一真源；迁移分配见 §11.2（O1 v580 / O2 种子 v582 / O3 种子 v584 / O4 v586；B2C P0 v581 早于 O4）；11 个 BO 的 YAML 落点/枚举三处一致/部分唯一索引/只读字段/只追加触发器/权限/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为统一超集枚举（§11.3 M-O-1） |
 
 ---
 
@@ -381,7 +382,7 @@
 
 #### 2.5.2 `member_identity`（会员渠道身份/归并键）
 
-> 渠道码枚举唯一来源 = B2C spec `channel_shop.channel_code`（`taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu` 等）；本表与 `member_channel_capability.channel_code` 复用同一枚举，不另定义第二套取值；平台类身份的 `shop_id` 引用 `channel_shop.id`（建表依赖见文首跨 spec 说明）。
+> 渠道码枚举统一为 `channel_code` **超集**（`global/pos/web/miniprogram` + 平台码 `taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu`，见 §11.3 M-O-1）；本表与 `member_channel_capability.channel_code` 复用该枚举，不另定义第二套取值；B2C `channel_shop.channel_code` 仅允许平台码子集（由 `G-CS-4` 守卫）。平台类身份的 `shop_id` 引用 `channel_shop.id`（建表依赖见 §11.2）。
 
 | 字段 | 类型 | 必填 | 默认 | 约束/枚举 | 说明 |
 |---|---|---|---|---|---|
@@ -1078,6 +1079,8 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 ## 7. 分期任务卡（O0–O6）
 
+> 元数据模型驱动细化（YAML 落点、迁移重排、文件清单、契约测试）见 §11（v0.5），任务卡交付路径以 §11.4 为准。
+
 > 每张任务卡含：依赖 / 交付 / 验收。任务卡编号 `O{期}-T{n}`，迁移编号为占位（开发前按最新迁移号重排）。**所有期次先继承既有门禁**（元数据 lint、枚举一致、权限同步、OpenAPI 漂移、测试入口 `python d:\filework\test.py --file ...`）。
 
 ### 7.1 O0 裁决与试点设计（无迁移）
@@ -1226,6 +1229,89 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 ---
 
+## 11. 元数据模型驱动审视与实现方案（v0.5）
+
+> 以仓库实际元模型与生成链为准（`meta/schemas/*.yaml` + `meta/core/schema_generator.py` + `meta/tools/{schema_lint,validate_ui_view_config,sync_schema,lint_metamodel}.py` + 迁移 `meta/migrations/vNNN__*.py`）。**建表唯一真源 = BO YAML 经生成器产出的 `meta/schemas/generated_schema.sql`；迁移 DDL 必须与之逐字一致；禁止手改 generated_schema.sql。**
+
+### 11.1 仓库元模型硬约束（实现前核对）
+
+1. 每个新 BO YAML 必备：`id/name/table_name/description/display_name_field/aspects: [audit_aspect]`、`semantics{meaning,category,business_key,aliases}`、`tenancy`、`org_scope`、`deletion_policy`、`audit`、`fields`（每字段含 `id/name/type/db_column/required|nullable/description/semantics/ui`，字符串给 `max_length`，枚举给 `enum_values{value,label,color,category,is_initial}`）、`ui_view_config`（`list/form/detail` 三态齐全、列不用裸 ID）、`relations`、`indexes`。有状态机的对象给 `document.state_field` + `transitions` + `rules(type: state_transition, action_ref)`；有守卫的对象写 `guards` 并在代码注册验证器。
+2. **locked 枚举三处一致**：BO YAML `enum_values` ↔ 迁移 `NEW_ENUMS` 种子 ↔ DDL `CHECK`（由 YAML 生成）必须同值；扩展须走新迁移。
+3. **唯一索引租户前缀**：`tenancy: tenant` 的对象，YAML `indexes` 中写业务列（**不写 `tenant_id`**），生成器自动补 `tenant_id` 前导（唯一约束/字段 `unique: true` 同理）。
+4. **部分唯一索引**：用 `indexes: [{fields: [...], unique: true, type: partial, name: ..., condition: "status = 'active'"}]`（参考 `batch_selection_policy.yaml`）。
+5. **只追加/证据表**：`rule_hit_log`、`member_growth_ledger`、`member_merge_log` 在迁移中建 `BEFORE UPDATE/DELETE` 触发器（保护金额/内容字段；仅允许服务更新必要状态字段），并配只读 `field_policies`；删除策略 `restrict`。
+6. **权限**：标准 CRUD 走 `category_config`（`create_permission/update_permission/delete_permission`，与 `permissions` 表及 `sync_permission_codes` 一致）；自定义动作（`pause/resume/disable/enable/merge/unmerge/adjust/replay` 等）在 YAML 声明动作/权限并在迁移 `PERMISSION_SEED` 镜像（`code/name/resource_type`），按 code 判重幂等；`read` 沿用平台读取口径。
+7. **迁移编号现状（2026-12-15 核对）**：仓库最新为 `v579__hcm_master_status_normalize.py`；`v578` 已被 HCM 占用（原 spec 文首“retail T4 预占 v578”已过期，retail 离线 T4 需重新占位，如 `v588+`）。本 spec 迁移分配见 §11.2（**取代文首占位**）。
+
+### 11.2 迁移编号重排与依赖（跨两份 spec 统一）
+
+| 迁移号 | 文件（占位命名） | 归属/期次 | 内容 | 依赖 |
+|---|---|---|---|---|
+| `v580` | `v580__omni_policy_metadata.py` | 本 spec O1 | 4 表 DDL（YAML 生成一致）+ 6 组枚举 + 权限 + 触发器 | — |
+| `v581` | `v581__ecommerce_channel_metadata.py` | B2C P0 | 5 表 + 枚举（含 `channel_code` 超集）+ 权限 + 触发器 | —（早于 O4） |
+| `v582` | `v582__omni_fulfillment_seed.py` | 本 spec O2 | 无新表：`task_kind` 种子、默认 `route/redispatch/review` 规则种子、门店工作台菜单/权限入口（显式播种并核对 DB） | v580, v581 |
+| `v583` | `v583__ecommerce_delivery_restriction.py` | B2C P1 | 1 表 + 枚举 + 权限 | v581, v580, v582 |
+| `v584` | `v584__omni_after_sale_seed.py` | 本 spec O3 | 无新表：`case_type` 种子（`omni_after_sale`/`omni_arbitration`/`omni_fulfillment_exception`）、`task_kind`、默认售后规则（`BORIS_POLICY_DEFAULT`/`AFTER_SALE_FALLBACK`）、权限入口 | v582, v583 |
+| `v585` | `v585__ecommerce_after_sale_settlement.py` | B2C P2 | 3 表 + 枚举 + 权限 | v581, v583, v584 |
+| `v586` | `v586__omni_member_metadata.py` | 本 spec O4 | 7 表 + 枚举 + 权限 + 只追加触发器 + 会员入口菜单 | v581（`channel_shop`）, v580 |
+| `v587+` | 财务域 spec 另排 | 本 spec O5 | 财务域对象（非本 spec 建表） | v580–v586 |
+
+> 原则：若开发顺序变化，按“依赖顺序连续重排”并同步本表；**B2C P0（`channel_shop`）必须早于本 spec O4**；O1/O2 是 B2C P1 的前置。
+
+### 11.3 本 spec 11 个 BO 的 YAML 元数据落点
+
+| 对象 | YAML | tenancy / org_scope | state_field · transitions | 删除/只读 | UI/菜单 |
+|---|---|---|---|---|---|
+| `location_fulfillment_profile` | `location_fulfillment_profile.yaml` | `tenant` / `direct`（`field: org_id`） | `status`；`pause/resume/disable/enable`（4 条 rules） | `restrict`；`status=paused/disabled` 行 `field_policies` 只读 | `skip_auto_menu: true`；三态写全（list/form/detail） |
+| `inventory_policy` | `inventory_policy.yaml` | `tenant` / `global` | 无状态机（`is_enabled` 普通布尔） | `restrict`；系统字段只读 | `skip_auto_menu: true`；三态 |
+| `order_processing_rule` | `order_processing_rule.yaml` | `tenant` / `global` | 无状态机（`is_enabled` + 生效窗口） | `restrict`；`version` 服务写只读 | `skip_auto_menu: true`；三态 |
+| `rule_hit_log` | `rule_hit_log.yaml` | `tenant` / `global` | 无状态机（只追加） | 触发器禁改删；全字段只读 | `skip_auto_menu: true`；三态（只读详情） |
+| `member_account` | `member_account.yaml` | `tenant` / `global` | `status`；`merge_into/unmerge/freeze/unfreeze/close` | `restrict`（不物理删）；`points_balance/growth_total/tier_id/primary_phone_hash` 只读（服务写）+ `field_policies` | `skip_auto_menu: true`；三态 |
+| `member_identity` | `member_identity.yaml` | `tenant` / `global` | `status`；`unbind/replace`（绑定由服务创建） | `restrict`；hash/mask 只读 | `skip_auto_menu: true`；三态 |
+| `member_tier` | `member_tier.yaml` | `tenant` / `global` | 无状态机（`is_enabled`） | `restrict`；被引用禁删 | `skip_auto_menu: true`；三态 |
+| `member_growth_ledger` | `member_growth_ledger.yaml` | `tenant` / `global` | 无状态机（只追加） | 触发器保护金额列；全字段 UI 只读 | `skip_auto_menu: true`；三态（只读） |
+| `member_consent` | `member_consent.yaml` | `tenant` / `global` | `status`；`grant/revoke` | `restrict`；`revoked_at` 服务写只读 | `skip_auto_menu: true`；三态 |
+| `member_merge_log` | `member_merge_log.yaml` | `tenant` / `global` | 无状态机（只追加） | 触发器禁改删；只读 | `skip_auto_menu: true`；三态（只读） |
+| `member_channel_capability` | `member_channel_capability.yaml` | `tenant` / `global` | 无状态机（`is_enabled`） | `restrict` | `skip_auto_menu: true`；三态 |
+
+**元数据修正（M-O）**：
+- **M-O-1** `channel_code` 枚举纠正：定义为**统一超集**（`global`/`pos`/`web`/`miniprogram` + `taobao/tmall/jd/douyin/pdd/wechat_shop/xhs/kuaishou/dewu`），会员身份/能力矩阵复用；`channel_shop.channel_code` 由 B2C 守卫 `G-CS-4` 限定仅平台码子集。
+- **M-O-2** `member_identity` 活跃唯一索引落 YAML 部分唯一：`fields: [identity_type, identity_value_hash, channel]`、`unique: true`、`type: partial`、`condition: "status = 'active'"`、`name: uidx_mi_active_identity`（不写 `tenant_id`）。
+- **M-O-3** 其他唯一键在 YAML 中写业务列名（`[location_id]`、`[rule_key]`、`[member_no]`、`[party_id]`、`[tier_code]`、`[rank]`、`[channel_code, capability]` 等），由生成器补 `tenant_id`；与 §2 索引名统一映射。
+- **M-O-4** 字段只读声明：派生/缓存/系统字段在 YAML 标 `semantics.readonly: true` + `ui.readonly` +（状态相关）`field_policies`；`member_account` 余额/成长/等级/手机号 hash 禁止 UI/CRUD 写入（仅会员服务写入）；`rule_hit_log`/`member_merge_log` 全部只读；`member_growth_ledger` 金额列只读。
+- **M-O-5** 守卫登记：`G-LFP-1..4`、`G-IP-1..3`、`G-OPR-1..3`、`G-MA-1..3`、`G-MI-*`（含活跃唯一冲突）、`G-MT-1..2`、`G-MGL-1..3` 对应 YAML `guards`（`actions: [crud_create, crud_update]`）+ 服务验证器；跨表/跨对象校验放服务层并保留同名错误码，必须配契约测试。`delete` 对 config/主数据走 `deletion_policy: restrict`，只追加表禁删。
+- **M-O-6** 字段类型：金额/数量用 `type: number`（按平台精度约束 + `constraints`），时间/日期用 `datetime`/`date`，`condition/action/action_result/benefits/calc_basis/identity_ids/snapshot` 用 `type: json`；关系字段用 `relations(reference, N:1, 可空)`（`location_id/org_id/item_id/category_id/member_id/merge target` 等）。
+- **M-O-7** 菜单：11 个 BO 均 `skip_auto_menu: true`（配置/证据/账本/镜像，禁止自动生成 CRUD 菜单），YAML 仍写全 `ui_view_config` 三态；页面入口由读模型工作台承载（`门店履约工作台`/`全渠道会员与订单查询`），菜单/权限由迁移 `v582`/`v586` 显式播种并直查 DB 验证（不以 exit 0 为准）。
+- **M-O-8** 审计：11 个 BO 都声明 `audit_aspect` 与 `audit`（配置对象记录 changed_only；只追加证据表以触发器为准、审计最小化）；`org_scope.field=org_id` 的仅 `location_fulfillment_profile`。
+
+### 11.4 细化任务卡与文件清单（对应 §7）
+
+| 任务卡 | 交付文件（建议路径，遵循仓库既有布局） | 迁移/元数据 | 验收补充 |
+|---|---|---|---|
+| `O1-T1` | `meta/schemas/{location_fulfillment_profile,inventory_policy,order_processing_rule,rule_hit_log}.yaml`；`meta/schemas/generated_schema.sql`（生成器产出）；`meta/migrations/v580__omni_policy_metadata.py`；`meta/tests/omni/test_omni_policy_metadata_contract.py` | v580：4 表 DDL 与生成 SQL 逐字一致；6 组 locked 枚举三处一致；权限种子；`rule_hit_log` 只追加触发器 | 元数据 lint/`validate_ui_view_config`/`sync_schema` 校验通过；YAML↔迁移↔generated 三处一致测试通过；迁移重复执行幂等/回滚脚本验证（直查 DB） |
+| `O1-T2` | `meta/services/omni_policy_service.py`（resolve 回落链 + 刷新 + 预占对账 + drift KPI）；`meta/tests/omni/test_omni_policy_service.py` | 无新迁移 | 单元测试覆盖回落链/对账/幂等；`INVENTORY_POLICY_DRIFT` 告警落库可见 |
+| `O1-T3` | `meta/services/omni_atp_service.py`（分层 ATP + `listing_override` 透传 + 软/硬锁转换/过期）；`meta/tests/omni/test_omni_atp_service.py`、并发 E2E | 无新迁移 | §6.1 响应字段完整；实时校验/并发不超卖；锁 TTL 释放；SSOT 只读预占断言 |
+| `O1-T4` | `meta/services/omni_profile_service.py` + `meta/api` 路由（CRUD + pause/resume/disable/enable）；`meta/tests/omni/test_omni_profile_api.py` | — | 守卫 G-LFP-1..4、数据范围、审计；越权 403；加盟共享拒绝 |
+| `O1-T5` | 盘点校准 hook（复用库存调整/审批）、`meta/tests/omni/test_omni_calibration.py` | — | 盘点后预占重算/软锁重派告警；KPI 口径 |
+| `O1-T6` | 上述测试汇总；架构/SSOT 守卫测试（`meta/tests/omni/test_omni_ssot_guard.py`） | — | `python d:\filework\test.py --file <新增测试>` 全绿；`--failed` 无回归；无 `settlement_rule`/第二套事实表/明文 PII |
+| `O2-T1` | `meta/services/omni_rule_engine.py`（DSL 求值/白名单/动作注册/`rule_hit_log`）；`meta/migrations/v582__omni_fulfillment_seed.py`；`meta/tests/omni/test_omni_rule_engine.py` | v582：task_kind/默认规则/菜单入口种子（无表） | 字段/动作白名单拒绝；确定性/兜底/日志幂等；种子可重放幂等并通过 DB 直查验证 |
+| `O2-T2` | `meta/services/omni_routing_service.py`；API preview/decide；`meta/tests/omni/test_omni_routing_service.py` | — | 硬过滤逐项、5 维打分、tie-break、拆分/仓回落；写 `fulfillment_order_line` 契约断言 |
+| `O2-T3` | `meta/services/omni_store_fulfillment_service.py`、`meta/services/omni_pickup_service.py`（时段 `delivery_slot`、curbside、部分提货、过期回收）；API store workspace/pickup stores/slots/checkin；测试 | — | 时段并发不超卖；核销幂等；只读工作台；task_kind 全量 |
+| `O2-T4` | `meta/services/omni_promise_service.py`（承诺重算/短拣替代/超时重派）；测试 | — | §4.10 流程用例；同/跨店替代按 ATP 硬过滤；短拣不静默关闭 |
+| `O2-T6` | 契约/权限/回归测试 | — | 全绿；`--failed` 无回归 |
+| `O3-T1..T3` | `meta/services/omni_after_sale_service.py`、`omni_return_service.py`（复用退货/换货/库存/退款请求）；`meta/migrations/v584__omni_after_sale_seed.py`；`meta/tests/omni/test_omni_after_sale*.py` | v584：case_type/task_kind/默认售后规则种子（无表） | 种子幂等 DB 直查；策略/两条退货链/换货/退款幂等/审计；BORIS E2E |
+| `O3-T4` | 契约/权限/PII 测试 | — | 全绿 |
+| `O4-T1` | `meta/schemas/{member_account,member_identity,member_tier,member_growth_ledger,member_consent,member_merge_log,member_channel_capability}.yaml`；`generated_schema.sql`；`meta/migrations/v586__omni_member_metadata.py`；`meta/tests/omni/test_omni_member_metadata_contract.py` | v586：7 表 + 枚举 + 权限 + 只追加触发器（ledger/merge_log）+ 会员菜单入口 | 三处一致；部分唯一索引生效；触发器拒改金额；`channel_code` 复用统一枚举 |
+| `O4-T2` | `meta/services/member_account_service.py`、`member_identity_service.py`；API `/api/member/*`；测试 | — | 归并/冲突/合并/拆分/解绑幂等；`channel_code` 能力矩阵门禁；审计 |
+| `O4-T3` | `meta/services/member_growth_service.py`（`member_earn` 规则、ledger 幂等、反向、过期任务、重算缓存/等级）；测试 | — | 幂等/并发非负/重算修复；缓存只读（SSOT 断言） |
+| `O4-T4` | `member_consent_service.py`、PII reveal 接入；测试 | — | 同意门禁/撤回；揭示权限+审计；无明文日志 |
+| `O4-T5` | `omni_read_model_service.py`（`omni_order_view`/`api/omni/orders|customers|kpi`/store performance）；测试 | — | 投影只读可重建；跨店审计；KPI 口径 |
+| `O4-T6` | 契约/SSOT/权限/回归测试 | — | 全绿；`--failed` 无回归 |
+
+**落地顺序与验证**：每期按「YAML → 生成器更新 `generated_schema.sql` → 迁移（DDL 逐字一致/枚举三处/权限/触发器/种子）→ 服务/API → 测试」推进；每步后直查 DB/Read 验证（L5），迁移均提供 `verify()` 与回滚说明；测试统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest）。
+
+---
+
 ## CHANGELOG
 
 | 版本 | 日期 | 变更 |
@@ -1234,6 +1320,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | v0.2 | 2026-12-15 | 与 B2C 电商 spec 跨文档对齐：新增 §1.5 边界/单一真源/路线依赖；`channel_settlement_bill(_line)` 归属电商域（B2C spec 所有，本 spec 只读引用）；规则白名单登记处确认为本 spec 并并入 B2C 扩展（`route.select_carrier` 等）；ATP 服务统一接收 `listing_override` 计算 `platform_report_qty`/下架阈值；`channel_code` 枚举统一来源 B2C `channel_shop`；`delivery_restriction` 接入路由硬过滤；迁移依赖说明（O4 晚于 B2C P0） |
 | v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：新增 §4.10 承诺重算/门店短拣替代/部分履约；BOPIS 附近门店/时段/curbside（复用 `delivery_slot`）；§3.4 C1a RMA/退货物流/取件与举证；§2.6 复用 `carrier_capability`；§5.2 客服操作能力矩阵；§2.5.1 `member_account.home_location_id`；§6.1 取货门店查询与时段/curbside API；`task_kind` 与 O2 任务卡验收补充 |
 | v0.4 | 2026-12-15 | 单一事实审视（§1.6）：修正结算规则双源（删除 `settlement_rule`，统一 `order_processing_rule(settlement)`）；明确策略与档案默认值回落链（F-O-2）与策略预占对账（F-O-3）；会员手机号真源/派生缓存（F-O-4）；投影/缓存/只读模型与真源矩阵、售后三态真源（F-O-5/6）；`decision_key` 仅指针（F-O-7）；退货地点优先级（F-O-8）；同步 O1-T2/测试/守卫 |
+| v0.5 | 2026-12-15 | 元数据模型驱动审视与实现方案（§11）：以仓库 BO YAML+生成器为建表唯一真源；迁移重排（O1 `v580`/O2 种子 `v582`/O3 种子 `v584`/O4 `v586`，最新库 `v579`、`v578/v579` 已被 HCM 占用）；11 个 BO 的 YAML 落点/tenancy/org_scope/状态机/只读策略/三态 UI+`skip_auto_menu`；`channel_code` 超集枚举（M-O-1）；部分唯一索引/租户前缀规则（M-O-2/3）；只追加触发器、守卫登记、类型/JSON/关系（M-O-4..8）；O1–O4 任务卡文件清单与验收（§11.4） |
 
 ## 上游与参考
 
