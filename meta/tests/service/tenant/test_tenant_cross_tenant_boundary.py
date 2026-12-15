@@ -11,6 +11,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B5 StoreDayCloseService（任务回查）
   B6 InventoryReservationService（预留查询 / 按来源释放 / SO 行联查）
   B7 WorkOrderService（工单/里程碑/许可/覆盖命中读写隔离）
+  B8 SerialNumberService（按号查历史 / 主档回查 / 单据链接计数）
 """
 
 from __future__ import annotations
@@ -420,6 +421,70 @@ def test_work_order_cross_tenant_isolated(tmp_path):
         assert revoked[0]['status'] == 'cancelled'
 
 
+# ---------------------------------------------------------------------------
+# B8 SerialNumberService
+# ---------------------------------------------------------------------------
+
+def test_serial_number_cross_tenant_isolated(tmp_path):
+    from meta.services.serial_number_service import (
+        SerialNumberError, SerialNumberService)
+
+    ds = _ds(tmp_path, 'serial_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE serial_numbers (id INTEGER PRIMARY KEY, '
+            'item_id INTEGER, org_id INTEGER, serial_no TEXT, '
+            'usage_status TEXT, quality_status TEXT, '
+            'current_location_id INTEGER, batch_id INTEGER, '
+            'parent_serial_id INTEGER, relation_type TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_transactions (id INTEGER PRIMARY KEY, '
+            'serial_id INTEGER, txn_type TEXT, org_id INTEGER, '
+            'doc_type TEXT, doc_id INTEGER, line_id INTEGER, txn_date TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_serial_links (id INTEGER PRIMARY KEY, '
+            'serial_id INTEGER, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, direction TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO serial_numbers (id, item_id, org_id, serial_no, "
+            "usage_status, quality_status, tenant_id) "
+            "VALUES (1, 10, 100, 'SN-T2', 'in_stores', 'unrestricted', 2)")
+        ds.execute(
+            "INSERT INTO serial_numbers (id, item_id, org_id, serial_no, "
+            "usage_status, quality_status, tenant_id) "
+            "VALUES (2, 10, 100, 'SN-T1', 'in_stores', 'unrestricted', 1)")
+        ds.execute(
+            "INSERT INTO serial_transactions (id, serial_id, txn_type, "
+            "org_id, doc_type, doc_id, line_id, txn_date, tenant_id) "
+            "VALUES (1, 1, 'create', 100, NULL, NULL, NULL, "
+            "'2026-12-01', 2)")
+        ds.execute(
+            "INSERT INTO document_serial_links (id, serial_id, doc_type, "
+            "doc_id, line_id, direction, tenant_id) "
+            "VALUES (1, 1, 'shipment', 77, 5, 'out', 2)")
+
+    svc = SerialNumberService(ds)
+
+    with tenant_scope(1):
+        assert svc._find_serial(10, 100, 'SN-T2') is None
+        assert svc._find_serial(10, 100, 'SN-T1')['id'] == 2
+        with pytest.raises(SerialNumberError):
+            svc.trace_serial('SN-T2')
+        traced = svc.trace_serial('SN-T1')
+        assert [m['serial']['id'] for m in traced['matches']] == [2]
+        assert svc.line_link_count('shipment', 5) == 0
+
+    with tenant_scope(2):
+        assert svc._find_serial(10, 100, 'SN-T2')['id'] == 1
+        traced = svc.trace_serial('SN-T2')
+        assert [m['serial']['id'] for m in traced['matches']] == [1]
+        assert len(traced['matches'][0]['transactions']) == 1
+        assert svc.line_link_count('shipment', 5) == 1
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -430,6 +495,7 @@ def test_all_case_tables_are_tenant_scoped():
         'inventory_reservations', 'sales_order_lines',
         'work_orders', 'sla_milestones', 'work_order_permits',
         'sla_coverages', 'sla_coverage_rules',
+        'serial_numbers', 'serial_transactions', 'document_serial_links',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

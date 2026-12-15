@@ -641,10 +641,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/serial_number_service.py": {
-   "pct_dynamic": 74,
-   "join_tenant": 0
-  },
   "meta/services/service_acceptance_facts.py": {
    "pct_dynamic": 6,
    "join_tenant": 0

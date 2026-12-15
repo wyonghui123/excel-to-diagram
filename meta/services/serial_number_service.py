@@ -34,6 +34,9 @@ from meta.core.repository_support import require_row
 from meta.core.state_machine_loader import get_state_machine
 from meta.core.guard_support import is_blank as _blank
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -294,7 +297,7 @@ class SerialNumberService:
         now = now_str()
         with self.ds.transaction():
             try:
-                cursor = self.ds.execute(
+                cursor = tenant_scoped_execute(self.ds, 
                     'INSERT INTO %s (item_id, org_id, serial_no, uii, batch_id, '
                     ' revision, usage_status, quality_status, current_location_id, '
                     ' parent_serial_id, relation_type, parent_item_id, source_type, '
@@ -392,7 +395,7 @@ class SerialNumberService:
     # ------------------------------------------------------------------
     def precheck_receipt(self, receipt_id: Any) -> None:
         """收货过账前置：逐行校验快捷录入与 require_on_receipt 数量。"""
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         for line in lines:
@@ -416,7 +419,7 @@ class SerialNumberService:
         """按 id 读库存事务行；无锚点 / 行不存在时返回空字典。"""
         if _blank(inv_tx_id):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % _inv_tx_table(), [inv_tx_id])
         return rows[0] if rows else {}
 
@@ -459,7 +462,7 @@ class SerialNumberService:
         header = self._require_row(_shipment_table(), shipment_id, '交货单',
                                    'SERIAL_SHIPMENT_NOT_FOUND')
         org_id = self._shipment_org_id(header)
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
         for line in lines:
@@ -471,7 +474,7 @@ class SerialNumberService:
 
     def precheck_receipt_return(self, receipt_id: Any) -> None:
         """采购退货出库前置：逐行校验 require_on_issue 序列号数量。"""
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         for line in lines:
@@ -533,7 +536,7 @@ class SerialNumberService:
                                    'SERIAL_RECEIPT_NOT_FOUND')
         org_id = header.get('inventory_org_id') or header.get('org_id')
         location_id = header.get('deliver_to_location_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         registered = 0
@@ -604,7 +607,7 @@ class SerialNumberService:
                                     field_name='serial_no',
                                     rule='SERIAL_STATUS_TRANSITION_INVALID')
         self._assert_org(serial, org_id)
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?' % _serial_tx_table(),
             [serial_id, TXN_RECEIVE, DOC_RECEIPT, header.get('id'),
@@ -626,7 +629,7 @@ class SerialNumberService:
                 usage_from=usage_from, usage_to=STATUS_IN_STORES,
                 doc_type=DOC_RECEIPT, doc_id=header.get('id'),
                 line_id=line.get('id'), remark='收货单 %s' % header.get('receipt_no'))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET usage_status = ?, current_location_id = ?, '
             'batch_id = COALESCE(?, batch_id), received_at = COALESCE(received_at, ?), '
             'updated_at = ? WHERE id = ?' % _serial_table(),
@@ -639,7 +642,7 @@ class SerialNumberService:
         header = self._require_row(_receipt_table(), receipt_id, '收货单',
                                    'SERIAL_RECEIPT_NOT_FOUND')
         org_id = header.get('inventory_org_id') or header.get('org_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         txn_by_line = txn_by_line or {}
@@ -704,7 +707,7 @@ class SerialNumberService:
                     '序列号 %s 当前状态 %s 不可退货出库' % (
                         serial.get('serial_no'), serial.get('usage_status')),
                     field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-            existing = self.ds.query(
+            existing = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                 'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                 % _serial_tx_table(),
@@ -721,7 +724,7 @@ class SerialNumberService:
                     usage_to=STATUS_SHIPPED, doc_type=DOC_RECEIPT,
                     doc_id=header.get('id'), line_id=line.get('id'),
                     remark='采购退货出库 %s' % header.get('receipt_no'))
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
                 'shipped_at = COALESCE(shipped_at, ?), updated_at = ? WHERE id = ?'
                 % _serial_table(), [STATUS_SHIPPED, now, now, serial['id']])
@@ -739,7 +742,7 @@ class SerialNumberService:
                                    'SERIAL_SHIPMENT_NOT_FOUND')
         org_id = self._shipment_org_id(header)
         location_id = header.get('ship_from_location_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
         txn_map: Dict[int, Any] = {}
@@ -837,7 +840,7 @@ class SerialNumberService:
             self._assert_org(serial, org_id)
             self._validate_ship_placement(serial, txn_row, strict_location)
             # 整箱发运先于录号执行：同单据已由 ship_hu 置 shipped 的号不再校验在库（§11.15 P1-2）
-            shipped_by_doc = self.ds.query(
+            shipped_by_doc = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE serial_id = ? AND doc_type = ? '
                 'AND doc_id = ? AND usage_to = ?'
                 % _serial_tx_table(),
@@ -850,7 +853,7 @@ class SerialNumberService:
                     '序列号 %s 当前状态 %s 不可发运' % (
                         serial.get('serial_no'), serial.get('usage_status')),
                     field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-            existing = self.ds.query(
+            existing = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                 'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                 % _serial_tx_table(),
@@ -867,7 +870,7 @@ class SerialNumberService:
                     usage_to=STATUS_SHIPPED, doc_type=DOC_SHIPMENT,
                     doc_id=header.get('id'), line_id=line.get('id'),
                     remark='交货单 %s' % header.get('delivery_no'))
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
                 'shipped_at = COALESCE(shipped_at, ?), updated_at = ? WHERE id = ?'
                 % _serial_table(), [STATUS_SHIPPED, now, now, serial['id']])
@@ -893,7 +896,7 @@ class SerialNumberService:
             'SERIAL_SHIPMENT_NOT_FOUND')
         org_id = self._shipment_org_id(header)
         location_id = header.get('ship_from_location_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [delivery_id, 'cancelled'])
         txn_map: Dict[int, Any] = {}
@@ -954,7 +957,7 @@ class SerialNumberService:
             serial = self._require_row(_serial_table(), link.get('serial_id'),
                                        '序列号', 'SERIAL_NOT_FOUND')
             self._assert_org(serial, org_id)
-            repeated = self.ds.query(
+            repeated = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                 'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                 % _serial_tx_table(),
@@ -979,7 +982,7 @@ class SerialNumberService:
                 doc_type=DOC_SHIPMENT, doc_id=header.get('id'),
                 line_id=line_id,
                 remark='退货交货 %s' % (header.get('delivery_no') or ''))
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET usage_status = ?, current_location_id = ?, '
                 'updated_at = ? WHERE id = ?' % _serial_table(),
                 [STATUS_RETURNED, location_id, now, serial['id']])
@@ -990,13 +993,13 @@ class SerialNumberService:
                               mode: str) -> None:
         """退货序列必须能追溯到原发运；warn 仅告警，block 抛错（D5）。"""
         serial_id = serial.get('id')
-        links = self.ds.query(
+        links = tenant_scoped_query(self.ds, 
             'SELECT doc_id FROM %s WHERE doc_type = ? AND direction = ? '
             'AND serial_id = ?' % _link_table(),
             [DOC_SHIPMENT, 'out', serial_id])
         found = any(str(row.get('doc_id')) != str(delivery_id) for row in links)
         if not found:
-            events = self.ds.query(
+            events = tenant_scoped_query(self.ds, 
                 'SELECT doc_id FROM %s WHERE serial_id = ? AND txn_type = ? '
                 'AND doc_type = ?' % _serial_tx_table(),
                 [serial_id, TXN_SHIP, DOC_SHIPMENT])
@@ -1062,7 +1065,7 @@ class SerialNumberService:
                 updates.append('scrapped_at = COALESCE(scrapped_at, ?)')
                 params.append(now)
             params.append(serial_id)
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET %s WHERE id = ?' % (_serial_table(),
                                                    ', '.join(updates)), params)
         return {'id': serial_id, 'from_status': current, 'to_status': to_status}
@@ -1078,7 +1081,7 @@ class SerialNumberService:
             raise SerialNumberError(
                 '序列号冲销缺少库存事务 id', field_name='inventory_transaction_id',
                 rule='SERIAL_REVERSE_TXN_MISSING')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE inventory_transaction_id = ? ORDER BY id'
             % _serial_tx_table(), [inventory_transaction_id])
         if not rows:
@@ -1134,7 +1137,7 @@ class SerialNumberService:
                 if row.get('usage_to') == STATUS_SHIPPED:
                     updates.append('shipped_at = NULL')
                 params.append(row.get('serial_id'))
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET %s WHERE id = ?'
                     % (_serial_table(), ', '.join(updates)), params)
                 reversed_count += 1
@@ -1144,7 +1147,7 @@ class SerialNumberService:
     def _assert_no_unlinked_serial_event(self, inventory_transaction_id: Any) -> None:
         """缺锚点检测：按库存事务反查单据行，存在未挂 `inventory_transaction_id`
         的序列事件即视为冲销断层（P0-1），抛 `SERIAL_REVERSE_TXN_MISSING`。"""
-        txns = self.ds.query(
+        txns = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % _inv_tx_table(),
             [inventory_transaction_id])
         if not txns:
@@ -1155,7 +1158,7 @@ class SerialNumberService:
         line_id = txn.get('source_line_id')
         if _blank(doc_type) or _blank(doc_id):
             return
-        orphans = self.ds.query(
+        orphans = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE inventory_transaction_id IS NULL '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(), [doc_type, doc_id, line_id])
@@ -1178,17 +1181,17 @@ class SerialNumberService:
         if not _blank(org_id):
             sql += ' AND org_id = ?'
             params.append(org_id)
-        rows = self.ds.query(sql + ' ORDER BY org_id, id', params)
+        rows = tenant_scoped_query(self.ds, sql + ' ORDER BY org_id, id', params)
         if not rows:
             raise SerialNumberError('序列号不存在：%s' % serial_no,
                                     field_name='serial_no',
                                     rule='SERIAL_NOT_FOUND')
         matches = []
         for serial in rows:
-            transactions = self.ds.query(
+            transactions = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE serial_id = ? ORDER BY txn_date, id'
                 % _serial_tx_table(), [serial['id']])
-            documents = self.ds.query(
+            documents = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE serial_id = ? ORDER BY id'
                 % _link_table(), [serial['id']])
             matches.append({
@@ -1234,7 +1237,7 @@ class SerialNumberService:
                 doc_type=doc.get('doc_type'), doc_id=doc.get('doc_id'),
                 line_id=doc.get('line_id'),
                 remark=reason or '质量状态变更')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET quality_status = ?, updated_at = ? WHERE id = ?'
                 % _serial_table(), [to_quality, now, serial_id])
         return {'id': serial_id, 'from': current, 'to': to_quality,
@@ -1287,7 +1290,7 @@ class SerialNumberService:
                     usage_from=current, usage_to=STATUS_RETURNED,
                     doc_type=doc.get('doc_type'), doc_id=doc.get('doc_id'),
                     line_id=doc.get('line_id'), remark=reason or '退回')
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET usage_status = ?, current_location_id = ?, '
                     'batch_id = COALESCE(?, batch_id), updated_at = ? WHERE id = ?'
                     % _serial_table(),
@@ -1313,7 +1316,7 @@ class SerialNumberService:
                 usage_from=current, usage_to=STATUS_IN_STORES,
                 doc_type=doc.get('doc_type'), doc_id=doc.get('doc_id'),
                 line_id=doc.get('line_id'), remark=reason or '退回入库')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET usage_status = ?, current_location_id = ?, '
                 'batch_id = COALESCE(?, batch_id), received_at = '
                 'COALESCE(received_at, ?), updated_at = ? WHERE id = ?'
@@ -1418,7 +1421,7 @@ class SerialNumberService:
             assigns.append('updated_at = ?')
             params.append(now)
         params.append(serial_id)
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET %s WHERE id = ?'
             % (_serial_table(), ', '.join(assigns)), params)
 
@@ -1436,7 +1439,7 @@ class SerialNumberService:
 
     def _replay_state(self, serial_id: Any) -> Optional[Dict[str, Any]]:
         """按事件账重放单个序列号的当前态；无事件返回 None。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT txn_type, usage_to, location_to_id, batch_to_id FROM %s '
             'WHERE serial_id = ? ORDER BY id' % _serial_tx_table(),
             [serial_id])
@@ -1463,7 +1466,7 @@ class SerialNumberService:
     def rebuild_projection(self, serial_id: Any = None) -> int:
         """按 serial_transactions 重放修复投影；返回修复行数。"""
         if serial_id is None:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT DISTINCT serial_id FROM %s' % _serial_tx_table())
             serial_ids = [row.get('serial_id') for row in rows]
         else:
@@ -1489,7 +1492,7 @@ class SerialNumberService:
     def verify_projection(self, doc_type: Any,
                           doc_id: Any) -> List[Dict[str, Any]]:
         """只读对账：按单据事件重放，返回投影不一致行（空列表 = 一致）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT DISTINCT serial_id FROM %s WHERE doc_type = ? AND doc_id = ?'
             % _serial_tx_table(), [doc_type, doc_id])
         issues: List[Dict[str, Any]] = []
@@ -1498,7 +1501,7 @@ class SerialNumberService:
             expected = self._replay_state(sid)
             if expected is None:
                 continue
-            serial = self.ds.query(
+            serial = tenant_scoped_query(self.ds, 
                 'SELECT id, serial_no, usage_status, current_location_id, '
                 'batch_id FROM %s WHERE id = ?' % _serial_table(), [sid])
             if not serial:
@@ -1572,7 +1575,7 @@ class SerialNumberService:
                 inv_tx_id = self._find_inv_tx(event_key, line_id) \
                     if event_key else None
                 for serial in rows:
-                    exists = self.ds.query(
+                    exists = tenant_scoped_query(self.ds, 
                         'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                         'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                         % _serial_tx_table(),
@@ -1591,7 +1594,7 @@ class SerialNumberService:
                             doc_id=header.get('id'),
                             line_id=line.get('id'),
                             remark='调拨单 %s 发货' % header.get('transfer_order_no'))
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
                         'updated_at = ? WHERE id = ?' % _serial_table(),
                         [STATUS_IN_TRANSIT, now_str(), serial['id']])
@@ -1621,7 +1624,7 @@ class SerialNumberService:
                     serial = self._require_row(
                         _serial_table(), link.get('serial_id'), '序列号',
                         'SERIAL_NOT_FOUND')
-                    exists = self.ds.query(
+                    exists = tenant_scoped_query(self.ds, 
                         'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                         'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                         % _serial_tx_table(),
@@ -1664,7 +1667,7 @@ class SerialNumberService:
                         doc_id=header.get('id'),
                         line_id=line.get('id'),
                         remark='调拨单 %s 收货' % header.get('transfer_order_no'))
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET org_id = ?, usage_status = ?, '
                         'current_location_id = ?, batch_id = COALESCE(?, batch_id), '
                         'received_at = COALESCE(received_at, ?), updated_at = ? '
@@ -1681,7 +1684,7 @@ class SerialNumberService:
                                    'SERIAL_TRANSFER_NOT_FOUND')
         self._require_row(_receipt_table(), receipt_id, '收货单',
                           'SERIAL_RECEIPT_NOT_FOUND')
-        rlines = self.ds.query(
+        rlines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         groups: List[Any] = []
@@ -1708,7 +1711,7 @@ class SerialNumberService:
                 serial = self._require_row(
                     _serial_table(), link.get('serial_id'), '序列号',
                     'SERIAL_NOT_FOUND')
-                exists = self.ds.query(
+                exists = tenant_scoped_query(self.ds, 
                     'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                     'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                     % _serial_tx_table(),
@@ -1731,7 +1734,7 @@ class SerialNumberService:
     def precheck_adjustment(self, adjustment_id: Any) -> None:
         header = self._require_row(ADJ_TABLE, adjustment_id, '调整单',
                                    'INV_ADJ_NOT_FOUND')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE adjustment_id = ? ORDER BY line_no, id'
             % ADJ_LINE_TABLE, [adjustment_id])
         adj_type = header.get('adjustment_type')
@@ -1774,7 +1777,7 @@ class SerialNumberService:
     def register_adjustment(self, adjustment_id: Any) -> Dict[str, Any]:
         header = self._require_row(ADJ_TABLE, adjustment_id, '调整单',
                                    'INV_ADJ_NOT_FOUND')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE adjustment_id = ? ORDER BY line_no, id'
             % ADJ_LINE_TABLE, [adjustment_id])
         adj_type = header.get('adjustment_type')
@@ -1840,7 +1843,7 @@ class SerialNumberService:
                 quality_from=source, quality_to=target,
                 doc_type=DOC_ADJUSTMENT, doc_id=header.get('id'),
                 line_id=line.get('id'), remark='调整单状态转移')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET quality_status = ?, updated_at = ? WHERE id = ?'
                 % _serial_table(), [target, now_str(), serial['id']])
 
@@ -1848,7 +1851,7 @@ class SerialNumberService:
                          line: Dict[str, Any], serial: Dict[str, Any],
                          org_id: Any, inv_tx_id: Any,
                          txn_date: Any) -> bool:
-        exists = self.ds.query(
+        exists = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
@@ -1877,7 +1880,7 @@ class SerialNumberService:
             doc_type=DOC_ADJUSTMENT, doc_id=header.get('id'),
             line_id=line.get('id'),
             remark='调整单 %s 增加' % header.get('adjustment_no'))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET usage_status = ?, quality_status = ?, '
             'current_location_id = ?, batch_id = COALESCE(?, batch_id), '
             'received_at = COALESCE(received_at, ?), updated_at = ? WHERE id = ?'
@@ -1891,7 +1894,7 @@ class SerialNumberService:
     def _apply_scrap(self, header: Dict[str, Any], line: Dict[str, Any],
                      serial: Dict[str, Any], org_id: Any, inv_tx_id: Any,
                      txn_date: Any) -> bool:
-        exists = self.ds.query(
+        exists = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
@@ -1917,7 +1920,7 @@ class SerialNumberService:
             doc_type=DOC_ADJUSTMENT, doc_id=header.get('id'),
             line_id=line.get('id'),
             remark='调整单 %s 减少 / 报废' % header.get('adjustment_no'))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
             'scrapped_at = COALESCE(scrapped_at, ?), updated_at = ? WHERE id = ?'
             % _serial_table(), [STATUS_SCRAPPED, now, now, serial['id']])
@@ -1929,7 +1932,7 @@ class SerialNumberService:
     def precheck_count(self, count_id: Any) -> None:
         header = self._require_row(CNT_TABLE, count_id, '盘点单',
                                    'INV_COUNT_NOT_FOUND')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE count_id = ? ORDER BY line_no, id'
             % CNT_LINE_TABLE, [count_id])
         for line in lines:
@@ -1953,7 +1956,7 @@ class SerialNumberService:
     def register_count(self, count_id: Any) -> Dict[str, Any]:
         header = self._require_row(CNT_TABLE, count_id, '盘点单',
                                    'INV_COUNT_NOT_FOUND')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE count_id = ? ORDER BY line_no, id'
             % CNT_LINE_TABLE, [count_id])
         event_key = 'count:%s' % header.get('count_no')
@@ -1990,7 +1993,7 @@ class SerialNumberService:
     def _apply_count_in(self, header: Dict[str, Any], line: Dict[str, Any],
                         serial: Dict[str, Any], org_id: Any, inv_tx_id: Any,
                         txn_date: Any) -> bool:
-        exists = self.ds.query(
+        exists = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
@@ -2018,7 +2021,7 @@ class SerialNumberService:
             usage_to=STATUS_IN_STORES,
             doc_type=DOC_COUNT, doc_id=header.get('id'),
             line_id=line.get('id'), remark='盘点单 %s 盘盈' % header.get('count_no'))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET usage_status = ?, quality_status = ?, '
             'current_location_id = ?, batch_id = COALESCE(?, batch_id), '
             'received_at = COALESCE(received_at, ?), updated_at = ? WHERE id = ?'
@@ -2032,7 +2035,7 @@ class SerialNumberService:
     def _apply_count_out(self, header: Dict[str, Any], line: Dict[str, Any],
                          serial: Dict[str, Any], org_id: Any, inv_tx_id: Any,
                          txn_date: Any) -> bool:
-        exists = self.ds.query(
+        exists = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
@@ -2057,7 +2060,7 @@ class SerialNumberService:
             usage_from=STATUS_IN_STORES, usage_to=STATUS_SCRAPPED,
             doc_type=DOC_COUNT, doc_id=header.get('id'),
             line_id=line.get('id'), remark='盘点单 %s 盘亏' % header.get('count_no'))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
             'scrapped_at = COALESCE(scrapped_at, ?), updated_at = ? WHERE id = ?'
             % _serial_table(), [STATUS_SCRAPPED, now, now, serial['id']])
@@ -2073,7 +2076,7 @@ class SerialNumberService:
                                    'SERIAL_RECEIPT_NOT_FOUND')
         work_order = self._require_production_order(work_order_id)
         org_id = header.get('inventory_org_id') or header.get('org_id')
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         for line in lines:
@@ -2094,7 +2097,7 @@ class SerialNumberService:
         location_id = header.get('deliver_to_location_id')
         txn_date = (header.get('actual_arrival_date')
                     or header.get('receipt_date') or now_str())
-        lines = self.ds.query(
+        lines = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         # 先做全量校验，任何不合法都不落库
@@ -2123,7 +2126,7 @@ class SerialNumberService:
     def reverse_completion(self, work_order_id: Any,
                            receipt_id: Any) -> Dict[str, Any]:
         """完工红冲：成品 receive 与组件 issue 状态回退，保留谱系与 link。"""
-        events = self.ds.query(
+        events = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE txn_type IN (?, ?) AND '
             '((doc_type = ? AND doc_id = ?) OR (doc_type = ? AND doc_id = ?)) '
             'ORDER BY id' % _serial_tx_table(),
@@ -2159,7 +2162,7 @@ class SerialNumberService:
                 if event.get('txn_type') == TXN_RECEIVE:
                     updates.append('produced_at = NULL')
                 params.append(serial['id'])
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET %s WHERE id = ?'
                     % (_serial_table(), ', '.join(updates)), params)
                 reverted += 1
@@ -2201,7 +2204,7 @@ class SerialNumberService:
     def _completion_groups(self, work_order: Dict[str, Any],
                            org_id: Any) -> List[Any]:
         """校验组件链接并返回 [(component, rows)]（D7，无副作用）。"""
-        components = self.ds.query(
+        components = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE work_order_id = ? ORDER BY line_no, id'
             % WORK_ORDER_COMPONENT_TABLE, [work_order.get('id')])
         groups: List[Any] = []
@@ -2305,7 +2308,7 @@ class SerialNumberService:
                                         field_name='serial_no',
                                         rule='SERIAL_STATUS_TRANSITION_INVALID')
             self._assert_org(serial, org_id)
-            existing = self.ds.query(
+            existing = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
                 'AND doc_type = ? AND doc_id = ? AND line_id = ?'
                 % _serial_tx_table(),
@@ -2327,7 +2330,7 @@ class SerialNumberService:
                     usage_to=STATUS_IN_STORES, doc_type=DOC_RECEIPT,
                     doc_id=header.get('id'), line_id=line.get('id'),
                     remark='完工收货单 %s' % header.get('receipt_no'))
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET usage_status = ?, source_type = ?, '
                 'current_location_id = ?, produced_at = COALESCE(produced_at, ?), '
                 'received_at = COALESCE(received_at, ?), updated_at = ? '
@@ -2363,7 +2366,7 @@ class SerialNumberService:
                            component: Dict[str, Any],
                            serial: Dict[str, Any], org_id: Any,
                            parent_serial_id: Any, txn_date: Any) -> bool:
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type = ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
@@ -2388,7 +2391,7 @@ class SerialNumberService:
             updates.append('relation_type = ?')
             params.extend([parent_serial_id, 'assembly'])
         params.append(serial['id'])
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET %s WHERE id = ?'
             % (_serial_table(), ', '.join(updates)), params)
         return True
@@ -2400,7 +2403,7 @@ class SerialNumberService:
         parent_id = serial.get('parent_serial_id')
         if _blank(parent_id) or parent_id in seen:
             return []
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % _serial_table(),
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM %s WHERE id = ?' % _serial_table(),
                              [parent_id])
         if not rows:
             return []
@@ -2414,7 +2417,7 @@ class SerialNumberService:
                         seen: set) -> List[Dict[str, Any]]:
         if remaining <= 0:
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE parent_serial_id = ? ORDER BY id'
             % _serial_table(), [serial_id])
         children: List[Dict[str, Any]] = []
@@ -2446,7 +2449,7 @@ class SerialNumberService:
                 rule='SERIAL_ITEM_SWITCH_INVALID')
 
     def line_link_count(self, doc_type: str, line_id: Any) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COUNT(*) AS cnt FROM %s WHERE doc_type = ? AND line_id = ?'
             % _link_table(), [doc_type, line_id])
         return int(rows[0]['cnt']) if rows else 0
@@ -2468,7 +2471,7 @@ class SerialNumberService:
 
     def _find_serial(self, item_id: Any, org_id: Any,
                      serial_no: str) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE item_id = ? AND org_id = ? AND serial_no = ?'
             % _serial_table(), [item_id, org_id, serial_no])
         return rows[0] if rows else None
@@ -2557,7 +2560,7 @@ class SerialNumberService:
         if not table or _blank(line.get('id')):
             return ''
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT serial_no FROM %s WHERE id = ?' % table,
                 [line.get('id')])
             return normalize_serial_no(rows[0].get('serial_no')) if rows else ''
@@ -2591,12 +2594,12 @@ class SerialNumberService:
         link_serial(self.ds, doc_type, doc_id, line_id, serial_id, direction)
 
     def _links(self, doc_type: str, line_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE doc_type = ? AND line_id = ? ORDER BY id'
             % _link_table(), [doc_type, line_id])
 
     def _find_inv_tx(self, event_key: str, line_id: Any) -> Optional[Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE source_event_key = ? AND source_line_id = ?'
             % _inv_tx_table(), [event_key, line_id])
         return rows[0]['id'] if rows else None
@@ -2605,7 +2608,7 @@ class SerialNumberService:
                           lot_no: Any) -> Optional[Any]:
         if _blank(org_id) or _blank(item_id) or _blank(lot_no):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
             'AND batch_no = ?', [item_id, org_id, str(lot_no).strip()])
         return rows[0]['id'] if rows else None
@@ -2613,7 +2616,7 @@ class SerialNumberService:
     def _shipment_org_id(self, header: Dict[str, Any]) -> Optional[Any]:
         location_id = header.get('ship_from_location_id')
         if not _blank(location_id):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT org_id FROM %s WHERE id = ?' % _location_table(),
                 [location_id])
             if rows:
@@ -2637,7 +2640,7 @@ class SerialNumberService:
         columns.append('created_at')
         values.append(now_str())
         try:
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (%s) VALUES (%s)' % (
                     _serial_tx_table(), ', '.join(columns),
                     ', '.join(['?'] * len(columns))), values)
@@ -2653,7 +2656,7 @@ class SerialNumberService:
         """按 (serial_id, txn_type, doc_type, doc_id, line_id) 反查既有事件。"""
         if fields.get('doc_id') is None or fields.get('line_id') is None:
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
             'AND doc_type IS ? AND doc_id = ? AND line_id = ?'
             % _serial_tx_table(),
