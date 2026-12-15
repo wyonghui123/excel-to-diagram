@@ -277,7 +277,7 @@ performance 域 13 个未跟踪 schema（`performance_*`、`goal`、`calibration
 |---|---|---|
 | B8a | `3be7c5e8` | ✅ SSOT 棘轮/边界 22/22；retail_transaction 27/27、return/approval 服务回归通过（`test_create_cross_store_requires_switch` 为基线种子重复参数行导致的既有失败，非本批引入）；loader 无 case/payslip S1；临时库 `v580/v581` 后 `bo_completeness` 0 ERROR/1 WARN；`lint_metamodel --all` & 常规 platform_check 0 violation/0 ERROR；`gen_capability_matrix --check` 仅剩漂移（待 WIP 合入后重生成） |
 | B8 | `4a67ccb5` | ✅ `lint_metamodel --all` 0 violation（field-policies 覆盖 72/72、73 对象已声明）；`declaration_gate` 0/0；`test_state_field_policy_all` 18 passed/16 skipped（quarantine）；`gen_state_field_matrix` version `637a28faea49`；`gen_capability_matrix --check` 无 loader S1（仅剩产物漂移待 WIP 后重生成） |
-| B9 | 待执行 | 待执行 |
+| B9 | `e2502e63`（部分） | ✅ 已完成 3.2：`process_instance` 改 `business_object` + 补 `document`（state_field: state）/ `states` 13 态 / 13 条 `transitions` / `state_field_policies`；`test_process_instance_service` 8/8；`lint_metamodel --all` 0 violation（覆盖 73/73）；`declaration_gate` 0/0；`gen_capability_matrix --check` 无 loader S1。⏳ 待续：3.1 七个单据行 `transitions`/`rules`/`action_runtime` 清理及动作迁抬头；3.3 主数据 11 个 `status_enum` 基线；3.4 `configuration` 流约束。另 6.4 `relationship.source_not_equal_target` 已补 `triggers: [before_save]` |
 | B10 | 待执行 | 待执行 |
 | B11 | 待执行 | 待执行 |
 | B12 | 待执行 | 待执行 |
