@@ -425,12 +425,18 @@ class BOFramework:
         原逻辑从 execute() 抽出，供事务包裹路径和原路径共用。
         """
         self._ensure_async_engine()
+        # [D14-05 2026-12-15] 行级敏感读面过滤：查询前注入隐含条件，返回前兜底剔除/拒绝
+        from meta.core.row_visibility import (
+            inject_query_condition, apply_read_result_filter,
+        )
+        inject_query_condition(context)
         if self._async_engine is not None:
             self._execute_interceptors_async(context)
         else:
             self._execute_before_interceptors(context)
             self._execute_core(context)
             self._execute_after_interceptors(context)
+        apply_read_result_filter(context)
 
     def _load_old_data(self, context: ActionContext):
         if context.old_data is not None:
