@@ -319,3 +319,9 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 > 状态（v0.26，2026-12-15）：**R-9 / R-10 / R-11 / R-12 已修复并验证**（迁移 `v576__retail_return_inventory_align.py` + `retail_return_posting.py` + `retail_return_service.py`；测试 `test_retail_return_service.py` 30、`test_v576_retail_return_inventory_align.py` 2、R5 API 5 / 守卫 7 / 枚举 37、R6 日结 18 全绿；详见 spec §12.7.14 D）。
 >
 > 状态（v0.27，2026-12-15）：**R-4 / R-5 / R-7 / R-8 / R-13 / R-14 已完成并验证**——R-4 OpenAPI 重写 + `test_retail_api_contract.py` 漂移门禁；R-5 `test_retail_full_flow_e2e.py` 全链路 E2E（顺带修复 R6 日结两处 `float/Decimal` 混算）；R-7 线上 pickup 退货断言；R-8 `test_retail_declarations.py` 元数据遍历式；R-13 `status` 注明 `reversed` 预留；R-14 索引 `ix_retail_transaction_member`（v577）+ `GET /retail/transactions?member_ref=`。**无需业务决策项已清零**，剩余仅需决策项：R-1 / R-2 / R-3 / R-6 / R-15。
+>
+> 研究结论（2026-12-15，头部产品对标）：
+> - **R-1 / R-3 → 随财务域一起做**：退款执行/清分与红冲发票分别属 L1 支付域与发票/税务域；零售只登记事实与引用（`retail_payments(out)`、`retail_returns`），待财务域定义 `credit_note/refund_execution`、红冲发票接口后做适配。
+> - **R-2 → 必要性低，建议关闭/挂起**：纯 POS 头部均单步处置；R5 已有 `restock/repair→receipt(inspection)/scrap→issue(blocked)`；仅门店设待检区/集中质检时走 `receipt_lines` 到货/拒收链路，不新增退货行列。
+> - **R-6 → 条件性，建议延后**：Oracle Xstore 支持单台双钱箱，D365 每硬件配置 2 钱箱/共享钱箱，Shopify 2026 现金管理转向「钱箱为中心、多设备共享」。触发条件：共享收银台 / 双钱箱 / 多设备共用一个钱箱；届时将钱箱实体从班次解耦。
+> - **R-15 → 建议关闭**：头部主流 1:1（Shopify / SAP ARM / D365 一退换生成一张新单；Square / Lightspeed 同车结算）；一对多由多次部分退货各自 1:1 实现（Oracle OMS），维持 D-R99。
