@@ -455,3 +455,19 @@ ui_view_config:
           - is_extended
           - extended_due_at
           - note
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: PLANNED, label: "待转换", category: initial, seq: 1}
+  - {code: CONVERTED, label: "已转工单", category: terminal, seq: 2}
+  - {code: SKIPPED, label: "已跳过", category: terminal, seq: 3}
+  - {code: CANCELLED, label: "已取消", category: terminal, seq: 4}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  CONVERTED:
+    readonly: [due_at, org_id]
+  SKIPPED:
+    readonly: [due_at, org_id]
+  CANCELLED:
+    readonly: [due_at, org_id]

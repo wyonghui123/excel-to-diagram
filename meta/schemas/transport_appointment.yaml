@@ -431,3 +431,22 @@ transitions:
     from: [requested, confirmed, checked_in]
     to: cancelled
     permission: transport_appointment:cancel
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: requested, label: "requested", category: initial, seq: 1}
+  - {code: confirmed, label: "confirmed", category: normal, seq: 2}
+  - {code: checked_in, label: "checked_in", category: normal, seq: 3}
+  - {code: completed, label: "completed", category: terminal, seq: 4}
+  - {code: cancelled, label: "cancelled", category: terminal, seq: 5}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  confirmed:
+    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  checked_in:
+    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  completed:
+    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
+  cancelled:
+    readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]

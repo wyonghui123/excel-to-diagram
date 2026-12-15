@@ -699,3 +699,25 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: open, label: "开放", category: initial, seq: 1}
+  - {code: partially_fulfilled, label: "部分核销", category: normal, seq: 2}
+  - {code: fulfilled, label: "已核销", category: terminal, seq: 3}
+  - {code: closed, label: "已关闭", category: terminal, seq: 4}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 5}
+  - {code: expired, label: "已过期", category: terminal, seq: 6}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  partially_fulfilled:
+    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
+  fulfilled:
+    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
+  closed:
+    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
+  cancelled:
+    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
+  expired:
+    readonly: [reservation_no, org_id, owner_party_id, qty_reserved]

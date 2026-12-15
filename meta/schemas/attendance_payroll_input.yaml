@@ -586,3 +586,16 @@ rules:
     to_state: EXPORTED
     triggers: [before_update]
     action_ref: "attendance_payroll_input:export"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: DRAFT, label: "草稿", category: initial, seq: 1}
+  - {code: READY, label: "就绪", category: normal, seq: 2}
+  - {code: EXPORTED, label: "已导出", category: terminal, seq: 3}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  READY:
+    readonly: [org_id]
+  EXPORTED:
+    readonly: [org_id]

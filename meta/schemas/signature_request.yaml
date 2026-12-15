@@ -275,3 +275,31 @@ ui_view_config:
       - {key: basic, label: 基本信息, section_keys: [basic]}
       - {key: links, label: 业务挂载, section_keys: [links]}
       - {key: timing, label: 时间, section_keys: [timing]}
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: pending, label: "待发送", category: normal, seq: 2}
+  - {code: in_progress, label: "签署中", category: normal, seq: 3}
+  - {code: completed, label: "已完成", category: terminal, seq: 4}
+  - {code: declined, label: "已拒绝", category: terminal, seq: 5}
+  - {code: expired, label: "已过期", category: terminal, seq: 6}
+  - {code: cancelled, label: "已撤回", category: terminal, seq: 7}
+  - {code: failed, label: "失败", category: terminal, seq: 8}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  pending:
+    readonly: [request_no]
+  in_progress:
+    readonly: [request_no]
+  completed:
+    readonly: [request_no]
+  declined:
+    readonly: [request_no]
+  expired:
+    readonly: [request_no]
+  cancelled:
+    readonly: [request_no]
+  failed:
+    readonly: [request_no]

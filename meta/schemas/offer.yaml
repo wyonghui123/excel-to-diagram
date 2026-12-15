@@ -1066,3 +1066,28 @@ rules:
     to_state: EXPIRED
     triggers: [before_update]
     action_ref: "offer:expire"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: DRAFT, label: "草稿", category: initial, seq: 1}
+  - {code: PENDING_APPROVAL, label: "待审批", category: normal, seq: 2}
+  - {code: ISSUED, label: "已签发", category: normal, seq: 3}
+  - {code: ACCEPTED, label: "已接受", category: normal, seq: 4}
+  - {code: DECLINED, label: "已拒绝", category: terminal, seq: 5}
+  - {code: EXPIRED, label: "已过期", category: terminal, seq: 6}
+  - {code: WITHDRAWN, label: "已撤回", category: terminal, seq: 7}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  PENDING_APPROVAL:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  ISSUED:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  ACCEPTED:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  DECLINED:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  EXPIRED:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
+  WITHDRAWN:
+    readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]

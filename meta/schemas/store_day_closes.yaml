@@ -513,3 +513,22 @@ guards:
     actions: [crud_update]
   - name: retail_day_close
     actions: [crud_update]
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: open, label: "待盘点", category: initial, seq: 1}
+  - {code: counting, label: "盘点中", category: normal, seq: 2}
+  - {code: balanced, label: "已调平", category: normal, seq: 3}
+  - {code: diff_pending, label: "差异待处理", category: normal, seq: 4}
+  - {code: closed, label: "已关账", category: terminal, seq: 5}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  counting:
+    readonly: [store_id, business_date, sales_net_amount, refund_amount, discount_amount]
+  balanced:
+    readonly: [store_id, business_date, sales_net_amount, refund_amount, discount_amount]
+  diff_pending:
+    readonly: [store_id, business_date, sales_net_amount, refund_amount, discount_amount]
+  closed:
+    readonly: [store_id, business_date, sales_net_amount, refund_amount, discount_amount]

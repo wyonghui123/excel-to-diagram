@@ -256,3 +256,10 @@ ui_view_config:
   detail:
     showChangeHistory: true
     showRelations: true
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  published:
+    readonly: [template_id, version_no]
+  retired:
+    readonly: [template_id, version_no]

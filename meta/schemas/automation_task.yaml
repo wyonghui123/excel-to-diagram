@@ -713,3 +713,28 @@ transitions:
   - action: retry
     from: [failed]
     to: dispatched
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: created, label: "已创建", category: initial, seq: 1}
+  - {code: dispatched, label: "已下发", category: normal, seq: 2}
+  - {code: accepted, label: "已受理", category: normal, seq: 3}
+  - {code: in_progress, label: "执行中", category: normal, seq: 4}
+  - {code: completed, label: "已完成", category: terminal, seq: 5}
+  - {code: failed, label: "已失败", category: normal, seq: 6}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 7}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  dispatched:
+    readonly: [task_no]
+  accepted:
+    readonly: [task_no]
+  in_progress:
+    readonly: [task_no]
+  completed:
+    readonly: [task_no]
+  failed:
+    readonly: [task_no]
+  cancelled:
+    readonly: [task_no]

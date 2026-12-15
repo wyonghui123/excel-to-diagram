@@ -473,3 +473,19 @@ rules:
     to_state: CLOSED
     triggers: [before_update]
     action_ref: "payroll_period:close"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: OPEN, label: "开放", category: initial, seq: 1}
+  - {code: LOCKED, label: "已锁定", category: normal, seq: 2}
+  - {code: EXPORTED, label: "已导出", category: normal, seq: 3}
+  - {code: CLOSED, label: "已归档", category: terminal, seq: 4}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  LOCKED:
+    readonly: [period_code]
+  EXPORTED:
+    readonly: [period_code]
+  CLOSED:
+    readonly: [period_code]

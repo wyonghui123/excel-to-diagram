@@ -665,3 +665,13 @@ doc_flow:
   pools:
     - pool: transfer
     - pool: inventory_issue
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: active, label: "有效", category: initial, seq: 1}
+  - {code: reversed, label: "已冲销", category: terminal, seq: 2}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  reversed:
+    readonly: [demand_need_date, demand_line_no, allocated_amount]

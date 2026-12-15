@@ -157,6 +157,10 @@ def _collect():
         # 事实单据 = 声明了单据画像，或已声明状态字段矩阵（spec §5.2 的 15 张口径）。
         if not document and not declared and not inline:
             continue
+        # [B8 2026-12-16] 覆盖分母仅含有状态维度的事实单据：document.state_field 为空
+        # 且未声明任何状态矩阵的纯事实档案（asset_task 等）不适用状态×字段策略。
+        if not (str(document.get("state_field") or "") or declared or inline):
+            continue
         if object_id in STATE_FIELD_POLICY_EXEMPT:
             continue
 

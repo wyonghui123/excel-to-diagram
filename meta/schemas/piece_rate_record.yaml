@@ -1001,3 +1001,16 @@ rules:
     to_state: REVERSED
     triggers: [before_update]
     action_ref: "piece_rate_record:reverse"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: DRAFT, label: "草稿", category: initial, seq: 1}
+  - {code: CONFIRMED, label: "已确认", category: normal, seq: 2}
+  - {code: REVERSED, label: "已冲正", category: terminal, seq: 3}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  CONFIRMED:
+    readonly: [employee_id, work_date, process_code, good_qty, defect_qty, unit_price, amount]
+  REVERSED:
+    readonly: [employee_id, work_date, process_code, good_qty, defect_qty, unit_price, amount]

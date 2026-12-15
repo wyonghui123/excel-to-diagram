@@ -867,3 +867,31 @@ rules:
     to_state: reversed
     triggers: [before_update]
     action_ref: "delivery:reverse"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: released, label: "已下达", category: normal, seq: 2}
+  - {code: shipped, label: "已发运", category: normal, seq: 3}
+  - {code: arrived, label: "已到达", category: normal, seq: 4}
+  - {code: posted, label: "已过账", category: normal, seq: 5}
+  - {code: closed, label: "已关闭", category: terminal, seq: 6}
+  - {code: reversed, label: "已红冲", category: terminal, seq: 7}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 8}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  released:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  shipped:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  arrived:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  posted:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  closed:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  reversed:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+  cancelled:
+    readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]

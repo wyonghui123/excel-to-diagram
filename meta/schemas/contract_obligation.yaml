@@ -307,3 +307,12 @@ rules:
     to_state: waived
     triggers: [before_update]
     action_ref: "contract_obligation:waive"
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  overdue:
+    readonly: [due_date, amount]
+  done:
+    readonly: [due_date, amount]
+  waived:
+    readonly: [due_date, amount]

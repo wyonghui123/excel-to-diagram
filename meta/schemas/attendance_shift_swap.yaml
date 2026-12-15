@@ -1023,3 +1023,25 @@ action_runtime:
             request_id: {type: integer}
             already_applied: {type: boolean}
         message: {type: string}
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: pending_peer, label: "待对方确认", category: normal, seq: 2}
+  - {code: pending_approval, label: "待审批", category: normal, seq: 3}
+  - {code: applied, label: "已生效", category: terminal, seq: 4}
+  - {code: rejected, label: "已驳回", category: terminal, seq: 5}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 6}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  pending_peer:
+    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
+  pending_approval:
+    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
+  applied:
+    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
+  rejected:
+    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]
+  cancelled:
+    readonly: [requester_employee_id, target_employee_id, work_date, shift_id]

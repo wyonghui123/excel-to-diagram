@@ -1212,3 +1212,31 @@ rules:
     to_state: WAIVED
     triggers: [before_update]
     action_ref: "benefit_enrollment:waive"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: DRAFT, label: "草稿", category: initial, seq: 1}
+  - {code: SUBMITTED, label: "已提交", category: normal, seq: 2}
+  - {code: APPROVED, label: "已批准", category: normal, seq: 3}
+  - {code: ACTIVE, label: "生效", category: normal, seq: 4}
+  - {code: ENDED, label: "已终止", category: terminal, seq: 5}
+  - {code: REJECTED, label: "已驳回", category: terminal, seq: 6}
+  - {code: CANCELLED, label: "已取消", category: terminal, seq: 7}
+  - {code: WAIVED, label: "已放弃", category: terminal, seq: 8}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  SUBMITTED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  APPROVED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  ACTIVE:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  ENDED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  REJECTED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  CANCELLED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]
+  WAIVED:
+    readonly: [employee_id, coverage_amount, deduction_start_period_id, deduction_end_period_id]

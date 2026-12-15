@@ -697,3 +697,19 @@ rules:
     to_state: NO_SHOW
     triggers: [before_update]
     action_ref: "interview:no_show"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: SCHEDULED, label: "已排期", category: initial, seq: 1}
+  - {code: COMPLETED, label: "已完成", category: terminal, seq: 2}
+  - {code: CANCELLED, label: "已取消", category: terminal, seq: 3}
+  - {code: NO_SHOW, label: "未到场", category: normal, seq: 4}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  COMPLETED:
+    readonly: [interviewer_id, org_unit_id, round_no]
+  CANCELLED:
+    readonly: [interviewer_id, org_unit_id, round_no]
+  NO_SHOW:
+    readonly: [interviewer_id, org_unit_id, round_no]

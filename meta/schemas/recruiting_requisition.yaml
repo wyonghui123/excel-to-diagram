@@ -811,3 +811,25 @@ rules:
     to_state: CANCELLED
     triggers: [before_update]
     action_ref: "recruiting_requisition:cancel"
+
+# [B8 2026-12-16] 状态目录（与 status 取值域对齐；loader S1 口径）
+states:
+  - {code: DRAFT, label: "草稿", category: initial, seq: 1}
+  - {code: PENDING_APPROVAL, label: "待审批", category: normal, seq: 2}
+  - {code: OPEN, label: "开放", category: normal, seq: 3}
+  - {code: ON_HOLD, label: "冻结", category: normal, seq: 4}
+  - {code: CLOSED, label: "已关闭", category: terminal, seq: 5}
+  - {code: CANCELLED, label: "已取消", category: terminal, seq: 6}
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  PENDING_APPROVAL:
+    readonly: [requisition_no, position_id, org_unit_id, target_start_date]
+  OPEN:
+    readonly: [requisition_no, position_id, org_unit_id, target_start_date]
+  ON_HOLD:
+    readonly: [requisition_no, position_id, org_unit_id, target_start_date]
+  CLOSED:
+    readonly: [requisition_no, position_id, org_unit_id, target_start_date]
+  CANCELLED:
+    readonly: [requisition_no, position_id, org_unit_id, target_start_date]

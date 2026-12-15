@@ -637,3 +637,16 @@ rules:
     to_state: cancelled
     triggers: [before_update]
     action_ref: "task_group:task_group_cancel"
+
+# [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
+state_field_policies:
+  released:
+    readonly: [group_no, planned_start_at, org_id]
+  assigned:
+    readonly: [group_no, planned_start_at, org_id]
+  in_progress:
+    readonly: [group_no, planned_start_at, org_id]
+  closed:
+    readonly: [group_no, planned_start_at, org_id]
+  cancelled:
+    readonly: [group_no, planned_start_at, org_id]
