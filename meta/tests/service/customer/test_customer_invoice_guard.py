@@ -4,6 +4,7 @@
 依据: docs/specs/s8-customer-invoice-wave-a/spec.md §6（守卫 8 条）
 夹具: meta/tests/factories/_customer_invoice_helpers.py
 """
+import re
 import types
 from decimal import Decimal
 
@@ -369,9 +370,13 @@ def test_posted_to_reversed_delegates_reverse():
     red = conn.execute(
         'SELECT invoice_no FROM customer_invoices '
         'WHERE reversal_of_invoice_id = ?', [created['id']]).fetchone()
-    # 红票号按单据号服务当期生成（期间随运行日期变化），断言与落库一致而非硬编码期间
+    # 红票号按单据号服务当期生成（期间随运行日期变化，故不硬编码期间），
+    # 但格式与流水号必须严格符合 SRV-{DATE:yyyymm}-{SEQ:5}，且与落库一致
     assert red is not None
-    assert context.result.data['red_invoice_no'] == red[0]
+    red_no = context.result.data['red_invoice_no']
+    assert re.fullmatch(r'SRV-\d{6}-\d{5}', red_no), red_no
+    assert red_no.endswith('-00001'), red_no
+    assert red_no == red[0]
     assert params == {'id': created['id'], 'status': 'reversed'}
 
 

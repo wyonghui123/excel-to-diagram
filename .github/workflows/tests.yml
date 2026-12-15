@@ -1,7 +1,7 @@
 name: Tests
 
 # 两档策略（实测基线 2026-11-14，Python 3.14 / Windows 单进程）：
-#   Tier 1 (push / PR)  -> engine 162 例 ~10s + unit 6636 例 ~15min
+#   Tier 1 (push / PR)  -> engine 162 例 ~10s + unit 6636 例 ~15min，并采集/上传覆盖率
 #   Tier 2 (夜间 schedule / 手动) -> full suite（含 integration / api / performance）
 #
 # 注: 项目测试未做 xdist 并行（test.py 固定 -n 0，DB 共享），故 Tier 1 为串行。
@@ -57,11 +57,35 @@ jobs:
     - name: Engine tests
       # meta/tests/test_*_eng.py：核心引擎用例（condition / scope / feature / metrics / nested_where 等）
       run: |
-        pytest meta/tests/test_*_eng.py -q --tb=short
+        pytest meta/tests/test_*_eng.py -q --tb=short --cov=meta
 
     - name: Unit tests
+      # [D14-15] PR/push 也采集覆盖率，patch/project 门禁（codecov.yml only_pulls）才有数据
       run: |
-        pytest -m "unit and not deprecated" -q --tb=short
+        pytest -m "unit and not deprecated" -q --tb=short --cov=meta --cov-append --cov-report=xml --cov-report=term-missing
+
+    - name: Upload coverage
+      if: always()
+      uses: codecov/codecov-action@v4
+      with:
+        file: ./coverage.xml
+        fail_ci_if_error: false
+
+    - name: Coverage summary
+      if: always()
+      continue-on-error: true
+      run: python -m coverage report --skip-covered > coverage-report.txt
+
+    - name: Upload coverage artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-pr
+        path: |
+          coverage.xml
+          coverage-report.txt
+        if-no-files-found: warn
+        retention-days: 14
 
   frontend-unit:
     name: Frontend (Vitest)

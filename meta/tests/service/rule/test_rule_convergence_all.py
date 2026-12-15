@@ -600,9 +600,8 @@ def test_org_scope_candidates_are_derived():
     required = required_org_scope_bos(registry_obj)
     assert required
     assert required.issubset(candidates)
-    # 推导集合随 schema 增删浮动（2026-12-13 HCM/购物域落地后 129 → 144），
-    # 护栏只守「不倒退、不硬编码清单」，不锁死具体数量。
-    assert len(required) >= 129
+    # [D14-15 回收] 锁定推导数量，禁止用 >= 放宽掩盖集合漂移
+    assert len(required) == 144
     import meta.core.org_scope_validator as validator_module
     assert not hasattr(validator_module, 'REQUIRED_ORG_SCOPE_BOS')
 

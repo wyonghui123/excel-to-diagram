@@ -1,36 +1,37 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 559 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 560 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (433)
+## （根目录） (434)
 
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1574 行 · 2026-12-15
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 1812 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
-- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1925 行 · 2026-12-15
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1940 行 · 2026-12-15
+- [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [零售 POS 头部产品研究（第三轮）：交易上传 / 交易号 / 作废 / 折扣分摊 / 支付幂等](research-retail-pos-transaction-2026-12-14.md) · 163 行 · 2026-12-14
 - [零售 POS 头部产品研究（第二轮）：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决](research-retail-head-products-r2-2026-12-14.md) · 162 行 · 2026-12-14
+- [零售头部产品研究（二）：SAP · Dynamics 365 · Shopify · 中国连锁](research-retail-head-products-2026-12-13.md) · 196 行 · 2026-12-14
 - [零售日结对账头部产品研究（第四轮）：日结边界 / 现金口径 / 差异审批 / 在途交易 / 外部对账](research-retail-day-close-2026-12-14.md) · 216 行 · 2026-12-14
+- [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-14
 - [HR 知识库是否要为智能体 AI 预留：行业研究（2026-12）](research-hcm-kb-agentic-ai-2026-12-14.md) · 222 行 · 2026-12-14
 - [HCM B6 HR 工单：Oracle Fusion Help Desk / Workday Help 对标研究](research-hcm-hr-helpdesk-b6-2026-12-14.md) · 195 行 · 2026-12-14
+- [Oracle Fusion 与 Salesforce 的「零售」能力研究（订单寻源 · 门店履约 · 零售执行）](research-fusion-salesforce-retail-2026-12-13.md) · 245 行 · 2026-12-14
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
 - [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 613 行 · 2026-12-13
 - [HCM 薪酬结果承接与工资条（B1.1 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 403 行 · 2026-12-13
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
-- [零售头部产品研究（二）：SAP · Dynamics 365 · Shopify · 中国连锁](research-retail-head-products-2026-12-13.md) · 196 行 · 2026-12-13
-- [国内零售头部产品研究（三）：大型连锁 / 中小连锁 / SaaS 两级 / 生鲜特殊规则](research-retail-cn-head-products-2026-12-13.md) · 280 行 · 2026-12-13
 - [招聘（ATS）头部产品竞品研究：Fusion / Workday 之外](research-recruiting-head-vendors-2026-12-13.md) · 367 行 · 2026-12-13
 - [招聘 ATS（B2）缺口维度竞品研究：9 个未覆盖能力](research-recruiting-gaps-2026-12-13.md) · 160 行 · 2026-12-13
 - [商品主数据头部产品研究（四）：变体 · 条码 · 包装换算 · 称重 · 可售范围](research-item-master-data-2026-12-13.md) · 196 行 · 2026-12-13
 - [Fusion / Workday 招聘（Recruiting）对标研究](research-fusion-workday-recruiting-2026-12-13.md) · 361 行 · 2026-12-13
-- [Oracle Fusion 与 Salesforce 的「零售」能力研究（订单寻源 · 门店履约 · 零售执行）](research-fusion-salesforce-retail-2026-12-13.md) · 245 行 · 2026-12-13
 - [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 410 行 · 2026-12-12
 - [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 622 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
@@ -53,16 +54,18 @@
 - [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1792 行 · 2026-12-11
 - [HCM 考勤与假勤（Attendance & Leave）：实施规格](spec-hcm-attendance-leave-2026-12-10.md) · 1064 行 · 2026-12-11
 - [考勤与假勤：Fusion / Workday 对标与八项拍板建议](decision-hcm-attendance-2026-12-10.md) · 231 行 · 2026-12-11
+- [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-10
 - [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 655 行 · 2026-12-10
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
+- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-10
+- [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-10
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 646 行 · 2026-12-10
 - [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
+- [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-10
 - [全球与亚洲头部考勤产品研究：能力对标与遗漏补充](research-global-attendance-products-2026-12-10.md) · 153 行 · 2026-12-10
 - [Oracle Fusion 考勤深研：Absence / Time & Labor / Scheduling](research-fusion-attendance-2026-12-10.md) · 363 行 · 2026-12-10
 - [中国头部考勤/假勤产品方案研究](research-cn-attendance-products-2026-12-10.md) · 354 行 · 2026-12-10
-- [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-09
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1040 行 · 2026-12-09
-- [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-09
 - [HCM 合规子域（背景调查 / 职业健康 / 安全许可）：实施规格](spec-hcm-compliance-subdomain-2026-12-09.md) · 397 行 · 2026-12-09
 - [PII 可揭示目标元数据化（去硬编码）：实施规格](spec-pii-metadata-driven-targets-2026-12-08.md) · 390 行 · 2026-12-08
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-08
@@ -71,57 +74,55 @@
 - [职位、组织与权限的关系研究（M0 专项）](research-hcm-m0-position-org-permission-2026-12-08.md) · 314 行 · 2026-12-08
 - [HCM 基础主数据与入转调离：头部产品对标研究](research-hcm-m0-core-master-data-benchmark-2026-12-08.md) · 206 行 · 2026-12-08
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
-- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-06
 - [前端分层执行 Spec（WP1–WP4）](spec-frontend-layering-execution-2026-12-05.md) · 441 行 · 2026-12-06
+- [Workday 劳动力管理（Workforce Management）研究报告](research-workday-workforce-management-2026-12-05.md) · 465 行 · 2026-12-06
 - [Siemens Teamcenter PLM 对象模型深化研究](research-teamcenter-plm-object-model-2026-12-06.md) · 704 行 · 2026-12-06
+- [SAP 劳动力管理研究报告](research-sap-workforce-management-2026-12-05.md) · 518 行 · 2026-12-06
 - [SAP PLM 对象模型深化研究（经典 ECM 主线）](research-sap-plm-object-model-2026-12-06.md) · 575 行 · 2026-12-06
-- [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-06
+- [SAP Fieldglass 外部劳动力管理研究报告](research-sap-fieldglass-external-workforce-2026-12-05.md) · 487 行 · 2026-12-06
+- [Oracle Fusion Cloud HCM 与 Workday HCM 对比研究报告](research-oracle-fusion-vs-workday-hcm-2026-12-05.md) · 416 行 · 2026-12-06
+- [Oracle Fusion HCM 与 Workday HCM 深度分析](research-hcm-person-org-headcount-deep-dive-2026-12-05.md) · 371 行 · 2026-12-06
+- [Oracle Fusion HCM 与 Workday HCM：入转调离的对象模型与流程细化](research-hcm-object-model-hire-transfer-exit-2026-12-05.md) · 865 行 · 2026-12-06
+- [Oracle Fusion 劳动力管理研究报告](research-fusion-workforce-management-2026-12-05.md) · 473 行 · 2026-12-06
+- [Oracle Fusion Cloud PLM 对象模型深化研究](research-fusion-plm-object-model-2026-12-05.md) · 753 行 · 2026-12-06
+- [Oracle Fusion Cloud PLM 深化研究：产品数据、BOM 与工程变更](research-fusion-plm-2026-12-05.md) · 409 行 · 2026-12-06
+- [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1647 行 · 2026-12-05
 - [P2：验收 / 上门服务移动端执行规范（单一事实 + 元数据模型驱动）](spec-service-acceptance-mobile-execution-2026-12-04.md) — 已实施 · 508 行 · 2026-12-05
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-05
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 1033 行 · 2026-12-05
 - [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 567 行 · 2026-12-05
-- [Workday 劳动力管理（Workforce Management）研究报告](research-workday-workforce-management-2026-12-05.md) · 465 行 · 2026-12-05
-- [SAP 劳动力管理研究报告](research-sap-workforce-management-2026-12-05.md) · 518 行 · 2026-12-05
-- [SAP Fieldglass 外部劳动力管理研究报告](research-sap-fieldglass-external-workforce-2026-12-05.md) · 487 行 · 2026-12-05
-- [Oracle Fusion Cloud HCM 与 Workday HCM 对比研究报告](research-oracle-fusion-vs-workday-hcm-2026-12-05.md) · 416 行 · 2026-12-05
-- [Oracle Fusion HCM 与 Workday HCM 深度分析](research-hcm-person-org-headcount-deep-dive-2026-12-05.md) · 371 行 · 2026-12-05
-- [Oracle Fusion HCM 与 Workday HCM：入转调离的对象模型与流程细化](research-hcm-object-model-hire-transfer-exit-2026-12-05.md) · 865 行 · 2026-12-05
-- [Oracle Fusion 劳动力管理研究报告](research-fusion-workforce-management-2026-12-05.md) · 473 行 · 2026-12-05
-- [Oracle Fusion Cloud PLM 对象模型深化研究](research-fusion-plm-object-model-2026-12-05.md) · 753 行 · 2026-12-05
-- [Oracle Fusion Cloud PLM 深化研究：产品数据、BOM 与工程变更](research-fusion-plm-2026-12-05.md) · 409 行 · 2026-12-05
+- [平台分层治理：代码瘦身与解耦实施方案（防回归版）](spec-platform-layering-code-slimming-2026-12-04.md) · 445 行 · 2026-12-05
+- [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-05
+- [CRM 域构建方案（平台内落地，单一大事实源版）](spec-crm-platform-2026-12-04.md) · 746 行 · 2026-12-05
+- [采购组织/法人建模与会签审批 — 决策研究（Q1/Q5）](research-supplier-org-approval-2026-12-04.md) · 156 行 · 2026-12-05
+- [SAP S/4HANA 与 Workday 供应商生命周期管理研究报告](research-supplier-lifecycle-sap-workday-2026-12-03.md) · 400 行 · 2026-12-05
+- [JAGGAER / GEP SMART / Zycus 供应商生命周期管理竞品研究报告](research-supplier-lifecycle-jaggaer-gep-zycus-2026-12-03.md) · 338 行 · 2026-12-05
+- [Oracle Fusion Cloud 供应商生命周期管理研究报告](research-supplier-lifecycle-fusion-2026-12-03.md) · 269 行 · 2026-12-05
+- [Coupa 与 Ivalua 供应商生命周期管理研究报告](research-supplier-lifecycle-coupa-ivalua-2026-12-03.md) · 331 行 · 2026-12-05
+- [供应商生命周期管理 — 跨产品横向对标合并](research-supplier-lifecycle-benchmark-2026-12-03.md) · 201 行 · 2026-12-05
+- [SAP Ariba 供应商生命周期管理研究报告](research-supplier-lifecycle-ariba-2026-12-03.md) · 365 行 · 2026-12-05
+- [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-05
+- [Salesforce 客户关系管理（CRM）研究报告](research-salesforce-crm-2026-12-04.md) · 572 行 · 2026-12-05
+- [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-05
+- [全球头部 CRM 产品研究报告](research-global-crm-2026-12-04.md) · 281 行 · 2026-12-05
+- [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-05
+- [Oracle Fusion Cloud 客户生命周期管理研究报告](research-customer-lifecycle-fusion-2026-12-04.md) · 309 行 · 2026-12-05
+- [Oracle Fusion Cloud 客户关系管理（CRM）研究报告](research-crm-fusion-2026-12-04.md) · 328 行 · 2026-12-05
+- [中国头部 CRM 产品研究报告](research-cn-crm-2026-12-04.md) · 595 行 · 2026-12-05
+- [CLM 专线竞品研究（战略合同层视角）](research-clm-specialists-2026-12-03.md) · 315 行 · 2026-12-05
+- [头部产品平台分层与治理对标（2026-12-03）](analysis-platform-l1-governance-competitive-2026-12-03.md) · 79 行 · 2026-12-05
 - [统一作业层移动端执行规范（单一事实 + 元数据模型驱动）](spec-unified-task-mobile-execution-2026-12-04.md) — 草案 · 286 行 · 2026-12-04
-- [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1647 行 · 2026-12-04
 - [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 987 行 · 2026-12-04
 - [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 510 行 · 2026-12-04
-- [平台分层治理：代码瘦身与解耦实施方案（防回归版）](spec-platform-layering-code-slimming-2026-12-04.md) · 445 行 · 2026-12-04
 - [电子签 P1 收口：发起入口 / 到期作业 / 失败补偿 —— Spec + RFC](spec-platform-e-signature-p1-closure-2026-12-04.md) · 703 行 · 2026-12-04
-- [CRM 域构建方案（平台内落地，单一大事实源版）](spec-crm-platform-2026-12-04.md) · 746 行 · 2026-12-04
-- [采购组织/法人建模与会签审批 — 决策研究（Q1/Q5）](research-supplier-org-approval-2026-12-04.md) · 156 行 · 2026-12-04
-- [SAP S/4HANA 与 Workday 供应商生命周期管理研究报告](research-supplier-lifecycle-sap-workday-2026-12-03.md) · 400 行 · 2026-12-04
-- [JAGGAER / GEP SMART / Zycus 供应商生命周期管理竞品研究报告](research-supplier-lifecycle-jaggaer-gep-zycus-2026-12-03.md) · 338 行 · 2026-12-04
-- [Coupa 与 Ivalua 供应商生命周期管理研究报告](research-supplier-lifecycle-coupa-ivalua-2026-12-03.md) · 331 行 · 2026-12-04
-- [供应商生命周期管理 — 跨产品横向对标合并](research-supplier-lifecycle-benchmark-2026-12-03.md) · 201 行 · 2026-12-04
-- [Salesforce 客户关系管理（CRM）研究报告](research-salesforce-crm-2026-12-04.md) · 572 行 · 2026-12-04
-- [全球头部 CRM 产品研究报告](research-global-crm-2026-12-04.md) · 281 行 · 2026-12-04
-- [Oracle Fusion Cloud 客户生命周期管理研究报告](research-customer-lifecycle-fusion-2026-12-04.md) · 309 行 · 2026-12-04
-- [Oracle Fusion Cloud 客户关系管理（CRM）研究报告](research-crm-fusion-2026-12-04.md) · 328 行 · 2026-12-04
-- [中国头部 CRM 产品研究报告](research-cn-crm-2026-12-04.md) · 595 行 · 2026-12-04
 - [电子签署前端 UI 需求（P1）](spec-signature-ui-2026-12-03.md) · 338 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
 - [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 232 行 · 2026-12-03
-- [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
-- [Oracle Fusion Cloud 供应商生命周期管理研究报告](research-supplier-lifecycle-fusion-2026-12-03.md) · 269 行 · 2026-12-03
-- [SAP Ariba 供应商生命周期管理研究报告](research-supplier-lifecycle-ariba-2026-12-03.md) · 365 行 · 2026-12-03
-- [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
-- [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03
-- [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-03
 - [电子签署头部产品横向研究（2026-12-03）](research-e-signature-head-products-2026-12-03.md) · 255 行 · 2026-12-03
-- [CLM 专线竞品研究（战略合同层视角）](research-clm-specialists-2026-12-03.md) · 315 行 · 2026-12-03
 - [电子签署 UI 实现方案（元数据驱动）](plan-signature-ui-impl-2026-12-03.md) · 234 行 · 2026-12-03
 - [电子签署实现计划（P0）](plan-e-signature-impl-2026-12-03.md) · 184 行 · 2026-12-03
 - [平台级文档抽取 / OCR 实现方案与任务分解](plan-document-extraction-impl-2026-12-02.md) · 487 行 · 2026-12-03
-- [头部产品平台分层与治理对标（2026-12-03）](analysis-platform-l1-governance-competitive-2026-12-03.md) · 79 行 · 2026-12-03
 - [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 553 行 · 2026-12-02
 - [CPQ 参考规范（Oracle Fusion CPQ · Salesforce CPQ / Revenue Cloud Advanced · SAP CPQ）](spec-cpq-reference-2026-12-01.md) · 900 行 · 2026-12-02
 - [头部 ERP/CRM 返利能力横向研究（2026-12-02）](research-rebate-landscape-2026-12-02.md) · 458 行 · 2026-12-02
@@ -137,6 +138,8 @@
 - [仓库自动化 / PLC 集成层：头部产品研究](research-warehouse-automation-integration-2026-11-30.md) · 461 行 · 2026-11-30
 - [设备层集成待办：头部产品对标研究](research-device-layer-integration-vendors-2026-11-30.md) · 289 行 · 2026-11-30
 - [批次 F 头部产品二次研究（2026-11-29）](research-batch-f-head-products-2026-11-29.md) · 242 行 · 2026-11-30
+- [工单关单收口与成本锁账 — 实现方案（2026-11-28）](plan-work-order-closure-2026-11-28.md) · 250 行 · 2026-11-30
+- [资产域规则模型接线 — 实现方案（SSOT 修订版）](plan-asset-rule-model-wiring-2026-11-22.md) — G1–G6 · 221 行 · 2026-11-30
 - [工序委外（工序外协）实现规格](spec-outsourcing-operation-2026-11-28.md) · 1758 行 · 2026-11-29
 - [作业层规则模型加固 — 实现方案](plan-asset-rule-model-hardening-2026-11-28.md) · 1460 行 · 2026-11-29
 - [WMS 主数据与基础数据——实现规格（单一事实 × 元数据驱动）](spec-wms-masterdata-foundation-impl-2026-11-23.md) · 644 行 · 2026-11-28
@@ -144,8 +147,6 @@
 - [Spec：Service 通用能力沉淀 M3（可追溯登记 / 单据动作）](spec-service-common-capability-m3-2026-11-28.md) · 338 行 · 2026-11-28
 - [Spec：大 Service 文件的业务通用能力沉淀](spec-service-common-capability-2026-11-28.md) · 416 行 · 2026-11-28
 - [生产作业层规则模型 —— 单一事实审视 + 细化实现方案](spec-production-operations-rule-model-2026-11-28.md) · 329 行 · 2026-11-28
-- [工单关单收口与成本锁账 — 实现方案（2026-11-28）](plan-work-order-closure-2026-11-28.md) · 250 行 · 2026-11-28
-- [资产域规则模型接线 — 实现方案（SSOT 修订版）](plan-asset-rule-model-wiring-2026-11-22.md) — G1–G6 · 221 行 · 2026-11-28
 - [作业层实现任务（A1–A15 · B1–B5 · C1–C6 · D1–D6）](tasks-wms-work-execution-2026-11-25.md) · 699 行 · 2026-11-27
 - [运输执行 C1–C6 任务清单](tasks-wms-transport-execution-c1-c6-2026-11-25.md) · 27 行 · 2026-11-27
 - [作业层缺口补齐：入口 / 冲销 / 幂等（实现契约 + 单一事实审视）](spec-wms-work-execution-gap-closure-2026-11-27.md) · 296 行 · 2026-11-27
@@ -158,6 +159,7 @@
 - [国内 WMS RF / 移动端技术实现研究（2026-11-27）](research-rf-mobile-tech-2026-11-27.md) · 249 行 · 2026-11-27
 - [工艺参数（过程指令 / 参数采集）头部产品研究：Oracle Fusion / SAP PP-PI / Siemens Opcenter](research-process-parameter-vendors-2026-11-27.md) · 129 行 · 2026-11-27
 - [P3-B 批 2：RF / 移动端最小可用 — 实施方案（2026-11-27）](plan-rf-mobile-batch2-2026-11-27.md) · 1259 行 · 2026-11-27
+- [运输执行 C1–C6 实现规格（决定版 · SOT 复核后）](spec-wms-transport-execution-c1-c6-2026-11-25.md) · 246 行 · 2026-11-26
 - [作业层任务看板（task-board）细化方案](spec-wms-task-board-ui-2026-11-26.md) · 184 行 · 2026-11-26
 - [WMS 确认载荷契约（TS-9）](spec-wms-confirm-payload-contract-2026-11-26.md) · 146 行 · 2026-11-26
 - [波次模板（wave_template）头部产品研究：Fusion / SAP EWM / Manhattan](research-wave-template-vendors-2026-11-26.md) · 135 行 · 2026-11-26
@@ -165,51 +167,50 @@
 - [Tasks — WMS 作业层 B4：异常升级与案接缝](tasks-wms-task-exception-case-seam-2026-11-25.md) · 44 行 · 2026-11-25
 - [MES 主数据 P1 实现任务（T1–T9 · M1 门禁）](tasks-mes-masterdata-2026-11-24.md) · 814 行 · 2026-11-25
 - [作业层统一对象模型：多场景覆盖评估（综合定稿 v2）](spec-wms-work-execution-unified-model-2026-11-23.md) · 329 行 · 2026-11-25
-- [运输执行 C1–C6 实现规格（决定版 · SOT 复核后）](spec-wms-transport-execution-c1-c6-2026-11-25.md) · 246 行 · 2026-11-25
 - [Spec — WMS 作业层 B4：异常升级与案接缝](spec-wms-task-exception-case-seam-2026-11-25.md) · 113 行 · 2026-11-25
+- [WMS 主数据与基础数据深化设计](spec-wms-masterdata-foundation-2026-11-23.md) · 432 行 · 2026-11-25
+- [WMS 域模型综合设计：对象 / 关系 / 流程](spec-wms-domain-model-synthesis-2026-11-23.md) · 486 行 · 2026-11-25
+- [运输计划产物实现规格：`freight_unit` / `freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 289 行 · 2026-11-25
+- [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 639 行 · 2026-11-25
 - [G15 P2 任务分解：销售订单任务轴 + 结构基线](spec-project-g15-eto-P2-tasks.md) — 已实施（2026-11- · 182 行 · 2026-11-25
 - [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 778 行 · 2026-11-25
 - [资产 P0 收口 Spec：B1 只读创建口拦截 + P0-8b 通用领料出库单](spec-asset-p0-8b-inventory-issue-2026-11-23.md) — draft(is_ini · 210 行 · 2026-11-25
 - [作业层二次头部产品研究（TS 项裁决建议）](research-work-execution-secondpass-2026-11-25.md) · 205 行 · 2026-11-25
+- [头部产品作业执行模型校准：生产 / 服务 / 包装 / 质检](research-work-execution-leaders-2026-11-23.md) · 156 行 · 2026-11-25
 - [作业层剩余 3 个产品确认点研究（V-3 / 包装装箱 / 分配策略）](research-work-execution-followups-2026-11-25.md) · 186 行 · 2026-11-25
-- [WMS 主数据与基础数据深化设计](spec-wms-masterdata-foundation-2026-11-23.md) · 432 行 · 2026-11-24
-- [WMS 域模型综合设计：对象 / 关系 / 流程](spec-wms-domain-model-synthesis-2026-11-23.md) · 486 行 · 2026-11-24
-- [运输计划产物实现规格：`freight_unit` / `freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 289 行 · 2026-11-24
-- [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 639 行 · 2026-11-24
+- [头部产品仓内作业对象模型研究（拣货任务）](research-wms-task-object-model-2026-11-23.md) · 436 行 · 2026-11-25
+- [其他头部 WMS 产品补充研究（主数据 / 基础数据）](research-wms-other-vendors-2026-11-23.md) · 210 行 · 2026-11-25
+- [线边仓 / 生产存储一体 / 增值服务（VAS）——覆盖度与统一模型](research-wms-lineside-vas-2026-11-23.md) · 207 行 · 2026-11-25
+- [Oracle 仓储管理（WMS）功能研究：能力全景、关键机制与平台映射](research-wm-oracle-2026-11-23.md) · 296 行 · 2026-11-25
+- [运输执行（月台/场院/装卸）头部产品研究：D365 / Manhattan / Blue Yonder / Körber](research-transport-execution-vendors-2026-11-24.md) · 147 行 · 2026-11-25
+- [运输域头部 TMS 产品对照：Manhattan / Blue Yonder / Descartes / Alpega / Transporeon / E2open](research-tms-leaders-p1-2026-11-24.md) · 200 行 · 2026-11-25
+- [作业异常与 Case：关系、升级与边界](research-task-exception-case-2026-11-24.md) · 332 行 · 2026-11-25
+- [Siemens Opcenter Execution 事务对象、流程与关系研究](research-siemens-mes-transactions-2026-11-24.md) · 178 行 · 2026-11-25
+- [SAP Transportation Management（SAP TM）研究：对象模型、主数据分层与仓储边界](research-sap-tm-2026-11-24.md) · 347 行 · 2026-11-25
+- [SAP 工厂内主数据研究：Plant / Storage Location / Work Center / PSA](research-sap-factory-masterdata-2026-11-24.md) · 270 行 · 2026-11-25
+- [SAP 仓储管理研究：EWM / WM / Stock Room Management 的对象模型、执行模型与平台映射](research-sap-ewm-2026-11-23.md) · 324 行 · 2026-11-25
+- [其他头部产品的工厂内主数据模型研究（D365 / Infor / 用友金蝶 / MES / WMS）](research-other-vendors-factory-masterdata-2026-11-24.md) · 208 行 · 2026-11-25
+- [跨行业 MES 主数据研究：流程 / 换线 / 工装寿命 / 批次控制](research-mes-process-crossindustry-2026-11-24.md) · 154 行 · 2026-11-25
+- [MES 主数据研究：标准模型、头部对照与本平台映射](research-mes-masterdata-2026-11-24.md) · 130 行 · 2026-11-25
+- [其他头部 MES 产品研究：主数据与事务模型对照](research-mes-leaders-2026-11-24.md) · 135 行 · 2026-11-25
+- [HU 移库（HU Move）研究与设计](research-hu-move-2026-11-23.md) · 209 行 · 2026-11-25
+- [HU 与散货共存：盘点/预留维度与虚拟 HU 决策研究](research-hu-count-reservation-policy-2026-11-24.md) · 203 行 · 2026-11-25
+- [HU 作为库存载体：能否用"只移 HU"替代库存移动](research-hu-as-stock-carrier-2026-11-24.md) · 258 行 · 2026-11-25
+- [Fusion Cloud Warehouse Management 深度研究：组织模型、配置地图、端到端流程与集成契约](research-fusion-wms-deep-dive-2026-11-23.md) · 368 行 · 2026-11-25
+- [Oracle Fusion Cloud Transportation Management（TMS）研究：对象模型、主数据与 WMS 边界](research-fusion-tms-2026-11-24.md) · 367 行 · 2026-11-25
+- [Oracle Fusion MES 主数据研究（Work Definition 侧）](research-fusion-mes-masterdata-2026-11-24.md) · 196 行 · 2026-11-25
+- [Oracle Fusion Cloud Manufacturing（MES）研究：主数据、事务对象与流程](research-fusion-mes-2026-11-24.md) · 223 行 · 2026-11-25
+- [Oracle Fusion 制造 × 仓储 × VAS 深化分析（线边仓口径校准）](research-fusion-lineside-manufacturing-2026-11-23.md) · 180 行 · 2026-11-25
+- [Fusion 工厂内主数据研究：组织轴 / 物理轴 / 生产轴](research-fusion-factory-masterdata-2026-11-24.md) · 237 行 · 2026-11-25
+- [资产相关作业研究与设计](research-asset-operations-2026-11-24.md) · 208 行 · 2026-11-25
+- [资产作业缺口：Fusion 与 SAP 深化对照](research-asset-gaps-fusion-sap-2026-11-24.md) · 264 行 · 2026-11-25
 - [Spec：BO 通用化与元数据驱动（P4）](spec-bo-generalization-p4-2026-11-23.md) — 待评审 · 2070 行 · 2026-11-24
-- [运输执行（月台/场院/装卸）头部产品研究：D365 / Manhattan / Blue Yonder / Körber](research-transport-execution-vendors-2026-11-24.md) · 147 行 · 2026-11-24
-- [运输域头部 TMS 产品对照：Manhattan / Blue Yonder / Descartes / Alpega / Transporeon / E2open](research-tms-leaders-p1-2026-11-24.md) · 200 行 · 2026-11-24
-- [作业异常与 Case：关系、升级与边界](research-task-exception-case-2026-11-24.md) · 332 行 · 2026-11-24
-- [Siemens Opcenter Execution 事务对象、流程与关系研究](research-siemens-mes-transactions-2026-11-24.md) · 178 行 · 2026-11-24
-- [SAP Transportation Management（SAP TM）研究：对象模型、主数据分层与仓储边界](research-sap-tm-2026-11-24.md) · 347 行 · 2026-11-24
-- [SAP 工厂内主数据研究：Plant / Storage Location / Work Center / PSA](research-sap-factory-masterdata-2026-11-24.md) · 270 行 · 2026-11-24
-- [其他头部产品的工厂内主数据模型研究（D365 / Infor / 用友金蝶 / MES / WMS）](research-other-vendors-factory-masterdata-2026-11-24.md) · 208 行 · 2026-11-24
-- [跨行业 MES 主数据研究：流程 / 换线 / 工装寿命 / 批次控制](research-mes-process-crossindustry-2026-11-24.md) · 154 行 · 2026-11-24
-- [MES 主数据研究：标准模型、头部对照与本平台映射](research-mes-masterdata-2026-11-24.md) · 130 行 · 2026-11-24
-- [其他头部 MES 产品研究：主数据与事务模型对照](research-mes-leaders-2026-11-24.md) · 135 行 · 2026-11-24
-- [HU 移库（HU Move）研究与设计](research-hu-move-2026-11-23.md) · 209 行 · 2026-11-24
-- [HU 与散货共存：盘点/预留维度与虚拟 HU 决策研究](research-hu-count-reservation-policy-2026-11-24.md) · 203 行 · 2026-11-24
-- [HU 作为库存载体：能否用"只移 HU"替代库存移动](research-hu-as-stock-carrier-2026-11-24.md) · 258 行 · 2026-11-24
-- [Oracle Fusion Cloud Transportation Management（TMS）研究：对象模型、主数据与 WMS 边界](research-fusion-tms-2026-11-24.md) · 367 行 · 2026-11-24
-- [Oracle Fusion MES 主数据研究（Work Definition 侧）](research-fusion-mes-masterdata-2026-11-24.md) · 196 行 · 2026-11-24
-- [Oracle Fusion Cloud Manufacturing（MES）研究：主数据、事务对象与流程](research-fusion-mes-2026-11-24.md) · 223 行 · 2026-11-24
-- [Fusion 工厂内主数据研究：组织轴 / 物理轴 / 生产轴](research-fusion-factory-masterdata-2026-11-24.md) · 237 行 · 2026-11-24
-- [资产相关作业研究与设计](research-asset-operations-2026-11-24.md) · 208 行 · 2026-11-24
-- [资产作业缺口：Fusion 与 SAP 深化对照](research-asset-gaps-fusion-sap-2026-11-24.md) · 264 行 · 2026-11-24
 - [资产 P0 收口 Tasks：B1 + P0-8b inventory_issue](tasks-asset-p0-8b-inventory-issue-2026-11-23.md) · 59 行 · 2026-11-23
 - [P0-8a 资产设备生命周期服务 · 任务清单 v2](tasks-asset-p0-8a-lifecycle-service-2026-11-23.md) · 177 行 · 2026-11-23
 - [平台声明门禁遗留问题立项分析：加载期池校验 与 R21 扫描面](spec-platform-legacy-gates-2026-11-23.md) · 311 行 · 2026-11-23
 - [资产采购 → 验收 → 建卡 → 安装 → 投运 → 资本化（含逆向）Spec v1.0](spec-asset-procurement-lifecycle-2026-11-22.md) · 909 行 · 2026-11-23
 - [P3 动作内核与薄领域层 Specification](spec-action-kernel-p3-2026-11-23.md) · 564 行 · 2026-11-23
 - [P2 立项：动作注册声明化（Action Registration as Declaration）](spec-action-declaration-p2-2026-11-22.md) · 219 行 · 2026-11-23
-- [头部产品作业执行模型校准：生产 / 服务 / 包装 / 质检](research-work-execution-leaders-2026-11-23.md) · 156 行 · 2026-11-23
-- [头部产品仓内作业对象模型研究（拣货任务）](research-wms-task-object-model-2026-11-23.md) · 436 行 · 2026-11-23
-- [其他头部 WMS 产品补充研究（主数据 / 基础数据）](research-wms-other-vendors-2026-11-23.md) · 210 行 · 2026-11-23
-- [线边仓 / 生产存储一体 / 增值服务（VAS）——覆盖度与统一模型](research-wms-lineside-vas-2026-11-23.md) · 207 行 · 2026-11-23
-- [Oracle 仓储管理（WMS）功能研究：能力全景、关键机制与平台映射](research-wm-oracle-2026-11-23.md) · 296 行 · 2026-11-23
-- [SAP 仓储管理研究：EWM / WM / Stock Room Management 的对象模型、执行模型与平台映射](research-sap-ewm-2026-11-23.md) · 324 行 · 2026-11-23
-- [Fusion Cloud Warehouse Management 深度研究：组织模型、配置地图、端到端流程与集成契约](research-fusion-wms-deep-dive-2026-11-23.md) · 368 行 · 2026-11-23
-- [Oracle Fusion 制造 × 仓储 × VAS 深化分析（线边仓口径校准）](research-fusion-lineside-manufacturing-2026-11-23.md) · 180 行 · 2026-11-23
 - [资产域 P0 实现方案：对象关系、上下游与推演](plan-asset-management-p0-implementation-2026-11-22.md) · 1231 行 · 2026-11-23
 - [寻源域能力平台化 Tasks（TP-26 ~ TP-31）](tasks-sourcing-platformization-2026-11-21.md) · 415 行 · 2026-11-22
 - [质量检验 P0 实施任务（2026-11-22）](tasks-quality-inspection-p0-2026-11-22.md) · 103 行 · 2026-11-22
@@ -222,11 +223,14 @@
 - [资产域规则模型接线清单](spec-asset-rule-model-wiring-2026-11-22.md) · 181 行 · 2026-11-22
 - [资产域 P0 字段级 Schema 清单](spec-asset-p0-schema-2026-11-22.md) · 443 行 · 2026-11-22
 - [资产域统一模型细化：对象、关系、流程与业务逻辑（草案 v0.2）](spec-asset-management-domain-model-2026-11-22.md) · 675 行 · 2026-11-22
+- [SAP Quality Management（QM）研究](research-sap-qm-2026-11-21.md) — 未处理 · 292 行 · 2026-11-22
 - [SAP 业务资产管理（S/4HANA Asset Management / 原 PM-EAM）：流程、对象关系与业务逻辑](research-sap-operational-asset-management-2026-11-22.md) · 395 行 · 2026-11-22
 - [抽检与批次/序列对象关联逻辑研究](research-sampling-batch-serial-2026-11-22.md) · 550 行 · 2026-11-22
 - [检验事后处理与"未检"场景研究](research-quality-post-inspection-2026-11-21.md) · 382 行 · 2026-11-22
 - [质量检验与入库 / 生产 / 出库 / 库内 / delivery 关系推演](research-quality-flow-delivery-relations-2026-11-22.md) · 250 行 · 2026-11-22
+- [头部 QMS / 质量管理产品横向研究](research-qms-products-benchmark-2026-11-21.md) · 216 行 · 2026-11-22
 - [流程声明式进入与规则模型研究](research-process-entry-rules-2026-11-22.md) · 253 行 · 2026-11-22
+- [Oracle Fusion 质量管理模块研究](research-fusion-quality-2026-11-21.md) · 256 行 · 2026-11-22
 - [Oracle Fusion 业务资产管理（Installed Base + Maintenance / EAM）：流程、对象关系与业务逻辑](research-fusion-operational-asset-management-2026-11-22.md) · 378 行 · 2026-11-22
 - [Oracle Fusion 财务资产管理（Fixed Assets）：流程、对象关系与业务逻辑（深度研究）](research-fusion-asset-management-deep-dive-2026-11-22.md) · 614 行 · 2026-11-22
 - [Oracle Fusion 资产管理模块研究](research-fusion-asset-management-2026-11-22.md) · 463 行 · 2026-11-22
@@ -236,209 +240,206 @@
 - [资产域「不复用对象」二次复核](research-asset-reuse-second-review-2026-11-22.md) · 216 行 · 2026-11-22
 - [资产域 P0 八项决策建议（头部产品对照）](decision-asset-p0-2026-11-22.md) · 215 行 · 2026-11-22
 - [平台建模能力 — 实现方案与任务分解](tasks-platform-modeling-capability-2026-11-21.md) · 693 行 · 2026-11-21
+- [供应商寻源对象模型（谈判 / RFQ / RFI / 报价 / 授标）— 规格 v1.0](spec-supplier-sourcing-object-model-2026-11-20.md) · 814 行 · 2026-11-21
 - [供应商寄售（Supplier Consignment）方案增量](spec-supplier-consignment-2026-11-20.md) · 632 行 · 2026-11-21
 - [寻源域能力平台化 Specification（声明唯一写点，新增对象/流程不再重复手写）](spec-sourcing-platformization-2026-11-21.md) · 328 行 · 2026-11-21
 - [Spec: 业务规则收敛 —— 把近一周新增的守卫/状态机/上限判定搬进规则模型](spec-rule-model-business-consolidation-2026-11-20.md) · 536 行 · 2026-11-21
 - [平台建模能力归位 Specification（新对象 / 新流程 / 新规则应主要靠声明 + 平台 + 薄领域层）](spec-platform-modeling-capability-2026-11-21.md) · 724 行 · 2026-11-21
 - [客户寄售（Customer Consignment）设计说明](spec-customer-consignment-2026-11-21.md) · 649 行 · 2026-11-21
-- [SAP Quality Management（QM）研究](research-sap-qm-2026-11-21.md) — 未处理 · 292 行 · 2026-11-21
-- [头部 QMS / 质量管理产品横向研究](research-qms-products-benchmark-2026-11-21.md) · 216 行 · 2026-11-21
 - [业务建模平台头部产品研究（平台建模能力横向对比）](research-platform-modeling-head-products-2026-11-21.md) · 222 行 · 2026-11-21
-- [Oracle Fusion 质量管理模块研究](research-fusion-quality-2026-11-21.md) · 256 行 · 2026-11-21
 - [客户寄售（Customer Consignment）场景与流程研究 —— SAP / Oracle Fusion](research-customer-consignment-2026-11-20.md) · 278 行 · 2026-11-21
 - [Spec: 统一交付对象（Unified Delivery）](spec-unified-delivery-2026-11-18.md) · 3028 行 · 2026-11-20
-- [供应商寻源对象模型（谈判 / RFQ / RFI / 报价 / 授标）— 规格 v1.0](spec-supplier-sourcing-object-model-2026-11-20.md) · 814 行 · 2026-11-20
 - [供应商门户（Supplier Portal）协同 Spec](spec-supplier-portal-2026-11-20.md) · 147 行 · 2026-11-20
 - [内部交易单一事实源决策表](spec-internal-trade-ssot-2026-11-19.md) · 127 行 · 2026-11-20
 - [跨法人内部购销（SO-PO 成对）闭环 Spec](spec-intercompany-iso-so-po-2026-11-20.md) · 439 行 · 2026-11-20
+- [Workday 组织间交易 / 集采分收研究](research-workday-intercompany-2026-11-19.md) · 154 行 · 2026-11-20
 - [供应商寄售（Vendor Consignment）场景与流程研究 —— SAP / Oracle Fusion](research-supplier-consignment-2026-11-20.md) · 293 行 · 2026-11-20
+- [SAP 组织间购销 / 内部交易研究](research-sap-intercompany-2026-11-19.md) · 189 行 · 2026-11-20
 - [其他头部 ERP 内部交易研究（D365 / NetSuite / Odoo / Acumatica / 金蝶 / 用友）](research-other-erps-intercompany-2026-11-20.md) · 167 行 · 2026-11-20
+- [Oracle Fusion 组织间购销 / 内部交易研究](research-fusion-intercompany-2026-11-19.md) · 206 行 · 2026-11-20
 - [头部产品打印字段集能力对标（2026-11-20）](analysis-print-fieldset-competitive-2026-11-20.md) · 54 行 · 2026-11-20
 - [头部产品模型架构对比分析（复核细化版）](analysis-head-product-model-comparison.md) · 740 行 · 2026-11-20
 - [实施任务：销售退货收货复用 receipt（v304）](tasks-sales-return-receipt-2026-11-18.md) · 211 行 · 2026-11-19
-- [采购合同对象模型 — 实施任务清单（Tasks）](tasks-purchase-contract-object-model-2026-11-16.md) · 124 行 · 2026-11-19
-- [采购发票对象模型 Spec（Vendor Invoice Object Model）](spec-vendor-invoice-object-model-2026-11-11.md) · 2518 行 · 2026-11-19
 - [服务退货：不走退货单 / 退货交货，红字票据足够（销售 ↔ 采购对称）](spec-service-return-2026-11-19.md) · 168 行 · 2026-11-19
 - [销售退货收货复用 receipt 对象（中期方案）](spec-sales-return-receipt-2026-11-18.md) · 355 行 · 2026-11-19
 - [销售退货订单任务清单（spec v1.0）](spec-sales-return-order-2026-11-19.tasks.md) · 54 行 · 2026-11-19
 - [销售退货订单：逆向链路第一段（`return_order` / `return_delivery`）](spec-sales-return-order-2026-11-19.md) · 489 行 · 2026-11-19
-- [销售报价单对象模型 Spec（Sales Quotation Object Model）](spec-sales-quotation-object-model-2026-11-17.md) · 923 行 · 2026-11-19
-- [销售合同对象模型 Spec（Sales Contract Object Model）](spec-sales-contract-object-model-2026-11-15.md) · 1004 行 · 2026-11-19
 - [Spec: 规则模型（条件构建 · 判定 · 处置动作）](spec-rule-model-2026-11-10.md) · 1125 行 · 2026-11-19
 - [采购退货 Step 2 任务清单（契约启用 + 旧路径退役）](spec-purchase-return-2026-11-19.tasks.md) — 已完成（2026-11- · 118 行 · 2026-11-19
 - [采购退货：逆向契约的第二个实例（`purchase_return`）](spec-purchase-return-2026-11-19.md) · 327 行 · 2026-11-19
-- [采购合同 Wave B 细化方案（价格阶梯 / 请购直连合同 / 期次计划 / 预付款与里程碑）](spec-purchase-contract-wave-b-2026-11-17.md) — 已实施（阶段 · 341 行 · 2026-11-19
-- [采购合同对象模型 Spec（Purchase Contract Object Model）](spec-purchase-contract-object-model-2026-11-16.md) · 1044 行 · 2026-11-19
-- [平台元数据完备性与单一真源 Spec（Metadata Completeness & Single Source of Truth）](spec-platform-metadata-completeness-2026-11-17.md) · 341 行 · 2026-11-19
-- [Spec：平台元数据行为能力（Metadata-Behavior Capabilities）](spec-platform-metadata-behavior-capabilities-2026-11-18.md) · 1455 行 · 2026-11-19
-- [Workday 组织间交易 / 集采分收研究](research-workday-intercompany-2026-11-19.md) · 154 行 · 2026-11-19
-- [SAP 组织间购销 / 内部交易研究](research-sap-intercompany-2026-11-19.md) · 189 行 · 2026-11-19
-- [Oracle Fusion 组织间购销 / 内部交易研究](research-fusion-intercompany-2026-11-19.md) · 206 行 · 2026-11-19
-- [采购合同对象模型 — 验收清单（Checklist）](checklist-purchase-contract-object-model-2026-11-16.md) · 53 行 · 2026-11-19
 - [任务清单：消息平台 P0/P1/P2 收口（2026-11-18）](tasks-message-platform-closure-2026-11-18.md) · 37 行 · 2026-11-18
+- [销售报价单对象模型 Spec（Sales Quotation Object Model）](spec-sales-quotation-object-model-2026-11-17.md) · 923 行 · 2026-11-18
 - [Spec: 规则模型横向扩展（消息 / 集成 / 租户 / 运维）](spec-rule-model-platform-expansion-2026-11-18.md) · 778 行 · 2026-11-18
+- [Spec：平台元数据行为能力（Metadata-Behavior Capabilities）](spec-platform-metadata-behavior-capabilities-2026-11-18.md) · 1455 行 · 2026-11-18
 - [Spec / RFC：消息平台 — 变更事件 · 订阅派发 · 消息中心](spec-message-platform-change-event-2026-11-14.md) — P0 · 1211 行 · 2026-11-18
 - [任务清单：状态语义统一与规则完备性（2026-11-17）](tasks-state-semantics-2026-11-17.md) · 83 行 · 2026-11-17
 - [任务清单：单据状态机收敛（P0）](tasks-state-machine-2026-11-17.md) · 106 行 · 2026-11-17
+- [采购合同对象模型 — 实施任务清单（Tasks）](tasks-purchase-contract-object-model-2026-11-16.md) · 124 行 · 2026-11-17
 - [状态语义统一与规则完备性 Spec（v0.1）](spec-state-semantics-2026-11-17.md) · 308 行 · 2026-11-17
 - [单据状态机收敛 Spec（State Machine P0）](spec-state-machine-2026-11-17.md) · 423 行 · 2026-11-17
+- [采购合同 Wave B 细化方案（价格阶梯 / 请购直连合同 / 期次计划 / 预付款与里程碑）](spec-purchase-contract-wave-b-2026-11-17.md) — 已实施（阶段 · 341 行 · 2026-11-17
+- [采购合同对象模型 Spec（Purchase Contract Object Model）](spec-purchase-contract-object-model-2026-11-16.md) · 1044 行 · 2026-11-17
+- [平台元数据完备性与单一真源 Spec（Metadata Completeness & Single Source of Truth）](spec-platform-metadata-completeness-2026-11-17.md) · 341 行 · 2026-11-17
+- [采购合同对象模型 — 验收清单（Checklist）](checklist-purchase-contract-object-model-2026-11-16.md) · 53 行 · 2026-11-17
 - [Tasks：元数据驱动 UI — M0 地基](tasks-meta-driven-ui-2026-11-16.md) · 208 行 · 2026-11-16
+- [销售合同对象模型 Spec（Sales Contract Object Model）](spec-sales-contract-object-model-2026-11-15.md) · 1004 行 · 2026-11-16
 - [平台通用能力 Spec（Platform Common Capabilities）](spec-platform-common-capabilities-2026-11-16.md) · 618 行 · 2026-11-16
 - [Spec：元数据驱动 UI 的收敛落地（v1.1 文法 + 地基 + 对象迁移）](spec-meta-driven-ui-2026-11-16.md) — 待评审（Draft） · 690 行 · 2026-11-16
 - [审批流 Spec（Approval Workflow P0）](spec-approval-workflow-2026-11-15.md) · 1234 行 · 2026-11-16
 - [集成模块 P1/P2 待办深化方案（头部产品对标）](plan-integration-p1p2-2026-11-16.md) · 385 行 · 2026-11-16
+- [采购发票对象模型 Spec（Vendor Invoice Object Model）](spec-vendor-invoice-object-model-2026-11-11.md) · 2518 行 · 2026-11-15
 - [单据打印平台 Spec（Print Platform P0）](spec-print-platform-2026-11-15.md) · 414 行 · 2026-11-15
 - [research-fusion-integration-2026-11-15](research-fusion-integration-2026-11-15.md) · 612 行 · 2026-11-15
 - [Spec: 统一异步任务体系（复用 task_runs / JobDispatcher / job_triggers）](spec-unified-async-job-2026-11-14.md) · 852 行 · 2026-11-14
-- [Spec: UI 层业务逻辑下沉 — 2026-11 通盘审查增量实施计划](spec-ui-logic-sinkdown-plan-2026-11-13.md) · 1130 行 · 2026-11-14
 - [平台级附件对象 Spec（Platform-level Attachment）](spec-platform-attachment-2026-11-13.md) · 2209 行 · 2026-11-14
 - [Spec：统一错误 / 告警 / 可观测体系（Error & Warning Framework）](spec-error-warning-framework-2026-11-14.md) · 656 行 · 2026-11-14
-- [销售开票对象模型细化（Sales Order Billing）](spec-sales-order-billing-object-model-2026-11-07.md) · 4227 行 · 2026-11-12
-- [元数据驱动后端服务架构研究 — 对标七大产品 + AI Coding 场景](spec-metadata-driven-backend-research.md) · 607 行 · 2026-11-12
+- [Spec: UI 层业务逻辑下沉 — 2026-11 通盘审查增量实施计划](spec-ui-logic-sinkdown-plan-2026-11-13.md) · 1130 行 · 2026-11-13
 - [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 375 行 · 2026-11-12
 - [Spec：业务对象关系元模型（单一事实规范）](spec-bo-relation-metamodel-single-fact-2026-11-12.md) · 533 行 · 2026-11-12
-- [Spec：单据 BO 层「元数据模型驱动 + 单一事实」治理规范](spec-bo-metadata-single-source-2026-11-11.md) · 1119 行 · 2026-11-12
-- [Spec：后台任务基础设施（job_definitions / job_triggers / task_runs）](spec-background-job-infrastructure-2026-11-10.md) · 720 行 · 2026-11-12
+- [元数据驱动后端服务架构研究 — 对标七大产品 + AI Coding 场景](spec-metadata-driven-backend-research.md) · 607 行 · 2026-11-11
 - [规格：端到端转单统一接入 DOC_FLOW（Copy Control）](spec-doc-flow-end-to-end-2026-11-05.md) — 阶段 · 696 行 · 2026-11-11
+- [Spec：单据 BO 层「元数据模型驱动 + 单一事实」治理规范](spec-bo-metadata-single-source-2026-11-11.md) · 1119 行 · 2026-11-11
+- [Spec：后台任务基础设施（job_definitions / job_triggers / task_runs）](spec-background-job-infrastructure-2026-11-10.md) · 720 行 · 2026-11-11
 - [Spec: 销售开票价格与金额（元数据驱动 · 单一事实源）](sales-invoice-pricing-spec-2026-11-10.md) · 792 行 · 2026-11-11
 - [Spec: YAML 元数据驱动校验增强方案](spec-validation-metadata-driven.md) · 714 行 · 2026-11-10
 - [Spec: 待办任务/预警/通知/消息 — 企业级协作基础设施](spec-notification-task-alert.md) · 1109 行 · 2026-11-10
-- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-11-10
 - [Wave C 决策项外部 ERP 对标研究](research-wave-c-decisions-2026-11-10.md) · 238 行 · 2026-11-10
-- [Oracle Fusion 开票与更正深度研究（2026-11-09）](research-fusion-billing-deep-dive-2026-11-09.md) — Pending · 230 行 · 2026-11-10
+- [销售开票对象模型细化（Sales Order Billing）](spec-sales-order-billing-object-model-2026-11-07.md) · 4227 行 · 2026-11-09
 - [逆向能力平台化规格（Reversal Platform）](spec-reversal-platform-2026-11-06.md) — 提案（待评审） · 1036 行 · 2026-11-09
-- [逆向平台 D1 任务清单（平台骨架，不接管任何单据）](tasks-reversal-platform-d1-2026-11-06.md) — 待批准 · 164 行 · 2026-11-07
-- [G14 工时回聚派生视图 —— 细化任务（2026-11-01）](tasks-project-g14-labor-view-2026-11-01.md) · 215 行 · 2026-11-07
-- [统一需求—执行体系 里程碑计划](spec-unified-demand-execution-milestone-2026-10-31.md) · 175 行 · 2026-11-07
-- [研究稿：工艺路线（Routing）与流程生产主数据 — Oracle / SAP 对标与后续域细化方案](spec-routing-process-manufacturing-benchmark-2026-11-01.md) — 研究稿 · 1098 行 · 2026-11-07
-- [D5 任务清单：调拨发货侧红冲](spec-reversal-platform-d5-tasks-2026-11-06.md) · 47 行 · 2026-11-07
-- [实施方案：G15 ETO — Oracle 引用式 + SAP 任务轴](spec-project-g15-eto-solution-2026-11-04.md) — P1 · 475 行 · 2026-11-07
-- [研究稿：ETO（按单设计）头部产品研究 — SAP 专题](spec-project-g15-eto-sap-benchmark-2026-11-04.md) — 研究稿（仅研究 · 503 行 · 2026-11-07
-- [研究稿：ETO 双雄深度对比 — Oracle vs SAP](spec-project-g15-eto-oracle-vs-sap-2026-11-04.md) — 研究稿（仅研究 · 389 行 · 2026-11-07
-- [研究稿：ETO（按单设计）头部产品研究 — Oracle 专题](spec-project-g15-eto-oracle-benchmark-2026-11-03.md) — 研究稿（仅研究 · 565 行 · 2026-11-07
-- [研究稿：ETO 其他头部产品研究 — IFS / Infor（附 Epicor / D365）](spec-project-g15-eto-infor-ifs-benchmark-2026-11-04.md) — 研究稿（仅研究 · 321 行 · 2026-11-07
-- [研究稿：预留对象（Reservation）—— Oracle 与 SAP 对标](reservation-oracle-vs-sap-2026-11-05.md) — 研究稿（不实施 · 341 行 · 2026-11-07
-- [Tasks: Transfer Order（调拨单）对象模型](tasks-transfer-order-object-model-2026-11-02.md) · 531 行 · 2026-11-06
+- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-11-09
+- [研究：SAP S/4HANA 库存物料分类账（Material Ledger）](research-sap-s4-material-ledger-2026-11-06.md) · 170 行 · 2026-11-09
+- [研究：Oracle Fusion Cloud 库存与成本模型（Inventory / Cost Management）](research-oracle-fusion-inventory-costing-2026-11-06.md) · 162 行 · 2026-11-09
+- [Oracle Fusion 开票与更正深度研究（2026-11-09）](research-fusion-billing-deep-dive-2026-11-09.md) — Pending · 230 行 · 2026-11-09
+- [逆向平台 D1 任务清单（平台骨架，不接管任何单据）](tasks-reversal-platform-d1-2026-11-06.md) — 待批准 · 164 行 · 2026-11-06
 - [阶段 A 任务清单（P0）](tasks-phaseA-doc-flow-single-fact-2026-11-06.md) · 38 行 · 2026-11-06
-- [Spec：统一资源模型（生产 / 服务 / 物流）](spec-unified-resource-model-2026-11-01-v1.0.md) — 已确认（2026-11- · 866 行 · 2026-11-06
-- [Spec: Transfer Order（调拨单）对象模型](spec-transfer-order-object-model-2026-11-02.md) · 488 行 · 2026-11-06
-- [收货对象模型细化（独立 spec）](spec-receipt-object-model-2026-11-01.md) · 527 行 · 2026-11-06
-- [研究：采购任务的对象模型](spec-procurement-task-object-model-2026-10-31.md) · 401 行 · 2026-11-06
+- [D5 任务清单：调拨发货侧红冲](spec-reversal-platform-d5-tasks-2026-11-06.md) · 47 行 · 2026-11-06
 - [阶段 A 实施规格：单据流单一事实模型 P0](spec-phaseA-doc-flow-single-fact-2026-11-06.md) — 已实施（阶段 · 183 行 · 2026-11-06
-- [MTO / ETO 场景下的库存段与需求线索统一方案（设计稿）](spec-mto-eto-stock-segment-design-2026-11-04.md) — 设计稿（待口径确认 · 299 行 · 2026-11-06
-- [研究稿：项目 / WBS / 销售订单作为库存维度（pegging）——Oracle 与 SAP 对标](spec-inventory-project-pegging-oracle-sap-2026-11-04.md) — 研究稿（尚未实施 · 184 行 · 2026-11-06
-- [研究稿：来源需求线索（Demand Pegging）——Oracle 模型深研](spec-demand-pegging-oracle-2026-11-04.md) — 研究稿（为跨业务流“需求 · 173 行 · 2026-11-06
-- [研究：SAP S/4HANA 库存物料分类账（Material Ledger）](research-sap-s4-material-ledger-2026-11-06.md) · 170 行 · 2026-11-06
-- [研究：Oracle Fusion Cloud 库存与成本模型（Inventory / Cost Management）](research-oracle-fusion-inventory-costing-2026-11-06.md) · 162 行 · 2026-11-06
+- [实施方案：G15 ETO — Oracle 引用式 + SAP 任务轴](spec-project-g15-eto-solution-2026-11-04.md) — P1 · 475 行 · 2026-11-05
+- [研究稿：预留对象（Reservation）—— Oracle 与 SAP 对标](reservation-oracle-vs-sap-2026-11-05.md) — 研究稿（不实施 · 341 行 · 2026-11-05
+- [Spec：统一资源模型（生产 / 服务 / 物流）](spec-unified-resource-model-2026-11-01-v1.0.md) — 已确认（2026-11- · 866 行 · 2026-11-04
+- [Spec: Transfer Order（调拨单）对象模型](spec-transfer-order-object-model-2026-11-02.md) · 488 行 · 2026-11-04
+- [研究稿：工艺路线（Routing）与流程生产主数据 — Oracle / SAP 对标与后续域细化方案](spec-routing-process-manufacturing-benchmark-2026-11-01.md) — 研究稿 · 1098 行 · 2026-11-04
+- [研究稿：ETO（按单设计）头部产品研究 — SAP 专题](spec-project-g15-eto-sap-benchmark-2026-11-04.md) — 研究稿（仅研究 · 503 行 · 2026-11-04
+- [研究稿：ETO 双雄深度对比 — Oracle vs SAP](spec-project-g15-eto-oracle-vs-sap-2026-11-04.md) — 研究稿（仅研究 · 389 行 · 2026-11-04
+- [研究稿：ETO（按单设计）头部产品研究 — Oracle 专题](spec-project-g15-eto-oracle-benchmark-2026-11-03.md) — 研究稿（仅研究 · 565 行 · 2026-11-04
+- [研究稿：ETO 其他头部产品研究 — IFS / Infor（附 Epicor / D365）](spec-project-g15-eto-infor-ifs-benchmark-2026-11-04.md) — 研究稿（仅研究 · 321 行 · 2026-11-04
+- [MTO / ETO 场景下的库存段与需求线索统一方案（设计稿）](spec-mto-eto-stock-segment-design-2026-11-04.md) — 设计稿（待口径确认 · 299 行 · 2026-11-04
+- [研究稿：项目 / WBS / 销售订单作为库存维度（pegging）——Oracle 与 SAP 对标](spec-inventory-project-pegging-oracle-sap-2026-11-04.md) — 研究稿（尚未实施 · 184 行 · 2026-11-04
+- [研究稿：来源需求线索（Demand Pegging）——Oracle 模型深研](spec-demand-pegging-oracle-2026-11-04.md) — 研究稿（为跨业务流“需求 · 173 行 · 2026-11-04
+- [Tasks: Transfer Order（调拨单）对象模型](tasks-transfer-order-object-model-2026-11-02.md) · 531 行 · 2026-11-03
+- [G14 工时回聚派生视图 —— 细化任务（2026-11-01）](tasks-project-g14-labor-view-2026-11-01.md) · 215 行 · 2026-11-03
 - [G12 / G13 执行边界 —— 任务单（2026-11-01）](tasks-project-g12-g13-execution-boundary-2026-11-01.md) · 135 行 · 2026-11-03
-- [Tasks: 平台边界门禁（FR-011）+ 回滚开关（NFR-005）](tasks-platform-gate-fr011-nfr005-2026-10-31.md) — 已完成（2026-10- · 92 行 · 2026-11-02
-- [研究：Work Center / Resource / Resource Capability 的统一模型](spec-work-center-resource-capability-research-2026-11-01.md) — 研究稿（待评审 · 427 行 · 2026-11-02
-- [研究：统一资源模型（对标 Oracle / SAP，覆盖生产、服务、物流）](spec-resource-model-benchmark-oracle-sap-2026-11-01.md) — 研究稿（不涉及代码改动） · 465 行 · 2026-11-02
-- [Spec: 平台通用层下沉（Phase 1）](spec-platform-common-layer-downsink-2026-10-31-v1.0.md) — 已确认（里程碑 · 575 行 · 2026-11-02
-- [Spec 附录：v3 实施安全执行规范](spec-phase1-safe-execution.md) · 653 行 · 2026-11-02
-- [批次 2 多 Agent 并行开发协调手册（v1 批次 2 — 后端能力扩展）](batch2-agent-assignments.md) · 445 行 · 2026-11-02
+- [统一需求—执行体系 里程碑计划](spec-unified-demand-execution-milestone-2026-10-31.md) · 175 行 · 2026-11-03
+- [收货对象模型细化（独立 spec）](spec-receipt-object-model-2026-11-01.md) · 527 行 · 2026-11-02
+- [采购订单对象模型细化（独立 spec）](spec-purchase-order-object-model-2026-11-01.md) · 1022 行 · 2026-11-02
+- [研究：采购任务的对象模型](spec-procurement-task-object-model-2026-10-31.md) · 401 行 · 2026-11-02
 - [P1.5 任务清单：计划层 `project_task` + 依赖边（2026-11-01）](tasks-project-p15-2026-11-01.md) · 110 行 · 2026-11-01
+- [研究：Work Center / Resource / Resource Capability 的统一模型](spec-work-center-resource-capability-research-2026-11-01.md) — 研究稿（待评审 · 427 行 · 2026-11-01
 - [研究：共享服务中心（SSC）的对象模型](spec-shared-service-center-object-model-2026-10-31.md) · 240 行 · 2026-11-01
-- [采购订单对象模型细化（独立 spec）](spec-purchase-order-object-model-2026-11-01.md) · 1022 行 · 2026-11-01
+- [研究：统一资源模型（对标 Oracle / SAP，覆盖生产、服务、物流）](spec-resource-model-benchmark-oracle-sap-2026-11-01.md) — 研究稿（不涉及代码改动） · 465 行 · 2026-11-01
+- [Spec: 平台通用层下沉（Phase 1）](spec-platform-common-layer-downsink-2026-10-31-v1.0.md) — 已确认（里程碑 · 575 行 · 2026-11-01
 - [研究：Oracle Fusion Cloud 项目对象模型架构](spec-oracle-fusion-project-object-model-2026-10-31.md) · 255 行 · 2026-11-01
-- [Spec: 后台任务调度系统 (Task Scheduler System)](spec-task-scheduler.md) · 5165 行 · 2026-10-30
+- [Tasks: 平台边界门禁（FR-011）+ 回滚开关（NFR-005）](tasks-platform-gate-fr011-nfr005-2026-10-31.md) — 已完成（2026-10- · 92 行 · 2026-10-31
+- [Spec 附录：v3 实施安全执行规范](spec-phase1-safe-execution.md) · 653 行 · 2026-10-31
+- [批次 2 多 Agent 并行开发协调手册（v1 批次 2 — 后端能力扩展）](batch2-agent-assignments.md) · 445 行 · 2026-10-31
+- [Spec: 后台任务调度系统 (Task Scheduler System)](spec-task-scheduler.md) · 5165 行 · 2026-10-14
 - [Spec: 权限体系全面统一与优化](spec-permission-system-unification-2026-07-19.md) · 2563 行 · 2026-09-17
 - [ConditionRuleBuilder 通用条件规则配置组件](spec-condition-rule-builder.md) · 408 行 · 2026-09-17
 - [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1602 行 · 2026-09-17
-- [Spec 版本基线规范（version-baseline.md）](version-baseline.md) · 283 行 · 2026-09-02
-- [实施方案: 元数据驱动 MultiObjectPage 统一刷新协议](tasks-unified-refresh-protocol.md) · 453 行 · 2026-09-02
-- [Spec: Product Version Draft 可见性控制与 Code 唯一性](spec-version-visibility-draft.md) · 347 行 · 2026-09-02
-- [Spec: v3.7 — C+D+E 进阶剩余 6 项详细方案 (v1.0)](spec-v3.7-cde-final6.md) · 450 行 · 2026-09-02
-- [Spec: v3.6 进阶 — Subflow 增强 + OpenAPI 文档站 + TS 类型工具链 (v1.0)](spec-v3.6-cde-nextlevel.md) · 458 行 · 2026-09-02
-- [Spec: v3.4 BO Action 体系 — Function 维度引入 (v1.0)](spec-v3.4-function-dimension.md) · 191 行 · 2026-09-02
-- [Spec: v3 BO Action 体系扩展 — 后续 6 个可选任务细化方案 (v1.0)](spec-v3-post-5-followup.md) · 619 行 · 2026-09-02
-- [Spec: v3 BO Action — P1 6 Action + send_file 根因诊断详细方案 (v1.0)](spec-v3-p1-sendfile-deep.md) · 1042 行 · 2026-09-02
-- [Spec: v3 架构差距分析与收敛方案](spec-v3-gap-analysis.md) · 796 行 · 2026-09-02
-- [Spec: v3 架构收敛 Phase 2 — 约束补强与残留消除](spec-v3-convergence-phase2.md) · 497 行 · 2026-09-02
-- [v3 架构文档 vs 实际代码实现 — 差异 TODO 清单](spec-v3-architecture-vs-implementation-todo.md) · 404 行 · 2026-09-02
-- [Spec: useMetaList 拆分方案 (Phase 3.1) — 2026-06-13](spec-use-metalist-split-2026-06-13.md) · 1692 行 · 2026-09-02
-- [Spec: 元数据驱动 MultiObjectPage 统一刷新协议 & 服务层收敛](spec-unified-refresh-protocol.md) · 721 行 · 2026-09-02
-- [Spec: UI 层业务逻辑下沉服务层细化方案 (v3.0 — 父 spec 拆薄版)](spec-ui-business-logic-downflow.md) · 1083 行 · 2026-09-02
-- [Refined Todo: UI 业务逻辑下沉服务层 (v3.1.3 细化)](spec-ui-business-logic-downflow-todos-v3.1.3.md) · 413 行 · 2026-09-02
-- [Spec: 测试基础设施改进 (Test Infrastructure Improvements) v1.0](spec-test-infrastructure-v1.0.md) — ✅ · 231 行 · 2026-09-02
-- [Tech Debt Resolution Spec](spec-tech-debt-resolution.md) · 436 行 · 2026-09-02
-- [Spec: 状态管理增强 - 基于 enum_values 扩展](spec-state-management-enhancement.md) · 693 行 · 2026-09-02
-- [Spec: Soft Delete（逻辑删除）增强方案 (已废弃)](spec-soft-delete.md) · 738 行 · 2026-09-02
-- [Spec: QueryEngine 统一架构（QE-2026-06）](spec-query-engine-unification.md) · 860 行 · 2026-09-02
-- [Spec v2: QueryEngine 统一架构收敛（QE-2026-06-v2）](spec-query-engine-unification-v2.md) · 948 行 · 2026-09-02
-- [M8 Spec: v3 引擎 — 消费侧能力（Consumer-Side Capabilities）](spec-query-engine-unification-m8.md) · 751 行 · 2026-09-02
-- [M7 Spec: v3 查询引擎 — 平台化能力](spec-query-engine-unification-m7.md) · 841 行 · 2026-09-02
-- [M6 Spec: v3 查询引擎 — 生产加固 + 高级查询](spec-query-engine-unification-m6.md) · 139 行 · 2026-09-02
-- [M5 Spec: v3 查询引擎 — 写路径收敛 + 事务基线](spec-query-engine-unification-m5.md) · 678 行 · 2026-09-02
-- [M4 Spec: v3 查询引擎 — 企业级读路径基线](spec-query-engine-unification-m4.md) · 389 行 · 2026-09-02
-- [M3 Spec: Query Engine Unification v3 — 关联查询与 computed count 接入](spec-query-engine-unification-m3.md) · 410 行 · 2026-09-02
-- [Gap Analysis: 当前 v3 查询引擎 vs 头部产品架构](spec-query-engine-gap-analysis-v3-vs-head.md) · 268 行 · 2026-09-02
-- [部署前优化 Spec v1 — 5 项后端低风险改进](spec-pre-deployment-optimization.md) · 698 行 · 2026-09-02
-- [部署前优化 Spec v2 — 完整改动（含 UI 适配）](spec-pre-deployment-optimization-v2.md) · 756 行 · 2026-09-02
-- [Spec: Phase 4 — 深层模块化拆分](spec-phase4-deep-modularization.md) · 571 行 · 2026-09-02
-- [Spec: Phase 3 - Formula 增强与状态模式定义](spec-phase3-formula-state-schema.md) · 920 行 · 2026-09-02
-- [Spec: Phase 3 — 架构优化与打磨（子 Spec）](spec-phase3-architecture-optimization.md) · 273 行 · 2026-09-02
-- [Spec: Phase 3 架构优化 - 元数据模型增强](spec-phase3-architecture-enhancement.md) · 607 行 · 2026-09-02
-- [Phase 2 代码质量优化 — DRY 消除 & 操作符歧义修复](spec-phase2-code-quality-dry.md) · 1601 行 · 2026-09-02
-- [Sub-Spec: Phase 2 第6-10项 深度分析与优化方案](spec-phase2-code-quality-deep-dive.md) · 1539 行 · 2026-09-02
-- [Spec: Phase 1 — 安全修复与关键问题（P0）v3.0](spec-phase1-security-performance-critical.md) · 1325 行 · 2026-09-02
-- [Spec v3：BO Action 导向 + 静态 Service 双层下沉架构](spec-phase1-p0-detailed-design.md) · 1048 行 · 2026-09-02
-- [Spec: 权限派生 UX 透明性 (Permission UX Transparency)](spec-permission-ux-transparency-2026-06-09-v1.0.md) · 506 行 · 2026-09-02
-- [角色权限推导 + 父读校验 + read/list 合并 + 菜单 2 态 + FK 元数据 yaml 化 — Spec & RFC](spec-permission-derivation-parent-read-2026-06-08-v1.1.md) — visible · 1132 行 · 2026-09-02
-- [角色权限推导 + 父读校验 (audit-only) + 链中 read 校验 + read/list 合并 + 菜单 2 态 — Spec & RFC](spec-permission-derivation-parent-read-2026-06-08-v1.0.md) · 1407 行 · 2026-09-02
-- [权限 Derivation 体系整体实施计划 (Master Plan) — v1.0.1 整合版](spec-permission-derivation-MASTER-PLAN-2026-06-08.md) · 530 行 · 2026-09-02
-- [关联类型权限 Derivation（m2m / polymorphic / self_ref / reverse / sibling）— Spec & RFC](spec-permission-association-derivation-2026-06-08-v1.0.md) · 720 行 · 2026-09-02
-- [Spec: 系统性能优化 (非图表部分)](spec-perf-optimization-2026-06-08-v1.0.md) · 701 行 · 2026-09-02
-- [Spec: BO Action 体系扩展 P0 5 个 Action 详细设计](spec-p0-5-actions.md) · 732 行 · 2026-09-02
-- [Spec + RFC: 业务对象 owner 字段重构（统一到顶层容器）](spec-owner-refactor.md) — ✅ · 1011 行 · 2026-09-02
-- [Spec: ObjectPage 布局密度与视觉优化](spec-objectpage-layout-density-optimization.md) · 749 行 · 2026-09-02
-- [M9 v3 引擎战略：GraphQL 协议层 - 详细实现方案](spec-m9-graphql-protocol.md) · 1756 行 · 2026-09-02
-- [M2 后端查询优化 — 详细实现方案](spec-m2-backend-query-optimization-2026-06-08-v1.0.md) · 497 行 · 2026-09-02
-- [M14 v3 引擎：OpenTelemetry 简化版 spec](spec-m14-opentelemetry.md) · 440 行 · 2026-09-02
-- [M13 v3 引擎：Schema 治理 详细 spec](spec-m13-schema-governance.md) · 796 行 · 2026-09-02
-- [M11 v3 引擎：声明式 RLS 实施 spec（基于实际代码）](spec-m11-rls-implementation.md) · 476 行 · 2026-09-02
-- [M10 v3 引擎战略：MCP Server - 详细实现方案](spec-m10-mcp-server.md) · 685 行 · 2026-09-02
-- [Spec: KeyTemplate — 灵活的业务编码规则](spec-key-template.md) · 993 行 · 2026-09-02
-- [Spec: KeyTemplate — `user_editable` 配置项设计](spec-key-template-user-editable.md) · 601 行 · 2026-09-02
-- [Spec: import_export_service 跨服务 SSOT 统一与安全修复](spec-import-export-cross-service-ssot-v1.0.md) · 683 行 · 2026-09-02
-- [Spec: `get_ui_config()` 方法拆分独立实现文档](spec-get-ui-config-refactoring.md) · 648 行 · 2026-09-02
-- [Spec 子文档: PR 8-10 FR-UI-007/008/009 权限系统下沉](spec-fr-ui-007-008-009-permission-system.md) · 1061 行 · 2026-09-02
-- [Spec: useMetaList 重构 v2.0](spec-fr-ui-003-004-005-useMetaList-refactor.md) · 335 行 · 2026-09-02
-- [Spec: 枚举值承载与单一事实源重构](spec-enum-single-source-of-truth.md) · 690 行 · 2026-09-02
-- [Spec: Deep Insert 增强 + 多态 Composition 支持](spec-deep-insert-polymorphic-composition.md) · 734 行 · 2026-09-02
-- [计算字段 (computation/virtual field) Sorting/Filtering 健壮性 Spec](spec-computed-field-sort-filter-robustness.md) · 935 行 · 2026-09-02
-- [Spec: 核心代码质量与性能优化](spec-code-quality-performance-optimization.md) · 845 行 · 2026-09-02
-- [Spec: 代码质量与性能风险治理 v1.0 (2026-06-07)](spec-code-quality-perf-2026-06-07-v1.0.md) · 2105 行 · 2026-09-02
-- [Spec: Code Health 优化 Phase 2 — 性能/可维护性/依赖治理](spec-code-health-phase2-2026-06-13.md) · 836 行 · 2026-09-02
-- [Spec: excel-to-diagram 代码质量与性能治理统一规范](spec-code-health-2026-06-12-v1.0.md) · 977 行 · 2026-09-02
-- [Spec: 业务消息 UX 优化 (BizMsg-UX v1.0)](spec-biz-msg-ux-2026-06-19-v1.0.md) · 478 行 · 2026-09-02
-- [Spec: 双向连线支持 + Tooltip 弹窗扩展 (Bidirectional Arrows + Tooltip Enhancement)](spec-bidirectional-arrows-2026-06-13-v1.0.md) · 939 行 · 2026-09-02
-- [批次 3 细化实施方案 — FR-6 UI 完整适配](spec-batch3-detailed-plan.md) · 576 行 · 2026-09-02
-- [批次 2 详细实现方案（基于代码现状深度分析）](spec-batch2-detailed-plan.md) · 1465 行 · 2026-09-02
-- [批次 2 详细实现方案 v2（基于实际代码现状 + 实施战报）](spec-batch2-detailed-plan-v2.md) · 781 行 · 2026-09-02
-- [批次 2 实施 Spec — 后端能力扩展（FR-2 / FR-3 / FR-4）](spec-batch2-backend-capabilities.md) · 754 行 · 2026-09-02
-- [批次 1 详细实施方案](spec-batch1-implementation-plan.md) · 749 行 · 2026-09-02
-- [Spec Backlog - 架构升级待办清单](spec-backlog.md) · 285 行 · 2026-09-02
-- [Spec: 前端业务逻辑下沉 — 后端 API 增强](spec-backend-api-enhancement.md) · 481 行 · 2026-09-02
-- [Spec: Auth 元对象模型简化（V1 清理 + V2+ 演进）](spec-auth-object-category-v2-2026-06-10.md) · 704 行 · 2026-09-02
-- [Spec: 审计日志 v2 — Action 感知 + 通用记录 + 详情增强 (v1.0)](spec-audit-log-v2-action-aware.md) · 899 行 · 2026-09-02
-- [Spec: Audit Log 恢复（取代 Soft Delete）](spec-audit-log-recovery.md) · 416 行 · 2026-09-02
-- [Spec: AI Coding Agent 友好测试基础设施 (v3.17-v3.18)](spec-ai-agent-test-infra-v3.17.md) — Draft · 915 行 · 2026-09-02
-- [Spec: Phase 3 — CascadeSelect 统一化 + KeyTemplate Number Range 增强](phase3-cascade-unify-keytemplate-range.md) · 1245 行 · 2026-09-02
-- [Spec: Phase 2 — ObjectPage 组件重构 + ValueHelp In/Out Mapping + Association 通用能力](phase2-objectpage-refactor-valuehelp-outmapping.md) · 1622 行 · 2026-09-02
-- [Spec: Phase 1 — StateTransition Bound Action + Status Field Readonly](phase1-state-transition-bound-action.md) · 1091 行 · 2026-09-02
-- [Phase B 详细实施手册 (phase-b-implementation.md)](phase-b-implementation.md) · 780 行 · 2026-09-02
-- [Phase B 完成总结（phase-b-completion.md）](phase-b-completion.md) · 258 行 · 2026-09-02
-- [Spec: 权限体系自动化测试框架](permission-testing-framework-spec.md) · 584 行 · 2026-09-02
-- [父子 Spec 引用表（parent_spec_refs.md）](parent_spec_refs.md) · 296 行 · 2026-09-02
-- [Spec: 对象视角审计日志三层查询增强与前端适配](object-audit-log-spec.md) · 412 行 · 2026-09-02
-- [对象视角审计日志测试框架设计](object-audit-log-design.md) · 308 行 · 2026-09-02
-- [W1 实施文档：PR-1.1 ~ PR-1.5 详细实现方案](impl-w1-2026-06-12-v1.0.md) · 994 行 · 2026-09-02
-- [FilterService 规格文档](filter-service-spec.md) · 349 行 · 2026-09-02
-- [Spec: 审计日志内容验证框架](audit-log-verification-spec.md) · 618 行 · 2026-09-02
-- [审计日志自动化测试用例设计方案](audit-log-test-plan.md) · 690 行 · 2026-09-02
-- [状态与状态机模型深度对比分析](analysis-state-model-comparison.md) · 536 行 · 2026-09-02
-- [Spec: Top Tab Redesign Phase A](spec-top-tab-redesign-2026-06-20.md) · 213 行 · 2026-06-23
+- [Spec: Top Tab Redesign Phase A](spec-top-tab-redesign-2026-06-20.md) · 213 行 · 2026-06-20
+- [Spec: 业务消息 UX 优化 (BizMsg-UX v1.0)](spec-biz-msg-ux-2026-06-19-v1.0.md) · 478 行 · 2026-06-19
+- [Spec: 测试基础设施改进 (Test Infrastructure Improvements) v1.0](spec-test-infrastructure-v1.0.md) — ✅ · 231 行 · 2026-06-15
+- [Spec: 双向连线支持 + Tooltip 弹窗扩展 (Bidirectional Arrows + Tooltip Enhancement)](spec-bidirectional-arrows-2026-06-13-v1.0.md) · 939 行 · 2026-06-15
+- [Spec: useMetaList 拆分方案 (Phase 3.1) — 2026-06-13](spec-use-metalist-split-2026-06-13.md) · 1692 行 · 2026-06-13
+- [Spec: 枚举值承载与单一事实源重构](spec-enum-single-source-of-truth.md) · 690 行 · 2026-06-13
+- [Spec: Code Health 优化 Phase 2 — 性能/可维护性/依赖治理](spec-code-health-phase2-2026-06-13.md) · 836 行 · 2026-06-13
+- [Spec: excel-to-diagram 代码质量与性能治理统一规范](spec-code-health-2026-06-12-v1.0.md) · 977 行 · 2026-06-13
+- [W1 实施文档：PR-1.1 ~ PR-1.5 详细实现方案](impl-w1-2026-06-12-v1.0.md) · 994 行 · 2026-06-13
+- [Spec: KeyTemplate — `user_editable` 配置项设计](spec-key-template-user-editable.md) · 601 行 · 2026-06-11
+- [计算字段 (computation/virtual field) Sorting/Filtering 健壮性 Spec](spec-computed-field-sort-filter-robustness.md) · 935 行 · 2026-06-11
+- [Spec: Auth 元对象模型简化（V1 清理 + V2+ 演进）](spec-auth-object-category-v2-2026-06-10.md) · 704 行 · 2026-06-11
+- [Spec: 权限派生 UX 透明性 (Permission UX Transparency)](spec-permission-ux-transparency-2026-06-09-v1.0.md) · 506 行 · 2026-06-10
+- [角色权限推导 + 父读校验 + read/list 合并 + 菜单 2 态 + FK 元数据 yaml 化 — Spec & RFC](spec-permission-derivation-parent-read-2026-06-08-v1.1.md) — visible · 1132 行 · 2026-06-10
+- [角色权限推导 + 父读校验 (audit-only) + 链中 read 校验 + read/list 合并 + 菜单 2 态 — Spec & RFC](spec-permission-derivation-parent-read-2026-06-08-v1.0.md) · 1407 行 · 2026-06-10
+- [权限 Derivation 体系整体实施计划 (Master Plan) — v1.0.1 整合版](spec-permission-derivation-MASTER-PLAN-2026-06-08.md) · 530 行 · 2026-06-10
+- [关联类型权限 Derivation（m2m / polymorphic / self_ref / reverse / sibling）— Spec & RFC](spec-permission-association-derivation-2026-06-08-v1.0.md) · 720 行 · 2026-06-10
+- [Spec: 系统性能优化 (非图表部分)](spec-perf-optimization-2026-06-08-v1.0.md) · 701 行 · 2026-06-10
+- [Spec + RFC: 业务对象 owner 字段重构（统一到顶层容器）](spec-owner-refactor.md) — ✅ · 1011 行 · 2026-06-10
+- [M2 后端查询优化 — 详细实现方案](spec-m2-backend-query-optimization-2026-06-08-v1.0.md) · 497 行 · 2026-06-10
+- [Spec: import_export_service 跨服务 SSOT 统一与安全修复](spec-import-export-cross-service-ssot-v1.0.md) · 683 行 · 2026-06-10
+- [实施方案: 元数据驱动 MultiObjectPage 统一刷新协议](tasks-unified-refresh-protocol.md) · 453 行 · 2026-06-09
+- [Spec: Product Version Draft 可见性控制与 Code 唯一性](spec-version-visibility-draft.md) · 347 行 · 2026-06-09
+- [Spec: v3.7 — C+D+E 进阶剩余 6 项详细方案 (v1.0)](spec-v3.7-cde-final6.md) · 450 行 · 2026-06-09
+- [Spec: v3.6 进阶 — Subflow 增强 + OpenAPI 文档站 + TS 类型工具链 (v1.0)](spec-v3.6-cde-nextlevel.md) · 458 行 · 2026-06-09
+- [Spec: v3 BO Action 体系扩展 — 后续 6 个可选任务细化方案 (v1.0)](spec-v3-post-5-followup.md) · 619 行 · 2026-06-09
+- [Spec: v3 BO Action — P1 6 Action + send_file 根因诊断详细方案 (v1.0)](spec-v3-p1-sendfile-deep.md) · 1042 行 · 2026-06-09
+- [Spec: v3 架构差距分析与收敛方案](spec-v3-gap-analysis.md) · 796 行 · 2026-06-09
+- [Spec: v3 架构收敛 Phase 2 — 约束补强与残留消除](spec-v3-convergence-phase2.md) · 497 行 · 2026-06-09
+- [v3 架构文档 vs 实际代码实现 — 差异 TODO 清单](spec-v3-architecture-vs-implementation-todo.md) · 404 行 · 2026-06-09
+- [Spec: 元数据驱动 MultiObjectPage 统一刷新协议 & 服务层收敛](spec-unified-refresh-protocol.md) · 721 行 · 2026-06-09
+- [Spec: UI 层业务逻辑下沉服务层细化方案 (v3.0 — 父 spec 拆薄版)](spec-ui-business-logic-downflow.md) · 1083 行 · 2026-06-09
+- [Refined Todo: UI 业务逻辑下沉服务层 (v3.1.3 细化)](spec-ui-business-logic-downflow-todos-v3.1.3.md) · 413 行 · 2026-06-09
+- [Tech Debt Resolution Spec](spec-tech-debt-resolution.md) · 436 行 · 2026-06-09
+- [Spec: 状态管理增强 - 基于 enum_values 扩展](spec-state-management-enhancement.md) · 693 行 · 2026-06-09
+- [Spec: Soft Delete（逻辑删除）增强方案 (已废弃)](spec-soft-delete.md) · 738 行 · 2026-06-09
+- [Spec: QueryEngine 统一架构（QE-2026-06）](spec-query-engine-unification.md) · 860 行 · 2026-06-09
+- [M8 Spec: v3 引擎 — 消费侧能力（Consumer-Side Capabilities）](spec-query-engine-unification-m8.md) · 751 行 · 2026-06-09
+- [M7 Spec: v3 查询引擎 — 平台化能力](spec-query-engine-unification-m7.md) · 841 行 · 2026-06-09
+- [M5 Spec: v3 查询引擎 — 写路径收敛 + 事务基线](spec-query-engine-unification-m5.md) · 678 行 · 2026-06-09
+- [M4 Spec: v3 查询引擎 — 企业级读路径基线](spec-query-engine-unification-m4.md) · 389 行 · 2026-06-09
+- [M3 Spec: Query Engine Unification v3 — 关联查询与 computed count 接入](spec-query-engine-unification-m3.md) · 410 行 · 2026-06-09
+- [Gap Analysis: 当前 v3 查询引擎 vs 头部产品架构](spec-query-engine-gap-analysis-v3-vs-head.md) · 268 行 · 2026-06-09
+- [部署前优化 Spec v1 — 5 项后端低风险改进](spec-pre-deployment-optimization.md) · 698 行 · 2026-06-09
+- [部署前优化 Spec v2 — 完整改动（含 UI 适配）](spec-pre-deployment-optimization-v2.md) · 756 行 · 2026-06-09
+- [Spec: Phase 4 — 深层模块化拆分](spec-phase4-deep-modularization.md) · 571 行 · 2026-06-09
+- [Spec: Phase 3 - Formula 增强与状态模式定义](spec-phase3-formula-state-schema.md) · 920 行 · 2026-06-09
+- [Spec: Phase 3 — 架构优化与打磨（子 Spec）](spec-phase3-architecture-optimization.md) · 273 行 · 2026-06-09
+- [Spec: Phase 3 架构优化 - 元数据模型增强](spec-phase3-architecture-enhancement.md) · 607 行 · 2026-06-09
+- [Sub-Spec: Phase 2 第6-10项 深度分析与优化方案](spec-phase2-code-quality-deep-dive.md) · 1539 行 · 2026-06-09
+- [Spec: Phase 1 — 安全修复与关键问题（P0）v3.0](spec-phase1-security-performance-critical.md) · 1325 行 · 2026-06-09
+- [Spec v3：BO Action 导向 + 静态 Service 双层下沉架构](spec-phase1-p0-detailed-design.md) · 1048 行 · 2026-06-09
+- [Spec: BO Action 体系扩展 P0 5 个 Action 详细设计](spec-p0-5-actions.md) · 732 行 · 2026-06-09
+- [Spec: ObjectPage 布局密度与视觉优化](spec-objectpage-layout-density-optimization.md) · 749 行 · 2026-06-09
+- [M9 v3 引擎战略：GraphQL 协议层 - 详细实现方案](spec-m9-graphql-protocol.md) · 1756 行 · 2026-06-09
+- [M14 v3 引擎：OpenTelemetry 简化版 spec](spec-m14-opentelemetry.md) · 440 行 · 2026-06-09
+- [M13 v3 引擎：Schema 治理 详细 spec](spec-m13-schema-governance.md) · 796 行 · 2026-06-09
+- [M11 v3 引擎：声明式 RLS 实施 spec（基于实际代码）](spec-m11-rls-implementation.md) · 476 行 · 2026-06-09
+- [M10 v3 引擎战略：MCP Server - 详细实现方案](spec-m10-mcp-server.md) · 685 行 · 2026-06-09
+- [Spec: KeyTemplate — 灵活的业务编码规则](spec-key-template.md) · 993 行 · 2026-06-09
+- [Spec: `get_ui_config()` 方法拆分独立实现文档](spec-get-ui-config-refactoring.md) · 648 行 · 2026-06-09
+- [Spec 子文档: PR 8-10 FR-UI-007/008/009 权限系统下沉](spec-fr-ui-007-008-009-permission-system.md) · 1061 行 · 2026-06-09
+- [Spec: useMetaList 重构 v2.0](spec-fr-ui-003-004-005-useMetaList-refactor.md) · 335 行 · 2026-06-09
+- [Spec: Deep Insert 增强 + 多态 Composition 支持](spec-deep-insert-polymorphic-composition.md) · 734 行 · 2026-06-09
+- [Spec: 核心代码质量与性能优化](spec-code-quality-performance-optimization.md) · 845 行 · 2026-06-09
+- [Spec: 代码质量与性能风险治理 v1.0 (2026-06-07)](spec-code-quality-perf-2026-06-07-v1.0.md) · 2105 行 · 2026-06-09
+- [批次 3 细化实施方案 — FR-6 UI 完整适配](spec-batch3-detailed-plan.md) · 576 行 · 2026-06-09
+- [批次 2 详细实现方案（基于代码现状深度分析）](spec-batch2-detailed-plan.md) · 1465 行 · 2026-06-09
+- [批次 2 详细实现方案 v2（基于实际代码现状 + 实施战报）](spec-batch2-detailed-plan-v2.md) · 781 行 · 2026-06-09
+- [批次 2 实施 Spec — 后端能力扩展（FR-2 / FR-3 / FR-4）](spec-batch2-backend-capabilities.md) · 754 行 · 2026-06-09
+- [批次 1 详细实施方案](spec-batch1-implementation-plan.md) · 749 行 · 2026-06-09
+- [Spec Backlog - 架构升级待办清单](spec-backlog.md) · 285 行 · 2026-06-09
+- [Spec: 前端业务逻辑下沉 — 后端 API 增强](spec-backend-api-enhancement.md) · 481 行 · 2026-06-09
+- [Spec: 审计日志 v2 — Action 感知 + 通用记录 + 详情增强 (v1.0)](spec-audit-log-v2-action-aware.md) · 899 行 · 2026-06-09
+- [Spec: Audit Log 恢复（取代 Soft Delete）](spec-audit-log-recovery.md) · 416 行 · 2026-06-09
+- [Spec: AI Coding Agent 友好测试基础设施 (v3.17-v3.18)](spec-ai-agent-test-infra-v3.17.md) — Draft · 915 行 · 2026-06-09
+- [Spec: Phase 3 — CascadeSelect 统一化 + KeyTemplate Number Range 增强](phase3-cascade-unify-keytemplate-range.md) · 1245 行 · 2026-06-09
+- [Spec: Phase 2 — ObjectPage 组件重构 + ValueHelp In/Out Mapping + Association 通用能力](phase2-objectpage-refactor-valuehelp-outmapping.md) · 1622 行 · 2026-06-09
+- [Spec: Phase 1 — StateTransition Bound Action + Status Field Readonly](phase1-state-transition-bound-action.md) · 1091 行 · 2026-06-09
+- [Phase B 详细实施手册 (phase-b-implementation.md)](phase-b-implementation.md) · 780 行 · 2026-06-09
+- [Phase B 完成总结（phase-b-completion.md）](phase-b-completion.md) · 258 行 · 2026-06-09
+- [Spec: 权限体系自动化测试框架](permission-testing-framework-spec.md) · 584 行 · 2026-06-09
+- [父子 Spec 引用表（parent_spec_refs.md）](parent_spec_refs.md) · 296 行 · 2026-06-09
+- [Spec: 对象视角审计日志三层查询增强与前端适配](object-audit-log-spec.md) · 412 行 · 2026-06-09
+- [对象视角审计日志测试框架设计](object-audit-log-design.md) · 308 行 · 2026-06-09
+- [Spec: 审计日志内容验证框架](audit-log-verification-spec.md) · 618 行 · 2026-06-09
+- [审计日志自动化测试用例设计方案](audit-log-test-plan.md) · 690 行 · 2026-06-09
+- [状态与状态机模型深度对比分析](analysis-state-model-comparison.md) · 536 行 · 2026-06-09
+- [Spec 版本基线规范（version-baseline.md）](version-baseline.md) · 283 行 · 2026-06-08
+- [Spec: v3.4 BO Action 体系 — Function 维度引入 (v1.0)](spec-v3.4-function-dimension.md) · 191 行 · 2026-06-08
+- [Spec v2: QueryEngine 统一架构收敛（QE-2026-06-v2）](spec-query-engine-unification-v2.md) · 948 行 · 2026-06-08
+- [M6 Spec: v3 查询引擎 — 生产加固 + 高级查询](spec-query-engine-unification-m6.md) · 139 行 · 2026-06-08
+- [Phase 2 代码质量优化 — DRY 消除 & 操作符歧义修复](spec-phase2-code-quality-dry.md) · 1601 行 · 2026-06-08
+- [FilterService 规格文档](filter-service-spec.md) · 349 行 · 2026-06-08
 
 ## asset-p0-schema-exec-2026-11-22 (2)
 
@@ -448,14 +449,14 @@
 ## bo-metadata-gap-2026-11-06 (3)
 
 - [Tasks：BO 元数据缺口补充（2026-11-06）](bo-metadata-gap-2026-11-06/tasks.md) · 228 行 · 2026-11-09
-- [Spec：SAP / Oracle 业务对象元数据模型对照与缺口补充](bo-metadata-gap-2026-11-06/spec.md) · 828 行 · 2026-11-07
-- [Checklist — 元数据平台缺口补全（S7 阶段）](bo-metadata-gap-2026-11-06/checklist.md) · 24 行 · 2026-11-07
+- [Spec：SAP / Oracle 业务对象元数据模型对照与缺口补充](bo-metadata-gap-2026-11-06/spec.md) · 828 行 · 2026-11-09
+- [Checklist — 元数据平台缺口补全（S7 阶段）](bo-metadata-gap-2026-11-06/checklist.md) · 24 行 · 2026-11-09
 
 ## d6-purchase-return (3)
 
-- [D6 采购退货（RTV）任务清单](d6-purchase-return/tasks.md) · 66 行 · 2026-11-07
-- [D6 采购退货正向对象（RTV）实施规格](d6-purchase-return/spec.md) — 待审批 · 196 行 · 2026-11-07
-- [D6 采购退货（RTV）验收清单](d6-purchase-return/checklist.md) · 35 行 · 2026-11-07
+- [D6 采购退货（RTV）任务清单](d6-purchase-return/tasks.md) · 66 行 · 2026-11-06
+- [D6 采购退货正向对象（RTV）实施规格](d6-purchase-return/spec.md) — 待审批 · 196 行 · 2026-11-06
+- [D6 采购退货（RTV）验收清单](d6-purchase-return/checklist.md) · 35 行 · 2026-11-06
 
 ## frontend-ui-downshift (1)
 
@@ -463,12 +464,12 @@
 
 ## inv2-reservation-atp (2)
 
-- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-11-07
-- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-11-06
+- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-11-05
+- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-11-04
 
 ## key-template-user-editable (1)
 
-- [KeyTemplate user_editable v1.1 — 复盘 & 测试优化](key-template-user-editable/REVIEW_AND_TEST_PLAN.md) · 596 行 · 2026-09-02
+- [KeyTemplate user_editable v1.1 — 复盘 & 测试优化](key-template-user-editable/REVIEW_AND_TEST_PLAN.md) · 596 行 · 2026-06-13
 
 ## notification-rule-scenario (3)
 
@@ -478,51 +479,51 @@
 
 ## p2-master-data-pricing-variant (3)
 
-- [Tasks — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/tasks.md) · 32 行 · 2026-11-02
-- [P2 收口：主数据生命周期消费端 / calc_result 真实单据链路 / 变式物料化](p2-master-data-pricing-variant/spec.md) · 164 行 · 2026-11-02
-- [Checklist — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/checklist.md) · 35 行 · 2026-11-02
+- [Tasks — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/tasks.md) · 32 行 · 2026-10-31
+- [P2 收口：主数据生命周期消费端 / calc_result 真实单据链路 / 变式物料化](p2-master-data-pricing-variant/spec.md) · 164 行 · 2026-10-31
+- [Checklist — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/checklist.md) · 35 行 · 2026-10-31
 
 ## p4c-batch-master-data (2)
 
-- [P4c 批次主数据实施任务](p4c-batch-master-data/tasks.md) · 57 行 · 2026-11-06
-- [P4c 批次主数据实现规格（batches + batch_attribute_values）](p4c-batch-master-data/spec.md) — 待批准（批准后才动代码） · 194 行 · 2026-11-06
+- [P4c 批次主数据实施任务](p4c-batch-master-data/tasks.md) · 57 行 · 2026-11-03
+- [P4c 批次主数据实现规格（batches + batch_attribute_values）](p4c-batch-master-data/spec.md) — 待批准（批准后才动代码） · 194 行 · 2026-11-03
 
 ## p5-routing-branch-parallel-batch-selection (3)
 
-- [P5 实施任务](p5-routing-branch-parallel-batch-selection/tasks.md) · 56 行 · 2026-11-06
-- [P5 实现规格：路线分支/并行、批次等级与批次选择策略](p5-routing-branch-parallel-batch-selection/spec.md) — 待批准（批准后才动代码） · 315 行 · 2026-11-06
-- [P5 验收清单](p5-routing-branch-parallel-batch-selection/checklist.md) · 35 行 · 2026-11-06
+- [P5 实施任务](p5-routing-branch-parallel-batch-selection/tasks.md) · 56 行 · 2026-11-04
+- [P5 实现规格：路线分支/并行、批次等级与批次选择策略](p5-routing-branch-parallel-batch-selection/spec.md) — 待批准（批准后才动代码） · 315 行 · 2026-11-04
+- [P5 验收清单](p5-routing-branch-parallel-batch-selection/checklist.md) · 35 行 · 2026-11-04
 
 ## p6-serial-number-model (3)
 
-- [P6 实施任务（P6a）](p6-serial-number-model/tasks.md) · 108 行 · 2026-11-06
-- [P6 实现规格：序列号对象模型（主档 / 事件账 / 对象清单）](p6-serial-number-model/spec.md) — P6a · 1275 行 · 2026-11-06
-- [P6a 验收清单](p6-serial-number-model/checklist.md) · 73 行 · 2026-11-06
+- [P6 实施任务（P6a）](p6-serial-number-model/tasks.md) · 108 行 · 2026-11-05
+- [P6 实现规格：序列号对象模型（主档 / 事件账 / 对象清单）](p6-serial-number-model/spec.md) — P6a · 1275 行 · 2026-11-05
+- [P6a 验收清单](p6-serial-number-model/checklist.md) · 73 行 · 2026-11-05
 
 ## p6b-serial-execution (2)
 
-- [P6b 序列号执行层 · 任务清单](p6b-serial-execution/tasks.md) · 91 行 · 2026-11-06
-- [P6b 序列号执行层（INV-3 细化）Spec](p6b-serial-execution/spec.md) · 359 行 · 2026-11-06
+- [P6b 序列号执行层 · 任务清单](p6b-serial-execution/tasks.md) · 91 行 · 2026-11-04
+- [P6b 序列号执行层（INV-3 细化）Spec](p6b-serial-execution/spec.md) · 359 行 · 2026-11-04
 
 ## p6c-serial-genealogy (2)
 
-- [P6c 实施任务清单（完工成品号 + 组件单父谱系）](p6c-serial-genealogy/tasks.md) · 154 行 · 2026-11-06
-- [P6c 完工成品号与组件单父谱系 Spec](p6c-serial-genealogy/spec.md) · 181 行 · 2026-11-06
+- [P6c 实施任务清单（完工成品号 + 组件单父谱系）](p6c-serial-genealogy/tasks.md) · 154 行 · 2026-11-04
+- [P6c 完工成品号与组件单父谱系 Spec](p6c-serial-genealogy/spec.md) · 181 行 · 2026-11-04
 
 ## p7-shelf-life-expiry-model (2)
 
-- [P7 效期模型 —— 任务清单](p7-shelf-life-expiry-model/tasks.md) · 71 行 · 2026-11-06
-- [P7 效期模型（Shelf Life / Expiration）实现规格](p7-shelf-life-expiry-model/spec.md) · 240 行 · 2026-11-06
+- [P7 效期模型 —— 任务清单](p7-shelf-life-expiry-model/tasks.md) · 71 行 · 2026-11-09
+- [P7 效期模型（Shelf Life / Expiration）实现规格](p7-shelf-life-expiry-model/spec.md) · 240 行 · 2026-11-09
 
 ## p8-inventory-aging-model (2)
 
-- [P8 实施任务清单（Inventory Aging）](p8-inventory-aging-model/tasks.md) · 67 行 · 2026-11-07
+- [P8 实施任务清单（Inventory Aging）](p8-inventory-aging-model/tasks.md) · 67 行 · 2026-11-06
 - [P8 入库日期与库存库龄模型（Inventory Aging）实现规格](p8-inventory-aging-model/spec.md) · 630 行 · 2026-11-06
 
 ## p9-meta-report-page (2)
 
-- [P9 实施任务清单（MetaReportPage）](p9-meta-report-page/tasks.md) · 63 行 · 2026-11-07
-- [P9 元数据驱动报表页（MetaReportPage）实现规格](p9-meta-report-page/spec.md) · 224 行 · 2026-11-07
+- [P9 实施任务清单（MetaReportPage）](p9-meta-report-page/tasks.md) · 63 行 · 2026-11-06
+- [P9 元数据驱动报表页（MetaReportPage）实现规格](p9-meta-report-page/spec.md) · 224 行 · 2026-11-06
 
 ## row-level-available-actions (2)
 
@@ -531,13 +532,13 @@
 
 ## rule-center-ui-downshift (2)
 
-- [Tasks — 规则中心 UI 逻辑下沉与通用化](rule-center-ui-downshift/tasks.md) · 32 行 · 2026-11-17
-- [规则中心 UI 逻辑下沉与通用化（Spec）](rule-center-ui-downshift/spec.md) · 254 行 · 2026-11-17
+- [Tasks — 规则中心 UI 逻辑下沉与通用化](rule-center-ui-downshift/tasks.md) · 32 行 · 2026-11-19
+- [规则中心 UI 逻辑下沉与通用化（Spec）](rule-center-ui-downshift/spec.md) · 254 行 · 2026-11-19
 
 ## s8-customer-invoice-wave-a (2)
 
-- [S8 Wave A 任务清单（customer_invoice）](s8-customer-invoice-wave-a/tasks.md) · 434 行 · 2026-11-10
-- [S8 Wave A 销售发票（customer_invoice）实施规格](s8-customer-invoice-wave-a/spec.md) · 926 行 · 2026-11-10
+- [S8 Wave A 任务清单（customer_invoice）](s8-customer-invoice-wave-a/tasks.md) · 434 行 · 2026-11-09
+- [S8 Wave A 销售发票（customer_invoice）实施规格](s8-customer-invoice-wave-a/spec.md) · 926 行 · 2026-11-09
 
 ## s8-customer-invoice-wave-b (2)
 
@@ -566,8 +567,8 @@
 
 ## spec-delivery-t14-disposition-2026-11-19 (2)
 
-- [T14 任务清单 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/tasks.md) · 22 行 · 2026-11-19
-- [Spec: 统一交付 T14 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/spec.md) · 244 行 · 2026-11-19
+- [T14 任务清单 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/tasks.md) · 22 行 · 2026-11-25
+- [Spec: 统一交付 T14 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/spec.md) · 244 行 · 2026-11-25
 
 ## spec-delivery-t3-lifecycle-2026-11-19 (2)
 
@@ -655,8 +656,8 @@
 - [跨实例 / 跨租户流程设计（Quotation → 寻源 → PO → Payment）](spec-tenant-model-2026-11-17/cross-instance-process-design-2026-11-21.md) · 342 行 · 2026-11-21
 - [租户架构重新定基：从第一性原理重新推导（v2）](spec-tenant-model-2026-11-17/architecture-rebaseline-2026-11-21.md) · 225 行 · 2026-11-21
 - [租户模型 — 任务清单（tasks.md）](spec-tenant-model-2026-11-17/tasks.md) · 397 行 · 2026-11-19
+- [表分类复核：全局标准字典误入 TENANT_SCOPED](spec-tenant-model-2026-11-17/spec-table-classification-review.md) · 127 行 · 2026-11-19
 - [行业头部产品租户模型研究（Tenant Model Benchmark）](spec-tenant-model-2026-11-17/industry-research.md) · 508 行 · 2026-11-19
-- [表分类复核：全局标准字典误入 TENANT_SCOPED](spec-tenant-model-2026-11-17/spec-table-classification-review.md) · 127 行 · 2026-11-18
 - [租户隔离低侵入方案 Spec（补充）](spec-tenant-model-2026-11-17/spec-low-invasiveness.md) · 260 行 · 2026-11-18
 
 ## spec-tenant-p0-fixes-2026-11-19 (2)
@@ -671,20 +672,20 @@
 
 ## task-two-generation-convergence (3)
 
-- [Tasks：任务体系两代收口](task-two-generation-convergence/tasks.md) · 72 行 · 2026-11-02
-- [Spec：任务体系两代并存分析与收口方案](task-two-generation-convergence/spec.md) · 201 行 · 2026-11-02
-- [Checklist：任务体系两代收口](task-two-generation-convergence/checklist.md) · 16 行 · 2026-11-02
+- [Tasks：任务体系两代收口](task-two-generation-convergence/tasks.md) · 72 行 · 2026-10-31
+- [Spec：任务体系两代并存分析与收口方案](task-two-generation-convergence/spec.md) · 201 行 · 2026-10-30
+- [Checklist：任务体系两代收口](task-two-generation-convergence/checklist.md) · 16 行 · 2026-10-30
 
 ## useMetaList-refactor (11)
 
-- [Spec 子文档: PR 4-7 FR-UI-003/004/005 useMetaList 重构 (BASE v1.0.0)](useMetaList-refactor/spec-base-v1.0.0.md) · 2414 行 · 2026-09-02
-- [Mermaid: 状态机图](useMetaList-refactor/diagrams/04-state-machine.md) · 72 行 · 2026-09-02
-- [Mermaid: 类图](useMetaList-refactor/diagrams/03-class-api-structure.md) · 121 行 · 2026-09-02
-- [Mermaid: 时序图](useMetaList-refactor/diagrams/02-sequence-detail-flow.md) · 74 行 · 2026-09-02
-- [Mermaid: 依赖关系图](useMetaList-refactor/diagrams/01-dependency-graph.md) · 77 行 · 2026-09-02
-- [Delta v1.5.0: §21-29 8 大遗漏审计 + 整体架构重构](useMetaList-refactor/deltas/delta-v1.5.0.md) · 699 行 · 2026-09-02
-- [Delta v1.4.0: §20 ValueHelp 5 层链路 + self-loop](useMetaList-refactor/deltas/delta-v1.4.0.md) · 315 行 · 2026-09-02
-- [Delta v1.3.0: §19 DetailPage 双向链路 + 25 文件](useMetaList-refactor/deltas/delta-v1.3.0.md) · 378 行 · 2026-09-02
-- [Delta v1.2.0: §16-18 真实消费侧 + 组件依赖 + v3 衔接](useMetaList-refactor/deltas/delta-v1.2.0.md) · 600 行 · 2026-09-02
-- [Delta v1.1.0: §15 头部产品对标 + 8 类 P0-P2 backlog](useMetaList-refactor/deltas/delta-v1.1.0.md) · 17 行 · 2026-09-02
-- [Current Snapshot (Auto-Generated Pointer)](useMetaList-refactor/current_snapshot.md) · 29 行 · 2026-09-02
+- [Spec 子文档: PR 4-7 FR-UI-003/004/005 useMetaList 重构 (BASE v1.0.0)](useMetaList-refactor/spec-base-v1.0.0.md) · 2414 行 · 2026-06-09
+- [Delta v1.5.0: §21-29 8 大遗漏审计 + 整体架构重构](useMetaList-refactor/deltas/delta-v1.5.0.md) · 699 行 · 2026-06-09
+- [Delta v1.4.0: §20 ValueHelp 5 层链路 + self-loop](useMetaList-refactor/deltas/delta-v1.4.0.md) · 315 行 · 2026-06-09
+- [Delta v1.3.0: §19 DetailPage 双向链路 + 25 文件](useMetaList-refactor/deltas/delta-v1.3.0.md) · 378 行 · 2026-06-09
+- [Delta v1.2.0: §16-18 真实消费侧 + 组件依赖 + v3 衔接](useMetaList-refactor/deltas/delta-v1.2.0.md) · 600 行 · 2026-06-09
+- [Mermaid: 状态机图](useMetaList-refactor/diagrams/04-state-machine.md) · 72 行 · 2026-06-08
+- [Mermaid: 类图](useMetaList-refactor/diagrams/03-class-api-structure.md) · 121 行 · 2026-06-08
+- [Mermaid: 时序图](useMetaList-refactor/diagrams/02-sequence-detail-flow.md) · 74 行 · 2026-06-08
+- [Mermaid: 依赖关系图](useMetaList-refactor/diagrams/01-dependency-graph.md) · 77 行 · 2026-06-08
+- [Delta v1.1.0: §15 头部产品对标 + 8 类 P0-P2 backlog](useMetaList-refactor/deltas/delta-v1.1.0.md) · 17 行 · 2026-06-08
+- [Current Snapshot (Auto-Generated Pointer)](useMetaList-refactor/current_snapshot.md) · 29 行 · 2026-06-08

@@ -82,7 +82,32 @@ fields:
     db_column: status
     required: true
     default: draft
-    enum_values: [draft, published, bidding_closed, evaluating, awarded, cancelled]
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: published
+        label: 已发布
+        color: primary
+        category: active
+      - value: bidding_closed
+        label: 报价已截止
+        color: info
+        category: active
+      - value: evaluating
+        label: 评审中
+        color: warning
+        category: active
+      - value: awarded
+        label: 已授标
+        color: success
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
     ui: { widget: select, editable: false }
 
   - id: purchase_org_id

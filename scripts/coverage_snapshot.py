@@ -74,11 +74,32 @@ def _collect_env(mode: str) -> dict:
     return env
 
 
-def _test_cmd(scope: str, paths: str) -> list:
+def _resolve_changed_base(base: str) -> str:
+    """[D14-15] changed 范围默认基线：显式 --base > CI 基准分支 > 本地 main > HEAD~1。
+
+    以前固定让 test_entry 用默认 HEAD：提交后工作区干净 → 0 变更 → 采集空数据
+    仍然 exit 0，覆盖率门禁被静默放行。
+    """
+    if base:
+        return base
+    ci_base = os.environ.get('GITHUB_BASE_REF', '').strip()
+    candidates = [f'origin/{ci_base}'] if ci_base else []
+    candidates += ['origin/main', 'main', 'HEAD~1']
+    for candidate in candidates:
+        proc = subprocess.run(
+            ['git', 'rev-parse', '--verify', '--quiet', candidate],
+            cwd=str(PROJECT_ROOT), capture_output=True)
+        if proc.returncode == 0:
+            return candidate
+    return 'HEAD'
+
+
+def _test_cmd(scope: str, paths: str, base: str = '') -> list:
     if scope == 'all':
         return [sys.executable, str(TEST_ENTRY), '--all', '--chunks', '8', '--no-perf-gate']
     if scope == 'changed':
-        return [sys.executable, str(TEST_ENTRY), '--changed']
+        resolved = _resolve_changed_base(base)
+        return [sys.executable, str(TEST_ENTRY), '--changed', '--base', resolved]
     if scope == 'file':
         if not paths:
             sys.exit('[SNAPSHOT] --scope file 需要 --paths <a,b>')
@@ -86,7 +107,7 @@ def _test_cmd(scope: str, paths: str) -> list:
     sys.exit(f'[SNAPSHOT] 未知 --scope: {scope}')
 
 
-def collect(mode: str, scope: str, paths: str) -> Path:
+def collect(mode: str, scope: str, paths: str, base: str = '') -> Path:
     """清数据 → 跑测 → combine → json。返回 JSON 路径。"""
     rc = str(RC_FILES[mode])
     TEST_TEMP.mkdir(exist_ok=True)
@@ -95,7 +116,7 @@ def collect(mode: str, scope: str, paths: str) -> Path:
     _run(_coverage_cmd('erase', '--rcfile', rc))
 
     # 2. 采集
-    _run(_test_cmd(scope, paths), env=_collect_env(mode))
+    _run(_test_cmd(scope, paths, base), env=_collect_env(mode))
 
     # 3. 合并并行片段（无数据时 combine 返回 0 但会提示，不影响后续 --fail-under 判断）
     _run(_coverage_cmd('combine', '--rcfile', rc))
@@ -203,6 +224,8 @@ def main() -> None:
     parser.add_argument('--scope', choices=('all', 'changed', 'file'), default='all',
                         help='all=全量（夜间基线）, changed=git diff 影响面（PR）, file=指定文件')
     parser.add_argument('--paths', default='', help='--scope file 时的目标，逗号分隔')
+    parser.add_argument('--base', default='',
+                        help='--scope changed 的比较基线（默认 origin/main 等，禁止空 diff 放行）')
     parser.add_argument('--from-json', metavar='PATH', default='',
                         help='跳过采集，直接分析已有 coverage JSON')
     parser.add_argument('--gaps', action='store_true', help='输出高杠杆缺口清单')
@@ -217,12 +240,15 @@ def main() -> None:
         source = str(json_path.relative_to(PROJECT_ROOT)) if json_path.is_relative_to(PROJECT_ROOT) else str(json_path)
     else:
         source = f'test.py --scope {args.scope}'
-        json_path = collect(args.mode, args.scope, args.paths)
+        json_path = collect(args.mode, args.scope, args.paths, args.base)
 
     with json_path.open(encoding='utf-8') as f:
         data = json.load(f)
 
     summary = summarize(data)
+    if not args.from_json and summary['statements'] <= 0:
+        sys.exit('[SNAPSHOT] 采集结果为空（0 条可覆盖语句）：--changed 未命中或测试未采集到覆盖，'
+                 '拒绝产出“通过”快照')
     gap_rows = gaps(data, args.top) if args.gaps else []
     report = render_md(args.mode, summary, gap_rows, source)
 

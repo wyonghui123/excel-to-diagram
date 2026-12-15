@@ -51,9 +51,9 @@ class TestRuntimeViewConfigEngine:
             assert 'detail' in config
             assert 'form' in config
 
-            # skip_auto_menu 对象（自助端详情页/枢纽页，如 person_profile）
-            # 只声明 detail 分区，没有列表页，不要求 list 列。
-            if config.get('skip_auto_menu'):
+            # person_profile 为自助端枢纽详情页（schema 只声明 detail、无列表页），
+            # 仅该对象允许无 list 列；不得再以 skip_auto_menu 一刀切跳过检查
+            if obj_type == 'person_profile':
                 continue
             list_config = config['list']
             assert 'columns' in list_config

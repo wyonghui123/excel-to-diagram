@@ -8,7 +8,8 @@
 
 **明确局限**：这是静态启发式，不是运行时探针。
   · 只识别测试里的字符串字面量路径（``client.get('/api/bo/x')``），拼接/变量路径会漏；
-  · 4xx 判定 = 同一测试函数体内出现 400/401/403/404/409/422 字面量；
+  · 4xx 判定 = 同一测试函数体内出现 `assert ... ==/in 4xx` 或 `status_code ==/in 4xx`
+    的显式状态断言（不再把函数体里任意 4xx 数字当断言）；
   · 不同 blueprint 前缀相同的路由会合并计数。
 需要运行时证据时，用 ``test.py --all`` 的 trace 或另行加探针，不要拿本脚本的数字当行覆盖。
 
@@ -50,7 +51,11 @@ TEST_CALL = re.compile(
 CLIENT_KWARG = re.compile(
     r"client\.\w+\([^)]*?method\s*=\s*['\"](?P<method>[A-Za-z]+)['\"]", re.DOTALL
 )
-ERROR_STATUS = re.compile(r"\b(400|401|403|404|409|422)\b")
+# [D14-15] 4xx 判定只认显式状态断言，避免函数体里任意 400/404 数字被误判
+ERROR_STATUS = re.compile(
+    r"(?:assert[^\n]*?(?:\b==|\b!=|\bin\s*[\[\(])|\bstatus_code\s*(?:==|!=|\bin\s*[\[\(])?)"
+    r"[^\n0-9]{0,20}\b(400|401|403|404|409|422)\b"
+)
 
 KIND_TO_METHOD = {
     "get": ["GET"],
@@ -159,7 +164,7 @@ def collect_test_calls(test_root: Path = TEST_ROOT) -> list[dict]:
 
 
 def _function_bodies(text: str) -> dict:
-    """函数名 → 该函数体内出现的 4xx 状态码集合（粗粒度，够用即可）。"""
+    """函数名 → 该函数体内显式断言的 4xx 状态码集合。"""
     spans = []
     matches = list(FUNC_DEF.finditer(text))
     for idx, match in enumerate(matches):

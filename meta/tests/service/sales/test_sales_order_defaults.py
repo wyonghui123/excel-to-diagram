@@ -23,7 +23,7 @@ class _FakeDS:
             return []          # 未配置组织差异 = 沿用账户级（零回归）
         if 'FROM customer_accounts' in sql:
             return [self.account] if self.account else []
-        return []              # 其它来源（销售员 / 地址）视为无数据
+        raise AssertionError('unexpected sql: %s' % sql)
 
 
 class _FakeResolver:

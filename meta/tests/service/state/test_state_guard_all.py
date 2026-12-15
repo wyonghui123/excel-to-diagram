@@ -281,17 +281,22 @@ def _state_objects():
 
 
 def _enum_items(field):
-    """enum_values 兼容两种合法写法：dict 列表（含 value/category）与纯字符串列表。"""
+    """enum_values 必须为 dict 列表（含 value/category/is_initial），字符串列表无初始态信息。"""
     for item in getattr(field, 'enum_values', None) or []:
-        yield item if isinstance(item, dict) else {'value': item}
+        if not isinstance(item, dict):
+            raise AssertionError(f'{field.id} enum_values 项必须为 dict: {item!r}')
+        yield item
 
 
 def _declared_states(obj, state_field):
     """状态字段的取值：优先字段 enum_values，其次对象级 states。"""
     for field in getattr(obj, 'fields', None) or []:
         if field.id == state_field:
-            values = [str(item['value']) for item in _enum_items(field)
-                      if item.get('value') is not None]
+            try:
+                values = [str(item['value']) for item in _enum_items(field)
+                          if item.get('value') is not None]
+            except AssertionError as error:
+                raise AssertionError(f'{obj.id}.{state_field}: {error}') from error
             if values:
                 return values
             break
