@@ -4,6 +4,9 @@
 deprecated: 具体实现（审单 / 拆合 / 赠品 / 预占释放 / 挂起释放 / 指标）已迁至
 :mod:`meta.services.omni_order_rule_service`（O-C0）；本类只做签名转发，
 不含任何 SQL 与业务逻辑，B2C 调用方保持零改动。
+
+下线计划：禁止新增调用方；B2C 调用方全部改为直接依赖
+:class:`OmniOrderRuleService` 后，在下一 minor 版本删除本兼容壳。
 """
 from __future__ import annotations
 

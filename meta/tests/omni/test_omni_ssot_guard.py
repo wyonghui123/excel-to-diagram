@@ -429,3 +429,129 @@ def test_b2b_confirm_hooks_unified_intake():
             ('B2B_REDISPATCH_DEFAULT', 'redispatch')):
         assert re.search(
             r"%s'[^\n]*'%s'" % (key, rule_type), seed_text)
+
+
+def _branch_nodes(text):
+    tree = ast.parse(text)
+    return [node for node in ast.walk(tree)
+            if isinstance(node, (ast.If, ast.For, ast.While, ast.Try))]
+
+
+def test_g_gen_1_compat_shells_deprecated_and_thin():
+    """G-GEN-1: 兼容壳只转发、无 SQL/分支，且标注 deprecated + 下线计划。"""
+    sql_patterns = (
+        r'\bSELECT\b', r'\bINSERT\s+INTO\b', r'\bUPDATE\b',
+        r'\bDELETE\s+FROM\b',
+    )
+    for name in ('channel_rule_service.py', 'channel_exception_service.py'):
+        text = (REPO_ROOT / 'meta' / 'services' / name).read_text(
+            encoding='utf-8')
+        assert 'deprecated' in text.lower(), name
+        assert '下线计划' in text, name
+        assert not _branch_nodes(text), '%s 含分支逻辑' % name
+        for pattern in sql_patterns:
+            assert re.search(pattern, text, re.IGNORECASE) is None, \
+                '%s 含 SQL 语句: %s' % (name, pattern)
+    rule_text = (REPO_ROOT / 'meta' / 'services' /
+                 'channel_rule_service.py').read_text(encoding='utf-8')
+    assert 'OmniOrderRuleService' in rule_text
+    exc_text = (REPO_ROOT / 'meta' / 'services' /
+                'channel_exception_service.py').read_text(encoding='utf-8')
+    assert 'OmniReadModelService' in exc_text
+    api_text = (REPO_ROOT / 'meta' / 'api' /
+                'ecommerce_api.py').read_text(encoding='utf-8')
+    for func in ('ecommerce_orders', 'ecommerce_exceptions'):
+        match = re.search(
+            r'def %s\(\):\s*\n\s*"""(.*?)"""' % func, api_text, re.DOTALL)
+        assert match, func
+        doc = match.group(1)
+        assert 'deprecated' in doc.lower() and '下线计划' in doc, func
+        assert 'allowed_shop_ids=_allowed_shop_ids()' in api_text
+
+
+def test_g_gen_2_channel_services_do_not_write_protected_facts():
+    """G-GEN-2: 渠道服务/适配器不得直写履约/退货/库存/案例事实表。"""
+    services_dir = REPO_ROOT / 'meta' / 'services'
+    protected = (
+        'deliveries', 'shipments', 'retail_returns', 'inventory_balances',
+        'inventory_transactions', 'cases', 'sales_order_returns',
+        'sales_return_orders')
+    names = '|'.join(protected)
+    statement = re.compile(
+        r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+'
+        r'["\'`]?(?:%s)\b' % names, re.IGNORECASE)
+    api_write = re.compile(
+        r'\.(?:insert|update|delete|save|batch_save)\(\s*'
+        r'["\'](?:%s)["\']' % names, re.IGNORECASE)
+    offenders = []
+    sales_order_inserters = set()
+    for path in sorted(services_dir.rglob('*.py')):
+        is_channel = path.name.startswith('channel_')
+        is_adapter = 'adapters' in path.parts
+        if not (is_channel or is_adapter):
+            continue
+        text = path.read_text(encoding='utf-8')
+        if statement.search(text) or api_write.search(text):
+            offenders.append(path.name)
+        if is_channel:
+            if re.search(r'\bINSERT\s+INTO\s+sales_orders\b', text,
+                         re.IGNORECASE):
+                sales_order_inserters.add(path.name)
+            assert re.search(r'\bUPDATE\s+sales_orders\b', text,
+                             re.IGNORECASE) is None, \
+                '%s 直接 UPDATE sales_orders' % path.name
+    assert not offenders, '渠道服务直写受保护事实表: %s' % offenders
+    # 初始平台单销售单落库由映射服务承担（唯一入口），其余渠道服务不得插入
+    assert sales_order_inserters <= {'channel_order_map_service.py'}
+
+
+def test_g_gen_6_order_read_model_single_and_exception_center():
+    """G-GEN-6: 订单读模型唯一为 OmniReadModelService，兼容壳仅委托。"""
+    rm_text = (REPO_ROOT / 'meta' / 'services' /
+               'omni_read_model_service.py').read_text(encoding='utf-8')
+    assert 'class OmniReadModelService' in rm_text
+    assert 'READ_ONLY = True' in rm_text
+    for token in ('def sources(', 'def orders(', 'def exceptions('):
+        assert token in rm_text, token
+    for pattern in (r'\bINSERT\s+INTO\b', r'\bUPDATE\b',
+                    r'\bDELETE\s+FROM\b'):
+        assert re.search(pattern, rm_text, re.IGNORECASE) is None, pattern
+    assert 'tenant_clause' in rm_text and 'allowed_shop_ids' in rm_text
+    for token in ('channel_order_raws', 'channel_inbound_events', 'tasks'):
+        assert token in rm_text, token
+    shell_text = (REPO_ROOT / 'meta' / 'services' /
+                  'channel_exception_service.py').read_text(
+                      encoding='utf-8')
+    assert 'OmniReadModelService' in shell_text
+    assert 'def orders(' in shell_text and 'def exceptions(' in shell_text
+    services_dir = REPO_ROOT / 'meta' / 'services'
+    for path in sorted(services_dir.glob('channel_*.py')):
+        if path.name == 'channel_exception_service.py':
+            continue
+        text = path.read_text(encoding='utf-8')
+        assert not re.search(r'^\s*def orders\(', text, re.M), path.name
+
+
+def test_g_gen_7_price_single_source_no_test_injection():
+    """G-GEN-7: 取价只读内部价表/统一取价，platform_price 仅镜像。"""
+    text = (REPO_ROOT / 'meta' / 'services' /
+            'channel_inventory_sync_service.py').read_text(encoding='utf-8')
+    assert re.search(r'def [^\n]*\([^)]*\binternal_price\b', text) is None
+    assert 'PricingDeterminationService' in text
+    assert 'rate_records' in text and 'rate_tables' in text
+    for pattern in (r'\bINSERT\s+INTO\s+rate_', r'\bUPDATE\s+rate_',
+                    r'\bDELETE\s+FROM\s+rate_'):
+        assert re.search(pattern, text, re.IGNORECASE) is None, pattern
+    for func in ('_resolve_price', '_internal_price',
+                 '_price_from_determination', '_price_from_rate_record'):
+        match = re.search(
+            r'\n    def %s\(.*?(?=\n    def |\Z)' % func, text, re.DOTALL)
+        assert match, func
+        assert 'platform_price' not in match.group(0), \
+            '%s 不得以 platform_price 作为取价来源' % func
+    test_text = (REPO_ROOT / 'meta' / 'tests' / 'ecommerce' /
+                 'test_channel_inventory_sync.py').read_text(
+                     encoding='utf-8')
+    assert 'internal_price=' not in test_text
+    assert not re.search(r'sync_listing\([^)]*\binternal_price\b', test_text)
+    assert 'follow_rate_table' in test_text and 'rate_records' in test_text

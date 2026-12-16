@@ -3,6 +3,10 @@
 
 C3-T1 收口：订单投影与异常队列统一由 :class:`OmniReadModelService` 提供，
 本模块仅保留旧公开签名委托调用，禁止在此另写 SQL 读源（G-GEN-6）。
+
+deprecated: 旧读模型与异常队列入口。
+下线计划：调用方改用全渠道读模型接口后，在下一 minor 版本移除本兼容壳与
+旧 `/api/ecommerce/orders`、`/api/ecommerce/exceptions` 路由。
 """
 from __future__ import annotations
 

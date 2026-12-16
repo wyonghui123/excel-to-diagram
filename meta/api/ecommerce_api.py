@@ -589,6 +589,10 @@ def record_channel_change_carrier_result(change_request_id: int):
 @ecommerce_bp.route('/orders', methods=['GET'])
 @require_permission('channel_order_ext:read')
 def ecommerce_orders():
+    """deprecated: 兼容旧读模型入口，委托 OmniReadModelService。
+
+    下线计划：调用方迁到全渠道读模型接口后，在下一 minor 版本移除本路由。
+    """
     try:
         items = ChannelExceptionService(_ds()).orders(
             shop_id=as_int(request.args.get('shop_id')) or None,
@@ -603,6 +607,10 @@ def ecommerce_orders():
 @ecommerce_bp.route('/exceptions', methods=['GET'])
 @require_permission('channel_order_raw:read')
 def ecommerce_exceptions():
+    """deprecated: 兼容旧异常队列入口，委托 OmniReadModelService。
+
+    下线计划：调用方迁到全渠道异常中心接口后，在下一 minor 版本移除本路由。
+    """
     try:
         items = ChannelExceptionService(_ds()).exceptions(
             shop_id=as_int(request.args.get('shop_id')) or None,
