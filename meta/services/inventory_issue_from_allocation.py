@@ -36,6 +36,7 @@ from meta.services.inventory_issue_service import (
 )
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, now_str, today_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,8 @@ class InventoryIssueFromAllocationService:
 
     # ------------------------------------------------------------------ 读取
     def _load_allocations(self, ids: List[Any]) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id IN (%s) ORDER BY id'
             % (ALLOCATION_TABLE, ','.join(['?' for _ in ids])), ids)
         missing = set(str(i) for i in ids) - set(str(r.get('id')) for r in rows)
@@ -99,7 +101,8 @@ class InventoryIssueFromAllocationService:
         if not ids:
             raise InventoryIssueError(
                 'ISSUE_STATE_INVALID', '需求分配缺少需求行引用')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id IN (%s)'
             % (REQUISITION_LINE_TABLE, ','.join(['?' for _ in ids])), ids)
         return {row['id']: row for row in rows}
@@ -235,7 +238,8 @@ class InventoryIssueFromAllocationService:
                     'ISSUE_STATE_INVALID',
                     '出库单类型 {0} 不存在'.format(document_type_id))
             return rows[0]
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, code FROM %s WHERE scope_bo = ? AND level = ? '
             "AND status = 'active' "
             'ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END, id LIMIT 1'

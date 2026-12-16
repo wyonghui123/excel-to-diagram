@@ -9,6 +9,7 @@
 
 from meta.core.amount_writer import AmountWriter, _as_float
 from meta.core.line_items import LineItems
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 QUOTE_TABLE = 'sales_quotations'
 LINE_TABLE = 'sales_quotation_lines'
@@ -28,7 +29,8 @@ class SalesQuotationAmountService(AmountWriter):
         return line
 
     def _load_order(self, order_id):
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, document_type_id, quote_date AS order_date, currency_id '
             'FROM %s WHERE id = ?' % QUOTE_TABLE, [order_id])
         return rows[0] if rows else None
@@ -38,7 +40,8 @@ class SalesQuotationAmountService(AmountWriter):
             order_id, columns='net_amount, tax_amount, gross_amount')
 
     def _write_line(self, line_id, values):
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET net_amount = ?, tax_base_amount = ?, '
             'tax_rate_percent = ?, tax_amount = ?, gross_amount = ?, '
             'discount_amount = ?, '
@@ -49,7 +52,8 @@ class SalesQuotationAmountService(AmountWriter):
              _as_float(values.get('discount_amount') or 0), line_id])
 
     def _write_order(self, order_id, values):
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET net_amount = ?, tax_amount = ?, gross_amount = ?, '
             "updated_at = datetime('now') WHERE id = ?" % QUOTE_TABLE,
             [_as_float(values['net_amount']), _as_float(values['tax_amount']),

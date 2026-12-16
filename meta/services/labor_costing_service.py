@@ -22,7 +22,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from meta.core.guard_support import is_empty as _blank
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -104,20 +104,18 @@ class LaborCostingService:
     # 费率解析
     # ------------------------------------------------------------------
     def _line_by_id(self, rate_id: Any, work_date: str) -> Optional[Dict[str, Any]]:
-        line = self._query_line(RATE_LINE_TABLE,
-                                'SELECT * FROM %s WHERE id = ? LIMIT 1'
-                                % RATE_LINE_TABLE, [rate_id])
+        line = self._query_line(RATE_LINE_TABLE, 'WHERE id = ? LIMIT 1', [rate_id])
         if not line or not self._line_usable(line, work_date):
             return None
         return line
 
     def _line_by_role(self, role: str, work_date: str) -> Optional[Dict[str, Any]]:
-        sql = ("SELECT * FROM %s WHERE rate_unit = ? "
-               "AND LOWER(TRIM(job_role)) = ? "
-               "AND (skill_level IS NULL OR TRIM(skill_level) = '') "
-               "ORDER BY id DESC" % RATE_LINE_TABLE)
+        where_sql = ("WHERE rate_unit = ? "
+                     "AND LOWER(TRIM(job_role)) = ? "
+                     "AND (skill_level IS NULL OR TRIM(skill_level) = '') "
+                     "ORDER BY id DESC")
         for line in self._query_all(
-                RATE_LINE_TABLE, sql, [RATE_UNIT_HOUR, role.lower()]):
+                RATE_LINE_TABLE, where_sql, [RATE_UNIT_HOUR, role.lower()]):
             if self._line_usable(line, work_date):
                 return line
         return None
@@ -141,35 +139,33 @@ class LaborCostingService:
     def _card(self, rate_card_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(rate_card_id):
             return None
-        return self._query_line(RATE_CARD_TABLE,
-                                'SELECT * FROM %s WHERE id = ? LIMIT 1'
-                                % RATE_CARD_TABLE, [rate_card_id])
+        return self._query_line(RATE_CARD_TABLE, 'WHERE id = ? LIMIT 1',
+                                [rate_card_id])
 
     def _resource_role(self, resource_id: Any) -> Any:
         if _blank(resource_id):
             return None
-        sql, params = apply_tenant_scope(
-            'SELECT resource_role FROM %s WHERE id = ? LIMIT 1' % RESOURCE_TABLE,
-            [resource_id], RESOURCE_TABLE, data_source=self.ds)
-        rows = self._run(sql, params)
-        return _cell(rows[0], 'resource_role') if rows else None
+        rows = self._query_line(RESOURCE_TABLE, 'WHERE id = ? LIMIT 1',
+                                [resource_id])
+        if rows:
+            return _cell(rows, 'resource_role')
+        return None
 
     # ------------------------------------------------------------------
     # 数据访问（fail-open）
     # ------------------------------------------------------------------
-    def _query_line(self, table: str, sql: str,
+    def _query_line(self, table: str, where_sql: str,
                     params: list) -> Optional[Dict[str, Any]]:
-        rows = self._query_all(table, sql, params)
+        rows = self._query_all(table, where_sql, params)
         return rows[0] if rows else None
 
-    def _query_all(self, table: str, sql: str, params: list) -> list:
-        sql, params = apply_tenant_scope(sql, params, table,
-                                        data_source=self.ds)
-        return self._run(sql, params)
+    def _query_all(self, table: str, where_sql: str, params: list) -> list:
+        return self._run(table, where_sql, params)
 
-    def _run(self, sql: str, params: list) -> list:
+    def _run(self, table: str, where_sql: str, params: list) -> list:
+        sql = 'SELECT * FROM %s %s' % (table, where_sql)
         try:
-            return list(self.ds.query(sql, params) or [])
+            return list(tenant_scoped_query(self.ds, sql, params) or [])
         except Exception as error:  # noqa: BLE001
             logger.debug('[labor-costing] 费率查询跳过：%s', error)
             return []

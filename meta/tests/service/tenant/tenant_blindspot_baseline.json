@@ -313,16 +313,8 @@
    "pct_dynamic": 1,
    "join_tenant": 1
   },
-  "meta/services/inventory_issue_from_allocation.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/services/invoice_pricing_adapter.py": {
    "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/labor_costing_service.py": {
-   "pct_dynamic": 3,
    "join_tenant": 0
   },
   "meta/services/menu_permission_service.py": {
@@ -457,17 +449,9 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/sales_quotation_amount_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/services/sales_quotation_conversion_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
-  },
-  "meta/services/sales_quotation_pricing_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
   },
   "meta/services/salesperson_service.py": {
    "pct_dynamic": 0,

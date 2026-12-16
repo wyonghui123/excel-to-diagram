@@ -68,6 +68,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B62 AssetTaskService（任务 / 资产 / 设备 / 事件 / 异常读取与投影写回隔离）
   B63 TerritoryGuardService（父链上溯 / 子树层级重算 / 层级落库 / 区域状态校验隔离）
   B64 FulfillmentOrderService（来源订单 / 客户回查 / 编号生成 / 落库归属隔离）
+  B65 SalesQuotationAmountService（报价抬头读取 / 行与抬头金额回写隔离）
+  B66 SalesQuotationPricingService（配置快照 / 报价抬头 / 取价写回隔离）
+  B67 LaborCostingService（资源角色 / 费率卡 / 费率行取价隔离）
+  B68 InventoryIssueFromAllocationService（需求分配 / 需求行 / 出库类型读取隔离）
 """
 
 from __future__ import annotations
@@ -5645,6 +5649,291 @@ def test_fulfillment_order_service_cross_tenant_isolated(tmp_path):
         assert int(rows[0]['tenant_id']) == 2
 
 
+# ---------------------------------------------------------------------------
+# B65 SalesQuotationAmountService
+# ---------------------------------------------------------------------------
+
+def test_sales_quotation_amount_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_quotation_amount_service import (
+        SalesQuotationAmountService)
+
+    ds = _ds(tmp_path, 'sales_quotation_amount_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_quotations (id INTEGER PRIMARY KEY, '
+            'document_type_id INTEGER, quote_date TEXT, currency_id INTEGER, '
+            'net_amount REAL, tax_amount REAL, gross_amount REAL, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_quotation_lines (id INTEGER PRIMARY KEY, '
+            'quote_id INTEGER, net_amount REAL, tax_base_amount REAL, '
+            'tax_rate_percent REAL, tax_amount REAL, gross_amount REAL, '
+            'discount_amount REAL, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO sales_quotations (id, document_type_id, quote_date, "
+            "currency_id, tenant_id) VALUES (1, 10, '2026-01-01', 1, 1), "
+            "(2, 20, '2026-01-02', 2, 2)")
+        ds.execute(
+            'INSERT INTO sales_quotation_lines (id, quote_id, tenant_id) '
+            'VALUES (11, 1, 1), (12, 2, 2)')
+
+    line_values = {
+        'net_amount': 100, 'tax_base_amount': 100, 'tax_rate_percent': 13,
+        'tax_amount': 13, 'gross_amount': 113, 'discount_amount': 0,
+    }
+    order_values = {'net_amount': 100, 'tax_amount': 13, 'gross_amount': 113}
+
+    with tenant_scope(1):
+        svc = SalesQuotationAmountService(ds)
+        order = svc._load_order(1)
+        assert order['id'] == 1 and order['order_date'] == '2026-01-01'
+        assert svc._load_order(2) is None
+        svc._write_line(11, line_values)
+        svc._write_line(12, dict(line_values, net_amount=999))
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotation_lines WHERE id = 11', [])[0]
+        assert float(row['net_amount']) == 100.0
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotation_lines WHERE id = 12', [])[0]
+        assert row['net_amount'] is None
+        svc._write_order(1, order_values)
+        svc._write_order(2, dict(order_values, net_amount=999))
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotations WHERE id = 1', [])[0]
+        assert float(row['net_amount']) == 100.0
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotations WHERE id = 2', [])[0]
+        assert row['net_amount'] is None
+
+    with tenant_scope(2):
+        svc = SalesQuotationAmountService(ds)
+        assert svc._load_order(2)['id'] == 2
+        assert svc._load_order(1) is None
+        svc._write_line(12, dict(line_values, net_amount=200))
+        svc._write_order(2, dict(order_values, net_amount=200))
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotation_lines WHERE id = 12', [])[0]
+        assert float(row['net_amount']) == 200.0
+        row = ds.query(
+            'SELECT net_amount FROM sales_quotations WHERE id = 2', [])[0]
+        assert float(row['net_amount']) == 200.0
+
+
+# ---------------------------------------------------------------------------
+# B66 SalesQuotationPricingService
+# ---------------------------------------------------------------------------
+
+def test_sales_quotation_pricing_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_quotation_pricing_service import (
+        SalesQuotationPricingService)
+
+    ds = _ds(tmp_path, 'sales_quotation_pricing_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE configurations (id INTEGER PRIMARY KEY, '
+            'model_item_id INTEGER, structure_id INTEGER, revision TEXT, '
+            'config_hash TEXT, source_level TEXT, match_policy_used TEXT, '
+            'solved_at TEXT, frozen_at TEXT, status TEXT, context_json TEXT, '
+            'validation_result_json TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_quotations (id INTEGER PRIMARY KEY, '
+            'status TEXT, document_type_id INTEGER, quote_date TEXT, '
+            'price_date TEXT, currency_id INTEGER, sales_org_id INTEGER, '
+            'customer_account_id INTEGER, price_list_id INTEGER, '
+            'pricing_procedure_id INTEGER, exchange_rate REAL, '
+            'exchange_rate_type TEXT, exchange_rate_date TEXT, '
+            'pricing_status TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_quotation_lines (id INTEGER PRIMARY KEY, '
+            'quote_id INTEGER, line_no INTEGER, item_id INTEGER, qty REAL, '
+            'unit_price REAL, price_source TEXT, line_type_id INTEGER, '
+            'configuration_id INTEGER, discount_percent REAL, status TEXT, '
+            'price_snapshot TEXT, config_snapshot TEXT, '
+            'config_snapshot_version TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO configurations (id, model_item_id, structure_id, '
+            'revision, status, context_json, tenant_id) VALUES '
+            "(1, 11, 21, 'A', 'frozen', '{\"source\": \"bom\"}', 1), "
+            "(2, 12, 22, 'B', 'frozen', '{\"source\": \"bom\"}', 2)")
+        ds.execute(
+            'INSERT INTO sales_quotations (id, status, document_type_id, '
+            'quote_date, currency_id, tenant_id) VALUES '
+            "(1, 'open', 10, '2026-01-01', 1, 1), "
+            "(2, 'open', 20, '2026-01-02', 2, 2)")
+        ds.execute(
+            'INSERT INTO sales_quotation_lines (id, quote_id, tenant_id) '
+            'VALUES (11, 1, 1), (12, 2, 2)')
+
+    with tenant_scope(1):
+        svc = SalesQuotationPricingService(ds)
+        snapshot = svc._build_config_snapshot(1)
+        assert snapshot['configuration_id'] == 1
+        assert snapshot['source'] == 'bom'
+        assert svc._build_config_snapshot(2) is None
+        assert svc._load_order(1)['id'] == 1
+        assert svc._load_order(2) is None
+        svc._write_line(11, {
+            'unit_price': 10, 'price_source': 'manual',
+            'config_snapshot': {'k': 1}, 'config_snapshot_version': 'v1'})
+        svc._write_line(12, {'unit_price': 999, 'price_source': 'manual'})
+        svc._write_order(1, {'pricing_status': 'determined'})
+        svc._write_order(2, {'pricing_status': 'manual'})
+        row = ds.query(
+            'SELECT unit_price, config_snapshot_version '
+            'FROM sales_quotation_lines WHERE id = 11', [])[0]
+        assert float(row['unit_price']) == 10.0
+        assert row['config_snapshot_version'] == 'v1'
+        row = ds.query(
+            'SELECT unit_price FROM sales_quotation_lines WHERE id = 12', [])[0]
+        assert row['unit_price'] is None
+        row = ds.query(
+            'SELECT pricing_status FROM sales_quotations WHERE id = 1', [])[0]
+        assert row['pricing_status'] == 'determined'
+        row = ds.query(
+            'SELECT pricing_status FROM sales_quotations WHERE id = 2', [])[0]
+        assert row['pricing_status'] is None
+
+    with tenant_scope(2):
+        svc = SalesQuotationPricingService(ds)
+        assert svc._build_config_snapshot(2)['configuration_id'] == 2
+        assert svc._build_config_snapshot(1) is None
+        assert svc._load_order(2)['id'] == 2
+        assert svc._load_order(1) is None
+        svc._write_line(12, {'unit_price': 20, 'price_source': 'manual'})
+        svc._write_order(2, {'pricing_status': 'manual'})
+        row = ds.query(
+            'SELECT unit_price FROM sales_quotation_lines WHERE id = 12', [])[0]
+        assert float(row['unit_price']) == 20.0
+        row = ds.query(
+            'SELECT pricing_status FROM sales_quotations WHERE id = 2', [])[0]
+        assert row['pricing_status'] == 'manual'
+
+
+# ---------------------------------------------------------------------------
+# B67 LaborCostingService
+# ---------------------------------------------------------------------------
+
+def test_labor_costing_cross_tenant_isolated(tmp_path):
+    from meta.services.labor_costing_service import LaborCostingService
+
+    ds = _ds(tmp_path, 'labor_costing_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE resources (id INTEGER PRIMARY KEY, '
+            'resource_role TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE rate_cards (id INTEGER PRIMARY KEY, status TEXT, '
+            'valid_from TEXT, valid_to TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE rate_card_lines (id INTEGER PRIMARY KEY, '
+            'rate_card_id INTEGER, rate_unit TEXT, job_role TEXT, '
+            'skill_level TEXT, rate_amount REAL, ot_multiplier REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO resources (id, resource_role, tenant_id) VALUES "
+            "(1, 'tech', 1), (2, 'tech', 2)")
+        ds.execute(
+            "INSERT INTO rate_cards (id, status, valid_from, tenant_id) VALUES "
+            "(1, 'active', '2026-01-01', 1), (2, 'active', '2026-01-01', 2)")
+        ds.execute(
+            "INSERT INTO rate_card_lines (id, rate_card_id, rate_unit, "
+            "job_role, rate_amount, ot_multiplier, tenant_id) VALUES "
+            "(1, 1, 'hour', 'tech', 100, 1.5, 1), "
+            "(2, 2, 'hour', 'tech', 200, 1.5, 2)")
+
+    with tenant_scope(1):
+        svc = LaborCostingService(ds)
+        priced = svc.price(
+            {'resource_id': 1, 'minutes': 60, 'work_date': '2026-01-01'})
+        assert priced['rate_id'] == 1
+        assert priced['cost_amount'] == 100.0
+        assert svc.price(
+            {'resource_id': 2, 'minutes': 60, 'work_date': '2026-01-01'}) is None
+        assert svc.price(
+            {'rate_id': 2, 'minutes': 60, 'work_date': '2026-01-01'}) is None
+
+    with tenant_scope(2):
+        svc = LaborCostingService(ds)
+        priced = svc.price(
+            {'resource_id': 2, 'minutes': 60, 'work_date': '2026-01-01'})
+        assert priced['rate_id'] == 2
+        assert priced['cost_amount'] == 200.0
+        assert svc.price(
+            {'resource_id': 1, 'minutes': 60, 'work_date': '2026-01-01'}) is None
+        assert svc.price(
+            {'rate_id': 1, 'minutes': 60, 'work_date': '2026-01-01'}) is None
+
+
+# ---------------------------------------------------------------------------
+# B68 InventoryIssueFromAllocationService
+# ---------------------------------------------------------------------------
+
+def test_inventory_issue_from_allocation_cross_tenant_isolated(tmp_path):
+    from meta.services.inventory_issue_from_allocation import (
+        InventoryIssueFromAllocationService)
+    from meta.services.inventory_issue_service import (
+        DEFAULT_HEADER_TYPE_CODE, HEADER_SCOPE_BO, InventoryIssueError)
+
+    ds = _ds(tmp_path, 'inventory_issue_from_allocation_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE demand_allocations (id INTEGER PRIMARY KEY, '
+            'demand_bo TEXT, demand_line_id INTEGER, demand_id INTEGER, '
+            'status TEXT, target_bo TEXT, target_id INTEGER, qty REAL, '
+            'charge_basis TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE requisition_lines (id INTEGER PRIMARY KEY, '
+            'qty REAL, resolved_source_org_id INTEGER, '
+            'requested_source_org_id INTEGER, deliver_to_location_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, '
+            'code TEXT, scope_bo TEXT, level TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO demand_allocations (id, demand_bo, demand_line_id, "
+            "demand_id, status, qty, charge_basis, tenant_id) VALUES "
+            "(1, 'requisition', 10, 100, 'active', 2, 'inventory', 1), "
+            "(2, 'requisition', 20, 200, 'active', 3, 'inventory', 2)")
+        ds.execute(
+            'INSERT INTO requisition_lines (id, qty, resolved_source_org_id, '
+            'tenant_id) VALUES (10, 5, 1, 1), (20, 6, 2, 2)')
+        ds.execute(
+            'INSERT INTO type_definitions (id, code, scope_bo, level, status, '
+            'tenant_id) VALUES (1, ?, ?, ?, ?, 1), (2, ?, ?, ?, ?, 2)',
+            [DEFAULT_HEADER_TYPE_CODE, HEADER_SCOPE_BO, 'header', 'active',
+             DEFAULT_HEADER_TYPE_CODE, HEADER_SCOPE_BO, 'header', 'active'])
+
+    with tenant_scope(1):
+        svc = InventoryIssueFromAllocationService(ds)
+        allocations = svc._load_allocations([1])
+        assert [row['id'] for row in allocations] == [1]
+        with pytest.raises(InventoryIssueError) as exc:
+            svc._load_allocations([1, 2])
+        assert exc.value.code == 'ISSUE_NOT_FOUND'
+        lines = svc._load_requisition_lines(allocations)
+        assert set(lines) == {10}
+        assert svc._load_requisition_lines([{'demand_line_id': 20}]) == {}
+        # type_definitions 是平台表（PLATFORM_TABLES），出库类型全局共享
+        assert svc._header_type(None)['id'] == 1
+
+    with tenant_scope(2):
+        svc = InventoryIssueFromAllocationService(ds)
+        allocations = svc._load_allocations([2])
+        assert [row['id'] for row in allocations] == [2]
+        with pytest.raises(InventoryIssueError) as exc:
+            svc._load_allocations([1, 2])
+        assert exc.value.code == 'ISSUE_NOT_FOUND'
+        lines = svc._load_requisition_lines(allocations)
+        assert set(lines) == {20}
+        assert svc._load_requisition_lines([{'demand_line_id': 10}]) == {}
+        assert svc._header_type(None)['id'] == 1
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -5688,7 +5977,7 @@ def test_all_case_tables_are_tenant_scoped():
         'locations', 'holds', 'inventory_adjustments',
         'time_entries', 'resources', 'project_tasks',
         'task_events', 'task_exceptions', 'asset_tasks', 'equipment',
-        'territories',
+        'territories', 'configurations', 'rate_cards', 'rate_card_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

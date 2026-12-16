@@ -13,6 +13,7 @@ import json
 import logging
 
 from meta.core.line_items import LineItems
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.sales_order_pricing_service import SalesOrderPricingService
 
 from meta.services.sales_quotation_amount_service import (
@@ -104,7 +105,8 @@ class SalesQuotationPricingService(SalesOrderPricingService):
 
     def _build_config_snapshot(self, configuration_id):
         """读取配置实例，产出可跨单据复制的自包含快照。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, model_item_id, structure_id, revision, config_hash, '
             'source_level, match_policy_used, solved_at, frozen_at, status, '
             'context_json, validation_result_json '
@@ -144,7 +146,8 @@ class SalesQuotationPricingService(SalesOrderPricingService):
         return line
 
     def _load_order(self, order_id):
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, status, document_type_id, quote_date AS order_date, '
             'price_date, currency_id, sales_org_id, customer_account_id, '
             'price_list_id, pricing_procedure_id, exchange_rate, '
@@ -192,7 +195,8 @@ class SalesQuotationPricingService(SalesOrderPricingService):
             return
         sets.append("updated_at = datetime('now')")
         params.append(line_id)
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET %s WHERE id = ?' % (LINE_TABLE, ', '.join(sets)),
             params)
 
@@ -210,7 +214,8 @@ class SalesQuotationPricingService(SalesOrderPricingService):
         params = list(values.values())
         sets.append("updated_at = datetime('now')")
         params.append(order_id)
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET %s WHERE id = ?' % (QUOTE_TABLE, ', '.join(sets)),
             params)
 
