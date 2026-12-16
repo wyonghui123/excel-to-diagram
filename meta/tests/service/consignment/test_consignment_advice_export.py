@@ -25,7 +25,8 @@ class _FakeDS:
         self.queries = []
 
     def query(self, sql, params=None):
-        self.queries.append((sql, params))
+        # 参数统一转 list，避免守卫内部 tuple 化影响断言口径
+        self.queries.append((sql, list(params or [])))
         return self.rows
 
 

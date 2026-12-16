@@ -23,6 +23,9 @@ from meta.core.data_access import scoped_query
 from meta.core.settlement_summary import build_summary
 from meta.core.state_action import apply_state
 from meta.core.coercion import as_float, as_int, now_str
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +139,7 @@ class ConsignmentSettlementService:
                 '仅已发布或已关闭的结算单可导出消耗建议',
                 field_name='status', rule=CONSIGN_STATE_INVALID)
         # 结算行 → 消耗行 → 物料名；跨表 JOIN 用裸 query 避免别名租户谓词歧义
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT l.line_no, c.consumption_no, c.consumption_date, '
             'c.item_id, i.name AS item_name, c.qty, c.uom_id, c.lot_no, '
             'c.unit_price, c.amount, c.price_source '
@@ -168,7 +171,7 @@ class ConsignmentSettlementService:
                              number=_num, lines=lines)
 
     def _totals(self, settlement_id: int) -> Dict[str, float]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(l.qty), 0) AS qty, '
             '       COALESCE(SUM(l.amount), 0) AS amount '
             '  FROM consignment_settlement_lines sl '
@@ -235,7 +238,7 @@ class ConsignmentSettlementService:
             return {'idempotent': True, 'summary': self._summary(
                 header, idempotent=True, lines=self._load_lines(header['id']))}
 
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT l.id, l.qty, l.amount, l.consumption_date FROM ('
             '  SELECT l.*, h.consumption_date FROM consignment_consumption_lines l '
             '    JOIN consignment_consumptions h ON h.id = l.consignment_id '
@@ -398,7 +401,7 @@ class ConsignmentSettlementService:
             return self._summary(header, idempotent=True,
                                  lines=self._load_lines(header_id))
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE consignment_settlements SET supplier_confirmed_at = ?, '
                 'updated_at = ? WHERE id = ?', [now_str(), now_str(), header_id])
         header = self._load_header(header_id)
@@ -432,7 +435,7 @@ class ConsignmentSettlementService:
 
         with self.ds.transaction():
             # 释放消耗行（1:1 唯一键占用），消耗事实本身不变
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'DELETE FROM consignment_settlement_lines WHERE settlement_id = ?',
                 [header_id])
             # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
@@ -449,7 +452,7 @@ class ConsignmentSettlementService:
     def _matched_qty(self, settlement_line_ids: List[int]) -> float:
         placeholders = ', '.join('?' for _ in settlement_line_ids)
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(consumed_qty), 0) AS qty '
                 '  FROM v_doc_flow_consumed_qty '
                 " WHERE source_bo = 'consignment_settlement_line' "

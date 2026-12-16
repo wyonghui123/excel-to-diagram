@@ -22,6 +22,9 @@ from meta.core.case_kernel.executors import (
     registered_action_codes,
 )
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 CASE_TYPE_CODE = 'DELIVERY_DISCREPANCY'
 
@@ -36,7 +39,7 @@ SIDE_EFFECT_DELIVERY_CREATED = 'delivery_created'
 
 
 def _first_row(data_source: Any, sql: str, params: list) -> Optional[Dict[str, Any]]:
-    rows = data_source.query(sql, params)
+    rows = tenant_scoped_query(data_source, sql, params)
     return rows[0] if rows else None
 
 
@@ -66,7 +69,8 @@ def _load_source_line(ctx: CaseActionContext) -> Optional[Dict[str, Any]]:
 
 
 def _write_rejection_disposition(data_source: Any, line_id: Any, code: str) -> None:
-    data_source.execute(
+    tenant_scoped_execute(
+        data_source,
         'UPDATE delivery_lines SET rejection_disposition = ? WHERE id = ?',
         [code, line_id])
 
@@ -341,7 +345,8 @@ class _BackorderCloseExecutor(_DeliveryExecutorBase):
             planned_sql = 'COALESCE(arrived_qty, 0)'
         else:
             planned_sql = 'COALESCE(shipped_qty, 0)'
-        ctx.data_source.execute(
+        tenant_scoped_execute(
+            ctx.data_source,
             'UPDATE delivery_lines SET planned_qty = {0}, '
             "rejection_disposition = 'backorder_close', updated_at = ? "
             'WHERE id = ?'.format(planned_sql),

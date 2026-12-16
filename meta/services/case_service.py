@@ -19,6 +19,10 @@ from uuid import uuid4
 
 import sqlite3
 
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
+
 from meta.core.asset_rule_codes import (
     CASE_ACTION_DUPLICATE,
     CASE_ACTION_NOT_ALLOWED,
@@ -206,7 +210,7 @@ class CaseService:
         return started
 
     def _load_case(self, case_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM cases WHERE id = ? AND tenant_id = ?',
             [case_id, self._tenant_id])
         return rows[0] if rows else None
@@ -232,7 +236,7 @@ class CaseService:
         get_hook('case_executor.task_exception')()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_actions WHERE id = ? AND tenant_id = ?',
             [action_id, self._tenant_id])
         return rows[0] if rows else None
@@ -267,7 +271,7 @@ class CaseService:
         return self.lines.load_one(line_id)
 
     def _load_type_row(self, case: Mapping[str, Any]) -> Dict[str, Any]:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_types WHERE id = ? AND tenant_id = ?',
             [case.get('case_type_id'), self._tenant_id])
         if not rows:
@@ -295,14 +299,14 @@ class CaseService:
             min_count = DEFAULT_CLOSE_EVIDENCE_MIN
         if min_count <= 1:
             return
-        already = self._ds.query(
+        already = tenant_scoped_query(self._ds, 
             'SELECT 1 FROM case_links WHERE tenant_id = ? AND case_id = ? '
             "AND relation = 'other' AND object_type = 'evidence' "
             'AND object_id = ? LIMIT 1',
             [self._tenant_id, case_id, evidence_ref])
         if already:
             return
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT COUNT(*) AS cnt FROM case_links WHERE tenant_id = ? '
             "AND case_id = ? AND relation = 'other' "
             "AND object_type = 'evidence'",
@@ -329,7 +333,7 @@ class CaseService:
         无关联工单时不拦（案例可独立关闭）；字典未配置时 fail-open。
         """
         rule_key = RULES[CASE_CLOSE_CODE_REQUIRED]['rule_key']
-        works = self._ds.query(
+        works = tenant_scoped_query(self._ds, 
             'SELECT id, work_order_no, failure_code FROM work_orders '
             'WHERE tenant_id = ? AND source_case_id = ? ORDER BY id',
             [self._tenant_id, case_id])
@@ -340,7 +344,7 @@ class CaseService:
                        actor=actor)
             return
         try:
-            type_rows = self._ds.query(
+            type_rows = tenant_scoped_query(self._ds, 
                 'SELECT id FROM enum_types WHERE id = ?',
                 [FAILURE_CODE_ENUM_TYPE])
             if not type_rows:
@@ -358,10 +362,10 @@ class CaseService:
                 if not code:
                     missing.append(label)
                     continue
-                rows = self._ds.query(
+                rows = tenant_scoped_query(self._ds, 
                     'SELECT is_active FROM enum_values '
                     'WHERE enum_type_id = ? AND code = ?', [type_id, code])
-                children = self._ds.query(
+                children = tenant_scoped_query(self._ds, 
                     'SELECT COUNT(*) AS total FROM enum_values '
                     'WHERE enum_type_id = ? AND parent_code = ?',
                     [type_id, code])
@@ -399,7 +403,7 @@ class CaseService:
 
     def _sequence_exists(self, sequence_id: Any) -> bool:
         try:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT 1 FROM number_sequences WHERE id = ? AND status = ? '
                 'AND tenant_id = ? LIMIT 1',
                 [sequence_id, 'active', self._tenant_id])
@@ -409,7 +413,7 @@ class CaseService:
 
     def _enum_type_exists(self, enum_type_id: Any) -> bool:
         try:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT 1 FROM enum_types WHERE id = ? LIMIT 1', [enum_type_id])
         except Exception:  # noqa: BLE001
             return False
@@ -417,7 +421,7 @@ class CaseService:
 
     def _enum_value_exists(self, enum_type_id: Any, code: Any) -> bool:
         try:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT 1 FROM enum_values WHERE enum_type_id = ? AND code = ? '
                 'AND is_active = 1 LIMIT 1', [enum_type_id, code])
         except Exception:  # noqa: BLE001
@@ -462,12 +466,12 @@ class CaseService:
         return self._load_case(case_row.get('id'))
 
     def _recompute_totals(self, case_id: Any) -> None:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT COALESCE(SUM(qty_affected), 0) AS total_qty, '
             'COALESCE(SUM(COALESCE(amount, 0)), 0) AS total_amount '
             'FROM case_lines WHERE case_id = ?', [case_id])
         totals = rows[0] if rows else {'total_qty': 0, 'total_amount': 0}
-        self._ds.execute(
+        tenant_scoped_execute(self._ds, 
             'UPDATE cases SET total_qty = ?, total_amount = ?, updated_at = ? '
             'WHERE id = ?',
             [float(totals.get('total_qty') or 0),
@@ -476,17 +480,17 @@ class CaseService:
     def _recompute_line_dispositioned(self, line_id: Any) -> None:
         if line_id in (None, ''):
             return
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             "SELECT COALESCE(SUM(qty), 0) AS qty FROM case_actions "
             "WHERE case_line_id = ? AND action_group = ? AND status = 'executed'",
             [line_id, ACTION_GROUP_DISPOSITION])
         qty = float(rows[0].get('qty') or 0) if rows else 0.0
-        self._ds.execute(
+        tenant_scoped_execute(self._ds, 
             'UPDATE case_lines SET qty_dispositioned = ? WHERE id = ?',
             [qty, line_id])
 
     def _max_seq_no(self, case_id: Any) -> int:
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT COALESCE(MAX(seq_no), 0) AS seq_no FROM case_actions '
             'WHERE case_id = ?', [case_id])
         return int(rows[0].get('seq_no') or 0) if rows else 0
@@ -535,7 +539,7 @@ class CaseService:
                 CASE_LINK_INVALID,
                 '链接非法（relation={0!r}, object_type={1!r}, object_id={2!r}）'.format(
                     relation, object_type, object_id))
-        existing = self._ds.query(
+        existing = tenant_scoped_query(self._ds, 
             'SELECT 1 FROM case_links WHERE tenant_id = ? AND case_id = ? '
             'AND relation = ? AND object_type = ? AND object_id = ? LIMIT 1',
             [self._tenant_id, case_id, relation, object_type, object_id])
@@ -562,7 +566,7 @@ class CaseService:
     def _update_action(self, action_id: Any, **fields: Any) -> None:
         assigns = ', '.join('{0} = ?'.format(key) for key in fields)
         params = list(fields.values()) + [action_id]
-        self._ds.execute(
+        tenant_scoped_execute(self._ds, 
             'UPDATE case_actions SET {0} WHERE id = ?'.format(assigns), params)
 
     # ──────────────────────────────────────────────────────────────
@@ -572,7 +576,7 @@ class CaseService:
     def _equipment_criticality(self, equipment_id: Any) -> Optional[str]:
         """读设备关键度（A/B/C）；缺表/缺行返回 None，不阻断开案。"""
         try:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT criticality FROM equipment WHERE id = ?', [equipment_id])
         except Exception:  # noqa: BLE001 - 精简夹具可能未建 equipment 表
             return None
@@ -772,11 +776,11 @@ class CaseService:
         type_code = payload.get('case_type_code') or payload.get('code')
         rows: List[Dict[str, Any]] = []
         if type_id not in (None, ''):
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT * FROM case_types WHERE id = ? AND tenant_id = ?',
                 [type_id, self._tenant_id])
         elif type_code:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT * FROM case_types WHERE code = ? AND tenant_id = ?',
                 [type_code, self._tenant_id])
         if not rows:
@@ -799,12 +803,12 @@ class CaseService:
 
     def _sequence_config(self, cfg: CaseTypeConfig) -> Dict[str, Any]:
         if cfg.number_sequence_id is not None:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT * FROM number_sequences WHERE id = ? AND status = ? '
                 'AND tenant_id = ?',
                 [cfg.number_sequence_id, 'active', self._tenant_id])
         else:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 'SELECT * FROM number_sequences WHERE code = ? AND status = ? '
                 'AND tenant_id = ?',
                 ['CASE_NO', 'active', self._tenant_id])
@@ -884,7 +888,7 @@ class CaseService:
             if started:
                 self._ds.rollback()
             raise
-        rows = self._ds.query('SELECT * FROM case_links WHERE id = ?', [link_id])
+        rows = tenant_scoped_query(self._ds, 'SELECT * FROM case_links WHERE id = ?', [link_id])
         return rows[0] if rows else {}
 
     def remove_link(self, case_id: Any, link_id: Any, actor: str = '',
@@ -895,7 +899,7 @@ class CaseService:
             raise CaseError(
                 CASE_TRANSITION_INVALID,
                 '案件状态 {0!r} 不允许移除链接'.format(case.get('status')))
-        rows = self._ds.query(
+        rows = tenant_scoped_query(self._ds, 
             'SELECT * FROM case_links WHERE id = ? AND case_id = ? AND tenant_id = ?',
             [link_id, case_id, self._tenant_id])
         if not rows:
@@ -903,7 +907,7 @@ class CaseService:
                             '关联不存在: {0}'.format(link_id))
         started = self._transaction(commit)
         try:
-            self._ds.execute(
+            tenant_scoped_execute(self._ds, 
                 'DELETE FROM case_links WHERE id = ? AND tenant_id = ?',
                 [link_id, self._tenant_id])
             if started and commit:
@@ -1002,7 +1006,7 @@ class CaseService:
             raise CaseError(CASE_LINE_REQUIRED, '处置动作必须指定 case_line_id')
 
         if action_group == ACTION_GROUP_DISPOSITION and line is not None and qty is not None:
-            rows = self._ds.query(
+            rows = tenant_scoped_query(self._ds, 
                 "SELECT COALESCE(SUM(qty), 0) AS used FROM case_actions "
                 "WHERE case_line_id = ? AND action_group = ? "
                 "AND status NOT IN ('cancelled', 'rejected')",
@@ -1038,7 +1042,7 @@ class CaseService:
             dedupe_key = '{0}:H:{1}:{2}:{3}'.format(
                 case_id, reason_code, action_code, seq_no)
 
-        duplicated = self._ds.query(
+        duplicated = tenant_scoped_query(self._ds, 
             "SELECT 1 FROM case_actions WHERE case_id = ? AND dedupe_key = ? "
             "AND status NOT IN ('cancelled', 'rejected') LIMIT 1",
             [case_id, dedupe_key])
@@ -1234,7 +1238,7 @@ class CaseService:
 
         started = self._transaction(commit)
         try:
-            cursor = self._ds.execute(
+            cursor = tenant_scoped_execute(self._ds, 
                 "UPDATE case_actions SET status = 'executing', updated_by = ? "
                 "WHERE id = ? AND status = 'approved'",
                 [actor, action_id])
@@ -1421,7 +1425,7 @@ class CaseService:
                      commit: bool = True) -> Dict[str, Any]:
         case = self._require_case(case_id)
 
-        pending = self._ds.query(
+        pending = tenant_scoped_query(self._ds, 
             "SELECT id FROM case_actions WHERE case_id = ? AND action_group = ? "
             "AND status NOT IN ('executed', 'cancelled', 'rejected') LIMIT 1",
             [case_id, ACTION_GROUP_DISPOSITION])
@@ -1437,7 +1441,7 @@ class CaseService:
 
         started = self._transaction(commit)
         try:
-            lines = self._ds.query(
+            lines = tenant_scoped_query(self._ds, 
                 'SELECT id FROM case_lines WHERE case_id = ?', [case_id])
             for line in lines:
                 self._recompute_line_dispositioned(line.get('id'))
@@ -1550,7 +1554,7 @@ class CaseService:
         cfg = self._load_type_for_case(case)
 
         if cfg.close_requires_verification:
-            verified = self._ds.query(
+            verified = tenant_scoped_query(self._ds, 
                 "SELECT 1 FROM case_actions WHERE case_id = ? AND action_group = ? "
                 "AND action_code = ? AND status = 'executed' LIMIT 1",
                 [case_id, ACTION_GROUP_VERIFICATION, VERIFICATION_ACTION_CODE])
@@ -1573,7 +1577,7 @@ class CaseService:
         # G3：关联工单必须全部进入终态（Resolved / Closed / Cancelled）
         # case_type 允许带未完成工单关闭时（allow_close_with_open_order）跳过
         if not cfg.allow_close_with_open_order:
-            open_orders = self._ds.query(
+            open_orders = tenant_scoped_query(self._ds, 
                 'SELECT work_order_no, status FROM work_orders '
                 'WHERE tenant_id = ? AND source_case_id = ? '
                 "AND status NOT IN ('Resolved', 'Closed', 'Cancelled') "
@@ -1606,7 +1610,7 @@ class CaseService:
         started = self._transaction(commit)
         try:
             if cfg.close_evidence_required:
-                existing = self._ds.query(
+                existing = tenant_scoped_query(self._ds, 
                     'SELECT 1 FROM case_links WHERE tenant_id = ? AND case_id = ? '
                     "AND relation = 'other' AND object_type = 'evidence' "
                     'AND object_id = ? LIMIT 1',
