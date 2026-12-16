@@ -27,6 +27,7 @@ from meta.core.migration.protocol import MigrationPlan
 from meta.core.migration.registry import AdapterRegistry
 from meta.core.migration.schema_adapter import SchemaAdapter
 from meta.core.migration_runner import MigrationRunner, _load_superseded
+from meta.core.tenant_context import tenant_scope
 from meta.migrations import v246__background_job_infrastructure as v246
 from meta.migrations import v293__migration_profiles as v293
 from meta.migrations import v300__mark_superseded_migrations as v300
@@ -391,7 +392,8 @@ def test_plan_then_verify_persisted_to_task_runs(env):
     planned = _execute(store, kernel, run_id, params)
     assert planned.success is True
 
-    run = store.get_run(run_id)
+    with tenant_scope(5):
+        run = store.get_run(run_id)
     assert run['status'] == 'succeeded'
     assert run['tenant_id'] == 5
     stored = json.loads(run['result'])

@@ -86,7 +86,7 @@
    "join_tenant": 0
   },
   "meta/core/job_run_store.py": {
-   "pct_dynamic": 62,
+   "pct_dynamic": 1,
    "join_tenant": 0
   },
   "meta/core/master_data_merge.py": {

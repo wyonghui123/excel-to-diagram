@@ -30,6 +30,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B24 PickupService（提货单查找 / 核销流水 / 履约行回写隔离）
   B25 PurchaseContractGuardService（合同 / 合同行 / 期次引用隔离）
   B26 附件平台（附件 / 链接 / 目标存在性 / 软删隔离）
+  B27 job_run_store（作业 run / 触发器租户隔离 + 调度器平台路径）
 """
 
 from __future__ import annotations
@@ -2410,6 +2411,264 @@ def test_attachment_cross_tenant_isolated(tmp_path):
         att._table_cache.clear()
 
 
+# ---------------------------------------------------------------------------
+# B27 job_run_store（作业 run / 触发器租户隔离 + 调度器平台路径）
+# ---------------------------------------------------------------------------
+
+def test_job_run_store_cross_tenant_isolated():
+    import sqlite3
+
+    from meta.core.job_run_store import JobRunStore
+    from meta.core.tenant_context import system_scope
+    from meta.core.tenant_sql_guard import reset_tenant_column_cache
+    from meta.tests import inventory_test_doubles as inv
+
+    reset_tenant_column_cache()
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn.executescript(
+        'CREATE TABLE job_definitions ('
+        'id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, '
+        'description TEXT, handler TEXT, default_params TEXT, '
+        'timeout_seconds INTEGER DEFAULT 300, max_attempts INTEGER DEFAULT 3, '
+        'backoff_seconds INTEGER DEFAULT 60, status TEXT DEFAULT \'active\', '
+        'created_at TEXT, updated_at TEXT);'
+        'CREATE TABLE job_triggers ('
+        'id INTEGER PRIMARY KEY, job_id INTEGER, trigger_type TEXT, '
+        'cron_expr TEXT, interval_seconds INTEGER, params_override TEXT, '
+        'timezone TEXT, enabled INTEGER DEFAULT 1, next_run_at REAL, '
+        'last_run_at REAL, created_at TEXT, updated_at TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 0);'
+        'CREATE TABLE task_runs ('
+        'id INTEGER PRIMARY KEY, run_key TEXT, job_id INTEGER, '
+        'trigger_id INTEGER, task_id INTEGER, status TEXT, params TEXT, '
+        'attempt INTEGER, max_attempts INTEGER, scheduled_for REAL, '
+        'progress TEXT, result TEXT, error TEXT, worker_id TEXT, '
+        'claimed_at REAL, started_at REAL, finished_at REAL, '
+        'duration_ms INTEGER, lease_until REAL, next_retry_at REAL, '
+        'created_at TEXT, updated_at TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 0);'
+    )
+    conn.execute(
+        "INSERT INTO job_definitions (id, code, name, handler, default_params, "
+        "created_at, updated_at) VALUES (1, 'job_a', 'A', 'noop', '{}', "
+        "'2026-12-01 00:00:00', '2026-12-01 00:00:00')")
+    conn.execute(
+        "INSERT INTO job_definitions (id, code, name, handler, default_params, "
+        "created_at, updated_at) VALUES (2, 'job_b', 'B', 'noop', '{}', "
+        "'2026-12-01 00:00:00', '2026-12-01 00:00:00')")
+
+    conn.executemany(
+        'INSERT INTO job_triggers (id, job_id, trigger_type, cron_expr, '
+        'interval_seconds, params_override, timezone, enabled, next_run_at, '
+        'last_run_at, created_at, updated_at, tenant_id) '
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [
+            (100, 1, 'cron', '*/5 * * * *', None, '{}', 'Asia/Shanghai', 1,
+             1000, None, '2026-12-01 00:00:00', '2026-12-01 00:00:00', 1),
+            (200, 1, 'cron', '*/10 * * * *', None, '{}', 'Asia/Shanghai', 1,
+             1000, None, '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (201, 2, 'interval', None, 60, '{}', 'Asia/Shanghai', 1,
+             1000, None, '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+        ])
+    conn.executemany(
+        'INSERT INTO task_runs (id, run_key, job_id, trigger_id, task_id, '
+        'status, params, attempt, max_attempts, scheduled_for, progress, '
+        'result, error, worker_id, claimed_at, started_at, finished_at, '
+        'duration_ms, lease_until, next_retry_at, created_at, updated_at, '
+        'tenant_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [
+            (1001, 't:1000', 1, 100, None, 'failed', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 1),
+            (1002, 't:2000', 1, 200, None, 'failed', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (1003, 'manual:a1', 1, None, None, 'pending', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 1),
+            (1004, 'orphan:1', 1, 999, None, 'failed', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 1),
+            (2001, 'manual:a2', 2, None, None, 'pending', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (2002, 'orphan:2', 2, 999, None, 'failed', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (2003, 't:cap', 1, None, None, 'claimed', '{}', 1, 3, 1000,
+             None, None, None, 'w2', 4000, 4000, None, None, 5000, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (2004, 'job:dead', 1, None, None, 'pending', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+            (2005, 'job:skip', 1, None, None, 'pending', '{}', 1, 3, 1000,
+             None, None, None, None, None, None, None, None, None, None,
+             '2026-12-01 00:00:00', '2026-12-01 00:00:00', 2),
+        ])
+
+    ds = inv.MemDS(conn)
+    store = JobRunStore(ds)
+
+    def raw_run(run_id):
+        return ds.query('SELECT * FROM task_runs WHERE id = ?', [run_id])[0]
+
+    def raw_trigger(trigger_id):
+        return ds.query('SELECT * FROM job_triggers WHERE id = ?',
+                        [trigger_id])[0]
+
+    # ── 租户 1：跨租户 run / trigger 不可见、不可写 ─────────────────────
+    with tenant_scope(1):
+        assert store.get_run(1001)['id'] == 1001
+        assert store.get_run(1002) is None
+        assert store.get_run(2001) is None
+        assert store.find_run_by_key('t:1000')['id'] == 1001
+        assert store.find_run_by_key('t:2000') is None
+        assert {r['id'] for r in store.list_runs()} == {1001, 1003, 1004}
+        assert store.count_runs_filtered() == 3
+        assert store.count_runs_filtered(trigger_type='cron') == 1
+        assert {r['id'] for r in store.list_runs(trigger_type='cron')} == {1001}
+        assert {r['id'] for r in store.list_runs(source='manual')} == {1003}
+        assert {r['id'] for r in store.list_runs(source='scheduled')} == {1004}
+
+        # 跨租户 retry/cancel 拒绝且原行不变
+        assert store.retry(1002) is False
+        assert raw_run(1002)['status'] == 'failed'
+        assert raw_run(1002)['attempt'] == 1
+        assert store.cancel(2001) is False
+        assert raw_run(2001)['status'] == 'pending'
+        # 本租户 retry/cancel 正常
+        assert store.retry(1001) is True
+        assert store.get_run(1001)['status'] == 'pending'
+        assert store.cancel(1003) is True
+        assert store.get_run(1003)['status'] == 'cancelled'
+
+        # 触发器读写隔离
+        assert store.trigger_by_id(100)['id'] == 100
+        assert store.trigger_by_id(200) is None
+        assert set(store.trigger_map([100, 200, 201])) == {100}
+        assert [t['id'] for t in store.list_triggers()] == [100]
+        assert store.update_trigger(200, {'cron_expr': '0 0 * * *'}) is False
+        assert raw_trigger(200)['cron_expr'] == '*/10 * * * *'
+        assert store.delete_trigger(200) is False
+        assert raw_trigger(200)['id'] == 200
+        assert store.last_run_by_trigger(100)['id'] == 1001
+        assert store.last_run_by_trigger(200) is None
+
+        # 新建触发器 / run 盖章当前租户
+        new_tid = store.create_trigger(1, 'interval', interval_seconds=30,
+                                       next_run_at=5000, now=2000)
+        assert raw_trigger(new_tid)['tenant_id'] == 1
+        assert store.update_trigger(new_tid, {'interval_seconds': 45}) is True
+        assert store.delete_trigger(new_tid) is True
+        assert ds.query('SELECT id FROM job_triggers WHERE id = ?',
+                        [new_tid]) == []
+        rid1 = store.create_run('job_a', run_key='manual:t1stamp', now=3000)
+        assert raw_run(rid1)['tenant_id'] == 1
+
+        # 概览只含本租户 trigger / run
+        ov1 = store.overview_by_job()
+        assert 2 not in ov1
+        assert ov1[1]['trigger_count'] == 1
+        assert ov1[1]['next_run']['id'] == 100
+        assert ov1[1]['last_run']['id'] == rid1
+        assert ov1[1]['last_run']['tenant_id'] == 1
+
+    # ── 租户 2：对称隔离 ───────────────────────────────────────────────
+    with tenant_scope(2):
+        assert store.get_run(1002)['id'] == 1002
+        assert store.get_run(1001) is None
+        assert {r['id'] for r in store.list_runs()} == {
+            1002, 2001, 2002, 2003, 2004, 2005}
+        assert store.count_runs_filtered() == 6
+        assert {r['id'] for r in store.list_runs(trigger_type='cron')} == {1002}
+        assert store.list_runs(trigger_type='interval') == []
+        assert {r['id'] for r in store.list_runs(source='manual')} == {2001}
+        assert {r['id'] for r in store.list_runs(source='scheduled')} == {2002}
+
+        assert store.retry(1001) is False
+        assert raw_run(1001)['status'] == 'pending'
+        assert store.retry(1002) is True
+        assert store.get_run(1002)['status'] == 'pending'
+
+        assert [t['id'] for t in store.list_triggers()] == [200, 201]
+        assert set(store.trigger_map([100, 200, 201])) == {200, 201}
+        assert store.update_trigger(100, {'cron_expr': '0 0 * * *'}) is False
+        assert raw_trigger(100)['cron_expr'] == '*/5 * * * *'
+        assert store.delete_trigger(100) is False
+        assert raw_trigger(100)['id'] == 100
+        assert store.last_run_by_trigger(200)['id'] == 1002
+        assert store.last_run_by_trigger(100) is None
+
+        ov2 = store.overview_by_job()
+        assert ov2[1]['trigger_count'] == 1
+        assert ov2[1]['last_run']['id'] == 2005
+        assert ov2[1]['last_run']['tenant_id'] == 2
+        assert ov2[2]['trigger_count'] == 1
+        assert ov2[2]['last_run']['id'] == 2002
+        assert ov2[2]['next_run']['id'] == 201
+
+        t2_tid = store.create_trigger(1, 'once', next_run_at=9000, now=2000)
+        assert raw_trigger(t2_tid)['tenant_id'] == 2
+        rid2 = store.create_run('job_a', run_key='manual:t2stamp', now=3000)
+        assert raw_run(rid2)['tenant_id'] == 2
+        # 显式 tenant_id 优先于上下文；回读按 run_key 全局查
+        rid3 = store.create_run('job_a', run_key='manual:t3', now=3000,
+                                tenant_id=3)
+        assert rid3 is not None
+        assert raw_run(rid3)['tenant_id'] == 3
+
+    # ── 平台租户 0 / system_scope：跨租户可见且不盖章 ──────────────────
+    with tenant_scope(0):
+        all_ids = {r['id'] for r in store.list_runs(limit=100)}
+        assert {1001, 1002, 1003, 1004, 2001, 2002} <= all_ids
+        rid0 = store.create_run('job_a', run_key='manual:plat0', now=3000)
+        assert raw_run(rid0)['tenant_id'] == 0
+    with system_scope('tenant boundary test'):
+        sys_ids = {r['id'] for r in store.list_runs(limit=100)}
+        assert {1001, 1002, 1003, 1004, 2001, 2002} <= sys_ids
+        assert store.get_run(1002)['id'] == 1002
+
+    # ── 调度器 / worker 平台路径：任意租户上下文下操作全租户 run ───────
+    with tenant_scope(1):
+        assert store.find_run_by_key('manual:a2', platform=True)['id'] == 2001
+        assert store.find_run_by_key('manual:a2') is None
+
+        assert store.claim(2001, 'w1', now=6000) is True
+        assert store.start(2001, 'w1', now=6001) is True
+        assert store.renew_lease(2001, 'w1', now=6002) is True
+        assert store.update_progress(2001, {'pct': 50}, min_interval=0,
+                                     now=6003) is True
+        assert store.update_result(2001, {'ok': True}) is True
+        assert store.finish(2001, 'w1', True, result={'ok': True},
+                            now=6004) == 'succeeded'
+        assert store.get_run(2001) is None  # 平台路径不回灌租户可见性
+        assert raw_run(2001)['status'] == 'succeeded'
+
+        assert store.mark_skipped(2005, note='dry run', now=6000) is True
+        assert store.mark_dead(2004, error='bad params', now=6000) is True
+        assert raw_run(2004)['status'] == 'dead'
+        assert raw_run(2005)['status'] == 'skipped'
+
+        assert store.reclaim_expired(now=6000) == [2003]
+        assert raw_run(2003)['status'] == 'retrying'
+        assert store.promote_retries(now=6000) == [2003]
+        assert raw_run(2003)['status'] == 'pending'
+
+        assert {t['id'] for t in store.due_triggers(now=6000)} == {
+            100, 200, 201}
+        pending_ids = {r['id'] for r in store.pending_runs(now=6000, limit=50)}
+        assert {1001, 1002} <= pending_ids
+        assert store.advance_trigger(200, 1000, 7000, now=6000) is True
+        assert raw_trigger(200)['next_run_at'] == 7000
+        assert store.complete_once_trigger(t2_tid, 9000, now=6000) is True
+        assert raw_trigger(t2_tid)['enabled'] == 0
+        assert raw_trigger(t2_tid)['next_run_at'] is None
+
+        # 调度器积压监控口径 = 平台全租户
+        assert store.count_runs('pending') > store.count_runs_filtered(
+            status='pending')
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2438,6 +2697,7 @@ def test_all_case_tables_are_tenant_scoped():
         'fulfillment_pickups', 'fulfillment_pickup_lines',
         'purchase_contracts', 'purchase_contract_schedules',
         'attachments', 'attachment_links',
+        'job_definitions', 'job_triggers', 'task_runs',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

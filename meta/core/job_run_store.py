@@ -30,6 +30,12 @@ import threading
 import time
 import uuid
 
+from meta.core.tenant_context import current_tenant_id, is_system_scope
+from meta.core.tenant_sql_guard import (
+    append_tenant_condition, apply_tenant_scope, tenant_condition,
+    tenant_insert_parts, tenant_values_parts,
+)
+from meta.core.tenancy import PLATFORM_TENANT_ID
 from meta.migrations.v246__background_job_infrastructure import (
     JOB_TABLE, TRIGGER_TABLE, RUN_TABLE,
 )
@@ -99,7 +105,6 @@ class JobRunStore:
     def __init__(self, data_source, clock=None):
         self.ds = data_source
         self._clock = clock or utc_epoch
-        self._tenant_column = None
 
     # ── 基础读写 ──────────────────────────────────────────────────────────
 
@@ -110,33 +115,55 @@ class JobRunStore:
         if not getattr(self.ds, 'in_transaction', False):
             self.ds.commit()
 
-    def _rows(self, sql: str, params=None) -> list:
+    def _filter_tenant_id(self):
+        """当前生效的租户过滤 id；平台租户 0 / `system_scope` → None（不过滤）。"""
+        if is_system_scope():
+            return None
+        try:
+            tenant_id = int(current_tenant_id())
+        except Exception:
+            return None
+        return None if tenant_id == PLATFORM_TENANT_ID else tenant_id
+
+    def _tenant_scope_where(self, table, platform=False, column_prefix=''):
+        """当前租户过滤片段 `(clause, params)`；平台路径 / 共享目录传 `platform=True`。"""
+        tenant_id = None if platform or not table else self._filter_tenant_id()
+        if tenant_id is None:
+            return '', []
+        return tenant_condition(table, self.ds, tenant_id=tenant_id,
+                                column_prefix=column_prefix)
+
+    def _rows(self, sql: str, params=None, table=None, platform=False) -> list:
+        tenant_id = None if platform or not table else self._filter_tenant_id()
+        if tenant_id is not None:
+            sql, params = apply_tenant_scope(
+                sql, params, table=table, tenant_id=tenant_id,
+                data_source=self.ds)
         return self.ds.query(sql, params or []) or []
 
-    def _one(self, sql: str, params=None):
-        rows = self._rows(sql, params)
+    def _one(self, sql: str, params=None, table=None, platform=False):
+        rows = self._rows(sql, params, table=table, platform=platform)
         return rows[0] if rows else None
 
-    def _supports_tenant_id(self) -> bool:
-        """库是否已有 `task_runs.tenant_id`（v286）；未迁移时 fail-open。"""
-        if self._tenant_column is None:
-            try:
-                rows = self._rows('PRAGMA table_info(%s)' % RUN_TABLE)
-                self._tenant_column = any(
-                    (row.get('name') if isinstance(row, dict) else row[1])
-                    == 'tenant_id' for row in rows)
-            except Exception:
-                self._tenant_column = False
-        return self._tenant_column
+    def _execute(self, sql: str, params=None, table=None, platform=False):
+        tenant_id = None if platform or not table else self._filter_tenant_id()
+        if tenant_id is not None:
+            sql, params = append_tenant_condition(
+                sql, params, table=table, tenant_id=tenant_id,
+                data_source=self.ds)
+        return self.ds.execute(sql, params or [])
 
     def _job(self, job_code: str):
+        # 作业定义目录为平台共享数据，不按租户过滤
         return self._one(
-            'SELECT * FROM %s WHERE code=?' % JOB_TABLE, [job_code])
+            'SELECT * FROM %s WHERE code=?' % JOB_TABLE, [job_code],
+            JOB_TABLE, platform=True)
 
     def job_by_id(self, job_id: int):
         """按 id 取作业定义（dispatcher 从触发器反查作业用）。"""
         return self._one(
-            'SELECT * FROM %s WHERE id=?' % JOB_TABLE, [int(job_id)])
+            'SELECT * FROM %s WHERE id=?' % JOB_TABLE, [int(job_id)],
+            JOB_TABLE, platform=True)
 
     def job_by_code(self, job_code: str):
         """按 code 取作业定义（手动 run-now 用）。"""
@@ -158,9 +185,9 @@ class JobRunStore:
         if not sets:
             return False
         params.append(code)
-        self.ds.execute(
+        self._execute(
             "UPDATE %s SET %s, updated_at=datetime('now') WHERE code=?"
-            % (JOB_TABLE, ', '.join(sets)), params)
+            % (JOB_TABLE, ', '.join(sets)), params, JOB_TABLE, platform=True)
         self._commit()
         job = self.job_by_code(code)
         if not job:
@@ -197,19 +224,33 @@ class JobRunStore:
             row['progress'] = None
         return row
 
-    def get_run(self, run_id: int):
+    def get_run(self, run_id: int, platform: bool = False):
         return self._decode(self._one(
-            'SELECT * FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)]))
+            'SELECT * FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=platform))
 
-    def find_run_by_key(self, run_key: str):
-        """按 `run_key` 查 run（dispatcher 判定重复投递用）。"""
+    def _get_run_any(self, run_id: int):
+        """worker / dispatcher 内部按 id 取 run（平台跨租户，不做租户过滤）。"""
         return self._decode(self._one(
-            'SELECT * FROM %s WHERE run_key=?' % RUN_TABLE, [run_key]))
+            'SELECT * FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True))
+
+    def find_run_by_key(self, run_key: str, platform: bool = False):
+        """按 `run_key` 查 run（tenant API 默认过滤；dispatcher 传 `platform=True`）。"""
+        return self._decode(self._one(
+            'SELECT * FROM %s WHERE run_key=?' % RUN_TABLE, [run_key],
+            RUN_TABLE, platform=platform))
 
     def _run_where(self, job_code=None, status=None, trigger_type=None,
                    source=None, from_ts=None, to_ts=None):
         """构造 run 过滤条件，供列表与计数共用（单一事实）。"""
         clauses, params = [], []
+        run_clause, run_params = self._tenant_scope_where(RUN_TABLE)
+        if run_clause:
+            clauses.append(run_clause)
+            params.extend(run_params)
+        trig_clause, trig_params = self._tenant_scope_where(TRIGGER_TABLE)
+        trig_and = (' AND ' + trig_clause) if trig_clause else ''
         if job_code:
             job = self._job(job_code)
             clauses.append('job_id=?')
@@ -223,9 +264,10 @@ class JobRunStore:
             if trigger_type not in TRIGGER_TYPES:
                 raise ValueError('非法触发器类型: %s' % trigger_type)
             clauses.append('trigger_id IN '
-                           '(SELECT id FROM %s WHERE trigger_type=?)'
-                           % TRIGGER_TABLE)
+                           '(SELECT id FROM %s WHERE trigger_type=?%s)'
+                           % (TRIGGER_TABLE, trig_and))
             params.append(trigger_type)
+            params.extend(trig_params)
         if source:
             if source not in RUN_SOURCES:
                 raise ValueError('非法 run 来源: %s' % source)
@@ -234,12 +276,15 @@ class JobRunStore:
                 params.append(source + ':%')
             elif source == 'scheduled':
                 clauses.append('trigger_id IS NOT NULL AND trigger_id NOT IN '
-                               '(SELECT id FROM %s)' % TRIGGER_TABLE)
+                               '(SELECT id FROM %s WHERE 1=1%s)'
+                               % (TRIGGER_TABLE, trig_and))
+                params.extend(trig_params)
             else:
                 clauses.append('trigger_id IN '
-                               '(SELECT id FROM %s WHERE trigger_type=?)'
-                               % TRIGGER_TABLE)
+                               '(SELECT id FROM %s WHERE trigger_type=?%s)'
+                               % (TRIGGER_TABLE, trig_and))
                 params.append(source)
+                params.extend(trig_params)
         if from_ts is not None:
             clauses.append('created_at >= ?')
             params.append(_utc_text(from_ts))
@@ -257,7 +302,8 @@ class JobRunStore:
         sql = 'SELECT * FROM %s WHERE %s ORDER BY id DESC LIMIT ? OFFSET ?' % (
             RUN_TABLE, where)
         params.extend([int(limit), int(offset)])
-        return [self._decode(row) for row in self._rows(sql, params)]
+        return [self._decode(row)
+                for row in self._rows(sql, params, RUN_TABLE)]
 
     def count_runs_filtered(self, job_code=None, status=None,
                             trigger_type=None, source=None,
@@ -266,7 +312,7 @@ class JobRunStore:
             job_code=job_code, status=status, trigger_type=trigger_type,
             source=source, from_ts=from_ts, to_ts=to_ts)
         row = self._one('SELECT COUNT(*) AS cnt FROM %s WHERE %s'
-                        % (RUN_TABLE, where), params)
+                        % (RUN_TABLE, where), params, RUN_TABLE)
         return int(row['cnt'] or 0) if row else 0
 
     # ── 创建 ──────────────────────────────────────────────────────────────
@@ -278,9 +324,9 @@ class JobRunStore:
 
         返回 run id；作业定义不存在时返回 None（调用方负责告警）。
 
-        `tenant_id`：显式提供时才写入该列（迁移作业要求创建时定租户，
-        见 spec-migration-platform FR-007）；缺省保持库默认 1，
-        兼容未迁移 v286 的旧库与既有测试。
+        `tenant_id`：显式提供时写入该列（迁移作业要求创建时定租户，
+        见 spec-migration-platform FR-007）；缺省按当前租户盖章，
+        平台租户 0 / `system_scope` 或缺该列的旧库保持原行为。
         """
         job = self._job(job_code)
         if not job:
@@ -291,7 +337,24 @@ class JobRunStore:
         attempts = int(job['max_attempts'] if max_attempts is None
                        else max_attempts)
         payload = json.dumps(params or {}, ensure_ascii=False, sort_keys=True)
-        if tenant_id is None or not self._supports_tenant_id():
+        effective_tenant = (
+            int(tenant_id) if tenant_id is not None else self._filter_tenant_id())
+        col_sql, tenant_vals = '', []
+        if effective_tenant is not None:
+            col_sql, tenant_vals = tenant_insert_parts(
+                self.ds, RUN_TABLE, tenant_id=effective_tenant)
+        if col_sql:
+            val_sql, _vals = tenant_values_parts(
+                self.ds, RUN_TABLE, tenant_id=effective_tenant)
+            self.ds.execute(
+                'INSERT OR IGNORE INTO %s '
+                '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
+                ' max_attempts, scheduled_for%s, created_at, updated_at) '
+                "VALUES (?, ?, ?, ?, 'pending', ?, 1, ?, ?%s, datetime('now'), "
+                "datetime('now'))" % (RUN_TABLE, col_sql, val_sql),
+                [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
+                 scheduled] + tenant_vals)
+        else:
             self.ds.execute(
                 'INSERT OR IGNORE INTO %s '
                 '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
@@ -300,18 +363,11 @@ class JobRunStore:
                 "datetime('now'))" % RUN_TABLE,
                 [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
                  scheduled])
-        else:
-            self.ds.execute(
-                'INSERT OR IGNORE INTO %s '
-                '(run_key, job_id, trigger_id, task_id, status, params, attempt, '
-                ' max_attempts, scheduled_for, tenant_id, created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, 'pending', ?, 1, ?, ?, ?, datetime('now'), "
-                "datetime('now'))" % RUN_TABLE,
-                [run_key, int(job['id']), trigger_id, task_id, payload, attempts,
-                 scheduled, int(tenant_id)])
         self._commit()
+        # run_key 全局唯一：回读不按租户过滤，避免显式 tenant_id 与上下文不一致时返回 None
         row = self._one(
-            'SELECT id FROM %s WHERE run_key=?' % RUN_TABLE, [run_key])
+            'SELECT id FROM %s WHERE run_key=?' % RUN_TABLE, [run_key],
+            RUN_TABLE, platform=True)
         return int(row['id']) if row else None
 
     # ── claim / lease ─────────────────────────────────────────────────────
@@ -320,40 +376,43 @@ class JobRunStore:
               lease_seconds=DEFAULT_LEASE_SECONDS, now=None) -> bool:
         now = self._now(now)
         lease_until = now + int(lease_seconds)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, worker_id=?, claimed_at=?, '
             'lease_until=?, updated_at=datetime(\'now\') '
             "WHERE id=? AND status='pending'" % RUN_TABLE,
-            ['claimed', worker_id, now, lease_until, int(run_id)])
+            ['claimed', worker_id, now, lease_until, int(run_id)],
+            RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
             'SELECT status, worker_id FROM %s WHERE id=?' % RUN_TABLE,
-            [int(run_id)])
+            [int(run_id)], RUN_TABLE, platform=True)
         return bool(row and row['status'] == 'claimed'
                     and row['worker_id'] == worker_id)
 
     def start(self, run_id: int, worker_id: str, now=None) -> bool:
         now = self._now(now)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, started_at=?, updated_at=datetime(\'now\') '
             "WHERE id=? AND status='claimed' AND worker_id=?" % RUN_TABLE,
-            ['running', now, int(run_id), worker_id])
+            ['running', now, int(run_id), worker_id], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row['status'] == 'running')
 
     def renew_lease(self, run_id: int, worker_id: str,
                     lease_seconds=DEFAULT_LEASE_SECONDS, now=None) -> bool:
         now = self._now(now)
         lease_until = now + int(lease_seconds)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET lease_until=?, updated_at=datetime(\'now\') '
             "WHERE id=? AND status='running' AND worker_id=?" % RUN_TABLE,
-            [lease_until, int(run_id), worker_id])
+            [lease_until, int(run_id), worker_id], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT lease_until FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT lease_until FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row['lease_until'] is not None
                     and abs(float(row['lease_until']) - lease_until) < 1e-6)
 
@@ -366,7 +425,7 @@ class JobRunStore:
         节流依据 `progress.ts`（持久化在 JSON 内），默认 ≥1s/次；
         仅 `claimed` / `running` 可写。返回是否真正落库。
         """
-        run = self.get_run(run_id)
+        run = self._get_run_any(run_id)
         if not run or run['status'] not in ('claimed', 'running'):
             return False
         now = self._now(now)
@@ -377,13 +436,14 @@ class JobRunStore:
         body = dict(payload or {})
         body['ts'] = now
         text = json.dumps(body, ensure_ascii=False)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET progress=?, updated_at=datetime(\'now\') '
             'WHERE id=? AND status IN (\'claimed\',\'running\')' % RUN_TABLE,
-            [text, int(run_id)])
+            [text, int(run_id)], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT progress FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT progress FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row.get('progress'))
 
     def update_result(self, run_id: int, result) -> bool:
@@ -392,13 +452,14 @@ class JobRunStore:
         if result is not None:
             text = (result if isinstance(result, str)
                     else json.dumps(result, ensure_ascii=False))
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET result=?, updated_at=datetime(\'now\') '
             'WHERE id=? AND status IN (\'claimed\',\'running\')' % RUN_TABLE,
-            [text, int(run_id)])
+            [text, int(run_id)], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT result FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT result FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row.get('result') == text)
 
     # ── 结束 / 重试 / 取消 ────────────────────────────────────────────────
@@ -406,7 +467,7 @@ class JobRunStore:
     def finish(self, run_id: int, worker_id: str, success: bool,
                result=None, error=None, now=None):
         """结束一次尝试，返回新状态；非本人持有或已终态则返回 None。"""
-        run = self.get_run(run_id)
+        run = self._get_run_any(run_id)
         if not run or run['status'] not in ('claimed', 'running'):
             return None
         if run['worker_id'] != worker_id:
@@ -431,23 +492,24 @@ class JobRunStore:
         if result is not None:
             result_text = (result if isinstance(result, str)
                            else json.dumps(result, ensure_ascii=False))
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, finished_at=?, duration_ms=?, result=?, '
             'error=?, next_retry_at=?, lease_until=NULL, worker_id=NULL, '
             "updated_at=datetime('now') "
             "WHERE id=? AND status IN ('claimed','running') AND worker_id=?"
             % RUN_TABLE,
             [new_status, now, duration_ms, result_text, error, next_retry,
-             int(run_id), worker_id])
+             int(run_id), worker_id], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return row['status'] if row and row['status'] == new_status else None
 
     def _backoff_seconds(self, run) -> int:
         job = self._one(
             'SELECT backoff_seconds FROM %s WHERE id=?' % JOB_TABLE,
-            [int(run['job_id'])])
+            [int(run['job_id'])], JOB_TABLE, platform=True)
         if not job or job.get('backoff_seconds') is None:
             return DEFAULT_BACKOFF_SECONDS
         return int(job['backoff_seconds'])
@@ -460,56 +522,60 @@ class JobRunStore:
         now = self._now(now)
         attempt = int(run.get('attempt') or 1) + 1
         max_attempts = max(int(run.get('max_attempts') or 1), attempt)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, attempt=?, max_attempts=?, error=NULL, '
             'finished_at=NULL, next_retry_at=NULL, lease_until=NULL, '
             "worker_id=NULL, updated_at=datetime('now') "
             "WHERE id=? AND status IN ('failed','dead')" % RUN_TABLE,
-            ['pending', attempt, max_attempts, int(run_id)])
+            ['pending', attempt, max_attempts, int(run_id)], RUN_TABLE)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE)
         return bool(row and row['status'] == 'pending')
 
     def cancel(self, run_id: int, now=None) -> bool:
         """人工取消（spec §13 Q3：运行中只标记，不强杀线程）。"""
         now = self._now(now)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, finished_at=?, next_retry_at=NULL, '
             "lease_until=NULL, worker_id=NULL, updated_at=datetime('now') "
             "WHERE id=? AND status IN ('pending','claimed','running','retrying')"
             % RUN_TABLE,
-            ['cancelled', now, int(run_id)])
+            ['cancelled', now, int(run_id)], RUN_TABLE)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE)
         return bool(row and row['status'] == 'cancelled')
 
     def mark_skipped(self, run_id: int, note=None, now=None) -> bool:
         """`pending` → `skipped`（P1 影子模式记账，不产生可执行堆积）。"""
         now = self._now(now)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, finished_at=?, result=?, '
             "updated_at=datetime('now') "
             "WHERE id=? AND status='pending'" % RUN_TABLE,
-            ['skipped', now, note, int(run_id)])
+            ['skipped', now, note, int(run_id)], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row['status'] == 'skipped')
 
     def mark_dead(self, run_id: int, error=None, now=None) -> bool:
         """`pending` → `dead`（下发前校验失败，不再重试）。"""
         now = self._now(now)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET status=?, finished_at=?, error=?, '
             "next_retry_at=NULL, lease_until=NULL, worker_id=NULL, "
             "updated_at=datetime('now') "
             "WHERE id=? AND status='pending'" % RUN_TABLE,
-            ['dead', now, error, int(run_id)])
+            ['dead', now, error, int(run_id)], RUN_TABLE, platform=True)
         self._commit()
         row = self._one(
-            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)])
+            'SELECT status FROM %s WHERE id=?' % RUN_TABLE, [int(run_id)],
+            RUN_TABLE, platform=True)
         return bool(row and row['status'] == 'dead')
 
     def promote_retries(self, now=None, limit=20) -> list:
@@ -518,18 +584,19 @@ class JobRunStore:
         due = self._rows(
             "SELECT id FROM %s WHERE status='retrying' "
             'AND next_retry_at IS NOT NULL AND next_retry_at <= ? '
-            'ORDER BY next_retry_at LIMIT ?' % RUN_TABLE, [now, int(limit)])
+            'ORDER BY next_retry_at LIMIT ?' % RUN_TABLE, [now, int(limit)],
+            RUN_TABLE, platform=True)
         changed = []
         for row in due:
-            self.ds.execute(
+            self._execute(
                 "UPDATE %s SET status='pending', attempt=attempt+1, "
                 "next_retry_at=NULL, updated_at=datetime('now') "
                 "WHERE id=? AND status='retrying'" % RUN_TABLE,
-                [int(row['id'])])
+                [int(row['id'])], RUN_TABLE, platform=True)
             self._commit()
             check = self._one(
                 'SELECT status FROM %s WHERE id=?' % RUN_TABLE,
-                [int(row['id'])])
+                [int(row['id'])], RUN_TABLE, platform=True)
             if check and check['status'] == 'pending':
                 changed.append(int(row['id']))
         return changed
@@ -543,7 +610,7 @@ class JobRunStore:
             'SELECT id, status, attempt, max_attempts, lease_until '
             'FROM %s WHERE status IN (\'claimed\',\'running\') '
             'AND lease_until IS NOT NULL AND lease_until <= ?' % RUN_TABLE,
-            [now])
+            [now], RUN_TABLE, platform=True)
         changed = []
         for row in expired:
             attempt = int(row.get('attempt') or 1)
@@ -556,7 +623,7 @@ class JobRunStore:
                 new_status = 'dead'
                 new_attempt = attempt
                 next_retry = None
-            self.ds.execute(
+            self._execute(
                 'UPDATE %s SET status=?, attempt=?, next_retry_at=?, '
                 'error=?, finished_at=?, lease_until=NULL, worker_id=NULL, '
                 "updated_at=datetime('now') "
@@ -564,11 +631,12 @@ class JobRunStore:
                 % RUN_TABLE,
                 [new_status, new_attempt, next_retry, 'lease expired',
                  now if new_status == 'dead' else None,
-                 int(row['id']), row['status'], attempt, row['lease_until']])
+                 int(row['id']), row['status'], attempt, row['lease_until']],
+                RUN_TABLE, platform=True)
             self._commit()
             check = self._one(
                 'SELECT status FROM %s WHERE id=?' % RUN_TABLE,
-                [int(row['id'])])
+                [int(row['id'])], RUN_TABLE, platform=True)
             if check and check['status'] == new_status:
                 changed.append(int(row['id']))
         return changed
@@ -581,21 +649,21 @@ class JobRunStore:
         now = self._now(now)
         current = self._one(
             'SELECT next_run_at FROM %s WHERE id=?' % TRIGGER_TABLE,
-            [int(trigger_id)])
+            [int(trigger_id)], TRIGGER_TABLE, platform=True)
         if (not current or current['next_run_at'] is None
                 or abs(float(current['next_run_at'])
                        - float(expected_next_run_at)) >= 1e-6):
             return False
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET next_run_at=?, last_run_at=?, '
             "updated_at=datetime('now') "
             'WHERE id=? AND next_run_at=?' % TRIGGER_TABLE,
             [next_run_at, now, int(trigger_id),
-             float(expected_next_run_at)])
+             float(expected_next_run_at)], TRIGGER_TABLE, platform=True)
         self._commit()
         row = self._one(
             'SELECT next_run_at FROM %s WHERE id=?' % TRIGGER_TABLE,
-            [int(trigger_id)])
+            [int(trigger_id)], TRIGGER_TABLE, platform=True)
         return bool(row and row['next_run_at'] is not None
                     and abs(float(row['next_run_at']) - next_run_at) < 1e-6)
 
@@ -606,14 +674,14 @@ class JobRunStore:
             "AND trigger_type IN ('cron','interval','once') "
             'AND next_run_at IS NOT NULL AND next_run_at <= ? '
             'ORDER BY next_run_at LIMIT ?' % TRIGGER_TABLE,
-            [now, int(limit)])
+            [now, int(limit)], TRIGGER_TABLE, platform=True)
 
     def count_due_triggers(self, now=None) -> int:
         row = self._one(
             'SELECT COUNT(*) AS cnt FROM %s WHERE enabled=1 '
             "AND trigger_type IN ('cron','interval','once') "
             'AND next_run_at IS NOT NULL AND next_run_at <= ?' % TRIGGER_TABLE,
-            [self._now(now)])
+            [self._now(now)], TRIGGER_TABLE, platform=True)
         return int(row['cnt'] or 0) if row else 0
 
     def pending_runs(self, now=None, limit=20) -> list:
@@ -621,15 +689,18 @@ class JobRunStore:
         return [self._decode(row) for row in self._rows(
             'SELECT * FROM %s WHERE status=\'pending\' '
             'AND scheduled_for <= ? ORDER BY scheduled_for LIMIT ?'
-            % RUN_TABLE, [now, int(limit)])]
+            % RUN_TABLE, [now, int(limit)], RUN_TABLE, platform=True)]
 
     def count_runs(self, status=None) -> int:
+        # 调度器积压监控口径：平台全租户计数
         if status:
             row = self._one(
                 'SELECT COUNT(*) AS cnt FROM %s WHERE status=?' % RUN_TABLE,
-                [status])
+                [status], RUN_TABLE, platform=True)
         else:
-            row = self._one('SELECT COUNT(*) AS cnt FROM %s' % RUN_TABLE)
+            row = self._one(
+                'SELECT COUNT(*) AS cnt FROM %s' % RUN_TABLE,
+                table=RUN_TABLE, platform=True)
         return int(row['cnt'] or 0) if row else 0
 
     # ── 触发器管理（spec IF-009）──────────────────────────────────────────
@@ -643,7 +714,8 @@ class JobRunStore:
 
     def trigger_by_id(self, trigger_id: int):
         return self._decode_trigger(self._one(
-            'SELECT * FROM %s WHERE id=?' % TRIGGER_TABLE, [int(trigger_id)]))
+            'SELECT * FROM %s WHERE id=?' % TRIGGER_TABLE, [int(trigger_id)],
+            TRIGGER_TABLE))
 
     def trigger_map(self, ids) -> dict:
         """批量取触发器（列表投影避免 N+1）。"""
@@ -652,16 +724,18 @@ class JobRunStore:
             return {}
         marks = ','.join('?' * len(clean))
         rows = self._rows(
-            'SELECT * FROM %s WHERE id IN (%s)' % (TRIGGER_TABLE, marks), clean)
+            'SELECT * FROM %s WHERE id IN (%s)' % (TRIGGER_TABLE, marks), clean,
+            TRIGGER_TABLE)
         return {int(row['id']): self._decode_trigger(row) for row in rows}
 
     def list_triggers(self, job_id=None) -> list:
         if job_id is None:
-            rows = self._rows('SELECT * FROM %s ORDER BY id' % TRIGGER_TABLE)
+            rows = self._rows('SELECT * FROM %s ORDER BY id' % TRIGGER_TABLE,
+                              table=TRIGGER_TABLE)
         else:
             rows = self._rows(
                 'SELECT * FROM %s WHERE job_id=? ORDER BY id' % TRIGGER_TABLE,
-                [int(job_id)])
+                [int(job_id)], TRIGGER_TABLE)
         return [self._decode_trigger(row) for row in rows]
 
     def create_trigger(self, job_id: int, trigger_type='cron', *,
@@ -671,20 +745,42 @@ class JobRunStore:
         if trigger_type not in TRIGGER_TYPES:
             raise ValueError('非法触发器类型: %s' % trigger_type)
         now = self._now(now)
-        self.ds.execute(
-            'INSERT INTO %s (job_id, trigger_type, cron_expr, interval_seconds, '
-            'params_override, timezone, enabled, next_run_at, created_at, '
-            "updated_at) VALUES (?,?,?,?,?,?,?,?,datetime('now'),"
-            "datetime('now'))" % TRIGGER_TABLE,
-            [int(job_id), trigger_type, cron_expr,
-             None if interval_seconds is None else int(interval_seconds),
-             json.dumps(params_override or {}, ensure_ascii=False),
-             timezone, 1 if enabled else 0,
-             float(now if next_run_at is None else next_run_at)])
+        tenant_id = self._filter_tenant_id()
+        col_sql, tenant_vals = '', []
+        if tenant_id is not None:
+            col_sql, tenant_vals = tenant_insert_parts(
+                self.ds, TRIGGER_TABLE, tenant_id=tenant_id)
+        if col_sql:
+            val_sql, _vals = tenant_values_parts(
+                self.ds, TRIGGER_TABLE, tenant_id=tenant_id)
+            self.ds.execute(
+                'INSERT INTO %s (job_id, trigger_type, cron_expr, '
+                'interval_seconds, params_override, timezone, enabled, '
+                'next_run_at%s, created_at, updated_at) '
+                "VALUES (?,?,?,?,?,?,?,?%s,datetime('now'),datetime('now'))"
+                % (TRIGGER_TABLE, col_sql, val_sql),
+                [int(job_id), trigger_type, cron_expr,
+                 None if interval_seconds is None else int(interval_seconds),
+                 json.dumps(params_override or {}, ensure_ascii=False),
+                 timezone, 1 if enabled else 0,
+                 float(now if next_run_at is None else next_run_at)]
+                + tenant_vals)
+        else:
+            self.ds.execute(
+                'INSERT INTO %s (job_id, trigger_type, cron_expr, '
+                'interval_seconds, params_override, timezone, enabled, '
+                'next_run_at, created_at, updated_at) '
+                "VALUES (?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))"
+                % TRIGGER_TABLE,
+                [int(job_id), trigger_type, cron_expr,
+                 None if interval_seconds is None else int(interval_seconds),
+                 json.dumps(params_override or {}, ensure_ascii=False),
+                 timezone, 1 if enabled else 0,
+                 float(now if next_run_at is None else next_run_at)])
         self._commit()
         row = self._one(
             'SELECT MAX(id) AS id FROM %s WHERE job_id=?'
-            % TRIGGER_TABLE, [int(job_id)])
+            % TRIGGER_TABLE, [int(job_id)], TRIGGER_TABLE)
         return int(row['id']) if row and row.get('id') is not None else None
 
     def update_trigger(self, trigger_id: int, fields: dict) -> bool:
@@ -709,9 +805,9 @@ class JobRunStore:
         if not sets:
             return False
         params.append(int(trigger_id))
-        self.ds.execute(
+        self._execute(
             "UPDATE %s SET %s, updated_at=datetime('now') WHERE id=?"
-            % (TRIGGER_TABLE, ', '.join(sets)), params)
+            % (TRIGGER_TABLE, ', '.join(sets)), params, TRIGGER_TABLE)
         self._commit()
         row = self.trigger_by_id(trigger_id)
         if not row:
@@ -734,8 +830,11 @@ class JobRunStore:
 
     def delete_trigger(self, trigger_id: int) -> bool:
         """物理删除触发器（历史 run 保留 `trigger_id` 原值）。"""
-        self.ds.execute(
-            'DELETE FROM %s WHERE id=?' % TRIGGER_TABLE, [int(trigger_id)])
+        if self.trigger_by_id(trigger_id) is None:
+            return False
+        self._execute(
+            'DELETE FROM %s WHERE id=?' % TRIGGER_TABLE, [int(trigger_id)],
+            TRIGGER_TABLE)
         self._commit()
         return self.trigger_by_id(trigger_id) is None
 
@@ -743,27 +842,29 @@ class JobRunStore:
                               expected_next_run_at: float, now=None) -> bool:
         """once 自然完成：`enabled=0` + `next_run_at=NULL`，行保留（软删除）。"""
         now = self._now(now)
-        self.ds.execute(
+        self._execute(
             'UPDATE %s SET enabled=0, next_run_at=NULL, last_run_at=?, '
             "updated_at=datetime('now') "
             'WHERE id=? AND next_run_at=?' % TRIGGER_TABLE,
-            [now, int(trigger_id), float(expected_next_run_at)])
+            [now, int(trigger_id), float(expected_next_run_at)],
+            TRIGGER_TABLE, platform=True)
         self._commit()
         row = self._one(
             'SELECT enabled, next_run_at FROM %s WHERE id=?' % TRIGGER_TABLE,
-            [int(trigger_id)])
+            [int(trigger_id)], TRIGGER_TABLE, platform=True)
         return bool(row and int(row.get('enabled') or 0) == 0
                     and row.get('next_run_at') is None)
 
     def last_run_by_trigger(self, trigger_id: int):
         return self._decode(self._one(
             'SELECT * FROM %s WHERE trigger_id=? ORDER BY id DESC LIMIT 1'
-            % RUN_TABLE, [int(trigger_id)]))
+            % RUN_TABLE, [int(trigger_id)], RUN_TABLE))
 
     # ── 定义概览（单次聚合，避免 N+1）────────────────────────────────────
 
     def list_jobs(self) -> list:
-        return self._rows('SELECT * FROM %s ORDER BY code' % JOB_TABLE)
+        return self._rows('SELECT * FROM %s ORDER BY code' % JOB_TABLE,
+                          table=JOB_TABLE, platform=True)
 
     def job_map(self, ids) -> dict:
         clean = [int(i) for i in ids if i is not None]
@@ -771,28 +872,45 @@ class JobRunStore:
             return {}
         marks = ','.join('?' * len(clean))
         rows = self._rows(
-            'SELECT * FROM %s WHERE id IN (%s)' % (JOB_TABLE, marks), clean)
+            'SELECT * FROM %s WHERE id IN (%s)' % (JOB_TABLE, marks), clean,
+            JOB_TABLE, platform=True)
         return {int(row['id']): row for row in rows}
 
     def overview_by_job(self) -> dict:
         """产出 `{job_id: {last_run, next_run, trigger_count}}`。"""
         result = {}
+        trig_clause, trig_params = self._tenant_scope_where(TRIGGER_TABLE)
+        trig_and = (' AND ' + trig_clause) if trig_clause else ''
         counts = self._rows(
-            'SELECT job_id, COUNT(*) AS cnt FROM %s GROUP BY job_id'
-            % TRIGGER_TABLE)
+            'SELECT job_id, COUNT(*) AS cnt FROM %s WHERE 1=1%s '
+            'GROUP BY job_id' % (TRIGGER_TABLE, trig_and),
+            list(trig_params))
         for row in counts:
             jid = int(row['job_id'])
             result.setdefault(jid, {})['trigger_count'] = int(row['cnt'] or 0)
         for row in self._rows(
-                'SELECT * FROM %s WHERE enabled=1 AND next_run_at IS NOT NULL '
-                'ORDER BY next_run_at' % TRIGGER_TABLE):
+                'SELECT * FROM %s WHERE enabled=1 AND next_run_at IS NOT NULL%s '
+                'ORDER BY next_run_at' % (TRIGGER_TABLE, trig_and),
+                list(trig_params)):
             entry = result.setdefault(int(row['job_id']), {})
             if 'next_run' not in entry:
                 entry['next_run'] = self._decode_trigger(row)
-        last_rows = self._rows(
-            'SELECT r.* FROM %s r JOIN ('
-            'SELECT job_id, MAX(id) AS run_id FROM %s GROUP BY job_id'
-            ') m ON r.id = m.run_id' % (RUN_TABLE, RUN_TABLE))
+        run_clause, run_params = self._tenant_scope_where(RUN_TABLE)
+        if run_clause:
+            last_sql = (
+                'SELECT r.* FROM %s r JOIN ('
+                'SELECT job_id, MAX(id) AS run_id FROM %s WHERE %s '
+                'GROUP BY job_id'
+                ') m ON r.id = m.run_id WHERE r.%s'
+                % (RUN_TABLE, RUN_TABLE, run_clause, run_clause))
+            last_params = list(run_params) + list(run_params)
+        else:
+            last_sql = (
+                'SELECT r.* FROM %s r JOIN ('
+                'SELECT job_id, MAX(id) AS run_id FROM %s GROUP BY job_id'
+                ') m ON r.id = m.run_id' % (RUN_TABLE, RUN_TABLE))
+            last_params = []
+        last_rows = self._rows(last_sql, last_params)
         for row in last_rows:
             entry = result.setdefault(int(row['job_id']), {})
             entry['last_run'] = self._decode(row)

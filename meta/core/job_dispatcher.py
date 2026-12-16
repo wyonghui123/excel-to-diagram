@@ -126,7 +126,7 @@ class JobDispatcher:
 
         scheduled_for = float(trigger['next_run_at'])
         run_key = '%d:%d' % (int(trigger['id']), int(scheduled_for))
-        existing = self.store.find_run_by_key(run_key)
+        existing = self.store.find_run_by_key(run_key, platform=True)
         run_id = self.store.create_run(
             job['code'], trigger_id=int(trigger['id']),
             params=merge_job_params(job, self._trigger_params(trigger)),

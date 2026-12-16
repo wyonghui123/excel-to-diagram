@@ -354,7 +354,7 @@ class MigrationKernel:
     # ── 辅助 ──────────────────────────────────────────────────────────────
     def _load_run(self, run_id):
         try:
-            row = self.store.get_run(int(run_id))
+            row = self.store.get_run(int(run_id), platform=True)
         except Exception:
             logger.warning('[migration] 读取 run=%s 失败，回退当前租户', run_id)
             return None
