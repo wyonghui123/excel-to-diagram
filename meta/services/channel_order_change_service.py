@@ -174,6 +174,18 @@ class ChannelOrderChangeService:
             return
         self._update_row('holds', hold_id, {'reason': dumps_json(payload or {})})
 
+    @staticmethod
+    def _mask_changes(changes: Dict[str, Any]) -> Dict[str, Any]:
+        """审计不落地址明文（PII），仅记录脱敏值。"""
+        masked: Dict[str, Any] = {}
+        for key, value in (changes or {}).items():
+            if key == 'to_address_text' and value:
+                text = str(value)
+                masked[key] = (text[:2] + '***') if len(text) > 2 else '***'
+            else:
+                masked[key] = value
+        return masked
+
     def _task(self, code: str, title: str, kind: str,
               inputs: Dict[str, Any], moment: str,
               priority: str = 'P1') -> str:
@@ -536,7 +548,8 @@ class ChannelOrderChangeService:
         write_audit(
             self.ds, 'delivery', delivery_id, 'channel_address_change',
             old={'stage': stage},
-            new={'change_request_id': cr_id, 'changes': changes,
+            new={'change_request_id': cr_id,
+                 'changes': self._mask_changes(changes),
                  'reason_code': reason},
             actor=actor,
             extra={'sales_order_id': sid, 'stage': stage})
