@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.coercion import as_float, now_str
 
 logger = logging.getLogger(__name__)
@@ -257,16 +257,28 @@ class FreightOrderService:
                 ensure_ascii=False, sort_keys=True)
             match_key = line.get('match_key') or '%s-%s' % (
                 header.get('freight_no'), line.get('line_no'))
-            self.ds.execute(
+            line_clause, line_extra = tenant_condition(LINE_TABLE, self.ds)
+            update_sql = (
                 'UPDATE %s SET amount = ?, rate_snapshot = ?, match_key = ?, '
-                'updated_at = ? WHERE id = ?' % LINE_TABLE,
-                [amount, snapshot, match_key, now_str(), line.get('id')])
+                'updated_at = ? WHERE id = ?' % LINE_TABLE)
+            update_params = [amount, snapshot, match_key, now_str(),
+                             line.get('id')]
+            if line_clause:
+                update_sql += ' AND ' + line_clause
+                update_params += line_extra
+            self.ds.execute(update_sql, update_params)
             total += amount
         total = _money(total)
         # 行金额先行落库（同一状态迁移前置），再迁移表头状态
-        self.ds.execute(
+        header_clause, header_extra = tenant_condition(HEADER_TABLE, self.ds)
+        header_sql = (
             'UPDATE %s SET total_amount = ?, updated_at = ? WHERE id = ?'
-            % HEADER_TABLE, [total, now_str(), freight_order_id])
+            % HEADER_TABLE)
+        header_params = [total, now_str(), freight_order_id]
+        if header_clause:
+            header_sql += ' AND ' + header_clause
+            header_params += header_extra
+        self.ds.execute(header_sql, header_params)
         apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'rate',
                     freight_order_id, extra_fields={'rated_at': now_str()})
         return {'id': freight_order_id, 'status': STATUS_RATED,

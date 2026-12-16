@@ -92,6 +92,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B86 CustomerConsignmentService（站点余额解析 / 物料基本单位回查隔离）
   B87 AssetLifecycleService（单据序列链接 / 未关闭工单计数隔离）
   B88 InvoiceConsumptionMixin（客户寄售消耗抬头与行读取隔离）
+  B89 invoice_pricing_adapter（开票定价模式控制参数读取隔离）
 """
 
 from __future__ import annotations
@@ -7094,6 +7095,43 @@ def test_invoice_consumption_mixin_cross_tenant_isolated(tmp_path):
         assert svc._require_consumption(2)['consumption_no'] == 'CC-2'
         assert [row['id'] for row in svc._load_consumption_lines(2)] == [2]
         assert svc._load_consumption_lines(1) == []
+
+
+# ---------------------------------------------------------------------------
+# B89 invoice_pricing_adapter
+# ---------------------------------------------------------------------------
+
+def test_invoice_pricing_adapter_cross_tenant_isolated(tmp_path):
+    from meta.services.invoice_pricing_adapter import (
+        resolve_billing_pricing_mode,
+    )
+
+    ds = _ds(tmp_path, 'invoice_pricing_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE control_parameter_defs ('
+            'id INTEGER PRIMARY KEY, code TEXT, status TEXT, '
+            'default_value TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE control_parameter_values ('
+            'id INTEGER PRIMARY KEY, control_parameter_id INTEGER, '
+            'org_id INTEGER, document_type_id INTEGER, specificity_rank INTEGER, '
+            'value TEXT, status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO control_parameter_defs VALUES "
+            "(1, 'billing_pricing_mode', 'active', 'copy_frozen', 1), "
+            "(2, 'billing_pricing_mode', 'active', 'copy_reprice_all', 2)")
+        ds.execute(
+            "INSERT INTO control_parameter_values VALUES "
+            "(1, 1, NULL, NULL, 0, 'copy_scale_update', 'active', 1), "
+            "(2, 2, NULL, NULL, 0, 'copy_manual_reprice_rest', 'active', 2)")
+
+    with tenant_scope(1):
+        assert resolve_billing_pricing_mode(ds, default='legacy') == \
+            'copy_scale_update'
+    with tenant_scope(2):
+        assert resolve_billing_pricing_mode(ds, default='legacy') == \
+            'copy_manual_reprice_rest'
 
 
 def test_all_case_tables_are_tenant_scoped():

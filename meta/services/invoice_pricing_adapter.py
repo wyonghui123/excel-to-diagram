@@ -17,6 +17,8 @@
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 logger = logging.getLogger(__name__)
 
 PARAM_DEF_TABLE = 'control_parameter_defs'
@@ -96,10 +98,14 @@ def resolve_billing_pricing_mode(ds, document_type_id: Any = None,
     if not _table_exists(ds, PARAM_DEF_TABLE):
         return fallback
 
-    rows = _query(
-        ds,
-        'SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
-        % PARAM_DEF_TABLE, [PARAM_CODE, 'active'])
+    def_clause, def_extra = tenant_condition(PARAM_DEF_TABLE, ds)
+    def_sql = ('SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
+               % PARAM_DEF_TABLE)
+    def_params = [PARAM_CODE, 'active']
+    if def_clause:
+        def_sql += ' AND ' + def_clause
+        def_params += def_extra
+    rows = _query(ds, def_sql, def_params)
     if not rows:
         return fallback
     param_id = rows[0].get('id')
@@ -108,11 +114,15 @@ def resolve_billing_pricing_mode(ds, document_type_id: Any = None,
     if not _table_exists(ds, PARAM_VALUE_TABLE):
         return fallback
 
-    values = _query(
-        ds,
-        'SELECT org_id, document_type_id, specificity_rank, value '
-        'FROM %s WHERE control_parameter_id = ? AND status = ?'
-        % PARAM_VALUE_TABLE, [param_id, 'active'])
+    val_clause, val_extra = tenant_condition(PARAM_VALUE_TABLE, ds)
+    val_sql = ('SELECT org_id, document_type_id, specificity_rank, value '
+               'FROM %s WHERE control_parameter_id = ? AND status = ?'
+               % PARAM_VALUE_TABLE)
+    val_params = [param_id, 'active']
+    if val_clause:
+        val_sql += ' AND ' + val_clause
+        val_params += val_extra
+    values = _query(ds, val_sql, val_params)
 
     best_value, best_score = None, -1
     for row in values:
