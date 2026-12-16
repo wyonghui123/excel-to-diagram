@@ -62,6 +62,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B56 StockAvailabilityService（余额 / 预留 / 批次 / 库位 / 快照新鲜度隔离）
   B57 InventoryCountService（盘点单加载 / 物料回查 / 差异调整单更正隔离）
   B58 InventoryAdjustmentService（调整单加载 / 红冲存在性 / 来源回查 / 物料回查隔离）
+  B59 LaborService（资源 / 任务回查 / 幂等键查找 / 工时落库归属隔离）
+  B60 project_task_guard（任务加载 / 归属校验 / 工程活动计数 / 引用统计隔离）
+  B61 InventoryAgingService（库龄报表 / FIFO 明细钻取隔离）
+  B62 AssetTaskService（任务 / 资产 / 设备 / 事件 / 异常读取与投影写回隔离）
 """
 
 from __future__ import annotations
@@ -5180,6 +5184,336 @@ def test_inventory_adjustment_cross_tenant_isolated(tmp_path):
         ) == 'adjustment:ADJ-X'
 
 
+# ---------------------------------------------------------------------------
+# B59 LaborService
+# ---------------------------------------------------------------------------
+
+def test_labor_service_cross_tenant_isolated(tmp_path):
+    from meta.services.labor_service import LaborService
+
+    ds = _ds(tmp_path, 'labor_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE resources (id INTEGER PRIMARY KEY, code TEXT, '
+            'name TEXT, is_active INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE project_tasks (id INTEGER PRIMARY KEY, '
+            'project_id INTEGER, task_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE time_entries (id INTEGER PRIMARY KEY, '
+            'origin_key TEXT, work_date TEXT, minutes INTEGER, '
+            'resource_id INTEGER, project_task_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO resources (id, code, name, is_active, tenant_id) '
+            "VALUES (1, 'R1', 'Res1', 1, 1), (2, 'R2', 'Res2', 1, 2)")
+        ds.execute(
+            'INSERT INTO project_tasks (id, project_id, task_no, tenant_id) '
+            "VALUES (11, 100, 'T1', 1), (12, 200, 'T2', 2)")
+        ds.execute(
+            'INSERT INTO time_entries (id, origin_key, work_date, minutes, '
+            'resource_id, project_task_id, tenant_id) VALUES '
+            "(1, 'erp:wo:1:1', '2026-12-16', 30, 1, 11, 1), "
+            "(2, 'erp:wo:2:1', '2026-12-16', 45, 2, 12, 2)")
+
+    res_sql = 'SELECT id, code, name, is_active FROM resources WHERE id = ?'
+    task_sql = 'SELECT id, project_id, task_no FROM project_tasks WHERE id = ?'
+
+    with tenant_scope(1):
+        svc = LaborService(ds)
+        assert svc._load_one(1, res_sql)['code'] == 'R1'
+        assert svc._load_one(2, res_sql) is None
+        assert svc._load_one(11, task_sql)['task_no'] == 'T1'
+        assert svc._load_one(12, task_sql) is None
+        assert svc._find_by_origin_key('erp:wo:1:1')['id'] == 1
+        assert svc._find_by_origin_key('erp:wo:2:1') is None
+        new_id = svc._insert('time_entries', {
+            'origin_key': 'erp:wo:9:1', 'work_date': '2026-12-16',
+            'minutes': 30, 'resource_id': 1, 'project_task_id': 11})
+        assert new_id
+        rows = ds.query('SELECT tenant_id FROM time_entries WHERE id = ?',
+                        [new_id])
+        assert int(rows[0]['tenant_id']) == 1
+
+    with tenant_scope(2):
+        svc = LaborService(ds)
+        assert svc._load_one(2, res_sql)['code'] == 'R2'
+        assert svc._load_one(1, res_sql) is None
+        assert svc._load_one(12, task_sql)['task_no'] == 'T2'
+        assert svc._load_one(11, task_sql) is None
+        assert svc._find_by_origin_key('erp:wo:2:1')['id'] == 2
+        assert svc._find_by_origin_key('erp:wo:1:1') is None
+        new_id = svc._insert('time_entries', {
+            'origin_key': 'erp:wo:9:2', 'work_date': '2026-12-16',
+            'minutes': 45, 'resource_id': 2, 'project_task_id': 12})
+        assert new_id
+        rows = ds.query('SELECT tenant_id FROM time_entries WHERE id = ?',
+                        [new_id])
+        assert int(rows[0]['tenant_id']) == 2
+
+
+# ---------------------------------------------------------------------------
+# B60 project_task_guard
+# ---------------------------------------------------------------------------
+
+def test_project_task_guard_cross_tenant_isolated(tmp_path):
+    from meta.services import project_task_guard as guard
+
+    ds = _ds(tmp_path, 'project_task_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE projects (id INTEGER PRIMARY KEY, '
+            'design_mode TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE project_tasks (id INTEGER PRIMARY KEY, '
+            'project_id INTEGER, task_type TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_orders (id INTEGER PRIMARY KEY, '
+            'project_task_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transactions (id INTEGER PRIMARY KEY, '
+            'project_task_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipt_lines (id INTEGER PRIMARY KEY, '
+            'project_task_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO projects (id, design_mode, tenant_id) VALUES '
+            "(10, 'engineered', 1), (20, 'engineered', 2)")
+        ds.execute(
+            'INSERT INTO project_tasks (id, project_id, task_type, status, '
+            'tenant_id) VALUES '
+            "(1, 10, 'activity', 'planned', 1), "
+            "(3, 10, 'activity', 'planned', 1), "
+            "(2, 20, 'activity', 'planned', 2), "
+            "(4, 20, 'activity', 'planned', 2)")
+        ds.execute(
+            'INSERT INTO work_orders (id, project_task_id, tenant_id) '
+            'VALUES (100, 1, 1), (200, 2, 2)')
+        ds.execute(
+            'INSERT INTO inventory_transactions (id, project_task_id, '
+            'tenant_id) VALUES (1, 1, 1), (2, 2, 2)')
+        ds.execute(
+            'INSERT INTO receipt_lines (id, project_task_id, tenant_id) '
+            'VALUES (1, 1, 1), (2, 2, 2)')
+
+    with tenant_scope(1):
+        assert guard.load_task(ds, 1)['id'] == 1
+        assert guard.load_task(ds, 2) is None
+        assert guard.assert_task_scope(ds, 10, 1)['id'] == 1
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_task_scope(ds, 10, 2)
+        assert exc.value.rule == guard.RULE_PROJECT_MISMATCH
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_engineered_task_required(ds, 10, None)
+        assert exc.value.rule == guard.RULE_TASK_REQUIRED
+        # 租户 2 的项目对租户 1 不可见 → 不触发任务必填
+        guard.assert_engineered_task_required(ds, 20, None)
+        assert guard.reference_counts(ds, 1) == {
+            '工单': 1, '库存事务': 1, '收货行': 1}
+        assert guard.reference_counts(ds, 2) == {
+            '工单': 0, '库存事务': 0, '收货行': 0}
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_task_not_referenced(ds, 1)
+        assert exc.value.rule == guard.RULE_TASK_REFERENCED
+        guard.assert_task_not_referenced(ds, 2)
+
+    with tenant_scope(2):
+        assert guard.load_task(ds, 2)['id'] == 2
+        assert guard.load_task(ds, 1) is None
+        assert guard.assert_task_scope(ds, 20, 2)['id'] == 2
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_task_scope(ds, 20, 1)
+        assert exc.value.rule == guard.RULE_PROJECT_MISMATCH
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_engineered_task_required(ds, 20, None)
+        assert exc.value.rule == guard.RULE_TASK_REQUIRED
+        guard.assert_engineered_task_required(ds, 10, None)
+        assert guard.reference_counts(ds, 2) == {
+            '工单': 1, '库存事务': 1, '收货行': 1}
+        assert guard.reference_counts(ds, 1) == {
+            '工单': 0, '库存事务': 0, '收货行': 0}
+        with pytest.raises(guard.ProjectTaskGuardError) as exc:
+            guard.assert_task_not_referenced(ds, 2)
+        assert exc.value.rule == guard.RULE_TASK_REFERENCED
+        guard.assert_task_not_referenced(ds, 1)
+
+
+# ---------------------------------------------------------------------------
+# B61 InventoryAgingService
+# ---------------------------------------------------------------------------
+
+def test_inventory_aging_cross_tenant_isolated(tmp_path):
+    from meta.services.inventory_aging_service import InventoryAgingService
+
+    ds = _ds(tmp_path, 'inventory_aging_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_balances (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, location_id INTEGER, item_id INTEGER, '
+            'batch_id INTEGER, stock_status TEXT, stock_segment_type TEXT, '
+            'project_id INTEGER, project_task_id INTEGER, '
+            'sales_order_line_id INTEGER, owner_party_id INTEGER, '
+            'qty_on_hand REAL, first_received_date TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transactions (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, location_id INTEGER, item_id INTEGER, '
+            'batch_id INTEGER, stock_status TEXT, stock_segment_type TEXT, '
+            'project_id INTEGER, project_task_id INTEGER, '
+            'sales_order_line_id INTEGER, owner_party_id INTEGER, '
+            'direction TEXT, base_qty REAL, transaction_date TEXT, '
+            'reversal_of_transaction_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        key = "1, 0, 1, 0, 'unrestricted', 'owned', 0, 0, 0, 0"
+        ds.execute(
+            'INSERT INTO inventory_balances (id, org_id, location_id, '
+            'item_id, batch_id, stock_status, stock_segment_type, '
+            'project_id, project_task_id, sales_order_line_id, '
+            'owner_party_id, qty_on_hand, first_received_date, tenant_id) '
+            'VALUES (1, %s, 10.0, \'2026-01-01\', 1), '
+            '(2, %s, 7.0, \'2026-01-02\', 2)' % (key, key))
+        ds.execute(
+            'INSERT INTO inventory_transactions (id, org_id, location_id, '
+            'item_id, batch_id, stock_status, stock_segment_type, '
+            'project_id, project_task_id, sales_order_line_id, '
+            'owner_party_id, direction, base_qty, transaction_date, '
+            'reversal_of_transaction_id, tenant_id) '
+            "VALUES (1, %s, 'in', 10.0, '2026-01-01', NULL, 1), "
+            "(2, %s, 'in', 7.0, '2026-01-02', NULL, 2)" % (key, key))
+
+    detail_args = {
+        'org_id': 1, 'location_id': 0, 'item_id': 1, 'batch_id': 0,
+        'stock_status': 'unrestricted', 'stock_segment_type': 'owned',
+        'project_id': 0, 'project_task_id': 0,
+        'sales_order_line_id': 0, 'owner_party_id': 0,
+        'as_of': '2026-12-16',
+    }
+
+    with tenant_scope(1):
+        svc = InventoryAgingService(ds)
+        rep = svc.report(org_id=1, as_of='2026-12-16')
+        assert rep['total_qty'] == 10.0
+        assert len(rep['rows']) == 1
+        detail = svc.detail(**detail_args)
+        assert detail['qty_on_hand'] == 10.0
+        assert detail['layers_total'] == 10.0
+        assert detail['reconciled'] is True
+        assert [layer['layer_qty'] for layer in detail['layers']] == [10.0]
+
+    with tenant_scope(2):
+        svc = InventoryAgingService(ds)
+        rep = svc.report(org_id=1, as_of='2026-12-16')
+        assert rep['total_qty'] == 7.0
+        assert len(rep['rows']) == 1
+        detail = svc.detail(**detail_args)
+        assert detail['qty_on_hand'] == 7.0
+        assert detail['layers_total'] == 7.0
+        assert detail['reconciled'] is True
+        assert [layer['layer_qty'] for layer in detail['layers']] == [7.0]
+
+
+# ---------------------------------------------------------------------------
+# B62 AssetTaskService
+# ---------------------------------------------------------------------------
+
+def test_asset_task_service_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.asset_task_service import AssetTaskService
+
+    ds = _ds(tmp_path, 'asset_task_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE tasks (id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE asset_tasks (id INTEGER PRIMARY KEY, '
+            'task_id INTEGER, equipment_id INTEGER, asset_action TEXT, '
+            'to_location_id INTEGER, to_custodian TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE equipment (id INTEGER PRIMARY KEY, '
+            'location_id INTEGER, lifecycle_status TEXT, '
+            'retirement_date TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE task_events (id INTEGER PRIMARY KEY, '
+            'task_id INTEGER, event_type TEXT, from_status TEXT, '
+            'to_status TEXT, actor TEXT, payload TEXT, doc_ref TEXT, '
+            'occurred_at TEXT, created_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE task_exceptions (id INTEGER PRIMARY KEY, '
+            'task_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO tasks (id, status, tenant_id) VALUES '
+            "(1, 'ready', 1), (2, 'ready', 2)")
+        ds.execute(
+            'INSERT INTO asset_tasks (id, task_id, equipment_id, '
+            'asset_action, to_location_id, to_custodian, tenant_id) VALUES '
+            "(1, 1, 11, 'move', 5, NULL, 1), "
+            "(2, 2, 12, 'move', 6, NULL, 2)")
+        ds.execute(
+            'INSERT INTO equipment (id, location_id, lifecycle_status, '
+            'tenant_id) VALUES (11, 1, \'ACTIVE\', 1), '
+            "(12, 2, 'ACTIVE', 2)")
+        ds.execute(
+            "INSERT INTO task_events (id, task_id, event_type, doc_ref, "
+            "tenant_id) VALUES (1, 1, 'asset_confirm', 'tok-1', 1), "
+            "(2, 2, 'asset_confirm', 'tok-2', 2)")
+        ds.execute(
+            'INSERT INTO task_exceptions (id, task_id, status, tenant_id) '
+            "VALUES (1, 1, 'open', 1), (2, 2, 'open', 2)")
+
+    with tenant_scope(1):
+        svc = AssetTaskService(ds)
+        assert svc._load_task(1)['id'] == 1
+        with pytest.raises(InventoryError) as exc:
+            svc._load_task(2)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        assert svc._load_asset(1)['equipment_id'] == 11
+        assert svc._load_asset(2) is None
+        assert svc._load_equipment(11)['id'] == 11
+        assert svc._load_equipment(12) is None
+        assert svc._event_posted(1, 'tok-1') is True
+        assert svc._event_posted(2, 'tok-2') is False
+        assert svc._open_exception_count(1) == 1
+        assert svc._open_exception_count(2) == 0
+        asset = svc._load_asset(1)
+        svc._apply_asset(asset, 'u1')
+        svc._write_event(1, 'ready', 'tok-new-1', asset, 'u1')
+        rows = ds.query('SELECT location_id FROM equipment WHERE id = 11', [])
+        assert int(rows[0]['location_id']) == 5
+        rows = ds.query(
+            "SELECT tenant_id FROM task_events WHERE doc_ref = 'tok-new-1'", [])
+        assert int(rows[0]['tenant_id']) == 1
+
+    with tenant_scope(2):
+        svc = AssetTaskService(ds)
+        assert svc._load_task(2)['id'] == 2
+        with pytest.raises(InventoryError) as exc:
+            svc._load_task(1)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        assert svc._load_asset(2)['equipment_id'] == 12
+        assert svc._load_asset(1) is None
+        assert svc._load_equipment(12)['id'] == 12
+        assert svc._load_equipment(11) is None
+        assert svc._event_posted(2, 'tok-2') is True
+        assert svc._event_posted(1, 'tok-1') is False
+        assert svc._open_exception_count(2) == 1
+        assert svc._open_exception_count(1) == 0
+        asset = svc._load_asset(2)
+        svc._apply_asset(asset, 'u2')
+        svc._write_event(2, 'ready', 'tok-new-2', asset, 'u2')
+        rows = ds.query('SELECT location_id FROM equipment WHERE id = 12', [])
+        assert int(rows[0]['location_id']) == 6
+        rows = ds.query(
+            "SELECT tenant_id FROM task_events WHERE doc_ref = 'tok-new-2'", [])
+        assert int(rows[0]['tenant_id']) == 2
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -5221,6 +5555,8 @@ def test_all_case_tables_are_tenant_scoped():
         'requisition_lines',
         'attachment_extractions', 'attachment_extraction_fields',
         'locations', 'holds', 'inventory_adjustments',
+        'time_entries', 'resources', 'project_tasks',
+        'task_events', 'task_exceptions', 'asset_tasks', 'equipment',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

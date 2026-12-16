@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,7 @@ class InventoryAgingService:
             params.append(stock_status)
         if not include_zero:
             sql += ' AND qty_on_hand <> 0'
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
 
         balance_rows: List[Dict[str, Any]] = []
         for raw in rows:
@@ -304,8 +305,8 @@ class InventoryAgingService:
             'WHERE receipt.cum_in > net.net_out\n'
             'ORDER BY receipt.transaction_date, receipt.id'
             % (TX_TABLE, match_sql, TX_TABLE, match_sql))
-        layers = self.ds.query(
-            layers_sql,
+        layers = tenant_scoped_query(
+            self.ds, layers_sql,
             match_params * 2 + [as_of_date.strftime('%Y-%m-%d')])
         for layer in layers:
             layer['receipt_date'] = _day_text(layer.get('receipt_date'))
@@ -314,7 +315,8 @@ class InventoryAgingService:
             days = layer.get('days_in_stock')
             layer['days_in_stock'] = int(days) if days is not None else None
 
-        balance = self.ds.query(
+        balance = tenant_scoped_query(
+            self.ds,
             'SELECT qty_on_hand, first_received_date FROM %s WHERE %s'
             % (BAL_TABLE, match_sql), match_params)
         qty_on_hand = float(balance[0].get('qty_on_hand') or 0) \

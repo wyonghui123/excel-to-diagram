@@ -174,7 +174,7 @@
    "join_tenant": 3
   },
   "meta/services/asset_task_service.py": {
-   "pct_dynamic": 5,
+   "pct_dynamic": 1,
    "join_tenant": 0
   },
   "meta/services/attachment_service.py": {
@@ -314,7 +314,7 @@
    "join_tenant": 0
   },
   "meta/services/inventory_aging_service.py": {
-   "pct_dynamic": 4,
+   "pct_dynamic": 1,
    "join_tenant": 1
   },
   "meta/services/inventory_issue_from_allocation.py": {
@@ -327,10 +327,6 @@
   },
   "meta/services/labor_costing_service.py": {
    "pct_dynamic": 3,
-   "join_tenant": 0
-  },
-  "meta/services/labor_service.py": {
-   "pct_dynamic": 5,
    "join_tenant": 0
   },
   "meta/services/menu_permission_service.py": {
@@ -415,10 +411,6 @@
   },
   "meta/services/production_reporting_service.py": {
    "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/project_task_guard.py": {
-   "pct_dynamic": 5,
    "join_tenant": 0
   },
   "meta/services/purchase_contract_invoice_action.py": {

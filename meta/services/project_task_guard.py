@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 from meta.core.guard_support import is_blank as _blank
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 EXECUTABLE_STATUSES = ('planned', 'in_progress')
 TERMINAL_STATUSES = ('draft', 'done', 'cancelled')
@@ -100,8 +101,8 @@ def load_task(ds, task_id: Any) -> Optional[Dict[str, Any]]:
     tid = to_int(task_id)
     if not tid or not table_exists(ds, task_table()):
         return None
-    rows = ds.query(
-        'SELECT id, project_id, task_type, status FROM %s WHERE id = ?'
+    rows = tenant_scoped_query(
+        ds, 'SELECT id, project_id, task_type, status FROM %s WHERE id = ?'
         % task_table(), [tid])
     return rows[0] if rows else None
 
@@ -176,8 +177,8 @@ def assert_engineered_task_required(ds, project_id: Any, task_id: Any) -> None:
     if not table_exists(ds, project_table()) \
             or 'design_mode' not in table_columns(ds, project_table()):
         return
-    rows = ds.query(
-        'SELECT design_mode FROM %s WHERE id = ?' % project_table(), [pid])
+    rows = tenant_scoped_query(
+        ds, 'SELECT design_mode FROM %s WHERE id = ?' % project_table(), [pid])
     if not rows:
         return
     mode = str(rows[0].get('design_mode') or '').strip().lower()
@@ -188,14 +189,15 @@ def assert_engineered_task_required(ds, project_id: Any, task_id: Any) -> None:
     count = 0
     columns = table_columns(ds, task_table())
     if 'task_type' in columns:
-        found = ds.query(
+        found = tenant_scoped_query(
+            ds,
             'SELECT COUNT(*) AS total FROM %s WHERE project_id = ? '
             'AND task_type = ?' % task_table(),
             [pid, TASK_TYPE_ACTIVITY])
         count = to_int(found[0].get('total')) if found else 0
     else:
-        found = ds.query(
-            'SELECT COUNT(*) AS total FROM %s WHERE project_id = ?'
+        found = tenant_scoped_query(
+            ds, 'SELECT COUNT(*) AS total FROM %s WHERE project_id = ?'
             % task_table(), [pid])
         count = to_int(found[0].get('total')) if found else 0
     if count > 1:
@@ -216,8 +218,8 @@ def reference_counts(ds, task_id: Any) -> Dict[str, int]:
         table = MetadataResolver.table_name(entity, fallback)
         if not table_exists(ds, table) or column not in table_columns(ds, table):
             continue
-        rows = ds.query(
-            'SELECT COUNT(*) AS total FROM %s WHERE %s = ?' % (table, column),
+        rows = tenant_scoped_query(
+            ds, 'SELECT COUNT(*) AS total FROM %s WHERE %s = ?' % (table, column),
             [tid])
         counts[label] = to_int(rows[0].get('total')) if rows else 0
     return counts

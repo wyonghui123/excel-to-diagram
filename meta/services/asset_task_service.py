@@ -19,6 +19,7 @@ from meta.core.repository_support import table_exists
 from meta.core.feature_flags import is_enabled
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 ASSET_TABLE = MetadataResolver.table_name('asset_task', 'asset_tasks')
 TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
@@ -64,7 +65,8 @@ class AssetTaskService:
                                  {'task_id': task_id})
         # 资产作业无库存物理事实：存在 warehouse_task 即配置错误
         if self._table_exists('warehouse_tasks'):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT 1 FROM warehouse_tasks WHERE task_id = ? LIMIT 1',
                 [task_id])
             if rows:
@@ -96,7 +98,8 @@ class AssetTaskService:
 
     # ------------------------------------------------------------------
     def _load_task(self, task_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM tasks WHERE id = ?', [task_id])
         if not rows:
             raise InventoryError('TASK_NOT_FOUND', '任务不存在',
                                  {'task_id': task_id})
@@ -105,15 +108,17 @@ class AssetTaskService:
     def _load_asset(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if not self._table_exists(ASSET_TABLE):
             return None
-        rows = self.ds.query('SELECT * FROM %s WHERE task_id = ?' % ASSET_TABLE,
-                             [task_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE task_id = ?' % ASSET_TABLE,
+            [task_id])
         return rows[0] if rows else None
 
     def _load_equipment(self, equipment_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(equipment_id) or not self._table_exists(EQUIPMENT_TABLE):
             return None
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % EQUIPMENT_TABLE,
-                             [equipment_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % EQUIPMENT_TABLE,
+            [equipment_id])
         return rows[0] if rows else None
 
     def _apply_asset(self, asset: Dict[str, Any],
@@ -133,7 +138,8 @@ class AssetTaskService:
                 params.append(MetaRepository.now())
         if updates:
             params.append(equipment_id)
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET %s WHERE id = ?'
                 % (EQUIPMENT_TABLE, ', '.join(updates)), params)
 
@@ -152,7 +158,8 @@ class AssetTaskService:
     def _event_posted(self, task_id: Any, client_token: str) -> bool:
         if not self._table_exists(EVENT_TABLE):
             return False
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT 1 FROM task_events WHERE task_id = ? "
             "AND event_type = 'asset_confirm' AND doc_ref = ? LIMIT 1",
             [task_id, client_token])
@@ -170,7 +177,8 @@ class AssetTaskService:
             'to_location_id': asset.get('to_location_id'),
             'to_custodian': asset.get('to_custodian'),
         }
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'INSERT INTO %s (task_id, event_type, from_status, to_status, actor, '
             'payload, doc_ref, occurred_at, created_at) '
             "VALUES (?, 'asset_confirm', ?, 'done', ?, ?, ?, ?, ?)" % EVENT_TABLE,
@@ -197,7 +205,8 @@ class AssetTaskService:
     def _open_exception_count(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):
             return 0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT COUNT(*) AS n FROM task_exceptions "
             "WHERE task_id = ? "
             "AND status IN ('open', 'pending_review', 'escalated')", [task_id])

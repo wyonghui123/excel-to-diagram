@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_empty as _blank
 from meta.services.labor_costing_service import LaborCostingService
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 TIME_ENTRY_TABLE = 'time_entries'
 RESOURCE_TABLE = 'resources'
@@ -452,7 +453,8 @@ class LaborService:
             clauses.append('project_task_id = ?')
             params.append(_as_id(task_id))
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s%s ORDER BY actual_minutes DESC, project_task_id'
             % (PROJECT_TASK_LABOR_VIEW, where), params)
         return [dict(row) for row in rows]
@@ -464,7 +466,8 @@ class LaborService:
         if not _blank(project_id):
             where = ' WHERE project_id = ?'
             params.append(_as_id(project_id))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s%s ORDER BY actual_minutes DESC, project_id'
             % (PROJECT_LABOR_VIEW, where), params)
         return [dict(row) for row in rows]
@@ -494,7 +497,8 @@ class LaborService:
 
         # 视图按资源过滤；日期在 Python 侧归一，兼容 DATETIME 带时分秒的行。
         actual_by_day: Dict[str, int] = {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT work_date, actual_minutes FROM %s WHERE resource_id = ?'
             % RESOURCE_LABOR_DAILY_VIEW, [rid])
         for row in rows:
@@ -553,20 +557,21 @@ class LaborService:
 
     def _find_by_origin_key(self, origin_key: str) -> Optional[Dict[str, Any]]:
         """按非空唯一 `origin_key` 查已有行（幂等重放）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id FROM %s WHERE origin_key = ? LIMIT 1'
             % TIME_ENTRY_TABLE, [origin_key])
         return rows[0] if rows else None
 
     def _load_one(self, record_id: int, sql: str) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(sql, [record_id])
+        rows = tenant_scoped_query(self.ds, sql, [record_id])
         return rows[0] if rows else None
 
     def _insert(self, table: str, row: Dict[str, Any]) -> int:
         columns = list(row.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             table, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [row[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
 
