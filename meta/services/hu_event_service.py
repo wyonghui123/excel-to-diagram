@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.coercion import now_str
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 # 旧写点 shim 观测计数（进程级；Phase 3 要求归零）
 _LEGACY_WRITES = 0
@@ -106,12 +107,14 @@ class HuEventService:
                         line_id, serial_id, child_hu_id, key_suffix)
 
         if has_event_key:
-            existing = self.ds.query(
+            existing = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE event_key = ?' % _tx_table(), [key])
         else:
             _LEGACY_WRITES += 1
             key = None
-            existing = self.ds.query(
+            existing = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE hu_id = ? AND txn_type = ? '
                 'AND COALESCE(doc_type, %s) = COALESCE(?, %s) '
                 'AND COALESCE(doc_id, -1) = COALESCE(?, -1) '
@@ -137,14 +140,16 @@ class HuEventService:
             names.append('event_key')
             values.append(key)
         placeholders = ', '.join(['?'] * len(names))
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(
+            self.ds,
             'INSERT OR IGNORE INTO %s (%s) VALUES (%s)'
             % (_tx_table(), ', '.join(names), placeholders), values)
         txn_id = int(getattr(cursor, 'lastrowid', 0) or 0)
         created = txn_id > 0
         if not created and has_event_key:
             # Phase 3 唯一索引下的并发竞争：回读既有事件
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE event_key = ?' % _tx_table(), [key])
             txn_id = int(rows[0]['id']) if rows else 0
         if created and 'last_event_id' in self.hu_columns():

@@ -72,6 +72,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B66 SalesQuotationPricingService（配置快照 / 报价抬头 / 取价写回隔离）
   B67 LaborCostingService（资源角色 / 费率卡 / 费率行取价隔离）
   B68 InventoryIssueFromAllocationService（需求分配 / 需求行 / 出库类型读取隔离）
+  B69 DeliverySlotService（时段查询 / 容量预留与释放隔离）
+  B70 HuEventService（HU 事件幂等查询 / 写入归属隔离）
+  B71 BatchWriteService（批次查找 / 物料基本单位与保质期隔离）
+  B72 TaskDependencyService（依赖查重 / 物化 / 前置任务查询隔离）
 """
 
 from __future__ import annotations
@@ -5934,6 +5938,214 @@ def test_inventory_issue_from_allocation_cross_tenant_isolated(tmp_path):
         assert svc._header_type(None)['id'] == 1
 
 
+# ---------------------------------------------------------------------------
+# B69 DeliverySlotService
+# ---------------------------------------------------------------------------
+
+def test_delivery_slot_cross_tenant_isolated(tmp_path):
+    from meta.services.delivery_slot_service import (
+        DeliverySlotError, DeliverySlotService)
+
+    ds = _ds(tmp_path, 'delivery_slot_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE delivery_slots (id INTEGER PRIMARY KEY, '
+            'capacity INTEGER, reserved_qty INTEGER, cutoff_at TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO delivery_slots (id, capacity, reserved_qty, tenant_id) '
+            'VALUES (1, 5, 0, 1), (2, 5, 0, 2)')
+
+    at = '2026-01-01 08:00:00'
+    with tenant_scope(1):
+        svc = DeliverySlotService(ds)
+        info = svc.available(1, 2, at)
+        assert info['remaining'] == 5
+        with pytest.raises(DeliverySlotError) as exc:
+            svc.available(2, 1, at)
+        assert exc.value.rule == 'DELIVERY_SLOT_NOT_FOUND'
+        svc.reserve(1, 2, at)
+        with pytest.raises(DeliverySlotError):
+            svc.reserve(2, 1, at)
+        svc.release(1, 1, at)
+        row = ds.query(
+            'SELECT reserved_qty FROM delivery_slots WHERE id = 1', [])[0]
+        assert int(row['reserved_qty']) == 1
+        row = ds.query(
+            'SELECT reserved_qty FROM delivery_slots WHERE id = 2', [])[0]
+        assert int(row['reserved_qty']) == 0
+
+    with tenant_scope(2):
+        svc = DeliverySlotService(ds)
+        info = svc.available(2, 1, at)
+        assert info['remaining'] == 5
+        with pytest.raises(DeliverySlotError) as exc:
+            svc.available(1, 1, at)
+        assert exc.value.rule == 'DELIVERY_SLOT_NOT_FOUND'
+        svc.reserve(2, 1, at)
+        with pytest.raises(DeliverySlotError):
+            svc.reserve(1, 1, at)
+        row = ds.query(
+            'SELECT reserved_qty FROM delivery_slots WHERE id = 1', [])[0]
+        assert int(row['reserved_qty']) == 1
+        row = ds.query(
+            'SELECT reserved_qty FROM delivery_slots WHERE id = 2', [])[0]
+        assert int(row['reserved_qty']) == 1
+
+
+# ---------------------------------------------------------------------------
+# B70 HuEventService
+# ---------------------------------------------------------------------------
+
+def test_hu_event_cross_tenant_isolated(tmp_path):
+    from meta.services.hu_event_service import HuEventService
+
+    ds = _ds(tmp_path, 'hu_event_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE hu_transactions (id INTEGER PRIMARY KEY, '
+            'hu_id INTEGER, serial_id INTEGER, child_hu_id INTEGER, '
+            'txn_type TEXT, from_hu_id INTEGER, to_hu_id INTEGER, '
+            'from_location_id INTEGER, to_location_id INTEGER, '
+            'doc_type TEXT, doc_id INTEGER, line_id INTEGER, '
+            'txn_at TEXT, remark TEXT, created_at TEXT, event_key TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_units (id INTEGER PRIMARY KEY, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+    with tenant_scope(1):
+        svc = HuEventService(ds)
+        first = svc.append_event(hu_id=1, txn_type='seal',
+                                 doc_type='shipment', doc_id=1)
+        assert first['created'] is True
+        again = svc.append_event(hu_id=1, txn_type='seal',
+                                 doc_type='shipment', doc_id=1)
+        assert again['created'] is False
+        assert again['txn_id'] == first['txn_id']
+        row = ds.query(
+            'SELECT tenant_id FROM hu_transactions WHERE id = ?',
+            [first['txn_id']])[0]
+        assert int(row['tenant_id']) == 1
+
+    with tenant_scope(2):
+        svc = HuEventService(ds)
+        other = svc.append_event(hu_id=1, txn_type='seal',
+                                 doc_type='shipment', doc_id=1)
+        assert other['created'] is True
+        assert other['txn_id'] != first['txn_id']
+        row = ds.query(
+            'SELECT tenant_id FROM hu_transactions WHERE id = ?',
+            [other['txn_id']])[0]
+        assert int(row['tenant_id']) == 2
+        total = ds.query(
+            'SELECT COUNT(*) AS n FROM hu_transactions WHERE hu_id = 1', [])[0]
+        assert int(total['n']) == 2
+
+
+# ---------------------------------------------------------------------------
+# B71 BatchWriteService
+# ---------------------------------------------------------------------------
+
+def test_batch_write_cross_tenant_isolated(tmp_path):
+    from meta.services.batch_write_service import BatchWriteService
+
+    ds = _ds(tmp_path, 'batch_write_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE batches (id INTEGER PRIMARY KEY, batch_no TEXT, '
+            'item_id INTEGER, org_id INTEGER, status TEXT, quality_status TEXT, '
+            'source TEXT, qty REAL, qty_uom_id INTEGER, produced_at TEXT, '
+            'expiry_date TEXT, parent_batch_id INTEGER, potency_pct REAL, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER, '
+            'shelf_life_days INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO batches (id, batch_no, item_id, org_id, tenant_id) "
+            "VALUES (1, 'B1', 1, 1, 1), (2, 'B2', 1, 1, 2)")
+        ds.execute(
+            'INSERT INTO items (id, base_uom, shelf_life_days, tenant_id) '
+            'VALUES (1, 10, 30, 1), (2, 20, 60, 2)')
+
+    with tenant_scope(1):
+        svc = BatchWriteService(ds)
+        assert svc.find(1, 1, 'B1')['id'] == 1
+        assert svc.find(1, 1, 'B2') is None
+        assert svc.resolve(1, 1, 'B2') is None
+        assert svc.base_uom_id(1) == 10
+        assert svc.base_uom_id(2) is None
+        assert svc.shelf_life_days(1) == 30
+        assert svc.shelf_life_days(2) is None
+
+    with tenant_scope(2):
+        svc = BatchWriteService(ds)
+        assert svc.find(1, 1, 'B2')['id'] == 2
+        assert svc.find(1, 1, 'B1') is None
+        assert svc.resolve(1, 1, 'B1') is None
+        assert svc.base_uom_id(2) == 20
+        assert svc.base_uom_id(1) is None
+        assert svc.shelf_life_days(2) == 60
+        assert svc.shelf_life_days(1) is None
+
+
+# ---------------------------------------------------------------------------
+# B72 TaskDependencyService
+# ---------------------------------------------------------------------------
+
+def test_task_dependency_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.task_dependency_service import TaskDependencyService
+
+    ds = _ds(tmp_path, 'task_dependency_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE tasks (id INTEGER PRIMARY KEY, deps TEXT, '
+            'status TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE task_dependencies (id INTEGER PRIMARY KEY, '
+            'predecessor_task_id INTEGER, successor_task_id INTEGER, '
+            'dependency_type TEXT, lag_minutes INTEGER, created_at TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO tasks (id, status, tenant_id) VALUES "
+            "(1, 'done', 1), (2, 'open', 1), (3, 'open', 1), "
+            "(11, 'done', 2), (12, 'open', 2)")
+        ds.execute(
+            "INSERT INTO task_dependencies (id, predecessor_task_id, "
+            "successor_task_id, dependency_type, tenant_id) VALUES "
+            "(1, 1, 2, 'FS', 1), (2, 11, 12, 'FS', 2)")
+
+    with tenant_scope(1):
+        svc = TaskDependencyService(ds)
+        dedupe = svc.add(1, 2)
+        assert dedupe == {'id': 1, 'dependency_type': 'FS', 'created': False}
+        with pytest.raises(InventoryError) as exc:
+            svc._require_task(11)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        with pytest.raises(InventoryError) as exc:
+            svc.add(1, 12)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        assert svc.materialize_deps(2) == [
+            {'task_id': '1', 'when': 'done'}]
+        assert svc.can_start(2) is True
+        assert svc.can_start(12) is False
+
+    with tenant_scope(2):
+        svc = TaskDependencyService(ds)
+        dedupe = svc.add(11, 12)
+        assert dedupe == {'id': 2, 'dependency_type': 'FS', 'created': False}
+        with pytest.raises(InventoryError) as exc:
+            svc._require_task(1)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        assert svc.materialize_deps(12) == [
+            {'task_id': '11', 'when': 'done'}]
+        assert svc.can_start(12) is True
+        assert svc.can_start(2) is False
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -5978,6 +6190,7 @@ def test_all_case_tables_are_tenant_scoped():
         'time_entries', 'resources', 'project_tasks',
         'task_events', 'task_exceptions', 'asset_tasks', 'equipment',
         'territories', 'configurations', 'rate_cards', 'rate_card_lines',
+        'delivery_slots', 'task_dependencies',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

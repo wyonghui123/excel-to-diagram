@@ -15,6 +15,7 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 SLOT_TABLE = 'delivery_slots'
 
@@ -90,7 +91,8 @@ class DeliverySlotService:
         amount = _qty(qty)
         slot = self._require_slot(slot_id)
         self._assert_bookable(slot, amount, at)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET reserved_qty = reserved_qty + ?, updated_at = ? '
             'WHERE id = ? AND capacity > 0 AND reserved_qty + ? <= capacity'
             % SLOT_TABLE,
@@ -111,7 +113,8 @@ class DeliverySlotService:
         """释放已占用的时段容量；释放量不得超过已预留。"""
         amount = _qty(qty)
         self._require_slot(slot_id)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(
+            self.ds,
             'UPDATE %s SET reserved_qty = reserved_qty - ?, updated_at = ? '
             'WHERE id = ? AND reserved_qty >= ?' % SLOT_TABLE,
             [amount, now_str(), slot_id, amount])
@@ -127,8 +130,8 @@ class DeliverySlotService:
 
     # ------------------------------------------------------------------ 内部
     def _require_slot(self, slot_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM %s WHERE id = ?' % SLOT_TABLE, [slot_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % SLOT_TABLE, [slot_id])
         if not rows:
             raise DeliverySlotError('配送时段不存在: %s' % (slot_id,),
                                     field_name='delivery_slot_id',

@@ -19,6 +19,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from meta.core.workflow_engine import deps_satisfied
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 DEP_TABLE = MetadataResolver.table_name('task_dependency', 'task_dependencies')
 TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
@@ -50,7 +51,8 @@ class TaskDependencyService:
                                  {'task_id': predecessor})
         self._require_task(predecessor)
         self._require_task(successor)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, dependency_type FROM %s WHERE predecessor_task_id = ? '
             'AND successor_task_id = ?' % DEP_TABLE,
             [predecessor, successor])
@@ -83,7 +85,8 @@ class TaskDependencyService:
             return self._materialize(successor_task_id)
 
     def _materialize(self, successor_task_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT predecessor_task_id FROM %s WHERE successor_task_id = ? "
             "AND dependency_type = 'FS' ORDER BY predecessor_task_id"
             % DEP_TABLE, [successor_task_id])
@@ -97,7 +100,8 @@ class TaskDependencyService:
 
     def can_start(self, task_id: Any) -> bool:
         """FS 门控：所有前置任务完成才可开始（fail-closed）。"""
-        rows = self.ds.query('SELECT deps FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT deps FROM tasks WHERE id = ?', [task_id])
         if not rows:
             return False
         deps = self._load_deps(rows[0].get('deps'))
@@ -108,14 +112,16 @@ class TaskDependencyService:
             key = dep.get('task_id')
             if _blank(key):
                 continue
-            found = self.ds.query('SELECT status FROM tasks WHERE id = ?', [key])
+            found = tenant_scoped_query(
+                self.ds, 'SELECT status FROM tasks WHERE id = ?', [key])
             if found:
                 status_by_id[str(key)] = str(found[0].get('status') or '')
         return deps_satisfied(deps, status_by_id)
 
     # ------------------------------------------------------------------
     def _require_task(self, task_id: Any) -> None:
-        rows = self.ds.query('SELECT 1 FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT 1 FROM tasks WHERE id = ?', [task_id])
         if not rows:
             raise InventoryError('TASK_NOT_FOUND', '任务不存在',
                                  {'task_id': task_id})
@@ -132,7 +138,8 @@ class TaskDependencyService:
             if key in visited:
                 continue
             visited.add(key)
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT successor_task_id FROM %s WHERE predecessor_task_id = ?'
                 % DEP_TABLE, [current])
             frontier.extend(row['successor_task_id'] for row in rows)

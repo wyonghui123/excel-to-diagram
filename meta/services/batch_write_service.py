@@ -23,6 +23,7 @@ from meta.services.batch_service import (
 )
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,8 @@ class BatchWriteService:
              batch_no: Any) -> Optional[Dict[str, Any]]:
         if _blank(batch_no) or item_id is None or org_id is None:
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE item_id = ? AND org_id = ? '
             'AND batch_no = ? LIMIT 1' % BATCH_TABLE,
             [item_id, org_id, str(batch_no).strip()])
@@ -129,7 +131,8 @@ class BatchWriteService:
         if item_id is None:
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT base_uom FROM %s WHERE id = ?' % ITEM_TABLE,
                 [item_id])
         except Exception:  # noqa: BLE001 - 精简夹具缺列
@@ -141,7 +144,8 @@ class BatchWriteService:
         if item_id is None:
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT shelf_life_days FROM %s WHERE id = ?' % ITEM_TABLE,
                 [item_id])
         except Exception:  # noqa: BLE001 - 精简夹具缺列

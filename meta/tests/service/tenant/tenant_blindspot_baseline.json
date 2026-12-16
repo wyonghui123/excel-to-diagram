@@ -185,10 +185,6 @@
    "pct_dynamic": 13,
    "join_tenant": 0
   },
-  "meta/services/batch_write_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/services/case_overdue_scanner.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -249,10 +245,6 @@
    "pct_dynamic": 0,
    "join_tenant": 3
   },
-  "meta/services/delivery_slot_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/services/demand_entry_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -279,10 +271,6 @@
   },
   "meta/services/fulfillment_routing_service.py": {
    "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/hu_event_service.py": {
-   "pct_dynamic": 3,
    "join_tenant": 0
   },
   "meta/services/import_export/export_query_mixin.py": {
@@ -476,10 +464,6 @@
   "meta/services/supplier_uninvoiced_actions.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/task_dependency_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
   },
   "meta/services/task_group_service.py": {
    "pct_dynamic": 2,
