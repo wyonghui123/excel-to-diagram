@@ -34,6 +34,9 @@ from meta.services.stock_segment_service import (
 )
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str, today_str
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +200,8 @@ class InventoryPostingService:
             logger.warning('[inventory] %s 不存在，反冲 %s 跳过',
                            TX_TABLE, original_event_key)
             return {'created': 0, 'existing': [], 'transactions': []}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id FROM %s WHERE source_event_key = ?' % TX_TABLE,
             [original_event_key])
         ids = [row['id'] for row in rows]
@@ -219,7 +223,8 @@ class InventoryPostingService:
         if _blank(org_id):
             return False
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM inventory_counts WHERE org_id = ? '
                 'AND posting_block = 1 '
                 "AND status IN ('counting', 'submitted', 'approved') "
@@ -259,7 +264,8 @@ class InventoryPostingService:
                 raise InventoryError('INV_REVERSAL_INVALID',
                                      '反冲分录不能再被反冲',
                                      {'transaction_id': tx_id})
-            hit = self.ds.query(
+            hit = tenant_scoped_query(
+                self.ds,
                 'SELECT id, transaction_no FROM %s '
                 'WHERE reversal_of_transaction_id = ?' % TX_TABLE,
                 [original['id']])
@@ -334,7 +340,8 @@ class InventoryPostingService:
                 stock_status: str = 'unrestricted',
                 segment: Optional[Dict[str, Any]] = None) -> float:
         clause, seg_params = _segment_clause(segment)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT qty_on_hand FROM %s WHERE org_id = ? AND location_id = ? '
             'AND item_id = ? AND batch_id = ? AND stock_status = ?' % BAL_TABLE
             + clause,
@@ -366,7 +373,7 @@ class InventoryPostingService:
             sql += 'AND l.item_id = ? '
             params.append(item_id)
         sql += 'GROUP BY h.from_org_id, h.to_org_id, l.item_id'
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
 
         grouped: Dict[Any, Dict[str, Any]] = {}
         for row in rows:
@@ -418,7 +425,7 @@ class InventoryPostingService:
                 'stock_status, stock_segment_type, project_id, project_task_id, '
                 'sales_order_line_id, owner_party_id, custodian_party_id')
         totals: Dict[tuple, float] = {}
-        for row in self.ds.query(sql, params):
+        for row in tenant_scoped_query(self.ds, sql, params):
             key = tuple(row[col] for col in (
                 'org_id', 'location_id', 'item_id', 'batch_id', 'stock_status',
                 'stock_segment_type', 'project_id', 'project_task_id',
@@ -437,7 +444,7 @@ class InventoryPostingService:
             sql += ' WHERE org_id = ?'
             params.append(org_id)
         totals: Dict[tuple, float] = {}
-        for row in self.ds.query(sql, params):
+        for row in tenant_scoped_query(self.ds, sql, params):
             key = (row['org_id'], row['location_id'], row['item_id'],
                    int(row.get('batch_id') or 0), row['stock_status'],
                    row.get('stock_segment_type') or SEGMENT_OWNED,
@@ -492,15 +499,17 @@ class InventoryPostingService:
         computed = self._computed_totals(org_id)
         with self.ds.transaction():
             if org_id is not None:
-                self.ds.execute('DELETE FROM %s WHERE org_id = ?' % BAL_TABLE,
-                                [org_id])
+                tenant_scoped_execute(
+                    self.ds, 'DELETE FROM %s WHERE org_id = ?' % BAL_TABLE,
+                    [org_id])
             else:
-                self.ds.execute('DELETE FROM %s' % BAL_TABLE)
+                tenant_scoped_execute(self.ds, 'DELETE FROM %s' % BAL_TABLE)
             now = now_str()
             for (org, location, item, batch, status, seg_type,
                  project_id, project_task_id, so_line_id, owner_id,
                  custodian_id), qty in computed.items():
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'INSERT INTO %s (org_id, location_id, item_id, batch_id, '
                     'stock_status, stock_segment_type, project_id, '
                     'project_task_id, sales_order_line_id, owner_party_id, '
@@ -526,7 +535,8 @@ class InventoryPostingService:
         for org in org_ids:
             select_sql = InventoryAgingService.first_received_date_sql(
                 org_filter=True)
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s AS b SET first_received_date = '
                 'a.first_received_date FROM (%s) AS a '
                 'WHERE %s AND b.org_id = ? AND b.qty_on_hand > 0 '
@@ -547,7 +557,7 @@ class InventoryPostingService:
         if org_id is not None:
             sql += ' AND org_id = ?'
             params.append(org_id)
-        reservations = self.ds.query(sql, params)
+        reservations = tenant_scoped_query(self.ds, sql, params)
 
         bal_sql = ('SELECT rowid AS rid, org_id, location_id, item_id, batch_id, '
                    'stock_segment_type, project_id, project_task_id, '
@@ -558,7 +568,7 @@ class InventoryPostingService:
         if org_id is not None:
             bal_sql += ' AND org_id = ?'
             bal_params.append(org_id)
-        balances = self.ds.query(bal_sql, bal_params)
+        balances = tenant_scoped_query(self.ds, bal_sql, bal_params)
 
         updated = 0
         with self.ds.transaction():
@@ -588,7 +598,8 @@ class InventoryPostingService:
                     for r in key_match
                     if float(r.get('qty_reserved') or 0)
                     - float(r.get('qty_fulfilled') or 0) > 0)
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET qty_reserved = ?, updated_at = ? '
                     'WHERE rowid = ?' % BAL_TABLE,
                     [reserved, now_str(), balance['rid']])
@@ -609,7 +620,8 @@ class InventoryPostingService:
     # ------------------------------------------------------------------
     def _find_existing(self, event_key: str,
                        source_line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, transaction_no, direction, base_qty, org_id, '
             'location_id, item_id, batch_id, stock_status, '
             'stock_segment_type, project_id, project_task_id, '
@@ -619,7 +631,8 @@ class InventoryPostingService:
         return rows[0] if rows else None
 
     def _load_transaction(self, tx_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, transaction_no, transaction_type_id, '
             'transaction_date, org_id, location_id, item_id, uom_id, qty, '
             'base_qty, direction, batch_id, stock_status, source_line_id, '
@@ -644,7 +657,8 @@ class InventoryPostingService:
         transaction_no = self._next_transaction_no(
             entry.get('transaction_date'))
         now = now_str()
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(
+            self.ds,
             'INSERT INTO %s (transaction_no, transaction_type_id, '
             'transaction_date, org_id, location_id, item_id, uom_id, qty, '
             'base_qty, direction, batch_id, stock_status, '
@@ -704,7 +718,8 @@ class InventoryPostingService:
         is_receipt = entry.get('direction') == 'in' and not reversal_of
         received = str(entry.get('transaction_date'))[:10] if is_receipt else None
         now = now_str()
-        self.ds.execute(
+        tenant_scoped_execute(
+            self.ds,
             'INSERT INTO %s (org_id, location_id, item_id, batch_id, '
             'stock_status, stock_segment_type, project_id, project_task_id, '
             'sales_order_line_id, owner_party_id, custodian_party_id, '

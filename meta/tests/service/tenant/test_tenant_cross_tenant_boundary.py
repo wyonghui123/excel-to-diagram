@@ -1064,6 +1064,236 @@ def test_hu_consistency_scan_cross_tenant_isolated(tmp_path):
         assert result['findings'][0]['hu_id'] == 2
 
 
+# ---------------------------------------------------------------------------
+# B18 InventoryPostingService（分录 / 余额查询 / 重建 / UPSERT）
+# ---------------------------------------------------------------------------
+
+_INV_ENTRY = {
+    'transaction_type_id': 1, 'transaction_date': '2026-12-16',
+    'uom_id': 1, 'qty': 3, 'base_qty': 3, 'direction': 'in',
+    'batch_id': None, 'stock_status': 'unrestricted',
+    'stock_segment_type': 'owned', 'project_id': 0, 'project_task_id': 0,
+    'sales_order_line_id': 0, 'owner_party_id': 0, 'custodian_party_id': 0,
+    'source_line_id': 99, 'created_by': 1,
+}
+
+
+def test_inventory_posting_cross_tenant_isolated(tmp_path):
+    from meta.services.inventory_posting_service import InventoryPostingService
+
+    ds = _ds(tmp_path, 'inventory_posting_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_transactions (id INTEGER PRIMARY KEY, '
+            'transaction_no TEXT, transaction_type_id INTEGER, '
+            'transaction_date TEXT, org_id INTEGER, location_id INTEGER, '
+            'item_id INTEGER, uom_id INTEGER, qty REAL, base_qty REAL, '
+            'direction TEXT, batch_id INTEGER, stock_status TEXT, '
+            'stock_segment_type TEXT, project_id INTEGER, '
+            'project_task_id INTEGER, sales_order_line_id INTEGER, '
+            'owner_party_id INTEGER, custodian_party_id INTEGER, '
+            'source_doc_type TEXT, source_doc_id INTEGER, '
+            'source_line_id INTEGER, source_event_key TEXT, '
+            'transfer_group_id TEXT, reversal_of_transaction_id INTEGER, '
+            'remark TEXT, created_by INTEGER, created_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_balances (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, location_id INTEGER, item_id INTEGER, '
+            'batch_id INTEGER, stock_status TEXT, stock_segment_type TEXT, '
+            'project_id INTEGER, project_task_id INTEGER, '
+            'sales_order_line_id INTEGER, owner_party_id INTEGER, '
+            'custodian_party_id INTEGER, qty_on_hand REAL, '
+            'qty_reserved REAL, first_received_date TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE UNIQUE INDEX uq_inv_balance_segment ON '
+            'inventory_balances(org_id, location_id, item_id, batch_id, '
+            'stock_status, stock_segment_type, project_id, project_task_id, '
+            'sales_order_line_id, owner_party_id, custodian_party_id)')
+        ds.execute(
+            'CREATE TABLE inventory_counts (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, location_id INTEGER, status TEXT, '
+            'posting_block INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_reservations (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, item_id INTEGER, stock_segment_type TEXT, '
+            'project_id INTEGER, project_task_id INTEGER, '
+            'sales_order_line_id INTEGER, owner_party_id INTEGER, '
+            'custodian_party_id INTEGER, location_id INTEGER, '
+            'batch_id INTEGER, qty_reserved REAL, qty_fulfilled REAL, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_orders (id INTEGER PRIMARY KEY, '
+            'from_org_id INTEGER, to_org_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_order_lines (id INTEGER PRIMARY KEY, '
+            'transfer_order_id INTEGER, item_id INTEGER, qty_shipped REAL, '
+            'qty_received REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 租户 1：tx2 / 余额 id2 / 调拨 h1-l1 / 预留 id1 / 盘点冻结
+        ds.execute(
+            "INSERT INTO inventory_transactions (id, transaction_no, "
+            "transaction_type_id, transaction_date, org_id, location_id, "
+            "item_id, uom_id, qty, base_qty, direction, batch_id, "
+            "stock_status, stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "source_line_id, source_event_key, tenant_id) "
+            "VALUES (2, 'INV-1', 1, '2026-12-01', 1, 1, 100, 1, 7, 7, 'in', "
+            "0, 'unrestricted', 'owned', 0, 0, 0, 0, 0, 10, 'EVT-SHARED', 1)")
+        # 租户 2：tx1 / tx3（独占事件键）/ 余额 id1 / 调拨 h2-l2 / 预留 id2
+        ds.execute(
+            "INSERT INTO inventory_transactions (id, transaction_no, "
+            "transaction_type_id, transaction_date, org_id, location_id, "
+            "item_id, uom_id, qty, base_qty, direction, batch_id, "
+            "stock_status, stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "source_line_id, source_event_key, tenant_id) "
+            "VALUES (1, 'INV-2', 1, '2026-12-02', 2, 2, 200, 1, 5, 5, 'in', "
+            "0, 'unrestricted', 'owned', 0, 0, 0, 0, 0, 10, 'EVT-SHARED', 2)")
+        ds.execute(
+            "INSERT INTO inventory_transactions (id, transaction_no, "
+            "transaction_type_id, transaction_date, org_id, location_id, "
+            "item_id, uom_id, qty, base_qty, direction, batch_id, "
+            "stock_status, stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "source_line_id, source_event_key, tenant_id) "
+            "VALUES (3, 'INV-3', 1, '2026-12-02', 2, 2, 200, 1, 9, 9, 'in', "
+            "0, 'unrestricted', 'owned', 0, 0, 0, 0, 0, 11, 'EVT-T2-ONLY', 2)")
+
+        ds.execute(
+            "INSERT INTO inventory_balances (id, org_id, location_id, item_id, "
+            "batch_id, stock_status, stock_segment_type, project_id, "
+            "project_task_id, sales_order_line_id, owner_party_id, "
+            "custodian_party_id, qty_on_hand, qty_reserved, updated_at, "
+            "tenant_id) VALUES (2, 1, 1, 100, 0, 'unrestricted', 'owned', "
+            "0, 0, 0, 0, 0, 10, 0, '2026-12-01', 1)")
+        ds.execute(
+            "INSERT INTO inventory_balances (id, org_id, location_id, item_id, "
+            "batch_id, stock_status, stock_segment_type, project_id, "
+            "project_task_id, sales_order_line_id, owner_party_id, "
+            "custodian_party_id, qty_on_hand, qty_reserved, updated_at, "
+            "tenant_id) VALUES (1, 2, 2, 200, 0, 'unrestricted', 'owned', "
+            "0, 0, 0, 0, 0, 50, 0, '2026-12-02', 2)")
+
+        ds.execute(
+            "INSERT INTO inventory_counts (id, org_id, status, posting_block, "
+            "tenant_id) VALUES (1, 1, 'counting', 1, 1)")
+        ds.execute(
+            "INSERT INTO inventory_counts (id, org_id, status, posting_block, "
+            "tenant_id) VALUES (2, 2, 'counting', 1, 2)")
+
+        ds.execute(
+            "INSERT INTO inventory_reservations (id, org_id, item_id, "
+            "stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "location_id, batch_id, qty_reserved, qty_fulfilled, status, "
+            "tenant_id) VALUES (1, 1, 100, 'owned', 0, 0, 0, 0, 0, 1, 0, "
+            "4, 0, 'open', 1)")
+        ds.execute(
+            "INSERT INTO inventory_reservations (id, org_id, item_id, "
+            "stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "location_id, batch_id, qty_reserved, qty_fulfilled, status, "
+            "tenant_id) VALUES (2, 2, 200, 'owned', 0, 0, 0, 0, 0, 2, 0, "
+            "30, 0, 'open', 2)")
+
+        ds.execute(
+            "INSERT INTO transfer_orders (id, from_org_id, to_org_id, status, "
+            "tenant_id) VALUES (1, 1, 2, 'shipped', 1)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, from_org_id, to_org_id, status, "
+            "tenant_id) VALUES (2, 2, 3, 'shipped', 2)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, item_id, "
+            "qty_shipped, qty_received, tenant_id) "
+            "VALUES (1, 1, 100, 8, 2, 1)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, item_id, "
+            "qty_shipped, qty_received, tenant_id) "
+            "VALUES (2, 2, 200, 9, 0, 2)")
+
+    svc = object.__new__(InventoryPostingService)
+    svc.ds = ds
+    svc._next_transaction_no = lambda _d: 'INV-NEW'
+
+    with tenant_scope(1):
+        assert svc._find_existing('EVT-SHARED', 10)['id'] == 2
+        assert svc._find_existing('EVT-T2-ONLY', 11) is None
+        assert svc._load_transaction(1) is None
+        assert svc._load_transaction(2)['item_id'] == 100
+        assert svc.on_hand(2, 2, 200) == 0.0
+        assert svc.on_hand(1, 1, 100) == 10.0
+        assert svc._posting_block_active(2, None) is False
+        assert svc._posting_block_active(1, None) is True
+
+        transit = svc.in_transit()
+        assert [(row['item_id'], row['outbound'], row['inbound'])
+                for row in transit] == [(100, 6.0, 6.0)]
+
+        report = svc.diff_report()
+        assert report['rows'] and all(
+            row['item_id'] == 100 for row in report['rows'])
+
+        # 租户 2 的独占事件键对租户 1 不可见 → 空反冲，不触碰租户 2 分录
+        assert svc.reverse_by_source(
+            'EVT-T2-ONLY', {'source_doc_type': 'transfer_order',
+                            'source_doc_id': 9})['created'] == 0
+
+        # 余额汇总只回写本租户余额，租户 2 余额保持 0
+        assert svc.rebuild_reserved_qty() == 1
+        raw = ds.execute('SELECT id, qty_reserved FROM inventory_balances '
+                         'ORDER BY id').fetchall()
+        assert [(row[0], row[1]) for row in raw] == [(1, 0), (2, 4)]
+
+        # UPSERT 命中本租户既有行：+2 累加到 12，租户 2 行不动
+        entry = dict(_INV_ENTRY, org_id=1, location_id=1, item_id=100,
+                     base_qty=2.0, qty=2.0)
+        svc._apply_balance(entry)
+        raw = ds.execute('SELECT id, tenant_id, qty_on_hand FROM '
+                         'inventory_balances ORDER BY id').fetchall()
+        assert [tuple(row) for row in raw] == [(1, 2, 50.0), (2, 1, 12.0)]
+
+        # 重建只删建本租户余额，租户 2 余额原样保留
+        svc.rebuild_balances()
+        raw = ds.execute('SELECT tenant_id, item_id, qty_on_hand FROM '
+                         'inventory_balances ORDER BY tenant_id').fetchall()
+        assert [tuple(row) for row in raw] == [
+            (1, 100, 7.0), (2, 200, 50.0)]
+
+    with tenant_scope(2):
+        assert svc._find_existing('EVT-SHARED', 10)['id'] == 1
+        assert svc._load_transaction(2) is None
+        assert svc.on_hand(1, 1, 100) == 0.0
+        assert svc.on_hand(2, 2, 200) == 50.0
+        assert svc._posting_block_active(1, None) is False
+        assert svc._posting_block_active(2, None) is True
+        transit = svc.in_transit()
+        assert [(row['item_id'], row['outbound'], row['inbound'])
+                for row in transit] == [(200, 9.0, 9.0)]
+
+        entry = dict(_INV_ENTRY, org_id=2, location_id=2, item_id=201)
+        txn = svc._insert_transaction(
+            entry, 'transfer_order', 9, 'EVT-NEW', 'r1')
+        assert svc._find_existing('EVT-NEW', 99)['id'] == txn['id']
+        stamped = ds.execute(
+            'SELECT tenant_id FROM inventory_transactions WHERE id = ?',
+            [txn['id']]).fetchone()
+        assert stamped[0] == 2
+
+        svc._apply_balance(entry)
+        svc._apply_balance(dict(entry, base_qty=2.0, qty=2.0))
+        raw = ds.execute(
+            'SELECT tenant_id, qty_on_hand FROM inventory_balances '
+            'WHERE item_id = 201').fetchone()
+        assert (raw[0], raw[1]) == (2, 5.0)
+
+    # 租户 2 写入的分录对租户 1 不可见
+    with tenant_scope(1):
+        assert svc._find_existing('EVT-NEW', 99) is None
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1071,6 +1301,7 @@ def test_all_case_tables_are_tenant_scoped():
         fos.ORDERS_TABLE, fos.LINES_TABLE, fos.ITEMS_TABLE,
         woc.TASK_TABLE, woc.OPERATION_TABLE, woc.PERMIT_TABLE,
         woc.COMPONENT_TABLE, woc.RESERVATION_TABLE, sdc.TASK_TABLE,
+        'inventory_transactions', 'inventory_balances', 'inventory_counts',
         'inventory_reservations', 'sales_order_lines',
         'work_orders', 'sla_milestones', 'work_order_permits',
         'sla_coverages', 'sla_coverage_rules',
