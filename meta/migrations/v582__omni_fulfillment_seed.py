@@ -71,6 +71,27 @@ DEFAULT_RULES = (
     }, 1),
 )
 
+#: B2B 渠道默认规则种子（复用同一 order_processing_rules / 规则引擎）
+B2B_RULES = (
+    ('B2B_REVIEW_FALLBACK', 'B2B 默认审单人工确认', 'review', 1000,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
+     {'type': 'hold_order', 'params': {
+         'reason_code': 'B2B_REVIEW_REQUIRED',
+         'task_kind': 'channel_order_exception'}}, 1),
+    ('B2B_ROUTE_DEFAULT', 'B2B 默认仓配路由', 'route', 1000,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
+     {'type': 'select_warehouse', 'params': {
+         'weights': {'time': 0.25, 'stock': 0.30, 'cost': 0.25,
+                     'capacity': 0.20, 'strategy': 0.10},
+         'max_distance_km': None, 'fallback_location_id': None,
+         'allow_split': True, 'sla_ship_hours': 72,
+         'avg_speed_kmh': 45, 'max_delivery_minutes': 1440}}, 1),
+    ('B2B_REDISPATCH_DEFAULT', 'B2B 默认超时重派', 'redispatch', 1000,
+     {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
+     {'type': 'reroute_order', 'params': {
+         'max_attempts': 2, 'allow_carrier_change': True}}, 1),
+)
+
 MENU_SEED = {
     'menu_code': 'omni_store_workbench',
     'menu_name': '门店履约工作台',
@@ -133,29 +154,31 @@ def _seed_default_rules(conn):
         return 0
     cols = _columns(conn, 'order_processing_rules')
     inserted = 0
-    for rule_key, name, rule_type, priority, condition, action, stop in \
-            DEFAULT_RULES:
-        exists = conn.execute(
-            'SELECT 1 FROM order_processing_rules WHERE tenant_id = ? '
-            'AND rule_key = ?', (TENANT_ID, rule_key)).fetchone()
-        if exists:
-            continue
-        row = {
-            'rule_key': rule_key, 'name': name, 'rule_type': rule_type,
-            'channel': 'all', 'shop_id': None, 'priority': priority,
-            'condition': dumps_json(condition), 'action': dumps_json(action),
-            'is_stop_on_match': stop, 'valid_from': None, 'valid_to': None,
-            'is_enabled': 1, 'version': 1,
-            'description': 'v582 全渠道默认规则种子',
-            'created_at': '2026-12-15 00:00:00',
-            'updated_at': '2026-12-15 00:00:00', 'tenant_id': TENANT_ID,
-        }
-        keys = [key for key in row if key in cols]
-        conn.execute(
-            'INSERT INTO order_processing_rules (%s) VALUES (%s)'
-            % (', '.join(keys), ', '.join('?' for _ in keys)),
-            [row[key] for key in keys])
-        inserted += 1
+    for channel, seeds in (('all', DEFAULT_RULES), ('b2b', B2B_RULES)):
+        for rule_key, name, rule_type, priority, condition, action, stop in \
+                seeds:
+            exists = conn.execute(
+                'SELECT 1 FROM order_processing_rules WHERE tenant_id = ? '
+                'AND rule_key = ?', (TENANT_ID, rule_key)).fetchone()
+            if exists:
+                continue
+            row = {
+                'rule_key': rule_key, 'name': name, 'rule_type': rule_type,
+                'channel': channel, 'shop_id': None, 'priority': priority,
+                'condition': dumps_json(condition),
+                'action': dumps_json(action),
+                'is_stop_on_match': stop, 'valid_from': None, 'valid_to': None,
+                'is_enabled': 1, 'version': 1,
+                'description': 'v582 全渠道默认规则种子',
+                'created_at': '2026-12-15 00:00:00',
+                'updated_at': '2026-12-15 00:00:00', 'tenant_id': TENANT_ID,
+            }
+            keys = [key for key in row if key in cols]
+            conn.execute(
+                'INSERT INTO order_processing_rules (%s) VALUES (%s)'
+                % (', '.join(keys), ', '.join('?' for _ in keys)),
+                [row[key] for key in keys])
+            inserted += 1
     return inserted
 
 
@@ -227,7 +250,7 @@ def verify_conn(conn):
     else:
         problems.append('缺表 task_kind_profiles')
     if _has_table(conn, 'order_processing_rules'):
-        for row in DEFAULT_RULES:
+        for row in DEFAULT_RULES + B2B_RULES:
             if not conn.execute(
                     'SELECT 1 FROM order_processing_rules WHERE tenant_id = ? '
                     'AND rule_key = ?', (TENANT_ID, row[0])).fetchone():
@@ -243,7 +266,7 @@ def verify_conn(conn):
     if problems:
         print('[v582 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v582 verify] OK: 13 task_kind_profiles / 3 默认规则 / 1 工作台菜单')
+    print('[v582 verify] OK: 13 task_kind_profiles / 6 默认规则 / 1 工作台菜单')
     return True
 
 
@@ -271,7 +294,7 @@ def rollback(db_path):
                     'DELETE FROM task_kind_profiles WHERE tenant_id = ? '
                     'AND kind = ?', (TENANT_ID, row[0]))
         if _has_table(conn, 'order_processing_rules'):
-            for row in DEFAULT_RULES:
+            for row in DEFAULT_RULES + B2B_RULES:
                 conn.execute(
                     'DELETE FROM order_processing_rules WHERE tenant_id = ? '
                     'AND rule_key = ?', (TENANT_ID, row[0]))

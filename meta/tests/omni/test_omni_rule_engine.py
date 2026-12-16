@@ -127,7 +127,9 @@ def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
         'SELECT rule_key, rule_type, condition, action FROM '
         'order_processing_rules ORDER BY rule_key').fetchall()
     assert {row[0] for row in rules} == {
-        'ROUTE_DEFAULT', 'REDISPATCH_DEFAULT', 'REVIEW_FALLBACK'}
+        'ROUTE_DEFAULT', 'REDISPATCH_DEFAULT', 'REVIEW_FALLBACK',
+        'B2B_ROUTE_DEFAULT', 'B2B_REDISPATCH_DEFAULT',
+        'B2B_REVIEW_FALLBACK'}
     service = OmniPolicyService(None)
     for _key, rule_type, condition, action in rules:
         service.validate_rule_payload(rule_type, json.loads(condition),
@@ -144,3 +146,42 @@ def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
     assert v582.verify(str(db_file)) is True
     assert v582.rollback(str(db_file)) is True
     assert v582.verify(str(db_file)) is False
+
+
+def test_b2b_rule_fields_and_default_seed():
+    _conn, ds = build_omni_conn(shared_profile=False)
+    service = OmniPolicyService(ds)
+    # B2B 字段进入规则 DSL 白名单
+    service.validate_rule_payload(
+        'route',
+        {'all': [
+            {'field': 'channel', 'op': 'eq', 'value': 'b2b'},
+            {'field': 'credit_status', 'op': 'eq', 'value': 'ok'},
+            {'field': 'customer_tier_rank', 'op': 'gte', 'value': 2},
+            {'field': 'pallet_qty', 'op': 'lte', 'value': 20},
+            {'field': 'shipping_method', 'op': 'in',
+             'value': ['truck', 'rail']},
+        ]},
+        {'type': 'select_warehouse', 'params': {}})
+    service.validate_rule_payload(
+        'review',
+        {'all': [
+            {'field': 'credit_limit_exceeded', 'op': 'eq', 'value': True},
+            {'field': 'is_contract_price', 'op': 'eq', 'value': True},
+            {'field': 'payment_terms_days', 'op': 'gt', 'value': 30},
+        ]},
+        {'type': 'hold_order', 'params': {}})
+    add_rule(
+        ds, 'B2B_ROUTE_TEST', 'route',
+        {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'},
+                 {'field': 'credit_status', 'op': 'eq', 'value': 'ok'}]},
+        {'type': 'select_warehouse', 'params': {}}, priority=1)
+    matched = service.evaluate_rules(
+        'route', {'channel': 'b2b', 'credit_status': 'ok'},
+        channel='b2b', persist=False)
+    assert matched['matched'] is True
+    assert matched['hits'][0]['action']['type'] == 'select_warehouse'
+    not_matched = service.evaluate_rules(
+        'route', {'channel': 'b2b', 'credit_status': 'hold'},
+        channel='b2b', persist=False)
+    assert not_matched['matched'] is False

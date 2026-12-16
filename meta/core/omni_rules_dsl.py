@@ -88,6 +88,21 @@ CONDITION_FIELDS: Dict[str, frozenset] = {
     }),
 }
 
+B2B_FIELDS = frozenset({
+    'customer_account_id', 'customer_tier_rank', 'customer_tier_code',
+    'credit_status', 'credit_limit', 'credit_limit_exceeded',
+    'overdue_amount', 'payment_terms_code', 'payment_terms_days',
+    'is_contract_price', 'contract_id', 'sales_org_id', 'salesperson_id',
+    'sales_channel_type', 'is_new_customer', 'is_key_account',
+    'order_priority', 'min_order_amount', 'authorized_approval_status',
+    'delivery_window_hours', 'delivery_date', 'pallet_qty', 'volume_cbm',
+    'weight_kg', 'shipping_method', 'incoterm', 'warehouse_zone',
+})
+for _b2b_rule_type in ('review', 'route', 'split_merge', 'gift', 'after_sale',
+                       'redispatch', 'settlement'):
+    CONDITION_FIELDS[_b2b_rule_type] = (
+        CONDITION_FIELDS[_b2b_rule_type] | B2B_FIELDS)
+
 ACTION_WHITELIST: Dict[str, frozenset] = {
     'review': frozenset({'hold_order', 'auto_confirm', 'reject_order', 'flag_risk'}),
     'route': frozenset({
