@@ -22,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 可扩展属性定义
-  category: core_entity
+  category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象（含废弃流转），非纯启停主数据
   # 平台层与租户层各自独立编号，故为复合业务键
   business_key: [tenant_id, code]
   display_name_field: name
@@ -355,6 +355,19 @@ fields:
     semantics:
       meaning: 记录创建时间
       audit_field: true
+
+# [p2 B9.3 2026-12-16] 改归 business_object 后按 rules_require_document 补单据画像
+document:
+  state_field: status
+
+# [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/类型/值域字段
+state_field_policies:
+  active:
+    readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
+  inactive:
+    readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
+  deprecated:
+    readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 transitions:

@@ -641,20 +641,9 @@
     "table_const|work_order_service|STRUCTURE_LINE_TABLE",
     "table_const|work_order_service|STRUCTURE_TABLE",
     "table_const|work_order_service|WORK_ORDER_TABLE",
-    "taxonomy|attribute_definition|status_enum",
-    "taxonomy|batch|status_enum",
-    "taxonomy|employee|status_enum",
-    "taxonomy|handling_unit|status_enum",
-    "taxonomy|item_structure|status_enum",
-    "taxonomy|item|status_enum",
-    "taxonomy|measuring_point|status_enum",
-    "taxonomy|production_version|status_enum",
     "taxonomy|project_task|document",
     "taxonomy|project|document",
-    "taxonomy|service_catalog_item|status_enum",
     "taxonomy|supplier_negotiation|document",
-    "taxonomy|task|document",
-    "taxonomy|work_definition|status_enum",
-    "taxonomy|work_plan|status_enum"
+    "taxonomy|task|document"
   ]
 }

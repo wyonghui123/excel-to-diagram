@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-15 20:12:47.120336
+-- 生成时间: 2026-12-15 19:36:38.225556
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1602,6 +1602,48 @@ CREATE TABLE IF NOT EXISTS calendar_shifts (
     uid TEXT(40),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id),
     FOREIGN KEY (shift_id) REFERENCES shifts(id)
+)
+
+-- 校准明细: 校准明细（原评级 / 校准后评级 / 原因）
+CREATE TABLE IF NOT EXISTS calibration_placements (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    review_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    original_level_id INTEGER NOT NULL,
+    calibrated_level_id INTEGER,
+    reason TEXT,
+    adjusted_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (session_id) REFERENCES calibration_sessions(id),
+    FOREIGN KEY (review_id) REFERENCES performance_reviews(id)
+)
+
+-- 校准场次: 绩效校准场次（周期 + 组织范围 + 状态 + 轴模式）
+CREATE TABLE IF NOT EXISTS calibration_sessions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_no VARCHAR(32) NOT NULL,
+    cycle_id INTEGER NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    scope_org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'OPEN', 'SUBMITTED', 'CANCELLED')),
+    axis_mode VARCHAR(20) NOT NULL DEFAULT 'PERFORMANCE' CHECK (axis_mode IN ('PERFORMANCE', 'PERFORMANCE_POTENTIAL')),
+    facilitator_user_id INTEGER,
+    note TEXT,
+    opened_at DATETIME,
+    submitted_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (cycle_id) REFERENCES performance_cycles(id)
 )
 
 -- 候选人: 候选人主档（PII 查重键 + 同意/保留期 + 重复标记，不存明文证件号）
@@ -4342,6 +4384,40 @@ CREATE TABLE IF NOT EXISTS global_assignments (
     uid TEXT(40)
 )
 
+-- 目标: 统一目标（组织/岗位/员工目标树 + 进度 + 可见性）
+CREATE TABLE IF NOT EXISTS goals (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_no VARCHAR(32) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    goal_type VARCHAR(20) NOT NULL CHECK (goal_type IN ('STRATEGIC', 'OPERATIONAL', 'PERFORMANCE', 'DEVELOPMENT')),
+    owner_type VARCHAR(20) NOT NULL CHECK (owner_type IN ('ORG', 'POSITION', 'EMPLOYEE')),
+    owner_id INTEGER NOT NULL,
+    org_id INTEGER,
+    parent_goal_id INTEGER,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    metric_name VARCHAR(120),
+    target_value REAL,
+    current_value REAL,
+    unit VARCHAR(32),
+    progress_direction VARCHAR(10) NOT NULL DEFAULT 'INCREASE' CHECK (progress_direction IN ('INCREASE', 'DECREASE')),
+    progress_pct REAL NOT NULL DEFAULT 0,
+    weight REAL,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'AT_RISK', 'ACHIEVED', 'CANCELLED')),
+    visibility VARCHAR(20) NOT NULL DEFAULT 'PRIVATE' CHECK (visibility IN ('PRIVATE', 'ORG_TREE', 'COMPANY')),
+    source_type VARCHAR(20) NOT NULL DEFAULT 'SELF' CHECK (source_type IN ('SELF', 'MANAGER', 'ORG', 'CASCADE')),
+    source_goal_id INTEGER,
+    is_locked INTEGER DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (parent_goal_id) REFERENCES goals(id)
+)
+
 -- GR/IR 期间暂估明细: GR/IR 期间暂估明细（视图快照，不二次取数）
 CREATE TABLE IF NOT EXISTS grir_accrual_lines (
     created_by VARCHAR(200),
@@ -5770,7 +5846,7 @@ CREATE TABLE IF NOT EXISTS measuring_points (
     rollover_value REAL,
     decimal_places INTEGER NOT NULL DEFAULT 2,
     is_mandatory INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     last_reading_at DATETIME,
     last_logical_value REAL,
     note TEXT,
@@ -6542,6 +6618,196 @@ CREATE TABLE IF NOT EXISTS payslips (
     FOREIGN KEY (batch_id) REFERENCES payroll_result_batches(id),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 评估周期: 绩效评估周期（时间范围/模板/组织范围/状态）
+CREATE TABLE IF NOT EXISTS performance_cycles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    cycle_type VARCHAR(20) NOT NULL CHECK (cycle_type IN ('ANNUAL', 'SEMI_ANNUAL', 'QUARTERLY', 'PROBATION', 'PROJECT', 'CUSTOM')),
+    template_id INTEGER NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    org_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'CLOSED', 'CANCELLED')),
+    description TEXT,
+    started_at DATETIME,
+    closed_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (template_id) REFERENCES performance_templates(id)
+)
+
+-- 绩效反馈: 绩效反馈（随时/请求/评审内，三档可见性）
+CREATE TABLE IF NOT EXISTS performance_feedbacks (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject_employee_id INTEGER NOT NULL,
+    provider_employee_id INTEGER NOT NULL,
+    review_id INTEGER,
+    feedback_type VARCHAR(20) NOT NULL CHECK (feedback_type IN ('ANYTIME', 'REQUESTED', 'REVIEW')),
+    status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED' CHECK (status IN ('REQUESTED', 'SUBMITTED', 'DECLINED')),
+    visibility VARCHAR(20) NOT NULL DEFAULT 'PUBLIC' CHECK (visibility IN ('PUBLIC', 'MANAGER_ONLY', 'CONFIDENTIAL')),
+    body TEXT,
+    requested_by_user_id INTEGER,
+    requested_at DATETIME,
+    due_date DATETIME,
+    submitted_at DATETIME,
+    decline_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (review_id) REFERENCES performance_reviews(id)
+)
+
+-- 绩效评审: 员工绩效评审（8 状态流程 + 分数/评级/校准投影）
+CREATE TABLE IF NOT EXISTS performance_reviews (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_no VARCHAR(32) NOT NULL,
+    cycle_id INTEGER NOT NULL,
+    template_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    assignment_id INTEGER,
+    org_id INTEGER,
+    position_id INTEGER,
+    manager_employee_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'PENDING_APPROVAL', 'SHARED', 'COMPLETED', 'CANCELLED')),
+    calculated_score REAL,
+    overall_score REAL,
+    rating_level_id INTEGER,
+    override_reason TEXT,
+    calibrated_level_id INTEGER,
+    self_submitted_at DATETIME,
+    manager_submitted_at DATETIME,
+    shared_at DATETIME,
+    acknowledged_at DATETIME,
+    completed_at DATETIME,
+    cancelled_at DATETIME,
+    cancel_reason TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (cycle_id) REFERENCES performance_cycles(id),
+    FOREIGN KEY (template_id) REFERENCES performance_templates(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id)
+)
+
+-- 评审项: 评审项（目标/能力快照 + 权重）
+CREATE TABLE IF NOT EXISTS performance_review_items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL,
+    section_id INTEGER NOT NULL,
+    item_type VARCHAR(20) NOT NULL CHECK (item_type IN ('GOAL', 'COMPETENCY')),
+    ref_id INTEGER NOT NULL,
+    title_snapshot VARCHAR(200) NOT NULL,
+    description_snapshot TEXT,
+    target_snapshot REAL,
+    actual_snapshot REAL,
+    unit_snapshot VARCHAR(32),
+    weight REAL NOT NULL DEFAULT 1.0,
+    sort_order INTEGER DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (review_id) REFERENCES performance_reviews(id),
+    FOREIGN KEY (section_id) REFERENCES performance_template_sections(id)
+)
+
+-- 评审参与者: 评审 360 参与者（角色 + 状态 + 拒绝原因）
+CREATE TABLE IF NOT EXISTS performance_review_participants (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL,
+    participant_employee_id INTEGER NOT NULL,
+    role_code VARCHAR(20) NOT NULL CHECK (role_code IN ('PEER', 'MENTOR', 'CUSTOMER', 'MATRIX_MANAGER')),
+    status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED' CHECK (status IN ('REQUESTED', 'IN_PROGRESS', 'SUBMITTED', 'DECLINED', 'CANCELLED')),
+    requested_at DATETIME,
+    due_at DATETIME,
+    submitted_at DATETIME,
+    decline_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (review_id) REFERENCES performance_reviews(id)
+)
+
+-- 评审评分: 评审项评分（角色 + 评级档 + 评论）
+CREATE TABLE IF NOT EXISTS performance_review_ratings (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    rater_role VARCHAR(20) NOT NULL CHECK (rater_role IN ('SELF', 'MANAGER', 'PARTICIPANT')),
+    rater_employee_id INTEGER NOT NULL,
+    participant_id INTEGER,
+    rating_level_id INTEGER,
+    comment TEXT,
+    rated_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (review_id) REFERENCES performance_reviews(id),
+    FOREIGN KEY (item_id) REFERENCES performance_review_items(id)
+)
+
+-- 评估模板: 绩效评估模板（量表 + 计分方式 + 流程开关）
+CREATE TABLE IF NOT EXISTS performance_templates (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    template_type VARCHAR(20) NOT NULL CHECK (template_type IN ('ANNUAL', 'SEMI_ANNUAL', 'QUARTERLY', 'PROBATION', 'PROJECT', 'CUSTOM')),
+    scale_id INTEGER NOT NULL,
+    calc_method VARCHAR(20) NOT NULL DEFAULT 'WEIGHTED_AVERAGE' CHECK (calc_method IN ('WEIGHTED_AVERAGE', 'MANUAL')),
+    is_self_eval_enabled INTEGER NOT NULL DEFAULT 1,
+    is_participant_enabled INTEGER NOT NULL DEFAULT 0,
+    is_approval_required INTEGER NOT NULL DEFAULT 0,
+    is_employee_ack_required INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (scale_id) REFERENCES rating_scales(id)
+)
+
+-- 模板分区: 绩效模板分区（目标/能力/总体评语 + 权重）
+CREATE TABLE IF NOT EXISTS performance_template_sections (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    section_type VARCHAR(20) NOT NULL CHECK (section_type IN ('GOAL', 'COMPETENCY', 'SUMMARY')),
+    name VARCHAR(120) NOT NULL,
+    weight REAL,
+    sort_order INTEGER DEFAULT 10,
+    is_required INTEGER NOT NULL DEFAULT 1,
+    is_visible_to_employee INTEGER NOT NULL DEFAULT 1,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (template_id) REFERENCES performance_templates(id)
 )
 
 -- 功能权限: 系统功能权限定义，控制用户对资源的操作能力
@@ -7876,6 +8142,39 @@ CREATE TABLE IF NOT EXISTS rate_types (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
+)
+
+-- 评分量表: 评分量表主档（code/name/status）
+CREATE TABLE IF NOT EXISTS rating_scales (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 量表级别: 评分量表级别档位（数值/标签/校准分组）
+CREATE TABLE IF NOT EXISTS rating_scale_levels (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scale_id INTEGER NOT NULL,
+    score REAL NOT NULL,
+    label VARCHAR(64) NOT NULL,
+    description TEXT,
+    band_code VARCHAR(10) CHECK (band_code IN ('LOW', 'MID', 'HIGH')),
+    sort_order INTEGER DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (scale_id) REFERENCES rating_scales(id)
 )
 
 -- 原因码: 全局原因码字典（生产 / 质量 / 仓储 / 运输）
@@ -12933,6 +13232,20 @@ CREATE INDEX IF NOT EXISTS idx_calendar_shifts_seq ON calendar_shifts(seq)
 CREATE INDEX IF NOT EXISTS idx_calendar_shifts_tenant ON calendar_shifts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_calendar_shifts_uid ON calendar_shifts(uid)
 
+-- Indexes for 校准明细
+CREATE UNIQUE INDEX IF NOT EXISTS ux_calibration_placement_session_review ON calibration_placements(tenant_id, session_id, review_id)
+CREATE INDEX IF NOT EXISTS idx_calibration_placement_session_emp ON calibration_placements(session_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_calibration_placements_id ON calibration_placements(id)
+CREATE INDEX IF NOT EXISTS idx_calibration_placements_tenant ON calibration_placements(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_calibration_placements_uid ON calibration_placements(uid)
+
+-- Indexes for 校准场次
+CREATE UNIQUE INDEX IF NOT EXISTS ux_calibration_session_no ON calibration_sessions(tenant_id, session_no)
+CREATE INDEX IF NOT EXISTS idx_calibration_session_cycle_status ON calibration_sessions(cycle_id, status)
+CREATE INDEX IF NOT EXISTS idx_calibration_session_org ON calibration_sessions(scope_org_id)
+CREATE INDEX IF NOT EXISTS idx_calibration_sessions_tenant ON calibration_sessions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_calibration_sessions_uid ON calibration_sessions(uid)
+
 -- Indexes for 候选人
 CREATE UNIQUE INDEX IF NOT EXISTS ux_candidate_phone ON candidates(tenant_id, phone)
 CREATE INDEX IF NOT EXISTS idx_candidates_created_at ON candidates(created_at)
@@ -13712,6 +14025,15 @@ CREATE INDEX IF NOT EXISTS idx_global_assignment_start ON global_assignments(sta
 CREATE INDEX IF NOT EXISTS idx_global_assignments_tenant ON global_assignments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_global_assignments_uid ON global_assignments(uid)
 
+-- Indexes for 目标
+CREATE UNIQUE INDEX IF NOT EXISTS ux_goal_no ON goals(tenant_id, goal_no)
+CREATE INDEX IF NOT EXISTS idx_goal_owner_period ON goals(owner_type, owner_id, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_goal_parent ON goals(parent_goal_id)
+CREATE INDEX IF NOT EXISTS idx_goal_org_status ON goals(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_goal_source ON goals(source_goal_id)
+CREATE INDEX IF NOT EXISTS idx_goals_tenant ON goals(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_goals_uid ON goals(uid)
+
 -- Indexes for GR/IR 期间暂估明细
 CREATE INDEX IF NOT EXISTS idx_grir_accrual_line_run ON grir_accrual_lines(run_id)
 CREATE INDEX IF NOT EXISTS idx_grir_accrual_line_reversed_by ON grir_accrual_lines(reversed_by_line_id)
@@ -14428,6 +14750,69 @@ CREATE INDEX IF NOT EXISTS idx_payslips_published_at ON payslips(published_at)
 CREATE INDEX IF NOT EXISTS idx_payslips_tenant ON payslips(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payslips_uid ON payslips(uid)
 
+-- Indexes for 评估周期
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_cycle_code ON performance_cycles(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_performance_cycle_status ON performance_cycles(status)
+CREATE INDEX IF NOT EXISTS idx_performance_cycle_org ON performance_cycles(org_id)
+CREATE INDEX IF NOT EXISTS idx_performance_cycles_name ON performance_cycles(name)
+CREATE INDEX IF NOT EXISTS idx_performance_cycles_period_start ON performance_cycles(period_start)
+CREATE INDEX IF NOT EXISTS idx_performance_cycles_tenant ON performance_cycles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_cycles_uid ON performance_cycles(uid)
+
+-- Indexes for 绩效反馈
+CREATE INDEX IF NOT EXISTS idx_performance_feedback_subject_status ON performance_feedbacks(subject_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_performance_feedback_provider_status ON performance_feedbacks(provider_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_performance_feedback_review ON performance_feedbacks(review_id)
+CREATE INDEX IF NOT EXISTS idx_performance_feedbacks_id ON performance_feedbacks(id)
+CREATE INDEX IF NOT EXISTS idx_performance_feedbacks_tenant ON performance_feedbacks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_feedbacks_uid ON performance_feedbacks(uid)
+
+-- Indexes for 绩效评审
+CREATE INDEX IF NOT EXISTS idx_performance_reviews_employee_id ON performance_reviews(employee_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_no ON performance_reviews(tenant_id, review_no)
+CREATE INDEX IF NOT EXISTS idx_performance_review_cycle_emp_status ON performance_reviews(cycle_id, employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_performance_review_manager_status ON performance_reviews(manager_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_performance_review_org_status ON performance_reviews(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_performance_review_emp_cycle ON performance_reviews(employee_id, cycle_id)
+CREATE INDEX IF NOT EXISTS idx_performance_reviews_tenant ON performance_reviews(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_reviews_uid ON performance_reviews(uid)
+
+-- Indexes for 评审项
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_item_ref ON performance_review_items(tenant_id, review_id, section_id, item_type, ref_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_item_review ON performance_review_items(review_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_item_section ON performance_review_items(section_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_items_sort_order ON performance_review_items(sort_order)
+CREATE INDEX IF NOT EXISTS idx_performance_review_items_tenant ON performance_review_items(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_items_uid ON performance_review_items(uid)
+
+-- Indexes for 评审参与者
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_participant_role ON performance_review_participants(tenant_id, review_id, participant_employee_id, role_code)
+CREATE INDEX IF NOT EXISTS idx_performance_review_participant_review ON performance_review_participants(review_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_participants_id ON performance_review_participants(id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_participants_tenant ON performance_review_participants(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_participants_uid ON performance_review_participants(uid)
+
+-- Indexes for 评审评分
+CREATE INDEX IF NOT EXISTS idx_performance_review_rating_item_role ON performance_review_ratings(item_id, rater_role, participant_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_rating_review ON performance_review_ratings(review_id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_ratings_id ON performance_review_ratings(id)
+CREATE INDEX IF NOT EXISTS idx_performance_review_ratings_tenant ON performance_review_ratings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_review_ratings_uid ON performance_review_ratings(uid)
+
+-- Indexes for 评估模板
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_code ON performance_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_performance_template_status ON performance_templates(status)
+CREATE INDEX IF NOT EXISTS idx_performance_templates_name ON performance_templates(name)
+CREATE INDEX IF NOT EXISTS idx_performance_templates_tenant ON performance_templates(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_templates_uid ON performance_templates(uid)
+
+-- Indexes for 模板分区
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_section_type ON performance_template_sections(tenant_id, template_id, section_type)
+CREATE INDEX IF NOT EXISTS idx_performance_template_sections_section_type ON performance_template_sections(section_type)
+CREATE INDEX IF NOT EXISTS idx_performance_template_sections_sort_order ON performance_template_sections(sort_order)
+CREATE INDEX IF NOT EXISTS idx_performance_template_sections_tenant ON performance_template_sections(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_sections_uid ON performance_template_sections(uid)
+
 -- Indexes for 权限集
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code)
 
@@ -14800,6 +15185,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_type_code ON rate_types(tenant_id, co
 CREATE INDEX IF NOT EXISTS idx_rate_type_class ON rate_types(rate_class)
 CREATE INDEX IF NOT EXISTS idx_rate_types_name ON rate_types(name)
 CREATE INDEX IF NOT EXISTS idx_rate_types_tenant ON rate_types(tenant_id)
+
+-- Indexes for 评分量表
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scale_code ON rating_scales(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_rating_scale_status ON rating_scales(status)
+CREATE INDEX IF NOT EXISTS idx_rating_scales_name ON rating_scales(name)
+CREATE INDEX IF NOT EXISTS idx_rating_scales_tenant ON rating_scales(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scales_uid ON rating_scales(uid)
+
+-- Indexes for 量表级别
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scale_level_score ON rating_scale_levels(tenant_id, scale_id, score)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scale_level_sort ON rating_scale_levels(tenant_id, scale_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_rating_scale_levels_label ON rating_scale_levels(label)
+CREATE INDEX IF NOT EXISTS idx_rating_scale_levels_tenant ON rating_scale_levels(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rating_scale_levels_uid ON rating_scale_levels(uid)
 
 -- Indexes for 原因码
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_reason_codes_scope_code ON reason_codes(scope, code)

@@ -22,7 +22,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 物料
-  category: core_entity
+  category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   business_key: [code]
   display_name_field: name
   aliases:
@@ -1115,6 +1115,19 @@ fields:
 #   draft --activate--> active --freeze--> frozen --unfreeze--> active
 #   active / frozen --deactivate--> inactive
 #   签发冻结字段集 = code / item_type / base_uom（业务规则，由领域校验/规则承接）
+# [p2 B9.3 2026-12-16] 改归 business_object 后按 rules_require_document 补单据画像
+document:
+  state_field: status
+
+# [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/分类字段
+state_field_policies:
+  active:
+    readonly: [code, name, item_type, base_uom, structure_role]
+  frozen:
+    readonly: [code, name, item_type, base_uom, structure_role]
+  inactive:
+    readonly: [code, name, item_type, base_uom, structure_role]
+
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 transitions:
   - action: activate

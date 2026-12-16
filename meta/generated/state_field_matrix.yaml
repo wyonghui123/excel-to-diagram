@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 66b8e7ad0fdb
+version: 9b046ecf18a7
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 74
-  covered: 74
+  total: 78
+  covered: 78
   uncovered: []
 objects:
   absence_request:
@@ -189,6 +189,45 @@ objects:
         - shift_id
         - target_employee_id
         - work_date
+        hidden: []
+        required: []
+        writable_fields: []
+  attribute_definition:
+    schema: attribute_definition.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - code
+        - data_type
+        - name
+        - uom_code
+        - usage_class
+        - value_domain_type
+        hidden: []
+        required: []
+        writable_fields: []
+      deprecated:
+        readonly:
+        - code
+        - data_type
+        - name
+        - uom_code
+        - usage_class
+        - value_domain_type
+        hidden: []
+        required: []
+        writable_fields: []
+      inactive:
+        readonly:
+        - code
+        - data_type
+        - name
+        - uom_code
+        - usage_class
+        - value_domain_type
         hidden: []
         required: []
         writable_fields: []
@@ -1829,6 +1868,56 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  handling_unit:
+    schema: handling_unit.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      in_transit:
+        readonly:
+        - container_type_id
+        - hu_no
+        - hu_type
+        - packaging_item_id
+        - source_doc_id
+        - source_doc_type
+        hidden: []
+        required: []
+        writable_fields: []
+      sealed:
+        readonly:
+        - container_type_id
+        - hu_no
+        - hu_type
+        - packaging_item_id
+        - source_doc_id
+        - source_doc_type
+        hidden: []
+        required: []
+        writable_fields: []
+      shipped:
+        readonly:
+        - container_type_id
+        - hu_no
+        - hu_type
+        - packaging_item_id
+        - source_doc_id
+        - source_doc_type
+        hidden: []
+        required: []
+        writable_fields: []
+      void:
+        readonly:
+        - container_type_id
+        - hu_no
+        - hu_type
+        - packaging_item_id
+        - source_doc_id
+        - source_doc_type
+        hidden: []
+        required: []
+        writable_fields: []
   inspection:
     schema: inspection.yaml
     state_field: status
@@ -2528,6 +2617,42 @@ objects:
         - owner_party_id
         - qty_reserved
         - reservation_no
+        hidden: []
+        required: []
+        writable_fields: []
+  item:
+    schema: items.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - base_uom
+        - code
+        - item_type
+        - name
+        - structure_role
+        hidden: []
+        required: []
+        writable_fields: []
+      frozen:
+        readonly:
+        - base_uom
+        - code
+        - item_type
+        - name
+        - structure_role
+        hidden: []
+        required: []
+        writable_fields: []
+      inactive:
+        readonly:
+        - base_uom
+        - code
+        - item_type
+        - name
+        - structure_role
         hidden: []
         required: []
         writable_fields: []
@@ -3834,6 +3959,30 @@ objects:
         - sales_org_id
         - tax_amount
         - valid_from
+        hidden: []
+        required: []
+        writable_fields: []
+  service_catalog_item:
+    schema: service_catalog_item.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - code
+        - default_provider_org_id
+        - name
+        - requires_approval
+        hidden: []
+        required: []
+        writable_fields: []
+      inactive:
+        readonly:
+        - code
+        - default_provider_org_id
+        - name
+        - requires_approval
         hidden: []
         required: []
         writable_fields: []

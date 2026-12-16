@@ -37,7 +37,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 雇佣关系（薄员工主数据）
-  category: core_entity
+  category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
     - 员工
     - 员工主数据

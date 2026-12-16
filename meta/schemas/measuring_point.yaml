@@ -347,15 +347,15 @@ fields:
     type: string
     db_column: status
     required: true
-    default: ACTIVE
+    default: active
     max_length: 16
     description: 测点状态
     enum_values:
-      - value: ACTIVE
+      - value: active
         label: 启用
         color: success
         is_initial: true
-      - value: INACTIVE
+      - value: inactive
         label: 停用
         color: info
     semantics:

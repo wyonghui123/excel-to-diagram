@@ -28,7 +28,7 @@ authorization:
 
 semantics:
   meaning: 包装容器
-  category: core_entity
+  category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
     - 包装容器
     - 容器
@@ -592,6 +592,21 @@ fields:
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）。
 # 口径参考 Oracle LPN（In Packing→Packed→Loaded→Shipped→Delivered）与
 # SAP HU（Packing→Packed→GI posted 后只读）：已发运不可复用/不可直接作废，
+# [p2 B9.3 2026-12-16] 改归 business_object 后按 rules_require_document 补单据画像
+document:
+  state_field: status
+
+# [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/包装/来源字段
+state_field_policies:
+  sealed:
+    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  in_transit:
+    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  shipped:
+    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+  void:
+    readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
+
 # 冲销发运后回到 sealed。本对象原无状态规则，声明即为唯一真源。
 transitions:
   - action: seal

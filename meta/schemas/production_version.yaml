@@ -23,7 +23,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 生产版本（物料↔BOM↔路线绑定）
-  category: core_entity
+  category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
     - 生产版本
     - 版本真源
