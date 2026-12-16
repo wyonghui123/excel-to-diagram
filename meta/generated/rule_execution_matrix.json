@@ -373,7 +373,7 @@
         "deletion"
       ],
       "file": "meta/api/filter_variant_api.py",
-      "line": 359,
+      "line": 360,
       "snippet": "DELETE FROM filter_variants WHERE id = ?"
     },
     {
