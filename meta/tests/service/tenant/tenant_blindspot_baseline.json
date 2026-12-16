@@ -178,7 +178,7 @@
    "join_tenant": 1
   },
   "meta/services/customer_consignment_service.py": {
-   "pct_dynamic": 3,
+   "pct_dynamic": 1,
    "join_tenant": 0
   },
   "meta/services/customer_invoice/billing_mixin.py": {

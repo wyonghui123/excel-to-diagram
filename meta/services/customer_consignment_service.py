@@ -32,6 +32,7 @@ from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_aging_service import InventoryAgingService
 from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -365,13 +366,18 @@ class CustomerConsignmentService:
                     raise self._inventory_error(error, line) from error
                 txns = list(posted.get('transactions') or [])
                 self._assert_txn_qty(line, txns)
-                self.ds.execute(
+                line_clause, line_extra = tenant_condition(LINE_TABLE, self.ds)
+                update_sql = (
                     'UPDATE %s SET unit_price = ?, price_source = ?, '
                     ' price_ref_id = ?, amount = ?, updated_at = ? '
-                    'WHERE id = ?' % LINE_TABLE,
-                    [line['unit_price'], line.get('price_source'),
-                     line.get('price_ref_id'), line.get('amount'), now_str(),
-                     line['id']])
+                    'WHERE id = ?' % LINE_TABLE)
+                update_params = [line['unit_price'], line.get('price_source'),
+                                 line.get('price_ref_id'), line.get('amount'),
+                                 now_str(), line['id']]
+                if line_clause:
+                    update_sql += ' AND ' + line_clause
+                    update_params += line_extra
+                self.ds.execute(update_sql, update_params)
                 result_lines.append({
                     'line_id': _to_int(line['id']),
                     'line_no': _to_int(line.get('line_no')),
@@ -713,10 +719,15 @@ class CustomerConsignmentService:
             clauses.append('id = ?')
             params.append(_to_int(site_id))
         try:
-            sites = self.ds.query(
+            site_clause, site_extra = tenant_condition(SITE_TABLE, self.ds)
+            site_sql = (
                 'SELECT id, org_id, customer_account_id, location_id '
-                '  FROM %s WHERE %s' % (SITE_TABLE, ' AND '.join(clauses)),
-                params)
+                '  FROM %s WHERE %s' % (SITE_TABLE, ' AND '.join(clauses)))
+            site_params = list(params)
+            if site_clause:
+                site_sql += ' AND ' + site_clause
+                site_params += site_extra
+            sites = self.ds.query(site_sql, site_params)
         except Exception as exc:  # noqa: BLE001 - 站点表结构差异
             logger.debug('[customer_consignment] 站点解析失败: %s', exc)
             return []
@@ -769,9 +780,14 @@ class CustomerConsignmentService:
             return {}
         placeholders = ', '.join('?' for _ in ids)
         try:
-            rows = self.ds.query(
-                'SELECT id, base_uom FROM items WHERE id IN (%s)'
-                % placeholders, ids)
+            item_clause, item_extra = tenant_condition('items', self.ds)
+            item_sql = ('SELECT id, base_uom FROM items WHERE id IN (%s)'
+                        % placeholders)
+            item_params = list(ids)
+            if item_clause:
+                item_sql += ' AND ' + item_clause
+                item_params += item_extra
+            rows = self.ds.query(item_sql, item_params)
         except Exception:  # noqa: BLE001 - items 无 base_uom 列
             return {}
         return {_to_int(row.get('id')): _to_int(row.get('base_uom'))

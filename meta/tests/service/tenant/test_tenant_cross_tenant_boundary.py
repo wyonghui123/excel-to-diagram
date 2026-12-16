@@ -89,6 +89,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B83 pii_backfill_service（存量加密回填跨租户隔离 + 状态表共享放行）
   B84 qty_counter（累计量条件更新 / 余额回读按租户收敛）
   B85 ServiceInvoiceService（已开票守卫 / 行类型 / 客户账户回查隔离）
+  B86 CustomerConsignmentService（站点余额解析 / 物料基本单位回查隔离）
 """
 
 from __future__ import annotations
@@ -6977,6 +6978,37 @@ def test_service_invoice_service_cross_tenant_isolated(tmp_path):
         assert svc._party_of_account(1) is None
 
 
+# ---------------------------------------------------------------------------
+# B86 CustomerConsignmentService
+# ---------------------------------------------------------------------------
+
+def test_customer_consignment_service_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_consignment_service import (
+        CustomerConsignmentService,
+    )
+
+    ds = _ds(tmp_path, 'consignment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_consignment_sites ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, customer_account_id INTEGER, '
+            'location_id INTEGER, is_active INTEGER DEFAULT 1, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO items VALUES (1, 10, 1), (2, 20, 2)")
+        ds.execute(
+            "INSERT INTO customer_consignment_sites VALUES "
+            "(1, 10, 100, 900, 1, 1), (2, 20, 200, 901, 1, 2)")
+
+    svc = CustomerConsignmentService(data_source=ds)
+    with tenant_scope(1):
+        assert svc._item_base_uom([1, 2]) == {1: 10}
+    with tenant_scope(2):
+        assert svc._item_base_uom([1, 2]) == {2: 20}
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -7027,6 +7059,7 @@ def test_all_case_tables_are_tenant_scoped():
         'control_parameter_defs', 'control_parameter_values',
         'inspection_plan_lines', 'inspection_characteristics',
         'person_identifications', 'inventory_balances',
+        'customer_consignment_sites',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
