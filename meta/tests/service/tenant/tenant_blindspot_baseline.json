@@ -597,10 +597,6 @@
    "pct_dynamic": 6,
    "join_tenant": 0
   },
-  "meta/services/sales_order_fulfillment_service.py": {
-   "pct_dynamic": 17,
-   "join_tenant": 0
-  },
   "meta/services/sales_order_guard_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1

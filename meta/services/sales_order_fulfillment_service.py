@@ -43,7 +43,9 @@ from meta.core.derived_rollup import (
     recompute_all as rollup_recompute_all,
     scan as rollup_scan,
 )
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope, tenant_scoped_execute, tenant_scoped_query,
+)
 from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
@@ -242,7 +244,7 @@ class SalesOrderFulfillmentService:
             'SELECT COUNT(*) AS n FROM %s WHERE order_id = ? AND status <> ?'
             % LINE_TABLE, [order_id, LINE_STATUS_CANCELLED])
         if lines_cancelled:
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = datetime(\'now\') '
                 'WHERE order_id = ? AND status <> ?' % LINE_TABLE,
                 [LINE_STATUS_CANCELLED, order_id, LINE_STATUS_CANCELLED])
@@ -252,7 +254,7 @@ class SalesOrderFulfillmentService:
             'AND schedule_kind = \'delivery\' AND status IN (\'planned\', \'confirmed\')'
             % SCHEDULE_TABLE, [order_id])
         if schedules_cancelled:
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = datetime(\'now\') '
                 'WHERE order_id = ? AND schedule_kind = \'delivery\' '
                 'AND status IN (\'planned\', \'confirmed\')' % SCHEDULE_TABLE,
@@ -312,7 +314,7 @@ class SalesOrderFulfillmentService:
 
         now = time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())
         # 行锁 + 编排水位：COALESCE 保证只写第一次
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET orchestration_started_at = '
             'COALESCE(orchestration_started_at, ?), updated_at = ? WHERE id = ?'
             % SCHEDULE_TABLE, [now, now, schedule['id']])
@@ -382,7 +384,7 @@ class SalesOrderFulfillmentService:
         - 履约中（`phase != 'confirm'`）不回看可用量：已有子行 → 沿用展开；
           否则沿用确认时的成品履约决定，**不二次展开**。
         """
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_id, item_id, qty FROM %s WHERE id = ?' % LINE_TABLE,
             [order_line_id])
         if not rows:
@@ -437,7 +439,7 @@ class SalesOrderFulfillmentService:
             raise FulfillmentOrchestrationError(
                 '计划行 id 不能为空', field_name='schedule_line_id',
                 rule='FOL_SCHEDULE_NOT_FOUND')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
             [schedule_line_id])
         if not rows:
@@ -451,7 +453,7 @@ class SalesOrderFulfillmentService:
         """按事件键取已建行：`key` 或 `key#n`（多行事件）。"""
         escaped = decision_key.replace('\\', '\\\\').replace(
             '%', '\\%').replace('_', '\\_')
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE schedule_line_id = ? '
             "AND (decision_key = ? OR decision_key LIKE ? ESCAPE '\\') "
             'ORDER BY id' % FOL_TABLE,
@@ -473,7 +475,7 @@ class SalesOrderFulfillmentService:
         promised = float(schedule.get('promised_qty') or 0)
         delivered = float(schedule.get('delivered_qty') or 0)
         remaining = promised - delivered
-        used = float(self.ds.query(
+        used = float(tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_requested), 0) AS used FROM %s '
             'WHERE schedule_line_id = ? AND superseded_by_line_id IS NULL '
             'AND status NOT IN (?, ?)' % FOL_TABLE,
@@ -489,7 +491,7 @@ class SalesOrderFulfillmentService:
                          'used_qty': used, 'requested_qty': requested})
 
     def _resolve_fulfillment_order_id(self, schedule: Dict[str, Any]) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE order_id = ? AND status NOT IN (?, ?) '
             'ORDER BY id LIMIT 1' % FO_TABLE,
             [schedule.get('order_id'), *FO_CLOSED_STATUSES])
@@ -505,14 +507,14 @@ class SalesOrderFulfillmentService:
     def _load_bundle_components(self, item_id: Any) -> List[Dict[str, Any]]:
         if _blank(item_id):
             return []
-        structures = self.ds.query(
+        structures = tenant_scoped_query(self.ds, 
             "SELECT id, bundle_fulfillment_policy, bundle_ship_mode "
             "FROM %s WHERE item_id = ? AND usage = 'sales' AND status = 'active' "
             'ORDER BY id DESC LIMIT 1' % ITEM_STRUCTURE_TABLE, [item_id])
         if not structures:
             return []
         structure = structures[0]
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT component_item_id, qty_per, fixed_qty '
             'FROM %s WHERE structure_id = ? ORDER BY line_no, id'
             % ITEM_STRUCTURE_LINE_TABLE, [structure['id']])
@@ -569,7 +571,7 @@ class SalesOrderFulfillmentService:
     # ---------------- 查询 / 写入（可覆写，便于单测注入） ----------------
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, fulfillment_status FROM %s WHERE id = ?' % ORDER_TABLE,
             [order_id])
         return rows[0] if rows else None
@@ -597,10 +599,10 @@ class SalesOrderFulfillmentService:
         )
         args = [SCHEDULE_STATUS_COMPLETED, SCHEDULE_STATUS_PENDING[0],
                 SCHEDULE_STATUS_PENDING[1], SCHEDULE_STATUS_CANCELLED]
-        return self.ds.query(sql, args + list(params))
+        return tenant_scoped_query(self.ds, sql, args + list(params))
 
     def _count(self, sql: str, params: list) -> int:
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         try:
             return int((rows[0] or {}).get('n') or 0) if rows else 0
         except (TypeError, ValueError):
@@ -628,7 +630,7 @@ class SalesOrderFulfillmentService:
             sql = ('SELECT id, fulfillment_derived_at FROM %s WHERE id IN (%s)'
                    % (table, ','.join(['?'] * len(chunk))))
             try:
-                rows = self.ds.query(sql, list(chunk))
+                rows = tenant_scoped_query(self.ds, sql, list(chunk))
             except Exception as e:
                 logger.debug('[fulfillment] 读取 %s.fulfillment_derived_at 失败: %s',
                              table, e)
@@ -686,7 +688,7 @@ class SalesOrderFulfillmentService:
                    'AND schedule_kind = \'delivery\''
                    % (SCHEDULE_TABLE, ','.join(['?'] * len(chunk))))
             try:
-                rows = self.ds.query(sql, list(chunk))
+                rows = tenant_scoped_query(self.ds, sql, list(chunk))
             except Exception as e:
                 logger.debug('[fulfillment] 读取 delivery 计划行失败: %s', e)
                 return {}

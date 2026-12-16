@@ -14,6 +14,9 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B8 SerialNumberService（按号查历史 / 主档回查 / 单据链接计数）
   B9 HandlingUnitService（容器按号查找 / 内容与子容器读取）
   B10 repository_support（require_row / load_children 通用读写骨架）
+  B11 WorkExecutionService（任务 / 仓内任务读写隔离）
+  B12 CustomerInvoiceService（抬头 / 发货单回查隔离）
+  B13 SalesOrderFulfillmentService（订单 / 计划行 / 履约行 / 组合件结构隔离）
 """
 
 from __future__ import annotations
@@ -677,6 +680,121 @@ def test_customer_invoice_lookup_cross_tenant_isolated(tmp_path):
             svc._require_header(2)
 
 
+# ---------------------------------------------------------------------------
+# B13 SalesOrderFulfillmentService
+# ---------------------------------------------------------------------------
+
+def test_sales_order_fulfillment_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_order_fulfillment_service import (
+        FulfillmentOrchestrationError,
+        SalesOrderFulfillmentService,
+    )
+
+    ds = _ds(tmp_path, 'so_fulfillment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+            'fulfillment_status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, item_id INTEGER, qty REAL, status TEXT, '
+            'fulfillment_status TEXT, parent_line_id INTEGER, '
+            'line_type_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_schedules (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, line_id INTEGER, schedule_kind TEXT, '
+            'status TEXT, promised_qty REAL, delivered_qty REAL, '
+            'orchestration_started_at TEXT, created_by TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_order_lines (id INTEGER PRIMARY KEY, '
+            'schedule_line_id INTEGER, decision_key TEXT, qty_requested REAL, '
+            'status TEXT, superseded_by_line_id INTEGER, decided_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE item_structures (id INTEGER PRIMARY KEY, '
+            'item_id INTEGER, usage TEXT, status TEXT, '
+            'bundle_fulfillment_policy TEXT, bundle_ship_mode TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE item_structure_lines (id INTEGER PRIMARY KEY, '
+            'structure_id INTEGER, component_item_id INTEGER, qty_per REAL, '
+            'fixed_qty REAL, line_no INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        ds.execute("INSERT INTO sales_orders (id, fulfillment_status, tenant_id) "
+                   "VALUES (1, 'not_started', 2)")
+        ds.execute("INSERT INTO sales_orders (id, fulfillment_status, tenant_id) "
+                   "VALUES (2, 'not_started', 1)")
+        ds.execute("INSERT INTO sales_order_lines (id, order_id, item_id, qty, "
+                   "status, parent_line_id, tenant_id) "
+                   "VALUES (1, 1, 1, 5, 'open', NULL, 2)")
+        ds.execute("INSERT INTO sales_order_lines (id, order_id, item_id, qty, "
+                   "status, parent_line_id, tenant_id) "
+                   "VALUES (2, 2, 2, 5, 'open', NULL, 1)")
+        ds.execute("INSERT INTO sales_order_schedules (id, order_id, line_id, "
+                   "schedule_kind, status, promised_qty, delivered_qty, tenant_id) "
+                   "VALUES (1, 1, 1, 'delivery', 'planned', 5, 0, 2)")
+        ds.execute("INSERT INTO sales_order_schedules (id, order_id, line_id, "
+                   "schedule_kind, status, promised_qty, delivered_qty, tenant_id) "
+                   "VALUES (2, 2, 2, 'delivery', 'planned', 5, 0, 1)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, schedule_line_id, "
+                   "decision_key, qty_requested, status, tenant_id) "
+                   "VALUES (1, 1, 'k2', 1, 'open', 2)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, schedule_line_id, "
+                   "decision_key, qty_requested, status, tenant_id) "
+                   "VALUES (2, 2, 'k1', 1, 'open', 1)")
+        # 租户 2 的履约行挂到租户 1 的计划行 id 上：若求和未带租户谓词会挤爆额度
+        ds.execute("INSERT INTO fulfillment_order_lines (id, schedule_line_id, "
+                   "decision_key, qty_requested, status, tenant_id) "
+                   "VALUES (3, 2, 'k1', 100, 'open', 2)")
+        ds.execute("INSERT INTO item_structures (id, item_id, usage, status, "
+                   "bundle_fulfillment_policy, tenant_id) "
+                   "VALUES (1, 1, 'sales', 'active', 'explode_only', 2)")
+        ds.execute("INSERT INTO item_structures (id, item_id, usage, status, "
+                   "bundle_fulfillment_policy, tenant_id) "
+                   "VALUES (2, 2, 'sales', 'active', 'explode_only', 1)")
+        ds.execute("INSERT INTO item_structure_lines (id, structure_id, "
+                   "component_item_id, qty_per, fixed_qty, line_no, tenant_id) "
+                   "VALUES (1, 1, 91, 1, 0, 1, 2)")
+        ds.execute("INSERT INTO item_structure_lines (id, structure_id, "
+                   "component_item_id, qty_per, fixed_qty, line_no, tenant_id) "
+                   "VALUES (2, 2, 92, 1, 0, 1, 1)")
+
+    svc = SalesOrderFulfillmentService(ds)
+
+    with tenant_scope(1):
+        assert svc._load_order(1) is None
+        assert svc._load_order(2)['id'] == 2
+        with pytest.raises(FulfillmentOrchestrationError) as exc:
+            svc._load_schedule_line(1)
+        assert exc.value.rule == 'FOL_SCHEDULE_NOT_FOUND'
+        assert svc._load_schedule_line(2)['id'] == 2
+        assert svc._fetch_decision_lines(1, 'k2') == []
+        assert [r['id'] for r in svc._fetch_decision_lines(2, 'k1')] == [2]
+        # 租户 2 的履约行不可见 → 额度充足（若泄漏则 1 + 100 + 4 > 5）
+        svc._assert_schedule_capacity(
+            svc._load_schedule_line(2), [{'qty_requested': 4}])
+        assert svc._load_bundle_components(1) == []
+        assert svc._load_bundle_components(2)[0]['component_item_id'] == 92
+        with pytest.raises(FulfillmentOrchestrationError) as exc:
+            svc.resolve_bundle_decision(1)
+        assert exc.value.rule == 'FOL_ORDER_LINE_NOT_FOUND'
+        assert svc.resolve_bundle_decision(2)['decision'] == 'explode'
+
+    with tenant_scope(2):
+        assert svc._load_order(1)['id'] == 1
+        assert svc._load_schedule_line(1)['id'] == 1
+        assert [r['id'] for r in svc._fetch_decision_lines(1, 'k2')] == [1]
+        # 同 schedule_line_id=2 上租户 1 的行不可见
+        assert [r['id'] for r in svc._fetch_decision_lines(2, 'k1')] == [3]
+        assert svc._load_bundle_components(2) == []
+        assert svc.resolve_bundle_decision(1)['decision'] == 'explode'
+        with pytest.raises(FulfillmentOrchestrationError) as exc:
+            svc.resolve_bundle_decision(2)
+        assert exc.value.rule == 'FOL_ORDER_LINE_NOT_FOUND'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -691,6 +809,8 @@ def test_all_case_tables_are_tenant_scoped():
         'handling_units', 'handling_unit_items',
         'items', 'sales_order_lines', 'tasks', 'warehouse_tasks',
         'customer_invoices', 'shipments',
+        'sales_order_schedules', 'fulfillment_order_lines',
+        'item_structures', 'item_structure_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
