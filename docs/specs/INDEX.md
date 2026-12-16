@@ -6,7 +6,7 @@
 
 ## （根目录） (445)
 
-- [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 607 行 · 2026-12-16
+- [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 609 行 · 2026-12-16
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
 - [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1660 行 · 2026-12-16
 - [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 231 行 · 2026-12-16

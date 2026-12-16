@@ -600,6 +600,8 @@
 | 6. dry-run 与真实执行一致；L2 租户配置隔离 + 升级保留客户值用例通过 | B20 记录（`656f4c39`）：`test_rule_dry_run` 15 passed（含真实执行一致性/无 DB 副作用）；B21 守卫 6 passed（含种子升级保留客户值与 filter_variant 仅本人可写） | 通过 |
 | 7. 新守卫均带反向用例（先失败后转绿），记录写入 §14 | §14 B14–B21 各批实施记录均含反向守卫用例与验证结果；本轮复核补齐 `rule_execution_matrix.json` 行号漂移（`1dc3389d`） | 通过 |
 
+**汇总复核**：`python -m meta.tools.rule_preflight` → ALL PASS（7 checks：lint_metamodel / declaration_gate / platform_check / migration_equivalence / rule_catalog / rule_execution_matrix / rule_change_reports），exit 0。
+
 **遗留项（显式登记，不阻塞验收）**：
 1. `meta.core.bo_completeness --check` 默认 dev DB 的 34 条既有种子缺失 ERROR（vendor_invoice 默认行类型、performance/goal/retail_return 等权限与编号种子）——按 B19 记录归入既有数据补齐 backlog，另行处理。
 2. B16 挂起的 8 项地址快照 PII 待确认项（owner 产品负责人 + 合规，到期 2027-01-31）。
