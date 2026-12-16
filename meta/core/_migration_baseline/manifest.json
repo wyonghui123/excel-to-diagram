@@ -1,0 +1,27 @@
+{
+  "baseline_id": "equiv-20261216",
+  "config_tables": [
+    "control_parameter_defs",
+    "control_parameter_values"
+  ],
+  "control_tables": [
+    "schema_migrations"
+  ],
+  "created_at": "2026-12-16T13:01:06",
+  "dump_scope": "all_tables_rows_plus_schema",
+  "latest_migration": "v585__tenant_approval_policy_tables.py",
+  "migration_count": 556,
+  "seed_tables": [
+    "permissions",
+    "menus",
+    "menu_permissions",
+    "permission_sets",
+    "permission_set_permissions",
+    "permission_set_dimension_scopes",
+    "enum_types",
+    "enum_values"
+  ],
+  "sql_gz_sha256": "319d74873b172c6b9c9e5d793fbbaa4a16b0962ba7072297694407ed13b79ff1",
+  "sql_plain_sha256": "34904d826e564f6c3e91969c4284f56a9c6128cfa4907f4ee7fce95115064fc1",
+  "tracked_only": true
+}

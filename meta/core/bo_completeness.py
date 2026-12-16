@@ -692,12 +692,50 @@ def _registration_snapshot() -> Dict[str, List[str]]:
     }
 
 
+def check_equivalence_dbs(ds_paths: Dict[str, str]) -> Dict[str, Any]:
+    """[B15] 对若干 SQLite 库文件各跑一次完整种子完备性检查（0 ERROR 门禁）。"""
+    report: Dict[str, Any] = {}
+    for label, db_path in ds_paths.items():
+        conn = sqlite3.connect(str(db_path))
+        try:
+            issues = check_all(ds=conn)
+        finally:
+            conn.close()
+        errs = [i for i in issues if i.level == ERROR]
+        report[label] = {
+            'error_count': len(errs),
+            'warn_count': len([i for i in issues if i.level == WARN]),
+            'errors': [
+                {'bo': i.bo, 'item': i.item, 'message': i.message}
+                for i in errs
+            ],
+        }
+    return report
+
+
+def run_upgrade_equivalence_check() -> Dict[str, Any]:
+    """[B15] 升级等价门禁：基线快照+待执行迁移 vs 全新初始化（YAML→全量迁移→视图）。"""
+    from meta.tools.migration_equivalence import (
+        compare_databases, equivalence_workspace,
+    )
+    with equivalence_workspace(use_cache=True, tracked_only=True) as (fresh, upgrade):
+        result = compare_databases(fresh, upgrade)
+        completeness = check_equivalence_dbs({'fresh': fresh, 'upgrade': upgrade})
+    result['completeness'] = completeness
+    errors_total = sum(v['error_count'] for v in completeness.values())
+    result['completeness_errors'] = errors_total
+    result['ok'] = bool(result.get('ok')) and errors_total == 0
+    return result
+
+
 def _cli_main() -> int:
     parser = argparse.ArgumentParser(description='BO 种子完备性自检')
     parser.add_argument('--check', action='store_true', help='执行检查')
     parser.add_argument('--bo', default=None, help='只检查指定 BO')
     parser.add_argument('--strict', action='store_true',
                         help='未登记 BO 视为 ERROR（CI 用，覆盖环境变量）')
+    parser.add_argument('--skip-equivalence', action='store_true',
+                        help='[B15] 跳过升级/全新库等价验证（仅应急逃生口）')
     parser.add_argument('--json', action='store_true', help='JSON 输出')
     args = parser.parse_args()
 
@@ -716,6 +754,16 @@ def _cli_main() -> int:
     errors = [i for i in issues if i.level == ERROR]
     warnings = [i for i in issues if i.level == WARN]
 
+    equivalence = None
+    equivalence_failed = False
+    if not args.skip_equivalence and not args.bo:
+        try:
+            equivalence = run_upgrade_equivalence_check()
+            equivalence_failed = not equivalence.get('ok')
+        except Exception as exc:  # noqa: BLE001 - CLI 兜底为可失败门禁
+            equivalence_failed = True
+            equivalence = {'ok': False, 'error': str(exc)}
+
     if args.json:
         print(json.dumps({
             'summary': {'error': len(errors), 'warn': len(warnings)},
@@ -725,6 +773,7 @@ def _cli_main() -> int:
                 for i in issues
             ],
             'registration': _registration_snapshot(),
+            'equivalence': equivalence,
         }, ensure_ascii=False, indent=2))
     else:
         if issues:
@@ -733,7 +782,24 @@ def _cli_main() -> int:
         print('=== 汇总 ===')
         print('  ERROR: {0}'.format(len(errors)))
         print('  WARN:  {0}'.format(len(warnings)))
-    return 1 if errors else 0
+        if equivalence is not None:
+            print('=== 升级等价 ===')
+            if equivalence.get('error'):
+                print('  ERROR: {0}'.format(equivalence['error']))
+            else:
+                counts = equivalence.get('counts') or {}
+                comp = equivalence.get('completeness') or {}
+                print('  差异: schema={0} seed={1} config={2} migrations={3}'.format(
+                    counts.get('schema', 0), counts.get('seed', 0),
+                    counts.get('config', 0), counts.get('migrations', 0)))
+                for label in ('fresh', 'upgrade'):
+                    print('  {0} ERROR: {1}'.format(
+                        label, (comp.get(label) or {}).get('error_count', 0)))
+                for d in (equivalence.get('diffs') or [])[:20]:
+                    print('  - [{0}] {1}: {2}'.format(
+                        d.get('kind'), d.get('target'), d.get('detail')))
+                print('  结论: {0}'.format('OK' if equivalence.get('ok') else 'FAILED'))
+    return 1 if (errors or equivalence_failed) else 0
 
 
 if __name__ == '__main__':

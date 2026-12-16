@@ -29,6 +29,16 @@ POLICY_TABLE = 'approval_policies'
 CONDITION_TABLE = 'approval_policy_conditions'
 STEP_TABLE = 'approval_policy_steps'
 TABLES = (POLICY_TABLE, CONDITION_TABLE, STEP_TABLE)
+REQUIRES_TABLES = TABLES
+
+
+def prerequisites() -> list:
+    """[B15] 依赖 v178 建表；表本体存在性由 requires_tables() 二次校验。"""
+    return ['v178__approval_rule_model.py']
+
+
+def requires_tables() -> list:
+    return list(TABLES)
 
 
 def _quote(name: str) -> str:

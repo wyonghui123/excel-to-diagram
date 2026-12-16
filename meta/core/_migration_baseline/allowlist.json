@@ -1,0 +1,5 @@
+{
+  "description": "B15 升级等价已知可接受差异登记。每条必须含 id/kind/target/owner/expires(YYYY-MM-DD)/reason；owner 必填，到期即失效并告警；条目数只减不增（ceiling 棘轮）。",
+  "ceiling": 0,
+  "entries": []
+}

@@ -793,19 +793,27 @@ class MigrationRunner:
             logger.error("Migration file not found: %s", file_path)
             return False
 
-        # 2.5 [P1] prerequisites 检查 (失败则跳过, 不阻断 - 让运维决定)
+        # 2.5 [P1] prerequisites 检查
+        # [B15] 前置依赖缺失从「静默跳过」改为明确失败：缺失依赖的迁移若被
+        # 记录为成功/跳过，后续迁移会在错误结构上继续执行并静默分叉。
         try:
             ok, missing = self.check_prerequisites(migration_name)
             if not ok:
-                logger.warning(
-                    "[P1] Migration %s prerequisites not met: %s. Skipping.",
+                error_msg = f"prerequisites missing: {missing}"
+                logger.error(
+                    "[B15] Migration %s prerequisites not met: %s. Failing.",
                     migration_name, missing,
                 )
-                self._log_audit(migration_name, "SKIPPED",
-                                error=f"prerequisites missing: {missing}")
-                return True  # 跳过, 不阻断 (让运维决定)
+                self._record_failed_migration(migration_name, error_msg, elapsed_ms=0)
+                self._log_audit(migration_name, "FAILED", error=error_msg)
+                return False
         except Exception as e:
-            logger.debug("[P1] check_prerequisites error: %s", e)
+            logger.warning("[B15] check_prerequisites error for %s: %s",
+                           migration_name, e)
+            error_msg = f"prerequisites check error: {e}"
+            self._record_failed_migration(migration_name, error_msg, elapsed_ms=0)
+            self._log_audit(migration_name, "FAILED", error=error_msg)
+            return False
 
         # 3. 备份 DB (整批预备份时由调用方承担)
         if not skip_backup and not self._backup_db():
@@ -995,24 +1003,70 @@ class MigrationRunner:
                 result.append((name, note))
         return result
 
+    def _record_failed_migration(self, migration_name: str, error_msg: str,
+                                 elapsed_ms: int = 0) -> None:
+        """记录 FAILED 行（兼容旧库无 P1 列时静默降级）。"""
+        try:
+            environment = os.environ.get("MIGRATION_ENV", "unknown")
+            executed_by = os.environ.get("MIGRATION_EXECUTED_BY", "deploy.sh")
+            self.record_migration(
+                migration_name, self._compute_checksum(migration_name),
+                executed_by=executed_by,
+                execution_time_ms=elapsed_ms,
+                status="FAILED",
+                error_message=error_msg,
+                environment=environment,
+            )
+        except Exception:
+            logger.debug("[B15] record FAILED failed for %s", migration_name)
+
+    def _table_exists(self, table_name: str) -> bool:
+        try:
+            row = self.data_source.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table_name,),
+            ).fetchone()
+            return row is not None
+        except Exception:
+            return False
+
     def check_prerequisites(self, migration_name: str) -> tuple:
         """[P1] 检查 migration 的 prerequisites 是否都已执行.
+
+        [B15] 扩展表存在性检查: 迁移模块可声明 ``requires_tables()`` 或
+        ``REQUIRES_TABLES``（表名列表），缺失时记 ``table:<name>``，防止
+        「依赖的迁移记录为已执行但表实际缺失」时静默跑过。
 
         Returns:
             (ok: bool, missing: list[str])
         """
         module = self._load_migration_module(migration_name)
-        if module is None or not hasattr(module, 'prerequisites'):
-            return True, []
-        try:
-            prereqs = module.prerequisites()
-        except Exception as e:
-            logger.warning("[P1] prerequisites() raised for %s: %s", migration_name, e)
+        if module is None:
             return True, []
         missing = []
-        for p in prereqs or []:
-            if not self.is_migration_executed(p):
-                missing.append(p)
+        prereqs = []
+        if hasattr(module, 'prerequisites'):
+            try:
+                prereqs = module.prerequisites() or []
+            except Exception as e:
+                logger.warning("[P1] prerequisites() raised for %s: %s", migration_name, e)
+                missing.append('prerequisites() error: %s' % e)
+        for p in prereqs:
+            if not self.is_migration_executed(str(p)):
+                missing.append(str(p))
+
+        required_tables = []
+        try:
+            if hasattr(module, 'requires_tables'):
+                required_tables = module.requires_tables() or []
+            elif hasattr(module, 'REQUIRES_TABLES'):
+                required_tables = module.REQUIRES_TABLES or []
+        except Exception as e:
+            logger.warning("[B15] requires_tables() raised for %s: %s", migration_name, e)
+            missing.append('requires_tables() error: %s' % e)
+        for table in required_tables:
+            if not self._table_exists(str(table)):
+                missing.append('table:%s' % table)
         return (len(missing) == 0), missing
 
     def verify_migration(self, migration_name: str) -> tuple:

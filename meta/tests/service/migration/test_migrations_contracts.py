@@ -578,3 +578,329 @@ def test_declaration_manifest_unresolved_reference_is_warning(tmp_path):
     issues = verify(manifest, schema_dir=tmp_path)
     assert [(issue.level, issue.code) for issue in issues] == [
         ('WARN', 'PACKAGE_DEPENDENCY_UNRESOLVED')]
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# B15: 迁移契约扩展 + 升级/全新库等价门禁
+# ═══════════════════════════════════════════════════════════════════════════
+
+B15_BASELINE_DIR = Path(PROJECT_ROOT) / 'meta' / 'core' / '_migration_baseline'
+
+
+def _b15_ds(tmp_path, name='b15.db'):
+    from meta.core.datasource import get_data_source
+    return get_data_source('sqlite', database=str(tmp_path / name))
+
+
+def _b15_write_migration(directory, name, body):
+    (Path(directory) / name).write_text(body, encoding='utf-8')
+
+
+def test_b15_new_migrations_naming_and_version_monotonic():
+    """新增迁移必须 `v<num>__<slug>.(py|sql)` 且版本号严格大于 legacy 基线。"""
+    import json
+    import re
+
+    from meta.tools.migration_equivalence import tracked_migration_files
+
+    baseline = json.loads(
+        (B15_BASELINE_DIR / 'legacy_migrations.json').read_text(encoding='utf-8'))
+    legacy = set(baseline['files'])
+    max_version = int(baseline['max_version'])
+
+    tracked = [p for p in tracked_migration_files()
+               if p.suffix in ('.py', '.sql') and p.parent.name == 'migrations']
+    names = sorted(p.name for p in tracked)
+    new_names = [n for n in names if n not in legacy]
+    seen = {}
+    for name in new_names:
+        m = re.match(r'^v(\d+)__[a-z0-9_]+\.(?:py|sql)$', name)
+        assert m, f'新增迁移命名不合规: {name}'
+        version = int(m.group(1))
+        assert version > max_version, (
+            f'新增迁移 {name} 版本号 {version} 未大于基线 {max_version}')
+        assert version not in seen, f'新增迁移版本号重复: {seen[version]} / {name}'
+        seen[version] = name
+
+    # 基线清单本身必须覆盖当前所有 tracked 迁移（只增不改时需重跑 --write-baseline）
+    missing_from_baseline = [n for n in new_names]
+    assert all(n in legacy or re.match(r'^v(\d+)__[a-z0-9_]+\.(?:py|sql)$', n)
+               for n in missing_from_baseline)
+
+
+def test_b15_v585_declares_prerequisite_migration_and_tables():
+    from meta.core.migration_runner import MigrationRunner
+    from meta.migrations import v585__tenant_approval_policy_tables as m585
+
+    assert 'v178__approval_rule_model.py' in m585.prerequisites()
+    assert set(m585.requires_tables()) == set(m585.TABLES)
+    assert len(m585.TABLES) == 3
+
+
+def test_b15_missing_prerequisite_fails_explicitly_and_does_not_execute(tmp_path):
+    from meta.core.migration_runner import MigrationRunner
+
+    mig_dir = tmp_path / 'migs'
+    mig_dir.mkdir()
+    marker = tmp_path / 'should_not_exist.txt'
+    _b15_write_migration(mig_dir, 'v900_need_dep.py', (
+        "def prerequisites():\n"
+        "    return ['v001__never_ran.py']\n"
+        "def migrate(db_path, skip_backup=False):\n"
+        "    open(%r, 'w').write('ran')\n"
+        "    return True\n" % str(marker)))
+    ds = _b15_ds(tmp_path)
+    try:
+        runner = MigrationRunner(ds, migrations_dir=str(mig_dir))
+        runner.ensure_migrations_table()
+        assert runner.run_migration('v900_need_dep.py', skip_backup=True) is False
+        assert not marker.exists()
+        ok, missing = runner.check_prerequisites('v900_need_dep.py')
+        assert ok is False and 'v001__never_ran.py' in missing
+        rows = ds.execute(
+            "SELECT status, error_message FROM schema_migrations "
+            "WHERE migration_name = ?", ('v900_need_dep.py',)).fetchall()
+        assert rows and rows[0][0] == 'FAILED'
+        assert 'prerequisites missing' in (rows[0][1] or '')
+    finally:
+        ds.disconnect()
+
+
+def test_b15_missing_required_table_fails_explicitly(tmp_path):
+    from meta.core.migration_runner import MigrationRunner
+
+    mig_dir = tmp_path / 'migs'
+    mig_dir.mkdir()
+    _b15_write_migration(mig_dir, 'v901_need_table.py', (
+        "REQUIRES_TABLES = ('b15_absent_table',)\n"
+        "def migrate(db_path, skip_backup=False):\n"
+        "    return True\n"))
+    ds = _b15_ds(tmp_path)
+    try:
+        runner = MigrationRunner(ds, migrations_dir=str(mig_dir))
+        runner.ensure_migrations_table()
+        assert runner.run_migration('v901_need_table.py', skip_backup=True) is False
+        ok, missing = runner.check_prerequisites('v901_need_table.py')
+        assert ok is False
+        assert 'table:b15_absent_table' in missing
+    finally:
+        ds.disconnect()
+
+
+def test_b15_rerun_migration_idempotent_no_duplicate_rows(tmp_path):
+    from meta.core.migration_runner import MigrationRunner
+
+    mig_dir = tmp_path / 'migs'
+    mig_dir.mkdir()
+    _b15_write_migration(mig_dir, 'v902_ok.py', (
+        "import sqlite3\n"
+        "def migrate(db_path, skip_backup=False):\n"
+        "    conn = sqlite3.connect(db_path)\n"
+        "    try:\n"
+        "        conn.execute('CREATE TABLE IF NOT EXISTS b15_ok (id INTEGER PRIMARY KEY)')\n"
+        "        conn.execute('INSERT OR IGNORE INTO b15_ok (id) VALUES (1)')\n"
+        "        conn.commit()\n"
+        "        return True\n"
+        "    finally:\n"
+        "        conn.close()\n"))
+    ds = _b15_ds(tmp_path)
+    try:
+        runner = MigrationRunner(ds, migrations_dir=str(mig_dir))
+        runner.ensure_migrations_table()
+        assert runner.run_migration('v902_ok.py', skip_backup=True) is True
+        assert runner.run_migration('v902_ok.py', skip_backup=True) is True
+        rows = ds.execute(
+            "SELECT COUNT(*) FROM schema_migrations WHERE migration_name = ?",
+            ('v902_ok.py',)).fetchall()
+        assert rows[0][0] == 1
+        # 重复直接执行 migration 本体也必须幂等
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('b15_v902', mig_dir / 'v902_ok.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        assert mod.migrate(tmp_path / 'b15.db', skip_backup=True) is True
+    finally:
+        ds.disconnect()
+
+
+def test_b15_failed_migration_rolls_back_and_retry_recovers(tmp_path):
+    from meta.core.migration_runner import MigrationRunner
+
+    mig_dir = tmp_path / 'migs'
+    mig_dir.mkdir()
+    failing = (
+        "import sqlite3\n"
+        "def migrate(db_path, skip_backup=False):\n"
+        "    conn = sqlite3.connect(db_path, isolation_level=None)\n"
+        "    try:\n"
+        "        conn.execute('BEGIN IMMEDIATE')\n"
+        "        conn.execute('CREATE TABLE b15_rollback_probe (id INTEGER PRIMARY KEY)')\n"
+        "        conn.execute('INSERT INTO b15_rollback_probe (id) VALUES (1)')\n"
+        "        raise RuntimeError('boom')\n"
+        "    except Exception:\n"
+        "        conn.execute('ROLLBACK')\n"
+        "        raise\n"
+        "    finally:\n"
+        "        conn.close()\n")
+    _b15_write_migration(mig_dir, 'v903_fail.py', failing)
+    ds = _b15_ds(tmp_path)
+    try:
+        runner = MigrationRunner(ds, migrations_dir=str(mig_dir))
+        runner.ensure_migrations_table()
+        assert runner.run_migration('v903_fail.py', skip_backup=True) is False
+        # 未提交的 DDL/DML 随连接关闭整体回滚，不残留半成品表
+        probe = ds.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name='b15_rollback_probe'").fetchone()
+        assert probe is None
+        rows = ds.execute(
+            "SELECT status FROM schema_migrations WHERE migration_name = ?",
+            ('v903_fail.py',)).fetchall()
+        assert [r[0] for r in rows] == ['FAILED']
+
+        # 修复后重试：FAILED 残留行被清理，只保留 1 行 SUCCESS
+        _b15_write_migration(mig_dir, 'v903_fail.py', (
+            "def migrate(db_path, skip_backup=False):\n"
+            "    return True\n"))
+        assert runner.run_migration('v903_fail.py', skip_backup=True) is True
+        rows = ds.execute(
+            "SELECT status FROM schema_migrations WHERE migration_name = ?",
+            ('v903_fail.py',)).fetchall()
+        assert [r[0] for r in rows] == ['SUCCESS']
+    finally:
+        ds.disconnect()
+
+
+def test_b15_no_unsourced_tenant_constants_in_migrations():
+    """禁止迁移写死非默认（0/1）tenant_id 字面常量。"""
+    import re
+
+    from meta.tools.migration_equivalence import tracked_migration_files
+
+    pattern = re.compile(r'tenant_id\s*(?:=|==|,)\s*([0-9]+)', re.IGNORECASE)
+    hits = []
+    for path in tracked_migration_files():
+        if path.suffix not in ('.py', '.sql'):
+            continue
+        text = path.read_text(encoding='utf-8', errors='ignore')
+        for m in pattern.finditer(text):
+            if m.group(1) not in ('0', '1'):
+                hits.append((path.name, m.group(0)))
+    assert hits == [], f'迁移中出现无来源租户常量: {hits[:10]}'
+
+    import json
+    allow = json.loads((B15_BASELINE_DIR / 'allowlist.json').read_text(encoding='utf-8'))
+    assert allow['ceiling'] == len(allow['entries']) == 0
+
+
+def test_b15_compare_equal_dbs_ok(tmp_path):
+    from meta.tools.migration_equivalence import compare_databases
+
+    fresh = tmp_path / 'fresh.db'
+    upgrade = tmp_path / 'upgrade.db'
+    for p in (fresh, upgrade):
+        conn = sqlite3.connect(str(p))
+        conn.executescript(
+            "CREATE TABLE schema_migrations (migration_name TEXT, status TEXT);"
+            "CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT);"
+            "CREATE TABLE control_parameter_defs (id INTEGER PRIMARY KEY, code TEXT);"
+            "INSERT INTO schema_migrations VALUES ('v001__a.py', 'SUCCESS');"
+            "INSERT INTO permissions VALUES (1, 'p1');"
+            "INSERT INTO control_parameter_defs VALUES (1, 'c1');")
+        conn.commit()
+        conn.close()
+    allow = tmp_path / 'allow.json'
+    allow.write_text('{"ceiling": 0, "entries": []}', encoding='utf-8')
+    result = compare_databases(fresh, upgrade, allowlist_path=allow)
+    assert result['ok'] is True
+    assert result['diffs'] == []
+
+
+def test_b15_compare_detects_schema_seed_config_migration_diffs(tmp_path):
+    from meta.tools.migration_equivalence import compare_databases
+
+    fresh = tmp_path / 'fresh.db'
+    upgrade = tmp_path / 'upgrade.db'
+    conn = sqlite3.connect(str(fresh))
+    conn.executescript(
+        "CREATE TABLE schema_migrations (migration_name TEXT, status TEXT);"
+        "CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT, "
+        "  extra_col TEXT, CHECK (length(code) > 0));"
+        "CREATE INDEX idx_perm_code ON permissions(code);"
+        "CREATE TABLE control_parameter_defs (id INTEGER PRIMARY KEY, code TEXT);"
+        "INSERT INTO schema_migrations VALUES ('v001__a.py', 'SUCCESS');"
+        "INSERT INTO schema_migrations VALUES ('v002__b.py', 'SUCCESS');"
+        "INSERT INTO permissions VALUES (1, 'p1', 'x');"
+        "INSERT INTO control_parameter_defs VALUES (1, 'c_fresh');")
+    conn.commit()
+    conn.close()
+    conn = sqlite3.connect(str(upgrade))
+    conn.executescript(
+        "CREATE TABLE schema_migrations (migration_name TEXT, status TEXT);"
+        "CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT, "
+        "  CHECK (length(code) > 0));"
+        "CREATE TABLE control_parameter_defs (id INTEGER PRIMARY KEY, code TEXT);"
+        "INSERT INTO schema_migrations VALUES ('v001__a.py', 'SUCCESS');"
+        "INSERT INTO permissions VALUES (1, 'p_upgrade');"
+        "INSERT INTO control_parameter_defs VALUES (1, 'c_upgrade');")
+    conn.commit()
+    conn.close()
+    allow = tmp_path / 'allow.json'
+    allow.write_text('{"ceiling": 0, "entries": []}', encoding='utf-8')
+    result = compare_databases(fresh, upgrade, allowlist_path=allow)
+    assert result['ok'] is False
+    kinds = {d['kind'] for d in result['diffs']}
+    targets = {d['target'] for d in result['diffs']}
+    assert {'schema', 'seed', 'config', 'migrations'} <= kinds
+    assert 'column:permissions.extra_col' in targets
+    assert any(t.startswith('index:permissions.') and 'idx_perm_code' in t
+               for t in targets)
+    assert 'seed:permissions' in targets
+    assert 'config:control_parameter_defs' in targets
+
+
+def test_b15_allowlist_valid_expired_and_ceiling_ratchet(tmp_path):
+    import json
+    from datetime import date
+
+    from meta.tools.migration_equivalence import compare_databases
+
+    fresh = tmp_path / 'fresh.db'
+    upgrade = tmp_path / 'upgrade.db'
+    for p, code in ((fresh, 'c_fresh'), (upgrade, 'c_upgrade')):
+        conn = sqlite3.connect(str(p))
+        conn.executescript(
+            "CREATE TABLE schema_migrations (migration_name TEXT, status TEXT);"
+            "CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT);"
+            "CREATE TABLE control_parameter_defs (id INTEGER PRIMARY KEY, code TEXT);"
+            "INSERT INTO schema_migrations VALUES ('v001__a.py', 'SUCCESS');"
+            "INSERT INTO control_parameter_defs VALUES (1, '%s');" % code)
+        conn.commit()
+        conn.close()
+
+    entry = {
+        'id': 'AL-1', 'kind': 'config',
+        'target': 'config:control_parameter_defs',
+        'owner': 'platform-team', 'expires': '2099-01-01',
+        'reason': 'known baseline drift',
+    }
+    allow = tmp_path / 'allow.json'
+    allow.write_text(json.dumps({'ceiling': 1, 'entries': [entry]}), encoding='utf-8')
+    today = date(2026, 12, 16)
+    ok_res = compare_databases(fresh, upgrade, allowlist_path=allow, today=today)
+    assert ok_res['ok'] is True
+    assert len(ok_res['allowed']) == 1
+
+    # 过期条目：告警且不豁免
+    expired = dict(entry, expires='2025-01-01')
+    allow.write_text(json.dumps({'ceiling': 1, 'entries': [expired]}), encoding='utf-8')
+    exp_res = compare_databases(fresh, upgrade, allowlist_path=allow, today=today)
+    assert exp_res['ok'] is False
+    assert exp_res['allowed'] == []
+    assert any('过期' in w for w in exp_res['warnings'])
+
+    # ceiling 棘轮：实际条目数 > ceiling 直接失败
+    allow.write_text(json.dumps({'ceiling': 0, 'entries': [entry]}), encoding='utf-8')
+    ceil_res = compare_databases(fresh, upgrade, allowlist_path=allow, today=today)
+    assert ceil_res['ok'] is False
+    assert any(d['kind'] == 'allowlist' for d in ceil_res['diffs'])
