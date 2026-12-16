@@ -69,6 +69,26 @@ def reset_tenant_column_cache(table: Optional[str] = None) -> int:
     return len(keys)
 
 
+def _probe_column_exists(data_source: Any, table: str, column: str) -> bool:
+    """跨方言探测列是否存在。
+
+    [PG Phase 1] PostgreSQL 不能用 PRAGMA；且失败探测若在事务内执行非法 SQL
+    会中止整个事务（异常被吞后后续语句全部报 ``current transaction is aborted``），
+    改用 information_schema 查询（表不存在也是空结果，不会破坏事务）。
+    """
+    dialect = str(getattr(data_source, 'dialect', '') or '').lower()
+    if dialect in ('postgresql', 'pg'):
+        cursor = data_source.execute(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() "
+            "AND table_name = %s AND column_name = %s LIMIT 1",
+            (table, column),
+        )
+        return bool(cursor.fetchall())
+    rows = data_source.execute('PRAGMA table_info("%s")' % table).fetchall()
+    return any(row[1] == column for row in rows)
+
+
 def has_tenant_column(data_source: Any, table: str) -> bool:
     """探测表是否有 tenant_id 列（按库路径 + 表名缓存）。"""
     if data_source is None:
@@ -78,8 +98,7 @@ def has_tenant_column(data_source: Any, table: str) -> bool:
     if cached is not None:
         return cached
     try:
-        rows = data_source.execute('PRAGMA table_info("%s")' % table).fetchall()
-        has = any(row[1] == 'tenant_id' for row in rows)
+        has = _probe_column_exists(data_source, table, 'tenant_id')
     except Exception as e:  # noqa: BLE001 - 兼容桩数据源 / 未连接
         logger.debug('[TenantSqlGuard] probe %s failed: %s', table, e)
         has = False
@@ -101,8 +120,7 @@ def has_uid_column(data_source: Any, table_name: str) -> bool:
     if cached is not None:
         return cached
     try:
-        rows = data_source.execute('PRAGMA table_info("%s")' % table_name).fetchall()
-        has = any(row[1] == 'uid' for row in rows)
+        has = _probe_column_exists(data_source, table_name, 'uid')
     except Exception as e:  # noqa: BLE001 - 兼容桩数据源 / 未连接
         logger.debug('[TenantSqlGuard] uid probe %s failed: %s', table_name, e)
         has = False

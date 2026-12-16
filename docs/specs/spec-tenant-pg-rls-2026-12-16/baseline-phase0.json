@@ -1,0 +1,1635 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-16T21:40:12+08:00",
+  "spec": "docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md",
+  "scope": {
+    "production_files_scanned": 2023,
+    "scan_errors": [
+      "meta/api/API_TEMPLATE.py",
+      "meta/migrations/v141__customer_rate_table_defaults.py",
+      "meta/migrations/v533__hcm_absence_reason_dictionary.py"
+    ]
+  },
+  "tenant_tables": {
+    "tenant_scoped": 486,
+    "platform": 26,
+    "exempt": 7,
+    "exempt_tables": [
+      "attribute_definitions",
+      "attribute_scopes",
+      "batch_attribute_values",
+      "item_attribute_values",
+      "party_attribute_values",
+      "supplier_form_answer",
+      "supplier_form_template_version"
+    ],
+    "exempt_details": [
+      {
+        "table": "attribute_definitions",
+        "reason": ""
+      },
+      {
+        "table": "attribute_scopes",
+        "reason": ""
+      },
+      {
+        "table": "batch_attribute_values",
+        "reason": ""
+      },
+      {
+        "table": "item_attribute_values",
+        "reason": ""
+      },
+      {
+        "table": "party_attribute_values",
+        "reason": ""
+      },
+      {
+        "table": "supplier_form_answer",
+        "reason": "答案随应答隔离，租户归属由父表 supplier_form_response 表达，无独立 tenant_id"
+      },
+      {
+        "table": "supplier_form_template_version",
+        "reason": "模板版本为平台级配置，由 supplier_form_response.template_version_id 锁定，无租户维度"
+      }
+    ],
+    "platform_views": 1,
+    "schema_shared": 4,
+    "schema_shared_tables": [
+      "document_types",
+      "line_types",
+      "reason_codes",
+      "stock_segment_stocking_policies"
+    ],
+    "all_tables": 523,
+    "scope_fingerprint": "aa85c87121150739241edaf2abb4b03baefffd39473b32be35685e6f118d1840",
+    "note": "真源 meta/core/tenancy.py；未分类表由 meta/tests/service/tenant/test_tenant_core_all.py::test_every_table_is_classified 拦截"
+  },
+  "raw_sql_guard": {
+    "ledger_path": "meta/tests/service/tenant/tenant_raw_sql_baseline.json",
+    "files_snapshot_path": "meta/tests/service/tenant/tenant_raw_sql_files.json",
+    "latest": {
+      "business": {
+        "date": "2026-12-16",
+        "literal": 334,
+        "dynamic": 288,
+        "write": 37
+      },
+      "meta_other": {
+        "date": "2026-12-16",
+        "literal": 170,
+        "dynamic": 307,
+        "write": 45
+      }
+    },
+    "ledger_fingerprint": "aa85c87121150739241edaf2abb4b03baefffd39473b32be35685e6f118d1840",
+    "fingerprint_matches_current": true,
+    "files_snapshot": {
+      "files_with_findings": 322,
+      "totals": {
+        "literal": 504,
+        "dynamic": 595,
+        "write": 82
+      }
+    }
+  },
+  "runtime": {
+    "env": {
+      "TENANT_REQUIRE_CONTEXT": null,
+      "TENANT_SQL_REWRITE": null,
+      "TENANT_ENFORCE_ENABLED": null
+    },
+    "note": "进程内计数器快照；本脚本不执行业务流量，通常为 0",
+    "get_fallback_stats": {
+      "count": 0,
+      "sites": []
+    },
+    "get_rewrite_stats": {
+      "calls": 0,
+      "skipped": 0,
+      "rewritten": 0,
+      "failed": 0,
+      "skipped_no_column": 0
+    }
+  },
+  "metrics": {
+    "system_scope_calls": {
+      "total": 3,
+      "files_count": 3,
+      "files": {
+        "meta/core/tenant_context.py": 1,
+        "meta/services/document_extraction/worker.py": 1,
+        "meta/services/self_service_document_registry.py": 1
+      }
+    },
+    "current_tenant_id_calls": {
+      "total": 184,
+      "files_count": 95,
+      "files": {
+        "meta/api/access_audit_api.py": 1,
+        "meta/api/auth_api.py": 1,
+        "meta/api/job_admin_api.py": 1,
+        "meta/api/org_api.py": 1,
+        "meta/api/pii_export_api.py": 3,
+        "meta/api/pii_reveal_api.py": 3,
+        "meta/api/rf_telemetry_api.py": 1,
+        "meta/api/role_api.py": 1,
+        "meta/api/self_service_api.py": 3,
+        "meta/api/signature_api.py": 1,
+        "meta/api/task_board_api.py": 2,
+        "meta/api/wms_mobile_api.py": 5,
+        "meta/core/action_executor.py": 2,
+        "meta/core/activity_log.py": 1,
+        "meta/core/attribute_provider.py": 1,
+        "meta/core/bo_framework.py": 1,
+        "meta/core/collab_identity.py": 1,
+        "meta/core/control_parameter_service.py": 1,
+        "meta/core/fulfillment_reconcile.py": 1,
+        "meta/core/interceptors/tenant_isolation_interceptor.py": 1,
+        "meta/core/job_run_store.py": 1,
+        "meta/core/meta_repository.py": 1,
+        "meta/core/migration/config_adapter.py": 1,
+        "meta/core/migration/data_adapter.py": 1,
+        "meta/core/migration/kernel.py": 1,
+        "meta/core/number_sequence_engine.py": 1,
+        "meta/core/perm_cache.py": 1,
+        "meta/core/pii_field_guard.py": 1,
+        "meta/core/rule_executor.py": 2,
+        "meta/core/rule_trace_service.py": 2,
+        "meta/core/sql_adapters.py": 1,
+        "meta/core/tenant_context.py": 3,
+        "meta/core/tenant_sql_guard.py": 2,
+        "meta/core/workflow_engine.py": 1,
+        "meta/handlers/signature_handlers.py": 1,
+        "meta/services/absence_batch_ops_service.py": 1,
+        "meta/services/absence_ops_service.py": 1,
+        "meta/services/activity_timeline_service.py": 1,
+        "meta/services/approval_task_service.py": 1,
+        "meta/services/assignment_package_service.py": 1,
+        "meta/services/assignment_permission_grant_service.py": 1,
+        "meta/services/attachment_service.py": 2,
+        "meta/services/attachment_storage.py": 1,
+        "meta/services/attendance_approval_service.py": 1,
+        "meta/services/attendance_ops_service.py": 1,
+        "meta/services/attendance_shift_swap_service.py": 1,
+        "meta/services/attribute_value_service.py": 1,
+        "meta/services/benefit_actions.py": 1,
+        "meta/services/benefit_self_service.py": 1,
+        "meta/services/case_intake.py": 2,
+        "meta/services/case_remediation_task.py": 1,
+        "meta/services/case_service.py": 1,
+        "meta/services/contract_clause_rule_service.py": 2,
+        "meta/services/data_permission_service.py": 1,
+        "meta/services/delivery_discrepancy_confirm.py": 1,
+        "meta/services/document_extraction/api_service.py": 1,
+        "meta/services/document_number_service.py": 2,
+        "meta/services/employee_lifecycle_service.py": 5,
+        "meta/services/employee_lifecycle_support.py": 1,
+        "meta/services/employee_self_service_service.py": 1,
+        "meta/services/engineering_change_service.py": 1,
+        "meta/services/external_worker_account_service.py": 1,
+        "meta/services/external_worker_settlement_service.py": 1,
+        "meta/services/gig_assignment_service.py": 1,
+        "meta/services/headcount_check_service.py": 3,
+        "meta/services/helpdesk.py": 1,
+        "meta/services/internal_opportunity_service.py": 1,
+        "meta/services/inventory_count_service.py": 1,
+        "meta/services/journey_service.py": 1,
+        "meta/services/kb_article_service.py": 2,
+        "meta/services/org_membership_projection_service.py": 1,
+        "meta/services/org_party_mirror_service.py": 1,
+        "meta/services/org_service.py": 1,
+        "meta/services/payroll_result_service.py": 1,
+        "meta/services/permission_cache.py": 1,
+        "meta/services/permission_service.py": 1,
+        "meta/services/piece_rate_service.py": 1,
+        "meta/services/print_service.py": 1,
+        "meta/services/print_template_service.py": 1,
+        "meta/services/process_instance_service.py": 1,
+        "meta/services/query_service.py": 1,
+        "meta/services/retail_common.py": 1,
+        "meta/services/rule_catalog_service.py": 2,
+        "meta/services/sales_order_header_discount_service.py": 1,
+        "meta/services/sales_order_refund_service.py": 1,
+        "meta/services/security_member_exception_service.py": 1,
+        "meta/services/self_service_evidence_storage.py": 1,
+        "meta/services/shipment_service.py": 2,
+        "meta/services/skill_service.py": 1,
+        "meta/services/strategic_contract_clause_triggers.py": 3,
+        "meta/services/supplier_award_service.py": 36,
+        "meta/services/supplier_negotiation_service.py": 18,
+        "meta/services/uom_conversion_guard_service.py": 6,
+        "meta/services/work_execution_service.py": 1,
+        "meta/tools/billing_due_list.py": 1
+      }
+    },
+    "sqlite3_connect": {
+      "calls": 1538,
+      "files_count": 660,
+      "files": {
+        "meta/api/db_admin_api.py": 8,
+        "meta/api/unified_permission_api.py": 2,
+        "meta/core/app_builder.py": 2,
+        "meta/core/async_audit_writer.py": 1,
+        "meta/core/bo_completeness.py": 2,
+        "meta/core/datasource.py": 1,
+        "meta/core/db_config_detector.py": 1,
+        "meta/core/db_heartbeat.py": 2,
+        "meta/core/declaration_guard.py": 2,
+        "meta/core/derivation_pipeline.py": 9,
+        "meta/core/effective_intent_checker.py": 2,
+        "meta/core/effective_intent_dao.py": 1,
+        "meta/core/fulfillment_source_profile.py": 1,
+        "meta/core/intent_resolver.py": 1,
+        "meta/core/intent_scope_adapter.py": 2,
+        "meta/core/migration_runner.py": 1,
+        "meta/core/permission_rule_v2_dao.py": 1,
+        "meta/core/permission_system_comparator.py": 2,
+        "meta/core/pricing_seed.py": 2,
+        "meta/core/safe_connect.py": 1,
+        "meta/core/schema_generator.py": 1,
+        "meta/core/seed_generator.py": 1,
+        "meta/core/sql_connection_pool.py": 1,
+        "meta/database/run_ssot_migration.py": 1,
+        "meta/dev/add_missing_data.py": 1,
+        "meta/dev/add_test_data_v2.py": 1,
+        "meta/dev/add_v1_data.py": 1,
+        "meta/dev/check_products.py": 1,
+        "meta/dev/init_test_data.py": 1,
+        "meta/edge/offline_queue.py": 1,
+        "meta/migrations/2026_06_28_bug_v031_sm_domain_id_trigger.py": 2,
+        "meta/migrations/_check_dbs.py": 1,
+        "meta/migrations/_fix_and_migrate.py": 1,
+        "meta/migrations/add_log_category_and_level.py": 2,
+        "meta/migrations/add_object_owd_2026.py": 2,
+        "meta/migrations/add_password_enhancement_fields.py": 1,
+        "meta/migrations/add_performance_indexes.py": 2,
+        "meta/migrations/add_performance_indexes_v2.py": 1,
+        "meta/migrations/add_performance_indexes_v3.py": 1,
+        "meta/migrations/add_permission_rules_v2.py": 3,
+        "meta/migrations/add_relationship_columns.py": 2,
+        "meta/migrations/add_role_dim_scope_bo_id_2026.py": 2,
+        "meta/migrations/add_role_intents_2026.py": 2,
+        "meta/migrations/add_role_permissions_granted.py": 1,
+        "meta/migrations/add_token_version.py": 1,
+        "meta/migrations/add_version_column.py": 1,
+        "meta/migrations/compensate_association_audit.py": 1,
+        "meta/migrations/create_org_functions.py": 1,
+        "meta/migrations/drop_user_group_member_count.py": 1,
+        "meta/migrations/drop_user_roles_table.py": 1,
+        "meta/migrations/enhance_audit_log_v2.py": 1,
+        "meta/migrations/fix_version_consistency.py": 1,
+        "meta/migrations/fix_version_unique_index.py": 1,
+        "meta/migrations/migrate_dimension_scopes_to_v2.py": 3,
+        "meta/migrations/migrate_rules_to_v2.py": 2,
+        "meta/migrations/recover_db.py": 2,
+        "meta/migrations/remove_aa_diagram_menu_2026.py": 1,
+        "meta/migrations/rename_product_management_menu_2026.py": 1,
+        "meta/migrations/v007_45_add_audit_logs_created_at_epoch.py": 1,
+        "meta/migrations/v007_50_add_audit_union_view.py": 2,
+        "meta/migrations/v007_51_add_updated_at_materialized.py": 2,
+        "meta/migrations/v070__rename_roles_to_permission_sets.py": 3,
+        "meta/migrations/v071__drop_p13_t3_residue_tables.py": 2,
+        "meta/migrations/v072__rename_user_groups_to_orgs.py": 3,
+        "meta/migrations/v073__create_org_functions.py": 3,
+        "meta/migrations/v074__spec16_hide_legacy_org_menus_and_fix_dpr.py": 3,
+        "meta/migrations/v075__org_management_under_user_permission.py": 3,
+        "meta/migrations/v076__add_permission_matrix_columns.py": 3,
+        "meta/migrations/v077__drop_role_id_after_permission_set_id_backfill.py": 1,
+        "meta/migrations/v078__drop_legacy_user_list_menus.py": 4,
+        "meta/migrations/v079__seed_permission_set_dimension_scopes.py": 4,
+        "meta/migrations/v080__backup_spec16_legacy_tables.py": 3,
+        "meta/migrations/v081__drop_spec16_legacy_tables.py": 2,
+        "meta/migrations/v082__add_unified_columns_to_data_permission_rules.py": 3,
+        "meta/migrations/v083__normalize_permission_set_dimension_scopes_to_ids.py": 3,
+        "meta/migrations/v084__org_admin_delegation_m2.py": 3,
+        "meta/migrations/v085__add_bizkey_code_indexes.py": 3,
+        "meta/migrations/v086__v071_residue_recovery.py": 2,
+        "meta/migrations/v087__backfill_permission_set_id_and_org_id.py": 2,
+        "meta/migrations/v088__deprecate_manager_id_and_is_manager.py": 2,
+        "meta/migrations/v089__drop_legacy_user_group_and_role_tables.py": 2,
+        "meta/migrations/v090__create_installed_apps.py": 3,
+        "meta/migrations/v091__master_data_parent_menu.py": 3,
+        "meta/migrations/v092__material_momp_page.py": 3,
+        "meta/migrations/v093__party_momp_page.py": 3,
+        "meta/migrations/v094__calc_procedure_step.py": 3,
+        "meta/migrations/v096__backfill_org_party_internal.py": 3,
+        "meta/migrations/v097__rename_party_menu_label.py": 2,
+        "meta/migrations/v098__retire_account_menus.py": 3,
+        "meta/migrations/v099__location_momp_page.py": 3,
+        "meta/migrations/v100__region_momp_page.py": 3,
+        "meta/migrations/v101__address_menu_permissions.py": 3,
+        "meta/migrations/v102__calendar_menu_permissions.py": 3,
+        "meta/migrations/v103__calendar_momp_page.py": 3,
+        "meta/migrations/v104__uom_group_tier.py": 3,
+        "meta/migrations/v105__org_momp_page.py": 3,
+        "meta/migrations/v106__sourcing_rule.py": 3,
+        "meta/migrations/v107__sourcing_rule_menu.py": 3,
+        "meta/migrations/v108__sales_config_menu.py": 3,
+        "meta/migrations/v109__incoterm_menu.py": 3,
+        "meta/migrations/v110__attribute_dictionary.py": 3,
+        "meta/migrations/v110__type_definition_menu.py": 3,
+        "meta/migrations/v110__type_definitions.py": 3,
+        "meta/migrations/v111__item_attribute_value_dictionary_bridge.py": 2,
+        "meta/migrations/v111__tax_menu.py": 3,
+        "meta/migrations/v112__item_structure_menu.py": 3,
+        "meta/migrations/v113__item_structure_attribute_permissions.py": 2,
+        "meta/migrations/v114__config_rule_and_configuration_permissions.py": 2,
+        "meta/migrations/v114__type_definition_naming.py": 3,
+        "meta/migrations/v115__type_definition_object_naming.py": 3,
+        "meta/migrations/v116__type_definition_legacy_menu_cleanup.py": 3,
+        "meta/migrations/v117__configuration_price_and_materialize_fields.py": 2,
+        "meta/migrations/v118__legacy_sales_index_cleanup.py": 3,
+        "meta/migrations/v119__sales_order_wave0_control_parameters.py": 3,
+        "meta/migrations/v120__sales_order_wave0_seed.py": 3,
+        "meta/migrations/v121__sales_order_menu.py": 3,
+        "meta/migrations/v122__sales_order_line_expand.py": 2,
+        "meta/migrations/v123__pricing_chain_seed.py": 3,
+        "meta/migrations/v124__pricing_determination_menu.py": 3,
+        "meta/migrations/v125__customer_sales_org.py": 3,
+        "meta/migrations/v126__party_address.py": 3,
+        "meta/migrations/v127__salesperson_and_assignment.py": 3,
+        "meta/migrations/v130__customer_dimension_key.py": 3,
+        "meta/migrations/v131__pricing_discount.py": 3,
+        "meta/migrations/v132__territory.py": 3,
+        "meta/migrations/v133__territory_account_assignment.py": 3,
+        "meta/migrations/v134__sales_order_territory.py": 3,
+        "meta/migrations/v135__territory_hub.py": 3,
+        "meta/migrations/v136__item_sales_uom.py": 3,
+        "meta/migrations/v137__division.py": 3,
+        "meta/migrations/v138__retire_legacy_role_tables.py": 3,
+        "meta/migrations/v138__sales_order_schedule.py": 3,
+        "meta/migrations/v139__sales_order_exchange_rate_snapshot.py": 2,
+        "meta/migrations/v139__sales_order_schedule_billing.py": 2,
+        "meta/migrations/v140__sales_order_header_discount.py": 3,
+        "meta/migrations/v142__sales_order_return_reference.py": 3,
+        "meta/migrations/v143__item_order_quantity_rules.py": 2,
+        "meta/migrations/v144__rounding_unification.py": 3,
+        "meta/migrations/v145__sales_order_fulfillment_status.py": 2,
+        "meta/migrations/v146__line_types_view_delivery_relevant.py": 3,
+        "meta/migrations/v147__sales_order_fulfillment_derived_at.py": 2,
+        "meta/migrations/v148__audit_change_set.py": 3,
+        "meta/migrations/v149__document_revision_foundation.py": 3,
+        "meta/migrations/v150__change_request_foundation.py": 3,
+        "meta/migrations/v151__sales_order_line_address_snapshot.py": 3,
+        "meta/migrations/v152__pricing_org_dimension_key.py": 3,
+        "meta/migrations/v153__pricing_customer_group_dimension.py": 3,
+        "meta/migrations/v154__provision_task_domain_tables.py": 2,
+        "meta/migrations/v155__retire_scheduled_tasks.py": 3,
+        "meta/migrations/v156__adopt_task_infra_tables.py": 2,
+        "meta/migrations/v157__retire_ai_async_tasks.py": 3,
+        "meta/migrations/v158__archive_task_executions.py": 3,
+        "meta/migrations/v159__fix_calc_result_level.py": 3,
+        "meta/migrations/v160__shipment_foundation.py": 3,
+        "meta/migrations/v161__work_order_sla_foundation.py": 3,
+        "meta/migrations/v162__service_schedule_kind_enable.py": 2,
+        "meta/migrations/v163__work_order_production_components.py": 3,
+        "meta/migrations/v164__fulfillment_orders_foundation.py": 3,
+        "meta/migrations/v165__freeze_task_executions.py": 3,
+        "meta/migrations/v166__retire_task_execution_ledger.py": 3,
+        "meta/migrations/v167__variant_item_provenance_and_permissions.py": 2,
+        "meta/migrations/v168__demand_entry_foundation.py": 3,
+        "meta/migrations/v169__requisition_document_type.py": 3,
+        "meta/migrations/v170__document_type_platform.py": 3,
+        "meta/migrations/v171__sales_order_document_type_naming.py": 3,
+        "meta/migrations/v172__project_object_p1.py": 3,
+        "meta/migrations/v173__demand_entry_approval_parameters.py": 3,
+        "meta/migrations/v174__demand_entry_party_fk_fix.py": 3,
+        "meta/migrations/v174__project_type_seed.py": 3,
+        "meta/migrations/v175__resource_domain_foundation.py": 3,
+        "meta/migrations/v175__work_order_project_id.py": 3,
+        "meta/migrations/v176__resource_domain_p2b.py": 3,
+        "meta/migrations/v176__sla_milestone_project_id.py": 3,
+        "meta/migrations/v177__purchase_order_object.py": 3,
+        "meta/migrations/v177__shipment_project_id.py": 3,
+        "meta/migrations/v178__approval_rule_model.py": 3,
+        "meta/migrations/v178__configuration_project_id.py": 3,
+        "meta/migrations/v179__project_task_p15.py": 3,
+        "meta/migrations/v179__purchase_pricing.py": 3,
+        "meta/migrations/v180__resource_availability.py": 3,
+        "meta/migrations/v181__purchase_order_menu_reconcile.py": 2,
+        "meta/migrations/v182__time_entry_labor_view.py": 3,
+        "meta/migrations/v183__fulfillment_order_project_id.py": 3,
+        "meta/migrations/v184__work_order_operation_definition_trace.py": 3,
+        "meta/migrations/v185__employee_master.py": 3,
+        "meta/migrations/v186__receipt_object.py": 3,
+        "meta/migrations/v187__receipt_menu_reconcile.py": 2,
+        "meta/migrations/v188__routing_p4a.py": 3,
+        "meta/migrations/v189__employee_tbd_p4.py": 3,
+        "meta/migrations/v190__transfer_order_object.py": 3,
+        "meta/migrations/v191__routing_p4b_1.py": 3,
+        "meta/migrations/v191__transfer_order_tbd_b1.py": 3,
+        "meta/migrations/v192__routing_p4b_2.py": 3,
+        "meta/migrations/v193__transfer_shipment.py": 3,
+        "meta/migrations/v194__transfer_order_approval.py": 3,
+        "meta/migrations/v195__purchase_legal_entity.py": 3,
+        "meta/migrations/v196__batch_foundation.py": 3,
+        "meta/migrations/v197__receipt_inventory_org.py": 3,
+        "meta/migrations/v198__location_org.py": 3,
+        "meta/migrations/v199__routing_p5.py": 3,
+        "meta/migrations/v200__engineering_change.py": 3,
+        "meta/migrations/v201__inventory_foundation.py": 3,
+        "meta/migrations/v202__serial_number_model.py": 3,
+        "meta/migrations/v203__inventory_adjustment.py": 3,
+        "meta/migrations/v204__inventory_work_order_receipt_type.py": 2,
+        "meta/migrations/v205__inventory_segment_reservation.py": 3,
+        "meta/migrations/v206__project_design_mode.py": 2,
+        "meta/migrations/v207__project_task_index.py": 3,
+        "meta/migrations/v208__work_order_project_task.py": 2,
+        "meta/migrations/v209__project_structure_baseline.py": 2,
+        "meta/migrations/v210__sales_order_line_project_task.py": 3,
+        "meta/migrations/v211__handling_unit.py": 3,
+        "meta/migrations/v212__transfer_line_hu.py": 2,
+        "meta/migrations/v213__handling_unit_momp.py": 3,
+        "meta/migrations/v214__doc_flow_shipment_issue_rule.py": 3,
+        "meta/migrations/v215__doc_flow_stage2_rules.py": 2,
+        "meta/migrations/v216__document_hu_links.py": 3,
+        "meta/migrations/v217__handling_unit_status.py": 3,
+        "meta/migrations/v218__reservation_closed_status.py": 3,
+        "meta/migrations/v219__demand_trace_graph_view.py": 2,
+        "meta/migrations/v220__document_hu_link_view.py": 3,
+        "meta/migrations/v221__hu_seal_workbench.py": 3,
+        "meta/migrations/v222__doc_flow_return_shipment_rule.py": 2,
+        "meta/migrations/v223__shipment_reverse.py": 3,
+        "meta/migrations/v224__inventory_balance_received_date.py": 2,
+        "meta/migrations/v225__inventory_aging_report_menu.py": 2,
+        "meta/migrations/v226__transfer_order_reverse.py": 3,
+        "meta/migrations/v227__purchase_return_object.py": 3,
+        "meta/migrations/v228__change_events_retention.py": 3,
+        "meta/migrations/v228__org_scope_phase2.py": 3,
+        "meta/migrations/v229__item_revision.py": 3,
+        "meta/migrations/v229__permission_sets_drop_priority.py": 3,
+        "meta/migrations/v230__platform_common_capabilities.py": 3,
+        "meta/migrations/v230__rule_center_permissions.py": 2,
+        "meta/migrations/v230__unordered_receipt.py": 3,
+        "meta/migrations/v231__doc_flow_transfer_doc_rules.py": 3,
+        "meta/migrations/v231__rule_hold.py": 3,
+        "meta/migrations/v231__work_order_mts.py": 3,
+        "meta/migrations/v232__attribute_promotion.py": 3,
+        "meta/migrations/v233__control_parameter_tolerance_fields.py": 3,
+        "meta/migrations/v236__customer_invoice.py": 3,
+        "meta/migrations/v237__customer_invoice_document_category.py": 1,
+        "meta/migrations/v238__customer_invoice_line_price_diff.py": 1,
+        "meta/migrations/v239__customer_invoice_permissions_menu.py": 1,
+        "meta/migrations/v240__customer_invoice_credit_doc_flow.py": 1,
+        "meta/migrations/v241__customer_invoice_billing_plan.py": 1,
+        "meta/migrations/v242__customer_invoice_wave_c.py": 1,
+        "meta/migrations/v243__customer_invoice_document_role.py": 1,
+        "meta/migrations/v244__customer_invoice_pricing_trace.py": 1,
+        "meta/migrations/v245__customer_invoice_fee_line_types.py": 1,
+        "meta/migrations/v246__background_job_infrastructure.py": 2,
+        "meta/migrations/v247__job_bo_action_seed.py": 2,
+        "meta/migrations/v247__sales_order_schedule_billing_fixed_amount.py": 1,
+        "meta/migrations/v248__service_confirmation_invoice.py": 1,
+        "meta/migrations/v249__normalize_permission_codes.py": 2,
+        "meta/migrations/v250__seed_referenced_permission_codes.py": 2,
+        "meta/migrations/v251__normalize_menu_permission_codes.py": 2,
+        "meta/migrations/v252__vendor_invoice_object.py": 1,
+        "meta/migrations/v253__vendor_invoice_type_seed.py": 1,
+        "meta/migrations/v254__vendor_invoice_doc_flow.py": 1,
+        "meta/migrations/v255__vendor_invoice_actions.py": 1,
+        "meta/migrations/v256__align_status_check.py": 2,
+        "meta/migrations/v257__align_types_and_checks.py": 2,
+        "meta/migrations/v258__vendor_invoice_reversal.py": 1,
+        "meta/migrations/v259__vendor_invoice_adjustment.py": 1,
+        "meta/migrations/v260__vendor_invoice_amount_columns.py": 1,
+        "meta/migrations/v261__vendor_invoice_match_mode_default.py": 1,
+        "meta/migrations/v262__vendor_invoice_line_price_trace.py": 1,
+        "meta/migrations/v263__vendor_invoice_pricing_mode_seed.py": 1,
+        "meta/migrations/v264__vendor_invoice_charge_line_seed.py": 1,
+        "meta/migrations/v264__vendor_invoice_line_types_and_tax_params.py": 1,
+        "meta/migrations/v265__amount_trace_permission.py": 2,
+        "meta/migrations/v266__control_parameter_domain_billing.py": 3,
+        "meta/migrations/v267__check_relax_receipts_work_orders.py": 3,
+        "meta/migrations/v268__vendor_invoice_charge_allocation.py": 1,
+        "meta/migrations/v269__platform_attachment.py": 1,
+        "meta/migrations/v270__task_runs_progress.py": 2,
+        "meta/migrations/v271__export_cascade_job.py": 2,
+        "meta/migrations/v271__vendor_invoice_schedule.py": 1,
+        "meta/migrations/v272__vendor_invoice_payable_views.py": 1,
+        "meta/migrations/v273__vendor_return_open_amount.py": 1,
+        "meta/migrations/v274__print_platform.py": 1,
+        "meta/migrations/v275__print_document_job.py": 2,
+        "meta/migrations/v275__vendor_invoice_posting_policy_params.py": 1,
+        "meta/migrations/v276__approval_ssot.py": 2,
+        "meta/migrations/v276__drop_vendor_invoice_dead_rule.py": 1,
+        "meta/migrations/v277__sales_contract.py": 1,
+        "meta/migrations/v277__task_participation_delegation.py": 2,
+        "meta/migrations/v278__sales_contract_links.py": 1,
+        "meta/migrations/v278__task_engine_generic.py": 2,
+        "meta/migrations/v279__integration_module.py": 2,
+        "meta/migrations/v279__sales_contract_doc_flow_rule.py": 1,
+        "meta/migrations/v280__sales_contract_type_seed.py": 3,
+        "meta/migrations/v280__subscription_connection_ref.py": 2,
+        "meta/migrations/v281__sales_contract_line_service_fields.py": 2,
+        "meta/migrations/v281__staging_unique_key.py": 2,
+        "meta/migrations/v282__doc_flow_lookup.py": 2,
+        "meta/migrations/v282__sales_contract_previous_contract.py": 3,
+        "meta/migrations/v283__notification_rule_delivery.py": 2,
+        "meta/migrations/v283__sales_contract_schedule.py": 1,
+        "meta/migrations/v284__project_menu_permission_codes.py": 2,
+        "meta/migrations/v284__sales_contract_line_measure.py": 2,
+        "meta/migrations/v285__inventory_initialization_gate.py": 1,
+        "meta/migrations/v285__sales_contract_approval.py": 3,
+        "meta/migrations/v286__purchase_contract.py": 1,
+        "meta/migrations/v286__tenant_foundation.py": 2,
+        "meta/migrations/v287__message_center_messages.py": 2,
+        "meta/migrations/v287__purchase_contract_links.py": 1,
+        "meta/migrations/v288__purchase_contract_type_seed.py": 3,
+        "meta/migrations/v288__subscription_channel_vocabulary.py": 2,
+        "meta/migrations/v289__purchase_contract_doc_flow_rule.py": 1,
+        "meta/migrations/v289__subscription_action_required.py": 2,
+        "meta/migrations/v290__notification_p2_indexes.py": 2,
+        "meta/migrations/v290__purchase_contract_approval.py": 3,
+        "meta/migrations/v291__notification_delivery_dead_status.py": 2,
+        "meta/migrations/v291__purchase_contract_price_break.py": 3,
+        "meta/migrations/v292__app_deployments.py": 2,
+        "meta/migrations/v292__requisition_autosource_param.py": 3,
+        "meta/migrations/v293__migration_profiles.py": 2,
+        "meta/migrations/v293__purchase_contract_schedule.py": 3,
+        "meta/migrations/v294__delivery_unified_view.py": 1,
+        "meta/migrations/v294__purchase_contract_prepayment.py": 3,
+        "meta/migrations/v295__delivery_ledger_menu.py": 3,
+        "meta/migrations/v295__purchase_order_line_fulfillment_closed.py": 2,
+        "meta/migrations/v296__delivery_unified_model.py": 3,
+        "meta/migrations/v296__sales_quotation.py": 1,
+        "meta/migrations/v297__receipt_unified_delivery.py": 3,
+        "meta/migrations/v297__sales_quotation_conversion.py": 1,
+        "meta/migrations/v298__sales_quotation_seed.py": 3,
+        "meta/migrations/v298__shipment_unified_delivery.py": 3,
+        "meta/migrations/v299__compat_view_tenant_scope.py": 3,
+        "meta/migrations/v299__migration_permissions.py": 2,
+        "meta/migrations/v299__sales_quotation_control_params.py": 1,
+        "meta/migrations/v300__create_permission_set_intents.py": 2,
+        "meta/migrations/v300__domain_policy_control_params.py": 1,
+        "meta/migrations/v300__mark_superseded_migrations.py": 2,
+        "meta/migrations/v300__sales_quotation_acceptance_category.py": 1,
+        "meta/migrations/v301__platform_permissions.py": 2,
+        "meta/migrations/v301__sales_quotation_reject_reason.py": 1,
+        "meta/migrations/v302__sales_quotation_p2_fields.py": 1,
+        "meta/migrations/v302__shipment_return_classification.py": 3,
+        "meta/migrations/v303__delivery_milestone_columns.py": 3,
+        "meta/migrations/v303__rate_type_condition_limits.py": 3,
+        "meta/migrations/v304__delivery_status_check_inline.py": 2,
+        "meta/migrations/v304__sales_return_receipt.py": 3,
+        "meta/migrations/v305__delivery_compat_view_lifecycle.py": 3,
+        "meta/migrations/v305__purchase_return_origin_delivery.py": 3,
+        "meta/migrations/v306__delivery_config_lint_alignment.py": 2,
+        "meta/migrations/v307__delivery_number_sequence.py": 3,
+        "meta/migrations/v308__contract_quotation_tenant_and_checks.py": 2,
+        "meta/migrations/v309__delivery_transit_config.py": 3,
+        "meta/migrations/v315__delivery_transit_txn_types.py": 3,
+        "meta/migrations/v316__platform_case_kernel.py": 3,
+        "meta/migrations/v317__delivery_discrepancy_config.py": 2,
+        "meta/migrations/v317__internal_iso_pairing_fields.py": 1,
+        "meta/migrations/v318__business_key_unique_indexes.py": 3,
+        "meta/migrations/v319__internal_iso_document_types.py": 3,
+        "meta/migrations/v320__iso_shipment_match_rule.py": 3,
+        "meta/migrations/v321__print_template_field_set.py": 3,
+        "meta/migrations/v322__case_service_grc_types.py": 3,
+        "meta/migrations/v323__consignment_core.py": 3,
+        "meta/migrations/v324__consignment_permissions_fill.py": 3,
+        "meta/migrations/v325__supplier_sourcing.py": 3,
+        "meta/migrations/v326__supplier_sourcing_contract.py": 3,
+        "meta/migrations/v327__supplier_sourcing_flow.py": 3,
+        "meta/migrations/v328__customer_consignment_core.py": 3,
+        "meta/migrations/v329__customer_invoice_line_source_consignment.py": 2,
+        "meta/migrations/v330__customer_consignment_seed.py": 1,
+        "meta/migrations/v331__cross_instance_delivery.py": 2,
+        "meta/migrations/v332__integration_connection_peer.py": 2,
+        "meta/migrations/v333__change_event_origin.py": 2,
+        "meta/migrations/v334__exchangeable_version.py": 2,
+        "meta/migrations/v335__sales_order_seed.py": 1,
+        "meta/migrations/v336__purchase_order_seed.py": 1,
+        "meta/migrations/v337__transfer_order_seed.py": 1,
+        "meta/migrations/v338__connection_inbound_policy.py": 2,
+        "meta/migrations/v339__supplier_negotiation_seed.py": 1,
+        "meta/migrations/v340__sourcing_rule_seed.py": 1,
+        "meta/migrations/v341__sourcing_mode_policy_seed.py": 1,
+        "meta/migrations/v342__sourcing_permission_single_segment.py": 2,
+        "meta/migrations/v343__sourcing_permission_retirement.py": 2,
+        "meta/migrations/v344__quality_inspection_seed.py": 2,
+        "meta/migrations/v344a__items_inspection_required.py": 2,
+        "meta/migrations/v345__inbound_hold.py": 2,
+        "meta/migrations/v351__collab_identity_alias.py": 2,
+        "meta/migrations/v352__seed_mdm_permissions.py": 2,
+        "meta/migrations/v353__asset_p0_maintenance_case_types.py": 3,
+        "meta/migrations/v354__consignment_menu_read_permissions.py": 2,
+        "meta/migrations/v355__receipt_vendor_return_reconcile.py": 2,
+        "meta/migrations/v356__asset_p0_schema_rollout.py": 4,
+        "meta/migrations/v357__asset_p0_parameters_seed.py": 3,
+        "meta/migrations/v358__work_order_cost_view.py": 3,
+        "meta/migrations/v359__asset_lifecycle_contract.py": 3,
+        "meta/migrations/v360__action_confirmations.py": 2,
+        "meta/migrations/v361__asset_lifecycle_derivation.py": 3,
+        "meta/migrations/v362__asset_inventory_issue.py": 3,
+        "meta/migrations/v363__inventory_issue_doc_flow_rules.py": 3,
+        "meta/migrations/v364__mes_masterdata_enums.py": 3,
+        "meta/migrations/v365__reason_code_seed.py": 3,
+        "meta/migrations/v366__employee_shift_resource_group.py": 3,
+        "meta/migrations/v367__work_execution_task_kind_enum.py": 3,
+        "meta/migrations/v368__work_execution_enums.py": 3,
+        "meta/migrations/v369__transport_handover_enums.py": 3,
+        "meta/migrations/v370__task_kind_profile_enums.py": 3,
+        "meta/migrations/v371__work_execution_seeds.py": 3,
+        "meta/migrations/v372__work_execution_progress_views.py": 1,
+        "meta/migrations/v373__work_execution_non_move.py": 3,
+        "meta/migrations/v374__wms_task_exception_case_type.py": 3,
+        "meta/migrations/v375__transport_appointment_enums.py": 3,
+        "meta/migrations/v376__work_execution_d_enums.py": 3,
+        "meta/migrations/v377__work_definition_batch_policy.py": 3,
+        "meta/migrations/v378__production_profile_enable.py": 3,
+        "meta/migrations/v379__production_task_source_link.py": 3,
+        "meta/migrations/v380__wms_work_execution_org_flag.py": 3,
+        "meta/migrations/v381__line_side_location_class.py": 3,
+        "meta/migrations/v382__wms_pack_result_profile.py": 3,
+        "meta/migrations/v383__measurement_record_process_spec.py": 3,
+        "meta/migrations/v384__task_events_confirm_unique.py": 3,
+        "meta/migrations/v385__requirement_flushing_principle.py": 3,
+        "meta/migrations/v386__wave_allocation_mode_enum.py": 3,
+        "meta/migrations/v387__task_exception_pending_review.py": 2,
+        "meta/migrations/v388__asset_rule_parameters_seed.py": 3,
+        "meta/migrations/v389__case_type_close_code_required.py": 2,
+        "meta/migrations/v391__work_order_permit_dictionary.py": 3,
+        "meta/migrations/v392__over_issue_approval_policy.py": 3,
+        "meta/migrations/v393__over_budget_approval_policy.py": 3,
+        "meta/migrations/v394__strict_schema_parameter.py": 3,
+        "meta/migrations/v395__subcontract_operation_enum_extend.py": 3,
+        "meta/migrations/v396__subcontract_seed.py": 3,
+        "meta/migrations/v397__subcontract_transaction_types.py": 3,
+        "meta/migrations/v398__production_rule_parameters_seed.py": 3,
+        "meta/migrations/v398__subcontract_schema_columns.py": 3,
+        "meta/migrations/v399__work_order_cost_outsourced_amount.py": 3,
+        "meta/migrations/v400__transport_rule_parameters_seed.py": 3,
+        "meta/migrations/v401__wms_rule_parameters_seed.py": 3,
+        "meta/migrations/v402__subcontract_custody_adjustment_types.py": 3,
+        "meta/migrations/v403__wms_dg_storage_conditions.py": 3,
+        "meta/migrations/v404__po_line_rework_responsibility.py": 3,
+        "meta/migrations/v405__supplier_uninvoiced_view.py": 1,
+        "meta/migrations/v406__vendor_account_invoice_match_mode.py": 1,
+        "meta/migrations/v407__supplier_uninvoiced_ledger_menu.py": 3,
+        "meta/migrations/v408__vendor_invoice_exception_disposition.py": 1,
+        "meta/migrations/v410__activity_log.py": 1,
+        "meta/migrations/v412__supplier_uninvoiced_view_shipment_date.py": 1,
+        "meta/migrations/v413__grir_accrual_run.py": 3,
+        "meta/migrations/v414__equipment_runtime_p1.py": 3,
+        "meta/migrations/v415__device_integration_p2.py": 3,
+        "meta/migrations/v416__supplier_uninvoiced_open_line.py": 1,
+        "meta/migrations/v417__supplier_uninvoiced_open_line_tenant_org.py": 1,
+        "meta/migrations/v418__serial_ship_gate_parameters.py": 3,
+        "meta/migrations/v419__serial_txn_unique_anchor.py": 3,
+        "meta/migrations/v420__sales_uninvoiced_view.py": 1,
+        "meta/migrations/v421__hu_ssot_hardening.py": 2,
+        "meta/migrations/v423__hu_ssot_constraints.py": 2,
+        "meta/migrations/v424__serial_relation_transfer.py": 3,
+        "meta/migrations/v425__execution_scene_kind_seeds.py": 3,
+        "meta/migrations/v426__fk_view_reference_cleanup.py": 2,
+        "meta/migrations/v427__cpq_line_snapshot_discount.py": 1,
+        "meta/migrations/v428__equipment_service_period_and_line_source.py": 1,
+        "meta/migrations/v429__sales_order_approval.py": 1,
+        "meta/migrations/v430__document_extraction.py": 1,
+        "meta/migrations/v431__quotation_approval_withdrawn.py": 3,
+        "meta/migrations/v432__rebate_domain.py": 3,
+        "meta/migrations/v433__rebate_report_menus.py": 2,
+        "meta/migrations/v434__menu_structure_normalize.py": 2,
+        "meta/migrations/v435__rebate_settlement_approval.py": 2,
+        "meta/migrations/v436__rebate_p2_fx_tax_fulfillment.py": 2,
+        "meta/migrations/v437__e_signature.py": 1,
+        "meta/migrations/v438__strategic_contract_core.py": 1,
+        "meta/migrations/v439__strategic_contract_links.py": 1,
+        "meta/migrations/v440__strategic_contract_seed.py": 1,
+        "meta/migrations/v441__strategic_contract_config.py": 1,
+        "meta/migrations/v442__rebate_accrual_calendar_gl.py": 2,
+        "meta/migrations/v443__contract_link_out_of_sync_enum.py": 1,
+        "meta/migrations/v444__strategic_contract_rename_boolean_columns.py": 1,
+        "meta/migrations/v445__rebate_disable_unimplemented_fulfillment_options.py": 1,
+        "meta/migrations/v446__contract_clause_rules.py": 2,
+        "meta/migrations/v447__contract_version_rule_snapshot.py": 1,
+        "meta/migrations/v448__supplier_lifecycle_core.py": 2,
+        "meta/migrations/v449__supplier_form_engine.py": 2,
+        "meta/migrations/v450__supplier_qualification_projection.py": 2,
+        "meta/migrations/v451__org_legal_entity_map.py": 2,
+        "meta/migrations/v452__rf_telemetry_events.py": 1,
+        "meta/migrations/v453__tenant_retrofit_late_tables.py": 2,
+        "meta/migrations/v454__contract_boolean_backfill.py": 2,
+        "meta/migrations/v455__drop_legacy_contract_boolean_columns.py": 3,
+        "meta/migrations/v456__task_kind_profile_mobile_fields.py": 3,
+        "meta/migrations/v457__asset_operation_kind.py": 3,
+        "meta/migrations/v458__wms_count_mobile.py": 3,
+        "meta/migrations/v459__service_acceptance_mobile.py": 3,
+        "meta/migrations/v460__service_visit_offline.py": 3,
+        "meta/migrations/v461__engineering_change_v16_fields.py": 2,
+        "meta/migrations/v462__engineering_change_baseline.py": 2,
+        "meta/migrations/v463__engineering_change_auto_apply.py": 2,
+        "meta/migrations/v464__access_audit_log.py": 2,
+        "meta/migrations/v465__pii_reveal_request.py": 3,
+        "meta/migrations/v466__access_audit_retention.py": 3,
+        "meta/migrations/v467__pii_export_gate.py": 3,
+        "meta/migrations/v468__pii_backfill_state.py": 3,
+        "meta/migrations/v469__dependent_pii_reveal_permission.py": 3,
+        "meta/migrations/v470__pii_policy_parameters.py": 3,
+        "meta/migrations/v471__commerce_fulfillment_metadata_foundation.py": 4,
+        "meta/migrations/v472__security_member_exception.py": 3,
+        "meta/migrations/v473__org_member_source_and_access.py": 4,
+        "meta/migrations/v474__commerce_fulfillment_metadata_gap.py": 4,
+        "meta/migrations/v475__hcm_core_enums.py": 3,
+        "meta/migrations/v476__employee_position_id.py": 3,
+        "meta/migrations/v477__sales_order_billing_plan.py": 3,
+        "meta/migrations/v478__billing_plan_migration.py": 3,
+        "meta/migrations/v479__assignment_permission_grant.py": 3,
+        "meta/migrations/v480__hcm_m1_master_data_rollout.py": 3,
+        "meta/migrations/v481__oms_async_line_orchestration.py": 3,
+        "meta/migrations/v482__hcm_compliance_subdomain.py": 3,
+        "meta/migrations/v483__fulfillment_order_exception_status.py": 1,
+        "meta/migrations/v483__hcm_self_service_portal.py": 3,
+        "meta/migrations/v484__fulfillment_pickup_number_sequence.py": 3,
+        "meta/migrations/v485__fulfillment_orders_derived_at.py": 3,
+        "meta/migrations/v486__hcm_self_service_portal_p1.py": 3,
+        "meta/migrations/v487__fulfillment_source_profile_seed.py": 3,
+        "meta/migrations/v488__fulfillment_source_profile_enums.py": 3,
+        "meta/migrations/v489__service_acceptance_dual_link.py": 3,
+        "meta/migrations/v490__hcm_attendance_enums.py": 3,
+        "meta/migrations/v491__hcm_attendance_business_seeds.py": 3,
+        "meta/migrations/v492__outsourcing_labor_type.py": 3,
+        "meta/migrations/v493__service_progress_payment.py": 3,
+        "meta/migrations/v494__hcm_time_sync.py": 3,
+        "meta/migrations/v495__fulfillment_source_fields.py": 3,
+        "meta/migrations/v495__hcm_attendance_approval_permissions.py": 2,
+        "meta/migrations/v496__hcm_attendance_cancel_permissions.py": 2,
+        "meta/migrations/v497__hcm_attendance_punch_origin.py": 3,
+        "meta/migrations/v498__hcm_attendance_request_enums.py": 3,
+        "meta/migrations/v499__hcm_attendance_makeup_permissions.py": 2,
+        "meta/migrations/v500__hcm_attendance_appeal_permissions.py": 2,
+        "meta/migrations/v501__hcm_menu_structure.py": 3,
+        "meta/migrations/v502__hcm_menu_cleanup.py": 3,
+        "meta/migrations/v503__auto_menu_duplicate_cleanup.py": 3,
+        "meta/migrations/v504__auto_menu_duplicate_cleanup_p2.py": 3,
+        "meta/migrations/v505__reversal_unique_and_hu_exception_doc.py": 3,
+        "meta/migrations/v506__hcm_attendance_ops_action_permissions.py": 2,
+        "meta/migrations/v507__hcm_absence_accrual_jobs.py": 2,
+        "meta/migrations/v508__transport_fulfillment_alignment.py": 3,
+        "meta/migrations/v509__hcm_gray_menu_activation.py": 2,
+        "meta/migrations/v510__platform_exception_retry_params.py": 2,
+        "meta/migrations/v511__hcm_gray_menu_repair.py": 2,
+        "meta/migrations/v512__hcm_accrual_job_definitions.py": 2,
+        "meta/migrations/v513__work_order_component_issue_projection.py": 3,
+        "meta/migrations/v514__hcm_ledger_key_and_job_status.py": 2,
+        "meta/migrations/v515__hcm_absence_tenure_and_rounding.py": 3,
+        "meta/migrations/v516__hcm_absence_ledger_batch.py": 3,
+        "meta/migrations/v517__hcm_schedule_swap_and_jobs.py": 3,
+        "meta/migrations/v518__work_order_cost_snapshot_transit_reconcile.py": 2,
+        "meta/migrations/v519__stocking_type_policy.py": 2,
+        "meta/migrations/v520__document_extraction_tolerance_params.py": 1,
+        "meta/migrations/v520__hcm_piece_rate_enums.py": 3,
+        "meta/migrations/v521__labor_costing_rate.py": 2,
+        "meta/migrations/v522__work_order_coverage.py": 2,
+        "meta/migrations/v523__delivery_freight_estimate.py": 2,
+        "meta/migrations/v524__freight_order.py": 2,
+        "meta/migrations/v525__freight_order_permissions.py": 3,
+        "meta/migrations/v525__qualification_recertification_params.py": 1,
+        "meta/migrations/v526__hcm_piece_rate_metadata_base.py": 3,
+        "meta/migrations/v527__hcm_piece_ot_premium_item_code.py": 3,
+        "meta/migrations/v528__hcm_piece_rate_rule.py": 3,
+        "meta/migrations/v529__vendor_invoice_freight_match_key.py": 2,
+        "meta/migrations/v530__hcm_piece_rate_retro_of_id.py": 3,
+        "meta/migrations/v531__hcm_piece_rate_warning.py": 3,
+        "meta/migrations/v532__mto_fulfillment_entrypoints.py": 3,
+        "meta/migrations/v534__hcm_social_insurance_city.py": 3,
+        "meta/migrations/v535__mto_tri_reconcile_job.py": 2,
+        "meta/migrations/v536__hcm_employee_payroll_profile.py": 3,
+        "meta/migrations/v537__hcm_payroll_item.py": 3,
+        "meta/migrations/v538__hcm_payroll_period.py": 3,
+        "meta/migrations/v539__hcm_payroll_export_profile.py": 3,
+        "meta/migrations/v540__hcm_payroll_input_line_snapshot.py": 3,
+        "meta/migrations/v541__rename_wf_fulfill_mixed.py": 3,
+        "meta/migrations/v542__hcm_piece_retro_item_code.py": 3,
+        "meta/migrations/v543__fulfillment_order_run_id_type.py": 3,
+        "meta/migrations/v544__work_order_completion_tolerance.py": 1,
+        "meta/migrations/v545__hcm_benefits_p0.py": 4,
+        "meta/migrations/v546__hcm_benefits_menu.py": 3,
+        "meta/migrations/v547__hcm_benefit_action_permissions.py": 3,
+        "meta/migrations/v548__hcm_payroll_result_payslip.py": 3,
+        "meta/migrations/v549__item_barcode_enum_seed.py": 3,
+        "meta/migrations/v550__item_barcode_table.py": 3,
+        "meta/migrations/v551__item_master_data_columns.py": 2,
+        "meta/migrations/v552__item_barcode_backfill.py": 3,
+        "meta/migrations/v553__item_uom_level_backfill.py": 3,
+        "meta/migrations/v554__item_listing_table.py": 3,
+        "meta/migrations/v555__item_listing_enum_seed.py": 3,
+        "meta/migrations/v556__item_group_attribute_table.py": 3,
+        "meta/migrations/v557__item_listing_backfill.py": 3,
+        "meta/migrations/v558__hcm_recruiting_b2.py": 3,
+        "meta/migrations/v559__schema_lint_enum_seed.py": 3,
+        "meta/migrations/v560__retail_store_tables.py": 3,
+        "meta/migrations/v561__retail_enum_seed.py": 3,
+        "meta/migrations/v562__hcm_recruiting_jobs.py": 2,
+        "meta/migrations/v563__hcm_recruiting_types.py": 3,
+        "meta/migrations/v564__hcm_recruiting_pii_reveal_permission.py": 3,
+        "meta/migrations/v565__retail_store_inventory_works.py": 3,
+        "meta/migrations/v566__retail_pricing_promotion.py": 3,
+        "meta/migrations/v567__retail_promotion_approval.py": 3,
+        "meta/migrations/v568__retail_transactions.py": 3,
+        "meta/migrations/v569__hcm_hr_helpdesk_metadata.py": 3,
+        "meta/migrations/v570__retail_day_close.py": 3,
+        "meta/migrations/v571__hcm_hr_helpdesk_jobs.py": 2,
+        "meta/migrations/v572__engineering_change_auto_menu_cleanup.py": 3,
+        "meta/migrations/v573__supplier_negotiation_bidding_closed.py": 2,
+        "meta/migrations/v574__hcm_automation_status_snake_case.py": 2,
+        "meta/migrations/v575__retail_returns.py": 3,
+        "meta/migrations/v576__retail_return_inventory_align.py": 2,
+        "meta/migrations/v577__retail_member_index.py": 2,
+        "meta/migrations/v579__hcm_master_status_normalize.py": 2,
+        "meta/migrations/v580__numbering_sequences_b3.py": 3,
+        "meta/migrations/v581__b5_seed_closure.py": 3,
+        "meta/migrations/v582__measuring_point_status_normalize.py": 2,
+        "meta/migrations/v583__numbering_sequences_b11.py": 3,
+        "meta/migrations/v584__b13_seed_closure.py": 2,
+        "meta/migrations/v585__tenant_approval_policy_tables.py": 2,
+        "meta/ops_server.py": 2,
+        "meta/scripts/archive_audit_logs.py": 2,
+        "meta/scripts/audit_user_name_backfill.py": 1,
+        "meta/scripts/check_tables.py": 1,
+        "meta/scripts/cleanup_test_audit.py": 1,
+        "meta/scripts/data_classify_org_type.py": 1,
+        "meta/scripts/fix_owner_id_columns.py": 5,
+        "meta/scripts/fix_timestamp.py": 1,
+        "meta/scripts/fix_v112_drop_visibility.py": 1,
+        "meta/scripts/fix_v115_drop_owner_id.py": 1,
+        "meta/scripts/init_and_seed.py": 2,
+        "meta/scripts/init_auth.py": 1,
+        "meta/scripts/init_auth_tables.py": 1,
+        "meta/scripts/init_database.py": 1,
+        "meta/scripts/init_menu_permissions.py": 2,
+        "meta/scripts/init_permission_bundles.py": 1,
+        "meta/scripts/migrate_enum_mutability.py": 1,
+        "meta/scripts/migrate_permission_unified_semantic.py": 1,
+        "meta/scripts/migrate_system_admin.py": 1,
+        "meta/scripts/migrate_v1_1_owner_refactor.py": 5,
+        "meta/scripts/migrate_v1_cleanup.py": 1,
+        "meta/scripts/migrate_v318_audit.py": 2,
+        "meta/scripts/migrate_v319_action_fix.py": 2,
+        "meta/scripts/migration_add_updated_at.py": 1,
+        "meta/scripts/migration_remove_updated_at.py": 1,
+        "meta/scripts/migration_ssot_stage1.py": 1,
+        "meta/scripts/test_condition_permission.py": 2,
+        "meta/scripts/test_parent_visibility.py": 1,
+        "meta/scripts/test_parent_visibility_simple.py": 1,
+        "meta/server.py": 5,
+        "meta/services/audit_hash_chain.py": 1,
+        "meta/services/change_event_archive.py": 2,
+        "meta/services/confirmation_token_service.py": 1,
+        "meta/services/hu_consistency_service.py": 1,
+        "meta/services/message_recorder.py": 1,
+        "meta/services/permission_cache.py": 1,
+        "meta/tools/billing_due_list.py": 1,
+        "meta/tools/migration_equivalence.py": 4,
+        "meta/tools/platform_check.py": 1,
+        "meta/tools/sync_schema.py": 1,
+        "meta/tools/task_execution_ledger_migrate.py": 2,
+        "meta/tools/transition_conformance.py": 1
+      },
+      "connection_alias_calls": 0,
+      "connection_alias_files": {}
+    },
+    "sqlite_syntax": {
+      "patterns": {
+        "PRAGMA": {
+          "occurrences": 776,
+          "files_count": 456,
+          "top_files": [
+            [
+              "meta/migrations/v294__purchase_contract_prepayment.py",
+              11
+            ],
+            [
+              "meta/core/schema_generator.py",
+              10
+            ],
+            [
+              "meta/core/sql_connection_pool.py",
+              10
+            ],
+            [
+              "meta/ops_server.py",
+              10
+            ],
+            [
+              "meta/migrations/v431__quotation_approval_withdrawn.py",
+              9
+            ],
+            [
+              "meta/migrations/v295__purchase_order_line_fulfillment_closed.py",
+              7
+            ],
+            [
+              "meta/scripts/migrate_v1_1_owner_refactor.py",
+              7
+            ],
+            [
+              "meta/migrations/v163__work_order_production_components.py",
+              6
+            ],
+            [
+              "meta/migrations/v231__work_order_mts.py",
+              6
+            ],
+            [
+              "meta/migrations/v259__vendor_invoice_adjustment.py",
+              6
+            ],
+            [
+              "meta/migrations/v317__internal_iso_pairing_fields.py",
+              6
+            ],
+            [
+              "meta/migrations/v373__work_execution_non_move.py",
+              6
+            ],
+            [
+              "meta/migrations/v386__wave_allocation_mode_enum.py",
+              6
+            ],
+            [
+              "meta/migrations/v426__fk_view_reference_cleanup.py",
+              6
+            ],
+            [
+              "meta/migrations/v473__org_member_source_and_access.py",
+              6
+            ]
+          ]
+        },
+        "sqlite_master": {
+          "occurrences": 1018,
+          "files_count": 639,
+          "top_files": [
+            [
+              "meta/core/schema_generator.py",
+              8
+            ],
+            [
+              "meta/migrations/v356__asset_p0_schema_rollout.py",
+              8
+            ],
+            [
+              "meta/migrations/v478__billing_plan_migration.py",
+              7
+            ],
+            [
+              "meta/scripts/init_auth_tables.py",
+              7
+            ],
+            [
+              "meta/tools/migration_equivalence.py",
+              7
+            ],
+            [
+              "meta/core/derivation_pipeline.py",
+              6
+            ],
+            [
+              "meta/migrations/v227__purchase_return_object.py",
+              6
+            ],
+            [
+              "meta/migrations/v294__purchase_contract_prepayment.py",
+              6
+            ],
+            [
+              "meta/migrations/v317__internal_iso_pairing_fields.py",
+              6
+            ],
+            [
+              "meta/migrations/v286__tenant_foundation.py",
+              5
+            ],
+            [
+              "meta/migrations/v304__delivery_status_check_inline.py",
+              5
+            ],
+            [
+              "meta/migrations/v308__contract_quotation_tenant_and_checks.py",
+              5
+            ],
+            [
+              "meta/migrations/v424__serial_relation_transfer.py",
+              5
+            ],
+            [
+              "meta/migrations/v426__fk_view_reference_cleanup.py",
+              5
+            ],
+            [
+              "meta/migrations/v110__type_definitions.py",
+              4
+            ]
+          ]
+        },
+        "INSERT OR REPLACE": {
+          "occurrences": 21,
+          "files_count": 17,
+          "top_files": [
+            [
+              "meta/services/data_permission_service.py",
+              3
+            ],
+            [
+              "meta/core/intent_resolver.py",
+              2
+            ],
+            [
+              "meta/services/org_service.py",
+              2
+            ],
+            [
+              "meta/core/association/fallback.py",
+              1
+            ],
+            [
+              "meta/core/association_engine.py",
+              1
+            ],
+            [
+              "meta/core/declaration_guard.py",
+              1
+            ],
+            [
+              "meta/core/migration/config_adapter.py",
+              1
+            ],
+            [
+              "meta/core/schema_sync_guard.py",
+              1
+            ],
+            [
+              "meta/migrations/migrate_dimension_scopes_to_v2.py",
+              1
+            ],
+            [
+              "meta/migrations/migrate_rules_to_v2.py",
+              1
+            ],
+            [
+              "meta/scripts/init_menu_permissions.py",
+              1
+            ],
+            [
+              "meta/scripts/migrate_enums.py",
+              1
+            ],
+            [
+              "meta/services/audit_retention_service.py",
+              1
+            ],
+            [
+              "meta/services/menu_auto_generator.py",
+              1
+            ],
+            [
+              "meta/services/owner_transfer_service.py",
+              1
+            ]
+          ]
+        },
+        "AUTOINCREMENT": {
+          "occurrences": 343,
+          "files_count": 148,
+          "top_files": [
+            [
+              "meta/migrations/v545__hcm_benefits_p0.py",
+              14
+            ],
+            [
+              "meta/migrations/v438__strategic_contract_core.py",
+              11
+            ],
+            [
+              "meta/scripts/init_auth_tables.py",
+              11
+            ],
+            [
+              "meta/scripts/init_database.py",
+              9
+            ],
+            [
+              "meta/migrations/v176__resource_domain_p2b.py",
+              8
+            ],
+            [
+              "meta/scripts/init_and_seed.py",
+              8
+            ],
+            [
+              "meta/migrations/v437__e_signature.py",
+              7
+            ],
+            [
+              "meta/migrations/v558__hcm_recruiting_b2.py",
+              7
+            ],
+            [
+              "meta/scripts/init_auth.py",
+              7
+            ],
+            [
+              "meta/migrations/v161__work_order_sla_foundation.py",
+              6
+            ],
+            [
+              "meta/migrations/v175__resource_domain_foundation.py",
+              6
+            ],
+            [
+              "meta/migrations/v560__retail_store_tables.py",
+              6
+            ],
+            [
+              "meta/migrations/v168__demand_entry_foundation.py",
+              5
+            ],
+            [
+              "meta/migrations/v316__platform_case_kernel.py",
+              5
+            ],
+            [
+              "meta/migrations/v325__supplier_sourcing.py",
+              5
+            ]
+          ]
+        },
+        "datetime_now": {
+          "occurrences": 641,
+          "files_count": 243,
+          "top_files": [
+            [
+              "meta/core/job_run_store.py",
+              24
+            ],
+            [
+              "meta/migrations/v161__work_order_sla_foundation.py",
+              11
+            ],
+            [
+              "meta/migrations/v202__serial_number_model.py",
+              9
+            ],
+            [
+              "meta/migrations/v244__customer_invoice_pricing_trace.py",
+              8
+            ],
+            [
+              "meta/migrations/v486__hcm_self_service_portal_p1.py",
+              8
+            ],
+            [
+              "meta/migrations/v566__retail_pricing_promotion.py",
+              8
+            ],
+            [
+              "meta/migrations/v205__inventory_segment_reservation.py",
+              7
+            ],
+            [
+              "meta/migrations/v325__supplier_sourcing.py",
+              7
+            ],
+            [
+              "meta/migrations/v186__receipt_object.py",
+              6
+            ],
+            [
+              "meta/migrations/v216__document_hu_links.py",
+              6
+            ],
+            [
+              "meta/migrations/v432__rebate_domain.py",
+              6
+            ],
+            [
+              "meta/scripts/init_sales_config_seed.py",
+              6
+            ],
+            [
+              "meta/services/payroll_result_service.py",
+              6
+            ],
+            [
+              "meta/migrations/v152__pricing_org_dimension_key.py",
+              5
+            ],
+            [
+              "meta/migrations/v175__resource_domain_foundation.py",
+              5
+            ]
+          ]
+        },
+        "question_mark_placeholder": {
+          "occurrences": 16910,
+          "files_count": 1127,
+          "top_files": [
+            [
+              "meta/services/serial_number_service.py",
+              243
+            ],
+            [
+              "meta/services/handling_unit_service.py",
+              221
+            ],
+            [
+              "meta/services/piece_rate_service.py",
+              190
+            ],
+            [
+              "meta/services/supplier_negotiation_service.py",
+              127
+            ],
+            [
+              "meta/core/job_run_store.py",
+              114
+            ],
+            [
+              "meta/migrations/v415__device_integration_p2.py",
+              110
+            ],
+            [
+              "meta/services/payroll_result_service.py",
+              101
+            ],
+            [
+              "meta/services/work_execution_service.py",
+              100
+            ],
+            [
+              "meta/migrations/v414__equipment_runtime_p1.py",
+              97
+            ],
+            [
+              "meta/services/inventory_reservation_service.py",
+              96
+            ],
+            [
+              "meta/services/supplier_award_service.py",
+              96
+            ],
+            [
+              "meta/migrations/v244__customer_invoice_pricing_trace.py",
+              95
+            ],
+            [
+              "meta/migrations/v432__rebate_domain.py",
+              95
+            ],
+            [
+              "meta/services/attendance_payroll_export_service.py",
+              95
+            ],
+            [
+              "meta/migrations/v323__consignment_core.py",
+              93
+            ]
+          ]
+        }
+      },
+      "note": "扫描 meta/（git tracked 生产文件，剔除 meta/tests）AST 字符串常量；排除 docstring"
+    }
+  },
+  "non_db_bypass_candidates": {
+    "note": "运行时候选文件清单（静态匹配，已剔除 tools/scripts/dev/migrations），需人工确认归属与承接方式（spec §3.7）",
+    "file_write": {
+      "matches": 41,
+      "files_count": 32,
+      "files": [
+        [
+          "meta/core/db_corruption_monitor.py",
+          3
+        ],
+        [
+          "meta/core/declaration_set.py",
+          3
+        ],
+        [
+          "meta/core/action_executor.py",
+          2
+        ],
+        [
+          "meta/core/data_quality.py",
+          2
+        ],
+        [
+          "meta/core/permission_benchmark_suite.py",
+          2
+        ],
+        [
+          "meta/jobs/org_unit_security_org_backfill.py",
+          2
+        ],
+        [
+          "meta/services/audit_export.py",
+          2
+        ],
+        [
+          "meta/api/permission_dimension_api.py",
+          1
+        ],
+        [
+          "meta/core/app_package.py",
+          1
+        ],
+        [
+          "meta/core/app_registry.py",
+          1
+        ],
+        [
+          "meta/core/async_audit_writer.py",
+          1
+        ],
+        [
+          "meta/core/audit_service.py",
+          1
+        ],
+        [
+          "meta/core/migration/artifacts.py",
+          1
+        ],
+        [
+          "meta/core/migration_runner.py",
+          1
+        ],
+        [
+          "meta/core/pricing_seed.py",
+          1
+        ],
+        [
+          "meta/core/seed_declaration.py",
+          1
+        ],
+        [
+          "meta/core/seed_generator.py",
+          1
+        ],
+        [
+          "meta/core/sql_slow_query_logger.py",
+          1
+        ],
+        [
+          "meta/core/task_scheduler.py",
+          1
+        ],
+        [
+          "meta/core/yaml_loader.py",
+          1
+        ],
+        [
+          "meta/jobs/backfill_employment_assignment.py",
+          1
+        ],
+        [
+          "meta/jobs/membership_reconcile.py",
+          1
+        ],
+        [
+          "meta/jobs/permission_resolver_shadow.py",
+          1
+        ],
+        [
+          "meta/server.py",
+          1
+        ],
+        [
+          "meta/services/attachment_storage.py",
+          1
+        ],
+        [
+          "meta/services/cache_monitor.py",
+          1
+        ],
+        [
+          "meta/services/import_export/import_validation_mixin.py",
+          1
+        ],
+        [
+          "meta/services/import_staging_service.py",
+          1
+        ],
+        [
+          "meta/services/notification_reconcile.py",
+          1
+        ],
+        [
+          "meta/services/permission_dimension_engine.py",
+          1
+        ],
+        [
+          "meta/services/self_service_evidence_storage.py",
+          1
+        ],
+        [
+          "meta/services/token_service.py",
+          1
+        ]
+      ]
+    },
+    "upload_download": {
+      "matches": 18,
+      "files_count": 8,
+      "files": [
+        [
+          "meta/api/export_import_api.py",
+          6
+        ],
+        [
+          "meta/api/attachment_api.py",
+          3
+        ],
+        [
+          "meta/api/integration_module_api.py",
+          2
+        ],
+        [
+          "meta/api/self_service_api.py",
+          2
+        ],
+        [
+          "meta/api/signature_api.py",
+          2
+        ],
+        [
+          "meta/api/consignment_settlement_api.py",
+          1
+        ],
+        [
+          "meta/api/supplier_sourcing_api.py",
+          1
+        ],
+        [
+          "meta/services/cache_monitor.py",
+          1
+        ]
+      ]
+    },
+    "tempfile": {
+      "matches": 8,
+      "files_count": 4,
+      "files": [
+        [
+          "meta/core/db_heartbeat.py",
+          2
+        ],
+        [
+          "meta/services/cache_monitor.py",
+          2
+        ],
+        [
+          "meta/services/document_extraction/parsers/ocr_cn.py",
+          2
+        ],
+        [
+          "meta/services/supplier_sourcing_import_service.py",
+          2
+        ]
+      ]
+    },
+    "queue_async": {
+      "matches": 56,
+      "files_count": 17,
+      "files": [
+        [
+          "meta/services/document_extraction/api_service.py",
+          7
+        ],
+        [
+          "meta/services/document_extraction/worker.py",
+          7
+        ],
+        [
+          "meta/core/async_audit_writer.py",
+          6
+        ],
+        [
+          "meta/core/rule_chain.py",
+          5
+        ],
+        [
+          "meta/services/document_extraction/draft_service.py",
+          5
+        ],
+        [
+          "meta/core/task_queue_manager.py",
+          4
+        ],
+        [
+          "meta/core/sql_write_queue.py",
+          3
+        ],
+        [
+          "meta/services/subflow_engine.py",
+          3
+        ],
+        [
+          "meta/core/async_interceptor_engine.py",
+          2
+        ],
+        [
+          "meta/core/audit_service.py",
+          2
+        ],
+        [
+          "meta/core/declaration_package.py",
+          2
+        ],
+        [
+          "meta/services/config_rule_guard_service.py",
+          2
+        ],
+        [
+          "meta/services/equipment_group_runtime_service.py",
+          2
+        ],
+        [
+          "meta/services/handling_unit_service.py",
+          2
+        ],
+        [
+          "meta/services/print_service.py",
+          2
+        ],
+        [
+          "meta/core/bo_framework.py",
+          1
+        ],
+        [
+          "meta/services/document_extraction/pool.py",
+          1
+        ]
+      ]
+    },
+    "file_logging": {
+      "matches": 0,
+      "files_count": 0,
+      "files": []
+    },
+    "cache_modules": {
+      "files_count": 8,
+      "files": [
+        "meta/core/bo_yaml_cache.py",
+        "meta/core/cache.py",
+        "meta/core/enums/cache_manager.py",
+        "meta/core/enums/cached_provider.py",
+        "meta/core/perm_cache.py",
+        "meta/core/query_plan_cache.py",
+        "meta/services/cache_monitor.py",
+        "meta/services/permission_cache.py"
+      ]
+    },
+    "search_modules": {
+      "files_count": 0,
+      "files": []
+    }
+  },
+  "guardrails": {
+    "tests": {
+      "meta/tests/service/tenant/test_tenant_paths_all.py": {
+        "exists": true,
+        "test_defs": 17,
+        "sha256": "5d3b205e674603d137d46cb7574bd7559370e770ffaa3375569174c0d3469c96"
+      },
+      "meta/tests/service/tenant/test_tenant_blindspots.py": {
+        "exists": true,
+        "test_defs": 3,
+        "sha256": "84bb93e205a3bc984ef8cd94e32d8b5ecc92832ac226b12c44e68e4493713a01"
+      },
+      "meta/tests/service/tenant/test_tenant_core_all.py": {
+        "exists": true,
+        "test_defs": 47,
+        "sha256": "77681cd58a75c6e5620edff63024636f9bc57c4e279ec7a1b9a9f2f30441464c"
+      },
+      "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py": {
+        "exists": true,
+        "test_defs": 126,
+        "sha256": "359337228f731afea215330f894bc7dd58507d76af6e45cdc6c05274b984eb3a"
+      },
+      "meta/tests/service/tenant/test_tenant_isolation.py": {
+        "exists": true,
+        "test_defs": 30,
+        "sha256": "eb0419e5b10cda09c0827f74905fde02ec275efc43037bf4c051a3360e456667"
+      }
+    },
+    "baselines": {
+      "raw_sql_ledger": {
+        "exists": true,
+        "sha256": "e84b9c81b1290c6a85247034f35f1eab61b1ef8ed365a289c20068dbbbd77d7c"
+      },
+      "raw_sql_files": {
+        "exists": true,
+        "sha256": "bbf24de06426d928d359726469d10862e719789835e6dd414b52350918fc0069"
+      },
+      "blindspot": {
+        "exists": true,
+        "sha256": "06a734d4ae68e1147b75d0564117b329792f0e23d4d4633828cd63fa268d94d2",
+        "native_sqlite_files": 9,
+        "files_with_findings": 0
+      }
+    },
+    "note": "静态快照；未执行测试"
+  }
+}

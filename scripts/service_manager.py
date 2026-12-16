@@ -1877,6 +1877,41 @@ def _doctor_pii_crypto(problems):
         '配置 HCM_PII_KEK / HCM_PII_HASH_PEPPER（base64 32 字节）后重启后端'))
 
 
+def _doctor_db_backend(problems):
+    """[13] DB 后端体检 (§3.13 #7)：pg 分支检查 pg_isready/连接/长事务/锁/
+    基线/RLS 生成物校验和/meta_app 角色属性/孤儿 schema；sqlite 保持原行为。"""
+    print("\n[13] DB 后端 (DB_BACKEND)")
+    try:
+        from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
+        backend = resolve_runtime_backend()
+    except Exception as exc:  # noqa: BLE001 - 配置非法时报问题但不中断体检
+        print(f"  [WARN] 后端解析失败: {exc}")
+        problems.append(_doctor_problem(
+            'doctor_db_backend_config', f"DB 后端配置非法: {exc}",
+            '检查 .env 的 DB_BACKEND / PG_DSN（参见 meta/core/db_backends.py）'))
+        return
+    print(f"  backend={backend}")
+    if backend != BACKEND_PG:
+        print("  SQLite profile — PG 专项检查跳过")
+        return
+    try:
+        from meta.core.pg_ops import pg_health_checks
+        report = pg_health_checks()
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [FAIL] PG 健康检查失败: {exc}")
+        problems.append(_doctor_problem(
+            'doctor_pg_health', f"PG 健康检查失败: {exc}",
+            '检查 PG_DSN / META_OPS_DSN、pg_isready 与网络连通性'))
+        return
+    print(f"  dsn={report['dsn']} overall={report['overall']} summary={report['summary']}")
+    for name, item in report['checks'].items():
+        print(f"  [{item['status'].upper():5}] {name}: {item['detail']}")
+        if item['status'] == 'fail':
+            problems.append(_doctor_problem(
+                f'doctor_pg_{name}', f"PG {name}: {item['detail']}",
+                '按 spec §3.13 运维健康项排查（pg_ops health）'))
+
+
 def _doctor_instances(problems):
     """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
     print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
@@ -2069,6 +2104,9 @@ def doctor_command(fix: bool = False) -> int:
 
     # 12. PII 加密配置 (AC10)
     _doctor_pii_crypto(problems)
+
+    # 13. DB 后端体检 (§3.13 #7)
+    _doctor_db_backend(problems)
 
     # 结论
     print("\n" + "=" * 64)

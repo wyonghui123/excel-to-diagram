@@ -152,7 +152,8 @@ pytestmark = pytest.mark.unit
 
 
 def _ds(tmp_path, name):
-    return get_data_source('sqlite', database=str(tmp_path / name))
+    from meta.tests.pg_test_support import make_ds
+    return make_ds(tmp_path, name)
 
 
 # ---------------------------------------------------------------------------
@@ -4903,7 +4904,9 @@ def test_receipt_actions_cross_tenant_isolated(tmp_path, monkeypatch):
 # B54 ReceiptCancelReverseMixin
 # ---------------------------------------------------------------------------
 
-def test_receipt_cancel_reverse_cross_tenant_isolated(tmp_path):
+def test_receipt_cancel_reverse_cross_tenant_isolated(tmp_path, monkeypatch):
+    # PG profile 默认 TENANT_REQUIRE_CONTEXT=1；本用例验证无上下文按默认租户 1 收敛
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     from meta.services.receipt.cancel_reverse_mixin import (
         ReceiptCancelReverseMixin)
 
@@ -6856,26 +6859,68 @@ def test_pii_backfill_service_cross_tenant_isolated(tmp_path):
 
     from meta.migrations.v468__pii_backfill_state import migrate as migrate_v468
     from meta.services import pii_backfill_service as svc
+    from meta.tests.pg_test_support import is_pg_backend
 
     path = str(tmp_path / 'pii_backfill_tenant.db')
-    conn = sqlite3.connect(path)
-    try:
-        conn.execute(
-            'CREATE TABLE person_identifications ('
-            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'tenant_id INTEGER NOT NULL DEFAULT 1, id_type TEXT, '
-            'id_number_encrypted TEXT, id_number_hash TEXT, '
-            'id_number_last4 TEXT)')
-        conn.execute(
-            "INSERT INTO person_identifications "
-            "(tenant_id, id_type, id_number_encrypted) VALUES "
-            "(1, 'national_id', '110101199001011234'), "
-            "(2, 'national_id', '110101199001015678')")
-        conn.commit()
-    finally:
-        conn.close()
-    assert migrate_v468(path) is True
-    ds = _ds(tmp_path, 'pii_backfill_tenant.db')
+    if is_pg_backend():
+        ds = _ds(tmp_path, 'pii_backfill_tenant.db')
+        with ds.transaction():
+            ds.execute(
+                'CREATE TABLE person_identifications ('
+                'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                'tenant_id INTEGER NOT NULL DEFAULT 1, id_type TEXT, '
+                'id_number_encrypted TEXT, id_number_hash TEXT, '
+                'id_number_last4 TEXT)')
+            ds.execute(
+                'CREATE TABLE pii_backfill_state ('
+                'table_name TEXT PRIMARY KEY, phase TEXT NOT NULL, '
+                'scanned_rows INTEGER NOT NULL DEFAULT 0, '
+                'encrypted_rows INTEGER NOT NULL DEFAULT 0, '
+                'started_at TEXT, finished_at TEXT)')
+            ds.execute(
+                "INSERT INTO person_identifications "
+                "(tenant_id, id_type, id_number_encrypted) VALUES "
+                "(1, 'national_id', '110101199001011234'), "
+                "(2, 'national_id', '110101199001015678')")
+
+        def ciphertexts():
+            return {
+                row['tenant_id']: row['id_number_encrypted']
+                for row in ds.query(
+                    'SELECT tenant_id, id_number_encrypted '
+                    'FROM person_identifications')
+            }
+    else:
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute(
+                'CREATE TABLE person_identifications ('
+                'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                'tenant_id INTEGER NOT NULL DEFAULT 1, id_type TEXT, '
+                'id_number_encrypted TEXT, id_number_hash TEXT, '
+                'id_number_last4 TEXT)')
+            conn.execute(
+                "INSERT INTO person_identifications "
+                "(tenant_id, id_type, id_number_encrypted) VALUES "
+                "(1, 'national_id', '110101199001011234'), "
+                "(2, 'national_id', '110101199001015678')")
+            conn.commit()
+        finally:
+            conn.close()
+        assert migrate_v468(path) is True
+        ds = _ds(tmp_path, 'pii_backfill_tenant.db')
+
+        def ciphertexts():
+            raw = sqlite3.connect(path)
+            try:
+                return {
+                    row[0]: row[1]
+                    for row in raw.execute(
+                        'SELECT tenant_id, id_number_encrypted '
+                        'FROM person_identifications').fetchall()
+                }
+            finally:
+                raw.close()
 
     target = {
         'table': 'person_identifications',
@@ -6885,18 +6930,6 @@ def test_pii_backfill_service_cross_tenant_isolated(tmp_path):
         'hash_normalizer': 'national_id',
         'last4_column': 'id_number_last4',
     }
-
-    def ciphertexts():
-        raw = sqlite3.connect(path)
-        try:
-            return {
-                row[0]: row[1]
-                for row in raw.execute(
-                    'SELECT tenant_id, id_number_encrypted '
-                    'FROM person_identifications').fetchall()
-            }
-        finally:
-            raw.close()
 
     with tenant_scope(1):
         summary = svc.backfill_table(ds, target)

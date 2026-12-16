@@ -226,23 +226,202 @@ class DBHealthMonitor:
         self._enabled = True
 
 
-_global_monitor: Optional[DBHealthMonitor] = None
+@dataclass
+class PGHealthSnapshot:
+    """PostgreSQL 健康快照（基于 pg_stat_activity / pg_locks，不读文件）。"""
+
+    timestamp: float = field(default_factory=time.time)
+    db_size_bytes: int = 0
+    total_connections: int = 0
+    active_connections: int = 0
+    idle_in_transaction: int = 0
+    lock_waits: int = 0
+    longest_tx_sec: float = 0.0
+    max_connections: int = 0
+    query_latency_ms: float = 0.0
+    checkpoint_count: int = 0
+    warnings: list = field(default_factory=list)
+
+
+class PGHealthMonitor:
+    """PostgreSQL 健康监控（pg_stat_activity / 锁等待 / 延迟）。
+
+    [Phase 1.5 §3.13] PG 分支不读取 SQLite 的 ``-wal`` / ``-shm`` 文件，
+    也不执行 ``PRAGMA wal_checkpoint`` / ``PRAGMA integrity_check``。
+    """
+
+    def __init__(self, data_source=None, thresholds: HealthThresholds = None):
+        self._data_source = data_source
+        self._thresholds = thresholds or HealthThresholds()
+        self._lock = threading.Lock()
+        self._snapshots: list = []
+        self._max_snapshots = 20
+        self._checkpoint_count = 0
+        self._enabled = True
+
+    @property
+    def db_path(self) -> str:
+        return "postgresql"
+
+    def record_checkpoint(self):
+        with self._lock:
+            self._checkpoint_count += 1
+
+    def disable(self):
+        self._enabled = False
+
+    def enable(self):
+        self._enabled = True
+
+    def _get_data_source(self):
+        if self._data_source is None:
+            from meta.core.datasource import get_platform_data_source
+            self._data_source = get_platform_data_source()
+        return self._data_source
+
+    def collect_snapshot(self, force_integrity: bool = False) -> PGHealthSnapshot:
+        snap = PGHealthSnapshot()
+        start = time.time()
+        try:
+            ds = self._get_data_source()
+            rows = ds.query(
+                "SELECT pg_database_size(current_database()) AS db_size_bytes"
+            ) or [{}]
+            snap.db_size_bytes = int(rows[0].get("db_size_bytes") or 0)
+
+            rows = ds.query(
+                "SELECT "
+                "count(*) AS total_connections, "
+                "count(*) FILTER (WHERE state <> 'idle') AS active_connections, "
+                "count(*) FILTER (WHERE state = 'idle in transaction') AS idle_in_transaction, "
+                "COALESCE(MAX(EXTRACT(EPOCH FROM (now() - xact_start))), 0) AS longest_tx_sec "
+                "FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+            ) or [{}]
+            snap.total_connections = int(rows[0].get("total_connections") or 0)
+            snap.active_connections = int(rows[0].get("active_connections") or 0)
+            snap.idle_in_transaction = int(rows[0].get("idle_in_transaction") or 0)
+            snap.longest_tx_sec = float(rows[0].get("longest_tx_sec") or 0.0)
+
+            rows = ds.query(
+                "SELECT count(*) AS c FROM pg_locks WHERE NOT granted"
+            ) or [{}]
+            snap.lock_waits = int(rows[0].get("c") or 0)
+
+            rows = ds.query(
+                "SELECT current_setting('max_connections') AS v"
+            ) or [{}]
+            try:
+                snap.max_connections = int(rows[0].get("v") or 0)
+            except (TypeError, ValueError):
+                snap.max_connections = 0
+            snap.query_latency_ms = round((time.time() - start) * 1000, 2)
+        except Exception as e:  # noqa: BLE001 - 健康检查失败记录告警而非抛出
+            snap.warnings.append(f"pg health query failed: {e}")
+
+        snap.checkpoint_count = self._checkpoint_count
+
+        if snap.lock_waits > 0:
+            snap.warnings.append(f"PG lock waits: {snap.lock_waits}")
+        if snap.idle_in_transaction > 0:
+            snap.warnings.append(f"PG idle in transaction: {snap.idle_in_transaction}")
+        if snap.max_connections and snap.total_connections > snap.max_connections * 0.8:
+            snap.warnings.append(
+                f"PG connections HIGH: {snap.total_connections}/{snap.max_connections}"
+            )
+        if snap.longest_tx_sec > 600:
+            snap.warnings.append(
+                f"PG long transaction: {snap.longest_tx_sec:.0f}s > 600s"
+            )
+
+        with self._lock:
+            self._snapshots.append(snap)
+            if len(self._snapshots) > self._max_snapshots:
+                self._snapshots = self._snapshots[-self._max_snapshots:]
+        return snap
+
+    def get_report(self) -> dict:
+        with self._lock:
+            latest = self._snapshots[-1] if self._snapshots else None
+        if latest is None:
+            latest = self.collect_snapshot()
+        warnings = list(latest.warnings)
+        return {
+            "status": "critical" if any("CRITICAL" in w for w in warnings)
+            else "warning" if warnings else "healthy",
+            "backend": "pg",
+            "timestamp": latest.timestamp,
+            "metrics": {
+                "backend": "pg",
+                "db_size_mb": round(latest.db_size_bytes / 1048576, 2),
+                "wal_size_kb": 0.0,
+                "wal_pending_frames": 0,
+                "checkpoint_count": latest.checkpoint_count,
+                "integrity_status": "n/a",
+                "concurrent_processes": latest.total_connections,
+                "temp_file_count": 0,
+                "pg_total_connections": latest.total_connections,
+                "pg_active_connections": latest.active_connections,
+                "pg_idle_in_transaction": latest.idle_in_transaction,
+                "pg_lock_waits": latest.lock_waits,
+                "pg_longest_transaction_sec": latest.longest_tx_sec,
+                "pg_max_connections": latest.max_connections,
+                "pg_query_latency_ms": latest.query_latency_ms,
+            },
+            "warnings": warnings,
+            "snapshot_count": len(self._snapshots),
+        }
+
+    def log_health(self):
+        report = self.get_report()
+        if report["warnings"]:
+            logger.warning("PG Health: %s - %s", report["status"], "; ".join(report["warnings"]))
+        else:
+            logger.debug("PG Health: %s", report["status"])
+        return report
+
+
+_global_monitor: Optional[object] = None
 _monitor_lock = threading.Lock()
 
 
-def get_monitor(db_path: str = None) -> DBHealthMonitor:
+def _runtime_backend_is_pg() -> bool:
+    from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
+    return resolve_runtime_backend() == BACKEND_PG
+
+
+def get_monitor(db_path: str = None):
     global _global_monitor
     with _monitor_lock:
         if _global_monitor is None:
             if db_path is None:
+                if _runtime_backend_is_pg():
+                    _global_monitor = PGHealthMonitor(None)
+                    return _global_monitor
                 db_path = get_meta_db_path()
+            elif str(db_path).startswith(("postgresql://", "postgres://")):
+                _global_monitor = PGHealthMonitor(None)
+                return _global_monitor
             _global_monitor = DBHealthMonitor(db_path)
         return _global_monitor
 
 
-def init_monitor(db_path: str, thresholds: HealthThresholds = None) -> DBHealthMonitor:
+def init_monitor(db_path: str = None, thresholds: HealthThresholds = None,
+                 data_source=None):
+    """初始化健康监控：PG 数据源 → PGHealthMonitor；SQLite → DBHealthMonitor。"""
     global _global_monitor
     with _monitor_lock:
+        dialect = str(getattr(data_source, "dialect", "") or "").lower()
+        if dialect in ("postgresql", "pg"):
+            _global_monitor = PGHealthMonitor(data_source, thresholds=thresholds)
+            logger.info("PGHealthMonitor initialized (backend=pg)")
+            return _global_monitor
+        if db_path is None:
+            if _runtime_backend_is_pg():
+                _global_monitor = PGHealthMonitor(data_source, thresholds=thresholds)
+                logger.info("PGHealthMonitor initialized (backend=pg)")
+                return _global_monitor
+            db_path = get_meta_db_path()
         _global_monitor = DBHealthMonitor(db_path, thresholds=thresholds)
         logger.info("DBHealthMonitor initialized for %s", db_path)
         return _global_monitor

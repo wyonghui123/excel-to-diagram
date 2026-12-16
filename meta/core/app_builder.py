@@ -3,7 +3,8 @@ import os
 import logging
 
 from flask import Flask
-from meta.core.datasource import get_data_source
+from meta.core.datasource import create_runtime_data_source
+from meta.core.db_backends import BACKEND_PG, BACKEND_SQLITE
 from meta.core.models import registry
 from meta.core.table_name_validator import invalidate_cache as invalidate_table_cache
 from meta.core.startup_checks import run_startup_checks
@@ -31,6 +32,7 @@ class ApplicationBuilder:
 
     def __init__(self, db_path=None):
         self._db_path = db_path or _default_db_path()
+        self._backend = BACKEND_SQLITE
         self._data_source = None
         self._app = None
         # [FR-5.3-5.7] 显式启用标志（默认关闭，需通过 with_* 启用）
@@ -40,9 +42,19 @@ class ApplicationBuilder:
         self._enable_menu_init = False
 
     def with_data_source(self, db_path=None) -> 'ApplicationBuilder':
+        # [Phase 1.5 §3.13] 统一运行时入口：按 DB_BACKEND 分派 SQLite / PG
+        from meta.core.db_backends import resolve_runtime_backend
+        backend = resolve_runtime_backend()
+        self._backend = backend
+        if backend == BACKEND_PG:
+            self._db_path = db_path
+            self._data_source = create_runtime_data_source()
+            logger.info("[AppBuilder] Data source initialized (backend=pg)")
+            return self
         path = db_path or self._db_path
-        self._data_source = get_data_source("sqlite", database=path)
-        logger.info("[AppBuilder] Data source initialized")
+        self._db_path = path
+        self._data_source = create_runtime_data_source(path)
+        logger.info("[AppBuilder] Data source initialized (backend=sqlite)")
         return self
 
     def with_yaml_schemas(self, schema_dir=None) -> 'ApplicationBuilder':
@@ -167,7 +179,7 @@ class ApplicationBuilder:
 
     def with_services(self) -> 'ApplicationBuilder':
         ds = self._data_source
-        db_path = self._db_path
+        db_path = None if self._backend == BACKEND_PG else self._db_path
 
         _init_service(ds, 'manage', 'init_manage_services')
         _init_service(ds, 'auth', 'init_auth_services')
@@ -308,6 +320,9 @@ class ApplicationBuilder:
 
     def with_menu_auto_gen(self) -> 'ApplicationBuilder':
         from meta.core.menu_auto_generator import menu_auto_generator
+        if self._backend == BACKEND_PG:
+            logger.info("[AppBuilder] Menu auto-generation skipped on pg (run via meta_migrator)")
+            return self
         menu_auto_generator.persist_to_db(self._data_source)
         logger.info("[AppBuilder] Menu auto-generation complete")
         return self
@@ -432,6 +447,10 @@ class ApplicationBuilder:
         from meta.api.helpdesk_api import (
             helpdesk_bp, init_helpdesk_api,
         )
+        # [B3-T8 2026-12-15] HCM 绩效与目标自定义接口（/api/v1/performance/*）。
+        from meta.api.performance_api import (
+            performance_bp, init_performance_api,
+        )
         # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII）。
         from meta.api.public_verify_api import (
             public_verify_bp, init_public_verify_api,
@@ -511,6 +530,8 @@ class ApplicationBuilder:
         app.register_blueprint(self_service_bp)
         init_helpdesk_api(self._data_source)
         app.register_blueprint(helpdesk_bp)
+        init_performance_api(self._data_source)
+        app.register_blueprint(performance_bp)
         init_public_verify_api(self._data_source)
         app.register_blueprint(public_verify_bp)
         app.register_blueprint(meta_util_bp)
@@ -660,8 +681,8 @@ class ApplicationBuilder:
         if self._enable_telemetry:
             try:
                 from meta.core.db_health_monitor import init_monitor
-                init_monitor(self._db_path)
-                logger.info("[AppBuilder] DBHealthMonitor initialized")
+                init_monitor(self._db_path, data_source=self._data_source)
+                logger.info("[AppBuilder] DB health monitor initialized")
             except Exception as e:
                 logger.warning(f"[AppBuilder] DBHealthMonitor init failed: {e}")
 
@@ -691,7 +712,20 @@ class ApplicationBuilder:
     # ==================== [FR-5.3-FR-5.7] 内部执行方法 ====================
 
     def _run_preflight_checks(self) -> 'ApplicationBuilder':
-        """[FR-5.3] 数据库预检：DB integrity + size"""
+        """[FR-5.3] 数据库预检：SQLite integrity + size；PG 基线/RLS 前置检查。"""
+        if self._backend == BACKEND_PG:
+            from meta.core.migration_runner import preflight_pg_runtime
+            from meta.core.db_health_monitor import PGHealthMonitor
+            report = preflight_pg_runtime(self._data_source)
+            logger.info(
+                "[AppBuilder] PG preflight: baseline=%s rls=%s pending=%s",
+                report.get("baseline_installed"), report.get("rls_status"),
+                len(report.get("pending_migrations") or []),
+            )
+            snap = PGHealthMonitor(self._data_source).collect_snapshot()
+            if snap.warnings:
+                logger.warning("[AppBuilder] PG health warnings: %s", "; ".join(snap.warnings))
+            return self
         import os
         import sqlite3
         db_path = self._db_path
@@ -753,7 +787,10 @@ class ApplicationBuilder:
         return self
 
     def _run_auth_init(self) -> 'ApplicationBuilder':
-        """[FR-5.5] 初始化认证系统 + 迁移系统管理员"""
+        """[FR-5.5] 初始化认证系统 + 迁移系统管理员（PG 由 migrator 负责，运行时不做隐式 DDL）"""
+        if self._backend == BACKEND_PG:
+            logger.info("[AppBuilder] Auth init skipped on pg (run via meta_migrator)")
+            return self
         try:
             from meta.scripts.init_auth import init_auth_system
             init_auth_system()
@@ -770,7 +807,10 @@ class ApplicationBuilder:
         return self
 
     def _run_menu_init(self) -> 'ApplicationBuilder':
-        """[FR-5.6] 初始化菜单权限"""
+        """[FR-5.6] 初始化菜单权限（PG 由 migrator 负责，跳过 SQLite 直连脚本）"""
+        if self._backend == BACKEND_PG:
+            logger.info("[AppBuilder] Menu init skipped on pg (run via meta_migrator)")
+            return self
         try:
             from meta.scripts.init_menu_permissions import init_menu_permissions
             init_menu_permissions(self._db_path)
@@ -924,6 +964,14 @@ def _init_audit_service(ds, db_path):
     try:
         from meta.core.audit_service import init_audit_services
         init_audit_services(data_source=ds)
+
+        dialect = str(getattr(ds, 'dialect', '') or '').lower()
+        if dialect not in ('sqlite', 'sqlite3'):
+            # PG：跳过 SQLite 直连脚本（enhance_audit_log / 文件级索引），仅接线异步审计
+            from meta.core.async_audit_writer import async_audit_writer
+            async_audit_writer.set_data_source(ds)
+            logger.debug("[AppBuilder] Audit service initialized (pg; sqlite-only scripts skipped)")
+            return
 
         from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
         enhance_audit_log(db_path)

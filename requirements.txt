@@ -28,6 +28,9 @@ pytz>=2024.1
 # --- SQL 解析（租户谓词改写，T5.1）---
 sqlglot>=25
 
+# --- 数据库驱动（PG 目标引擎，Phase 1.5 起为运行/测试必需）---
+psycopg2-binary>=2.9
+
 # --- 系统 / 网络 ---
 requests>=2.31
 psutil>=5.9
@@ -45,6 +48,5 @@ qrcode>=7.4
 # --- 可选依赖（按需安装，缺省时代码有降级分支）---
 # gevent>=24.0            # gevent_server.py 替代 waitress 时
 # PyMySQL>=1.1            # --source mysql
-# psycopg2-binary>=2.9    # --source postgresql
 # prometheus-client>=0.20 # /metrics 端点
 # flask-login>=0.6        # /enum 认证装饰器

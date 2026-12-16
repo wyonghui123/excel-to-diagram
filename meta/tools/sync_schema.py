@@ -32,6 +32,7 @@ from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 
 SCHEMA_VERSION_FILE = "meta/schemas/.schema_version.json"
 GENERATED_SCHEMA_PATH = "meta/schemas/generated_schema.sql"
+GENERATED_PG_SCHEMA_PATH = "meta/schemas/generated_schema_pg.sql"
 DEFAULT_CHECK_DB = "meta/architecture.db"
 
 #: 既有 Schema 漂移豁免清单（非本次改动引入的存量问题），`_` 开头键忽略。
@@ -476,24 +477,32 @@ def sync_postgresql(host: str, port: int, user: str, password: str, database: st
     sync_with_datasource(ds, dry_run)
 
 
-def generate_schema():
-    """生成 Schema 文件"""
+def generate_schema(dialect: str = "sqlite"):
+    """生成 Schema 文件（sqlite → generated_schema.sql；postgresql → generated_schema_pg.sql）"""
     print("=== 生成 Schema ===")
-    
-    generator = SchemaGenerator()
+
+    is_pg = str(dialect).lower() in ("postgresql", "pg")
+    generator = SchemaGenerator("postgresql" if is_pg else "sqlite")
     meta_objects = get_all_meta_objects()
-    
+
     schema_sql = generator.generate_full_schema(meta_objects)
-    
-    output_path = "meta/schemas/generated_schema.sql"
+
+    output_path = GENERATED_PG_SCHEMA_PATH if is_pg else GENERATED_SCHEMA_PATH
+    if is_pg:
+        header = (
+            "-- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）\n"
+            "-- 生成时间: {0}\n\n".format(datetime.now())
+        )
+    else:
+        header = "-- 自动生成的 Schema\n-- 生成时间: {0}\n\n".format(datetime.now())
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write("-- 自动生成的 Schema\n")
-        f.write("-- 生成时间: {0}\n\n".format(datetime.now()))
+        f.write(header)
         f.write(schema_sql)
-    
+
     print("Schema 已生成: {0}".format(output_path))
-    print("\n=== Schema 内容 ===")
-    print(schema_sql)
+    if not is_pg:
+        print("\n=== Schema 内容 ===")
+        print(schema_sql)
 
 
 def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str, Any]]:
@@ -686,8 +695,37 @@ def apply_schema_fixes(db_path: str, report: Dict[str, List[str]],
     return applied
 
 
+def _strip_generated_header(text: str) -> str:
+    """去掉生成物头部的时间戳/说明行，仅比较 DDL 主体。"""
+    kept = [
+        line for line in text.splitlines()
+        if not line.startswith('-- 生成时间:')
+        and not line.startswith('-- 自动生成的 PostgreSQL 基线 Schema')
+    ]
+    return '\n'.join(kept).strip()
+
+
+def check_pg_snapshot() -> int:
+    """PG 快照漂移检查：重新生成 PG 基线并与 generated_schema_pg.sql 比对。"""
+    path = Path(GENERATED_PG_SCHEMA_PATH)
+    if not path.exists():
+        print("! 缺少 PG Schema 快照: {0}".format(GENERATED_PG_SCHEMA_PATH))
+        return 2
+    generator = SchemaGenerator("postgresql")
+    expected_sql = generator.generate_full_schema(get_all_meta_objects())
+    committed = path.read_text(encoding="utf-8")
+    if _strip_generated_header(expected_sql) == _strip_generated_header(committed):
+        print("OK: YAML 期望 DDL 与 {0} 一致".format(GENERATED_PG_SCHEMA_PATH))
+        return 0
+    print("FAIL: 检测到 PostgreSQL Schema 漂移（{0}）".format(GENERATED_PG_SCHEMA_PATH))
+    print("  修复: python -m meta.tools.sync_schema --generate --source postgresql")
+    return 1
+
+
 def check_schema(args) -> int:
     """--check：比对期望 DDL 与真实库/快照；有差异 exit 1。"""
+    if args.against == "snapshot" and str(args.source).lower() in ("postgresql", "pg"):
+        return check_pg_snapshot()
     tracked_only = bool(getattr(args, 'tracked_only', False))
     meta_objects = get_all_meta_objects(tracked_only=tracked_only)
     expected = build_expected_schema(meta_objects)
@@ -786,7 +824,7 @@ def main() -> int:
     if args.list_sources:
         list_supported_sources()
     elif args.generate:
-        generate_schema()
+        generate_schema(args.source)
     elif args.write_version:
         return write_schema_version_baseline(get_all_meta_objects())
     elif args.check:

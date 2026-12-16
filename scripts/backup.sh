@@ -165,8 +165,53 @@ get_db_path() {
     return 1
 }
 
-# 备份数据库
+# 解析数据库后端 (统一入口 meta.core.pg_ops.dispatch_backend)
+resolve_db_backend() {
+    local backend=""
+    backend=$(cd "${APP_DIR}" 2>/dev/null && PYTHONPATH="${APP_DIR}" "${PYTHON_BIN:-python3}" -c \
+        "from meta.core.pg_ops import dispatch_backend; print(dispatch_backend())" 2>/dev/null || true)
+    if [[ -z "$backend" ]]; then
+        backend="${DB_BACKEND:-sqlite}"
+    fi
+    echo "$backend"
+}
+
+# 备份数据库 (按 backend 分派)
 backup_database() {
+    local backend
+    backend=$(resolve_db_backend)
+    if [[ "$backend" == "pg" ]]; then
+        backup_database_pg
+    else
+        backup_database_sqlite
+    fi
+}
+
+# 备份 PostgreSQL 数据库 (§3.13 #6: 委托 meta.core.pg_ops.pg_dump_backup)
+# 产物为 custom format (.pgdump), 元数据只记录脱敏 DSN, 不含明文凭证
+backup_database_pg() {
+    local timestamp=$(date '+%Y%m%d_%H%M%S')
+    local db_backup_name="db_${timestamp}.pgdump"
+    local db_backup_path="${BACKUP_DIR}/db/${db_backup_name}"
+
+    vlog "开始备份 PostgreSQL 数据库 (backend=pg)"
+
+    local result=""
+    if ! result=$(cd "${APP_DIR}" && PYTHONPATH="${APP_DIR}" "${PYTHON_BIN:-python3}" -m meta.core.pg_ops backup --output "$db_backup_path" 2>&1); then
+        log_error "PostgreSQL 备份失败: $result"
+        return 1
+    fi
+    if [[ ! -f "$db_backup_path" ]]; then
+        log_error "PostgreSQL 备份未生成文件: $db_backup_path"
+        return 1
+    fi
+
+    printf '%s\n' "$result" > "${BACKUP_DIR}/metadata/${db_backup_name}.meta"
+    log_success "PostgreSQL 数据库已备份: $db_backup_path"
+}
+
+# 备份 SQLite 数据库
+backup_database_sqlite() {
     local db_path
     db_path=$(get_db_path) || return 1
 
@@ -329,7 +374,7 @@ cleanup_old_backups() {
             log_info "已删除过期备份: $file"
             ((deleted_count++))
         fi
-    done < <(find "${BACKUP_DIR}/db" -type f \( -name "*.sql*" -o -name "*.db*" \) -print0 2>/dev/null)
+    done < <(find "${BACKUP_DIR}/db" -type f \( -name "*.sql*" -o -name "*.db*" -o -name "*.pgdump*" \) -print0 2>/dev/null)
 
     # 清理应用备份
     while IFS= read -r -d '' file; do
@@ -368,7 +413,7 @@ remote_backup() {
     vlog "开始远程备份到: $REMOTE_BACKUP_HOST"
 
     local latest_db_backup
-    latest_db_backup=$(ls -t "${BACKUP_DIR}/db"/*.sql* 2>/dev/null | head -1)
+    latest_db_backup=$(ls -t "${BACKUP_DIR}/db"/*.sql* "${BACKUP_DIR}/db"/*.pgdump* 2>/dev/null | head -1 || true)
 
     if [[ -n "$latest_db_backup" ]] && [[ -f "$latest_db_backup" ]]; then
         vlog "上传数据库备份: $latest_db_backup"
@@ -378,7 +423,7 @@ remote_backup() {
     fi
 
     local latest_app_backup
-    latest_app_backup=$(ls -t "${BACKUP_DIR}/app"/*.tar* 2>/dev/null | head -1)
+    latest_app_backup=$(ls -t "${BACKUP_DIR}/app"/*.tar* 2>/dev/null | head -1 || true)
 
     if [[ -n "$latest_app_backup" ]] && [[ -f "$latest_app_backup" ]]; then
         vlog "上传应用备份: $latest_app_backup"
@@ -429,6 +474,7 @@ main() {
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     echo ""
     log_info "备份类型: $BACKUP_TYPE"
+    log_info "数据库后端: $(resolve_db_backend)"
     log_info "备份存储目录: $BACKUP_DIR"
     log_info "保留策略: $RETENTION_DAYS 天"
     log_info "压缩方式: $BACKUP_COMPRESSION"

@@ -268,6 +268,38 @@ def isolated_token_service():
     TokenService._initialized = saved_init
 
 
+@pytest.fixture(autouse=True)
+def _pg_test_schema_cleanup():
+    """[PG Phase 1/1.5] PG 后端用例隔离清理与 SQLite 防回落断言；SQLite 后端零开销。"""
+    from meta.tests.pg_test_support import (
+        cleanup_all,
+        is_pg_backend,
+        pg_ds_used,
+        reset_sqlite_connect_guard,
+        set_runtime_guard_active,
+        sqlite_connect_calls,
+    )
+    pg = is_pg_backend()
+    if pg:
+        reset_sqlite_connect_guard()
+        set_runtime_guard_active(True)
+    yield
+    if not pg:
+        return
+    set_runtime_guard_active(False)
+    calls = sqlite_connect_calls() if pg_ds_used() else []
+    errors = []
+    if calls:
+        samples = '; '.join(f'{target} @ {stack}' for target, stack in calls[:3])
+        errors.append(f'PG profile 出现 {len(calls)} 次 sqlite3.connect 调用（应为 0）: {samples}')
+    try:
+        cleanup_all()
+    except AssertionError as e:
+        errors.append(str(e))
+    if errors:
+        raise AssertionError('; '.join(errors))
+
+
 _PROGRESS_START_TIME = time.time()
 _PROGRESS_LAST_UPDATE = 0
 _PROGRESS_UPDATE_INTERVAL = 0.5
@@ -970,6 +1002,26 @@ def pytest_configure(config):
 
     if not os.environ.get("TEST_ENTRY"):
         _block_unguarded_entry()
+
+    # [PG Phase 1/1.5] --db=pg 不得静默回落到 SQLite（假绿）：启动即预检 DSN/驱动/版本，
+    # 并安装运行时守卫（拒绝 SQLiteAdapter，统计 sqlite3.connect 调用应为 0）。
+    from meta.tests.pg_test_support import (
+        install_pg_runtime_guard,
+        is_pg_backend,
+        preflight,
+    )
+    if is_pg_backend():
+        from meta.core import db_backends as _db_backends
+
+        for _key, _value in _db_backends.pg_profile_defaults().items():
+            os.environ[_key] = _value
+        try:
+            preflight()
+        except Exception as e:  # noqa: BLE001 - 统一转为 pytest 启动错误
+            raise pytest.UsageError(
+                'TEST_DB_BACKEND=pg 预检失败（需要可用的 PG_TEST_DSN 与 psycopg2）: %s' % e
+            )
+        install_pg_runtime_guard()
 
     _test_temp_dir = os.environ.get(
         'TEST_TEMP_DIR',

@@ -46,6 +46,34 @@ RESULTS_DIR = PROJECT_ROOT / 'test_temp'
 RESULTS_DIR.mkdir(exist_ok=True)
 
 
+def _db_backends():
+    """导入多后端契约真源 meta/core/db_backends.py。
+
+    入口只消费契约（后端名/env 常量/DSN 校验/白名单），不自行硬编码字面量。
+    """
+    root = str(PROJECT_ROOT)
+    added = root not in sys.path
+    if added:
+        sys.path.insert(0, root)
+    try:
+        import meta.core.db_backends as db_backends
+        return db_backends
+    finally:
+        if added:
+            try:
+                sys.path.remove(root)
+            except ValueError:
+                pass
+
+
+def _current_test_backend(args) -> str:
+    """当前测试后端名（main 已解析进 args.db；缺省按契约默认 sqlite）。"""
+    try:
+        return _db_backends().resolve_test_backend(raw=getattr(args, 'db', None))
+    except Exception:
+        return 'sqlite'
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description='统一测试入口 (合规 wrapper)',
@@ -71,6 +99,9 @@ def parse_args() -> argparse.Namespace:
                         help='--changed 的比较基线 (默认 HEAD, 即含未提交改动)')
     parser.add_argument('--port', type=int, default=None,
                         help='多 agent 端口 (3010-3019, 默认自动分配避免 3010 冲突)')
+    parser.add_argument('--db', choices=list(_db_backends().BACKEND_PROFILES.keys()), default=None,
+                        help='测试数据库后端 (默认 sqlite; pg 需 PG_TEST_DSN/TEST_PG_DSN 与 psycopg2; '
+                             '也可用 TEST_DB_BACKEND 环境变量)')
     parser.add_argument('--json', metavar='PATH', help='JSON 输出到文件')
     parser.add_argument('--status', action='store_true', help='查询最近一次状态')
     parser.add_argument('--root', metavar='DIR',
@@ -469,9 +500,13 @@ def _failed_path(trace_id: str) -> Path:
     return RESULTS_DIR / f'test_failed_{trace_id}.jsonl'
 
 
-def _last_failed_file() -> Path:
-    """最近一轮可信运行的失败清单 (跨轮稳定文件)。"""
-    return RESULTS_DIR / 'test_failed_last_run.json'
+def _last_failed_file(backend: str = 'sqlite') -> Path:
+    """最近一轮可信运行的失败清单 (跨轮稳定文件, 按 backend 隔离)。
+
+    SQLite 与 PG 的失败清单互不覆盖/混跑，避免在 PG 下重放 SQLite 专属失败。
+    """
+    name = str(backend or 'sqlite').strip().lower()
+    return RESULTS_DIR / f'test_failed_last_run_{name}.json'
 
 
 def _read_failed_nodeids(trace_id: str) -> list:
@@ -501,14 +536,16 @@ def _read_failed_nodeids(trace_id: str) -> list:
     return nodeids
 
 
-def _write_failed_snapshot(nodeids: list, meta: dict) -> None:
-    """原子写入稳定失败清单。"""
+def _write_failed_snapshot(nodeids: list, meta: dict, backend: str = 'sqlite') -> None:
+    """原子写入稳定失败清单（按 backend 分文件）。"""
+    backend = str(backend or 'sqlite').strip().lower()
     payload = {
         'timestamp': datetime.now().isoformat(),
+        'backend': backend,
         'nodeids': nodeids,
         **meta,
     }
-    path = _last_failed_file()
+    path = _last_failed_file(backend)
     try:
         tmp = path.with_suffix('.tmp')
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -521,7 +558,7 @@ def _save_failed_snapshot(trace_id: str, result: dict, args) -> None:
     """把本轮 failed nodeid 落成稳定清单 (仅可信轮次)。
 
     局部运行 (--file/--single) 全绿时不动既有清单，避免"用 --file 调试一条"
-    就把上一轮的全部失败记录覆盖成空。
+    就把上一轮的全部失败记录覆盖成空。清单按 backend 隔离。
     """
     if getattr(args, '_suppress_failed_snapshot', False):
         return  # 分段模式由 run_chunked 汇总后统一写
@@ -531,17 +568,18 @@ def _save_failed_snapshot(trace_id: str, result: dict, args) -> None:
     full_scope = bool(args.all or args.failed)
     if not nodeids and not full_scope:
         return
+    backend = _current_test_backend(args)
     _write_failed_snapshot(nodeids, {
         'trace_id': trace_id,
         'scope': 'all' if args.all else ('failed' if args.failed else 'partial'),
         'total': result.get('total', 0),
         'failed': result.get('failed', 0),
         'errors': result.get('errors', 0),
-    })
+    }, backend=backend)
 
 
-def _resolve_failed_scope() -> tuple:
-    """决定 --failed 本轮的重跑范围。
+def _resolve_failed_scope(backend: str = 'sqlite') -> tuple:
+    """决定 --failed 本轮的重跑范围（按 backend 读取对应清单）。
 
     Returns:
         ('nodeids', [nodeid...]) — 按上一轮清单精确重跑 (部分失效 nodeid 会被忽略)
@@ -550,7 +588,8 @@ def _resolve_failed_scope() -> tuple:
     不再回退 pytest --lf: 该缓存会被中断/熔断轮次写成数千条历史记录,
     且在缓存为空时会退化成"跑全部用例"，与 --failed 语义相反。
     """
-    path = _last_failed_file()
+    backend = str(backend or 'sqlite').strip().lower()
+    path = _last_failed_file(backend)
     if not path.exists():
         return 'none', []
     try:
@@ -559,6 +598,10 @@ def _resolve_failed_scope() -> tuple:
         return 'none', []
     recorded = data.get('nodeids')
     if not isinstance(recorded, list) or not recorded:
+        return 'none', []
+    recorded_backend = str(data.get('backend') or 'sqlite').strip().lower()
+    if recorded_backend != backend:
+        print(f'[FAILED] 清单 backend 不匹配 ({recorded_backend} != {backend})，忽略 {path.name}')
         return 'none', []
 
     valid, stale = [], []
@@ -1311,6 +1354,7 @@ def run_chunked(args) -> dict:
     agg['trace_id'] = trace_id
     agg['exit_code'] = 0 if agg['success'] else 1
     agg['port'] = args.port
+    agg['backend'] = _current_test_backend(args)
     agg['cmd'] = f'chunked --all (chunks={len(plan)})'
     agg['chunks'] = len(plan)
     agg['chunk_results'] = chunk_results
@@ -1333,17 +1377,111 @@ def run_chunked(args) -> dict:
             'total': agg['total'],
             'failed': agg['failed'],
             'errors': agg['errors'],
-        })
+        }, backend=_current_test_backend(args))
 
     _write_json(agg, args)
     _print_summary(agg)
     return agg
 
 
+def _configure_db_backend(args) -> int:
+    """校验并注入 --db 后端环境（契约真源 meta/core/db_backends.py，PG fail-closed）。
+
+    - 后端解析只读 --db / TEST_DB_BACKEND（不继承运行时 DB_BACKEND）；
+    - PG：DSN 必须存在、结构合法、库名以 profile.test_dsn_suffix 结尾
+      （逃生口 PG_TEST_DSN_ALLOW_NON_TEST=1 时打印醒目横幅并在结果中标记）；
+    - PG：校验 psycopg2 可用 + 服务端版本 ≥ profile.min_version；
+    - PG：强制写入 profile.env_defaults（覆盖已有值，不再是 setdefault）。
+    """
+    db = _db_backends()
+    try:
+        backend = db.resolve_test_backend(raw=args.db)
+    except db.BackendConfigError as e:
+        print(f'[DB] {e}')
+        return 2
+    args.db = backend
+    args.non_test_acknowledged = False
+    if backend != db.BACKEND_PG:
+        os.environ[db.ENV_TEST_BACKEND] = backend
+        return 0
+
+    profile = db.get_profile(backend)
+    try:
+        info = db.validate_test_dsn(
+            os.environ.get(db.ENV_TEST_PG_DSN)
+            or next((os.environ.get(a) for a in db.ENV_TEST_PG_DSN_ALIASES
+                     if os.environ.get(a)), None)
+        )
+    except db.BackendConfigError as e:
+        print(f'[DB] {e}')
+        return 2
+
+    import importlib.util
+    if importlib.util.find_spec('psycopg2') is None:
+        print('[DB] --db=pg 需要安装 psycopg2 (当前解释器未找到，请先 pip install -r requirements.txt)')
+        return 2
+    try:
+        import psycopg2
+        kwargs = {
+            'host': info['host'],
+            'port': info['port'],
+            'user': info['user'],
+            'dbname': info['database'],
+            'connect_timeout': 5,
+        }
+        if info['password']:
+            kwargs['password'] = info['password']
+        conn = psycopg2.connect(**kwargs)
+        try:
+            cur = conn.cursor()
+            cur.execute('SHOW server_version_num')
+            version_num = int(cur.fetchone()[0])
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001 - 连接失败需 fail-closed 报错
+        print('[DB] --db=pg 无法连接 PG 测试库 %s:%s/%s: %s'
+              % (info['host'], info['port'], info['database'], e))
+        return 2
+
+    min_version = profile.min_version or 0
+    if version_num < min_version * 10000:
+        print('[DB] PG 测试库版本 %s 低于最低要求 %s+ (security_invoker / 成熟 RLS)'
+              % (version_num // 10000, min_version))
+        return 2
+
+    # PG profile 默认开关：强制覆盖（真源 meta/core/db_backends.py::BACKEND_PROFILES['pg']）
+    for key, value in db.pg_profile_defaults().items():
+        os.environ[key] = value
+    os.environ[db.ENV_TEST_BACKEND] = db.BACKEND_PG
+    os.environ[db.ENV_TEST_PG_DSN] = info['dsn']
+    for alias in db.ENV_TEST_PG_DSN_ALIASES:
+        os.environ[alias] = info['dsn']
+    args.non_test_acknowledged = bool(info.get('non_test_acknowledged'))
+    if args.non_test_acknowledged:
+        print('!' * 68)
+        print('[DB][WARN] %s=1: 正在非 %s 库 %r 上运行 PG 测试！'
+              % (db.ENV_TEST_PG_DSN_ALLOW_NON_TEST, profile.test_dsn_suffix, info['database']))
+        print('[DB][WARN] 该库数据可能被测试破坏；结果 JSON 将标记 non_test_acknowledged=true')
+        print('!' * 68)
+    print('[DB] 测试数据库后端 = postgresql (%s:%s/%s, server %s, profile 默认值已强制生效)'
+          % (info['host'], info['port'], info['database'], version_num))
+    return 0
+
+
 def _build_env(args, trace_id: str) -> dict:
     """构造 pytest 子进程环境 (TEST_ENTRY 满足 conftest 硬阻断)。"""
+    db = _db_backends()
+    backend = _current_test_backend(args)
     env = os.environ.copy()
     env['TEST_ENTRY'] = '1'  # 满足 conftest 硬阻断
+    env[db.ENV_TEST_BACKEND] = backend
+    if backend == db.BACKEND_PG:
+        # 测试命名空间不继承运行时后端；profile 默认值强制覆盖
+        env.pop(db.ENV_RUNTIME_BACKEND, None)
+        env.update(db.pg_profile_defaults())
+        for key in ('SQLITE_DB_PATH', 'ARCH_DB_PATH', 'TEST_DB_PATH'):
+            env.pop(key, None)
     env['AGENT_PORT'] = str(args.port)
     env['AGENT_TRACE_ID'] = trace_id
     env.setdefault('META_LOG_LEVEL', 'WARNING')  # 测试时降噪: 服务端 INFO 日志不进终端
@@ -1380,8 +1518,9 @@ def run_pytest(cmd: list, args) -> dict:
         _t = now
 
     env = _build_env(args, trace_id)
+    backend = _current_test_backend(args)
     # [TEST-EFF P2-3b] 并行模式注入基础库快照，激活 conftest 的 per-worker 隔离
-    base_db = _prepare_shared_db(cmd)
+    base_db = None if backend == _db_backends().BACKEND_PG else _prepare_shared_db(cmd)
     if base_db:
         # [TEST-EFF P2-3d] 非并行模式也走「模板 + 本轮副本」：测试写入副本，
         # 模板指纹得以保留，下一轮可直接复用（原实现写模板导致每轮重建 205MB）。
@@ -1499,8 +1638,11 @@ def run_pytest(cmd: list, args) -> dict:
         'trace_id': trace_id,
         'exit_code': exit_code,
         'port': args.port,
+        'backend': backend,
         'cmd': ' '.join(cmd),
     }
+    if getattr(args, 'non_test_acknowledged', False):
+        result['non_test_acknowledged'] = True
     if aborted:
         result['aborted'] = aborted
 
@@ -1555,6 +1697,9 @@ def _print_summary(result: dict) -> None:
     """打印统一结果摘要。"""
     print('=' * 60)
     print(f'Trace ID:  {result["trace_id"]}')
+    print(f'Backend:   {result.get("backend", "sqlite")}')
+    if result.get('non_test_acknowledged'):
+        print('DSN Guard: NON-TEST ACKNOWLEDGED (!) 非 *_test 库，结果不可用于门禁')
     print(f'Duration:  {result["duration"]:.2f}s')
     print(f'Exit:      {result["exit_code"]}')
     if 'total' in result:
@@ -1644,6 +1789,64 @@ def _preflight_schema_drift() -> None:
         pass
 
 
+def _pg_ready_scope_error(args) -> int:
+    """--db=pg 下校验选择范围属于 PG 就绪白名单；否则显式 pg_unsupported 报错。
+
+    禁止"跑全量时静默跳过非就绪套件"造成假绿：宽范围 selector 直接拒绝，
+    显式目标只要有一个不在 PG_READY_TEST_FILES 中就整体退出 2。
+    """
+    db = _db_backends()
+    if _current_test_backend(args) != db.BACKEND_PG:
+        return 0
+    ready = tuple(db.PG_READY_TEST_FILES)
+    broad = [f'--{flag}' for flag in ('all', 'unit', 'integration', 'fast', 'slow', 'skip', 'perf')
+             if getattr(args, flag, False)]
+    if getattr(args, 'profile', None):
+        broad.append(f'--profile {args.profile}')
+    if getattr(args, 'shard', None):
+        broad.append(f'--shard {args.shard}')
+    if broad:
+        print('[PG-UNSUPPORTED] pg_unsupported: %s 覆盖非 PG 就绪套件，--db=pg 下禁止静默跳过'
+              % ' '.join(broad))
+        print('[PG-UNSUPPORTED] 请用 --file 显式运行 PG 就绪套件'
+              '（meta/core/db_backends.py::PG_READY_TEST_FILES）:')
+        for rel in ready:
+            print(f'  - {rel}')
+        return 2
+
+    targets = []
+    if args.file:
+        targets = [p.strip() for p in args.file.split(',') if p.strip()]
+    elif args.single:
+        targets = [args.single.split('::', 1)[0]]
+    elif getattr(args, 'changed', False):
+        targets = [str(p) for p in getattr(args, 'changed_files', [])]
+    elif args.failed:
+        targets = [str(nid).split('::', 1)[0]
+                   for nid in getattr(args, 'failed_nodeids', [])]
+        if not targets:
+            return 0  # 清单稍后在 failed 分支解析后再校验
+    else:
+        print('[PG-UNSUPPORTED] pg_unsupported: 未指定 selector（默认全量 unit 套件），'
+              '--db=pg 需显式 --file 指定 PG 就绪套件')
+        return 2
+
+    unsupported = []
+    for target in targets:
+        rel = _rel_to_root(str(target))
+        if rel not in ready:
+            unsupported.append(rel)
+    if unsupported:
+        print('[PG-UNSUPPORTED] pg_unsupported: 以下套件尚未 PG 就绪（--db=pg 不执行）:')
+        for rel in unsupported[:20]:
+            print(f'  - {rel}')
+        if len(unsupported) > 20:
+            print(f'  ... 共 {len(unsupported)} 个文件')
+        print('[PG-UNSUPPORTED] PG 就绪白名单见 meta/core/db_backends.py::PG_READY_TEST_FILES')
+        return 2
+    return 0
+
+
 def main() -> int:
     global PROJECT_ROOT, TEST_DIR, RESULTS_DIR, PERF_DIR
     try:
@@ -1665,6 +1868,10 @@ def main() -> int:
         PERF_DIR = TEST_DIR / 'performance'
         RESULTS_DIR = PROJECT_ROOT / 'test_temp'
         RESULTS_DIR.mkdir(exist_ok=True)
+
+    db_rc = _configure_db_backend(args)
+    if db_rc != 0:
+        return db_rc
 
     # [TEST-EFF P2] 每轮开跑前清一次过期临时产物 (只删 6 小时前的, 不碰并发会话)
     _prune_test_temp(RESULTS_DIR)
@@ -1729,6 +1936,9 @@ def main() -> int:
         elif unmapped:
             print('[CHANGED] 存在未映射变更, 建议补跑一次 --fast')
         args.changed_files = selected
+    pg_rc = _pg_ready_scope_error(args)
+    if pg_rc != 0:
+        return pg_rc
     if args.profile:
         conflicts = [f'--{f}' for f in selector_flags if getattr(args, f)]
         if conflicts:
@@ -1790,12 +2000,15 @@ def main() -> int:
 
     # [TEST-EFF P1-6] --failed 按上轮落盘的 nodeid 精确重跑
     if args.failed:
-        mode, nodeids = _resolve_failed_scope()
+        mode, nodeids = _resolve_failed_scope(args.db)
         if mode == 'none':
             print('[FAILED] 无可重跑的失败用例（上一轮可信运行无失败，或尚无基线清单）')
             print('         如需建立基线: python d:\\filework\\test.py --all | --chunks')
             return 0
         args.failed_nodeids = nodeids
+        pg_rc = _pg_ready_scope_error(args)
+        if pg_rc != 0:
+            return pg_rc
         print(f'[FAILED] 按上一轮清单精确重跑 {len(nodeids)} 个用例')
 
     cmd = build_pytest_cmd(args)

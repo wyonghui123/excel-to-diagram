@@ -401,14 +401,14 @@ class SalesOrderExpandService:
             sql, params = apply_tenant_scope(
                 "UPDATE sales_order_lines SET configuration_id = ?, "
                 "pricing_mode = ?, unit_price = NULL, "
-                "updated_at = datetime('now') WHERE id = ?",
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 [configuration_id, pricing_mode, parent_line_id],
                 'sales_order_lines', data_source=self.ds)
             self.ds.execute(sql, params)
             return
         sql, params = apply_tenant_scope(
             "UPDATE sales_order_lines SET configuration_id = ?, pricing_mode = ?, "
-            "updated_at = datetime('now') WHERE id = ?",
+            "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
             [configuration_id, pricing_mode, parent_line_id],
             'sales_order_lines', data_source=self.ds)
         self.ds.execute(sql, params)

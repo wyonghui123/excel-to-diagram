@@ -172,12 +172,95 @@ check_python() {
             add_check "Python 包: $pkg" "WARN" "未安装" ""
         fi
     done
+
+    # PG 后端额外要求 psycopg2
+    if [[ "$(resolve_db_backend)" == "pg" ]]; then
+        if $py_path -c "import psycopg2" 2>/dev/null; then
+            add_check "Python 包: psycopg2" "PASS" "已安装" ""
+        else
+            add_check "Python 包: psycopg2" "FAIL" "未安装 (DB_BACKEND=pg 必需)" ""
+        fi
+    fi
     
     return 0
 }
 
+# 解析仓库根目录 (PG 健康检查需要 meta 包)
+resolve_repo_root() {
+    if [[ -f "${SCRIPT_DIR}/../meta/core/pg_ops.py" ]]; then
+        (cd "${SCRIPT_DIR}/.." && pwd)
+    else
+        echo "$APP_DIR/current"
+    fi
+}
+
+# 解析数据库后端 (统一入口 meta.core.pg_ops.dispatch_backend)
+resolve_db_backend() {
+    local py_path
+    py_path=$(get_config "dependencies.python" "binary" 2>/dev/null || true)
+    if [[ -z "$py_path" ]]; then py_path="${PYTHON_BIN:-python3}"; fi
+    local repo_root
+    repo_root=$(resolve_repo_root)
+    local backend=""
+    backend=$(cd "$repo_root" 2>/dev/null && PYTHONPATH="$repo_root" "$py_path" -c \
+        "from meta.core.pg_ops import dispatch_backend; print(dispatch_backend())" 2>/dev/null || true)
+    if [[ -z "$backend" ]]; then backend="${DB_BACKEND:-sqlite}"; fi
+    echo "$backend"
+}
+
+# 检查 PostgreSQL 数据库 (§3.13 #7: 委托 meta.core.pg_ops health)
+check_database_pg() {
+    local py_path
+    py_path=$(get_config "dependencies.python" "binary" 2>/dev/null || true)
+    if [[ -z "$py_path" ]]; then py_path="${PYTHON_BIN:-python3}"; fi
+    local repo_root
+    repo_root=$(resolve_repo_root)
+    local output="" rc=0
+    output=$(cd "$repo_root" && PYTHONPATH="$repo_root" "$py_path" -m meta.core.pg_ops health --json 2>&1) || rc=$?
+    if [[ -z "$output" || "${output:0:1}" != "{" ]]; then
+        add_check "PostgreSQL 健康检查" "FAIL" "pg_ops health 执行失败(rc=$rc): ${output:-无输出}" "repo:$repo_root"
+        return 1
+    fi
+    local report_file="$STATE_DIR/pg-health.json"
+    printf '%s' "$output" > "$report_file"
+    local lines
+    lines=$("$py_path" - "$report_file" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding='utf-8'))
+except Exception as exc:
+    print('overall\tFAIL\tJSON 解析失败: %s' % exc)
+    raise SystemExit(0)
+overall = data.get('overall')
+st = 'PASS' if overall == 'healthy' else ('WARN' if overall == 'degraded' else 'FAIL')
+print('overall\t%s\toverall=%s dsn=%s' % (st, overall, data.get('dsn')))
+for name, item in (data.get('checks') or {}).items():
+    st = {'pass': 'PASS', 'warn': 'WARN', 'fail': 'FAIL'}.get(item.get('status'), 'WARN')
+    print('%s\t%s\t%s' % (name, st, item.get('detail', '')))
+PY
+)
+    local failed=0
+    while IFS=$'\t' read -r name st detail; do
+        if [[ -z "$name" ]]; then continue; fi
+        if [[ "$name" == "overall" ]]; then
+            add_check "PostgreSQL 整体" "$st" "$detail" ""
+        else
+            add_check "PG:$name" "$st" "$detail" ""
+        fi
+        if [[ "$st" == "FAIL" ]]; then failed=1; fi
+    done <<< "$lines"
+    return $failed
+}
+
 # 检查数据库
 check_database() {
+    local backend
+    backend=$(resolve_db_backend)
+    if [[ "$backend" == "pg" ]]; then
+        check_database_pg
+        return $?
+    fi
+
     local db_dir=$(get_config "paths" "shared_data" || echo "$APP_DIR/shared/data")
     local db_file=$(get_config "database" "file" || echo "architecture.db")
     local db_path="$db_dir/$db_file"

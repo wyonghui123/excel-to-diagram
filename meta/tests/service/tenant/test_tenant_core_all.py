@@ -149,8 +149,9 @@ def _reset_state(monkeypatch):
 
 @pytest.fixture()
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'tenant_failclosed.db'))
+    from meta.tests.pg_test_support import make_ds
+
+    data_source = make_ds(tmp_path, 'tenant_failclosed.db')
     data_source.execute(
         'CREATE TABLE {0} ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
@@ -415,6 +416,10 @@ def _schema_snapshot(conn):
 
 @pytest.fixture()
 def migrated_db(tmp_path):
+    from meta.tests.pg_test_support import is_pg_backend
+
+    if is_pg_backend():
+        pytest.skip('SQLite-only 历史迁移 v286 内部测试；PG 走 __pg_baseline__ 基线')
     db = tmp_path / "tenant.db"
     _seed(db)
     module = _load_module()
@@ -583,6 +588,10 @@ class TestIdempotency:
         assert module.verify(db) is True
 
     def test_migrate_missing_db_returns_false(self, tmp_path):
+        from meta.tests.pg_test_support import is_pg_backend
+
+        if is_pg_backend():
+            pytest.skip('SQLite-only 历史迁移 v286 内部测试；PG 走 __pg_baseline__ 基线')
         module = _load_module()
         assert module.migrate(tmp_path / "absent.db") is False
 
@@ -748,40 +757,36 @@ def test_shadow_stats():
     }
 
 
-def test_rewritten_sql_executes_and_filters_rows():
-    conn = sqlite3.connect(':memory:')
-    try:
-        conn.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
-        conn.executemany(
-            'INSERT INTO users (id, tenant_id, code) VALUES (?, ?, ?)',
-            [(1, 1, 'a'), (2, 2, 'b')],
-        )
-        sql, params = _rewrite('SELECT id FROM users ORDER BY id', tenant_id=2)
-        rows = conn.execute(sql, params).fetchall()
-        assert rows == [(2,)]
-    finally:
-        conn.close()
+def test_rewritten_sql_executes_and_filters_rows(tmp_path):
+    from meta.tests.pg_test_support import make_ds
+
+    ds = make_ds(tmp_path, 'rewrite_exec.db')
+    ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
+    for row in [(1, 1, 'a'), (2, 2, 'b')]:
+        ds.execute('INSERT INTO users (id, tenant_id, code) VALUES (?, ?, ?)', list(row))
+    sql, params = _rewrite('SELECT id FROM users ORDER BY id', tenant_id=2)
+    rows = ds.execute(sql, params).fetchall()
+    assert rows == [(2,)]
 
 
-def test_insert_rewrite_executes():
-    conn = sqlite3.connect(':memory:')
-    try:
-        conn.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
-        sql, params = _rewrite('INSERT INTO users (code) VALUES (?)', ['x'])
-        conn.execute(sql, params)
-        assert conn.execute('SELECT tenant_id FROM users').fetchall() == [(7,)]
-    finally:
-        conn.close()
+def test_insert_rewrite_executes(tmp_path):
+    from meta.tests.pg_test_support import make_ds
+
+    ds = make_ds(tmp_path, 'insert_rewrite.db')
+    ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, code TEXT)')
+    sql, params = _rewrite('INSERT INTO users (code) VALUES (?)', ['x'])
+    ds.execute(sql, params)
+    assert ds.execute('SELECT tenant_id FROM users').fetchall() == [(7,)]
 
 
 def test_adapter_shadow_mode_invokes_rewriter(monkeypatch, tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.tests.pg_test_support import make_ds
     import meta.core.tenant_sql_rewriter as rewriter_module
 
     # 本用例固定验证 shadow，需排除外部 enforce / require-context 环境干扰
     monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     monkeypatch.setenv('TENANT_SQL_REWRITE', 'shadow')
-    ds = get_data_source('sqlite', database=str(tmp_path / 'shadow.db'))
+    ds = make_ds(tmp_path, 'shadow.db')
     ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER)')
     ds.execute('INSERT INTO users (id, tenant_id) VALUES (?, ?)', [1, 1])
 
@@ -794,9 +799,9 @@ def test_adapter_shadow_mode_invokes_rewriter(monkeypatch, tmp_path):
 
 
 def test_missing_tenant_column_is_skipped(tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.tests.pg_test_support import make_ds
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'no_tenant_col.db'))
+    ds = make_ds(tmp_path, 'no_tenant_col.db')
     ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY)')
 
     sql, params = rewriter.rewrite(

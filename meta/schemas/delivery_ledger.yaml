@@ -114,7 +114,7 @@ view_definition: |
     'internal_transfer'                             AS doc_type,
     'internal'                                      AS direction,
     h.status                                        AS header_status,
-    l.line_no                                       AS line_no,
+    CAST(l.line_no AS TEXT)                         AS line_no,
     NULL                                            AS schedule_id,
     l.transfer_order_line_id                        AS order_line_id,
     ol.item_id                                      AS item_id,

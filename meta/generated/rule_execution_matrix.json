@@ -1418,7 +1418,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/sales_order_header_discount_service.py",
-      "line": 474,
+      "line": 475,
       "snippet": "UPDATE allocation_results SET status = 'invalid' WHERE document_type = ? AND document_id = ? AND origin = 'planned' AND "
     },
     {
@@ -1531,7 +1531,7 @@
       ],
       "file": "meta/services/transfer_order_service.py",
       "line": 313,
-      "snippet": "UPDATE tasks SET status = ? WHERE type = ? AND doc_ref = ? AND status NOT IN (?, ?, ?, ?, ?)"
+      "snippet": "UPDATE tasks SET status = ? WHERE type = ? AND doc_ref = ? AND status NOT IN ("
     }
   ],
   "rules": [

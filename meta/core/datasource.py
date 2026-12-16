@@ -698,6 +698,80 @@ def get_data_source(source_type: str, **kwargs) -> DataSource:
     return new_instance
 
 
+# ---------------------------------------------------------------------------
+# [Phase 1.5 §3.13] 运行时唯一数据源入口（DB_BACKEND 单入口）
+# ---------------------------------------------------------------------------
+
+_DIALECT_TO_BACKEND = {
+    'sqlite': 'sqlite',
+    'sqlite3': 'sqlite',
+    'postgresql': 'pg',
+    'pg': 'pg',
+}
+
+
+def _force_runtime_profile_env(backend: str) -> None:
+    """强制写入该后端 profile 默认环境变量（运行时不可被外部宽松配置削弱）。"""
+    from meta.core.db_backends import BACKEND_PROFILES
+    for key, value in BACKEND_PROFILES[backend].env_defaults.items():
+        os.environ[key] = str(value)
+
+
+def create_runtime_data_source(db_path: Optional[str] = None) -> "DataSource":
+    """运行时创建/复用数据源（唯一入口，按 ``DB_BACKEND`` 分派）。
+
+    - ``sqlite``: 走 ``get_meta_db_path()``（或显式 db_path）+ 缓存池；
+    - ``pg``: 强制 pg profile 默认值，用 ``PG_DSN``（唯一连接真源）建连；
+      连接失败 fail-fast（``BackendConfigError``），禁止静默回落 SQLite；
+    - 断言实际 ``dialect`` 与声明的 ``DB_BACKEND`` 一致。
+    """
+    from meta.core.db_backends import (
+        BACKEND_PG, BackendConfigError,
+        resolve_runtime_backend, validate_runtime_pg_dsn,
+    )
+
+    backend = resolve_runtime_backend()
+    _force_runtime_profile_env(backend)
+
+    if backend == BACKEND_PG:
+        info = validate_runtime_pg_dsn()
+        data_source = get_data_source(
+            DataSourceType.POSTGRESQL.value,
+            database=info['database'],
+            dsn=info['dsn'],
+        )
+        if not getattr(data_source, 'is_connected', False):
+            try:
+                data_source.disconnect()
+            except Exception:  # noqa: BLE001 - 清理失败的断连实例
+                pass
+            with _data_source_cache_lock:
+                cache_key = (DataSourceType.POSTGRESQL, str(info['database']))
+                if _data_source_cache.get(cache_key) is data_source:
+                    del _data_source_cache[cache_key]
+                    _data_source_cache_stats['instance_count'] = len(_data_source_cache)
+            raise BackendConfigError(
+                'DB_BACKEND=pg 连接失败：请检查 PG_DSN、网络可达性与最低版本要求 '
+                '(database=%s)' % info['database']
+            )
+    else:
+        if db_path is None:
+            from meta.core.db_path import get_meta_db_path
+            db_path = get_meta_db_path()
+        data_source = get_data_source(DataSourceType.SQLITE.value, database=db_path)
+
+    actual = _DIALECT_TO_BACKEND.get(
+        str(getattr(data_source, 'dialect', '') or '').lower()
+    )
+    if actual != backend:
+        from meta.core.db_backends import BackendConfigError
+        raise BackendConfigError(
+            '运行时数据源后端断言失败：声明 DB_BACKEND=%s，实际 dialect=%r'
+            % (backend, getattr(data_source, 'dialect', None))
+        )
+    return data_source
+
+
 # [V007.24] 新增函数: 列出当前所有 instance (用于诊断/health check)
 def list_data_source_instances() -> list:
     """[V007.24] 列出当前缓存的所有 DataSource instance (供 health check / diagnose.sh)"""
@@ -884,6 +958,9 @@ def get_platform_data_source():
             return data_source
     except Exception:  # noqa: BLE001 - 循环导入 / 未初始化, 走路径兜底
         pass
+    from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
+    if resolve_runtime_backend() == BACKEND_PG:
+        return create_runtime_data_source()
     from meta.core.db_path import get_meta_db_path
     return get_data_source('sqlite', database=get_meta_db_path())
 

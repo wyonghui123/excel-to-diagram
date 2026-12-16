@@ -80,7 +80,7 @@ class TenantContextMissingError(TenantEnforcementError):
 
 # 快速判断是否可能涉及租户表；命中才进入解析器。
 _TABLE_REF_RE = re.compile(
-    r'\b(?:DELETE\s+FROM|FROM|JOIN|INTO|UPDATE)\s+"?([A-Za-z_][\w$]*)"?',
+    r'\b(DELETE\s+FROM|FROM|JOIN|INTO|UPDATE)\s+"{0,1}([A-Za-z_][\w$]*)"{0,1}',
     re.IGNORECASE,
 )
 # DDL/PRAGMA/ATTACH/VACUUM 等不进入改写器（spec §4.4 白名单）。
@@ -98,16 +98,16 @@ def _mode(value: Optional[str] = None) -> str:
 
 def _mentions_tenant_table(sql: str) -> bool:
     for match in _TABLE_REF_RE.finditer(sql):
-        if match.group(1).lower() in _TENANT_TABLES_LOWER:
+        if match.group(2).lower() in _TENANT_TABLES_LOWER:
             return True
     return False
 
 
 def _tenant_tables_in(sql: str) -> set:
     return {
-        match.group(1).lower()
+        match.group(2).lower()
         for match in _TABLE_REF_RE.finditer(sql)
-        if match.group(1).lower() in _TENANT_TABLES_LOWER
+        if match.group(2).lower() in _TENANT_TABLES_LOWER
     }
 
 

@@ -163,11 +163,11 @@ SANCTIONED_WRITE_PATHS: List[Dict[str, str]] = [
 ]
 
 _WRITE_LITERAL = re.compile(
-    r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[`\"']?([a-z_][a-z0-9_]*)",
+    r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[`\"']{0,1}([a-z_][a-z0-9_]*)",
     re.IGNORECASE,
 )
 _WRITE_DYNAMIC = re.compile(
-    r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s*[`\"']?\{",
+    r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s*[`\"']{0,1}\{",
     re.IGNORECASE,
 )
 
@@ -207,7 +207,7 @@ def scan() -> List[Dict[str, Any]]:
             continue
         literal_tables = []
         for match in _WRITE_LITERAL.finditer(text):
-            table = match.group(1).lower()
+            table = match.group(2).lower()
             if table not in tables:
                 continue
             literal_tables.append(table)

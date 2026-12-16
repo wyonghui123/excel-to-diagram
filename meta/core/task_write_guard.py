@@ -48,8 +48,11 @@ TASK_OWNED_TABLES: FrozenSet[str] = frozenset({
 
 #: 从 DML 语句识别目标表：INSERT [OR ...] INTO t / UPDATE [OR ...] t / DELETE FROM t
 _DML_TARGET_RE = re.compile(
-    r"\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"
-    r"[\"'`\[]?([A-Za-z_][A-Za-z0-9_]*)",
+    r"\bINSERT\s+OR\s+\w+\s+INTO\s+[\"'`\[]{0,1}([A-Za-z_][A-Za-z0-9_]*)"
+    r"|\bINSERT\s+INTO\s+[\"'`\[]{0,1}([A-Za-z_][A-Za-z0-9_]*)"
+    r"|\bUPDATE\s+OR\s+\w+\s+[\"'`\[]{0,1}([A-Za-z_][A-Za-z0-9_]*)"
+    r"|\bUPDATE\s+[\"'`\[]{0,1}([A-Za-z_][A-Za-z0-9_]*)"
+    r"|\bDELETE\s+FROM\s+[\"'`\[]{0,1}([A-Za-z_][A-Za-z0-9_]*)",
     re.IGNORECASE,
 )
 
@@ -69,7 +72,7 @@ def extract_dml_target(sql: Any) -> Optional[str]:
     for fragment in sql.split(";"):
         m = _DML_TARGET_RE.search(fragment)
         if m:
-            target = m.group(1).lower()
+            target = m.group(m.lastindex).lower()
     return target
 
 

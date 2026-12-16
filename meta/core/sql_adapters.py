@@ -9,6 +9,7 @@ SQL 数据源适配器
 - PostgreSQLAdapter: PostgreSQL 适配器（预留）
 """
 
+import datetime
 import re
 import sqlite3
 import threading
@@ -36,8 +37,484 @@ _table_columns_cache: Dict[str, frozenset] = {}
 _table_columns_lock = threading.Lock()
 
 from meta.core.datasource import DataSource, DataSourceType, DataSourceFactory
+from meta.core.db_backends import SQLITE_AUTOINCREMENT_TOKEN
 from meta.core.models import FieldType
 from meta.core.table_name_validator import validate_table_name
+
+_DOLLAR_QUOTE_RE = re.compile(r'\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$')
+
+
+def translate_sql_to_postgres(sql: str, has_params: bool = True) -> str:
+    """把 SQLite 风格 ``?`` 占位符 SQL 转为 psycopg2 可执行 SQL。
+
+    - ``has_params=False``：psycopg2 不做参数插值，原样返回；
+    - ``has_params=True``：psycopg2 走 Python ``%`` 插值：
+      1) 字符串 / 标识符 / 注释 / dollar-quote 内的 ``%`` 转义为 ``%%``；
+      2) 字面量之外的 ``%s`` 原生占位符保留，孤立 ``%`` 转义为 ``%%``；
+      3) 字面量之外的 ``?`` 替换为 ``%s``。
+    """
+    if not sql or not has_params:
+        return sql
+
+    out = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j].replace('%', '%%'))
+            i = j
+            continue
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if sql[j] == '"':
+                    if j + 1 < n and sql[j + 1] == '"':
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j].replace('%', '%%'))
+            i = j
+            continue
+        if ch == '-' and sql.startswith('--', i):
+            j = sql.find('\n', i)
+            if j == -1:
+                j = n
+            out.append(sql[i:j].replace('%', '%%'))
+            i = j
+            continue
+        if ch == '/' and sql.startswith('/*', i):
+            j = sql.find('*/', i + 2)
+            j = n if j == -1 else j + 2
+            out.append(sql[i:j].replace('%', '%%'))
+            i = j
+            continue
+        if ch == '$':
+            m = _DOLLAR_QUOTE_RE.match(sql, i)
+            if m:
+                tag = m.group(0)
+                end = sql.find(tag, i + len(tag))
+                j = n if end == -1 else end + len(tag)
+                out.append(sql[i:j].replace('%', '%%'))
+                i = j
+                continue
+        if ch == '?':
+            out.append('%s')
+        elif ch == '%':
+            if i + 1 < n and sql[i + 1] == 's':
+                out.append('%s')
+                i += 2
+                continue
+            out.append('%%')
+        else:
+            out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+_PG_DDL_CREATE_TABLE_RE = re.compile(
+    r"^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?\"?([A-Za-z_]\w*)\"?",
+    re.IGNORECASE,
+)
+_PG_DDL_AUTO_PK_RE = re.compile(
+    r"(?P<col>\"?[A-Za-z_]\w*\"?)\s+INTEGER\s+PRIMARY\s+KEY(?:\s+"
+    + SQLITE_AUTOINCREMENT_TOKEN + r"){0,1}\b",
+    re.IGNORECASE,
+)
+_PG_INSERT_OR_RE = re.compile(
+    r"^\s*INSERT\s+OR\s+(IGNORE|REPLACE)\s+INTO\s+", re.IGNORECASE
+)
+_PG_INSERT_COLS_RE = re.compile(
+    r"^\s*INSERT\s+INTO\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*VALUES\s*\(", re.IGNORECASE
+)
+_PG_INSERT_INTO_RE = re.compile(
+    r'^\s*INSERT\s+INTO\s+(?:"?\w+"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?',
+    re.IGNORECASE,
+)
+_PG_SQLITE_NOW_RE = re.compile(r"\bdatetime\s*\(\s*'now'\s*\)", re.IGNORECASE)
+_PG_IFNULL_RE = re.compile(r"\bIFNULL\s*\(", re.IGNORECASE)
+_PG_INSERT_TABLE_COLS_RE = re.compile(
+    r'^\s*INSERT\s+INTO\s+(?:"?\w+"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(([^)]*)\)',
+    re.IGNORECASE,
+)
+_PG_CONFLICT_DO_UPDATE_RE = re.compile(r"\bDO\s+UPDATE\s+SET\b", re.IGNORECASE)
+_PG_PRAGMA_TABLE_INFO_RE = re.compile(
+    r'^\s*PRAGMA\s+table_info\s*\(\s*"{0,1}([A-Za-z_][A-Za-z0-9_]*)"{0,1}\s*\)\s*;{0,1}\s*$',
+    re.IGNORECASE,
+)
+_PG_PRAGMA_TABLE_INFO_SQL = (
+    "SELECT (a.attnum - 1) AS cid, a.attname AS name, "
+    "format_type(a.atttypid, a.atttypmod) AS type, "
+    "CASE WHEN a.attnotnull THEN 1 ELSE 0 END AS notnull, "
+    "pg_get_expr(d.adbin, d.adrelid) AS dflt_value, "
+    "CASE WHEN pk.attnum IS NOT NULL THEN 1 ELSE 0 END AS pk "
+    "FROM pg_attribute a "
+    "JOIN pg_class c ON c.oid = a.attrelid "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+    "LEFT JOIN (SELECT con.conrelid, unnest(con.conkey) AS attnum "
+    "           FROM pg_constraint con WHERE con.contype = 'p') pk "
+    "  ON pk.conrelid = a.attrelid AND pk.attnum = a.attnum "
+    "WHERE n.nspname = current_schema() AND c.relname = %s "
+    "AND a.attnum > 0 AND NOT a.attisdropped "
+    "ORDER BY a.attnum"
+)
+
+
+def translate_sqlite_ddl_to_postgres(sql: str) -> str:
+    """把 SQLite 风格 DDL 的自增主键改写为 PG 等价语义。
+
+    SQLite 的 ``INTEGER PRIMARY KEY [AUTOINCREMENT]`` 是 rowid 别名，缺省取
+    ``MAX(id)+1``（显式写 id 也合法且不回退）；PG 的 ``INTEGER PRIMARY KEY``
+    没有默认值，IDENTITY 序列又不会感知显式 id（会撞主键）。因此改为保留普通
+    PRIMARY KEY，并追加 BEFORE INSERT 触发器实现 ``MAX(col)+1``。
+    仅作用于 ``CREATE TABLE`` 语句；DDL 无参数时 psycopg2 支持多语句执行。
+    """
+    if not sql:
+        return sql
+    m = _PG_DDL_CREATE_TABLE_RE.match(sql)
+    if not m:
+        return sql
+    matches = list(_PG_DDL_AUTO_PK_RE.finditer(sql))
+    if not matches:
+        return sql
+    if re.search(r"\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b", sql, re.I):
+        return sql
+    table = m.group(1)
+    col = matches[0].group('col').strip('"')
+    rewritten = _PG_DDL_AUTO_PK_RE.sub(
+        lambda mm: '%s INTEGER PRIMARY KEY' % mm.group('col'), sql
+    ).rstrip().rstrip(';')
+    func = 'pgaic_%s' % table.lower()
+    trig = 'pgaic_%s_trg' % table.lower()
+    trigger_sql = (
+        '; CREATE OR REPLACE FUNCTION %(f)s() RETURNS trigger AS $pgaic$ '
+        'BEGIN IF NEW."%(c)s" IS NULL THEN '
+        'SELECT COALESCE(MAX("%(c)s"), 0) + 1 INTO NEW."%(c)s" FROM "%(t)s"; '
+        'END IF; RETURN NEW; END $pgaic$ LANGUAGE plpgsql; '
+        'CREATE OR REPLACE TRIGGER %(tr)s BEFORE INSERT ON "%(t)s" '
+        'FOR EACH ROW EXECUTE FUNCTION %(f)s()'
+    ) % {'f': func, 'tr': trig, 'c': col, 't': table}
+    return rewritten + trigger_sql
+
+
+def _pg_placeholders_to_question(sql: str) -> str:
+    """把字面量之外的 ``%s`` 占位符还原为 ``?``（供租户改写器/sqlglot 解析）。
+
+    仅改写引号/注释/dollar-quote 之外的 ``%s``；最终仍由
+    ``translate_sql_to_postgres`` 转回 ``%s`` 并转义字面量中的 ``%``。
+    """
+    if not sql or '%s' not in sql:
+        return sql
+    out = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if sql[j] == '"':
+                    if j + 1 < n and sql[j + 1] == '"':
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == '-' and sql.startswith('--', i):
+            j = sql.find('\n', i)
+            if j == -1:
+                j = n
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == '/' and sql.startswith('/*', i):
+            j = sql.find('*/', i + 2)
+            j = n if j == -1 else j + 2
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == '$':
+            m = _DOLLAR_QUOTE_RE.match(sql, i)
+            if m:
+                tag = m.group(0)
+                end = sql.find(tag, i + len(tag))
+                j = n if end == -1 else end + len(tag)
+                out.append(sql[i:j])
+                i = j
+                continue
+        if ch == '%' and i + 1 < n and sql[i + 1] == 's':
+            out.append('?')
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _skip_sql_verbatim(sql: str, i: int) -> int:
+    """若 ``sql[i]`` 是字符串/标识符/注释/dollar-quote 起点，返回其结束位置。"""
+    n = len(sql)
+    ch = sql[i]
+    if ch in ("'", '"'):
+        quote = ch
+        j = i + 1
+        while j < n:
+            if sql[j] == quote:
+                if j + 1 < n and sql[j + 1] == quote:
+                    j += 2
+                    continue
+                return j + 1
+            j += 1
+        return n
+    if ch == '-' and sql.startswith('--', i):
+        j = sql.find('\n', i)
+        return n if j == -1 else j
+    if ch == '/' and sql.startswith('/*', i):
+        j = sql.find('*/', i + 2)
+        return n if j == -1 else j + 2
+    if ch == '$':
+        m = _DOLLAR_QUOTE_RE.match(sql, i)
+        if m:
+            tag = m.group(0)
+            end = sql.find(tag, i + len(tag))
+            return n if end == -1 else end + len(tag)
+    return -1
+
+
+def _find_matching_paren(sql: str, open_idx: int) -> int:
+    depth = 0
+    i = open_idx
+    n = len(sql)
+    while i < n:
+        end = _skip_sql_verbatim(sql, i)
+        if end != -1:
+            i = end
+            continue
+        ch = sql[i]
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _split_top_level_args(text: str) -> List[str]:
+    args: List[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        end = _skip_sql_verbatim(text, i)
+        if end != -1:
+            i = end
+            continue
+        ch = text[i]
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            args.append(text[start:i].strip())
+            start = i + 1
+        i += 1
+    tail = text[start:].strip()
+    if tail or args:
+        args.append(tail)
+    return args
+
+
+def _pg_group_concat_sql(args: List[str]) -> str:
+    if not args or not args[0]:
+        return "string_agg('', '')"
+    first = args[0].strip()
+    distinct = False
+    m = re.match(r'^DISTINCT\s+(.*)$', first, re.IGNORECASE | re.DOTALL)
+    if m:
+        distinct = True
+        first = m.group(1).strip()
+    sep = args[1].strip() if len(args) > 1 and args[1].strip() else "','"
+    inner = 'CAST(%s AS TEXT)' % first
+    if distinct:
+        return 'string_agg(DISTINCT %s, %s)' % (inner, sep)
+    return 'string_agg(%s, %s)' % (inner, sep)
+
+
+def _pg_rewrite_sqlite_functions(sql: str) -> str:
+    """SQLite 方言函数 → PG 等价写法（GROUP_CONCAT / 标量 MIN/MAX）。"""
+    if not sql:
+        return sql
+    out: List[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        end = _skip_sql_verbatim(sql, i)
+        if end != -1:
+            out.append(sql[i:end])
+            i = end
+            continue
+        ch = sql[i]
+        if ch.isalpha() or ch == '_':
+            j = i + 1
+            while j < n and (sql[j].isalnum() or sql[j] == '_'):
+                j += 1
+            word = sql[i:j]
+            k = j
+            while k < n and sql[k] in ' \t\r\n':
+                k += 1
+            upper = word.upper()
+            if k < n and sql[k] == '(' and upper in (
+                'GROUP_CONCAT', 'MIN', 'MAX', 'JULIANDAY'
+            ):
+                close = _find_matching_paren(sql, k)
+                if close != -1:
+                    inner = _pg_rewrite_sqlite_functions(sql[k + 1:close])
+                    args = _split_top_level_args(inner)
+                    if upper == 'GROUP_CONCAT':
+                        out.append(_pg_group_concat_sql(args))
+                        i = close + 1
+                        continue
+                    if upper == 'JULIANDAY':
+                        out.append(
+                            '(EXTRACT(EPOCH FROM CAST(%s AS TIMESTAMP)) / 86400.0)'
+                            % inner
+                        )
+                        i = close + 1
+                        continue
+                    if len(args) >= 2:
+                        fn = 'LEAST' if upper == 'MIN' else 'GREATEST'
+                        out.append('%s(%s)' % (fn, inner))
+                        i = close + 1
+                        continue
+                    out.append('%s(%s)' % (word, inner))
+                    i = close + 1
+                    continue
+            out.append(word)
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _pg_qualify_on_conflict_columns(command: str) -> str:
+    """``ON CONFLICT DO UPDATE SET`` 中裸列名在 PG 下与 excluded 混淆，
+    为 SET/WHERE 表达式里的目标列补上表名前缀（赋值左侧除外）。"""
+    if not command or not _PG_CONFLICT_DO_UPDATE_RE.search(command):
+        return command
+    m = _PG_INSERT_TABLE_COLS_RE.match(command)
+    if not m:
+        return command
+    table = m.group(1)
+    cols = {
+        part.strip().strip('"').lower()
+        for part in m.group(2).split(',')
+        if part.strip()
+    }
+    if not cols:
+        return command
+    dm = _PG_CONFLICT_DO_UPDATE_RE.search(command)
+    prefix = command[:dm.end()]
+    suffix = command[dm.end():]
+    out: List[str] = []
+    i = 0
+    n = len(suffix)
+    while i < n:
+        end = _skip_sql_verbatim(suffix, i)
+        if end != -1:
+            out.append(suffix[i:end])
+            i = end
+            continue
+        ch = suffix[i]
+        if ch.isalpha() or ch == '_':
+            j = i + 1
+            while j < n and (suffix[j].isalnum() or suffix[j] == '_'):
+                j += 1
+            word = suffix[i:j]
+            prev = suffix[i - 1] if i > 0 else ' '
+            k = j
+            while k < n and suffix[k] in ' \t\r\n':
+                k += 1
+            is_lhs = (
+                k < n and suffix[k] == '='
+                and (k + 1 >= n or suffix[k + 1] != '=')
+            )
+            if word.lower() in cols and prev != '.' and not is_lhs:
+                out.append('%s.%s' % (table, word))
+            else:
+                out.append(word)
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return prefix + ''.join(out)
+
+
+def _pg_rewrite_rowid(sql: str) -> str:
+    """把 SQLite 伪列 ``rowid`` 映射为 PG 主键 ``id``（字面量之外）。"""
+    if not sql or 'rowid' not in sql.lower():
+        return sql
+    out: List[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        end = _skip_sql_verbatim(sql, i)
+        if end != -1:
+            out.append(sql[i:end])
+            i = end
+            continue
+        ch = sql[i]
+        if ch.isalpha() or ch == '_':
+            j = i + 1
+            while j < n and (sql[j].isalnum() or sql[j] == '_'):
+                j += 1
+            word = sql[i:j]
+            out.append('id' if word.lower() == 'rowid' else word)
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _pg_normalize_value(value: Any) -> Any:
+    """把 PG 日期/时间对象归一为 SQLite 风格字符串，保持服务层语义一致。"""
+    if isinstance(value, datetime.datetime):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    return value
 
 
 class SQLDataSource(DataSource):
@@ -110,14 +587,17 @@ class SQLDataSource(DataSource):
         
         default = column_def.get("default")
         if default is not None:
-            if isinstance(default, bool):
-                parts.append("DEFAULT {0}".format(1 if default else 0))
-            elif isinstance(default, str):
-                parts.append("DEFAULT '{0}'".format(default))
-            else:
-                parts.append("DEFAULT {0}".format(default))
+            parts.append("DEFAULT {0}".format(self._default_sql_literal(default)))
         
         return " ".join(parts)
+    
+    def _default_sql_literal(self, value: Any) -> str:
+        """列默认值的 SQL 字面量（子类可按方言覆盖，如 PG 布尔用 TRUE/FALSE）。"""
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        if isinstance(value, str):
+            return "'{0}'".format(value)
+        return str(value)
     
     @abstractmethod
     def _primary_key_clause(self) -> str:
@@ -353,9 +833,15 @@ class SQLDataSource(DataSource):
             ", ".join(columns),
             placeholders
         )
+        returning = self._insert_returning_clause()
+        if returning:
+            sql = sql + returning
         
         try:
             cursor = self.execute(sql, tuple(data.values()))
+            if returning:
+                row = cursor.fetchone()
+                return row[0] if row else None
             if not self.in_transaction:
                 self.commit()
             return cursor.lastrowid
@@ -368,6 +854,10 @@ class SQLDataSource(DataSource):
     def _placeholders(self, count: int) -> str:
         """返回占位符"""
         pass
+    
+    def _insert_returning_clause(self) -> str:
+        """INSERT 尾部子句；PostgreSQL 用 ``RETURNING id`` 取回自增主键。"""
+        return ""
     
     def find_by_id(self, table_name: str, id_value: Any) -> Optional[Dict[str, Any]]:
         """根据ID查询"""
@@ -1564,89 +2054,466 @@ class MySQLAdapter(SQLDataSource):
         )
 
 
+class _PGBufferedCursor:
+    """单条语句结果缓冲游标：连接归还连接池后仍可读取结果。"""
+
+    def __init__(self, description, rows, rowcount=None, lastrowid=None):
+        self.description = description
+        self._rows = list(rows or [])
+        self._index = 0
+        self.rowcount = len(self._rows) if rowcount is None or rowcount < 0 else rowcount
+        self.lastrowid = lastrowid
+
+    def fetchone(self):
+        if self._index >= len(self._rows):
+            return None
+        row = self._rows[self._index]
+        self._index += 1
+        return row
+
+    def fetchall(self):
+        rows = self._rows[self._index:]
+        self._index = len(self._rows)
+        return rows
+
+    def fetchmany(self, size: Optional[int] = None):
+        if size is None:
+            size = 1
+        rows = self._rows[self._index:self._index + size]
+        self._index += len(rows)
+        return rows
+
+    def close(self) -> None:
+        self._rows = []
+        self._index = 0
+        self.description = None
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class _PGReturningCursor:
+    """事务共享游标包装器：补充 ``lastrowid``，其余属性透明委托。"""
+
+    def __init__(self, cursor, lastrowid=None):
+        self._cursor = cursor
+        self.lastrowid = lastrowid
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+    def __iter__(self):
+        return iter(self._cursor)
+
+    def close(self) -> None:
+        # 共享游标由事务生命周期管理，不能让包装器提前关闭
+        return None
+
+
 class PostgreSQLAdapter(SQLDataSource):
-    """PostgreSQL 数据源适配器（预留实现）"""
+    """PostgreSQL 数据源适配器（psycopg2 + 连接池 + 事务级租户上下文）。
+
+    约定（spec-tenant-pg-rls §3.2）：
+    - 语句级访问走连接池 autocommit 连接，结果缓冲后立即归还连接；
+    - ``transaction()`` / ``tenant_transaction(tenant_id)`` 在事务内执行，
+      租户上下文用事务级 ``set_config(..., true)`` 注入，事务结束自动失效；
+    - 归还连接前断言租户上下文已清空，未清空则关闭该连接而不回池。
+    """
+
+    DEFAULT_POOL_MIN = 1
+    DEFAULT_POOL_MAX = 10
+
+    TYPE_MAPPING_PG = {
+        FieldType.STRING: "VARCHAR(200)",
+        FieldType.INTEGER: "INTEGER",
+        FieldType.FLOAT: "DOUBLE PRECISION",
+        FieldType.BOOLEAN: "BOOLEAN",
+        FieldType.DATETIME: "TIMESTAMPTZ",
+        FieldType.TEXT: "TEXT",
+        FieldType.JSON: "JSONB",
+    }
+
+    _PG_TYPE_ALIASES = {
+        "character varying": "VARCHAR",
+        "character": "CHAR",
+        "text": "TEXT",
+        "integer": "INTEGER",
+        "bigint": "BIGINT",
+        "smallint": "SMALLINT",
+        "boolean": "BOOLEAN",
+        "double precision": "DOUBLE PRECISION",
+        "real": "REAL",
+        "numeric": "NUMERIC",
+        "decimal": "NUMERIC",
+        "timestamp with time zone": "TIMESTAMPTZ",
+        "timestamp without time zone": "TIMESTAMP",
+        "date": "DATE",
+        "time without time zone": "TIME",
+        "time with time zone": "TIMETZ",
+        "jsonb": "JSONB",
+        "json": "JSON",
+        "uuid": "UUID",
+        "bytea": "BYTEA",
+    }
 
     def __init__(self):
         super().__init__()
         self._in_transaction = False
         self._savepoint_counter = 0
-    
+        self._pool = None
+        self._connect_kwargs: Optional[Dict[str, Any]] = None
+        self._tx_conn = None
+        self._tx_tenant_id: Optional[int] = None
+        self._id_column_cache: Dict[str, bool] = {}
+        self._sp_cursor = None
+        self._sp_seq = 0
+
     @property
     def source_type(self) -> DataSourceType:
         return DataSourceType.POSTGRESQL
-    
+
     @property
     def dialect(self) -> str:
         return "postgresql"
-    
+
+    @property
+    def is_connected(self) -> bool:
+        return self._pool is not None or self._connection is not None
+
+    def get_sql_type(self, field_type: FieldType) -> str:
+        return self.TYPE_MAPPING_PG.get(field_type, "TEXT")
+
+    def _default_sql_literal(self, value: Any) -> str:
+        if isinstance(value, bool):
+            return "TRUE" if value else "FALSE"
+        if isinstance(value, str):
+            return "'{0}'".format(value.replace("'", "''"))
+        return str(value)
+
     def connect(self, **kwargs) -> bool:
-        """连接 PostgreSQL 数据库"""
+        """建立 PostgreSQL 连接池（psycopg2 延迟导入，最小版本 PG 15）。"""
+        kwargs = dict(kwargs)
         try:
-            import psycopg2
-            self._connection = psycopg2.connect(
-                host=kwargs.get("host", "localhost"),
-                port=kwargs.get("port", 5432),
-                user=kwargs.get("user", "postgres"),
-                password=kwargs.get("password", ""),
-                database=kwargs.get("database", ""),
-            )
-            self._cursor = self._connection.cursor()
-            return True
+            from psycopg2 import pool as pg_pool
         except ImportError:
             logger.error("psycopg2 not installed. Run: pip install psycopg2-binary")
             return False
+
+        try:
+            from meta.core.pg_rls import MIN_PG_VERSION
+
+            minconn = int(kwargs.pop("minconn", self.DEFAULT_POOL_MIN))
+            maxconn = int(kwargs.pop("maxconn", self.DEFAULT_POOL_MAX))
+            dsn = kwargs.pop("dsn", None) or os.environ.get("PG_DSN") or ""
+            conn_kwargs: Dict[str, Any] = {}
+            if dsn:
+                # [Phase 1.5 §3.13] DSN 是唯一连接真源：只透传显式 kwargs 覆盖，
+                # 不再用 PGHOST/PGUSER/默认值填充，避免悄悄覆盖 DSN 内的角色/主机/库名。
+                for key in ("database", "dbname", "host", "port", "user", "password"):
+                    if kwargs.get(key) is not None:
+                        conn_kwargs[key] = kwargs.pop(key)
+                conn_kwargs["application_name"] = kwargs.pop(
+                    "application_name", os.environ.get("PG_APP_NAME", "meta-app")
+                )
+            else:
+                if kwargs.get("database") is None and kwargs.get("dbname") is None:
+                    conn_kwargs["database"] = os.environ.get("PGDATABASE", "meta")
+                elif kwargs.get("database") is not None:
+                    conn_kwargs["database"] = kwargs.pop("database")
+                conn_kwargs["host"] = kwargs.pop("host", os.environ.get("PGHOST", "localhost"))
+                conn_kwargs["port"] = int(kwargs.pop("port", os.environ.get("PGPORT", "5432")))
+                conn_kwargs["user"] = kwargs.pop("user", os.environ.get("PGUSER", "postgres"))
+                conn_kwargs["password"] = kwargs.pop("password", os.environ.get("PGPASSWORD", ""))
+                conn_kwargs["application_name"] = kwargs.pop(
+                    "application_name", os.environ.get("PG_APP_NAME", "meta-app")
+                )
+                if kwargs.get("dbname") is not None:
+                    conn_kwargs["dbname"] = kwargs.pop("dbname")
+            # 其余合法 psycopg2 关键字（options/sslmode 等）原样透传
+            conn_kwargs.update(kwargs)
+
+            new_pool = pg_pool.ThreadedConnectionPool(
+                minconn, maxconn, dsn, **conn_kwargs
+            )
+            try:
+                probe = new_pool.getconn()
+                try:
+                    cur = probe.cursor()
+                    try:
+                        cur.execute("SHOW server_version_num")
+                        row = cur.fetchone()
+                        version_num = int(row[0]) if row else 0
+                    finally:
+                        cur.close()
+                finally:
+                    new_pool.putconn(probe)
+                if version_num and version_num < MIN_PG_VERSION * 10000:
+                    raise RuntimeError(
+                        "PostgreSQL >= {0} required, got server_version_num={1}".format(
+                            MIN_PG_VERSION, version_num
+                        )
+                    )
+            except Exception:
+                try:
+                    new_pool.closeall()
+                except Exception:  # noqa: BLE001 - 关闭失败不掩盖原始错误
+                    pass
+                raise
+
+            old_pool = self._pool
+            self._pool = new_pool
+            self._connection = None
+            self._cursor = None
+            self._connect_kwargs = dict(kwargs, minconn=minconn, maxconn=maxconn,
+                                        dsn=dsn, host=conn_kwargs.get("host"),
+                                        port=conn_kwargs.get("port"),
+                                        user=conn_kwargs.get("user"),
+                                        password=conn_kwargs.get("password"),
+                                        database=conn_kwargs.get("database"),
+                                        application_name=conn_kwargs.get("application_name"))
+            if old_pool is not None:
+                try:
+                    old_pool.closeall()
+                except Exception:  # noqa: BLE001
+                    pass
+            return True
         except Exception as e:
             logger.error("PostgreSQL connect failed: %s", str(e))
             return False
-    
+
     def disconnect(self) -> None:
-        if self._connection:
-            self._connection.close()
-            self._connection = None
-            self._cursor = None
-    
+        if self._in_transaction:
+            try:
+                self.rollback()
+            except Exception:  # noqa: BLE001 - 断开时清理失败不阻断
+                logger.debug("PostgreSQL rollback during disconnect failed", exc_info=True)
+        pool = self._pool
+        self._pool = None
+        self._connect_kwargs = None
+        self._connection = None
+        self._cursor = None
+        if pool is not None:
+            try:
+                pool.closeall()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("PostgreSQL pool close failed: %s", str(e))
+
+    def _ensure_pool(self) -> None:
+        if self._pool is not None:
+            return
+        if self._cursor is not None:
+            return
+        if not self._connect_kwargs:
+            raise RuntimeError("PostgreSQLAdapter is not connected; call connect() first")
+        if not self.connect(**self._connect_kwargs):
+            raise RuntimeError("PostgreSQLAdapter reconnect failed")
+
     def _primary_key_clause(self) -> str:
-        return "PRIMARY KEY"
-    
+        return "GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"
+
     def _auto_increment_clause(self) -> str:
         return ""
-    
+
     def _auto_increment_type(self) -> str:
-        return "SERIAL"
-    
+        return "INTEGER"
+
+    def _insert_returning_clause(self) -> str:
+        return " RETURNING id"
+
+    @staticmethod
+    def _append_pg_clause(sql: str, clause: str) -> str:
+        body = sql.rstrip()
+        if body.endswith(';'):
+            body = body[:-1].rstrip()
+        return '{0} {1}'.format(body, clause)
+
+    def _pg_replace_conflict_target(self, table: str, columns: List[str]) -> List[str]:
+        """为 ``INSERT OR REPLACE`` 选择可用的唯一索引列（主键优先）。"""
+        sql = (
+            "SELECT i.indexrelid::text AS idx, a.attname "
+            "FROM pg_index i "
+            "JOIN pg_class c ON c.oid = i.indrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey) "
+            "WHERE i.indisunique AND i.indpred IS NULL AND c.relname = %s "
+            "AND n.nspname = current_schema() "
+            "ORDER BY i.indisprimary DESC, i.indexrelid, "
+            "array_position(i.indkey, a.attnum)"
+        )
+        rows = self.execute(sql, (table,)).fetchall()
+        groups: Dict[str, List[str]] = {}
+        order: List[str] = []
+        for idx, col in rows:
+            if idx not in groups:
+                groups[idx] = []
+                order.append(idx)
+            groups[idx].append(col)
+        colset = set(c.lower() for c in columns)
+        for idx in order:
+            cols = groups[idx]
+            if cols and all(c.lower() in colset for c in cols):
+                return cols
+        return []
+
+    def _translate_sqlite_insert_or(self, command: str) -> str:
+        """SQLite ``INSERT OR IGNORE/REPLACE`` → PG ``ON CONFLICT`` 等价写法。"""
+        m = _PG_INSERT_OR_RE.match(command or '')
+        if not m:
+            return command
+        verb = m.group(1).lower()
+        base = _PG_INSERT_OR_RE.sub("INSERT INTO ", command, count=1)
+        if re.search(r"\bON\s+CONFLICT\b", base, re.IGNORECASE):
+            return base
+        if verb == 'ignore':
+            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
+        cols_m = _PG_INSERT_COLS_RE.match(base)
+        if not cols_m:
+            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
+        table = cols_m.group(1)
+        columns = [c.strip().strip('"') for c in cols_m.group(2).split(',') if c.strip()]
+        target = self._pg_replace_conflict_target(table, columns)
+        if not target:
+            return self._append_pg_clause(base, "ON CONFLICT DO NOTHING")
+        target_sql = ", ".join(target)
+        updatable = [c for c in columns if c not in target]
+        if not updatable:
+            return self._append_pg_clause(
+                base, "ON CONFLICT ({0}) DO NOTHING".format(target_sql)
+            )
+        assignments = ", ".join(
+            "{0} = EXCLUDED.{0}".format(c) for c in updatable
+        )
+        return self._append_pg_clause(
+            base,
+            "ON CONFLICT ({0}) DO UPDATE SET {1}".format(target_sql, assignments),
+        )
+
+    def _table_has_id_column(self, table: str) -> bool:
+        key = table.lower()
+        if key in self._id_column_cache:
+            return self._id_column_cache[key]
+        sql = (
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = %s "
+            "AND column_name = 'id' LIMIT 1"
+        )
+        found = False
+        try:
+            if self._tx_conn is not None:
+                cur = self._tx_conn.cursor()
+                try:
+                    cur.execute(sql, (table,))
+                    found = cur.fetchone() is not None
+                finally:
+                    cur.close()
+            elif self._cursor is not None:
+                conn = getattr(self._cursor, 'connection', None)
+                if conn is None:
+                    return False
+                cur = conn.cursor()
+                try:
+                    cur.execute(sql, (table,))
+                    found = cur.fetchone() is not None
+                finally:
+                    cur.close()
+            else:
+                self._ensure_pool()
+                conn = self._pool.getconn()
+                try:
+                    prev_autocommit = conn.autocommit
+                    conn.autocommit = True
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(sql, (table,))
+                        found = cur.fetchone() is not None
+                    finally:
+                        cur.close()
+                    conn.autocommit = prev_autocommit
+                finally:
+                    self._pool.putconn(conn)
+        except Exception:  # noqa: BLE001 - 探针失败按无 id 列处理
+            return False
+        if found:
+            self._id_column_cache[key] = True
+        return found
+
+    def _maybe_append_returning_id(self, command: str):
+        """无 RETURNING 的 INSERT 自动追加 ``RETURNING id`` 以支持 lastrowid。"""
+        if not command or re.search(r"\bRETURNING\b", command, re.IGNORECASE):
+            return command, False
+        m = _PG_INSERT_INTO_RE.match(command)
+        if not m:
+            return command, False
+        body = command.strip()
+        if ';' in body.rstrip(';'):
+            return command, False
+        if not self._table_has_id_column(m.group(1)):
+            return command, False
+        return self._append_pg_clause(command, "RETURNING id"), True
+
     def _placeholders(self, count: int) -> str:
         return ", ".join(["%s"] * count)
-    
+
     def _placeholder(self) -> str:
         return "%s"
-    
+
     def table_exists(self, table_name: str) -> bool:
-        sql = "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = %s)"
+        sql = (
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_name = %s)"
+        )
         cursor = self.execute(sql, (table_name,))
-        return cursor.fetchone()[0]
-    
+        row = cursor.fetchone()
+        return bool(row and row[0])
+
+    @classmethod
+    def _normalize_pg_type(cls, data_type: str, udt_name: str = None,
+                           max_length: Any = None) -> str:
+        base = (data_type or "").lower()
+        name = cls._PG_TYPE_ALIASES.get(base)
+        if name is None:
+            name = (udt_name or base or "TEXT").upper()
+        if name in ("VARCHAR", "CHAR") and max_length:
+            return "{0}({1})".format(name, max_length)
+        if name == "VARCHAR":
+            return "VARCHAR(200)"
+        return name
+
     def get_table_columns(self, table_name: str) -> Dict[str, Dict]:
         sql = """
-            SELECT column_name, data_type, is_nullable, column_default
-            FROM information_schema.columns
-            WHERE table_name = %s
+            SELECT c.column_name, c.data_type, c.is_nullable, c.column_default,
+                   c.character_maximum_length, c.udt_name,
+                   CASE WHEN pk.column_name IS NOT NULL THEN 1 ELSE 0 END
+            FROM information_schema.columns c
+            LEFT JOIN (
+                SELECT kcu.column_name
+                FROM information_schema.table_constraints tc
+                JOIN information_schema.key_column_usage kcu
+                  ON tc.constraint_name = kcu.constraint_name
+                 AND tc.table_schema = kcu.table_schema
+                WHERE tc.constraint_type = 'PRIMARY KEY'
+                  AND tc.table_schema = current_schema()
+                  AND tc.table_name = %s
+            ) pk ON pk.column_name = c.column_name
+            WHERE c.table_schema = current_schema() AND c.table_name = %s
+            ORDER BY c.ordinal_position
         """
-        cursor = self.execute(sql, (table_name,))
+        cursor = self.execute(sql, (table_name, table_name))
         columns = {}
-        
         for row in cursor.fetchall():
             columns[row[0]] = {
-                "type": row[1],
+                "type": self._normalize_pg_type(row[1], row[5], row[4]),
                 "required": row[2] == "NO",
                 "default": row[3],
-                "primary_key": False,
+                "primary_key": bool(row[6]),
             }
-        
         return columns
-    
+
     def drop_column(self, table_name: str, column_name: str) -> bool:
-        sql = "ALTER TABLE {0} DROP COLUMN {1}".format(table_name, column_name)
+        table_name = validate_table_name(table_name)
+        sql = "ALTER TABLE {0} DROP COLUMN {1}".format(
+            table_name, validate_table_name(column_name)
+        )
         try:
             self.execute(sql)
             self.commit()
@@ -1654,41 +2521,300 @@ class PostgreSQLAdapter(SQLDataSource):
         except Exception as e:
             logger.error("Drop column failed: %s", str(e))
             return False
-    
+
     def list_tables(self) -> List[str]:
-        sql = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
+        sql = (
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' "
+            "ORDER BY table_name"
+        )
         cursor = self.execute(sql)
         return [row[0] for row in cursor.fetchall()]
-    
+
+    def query(self, sql: str, params: Optional[tuple] = None) -> List[Dict[str, Any]]:
+        cursor = self.execute(sql, params)
+        try:
+            rows = cursor.fetchall()
+            columns = [desc[0] for desc in (cursor.description or [])]
+            return [
+                dict(zip(columns, (_pg_normalize_value(v) for v in row)))
+                for row in rows
+            ]
+        finally:
+            # 事务模式下 execute 返回共享的 self._cursor，不能在这里关闭，
+            # 否则同一事务内后续语句会报 cursor already closed。
+            if cursor is not self._cursor:
+                try:
+                    cursor.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _run_pg_statement(self, sql: str, args) -> None:
+        """执行单条语句；事务内用独立游标包 SAVEPOINT，使被吞掉的失败语句
+        不污染整个事务（对齐 SQLite 单语句失败不中止事务的语义）。"""
+        if self._in_transaction and self._tx_conn is not None:
+            if self._sp_cursor is None:
+                self._sp_cursor = self._tx_conn.cursor()
+            self._sp_seq += 1
+            sp = 'pgsave_%d' % self._sp_seq
+            self._sp_cursor.execute('SAVEPOINT ' + sp)
+            try:
+                if args is not None:
+                    self._cursor.execute(sql, args)
+                else:
+                    self._cursor.execute(sql)
+            except Exception:
+                try:
+                    self._sp_cursor.execute('ROLLBACK TO SAVEPOINT ' + sp)
+                    self._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            try:
+                self._sp_cursor.execute('RELEASE SAVEPOINT ' + sp)
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        if args is not None:
+            self._cursor.execute(sql, args)
+        else:
+            self._cursor.execute(sql)
+
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
-        # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
-        command, params = self._tenant_rewrite_sql(command, params)
-        if params:
-            return self._cursor.execute(command, params)
-        return self._cursor.execute(command)
+        pragma_table = None
+        if command:
+            pm = _PG_PRAGMA_TABLE_INFO_RE.match(command)
+            if pm:
+                pragma_table = pm.group(1)
+        if pragma_table is not None:
+            command = _PG_PRAGMA_TABLE_INFO_SQL
+            params = (pragma_table,)
+        elif params:
+            # 原生 %s 占位符先还原为 ? 供租户改写器解析（sqlglot 不认 %s），
+            # 随后 translate_sql_to_postgres 统一转回 %s。
+            command = _pg_placeholders_to_question(command)
+        if pragma_table is None:
+            # [T7.5] 与 SQLiteAdapter 同一改写入口（fail-closed + system_scope 白名单）
+            command, params = self._tenant_rewrite_sql(command, params)
+        command = translate_sqlite_ddl_to_postgres(command)
+        command = _PG_SQLITE_NOW_RE.sub("CURRENT_TIMESTAMP", command)
+        command = _PG_IFNULL_RE.sub("COALESCE(", command)
+        command = self._translate_sqlite_insert_or(command)
+        command = _pg_qualify_on_conflict_columns(command)
+        command = _pg_rewrite_rowid(command)
+        command = _pg_rewrite_sqlite_functions(command)
+        command, want_id = self._maybe_append_returning_id(command)
+        if not params:
+            params = None
+        sql = translate_sql_to_postgres(command, has_params=params is not None)
+        args = tuple(params) if params is not None else None
+
+        # 事务内游标，或测试/调用方注入的游标（不依赖连接池）
+        if self._cursor is not None:
+            self._run_pg_statement(sql, args)
+            if want_id:
+                row = self._cursor.fetchone()
+                return _PGReturningCursor(self._cursor, row[0] if row else None)
+            return self._cursor
+
+        if self._in_transaction:
+            self._ensure_pool()
+            self._cursor = self._tx_conn.cursor()
+            self._run_pg_statement(sql, args)
+            if want_id:
+                row = self._cursor.fetchone()
+                return _PGReturningCursor(self._cursor, row[0] if row else None)
+            return self._cursor
+
+        self._ensure_pool()
+        conn = self._pool.getconn()
+        try:
+            if getattr(conn, "closed", 0):
+                self._pool.putconn(conn, close=True)
+                conn = self._pool.getconn()
+            conn.autocommit = True
+            cur = conn.cursor()
+            try:
+                if args is not None:
+                    cur.execute(sql, args)
+                else:
+                    cur.execute(sql)
+                description = cur.description
+                rows = cur.fetchall() if description is not None else []
+                rowcount = getattr(cur, "rowcount", None)
+            finally:
+                try:
+                    cur.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:
+            self._pool.putconn(conn, close=True)
+            raise
+        self._pool.putconn(conn)
+        last_id = None
+        if want_id:
+            if rows:
+                last_id = rows[0][0]
+            # 自动追加的 RETURNING 行已被消费：对外保持原 INSERT 无结果集语义
+            rows = []
+            description = None
+        return _PGBufferedCursor(description, rows, rowcount, lastrowid=last_id)
 
     @property
     def in_transaction(self) -> bool:
         return self._in_transaction
 
     def begin_transaction(self) -> None:
-        if self._connection and not self._in_transaction:
-            self._connection.autocommit = False
-            self._in_transaction = True
+        if self._in_transaction:
+            return
+        self._ensure_pool()
+        conn = self._pool.getconn()
+        try:
+            conn.autocommit = False
+            cur = conn.cursor()
+        except Exception:
+            self._pool.putconn(conn, close=True)
+            raise
+        self._tx_conn = conn
+        self._tx_tenant_id = None
+        self._connection = conn
+        self._cursor = cur
+        self._sp_cursor = None
+        self._sp_seq = 0
+        self._in_transaction = True
+
+    @staticmethod
+    def _verify_context_clean(conn) -> bool:
+        """归还连接前断言事务级租户上下文已清空（spec §3.2）。"""
+        from meta.core.pg_rls import GUC_TENANT_ID
+
+        cur = None
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT current_setting(%s, true)", (GUC_TENANT_ID,))
+            row = cur.fetchone()
+            value = row[0] if row else None
+            return not value
+        except Exception:  # noqa: BLE001 - 校验失败按不干净处理
+            logger.warning("PostgreSQL tenant context check failed; closing connection",
+                           exc_info=True)
+            return False
+        finally:
+            if cur is not None:
+                try:
+                    cur.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _release_transaction(self, do_commit: bool) -> None:
+        conn = self._tx_conn
+        pool = self._pool
+        sp_cursor = self._sp_cursor
+        self._in_transaction = False
+        self._connection = None
+        self._cursor = None
+        self._sp_cursor = None
+        self._sp_seq = 0
+        self._tx_conn = None
+        self._tx_tenant_id = None
+        try:
+            if conn is None:
+                return
+            try:
+                if do_commit:
+                    conn.commit()
+                else:
+                    conn.rollback()
+                conn.autocommit = True
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                if pool is not None:
+                    try:
+                        pool.putconn(conn, close=True)
+                    except Exception:  # noqa: BLE001
+                        pass
+                raise
+            clean = self._verify_context_clean(conn)
+            if pool is not None:
+                if clean:
+                    pool.putconn(conn)
+                else:
+                    pool.putconn(conn, close=True)
+            elif not clean:
+                conn.close()
+        finally:
+            if sp_cursor is not None:
+                try:
+                    sp_cursor.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._flush_after_transaction()
 
     def commit(self) -> None:
-        if self._connection and self._in_transaction:
-            self._connection.commit()
-            self._connection.autocommit = True
-            self._in_transaction = False
-        self._flush_after_transaction()
+        if self._in_transaction:
+            self._release_transaction(do_commit=True)
 
     def rollback(self) -> None:
-        if self._connection and self._in_transaction:
-            self._connection.rollback()
-            self._connection.autocommit = True
-            self._in_transaction = False
-        self._flush_after_transaction()
+        if self._in_transaction:
+            self._release_transaction(do_commit=False)
+
+    @contextmanager
+    def transaction(self):
+        """事务上下文（yield 事务游标）；嵌套时加入外层事务。"""
+        if self._in_transaction:
+            yield self._cursor
+            return
+        self.begin_transaction()
+        try:
+            yield self._cursor
+        except BaseException:
+            self.rollback()
+            raise
+        else:
+            self.commit()
+
+    @contextmanager
+    def tenant_transaction(self, tenant_id: int):
+        """租户事务：BEGIN + 事务级 ``set_config('app.tenant_id', id, true)``。
+
+        用法::
+
+            with ds.tenant_transaction(tenant_id) as cur:
+                cur.execute("SELECT ... WHERE tenant_id = %s", (tenant_id,))
+        """
+        if isinstance(tenant_id, bool) or not isinstance(tenant_id, int) or tenant_id < 0:
+            raise ValueError("tenant_id must be a non-negative int, got %r" % (tenant_id,))
+        from meta.core.pg_rls import GUC_TENANT_ID
+
+        if self._in_transaction:
+            if self._tx_tenant_id is not None and self._tx_tenant_id != tenant_id:
+                raise RuntimeError(
+                    "cannot switch tenant inside an active transaction (%s -> %s)"
+                    % (self._tx_tenant_id, tenant_id)
+                )
+            if self._tx_tenant_id is None:
+                self._cursor.execute(
+                    "SELECT set_config(%s, %s, true)", (GUC_TENANT_ID, str(tenant_id))
+                )
+                self._tx_tenant_id = tenant_id
+            yield self._cursor
+            return
+
+        self.begin_transaction()
+        try:
+            self._cursor.execute(
+                "SELECT set_config(%s, %s, true)", (GUC_TENANT_ID, str(tenant_id))
+            )
+            self._tx_tenant_id = tenant_id
+            yield self._cursor
+        except BaseException:
+            self.rollback()
+            raise
+        else:
+            self.commit()
 
     def set_savepoint(self, name: str = None) -> str:
         if not self._in_transaction:
@@ -1717,7 +2843,7 @@ class PostgreSQLAdapter(SQLDataSource):
     def build_fts_query(
         self, table: str, columns: List[str], query: str,
     ) -> tuple:
-        """PostgreSQL tsvector @@ plainto_tsquery 搜索."""
+        """PostgreSQL tsvector @@ plainto_tsquery 搜索（占位符为 SQLite 风格 ?）。"""
         tsvector = ' || '.join(
             f"to_tsvector('simple', coalesce({col}, ''))" for col in columns
         )

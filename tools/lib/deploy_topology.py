@@ -178,6 +178,63 @@ class InstanceDecl:
     deploy_root: str = ""
     apps_root: Optional[str] = None
     health_base_url: Optional[str] = None
+    # [§3.13 #4] 每实例数据库后端声明（backend 取值来自 db_backends 注册表）
+    backend: str = ""
+    database: str = ""
+    dsn_env: Optional[str] = None
+    roles: Dict[str, str] = field(default_factory=dict)
+
+
+def _parse_db_backend_fields(item: dict, env_d: dict, ctx: str):
+    """解析实例/环境级数据库后端字段（仅结构与注册表校验；完整校验见 validate_deploy_topology.py）。"""
+    def _pick(key: str):
+        return item[key] if key in item else env_d.get(key)
+
+    backend = _pick("backend")
+    if backend is None:
+        backend = ""
+    if not isinstance(backend, str):
+        raise InstanceDeclError(f"{ctx} backend 需为字符串, 实际为 {type(backend).__name__}")
+    backend = backend.strip()
+    if backend:
+        try:
+            root = str(repo_root())
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from meta.core.db_backends import BACKEND_PROFILES
+            if backend not in BACKEND_PROFILES:
+                raise InstanceDeclError(
+                    f"{ctx} backend '{backend}' 未注册（合法: {sorted(BACKEND_PROFILES)}）")
+        except InstanceDeclError:
+            raise
+        except Exception:  # noqa: BLE001 - 工具环境缺 meta 包时交由校验脚本兜底
+            pass
+
+    database = _pick("database")
+    if database is None:
+        database = ""
+    if not isinstance(database, str):
+        raise InstanceDeclError(f"{ctx} database 需为字符串")
+    database = database.strip()
+
+    dsn_env = _pick("dsn_env")
+    if dsn_env is not None:
+        if not isinstance(dsn_env, str):
+            raise InstanceDeclError(f"{ctx} dsn_env 需为字符串")
+        dsn_env = dsn_env.strip() or None
+
+    roles = _pick("roles")
+    if roles is None:
+        roles = {}
+    if not isinstance(roles, dict):
+        raise InstanceDeclError(f"{ctx} roles 需为对象")
+    clean_roles: Dict[str, str] = {}
+    for k, v in roles.items():
+        if not isinstance(k, str) or not isinstance(v, str) or not v.strip():
+            raise InstanceDeclError(f"{ctx} roles 项非法: {k!r}: {v!r}")
+        clean_roles[k.strip()] = v.strip()
+
+    return backend, database, dsn_env, clean_roles
 
 
 def _parse_port(value: Any, key: str, ctx: str) -> int:
@@ -272,6 +329,7 @@ def _parse_instances(env_name: str, d: dict) -> List[InstanceDecl]:
                     "（同一环境内端口不得重复）")
             seen_ports[port] = inst_id
 
+        backend, database, dsn_env, roles = _parse_db_backend_fields(item, d, ctx)
         out.append(InstanceDecl(
             id=inst_id,
             apps=apps,
@@ -285,6 +343,10 @@ def _parse_instances(env_name: str, d: dict) -> List[InstanceDecl]:
                 item.get("health_base_url")
                 or (d.get("health_check") or {}).get("base_url")
             ),
+            backend=backend,
+            database=database,
+            dsn_env=dsn_env,
+            roles=roles,
         ))
     return out
 
@@ -323,6 +385,12 @@ class DeployTarget:
     health_base_url: Optional[str] = None
     # [§3.3 阶段 A] 显式实例清单; 空 = 未声明 (resolve_instances 派生隐式实例)
     instances: List[InstanceDecl] = field(default_factory=list)
+    # [§3.13 #4] 数据库后端声明（环境级默认，实例可覆盖）
+    backend: str = ""
+    database: str = ""
+    dsn_env: Optional[str] = None
+    roles: Dict[str, str] = field(default_factory=dict)
+    owner: str = ""
     # 默认注入 staging_round 的远端函数 (本机 dev 可注入 None 用本地 fs)
     exec_fn: Optional[Any] = None
     upload_fn: Optional[Any] = None
@@ -369,6 +437,7 @@ class DeployTarget:
                 md5_fn = md5_fn or _sr.remote_md5
             except ImportError:
                 pass
+        backend, database, dsn_env, roles = _parse_db_backend_fields({}, d, f"target '{name}'")
         return cls(
             name=name,
             host=d.get("host"),
@@ -382,6 +451,11 @@ class DeployTarget:
             db_path=d.get("db_path"),
             health_base_url=(d.get("health_check") or {}).get("base_url"),
             instances=_parse_instances(name, d),
+            backend=backend,
+            database=database,
+            dsn_env=dsn_env,
+            roles=roles,
+            owner=str(d.get("owner") or ""),
             exec_fn=exec_fn,
             upload_fn=upload_fn,
             md5_fn=md5_fn,
@@ -403,6 +477,10 @@ class DeployTarget:
             deploy_root=self.deploy_root,
             apps_root=self.apps_root,
             health_base_url=self.health_base_url,
+            backend=self.backend,
+            database=self.database,
+            dsn_env=self.dsn_env,
+            roles=dict(self.roles),
         )]
 
     # ------------------------------------------------------------------

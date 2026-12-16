@@ -223,7 +223,8 @@ def test_is_enforce_enabled_parsing(monkeypatch):
     assert is_enforce_enabled() is True
 
 
-def test_tenant_scope_overrides_context():
+def test_tenant_scope_overrides_context(monkeypatch):
+    monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
     from meta.core.tenant_context import current_tenant_id, tenant_scope
 
     with tenant_scope(2):
@@ -244,10 +245,10 @@ def test_tenant_status_missing_table_returns_none():
 
 
 def test_insert_auto_stamps_tenant_id(tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.tests.pg_test_support import make_ds
     from meta.core.tenant_context import tenant_scope
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'tenant.db'))
+    ds = make_ds(tmp_path, 'tenant.db')
     with ds.transaction():
         ds.execute(
             'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, action TEXT, '
@@ -260,10 +261,10 @@ def test_insert_auto_stamps_tenant_id(tmp_path):
 
 
 def test_insert_keeps_explicit_tenant_id(tmp_path):
-    from meta.core.datasource import get_data_source
+    from meta.tests.pg_test_support import make_ds
     from meta.core.tenant_context import tenant_scope
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'tenant2.db'))
+    ds = make_ds(tmp_path, 'tenant2.db')
     with ds.transaction():
         ds.execute(
             'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, action TEXT, '
@@ -280,9 +281,9 @@ def test_insert_keeps_explicit_tenant_id(tmp_path):
 
 
 def _make_org_db(tmp_path, filename='org_tenant.db'):
-    from meta.core.datasource import get_data_source
+    from meta.tests.pg_test_support import make_ds
 
-    ds = get_data_source('sqlite', database=str(tmp_path / filename))
+    ds = make_ds(tmp_path, filename)
     with ds.transaction():
         ds.execute(
             'CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT, code TEXT, '

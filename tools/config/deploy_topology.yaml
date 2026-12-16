@@ -31,12 +31,28 @@
 #   {deploy_root}/meta/X/Y + {deploy_root}/X/Y
 # ----------------------------------------------------------------------------
 
+# ---------- 数据库后端字段 (§3.13 #4) ----------
+# 校验: python tools/validate_deploy_topology.py
+#   backend : sqlite | pg（必须是 meta/core/db_backends.py 注册值，禁止自定义枚举）
+#   database: sqlite = 文件路径; pg = 逻辑库名
+#   dsn_env : backend=pg 必填，取值必须属于 db_backends.allowed_dsn_env_names()
+#   roles   : backend=pg 必填 {migrator: meta_migrator, app: meta_app, ops: meta_ops}
+#   owner   : 环境归属，local(dev)/integration/staging/production 必须显式声明
+# PG 切换示例:
+#   backend: pg
+#   database: meta_staging
+#   dsn_env: PG_DSN
+#   roles: {migrator: meta_migrator, app: meta_app, ops: meta_ops}
+
 # ---------- staging ----------
 staging:
   host: 172.20.59.7
   gw_port: 19200
   deploy_root: /opt/app/staging/deploy/current
   resolver: symlink_namespace_package
+  owner: platform-ops
+  backend: sqlite
+  database: /opt/app/staging/meta/architecture.db
 
   # [2026-09-26 B] app 清单 SSOT (语义同 production)
   #   2026-09-26 只读实测: 三个候选路径**都不存在** ——
@@ -138,6 +154,9 @@ production:
   gw_https: true
   deploy_root: /opt/app/deployments/meta
   resolver: flat_meta_package
+  owner: platform-ops
+  backend: sqlite
+  database: /opt/app/deployments/meta/architecture.db
 
   # [2026-09-26 B] app 清单单一真源 (SSOT) —— "这台服务器应该部署哪些 app"
   #   apps_root = app 包根. 它与 meta/ 平级, 不是 meta/ 的子目录:
@@ -179,6 +198,9 @@ dev:
   gw_port: null
   deploy_root: ""       # 不需要远端 root
   resolver: local
+  owner: local-dev
+  backend: sqlite
+  database: meta/architecture.db
   resource_overrides: {}
   health_check: null
   # [§3.3 阶段 A] 可选: 本地并行实例 (初始注释态). 端口避开共享槽 3006/3010 与
@@ -194,6 +216,18 @@ dev:
   #     db_path: data/_inst_tms/platform.db
   #     fe_port: 3266
   #     be_port: 3270
+
+# ---------- integration (本地集成验证环境, 3007/3018 使用前先读 INFRA_HANDOVER.md) ----------
+integration:
+  host: null
+  gw_port: null
+  deploy_root: ""
+  resolver: local
+  owner: qa-integration
+  backend: sqlite
+  database: data/integration.db
+  resource_overrides: {}
+  health_check: null
 
 # ---------- preview / k8s pod (未来扩展) ----------
 # preview:

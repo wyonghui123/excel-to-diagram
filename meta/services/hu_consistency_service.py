@@ -394,29 +394,29 @@ ORDER BY l.id""" % (org_col, org_filter.replace('h.org_id', org_col)
             checks['BALANCE_SHORTAGE'] = 'skipped:no_balance_table'
             return []
         sql = """
-SELECT h.org_id, h.location_id, i.item_id,
-       COALESCE(i.batch_id, 0) AS batch_id,
-       SUM(i.qty) AS hu_qty,
-       COALESCE((
-           SELECT SUM(b.qty_on_hand) FROM inventory_balances b
-           WHERE b.org_id = h.org_id AND b.location_id = h.location_id
-             AND b.item_id = i.item_id
-             AND b.batch_id = COALESCE(i.batch_id, 0)
-             AND b.stock_status = 'unrestricted'
-       ), 0) AS balance_qty
-FROM handling_unit_items i
-JOIN handling_units h ON h.id = i.hu_id
-WHERE i.content_type = 'material' AND h.status = 'sealed'
-  AND h.location_id IS NOT NULL%s
-GROUP BY h.org_id, h.location_id, i.item_id, COALESCE(i.batch_id, 0)
-HAVING SUM(i.qty) > COALESCE((
-    SELECT SUM(b.qty_on_hand) FROM inventory_balances b
-    WHERE b.org_id = h.org_id AND b.location_id = h.location_id
-      AND b.item_id = i.item_id
-      AND b.batch_id = COALESCE(i.batch_id, 0)
-      AND b.stock_status = 'unrestricted'
-), 0) + 0.0001
-ORDER BY h.org_id, h.location_id""" % org_filter
+SELECT a.org_id, a.location_id, a.item_id, a.batch_id,
+       a.hu_qty, COALESCE(bal.balance_qty, 0) AS balance_qty
+FROM (
+    SELECT h.org_id AS org_id, h.location_id AS location_id,
+           i.item_id AS item_id, COALESCE(i.batch_id, 0) AS batch_id,
+           SUM(i.qty) AS hu_qty
+    FROM handling_unit_items i
+    JOIN handling_units h ON h.id = i.hu_id
+    WHERE i.content_type = 'material' AND h.status = 'sealed'
+      AND h.location_id IS NOT NULL%s
+    GROUP BY h.org_id, h.location_id, i.item_id, COALESCE(i.batch_id, 0)
+) a
+LEFT JOIN (
+    SELECT b.org_id AS org_id, b.location_id AS location_id,
+           b.item_id AS item_id, b.batch_id AS batch_id,
+           SUM(b.qty_on_hand) AS balance_qty
+    FROM inventory_balances b
+    WHERE b.stock_status = 'unrestricted'
+    GROUP BY b.org_id, b.location_id, b.item_id, b.batch_id
+) bal ON bal.org_id = a.org_id AND bal.location_id = a.location_id
+   AND bal.item_id = a.item_id AND bal.batch_id = a.batch_id
+WHERE a.hu_qty > COALESCE(bal.balance_qty, 0) + 0.0001
+ORDER BY a.org_id, a.location_id""" % org_filter
         return self._scoped_run('BALANCE_SHORTAGE', sql, params, lambda r: _finding(
             'BALANCE_SHORTAGE', SEVERITY_MEDIUM,
             '封箱内容数量超过库位余额',

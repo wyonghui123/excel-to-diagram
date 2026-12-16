@@ -311,7 +311,7 @@ class TransferOrderService:
         try:
             sql, params = apply_tenant_scope(
                 'UPDATE tasks SET status = ? WHERE type = ? AND doc_ref = ? '
-                'AND status NOT IN (?, ?, ?, ?, ?)',
+                'AND status NOT IN (' + ', '.join(['?'] * 5) + ')',
                 [target_status, 'approval', str(transfer_order_id),
                  'done', 'failed', 'cancelled', 'skipped', 'dead'],
                 'tasks', data_source=self.ds)

@@ -129,7 +129,7 @@ class TransportExecutionService:
             self.ds,
             'SELECT id, status FROM %s WHERE doc_ref_type = ? AND doc_ref_id = ? '
             "AND task_kind = 'wms_stage'" % TASK_TABLE,
-            [doc_ref_type, _to_int(doc_ref_id)])
+            [doc_ref_type, str(_to_int(doc_ref_id))])
         if not rows:
             raise TransportExecutionError(
                 LOAD_STAGE_INCOMPLETE, '单据没有已完成的集货任务，禁止装车',

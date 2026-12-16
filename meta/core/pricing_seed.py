@@ -831,7 +831,7 @@ def migrate(db_path, skip_backup=False):
                 values = [_value(conn, spec, name, row[name]) for name in columns]
                 sql = (
                     'INSERT INTO %s (%s, tenant_id, created_at, updated_at) '
-                    "VALUES (%s, 1, datetime('now'), datetime('now'))"
+                    "VALUES (%s, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                     % (spec['table'], ', '.join(columns),
                        ', '.join('?' for _ in columns)))
                 conn.execute(sql, values)
@@ -860,7 +860,7 @@ def migrate(db_path, skip_backup=False):
             sql = (
                 'INSERT INTO calc_procedure_steps '
                 '(%s, tenant_id, created_at, updated_at) '
-                "VALUES (%s, 1, datetime('now'), datetime('now'))"
+                "VALUES (%s, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 % (', '.join(STEP_COLUMNS),
                    ', '.join('?' for _ in STEP_COLUMNS)))
             conn.execute(sql, [values[name] for name in STEP_COLUMNS])

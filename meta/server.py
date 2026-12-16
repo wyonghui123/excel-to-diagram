@@ -166,7 +166,7 @@ from meta.api.audit_management_api import audit_mgmt_bp, init_audit_mgmt_service
 from meta.api.meta_utility_routes_api import meta_util_bp
 # [MDM-P1 2026-11-22] 主数据治理只读端点（分发水位 / 导出）。
 from meta.api.master_data_api import master_data_bp
-from meta.core.datasource import get_data_source, get_platform_data_source
+from meta.core.datasource import create_runtime_data_source, get_platform_data_source
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 from meta.core.migration_runner import init_change_notification_tables
 from meta.services.view_config_service import view_config_service
@@ -226,6 +226,8 @@ from meta.api.self_service_api import (   # [HCM 自助门户 P0 2026-12-09] /ap
     self_service_bp, init_self_service_api)
 from meta.api.helpdesk_api import (   # [B6-T6 2026-12-15] 服务台代理侧消息接口
     helpdesk_bp, init_helpdesk_api)
+from meta.api.performance_api import (   # [B3-T8 2026-12-15] HCM 绩效与目标接口
+    performance_bp, init_performance_api)
 from meta.api.public_verify_api import (   # [HCM 自助门户 P1 2026-12-10] 公开核验
     public_verify_bp, init_public_verify_api)
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
@@ -479,69 +481,86 @@ def create_app(db_path=None):
     register_from_directory(schema_dir)
     view_config_service.invalidate_cache()
 
-    if db_path is None:
+    # [Phase 1.5 §3.13] 运行时按 DB_BACKEND 分支：SQLite 保留既有启动语义，
+    #   PG 走统一工厂（强制 pg profile + PG_DSN）+ 迁移/RLS 前置检查，不做隐式 DDL。
+    from meta.core.db_backends import BACKEND_PG, resolve_runtime_backend
+    _backend = resolve_runtime_backend()
+    _is_pg = _backend == BACKEND_PG
+
+    if db_path is None and not _is_pg:
         # 单一解析入口（SQLITE_DB_PATH > ARCH_DB_PATH > 仓库内），与 init_menu_permissions
         # 等处保持一致；此前这里硬编码仓库路径，显式传 db_path 的调用方（隔离实例 / 测试）
         # 会在 menu 初始化时又写回仓库主库。
         from meta.core.db_path import get_meta_db_path
         db_path = get_meta_db_path()
 
-    _preflight_db_check(db_path)
-    _preflight_db_integrity_check(db_path)  # Fix 2026-06-05: 清理 _bak_* 残留
+    if not _is_pg:
+        _preflight_db_check(db_path)
+        _preflight_db_integrity_check(db_path)  # Fix 2026-06-05: 清理 _bak_* 残留
 
-    # [DECORATIVE] v3.18: 启动时强制 TRUNCATE checkpoint（清理残留 WAL，防止损坏）
-    try:
-        conn = sqlite3.connect(db_path, timeout=10)
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        conn.close()
-        logging.getLogger(__name__).info("[PREFLIGHT] WAL checkpoint TRUNCATE completed")
-    except Exception as e:
-        logging.getLogger(__name__).warning("[PREFLIGHT] WAL checkpoint TRUNCATE failed: %s", e)
+        # [DECORATIVE] v3.18: 启动时强制 TRUNCATE checkpoint（清理残留 WAL，防止损坏）
+        try:
+            conn = sqlite3.connect(db_path, timeout=10)
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.close()
+            logging.getLogger(__name__).info("[PREFLIGHT] WAL checkpoint TRUNCATE completed")
+        except Exception as e:
+            logging.getLogger(__name__).warning("[PREFLIGHT] WAL checkpoint TRUNCATE failed: %s", e)
 
-    data_source = get_data_source("sqlite", database=db_path)
+    data_source = create_runtime_data_source(None if _is_pg else db_path)
 
-    # [L0 视图依赖守卫] 依赖表缺失的视图从注册表摘除 ⇒ 请求得到确定的 4xx，
-    #   而不是 SELECT 时 no such table 的 500。正常部署零动作。
-    try:
-        from meta.core.view_dependency_guard import prune_unusable_views
-        _pruned_views = prune_unusable_views(data_source)
-        if _pruned_views:
-            logging.getLogger(__name__).warning(
-                "[PREFLIGHT] Unusable views pruned: %s", _pruned_views
-            )
-    except Exception as e:
-        logging.getLogger(__name__).error(
-            "[PREFLIGHT] view dependency guard failed (non-fatal): %s", e
-        )
-
-    # [P5 补充 2026-07-26] 启动时检测 SQLite 运行时配置 (WAL/busy_timeout/...)
-    # 必须在任何 layer 调用 get_runtime_config() 之前完成
-    # 解决: DEMO 用户创建 product 时 RuntimeError: DB config not detected yet
-    try:
-        from meta.core.db_config_detector import detect_runtime_config
-        detect_runtime_config(db_path)
+    if _is_pg:
+        from meta.core.migration_runner import preflight_pg_runtime
+        _pg_report = preflight_pg_runtime(data_source, strict=True)
         logging.getLogger(__name__).info(
-            "[PREFLIGHT] detect_runtime_config() called for db_path=%s", db_path
+            "[PREFLIGHT][PG] backend=%s baseline_installed=%s rls_status=%s pending=%d",
+            _backend, _pg_report.get('baseline_installed'),
+            _pg_report.get('rls_status'), len(_pg_report.get('pending_migrations') or []),
         )
-    except Exception as e:
-        logging.getLogger(__name__).warning(
-            "[PREFLIGHT] detect_runtime_config failed (non-fatal): %s", e
-        )
+    else:
+        # [L0 视图依赖守卫] 依赖表缺失的视图从注册表摘除 ⇒ 请求得到确定的 4xx，
+        #   而不是 SELECT 时 no such table 的 500。正常部署零动作。
+        try:
+            from meta.core.view_dependency_guard import prune_unusable_views
+            _pruned_views = prune_unusable_views(data_source)
+            if _pruned_views:
+                logging.getLogger(__name__).warning(
+                    "[PREFLIGHT] Unusable views pruned: %s", _pruned_views
+                )
+        except Exception as e:
+            logging.getLogger(__name__).error(
+                "[PREFLIGHT] view dependency guard failed (non-fatal): %s", e
+            )
+
+        # [P5 补充 2026-07-26] 启动时检测 SQLite 运行时配置 (WAL/busy_timeout/...)
+        # 必须在任何 layer 调用 get_runtime_config() 之前完成
+        # 解决: DEMO 用户创建 product 时 RuntimeError: DB config not detected yet
+        try:
+            from meta.core.db_config_detector import detect_runtime_config
+            detect_runtime_config(db_path)
+            logging.getLogger(__name__).info(
+                "[PREFLIGHT] detect_runtime_config() called for db_path=%s", db_path
+            )
+        except Exception as e:
+            logging.getLogger(__name__).warning(
+                "[PREFLIGHT] detect_runtime_config failed (non-fatal): %s", e
+            )
 
     from meta.core.db_health_monitor import init_monitor
-    init_monitor(db_path)
-    logging.getLogger(__name__).info("DBHealthMonitor initialized")
+    init_monitor(None if _is_pg else db_path, data_source=data_source)
+    logging.getLogger(__name__).info("DBHealthMonitor initialized (backend=%s)", _backend)
 
     init_manage_services(data_source)
     init_auth_services(data_source)
-    from meta.scripts.init_auth import init_auth_system
-    init_auth_system(db_path)
-    from meta.scripts.migrate_system_admin import run_migration
-    run_migration(db_path)
+    if not _is_pg:
+        from meta.scripts.init_auth import init_auth_system
+        init_auth_system(db_path)
+        from meta.scripts.migrate_system_admin import run_migration
+        run_migration(db_path)
     init_user_services(data_source)
     init_permission_set_services(data_source)
     init_data_perm_services(data_source)
-    init_enum_services(data_source, db_path)
+    init_enum_services(data_source, None if _is_pg else db_path)
     init_identity_services(data_source)
     init_association_services(data_source)
     init_org_services(data_source)
@@ -552,8 +571,9 @@ def create_app(db_path=None):
     init_database_services(data_source=data_source)
     init_audit_services(data_source=data_source)
 
-    from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
-    enhance_audit_log(db_path)
+    if not _is_pg:
+        from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
+        enhance_audit_log(db_path)
 
     from meta.services.async_audit_writer import async_audit_writer
     async_audit_writer.set_data_source(data_source)
@@ -666,24 +686,29 @@ def create_app(db_path=None):
     from telemetry import install_global_tracer
     install_global_tracer(bo_framework.interceptors)
 
-    menu_auto_generator.persist_to_db(data_source)
+    if not _is_pg:
+        menu_auto_generator.persist_to_db(data_source)
 
-    # 用 create_app 已解析出的 db_path（显式参数优先），不要再次从 env 独立解析：
-    # 隔离实例/测试显式传 db_path 却没设 SQLITE_DB_PATH 时，会去初始化仓库主库。
-    init_menu_permissions(db_path)
+        # 用 create_app 已解析出的 db_path（显式参数优先），不要再次从 env 独立解析：
+        # 隔离实例/测试显式传 db_path 却没设 SQLITE_DB_PATH 时，会去初始化仓库主库。
+        init_menu_permissions(db_path)
 
-    # [roadmap v1.32.0 §6.2.4] 任务菜单与 task blueprint 同门：
-    # 禁用时不写种子 ⇒ 前端侧栏无数据（menus 表无该 menu_code）。
-    # 注意：不写种子不会删除已存在的菜单 —— 已跑过种子的实例若要彻底隐藏，
-    # 需一次性执行 UPDATE menus SET show_in_sidebar=0 WHERE menu_code LIKE 'task%'。
-    if is_module_enabled('tasks'):
-        init_task_menus(data_source)
+        # [roadmap v1.32.0 §6.2.4] 任务菜单与 task blueprint 同门：
+        # 禁用时不写种子 ⇒ 前端侧栏无数据（menus 表无该 menu_code）。
+        # 注意：不写种子不会删除已存在的菜单 —— 已跑过种子的实例若要彻底隐藏，
+        # 需一次性执行 UPDATE menus SET show_in_sidebar=0 WHERE menu_code LIKE 'task%'。
+        if is_module_enabled('tasks'):
+            init_task_menus(data_source)
+        else:
+            logging.getLogger(__name__).info("[PlatformModules] tasks 已禁用 → 跳过任务菜单种子初始化")
+
+        init_task_seed_data(data_source)
+
+        init_region_seed_data(data_source)
     else:
-        logging.getLogger(__name__).info("[PlatformModules] tasks 已禁用 → 跳过任务菜单种子初始化")
-
-    init_task_seed_data(data_source)
-
-    init_region_seed_data(data_source)
+        logging.getLogger(__name__).info(
+            "[PG] 跳过运行时菜单/任务/区划种子与隐式 DDL（由迁移/基线装载负责）"
+        )
 
     # [单据流 Phase 3 2026-11-08] 服务层单例注入（复用启动期 data_source，
     #   不新建第二个 DataSource 实例，避免事务与连接池分裂）。
@@ -1122,6 +1147,8 @@ def create_app(db_path=None):
     app.register_blueprint(self_service_bp)
     init_helpdesk_api(data_source)
     app.register_blueprint(helpdesk_bp)
+    init_performance_api(data_source)
+    app.register_blueprint(performance_bp)
     # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII，未装配注册表 → 503）。
     init_public_verify_api(data_source)
     app.register_blueprint(public_verify_bp)

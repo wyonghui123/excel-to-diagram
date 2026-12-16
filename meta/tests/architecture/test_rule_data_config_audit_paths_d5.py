@@ -64,7 +64,7 @@ def test_literal_detector_matches_write_statements():
     update `control_parameter_values` set value = 'x'
     DELETE FROM sourcing_rules WHERE id = 1
     """
-    found = [m.group(1).lower() for m in _WRITE_LITERAL.finditer(sample)]
+    found = [m.group(2).lower() for m in _WRITE_LITERAL.finditer(sample)]
     assert found == [
         'pricing_determinations',
         'control_parameter_values',

@@ -25,6 +25,7 @@ from meta.core.models import (
     registry,
 )
 from meta.core.datasource import DataSource, DataSourceType, get_data_source
+from meta.core.pg_rls import GUC_TENANT_ID
 from meta.core.sql_adapters import SQLDataSource
 from meta.core.tenancy import (
     DEFAULT_TENANT_ID,
@@ -450,15 +451,27 @@ class SchemaGenerator:
         FieldType.TEXT: "TEXT",
         FieldType.JSON: "TEXT",
     }
+
+    PG_TYPE_MAPPING = {
+        FieldType.STRING: "VARCHAR(200)",
+        FieldType.INTEGER: "INTEGER",
+        FieldType.FLOAT: "DOUBLE PRECISION",
+        FieldType.BOOLEAN: "BOOLEAN",
+        FieldType.DATETIME: "TIMESTAMPTZ",
+        FieldType.TEXT: "TEXT",
+        FieldType.JSON: "JSONB",
+    }
     
     def __init__(self, dialect: str = "sqlite"):
         self.dialect = dialect
+        self.is_postgres = str(dialect).lower() in ("postgresql", "pg")
 
     def _sql_type(self, field: MetaField) -> str:
         """列类型：STRING 按声明长度渲染（其余沿用静态映射）。"""
         if field.field_type == FieldType.STRING:
             return "VARCHAR({0})".format(_field_max_length(field))
-        return self.TYPE_MAPPING.get(field.field_type, "TEXT")
+        mapping = self.PG_TYPE_MAPPING if self.is_postgres else self.TYPE_MAPPING
+        return mapping.get(field.field_type, "TEXT")
 
     def _sql_check(self, field: MetaField,
                    table_name: Optional[str] = None) -> Optional[str]:
@@ -509,9 +522,16 @@ class SchemaGenerator:
 
         # [租户 P1 2026-11-17] tenant 表统一追加行级隔离列（与 v286 ALTER 列序一致）
         if tenant_scope and "tenant_id" not in seen_db_columns:
-            columns.append(
-                "tenant_id INTEGER NOT NULL DEFAULT {0}".format(DEFAULT_TENANT_ID)
-            )
+            if self.is_postgres:
+                columns.append(
+                    "tenant_id INTEGER NOT NULL DEFAULT (current_setting('{0}')::int)".format(
+                        GUC_TENANT_ID
+                    )
+                )
+            else:
+                columns.append(
+                    "tenant_id INTEGER NOT NULL DEFAULT {0}".format(DEFAULT_TENANT_ID)
+                )
 
         # [uid S1 2026-11-21] 系统身份列紧邻 tenant_id 追加；platform/exempt 不生成。
         # 已有同名列（YAML 显式声明）时跳过，避免重复列。
@@ -521,6 +541,8 @@ class SchemaGenerator:
                 if column_name in seen_db_columns:
                     continue
                 seen_db_columns.add(column_name)
+                if self.is_postgres and column_def == UID_COLUMN_DEFINITION:
+                    column_def = "uid VARCHAR(40)"
                 columns.append(column_def)
 
         for column in tenant_unique_columns:
@@ -547,24 +569,54 @@ class SchemaGenerator:
         
         return sql
     
+    def _create_view_head(self, table_name: str) -> str:
+        """CREATE VIEW 前缀：PG 用 OR REPLACE + security_invoker；SQLite 用 IF NOT EXISTS。"""
+        if self.is_postgres:
+            return "CREATE OR REPLACE VIEW {0} WITH (security_invoker = true) AS".format(
+                table_name
+            )
+        return "CREATE VIEW IF NOT EXISTS {0} AS".format(table_name)
+
     def _generate_create_view(self, meta_object: MetaObject) -> str:
         """生成 CREATE VIEW 语句"""
         if meta_object.view_config and meta_object.view_config.sql_definition:
-            return "CREATE VIEW IF NOT EXISTS {0} AS {1}".format(
-                meta_object.table_name,
+            sql = "{0} {1}".format(
+                self._create_view_head(meta_object.table_name),
                 meta_object.view_config.sql_definition
             )
-        
-        if meta_object.view_definition:
-            return "CREATE VIEW IF NOT EXISTS {0} AS {1}".format(
-                meta_object.table_name,
+        elif meta_object.view_definition:
+            sql = "{0} {1}".format(
+                self._create_view_head(meta_object.table_name),
                 meta_object.view_definition
             )
-        
-        if meta_object.view_config:
-            return self._generate_view_from_config(meta_object)
-        
-        return ""
+        elif meta_object.view_config:
+            sql = self._generate_view_from_config(meta_object)
+        else:
+            return ""
+        if sql and self.is_postgres:
+            sql = self._pg_rewrite_view_sql(meta_object, sql)
+        return sql
+
+    def _pg_rewrite_view_sql(self, meta_object: MetaObject, sql: str) -> str:
+        """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime('now')。"""
+        sql = re.sub(
+            r"\bdatetime\s*\(\s*'now'\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.I)
+        bool_columns = {
+            f.db_column for f in meta_object.fields
+            if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
+        }
+        result = sql
+        for col in bool_columns:
+            pattern = re.compile(
+                r"(COALESCE\s*\(\s*{0}\s*,\s*)([01])\s*\)".format(re.escape(col)),
+                re.I,
+            )
+            result = pattern.sub(
+                lambda m: "{0}{1})".format(
+                    m.group(1), "TRUE" if m.group(2) == "1" else "FALSE"),
+                result,
+            )
+        return result
     
     def _generate_view_from_config(self, meta_object: MetaObject) -> str:
         """从 view_config 生成 VIEW SQL"""
@@ -632,8 +684,8 @@ class SchemaGenerator:
         if config.order_by:
             parts.append("ORDER BY {0}".format(", ".join(config.order_by)))
         
-        sql = "CREATE VIEW IF NOT EXISTS {0} AS {1}".format(
-            meta_object.table_name,
+        sql = "{0} {1}".format(
+            self._create_view_head(meta_object.table_name),
             " ".join(parts)
         )
         
@@ -702,7 +754,12 @@ class SchemaGenerator:
         
         if field.unique and field.id == "id":
             if field.field_type == FieldType.INTEGER:
-                parts.append("PRIMARY KEY AUTOINCREMENT" if self.dialect == "sqlite" else "PRIMARY KEY AUTO_INCREMENT")
+                if self.is_postgres:
+                    parts.append("GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY")
+                elif self.dialect == "sqlite":
+                    parts.append("PRIMARY KEY AUTOINCREMENT")
+                else:
+                    parts.append("PRIMARY KEY AUTO_INCREMENT")
             else:
                 parts.append("PRIMARY KEY")
         elif field.unique and not tenant_scoped:
@@ -712,10 +769,21 @@ class SchemaGenerator:
             parts.append("NOT NULL")
         
         if field.default is not None:
-            if isinstance(field.default, bool):
-                parts.append("DEFAULT {0}".format(1 if field.default else 0))
+            if self.is_postgres and field.field_type == FieldType.BOOLEAN:
+                # YAML 里布尔默认值可能是 True / "1" / 1，PG BOOLEAN 列不接受整数默认值
+                raw = str(field.default).strip().lower()
+                is_true = field.default is True or raw in ("1", "true", "t", "yes", "on", "y")
+                parts.append("DEFAULT {0}".format("TRUE" if is_true else "FALSE"))
+            elif isinstance(field.default, bool):
+                if self.is_postgres:
+                    parts.append("DEFAULT {0}".format("TRUE" if field.default else "FALSE"))
+                else:
+                    parts.append("DEFAULT {0}".format(1 if field.default else 0))
             elif isinstance(field.default, str):
-                parts.append("DEFAULT '{0}'".format(field.default))
+                if self.is_postgres:
+                    parts.append("DEFAULT '{0}'".format(field.default.replace("'", "''")))
+                else:
+                    parts.append("DEFAULT '{0}'".format(field.default))
             else:
                 parts.append("DEFAULT {0}".format(field.default))
 
@@ -819,17 +887,24 @@ class SchemaGenerator:
                 continue
 
             # [T7.6] 租户表的唯一索引补 tenant_id 前导列，避免新表跨租户同值冲突
-            if index.unique and resolve_tenancy(meta_object) == "tenant":
+            # [PG Phase 1] PG dialect 下租户表所有索引以 tenant_id 为前导列（spec §3.6）
+            is_tenant_table = resolve_tenancy(meta_object) == "tenant"
+            if is_tenant_table and (index.unique or self.is_postgres):
                 if not any(str(col).lower() == "tenant_id" for col in columns):
                     columns = ["tenant_id"] + columns
+
+            if self.is_postgres:
+                columns = [self._pg_index_column_expression(meta_object, col) for col in columns]
 
             columns_str = ", ".join(columns)
             
             if index.index_type == IndexType.PARTIAL and index.condition:
                 unique_clause = "UNIQUE " if index.unique else ""
+                condition = (self._pg_partial_condition(meta_object, index.condition)
+                             if self.is_postgres else index.condition)
                 indexes.append(
                     "CREATE {0}INDEX IF NOT EXISTS {1} ON {2}({3}) WHERE {4}".format(
-                        unique_clause, idx_name, meta_object.table_name, columns_str, index.condition
+                        unique_clause, idx_name, meta_object.table_name, columns_str, condition
                     )
                 )
             elif index.unique:
@@ -881,7 +956,7 @@ class SchemaGenerator:
         return indexes
     
     def _generate_fts_index(self, meta_object: MetaObject, index: MetaIndex) -> List[str]:
-        """生成 FTS5 全文索引 SQL"""
+        """生成全文索引 SQL（SQLite: FTS5 虚拟表；PG: GIN tsvector 索引）"""
         columns = index.db_columns or []
         if not columns:
             for field_name in index.fields:
@@ -891,6 +966,15 @@ class SchemaGenerator:
         
         if not columns:
             return []
+
+        if self.is_postgres:
+            tsvector = " || ' ' || ".join(
+                "coalesce({0}::text, '')".format(col) for col in columns
+            )
+            return [
+                "CREATE INDEX IF NOT EXISTS idx_{0}_fts ON {0} USING GIN "
+                "(to_tsvector('simple', {1}))".format(meta_object.table_name, tsvector)
+            ]
         
         fts_table = "{0}_fts".format(meta_object.table_name)
         columns_str = ", ".join(columns)
@@ -913,6 +997,10 @@ class SchemaGenerator:
             key=lambda x: x.semantics.hierarchy_level
         )
         
+        # PG 基线文件需要逐句可执行（psql / migration_runner 按 ';' 切分）
+        if self.is_postgres:
+            return self._generate_pg_full_schema(sorted_objects)
+
         for obj in sorted_objects:
             sql = self.generate_create_table(obj)
             if sql:
@@ -928,7 +1016,187 @@ class SchemaGenerator:
                 statements.append("")
         
         return "\n".join(statements)
-    
+
+    def _pg_index_column_expression(self, meta_object: MetaObject, expr: str) -> str:
+        """PG 索引表达式修正：TIMESTAMPTZ 列不能用 `COALESCE(col, '')` 折叠 NULL。"""
+        timestamp_columns = {
+            f.db_column for f in meta_object.fields
+            if getattr(f, "field_type", None) == FieldType.DATETIME and f.db_column
+        }
+        result = expr
+        for col in timestamp_columns:
+            pattern = r"COALESCE\(\s*{0}\s*,\s*''\s*\)".format(re.escape(col))
+            result = re.sub(pattern, "COALESCE({0}, '-infinity'::timestamptz)".format(col),
+                            result, flags=re.I)
+        return result
+
+    def _pg_partial_condition(self, meta_object: MetaObject, condition: str) -> str:
+        """PG 布尔列不接受 `col = 1/0`（YAML 条件仍是 SQLite 写法），改写成 TRUE/FALSE。"""
+        bool_columns = {
+            f.db_column for f in meta_object.fields
+            if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
+        }
+        result = condition
+        for col in bool_columns:
+            result = re.sub(r"\b{0}\s*=\s*1\b".format(re.escape(col)),
+                            "{0} = TRUE".format(col), result)
+            result = re.sub(r"\b{0}\s*=\s*0\b".format(re.escape(col)),
+                            "{0} = FALSE".format(col), result)
+        return result
+
+    def _generate_pg_full_schema(self, sorted_objects: List[MetaObject]) -> str:
+        """PostgreSQL 基线：无 FK 建表 → 后置 ALTER ADD FK → 索引 → 视图。
+
+        PG 的 CREATE TABLE 会立即校验被引用表存在，且 FK 环无法按任一顺序内联；
+        因此把全部 FOREIGN KEY 后置为 ALTER TABLE ADD，保证单文件逐句可执行。
+        """
+        statements = []
+        deferred_fks = []
+
+        def _comment(text):
+            # 描述文本可能多行，必须逐行加 '--' 否则会变成可执行垃圾 SQL
+            for line in str(text).splitlines() or [""]:
+                statements.append("-- " + line)
+
+        def _emit(comment, sql):
+            _comment(comment)
+            statements.append(sql.rstrip().rstrip(";") + ";")
+            statements.append("")
+
+        tables = [o for o in sorted_objects if o.object_type != ObjectType.VIEW]
+        views = [o for o in sorted_objects if o.object_type == ObjectType.VIEW]
+
+        pg_column_types = {}
+
+        def _type_family(sql_type):
+            t = sql_type.upper()
+            if any(k in t for k in ("INT", "DOUBLE", "FLOAT", "NUMERIC", "REAL")):
+                return "num"
+            if any(k in t for k in ("CHAR", "TEXT")):
+                return "str"
+            if "TIMESTAMP" in t or t == "DATE":
+                return "time"
+            if "BOOL" in t:
+                return "bool"
+            if "JSON" in t:
+                return "json"
+            return t
+
+        for obj in tables:
+            sql = self.generate_create_table(obj)
+            if not sql:
+                continue
+            kept_lines = []
+            cols = {}
+            for line in sql.split("\n"):
+                stripped = line.strip().rstrip(",")
+                if stripped.startswith("FOREIGN KEY "):
+                    deferred_fks.append((obj.table_name, stripped))
+                else:
+                    kept_lines.append(line)
+                    cm = re.match(r"^([A-Za-z_]\w*)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)", stripped)
+                    if cm and not stripped.startswith(
+                        ("UNIQUE", "PRIMARY", "CHECK", "CONSTRAINT", "CREATE", ")")
+                    ):
+                        cols[cm.group(1)] = cm.group(2)
+            pg_column_types[obj.table_name] = cols
+            table_sql = re.sub(r",\s*\n\)\s*$", "\n)", "\n".join(kept_lines).rstrip())
+            _emit("{0}: {1}".format(obj.name, obj.description), table_sql)
+
+        if deferred_fks:
+            statements.append("-- Deferred foreign keys (referenced tables are created first)")
+            fk_re = re.compile(
+                r"^FOREIGN KEY \((\w+)\) REFERENCES (\w+)\((\w+)\)$"
+            )
+            for table_name, fk_def in deferred_fks:
+                fm = fk_re.match(fk_def)
+                if fm:
+                    col, ref_table, ref_col = fm.groups()
+                    src_type = pg_column_types.get(table_name, {}).get(col)
+                    dst_type = pg_column_types.get(ref_table, {}).get(ref_col)
+                    if ref_table not in pg_column_types or dst_type is None:
+                        _comment(
+                            "SKIPPED FK {0}.{1} -> {2}.{3} (referenced table/column absent)"
+                            .format(table_name, col, ref_table, ref_col)
+                        )
+                        continue
+                    if src_type and _type_family(src_type) != _type_family(dst_type):
+                        _comment(
+                            "SKIPPED FK {0}.{1} ({2}) -> {3}.{4} ({5}) (type mismatch)"
+                            .format(table_name, col, src_type, ref_table, ref_col, dst_type)
+                        )
+                        continue
+                statements.append("ALTER TABLE {0} ADD {1};".format(table_name, fk_def))
+            statements.append("")
+
+        for obj in tables:
+            indexes = self.generate_create_index(obj)
+            if indexes:
+                _comment("Indexes for {0}".format(obj.name))
+                statements.extend(s.rstrip().rstrip(";") + ";" for s in indexes)
+                statements.append("")
+
+        # 视角：PG 建视图要求被引用表/视图已存在，需按依赖拓扑排序；
+        # 引用关系缺失（SQLite 允许悬空视图，PG 不允许）的视图跳过并注明。
+        view_sqls = {}
+        for obj in views:
+            sql = self.generate_create_table(obj)
+            if sql:
+                view_sqls[obj.table_name] = (obj, sql)
+
+        known_tables = set(pg_column_types)
+        known_views = set(view_sqls)
+        ref_re = re.compile(r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)", re.I)
+        sql_keywords = {"select", "lateral", "only", "as"}
+        view_deps, missing_refs = {}, {}
+        for name, (_, sql) in view_sqls.items():
+            refs = {r for r in ref_re.findall(sql) if r.lower() not in sql_keywords}
+            view_deps[name] = sorted(r for r in refs if r in known_views and r != name)
+            missing_refs[name] = sorted(
+                r for r in refs if r not in known_tables and r not in known_views
+            )
+
+        valid = [n for n in view_sqls if not missing_refs[n]]
+        skipped_views = {}
+        for name, misses in missing_refs.items():
+            if misses:
+                skipped_views[name] = misses
+        changed = True
+        while changed:
+            changed = False
+            for name in list(valid):
+                bad = [d for d in view_deps[name] if d not in valid]
+                if bad:
+                    valid.remove(name)
+                    skipped_views[name] = bad
+                    changed = True
+
+        ordered_views = []
+        visiting, visited = set(), set()
+
+        def _visit(name):
+            if name in visited or name in visiting:
+                return
+            visiting.add(name)
+            for dep in view_deps[name]:
+                if dep in valid:
+                    _visit(dep)
+            visiting.discard(name)
+            visited.add(name)
+            ordered_views.append(name)
+
+        for name in sorted(valid):
+            _visit(name)
+
+        for name in sorted(skipped_views):
+            _comment("SKIPPED VIEW {0} (missing: {1})".format(
+                name, ", ".join(skipped_views[name])))
+        for name in ordered_views:
+            obj, sql = view_sqls[name]
+            _emit("{0}: {1}".format(obj.name, obj.description), sql)
+
+        return "\n".join(statements)
+
     def generate_column_dict(self, field: MetaField) -> Dict:
         """将 MetaField 转换为 DataSource 使用的列定义字典"""
         return {

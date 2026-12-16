@@ -264,22 +264,134 @@ def recover_from_backup(db_path: str, backup_path: str) -> dict:
     return result
 
 
+def _resolve_ops_backend() -> str:
+    """后端分派统一入口（DB_BACKEND 默认 sqlite，PG 走 pg_ops）。"""
+    from meta.core.pg_ops import dispatch_backend
+    return dispatch_backend()
+
+
+def _list_pg_backups(backup_dir: str) -> list:
+    if not os.path.exists(backup_dir):
+        return []
+    backups = []
+    for f in os.listdir(backup_dir):
+        if not f.endswith('.dump'):
+            continue
+        full = os.path.join(backup_dir, f)
+        backups.append({
+            'filename': f,
+            'path': full,
+            'mtime': os.path.getmtime(full),
+            'size': os.path.getsize(full),
+        })
+    backups.sort(key=lambda b: b['mtime'], reverse=True)
+    return backups
+
+
+def _main_pg(args) -> int:
+    """PG 分支：健康诊断 + 备份选择 + 临时库恢复演练（row_security=off 行数校验）。"""
+    from meta.core.db_backends import BACKEND_PG
+    from meta.core.pg_ops import pg_health_checks, pg_restore_drill, resolve_ops_pg_dsn
+    from meta.core.pg_rls import ROLE_MIGRATOR
+
+    print('━━━ 1. 诊断 (PostgreSQL) ━━━')
+    try:
+        health = pg_health_checks()
+    except Exception as e:
+        print(f'[X] PG 健康检查失败: {e}')
+        return 1
+    for name, check in health['checks'].items():
+        icon = {'pass': '[OK]', 'warn': '[WARNING]', 'fail': '[X]'}.get(check['status'], '?')
+        print(f'  {icon} {name:20s} {check["status"]:6s} {check["detail"]}')
+    healthy = health['overall'] != 'unhealthy'
+    print()
+    print(f'后端: {BACKEND_PG} ({health["dsn"]})')
+    print(f'整体: {"[OK] 健康" if healthy else "[X] 异常"} ({health["overall"]})')
+    print()
+    if args.diagnose:
+        return 0 if healthy else 1
+    if healthy and not args.drill:
+        print('[OK] DB 健康, 无需恢复')
+        return 0
+
+    print('━━━ 2. 选择备份 ━━━')
+    backups = _list_pg_backups(args.backup_dir)
+    if not backups:
+        print(f'[X] 备份目录为空: {args.backup_dir}')
+        return 3
+    for i, b in enumerate(backups[:5]):
+        print(f'    {i+1}. {b["filename"]} ({_format_size(b["size"])}, '
+              f'{datetime.fromtimestamp(b["mtime"]).isoformat()})')
+    if args.from_backup:
+        target = next((b for b in backups if b['filename'] == args.from_backup), None)
+        if not target:
+            print(f'[X] 指定备份不存在: {args.from_backup}')
+            return 3
+        backup_path = target['path']
+    elif args.auto or args.drill:
+        backup_path = backups[0]['path']
+    else:
+        print('  干跑模式 - 不执行恢复')
+        print('  推荐: 用 --auto 或 --from-backup <filename>')
+        return 1
+
+    print()
+    print('━━━ 3. 恢复演练 (临时库 + row_security=off 行数校验) ━━━')
+    scratch_db = args.scratch_db or 'meta_restore_drill'
+    try:
+        info = resolve_ops_pg_dsn(role=ROLE_MIGRATOR)
+        result = pg_restore_drill(
+            info['dsn'], backup_path, scratch_db=scratch_db, keep=bool(args.keep_scratch))
+    except Exception as e:
+        print(f'[X] PG 恢复演练失败: {e}')
+        return 3
+    print(f'  目标备份: {os.path.basename(backup_path)}')
+    print(f'  临时库: {scratch_db} (dropped={result.get("dropped")})')
+    print(f'  恢复耗时: {result.get("restore_duration_ms")}ms')
+    print(f'  比对表数: {result.get("tables_compared")}, '
+          f'源行数: {result.get("source_total_rows")}, '
+          f'恢复行数: {result.get("restored_total_rows")}')
+    print(f'  row_security=off: {result.get("row_security_off")}')
+    if not result.get('ok'):
+        for mm in result.get('mismatches', []):
+            print(f'  [X] 行数不一致: {mm}')
+        print('[X] 恢复校验失败（疑似 RLS 静默丢行或恢复不完整）')
+        return 3
+    print('[OK] PG 恢复演练通过：备份可恢复且行数一致')
+    return 2
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='DB 异常恢复 - DB 损坏预防方案 3/3',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument('--db', default=DEFAULT_DB, help=f'数据库路径 (默认: {DEFAULT_DB})')
+    parser.add_argument('--db', default=DEFAULT_DB, help=f'SQLite 数据库路径 (默认: {DEFAULT_DB})')
     parser.add_argument('--backup-dir', default=DEFAULT_BACKUP_DIR, help=f'备份目录 (默认: {DEFAULT_BACKUP_DIR})')
     parser.add_argument('--diagnose', action='store_true', help='仅诊断, 不恢复')
     parser.add_argument('--auto', action='store_true', help='自动从最新备份恢复')
     parser.add_argument('--from-backup', metavar='FILENAME', help='从指定备份恢复')
+    parser.add_argument('--scratch-db', default=None, help='PG 恢复演练临时库名 (默认 meta_restore_drill)')
+    parser.add_argument('--keep-scratch', action='store_true', help='PG 演练后保留临时库')
+    parser.add_argument('--drill', action='store_true', help='PG: 强制执行恢复演练 (即使 DB 健康)')
     args = parser.parse_args()
 
     print(f'━' * 70)
     print(f'[DECORATIVE] v3.16: DB 异常恢复')
     print(f'━' * 70)
+    try:
+        backend = _resolve_ops_backend()
+    except Exception as e:
+        print(f'[X] 后端解析失败: {e}')
+        return 1
+    print(f'数据库后端: {backend}')
+    if backend == 'pg':
+        print(f'备份目录: {args.backup_dir}')
+        print(f'时间: {datetime.now().isoformat()}')
+        print()
+        return _main_pg(args)
+
     print(f'数据库: {args.db}')
     print(f'备份目录: {args.backup_dir}')
     print(f'时间: {datetime.now().isoformat()}')

@@ -181,13 +181,13 @@ SEQUENCE_EXECUTION_FILES = frozenset({
 })
 
 RE_STATUS_UPDATE = re.compile(
-    r"\bUPDATE\s+[`\"]?([A-Za-z_]\w*)[`\"]?\s+SET\b(?:(?!\bWHERE\b)[^;])*?"
+    r"\bUPDATE\s+[`\"]{0,1}([A-Za-z_]\w*)[`\"]{0,1}\s+SET\b((?!\bWHERE\b)[^;])*?"
     r"\bstatus\b\s*=",
     re.IGNORECASE)
 RE_DELETE_FROM = re.compile(
     r"\bDELETE\s+FROM\s+[`\"]?([A-Za-z_]\w*)[`\"]?\b", re.IGNORECASE)
 RE_SEQUENCE_WRITE = re.compile(
-    r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[`\"]?number_sequences\b",
+    r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[`\"]{0,1}number_sequences\b",
     re.IGNORECASE)
 
 BYPASS_STATUS_WRITE = "status_update"

@@ -12,14 +12,17 @@ install_cron_jobs() {
 
     cat > "$CRON_FILE" << 'EOF'
 # Excel to Diagram 定时备份任务
+# 运行时加载 /opt/app/excel-to-diagram/.env (DB_BACKEND / PG_DSN / META_*_DSN),
+# 由 backup.sh 按后端分派: pg → pg_dump custom format (.pgdump), sqlite → .backup。
+# 严禁在此内嵌任何明文凭证/DSN; 凭证仅通过环境变量或受保护的 .env 提供。
 # 每天凌晨2点执行全量备份
-0 2 * * * root /opt/app/excel-to-diagram/scripts/backup.sh --type full --retention 7 >> /opt/app/excel-to-diagram/logs/backup.log 2>&1
+0 2 * * * root cd /opt/app/excel-to-diagram && if [ -f .env ]; then set -a; . ./.env; set +a; fi; ./scripts/backup.sh --type full --retention 7 >> logs/backup.log 2>&1
 
 # 每小时执行一次数据库备份（仅保留最近24小时）
-0 * * * * root /opt/app/excel-to-diagram/scripts/backup.sh --type db --retention 1 >> /opt/app/excel-to-diagram/logs/backup-hourly.log 2>&1
+0 * * * * root cd /opt/app/excel-to-diagram && if [ -f .env ]; then set -a; . ./.env; set +a; fi; ./scripts/backup.sh --type db --retention 1 >> logs/backup-hourly.log 2>&1
 
 # 每周日凌晨3点执行完整应用备份
-0 3 * * 0 root /opt/app/excel-to-diagram/scripts/backup.sh --type full --retention 30 >> /opt/app/excel-to-diagram/logs/backup-weekly.log 2>&1
+0 3 * * 0 root cd /opt/app/excel-to-diagram && if [ -f .env ]; then set -a; . ./.env; set +a; fi; ./scripts/backup.sh --type full --retention 30 >> logs/backup-weekly.log 2>&1
 EOF
 
     chmod 644 "$CRON_FILE"
@@ -41,6 +44,7 @@ show_status() {
     echo ""
     echo "当前备份计划:"
     echo "============="
+    echo "数据库后端: 由 backup.sh 运行时解析 (DB_BACKEND / .env; pg 走 pg_ops pg_dump)"
     if [[ -f "$CRON_FILE" ]]; then
         cat "$CRON_FILE"
     else
