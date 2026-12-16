@@ -1,16 +1,17 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 571 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 572 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (443)
+## （根目录） (444)
 
+- [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
+- [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 231 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
 - [Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）](spec-pii-permission-adaptation-2026-12-15.md) · 117 行 · 2026-12-15
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1332 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
-- [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 264 行 · 2026-12-15
 - [Spec：领域层规则配置补齐（taxonomy · 状态机 · 单据/取号 · 字段策略 · PII/生命周期）](spec-domain-rule-config-completion-2026-12-15.md) · 300 行 · 2026-12-15
 - [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
 - [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 1038 行 · 2026-12-15
