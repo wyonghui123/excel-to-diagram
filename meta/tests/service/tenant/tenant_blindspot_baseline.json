@@ -117,10 +117,6 @@
    "pct_dynamic": 4,
    "join_tenant": 0
   },
-  "meta/core/qty_counter.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/core/runtime_dimension_resolver.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -344,10 +340,6 @@
   "meta/services/pricing_determination_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/print_repository.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
   },
   "meta/services/process_instruction_service.py": {
    "pct_dynamic": 1,

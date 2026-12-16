@@ -87,6 +87,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B81 fulfillment_source_profile（来源配置读取与解析按租户隔离）
   B82 QualityInspectionService（控制参数/计划行/收货行/委外回写联查隔离）
   B83 pii_backfill_service（存量加密回填跨租户隔离 + 状态表共享放行）
+  B84 qty_counter（累计量条件更新 / 余额回读按租户收敛）
 """
 
 from __future__ import annotations
@@ -6874,6 +6875,53 @@ def test_pii_backfill_service_cross_tenant_isolated(tmp_path):
         assert svc.is_backfill_running(ds, 'person_identifications') is False
 
 
+# ---------------------------------------------------------------------------
+# B84 qty_counter
+# ---------------------------------------------------------------------------
+
+def test_qty_counter_cross_tenant_isolated(tmp_path):
+    import pytest as _pytest
+
+    from meta.core.qty_counter import QtyCounterError, increment
+
+    ds = _ds(tmp_path, 'qty_counter_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_balances ('
+            'id INTEGER PRIMARY KEY, qty REAL, billed_qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_balances VALUES "
+            "(1, 10, 0, 1), (2, 10, 0, 2)")
+
+    with tenant_scope(1):
+        assert increment(ds, table='inventory_balances', row_id=1,
+                         column='billed_qty', delta=2) == 2.0
+        with _pytest.raises(QtyCounterError):
+            increment(ds, table='inventory_balances', row_id=2,
+                      column='billed_qty', delta=1)
+        # delta=0 的余额回读同样受租户约束：不可见行返回 0
+        assert increment(ds, table='inventory_balances', row_id=1,
+                         column='billed_qty', delta=0) == 2.0
+        assert increment(ds, table='inventory_balances', row_id=2,
+                         column='billed_qty', delta=0) == 0.0
+
+    with tenant_scope(2):
+        assert increment(ds, table='inventory_balances', row_id=2,
+                         column='billed_qty', delta=3) == 3.0
+        with _pytest.raises(QtyCounterError):
+            increment(ds, table='inventory_balances', row_id=1,
+                      column='billed_qty', delta=1)
+        assert increment(ds, table='inventory_balances', row_id=2,
+                         column='billed_qty', delta=0) == 3.0
+
+    rows = {
+        row['id']: row['billed_qty']
+        for row in ds.query('SELECT id, billed_qty FROM inventory_balances')
+    }
+    assert rows == {1: 2.0, 2: 3.0}
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -6923,7 +6971,7 @@ def test_all_case_tables_are_tenant_scoped():
         '_sequences', 'fulfillment_source_profiles',
         'control_parameter_defs', 'control_parameter_values',
         'inspection_plan_lines', 'inspection_characteristics',
-        'person_identifications',
+        'person_identifications', 'inventory_balances',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

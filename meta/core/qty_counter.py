@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any, Dict
 
 from meta.core.table_name_validator import validate_table_name
+from meta.core.tenant_sql_guard import tenant_condition
 
 _IDENT = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 _IDENT_TOKEN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
@@ -111,9 +112,14 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
     if delta_value < 0 and not allow_negative:
         raise QtyCounterError('不允许负向累加', rule=rule, table=table,
                               row_id=row_id, requested=delta_value)
+    tenant_clause, tenant_params = tenant_condition(table, ds)
     if delta_value == 0:
-        rows = ds.query('SELECT %s AS v FROM %s WHERE id = ?' % (column, table),
-                        [row_id])
+        sql = 'SELECT %s AS v FROM %s WHERE id = ?' % (column, table)
+        params = [row_id]
+        if tenant_clause:
+            sql += ' AND ' + tenant_clause
+            params += tenant_params
+        rows = ds.query(sql, params)
         return float((rows[0] if rows else {}).get('v') or 0)
 
     signed_delta = delta_value
@@ -131,6 +137,9 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
     params.append(row_id)
     if where:
         params.extend(where_params or ())
+    # 租户谓词参数必须排在辅助 where 之后、上限条件参数之前
+    if tenant_clause:
+        params.extend(tenant_params)
 
     if signed_delta > 0:
         compare = ('ROUND(COALESCE(%s, 0) + ?, %d) <= ROUND((%s), %d)'
@@ -158,6 +167,8 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
     where_sql = 'id = ?'
     if where:
         where_sql += ' AND ' + where
+    if tenant_clause:
+        where_sql += ' AND ' + tenant_clause
     cursor = ds.execute('UPDATE %s SET %s WHERE %s AND %s'
                         % (table, ', '.join(set_parts), where_sql, condition),
                         params)
@@ -166,6 +177,10 @@ def increment(ds, *, table: str, row_id: Any, column: str, delta: Any,
                               rule=rule, table=table, row_id=row_id,
                               requested=signed_delta)
 
-    rows = ds.query('SELECT %s AS v FROM %s WHERE id = ?' % (column, table),
-                    [row_id])
+    sql = 'SELECT %s AS v FROM %s WHERE id = ?' % (column, table)
+    params = [row_id]
+    if tenant_clause:
+        sql += ' AND ' + tenant_clause
+        params += tenant_params
+    rows = ds.query(sql, params)
     return float((rows[0] if rows else {}).get('v') or 0)

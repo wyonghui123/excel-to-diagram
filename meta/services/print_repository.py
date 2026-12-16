@@ -141,8 +141,7 @@ def next_version(bo_code: str, type_code: str, code: str) -> int:
 
 
 def insert_template(data: Dict[str, Any]) -> int:
-    from meta.core.tenant_context import current_tenant_id
-    from meta.core.tenant_sql_guard import has_tenant_column
+    from meta.core.tenant_sql_guard import tenant_insert_parts
 
     ds = _ds()
     columns = ['bo_code', 'type_code', 'code', 'name', 'version', 'status',
@@ -165,10 +164,11 @@ def insert_template(data: Dict[str, Any]) -> int:
               data.get('effective_from'), data.get('effective_to'),
               data['created_by'], data.get('created_at') or _now(),
               data.get('published_at'), data.get('archived_at')]
-    if has_tenant_column(ds, TEMPLATE_TABLE):
-        explicit = data.get('tenant_id')
+    tenant_cols, tenant_vals = tenant_insert_parts(
+        ds, TEMPLATE_TABLE, tenant_id=data.get('tenant_id'))
+    if tenant_cols:
         columns.append('tenant_id')
-        values.append(int(current_tenant_id() if explicit is None else explicit))
+        values.extend(tenant_vals)
     cursor = ds.execute(
         'INSERT INTO %s (%s) VALUES (%s)'
         % (TEMPLATE_TABLE, ', '.join(columns),
@@ -281,8 +281,7 @@ def list_bindings(bo_code: str, type_code: Optional[str] = None,
 
 
 def insert_binding(data: Dict[str, Any]) -> int:
-    from meta.core.tenant_context import current_tenant_id
-    from meta.core.tenant_sql_guard import has_tenant_column
+    from meta.core.tenant_sql_guard import tenant_insert_parts
 
     ds = _ds()
     now = data.get('created_at') or _now()
@@ -295,10 +294,11 @@ def insert_binding(data: Dict[str, Any]) -> int:
               int(data['template_id']), int(data.get('is_default', 0)),
               int(data.get('is_active', 1)), now,
               data.get('updated_at') or now]
-    if has_tenant_column(ds, BINDING_TABLE):
-        explicit = data.get('tenant_id')
+    tenant_cols, tenant_vals = tenant_insert_parts(
+        ds, BINDING_TABLE, tenant_id=data.get('tenant_id'))
+    if tenant_cols:
         columns.append('tenant_id')
-        values.append(int(current_tenant_id() if explicit is None else explicit))
+        values.extend(tenant_vals)
     cursor = ds.execute(
         'INSERT INTO %s (%s) VALUES (%s)'
         % (BINDING_TABLE, ', '.join(columns),
@@ -331,8 +331,7 @@ def deactivate_binding(binding_id: int) -> None:
 # --------------------------------------------------------------------- 打印记录
 
 def insert_run(data: Dict[str, Any]) -> int:
-    from meta.core.tenant_context import current_tenant_id
-    from meta.core.tenant_sql_guard import has_tenant_column
+    from meta.core.tenant_sql_guard import tenant_insert_parts
 
     ds = _ds()
     columns = ['bo_code', 'type_code', 'doc_id', 'doc_no', 'doc_rev',
@@ -350,10 +349,11 @@ def insert_run(data: Dict[str, Any]) -> int:
               data.get('error_code'), data.get('error_message'),
               str(data['operator_id']), data['operator_name'],
               data.get('created_at') or _now()]
-    if has_tenant_column(ds, RUN_TABLE):
-        explicit = data.get('tenant_id')
+    tenant_cols, tenant_vals = tenant_insert_parts(
+        ds, RUN_TABLE, tenant_id=data.get('tenant_id'))
+    if tenant_cols:
         columns.append('tenant_id')
-        values.append(int(current_tenant_id() if explicit is None else explicit))
+        values.extend(tenant_vals)
     cursor = ds.execute(
         'INSERT INTO %s (%s) VALUES (%s)'
         % (RUN_TABLE, ', '.join(columns), ', '.join(['?'] * len(columns))),
