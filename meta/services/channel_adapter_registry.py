@@ -55,6 +55,14 @@ class ChannelAdapterBase:
     def refresh_privacy_number(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
         raise NotImplementedError
 
+    def notify_shipment(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        """发货回传（订单号/面单号/承运商/包裹明细），需按 shipment_no 幂等。"""
+        raise NotImplementedError
+
+    def notify_pickup_completed(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        """自提完成回传（核销码/提货点/时间），需按 pickup_id 幂等。"""
+        raise NotImplementedError
+
 
 def register_adapter(adapter: Any) -> None:
     code = str(getattr(adapter, 'channel_code', '') or '')

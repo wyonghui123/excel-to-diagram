@@ -31,6 +31,7 @@ from meta.core.permission_gate import evaluate_code
 from meta.services.auth_middleware import login_required, require_permission
 from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import OmniError, as_int
+from meta.services.omni_order_flow_service import OmniOrderFlowService
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_pickup_service import OmniPickupService
 from meta.services.omni_promise_service import OmniPromiseService
@@ -880,3 +881,78 @@ def toggle_processing_rule(rule_id: int):
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': record})
+
+
+# ----------------------------------------------------------------------
+# O2-T5 订单自动路由 / 履约回传 / 全链路追踪
+# ----------------------------------------------------------------------
+@omni_bp.route('/orders/<int:sales_order_id>/intake', methods=['POST'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/intake', methods=['POST'])
+@require_permission('sales_order:update')
+def intake_omni_order(sales_order_id: int):
+    body = _body()
+    try:
+        result = OmniOrderFlowService(_ds()).intake_order(
+            sales_order_id, context=body.get('context') or body,
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/orders/<int:sales_order_id>/view', methods=['GET'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/view', methods=['GET'])
+@require_permission('sales_order:read')
+def view_omni_order(sales_order_id: int):
+    try:
+        result = OmniOrderFlowService(_ds()).order_trace(sales_order_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/orders/<int:sales_order_id>/shipping-context', methods=['GET'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/shipping-context',
+                     methods=['GET'])
+@require_permission('sales_order:read')
+def omni_order_shipping_context(sales_order_id: int):
+    try:
+        result = OmniOrderFlowService(_ds()).shipping_context(sales_order_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/orders/<int:sales_order_id>/shipments/report',
+               methods=['POST'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/shipments/report',
+                      methods=['POST'])
+@require_permission('sales_order:update')
+def report_omni_shipment(sales_order_id: int):
+    body = _body()
+    try:
+        result = OmniOrderFlowService(_ds()).report_shipment(
+            sales_order_id, body.get('shipment') or body,
+            idempotency_key=body.get('idempotency_key'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/orders/<int:sales_order_id>/pickup-completed',
+               methods=['POST'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/pickup-completed',
+                      methods=['POST'])
+@require_permission('sales_order:update')
+def report_omni_pickup_completed(sales_order_id: int):
+    body = _body()
+    try:
+        result = OmniOrderFlowService(_ds()).report_pickup_completed(
+            sales_order_id,
+            pickup_id=as_int(body.get('pickup_id')) or None,
+            idempotency_key=body.get('idempotency_key'),
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})

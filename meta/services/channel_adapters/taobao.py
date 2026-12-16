@@ -99,5 +99,25 @@ class TaobaoAdapter(ChannelAdapterBase):
             return {'plain': {}, 'masked': {}}
         return None
 
+    def notify_shipment(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        shipment_no = str(data.get('shipment_no') or '')
+        waybill_no = str(data.get('waybill_no') or '')
+        if not data.get('external_order_no') or not shipment_no or not waybill_no:
+            return {'accepted': False, 'error_code': 'WAYBILL_REQUIRED',
+                    'error_message': '缺少 external_order_no / shipment_no / waybill_no'}
+        return {'accepted': True,
+                'external_ref': 'TB-SHIP:%s' % shipment_no,
+                'waybill_no': waybill_no}
+
+    def notify_pickup_completed(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        pickup_id = data.get('pickup_id')
+        if not data.get('external_order_no') or not pickup_id:
+            return {'accepted': False, 'error_code': 'PICKUP_PAYLOAD_INVALID',
+                    'error_message': '缺少 external_order_no / pickup_id'}
+        return {'accepted': True,
+                'external_ref': 'TB-PICKUP:%s' % pickup_id}
+
 
 register_adapter(TaobaoAdapter())
