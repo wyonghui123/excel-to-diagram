@@ -2073,6 +2073,34 @@ action_runtime:
         reason: {type: string}
     output_schema: *quote_state_output
 
+  # [p2 B9.1 2026-12-16] 行级拒绝从 sales_quotation_line 挂到抬头（单据行禁 action_runtime）
+  - action_ref: sales_quotation.reject_line
+    handler: meta.services.sales_quotation_actions:reject_line_handler
+    description: "行级拒绝（置行 cancelled 并落 reject_reason，ABGRU）"
+    reason: "行级拒绝需写行表 reject_reason 并校验行归属与抬头状态，通用 CRUD 无法完成跨表一致性校验"
+    permission: sales_quotation:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - reason
+      properties:
+        sales_quotation_line_id: {type: integer}
+        line_id: {type: integer}
+        source_doc_id: {type: integer}
+        id: {type: integer}
+        org_id: {type: integer}
+        reason: {type: string}
+    output_schema:
+      type: object
+      properties:
+        new_status: {type: string}
+        sales_quotation_line_id: {type: integer}
+        reject_reason: {type: string}
+
   # ---- 审批决策（approval_status 正交于 status）----
   # [G-B 2026-11-24] 去掉 handler，由 generic_action 按声明推进审批投影；
   # 语义与原 decision 模块一致：只接受 submitted + pending 的报价单。

@@ -255,21 +255,25 @@ def _rule(from_states, to_state, state_field='status'):
 
 # ---------------------------------------------------------------- 状态机
 
-def test_schedule_machine_matches_legacy():
-    machine = state_machine_loader.get_state_machine('sales_order_schedule')
-    assert machine is not None, 'sales_order_schedule 未声明状态机'
-    assert machine.states == EXPECTED_SCHEDULE_STATES
-    assert machine.transitions == EXPECTED_SCHEDULE_TRANSITIONS
-    assert machine.terminal == EXPECTED_SCHEDULE_TERMINAL
+def test_schedule_machine_is_service_owned():
+    """p2 B9.1：单据行禁止 YAML 状态机；R-SCH-9 状态图由守卫服务内联校验。"""
+    assert state_machine_loader.get_state_machine('sales_order_schedule') is None
+    from meta.services.sales_order_guard_service import (
+        SCHEDULE_STATES, SCHEDULE_TERMINAL, SCHEDULE_TRANSITIONS)
+    assert SCHEDULE_STATES == EXPECTED_SCHEDULE_STATES
+    assert SCHEDULE_TERMINAL == EXPECTED_SCHEDULE_TERMINAL
+    for source, targets in EXPECTED_SCHEDULE_TRANSITIONS.items():
+        assert tuple(SCHEDULE_TRANSITIONS.get(source, ())) == targets
 
 
 def test_schedule_terminal_cannot_move():
-    machine = state_machine_loader.get_state_machine('sales_order_schedule')
-    assert machine.can_transition('planned', 'confirmed')
-    assert machine.can_transition('confirmed', 'completed')
-    assert machine.can_transition('planned', 'cancelled')
-    assert not machine.can_transition('completed', 'planned')
-    assert not machine.can_transition('planned', 'completed')
+    from meta.services.sales_order_guard_service import (
+        SCHEDULE_TERMINAL, SCHEDULE_TRANSITIONS)
+    assert 'confirmed' in SCHEDULE_TRANSITIONS.get('planned', ())
+    assert 'completed' in SCHEDULE_TRANSITIONS.get('confirmed', ())
+    assert 'cancelled' in SCHEDULE_TRANSITIONS.get('planned', ())
+    assert 'planned' not in SCHEDULE_TERMINAL
+    assert 'planned' not in SCHEDULE_TRANSITIONS.get('completed', ())
 
 
 def test_serial_machine_matches_legacy():
@@ -292,7 +296,7 @@ def test_serial_states_equal_service_constant():
 def test_state_machines_are_hidden_and_not_triggered():
     """声明只作读取真源：hidden 保证 /state_transitions 输出不变，enabled=False 不接引擎。"""
     _ensure_registry()
-    for object_id in ('sales_order_schedule', 'serial_number'):
+    for object_id in ('serial_number',):
         meta_object = registry.get(object_id)
         rules = [
             rule for rule in (meta_object.rules or [])
@@ -639,13 +643,13 @@ def test_explain_state_transition_allowed():
     from meta.core.rule_explainer import explain
 
     result = explain(
-        'sales_order_schedule', 'state_transition',
-        from_state='planned', to_state='confirmed',
+        'serial_number', 'state_transition', state_field='usage_status',
+        from_state='in_stores', to_state='issued',
     )
     assert set(result) == EXPECTED_KEYS
     assert result['ok'] is True
     assert result['decision'] == 'allowed'
-    assert result['rule_id'] == 'confirm_sales_order_schedule'
+    assert result['rule_id'] == 'serial_to_issued'
     assert result['source'] == 'yaml'
 
 
@@ -653,12 +657,12 @@ def test_explain_state_transition_rejected():
     from meta.core.rule_explainer import explain
 
     result = explain(
-        'sales_order_schedule', 'state_transition',
-        from_state='planned', to_state='completed',
+        'serial_number', 'state_transition', state_field='usage_status',
+        from_state='defined', to_state='issued',
     )
     assert result['decision'] == 'rejected'
     assert result['reason'] == 'transition_undeclared'
-    assert result['factors']['allowed_to_states'] == ['confirmed', 'cancelled']
+    assert result['factors']['allowed_to_states'] == ['in_stores', 'scrapped']
 
 
 def test_explain_state_transition_is_read_only():
@@ -672,8 +676,8 @@ def test_explain_state_transition_is_read_only():
             raise AssertionError('explain 不应访问数据库')
 
     result = explain(
-        'sales_order_schedule', 'state_transition',
-        from_state='planned', to_state='confirmed',
+        'serial_number', 'state_transition', state_field='usage_status',
+        from_state='defined', to_state='in_stores',
         data_source=_NoExecuteDataSource(),
     )
     assert result['decision'] == 'allowed'

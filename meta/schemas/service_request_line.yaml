@@ -451,42 +451,8 @@ relations:
     cardinality: N:1
     description: 送达地点引用（可空）
 
-# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
-transitions:
-  - action: close
-    from: [open]
-    to: closed
-  - action: cancel
-    from: [open]
-    to: cancelled
-
-rules:
-  - id: close_service_request_line
-    name: 关闭
-    type: state_transition
-    action_ref: service_request_line:close
-    state_field: status
-    from_states: [open]
-    to_state: closed
-    triggers: [before_update]
-    ui_hints:
-      label: 关闭
-      icon: archive
-      confirm_message: "关闭后该行不再参与履约推进，确定要关闭吗？"
-
-  # [D-SU-16] 行对象只允许取消未了结行，closed 不可再取消。
-  - id: cancel_service_request_line
-    name: 取消
-    type: state_transition
-    action_ref: service_request_line:cancel
-    state_field: status
-    from_states: [open]
-    to_state: cancelled
-    triggers: [before_update]
-    ui_hints:
-      label: 取消
-      icon: cancel
-      confirm_message: "取消后该行作废且不可恢复，确定要取消吗？"
+# [p2 B9.1 2026-12-16] 单据行禁止顶层 transitions / state_transition 规则：
+# 行状态由抬头动作与服务层维护。
 
 ui_view_config:
   skip_auto_menu: true

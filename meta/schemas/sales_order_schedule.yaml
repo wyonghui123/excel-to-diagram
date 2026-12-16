@@ -639,10 +639,9 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
-# [Rule Convergence M2 FR-004 2026-11-07] R-SCH-9 唯一真源。
-# 服务层（sales_order_guard_service）只读本声明做流转校验，保留副作用与跨字段校验；
-# 新增状态 / 流转只改这里。规则 triggers 为空、ui_hints.hidden=true：
-# 不接通用 RuleEngine，也不改变 /state_transitions 的对外输出。
+# [p2 B9.1 2026-12-16] 单据行禁止顶层 transitions / state_transition 规则：
+# 计划行状态迁移由 sales_order_guard_service 服务层校验（R-SCH-9），
+# 此处仅保留状态词表供 UI / 目录展示。
 states:
   - code: planned
     label: 计划中
@@ -659,55 +658,6 @@ states:
     label: 已作废
     category: terminal
     seq: 4
-
-# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
-transitions:
-  - action: confirm
-    from: [planned]
-    to: confirmed
-  - action: complete
-    from: [confirmed]
-    to: completed
-  - action: cancel
-    from: [planned, confirmed]
-    to: cancelled
-
-rules:
-  - id: confirm_sales_order_schedule
-    name: 确认
-    type: state_transition
-    action_ref: sales_order_schedule:confirm
-    state_field: status
-    from_states: [planned]
-    to_state: confirmed
-    enabled: false
-    ui_hints:
-      label: 确认
-      hidden: true
-
-  - id: complete_sales_order_schedule
-    name: 完成
-    type: state_transition
-    action_ref: sales_order_schedule:complete
-    state_field: status
-    from_states: [confirmed]
-    to_state: completed
-    enabled: false
-    ui_hints:
-      label: 完成
-      hidden: true
-
-  - id: cancel_sales_order_schedule
-    name: 取消
-    type: state_transition
-    action_ref: sales_order_schedule:cancel
-    state_field: status
-    from_states: [planned, confirmed]
-    to_state: cancelled
-    enabled: false
-    ui_hints:
-      label: 取消
-      hidden: true
 
 indexes:
   # 同一订单行内，同一 kind 的序号唯一

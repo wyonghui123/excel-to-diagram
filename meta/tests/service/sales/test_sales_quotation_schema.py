@@ -149,9 +149,10 @@ def test_line_schema_profile():
     assert set(states) == {'open', 'closed', 'cancelled'}
     assert states['open']['category'] == 'initial'
 
-    rules = _rules(schema)
-    assert rules['close_sales_quotation_line']['to_state'] == 'closed'
-    assert rules['cancel_sales_quotation_line']['to_state'] == 'cancelled'
+    # p2 B9.1：单据行禁止 transitions / state_transition 规则 / action_runtime
+    assert 'transitions' not in schema
+    assert not schema.get('rules')
+    assert 'action_runtime' not in schema
 
 
 def test_line_price_fields():

@@ -506,57 +506,8 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
-# [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
-transitions:
-  - action: confirm
-    from: [planned]
-    to: confirmed
-  - action: complete
-    from: [confirmed]
-    to: completed
-  - action: cancel
-    from: [planned, confirmed]
-    to: cancelled
-
-rules:
-  - id: confirm_po_schedule
-    name: 确认
-    type: state_transition
-    action_ref: purchase_order_schedule:confirm
-    state_field: status
-    from_states: [planned]
-    to_state: confirmed
-    triggers: [before_update]
-    ui_hints:
-      label: 确认
-      icon: check_circle
-      confirm_message: "确认后供应商承诺生效，确定要确认吗？"
-
-  - id: complete_po_schedule
-    name: 完成
-    type: state_transition
-    action_ref: purchase_order_schedule:complete
-    state_field: status
-    from_states: [confirmed]
-    to_state: completed
-    triggers: [before_update]
-    ui_hints:
-      label: 完成到货
-      icon: inbox
-      confirm_message: "标记为已到货后不再接收收货，确定吗？"
-
-  - id: cancel_po_schedule
-    name: 取消
-    type: state_transition
-    action_ref: purchase_order_schedule:cancel
-    state_field: status
-    from_states: [planned, confirmed]
-    to_state: cancelled
-    triggers: [before_update]
-    ui_hints:
-      label: 作废
-      icon: cancel
-      confirm_message: "作废后不可重开（已有过账收货时禁止作废），确定吗？"
+# [p2 B9.1 2026-12-16] 单据行禁止顶层 transitions / state_transition 规则：
+# 计划行状态由抬头动作与服务层维护。
 
 indexes:
   # 同一订单行内，同一 kind 的序号唯一
