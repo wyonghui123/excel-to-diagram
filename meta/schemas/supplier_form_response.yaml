@@ -6,6 +6,8 @@
 #   ② template_version_id 锁定版本：提交后不随模板升级；
 #   ③ revision_no 记录退回重填轮次，历史答案保留（answer 表按 response 隔离）。
 
+# [B12 2026-12-15] 审批决策：自定义领域流程（提交/接受/拒绝由供应商评估流程与评分服务承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: supplier_form_response
 name: 供应商问卷应答
 table_name: supplier_form_response

@@ -15,6 +15,8 @@
 #
 # 副作用由 InventoryCountService 执行（守卫拦截器委托），禁止裸 PUT status。
 
+# [B12 2026-12-15] 审批决策：自定义领域审批（盘点状态机 submit/approve 承接，与差异过账强耦合），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: inventory_count
 name: 库存盘点单
 
@@ -680,6 +682,7 @@ action_runtime:
   - action_ref: inventory_count.correct
     handler: meta.services.inventory_count_actions:correct_handler
     description: "已过账盘点更正（红冲差异调整单，盘点单保持 posted 不可逆）"
+    reason: "需校验盘点差异过审并生成调整凭证与库存更新"
     permission: inventory_count:correct
     governance: audit
     idempotent: false

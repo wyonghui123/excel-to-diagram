@@ -77,6 +77,14 @@ parent_object: receipt
 hierarchy:
   parent_field: receipt_id
 
+# [B12 2026-12-15] 行对象不承载独立过账/逆向编排：posted/reversed 由收货单头过账与红冲动作联动，
+# 逆向能力登记在 receipt（delegated_to），行对象不声明通用逆向面。
+doc_effect:
+  reversal: false
+  reversal_waiver:
+    reason: 收货行 posted/reversed 随收货单头 receipt 过账与红冲联动，行不独立承载过账逆向编排
+    delegated_to: receipt
+
 semantics:
   meaning: 收货单行
   category: business_document_line

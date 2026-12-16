@@ -1875,6 +1875,7 @@ action_runtime:
   - action_ref: purchase_order.create_from_requisition
     handler: meta.services.requisition_po_conversion:create_from_requisition_handler
     description: "采购申请转采购订单（approved 申请 → 草稿 PO + 需求分配）"
+    reason: "需按请购行来源汇总生成订单行并校验数量余额"
     permission: purchase_order:create
     governance: audit_scope
     org_scope:
@@ -1897,6 +1898,7 @@ action_runtime:
         requested_date: {type: string}
         deliver_to_location_id: {type: integer}
         description: {type: string}
+
         supplier_reference_no: {type: string}
         lines: {type: array}
     output_schema:
@@ -1909,6 +1911,8 @@ action_runtime:
   - action_ref: purchase_order.create_internal_so
     handler: meta.services.internal_iso_actions:create_internal_so_handler
     description: "内部采购订单派发内部销售订单（跨法人 ISO 配对，幂等）"
+    reason: "需按内部订单类型生成关联销售订单并写双向引用"
+
     permission: sales_order:create
     governance: audit
     idempotent: true

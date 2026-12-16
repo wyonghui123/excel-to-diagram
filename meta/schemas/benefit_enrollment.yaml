@@ -10,6 +10,8 @@
 #   · 状态机 8 态，仅经 submit / approve / reject / activate / terminate / cancel / waive 改写。
 # ============================================
 
+# [B12 2026-12-15] 审批决策：自定义领域审批（8 态状态机承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: benefit_enrollment
 name: 参保记录
 document:

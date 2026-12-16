@@ -1292,6 +1292,8 @@ action_runtime:
   - action_ref: equipment.create_from_receipt
     handler: meta.services.asset_lifecycle_actions:create_from_receipt_handler
     description: "收货过账后按 ASSET 行建卡（按数量/序列拆卡，幂等可重跑）"
+    reason: "需按收货行资产快照建卡并校验资本化标志"
+
     permission: equipment:create
     governance: audit
     idempotent: true
@@ -1307,6 +1309,8 @@ action_runtime:
   - action_ref: equipment.create_from_inventory_issue
     handler: meta.services.asset_lifecycle_actions:create_from_inventory_issue_handler
     description: "领用出库事务（ISSUE_TO_ASSET）转资产建卡，必须已扣减库存"
+    reason: "需按出库单行资产快照建卡并关联来源"
+
     permission: equipment:create
     governance: audit
     idempotent: true
@@ -1322,6 +1326,8 @@ action_runtime:
   - action_ref: equipment.install
     handler: meta.services.asset_lifecycle_actions:install_handler
     description: "安装到位置（关闭旧使用期 + 新使用期 + 回写位置投影）"
+    reason: "需校验安装位置/工单并记录安装关系与状态"
+
     permission: equipment:update
     governance: audit
     idempotent: true
@@ -1344,6 +1350,8 @@ action_runtime:
   - action_ref: equipment.dismantle
     handler: meta.services.asset_lifecycle_actions:dismantle_handler
     description: "拆卸（结束使用期 + 清空位置投影；无有效使用期时幂等返回）"
+    reason: "需校验设备状态、记录拆机并回写资产位置与状态"
+
     permission: equipment:update
     governance: audit
     idempotent: true
@@ -1362,6 +1370,8 @@ action_runtime:
   - action_ref: equipment.commission
     handler: meta.services.asset_lifecycle_actions:commission_handler
     description: "投运（结论落安装记录事实，回写投运日期投影）"
+    reason: "需校验安装/验收状态并推进投产、开始折旧"
+
     permission: equipment:update
     governance: audit
     idempotent: true
@@ -1381,6 +1391,8 @@ action_runtime:
   - action_ref: equipment.capitalize
     handler: meta.services.asset_lifecycle_actions:capitalize_handler
     description: "资本化（前置：已投运且结论 pass/conditional；可同时登记财务关联）"
+    reason: "需校验在建/收货资产快照并生成资产卡与凭证"
+
     permission: equipment:update
     governance: audit
     idempotent: true
@@ -1403,6 +1415,7 @@ action_runtime:
   - action_ref: equipment.reverse_capitalization
     handler: meta.services.asset_lifecycle_actions:reverse_capitalization_handler
     description: "资本化冲销（CAPITALIZED → REVERSED，并收口有效财务关联）"
+    reason: "需校验资产卡未处置并回冲凭证、恢复资产状态"
     permission: equipment:update
     governance: audit
     idempotent: false
@@ -1419,6 +1432,7 @@ action_runtime:
   - action_ref: equipment.retire
     handler: meta.services.asset_lifecycle_actions:retire_handler
     description: "退役/报废（前置：无 active 安装、无未关闭工单/case）"
+    reason: "需校验净残/处置状态并生成报废凭证与停折旧"
     permission: equipment:update
     governance: audit
     idempotent: true

@@ -1260,6 +1260,7 @@ action_runtime:
   - action_ref: purchase_contract.price_line
     handler: meta.services.purchase_contract_price_action:purchase_contract_price_line_handler
     description: "采购合同行取价（价格协议 / 采购信息记录 → unit_price + price_source）"
+    reason: "需按价格条款与阶梯/币种重算合同行价格"
     permission: purchase_contract:update
     governance: audit
     idempotent: true
@@ -1284,6 +1285,7 @@ action_runtime:
   - action_ref: purchase_contract.generate_invoice
     handler: meta.services.purchase_contract_invoice_action:purchase_contract_generate_invoice_handler
     description: "采购合同期次生成草稿采购发票（预付款 / 里程碑）"
+    reason: "需按合同与条款生成应付发票草案并校验开票额度"
     permission: purchase_contract:invoice
     governance: audit
     idempotent: true

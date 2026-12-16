@@ -8,6 +8,8 @@
 #      有效响应 = 同谈判同供应商 revision_no 最大且 status != withdrawn；
 #   ④ 授标真源在 supplier_response_line，头只保留 awarded_at 汇总时间。
 
+# [B12 2026-12-15] 审批决策：仅借动作名（submitted=报价提交、withdrawn=撤回），授标审批在 supplier_negotiation 抬头 approval（SN_AWARD）；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: supplier_response
 name: 供应商报价
 document:

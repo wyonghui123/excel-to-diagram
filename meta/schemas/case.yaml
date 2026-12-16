@@ -1175,6 +1175,7 @@ action_runtime:
   - action_ref: case.open
     handler: meta.services.case_service:case_open_handler
     description: "开案（取号、写行/链接、发 case.opened）"
+    reason: "需生成案件编号、写行/链接并发布 case.opened 事件"
     permission: case:create
     governance: audit
     idempotent: false
@@ -1188,6 +1189,7 @@ action_runtime:
         source_doc_no: {type: string}
         title: {type: string}
         description: {type: string}
+
         reason_code: {type: string}
         reason_text: {type: string}
         severity: {type: string}
@@ -1209,6 +1211,8 @@ action_runtime:
   - action_ref: case.change_stage
     handler: meta.services.case_service:case_change_stage_handler
     description: "推进案件阶段（只能前进，阶段须在类型配置内）"
+    reason: "需按阶段门禁校验进入条件并维护阶段历史"
+
     permission: case:update
     governance: audit
     idempotent: true
@@ -1225,6 +1229,8 @@ action_runtime:
   - action_ref: case.propose_action
     handler: meta.services.case_service:case_propose_action_handler
     description: "提出处置/措施动作（数量守恒、责任方、审批判定）"
+    reason: "需校验动作模板与预算、生成待审计划并通知审批人"
+
     permission: case:propose_action
     governance: audit
     idempotent: false
@@ -1249,6 +1255,8 @@ action_runtime:
   - action_ref: case.add_line
     handler: meta.services.case_service:case_add_line_handler
     description: "新增案例受影响行（仅未终态案件）"
+    reason: "需校验案件可编辑状态、行类型与金额上限并重算头金额"
+
     permission: case:update
     governance: audit
     idempotent: false
@@ -1270,6 +1278,8 @@ action_runtime:
   - action_ref: case.add_link
     handler: meta.services.case_service:case_add_link_handler
     description: "新增案例关联（多态对象引用）"
+    reason: "需校验关联对象存在性与重复链接并写审计"
+
     permission: case:update
     governance: audit
     idempotent: false
@@ -1292,6 +1302,8 @@ action_runtime:
   - action_ref: case.remove_link
     handler: meta.services.case_service:case_remove_link_handler
     description: "移除案例关联（按 case_id 限定）"
+    reason: "需校验链接可删状态并级联清理审计"
+
     permission: case:update
     governance: audit
     idempotent: true
@@ -1308,6 +1320,8 @@ action_runtime:
   - action_ref: case.approve_action
     handler: meta.services.case_service:case_approve_action_handler
     description: "审批通过动作（K5 接线审批任务）"
+    reason: "需校验待审动作与四眼原则、落审批记录并推进动作计划"
+
     permission: case:approve_action
     governance: audit
     idempotent: true
@@ -1323,6 +1337,8 @@ action_runtime:
   - action_ref: case.reject_action
     handler: meta.services.case_service:case_reject_action_handler
     description: "审批驳回动作（K5 接线审批任务）"
+    reason: "需按审批意见回退动作并记录拒绝原因与审计"
+
     permission: case:approve_action
     governance: audit
     idempotent: true
@@ -1338,6 +1354,8 @@ action_runtime:
   - action_ref: case.execute_action
     handler: meta.services.case_service:case_execute_action_handler
     description: "执行已批准动作（CAS 幂等，落 result/外部引用）"
+    reason: "需调度动作执行器、校验前置条件并回写执行结果"
+
     permission: case:execute_action
     governance: audit
     idempotent: true
@@ -1352,6 +1370,7 @@ action_runtime:
   - action_ref: case.cancel_action
     handler: meta.services.case_service:case_cancel_action_handler
     description: "取消未执行动作"
+    reason: "需校验动作状态并回滚待执行动作计划与审计"
     permission: case:cancel_action
     governance: audit
     idempotent: true
@@ -1367,6 +1386,8 @@ action_runtime:
   - action_ref: case.resolve
     handler: meta.services.case_service:case_resolve_handler
     description: "标记解决（处置动作须已终结）"
+    reason: "需校验解决结果、关联行动计划并触发满意度流程"
+
     permission: case:resolve
     governance: audit
     idempotent: true
@@ -1382,6 +1403,8 @@ action_runtime:
   - action_ref: case.verify_effectiveness
     handler: meta.services.case_service:case_verify_effectiveness_handler
     description: "效果验证（建并执行 effectiveness_verify 动作）"
+    reason: "需按验证周期校验有效性证据并推进或回退结案"
+
     permission: case:resolve
     governance: audit
     idempotent: true
@@ -1397,6 +1420,8 @@ action_runtime:
   - action_ref: case.close
     handler: meta.services.case_service:case_close_handler
     description: "关闭案件（校验验证/证据要求）"
+    reason: "需校验未结动作/任务等关闭条件并生成结案快照"
+
     permission: case:close
     governance: audit
     idempotent: true
@@ -1411,6 +1436,7 @@ action_runtime:
   - action_ref: case.reopen
     handler: meta.services.case_service:case_reopen_handler
     description: "重开已关闭案件（原因必填，reopen_count+1）"
+    reason: "需校验关闭后可重开条件并重置阶段、保留历史"
     permission: case:reopen
     governance: audit
     idempotent: true
@@ -1427,6 +1453,7 @@ action_runtime:
   - action_ref: case.cancel
     handler: meta.services.case_service:case_cancel_handler
     description: "取消案件（非终态；释放 critical 挂起）"
+    reason: "需校验开案后的行/事件与归档规则并级联处理"
     permission: case:cancel
     governance: audit
     idempotent: true

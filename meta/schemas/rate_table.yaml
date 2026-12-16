@@ -17,6 +17,8 @@
 #   **不建外键**——主数据归数据模块，Agent / 顾问改 yaml 时不必连带改主数据。
 #   主数据到位后只需补引用完整性校验，**不改表结构**。
 
+# [B12 2026-12-15] 审批决策：自定义领域审批（approve 发布 approved 参与取价，定价域状态机承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: rate_table
 name: 费率表
 table_name: rate_tables

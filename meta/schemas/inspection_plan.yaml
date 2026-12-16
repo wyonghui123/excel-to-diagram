@@ -15,6 +15,8 @@
 # 父子关系:
 #   行见 inspection_plan_line，通过 child_sections 挂载，行不单独成菜单。
 
+# [B12 2026-12-15] 审批决策（quality_plan 候选）：自定义领域审批（版本状态机 approve/hold/obsolete 承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: inspection_plan
 name: 检验计划
 table_name: inspection_plans

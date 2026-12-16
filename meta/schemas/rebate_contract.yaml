@@ -1,3 +1,5 @@
+# [B12 2026-12-15] 审批决策：自定义领域审批（返利合同状态机 approve/release/close 承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: rebate_contract
 name: Rebate Contract
 table_name: rebate_contract

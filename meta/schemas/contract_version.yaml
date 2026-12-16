@@ -7,6 +7,8 @@
 # DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
 # 注: uq_contract_version_published 为部分唯一索引，YAML 已用 type=partial + condition 表达。
 
+# [B12 2026-12-15] 审批决策：仅借动作名（submit 草稿→待发布，非审批），无审批状态机；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: contract_version
 name: 合同版本
 document:
@@ -57,7 +59,7 @@ transitions:
 rules:
   - id: cv_version_no_positive
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "version_no is not null and version_no <= 0"
     message: 版本号必须为正整数
   - id: submit_contract_version

@@ -394,6 +394,8 @@ action_runtime:
   - action_ref: transfer_shipment.create
     handler: meta.services.transfer_shipment_actions:create_handler
     description: "调拨发货单建单（released 调拨单下建草稿发货单，取号 + 行校验）"
+    reason: "需汇总调拨发运行并取号、校验数量"
+
     permission: transfer_shipment:create
     governance: audit
     idempotent: false
@@ -430,6 +432,8 @@ action_runtime:
   - action_ref: transfer_shipment.post
     handler: meta.services.transfer_shipment_actions:post_handler
     description: "调拨发货单过账（调 TO ship 累加调拨行 qty_shipped，失败保持草稿）"
+    reason: "需校验发运明细并过账生成调出与在途凭证"
+
     permission: transfer_shipment:post
     governance: audit
     idempotent: false
@@ -446,6 +450,7 @@ action_runtime:
   - action_ref: transfer_shipment.cancel
     handler: meta.services.transfer_shipment_actions:cancel_handler
     description: "调拨发货单取消（draft → cancelled，不触碰调拨单数量）"
+    reason: "需校验发运未过账状态并释放发运行与预留"
     permission: transfer_shipment:cancel
     governance: audit
     idempotent: true

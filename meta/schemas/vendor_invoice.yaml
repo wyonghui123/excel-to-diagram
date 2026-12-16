@@ -12,6 +12,8 @@
 #   R-VI-14  重复发票硬拦：supplier_account_id + normalized(supplier_invoice_no)
 #   R-VI-18  过账事务以 BEGIN IMMEDIATE 开启
 
+# [B12 2026-12-15] 审批决策：仅借动作名（submit 草稿→submitted，后续 match/post 为三单匹配与过账域动作），无独立审批决策流；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: vendor_invoice
 name: 采购发票
 table_name: vendor_invoices
@@ -1587,6 +1589,8 @@ action_runtime:
   - action_ref: vendor_invoice.match
     handler: meta.services.vendor_invoice_actions:match_handler
     description: "执行采购发票三单匹配（PO 计划行 / 收货行 → 发票行，只算不落库）"
+    reason: "需执行订单/收货/发票三单匹配并计算差异"
+
     permission: vendor_invoice:match
     governance: audit
     idempotent: true
@@ -1611,6 +1615,7 @@ action_runtime:
   - action_ref: vendor_invoice.override_match
     handler: meta.services.vendor_invoice_actions:override_match_handler
     description: "匹配差异例外放行（须填写原因，留痕后再提交/过账）"
+    reason: "需校验差异原因与授权后覆盖匹配结果并留痕"
     permission: vendor_invoice:override_match
     governance: audit
     idempotent: true
@@ -1631,6 +1636,7 @@ action_runtime:
   - action_ref: vendor_invoice.override_duplicate
     handler: meta.services.vendor_invoice_actions:override_duplicate_handler
     description: "重复发票例外放行（同一供应商发票号重复，须填写原因并留痕）"
+    reason: "需校验重复发票证据与授权后解除拦截并留痕"
     permission: vendor_invoice:override_duplicate
     governance: audit
     idempotent: false
@@ -1649,6 +1655,8 @@ action_runtime:
   - action_ref: vendor_invoice.submit
     handler: meta.services.vendor_invoice_actions:submit_handler
     description: "提交采购发票（草稿 → 已提交；匹配必须无 exception）"
+    reason: "需校验发票头行与来源匹配完整性后提交"
+
     permission: vendor_invoice:submit
     governance: audit
     idempotent: true
@@ -1662,6 +1670,8 @@ action_runtime:
   - action_ref: vendor_invoice.post
     handler: meta.services.vendor_invoice_actions:post_handler
     description: "过账采购发票（已提交 → 已过账；写 billing / ap_match 单据流边）"
+    reason: "需校验匹配通过、税与科目并生成应付凭证"
+
     permission: vendor_invoice:post
     governance: audit
     idempotent: true
@@ -1676,6 +1686,7 @@ action_runtime:
   - action_ref: vendor_invoice.cancel
     handler: meta.services.vendor_invoice_actions:cancel_handler
     description: "取消采购发票（草稿/已提交 → 已取消；已过账须走冲销）"
+    reason: "需校验未核销/未过账状态并释放匹配与占用"
     permission: vendor_invoice:cancel
     governance: audit
     idempotent: true
@@ -1692,6 +1703,7 @@ action_runtime:
   - action_ref: vendor_invoice.reverse
     handler: meta.services.vendor_invoice_actions:reverse_handler
     description: "红冲已过账采购发票（posted → reversed；生成红字采购贷项凭证并写红字单据流边）"
+    reason: "需校验已过账/未付款状态并红冲凭证与税"
     permission: vendor_invoice:reverse
     governance: audit
     idempotent: true
@@ -1708,6 +1720,7 @@ action_runtime:
   - action_ref: vendor_invoice.create_adjustment
     handler: meta.services.vendor_invoice_actions:create_adjustment_handler
     description: "基于已过账采购发票创建正向调整单（increase 追加 / decrease 冲减；原票保持 posted）"
+    reason: "需按原发票生成调整/红字发票并校验余额"
     permission: vendor_invoice:create
     governance: audit
     idempotent: false

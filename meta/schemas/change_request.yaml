@@ -13,6 +13,8 @@ deletion_policy:
   restrict_on: []
   cascade_delete: []
 
+# [B12 2026-12-15] 审批决策：自定义领域审批（change_request 域状态机承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: change_request
 name: 变更申请
 
@@ -576,6 +578,8 @@ action_runtime:
   - action_ref: change_request.approve
     handler: meta.services.change_request_decision:change_request_approve_handler
     description: "变更申请审批通过（submitted → approved，回执 new_status=approved）"
+    reason: "需校验审批链完整性、落审批投影并触发应用"
+
     permission: change_request:approve
     governance: audit
     idempotent: true
@@ -595,6 +599,8 @@ action_runtime:
   - action_ref: change_request.reject
     handler: meta.services.change_request_decision:change_request_reject_handler
     description: "变更申请审批驳回（submitted → rejected，回执 new_status=rejected）"
+    reason: "需记录拒绝原因并回退提交状态、通知申请人"
+
     permission: change_request:reject
     governance: audit
     idempotent: true
@@ -609,6 +615,7 @@ action_runtime:
   - action_ref: change_request.apply
     handler: meta.services.change_request_decision:change_request_apply_handler
     description: "变更申请生效（approved → applied，经唯一写漏斗写目标单据）"
+    reason: "需按变更类型执行差异化应用逻辑并记录应用结果"
     permission: change_request:apply
     governance: audit
     idempotent: true

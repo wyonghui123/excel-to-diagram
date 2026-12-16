@@ -144,22 +144,22 @@ transitions:
 rules:
   - id: sc_effective_range
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "effective_to is not null and effective_to < effective_from"
     message: 合同结束日不得早于生效日
   - id: sc_counterparty_required
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "(counterparty_type == 'customer' and customer_id is null) or (counterparty_type == 'supplier' and supplier_id is null) or (counterparty_type == 'other' and (counterparty_name is null or counterparty_name == ''))"
     message: 按相对方类型必须填写客户、供应商或自由文本名称
   - id: sc_previous_not_self
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "previous_contract_id is not null and id is not null and previous_contract_id == id"
     message: 续约前合同不能指向自身
   - id: sc_amount_non_negative
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "amount is not null and amount < 0"
     message: 合同金额不得为负
   - id: submit_contract

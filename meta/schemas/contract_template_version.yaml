@@ -50,12 +50,12 @@ transitions:
 rules:
   - id: ctv_effective_range
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "effective_to is not null and effective_to < effective_from"
     message: 模板版本结束日不得早于生效日
   - id: ctv_publish_attachment
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "status == 'published' and attachment_id is null"
     message: 发布模板版本必须提供正文附件
   - id: publish_contract_template_version

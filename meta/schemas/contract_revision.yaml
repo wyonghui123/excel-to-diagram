@@ -6,6 +6,8 @@
 #
 # DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
 
+# [B12 2026-12-15] 审批决策：自定义领域审批（合同修订状态机/合同审批服务承接），不接通用 approval 引擎；
+# 登记于 meta/core/approval_meta_loader.py APPROVAL_DECISION_REGISTRY。
 id: contract_revision
 name: 合同修订
 document:
@@ -58,7 +60,7 @@ transitions:
 rules:
   - id: sc_revision_version_binding
     type: validation
-    trigger: [before_save]
+    triggers: [before_save]
     condition: "(revision_type == 'amendment' and to_version_id is null) or (revision_type != 'amendment' and to_version_id is not null)"
     message: 仅 amendment 必须填写修订后版本，其余修订类型不得填写
   - id: submit_contract_revision

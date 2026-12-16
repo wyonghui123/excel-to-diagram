@@ -1076,6 +1076,8 @@ action_runtime:
   - action_ref: receipt.create_from_schedule
     handler: meta.services.receipt_actions:create_from_schedule_handler
     description: "由采购订单计划行批量生成草稿收货单（取号 + 收货行冗余列反查）"
+    reason: "需按到货计划行生成收货行并校验计划状态与剩余量"
+
     permission: receipt:create
     governance: audit_scope
     org_scope:
@@ -1103,6 +1105,8 @@ action_runtime:
   - action_ref: receipt.create_vendor_return
     handler: meta.services.receipt_actions:create_vendor_return_handler
     description: "由已过账收货单生成退货采购单 + 采购退货出库草稿（D6）"
+    reason: "需按收货行生成供应商退货并校验已收可退量"
+
     permission: receipt:create_vendor_return
     governance: audit
     idempotent: false

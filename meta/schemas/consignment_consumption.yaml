@@ -424,6 +424,8 @@ action_runtime:
   - action_ref: consignment_consumption.create
     handler: meta.services.consignment_consumption_actions:create_handler
     description: "创建寄售消耗草稿（幂等键唯一；行做寄售白名单与目标校验）"
+    reason: "需按耗用类型计算耗用量与单价快照并校验来源行"
+
     permission: consignment_consumption:create
     governance: audit_scope
     org_scope:
@@ -457,6 +459,8 @@ action_runtime:
   - action_ref: consignment_consumption.confirm
     handler: meta.services.consignment_consumption_actions:confirm_handler
     description: "确认寄售消耗（draft → confirmed：写库存 + 价格快照）"
+    reason: "需核销已耗用数量与结算单勾稽并更新库存/成本"
+
     permission: consignment_consumption:confirm
     governance: audit
     idempotent: true
@@ -473,6 +477,7 @@ action_runtime:
   - action_ref: consignment_consumption.reverse
     handler: meta.services.consignment_consumption_actions:reverse_handler
     description: "红冲寄售消耗（confirmed → reversed；已结算行拒绝）"
+    reason: "需红冲耗用记录并回滚结算与库存影响"
     permission: consignment_consumption:reverse
     governance: audit
     idempotent: true

@@ -518,6 +518,8 @@ action_runtime:
   - action_ref: consignment_settlement.generate
     handler: meta.services.consignment_settlement_actions:generate_handler
     description: "按供应商 + 期间生成寄售结算草稿（同一期间幂等）"
+    reason: "需汇总期间耗用生成结算行并重算金额与税"
+
     permission: consignment_settlement:generate
     governance: audit_scope
     org_scope:
@@ -551,6 +553,8 @@ action_runtime:
   - action_ref: consignment_settlement.issue
     handler: meta.services.consignment_settlement_actions:issue_handler
     description: "发布寄售结算单（draft → issued：合计冻结）"
+    reason: "需校验结算单状态并生成应付与结算凭证"
+
     permission: consignment_settlement:issue
     governance: audit
     idempotent: true
@@ -565,6 +569,7 @@ action_runtime:
   - action_ref: consignment_settlement.reverse
     handler: meta.services.consignment_settlement_actions:reverse_handler
     description: "红冲寄售结算单（draft/issued → reversed；有匹配边拒绝）"
+    reason: "需红冲已结算单据并回滚结算与库存成本"
     permission: consignment_settlement:reverse
     governance: audit
     idempotent: true
@@ -580,6 +585,8 @@ action_runtime:
   - action_ref: consignment_settlement.close
     handler: meta.services.consignment_settlement_actions:close_handler
     description: "关闭寄售结算单（issued → closed）"
+    reason: "需校验未结耗用与对账差异后关单并锁定"
+
     permission: consignment_settlement:close
     governance: audit
     idempotent: true
@@ -594,6 +601,7 @@ action_runtime:
   - action_ref: consignment_settlement.confirm_supplier
     handler: meta.services.consignment_settlement_actions:confirm_supplier_handler
     description: "登记供应商对结算单的确认时间"
+    reason: "需校验供应商确认回执与结算明细一致性"
     permission: consignment_settlement:confirm_supplier
     governance: audit
     idempotent: true

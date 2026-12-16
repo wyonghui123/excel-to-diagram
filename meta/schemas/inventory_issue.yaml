@@ -709,6 +709,8 @@ action_runtime:
   - action_ref: inventory_issue.create_from_allocation
     handler: meta.services.inventory_issue_actions:create_from_allocation_handler
     description: "由 active 需求分配生成草稿出库单（头+行、分配改指、attach_edge）"
+    reason: "需按波次分配行生成出库行并校验库存可用量"
+
     permission: inventory_issue:create_from_allocation
     governance: audit_scope
     org_scope:
@@ -829,6 +831,8 @@ action_runtime:
   - action_ref: inventory_issue.reverse
     handler: meta.services.inventory_issue_actions:reverse_handler
     description: "红冲出库单（issued → reversed：红字单 + REVERSAL 事务 + 序列回库）"
+    reason: "需红冲已过账出库并回库、回滚成本"
+
     permission: inventory_issue:reverse
     governance: audit
     idempotent: true
