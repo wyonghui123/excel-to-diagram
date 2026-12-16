@@ -463,10 +463,22 @@ def _routing_impl(commit: bool):
     if body.get('delivery_mode') and not order.get('delivery_mode'):
         order['delivery_mode'] = body.get('delivery_mode')
     lines = body.get('lines') or []
+    options = dict(body.get('options') or {})
+    for key in ('force_location_id', 'dry_run', 'preview'):
+        if key in body and key not in options:
+            options[key] = body.get(key)
+    force_location_id = as_int(options.get('force_location_id'))
+    if force_location_id:
+        denied = _ensure_location_scope(force_location_id)
+        if denied is not None:
+            return denied
+    allowed_locations = _allowed_location_ids()
+    if allowed_locations is not None:
+        options['allowed_location_ids'] = allowed_locations
     try:
         service = OmniRoutingService(_ds())
-        result = service.decide(order, lines) if commit else \
-            service.preview(order, lines)
+        result = service.decide(order, lines, options=options) if commit \
+            else service.preview(order, lines, options=options)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

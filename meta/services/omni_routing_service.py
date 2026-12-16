@@ -258,6 +258,8 @@ class OmniRoutingService:
             'distance_km': round(as_float(distance_km), 4),
             'score': total,
             'score_breakdown': dims,
+            'estimated_cost': round(cost, 4),
+            'currency': 'CNY',
             'weights': weights,
             'atp_base': best_atp,
             'handling_time_minutes': handling,
@@ -328,6 +330,89 @@ class OmniRoutingService:
             -as_float(item.get('score')), as_float(item.get('distance_km')),
             as_int(item.get('location_id'))))
         return feasible[0]
+
+    @staticmethod
+    def _rank_key(item: Dict[str, Any]):
+        return (-as_float(item.get('score')),
+                as_float(item.get('distance_km')),
+                as_int(item.get('location_id')))
+
+    @staticmethod
+    def _policy_reason(chosen: Optional[Dict[str, Any]],
+                       excluded_best: Optional[Dict[str, Any]],
+                       candidates: List[Dict[str, Any]]) -> str:
+        if not chosen:
+            reasons = sorted({
+                reason for item in candidates if not item.get('feasible')
+                for reason in (item.get('infeasible_reasons') or [])})
+            if reasons:
+                return '无可行候选：' + '/'.join(reasons[:5])
+            return '无可行候选'
+        if excluded_best is None:
+            return '唯一可行候选，综合得分最高'
+        labels = {'time': '时效', 'stock': '库存深度', 'cost': '成本',
+                  'capacity': '产能', 'strategy': '策略'}
+        chosen_dims = chosen.get('score_breakdown') or {}
+        best_dims = excluded_best.get('score_breakdown') or {}
+        better = [labels[key] for key in labels
+                  if as_float(chosen_dims.get(key))
+                  > as_float(best_dims.get(key))]
+        worse = [labels[key] for key in labels
+                 if as_float(chosen_dims.get(key))
+                 < as_float(best_dims.get(key))]
+        prefix = ''
+        if as_float(chosen.get('estimated_cost')) \
+                > as_float(excluded_best.get('estimated_cost')):
+            prefix = '成本非最低原因：'
+        parts = prefix + ('/'.join(better) if better else '综合得分')
+        if worse:
+            parts += '（牺牲：' + '/'.join(worse) + '）'
+        return parts
+
+    @classmethod
+    def _attribute(cls, candidates: List[Dict[str, Any]],
+                   selected_location_ids: set,
+                   chosen: Optional[Dict[str, Any]]):
+        eligible = sorted([item for item in candidates if item.get('feasible')],
+                          key=cls._rank_key)
+        for index, item in enumerate(eligible, start=1):
+            item['rank'] = index
+        for item in candidates:
+            item['eligible'] = bool(item.get('feasible'))
+            item['excluded_reasons'] = list(
+                item.get('infeasible_reasons') or [])
+            item.setdefault('rank', None)
+        others = [item for item in eligible if as_int(
+            item.get('location_id')) not in selected_location_ids]
+        excluded_best = others[0] if others else None
+        if excluded_best is not None and chosen:
+            gap_amount = round(
+                as_float(chosen.get('estimated_cost'))
+                - as_float(excluded_best.get('estimated_cost')), 4)
+            decision_cost_gap = {
+                'amount': gap_amount, 'currency': 'CNY',
+                'basis': 'estimated_cost_chosen_minus_excluded_best'}
+        else:
+            decision_cost_gap = {
+                'amount': 0.0, 'currency': 'CNY',
+                'basis': 'no_alternative_candidate'}
+        policy_reason = cls._policy_reason(chosen, excluded_best, candidates)
+        return excluded_best, decision_cost_gap, policy_reason
+
+    @staticmethod
+    def _attribution_summary(item: Optional[Dict[str, Any]]
+                             ) -> Optional[Dict[str, Any]]:
+        if not item:
+            return None
+        return {
+            'location_id': item.get('location_id'),
+            'eligible': bool(item.get('feasible')),
+            'score': item.get('score'),
+            'score_breakdown': item.get('score_breakdown'),
+            'estimated_cost': item.get('estimated_cost'),
+            'distance_km': item.get('distance_km'),
+            'rank': item.get('rank'),
+        }
 
     def _create_task(self, order: Dict[str, Any], title: str,
                      description: str) -> Optional[str]:
@@ -402,9 +487,24 @@ class OmniRoutingService:
             decided_at=moment)
 
     def _run(self, order: Dict[str, Any], lines: List[Dict[str, Any]],
-             commit: bool, write_lines: bool = False) -> Dict[str, Any]:
+             commit: bool, write_lines: bool = False,
+             options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        options = dict(options or {})
         if not lines:
             raise OmniError('ROUTE_LINES_REQUIRED', '路由需要至少一行订单行')
+        force_location_id = as_int(options.get('force_location_id'))
+        simulate = bool(options.get('preview')) or bool(
+            options.get('dry_run'))
+        effective_commit = bool(commit and not simulate)
+        allowed_locations = options.get('allowed_location_ids')
+        if force_location_id and allowed_locations is not None:
+            allowed = [as_int(item) for item in allowed_locations
+                       if as_int(item)]
+            if force_location_id not in allowed:
+                raise OmniError(
+                    'OMNI_DATA_SCOPE_DENIED', '无权强制指定该门店',
+                    details={'location_id': force_location_id},
+                    http_status=403)
         moment = str(order.get('now') or now())
         day = parse_date(moment) or today()
         trace_key = order.get('trace_key') or 'so:%s:route' % (
@@ -413,7 +513,28 @@ class OmniRoutingService:
         rule = self._route_rule(order, trace_key)
         params = dict(rule.get('params') or {})
         candidates = self._evaluate_all(order, lines, params, day, moment)
-        chosen = self._choose(candidates)
+        if force_location_id:
+            forced = next((item for item in candidates if as_int(
+                item.get('location_id')) == force_location_id), None)
+            if forced is None:
+                raise OmniError(
+                    'ROUTE_FORCE_LOCATION_INFEASIBLE',
+                    '强制门店不在候选范围内',
+                    details={'location_id': force_location_id,
+                             'excluded_reasons': ['LOCATION_NOT_CANDIDATE']},
+                    http_status=422)
+            if not forced.get('feasible'):
+                raise OmniError(
+                    'ROUTE_FORCE_LOCATION_INFEASIBLE',
+                    '强制门店未通过硬过滤',
+                    details={
+                        'location_id': force_location_id,
+                        'excluded_reasons': list(
+                            forced.get('infeasible_reasons') or [])},
+                    http_status=422)
+            chosen = forced
+        else:
+            chosen = self._choose(candidates)
         status = 'selected'
         line_decisions: List[Dict[str, Any]] = []
         split_reason = None
@@ -474,10 +595,18 @@ class OmniRoutingService:
                     status = 'hold_order'
 
         task_id = None
-        if status == 'hold_order' and commit:
+        if status == 'hold_order' and effective_commit:
             task_id = self._create_task(
                 order, '全渠道路由无可行门店，需人工选店/取消',
                 '订单 %s 无可行候选门店' % (as_int(order.get('order_id')) or 0))
+        selected_ids = {as_int(entry['location_id'])
+                        for entry in line_decisions}
+        if chosen is not None:
+            selected_ids.add(as_int(chosen.get('location_id')))
+        attribution_chosen = chosen or (
+            line_decisions[0]['chosen'] if line_decisions else None)
+        excluded_best, decision_cost_gap, policy_reason = self._attribute(
+            candidates, selected_ids, attribution_chosen)
         outcome = 'blocked' if status == 'hold_order' else 'applied'
         action_result = {
             'status': status,
@@ -486,12 +615,20 @@ class OmniRoutingService:
             'candidates': [
                 {'location_id': item.get('location_id'),
                  'feasible': item.get('feasible'),
+                 'eligible': item.get('eligible'),
                  'score': item.get('score'),
-                 'reasons': item.get('infeasible_reasons')}
+                 'score_breakdown': item.get('score_breakdown'),
+                 'excluded_reasons': item.get('excluded_reasons'),
+                 'reasons': item.get('infeasible_reasons'),
+                 'estimated_cost': item.get('estimated_cost'),
+                 'rank': item.get('rank')}
                 for item in candidates],
+            'excluded_best': self._attribution_summary(excluded_best),
+            'decision_cost_gap': decision_cost_gap,
+            'policy_reason': policy_reason,
             'task_id': task_id,
         }
-        if commit:
+        if effective_commit:
             hit_trace = trace_key if outcome == 'applied' else trace_key + ':hold'
             self._log_decision(order, rule, hit_trace, outcome,
                                action_result, moment)
@@ -520,6 +657,24 @@ class OmniRoutingService:
             if selected_location else None,
             'selected': chosen,
             'candidates': candidates,
+            'excluded_best': self._attribution_summary(excluded_best),
+            'decision_cost_gap': decision_cost_gap,
+            'policy_reason': policy_reason,
+            'plan': [
+                {'line_id': entry['line_id'],
+                 'location_id': entry['location_id'],
+                 'promised_ship_date': entry['chosen'].get(
+                     'promised_ship_date'),
+                 'promised_delivery_date': entry['chosen'].get(
+                     'promised_delivery_date'),
+                 'score_breakdown': entry['chosen'].get('score_breakdown'),
+                 'rule_id': rule.get('rule_id'),
+                 'rule_version': rule.get('rule_version'),
+                 'policy_reason': policy_reason}
+                for entry in line_decisions],
+            'split': status == 'split',
+            'fallback': status == 'fallback_warehouse',
+            'hit_log_trace_key': trace_key if effective_commit else None,
             'line_decisions': [
                 {'line_id': entry['line_id'],
                  'location_id': entry['location_id'],
@@ -533,14 +688,28 @@ class OmniRoutingService:
             'trace_key': trace_key,
             'action_result': action_result,
             'decided_at': moment,
+            'dry_run': simulate,
+            'force_location_id': force_location_id or None,
         }
 
     def preview(self, order: Dict[str, Any],
-                lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+                lines: List[Dict[str, Any]],
+                options: Optional[Dict[str, Any]] = None
+                ) -> Dict[str, Any]:
         """只读路由预览（不落决策列、不写 rule_hit_log）。"""
-        return self._run(order, lines, commit=False, write_lines=False)
+        merged = dict(options or {})
+        merged['preview'] = True
+        return self._run(order, lines, commit=False, write_lines=False,
+                         options=merged)
 
     def decide(self, order: Dict[str, Any],
-               lines: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """落库路由决策：写 fulfillment_order_lines 决策列 + rule_hit_log。"""
-        return self._run(order, lines, commit=True, write_lines=True)
+               lines: List[Dict[str, Any]],
+               options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """落库路由决策：写 fulfillment_order_lines 决策列 + rule_hit_log。
+
+        ``options`` 支持 ``preview`` / ``dry_run``（两者均零副作用）、
+        ``force_location_id``（强制指定门店，未通过硬过滤报错且不落库）、
+        ``allowed_location_ids``（强制指定门店的数据范围校验）。
+        """
+        return self._run(order, lines, commit=True, write_lines=True,
+                         options=options)

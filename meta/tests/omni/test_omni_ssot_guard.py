@@ -754,3 +754,55 @@ def test_t5_case360_readonly_and_compensation_budget_approval():
     assert 'DEFAULT_COMPENSATION_THRESHOLD' in flow_text
     assert 'approval_threshold_params' in flow_text
     assert "'delegated'" in comp_body or 'delegated' in comp_body
+
+
+def test_g_gen_9_routing_dry_run_zero_side_effect_and_force_rejected():
+    """G-GEN-9: dry_run/preview 零副作用；force_location_id 越权/硬过滤失败拒绝。"""
+    route_text = (REPO_ROOT / 'meta' / 'services' /
+                  'omni_routing_service.py').read_text(encoding='utf-8')
+    run_match = re.search(
+        r'\n    def _run\(.*?(?=\n    def |\Z)', route_text, re.DOTALL)
+    assert run_match, '_run'
+    run_body = run_match.group(0)
+    for token in ("options.get('dry_run')", "options.get('preview')",
+                  'effective_commit = bool(commit and not simulate)',
+                  "options.get('force_location_id')",
+                  'ROUTE_FORCE_LOCATION_INFEASIBLE',
+                  'OMNI_DATA_SCOPE_DENIED', 'decision_cost_gap',
+                  'excluded_best', 'policy_reason'):
+        assert token in run_body, token
+    assert 'if effective_commit:' in run_body
+    assert run_body.index('ROUTE_FORCE_LOCATION_INFEASIBLE') \
+        < run_body.index('_log_decision(')
+    assert run_body.index('if effective_commit:') \
+        < run_body.index('_log_decision(')
+    assert run_body.index('if effective_commit:') \
+        < run_body.index('_write_line_decision(')
+    decide_match = re.search(
+        r'\n    def decide\(.*?(?=\n    def |\Z)', route_text, re.DOTALL)
+    assert decide_match, 'decide'
+    assert 'options' in decide_match.group(0)
+    read_model = (REPO_ROOT / 'meta' / 'services' /
+                  'omni_read_model_service.py').read_text(encoding='utf-8')
+    kpi_match = re.search(
+        r'\n    def routing_decision_kpi\(.*?(?=\n    def |\Z)',
+        read_model, re.DOTALL)
+    assert kpi_match, 'routing_decision_kpi'
+    attr_match = re.search(
+        r'\n    def routing_decision_attributions\(.*?(?=\n    def |\Z)',
+        read_model, re.DOTALL)
+    assert attr_match, 'routing_decision_attributions'
+    for pattern in (r'\bINSERT\s+INTO\b', r'\bUPDATE\b',
+                    r'\bDELETE\s+FROM\b'):
+        assert re.search(pattern, attr_match.group(0),
+                         re.IGNORECASE) is None, pattern
+    api_text = (REPO_ROOT / 'meta' / 'api' / 'omni_api.py').read_text(
+        encoding='utf-8')
+    api_match = re.search(
+        r'\ndef _routing_impl\(.*?(?=\ndef |\n@|\n# ---|\Z)',
+        api_text, re.DOTALL)
+    assert api_match, '_routing_impl'
+    api_body = api_match.group(0)
+    for token in ('force_location_id', '_ensure_location_scope',
+                  'dry_run', 'allowed_location_ids'):
+        assert token in api_body, token

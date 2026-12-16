@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.sql_predicates import in_clause
 from meta.services.omni_common import (
-    as_int, loads_json, rows, table_has_column, tenant_clause,
+    as_float, as_int, loads_json, rows, table_has_column, tenant_clause,
 )
 
 ORDER_VIEW_FIELD_SOURCES: Dict[str, str] = {
@@ -297,6 +297,68 @@ class OmniReadModelService:
                 'retry_count': None,
             })
         return result
+
+    # ------------------------------------------------------------ 路由决策归因
+    def routing_decision_attributions(
+            self, limit: int = 100,
+            trace_key: Optional[str] = None) -> List[Dict[str, Any]]:
+        """只读投影 rule_hit_logs(route).action_result 的决策归因。
+
+        历史日志缺失 ``decision_cost_gap`` / ``excluded_best`` /
+        ``policy_reason`` 时按缺失（None）处理，不回填、不写库。
+        """
+        if not table_has_column(self.ds, 'rule_hit_logs', 'action_result'):
+            return []
+        sql = ("SELECT * FROM rule_hit_logs WHERE rule_type = 'route'")
+        params: List[Any] = []
+        if trace_key:
+            sql += ' AND trace_key = ?'
+            params.append(str(trace_key))
+        clause, clause_params = tenant_clause(self.ds, 'rule_hit_logs')
+        sql += clause
+        params.extend(clause_params)
+        sql += ' ORDER BY id DESC LIMIT ?'
+        params.append(max(as_int(limit, 100), 1))
+        items: List[Dict[str, Any]] = []
+        for row in rows(self.ds, sql, params):
+            payload = loads_json(row.get('action_result'), {}) or {}
+            if not isinstance(payload, dict):
+                payload = {}
+            gap = payload.get('decision_cost_gap')
+            items.append({
+                'rule_hit_log_id': as_int(row.get('id')),
+                'trace_key': row.get('trace_key'),
+                'outcome': row.get('outcome'),
+                'decided_at': row.get('decided_at'),
+                'selected_location_id': payload.get('selected_location_id'),
+                'excluded_best': payload.get('excluded_best'),
+                'decision_cost_gap': gap if isinstance(gap, dict) else None,
+                'policy_reason': payload.get('policy_reason'),
+                'candidates': payload.get('candidates') or [],
+            })
+        return items
+
+    def routing_decision_kpi(self, limit: int = 500) -> Dict[str, Any]:
+        """路由决策成本差 KPI（只读投影；缺失历史不回填）。"""
+        items = self.routing_decision_attributions(limit=limit)
+        gaps: List[float] = []
+        missing = 0
+        for item in items:
+            gap = item.get('decision_cost_gap')
+            if isinstance(gap, dict) and gap.get('amount') is not None:
+                gaps.append(as_float(gap.get('amount')))
+            else:
+                missing += 1
+        return {
+            'total': len(items),
+            'with_gap': len(gaps),
+            'missing_gap': missing,
+            'avg_decision_cost_gap': (
+                round(sum(gaps) / len(gaps), 4) if gaps else None),
+            'total_decision_cost_gap': round(sum(gaps), 4),
+            'currency': 'CNY',
+            'items': items,
+        }
 
     # ---------------------------------------------------------------- case 360
     def case_360(self, sales_order_id: Optional[int] = None,
