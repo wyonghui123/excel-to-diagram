@@ -255,7 +255,7 @@
 | B15 | `61aedad8` | `migration_equivalence --check` exit 0（schema/seed/config/migrations 差异均 0，允许清单 0 条）；`test_migrations_contracts.py` 36 passed；framework/runtime/idempotency/bo_completeness 相关 131 passed（`test_migration_core_all.py` 4 项租户上下文失败为既有并行问题，与本批无关） |
 | B16 | `5fe981ac` | 待确认清单 12 项全部定版：4 项 ③ 保留原样、8 项地址快照显式挂起（owner 产品负责人 + 合规，到期 2027-01-31）；无新增揭示码、无读面变更；4 个 PII 测试文件 82 passed |
 | B17 | `fe3efba2` | lint_metamodel `--rule-ids` 1520/0、`--all` 0 violation；declaration_gate 0/0；platform_check 5 项 ERROR 0；规则 ID 守卫 10 passed（tracked 规则 ID 1503 条，11 kind 全覆盖）；回归 84 passed / 16 skipped（`test_state_transition_parity` 1 项既有失败与本批无关） |
-| B18 | — | — |
+| B18 | `e2011ce8` | `rule_execution_matrix --check` OK（1503 条规则：enforced 1409 / declared_only 7 / untested 0 / bypassable 87；豁免 7 条到期 2027-03-31；主域 declared_only=0、bypassable=0）；`domain_ratchet --check` OK（current_total=386 baseline_total=386）；绕过守卫 7 passed、分域棘轮守卫 4 passed；lint/gate/platform_check 5 项 ERROR 0 |
 | B19 | — | — |
 | B20 | — | — |
 | B21 | — | — |
@@ -407,3 +407,43 @@
 - `python d:\filework\test.py --file meta/tests/architecture/test_domain_rule_id_guards.py` → 10 passed（exit 0）。
 - 回归：`test_domain_rule_config_guards.py` / `test_spec22_state_transition_action_pool.py` / `test_version_visibility_unit.py` / `test_state_field_policy_all.py` 等合并执行 → 84 passed, 16 skipped；`test_state_transition_parity.py::test_every_transition_covered_by_rule` 1 项失败为既有问题（4 个对象使用非 `status` 的 `state_field`，被 `platform_check._state_transition_rules` 过滤，本批对相关 YAML 仅追加 `id` 行）。
 - `meta.core.bo_completeness --check` 仍报 34 条默认 dev DB 既有种子缺失 ERROR（B15 已记录，与规则 ID 无关）。并行 WIP（`task.yaml` 字段枚举、未跟踪 performance schema/服务/迁移及 `meta/server.py` 等）未纳入本批提交。
+
+### B18 实施记录（2026-12-16）
+
+**提交**：`e2011ce8`（回滚：`git revert e2011ce8`）。
+
+**结论**：规则执行矩阵可重放且 `--check` 一致；主域 `declared_only`/`bypassable` 清零；7 条豁免全部带 owner + 到期日；绕过负向守卫与分域棘轮守卫通过；`platform_check` 5 项 ERROR 0。
+
+**1. 执行矩阵工具与产物**（新增 `meta/tools/rule_execution_matrix.py`、`meta/generated/rule_execution_matrix.json`）
+- 扫描口径：`git ls-files -z` 过滤 tracked `meta/schemas/*.yaml` 与 `meta/services`/`meta/api` 源码；规则来自 `meta.core.rule_ids.collect_rule_entries`（11 kind，合计 1503 条）。
+- 每 kind 登记执行消费点（模块+符号，存在性校验）与测试文件（`KIND_CONSUMERS`）；从 tracked schema 抽取表名映射（`table_name`/`table`/`physical_table`），AST 扫描字符串常量识别三类绕过：裸 `UPDATE <表> SET ... status =`、`DELETE FROM <表>`、直写 `number_sequences`（统一执行点 `meta/services/document_number_service.py`、`meta/core/number_sequence_engine.py` 白名单排除）。
+- 四态判定顺序：`enabled:false` 或消费者缺失 → `declared_only`；命中绕过证据 → `bypassable`；测试缺失 → `untested`；否则 `enforced`。
+- 产物摘要：`total=1503, enforced=1409, declared_only=7, untested=0, bypassable=87, exempt=7`；`main_domain_declared_only=0, main_domain_bypassable=0`；绕过证据无 `number_sequence_write`、无主域对象（销售订单/采购订单/履约单/工单/库存预留）。
+- `python -m meta.tools.rule_execution_matrix --write` 生成产物（约 20.5s）；`--check` 校验一致并输出状态计数。
+
+**2. 白名单豁免（只减不增）**（新增 `meta/config/rule_execution_exemptions.json`）
+- `version:1`、`ratchet.initial_total:7`；7 条均为 `serial_number:state_transition:serial_to_{in_stores,issued,in_transit,shipped,consumed,returned,scrapped}`（YAML 显式 `enabled:false` 的预留/停用规则）。
+- 每条含 `owner:"platform-metadata"`、`expires_at:"2027-03-31"`、`reason`；校验规则：数量必须等于 `initial_total`（减少须同步收紧基线）、不得豁免主域、不得对 `enforced` 豁免、必须存在且未过期、状态限 `declared_only`/`untested`；主域出现 `declared_only`/`bypassable` 直接报错。
+
+**3. 主域绕过收口**（`meta/services/supplier_award_service.py`）
+- 唯一主域 literal 绕过点：`reopen_award` 中取消草稿 PO 的裸 `UPDATE purchase_orders SET status='cancelled'` → 改为 `apply_state(ds, 'purchase_order', 'purchase_orders', 'cancel', po_id, error_factory=...)`，错误码 `REOPEN_PO_STATE_CONFLICT`（409）。
+- 同文件剩余 `UPDATE purchase_contracts SET status='cancelled'`（非主域存量）与动态表写入保留。
+- 守卫棘轮收紧：`meta/tests/architecture/test_status_write_boundary.py` 中 `supplier_award_service.py` 允许次数 5 → 4。
+- 测试同步：`test_supplier_sourcing_all.py` 测试夹具补 `purchase_orders.version` 列（供 `apply_state` 乐观锁）；`test_supplier_award_all.py` 新增 `test_reopen_cancels_draft_po_through_apply_state`（spy 断言 `reopen_award` 经 `apply_state(..., 'purchase_order', 'purchase_orders', 'cancel', po_id)`，修复前必红、修复后绿）。
+
+**4. 绕过负向守卫**（新增 `meta/tests/architecture/test_rule_execution_guards.py`，7 项）
+- 真实矩阵 `check_matrix()` 通过且满足出口条件（`enforced`/`declared_only`/`bypassable` 计数与主域清零、豁免有效）；四态定向判定；扫描器捕获裸 status / delete / sequence；忽略注释与非绕过语句、排除统一执行点；主域绕过负例被判 `bypassable` 并被校验拒绝；豁免校验拒绝主域/超棘轮/过期/缺字段/stale/对 enforced 豁免；减少豁免需同步收紧基线。
+- 文件头 `# ALLOW_RAW_SQL: ...` 说明负例仅构造源码字符串喂 AST 扫描器，不执行 SQL（避免 test.py 误跳过整文件）。
+
+**5. 存量 ERROR 分域棘轮**（新增 `meta/tools/domain_ratchet.py`、`meta/config/platform_domain_ratchet.json`）
+- 基线来源：`meta.tools.platform_check.collect(MECHANISMS)` 过滤 `level=='ERROR'`（与 CLI `--all --json` 同口径）；按 `classify_domain(bo)` 关键词确定性分组（hcm → retail → sales → procurement → inventory → manufacturing → finance → platform → other）。
+- 基线 `version:1, total:386`；机制分布：`table_const 221, raw_sql 79, db 32, seeds 31, raw_write 12, errors 6, inline_time 4, numeric_guard 1`；域分布：hcm 179、retail 73、inventory 32、other 26、sales 26、platform 14、finance 8、procurement 5、manufacturing 5。
+- 棘轮规则：新域、机制/域计数上涨、总数上涨均拒绝；`--write-baseline` 遇上涨拒绝写入（只降不升）；不改既有 `platform_baseline.json`。
+- 守卫测试（新增 `meta/tests/architecture/test_domain_ratchet_guard.py`，4 项）：`classify_domain`（含 `customer_invoice_service→sales`、`payment_voucher_service→finance`）、`build_counts` 过滤 WARN、`ratchet_violations` 上涨/新域/总数违规与下降允许、基线结构一致性（total == Σ机制 == Σ域，含 table_const/raw_sql/raw_write）。
+
+**6. 验证结果**
+- `python -m meta.tools.rule_execution_matrix --check` → `total=1503 status={'enforced': 1409, 'declared_only': 7, 'untested': 0, 'bypassable': 87} exempt=7` / OK（exit 0）。
+- `python -m meta.tools.domain_ratchet --check` → `current_total=386 baseline_total=386` / OK（exit 0，全量 collect 约 4.5 分钟）。
+- `python -m meta.tools.lint_metamodel --rule-ids` → 1520/0；`--all` → exit 0；`python -m meta.tools.declaration_gate` → 0/0；`python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy` → 问题 1（ERROR 0，1 条既有基线豁免 WARN）。
+- 测试（均 `python d:\filework\test.py --file ...` 且 exit 0）：`test_rule_execution_guards.py` 7 passed；`test_domain_ratchet_guard.py` 4 passed；`test_supplier_award_all.py` 20 passed；`test_supplier_sourcing_e2e.py` 9 passed；`test_status_write_boundary.py` 4 passed；`test_domain_rule_id_guards.py` 10 passed；`test_domain_rule_config_guards.py` 13 passed；`test_tenant_cross_tenant_boundary.py` 77 passed。
+- 口径说明：非主域 87 条 `bypassable`（hcm/retail 等存量 literal 写入）在矩阵中透明登记，由既有 `test_status_write_boundary.py` 等守卫防新增，后续按域棘轮逐步下降；并行 WIP（`task.yaml`、`self_service_api.py`、`internal_iso_guard_interceptor.py`、未跟踪 performance 文件）未纳入本批提交。
