@@ -252,7 +252,7 @@
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
 | B14 | `93fcf955` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
-| B15 | — | — |
+| B15 | `61aedad8` | `migration_equivalence --check` exit 0（schema/seed/config/migrations 差异均 0，允许清单 0 条）；`test_migrations_contracts.py` 36 passed；framework/runtime/idempotency/bo_completeness 相关 131 passed（`test_migration_core_all.py` 4 项租户上下文失败为既有并行问题，与本批无关） |
 | B16 | — | — |
 | B17 | — | — |
 | B18 | — | — |
@@ -295,3 +295,33 @@
 - 可优先切换（基线已清零/调用点全守卫，按域验证后开）：HCM 考勤/薪酬/缺勤/计件（`hu_consistency_service` 等）、附件（attachment_service B26 已守卫）、履约/工单/取号读写主链路、采购/销售合同/报价/调拨守卫服务、权限维度/统一权限/成员投影。
 - 暂缓切换（仍有存量热点，先降基线再切）：销售订单/发货/库存预留与出库、开票/收款、主数据合并、导入导出、任务看板/报表统计、BO 通用查询（`meta/api/bo/*`）。
 - 未清零热点到期日：**2026-12-21**（与 `tools/tenant_enforce_gate.py` deadline 对齐）；到期前按域继续降 `pct_dynamic`/`join_tenant` 计数并复核，不抬高基线。
+
+### B15 实施记录（2026-12-16）
+
+**提交**：`61aedad8`（回滚：`git revert 61aedad8`）。
+
+**1. 等价 CLI 与基线快照**（`meta/tools/migration_equivalence.py`，新增）
+- `python -m meta.tools.migration_equivalence --check [--json]`：对比「全新初始化路径」（tracked YAML 建表 → 全量 tracked 迁移 → 建视图）与「升级路径」（`meta/core/_migration_baseline/baseline.sql.gz` 冻结快照 → 仅待执行 tracked 迁移），比较 schema（表/列/CHECK/外键/索引/视图/触发器）、种子表（`permissions`/`menu_permissions`/`menus`/`permission_sets`/`permission_set_permissions`/`permission_set_dimension_scopes`/`enum_types`/`enum_values`）、配置表（`control_parameter_defs`/`control_parameter_values`）行集合、`schema_migrations` 已执行集合；0 差异 exit 0，差异 exit 1，基线缺失 exit 2。
+- 允许清单 `meta/core/_migration_baseline/allowlist.json`：`ceiling=0, entries=[]`；条目需 `owner+expires`（缺失/过期不豁免并告警），条目数超过 `ceiling` 记 `allowlist:ceiling` 差异，只减不增。
+- 基线生成：`--write-baseline [--force]` 从 tracked 全新库导出 `baseline.sql.gz`（schema + 全表行，约 277KB）+ `manifest.json`（`migration_count=601`，`sql_gz_sha256`、`latest_migration=v585__tenant_approval_policy_tables.py`）；并行会话未跟踪 WIP 迁移 `v578__hcm_performance_metadata.py` 经 `git ls-files` 过滤排除。
+- fresh 构建缓存位于 `excel-to-diagram/test_temp/migration_equivalence_cache/`（按 tracked 迁移/schema 内容哈希失效）；隔离目录保持 `<tmp>/meta/migrations` 布局并同步 tracked `meta/schemas`、`meta/config`，避免历史迁移按 `Path(__file__).parents[2]` 定位资源失效。
+
+**2. 迁移契约增强**（`meta/core/migration_runner.py`）
+- `check_prerequisites`：保留既有 `prerequisites()` 迁移依赖校验，新增 `requires_tables()` / `REQUIRES_TABLES` 表存在性校验（缺失记 `table:<name>`）。
+- 前置依赖缺失由「`logger.warning` + `SKIPPED` + 返回 True」改为明确失败：`logger.error` + 记录 `FAILED` 行（含 `prerequisites missing: [...]`）+ `return False`，后续迁移不再在错误结构上继续。
+- `meta/migrations/v585__tenant_approval_policy_tables.py` 补 `prerequisites()`（`v178__approval_rule_model.py`）与 `requires_tables()`（3 张租户审批策略表）。
+
+**3. 契约/守卫测试**（`meta/tests/service/migration/test_migrations_contracts.py` 新增 10 项）
+- 新增迁移命名/版本单调（对照 `legacy_migrations.json`：`max_version=585`、601 个 legacy tracked 文件，新迁移须匹配 `^v\d+__[a-z0-9_]+\.(py|sql)$` 且版本号唯一递增）。
+- 前置迁移缺失 / 表缺失均明确失败且迁移体不执行（`FAILED` 行落库）；重复执行幂等（`schema_migrations` 不重复、迁移体二次执行不报错）；失败迁移按事务边界整体回滚（无残留表/仅 1 行 `FAILED`，修复后重试清理残留并只留 1 行 `SUCCESS`）。
+- 静态扫描 tracked 迁移禁止写死非 0/1 的 `tenant_id` 字面常量（0 命中）；允许清单初始 `ceiling=entries=0`。
+- 等价比较器正反向用例：相同库 0 差异；能检出 schema（列/索引/CHECK）、seed、config、migrations 差异；允许清单有效条目豁免、过期条目告警不豁免、ceiling 棘轮超限失败。
+
+**4. `bo_completeness --check` 接入**
+- 新增 `run_upgrade_equivalence_check()` / `check_equivalence_dbs()`：同一等价工作区对 fresh、upgrade 两库各跑一次 `check_all(ds=conn)`，均要求 0 ERROR；CLI 输出新增 `=== 升级等价 ===` 段与 JSON `equivalence` 字段，失败时 exit 1；逃生口 `--skip-equivalence`（`--bo` 单对象检查不跑等价）。
+- 实测：`fresh ERROR 0 / upgrade ERROR 0`（保留 1 条并行 `task.yaml` 相关 WARN）；`python -m meta.core.bo_completeness --check` 汇总区仍有 34 条默认 dev DB 的既有种子缺失 ERROR（`--skip-equivalence` 同样 34 条，与本批无关，归 B17 规则配置收口）。
+
+**5. 验证结果**
+- `python -m meta.tools.migration_equivalence --check --json` → exit 0（`schema=0 seed=0 config=0 migrations=0`）。
+- `python d:\filework\test.py --file meta/tests/service/migration/test_migrations_contracts.py` → 36 passed。
+- 相关回归：`test_migration_framework_all.py`、`test_migration_runtime_all.py`、`test_migration_idempotency_matrix.py`、`test_bo_completeness.py` 全绿；`test_migration_core_all.py` 4 项既有租户上下文用例失败（`当前=1，请求=5/7`），改动文件不涉及该模块，为本批之外既有问题。
