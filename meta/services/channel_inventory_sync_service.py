@@ -16,11 +16,14 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.services.channel_adapter_registry import get_adapter
 from meta.services.channel_common import (
     OmniError, as_float, as_int, create_exception_task, dumps_json, loads_json,
-    now, rows, scoped_rows, table_has_column,
+    now, rows, scoped_rows, table_has_column, tenant_clause,
 )
 from meta.services.channel_listing_service import ChannelListingService
 from meta.services.channel_shop_service import ChannelShopService
 from meta.services.omni_atp_service import OmniAtpService
+from meta.services.pricing_determination_service import (
+    PricingDeterminationService,
+)
 
 
 class ChannelInventorySyncService:
@@ -83,19 +86,90 @@ class ChannelInventorySyncService:
         return override
 
     def _resolve_price(self, listing: Dict[str, Any],
-                       internal_price: Any = None) -> Optional[float]:
+                       moment: Optional[str] = None) -> Optional[float]:
         mode = str(listing.get('price_sync_mode') or 'manual')
         if mode == 'manual':
             return None
-        base = internal_price if internal_price is not None \
-            else listing.get('platform_price')
+        base = self._internal_price(listing, moment=moment)
         if base is None:
             return None
-        base_value = as_float(base)
         if mode == 'ratio':
             ratio = as_float(listing.get('price_ratio'), 1.0)
-            return round(base_value * ratio, 2)
-        return round(base_value, 2)
+            return round(base * ratio, 2)
+        return round(base, 2)
+
+    def _internal_price(self, listing: Dict[str, Any],
+                        moment: Optional[str] = None) -> Optional[float]:
+        price = self._price_from_determination(listing, moment)
+        if price is not None:
+            return price
+        return self._price_from_rate_record(listing, moment)
+
+    def _price_from_determination(self, listing: Dict[str, Any],
+                                  moment: Optional[str]) -> Optional[float]:
+        for table in ('pricing_determinations', 'calc_procedures',
+                      'rate_tables', 'rate_records'):
+            if not table_has_column(self.ds, table, 'id'):
+                return None
+        item_id = as_int(listing.get('item_id'))
+        if not item_id:
+            return None
+        try:
+            result = PricingDeterminationService(self.ds).determine_line(
+                item_id=item_id, qty=1, price_date=moment, document_type='channel_listing')
+        except Exception:  # noqa: BLE001 - 取价表结构不完整时回退 rate_record
+            return None
+        if result.get('pricing_status') != 'determined':
+            return None
+        price = as_float(result.get('unit_price'))
+        return round(price, 2) if price is not None else None
+
+    def _price_from_rate_record(self, listing: Dict[str, Any],
+                                moment: Optional[str]) -> Optional[float]:
+        if not table_has_column(self.ds, 'rate_records', 'id'):
+            return None
+        item_id = as_int(listing.get('item_id'))
+        if not item_id:
+            return None
+        day = str(moment or now())[:10]
+        has_rate_types = table_has_column(self.ds, 'rate_types', 'rate_class')
+        join_types = (' LEFT JOIN rate_types ty ON ty.id = rr.rate_type_id'
+                      if has_rate_types else '')
+        type_filter = (" AND (ty.rate_class = 'price' OR ty.id IS NULL)"
+                       if has_rate_types else '')
+        sql = ('SELECT rr.id, rr.keys, rr.rate, rr.rate_qty, rr.value, '
+               '       rr.valid_from, rr.valid_to '
+               '  FROM rate_records rr '
+               '  JOIN rate_tables rt ON rt.id = rr.rate_table_id'
+               + join_types +
+               " WHERE rr.status = 'active' AND rt.status = 'approved'"
+               + type_filter)
+        params: List[Any] = []
+        clause, clause_params = tenant_clause(self.ds, 'rate_records',
+                                              alias='rr')
+        sql += clause
+        params.extend(clause_params)
+        sql += ' ORDER BY rr.priority ASC, rr.id DESC'
+        for row in rows(self.ds, sql, params):
+            keys = loads_json(row.get('keys'), {})
+            if not isinstance(keys, dict):
+                continue
+            if as_int(keys.get('item_id')) != item_id:
+                continue
+            valid_from = str(row.get('valid_from') or '')[:10]
+            valid_to = str(row.get('valid_to') or '')[:10]
+            if day and valid_from and valid_from > day:
+                continue
+            if day and valid_to and valid_to < day:
+                continue
+            rate = as_float(row.get('rate'))
+            rate_qty = as_float(row.get('rate_qty')) or 1.0
+            if rate is not None and rate_qty > 0:
+                return round(rate / rate_qty, 2)
+            value = as_float(row.get('value'))
+            if value is not None:
+                return round(value, 2)
+        return None
 
     # ------------------------------------------------------------------
     # 上报口径（纯计算，不写库）
@@ -195,8 +269,7 @@ class ChannelInventorySyncService:
     def sync_listing(self, listing_id: int, moment: Optional[str] = None,
                      actor: Any = None, adapter: Any = None,
                      manual_trigger: bool = False, attempt: int = 1,
-                     readback_qty: Any = None, internal_price: Any = None
-                     ) -> Dict[str, Any]:
+                     readback_qty: Any = None) -> Dict[str, Any]:
         listing = self.listings.get_listing(listing_id)
         shop = self.shops.get_shop(as_int(listing.get('shop_id')))
         if str(shop.get('status') or '') != 'active':
@@ -231,7 +304,7 @@ class ChannelInventorySyncService:
                 last_error='OFF_SHELF_THRESHOLD', actor=actor)
             return {'status': 'off_shelf', 'off_shelf': True,
                     'task_id': task_id, 'report': report}
-        price = self._resolve_price(listing, internal_price=internal_price)
+        price = self._resolve_price(listing, moment=moment)
         items = [{
             'external_sku_id': listing.get('external_sku_id'),
             'external_spu_id': listing.get('external_spu_id'),

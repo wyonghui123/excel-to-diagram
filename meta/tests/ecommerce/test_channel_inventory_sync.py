@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import json
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -64,6 +65,64 @@ CREATE TABLE IF NOT EXISTS inventory_quota_ledger (
 """
 
 
+PRICING_DDL = """
+CREATE TABLE IF NOT EXISTS rate_tables (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NOT NULL,
+    type TEXT, currency TEXT NOT NULL DEFAULT 'CNY', owner_org_id INTEGER,
+    party_id INTEGER, status TEXT NOT NULL DEFAULT 'draft', description TEXT,
+    created_at TEXT, updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS rate_types (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NOT NULL,
+    rate_class TEXT NOT NULL DEFAULT 'price', calc_type TEXT DEFAULT 'fixed',
+    rate_source TEXT DEFAULT 'rate_record', sign TEXT DEFAULT '+',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS rate_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL,
+    rate_table_id INTEGER NOT NULL, key_schema_id INTEGER NOT NULL DEFAULT 0,
+    keys TEXT NOT NULL, rate_type_id INTEGER NOT NULL DEFAULT 1,
+    rate REAL, value REAL, valid_from DATETIME, valid_to DATETIME,
+    currency TEXT, rate_unit TEXT, rate_qty REAL,
+    priority INTEGER NOT NULL DEFAULT 100,
+    status TEXT NOT NULL DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+"""
+
+
+def _seed_internal_price(conn, rate, item_id=ITEM_ID, *,
+                         valid_from=None, valid_to=None):
+    table = conn.execute(
+        "SELECT id FROM rate_tables WHERE code = 'CH-STD'").fetchone()
+    if table is None:
+        cur = conn.execute(
+            "INSERT INTO rate_tables (code, name, currency, status, tenant_id) "
+            "VALUES ('CH-STD', '渠道取价表', 'CNY', 'approved', 1)")
+        table_id = cur.lastrowid
+    else:
+        table_id = table['id']
+    rate_type = conn.execute(
+        "SELECT id FROM rate_types WHERE code = 'PRICE'").fetchone()
+    if rate_type is None:
+        cur = conn.execute(
+            "INSERT INTO rate_types (code, name, rate_class, tenant_id) "
+            "VALUES ('PRICE', '标准价', 'price', 1)")
+        rate_type_id = cur.lastrowid
+    else:
+        rate_type_id = rate_type['id']
+    seq = conn.execute(
+        'SELECT COALESCE(MAX(id), 0) + 1 FROM rate_records').fetchone()[0]
+    conn.execute(
+        'INSERT INTO rate_records (code, rate_table_id, key_schema_id, keys, '
+        'rate_type_id, rate, rate_qty, valid_from, valid_to, priority, '
+        "status, tenant_id) VALUES (?, ?, 0, ?, ?, ?, 1, ?, ?, 100, "
+        "'active', 1)",
+        ['RR-%s' % seq, table_id, json.dumps({'item_id': item_id}),
+         rate_type_id, rate, valid_from, valid_to])
+    conn.commit()
+
+
 class _FakeAdapter:
     channel_code = 'taobao'
 
@@ -87,6 +146,7 @@ def _setup(qty_on_hand: float = 10.0, dead_letter_threshold: int = 3):
     with redirect_stdout(io.StringIO()):
         migrate_v580(conn)
     conn.executescript(ATP_AUX_DDL)
+    conn.executescript(PRICING_DDL)
     OmniProfileService(ds).create_profile({
         'org_id': ORG_ID, 'location_id': LOCATION_ID,
         'ownership_type': 'direct', 'share_policy': 'shared',
@@ -171,8 +231,7 @@ def test_manual_mode_skips_auto_but_manual_trigger_syncs():
     assert auto['reason'] == 'MANUAL_SYNC_MODE'
     assert fake.calls == []
     manual = service.sync_listing(
-        listing_id, moment=MOMENT, adapter=fake, manual_trigger=True,
-        internal_price=100)
+        listing_id, moment=MOMENT, adapter=fake, manual_trigger=True)
     assert manual['status'] == 'synced'
     assert manual['pushed']['price'] is None
 
@@ -250,8 +309,9 @@ def test_failed_push_retry_then_dead_letter_task():
 
 def test_readback_mismatch_creates_conflict_task_without_overwrite():
     conn, ds, shop_id = _setup(qty_on_hand=10)
+    _seed_internal_price(conn, 100.0)
     listing_id = add_listing(ds, shop_id, price_sync_mode='ratio',
-                             price_ratio=1.1, platform_price=100)
+                             price_ratio=1.1)
     service = ChannelInventorySyncService(ds)
     fake = _FakeAdapter()
     synced = service.sync_listing(
@@ -278,6 +338,40 @@ def test_readback_mismatch_creates_conflict_task_without_overwrite():
     assert listing['sync_status'] == 'failed'
     assert listing['last_error'] == 'PLATFORM_READBACK_MISMATCH'
     assert listing['last_synced_qty'] == 10
+
+
+def test_follow_rate_table_price_uses_internal_rate_record_not_platform():
+    conn, ds, shop_id = _setup(qty_on_hand=10)
+    _seed_internal_price(conn, 100.0)
+    listing_id = add_listing(ds, shop_id,
+                             price_sync_mode='follow_rate_table',
+                             platform_price=999)
+    service = ChannelInventorySyncService(ds)
+    fake = _FakeAdapter()
+    synced = service.sync_listing(
+        listing_id, moment=MOMENT, actor='tester', adapter=fake)
+    assert synced['status'] == 'synced'
+    assert synced['pushed']['price'] == 100.0
+    listing = ds.query(
+        'SELECT * FROM channel_listings WHERE id = ?', [listing_id])[0]
+    assert listing['last_synced_price'] == 100.0
+    assert listing['platform_price'] == 999
+    records = ds.query('SELECT rate FROM rate_records WHERE status = ?',
+                       ['active'])
+    assert records and records[0]['rate'] == 100.0
+
+
+def test_follow_rate_table_requires_internal_price_despite_platform_mirror():
+    conn, ds, shop_id = _setup(qty_on_hand=10)
+    listing_id = add_listing(ds, shop_id,
+                             price_sync_mode='follow_rate_table',
+                             platform_price=999)
+    service = ChannelInventorySyncService(ds)
+    fake = _FakeAdapter()
+    synced = service.sync_listing(
+        listing_id, moment=MOMENT, actor='tester', adapter=fake)
+    assert synced['status'] == 'synced'
+    assert synced['pushed']['price'] is None
 
 
 def test_sync_service_keeps_single_inventory_source():
