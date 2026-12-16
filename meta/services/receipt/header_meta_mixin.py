@@ -9,6 +9,7 @@ from typing import (
 )
 
 from meta.core.org_scope import legal_entity_of
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     DOC_CATEGORIES,
     DOC_CATEGORY_RED,
@@ -32,7 +33,7 @@ class ReceiptHeaderMetaMixin:
         if _blank(type_id):
             raise ReceiptError('单据类型必填', field_name='document_type_id',
                                rule='RC_DOC_TYPE_INVALID')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, code, scope_bo, level, document_category FROM %s '
             'WHERE id = ?' % _type_table(), [type_id])
         if not rows:
@@ -50,7 +51,7 @@ class ReceiptHeaderMetaMixin:
         return row
 
     def _header_type(self, category: str) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT id, code, document_category FROM %s WHERE scope_bo = 'receipt' "
             "AND level = 'header' AND document_category = ? ORDER BY id LIMIT 1"
             % _type_table(), [category])

@@ -15,6 +15,7 @@ from meta.core.delivery.lifecycle import (
     table_columns,
 )
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     DOC_CATEGORY_RED,
     DOC_CATEGORY_RETURN,
@@ -66,15 +67,15 @@ class ReceiptCancelReverseMixin:
                                        field_name='status',
                                        rule='RC_STATE_INVALID') from error
             else:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
                     % _write_header_table(),
                     [STATUS_CANCELLED, now, header['id']])
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ?'
                 % _write_line_table(),
                 [STATUS_CANCELLED, now, header['id']])
-            line_ids = [row['id'] for row in self.ds.query(
+            line_ids = [row['id'] for row in tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE receipt_id = ?' % _line_table(),
                 [header['id']])]
             release_target_edges(self.ds, 'receipt_line', line_ids,
@@ -316,7 +317,7 @@ class ReceiptCancelReverseMixin:
 
     def _mark_original_lines_reversed(self, receipt_id: Any, now: str) -> None:
         """原单全部已过账行置 reversed（抬头状态由编排器推进）。"""
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
             'AND status = ?' % _write_line_table(),
             [STATUS_REVERSED, now, receipt_id, STATUS_POSTED])
@@ -508,7 +509,7 @@ class ReceiptCancelReverseMixin:
                 'transaction_date': date}
 
     def _reversal_exists(self, receipt_id: Any) -> bool:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT 1 FROM %s WHERE reversal_of_receipt_id = ? '
             'AND status <> ? LIMIT 1' % _header_table(),
             [receipt_id, STATUS_CANCELLED])

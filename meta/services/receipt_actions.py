@@ -21,6 +21,7 @@
 import logging
 from typing import Any, Dict, List
 
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.receipt_service import (
     ReceiptError,
     ReceiptService,
@@ -57,7 +58,7 @@ def _receipt_id(params: Dict[str, Any]) -> Any:
 def _lines_from_schedules(service: ReceiptService,
                           order_id: Any) -> List[Dict[str, Any]]:
     """未显式给行时，按计划行「承诺量 - 已收净量」自动生成。"""
-    rows = service.ds.query(
+    rows = tenant_scoped_query(service.ds, 
         'SELECT id, schedule_kind, promised_qty, '
         'COALESCE(received_qty, 0) AS received_qty, '
         "COALESCE(completion_source, '') AS completion_source "
@@ -123,7 +124,7 @@ def plan_vendor_return_lines(source_lines: List[Dict[str, Any]],
 def _write_schedule_edges(service: ReceiptService, receipt_id: Any) -> None:
     """DOC_FLOW 阶段 2：PO 计划行 → 收货行（attach 模式，失败降级不阻断）。"""
     from meta.core.doc_flow_attach import attach_edge
-    rows = service.ds.query(
+    rows = tenant_scoped_query(service.ds, 
         'SELECT id, schedule_id, qty_received, uom_id FROM receipt_lines '
         'WHERE receipt_id = ? AND schedule_id IS NOT NULL ORDER BY id',
         [receipt_id])
@@ -180,7 +181,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
     from meta.services.document_number_service import DocumentNumberService
 
     service = ReceiptService()
-    header = service.ds.query('SELECT * FROM receipts WHERE id = ?', [receipt_id])
+    header = tenant_scoped_query(service.ds, 'SELECT * FROM receipts WHERE id = ?', [receipt_id])
     if not header:
         return _fail('原收货单不存在', 'RECEIPT_NOT_FOUND')
     header = header[0]
@@ -192,7 +193,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
     if doc_type.get('document_category') != 'standard':
         return _fail('只有标准收货单可以发起退货', 'RETURN_NOT_SUPPORTED')
 
-    source_lines = service.ds.query(
+    source_lines = tenant_scoped_query(service.ds, 
         'SELECT rl.id, rl.schedule_id, rl.item_id, rl.uom_id, rl.order_line_id, '
         '       rl.qty_received, rl.qty_rejected, '
         "       COALESCE(i.item_type, '') AS item_type "
@@ -214,10 +215,10 @@ def create_vendor_return_handler(params: Dict[str, Any],
     if plan_error:
         return _fail(plan_error[0], plan_error[1])
 
-    return_type = service.ds.query(
+    return_type = tenant_scoped_query(service.ds, 
         "SELECT id FROM type_definitions WHERE scope_bo = 'purchase_order' "
         "AND level = 'header' AND code = 'RETURN_PO'")
-    receipt_type = service.ds.query(
+    receipt_type = tenant_scoped_query(service.ds, 
         "SELECT id FROM type_definitions WHERE scope_bo = 'receipt' "
         "AND level = 'header' AND code = 'VENDOR_RETURN'")
     if not return_type or not receipt_type:
@@ -252,7 +253,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
     }
     header_data = {k: v for k, v in header_data.items() if v is not None}
 
-    line_type = service.ds.query(
+    line_type = tenant_scoped_query(service.ds, 
         "SELECT id FROM type_definitions WHERE scope_bo = 'purchase_order' "
         "AND level = 'line' AND code = 'PO_GOODS'")
     line_type_id = line_type[0]['id'] if line_type else None

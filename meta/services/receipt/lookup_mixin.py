@@ -10,7 +10,11 @@ from typing import (
 )
 
 from meta.core.doc_flow_schema import POOL_AP_MATCH
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import (
+    tenant_condition,
+    tenant_scoped_execute,
+    tenant_scoped_query,
+)
 from meta.services.receipt.constants import (
     DOC_CATEGORY_RED,
     DOC_CATEGORY_STANDARD,
@@ -38,7 +42,7 @@ class ReceiptLookupMixin:
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(order_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_no, document_type_id, org_id, purchase_org_id, '
             'purchase_legal_entity_id, supplier_party_id, origin_purchase_order_id, '
             'origin_delivery_id, return_reason, '
@@ -49,7 +53,7 @@ class ReceiptLookupMixin:
     def _load_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_id, item_id, uom_id FROM %s WHERE id = ?'
             % _order_line_table(), [line_id])
         return rows[0] if rows else None
@@ -60,7 +64,7 @@ class ReceiptLookupMixin:
         type_id = (order or {}).get('document_type_id')
         if _blank(type_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT document_category FROM %s WHERE id = ?' % _type_table(),
             [type_id])
         if not rows:
@@ -135,7 +139,7 @@ class ReceiptLookupMixin:
     def _load_schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(schedule_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_id, line_id, schedule_kind, promised_qty, status, '
             'completion_source, completion_prev_status, '
             'COALESCE(received_qty, 0) AS received_qty, '
@@ -153,7 +157,7 @@ class ReceiptLookupMixin:
         if _blank(receipt_id):
             raise ReceiptError('收货单 ID 不能为空', field_name='id',
                                rule='RC_NOT_FOUND')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, receipt_no, document_type_id, receipt_date, '
             'actual_arrival_date, source_doc_type, source_doc_id, source_doc_no, '
             'received_from_party_id, reason_code, '
@@ -193,13 +197,13 @@ class ReceiptLookupMixin:
         if line_cond:
             line_sql += ' AND ' + line_cond
             line_params_all.extend(line_params)
-        rows = self.ds.query(line_sql, line_params_all)
+        rows = tenant_scoped_query(self.ds, line_sql, line_params_all)
         line_ids = [str(row['id']) for row in rows if row.get('id') is not None]
         if not line_ids:
             return []
         placeholders = ', '.join(['?'] * len(line_ids))
         try:
-            consumed = self.ds.query(
+            consumed = tenant_scoped_query(self.ds, 
                 'SELECT source_id, SUM(consumed_qty) AS consumed_qty '
                 'FROM v_doc_flow_consumed_qty '
                 "WHERE source_bo = 'receipt_line' AND pool = '{0}' "
@@ -244,7 +248,7 @@ class ReceiptLookupMixin:
             sql += ' AND ' + vi_cond
             params.extend(vi_params)
         try:
-            rows = self.ds.query(sql, params)
+            rows = tenant_scoped_query(self.ds, sql, params)
         except Exception as error:  # noqa: BLE001 - 采购发票域未启用的库
             logger.warning('[receipt] 无法解析占用发票号: %s', error)
             return []

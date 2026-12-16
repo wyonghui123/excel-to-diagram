@@ -10,6 +10,7 @@ from typing import (
 )
 
 from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     COMPLETION_SOURCE_SHORT_CLOSE,
     REJECTION_DISPOSITIONS,
@@ -376,14 +377,14 @@ class ReceiptLineMixin:
         优先取本组织参数值，未配置则回落参数默认值（默认 false）。
         """
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
                 % _param_table(), [UNORDERED_PARAM, 'active'])
             if not rows:
                 return False
             value = rows[0].get('default_value')
             if not _blank(org_id):
-                scoped = self.ds.query(
+                scoped = tenant_scoped_query(self.ds, 
                     'SELECT value FROM %s WHERE control_parameter_id = ? '
                     "AND status = 'active' AND org_id = ? ORDER BY id DESC LIMIT 1"
                     % _param_value_table(), [rows[0]['id'], org_id])
@@ -416,7 +417,7 @@ class ReceiptLineMixin:
         if _blank(location_id):
             return
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT status FROM %s WHERE id = ?' % _location_table(),
                 [location_id])
         except Exception as e:  # noqa: BLE001 - 旧环境无 locations 表
@@ -434,7 +435,7 @@ class ReceiptLineMixin:
                                field_name='supplier_party_id',
                                rule='RC_SUPPLIER_REQUIRED')
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 "SELECT 1 FROM %s WHERE role = 'vendor' "
                 "AND COALESCE(status, 'active') = 'active' "
                 'AND (party1_id = ? OR party2_id = ?) LIMIT 1'

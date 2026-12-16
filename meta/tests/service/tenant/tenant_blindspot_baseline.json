@@ -261,10 +261,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/document_extraction/metrics.py": {
-   "pct_dynamic": 7,
-   "join_tenant": 0
-  },
   "meta/services/document_extraction/pool.py": {
    "pct_dynamic": 2,
    "join_tenant": 0
@@ -451,38 +447,6 @@
   },
   "meta/services/query_service.py": {
    "pct_dynamic": 0,
-   "join_tenant": 1
-  },
-  "meta/services/receipt/allocation_mixin.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/cancel_reverse_mixin.py": {
-   "pct_dynamic": 5,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/creation_mixin.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/header_meta_mixin.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/line_mixin.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/lookup_mixin.py": {
-   "pct_dynamic": 5,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/reverse_prepare_mixin.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 2
-  },
-  "meta/services/receipt_actions.py": {
-   "pct_dynamic": 1,
    "join_tenant": 1
   },
   "meta/services/requisition_contract_sourcing.py": {

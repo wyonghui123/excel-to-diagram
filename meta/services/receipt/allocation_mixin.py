@@ -8,6 +8,7 @@ from typing import (
     List,
 )
 
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.common import (
     ReceiptError,
     _allocation_table,
@@ -59,7 +60,7 @@ class ReceiptAllocationMixin:
         """红字单：按原行分配逐行取负（§7）。"""
         if not line.get('reversal_of_line_id'):
             return
-        source_rows = self.ds.query(
+        source_rows = tenant_scoped_query(self.ds, 
             "SELECT * FROM %s WHERE target_bo = 'receipt' "
             'AND target_line_id = ? ORDER BY id' % _allocation_table(),
             [line['reversal_of_line_id']])
@@ -68,13 +69,13 @@ class ReceiptAllocationMixin:
                                     -_q4(_dec(row.get('qty') or 0)), now)
 
     def _po_allocations(self, schedule_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             "SELECT * FROM %s WHERE target_bo = 'purchase_order' "
             "AND target_schedule_id = ? AND status = 'active' ORDER BY id"
             % _allocation_table(), [schedule_id])
 
     def _received_net_by_demand(self, schedule_id: Any) -> Dict[Any, Decimal]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT demand_line_id, COALESCE(SUM(qty), 0) AS total FROM %s "
             "WHERE target_bo = 'receipt' AND target_schedule_id = ? "
             'GROUP BY demand_line_id' % _allocation_table(), [schedule_id])
@@ -84,7 +85,7 @@ class ReceiptAllocationMixin:
                            line: Dict[str, Any], schedule: Dict[str, Any],
                            qty: Decimal, now: str) -> None:
         """整行复制 PO 分配的需求 / 成本字段，只换 target_* 与 qty。"""
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (demand_bo, demand_id, demand_line_id, demand_line_no, '
             'demand_need_date, project_id, project_task_id, target_bo, target_id, '
             'target_line_id, target_schedule_id, qty, uom_id, allocated_amount, '

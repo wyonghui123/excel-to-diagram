@@ -8,6 +8,7 @@ from typing import (
     Optional,
 )
 
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     REJECTION_DISPOSITIONS,
 )
@@ -25,7 +26,7 @@ class ReceiptReversePrepareMixin:
         if _blank(shipment_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT s.id, s.delivery_no, s.order_id, s.status, '
                 's.ship_from_location_id, '
                 "COALESCE(t.document_category, '') AS document_category "
@@ -41,7 +42,7 @@ class ReceiptReversePrepareMixin:
         # 与 shipment_service._is_return_shipment 同口径，避免误判为正向后拒收。
         if _blank(row.get('document_category')) and not _blank(row.get('order_id')):
             try:
-                order_rows = self.ds.query(
+                order_rows = tenant_scoped_query(self.ds, 
                     'SELECT t.document_category FROM sales_orders o '
                     'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
                     'WHERE o.id = ?', [row.get('order_id')])
@@ -56,7 +57,7 @@ class ReceiptReversePrepareMixin:
         if _blank(line_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, delivery_id, order_line_id, item_id, uom_id, qty, '
                 'lot_no, serial_no FROM shipment_lines WHERE id = ?', [line_id])
         except Exception:  # noqa: BLE001
@@ -66,7 +67,7 @@ class ReceiptReversePrepareMixin:
     def _load_sales_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(order_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_no, org_id, ship_to_party_id '
             'FROM sales_orders WHERE id = ?', [order_id])
         return rows[0] if rows else None
@@ -83,14 +84,14 @@ class ReceiptReversePrepareMixin:
     def _has_return_in_txn(self, source_line_id: Any) -> bool:
         """该发运行是否已由旧路径 / 新路径写入 RETURN_IN（T7 双计判定）。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT 1 FROM inventory_transactions '
                 'WHERE source_line_id = ? '
                 "AND source_event_key LIKE 'shipment:%:return' LIMIT 1",
                 [source_line_id])
             if rows:
                 return True
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT 1 FROM inventory_transactions t '
                 'JOIN receipt_lines l ON l.id = t.source_line_id '
                 'JOIN receipts r ON r.id = l.receipt_id '
@@ -225,7 +226,7 @@ class ReceiptReversePrepareMixin:
     def _load_delivery(self, delivery_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(delivery_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, delivery_no, doc_type, direction, status, org_id '
             'FROM %s WHERE id = ?' % _write_header_table(), [delivery_id])
         return rows[0] if rows else None
@@ -233,7 +234,7 @@ class ReceiptReversePrepareMixin:
     def _load_delivery_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, delivery_id, order_line_id, item_id, uom_id, '
             'arrived_qty, rejected_qty, lot_no, serial_no '
             'FROM %s WHERE id = ?' % _write_line_table(), [line_id])

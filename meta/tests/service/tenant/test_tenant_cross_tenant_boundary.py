@@ -50,6 +50,14 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B44 ReceiptInventoryPostingMixin（服务物料 / 项目归属 / 计划行回写隔离）
   B45 InvoiceCreditMixin（可贷行 / 已贷汇总 / 退货量 / 已开票量隔离）
   B46 InvoicePersistenceMixin（抬头行落库 / 状态写入 / 来源策略可见性隔离）
+  B47 document_extraction.metrics（指标 / 通道 / 失败码 / STP 隔离）
+  B48 ReceiptAllocationMixin（PO 分配 / 收货净量 / 反向分配隔离）
+  B49 ReceiptLookupMixin & ReceiptHeaderMetaMixin（订单 / 计划行 / 抬头 / 类型读取隔离）
+  B50 ReceiptLineMixin（供应商关系 / 入库库位 / 无单开关隔离）
+  B51 ReceiptCreationMixin（抬头与行落库租户归属）
+  B52 ReceiptReversePrepareMixin（发运 / 交付 / 退货流水读取隔离）
+  B53 receipt_actions（计划行取行 / 计划行边写入隔离）
+  B54 ReceiptCancelReverseMixin（红冲存在性 / 原单行置反隔离）
 """
 
 from __future__ import annotations
@@ -4231,6 +4239,641 @@ def test_customer_invoice_persistence_cross_tenant_isolated(tmp_path,
         'status'] == 'posted'
 
 
+# ---------------------------------------------------------------------------
+# B47 document_extraction.metrics
+# ---------------------------------------------------------------------------
+
+def test_document_extraction_metrics_cross_tenant_isolated(tmp_path):
+    from meta.services.document_extraction import metrics
+
+    ds = _ds(tmp_path, 'extraction_metrics_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE attachment_extractions ('
+            'id INTEGER PRIMARY KEY, status TEXT, channel TEXT, '
+            'error_code TEXT, duration_ms REAL, draft_target_id INTEGER, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE attachment_extraction_fields ('
+            'id INTEGER PRIMARY KEY, extraction_id INTEGER, line_no INTEGER, '
+            'corrected_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO attachment_extractions (id, status, channel, "
+            "error_code, duration_ms, draft_target_id, created_at, tenant_id) "
+            "VALUES (1, 'succeeded', 'ocr', NULL, 100, 55, "
+            "'2026-12-15 10:00:00', 1)")
+        ds.execute(
+            "INSERT INTO attachment_extractions (id, status, channel, "
+            "error_code, duration_ms, draft_target_id, created_at, tenant_id) "
+            "VALUES (2, 'failed', 'ocr', 'E_TIMEOUT', 300, NULL, "
+            "'2026-12-15 10:05:00', 1)")
+        ds.execute(
+            "INSERT INTO attachment_extractions (id, status, channel, "
+            "error_code, duration_ms, draft_target_id, created_at, tenant_id) "
+            "VALUES (3, 'succeeded', 'llm', NULL, 50, 66, "
+            "'2026-12-15 11:00:00', 2)")
+        ds.execute(
+            "INSERT INTO attachment_extractions (id, status, channel, "
+            "error_code, duration_ms, draft_target_id, created_at, tenant_id) "
+            "VALUES (4, 'failed', 'llm', 'E_PARSE', 900, NULL, "
+            "'2026-12-15 11:05:00', 2)")
+        ds.execute(
+            "INSERT INTO attachment_extraction_fields (id, extraction_id, "
+            "line_no, corrected_at, tenant_id) VALUES (1, 1, 0, NULL, 1)")
+        ds.execute(
+            "INSERT INTO attachment_extraction_fields (id, extraction_id, "
+            "line_no, corrected_at, tenant_id) VALUES (2, 3, 0, NULL, 2)")
+
+    with tenant_scope(1):
+        result = metrics.summary(ds)
+        assert result['total'] == 2
+        assert result['succeeded'] == 1
+        assert result['failed'] == 1
+        assert result['draft_created'] == 1
+        assert result['stp']['untouched_drafts'] == 1
+        assert [f['error_code'] for f in result['failures']] == ['E_TIMEOUT']
+        assert [c['channel'] for c in result['channels']] == ['ocr']
+
+    with tenant_scope(2):
+        other = metrics.summary(ds)
+        assert other['total'] == 2
+        assert other['draft_created'] == 1
+        assert other['stp']['untouched_drafts'] == 1
+        assert [f['error_code'] for f in other['failures']] == ['E_PARSE']
+        assert [c['channel'] for c in other['channels']] == ['llm']
+
+
+# ---------------------------------------------------------------------------
+# B48 ReceiptAllocationMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_allocation_cross_tenant_isolated(tmp_path):
+    from decimal import Decimal
+    from meta.services.receipt.allocation_mixin import (
+        ReceiptAllocationMixin)
+
+    class _Host(ReceiptAllocationMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'receipt_allocation_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE demand_allocations ('
+            'id INTEGER PRIMARY KEY, demand_bo TEXT, demand_id INTEGER, '
+            'demand_line_id INTEGER, demand_line_no TEXT, '
+            'demand_need_date TEXT, project_id INTEGER, '
+            'project_task_id INTEGER, target_bo TEXT, target_id INTEGER, '
+            'target_line_id INTEGER, target_schedule_id INTEGER, qty REAL, '
+            'uom_id INTEGER, allocated_amount REAL, cost_center_id INTEGER, '
+            'expense_account_code TEXT, asset_category_code TEXT, '
+            'charge_basis TEXT, status TEXT, created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        base = (
+            'INSERT INTO demand_allocations (id, demand_bo, demand_id, '
+            'demand_line_id, demand_line_no, demand_need_date, target_bo, '
+            'target_id, target_line_id, target_schedule_id, qty, uom_id, '
+            'allocated_amount, charge_basis, status, created_at, updated_at, '
+            'tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 10.0, '
+            "'inventory', 'active', '2026-12-15', '2026-12-15', ?)")
+        ds.execute(base, [1, 'purchase_order', 10, 100, 'L1',
+                          '2026-12-20', 'purchase_order', 10, 100, 77, 10, 1])
+        ds.execute(base, [2, 'purchase_order', 20, 200, 'L2',
+                          '2026-12-20', 'purchase_order', 20, 200, 77, 20, 2])
+        ds.execute(base, [3, 'purchase_order', 10, 100, 'L1',
+                          '2026-12-20', 'receipt', 400, 401, 77, 4, 1])
+        ds.execute(base, [4, 'purchase_order', 20, 200, 'L2',
+                          '2026-12-20', 'receipt', 500, 501, 77, 9, 2])
+        ds.execute(base, [5, 'purchase_order', 20, 200, 'L2',
+                          '2026-12-20', 'receipt', 500, 901, 77, 7, 2])
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        assert [row['id'] for row in host._po_allocations(77)] == [1]
+        assert host._received_net_by_demand(77) == {100: Decimal('4')}
+        source = ds.query(
+            'SELECT * FROM demand_allocations WHERE id = 1')[0]
+        host._insert_allocation(
+            source, 700, {'id': 701}, {'id': 77}, Decimal('3'),
+            '2026-12-15 12:00:00')
+        # 跨租户红冲源行不可见 ⇒ 不产生反向分配
+        host._write_reversal_allocations(
+            {'id': 902, 'reversal_of_line_id': 901}, 600, {'id': 77},
+            Decimal('0.05'), '2026-12-15 12:00:00')
+
+    inserted = ds.query(
+        "SELECT * FROM demand_allocations WHERE target_bo = 'receipt' "
+        'AND target_id = 700')
+    assert len(inserted) == 1
+    assert inserted[0]['tenant_id'] == 1
+    assert inserted[0]['target_line_id'] == 701
+    assert inserted[0]['target_schedule_id'] == 77
+    assert float(inserted[0]['qty']) == 3.0
+    assert not ds.query(
+        "SELECT * FROM demand_allocations WHERE target_bo = 'receipt' "
+        'AND target_id = 600')
+
+    with tenant_scope(2):
+        assert [row['id'] for row in host._po_allocations(77)] == [2]
+        assert host._received_net_by_demand(77) == {200: Decimal('16.0')}
+        host._write_reversal_allocations(
+            {'id': 902, 'reversal_of_line_id': 901}, 600, {'id': 77},
+            Decimal('0.05'), '2026-12-15 12:00:00')
+
+    reversal = ds.query(
+        "SELECT * FROM demand_allocations WHERE target_bo = 'receipt' "
+        'AND target_id = 600')
+    assert len(reversal) == 1
+    assert reversal[0]['tenant_id'] == 2
+    assert float(reversal[0]['qty']) == -7.0
+
+
+# ---------------------------------------------------------------------------
+# B49 ReceiptLookupMixin & ReceiptHeaderMetaMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_lookup_and_header_meta_cross_tenant_isolated(tmp_path):
+    from meta.services.receipt.common import ReceiptError
+    from meta.services.receipt.header_meta_mixin import (
+        ReceiptHeaderMetaMixin)
+    from meta.services.receipt.lookup_mixin import ReceiptLookupMixin
+
+    class _Host(ReceiptLookupMixin, ReceiptHeaderMetaMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'receipt_lookup_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_orders ('
+            'id INTEGER PRIMARY KEY, order_no TEXT, document_type_id INTEGER, '
+            'org_id INTEGER, purchase_org_id INTEGER, '
+            'purchase_legal_entity_id INTEGER, supplier_party_id INTEGER, '
+            'origin_purchase_order_id INTEGER, origin_delivery_id INTEGER, '
+            'return_reason TEXT, project_id INTEGER, '
+            'deliver_to_location_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_lines ('
+            'id INTEGER PRIMARY KEY, order_id INTEGER, item_id INTEGER, '
+            'uom_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules ('
+            'id INTEGER PRIMARY KEY, order_id INTEGER, line_id INTEGER, '
+            'schedule_kind TEXT, promised_qty REAL, status TEXT, '
+            'completion_source TEXT, completion_prev_status TEXT, '
+            'received_qty REAL, rejected_qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipts ('
+            'id INTEGER PRIMARY KEY, receipt_no TEXT, '
+            'document_type_id INTEGER, receipt_date TEXT, '
+            'actual_arrival_date TEXT, source_doc_type TEXT, '
+            'source_doc_id INTEGER, source_doc_no TEXT, '
+            'received_from_party_id INTEGER, reason_code TEXT, '
+            'supplier_party_id INTEGER, supplier_delivery_no TEXT, '
+            'org_id INTEGER, purchase_org_id INTEGER, '
+            'inventory_org_id INTEGER, deliver_to_location_id INTEGER, '
+            'project_id INTEGER, received_by TEXT, status TEXT, '
+            'reversal_of_receipt_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, code TEXT, scope_bo TEXT, level TEXT, '
+            'document_category TEXT)')
+        ds.execute(
+            "INSERT INTO type_definitions (id, code, scope_bo, level, "
+            "document_category) VALUES (100, 'STANDARD', 'receipt', "
+            "'header', 'standard')")
+        ds.execute(
+            "INSERT INTO purchase_orders (id, order_no, document_type_id, "
+            "tenant_id) VALUES (1, 'PO-T1', 100, 1)")
+        ds.execute(
+            "INSERT INTO purchase_orders (id, order_no, document_type_id, "
+            "tenant_id) VALUES (2, 'PO-T2', 100, 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_lines (id, order_id, item_id, uom_id, "
+            "tenant_id) VALUES (11, 1, 5, 1, 1)")
+        ds.execute(
+            "INSERT INTO purchase_order_lines (id, order_id, item_id, uom_id, "
+            "tenant_id) VALUES (12, 2, 6, 1, 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, order_id, line_id, "
+            "schedule_kind, promised_qty, status, received_qty, rejected_qty, "
+            "tenant_id) VALUES (21, 1, 11, 'delivery', 10, 'planned', 2, 0, 1)")
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, order_id, line_id, "
+            "schedule_kind, promised_qty, status, received_qty, rejected_qty, "
+            "tenant_id) VALUES (22, 2, 12, 'delivery', 20, 'planned', 5, 0, 2)")
+        ds.execute(
+            "INSERT INTO receipts (id, receipt_no, document_type_id, "
+            "receipt_date, source_doc_type, source_doc_id, status, tenant_id) "
+            "VALUES (31, 'RC-T1', 100, '2026-12-15', 'purchase_order', 1, "
+            "'draft', 1)")
+        ds.execute(
+            "INSERT INTO receipts (id, receipt_no, document_type_id, "
+            "receipt_date, source_doc_type, source_doc_id, status, tenant_id) "
+            "VALUES (32, 'RC-T2', 100, '2026-12-15', 'purchase_order', 2, "
+            "'draft', 2)")
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        assert host._load_order(1)['order_no'] == 'PO-T1'
+        assert host._load_order(2) is None
+        assert host._load_order_line(11)['item_id'] == 5
+        assert host._load_order_line(12) is None
+        schedule = host._load_schedule(21)
+        assert schedule['received_qty'] == 2
+        assert host._load_schedule(22) is None
+        assert host._require_header(31)['receipt_no'] == 'RC-T1'
+        with pytest.raises(ReceiptError) as exc:
+            host._require_header(32)
+        assert exc.value.rule == 'RC_NOT_FOUND'
+        assert host._require_document_type(100)['code'] == 'STANDARD'
+        assert host._header_type('standard')['id'] == 100
+
+    with tenant_scope(2):
+        assert host._load_order(2)['order_no'] == 'PO-T2'
+        assert host._load_order(1) is None
+        assert host._load_order_line(12)['item_id'] == 6
+        assert host._load_order_line(11) is None
+        assert host._load_schedule(22)['received_qty'] == 5
+        assert host._load_schedule(21) is None
+        assert host._require_header(32)['receipt_no'] == 'RC-T2'
+        with pytest.raises(ReceiptError) as exc:
+            host._require_header(31)
+        assert exc.value.rule == 'RC_NOT_FOUND'
+        assert host._require_document_type(100)['code'] == 'STANDARD'
+        assert host._header_type('standard')['id'] == 100
+
+
+# ---------------------------------------------------------------------------
+# B50 ReceiptLineMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_line_vendor_and_location_cross_tenant_isolated(tmp_path):
+    from meta.services.receipt.common import ReceiptError
+    from meta.services.receipt.line_mixin import ReceiptLineMixin
+
+    class _Host(ReceiptLineMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'receipt_line_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE party_relations ('
+            'id INTEGER PRIMARY KEY, role TEXT, status TEXT, '
+            'party1_id INTEGER, party2_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE locations ('
+            'id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO party_relations (id, role, status, party1_id, "
+            "party2_id, tenant_id) VALUES (1, 'vendor', 'active', 88, NULL, 1)")
+        ds.execute(
+            "INSERT INTO party_relations (id, role, status, party1_id, "
+            "party2_id, tenant_id) VALUES (2, 'vendor', 'active', 99, NULL, 2)")
+        ds.execute(
+            "INSERT INTO locations (id, status, tenant_id) "
+            "VALUES (1, 'inactive', 1)")
+        ds.execute(
+            "INSERT INTO locations (id, status, tenant_id) "
+            "VALUES (2, 'active', 2)")
+        ds.execute(
+            "INSERT INTO locations (id, status, tenant_id) "
+            "VALUES (3, 'inactive', 2)")
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        host._require_vendor({'supplier_party_id': 88})
+        with pytest.raises(ReceiptError) as exc:
+            host._require_vendor({'supplier_party_id': 99})
+        assert exc.value.rule == 'RC_SUPPLIER_RELATION_MISSING'
+        with pytest.raises(ReceiptError) as exc:
+            host._assert_location_active(1)
+        assert exc.value.rule == 'RC_LOCATION_INVALID'
+        # 租户 2 的库位在租户 1 下不可见 ⇒ fail-open，不误报
+        host._assert_location_active(2)
+        host._assert_location_active(3)
+        assert host._unordered_enabled(1) is False
+
+    with tenant_scope(2):
+        host._require_vendor({'supplier_party_id': 99})
+        with pytest.raises(ReceiptError) as exc:
+            host._require_vendor({'supplier_party_id': 88})
+        assert exc.value.rule == 'RC_SUPPLIER_RELATION_MISSING'
+        with pytest.raises(ReceiptError) as exc:
+            host._assert_location_active(3)
+        assert exc.value.rule == 'RC_LOCATION_INVALID'
+        host._assert_location_active(1)
+        assert host._unordered_enabled(1) is False
+
+
+# ---------------------------------------------------------------------------
+# B51 ReceiptCreationMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_creation_header_and_line_cross_tenant_stamped(tmp_path):
+    from meta.services.receipt.creation_mixin import ReceiptCreationMixin
+
+    class _Host(ReceiptCreationMixin):
+        _HEADER_WRITE_MAP = {}
+
+        def __init__(self, ds):
+            self.ds = ds
+
+        def _delivery_fields(self, row):
+            return 'purchase_delivery', 'inbound', 'arrival'
+
+    ds = _ds(tmp_path, 'receipt_creation_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE deliveries ('
+            'id INTEGER PRIMARY KEY, title TEXT, from_party_id INTEGER, '
+            'doc_type TEXT, direction TEXT, title_transfer_point TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, line_no TEXT, '
+            'schedule_id INTEGER, source_line_id INTEGER, order_id INTEGER, '
+            'order_line_id INTEGER, item_id INTEGER, project_task_id INTEGER, '
+            'uom_id INTEGER, planned_qty REAL, arrived_qty REAL, '
+            'rejected_qty REAL, accepted_amount REAL, '
+            'rejection_reason_code TEXT, rejection_disposition TEXT, '
+            'lot_no TEXT, serial_no TEXT, putaway_location_id INTEGER, '
+            'status TEXT, reversal_of_line_id INTEGER, created_at TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        header1 = host._insert_header(
+            {'title': 'RC-T1', 'supplier_party_id': 3})
+        line1 = host._insert_line(
+            header1, {'line_no': '1', 'item_id': 2, 'qty_received': 5,
+                      'qty_rejected': 1}, '2026-12-15 12:00:00')
+    with tenant_scope(2):
+        header2 = host._insert_header(
+            {'title': 'RC-T2', 'supplier_party_id': 4})
+        line2 = host._insert_line(
+            header2, {'line_no': '1', 'item_id': 7, 'qty_received': 9,
+                      'qty_rejected': 0}, '2026-12-15 12:05:00')
+
+    headers = ds.query('SELECT * FROM deliveries ORDER BY id')
+    assert [(h['id'], h['tenant_id'], h['title'], h['from_party_id'])
+            for h in headers] == [
+        (header1, 1, 'RC-T1', 3), (header2, 2, 'RC-T2', 4)]
+    assert headers[0]['doc_type'] == 'purchase_delivery'
+    assert headers[0]['direction'] == 'inbound'
+
+    lines = ds.query('SELECT * FROM delivery_lines ORDER BY id')
+    assert [(r['id'], r['tenant_id'], r['delivery_id'], r['item_id'],
+             float(r['arrived_qty'])) for r in lines] == [
+        (line1, 1, header1, 2, 5.0), (line2, 2, header2, 7, 9.0)]
+    assert float(lines[0]['rejected_qty']) == 1.0
+    assert lines[0]['status'] == 'draft'
+
+
+# ---------------------------------------------------------------------------
+# B52 ReceiptReversePrepareMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_reverse_prepare_cross_tenant_isolated(tmp_path):
+    from meta.services.receipt.reverse_prepare_mixin import (
+        ReceiptReversePrepareMixin)
+
+    class _Host(ReceiptReversePrepareMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'receipt_reverse_prepare_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, document_category TEXT)')
+        ds.execute(
+            'CREATE TABLE sales_orders ('
+            'id INTEGER PRIMARY KEY, order_no TEXT, org_id INTEGER, '
+            'ship_to_party_id INTEGER, document_type_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE shipments ('
+            'id INTEGER PRIMARY KEY, delivery_no TEXT, order_id INTEGER, '
+            'status TEXT, ship_from_location_id INTEGER, '
+            'document_type_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE shipment_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, '
+            'order_line_id INTEGER, item_id INTEGER, uom_id INTEGER, '
+            'qty REAL, lot_no TEXT, serial_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipts ('
+            'id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipt_lines ('
+            'id INTEGER PRIMARY KEY, receipt_id INTEGER, '
+            'source_line_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transactions ('
+            'id INTEGER PRIMARY KEY, source_line_id INTEGER, '
+            'source_event_key TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE deliveries ('
+            'id INTEGER PRIMARY KEY, delivery_no TEXT, doc_type TEXT, '
+            'direction TEXT, status TEXT, org_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, '
+            'order_line_id INTEGER, item_id INTEGER, uom_id INTEGER, '
+            'arrived_qty REAL, rejected_qty REAL, lot_no TEXT, '
+            'serial_no TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        ds.execute(
+            "INSERT INTO type_definitions (id, document_category) VALUES "
+            "(100, 'standard'), (101, 'standard'), (102, 'return'), "
+            "(103, 'return')")
+        ds.execute(
+            "INSERT INTO sales_orders (id, order_no, org_id, "
+            "ship_to_party_id, document_type_id, tenant_id) VALUES "
+            "(30, 'SO-T1', 1, 5, 102, 1), (40, 'SO-T2', 2, 6, 103, 2)")
+        ds.execute(
+            "INSERT INTO shipments (id, delivery_no, order_id, status, "
+            "ship_from_location_id, document_type_id, tenant_id) VALUES "
+            "(1, 'SH-T1', 30, 'draft', 1, 100, 1), "
+            "(2, 'SH-T2', 40, 'draft', 1, 101, 2), "
+            "(3, 'SH-FB-T1', 30, 'draft', 1, NULL, 1), "
+            "(4, 'SH-FB-X', 40, 'draft', 1, NULL, 1)")
+        ds.execute(
+            "INSERT INTO shipment_lines (id, delivery_id, order_line_id, "
+            "item_id, uom_id, qty, tenant_id) VALUES "
+            "(11, 1, 30, 5, 1, 10, 1), (12, 2, 40, 6, 1, 20, 2)")
+        ds.execute(
+            "INSERT INTO receipts (id, status, tenant_id) "
+            "VALUES (31, 'posted', 2)")
+        ds.execute(
+            "INSERT INTO receipt_lines (id, receipt_id, source_line_id, "
+            "tenant_id) VALUES (21, 31, 12, 2)")
+        ds.execute(
+            "INSERT INTO inventory_transactions (id, source_line_id, "
+            "source_event_key, tenant_id) VALUES "
+            "(1, 11, 'shipment:11:return', 1), "
+            "(2, 21, 'receipt:31:post', 2)")
+        ds.execute(
+            "INSERT INTO deliveries (id, delivery_no, doc_type, direction, "
+            "status, org_id, tenant_id) VALUES "
+            "(41, 'DL-T1', 'purchase_delivery', 'inbound', 'draft', 1, 1), "
+            "(42, 'DL-T2', 'purchase_delivery', 'inbound', 'draft', 2, 2)")
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, order_line_id, "
+            "item_id, uom_id, arrived_qty, rejected_qty, tenant_id) VALUES "
+            "(51, 41, 30, 5, 1, 4, 0, 1), (52, 42, 40, 6, 1, 7, 0, 2)")
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        shipment = host._load_reverse_shipment(1)
+        assert shipment['delivery_no'] == 'SH-T1'
+        assert shipment['document_category'] == 'standard'
+        assert host._load_reverse_shipment(2) is None
+        assert host._load_reverse_shipment(3)['document_category'] == 'return'
+        # 来源订单属租户 2，回退查询被过滤 ⇒ 类别保持为空
+        assert host._load_reverse_shipment(4)['document_category'] == ''
+        assert host._load_shipment_line(11)['item_id'] == 5
+        assert host._load_shipment_line(12) is None
+        assert host._load_sales_order(30)['order_no'] == 'SO-T1'
+        assert host._load_sales_order(40) is None
+        assert host._has_return_in_txn(11) is True
+        assert host._has_return_in_txn(12) is False
+        assert host._load_delivery(41)['delivery_no'] == 'DL-T1'
+        assert host._load_delivery(42) is None
+        assert host._load_delivery_line(51)['arrived_qty'] == 4
+        assert host._load_delivery_line(52) is None
+
+    with tenant_scope(2):
+        assert host._load_reverse_shipment(2)['delivery_no'] == 'SH-T2'
+        assert host._load_reverse_shipment(1) is None
+        assert host._load_shipment_line(12)['item_id'] == 6
+        assert host._load_shipment_line(11) is None
+        assert host._load_sales_order(40)['order_no'] == 'SO-T2'
+        assert host._load_sales_order(30) is None
+        assert host._has_return_in_txn(12) is True
+        assert host._has_return_in_txn(11) is False
+        assert host._load_delivery(42)['delivery_no'] == 'DL-T2'
+        assert host._load_delivery(41) is None
+        assert host._load_delivery_line(52)['arrived_qty'] == 7
+        assert host._load_delivery_line(51) is None
+
+
+# ---------------------------------------------------------------------------
+# B53 receipt_actions
+# ---------------------------------------------------------------------------
+
+def test_receipt_actions_cross_tenant_isolated(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from meta.services import receipt_actions
+
+    ds = _ds(tmp_path, 'receipt_actions_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules ('
+            'id INTEGER PRIMARY KEY, order_id INTEGER, schedule_kind TEXT, '
+            'promised_qty REAL, received_qty REAL, completion_source TEXT, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipt_lines ('
+            'id INTEGER PRIMARY KEY, receipt_id INTEGER, schedule_id INTEGER, '
+            'qty_received REAL, uom_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, order_id, "
+            "schedule_kind, promised_qty, received_qty, completion_source, "
+            "status, tenant_id) VALUES "
+            "(1, 5, 'delivery', 10, 2, NULL, 'planned', 1), "
+            "(2, 5, 'delivery', 15, 0, 'short_close', 'planned', 1), "
+            "(3, 5, 'delivery', 20, 0, NULL, 'planned', 2)")
+        ds.execute(
+            "INSERT INTO receipt_lines (id, receipt_id, schedule_id, "
+            "qty_received, uom_id, tenant_id) VALUES "
+            "(1, 5, 100, 2, 1, 1), (2, 5, 200, 3, 1, 2), "
+            "(3, 5, NULL, 1, 1, 1)")
+
+    service = SimpleNamespace(ds=ds, platform_ds=ds)
+    with tenant_scope(1):
+        assert receipt_actions._lines_from_schedules(service, 5) == [
+            {'schedule_id': 1, 'qty_received': 8.0}]
+    with tenant_scope(2):
+        assert receipt_actions._lines_from_schedules(service, 5) == [
+            {'schedule_id': 3, 'qty_received': 20.0}]
+
+    recorded = []
+
+    def _fake_attach(ds_arg, platform_ds, edge_kind, source_id, target_id,
+                     qty, **kwargs):
+        recorded.append((edge_kind, source_id, target_id, qty))
+
+    import meta.core.doc_flow_attach as doc_flow_attach
+    monkeypatch.setattr(doc_flow_attach, 'attach_edge', _fake_attach)
+
+    with tenant_scope(1):
+        receipt_actions._write_schedule_edges(service, 5)
+    assert recorded == [('po_schedule_to_receipt_line', 100, 1, 2.0)]
+
+    recorded.clear()
+    with tenant_scope(2):
+        receipt_actions._write_schedule_edges(service, 5)
+    assert recorded == [('po_schedule_to_receipt_line', 200, 2, 3.0)]
+
+
+# ---------------------------------------------------------------------------
+# B54 ReceiptCancelReverseMixin
+# ---------------------------------------------------------------------------
+
+def test_receipt_cancel_reverse_cross_tenant_isolated(tmp_path):
+    from meta.services.receipt.cancel_reverse_mixin import (
+        ReceiptCancelReverseMixin)
+
+    class _Host(ReceiptCancelReverseMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'receipt_cancel_reverse_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, status TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipts ('
+            'id INTEGER PRIMARY KEY, reversal_of_receipt_id INTEGER, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, status, tenant_id) "
+            "VALUES (1, 5, 'posted', 1), (2, 5, 'posted', 2)")
+        ds.execute(
+            "INSERT INTO receipts (id, reversal_of_receipt_id, status, "
+            "tenant_id) VALUES (21, 10, 'draft', 2), "
+            "(23, 11, 'cancelled', 1)")
+
+    host = _Host(ds)
+    with tenant_scope(1):
+        host._mark_original_lines_reversed(5, '2026-12-15 13:00:00')
+        assert host._reversal_exists(10) is False
+        assert host._reversal_exists(11) is False
+    assert host._reversal_exists(10) is False
+
+    rows = ds.query('SELECT id, status FROM delivery_lines ORDER BY id')
+    assert rows[0]['status'] == 'reversed'
+    assert rows[1]['status'] == 'posted'
+
+    with tenant_scope(2):
+        assert host._reversal_exists(10) is True
+        assert host._reversal_exists(11) is False
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -4270,6 +4913,8 @@ def test_all_case_tables_are_tenant_scoped():
         'project_structure_baselines',
         'transport_appointments', 'document_hu_links', 'batches',
         'requisition_lines',
+        'attachment_extractions', 'attachment_extraction_fields',
+        'locations',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

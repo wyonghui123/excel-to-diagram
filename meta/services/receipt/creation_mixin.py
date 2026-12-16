@@ -10,6 +10,7 @@ from typing import (
 )
 
 from meta.core.delivery.lifecycle import apply_transit_defaults
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     DELIVERY_KIND_BY_CATEGORY,
     SOURCE_TRANSFER_ORDER,
@@ -274,12 +275,12 @@ class ReceiptCreationMixin:
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             _write_header_table(), ', '.join(columns),
             ', '.join(['?'] * len(columns)))
-        cursor = self.ds.execute(sql, [data[c] for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [data[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _insert_line(self, receipt_id: Any, item: Dict[str, Any], now: str) -> int:
         qty_received = float(item.get('qty_received') or 0)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (delivery_id, line_no, schedule_id, source_line_id, '
             'order_id, order_line_id, item_id, project_task_id, uom_id, '
             'planned_qty, arrived_qty, '
