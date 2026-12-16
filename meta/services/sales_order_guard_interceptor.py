@@ -369,6 +369,27 @@ class SalesOrderGuardInterceptor(Interceptor):
             return
         if created and context.result and context.result.data is not None:
             context.result.data['billing_plan_created'] = created
+        self._after_order_confirm_omni_intake(context)
+
+    def _after_order_confirm_omni_intake(self, context) -> None:
+        """C2-T1：确认后挂接全渠道统一 intake（B2B 与平台单同链路）。"""
+        ds = getattr(context, 'data_source', None)
+        if ds is None or getattr(context, 'object_id', None) is None:
+            return
+        from meta.core.repository_support import table_exists
+        if not (table_exists(ds, 'order_processing_rules')
+                and table_exists(ds, 'sales_orders')):
+            return
+        from meta.services.omni_order_flow_service import OmniOrderFlowService
+        actor = getattr(context, 'actor', None) or 'system:b2b_confirm'
+        try:
+            result = OmniOrderFlowService(ds).intake_order(
+                context.object_id, channel='b2b', actor=actor)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('omni intake after order confirm failed: %s', exc)
+            return
+        if context.result and context.result.data is not None:
+            context.result.data['omni_intake'] = result
 
     @staticmethod
     def _schedule_scope(context: 'ActionContext') -> tuple:

@@ -5,17 +5,24 @@ from __future__ import annotations
 
 import io
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 
 import pytest
 
+from meta.core.action_context import ActionResult
 from meta.migrations import v583__ecommerce_delivery_restriction as v583
+from meta.migrations import v582__omni_fulfillment_seed as v582
 from meta.migrations.v581__ecommerce_channel_metadata import (
     migrate_conn as migrate_v581,
 )
 from meta.services.channel_common import OmniError
 from meta.services.channel_shop_service import ChannelShopService
+from meta.services.billing_plan_service import BillingPlanService
 from meta.services.omni_order_flow_service import OmniOrderFlowService
 from meta.services.omni_pickup_service import OmniPickupService
+from meta.services.sales_order_guard_interceptor import (
+    SalesOrderGuardInterceptor,
+)
 from meta.tests.ecommerce.ecommerce_fixtures import (
     CONNECTION_ID, ITEM_ID, LOCATION_ID,
 )
@@ -455,3 +462,154 @@ def test_order_flow_api_smoke(monkeypatch):
         'shipment': {'shipment_no': 'S106', 'waybill_no': 'W106'}})
     assert report.status_code == 200
     assert report.get_json()['data']['synced'] is True
+
+
+# ---------------- C2-T1：B2B 确认挂接统一 intake ----------------
+
+def _seed_v582_rules(conn):
+    with redirect_stdout(io.StringIO()):
+        v582.migrate_conn(conn)
+    conn.commit()
+
+
+def _confirm_ctx(ds, order_id):
+    return SimpleNamespace(
+        meta_object=SimpleNamespace(id='sales_order'),
+        action='crud_update',
+        object_id=order_id,
+        params={'status': 'confirmed'},
+        old_data={'status': 'draft'},
+        extra={},
+        data_source=ds,
+        result=ActionResult(success=True, data={}),
+    )
+
+
+def _confirm_via_guard(monkeypatch, conn, ds, order_id):
+    monkeypatch.setattr(
+        BillingPlanService, 'generate_for_order',
+        lambda self, oid, triggered_by='confirm': [])
+    conn.execute(
+        "UPDATE sales_orders SET status = 'confirmed' WHERE id = ?",
+        [order_id])
+    conn.commit()
+    ctx = _confirm_ctx(ds, order_id)
+    SalesOrderGuardInterceptor().after_action(ctx)
+    return ctx
+
+
+def test_b2b_confirm_uses_unified_intake_and_fallback_hold(monkeypatch):
+    conn, ds, _shop_id = _setup()
+    _seed_v582_rules(conn)
+    _create_order(conn, 200, qty=2, channel='b2b', with_ext=False)
+
+    ctx = _confirm_via_guard(monkeypatch, conn, ds, 200)
+
+    intake = ctx.result.data['omni_intake']
+    assert intake['status'] == 'held'
+    assert intake['routed'] is False
+    assert intake['reason_code'] == 'B2B_REVIEW_REQUIRED'
+    # 既有确认行为兼容：已确认订单保持 confirmed
+    order = ds.query('SELECT * FROM sales_orders WHERE id = 200')[0]
+    assert order['status'] == 'confirmed'
+    # 默认 B2B 审单规则命中并留痕
+    rule = ds.query(
+        "SELECT * FROM order_processing_rules WHERE rule_key = ?",
+        ['B2B_REVIEW_FALLBACK'])[0]
+    hits = ds.query(
+        "SELECT * FROM rule_hit_logs WHERE trace_key = ?",
+        ['sales_order:200:review'])
+    assert len(hits) == 1
+    assert int(hits[0]['rule_id']) == int(rule['id'])
+    assert int(hits[0]['is_matched']) == 1
+    # 未通过审单 fail-closed：异常 task + hold，不生成履约单
+    tasks = ds.query(
+        "SELECT * FROM tasks WHERE task_kind = 'channel_order_exception' "
+        "AND code = ?", ['channel_hold:200:B2B_REVIEW_REQUIRED'])
+    assert len(tasks) == 1
+    holds = ds.query(
+        "SELECT * FROM holds WHERE object_type = 'sales_order' "
+        "AND record_id = 200 AND code = 'B2B_REVIEW_REQUIRED'")
+    assert len(holds) == 1
+    assert ds.query(
+        'SELECT * FROM fulfillment_orders WHERE order_id = 200') == []
+
+
+def test_b2b_confirm_auto_confirm_routes_via_b2b_route_rule(monkeypatch):
+    conn, ds, _shop_id = _setup()
+    _seed_v582_rules(conn)
+    add_rule(
+        ds, 'B2B_AUTO_CONFIRM', 'review',
+        {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
+        {'type': 'auto_confirm', 'params': {}},
+        channel='b2b', priority=100)
+    _create_order(conn, 201, qty=2, channel='b2b', with_ext=False)
+
+    ctx = _confirm_via_guard(monkeypatch, conn, ds, 201)
+
+    intake = ctx.result.data['omni_intake']
+    assert intake['status'] == 'routed'
+    assert intake['routed'] is True
+    # 复用 B2B 路由默认规则（select_warehouse）并留痕
+    route_rule = ds.query(
+        "SELECT * FROM order_processing_rules WHERE rule_key = ?",
+        ['B2B_ROUTE_DEFAULT'])[0]
+    route_hits = ds.query(
+        "SELECT * FROM rule_hit_logs WHERE trace_key = ? AND rule_type = 'route'",
+        ['so:201:route'])
+    assert len(route_hits) == 1
+    assert int(route_hits[0]['rule_id']) == int(route_rule['id'])
+    assert int(route_hits[0]['is_matched']) == 1
+    fos = ds.query('SELECT * FROM fulfillment_orders WHERE order_id = 201')
+    assert len(fos) == 1
+    lines = ds.query(
+        'SELECT * FROM fulfillment_order_lines WHERE fulfillment_order_id = ?',
+        [int(fos[0]['id'])])
+    assert len(lines) == 1
+    assert int(lines[0]['location_id']) == LOCATION_ID
+
+
+def test_b2b_confirm_fail_closed_when_review_rule_missing(monkeypatch):
+    conn, ds, _shop_id = _setup()
+    _create_order(conn, 202, qty=2, channel='b2b', with_ext=False)
+
+    ctx = _confirm_via_guard(monkeypatch, conn, ds, 202)
+
+    intake = ctx.result.data['omni_intake']
+    assert intake['status'] == 'held'
+    assert intake['reason_code'] == 'REVIEW_NO_RULE'
+    hits = ds.query(
+        "SELECT * FROM rule_hit_logs WHERE trace_key = ?",
+        ['sales_order:202:review'])
+    assert any(str(hit['outcome']) == 'fallback' for hit in hits)
+    tasks = ds.query(
+        "SELECT * FROM tasks WHERE code = ?",
+        ['channel_hold:202:REVIEW_NO_RULE'])
+    assert len(tasks) == 1
+    assert tasks[0]['task_kind'] == 'channel_order_exception'
+
+
+def test_b2b_and_platform_share_review_route_redispatch_rules():
+    conn, ds, _shop_id = _setup()
+    _seed_v582_rules(conn)
+    b2b_types = {
+        row['rule_type'] for row in ds.query(
+            "SELECT rule_type FROM order_processing_rules "
+            "WHERE channel = 'b2b'")
+    }
+    all_types = {
+        row['rule_type'] for row in ds.query(
+            "SELECT rule_type FROM order_processing_rules "
+            "WHERE channel = 'all'")
+    }
+    expected = {'review', 'route', 'redispatch'}
+    assert expected <= b2b_types
+    assert expected <= all_types
+    # 渠道专属默认规则优先于全渠道兜底，确保 B2B 命中默认规则
+    rows = ds.query(
+        "SELECT rule_key, channel, priority FROM order_processing_rules "
+        "WHERE rule_key IN ('B2B_REVIEW_FALLBACK', 'REVIEW_FALLBACK') "
+        "ORDER BY rule_key")
+    by_key = {row['rule_key']: row for row in rows}
+    assert int(by_key['B2B_REVIEW_FALLBACK']['priority']) < int(
+        by_key['REVIEW_FALLBACK']['priority'])

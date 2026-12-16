@@ -174,12 +174,19 @@ class OmniOrderFlowService:
     def intake_order(self, sales_order_id: int,
                      context: Optional[Dict[str, Any]] = None,
                      actor: Optional[str] = None,
-                     moment: Optional[str] = None) -> Dict[str, Any]:
-        """订单进入 sales_orders 后自动审单 + 路由 + 生成履约/自提任务。幂等。"""
+                     moment: Optional[str] = None,
+                     channel: Optional[str] = None) -> Dict[str, Any]:
+        """订单进入 sales_orders 后自动审单 + 路由 + 生成履约/自提任务。幂等。
+
+        channel 非空且上下文未指定时注入审单/路由上下文，使 B2B 等原生渠道
+        与平台单共用 review / route / redispatch 规则。
+        """
         moment = str(moment or now())
         actor = actor or 'system:omni'
         order = self._order(sales_order_id)
         ctx = dict(context or {})
+        if channel and not ctx.get('channel'):
+            ctx['channel'] = channel
         ext = self._ext(sales_order_id)
         shop = self._shop(ext.get('shop_id')) if ext else None
 

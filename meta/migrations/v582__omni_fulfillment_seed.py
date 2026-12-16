@@ -73,12 +73,12 @@ DEFAULT_RULES = (
 
 #: B2B 渠道默认规则种子（复用同一 order_processing_rules / 规则引擎）
 B2B_RULES = (
-    ('B2B_REVIEW_FALLBACK', 'B2B 默认审单人工确认', 'review', 1000,
+    ('B2B_REVIEW_FALLBACK', 'B2B 默认审单人工确认', 'review', 900,
      {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
      {'type': 'hold_order', 'params': {
          'reason_code': 'B2B_REVIEW_REQUIRED',
          'task_kind': 'channel_order_exception'}}, 1),
-    ('B2B_ROUTE_DEFAULT', 'B2B 默认仓配路由', 'route', 1000,
+    ('B2B_ROUTE_DEFAULT', 'B2B 默认仓配路由', 'route', 900,
      {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
      {'type': 'select_warehouse', 'params': {
          'weights': {'time': 0.25, 'stock': 0.30, 'cost': 0.25,
@@ -86,7 +86,7 @@ B2B_RULES = (
          'max_distance_km': None, 'fallback_location_id': None,
          'allow_split': True, 'sla_ship_hours': 72,
          'avg_speed_kmh': 45, 'max_delivery_minutes': 1440}}, 1),
-    ('B2B_REDISPATCH_DEFAULT', 'B2B 默认超时重派', 'redispatch', 1000,
+    ('B2B_REDISPATCH_DEFAULT', 'B2B 默认超时重派', 'redispatch', 900,
      {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
      {'type': 'reroute_order', 'params': {
          'max_attempts': 2, 'allow_carrier_change': True}}, 1),

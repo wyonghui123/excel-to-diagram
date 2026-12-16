@@ -401,3 +401,31 @@ def test_g_gen_5_order_change_through_change_requests():
     # 三阶段门禁由交付域判定（OMS 域服务不重复实现）
     assert 'delivery_change.classify_stage(' in omni_text
     assert 'delivery_change.validate_request(' in omni_text
+
+
+def test_b2b_confirm_hooks_unified_intake():
+    """C2-T1: B2B 确认入口挂接统一 intake，与平台单共用规则链路。"""
+    guard_text = (REPO_ROOT / 'meta' / 'services' /
+                  'sales_order_guard_interceptor.py').read_text(
+                      encoding='utf-8')
+    flow_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_flow_service.py').read_text(encoding='utf-8')
+    seed_text = (REPO_ROOT / 'meta' / 'migrations' /
+                 'v582__omni_fulfillment_seed.py').read_text(encoding='utf-8')
+    # 确认钩子调用统一 intake 并显式声明 b2b 渠道
+    assert 'OmniOrderFlowService' in guard_text
+    assert re.search(
+        r'intake_order\([^)]*channel\s*=\s*[\'"]b2b[\'"]',
+        guard_text, re.DOTALL)
+    # intake 支持 channel 注入，供 review/route/redispatch 规则命中
+    assert re.search(
+        r'def intake_order\([^)]*channel\b', flow_text, re.DOTALL)
+    assert "ctx['channel']" in flow_text or 'ctx.setdefault(\'channel\'' \
+        in flow_text
+    # 默认规则种子覆盖 review/route/redispatch 且归 B2B 渠道
+    for key, rule_type in (
+            ('B2B_REVIEW_FALLBACK', 'review'),
+            ('B2B_ROUTE_DEFAULT', 'route'),
+            ('B2B_REDISPATCH_DEFAULT', 'redispatch')):
+        assert re.search(
+            r"%s'[^\n]*'%s'" % (key, rule_type), seed_text)
