@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 from uuid import uuid4
 
 from meta.core.coercion import as_float, now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 # 只读事实下沉 L1：L3 work_order_service 与本模块共用，避免 L3→L4 越层
 from meta.services.service_acceptance_facts import (
     ACCEPT_EVENT_TYPE,
@@ -71,18 +72,18 @@ class ServiceAcceptanceError(RuntimeError):
         return payload
 
 
-def _row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
-    rows = list(ds.query(sql, params) or [])
+def _scoped_row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
+    rows = list(tenant_scoped_query(ds, sql, params) or [])
     return rows[0] if rows else None
 
 
-def _rows(ds: Any, sql: str, params=()) -> list:
-    return list(ds.query(sql, params) or [])
+def _scoped_rows(ds: Any, sql: str, params=()) -> list:
+    return list(tenant_scoped_query(ds, sql, params) or [])
 
 
 def _column_missing(ds: Any, table: str, column: str) -> bool:
     try:
-        ds.query('SELECT %s FROM %s LIMIT 1' % (column, table))
+        _scoped_row(ds, 'SELECT %s FROM %s LIMIT 1' % (column, table))
         return False
     except Exception:  # noqa: BLE001 —— sqlite 缺列抛 OperationalError
         return True
@@ -119,7 +120,7 @@ class ServiceAcceptanceService(object):
 
     # ------------------------------------------------------------------ 查询
     def _load_schedule(self, schedule_id: Any) -> Dict[str, Any]:
-        schedule = _row(self.ds, 'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
+        schedule = _scoped_row(self.ds, 'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
                         (schedule_id,))
         if not schedule:
             raise ServiceAcceptanceError(
@@ -139,7 +140,7 @@ class ServiceAcceptanceService(object):
                             work_order_id: Any) -> int:
         if work_order_id not in (None, ''):
             return int(work_order_id)
-        row = _row(
+        row = _scoped_row(
             self.ds,
             'SELECT id FROM %s WHERE schedule_id = ? '
             "  AND COALESCE(status, '') <> 'cancelled' ORDER BY id DESC LIMIT 1"
@@ -154,7 +155,7 @@ class ServiceAcceptanceService(object):
         promised = as_float(schedule.get('promised_qty'))
         if promised > 0:
             return promised
-        line = _row(self.ds, 'SELECT qty FROM %s WHERE id = ?' % ORDER_LINE_TABLE,
+        line = _scoped_row(self.ds, 'SELECT qty FROM %s WHERE id = ?' % ORDER_LINE_TABLE,
                     (schedule.get('line_id'),))
         return as_float(line.get('qty')) if line else 0.0
 
@@ -162,7 +163,7 @@ class ServiceAcceptanceService(object):
                    explicit: Any = None) -> int:
         if explicit not in (None, ''):
             return int(explicit)
-        row = _row(
+        row = _scoped_row(
             self.ds,
             "SELECT COUNT(*) AS cnt FROM %s WHERE event_type = ? "
             "  AND CASE WHEN json_valid(payload) "
@@ -177,7 +178,7 @@ class ServiceAcceptanceService(object):
         return self._event_seq(ACCEPT_EVENT_TYPE, schedule_id, accept_seq)
 
     def _find_event(self, dedupe_key: str) -> Optional[Dict[str, Any]]:
-        return _row(self.ds, 'SELECT * FROM %s WHERE dedupe_key = ?' % EVENT_TABLE,
+        return _scoped_row(self.ds, 'SELECT * FROM %s WHERE dedupe_key = ?' % EVENT_TABLE,
                     (dedupe_key,))
 
     # ------------------------------------------------------------------ 写入
@@ -325,7 +326,8 @@ class ServiceAcceptanceService(object):
     def _cancel_work_order(self, work_order_id: Any, now: str) -> None:
         """计划行取消时同步工单（仅对可取消状态；失败不阻断验收事实）。"""
         try:
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE id = ? '
                 "  AND LOWER(COALESCE(status, '')) IN "
                 "      ('new', 'in progress', 'in_progress', 'waiting')"
@@ -336,7 +338,7 @@ class ServiceAcceptanceService(object):
 
     def _replay(self, event: Dict[str, Any], schedule_id: Any,
                 dedupe_key: str) -> Dict[str, Any]:
-        schedule = _row(self.ds, 'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
+        schedule = _scoped_row(self.ds, 'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
                         (schedule_id,)) or {}
         payload = _parse_payload(event.get('payload'))
         return {
@@ -352,7 +354,7 @@ class ServiceAcceptanceService(object):
         }
 
     def _current_status(self, schedule_id: Any) -> Any:
-        row = _row(self.ds, 'SELECT status FROM %s WHERE id = ?' % SCHEDULE_TABLE,
+        row = _scoped_row(self.ds, 'SELECT status FROM %s WHERE id = ?' % SCHEDULE_TABLE,
                    (schedule_id,))
         return row.get('status') if row else None
 
@@ -364,7 +366,8 @@ class ServiceAcceptanceService(object):
         if promised > 0 and total >= promised - QTY_EPS:
             if status == 'planned':
                 # 状态机 planned → confirmed → completed，禁止跳级
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET status = ? WHERE id = ? AND status = ?'
                     % SCHEDULE_TABLE, ('confirmed', schedule['id'], 'planned'))
             next_status = 'completed'
@@ -383,7 +386,7 @@ class ServiceAcceptanceService(object):
         line_id = schedule.get('line_id')
         if line_id is None:
             return None
-        line = _row(
+        line = _scoped_row(
             self.ds,
             'SELECT fl.qty_requested, fl.qty_cancelled FROM %s fl '
             'JOIN %s fo ON fo.id = fl.fulfillment_order_id '
@@ -402,7 +405,7 @@ class ServiceAcceptanceService(object):
         line_id = schedule.get('line_id')
         if line_id is None:
             return
-        line = _row(
+        line = _scoped_row(
             self.ds,
             'SELECT fl.id, fl.status FROM %s fl '
             'JOIN %s fo ON fo.id = fl.fulfillment_order_id '

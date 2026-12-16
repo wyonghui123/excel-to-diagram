@@ -10,6 +10,8 @@
 """
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import tenant_scoped_query
+
 SCHEDULE_TABLE = 'sales_order_schedules'
 EVENT_TABLE = 'service_events'
 FULFILLMENT_LINE_TABLE = 'fulfillment_order_lines'
@@ -20,18 +22,18 @@ ACCEPT_EVENT_TYPE = 'accept'
 CUSTOMER_ACCEPTANCE_KIND = 'customer_acceptance'
 
 
-def _row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
-    rows = list(ds.query(sql, params) or [])
+def _scoped_row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
+    rows = list(tenant_scoped_query(ds, sql, params) or [])
     return rows[0] if rows else None
 
 
-def _rows(ds: Any, sql: str, params=()) -> list:
-    return list(ds.query(sql, params) or [])
+def _scoped_rows(ds: Any, sql: str, params=()) -> list:
+    return list(tenant_scoped_query(ds, sql, params) or [])
 
 
 def accepted_qty_total(ds: Any, schedule_id: Any) -> float:
     """按事件汇总已验收数量（唯一口径；不读 accepted_qty 现值）。"""
-    rows = _rows(
+    rows = _scoped_rows(
         ds,
         "SELECT COALESCE(SUM(CASE WHEN json_valid(payload) "
         "THEN CAST(json_extract(payload, '$.qty') AS REAL) ELSE 0 END), 0) AS qty "
@@ -46,12 +48,12 @@ def accepted_qty_total(ds: Any, schedule_id: Any) -> float:
 
 def requires_customer_signoff(ds: Any, schedule_id: Any) -> bool:
     """判断该服务计划行是否要求客户签字验收（元数据驱动，缺配置 = 不要求）。"""
-    schedule = _row(ds,
+    schedule = _scoped_row(ds,
                     'SELECT id, line_id FROM %s WHERE id = ?' % SCHEDULE_TABLE,
                     (schedule_id,))
     if not schedule or schedule.get('line_id') is None:
         return False
-    line = _row(
+    line = _scoped_row(
         ds,
         'SELECT id, fulfillment_order_id FROM %s '
         "WHERE order_line_id = ? AND COALESCE(status, '') <> 'cancelled' "
@@ -59,7 +61,7 @@ def requires_customer_signoff(ds: Any, schedule_id: Any) -> bool:
         (schedule['line_id'],))
     if not line:
         return False
-    order = _row(
+    order = _scoped_row(
         ds,
         'SELECT source_profile_key, source_object_type, execution_channel '
         'FROM %s WHERE id = ?' % FULFILLMENT_ORDER_TABLE,
@@ -68,11 +70,11 @@ def requires_customer_signoff(ds: Any, schedule_id: Any) -> bool:
         return False
     profile = None
     if order.get('source_profile_key'):
-        profile = _row(
+        profile = _scoped_row(
             ds, 'SELECT acceptance_source FROM %s WHERE profile_key = ?' % PROFILE_TABLE,
             (order['source_profile_key'],))
     if profile is None:
-        profile = _row(
+        profile = _scoped_row(
             ds,
             'SELECT acceptance_source FROM %s '
             'WHERE source_object_type = ? AND enabled = 1 '

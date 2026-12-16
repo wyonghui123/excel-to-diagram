@@ -605,14 +605,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/service_acceptance_facts.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/services/service_acceptance_service.py": {
-   "pct_dynamic": 12,
-   "join_tenant": 0
-  },
   "meta/services/service_invoice_service.py": {
    "pct_dynamic": 3,
    "join_tenant": 0

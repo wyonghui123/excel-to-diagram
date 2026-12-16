@@ -26,6 +26,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B20 approval_policy_admin_service（审批策略三表读写隔离）
   B21 TransportExecutionService（月台交接 / 趟次 / 上架前置隔离）
   B22 ImportStagingService（导入暂存行落库 / 汇总 / 回写隔离）
+  B23 ServiceAcceptanceService（验收事件 / 计划行回写 / 履约行推进隔离）
 """
 
 from __future__ import annotations
@@ -1887,6 +1888,152 @@ def test_import_staging_cross_tenant_isolated(tmp_path):
         assert svc.has_batch('STG-OLD2') is False
 
 
+# ---------------------------------------------------------------------------
+# B23 ServiceAcceptanceService（验收事件 / 计划行回写 / 履约行推进）
+# ---------------------------------------------------------------------------
+
+def test_service_acceptance_cross_tenant_isolated(tmp_path):
+    from meta.services.service_acceptance_facts import (
+        accepted_qty_total, requires_customer_signoff,
+    )
+    from meta.services.service_acceptance_service import (
+        ERR_QTY_OVERFLOW, ERR_SCHEDULE_MISSING,
+        ServiceAcceptanceError, ServiceAcceptanceService,
+    )
+
+    ds = _ds(tmp_path, 'service_acceptance_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_order_schedules (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, line_id INTEGER, schedule_kind TEXT, '
+            'promised_qty REAL, promised_date TEXT, status TEXT, '
+            'accepted_qty REAL, accepted_at TEXT, accepted_by INTEGER, '
+            'acceptance_evidence_ref TEXT, service_visit_no INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, qty REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_orders (id INTEGER PRIMARY KEY, schedule_id INTEGER, '
+            'status TEXT, updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE service_events (id TEXT PRIMARY KEY, '
+            'work_order_id INTEGER, event_type TEXT, occurred_at TEXT, '
+            'actor TEXT, payload TEXT, note TEXT, dedupe_key TEXT UNIQUE, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, status TEXT, execution_channel TEXT, '
+            'fulfillment_type TEXT, source_object_type TEXT, '
+            'source_profile_key TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_order_lines (id INTEGER PRIMARY KEY, '
+            'fulfillment_order_id INTEGER, order_line_id INTEGER, status TEXT, '
+            'qty_requested REAL, qty_cancelled REAL, qty_allocated REAL, '
+            'qty_shipped REAL, qty_fulfilled REAL, location_id INTEGER, '
+            'allocated_at TEXT, shipped_at TEXT, delivered_at TEXT, '
+            'picked_up_at TEXT, cancelled_at TEXT, rejected_at TEXT, '
+            'reject_reason TEXT, status_reason TEXT, updated_at TEXT, '
+            'superseded_by_line_id INTEGER, change_version INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_source_profiles (id INTEGER PRIMARY KEY, '
+            'profile_key TEXT, source_object_type TEXT, allowed_channels TEXT, '
+            'enabled INTEGER, acceptance_source TEXT)')
+
+        # 租户 1：订单行 500 / 计划行 700 / 工单 900 / 履约单 300 + 行 400
+        ds.execute("INSERT INTO sales_order_lines (id, order_id, qty, tenant_id) "
+                   "VALUES (500, 1, 10, 1)")
+        ds.execute("INSERT INTO sales_order_schedules (id, order_id, line_id, "
+                   "schedule_kind, promised_qty, promised_date, status, "
+                   "accepted_qty, service_visit_no, tenant_id) "
+                   "VALUES (700, 1, 500, 'service', 10, '2026-12-20', "
+                   "'planned', 0, 1, 1)")
+        ds.execute("INSERT INTO work_orders (id, schedule_id, status, tenant_id) "
+                   "VALUES (900, 700, 'in_progress', 1)")
+        ds.execute("INSERT INTO fulfillment_orders (id, order_id, status, "
+                   "execution_channel, tenant_id) "
+                   "VALUES (300, 1, 'open', 'acceptance', 1)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+                   "order_line_id, status, qty_requested, qty_cancelled, "
+                   "qty_fulfilled, tenant_id) "
+                   "VALUES (400, 300, 500, 'pending', 10, 0, 0, 1)")
+        # 租户 2：订单行 501 / 计划行 701 / 工单 901 / 履约单 301 + 行 401
+        ds.execute("INSERT INTO sales_order_lines (id, order_id, qty, tenant_id) "
+                   "VALUES (501, 1, 8, 2)")
+        ds.execute("INSERT INTO sales_order_schedules (id, order_id, line_id, "
+                   "schedule_kind, promised_qty, promised_date, status, "
+                   "accepted_qty, service_visit_no, tenant_id) "
+                   "VALUES (701, 1, 501, 'service', 8, '2026-12-20', "
+                   "'planned', 0, 1, 2)")
+        ds.execute("INSERT INTO work_orders (id, schedule_id, status, tenant_id) "
+                   "VALUES (901, 701, 'in_progress', 2)")
+        ds.execute("INSERT INTO fulfillment_orders (id, order_id, status, "
+                   "execution_channel, tenant_id) "
+                   "VALUES (301, 1, 'open', 'acceptance', 2)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+                   "order_line_id, status, qty_requested, qty_cancelled, "
+                   "qty_fulfilled, tenant_id) "
+                   "VALUES (401, 301, 501, 'pending', 8, 0, 0, 2)")
+        # 跨租户诱饵：租户 1 名下履约行指向租户 2 的订单行 501（qty_requested=1）
+        ds.execute("INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+                   "order_line_id, status, qty_requested, qty_cancelled, "
+                   "qty_fulfilled, tenant_id) "
+                   "VALUES (399, 300, 501, 'pending', 1, 0, 0, 1)")
+
+    svc = ServiceAcceptanceService(ds)
+
+    with tenant_scope(1):
+        # 跨租户计划行不可见
+        with pytest.raises(ServiceAcceptanceError) as exc:
+            svc.accept(701, qty=1)
+        assert exc.value.code == ERR_SCHEDULE_MISSING
+        assert svc._current_status(701) is None
+
+        first = svc.accept(700, qty=4, actor=1, evidence_ref='EV-T1')
+        assert first['duplicate'] is False
+        assert first['accepted_qty'] == pytest.approx(4.0)
+        assert accepted_qty_total(ds, 700) == pytest.approx(4.0)
+        assert accepted_qty_total(ds, 701) == pytest.approx(0.0)
+        assert requires_customer_signoff(ds, 700) is False
+        assert requires_customer_signoff(ds, 701) is False
+
+    with tenant_scope(2):
+        # 租户 1 的履约行 399（qty_requested=1）不可见，上限仍按自身行 401（8）
+        second = svc.accept(701, qty=5)
+        assert second['accepted_qty'] == pytest.approx(5.0)
+        assert second['promised_qty'] == pytest.approx(8.0)
+        assert accepted_qty_total(ds, 700) == pytest.approx(0.0)
+        assert accepted_qty_total(ds, 701) == pytest.approx(5.0)
+        assert svc._current_status(700) is None
+        with pytest.raises(ServiceAcceptanceError) as exc2:
+            svc.accept(701, qty=4)  # 5 + 4 > 8
+        assert exc2.value.code == ERR_QTY_OVERFLOW
+        assert accepted_qty_total(ds, 701) == pytest.approx(5.0)
+
+        # 无法完成：仅取消本租户计划行与工单
+        closed = svc.close(701, outcome='unable', reason='客户现场无法作业')
+        assert closed['schedule_status'] == 'cancelled'
+
+    ev_rows = ds.query('SELECT event_type, tenant_id FROM service_events')
+    assert sorted((r['event_type'], r['tenant_id']) for r in ev_rows) == [
+        ('accept', 1), ('accept', 2), ('close', 2)]
+
+    wo_rows = ds.query('SELECT id, status, tenant_id FROM work_orders ORDER BY id')
+    assert [(r['id'], r['status'], r['tenant_id']) for r in wo_rows] == [
+        (900, 'in_progress', 1), (901, 'Cancelled', 2)]
+
+    line_rows = ds.query(
+        'SELECT id, status, qty_fulfilled, tenant_id FROM fulfillment_order_lines '
+        'WHERE id IN (400, 401) ORDER BY id')
+    assert [(r['id'], r['tenant_id']) for r in line_rows] == [
+        (400, 1), (401, 2)]
+    assert line_rows[0]['status'] == 'partially_fulfilled'
+    assert line_rows[0]['qty_fulfilled'] == pytest.approx(4.0)
+    assert line_rows[1]['status'] == 'partially_fulfilled'
+    assert line_rows[1]['qty_fulfilled'] == pytest.approx(5.0)
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1911,6 +2058,7 @@ def test_all_case_tables_are_tenant_scoped():
         'approval_policy_steps',
         'task_groups', 'transport_handovers',
         'import_staging_rows',
+        'service_events', 'fulfillment_orders',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
