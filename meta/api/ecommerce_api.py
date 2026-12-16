@@ -639,5 +639,9 @@ def ecommerce_exceptions():
 from meta.api.ecommerce_p2_routes import (  # noqa: E402
     register_ecommerce_p2_routes,
 )
+from meta.api.ecommerce_c4_routes import (  # noqa: E402
+    register_ecommerce_c4_routes,
+)
 
 register_ecommerce_p2_routes(ecommerce_bp)
+register_ecommerce_c4_routes(ecommerce_bp)

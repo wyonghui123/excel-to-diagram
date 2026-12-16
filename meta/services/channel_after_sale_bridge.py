@@ -115,12 +115,21 @@ class ChannelAfterSaleBridgeMixin:
             'channel_after_sale_id': aid,
             'auto_create': as_bool(
                 data.get('auto_create', data.get('auto', True)), True),
+            # warranty 只读快照：无数据统一为 none，规则可放开窗口/免退货费
+            'warranty_status': str(
+                data.get('warranty_status')
+                or record.get('warranty_status') or 'none'),
         }
         if after_sale_type == 'reship':
             service_payload['exchange_mode'] = data.get(
                 'exchange_mode') or 'reship'
         for key in ('as_of', 'delivered_at', 'refund_mode',
-                    'replacement_qty', 'exchange_mode', 'description'):
+                    'replacement_qty', 'exchange_mode', 'description',
+                    'is_quality_issue', 'buyer_tier', 'return_rate',
+                    'return_count_90d', 'disposition_suggested',
+                    'item_tag', 'member_tier_rank',
+                    'platform_arbitration_status', 'payment_status',
+                    'is_logistics_intercepted', 'order_fulfillment_type'):
             if key in data:
                 service_payload[key] = data[key]
 

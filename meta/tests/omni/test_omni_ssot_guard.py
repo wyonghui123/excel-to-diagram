@@ -503,6 +503,12 @@ def test_g_gen_2_channel_services_do_not_write_protected_facts():
     assert not offenders, '渠道服务直写受保护事实表: %s' % offenders
     # 初始平台单销售单落库由映射服务承担（唯一入口），其余渠道服务不得插入
     assert sales_order_inserters <= {'channel_order_map_service.py'}
+    # C4-T3: 平台客服入口只做薄委托，不含任何写 SQL
+    c4_text = (REPO_ROOT / 'meta' / 'api' /
+               'ecommerce_c4_routes.py').read_text(encoding='utf-8')
+    for pattern in (r'\bINSERT\s+INTO\b', r'\bUPDATE\s+\w+\s+SET\b',
+                    r'\bDELETE\s+FROM\b'):
+        assert re.search(pattern, c4_text, re.IGNORECASE) is None, pattern
 
 
 def test_g_gen_6_order_read_model_single_and_exception_center():
@@ -594,6 +600,17 @@ def test_g_gen_8_platform_review_validates_before_review_single_path():
                   'RULE_FIELD_MISSING', 'status=409'):
         assert token in review_body, token
     assert 'ChannelRuleService(_ds()).review_order(' in review_body
+    # C4-T3: 平台代理下单入口引用 intake_order(source='agent', operator_id)
+    c4_text = (REPO_ROOT / 'meta' / 'api' /
+               'ecommerce_c4_routes.py').read_text(encoding='utf-8')
+    for token in ('/orders/<int:order_id>/agent-intake', '.agent_intake(',
+                  "operator_id=body.get('operator_id')",
+                  'VALIDATION_REJECTED', 'VALIDATION_HOLD',
+                  'RULE_FIELD_MISSING', 'status=409'):
+        assert token in c4_text, token
+    shell_text = (REPO_ROOT / 'meta' / 'services' /
+                  'channel_exception_service.py').read_text(encoding='utf-8')
+    assert "source='agent'" in shell_text and 'operator_id' in shell_text
 
 
 def test_g_gen_8_validation_block_zero_side_effects_and_reject_delegates():
@@ -686,6 +703,19 @@ def test_g_gen_11_after_sale_delegates_evidence_and_approval():
     for token in ('APPROVAL_REQUIRED', 'AFTER_SALE_EARLY_REFUND_BLOCKED',
                   'self.refund_port is None'):
         assert token in early_body, token
+    # C4-T3: 平台售后桥透传 warranty_status（无数据 none）走统一 after_sale
+    bridge_text = (REPO_ROOT / 'meta' / 'services' /
+                   'channel_after_sale_bridge.py').read_text(encoding='utf-8')
+    assert "'warranty_status'" in bridge_text and "'none'" in bridge_text
+    for key in ('is_quality_issue', 'buyer_tier', 'return_rate',
+                'return_count_90d', 'disposition_suggested'):
+        assert "'%s'" % key in bridge_text, key
+    shell_text = (REPO_ROOT / 'meta' / 'services' /
+                  'channel_exception_service.py').read_text(encoding='utf-8')
+    for token in ('def agent_intake(', 'request_compensation',
+                  'def case_360(', 'OmniOrderFlowService',
+                  'OmniReadModelService'):
+        assert token in shell_text, token
 
 
 def test_t5_case360_readonly_and_compensation_budget_approval():
