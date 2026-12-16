@@ -214,6 +214,11 @@
 - 可视化规则设计器：触发条件 = B20 dry-run + B21 L2 边界成熟，且 L2 配置已具审计/回滚。
 - AI 规则提案：仅允许作为「规则消费者 + 只读提案」，不得自动改写 YAML/DB；需 guardrails（权限/审计/回滚/人工审批）后再评估。
 
+**评估结论（2026-12-16）**：三项均**不排期实现**，本轮无代码/依赖新增，触发条件不变、按上列条件重评。
+1. 条件规则/决策表：现有 1503 条规则均为单条件声明式（状态迁移/删除/状态字段/取号/审批/动作/doc_effect），编目与执行矩阵已覆盖；引入 DMN/FEEL 需新增第三方引擎、表达式沙箱与审计轨迹，且会绕过现有规则 ID/指纹/变更报告治理链路，收益不抵成本。重评前提见触发条件，且需先有「规则 ID ↔ 决策表单元格」映射方案与变更审计扩展。
+2. 可视化规则设计器：规则真源为 L1 平台 YAML（只读），L2 租户配置尚在 B21 最小切片、未具备在线编辑的审计/回滚与租户隔离验证；在 B20 dry-run 与 B21 L2 审计回滚落地前开发设计器会提供无治理的写入路径，判定不做。
+3. AI 规则提案：现阶段仅允许人工按 B19 流程（`rule_impact` 影响面 → `rule_change_reports.json` 登记含 `spec_ref` → `rule_preflight` 全绿）变更规则；AI 自动改写 YAML/DB 缺少权限边界、审计、回滚与人工审批四道护栏，判定不排期，待 guardrails 落地后另行评估。
+
 ## 11. 并行 WIP 边界与提交纪律
 
 - 不得修改/暂存/提交他人 WIP：`meta/schemas/task.yaml`、`meta/schemas/generated_schema.sql`、`meta/api/self_service_api.py`、`meta/core/app_builder.py`、`meta/server.py`、`meta/tests/layering_baseline.json`、`meta/uid_type_codes.yaml`、`meta/api/performance_api.py`、`v578__hcm_performance_metadata.py`、`meta/schemas/performance_*.yaml` 等 performance 域未跟踪文件与 `meta/tests/service/performance/`、`docs/superpowers/specs/2026-10-29-so-wave3/evidence/b4b_orchestration_e2e.json`。
@@ -259,7 +264,7 @@
 | B19 | `ffff6582` | `rule_catalog --check` OK（1503 条，digest `d4c68d36ecee`，enforced 1409 / declared_only 7 / bypassable 87）；`rule_impact` 正向/负向用例与 `--file` CLI 可用；`rule_change_reports` 守卫（含反向未登记失败、登记/环境变量豁免）7 passed；`rule_preflight` ALL PASS（6 项）；`test_domain_rule_id_guards/config_guards` 23 passed；`test_migrations_contracts` 37 passed（含等价归一新增用例） |
 | B20 | — | — |
 | B21 | — | — |
-| B22 | — | 推迟（仅评估） |
+| B22 | —（仅评估，无代码） | 评估结论：条件规则/决策表、可视化设计器、AI 规则提案三项均不排期，理由与重评触发条件见 §10 |
 
 ### B14 实施记录（2026-12-16）
 
@@ -479,3 +484,33 @@
 - `python d:\filework\test.py --file meta/tests/service/migration/test_migrations_contracts.py` → 37 passed（exit 0）。
 - `python scripts/gen_specs_index.py --check`：本轮回填 §14 后由 `gen_specs_index.py` 重生成索引并与本 spec 同提交（B19 功能提交后原先器提示 spec 行数 262→449 需刷新）。
 - 并行 WIP（`task.yaml`、`self_service_api.py`、`internal_iso_guard_interceptor.py`、`service_invoice_service.py`、未跟踪 performance 文件等）未纳入本批提交。
+
+### B19 偏差补齐与 B22 评估结论（2026-12-16）
+
+**提交**：`e5e80f7a`（回滚：`git revert e5e80f7a`）。
+
+**结论**：B19 复核发现的 4 处偏差已补齐——影响面 CLI 增加 API/UI 引用、变更审计报告新增 `spec_ref` 与 spec 实施记录联动、统一预检并入 `platform_check`、B22 补出评估结论（三项 P2 均不排期，见 §10）；另明确 `bo_completeness` 默认 dev DB 34 条既有 ERROR 的处置口径。
+
+**1. 影响面 CLI 补 API/UI 引用**（`meta/tools/rule_impact.py`）
+- `services` 收窄为 `meta/services/` + `meta/core/`；新增独立 `api`（`meta/api/`）与 `ui`（`src/`，仅 `.js/.ts/.vue/.tsx/.jsx`）分桶，`counts/affected` 与人类输出同步增加 `api`/`ui`。
+- 实测 `python -m meta.tools.rule_impact --rule sales_order:deletion:restrict --json` → `rules 1 / services 98 / api 10 / ui 7 / tests 236 / seeds 2 / migrations 74`（exit 0）；守卫用例覆盖 API/UI 命中、`.md` 非 UI 排除与未知规则空桶。
+
+**2. 变更审计与 spec 实施记录联动**（`meta/tools/rule_catalog.py`、`meta/config/rule_change_reports.json`）
+- `validate_reports` / `check_change_reports` 新增必填 `spec_ref`：指向仓库内存在的 spec 实施记录文件，且文件内容须包含该报告 `batch` 批次号；`rule_preflight` 审计传入仓库根。
+- 守卫测试补充 3 条反向断言：`spec_ref` 指向不存在的 spec、spec 未记录该批次、`spec_ref` 为空均失败；正向登记使用 `docs/specs/spec-domain-rule-config-completion-p3-2026-12-16.md#B19` 通过。
+
+**3. 统一预检并入 `platform_check`**（`meta/tools/rule_preflight.py`）
+- `_steps` 新增 `python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy`，预检共 7 项（含变更审计），任一失败 exit 1。
+- 终验（`d:\filework\test_temp\b19_preflight3.txt`）：`lint_metamodel` PASS（`--rule-ids 1520/0`）、`declaration_gate` PASS（0/0）、`platform_check` PASS（ERROR 0，1 条既有基线豁免 WARN）、`migration_equivalence` PASS（基线 `equiv-20261216`，差异 0）、`rule_catalog` PASS（1503 / digest `d4c68d36ecee`）、`rule_execution_matrix` PASS（exempt=7）、`rule_change_reports` PASS（added=0 changed=0 removed=0）→ `ALL PASS (7 checks)`（exit 0；并行负载下总耗时约 870s）。
+
+**4. 生成物同步**（`meta/generated/rule_execution_matrix.json`、`meta/generated/rule_catalog.json`）
+- 并行主线提交（`refactor(tenant) B112–B117`）改动服务/API 行号与 `permission_set_service.py` 删除守卫后，B18 矩阵产物陈旧（`rule_execution_matrix --check` 报不一致）；按工具 `--write` 重生成矩阵，编目随之仅变化 `permission_set:deletion:cascade` 的 `bypass` 字段 1 行，未带入并行 WIP 文件内容。
+
+**5. B22 评估结论**：见 §10「评估结论（2026-12-16）」与 §14 B22 行；仅文档结论，无代码/依赖新增。
+
+**6. 遗留项处置**：`python -m meta.core.bo_completeness --check` 默认 dev DB 汇总仍报 34 条既有种子缺失 ERROR（与规则 ID/编目无关；B15 出口以 fresh 重建 / 升级双路径 0 ERROR 为准）。本 spec 不扩展修复范围，该 34 条作为既有数据补齐 backlog 另行处理，不在 B14–B22 验收口径内。
+
+**7. 验证结果**
+- `python d:\filework\test.py --file meta/tests/architecture/test_rule_governance_guards.py` → 7 passed（exit 0；`b19_guard4.txt`，慢文件提示为既有 perf-gate 画像提示）。
+- `python -m meta.tools.rule_catalog --check` → OK（exit 0）；`python -m meta.tools.rule_execution_matrix --check` → OK（exit 0，重生成后）。
+- 并行 WIP（`task.yaml`、`self_service_api.py`、`service_invoice_service.py`、未跟踪 performance 文件等）未纳入本提交。
