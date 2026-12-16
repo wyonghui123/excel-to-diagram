@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from meta.services.channel_adapter_registry import get_adapter
-from meta.services.channel_common import (
+from meta.services.adapter_registry import get_adapter
+from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
     rows, table_has_column, transaction_scope, write_audit,
 )
-from meta.services.channel_rule_service import ChannelRuleService
+from meta.services.omni_order_rule_service import OmniOrderRuleService
 from meta.services.omni_pickup_service import OmniPickupService
 from meta.services.omni_routing_service import OmniRoutingService
 from meta.services.omni_store_fulfillment_service import (
@@ -28,12 +28,13 @@ FEEDBACK_OBJECT_TYPE = 'order_feedback'
 
 
 class OmniOrderFlowService:
-    def __init__(self, data_source, rule_service: Optional[ChannelRuleService] = None,
+    def __init__(self, data_source,
+                 rule_service: Optional[OmniOrderRuleService] = None,
                  routing_service: Optional[OmniRoutingService] = None,
                  pickup_service: Optional[OmniPickupService] = None,
                  store_service: Optional[OmniStoreFulfillmentService] = None):
         self.ds = data_source
-        self.rules = rule_service or ChannelRuleService(data_source)
+        self.rules = rule_service or OmniOrderRuleService(data_source)
         self.routing = routing_service or OmniRoutingService(data_source)
         self.pickup = pickup_service or OmniPickupService(data_source)
         self.store = store_service or OmniStoreFulfillmentService(data_source)

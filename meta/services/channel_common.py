@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from meta.services.omni_common import (  # noqa: F401 - 复用错误与通用工具
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
     parse_date, rows, scoped_rows, table_has_column, tenant_clause, tenant_id,
-    today, transaction_scope,
+    today, transaction_scope, write_audit,
 )
 
 PLATFORM_CODES = frozenset({
@@ -23,26 +23,6 @@ INTERNAL_EVENTS = frozenset({
 
 def sha256_hex(text: str) -> str:
     return hashlib.sha256(str(text or '').encode('utf-8')).hexdigest()
-
-
-def write_audit(data_source: Any, object_type: str, object_id: int,
-                action: str, old: Any = None, new: Any = None,
-                actor: Any = None, extra: Any = None) -> None:
-    if not table_has_column(data_source, 'audit_logs', 'action'):
-        return
-    try:
-        data_source.execute(
-            'INSERT INTO audit_logs (created_by, updated_by, log_category, '
-            'log_level, object_type, object_id, action, field_name, old_value, '
-            'new_value, extra_data, created_at) '
-            "VALUES (?, ?, 'business', 'INFO', ?, ?, ?, '*', ?, ?, ?, ?)",
-            [str(actor or 'system'), str(actor or 'system'), object_type,
-             as_int(object_id), action,
-             dumps_json(old) if old is not None else None,
-             dumps_json(new) if new is not None else None,
-             dumps_json(extra) if extra is not None else None, now()])
-    except Exception:  # noqa: BLE001 - 审计失败不阻断业务
-        pass
 
 
 def create_exception_task(data_source: Any, title: str, description: str,

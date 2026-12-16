@@ -6,7 +6,7 @@
   · 全渠道域错误统一为 ``OmniError(code, message, details, http_status)``；
   · raw SQL 读语句经 :func:`scoped_rows` 注入租户谓词；写语句显式带 ``tenant_id``；
   · 事务由 :func:`transaction_scope` 打开（支持嵌套透传）；
-  · 本模块不写任何业务表。
+  · 本模块不写任何业务事实表（仅提供审计辅助 :func:`write_audit`）。
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ __all__ = (
     'OmniError', 'now', 'today', 'tenant_id', 'rows', 'scoped_rows',
     'transaction_scope', 'loads_json', 'dumps_json', 'add_minutes',
     'as_int', 'as_float', 'as_bool', 'parse_date',
-    'table_has_column', 'tenant_clause',
+    'table_has_column', 'tenant_clause', 'write_audit',
 )
 
 
@@ -154,6 +154,27 @@ def tenant_clause(data_source: Any, table: str, column: str = 'tenant_id',
         return '', []
     prefix = alias + '.' if alias else ''
     return ' AND {0}{1} = ?'.format(prefix, column), [tenant_id()]
+
+
+def write_audit(data_source: Any, object_type: str, object_id: int,
+                action: str, old: Any = None, new: Any = None,
+                actor: Any = None, extra: Any = None) -> None:
+    """审计辅助：audit_logs 不可用或写入失败时静默降级，不阻断业务。"""
+    if not table_has_column(data_source, 'audit_logs', 'action'):
+        return
+    try:
+        data_source.execute(
+            'INSERT INTO audit_logs (created_by, updated_by, log_category, '
+            'log_level, object_type, object_id, action, field_name, old_value, '
+            'new_value, extra_data, created_at) '
+            "VALUES (?, ?, 'business', 'INFO', ?, ?, ?, '*', ?, ?, ?, ?)",
+            [str(actor or 'system'), str(actor or 'system'), object_type,
+             as_int(object_id), action,
+             dumps_json(old) if old is not None else None,
+             dumps_json(new) if new is not None else None,
+             dumps_json(extra) if extra is not None else None, now()])
+    except Exception:  # noqa: BLE001 - 审计失败不阻断业务
+        pass
 
 
 @contextmanager

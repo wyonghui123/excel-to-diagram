@@ -2,6 +2,7 @@
 """全渠道 O1 · 架构守卫 / 单一事实源（SSOT）静态检查（O1-T6）。"""
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -27,6 +28,7 @@ NEW_SERVICE_FILES = [
     REPO_ROOT / 'meta' / 'services' / 'omni_pickup_service.py',
     REPO_ROOT / 'meta' / 'services' / 'omni_promise_service.py',
     REPO_ROOT / 'meta' / 'services' / 'omni_store_fulfillment_service.py',
+    REPO_ROOT / 'meta' / 'services' / 'omni_order_rule_service.py',
     REPO_ROOT / 'meta' / 'services' / 'channel_rule_service.py',
     REPO_ROOT / 'meta' / 'services' / 'channel_inventory_sync_service.py',
     REPO_ROOT / 'meta' / 'services' / 'delivery_restriction_service.py',
@@ -174,6 +176,32 @@ def test_rule_engine_has_no_script_eval_and_no_platform_branches():
                 'omni_rules_dsl.py').read_text(encoding='utf-8')
     assert 'eval(' not in dsl_text
     assert 'MAX_DEPTH' in dsl_text and 'MAX_LEAVES' in dsl_text
+
+
+def test_omni_services_do_not_import_channel_modules():
+    """G-GEN-1: meta/services/omni_*.py 禁止 import channel_* / meta.services.channel_*。"""
+    services_dir = REPO_ROOT / 'meta' / 'services'
+    omni_files = sorted(services_dir.glob('omni_*.py'))
+    assert omni_files, 'omni_* 服务文件缺失'
+    offenders = []
+    for path in omni_files:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            modules = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ''
+                modules = [base]
+                if base == 'meta.services':
+                    modules.extend(
+                        '%s.%s' % (base, alias.name)
+                        for alias in node.names)
+            for module in modules:
+                if any(part.startswith('channel_')
+                       for part in module.split('.')):
+                    offenders.append((path.name, module))
+    assert not offenders, 'omni_* 反向依赖 channel_*: %s' % sorted(set(offenders))
 
 
 def test_channel_superset_and_blueprint_registered():
