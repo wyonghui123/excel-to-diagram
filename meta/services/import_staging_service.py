@@ -25,6 +25,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from meta.core.coercion import now_iso
+from meta.core.tenant_sql_guard import tenant_scoped_execute
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ class ImportStagingService:
             self.ds.begin_transaction()
             try:
                 for params in rows_to_insert:
-                    self.ds.execute(INSERT_SQL, params)
+                    tenant_scoped_execute(self.ds, INSERT_SQL, params)
                 self.ds.commit()
             except Exception:
                 self.ds.rollback()
@@ -242,7 +243,7 @@ class ImportStagingService:
                 )
             remaining_status = (
                 'imported' if int(sheet_result.get('failed') or 0) == 0 else 'valid')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ? WHERE batch_no = ? '
                 "AND object_type = ? AND status = 'pending'" % TABLE,
                 (remaining_status, batch_no, object_type))
@@ -255,7 +256,7 @@ class ImportStagingService:
                   error_message: Optional[str]) -> int:
         if status not in STATUSES:
             raise ImportStagingError('非法状态: %s' % status)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'UPDATE %s SET status = ?, error_field = ?, error_code = ?, '
             'error_message = ? WHERE batch_no = ? AND object_type = ? '
             'AND row_no = ?' % TABLE,
@@ -268,13 +269,13 @@ class ImportStagingService:
         """批次是否仍存在 staging 行（批次身份由行反向聚合，无批次表）。"""
         if not batch_no:
             return False
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT 1 FROM %s WHERE batch_no = ? LIMIT 1' % TABLE, (batch_no,))
         return cursor.fetchone() is not None
 
     def summary(self, batch_no: str) -> Dict[str, Any]:
         """批次汇总：按 status 实时聚合 + TTL。"""
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT status, COUNT(*) FROM %s WHERE batch_no = ? '
             'GROUP BY status' % TABLE, (batch_no,))
         counts = {status: 0 for status in STATUSES}
@@ -314,12 +315,12 @@ class ImportStagingService:
             where = ' WHERE object_type = ?'
             params.append(object_type)
 
-        total_row = self.ds.execute(
+        total_row = tenant_scoped_execute(self.ds, 
             'SELECT COUNT(DISTINCT batch_no) FROM %s%s' % (TABLE, where),
             tuple(params)).fetchone()
         total = int(total_row[0]) if total_row else 0
 
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT batch_no, MAX(batch_run_id), MIN(created_at), COUNT(*), '
             "SUM(CASE WHEN status = 'invalid' THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), "
@@ -353,7 +354,7 @@ class ImportStagingService:
         return items, total
 
     def batch_info(self, batch_no: str) -> Optional[Dict[str, Any]]:
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT MIN(created_at), MAX(batch_run_id) FROM %s WHERE batch_no = ?'
             % TABLE, (batch_no,))
         row = cursor.fetchone()
@@ -395,12 +396,12 @@ class ImportStagingService:
             params.append(object_type)
         clause = ' WHERE ' + ' AND '.join(where)
 
-        total_row = self.ds.execute(
+        total_row = tenant_scoped_execute(self.ds, 
             'SELECT COUNT(*) FROM %s%s' % (TABLE, clause),
             tuple(params)).fetchone()
         total = int(total_row[0]) if total_row else 0
 
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT id, batch_run_id, batch_no, object_type, row_no, status, '
             'error_field, error_code, error_message, target_record_id, '
             'created_at FROM %s%s ORDER BY object_type, row_no '
@@ -412,7 +413,7 @@ class ImportStagingService:
 
     def get_row(self, batch_no: str, object_type: str, row_no: int
                 ) -> Optional[Dict[str, Any]]:
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT * FROM %s WHERE batch_no = ? AND object_type = ? '
             'AND row_no = ?' % TABLE, (batch_no, object_type, int(row_no)))
         row = cursor.fetchone()
@@ -426,7 +427,7 @@ class ImportStagingService:
     # ---------------------------------------------------------------- 错误报告
     def write_error_report(self, batch_no: str) -> str:
         """生成批次错误报告 CSV（UTF-8 BOM，可直接 Excel 打开）。"""
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'SELECT object_type, row_no, error_field, error_code, '
             "error_message FROM %s WHERE batch_no = ? AND status = 'invalid' "
             'ORDER BY object_type, row_no' % TABLE, (batch_no,))
@@ -470,7 +471,7 @@ class ImportStagingService:
 
         self.ds.begin_transaction()
         try:
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'DELETE FROM %s WHERE batch_no IN ('
                 ' SELECT batch_no FROM %s GROUP BY batch_no'
                 ' HAVING MIN(created_at) < ?'

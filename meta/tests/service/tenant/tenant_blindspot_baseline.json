@@ -334,7 +334,7 @@
    "join_tenant": 1
   },
   "meta/services/import_staging_service.py": {
-   "pct_dynamic": 13,
+   "pct_dynamic": 1,
    "join_tenant": 0
   },
   "meta/services/integration_connection_service.py": {

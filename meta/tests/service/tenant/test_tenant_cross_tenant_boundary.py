@@ -24,6 +24,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B18 InventoryPostingService（库存过账 / 余额重建隔离）
   B19 InternalIsoPairingService（内部购销配对读取 / 传播写回）
   B20 approval_policy_admin_service（审批策略三表读写隔离）
+  B21 TransportExecutionService（月台交接 / 趟次 / 上架前置隔离）
+  B22 ImportStagingService（导入暂存行落库 / 汇总 / 回写隔离）
 """
 
 from __future__ import annotations
@@ -1783,6 +1785,108 @@ def test_transport_execution_cross_tenant_isolated(tmp_path):
     assert [r['tenant_id'] for r in raw_wt] == [1]
 
 
+# ---------------------------------------------------------------------------
+# B22 ImportStagingService（导入暂存行落库 / 汇总 / 回写 / 清理）
+# ---------------------------------------------------------------------------
+
+def test_import_staging_cross_tenant_isolated(tmp_path):
+    from openpyxl import Workbook
+    from meta.services.import_staging_service import ImportStagingService
+
+    ds = _ds(tmp_path, 'import_staging_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE import_staging_rows (id INTEGER PRIMARY KEY, '
+            'batch_run_id INTEGER, batch_no TEXT, object_type TEXT, '
+            'row_no INTEGER, raw_payload TEXT, status TEXT, error_field TEXT, '
+            'error_code TEXT, error_message TEXT, target_record_id INTEGER, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        # 租户 1：批次 STG-T1（2 行 pending）+ 过期批次 STG-OLD1
+        ds.execute(
+            "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
+            "raw_payload, status, created_at, tenant_id) VALUES "
+            "(1, 'STG-T1', 'item', 1, '{}', 'pending', '2026-12-15 10:00:00', 1)")
+        ds.execute(
+            "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
+            "raw_payload, status, created_at, tenant_id) VALUES "
+            "(2, 'STG-T1', 'item', 2, '{}', 'pending', '2026-12-15 10:00:00', 1)")
+        ds.execute(
+            "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
+            "raw_payload, status, created_at, tenant_id) VALUES "
+            "(3, 'STG-OLD1', 'item', 1, '{}', 'pending', '2020-01-01 00:00:00', 1)")
+        # 租户 2：同名批次 STG-T1（独立）+ 过期批次 STG-OLD2
+        ds.execute(
+            "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
+            "raw_payload, status, created_at, tenant_id) VALUES "
+            "(4, 'STG-T1', 'item', 1, '{}', 'pending', '2026-12-15 10:00:00', 2)")
+        ds.execute(
+            "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
+            "raw_payload, status, created_at, tenant_id) VALUES "
+            "(5, 'STG-OLD2', 'item', 1, '{}', 'pending', '2020-01-01 00:00:00', 2)")
+
+    svc = ImportStagingService(ds, export_root=str(tmp_path / 'exports'))
+
+    with tenant_scope(1):
+        assert svc.has_batch('STG-T1') is True
+        assert svc.has_batch('STG-OLD2') is False
+        assert svc.summary('STG-T1')['total'] == 2
+        assert svc.summary('STG-OLD2')['total'] == 0
+        batches, total = svc.list_batches()
+        assert total == 2
+        assert {row['batch_no'] for row in batches} == {'STG-T1', 'STG-OLD1'}
+        rows, row_total = svc.list_rows('STG-T1')
+        assert row_total == 2 and len(rows) == 2
+        assert svc.get_row('STG-T1', 'item', 1)['id'] == 1
+        assert svc.get_row('STG-T1', 'item', 3) is None
+
+        # 跨租户回写：租户 2 的行改不动
+        assert svc._mark_row('STG-T1', 'item', 1, 'skipped',
+                             None, None, 'x') >= 1
+        svc.apply_result('STG-T1', {'item': {'failed': 0}})
+        info = svc.batch_info('STG-T1')
+        assert info is not None
+
+    with tenant_scope(2):
+        rows2, total2 = svc.list_rows('STG-T1')
+        assert total2 == 1
+        assert rows2[0]['id'] == 4
+        assert rows2[0]['status'] == 'pending'
+        assert svc.get_row('STG-T1', 'item', 1)['id'] == 4
+        assert svc.get_row('STG-T1', 'item', 2) is None
+
+    # stage_workbook 写入按租户落 tenant_id
+    book_path = tmp_path / 'staging.xlsx'
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Items'
+    ws.append(['code', 'name'])
+    ws.append(['A1', '甲'])
+    wb.save(str(book_path))
+    sheets = [{'name': 'Items', 'object_type': 'item',
+               'columns': ['code', 'name']}]
+    with tenant_scope(1):
+        staged1 = svc.stage_workbook('STG-INS', str(book_path), sheets)
+        assert staged1['staged_rows'] == 1
+    with tenant_scope(2):
+        staged2 = svc.stage_workbook('STG-INS', str(book_path), sheets)
+        assert staged2['staged_rows'] == 1
+        rows_ins, total_ins = svc.list_rows('STG-INS')
+        assert total_ins == 1
+
+    raw_ins = ds.query(
+        "SELECT tenant_id FROM import_staging_rows WHERE batch_no = 'STG-INS'")
+    assert sorted(r['tenant_id'] for r in raw_ins) == [1, 2]
+
+    # purge_expired 只清理本租户过期批次
+    with tenant_scope(1):
+        assert svc.purge_expired(ttl_days=7) == 1
+        assert svc.has_batch('STG-OLD1') is False
+    with tenant_scope(2):
+        assert svc.has_batch('STG-OLD2') is True
+        assert svc.purge_expired(ttl_days=7) == 1
+        assert svc.has_batch('STG-OLD2') is False
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1806,6 +1910,7 @@ def test_all_case_tables_are_tenant_scoped():
         'approval_policies', 'approval_policy_conditions',
         'approval_policy_steps',
         'task_groups', 'transport_handovers',
+        'import_staging_rows',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
