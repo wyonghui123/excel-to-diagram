@@ -16,6 +16,7 @@ from meta.services.channel_listing_service import ChannelListingService
 from meta.services.channel_order_map_service import ChannelOrderMapService
 from meta.services.channel_rule_service import ChannelRuleService
 from meta.services.channel_shop_service import ChannelShopService
+from meta.services.channel_waybill_service import ChannelWaybillService
 from meta.services.delivery_restriction_service import (
     DeliveryRestrictionService,
 )
@@ -388,6 +389,119 @@ def ecommerce_review_metrics():
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': data})
+
+
+# ------------------------------------------------------------------ 面单/发货/轨迹
+@ecommerce_bp.route('/channel-shops/<int:shop_id>/capabilities', methods=['GET'])
+@require_permission('channel_shop:read')
+def get_channel_shop_capabilities(shop_id: int):
+    try:
+        record = ChannelWaybillService(_ds()).capabilities(shop_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': record})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/waybills', methods=['POST'])
+@require_permission('sales_order:update')
+def request_channel_waybill(order_id: int):
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).request_waybill(
+            order_id, payload=body.get('waybill') or body,
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/waybills/printed',
+                    methods=['POST'])
+@require_permission('sales_order:update')
+def mark_channel_waybill_printed(order_id: int):
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).mark_printed(
+            order_id, body.get('shipment_no'), printer=body.get('printer'),
+            copies=body.get('copies') or 1, actor=_actor(),
+            moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/shipments', methods=['POST'])
+@require_permission('sales_order:update')
+def ship_channel_order_shipments(order_id: int):
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).ship_shipments(
+            order_id, shipments=body.get('shipments') or body.get('shipment'),
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/shipments/check-deadlines', methods=['POST'])
+@require_permission('sales_order:update')
+def check_channel_shipment_deadlines():
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).check_shipment_deadlines(
+            moment=body.get('now') or None,
+            warning_hours=body.get('warning_hours') or 2)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/tracking/pull', methods=['POST'])
+@require_permission('sales_order:update')
+def pull_channel_order_tracking(order_id: int):
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).pull_tracking(
+            order_id, shipment_no=body.get('shipment_no'),
+            tracking_events=body.get('tracking_events'),
+            actor=_actor(), moment=body.get('now') or None,
+            stalled_hours=body.get('stalled_hours') or 72)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/privacy-numbers/refresh',
+                    methods=['POST'])
+@require_permission('sales_order:update')
+def refresh_channel_privacy_number(order_id: int):
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).refresh_privacy_number(
+            order_id, body.get('shipment_no'),
+            privacy_number_ref=body.get('privacy_number_ref'),
+            expires_at=body.get('expires_at'),
+            force=bool(body.get('force')),
+            new_expires_at=body.get('new_expires_at'),
+            actor=_actor(), moment=body.get('now') or None,
+            within_hours=body.get('within_hours') or 24)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/fulfillment-risks/audit', methods=['POST'])
+@require_permission('sales_order:update')
+def audit_channel_fulfillment_risks():
+    body = _body()
+    try:
+        result = ChannelWaybillService(_ds()).audit_fulfillment_risks(
+            moment=body.get('now') or None,
+            collect_hours=body.get('collect_hours') or 24,
+            stalled_hours=body.get('stalled_hours') or 72)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
 
 
 # ------------------------------------------------------------------ 只读读模型

@@ -30,6 +30,18 @@ EVENT_TYPE_MAP = {
 class TaobaoAdapter(ChannelAdapterBase):
     channel_code = 'taobao'
 
+    def capabilities(self) -> Dict[str, Any]:
+        return {
+            'waybill': True,
+            'shipment_feedback': True,
+            'shipment_info_upload_required': False,
+            'tracking': True,
+            'privacy_number_refresh': True,
+            'return_label': True,
+            'pickup_feedback': True,
+            'inventory_push': True,
+        }
+
     def authorize_url(self, state: str) -> str:
         return 'https://oauth.taobao.com/authorize?response_type=code&state=%s' % state
 
@@ -98,6 +110,119 @@ class TaobaoAdapter(ChannelAdapterBase):
         if not cipher_ref:
             return {'plain': {}, 'masked': {}}
         return None
+
+    def get_waybill(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        external_order_no = str(data.get('external_order_no') or '').strip()
+        if not external_order_no:
+            return {'accepted': False, 'error_code': 'ORDER_REQUIRED',
+                    'error_message': '缺少 external_order_no'}
+        carrier = str(data.get('carrier_id') or data.get('carrier_code')
+                      or data.get('carrier_name') or '').strip()
+        if not carrier:
+            return {'accepted': False, 'error_code': 'CARRIER_REQUIRED',
+                    'error_message': '缺少承运商 carrier_id/carrier_name'}
+        packages = data.get('packages')
+        if not packages:
+            shipment_no = str(data.get('shipment_no') or '').strip()
+            if data.get('package_count'):
+                count = max(1, int(data.get('package_count')))
+                packages = [{'package_no': '%s-%s' % (shipment_no or '1', i + 1)}
+                            for i in range(count)]
+            elif shipment_no:
+                packages = [{'package_no': shipment_no}]
+            else:
+                return {'accepted': False, 'error_code': 'PACKAGE_REQUIRED',
+                        'error_message': '缺少包裹信息 packages/package_count/shipment_no'}
+        waybills = []
+        for index, pkg in enumerate(packages or []):
+            if not isinstance(pkg, dict):
+                pkg = {'package_no': str(pkg)}
+            package_no = str(pkg.get('package_no') or pkg.get('shipment_no')
+                             or index + 1)
+            seed = '%s|%s|%s|%s' % (external_order_no, carrier,
+                                   package_no, data.get('shop_id') or '')
+            waybill_no = 'TB%s' % hashlib.sha1(
+                seed.encode('utf-8')).hexdigest()[:12].upper()
+            waybills.append({
+                'package_no': package_no,
+                'waybill_no': waybill_no,
+                'external_ref': 'TB-WB:%s' % waybill_no,
+                'carrier_id': data.get('carrier_id'),
+                'carrier_name': data.get('carrier_name'),
+                'carrier_code': carrier,
+            })
+        first = waybills[0] if waybills else {}
+        return {
+            'accepted': True,
+            'waybill_no': first.get('waybill_no'),
+            'external_ref': first.get('external_ref'),
+            'waybills': waybills,
+            'print_data': {
+                'template': 'taobao_standard',
+                'account_ref': config.get('waybill_account_ref') if config else None,
+                'carrier': carrier,
+                'waybills': waybills,
+            },
+        }
+
+    def query_tracking(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        waybill_no = str(data.get('waybill_no') or data.get('tracking_no') or '')
+        if not waybill_no:
+            return {'accepted': False, 'error_code': 'WAYBILL_REQUIRED',
+                    'error_message': '缺少 waybill_no/tracking_no'}
+        raw_events = data.get('tracking_events') or []
+        events = []
+        for event in raw_events:
+            if not isinstance(event, dict):
+                continue
+            events.append({
+                'time': event.get('time') or event.get('event_time'),
+                'status': str(event.get('status') or 'in_transit'),
+                'description': event.get('description') or event.get('desc'),
+                'location': event.get('location'),
+            })
+        status = str(data.get('external_status') or '')
+        if events:
+            status = str(events[-1].get('status') or status or 'in_transit')
+        status = status or 'not_found'
+        last_event_at = events[-1].get('time') if events else None
+        return {
+            'accepted': True,
+            'waybill_no': waybill_no,
+            'tracking_no': str(data.get('tracking_no') or waybill_no),
+            'status': status,
+            'events': events,
+            'last_event_at': last_event_at,
+            'external_ref': 'TB-TRACK:%s' % waybill_no,
+        }
+
+    def refresh_privacy_number(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        external_order_no = str(data.get('external_order_no') or '')
+        ref = str(data.get('privacy_number_ref') or '')
+        if not external_order_no or not ref:
+            return {'accepted': False, 'error_code': 'PRIVACY_REF_REQUIRED',
+                    'error_message': '缺少 external_order_no / privacy_number_ref'}
+        seed = '%s|%s|%s' % (external_order_no, ref, data.get('requested_at') or '')
+        token = hashlib.sha1(seed.encode('utf-8')).hexdigest()[:10].upper()
+        return {
+            'accepted': True,
+            'privacy_number_ref': 'TB-PRIV:%s' % token,
+            'external_ref': 'TB-PRIV-REFRESH:%s:%s' % (ref, token),
+            'expires_at': data.get('new_expires_at') or data.get('expires_at'),
+        }
+
+    def upload_shipment_info(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        if not data.get('external_order_no') or not data.get('waybill_no'):
+            return {'accepted': False, 'error_code': 'SHIPMENT_INFO_INVALID',
+                    'error_message': '缺少 external_order_no / waybill_no'}
+        return {
+            'accepted': True,
+            'external_ref': 'TB-INFO:%s' % data.get('waybill_no'),
+        }
 
     def notify_shipment(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
         data = dict(payload or {})
