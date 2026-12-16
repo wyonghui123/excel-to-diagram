@@ -222,10 +222,11 @@ class CaseService:
         from meta.core.case_kernel.executors import register_builtin_executors
         from meta.core.hook_registry import get_hook
         from meta.services.case_executors import (
-            case_service_grc, delivery_discrepancy)
+            case_service_grc, delivery_discrepancy, omni_after_sale)
         register_builtin_executors()
         delivery_discrepancy.register_delivery_discrepancy_executors()
         case_service_grc.register_case_service_grc_executors()
+        omni_after_sale.register_omni_after_sale_executors()
         # FR-003：L3 / L4 执行器经 L0 hook 延迟解析（L1 不得 import 上层）；
         # 未完成启动装配时 get_hook 抛 HookNotRegistered，明确失败而非静默降级。
         get_hook('case_executor.maintenance')()
@@ -461,6 +462,14 @@ class CaseService:
                 '案件并发冲突（doc_version={0}）'.format(version))
         return self._load_case(case_row.get('id'))
 
+    def touch_case(self, case_id: Any, actor: str = '') -> Dict[str, Any]:
+        """仅推进 updated_by / updated_at（乐观锁 +1），不改变状态与阶段。"""
+        case_row = self._load_case(case_id)
+        if not case_row:
+            raise CaseError(CASE_NOT_FOUND, '案件不存在: {0!r}'.format(case_id))
+        fields = {'updated_by': str(actor or '')}
+        return self._update_case(case_row, **fields)
+
     def _recompute_totals(self, case_id: Any) -> None:
         rows = self._ds.query(
             'SELECT COALESCE(SUM(qty_affected), 0) AS total_qty, '
@@ -647,7 +656,8 @@ class CaseService:
                 raise CaseError(
                     CASE_PARENT_INVALID,
                     '父案例不存在: {0!r}'.format(parent_case_id))
-            if parent.get('case_type_code') != cfg.code:
+            if (parent.get('case_type_code') != cfg.code
+                    and not payload.get('allow_cross_type_parent')):
                 raise CaseError(
                     CASE_PARENT_INVALID,
                     '父子案例类型必须一致（父 {0!r} / 子 {1!r}）'.format(

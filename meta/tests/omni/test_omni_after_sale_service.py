@@ -3,8 +3,13 @@
 """全渠道 O3 通退通换：售后策略预判 / 审核执行 / 验货回补 / 退款 / 平台协同。"""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
+from meta.core import event_outbox as _event_outbox
+from meta.migrations import v575__retail_returns as v575
+from meta.migrations import v576__retail_return_inventory_align as v576
 from meta.migrations import v585__omni_after_sale_seed as v585
 from meta.services.omni_after_sale_service import OmniAfterSaleService
 from meta.services.omni_common import OmniError, dumps_json
@@ -12,6 +17,8 @@ from meta.tests.inventory_test_doubles import ITEM_ID, LOCATION_ID, ORG_ID, UOM_
 from meta.tests.omni.omni_fixtures import add_rule, build_omni_conn
 
 MOMENT = '2026-12-16 10:00:00'
+_ACTIVE_DS = None
+_DOC_SEQ = {'n': 0}
 
 EXTRA2_DDL = """
 CREATE TABLE IF NOT EXISTS case_types (
@@ -51,8 +58,11 @@ CREATE TABLE IF NOT EXISTS cases (
     reason_code TEXT,
     reason_text TEXT,
     severity TEXT DEFAULT 'minor',
+    confidential INTEGER DEFAULT 0,
     status TEXT DEFAULT 'open',
     stage TEXT DEFAULT 'triage',
+    liability_party_type TEXT,
+    liability_party_id TEXT,
     owner_user_id INTEGER,
     org_id INTEGER,
     currency TEXT DEFAULT 'CNY',
@@ -62,11 +72,23 @@ CREATE TABLE IF NOT EXISTS cases (
     opened_at DATETIME,
     opened_by TEXT,
     due_at DATETIME,
+    first_response_due_at DATETIME,
+    first_responded_at DATETIME,
     resolved_at DATETIME,
     resolved_by TEXT,
+    closed_at DATETIME,
+    closed_by TEXT,
+    close_code TEXT,
     resolution_note TEXT,
+    root_cause TEXT,
+    containment_summary TEXT,
+    reopen_count INTEGER DEFAULT 0,
+    csat_score REAL,
+    csat_comment TEXT,
+    csat_submitted_at DATETIME,
     parent_case_id INTEGER,
     external_ref TEXT,
+    doc_version INTEGER DEFAULT 1,
     remark TEXT,
     created_at DATETIME,
     created_by TEXT,
@@ -111,6 +133,10 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     refund_mode TEXT,
     refund_channel TEXT,
     exchange_mode TEXT,
+    requested_date TEXT,
+    header_discount_amount REAL DEFAULT 0,
+    header_surcharge_amount REAL DEFAULT 0,
+    tax_included INTEGER DEFAULT 1,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER DEFAULT 1
@@ -123,54 +149,229 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     item_id INTEGER,
     description TEXT,
     qty REAL,
+    qty_authorized REAL,
     uom_id INTEGER,
     unit_price REAL,
     net_amount REAL,
+    tax_base_amount REAL,
+    tax_amount REAL,
+    gross_amount REAL,
+    tax_rate_percent REAL,
+    tax_code_id INTEGER,
+    customer_item_code TEXT,
+    header_discount_amount REAL DEFAULT 0,
+    header_surcharge_amount REAL DEFAULT 0,
     plant_location_id INTEGER,
+    requested_date TEXT,
     reference_line_id INTEGER,
     return_reason TEXT,
     inventory_disposition TEXT,
     replacement_action TEXT,
+    status TEXT DEFAULT 'open',
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by TEXT,
+    updated_by TEXT,
     tenant_id INTEGER DEFAULT 1
 );
-CREATE TABLE IF NOT EXISTS retail_returns (
+CREATE TABLE IF NOT EXISTS case_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    case_id INTEGER,
+    line_no INTEGER,
+    source_line_type TEXT,
+    source_line_id INTEGER,
+    item_id INTEGER,
+    uom_id INTEGER,
+    qty_affected REAL DEFAULT 0,
+    qty_dispositioned REAL DEFAULT 0,
+    amount REAL DEFAULT 0,
+    currency TEXT DEFAULT 'CNY',
+    lot_no TEXT,
+    serial_no TEXT,
+    hu_no TEXT,
+    location_id INTEGER,
+    defect_code TEXT,
+    defect_text TEXT,
+    batch_key TEXT,
+    remark TEXT,
+    created_at DATETIME,
+    created_by TEXT,
+    updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS case_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    case_id INTEGER,
+    relation TEXT,
+    object_type TEXT,
+    object_id TEXT,
+    direction TEXT,
+    remark TEXT,
+    created_at DATETIME,
+    created_by TEXT,
+    updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS holds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    object_type TEXT,
+    record_id TEXT,
+    rule_key TEXT,
+    code TEXT,
+    reason TEXT,
+    applied_by TEXT,
+    applied_at DATETIME,
+    released_by TEXT,
+    released_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS task_idempotency (
+    id TEXT PRIMARY KEY,
+    idem_key TEXT NOT NULL UNIQUE,
+    scope TEXT NOT NULL DEFAULT 'task_attempt',
+    task_id TEXT,
+    workflow_run_id TEXT,
+    attempt INTEGER,
+    status TEXT NOT NULL DEFAULT 'claimed',
+    result TEXT,
+    created_at DATETIME,
+    completed_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS sales_order_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    order_id INTEGER,
+    line_id INTEGER,
+    schedule_no TEXT,
+    schedule_kind TEXT,
+    plant_location_id INTEGER,
+    qty REAL,
+    requested_date TEXT,
+    status TEXT DEFAULT 'planned',
+    created_at DATETIME,
+    created_by TEXT,
+    updated_at DATETIME,
+    updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS store_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    location_id INTEGER,
     store_id INTEGER,
-    original_store_id INTEGER,
-    register_id INTEGER,
-    shift_id INTEGER,
-    business_date TEXT,
-    return_no TEXT,
-    device_id TEXT,
-    local_seq INTEGER,
-    original_transaction_id INTEGER,
-    return_type TEXT DEFAULT 'customer',
-    status TEXT DEFAULT 'approved',
-    refund_tender_mode TEXT,
-    refund_total REAL,
-    occurred_at DATETIME,
-    submitted_at DATETIME,
-    operated_by_employee_id INTEGER,
+    status TEXT DEFAULT 'active',
+    day_cutoff_time TEXT DEFAULT '22:00',
+    return_window_days INTEGER DEFAULT 0,
+    price_adjust_window_days INTEGER DEFAULT 0,
+    return_to_location_id INTEGER,
+    receipt_header TEXT,
+    receipt_footer TEXT,
+    receipt_show_tax INTEGER DEFAULT 0,
+    allow_sales_return INTEGER DEFAULT 1,
     created_at DATETIME,
     created_by TEXT,
     updated_by TEXT,
-    updated_at DATETIME,
-    tenant_id INTEGER DEFAULT 1,
-    uid TEXT
+    updated_at DATETIME
 );
-CREATE TABLE IF NOT EXISTS retail_return_lines (
+CREATE TABLE IF NOT EXISTS store_cash_registers (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER DEFAULT 1,
+    store_id INTEGER,
+    code TEXT,
+    name TEXT,
+    device_id TEXT,
+    status TEXT DEFAULT 'active',
+    created_at DATETIME,
+    created_by TEXT,
+    updated_by TEXT,
+    updated_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS store_shifts (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER DEFAULT 1,
+    store_id INTEGER,
+    register_id INTEGER,
+    shift_no TEXT,
+    business_date TEXT,
+    status TEXT DEFAULT 'open',
+    opened_at DATETIME,
+    opened_by TEXT,
+    closed_at DATETIME,
+    closed_by TEXT,
+    created_at DATETIME,
+    created_by TEXT,
+    updated_by TEXT,
+    updated_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    retail_return_id INTEGER,
+    tenant_id INTEGER DEFAULT 1,
+    delivery_no TEXT,
+    doc_type TEXT,
+    direction TEXT,
+    document_category TEXT,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    source_doc_no TEXT,
+    org_id INTEGER,
+    to_location_id INTEGER,
+    planned_date TEXT,
+    received_by TEXT,
+    status TEXT DEFAULT 'draft',
+    remark TEXT,
+    created_by TEXT,
+    created_at DATETIME,
+    updated_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS delivery_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    delivery_id INTEGER,
     line_no INTEGER,
-    original_line_id INTEGER,
+    source_line_id INTEGER,
     item_id INTEGER,
     uom_id INTEGER,
-    quantity REAL,
-    unit_price REAL,
-    line_refund_amount REAL,
-    reason_code TEXT,
-    inventory_disposition TEXT,
-    tenant_id INTEGER DEFAULT 1
+    planned_qty REAL,
+    arrived_qty REAL,
+    target_stock_status TEXT,
+    status TEXT DEFAULT 'draft',
+    created_by TEXT,
+    created_at DATETIME,
+    updated_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS inventory_issues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    issue_no TEXT,
+    issue_date TEXT,
+    org_id INTEGER,
+    location_id INTEGER,
+    issue_type TEXT,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    requested_by TEXT,
+    status TEXT DEFAULT 'draft',
+    version INTEGER DEFAULT 0,
+    remark TEXT,
+    created_by TEXT,
+    created_at DATETIME,
+    updated_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS inventory_issue_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER DEFAULT 1,
+    inventory_issue_id INTEGER,
+    line_no INTEGER,
+    source_line_id INTEGER,
+    item_id INTEGER,
+    uom_id INTEGER,
+    qty REAL,
+    from_location_id INTEGER,
+    charge_basis TEXT,
+    target_stock_status TEXT,
+    line_status TEXT DEFAULT 'draft',
+    issued_qty REAL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME
 );
 CREATE TABLE IF NOT EXISTS channel_order_exts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,8 +411,16 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 
 def _build(seed_v585: bool = True):
+    global _ACTIVE_DS
     conn, ds = build_omni_conn()
+    _ACTIVE_DS = ds
+    _DOC_SEQ['n'] = 0
     conn.executescript(EXTRA2_DDL)
+    conn.executescript(_event_outbox.OUTBOX_DDL)
+    for sql in (_event_outbox.OUTBOX_INDEX_DDL,
+                _event_outbox.OUTBOX_DEDUPE_INDEX_DDL,
+                _event_outbox.OUTBOX_PENDING_INDEX_DDL):
+        conn.execute(sql)
     for table, col, ddl in (
             ('retail_transactions', 'register_id', 'INTEGER'),
             ('retail_transactions', 'shift_id', 'INTEGER'),
@@ -220,13 +429,34 @@ def _build(seed_v585: bool = True):
             ('retail_transactions', 'currency', "TEXT DEFAULT 'CNY'"),
             ('retail_transactions', 'external_order_ref', 'TEXT'),
             ('retail_transactions', 'operated_by_employee_id', 'INTEGER'),
+            ('retail_transactions', 'tenant_id', 'INTEGER DEFAULT 1'),
             ('retail_transaction_lines', 'unit_price', 'REAL DEFAULT 0'),
             ('retail_transaction_lines', 'uom_id', 'INTEGER'),
-            ('retail_transaction_lines', 'line_no', 'INTEGER')):
+            ('retail_transaction_lines', 'line_no', 'INTEGER'),
+            ('retail_transaction_lines', 'line_net', 'REAL DEFAULT 0'),
+            ('retail_transaction_lines', 'tax_code_id', 'INTEGER'),
+            ('retail_transaction_lines', 'tax_amount', 'REAL DEFAULT 0'),
+            ('retail_transaction_lines', 'tenant_id', 'INTEGER DEFAULT 1'),
+            ('items', 'item_type', "TEXT DEFAULT 'goods'"),
+            ('items', 'is_returnable', 'INTEGER DEFAULT 1'),
+            ('items', 'tenant_id', 'INTEGER DEFAULT 1')):
         try:
             conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (table, col, ddl))
         except Exception:  # noqa: BLE001
             pass
+    conn.execute(
+        "UPDATE items SET item_type = COALESCE(item_type, 'goods'), "
+        'is_returnable = COALESCE(is_returnable, 1), '
+        'tenant_id = COALESCE(tenant_id, 1)')
+    for sql in v575.TABLE_SQLS:
+        conn.execute(sql)
+    conn.executescript(v575.PAYMENTS_V575_SQL)
+    for sql in tuple(v575.PAYMENT_INDEX_SQLS) + tuple(v575.INDEX_SQLS):
+        conn.execute(sql)
+    conn.executescript(
+        'DROP VIEW IF EXISTS v_retail_returnable_lines; '
+        'CREATE VIEW v_retail_returnable_lines AS '
+        + v576.VIEW_RETURNABLE_SQL + ';')
     if seed_v585:
         v585.migrate_conn(conn)
     conn.commit()
@@ -235,7 +465,9 @@ def _build(seed_v585: bool = True):
         '(id, code, name, scope_bo, level, document_category, status) VALUES '
         "(1, 'SO_STD', '标准销售订单', 'sales_order', 'header', 'standard', 'active'),"
         "(2, 'SO_RTN', '退货单', 'sales_order', 'header', 'return', 'active'),"
-        "(3, 'SO_EXC', '换货单', 'sales_order', 'header', 'exchange', 'active')")
+        "(3, 'SO_EXC', '换货单', 'sales_order', 'header', 'exchange', 'active'),"
+        "(4, 'RE', '销售退货抬头', 'sales_order', 'header', 'return', 'active'),"
+        "(5, 'RET', '销售退货行', 'sales_order', 'line', 'return', 'active')")
     conn.execute(
         'INSERT OR REPLACE INTO sales_orders (id, order_no, document_type_id, '
         "order_date, customer_account_id, org_id, sales_org_id, currency_id, "
@@ -252,10 +484,12 @@ def _build(seed_v585: bool = True):
         "'2026-12-10 08:00:00', 1)")
     conn.execute(
         'INSERT OR REPLACE INTO sales_order_lines (id, order_id, line_no, '
-        'line_type_id, item_id, description, qty, uom_id, unit_price, '
-        'net_amount, plant_location_id, tenant_id) VALUES '
-        "(1, 1, 1, 1, 900, '测试商品', 2, 3, 100, 200, 7, 1),"
-        "(2, 2, 1, 1, 900, '高额商品', 1, 3, 1500, 1500, 7, 1)")
+        'line_type_id, item_id, description, qty, qty_authorized, uom_id, '
+        'unit_price, net_amount, tax_base_amount, tax_amount, gross_amount, '
+        'header_discount_amount, header_surcharge_amount, plant_location_id, '
+        'status, tenant_id) VALUES '
+        "(1, 1, 1, 1, 900, '测试商品', 2, 2, 3, 100, 200, 200, 0, 200, 0, 0, 7, 'open', 1),"
+        "(2, 2, 1, 1, 900, '高额商品', 1, 1, 3, 1500, 1500, 1500, 0, 1500, 0, 0, 7, 'open', 1)")
     conn.execute(
         'INSERT OR REPLACE INTO channel_order_exts (id, sales_order_id, shop_id, '
         "external_order_no, external_status) VALUES (1, 1, 5, 'TB-1001', 'PAID')")
@@ -264,20 +498,84 @@ def _build(seed_v585: bool = True):
         "default_location_id, default_return_location_id, status, tenant_id) "
         "VALUES (5, 'TB', '天猫旗舰店', 7, 7, 'active', 1)")
     conn.execute(
-        "INSERT OR REPLACE INTO retail_transactions (id, store_id, occurred_at, "
-        "status, register_id, shift_id, business_date, receipt_no, currency, "
-        "external_order_ref, operated_by_employee_id) VALUES "
-        "(101, 7, '2026-12-15 09:00:00', 'posted', 1, 1, '2026-12-15', "
+        'INSERT OR REPLACE INTO store_profiles (id, tenant_id, location_id, '
+        "store_id, status, day_cutoff_time, return_window_days, "
+        "price_adjust_window_days, return_to_location_id, allow_sales_return) "
+        "VALUES (1, 1, 7, 7, 'active', '22:00', 0, 0, 8, 1)")
+    conn.execute(
+        'INSERT OR REPLACE INTO store_cash_registers (id, tenant_id, store_id, '
+        "code, name, device_id, status) VALUES (1, 1, 7, 'C01', '收银台1', "
+        "'POS-1', 'active')")
+    conn.execute(
+        'INSERT OR REPLACE INTO store_shifts (id, tenant_id, store_id, '
+        "register_id, shift_no, business_date, status, opened_at) VALUES "
+        "(1, 1, 7, 1, 'S-001', '2026-12-15', 'open', '2026-12-15 08:00:00')")
+    conn.execute(
+        'INSERT OR REPLACE INTO retail_transactions (id, tenant_id, store_id, '
+        'occurred_at, status, register_id, shift_id, business_date, receipt_no, '
+        'currency, external_order_ref, operated_by_employee_id) VALUES '
+        "(101, 1, 7, '2026-12-15 09:00:00', 'posted', 1, 1, '2026-12-15', "
         "'R-001', 'CNY', 'POS-1', 5)")
     conn.execute(
-        "INSERT OR REPLACE INTO retail_transaction_lines (id, transaction_id, "
-        "item_id, quantity, unit_price, uom_id, line_no) VALUES "
-        "(201, 101, 900, 1, 100, 3, 1)")
+        'INSERT OR REPLACE INTO retail_transaction_lines (id, tenant_id, '
+        'transaction_id, item_id, quantity, unit_price, uom_id, line_no, '
+        'line_net, tax_code_id, tax_amount) VALUES '
+        "(201, 1, 101, 900, 1, 100, 3, 1, 100, NULL, 0)")
+    conn.execute(
+        'INSERT OR REPLACE INTO retail_payments (id, tenant_id, transaction_id, '
+        'line_no, direction, tender_type, amount, status) VALUES '
+        "(1, 1, 101, 1, 'in', 'cash', 100, 'registered')")
     conn.execute(
         "UPDATE location_fulfillment_profiles SET return_to_location_id = 8 "
         "WHERE location_id = ?", [LOCATION_ID])
     conn.commit()
     return conn, ds
+
+
+class _StubRefundPort:
+    """测试用退款端口：返回待 L1 审批的退款单。"""
+
+    def __init__(self):
+        self.calls = []
+
+    def request_refund(self, request):
+        self.calls.append(request)
+        return {'status': 'pending_l1', 'refund_id': 'L1-STUB'}
+
+
+@pytest.fixture(autouse=True)
+def _after_sale_env(monkeypatch):
+    import meta.services.equipment_case_executor  # noqa: F401
+    import meta.services.inventory_case_executor  # noqa: F401
+    from meta.core import bo_framework as _bf_mod
+    from meta.services import sales_order_return_actions as _so_ra
+    from meta.services.document_number_service import DocumentNumberService
+
+    def _fake_allocate(self, object_type, payload, *, required=False):
+        _DOC_SEQ['n'] += 1
+        return 'SO-AS-%04d' % _DOC_SEQ['n']
+
+    monkeypatch.setattr(DocumentNumberService, 'allocate_for', _fake_allocate)
+    monkeypatch.setattr(_so_ra, 'ensure_idempotency_table', lambda ds: None)
+
+    table_map = {
+        'sales_order': 'sales_orders',
+        'sales_order_line': 'sales_order_lines',
+        'sales_order_schedule': 'sales_order_schedules',
+    }
+
+    def _fake_execute(object_type, action, params=None):
+        if action != 'crud_create':
+            raise AssertionError('unexpected bo action: %s' % action)
+        table = table_map[object_type]
+        ds = _ACTIVE_DS
+        cols = set(ds.get_table_columns(table))
+        data = {k: v for k, v in (params or {}).items() if k in cols}
+        new_id = ds.insert(table, data)
+        return SimpleNamespace(success=True, data={'id': new_id}, message='')
+
+    monkeypatch.setattr(_bf_mod.bo_framework, 'execute', _fake_execute)
+    yield
 
 
 def _order_payload(**overrides):
@@ -377,7 +675,7 @@ def test_after_sale_idempotent_and_platform_ref():
 # ------------------------------------------------------------------ 在线退/换货
 def test_online_return_approve_inspect_refund_flow():
     conn, ds = _build()
-    svc = OmniAfterSaleService(ds)
+    svc = OmniAfterSaleService(ds, refund_port=_StubRefundPort())
     created = svc.create_after_sale(_order_payload(
         request_seq='flow-1', amount=200), actor='tester')
     case_id = created['case']['id']
@@ -468,7 +766,7 @@ def test_exchange_order_and_threshold_approval_and_reject():
     assert approved['execution']['document_category'] == 'exchange'
     line = ds.query('SELECT * FROM sales_order_lines WHERE order_id = ?',
                     [approved['execution']['return_order_id']])[0]
-    assert line['replacement_action'] == 'replacement'
+    assert line['replacement_action'] == 'replace'
     doc = ds.query('SELECT document_type_id FROM sales_orders WHERE id = ?',
                    [approved['execution']['return_order_id']])[0]
     assert doc['document_type_id'] == 3
@@ -507,7 +805,7 @@ def test_exchange_order_and_threshold_approval_and_reject():
 # ------------------------------------------------------------------ BORIS 门店通退
 def test_boris_retail_return_full_flow_and_refund_failure_retry():
     conn, ds = _build()
-    svc = OmniAfterSaleService(ds)
+    svc = OmniAfterSaleService(ds, refund_port=_StubRefundPort())
     created = svc.create_after_sale({
         'retail_transaction_id': 101, 'line_id': 201,
         'after_sale_type': 'return', 'reason_code': 'wrong_size',
@@ -571,6 +869,26 @@ def test_boris_retail_return_full_flow_and_refund_failure_retry():
     retry_task = ds.query('SELECT * FROM tasks WHERE code = ?',
                           ['after_sale_refund_retry:%s:1' % failed_case])
     assert retry_task and retry_task[0]['task_kind'] == 'channel_order_exception'
+
+
+def test_refund_port_missing_fail_closed():
+    """未注入退款端口时必须 fail-closed（AFTER_SALE_REFUND_PORT_UNAVAILABLE / 503）。"""
+    conn, ds = _build()
+    svc = OmniAfterSaleService(ds, refund_port=_StubRefundPort())
+    created = svc.create_after_sale(_order_payload(
+        request_seq='no-port-1', amount=100), actor='tester')
+    case_id = created['case']['id']
+    svc.approve_after_sale(case_id, {'as_of': MOMENT}, actor='approver')
+    svc.inspect_after_sale(case_id, {
+        'as_of': MOMENT, 'inspect_qty': 1, 'defective_qty': 0,
+        'disposition': 'restock', 'location_id': LOCATION_ID,
+    }, actor='inspector')
+    svc_no_port = OmniAfterSaleService(ds)
+    with pytest.raises(OmniError) as exc:
+        svc_no_port.request_refund(case_id, {'as_of': MOMENT, 'amount': 100},
+                                   actor='finance')
+    assert exc.value.code == 'AFTER_SALE_REFUND_PORT_UNAVAILABLE'
+    assert exc.value.http_status == 503
 
 
 # ------------------------------------------------------------------ 平台时效 / 仲裁

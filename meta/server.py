@@ -555,6 +555,11 @@ def create_app(db_path=None):
     from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
     enhance_audit_log(db_path)
 
+    # [全渠道 O-C1-T1] 售后退款端口必须注入（G-GEN-3，fail-closed）
+    from meta.services.sales_order_refund_service import get_refund_port
+    from meta.api.omni_after_sale_api import init_services as init_omni_after_sale_services
+    init_omni_after_sale_services(data_source, refund_port=get_refund_port())
+
     from meta.services.async_audit_writer import async_audit_writer
     async_audit_writer.set_data_source(data_source)
 

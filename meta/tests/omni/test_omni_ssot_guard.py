@@ -239,3 +239,40 @@ def test_channel_superset_and_blueprint_registered():
         encoding='utf-8')
     assert 'omni_bp' in server_text
     assert 'omni_compat_bp' in server_text
+
+
+def test_g_gen_3_omni_after_sale_ssot():
+    """G-GEN-3: 售后不直写事实表（委托 CaseService / BO），退款端口缺失 fail-closed。"""
+    service_text = (REPO_ROOT / 'meta' / 'services' /
+                    'omni_after_sale_service.py').read_text(encoding='utf-8')
+    protected = ('sales_orders', 'retail_returns', 'inventory_balances',
+                 'inventory_transactions', 'cases')
+    for table in protected:
+        patterns = (
+            r'INSERT\s+INTO\s+%s\b' % table,
+            r'UPDATE\s+%s\b' % table,
+            r'DELETE\s+FROM\s+%s\b' % table,
+            r"_insert\(\s*['\"]%s['\"]" % table,
+            r"_update\(\s*['\"]%s['\"]" % table,
+        )
+        for pattern in patterns:
+            assert re.search(pattern, service_text, re.IGNORECASE) is None, \
+                'omni_after_sale_service.py 直接写 %s: %s' % (table, pattern)
+    # 仅允许直写 tasks / audit_logs
+    assert re.search(r"_insert\(\s*['\"]tasks['\"]", service_text, re.IGNORECASE)
+    assert re.search(r"_update\(\s*['\"]tasks['\"]", service_text, re.IGNORECASE)
+    assert re.search(r"_insert\(\s*['\"]audit_logs['\"]",
+                     service_text, re.IGNORECASE)
+    # 案例头必须委托 CaseService
+    assert '_case_service()' in service_text
+    for call in ('open_case(', 'set_stage(', 'cancel_case(', 'touch_case('):
+        assert call in service_text, call
+    # 退款端口：服务端注入 + 缺失 fail-closed
+    server_text = (REPO_ROOT / 'meta' / 'server.py').read_text(
+        encoding='utf-8')
+    assert 'refund_port=get_refund_port()' in server_text
+    api_text = (REPO_ROOT / 'meta' / 'api' /
+                'omni_after_sale_api.py').read_text(encoding='utf-8')
+    assert re.search(r'def init_services\([^)]*refund_port', api_text)
+    assert 'refund_port is None' in service_text
+    assert 'AFTER_SALE_REFUND_PORT_UNAVAILABLE' in service_text

@@ -690,6 +690,13 @@ class OmniAfterSaleService:
                             http_status=400)
         return case
 
+    def _case_service(self):
+        """按 SSOT 口径，case 状态写入统一委托 CaseService（G-GEN-3）。"""
+        import meta.services.equipment_case_executor  # noqa: F401
+        import meta.services.inventory_case_executor  # noqa: F401
+        from meta.services.case_service import CaseService
+        return CaseService(self.ds)
+
     def _make_task(self, code: str, title: str, kind: str,
                    inputs: Dict[str, Any], moment: str, priority: str = 'P1',
                    description: str = '') -> str:
@@ -762,11 +769,13 @@ class OmniAfterSaleService:
                           or payload.get('source_channel')
                           or source.get('channel_raw') or 'api').strip().lower()
         case_channel = CASE_CHANNEL_MAP.get(channel_key, 'API')
-        case_type_id = self._case_type_id(AFTER_SALE_CASE_TYPE)
         rejected = decision['decision'] == 'rejected'
-        status = 'cancelled' if rejected else 'open'
-        row = {
-            'case_no': case_no, 'case_type_id': case_type_id,
+        actor_name = str(actor or 'system:omni')
+        source_line_type = ('sales_order_line'
+                            if source['source_type'] == 'sales_order'
+                            else 'retail_transaction_line')
+        opened = self._case_service().open_case({
+            'case_no': case_no,
             'case_type_code': AFTER_SALE_CASE_TYPE,
             'source_object_type': source['source_type'],
             'source_object_id': str(source['source_id']),
@@ -778,29 +787,35 @@ class OmniAfterSaleService:
                 'after_sale_%s' % decision['after_sale_type']),
             'reason_text': payload.get('reason_text') or payload.get('reason') or '',
             'severity': 'major' if rejected else (payload.get('severity') or 'minor'),
-            'status': status, 'stage': 'triage',
             'owner_user_id': payload.get('default_owner_user_id') or payload.get('owner_user_id'),
             'org_id': source.get('org_id'),
             'currency': source.get('currency'),
-            'total_qty': source.get('qty'),
-            'total_amount': source.get('amount'),
-            'opened_at': moment, 'opened_by': str(actor or 'system:omni'),
+            'detected_at': moment,
             'due_at': decision.get('platform_due_at'),
-            'resolved_at': moment if rejected else None,
-            'resolved_by': str(actor or 'system:omni') if rejected else None,
-            'resolution_note': decision.get('rejection_code') if rejected else None,
             'external_ref': external_ref,
             'remark': 'after_sale',
-            'created_at': moment, 'created_by': str(actor or 'system:omni'),
-            'updated_by': str(actor or 'system:omni'),
-            'updated_at': moment, 'tenant_id': tenant_id(),
-        }
-        case_id = self._insert('cases', row)
+            'lines': [{
+                'source_line_type': source_line_type,
+                'source_line_id': str(source.get('line_id') or ''),
+                'item_id': source.get('item_id'),
+                'uom_id': source.get('uom_id'),
+                'qty_affected': source.get('qty'),
+                'amount': source.get('amount'),
+                'currency': source.get('currency'),
+                'location_id': decision.get('return_location_id'),
+            }],
+        }, actor=actor_name, commit=True)
+        case_id = as_int(opened.get('id'))
+        if rejected:
+            self._case_service().cancel_case(
+                case_id, reason=str(decision.get('rejection_code') or ''),
+                actor=actor_name, commit=True)
         snapshot = dict(decision)
         snapshot.update({
             'case_no': case_no, 'source_type': source['source_type'],
             'source_id': source['source_id'], 'line_id': source.get('line_id'),
-            'item_id': source.get('item_id'), 'qty': source.get('qty'),
+            'item_id': source.get('item_id'), 'uom_id': source.get('uom_id'),
+            'qty': source.get('qty'),
             'amount': source.get('amount'), 'currency': source.get('currency'),
             'org_id': source.get('org_id'), 'external_ref': external_ref,
             'shop_id': source.get('shop_id'),
@@ -1000,9 +1015,8 @@ class OmniAfterSaleService:
                 created = self._create_return_order(case, snapshot, payload,
                                                     actor_name, moment, category)
             execution.update(created)
-        self._update('cases', case.get('id'), {
-            'stage': 'resolution', 'updated_by': actor_name, 'updated_at': moment,
-        })
+        self._case_service().set_stage(
+            case.get('id'), 'resolution', actor=actor_name, commit=True)
         approved_payload = dict(execution)
         approved_payload.update({
             'auto': as_bool(payload.get('auto'), False),
@@ -1059,12 +1073,9 @@ class OmniAfterSaleService:
             '%Y-%m-%d %H:%M:%S')
         actor_name = str(actor or 'system:omni')
         reason_text = str(payload.get('reason_text') or payload.get('message') or '')
-        self._update('cases', case.get('id'), {
-            'status': 'cancelled', 'stage': 'triage',
-            'resolved_at': moment, 'resolved_by': actor_name,
-            'resolution_note': reason_code[:100],
-            'updated_by': actor_name, 'updated_at': moment,
-        })
+        self._case_service().cancel_case(
+            case.get('id'), reason=reason_code[:100], actor=actor_name,
+            commit=True)
         self._audit(case.get('id'), STATE_REJECTED, {
             'reason_code': reason_code, 'reason_text': reason_text,
             'rejected_by': actor_name, 'rejected_at': moment,
@@ -1118,73 +1129,75 @@ class OmniAfterSaleService:
         source_order = self._first(
             'SELECT * FROM sales_orders WHERE id = ?', [source_order_id]) or {}
         doc_type_id = self._doc_type_id(category)
+        line_type_id = self._line_type_id(snapshot, doc_type_id) or 1
         amount = as_float(snapshot.get('amount'), 0.0)
-        prefix = 'ASR' if category == 'return' else 'ASE'
-        order_no = '%s%s' % (prefix, case_no)
+        qty = as_float(snapshot.get('qty'), 1.0)
+        if qty <= EPS:
+            qty = 1.0
         location_id = as_int(payload.get('return_location_id')
                              or snapshot.get('return_location_id'))
-        disposition = str(payload.get('inventory_disposition')
-                          or ('restock' if category == 'return' else 'inspection'))
+        disposition = str(payload.get('inventory_disposition') or 'restock')
         if disposition not in RETURN_DISPOSITIONS:
-            disposition = 'restock' if category == 'return' else 'inspection'
-        order_row = {
-            'order_no': order_no, 'document_type_id': doc_type_id or 1,
-            'order_date': moment[:10],
-            'project_id': source_order.get('project_id'),
-            'contract_id': source_order.get('contract_id'),
-            'customer_account_id': source_order.get('customer_account_id') or 1,
-            'bill_to_account_id': source_order.get('bill_to_account_id'),
-            'payer_account_id': source_order.get('payer_account_id'),
-            'org_id': source_order.get('org_id') or snapshot.get('org_id') or 1,
-            'sales_org_id': source_order.get('sales_org_id')
-            or source_order.get('org_id') or 1,
-            'currency_id': source_order.get('currency_id')
-            or snapshot.get('currency') or 'CNY',
-            'exchange_rate': source_order.get('exchange_rate') or 1,
-            'status': 'confirmed',
+            disposition = 'restock'
+        replacement_action = 'replace' if category == 'exchange' else 'none'
+        line_id = as_int(snapshot.get('line_id'))
+        if not line_id:
+            raise OmniError('AFTER_SALE_RETURN_LINE_MISSING', '售后执行缺少原单行',
+                            {'case_id': case_id}, http_status=409)
+        from meta.services.sales_order_return_actions import (
+            create_sales_return_handler)
+        header_extras = {
             'customer_po_no': case_no,
             'source_order_id': source_order_id,
-            'source_order_no': snapshot.get('order_no')
-            or source_order.get('order_no'),
-            'description': '售后%s单 %s' % ('退货' if category == 'return' else '换货',
-                                            case_no),
-            'net_amount': amount, 'gross_amount': amount,
-            'channel': source_order.get('channel'),
+            'source_order_no': (snapshot.get('order_no')
+                                or source_order.get('order_no')),
             'order_source': 'after_sale',
-            'refund_mode': snapshot.get('refund_mode'),
-            'exchange_mode': snapshot.get('exchange_mode'),
-            'tenant_id': tenant_id(),
-            'created_at': moment, 'updated_at': moment,
+            'channel': source_order.get('channel'),
+            'description': '售后%s单 %s' % (
+                '退货' if category == 'return' else '换货', case_no),
         }
-        new_order_id = self._insert('sales_orders', order_row)
-        line_row = {
-            'order_id': new_order_id, 'line_no': 1,
-            'line_type_id': self._line_type_id(snapshot, doc_type_id) or 1,
-            'item_id': as_int(snapshot.get('item_id')) or None,
+        line_extras = {
             'description': '售后行 %s' % case_no,
-            'qty': as_float(snapshot.get('qty'), 1.0),
-            'uom_id': as_int(payload.get('uom_id')) or 1,
-            'unit_price': as_float(snapshot.get('amount'), 0.0)
-            / max(as_float(snapshot.get('qty'), 1.0), 1.0),
-            'net_amount': amount,
-            'plant_location_id': location_id or None,
-            'reference_line_id': as_int(snapshot.get('line_id')) or None,
-            'return_reason': case.get('reason_code'),
             'inventory_disposition': disposition,
-            'replacement_action': 'replacement' if category == 'exchange' else None,
-            'tenant_id': tenant_id(),
+            'replacement_action': replacement_action,
         }
-        new_line_id = self._insert('sales_order_lines', line_row)
+        if location_id:
+            line_extras['plant_location_id'] = location_id
+        params = {
+            'source_order_id': source_order_id,
+            'return_date': moment[:10],
+            'lines': [{
+                'source_line_id': line_id,
+                'qty': qty,
+                'return_reason': case.get('reason_code') or 'after_sale',
+                'unit_price': amount / qty,
+                'extras': line_extras,
+            }],
+            'header_extras': header_extras,
+            'line_extras': line_extras,
+            'price_override': True,
+            '_idempotency_key': 'after_sale:return:%s:%s' % (case_id, line_id),
+        }
+        if doc_type_id:
+            params['document_type_id'] = doc_type_id
+        if line_type_id:
+            params['line_type_id'] = line_type_id
+        result = create_sales_return_handler(
+            params, context={'data_source': self.ds}) or {}
+        if not result.get('success'):
+            raise OmniError(
+                'AFTER_SALE_RETURN_CREATE_FAILED',
+                str(result.get('message') or '售后单创建失败'),
+                {'case_id': case_id, 'code': result.get('code')},
+                http_status=409)
+        data = result.get('data') or {}
+        new_order_id = as_int(data.get('order_id'))
         return {
             'return_order_id': new_order_id,
-            'return_order_no': order_no,
+            'return_order_no': data.get('order_no'),
             'document_category': category,
-            'lines': [{'id': new_line_id, 'line_no': 1,
-                       'item_id': line_row['item_id'],
-                       'qty': line_row['qty'],
-                       'inventory_disposition': disposition,
-                       'replacement_action': line_row['replacement_action']}],
-            'execution_idempotent': False,
+            'lines': self._execution_lines(new_order_id),
+            'execution_idempotent': bool(data.get('already_applied')),
         }
 
     def _execution_lines(self, order_id: int) -> List[Dict[str, Any]]:
@@ -1223,54 +1236,57 @@ class OmniAfterSaleService:
         tx_id = as_int(snapshot.get('source_id'))
         tx = self._first('SELECT * FROM retail_transactions WHERE id = ?', [tx_id]) or {}
         store_id = as_int(tx.get('store_id')) or as_int(payload.get('store_id')) or 1
-        amount = as_float(snapshot.get('amount'), 0.0)
-        return_no = 'AS%s' % case_no
-        header = {
-            'store_id': store_id,
-            'original_store_id': as_int(tx.get('store_id')) or store_id,
-            'register_id': as_int(tx.get('register_id')) or 1,
-            'shift_id': as_int(tx.get('shift_id')) or 1,
-            'business_date': moment[:10],
-            'return_no': return_no,
-            'device_id': 'omni_as',
-            'local_seq': case_id,
-            'original_transaction_id': tx_id,
-            'return_type': 'customer',
-            'status': 'approved',
-            'refund_tender_mode': 'override' if snapshot.get('refund_mode') != 'original'
-            else 'same_as_original',
-            'refund_total': amount,
-            'occurred_at': moment, 'submitted_at': moment,
-            'operated_by_employee_id': as_int(tx.get('operated_by_employee_id')) or 1,
-            'created_at': moment, 'created_by': actor, 'updated_at': moment,
-            'updated_by': actor, 'tenant_id': tenant_id(),
-        }
-        return_id = self._insert('retail_returns', header)
         disposition = str(payload.get('inventory_disposition') or 'restock')
         if disposition not in RETURN_DISPOSITIONS:
             disposition = 'restock'
-        line = {
-            'retail_return_id': return_id, 'line_no': 1,
-            'original_line_id': as_int(snapshot.get('line_id')) or None,
-            'item_id': as_int(snapshot.get('item_id')) or None,
-            'uom_id': as_int(payload.get('uom_id')) or 1,
-            'quantity': as_float(snapshot.get('qty'), 1.0),
-            'unit_price': as_float(snapshot.get('amount'), 0.0)
-            / max(as_float(snapshot.get('qty'), 1.0), 1.0),
-            'line_refund_amount': amount,
-            'reason_code': case.get('reason_code'),
-            'inventory_disposition': disposition,
-            'tenant_id': tenant_id(),
-        }
-        line_id = self._insert('retail_return_lines', line)
+        quantity = as_float(snapshot.get('qty'), 1.0)
+        if quantity <= EPS:
+            quantity = 1.0
+        from meta.services.retail_return_service import RetailReturnService
+        from meta.services import retail_return_posting as return_posting
+        raw_reason = str(case.get('reason_code') or 'other').strip().lower()
+        if raw_reason not in ('quality', 'wrong_item', 'no_receipt',
+                              'cross_store', 'price_adjust', 'other'):
+            raw_reason = 'other'
+        service = RetailReturnService(self.ds)
+        receipt = service.create_return({
+            'original_transaction_id': tx_id,
+            'store_id': store_id,
+            'register_id': as_int(tx.get('register_id')) or 1,
+            'shift_id': as_int(tx.get('shift_id')) or 1,
+            'device_id': 'omni_as',
+            'local_seq': case_id,
+            'return_type': 'customer',
+            'refund_tender_mode': ('override' if snapshot.get('refund_mode') != 'original'
+                                   else 'same_as_original'),
+            'operated_by_employee_id': (as_int(tx.get('operated_by_employee_id')) or 1),
+            'occurred_at': moment,
+            'lines': [{
+                'original_line_id': as_int(snapshot.get('line_id')),
+                'quantity': quantity,
+                'inventory_disposition': disposition,
+                'reason_code': raw_reason,
+                'uom_id': as_int(payload.get('uom_id')) or as_int(snapshot.get('uom_id')) or 1,
+            }],
+        }, actor=actor) or {}
+        return_row = receipt.get('return') or {}
+        return_id = as_int(receipt.get('return_id') or return_row.get('id'))
+        return_no = receipt.get('return_no') or return_row.get('return_no')
+        stored_lines = service.list_lines(return_id)
+        for line_row in stored_lines:
+            return_posting.post_disposition(self.ds, return_row, line_row, actor)
         return {
             'retail_return_id': return_id,
             'return_no': return_no,
             'document_category': 'return' if after_sale_type == 'return' else 'exchange',
-            'lines': [{'id': line_id, 'line_no': 1,
-                       'item_id': line.get('item_id'), 'qty': line['quantity'],
-                       'inventory_disposition': disposition}],
-            'execution_idempotent': False,
+            'lines': [{
+                'id': as_int(line_row.get('id')),
+                'line_no': as_int(line_row.get('line_no')),
+                'item_id': as_int(line_row.get('item_id')),
+                'qty': as_float(line_row.get('quantity')),
+                'inventory_disposition': line_row.get('inventory_disposition'),
+            } for line_row in stored_lines],
+            'execution_idempotent': bool(receipt.get('duplicate')),
         }
 
     # ------------------------------------------------------------------ 验货 / 库存回补
@@ -1305,19 +1321,24 @@ class OmniAfterSaleService:
     def _post_inbound(self, case_id: int, snapshot: Dict[str, Any],
                       payload: Dict[str, Any], moment: str, actor: str,
                       movements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """库存回补/隔离/报损。movements: [{qty, stock_status|None, kind}]。"""
-        if not movements or not self._has_table('inventory_transactions'):
+        """库存回补/隔离/报损。movements: [{qty, stock_status|None, kind}]。
+
+        库存事实写统一委托 InventoryPostingService（G-GEN-3）。
+        """
+        if not movements:
             return []
+        from meta.services.inventory_posting_service import InventoryPostingService
         org_id = as_int(snapshot.get('org_id')) or 1
         item_id = as_int(payload.get('item_id')) or as_int(snapshot.get('item_id'))
-        uom_id = as_int(payload.get('uom_id')) or 1
+        uom_id = (as_int(payload.get('uom_id'))
+                  or as_int(snapshot.get('uom_id')) or 1)
         location_id = as_int(payload.get('location_id')
                              or payload.get('return_location_id')
                              or snapshot.get('return_location_id'))
-        source_line_id = as_int(snapshot.get('line_id')) or 0
-        txn_type_id = self._txn_type_id()
+        source_line_id = as_int(snapshot.get('line_id')) or 1
         postings: List[Dict[str, Any]] = []
-        for idx, move in enumerate(movements):
+        posting = InventoryPostingService(self.ds)
+        for move in movements:
             qty = as_float(move.get('qty'), 0.0)
             if qty <= EPS:
                 continue
@@ -1332,68 +1353,55 @@ class OmniAfterSaleService:
                                  'stock_status': stock_status, 'posted': False,
                                  'reason': 'missing_location_or_item'})
                 continue
+            loc_rows = self.ds.query(
+                'SELECT org_id FROM locations WHERE id = ?', [location_id])
+            if loc_rows and loc_rows[0].get('org_id') not in (None, ''):
+                org_id = as_int(loc_rows[0].get('org_id')) or org_id
             event_key = 'after_sale:%s:inspect:%s' % (case_id, kind)
-            dup = self._ledger_by_event_key(event_key)
-            if dup:
+            remark = '售后退回验货 %s' % kind
+            source = {
+                'source_event_key': event_key,
+                'source_doc_type': 'after_sale',
+                'source_doc_id': case_id,
+                'created_by': actor,
+                'transaction_date': moment,
+                'remark': remark,
+            }
+            entry = {
+                'source_line_id': source_line_id,
+                'org_id': org_id,
+                'location_id': location_id,
+                'item_id': item_id,
+                'uom_id': uom_id,
+                'qty': qty,
+                'direction': 'in',
+                'transaction_type': 'RCV_PO',
+                'stock_status': stock_status,
+                'transaction_date': moment,
+                'remark': remark,
+            }
+            result = posting.post([entry], source,
+                                  allow_non_unrestricted=True,
+                                  ignore_switch=False)
+            created = result.get('transactions') or []
+            existing = result.get('existing') or []
+            if created:
+                txn_id = as_int(created[0].get('id'))
+                postings.append({'kind': kind, 'qty': qty,
+                                 'stock_status': stock_status, 'posted': True,
+                                 'transaction_id': txn_id,
+                                 'location_id': location_id})
+            elif existing:
+                txn_id = as_int(existing[0].get('id'))
                 postings.append({'kind': kind, 'qty': qty,
                                  'stock_status': stock_status, 'posted': True,
                                  'idempotent': True,
-                                 'transaction_id': as_int(dup.get('id')),
+                                 'transaction_id': txn_id,
                                  'location_id': location_id})
-                continue
-            balance = None
-            if self._has_table('inventory_balances'):
-                balance_where = (
-                    "org_id = ? AND location_id = ? AND item_id = ? AND batch_id = 0 "
-                    "AND stock_status = ? AND stock_segment_type = 'owned'")
-                balance_params = [org_id, location_id, item_id, stock_status]
-                if 'tenant_id' in self._cols('inventory_balances'):
-                    balance_where = 'tenant_id = ? AND ' + balance_where
-                    balance_params = [tenant_id()] + balance_params
-                balance = self._first(
-                    'SELECT id, qty_on_hand FROM inventory_balances WHERE %s '
-                    'LIMIT 1' % balance_where, balance_params)
-                if balance:
-                    self._update('inventory_balances', balance.get('id'), {
-                        'qty_on_hand': as_float(balance.get('qty_on_hand'), 0.0) + qty,
-                        'updated_at': moment,
-                    })
-                else:
-                    self._insert('inventory_balances', {
-                        'org_id': org_id, 'location_id': location_id,
-                        'item_id': item_id, 'batch_id': 0,
-                        'stock_status': stock_status, 'qty_on_hand': qty,
-                        'qty_reserved': 0, 'stock_segment_type': 'owned',
-                        'updated_at': moment, 'tenant_id': tenant_id(),
-                    })
-            txn_no = 'AS%s-%s%d' % (case_id, kind[:2].upper(), idx)
-            txn_row = {
-                'transaction_no': txn_no[:30],
-                'transaction_type_id': txn_type_id,
-                'transaction_date': moment,
-                'org_id': org_id, 'location_id': location_id,
-                'item_id': item_id, 'uom_id': uom_id,
-                'qty': qty, 'base_qty': qty, 'direction': 'in',
-                'batch_id': None, 'stock_status': stock_status,
-                'stock_segment_type': 'owned',
-                'source_doc_type': 'after_sale',
-                'source_doc_id': case_id,
-                'source_line_id': source_line_id,
-                'source_event_key': event_key,
-                'remark': '售后退回验货 %s' % kind,
-                'created_by': actor, 'created_at': moment,
-                'tenant_id': tenant_id(),
-            }
-            txn_id = 0
-            try:
-                txn_id = self._insert('inventory_transactions', txn_row)
-            except Exception:  # noqa: BLE001 - 流水冲突按幂等处理
-                dup = self._ledger_by_event_key(event_key)
-                txn_id = as_int((dup or {}).get('id'))
-            postings.append({'kind': kind, 'qty': qty,
-                             'stock_status': stock_status, 'posted': True,
-                             'transaction_id': txn_id,
-                             'location_id': location_id})
+            elif result.get('skipped'):
+                postings.append({'kind': kind, 'qty': qty,
+                                 'stock_status': stock_status, 'posted': False,
+                                 'reason': 'posting_disabled'})
         return postings
 
     def inspect_after_sale(self, case_id: Any, payload: Dict[str, Any],
@@ -1484,9 +1492,7 @@ class OmniAfterSaleService:
         self._finish_task('after_sale_inspect:%s' % case.get('id'), moment,
                           {'inspect_qty': inspect_qty,
                            'sellable_qty': sellable_qty})
-        self._update('cases', case.get('id'), {
-            'updated_by': actor_name, 'updated_at': moment,
-        })
+        self._case_service().touch_case(case.get('id'), actor=actor_name)
         detail = self.get_after_sale(case.get('id'))
         detail['idempotent'] = False
         return detail
@@ -1577,6 +1583,10 @@ class OmniAfterSaleService:
                             '退款金额超过剩余可退金额',
                             {'amount': requested_amount, 'remaining': remaining,
                              'total_amount': total_amount}, http_status=409)
+        if self.refund_port is None:
+            raise OmniError('AFTER_SALE_REFUND_PORT_UNAVAILABLE',
+                            '退款端口未配置（fail-closed）',
+                            {'case_id': case.get('id')}, http_status=503)
         record: Dict[str, Any] = {
             'refund_seq': seq, 'mode': mode, 'channel': channel,
             'amount': requested_amount,
@@ -1584,49 +1594,48 @@ class OmniAfterSaleService:
             'status': 'pending_l1', 'requested_at': moment,
             'requested_by': actor_name, 'provider_ref': None, 'error': None,
         }
-        if self.refund_port is not None:
-            try:
-                request = {
-                    'case_id': case.get('id'), 'case_no': case.get('case_no'),
-                    'refund_seq': seq, 'amount': requested_amount,
-                    'currency': record['currency'], 'mode': mode,
-                    'channel': channel,
-                    'source_type': snapshot.get('source_type'),
-                    'source_id': snapshot.get('source_id'),
-                    'line_id': snapshot.get('line_id'),
-                    'return_order_id': ((self._latest(events, STATE_APPROVED)
-                                         or {}).get('payload') or {}).get(
-                        'return_order_id'),
-                    'retail_return_id': ((self._latest(events, STATE_APPROVED)
-                                          or {}).get('payload') or {}).get(
-                        'retail_return_id'),
-                }
-                if hasattr(self.refund_port, 'request_refund'):
-                    response = self.refund_port.request_refund(request)
-                elif callable(self.refund_port):
-                    response = self.refund_port(request)
-                else:
-                    raise RuntimeError('refund_port 不支持调用')
-                response = response if isinstance(response, dict) else {
-                    'refund_id': response}
-                record['status'] = str(response.get('status') or 'submitted')
-                record['provider_ref'] = (response.get('refund_id')
-                                          or response.get('provider_ref')
-                                          or response.get('id'))
-                if response.get('l1_refund_id'):
-                    record['l1_refund_id'] = response.get('l1_refund_id')
-            except Exception as exc:  # noqa: BLE001 - 端口失败挂重试任务
-                record['status'] = 'failed'
-                record['error'] = str(exc)[:300]
-                self._make_task(
-                    'after_sale_refund_retry:%s:%s' % (case.get('id'), seq),
-                    '售后退款重试：%s #%s' % (case.get('case_no'), seq),
-                    'channel_order_exception',
-                    {'case_id': case.get('id'), 'case_no': case.get('case_no'),
-                     'refund_seq': seq, 'amount': requested_amount,
-                     'mode': mode, 'channel': channel,
-                     'error': record['error']},
-                    moment, priority='P1')
+        try:
+            request = {
+                'case_id': case.get('id'), 'case_no': case.get('case_no'),
+                'refund_seq': seq, 'amount': requested_amount,
+                'currency': record['currency'], 'mode': mode,
+                'channel': channel,
+                'source_type': snapshot.get('source_type'),
+                'source_id': snapshot.get('source_id'),
+                'line_id': snapshot.get('line_id'),
+                'return_order_id': ((self._latest(events, STATE_APPROVED)
+                                     or {}).get('payload') or {}).get(
+                    'return_order_id'),
+                'retail_return_id': ((self._latest(events, STATE_APPROVED)
+                                      or {}).get('payload') or {}).get(
+                    'retail_return_id'),
+            }
+            if hasattr(self.refund_port, 'request_refund'):
+                response = self.refund_port.request_refund(request)
+            elif callable(self.refund_port):
+                response = self.refund_port(request)
+            else:
+                raise RuntimeError('refund_port 不支持调用')
+            response = response if isinstance(response, dict) else {
+                'refund_id': response}
+            record['status'] = str(response.get('status') or 'submitted')
+            record['provider_ref'] = (response.get('refund_id')
+                                      or response.get('provider_ref')
+                                      or response.get('id'))
+            if response.get('l1_refund_id'):
+                record['l1_refund_id'] = response.get('l1_refund_id')
+        except Exception as exc:  # noqa: BLE001 - 端口失败挂重试任务
+            record['status'] = 'failed'
+            record['error'] = str(exc)[:300]
+            self._make_task(
+                'after_sale_refund_retry:%s:%s' % (case.get('id'), seq),
+                '售后退款重试：%s #%s' % (case.get('case_no'), seq),
+                'channel_order_exception',
+                {'case_id': case.get('id'), 'case_no': case.get('case_no'),
+                 'refund_seq': seq, 'amount': requested_amount,
+                 'mode': mode, 'channel': channel,
+                 'error': record['error']},
+                moment, priority='P1')
         if record['status'] != 'failed':
             self._finish_task('after_sale_refund_retry:%s:%s' % (
                 case.get('id'), seq), moment, {'refunded': True})
@@ -1637,9 +1646,7 @@ class OmniAfterSaleService:
             'amount': requested_amount, 'mode': mode, 'channel': channel,
             'status': record['status'],
         }, actor=actor_name, moment=moment)
-        self._update('cases', case.get('id'), {
-            'updated_by': actor_name, 'updated_at': moment,
-        })
+        self._case_service().touch_case(case.get('id'), actor=actor_name)
         detail = self.get_after_sale(case.get('id'))
         detail['refund'] = record
         detail['idempotent'] = False
@@ -1736,9 +1743,8 @@ class OmniAfterSaleService:
             return detail
         case_id_int = as_int(case.get('id'))
         arb_no = self._case_no('AR')
-        arb_row = {
+        opened = self._case_service().open_case({
             'case_no': arb_no,
-            'case_type_id': self._case_type_id(ARBITRATION_CASE_TYPE),
             'case_type_code': ARBITRATION_CASE_TYPE,
             'source_object_type': 'case',
             'source_object_id': str(case_id_int),
@@ -1750,22 +1756,19 @@ class OmniAfterSaleService:
             'reason_code': 'platform_after_sale_overdue',
             'reason_text': '平台售后时效超时',
             'severity': 'major',
-            'status': 'open', 'stage': 'escalated',
             'owner_user_id': payload.get('owner_user_id')
             or case.get('owner_user_id'),
             'org_id': case.get('org_id'),
             'currency': case.get('currency'),
-            'total_qty': case.get('total_qty'),
-            'total_amount': case.get('total_amount'),
-            'opened_at': moment, 'opened_by': actor_name,
+            'detected_at': moment,
             'parent_case_id': case_id_int,
+            'allow_cross_type_parent': True,
             'external_ref': 'arb:%s' % case_id_int,
             'remark': 'after_sale_arbitration',
-            'created_at': moment, 'created_by': actor_name,
-            'updated_by': actor_name, 'updated_at': moment,
-            'tenant_id': tenant_id(),
-        }
-        arbitration_case_id = self._insert('cases', arb_row)
+        }, actor=actor_name, commit=True) or {}
+        arbitration_case_id = as_int(opened.get('id'))
+        self._case_service().set_stage(arbitration_case_id, 'escalated',
+                                       actor=actor_name, commit=True)
         task_code = self._make_task(
             'after_sale_arbitration:%s' % case_id_int,
             '平台售后超时仲裁：%s' % case.get('case_no'),
@@ -1796,10 +1799,7 @@ class OmniAfterSaleService:
         self._finish_task('after_sale_deadline:%s' % case_id_int, moment,
                           {'escalated': True,
                            'arbitration_case_id': arbitration_case_id})
-        self._update('cases', case_id_int, {
-            'stage': 'escalated', 'updated_by': actor_name,
-            'updated_at': moment,
-        })
+        self._case_service().touch_case(case_id_int, actor=actor_name)
         detail = self.get_after_sale(case_id_int)
         detail['idempotent'] = False
         detail['sla'] = {
