@@ -19,6 +19,7 @@ from meta.services.member_identity_service import (
     CHANNELS, MemberIdentityService, hash_identity, mask_identity,
     mask_phone, normalize_phone,
 )
+from meta.services.member_attribution_service import MemberAttributionService
 from meta.services.omni_common import (
     OmniError, as_float, as_int, dumps_json, loads_json, now, rows,
     tenant_id, transaction_scope,
@@ -400,6 +401,12 @@ class MemberAccountService:
             # 首身份绑定同步 primary_phone/hash 后重读
             member = self._member(member_id)
         self._sync_identity_events()
+        if register_channel == 'pos' and register_shop_id:
+            MemberAttributionService(self.ds).bind_auto(
+                member_id=member_id, shop_id=register_shop_id,
+                channel='pos', source_doc_type='member_register',
+                source_doc_id=str(member_id), member_no=member_no,
+                staff_ref=str(actor) if actor else None, actor=actor)
         result = self.serialize_account(member)
         result['success'] = True
         return result

@@ -29,8 +29,10 @@ from meta.services.auth_middleware import (
     login_required, require_permission, require_permission_any,
 )
 from meta.services.member_account_service import MemberAccountService
+from meta.services.member_attribution_service import MemberAttributionService
 from meta.services.member_consent_service import MemberConsentService
 from meta.services.member_growth_service import MemberGrowthService
+from meta.services.member_resolve_service import MemberResolveService
 from meta.services.omni_common import OmniError, as_int
 
 member_bp = Blueprint('member', __name__, url_prefix='/api/member')
@@ -39,15 +41,20 @@ _data_source = None
 _service = None
 _growth_service = None
 _consent_service = None
+_attribution_service = None
+_resolve_service = None
 
 
 def init_services(data_source=None):
     global _data_source, _service, _growth_service, _consent_service
+    global _attribution_service, _resolve_service
     if data_source is not None:
         _data_source = data_source
         _service = None
         _growth_service = None
         _consent_service = None
+        _attribution_service = None
+        _resolve_service = None
     if _data_source is None:
         _data_source = get_data_source('sqlite', database=get_meta_db_path())
 
@@ -77,6 +84,20 @@ def _consent_svc():
     if _consent_service is None:
         _consent_service = MemberConsentService(_ds())
     return _consent_service
+
+
+def _attribution_svc():
+    global _attribution_service
+    if _attribution_service is None:
+        _attribution_service = MemberAttributionService(_ds())
+    return _attribution_service
+
+
+def _resolve_svc():
+    global _resolve_service
+    if _resolve_service is None:
+        _resolve_service = MemberResolveService(_ds())
+    return _resolve_service
 
 
 def _body() -> dict:
@@ -255,6 +276,57 @@ def record_member_consent():
 def list_member_consents(member_id: int):
     try:
         result = _consent_svc().list_consents(member_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 会员归属留痕
+@member_bp.route('/accounts/<int:member_id>/attribution', methods=['POST'])
+@require_permission('member_attribution:create')
+def append_member_attribution(member_id: int):
+    payload = _body()
+    try:
+        result = _attribution_svc().append_event(
+            member_id=member_id, action=payload.get('action'),
+            shop_id=payload.get('shop_id'),
+            channel=payload.get('channel') or 'global',
+            staff_ref=payload.get('staff_ref'),
+            source_doc_type=payload.get('source_doc_type') or 'manual',
+            source_doc_id=payload.get('source_doc_id'),
+            reason=payload.get('reason'), biz_key=payload.get('biz_key'),
+            occurred_at=payload.get('occurred_at'), actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    status = 200 if result.get('idempotent') else 201
+    return jsonify({'success': True, 'data': result}), status
+
+
+@member_bp.route('/accounts/<int:member_id>/attribution', methods=['GET'])
+@require_permission('member_attribution:read')
+def list_member_attribution(member_id: int):
+    try:
+        result = _attribution_svc().history(
+            member_id, page=request.args.get('page') or 1,
+            page_size=request.args.get('page_size') or 20)
+        result['current_attribution'] = _attribution_svc().current_attribution(
+            member_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 会员识别（M1 · MP-T14）
+@member_bp.route('/resolve', methods=['POST'])
+@require_permission('member_account:resolve')
+def resolve_member():
+    payload = _body()
+    try:
+        result = _resolve_svc().resolve(
+            identifier_type=payload.get('identifier_type'),
+            identifier=payload.get('identifier'),
+            channel=payload.get('channel') or 'global',
+            shop_id=payload.get('shop_id'), actor=_actor())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

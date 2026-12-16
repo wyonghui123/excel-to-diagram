@@ -10,6 +10,7 @@ pytestmark = pytest.mark.unit
 
 from meta.api.member_api import init_services, member_bp  # noqa: E402
 from meta.migrations import v587__omni_member_metadata as v587  # noqa: E402
+from meta.migrations import v589__omni_member_attribution as v589  # noqa: E402
 from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.omni.omni_fixtures import build_omni_conn  # noqa: E402
@@ -46,6 +47,7 @@ def api(monkeypatch):
     conn, ds = build_omni_conn(shared_profile=False)
     conn.executescript(MEMBER_EXT_DDL)
     v587.migrate_conn(conn)
+    v589.migrate_conn(conn)
     state = {
         'user': {
             'user_id': 1, 'id': 1, 'username': 'member_admin',
@@ -318,3 +320,59 @@ def test_consent_endpoints(api):
         'member_id': mid, 'consent_type': 'privacy_policy',
         'policy_version': 'v1.0'})
     assert forbidden.status_code == 403
+
+
+def test_attribution_endpoints(api):
+    http, _conn, _ds, state = api
+    member = _register(http, phone='13800138120', name='归属API').get_json()['data']
+    base = '%s/accounts/%s/attribution' % (BASE, member['id'])
+
+    created = http.post(base, json={
+        'action': 'bind', 'shop_id': 7, 'channel': 'pos',
+        'staff_ref': 'S001', 'biz_key': 'attr:api:bind:1'})
+    assert created.status_code == 201
+    bound = created.get_json()['data']
+    assert bound['action'] == 'bind'
+    assert bound['idempotent'] is False
+    assert bound['shop_id'] == 7
+
+    repeat = http.post(base, json={
+        'action': 'bind', 'shop_id': 7, 'channel': 'pos',
+        'biz_key': 'attr:api:bind:1'})
+    assert repeat.status_code == 200
+    assert repeat.get_json()['data']['idempotent'] is True
+
+    conflict = http.post(base, json={
+        'action': 'bind', 'shop_id': 8, 'channel': 'pos',
+        'biz_key': 'attr:api:bind:2'})
+    assert conflict.status_code == 409
+    assert conflict.get_json()['code'] == 'MEMBER_ATTRIBUTION_ALREADY_BOUND'
+    assert conflict.get_json()['details']['current_attribution']['shop_id'] == 7
+
+    missing_reason = http.post(base, json={
+        'action': 'rebind', 'shop_id': 8, 'biz_key': 'attr:api:rebind:1'})
+    assert missing_reason.status_code == 400
+    assert missing_reason.get_json()['code'] == \
+        'MEMBER_ATTRIBUTION_REASON_REQUIRED'
+
+    rebound = http.post(base, json={
+        'action': 'rebind', 'shop_id': 8, 'channel': 'pos',
+        'reason': '调店', 'biz_key': 'attr:api:rebind:1'})
+    assert rebound.status_code == 201
+    assert rebound.get_json()['data']['shop_id'] == 8
+
+    listed = http.get(base)
+    assert listed.status_code == 200
+    data = listed.get_json()['data']
+    assert data['total'] == 2
+    assert data['items'][0]['action'] == 'rebind'
+    assert data['current_attribution']['shop_id'] == 8
+
+    state['user']['permissions'] = ['member_attribution:read']
+    denied_post = http.post(base, json={
+        'action': 'release', 'reason': '无权', 'biz_key': 'attr:api:release:1'})
+    assert denied_post.status_code == 403
+    assert denied_post.get_json()['code'] == 'forbidden'
+    allowed_get = http.get(base)
+    assert allowed_get.status_code == 200
+    assert allowed_get.get_json()['data']['total'] == 2
