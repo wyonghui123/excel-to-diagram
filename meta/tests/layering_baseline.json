@@ -560,6 +560,9 @@
           "^channel_order_raw$",
           "^channel_order_ext$",
           "^channel_listing$",
+          "^channel_after_sale$",
+          "^channel_settlement_bill$",
+          "^channel_settlement_line$",
           "^delivery_restriction$"
         ]
       },

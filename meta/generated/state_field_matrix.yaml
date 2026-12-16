@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 92a4e6d5a092
+version: 7a96c9795f8d
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 79
-  covered: 28
+  total: 81
+  covered: 30
   uncovered:
   - absence_request
   - attendance_exception_appeal
@@ -215,6 +215,42 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  channel_after_sale:
+    schema: channel_after_sale.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      closed:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
   channel_inbound_event:
     schema: channel_inbound_event.yaml
     state_field: ''
@@ -381,6 +417,36 @@ objects:
         - raw_type
         - sales_order_id
         - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_settlement_bill:
+    schema: channel_settlement_bill.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      confirmed:
+        readonly:
+        - bill_no
+        - bill_type
+        - confirmed_at
+        - currency_code
+        - difference_count
+        - fee_amount
+        - import_batch_no
+        - line_count
+        - matched_at
+        - period_end
+        - period_start
+        - refund_amount
+        - remark
+        - shop_id
+        - source_file_hash
+        - source_file_ref
+        - status
+        - subsidy_amount
+        - total_amount
         hidden: []
         required: []
         writable_fields: []

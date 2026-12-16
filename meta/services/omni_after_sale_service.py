@@ -1045,8 +1045,12 @@ class OmniAfterSaleService:
         opened = self._case_service().open_case({
             'case_no': case_no,
             'case_type_code': AFTER_SALE_CASE_TYPE,
-            'source_object_type': source['source_type'],
-            'source_object_id': str(source['source_id']),
+            'source_object_type': (payload.get('source_object_type')
+                                   or source['source_type']),
+            'source_object_id': str(
+                payload.get('source_object_id')
+                if payload.get('source_object_id') is not None
+                else source['source_id']),
             'source_doc_no': source.get('order_no'),
             'channel': case_channel,
             'title': '售后申请 %s' % source.get('order_no'),

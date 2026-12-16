@@ -9,6 +9,9 @@ from meta.migrations.v581__ecommerce_channel_metadata import migrate_conn
 from meta.migrations.v583__ecommerce_delivery_restriction import (
     migrate_conn as migrate_delivery_restriction,
 )
+from meta.migrations.v586__ecommerce_after_sale_settlement import (
+    migrate_conn as migrate_after_sale_settlement,
+)
 from meta.services.channel_shop_service import ChannelShopService
 from meta.tests.shared.mocks import MemDataSource
 
@@ -145,6 +148,7 @@ def build_ecom_ds(shop_active: bool = True, dead_letter_threshold: int = 5):
     with redirect_stdout(io.StringIO()):
         migrate_conn(conn)
         migrate_delivery_restriction(conn)
+        migrate_after_sale_settlement(conn)
     ds = MemDataSource(conn)
     shop_id = None
     if shop_active:

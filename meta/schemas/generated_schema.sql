@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-16 11:03:19.576297
+-- 生成时间: 2026-12-16 18:56:20.419924
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1998,6 +1998,47 @@ CREATE TABLE IF NOT EXISTS change_subscriptions (
     FOREIGN KEY (connection_id) REFERENCES integration_connection(id)
 )
 
+-- 平台售后单镜像: 平台售后单只读镜像与内部退货/换货/退款引用，执行委托全渠道售后
+CREATE TABLE IF NOT EXISTS channel_after_sales (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    external_after_sale_no VARCHAR(64) NOT NULL,
+    sales_order_id INTEGER,
+    external_order_no VARCHAR(64) NOT NULL,
+    after_sale_type VARCHAR(20) NOT NULL CHECK (after_sale_type IN ('refund_only', 'return_refund', 'exchange', 'reship')),
+    status VARCHAR(16) NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'processing', 'approved', 'returning', 'refunding', 'completed', 'rejected', 'closed')),
+    external_status VARCHAR(64),
+    reason_code VARCHAR(32),
+    reason_text VARCHAR(200),
+    applied_amount REAL,
+    actual_refund_amount REAL,
+    items_mapping TEXT,
+    platform_deadline_at DATETIME,
+    arbitration_status VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (arbitration_status IN ('none', 'buyer_requested', 'platform_intervened', 'decided')),
+    internal_return_order_id INTEGER,
+    internal_exchange_order_id INTEGER,
+    refund_request_ref VARCHAR(128),
+    logistics_intercept_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (logistics_intercept_status IN ('none', 'requested', 'succeeded', 'failed')),
+    return_tracking_no VARCHAR(64),
+    return_shipped_at DATETIME,
+    return_received_at DATETIME,
+    platform_evidence_refs TEXT,
+    raw_payload_ref INTEGER,
+    last_synced_at DATETIME,
+    remark VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id),
+    FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (internal_return_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (internal_exchange_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (raw_payload_ref) REFERENCES channel_order_raws(id)
+)
+
 -- 渠道入站事件: 平台推送/回调收件箱（去重与信封证据；不直接建单）
 CREATE TABLE IF NOT EXISTS channel_inbound_events (
     created_at DATETIME,
@@ -2120,6 +2161,69 @@ CREATE TABLE IF NOT EXISTS channel_order_raws (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 平台结算账单: 平台结算单/对账单导入、匹配与财务确认（确认后只读，不生成凭证）
+CREATE TABLE IF NOT EXISTS channel_settlement_bills (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    bill_no VARCHAR(64) NOT NULL,
+    bill_type VARCHAR(20) NOT NULL DEFAULT 'settlement' CHECK (bill_type IN ('settlement', 'commission', 'promotion', 'refund', 'other')),
+    period_start DATETIME,
+    period_end DATETIME,
+    currency_code VARCHAR(8) NOT NULL DEFAULT 'CNY',
+    total_amount REAL NOT NULL DEFAULT 0,
+    fee_amount REAL,
+    refund_amount REAL,
+    subsidy_amount REAL,
+    source_file_ref VARCHAR(255),
+    source_file_hash VARCHAR(64),
+    import_batch_no VARCHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'imported' CHECK (status IN ('imported', 'matching', 'matched', 'difference', 'confirmed')),
+    line_count INTEGER NOT NULL DEFAULT 0,
+    difference_count INTEGER NOT NULL DEFAULT 0,
+    matched_at DATETIME,
+    confirmed_at DATETIME,
+    remark VARCHAR(500),
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 平台结算账单行: 平台账单明细行与内部订单/SKU/售后的匹配结果（只读）
+CREATE TABLE IF NOT EXISTS channel_settlement_lines (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bill_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    line_type VARCHAR(24) NOT NULL CHECK (line_type IN ('order_income', 'commission', 'promotion_fee', 'slot_fee', 'shipping_insurance', 'influencer_commission', 'subsidy', 'technical_service_fee', 'refund', 'other')),
+    external_order_no VARCHAR(64),
+    external_after_sale_no VARCHAR(64),
+    external_sku_id VARCHAR(64),
+    qty REAL,
+    amount REAL NOT NULL,
+    occurred_at DATETIME,
+    sales_order_id INTEGER,
+    sales_order_line_id INTEGER,
+    item_id INTEGER,
+    match_status VARCHAR(16) NOT NULL DEFAULT 'unmatched' CHECK (match_status IN ('unmatched', 'matched', 'difference', 'ignored')),
+    diff_reason VARCHAR(200),
+    task_id VARCHAR(40),
+    raw_json TEXT,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (bill_id) REFERENCES channel_settlement_bills(id),
+    FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (sales_order_line_id) REFERENCES sales_order_lines(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (task_id) REFERENCES tasks(id)
 )
 
 -- 渠道店铺: 平台店铺接入、授权凭据引用、状态映射与同步配置
@@ -13340,6 +13444,14 @@ CREATE INDEX IF NOT EXISTS idx_change_subscriptions_connection_id ON change_subs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_change_subscriptions_user_object_channel ON change_subscriptions(tenant_id, user_id, object_type, channel)
 CREATE INDEX IF NOT EXISTS idx_change_subscriptions_tenant ON change_subscriptions(tenant_id)
 
+-- Indexes for 平台售后单镜像
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_cas_no ON channel_after_sales(tenant_id, shop_id, external_after_sale_no)
+CREATE INDEX IF NOT EXISTS idx_cas_order ON channel_after_sales(sales_order_id)
+CREATE INDEX IF NOT EXISTS idx_cas_status ON channel_after_sales(status, platform_deadline_at)
+CREATE INDEX IF NOT EXISTS idx_cas_arbitration ON channel_after_sales(arbitration_status)
+CREATE INDEX IF NOT EXISTS idx_channel_after_sales_tenant ON channel_after_sales(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_after_sales_uid ON channel_after_sales(uid)
+
 -- Indexes for 渠道入站事件
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_cie_event ON channel_inbound_events(tenant_id, shop_id, external_event_id)
 CREATE INDEX IF NOT EXISTS idx_cie_status ON channel_inbound_events(status, received_at)
@@ -13373,6 +13485,24 @@ CREATE INDEX IF NOT EXISTS idx_cor_sales_order ON channel_order_raws(sales_order
 CREATE INDEX IF NOT EXISTS idx_cor_batch ON channel_order_raws(fetch_batch_no)
 CREATE INDEX IF NOT EXISTS idx_channel_order_raws_tenant ON channel_order_raws(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_order_raws_uid ON channel_order_raws(uid)
+
+-- Indexes for 平台结算账单
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_csb_no ON channel_settlement_bills(tenant_id, shop_id, bill_no)
+CREATE INDEX IF NOT EXISTS idx_csb_period ON channel_settlement_bills(period_start, period_end, status)
+CREATE INDEX IF NOT EXISTS idx_csb_status ON channel_settlement_bills(status)
+CREATE INDEX IF NOT EXISTS idx_channel_settlement_bills_tenant ON channel_settlement_bills(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_settlement_bills_uid ON channel_settlement_bills(uid)
+
+-- Indexes for 平台结算账单行
+CREATE INDEX IF NOT EXISTS idx_channel_settlement_lines_sales_order_line_id ON channel_settlement_lines(sales_order_line_id)
+CREATE INDEX IF NOT EXISTS idx_channel_settlement_lines_item_id ON channel_settlement_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_channel_settlement_lines_task_id ON channel_settlement_lines(task_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_csl_line ON channel_settlement_lines(tenant_id, bill_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_csl_order ON channel_settlement_lines(external_order_no)
+CREATE INDEX IF NOT EXISTS idx_csl_sales_order ON channel_settlement_lines(sales_order_id)
+CREATE INDEX IF NOT EXISTS idx_csl_match ON channel_settlement_lines(match_status)
+CREATE INDEX IF NOT EXISTS idx_channel_settlement_lines_tenant ON channel_settlement_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_settlement_lines_uid ON channel_settlement_lines(uid)
 
 -- Indexes for 渠道店铺
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_cs_shop ON channel_shops(tenant_id, channel_code, external_shop_id)

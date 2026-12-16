@@ -162,3 +162,48 @@ def channel_listing_sku_required(ctx: GuardContext) -> GuardResult:
             'channel_listing 需要 shop_id + item_id + external_sku_id',
             'external_sku_id', rule='CHANNEL_LISTING_SKU_REQUIRED')
     return GuardResult.pass_()
+
+
+CHANNEL_AFTER_SALE_READONLY_FIELDS = (
+    'shop_id', 'external_after_sale_no', 'sales_order_id', 'external_order_no',
+    'after_sale_type', 'status', 'external_status', 'reason_code',
+    'reason_text', 'applied_amount', 'actual_refund_amount', 'items_mapping',
+    'platform_deadline_at', 'internal_return_order_id',
+    'internal_exchange_order_id', 'refund_request_ref', 'return_tracking_no',
+    'return_shipped_at', 'return_received_at', 'platform_evidence_refs',
+    'raw_payload_ref', 'last_synced_at',
+)
+
+
+@register('channel_after_sale_mirror_fields_readonly')
+def channel_after_sale_mirror_fields_readonly(ctx: GuardContext) -> GuardResult:
+    old = ctx.old_data or {}
+    data = ctx.effective_data
+    if not old:
+        return GuardResult.pass_()
+    for field in CHANNEL_AFTER_SALE_READONLY_FIELDS:
+        if field in data and str(old.get(field)) != str(data.get(field)):
+            return GuardResult.fail(
+                '平台售后镜像/内部引用字段只读（G-CA-3）',
+                field, rule='CHANNEL_AFTER_SALE_READONLY')
+    return GuardResult.pass_()
+
+
+@register('channel_after_sale_amount_required')
+def channel_after_sale_amount_required(ctx: GuardContext) -> GuardResult:
+    data = ctx.effective_data
+    if not as_int(data.get('shop_id')) or \
+            not str(data.get('external_after_sale_no') or '').strip() or \
+            not str(data.get('external_order_no') or '').strip() or \
+            not str(data.get('after_sale_type') or '').strip():
+        return GuardResult.fail(
+            'channel_after_sale 需要 shop_id/external_after_sale_no/'
+            'external_order_no/after_sale_type', 'external_after_sale_no',
+            rule='CHANNEL_AFTER_SALE_FIELDS_REQUIRED')
+    for field in ('applied_amount', 'actual_refund_amount'):
+        value = data.get(field)
+        if value is not None and float(value) < 0:
+            return GuardResult.fail(
+                '售后金额不能为负数（G-CA-2）', field,
+                rule='CHANNEL_AFTER_SALE_AMOUNT_NEGATIVE')
+    return GuardResult.pass_()

@@ -10,7 +10,10 @@ from meta.core.db_path import get_meta_db_path
 from meta.core.permission_gate import evaluate_code
 from meta.services.auth_middleware import login_required, require_permission
 from meta.services.channel_common import OmniError, as_int
+from meta.services.channel_after_sale_service import ChannelAfterSaleService
 from meta.services.channel_exception_service import ChannelExceptionService
+from meta.services.channel_invoice_service import ChannelInvoiceService
+from meta.services.channel_settlement_service import ChannelSettlementService
 from meta.services.channel_ingest_service import ChannelIngestService
 from meta.services.channel_listing_service import ChannelListingService
 from meta.services.channel_order_change_service import (
@@ -631,3 +634,10 @@ def ecommerce_exceptions():
         return _fail(exc)
     return jsonify({'success': True, 'data': {'items': items,
                                               'total': len(items)}})
+
+
+from meta.api.ecommerce_p2_routes import (  # noqa: E402
+    register_ecommerce_p2_routes,
+)
+
+register_ecommerce_p2_routes(ecommerce_bp)
