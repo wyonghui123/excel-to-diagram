@@ -48,8 +48,8 @@ import sqlite3
 
 import pytest
 
-from meta.core import rule_dry_run
-from meta.tools.rule_test_matrix import build_matrix
+import meta.core.rule_dry_run as rule_dry_run
+import meta.tools.rule_test_matrix as _rule_test_matrix
 
 pytestmark = pytest.mark.unit
 
@@ -59,7 +59,7 @@ _CASES = _MATRIX["cases"]
 
 
 def test_matrix_digest_fresh():
-    fresh = build_matrix()
+    fresh = _rule_test_matrix.build_matrix()
     assert fresh["digest"] == _MATRIX["digest"]
     assert fresh == _MATRIX
 

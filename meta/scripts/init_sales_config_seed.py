@@ -13,10 +13,16 @@
   交货容差全局取值 3 条（四个维度全空，specificity_rank 900）
   汇率 2 条（USD→CNY / EUR→CNY，spot，单向口径）
 
-幂等: by (scope_bo, level, code) upsert（先 SELECT → UPDATE / INSERT）
-      重跑只刷新业务属性，不重置 status（停用≠删除，沿 currency / region 种子同一约定）
-      default_payment_term 的 default_value 留空 —— 付款条件属业务主数据，
-      种子不预设具体记录，避免引用不存在的主键。
+幂等与分层（B21 租户配置分层）:
+  - L1 平台 schema（type_definitions）：随升级刷新平台文案/默认值（name / default_type_id 等）；
+  - L2 租户配置（control_parameter_defs.default_value、control_parameter_values.value、
+    line_type_assignments.line_type_id、currency_rates.rate）：**升级只插缺省、保留客户值**，
+    已存在记录不再覆盖客户可改字段，仅刷新 description 文案；
+  - 种子只写模板租户 tenant_id = 1，不触碰客户租户自有同编码定义（查询/更新均带
+    tenant_id = 1 条件，其他租户由 ControlParameterResolver 继承覆盖模板）；
+  - 不重置 status（停用≠删除，沿 currency / region 种子同一约定）。
+  - default_payment_term 的 default_value 留空 —— 付款条件属业务主数据，
+    种子不预设具体记录，避免引用不存在的主键。
 
 [类型统一 2026-10-25] 旧表 sales_line_types / sales_document_types 已降级为
 只读视图，写入统一落到 type_definitions；列名口径见两处 view_definition。
@@ -178,13 +184,15 @@ def _upsert_params(ds):
     inserted = updated = 0
     for code, name, domain, value_type, target_bo, default_value, desc in _PARAMS:
         existing = ds.query(
-            "SELECT id FROM control_parameter_defs WHERE code = ?", [code])
+            "SELECT id FROM control_parameter_defs "
+            "WHERE code = ? AND tenant_id = 1", [code])
         if existing:
-            # 值类型与语义属不可变字段：仅刷新显示名、默认值与说明
+            # [B21] L2 租户配置升级不覆盖客户值：default_value 归客户，保留原值；
+            # 只刷新平台文案（name / description），不碰 status。
             ds.execute(
-                "UPDATE control_parameter_defs SET name = ?, "
-                "default_value = ?, description = ? WHERE code = ?",
-                [name, default_value, desc, code])
+                "UPDATE control_parameter_defs SET name = ?, description = ? "
+                "WHERE id = ? AND tenant_id = 1",
+                [name, desc, existing[0].get('id')])
             updated += 1
         else:
             ds.execute(
@@ -199,7 +207,8 @@ def _upsert_params(ds):
 
 def _param_id(ds, code):
     rows = ds.query(
-        "SELECT id FROM control_parameter_defs WHERE code = ?", [code])
+        "SELECT id FROM control_parameter_defs "
+        "WHERE code = ? AND tenant_id = 1", [code])
     return rows[0].get('id') if rows else None
 
 
@@ -217,13 +226,15 @@ def _upsert_param_values(ds):
             "SELECT id FROM control_parameter_values "
             "WHERE control_parameter_id = ? AND line_type_id = ? "
             "  AND org_id IS NULL AND document_type_id IS NULL "
-            "  AND item_group_id IS NULL AND specificity_rank = 100",
+            "  AND item_group_id IS NULL AND specificity_rank = 100 "
+            "  AND tenant_id = 1",
             [param_id, line_id])
         if existing:
+            # [B21] 保留客户改过的参数取值 value，仅刷新说明文案
             ds.execute(
-                "UPDATE control_parameter_values SET value = ?, description = ? "
-                "WHERE id = ?",
-                [value, desc, existing[0].get('id')])
+                "UPDATE control_parameter_values SET description = ? "
+                "WHERE id = ? AND tenant_id = 1",
+                [desc, existing[0].get('id')])
             updated += 1
         else:
             ds.execute(
@@ -261,13 +272,14 @@ def _upsert_line_type_assignments(ds):
         existing = ds.query(
             "SELECT id FROM line_type_assignments "
             "WHERE document_type_id = ? AND item_group_id IS NULL "
-            "  AND specificity_rank = ?",
+            "  AND specificity_rank = ? AND tenant_id = 1",
             [doc_id, rank])
         if existing:
+            # [B21] 保留客户调整过的行类型分配，仅刷新说明文案
             ds.execute(
-                "UPDATE line_type_assignments "
-                "SET line_type_id = ?, description = ? WHERE id = ?",
-                [line_id, desc, existing[0].get('id')])
+                "UPDATE line_type_assignments SET description = ? "
+                "WHERE id = ? AND tenant_id = 1",
+                [desc, existing[0].get('id')])
             updated += 1
         else:
             ds.execute(
@@ -294,13 +306,14 @@ def _upsert_global_param_values(ds):
             "WHERE control_parameter_id = ? "
             "  AND org_id IS NULL AND document_type_id IS NULL "
             "  AND line_type_id IS NULL AND item_group_id IS NULL "
-            "  AND specificity_rank = 900",
+            "  AND specificity_rank = 900 AND tenant_id = 1",
             [param_id])
         if existing:
+            # [B21] 保留客户改过的全局取值 value，仅刷新说明文案
             ds.execute(
-                "UPDATE control_parameter_values "
-                "SET value = ?, description = ? WHERE id = ?",
-                [value, desc, existing[0].get('id')])
+                "UPDATE control_parameter_values SET description = ? "
+                "WHERE id = ? AND tenant_id = 1",
+                [desc, existing[0].get('id')])
             updated += 1
         else:
             ds.execute(
@@ -327,12 +340,14 @@ def _upsert_currency_rates(ds):
         existing = ds.query(
             "SELECT id FROM currency_rates "
             "WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? "
-            "  AND valid_from = ?",
+            "  AND valid_from = ? AND tenant_id = 1",
             [rate_type, from_id, to_id, valid_from])
         if existing:
+            # [B21] 保留客户调整过的汇率，仅刷新说明文案
             ds.execute(
-                "UPDATE currency_rates SET rate = ?, description = ? WHERE id = ?",
-                [rate, desc, existing[0].get('id')])
+                "UPDATE currency_rates SET description = ? "
+                "WHERE id = ? AND tenant_id = 1",
+                [desc, existing[0].get('id')])
             updated += 1
         else:
             ds.execute(

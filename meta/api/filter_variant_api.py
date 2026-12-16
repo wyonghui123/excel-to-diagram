@@ -307,7 +307,8 @@ def update_variant(variant_id):
     name = data.get('name', existing['name']).strip()
     filters = data.get('filters', json.loads(existing['filters'] or '{}'))
     is_shared = 1 if data.get('is_shared', existing['is_shared']) else 0
-    is_default = 1 if data.get('is_default', False) else 0
+    # [B21] 未显式传 is_default 时保留原默认标记，避免误清本人默认偏好
+    is_default = 1 if data.get('is_default', existing['is_default']) else 0
     
     if is_shared and not _is_admin():
         return error_response('只有管理员可以创建共享变体', status=403)
@@ -373,8 +374,10 @@ def set_default_variant(variant_id):
     user_id = _get_current_user_id()
     
     tenant_sql, tenant_params = _tenant_condition()
+    # [B21] L3 个人偏好仅本人可写：共享变体只读，不能设默认（否则会改写
+    # 他人的 is_default 行），仅允许操作 user_id = 当前用户的变体。
     select_sql = ('SELECT * FROM filter_variants '
-                  'WHERE id = ? AND (user_id = ? OR is_shared = 1)')
+                  'WHERE id = ? AND user_id = ?')
     select_params = [variant_id, user_id]
     if tenant_sql:
         select_sql += ' AND ' + tenant_sql
@@ -382,7 +385,7 @@ def set_default_variant(variant_id):
     existing = _execute_query(select_sql, select_params)
     
     if not existing:
-        return error_response('变体不存在或无权访问', status=404)
+        return error_response('变体不存在或无权修改', status=404)
     
     existing = existing[0]
 
@@ -395,8 +398,8 @@ def set_default_variant(variant_id):
             params.extend(tenant_params)
         _execute_query(sql, params, fetch=False)
 
-        sql = 'UPDATE filter_variants SET is_default = 1 WHERE id = ?'
-        params = [variant_id]
+        sql = 'UPDATE filter_variants SET is_default = 1 WHERE id = ? AND user_id = ?'
+        params = [variant_id, user_id]
         if tenant_sql:
             sql += ' AND ' + tenant_sql
             params.extend(tenant_params)
