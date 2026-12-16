@@ -4,6 +4,8 @@
 职责:
   - 面单取号（平台适配器 or 自营内部面单）、打印回执登记（幂等）；
   - 一单多包发货回传，幂等键 `shop_id + shipment_no`，复用 OmniOrderFlowService；
+  - G-GEN-4: 面单/发货落库统一委托 OmniOrderFlowService.record_delivery，
+    本模块不直接写 deliveries/shipments 两张表；
   - 按适配器 `capabilities()` 强制发货信息上传，不支持的能力降级为可见 task；
   - 发货时限预警/超时升级、轨迹拉取与退回/拒收/停滞异常、揽收超时与虚假发货
     风险、隐私号临期续期；
@@ -199,82 +201,6 @@ class ChannelWaybillService:
             % ', '.join('%s = ?' % key for key in updates),
             list(updates.values()) + [code])
 
-    def _find_delivery(self, sales_order_id: int,
-                       shipment_no: str) -> Optional[Dict[str, Any]]:
-        if not table_has_column(self.ds, 'deliveries', 'delivery_no'):
-            return None
-        found = rows(
-            self.ds,
-            'SELECT * FROM deliveries WHERE order_id = ? AND delivery_no = ? '
-            'ORDER BY id LIMIT 1',
-            [as_int(sales_order_id), str(shipment_no)])
-        return found[0] if found else None
-
-    def _upsert_delivery(self, sales_order_id: int, shipment_no: str,
-                         waybill_no: Optional[str] = None,
-                         carrier_id: Any = None,
-                         carrier_name: Optional[str] = None,
-                         external_ref: Optional[str] = None,
-                         tracking_no: Optional[str] = None,
-                         status: Optional[str] = None,
-                         moment: str = '', actor: str = 'system:omni',
-                         shipped_at: Optional[str] = None) -> int:
-        if not table_has_column(self.ds, 'deliveries', 'id'):
-            return 0
-        cols = self._cols('deliveries')
-        existing = self._find_delivery(sales_order_id, shipment_no)
-        if existing:
-            updates: Dict[str, Any] = {}
-            if waybill_no and 'waybill_no' in cols:
-                updates['waybill_no'] = waybill_no
-            if tracking_no and 'tracking_no' in cols:
-                updates['tracking_no'] = tracking_no
-            if carrier_id and 'carrier_id' in cols:
-                updates['carrier_id'] = as_int(carrier_id)
-            if carrier_name and 'carrier_name' in cols:
-                updates['carrier_name'] = carrier_name
-            if external_ref and 'external_ref' in cols:
-                updates['external_ref'] = external_ref
-            if status and 'status' in cols:
-                updates['status'] = status
-            if shipped_at and 'shipped_at' in cols:
-                updates['shipped_at'] = shipped_at
-            if 'updated_at' in cols:
-                updates['updated_at'] = moment
-            if updates:
-                self.ds.execute(
-                    'UPDATE deliveries SET %s WHERE id = ?'
-                    % ', '.join('%s = ?' % key for key in updates),
-                    list(updates.values()) + [as_int(existing.get('id'))])
-            return as_int(existing.get('id'))
-        row = {
-            'delivery_no': str(shipment_no),
-            'doc_type': 'shipment',
-            'direction': 'outbound',
-            'order_id': as_int(sales_order_id),
-            'waybill_no': waybill_no,
-            'tracking_no': tracking_no or waybill_no,
-            'carrier_id': as_int(carrier_id) or None,
-            'carrier_name': carrier_name,
-            'external_ref': external_ref,
-            'status': status or 'draft',
-            'created_by': actor,
-            'created_at': moment,
-            'updated_at': moment,
-            'tenant_id': 1,
-        }
-        if shipped_at:
-            row['shipped_at'] = shipped_at
-        insert_cols = [key for key in row if key in cols]
-        if not insert_cols:
-            return 0
-        self.ds.execute(
-            'INSERT INTO deliveries (%s) VALUES (%s)'
-            % (', '.join(insert_cols), ', '.join('?' for _ in insert_cols)),
-            [row[key] for key in insert_cols])
-        saved = self._find_delivery(sales_order_id, shipment_no)
-        return as_int((saved or {}).get('id'))
-
     # ---------------------------------------------------------------- capability
     def capabilities(self, shop_id: Any) -> Dict[str, Any]:
         shop = self._shop(shop_id)
@@ -335,7 +261,7 @@ class ChannelWaybillService:
                      'carrier_name': carrier_name,
                      'shipment_no': shipment_no,
                      'source': 'self'}, actor, moment)
-                self._upsert_delivery(
+                self.flow.record_delivery(
                     sid, shipment_no, waybill_no=waybill_no,
                     carrier_id=carrier_id, carrier_name=carrier_name,
                     external_ref=result['external_ref'], moment=moment,
@@ -414,7 +340,7 @@ class ChannelWaybillService:
                  'print_data': result.get('print_data'),
                  'waybills': result.get('waybills'),
                  'source': 'platform'}, actor, moment)
-            self._upsert_delivery(
+            self.flow.record_delivery(
                 sid, shipment_no, waybill_no=waybill_no,
                 carrier_id=carrier_id, carrier_name=carrier_name,
                 external_ref=external_ref, moment=moment, actor=actor)
@@ -633,13 +559,6 @@ class ChannelWaybillService:
                 entry['error'] = feedback.get('error')
             else:
                 with transaction_scope(self.ds):
-                    self._upsert_delivery(
-                        sid, shipment_no, waybill_no=waybill_no or None,
-                        carrier_id=carrier_id, carrier_name=carrier_name,
-                        external_ref=feedback.get('external_ref'),
-                        tracking_no=item.get('tracking_no'),
-                        status='shipped', moment=moment, actor=actor,
-                        shipped_at=moment)
                     self._close_task(
                         'shipment_info_required:%s:%s' % (sid, shipment_no),
                         moment)

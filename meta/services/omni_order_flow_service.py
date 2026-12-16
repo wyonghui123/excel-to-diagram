@@ -650,29 +650,54 @@ class OmniOrderFlowService:
                 'sales_order_id': sales_order_id, 'mode': mode, 'key': key,
                 'status': 'failed', 'task_id': task_id, 'error': error}
 
-    def _record_shipment(self, sales_order_id: int, payload: Dict[str, Any],
-                         external_ref: Optional[str], actor: str,
-                         moment: str) -> None:
+    # -------------------------------------------------------- delivery writer
+    def record_delivery(self, sales_order_id: int, shipment_no: str,
+                        waybill_no: Optional[str] = None,
+                        carrier_id: Any = None,
+                        carrier_name: Optional[str] = None,
+                        external_ref: Optional[str] = None,
+                        tracking_no: Optional[str] = None,
+                        status: Optional[str] = None,
+                        actor: Optional[str] = None,
+                        moment: Optional[str] = None,
+                        shipped_at: Optional[str] = None,
+                        location_id: Any = None) -> int:
+        """G-GEN-4: deliveries/shipments 落库唯一 writer（面单/发货共用）。
+
+        幂等键为 order_id + delivery_no：重复回传只更新已有包裹，不重复插入。
+        """
         if not table_has_column(self.ds, 'deliveries', 'id'):
-            return
-        shipment_no = str(payload.get('shipment_no') or payload.get('delivery_no'))
+            return 0
+        moment = str(moment or now())
+        actor = actor or 'system:omni'
+        shipment_no = str(shipment_no or '').strip()
+        if not shipment_no:
+            return 0
         cols = {
             (item.get('name') if isinstance(item, dict) else item[1])
             for item in self.ds.query('PRAGMA table_info("deliveries")')}
         found = rows(
             self.ds,
-            'SELECT id FROM deliveries WHERE order_id = ? AND delivery_no = ?',
+            'SELECT id FROM deliveries WHERE order_id = ? AND delivery_no = ? '
+            'ORDER BY id LIMIT 1',
             [as_int(sales_order_id), shipment_no]) if 'delivery_no' in cols \
             else []
         if found:
-            updates = {}
-            if 'waybill_no' in cols:
-                updates['waybill_no'] = payload.get('waybill_no')
-            if 'tracking_no' in cols:
-                updates['tracking_no'] = payload.get('tracking_no') or \
-                    payload.get('waybill_no')
-            if 'external_ref' in cols and external_ref:
+            updates: Dict[str, Any] = {}
+            if waybill_no and 'waybill_no' in cols:
+                updates['waybill_no'] = waybill_no
+            if tracking_no and 'tracking_no' in cols:
+                updates['tracking_no'] = tracking_no
+            if carrier_id and 'carrier_id' in cols:
+                updates['carrier_id'] = as_int(carrier_id)
+            if carrier_name and 'carrier_name' in cols:
+                updates['carrier_name'] = carrier_name
+            if external_ref and 'external_ref' in cols:
                 updates['external_ref'] = external_ref
+            if status and 'status' in cols:
+                updates['status'] = status
+            if shipped_at and 'shipped_at' in cols:
+                updates['shipped_at'] = shipped_at
             if 'updated_at' in cols:
                 updates['updated_at'] = moment
             if updates:
@@ -680,30 +705,56 @@ class OmniOrderFlowService:
                     'UPDATE deliveries SET %s WHERE id = ?'
                     % ', '.join('%s = ?' % key for key in updates),
                     list(updates.values()) + [as_int(found[0]['id'])])
-            return
+            return as_int(found[0]['id'])
         row = {
             'delivery_no': shipment_no,
             'doc_type': 'shipment',
             'direction': 'outbound',
-            'status': 'shipped',
+            'status': status or 'draft',
             'order_id': as_int(sales_order_id),
-            'waybill_no': payload.get('waybill_no'),
-            'tracking_no': payload.get('tracking_no') or payload.get('waybill_no'),
-            'carrier_id': payload.get('carrier_id'),
-            'carrier_name': payload.get('carrier_name'),
-            'from_location_id': payload.get('location_id') or
-            payload.get('return_to_location_id'),
+            'waybill_no': waybill_no,
+            'tracking_no': tracking_no or waybill_no,
+            'carrier_id': as_int(carrier_id) if carrier_id else None,
+            'carrier_name': carrier_name,
+            'from_location_id': as_int(location_id) if location_id else None,
             'external_ref': external_ref,
+            'shipped_at': shipped_at,
             'created_by': actor,
             'created_at': moment,
             'updated_at': moment,
             'tenant_id': 1,
         }
         insert_cols = [key for key in row if key in cols]
+        if not insert_cols:
+            return 0
         self.ds.execute(
             'INSERT INTO deliveries (%s) VALUES (%s)'
             % (', '.join(insert_cols), ', '.join('?' for _ in insert_cols)),
             [row[key] for key in insert_cols])
+        created = rows(
+            self.ds,
+            'SELECT id FROM deliveries WHERE order_id = ? AND delivery_no = ? '
+            'ORDER BY id DESC LIMIT 1',
+            [as_int(sales_order_id), shipment_no]) if 'delivery_no' in cols \
+            else []
+        return as_int(created[0].get('id')) if created else 0
+
+    def _record_shipment(self, sales_order_id: int, payload: Dict[str, Any],
+                         external_ref: Optional[str], actor: str,
+                         moment: str) -> None:
+        shipment_no = str(
+            payload.get('shipment_no') or payload.get('delivery_no') or '')
+        self.record_delivery(
+            sales_order_id, shipment_no,
+            waybill_no=payload.get('waybill_no'),
+            carrier_id=payload.get('carrier_id'),
+            carrier_name=payload.get('carrier_name'),
+            external_ref=external_ref or payload.get('external_ref'),
+            tracking_no=payload.get('tracking_no'),
+            status='shipped', actor=actor, moment=moment,
+            shipped_at=moment,
+            location_id=payload.get('location_id')
+            or payload.get('return_to_location_id'))
 
     def _mark_lines_shipped(self, sales_order_id: int, moment: str) -> None:
         fo = self._fulfillment_order(sales_order_id)

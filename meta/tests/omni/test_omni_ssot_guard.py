@@ -276,3 +276,87 @@ def test_g_gen_3_omni_after_sale_ssot():
     assert re.search(r'def init_services\([^)]*refund_port', api_text)
     assert 'refund_port is None' in service_text
     assert 'AFTER_SALE_REFUND_PORT_UNAVAILABLE' in service_text
+
+
+def _delivery_writer_modules():
+    """扫描 meta/services 中写 deliveries/shipments 的模块集合。"""
+    services_dir = REPO_ROOT / 'meta' / 'services'
+    direct = re.compile(
+        r'(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+["\'`]?'
+        r'(?:deliveries|shipments)\b'
+        r'|\.(?:insert|update|delete|save|batch_save)\(\s*'
+        r'["\'](?:deliveries|shipments)["\']',
+        re.IGNORECASE)
+    alias_def = re.compile(
+        r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*'
+        r'["\'](?:deliveries|shipments)["\']')
+    resolver = re.compile(
+        r'MetadataResolver\.table_name\(\s*["\']shipment["\']\s*\)')
+    writers = {}
+    for path in sorted(services_dir.rglob('*.py')):
+        text = path.read_text(encoding='utf-8')
+        hits = []
+        if direct.search(text):
+            hits.append('direct')
+        for alias in sorted(set(alias_def.findall(text))):
+            if re.search(
+                    r'\.(?:insert|update|delete|save|batch_save)\(\s*%s\b'
+                    % re.escape(alias), text):
+                hits.append('api:%s' % alias)
+            if re.search(
+                    r'(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+'
+                    r'%s[^\n]*(?:\n[^\n]*){0,8}%\s*\(?\s*'
+                    + re.escape(alias) + r'\b',
+                    text, re.IGNORECASE):
+                hits.append('sql:%s' % alias)
+        if resolver.search(text) and re.search(
+                r'INSERT\s+INTO\s+%s', text, re.IGNORECASE):
+            hits.append('resolver')
+        if hits:
+            writers[str(path.relative_to(services_dir)).replace('\\', '/')] = \
+                hits
+    return writers
+
+
+def test_g_gen_4_channel_waybill_single_writer():
+    """G-GEN-4: 写 deliveries/shipments 模块集合快照；waybill 禁直写两表。"""
+    writers = _delivery_writer_modules()
+    expected = {
+        'case_executors/case_service_grc.py',
+        'case_executors/delivery_discrepancy.py',
+        'delivery_change_service.py',
+        'handling_unit_service.py',
+        'omni_order_flow_service.py',
+        'serial_number_service.py',
+        'retail_return_posting.py',
+        'shipment_service.py',
+        'subcontract_service.py',
+        'transfer_shipment_service.py',
+    }
+    assert set(writers) == expected, writers
+    waybill_text = (REPO_ROOT / 'meta' / 'services' /
+                    'channel_waybill_service.py').read_text(encoding='utf-8')
+    assert 'channel_waybill_service.py' not in writers
+    for table in ('deliveries', 'shipments'):
+        patterns = (
+            r'INSERT\s+INTO\s+%s\b' % table,
+            r'UPDATE\s+%s\b' % table,
+            r'DELETE\s+FROM\s+%s\b' % table,
+            r'\.(?:insert|update|delete|save|batch_save)\(\s*'
+            r'["\']%s["\']' % table,
+        )
+        for pattern in patterns:
+            assert re.search(pattern, waybill_text, re.IGNORECASE) is None, \
+                'channel_waybill_service.py 直接写 %s: %s' % (table, pattern)
+    assert '_upsert_delivery' not in waybill_text
+    assert '_find_delivery' not in waybill_text
+    # 面单/发货落库统一委托 OmniOrderFlowService
+    assert 'self.flow.record_delivery(' in waybill_text
+    assert 'self.flow.report_shipment(' in waybill_text
+    flow_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_flow_service.py').read_text(encoding='utf-8')
+    assert 'def record_delivery(' in flow_text
+    assert len(re.findall(r'INSERT\s+INTO\s+deliveries\b',
+                          flow_text, re.IGNORECASE)) == 1
+    assert len(re.findall(r'UPDATE\s+deliveries\b',
+                          flow_text, re.IGNORECASE)) == 1
