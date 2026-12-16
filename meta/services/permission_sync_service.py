@@ -93,6 +93,14 @@ def derive_object_permissions(obj: MetaObject) -> List[str]:
     return [p for p in perms if not (p in seen or seen.add(p))]
 
 
+# 全渠道只读模型权限（O4-T5；幂等种子，不改 v587 PERMISSION_SEED，不新增迁移号）
+READ_MODEL_PERMISSIONS = frozenset({
+    'omni_order:read',
+    'omni_order:cross_store_read',
+    'omni_kpi:read',
+})
+
+
 class PermissionSyncService:
 
     _last_synced_mtime = None
@@ -426,6 +434,7 @@ class PermissionSyncService:
                 continue
             perms = self._derive_from_object(obj)
             all_perms.update(perms)
+        all_perms.update(READ_MODEL_PERMISSIONS)
         return all_perms
 
     def _derive_from_object(self, obj: MetaObject) -> List[str]:

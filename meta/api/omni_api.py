@@ -36,7 +36,9 @@ from meta.services.omni_order_rule_service import OmniOrderRuleService
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_pickup_service import OmniPickupService
 from meta.services.omni_promise_service import OmniPromiseService
+from meta.services.omni_kpi_service import OmniKpiService
 from meta.services.omni_profile_service import OmniProfileService
+from meta.services.omni_read_model_service import OmniReadModelService
 from meta.services.omni_routing_service import OmniRoutingService
 from meta.services.omni_store_fulfillment_service import (
     OmniStoreFulfillmentService,
@@ -1008,3 +1010,185 @@ def report_omni_pickup_completed(sales_order_id: int):
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
+
+
+# ----------------------------------------------------------------------
+# 统一读模型（O4-T5）：订单视图 / 会员客户 / KPI / 门店表现 / 客服工作台
+# ----------------------------------------------------------------------
+def _allowed_shop_ids():
+    user = getattr(g, 'current_user', None) or {}
+    if not isinstance(user, dict):
+        return None
+    for key in ('data_scope_shop_ids', 'manageable_shop_ids', 'shop_ids',
+                'data_scope_channel_shop_ids'):
+        value = user.get(key)
+        if value:
+            return [as_int(item) for item in value if as_int(item)]
+    loc_ids = _allowed_location_ids()
+    if loc_ids is not None:
+        try:
+            places = ', '.join('?' for _ in loc_ids)
+            found = _ds().query(
+                'SELECT id FROM channel_shops WHERE default_location_id IN '
+                '(%s)' % places, list(loc_ids)) or []
+            return [as_int(row.get('id')) for row in found if as_int(row.get('id'))]
+        except Exception:  # noqa: BLE001
+            return []
+    return None
+
+
+def _has_cross_store_permission() -> bool:
+    return bool(evaluate_code(getattr(g, 'current_user', None),
+                              'omni_order:cross_store_read'))
+
+
+def _audit_cross_store_read(query_args: dict, result_count: int) -> None:
+    try:
+        from meta.services.channel_common import write_audit
+        write_audit(_ds(), 'omni_order_view', 0,
+                    'omni_order_cross_store_read', actor=_actor(),
+                    extra={'query': dict(query_args or {}),
+                           'result_count': result_count})
+    except Exception:  # noqa: BLE001 - 审计失败不阻断只读查询
+        pass
+
+
+@omni_bp.route('/orders', methods=['GET'])
+@omni_compat_bp.route('/orders', methods=['GET'])
+@require_permission('omni_order:read')
+def list_omni_order_view():
+    args = request.args
+    shop_id = as_int(args.get('shop_id')) or None
+    store_id = as_int(args.get('store_id')) or None
+    location_id = as_int(args.get('location_id')) or None
+    cross = _has_cross_store_permission()
+    allowed_shops = _allowed_shop_ids()
+    allowed_locations = _allowed_location_ids()
+    if not cross:
+        if location_id:
+            denied = _ensure_location_scope(location_id)
+            if denied is not None:
+                return denied
+        if shop_id and allowed_shops is not None \
+                and shop_id not in allowed_shops:
+            return error_response('无权访问该店铺订单',
+                                  error_code='OMNI_DATA_SCOPE_DENIED',
+                                  status=403,
+                                  details={'shop_id': shop_id})
+    query_scope = {key: args.get(key) for key in (
+        'shop_id', 'store_id', 'location_id', 'channel', 'source_type',
+        'member_ref', 'keyword', 'q', 'status', 'limit') if args.get(key)}
+    keyword = args.get('keyword') or args.get('q') or None
+    limit = as_int(args.get('limit')) or 100
+    try:
+        items = OmniReadModelService(_ds()).order_view(
+            shop_id=shop_id, store_id=store_id, location_id=location_id,
+            channel=args.get('channel') or None,
+            source_type=args.get('source_type') or None,
+            member_ref=args.get('member_ref') or None,
+            keyword=keyword or None,
+            status=args.get('status') or None,
+            limit=limit,
+            allowed_shop_ids=None if cross else allowed_shops,
+            allowed_location_ids=None if cross else allowed_locations)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    cross_query = cross and bool(
+        query_scope or args.get('cross_store') in ('1', 'true', 'yes'))
+    if cross_query:
+        _audit_cross_store_read(query_scope, len(items))
+    return jsonify({'success': True, 'data': {
+        'items': items, 'total': len(items), 'read_only': True,
+        'view_id_rule': {
+            'sales_order': 'sales_order:{id}',
+            'pos': 'retail_tx:{id}',
+        },
+    }})
+
+
+@omni_bp.route('/orders/sources', methods=['GET'])
+@omni_compat_bp.route('/orders/sources', methods=['GET'])
+@require_permission('omni_order:read')
+def omni_read_model_sources():
+    return jsonify({'success': True, 'data': {
+        'order': OmniReadModelService.sources(),
+        'customer': OmniReadModelService.customer_sources(),
+        'store_performance': OmniReadModelService.store_performance_sources(),
+    }})
+
+
+@omni_bp.route('/customers', methods=['GET'])
+@omni_compat_bp.route('/customers', methods=['GET'])
+@require_permission('member_account:read')
+def list_omni_customers():
+    args = request.args
+    try:
+        items = OmniReadModelService(_ds()).customers(
+            keyword=args.get('keyword') or args.get('q') or None,
+            status=args.get('status') or None,
+            tier_id=as_int(args.get('tier_id')) or None,
+            limit=as_int(args.get('limit')) or 100)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {
+        'items': items, 'total': len(items), 'masked': True,
+        'no_second_truth': True,
+    }})
+
+
+@omni_bp.route('/kpi', methods=['GET'])
+@omni_compat_bp.route('/kpi', methods=['GET'])
+@require_permission('omni_kpi:read')
+def get_omni_kpi():
+    args = request.args
+    generate = str(args.get('generate_tasks', '1')).lower() not in (
+        '0', 'false', 'no')
+    try:
+        snapshot = OmniKpiService(_ds()).snapshot(
+            limit=as_int(args.get('limit')) or 500,
+            generate_tasks=generate,
+            metric_date=args.get('metric_date') or None,
+            actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': snapshot})
+
+
+@omni_bp.route('/store/performance', methods=['GET'])
+@omni_compat_bp.route('/store/performance', methods=['GET'])
+@require_permission('omni_kpi:read')
+def get_store_performance():
+    args = request.args
+    location_id = as_int(args.get('location_id')) or None
+    if location_id:
+        denied = _ensure_location_scope(location_id)
+        if denied is not None:
+            return denied
+    try:
+        items = OmniReadModelService(_ds()).store_performance(
+            location_id=location_id,
+            allowed_location_ids=_allowed_location_ids(),
+            limit=as_int(args.get('limit')) or 200)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {
+        'items': items, 'total': len(items),
+        'settlement_included': False,
+    }})
+
+
+@omni_bp.route('/service/workspace', methods=['GET'])
+@omni_compat_bp.route('/service/workspace', methods=['GET'])
+@require_permission('omni_order:read')
+def get_service_workspace():
+    args = request.args
+    try:
+        items = OmniReadModelService(_ds()).service_workspace(
+            limit=as_int(args.get('limit')) or 50,
+            allowed_shop_ids=_allowed_shop_ids(),
+            status=args.get('status') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': {
+        'items': items, 'total': len(items), 'read_only': True,
+    }})
