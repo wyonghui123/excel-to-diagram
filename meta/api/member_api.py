@@ -12,6 +12,9 @@
   POST /api/member/accounts/<member_id>/status
   POST /api/member/identities/bind
   POST /api/member/identities/<identity_id>/rebind
+  POST /api/member/ledger/entries
+  GET  /api/member/accounts/<member_id>/ledger
+  POST /api/member/accounts/<member_id>/recompute
 """
 from __future__ import annotations
 
@@ -21,19 +24,22 @@ from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.services.auth_middleware import require_permission
 from meta.services.member_account_service import MemberAccountService
+from meta.services.member_growth_service import MemberGrowthService
 from meta.services.omni_common import OmniError, as_int
 
 member_bp = Blueprint('member', __name__, url_prefix='/api/member')
 
 _data_source = None
 _service = None
+_growth_service = None
 
 
 def init_services(data_source=None):
-    global _data_source, _service
+    global _data_source, _service, _growth_service
     if data_source is not None:
         _data_source = data_source
         _service = None
+        _growth_service = None
     if _data_source is None:
         _data_source = get_data_source('sqlite', database=get_meta_db_path())
 
@@ -49,6 +55,13 @@ def _svc():
     if _service is None:
         _service = MemberAccountService(_ds())
     return _service
+
+
+def _growth_svc():
+    global _growth_service
+    if _growth_service is None:
+        _growth_service = MemberGrowthService(_ds())
+    return _growth_service
 
 
 def _body() -> dict:
@@ -172,6 +185,40 @@ def rebind_identity(identity_id: int):
     payload['identity_id'] = identity_id
     try:
         result = _svc().identity.rebind_identity(payload, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 积分 / 成长账本
+@member_bp.route('/ledger/entries', methods=['POST'])
+@require_permission('member_growth_ledger:adjust')
+def post_ledger_entry():
+    try:
+        result = _growth_svc().post_entry(_body(), actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    status = 200 if result.get('idempotent') else 201
+    return jsonify({'success': True, 'data': result}), status
+
+
+@member_bp.route('/accounts/<int:member_id>/ledger', methods=['GET'])
+@require_permission('member_growth_ledger:read')
+def list_ledger_entries(member_id: int):
+    try:
+        result = _growth_svc().list_entries(
+            member_id, change_type=request.args.get('change_type'),
+            limit=request.args.get('limit') or 100)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@member_bp.route('/accounts/<int:member_id>/recompute', methods=['POST'])
+@require_permission('member_growth_ledger:adjust')
+def recompute_member(member_id: int):
+    try:
+        result = _growth_svc().recompute_member(member_id, actor=_actor())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

@@ -228,3 +228,47 @@ def test_merge_unmerge_and_status_endpoints(api):
     assert bad_transition.status_code == 409
     assert bad_transition.get_json()['code'] == \
         'MEMBER_STATUS_TRANSITION_INVALID'
+
+
+def test_ledger_and_recompute_endpoints(api):
+    http, _conn, _ds, state = api
+    member = _register(http, phone='13800138091', name='账本会员').get_json()['data']
+    mid = member['id']
+
+    posted = http.post('%s/ledger/entries' % BASE, json={
+        'member_id': mid, 'change_type': 'earn', 'points_delta': 120,
+        'growth_delta': 80, 'biz_key': 'api:earn:1',
+    })
+    assert posted.status_code == 201
+    data = posted.get_json()['data']
+    assert data['balance']['points_balance'] == 120.0
+
+    repeat = http.post('%s/ledger/entries' % BASE, json={
+        'member_id': mid, 'change_type': 'earn', 'points_delta': 120,
+        'growth_delta': 80, 'biz_key': 'api:earn:1',
+    })
+    assert repeat.status_code == 200
+    assert repeat.get_json()['data']['idempotent'] is True
+
+    insufficient = http.post('%s/ledger/entries' % BASE, json={
+        'member_id': mid, 'change_type': 'redeem', 'points_delta': -999,
+        'biz_key': 'api:redeem:bad',
+    })
+    assert insufficient.status_code == 409
+    assert insufficient.get_json()['code'] == 'MEMBER_POINTS_INSUFFICIENT'
+
+    listed = http.get('%s/accounts/%s/ledger' % (BASE, mid))
+    assert listed.status_code == 200
+    entries = listed.get_json()['data']['entries']
+    assert len(entries) == 1
+    assert entries[0]['biz_key'] == 'api:earn:1'
+
+    recomputed = http.post('%s/accounts/%s/recompute' % (BASE, mid), json={})
+    assert recomputed.status_code == 200
+    assert recomputed.get_json()['data']['changed'] is False
+
+    state['user']['permissions'] = ['member_account:read']
+    forbidden = http.post('%s/ledger/entries' % BASE, json={
+        'member_id': mid, 'change_type': 'earn', 'points_delta': 10,
+        'biz_key': 'api:earn:2'})
+    assert forbidden.status_code == 403
