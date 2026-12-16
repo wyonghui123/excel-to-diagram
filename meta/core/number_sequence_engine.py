@@ -53,10 +53,12 @@ class NumberSequenceEngine:
     code / pattern / start_value / on_exhaust / date_field / scope_fields
     """
 
-    def __init__(self, data_source):
+    def __init__(self, data_source=None):
+        # data_source=None 仅用于纯预览（preview），不建表、不访问 DB。
         self._ds = data_source
         self._parser = KeyTemplateParser()
-        self._ensure_state_table()
+        if data_source is not None:
+            self._ensure_state_table()
 
     # ────────────────────────────────────────
     # 状态表
@@ -181,6 +183,28 @@ class NumberSequenceEngine:
         else:
             current = self._row_value(row, 'current_value')
             seq_value = max(int(current) + 1, start_value)
+
+        self._check_exhaust(seq_value, info['padding'], on_exhaust)
+        return self._parser.resolve(tokens, values, seq_value)
+
+    def preview(self, config: Dict[str, Any],
+                field_values: Optional[Dict[str, Any]] = None,
+                date_values: Optional[Dict[str, Any]] = None,
+                current_value: Optional[int] = None) -> str:
+        """纯函数预演取号：不查库、不建行、不写状态。
+
+        `current_value` 为调用方提供的序列当前值快照（None 视为空序列）；
+        下一个号 = max(current_value + 1, start_value)，与 `allocate` 同口径。
+        """
+        tokens, values, sequence_key, info = self._prepare(
+            config, field_values, date_values
+        )
+        start_value = self._start_value(config)
+        on_exhaust = config.get('on_exhaust') or 'error'
+        if current_value is None:
+            seq_value = start_value
+        else:
+            seq_value = max(int(current_value) + 1, start_value)
 
         self._check_exhaust(seq_value, info['padding'], on_exhaust)
         return self._parser.resolve(tokens, values, seq_value)

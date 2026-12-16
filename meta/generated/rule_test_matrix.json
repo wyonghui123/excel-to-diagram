@@ -1,0 +1,2225 @@
+{
+  "cases": {
+    "approval": [
+      {
+        "amount_fields": [],
+        "approval_id": null,
+        "case_id": "fulfillment_order:approval",
+        "expected_amount": 0.0,
+        "has_approval_meta": false,
+        "matched_policy": null,
+        "no_snapshot_reason": "invalid_object",
+        "object_type": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        },
+        "unmatched_policy": null
+      },
+      {
+        "amount_fields": [],
+        "approval_id": null,
+        "case_id": "inventory_reservation:approval",
+        "expected_amount": 0.0,
+        "has_approval_meta": false,
+        "matched_policy": null,
+        "no_snapshot_reason": "invalid_object",
+        "object_type": "inventory_reservation",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        },
+        "unmatched_policy": null
+      },
+      {
+        "amount_fields": [
+          "gross_amount",
+          "net_amount",
+          "total_amount",
+          "amount"
+        ],
+        "approval_id": "approve",
+        "case_id": "purchase_order:approval",
+        "expected_amount": 50.0,
+        "has_approval_meta": true,
+        "matched_policy": {
+          "code": "GEN_POLICY",
+          "conditions": [],
+          "id": 9001,
+          "priority": 0,
+          "scope_bo": "purchase_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        },
+        "no_snapshot_reason": "no_policy_snapshot",
+        "object_type": "purchase_order",
+        "record": {
+          "amount": 50,
+          "gross_amount": 50,
+          "id": 1,
+          "net_amount": 50,
+          "status": "draft",
+          "total_amount": 50
+        },
+        "unmatched_policy": {
+          "code": "GEN_UNMATCHED",
+          "conditions": [
+            {
+              "field_id": "id",
+              "operator": "eq",
+              "value_number": -999
+            }
+          ],
+          "id": 9002,
+          "priority": 0,
+          "scope_bo": "purchase_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        }
+      },
+      {
+        "amount_fields": [
+          "gross_amount",
+          "net_amount",
+          "total_amount",
+          "amount"
+        ],
+        "approval_id": "approve",
+        "case_id": "sales_order:approval",
+        "expected_amount": 50.0,
+        "has_approval_meta": true,
+        "matched_policy": {
+          "code": "GEN_POLICY",
+          "conditions": [],
+          "id": 9001,
+          "priority": 0,
+          "scope_bo": "sales_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        },
+        "no_snapshot_reason": "no_policy_snapshot",
+        "object_type": "sales_order",
+        "record": {
+          "amount": 50,
+          "gross_amount": 50,
+          "id": 1,
+          "net_amount": 50,
+          "status": "draft",
+          "total_amount": 50
+        },
+        "unmatched_policy": {
+          "code": "GEN_UNMATCHED",
+          "conditions": [
+            {
+              "field_id": "id",
+              "operator": "eq",
+              "value_number": -999
+            }
+          ],
+          "id": 9002,
+          "priority": 0,
+          "scope_bo": "sales_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        }
+      },
+      {
+        "amount_fields": [],
+        "approval_id": "approve",
+        "case_id": "work_order:approval",
+        "expected_amount": 0.0,
+        "has_approval_meta": true,
+        "matched_policy": {
+          "code": "GEN_POLICY",
+          "conditions": [],
+          "id": 9001,
+          "priority": 0,
+          "scope_bo": "work_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        },
+        "no_snapshot_reason": "no_policy_snapshot",
+        "object_type": "work_order",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        },
+        "unmatched_policy": {
+          "code": "GEN_UNMATCHED",
+          "conditions": [
+            {
+              "field_id": "id",
+              "operator": "eq",
+              "value_number": -999
+            }
+          ],
+          "id": 9002,
+          "priority": 0,
+          "scope_bo": "work_order",
+          "status": "active",
+          "steps": [
+            {
+              "approver_ref": "manager",
+              "approver_type": "role",
+              "max_amount": null,
+              "min_amount": null,
+              "stage_no": 1,
+              "step_no": 1
+            }
+          ],
+          "trigger_action": "submit"
+        }
+      }
+    ],
+    "deletion": [
+      {
+        "blocked": [],
+        "cascade_delete": [],
+        "case_id": "fulfillment_order:deletion",
+        "mode": "restrict",
+        "object_type": "fulfillment_order",
+        "restrict_on": [],
+        "unblocked": {
+          "deletable": true,
+          "references": []
+        }
+      },
+      {
+        "blocked": [],
+        "cascade_delete": [],
+        "case_id": "inventory_reservation:deletion",
+        "mode": "restrict",
+        "object_type": "inventory_reservation",
+        "restrict_on": [],
+        "unblocked": {
+          "deletable": true,
+          "references": []
+        }
+      },
+      {
+        "blocked": [],
+        "cascade_delete": [
+          "purchase_order_lines"
+        ],
+        "case_id": "purchase_order:deletion",
+        "mode": "restrict",
+        "object_type": "purchase_order",
+        "restrict_on": [],
+        "unblocked": {
+          "deletable": true,
+          "references": []
+        }
+      },
+      {
+        "blocked": [],
+        "cascade_delete": [
+          "sales_order_lines"
+        ],
+        "case_id": "sales_order:deletion",
+        "mode": "restrict",
+        "object_type": "sales_order",
+        "restrict_on": [],
+        "unblocked": {
+          "deletable": true,
+          "references": []
+        }
+      },
+      {
+        "blocked": [],
+        "cascade_delete": [
+          "work_order_operations",
+          "work_order_components",
+          "sla_milestones",
+          "service_events"
+        ],
+        "case_id": "work_order:deletion",
+        "mode": "restrict",
+        "object_type": "work_order",
+        "restrict_on": [],
+        "unblocked": {
+          "deletable": true,
+          "references": []
+        }
+      }
+    ],
+    "numbering": [
+      {
+        "case_id": "fulfillment_order:numbering",
+        "config": {
+          "code": "FULFILLMENT_ORDER_NO",
+          "date_field": "planned_date",
+          "fallback_sequence_code": "FULFILLMENT_ORDER_NO",
+          "id": "fulfillment_order_no",
+          "no_field": "fulfillment_no",
+          "on_exhaust": "error",
+          "pattern": "FO-{DATE:yyyymm}-{SEQ:3}",
+          "start_value": 1
+        },
+        "date_field": "planned_date",
+        "expected_jump_next": 11,
+        "expected_jump_sample": "FO-202612-011",
+        "expected_sample": "FO-202612-001",
+        "field_values": {},
+        "jump_current_value": 10,
+        "object_type": "fulfillment_order"
+      },
+      {
+        "case_id": "inventory_reservation:numbering",
+        "config": {
+          "code": "RSV",
+          "date_field": "created_at",
+          "fallback_sequence_code": "RSV",
+          "id": "rsv",
+          "no_field": "reservation_no",
+          "pattern": "RSV-{DATE:yyyymm}-{SEQ:6}",
+          "start_value": 1
+        },
+        "date_field": "created_at",
+        "expected_jump_next": 11,
+        "expected_jump_sample": "RSV-202612-000011",
+        "expected_sample": "RSV-202612-000001",
+        "field_values": {},
+        "jump_current_value": 10,
+        "object_type": "inventory_reservation"
+      },
+      {
+        "case_id": "purchase_order:numbering",
+        "config": {
+          "code": "PO_STD",
+          "date_field": "order_date",
+          "id": "po_std",
+          "no_field": "order_no",
+          "on_exhaust": "error",
+          "pattern": "PO-{DATE:yyyymm}-{SEQ:6}",
+          "start_value": 1,
+          "type_table": "type_definitions"
+        },
+        "date_field": "order_date",
+        "expected_jump_next": 11,
+        "expected_jump_sample": "PO-202612-000011",
+        "expected_sample": "PO-202612-000001",
+        "field_values": {},
+        "jump_current_value": 10,
+        "object_type": "purchase_order"
+      },
+      {
+        "case_id": "sales_order:numbering",
+        "config": {
+          "code": "SO_STD",
+          "date_field": "order_date",
+          "id": "so_std",
+          "no_field": "order_no",
+          "on_exhaust": "error",
+          "pattern": "SO-{DATE:yyyymm}-{SEQ:6}",
+          "start_value": 1,
+          "type_table": "type_definitions"
+        },
+        "date_field": "order_date",
+        "expected_jump_next": 11,
+        "expected_jump_sample": "SO-202612-000011",
+        "expected_sample": "SO-202612-000001",
+        "field_values": {},
+        "jump_current_value": 10,
+        "object_type": "sales_order"
+      },
+      {
+        "case_id": "work_order:numbering",
+        "config": {
+          "code": "WORK_ORDER_NO",
+          "date_field": "opened_at",
+          "fallback_sequence_code": "WORK_ORDER_NO",
+          "id": "work_order_no",
+          "no_field": "work_order_no",
+          "on_exhaust": "error",
+          "pattern": "WO-{DATE:yyyymm}-{SEQ:4}",
+          "start_value": 1
+        },
+        "date_field": "opened_at",
+        "expected_jump_next": 11,
+        "expected_jump_sample": "WO-202612-0011",
+        "expected_sample": "WO-202612-0001",
+        "field_values": {},
+        "jump_current_value": 10,
+        "object_type": "work_order"
+      }
+    ],
+    "state_field_policies": [
+      {
+        "case_id": "inventory_reservation:state_field:cancelled",
+        "editable_field": "batch_id",
+        "object_type": "inventory_reservation",
+        "readonly_fields": [
+          "reservation_no",
+          "org_id",
+          "owner_party_id",
+          "qty_reserved"
+        ],
+        "state": "cancelled"
+      },
+      {
+        "case_id": "inventory_reservation:state_field:closed",
+        "editable_field": "batch_id",
+        "object_type": "inventory_reservation",
+        "readonly_fields": [
+          "reservation_no",
+          "org_id",
+          "owner_party_id",
+          "qty_reserved"
+        ],
+        "state": "closed"
+      },
+      {
+        "case_id": "inventory_reservation:state_field:expired",
+        "editable_field": "batch_id",
+        "object_type": "inventory_reservation",
+        "readonly_fields": [
+          "reservation_no",
+          "org_id",
+          "owner_party_id",
+          "qty_reserved"
+        ],
+        "state": "expired"
+      },
+      {
+        "case_id": "inventory_reservation:state_field:fulfilled",
+        "editable_field": "batch_id",
+        "object_type": "inventory_reservation",
+        "readonly_fields": [
+          "reservation_no",
+          "org_id",
+          "owner_party_id",
+          "qty_reserved"
+        ],
+        "state": "fulfilled"
+      },
+      {
+        "case_id": "inventory_reservation:state_field:partially_fulfilled",
+        "editable_field": "batch_id",
+        "object_type": "inventory_reservation",
+        "readonly_fields": [
+          "reservation_no",
+          "org_id",
+          "owner_party_id",
+          "qty_reserved"
+        ],
+        "state": "partially_fulfilled"
+      },
+      {
+        "case_id": "sales_order:state_field:cancelled",
+        "editable_field": "bill_to_address_id",
+        "object_type": "sales_order",
+        "readonly_fields": [
+          "order_no",
+          "order_date",
+          "document_type_id",
+          "customer_account_id",
+          "bill_to_account_id",
+          "payer_account_id",
+          "ship_to_party_id",
+          "currency_id",
+          "exchange_rate",
+          "payment_term_id",
+          "incoterm_code",
+          "net_amount",
+          "tax_amount",
+          "gross_amount"
+        ],
+        "state": "cancelled"
+      },
+      {
+        "case_id": "sales_order:state_field:closed",
+        "editable_field": "bill_to_address_id",
+        "object_type": "sales_order",
+        "readonly_fields": [
+          "order_no",
+          "order_date",
+          "document_type_id",
+          "customer_account_id",
+          "bill_to_account_id",
+          "payer_account_id",
+          "ship_to_party_id",
+          "currency_id",
+          "exchange_rate",
+          "payment_term_id",
+          "incoterm_code",
+          "net_amount",
+          "tax_amount",
+          "gross_amount"
+        ],
+        "state": "closed"
+      },
+      {
+        "case_id": "sales_order:state_field:confirmed",
+        "editable_field": "bill_to_address_id",
+        "object_type": "sales_order",
+        "readonly_fields": [
+          "order_no",
+          "order_date",
+          "document_type_id",
+          "customer_account_id",
+          "bill_to_account_id",
+          "payer_account_id",
+          "ship_to_party_id",
+          "currency_id",
+          "exchange_rate",
+          "payment_term_id",
+          "incoterm_code",
+          "net_amount",
+          "tax_amount",
+          "gross_amount"
+        ],
+        "state": "confirmed"
+      },
+      {
+        "case_id": "sales_order:state_field:draft",
+        "editable_field": "bill_to_account_id",
+        "object_type": "sales_order",
+        "readonly_fields": [
+          "order_no"
+        ],
+        "state": "draft"
+      },
+      {
+        "case_id": "sales_order:state_field:submitted",
+        "editable_field": "bill_to_address_id",
+        "object_type": "sales_order",
+        "readonly_fields": [
+          "order_no",
+          "order_date",
+          "document_type_id",
+          "customer_account_id",
+          "bill_to_account_id",
+          "payer_account_id",
+          "ship_to_party_id",
+          "currency_id",
+          "exchange_rate",
+          "payment_term_id",
+          "incoterm_code",
+          "net_amount",
+          "tax_amount",
+          "gross_amount"
+        ],
+        "state": "submitted"
+      },
+      {
+        "case_id": "work_order:state_field:Cancelled",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at",
+          "order_type",
+          "source_demand_type",
+          "source_demand_id",
+          "order_id",
+          "order_line_id",
+          "item_id",
+          "planned_qty",
+          "project_id",
+          "project_task_id",
+          "customer_account_id",
+          "equipment_id",
+          "outsourced_party_id",
+          "coverage_id",
+          "budget_amount",
+          "budget_currency"
+        ],
+        "state": "Cancelled"
+      },
+      {
+        "case_id": "work_order:state_field:Closed",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at",
+          "order_type",
+          "source_demand_type",
+          "source_demand_id",
+          "order_id",
+          "order_line_id",
+          "item_id",
+          "planned_qty",
+          "project_id",
+          "project_task_id",
+          "customer_account_id",
+          "equipment_id",
+          "outsourced_party_id",
+          "coverage_id",
+          "budget_amount",
+          "budget_currency"
+        ],
+        "state": "Closed"
+      },
+      {
+        "case_id": "work_order:state_field:In Progress",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at",
+          "order_type",
+          "source_demand_type",
+          "source_demand_id",
+          "order_id",
+          "order_line_id",
+          "item_id",
+          "planned_qty",
+          "project_id",
+          "project_task_id",
+          "customer_account_id",
+          "equipment_id",
+          "outsourced_party_id",
+          "coverage_id",
+          "budget_amount",
+          "budget_currency"
+        ],
+        "state": "In Progress"
+      },
+      {
+        "case_id": "work_order:state_field:New",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at"
+        ],
+        "state": "New"
+      },
+      {
+        "case_id": "work_order:state_field:Resolved",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at",
+          "order_type",
+          "source_demand_type",
+          "source_demand_id",
+          "order_id",
+          "order_line_id",
+          "item_id",
+          "planned_qty",
+          "project_id",
+          "project_task_id",
+          "customer_account_id",
+          "equipment_id",
+          "outsourced_party_id",
+          "coverage_id",
+          "budget_amount",
+          "budget_currency"
+        ],
+        "state": "Resolved"
+      },
+      {
+        "case_id": "work_order:state_field:Waiting",
+        "editable_field": "asset_ref",
+        "object_type": "work_order",
+        "readonly_fields": [
+          "work_order_no",
+          "opened_at",
+          "order_type",
+          "source_demand_type",
+          "source_demand_id",
+          "order_id",
+          "order_line_id",
+          "item_id",
+          "planned_qty",
+          "project_id",
+          "project_task_id",
+          "customer_account_id",
+          "equipment_id",
+          "outsourced_party_id",
+          "coverage_id",
+          "budget_amount",
+          "budget_currency"
+        ],
+        "state": "Waiting"
+      }
+    ],
+    "state_machines": [
+      {
+        "edges": [
+          {
+            "action": "allocate",
+            "applies_to": {},
+            "from_states": [
+              "pending"
+            ],
+            "to_state": "allocated"
+          },
+          {
+            "action": "release",
+            "applies_to": {},
+            "from_states": [
+              "allocated"
+            ],
+            "to_state": "released"
+          },
+          {
+            "action": "pick",
+            "applies_to": {},
+            "from_states": [
+              "released"
+            ],
+            "to_state": "picking"
+          },
+          {
+            "action": "pack",
+            "applies_to": {},
+            "from_states": [
+              "picking"
+            ],
+            "to_state": "packed"
+          },
+          {
+            "action": "ship",
+            "applies_to": {},
+            "from_states": [
+              "packed"
+            ],
+            "to_state": "shipped"
+          },
+          {
+            "action": "deliver",
+            "applies_to": {},
+            "from_states": [
+              "shipped"
+            ],
+            "to_state": "delivered"
+          },
+          {
+            "action": "pickup",
+            "applies_to": {},
+            "from_states": [
+              "packed"
+            ],
+            "to_state": "picked_up"
+          },
+          {
+            "action": "partial",
+            "applies_to": {},
+            "from_states": [
+              "pending",
+              "allocated",
+              "released",
+              "picking",
+              "packed",
+              "shipped",
+              "delivered",
+              "picked_up",
+              "partially_fulfilled"
+            ],
+            "to_state": "partially_fulfilled"
+          },
+          {
+            "action": "complete",
+            "applies_to": {
+              "channels": [
+                "pickup",
+                "acceptance"
+              ]
+            },
+            "from_states": [
+              "pending",
+              "allocated",
+              "released",
+              "picking",
+              "packed",
+              "shipped",
+              "delivered",
+              "picked_up",
+              "partially_fulfilled"
+            ],
+            "to_state": "fulfilled"
+          },
+          {
+            "action": "cancel",
+            "applies_to": {},
+            "from_states": [
+              "pending",
+              "allocated",
+              "released",
+              "picking",
+              "packed",
+              "shipped",
+              "delivered",
+              "picked_up",
+              "partially_fulfilled"
+            ],
+            "to_state": "cancelled"
+          },
+          {
+            "action": "reject",
+            "applies_to": {},
+            "from_states": [
+              "pending",
+              "allocated"
+            ],
+            "to_state": "rejected"
+          }
+        ],
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "states": [
+          "allocated",
+          "cancelled",
+          "delivered",
+          "fulfilled",
+          "packed",
+          "partially_fulfilled",
+          "pending",
+          "picked_up",
+          "picking",
+          "rejected",
+          "released",
+          "shipped"
+        ],
+        "transition_count": 11
+      },
+      {
+        "edges": [
+          {
+            "action": "submit",
+            "applies_to": {},
+            "from_states": [
+              "draft"
+            ],
+            "to_state": "submitted"
+          },
+          {
+            "action": "approve",
+            "applies_to": {},
+            "from_states": [
+              "submitted"
+            ],
+            "to_state": "confirmed"
+          },
+          {
+            "action": "reject",
+            "applies_to": {},
+            "from_states": [
+              "submitted"
+            ],
+            "to_state": "draft"
+          },
+          {
+            "action": "confirm",
+            "applies_to": {},
+            "from_states": [
+              "submitted"
+            ],
+            "to_state": "confirmed"
+          },
+          {
+            "action": "close",
+            "applies_to": {},
+            "from_states": [
+              "confirmed"
+            ],
+            "to_state": "closed"
+          },
+          {
+            "action": "cancel",
+            "applies_to": {},
+            "from_states": [
+              "draft",
+              "confirmed"
+            ],
+            "to_state": "cancelled"
+          }
+        ],
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "states": [
+          "cancelled",
+          "closed",
+          "confirmed",
+          "draft",
+          "submitted"
+        ],
+        "transition_count": 6
+      },
+      {
+        "edges": [
+          {
+            "action": "submit",
+            "applies_to": {},
+            "from_states": [
+              "draft"
+            ],
+            "to_state": "submitted"
+          },
+          {
+            "action": "confirm",
+            "applies_to": {},
+            "from_states": [
+              "submitted"
+            ],
+            "to_state": "confirmed"
+          },
+          {
+            "action": "close",
+            "applies_to": {},
+            "from_states": [
+              "confirmed"
+            ],
+            "to_state": "closed"
+          },
+          {
+            "action": "cancel",
+            "applies_to": {},
+            "from_states": [
+              "draft",
+              "submitted",
+              "confirmed"
+            ],
+            "to_state": "cancelled"
+          }
+        ],
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "states": [
+          "cancelled",
+          "closed",
+          "confirmed",
+          "draft",
+          "submitted"
+        ],
+        "transition_count": 4
+      },
+      {
+        "edges": [
+          {
+            "action": "accept",
+            "applies_to": {},
+            "from_states": [
+              "New"
+            ],
+            "to_state": "In Progress"
+          },
+          {
+            "action": "hold",
+            "applies_to": {},
+            "from_states": [
+              "In Progress"
+            ],
+            "to_state": "Waiting"
+          },
+          {
+            "action": "resume",
+            "applies_to": {},
+            "from_states": [
+              "Waiting"
+            ],
+            "to_state": "In Progress"
+          },
+          {
+            "action": "resolve",
+            "applies_to": {},
+            "from_states": [
+              "New",
+              "In Progress",
+              "Waiting"
+            ],
+            "to_state": "Resolved"
+          },
+          {
+            "action": "close",
+            "applies_to": {},
+            "from_states": [
+              "Resolved"
+            ],
+            "to_state": "Closed"
+          },
+          {
+            "action": "cancel",
+            "applies_to": {},
+            "from_states": [
+              "New",
+              "In Progress",
+              "Waiting"
+            ],
+            "to_state": "Cancelled"
+          }
+        ],
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "states": [
+          "Cancelled",
+          "Closed",
+          "In Progress",
+          "New",
+          "Resolved",
+          "Waiting"
+        ],
+        "transition_count": 6
+      }
+    ],
+    "transitions_illegal": [
+      {
+        "action": "allocate",
+        "case_id": "fulfillment_order_line:illegal:invalid-from",
+        "from_state": "__invalid_state__",
+        "object_type": "fulfillment_order_line",
+        "record": {
+          "id": 1,
+          "status": "__invalid_state__"
+        }
+      },
+      {
+        "action": "__undefined_action__",
+        "case_id": "fulfillment_order_line:illegal:unknown-action",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "record": {
+          "id": 1,
+          "status": "pending"
+        }
+      },
+      {
+        "action": "submit",
+        "case_id": "purchase_order:illegal:invalid-from",
+        "from_state": "__invalid_state__",
+        "object_type": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "__invalid_state__",
+          "version": 1
+        }
+      },
+      {
+        "action": "__undefined_action__",
+        "case_id": "purchase_order:illegal:unknown-action",
+        "from_state": "draft",
+        "object_type": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "draft",
+          "version": 1
+        }
+      },
+      {
+        "action": "submit",
+        "case_id": "sales_order:illegal:invalid-from",
+        "from_state": "__invalid_state__",
+        "object_type": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "__invalid_state__"
+        }
+      },
+      {
+        "action": "__undefined_action__",
+        "case_id": "sales_order:illegal:unknown-action",
+        "from_state": "draft",
+        "object_type": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        }
+      },
+      {
+        "action": "accept",
+        "case_id": "work_order:illegal:invalid-from",
+        "from_state": "__invalid_state__",
+        "object_type": "work_order",
+        "record": {
+          "id": 1,
+          "status": "__invalid_state__"
+        }
+      },
+      {
+        "action": "__undefined_action__",
+        "case_id": "work_order:illegal:unknown-action",
+        "from_state": "New",
+        "object_type": "work_order",
+        "record": {
+          "id": 1,
+          "status": "New"
+        }
+      }
+    ],
+    "transitions_legal": [
+      {
+        "action": "allocate",
+        "case_id": "fulfillment_order:fulfillment_order_line:0:pending->allocated:allocate",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "pending"
+        },
+        "to_state": "allocated"
+      },
+      {
+        "action": "reject",
+        "case_id": "fulfillment_order:fulfillment_order_line:10:allocated->rejected:reject",
+        "from_state": "allocated",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "allocated"
+        },
+        "to_state": "rejected"
+      },
+      {
+        "action": "reject",
+        "case_id": "fulfillment_order:fulfillment_order_line:10:pending->rejected:reject",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "pending"
+        },
+        "to_state": "rejected"
+      },
+      {
+        "action": "release",
+        "case_id": "fulfillment_order:fulfillment_order_line:1:allocated->released:release",
+        "from_state": "allocated",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "allocated"
+        },
+        "to_state": "released"
+      },
+      {
+        "action": "pick",
+        "case_id": "fulfillment_order:fulfillment_order_line:2:released->picking:pick",
+        "from_state": "released",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "released"
+        },
+        "to_state": "picking"
+      },
+      {
+        "action": "pack",
+        "case_id": "fulfillment_order:fulfillment_order_line:3:picking->packed:pack",
+        "from_state": "picking",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "picking"
+        },
+        "to_state": "packed"
+      },
+      {
+        "action": "ship",
+        "case_id": "fulfillment_order:fulfillment_order_line:4:packed->shipped:ship",
+        "from_state": "packed",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "packed"
+        },
+        "to_state": "shipped"
+      },
+      {
+        "action": "deliver",
+        "case_id": "fulfillment_order:fulfillment_order_line:5:shipped->delivered:deliver",
+        "from_state": "shipped",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "shipped"
+        },
+        "to_state": "delivered"
+      },
+      {
+        "action": "pickup",
+        "case_id": "fulfillment_order:fulfillment_order_line:6:packed->picked_up:pickup",
+        "from_state": "packed",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "packed"
+        },
+        "to_state": "picked_up"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:allocated->partially_fulfilled:partial",
+        "from_state": "allocated",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "allocated"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:delivered->partially_fulfilled:partial",
+        "from_state": "delivered",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "delivered"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:packed->partially_fulfilled:partial",
+        "from_state": "packed",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "packed"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:partially_fulfilled->partially_fulfilled:partial",
+        "from_state": "partially_fulfilled",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "partially_fulfilled"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:pending->partially_fulfilled:partial",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "pending"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:picked_up->partially_fulfilled:partial",
+        "from_state": "picked_up",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "picked_up"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:picking->partially_fulfilled:partial",
+        "from_state": "picking",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "picking"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:released->partially_fulfilled:partial",
+        "from_state": "released",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "released"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "partial",
+        "case_id": "fulfillment_order:fulfillment_order_line:7:shipped->partially_fulfilled:partial",
+        "from_state": "shipped",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "shipped"
+        },
+        "to_state": "partially_fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:allocated->fulfilled:complete",
+        "from_state": "allocated",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "allocated"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:delivered->fulfilled:complete",
+        "from_state": "delivered",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "delivered"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:packed->fulfilled:complete",
+        "from_state": "packed",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "packed"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:partially_fulfilled->fulfilled:complete",
+        "from_state": "partially_fulfilled",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "partially_fulfilled"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:pending->fulfilled:complete",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "pending"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:picked_up->fulfilled:complete",
+        "from_state": "picked_up",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "picked_up"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:picking->fulfilled:complete",
+        "from_state": "picking",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "picking"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:released->fulfilled:complete",
+        "from_state": "released",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "released"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "complete",
+        "case_id": "fulfillment_order:fulfillment_order_line:8:shipped->fulfilled:complete",
+        "from_state": "shipped",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "execution_channel": "pickup",
+          "id": 1,
+          "status": "shipped"
+        },
+        "to_state": "fulfilled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:allocated->cancelled:cancel",
+        "from_state": "allocated",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "allocated"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:delivered->cancelled:cancel",
+        "from_state": "delivered",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "delivered"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:packed->cancelled:cancel",
+        "from_state": "packed",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "packed"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:partially_fulfilled->cancelled:cancel",
+        "from_state": "partially_fulfilled",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "partially_fulfilled"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:pending->cancelled:cancel",
+        "from_state": "pending",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "pending"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:picked_up->cancelled:cancel",
+        "from_state": "picked_up",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "picked_up"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:picking->cancelled:cancel",
+        "from_state": "picking",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "picking"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:released->cancelled:cancel",
+        "from_state": "released",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "released"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "fulfillment_order:fulfillment_order_line:9:shipped->cancelled:cancel",
+        "from_state": "shipped",
+        "object_type": "fulfillment_order_line",
+        "parent_object": "fulfillment_order",
+        "record": {
+          "id": 1,
+          "status": "shipped"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "submit",
+        "case_id": "purchase_order:purchase_order:0:draft->submitted:submit",
+        "from_state": "draft",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "draft",
+          "version": 1
+        },
+        "to_state": "submitted"
+      },
+      {
+        "action": "approve",
+        "case_id": "purchase_order:purchase_order:1:submitted->confirmed:approve",
+        "from_state": "submitted",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "submitted",
+          "version": 1
+        },
+        "to_state": "confirmed"
+      },
+      {
+        "action": "reject",
+        "case_id": "purchase_order:purchase_order:2:submitted->draft:reject",
+        "from_state": "submitted",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "submitted",
+          "version": 1
+        },
+        "to_state": "draft"
+      },
+      {
+        "action": "confirm",
+        "case_id": "purchase_order:purchase_order:3:submitted->confirmed:confirm",
+        "from_state": "submitted",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "submitted",
+          "version": 1
+        },
+        "to_state": "confirmed"
+      },
+      {
+        "action": "close",
+        "case_id": "purchase_order:purchase_order:4:confirmed->closed:close",
+        "from_state": "confirmed",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "confirmed",
+          "version": 1
+        },
+        "to_state": "closed"
+      },
+      {
+        "action": "cancel",
+        "case_id": "purchase_order:purchase_order:5:confirmed->cancelled:cancel",
+        "from_state": "confirmed",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "confirmed",
+          "version": 1
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "purchase_order:purchase_order:5:draft->cancelled:cancel",
+        "from_state": "draft",
+        "object_type": "purchase_order",
+        "parent_object": "purchase_order",
+        "record": {
+          "id": 1,
+          "status": "draft",
+          "version": 1
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "submit",
+        "case_id": "sales_order:sales_order:0:draft->submitted:submit",
+        "from_state": "draft",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        },
+        "to_state": "submitted"
+      },
+      {
+        "action": "confirm",
+        "case_id": "sales_order:sales_order:1:submitted->confirmed:confirm",
+        "from_state": "submitted",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "submitted"
+        },
+        "to_state": "confirmed"
+      },
+      {
+        "action": "close",
+        "case_id": "sales_order:sales_order:2:confirmed->closed:close",
+        "from_state": "confirmed",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "confirmed"
+        },
+        "to_state": "closed"
+      },
+      {
+        "action": "cancel",
+        "case_id": "sales_order:sales_order:3:confirmed->cancelled:cancel",
+        "from_state": "confirmed",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "confirmed"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "sales_order:sales_order:3:draft->cancelled:cancel",
+        "from_state": "draft",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "draft"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "sales_order:sales_order:3:submitted->cancelled:cancel",
+        "from_state": "submitted",
+        "object_type": "sales_order",
+        "parent_object": "sales_order",
+        "record": {
+          "id": 1,
+          "status": "submitted"
+        },
+        "to_state": "cancelled"
+      },
+      {
+        "action": "accept",
+        "case_id": "work_order:work_order:0:New->In Progress:accept",
+        "from_state": "New",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "New"
+        },
+        "to_state": "In Progress"
+      },
+      {
+        "action": "hold",
+        "case_id": "work_order:work_order:1:In Progress->Waiting:hold",
+        "from_state": "In Progress",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "In Progress"
+        },
+        "to_state": "Waiting"
+      },
+      {
+        "action": "resume",
+        "case_id": "work_order:work_order:2:Waiting->In Progress:resume",
+        "from_state": "Waiting",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "Waiting"
+        },
+        "to_state": "In Progress"
+      },
+      {
+        "action": "resolve",
+        "case_id": "work_order:work_order:3:In Progress->Resolved:resolve",
+        "from_state": "In Progress",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "In Progress"
+        },
+        "to_state": "Resolved"
+      },
+      {
+        "action": "resolve",
+        "case_id": "work_order:work_order:3:New->Resolved:resolve",
+        "from_state": "New",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "New"
+        },
+        "to_state": "Resolved"
+      },
+      {
+        "action": "resolve",
+        "case_id": "work_order:work_order:3:Waiting->Resolved:resolve",
+        "from_state": "Waiting",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "Waiting"
+        },
+        "to_state": "Resolved"
+      },
+      {
+        "action": "close",
+        "case_id": "work_order:work_order:4:Resolved->Closed:close",
+        "from_state": "Resolved",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "Resolved"
+        },
+        "to_state": "Closed"
+      },
+      {
+        "action": "cancel",
+        "case_id": "work_order:work_order:5:In Progress->Cancelled:cancel",
+        "from_state": "In Progress",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "In Progress"
+        },
+        "to_state": "Cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "work_order:work_order:5:New->Cancelled:cancel",
+        "from_state": "New",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "New"
+        },
+        "to_state": "Cancelled"
+      },
+      {
+        "action": "cancel",
+        "case_id": "work_order:work_order:5:Waiting->Cancelled:cancel",
+        "from_state": "Waiting",
+        "object_type": "work_order",
+        "parent_object": "work_order",
+        "record": {
+          "id": 1,
+          "status": "Waiting"
+        },
+        "to_state": "Cancelled"
+      }
+    ]
+  },
+  "digest": "3aec5370fd0fda6b6dcb21cf5c8c9b8d1c238d1331894b99b0c67b563fcb6e6f",
+  "generator": "meta/tools/rule_test_matrix.py",
+  "objects": [
+    {
+      "has_approval": true,
+      "has_deletion_policy": true,
+      "has_line_transitions": false,
+      "has_numbering": true,
+      "has_transitions": true,
+      "object_id": "sales_order",
+      "state_field_policy_states": [
+        "cancelled",
+        "closed",
+        "confirmed",
+        "draft",
+        "submitted"
+      ]
+    },
+    {
+      "has_approval": true,
+      "has_deletion_policy": true,
+      "has_line_transitions": false,
+      "has_numbering": true,
+      "has_transitions": true,
+      "object_id": "purchase_order",
+      "state_field_policy_states": []
+    },
+    {
+      "has_approval": false,
+      "has_deletion_policy": true,
+      "has_line_transitions": true,
+      "has_numbering": true,
+      "has_transitions": false,
+      "object_id": "fulfillment_order",
+      "state_field_policy_states": []
+    },
+    {
+      "has_approval": true,
+      "has_deletion_policy": true,
+      "has_line_transitions": false,
+      "has_numbering": true,
+      "has_transitions": true,
+      "object_id": "work_order",
+      "state_field_policy_states": [
+        "Cancelled",
+        "Closed",
+        "In Progress",
+        "New",
+        "Resolved",
+        "Waiting"
+      ]
+    },
+    {
+      "has_approval": false,
+      "has_deletion_policy": true,
+      "has_line_transitions": false,
+      "has_numbering": true,
+      "has_transitions": false,
+      "object_id": "inventory_reservation",
+      "state_field_policy_states": [
+        "cancelled",
+        "closed",
+        "expired",
+        "fulfilled",
+        "partially_fulfilled"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "state_machines": [
+    {
+      "edges": [
+        {
+          "action": "allocate",
+          "applies_to": {},
+          "from_states": [
+            "pending"
+          ],
+          "to_state": "allocated"
+        },
+        {
+          "action": "release",
+          "applies_to": {},
+          "from_states": [
+            "allocated"
+          ],
+          "to_state": "released"
+        },
+        {
+          "action": "pick",
+          "applies_to": {},
+          "from_states": [
+            "released"
+          ],
+          "to_state": "picking"
+        },
+        {
+          "action": "pack",
+          "applies_to": {},
+          "from_states": [
+            "picking"
+          ],
+          "to_state": "packed"
+        },
+        {
+          "action": "ship",
+          "applies_to": {},
+          "from_states": [
+            "packed"
+          ],
+          "to_state": "shipped"
+        },
+        {
+          "action": "deliver",
+          "applies_to": {},
+          "from_states": [
+            "shipped"
+          ],
+          "to_state": "delivered"
+        },
+        {
+          "action": "pickup",
+          "applies_to": {},
+          "from_states": [
+            "packed"
+          ],
+          "to_state": "picked_up"
+        },
+        {
+          "action": "partial",
+          "applies_to": {},
+          "from_states": [
+            "pending",
+            "allocated",
+            "released",
+            "picking",
+            "packed",
+            "shipped",
+            "delivered",
+            "picked_up",
+            "partially_fulfilled"
+          ],
+          "to_state": "partially_fulfilled"
+        },
+        {
+          "action": "complete",
+          "applies_to": {
+            "channels": [
+              "pickup",
+              "acceptance"
+            ]
+          },
+          "from_states": [
+            "pending",
+            "allocated",
+            "released",
+            "picking",
+            "packed",
+            "shipped",
+            "delivered",
+            "picked_up",
+            "partially_fulfilled"
+          ],
+          "to_state": "fulfilled"
+        },
+        {
+          "action": "cancel",
+          "applies_to": {},
+          "from_states": [
+            "pending",
+            "allocated",
+            "released",
+            "picking",
+            "packed",
+            "shipped",
+            "delivered",
+            "picked_up",
+            "partially_fulfilled"
+          ],
+          "to_state": "cancelled"
+        },
+        {
+          "action": "reject",
+          "applies_to": {},
+          "from_states": [
+            "pending",
+            "allocated"
+          ],
+          "to_state": "rejected"
+        }
+      ],
+      "object_type": "fulfillment_order_line",
+      "parent_object": "fulfillment_order",
+      "states": [
+        "allocated",
+        "cancelled",
+        "delivered",
+        "fulfilled",
+        "packed",
+        "partially_fulfilled",
+        "pending",
+        "picked_up",
+        "picking",
+        "rejected",
+        "released",
+        "shipped"
+      ],
+      "transition_count": 11
+    },
+    {
+      "edges": [
+        {
+          "action": "submit",
+          "applies_to": {},
+          "from_states": [
+            "draft"
+          ],
+          "to_state": "submitted"
+        },
+        {
+          "action": "approve",
+          "applies_to": {},
+          "from_states": [
+            "submitted"
+          ],
+          "to_state": "confirmed"
+        },
+        {
+          "action": "reject",
+          "applies_to": {},
+          "from_states": [
+            "submitted"
+          ],
+          "to_state": "draft"
+        },
+        {
+          "action": "confirm",
+          "applies_to": {},
+          "from_states": [
+            "submitted"
+          ],
+          "to_state": "confirmed"
+        },
+        {
+          "action": "close",
+          "applies_to": {},
+          "from_states": [
+            "confirmed"
+          ],
+          "to_state": "closed"
+        },
+        {
+          "action": "cancel",
+          "applies_to": {},
+          "from_states": [
+            "draft",
+            "confirmed"
+          ],
+          "to_state": "cancelled"
+        }
+      ],
+      "object_type": "purchase_order",
+      "parent_object": "purchase_order",
+      "states": [
+        "cancelled",
+        "closed",
+        "confirmed",
+        "draft",
+        "submitted"
+      ],
+      "transition_count": 6
+    },
+    {
+      "edges": [
+        {
+          "action": "submit",
+          "applies_to": {},
+          "from_states": [
+            "draft"
+          ],
+          "to_state": "submitted"
+        },
+        {
+          "action": "confirm",
+          "applies_to": {},
+          "from_states": [
+            "submitted"
+          ],
+          "to_state": "confirmed"
+        },
+        {
+          "action": "close",
+          "applies_to": {},
+          "from_states": [
+            "confirmed"
+          ],
+          "to_state": "closed"
+        },
+        {
+          "action": "cancel",
+          "applies_to": {},
+          "from_states": [
+            "draft",
+            "submitted",
+            "confirmed"
+          ],
+          "to_state": "cancelled"
+        }
+      ],
+      "object_type": "sales_order",
+      "parent_object": "sales_order",
+      "states": [
+        "cancelled",
+        "closed",
+        "confirmed",
+        "draft",
+        "submitted"
+      ],
+      "transition_count": 4
+    },
+    {
+      "edges": [
+        {
+          "action": "accept",
+          "applies_to": {},
+          "from_states": [
+            "New"
+          ],
+          "to_state": "In Progress"
+        },
+        {
+          "action": "hold",
+          "applies_to": {},
+          "from_states": [
+            "In Progress"
+          ],
+          "to_state": "Waiting"
+        },
+        {
+          "action": "resume",
+          "applies_to": {},
+          "from_states": [
+            "Waiting"
+          ],
+          "to_state": "In Progress"
+        },
+        {
+          "action": "resolve",
+          "applies_to": {},
+          "from_states": [
+            "New",
+            "In Progress",
+            "Waiting"
+          ],
+          "to_state": "Resolved"
+        },
+        {
+          "action": "close",
+          "applies_to": {},
+          "from_states": [
+            "Resolved"
+          ],
+          "to_state": "Closed"
+        },
+        {
+          "action": "cancel",
+          "applies_to": {},
+          "from_states": [
+            "New",
+            "In Progress",
+            "Waiting"
+          ],
+          "to_state": "Cancelled"
+        }
+      ],
+      "object_type": "work_order",
+      "parent_object": "work_order",
+      "states": [
+        "Cancelled",
+        "Closed",
+        "In Progress",
+        "New",
+        "Resolved",
+        "Waiting"
+      ],
+      "transition_count": 6
+    }
+  ],
+  "summary": {
+    "approval_cases": 5,
+    "declared_transitions": 27,
+    "deletion_cases": 5,
+    "illegal_cases": 8,
+    "legal_cases": 59,
+    "numbering_cases": 5,
+    "state_field_policy_cases": 16,
+    "transition_objects": 4
+  },
+  "top_domain_objects": [
+    "sales_order",
+    "purchase_order",
+    "fulfillment_order",
+    "work_order",
+    "inventory_reservation"
+  ]
+}

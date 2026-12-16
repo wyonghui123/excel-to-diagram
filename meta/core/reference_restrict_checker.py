@@ -81,6 +81,43 @@ class ReferenceRestrictChecker:
                 )
         return violations
 
+    @staticmethod
+    def check_counts(policy_or_meta, counts: Optional[Dict[Any, int]] = None
+                     ) -> List[Dict[str, Any]]:
+        """按引用计数快照判定（纯函数、不查库；dry-run 预演用）。
+
+        `policy_or_meta` 可为 deletion_policy（dict/dataclass）或带
+        `.deletion_policy` 的 MetaObject；`counts` 键支持
+        `(table, foreign_key) -> count` 或 `table -> count`，缺省按 0。
+        """
+        policy = policy_or_meta
+        if policy is not None and not isinstance(policy, dict) \
+                and not hasattr(policy, 'restrict_on'):
+            policy = getattr(policy, 'deletion_policy', None)
+        counts = counts or {}
+        violations: List[Dict[str, Any]] = []
+        for rule in _extract_rules(policy):
+            table = _rule_attr(rule, 'table')
+            foreign_key = _rule_attr(rule, 'foreign_key')
+            if not table or not foreign_key:
+                continue
+            count = counts.get((table, foreign_key))
+            if count is None:
+                count = counts.get(table, 0)
+            try:
+                count = int(count or 0)
+            except (TypeError, ValueError):
+                count = 0
+            if count > 0:
+                message = _rule_attr(rule, 'message')
+                violations.append({
+                    'table': table,
+                    'foreign_key': foreign_key,
+                    'message': message or _fallback_message(table, foreign_key, count),
+                    'count': count,
+                })
+        return violations
+
 
 def _extract_rules(policy) -> List[Any]:
     if not policy:
