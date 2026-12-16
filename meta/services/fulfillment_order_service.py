@@ -26,6 +26,7 @@ from meta.core.fulfillment_source_profile import (
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +206,8 @@ class FulfillmentOrderService:
 
     def _require_order(self, order_id: Any) -> Dict[str, Any]:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id, customer_account_id FROM %s WHERE id = ?'
                 % SALES_ORDER_TABLE, [order_id])
         except Exception as e:
@@ -219,7 +221,8 @@ class FulfillmentOrderService:
 
     def _require_customer(self, customer_account_id: Any) -> None:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE id = ?' % CUSTOMER_TABLE,
                 [customer_account_id])
         except Exception as e:
@@ -268,7 +271,8 @@ class FulfillmentOrderService:
 
     def _next_fulfillment_no(self) -> str:
         prefix = 'FO-%s-' % datetime.now().strftime('%Y%m')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT fulfillment_no FROM %s WHERE fulfillment_no LIKE ? '
             'ORDER BY id DESC LIMIT 1' % ORDERS_TABLE, [prefix + '%'])
         seq = 1
@@ -284,7 +288,8 @@ class FulfillmentOrderService:
         columns = list(row.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             table, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
+        cursor = tenant_scoped_execute(
+            self.ds, sql, [row[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _append_change_event(self, fulfillment_id: Any, event_type: str,

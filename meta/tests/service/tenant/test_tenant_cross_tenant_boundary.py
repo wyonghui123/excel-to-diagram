@@ -66,6 +66,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B60 project_task_guard（任务加载 / 归属校验 / 工程活动计数 / 引用统计隔离）
   B61 InventoryAgingService（库龄报表 / FIFO 明细钻取隔离）
   B62 AssetTaskService（任务 / 资产 / 设备 / 事件 / 异常读取与投影写回隔离）
+  B63 TerritoryGuardService（父链上溯 / 子树层级重算 / 层级落库 / 区域状态校验隔离）
+  B64 FulfillmentOrderService（来源订单 / 客户回查 / 编号生成 / 落库归属隔离）
 """
 
 from __future__ import annotations
@@ -5514,6 +5516,135 @@ def test_asset_task_service_cross_tenant_isolated(tmp_path):
         assert int(rows[0]['tenant_id']) == 2
 
 
+# ---------------------------------------------------------------------------
+# B63 TerritoryGuardService
+# ---------------------------------------------------------------------------
+
+def test_territory_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.territory_guard_service import (
+        TerritoryGuardError, TerritoryGuardService)
+
+    ds = _ds(tmp_path, 'territory_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE territories (id INTEGER PRIMARY KEY, '
+            'parent_id INTEGER, level INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO territories (id, parent_id, level, status, tenant_id) "
+            "VALUES (1, NULL, 1, 'active', 1), "
+            "(2, 1, 2, 'active', 1), "
+            "(3, 2, 3, 'active', 1), "
+            "(4, NULL, 1, 'inactive', 1), "
+            "(11, NULL, 1, 'active', 2), "
+            "(12, 11, 2, 'active', 2), "
+            "(13, NULL, 1, 'inactive', 2)")
+
+    with tenant_scope(1):
+        svc = TerritoryGuardService(ds)
+        # 租户 1 节点 2 → 1 的祖先链深度为 3；租户 2 的节点 12 不可见 → 视为根
+        assert svc.validate_territory_write({'parent_id': 2}) == 3
+        assert svc.validate_territory_write({'parent_id': 12}) == 2
+        assert svc.plan_descendant_levels(1, 2) == [(2, 3), (3, 4)]
+        assert svc.plan_descendant_levels(11, 1) == []
+        svc.apply_levels([(2, 5)])
+        rows = ds.query('SELECT level FROM territories WHERE id = 2', [])
+        assert int(rows[0]['level']) == 5
+        svc.validate_assignment_write({'territory_id': 1})
+        with pytest.raises(TerritoryGuardError) as exc:
+            svc.validate_assignment_write({'territory_id': 4})
+        assert exc.value.rule == 'territory_inactive'
+        # 租户 2 的停用区域对租户 1 不可见 → fail-open
+        svc.validate_assignment_write({'territory_id': 13})
+        # 尝试改租户 2 的行，守卫应拦截（影响 0 行）
+        svc.apply_levels([(12, 9)])
+        rows = ds.query('SELECT level FROM territories WHERE id = 12', [])
+        assert int(rows[0]['level']) == 2
+
+    with tenant_scope(2):
+        svc = TerritoryGuardService(ds)
+        assert svc.validate_territory_write({'parent_id': 12}) == 3
+        assert svc.validate_territory_write({'parent_id': 2}) == 2
+        assert svc.plan_descendant_levels(11, 2) == [(12, 3)]
+        assert svc.plan_descendant_levels(1, 1) == []
+        svc.apply_levels([(12, 4)])
+        rows = ds.query('SELECT level FROM territories WHERE id = 12', [])
+        assert int(rows[0]['level']) == 4
+        svc.validate_assignment_write({'territory_id': 11})
+        with pytest.raises(TerritoryGuardError) as exc:
+            svc.validate_assignment_write({'territory_id': 13})
+        assert exc.value.rule == 'territory_inactive'
+        svc.validate_assignment_write({'territory_id': 4})
+
+
+# ---------------------------------------------------------------------------
+# B64 FulfillmentOrderService
+# ---------------------------------------------------------------------------
+
+def test_fulfillment_order_service_cross_tenant_isolated(tmp_path):
+    from datetime import datetime
+    from meta.services.fulfillment_order_service import (
+        FulfillmentOrderError, FulfillmentOrderService)
+
+    prefix = 'FO-%s-' % datetime.now().strftime('%Y%m')
+    ds = _ds(tmp_path, 'fulfillment_order_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+            'customer_account_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_accounts (id INTEGER PRIMARY KEY, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
+            'fulfillment_no TEXT, order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'INSERT INTO sales_orders (id, customer_account_id, tenant_id) '
+            'VALUES (1, 100, 1), (2, 200, 2)')
+        ds.execute(
+            'INSERT INTO customer_accounts (id, tenant_id) '
+            'VALUES (100, 1), (200, 2)')
+        ds.execute(
+            'INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, '
+            'tenant_id) VALUES (1, ?, 1, 1), (2, ?, 2, 2)',
+            [prefix + '002', prefix + '005'])
+
+    with tenant_scope(1):
+        svc = FulfillmentOrderService(ds)
+        assert svc._require_order(1)['customer_account_id'] == 100
+        with pytest.raises(FulfillmentOrderError) as exc:
+            svc._require_order(2)
+        assert exc.value.rule == 'FO_ORDER_NOT_FOUND'
+        svc._require_customer(100)
+        with pytest.raises(FulfillmentOrderError) as exc:
+            svc._require_customer(200)
+        assert exc.value.rule == 'FO_CUSTOMER_NOT_FOUND'
+        assert svc._next_fulfillment_no() == prefix + '003'
+        new_id = svc._insert('fulfillment_orders', {
+            'fulfillment_no': prefix + '003', 'order_id': 1})
+        rows = ds.query(
+            'SELECT tenant_id FROM fulfillment_orders WHERE id = ?', [new_id])
+        assert int(rows[0]['tenant_id']) == 1
+
+    with tenant_scope(2):
+        svc = FulfillmentOrderService(ds)
+        assert svc._require_order(2)['customer_account_id'] == 200
+        with pytest.raises(FulfillmentOrderError) as exc:
+            svc._require_order(1)
+        assert exc.value.rule == 'FO_ORDER_NOT_FOUND'
+        svc._require_customer(200)
+        with pytest.raises(FulfillmentOrderError) as exc:
+            svc._require_customer(100)
+        assert exc.value.rule == 'FO_CUSTOMER_NOT_FOUND'
+        assert svc._next_fulfillment_no() == prefix + '006'
+        new_id = svc._insert('fulfillment_orders', {
+            'fulfillment_no': prefix + '006', 'order_id': 2})
+        rows = ds.query(
+            'SELECT tenant_id FROM fulfillment_orders WHERE id = ?', [new_id])
+        assert int(rows[0]['tenant_id']) == 2
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -5557,6 +5688,7 @@ def test_all_case_tables_are_tenant_scoped():
         'locations', 'holds', 'inventory_adjustments',
         'time_entries', 'resources', 'project_tasks',
         'task_events', 'task_exceptions', 'asset_tasks', 'equipment',
+        'territories',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

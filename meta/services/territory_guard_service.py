@@ -30,6 +30,7 @@ import logging
 from typing import Any
 
 from meta.core.guard_support import is_blank
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,8 @@ class TerritoryGuardService:
                     raise TerritoryGuardError(
                         '区域层级超过 %s 层，请调整层级' % _MAX_DEPTH,
                         rule='territory_parent_depth', field_name='parent_id')
-                rows = self.ds.query(
+                rows = tenant_scoped_query(
+                    self.ds,
                     'SELECT parent_id FROM %s WHERE id = ?' % _TERRITORY_TABLE,
                     (cursor,))
                 # 上层不存在时交给真外键拦截，此处不再上溯
@@ -120,7 +122,8 @@ class TerritoryGuardService:
             while frontier:
                 ids = list(frontier.keys())
                 placeholders = ','.join('?' * len(ids))
-                rows = self.ds.query(
+                rows = tenant_scoped_query(
+                    self.ds,
                     'SELECT id, parent_id, level FROM %s WHERE parent_id IN (%s)'
                     % (_TERRITORY_TABLE, placeholders), tuple(ids))
                 nxt = {}
@@ -155,7 +158,8 @@ class TerritoryGuardService:
         """把 plan_descendant_levels 的结果落库；失败只告警，不阻断写入。"""
         for territory_id, level in plan or []:
             try:
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET level = ? WHERE id = ?' % _TERRITORY_TABLE,
                     (level, territory_id))
             except Exception as e:  # 展示字段，失败不阻断主写入
@@ -182,7 +186,8 @@ class TerritoryGuardService:
             return
 
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT status FROM %s WHERE id = ?' % _TERRITORY_TABLE,
                 (territory_id,))
         except Exception as e:  # 读侧异常 → fail-open

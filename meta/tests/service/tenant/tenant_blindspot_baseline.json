@@ -277,10 +277,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/fulfillment_order_service.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
-  },
   "meta/services/fulfillment_routing_service.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -504,10 +500,6 @@
   "meta/services/task_group_service.py": {
    "pct_dynamic": 2,
    "join_tenant": 1
-  },
-  "meta/services/territory_guard_service.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
   },
   "meta/services/vendor_invoice_match/policies.py": {
    "pct_dynamic": 0,
