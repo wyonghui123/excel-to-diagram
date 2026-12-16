@@ -649,10 +649,6 @@
    "pct_dynamic": 0,
    "join_tenant": 2
   },
-  "meta/services/subcontract_service.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 20
-  },
   "meta/services/supplier_uninvoiced_actions.py": {
    "pct_dynamic": 0,
    "join_tenant": 1

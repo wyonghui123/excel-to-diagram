@@ -48,6 +48,7 @@ from meta.services.stock_segment_service import (
 from meta.services.subcontract_pricing_service import SubcontractPricingService
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import today_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,7 @@ def operation_qty_stream(ds, parent_ids: Iterable[Any]
     marks = ','.join('?' * len(ids))
     result = {pid: {'qty_subcontracted': 0.0, 'qty_sent': 0.0}
               for pid in ids}
-    rows = ds.query(
+    rows = tenant_scoped_query(ds, 
         'SELECT work_order_operation_id AS pid, COALESCE(SUM(qty), 0) AS qty '
         'FROM purchase_order_lines '
         'WHERE status <> ? AND work_order_operation_id IN (%s) '
@@ -129,7 +130,7 @@ def operation_qty_stream(ds, parent_ids: Iterable[Any]
         pid = int(row['pid'])
         if pid in result:
             result[pid]['qty_subcontracted'] = _qty(row.get('qty'))
-    rows = ds.query(
+    rows = tenant_scoped_query(ds, 
         'SELECT il.work_order_operation_id AS pid, '
         'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
         'ELSE -t.qty END), 0) AS qty '
@@ -158,7 +159,7 @@ def component_qty_stream(ds, parent_ids: Iterable[Any]
     marks = ','.join('?' * len(ids))
     result = {pid: {'qty_consumed': 0.0, 'qty_returned': 0.0}
               for pid in ids}
-    rows = ds.query(
+    rows = tenant_scoped_query(ds, 
         'SELECT t.source_line_id AS pid, '
         'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
         'ELSE -t.qty END), 0) AS qty '
@@ -175,7 +176,7 @@ def component_qty_stream(ds, parent_ids: Iterable[Any]
         pid = int(row['pid'])
         if pid in result:
             result[pid]['qty_consumed'] = _qty(row.get('qty'))
-    rows = ds.query(
+    rows = tenant_scoped_query(ds, 
         'SELECT t.source_line_id AS pid, '
         'COALESCE(SUM(CASE WHEN t.direction = ? THEN t.qty '
         'ELSE -t.qty END), 0) AS qty '
@@ -270,7 +271,7 @@ class SubcontractService:
         open_lines: List[Dict[str, Any]] = []
         custody_balances: List[Dict[str, Any]] = []
         if supplier_id:
-            open_lines = [dict(row) for row in self.ds.query(
+            open_lines = [dict(row) for row in tenant_scoped_query(self.ds, 
                 'SELECT pol.id AS line_id, pol.order_id, po.order_no AS po_no, '
                 'pol.work_order_operation_id, pol.qty, pol.status '
                 'FROM purchase_order_lines pol '
@@ -279,7 +280,7 @@ class SubcontractService:
                 "AND pol.subcontract_scope = 'operation' "
                 "AND pol.status NOT IN ('closed', 'cancelled') "
                 'ORDER BY pol.id', [supplier_id])]
-            custody_balances = [dict(row) for row in self.ds.query(
+            custody_balances = [dict(row) for row in tenant_scoped_query(self.ds, 
                 'SELECT ib.item_id, i.code AS item_code, i.name AS item_name, '
                 'SUM(ib.qty_on_hand) AS qty '
                 'FROM inventory_balances ib '
@@ -323,7 +324,7 @@ class SubcontractService:
             raise SubcontractError('OS_PO_CLOSED', '采购订单已关闭，不能新增委外行',
                                    {'po_id': po_id, 'status': po.get('status')})
 
-        exists = self.ds.query(
+        exists = tenant_scoped_query(self.ds, 
             'SELECT id FROM purchase_order_lines '
             'WHERE work_order_operation_id = ? AND status = ? LIMIT 1',
             [operation_id, 'open'])
@@ -338,7 +339,7 @@ class SubcontractService:
                 'OS_LINE_SCOPE_INVALID', '委外工序 PO 行必须是服务类物料',
                 {'item_id': item_id, 'item_type': item.get('item_type')})
 
-        line_type = self.ds.query(
+        line_type = tenant_scoped_query(self.ds, 
             'SELECT id FROM type_definitions '
             "WHERE scope_bo = 'purchase_order' AND level = 'line' "
             "AND line_category = 'subcontract' AND status = 'active' "
@@ -984,7 +985,7 @@ class SubcontractService:
             raise SubcontractError(
                 'OS_SUPPLIER_INACTIVE', '供应商未启用',
                 {'supplier_id': supplier_id, 'status': party.get('status')})
-        relation = self.ds.query(
+        relation = tenant_scoped_query(self.ds, 
             "SELECT id FROM party_relations WHERE party2_id = ? "
             "AND role = 'vendor' AND status = 'active' LIMIT 1", [supplier_id])
         if not relation:
@@ -994,7 +995,7 @@ class SubcontractService:
         return supplier_id
 
     def _supplier_location(self, supplier_id: int) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT l.* FROM vendor_accounts va '
             'JOIN party_relations pr ON pr.id = va.relation_id '
             'JOIN locations l ON l.id = va.default_outsourcing_location_id '
@@ -1028,7 +1029,7 @@ class SubcontractService:
         org = self.ds.find_by_id('orgs', org_id) or {}
         location_id = org.get('default_inventory_location_id')
         if _blank(location_id):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 "SELECT id FROM locations WHERE org_id = ? AND status = 'active' "
                 "AND location_type = 'warehouse' ORDER BY id LIMIT 1", [org_id])
             location_id = rows[0]['id'] if rows else None
@@ -1067,7 +1068,7 @@ class SubcontractService:
         except Exception as error:  # noqa: BLE001 - 未配置序列/表缺失均回落
             logger.debug('[subcontract] 取号回落: %s', error)
         day = _day(on_date).replace('-', '')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s AS no FROM %s WHERE %s LIKE ? ORDER BY id DESC LIMIT 1'
             % (column, table, column), [prefix + day + '%'])
         seq = 1
@@ -1081,7 +1082,7 @@ class SubcontractService:
         if not _blank(order_line_id):
             return self._load('purchase_order_lines', order_line_id,
                               'OS_PO_LINE_NOT_FOUND', 'PO 行')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM purchase_order_lines '
             'WHERE work_order_operation_id = ? AND status = ? '
             'ORDER BY id DESC LIMIT 1', [operation_id, 'open'])
@@ -1093,7 +1094,7 @@ class SubcontractService:
 
     def _delivery_type_id(self, code: str):
         """按单据类型编码取 type_definitions.id（SS29：容差参数的第二维）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT id FROM type_definitions WHERE scope_bo = 'delivery' "
             "AND level = 'header' AND code = ? AND status = 'active' "
             'ORDER BY id LIMIT 1', [code])
@@ -1125,7 +1126,7 @@ class SubcontractService:
 
     def _create_delivery_line(self, delivery_id: int, po_line: Dict[str, Any],
                               operation_id: Any, raw: Dict[str, Any]) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT MAX(line_no) AS no FROM delivery_lines WHERE delivery_id = ?',
             [delivery_id])
         line_no = (_int(rows[0].get('no')) if rows else 0) + 10
@@ -1195,7 +1196,7 @@ class SubcontractService:
 
         只按 `delivery_lines.order_line_id` 聚合，排除作废头/行与无到货行。
         """
-        rows = ds.query(
+        rows = tenant_scoped_query(ds, 
             'SELECT COALESCE(SUM(dl.arrived_qty - '
             'COALESCE(dl.rejected_qty, 0)), 0) AS qty '
             'FROM delivery_lines dl '
@@ -1219,7 +1220,7 @@ class SubcontractService:
         if not ids:
             return {}
         marks = ','.join('?' * len(ids))
-        rows = ds.query(
+        rows = tenant_scoped_query(ds, 
             'SELECT pol.work_order_operation_id AS operation_id, '
             'COALESCE(SUM(dl.arrived_qty - '
             'COALESCE(dl.rejected_qty, 0)), 0) AS qty '
@@ -1351,7 +1352,7 @@ class SubcontractService:
                 '收货行已按 %s 判定，禁止二次回写' % decided,
                 {'delivery_line_id': line.get('id'),
                  'decided': decided, 'incoming': code})
-        duplicate = self.ds.query(
+        duplicate = tenant_scoped_query(self.ds, 
             'SELECT id FROM inspections WHERE source_doc_type = ? '
             'AND source_line_id = ? AND id <> ? '
             "AND status IN ('accepted', 'rejected') LIMIT 1",
@@ -1420,7 +1421,7 @@ class SubcontractService:
                     'defect_type': str(line.get('defect_type') or 'good'),
                     'disposition': 'return', 'unit_price': None,
                     'amount': 0.0}
-        inspections = self.ds.query(
+        inspections = tenant_scoped_query(self.ds, 
             'SELECT id, status, disposition FROM inspections '
             "WHERE source_doc_type = 'receipt' AND source_line_id = ? "
             'ORDER BY id', [delivery_line_id])
@@ -1479,7 +1480,7 @@ class SubcontractService:
         `create_over_issue_deduction_lines`。
         """
         operation, work_order = self._operation(operation_id)
-        po_line = self.ds.query(
+        po_line = tenant_scoped_query(self.ds, 
             'SELECT id FROM purchase_order_lines '
             'WHERE work_order_operation_id = ? '
             "AND subcontract_scope = 'operation' "
@@ -1547,13 +1548,13 @@ class SubcontractService:
         if not result['lines']:
             return {'invoice_id': invoice_id, 'line_ids': [],
                     'total_amount': 0.0}
-        line_type = self.ds.query(
+        line_type = tenant_scoped_query(self.ds, 
             "SELECT id FROM type_definitions WHERE code = 'VI_LINE_DISCOUNT' "
             'ORDER BY id LIMIT 1')
         if not line_type:
             raise SubcontractError(
                 'OS_LINE_TYPE_MISSING', '未配置采购发票扣款行类型（VI_LINE_DISCOUNT）')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(MAX(line_no), 0) AS line_no '
             'FROM vendor_invoice_lines WHERE invoice_id = ?', [invoice_id])
         next_no = _int(rows[0].get('line_no')) if rows else 0
@@ -1633,7 +1634,7 @@ class SubcontractService:
             if item_id is not None:
                 where.append('t.item_id = ?')
                 params.append(item_id)
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT %s, COALESCE(SUM(CASE WHEN t.direction = ? '
                 'THEN -t.qty ELSE t.qty END), 0) AS net_qty '
                 'FROM inventory_transactions t WHERE %s GROUP BY %s'
@@ -1690,7 +1691,7 @@ class SubcontractService:
         if party_id is not None:
             issue_where.append('t.custodian_party_id = ?')
             issue_params.append(party_id)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
             'ELSE 0 END), 0) AS issued_qty, '
             'COALESCE(SUM(CASE WHEN ty.code IN (?, ?) THEN %s '
@@ -1721,7 +1722,7 @@ class SubcontractService:
         if party_id is not None:
             doc_where.append('t.custodian_party_id = ?')
             doc_params.append(party_id)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
             'ELSE 0 END), 0) AS consumed_qty, '
             'COALESCE(SUM(CASE WHEN ty.code = ? THEN %s '
@@ -1761,7 +1762,7 @@ class SubcontractService:
             return [self._load('work_order_components', cid,
                                'OS_COMPONENT_NOT_FOUND', '用料行')
                     for cid in component_ids]
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM work_order_components WHERE work_order_id = ? '
             'ORDER BY id', [work_order.get('id')])
         seq = operation.get('seq')
@@ -1888,7 +1889,7 @@ class SubcontractService:
         if custodian_party_id is not None:
             bal_where.append('custodian_party_id = ?')
             bal_params.append(custodian_party_id)
-        balance_rows = self.ds.query(
+        balance_rows = tenant_scoped_query(self.ds, 
             'SELECT location_id, item_id, custodian_party_id, '
             'COALESCE(SUM(qty_on_hand), 0) AS balance_qty '
             'FROM inventory_balances WHERE %s '
@@ -1934,7 +1935,7 @@ class SubcontractService:
                                'OS_OPERATION_NOT_FOUND', '工序')
         if not _int(operation.get('is_outside_processing')):
             return {'operation_id': operation_id, 'custody_net_qty': 0.0}
-        open_lines = self.ds.query(
+        open_lines = tenant_scoped_query(self.ds, 
             'SELECT id, line_no, status FROM purchase_order_lines '
             "WHERE work_order_operation_id = ? AND subcontract_scope = 'operation' "
             "AND COALESCE(status, '') NOT IN ('cancelled', 'closed') "
@@ -1954,7 +1955,7 @@ class SubcontractService:
 
     def _custody_balance(self, location_id: Any, item_id: Any,
                          batch_id: Any, supplier_id: int) -> float:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT qty_on_hand FROM inventory_balances '
             'WHERE location_id = ? AND item_id = ? '
             'AND COALESCE(batch_id, 0) = ? '
@@ -1965,7 +1966,7 @@ class SubcontractService:
         return _qty(rows[0].get('qty_on_hand')) if rows else 0.0
 
     def _return_seq(self, operation_id: Any, component_id: Any) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COUNT(*) AS cnt FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND source_event_key LIKE ?',
@@ -2036,7 +2037,7 @@ class SubcontractService:
     def _receipt_sub_transactions(self, delivery_line_id: Any
                                   ) -> List[Dict[str, Any]]:
         """该收货行未倒冲的耗用/报废子事务（R-OS-26 倒冲对象）。"""
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM inventory_transactions '
             'WHERE source_event_key IN (?, ?) '
             'AND (reversal_of_transaction_id IS NULL '
@@ -2049,7 +2050,7 @@ class SubcontractService:
 
     def _reversal_transaction_ids(self, delivery_line_id: Any) -> List[int]:
         """该收货行已有的红冲分录 id（幂等返回用）。"""
-        originals = self.ds.query(
+        originals = tenant_scoped_query(self.ds, 
             'SELECT id FROM inventory_transactions '
             'WHERE source_event_key IN (?, ?) ORDER BY id',
             ['%s:%s' % (EVENT_CONSUME, delivery_line_id),
@@ -2058,7 +2059,7 @@ class SubcontractService:
         if not ids:
             return []
         placeholders = ','.join('?' * len(ids))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM inventory_transactions '
             'WHERE reversal_of_transaction_id IN (%s) ORDER BY id' % placeholders,
             ids)
@@ -2077,13 +2078,13 @@ class SubcontractService:
                         '%s:%s' % (EVENT_SCRAP, receipt_line_id)]
                 break
         if cascade_key:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM inventory_transactions '
                 'WHERE source_event_key IN (?, ?) '
                 'AND (reversal_of_transaction_id IS NULL '
                 'OR reversal_of_transaction_id = 0)', keys)
         elif group not in (None, ''):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM inventory_transactions WHERE transfer_group_id = ? '
                 'AND (reversal_of_transaction_id IS NULL '
                 'OR reversal_of_transaction_id = 0)', [group])
@@ -2104,7 +2105,7 @@ class SubcontractService:
         if not ids:
             return
         placeholders = ','.join('?' * len(ids))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT DISTINCT vil.receipt_line_id '
             'FROM vendor_invoice_lines vil '
             'JOIN vendor_invoices vi ON vi.id = vil.invoice_id '
@@ -2128,7 +2129,7 @@ class SubcontractService:
                 continue
             key = str(tx.get('source_event_key') or '')
             if tx.get('source_doc_type') == 'inventory_issue':
-                rows = self.ds.query(
+                rows = tenant_scoped_query(self.ds, 
                     'SELECT work_order_operation_id FROM inventory_issue_lines '
                     'WHERE id = ?', [source_line_id])
                 if rows and rows[0].get('work_order_operation_id'):
@@ -2149,7 +2150,7 @@ class SubcontractService:
         if not keys:
             return []
         placeholders = ','.join('?' * len(keys))
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM inventory_transactions '
             'WHERE source_event_key IN (%s) AND (reversal_of_transaction_id IS NULL '
             'OR reversal_of_transaction_id = 0) ORDER BY id' % placeholders, keys)

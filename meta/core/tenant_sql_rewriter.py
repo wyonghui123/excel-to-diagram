@@ -124,10 +124,19 @@ def _has_tenant_predicate(select: exp.Expression, alias: str) -> bool:
     return False
 
 
-def _tenant_condition(alias: str) -> exp.Expression:
+def _tenant_condition(alias: str, tenant_id: Optional[int] = None) -> exp.Expression:
+    """租户谓词。
+
+    enforce 模式（tenant_id 已知）内联整数：占位符在子查询 / ORDER BY / LIMIT
+    等位置会打乱参数顺序，内联可彻底规避；tenant_id 为 None（shadow）才回退占位符。
+    """
+    if tenant_id is None:
+        value: exp.Expression = exp.Placeholder()
+    else:
+        value = exp.Literal.number(int(tenant_id))
     return exp.EQ(
         this=exp.column('tenant_id', table=alias),
-        expression=exp.Placeholder(),
+        expression=value,
     )
 
 
@@ -166,9 +175,10 @@ def _rewrite_selects(expression: exp.Expression, counter: List[int],
             alias = table.alias_or_name
             if _has_tenant_predicate(select, alias):
                 continue
-            select.where(_tenant_condition(alias), copy=False)
+            select.where(_tenant_condition(alias, tenant_id), copy=False)
             counter[0] += 1
-            counter[1] += 1
+            if tenant_id is None:
+                counter[1] += 1
 
         for join in select.args.get('joins') or []:
             table = join.this
@@ -191,21 +201,24 @@ def _rewrite_selects(expression: exp.Expression, counter: List[int],
                 if uses_placeholder:
                     counter[1] += 1
             else:
-                select.where(_tenant_condition(alias), copy=False)
+                select.where(_tenant_condition(alias, tenant_id), copy=False)
                 counter[0] += 1
-                counter[1] += 1
+                if tenant_id is None:
+                    counter[1] += 1
 
 
-def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
+def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: frozenset,
+                       tenant_id: Optional[int] = None) -> None:
     for update in expression.find_all(exp.Update):
         table = update.this
         if isinstance(table, exp.Table) and table.name.lower() in _TENANT_TABLES_LOWER:
             if table.name.lower() in skip:
                 continue
             if not _has_tenant_predicate(update, table.alias_or_name):
-                update.where(_tenant_condition(table.alias_or_name), copy=False)
+                update.where(_tenant_condition(table.alias_or_name, tenant_id), copy=False)
                 counter[0] += 1
-                counter[1] += 1
+                if tenant_id is None:
+                    counter[1] += 1
 
     for delete in expression.find_all(exp.Delete):
         table = delete.this
@@ -213,12 +226,14 @@ def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: fro
             if table.name.lower() in skip:
                 continue
             if not _has_tenant_predicate(delete, table.alias_or_name):
-                delete.where(_tenant_condition(table.alias_or_name), copy=False)
+                delete.where(_tenant_condition(table.alias_or_name, tenant_id), copy=False)
                 counter[0] += 1
-                counter[1] += 1
+                if tenant_id is None:
+                    counter[1] += 1
 
 
-def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
+def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozenset,
+                    tenant_id: Optional[int] = None) -> None:
     for insert in expression.find_all(exp.Insert):
         target = insert.this
         table = target if isinstance(target, exp.Table) else target.this
@@ -241,16 +256,21 @@ def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozen
         target.append('expressions', exp.column('tenant_id'))
 
         source = insert.expression
+        if tenant_id is None:
+            value: exp.Expression = exp.Placeholder()
+        else:
+            value = exp.Literal.number(int(tenant_id))
         if isinstance(source, exp.Values):
             for row in source.expressions:
                 if isinstance(row, exp.Tuple):
-                    row.append('expressions', exp.Placeholder())
+                    row.append('expressions', value.copy())
         elif isinstance(source, exp.Select):
-            source.append('expressions', exp.Placeholder())
+            source.append('expressions', value.copy())
         else:
             raise TenantRewriteError('unsupported INSERT source: %r' % (source,))
         counter[0] += 1
-        counter[1] += 1
+        if tenant_id is None:
+            counter[1] += 1
 
 
 @lru_cache(maxsize=CACHE_SIZE)
@@ -258,8 +278,9 @@ def _rewrite_sql_text(sql: str, skip: frozenset = frozenset(),
                       tenant_id: Optional[int] = None) -> Tuple[str, int, int]:
     """把 SQL 文本改写为含租户谓词的版本。
 
-    返回 (改写后 SQL, 新增谓词总数, 新增占位符个数)。外连接右表用内联整数，
-    占位符个数可能与谓词总数不同；缓存 key 含 tenant_id 以覆盖内联值。
+    返回 (改写后 SQL, 新增谓词总数, 新增占位符个数)。enforce 模式注入的租户值
+    一律内联整数（占位符个数为 0），仅 shadow 模式（tenant_id=None）用占位符；
+    缓存 key 含 tenant_id 以覆盖内联值。
     """
     if len(sql) > MAX_SQL_LENGTH:
         raise TenantRewriteError('SQL too large to rewrite: %d bytes' % len(sql))
@@ -282,8 +303,8 @@ def _rewrite_sql_text(sql: str, skip: frozenset = frozenset(),
 
     counter = [0, 0]
     _rewrite_selects(expression, counter, skip, tenant_id)
-    _rewrite_mutations(expression, counter, skip)
-    _rewrite_insert(expression, counter, skip)
+    _rewrite_mutations(expression, counter, skip, tenant_id)
+    _rewrite_insert(expression, counter, skip, tenant_id)
 
     if counter[0] == 0:
         return sql, 0, 0

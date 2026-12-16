@@ -1601,11 +1601,6 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/subcontract_service.py": {
-   "literal": 35,
-   "dynamic": 0,
-   "write": 0
-  },
   "meta/services/subflow_template_store.py": {
    "literal": 4,
    "dynamic": 0,

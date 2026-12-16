@@ -306,8 +306,8 @@ def test_non_sqlite_adapters_use_rewrite_entry(adapter_cls, monkeypatch):
         adapter.execute('SELECT * FROM users WHERE id = ?', (1,))
 
     sql, params = adapter._cursor.calls[-1]
-    assert 'tenant_id' in sql
-    assert list(params) == [1, 2]
+    assert 'tenant_id = 2' in sql
+    assert list(params) == [1]
 
 
 # ======================================================================
@@ -610,9 +610,9 @@ def test_global_dictionaries_not_filtered():
     sql, params = _rewrite(
         'SELECT a.id FROM addresses a JOIN regions r ON r.id = a.country_id', None
     )
-    assert 'a.tenant_id' in sql
+    assert 'a.tenant_id = 7' in sql
     assert 'r.tenant_id' not in sql
-    assert params == [7]
+    assert params == []
 
 
 def test_ddl_is_bypassed():
@@ -622,14 +622,15 @@ def test_ddl_is_bypassed():
 
 def test_single_select_adds_predicate():
     sql, params = _rewrite('SELECT * FROM users WHERE id = ?', [1])
-    assert 'tenant_id' in sql
-    assert params == [1, 7]
+    assert 'tenant_id = 7' in sql
+    assert params == [1]
 
 
 def test_select_without_where():
     sql, params = _rewrite('SELECT * FROM users')
     assert 'WHERE' in sql.upper()
-    assert params == [7]
+    assert 'tenant_id = 7' in sql
+    assert params == []
 
 
 def test_join_uses_alias_and_injects_both_tables():
@@ -637,9 +638,9 @@ def test_join_uses_alias_and_injects_both_tables():
         'SELECT u.id FROM users u JOIN org_members m ON m.user_id = u.id WHERE u.status = ?',
         ['active'],
     )
-    assert 'u.tenant_id' in sql
-    assert 'm.tenant_id' in sql
-    assert params == ['active', 7, 7]
+    assert 'u.tenant_id = 7' in sql
+    assert 'm.tenant_id = 7' in sql
+    assert params == ['active']
 
 
 def test_left_join_predicate_goes_to_on_clause():
@@ -650,8 +651,8 @@ def test_left_join_predicate_goes_to_on_clause():
         'WHERE s.id = ?', [1])
     on_part = sql.split('LEFT JOIN', 1)[1].split('WHERE', 1)[0]
     assert 'd.tenant_id = 7' in on_part
-    assert 's.tenant_id = ?' in sql.split('WHERE', 1)[1]
-    assert params == [1, 7]
+    assert 's.tenant_id = 7' in sql.split('WHERE', 1)[1]
+    assert params == [1]
 
 
 def test_subquery_is_scoped_independently():
@@ -659,8 +660,18 @@ def test_subquery_is_scoped_independently():
         'SELECT * FROM users WHERE id IN (SELECT user_id FROM org_members WHERE org_id = ?)',
         [3],
     )
-    assert sql.count('tenant_id') == 2
-    assert params == [3, 7, 7]
+    assert sql.count('tenant_id = 7') == 2
+    assert params == [3]
+
+
+def test_subquery_and_limit_params_stay_aligned():
+    """子查询 / LIMIT 场景下内联租户值，原占位符参数顺序不得错位。"""
+    sql, params = _rewrite(
+        'SELECT id FROM users WHERE id IN '
+        '(SELECT user_id FROM org_members WHERE org_id = ?) ORDER BY id LIMIT ?',
+        [3, 5])
+    assert params == [3, 5]
+    assert sql.count('tenant_id = 7') == 2
 
 
 def test_cte_is_scoped():
@@ -668,14 +679,14 @@ def test_cte_is_scoped():
         'WITH active AS (SELECT * FROM users WHERE status = ?) SELECT * FROM active',
         ['a'],
     )
-    assert sql.count('tenant_id') == 1
-    assert params == ['a', 7]
+    assert sql.count('tenant_id = 7') == 1
+    assert params == ['a']
 
 
 def test_union_scopes_each_branch():
     sql, params = _rewrite('SELECT id FROM users UNION SELECT id FROM projects')
-    assert sql.count('tenant_id') == 2
-    assert params == [7, 7]
+    assert sql.count('tenant_id = 7') == 2
+    assert params == []
 
 
 def test_existing_tenant_predicate_not_duplicated():
@@ -685,18 +696,18 @@ def test_existing_tenant_predicate_not_duplicated():
 
 def test_update_and_delete():
     update_sql, update_params = _rewrite('UPDATE users SET name = ? WHERE id = ?', ['n', 1])
-    assert 'tenant_id' in update_sql
-    assert update_params == ['n', 1, 7]
+    assert 'tenant_id = 7' in update_sql
+    assert update_params == ['n', 1]
 
     delete_sql, delete_params = _rewrite('DELETE FROM users WHERE id = ?', [1])
-    assert 'tenant_id' in delete_sql
-    assert delete_params == [1, 7]
+    assert 'tenant_id = 7' in delete_sql
+    assert delete_params == [1]
 
 
 def test_insert_with_columns_adds_tenant():
     sql, params = _rewrite('INSERT INTO users (code, name) VALUES (?, ?)', ['c', 'n'])
     assert 'tenant_id' in sql
-    assert params == ['c', 'n', 7]
+    assert params == ['c', 'n']
 
 
 def test_insert_without_columns_is_rejected():

@@ -18,6 +18,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B12 CustomerInvoiceService（抬头 / 发货单回查隔离）
   B13 SalesOrderFulfillmentService（订单 / 计划行 / 履约行 / 组合件结构隔离）
   B14 TransferOrderService（调拨抬头 / 行汇总 / 反向单调拨回查隔离）
+  B15 SubcontractService（委外累计净收 JOIN 聚合隔离）
 """
 
 from __future__ import annotations
@@ -862,6 +863,43 @@ def test_transfer_order_cross_tenant_isolated(tmp_path):
         assert svc._total_shipped(2) == 100
         assert svc._total_received(2) == 50
         assert svc._find_reversal(2)['id'] == 3
+
+
+# ---------------------------------------------------------------------------
+# B15 SubcontractService
+# ---------------------------------------------------------------------------
+
+def test_subcontract_received_net_qty_cross_tenant_isolated(tmp_path):
+    from meta.services.subcontract_service import SubcontractService
+
+    ds = _ds(tmp_path, 'subcontract_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE deliveries (id INTEGER PRIMARY KEY, doc_type TEXT, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines (id INTEGER PRIMARY KEY, '
+            'delivery_id INTEGER, order_line_id INTEGER, arrived_qty REAL, '
+            'rejected_qty REAL, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO deliveries (id, doc_type, status, tenant_id) "
+                   "VALUES (1, 'subcontract_receipt', 'received', 1)")
+        ds.execute("INSERT INTO deliveries (id, doc_type, status, tenant_id) "
+                   "VALUES (2, 'subcontract_receipt', 'received', 2)")
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, order_line_id, "
+            "arrived_qty, rejected_qty, status, tenant_id) "
+            "VALUES (1, 1, 100, 10, 1, 'received', 1)")
+        # 租户 2 的同 PO 行到货：若 JOIN 未带租户谓词会被算进租户 1 的净收
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, order_line_id, "
+            "arrived_qty, rejected_qty, status, tenant_id) "
+            "VALUES (2, 2, 100, 100, 0, 'received', 2)")
+
+    with tenant_scope(1):
+        assert SubcontractService.received_net_qty(ds, 100) == 9.0
+    with tenant_scope(2):
+        assert SubcontractService.received_net_qty(ds, 100) == 100.0
 
 
 def test_all_case_tables_are_tenant_scoped():
