@@ -65,14 +65,6 @@
    "pct_dynamic": 1,
    "join_tenant": 1
   },
-  "meta/core/derived_rollup.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/core/fulfillment_qty_materializer.py": {
-   "pct_dynamic": 7,
-   "join_tenant": 0
-  },
   "meta/core/fulfillment_reconcile.py": {
    "pct_dynamic": 9,
    "join_tenant": 8
@@ -144,10 +136,6 @@
   "meta/core/seed_declaration.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/core/status_projection.py": {
-   "pct_dynamic": 5,
-   "join_tenant": 0
   },
   "meta/core/task_assignee_resolver.py": {
    "pct_dynamic": 0,

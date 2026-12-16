@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 _REDUCERS: Dict[str, Callable[[Sequence[str]], str]] = {}
 _PROJECTIONS: Dict[str, Dict[str, Any]] = {}
@@ -88,7 +89,11 @@ def _table_exists(conn: Any, name: str) -> bool:
     由调用方退回「无投影」而非报错。
     """
     try:
-        _query(conn, 'SELECT 1 FROM %s WHERE 1 = 0' % name)
+        clause, extra = tenant_condition(name, conn)
+        sql = 'SELECT 1 FROM %s WHERE 1 = 0' % name
+        if clause:
+            sql += ' AND ' + clause
+        _query(conn, sql, extra)
     except Exception:  # noqa: BLE001 - 缺表/无权限不阻断投影
         return False
     return True
@@ -142,10 +147,12 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
     wanted = set(ids)
 
     grouped: Dict[Any, List[str]] = {}
-    rows = _query(
-        conn,
-        'SELECT %s, %s FROM %s WHERE %s IS NOT NULL'
-        % (child_status_col, child_link_col, child_table, child_link_col))
+    child_clause, child_extra = tenant_condition(child_table, conn)
+    child_sql = ('SELECT %s, %s FROM %s WHERE %s IS NOT NULL'
+                 % (child_status_col, child_link_col, child_table, child_link_col))
+    if child_clause:
+        child_sql += ' AND ' + child_clause
+    rows = _query(conn, child_sql, child_extra)
     for row in rows:
         status = row.get(child_status_col)
         link_val = row.get(child_link_col)
@@ -155,12 +162,14 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
 
     # 第二关联列（按类型过滤）：如服务任务只带 doc_ref，无 line_refs。
     if child_doc_ref_col and child_doc_ref_type_col and child_doc_ref_type:
-        ref_rows = _query(
-            conn,
-            'SELECT %s, %s FROM %s WHERE %s = ? AND %s IS NOT NULL'
-            % (child_status_col, child_doc_ref_col, child_table,
-               child_doc_ref_type_col, child_doc_ref_col),
-            [child_doc_ref_type])
+        ref_sql = ('SELECT %s, %s FROM %s WHERE %s = ? AND %s IS NOT NULL'
+                   % (child_status_col, child_doc_ref_col, child_table,
+                      child_doc_ref_type_col, child_doc_ref_col))
+        ref_params = [child_doc_ref_type]
+        if child_clause:
+            ref_sql += ' AND ' + child_clause
+            ref_params.extend(child_extra)
+        ref_rows = _query(conn, ref_sql, ref_params)
         for row in ref_rows:
             for pid in _as_ids([row.get(child_doc_ref_col)]):
                 if pid in wanted:
@@ -169,6 +178,7 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
 
     stamp = now_str()
     result: Dict[Any, str] = {}
+    parent_clause, parent_extra = tenant_condition(parent_table, conn)
     for pid in ids:
         status = reduce_statuses(grouped.get(pid, []), reducer)
         if status == '':
@@ -177,14 +187,17 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
         if guard is not None and guard(conn, pid):
             continue
         if updated_at_col:
-            conn.execute(
-                'UPDATE %s SET %s = ?, %s = ? WHERE %s = ?'
-                % (parent_table, parent_status_col, updated_at_col, parent_id_col),
-                [status, stamp, pid])
+            sql = ('UPDATE %s SET %s = ?, %s = ? WHERE %s = ?'
+                   % (parent_table, parent_status_col, updated_at_col, parent_id_col))
+            params = [status, stamp, pid]
         else:
-            conn.execute(
-                'UPDATE %s SET %s = ? WHERE %s = ?'
-                % (parent_table, parent_status_col, parent_id_col), [status, pid])
+            sql = ('UPDATE %s SET %s = ? WHERE %s = ?'
+                   % (parent_table, parent_status_col, parent_id_col))
+            params = [status, pid]
+        if parent_clause:
+            sql += ' AND ' + parent_clause
+            params.extend(parent_extra)
+        conn.execute(sql, params)
     return result
 
 

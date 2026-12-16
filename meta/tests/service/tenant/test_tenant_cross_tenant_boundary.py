@@ -80,6 +80,9 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B74 TaskGroupService（派工包读写 / 作业区校验 / 进度聚合隔离）
   B75 StockingTypePolicy（库位用途隔离 + 共享段用途矩阵放行）
   B76 WorkOrderExecutionService（工单桥接来源与工序读取隔离）
+  B77 FulfillmentQtyMaterializer（履约数量物化读写 / 通道流水聚合隔离）
+  B78 derived_rollup（派生汇总读取抬头行 / 回写状态隔离）
+  B79 status_projection（状态投影读取子实体与回写父状态隔离）
 """
 
 from __future__ import annotations
@@ -6377,6 +6380,199 @@ def test_work_order_execution_cross_tenant_isolated(tmp_path):
         with pytest.raises(BridgeError) as exc:
             create_operation_tasks(ds, 1, created_by='u2')
         assert exc.value.rule == 'WORK_ORDER_NOT_FOUND'
+
+
+# ---------------------------------------------------------------------------
+# B77 FulfillmentQtyMaterializer
+# ---------------------------------------------------------------------------
+
+def test_fulfillment_qty_materializer_cross_tenant_isolated(tmp_path, monkeypatch):
+    import sqlite3
+
+    from meta.core import fulfillment_qty_materializer as fqm
+
+    conn = sqlite3.connect(str(tmp_path / 'fqm_tenant.db'))
+    conn.executescript(
+        'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
+        'fulfillment_type TEXT, execution_channel TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 1);'
+        'CREATE TABLE fulfillment_order_lines (id INTEGER PRIMARY KEY, '
+        'fulfillment_order_id INTEGER, order_line_id INTEGER, '
+        'item_id INTEGER, qty_requested REAL DEFAULT 0, '
+        'qty_allocated REAL DEFAULT 0, qty_shipped REAL DEFAULT 0, '
+        'qty_fulfilled REAL DEFAULT 0, qty_cancelled REAL DEFAULT 0, '
+        'status TEXT, picked_up_at TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 1);'
+        'CREATE TABLE delivery_lines (id INTEGER PRIMARY KEY, '
+        'fulfillment_line_id INTEGER, shipped_qty REAL, arrived_qty REAL, '
+        'rejected_qty REAL, status TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 1);'
+    )
+    conn.execute(
+        "INSERT INTO fulfillment_orders (id, fulfillment_type, "
+        "execution_channel, tenant_id) VALUES "
+        "(1, 'delivery', 'ship', 1), (2, 'delivery', 'ship', 2)")
+    conn.execute(
+        "INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+        "order_line_id, qty_shipped, qty_fulfilled, tenant_id) VALUES "
+        "(1, 1, 10, 0, 0, 1), (2, 2, 20, 0, 0, 2)")
+    conn.execute(
+        "INSERT INTO delivery_lines (id, fulfillment_line_id, shipped_qty, "
+        "arrived_qty, rejected_qty, status, tenant_id) VALUES "
+        "(1, 1, 5, 5, 0, 'shipped', 1), "
+        "(2, 1, 100, 100, 0, 'shipped', 2), "
+        "(3, 2, 100, 100, 0, 'shipped', 2), "
+        "(4, 2, 999, 999, 0, 'shipped', 1)")
+    conn.commit()
+
+    with tenant_scope(1):
+        fields = {item['field']: item['recomputed']
+                  for item in fqm.recompute_line(conn, 1)['fields']}
+        assert fields == {'qty_shipped': 5.0, 'qty_fulfilled': 5.0}
+        with pytest.raises(fqm.FulfillmentQtyError) as exc:
+            fqm.recompute_line(conn, 2)
+        assert exc.value.code == fqm.ERR_LINE_MISSING
+
+    with tenant_scope(2):
+        fields = {item['field']: item['recomputed']
+                  for item in fqm.recompute_line(conn, 2)['fields']}
+        assert fields == {'qty_shipped': 100.0, 'qty_fulfilled': 100.0}
+        with pytest.raises(fqm.FulfillmentQtyError) as exc:
+            fqm.recompute_line(conn, 1)
+        assert exc.value.code == fqm.ERR_LINE_MISSING
+
+    # apply 模式回写只命中当前租户的履约行
+    monkeypatch.setenv(fqm.ENV_MODE, fqm.MODE_APPLY)
+    with tenant_scope(1):
+        assert fqm.recompute_line(conn, 1, write=True)['written'] is True
+    rows = {row[0]: row[1] for row in conn.execute(
+        'SELECT id, qty_shipped FROM fulfillment_order_lines ORDER BY id')}
+    assert rows[1] == 5.0
+    assert rows[2] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# B78 derived_rollup
+# ---------------------------------------------------------------------------
+
+def test_derived_rollup_cross_tenant_isolated(tmp_path):
+    from meta.core.derived_rollup import RollupSpec, recompute, recompute_all
+
+    ds = _ds(tmp_path, 'derived_rollup_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
+            'status TEXT, fulfillment_derived_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_order_lines (id INTEGER PRIMARY KEY, '
+            'fulfillment_order_id INTEGER, qty REAL, status TEXT, '
+            'fulfillment_derived_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO fulfillment_orders (id, status, tenant_id) VALUES "
+            "(1, 'open', 1), (2, 'open', 2)")
+        ds.execute(
+            "INSERT INTO fulfillment_order_lines "
+            "(id, fulfillment_order_id, qty, status, tenant_id) VALUES "
+            "(11, 1, 2, 'pending', 1), (21, 2, 3, 'pending', 2)")
+
+    def _derive_line(row):
+        return 'done' if float(row.get('qty') or 0) >= 2 else 'open'
+
+    def _derive_header(header, lines):
+        states = [line['status'] for line in lines]
+        done = bool(states) and all(state == 'done' for state in states)
+        return {'status': 'closed' if done else 'open'}
+
+    spec = RollupSpec(
+        header_table='fulfillment_orders',
+        line_table='fulfillment_order_lines',
+        parent_field='fulfillment_order_id',
+        status_field='status',
+        line_status_field='status',
+        derived_at_field='fulfillment_derived_at',
+        line_derived_at_field='fulfillment_derived_at',
+        derive_line=_derive_line,
+        derive_header=_derive_header,
+    )
+
+    with tenant_scope(1):
+        assert recompute(ds, spec, 2) is None
+        assert recompute_all(ds, spec)['headers'] == 1
+        assert recompute(ds, spec, 1) == {'status': 'closed'}
+        line = ds.query(
+            'SELECT status FROM fulfillment_order_lines WHERE id = 11')[0]
+        assert line['status'] == 'done'
+
+    with tenant_scope(2):
+        assert ds.query(
+            'SELECT status FROM fulfillment_orders WHERE id = 2')[0]['status'] == 'open'
+        assert ds.query(
+            'SELECT status FROM fulfillment_order_lines WHERE id = 21')[0]['status'] == 'pending'
+        assert recompute(ds, spec, 1) is None
+        assert recompute(ds, spec, 2) == {'status': 'closed'}
+        line = ds.query(
+            'SELECT status FROM fulfillment_order_lines WHERE id = 21')[0]
+        assert line['status'] == 'done'
+
+
+# ---------------------------------------------------------------------------
+# B79 status_projection
+# ---------------------------------------------------------------------------
+
+def test_status_projection_cross_tenant_isolated(tmp_path):
+    import sqlite3
+
+    from meta.core.status_projection import recompute, register_reducer
+
+    @register_reducer('b79_blocked_reducer')
+    def _reduce(statuses):
+        return 'blocked' if 'blocked' in statuses else 'clear'
+
+    conn = sqlite3.connect(str(tmp_path / 'status_projection_tenant.db'),
+                           isolation_level=None)
+    conn.executescript(
+        'CREATE TABLE work_order_operations (id INTEGER PRIMARY KEY, '
+        'status TEXT, updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1);'
+        'CREATE TABLE tasks (id INTEGER PRIMARY KEY, status TEXT, '
+        'line_refs TEXT, tenant_id INTEGER NOT NULL DEFAULT 1);'
+    )
+    conn.execute(
+        "INSERT INTO work_order_operations (id, status, tenant_id) VALUES "
+        "(1, 'seed', 1), (2, 'seed', 2)")
+    conn.execute(
+        "INSERT INTO tasks (id, status, line_refs, tenant_id) VALUES "
+        "(1, 'open', '[1]', 1), (2, 'blocked', '[1]', 2), "
+        "(3, 'blocked', '[2]', 2)")
+
+    kwargs = dict(
+        parent_table='work_order_operations', parent_id_col='id',
+        parent_status_col='status', child_table='tasks',
+        child_status_col='status', child_link_col='line_refs',
+        link_mode='json', reducer='b79_blocked_reducer',
+        updated_at_col='updated_at')
+
+    with tenant_scope(1):
+        result = recompute(conn, parent_ids=[1, 2], **kwargs)
+        assert result[1] == 'clear'
+        # 租户 2 的子任务不参与租户 1 的归约
+        assert result[2] == 'clear'
+    rows = {row[0]: row[1] for row in conn.execute(
+        'SELECT id, status FROM work_order_operations ORDER BY id')}
+    assert rows[1] == 'clear'
+    # 租户 1 的写回不命中租户 2 的父行
+    assert rows[2] == 'seed'
+
+    with tenant_scope(2):
+        result = recompute(conn, parent_ids=[1, 2], **kwargs)
+        assert result[1] == 'blocked'
+        assert result[2] == 'blocked'
+    rows = {row[0]: row[1] for row in conn.execute(
+        'SELECT id, status FROM work_order_operations ORDER BY id')}
+    # 租户 2 的写回不覆盖租户 1 的父行
+    assert rows[1] == 'clear'
+    assert rows[2] == 'blocked'
 
 
 def test_all_case_tables_are_tenant_scoped():

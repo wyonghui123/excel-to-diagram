@@ -30,6 +30,7 @@ from meta.core.fulfillment_source_profile import (
     CHANNEL_BY_FULFILLMENT_TYPE,
     CHANNELS,
 )
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -116,8 +117,13 @@ def _scalar(data_source: Any, sql: str, params=()) -> float:
 
 
 def _column_exists(data_source: Any, table: str, column: str) -> bool:
+    clause, extra = tenant_condition(table, data_source)
+    sql = 'SELECT %s FROM %s' % (column, table)
+    if clause:
+        sql += ' WHERE ' + clause
+    sql += ' LIMIT 1'
     try:
-        _fetch(data_source, 'SELECT %s FROM %s LIMIT 1' % (column, table))
+        _fetch(data_source, sql, extra)
         return True
     except Exception:  # noqa: BLE001 —— 缺列时 sqlite 抛 OperationalError
         return False
@@ -131,7 +137,13 @@ def current_mode() -> str:
 
 def _require_row(data_source: Any, table: str, row_id: Any,
                  code: str) -> Dict[str, Any]:
-    rows = _fetch(data_source, 'SELECT * FROM %s WHERE id = ?' % table, (row_id,))
+    clause, extra = tenant_condition(table, data_source)
+    sql = 'SELECT * FROM %s WHERE id = ?' % table
+    params = [row_id]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    rows = _fetch(data_source, sql, params)
     if not rows:
         raise FulfillmentQtyError('记录不存在：%s#%s' % (table, row_id),
                                   code=code, table=table, id=row_id)
@@ -164,26 +176,33 @@ def resolve_channel(header: Dict[str, Any]) -> str:
 
 def _resolve_ship(data_source: Any,
                   line: Dict[str, Any]) -> Tuple[Dict[str, float], Optional[str]]:
-    row = _fetch(
-        data_source,
+    clause, extra = tenant_condition(DELIVERY_LINE_TABLE, data_source)
+    sql = (
         'SELECT COALESCE(SUM(COALESCE(shipped_qty, 0)), 0) AS qty_shipped, '
         '       COALESCE(SUM(COALESCE(arrived_qty, 0) - COALESCE(rejected_qty, 0)), 0) '
         '           AS qty_fulfilled '
         'FROM %s WHERE fulfillment_line_id = ? '
         "  AND COALESCE(status, '') NOT IN ('cancelled', 'reversed')"
-        % DELIVERY_LINE_TABLE,
-        (line.get('id'),)) or [{}]
+        % DELIVERY_LINE_TABLE)
+    params = [line.get('id')]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    row = _fetch(data_source, sql, params) or [{}]
     return ({'qty_shipped': float(row[0].get('qty_shipped') or 0),
              'qty_fulfilled': float(row[0].get('qty_fulfilled') or 0)}, None)
 
 
 def _resolve_pickup(data_source: Any,
                     line: Dict[str, Any]) -> Tuple[Dict[str, float], Optional[str]]:
-    picked = _scalar(
-        data_source,
-        'SELECT COALESCE(SUM(qty_picked), 0) FROM %s WHERE fulfillment_line_id = ?'
-        % PICKUP_LINE_TABLE,
-        (line.get('id'),))
+    clause, extra = tenant_condition(PICKUP_LINE_TABLE, data_source)
+    sql = ('SELECT COALESCE(SUM(qty_picked), 0) FROM %s '
+           'WHERE fulfillment_line_id = ?' % PICKUP_LINE_TABLE)
+    params = [line.get('id')]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    picked = _scalar(data_source, sql, params)
     # pickup 通道 shipped 恒为 0（§13.7.2）
     return ({'qty_shipped': 0.0, 'qty_fulfilled': picked}, None)
 
@@ -195,11 +214,15 @@ def _resolve_receipt(data_source: Any,
         raise FulfillmentQtyError(
             '收货通道缺少来源行锚点（order_line_id 为空）',
             code=ERR_LINK_MISSING, line_id=line.get('id'))
-    received = _scalar(
-        data_source,
+    clause, extra = tenant_condition(RECEIPT_LINE_TABLE, data_source)
+    sql = (
         'SELECT COALESCE(SUM(COALESCE(qty_received, 0) - COALESCE(qty_rejected, 0)), 0) '
-        "FROM %s WHERE order_line_id = ? AND status = 'posted'" % RECEIPT_LINE_TABLE,
-        (order_line_id,))
+        "FROM %s WHERE order_line_id = ? AND status = 'posted'" % RECEIPT_LINE_TABLE)
+    params = [order_line_id]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    received = _scalar(data_source, sql, params)
     return ({'qty_fulfilled': received}, None)
 
 
@@ -213,12 +236,16 @@ def _resolve_acceptance(data_source: Any,
         raise FulfillmentQtyError(
             '验收通道缺少来源行锚点（order_line_id 为空）',
             code=ERR_LINK_MISSING, line_id=line.get('id'))
-    accepted = _scalar(
-        data_source,
+    clause, extra = tenant_condition(SCHEDULE_TABLE, data_source)
+    sql = (
         'SELECT COALESCE(SUM(accepted_qty), 0) FROM %s '
         "WHERE line_id = ? AND schedule_kind = 'service' "
-        "  AND COALESCE(status, '') <> 'cancelled'" % SCHEDULE_TABLE,
-        (order_line_id,))
+        "  AND COALESCE(status, '') <> 'cancelled'" % SCHEDULE_TABLE)
+    params = [order_line_id]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    accepted = _scalar(data_source, sql, params)
     return ({'qty_fulfilled': accepted}, None)
 
 
@@ -300,11 +327,15 @@ def recompute_line(data_source: Any, line_id: Any, reason: str = '',
             updates[item['field']] = item['recomputed']
         if updates:
             columns = sorted(updates)
-            data_source.execute(
-                'UPDATE %s SET %s WHERE id = ?' % (
-                    LINE_TABLE,
-                    ', '.join('%s = ?' % column for column in columns)),
-                [updates[column] for column in columns] + [line_id])
+            clause, extra = tenant_condition(LINE_TABLE, data_source)
+            sql = 'UPDATE %s SET %s WHERE id = ?' % (
+                LINE_TABLE,
+                ', '.join('%s = ?' % column for column in columns))
+            params = [updates[column] for column in columns] + [line_id]
+            if clause:
+                sql += ' AND ' + clause
+                params.extend(extra)
+            data_source.execute(sql, params)
             written = True
 
     outcome = {

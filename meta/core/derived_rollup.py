@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from meta.core.batch_runner import iter_batches
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 #: 表名 / 列名白名单：只接受普通标识符，避免 spec 拼接出意外 SQL
 _IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -81,7 +82,8 @@ class RollupOutcome:
 
 
 def _default_load_header(ds, spec: RollupSpec, header_id: Any) -> Optional[dict]:
-    rows = ds.query(
+    rows = tenant_scoped_query(
+        ds,
         'SELECT * FROM %s WHERE %s = ?'
         % (_ident(spec.header_table), _ident(spec.header_id_field)), [header_id])
     return rows[0] if rows else None
@@ -91,13 +93,15 @@ def _default_fetch_lines(ds, spec: RollupSpec, header_id: Any) -> List[dict]:
     where = '%s = ?' % _ident(spec.parent_field)
     if spec.line_filter:
         where += ' AND (%s)' % spec.line_filter
-    return ds.query(
+    return tenant_scoped_query(
+        ds,
         'SELECT * FROM %s WHERE %s ORDER BY %s'
         % (_ident(spec.line_table), where, _ident(spec.line_id_field)), [header_id])
 
 
 def _touch(ds, table: str, id_field: str, row_id: Any, column: str) -> None:
-    ds.execute(
+    tenant_scoped_execute(
+        ds,
         "UPDATE %s SET %s = datetime('now') WHERE %s = ?"
         % (_ident(table), _ident(column), _ident(id_field)), [row_id])
 
@@ -119,7 +123,8 @@ def _write_if_changed(ds, *, table: str, id_field: str, row: dict, values: dict,
     if updated_at_field:
         sets.append("%s = datetime('now')" % _ident(updated_at_field))
     params.append(row.get(id_field))
-    ds.execute(
+    tenant_scoped_execute(
+        ds,
         'UPDATE %s SET %s WHERE %s = ?'
         % (_ident(table), ', '.join(sets), _ident(id_field)), params)
     return True
@@ -209,7 +214,8 @@ def recompute_all(ds, spec: RollupSpec, *, batch_size: int = 200) -> Dict[str, i
         id_field, _ident(spec.header_table), id_field)
     stats = {'headers': 0, 'lines_written': 0, 'headers_written': 0}
     for rows in iter_batches(
-            lambda limit, offset: ds.query(select_sql, [limit, offset]),
+            lambda limit, offset: tenant_scoped_query(
+                ds, select_sql, [limit, offset]),
             batch_size=batch_size):
         for row in rows:
             outcome = reconcile(ds, spec, row.get(spec.header_id_field))
@@ -226,7 +232,8 @@ def _iter_header_ids(ds, spec: RollupSpec, batch_size: int = 200):
     select_sql = 'SELECT %s FROM %s ORDER BY %s LIMIT ? OFFSET ?' % (
         id_field, _ident(spec.header_table), id_field)
     for rows in iter_batches(
-            lambda limit, offset: ds.query(select_sql, [limit, offset]),
+            lambda limit, offset: tenant_scoped_query(
+                ds, select_sql, [limit, offset]),
             batch_size=batch_size):
         for row in rows:
             yield row.get(spec.header_id_field)
