@@ -1,8 +1,10 @@
 """[B19 2026-12-16] 规则影响面报告 CLI。
 
-给定规则 ID / 对象 ID / schema 文件，输出受影响的服务、测试、种子与迁移：
+给定规则 ID / 对象 ID / schema 文件，输出受影响的服务、测试、种子、迁移与 API/UI 引用：
   · 服务：kind 统一执行消费点（`rule_execution_matrix.KIND_CONSUMERS`）+ tracked
-    `meta/services`、`meta/api`、`meta/core` 中引用对象 ID / 表名 / 规则 ID 的文件；
+    `meta/services`、`meta/core` 中引用对象 ID / 表名 / 规则 ID 的文件；
+  · API：`meta/api` 中引用同一批标识符的文件；
+  · UI：前端 `src/`（.js/.ts/.vue/.tsx/.jsx）中引用同一批标识符的文件；
   · 测试：kind 验收测试 + `meta/tests` 中引用同一批标识符的文件；
   · 种子 / 迁移：`meta/seeds`、`meta/migrations` 中引用对象 ID / 表名的文件。
 
@@ -37,8 +39,12 @@ SCAN_DIRS = (
     "meta/tests",
     "meta/seeds",
     "meta/migrations",
+    "src",
 )
-SERVICE_PREFIXES = ("meta/services/", "meta/api/", "meta/core/")
+SERVICE_PREFIXES = ("meta/services/", "meta/core/")
+API_PREFIXES = ("meta/api/",)
+UI_PREFIXES = ("src/",)
+UI_SUFFIXES = (".js", ".ts", ".vue", ".tsx", ".jsx")
 MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
@@ -136,6 +142,8 @@ def impact_payload(docs: Sequence[Tuple[str, Any]],
         })
     rule_records.sort(key=lambda item: item["id"])
     services, tests = _kind_surface(kinds)
+    api: Set[str] = set()
+    ui: Set[str] = set()
     seeds: Set[str] = set()
     migrations: Set[str] = set()
     if tokens:
@@ -145,12 +153,25 @@ def impact_payload(docs: Sequence[Tuple[str, Any]],
                 continue
             if rel.startswith(SERVICE_PREFIXES):
                 services.add(rel)
+            elif rel.startswith(API_PREFIXES):
+                api.add(rel)
+            elif rel.startswith(UI_PREFIXES):
+                if rel.endswith(UI_SUFFIXES):
+                    ui.add(rel)
             elif rel.startswith("meta/tests/"):
                 tests.add(rel)
             elif rel.startswith("meta/seeds/"):
                 seeds.add(rel)
             elif rel.startswith("meta/migrations/"):
                 migrations.add(rel)
+    affected = {
+        "services": sorted(services),
+        "api": sorted(api),
+        "ui": sorted(ui),
+        "tests": sorted(tests),
+        "seeds": sorted(seeds),
+        "migrations": sorted(migrations),
+    }
     return {
         "version": 1,
         "generated_by": "meta/tools/rule_impact.py",
@@ -161,17 +182,14 @@ def impact_payload(docs: Sequence[Tuple[str, Any]],
         },
         "counts": {
             "rules": len(rule_records),
-            "services": len(services),
-            "tests": len(tests),
-            "seeds": len(seeds),
-            "migrations": len(migrations),
+            "services": len(affected["services"]),
+            "api": len(affected["api"]),
+            "ui": len(affected["ui"]),
+            "tests": len(affected["tests"]),
+            "seeds": len(affected["seeds"]),
+            "migrations": len(affected["migrations"]),
         },
-        "affected": {
-            "services": sorted(services),
-            "tests": sorted(tests),
-            "seeds": sorted(seeds),
-            "migrations": sorted(migrations),
-        },
+        "affected": affected,
         "rules": rule_records,
     }
 
@@ -191,6 +209,8 @@ def collect_files(root: Path = ROOT,
     files: Dict[str, str] = {}
     for directory in dirs:
         for rel in _git_ls_files(root, directory):
+            if rel.startswith(UI_PREFIXES) and not rel.endswith(UI_SUFFIXES):
+                continue
             path = root / rel
             try:
                 if path.stat().st_size > MAX_FILE_BYTES:
@@ -218,12 +238,12 @@ def build_impact(root: Path = ROOT, *, rule_id: str = "",
 
 def _print_human(payload: Dict[str, Any]) -> None:
     counts = payload["counts"]
-    print("规则: %d | 服务: %d | 测试: %d | 种子: %d | 迁移: %d" % (
-        counts["rules"], counts["services"], counts["tests"],
-        counts["seeds"], counts["migrations"]))
+    print("规则: %d | 服务: %d | API: %d | UI: %d | 测试: %d | 种子: %d | 迁移: %d" % (
+        counts["rules"], counts["services"], counts["api"], counts["ui"],
+        counts["tests"], counts["seeds"], counts["migrations"]))
     for rid in [item["id"] for item in payload["rules"]]:
         print("RULE %s" % rid)
-    for section in ("services", "tests", "seeds", "migrations"):
+    for section in ("services", "api", "ui", "tests", "seeds", "migrations"):
         print("[%s] %d" % (section, len(payload["affected"][section])))
         for item in payload["affected"][section]:
             print("  %s" % item)

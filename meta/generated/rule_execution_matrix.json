@@ -386,7 +386,7 @@
         "deletion"
       ],
       "file": "meta/api/manage_api.py",
-      "line": 1258,
+      "line": 1268,
       "snippet": "DELETE FROM annotations WHERE target_type = ? AND target_id = ?"
     },
     {
@@ -399,7 +399,7 @@
         "deletion"
       ],
       "file": "meta/api/permission_dimension_api.py",
-      "line": 2440,
+      "line": 2444,
       "snippet": "DELETE FROM permission_set_permissions WHERE permission_set_id = ? AND permission_id = ?"
     },
     {
@@ -413,7 +413,7 @@
         "deletion"
       ],
       "file": "meta/api/permission_set_dimension_scope_api.py",
-      "line": 529,
+      "line": 548,
       "snippet": "DELETE FROM permission_set_dimension_scopes WHERE permission_set_id = ?"
     },
     {
@@ -514,7 +514,7 @@
         "deletion"
       ],
       "file": "meta/services/condition_permission_service.py",
-      "line": 514,
+      "line": 515,
       "snippet": "DELETE FROM permission_rules WHERE rowid = ?"
     },
     {
@@ -527,7 +527,7 @@
         "deletion"
       ],
       "file": "meta/services/condition_permission_service.py",
-      "line": 796,
+      "line": 797,
       "snippet": "DELETE FROM data_permission_rules WHERE id = ?"
     },
     {
@@ -603,7 +603,7 @@
         "deletion"
       ],
       "file": "meta/services/data_permission_service.py",
-      "line": 931,
+      "line": 934,
       "snippet": "DELETE FROM org_data_permissions WHERE id = ?"
     },
     {
@@ -655,7 +655,7 @@
         "deletion"
       ],
       "file": "meta/services/menu_permission_service.py",
-      "line": 419,
+      "line": 433,
       "snippet": "DELETE FROM menu_permissions WHERE menu_code = ?"
     },
     {
@@ -727,7 +727,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_bundle_service.py",
-      "line": 320,
+      "line": 324,
       "snippet": "DELETE FROM permission_bundles WHERE bundle_code = ? AND is_system = 0"
     },
     {
@@ -760,7 +760,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_service.py",
-      "line": 170,
+      "line": 178,
       "snippet": "DELETE FROM org_permission_sets WHERE org_id = ? AND permission_set_id = ?"
     },
     {
@@ -773,7 +773,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_service.py",
-      "line": 213,
+      "line": 221,
       "snippet": "DELETE FROM permission_set_permissions WHERE permission_set_id = ?"
     },
     {
@@ -797,7 +797,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_set_service.py",
-      "line": 168,
+      "line": 170,
       "snippet": "DELETE FROM user_permission_sets WHERE permission_set_id = ?"
     },
     {
@@ -810,7 +810,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_set_service.py",
-      "line": 172,
+      "line": 174,
       "snippet": "DELETE FROM permission_set_permissions WHERE permission_set_id = ?"
     },
     {
@@ -823,7 +823,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_set_service.py",
-      "line": 176,
+      "line": 178,
       "snippet": "DELETE FROM permission_sets WHERE id = ?"
     },
     {
@@ -834,7 +834,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_set_service.py",
-      "line": 213,
+      "line": 215,
       "snippet": "DELETE FROM user_permission_sets WHERE user_id = ? AND permission_set_id = ?"
     },
     {
@@ -847,7 +847,7 @@
         "deletion"
       ],
       "file": "meta/services/permission_set_service.py",
-      "line": 385,
+      "line": 396,
       "snippet": "DELETE FROM permission_set_permissions WHERE permission_set_id = ? AND permission_code = ?"
     },
     {
@@ -8639,7 +8639,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/permission_set_service.py:176"
+        "delete_from@meta/services/permission_set_service.py:178"
       ]
     },
     {

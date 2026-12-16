@@ -3,10 +3,11 @@
 一次跑通：
   1. `lint_metamodel --all`（含规则 ID 格式/唯一性/别名门禁）
   2. `declaration_gate`（YAML 声明错误 / 未登记消费者键）
-  3. `migration_equivalence --check`（B15 fresh vs upgrade 等价）
-  4. `rule_catalog --check`（编目与 YAML + 规则 ID 快照一致，生成物禁止手改）
-  5. `rule_execution_matrix --check`（规则执行闭环矩阵与产物一致）
-  6. 规则声明变更影响面报告审计（未登记变更直接失败）
+  3. `platform_check --schema --actions --policy --transitions --taxonomy`
+  4. `migration_equivalence --check`（B15 fresh vs upgrade 等价）
+  5. `rule_catalog --check`（编目与 YAML + 规则 ID 快照一致，生成物禁止手改）
+  6. `rule_execution_matrix --check`（规则执行闭环矩阵与产物一致）
+  7. 规则声明变更影响面报告审计（未登记变更 / spec_ref 缺失直接失败）
 
 用法：
     python -m meta.tools.rule_preflight
@@ -66,7 +67,7 @@ def _audit_rule_changes(root: Path = ROOT) -> Dict[str, Any]:
         reports = catalog.load_reports()
         problems.extend(catalog.check_change_reports(
             current, baseline, reports,
-            env_exempt=os.environ.get(catalog.ENV_EXEMPT, "")))
+            env_exempt=os.environ.get(catalog.ENV_EXEMPT, ""), root=root))
         diff = catalog.diff_rule_declarations(current, baseline)
         lines.append("声明变更: added=%d changed=%d removed=%d" % (
             len(diff["added"]), len(diff["changed"]),
@@ -89,6 +90,9 @@ def _steps() -> List[Tuple[str, List[str]]]:
     return [
         ("lint_metamodel", [python, "-m", "meta.tools.lint_metamodel", "--all"]),
         ("declaration_gate", [python, "-m", "meta.tools.declaration_gate"]),
+        ("platform_check",
+         [python, "-m", "meta.tools.platform_check", "--schema", "--actions",
+          "--policy", "--transitions", "--taxonomy"]),
         ("migration_equivalence",
          [python, "-m", "meta.tools.migration_equivalence", "--check"]),
         ("rule_catalog", [python, "-m", "meta.tools.rule_catalog", "--check"]),

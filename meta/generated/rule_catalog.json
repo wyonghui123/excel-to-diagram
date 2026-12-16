@@ -26155,7 +26155,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "delete_from@meta/services/permission_set_service.py:176"
+        "delete_from@meta/services/permission_set_service.py:178"
       ]
     },
     {

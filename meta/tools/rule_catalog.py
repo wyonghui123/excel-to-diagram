@@ -353,8 +353,12 @@ def load_reports(path: Path = REPORTS_PATH) -> Dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def validate_reports(payload: Any) -> List[str]:
-    """影响面报告结构校验：batch/commit/owner/rules/impact(services,tests,seeds)。"""
+def validate_reports(payload: Any, root: Path = ROOT) -> List[str]:
+    """影响面报告结构校验：batch/commit/owner/spec_ref/rules/impact(services,tests,seeds)。
+
+    spec_ref 必须指向仓库内存在的 spec 实施记录文件，且文件内容包含该报告批次号
+    （保证规则变更同时落到 spec 实施记录）。
+    """
     if not isinstance(payload, dict):
         return ["影响面报告配置必须是 JSON 对象"]
     reports = payload.get("reports")
@@ -366,10 +370,24 @@ def validate_reports(payload: Any) -> List[str]:
         if not isinstance(report, dict):
             problems.append("%s 必须是对象" % tag)
             continue
-        for key in ("batch", "commit", "owner"):
+        for key in ("batch", "commit", "owner", "spec_ref"):
             value = report.get(key)
             if not isinstance(value, str) or not value.strip():
                 problems.append("%s 缺少字段 %s" % (tag, key))
+        spec_ref = report.get("spec_ref")
+        batch = report.get("batch")
+        if isinstance(spec_ref, str) and spec_ref.strip():
+            spec_rel = spec_ref.split("#", 1)[0].strip()
+            spec_path = Path(spec_rel)
+            if not spec_path.is_absolute():
+                spec_path = root / spec_rel
+            if not spec_path.is_file():
+                problems.append("%s.spec_ref 指向的 spec 不存在: %s" % (tag, spec_ref))
+            elif isinstance(batch, str) and batch.strip():
+                text = spec_path.read_text(encoding="utf-8", errors="ignore")
+                if batch.strip() not in text:
+                    problems.append(
+                        "%s.spec_ref 实施记录未包含批次 %s: %s" % (tag, batch, spec_ref))
         rule_ids = report.get("rules")
         if (not isinstance(rule_ids, list) or not rule_ids
                 or not all(isinstance(item, str) and item.strip()
@@ -388,7 +406,8 @@ def validate_reports(payload: Any) -> List[str]:
 def check_change_reports(current: Dict[str, str],
                          baseline: Dict[str, str],
                          reports: Any,
-                         env_exempt: str = "") -> List[str]:
+                         env_exempt: str = "",
+                         root: Path = ROOT) -> List[str]:
     """规则声明变更必须登记影响面报告；环境变量非空时显式豁免。"""
     diff = diff_rule_declarations(current, baseline)
     changed_ids = diff["added"] + diff["changed"] + diff["removed"]
@@ -396,7 +415,7 @@ def check_change_reports(current: Dict[str, str],
         return []
     if isinstance(env_exempt, str) and env_exempt.strip():
         return []
-    report_problems = validate_reports(reports)
+    report_problems = validate_reports(reports, root=root)
     if report_problems:
         return report_problems
     covered = set()
@@ -417,7 +436,8 @@ def check_change_reports(current: Dict[str, str],
     if problems:
         problems.append(
             "请执行 python -m meta.tools.rule_impact --rule <规则ID> 生成影响面，"
-            "并在 meta/config/rule_change_reports.json 登记 batch/commit/owner/rules/impact")
+            "并在 meta/config/rule_change_reports.json 登记 "
+            "batch/commit/owner/spec_ref/rules/impact")
     return problems
 
 

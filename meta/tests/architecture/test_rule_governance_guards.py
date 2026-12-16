@@ -3,10 +3,11 @@
 
 覆盖：
   · 规则编目生成物与 YAML + 执行矩阵 + 规则 ID 快照一致（禁止手改）；
-  · 影响面报告结构校验（batch/commit/owner/rules/impact）；
+  · 影响面报告结构校验（batch/commit/owner/spec_ref/rules/impact）；
   · 规则声明新增/删除/修改（指纹变化）未登记报告 → 守卫失败；登记后通过；
+    spec_ref 必须指向存在且包含该批次的 spec 实施记录；
     环境变量 RULE_CHANGE_IMPACT_EXEMPT 显式豁免；
-  · 影响面 CLI 纯函数：服务/测试/种子/迁移命中与无关文件排除。
+  · 影响面 CLI 纯函数：服务/API/UI/测试/种子/迁移命中与无关文件排除。
 """
 from __future__ import annotations
 
@@ -116,6 +117,7 @@ def test_unreported_rule_change_fails_guard():
         "batch": "B19",
         "commit": "deadbeef",
         "owner": "platform-metadata",
+        "spec_ref": "docs/specs/spec-domain-rule-config-completion-p3-2026-12-16.md#B19",
         "rules": ["demo_order:state_transition:submit_demo_order"],
         "impact": {
             "services": ["meta/services/demo_order_service.py"],
@@ -124,6 +126,14 @@ def test_unreported_rule_change_fails_guard():
         },
     })
     assert not catalog.check_change_reports(current, baseline, reports)
+
+    # spec_ref 指向不存在的 spec / 未记录该批次 → 守卫失败
+    missing_spec = {"version": 1, "reports": [dict(reports["reports"][0], spec_ref="docs/specs/not-exists.md")]}
+    assert any("spec 不存在" in p for p in catalog.check_change_reports(current, baseline, missing_spec))
+    wrong_batch = {"version": 1, "reports": [dict(reports["reports"][0], batch="B999")]}
+    assert any("未包含批次 B999" in p for p in catalog.check_change_reports(current, baseline, wrong_batch))
+    no_spec = {"version": 1, "reports": [dict(reports["reports"][0], spec_ref="")]}
+    assert any("spec_ref" in p for p in catalog.check_change_reports(current, baseline, no_spec))
 
     # 环境变量显式豁免
     assert not catalog.check_change_reports(
@@ -159,6 +169,7 @@ def test_report_schema_validation():
     problems = catalog.validate_reports(bad)
     joined = "\n".join(problems)
     assert "commit" in joined and "owner" in joined
+    assert "spec_ref" in joined
     assert ".rules" in joined
     assert "impact.seeds" in joined
 
@@ -168,6 +179,10 @@ def test_impact_maps_services_tests_seeds_and_migrations():
     files = {
         "meta/services/demo_order_service.py": "def ship():\n    return 'demo_orders'\n",
         "meta/services/unrelated_service.py": "def noop():\n    return None\n",
+        "meta/api/demo_order_api.py": "PATH = '/api/demo_orders'\n",
+        "src/pages/demo_order.vue": "<template>{{ 'demo_order' }}</template>\n",
+        "src/pages/demo_order.md": "docs only\n",
+        "src/pages/unrelated.vue": "<template>none</template>\n",
         "meta/tests/service/demo/test_demo_order.py":
             "RULE = 'demo_order:state_transition:submit_demo_order'\n",
         "meta/seeds/demo_seed.py": "TABLE = 'demo_orders'\n",
@@ -178,6 +193,9 @@ def test_impact_maps_services_tests_seeds_and_migrations():
     assert payload["counts"]["rules"] == 1
     assert "meta/services/demo_order_service.py" in payload["affected"]["services"]
     assert "meta/services/unrelated_service.py" not in payload["affected"]["services"]
+    assert payload["affected"]["api"] == ["meta/api/demo_order_api.py"]
+    assert payload["affected"]["ui"] == ["src/pages/demo_order.vue"]
+    assert payload["counts"]["api"] == 1 and payload["counts"]["ui"] == 1
     assert "meta/tests/service/demo/test_demo_order.py" in payload["affected"]["tests"]
     assert payload["affected"]["seeds"] == ["meta/seeds/demo_seed.py"]
     assert payload["affected"]["migrations"] == ["meta/migrations/v999__demo_order.py"]
@@ -196,3 +214,5 @@ def test_impact_maps_services_tests_seeds_and_migrations():
     unknown = rule_impact.impact_payload(docs, files, rule_id="demo_order:deletion:missing")
     assert unknown["counts"]["rules"] == 0
     assert unknown["affected"]["services"] == []
+    assert unknown["affected"]["api"] == []
+    assert unknown["affected"]["ui"] == []
