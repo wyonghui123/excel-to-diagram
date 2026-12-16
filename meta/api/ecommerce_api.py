@@ -592,7 +592,8 @@ def ecommerce_orders():
     try:
         items = ChannelExceptionService(_ds()).orders(
             shop_id=as_int(request.args.get('shop_id')) or None,
-            limit=as_int(request.args.get('limit'), 100) or 100)
+            limit=as_int(request.args.get('limit'), 100) or 100,
+            allowed_shop_ids=_allowed_shop_ids())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': {'items': items,
@@ -605,7 +606,8 @@ def ecommerce_exceptions():
     try:
         items = ChannelExceptionService(_ds()).exceptions(
             shop_id=as_int(request.args.get('shop_id')) or None,
-            limit=as_int(request.args.get('limit'), 100) or 100)
+            limit=as_int(request.args.get('limit'), 100) or 100,
+            allowed_shop_ids=_allowed_shop_ids())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': {'items': items,
