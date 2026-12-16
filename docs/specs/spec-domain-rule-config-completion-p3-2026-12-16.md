@@ -262,7 +262,7 @@
 | B17 | `fe3efba2` | lint_metamodel `--rule-ids` 1520/0、`--all` 0 violation；declaration_gate 0/0；platform_check 5 项 ERROR 0；规则 ID 守卫 10 passed（tracked 规则 ID 1503 条，11 kind 全覆盖）；回归 84 passed / 16 skipped（`test_state_transition_parity` 1 项既有失败与本批无关） |
 | B18 | `e2011ce8` | `rule_execution_matrix --check` OK（1503 条规则：enforced 1409 / declared_only 7 / untested 0 / bypassable 87；豁免 7 条到期 2027-03-31；主域 declared_only=0、bypassable=0）；`domain_ratchet --check` OK（current_total=386 baseline_total=386）；绕过守卫 7 passed、分域棘轮守卫 4 passed；lint/gate/platform_check 5 项 ERROR 0 |
 | B19 | `ffff6582` | `rule_catalog --check` OK（1503 条，digest `d4c68d36ecee`，enforced 1409 / declared_only 7 / bypassable 87）；`rule_impact` 正向/负向用例与 `--file` CLI 可用；`rule_change_reports` 守卫（含反向未登记失败、登记/环境变量豁免）7 passed；`rule_preflight` ALL PASS（6 项）；`test_domain_rule_id_guards/config_guards` 23 passed；`test_migrations_contracts` 37 passed（含等价归一新增用例） |
-| B20 | — | — |
+| B20 | `656f4c39` | `rule_test_matrix --check` OK（digest `3aec5370fd0f`；top 域 4 个状态机 / 27 条声明迁移 / 59 legal + 8 illegal / 16 字段策略 / 5 删除 / 5 取号 / 5 审批）；生成测试 103 passed；`test_rule_dry_run` 15 passed（含真实执行一致性与无 DB 副作用）；矩阵守卫 4 passed；回归 `test_rule_governance_guards`/`test_rule_execution_guards`/`test_domain_rule_id_guards`/`test_number_sequence`/`test_deletion_policy_restrict_on` 均 exit 0 |
 | B21 | — | — |
 | B22 | —（仅评估，无代码） | 评估结论：条件规则/决策表、可视化设计器、AI 规则提案三项均不排期，理由与重评触发条件见 §10 |
 
@@ -514,3 +514,35 @@
 - `python d:\filework\test.py --file meta/tests/architecture/test_rule_governance_guards.py` → 7 passed（exit 0；`b19_guard4.txt`，慢文件提示为既有 perf-gate 画像提示）。
 - `python -m meta.tools.rule_catalog --check` → OK（exit 0）；`python -m meta.tools.rule_execution_matrix --check` → OK（exit 0，重生成后）。
 - 并行 WIP（`task.yaml`、`self_service_api.py`、`service_invoice_service.py`、未跟踪 performance 文件等）未纳入本提交。
+
+### B20 实施记录（2026-12-16）
+
+**提交**：`656f4c39`（回滚：`git revert 656f4c39`）。
+
+**结论**：规则 dry-run 预演入口（迁移/校验/字段策略/删除/取号/审批）全部复用现有运行时引擎且不触库；测试矩阵由 YAML 声明确定性生成（`--check` 守卫），top 域状态机合法/非法路径全覆盖；dry-run 与真实执行在样本集一致，无副作用用例通过。
+
+**1. 规则 dry-run 预演**（新增 `meta/core/rule_dry_run.py`）
+- 提供 `dry_run_transition` / `dry_run_validation` / `dry_run_field_policy` / `dry_run_deletion` / `dry_run_numbering` / `dry_run_approval` 与聚合入口 `simulate(object_type, action, ...)`；入参为「对象 + 动作 + 记录/序列/策略快照」，不落库。
+- 复用现有引擎：状态迁移走 `state_action.apply_state(..., dry_run=True, record=快照, audit=False)`；校验走 `record_validations.validate_record`；字段策略走 `FieldPolicyEngine.is_field_editable`；删除走 `ReferenceRestrictChecker.check_counts`；取号走 `NumberSequenceEngine.preview`；审批走 `approval_meta_loader` + `rule_predicate.evaluate_conditions` + `rule_hit_policy` 排序选取。
+- 无库替身 `_NoDatabase` 强制暴露快照缺字段：缺状态/并发版本/通道等返回 `E_DRY_RUN_SNAPSHOT_INCOMPLETE`；未声明编号返回 `E_NUMBERING_NOT_DECLARED`；模板渲染失败返回 `E_NUMBERING_PREVIEW_FAILED`。
+
+**2. 引擎纯函数补口**（`meta/core/number_sequence_engine.py`、`meta/core/reference_restrict_checker.py`）
+- `NumberSequenceEngine(data_source=None)` 跳过 `_ensure_state_table()`，新增纯方法 `preview(config, field_values, date_values, current_value)`（与 `allocate` 同 `_prepare`/`_start_value`/`_check_exhaust`/模板解析，仅不占号）。
+- `ReferenceRestrictChecker.check_counts(policy_or_meta, counts)` 按引用计数判定 restrict 命中，返回 `{table, foreign_key, message, count}` 与真实 `check_details` 同口径。
+
+**3. 规则测试矩阵生成器**（新增 `meta/tools/rule_test_matrix.py`、`meta/generated/rule_test_matrix.json`、`meta/tests/generated/test_rule_matrix_top_domains.py`）
+- `--write` 生成 JSON 矩阵（含 canonical `digest`）与生成测试（头标 `DO NOT EDIT` + 生成器路径）；`--check` 逐字节校验磁盘产物。
+- 覆盖统计：`transition_objects=4`（`sales_order` / `purchase_order` / `fulfillment_order_line`（父单 `fulfillment_order` 的 `line_transitions`）/ `work_order`）、`declared_transitions=27`、`legal_cases=59`、`illegal_cases=8`（每状态机 unknown-action 与 invalid-from 各 1）、`state_field_policy_cases=16`、`deletion_cases=5`、`numbering_cases=5`、`approval_cases=5`；digest `3aec5370fd0fda6b6dcb21cf5c8c9b8d1c238d1331894b99b0c67b563fcb6e6f`。
+- 生成测试为 `pytest.mark.unit`，断言来自 YAML 声明期望值（状态迁移合法/非法、字段只读、删除引用计数、取号样例与跳号、审批命中/不命中）；另含 `monkeypatch sqlite3.connect` 无副作用断言。
+
+**4. 手写测试**（新增 `meta/tests/service/rule/test_rule_dry_run.py`、`meta/tests/architecture/test_rule_test_matrix_guards.py`）
+- `test_rule_dry_run.py`（15 项）：状态迁移 dry-run 对比真实 `apply_state`（含非法迁移拒绝）；缺快照返回 `E_DRY_RUN_SNAPSHOT_INCOMPLETE`；校验/字段策略与引擎一致；删除 `dry_run_deletion` 对比 `ReferenceRestrictChecker.check_details`；取号 `preview` 对比真实 `NumberSequenceEngine.allocate`（含跳号）；审批命中/不命中/无效对象/无快照/金额步筛选；全入口 monkeypatch `sqlite3.connect` 抛错仍通过且入参不变。
+- `test_rule_test_matrix_guards.py`（4 项，模块级 fixture 复用矩阵）：`--check` 通过；磁盘 JSON 与矩阵一致（digest 一致）；生成测试与 `render_test_file` 一致且含 `DO NOT EDIT` / 生成器路径 / `pytestmark = pytest.mark.unit`；top 域状态机与各类用例非空。
+
+**5. 验证结果**
+- `python -m meta.tools.rule_test_matrix --check` → OK（exit 0）。
+- `python d:\filework\test.py --file meta/tests/generated/test_rule_matrix_top_domains.py` → 103 passed（exit 0，`b20_rc_gen2.txt`）。
+- `python d:\filework\test.py --file meta/tests/service/rule/test_rule_dry_run.py` → 15 passed（exit 0，`b20_rc_dry3.txt`）。
+- `python d:\filework\test.py --file meta/tests/architecture/test_rule_test_matrix_guards.py` → 4 passed（exit 0，`b20_rc_guard3.txt`）。
+- 回归（均 exit 0）：`test_rule_governance_guards.py`、`test_rule_execution_guards.py`、`test_domain_rule_id_guards.py`、`test_number_sequence.py`、`test_deletion_policy_restrict_on.py`。
+- 未改规则 YAML、未新增豁免/基线；并行 WIP（`task.yaml`、`self_service_api.py`、`service_invoice_service.py`、`server.py`、`app_builder.py`、`layering_baseline.json`、`uid_type_codes.yaml`、`bo_completeness.py`、未跟踪 performance 文件等）未纳入本批提交。
