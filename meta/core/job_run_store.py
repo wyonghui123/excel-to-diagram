@@ -863,8 +863,11 @@ class JobRunStore:
     # ── 定义概览（单次聚合，避免 N+1）────────────────────────────────────
 
     def list_jobs(self) -> list:
-        return self._rows(f'SELECT * FROM {JOB_TABLE} ORDER BY code',
-                          table=JOB_TABLE, platform=True)
+        return self._rows(
+            f'SELECT * FROM {JOB_TABLE} '
+            '/* tenant_id: 平台作业定义目录表（platform=True 不按租户过滤） */ '
+            'ORDER BY code',
+            table=JOB_TABLE, platform=True)
 
     def job_map(self, ids) -> dict:
         clean = [int(i) for i in ids if i is not None]

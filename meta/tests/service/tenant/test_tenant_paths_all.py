@@ -111,8 +111,8 @@ _COLLECT_MEMO = {}
 # 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
 # 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 422, "dynamic": 296, "write": 42},
-    "meta_other": {"literal": 176, "dynamic": 309, "write": 45},
+    "business": {"literal": 334, "dynamic": 288, "write": 37},
+    "meta_other": {"literal": 170, "dynamic": 307, "write": 45},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -170,6 +170,9 @@ ALLOWLIST = {
     ("meta/core/org_scope.py", "orgs"),
     # 缺勤台账批号取「下一个全局主键 id」（跨租户唯一），加租户谓词会导致主键冲突。
     ("meta/services/absence_calc_service.py", "absence_ledgers"),
+    # 升级等价性门禁工具读取平台迁移控制表 schema_migrations（无 tenant_id 列），
+    # 用于对比 fresh/upgrade 后的全局迁移历史，不涉及业务数据行。
+    ("meta/tools/migration_equivalence.py", "schema_migrations"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），

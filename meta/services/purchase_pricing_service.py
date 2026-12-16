@@ -94,8 +94,10 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
     if qty is None or qty <= 0:
         return None
     try:
-        tables = data_source.query(
-            'SELECT id, status FROM rate_tables WHERE id = ?', [rate_table_id])
+        sql, params = apply_tenant_scope(
+            'SELECT id, status FROM rate_tables WHERE id = ?', [rate_table_id],
+            table='rate_tables', data_source=data_source)
+        tables = data_source.query(sql, params)
     except Exception as e:  # noqa: BLE001 - 表缺失 → 视为无阶梯
         logger.warning('[purchase_pricing] 读取价格阶梯表 %s 失败: %s',
                        rate_table_id, e)
@@ -103,10 +105,12 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
     if not tables or str(tables[0].get('status') or '').lower() != 'active':
         return None
     try:
-        records = data_source.query(
+        sql, params = apply_tenant_scope(
             "SELECT id, rate, rate_qty, qty_from, qty_to FROM rate_records "
             " WHERE rate_table_id = ? AND status = 'active' "
-            " ORDER BY priority ASC, id ASC", [rate_table_id])
+            " ORDER BY priority ASC, id ASC", [rate_table_id],
+            table='rate_records', data_source=data_source)
+        records = data_source.query(sql, params)
     except Exception as e:  # noqa: BLE001 - 表缺失 → 视为无阶梯
         logger.warning('[purchase_pricing] 读取价格阶梯 %s 档位失败: %s',
                        rate_table_id, e)
@@ -350,6 +354,8 @@ class PurchasePricingService:
             sql += " AND COALESCE(type, 'standard') NOT IN ({0})".format(placeholders)
             params.extend(list(_QUOTATION_TYPES) + list(_AGREEMENT_TYPES))
         sql += " ORDER BY (owner_org_id IS NOT NULL) DESC, updated_at DESC, id DESC"
+        sql, params = apply_tenant_scope(
+            sql, params, table='rate_tables', data_source=self.ds)
         rows = self._query(sql, params)
         org_id = order.get('purchase_org_id')
         matched = [r for r in rows if r.get('owner_org_id') in (None, '') or r.get('owner_org_id') == org_id]
@@ -485,7 +491,8 @@ class PurchasePricingService:
             "  JOIN purchase_orders o ON o.id = l.order_id "
             " WHERE l.item_id = ? AND o.supplier_party_id = ? "
             "   AND o.status IN ('confirmed', 'closed') "
-            "   AND l.status IN ('open', 'closed')")
+            "   AND l.status IN ('open', 'closed') "
+            "/* tenant_id: 运行时按 l_clause/o_clause 追加 l./o. 谓词 */")
         params = [inputs.get('item_id'), inputs.get('supplier_party_id')]
         for clause, extra in ((l_clause, l_extra), (o_clause, o_extra)):
             if clause:
@@ -526,7 +533,8 @@ class PurchasePricingService:
             " WHERE l.item_id = ? AND o.supplier_party_id = ? "
             "   AND o.status IN ('confirmed', 'closed') "
             "   AND l.status IN ('open', 'closed') "
-            "   AND o.id <> ? AND l.unit_price IS NOT NULL")
+            "   AND o.id <> ? AND l.unit_price IS NOT NULL "
+            "/* tenant_id: 运行时按 l_clause/o_clause 追加 l./o. 谓词 */")
         params = [item_id, order.get('supplier_party_id'), order.get('id') or 0]
         for clause, extra in ((l_clause, l_extra), (o_clause, o_extra)):
             if clause:

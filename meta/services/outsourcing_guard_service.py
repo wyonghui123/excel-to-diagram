@@ -58,7 +58,9 @@ def _row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
 
 def _column_missing(ds: Any, table: str, column: str) -> bool:
     try:
-        ds.query(f'SELECT {column} FROM {table} LIMIT 1')
+        ds.query(
+            f'SELECT {column} FROM {table} LIMIT 1 '
+            '/* tenant_id: schema 列探针（结果丢弃） */')
         return False
     except Exception:  # noqa: BLE001
         return True

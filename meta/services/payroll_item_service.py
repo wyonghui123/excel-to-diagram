@@ -110,7 +110,9 @@ def load_item_rules(conn: sqlite3.Connection, tenant_id: int) -> Dict[str, Any]:
             'source_codes': {row[0] for row in rows},
             'calc_types': {row[0]: row[1] for row in rows},
         }
-    if not conn.execute('SELECT 1 FROM payroll_items LIMIT 1').fetchone():
+    if not conn.execute(
+            'SELECT 1 FROM payroll_items LIMIT 1 '
+            '/* tenant_id: 整表播种探针（跨租户判定表是否有行） */').fetchone():
         # 整体未播种（旧库 / 最小夹具）：迁移期回退
         # 该探针必须跨租户判定“整表是否有行”，不按当前租户过滤
         return _legacy_rules()

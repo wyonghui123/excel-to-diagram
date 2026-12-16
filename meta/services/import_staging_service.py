@@ -51,12 +51,6 @@ _CODE_HINTS = (
     (('长度', '超长', '过长', '超过'), 'VALIDATION_FAILED'),
 )
 
-INSERT_SQL = (
-    f'INSERT INTO {TABLE} (batch_run_id, batch_no, object_type, row_no, '
-    'raw_payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-)
-
-
 class ImportStagingError(ValueError):
     """staging 参数或批次状态非法（API 映射 400/410）。"""
 
@@ -160,10 +154,14 @@ class ImportStagingService:
                 pass
 
         if rows_to_insert:
+            insert_sql = (
+                f'INSERT INTO {TABLE} (batch_run_id, batch_no, object_type, row_no, '
+                'raw_payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )
             self.ds.begin_transaction()
             try:
                 for params in rows_to_insert:
-                    tenant_scoped_execute(self.ds, INSERT_SQL, params)
+                    tenant_scoped_execute(self.ds, insert_sql, params)
                 self.ds.commit()
             except Exception:
                 self.ds.rollback()
