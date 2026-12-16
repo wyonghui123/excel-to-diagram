@@ -17,6 +17,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.omni_rules_dsl import (
+    evaluate_condition, validate_action, validate_condition,
+)
 from meta.core.state_action import apply_state
 from meta.services.delivery_restriction_service import (
     DeliveryRestrictionService,
@@ -184,6 +187,423 @@ class OmniOrderRuleService:
             ctx['buyer_history_orders'] = as_int(
                 ctx.get('buyer_history_orders'))
         return ctx
+
+    # ------------------------------------------------------------------
+    # 预占前资格校验（validate，M-OC-3 / M-OC-5）
+    # ------------------------------------------------------------------
+    def _customer_account(self, customer_account_id: Any) -> Dict[str, Any]:
+        if not as_int(customer_account_id) or not table_has_column(
+                self.ds, 'customer_accounts', 'id'):
+            return {}
+        found = rows(self.ds, 'SELECT * FROM customer_accounts WHERE id = ?',
+                     [as_int(customer_account_id)])
+        return found[0] if found else {}
+
+    @staticmethod
+    def _pick_value(provided: Dict[str, Any], keys, sources):
+        for key in keys:
+            if key in provided:
+                return provided.get(key)
+        for source in sources or ():
+            if not isinstance(source, dict):
+                continue
+            for key in keys:
+                value = source.get(key)
+                if value not in (None, ''):
+                    return value
+        return None
+
+    def _payment_terms(self, customer: Dict[str, Any]) -> Optional[str]:
+        term_id = as_int(customer.get('default_payment_term_id'))
+        if term_id and table_has_column(self.ds, 'payment_terms', 'id'):
+            found = rows(self.ds, 'SELECT * FROM payment_terms WHERE id = ?',
+                         [term_id])
+            if found:
+                row = found[0]
+                for key in ('code', 'payment_terms_code', 'name'):
+                    if row.get(key):
+                        return str(row.get(key))
+        return None
+
+    @staticmethod
+    def _condition_fields(condition: Any) -> List[str]:
+        fields = set()
+
+        def _walk(node: Any) -> None:
+            if not isinstance(node, dict):
+                return
+            if 'not' in node:
+                _walk(node.get('not'))
+            for group in ('all', 'any'):
+                for child in node.get(group) or []:
+                    _walk(child)
+            if 'field' in node:
+                fields.add(str(node.get('field')))
+
+        _walk(condition)
+        return sorted(fields)
+
+    def _validate_context(self, order: Dict[str, Any], ext: Dict[str, Any],
+                          lines: List[Dict[str, Any]],
+                          context: Optional[Dict[str, Any]],
+                          moment: str) -> Dict[str, Any]:
+        base = self._base_context(order, ext, lines, context, moment)
+        provided = dict(context or {})
+        customer = self._customer_account(order.get('customer_account_id'))
+        po_raw = self._pick_value(
+            provided, ('po_number', 'buyer_po', 'purchase_order_no'),
+            [ext, order])
+        if 'po_present' in provided:
+            po_present = provided.get('po_present')
+        elif po_raw is not None:
+            po_present = bool(str(po_raw).strip())
+        else:
+            po_present = None
+        item_tag = self._pick_value(provided, ('item_tag',), None)
+        if item_tag is None:
+            for line in lines or []:
+                if line.get('item_tag') not in (None, ''):
+                    item_tag = line.get('item_tag')
+                    break
+        payment_terms = self._pick_value(
+            provided, ('payment_terms', 'payment_terms_code',
+                       'payment_terms_name'), [customer])
+        if payment_terms is None:
+            payment_terms = self._payment_terms(customer)
+        snapshot_sources = {
+            'customer_tier': (
+                ('customer_tier', 'customer_tier_code', 'tier_code', 'tier'),
+                [customer]),
+            'customer_status': (('customer_status', 'status'), [customer]),
+            'credit_status': (('credit_status',), [customer]),
+            'credit_available': (
+                ('credit_available', 'available_credit', 'credit_balance'),
+                [customer]),
+            'credit_hold': (('credit_hold',), [customer]),
+            'po_required': (('po_required',), [customer, ext, order]),
+            'contract_price_status': (('contract_price_status',), []),
+            'qty_rule_violation': (('qty_rule_violation',), []),
+        }
+        ctx = dict(base)
+        for field, (keys, sources) in snapshot_sources.items():
+            ctx[field] = self._pick_value(provided, keys, sources)
+        ctx['payment_terms'] = payment_terms
+        ctx['po_present'] = po_present
+        ctx['item_tag'] = item_tag
+        for key in ('customer_tier', 'customer_status', 'credit_status',
+                    'credit_available', 'credit_hold', 'payment_terms',
+                    'po_required', 'po_present', 'contract_price_status',
+                    'qty_rule_violation', 'order_amount', 'line_qty',
+                    'payment_status', 'risk_level', 'item_tag'):
+            if key not in ctx:
+                ctx[key] = None
+        return ctx
+
+    def _create_validation_hold(self, order_id: int, reason_code: str,
+                                hold_reason: str, rule_key: str,
+                                actor: Any, moment: str) -> Optional[int]:
+        if not table_has_column(self.ds, 'holds', 'id'):
+            return None
+        if table_has_column(self.ds, 'holds', 'rule_key') and \
+                table_has_column(self.ds, 'holds', 'released_at'):
+            existing = rows(
+                self.ds,
+                "SELECT id FROM holds WHERE object_type = 'sales_order' "
+                'AND record_id = ? AND rule_key = ? AND released_at IS NULL '
+                'ORDER BY id LIMIT 1', [order_id, rule_key])
+            if existing:
+                return as_int(existing[0].get('id'))
+        row = {
+            'object_type': 'sales_order', 'record_id': order_id,
+            'rule_key': rule_key, 'code': reason_code,
+            'reason': hold_reason, 'applied_by': str(actor or 'system:omni'),
+            'applied_at': moment, 'tenant_id': tenant_id(),
+        }
+        cols = [key for key in row if table_has_column(self.ds, 'holds', key)]
+        cursor = self.ds.execute(
+            'INSERT INTO holds (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [row[key] for key in cols])
+        return as_int(getattr(cursor, 'lastrowid', 0))
+
+    def _validate_hold(self, order: Dict[str, Any], params: Dict[str, Any],
+                       ctx: Dict[str, Any], actor: Any = None,
+                       moment: str = None) -> Dict[str, Any]:
+        order_id = as_int(order.get('id'))
+        reason_code = str(params.get('reason_code') or 'VALIDATION_HOLD')
+        hold_reason = str(params.get('hold_reason') or reason_code)
+        required_evidence = list(params.get('required_evidence') or [])
+        hold_id = self._create_validation_hold(
+            order_id, reason_code, hold_reason,
+            'validation:%s' % reason_code, actor, moment)
+        task_id = self._task(
+            'validation_exception',
+            'validation_hold:%s:%s' % (order_id, reason_code),
+            '订单资格校验挂起 sales_order=%s 原因=%s' % (order_id, reason_code),
+            {'biz_type': 'sales_order', 'biz_id': order_id,
+             'sales_order_id': order_id, 'reason': reason_code,
+             'reason_code': reason_code, 'hold_reason': hold_reason,
+             'hold_id': hold_id, 'hold_type': 'validation',
+             'sla_hours': params.get('sla_hours'),
+             'required_evidence': required_evidence})
+        return {
+            'status': 'held', 'action': 'hold_for_validation',
+            'hold_type': 'validation', 'hold_id': hold_id,
+            'task_id': task_id, 'reason_code': reason_code,
+            'hold_reason': hold_reason,
+            'sla_hours': params.get('sla_hours'),
+            'required_evidence': required_evidence,
+        }
+
+    def _validate_approval(self, order: Dict[str, Any], params: Dict[str, Any],
+                           ctx: Dict[str, Any], actor: Any = None,
+                           moment: str = None) -> Dict[str, Any]:
+        order_id = as_int(order.get('id'))
+        approval_type = str(params.get('approval_type')
+                            or 'validation_approval')
+        code = 'validation_approval:%s:%s' % (order_id, approval_type)
+        existing_task = None
+        if table_has_column(self.ds, 'tasks', 'code'):
+            found = rows(self.ds, 'SELECT id FROM tasks WHERE code = ?',
+                         [code])
+            existing_task = found[0].get('id') if found else None
+        approval_id = None
+        if not existing_task and table_has_column(self.ds, 'approvals', 'id'):
+            record = {
+                'status': 'pending', 'approval_type': approval_type,
+                'object_type': 'sales_order', 'object_id': order_id,
+                'requested_by': str(actor or 'system:omni'),
+                'created_at': moment, 'tenant_id': tenant_id(),
+            }
+            cols = [key for key in record
+                    if table_has_column(self.ds, 'approvals', key)]
+            cursor = self.ds.execute(
+                'INSERT INTO approvals (%s) VALUES (%s)'
+                % (', '.join(cols), ', '.join('?' for _ in cols)),
+                [record[key] for key in cols])
+            approval_id = as_int(getattr(cursor, 'lastrowid', 0))
+        hold_id = self._create_validation_hold(
+            order_id, 'APPROVAL_%s' % approval_type,
+            '等待审批:%s' % approval_type,
+            'validation:approval:%s' % approval_type, actor, moment)
+        task_id = self._task(
+            'validation_approval', code,
+            '订单校验待审批 sales_order=%s 类型=%s' % (order_id, approval_type),
+            {'biz_type': 'sales_order', 'biz_id': order_id,
+             'sales_order_id': order_id,
+             'reason': 'VALIDATION_APPROVAL_REQUIRED',
+             'approval_type': approval_type, 'approval_id': approval_id,
+             'approvers_role': params.get('approvers_role'),
+             'sla_hours': params.get('sla_hours'), 'hold_id': hold_id})
+        return {
+            'status': 'pending_approval', 'action': 'require_approval',
+            'hold_type': 'validation', 'approval_id': approval_id,
+            'approval_type': approval_type,
+            'approvers_role': params.get('approvers_role'),
+            'sla_hours': params.get('sla_hours'),
+            'hold_id': hold_id, 'task_id': task_id,
+        }
+
+    def _validate_reject(self, order: Dict[str, Any], params: Dict[str, Any],
+                         actor: Any = None, moment: str = None
+                         ) -> Dict[str, Any]:
+        order_id = as_int(order.get('id'))
+        reason_code = str(params.get('reason_code') or 'VALIDATION_REJECTED')
+        message = params.get('message')
+        from meta.services.omni_order_change_service import (
+            OmniOrderChangeService,
+        )
+        cancel = OmniOrderChangeService(
+            self.ds, rule_service=self).cancel_order(
+                order_id, reason_code=reason_code, reason=message,
+                source='validate_rule', actor=actor, moment=moment)
+        return {
+            'status': 'rejected', 'action': 'reject_order',
+            'delegated': 'OmniOrderChangeService',
+            'order_status': cancel.get('order_status'),
+            'cancelled': bool(cancel.get('cancelled')),
+            'reason_code': reason_code, 'message': message,
+            'change_request_id': cancel.get('change_request_id'),
+            'released_reservation_ids':
+                cancel.get('released_reservation_ids') or [],
+        }
+
+    @staticmethod
+    def _validation_status(detail: Dict[str, Any]) -> str:
+        status = str(detail.get('status') or 'held')
+        if status in ('allowed', 'held', 'pending_approval', 'rejected'):
+            return status
+        return 'held'
+
+    def _apply_validate_action(self, order: Dict[str, Any],
+                               ctx: Dict[str, Any], action: Dict[str, Any],
+                               actor: Any = None, moment: str = None
+                               ) -> Dict[str, Any]:
+        action_type = str(action.get('type') or 'allow_order')
+        params = dict(action.get('params') or {})
+        if action_type == 'allow_order':
+            return {'status': 'allowed', 'action': 'allow_order'}
+        if action_type == 'reject_order':
+            return self._validate_reject(
+                order, params, actor=actor, moment=moment)
+        if action_type == 'require_approval':
+            return self._validate_approval(
+                order, params, ctx, actor=actor, moment=moment)
+        return self._validate_hold(
+            order, params, ctx, actor=actor, moment=moment)
+
+    def validate_order(self, sales_order_id: Any = None,
+                       context: Optional[Dict[str, Any]] = None,
+                       actor: Any = None, moment: Optional[str] = None
+                       ) -> Dict[str, Any]:
+        """预占前资格校验：只读快照 + fail-closed + 四动作；无规则直接放行。"""
+        moment = str(moment or now())
+        if isinstance(sales_order_id, dict) and context is None:
+            context = dict(sales_order_id)
+            sales_order_id = context.get('sales_order_id') or \
+                context.get('order_id') or context.get('biz_object_id')
+        order_id = as_int(sales_order_id)
+        if order_id:
+            order = self._order(order_id)
+            ext = self._ext(order_id)
+            lines = self._order_lines(order_id)
+            ctx = self._validate_context(order, ext, lines, context, moment)
+        else:
+            order = {'id': 0}
+            ctx = dict(context or {})
+            ctx.setdefault('channel', 'ecommerce')
+        trace_key = 'so:%s:validate' % order_id
+        channel = str(ctx.get('channel') or 'ecommerce')
+        rules = self.policy.candidate_rules(
+            'validate', channel, ctx.get('shop_id'), moment[:10])
+        matched = None
+        missing = None
+        for row in rules:
+            rule_id = as_int(row.get('id'))
+            rule_version = as_int(row.get('version'), 1)
+            condition = loads_json(row.get('condition'), {})
+            action = loads_json(row.get('action'), {})
+            if validate_condition('validate', condition) or validate_action(
+                    'validate', action):
+                continue
+            missing_fields = [
+                field for field in self._condition_fields(condition)
+                if ctx.get(field) is None]
+            if missing_fields:
+                missing = {'rule_id': rule_id,
+                           'rule_version': rule_version,
+                           'action': action,
+                           'missing_fields': missing_fields}
+                break
+            if evaluate_condition(condition, ctx):
+                matched = {'rule_id': rule_id, 'rule_version': rule_version,
+                           'action': action}
+                break
+        base_result = {
+            'sales_order_id': order_id, 'rule_type': 'validate',
+            'trace_key': trace_key, 'matched': False, 'skipped': False,
+            'action': 'skipped', 'status': 'allowed', 'error_code': None,
+            'reason_code': None, 'rule': {'id': 0, 'version': 0},
+            'detail': {},
+        }
+        if missing is not None:
+            action = dict(missing.get('action') or {})
+            params = dict(action.get('params') or {})
+            default_action = str(params.get('default_action')
+                                 or 'hold_for_validation')
+            fallback_params = dict(params)
+            fallback_params['reason_code'] = str(
+                params.get('reason_code') or 'RULE_FIELD_MISSING')
+            detail = self._apply_validate_action(
+                order, ctx, {'type': default_action,
+                             'params': fallback_params},
+                actor=actor, moment=moment)
+            status = self._validation_status(detail)
+            result = dict(base_result)
+            result.update({
+                'matched': False, 'action': default_action,
+                'status': status, 'error_code': 'RULE_FIELD_MISSING',
+                'reason_code': 'RULE_FIELD_MISSING',
+                'rule': {'id': missing['rule_id'],
+                         'version': missing['rule_version']},
+                'missing_fields': missing['missing_fields'],
+                'detail': detail,
+            })
+            self.policy.log_rule_hit(
+                missing['rule_id'], missing['rule_version'], 'validate',
+                'sales_order', order_id, None, trace_key, False, 'fallback',
+                {'error_code': 'RULE_FIELD_MISSING',
+                 'missing_fields': missing['missing_fields'],
+                 'action': default_action, 'detail': detail},
+                decided_at=moment,
+                actor=str(actor) if actor else None)
+            return result
+        if matched is not None:
+            action = dict(matched.get('action') or {})
+            params = dict(action.get('params') or {})
+            action_type = str(action.get('type') or 'allow_order')
+            detail = self._apply_validate_action(
+                order, ctx, action, actor=actor, moment=moment)
+            status = self._validation_status(detail)
+            if status == 'rejected':
+                error_code = 'VALIDATION_REJECTED'
+                outcome = 'blocked'
+            elif status == 'allowed':
+                error_code = None
+                outcome = 'applied'
+            else:
+                error_code = 'VALIDATION_HOLD'
+                outcome = 'blocked'
+            result = dict(base_result)
+            result.update({
+                'matched': True, 'action': action_type, 'status': status,
+                'error_code': error_code,
+                'reason_code': str(params.get('reason_code') or '') or None,
+                'rule': {'id': matched['rule_id'],
+                         'version': matched['rule_version']},
+                'detail': detail,
+            })
+            self.policy.log_rule_hit(
+                matched['rule_id'], matched['rule_version'], 'validate',
+                'sales_order', order_id, None, trace_key, True, outcome,
+                {'action': action_type, 'params': params,
+                 'status': status, 'error_code': error_code,
+                 'detail': detail},
+                decided_at=moment,
+                actor=str(actor) if actor else None)
+            return result
+        self.policy.log_rule_hit(
+            0, 0, 'validate', 'sales_order', order_id, None, trace_key,
+            False, 'skipped',
+            {'reason': 'NO_VALIDATE_RULE' if not rules else 'NO_MATCH',
+             'action': 'skipped'},
+            decided_at=moment, actor=str(actor) if actor else None)
+        result = dict(base_result)
+        result['skipped'] = True
+        result['detail'] = {'skipped': True, 'outcome': 'skipped',
+                            'evaluated_rules': len(rules)}
+        return result
+
+    def run_order_rules(self, sales_order_id: int,
+                        context: Optional[Dict[str, Any]] = None,
+                        actor: Any = None, moment: Optional[str] = None
+                        ) -> Dict[str, Any]:
+        """固定顺序：validate → review（后续 split_merge/gift/route 由履约计划执行）。"""
+        moment = str(moment or now())
+        validation = self.validate_order(
+            sales_order_id, context=context, actor=actor, moment=moment)
+        result: Dict[str, Any] = {
+            'sales_order_id': as_int(sales_order_id),
+            'validation': validation,
+        }
+        if str(validation.get('status')) != 'allowed':
+            result.update({'status': validation.get('status'),
+                           'review': None, 'routed': False})
+            return result
+        review = self.review_order(
+            sales_order_id, context=context, actor=actor, moment=moment)
+        result.update({'status': review.get('status'), 'review': review})
+        return result
 
     # ------------------------------------------------------------------
     # 审单（review）

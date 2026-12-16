@@ -32,6 +32,7 @@ from meta.services.auth_middleware import login_required, require_permission
 from meta.services.omni_atp_service import OmniAtpService
 from meta.services.omni_common import OmniError, as_int
 from meta.services.omni_order_flow_service import OmniOrderFlowService
+from meta.services.omni_order_rule_service import OmniOrderRuleService
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_pickup_service import OmniPickupService
 from meta.services.omni_promise_service import OmniPromiseService
@@ -897,6 +898,38 @@ def intake_omni_order(sales_order_id: int):
             actor=_actor())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
+    validation = result.get('validation') or {}
+    if validation and str(validation.get('status')) != 'allowed':
+        code = ('VALIDATION_REJECTED'
+                if str(validation.get('status')) == 'rejected'
+                else 'VALIDATION_HOLD')
+        return error_response(
+            '订单预占前资格校验未通过', error_code=code, status=409,
+            details=validation)
+    return jsonify({'success': True, 'data': result})
+
+
+@omni_bp.route('/orders/<int:sales_order_id>/validate', methods=['POST'])
+@omni_compat_bp.route('/orders/<int:sales_order_id>/validate',
+                      methods=['POST'])
+@require_permission('sales_order:update')
+def validate_omni_order(sales_order_id: int):
+    body = _body()
+    try:
+        result = OmniOrderRuleService(_ds()).validate_order(
+            sales_order_id, context=body.get('context') or body,
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    status = str(result.get('status') or 'allowed')
+    if status == 'rejected':
+        return error_response(
+            '订单预占前资格校验拒绝', error_code='VALIDATION_REJECTED',
+            status=409, details=result)
+    if status != 'allowed':
+        return error_response(
+            '订单预占前资格校验挂起', error_code='VALIDATION_HOLD',
+            status=409, details=result)
     return jsonify({'success': True, 'data': result})
 
 

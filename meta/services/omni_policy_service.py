@@ -276,6 +276,13 @@ class OmniPolicyService:
             result.append(row)
         return result
 
+    def candidate_rules(self, rule_type: str, channel: str = 'all',
+                        shop_id: Optional[int] = None,
+                        at: Any = None) -> List[Dict[str, Any]]:
+        """按渠道/门店/有效期筛选已启用的候选规则（只读）。"""
+        return self._load_rules(
+            rule_type, channel or 'all', shop_id, str(at or now()))
+
     def log_rule_hit(self, rule_id: Any, rule_version: Any, rule_type: str,
                      biz_object_type: str, biz_object_id: Any,
                      biz_line_id: Any, trace_key: str, is_matched: bool,

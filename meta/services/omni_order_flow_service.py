@@ -191,8 +191,24 @@ class OmniOrderFlowService:
         shop = self._shop(ext.get('shop_id')) if ext else None
 
         with transaction_scope(self.ds):
-            review = self.rules.review_order(
+            rules_result = self.rules.run_order_rules(
                 sales_order_id, context=ctx, actor=actor, moment=moment)
+            validation = rules_result.get('validation') or {}
+            if str(validation.get('status')) != 'allowed':
+                write_audit(self.ds, 'sales_order', sales_order_id,
+                            'omni_order_intake', actor=actor,
+                            new={'validation_status': validation.get('status'),
+                                 'validation_error_code':
+                                     validation.get('error_code')},
+                            extra={'reason': '预占前资格校验未通过'})
+                return {
+                    'status': validation.get('status'),
+                    'validation': validation, 'review': None, 'routed': False,
+                    'error_code': validation.get('error_code'),
+                    'reason_code': validation.get('reason_code')
+                    or (validation.get('detail') or {}).get('reason_code'),
+                    'sales_order_id': as_int(sales_order_id)}
+            review = rules_result.get('review') or {}
             if str(review.get('status')) in ('held', 'rejected', 'blocked',
                                              'flagged'):
                 write_audit(self.ds, 'sales_order', sales_order_id,
@@ -201,6 +217,7 @@ class OmniOrderFlowService:
                                  'hold_reasons': review.get('hold_reasons') or []},
                             extra={'reason': '自动审单未通过'})
                 return {'status': review.get('status'),
+                        'validation': validation,
                         'review': review, 'routed': False,
                         'reason_code': (review.get('detail') or {}).get(
                             'reason_code'),

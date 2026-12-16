@@ -57,6 +57,12 @@ class ChannelRuleService:
         return self._impl.review_order(
             sales_order_id, context=context, actor=actor, moment=moment)
 
+    def validate_order(self, *args, **kwargs) -> Dict[str, Any]:
+        return self._impl.validate_order(*args, **kwargs)
+
+    def run_order_rules(self, *args, **kwargs) -> Dict[str, Any]:
+        return self._impl.run_order_rules(*args, **kwargs)
+
     def _confirm_order(self, *args, **kwargs) -> Dict[str, Any]:
         return self._impl._confirm_order(*args, **kwargs)
 
