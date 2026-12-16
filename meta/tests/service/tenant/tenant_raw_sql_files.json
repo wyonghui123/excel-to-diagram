@@ -1396,11 +1396,6 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/production_reporting_service.py": {
-   "literal": 14,
-   "dynamic": 2,
-   "write": 0
-  },
   "meta/services/project_overview_service.py": {
    "literal": 6,
    "dynamic": 0,

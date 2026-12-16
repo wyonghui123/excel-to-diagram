@@ -141,13 +141,21 @@ def _from_tables(select: exp.Expression) -> List[exp.Expression]:
     return tables
 
 
-def _rewrite_selects(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
-    for select in expression.find_all(exp.Select):
-        tables: List[exp.Expression] = _from_tables(select)
-        for join in select.args.get('joins') or []:
-            tables.append(join.this)
+def _tenant_join_condition(alias: str, tenant_id: Optional[int]):
+    """外连接右表谓词：有租户值时内联整数，避免占位符落到 ON 中打乱参数顺序。"""
+    if tenant_id is None:
+        return _tenant_condition(alias), True
+    return exp.EQ(
+        this=exp.column('tenant_id', table=alias),
+        expression=exp.Literal.number(int(tenant_id)),
+    ), False
 
-        for table in tables:
+
+def _rewrite_selects(expression: exp.Expression, counter: List[int],
+                     skip: frozenset, tenant_id: Optional[int] = None) -> None:
+    # counter[0] = 新增谓词总数；counter[1] = 新增占位符个数（决定参数追加量）
+    for select in expression.find_all(exp.Select):
+        for table in _from_tables(select):
             if not isinstance(table, exp.Table):
                 continue
             name = table.name
@@ -160,6 +168,32 @@ def _rewrite_selects(expression: exp.Expression, counter: List[int], skip: froze
                 continue
             select.where(_tenant_condition(alias), copy=False)
             counter[0] += 1
+            counter[1] += 1
+
+        for join in select.args.get('joins') or []:
+            table = join.this
+            if not isinstance(table, exp.Table):
+                continue
+            name = table.name
+            if not name or name.lower() not in _TENANT_TABLES_LOWER:
+                continue
+            if name.lower() in skip:
+                continue
+            alias = table.alias_or_name
+            if _has_tenant_predicate(select, alias):
+                continue
+            side = str(join.args.get('side') or '').upper()
+            if side in ('LEFT', 'FULL'):
+                # 左外连接：右表谓词必须进 ON，否则 WHERE 会过滤掉未匹配行
+                cond, uses_placeholder = _tenant_join_condition(alias, tenant_id)
+                join.on(cond, copy=False)
+                counter[0] += 1
+                if uses_placeholder:
+                    counter[1] += 1
+            else:
+                select.where(_tenant_condition(alias), copy=False)
+                counter[0] += 1
+                counter[1] += 1
 
 
 def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
@@ -171,6 +205,7 @@ def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: fro
             if not _has_tenant_predicate(update, table.alias_or_name):
                 update.where(_tenant_condition(table.alias_or_name), copy=False)
                 counter[0] += 1
+                counter[1] += 1
 
     for delete in expression.find_all(exp.Delete):
         table = delete.this
@@ -180,6 +215,7 @@ def _rewrite_mutations(expression: exp.Expression, counter: List[int], skip: fro
             if not _has_tenant_predicate(delete, table.alias_or_name):
                 delete.where(_tenant_condition(table.alias_or_name), copy=False)
                 counter[0] += 1
+                counter[1] += 1
 
 
 def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozenset) -> None:
@@ -214,18 +250,21 @@ def _rewrite_insert(expression: exp.Expression, counter: List[int], skip: frozen
         else:
             raise TenantRewriteError('unsupported INSERT source: %r' % (source,))
         counter[0] += 1
+        counter[1] += 1
 
 
 @lru_cache(maxsize=CACHE_SIZE)
-def _rewrite_sql_text(sql: str, skip: frozenset = frozenset()) -> Tuple[str, int]:
-    """把 SQL 文本改写为含租户谓词的版本，返回值中计数为新增占位符个数。
+def _rewrite_sql_text(sql: str, skip: frozenset = frozenset(),
+                      tenant_id: Optional[int] = None) -> Tuple[str, int, int]:
+    """把 SQL 文本改写为含租户谓词的版本。
 
-    缓存 key = 原始 SQL + 缺列跳过集合；tenant_id 参数化后结果与租户无关。
+    返回 (改写后 SQL, 新增谓词总数, 新增占位符个数)。外连接右表用内联整数，
+    占位符个数可能与谓词总数不同；缓存 key 含 tenant_id 以覆盖内联值。
     """
     if len(sql) > MAX_SQL_LENGTH:
         raise TenantRewriteError('SQL too large to rewrite: %d bytes' % len(sql))
     if not _DML_START_RE.match(sql):
-        return sql, 0
+        return sql, 0, 0
 
     try:
         statements = sqlglot.parse(sql, read='sqlite')
@@ -241,14 +280,14 @@ def _rewrite_sql_text(sql: str, skip: frozenset = frozenset()) -> Tuple[str, int
     ):
         raise TenantRewriteError('unsupported statement: %s' % type(expression).__name__)
 
-    counter = [0]
-    _rewrite_selects(expression, counter, skip)
+    counter = [0, 0]
+    _rewrite_selects(expression, counter, skip, tenant_id)
     _rewrite_mutations(expression, counter, skip)
     _rewrite_insert(expression, counter, skip)
 
     if counter[0] == 0:
-        return sql, 0
-    return expression.sql(dialect='sqlite'), counter[0]
+        return sql, 0, 0
+    return expression.sql(dialect='sqlite'), counter[0], counter[1]
 
 
 class TenantSqlRewriter:
@@ -290,7 +329,7 @@ class TenantSqlRewriter:
                 skip = frozenset(missing)
 
         try:
-            rewritten, injected = _rewrite_sql_text(sql, skip)
+            rewritten, injected, placeholders = _rewrite_sql_text(sql, skip, tenant_id)
         except TenantEnforcementError:
             _STATS['failed'] += 1
             if current_mode == MODE_ENFORCE:
@@ -309,7 +348,7 @@ class TenantSqlRewriter:
                 logger.warning('[TenantSqlRewrite] shadow: %s -> %s', sql, rewritten)
             return sql, params_list
 
-        return rewritten, params_list + [tenant_id] * injected
+        return rewritten, params_list + [tenant_id] * placeholders
 
 
 _default_rewriter = TenantSqlRewriter()

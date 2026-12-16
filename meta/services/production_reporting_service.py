@@ -22,6 +22,9 @@ from uuid import uuid4
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.repository_support import table_exists
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 from meta.core.asset_rule_codes import (
     PRODUCTION_CONSUMPTION_OVER_TOLERANCE,
     PRODUCTION_DISPOSITION_REQUIRED,
@@ -389,11 +392,11 @@ class ProductionReportingService:
                                      actor)
 
         if not _blank(header_scrap_reason):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET scrap_reason_code = ? WHERE task_id = ?'
                 % HEADER_TABLE, [header_scrap_reason, task_id])
         if not _blank(disposition):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET disposition = ? WHERE task_id = ?'
                 % HEADER_TABLE, [disposition, task_id])
         totals = self.recompute_header(task_id)
@@ -418,7 +421,7 @@ class ProductionReportingService:
         if _blank(resource_id):
             return
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM equipment WHERE resource_id = ? LIMIT 1',
                 [resource_id])
             if not rows:
@@ -442,7 +445,7 @@ class ProductionReportingService:
     # ------------------------------------------------------------------
     def recompute_header(self, task_id: Any) -> Dict[str, float]:
         """按明细重算 `production_tasks` 三量（零漂移断言入口）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_good), 0) AS g, '
             'COALESCE(SUM(qty_rejected), 0) AS r, '
             'COALESCE(SUM(qty_scrapped), 0) AS s FROM %s WHERE task_id = ?'
@@ -452,7 +455,7 @@ class ProductionReportingService:
             totals = {'qty_good': round(_num(rows[0]['g']), 6),
                       'qty_rejected': round(_num(rows[0]['r']), 6),
                       'qty_scrapped': round(_num(rows[0]['s']), 6)}
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET qty_good = ?, qty_rejected = ?, qty_scrapped = ? '
             'WHERE task_id = ?' % HEADER_TABLE,
             [totals['qty_good'], totals['qty_rejected'],
@@ -463,7 +466,7 @@ class ProductionReportingService:
         """`work_order_operations.qty_confirmed` = 生产任务合格量合计（投影）。"""
         if _blank(operation_id):
             return 0.0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_good), 0) AS q FROM %s WHERE operation_id = ?'
             % HEADER_TABLE, [operation_id])
         total = round(_num(rows[0]['q']) if rows else 0.0, 6)
@@ -552,7 +555,7 @@ class ProductionReportingService:
         definition_id = operation.get('work_definition_id')
         if _blank(definition_id) or not self._table_exists(REQUIREMENT_TABLE):
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE definition_id = ? '
             "AND supply_type = 'pull'" % REQUIREMENT_TABLE, [definition_id])
         if not rows:
@@ -627,7 +630,7 @@ class ProductionReportingService:
         if not self._column_exists('locations', 'location_class_id') \
                 or not self._table_exists('location_classes'):
             return
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT lc.stocking_role, lc.is_staging FROM locations l '
             'LEFT JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?', [location_id])
@@ -656,7 +659,7 @@ class ProductionReportingService:
         moved = 0.0
         if self._table_exists('warehouse_tasks') \
                 and self._table_exists('tasks'):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(w.qty), 0) AS moved FROM warehouse_tasks w '
                 'JOIN tasks t ON t.id = w.task_id '
                 'WHERE w.to_location_id = ? AND w.item_id = ? '
@@ -701,7 +704,7 @@ class ProductionReportingService:
 
     def _item_batch_tracked(self, item_id) -> bool:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
         except Exception:  # noqa: BLE001 - 老库缺列时视为不跟踪
             return False
@@ -742,7 +745,7 @@ class ProductionReportingService:
     def _serial_tracked(self, item_id: Any) -> bool:
         if _blank(item_id) or not self._column_exists('items', 'serial_tracked'):
             return False
-        rows = self.ds.query('SELECT serial_tracked FROM items WHERE id = ?',
+        rows = tenant_scoped_query(self.ds, 'SELECT serial_tracked FROM items WHERE id = ?',
                              [item_id])
         return bool(rows and rows[0].get('serial_tracked'))
 
@@ -777,7 +780,7 @@ class ProductionReportingService:
             cached = payload.get('__primary_batch_id')
             if not _blank(cached):
                 return cached
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT o.batch_id FROM %s o JOIN %s d '
                 'ON d.id = o.output_line_id '
                 'WHERE o.task_id = ? AND d.is_primary = 1 AND o.batch_id IS NOT NULL '
@@ -836,7 +839,7 @@ class ProductionReportingService:
         work_order = None
         work_order_id = (operation or {}).get('work_order_id')
         if not _blank(work_order_id) and self._table_exists(WORK_ORDER_TABLE):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
                 [work_order_id])
             work_order = rows[0] if rows else None
@@ -863,14 +866,14 @@ class ProductionReportingService:
                 or not self._table_exists(DEF_OUTPUT_TABLE)
                 or not self._table_exists(WORK_ORDER_TABLE)):
             return None
-        outputs = self.ds.query(
+        outputs = tenant_scoped_query(self.ds, 
             'SELECT qty FROM %s WHERE operation_id = ? '
             'ORDER BY is_primary DESC, id LIMIT 1' % DEF_OUTPUT_TABLE,
             [definition_op_id])
-        work_orders = self.ds.query(
+        work_orders = tenant_scoped_query(self.ds, 
             'SELECT planned_qty FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
             [work_order_id])
-        definitions = self.ds.query(
+        definitions = tenant_scoped_query(self.ds, 
             'SELECT base_qty FROM work_definitions WHERE id = ?',
             [definition_id])
         if not outputs or not work_orders or not definitions:
@@ -986,13 +989,13 @@ class ProductionReportingService:
                 'AND COALESCE(o.count_point, 0) = 1 '
                 'AND COALESCE(o.is_outside_processing, 0) = 0 '
                 'AND o.status <> ?').format(op=OPERATION_TABLE)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             sql, [work_order_id, current_seq, OPERATION_STATUS_COMPLETED])
         if not rows:
             return
         current_sequence_id = None
         if joined and not _blank(operation.get('work_definition_operation_id')):
-            seq_rows = self.ds.query(
+            seq_rows = tenant_scoped_query(self.ds, 
                 'SELECT sequence_id FROM %s WHERE id = ?' % DEF_OPERATION_TABLE,
                 [operation.get('work_definition_operation_id')])
             current_sequence_id = (seq_rows[0].get('sequence_id')
@@ -1021,7 +1024,7 @@ class ProductionReportingService:
         if not ids or not self._table_exists(HEADER_TABLE):
             return set()
         placeholders = ','.join('?' * len(ids))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT DISTINCT operation_id FROM %s WHERE operation_id IN (%s) "
             "AND source_task_id IS NOT NULL AND source_task_id <> ''"
             % (HEADER_TABLE, placeholders), ids)
@@ -1054,7 +1057,7 @@ class ProductionReportingService:
                                       + _num(entry.get('qty')))
         task_id = header.get('task_id')
         for item_id, flush_qty in flush_by_item.items():
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(qty_required), 0) AS required_qty, '
                 'COALESCE(SUM(qty_consumed), 0) AS consumed_qty FROM %s '
                 'WHERE work_order_id = ? AND component_item_id = ?'
@@ -1081,7 +1084,7 @@ class ProductionReportingService:
     # 读取 / 校验
     # ------------------------------------------------------------------
     def _load_task(self, task_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM tasks WHERE id = ?', [task_id])
         if not rows:
             raise InventoryError('TASK_NOT_FOUND', '任务不存在',
                                  {'task_id': task_id})
@@ -1090,7 +1093,7 @@ class ProductionReportingService:
     def _header(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(task_id) or not self._table_exists(HEADER_TABLE):
             return None
-        rows = self.ds.query('SELECT * FROM %s WHERE task_id = ?' % HEADER_TABLE,
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM %s WHERE task_id = ?' % HEADER_TABLE,
                              [task_id])
         return rows[0] if rows else None
 
@@ -1099,7 +1102,7 @@ class ProductionReportingService:
             raise InventoryError('PRODUCTION_OPERATION_REQUIRED',
                                  '生产任务必须关联工序（G4）',
                                  {'operation_id': operation_id})
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % OPERATION_TABLE,
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM %s WHERE id = ?' % OPERATION_TABLE,
                              [operation_id])
         if not rows:
             raise InventoryError('PRODUCTION_OPERATION_NOT_FOUND', '工序不存在',
@@ -1111,7 +1114,7 @@ class ProductionReportingService:
         if _blank(definition_id) \
                 or not self._column_exists('work_definitions', 'batch_policy'):
             return 'own_each'
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT batch_policy FROM work_definitions WHERE id = ?',
             [definition_id])
         if rows and not _blank(rows[0].get('batch_policy')):
@@ -1124,7 +1127,7 @@ class ProductionReportingService:
             raise InventoryError('PRODUCTION_OUTPUT_REQUIRED',
                                  '产出定义表不存在',
                                  {'output_line_id': output_line_id})
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % DEF_OUTPUT_TABLE,
             [output_line_id])
         if not rows:
@@ -1149,7 +1152,7 @@ class ProductionReportingService:
         definition_id = operation.get('work_definition_id')
         if _blank(definition_id) or not self._table_exists(DEF_OPERATION_TABLE):
             return False
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT 1 FROM %s WHERE id = ? AND definition_id = ? LIMIT 1'
             % DEF_OPERATION_TABLE, [op_id, definition_id])
         return bool(rows)
@@ -1166,7 +1169,7 @@ class ProductionReportingService:
         # 与 core/child_task 的「同一业务事实不重复建任务」语义不同，不合并。
         if not self._table_exists(EVENT_TABLE):
             return False
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT 1 FROM task_events WHERE task_id = ? "
             "AND event_type = 'production_report' AND doc_ref = ? LIMIT 1",
             [task_id, client_token])
@@ -1227,7 +1230,7 @@ class ProductionReportingService:
     def _aggregate(self, task_id: Any) -> Dict[str, float]:
         if _blank(task_id):
             return {'qty_good': 0.0, 'qty_rejected': 0.0, 'qty_scrapped': 0.0}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_good), 0) AS g, '
             'COALESCE(SUM(qty_rejected), 0) AS r, '
             'COALESCE(SUM(qty_scrapped), 0) AS s FROM %s WHERE task_id = ?'
@@ -1301,7 +1304,7 @@ class ProductionReportingService:
         if _blank(operation_id) \
                 or not self._table_exists('process_instructions'):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT id, parameter_code, data_type, min_value, max_value, "
             "is_required FROM process_instructions WHERE operation_id = ? "
             "AND instruction_kind = 'parameter' AND direction = 'collect'",
@@ -1370,7 +1373,7 @@ class ProductionReportingService:
                 or not self._column_exists('measurement_records',
                                            'process_instruction_id'):
             return set()
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT process_instruction_id FROM measurement_records "
             "WHERE source = 'WORK_ORDER' AND source_ref = ? "
             "AND COALESCE(is_reversed, 0) = 0 "
@@ -1381,14 +1384,14 @@ class ProductionReportingService:
 
     def in_range_of(self, record_id: Any) -> Optional[bool]:
         """读时派生某条读数的 in_range（SOT-E31）；冲销行返回 None。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM measurement_records WHERE id = ?', [record_id])
         if not rows:
             return None
         row = rows[0]
         if _truthy(row.get('is_reversed')):
             return None
-        if self.ds.query(
+        if tenant_scoped_query(self.ds, 
                 'SELECT 1 FROM measurement_records '
                 'WHERE reversal_of_id = ? LIMIT 1', [record_id]):
             return None
@@ -1397,7 +1400,7 @@ class ProductionReportingService:
 
     def _output_already_reported(self, task_id: Any,
                                  output_line_id: Any) -> bool:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT 1 FROM %s WHERE task_id = ? AND output_line_id = ? LIMIT 1'
             % OUTPUT_TABLE, [task_id, output_line_id])
         return bool(rows)
@@ -1405,7 +1408,7 @@ class ProductionReportingService:
     def _open_exception_count(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):
             return 0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT COUNT(*) AS n FROM task_exceptions "
             "WHERE task_id = ? "
             "AND status IN ('open', 'pending_review', 'escalated')", [task_id])

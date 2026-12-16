@@ -642,6 +642,18 @@ def test_join_uses_alias_and_injects_both_tables():
     assert params == ['active', 7, 7]
 
 
+def test_left_join_predicate_goes_to_on_clause():
+    """LEFT JOIN 右表谓词必须进 ON：放 WHERE 会把未匹配行也过滤掉。"""
+    sql, params = _rewrite(
+        'SELECT s.id, d.sequence_id FROM work_order_operations s '
+        'LEFT JOIN work_definition_sequences d ON d.id = s.sequence_id '
+        'WHERE s.id = ?', [1])
+    on_part = sql.split('LEFT JOIN', 1)[1].split('WHERE', 1)[0]
+    assert 'd.tenant_id = 7' in on_part
+    assert 's.tenant_id = ?' in sql.split('WHERE', 1)[1]
+    assert params == [1, 7]
+
+
 def test_subquery_is_scoped_independently():
     sql, params = _rewrite(
         'SELECT * FROM users WHERE id IN (SELECT user_id FROM org_members WHERE org_id = ?)',
