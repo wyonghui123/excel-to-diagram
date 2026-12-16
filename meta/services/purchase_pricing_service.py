@@ -25,7 +25,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.rate_record_match import in_window, select_band
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float
 
@@ -475,15 +475,24 @@ class PurchasePricingService:
 
     def _cumulative_qty(self, trace, qty) -> float:
         inputs = trace.get('inputs') or {}
+        l_clause, l_extra = tenant_condition(
+            'purchase_order_lines', self.ds, column_prefix='l.')
+        o_clause, o_extra = tenant_condition(
+            'purchase_orders', self.ds, column_prefix='o.')
+        sql = (
+            "SELECT COALESCE(SUM(l.qty), 0) AS total "
+            "  FROM purchase_order_lines l "
+            "  JOIN purchase_orders o ON o.id = l.order_id "
+            " WHERE l.item_id = ? AND o.supplier_party_id = ? "
+            "   AND o.status IN ('confirmed', 'closed') "
+            "   AND l.status IN ('open', 'closed')")
+        params = [inputs.get('item_id'), inputs.get('supplier_party_id')]
+        for clause, extra in ((l_clause, l_extra), (o_clause, o_extra)):
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
         try:
-            rows = self._query(
-                "SELECT COALESCE(SUM(l.qty), 0) AS total "
-                "  FROM purchase_order_lines l "
-                "  JOIN purchase_orders o ON o.id = l.order_id "
-                " WHERE l.item_id = ? AND o.supplier_party_id = ? "
-                "   AND o.status IN ('confirmed', 'closed') "
-                "   AND l.status IN ('open', 'closed')",
-                [inputs.get('item_id'), inputs.get('supplier_party_id')])
+            rows = self._query(sql, params)
         except Exception as e:
             logger.warning('[purchase_pricing] 累计数量查询失败: %s', e)
             return qty
@@ -505,7 +514,11 @@ class PurchasePricingService:
         return best
 
     def _resolve_last_po(self, order, item_id, currency, trace) -> Optional[Dict[str, Any]]:
-        rows = self._query(
+        l_clause, l_extra = tenant_condition(
+            'purchase_order_lines', self.ds, column_prefix='l.')
+        o_clause, o_extra = tenant_condition(
+            'purchase_orders', self.ds, column_prefix='o.')
+        sql = (
             "SELECT l.id AS line_id, l.unit_price, l.price_source, "
             "       o.id AS order_id, o.order_no, o.confirmed_date, o.order_date "
             "  FROM purchase_order_lines l "
@@ -513,10 +526,16 @@ class PurchasePricingService:
             " WHERE l.item_id = ? AND o.supplier_party_id = ? "
             "   AND o.status IN ('confirmed', 'closed') "
             "   AND l.status IN ('open', 'closed') "
-            "   AND o.id <> ? AND l.unit_price IS NOT NULL "
+            "   AND o.id <> ? AND l.unit_price IS NOT NULL")
+        params = [item_id, order.get('supplier_party_id'), order.get('id') or 0]
+        for clause, extra in ((l_clause, l_extra), (o_clause, o_extra)):
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+        sql += (
             " ORDER BY COALESCE(o.confirmed_date, o.order_date) DESC, l.id DESC "
-            " LIMIT 1",
-            [item_id, order.get('supplier_party_id'), order.get('id') or 0])
+            " LIMIT 1")
+        rows = self._query(sql, params)
         if not rows:
             return None
         price = as_float(rows[0].get('unit_price'))

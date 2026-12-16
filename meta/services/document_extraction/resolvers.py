@@ -39,8 +39,8 @@ def _fetch(ds: Any, sql: str, params: tuple) -> List[Dict[str, Any]]:
     return [dict(zip(columns, row)) for row in rows]
 
 
-def _scope(table: str, ds: Any, tenant_id: Optional[int],
-           prefix: str = '') -> tuple:
+def _tenant_scope(table: str, ds: Any, tenant_id: Optional[int],
+                  prefix: str = '') -> tuple:
     clause, params = tenant_condition(table, ds, tenant_id, column_prefix=prefix)
     if not clause:
         return '', []
@@ -60,7 +60,7 @@ def _tax_party_ids(ds: Any, tax_no: Any,
     normalized = _normalize_tax_no(tax_no)
     if not normalized:
         return []
-    scope, params = _scope(TABLE_TAX, ds, tenant_id, prefix='t.')
+    scope, params = _tenant_scope(TABLE_TAX, ds, tenant_id, prefix='t.')
     sql = (
         "SELECT t.party_id FROM party_tax_registrations t "
         "WHERE t.registration_number = ? AND t.status = 'active'" + scope
@@ -75,7 +75,7 @@ def _party_rows(ds: Any, party_ids: List[int], extra_where: str,
     if not party_ids:
         return []
     placeholders = ','.join('?' for _ in party_ids)
-    scope, params = _scope(TABLE_PARTY, ds, tenant_id, prefix='p.')
+    scope, params = _tenant_scope(TABLE_PARTY, ds, tenant_id, prefix='p.')
     sql = (
         "SELECT p.id, p.org_id FROM parties p "
         "WHERE p.id IN (%s) AND p.status = 'active'%s%s"
@@ -156,14 +156,16 @@ def resolve_supplier_by_tax_no(
     party_id = partner_ids[0]
     result['supplier_party_id'] = party_id
 
-    scope, params = _scope(TABLE_RELATION, ds, tenant_id, prefix='pr.')
+    scope, params = _tenant_scope(TABLE_RELATION, ds, tenant_id, prefix='pr.')
+    va_scope, va_params = _tenant_scope(
+        TABLE_VENDOR_ACCOUNT, ds, tenant_id, prefix='va.')
     sql = (
         "SELECT va.id FROM vendor_accounts va "
         "JOIN party_relations pr ON pr.id = va.relation_id "
         "WHERE pr.party2_id = ? AND pr.role = 'vendor' "
-        "AND pr.status = 'active'" + scope
+        "AND pr.status = 'active'" + scope + va_scope
     )
-    rows = _fetch(ds, sql, (party_id, *params))
+    rows = _fetch(ds, sql, (party_id, *params, *va_params))
     account_ids = sorted({int(row['id']) for row in rows
                           if row.get('id') is not None})
     if len(account_ids) == 1:
@@ -180,7 +182,7 @@ def _resolve_single(ds: Any, table: str, column: str, value: Any,
     text = str(value or '').strip()
     if not text:
         return None
-    scope, params = _scope(table, ds, tenant_id, prefix='t.')
+    scope, params = _tenant_scope(table, ds, tenant_id, prefix='t.')
     sql = (
         "SELECT t.id FROM %s t WHERE UPPER(t.%s) = ? AND t.status = 'active'%s"
         % (table, column, scope)

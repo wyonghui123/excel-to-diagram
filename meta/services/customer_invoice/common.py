@@ -16,6 +16,7 @@ from meta.core.coercion import (  # noqa: F401  (_now/_today 供同包子模块�
 )
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.rounding import round_by_mode
+from meta.core.tenant_sql_guard import tenant_condition
 
 from meta.services.customer_invoice.constants import (
     CONSIGNMENT_DOC_FLOW_RULE_ID,
@@ -195,19 +196,31 @@ def lineage_violations(ds, invoice_id: Any) -> List[Dict[str, Any]]:
             'source_id': '', 'reason': 'DOC_FLOW_EDGE_TABLE_MISSING',
         }]
 
-    lines = ds.query(
+    line_clause, line_extra = tenant_condition(LINE_TABLE, ds)
+    edge_clause, edge_extra = tenant_condition(DOC_FLOW_EDGE_TABLE, ds)
+    lines_sql = (
         'SELECT id, original_invoice_line_id, source_doc_type, source_line_id, '
-        'schedule_id, shipment_line_id FROM %s WHERE invoice_id = ? '
-        'ORDER BY line_no, id' % LINE_TABLE, [invoice_id])
+        'schedule_id, shipment_line_id FROM %s WHERE invoice_id = ?' % LINE_TABLE)
+    line_params: List[Any] = [invoice_id]
+    if line_clause:
+        lines_sql += ' AND ' + line_clause
+        line_params += line_extra
+    lines_sql += ' ORDER BY line_no, id'
+    lines = ds.query(lines_sql, line_params)
     violations: List[Dict[str, Any]] = []
     for line in lines:
         for edge in expected_lineage_edges(line):
-            rows = ds.query(
+            edge_sql = (
                 'SELECT id FROM %s WHERE rule_id = ? AND source_bo = ? '
                 'AND source_id = ? AND target_bo = ? AND target_id = ? '
-                "AND status = 'active'" % DOC_FLOW_EDGE_TABLE,
-                [edge['rule_id'], edge['source_bo'], edge['source_id'],
-                 LINEAGE_TARGET_BO, str(line['id'])])
+                "AND status = 'active'" % DOC_FLOW_EDGE_TABLE)
+            edge_params: List[Any] = [
+                edge['rule_id'], edge['source_bo'], edge['source_id'],
+                LINEAGE_TARGET_BO, str(line['id'])]
+            if edge_clause:
+                edge_sql += ' AND ' + edge_clause
+                edge_params += edge_extra
+            rows = ds.query(edge_sql, edge_params)
             if not rows:
                 violations.append(dict(edge, line_id=line['id'],
                                        reason='DOC_FLOW_EDGE_MISSING'))

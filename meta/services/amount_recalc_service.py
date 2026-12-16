@@ -19,6 +19,7 @@ from meta.core.action_kernel import inject_user_context
 from meta.core.contracts import finance as finance_contracts
 from meta.core.db_path import get_meta_db_path
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -82,17 +83,27 @@ class AmountRecalcService:
 
     # ------------------------------------------------------------------
     def _load_header(self, object_type: str, record_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT id, status FROM %s WHERE id = ?'
-            % MetadataResolver.table_name(object_type, HEADER_TABLE[object_type]), [record_id])
+        table = MetadataResolver.table_name(object_type, HEADER_TABLE[object_type])
+        clause, extra = tenant_condition(table, self.ds)
+        sql = 'SELECT id, status FROM %s WHERE id = ?' % table
+        params = [record_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         return dict(rows[0]) if rows else {}
 
     def _line_ids(self, object_type: str, record_id: Any):
         table, fk = LINE_TABLE[object_type]
         table = MetadataResolver.table_name(object_type + '_line', table)
-        rows = self.ds.query(
-            'SELECT id FROM %s WHERE %s = ? ORDER BY id'
-            % (table, fk), [record_id])
+        clause, extra = tenant_condition(table, self.ds)
+        sql = 'SELECT id FROM %s WHERE %s = ?' % (table, fk)
+        params = [record_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        sql += ' ORDER BY id'
+        rows = self.ds.query(sql, params)
         return [row['id'] for row in rows]
 
     def _recalc_kernel(self, object_type: str, record_id: Any):

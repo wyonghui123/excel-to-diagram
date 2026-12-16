@@ -686,12 +686,18 @@ class CustomerConsignmentService:
             return False
         placeholders = ', '.join('?' for _ in line_ids)
         try:
-            rows = self.ds.query(
+            clause, extra = tenant_condition(EDGE_TABLE, self.ds)
+            sql = (
                 'SELECT 1 FROM %s WHERE source_bo = ? '
                 ' AND source_id IN (%s) AND target_bo = ? '
-                " AND status = 'active' LIMIT 1"
-                % (EDGE_TABLE, placeholders),
-                [LINE_DOC_TYPE] + line_ids + ['customer_invoice_line'])
+                " AND status = 'active'"
+                % (EDGE_TABLE, placeholders))
+            params = [LINE_DOC_TYPE] + line_ids + ['customer_invoice_line']
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+            sql += ' LIMIT 1'
+            rows = self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 边表结构不完整
             logger.debug('[customer_consignment] 发票边查询跳过: %s', exc)
             return False

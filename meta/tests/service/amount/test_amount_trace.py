@@ -231,7 +231,9 @@ class TestAmountRecalc:
         with pytest.raises(AmountRecalcError) as exc:
             AmountRecalcService(ds).recalc('sales_order', 5)
         assert exc.value.rule == 'AMOUNT_RECALC_STATE_INVALID'
-        assert ds.executed == []
+        writes = [c for c in ds.executed
+                  if not c[0].lstrip().upper().startswith('PRAGMA')]
+        assert writes == []
 
     def test_unsupported_object_rejected(self):
         with pytest.raises(AmountRecalcError) as exc:

@@ -8,6 +8,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from meta.core.data_access import atomic as _atomic
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
     SCHEDULE_TABLE,
     SCOPE_BO,
@@ -252,9 +253,14 @@ class InvoiceLifecycleMixin:
 
     def cancel_schedules_for_invoice(self, invoice_id: Any) -> Dict[str, Any]:
         """取消原发票的全部应收期次（红冲后不再计划收款）。"""
-        cursor = self.ds.execute(
-            "UPDATE %s SET status = 'cancelled', updated_at = ? "
-            'WHERE invoice_id = ?' % SCHEDULE_TABLE, [_now(), invoice_id])
+        clause, extra = tenant_condition(SCHEDULE_TABLE, self.ds)
+        sql = ("UPDATE %s SET status = 'cancelled', updated_at = ? "
+               'WHERE invoice_id = ?' % SCHEDULE_TABLE)
+        params = [_now(), invoice_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        cursor = self.ds.execute(sql, params)
         return {'count': int(getattr(cursor, 'rowcount', 0) or 0)}
 
     def write_doc_flow_for_invoice(self, invoice_id: Any) -> Dict[str, Any]:

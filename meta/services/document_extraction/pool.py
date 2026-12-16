@@ -17,6 +17,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import confidence as confidence_mod
 from meta.services.document_extraction import constants as C
 from meta.services.document_extraction import identity, queue, resolvers
@@ -42,12 +43,13 @@ def _fetch(ds: Any, sql: str, params: tuple) -> List[Dict[str, Any]]:
 def header_values(ds: Any, extraction_id: int,
                   tenant_id: Optional[int]) -> Dict[str, Any]:
     """读取该抽取记录的票头字段现值（line_no=0）。"""
+    clause, extra = tenant_condition(FIELD_TABLE, ds, tenant_id)
     sql = ("SELECT field_key, field_value FROM %s "
            "WHERE extraction_id = ? AND line_no = 0" % FIELD_TABLE)
     params: List[Any] = [extraction_id]
-    if tenant_id is not None:
-        sql += ' AND tenant_id = ?'
-        params.append(tenant_id)
+    if clause:
+        sql += ' AND ' + clause
+        params += extra
     values: Dict[str, Any] = {}
     for row in _fetch(ds, sql, tuple(params)):
         key = row.get('field_key')
@@ -129,12 +131,13 @@ def finalize(
         buyer=buyer,
         supplier=supplier,
     )
+    field_clause, field_extra = tenant_condition(FIELD_TABLE, ds, tid)
     field_sql = ("SELECT field_key, line_no, confidence FROM %s "
                  "WHERE extraction_id = ? AND line_no = 0" % FIELD_TABLE)
     field_params: List[Any] = [extraction_id]
-    if tid is not None:
-        field_sql += ' AND tenant_id = ?'
-        field_params.append(tid)
+    if field_clause:
+        field_sql += ' AND ' + field_clause
+        field_params += field_extra
 
     updates = {
         'invoice_identity': invoice_identity,

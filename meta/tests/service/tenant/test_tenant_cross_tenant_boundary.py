@@ -102,6 +102,19 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B96 requisition_po_conversion（采购申请读取 / 已分配量汇总隔离）
   B97 sales_quotation_conversion_service（报价转化联查 / 累计转化量隔离）
   B98 subcontract_pricing_service（委外费率联查取价按租户隔离）
+  B99 AmountRecalcService（抬头读取 / 行 id 回查按租户收敛）
+  B100 document_extraction.resolvers（税号解析 / 供应商关系与账户联查隔离）
+  B101 document_extraction.compliance（同票 identity 行查询按租户收敛）
+  B102 document_extraction.pool（票头字段读取按租户收敛）
+  B103 PurchasePricingService（累计量 / 最近采购单取价联查隔离）
+  B104 computation_service（委外进度 PO 汇总 / 已结算发票联查隔离）
+  B105 CustomerConsignmentService（已开票引用检查按租户收敛）
+  B106 customer_invoice.common（血缘行与事实边诊断隔离）
+  B107 InvoiceConsumptionMixin（寄售消耗已开票量聚合隔离）
+  B108 InvoiceGuardMixin（有效核销存在性检查隔离）
+  B109 InvoiceLifecycleMixin（取消应收期次按租户收敛）
+  B110 InvoiceBillingMixin（订单派生开票状态读写隔离）
+  B111 ScheduleSourceMixin（到期期次清单双路径联查隔离）
 """
 
 from __future__ import annotations
@@ -7554,6 +7567,563 @@ def test_subcontract_pricing_resolve_cross_tenant_isolated(tmp_path):
         assert result['unit_price'] == 99.0
 
 
+# ---------------------------------------------------------------------------
+# B99 AmountRecalcService
+# ---------------------------------------------------------------------------
+
+def test_amount_recalc_service_cross_tenant_isolated(tmp_path):
+    from meta.services.amount_recalc_service import AmountRecalcService
+
+    ds = _ds(tmp_path, 'amount_recalc_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+                   'status TEXT, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+                   'order_id INTEGER, tenant_id INTEGER)')
+        ds.execute("INSERT INTO sales_orders (id, status, tenant_id) "
+                   "VALUES (1, 'draft', 1)")
+        ds.execute("INSERT INTO sales_orders (id, status, tenant_id) "
+                   "VALUES (2, 'draft', 2)")
+        ds.execute('INSERT INTO sales_order_lines (id, order_id, tenant_id) '
+                   'VALUES (11, 1, 1)')
+        ds.execute('INSERT INTO sales_order_lines (id, order_id, tenant_id) '
+                   'VALUES (22, 2, 2)')
+
+    svc = AmountRecalcService(ds)
+    with tenant_scope(1):
+        assert svc._load_header('sales_order', 1)['status'] == 'draft'
+        assert svc._load_header('sales_order', 2) == {}
+        assert svc._line_ids('sales_order', 1) == [11]
+        assert svc._line_ids('sales_order', 2) == []
+    with tenant_scope(2):
+        assert svc._load_header('sales_order', 2)['status'] == 'draft'
+        assert svc._load_header('sales_order', 1) == {}
+        assert svc._line_ids('sales_order', 2) == [22]
+        assert svc._line_ids('sales_order', 1) == []
+
+
+# ---------------------------------------------------------------------------
+# B100 document_extraction.resolvers
+# ---------------------------------------------------------------------------
+
+def test_document_extraction_resolvers_cross_tenant_isolated(tmp_path):
+    from meta.services.document_extraction.resolvers import (
+        resolve_org_by_tax_no,
+        resolve_supplier_by_tax_no,
+    )
+
+    ds = _ds(tmp_path, 'extraction_resolvers_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE party_tax_registrations (id INTEGER PRIMARY KEY, '
+                   'party_id INTEGER, registration_number TEXT, status TEXT, '
+                   'tenant_id INTEGER)')
+        ds.execute('CREATE TABLE parties (id INTEGER PRIMARY KEY, org_id INTEGER, '
+                   'source TEXT, status TEXT, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE party_relations (id INTEGER PRIMARY KEY, '
+                   'party2_id INTEGER, role TEXT, status TEXT, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE vendor_accounts (id INTEGER PRIMARY KEY, '
+                   'relation_id INTEGER, tenant_id INTEGER)')
+        ds.execute("INSERT INTO party_tax_registrations "
+                   "(id, party_id, registration_number, status, tenant_id) "
+                   "VALUES (1, 1, 'TAXORG1', 'active', 1)")
+        ds.execute("INSERT INTO party_tax_registrations "
+                   "(id, party_id, registration_number, status, tenant_id) "
+                   "VALUES (2, 2, 'TAXORG1', 'active', 2)")
+        ds.execute("INSERT INTO party_tax_registrations "
+                   "(id, party_id, registration_number, status, tenant_id) "
+                   "VALUES (3, 3, 'TAXSUP1', 'active', 1)")
+        ds.execute("INSERT INTO party_tax_registrations "
+                   "(id, party_id, registration_number, status, tenant_id) "
+                   "VALUES (4, 4, 'TAXSUP1', 'active', 2)")
+        ds.execute("INSERT INTO parties (id, org_id, source, status, tenant_id) "
+                   "VALUES (1, 101, 'org', 'active', 1)")
+        ds.execute("INSERT INTO parties (id, org_id, source, status, tenant_id) "
+                   "VALUES (2, 202, 'org', 'active', 2)")
+        ds.execute("INSERT INTO parties (id, org_id, source, status, tenant_id) "
+                   "VALUES (3, NULL, NULL, 'active', 1)")
+        ds.execute("INSERT INTO parties (id, org_id, source, status, tenant_id) "
+                   "VALUES (4, NULL, NULL, 'active', 2)")
+        ds.execute("INSERT INTO party_relations "
+                   "(id, party2_id, role, status, tenant_id) "
+                   "VALUES (1, 3, 'vendor', 'active', 1)")
+        ds.execute("INSERT INTO party_relations "
+                   "(id, party2_id, role, status, tenant_id) "
+                   "VALUES (2, 4, 'vendor', 'active', 2)")
+        ds.execute('INSERT INTO vendor_accounts (id, relation_id, tenant_id) '
+                   'VALUES (1, 1, 1)')
+        ds.execute('INSERT INTO vendor_accounts (id, relation_id, tenant_id) '
+                   'VALUES (2, 2, 2)')
+
+    with tenant_scope(1):
+        org = resolve_org_by_tax_no(ds, 'TAXORG1')
+        assert org['status'] == 'unique' and org['org_id'] == 101
+        supplier = resolve_supplier_by_tax_no(ds, 'TAXSUP1')
+        assert supplier['supplier_party_id'] == 3
+        assert supplier['supplier_account_id'] == 1
+    with tenant_scope(2):
+        org = resolve_org_by_tax_no(ds, 'TAXORG1')
+        assert org['status'] == 'unique' and org['org_id'] == 202
+        supplier = resolve_supplier_by_tax_no(ds, 'TAXSUP1')
+        assert supplier['supplier_party_id'] == 4
+        assert supplier['supplier_account_id'] == 2
+
+
+# ---------------------------------------------------------------------------
+# B101 document_extraction.compliance
+# ---------------------------------------------------------------------------
+
+def test_document_extraction_compliance_identity_cross_tenant_isolated(tmp_path):
+    from meta.services.document_extraction.compliance import find_rows_by_identity
+
+    ds = _ds(tmp_path, 'extraction_compliance_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE attachment_extractions (id INTEGER PRIMARY KEY, '
+                   'status TEXT, invoice_identity TEXT, tenant_id INTEGER)')
+        ds.execute("INSERT INTO attachment_extractions "
+                   "(id, status, invoice_identity, tenant_id) "
+                   "VALUES (1, 'pending', 'INV-1', 1)")
+        ds.execute("INSERT INTO attachment_extractions "
+                   "(id, status, invoice_identity, tenant_id) "
+                   "VALUES (2, 'pending', 'INV-1', 2)")
+
+    with tenant_scope(1):
+        assert [r['id'] for r in find_rows_by_identity(ds, 'INV-1')] == [1]
+    with tenant_scope(2):
+        assert [r['id'] for r in find_rows_by_identity(ds, 'INV-1')] == [2]
+
+
+# ---------------------------------------------------------------------------
+# B102 document_extraction.pool
+# ---------------------------------------------------------------------------
+
+def test_document_extraction_pool_header_values_cross_tenant_isolated(tmp_path):
+    from meta.services.document_extraction.pool import header_values
+
+    ds = _ds(tmp_path, 'extraction_pool_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE attachment_extraction_fields ('
+                   'id INTEGER PRIMARY KEY, extraction_id INTEGER, '
+                   'field_key TEXT, field_value TEXT, line_no INTEGER, '
+                   'tenant_id INTEGER)')
+        ds.execute("INSERT INTO attachment_extraction_fields "
+                   "(id, extraction_id, field_key, field_value, line_no, tenant_id) "
+                   "VALUES (1, 5, 'invoice_no', 'A-1', 0, 1)")
+        ds.execute("INSERT INTO attachment_extraction_fields "
+                   "(id, extraction_id, field_key, field_value, line_no, tenant_id) "
+                   "VALUES (2, 5, 'invoice_no', 'B-2', 0, 2)")
+
+    with tenant_scope(1):
+        assert header_values(ds, 5, None) == {'invoice_no': 'A-1'}
+    with tenant_scope(2):
+        assert header_values(ds, 5, None) == {'invoice_no': 'B-2'}
+
+
+# ---------------------------------------------------------------------------
+# B103 PurchasePricingService
+# ---------------------------------------------------------------------------
+
+def test_purchase_pricing_service_cross_tenant_isolated(tmp_path):
+    from meta.services.purchase_pricing_service import PurchasePricingService
+
+    ds = _ds(tmp_path, 'purchase_pricing_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY, '
+                   'order_no TEXT, supplier_party_id INTEGER, status TEXT, '
+                   'confirmed_date TEXT, order_date TEXT, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE purchase_order_lines (id INTEGER PRIMARY KEY, '
+                   'order_id INTEGER, item_id INTEGER, qty REAL, '
+                   'unit_price REAL, price_source TEXT, status TEXT, '
+                   'tenant_id INTEGER)')
+        ds.execute("INSERT INTO purchase_orders "
+                   "(id, order_no, supplier_party_id, status, confirmed_date, "
+                   "order_date, tenant_id) "
+                   "VALUES (1, 'PO-1', 10, 'confirmed', '2026-01-01', "
+                   "'2026-01-01', 1)")
+        ds.execute("INSERT INTO purchase_orders "
+                   "(id, order_no, supplier_party_id, status, confirmed_date, "
+                   "order_date, tenant_id) "
+                   "VALUES (2, 'PO-2', 10, 'confirmed', '2026-02-01', "
+                   "'2026-02-01', 2)")
+        ds.execute("INSERT INTO purchase_order_lines "
+                   "(id, order_id, item_id, qty, unit_price, price_source, "
+                   "status, tenant_id) "
+                   "VALUES (11, 1, 5, 3.0, 12.5, 'quotation', 'open', 1)")
+        ds.execute("INSERT INTO purchase_order_lines "
+                   "(id, order_id, item_id, qty, unit_price, price_source, "
+                   "status, tenant_id) "
+                   "VALUES (22, 2, 5, 7.0, 99.0, 'quotation', 'open', 2)")
+
+    svc = PurchasePricingService(ds)
+    with tenant_scope(1):
+        trace = {'inputs': {'item_id': 5, 'supplier_party_id': 10}}
+        assert svc._cumulative_qty(trace, 1.0) == 4.0
+        last = svc._resolve_last_po({'supplier_party_id': 10}, 5, 'CNY', trace)
+        assert last is not None and last['order_id'] == 1
+        assert float(last['unit_price']) == 12.5
+    with tenant_scope(2):
+        trace = {'inputs': {'item_id': 5, 'supplier_party_id': 10}}
+        assert svc._cumulative_qty(trace, 1.0) == 8.0
+        last = svc._resolve_last_po({'supplier_party_id': 10}, 5, 'CNY', trace)
+        assert last is not None and last['order_id'] == 2
+        assert float(last['unit_price']) == 99.0
+
+
+# ---------------------------------------------------------------------------
+# B104 computation_service._compute_subcontract_progress
+# ---------------------------------------------------------------------------
+
+def test_computation_subcontract_progress_cross_tenant_isolated(
+        tmp_path, monkeypatch):
+    from meta.services.computation_service import computation_service
+
+    monkeypatch.setattr(
+        'meta.services.computation_service.get_hook',
+        lambda name: (lambda data_source, ids: {}))
+
+    ds = _ds(tmp_path, 'computation_subcontract_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE purchase_order_lines (id INTEGER PRIMARY KEY, '
+                   'work_order_operation_id INTEGER, subcontract_scope TEXT, '
+                   'status TEXT, qty REAL, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE vendor_invoice_lines (id INTEGER PRIMARY KEY, '
+                   'order_line_id INTEGER, invoice_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE vendor_invoices (id INTEGER PRIMARY KEY, '
+                   'status TEXT, reversal_of_invoice_id INTEGER, tenant_id INTEGER)')
+        ds.execute("INSERT INTO purchase_order_lines "
+                   "(id, work_order_operation_id, subcontract_scope, status, "
+                   "qty, tenant_id) "
+                   "VALUES (1, 1, 'operation', 'open', 10.0, 1)")
+        ds.execute("INSERT INTO purchase_order_lines "
+                   "(id, work_order_operation_id, subcontract_scope, status, "
+                   "qty, tenant_id) "
+                   "VALUES (2, 2, 'operation', 'open', 20.0, 2)")
+        ds.execute('INSERT INTO vendor_invoice_lines '
+                   '(id, order_line_id, invoice_id, tenant_id) '
+                   'VALUES (1, 1, 1, 1)')
+        ds.execute('INSERT INTO vendor_invoice_lines '
+                   '(id, order_line_id, invoice_id, tenant_id) '
+                   'VALUES (2, 2, 2, 2)')
+        ds.execute("INSERT INTO vendor_invoices "
+                   "(id, status, reversal_of_invoice_id, tenant_id) "
+                   "VALUES (1, 'posted', 0, 1)")
+        ds.execute("INSERT INTO vendor_invoices "
+                   "(id, status, reversal_of_invoice_id, tenant_id) "
+                   "VALUES (2, 'posted', 0, 2)")
+
+    records = [
+        {'id': 1, 'status': 'in_progress', 'is_outside_processing': True},
+        {'id': 2, 'status': 'in_progress', 'is_outside_processing': True},
+    ]
+    with tenant_scope(1):
+        computation_service._compute_subcontract_progress(
+            records, ['subcontract_status'], data_source=ds)
+    assert {r['id']: r['subcontract_status'] for r in records} == {
+        1: 'settled', 2: 'pending_po'}
+
+    records2 = [
+        {'id': 1, 'status': 'in_progress', 'is_outside_processing': True},
+        {'id': 2, 'status': 'in_progress', 'is_outside_processing': True},
+    ]
+    with tenant_scope(2):
+        computation_service._compute_subcontract_progress(
+            records2, ['subcontract_status'], data_source=ds)
+    assert {r['id']: r['subcontract_status'] for r in records2} == {
+        1: 'pending_po', 2: 'settled'}
+
+
+# ---------------------------------------------------------------------------
+# B105 CustomerConsignmentService._invoiced
+# ---------------------------------------------------------------------------
+
+def test_customer_consignment_invoiced_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_consignment_service import (
+        CustomerConsignmentService,
+    )
+
+    ds = _ds(tmp_path, 'consignment_invoiced_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE doc_flow_edges (id INTEGER PRIMARY KEY, '
+                   'source_bo TEXT, source_id TEXT, target_bo TEXT, '
+                   'status TEXT, tenant_id INTEGER)')
+        ds.execute("INSERT INTO doc_flow_edges "
+                   "(id, source_bo, source_id, target_bo, status, tenant_id) "
+                   "VALUES (1, 'customer_consignment_consumption_line', '11', "
+                   "'customer_invoice_line', 'active', 1)")
+        ds.execute("INSERT INTO doc_flow_edges "
+                   "(id, source_bo, source_id, target_bo, status, tenant_id) "
+                   "VALUES (2, 'customer_consignment_consumption_line', '12', "
+                   "'customer_invoice_line', 'active', 2)")
+
+    svc = CustomerConsignmentService(data_source=ds)
+    with tenant_scope(1):
+        assert svc._invoiced([{'id': 11}]) is True
+        assert svc._invoiced([{'id': 12}]) is False
+    with tenant_scope(2):
+        assert svc._invoiced([{'id': 12}]) is True
+        assert svc._invoiced([{'id': 11}]) is False
+
+
+# ---------------------------------------------------------------------------
+# B106 customer_invoice.common.lineage_violations
+# ---------------------------------------------------------------------------
+
+def test_invoice_lineage_violations_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice.common import lineage_violations
+    from meta.services.customer_invoice.constants import (
+        DOC_FLOW_RULE_ID,
+        LINEAGE_TARGET_BO,
+    )
+
+    ds = _ds(tmp_path, 'invoice_lineage_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE customer_invoice_lines (id INTEGER PRIMARY KEY, '
+                   'invoice_id INTEGER, line_no INTEGER, '
+                   'original_invoice_line_id INTEGER, source_doc_type TEXT, '
+                   'source_line_id INTEGER, schedule_id INTEGER, '
+                   'shipment_line_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE doc_flow_edges (id INTEGER PRIMARY KEY, '
+                   'rule_id TEXT, source_bo TEXT, source_id TEXT, '
+                   'target_bo TEXT, target_id TEXT, status TEXT, '
+                   'tenant_id INTEGER)')
+        ds.execute("INSERT INTO customer_invoice_lines "
+                   "(id, invoice_id, line_no, shipment_line_id, tenant_id) "
+                   "VALUES (1, 100, 1, 77, 1)")
+        ds.execute("INSERT INTO customer_invoice_lines "
+                   "(id, invoice_id, line_no, shipment_line_id, tenant_id) "
+                   "VALUES (2, 100, 1, 77, 2)")
+        ds.execute("INSERT INTO doc_flow_edges "
+                   "(id, rule_id, source_bo, source_id, target_bo, target_id, "
+                   "status, tenant_id) VALUES (1, ?, 'shipment_line', '77', ?, "
+                   "'2', 'active', 2)", (DOC_FLOW_RULE_ID, LINEAGE_TARGET_BO))
+
+    with tenant_scope(1):
+        violations = lineage_violations(ds, 100)
+        assert [v['line_id'] for v in violations] == [1]
+    with tenant_scope(2):
+        assert lineage_violations(ds, 100) == []
+
+
+# ---------------------------------------------------------------------------
+# B107 InvoiceConsumptionMixin._consumed_consumption_qty
+# ---------------------------------------------------------------------------
+
+def test_invoice_consumed_consumption_qty_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+    from meta.services.customer_invoice.constants import (
+        CONSIGNMENT_DOC_FLOW_RULE_ID,
+        LINEAGE_TARGET_BO,
+    )
+
+    ds = _ds(tmp_path, 'invoice_consumption_qty_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE doc_flow_edges (id INTEGER PRIMARY KEY, '
+                   'rule_id TEXT, source_bo TEXT, source_id TEXT, '
+                   'target_bo TEXT, status TEXT, quantity REAL, '
+                   'tenant_id INTEGER)')
+        ds.execute("INSERT INTO doc_flow_edges "
+                   "(id, rule_id, source_bo, source_id, target_bo, status, "
+                   "quantity, tenant_id) "
+                   "VALUES (1, ?, 'customer_consignment_consumption_line', "
+                   "'11', ?, 'active', 4, 1)",
+                   (CONSIGNMENT_DOC_FLOW_RULE_ID, LINEAGE_TARGET_BO))
+        ds.execute("INSERT INTO doc_flow_edges "
+                   "(id, rule_id, source_bo, source_id, target_bo, status, "
+                   "quantity, tenant_id) "
+                   "VALUES (2, ?, 'customer_consignment_consumption_line', "
+                   "'12', ?, 'active', 9, 2)",
+                   (CONSIGNMENT_DOC_FLOW_RULE_ID, LINEAGE_TARGET_BO))
+
+    svc = CustomerInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        assert svc._consumed_consumption_qty(11) == 4.0
+        assert svc._consumed_consumption_qty(12) == 0.0
+    with tenant_scope(2):
+        assert svc._consumed_consumption_qty(12) == 9.0
+        assert svc._consumed_consumption_qty(11) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# B108 InvoiceGuardMixin._assert_no_active_allocation
+# ---------------------------------------------------------------------------
+
+def test_invoice_active_allocation_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+    from meta.services.customer_invoice.common import CustomerInvoiceError
+
+    ds = _ds(tmp_path, 'invoice_allocation_guard_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE payment_allocations (id INTEGER PRIMARY KEY, '
+                   'invoice_id INTEGER, amount REAL, status TEXT, '
+                   'tenant_id INTEGER)')
+        ds.execute("INSERT INTO payment_allocations "
+                   "(id, invoice_id, amount, status, tenant_id) "
+                   "VALUES (1, 100, 50, 'active', 1)")
+        ds.execute("INSERT INTO payment_allocations "
+                   "(id, invoice_id, amount, status, tenant_id) "
+                   "VALUES (2, 200, 70, 'active', 2)")
+
+    svc = CustomerInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        with pytest.raises(CustomerInvoiceError) as excinfo:
+            svc._assert_no_active_allocation(100)
+        assert excinfo.value.rule == 'INVOICE_ALLOCATION_EXISTS'
+        svc._assert_no_active_allocation(200)
+    with tenant_scope(2):
+        with pytest.raises(CustomerInvoiceError) as excinfo:
+            svc._assert_no_active_allocation(200)
+        assert excinfo.value.rule == 'INVOICE_ALLOCATION_EXISTS'
+        svc._assert_no_active_allocation(100)
+
+
+# ---------------------------------------------------------------------------
+# B109 InvoiceLifecycleMixin.cancel_schedules_for_invoice
+# ---------------------------------------------------------------------------
+
+def test_invoice_cancel_schedules_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+
+    ds = _ds(tmp_path, 'invoice_cancel_schedules_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE customer_invoice_schedules ('
+                   'id INTEGER PRIMARY KEY, invoice_id INTEGER, status TEXT, '
+                   'updated_at TEXT, tenant_id INTEGER)')
+        ds.execute("INSERT INTO customer_invoice_schedules "
+                   "(id, invoice_id, status, updated_at, tenant_id) "
+                   "VALUES (1, 100, 'planned', NULL, 1)")
+        ds.execute("INSERT INTO customer_invoice_schedules "
+                   "(id, invoice_id, status, updated_at, tenant_id) "
+                   "VALUES (2, 200, 'planned', NULL, 2)")
+
+    svc = CustomerInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        assert svc.cancel_schedules_for_invoice(100)['count'] == 1
+        assert ds.query('SELECT status FROM customer_invoice_schedules '
+                        'WHERE id = 1')[0]['status'] == 'cancelled'
+        assert svc.cancel_schedules_for_invoice(200)['count'] == 0
+    with tenant_scope(2):
+        assert ds.query('SELECT status FROM customer_invoice_schedules '
+                        'WHERE id = 2')[0]['status'] == 'planned'
+        assert svc.cancel_schedules_for_invoice(200)['count'] == 1
+        assert ds.query('SELECT status FROM customer_invoice_schedules '
+                        'WHERE id = 2')[0]['status'] == 'cancelled'
+
+
+# ---------------------------------------------------------------------------
+# B110 InvoiceBillingMixin.recompute_order_billing
+# ---------------------------------------------------------------------------
+
+def test_invoice_recompute_order_billing_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+
+    ds = _ds(tmp_path, 'invoice_order_billing_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+                   'billing_status TEXT, billing_derived_at TEXT, '
+                   'tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+                   'order_id INTEGER, qty REAL, billed_qty REAL, '
+                   'billing_relevance TEXT, tenant_id INTEGER)')
+        ds.execute('INSERT INTO sales_orders (id, tenant_id) VALUES (1, 1)')
+        ds.execute('INSERT INTO sales_orders (id, tenant_id) VALUES (2, 2)')
+        ds.execute("INSERT INTO sales_order_lines "
+                   "(id, order_id, qty, billed_qty, billing_relevance, tenant_id) "
+                   "VALUES (11, 1, 10, 10, 'delivery', 1)")
+        ds.execute("INSERT INTO sales_order_lines "
+                   "(id, order_id, qty, billed_qty, billing_relevance, tenant_id) "
+                   "VALUES (22, 2, 10, 10, 'delivery', 2)")
+
+    svc = CustomerInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        assert svc.recompute_order_billing(2)['billing_status'] == 'none'
+        assert svc.recompute_order_billing(1)['billing_status'] == 'full'
+        assert ds.query('SELECT billing_status FROM sales_orders '
+                        'WHERE id = 1')[0]['billing_status'] == 'full'
+    with tenant_scope(2):
+        assert ds.query('SELECT billing_status FROM sales_orders '
+                        'WHERE id = 2')[0]['billing_status'] is None
+        assert svc.recompute_order_billing(2)['billing_status'] == 'full'
+        assert ds.query('SELECT billing_status FROM sales_orders '
+                        'WHERE id = 2')[0]['billing_status'] == 'full'
+
+
+# ---------------------------------------------------------------------------
+# B111 ScheduleSourceMixin.list_due_schedules
+# ---------------------------------------------------------------------------
+
+def test_invoice_list_due_schedules_cross_tenant_isolated(
+        tmp_path, monkeypatch):
+    from meta.services.customer_invoice import schedule_mixin
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+    from meta.services.customer_invoice.constants import SCHEDULE_BILLING_KIND
+
+    ds = _ds(tmp_path, 'invoice_due_schedules_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+                   'order_no TEXT, status TEXT, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+                   'order_id INTEGER, line_no INTEGER, billing_relevance TEXT, '
+                   'net_amount REAL, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_schedules ('
+                   'id INTEGER PRIMARY KEY, schedule_no TEXT, line_id INTEGER, '
+                   'order_id INTEGER, schedule_kind TEXT, status TEXT, '
+                   'billing_status TEXT, promised_date TEXT, '
+                   'promised_qty REAL, billing_percent REAL, '
+                   'billing_fixed_amount REAL, billed_amount REAL, '
+                   'tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_billing_plans ('
+                   'id INTEGER PRIMARY KEY, plan_no TEXT, order_line_id INTEGER, '
+                   'due_date TEXT, billing_percent REAL, '
+                   'billing_fixed_amount REAL, billed_amount REAL, '
+                   'billing_status TEXT, tenant_id INTEGER)')
+        for tid, oid, lid, sid, pid in ((1, 1, 11, 1, 1), (2, 2, 22, 2, 2)):
+            ds.execute("INSERT INTO sales_orders "
+                       "(id, order_no, status, tenant_id) "
+                       "VALUES (?, ?, 'confirmed', ?)",
+                       (oid, 'SO-%s' % tid, tid))
+            ds.execute("INSERT INTO sales_order_lines "
+                       "(id, order_id, line_no, billing_relevance, net_amount, "
+                       "tenant_id) VALUES (?, ?, 1, 'plan', 1000, ?)",
+                       (lid, oid, tid))
+            ds.execute("INSERT INTO sales_order_schedules "
+                       "(id, schedule_no, line_id, order_id, schedule_kind, "
+                       "status, billing_status, promised_date, promised_qty, "
+                       "billing_percent, billing_fixed_amount, billed_amount, "
+                       "tenant_id) "
+                       "VALUES (?, ?, ?, ?, ?, 'planned', 'none', "
+                       "'2026-11-15', NULL, 50, NULL, 0, ?)",
+                       (sid, 'S-%s' % tid, lid, oid,
+                        SCHEDULE_BILLING_KIND, tid))
+            ds.execute("INSERT INTO sales_order_billing_plans "
+                       "(id, plan_no, order_line_id, due_date, billing_percent, "
+                       "billing_fixed_amount, billed_amount, billing_status, "
+                       "tenant_id) "
+                       "VALUES (?, ?, ?, '2026-11-15', 50, NULL, 0, "
+                       "'planned', ?)",
+                       (pid, 'P-%s' % tid, lid, tid))
+
+    svc = CustomerInvoiceService(data_source=ds)
+
+    monkeypatch.setattr(schedule_mixin, 'is_enabled', lambda flag: False)
+    with tenant_scope(1):
+        res = svc.list_due_schedules(as_of='2026-11-20')
+        assert [i['schedule_id'] for i in res['items']] == [1]
+        assert res['total'] == 1
+    with tenant_scope(2):
+        res = svc.list_due_schedules(as_of='2026-11-20')
+        assert [i['schedule_id'] for i in res['items']] == [2]
+        assert res['total'] == 1
+
+    monkeypatch.setattr(schedule_mixin, 'is_enabled', lambda flag: True)
+    with tenant_scope(1):
+        res = svc.list_due_schedules(as_of='2026-11-20')
+        assert [i['schedule_id'] for i in res['items']] == [1]
+        assert res['total'] == 1
+    with tenant_scope(2):
+        res = svc.list_due_schedules(as_of='2026-11-20')
+        assert [i['schedule_id'] for i in res['items']] == [2]
+        assert res['total'] == 1
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -7610,6 +8180,10 @@ def test_all_case_tables_are_tenant_scoped():
         'party_addresses', 'addresses',
         'inventory_issues', 'requisitions',
         'rate_records', 'rate_tables', 'rate_types',
+        'party_tax_registrations', 'vendor_accounts',
+        'vendor_invoice_lines', 'vendor_invoices',
+        'doc_flow_edges', 'payment_allocations',
+        'sales_order_billing_plans',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

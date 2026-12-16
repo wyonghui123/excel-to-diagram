@@ -16,6 +16,7 @@ from meta.core.billing_readiness import (
     quantity_check,
     state_check,
 )
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
     ALLOCATION_TABLE,
     SHIPMENT_BILLABLE_STATUSES,
@@ -167,10 +168,15 @@ class InvoiceGuardMixin:
     def _assert_no_active_allocation(self, invoice_id: Any) -> None:
         if not self._table_exists(ALLOCATION_TABLE):
             return
-        rows = self.ds.query(
+        clause, extra = tenant_condition(ALLOCATION_TABLE, self.ds)
+        sql = (
             'SELECT COALESCE(SUM(amount), 0) AS total FROM %s '
-            "WHERE invoice_id = ? AND status = 'active'" % ALLOCATION_TABLE,
-            [invoice_id])
+            "WHERE invoice_id = ? AND status = 'active'" % ALLOCATION_TABLE)
+        params = [invoice_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         total = _to_decimal(rows[0].get('total')) if rows else Decimal('0')
         if total > 0:
             raise CustomerInvoiceError(

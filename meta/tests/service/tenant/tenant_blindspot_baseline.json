@@ -137,10 +137,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/amount_recalc_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/asset_task_service.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -157,10 +153,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/computation_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
-  },
   "meta/services/condition_permission_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 7
@@ -173,36 +165,8 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/customer_consignment_service.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/billing_mixin.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/common.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/consumption_mixin.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/guard_mixin.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/lifecycle_mixin.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
   "meta/services/customer_invoice/line_build_mixin.py": {
    "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/schedule_mixin.py": {
-   "pct_dynamic": 2,
    "join_tenant": 0
   },
   "meta/services/customer_invoice_guard_interceptor.py": {
@@ -217,21 +181,9 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/document_extraction/compliance.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/document_extraction/pool.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/document_extraction/queue.py": {
    "pct_dynamic": 3,
    "join_tenant": 0
-  },
-  "meta/services/document_extraction/resolvers.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 1
   },
   "meta/services/fulfillment_routing_service.py": {
    "pct_dynamic": 1,
@@ -336,10 +288,6 @@
   "meta/services/purchase_contract_invoice_action.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/purchase_pricing_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
   },
   "meta/services/query_service.py": {
    "pct_dynamic": 0,

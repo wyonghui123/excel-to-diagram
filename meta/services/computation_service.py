@@ -19,6 +19,7 @@ from meta.core.hook_registry import get_hook
 from meta.core.models import registry, MetaComputation, RuleType
 from meta.core.rule_provider import get_rule_provider
 from meta.core.table_name_validator import validate_table_name
+from meta.core.tenant_sql_guard import tenant_condition
 # [P2 2026-10-03] 聚合函数表 / 按父分组解析: 唯一定义在 computed_subqueries (SSOT),
 # 本服务与 sort/filter 子查询构造共用同一份, 避免两处漂移。
 from meta.services.query.computed_subqueries import (
@@ -815,16 +816,28 @@ class ComputationService:
         has_open_po: Dict[Any, bool] = {}
         received: Dict[Any, float] = {}
         settled = set()
+        po_clause, po_extra = tenant_condition(
+            'purchase_order_lines', data_source)
+        vil_clause, vil_extra = tenant_condition(
+            'vendor_invoice_lines', data_source, column_prefix='vil.')
+        pol_clause, pol_extra = tenant_condition(
+            'purchase_order_lines', data_source, column_prefix='pol.')
+        vi_clause, vi_extra = tenant_condition(
+            'vendor_invoices', data_source, column_prefix='vi.')
         try:
-            rows = data_source.execute(
+            po_sql = (
                 'SELECT work_order_operation_id, '
                 'COALESCE(SUM(CASE WHEN status <> ? THEN qty ELSE 0 END), 0), '
                 'MAX(CASE WHEN status NOT IN (?, ?) THEN 1 ELSE 0 END) '
                 'FROM purchase_order_lines '
                 "WHERE subcontract_scope = 'operation' "
-                'AND work_order_operation_id IN (%s) '
-                'GROUP BY work_order_operation_id' % placeholders,
-                ['cancelled', 'cancelled', 'closed'] + ids).fetchall()
+                'AND work_order_operation_id IN (%s)' % placeholders)
+            po_params = ['cancelled', 'cancelled', 'closed'] + ids
+            if po_clause:
+                po_sql += ' AND ' + po_clause
+                po_params += po_extra
+            po_sql += ' GROUP BY work_order_operation_id'
+            rows = data_source.execute(po_sql, po_params).fetchall()
             for op_id, qty, open_flag in rows:
                 po_qty[op_id] = float(qty or 0)
                 has_open_po[op_id] = bool(open_flag)
@@ -834,7 +847,7 @@ class ComputationService:
             received = get_hook('computation.received_net_qty_by_operation')(
                 data_source, ids)
 
-            rows = data_source.execute(
+            settled_sql = (
                 'SELECT DISTINCT pol.work_order_operation_id '
                 'FROM vendor_invoice_lines vil '
                 'JOIN purchase_order_lines pol ON pol.id = vil.order_line_id '
@@ -843,7 +856,15 @@ class ComputationService:
                 'AND pol.work_order_operation_id IN (%s) '
                 "AND COALESCE(vi.status, '') NOT IN ('cancelled', 'reversed') "
                 'AND COALESCE(vi.reversal_of_invoice_id, 0) = 0'
-                % placeholders, ids).fetchall()
+                % placeholders)
+            settled_params = list(ids)
+            for clause, extra in ((vil_clause, vil_extra),
+                                  (pol_clause, pol_extra),
+                                  (vi_clause, vi_extra)):
+                if clause:
+                    settled_sql += ' AND ' + clause
+                    settled_params += extra
+            rows = data_source.execute(settled_sql, settled_params).fetchall()
             settled = {row[0] for row in rows}
         except Exception:  # noqa: BLE001 - 表/列缺失时不阻断主查询
             return

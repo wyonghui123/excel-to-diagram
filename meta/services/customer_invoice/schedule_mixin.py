@@ -45,6 +45,113 @@ logger = logging.getLogger('meta.services.customer_invoice_service')
 SPLIT_BILLING_FLAG = 'oms_split_billing'
 
 
+def _apply_scope_clauses(sql, clauses):
+    params = []
+    for clause, extra in clauses:
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+    return sql, params
+
+
+def _due_schedule_select(ds):
+    s_clause, s_extra = tenant_condition(
+        ORDER_SCHEDULE_TABLE, ds, column_prefix='s.')
+    ol_clause, ol_extra = tenant_condition(
+        ORDER_LINE_TABLE, ds, column_prefix='ol.')
+    o_clause, o_extra = tenant_condition(
+        ORDER_TABLE, ds, column_prefix='o.')
+    select_sql = (
+        "SELECT o.order_no, ol.line_no, s.id AS schedule_id, "
+        "       s.schedule_no, s.promised_date, s.order_id, "
+        "       s.line_id, s.promised_qty, "
+        "       s.billing_percent AS billing_percent, "
+        "       s.billing_fixed_amount AS billing_fixed_amount, "
+        "       COALESCE(ol.net_amount, 0) AS net_amount, "
+        "       ROUND(COALESCE(s.billing_fixed_amount, "
+        "                   COALESCE(s.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)), 4) AS period_amount, "
+        "       COALESCE(s.billed_amount, 0) AS billed_amount, "
+        "       ROUND(COALESCE(s.billing_fixed_amount, "
+        "                   COALESCE(s.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)) "
+        "             - COALESCE(s.billed_amount, 0), 4) AS remaining_amount, "
+        "       COALESCE(s.billing_status, 'none') AS billing_status, "
+        "       s.status AS schedule_status, o.status AS order_status "
+        "  FROM %s s "
+        "  JOIN %s ol ON ol.id = s.line_id "
+        "  JOIN %s o  ON o.id = ol.order_id "
+        " WHERE s.schedule_kind = ? "
+        "   AND s.status IN ('planned', 'confirmed') "
+        "   AND COALESCE(s.billing_status, 'none') != 'full' "
+        "   AND ol.billing_relevance = 'plan' "
+        "   AND s.promised_date <= ? "
+        "   AND o.status IN ('confirmed', 'closed')"
+        % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+    count_sql = (
+        'SELECT COUNT(*) AS total FROM %s s '
+        '  JOIN %s ol ON ol.id = s.line_id '
+        '  JOIN %s o  ON o.id = ol.order_id '
+        " WHERE s.schedule_kind = ? "
+        "   AND s.status IN ('planned', 'confirmed') "
+        "   AND COALESCE(s.billing_status, 'none') != 'full' "
+        "   AND ol.billing_relevance = 'plan' "
+        '   AND s.promised_date <= ? '
+        "   AND o.status IN ('confirmed', 'closed')"
+        % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+    clauses = [(s_clause, s_extra), (ol_clause, ol_extra), (o_clause, o_extra)]
+    return select_sql, count_sql, clauses
+
+
+def _due_plan_select(ds):
+    p_clause, p_extra = tenant_condition(
+        BILLING_PLAN_TABLE, ds, column_prefix='p.')
+    ol_clause, ol_extra = tenant_condition(
+        ORDER_LINE_TABLE, ds, column_prefix='ol.')
+    o_clause, o_extra = tenant_condition(
+        ORDER_TABLE, ds, column_prefix='o.')
+    select_sql = (
+        "SELECT o.order_no, ol.line_no, p.id AS schedule_id, "
+        "       p.plan_no AS schedule_no, p.due_date AS promised_date, "
+        "       ol.order_id AS order_id, p.order_line_id AS line_id, "
+        "       NULL AS promised_qty, "
+        "       p.billing_percent AS billing_percent, "
+        "       p.billing_fixed_amount AS billing_fixed_amount, "
+        "       COALESCE(ol.net_amount, 0) AS net_amount, "
+        "       ROUND(COALESCE(p.billing_fixed_amount, "
+        "                   COALESCE(p.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)), 4) AS period_amount, "
+        "       COALESCE(p.billed_amount, 0) AS billed_amount, "
+        "       ROUND(COALESCE(p.billing_fixed_amount, "
+        "                   COALESCE(p.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)) "
+        "             - COALESCE(p.billed_amount, 0), 4) AS remaining_amount, "
+        "       CASE p.billing_status WHEN 'billed' THEN 'full' "
+        "            ELSE 'none' END AS billing_status, "
+        "       CASE p.billing_status WHEN 'cancelled' THEN 'cancelled' "
+        "            ELSE 'planned' END AS schedule_status, "
+        "       o.status AS order_status "
+        "  FROM %s p "
+        "  JOIN %s ol ON ol.id = p.order_line_id "
+        "  JOIN %s o  ON o.id = ol.order_id "
+        " WHERE p.billing_status = 'planned' "
+        "   AND ol.billing_relevance = 'plan' "
+        "   AND p.due_date <= ? "
+        "   AND o.status IN ('confirmed', 'closed')"
+        % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+    count_sql = (
+        'SELECT COUNT(*) AS total FROM %s p '
+        '  JOIN %s ol ON ol.id = p.order_line_id '
+        '  JOIN %s o  ON o.id = ol.order_id '
+        " WHERE p.billing_status = 'planned' "
+        "   AND ol.billing_relevance = 'plan' "
+        '   AND p.due_date <= ? '
+        "   AND o.status IN ('confirmed', 'closed')"
+        % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+    clauses = [(p_clause, p_extra), (ol_clause, ol_extra), (o_clause, o_extra)]
+    return select_sql, count_sql, clauses
+
+
 class ScheduleSourceMixin:
     """排程/服务确认来源建单与期次行构造。"""
 
@@ -226,87 +333,27 @@ class ScheduleSourceMixin:
 
     # ------------------------------------------------------------ 到期清单
 
-    _DUE_SCHEDULE_SELECT = (
-        "SELECT o.order_no, ol.line_no, s.id AS schedule_id, "
-        "       s.schedule_no, s.promised_date, s.order_id, "
-        "       s.line_id, s.promised_qty, "
-        "       s.billing_percent AS billing_percent, "
-        "       s.billing_fixed_amount AS billing_fixed_amount, "
-        "       COALESCE(ol.net_amount, 0) AS net_amount, "
-        "       ROUND(COALESCE(s.billing_fixed_amount, "
-        "                   COALESCE(s.billing_percent, 0) / 100.0 "
-        "                   * COALESCE(ol.net_amount, 0)), 4) AS period_amount, "
-        "       COALESCE(s.billed_amount, 0) AS billed_amount, "
-        "       ROUND(COALESCE(s.billing_fixed_amount, "
-        "                   COALESCE(s.billing_percent, 0) / 100.0 "
-        "                   * COALESCE(ol.net_amount, 0)) "
-        "             - COALESCE(s.billed_amount, 0), 4) AS remaining_amount, "
-        "       COALESCE(s.billing_status, 'none') AS billing_status, "
-        "       s.status AS schedule_status, o.status AS order_status "
-        "  FROM %s s "
-        "  JOIN %s ol ON ol.id = s.line_id "
-        "  JOIN %s o  ON o.id = ol.order_id "
-        " WHERE s.schedule_kind = ? "
-        "   AND s.status IN ('planned', 'confirmed') "
-        "   AND COALESCE(s.billing_status, 'none') != 'full' "
-        "   AND ol.billing_relevance = 'plan' "
-        "   AND s.promised_date <= ? "
-        "   AND o.status IN ('confirmed', 'closed') "
-        % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
-
-    #: [OMS T13] 切读后到期清单改由新表提供（billing_status='planned' 即未开满）
-    _DUE_PLAN_SELECT = (
-        "SELECT o.order_no, ol.line_no, p.id AS schedule_id, "
-        "       p.plan_no AS schedule_no, p.due_date AS promised_date, "
-        "       ol.order_id AS order_id, p.order_line_id AS line_id, "
-        "       NULL AS promised_qty, "
-        "       p.billing_percent AS billing_percent, "
-        "       p.billing_fixed_amount AS billing_fixed_amount, "
-        "       COALESCE(ol.net_amount, 0) AS net_amount, "
-        "       ROUND(COALESCE(p.billing_fixed_amount, "
-        "                   COALESCE(p.billing_percent, 0) / 100.0 "
-        "                   * COALESCE(ol.net_amount, 0)), 4) AS period_amount, "
-        "       COALESCE(p.billed_amount, 0) AS billed_amount, "
-        "       ROUND(COALESCE(p.billing_fixed_amount, "
-        "                   COALESCE(p.billing_percent, 0) / 100.0 "
-        "                   * COALESCE(ol.net_amount, 0)) "
-        "             - COALESCE(p.billed_amount, 0), 4) AS remaining_amount, "
-        "       CASE p.billing_status WHEN 'billed' THEN 'full' "
-        "            ELSE 'none' END AS billing_status, "
-        "       CASE p.billing_status WHEN 'cancelled' THEN 'cancelled' "
-        "            ELSE 'planned' END AS schedule_status, "
-        "       o.status AS order_status "
-        "  FROM %s p "
-        "  JOIN %s ol ON ol.id = p.order_line_id "
-        "  JOIN %s o  ON o.id = ol.order_id "
-        " WHERE p.billing_status = 'planned' "
-        "   AND ol.billing_relevance = 'plan' "
-        "   AND p.due_date <= ? "
-        "   AND o.status IN ('confirmed', 'closed')"
-        % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
-
     def list_due_schedules(self, as_of: Any = None, order_id: Any = None,
                            page: int = 1, page_size: int = 50
                            ) -> Dict[str, Any]:
         """到期开票期次只读清单（不产生任何写操作）。"""
         as_of_text = _date_text(as_of) if not _blank(as_of) else _today()
         use_plan = is_enabled(SPLIT_BILLING_FLAG)
-        scope, scope_params = ('', [])
         if use_plan:
-            select = self._DUE_PLAN_SELECT
-            params: List[Any] = [as_of_text]
-            scope, scope_params = tenant_condition(
-                BILLING_PLAN_TABLE, self.ds, column_prefix='p.')
-            if scope:
-                select += ' AND ' + scope
-                params += scope_params
+            base_select, base_count, clauses = _due_plan_select(self.ds)
+            base_params: List[Any] = [as_of_text]
         else:
-            select = self._DUE_SCHEDULE_SELECT
-            params = [SCHEDULE_BILLING_KIND, as_of_text]
+            base_select, base_count, clauses = _due_schedule_select(self.ds)
+            base_params = [SCHEDULE_BILLING_KIND, as_of_text]
+        select, scope_params = _apply_scope_clauses(base_select, clauses)
+        count_sql, _ = _apply_scope_clauses(base_count, clauses)
+        params: List[Any] = base_params + scope_params
+        count_params: List[Any] = base_params + scope_params
         where = ''
         if not _blank(order_id):
             where = ' AND ol.order_id = ?'
             params.append(order_id)
+            count_params.append(order_id)
         try:
             page = max(int(page or 1), 1)
         except (TypeError, ValueError):
@@ -323,34 +370,6 @@ class ScheduleSourceMixin:
             + ' ORDER BY promised_date, order_no, schedule_no'
             + ' LIMIT ? OFFSET ?',
             params + [page_size, offset])
-        if use_plan:
-            count_sql = (
-                'SELECT COUNT(*) AS total FROM %s p '
-                '  JOIN %s ol ON ol.id = p.order_line_id '
-                '  JOIN %s o  ON o.id = ol.order_id '
-                " WHERE p.billing_status = 'planned' "
-                "   AND ol.billing_relevance = 'plan' "
-                '   AND p.due_date <= ? '
-                "   AND o.status IN ('confirmed', 'closed')"
-                % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
-            if scope:
-                count_sql += ' AND ' + scope
-            count_params = [as_of_text] + scope_params + (
-                [order_id] if not _blank(order_id) else [])
-        else:
-            count_sql = (
-                'SELECT COUNT(*) AS total FROM %s s '
-                '  JOIN %s ol ON ol.id = s.line_id '
-                '  JOIN %s o  ON o.id = ol.order_id '
-                " WHERE s.schedule_kind = ? "
-                "   AND s.status IN ('planned', 'confirmed') "
-                "   AND COALESCE(s.billing_status, 'none') != 'full' "
-                "   AND ol.billing_relevance = 'plan' "
-                '   AND s.promised_date <= ? '
-                "   AND o.status IN ('confirmed', 'closed')"
-                % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
-            count_params = [SCHEDULE_BILLING_KIND, as_of_text] + (
-                [order_id] if not _blank(order_id) else [])
         count_rows = self.ds.query(count_sql + where, count_params)
         total = int((count_rows[0] if count_rows else {}).get('total') or 0)
         items = []

@@ -11,6 +11,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.meta_repository import MetaRepository
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import constants as C
 
 TABLE = 'attachment_extractions'
@@ -49,12 +50,13 @@ def find_rows_by_identity(
     """按 identity 取同票全部抽取行（含各自 id / 状态）。"""
     if not invoice_identity:
         return []
+    clause, extra = tenant_condition(TABLE, ds, tenant_id)
     sql = ('SELECT id, status, invoice_identity FROM %s '
            'WHERE invoice_identity = ?' % TABLE)
     params: List[Any] = [invoice_identity]
-    if tenant_id is not None:
-        sql += ' AND tenant_id = ?'
-        params.append(tenant_id)
+    if clause:
+        sql += ' AND ' + clause
+        params += extra
     return _fetch(ds, sql, tuple(params))
 
 

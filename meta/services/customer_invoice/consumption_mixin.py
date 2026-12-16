@@ -176,14 +176,19 @@ class ConsumptionSourceMixin:
         if _blank(line_id) or not self._table_exists(DOC_FLOW_EDGE_TABLE):
             return 0.0
         try:
-            rows = self.ds.query(
+            clause, extra = tenant_condition(DOC_FLOW_EDGE_TABLE, self.ds)
+            sql = (
                 'SELECT COALESCE(SUM(quantity), 0) AS qty FROM %s '
                 'WHERE rule_id = ? AND source_bo = ? AND source_id = ? '
                 "AND target_bo = ? AND status = 'active'"
-                % DOC_FLOW_EDGE_TABLE,
-                [CONSIGNMENT_DOC_FLOW_RULE_ID,
-                 'customer_consignment_consumption_line', str(line_id),
-                 LINEAGE_TARGET_BO])
+                % DOC_FLOW_EDGE_TABLE)
+            params = [CONSIGNMENT_DOC_FLOW_RULE_ID,
+                      'customer_consignment_consumption_line', str(line_id),
+                      LINEAGE_TARGET_BO]
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+            rows = self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 边表结构不完整
             logger.debug('[customer_invoice] 消耗行已开票量查询跳过: %s', exc)
             return 0.0

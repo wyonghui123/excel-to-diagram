@@ -198,10 +198,17 @@ class InvoiceBillingMixin:
     def recompute_order_billing(self, order_id: Any) -> Dict[str, Any]:
         if _blank(order_id):
             return {}
-        rows = self.ds.query(
+        line_clause, line_extra = tenant_condition(ORDER_LINE_TABLE, self.ds)
+        order_clause, order_extra = tenant_condition(ORDER_TABLE, self.ds)
+        line_sql = (
             "SELECT id, qty, COALESCE(billed_qty, 0) AS billed_qty, "
             "COALESCE(billing_relevance, 'delivery') AS billing_relevance "
-            'FROM %s WHERE order_id = ?' % ORDER_LINE_TABLE, [order_id])
+            'FROM %s WHERE order_id = ?' % ORDER_LINE_TABLE)
+        line_params = [order_id]
+        if line_clause:
+            line_sql += ' AND ' + line_clause
+            line_params += line_extra
+        rows = self.ds.query(line_sql, line_params)
         statuses = []
         for row in rows:
             if row.get('billing_relevance') == 'plan':
@@ -223,10 +230,14 @@ class InvoiceBillingMixin:
             order_status = 'partial'
         else:
             order_status = 'none'
-        self.ds.execute(
+        update_sql = (
             'UPDATE %s SET billing_status = ?, billing_derived_at = ? '
-            'WHERE id = ?' % ORDER_TABLE,
-            [order_status, _now(), order_id])
+            'WHERE id = ?' % ORDER_TABLE)
+        update_params = [order_status, _now(), order_id]
+        if order_clause:
+            update_sql += ' AND ' + order_clause
+            update_params += order_extra
+        self.ds.execute(update_sql, update_params)
         return {'order_id': int(order_id), 'billing_status': order_status}
 
     def _plan_line_billing_status(self, order_line_id: Any) -> str:
