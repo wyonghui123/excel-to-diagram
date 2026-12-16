@@ -23,6 +23,7 @@ from meta.core.action_kernel import created_id
 from meta.core.doc_transform import transform
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -139,11 +140,23 @@ class SalesQuotationConversionService:
 
     def _conversions(self, quote_id: Any) -> List[Dict[str, Any]]:
         try:
-            return self.ds.query(
+            o_clause, o_extra = tenant_condition(
+                'sales_orders', self.ds, column_prefix='o.')
+            c_clause, c_extra = tenant_condition(
+                'sales_quotation_conversions', self.ds, column_prefix='c.')
+            sql = (
                 'SELECT c.id, c.order_id, c.price_mode, c.converted_at, '
                 'o.order_no FROM sales_quotation_conversions c '
-                'LEFT JOIN sales_orders o ON o.id = c.order_id '
-                'WHERE c.quote_id = ? ORDER BY c.id', [quote_id])
+                'LEFT JOIN sales_orders o ON o.id = c.order_id')
+            if o_clause:
+                sql += ' AND ' + o_clause
+            sql += ' WHERE c.quote_id = ?'
+            params = list(o_extra) + [quote_id]
+            if c_clause:
+                sql += ' AND ' + c_clause
+                params += c_extra
+            sql += ' ORDER BY c.id'
+            return self.ds.query(sql, params)
         except Exception:  # noqa: BLE001 - v297 未执行（极端部署）时视为未转化
             return []
 
@@ -404,12 +417,24 @@ class SalesQuotationConversionService:
             'quote_conversion_qty_tolerance', 100, quote), 100.0)
         converted = {}
         try:
-            rows = self.ds.query(
+            l_clause, l_extra = tenant_condition(
+                'sales_order_lines', self.ds, column_prefix='l.')
+            c_clause, c_extra = tenant_condition(
+                'sales_quotation_conversions', self.ds, column_prefix='c.')
+            sql = (
                 'SELECT l.quote_line_id AS line_id, SUM(l.qty) AS qty '
                 'FROM sales_order_lines l '
                 'JOIN sales_quotation_conversions c ON c.order_id = l.order_id '
-                'WHERE c.quote_id = ? AND l.quote_line_id IS NOT NULL '
-                'GROUP BY l.quote_line_id', [quote.get('id')])
+                'WHERE c.quote_id = ? AND l.quote_line_id IS NOT NULL')
+            params = [quote.get('id')]
+            if l_clause:
+                sql += ' AND ' + l_clause
+                params += l_extra
+            if c_clause:
+                sql += ' AND ' + c_clause
+                params += c_extra
+            sql += ' GROUP BY l.quote_line_id'
+            rows = self.ds.query(sql, params)
             converted = {row['line_id']: _num(row.get('qty')) for row in rows}
         except Exception:  # noqa: BLE001 - 表缺失时视为首次转化
             converted = {}

@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import logging
 
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.retail_common import RetailError, tenant_id
 
 logger = logging.getLogger(__name__)
@@ -71,8 +72,12 @@ def _query_one(data_source: Any, sql: str, params: List[Any]) -> Optional[Dict[s
 
 def _find_doc(data_source: Any, table: str, return_id: Any) -> Optional[Dict[str, Any]]:
     """按业务单头查未取消的库存单据表头（表头级唯一，D-R93）。"""
-    clauses = ['source_doc_type = ?', 'source_doc_id = ?', 'tenant_id = ?']
-    params: List[Any] = [SOURCE_DOC_TYPE, return_id, tenant_id()]
+    clauses = ['source_doc_type = ?', 'source_doc_id = ?']
+    params: List[Any] = [SOURCE_DOC_TYPE, return_id]
+    clause, extra = tenant_condition(table, data_source)
+    if clause:
+        clauses.append(clause)
+        params.extend(extra)
     if table == RECEIPT_HEADER_TABLE:
         clauses.append('doc_type = ?')
         params.append(RECEIPT_DOC_TYPE)
@@ -97,10 +102,14 @@ def _find_line(data_source: Any, table: str, header_col: str,
 
 def _next_line_no(data_source: Any, table: str, header_col: str,
                   header_id: Any) -> int:
-    row = _query_one(
-        data_source,
-        'SELECT COALESCE(MAX(line_no), 0) + 1 AS next_no FROM %s WHERE %s = ?'
-        % (table, header_col), [header_id]) or {}
+    clause, extra = tenant_condition(table, data_source)
+    sql = ('SELECT COALESCE(MAX(line_no), 0) + 1 AS next_no FROM %s WHERE %s = ?'
+           % (table, header_col))
+    params: List[Any] = [header_id]
+    if clause:
+        sql += ' AND ' + clause
+        params.extend(extra)
+    row = _query_one(data_source, sql, params) or {}
     return int(row.get('next_no') or 1)
 
 

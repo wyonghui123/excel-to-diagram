@@ -691,9 +691,14 @@ def _cleanup_blob(storage, stored) -> None:
     if not getattr(stored, 'created', False):
         return
     try:
-        row = _one(_ds().execute(
-            'SELECT COUNT(*) AS n FROM %s WHERE storage_key = ?'
-            % ATTACHMENT_TABLE, (stored.storage_key,)))
+        clause, extra = tenant_condition(ATTACHMENT_TABLE, _ds())
+        sql = ('SELECT COUNT(*) AS n FROM %s WHERE storage_key = ?'
+               % ATTACHMENT_TABLE)
+        params = [stored.storage_key]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        row = _one(_ds().execute(sql, tuple(params)))
         if row and int(row['n']) == 0:
             storage.delete(stored.storage_key)
     except Exception:

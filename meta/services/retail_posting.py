@@ -17,6 +17,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.retail_common import tenant_id
 
 logger = logging.getLogger(__name__)
@@ -40,11 +41,16 @@ def _issue_service(data_source):
 def find_issue(data_source: Any, transaction_id: Any) -> Optional[Dict[str, Any]]:
     """按零售交易查既有出库单（表缺失返回 ``None``）。"""
     try:
-        rows = data_source.query(
-            'SELECT id, issue_no, status FROM %s '
-            'WHERE source_doc_type = ? AND source_doc_id = ? '
-            'ORDER BY id LIMIT 1' % HEADER_TABLE,
-            [SOURCE_DOC_TYPE, transaction_id])
+        clause, extra = tenant_condition(HEADER_TABLE, data_source)
+        sql = ('SELECT id, issue_no, status FROM %s '
+               'WHERE source_doc_type = ? AND source_doc_id = ?'
+               % HEADER_TABLE)
+        params = [SOURCE_DOC_TYPE, transaction_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        sql += ' ORDER BY id LIMIT 1'
+        rows = data_source.query(sql, params)
     except Exception:  # noqa: BLE001 - 精简夹具缺表
         return None
     return dict(rows[0]) if rows else None
@@ -52,8 +58,13 @@ def find_issue(data_source: Any, transaction_id: Any) -> Optional[Dict[str, Any]
 
 def _store_org(data_source: Any, store_id: Any) -> Any:
     try:
-        rows = data_source.query(
-            'SELECT org_id FROM %s WHERE id = ?' % LOCATION_TABLE, [store_id])
+        clause, extra = tenant_condition(LOCATION_TABLE, data_source)
+        sql = 'SELECT org_id FROM %s WHERE id = ?' % LOCATION_TABLE
+        params = [store_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = data_source.query(sql, params)
     except Exception:  # noqa: BLE001 - 夹具缺表
         return None
     return rows[0].get('org_id') if rows else None

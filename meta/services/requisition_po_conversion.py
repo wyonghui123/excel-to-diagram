@@ -22,6 +22,7 @@ from meta.core.doc_flow_attach import attach_edge
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -194,10 +195,16 @@ class RequisitionToPoService:
 
     # ------------------------------------------------------------------ 读
     def _load_requisition(self, requisition_id: int) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT id, requisition_no, status, requester_org_id, deliver_to_org_id, '
-            'deliver_to_location_id, need_date, description FROM %s WHERE id = ?'
-            % _requisition_table(), [requisition_id])
+        table = _requisition_table()
+        clause, extra = tenant_condition(table, self.ds)
+        sql = ('SELECT id, requisition_no, status, requester_org_id, deliver_to_org_id, '
+               'deliver_to_location_id, need_date, description FROM %s WHERE id = ?'
+               % table)
+        params = [requisition_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ConversionError('采购申请不存在: %s' % requisition_id,
                                   'REQUISITION_NOT_FOUND')
@@ -254,10 +261,16 @@ class RequisitionToPoService:
         return picked
 
     def _remaining_qty(self, requisition_line_id: int, line_qty: Any) -> float:
-        rows = self.ds.query(
-            'SELECT COALESCE(SUM(qty), 0) AS allocated FROM %s '
-            "WHERE demand_bo = 'requisition' AND demand_line_id = ? AND status = ?"
-            % _allocation_table(), [requisition_line_id, _ALLOCATION_ACTIVE])
+        table = _allocation_table()
+        clause, extra = tenant_condition(table, self.ds)
+        sql = ('SELECT COALESCE(SUM(qty), 0) AS allocated FROM %s '
+               "WHERE demand_bo = 'requisition' AND demand_line_id = ? AND status = ?"
+               % table)
+        params = [requisition_line_id, _ALLOCATION_ACTIVE]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         allocated = float(rows[0].get('allocated') or 0) if rows else 0.0
         return float(line_qty or 0) - allocated
 

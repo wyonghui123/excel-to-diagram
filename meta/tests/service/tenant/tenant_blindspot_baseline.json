@@ -146,7 +146,7 @@
    "join_tenant": 0
   },
   "meta/services/attachment_service.py": {
-   "pct_dynamic": 2,
+   "pct_dynamic": 1,
    "join_tenant": 0
   },
   "meta/services/attribute_promotion_service.py": {
@@ -349,18 +349,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/requisition_po_conversion.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/retail_posting.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/retail_return_posting.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/reversal_primitives.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -373,10 +361,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/sales_quotation_conversion_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
-  },
   "meta/services/salesperson_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -384,10 +368,6 @@
   "meta/services/sourcing_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/subcontract_pricing_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
   },
   "meta/services/supplier_uninvoiced_actions.py": {
    "pct_dynamic": 0,

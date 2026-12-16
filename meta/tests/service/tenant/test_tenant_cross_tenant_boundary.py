@@ -96,6 +96,12 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B90 ShipmentService（取号就绪探测 / 单据类型分类读取收敛）
   B91 PartyAddressService（默认地址联查 / 客户档案伙伴回查隔离）
   B92 PurchaseOrderFulfillmentService（采购抬头读取 / 行统计计划联查隔离）
+  B93 retail_posting（零售过账库存单据 / 门店组织回查隔离）
+  B94 retail_return_posting（退货单头查找 / 行号取号隔离）
+  B95 attachment_service（未引用字节清理回查按租户收敛）
+  B96 requisition_po_conversion（采购申请读取 / 已分配量汇总隔离）
+  B97 sales_quotation_conversion_service（报价转化联查 / 累计转化量隔离）
+  B98 subcontract_pricing_service（委外费率联查取价按租户隔离）
 """
 
 from __future__ import annotations
@@ -7271,6 +7277,283 @@ def test_purchase_order_fulfillment_cross_tenant_isolated(tmp_path):
         assert svc._fetch_line_stats('l.order_id = ?', [1]) == []
 
 
+# ---------------------------------------------------------------------------
+# B93 retail_posting
+# ---------------------------------------------------------------------------
+
+def test_retail_posting_issue_lookup_and_store_org_cross_tenant(tmp_path):
+    from meta.services import retail_posting
+
+    ds = _ds(tmp_path, 'retail_posting_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_issues ('
+            'id INTEGER PRIMARY KEY, issue_no TEXT, status TEXT, '
+            'source_doc_type TEXT, source_doc_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE locations ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_issues VALUES "
+            "(1, 'ISS-1', 'posted', 'retail_transaction', 500, 1), "
+            "(2, 'ISS-2', 'posted', 'retail_transaction', 500, 2)")
+        ds.execute('INSERT INTO locations VALUES (10, 1, 1), (20, 2, 2)')
+
+    with tenant_scope(1):
+        assert retail_posting.find_issue(ds, 500)['id'] == 1
+        assert retail_posting._store_org(ds, 10) == 1
+        assert retail_posting._store_org(ds, 20) is None
+    with tenant_scope(2):
+        assert retail_posting.find_issue(ds, 500)['id'] == 2
+        assert retail_posting._store_org(ds, 20) == 2
+        assert retail_posting._store_org(ds, 10) is None
+
+
+# ---------------------------------------------------------------------------
+# B94 retail_return_posting
+# ---------------------------------------------------------------------------
+
+def test_retail_return_posting_find_doc_and_next_line_no_cross_tenant(tmp_path):
+    from meta.services import retail_return_posting as rr
+
+    ds = _ds(tmp_path, 'retail_return_posting_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE deliveries ('
+            'id INTEGER PRIMARY KEY, source_doc_type TEXT, '
+            'source_doc_id INTEGER, doc_type TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, line_no INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO deliveries VALUES "
+            "(1, 'retail_return', 700, 'retail_return', 'posted', 1), "
+            "(2, 'retail_return', 700, 'retail_return', 'posted', 2)")
+        ds.execute(
+            'INSERT INTO delivery_lines VALUES '
+            '(1, 10, 1, 1), (2, 10, 2, 1), '
+            '(3, 10, 1, 2), (4, 10, 2, 2), (5, 10, 5, 2)')
+
+    with tenant_scope(1):
+        row = rr._find_doc(ds, rr.RECEIPT_HEADER_TABLE, 700)
+        assert row['id'] == 1
+        assert rr._next_line_no(
+            ds, rr.RECEIPT_LINE_TABLE, 'delivery_id', 10) == 3
+    with tenant_scope(2):
+        row = rr._find_doc(ds, rr.RECEIPT_HEADER_TABLE, 700)
+        assert row['id'] == 2
+        assert rr._next_line_no(
+            ds, rr.RECEIPT_LINE_TABLE, 'delivery_id', 10) == 6
+
+
+# ---------------------------------------------------------------------------
+# B95 attachment_service
+# ---------------------------------------------------------------------------
+
+class _FakeBlobStorage:
+    def __init__(self):
+        self.deleted = []
+
+    def delete(self, key):
+        self.deleted.append(key)
+
+
+class _FakeStoredBlob:
+    def __init__(self, key):
+        self.storage_key = key
+        self.created = True
+
+
+def test_attachment_cleanup_blob_cross_tenant_scoped(tmp_path, monkeypatch):
+    import meta.services.attachment_service as att
+
+    ds = _ds(tmp_path, 'attachment_cleanup_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE attachments ('
+            'id INTEGER PRIMARY KEY, storage_key TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO attachments VALUES (1, 'tenants/2/blob', 2)")
+    monkeypatch.setattr(att, '_data_source', ds)
+
+    # 租户 1 视角：该 key 无本租户元数据引用 → 可清理
+    storage1 = _FakeBlobStorage()
+    with tenant_scope(1):
+        att._cleanup_blob(storage1, _FakeStoredBlob('tenants/2/blob'))
+    assert storage1.deleted == ['tenants/2/blob']
+
+    # 租户 2 视角：本租户仍引用该 key → 不删除
+    storage2 = _FakeBlobStorage()
+    with tenant_scope(2):
+        att._cleanup_blob(storage2, _FakeStoredBlob('tenants/2/blob'))
+    assert storage2.deleted == []
+
+
+# ---------------------------------------------------------------------------
+# B96 requisition_po_conversion
+# ---------------------------------------------------------------------------
+
+def test_requisition_po_conversion_reads_cross_tenant(tmp_path):
+    from meta.services.requisition_po_conversion import (
+        ConversionError,
+        RequisitionToPoService,
+        _allocation_table,
+        _requisition_table,
+    )
+
+    ds = _ds(tmp_path, 'requisition_conversion_tenant.db')
+    req_table = _requisition_table()
+    alloc_table = _allocation_table()
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s ('
+            'id INTEGER PRIMARY KEY, requisition_no TEXT, status TEXT, '
+            'requester_org_id INTEGER, deliver_to_org_id INTEGER, '
+            'deliver_to_location_id INTEGER, need_date TEXT, '
+            'description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)'
+            % req_table)
+        ds.execute(
+            'CREATE TABLE %s ('
+            'id INTEGER PRIMARY KEY, demand_bo TEXT, demand_line_id INTEGER, '
+            'qty REAL, status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)'
+            % alloc_table)
+        ds.execute(
+            "INSERT INTO %s VALUES "
+            "(1, 'REQ-1', 'approved', 1, 1, NULL, '2026-12-20', '', 1), "
+            "(2, 'REQ-2', 'approved', 2, 2, NULL, '2026-12-20', '', 2)"
+            % req_table)
+        ds.execute(
+            "INSERT INTO %s VALUES "
+            "(1, 'requisition', 11, 4, 'active', 1), "
+            "(2, 'requisition', 11, 10, 'active', 2)"
+            % alloc_table)
+
+    svc = RequisitionToPoService(ds)
+    with tenant_scope(1):
+        assert svc._load_requisition(1)['id'] == 1
+        with pytest.raises(ConversionError):
+            svc._load_requisition(2)
+        assert svc._remaining_qty(11, 10) == 6.0
+    with tenant_scope(2):
+        assert svc._load_requisition(2)['id'] == 2
+        with pytest.raises(ConversionError):
+            svc._load_requisition(1)
+        assert svc._remaining_qty(11, 10) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# B97 sales_quotation_conversion_service
+# ---------------------------------------------------------------------------
+
+def test_sales_quotation_conversion_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_quotation_conversion_service import (
+        QuotationConversionError,
+        SalesQuotationConversionService,
+    )
+
+    ds = _ds(tmp_path, 'quote_conversion_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_quotation_conversions ('
+            'id INTEGER PRIMARY KEY, quote_id INTEGER, order_id INTEGER, '
+            'price_mode TEXT, converted_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_orders ('
+            'id INTEGER PRIMARY KEY, order_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines ('
+            'id INTEGER PRIMARY KEY, order_id INTEGER, quote_line_id INTEGER, '
+            'qty REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO sales_quotation_conversions VALUES "
+            "(1, 100, 1, 'copy', '2026-01-01', 1), "
+            "(2, 100, 2, 'copy', '2026-01-01', 2), "
+            "(3, 200, 20, 'copy', '2026-01-01', 2)")
+        ds.execute(
+            "INSERT INTO sales_orders VALUES (1, 'SO-1', 1), (2, 'SO-2', 2), "
+            "(20, 'SO-20', 2)")
+        ds.execute(
+            'INSERT INTO sales_order_lines VALUES '
+            '(1, 1, 1, 2, 1), (2, 2, 1, 3, 2), (3, 20, 1, 50, 2)')
+
+    svc = SalesQuotationConversionService(ds)
+    svc._param = lambda code, default=None, quote=None: (
+        True if 'allow_multiple' in code else 100)
+    with tenant_scope(1):
+        rows = svc._conversions(100)
+        assert [r['order_no'] for r in rows] == ['SO-1']
+        # 本租户无 quote 200 的转化行 → 不触发超量
+        svc._assert_qty_control(
+            {'id': 200}, [{'id': 1, 'line_no': 1, 'qty': 10,
+                           'convert_qty': 6}])
+    with tenant_scope(2):
+        rows = svc._conversions(100)
+        assert [r['order_no'] for r in rows] == ['SO-2']
+        with pytest.raises(QuotationConversionError):
+            svc._assert_qty_control(
+                {'id': 200}, [{'id': 1, 'line_no': 1, 'qty': 10,
+                               'convert_qty': 6}])
+
+
+# ---------------------------------------------------------------------------
+# B98 subcontract_pricing_service
+# ---------------------------------------------------------------------------
+
+def test_subcontract_pricing_resolve_cross_tenant_isolated(tmp_path):
+    from meta.services.subcontract_pricing_service import (
+        RATE_TYPE_PROCESSING,
+        SubcontractPricingService,
+    )
+
+    ds = _ds(tmp_path, 'subcontract_pricing_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE rate_types ('
+            'id INTEGER PRIMARY KEY, code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE rate_tables ('
+            'id INTEGER PRIMARY KEY, status TEXT, type TEXT, party_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE rate_records ('
+            'id INTEGER PRIMARY KEY, keys TEXT, rate REAL, value REAL, '
+            'currency TEXT, priority INTEGER, valid_from TEXT, '
+            'valid_to TEXT, status TEXT, rate_table_id INTEGER, '
+            'rate_type_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO rate_types VALUES "
+            "(1, '%s', 1), (2, '%s', 2)" % (RATE_TYPE_PROCESSING,
+                                           RATE_TYPE_PROCESSING))
+        ds.execute(
+            "INSERT INTO rate_tables VALUES "
+            "(1, 'approved', 'subcontract', NULL, 1), "
+            "(2, 'approved', 'subcontract', NULL, 2)")
+        ds.execute(
+            "INSERT INTO rate_records VALUES "
+            "(1, '{}', 12, NULL, 'CNY', 1, '2026-01-01', '2026-12-31', "
+            "'active', 1, 1, 1), "
+            "(2, '{}', 99, NULL, 'CNY', 1, '2026-01-01', '2026-12-31', "
+            "'active', 2, 2, 2)")
+
+    svc = SubcontractPricingService(ds)
+    with tenant_scope(1):
+        result = svc.resolve(10, 100, 'good', '2026-06-01')
+        assert result['rate_record_id'] == 1
+        assert result['unit_price'] == 12.0
+    with tenant_scope(2):
+        result = svc.resolve(10, 100, 'good', '2026-06-01')
+        assert result['rate_record_id'] == 2
+        assert result['unit_price'] == 99.0
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -7325,6 +7608,8 @@ def test_all_case_tables_are_tenant_scoped():
         'customer_consignment_consumptions',
         'customer_consignment_consumption_lines',
         'party_addresses', 'addresses',
+        'inventory_issues', 'requisitions',
+        'rate_records', 'rate_tables', 'rate_types',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

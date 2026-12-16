@@ -13,26 +13,43 @@
 
 import json
 from datetime import date, datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from meta.core.rate_record_match import (
     in_window, is_blank, keys_match, order_key)
 from meta.core.coercion import today_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 RATE_TYPE_PROCESSING = 'subcontract_processing_fee'
 RATE_TYPE_REWORK = 'subcontract_rework_fee'
 DEFECT_TYPES = ('good', 'process_defect', 'material_defect')
 
-_RECORD_SQL = (
-    'SELECT rr.id, rr.keys, rr.rate, rr.value, rr.currency, rr.priority, '
-    ' rr.valid_from, rr.valid_to '
-    'FROM rate_records rr '
-    'JOIN rate_tables rt ON rt.id = rr.rate_table_id '
-    'JOIN rate_types ty ON ty.id = rr.rate_type_id '
-    "WHERE ty.code = ? AND rr.status = 'active' AND rt.status = 'approved' "
-    " AND rt.type = 'subcontract' "
-    ' AND (rt.party_id IS NULL OR rt.party_id = ?)'
-)
+
+def _record_sql(ds, rate_type: str,
+                supplier_party_id: int) -> Tuple[str, list]:
+    rr_clause, rr_extra = tenant_condition(
+        'rate_records', ds, column_prefix='rr.')
+    rt_clause, rt_extra = tenant_condition(
+        'rate_tables', ds, column_prefix='rt.')
+    ty_clause, ty_extra = tenant_condition(
+        'rate_types', ds, column_prefix='ty.')
+    sql = (
+        'SELECT rr.id, rr.keys, rr.rate, rr.value, rr.currency, rr.priority, '
+        ' rr.valid_from, rr.valid_to '
+        'FROM rate_records rr '
+        'JOIN rate_tables rt ON rt.id = rr.rate_table_id '
+        'JOIN rate_types ty ON ty.id = rr.rate_type_id '
+        "WHERE ty.code = ? AND rr.status = 'active' AND rt.status = 'approved' "
+        " AND rt.type = 'subcontract' "
+        ' AND (rt.party_id IS NULL OR rt.party_id = ?)'
+    )
+    params = [rate_type, int(supplier_party_id)]
+    for clause, extra in ((rr_clause, rr_extra), (rt_clause, rt_extra),
+                          (ty_clause, ty_extra)):
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+    return sql, params
 
 
 def _day(value: Any) -> str:
@@ -102,7 +119,8 @@ class SubcontractPricingService:
         requested = defect_type if defect_type in DEFECT_TYPES else 'good'
         rate_type = RATE_TYPE_REWORK if is_rework else RATE_TYPE_PROCESSING
         day = _day(on_date)
-        rows = self.ds.query(_RECORD_SQL, [rate_type, int(supplier_party_id)])
+        sql, params = _record_sql(self.ds, rate_type, supplier_party_id)
+        rows = self.ds.query(sql, params)
 
         best: Optional[Dict[str, Any]] = None
         best_key = None
