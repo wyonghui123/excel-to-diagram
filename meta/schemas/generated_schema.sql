@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-16 06:54:28.819410
+-- 生成时间: 2026-12-16 09:11:11.741917
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -2005,7 +2005,7 @@ CREATE TABLE IF NOT EXISTS channel_inbound_events (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     shop_id INTEGER NOT NULL,
-    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
+    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'order_cancel_push', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
     external_event_id VARCHAR(128) NOT NULL,
     payload_hash VARCHAR(64) NOT NULL,
     payload TEXT NOT NULL,

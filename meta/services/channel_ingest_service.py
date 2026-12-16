@@ -16,8 +16,9 @@ from meta.services.channel_common import (
 )
 
 EVENT_TYPES = (
-    'order_push', 'order_update', 'after_sale_push', 'refund_push',
-    'waybill_push', 'shipment_push', 'platform_message', 'auth_event',
+    'order_push', 'order_update', 'order_cancel_push', 'after_sale_push',
+    'refund_push', 'waybill_push', 'shipment_push', 'platform_message',
+    'auth_event',
 )
 RAW_TYPES = ('order', 'refund')
 
@@ -129,6 +130,8 @@ class ChannelIngestService:
         return scoped_rows(self.ds, sql, params, self.EVENT_TABLE)
 
     def _default_processor(self, event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if event.get('event_type') == 'order_cancel_push':
+            return self._process_cancel_event(event)
         if event.get('event_type') not in (
                 'order_push', 'order_update', 'refund_push'):
             return None
@@ -142,6 +145,36 @@ class ChannelIngestService:
             as_int(event.get('shop_id')), raw_type, external_no, payload,
             external_status=normalized.get('external_status'),
             actor='system:ingest')
+
+    def _process_cancel_event(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        payload = loads_json(event.get('payload'), {}) or {}
+        adapter = get_adapter(
+            self._shop(as_int(event.get('shop_id')))['channel_code'])
+        normalized = adapter.parse_order(payload) if adapter else payload
+        external_no = normalized.get('external_order_no') or \
+            payload.get('external_order_no')
+        if not external_no:
+            return {'ignored': True, 'reason': 'EXTERNAL_ORDER_NO_REQUIRED'}
+        ext_rows = scoped_rows(
+            self.ds,
+            'SELECT sales_order_id FROM channel_order_exts WHERE shop_id = ? '
+            'AND external_order_no = ? ORDER BY id DESC LIMIT 1',
+            [as_int(event.get('shop_id')), str(external_no)],
+            'channel_order_exts')
+        if not ext_rows:
+            return {'ignored': True, 'reason': 'ORDER_EXT_NOT_FOUND',
+                    'external_order_no': str(external_no)}
+        from meta.services.channel_order_change_service import (
+            ChannelOrderChangeService,
+        )
+        result = ChannelOrderChangeService(self.ds).cancel_order(
+            as_int(ext_rows[0].get('sales_order_id')),
+            reason_code=str(normalized.get('cancel_reason_code') or
+                            payload.get('reason_code') or 'PLATFORM_CANCEL'),
+            reason=normalized.get('cancel_reason') or payload.get('reason'),
+            source='platform_event',
+            actor='system:ingest')
+        return {'order_cancel': result}
 
     def process_event(self, event_id: int,
                       processor: Optional[Callable[[Dict[str, Any]], Any]] = None,

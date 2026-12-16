@@ -13,6 +13,9 @@ from meta.services.channel_common import OmniError, as_int
 from meta.services.channel_exception_service import ChannelExceptionService
 from meta.services.channel_ingest_service import ChannelIngestService
 from meta.services.channel_listing_service import ChannelListingService
+from meta.services.channel_order_change_service import (
+    ChannelOrderChangeService,
+)
 from meta.services.channel_order_map_service import ChannelOrderMapService
 from meta.services.channel_rule_service import ChannelRuleService
 from meta.services.channel_shop_service import ChannelShopService
@@ -499,6 +502,84 @@ def audit_channel_fulfillment_risks():
             moment=body.get('now') or None,
             collect_hours=body.get('collect_hours') or 24,
             stalled_hours=body.get('stalled_hours') or 72)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 取消/改址/缺货
+@ecommerce_bp.route('/orders/<int:order_id>/cancel', methods=['POST'])
+@require_permission('sales_order:update')
+def cancel_channel_order(order_id: int):
+    body = _body()
+    try:
+        result = ChannelOrderChangeService(_ds()).cancel_order(
+            order_id,
+            reason_code=body.get('reason_code') or 'PLATFORM_CANCEL',
+            reason=body.get('reason'),
+            source=body.get('source') or 'platform',
+            notify_platform=bool(body.get('notify_platform', True)),
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/address-change',
+                    methods=['POST'])
+@require_permission('sales_order:update')
+def change_channel_order_address(order_id: int):
+    body = _body()
+    try:
+        result = ChannelOrderChangeService(_ds()).request_address_change(
+            order_id,
+            changes=body.get('changes') or body.get('fields') or {},
+            delivery_id=body.get('delivery_id'),
+            reason_code=body.get('reason_code') or 'reroute',
+            external_ref_no=body.get('external_ref_no'),
+            external_status=body.get('external_status'),
+            fee_amount=body.get('fee_amount'),
+            currency=body.get('currency'),
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/orders/<int:order_id>/shortage', methods=['POST'])
+@require_permission('sales_order:update')
+def handle_channel_order_shortage(order_id: int):
+    body = _body()
+    try:
+        result = ChannelOrderChangeService(_ds()).handle_shortage(
+            order_id,
+            fulfillment_line_id=body.get('fulfillment_line_id'),
+            short_qty=body.get('short_qty'),
+            reason=body.get('reason') or 'out_of_stock',
+            evidence=body.get('evidence'),
+            strategy=body.get('strategy'),
+            substitute_item_id=body.get('substitute_item_id'),
+            consent=body.get('consent'),
+            approved=body.get('approved'),
+            actor=_actor(), moment=body.get('now') or None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@ecommerce_bp.route('/change-requests/<int:change_request_id>/carrier-result',
+                    methods=['POST'])
+@require_permission('sales_order:update')
+def record_channel_change_carrier_result(change_request_id: int):
+    body = _body()
+    try:
+        result = ChannelOrderChangeService(_ds()).record_change_result(
+            change_request_id,
+            external_ref_no=body.get('external_ref_no'),
+            external_status=body.get('external_status'),
+            fee_amount=body.get('fee_amount'),
+            currency=body.get('currency'),
+            actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})

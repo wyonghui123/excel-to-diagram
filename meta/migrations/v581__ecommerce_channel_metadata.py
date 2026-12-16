@@ -58,7 +58,7 @@ TABLE_SQLS = (
         updated_by VARCHAR(200),
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         shop_id INTEGER NOT NULL,
-        event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
+        event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('order_push', 'order_update', 'order_cancel_push', 'after_sale_push', 'refund_push', 'waybill_push', 'shipment_push', 'platform_message', 'auth_event')),
         external_event_id VARCHAR(128) NOT NULL,
         payload_hash VARCHAR(64) NOT NULL,
         payload TEXT NOT NULL,
@@ -259,6 +259,7 @@ NEW_ENUMS = (
     ('channel_inbound_event_type', '渠道入站事件类型', 'locked', (
         ('order_push', '订单推送', 'ORDER_PUSH'),
         ('order_update', '订单更新', 'ORDER_UPDATE'),
+        ('order_cancel_push', '订单取消推送', 'ORDER_CANCEL_PUSH'),
         ('after_sale_push', '售后推送', 'AFTER_SALE_PUSH'),
         ('refund_push', '退款推送', 'REFUND_PUSH'),
         ('waybill_push', '面单推送', 'WAYBILL_PUSH'),

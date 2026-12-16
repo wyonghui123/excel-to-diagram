@@ -358,6 +358,11 @@ class ChannelRuleService:
                 'reason_code': reason_code, 'task_id': task_id,
                 'released_reservation_ids': released}
 
+    def release_order_locks(self, sales_order_id: int,
+                            reason: str = 'cancelled') -> List[int]:
+        """公开预占释放入口（P1-T5 取消协同复用，避免跨服务调用私有方法）。"""
+        return self._release_order_locks(sales_order_id, reason=reason)
+
     def _release_order_locks(self, sales_order_id: int,
                              reason: str = 'cancelled') -> List[int]:
         if not table_has_column(self.ds, 'inventory_reservations', 'id'):

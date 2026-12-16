@@ -19,6 +19,7 @@ DEFAULT_CAPABILITIES: Dict[str, bool] = {
     'return_label': False,
     'pickup_feedback': False,
     'inventory_push': False,
+    'cancel_feedback': False,
 }
 
 
@@ -85,6 +86,10 @@ class ChannelAdapterBase:
 
     def query_tracking(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
         """轨迹查询：返回 accepted / status / events / last_event_at。"""
+        raise NotImplementedError
+
+    def notify_order_cancel(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        """订单取消回传平台（需按 sales_order_id / external_order_no 幂等）。"""
         raise NotImplementedError
 
 

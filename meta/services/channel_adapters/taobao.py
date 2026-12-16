@@ -18,7 +18,7 @@ from meta.services.channel_adapter_registry import (
 EVENT_TYPE_MAP = {
     'trade_create': 'order_push',
     'trade_update': 'order_update',
-    'trade_close': 'order_update',
+    'trade_close': 'order_cancel_push',
     'refund_create': 'refund_push',
     'aftersale_create': 'after_sale_push',
     'waybill_create': 'waybill_push',
@@ -40,6 +40,7 @@ class TaobaoAdapter(ChannelAdapterBase):
             'return_label': True,
             'pickup_feedback': True,
             'inventory_push': True,
+            'cancel_feedback': True,
         }
 
     def authorize_url(self, state: str) -> str:
@@ -243,6 +244,15 @@ class TaobaoAdapter(ChannelAdapterBase):
                     'error_message': '缺少 external_order_no / pickup_id'}
         return {'accepted': True,
                 'external_ref': 'TB-PICKUP:%s' % pickup_id}
+
+    def notify_order_cancel(self, config: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        external_order_no = str(data.get('external_order_no') or '')
+        if not external_order_no:
+            return {'accepted': False, 'error_code': 'ORDER_REQUIRED',
+                    'error_message': '缺少 external_order_no'}
+        return {'accepted': True,
+                'external_ref': 'TB-CANCEL:%s' % external_order_no}
 
 
 register_adapter(TaobaoAdapter())

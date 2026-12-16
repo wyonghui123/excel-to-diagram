@@ -82,7 +82,7 @@ fields:
     db_column: event_type
     max_length: 32
     required: true
-    enum_values: [order_push, order_update, after_sale_push, refund_push, waybill_push, shipment_push, platform_message, auth_event]
+    enum_values: [order_push, order_update, order_cancel_push, after_sale_push, refund_push, waybill_push, shipment_push, platform_message, auth_event]
     description: 归一化事件类型
     semantics:
       meaning: 归一化事件类型
