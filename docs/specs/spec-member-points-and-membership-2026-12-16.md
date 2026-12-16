@@ -1,0 +1,273 @@
+# Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）
+
+| 项 | 内容 |
+|---|---|
+| 日期 | 2026-12-16 |
+| 状态 | **v0.1**（独立成文；O4-T1..T6 已落地并冻结为本域基线，后续按 M2–M5 迭代） |
+| 范围 | `domain=member`：会员账户 / 身份 / 等级 / 积分成长账本 / 同意 / 合并回滚 / 渠道能力矩阵 / 会员 PII |
+| 上游母 spec | [`spec-omnichannel-module-scope-2026-12-15.md`](./spec-omnichannel-module-scope-2026-12-15.md) v0.8 §2.5、§3.5、§4.7、§6.5、§7.5、§11.3（O4-T1..T6） |
+| 关联 spec | [`spec-pii-permission-adaptation-2026-12-15.md`](./spec-pii-permission-adaptation-2026-12-15.md)（PII reveal 统一入口与权限适配） |
+| 契约归属 | 本 spec 生效后，积分与会员域的**口径变更、分期任务、接口与守卫**以本文件为准；与母 spec 冲突处按 §1.3「对齐修订」执行 |
+| 迁移真源 | `meta/migrations/v587__omni_member_metadata.py`（唯一建表/种子处；不得新增重复会员表） |
+
+---
+
+## 0. 实现契约摘要（执行期只读本节）
+
+1. **单一事实源**：会员域只用 7 张表 `member_accounts / member_identities / member_tiers / member_growth_ledgers / member_consents / member_merge_logs / member_channel_capabilities`；禁止 `omni_member*` 第二套表；禁止会员域读写 `customer_accounts`；订单/零售表不存会员明细或积分字段。注册会员必须挂已有 `parties`（`party_type='person'`）。
+2. **身份与登录**：`member_identities` 是外部身份（平台 open_id / union_id / 手机号 hash / 邮箱 hash / 匿名 id）的唯一真源；`status` 仅 `active / unbound / replaced`；同一 `(tenant_id, channel_code, identity_type, identity_value_hash)` 仅允许 1 条 `active`。冲突一律返回 `MEMBER_IDENTITY_CONFLICT`（含候选账户与合并建议）并写审计，禁止静默覆盖。
+3. **账本 append-only**：`member_growth_ledgers` 与 `member_merge_logs` 的 DB 触发器拦截**全部** `UPDATE/DELETE`；任何冲正、过期、合并迁移、解绑回滚都只能**追加**流水。
+4. **余额口径（D-MP-01）**：
+   - `points_balance = max(0, Σ points_delta WHERE status='posted')`
+   - `growth_total = max(0, Σ growth_delta WHERE status='posted')`
+   - `member_accounts.points_balance / growth_total` 仅为缓存；`recompute_member` 可对账修复并写 `omni.member.ledger_recomputed` 审计。
+   - **过期不在查询时按墙钟过滤**：由 `expire_points(moment)` 扫描到期的 `earn` 批次，按成员维度 FIFO 剩余额度追加 `change_type='expire'` 负数流水（`biz_key='expire:{origin_ledger_id}'`、`source_doc_type='expire_job'`、`source_doc_id=原流水id`），原流水 `status` 恒为 `posted`。因此过期任务必须按计划运行，重算只修缓存不替代过期。
+5. **幂等**：唯一索引 `(tenant_id, biz_key)`；重复提交返回 `{posted: False, idempotent: True, entry, balance, tier, hits}`，不重复计分（幂等分支不含 `capability` 键，见 §3.4）。
+6. **负余额禁令**：`points_delta < 0` 且不足时事务回滚、写 `tasks(task_kind='member_points_insufficient', code='member_points_insufficient:{member_id}:{biz_key}')`、发 `omni.member.points_insufficient`，抛 `MEMBER_POINTS_INSUFFICIENT`（HTTP 409，`details` 含 `required/available/shortfall`）。退货冲正不足时扣至 0，并在 `calc_basis.adjusted=true` 留痕 + 写任务。
+7. **等级只升不降（默认）**：`member_tiers.downgrade_enabled=0`；命中更高 `rank` 且 `growth_total >= min_growth` 才升级，写 `omni.member.tier_changed`；降级仅在 M4 按 tier 显式开启后生效。
+8. **同意门禁**：`member_consents` 记录 `consent_type ∈ privacy_policy/membership_terms/marketing_sms/marketing_push/marketing_email/platform_data_sharing`、`channel`（默认 `global`）、`status ∈ granted/revoked`、`policy_version`、证据（时间/来源/文本版本/操作人/IP/设备）；未同意或已撤回一律拒绝 `MEMBER_CONSENT_REQUIRED` 并写 `omni.member.consent_denied`。渠道精确行优先，无渠道行回退 `global`。关闭账户前必须无未终止的营销授权（`marketing_sms/marketing_push/marketing_email`）且积分余额为 0。
+9. **能力矩阵**：`member_channel_capabilities` 共 13 渠道 × 6 能力 = 78 行种子（自营 `global/pos/web/miniprogram` 除 `stored_value_sync` 外 `supported`；平台渠道默认 `unsupported`）。`supported` 放行；`limited` 放行并返回命中行以透传 `limitation_note`（降级而非静默）；未配置、`unsupported`、`is_enabled=0`、不在 `[valid_from, valid_to)` 一律拒绝 `MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED`（`details` 含 `channel_code/capability/support_status/configured/limitation_note`）。
+10. **PII 最小化**：手机号明文仅存 `member_accounts.primary_phone`（`pii.level=L3 / mask=last4 / revealable=true / reveal_permission=member_account:sensitive_read`）；`member_identities.identity_value` 只存掩码值，`identity_value_hash` 存不可逆摘要；列表、聚合、读模型与日志默认掩码，明文仅经统一 `/api/member/pii/reveal`（转发 PII reveal 服务，权限 + 审计）。
+11. **测试入口**：`python d:\filework\test.py --root d:\filework\omni-impl-worktree --file <相对路径,...>`（禁 pytest）；本域回归禁新增失败，历史 8 条基线失败不属本域。
+
+---
+
+## 1. 背景、边界与对齐修订
+
+### 1.1 背景
+
+O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分账本、同意、合并、能力矩阵的服务/API/迁移/测试落地。随着积分与会员成为独立演进域（过期调度、订单接线、运营管理 API、合规治理），单列本 spec 承接后续需求，避免与全渠道主 spec 混杂；母 spec 仍保留总览与任务索引。
+
+### 1.2 范围与不在范围
+
+| 在范围 | 不在范围（另行 spec/阶段） |
+|---|---|
+| 会员账户与状态机、OneID 绑定/换绑/合并/拆分 | 储值卡、礼品卡、余额支付（能力位 `stored_value_sync` 恒 `unsupported`） |
+| 积分/成长账本、幂等、冲正、过期、对账 | 积分商城、优惠券核销、券积分兑换 |
+| 等级规则、成长升级与有效期 | 付费会员订阅、自动续费 |
+| 同意记录与营销/平台同步门禁 | 平台开放 API 具体实现、平台侧积分接口对接 |
+| 渠道能力矩阵声明与降级 | 跨租户合并、跨品牌会员通 |
+| 会员 PII 掩码与 reveal 权限 | 全库 PII 规范本身（见 PII 专 spec） |
+
+### 1.3 与母 spec 的对齐修订（本 spec 生效）
+
+| 编号 | 母 spec 位置/原表述 | 本 spec 口径（以代码实现为准） | 原因 |
+|---|---|---|---|
+| A-MP-1 | §2.5.4 「余额 = Σ posted 且 (expires_at IS NULL OR expires_at > now)」 | 余额 = Σ posted（含已追加的 expire 负数流水），不在查询时按 `expires_at` 过滤 | 触发器拦截全表 UPDATE，不能把原流水改 `status='expired'`；墙钟过滤会造成余额跳变且与 fifo 消耗不可对账（D-MP-01） |
+| A-MP-2 | §2.5.4 「触发器拦截金额字段 UPDATE」 | 触发器拦截 `member_growth_ledgers` / `member_merge_logs` 全部 UPDATE 与 DELETE | 实现按整表只追加，防止绕过改 `status/biz_key` |
+| A-MP-3 | §2.5.4 未明确 limited 返回结构 | `earn_for_order` 返回 `capability` 行（含 `support_status/limitation_note`）；`unsupported/未配置/停用/过期` 才拒绝 | O4-T6 降级断言（D-MP-02） |
+| A-MP-4 | §2.5.6 合并回滚未列循环/幂等细则 | 合并/拆分均以 `member_merge_logs` 快照 + `merge:{source}:{target}` / `unmerge:{...}` 幂等键；合并链成环拒绝 `MEMBER_MERGE_CYCLE` | O4-T2 已落地 |
+
+---
+
+## 2. 对象模型（冻结基线，字段细节见 v587 与 `meta/schemas/member_*.yaml`）
+
+| 表 | 用途与关键约束 | 关键状态/枚举 |
+|---|---|---|
+| `member_accounts` | 会员主档：`member_no` 唯一、`party_id` 唯一、`primary_phone_hash` 唯一；`primary_phone` 明文（L3 可 reveal）；`tier_id`、`points_balance`、`growth_total`、`tier_valid_until` 为派生/缓存字段 | `status ∈ active/frozen/merged/closed` |
+| `member_identities` | 外部身份：`(tenant_id, channel_code, identity_type, identity_value_hash)`；`status ∈ active/unbound/replaced`；同键仅 1 条 active（部分唯一索引）；`identity_value` 存掩码 | 渠道枚举 `channel_code`；身份类型 `phone_hash/email_hash/open_id/union_id/anonymous_id/...` |
+| `member_tiers` | 等级定义：`tier_code` 唯一、`rank` 唯一；`min_growth`、`valid_months`、`downgrade_enabled`、`benefits` JSON、`is_active` | 种子：normal(rank1,0) / silver(rank2,1000) / gold(rank3,5000)，默认 `downgrade_enabled=0` |
+| `member_growth_ledgers` | 积分/成长 append-only 事实表：`biz_key` 唯一；`change_type ∈ earn/redeem/expire/adjust/reverse`；`source_doc_type ∈ sales_order/retail_transaction/sales_return/retail_return/manual/expire_job`；`calc_basis` 计算依据 JSON；`expires_at` 批次过期时间 | `status` 恒 `posted`（D-MP-01） |
+| `member_consents` | 同意事实：`consent_type ∈ privacy_policy/membership_terms/marketing_sms/marketing_push/marketing_email/platform_data_sharing`；`channel` 默认 `'global'`；唯一键 `(tenant_id, member_id, consent_type, channel)`；`status ∈ granted/revoked`；含 `policy_version`、证据 JSON、`granted_at/revoked_at` | 模板化 `platform_sync_stopped` 事件 |
+| `member_merge_logs` | 合并/拆分/注销解绑审计：`action ∈ merge/unmerge/unbind`；`snapshot` JSON（身份/账本/等级/授权快照）；append-only 触发器 | 支撑守恒与回滚；注销时记录解绑 |
+| `member_channel_capabilities` | 渠道能力声明：唯一键 `(tenant_id, channel_code, capability)`；`support_status ∈ supported/limited/unsupported`；`limitation_note`、`valid_from NOT NULL`、`valid_to`、`is_enabled` | 能力 `identity_bind/points_sync/tier_sync/coupon_sync/stored_value_sync/order_history_read` |
+
+**派生字段与对账**：`member_accounts.points_balance / growth_total` 由 `MemberGrowthService._refresh_member` 在每次入账/冲正/过期/合并后刷新；`recompute_member` 全量重算并对比缓存，修复后写审计。
+
+---
+
+## 3. 领域规则契约
+
+### 3.1 账户状态机与注册
+
+- 状态迁移（`ALLOWED_TRANSITIONS`）：仅 `active → frozen`、`frozen → active`、`active → closed`；`merged` 由合并内部写入，`merged → active` 仅由拆分回滚恢复；`closed` 为终态。非法转换抛 `MEMBER_STATUS_TRANSITION_INVALID`（409）。
+- 关闭前瞻校验：积分余额必须为 0；不得存在 `status='granted'` 的营销类授权（`marketing_sms / marketing_push / marketing_email`）；否则分别抛 `MEMBER_CLOSE_BALANCE_NOT_ZERO` / `MEMBER_CONSENT_ACTIVE_ON_CLOSE`（409）。关闭时将其 `active` 身份置 `unbound`（`unbind_reason='account_closed: ...'`），并在 `member_merge_logs` 追加 `action='unbind'` 快照。
+- 注册：`phone` 归一化后判重（`normalize_phone` 非法抛 `MEMBER_PHONE_INVALID`）；`register_channel` 非法抛 `MEMBER_CHANNEL_INVALID`；手机号已存在返回 `MEMBER_IDENTITY_CONFLICT`（含候选账户），允许后续走合并；传入 `party_id` 时校验存在/`person` 类型/未被注册（`MEMBER_PARTY_NOT_FOUND` / `MEMBER_PARTY_NOT_PERSON` / `MEMBER_PARTY_ALREADY_REGISTERED`），未传则自动建 `parties(source='member_register')`；并发唯一冲突映射 `MEMBER_ACCOUNT_CONFLICT`（409）。
+- 状态变更/合并/拆分均写 `audit_logs` 并 emit 对应 `omni.member.*` 事件；关闭账户不物理删表。
+
+### 3.2 身份、归并与拆分
+
+- `bind_identity`：同一身份重复绑定同账户幂等返回；绑定到其他账户抛 `MEMBER_IDENTITY_CONFLICT`；写前校验渠道能力（见 §3.5 `identity_bind`）。
+- `rebind_identity`：旧身份置 `replaced`、新身份 `active`，保留 `replaced` 追溯；写 `omni.member.identity_rebound`。
+- `unbind_identity`：必须填解绑原因（否则 `MEMBER_UNBIND_REASON_REQUIRED`），非 active 身份拒绝（`MEMBER_IDENTITY_NOT_ACTIVE`）；置 `unbound`，发事件；历史合并日志保留。
+- `merge_accounts(source, target, reason, biz_key=...)`：必填来源/目标/原因；禁止自合并、来源已合并、任一方非 `active`、合并链成环；身份迁移（冲突身份置 `replaced` 留痕不静默覆盖）、积分/成长通过账本流水迁移（守恒）、等级取较高 `rank`、同意按新账户重新归一（冲突升级为 granted 时需保留证据）；写快照到 `member_merge_logs(action='merge')` 与 `omni.member.merged`；幂等键 `merge:{source}:{target}`。
+- `unmerge_accounts`：仅 `action='merge'` 且未拆分过可拆；来源账户必须为 `active`；依据快照将身份、积分/成长（追加回滚流水，不足时按 §0.6 规则留痕）、等级、同意恢复；写 `action='unmerge'` 与 `omni.member.unmerged`；幂等。
+- 注销后手机号 hash 清理与合并快照仍保留（仅掩码）。
+
+### 3.3 积分与成长账本
+
+- 计分规则走 `order_processing_rules(rule_type='member_earn')` + `OmniRuleEngine`；种子：
+  - `MEMBER_EARN_POINTS_DEFAULT`（优先级 800，命中 `order_completed` 且 `paid_amount>0`，动作 `earn_points`，`rate=1`，`basis=paid_amount`，`exclude_shipping=true`）；
+  - `MEMBER_EARN_GROWTH_DEFAULT`（810，`earn_growth`，`growth_rate=1`，同基数与运费口径）；
+  - `MEMBER_EARN_TIER_UPGRADE`（820，条件 `member_tier_rank>=1`，动作 `tier_upgrade`，`downgrade_enabled=false`）。
+- `earn_for_order`：按订单/渠道/会员组装输入，命中规则汇总 `points/growth` 后一次 `post_entry`；同订单重复调用按 `biz_key` 幂等；平台渠道先过 `points_sync` 能力校验（见 §3.5）；返回值含 `hits / balance / tier / capability`。
+- `post_entry`：事务内重算余额；`points_delta<0` 不足即回滚 + 任务 + 事件 + 409；成功写 `omni.member.points_posted`；`points_delta` 可为浮点，但 `min` 截断到 0 不得为负。
+- `redeem(member, points, biz_key, remark, actor)` / `adjust(member, points_delta, growth_delta, biz_key, remark, actor)` 均委托 `post_entry`；`redeem` 仅扣积分不扣成长；`adjust` 允许双调。当前 HTTP 层由 `POST /api/member/ledger/entries`（`member_growth_ledger:adjust`）统一落账，专用兑换/调账运营 API 在 M3（MP-T8）补齐。
+- `reverse_for_return`：按退货数量/实退金额计算冲正；已消耗导致积分不足时扣至 0，`calc_basis.adjusted=true` 并写任务；原消费券/优惠不计入。
+- `expire_points(moment=None, actor=None)`：扫描 `earn` 中 `expires_at<=moment` 且未生成 `expire:{id}` 的流水，按 FIFO 剩余额度追加 expire 负数流水（金额 = min(原批次积分, FIFO 剩余, 当前余额)）；返回 `expired_count / total_points_expired / entries`；可重复执行（幂等）。
+- `recompute_member`：以账本为准回写两个缓存字段；`changed=false` 表示一致。
+- 列表查询：按会员/时间/类型/来源单据分页；所有对外金额为 `points_delta` 与 `growth_delta`，禁止暴露内部 `calc_basis` 中未脱敏信息（calc_basis 仅返回安全摘要）。
+
+### 3.4 等级与能力降级口径
+
+- `_evaluate_tier`：按 `rank` 降序寻找 `is_active=1 AND min_growth<=growth_total` 的最高等级；仅当 `rank > 当前 rank` 时升级（默认不降）；升级写 `member_accounts.tier_id/tier_valid_until`（按 `valid_months`）并发 `omni.member.tier_changed`。
+- 平台渠道入账经 `ensure_capability(member_channel, 'points_sync')`：
+  - `supported`：正常入账；
+  - `limited`：**仍入账**，返回 `capability` 行供上层展示 `limitation_note`（降级不阻断）；
+  - `unsupported / 未配置 / is_enabled=0 / 过期`：抛 `MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED`，写拒绝审计（`configured` 区分未配置与已配置）。
+- 自营渠道（`SELF_CHANNELS`：global/pos/web/miniprogram 等）不查平台能力矩阵，直接入账。
+
+### 3.5 能力矩阵解析优先级
+
+`ensure_capability(channel_code, capability)` 判定顺序：
+1. `(tenant, channel, capability)` 无行 → 拒绝（`configured=false`, `support_status='unsupported'`, `limitation_note` 空）；
+2. `is_enabled=0` → 拒绝（`configured=true`）；
+3. `now < valid_from` 或（`valid_to` 非空且 `now >= valid_to`）→ 拒绝；
+4. `support_status='unsupported'` → 拒绝；
+5. `limited` → 返回行（放行 + 限制说明透传）；
+6. `supported` → 返回行。
+
+**与 PII/同意的分工**：能力矩阵只管「渠道是否允许某能力」；同意管「用户是否授权」；两者独立，均通过才可执行对应动作。
+
+### 3.6 同意门禁
+
+- 记录：`record_consent` 按 `(tenant_id, member_id, consent_type, channel)` upsert，写 `status='granted'`、`policy_version`（必填，否则 `MEMBER_CONSENT_POLICY_VERSION_REQUIRED`）与证据；消费者不在 `active` 拒绝（`MEMBER_ACCOUNT_NOT_ACTIVE`）；类型/渠道/状态非法分别抛 `MEMBER_CONSENT_TYPE_INVALID / MEMBER_CONSENT_CHANNEL_INVALID / MEMBER_CONSENT_STATUS_INVALID`。撤回走 `revoke_consent`（`MEMBER_CONSENT_NOT_FOUND` 当记录不存在；写 `revoked_at` 与审计，不删历史）。
+- 判定：`ensure_consent`（及营销/平台同步门禁封装）先查渠道精确行，其次 `global`；无记录视为未同意。拒绝写 `consent_denied` 审计并抛 `MEMBER_CONSENT_REQUIRED`。
+- 平台同步（`platform_data_sharing`）同意撤回时发 `omni.member.platform_sync_stopped`（供 M2 接线通知平台/下游停止同步）。
+- 营销类授权（`marketing_sms / marketing_push / marketing_email`）直接约束对外触达；关闭账户前必须全部撤回。
+
+### 3.7 PII 与 reveal
+
+- `member_accounts.primary_phone` 是会员域唯一明文手机号落点；API 列表/详情默认输出掩码（保留前 3 后 4），`primary_phone_hash` 不可逆。
+- 明文 reveal 统一入口：`POST /api/member/pii/reveal`（`member_api.py` 绑定 `login_required` 后转发 `meta/api/pii_reveal_api.py:reveal_pii_payload`，`object_type='member_account'`、`field='primary_phone'`）；必须同时满足：
+  1. 具备 `member_account:sensitive_read`（由 PII 适配层按 `member_account.yaml` 的 `reveal_permission` 校验）；
+  2. 请求字段为可 reveal 字段（`primary_phone`）；其他字段拒绝；
+  3. 每次 reveal 写 `audit_logs`（对象类型 `member_account`、字段、操作人、原因/工单），不缓存明文；
+  4. 无权限 403，不支持字段 4xx，会员不存在 404。
+- `member_identities.identity_value` 仅掩码，不允许 reveal 身份原值。
+
+---
+
+## 4. API 与权限矩阵（冻结基线）
+
+### 4.1 端点（`meta/api/member_api.py`，前缀 `/api/member`）
+
+| 方法 | 路径 | 说明 | 权限 |
+|---|---|---|---|
+| POST | `/api/member/accounts` | 注册会员 | `member_account:create` |
+| GET | `/api/member/accounts/{member_id}` | 详情（掩码） | `member_account:read` |
+| POST | `/api/member/accounts/{member_id}/status` | 状态变更（含关闭前校验） | `member_account:update` |
+| POST | `/api/member/accounts/{member_id}/merge` | 合并会员（路径 id 为被合并来源会员，body `target_member_id`） | `member_account:update` |
+| POST | `/api/member/accounts/{member_id}/unmerge` | 拆分会话（回滚合并；路径 id 为原来源会员） | `member_account:update` |
+| POST | `/api/member/accounts/{member_id}/unbind-identity` | 解绑身份 | `member_identity:update` |
+| POST | `/api/member/identities/bind` | 绑定身份 | `member_identity:create` |
+| POST | `/api/member/identities/{identity_id}/rebind` | 换绑身份 | `member_identity:update` |
+| POST | `/api/member/ledger/entries` | 记一笔账本流水（人工入账/调账） | `member_growth_ledger:adjust` |
+| GET | `/api/member/accounts/{member_id}/ledger` | 会员账本流水 | `member_growth_ledger:read` |
+| POST | `/api/member/accounts/{member_id}/recompute` | 重算缓存对账 | `member_growth_ledger:adjust` |
+| POST | `/api/member/consents` | 记录/更新同意 | `member_consent:create` 或 `member_consent:update` |
+| GET | `/api/member/accounts/{member_id}/consents` | 查询会员同意 | `member_consent:read` |
+| POST | `/api/member/pii/reveal` | 会员 PII reveal（转发 `reveal_pii_payload`，统一权限+审计） | `member_account:sensitive_read`（由 PII 适配层校验） |
+
+完整路由表以 `meta/api/member_api.py`（`member_bp`，`url_prefix='/api/member'`）为准，共 14 个端点。当前**尚未提供**：会员列表检索、等级管理、能力矩阵管理、合并日志查询、独立兑换/调账/撤回同意端点，分别由 M3 任务卡补齐；任何新增端点必须在 `member_bp` 注册并补权限种子与 403 测试。
+
+### 4.2 错误码（统一错误体 `{code, message, details}`）
+
+| 域 | 代码 |
+|---|---|
+| 账户 | `MEMBER_ACCOUNT_NOT_FOUND`(404)、`MEMBER_ACCOUNT_NOT_ACTIVE`(409/400)、`MEMBER_ACCOUNT_CONFLICT`(409)、`MEMBER_ACCOUNT_REQUIRED`、`MEMBER_STATUS_INVALID`、`MEMBER_STATUS_TRANSITION_INVALID`(409)、`MEMBER_CLOSE_BALANCE_NOT_ZERO`(409)、`MEMBER_CONSENT_ACTIVE_ON_CLOSE`(409)、`MEMBER_PARTY_NOT_FOUND`(404)、`MEMBER_PARTY_NOT_PERSON`(400)、`MEMBER_PARTY_ALREADY_REGISTERED`(409)、`MEMBER_NO_GENERATION_FAILED`、`MEMBER_PARTY_CODE_FAILED`、`MEMBER_TIER_NOT_FOUND` |
+| 身份/能力 | `MEMBER_PHONE_INVALID`、`MEMBER_CHANNEL_INVALID`、`MEMBER_MEMBER_ID_REQUIRED`、`MEMBER_IDENTITY_TYPE_INVALID`、`MEMBER_IDENTITY_VALUE_REQUIRED`、`MEMBER_IDENTITY_NOT_FOUND`(404)、`MEMBER_IDENTITY_NOT_ACTIVE`、`MEMBER_IDENTITY_CONFLICT`(409)、`MEMBER_SHOP_REQUIRED`、`MEMBER_UNBIND_REASON_REQUIRED`、`MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED` |
+| 合并/拆分 | `MEMBER_MERGE_SELF`、`MEMBER_MERGE_REASON_REQUIRED`、`MEMBER_ALREADY_MERGED`(409)、`MEMBER_MERGE_CYCLE`(409)、`MEMBER_NOT_MERGED`、`MEMBER_MERGE_LOG_NOT_FOUND`(404)、`MEMBER_MERGE_LOG_UNAVAILABLE` |
+| 账本 | `MEMBER_LEDGER_UNAVAILABLE`、`MEMBER_LEDGER_CHANGE_TYPE_INVALID`、`MEMBER_LEDGER_BIZ_KEY_REQUIRED`、`MEMBER_LEDGER_SOURCE_TYPE_INVALID`、`MEMBER_LEDGER_POST_FAILED`、`MEMBER_POINTS_INSUFFICIENT`(409)、`MEMBER_EARN_SOURCE_REQUIRED`、`MEMBER_REVERSE_SOURCE_REQUIRED`、`MEMBER_REVERSE_SOURCE_NOT_FOUND` |
+| 同意 | `MEMBER_CONSENT_TYPE_INVALID`、`MEMBER_CONSENT_CHANNEL_INVALID`、`MEMBER_CONSENT_STATUS_INVALID`、`MEMBER_CONSENT_POLICY_VERSION_REQUIRED`、`MEMBER_CONSENT_UNAVAILABLE`、`MEMBER_CONSENT_NOT_FOUND`(404)、`MEMBER_CONSENT_REQUIRED` |
+
+所有拒绝动作必须写审计或拒绝事件（见 §3）。
+
+### 4.3 权限种子（v587 `PERMISSION_SEED`，共 21 项）
+
+`member_account:read / create / update / delete / view_pii / sensitive_read`、`member_identity:read / create / update`、`member_tier:read / create / update / delete`、`member_growth_ledger:read / adjust`、`member_consent:read / create / update`、`member_merge_log:read`、`member_channel_capability:read / update`。
+
+新增端点必须复用或补充权限种子并通过 `permission_sync_service` 同步；金额/敏感操作（调账、PII reveal、注销）默认走上述专用权限，不复用普通 update。
+
+---
+
+## 5. 守卫与测试门禁（已完成基线）
+
+| 类别 | 守卫/测试 | 文件 |
+|---|---|---|
+| 架构守卫 | 订单/渠道服务不读写会员明细表；订单表无会员/积分/等级列；会员域不复用 `customer_accounts`；`v587` 含 `member_accounts.party_id` | `meta/tests/omni/test_omni_ssot_guard.py`（O4-T6 新增 2 条） |
+| 迁移契约 | 7 表/枚举/权限/等级/78 行能力/3 条计分规则种子与 schema 契约 | `meta/tests/omni/test_omni_member_metadata_contract.py` |
+| 账户与合并 | 注册冲突、身份幂等/冲突、合并迁移+幂等、拆分守恒、手机号 hash 清理 | `meta/tests/omni/test_omni_member_service.py` |
+| 账本 | 幂等、缓存重算、超扣拒绝不落流水+任务、规则计分/等级、limited 降级/停用/过期拒绝、重复提交与超扣并发保护 | `meta/tests/omni/test_omni_member_growth_service.py` |
+| 同意 | upsert/审计/撤回、营销门禁、渠道精确优先/global 回退、平台同步停止事件 | `meta/tests/omni/test_omni_member_consent_service.py` |
+| API 权限 | 注册/详情/合并/拆分/状态、数据范围、能力拒绝 409 | `meta/tests/omni/test_omni_member_api.py` |
+| PII reveal | 主手机号 reveal 权限/审计/别名路由、掩码列表 | `meta/tests/api/test_pii_reveal_all.py`（L946+） |
+
+验收命令（统一入口）：
+
+```
+python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tests/omni/test_omni_member_growth_service.py,meta/tests/omni/test_omni_member_service.py,meta/tests/omni/test_omni_member_consent_service.py,meta/tests/omni/test_omni_member_api.py,meta/tests/omni/test_omni_member_metadata_contract.py,meta/tests/omni/test_omni_ssot_guard.py,meta/tests/api/test_pii_reveal_all.py
+```
+
+---
+
+## 6. 分期与任务卡（后续演进）
+
+### M2 · 订单/退货/平台接线（优先，P0）
+
+| 任务 | 依据 | 实现要点 | 出口条件 |
+|---|---|---|---|
+| MP-T1 订单完成积分入账接线 | 母 spec §4.7；本 spec §3.3 | 订单 `completed` 事件回调 `MemberGrowthService.earn_for_order`；`biz_key` 由来源单据确定（`sales_order:{id}` / `retail_transaction:{id}`），重复事件幂等；平台渠道 `points_sync` limited 透传提示、unsupported 拒绝但**不阻塞订单完成**（记录拒绝任务/审计）；失败重试不造成双倍积分 | 订单完成/重放各 1 次流水；平台 unsupported 订单仍可完成且留拒绝痕迹；E2E 覆盖 |
+| MP-T2 退货/取消冲正接线 | 母 spec §2.5.4；本 spec §3.3 | 确认退货/整单取消回调 `reverse_for_return`；按原单 `biz_key` 关联，部分退货累计不超原积分；已花完按扣至 0 + `adjusted=true` + 任务；原积分未入账不得冲正 | 部分/多次退累计正确；超扣不产生负余额；幂等重放不重复冲正 |
+| MP-T3 平台同步门禁接线 | 母 spec §2.5.5；本 spec §3.5/§3.6 | 平台数据同步前校验 `platform_data_sharing` 同意 + 对应渠道能力（如 `points_sync/tier_sync/order_history_read`）；撤回同意触发 `platform_sync_stopped` 下游通知；无同意拒绝并写审计 | 撤回同意后同步被阻断；limited 能力透传话术；单测 + 接线测试 |
+| MP-T4 营销触达同意门禁接线 | 母 spec §2.5.5 | 短信/push/邮件入口统一调营销同意门禁；拒绝记录 `consent_denied`（含触达类型/活动）；渠道精确优先 | 三类营销各覆盖未同意拒绝、同意放行、global 回退 |
+
+### M3 · 运营管理 API（P1）
+
+| 任务 | 实现要点 | 出口条件 |
+|---|---|---|
+| MP-T5 等级管理 API | 复用 `member_tier:*` 权限；`tier_code`/`rank` 唯一校验；`min_growth` 单调递增校验；已被会员引用的等级只允许改名称/权益/有效期，不允许降 rank 或删除；`downgrade_enabled` 仅显式开启才生效；变更写审计 | CRUD + 冲突/引用拒绝 + 403 + 审计测试 |
+| MP-T6 能力矩阵管理 API | `GET/PUT /api/member/channel-capabilities`（`member_channel_capability:read/update`）；`valid_from <= valid_to` 校验；`limited/unsupported` 必须填 `limitation_note`；变更写审计；默认种子不可物理删，仅可停用/改有效期 | 读写/校验/审计/权限测试 |
+| MP-T7 会员查询与合并日志 API | 会员分页检索（手机号后 4 位/会员号/等级/状态，手机号精确查询走 hash）、合并/拆分日志列表（`member_merge_log:read`）与账本筛选（类型/来源单据/时间）；全部输出掩码 | 检索命中/脱敏/权限测试 |
+| MP-T8 人工调账与兑换加强 | 基于 `POST /api/member/ledger/entries`（`member_growth_ledger:adjust`）或新增专用端点：原因/工单必填、操作人 + `biz_key` 幂等、调账上限与负向调账校验、禁止调分变负；兑换扣减复用 `redeem` 语义 | 权限/幂等/审计/超限测试 |
+
+### M4 · 过期与等级有效期任务（P1）
+
+| 任务 | 实现要点 | 出口条件 |
+|---|---|---|
+| MP-T9 积分过期调度任务 | 定时/批量调用 `expire_points`；分页上限与游标、单次最大过期数、幂等（`expire:{id}` 已存在跳过）；`members` 非 active 跳过并记录；写运行摘要与失败重试；提供手工触发接口/命令；产生 `source_doc_type='expire_job'` 流水与 `points_posted` 事件 | 跨日多次运行不重复扣减；FIFO 剩余正确；部分消耗批次按剩余过期；重算一致 |
+| MP-T10 等级有效期与降级 | `tier_valid_until` 到期评估：`downgrade_enabled=1` 才允许按当前 `growth_total` 重算等级（追加 `tier_changed` 审计），否则维持原等级并顺延/标记；与过期任务分事务；输出到期清单 | 开启降级/未开启两路径测试；到期边界（含时区 Asia/Shanghai）测试 |
+
+### M5 · 合规与数据治理（P2）
+
+| 任务 | 实现要点 | 出口条件 |
+|---|---|---|
+| MP-T11 同意策略版本与再授权 | `policy_version` 变更后旧同意视为待重授权；按 `consent_type` 批量生成待办/触达；记录重授权证据 | 版本升级后未重授权被门禁拒绝 |
+| MP-T12 注销后数据最小化与留存 | 关闭账户后延迟匿名化（保留账本主体为掩码/内部 id）、清理多余 PII、保留合并/审计快照；明确留存期限与删除任务 | 注销后不可检索明文/不可 reveal；账本守恒不受影响 |
+| MP-T13 会员数据导出与权限复核 | `member_account:export` 导出脱敏清单（不含明文手机号）；`sensitive_read` 与 `member_points:adjust` 高敏权限双人复核配置与审计抽查 | 导出脱敏、越权 403、审计可追溯 |
+
+---
+
+## 7. 关键决策与待决问题
+
+### 7.1 已定决策
+
+| 编号 | 决策 | 理由 |
+|---|---|---|
+| D-MP-01 | 余额口径为 Σ posted；过期通过追加 expire 负流水实现，原流水不改状态、查询不按 `expires_at` 过滤 | 账本整表 append-only；墙钟过滤会破坏 FIFO 与对账；过期任务可重跑幂等 |
+| D-MP-02 | `limited` 能力降级放行并透传 `limitation_note`；`unsupported/未配置/停用/过期` 拒绝 | 业务可见且可追踪，不静默跳过；拒绝时 `configured` 区分未配置 |
+| D-MP-03 | 账户关闭采用同步前瞻校验（余额为 0 + 无营销授权），不做异步清理兜底 | 关闭后账本/同意不可再生，先拦截避免脏终态 |
+| D-MP-04 | 等级默认只升不降，降级按 tier 配置在 M4 才开启 | 避免过往消费下滑导致会员体验突变；运营可按等级显式开启 |
+| D-MP-05 | 身份表只存 hash + 掩码；会员域仅 `member_accounts.primary_phone` 可 reveal | 最小化 PII 落点，统一走 PII reveal 权限与审计 |
+| D-MP-06 | 订单/零售表不存会员积分/等级冗余列 | 订单域与会员域解耦，防止双写不一致（G-GEN-O4 守卫） |
+
+### 7.2 待决问题（M2 评审前确认）
+
+| 编号 | 问题 | 建议默认 |
+|---|---|---|
+| Q-MP-01 | 积分计分基数是否扣减优惠/运费、按实付还是商品行金额 | 沿用种子：`paid_amount`，`exclude_shipping=true`；优惠扣减在订单规则命中前完成 |
+| Q-MP-02 | 部分退货冲正按比例还是按实退金额 | 优先按原单行分摊比例；无法分摊时按实退金额/原实付比例 |
+| Q-MP-03 | 过期是否支持多批次部分过期（earn 批次部分消耗后剩余过期） | 已按 FIFO 剩余额度实现，确认与运营口径一致即可 |
+| Q-MP-04 | 平台积分同步遇到平台侧已有积分/冲突时归属 | M2 先做能力拒绝与跳过，不自动合并平台积分；需平台侧对账另立项 |
+| Q-MP-05 | 积分精度（浮点 vs 整数分） | 当前账本字段浮点；对外展示按 2 位小数，调账最小单位 1 分（M3 收敛） |
+| Q-MP-06 | 合并后原账户等级有效期如何继承 | 取较高 rank 的 `tier_valid_until` 较大者；拆分按快照恢复 |
