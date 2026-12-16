@@ -537,13 +537,15 @@
         "name": "全渠道（Omnichannel / Unified Commerce）",
         "kind": "business",
         "module_patterns": [
-          "^omni_"
+          "^omni_",
+          "^member_"
         ],
         "schema_patterns": [
           "^location_fulfillment_profile$",
           "^inventory_policy$",
           "^order_processing_rule$",
-          "^rule_hit_log$"
+          "^rule_hit_log$",
+          "^member_"
         ]
       },
       "D13": {
@@ -862,6 +864,12 @@
         "layer": "L4",
         "owner": "ecommerce",
         "since": "2026-12-15"
+      },
+      "member": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-16"
       },
       "delivery_restriction": {
         "domain": "D13",
@@ -2646,7 +2654,8 @@
           "^cash_drawer_",
           "^work_order_fulfillment_actions$",
           "^omni_",
-          "^channel_"
+          "^channel_",
+          "^member_"
         ],
         "may_import": [
           "L0",

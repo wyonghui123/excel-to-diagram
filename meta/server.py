@@ -560,6 +560,10 @@ def create_app(db_path=None):
     from meta.api.omni_after_sale_api import init_services as init_omni_after_sale_services
     init_omni_after_sale_services(data_source, refund_port=get_refund_port())
 
+    # [全渠道 O4-T2 2026-12-16] 会员账户 / OneID 身份服务注入
+    from meta.api.member_api import init_services as init_member_services
+    init_member_services(data_source)
+
     from meta.services.async_audit_writer import async_audit_writer
     async_audit_writer.set_data_source(data_source)
 
@@ -1293,6 +1297,10 @@ def create_app(db_path=None):
     # [全渠道 D12 O3 2026-12-16] 通退通换：统一售后入口 / 策略预判 / 验货 / 退款 / 平台协同。
     from meta.api.omni_after_sale_api import omni_after_sale_bp
     app.register_blueprint(omni_after_sale_bp)
+
+    # [全渠道 O4-T2 2026-12-16] 会员账户 / OneID 身份：注册 / 绑定 / 合并 / 拆分 / 状态。
+    from meta.api.member_api import member_bp
+    app.register_blueprint(member_bp)
 
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp
