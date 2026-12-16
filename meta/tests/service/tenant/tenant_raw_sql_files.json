@@ -1112,7 +1112,7 @@
    "write": 0
   },
   "meta/services/hu_consistency_service.py": {
-   "literal": 16,
+   "literal": 15,
    "dynamic": 0,
    "write": 0
   },
@@ -1169,11 +1169,6 @@
   "meta/services/import_export/sheet_writer_mixin.py": {
    "literal": 0,
    "dynamic": 1,
-   "write": 0
-  },
-  "meta/services/internal_iso_match_service.py": {
-   "literal": 7,
-   "dynamic": 0,
    "write": 0
   },
   "meta/services/internal_iso_pairing_service.py": {

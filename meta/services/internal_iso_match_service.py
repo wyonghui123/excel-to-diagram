@@ -10,6 +10,8 @@
 import logging
 from typing import Any, Dict, List
 
+from meta.core.tenant_sql_guard import tenant_scoped_query
+
 logger = logging.getLogger(__name__)
 
 EPS = 1e-9
@@ -99,7 +101,8 @@ class InternalIsoMatchService:
 
     # ---------------------------------------------------------------- 内部查询
     def _pair_context(self, purchase_order_id: int) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, status, org_id FROM sales_orders '
             'WHERE source_purchase_order_id = ? LIMIT 1', [purchase_order_id])
         so = dict(rows[0]) if rows else {}
@@ -122,7 +125,8 @@ class InternalIsoMatchService:
         return ar_quantity_basis(point) == 'received'
 
     def _invoice_ids(self, purchase_order_id: int) -> List[int]:
-        po_rows = self.ds.query(
+        po_rows = tenant_scoped_query(
+            self.ds,
             'SELECT DISTINCT h.id FROM vendor_invoices h '
             'JOIN vendor_invoice_lines l ON l.invoice_id = h.id '
             'LEFT JOIN purchase_order_schedules ps ON ps.id = l.schedule_id '
@@ -131,7 +135,8 @@ class InternalIsoMatchService:
             '  ON pl.id = COALESCE(ps.line_id, rl.order_line_id) '
             'WHERE pl.order_id = ? AND h.status NOT IN (\'cancelled\', \'reversed\') '
             'ORDER BY h.id', [purchase_order_id])
-        ship_rows = self.ds.query(
+        ship_rows = tenant_scoped_query(
+            self.ds,
             'SELECT DISTINCT h.id FROM vendor_invoices h '
             'JOIN vendor_invoice_lines l ON l.invoice_id = h.id '
             'JOIN shipment_lines sv ON sv.id = l.shipment_line_id '
@@ -178,7 +183,8 @@ class InternalIsoMatchService:
             'WHERE sl.source_purchase_order_id = ? '
             'ORDER BY sl.line_no'
         )
-        return [dict(r) for r in self.ds.query(sql, [purchase_order_id])]
+        return [dict(r) for r in tenant_scoped_query(
+            self.ds, sql, [purchase_order_id])]
 
 
 def _f(value: Any) -> float:

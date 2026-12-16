@@ -19,6 +19,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B13 SalesOrderFulfillmentService（订单 / 计划行 / 履约行 / 组合件结构隔离）
   B14 TransferOrderService（调拨抬头 / 行汇总 / 反向单调拨回查隔离）
   B15 SubcontractService（委外累计净收 JOIN 聚合隔离）
+  B16 InternalIsoMatchService（跨法人 pair 上下文 / 发票 / 行履约隔离）
+  B17 HuConsistencyService（HU 一致性扫描按租户收敛）
 """
 
 from __future__ import annotations
@@ -900,6 +902,166 @@ def test_subcontract_received_net_qty_cross_tenant_isolated(tmp_path):
         assert SubcontractService.received_net_qty(ds, 100) == 9.0
     with tenant_scope(2):
         assert SubcontractService.received_net_qty(ds, 100) == 100.0
+
+
+# ---------------------------------------------------------------------------
+# B16 InternalIsoMatchService
+# ---------------------------------------------------------------------------
+
+def test_internal_iso_match_cross_tenant_isolated(tmp_path):
+    from meta.services.internal_iso_match_service import (
+        InternalIsoMatchService,
+    )
+
+    ds = _ds(tmp_path, 'internal_iso_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, status TEXT, '
+            'org_id INTEGER, source_purchase_order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, line_no INTEGER, '
+            'source_purchase_order_id INTEGER, '
+            'source_purchase_order_line_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE vendor_invoices (id INTEGER PRIMARY KEY, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE vendor_invoice_lines (id INTEGER PRIMARY KEY, '
+            'invoice_id INTEGER, schedule_id INTEGER, receipt_line_id INTEGER, '
+            'shipment_line_id INTEGER, qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules (id INTEGER PRIMARY KEY, '
+            'line_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipt_lines (id INTEGER PRIMARY KEY, '
+            'receipt_id INTEGER, schedule_id INTEGER, order_line_id INTEGER, '
+            'qty_received REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE receipts (id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE shipment_lines (id INTEGER PRIMARY KEY, '
+            'delivery_id INTEGER, order_line_id INTEGER, shipped_qty REAL, '
+            'qty REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE deliveries (id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        for tid, so_id, sol_id, po_line, sched_id, inv_id, vil_id, org in (
+                (1, 1, 11, 21, 31, 41, 51, 1),
+                (2, 2, 12, 22, 32, 42, 52, 2)):
+            ds.execute(
+                'INSERT INTO sales_orders (id, status, org_id, '
+                'source_purchase_order_id, tenant_id) '
+                "VALUES (?, 'open', ?, 100, ?)", [so_id, org, tid])
+            ds.execute(
+                'INSERT INTO sales_order_lines (id, order_id, line_no, '
+                'source_purchase_order_id, source_purchase_order_line_id, '
+                'tenant_id) VALUES (?, ?, 1, 100, ?, ?)',
+                [sol_id, so_id, po_line, tid])
+            ds.execute(
+                'INSERT INTO purchase_order_lines (id, order_id, tenant_id) '
+                'VALUES (?, 100, ?)', [po_line, tid])
+            ds.execute(
+                'INSERT INTO purchase_order_schedules (id, line_id, tenant_id) '
+                'VALUES (?, ?, ?)', [sched_id, po_line, tid])
+            ds.execute(
+                "INSERT INTO vendor_invoices (id, status, tenant_id) "
+                "VALUES (?, 'posted', ?)", [inv_id, tid])
+            ds.execute(
+                'INSERT INTO vendor_invoice_lines (id, invoice_id, schedule_id, '
+                'qty, tenant_id) VALUES (?, ?, ?, 1, ?)',
+                [vil_id, inv_id, sched_id, tid])
+
+    svc = InternalIsoMatchService(data_source=ds)
+
+    with tenant_scope(1):
+        assert svc._pair_context(100)['sales_order_id'] == 1
+        assert svc._invoice_ids(100) == [41]
+        assert [r['sales_order_line_id'] for r in svc._line_rows(100)] == [11]
+
+    with tenant_scope(2):
+        assert svc._pair_context(100)['sales_order_id'] == 2
+        assert svc._invoice_ids(100) == [42]
+        assert [r['sales_order_line_id'] for r in svc._line_rows(100)] == [12]
+
+
+# ---------------------------------------------------------------------------
+# B17 HuConsistencyService
+# ---------------------------------------------------------------------------
+
+def test_hu_consistency_scan_cross_tenant_isolated(tmp_path):
+    from meta.services.hu_consistency_service import HuConsistencyService
+
+    ds = _ds(tmp_path, 'hu_consistency_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE handling_units (id INTEGER PRIMARY KEY, hu_no TEXT, '
+            'org_id INTEGER, parent_hu_id INTEGER, root_hu_id INTEGER, '
+            'status TEXT, location_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_unit_items (id INTEGER PRIMARY KEY, '
+            'hu_id INTEGER, content_type TEXT, child_hu_id INTEGER, '
+            'serial_id INTEGER, item_id INTEGER, batch_id INTEGER, '
+            'qty REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_numbers (id INTEGER PRIMARY KEY, '
+            'serial_no TEXT, current_location_id INTEGER, usage_status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_balances (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, location_id INTEGER, item_id INTEGER, '
+            'batch_id INTEGER, stock_status TEXT, qty_on_hand REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_hu_links (id INTEGER PRIMARY KEY, '
+            'doc_type TEXT, doc_id INTEGER, line_id INTEGER, hu_id INTEGER, '
+            'link_type TEXT, org_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE hu_transactions (id INTEGER PRIMARY KEY, '
+            'hu_id INTEGER, txn_type TEXT, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, serial_id INTEGER, child_hu_id INTEGER, '
+            'reversal_of_hu_transaction_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 租户 1：完整封箱（有内容行、余额充足）→ 无告警
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, org_id, root_hu_id, "
+            "status, location_id, tenant_id) "
+            "VALUES (1, 'HU-1', 1, 1, 'sealed', 1, 1)")
+        ds.execute(
+            "INSERT INTO handling_unit_items (id, hu_id, content_type, "
+            "item_id, qty, tenant_id) "
+            "VALUES (1, 1, 'material', 7, 1, 1)")
+        ds.execute(
+            "INSERT INTO inventory_balances (id, org_id, location_id, item_id, "
+            "batch_id, stock_status, qty_on_hand, tenant_id) "
+            "VALUES (1, 1, 1, 7, 0, 'unrestricted', 10, 1)")
+        # 租户 2：已封箱但无任何内容行 → 对租户 1 不可见
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, org_id, root_hu_id, "
+            "status, location_id, tenant_id) "
+            "VALUES (2, 'HU-2', 2, 2, 'sealed', 2, 2)")
+
+    with tenant_scope(1):
+        result = HuConsistencyService(ds).scan()
+        assert 'EMPTY_SEALED' not in result['summary']['by_code']
+        assert result['summary']['checks'].get('EMPTY_SEALED') == 'ok'
+
+    with tenant_scope(2):
+        result = HuConsistencyService(ds).scan()
+        codes = [f['code'] for f in result['findings']]
+        assert codes == ['EMPTY_SEALED']
+        assert result['findings'][0]['hu_id'] == 2
 
 
 def test_all_case_tables_are_tenant_scoped():

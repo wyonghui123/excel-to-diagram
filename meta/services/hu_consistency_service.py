@@ -31,6 +31,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 HU_TABLE = MetadataResolver.table_name('handling_unit', 'handling_units')
 ITEM_TABLE = MetadataResolver.table_name('handling_unit_item', 'handling_unit_items')
@@ -91,7 +92,7 @@ class HuConsistencyService:
             checks[check] = 'skipped:no_hu_table'
             return []
         try:
-            rows = self.ds.query(sql, list(params or []))
+            rows = tenant_scoped_query(self.ds, sql, list(params or []))
         except sqlite3.Error as exc:  # 旧库缺列/缺表
             checks[check] = 'skipped:%s' % exc
             return []
@@ -215,7 +216,7 @@ FROM handling_units h WHERE 1 = 1%s ORDER BY h.id""" % org_filter
             checks['ROOT_MISMATCH'] = 'skipped:no_hu_table'
             return []
         try:
-            rows = self.ds.query(sql, params)
+            rows = tenant_scoped_query(self.ds, sql, params)
         except sqlite3.Error as exc:
             checks['ROOT_MISMATCH'] = 'skipped:%s' % exc
             return []
