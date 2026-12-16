@@ -256,7 +256,7 @@
 | B16 | `5fe981ac` | 待确认清单 12 项全部定版：4 项 ③ 保留原样、8 项地址快照显式挂起（owner 产品负责人 + 合规，到期 2027-01-31）；无新增揭示码、无读面变更；4 个 PII 测试文件 82 passed |
 | B17 | `fe3efba2` | lint_metamodel `--rule-ids` 1520/0、`--all` 0 violation；declaration_gate 0/0；platform_check 5 项 ERROR 0；规则 ID 守卫 10 passed（tracked 规则 ID 1503 条，11 kind 全覆盖）；回归 84 passed / 16 skipped（`test_state_transition_parity` 1 项既有失败与本批无关） |
 | B18 | `e2011ce8` | `rule_execution_matrix --check` OK（1503 条规则：enforced 1409 / declared_only 7 / untested 0 / bypassable 87；豁免 7 条到期 2027-03-31；主域 declared_only=0、bypassable=0）；`domain_ratchet --check` OK（current_total=386 baseline_total=386）；绕过守卫 7 passed、分域棘轮守卫 4 passed；lint/gate/platform_check 5 项 ERROR 0 |
-| B19 | — | — |
+| B19 | `ffff6582` | `rule_catalog --check` OK（1503 条，digest `d4c68d36ecee`，enforced 1409 / declared_only 7 / bypassable 87）；`rule_impact` 正向/负向用例与 `--file` CLI 可用；`rule_change_reports` 守卫（含反向未登记失败、登记/环境变量豁免）7 passed；`rule_preflight` ALL PASS（6 项）；`test_domain_rule_id_guards/config_guards` 23 passed；`test_migrations_contracts` 37 passed（含等价归一新增用例） |
 | B20 | — | — |
 | B21 | — | — |
 | B22 | — | 推迟（仅评估） |
@@ -447,3 +447,35 @@
 - `python -m meta.tools.lint_metamodel --rule-ids` → 1520/0；`--all` → exit 0；`python -m meta.tools.declaration_gate` → 0/0；`python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy` → 问题 1（ERROR 0，1 条既有基线豁免 WARN）。
 - 测试（均 `python d:\filework\test.py --file ...` 且 exit 0）：`test_rule_execution_guards.py` 7 passed；`test_domain_ratchet_guard.py` 4 passed；`test_supplier_award_all.py` 20 passed；`test_supplier_sourcing_e2e.py` 9 passed；`test_status_write_boundary.py` 4 passed；`test_domain_rule_id_guards.py` 10 passed；`test_domain_rule_config_guards.py` 13 passed；`test_tenant_cross_tenant_boundary.py` 77 passed。
 - 口径说明：非主域 87 条 `bypassable`（hcm/retail 等存量 literal 写入）在矩阵中透明登记，由既有 `test_status_write_boundary.py` 等守卫防新增，后续按域棘轮逐步下降；并行 WIP（`task.yaml`、`self_service_api.py`、`internal_iso_guard_interceptor.py`、未跟踪 performance 文件）未纳入本批提交。
+
+### B19 实施记录（2026-12-16）
+
+**提交**：`ffff6582`（回滚：`git revert ffff6582`）。
+
+**结论**：规则编目产物 `meta/generated/rule_catalog.json` 可重放且 `--check` 与 YAML + 规则 ID 快照一致；影响面 CLI 支持 `--rule` / `--object` / `--schema` / `--file`；变更审计报告 `meta/config/rule_change_reports.json` 与守卫测试覆盖「改规则未登记影响面即失败」反向用例（支持环境变量 `RULE_CHANGE_IMPACT_EXEMPT` 临时豁免）；统一预检 `python -m meta.tools.rule_preflight` 6 项全 PASS。
+
+**1. 规则编目工具与产物**（新增 `meta/tools/rule_catalog.py`、`meta/generated/rule_catalog.json`）
+- 每条规则记录：稳定 ID（`<object>:<kind>:<slug>`）、对象、kind、所属 schema 文件与块 `path`、域（复用 `meta/tools/domain_ratchet.py::classify_domain`）、层级（`L1_platform_schema`）、声明指纹（块规范化 JSON 的 SHA-256）、摘要（`summarize_block` 提取标量/短列表，截断长文本）、消费者（复用 `rule_execution_matrix` 的 kind 消费模块/测试 + 执行状态）、相关测试、最近变更来源（单次批量 `git log` 取 schema 文件最近提交 hash/日期/作者/标题）。
+- 产物摘要：`total=1503`、`catalog_digest=d4c68d36eceeca2b66c8968327cdf432e0df01e48f280007ca8bdbbc0d8498fe`；状态：`enforced=1409`、`declared_only=7`、`bypassable=87`；kind：`state_transition 468`、`deletion 403`、`state_field_policy 291`、`action 242`、`numbering 41`、`approval 26`、`doc_effect 17`、`validation 10`、`default 2`、`validations 2`、`constraint 1`；域：`hcm 212`、`inventory 184`、`procurement 129`、`sales 95`、`finance 74`、`manufacturing 58`、`retail 57`、`platform 56`、`other 638`。
+- `--write` 生成产物（约 18–27s）；`--check` 重放编目与落盘文件逐字段比对，并比对快照 `meta/schemas/.rule_ids_snapshot.json` 的 ID 集合（差异即失败），守卫测试据此防手改生成物。
+
+**2. 影响面报告 CLI**（新增 `meta/tools/rule_impact.py`）
+- `python -m meta.tools.rule_impact --rule <rule_id> | --object <object_id> | --schema <file.yaml> | --file <meta/schemas/xxx.yaml> [--json]`；输出 `rules`（ID/对象/kind/路径/指纹/摘要）与受影响 `services`（`meta/services`、`meta/api`、`meta/core` + kind 消费点）、`tests`（`meta/tests` + kind 验收测试）、`seeds`（`meta/seeds`）、`migrations`（`meta/migrations`），按对象 ID / 表名 / 规则 ID 匹配；无匹配 exit 1。
+- 示例实测：`--rule sales_order:deletion:restrict --json` → `rules 1 / services 108 / tests 237 / seeds 2 / migrations 74`（约 12s）；`--file meta/schemas/sales_order.yaml --json` → `rules 14 / services 115 / tests 243 / seeds 2 / migrations 74`。
+- 纯函数 `impact_payload(docs, files, ...)` 供守卫测试构造样本：覆盖服务/测试/种子/迁移命中、无关文件排除、按 object/schema 过滤与未知规则零匹配。
+
+**3. 变更审计与守卫**（新增 `meta/config/rule_change_reports.json`、`meta/tests/architecture/test_rule_governance_guards.py`）
+- 变更判定：当前规则块指纹映射 vs 编目基线指纹，输出 `added/removed/changed`；未覆盖变更须在 `meta/config/rule_change_reports.json` 登记，每条必填 `batch`、`commit`、`owner`（非空字符串）、`rules`（非空字符串列表）、`impact`（`services`/`tests`/`seeds` 均为列表）；也可用环境变量 `RULE_CHANGE_IMPACT_EXEMPT` 声明豁免（记录用途）。当前 `reports: []`（相对编目基线无未登记声明变化）。
+- 守卫测试（7 项，`@lru_cache` 复用编目构建）：编目重放与快照一致；真实声明无未登记变更；规则块编辑仅目标规则指纹变化；**反向用例**未登记变更守卫失败 → 登记报告/环境变量豁免后通过；新增/删除规则需报告；报告结构校验；影响面纯函数正向/负向。
+
+**4. 统一预检入口**（新增 `meta/tools/rule_preflight.py`）
+- `python -m meta.tools.rule_preflight [--json]` 依次执行并汇总：`lint_metamodel --all`、`declaration_gate`、`migration_equivalence --check`、`rule_catalog --check`、`rule_execution_matrix --check`、规则声明变更审计，任一失败 exit 1。
+- 首次跑通暴露 B15 等价门禁两处非确定性缺陷并修复（`meta/tools/migration_equivalence.py`）：种子/配置行比较排除构建期时间戳列 `created_at`/`updated_at`（fresh 重建后时间戳必然不同，导致 8 张表全量假差异）；CHECK 表达式归一化排序 `IN (...)` 值域（迁移 `v308` 用 set 拼接值域，字面顺序随 hash 种子变化导致 `checks:menus` 假差异）。新增回归用例 `test_b15_compare_ignores_timestamps_and_check_order`（`test_migrations_contracts.py`）。
+- 终验结果（`d:\filework\test_temp\b19_preflight2.txt`）：`lint_metamodel` PASS（`[rule-ids] 1520/0`）、`declaration_gate` PASS（0/0）、`migration_equivalence` PASS（`基线 equiv-20261216`，`差异 0`）、`rule_catalog` PASS（1503 / digest `d4c68d36ecee`）、`rule_execution_matrix` PASS（1503，exempt=7）、`rule_change_reports` PASS（added=0 changed=0 removed=0）；输出 `ALL PASS (6 checks)`（exit 0）。
+
+**5. 验证结果**
+- `python d:\filework\test.py --file meta/tests/architecture/test_rule_governance_guards.py` → 7 passed（exit 0）。
+- `python d:\filework\test.py --file meta/tests/architecture/test_domain_rule_id_guards.py,meta/tests/architecture/test_domain_rule_config_guards.py` → 23 passed（exit 0；spec §7 验证段所写 `test_rule_id_guard.py` 实际落地名为 `test_domain_rule_id_guards.py`）。
+- `python d:\filework\test.py --file meta/tests/service/migration/test_migrations_contracts.py` → 37 passed（exit 0）。
+- `python scripts/gen_specs_index.py --check`：本轮回填 §14 后由 `gen_specs_index.py` 重生成索引并与本 spec 同提交（B19 功能提交后原先器提示 spec 行数 262→449 需刷新）。
+- 并行 WIP（`task.yaml`、`self_service_api.py`、`internal_iso_guard_interceptor.py`、`service_invoice_service.py`、未跟踪 performance 文件等）未纳入本批提交。
