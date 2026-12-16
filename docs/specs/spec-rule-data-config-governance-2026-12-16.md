@@ -1,6 +1,6 @@
 # Spec：规则化配置主数据治理（数据驱动业务规则 · P4 候选）
 
-> 日期：2026-12-16｜状态：待评审（spec 细化完成，未实施）
+> 日期：2026-12-16｜状态：D1–D5 已实施；D6 仅评估（不排期）
 > 关联：`spec-domain-rule-config-completion-p3-2026-12-16.md`（B14–B22，规则模型三期）、`research-yaml-config-boundary.md`（L1/L2/L3 分层 + B21 最小切片）、`research-rule-config-head-products-2026-12-16.md` §8（定价/寻源/参数头部产品对标）、`spec-tenant-hardening-2026-12-15.md`（租户 P0）。
 
 ## 0. 实现契约摘要（执行期只读本节）
@@ -87,6 +87,7 @@ python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
 | D3 | 2026-12-16 | `8320137e` | `meta/core/pricing_seed.py` 模板种子固定模板租户 1：校验/清点查询统一按 `tenant_id=1` 限定（表无该列时降级不变），生成迁移的 `_exists`/`_ref_id`/`_step_exists` 与 INSERT 均显式写读 `tenant_id=1`；新增定价升级回归 2 项与寻源种子 create-only/不写租户配置表守卫 2 项 | `test_pricing_seed.py` 22 passed；`test_sourcing_rule_seeds.py` 6 passed；参数域沿用 B21 `test_sales_config_seed_preserves_customer_values` |
 | D2 | 2026-12-16 | `88887b4d` | 16 个消费 service/core 补租户谓词（`apply_tenant_scope` / `tenant_scoped_query|execute`），缓存按 tenant 分桶；新增 `meta/tests/service/tenant/test_tenant_config_masterdata_boundary.py`（15 项 B126 跨租户负向 + 无 `tenant_id` 旧表降级兼容） | 新测试 15 passed；定向回归 24 文件 498 passed / 1 skipped；`test_tenant_cross_tenant_boundary.py` 通过；`test_tenant_paths_all.py` 失败仅来自并行 WIP（见遗留） |
 | D4 | 2026-12-16 | `26370ef2` | 新增公共语义校验 `meta/services/rule_config_semantic_guard.py`（命中唯一性/优先级、引用完整性、生效期与状态、边界日与停用语义）+ 用例 `meta/tests/service/pricing/test_rule_config_semantic_guard_d4.py`（8 项，四类各含正/负） | 新测试 8 passed；回归 `test_pricing_determination_service.py`、`test_sourcing_resolver.py`、`test_sourcing_rule_seeds.py`、`test_rule_data_config_guards.py`、`test_rule_catalog_governance.py`、`test_tenant_config_layering_guards.py` 全绿（87 + 6 passed）；不改表结构/不加迁移/不新增豁免 |
+| D5 | 2026-12-16 | `3265f7af` | 新增裸 SQL 写路径盘点工具 `meta/tools/rule_data_config_write_audit.py`（`--check` 守卫 + 登记表）+ active 配置变更审计用例 `meta/tests/service/audit/test_rule_config_active_change_audit_d5.py`（2 项）+ 架构守卫 `meta/tests/architecture/test_rule_data_config_audit_paths_d5.py`（5 项） | `python -m meta.tools.rule_data_config_write_audit --check` exit 0（19 表；244 条裸 SQL 写路径全部登记，未登记 0）；新测试 7 passed；不改写路径/不加基线/不改表结构 |
 
 **D1 登记范围**：定价域 10 张（`pricing_determinations`、`pricing_periods`、`calc_procedures`、`calc_procedure_steps`、`lookup_sequences`、`rate_types`、`rate_tables`、`rate_records`、`rate_cards`、`rate_card_lines`）、寻源域 4 张（`sourcing_rules`、`sourcing_rule_lines`、`sourcing_rule_assignments`、`sourcing_mode_policies`）、参数域 4 张（`control_parameter_defs`、`control_parameter_values`、`line_type_assignments`、`currency_rates`）、个人偏好 L3 1 张（`filter_variants`）；`calc_details` / `calc_results` 作为事实结果表显式豁免。
 
@@ -103,8 +104,19 @@ python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
 
 **D4 语义守卫口径**：公共校验模块 `meta/services/rule_config_semantic_guard.py`（不改表结构、不加迁移），落服务写路径可显式调用的校验函数与 `RuleConfigSemanticGuardService` 封装：① 同维度生效期重叠的 active 行拒绝（`dimension_conflict`），重叠内 `seq`/`specificity_rank` 重复或非可排序非负整数拒绝（`duplicate_priority` / `invalid_priority`）；寻源来源行 rank 允许同值（分摊组），仅要求可排序；② `pricing_determinations` 校验 `calc_procedures` / `lookup_sequences` 存在、`rate_tables` 须 `approved`；寻源校验规则/作用域/目标组织/目标仓库/供应商 vendor 关系有效；参数取值校验参数定义 `active` 及单据类型/行类型/物料组存在；③ 生效期统一半开区间 `[valid_from, valid_to)`（起始含、截止不含，起止倒置/非法日期拒绝），仅 active 行参与歧义判定，inactive 行保留但不阻塞新 active 行；④ 重复调用 `PricingDeterminationService.resolve` 结果一致，守卫幂等。边界：与既有守卫一致，拦截器链只覆盖 bo_api 写路径，manage_api / Excel 导入需显式调用该公共函数。
 
+**D5 变更审计口径**：
+- 审计链路：active 配置修改经 BO API / 动作执行器统一走 `ActionExecutor._do_create|_do_update|_do_delete` → `_write_audit_log_v2` → `AuditLogger.log_create|log_update|log_delete` → `audit_logs`（含 `user_id`/`user_name`、`action`、`field_name`、`old_value`/`new_value`、`change_set_id`；`exclude_fields` 来自 revision policy `audit:false`；pytest 下仅 `AUDIT_WRITE_IN_PYTEST=1` 放行，用于审计用例取证）。`test_rule_config_active_change_audit_d5.py` 锁定：active `control_parameter_values` 修改落 `UPDATE` 审计行（actor=42、`old_value=true`、`new_value=false`）；未开 escape hatch 短路对照。
+- 裸 SQL 写路径盘点：`python -m meta.tools.rule_data_config_write_audit --check` 静态扫描 `meta/{api,services,core,tools,scripts,migrations}`（排除 tests/generated），对 19 张配置表命中 244 条写语句，全部在 `SANCTIONED_WRITE_PATHS` 登记，未登记 0。登记类别：① 迁移/初始化/场景种子（非运行时用户配置修改，升级不覆盖见 D3/B21）；② 定价模板种子 `pricing_seed.py`（D3 固定 `tenant_id=1`）；③ 平台元数据 `bo_completeness.py` / `seed_generator.py`；④ L3 个人偏好 `filter_variant_api.py`（B21 仅本人可写）；⑤ `rule_config_publish_service.py`（裸 SQL 但 save/publish/rollback/discard 每次自带 `_audit` 落 `audit_logs(object_type=rule_config)`，含 actor 与前后快照）；⑥ 寻源授标派生价格事实 `supplier_award_service.py` 写 `rate_tables`/`rate_records`（随授标/撤销授标业务事务生成/清理，受谈判/授标状态机与 `write_business_audit` 业务审计覆盖，非手工配置维护路径）；⑦ 4 处动态表名写（`exception_queue.py`、`pricing_service.py`、`supplier_award_service.py`、`vendor_invoice_match/validation.py`）登记为非配置表（通用适配器/业务单据表）。新增未登记裸 SQL 写配置表即架构守卫失败。
+- 敏感配置可选审批评估结论：价目表/汇率（`rate_tables`/`rate_records`/`currency_rates`）属敏感配置，当前已具备 `rate_tables.status=approved` 门禁 + D4 语义校验 + `rule_config_publish_service`（仅覆盖参数值/行类型分配的草稿-发布-回滚）；按本 spec「明确不做：在线配置发布流水线」，本批不新增审批流代码，敏感配置审批如需落地应复用/扩展 `rule_config_publish_service` 的统一发布流方案（触发条件见 D6 评估）。
+
+**D6 影响面对比评估（P2，仅评估、不排期、不阻塞 D1–D5）**：
+- 对比口径（评估设计）：以「当前 active 集合」vs「待变更配置」按维度键 + 半开生效区间 `[valid_from, valid_to)` 做 diff，识别① 同维度键新增/失效重叠区间、② `seq`/`specificity_rank` 优先级变化、③ 引用对象（过程/查找序列/价目表/参数定义/寻源目标）状态变化；受影响范围限定为「生效日 ≥ 变更生效日、匹配维度命中、尚未过账」的未来单据，已过账单据不回溯。D4 的 `ranges_overlap` / `is_effective` 与 D2 的租户谓词已提供纯函数基础，评估结论是无需新增快照表即可计算，但当前无业务调用方要求。
+- 状态流转纳入 YAML `state_transition`：如后续要做，必须走 B19/B20 工具链重新生成 rule_catalog / 执行矩阵 / 测试矩阵（`meta/generated/*` 产物一律工具生成，禁止手改）；本 spec 不触发重生成。
+- 实施触发条件（满足任一才排期评估实现）：① 业务要求配置变更前预览受影响单据清单或批量试算；② 价目表/汇率等敏感配置变更需审批或灰度发布（同时触发上述审批流方案）；③ 审计追责要求提供「变更时点 active 集合」可回放快照。
+- 结论：D6 仅登记评估口径与触发条件，不排期实现，不产生产物/代码变更。
+
 **遗留**：
-- D5–D6 未开始（变更审计、影响面评估）。
+- D1–D5 已完成；D6 仅评估结论文档化（不排期实现）。
 - `test_tenant_paths_all.py` 基线门禁（174 > 170）非本批引入：按文件上升全部来自并行 WIP（`meta/core/migration_runner.py` 13→14、`meta/core/sql_adapters.py` 3→8、`meta/core/tenant_sql_guard.py` 新增 literal 1）；本批不修改全局扫描器/基线/快照，待并行 WIP 收口后复核。扫描器 `_is_table_arg` 对任意字符串表名经 `is_tenant_scoped` 反向默认 True 的盲区亦不本批修，留待后续独立治理。
 - `test_org_scope_declarations.py` 的 4 条 `ORG_SCOPE_UNDECLARED`（`calibration_session`/`goal`/`performance_cycle`/`performance_review`）为工作区未提交 schema 变更，与本批无关。
 - 新测试放在独立文件 `test_tenant_config_masterdata_boundary.py`（未追加到 `test_tenant_cross_tenant_boundary.py`），避免与并行 WIP（含未跟踪 `meta/tests/pg_test_support.py`）混提交。
