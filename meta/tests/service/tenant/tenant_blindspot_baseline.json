@@ -313,17 +313,9 @@
    "pct_dynamic": 3,
    "join_tenant": 0
   },
-  "meta/services/inventory_adjustment_service.py": {
-   "pct_dynamic": 5,
-   "join_tenant": 0
-  },
   "meta/services/inventory_aging_service.py": {
    "pct_dynamic": 4,
    "join_tenant": 1
-  },
-  "meta/services/inventory_count_service.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
   },
   "meta/services/inventory_issue_from_allocation.py": {
    "pct_dynamic": 3,

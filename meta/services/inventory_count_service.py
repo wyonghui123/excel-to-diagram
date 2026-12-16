@@ -33,7 +33,11 @@ from meta.core.rule_action_matrix import HOLD
 from meta.core.rule_constraint_evaluator import evaluate_constraint_rule
 from meta.core.rule_dispatcher import RELEASE, dispatch
 from meta.core.rule_metrics import MetricSession
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import (
+    tenant_condition,
+    tenant_scoped_execute,
+    tenant_scoped_query,
+)
 from meta.core.state_action import apply_state
 from meta.services.audit_interceptor import AuditInterceptor
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -284,7 +288,7 @@ class InventoryCountService:
             sql += stocking_scope + ' '
         sql += ('ORDER BY b.location_id, b.item_id, b.batch_id, '
                 'b.stock_status')
-        balances = self.ds.query(sql, params)
+        balances = tenant_scoped_query(self.ds, sql, params)
 
         now = now_str()
         entries: List[Dict[str, Any]] = []
@@ -386,7 +390,8 @@ class InventoryCountService:
 
         with self.ds.transaction():
             for line in lines:
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET variance_qty = ?, updated_at = ? WHERE id = ?'
                     % CNT_LINE_TABLE,
                     [variances[line['id']], now, line['id']])
@@ -527,7 +532,8 @@ class InventoryCountService:
             with self.ds.transaction():
                 adjustment_no = next_document_no(self.ds, 'ADJ', today,
                                                  _ADJ_SEQ_PATTERN)
-                cursor = self.ds.execute(
+                cursor = tenant_scoped_execute(
+                    self.ds,
                     'INSERT INTO %s (adjustment_no, adjustment_type, status, '
                     'org_id, location_id, reason_code, reason_text, posting_date, '
                     'source_count_id, created_by, created_at, posted_by, posted_at, '
@@ -552,7 +558,8 @@ class InventoryCountService:
                     else:
                         from_status, to_status = stock_status, None
                         transaction_type, direction = 'COUNT_DECREASE', 'out'
-                    self.ds.execute(
+                    tenant_scoped_execute(
+                        self.ds,
                         'INSERT INTO %s (adjustment_id, line_no, item_id, '
                         'location_id, batch_id, uom_id, qty, from_stock_status, '
                         'to_stock_status, source_count_line_id, remark, '
@@ -687,7 +694,8 @@ class InventoryCountService:
                                  '盘点单未关联差异调整单，无法更正',
                                  {'count_id': count_id})
 
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, adjustment_no, status FROM inventory_adjustments '
             'WHERE id = ?', [adjustment_id])
         if not rows:
@@ -934,8 +942,9 @@ class InventoryCountService:
                 {'count_id': header.get('id')}))
 
     def _load_header(self, count_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % CNT_TABLE,
-                             [count_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % CNT_TABLE,
+            [count_id])
         if not rows:
             raise InventoryError(INV_COUNT_NOT_FOUND,
                                  '库存盘点单 %s 不存在' % count_id,
@@ -967,8 +976,9 @@ class InventoryCountService:
                 {'field_name': error.field_name or 'serial_no'})
 
     def _item_base_uom(self, item_id: Any) -> Any:
-        rows = self.ds.query('SELECT base_uom FROM %s WHERE id = ?' % ITEM_TABLE,
-                             [item_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT base_uom FROM %s WHERE id = ?' % ITEM_TABLE,
+            [item_id])
         if not rows or _blank(rows[0].get('base_uom')):
             raise InventoryError(INV_COUNT_LINE_INVALID,
                                  '物料 %s 不存在或未维护基本单位' % item_id,

@@ -60,6 +60,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B54 ReceiptCancelReverseMixin（红冲存在性 / 原单行置反隔离）
   B55 RuleHoldService（挂起应用 / 释放 / 查询隔离）
   B56 StockAvailabilityService（余额 / 预留 / 批次 / 库位 / 快照新鲜度隔离）
+  B57 InventoryCountService（盘点单加载 / 物料回查 / 差异调整单更正隔离）
+  B58 InventoryAdjustmentService（调整单加载 / 红冲存在性 / 来源回查 / 物料回查隔离）
 """
 
 from __future__ import annotations
@@ -5036,6 +5038,148 @@ def test_stock_availability_service_cross_tenant_isolated(tmp_path):
         assert fresh['available'] == 80
 
 
+# ---------------------------------------------------------------------------
+# B57 InventoryCountService
+# ---------------------------------------------------------------------------
+
+def test_inventory_count_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.inventory_count_service import InventoryCountService
+
+    ds = _ds(tmp_path, 'inventory_count_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_counts (id INTEGER PRIMARY KEY, '
+            'count_no TEXT, status TEXT, generated_adjustment_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_adjustments (id INTEGER PRIMARY KEY, '
+            'adjustment_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_counts (id, count_no, status, "
+            "generated_adjustment_id, tenant_id) VALUES "
+            "(1, 'CNT-T1', 'posted', 100, 1), "
+            "(2, 'CNT-T2', 'posted', 100, 2)")
+        ds.execute(
+            "INSERT INTO inventory_adjustments (id, adjustment_no, status, "
+            "tenant_id) VALUES (100, 'ADJ-T2', 'reversed', 2)")
+        ds.execute(
+            'INSERT INTO items (id, base_uom, tenant_id) '
+            'VALUES (5, 3, 1), (6, 4, 2)')
+
+    with tenant_scope(1):
+        svc = InventoryCountService(ds)
+        assert svc._load_header(1)['count_no'] == 'CNT-T1'
+        with pytest.raises(InventoryError) as exc:
+            svc._load_header(2)
+        assert exc.value.code == 'INV_COUNT_NOT_FOUND'
+        assert svc._item_base_uom(5) == 3
+        with pytest.raises(InventoryError) as exc:
+            svc._item_base_uom(6)
+        assert exc.value.code == 'INV_COUNT_LINE_INVALID'
+        # 租户 2 的调整单对租户 1 不可见 → 视为未关联差异调整单
+        with pytest.raises(InventoryError) as exc:
+            svc.correct(1, '盘点更正原因说明')
+        assert exc.value.code == 'INV_COUNT_NO_ADJUSTMENT'
+
+    with tenant_scope(2):
+        svc = InventoryCountService(ds)
+        assert svc._load_header(2)['count_no'] == 'CNT-T2'
+        with pytest.raises(InventoryError) as exc:
+            svc._load_header(1)
+        assert exc.value.code == 'INV_COUNT_NOT_FOUND'
+        assert svc._item_base_uom(6) == 4
+        with pytest.raises(InventoryError) as exc:
+            svc._item_base_uom(5)
+        assert exc.value.code == 'INV_COUNT_LINE_INVALID'
+        # 租户 2 可见自身调整单（已 reversed）→ 拒绝重复更正
+        with pytest.raises(InventoryError) as exc:
+            svc.correct(2, '盘点更正原因说明')
+        assert exc.value.code == 'INV_COUNT_ALREADY_CORRECTED'
+
+
+# ---------------------------------------------------------------------------
+# B58 InventoryAdjustmentService
+# ---------------------------------------------------------------------------
+
+def test_inventory_adjustment_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.inventory_adjustment_service import (
+        InventoryAdjustmentService)
+
+    ds = _ds(tmp_path, 'inventory_adjustment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_adjustments (id INTEGER PRIMARY KEY, '
+            'adjustment_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_counts (id INTEGER PRIMARY KEY, '
+            'count_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transactions (id INTEGER PRIMARY KEY, '
+            'source_event_key TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_adjustments (id, adjustment_no, status, "
+            "tenant_id) VALUES (1, 'ADJ-T1', 'posted', 1), "
+            "(2, 'ADJ-T2', 'posted', 2)")
+        ds.execute(
+            "INSERT INTO inventory_transactions (id, source_event_key, "
+            "tenant_id) VALUES (1, 'reversal:ADJ-T1', 1), "
+            "(2, 'reversal:ADJ-T2', 2)")
+        ds.execute(
+            'INSERT INTO items (id, base_uom, tenant_id) '
+            'VALUES (5, 3, 1), (6, 4, 2)')
+        ds.execute(
+            "INSERT INTO inventory_counts (id, count_no, status, tenant_id) "
+            "VALUES (7, 'CNT-T1', 'posted', 1), "
+            "(8, 'CNT-T2', 'posted', 2)")
+
+    with tenant_scope(1):
+        svc = InventoryAdjustmentService(ds)
+        assert svc._load(1)['adjustment_no'] == 'ADJ-T1'
+        with pytest.raises(InventoryError) as exc:
+            svc._load(2)
+        assert exc.value.code == 'INV_ADJ_NOT_FOUND'
+        assert svc._reversal_exists('ADJ-T1') is True
+        assert svc._reversal_exists('ADJ-T2') is False
+        assert svc._item_base_uom(5) == 3
+        with pytest.raises(InventoryError) as exc:
+            svc._item_base_uom(6)
+        assert exc.value.code == 'INV_ADJ_LINE_INVALID'
+        assert svc._original_event_key(
+            {'adjustment_no': 'ADJ-X', 'source_count_id': 7}) == 'count:CNT-T1'
+        assert svc._original_event_key(
+            {'adjustment_no': 'ADJ-X', 'source_count_id': 8}
+        ) == 'adjustment:ADJ-X'
+
+    with tenant_scope(2):
+        svc = InventoryAdjustmentService(ds)
+        assert svc._load(2)['adjustment_no'] == 'ADJ-T2'
+        with pytest.raises(InventoryError) as exc:
+            svc._load(1)
+        assert exc.value.code == 'INV_ADJ_NOT_FOUND'
+        assert svc._reversal_exists('ADJ-T2') is True
+        assert svc._reversal_exists('ADJ-T1') is False
+        assert svc._item_base_uom(6) == 4
+        with pytest.raises(InventoryError) as exc:
+            svc._item_base_uom(5)
+        assert exc.value.code == 'INV_ADJ_LINE_INVALID'
+        assert svc._original_event_key(
+            {'adjustment_no': 'ADJ-X', 'source_count_id': 8}) == 'count:CNT-T2'
+        assert svc._original_event_key(
+            {'adjustment_no': 'ADJ-X', 'source_count_id': 7}
+        ) == 'adjustment:ADJ-X'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -5076,7 +5220,7 @@ def test_all_case_tables_are_tenant_scoped():
         'transport_appointments', 'document_hu_links', 'batches',
         'requisition_lines',
         'attachment_extractions', 'attachment_extraction_fields',
-        'locations', 'holds',
+        'locations', 'holds', 'inventory_adjustments',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

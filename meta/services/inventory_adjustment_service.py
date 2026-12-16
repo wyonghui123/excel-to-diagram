@@ -36,6 +36,7 @@ from meta.services.inventory_guard_service import (
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str, today_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -280,7 +281,8 @@ class InventoryAdjustmentService:
 
         def replay(row: Dict[str, Any]) -> Dict[str, Any]:
             # FR-010：同一调整单重复 post 幂等返回 created=0，余额不变
-            existing = self.ds.query(
+            existing = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE source_event_key = ?' % TX_TABLE,
                 ['adjustment:%s' % row['adjustment_no']])
             return {'adjustment_id': row['id'],
@@ -391,7 +393,8 @@ class InventoryAdjustmentService:
         reversal_no = next_document_no(
             self.ds, 'ADJ', today_str(), 'ADJ-{DATE:yyyymm}-{SEQ:6}')
         now = now_str()
-        cur = self.ds.execute(
+        cur = tenant_scoped_execute(
+            self.ds,
             'INSERT INTO %s (adjustment_no, adjustment_type, status, '
             'org_id, location_id, reason_code, reason_text, '
             'posting_date, source_count_id, reversal_of_adjustment_id, '
@@ -501,8 +504,9 @@ class InventoryAdjustmentService:
     # 内部
     # ------------------------------------------------------------------
     def _load(self, adjustment_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % ADJ_TABLE,
-                             [adjustment_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % ADJ_TABLE,
+            [adjustment_id])
         if not rows:
             raise InventoryError(INV_ADJ_NOT_FOUND, '库存调整单 %s 不存在'
                                  % adjustment_id, {'adjustment_id': adjustment_id})
@@ -754,7 +758,8 @@ class InventoryAdjustmentService:
     def _original_event_key(self, header: Dict[str, Any]) -> str:
         count_id = header.get('source_count_id')
         if not _blank(count_id):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT count_no FROM %s WHERE id = ?' % CNT_TABLE, [count_id])
             if rows:
                 return 'count:%s' % rows[0]['count_no']
@@ -762,7 +767,8 @@ class InventoryAdjustmentService:
 
     def _reversal_exists(self, adjustment_no: str) -> bool:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT 1 FROM %s WHERE source_event_key = ? LIMIT 1' % TX_TABLE,
                 ['reversal:%s' % adjustment_no])
         except Exception:
@@ -798,8 +804,9 @@ class InventoryAdjustmentService:
         return self.lines.next_sequence(adjustment_id)
 
     def _item_base_uom(self, item_id: Any) -> Any:
-        rows = self.ds.query('SELECT base_uom FROM items WHERE id = ?',
-                             [item_id])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT base_uom FROM items WHERE id = ?',
+            [item_id])
         if not rows:
             raise InventoryError(INV_ADJ_LINE_INVALID, '物料 %s 不存在' % item_id,
                                  {'item_id': item_id})
