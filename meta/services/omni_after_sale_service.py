@@ -692,8 +692,6 @@ class OmniAfterSaleService:
 
     def _case_service(self):
         """按 SSOT 口径，case 状态写入统一委托 CaseService（G-GEN-3）。"""
-        import meta.services.equipment_case_executor  # noqa: F401
-        import meta.services.inventory_case_executor  # noqa: F401
         from meta.services.case_service import CaseService
         return CaseService(self.ds)
 
