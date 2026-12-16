@@ -26,6 +26,7 @@ semantics:
     - location_class
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: locations

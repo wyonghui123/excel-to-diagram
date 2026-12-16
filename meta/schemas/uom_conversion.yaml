@@ -18,6 +18,7 @@ hierarchy:
   parent_field: uom_group_id
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

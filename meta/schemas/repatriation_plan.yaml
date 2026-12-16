@@ -29,6 +29,7 @@ semantics:
     - 外派结束安置
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

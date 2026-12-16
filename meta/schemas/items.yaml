@@ -32,6 +32,7 @@ semantics:
 
 deletion_policy:
   # S19: 主数据禁止物理删除; 被引用时 restrict（只能停用）
+  id: restrict
   mode: restrict
   restrict_on:
     - table: item_uom_conversions
@@ -1122,10 +1123,13 @@ document:
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/分类字段
 state_field_policies:
   active:
+    id: active
     readonly: [code, name, item_type, base_uom, structure_role]
   frozen:
+    id: frozen
     readonly: [code, name, item_type, base_uom, structure_role]
   inactive:
+    id: inactive
     readonly: [code, name, item_type, base_uom, structure_role]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。

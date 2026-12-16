@@ -17,6 +17,7 @@ document:
   state_field: status
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 
@@ -35,6 +36,7 @@ audit:
     exclude: [id, created_at, updated_at]
 
 numbering:
+  id: rebate_settlement
   no_field: code
   date_field: period_to
   fallback_sequence_code: REBATE_SETTLEMENT
@@ -618,6 +620,7 @@ fields:
       readonly: true
 
 approval:
+  id: approve
   table: rebate_settlement
   amount_fields: [net_amount, gross_amount]
   title_prefix: 返利结算单审批
@@ -863,6 +866,7 @@ relations:
     description: 结算 → 贷项（doc_flow 边）
 
 doc_effect:
+  id: posting
   posting:
     event_key: "rebate_settlement:{id}:post"
     primitives:

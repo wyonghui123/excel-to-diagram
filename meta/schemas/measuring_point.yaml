@@ -29,6 +29,7 @@ semantics:
     - Measuring Point
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: measurement_records

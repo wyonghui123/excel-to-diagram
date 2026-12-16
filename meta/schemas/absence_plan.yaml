@@ -24,6 +24,7 @@ semantics:
     - absence plan
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: absence_ledgers

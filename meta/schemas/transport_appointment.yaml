@@ -8,6 +8,7 @@
 #   - 改窗/改门留痕由 audit_aspect 记录，不另建事件表
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -445,10 +446,14 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   confirmed:
+    id: confirmed
     readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
   checked_in:
+    id: checked_in
     readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
   completed:
+    id: completed
     readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]
   cancelled:
+    id: cancelled
     readonly: [appointment_no, scheduled_start_at, scheduled_end_at, org_id]

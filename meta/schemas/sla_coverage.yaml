@@ -21,6 +21,7 @@ semantics:
     - SLA Coverage
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: sla_coverage_rules

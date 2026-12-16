@@ -40,6 +40,7 @@ semantics:
 
 deletion_policy:
   # 父谈判删除时报价跟随
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []
@@ -400,6 +401,8 @@ rules:
 # 完整枚举目录与全量迁移边待 B9 补齐（shortlisted 当前缺少入边）。
 state_field_policies:
   shortlisted:
+    id: shortlisted
     readonly: [response_no, supplier_party_id]
   withdrawn:
+    id: withdrawn
     readonly: [response_no, supplier_party_id]

@@ -33,6 +33,7 @@ semantics:
   display_name_field: code
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -925,8 +926,11 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   RECONCILED:
+    id: reconciled
     readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
   PUBLISHED:
+    id: published
     readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]
   REVOKED:
+    id: revoked
     readonly: [source_batch_no, payroll_period_id, gross_total, deduction_total, net_total]

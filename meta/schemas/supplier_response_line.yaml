@@ -27,6 +27,7 @@ semantics:
 
 deletion_policy:
   # 父报价删除时行跟随
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

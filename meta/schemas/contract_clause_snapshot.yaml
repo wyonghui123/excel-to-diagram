@@ -21,6 +21,7 @@ semantics:
   business_key: [version_id, clause_code]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 

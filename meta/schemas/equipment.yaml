@@ -31,6 +31,7 @@ semantics:
     - Equipment
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: equipment_installations

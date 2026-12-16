@@ -35,12 +35,14 @@ document:
   state_field: status
   document_type_field: document_type_id
   numbering:
+    id: sr
     no_field: process_no
     date_field: created_at
     type_table: type_definitions
     type_field: document_type_id
 
 deletion_policy:
+  id: restrict
   mode: restrict
 
 fields:
@@ -547,24 +549,34 @@ transitions:
 
 state_field_policies:
   draft:
+    id: draft
     readonly: [process_no, document_type_id, decision, decided_at, closed_at]
   invited:
+    id: invited
     readonly: [process_no, document_type_id, decision, decided_at, closed_at]
   in_progress:
+    id: in_progress
     readonly: [process_no, document_type_id, decision, decided_at, closed_at]
   submitted:
+    id: submitted
     readonly: [process_no, document_type_id, decision, decided_at, closed_at]
   in_review:
+    id: in_review
     readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
   approved:
+    id: approved
     readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at]
   rejected:
+    id: rejected
     readonly: [process_no, document_type_id, decision, decided_at, closed_at]
   completed:
+    id: completed
     readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
   cancelled:
+    id: cancelled
     readonly: [process_no, document_type_id, decision, closed_at]
   expired:
+    id: expired
     readonly: [process_no, document_type_id, decision, closed_at]
 
 indexes:
@@ -778,6 +790,7 @@ seeds:
     - {code: supplier.registration_invite_valid_days, name: 注册邀请有效期（天）, domain: procurement}
 
 approval:
+  id: approve
   table: supplier_lifecycle_process
   title_prefix: 供应商生命周期流程审批
   title_field: process_no

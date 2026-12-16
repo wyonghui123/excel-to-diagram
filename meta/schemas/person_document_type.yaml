@@ -33,6 +33,7 @@ semantics:
     - Document Type Registry
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: person_documents

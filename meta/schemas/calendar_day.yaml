@@ -177,6 +177,7 @@ fields:
 
 deletion_policy:
   # 例外日子表: 随父日历一并管理，不设独立 restrict（无其他对象引用例外日）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

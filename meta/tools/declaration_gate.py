@@ -161,8 +161,12 @@ def _schema_stamp(directory: Path) -> Optional[Tuple[str, int, int]]:
     """(目录, 文件数, 最新 mtime_ns)：文件增删改即失效，避免复用旧校验结果。"""
     try:
         files = list(directory.glob('*.yaml'))
+        mtimes = [p.stat().st_mtime_ns for p in files]
+        snapshot = directory / '.rule_ids_snapshot.json'
+        if snapshot.exists():
+            mtimes.append(snapshot.stat().st_mtime_ns)
         return (str(directory.resolve()), len(files),
-                max((p.stat().st_mtime_ns for p in files), default=0))
+                max(mtimes, default=0))
     except OSError:
         return None
 
@@ -195,6 +199,18 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
                 errors.append((path.name, item.path, item.message))
         errors.extend(scan_plaintext_secrets(data, source=path.name))
         errors.extend(scan_approval_block(data, path.name, known_object_ids))
+    # [B17 2026-12-16] 规则 ID 单源校验（格式/唯一性/别名/悬空 action_ref/快照）
+    from meta.core.rule_ids import SCHEMA_DIR as RULE_ID_SCHEMA_DIR
+    from meta.core.rule_ids import lint_rule_ids as _lint_rule_ids
+    try:
+        check_snapshot = directory.resolve() == RULE_ID_SCHEMA_DIR
+    except OSError:
+        check_snapshot = False
+    rule_violations, _ = _lint_rule_ids(
+        [(path.name, data) for path, data in docs],
+        check_snapshot=check_snapshot,
+    )
+    errors.extend(rule_violations)
     if stamp is not None:
         _ERROR_CACHE[stamp] = list(errors)
     return errors

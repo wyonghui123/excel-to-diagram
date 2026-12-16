@@ -34,6 +34,7 @@ semantics:
   display_name_field: title
 
 deletion_policy:
+  id: restrict
   mode: restrict
 
 import_export:
@@ -51,6 +52,7 @@ authorization:
     delete: kb_article:manage
 
 numbering:
+  id: kb
   no_field: article_no
   date_field: created_at
   fallback_sequence_code: KB

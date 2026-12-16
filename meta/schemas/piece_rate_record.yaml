@@ -29,6 +29,7 @@ semantics:
     - piece rate
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -1011,6 +1012,8 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   CONFIRMED:
+    id: confirmed
     readonly: [employee_id, work_date, process_code, good_qty, defect_qty, unit_price, amount]
   REVERSED:
+    id: reversed
     readonly: [employee_id, work_date, process_code, good_qty, defect_qty, unit_price, amount]

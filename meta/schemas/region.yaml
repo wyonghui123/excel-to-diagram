@@ -28,6 +28,7 @@ semantics:
 
 deletion_policy:
   # S19: 主数据禁止物理删除; 子区划 + address 四 FK 引用时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: regions

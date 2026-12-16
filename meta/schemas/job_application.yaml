@@ -30,6 +30,7 @@ semantics:
   display_name_field: application_no
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -56,6 +57,7 @@ org_scope:
 generic_api_mode: read_only
 
 numbering:
+  id: ja
   no_field: application_no
   date_field: applied_at
   type_table: type_definitions

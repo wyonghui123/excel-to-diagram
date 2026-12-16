@@ -30,6 +30,7 @@ semantics:
     - Delivery Line
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 fields:

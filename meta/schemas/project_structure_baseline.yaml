@@ -87,6 +87,7 @@ semantics:
     - BOM 快照
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
 

@@ -22,6 +22,7 @@ hierarchy:
   parent_field: configuration_id
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

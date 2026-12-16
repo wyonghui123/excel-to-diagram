@@ -47,6 +47,7 @@ semantics:
 
 deletion_policy:
   # 从属于 calc_procedure：父过程删则步骤跟随（由业务层级联调用）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

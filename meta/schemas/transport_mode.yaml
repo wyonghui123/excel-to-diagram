@@ -19,6 +19,7 @@ semantics:
     - Transport Mode
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
 

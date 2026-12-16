@@ -9,6 +9,7 @@
 
 # 日志/投影对象（非单据）：不补 document 画像（登记见 spec-domain-rule-config-completion-2026-12-15 §5.4）。
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

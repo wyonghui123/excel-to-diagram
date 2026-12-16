@@ -71,6 +71,7 @@ semantics:
 deletion_policy:
   # S19: 主数据禁止物理删除
   # restrict_on 留空：vendor_account 当前零引用方（relation_id 是本对象向外的引用，不是入向引用）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

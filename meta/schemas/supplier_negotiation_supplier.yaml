@@ -35,6 +35,7 @@ semantics:
 
 deletion_policy:
   # 父谈判删除时邀请行跟随
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

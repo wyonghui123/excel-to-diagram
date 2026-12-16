@@ -33,10 +33,13 @@ states:
     seq: 4
 state_field_policies:
   SUBMITTED:
+    id: submitted
     readonly: [request_id, is_required, due_date]
   OVERDUE:
+    id: overdue
     readonly: [request_id, is_required, due_date]
   WAIVED:
+    id: waived
     readonly: [request_id, is_required, due_date]
 
 semantics:
@@ -48,6 +51,7 @@ semantics:
     - absence certification
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

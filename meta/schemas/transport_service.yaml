@@ -21,6 +21,7 @@ semantics:
     - Transit Service
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
 

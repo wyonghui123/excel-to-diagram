@@ -61,6 +61,7 @@ deletion_policy:
   # restrict_on 本期留空：customer_account 当前**零引用方** —— 无任何 schema 字段引用它
   # （relation_id 是本对象向外的引用，不是入向引用）。
   # 保留结构供未来接上后补条目（不改骨架）。对比：uom 列 2 条、region 列 5 条。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: sales_orders

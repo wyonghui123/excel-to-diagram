@@ -23,6 +23,7 @@ semantics:
     - work time system
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: attendance_groups

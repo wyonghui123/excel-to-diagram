@@ -18,6 +18,7 @@ document:
   state_field: status
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 
@@ -420,6 +421,7 @@ rules:
 # [doc-flow 2026-12-04] 逆向能力声明：posted 可冲回（域服务 accrual_reverse_handler
 # 驱动，无库存边，不参与档位分派，理由登记在 lint_metamodel.ORCHESTRATOR_ONLY_REVERSAL）
 doc_effect:
+  id: default
   reversal:
     from_states: [posted]
     to_state: reversed

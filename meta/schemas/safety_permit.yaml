@@ -18,6 +18,7 @@ semantics:
   category: core_entity
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

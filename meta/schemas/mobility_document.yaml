@@ -39,12 +39,16 @@ states:
     seq: 5
 state_field_policies:
   valid:
+    id: valid
     readonly: [global_assignment_id, doc_type, country_code, doc_no]
   expiring:
+    id: expiring
     readonly: [global_assignment_id, doc_type, country_code, doc_no]
   expired:
+    id: expired
     readonly: [global_assignment_id, doc_type, country_code, doc_no]
   rejected:
+    id: rejected
     readonly: [global_assignment_id, doc_type, country_code, doc_no]
 
 semantics:
@@ -57,6 +61,7 @@ semantics:
     - assignment letter
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

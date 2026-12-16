@@ -30,6 +30,7 @@ semantics:
     - KB Feedback
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 import_export:

@@ -32,6 +32,7 @@ semantics:
     - service catalog item
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: service_request_lines
@@ -309,8 +310,10 @@ document:
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/审批配置字段
 state_field_policies:
   active:
+    id: active
     readonly: [code, name, default_provider_org_id, requires_approval]
   inactive:
+    id: inactive
     readonly: [code, name, default_provider_org_id, requires_approval]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。

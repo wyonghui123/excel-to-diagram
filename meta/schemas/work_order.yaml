@@ -41,16 +41,22 @@ name: 服务工单
 # 字段状态策略（B4）：编号始终只读；进入处理中后锁定来源/对象/数量/预算等关键字段。
 state_field_policies:
   "New":
+    id: new
     readonly: [work_order_no, opened_at]
   "In Progress":
+    id: in_progress
     readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
   "Waiting":
+    id: waiting
     readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
   "Resolved":
+    id: resolved
     readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
   "Closed":
+    id: closed
     readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
   "Cancelled":
+    id: cancelled
     readonly: [work_order_no, opened_at, order_type, source_demand_type, source_demand_id, order_id, order_line_id, item_id, planned_qty, project_id, project_task_id, customer_account_id, equipment_id, outsourced_party_id, coverage_id, budget_amount, budget_currency]
 
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；该对象无行子对象。
@@ -60,6 +66,7 @@ document:
   state_field: status
   # 取号：沿用 WO-yyyyMM-4 位旧格式；序列行由 v580 迁移播种
   numbering:
+    id: work_order_no
     code: WORK_ORDER_NO
     pattern: 'WO-{DATE:yyyymm}-{SEQ:4}'
     date_field: opened_at
@@ -88,6 +95,7 @@ attachment:
 #   · 只在 asset.budget.control_mode='block' 且承诺超限时建任务；
 #   · 不参与金额分段（金额门限由控制参数 + 预算列计算，非审批策略分段）。
 approval:
+  id: approve
   table: work_orders
   amount_fields: []
   title_prefix: 工单超预算审批
@@ -106,6 +114,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：删除时级联清作业步骤、里程碑与服务事件（均为工单从属数据）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:

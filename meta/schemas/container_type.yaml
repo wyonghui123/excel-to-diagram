@@ -26,6 +26,7 @@ semantics:
     - Container Type
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: handling_units

@@ -17,6 +17,7 @@ description: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
 aspects: [audit_aspect]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []
@@ -581,8 +582,11 @@ states:
 
 state_field_policies:
   solved:
+    id: solved
     readonly: [model_item_id, structure_id, config_hash]
   frozen:
+    id: frozen
     readonly: [model_item_id, structure_id, config_hash]
   superseded:
+    id: superseded
     readonly: [model_item_id, structure_id, config_hash]

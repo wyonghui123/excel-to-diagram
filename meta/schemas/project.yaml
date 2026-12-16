@@ -28,14 +28,19 @@ document:
   state_field: status
 state_field_policies:
   active:
+    id: active
     readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
   inactive:
+    id: inactive
     readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
   pending_close:
+    id: pending_close
     readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
   closed:
+    id: closed
     readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
   cancelled:
+    id: cancelled
     readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
 
 semantics:
@@ -49,6 +54,7 @@ semantics:
 
 deletion_policy:
   # 项目被单据引用后禁止删除（restrict 由平台外键校验）；草稿可删
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

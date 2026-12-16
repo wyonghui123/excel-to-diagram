@@ -26,6 +26,7 @@ semantics:
     - daily attendance result
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -35,6 +35,7 @@ semantics:
 deletion_policy:
   # 主数据禁止物理删除（与 currency / payment_term 同口径）
   # 三个挂点均以 tax_classification_id 引用本表，引用存在时禁止删除
+  id: restrict
   mode: restrict
   restrict_on:
     - table: items

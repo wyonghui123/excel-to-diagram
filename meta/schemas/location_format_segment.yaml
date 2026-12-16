@@ -23,6 +23,7 @@ semantics:
     - Location Format Segment
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

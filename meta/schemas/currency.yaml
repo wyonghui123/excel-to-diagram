@@ -45,6 +45,7 @@ deletion_policy:
   #   源币种 / 目标币种两个 FK 各一条 restrict（同一张表两条规则，deletion_service 逐条 COUNT）。
   # doc_flow.currency 仍是裸 STRING，不构成引用（TBD-CURR-05 不变）。
   # 对比：uom 列 2 条（items.base_uom / item_uom_conversions.uom_id）、region 列 5 条（自引用 + addresses 四 FK）
+  id: restrict
   mode: restrict
   restrict_on:
     - table: currency_rates

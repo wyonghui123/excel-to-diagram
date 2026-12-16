@@ -31,6 +31,7 @@ hierarchy:
   parent_field: order_id
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     # E6 / R-RET-9：退货行回指原行后，原行禁止删除

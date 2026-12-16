@@ -29,12 +29,16 @@ name: 销售合同
 # 字段状态策略（B4）：生效/关闭/终止后锁定编号/往来方/币种/金额等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [contract_no]
   active:
+    id: active
     readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
   closed:
+    id: closed
     readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
   terminated:
+    id: terminated
     readonly: [contract_no, contract_date, effective_from, effective_to, customer_account_id, sales_org_id, org_id, currency_id, exchange_rate, payment_term_id, net_amount, tax_amount, gross_amount]
 
 document:
@@ -42,6 +46,7 @@ document:
   business_date_field: contract_date
   state_field: status
   numbering:
+    id: default
     type_table: type_definitions
   line_object: sales_contract_line
   line_parent_field: contract_id
@@ -62,6 +67,7 @@ semantics:
 
 deletion_policy:
   # 合同是承诺单据：非草稿禁止删除（守卫强制度）；草稿删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -120,6 +126,7 @@ states:
 # 审批注册（D5）：唯一真源 = BO YAML approval:（meta/core/approval_meta_loader.py）。
 # 金额口径未税优先（net_amount），gross_amount 兜底；无命中策略 = 免审批。
 approval:
+  id: approve
   table: sales_contracts
   amount_fields: [net_amount, gross_amount]
 

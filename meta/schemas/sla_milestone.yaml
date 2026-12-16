@@ -26,6 +26,7 @@ semantics:
     - SLA Milestone
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

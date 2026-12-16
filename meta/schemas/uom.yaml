@@ -27,6 +27,7 @@ semantics:
 
 deletion_policy:
   # S19: 主数据禁止物理删除; 被 item.base_uom / 单位换算引用时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: items

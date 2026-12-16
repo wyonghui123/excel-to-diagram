@@ -25,6 +25,7 @@ semantics:
   business_key: [process_id, party_id, role]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

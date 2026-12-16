@@ -22,12 +22,16 @@ document:
   state_field: status
 state_field_policies:
   planned:
+    id: planned
     readonly: [project_id, task_no]
   in_progress:
+    id: in_progress
     readonly: [project_id, task_no]
   done:
+    id: done
     readonly: [project_id, task_no]
   cancelled:
+    id: cancelled
     readonly: [project_id, task_no]
 
 semantics:
@@ -42,6 +46,7 @@ semantics:
 
 deletion_policy:
   # 被依赖边引用时禁止删除；任务本身不承载执行事实
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

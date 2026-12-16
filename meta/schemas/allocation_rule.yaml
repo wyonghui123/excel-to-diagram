@@ -35,6 +35,7 @@ deletion_policy:
   # 被 allocation_results.allocation_rule_id 引用（真外键）——服务层预检给
   #   友好提示，DB 级 FK 兜底；与 address/calendar 的做法一致。
   # 【2026-10-07 拆表】原指向 calc_results，分摊留痕独立成表后改指新表。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: allocation_results

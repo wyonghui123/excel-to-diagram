@@ -53,6 +53,7 @@ semantics:
 
 deletion_policy:
   # 分配事实：不允许删除，只能置 reversed（追溯链不删）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -674,4 +675,5 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   reversed:
+    id: reversed
     readonly: [demand_need_date, demand_line_no, allocated_amount]

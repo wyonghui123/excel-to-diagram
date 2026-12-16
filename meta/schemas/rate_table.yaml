@@ -39,6 +39,7 @@ semantics:
 
 deletion_policy:
   # 被 rate_record 引用时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: rate_records

@@ -26,6 +26,7 @@ semantics:
 
 deletion_policy:
   # 被 cumulative_usages.usage_group_id 引用时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: cumulative_usages

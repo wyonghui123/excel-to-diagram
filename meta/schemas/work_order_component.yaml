@@ -27,6 +27,7 @@ hierarchy:
 #   · 策略 WO_OVER_ISSUE（审批人角色 planner）由 v392 迁移播种到 approval_policies；
 #   · 决策动作按 {bo}.approve / {bo}.reject 派生，本对象不参与金额分段。
 approval:
+  id: approve
   table: work_order_components
   amount_fields: []
   title_prefix: 工单超领审批
@@ -42,6 +43,7 @@ semantics:
     - Work Order Component
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

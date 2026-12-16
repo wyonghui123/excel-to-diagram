@@ -23,8 +23,10 @@ aspects: [audit_aspect]
 # 字段状态策略（B4）：工资条为发布快照，发布/撤销后锁定员工/期间/金额等关键字段。
 state_field_policies:
   PUBLISHED:
+    id: published
     readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
   REVOKED:
+    id: revoked
     readonly: [batch_id, employee_id, period_code, period_start, period_end, currency, gross_amount, deduction_amount, net_amount, published_at, org_id, created_at]
 
 # [B8a 2026-12-16] 状态目录（批次状态投影，无独立 transitions）
@@ -38,6 +40,7 @@ document:
   state_field: status
   # 取号：PS-yyyyMM-6 位；period_code 仍按批次周期快照写入，序列供打印单号/通用取号复用
   numbering:
+    id: payslip_no
     code: PAYSLIP_NO
     pattern: 'PS-{DATE:yyyymm}-{SEQ:6}'
     date_field: period_start
@@ -62,6 +65,7 @@ semantics:
   display_name_field: period_code
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

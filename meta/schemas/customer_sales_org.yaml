@@ -30,6 +30,7 @@ semantics:
     - customer sales org
 
 deletion_policy:
+  id: restrict
   mode: restrict
   # 当前零引用方（订单只引用 customer_account），保留结构供未来接上后补条目。
   restrict_on: []

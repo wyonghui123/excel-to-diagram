@@ -27,6 +27,7 @@ semantics:
 
 deletion_policy:
   # 主数据禁止物理删除；组下还有单位或类级换算时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: uoms

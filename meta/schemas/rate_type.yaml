@@ -38,6 +38,7 @@ semantics:
 deletion_policy:
   # 【修 2026-10-06】原写 table: rate_records + foreign_key: id —— id 是本表自己的主键，
   #   引用方外键列写错，删除策略不生效。改为真实表名 + 真实外键列。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: rate_records

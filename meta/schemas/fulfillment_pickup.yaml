@@ -7,6 +7,7 @@
 #   ③ confirm_pickup / expire 为状态迁移；到期回收顺序由服务层执行。
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -21,14 +22,19 @@ aspects: [audit_aspect]
 # 字段状态策略（B4）：待取/完成/过期/取消后锁定编号/履约单/提货方式/取件人等关键字段。
 state_field_policies:
   pending:
+    id: pending
     readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, pickup_expires_at]
   ready:
+    id: ready
     readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
   completed:
+    id: completed
     readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
   expired:
+    id: expired
     readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
   cancelled:
+    id: cancelled
     readonly: [pickup_code, fulfillment_order_id, pickup_mode, pickup_location_id, authorized_pickup_name, authorized_pickup_phone, ready_at, pickup_expires_at, picked_up_at, pickup_operator_id, created_at]
 
 document:
@@ -40,6 +46,7 @@ document:
   line_sequence_field: seq
   # 取号走 E6 统一门面（PKU 序列），服务内不拼号
   numbering:
+    id: pku
     fallback_sequence_code: PKU
 
 semantics:

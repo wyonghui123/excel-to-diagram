@@ -23,6 +23,7 @@ semantics:
     - Location Class Container Type
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

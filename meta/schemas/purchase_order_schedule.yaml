@@ -48,6 +48,7 @@ hierarchy:
 
 deletion_policy:
   # 计划行可删除，但已有 posted 收货时由守卫拦截（R-SCH-3 的删除侧对称）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

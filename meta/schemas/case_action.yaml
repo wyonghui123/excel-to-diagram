@@ -29,6 +29,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 approval:
+  id: approve
   table: case_actions
   amount_fields: [amount]
   title_prefix: 案例处置审批
@@ -58,6 +59,7 @@ semantics:
     - 案例措施
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 import_export:

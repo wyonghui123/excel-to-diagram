@@ -35,10 +35,13 @@ states:
     seq: 4
 state_field_policies:
   active:
+    id: active
     readonly: [person_id, document_type_code, document_no, issue_date]
   expired:
+    id: expired
     readonly: [person_id, document_type_code, document_no, issue_date]
   revoked:
+    id: revoked
     readonly: [person_id, document_type_code, document_no, issue_date]
 
 semantics:
@@ -53,10 +56,12 @@ semantics:
 # scope_bo=person_document + trigger_action=pii_reveal 的揭示审批策略；
 # 常规提交链路不因此自动产生审批（无匹配策略即不生效）。
 approval:
+  id: approve
   table: person_documents
   title_field: document_no
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

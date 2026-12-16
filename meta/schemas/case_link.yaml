@@ -33,6 +33,7 @@ semantics:
     - Case Link
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 import_export:

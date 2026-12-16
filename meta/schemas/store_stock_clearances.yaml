@@ -34,10 +34,13 @@ states:
     seq: 4
 state_field_policies:
   approved:
+    id: approved
     readonly: [store_id, business_date, cutoff_time]
   executed:
+    id: executed
     readonly: [store_id, business_date, cutoff_time]
   cancelled:
+    id: cancelled
     readonly: [store_id, business_date, cutoff_time]
 
 semantics:
@@ -306,6 +309,7 @@ seeds:
 
 # [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -39,6 +39,7 @@ semantics:
     - PartyGroup
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: party_relations

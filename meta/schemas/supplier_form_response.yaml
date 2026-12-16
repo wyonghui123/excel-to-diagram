@@ -24,14 +24,19 @@ hierarchy:
 # 字段状态策略（B4）：提交/退回/接受/拒绝后锁定编号/流程/模板/评分/时间等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [response_no, process_id, template_version_id, created_at]
   submitted:
+    id: submitted
     readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
   returned:
+    id: returned
     readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
   accepted:
+    id: accepted
     readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
   rejected:
+    id: rejected
     readonly: [response_no, process_id, template_version_id, revision_no, total_score, submitted_at, accepted_at, created_at]
 
 document:
@@ -40,6 +45,7 @@ document:
   state_field: status
   # 取号：SFR-yyyyMM-6 位；序列行由 v580 迁移播种
   numbering:
+    id: supplier_form_response_no
     code: SUPPLIER_FORM_RESPONSE_NO
     pattern: 'SFR-{DATE:yyyymm}-{SEQ:6}'
     date_field: created_at
@@ -60,6 +66,7 @@ semantics:
   business_key: [response_no]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: [supplier_form_answer]
   cascade_delete: []

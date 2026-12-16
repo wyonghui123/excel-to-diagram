@@ -130,19 +130,24 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "enabled", "code", "name", "pattern", "no_field", "date_field",
         "fallback_sequence_code", "scope_bo", "type_table", "type_field",
         "fields", "start_value", "on_exhaust",
+        # [B17 2026-12-16] 运行时规则 ID 与重命名别名
+        "id", "previous_ids",
     }),
     'numbering': frozenset({
         "enabled", "code", "name", "pattern", "no_field", "date_field",
         "fallback_sequence_code", "scope_bo", "type_table", "type_field",
         "fields", "start_value", "on_exhaust",
+        "id", "previous_ids",
     }),
     # [B7 2026-12-15] 删除策略（deletion_policy 消费）
-    'deletion_policy': frozenset({"mode", "restrict_on", "cascade_delete"}),
+    'deletion_policy': frozenset({
+        "mode", "restrict_on", "cascade_delete", "id", "previous_ids",
+    }),
     # [B7 2026-12-15] 审批对象注册（approval_meta_loader 消费）
     'approval': frozenset({
         "table", "amount_fields", "title_field", "app_id", "id_key",
         "title_prefix", "approve_permission", "context_object",
-        "decision_actions", "remediation_task",
+        "decision_actions", "remediation_task", "id", "previous_ids",
     }),
     # [B7 2026-12-15] 字段/对象 PII 声明（parse_semantics → pii_targets / masking）
     'semantics.pii': frozenset({
@@ -195,6 +200,7 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # 字段校验项：[DP-05 2026-11-22] record_validations.validate_record
     'validations.item': frozenset({
         "field", "rule", "value", "values", "other_field", "message",
+        "id", "previous_ids",
     }),
     # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
     # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），
@@ -213,6 +219,7 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # 逆向声明（doc_effect_validator / reversal_orchestrator / reversal_profiles）
     'doc_effect': frozenset({
         "posting", "faces", "projections", "reversal", "reversal_waiver",
+        "id", "previous_ids",
     }),
     # [C4 2026-11-21] 正向过账面：primitives（原语 + 字段映射）/ faces（原语名简写）
     'doc_effect.posting': frozenset({

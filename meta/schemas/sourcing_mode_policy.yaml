@@ -24,6 +24,7 @@ semantics:
 
 deletion_policy:
   # 无下游引用者；restrict_on 留空（mode 字段不参与平台判断）
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -23,6 +23,7 @@ hierarchy:
   parent_field: quote_id
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

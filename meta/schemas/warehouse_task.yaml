@@ -8,6 +8,7 @@
 #   - 移动类 task_kind 必须存在本行；非移动类必须不存在（创建时校验）
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -8,6 +8,7 @@
 #   - 无预约到场允许（appointment_id 为空），是否强制由仓参数控制
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -35,6 +35,7 @@ semantics:
 
 deletion_policy:
   # 主数据禁止物理删除；有子区域或被销售员分配引用时拒绝
+  id: restrict
   mode: restrict
   restrict_on:
     - table: territories

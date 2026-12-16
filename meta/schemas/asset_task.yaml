@@ -7,6 +7,7 @@
 #   - 保管人用字符串快照（from/to），不建人员关联表
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

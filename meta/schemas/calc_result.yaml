@@ -51,6 +51,7 @@ deletion_policy:
   # 【反向引用 · 2026-10-06】adjustments.original_result_id 现为指向本表的真外键；
   #   按仓库既有写法登记为 restrict。过程/单据仍不设（结果是历史快照，
   #   删除是业务动作，如作废重算，对标 Oracle Charge 可单独 delete）。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: adjustments

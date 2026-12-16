@@ -22,6 +22,7 @@ document:
   state_field: status
   # [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_reservation_service 的 RSV 序列同源）。
   numbering:
+    id: rsv
     code: RSV
     pattern: 'RSV-{DATE:yyyymm}-{SEQ:6}'
     fallback_sequence_code: RSV
@@ -93,6 +94,7 @@ semantics:
     - ATP 占用
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
 
@@ -709,12 +711,17 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   partially_fulfilled:
+    id: partially_fulfilled
     readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
   fulfilled:
+    id: fulfilled
     readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
   closed:
+    id: closed
     readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
   cancelled:
+    id: cancelled
     readonly: [reservation_no, org_id, owner_party_id, qty_reserved]
   expired:
+    id: expired
     readonly: [reservation_no, org_id, owner_party_id, qty_reserved]

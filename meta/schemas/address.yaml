@@ -49,6 +49,7 @@ deletion_policy:
   # [§5.4] 被引用地址停用 ≠ 删除：生命周期走 status（active/inactive）；
   # [接线 2026-10-06] site.address_id 引用面已接线（location.yaml）⇒ 补删除保护；
   #   party 侧引用面（经关系 / 角色）随接线批次再补
+  id: restrict
   mode: restrict
   restrict_on:
     - table: locations

@@ -32,10 +32,13 @@ states:
     seq: 4
 state_field_policies:
   in_progress:
+    id: in_progress
     readonly: [holder_party_id, compliance_code, provider, requested_at]
   completed:
+    id: completed
     readonly: [holder_party_id, compliance_code, provider, requested_at]
   cancelled:
+    id: cancelled
     readonly: [holder_party_id, compliance_code, provider, requested_at]
 
 semantics:
@@ -43,6 +46,7 @@ semantics:
   category: business_document
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

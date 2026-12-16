@@ -137,6 +137,7 @@ document:
   business_date_field: order_date
   state_field: status
   numbering:
+    id: po_std
     type_table: type_definitions
   posting_state: confirmed
   document_type_field: document_type_id
@@ -162,6 +163,7 @@ concurrency:
 
 deletion_policy:
   # 事实单据：非草稿禁止删除（守卫拦截器强制度）；草稿删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -217,6 +219,7 @@ org_scope:
 # [Rule Convergence M2 2026-11-07] 审批对象注册（表名 + 金额取值优先级）；
 # 审批策略本身仍由 DB approval_policy 维护。
 approval:
+  id: approve
   table: purchase_orders
   amount_fields: [gross_amount, net_amount, total_amount, amount]
   title_field: order_no

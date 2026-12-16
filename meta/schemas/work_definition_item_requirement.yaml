@@ -28,6 +28,7 @@ semantics:
     - Item Requirement
 
 deletion_policy:
+  id: restrict
   mode: restrict
 
 audit:

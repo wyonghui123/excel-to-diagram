@@ -46,6 +46,7 @@ semantics:
 deletion_policy:
   # 【修 2026-10-06 口径】calc_result 侧不建外键到本表（结果行只记 process_code
   #   字符串 + 快照，见下），故 restrict_on 为空；引用检查由业务层承担。
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

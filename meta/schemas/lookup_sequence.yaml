@@ -37,6 +37,7 @@ semantics:
 deletion_policy:
   # 【修 2026-10-06】原写 foreign_key: id —— id 是本表主键，引用方外键列写错。
   #   rate_types.lookup_sequence_id 已改为整型外键（本次审查同步修正），故此处可用。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: rate_types

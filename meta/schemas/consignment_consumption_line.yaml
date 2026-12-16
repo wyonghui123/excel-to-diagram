@@ -25,6 +25,7 @@ semantics:
   business_key: [consignment_id, line_no]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

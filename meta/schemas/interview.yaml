@@ -34,6 +34,7 @@ semantics:
   display_name_field: id
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: interview_participants
@@ -708,8 +709,11 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   COMPLETED:
+    id: completed
     readonly: [interviewer_id, org_unit_id, round_no]
   CANCELLED:
+    id: cancelled
     readonly: [interviewer_id, org_unit_id, round_no]
   NO_SHOW:
+    id: no_show
     readonly: [interviewer_id, org_unit_id, round_no]

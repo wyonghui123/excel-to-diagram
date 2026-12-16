@@ -25,6 +25,7 @@ semantics:
   business_key: [contract_id, revision_type, effective_date]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 
@@ -351,12 +352,17 @@ ui_view_config:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   submitted:
+    id: submitted
     readonly: [contract_id, revision_type, effective_date]
   approved:
+    id: approved
     readonly: [contract_id, revision_type, effective_date]
   applied:
+    id: applied
     readonly: [contract_id, revision_type, effective_date]
   rejected:
+    id: rejected
     readonly: [contract_id, revision_type, effective_date]
   cancelled:
+    id: cancelled
     readonly: [contract_id, revision_type, effective_date]

@@ -44,6 +44,7 @@ semantics:
     - Item Category
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: control_parameter_values

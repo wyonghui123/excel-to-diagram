@@ -29,6 +29,7 @@ semantics:
     - attendance punch record
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

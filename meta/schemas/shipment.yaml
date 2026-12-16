@@ -44,6 +44,7 @@ document:
   # delivery 类型无常量 scope 字段，按 scope_bo 取首个已绑序列；未绑定时
   # 回落 DLV 序列（v307 种子），再没有才用旧自增格式。
   numbering:
+    id: dlv
     scope_bo: delivery
     fallback_sequence_code: DLV
 # [阶段二 M3 2026-11-19] 读写面分离：
@@ -111,6 +112,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：已发运不可删（R-DN-8 服务层强制）；草稿删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -668,6 +670,7 @@ fields:
 # 序列号 / HU / 预留只在出库方向产生，故按方向条件启用。
 # 规格：docs/specs/spec-reversal-platform-2026-11-06.md §12 D4。
 doc_effect:
+  id: posting
   posting:
     direction_field: document_category
   faces:

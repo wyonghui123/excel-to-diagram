@@ -29,6 +29,7 @@ semantics:
 
 deletion_policy:
   # 主数据禁止物理删除；被客户分配或订单引用时拒绝删除
+  id: restrict
   mode: restrict
   restrict_on:
     - table: customer_salesperson_assignments

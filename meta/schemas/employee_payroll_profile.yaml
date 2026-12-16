@@ -34,6 +34,7 @@ semantics:
   display_name_field: effective_from
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

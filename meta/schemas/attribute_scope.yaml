@@ -39,6 +39,7 @@ semantics:
 
 deletion_policy:
   # 范围行可删（调整适用面不破坏值），但仍按主数据口径禁止物理删除以留审计
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -26,6 +26,7 @@ semantics:
 deletion_policy:
   # 平台解析器只消费 restrict_on 列表（mode 字段不参与判断）：
   #   仍有来源行 / 作用域分配时禁止删除，先删子行或改为停用。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: sourcing_rule_lines

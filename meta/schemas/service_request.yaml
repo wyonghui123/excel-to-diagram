@@ -23,18 +23,25 @@ name: 服务请求
 # 字段状态策略（B4）：提交后锁定编号/申请方/提供方/需求日期，终态锁定关闭时间。
 state_field_policies:
   draft:
+    id: draft
     readonly: [request_no]
   submitted:
+    id: submitted
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, created_at]
   approved:
+    id: approved
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
   rejected:
+    id: rejected
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
   completed:
+    id: completed
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
   closed:
+    id: closed
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
   cancelled:
+    id: cancelled
     readonly: [request_no, title, requester_org_id, provider_org_id, requester_party_id, need_date, closed_at, created_at]
 
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
@@ -48,6 +55,7 @@ document:
   version_field: version
   # 取号：沿用 SR-yyyyMMdd-6 位旧格式；序列行由 v580 迁移播种
   numbering:
+    id: service_request_no
     code: SERVICE_REQUEST_NO
     pattern: 'SR-{DATE:yyyymmdd}-{SEQ:6}'
     date_field: created_at
@@ -85,6 +93,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅草稿可删；删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -116,6 +125,7 @@ audit:
 
 # [Rule Convergence M2 2026-11-07] 审批对象注册（表名 + 金额取值优先级）
 approval:
+  id: approve
   table: service_requests
   amount_fields: []
 

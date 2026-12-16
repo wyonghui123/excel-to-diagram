@@ -27,6 +27,7 @@ hierarchy:
   parent_field: requisition_id
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

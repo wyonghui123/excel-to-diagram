@@ -21,6 +21,7 @@ hierarchy:
   parent_field: work_order_id
 
 numbering:
+  id: pt
   no_field: permit_no
   code: PT
   pattern: 'PT-{DATE:yyyymm}-{SEQ:6}'
@@ -34,6 +35,7 @@ semantics:
     - Work Permit
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

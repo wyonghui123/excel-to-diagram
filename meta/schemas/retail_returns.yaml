@@ -25,6 +25,7 @@ description: POS 退货单（原交易、原门店、营业日、退款合计、
 display_name_field: return_no
 aspects: [audit_aspect]
 doc_effect:
+  id: default
   reversal: false
   reversal_waiver:
     reason: 退货冲正由 retail_return.reverse 新建冲正单（reversal_of_return_id 指回原单）承接并回冲库存/退款，原单仅 posted→reversed，不声明通用过账逆向面
@@ -54,14 +55,19 @@ states:
     seq: 6
 state_field_policies:
   pending_approval:
+    id: pending_approval
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
   approved:
+    id: approved
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
   posted:
+    id: posted
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
   rejected:
+    id: rejected
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
   reversed:
+    id: reversed
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
 
 semantics:
@@ -894,6 +900,7 @@ audit:
     enabled: true
 
 approval:
+  id: approve
   table: retail_returns
   amount_fields: []
   title_prefix: POS 退货单审批
@@ -1065,6 +1072,7 @@ seeds:
 
 # [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

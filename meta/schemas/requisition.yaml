@@ -27,16 +27,22 @@ name: 采购申请
 # 字段状态策略（B4）：提交后锁定编号/申请方/交付方/需求日期等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [requisition_no]
   submitted:
+    id: submitted
     readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, created_at]
   approved:
+    id: approved
     readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
   rejected:
+    id: rejected
     readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
   closed:
+    id: closed
     readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
   cancelled:
+    id: cancelled
     readonly: [requisition_no, requester_org_id, deliver_to_org_id, deliver_to_location_id, need_date, requested_by_party_id, closed_at, created_at]
 
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）。
@@ -49,6 +55,7 @@ document:
   line_sequence_field: line_no
   # 取号：沿用 RQ-yyyyMMdd-6 位旧格式；序列行由 v580 迁移播种
   numbering:
+    id: requisition_no
     code: REQUISITION_NO
     pattern: 'RQ-{DATE:yyyymmdd}-{SEQ:6}'
     date_field: created_at
@@ -81,6 +88,7 @@ semantics:
     - PR
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -112,6 +120,7 @@ audit:
 
 # [Rule Convergence M2 2026-11-07] 审批对象注册（表名 + 金额取值优先级）
 approval:
+  id: approve
   table: requisitions
   amount_fields: []
 

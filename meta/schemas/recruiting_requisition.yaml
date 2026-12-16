@@ -32,6 +32,7 @@ semantics:
   display_name_field: requisition_no
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -58,6 +59,7 @@ org_scope:
 generic_api_mode: read_only
 
 numbering:
+  id: rq
   no_field: requisition_no
   date_field: created_at
   type_table: type_definitions
@@ -500,6 +502,7 @@ relations:
 # 由 approval.decision_actions + transitions 派生（不另建审批表）。
 # ============================================
 approval:
+  id: approve
   table: recruiting_requisitions
   amount_fields: []
   title_prefix: 招聘需求审批
@@ -824,12 +827,17 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   PENDING_APPROVAL:
+    id: pending_approval
     readonly: [requisition_no, position_id, org_unit_id, target_start_date]
   OPEN:
+    id: open
     readonly: [requisition_no, position_id, org_unit_id, target_start_date]
   ON_HOLD:
+    id: on_hold
     readonly: [requisition_no, position_id, org_unit_id, target_start_date]
   CLOSED:
+    id: closed
     readonly: [requisition_no, position_id, org_unit_id, target_start_date]
   CANCELLED:
+    id: cancelled
     readonly: [requisition_no, position_id, org_unit_id, target_start_date]

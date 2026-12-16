@@ -52,11 +52,13 @@ document:
   posting_state: posted
   snapshot_fields: [shipment_no, ship_date, transfer_order_id]
   numbering:
+    id: trs
     scope_bo: transfer_shipment
     fallback_sequence_code: TRS
 doc_effect:
   # 本对象自身不承载红冲编排：发货事实由父单 transfer_order 的 doc_effect.reversal 统一冲销
   # （transfer_order_service 以 schema_id='transfer_order' 调用编排器）
+  id: default
   reversal: false
   reversal_waiver:
     reason: 调拨发货单红冲由父单 transfer_order 统一编排，本对象不单独声明
@@ -78,6 +80,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅 draft 可删除（守卫强制度）；行由 delivery_lines 外键级联删除
+  id: restrict
   mode: restrict
   restrict_on: []
 

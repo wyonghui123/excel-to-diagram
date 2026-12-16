@@ -25,6 +25,7 @@ semantics:
     - attendance group member
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -23,6 +23,7 @@ semantics:
   business_key: [settlement_id, line_no]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

@@ -199,6 +199,20 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.yaml_loader.parse_ui_view_config',
         'meta.core.declaration_schema._validate_analytics_board',
     ),
+
+    # ── [B17 2026-12-16] 运行时规则 ID / 历史别名 ─────────────────────
+    'document.numbering.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'document.numbering.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
+    'numbering.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'numbering.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
+    'deletion_policy.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'deletion_policy.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
+    'approval.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'approval.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
+    'validations.item.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'validations.item.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
+    'doc_effect.id': ('meta.core.rule_ids.collect_rule_entries',),
+    'doc_effect.previous_ids': ('meta.core.rule_ids.collect_rule_entries',),
 }
 
 

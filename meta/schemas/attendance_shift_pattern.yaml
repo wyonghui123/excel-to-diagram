@@ -24,6 +24,7 @@ semantics:
     - shift pattern
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: attendance_schedules

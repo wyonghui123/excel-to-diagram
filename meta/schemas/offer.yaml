@@ -35,6 +35,7 @@ semantics:
   display_name_field: offer_no
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: offer_revisions
@@ -64,6 +65,7 @@ org_scope:
 generic_api_mode: read_only
 
 numbering:
+  id: of
   no_field: offer_no
   date_field: issued_at
   type_table: type_definitions
@@ -730,6 +732,7 @@ relations:
 # 审批接线：Offer 审批（D4 只接需求 + Offer 两点）
 # ============================================
 approval:
+  id: approve
   table: offers
   amount_fields: []
   title_prefix: Offer 审批
@@ -1080,14 +1083,20 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   PENDING_APPROVAL:
+    id: pending_approval
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
   ISSUED:
+    id: issued
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
   ACCEPTED:
+    id: accepted
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
   DECLINED:
+    id: declined
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
   EXPIRED:
+    id: expired
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]
   WITHDRAWN:
+    id: withdrawn
     readonly: [offer_no, candidate_id, position_id, org_unit_id, base_salary]

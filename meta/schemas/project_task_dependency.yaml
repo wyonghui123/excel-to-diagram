@@ -24,6 +24,7 @@ semantics:
     - Task Dependency
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

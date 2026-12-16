@@ -31,6 +31,7 @@ semantics:
     - Consignment Consumption
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -262,6 +263,7 @@ document:
   # 取号：头类型未绑定时按 scope 取首个 header 类型序列，再回落 CNS
   # （document 存在时取号只读 document.numbering，顶层 numbering 仅供通用 CRUD）
   numbering:
+    id: cns
     scope_bo: consignment_consumption
     fallback_sequence_code: CNS
 

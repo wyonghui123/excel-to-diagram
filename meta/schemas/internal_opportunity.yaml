@@ -38,6 +38,7 @@ semantics:
     - gig
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: gig_assignments

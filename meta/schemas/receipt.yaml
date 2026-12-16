@@ -41,6 +41,7 @@ document:
   business_date_field: receipt_date
   state_field: status
   numbering:
+    id: default
     type_table: type_definitions
   line_object: receipt_line
   line_parent_field: receipt_id
@@ -111,6 +112,7 @@ deletion_policy:
   # 事实单据：非草稿禁止删除（守卫拦截器强制度）；
   # [阶段二 M2] 行由 deliveries→delivery_lines 外键 ON DELETE CASCADE 清理，
   # 不再声明 cascade_delete（receipt_lines 已是只读视图）。
+  id: restrict
   mode: restrict
   restrict_on: []
 
@@ -753,6 +755,7 @@ fields:
 # 计划行与 PO 履约投影；由 ReversalOrchestrator 统一持有事务执行。
 # 规格：docs/specs/spec-reversal-platform-2026-11-06.md §12 D3。
 doc_effect:
+  id: posting
   posting:
     event_key: "receipt:{id}:post"
     # [C4 2026-11-21] 正向过账原语：库存入库分录由 posting_primitives.inventory_in

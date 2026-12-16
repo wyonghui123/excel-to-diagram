@@ -26,6 +26,7 @@ semantics:
     - overtime request
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -471,6 +472,7 @@ category_config:
 # 决策动作 → action_runtime handler → CAS 推进（attendance_approval_service）
 # ============================================
 approval:
+  id: approve
   table: overtime_requests
   amount_fields: []          # 加班不参与金额分段审批
   title_prefix: 加班审批
@@ -659,10 +661,14 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   submitted:
+    id: submitted
     readonly: [employee_id, work_date]
   approved:
+    id: approved
     readonly: [employee_id, work_date]
   rejected:
+    id: rejected
     readonly: [employee_id, work_date]
   cancelled:
+    id: cancelled
     readonly: [employee_id, work_date]

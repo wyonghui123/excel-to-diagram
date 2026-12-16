@@ -7,6 +7,7 @@
 #   - batch_policy 创建时从 work_definition 快照，后续定义变更不回写
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

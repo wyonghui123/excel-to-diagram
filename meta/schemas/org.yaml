@@ -30,6 +30,7 @@ semantics:
 deletion_policy:
   # [FIX 2026-06-12 v2] 强依赖检查: 有成员/权限集/数据权限/子组时禁止删除,
   # 避免误删导致权限/数据权限丢失。
+  id: restrict
   mode: restrict  # 改用 restrict mode, 让 restrict_on 规则生效
   restrict_on:
     - table: org_members

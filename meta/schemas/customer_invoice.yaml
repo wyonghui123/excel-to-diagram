@@ -48,6 +48,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅 draft 可删（守卫强制），删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -84,6 +85,7 @@ org_scope:
   write_check: true
 
 numbering:
+  id: invoice_no
   no_field: invoice_no
   date_field: invoice_date
   type_table: type_definitions
@@ -1038,6 +1040,7 @@ rules:
 # 取消原期次 + 写反向事实边 + 重算订单开票状态，由 reversal_orchestrator
 # 按固定 7 步执行（自持事务，调用方只预取号）。
 doc_effect:
+  id: posting
   posting:
     event_key: "customer_invoice:{id}:post"
     direction_field: direction

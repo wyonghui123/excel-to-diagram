@@ -25,6 +25,7 @@ hierarchy:
   parent_field: rule_id
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

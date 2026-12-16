@@ -777,6 +777,7 @@ actions:
     path: /api/v1/users
 
 deletion_policy:
+  id: cascade
   restrict_on:
   cascade_delete:
     # [Spec 19 v072 rename] user_group_members → org_members

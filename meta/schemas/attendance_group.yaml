@@ -23,6 +23,7 @@ semantics:
     - attendance group
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: attendance_group_members

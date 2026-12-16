@@ -25,6 +25,7 @@ semantics:
 
 deletion_policy:
   # 从属于 sourcing_rule：父规则删则来源行跟随（业务层级联调用）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

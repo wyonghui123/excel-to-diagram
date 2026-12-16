@@ -31,6 +31,7 @@ semantics:
 
 deletion_policy:
   # 主数据禁止物理删除；有分期行时 restrict（与 uom_group → uoms 同口径）
+  id: restrict
   mode: restrict
   restrict_on:
     - table: payment_term_lines

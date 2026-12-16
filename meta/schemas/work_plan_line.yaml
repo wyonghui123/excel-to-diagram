@@ -28,6 +28,7 @@ semantics:
     - Work Plan Line
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: work_plan_lines

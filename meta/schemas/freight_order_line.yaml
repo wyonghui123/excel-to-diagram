@@ -24,6 +24,7 @@ semantics:
   business_key: [freight_order_id, line_no]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

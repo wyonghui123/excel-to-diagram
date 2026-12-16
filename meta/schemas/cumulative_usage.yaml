@@ -29,6 +29,7 @@ semantics:
 
 deletion_policy:
   # 累计值是费率记录的从属计数器；删除由业务层随费率记录生命周期处理
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

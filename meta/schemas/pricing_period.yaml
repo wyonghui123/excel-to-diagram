@@ -27,6 +27,7 @@ semantics:
 deletion_policy:
   # 被 calc_results.pricing_period_id 引用（真外键）——服务层预检给友好提示，
   #   DB 级 FK 兜底；与 address/calendar 的做法一致。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: calc_results

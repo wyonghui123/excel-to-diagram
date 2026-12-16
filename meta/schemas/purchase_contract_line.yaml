@@ -32,6 +32,7 @@ hierarchy:
   parent_field: contract_id
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

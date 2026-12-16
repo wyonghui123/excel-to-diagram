@@ -41,6 +41,7 @@ semantics:
     - Inspection Plan Line
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

@@ -33,6 +33,7 @@ semantics:
 
 deletion_policy:
   # 结构是版本化主数据，禁止物理删除；仍有结构行时 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: item_structure_lines

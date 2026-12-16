@@ -20,6 +20,7 @@ description: POS 交易（门店、收银台、班次、营业日、小票号、
 display_name_field: receipt_no
 aspects: [audit_aspect]
 doc_effect:
+  id: default
   reversal: false
   reversal_waiver:
     reason: 交易作废由 retail_transaction.void 新建反向交易（reversal_of_transaction_id 指回原单）承接并回冲库存，原单仅 posted→voided，不声明通用过账逆向面
@@ -42,10 +43,13 @@ states:
     seq: 4
 state_field_policies:
   suspended:
+    id: suspended
     readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
   posted:
+    id: posted
     readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
   voided:
+    id: voided
     readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]
 
 semantics:
@@ -943,6 +947,7 @@ seeds:
 
 # [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

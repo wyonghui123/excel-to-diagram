@@ -44,6 +44,7 @@ deletion_policy:
   #   且 lookup_sequences.steps 是 json 数组，无 key_schema_id 列可作外键，
   #   故只对 rate_records.key_schema_id（真实整型外键）设 restrict。
   #   lookup_sequences 的引用检查须由业务层（配序列时校验）承担。
+  id: restrict
   mode: restrict
   restrict_on:
     - table: rate_records

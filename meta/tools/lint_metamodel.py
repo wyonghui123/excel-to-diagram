@@ -1054,6 +1054,9 @@ def lint_field_policies(role_codes=None):
                                    "必须是 {hidden/readonly/required: [字段]}"))
                 continue
             for kind, names in policy.items():
+                # [B17 2026-12-16] 规则 ID 元数据（由 --rule-ids 校验），非字段效果键
+                if kind in ("id", "previous_ids"):
+                    continue
                 if kind not in ("hidden", "readonly", "required"):
                     violations.append((path.name, "state_field_policies.%s" % state,
                                        "未知策略键 %r" % kind))
@@ -2206,6 +2209,12 @@ def lint_rule_triggers(docs=None):
     return violations, scanned
 
 
+def lint_rule_ids(docs=None):
+    """[B17 2026-12-16] 运行时规则 ID lint（委托 meta.core.rule_ids 实现）。"""
+    from meta.core.rule_ids import lint_rule_ids as _impl
+    return _impl(docs)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--relations", action="store_true",
@@ -2230,17 +2239,19 @@ def main() -> int:
                         help="主数据声明 lint（mastered_by / alternative_keys 与 indexes 一致性）")
     parser.add_argument("--numbering", action="store_true",
                         help="取号声明单源 lint（顶层与 document.numbering 重叠键）")
+    parser.add_argument("--rule-ids", action="store_true",
+                        help="B17 规则 ID 入 YAML lint（格式/唯一性/previous_ids/action_ref/快照）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets + master-data + numbering）")
+                             "keys + field-sets + master-data + numbering + rule-ids）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
     run_all = args.all or not (
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
-        or args.field_sets or args.master_data or args.numbering
+        or args.field_sets or args.master_data or args.numbering or args.rule_ids
     )
 
     failed = False
@@ -2350,6 +2361,14 @@ def main() -> int:
                   % (file_label, where, reason))
         print("[field-sets-print] %d print_header set(s) scanned, %d warning(s)"
               % (print_scanned, len(warnings)))
+
+    if run_all or args.rule_ids:
+        violations, scanned = lint_rule_ids()
+        for file_label, where, reason in violations:
+            print("[rule-ids] %s :: %s — %s" % (file_label, where, reason))
+        print("[rule-ids] %d rule id(s) scanned, %d violation(s)"
+              % (scanned, len(violations)))
+        failed = failed or bool(violations)
 
     return 1 if failed else 0
 

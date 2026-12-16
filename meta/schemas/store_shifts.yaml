@@ -38,12 +38,16 @@ states:
     seq: 5
 state_field_policies:
   suspended:
+    id: suspended
     readonly: [store_id, register_id, business_date, shift_no, opened_at]
   blind_closed:
+    id: blind_closed
     readonly: [store_id, register_id, business_date, shift_no, opened_at]
   closed:
+    id: closed
     readonly: [store_id, register_id, business_date, shift_no, opened_at]
   voided:
+    id: voided
     readonly: [store_id, register_id, business_date, shift_no, opened_at]
 
 semantics:
@@ -605,6 +609,7 @@ guards:
 
 # [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

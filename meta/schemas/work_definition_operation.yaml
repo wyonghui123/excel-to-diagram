@@ -27,6 +27,7 @@ semantics:
     - work definition operation
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: operation_resource_requirements

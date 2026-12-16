@@ -31,6 +31,7 @@ semantics:
     - Customer Consignment Consumption
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - customer_consignment_consumption_line
@@ -424,6 +425,7 @@ document:
   line_parent_field: consumption_id
   line_sequence_field: line_no
   numbering:
+    id: ccc
     scope_bo: customer_consignment_consumption
     fallback_sequence_code: CCC
 

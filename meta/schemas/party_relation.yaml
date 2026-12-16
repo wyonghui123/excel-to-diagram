@@ -449,6 +449,7 @@ relations:
 #   （同 §ui_view_config 里 customFetcher 段落的说明），而
 #   ReferenceRestrictChecker 直接按声明的 foreign_key 拼 SQL，不做事后映射。
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: customer_accounts

@@ -24,6 +24,7 @@ semantics:
     - HCM 组织
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: org_unit

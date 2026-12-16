@@ -20,6 +20,7 @@ semantics:
   business_key: [template_version_id, clause_id]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 

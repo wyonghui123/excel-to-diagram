@@ -20,6 +20,7 @@ hierarchy:
 
 deletion_policy:
   # 汇率是事实数据：录错直接删除（审计留痕），不设状态机；子表内部无下游引用
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

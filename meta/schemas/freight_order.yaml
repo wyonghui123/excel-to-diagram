@@ -30,6 +30,7 @@ semantics:
     - Freight Settlement
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -57,12 +58,16 @@ audit:
 # 字段状态策略（B4）：草稿后锁定编号/运费日期，计费/开票/关闭后锁定承运方/金额/重量等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [freight_no, freight_date]
   rated:
+    id: rated
     readonly: [freight_no, org_id, carrier_party_id, carrier_name, delivery_id, currency_id, freight_date, chargeable_weight, trip_count, total_amount, rated_at, invoiced_at, closed_at, created_at]
   invoiced:
+    id: invoiced
     readonly: [freight_no, org_id, carrier_party_id, carrier_name, delivery_id, currency_id, freight_date, chargeable_weight, trip_count, total_amount, rated_at, invoiced_at, closed_at, created_at]
   closed:
+    id: closed
     readonly: [freight_no, org_id, carrier_party_id, carrier_name, delivery_id, currency_id, freight_date, chargeable_weight, trip_count, total_amount, rated_at, invoiced_at, closed_at, created_at]
 
 # 单据画像：编号 / 业务日期 / 状态字段 / 行对象（供通用单据能力识别）
@@ -74,6 +79,7 @@ document:
   line_parent_field: freight_order_id
   line_sequence_field: line_no
   numbering:
+    id: frt
     fallback_sequence_code: FRT
     pattern: 'FRT-{DATE:yyyymmdd}-{SEQ:6}'
     date_field: freight_date

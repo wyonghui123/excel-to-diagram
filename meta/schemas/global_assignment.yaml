@@ -70,24 +70,34 @@ states:
     seq: 11
 state_field_policies:
   pending_approval:
+    id: pending_approval
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   approved:
+    id: approved
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   pending_start:
+    id: pending_start
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   active:
+    id: active
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   pending_return:
+    id: pending_return
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   completed:
+    id: completed
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   rejected:
+    id: rejected
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   cancelled:
+    id: cancelled
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   failed:
+    id: failed
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
   extended:
+    id: extended
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
 
 semantics:
@@ -101,6 +111,7 @@ semantics:
     - mobility assignment
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

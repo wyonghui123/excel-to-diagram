@@ -31,6 +31,7 @@ semantics:
     - work definition sequence
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: work_definition_operations

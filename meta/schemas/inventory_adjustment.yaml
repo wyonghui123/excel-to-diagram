@@ -29,6 +29,7 @@ document:
   line_sequence_field: line_no
   # [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_adjustment_service 的 ADJ 序列同源）
   numbering:
+    id: adj
     code: ADJ
     pattern: 'ADJ-{DATE:yyyymm}-{SEQ:6}'
     date_field: posting_date
@@ -97,6 +98,7 @@ semantics:
     - Inventory Adjustment
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -381,6 +383,7 @@ fields:
 # 正向写面仅库存事务；序列号随原分录回退。红字镜像单由声明创建器生成，
 # 由 ReversalOrchestrator 统一编排（事务 / 倒序 / 幂等 / 状态推进）。
 doc_effect:
+  id: default
   faces:
     - id: inventory
       primitive: inventory_reverse_by_event

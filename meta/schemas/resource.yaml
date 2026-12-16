@@ -29,6 +29,7 @@ semantics:
     - resource
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: resource_group_members

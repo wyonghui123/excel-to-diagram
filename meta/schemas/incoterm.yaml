@@ -36,6 +36,7 @@ semantics:
 deletion_policy:
   # 主数据禁止物理删除（与 currency / payment_term 同口径）；
   # 当前无下游引用，restrict_on 留空，后续单据表引用时在此补充。
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

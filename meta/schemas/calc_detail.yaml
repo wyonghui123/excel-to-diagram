@@ -38,6 +38,7 @@ semantics:
 
 deletion_policy:
   # 从属于 calc_result：主行删则明细跟随（由业务层级联调用）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

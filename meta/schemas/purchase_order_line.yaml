@@ -34,6 +34,7 @@ hierarchy:
 
 deletion_policy:
   # 父单草稿删除时级联；非草稿由守卫禁删（R-PO-6）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

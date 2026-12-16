@@ -32,6 +32,7 @@ semantics:
   business_key: [contract_no]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 
@@ -54,6 +55,7 @@ document:
   business_date_field: effective_from
   state_field: status
   numbering:
+    id: default
     type_table: contract_types
     type_field: contract_type_id
 
@@ -63,6 +65,7 @@ org_scope:
   write_check: true
 
 approval:
+  id: approve
   table: contracts
   amount_fields: [amount]
 

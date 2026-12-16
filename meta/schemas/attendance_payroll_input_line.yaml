@@ -27,6 +27,7 @@ semantics:
     - payroll input line
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

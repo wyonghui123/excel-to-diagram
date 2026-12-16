@@ -37,6 +37,7 @@ semantics:
 
 deletion_policy:
   # 调整是业务动作记录，本身不被其他对象引用；删除由业务层判定
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

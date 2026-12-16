@@ -11,6 +11,7 @@ semantics:
   meaning: 返利条件
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 

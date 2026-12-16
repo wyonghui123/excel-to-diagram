@@ -25,6 +25,7 @@ document:
   line_sequence_field: line_no
   # 取号：沿用 EC-yyyyMM-4 位旧格式；序列行由 v580 迁移播种
   numbering:
+    id: engineering_change_no
     code: ENGINEERING_CHANGE_NO
     pattern: 'EC-{DATE:yyyymm}-{SEQ:4}'
     date_field: created_at
@@ -47,6 +48,7 @@ requires_state_machine: true
 aspects: [audit_aspect]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:

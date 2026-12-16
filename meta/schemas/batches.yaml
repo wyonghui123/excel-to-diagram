@@ -36,6 +36,7 @@ semantics:
     - lot
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: batch_attribute_values

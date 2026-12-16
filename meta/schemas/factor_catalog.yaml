@@ -37,6 +37,7 @@ deletion_policy:
   # 被 key_schema.key_fields[] 引用时 restrict —— 删因子会让已配的键失效
   # 【注意】key_fields 是 json 数组，存的是 field_id 字符串，
   #   故引用检查须由业务层（建键时校验），此处不设 restrict_on
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -34,10 +34,13 @@ states:
     seq: 4
 state_field_policies:
   expired:
+    id: expired
     readonly: [person_id, id_type, id_number, issuing_country, issue_date]
   revoked:
+    id: revoked
     readonly: [person_id, id_type, id_number, issuing_country, issue_date]
   lost:
+    id: lost
     readonly: [person_id, id_type, id_number, issuing_country, issue_date]
 
 semantics:
@@ -45,6 +48,7 @@ semantics:
   category: business_document
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

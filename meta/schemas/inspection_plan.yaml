@@ -29,6 +29,7 @@ document:
   # 计划无业务日期列：取号日期段以 created_at 为准
   state_field: status
   numbering:
+    id: default
     date_field: created_at
   line_object: inspection_plan_line
   line_parent_field: plan_id
@@ -58,6 +59,7 @@ semantics:
     - Inspection Plan
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:

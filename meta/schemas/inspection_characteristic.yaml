@@ -39,6 +39,7 @@ semantics:
     - Inspection Characteristic
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: inspection_plan_lines

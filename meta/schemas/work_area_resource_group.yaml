@@ -27,6 +27,7 @@ semantics:
     - Work Area Work Center
 
 deletion_policy:
+  id: cascade
   mode: cascade
 
 audit:

@@ -28,6 +28,7 @@ hierarchy:
 
 deletion_policy:
   # 父单删除时级联清行（仅 draft 可删，由守卫强制度）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

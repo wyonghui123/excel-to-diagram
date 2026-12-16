@@ -21,6 +21,7 @@ semantics:
     reveal_permission: dependent:decrypt
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -35,10 +35,13 @@ states:
     seq: 4
 state_field_policies:
   PUBLISHED:
+    id: published
     readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
   CANCELLED:
+    id: cancelled
     readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
   COMPLETED:
+    id: completed
     readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
 
 semantics:
@@ -50,6 +53,7 @@ semantics:
     - attendance schedule
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

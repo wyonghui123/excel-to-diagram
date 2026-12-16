@@ -17,14 +17,19 @@ document:
   state_field: status
 state_field_policies:
   published:
+    id: published
     readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
   bidding_closed:
+    id: bidding_closed
     readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
   evaluating:
+    id: evaluating
     readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
   awarded:
+    id: awarded
     readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
   cancelled:
+    id: cancelled
     readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
 
 org_scope:
@@ -42,6 +47,7 @@ semantics:
     - RFI
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -510,6 +516,7 @@ audit:
 
 # 审批对象注册（B5）：审批策略 SN_AWARD（trigger_action=award）按表/金额/标题字段识别
 approval:
+  id: approve
   table: supplier_negotiations
   amount_fields: []
   title_field: negotiation_no

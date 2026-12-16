@@ -347,6 +347,7 @@ audit:
 #   促销不新建审批表：提交审批 → tasks(type='approval')；决策动作 promotion.approve
 #   / promotion.reject 由 approval_meta_loader 按 BO id 派生，与 D-R39 同口径。
 approval:
+  id: approve
   table: promotions
   amount_fields: []
   title_prefix: 促销活动审批
@@ -527,14 +528,18 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   approved:
+    id: approved
     readonly: [code, valid_from]
   active:
+    id: active
     readonly: [code, valid_from]
   revoked:
+    id: revoked
     readonly: [code, valid_from]
 
 # [B12 2026-12-16] 删除策略声明（默认受外键保护，禁删有引用数据）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

@@ -44,6 +44,7 @@ semantics:
 
 deletion_policy:
   # 纯配置对象，无下游事实数据引用；删后当期取价回落到底规则或未命中
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

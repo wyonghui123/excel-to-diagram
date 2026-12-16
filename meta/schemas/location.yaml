@@ -42,6 +42,7 @@ semantics:
 
 deletion_policy:
   # W12 已拍: location 一期统一 restrict
+  id: restrict
   mode: restrict
   restrict_on:
     - table: locations

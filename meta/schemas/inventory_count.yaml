@@ -29,6 +29,7 @@ document:
   line_sequence_field: line_no
   # [P4-3 R3-6 2026-11-24] 取号声明（与 inventory_count_service 的 CNT 序列同源）
   numbering:
+    id: cnt
     code: CNT
     pattern: 'CNT-{DATE:yyyymm}-{SEQ:6}'
   # [A7 2026-11-21] 补冲销档位与过账快照（此前反向直接 KeyError）。
@@ -39,6 +40,7 @@ doc_effect:
   # W14 R-VI-60（spec §25.11.3）：盘点单过账后保持 posted 不可逆——更正不由本单红冲承载，
   # 而是对 post 生成的「盘点差异调整单」发起反向调整；红字镜像行复制 source_count_line_id，
   # 差异回写链闭合（inventory_count.correct → inventory_adjustment.reverse）。
+  id: default
   reversal: false
   reversal_waiver:
     reason: 更正由反向调整单承载（inventory_count.correct → inventory_adjustment.reverse），本单保持 posted 不可逆
@@ -115,6 +117,7 @@ semantics:
     - Inventory Count
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:

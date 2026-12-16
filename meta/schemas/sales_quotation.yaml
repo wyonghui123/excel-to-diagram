@@ -36,6 +36,7 @@ document:
   business_date_field: quote_date
   state_field: status
   numbering:
+    id: sq
     type_table: type_definitions
   posting_state: accepted
   document_type_field: document_type_id
@@ -70,6 +71,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅草稿可删（守卫 R-SQ-13）；删除时级联清行
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete:
@@ -106,6 +108,7 @@ org_scope:
   write_check: true
 
 approval:
+  id: approve
   table: sales_quotations
   amount_fields: [gross_amount, net_amount, total_amount, amount]
   title_prefix: 报价审批

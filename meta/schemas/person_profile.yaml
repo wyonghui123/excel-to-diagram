@@ -91,6 +91,7 @@ audit:
 
 # [P3 2026-11-01] 雇佣关系（employee）引用自然人档案 ⇒ 删除被引用的档案被拒（FR-015）
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on:
     - table: employees

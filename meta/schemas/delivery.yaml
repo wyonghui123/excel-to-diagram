@@ -43,6 +43,7 @@ semantics:
 
 deletion_policy:
   # 物理删除一律受主键外键 ON DELETE CASCADE 保护（行随头删除）
+  id: restrict
   mode: restrict
 
 # 里程碑链（单一事实：状态集合与推进顺序只在此处声明）。
@@ -808,6 +809,7 @@ audit:
 
 # [B3/B7] 交付单 posted 可达但通用过账逆向不适用：红冲由销售退货/收货反冲场景单据承接。
 doc_effect:
+  id: default
   reversal: false
   reversal_waiver:
     reason: 交付单红冲经销售退货/收货反冲单据承接（reverse_delivery 状态动作仅关闭原单），不声明通用过账逆向面
@@ -884,16 +886,23 @@ states:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   released:
+    id: released
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   shipped:
+    id: shipped
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   arrived:
+    id: arrived
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   posted:
+    id: posted
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   closed:
+    id: closed
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   reversed:
+    id: reversed
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
   cancelled:
+    id: cancelled
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]

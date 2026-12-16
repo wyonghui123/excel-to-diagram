@@ -32,6 +32,7 @@ document:
   business_date_field: transfer_date
   state_field: status
   numbering:
+    id: trf
     type_table: type_definitions
   line_object: transfer_order_line
   line_parent_field: transfer_order_id
@@ -64,6 +65,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅 draft 可删除（守卫强制度）；删除头时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -104,6 +106,7 @@ org_scope:
 
 # [Rule Convergence M2 2026-11-07] 审批对象注册（表名 + 金额取值优先级）
 approval:
+  id: approve
   table: transfer_orders
   amount_fields: []
   title_field: transfer_order_no
@@ -1001,6 +1004,7 @@ rules:
       confirm_message: "红冲将回退本次发货的库存 / 序列号 / 容器 / 单据流事实，仅用于数据错误；已收货请使用反向调拨。确定红冲吗？"
 
 doc_effect:
+  id: default
   faces:
     - id: inventory_ship
       primitive: inventory_reverse_by_source

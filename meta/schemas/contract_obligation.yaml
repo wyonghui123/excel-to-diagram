@@ -22,6 +22,7 @@ semantics:
   business_key: [contract_id, obligation_type, due_date]
 
 deletion_policy:
+  id: restrict
   mode: restrict
   cascade_delete: []
 
@@ -311,8 +312,11 @@ rules:
 # [B8 2026-12-16] 状态×字段策略：非初始态锁定关键身份字段（编号/业务日期/主体/金额）
 state_field_policies:
   overdue:
+    id: overdue
     readonly: [due_date, amount]
   done:
+    id: done
     readonly: [due_date, amount]
   waived:
+    id: waived
     readonly: [due_date, amount]

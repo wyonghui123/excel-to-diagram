@@ -37,14 +37,19 @@ name: 销售订单
 # 字段状态策略（B4）：草稿后锁定编号，提交/确认/关闭后锁定往来方/币种/金额等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [order_no]
   submitted:
+    id: submitted
     readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
   confirmed:
+    id: confirmed
     readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
   closed:
+    id: closed
     readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
   cancelled:
+    id: cancelled
     readonly: [order_no, order_date, document_type_id, customer_account_id, bill_to_account_id, payer_account_id, ship_to_party_id, currency_id, exchange_rate, payment_term_id, incoterm_code, net_amount, tax_amount, gross_amount]
 
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；posting_state 待状态目录补齐后再填。
@@ -53,6 +58,7 @@ document:
   business_date_field: order_date
   state_field: status
   numbering:
+    id: so_std
     type_table: type_definitions
   line_object: sales_order_line
   line_parent_field: order_id
@@ -77,6 +83,7 @@ semantics:
 
 deletion_policy:
   # 订单是事实单据：非草稿禁止删除（守卫拦截器强制度）；草稿删除时级联清行
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -139,6 +146,7 @@ org_scope:
 # 审批对象注册（表名 + 金额取值优先级）；审批策略由 DB approval_policy 维护。
 # 事实源 = tasks(type=approval)；approval_status 只是单据上的只读缓存。
 approval:
+  id: approve
   table: sales_orders
   amount_fields: [gross_amount, net_amount, total_amount, amount]
   title_prefix: 销售订单审批
@@ -2230,10 +2238,12 @@ defaults:
 # [DP-06b 2026-11-22] 字段校验声明：bo_api / 批量 / 深插入三处共用同一判据
 validations:
   - field: requested_date
+    id: requested_date_min
     rule: min
     other_field: order_date
     message: 要求交货日不得早于订单日期
   - field: confirmed_date
+    id: confirmed_date_min
     rule: min
     other_field: order_date
     message: 承诺交货日不得早于订单日期

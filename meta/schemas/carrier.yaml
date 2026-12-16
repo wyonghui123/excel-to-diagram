@@ -21,6 +21,7 @@ semantics:
     - Service Provider
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
 

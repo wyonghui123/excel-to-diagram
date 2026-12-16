@@ -29,6 +29,7 @@ semantics:
     - Goods Received Not Invoiced
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -360,6 +361,7 @@ ui_view_config:
 # 正向：暫估借贷两条原语（分录不落表，随 post 返回）；
 # 反向：原批次 → reversed，创建器建「次期负数批次」。
 doc_effect:
+  id: posting
   posting:
     event_key: "grir_accrual:{id}:post"
     primitives:

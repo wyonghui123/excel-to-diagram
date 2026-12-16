@@ -481,6 +481,7 @@ category_config:
   owner_auto_permission: false
 
 deletion_policy:
+  id: cascade
   cascade_delete:
     - user_permission_sets
     - permission_set_permissions

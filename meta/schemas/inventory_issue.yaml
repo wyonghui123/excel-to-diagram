@@ -34,6 +34,7 @@ document:
   business_date_field: issue_date
   state_field: status
   numbering:
+    id: issue_no
     type_table: type_definitions
   line_object: inventory_issue_line
   line_parent_field: inventory_issue_id
@@ -149,6 +150,7 @@ semantics:
 
 deletion_policy:
   # 事实单据：仅 draft 可删除（守卫拦截器强制度），行随头级联清理。
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -176,6 +178,7 @@ org_scope:
 
 # 审批中心挂载：金额字段为空（出库不落金额），标题取单号。
 approval:
+  id: approve
   table: inventory_issues
   amount_fields: []
   title_field: issue_no
@@ -512,6 +515,7 @@ relations:
 
 # 过账 / 逆向副作用声明（plan §13.12.4，B7 红字创建器随逆向任务注册）。
 doc_effect:
+  id: posting
   posting:
     event_key: "inventory_issue:{id}:issue"
     # 正向过账原语：库存出库分录由 posting_primitives.inventory_issue 生成（纯函数），

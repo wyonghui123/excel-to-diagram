@@ -35,6 +35,7 @@ semantics:
 
 deletion_policy:
   # 元模型对象禁止物理删除：值行、适用范围、提升记录都可能仍指向它
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []
@@ -363,10 +364,13 @@ document:
 # [p2 B9.3 2026-12-16] 业务对象状态×字段策略：非初始态锁定身份/类型/值域字段
 state_field_policies:
   active:
+    id: active
     readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
   inactive:
+    id: inactive
     readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
   deprecated:
+    id: deprecated
     readonly: [code, name, data_type, usage_class, value_domain_type, uom_code]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。

@@ -27,6 +27,7 @@ semantics:
   business_key: [response_id, question_code]
 
 deletion_policy:
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []

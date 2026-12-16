@@ -9,6 +9,7 @@
 #   ③ 审批复用 tasks 模型（type=approval），不新建审批引擎（D1/D2）。
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

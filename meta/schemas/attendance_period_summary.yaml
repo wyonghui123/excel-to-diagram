@@ -31,8 +31,10 @@ states:
     seq: 3
 state_field_policies:
   CLOSED:
+    id: closed
     readonly: [employee_id, period_start, period_end, period_type]
   EXPORTED:
+    id: exported
     readonly: [employee_id, period_start, period_end, period_type]
 
 semantics:
@@ -44,6 +46,7 @@ semantics:
     - period summary
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete: []

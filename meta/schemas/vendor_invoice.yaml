@@ -28,14 +28,19 @@ aspects:
 # 字段状态策略（B4）：提交/过账后锁定编号/往来方/币种/金额/过账日期等关键字段。
 state_field_policies:
   draft:
+    id: draft
     readonly: [invoice_no, invoice_date, posting_date, supplier_account_id, supplier_party_id, currency_id, exchange_rate, net_amount, tax_amount, gross_amount]
   submitted:
+    id: submitted
     readonly: [invoice_no, document_type_id, invoice_date, posting_date, supplier_account_id, supplier_party_id, supplier_invoice_no, contract_id, currency_id, exchange_rate, net_amount, tax_amount, gross_amount, supplier_gross_amount]
   posted:
+    id: posted
     readonly: [invoice_no, document_type_id, invoice_date, posting_date, supplier_account_id, supplier_party_id, supplier_invoice_no, contract_id, currency_id, exchange_rate, net_amount, tax_amount, gross_amount, supplier_gross_amount]
   cancelled:
+    id: cancelled
     readonly: [invoice_no, document_type_id, invoice_date, posting_date, supplier_account_id, supplier_party_id, supplier_invoice_no, contract_id, currency_id, exchange_rate, net_amount, tax_amount, gross_amount, supplier_gross_amount]
   reversed:
+    id: reversed
     readonly: [invoice_no, document_type_id, invoice_date, posting_date, supplier_account_id, supplier_party_id, supplier_invoice_no, contract_id, currency_id, exchange_rate, net_amount, tax_amount, gross_amount, supplier_gross_amount]
 
 # [P6-B4 2026-12-12] 行明细声明：LineItems / next_line_no 的唯一解析源。
@@ -56,6 +61,7 @@ semantics:
     - Vendor Invoice
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: []
   cascade_delete:
@@ -98,6 +104,7 @@ defaults:
     triggers: [supplier_account_id, lines]
 
 numbering:
+  id: invoice_no
   no_field: invoice_no
   date_field: invoice_date
   type_table: type_definitions
@@ -1191,6 +1198,7 @@ rules:
           placeholder: 请填写红冲原因
 
 doc_effect:
+  id: posting
   posting:
     event_key: "vendor_invoice:{id}:post"
     direction_field: direction

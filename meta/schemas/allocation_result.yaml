@@ -58,6 +58,7 @@ semantics:
 
 deletion_policy:
   # 随宿主单据生命周期走：宿主删则留痕删（留痕脱离宿主无意义）
+  id: cascade
   mode: cascade
   restrict_on: []
   cascade_delete: []
