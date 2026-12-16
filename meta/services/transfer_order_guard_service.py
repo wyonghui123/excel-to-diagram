@@ -166,7 +166,7 @@ class TransferOrderGuardService(ServiceGuard):
                     field_name='to_location_id',
                     rule='TO_REVERSAL_LOCATION_NOT_SWAPPED')
             try:
-                existing = self._query(
+                existing = self._scoped_rows(
                     'SELECT id FROM %s WHERE reversal_of_transfer_id = ? LIMIT 1'
                     % _header_table(), [reversal_of])
             except Exception as error:  # noqa: BLE001 - 旧库列缺失不阻断
@@ -625,7 +625,7 @@ class TransferOrderGuardService(ServiceGuard):
             return
         ids = [pair[0] for pair in pairs]
         try:
-            rows = self._query(
+            rows = self._scoped_rows(
                 'SELECT id, org_id FROM %s WHERE id IN (%s)'
                 % (_location_table(), ', '.join(['?'] * len(ids))), ids)
         except Exception as error:  # noqa: BLE001 - 旧库缺 org_id 列不阻断
@@ -704,13 +704,13 @@ class TransferOrderGuardService(ServiceGuard):
     # ------------------------------------------------------------------
     # 查询（可覆写，便于单测注入）
     # ------------------------------------------------------------------
-    def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
+    def _scoped_rows(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
         return list(tenant_scoped_query(self.ds, sql, list(params or [])) or [])
 
     def _load_header(self, transfer_order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(transfer_order_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, transfer_order_no, document_type_id, transfer_date, '
             'status, approval_status, fulfillment_status, from_org_id, '
             'to_org_id, legal_entity_id, from_location_id, to_location_id, '
@@ -720,7 +720,7 @@ class TransferOrderGuardService(ServiceGuard):
         return rows[0] if rows else None
 
     def _load_lines(self, transfer_order_id: Any) -> List[Dict[str, Any]]:
-        return self._query(
+        return self._scoped_rows(
             'SELECT id, transfer_order_id, line_no, line_type_id, item_id, '
             'uom_id, qty, qty_shipped, qty_received, status '
             'FROM %s WHERE transfer_order_id = ? ORDER BY line_no, id'
@@ -736,7 +736,7 @@ class TransferOrderGuardService(ServiceGuard):
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, transfer_order_id, line_no, line_type_id, item_id, '
             'uom_id, qty, qty_shipped, qty_received, status '
             'FROM %s WHERE id = ?' % _line_table(), [line_id])
@@ -745,7 +745,7 @@ class TransferOrderGuardService(ServiceGuard):
     def _load_type(self, type_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(type_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, code, scope_bo, level, status FROM %s WHERE id = ?'
             % _type_table(), [type_id])
         return rows[0] if rows else None
@@ -753,7 +753,7 @@ class TransferOrderGuardService(ServiceGuard):
     def _load_org(self, org_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(org_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, parent_id, status FROM %s WHERE id = ?' % _org_table(),
             [org_id])
         return rows[0] if rows else None
@@ -761,7 +761,7 @@ class TransferOrderGuardService(ServiceGuard):
     def _load_item(self, item_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(item_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, status, item_type FROM %s WHERE id = ?' % _item_table(),
             [item_id])
         return rows[0] if rows else None
@@ -769,7 +769,7 @@ class TransferOrderGuardService(ServiceGuard):
     def _load_uom(self, uom_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(uom_id):
             return None
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id, status FROM uoms WHERE id = ?', [uom_id])
         return rows[0] if rows else None
 

@@ -381,10 +381,6 @@
    "pct_dynamic": 0,
    "join_tenant": 5
   },
-  "meta/services/message_recorder.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/notification_inbox_service.py": {
    "pct_dynamic": 4,
    "join_tenant": 0
@@ -477,10 +473,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/purchase_order_guard_service.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 0
-  },
   "meta/services/purchase_pricing_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
@@ -565,10 +557,6 @@
    "pct_dynamic": 5,
    "join_tenant": 0
   },
-  "meta/services/sales_contract_guard_service.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
   "meta/services/sales_order_guard_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -580,10 +568,6 @@
   "meta/services/sales_quotation_conversion_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
-  },
-  "meta/services/sales_quotation_guard_service.py": {
-   "pct_dynamic": 7,
-   "join_tenant": 1
   },
   "meta/services/sales_quotation_pricing_service.py": {
    "pct_dynamic": 3,
@@ -635,10 +619,6 @@
   },
   "meta/services/transfer_order_from_allocation.py": {
    "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/services/transfer_order_guard_service.py": {
-   "pct_dynamic": 8,
    "join_tenant": 0
   },
   "meta/services/transfer_shipment_service.py": {

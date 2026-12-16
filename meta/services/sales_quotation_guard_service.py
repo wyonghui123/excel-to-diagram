@@ -119,21 +119,21 @@ class SalesQuotationGuardService(ServiceGuard):
     # ------------------------------------------------------------------
     # 基础读取
     # ------------------------------------------------------------------
-    def _query(self, sql, params=None):
+    def _scoped_rows(self, sql, params=None):
         try:
             return list(tenant_scoped_query(self.ds, sql, params or []) or [])
         except Exception:
             return []
 
-    def _execute(self, sql, params=None):
+    def _scoped_execute(self, sql, params=None):
         try:
             tenant_scoped_execute(self.ds, sql, params or [])
             return True
         except Exception:
             return False
 
-    def _one(self, sql, params=None):
-        rows = self._query(sql, params)
+    def _scoped_one(self, sql, params=None):
+        rows = self._scoped_rows(sql, params)
         return rows[0] if rows else None
 
     def _today_date(self):
@@ -145,19 +145,19 @@ class SalesQuotationGuardService(ServiceGuard):
     def load_quote(self, quote_id):
         if quote_id in (None, ''):
             return None
-        return self._one(
+        return self._scoped_one(
             'SELECT * FROM %s WHERE id = ?' % QUOTE_TABLE, [quote_id])
 
     def load_line(self, line_id):
         if line_id in (None, ''):
             return None
-        return self._one(
+        return self._scoped_one(
             'SELECT * FROM %s WHERE id = ?' % LINE_TABLE, [line_id])
 
     def load_type(self, type_id, level=None):
         if type_id in (None, ''):
             return None
-        row = self._one(
+        row = self._scoped_one(
             'SELECT * FROM type_definitions WHERE id = ?', [type_id])
         if row is None:
             return None
@@ -166,7 +166,7 @@ class SalesQuotationGuardService(ServiceGuard):
         return row
 
     def _type_id_by_code(self, code, level):
-        row = self._one(
+        row = self._scoped_one(
             'SELECT id FROM type_definitions '
             'WHERE scope_bo = ? AND level = ? AND code = ?',
             [QUOTE_OBJECT, level, code])
@@ -526,7 +526,7 @@ class SalesQuotationGuardService(ServiceGuard):
         valid_to = _to_date(quote.get('valid_to'))
         if not valid_to or valid_to >= self._today_date():
             return False
-        self._execute(
+        self._scoped_execute(
             'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
             % QUOTE_TABLE,
             [STATUS_EXPIRED, self._now_text(), quote_id])
@@ -534,7 +534,7 @@ class SalesQuotationGuardService(ServiceGuard):
 
     def expire_stale(self, limit=500):
         """批量惰性过期（测试 / 可选定时任务用）。返回迁移条数。"""
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT id FROM %s WHERE status = ? AND valid_to < ? '
             'ORDER BY id LIMIT ?' % QUOTE_TABLE,
             [STATUS_SUBMITTED, self._today_date().strftime('%Y-%m-%d'),
@@ -553,7 +553,7 @@ class SalesQuotationGuardService(ServiceGuard):
 
     def next_line_no(self, quote_id, step=10):
         """生成下一个行号（10, 20, 30...），同单唯一索引兜底。"""
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT line_no FROM %s WHERE quote_id = ?' % LINE_TABLE,
             [quote_id])
         current = 0
@@ -567,7 +567,7 @@ class SalesQuotationGuardService(ServiceGuard):
     def unpriced_lines(self, quote_id):
         """返回需要定价但未定价的行。文本行 / 无物料行 / price_required=false 不计入。"""
         quote = self.load_quote(quote_id) or {}
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT l.id, l.line_no, l.item_id, l.line_type_id, l.unit_price, '
             '       l.price_source, t.line_category '
             'FROM %s l LEFT JOIN type_definitions t ON t.id = l.line_type_id '
@@ -612,7 +612,7 @@ class SalesQuotationGuardService(ServiceGuard):
         返回 {document_line_id: cost_amount}；无成本结果返回 {}。
         """
         try:
-            rows = self._query(
+            rows = self._scoped_rows(
                 'SELECT document_line_id, '
                 "SUM(CASE WHEN sign = '-' THEN -amount ELSE amount END) AS cost "
                 'FROM calc_results WHERE document_type = ? AND document_id = ? '
@@ -675,7 +675,7 @@ class SalesQuotationGuardService(ServiceGuard):
         """报价单是否存在 active 的 customer_acceptance 类别附件。"""
         if quote_id in (None, ''):
             return False
-        row = self._one(
+        row = self._scoped_one(
             'SELECT 1 AS hit FROM attachment_links l '
             'JOIN attachments a ON a.id = l.attachment_id '
             'WHERE l.target_type = ? AND l.target_id = ? '
@@ -702,7 +702,7 @@ class SalesQuotationGuardService(ServiceGuard):
           - 全部 manual → manual
           - 其余（含确定价）→ determined
         """
-        rows = self._query(
+        rows = self._scoped_rows(
             'SELECT l.item_id, l.unit_price, l.price_source, t.line_category '
             'FROM %s l LEFT JOIN type_definitions t ON t.id = l.line_type_id '
             'WHERE l.quote_id = ? AND l.status = ?' % LINE_TABLE,
@@ -721,7 +721,7 @@ class SalesQuotationGuardService(ServiceGuard):
 
     def has_conversion(self, quote_id):
         try:
-            row = self._one(
+            row = self._scoped_one(
                 'SELECT 1 AS hit FROM sales_quotation_conversions '
                 'WHERE quote_id = ? LIMIT 1', [quote_id])
         except Exception:

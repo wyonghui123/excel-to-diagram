@@ -31,6 +31,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B25 PurchaseContractGuardService（合同 / 合同行 / 期次引用隔离）
   B26 附件平台（附件 / 链接 / 目标存在性 / 软删隔离）
   B27 job_run_store（作业 run / 触发器租户隔离 + 调度器平台路径）
+  B28 SalesContractGuardService（合同 / 合同行 / 期次读写隔离）
+  B29 TransferOrderGuardService（调拨抬头 / 行 / 未清余额隔离）
+  B30 SalesQuotationGuardService（报价 / 行号 / 转单 / 过期隔离）
+  B31 PurchaseOrderGuardService（需求分配反冲 / 删除校验隔离）
 """
 
 from __future__ import annotations
@@ -2669,6 +2673,260 @@ def test_job_run_store_cross_tenant_isolated():
             status='pending')
 
 
+# ---------------------------------------------------------------------------
+# B28 SalesContractGuardService
+# ---------------------------------------------------------------------------
+
+def test_sales_contract_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_contract_guard_service import (
+        SalesContractGuardError, SalesContractGuardService)
+
+    ds = _ds(tmp_path, 'sales_contract_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_contracts ('
+            'id INTEGER PRIMARY KEY, contract_no TEXT, status TEXT, '
+            'customer_account_id TEXT, sales_org_id TEXT, currency_id INTEGER, '
+            'effective_from TEXT, effective_to TEXT, payment_term_id INTEGER, '
+            'document_type_id INTEGER, previous_contract_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_contract_lines ('
+            'id INTEGER PRIMARY KEY, contract_id INTEGER, line_no INTEGER, '
+            'line_type_id INTEGER, status TEXT, contract_qty REAL, '
+            'min_release_qty REAL, uom_id INTEGER, unit_price REAL, '
+            'tax_code_id INTEGER, tax_rate_percent REAL, '
+            'line_from TEXT, line_to TEXT, measure TEXT, '
+            'contract_amount REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_contract_schedules ('
+            'id INTEGER PRIMARY KEY, contract_line_id INTEGER, '
+            'planned_qty REAL, ratio_percent REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 租户 1 合同 1 ↔ 租户 2 合同 2 的续签链互相指向，未隔离会误判成环
+        ds.execute(
+            "INSERT INTO sales_contracts (id, contract_no, status, "
+            "customer_account_id, sales_org_id, currency_id, effective_from, "
+            "effective_to, previous_contract_id, tenant_id) "
+            "VALUES (1, 'SC-1', 'active', 'C1', 'O1', 1, "
+            "'2026-01-01', '2026-12-31', 2, 1)")
+        ds.execute(
+            "INSERT INTO sales_contracts (id, contract_no, status, "
+            "customer_account_id, sales_org_id, currency_id, effective_from, "
+            "effective_to, previous_contract_id, tenant_id) "
+            "VALUES (2, 'SC-2', 'active', 'C2', 'O2', 2, "
+            "'2026-01-01', '2026-12-31', 1, 2)")
+        ds.execute(
+            "INSERT INTO sales_contract_lines (id, contract_id, line_no, "
+            "status, contract_qty, line_from, line_to, measure, tenant_id) "
+            "VALUES (10, 1, 10, 'open', 100, '2026-01-01', '2026-12-31', "
+            "'quantity', 1)")
+        ds.execute(
+            "INSERT INTO sales_contract_lines (id, contract_id, line_no, "
+            "status, contract_qty, line_from, line_to, measure, tenant_id) "
+            "VALUES (20, 2, 10, 'open', 100, '2026-01-01', '2026-12-31', "
+            "'quantity', 2)")
+        # 租户 1 在租户 2 的合同行上挂诱饵期次；隔离后租户 2 不应计入
+        ds.execute(
+            "INSERT INTO sales_contract_schedules (id, contract_line_id, "
+            "planned_qty, ratio_percent, tenant_id) "
+            "VALUES (100, 20, 100, NULL, 1)")
+
+    svc = SalesContractGuardService(ds)
+
+    with tenant_scope(1):
+        # 合同 2 对租户 1 不可见 → fail-open，不触发 G-13 跨币种拦截
+        assert svc.validate_order_write(
+            {'contract_id': 2, 'currency_id': 1}, is_create=True) is None
+        # 自身合同 1 正常校验
+        with pytest.raises(SalesContractGuardError) as exc:
+            svc.validate_order_write(
+                {'contract_id': 1, 'currency_id': 2}, is_create=True)
+        assert exc.value.rule == 'G-13'
+        # 合同 2 不可见 → 续签链回溯到此结束，不成环（未隔离会 C-R9）
+        assert svc.validate_contract_write(
+            {'id': 1, 'previous_contract_id': 2}) is None
+
+    with tenant_scope(2):
+        assert svc.validate_order_write(
+            {'contract_id': 2, 'currency_id': 2}, is_create=True) is None
+        # 期次合计仅统计租户 2 自身行（50 <= 100）；未隔离会 100+50 超量报 G-10
+        assert svc.validate_schedule_write(
+            {'contract_line_id': 20, 'planned_qty': 50,
+             'period_from': '2026-06-01', 'period_to': '2026-06-30'}) is None
+
+
+# ---------------------------------------------------------------------------
+# B29 TransferOrderGuardService
+# ---------------------------------------------------------------------------
+
+def test_transfer_order_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.transfer_order_guard_service import (
+        TransferOrderError, TransferOrderGuardService)
+
+    ds = _ds(tmp_path, 'transfer_order_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE transfer_orders ('
+            'id INTEGER PRIMARY KEY, transfer_order_no TEXT, '
+            'document_type_id INTEGER, transfer_date TEXT, status TEXT, '
+            'approval_status TEXT, fulfillment_status TEXT, '
+            'from_org_id INTEGER, to_org_id INTEGER, legal_entity_id INTEGER, '
+            'from_location_id INTEGER, to_location_id INTEGER, '
+            'reversal_of_transfer_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_order_lines ('
+            'id INTEGER PRIMARY KEY, transfer_order_id INTEGER, '
+            'line_no INTEGER, line_type_id INTEGER, item_id INTEGER, '
+            'uom_id INTEGER, qty REAL, qty_shipped REAL, qty_received REAL, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (1, 'TO-1', 'draft', 1)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (2, 'TO-2', 'draft', 2)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, line_no, "
+            "qty, qty_shipped, qty_received, status, tenant_id) "
+            "VALUES (10, 1, 10, 10, 5, 0, 'open', 1)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, line_no, "
+            "qty, qty_shipped, qty_received, status, tenant_id) "
+            "VALUES (20, 2, 10, 10, 5, 0, 'open', 2)")
+
+    svc = TransferOrderGuardService(ds)
+
+    with tenant_scope(1):
+        with pytest.raises(TransferOrderError) as exc:
+            svc.validate_delete(2)
+        assert exc.value.rule == 'TO_NOT_FOUND'
+        assert svc.validate_delete(1) is None
+        assert svc._lines_with_open_balance(2) == []
+        assert [line['id'] for line in svc._lines_with_open_balance(1)] == [10]
+
+    with tenant_scope(2):
+        assert svc.validate_delete(2) is None
+        assert svc._lines_with_open_balance(1) == []
+        assert [line['id'] for line in svc._lines_with_open_balance(2)] == [20]
+
+
+# ---------------------------------------------------------------------------
+# B30 SalesQuotationGuardService
+# ---------------------------------------------------------------------------
+
+def test_sales_quotation_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_quotation_guard_service import (
+        SalesQuotationGuardService)
+
+    ds = _ds(tmp_path, 'sales_quotation_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE sales_quotations ('
+            'id INTEGER PRIMARY KEY, quote_no TEXT, status TEXT, '
+            'valid_to TEXT, org_id INTEGER, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_quotation_lines ('
+            'id INTEGER PRIMARY KEY, quote_id INTEGER, line_no INTEGER, '
+            'status TEXT, item_id INTEGER, line_type_id INTEGER, '
+            'unit_price REAL, price_source TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_quotation_conversions ('
+            'id INTEGER PRIMARY KEY, quote_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO sales_quotations (id, quote_no, status, valid_to, "
+            "org_id, updated_at, tenant_id) "
+            "VALUES (1, 'SQ-1', 'draft', '2030-12-31', 1, "
+            "'2026-01-01 00:00:00', 1)")
+        ds.execute(
+            "INSERT INTO sales_quotations (id, quote_no, status, valid_to, "
+            "org_id, updated_at, tenant_id) "
+            "VALUES (2, 'SQ-2', 'submitted', '2020-01-01', 2, "
+            "'2026-01-01 00:00:00', 2)")
+        ds.execute(
+            "INSERT INTO sales_quotation_lines (id, quote_id, line_no, status, "
+            "tenant_id) VALUES (30, 2, 30, 'open', 2)")
+        ds.execute(
+            "INSERT INTO sales_quotation_conversions (id, quote_id, tenant_id) "
+            "VALUES (1, 2, 2)")
+
+    svc = SalesQuotationGuardService(ds, today='2026-06-01')
+
+    with tenant_scope(1):
+        assert svc.expire_stale() == 0
+        assert svc.expire_if_stale(2) is False
+        assert svc.next_line_no(2) == '10'
+        assert svc.has_conversion(2) is False
+
+    with tenant_scope(2):
+        assert svc.next_line_no(2) == '40'
+        assert svc.has_conversion(2) is True
+        assert svc.expire_if_stale(2) is True
+        assert svc.load_quote(2)['status'] == 'expired'
+        assert svc.load_quote(1) is None
+        assert svc.expire_stale() == 0
+
+    # 租户 1 的报价未被跨租户过期任务误改
+    assert ds.query(
+        'SELECT status FROM sales_quotations WHERE id = ?', [1])[0]['status'] \
+        == 'draft'
+
+
+# ---------------------------------------------------------------------------
+# B31 PurchaseOrderGuardService（demand_allocations）
+# ---------------------------------------------------------------------------
+
+def test_purchase_order_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.purchase_order_guard_service import (
+        PurchaseOrderGuardError, PurchaseOrderGuardService)
+
+    ds = _ds(tmp_path, 'purchase_order_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE demand_allocations ('
+            'id INTEGER PRIMARY KEY, target_bo TEXT, target_id INTEGER, '
+            'target_line_id INTEGER, target_schedule_id INTEGER, status TEXT, '
+            'reversed_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO demand_allocations (id, target_bo, target_id, "
+            "target_line_id, status, tenant_id) "
+            "VALUES (1, 'purchase_order', 100, 10, 'active', 1)")
+        ds.execute(
+            "INSERT INTO demand_allocations (id, target_bo, target_id, "
+            "target_line_id, status, tenant_id) "
+            "VALUES (2, 'purchase_order', 200, 20, 'active', 2)")
+        ds.execute(
+            "INSERT INTO demand_allocations (id, target_bo, target_id, "
+            "target_line_id, status, tenant_id) "
+            "VALUES (3, 'purchase_order', 300, 30, 'reversed', 2)")
+
+    svc = PurchaseOrderGuardService(ds)
+
+    with tenant_scope(1):
+        # 租户 2 的已冲销分配不可见 → 删除校验 fail-open
+        assert svc.validate_allocation_delete(3) is None
+        assert svc.reverse_allocations(line_id=20) == 0
+
+    with tenant_scope(2):
+        with pytest.raises(PurchaseOrderGuardError) as exc:
+            svc.validate_allocation_delete(3)
+        assert exc.value.rule == 'PO_ALLOCATION_DELETE_NOT_ACTIVE'
+        assert svc.validate_allocation_delete(2) is None
+        assert svc.reverse_allocations(line_id=20) == 1
+
+    rows = {row['id']: row['status'] for row in ds.query(
+        'SELECT id, status FROM demand_allocations')}
+    # 只在租户 2 内反冲，租户 1 分配原样保留
+    assert rows[1] == 'active'
+    assert rows[2] == 'reversed'
+    assert rows[3] == 'reversed'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2698,6 +2956,9 @@ def test_all_case_tables_are_tenant_scoped():
         'purchase_contracts', 'purchase_contract_schedules',
         'attachments', 'attachment_links',
         'job_definitions', 'job_triggers', 'task_runs',
+        'sales_contracts', 'sales_contract_lines', 'sales_contract_schedules',
+        'sales_quotations', 'sales_quotation_lines',
+        'sales_quotation_conversions', 'demand_allocations',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

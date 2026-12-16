@@ -871,7 +871,8 @@ class PurchaseOrderGuardService(ServiceGuard):
         if not ids or not self._has_consumed_view():
             return 0.0
         placeholders = ','.join('?' for _ in ids)
-        rows = self._query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT COALESCE(SUM(consumed_qty), 0) AS total '
             '  FROM %s WHERE source_bo = ? AND pool = ? '
             '   AND source_id IN (%s)' % (DOC_FLOW_CONSUMED_VIEW, placeholders),

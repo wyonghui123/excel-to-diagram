@@ -340,7 +340,7 @@ def expire_stale_handler(params: Dict[str, Any],
             'SELECT id, quote_no FROM {0} WHERE status = ? AND valid_to < ? '
             'ORDER BY id LIMIT ?'.format(TABLE),
             [STATUS_SUBMITTED, today, limit], TABLE, data_source=guard.ds)
-        rows = guard._query(stale_sql, stale_params)
+        rows = guard._scoped_rows(stale_sql, stale_params)
         if dry_run:
             return {
                 'success': True,
