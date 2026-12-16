@@ -26,6 +26,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -58,6 +59,10 @@ CONFIG_TABLES: Tuple[str, ...] = (
 )
 CONTROL_TABLES: Tuple[str, ...] = ('schema_migrations',)
 DUMP_DATA_TABLES: Tuple[str, ...] = SEED_TABLES + CONFIG_TABLES + CONTROL_TABLES
+#: 构建期自动写入的时间戳列：fresh/upgrade 各自生成于不同时刻，不作为行等价判据
+VOLATILE_ROW_COLUMNS: Tuple[str, ...] = ('created_at', 'updated_at')
+#: CHECK 表达式中的 IN 值列表（值域相同仅顺序不同时视为等价）
+_IN_CLAUSE_RE = re.compile(r'\bin\s*\(([^()]*)\)')
 
 
 # ------------------------------------------------------------------ git / tracked
@@ -391,9 +396,24 @@ def _extract_checks(sql: Optional[str]) -> List[str]:
                     break
             k += 1
         body = s[j + 1:k]
-        checks.append(' '.join(body.split()).lower())
+        checks.append(_normalize_check_body(body))
         idx = k + 1
     return sorted(checks)
+
+
+def _normalize_check_body(body: str) -> str:
+    """CHECK 表达式归一：折叠空白 + 小写 + 排序 IN 值列表。
+
+    迁移会重建表并重写 CHECK（如 v308 用 set 拼接值域），同一值域在不同
+    进程里的字面顺序会随 hash 种子变化；归一后只比较值域语义。
+    """
+    normalized = ' '.join(body.split()).lower()
+
+    def _sorted_in(match):
+        items = [item.strip() for item in match.group(1).split(',') if item.strip()]
+        return 'in (' + ', '.join(sorted(items)) + ')'
+
+    return _IN_CLAUSE_RE.sub(_sorted_in, normalized)
 
 
 def _index_signature(conn: sqlite3.Connection, table: str) -> Dict[str, dict]:
@@ -469,11 +489,17 @@ def _row_canonical(row: Sequence) -> str:
 
 
 def _table_rows(conn: sqlite3.Connection, table: str) -> Tuple[List[str], List[str]]:
+    """读取表的语义列与规范化行集合（排除构建期时间戳列）。"""
     cols = [r[1] for r in conn.execute('PRAGMA table_info("%s")' % table).fetchall()]
     if not cols:
         return [], []
-    rows = conn.execute('SELECT * FROM "%s"' % table).fetchall()
-    return cols, sorted(_row_canonical(r) for r in rows)
+    semantic_cols = [c for c in cols if c not in VOLATILE_ROW_COLUMNS]
+    if not semantic_cols:
+        return [], []
+    select_sql = 'SELECT %s FROM "%s"' % (
+        ', '.join('"%s"' % c for c in semantic_cols), table)
+    rows = conn.execute(select_sql).fetchall()
+    return semantic_cols, sorted(_row_canonical(r) for r in rows)
 
 
 # ------------------------------------------------------------------ compare
@@ -548,15 +574,17 @@ def _diff_table_rows(conn_f, conn_u, tables: Iterable[str], kind: str) -> List[d
             common = sorted(set(fcols) & set(ucols))
             if not common:
                 continue
-            def rows_for(conn, cols_order):
-                idx = [cols_order.index(c) for c in common]
+            def rows_for(conn):
+                select_cols = ', '.join('"%s"' % c for c in common)
                 return sorted(
-                    json.dumps([conv(r[i]) for i in idx], ensure_ascii=False, default=str)
-                    for r in conn.execute('SELECT * FROM "%s"' % table).fetchall()
-                    for conv in [lambda v: {'$blob': v.hex()} if isinstance(v, bytes) else v]
+                    json.dumps(
+                        [{'$blob': v.hex()} if isinstance(v, bytes) else v for v in r],
+                        ensure_ascii=False, default=str)
+                    for r in conn.execute(
+                        'SELECT %s FROM "%s"' % (select_cols, table)).fetchall()
                 )
-            fset = set(rows_for(conn_f, fcols))
-            uset = set(rows_for(conn_u, ucols))
+            fset = set(rows_for(conn_f))
+            uset = set(rows_for(conn_u))
         else:
             fset, uset = set(frows), set(urows)
         if fset == uset:

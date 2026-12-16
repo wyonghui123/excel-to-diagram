@@ -859,6 +859,34 @@ def test_b15_compare_detects_schema_seed_config_migration_diffs(tmp_path):
     assert 'config:control_parameter_defs' in targets
 
 
+def test_b15_compare_ignores_timestamps_and_check_order(tmp_path):
+    """构建期时间戳与 CHECK 值域顺序不构成等价差异。"""
+    from meta.tools.migration_equivalence import compare_databases
+
+    fresh = tmp_path / 'fresh.db'
+    upgrade = tmp_path / 'upgrade.db'
+    for p, ts, page_types in (
+        (fresh, '2026-12-16 06:00:00', "'object_list', 'report'"),
+        (upgrade, '2026-12-16 04:00:00', "'report', 'object_list'"),
+    ):
+        conn = sqlite3.connect(str(p))
+        conn.executescript(
+            "CREATE TABLE schema_migrations (migration_name TEXT, status TEXT);"
+            "CREATE TABLE menus (id INTEGER PRIMARY KEY, page_type TEXT "
+            "  CHECK (page_type IN (%s)));"
+            "CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT, created_at TEXT);"
+            "INSERT INTO schema_migrations VALUES ('v001__a.py', 'SUCCESS');"
+            "INSERT INTO permissions VALUES (1, 'p1', '%s');"
+            % (page_types, ts))
+        conn.commit()
+        conn.close()
+    allow = tmp_path / 'allow.json'
+    allow.write_text('{"ceiling": 0, "entries": []}', encoding='utf-8')
+    result = compare_databases(fresh, upgrade, allowlist_path=allow)
+    assert result['ok'] is True
+    assert result['diffs'] == []
+
+
 def test_b15_allowlist_valid_expired_and_ceiling_ratchet(tmp_path):
     import json
     from datetime import date

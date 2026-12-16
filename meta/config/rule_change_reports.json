@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "规则声明变更影响面登记（B19）。规则块新增/删除/修改（指纹变化）时必须在此登记 batch/commit/owner/rules/impact（services/tests/seeds 列表，可用 python -m meta.tools.rule_impact --rule <ID> --json 生成）；未登记变更由 meta/tests/architecture/test_rule_governance_guards.py 拦截；显式豁免用环境变量 RULE_CHANGE_IMPACT_EXEMPT。",
+  "reports": []
+}
