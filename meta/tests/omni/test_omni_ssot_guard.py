@@ -594,3 +594,133 @@ def test_g_gen_8_platform_review_validates_before_review_single_path():
                   'RULE_FIELD_MISSING', 'status=409'):
         assert token in review_body, token
     assert 'ChannelRuleService(_ds()).review_order(' in review_body
+
+
+def test_g_gen_8_validation_block_zero_side_effects_and_reject_delegates():
+    """G-GEN-8: 阻断/挂起零副作用；reject 委托领域取消，不直写销售单状态。"""
+    rule_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_rule_service.py').read_text(encoding='utf-8')
+    reject_match = re.search(
+        r'\n    def _validate_reject\(.*?(?=\n    def |\Z)', rule_text,
+        re.DOTALL)
+    assert reject_match, '_validate_reject'
+    reject_body = reject_match.group(0)
+    assert 'OmniOrderChangeService' in reject_body
+    assert '.cancel_order(' in reject_body
+    for pattern in (r'UPDATE\s+sales_orders', r'INSERT\s+INTO\s+sales_orders',
+                    r"status\s*=\s*'cancelled'"):
+        assert re.search(pattern, reject_body, re.IGNORECASE) is None, pattern
+    flow_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_flow_service.py').read_text(encoding='utf-8')
+    intake_match = re.search(
+        r'\n    def intake_order\(.*?(?=\n    def |\Z)', flow_text,
+        re.DOTALL)
+    assert intake_match, 'intake_order'
+    intake_body = intake_match.group(0)
+    block_idx = intake_body.index(
+        "str(validation.get('status')) != 'allowed'")
+    route_idx = intake_body.index('self.routing.decide(')
+    assert block_idx < route_idx
+    assert "'routed': False" in intake_body
+    assert 'decision_key' not in intake_body
+    for token in ("'source': source", "'operator_id': operator_id",
+                  'AGENT_OPERATOR_REQUIRED', 'http_status=400'):
+        assert token in intake_body, token
+
+
+def test_g_gen_10_skip_idempotent_and_rule_hit_append_only():
+    """G-GEN-10: 无 validate 规则幂等 skipped 日志；rule_hit_logs 只追加。"""
+    policy_text = (REPO_ROOT / 'meta' / 'services' /
+                   'omni_policy_service.py').read_text(encoding='utf-8')
+    for pattern in (r'\bUPDATE\s+rule_hit_logs\b',
+                    r'\bDELETE\s+FROM\s+rule_hit_logs\b'):
+        assert re.search(pattern, policy_text, re.IGNORECASE) is None, pattern
+    log_match = re.search(
+        r'\n    def log_rule_hit\(.*?(?=\n    def |\Z)', policy_text,
+        re.DOTALL)
+    assert log_match, 'log_rule_hit'
+    log_body = log_match.group(0)
+    assert 'INSERT OR IGNORE INTO rule_hit_logs' in log_body
+    assert 'ON CONFLICT' in log_body or 'SELECT id FROM rule_hit_logs' \
+        in log_body
+    rule_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_rule_service.py').read_text(encoding='utf-8')
+    validate_match = re.search(
+        r'\n    def validate_order\(.*?(?=\n    def |\Z)', rule_text,
+        re.DOTALL)
+    assert validate_match, 'validate_order'
+    validate_body = validate_match.group(0)
+    assert "'skipped'" in validate_body
+    assert "'NO_VALIDATE_RULE'" in validate_body
+    assert '0, 0, \'validate\'' in validate_body
+    assert "False, 'skipped'" in validate_body
+
+
+def test_g_gen_11_after_sale_delegates_evidence_and_approval():
+    """G-GEN-11: after_sale 新动作不直写库存/财务；缺证据/审批拒执行。"""
+    dsl_text = (REPO_ROOT / 'meta' / 'core' /
+                'omni_rules_dsl.py').read_text(encoding='utf-8')
+    for action_name in ('chargeback_deduction',
+                        'early_refund_on_first_scan'):
+        assert action_name in dsl_text, action_name
+    text = (REPO_ROOT / 'meta' / 'services' /
+            'omni_after_sale_service.py').read_text(encoding='utf-8')
+    for pattern in (r'\bINSERT\s+INTO\s+inventory_',
+                    r'\bUPDATE\s+inventory_',
+                    r'\bDELETE\s+FROM\s+inventory_',
+                    r'\bUPDATE\s+sales_orders\b'):
+        assert re.search(pattern, text, re.IGNORECASE) is None, pattern
+    chargeback = re.search(
+        r'\n    def _evaluate_chargeback\(.*?(?=\n    def |\Z)', text,
+        re.DOTALL)
+    assert chargeback, '_evaluate_chargeback'
+    cb_body = chargeback.group(0)
+    for token in ('AFTER_SALE_CHARGEBACK_NO_EVIDENCE', "'pending'",
+                  'approvals', 'chargeback_deduction'):
+        assert token in cb_body, token
+    early = re.search(
+        r'\n    def early_refund_on_first_scan\(.*?(?=\n    def |\Z)', text,
+        re.DOTALL)
+    assert early, 'early_refund_on_first_scan'
+    early_body = early.group(0)
+    for token in ('APPROVAL_REQUIRED', 'AFTER_SALE_EARLY_REFUND_BLOCKED',
+                  'self.refund_port is None'):
+        assert token in early_body, token
+
+
+def test_t5_case360_readonly_and_compensation_budget_approval():
+    """O-C4-T5: case 360 只读聚合 + 补偿预算复用审批阈值（不建表）。"""
+    rm_text = (REPO_ROOT / 'meta' / 'services' /
+               'omni_read_model_service.py').read_text(encoding='utf-8')
+    assert 'def case_360(' in rm_text
+    case_match = re.search(
+        r'\n    def case_360\(.*?(?=\n    def |\Z)', rm_text, re.DOTALL)
+    assert case_match, 'case_360'
+    case_body = case_match.group(0)
+    for table in ('sales_orders', 'cases', 'channel_order_exts',
+                  'sales_order_lines'):
+        assert table in case_body or table in rm_text, table
+    for pattern in (r'\bINSERT\s+INTO\b', r'\bUPDATE\b',
+                    r'\bDELETE\s+FROM\b'):
+        assert re.search(pattern, case_body, re.IGNORECASE) is None, pattern
+    assert 'allowed_shop_ids' in case_body
+    flow_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_flow_service.py').read_text(encoding='utf-8')
+    comp_match = re.search(
+        r'\n    def request_compensation\(.*?(?=\n    def |\Z)', flow_text,
+        re.DOTALL)
+    assert comp_match, 'request_compensation'
+    comp_body = comp_match.group(0)
+    for token in ('approvals', 'write_audit', 'BUDGET_AMOUNT_EXCEEDED',
+                  'BUDGET_COUNT_EXCEEDED', 'BUYER_RISK_FORCED_APPROVAL',
+                  'reship_flow', 'refund_credit_entry'):
+        assert token in flow_text, token
+    for pattern in (r'\bINSERT\s+INTO\s+inventory_',
+                    r'\bUPDATE\s+inventory_',
+                    r'\bDELETE\s+FROM\s+inventory_',
+                    r'UPDATE\s+sales_orders\s+SET\s+(net_amount|gross_amount|'
+                    r'unit_price)'):
+        assert re.search(pattern, flow_text, re.IGNORECASE) is None, pattern
+    assert 'DEFAULT_COMPENSATION_THRESHOLD' in flow_text
+    assert 'approval_threshold_params' in flow_text
+    assert "'delegated'" in comp_body or 'delegated' in comp_body

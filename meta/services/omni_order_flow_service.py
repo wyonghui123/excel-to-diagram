@@ -10,12 +10,13 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.services.adapter_registry import get_adapter
 from meta.services.omni_common import (
     OmniError, as_bool, as_float, as_int, dumps_json, loads_json, now,
-    rows, table_has_column, transaction_scope, write_audit,
+    rows, table_has_column, tenant_id, transaction_scope, write_audit,
 )
 from meta.services.omni_order_rule_service import OmniOrderRuleService
 from meta.services.omni_pickup_service import OmniPickupService
@@ -26,6 +27,19 @@ from meta.services.omni_store_fulfillment_service import (
 
 FEEDBACK_OBJECT_TYPE = 'order_feedback'
 ROUTABLE_STATUSES = ('selected', 'split', 'fallback_warehouse')
+
+COMPENSATION_TYPES = ('appeasement', 'zero_cost_reship')
+COMPENSATION_APPROVAL_ACTION = 'omni_compensation_pending_approval'
+COMPENSATION_APPLIED_ACTION = 'omni_compensation_applied'
+COMPENSATION_EPS = 0.005
+# 补偿/免费补发预算上限：复用审批阈值参数（JSON，不建表），缺省如下
+DEFAULT_COMPENSATION_THRESHOLD = {
+    'amount_limit': 500.0,
+    'approval_threshold': 200.0,
+    'count_limit': 3,
+    'period_days': 30,
+    'high_refund_rate': 0.5,
+}
 
 
 class OmniOrderFlowService:
@@ -73,6 +87,17 @@ class OmniOrderFlowService:
         found = rows(self.ds, 'SELECT * FROM channel_shops WHERE id = ?',
                      [shop_id])
         return found[0] if found else None
+
+    def _stamp_agent_creator(self, order: Dict[str, Any],
+                             operator_id: Any) -> None:
+        """代理下单：订单 created_by 为空时回填操作人。"""
+        if not table_has_column(self.ds, 'sales_orders', 'created_by'):
+            return
+        if str(order.get('created_by') or '').strip():
+            return
+        self.ds.execute(
+            'UPDATE sales_orders SET created_by = ? WHERE id = ?',
+            [str(operator_id), as_int(order.get('id'))])
 
     def _fulfillment_order(self, sales_order_id: int) -> Optional[Dict[str, Any]]:
         if not table_has_column(self.ds, 'fulfillment_orders', 'order_id'):
@@ -175,14 +200,26 @@ class OmniOrderFlowService:
                      context: Optional[Dict[str, Any]] = None,
                      actor: Optional[str] = None,
                      moment: Optional[str] = None,
-                     channel: Optional[str] = None) -> Dict[str, Any]:
+                     channel: Optional[str] = None,
+                     source: Optional[str] = None,
+                     operator_id: Any = None) -> Dict[str, Any]:
         """订单进入 sales_orders 后自动审单 + 路由 + 生成履约/自提任务。幂等。
 
         channel 非空且上下文未指定时注入审单/路由上下文，使 B2B 等原生渠道
         与平台单共用 review / route / redispatch 规则。
+        source='agent' 表示客服代理下单：操作者 operator_id 必填，全链路与
+        普通下单一致走 validate → review → route（不得跳过），审计记录来源与操作者。
         """
         moment = str(moment or now())
+        source = str(source or '').strip().lower() or None
+        if source == 'agent':
+            if operator_id in (None, ''):
+                raise OmniError('AGENT_OPERATOR_REQUIRED',
+                                '客服代理下单必须提供操作人 operator_id',
+                                http_status=400)
+            actor = actor or str(operator_id)
         actor = actor or 'system:omni'
+        audit_extra = {'source': source, 'operator_id': operator_id}
         order = self._order(sales_order_id)
         ctx = dict(context or {})
         if channel and not ctx.get('channel'):
@@ -191,6 +228,8 @@ class OmniOrderFlowService:
         shop = self._shop(ext.get('shop_id')) if ext else None
 
         with transaction_scope(self.ds):
+            if source == 'agent' and operator_id not in (None, ''):
+                self._stamp_agent_creator(order, operator_id)
             rules_result = self.rules.run_order_rules(
                 sales_order_id, context=ctx, actor=actor, moment=moment)
             validation = rules_result.get('validation') or {}
@@ -200,7 +239,8 @@ class OmniOrderFlowService:
                             new={'validation_status': validation.get('status'),
                                  'validation_error_code':
                                      validation.get('error_code')},
-                            extra={'reason': '预占前资格校验未通过'})
+                            extra=dict(audit_extra,
+                                       reason='预占前资格校验未通过'))
                 return {
                     'status': validation.get('status'),
                     'validation': validation, 'review': None, 'routed': False,
@@ -215,7 +255,7 @@ class OmniOrderFlowService:
                             'omni_order_intake', actor=actor,
                             new={'review_status': review.get('status'),
                                  'hold_reasons': review.get('hold_reasons') or []},
-                            extra={'reason': '自动审单未通过'})
+                            extra=dict(audit_extra, reason='自动审单未通过'))
                 return {'status': review.get('status'),
                         'validation': validation,
                         'review': review, 'routed': False,
@@ -257,7 +297,7 @@ class OmniOrderFlowService:
                     new={'route_status': status,
                          'fulfillment_order_id': as_int(
                              (existing_fo or {}).get('id')) or None},
-                    extra={'reason': '路由未选中候选'})
+                    extra=dict(audit_extra, reason='路由未选中候选'))
                 return {
                     'status': 'route_' + status if status else 'route_hold',
                     'review': review, 'routed': False,
@@ -282,7 +322,7 @@ class OmniOrderFlowService:
                     actor=actor,
                     new={'route_status': status,
                          'fulfillment_order_id': order_id},
-                    extra={'reason': '路由未选中候选'})
+                    extra=dict(audit_extra, reason='路由未选中候选'))
                 return {
                     'status': 'route_' + status if status else 'route_hold',
                     'review': review, 'routed': False,
@@ -304,7 +344,7 @@ class OmniOrderFlowService:
                     'delivery_mode': delivery_mode,
                     'task_count': len(task_ids),
                     'pickup_id': pickup.get('id') if pickup else None,
-                }, extra={'reason': '订单自动路由完成'})
+                }, extra=dict(audit_extra, reason='订单自动路由完成'))
             return {
                 'status': 'routed',
                 'routed': True,
@@ -315,6 +355,218 @@ class OmniOrderFlowService:
                 'route': decision,
                 'task_ids': task_ids,
                 'pickup': pickup,
+            }
+
+    # ----------------------------------------------------- compensation/reship
+    @staticmethod
+    def _compensation_params(ctx: Dict[str, Any]) -> Dict[str, Any]:
+        """审批阈值参数（JSON，不建表）：合并缺省预算上限与调用方覆盖值。"""
+        params = dict(DEFAULT_COMPENSATION_THRESHOLD)
+        raw = (ctx.get('approval_threshold_params')
+               or ctx.get('compensation_budget')
+               or ctx.get('approval_threshold'))
+        if isinstance(raw, str):
+            raw = loads_json(raw, {})
+        if isinstance(raw, (int, float)):
+            raw = {'approval_threshold': raw}
+        if isinstance(raw, dict):
+            for key, val in raw.items():
+                if key in params and val is not None:
+                    try:
+                        params[key] = float(val)
+                    except (TypeError, ValueError):
+                        continue
+        return params
+
+    def _compensation_count(self, sales_order_id: int,
+                            params: Dict[str, Any], moment: str) -> int:
+        if not table_has_column(self.ds, 'audit_logs', 'action'):
+            return 0
+        period_days = max(as_int(params.get('period_days'), 30), 0)
+        try:
+            base = datetime.strptime(str(moment)[:19], '%Y-%m-%d %H:%M:%S')
+        except ValueError:
+            base = datetime.now()
+        cutoff = (base - timedelta(days=period_days)).strftime(
+            '%Y-%m-%d %H:%M:%S')
+        found = rows(
+            self.ds,
+            'SELECT id FROM audit_logs WHERE object_type = ? AND object_id = ? '
+            'AND action = ? AND created_at >= ?',
+            ['sales_order', as_int(sales_order_id),
+             COMPENSATION_APPLIED_ACTION, cutoff])
+        return len(found)
+
+    @staticmethod
+    def _buyer_requires_approval(profile: Dict[str, Any],
+                                 params: Dict[str, Any]) -> bool:
+        if not profile:
+            return False
+        if as_bool(profile.get('is_blacklisted')):
+            return True
+        status = str(profile.get('status') or profile.get('segment')
+                     or '').strip().lower()
+        if status in ('blacklist', 'blacklisted', 'blocked',
+                      'high_refund_rate', 'risk'):
+            return True
+        raw_rate = (profile.get('refund_rate') if profile.get('refund_rate')
+                    is not None else profile.get('return_rate'))
+        return as_float(raw_rate, 0.0) >= as_float(
+            params.get('high_refund_rate'), 0.5)
+
+    def _create_compensation_approval(self, sales_order_id: int,
+                                      actor: str, moment: str,
+                                      payload: Dict[str, Any]) -> Optional[int]:
+        if not table_has_column(self.ds, 'approvals', 'id'):
+            return None
+        record = {
+            'status': 'pending',
+            'approval_type': 'order_compensation',
+            'object_type': 'sales_order',
+            'object_id': as_int(sales_order_id),
+            'requested_by': str(actor or 'system:omni'),
+            'created_at': moment,
+            'tenant_id': tenant_id(),
+            'reason': dumps_json(payload),
+        }
+        cols = [key for key in record
+                if table_has_column(self.ds, 'approvals', key)]
+        cursor = self.ds.execute(
+            'INSERT INTO approvals (%s) VALUES (%s)'
+            % (', '.join(cols), ', '.join('?' for _ in cols)),
+            [record[key] for key in cols])
+        return as_int(getattr(cursor, 'lastrowid', 0)) or None
+
+    def _resolve_compensation_approval(self, sales_order_id: int,
+                                       approval_id: Any, actor: str,
+                                       moment: str,
+                                       payload: Dict[str, Any]
+                                       ) -> Dict[str, Any]:
+        if approval_id not in (None, ''):
+            if not table_has_column(self.ds, 'approvals', 'id'):
+                raise OmniError('COMPENSATION_APPROVAL_NOT_FOUND',
+                                '补偿审批单不存在', http_status=404)
+            found = rows(self.ds, 'SELECT * FROM approvals WHERE id = ?',
+                         [as_int(approval_id)])
+            if not found:
+                raise OmniError('COMPENSATION_APPROVAL_NOT_FOUND',
+                                '补偿审批单不存在', http_status=404)
+            row = found[0]
+            bound_order = as_int(row.get('object_id'))
+            if bound_order and bound_order != as_int(sales_order_id):
+                raise OmniError('COMPENSATION_APPROVAL_MISMATCH',
+                                '补偿审批单与订单不匹配', http_status=409)
+            status = str(row.get('status') or '').strip().lower()
+            return {'id': as_int(row.get('id')),
+                    'approved': status == 'approved',
+                    'status': status or 'pending'}
+        new_id = self._create_compensation_approval(
+            sales_order_id, actor, moment, payload)
+        return {'id': new_id, 'approved': False, 'status': 'pending'}
+
+    def request_compensation(self, sales_order_id: int,
+                             amount: Any = 0.0,
+                             compensation_type: str = 'appeasement',
+                             operator_id: Any = None,
+                             reason: Optional[str] = None,
+                             buyer_profile: Optional[Dict[str, Any]] = None,
+                             context: Optional[Dict[str, Any]] = None,
+                             approval_id: Any = None,
+                             actor: Optional[str] = None,
+                             moment: Optional[str] = None) -> Dict[str, Any]:
+        """客服补偿/免费补发申请：复用审批阈值参数（JSON，不建表）。
+
+        金额/次数/周期预算上限、黑名单/高退款率买家强制走 approvals 审批并
+        写 audit_logs；超限未审批只挂审批不执行，审批通过后委托既有
+        reship / 退款信用入口执行（本服务只记录审批与审计，不双写事实）。
+        """
+        moment = str(moment or now())
+        comp_type = str(compensation_type or 'appeasement').strip().lower()
+        if comp_type not in COMPENSATION_TYPES:
+            raise OmniError('COMPENSATION_TYPE_INVALID', '不支持的补偿类型',
+                            http_status=400)
+        if operator_id in (None, ''):
+            raise OmniError('OPERATOR_REQUIRED',
+                            '补偿/免费补发必须提供操作人 operator_id',
+                            http_status=400)
+        actor = actor or str(operator_id)
+        order = self._order(sales_order_id)
+        value = as_float(amount, 0.0)
+        if value < 0:
+            raise OmniError('COMPENSATION_AMOUNT_INVALID', '补偿金额不能为负',
+                            http_status=400)
+        ctx = dict(context or {})
+        params = self._compensation_params(ctx)
+        profile = dict(buyer_profile or ctx.get('buyer_profile') or {})
+        used_count = self._compensation_count(
+            sales_order_id, params, moment)
+        reasons: List[str] = []
+        if value > as_float(params.get('amount_limit'), 0.0) \
+                + COMPENSATION_EPS:
+            reasons.append('BUDGET_AMOUNT_EXCEEDED')
+        if value > as_float(params.get('approval_threshold'), 0.0) \
+                + COMPENSATION_EPS:
+            reasons.append('APPROVAL_THRESHOLD_EXCEEDED')
+        if used_count >= as_int(params.get('count_limit'), 0):
+            reasons.append('BUDGET_COUNT_EXCEEDED')
+        if self._buyer_requires_approval(profile, params):
+            reasons.append('BUYER_RISK_FORCED_APPROVAL')
+        delegated = ('reship_flow' if comp_type == 'zero_cost_reship'
+                     else 'refund_credit_entry')
+        audit_extra = {
+            'operator_id': operator_id,
+            'compensation_type': comp_type,
+            'reason': reason,
+            'budget_params': params,
+            'used_count': used_count,
+            'approval_reasons': reasons,
+            'order_no': order.get('order_no'),
+        }
+        with transaction_scope(self.ds):
+            if reasons:
+                approval = self._resolve_compensation_approval(
+                    sales_order_id, approval_id, actor, moment,
+                    {'amount': value, 'compensation_type': comp_type,
+                     'reasons': reasons})
+                if not approval.get('approved'):
+                    write_audit(
+                        self.ds, 'sales_order', sales_order_id,
+                        COMPENSATION_APPROVAL_ACTION, actor=actor,
+                        new={'status': 'pending_approval',
+                             'approval_id': approval.get('id'),
+                             'amount': value,
+                             'compensation_type': comp_type,
+                             'reasons': reasons},
+                        extra=audit_extra)
+                    return {
+                        'status': 'pending_approval', 'approved': False,
+                        'requires_approval': True,
+                        'sales_order_id': as_int(sales_order_id),
+                        'amount': value, 'compensation_type': comp_type,
+                        'reasons': reasons,
+                        'approval_id': approval.get('id'),
+                        'delegated': delegated,
+                        'budget': params,
+                    }
+            resolved_approval_id = (as_int(approval_id) or None) if reasons \
+                else None
+            write_audit(
+                self.ds, 'sales_order', sales_order_id,
+                COMPENSATION_APPLIED_ACTION, actor=actor,
+                new={'status': 'applied', 'amount': value,
+                     'compensation_type': comp_type,
+                     'approval_id': resolved_approval_id,
+                     'delegated': delegated},
+                extra=audit_extra)
+            return {
+                'status': 'applied', 'approved': True,
+                'requires_approval': bool(reasons),
+                'sales_order_id': as_int(sales_order_id),
+                'amount': value, 'compensation_type': comp_type,
+                'reasons': reasons,
+                'approval_id': resolved_approval_id,
+                'delegated': delegated,
+                'budget': params,
             }
 
     def _ensure_fulfillment(self, order: Dict[str, Any],

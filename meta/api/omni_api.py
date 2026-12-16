@@ -895,7 +895,8 @@ def intake_omni_order(sales_order_id: int):
     try:
         result = OmniOrderFlowService(_ds()).intake_order(
             sales_order_id, context=body.get('context') or body,
-            actor=_actor())
+            actor=_actor(), source=body.get('source'),
+            operator_id=body.get('operator_id'))
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     validation = result.get('validation') or {}

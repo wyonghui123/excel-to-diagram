@@ -297,3 +297,184 @@ class OmniReadModelService:
                 'retry_count': None,
             })
         return result
+
+    # ---------------------------------------------------------------- case 360
+    def case_360(self, sales_order_id: Optional[int] = None,
+                 case_id: Optional[int] = None,
+                 allowed_shop_ids: Optional[List[int]] = None,
+                 event_limit: int = 100) -> Dict[str, Any]:
+        """客服 case 360 只读聚合：订单 + 工单 + 平台售后 + 履约 + 退款 + 事件。
+
+        可重建：全部字段由事实表查询派生；支持 ``allowed_shop_ids`` 店铺范围。
+        """
+        result: Dict[str, Any] = {
+            'sales_order_id': None, 'shop_id': None,
+            'order': None, 'lines': [], 'cases': [],
+            'after_sales': [], 'fulfillments': [], 'refunds': [],
+            'events': [],
+        }
+        allowed = None
+        if allowed_shop_ids is not None:
+            allowed = [as_int(x) for x in allowed_shop_ids if as_int(x)]
+            if not allowed:
+                return result
+        order_id = as_int(sales_order_id) or None
+        case_rows: List[Dict[str, Any]] = []
+        if case_id:
+            if not table_has_column(self.ds, 'cases', 'id'):
+                return result
+            found_case = rows(self.ds, 'SELECT * FROM cases WHERE id = ?',
+                              [as_int(case_id)])
+            if not found_case:
+                return result
+            case_rows = [dict(found_case[0])]
+            if not order_id and str(
+                    found_case[0].get('source_object_type') or '') \
+                    == 'sales_order':
+                order_id = as_int(
+                    found_case[0].get('source_object_id')) or None
+        if not order_id:
+            result['cases'] = case_rows
+            return result
+        result['sales_order_id'] = order_id
+        shop_id = None
+        if table_has_column(self.ds, 'channel_order_exts', 'sales_order_id'):
+            ext = rows(
+                self.ds,
+                'SELECT shop_id FROM channel_order_exts '
+                'WHERE sales_order_id = ? LIMIT 1', [order_id])
+            if ext:
+                shop_id = as_int(ext[0].get('shop_id')) or None
+        result['shop_id'] = shop_id
+        if allowed is not None and shop_id not in allowed:
+            return result
+        if table_has_column(self.ds, 'sales_orders', 'id'):
+            found_order = rows(
+                self.ds, 'SELECT * FROM sales_orders WHERE id = ?',
+                [order_id])
+            if found_order:
+                result['order'] = dict(found_order[0])
+        if table_has_column(self.ds, 'sales_order_lines', 'order_id'):
+            result['lines'] = [dict(row) for row in rows(
+                self.ds,
+                'SELECT * FROM sales_order_lines WHERE order_id = ? '
+                'ORDER BY id', [order_id])]
+        if table_has_column(self.ds, 'cases', 'source_object_id'):
+            if not case_rows:
+                case_rows = [dict(row) for row in rows(
+                    self.ds,
+                    "SELECT * FROM cases WHERE source_object_type = "
+                    "'sales_order' AND source_object_id = ? ORDER BY id",
+                    [str(order_id)])]
+            result['cases'] = case_rows
+        case_ids = [as_int(item.get('id')) for item in case_rows
+                    if as_int(item.get('id'))]
+        result['after_sales'] = self._case360_after_sales(order_id)
+        result['fulfillments'] = self._case360_fulfillments(order_id)
+        result['refunds'] = self._case360_refunds(case_ids)
+        result['events'] = self._case360_events(
+            order_id, case_ids, max(as_int(event_limit, 100), 1))
+        return result
+
+    def _case360_after_sales(self, order_id: int) -> List[Dict[str, Any]]:
+        for table in ('channel_after_sales', 'channel_after_sale'):
+            if not table_has_column(self.ds, table, 'id'):
+                continue
+            for column in ('sales_order_id', 'order_id',
+                           'source_order_id'):
+                if not table_has_column(self.ds, table, column):
+                    continue
+                clause, clause_params = tenant_clause(self.ds, table)
+                sql = ('SELECT * FROM %s WHERE %s = ?%s ORDER BY id'
+                       % (table, column, clause))
+                params = [order_id] + list(clause_params)
+                return [dict(row) for row in rows(self.ds, sql, params)]
+        return []
+
+    def _case360_fulfillments(self, order_id: int) -> List[Dict[str, Any]]:
+        column = None
+        for candidate in ('sales_order_id', 'order_id'):
+            if table_has_column(self.ds, 'fulfillment_orders', candidate):
+                column = candidate
+                break
+        if not column:
+            return []
+        clause, clause_params = tenant_clause(self.ds, 'fulfillment_orders')
+        sql = ('SELECT * FROM fulfillment_orders WHERE %s = ?%s '
+               'ORDER BY id' % (column, clause))
+        params = [order_id] + list(clause_params)
+        found = [dict(row) for row in rows(self.ds, sql, params)]
+        if not found or not table_has_column(
+                self.ds, 'fulfillment_order_lines', 'fulfillment_order_id'):
+            return found
+        fo_ids = [as_int(item.get('id')) for item in found
+                  if as_int(item.get('id'))]
+        lines_by_fo: Dict[int, List[Dict[str, Any]]] = {}
+        if fo_ids:
+            line_sql = ('SELECT * FROM fulfillment_order_lines WHERE '
+                        + in_clause('fulfillment_order_id', fo_ids)
+                        + ' ORDER BY id')
+            for line in rows(self.ds, line_sql, fo_ids):
+                fo_id = as_int(line.get('fulfillment_order_id'))
+                lines_by_fo.setdefault(fo_id, []).append(dict(line))
+        for item in found:
+            item['lines'] = lines_by_fo.get(as_int(item.get('id')), [])
+        return found
+
+    def _case360_refunds(self, case_ids: List[int]) -> List[Dict[str, Any]]:
+        if not case_ids or not table_has_column(
+                self.ds, 'audit_logs', 'action'):
+            return []
+        sql = ("SELECT * FROM audit_logs WHERE object_type = 'case' AND "
+               "action = 'after_sale_refund_requested' AND "
+               + in_clause('object_id', case_ids)
+               + ' ORDER BY id')
+        refunds: List[Dict[str, Any]] = []
+        for row in rows(self.ds, sql, case_ids):
+            payload = loads_json(row.get('new_value'), {})
+            if not isinstance(payload, dict):
+                payload = {}
+            refunds.append({
+                'audit_id': row.get('id'),
+                'case_id': as_int(row.get('object_id')),
+                'refund_seq': payload.get('refund_seq')
+                or row.get('field_name'),
+                'amount': payload.get('amount'),
+                'mode': payload.get('mode')
+                or payload.get('refund_mode'),
+                'channel': payload.get('channel')
+                or payload.get('refund_channel'),
+                'status': payload.get('status'),
+                'at': row.get('created_at'),
+            })
+        return refunds
+
+    def _case360_events(self, order_id: int, case_ids: List[int],
+                        limit: int) -> List[Dict[str, Any]]:
+        if not table_has_column(self.ds, 'audit_logs', 'action'):
+            return []
+        clauses = ["(object_type = 'sales_order' AND object_id = ?)"]
+        params: List[Any] = [order_id]
+        if case_ids:
+            clauses.append(
+                "(object_type = 'case' AND "
+                + in_clause('object_id', case_ids) + ')')
+            params.extend(case_ids)
+        sql = ('SELECT * FROM audit_logs WHERE (%s) ORDER BY id DESC LIMIT ?'
+               % ' OR '.join(clauses))
+        params.append(limit)
+        found = list(rows(self.ds, sql, params))
+        found.reverse()
+        events: List[Dict[str, Any]] = []
+        for row in found:
+            events.append({
+                'id': row.get('id'),
+                'object_type': row.get('object_type'),
+                'object_id': as_int(row.get('object_id')),
+                'action': row.get('action'),
+                'actor': row.get('created_by'),
+                'new_value': loads_json(row.get('new_value'), None),
+                'extra': loads_json(row.get('extra_data'), None),
+                'at': row.get('created_at'),
+            })
+        return events
