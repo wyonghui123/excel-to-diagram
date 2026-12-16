@@ -81,4 +81,12 @@ python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
 
 ## 4. 实施记录
 
-（实施时按批回填：批次、日期、提交 hash、验证证据、遗留项。）
+| 批次 | 日期 | 提交 | 内容 | 验证 |
+|---|---|---|---|---|
+| D1 | 2026-12-16 | `b1872b6b` | 新增 `meta/tools/rule_data_config_matrix.py`（19 张配置资产 + 2 张事实表显式豁免）、产物 `meta/generated/rule_data_config_matrix.json`（digest `226aad6c5901`）、守卫测试 `meta/tests/architecture/test_rule_data_config_guards.py`（7 项） | `python -m meta.tools.rule_data_config_matrix --check` exit 0；守卫测试 7 passed（9.75s，PERF-GATE 无新增慢文件） |
+
+**D1 登记范围**：定价域 10 张（`pricing_determinations`、`pricing_periods`、`calc_procedures`、`calc_procedure_steps`、`lookup_sequences`、`rate_types`、`rate_tables`、`rate_records`、`rate_cards`、`rate_card_lines`）、寻源域 4 张（`sourcing_rules`、`sourcing_rule_lines`、`sourcing_rule_assignments`、`sourcing_mode_policies`）、参数域 4 张（`control_parameter_defs`、`control_parameter_values`、`line_type_assignments`、`currency_rates`）、个人偏好 L3 1 张（`filter_variants`）；`calc_details` / `calc_results` 作为事实结果表显式豁免。
+
+**D1 漂移口径**：任何 `table_name` 命中配置域前缀（`pricing_` / `calc_` / `lookup_sequence` / `rate_` / `sourcing_` / `control_parameter_` / `line_type_assignment` / `currency_rate` / `filter_variant`）的 tracked schema 表，必须登记为配置资产或列入 `EXCLUDED_TABLES`；登记项还校验 schema 存在、`table_name` 一致、登记字段存在于 schema `fields`、`is_tenant_scoped=True`、`audit.enabled=True`。
+
+**遗留**：D2–D6 未开始（涉及消费路径租户谓词核查、种子升级不覆盖、语义守卫、变更审计、影响面评估）。
