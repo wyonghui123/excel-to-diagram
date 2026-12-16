@@ -88,6 +88,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B82 QualityInspectionService（控制参数/计划行/收货行/委外回写联查隔离）
   B83 pii_backfill_service（存量加密回填跨租户隔离 + 状态表共享放行）
   B84 qty_counter（累计量条件更新 / 余额回读按租户收敛）
+  B85 ServiceInvoiceService（已开票守卫 / 行类型 / 客户账户回查隔离）
 """
 
 from __future__ import annotations
@@ -6920,6 +6921,60 @@ def test_qty_counter_cross_tenant_isolated(tmp_path):
         for row in ds.query('SELECT id, billed_qty FROM inventory_balances')
     }
     assert rows == {1: 2.0, 2: 3.0}
+
+
+# ---------------------------------------------------------------------------
+# B85 ServiceInvoiceService
+# ---------------------------------------------------------------------------
+
+def test_service_invoice_service_cross_tenant_isolated(tmp_path):
+    from meta.services.service_invoice_service import ServiceInvoiceService
+
+    ds = _ds(tmp_path, 'service_invoice_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE customer_invoices ('
+            'id INTEGER PRIMARY KEY, invoice_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_invoice_lines ('
+            'id INTEGER PRIMARY KEY, invoice_id INTEGER, source_doc_type TEXT, '
+            'source_doc_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, scope_bo TEXT, level TEXT, code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_accounts ('
+            'id INTEGER PRIMARY KEY, relation_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO customer_invoices VALUES "
+            "(1, 'INV-1', 'posted', 1), (2, 'INV-2', 'posted', 2)")
+        ds.execute(
+            "INSERT INTO customer_invoice_lines VALUES "
+            "(1, 1, 'service_confirmation', 900, 1), "
+            "(2, 2, 'service_confirmation', 900, 2)")
+        ds.execute(
+            "INSERT INTO type_definitions VALUES "
+            "(1, 'customer_invoice', 'line', 'INV_SERVICE', 1), "
+            "(2, 'customer_invoice', 'line', 'INV_SERVICE', 2)")
+        ds.execute(
+            "INSERT INTO customer_accounts VALUES (1, 77, 1), (2, 88, 2)")
+
+    svc = ServiceInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        assert svc._billed_invoice(900)['invoice_no'] == 'INV-1'
+        assert svc._billed_invoice(901) is None
+        # type_definitions 是共享字典表：不参与租户过滤（守卫为放行）
+        assert svc._line_type_id('INV_SERVICE') == 1
+        assert svc._party_of_account(1) == 77
+        assert svc._party_of_account(2) is None
+
+    with tenant_scope(2):
+        assert svc._billed_invoice(900)['invoice_no'] == 'INV-2'
+        assert svc._party_of_account(2) == 88
+        assert svc._party_of_account(1) is None
 
 
 def test_all_case_tables_are_tenant_scoped():

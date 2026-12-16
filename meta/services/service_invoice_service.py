@@ -18,8 +18,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.customer_invoice_service import CustomerInvoiceService
 from meta.core.coercion import is_blank
 from meta.core.rounding import round_amount
@@ -119,23 +118,37 @@ class ServiceInvoiceService:
 
     def _billed_invoice(self, work_order_id: Any) -> Optional[Dict[str, Any]]:
         """同工单已开票守卫：非作废发票存在即拒绝重复开票。"""
-        rows = self.ds.query(
+        clause, extra = tenant_condition(INVOICE_LINE_TABLE, self.ds)
+        sql = (
             'SELECT invoice_id FROM %s WHERE source_doc_type = ? '
-            'AND source_doc_id = ? AND tenant_id = ? ORDER BY id'
-            % INVOICE_LINE_TABLE,
-            [LINE_SOURCE_SERVICE, work_order_id, current_tenant_id()])
+            'AND source_doc_id = ?' % INVOICE_LINE_TABLE
+        )
+        params = [LINE_SOURCE_SERVICE, work_order_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
+        inv_clause, inv_extra = tenant_condition(INVOICE_TABLE, self.ds)
         for row in rows:
-            invoice = self.ds.query(
-                'SELECT id, invoice_no, status FROM %s WHERE id = ?'
-                % INVOICE_TABLE, [row['invoice_id']])
+            inv_sql = 'SELECT id, invoice_no, status FROM %s WHERE id = ?' % INVOICE_TABLE
+            inv_params = [row['invoice_id']]
+            if inv_clause:
+                inv_sql += ' AND ' + inv_clause
+                inv_params += inv_extra
+            invoice = self.ds.query(inv_sql, inv_params)
             if invoice and invoice[0].get('status') not in INVOICE_VOID_STATUSES:
                 return dict(invoice[0])
         return None
 
     def _line_type_id(self, code: str) -> int:
-        rows = self.ds.query(
-            'SELECT id FROM %s WHERE scope_bo = ? AND level = ? AND code = ?'
-            % TYPE_TABLE, [LINE_TYPE_SCOPE, 'line', code])
+        clause, extra = tenant_condition(TYPE_TABLE, self.ds)
+        sql = ('SELECT id FROM %s WHERE scope_bo = ? AND level = ? AND code = ?'
+               % TYPE_TABLE)
+        params = [LINE_TYPE_SCOPE, 'line', code]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ServiceInvoiceError(
                 '缺少销售发票行类型 %s，请先执行开票行类型迁移' % code,
@@ -153,9 +166,13 @@ class ServiceInvoiceService:
         """工单挂 customer_accounts，发票头挂 parties；跨表取 relation_id。"""
         if is_blank(account_id):
             return None
-        rows = self.ds.query(
-            'SELECT relation_id FROM %s WHERE id = ?' % ACCOUNT_TABLE,
-            [account_id])
+        clause, extra = tenant_condition(ACCOUNT_TABLE, self.ds)
+        sql = 'SELECT relation_id FROM %s WHERE id = ?' % ACCOUNT_TABLE
+        params = [account_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         return int(rows[0]['relation_id']) if rows else None
 
     # ------------------------------------------------------------ 明细
