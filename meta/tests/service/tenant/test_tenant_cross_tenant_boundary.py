@@ -29,6 +29,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B23 ServiceAcceptanceService（验收事件 / 计划行回写 / 履约行推进隔离）
   B24 PickupService（提货单查找 / 核销流水 / 履约行回写隔离）
   B25 PurchaseContractGuardService（合同 / 合同行 / 期次引用隔离）
+  B26 附件平台（附件 / 链接 / 目标存在性 / 软删隔离）
 """
 
 from __future__ import annotations
@@ -2265,6 +2266,150 @@ def test_purchase_contract_guard_cross_tenant_isolated(tmp_path):
              'period_from': '2026-06-01'}) is None
 
 
+# ---------------------------------------------------------------------------
+# B26 附件平台（附件 / 链接 / 目标存在性 / 软删）
+# ---------------------------------------------------------------------------
+
+def test_attachment_cross_tenant_isolated(tmp_path):
+    from meta.core.error_codes import ErrorCode
+    from meta.services import attachment_service as att
+
+    from meta.core.models import registry
+    if not registry._initialized:
+        from meta.core.yaml_loader import (register_from_directory,
+                                           get_yaml_schema_dir)
+        register_from_directory(get_yaml_schema_dir())
+
+    ds = _ds(tmp_path, 'attachment_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+                   'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE attachments (id INTEGER PRIMARY KEY, '
+            'created_at TEXT, created_by TEXT, updated_by TEXT, '
+            'original_file_name TEXT, display_name TEXT, mime_type TEXT, '
+            'size_bytes INTEGER, sha256 TEXT, storage_backend TEXT, '
+            'storage_key TEXT, category TEXT, status TEXT, scan_status TEXT, '
+            'uploaded_by TEXT, uploaded_at TEXT, description TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE attachment_links (id INTEGER PRIMARY KEY, '
+            'created_at TEXT, created_by TEXT, updated_by TEXT, '
+            'attachment_id INTEGER, target_type TEXT, target_id INTEGER, '
+            'link_role TEXT, seq INTEGER, is_primary INTEGER, '
+            'visibility TEXT, status TEXT, description TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        ds.execute('INSERT INTO sales_orders (id, tenant_id) VALUES (10, 1)')
+        ds.execute('INSERT INTO sales_orders (id, tenant_id) VALUES (20, 2)')
+        ds.execute('INSERT INTO sales_orders (id, tenant_id) VALUES (21, 2)')
+        ds.execute(
+            "INSERT INTO attachments (id, created_at, created_by, updated_by, "
+            "original_file_name, display_name, mime_type, size_bytes, sha256, "
+            "storage_backend, storage_key, category, status, scan_status, "
+            "uploaded_by, uploaded_at, description, tenant_id) VALUES "
+            "(100, '2026-12-01T00:00:00', 'tester', 'tester', 'a.pdf', 'a', "
+            "'application/pdf', 1024, 'sha1', 'fs', "
+            "'tenants/1/attachments/a', 'other', 'active', 'unchecked', "
+            "'tester', '2026-12-01T00:00:00', '', 1)")
+        ds.execute(
+            "INSERT INTO attachments (id, created_at, created_by, updated_by, "
+            "original_file_name, display_name, mime_type, size_bytes, sha256, "
+            "storage_backend, storage_key, category, status, scan_status, "
+            "uploaded_by, uploaded_at, description, tenant_id) VALUES "
+            "(200, '2026-12-01T00:00:00', 'other2', 'other2', 'b.pdf', 'b', "
+            "'application/pdf', 1024, 'sha2', 'fs', "
+            "'tenants/2/attachments/b', 'other', 'active', 'unchecked', "
+            "'other2', '2026-12-01T00:00:00', '', 2)")
+        ds.execute(
+            "INSERT INTO attachment_links (id, created_at, created_by, "
+            "updated_by, attachment_id, target_type, target_id, link_role, "
+            "seq, is_primary, visibility, status, description, tenant_id) "
+            "VALUES (1000, '2026-12-01T00:00:00', 'tester', 'tester', 100, "
+            "'sales_order', 10, 'supporting', 10, 0, 'internal', 'active', "
+            "'', 1)")
+        ds.execute(
+            "INSERT INTO attachment_links (id, created_at, created_by, "
+            "updated_by, attachment_id, target_type, target_id, link_role, "
+            "seq, is_primary, visibility, status, description, tenant_id) "
+            "VALUES (2000, '2026-12-01T00:00:00', 'other2', 'other2', 200, "
+            "'sales_order', 20, 'supporting', 20, 0, 'internal', 'active', "
+            "'', 2)")
+
+    att._table_cache.clear()
+    att.init_attachment_service(ds)
+    try:
+        admin = {'user_id': 1, 'user_name': 'tester', 'is_admin': True}
+        with tenant_scope(1):
+            assert att._get_attachment(100)['id'] == 100
+            assert att._get_attachment(200) is None
+            assert att._get_link(1000)['id'] == 1000
+            assert att._get_link(2000) is None
+            assert att._active_link_count('sales_order', 10) == 1
+            assert att._active_link_count('sales_order', 20) == 0
+            assert att._next_seq('sales_order', 10) == 20
+            assert att._next_seq('sales_order', 20) == 10
+            assert att.assert_attachment_access(100, user=admin)['id'] == 100
+            listed = att.list_by_target('sales_order', 10, user=admin)
+            assert listed['total'] == 1
+            assert listed['items'][0]['id'] == 100
+            assert att.list_by_target('sales_order', 20, user=admin)['total'] == 0
+
+            # 跨租户目标不可见：不可挂接 / 不可删 / 不可解绑 / 不可下载
+            with pytest.raises(att.AttachmentError) as exc:
+                att.create_link(100, 'sales_order', 20, user=admin)
+            assert exc.value.code == ErrorCode.ATTACHMENT_TARGET_DELETED.value
+            with pytest.raises(att.AttachmentError) as exc2:
+                att.delete_attachment(200, user=admin)
+            assert exc2.value.code == ErrorCode.ATTACHMENT_NOT_FOUND.value
+            with pytest.raises(att.AttachmentError) as exc3:
+                att.unlink(2000, user=admin)
+            assert exc3.value.code == ErrorCode.ATTACHMENT_LINK_NOT_FOUND.value
+            with pytest.raises(att.AttachmentError) as exc4:
+                att.open_content(200, user=admin)
+            assert exc4.value.code == ErrorCode.ATTACHMENT_NOT_FOUND.value
+            with pytest.raises(att.AttachmentError) as exc5:
+                att.open_content(200, target_type='sales_order', target_id=20,
+                                 user=admin)
+            assert exc5.value.code == ErrorCode.ATTACHMENT_NOT_FOUND.value
+
+            # 本租户解绑 / 软删仍正常，且不波及其他租户
+            assert att.unlink(1000, user=admin)['link']['status'] == 'deleted'
+            assert att.delete_attachment(100, user=admin)[
+                'attachment']['status'] == 'deleted'
+            raw_link = ds.execute(
+                'SELECT status, tenant_id FROM attachment_links WHERE id = ?',
+                (1000,)).fetchone()
+            assert tuple(raw_link) == ('deleted', 1)
+
+        with tenant_scope(2):
+            assert att._get_attachment(100) is None
+            assert att._get_link(1000) is None
+            assert att._get_attachment(200)['status'] == 'active'
+            assert att._get_link(2000)['status'] == 'active'
+            assert att._active_link_count('sales_order', 20) == 1
+            assert att._next_seq('sales_order', 21) == 10
+            listed2 = att.list_by_target('sales_order', 20, user=admin)
+            assert listed2['total'] == 1
+            assert listed2['items'][0]['id'] == 200
+            with pytest.raises(att.AttachmentError) as exc6:
+                att.assert_attachment_access(100, user=admin)
+            assert exc6.value.code == ErrorCode.ATTACHMENT_NOT_FOUND.value
+
+            # 同租户新建链接：tenant_id 盖章 + seq 按本租户计算
+            created = att.create_link(200, 'sales_order', 21, user=admin)
+            link_row = att._get_link(created['link']['id'])
+            assert link_row['tenant_id'] == 2
+            assert link_row['seq'] == 10
+            # 租户 1 的目标对租户 2 同样不可见
+            with pytest.raises(att.AttachmentError) as exc7:
+                att.create_link(200, 'sales_order', 10, user=admin)
+            assert exc7.value.code == ErrorCode.ATTACHMENT_TARGET_DELETED.value
+    finally:
+        att.init_attachment_service(None)
+        att._table_cache.clear()
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2292,6 +2437,7 @@ def test_all_case_tables_are_tenant_scoped():
         'service_events', 'fulfillment_orders',
         'fulfillment_pickups', 'fulfillment_pickup_lines',
         'purchase_contracts', 'purchase_contract_schedules',
+        'attachments', 'attachment_links',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

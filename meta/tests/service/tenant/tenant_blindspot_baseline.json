@@ -178,7 +178,7 @@
    "join_tenant": 0
   },
   "meta/services/attachment_service.py": {
-   "pct_dynamic": 18,
+   "pct_dynamic": 2,
    "join_tenant": 0
   },
   "meta/services/attribute_promotion_service.py": {

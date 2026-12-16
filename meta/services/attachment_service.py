@@ -18,7 +18,11 @@ from typing import Any, Dict, List, Optional
 from meta.core.error_codes import ErrorCode
 from meta.core.enum_resolver import validate_enum_value
 from meta.core.link_roles import LinkRoleError, validate_link_role
-from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
+from meta.core.tenant_sql_guard import (
+    tenant_condition,
+    tenant_insert_parts,
+    tenant_scoped_execute,
+)
 from meta.services.attachment_storage import (
     AttachmentStorageError,
     AttachmentTooLarge,
@@ -146,15 +150,15 @@ def _tid(tenant_id: Optional[int] = None) -> Optional[int]:
     return None if tenant_id is None else int(tenant_id)
 
 
-def _tcond(table: str, tenant_id: Optional[int] = None,
-           prefix: str = '') -> tuple:
+def _tenant_condition(table: str, tenant_id: Optional[int] = None,
+                      prefix: str = '') -> tuple:
     """租户谓词（旧库无列 / 强制隔离关闭时返回空串）。"""
     return tenant_condition(table, _ds(), _tid(tenant_id), prefix)
 
 
 def _get_attachment(attachment_id: int,
                     tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    cond, params = _tcond(ATTACHMENT_TABLE, tenant_id)
+    cond, params = _tenant_condition(ATTACHMENT_TABLE, tenant_id)
     sql = 'SELECT * FROM %s WHERE id = ?' % ATTACHMENT_TABLE
     if cond:
         sql += ' AND ' + cond
@@ -163,7 +167,7 @@ def _get_attachment(attachment_id: int,
 
 def _get_link(link_id: int,
               tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    cond, params = _tcond(LINK_TABLE, tenant_id)
+    cond, params = _tenant_condition(LINK_TABLE, tenant_id)
     sql = 'SELECT * FROM %s WHERE id = ?' % LINK_TABLE
     if cond:
         sql += ' AND ' + cond
@@ -172,7 +176,7 @@ def _get_link(link_id: int,
 
 def _active_link_count(target_type: str, target_id: int,
                        tenant_id: Optional[int] = None) -> int:
-    cond, params = _tcond(LINK_TABLE, tenant_id, prefix='l.')
+    cond, params = _tenant_condition(LINK_TABLE, tenant_id, prefix='l.')
     sql = ('SELECT COUNT(*) AS n FROM %s l JOIN %s a ON a.id = l.attachment_id '
            "WHERE l.target_type = ? AND l.target_id = ? AND l.status = 'active' "
            "AND a.status = 'active'" % (LINK_TABLE, ATTACHMENT_TABLE))
@@ -184,7 +188,7 @@ def _active_link_count(target_type: str, target_id: int,
 
 def _next_seq(target_type: str, target_id: int,
               tenant_id: Optional[int] = None) -> int:
-    cond, params = _tcond(LINK_TABLE, tenant_id)
+    cond, params = _tenant_condition(LINK_TABLE, tenant_id)
     sql = ('SELECT COALESCE(MAX(seq), 0) AS s FROM %s '
            'WHERE target_type = ? AND target_id = ?' % LINK_TABLE)
     if cond:
@@ -308,7 +312,7 @@ def _assert_target_exists(target_type: str, target_id: int,
     if not table:
         raise AttachmentError(ErrorCode.ATTACHMENT_TARGET_INVALID,
                               '不支持的目标类型: %s' % target_type, 400)
-    cond, params = _tcond(table, tenant_id)
+    cond, params = _tenant_condition(table, tenant_id)
     sql = 'SELECT id FROM %s WHERE id = ?' % table
     if cond:
         sql += ' AND ' + cond
@@ -358,7 +362,7 @@ def assert_attachment_access(attachment_id: int, action: str = 'read',
     if not user_name:
         raise AttachmentError(ErrorCode.UNAUTHORIZED, '未登录', 401)
 
-    cond, params = _tcond(LINK_TABLE, tenant_id)
+    cond, params = _tenant_condition(LINK_TABLE, tenant_id)
     sql = ("SELECT target_type, target_id FROM %s WHERE attachment_id = ? "
            "AND status = 'active'" % LINK_TABLE)
     if cond:
@@ -459,7 +463,7 @@ def _assert_visibility(visibility: str) -> str:
 def _dedupe_check(attachment_id: Optional[int], target_type: str,
                   target_id: int, link_role: str, is_primary: bool,
                   tenant_id: Optional[int] = None) -> None:
-    cond, tparams = _tcond(LINK_TABLE, tenant_id)
+    cond, tparams = _tenant_condition(LINK_TABLE, tenant_id)
     if attachment_id is not None:
         sql = ('SELECT id FROM %s WHERE attachment_id = ? AND target_type = ? '
                "AND target_id = ? AND link_role = ? AND status = 'active'"
@@ -498,12 +502,11 @@ def _insert_attachment(data: Dict[str, Any]) -> int:
               data['storage_backend'], data['storage_key'], data['category'],
               data['status'], data['scan_status'], data['uploaded_by'],
               data['uploaded_at'], data['description']]
-    if has_tenant_column(ds, ATTACHMENT_TABLE):
-        from meta.core.tenant_context import current_tenant_id
-        explicit = data.get('tenant_id')
+    tenant_col, tenant_vals = tenant_insert_parts(
+        ds, ATTACHMENT_TABLE, tenant_id=data.get('tenant_id'))
+    if tenant_col:
         columns.append('tenant_id')
-        values.append(int(current_tenant_id() if explicit is None
-                          else explicit))
+        values.extend(tenant_vals)
     cursor = ds.execute(
         'INSERT INTO %s (%s) VALUES (%s)'
         % (ATTACHMENT_TABLE, ', '.join(columns),
@@ -520,12 +523,11 @@ def _insert_link(data: Dict[str, Any]) -> int:
               data['attachment_id'], data['target_type'], data['target_id'],
               data['link_role'], data['seq'], 1 if data['is_primary'] else 0,
               data['visibility'], data['status'], data['description']]
-    if has_tenant_column(ds, LINK_TABLE):
-        from meta.core.tenant_context import current_tenant_id
-        explicit = data.get('tenant_id')
+    tenant_col, tenant_vals = tenant_insert_parts(
+        ds, LINK_TABLE, tenant_id=data.get('tenant_id'))
+    if tenant_col:
         columns.append('tenant_id')
-        values.append(int(current_tenant_id() if explicit is None
-                          else explicit))
+        values.extend(tenant_vals)
     cursor = ds.execute(
         'INSERT INTO %s (%s) VALUES (%s)'
         % (LINK_TABLE, ', '.join(columns),
@@ -710,7 +712,7 @@ def list_by_target(target_type: str, target_id,
 
     statuses = ['active'] + (['hidden'] if include_hidden else [])
     placeholders = ', '.join('?' for _ in statuses)
-    tenant_sql, tenant_params = _tcond(LINK_TABLE, None, prefix='l.')
+    tenant_sql, tenant_params = _tenant_condition(LINK_TABLE, None, prefix='l.')
     sql = (
         'SELECT a.*, l.id AS link_id, l.link_role, l.seq, l.is_primary, '
         'l.visibility, l.description AS link_description, '
@@ -819,7 +821,8 @@ def unlink(link_id, *, user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if attachment.get('uploaded_by') != user.get('user_name'):
             raise AttachmentError(ErrorCode.FORBIDDEN, '无权解绑该附件', 403)
 
-    _ds().execute(
+    tenant_scoped_execute(
+        _ds(),
         'UPDATE %s SET status = \'deleted\', updated_by = ? WHERE id = ?'
         % LINK_TABLE, (user.get('user_name') or 'system', link_id))
     _audit('attachment_link', link_id, 'unlink', user,
@@ -844,7 +847,7 @@ def delete_attachment(attachment_id,
             'user_name'):
         raise AttachmentError(ErrorCode.FORBIDDEN, '仅上传人或管理员可删除', 403)
 
-    tenant_sql, tenant_params = _tcond(LINK_TABLE)
+    tenant_sql, tenant_params = _tenant_condition(LINK_TABLE)
     count_sql = ('SELECT COUNT(*) AS n FROM %s WHERE attachment_id = ? '
                  "AND status IN ('active', 'hidden')" % LINK_TABLE)
     if tenant_sql:
@@ -855,7 +858,8 @@ def delete_attachment(attachment_id,
         raise AttachmentError(ErrorCode.ATTACHMENT_IN_USE,
                               '附件仍被 %d 个目标引用' % int(row['n']), 200)
 
-    _ds().execute(
+    tenant_scoped_execute(
+        _ds(),
         'UPDATE %s SET status = \'deleted\', updated_by = ? WHERE id = ?'
         % ATTACHMENT_TABLE, (user.get('user_name') or 'system', attachment_id))
     _audit('attachment', attachment_id, 'delete', user, {'hard': False})
@@ -875,7 +879,7 @@ def open_content(attachment_id, *, target_type: Optional[str] = None,
         raise AttachmentError(ErrorCode.ATTACHMENT_NOT_FOUND,
                               '附件不存在: %d' % attachment_id, 404)
 
-    tenant_sql, tenant_params = _tcond(LINK_TABLE)
+    tenant_sql, tenant_params = _tenant_condition(LINK_TABLE)
     if target_type:
         target_id = _target_key(target_type, target_id)
         link_sql = ('SELECT id FROM %s WHERE attachment_id = ? '
