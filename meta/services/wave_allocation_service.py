@@ -360,7 +360,7 @@ class WaveAllocationService:
         # P1-a ⑤：可用量/ATP 按库位用途过滤（仅 standard / line_side）；
         # 旧库无 stocking_type 列时跳过，保持既有候选集不变。
         if self._has_column('locations', 'stocking_type'):
-            where.append(stocking_type_policy.pickable_sql('b.location_id'))
+            where.append(stocking_type_policy.pickable_sql('b.location_id', self.ds))
 
         # 质量：默认仅 unrestricted（与 eligible_batches 同一谓词）；
         # 无批余额放行（P3-3：建 WT 时按策略补批）

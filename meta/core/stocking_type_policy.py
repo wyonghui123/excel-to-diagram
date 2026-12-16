@@ -18,7 +18,7 @@ fail-open 约定: 缺表 / 缺列 / 缺策略行一律放行。升级期旧库�
 
 from typing import Any, Dict, Optional, Tuple
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import tenant_condition, tenant_scoped_query
 
 STOCKING_STANDARD = 'standard'
 STOCKING_TRANSIT = 'transit'
@@ -57,17 +57,27 @@ def _in_list(values) -> str:
 def supports_stocking_type(ds, table: str = LOCATION_TABLE) -> bool:
     """探测 ``locations.stocking_type`` 是否已建（升级期旧库为 False）。"""
     try:
-        ds.query('SELECT stocking_type FROM %s LIMIT 1' % table)
+        tenant_scoped_query(ds, 'SELECT stocking_type FROM %s LIMIT 1' % table)
         return True
     except Exception:  # noqa: BLE001 - 缺列即视为不支持
         return False
 
 
-def pickable_sql(column: str = 'b.location_id') -> str:
-    """纯拼接版用途谓词（不探测列；调用方已确认 supports_stocking_type）。"""
+def pickable_sql(column: str = 'b.location_id', ds=None) -> str:
+    """用途谓词（不探测列；调用方已确认 supports_stocking_type）。
+
+    给了 ``ds`` 时为库位子查询追加租户条件（内联当前租户整型值，保持零参数
+    片段契约）；库位表无 tenant_id 列 / 降级模式时条件为空。
+    """
+    tenant_clause, tenant_params = (
+        tenant_condition(LOCATION_TABLE, ds) if ds is not None else ('', []))
+    extra = ''
+    if tenant_clause and tenant_params:
+        extra = ' AND tenant_id = %d' % int(tenant_params[0])
     return (
-        '(%s IS NULL OR %s IN (SELECT id FROM %s WHERE stocking_type IN (%s)))'
-        % (column, column, LOCATION_TABLE, _in_list(PICKABLE_STOCKING_TYPES)))
+        '(%s IS NULL OR %s IN (SELECT id FROM %s WHERE stocking_type IN (%s)%s))'
+        % (column, column, LOCATION_TABLE,
+           _in_list(PICKABLE_STOCKING_TYPES), extra))
 
 
 def pickable_location_sql(ds, column: str = 'b.location_id') -> str:
@@ -83,7 +93,7 @@ def pickable_location_sql(ds, column: str = 'b.location_id') -> str:
     """
     if not supports_stocking_type(ds):
         return ''
-    return pickable_sql(column)
+    return pickable_sql(column, ds)
 
 
 def count_scope_clause(ds, stocking_type: Optional[str] = None,
@@ -111,11 +121,11 @@ def location_stocking_type(ds, location_id: Any) -> Optional[str]:
     """读库位用途（库位不存在 / 无列时返回 None）。"""
     if not location_id or not supports_stocking_type(ds):
         return None
-    sql, params = apply_tenant_scope(
-        'SELECT stocking_type FROM %s WHERE id = ? LIMIT 1' % LOCATION_TABLE,
-        [location_id], LOCATION_TABLE, data_source=ds)
     try:
-        rows = ds.query(sql, params)
+        rows = tenant_scoped_query(
+            ds,
+            'SELECT stocking_type FROM %s WHERE id = ? LIMIT 1' % LOCATION_TABLE,
+            [location_id])
     except Exception:  # noqa: BLE001
         return None
     if not rows:
@@ -133,7 +143,8 @@ def policy_allowed(ds, stocking_type: Any,
     if stock_type not in STOCKING_TYPES:
         return None
     try:
-        rows = ds.query(
+        rows = tenant_scoped_query(
+            ds,
             'SELECT allowed FROM %s WHERE stocking_type = ? '
             'AND stock_segment_type = ? LIMIT 1' % POLICY_TABLE,
             [stock_type, seg_type])

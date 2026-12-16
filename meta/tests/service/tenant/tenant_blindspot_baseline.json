@@ -149,10 +149,6 @@
    "pct_dynamic": 5,
    "join_tenant": 0
   },
-  "meta/core/stocking_type_policy.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/core/task_assignee_resolver.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
@@ -291,10 +287,6 @@
   },
   "meta/services/integration_connection_service.py": {
    "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/internal_iso_guard_interceptor.py": {
-   "pct_dynamic": 3,
    "join_tenant": 0
   },
   "meta/services/inventory_aging_service.py": {
@@ -465,10 +457,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/task_group_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 1
-  },
   "meta/services/vendor_invoice_match/policies.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -476,10 +464,6 @@
   "meta/services/wave_allocation_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/work_order_execution_service.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
   },
   "meta/tools/billing_due_list.py": {
    "pct_dynamic": 0,

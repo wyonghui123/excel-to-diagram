@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 WORK_ORDER_TABLE = 'work_orders'
 PROJECT_TASK_TABLE = 'project_tasks'
@@ -50,11 +51,6 @@ def _as_id(value: Any) -> Optional[int]:
         return None
 
 
-def _load_one(ds, sql: str, params: List[Any]) -> Optional[Dict[str, Any]]:
-    rows = ds.query(sql, params)
-    return rows[0] if rows else None
-
-
 def create_operation_tasks(ds, work_order_id: Any, *,
                            created_by: str,
                            executor_type: str = 'human') -> List[str]:
@@ -68,12 +64,13 @@ def create_operation_tasks(ds, work_order_id: Any, *,
                           rule='WORK_ORDER_NOT_FOUND',
                           details={'work_order_id': work_order_id})
 
-    work_order = _load_one(
+    wo_rows = tenant_scoped_query(
         ds,
         'SELECT id, project_id, source_demand_type, source_demand_id '
         'FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
         [wo_id],
     )
+    work_order = wo_rows[0] if wo_rows else None
     if work_order is None:
         raise BridgeError('工单不存在：%s' % wo_id,
                           rule='WORK_ORDER_NOT_FOUND',
@@ -90,11 +87,12 @@ def create_operation_tasks(ds, work_order_id: Any, *,
     source_task_id = _as_id(work_order.get('source_demand_id'))
     project_task = None
     if source_task_id is not None:
-        project_task = _load_one(
+        task_rows = tenant_scoped_query(
             ds,
             'SELECT id, project_id FROM %s WHERE id = ?' % PROJECT_TASK_TABLE,
             [source_task_id],
         )
+        project_task = task_rows[0] if task_rows else None
     if project_task is None:
         raise BridgeError(
             '工单来源项目任务不存在：%s' % work_order.get('source_demand_id'),
@@ -113,7 +111,8 @@ def create_operation_tasks(ds, work_order_id: Any, *,
                      'work_order_project_id': wo_project,
                      'task_project_id': task_project})
 
-    operations = ds.query(
+    operations = tenant_scoped_query(
+        ds,
         'SELECT id, operation_name FROM %s WHERE work_order_id = ? '
         'ORDER BY seq, id' % OPERATION_TABLE, [wo_id])
     if not operations:

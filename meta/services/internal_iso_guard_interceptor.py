@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.internal_iso_pairing_service import InternalIsoPairingService
 
 RULE = 'PAIR_ANCHOR_MISMATCH'
@@ -70,7 +71,8 @@ class InternalIsoGuardInterceptor(Interceptor):
             po_line_id = params.get('order_line_id')
             schedule_id = params.get('schedule_id')
             if schedule_id not in (None, ''):
-                rows = service.ds.query(
+                rows = tenant_scoped_query(
+                    service.ds,
                     'SELECT line_id FROM %s WHERE id = ?'
                     % MetadataResolver.table_name(
                         'purchase_order_schedule'),
@@ -78,7 +80,8 @@ class InternalIsoGuardInterceptor(Interceptor):
                 po_line_id = rows[0].get('line_id') if rows else None
             if po_line_id in (None, ''):
                 return None
-            rows = service.ds.query(
+            rows = tenant_scoped_query(
+                service.ds,
                 'SELECT order_id FROM %s WHERE id = ?'
                 % MetadataResolver.table_name(
                     'purchase_order_line'),
@@ -88,7 +91,8 @@ class InternalIsoGuardInterceptor(Interceptor):
         so_line_id = params.get('order_line_id')
         if so_line_id in (None, ''):
             return None
-        rows = service.ds.query(
+        rows = tenant_scoped_query(
+            service.ds,
             'SELECT order_id FROM %s WHERE id = ?'
             % MetadataResolver.table_name('sales_order_line'),
             [so_line_id])

@@ -76,6 +76,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B70 HuEventService（HU 事件幂等查询 / 写入归属隔离）
   B71 BatchWriteService（批次查找 / 物料基本单位与保质期隔离）
   B72 TaskDependencyService（依赖查重 / 物化 / 前置任务查询隔离）
+  B73 InternalIsoGuardInterceptor（采购/销售锚点行跨租户不可见）
+  B74 TaskGroupService（派工包读写 / 作业区校验 / 进度聚合隔离）
+  B75 StockingTypePolicy（库位用途隔离 + 共享段用途矩阵放行）
+  B76 WorkOrderExecutionService（工单桥接来源与工序读取隔离）
 """
 
 from __future__ import annotations
@@ -6146,6 +6150,235 @@ def test_task_dependency_cross_tenant_isolated(tmp_path):
         assert svc.can_start(2) is False
 
 
+# ---------------------------------------------------------------------------
+# B73 InternalIsoGuardInterceptor
+# ---------------------------------------------------------------------------
+
+def test_internal_iso_guard_interceptor_cross_tenant_isolated(tmp_path):
+    from types import SimpleNamespace
+    from meta.core.metadata_resolver import MetadataResolver
+    from meta.services.internal_iso_guard_interceptor import (
+        InternalIsoGuardInterceptor)
+
+    sched_table = MetadataResolver.table_name(
+        'purchase_order_schedule', 'purchase_order_schedules')
+    po_line_table = MetadataResolver.table_name(
+        'purchase_order_line', 'purchase_order_lines')
+    so_line_table = MetadataResolver.table_name(
+        'sales_order_line', 'sales_order_lines')
+
+    ds = _ds(tmp_path, 'internal_iso_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % po_line_table)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, line_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % sched_table)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % so_line_table)
+        ds.execute(
+            'INSERT INTO %s (id, order_id, tenant_id) VALUES '
+            '(1, 100, 1), (2, 300, 2)' % po_line_table)
+        ds.execute(
+            'INSERT INTO %s (id, line_id, tenant_id) VALUES '
+            '(5, 1, 1), (6, 2, 2)' % sched_table)
+        ds.execute(
+            'INSERT INTO %s (id, order_id, tenant_id) VALUES '
+            '(7, 200, 1), (8, 400, 2)' % so_line_table)
+
+    service = SimpleNamespace(ds=ds)
+    expected = InternalIsoGuardInterceptor._expected_pair
+    with tenant_scope(1):
+        assert expected(service, 'ap', {'order_line_id': 1}) == {
+            'purchase_order_id': 100}
+        assert expected(service, 'ap', {'schedule_id': 5}) == {
+            'purchase_order_id': 100}
+        assert expected(service, 'ap', {'order_line_id': 2}) is None
+        assert expected(service, 'ap', {'schedule_id': 6}) is None
+        assert expected(service, 'ar', {'order_line_id': 7}) == {
+            'sales_order_id': 200}
+        assert expected(service, 'ar', {'order_line_id': 8}) is None
+
+    with tenant_scope(2):
+        assert expected(service, 'ap', {'order_line_id': 2}) == {
+            'purchase_order_id': 300}
+        assert expected(service, 'ap', {'schedule_id': 6}) == {
+            'purchase_order_id': 300}
+        assert expected(service, 'ap', {'order_line_id': 1}) is None
+        assert expected(service, 'ap', {'schedule_id': 5}) is None
+        assert expected(service, 'ar', {'order_line_id': 8}) == {
+            'sales_order_id': 400}
+        assert expected(service, 'ar', {'order_line_id': 7}) is None
+
+
+# ---------------------------------------------------------------------------
+# B74 TaskGroupService
+# ---------------------------------------------------------------------------
+
+def test_task_group_cross_tenant_isolated(tmp_path):
+    from meta.services.task_group_service import (
+        GROUP_TABLE, TaskGroupError, TaskGroupService)
+
+    ds = _ds(tmp_path, 'task_group_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, group_no TEXT, '
+            'group_type TEXT, status TEXT, org_id INTEGER, work_area_id INTEGER, '
+            'executor_type TEXT, executor_assignee TEXT, '
+            'executor_candidates TEXT, executor_resource_id INTEGER, '
+            'released_at TEXT, closed_at TEXT, created_at TEXT, '
+            'updated_at TEXT, updated_by TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % GROUP_TABLE)
+        ds.execute(
+            'CREATE TABLE tasks (id INTEGER PRIMARY KEY, group_id INTEGER, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_areas (id INTEGER PRIMARY KEY, '
+            'warehouse_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE locations (id INTEGER PRIMARY KEY, org_id INTEGER, '
+            'location_type TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO %s (id, group_no, group_type, status, org_id, "
+            "created_at, tenant_id) VALUES "
+            "(1, 'G1', 'picking', 'draft', 1, '2026-01-01', 1), "
+            "(2, 'G2', 'picking', 'draft', 2, '2026-01-01', 2)" % GROUP_TABLE)
+        ds.execute(
+            "INSERT INTO tasks (id, group_id, status, tenant_id) VALUES "
+            "(101, 1, 'done', 1), (102, 1, 'open', 1), (201, 2, 'done', 2)")
+        ds.execute(
+            'INSERT INTO work_areas (id, warehouse_id, tenant_id) VALUES '
+            '(1, 10, 1), (2, 20, 2)')
+        ds.execute(
+            "INSERT INTO locations (id, org_id, location_type, tenant_id) "
+            "VALUES (10, 1, 'warehouse', 1), (20, 2, 'warehouse', 2)")
+
+    with tenant_scope(1):
+        svc = TaskGroupService(ds)
+        with pytest.raises(TaskGroupError) as exc:
+            svc.release(2)
+        assert exc.value.code == 'TASK_GROUP_NOT_FOUND'
+        result = svc.release(1, actor='u1')
+        assert result['status'] == 'released'
+        with pytest.raises(TaskGroupError) as exc:
+            svc.assign(1, {'work_area_id': 2})
+        assert exc.value.code == 'TASK_GROUP_WORK_AREA_CROSS_ORG'
+        progress = svc.progress(1)
+        assert progress['task_total'] == 2
+        assert progress['task_done'] == 1
+        row = ds.query(
+            'SELECT status FROM %s WHERE id = 2' % GROUP_TABLE, [])[0]
+        assert row['status'] == 'draft'
+
+    with tenant_scope(2):
+        svc = TaskGroupService(ds)
+        with pytest.raises(TaskGroupError) as exc:
+            svc.release(1)
+        assert exc.value.code == 'TASK_GROUP_NOT_FOUND'
+        result = svc.release(2, actor='u2')
+        assert result['status'] == 'released'
+        with pytest.raises(TaskGroupError) as exc:
+            svc.assign(2, {'work_area_id': 1})
+        assert exc.value.code == 'TASK_GROUP_WORK_AREA_CROSS_ORG'
+        progress = svc.progress(2)
+        assert progress['task_total'] == 1
+        assert progress['task_done'] == 1
+
+
+# ---------------------------------------------------------------------------
+# B75 StockingTypePolicy
+# ---------------------------------------------------------------------------
+
+def test_stocking_type_policy_cross_tenant_isolated(tmp_path):
+    from meta.core.stocking_type_policy import (
+        location_stocking_type, policy_allowed, supports_stocking_type)
+
+    ds = _ds(tmp_path, 'stocking_type_policy_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE locations (id INTEGER PRIMARY KEY, '
+            'stocking_type TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        # 矩阵表 tenancy=shared（平台共用，无 tenant_id），仅库位主数据按租户隔离
+        ds.execute(
+            'CREATE TABLE stock_segment_stocking_policies (id INTEGER PRIMARY KEY, '
+            'stocking_type TEXT, stock_segment_type TEXT, allowed INTEGER)')
+        ds.execute(
+            "INSERT INTO locations (id, stocking_type, tenant_id) VALUES "
+            "(1, 'standard', 1), (2, 'qc_hold', 2)")
+        ds.execute(
+            "INSERT INTO stock_segment_stocking_policies "
+            "(id, stocking_type, stock_segment_type, allowed) VALUES "
+            "(1, 'standard', 'warehouse', 1)")
+
+    with tenant_scope(1):
+        assert supports_stocking_type(ds) is True
+        assert location_stocking_type(ds, 1) == 'standard'
+        assert location_stocking_type(ds, 2) is None
+        assert policy_allowed(ds, 'standard', 'warehouse') is True
+
+    with tenant_scope(2):
+        assert location_stocking_type(ds, 2) == 'qc_hold'
+        assert location_stocking_type(ds, 1) is None
+        # 平台共享配置表：两租户看到同一口径（守卫放行）
+        assert policy_allowed(ds, 'standard', 'warehouse') is True
+
+
+# ---------------------------------------------------------------------------
+# B76 WorkOrderExecutionService
+# ---------------------------------------------------------------------------
+
+def test_work_order_execution_cross_tenant_isolated(tmp_path):
+    from meta.services.work_order_execution_service import (
+        OPERATION_TABLE, PROJECT_TASK_TABLE, WORK_ORDER_TABLE, BridgeError,
+        create_operation_tasks)
+
+    ds = _ds(tmp_path, 'work_order_execution_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, project_id INTEGER, '
+            'source_demand_type TEXT, source_demand_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % WORK_ORDER_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, project_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % PROJECT_TASK_TABLE)
+        ds.execute(
+            'CREATE TABLE %s (id INTEGER PRIMARY KEY, work_order_id INTEGER, '
+            'operation_name TEXT, seq INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)' % OPERATION_TABLE)
+        ds.execute(
+            "INSERT INTO %s (id, project_id, source_demand_type, "
+            "source_demand_id, tenant_id) VALUES "
+            "(1, 100, 'project_task', 10, 1), "
+            "(2, 200, 'project_task', 20, 2), "
+            "(3, 100, 'project_task', 20, 1), "
+            "(4, 100, 'project_task', 10, 1)" % WORK_ORDER_TABLE)
+        ds.execute(
+            'INSERT INTO %s (id, project_id, tenant_id) VALUES '
+            '(10, 100, 1), (20, 200, 2)' % PROJECT_TASK_TABLE)
+        ds.execute(
+            "INSERT INTO %s (id, work_order_id, operation_name, seq, "
+            "tenant_id) VALUES (1, 1, 'op1', 1, 1), "
+            "(2, 2, 'op2', 1, 2), (4, 4, 'op4', 1, 2)" % OPERATION_TABLE)
+
+    with tenant_scope(1):
+        with pytest.raises(BridgeError) as exc:
+            create_operation_tasks(ds, 2, created_by='u1')
+        assert exc.value.rule == 'WORK_ORDER_NOT_FOUND'
+        with pytest.raises(BridgeError) as exc:
+            create_operation_tasks(ds, 3, created_by='u1')
+        assert exc.value.rule == 'PROJECT_MISMATCH'
+        with pytest.raises(BridgeError) as exc:
+            create_operation_tasks(ds, 4, created_by='u1')
+        assert exc.value.rule == 'OPERATION_NOT_FOUND'
+
+    with tenant_scope(2):
+        with pytest.raises(BridgeError) as exc:
+            create_operation_tasks(ds, 1, created_by='u2')
+        assert exc.value.rule == 'WORK_ORDER_NOT_FOUND'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -6191,6 +6424,7 @@ def test_all_case_tables_are_tenant_scoped():
         'task_events', 'task_exceptions', 'asset_tasks', 'equipment',
         'territories', 'configurations', 'rate_cards', 'rate_card_lines',
         'delivery_slots', 'task_dependencies',
+        'work_areas', 'work_order_operations',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

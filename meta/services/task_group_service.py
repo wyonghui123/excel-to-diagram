@@ -20,6 +20,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 GROUP_TABLE = MetadataResolver.table_name('task_group', 'task_groups')
 EXECUTOR_TYPES = ('user', 'team', 'device')
@@ -147,7 +148,8 @@ class TaskGroupService:
         """AC-08：进度读时聚合，不落组表。"""
         group = self._load(group_id)
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT * FROM v_task_group_progress WHERE group_id = ?',
                 [_to_int(group.get('id'))])
         except Exception:  # noqa: BLE001 - 旧库无视图时直接聚合
@@ -187,7 +189,8 @@ class TaskGroupService:
 
         assignments = ', '.join('%s = ?' % name for name in columns)
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET %s WHERE id = ?' % (GROUP_TABLE, assignments),
                 list(columns.values()) + [_to_int(group.get('id'))])
         return self._load(group.get('id'))
@@ -207,7 +210,8 @@ class TaskGroupService:
     def _assert_work_area(self, group: Dict[str, Any], work_area_id: int) -> None:
         """EX-24：作业区必须属于组组织且为单仓作业区。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT wa.id, wa.warehouse_id, l.org_id, l.location_type '
                 'FROM work_areas wa LEFT JOIN locations l '
                 'ON l.id = wa.warehouse_id WHERE wa.id = ?', [work_area_id])
@@ -234,15 +238,17 @@ class TaskGroupService:
                  'warehouse_location_type': location_type})
 
     def _load(self, group_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % GROUP_TABLE,
-                             [_to_int(group_id)])
+        rows = tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % GROUP_TABLE,
+            [_to_int(group_id)])
         if not rows:
             raise TaskGroupError(GROUP_NOT_FOUND, '派工包不存在',
                                  {'group_id': group_id})
         return rows[0]
 
     def _aggregate(self, group_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT COUNT(*) AS task_total, "
             "SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS task_done, "
             "SUM(CASE WHEN status IN ('pending', 'ready', 'claimed', "

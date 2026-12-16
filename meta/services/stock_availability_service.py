@@ -366,7 +366,7 @@ class StockAvailabilityService:
                 self.ds)
         if not self._pickable_ready:
             return ''
-        return ' AND ' + stocking_type_policy.pickable_sql(column)
+        return ' AND ' + stocking_type_policy.pickable_sql(column, self.ds)
 
     def _segment_clause(self, segment: Dict[str, Any], prefix: str):
         sql = ' AND ' + ' AND '.join(
