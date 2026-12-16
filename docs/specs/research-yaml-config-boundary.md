@@ -1547,6 +1547,64 @@ YAML 可以声明式地表达结构，但无法表达**动态行为契约**（�
 
 ---
 
+## 16. B21 租户配置分层清单与升级边界（2026-12-16）
+
+> 本节为实施口径，对应 `docs/specs/spec-domain-rule-config-completion-p3-2026-12-16.md` §9 B21。
+
+### 16.1 三层定义（本系统口径）
+
+| 层级 | 载体 | 租户可见性 | 升级语义 |
+|---|---|---|---|
+| **L1 平台 schema** | 仓库 `meta/schemas/*.yaml` + 平台定义表（`meta/core/tenancy.py::PLATFORM_TABLES`） | 平台共享，租户只读 | 随版本升级刷新（README/种子同步平台文案与默认值） |
+| **L2 租户配置** | 带 `tenant_id` 的配置表（`is_tenant_scoped` 默认 True）；模板租户 `tenant_id = 1` 提供缺省，客户租户可继承/覆盖 | 按 `tenant_id` 隔离 | **只插缺省、保留客户值**；Schema `audit.enabled: true` |
+| **L3 个人偏好** | `filter_variants` 等 `user_id` 归属数据 | `tenant_id` 隔离 + `user_id` 仅本人可写 | 属用户数据，不随升级覆盖 |
+
+### 16.2 现有配置 BO 分层清单
+
+| 配置 BO（表名） | 层级 | 租户隔离 | 是否随升级覆盖 | 说明 |
+|---|---|---|---|---|
+| `enum_type`（`enum_types`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 枚举类型平台字典（`audit.enabled: true`） |
+| `enum_value`（`enum_values`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 枚举值平台字典（`audit.enabled: true`） |
+| `menu`（`menus`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 平台菜单定义 |
+| `menu_permission`（`menu_permissions`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 菜单权限定义（`audit.enabled: true`） |
+| `role_dimension_scope` → `permission_set_dimension_scope`（`permission_set_dimension_scopes`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 已重命名；权限集数据范围定义 |
+| `role_permission` → `permission_set_permission`（`permission_set_permissions`） | L1 | 否（`PLATFORM_TABLES`） | 是（随升级刷新） | 已重命名；权限集权限项定义 |
+| `type_definition`（`type_definitions`） | L1 | 否（`PLATFORM_TABLES`） | 是（种子刷新 name/category/default） | 平台类型字典（行类型/单据类型）；客户差异化走 L2 行类型分配 |
+| `user_group_member` → `org_member`（`org_members`） | L2 租户身份运行表 | 是 | 业务数据不覆盖 | 已重命名；租户内组织成员关系（`audit.enabled: true`） |
+| `control_parameter_def`（`control_parameter_defs`） | L2 | 是 | 只插缺省，保留客户 `default_value`；仅刷新 `name`/`description` | 业务参数定义（模板租户 tenant 1 提供缺省，客户租户继承/覆盖） |
+| `control_parameter_value`（`control_parameter_values`） | L2 | 是 | 只插缺省，保留客户 `value`/维度；仅刷新 `description` | 参数取值（按行类型/单据/物料组等维度） |
+| `line_type_assignment`（`line_type_assignments`） | L2 | 是 | 只插缺省，保留客户 `line_type_id`；仅刷新 `description` | 行类型分配规则 |
+| `currency_rate`（`currency_rates`） | L2 | 是 | 只插缺省，保留客户 `rate`；仅刷新 `description` | 汇率配置 |
+| `filter_variant`（`filter_variants`） | L3 | 是 | 用户数据，不覆盖 | 个人筛选变体；仅本人可写（`audit.enabled: true`） |
+
+> 租户隔离判定以 `meta/core/tenancy.py::is_tenant_scoped` 为准（非平台表/非豁免表即租户表）；物理 `tenant_id` 列由 v286 统一补列迁移覆盖，无需新增迁移。
+
+### 16.3 B21 最小切片落地
+
+- **L2 隔离**：`control_parameter_defs` / `control_parameter_values` / `line_type_assignments` / `currency_rates` 均为租户表，SQL 走 `tenant_condition` 集合并受 `test_tenant_paths_all.py` 守卫；`meta/scripts/init_sales_config_seed.py` 的查询与更新全部带 `tenant_id = 1`，只维护模板租户缺省，不触碰客户租户同编码定义。
+- **L2 审计**：上述四表 schema 均声明 `audit.enabled: true`，通过 BO API 的写入进入 `audit_log` / `change_event`；守卫用例断言声明存在，新增配置表缺失审计会失败。
+- **升级不覆盖**：种子对已存在记录只更新平台文案（def 的 `name`/`description`、其余表的 `description`），不写 `default_value` / `value` / `line_type_id` / `rate`，不重置 `status`；回归用例模拟「部署种子 → 客户改值/插客户覆盖 → 再执行种子」，断言客户值与客户定义保留、缺失缺省（如被删的 EUR 汇率）补回。
+- **L3 仅本人可写**：`meta/api/filter_variant_api.py` 的 `set_default_variant` / `update_variant` 读写均以 `user_id` 归属限定，共享或他人变体返回 404；PUT 未显式传 `is_default` 时保留原值，避免误清本人默认偏好。
+- **守卫**：`meta/tests/architecture/test_tenant_config_layering_guards.py`（6 项）覆盖：L2/L3 配置表租户隔离 + 审计、L1 平台表不进租户范围、种子升级保留客户值、filter_variant 仅本人可写、运行时 `meta/api` 与 `meta/services` 不得写 schema YAML。
+
+### 16.4 边界：不允许生产直接改 YAML
+
+1. 生产环境的配置变更**不允许直接编辑 `meta/schemas/*.yaml`**（风险见 §5.2）：YAML 是 L1 平台真源，随发布与升级链落地，直接改生产文件会绕过审计、版本管理与环境一致性。
+2. 运行时与后端服务代码不得写 schema YAML（守卫扫描 `meta/api`、`meta/services`：禁止 `yaml.dump` 及以写模式操作 `schemas` 路径）；L2 配置变更走配置 BO API / 幂等种子升级，L3 走个人偏好 API。
+3. 客户差异化通过 L2 租户配置表达（继承模板 tenant 1 + 客户租户覆盖），而非修改 L1 文件。
+
+### 16.5 纯元数据项（公式/校验/UI）未来迁 L2 的前提（只评估，不实现）
+
+现状：公式、校验规则（record validations / field policies）、表单与列表 UI 均定义在 L1 YAML，由平台引擎编译执行，尚无按租户覆盖的解析层。迁 L2 需三项前提同时具备：
+
+1. **schema 热加载**：按租户解析「平台 L1 + 租户 L2 覆盖层」，无重启生效、带版本与缓存失效机制；
+2. **审计**：L2 覆盖写入进入 `audit_log` / `change_event`，可追溯变更人、前后值与版本；
+3. **回滚**：支持一键回退至平台默认或上一版本，且平台升级 L1 时不覆盖租户 L2 覆盖层（冲突检测与合并策略）。
+
+**结论**：本轮不实现，仅登记边界与前提；待「租户在线编辑公式/校验/UI」的真实需求出现且三项基础设施就绪后再评估（与 B22 可视化规则设计器的触发条件同口径）。
+
+---
+
 ## 附录A: 当前系统 YAML Schema 清单
 
 `meta/schemas/` 目录下共 36 个文件：

@@ -263,7 +263,7 @@
 | B18 | `e2011ce8` | `rule_execution_matrix --check` OK（1503 条规则：enforced 1409 / declared_only 7 / untested 0 / bypassable 87；豁免 7 条到期 2027-03-31；主域 declared_only=0、bypassable=0）；`domain_ratchet --check` OK（current_total=386 baseline_total=386）；绕过守卫 7 passed、分域棘轮守卫 4 passed；lint/gate/platform_check 5 项 ERROR 0 |
 | B19 | `ffff6582` | `rule_catalog --check` OK（1503 条，digest `d4c68d36ecee`，enforced 1409 / declared_only 7 / bypassable 87）；`rule_impact` 正向/负向用例与 `--file` CLI 可用；`rule_change_reports` 守卫（含反向未登记失败、登记/环境变量豁免）7 passed；`rule_preflight` ALL PASS（6 项）；`test_domain_rule_id_guards/config_guards` 23 passed；`test_migrations_contracts` 37 passed（含等价归一新增用例） |
 | B20 | `656f4c39` | `rule_test_matrix --check` OK（digest `3aec5370fd0f`；top 域 4 个状态机 / 27 条声明迁移 / 59 legal + 8 illegal / 16 字段策略 / 5 删除 / 5 取号 / 5 审批）；生成测试 103 passed；`test_rule_dry_run` 15 passed（含真实执行一致性与无 DB 副作用）；矩阵守卫 4 passed；回归 `test_rule_governance_guards`/`test_rule_execution_guards`/`test_domain_rule_id_guards`/`test_number_sequence`/`test_deletion_policy_restrict_on` 均 exit 0 |
-| B21 | — | — |
+| B21 | `48e82366` | 分层守卫 6 passed（L2/L3 租户隔离+审计、L1 平台表、种子升级保留客户值、filter_variant 仅本人可写、运行时禁写 schema YAML）；回归 `test_tenant_paths_all` 16 passed/1 skipped、`test_control_parameter_tenant` 4 passed、`test_query_filter_all` 20 passed/1 skipped、`test_rule_test_matrix_guards` 4 passed；边界文档落 `research-yaml-config-boundary.md` §16 |
 | B22 | —（仅评估，无代码） | 评估结论：条件规则/决策表、可视化设计器、AI 规则提案三项均不排期，理由与重评触发条件见 §10 |
 
 ### B14 实施记录（2026-12-16）
@@ -546,3 +546,40 @@
 - `python d:\filework\test.py --file meta/tests/architecture/test_rule_test_matrix_guards.py` → 4 passed（exit 0，`b20_rc_guard3.txt`）。
 - 回归（均 exit 0）：`test_rule_governance_guards.py`、`test_rule_execution_guards.py`、`test_domain_rule_id_guards.py`、`test_number_sequence.py`、`test_deletion_policy_restrict_on.py`。
 - 未改规则 YAML、未新增豁免/基线；并行 WIP（`task.yaml`、`self_service_api.py`、`service_invoice_service.py`、`server.py`、`app_builder.py`、`layering_baseline.json`、`uid_type_codes.yaml`、`bo_completeness.py`、未跟踪 performance 文件等）未纳入本批提交。
+
+### B21 实施记录（2026-12-16）
+
+**提交**：`48e82366`（回滚：`git revert 48e82366`）。
+
+**结论**：完成「L1 平台 schema / L2 租户配置 / L3 个人偏好」分层清单与最小切片；L2 配置表按现有租户口径隔离且 schema 均声明审计，种子升级只插缺省、保留客户值，L3 筛选变体仅本人可写；边界文档与纯元数据迁 L2 前提评估落 `research-yaml-config-boundary.md` §16（只评估不实现）。
+
+**1. 存量迁移核实**
+- `control_parameter_defs` / `control_parameter_values` / `line_type_assignments` / `currency_rates` / `filter_variants` 均在 `meta/core/tenant_tables_generated.py` 的租户表清单内且不属于 `PLATFORM_TABLES`，v286 租户基础迁移按 `TENANT_SCOPED_TABLES` 统一补 `tenant_id` 列，`generated_schema.sql` 亦已含列；**无需新增迁移**。
+
+**2. L2 升级不覆盖**（`meta/scripts/init_sales_config_seed.py`）
+- 所有 L2 分组查询/更新带 `tenant_id = 1`，只维护模板租户缺省，不触碰客户租户同编码定义。
+- 已存在记录不再覆盖客户可改字段：`control_parameter_defs.default_value`、`control_parameter_values.value`、`line_type_assignments.line_type_id`、`currency_rates.rate`；仅刷新平台文案（def 刷新 `name`/`description`，其余刷新 `description`），不重置 `status`。
+- L1 `type_definitions`（行类型/单据类型）保持随升级刷新平台文案。
+
+**3. L3 仅本人可写**（`meta/api/filter_variant_api.py`）
+- `set_default_variant`：查询与更新均按 `id = ? AND user_id = ?`（含租户条件），共享或他人变体返回 404「变体不存在或无权修改」；重置本人其他默认时同样限定 `user_id`。
+- `update_variant`：未显式传 `is_default` 时保留数据库原值，避免 PUT 局部更新误清本人默认偏好。
+
+**4. 守卫与回归用例**（新增 `meta/tests/architecture/test_tenant_config_layering_guards.py`，6 项）
+- L2 四表租户隔离（`is_tenant_scoped` 且非平台表）+ schema `audit.enabled: true`。
+- L3 `filter_variants` 租户隔离 + 审计声明。
+- L1 平台表（`type_definitions`/`enum_types`/`enum_values`/`menus`/`menu_permissions`/`permission_set_dimension_scopes`/`permission_set_permissions`）均属 `PLATFORM_TABLES` 且 `is_tenant_scoped` 为 False。
+- 种子升级回归：内存库连续执行两次种子，中间改客户 `default_value`/`value`/`line_type_id`/`rate`、插入 tenant 2 同码定义、删除 EUR 汇率行；二次种子后客户值与 tenant 2 定义保留、EUR 缺省补回 7.70。
+- filter_variant 仅本人可写：他人变体 set-default 返回 404 且库不变；本人变体 set-default 成功并取消本人原默认；PUT 不传 `is_default` 保留默认。
+- 运行时禁写 schema YAML：扫描 `meta/api`、`meta/services` 无 `yaml.dump`，且涉及 `schemas` 的行不含写模式/`write_text`。
+
+**5. 附带修复（B20 回归误报）**
+- `meta/tools/rule_test_matrix.py` 生成模板中的 `from meta.core import rule_dry_run` / `from meta.tools.rule_test_matrix import build_matrix` 被 `test_tenant_paths_all.py` 的字面量 FROM 扫描误判为租户表 `meta`；改为 `import meta.core.rule_dry_run as rule_dry_run` / `import meta.tools.rule_test_matrix as _rule_test_matrix`，不新增豁免，重新生成 `test_rule_matrix_top_domains.py`（digest 不变）。
+
+**6. 边界文档**
+- `docs/specs/research-yaml-config-boundary.md` 新增 §16：三层定义、现有配置 BO 分层清单（含 `role_dimension_scope`→`permission_set_dimension_scopes`、`role_permission`→`permission_set_permissions`、`user_group_member`→`org_members` 重命名映射）、B21 最小切片落地、不允许生产直接改 YAML 的边界、公式/校验/UI 迁 L2 的三项前提（schema 热加载、审计、回滚）评估。
+
+**7. 验证结果**
+- `python d:\filework\test.py --file meta/tests/architecture/test_tenant_config_layering_guards.py` → 6 passed（exit 0）。
+- 回归（均 exit 0）：`test_tenant_paths_all.py` 16 passed/1 skipped；`test_control_parameter_tenant.py` 4 passed；`test_query_filter_all.py` 20 passed/1 skipped；`test_rule_test_matrix_guards.py` 4 passed。
+- 未改规则 YAML、未新增豁免/基线；并行 WIP 未纳入本批提交。

@@ -6,7 +6,7 @@
 
 ## （根目录） (445)
 
-- [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 548 行 · 2026-12-16
+- [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 585 行 · 2026-12-16
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
 - [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 231 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
@@ -356,7 +356,7 @@
 - [Spec: 后台任务调度系统 (Task Scheduler System)](spec-task-scheduler.md) · 5165 行 · 2026-10-14
 - [Spec: 权限体系全面统一与优化](spec-permission-system-unification-2026-07-19.md) · 2563 行 · 2026-09-17
 - [ConditionRuleBuilder 通用条件规则配置组件](spec-condition-rule-builder.md) · 408 行 · 2026-09-17
-- [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1602 行 · 2026-09-17
+- [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1660 行 · 2026-09-17
 - [Spec: Top Tab Redesign Phase A](spec-top-tab-redesign-2026-06-20.md) · 213 行 · 2026-06-20
 - [Spec: 业务消息 UX 优化 (BizMsg-UX v1.0)](spec-biz-msg-ux-2026-06-19-v1.0.md) · 478 行 · 2026-06-19
 - [Spec: 测试基础设施改进 (Test Infrastructure Improvements) v1.0](spec-test-infrastructure-v1.0.md) — ✅ · 231 行 · 2026-06-15
