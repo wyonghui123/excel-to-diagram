@@ -86,6 +86,7 @@ python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
 | D1 | 2026-12-16 | `b1872b6b` | 新增 `meta/tools/rule_data_config_matrix.py`（19 张配置资产 + 2 张事实表显式豁免）、产物 `meta/generated/rule_data_config_matrix.json`（digest `226aad6c5901`）、守卫测试 `meta/tests/architecture/test_rule_data_config_guards.py`（7 项） | `python -m meta.tools.rule_data_config_matrix --check` exit 0；守卫测试 7 passed（9.75s，PERF-GATE 无新增慢文件） |
 | D3 | 2026-12-16 | `8320137e` | `meta/core/pricing_seed.py` 模板种子固定模板租户 1：校验/清点查询统一按 `tenant_id=1` 限定（表无该列时降级不变），生成迁移的 `_exists`/`_ref_id`/`_step_exists` 与 INSERT 均显式写读 `tenant_id=1`；新增定价升级回归 2 项与寻源种子 create-only/不写租户配置表守卫 2 项 | `test_pricing_seed.py` 22 passed；`test_sourcing_rule_seeds.py` 6 passed；参数域沿用 B21 `test_sales_config_seed_preserves_customer_values` |
 | D2 | 2026-12-16 | `88887b4d` | 16 个消费 service/core 补租户谓词（`apply_tenant_scope` / `tenant_scoped_query|execute`），缓存按 tenant 分桶；新增 `meta/tests/service/tenant/test_tenant_config_masterdata_boundary.py`（15 项 B126 跨租户负向 + 无 `tenant_id` 旧表降级兼容） | 新测试 15 passed；定向回归 24 文件 498 passed / 1 skipped；`test_tenant_cross_tenant_boundary.py` 通过；`test_tenant_paths_all.py` 失败仅来自并行 WIP（见遗留） |
+| D4 | 2026-12-16 | `26370ef2` | 新增公共语义校验 `meta/services/rule_config_semantic_guard.py`（命中唯一性/优先级、引用完整性、生效期与状态、边界日与停用语义）+ 用例 `meta/tests/service/pricing/test_rule_config_semantic_guard_d4.py`（8 项，四类各含正/负） | 新测试 8 passed；回归 `test_pricing_determination_service.py`、`test_sourcing_resolver.py`、`test_sourcing_rule_seeds.py`、`test_rule_data_config_guards.py`、`test_rule_catalog_governance.py`、`test_tenant_config_layering_guards.py` 全绿（87 + 6 passed）；不改表结构/不加迁移/不新增豁免 |
 
 **D1 登记范围**：定价域 10 张（`pricing_determinations`、`pricing_periods`、`calc_procedures`、`calc_procedure_steps`、`lookup_sequences`、`rate_types`、`rate_tables`、`rate_records`、`rate_cards`、`rate_card_lines`）、寻源域 4 张（`sourcing_rules`、`sourcing_rule_lines`、`sourcing_rule_assignments`、`sourcing_mode_policies`）、参数域 4 张（`control_parameter_defs`、`control_parameter_values`、`line_type_assignments`、`currency_rates`）、个人偏好 L3 1 张（`filter_variants`）；`calc_details` / `calc_results` 作为事实结果表显式豁免。
 
@@ -100,8 +101,10 @@ python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
 - `org_scope_service` 新增 `_MODE_CACHE` / `_VISIBLE_CACHE` key 含 `current_tenant_id()`，`org_functions` 查询补租户谓词；`pricing_seed.py` helper 更名 `_tenant_template_scope`（D3 固定模板租户 1）。
 - 兼容口径：`apply_tenant_scope` / `tenant_condition` 在表无 `tenant_id` 列时返回原 SQL；`test_b126_legacy_table_without_tenant_column_still_works` 锁定。
 
+**D4 语义守卫口径**：公共校验模块 `meta/services/rule_config_semantic_guard.py`（不改表结构、不加迁移），落服务写路径可显式调用的校验函数与 `RuleConfigSemanticGuardService` 封装：① 同维度生效期重叠的 active 行拒绝（`dimension_conflict`），重叠内 `seq`/`specificity_rank` 重复或非可排序非负整数拒绝（`duplicate_priority` / `invalid_priority`）；寻源来源行 rank 允许同值（分摊组），仅要求可排序；② `pricing_determinations` 校验 `calc_procedures` / `lookup_sequences` 存在、`rate_tables` 须 `approved`；寻源校验规则/作用域/目标组织/目标仓库/供应商 vendor 关系有效；参数取值校验参数定义 `active` 及单据类型/行类型/物料组存在；③ 生效期统一半开区间 `[valid_from, valid_to)`（起始含、截止不含，起止倒置/非法日期拒绝），仅 active 行参与歧义判定，inactive 行保留但不阻塞新 active 行；④ 重复调用 `PricingDeterminationService.resolve` 结果一致，守卫幂等。边界：与既有守卫一致，拦截器链只覆盖 bo_api 写路径，manage_api / Excel 导入需显式调用该公共函数。
+
 **遗留**：
-- D4–D6 未开始（语义守卫、变更审计、影响面评估）。
+- D5–D6 未开始（变更审计、影响面评估）。
 - `test_tenant_paths_all.py` 基线门禁（174 > 170）非本批引入：按文件上升全部来自并行 WIP（`meta/core/migration_runner.py` 13→14、`meta/core/sql_adapters.py` 3→8、`meta/core/tenant_sql_guard.py` 新增 literal 1）；本批不修改全局扫描器/基线/快照，待并行 WIP 收口后复核。扫描器 `_is_table_arg` 对任意字符串表名经 `is_tenant_scoped` 反向默认 True 的盲区亦不本批修，留待后续独立治理。
 - `test_org_scope_declarations.py` 的 4 条 `ORG_SCOPE_UNDECLARED`（`calibration_session`/`goal`/`performance_cycle`/`performance_review`）为工作区未提交 schema 变更，与本批无关。
 - 新测试放在独立文件 `test_tenant_config_masterdata_boundary.py`（未追加到 `test_tenant_cross_tenant_boundary.py`），避免与并行 WIP（含未跟踪 `meta/tests/pg_test_support.py`）混提交。
