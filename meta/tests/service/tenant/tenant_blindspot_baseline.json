@@ -169,10 +169,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/approval_policy_admin_service.py": {
-   "pct_dynamic": 14,
-   "join_tenant": 0
-  },
   "meta/services/asset_lifecycle_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 3

@@ -21,6 +21,9 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B15 SubcontractService（委外累计净收 JOIN 聚合隔离）
   B16 InternalIsoMatchService（跨法人 pair 上下文 / 发票 / 行履约隔离）
   B17 HuConsistencyService（HU 一致性扫描按租户收敛）
+  B18 InventoryPostingService（库存过账 / 余额重建隔离）
+  B19 InternalIsoPairingService（内部购销配对读取 / 传播写回）
+  B20 approval_policy_admin_service（审批策略三表读写隔离）
 """
 
 from __future__ import annotations
@@ -1538,6 +1541,106 @@ def test_internal_iso_pairing_cross_tenant_isolated(tmp_path):
         assert svc._resolve_customer_account(202, 201) == 302
 
 
+# ---------------------------------------------------------------------------
+# B20 approval_policy_admin_service（审批策略读写）
+# ---------------------------------------------------------------------------
+
+def test_approval_policy_admin_cross_tenant_isolated(tmp_path):
+    from meta.services import approval_policy_admin_service as apa
+
+    def _payload(**overrides):
+        data = {
+            'code': 'po_amount_approval',
+            'name': '采购订单金额审批',
+            'scope_bo': 'purchase_order',
+            'conditions': [{'field_id': 'gross_amount', 'operator': 'ge',
+                            'value': 5000}],
+            'steps': [{'step_no': 1, 'approver_type': 'role',
+                       'approver_ref': 'purchasing_manager'}],
+        }
+        data.update(overrides)
+        return data
+
+    ds = _ds(tmp_path, 'approval_policy_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE approval_policies (id INTEGER PRIMARY KEY, '
+            'code TEXT, name TEXT, scope_bo TEXT, trigger_action TEXT, '
+            'task_type TEXT, priority INTEGER, status TEXT, description TEXT, '
+            'effective_from TEXT, effective_to TEXT, version INTEGER, '
+            'created_by TEXT, updated_by TEXT, created_at TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE approval_policy_conditions (id INTEGER PRIMARY KEY, '
+            'policy_id INTEGER, group_no INTEGER, logic TEXT, field_id TEXT, '
+            'operator TEXT, value_text TEXT, value_number REAL, '
+            'value_json TEXT, created_by TEXT, updated_by TEXT, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE approval_policy_steps (id INTEGER PRIMARY KEY, '
+            'policy_id INTEGER, step_no INTEGER, stage_no INTEGER, '
+            'approver_type TEXT, approver_ref TEXT, min_amount REAL, '
+            'max_amount REAL, approve_mode TEXT, action_type TEXT, '
+            'routing_json TEXT, sla_hours INTEGER, created_by TEXT, '
+            'updated_by TEXT, created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+    with tenant_scope(1):
+        t1 = apa.save_policy(ds, _payload(name='租户一策略'), actor='u1')
+        assert t1['version'] == 1
+        t1_id = t1['id']
+        assert len(t1['conditions']) == 1 and len(t1['steps']) == 1
+
+    with tenant_scope(2):
+        # 同 code 可在租户 2 独立创建（dup 检查不跨租户）
+        t2 = apa.save_policy(ds, _payload(name='租户二策略'), actor='u2')
+        assert t2['id'] != t1_id
+        t2_id = t2['id']
+        assert len(t2['conditions']) == 1 and len(t2['steps']) == 1
+        assert t2['conditions'][0]['tenant_id'] == 2
+        assert t2['steps'][0]['tenant_id'] == 2
+
+        # 列表 / 详情只看到本租户
+        page = apa.list_policies(ds)
+        assert page['total'] == 1
+        assert [row['id'] for row in page['items']] == [t2_id]
+        assert page['items'][0]['condition_count'] == 1
+        assert page['items'][0]['step_count'] == 1
+        assert apa.list_policies(ds, keyword='租户一')['total'] == 0
+        assert apa.list_policies(ds, keyword='租户二')['total'] == 1
+        assert apa.get_policy(ds, t1_id) is None
+        assert apa.get_policy(ds, t2_id)['name'] == '租户二策略'
+
+        # 跨租户更新被拒绝
+        with pytest.raises(LookupError):
+            apa.save_policy(ds, {'name': '越权改名'}, policy_id=t1_id)
+
+        # 子表整体替换不影响对方租户
+        updated = apa.save_policy(ds, {'name': '租户二改名'}, policy_id=t2_id)
+        assert updated['version'] == 2
+        assert updated['name'] == '租户二改名'
+        assert len(updated['conditions']) == 1
+
+    with tenant_scope(1):
+        page = apa.list_policies(ds)
+        assert page['total'] == 1
+        assert [row['id'] for row in page['items']] == [t1_id]
+        assert page['items'][0]['name'] == '租户一策略'
+        assert page['items'][0]['condition_count'] == 1
+        assert page['items'][0]['step_count'] == 1
+        assert apa.get_policy(ds, t2_id) is None
+
+    raw = ds.query(
+        'SELECT id, tenant_id, name FROM approval_policies ORDER BY id')
+    assert {(r['id'], r['tenant_id']) for r in raw} == {
+        (t1_id, 1), (t2_id, 2)}
+    for table in ('approval_policy_conditions', 'approval_policy_steps'):
+        rows = ds.query('SELECT policy_id, tenant_id FROM %s' % table)
+        assert {(r['policy_id'], r['tenant_id']) for r in rows} == {
+            (t1_id, 1), (t2_id, 2)}
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1558,6 +1661,8 @@ def test_all_case_tables_are_tenant_scoped():
         'sales_order_schedules', 'fulfillment_order_lines',
         'item_structures', 'item_structure_lines',
         'transfer_orders', 'transfer_order_lines',
+        'approval_policies', 'approval_policy_conditions',
+        'approval_policy_steps',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

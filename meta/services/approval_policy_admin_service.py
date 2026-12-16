@@ -22,6 +22,9 @@ from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
 from meta.core.sql_paging import page_query
+from meta.core.tenant_sql_guard import (
+    tenant_condition, tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +233,10 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
         where.append('(code LIKE ? OR name LIKE ?)')
         like = '%%%s%%' % keyword
         params.extend([like, like])
+    t_clause, t_params = tenant_condition(POLICY_TABLE, ds)
+    if t_clause:
+        where.append(t_clause)
+        params.extend(t_params)
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
 
     total, rows = page_query(
@@ -247,12 +254,14 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
     step_counts: Dict[Any, int] = {}
     if ids:
         marks = ','.join(['?'] * len(ids))
-        for row in ds.query(
+        for row in tenant_scoped_query(
+                ds,
                 'SELECT policy_id, group_no, field_id, operator, value_text, '
                 '       value_number, value_json FROM %s WHERE policy_id IN (%s) '
                 'ORDER BY group_no ASC, id ASC' % (CONDITION_TABLE, marks), ids):
             conditions.setdefault(row.get('policy_id'), []).append(row)
-        for row in ds.query(
+        for row in tenant_scoped_query(
+                ds,
                 'SELECT policy_id, COUNT(*) AS n FROM %s WHERE policy_id IN (%s) '
                 'GROUP BY policy_id' % (STEP_TABLE, marks), ids):
             step_counts[row.get('policy_id')] = int(row.get('n') or 0)
@@ -269,14 +278,17 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
 
 
 def get_policy(ds, policy_id: int) -> Optional[Dict[str, Any]]:
-    rows = ds.query('SELECT * FROM %s WHERE id = ?' % POLICY_TABLE, [policy_id])
+    rows = tenant_scoped_query(
+        ds, 'SELECT * FROM %s WHERE id = ?' % POLICY_TABLE, [policy_id])
     if not rows:
         return None
     policy = dict(rows[0])
-    policy['conditions'] = ds.query(
+    policy['conditions'] = tenant_scoped_query(
+        ds,
         'SELECT * FROM %s WHERE policy_id = ? ORDER BY group_no ASC, id ASC'
         % CONDITION_TABLE, [policy_id])
-    policy['steps'] = ds.query(
+    policy['steps'] = tenant_scoped_query(
+        ds,
         'SELECT * FROM %s WHERE policy_id = ? ORDER BY step_no ASC'
         % STEP_TABLE, [policy_id])
     return policy
@@ -351,9 +363,10 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
     header = _validate_header(payload, base)
     conditions, steps = _validate_children(payload, base)
 
-    dup = ds.query('SELECT id FROM %s WHERE code = ?%s'
-                   % (POLICY_TABLE, ' AND id <> ?' if policy_id is not None else ''),
-                   [header['code']] + ([policy_id] if policy_id is not None else []))
+    dup = tenant_scoped_query(
+        ds, 'SELECT id FROM %s WHERE code = ?%s'
+        % (POLICY_TABLE, ' AND id <> ?' if policy_id is not None else ''),
+        [header['code']] + ([policy_id] if policy_id is not None else []))
     if dup:
         raise ValueError('策略编码 %s 已存在' % header['code'])
 
@@ -361,7 +374,8 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
     ds.begin_transaction()
     try:
         if policy_id is None:
-            cursor = ds.execute(
+            cursor = tenant_scoped_execute(
+                ds,
                 'INSERT INTO %s (code, name, scope_bo, trigger_action, task_type, priority, '
                 'status, description, effective_from, effective_to, version, '
                 'created_by, updated_by, created_at, updated_at) '
@@ -374,7 +388,8 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
             policy_id = cursor.lastrowid
         else:
             version = int((base or {}).get('version') or 1) + 1
-            ds.execute(
+            tenant_scoped_execute(
+                ds,
                 'UPDATE %s SET code = ?, name = ?, scope_bo = ?, trigger_action = ?, '
                 'task_type = ?, priority = ?, status = ?, description = ?, '
                 'effective_from = ?, effective_to = ?, version = ?, '
@@ -386,10 +401,13 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
                  header['effective_to'], version, actor, now, policy_id])
 
         # 子表整体替换（保存即全量语义，避免差量合并引入第二套口径）
-        ds.execute('DELETE FROM %s WHERE policy_id = ?' % CONDITION_TABLE, [policy_id])
-        ds.execute('DELETE FROM %s WHERE policy_id = ?' % STEP_TABLE, [policy_id])
+        tenant_scoped_execute(
+            ds, 'DELETE FROM %s WHERE policy_id = ?' % CONDITION_TABLE, [policy_id])
+        tenant_scoped_execute(
+            ds, 'DELETE FROM %s WHERE policy_id = ?' % STEP_TABLE, [policy_id])
         for row in conditions:
-            ds.execute(
+            tenant_scoped_execute(
+                ds,
                 'INSERT INTO %s (policy_id, group_no, logic, field_id, operator, '
                 'value_text, value_number, value_json, created_by, updated_by, '
                 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -398,7 +416,8 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
                  row['operator'], row['value_text'], row['value_number'],
                  row['value_json'], actor, actor, now, now])
         for row in steps:
-            ds.execute(
+            tenant_scoped_execute(
+                ds,
                 'INSERT INTO %s (policy_id, step_no, stage_no, approver_type, approver_ref, '
                 'min_amount, max_amount, approve_mode, action_type, routing_json, '
                 'sla_hours, created_by, updated_by, created_at, updated_at) '
