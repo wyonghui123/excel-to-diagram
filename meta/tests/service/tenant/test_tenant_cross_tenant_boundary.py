@@ -83,6 +83,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B77 FulfillmentQtyMaterializer（履约数量物化读写 / 通道流水聚合隔离）
   B78 derived_rollup（派生汇总读取抬头行 / 回写状态隔离）
   B79 status_projection（状态投影读取子实体与回写父状态隔离）
+  B80 number_sequence_engine（编号序列取号 / 预览按租户隔离）
+  B81 fulfillment_source_profile（来源配置读取与解析按租户隔离）
 """
 
 from __future__ import annotations
@@ -6575,6 +6577,99 @@ def test_status_projection_cross_tenant_isolated(tmp_path):
     assert rows[2] == 'blocked'
 
 
+# ---------------------------------------------------------------------------
+# B80 number_sequence_engine
+# ---------------------------------------------------------------------------
+
+def test_number_sequence_engine_cross_tenant_isolated(tmp_path):
+    from meta.core.number_sequence_engine import NumberSequenceEngine
+
+    ds = _ds(tmp_path, 'number_sequence_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE _sequences (sequence_name TEXT PRIMARY KEY, '
+            'current_value INTEGER NOT NULL DEFAULT 0, '
+            'last_reset_at TEXT DEFAULT NULL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+    engine = NumberSequenceEngine(ds)
+    config = {
+        'code': 'SO_STD',
+        'pattern': 'SO-{DATE:yyyymm}-{SEQ:6}',
+        'scope_fields': None,
+        'date_field': 'order_date',
+        'start_value': 1,
+        'on_exhaust': 'error',
+    }
+    dates = {'order_date': '2026-12-16'}
+
+    with tenant_scope(1):
+        assert engine.peek(config, {}, dates) == 'SO-202612-000001'
+        assert engine.allocate(config, {}, dates) == 'SO-202612-000001'
+        assert engine.peek(config, {}, dates) == 'SO-202612-000002'
+        assert engine.allocate(config, {}, dates) == 'SO-202612-000002'
+
+    with tenant_scope(2):
+        # 租户 2 独立键前缀 + 独立序列，不受租户 1 推进影响
+        assert engine.peek(config, {}, dates) == 'SO-202612-000001'
+        assert engine.allocate(config, {}, dates) == 'SO-202612-000001'
+        assert engine.peek(config, {}, dates) == 'SO-202612-000002'
+
+    with tenant_scope(1):
+        assert engine.allocate(config, {}, dates) == 'SO-202612-000003'
+
+    rows = {
+        row['sequence_name']: row['tenant_id']
+        for row in ds.query('SELECT sequence_name, tenant_id FROM _sequences')
+    }
+    assert rows == {
+        'SO_STD:default:202612': 1,
+        't2:SO_STD:default:202612': 2,
+    }
+
+
+# ---------------------------------------------------------------------------
+# B81 fulfillment_source_profile
+# ---------------------------------------------------------------------------
+
+def test_fulfillment_source_profile_cross_tenant_isolated(tmp_path):
+    from meta.core import fulfillment_source_profile as fsp
+
+    ds = _ds(tmp_path, 'fulfillment_source_profile_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE fulfillment_source_profiles ('
+            'id INTEGER PRIMARY KEY, profile_key TEXT, enabled INTEGER, '
+            'source_object_type TEXT, source_line_object_type TEXT, '
+            'allowed_channels TEXT, default_direction TEXT, '
+            'completion_basis TEXT, acceptance_source TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO fulfillment_source_profiles "
+            "(id, profile_key, enabled, source_object_type, "
+            "source_line_object_type, allowed_channels, default_direction, "
+            "completion_basis, acceptance_source, tenant_id) VALUES "
+            "(1, 't1_ship', 1, 'sales_order', 'sales_order_line', "
+            "'[\"ship\"]', 'outbound', 'fulfilled_qty', 'none', 1), "
+            "(2, 't2_ship', 1, 'sales_order', 'sales_order_line', "
+            "'[\"ship\"]', 'outbound', 'fulfilled_qty', 'none', 2)")
+
+    with tenant_scope(1):
+        rows = fsp.load_profiles(ds)
+        assert [row['profile_key'] for row in rows] == ['t1_ship']
+        assert fsp.resolve_profile(ds, 'sales_order', 'ship')['profile_key'] == 't1_ship'
+        with pytest.raises(fsp.FulfillmentProfileError) as exc:
+            fsp.resolve_profile(ds, 'sales_order', 'ship', profile_key='t2_ship')
+        assert exc.value.code == fsp.ERR_MISSING
+
+    with tenant_scope(2):
+        rows = fsp.load_profiles(ds)
+        assert [row['profile_key'] for row in rows] == ['t2_ship']
+        assert fsp.resolve_profile(ds, 'sales_order', 'ship')['profile_key'] == 't2_ship'
+        with pytest.raises(fsp.FulfillmentProfileError) as exc:
+            fsp.resolve_profile(ds, 'sales_order', 'ship', profile_key='t1_ship')
+        assert exc.value.code == fsp.ERR_MISSING
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -6621,6 +6716,7 @@ def test_all_case_tables_are_tenant_scoped():
         'territories', 'configurations', 'rate_cards', 'rate_card_lines',
         'delivery_slots', 'task_dependencies',
         'work_areas', 'work_order_operations',
+        '_sequences', 'fulfillment_source_profiles',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

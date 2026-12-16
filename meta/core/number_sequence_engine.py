@@ -26,6 +26,7 @@ from meta.core.key_template_engine import (
     _SEQUENCES_TABLE,
     KeyTemplateParser,
 )
+from meta.core.tenant_sql_guard import tenant_condition, tenant_insert_parts
 
 logger = logging.getLogger(__name__)
 
@@ -168,10 +169,13 @@ class NumberSequenceEngine:
         start_value = self._start_value(config)
         on_exhaust = config.get('on_exhaust') or 'error'
 
-        row = self._ds.execute(
-            'SELECT current_value FROM %s WHERE sequence_name = ?' % _SEQUENCES_TABLE,
-            (sequence_key,),
-        ).fetchone()
+        clause, extra = tenant_condition(_SEQUENCES_TABLE, self._ds)
+        sql = 'SELECT current_value FROM %s WHERE sequence_name = ?' % _SEQUENCES_TABLE
+        params = [sequence_key]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        row = self._ds.execute(sql, tuple(params)).fetchone()
         if row is None:
             seq_value = start_value
         else:
@@ -272,27 +276,42 @@ class NumberSequenceEngine:
     def _next_value(self, sequence_key: str, start_value: int) -> int:
         """在当前事务内自增并读回（不自建事务、不提交）。"""
         start_baseline = start_value - 1
+        clause, extra = tenant_condition(_SEQUENCES_TABLE, self._ds)
+        ins_cols, ins_vals = tenant_insert_parts(self._ds, _SEQUENCES_TABLE)
+        ins_marks = ', ?' if ins_vals else ''
         self._ds.execute(
-            'INSERT OR IGNORE INTO %s (sequence_name, current_value) '
-            'VALUES (?, ?)' % _SEQUENCES_TABLE,
-            (sequence_key, start_baseline),
+            'INSERT OR IGNORE INTO %s (sequence_name, current_value%s) '
+            'VALUES (?, ?%s)' % (_SEQUENCES_TABLE, ins_cols, ins_marks),
+            tuple([sequence_key, start_baseline] + ins_vals),
         )
         # 历史行可能低于 start_value（如手工改过起始值）—— 抬到基线
-        self._ds.execute(
+        sql = (
             'UPDATE %s SET current_value = ? '
-            'WHERE sequence_name = ? AND current_value < ?' % _SEQUENCES_TABLE,
-            (start_baseline, sequence_key, start_baseline),
+            'WHERE sequence_name = ? AND current_value < ?' % _SEQUENCES_TABLE
         )
-        self._ds.execute(
+        params = [start_baseline, sequence_key, start_baseline]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        self._ds.execute(sql, tuple(params))
+        sql = (
             'UPDATE %s SET current_value = current_value + 1 '
-            'WHERE sequence_name = ?' % _SEQUENCES_TABLE,
-            (sequence_key,),
+            'WHERE sequence_name = ?' % _SEQUENCES_TABLE
         )
-        row = self._ds.execute(
+        params = [sequence_key]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        self._ds.execute(sql, tuple(params))
+        sql = (
             'SELECT current_value FROM %s WHERE sequence_name = ?'
-            % _SEQUENCES_TABLE,
-            (sequence_key,),
-        ).fetchone()
+            % _SEQUENCES_TABLE
+        )
+        params = [sequence_key]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        row = self._ds.execute(sql, tuple(params)).fetchone()
 
         if row is None:  # pragma: no cover - INSERT OR IGNORE 后不应发生
             raise NumberSequenceError('编号状态行写入失败：%s' % sequence_key)

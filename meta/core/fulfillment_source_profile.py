@@ -18,6 +18,7 @@ import sqlite3
 from pathlib import Path
 
 from meta.core.document_object_refs import RECEIPT, SALES_ORDER
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +112,13 @@ def _normalize(row):
 
 
 def _require_table(data_source):
+    clause, params = tenant_condition(TABLE, data_source)
+    sql = 'SELECT 1 FROM %s' % TABLE
+    if clause:
+        sql += ' WHERE ' + clause
+    sql += ' LIMIT 1'
     try:
-        _fetch(data_source, 'SELECT 1 FROM %s LIMIT 1' % TABLE)
+        _fetch(data_source, sql, params)
     except Exception as exc:  # noqa: BLE001
         raise FulfillmentProfileError(
             '来源配置表不可用：%s（请先执行 schema 同步与 v487 种子）' % exc,
@@ -122,11 +128,17 @@ def _require_table(data_source):
 def load_profiles(data_source, enabled_only=True):
     """读取全部来源配置（解析后，allowed_channels 为列表）。"""
     _require_table(data_source)
-    sql = 'SELECT * FROM %s' % TABLE
+    clause, params = tenant_condition(TABLE, data_source)
+    conditions = []
     if enabled_only:
-        sql += ' WHERE enabled = 1'
+        conditions.append('enabled = 1')
+    if clause:
+        conditions.append(clause)
+    sql = 'SELECT * FROM %s' % TABLE
+    if conditions:
+        sql += ' WHERE ' + ' AND '.join(conditions)
     sql += ' ORDER BY id'
-    return [_normalize(row) for row in _fetch(data_source, sql)]
+    return [_normalize(row) for row in _fetch(data_source, sql, params)]
 
 
 def _check_row(row):
@@ -192,11 +204,15 @@ def resolve_profile(data_source, source_object_type, execution_channel,
             execution_channel=execution_channel)
 
     _require_table(data_source)
+    clause, tenant_params = tenant_condition(TABLE, data_source)
 
     if profile_key:
-        rows = _fetch(data_source,
-                      'SELECT * FROM %s WHERE profile_key = ?' % TABLE,
-                      (profile_key,))
+        sql = 'SELECT * FROM %s WHERE profile_key = ?' % TABLE
+        params = [profile_key]
+        if clause:
+            sql += ' AND ' + clause
+            params += tenant_params
+        rows = _fetch(data_source, sql, params)
         if not rows:
             raise FulfillmentProfileError(
                 '来源配置不存在：%s' % profile_key, code=ERR_MISSING,
@@ -207,10 +223,14 @@ def resolve_profile(data_source, source_object_type, execution_channel,
                 '来源配置已禁用：%s' % profile_key, code=ERR_DISABLED,
                 profile_key=profile_key)
     else:
-        rows = _fetch(
-            data_source,
-            'SELECT * FROM %s WHERE enabled = 1 AND source_object_type = ?' % TABLE,
-            (source_object_type,))
+        sql = (
+            'SELECT * FROM %s WHERE enabled = 1 AND source_object_type = ?' % TABLE
+        )
+        params = [source_object_type]
+        if clause:
+            sql += ' AND ' + clause
+            params += tenant_params
+        rows = _fetch(data_source, sql, params)
         matched = [row for row in rows
                    if execution_channel in _parse_channels(row.get('allowed_channels'))]
         if not matched:

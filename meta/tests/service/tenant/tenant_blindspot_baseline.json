@@ -69,10 +69,6 @@
    "pct_dynamic": 9,
    "join_tenant": 8
   },
-  "meta/core/fulfillment_source_profile.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
-  },
   "meta/core/interceptors/line_guard_interceptor.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -96,10 +92,6 @@
   "meta/core/notification_rule_evaluator.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
-  },
-  "meta/core/number_sequence_engine.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
   },
   "meta/core/optimistic_update.py": {
    "pct_dynamic": 1,
