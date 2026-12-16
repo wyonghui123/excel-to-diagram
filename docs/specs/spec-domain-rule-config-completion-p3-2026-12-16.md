@@ -251,7 +251,7 @@
 
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
-| B14 | `待回填` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
+| B14 | `93fcf955` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
 | B15 | — | — |
 | B16 | — | — |
 | B17 | — | — |
@@ -263,7 +263,7 @@
 
 ### B14 实施记录（2026-12-16）
 
-**提交**：`待回填`（回滚：`git revert <hash>`）。
+**提交**：`93fcf955`（回滚：`git revert 93fcf955`）。
 
 **1. 主护栏调用点粒度**（`meta/tests/service/tenant/test_tenant_paths_all.py`）
 - 「函数内出现任一 guard 即整函数跳过」改为按 SQL 调用点判定：返回被租户守卫覆盖的语句节点集合（`tenant_scoped_*` / `_scoped_load/_scoped_count` / `tenant_condition` / 显式 `tenant_id` 谓词等），未覆盖调用点逐条计入违规。
