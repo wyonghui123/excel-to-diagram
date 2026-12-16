@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, as_int, now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ class DemandTraceService:
 
     def _table_ready(self) -> bool:
         try:
-            return bool(self.ds.query(
+            return bool(tenant_scoped_query(self.ds, 
                 "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
                 [TRACE_TABLE]))
         except Exception:
@@ -152,7 +153,7 @@ class DemandTraceService:
                 return {'link': existing, 'created': False, 'updated': False}
             self._assert_capacity(supply, demand, trace_type,
                                    qty, exclude_id=existing['id'])
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET allocated_qty = ?, peg_type = ?, remark = ?, '
                 'computed_at = ? WHERE id = ?' % TRACE_TABLE,
                 [qty, peg_type, data.get('remark'), now_str(), existing['id']])
@@ -160,7 +161,7 @@ class DemandTraceService:
             return {'link': updated, 'created': False, 'updated': True}
 
         self._assert_capacity(supply, demand, trace_type, qty)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'INSERT INTO %s (supply_object_type, supply_object_id, '
             'supply_line_id, demand_object_type, demand_object_id, '
             'demand_line_id, trace_type, peg_type, allocated_qty, '
@@ -188,7 +189,7 @@ class DemandTraceService:
         row = self._load(link_id)
         if row.get('valid_to'):
             return row
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET valid_to = ?, remark = ? WHERE id = ?' % TRACE_TABLE,
             [now_str(), reason or row.get('remark'), row['id']])
         return self._load(row['id'])
@@ -320,7 +321,7 @@ class DemandTraceService:
             return None
         if self._table_ready() and \
                 source_type == 'sales_order':
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT peg_type, demand_object_type, demand_object_id, '
                 'demand_line_id FROM %s WHERE source_doc_type = ? '
                 'AND source_doc_id = ? AND source_line_id = ? '
@@ -369,7 +370,7 @@ class DemandTraceService:
         table, column = mapping
         key = line_id or node_id
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT %s AS qty FROM %s WHERE id = ?' % (column, table),
                 [key])
         except Exception:
@@ -393,14 +394,14 @@ class DemandTraceService:
                    'WHERE valid_to IS NULL AND trace_type = ? AND id <> ? '
                    'AND demand_object_type = ? AND demand_object_id = ? '
                    'AND demand_line_id = ?' % TRACE_TABLE)
-        rows = self.ds.query(sql,
+        rows = tenant_scoped_query(self.ds, sql,
                              [trace_type, _to_int(exclude_id), node_type,
                               node_id, line_id])
         return _num(rows[0].get('total')) if rows else 0.0
 
     def _links_by_supply(self,
                          node: Tuple[str, int, int]) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE valid_to IS NULL '
             'AND supply_object_type = ? AND supply_object_id = ? '
             'AND supply_line_id = ?' % TRACE_TABLE,
@@ -415,7 +416,7 @@ class DemandTraceService:
 
     def _find_active(self, supply: Dict[str, Any], demand: Dict[str, Any],
                      trace_type: str) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE supply_object_type = ? '
             'AND supply_object_id = ? AND supply_line_id = ? '
             'AND demand_object_type = ? AND demand_object_id = ? '
@@ -428,7 +429,7 @@ class DemandTraceService:
         return rows[0] if rows else None
 
     def _load(self, link_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % TRACE_TABLE,
             [_to_int(link_id)])
         if not rows:

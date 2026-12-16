@@ -49,6 +49,7 @@ from meta.services.serial_number_service import SerialNumberError, SerialNumberS
 from meta.services.trace_link_service import link_serial
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, now_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +235,7 @@ class InventoryIssueService:
         return rows[0]
 
     def _get_lines(self, issue_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE inventory_issue_id = ? '
             'ORDER BY line_no, id' % LINE_TABLE, [issue_id])
 
@@ -255,7 +256,7 @@ class InventoryIssueService:
         return rows[0]
 
     def _line_serial_links(self, line_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT id, serial_id, doc_id FROM document_serial_links '
             'WHERE doc_type = ? AND line_id = ? ORDER BY id',
             [ENTITY, line_id])
@@ -263,7 +264,7 @@ class InventoryIssueService:
     # ------------------------------------------------------------------ 取号
     def _header_type(self) -> Dict[str, Any]:
         """标准出库单类型（scope_bo + header + ISSUE_STD 优先）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, code, number_sequence_id FROM %s '
             "WHERE scope_bo = ? AND level = 'header' AND status = 'active' "
             'ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END, id LIMIT 1'
@@ -411,7 +412,7 @@ class InventoryIssueService:
 
     def _guard_allocation_cap(self, line: Dict[str, Any], qty: float) -> None:
         """单据行数量不得超过其挂载分配的可用数量。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, qty FROM %s WHERE target_bo = ? AND target_line_id = ? '
             "AND status = 'active'" % ALLOCATION_TABLE,
             [ENTITY, line.get('id')])
@@ -546,7 +547,7 @@ class InventoryIssueService:
 
     def _release_allocations(self, issue_id: Any, now: str) -> int:
         """解除分配指向（target_id / target_line_id 归零，分配保持 active）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE target_bo = ? AND target_id = ?'
             % ALLOCATION_TABLE, [ENTITY, issue_id])
         released = 0
@@ -727,7 +728,7 @@ class InventoryIssueService:
         written = 0
         for item in normalized:
             line = item['line']
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE target_bo = ? AND target_id = ? '
                 "AND target_line_id = ? AND status = 'active'"
                 % ALLOCATION_TABLE,
@@ -741,12 +742,12 @@ class InventoryIssueService:
     def _issue_result(self, header: Dict[str, Any],
                       equipment_ids: Optional[List[int]] = None) -> Dict[str, Any]:
         event_key = 'inventory_issue:{0}:issue'.format(header['id'])
-        txns = self.ds.query(
+        txns = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE source_event_key = ? ORDER BY id'
             % TXN_TABLE, [event_key])
         txn_ids = [row['id'] for row in txns]
         if equipment_ids is None:
-            cards = self.ds.query(
+            cards = tenant_scoped_query(self.ds, 
                 'SELECT id FROM equipment WHERE source_inventory_txn_id IN (%s) '
                 'ORDER BY id' % ','.join(['?'] * len(txn_ids)), txn_ids) \
                 if txn_ids else []
@@ -789,7 +790,7 @@ class InventoryIssueService:
                 '出库单 {0} 状态 {1}，只有 issued 才能红冲'.format(
                     header.get('issue_no') or header.get('id'), status),
                 {'status': status})
-        original = self.ds.query(
+        original = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE source_event_key = ? '
             'AND reversal_of_transaction_id IS NULL ORDER BY id' % TXN_TABLE,
             ['inventory_issue:{0}:issue'.format(header['id'])])
@@ -844,7 +845,7 @@ class InventoryIssueService:
         只负责单据事实：红字头 + 行镜像（原单保留）；库存 / 序列 / 边 / 卡与
         抬头状态由编排器的写面执行。
         """
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT id, issue_no FROM %s WHERE reversal_of_issue_id = ? '
             'ORDER BY id DESC LIMIT 1' % HEADER_TABLE, [issue_id])
         if existing:
@@ -883,7 +884,7 @@ class InventoryIssueService:
         """逆向前置矩阵：仅 IN_STOCK / RETIRED 可红冲，且在库卡不得已资本化。"""
         if not txn_ids:
             return []
-        cards = self.ds.query(
+        cards = tenant_scoped_query(self.ds, 
             'SELECT id, equipment_no, lifecycle_status, capitalization_status '
             'FROM equipment WHERE source_inventory_txn_id IN (%s) ORDER BY id'
             % ','.join(['?' for _ in txn_ids]), txn_ids)
@@ -968,13 +969,13 @@ class InventoryIssueService:
                         red_id: Any = None,
                         red_no: Optional[str] = None) -> Dict[str, Any]:
         if red_id is None:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, issue_no FROM %s WHERE reversal_of_issue_id = ? '
                 'ORDER BY id DESC LIMIT 1' % HEADER_TABLE, [header['id']])
             if rows:
                 red_id = rows[0].get('id')
                 red_no = rows[0].get('issue_no')
-        txns = self.ds.query(
+        txns = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE source_event_key = ? ORDER BY id' % TXN_TABLE,
             ['inventory_issue:{0}:reverse'.format(header['id'])])
         return {

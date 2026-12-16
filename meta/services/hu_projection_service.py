@@ -17,6 +17,7 @@ from meta.core.metadata_resolver import MetadataResolver
 import logging
 from typing import Any, Dict, List, Optional, Set
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -137,24 +138,24 @@ class HuProjectionService:
         if org_id is not None:
             sql += ' AND org_id = ?'
             params.append(org_id)
-        return self.ds.query(sql + ' ORDER BY id', params)
+        return tenant_scoped_query(self.ds, sql + ' ORDER BY id', params)
 
     def _load_events(self, hu_id: Any, org_id: Any) -> List[Dict[str, Any]]:
-        table_ready = self.ds.query(
+        table_ready = tenant_scoped_query(self.ds, 
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
             [TX_TABLE])
         if not table_ready:
             return []
         if hu_id is not None:
-            return self.ds.query(
+            return tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE hu_id = ? OR child_hu_id = ? ORDER BY id'
                 % TX_TABLE, [hu_id, hu_id])
         if org_id is not None:
-            return self.ds.query(
+            return tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE hu_id IN (SELECT id FROM %s WHERE org_id = ?) '
                 'OR child_hu_id IN (SELECT id FROM %s WHERE org_id = ?) ORDER BY id'
                 % (TX_TABLE, HU_TABLE, HU_TABLE), [org_id, org_id])
-        return self.ds.query('SELECT * FROM %s ORDER BY id' % TX_TABLE, [])
+        return tenant_scoped_query(self.ds, 'SELECT * FROM %s ORDER BY id' % TX_TABLE, [])
 
     # ------------------------------------------------------------------
     # 事件折叠
@@ -459,7 +460,7 @@ class HuProjectionService:
             return
         sql = 'UPDATE %s SET %s WHERE id = ?' % (
             HU_TABLE, ', '.join('%s = ?' % col for col in columns))
-        self.ds.execute(sql, [values[col] for col in columns] + [hu_id])
+        tenant_scoped_execute(self.ds, sql, [values[col] for col in columns] + [hu_id])
 
     def _sync_items(self, state: _HuState) -> tuple:
         if not state.coverage:
@@ -468,13 +469,13 @@ class HuProjectionService:
         for serial_id in sorted(state.del_serials):
             if self._item_exists(state.hu_id, 'serial_id', serial_id):
                 deleted += 1
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'DELETE FROM %s WHERE hu_id = ? AND serial_id = ?' % ITEM_TABLE,
                 [state.hu_id, serial_id])
         for child_id in sorted(state.del_children):
             if self._item_exists(state.hu_id, 'child_hu_id', child_id):
                 deleted += 1
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'DELETE FROM %s WHERE hu_id = ? AND child_hu_id = ?' % ITEM_TABLE,
                 [state.hu_id, child_id])
         inserted = 0
@@ -503,14 +504,14 @@ class HuProjectionService:
         return inserted, deleted
 
     def _item_exists(self, hu_id: int, column: str, value: int) -> bool:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE hu_id = ? AND %s = ? LIMIT 1'
             % (ITEM_TABLE, column), [hu_id, value])
         return bool(rows)
 
     def _serial_row(self, serial_id: int) -> Optional[Dict[str, Any]]:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, item_id, batch_id FROM %s WHERE id = ?' % SERIAL_TABLE,
                 [serial_id])
         except Exception:  # noqa: BLE001 - 缺表时按空处理
@@ -521,7 +522,7 @@ class HuProjectionService:
         columns = [key for key in values]
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             ITEM_TABLE, ', '.join(columns), ', '.join('?' for _ in columns))
-        self.ds.execute(sql, [values[col] for col in columns])
+        tenant_scoped_execute(self.ds, sql, [values[col] for col in columns])
 
 
 def rebuild_hu_projection(ds, hu_id: Any = None, org_id: Any = None,

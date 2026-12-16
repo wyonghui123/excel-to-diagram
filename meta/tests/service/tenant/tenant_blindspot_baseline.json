@@ -269,10 +269,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/demand_trace_service.py": {
-   "pct_dynamic": 10,
-   "join_tenant": 0
-  },
   "meta/services/document_extraction/compliance.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -313,10 +309,6 @@
    "pct_dynamic": 3,
    "join_tenant": 0
   },
-  "meta/services/hu_projection_service.py": {
-   "pct_dynamic": 10,
-   "join_tenant": 0
-  },
   "meta/services/import_export/export_query_mixin.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -355,10 +347,6 @@
   },
   "meta/services/inventory_issue_from_allocation.py": {
    "pct_dynamic": 3,
-   "join_tenant": 0
-  },
-  "meta/services/inventory_issue_service.py": {
-   "pct_dynamic": 10,
    "join_tenant": 0
   },
   "meta/services/invoice_pricing_adapter.py": {

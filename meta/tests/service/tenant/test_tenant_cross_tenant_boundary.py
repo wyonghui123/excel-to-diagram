@@ -35,6 +35,9 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B29 TransferOrderGuardService（调拨抬头 / 行 / 未清余额隔离）
   B30 SalesQuotationGuardService（报价 / 行号 / 转单 / 过期隔离）
   B31 PurchaseOrderGuardService（需求分配反冲 / 删除校验隔离）
+  B32 DemandTraceService（需求线索读写 / 追溯 / 关闭隔离）
+  B33 HuProjectionService（容器投影加载 / 重建 / 回写隔离）
+  B34 InventoryIssueService（出库行 / 分配上限 / 序列链接 / 解除分配隔离）
 """
 
 from __future__ import annotations
@@ -2927,6 +2930,254 @@ def test_purchase_order_guard_cross_tenant_isolated(tmp_path):
     assert rows[3] == 'reversed'
 
 
+# ---------------------------------------------------------------------------
+# B32 DemandTraceService
+# ---------------------------------------------------------------------------
+
+def test_demand_trace_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.demand_trace_service import (
+        DemandTraceService, INV_TRACE_NOT_FOUND)
+
+    ds = _ds(tmp_path, 'demand_trace_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE demand_trace_links ('
+            'id INTEGER PRIMARY KEY, supply_object_type TEXT, '
+            'supply_object_id INTEGER, supply_line_id INTEGER, '
+            'demand_object_type TEXT, demand_object_id INTEGER, '
+            'demand_line_id INTEGER, trace_type TEXT, peg_type TEXT, '
+            'allocated_qty REAL, plan_version TEXT, valid_from TEXT, '
+            'valid_to TEXT, source_doc_type TEXT, source_doc_id INTEGER, '
+            'source_line_id INTEGER, remark TEXT, computed_at TEXT, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO demand_trace_links (id, supply_object_type, "
+            "supply_object_id, supply_line_id, demand_object_type, "
+            "demand_object_id, demand_line_id, trace_type, peg_type, "
+            "allocated_qty, tenant_id) VALUES (1, 'shipment', 2, 0, "
+            "'sales_order', 2, 0, 'allocation', 'soft', 4, 2)")
+        ds.execute(
+            "INSERT INTO demand_trace_links (id, supply_object_type, "
+            "supply_object_id, supply_line_id, demand_object_type, "
+            "demand_object_id, demand_line_id, trace_type, peg_type, "
+            "allocated_qty, tenant_id) VALUES (2, 'shipment', 1, 0, "
+            "'sales_order', 1, 0, 'allocation', 'soft', 3, 1)")
+
+    svc = DemandTraceService(ds)
+
+    with tenant_scope(1):
+        assert svc._table_ready() is True
+        assert [r['id'] for r in svc._links_by_supply(('shipment', 1, 0))] == [2]
+        assert svc._links_by_supply(('shipment', 2, 0)) == []
+        with pytest.raises(InventoryError) as exc:
+            svc._load(1)
+        assert exc.value.code == INV_TRACE_NOT_FOUND
+        with pytest.raises(InventoryError):
+            svc.unlink(1)
+        created = svc.link_supply_demand({
+            'supply_object_type': 'shipment', 'supply_object_id': 1,
+            'supply_line_id': 0, 'demand_object_type': 'sales_order',
+            'demand_object_id': 9, 'demand_line_id': 0,
+            'trace_type': 'allocation', 'allocated_qty': 2})
+        assert created['created'] is True
+        assert created['link']['tenant_id'] == 1
+
+    with tenant_scope(2):
+        assert [r['id'] for r in svc._links_by_supply(('shipment', 2, 0))] == [1]
+        assert svc._links_by_supply(('shipment', 1, 0)) == []
+        with pytest.raises(InventoryError):
+            svc._load(2)
+        updated = svc.link_supply_demand({
+            'supply_object_type': 'shipment', 'supply_object_id': 2,
+            'supply_line_id': 0, 'demand_object_type': 'sales_order',
+            'demand_object_id': 2, 'demand_line_id': 0,
+            'trace_type': 'allocation', 'allocated_qty': 5})
+        assert updated['updated'] is True
+        assert updated['link']['id'] == 1
+        trace = svc.trace_end_demand({
+            'supply_object_type': 'shipment', 'supply_object_id': 2,
+            'supply_line_id': 0})
+        assert trace['hops'] == 1
+        assert trace['demands'][0]['object_id'] == 2
+        closed = svc.unlink(1, 'done')
+        assert closed['valid_to']
+
+    rows = {row['id']: row for row in ds.query(
+        'SELECT id, tenant_id, allocated_qty, valid_to FROM demand_trace_links')}
+    assert set(rows) == {1, 2, 3}
+    assert rows[3]['tenant_id'] == 1
+    assert rows[1]['tenant_id'] == 2
+    assert rows[1]['allocated_qty'] == 5
+    assert rows[1]['valid_to']
+    # 租户 1 自身线索未被跨租户关闭
+    assert rows[2]['valid_to'] is None
+
+
+# ---------------------------------------------------------------------------
+# B33 HuProjectionService
+# ---------------------------------------------------------------------------
+
+def test_hu_projection_cross_tenant_isolated(tmp_path):
+    from meta.services.hu_projection_service import HuProjectionService
+
+    ds = _ds(tmp_path, 'hu_projection_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE handling_units ('
+            'id INTEGER PRIMARY KEY, hu_no TEXT, status TEXT, '
+            'parent_hu_id INTEGER, root_hu_id INTEGER, location_id INTEGER, '
+            'sealed_at TEXT, shipped_at TEXT, voided_at TEXT, '
+            'last_event_id INTEGER, org_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE hu_transactions ('
+            'id INTEGER PRIMARY KEY, hu_id INTEGER, child_hu_id INTEGER, '
+            'txn_type TEXT, to_location_id INTEGER, txn_at TEXT, '
+            'remark TEXT, reversal_of_hu_transaction_id INTEGER, '
+            'from_hu_id INTEGER, to_hu_id INTEGER, serial_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_unit_items ('
+            'id INTEGER PRIMARY KEY, hu_id INTEGER, content_type TEXT, '
+            'item_id INTEGER, batch_id INTEGER, serial_id INTEGER, '
+            'child_hu_id INTEGER, qty REAL, uom_id INTEGER, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_numbers ('
+            'id INTEGER PRIMARY KEY, item_id INTEGER, batch_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, status, location_id, "
+            "last_event_id, org_id, tenant_id) "
+            "VALUES (1, 'HU-1', 'open', 10, 0, 1, 1)")
+        ds.execute(
+            "INSERT INTO handling_units (id, hu_no, status, location_id, "
+            "last_event_id, org_id, tenant_id) "
+            "VALUES (2, 'HU-2', 'open', 20, 0, 2, 2)")
+        ds.execute(
+            "INSERT INTO hu_transactions (id, hu_id, txn_type, txn_at, "
+            "tenant_id) VALUES (10, 1, 'create', '2026-01-01 00:00:00', 1)")
+        ds.execute(
+            "INSERT INTO hu_transactions (id, hu_id, txn_type, txn_at, "
+            "tenant_id) VALUES (20, 2, 'create', '2026-01-01 00:00:00', 2)")
+        ds.execute(
+            "INSERT INTO hu_transactions (id, hu_id, txn_type, txn_at, "
+            "to_location_id, tenant_id) VALUES (21, 2, 'seal', "
+            "'2026-01-02 00:00:00', 21, 2)")
+
+    svc = HuProjectionService(ds)
+
+    with tenant_scope(1):
+        assert [r['id'] for r in svc._load_hus(None, None)] == [1]
+        assert svc._load_hus(2, None) == []
+        assert [e['id'] for e in svc._load_events(None, None)] == [10]
+        assert svc._load_events(2, None) == []
+        assert svc.rebuild_hu_projection(hu_id=2, dry_run=True)['checked'] == 0
+        # 跨租户 UPDATE 不影响租户 2 容器
+        svc._update_hu(2, {'status': 'void'})
+
+    assert ds.query(
+        'SELECT status FROM handling_units WHERE id = 2')[0]['status'] == 'open'
+
+    with tenant_scope(2):
+        assert [r['id'] for r in svc._load_hus(None, None)] == [2]
+        assert [e['id'] for e in svc._load_events(None, None)] == [20, 21]
+        result = svc.rebuild_hu_projection(hu_id=2)
+        assert result['checked'] == 1
+        assert result['updated'] == 1
+
+    rows = {row['id']: row for row in ds.query(
+        'SELECT id, status, sealed_at, location_id, last_event_id, '
+        'tenant_id FROM handling_units')}
+    assert rows[1]['status'] == 'open'
+    assert rows[1]['last_event_id'] == 0
+    assert rows[2]['status'] == 'sealed'
+    assert rows[2]['sealed_at'] == '2026-01-02 00:00:00'
+    assert rows[2]['location_id'] == 21
+    assert rows[2]['last_event_id'] == 21
+
+
+# ---------------------------------------------------------------------------
+# B34 InventoryIssueService
+# ---------------------------------------------------------------------------
+
+def test_inventory_issue_cross_tenant_isolated(tmp_path):
+    from meta.services.inventory_issue_service import (
+        InventoryIssueError, InventoryIssueService)
+
+    ds = _ds(tmp_path, 'inventory_issue_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_issue_lines ('
+            'id INTEGER PRIMARY KEY, inventory_issue_id INTEGER, '
+            'line_no INTEGER, item_id INTEGER, qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE demand_allocations ('
+            'id INTEGER PRIMARY KEY, target_bo TEXT, target_id INTEGER, '
+            'target_line_id INTEGER, qty REAL, status TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_serial_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, serial_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_issue_lines (id, inventory_issue_id, "
+            "line_no, item_id, qty, tenant_id) "
+            "VALUES (10, 1, 10, 100, 5, 1)")
+        ds.execute(
+            "INSERT INTO inventory_issue_lines (id, inventory_issue_id, "
+            "line_no, item_id, qty, tenant_id) "
+            "VALUES (20, 2, 10, 100, 5, 2)")
+        ds.execute(
+            "INSERT INTO demand_allocations (id, target_bo, target_id, "
+            "target_line_id, qty, status, tenant_id) "
+            "VALUES (1, 'inventory_issue', 1, 10, 5, 'active', 1)")
+        ds.execute(
+            "INSERT INTO demand_allocations (id, target_bo, target_id, "
+            "target_line_id, qty, status, tenant_id) "
+            "VALUES (2, 'inventory_issue', 2, 20, 5, 'active', 2)")
+        ds.execute(
+            "INSERT INTO document_serial_links (id, doc_type, doc_id, "
+            "line_id, serial_id, tenant_id) "
+            "VALUES (1, 'inventory_issue', 1, 10, 101, 1)")
+        ds.execute(
+            "INSERT INTO document_serial_links (id, doc_type, doc_id, "
+            "line_id, serial_id, tenant_id) "
+            "VALUES (2, 'inventory_issue', 2, 10, 102, 2)")
+
+    svc = InventoryIssueService(ds)
+
+    with tenant_scope(1):
+        assert [r['id'] for r in svc._get_lines(1)] == [10]
+        assert svc._get_lines(2) == []
+        # 未过滤时会看到租户 2 在 line 20 上的分配（qty=5）并误报超限
+        svc._guard_allocation_cap({'id': 20, 'line_no': 10}, 10.0)
+        assert svc._release_allocations(2, '2026-01-01 00:00:00') == 0
+        assert [r['id'] for r in svc._line_serial_links(10)] == [1]
+
+    assert ds.query(
+        "SELECT target_id FROM demand_allocations WHERE id = 2"
+    )[0]['target_id'] == 2
+
+    with tenant_scope(2):
+        assert svc._get_lines(1) == []
+        assert [r['id'] for r in svc._get_lines(2)] == [20]
+        with pytest.raises(InventoryIssueError) as exc:
+            svc._guard_allocation_cap({'id': 20, 'line_no': 10}, 10.0)
+        assert exc.value.code == 'ISSUE_QTY_EXCEEDS_ALLOCATION'
+        assert [r['id'] for r in svc._line_serial_links(10)] == [2]
+        assert svc._release_allocations(2, '2026-01-01 00:00:00') == 1
+
+    row = ds.query(
+        "SELECT target_id, target_line_id FROM demand_allocations "
+        "WHERE id = 2")[0]
+    assert row['target_id'] == 0
+    assert row['target_line_id'] == 0
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2959,6 +3210,7 @@ def test_all_case_tables_are_tenant_scoped():
         'sales_contracts', 'sales_contract_lines', 'sales_contract_schedules',
         'sales_quotations', 'sales_quotation_lines',
         'sales_quotation_conversions', 'demand_allocations',
+        'demand_trace_links', 'hu_transactions', 'inventory_issue_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
