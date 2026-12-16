@@ -1294,6 +1294,250 @@ def test_inventory_posting_cross_tenant_isolated(tmp_path):
         assert svc._find_existing('EVT-NEW', 99) is None
 
 
+# ---------------------------------------------------------------------------
+# B19 InternalIsoPairingService（内部购销配对读取 / 传播写回）
+# ---------------------------------------------------------------------------
+
+def test_internal_iso_pairing_cross_tenant_isolated(tmp_path):
+    import contextlib
+
+    from meta.services import internal_iso_pairing_service as iip
+
+    class _Fw:
+        def transaction(self):
+            return contextlib.nullcontext()
+
+    ds = _ds(tmp_path, 'internal_iso_pairing_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY, '
+            'order_no TEXT, status TEXT, document_type_id INTEGER, '
+            'org_id INTEGER, supplier_party_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, line_no INTEGER, qty REAL, '
+            'line_type_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules (id INTEGER PRIMARY KEY, '
+            'line_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, '
+            'order_no TEXT, status TEXT, source_purchase_order_id INTEGER, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
+            'order_id INTEGER, source_purchase_order_line_id INTEGER, '
+            'qty REAL, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE deliveries (id INTEGER PRIMARY KEY, '
+            'sales_order_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE shipment_lines (id INTEGER PRIMARY KEY, '
+            'delivery_id INTEGER, order_line_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE parties (id INTEGER PRIMARY KEY, source TEXT, '
+            'org_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, '
+            'scope_bo TEXT, level TEXT, code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_accounts (id INTEGER PRIMARY KEY, '
+            'relation_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE party_relations (id INTEGER PRIMARY KEY, '
+            'party1_id INTEGER, party2_id INTEGER, role TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 类型种子（type_definitions 为平台共享表，不按租户拆分）
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (31, 'sales_order', 'line', 'STD', 1)")
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (32, 'sales_order', 'line', 'SVC', 1)")
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (51, 'purchase_order', 'document', 'INTERNAL_PO', 1)")
+
+        # 采购订单 / 行 / 计划行
+        ds.execute(
+            "INSERT INTO purchase_orders (id, order_no, status, "
+            "document_type_id, org_id, supplier_party_id, tenant_id) "
+            "VALUES (1, 'PO-T2', 'confirmed', 51, 2, 201, 2)")
+        ds.execute(
+            "INSERT INTO purchase_orders (id, order_no, status, "
+            "document_type_id, org_id, supplier_party_id, tenant_id) "
+            "VALUES (2, 'PO-T1', 'confirmed', 51, 1, 102, 1)")
+        ds.execute(
+            "INSERT INTO purchase_order_lines (id, order_id, line_no, qty, "
+            "line_type_id, tenant_id) VALUES (201, 1, 1, 9, 31, 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_lines (id, order_id, line_no, qty, "
+            "line_type_id, tenant_id) VALUES (101, 2, 1, 5, 31, 1)")
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, line_id, tenant_id) "
+            "VALUES (8, 201, 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, line_id, tenant_id) "
+            "VALUES (9, 101, 1)")
+
+        # 内部销售订单 / 行
+        ds.execute(
+            "INSERT INTO sales_orders (id, order_no, status, "
+            "source_purchase_order_id, tenant_id) "
+            "VALUES (1, 'SO-T2', 'confirmed', 1, 2)")
+        ds.execute(
+            "INSERT INTO sales_orders (id, order_no, status, "
+            "source_purchase_order_id, tenant_id) "
+            "VALUES (2, 'SO-T1', 'confirmed', 2, 1)")
+        ds.execute(
+            "INSERT INTO sales_order_lines (id, order_id, "
+            "source_purchase_order_line_id, qty, tenant_id) "
+            "VALUES (11, 1, 201, 10, 2)")
+        ds.execute(
+            "INSERT INTO sales_order_lines (id, order_id, "
+            "source_purchase_order_line_id, qty, tenant_id) "
+            "VALUES (12, 2, 101, 10, 1)")
+
+        # 交货 / 发运：租户 2 有一条挂在 sales_order_id=2 的交货，
+        # 用于验证租户 1 的履约探测不会被跨租户行误拦
+        ds.execute(
+            "INSERT INTO deliveries (id, sales_order_id, status, tenant_id) "
+            "VALUES (1, 1, 'delivered', 2)")
+        ds.execute(
+            "INSERT INTO deliveries (id, sales_order_id, status, tenant_id) "
+            "VALUES (2, 2, 'draft', 1)")
+        ds.execute(
+            "INSERT INTO deliveries (id, sales_order_id, status, tenant_id) "
+            "VALUES (3, 2, 'delivered', 2)")
+        ds.execute(
+            "INSERT INTO shipment_lines (id, delivery_id, order_line_id, "
+            "tenant_id) VALUES (1, 1, 11, 2)")
+        ds.execute(
+            "INSERT INTO shipment_lines (id, delivery_id, order_line_id, "
+            "tenant_id) VALUES (2, 2, 12, 1)")
+
+        # party / 客户档案
+        ds.execute(
+            "INSERT INTO parties (id, source, org_id, tenant_id) "
+            "VALUES (101, 'org', 1, 1)")
+        ds.execute(
+            "INSERT INTO parties (id, source, org_id, tenant_id) "
+            "VALUES (102, 'org', 3, 1)")
+        ds.execute(
+            "INSERT INTO parties (id, source, org_id, tenant_id) "
+            "VALUES (201, 'org', 2, 2)")
+        ds.execute(
+            "INSERT INTO parties (id, source, org_id, tenant_id) "
+            "VALUES (202, 'org', 4, 2)")
+        ds.execute(
+            "INSERT INTO customer_accounts (id, relation_id, tenant_id) "
+            "VALUES (301, 401, 1)")
+        ds.execute(
+            "INSERT INTO customer_accounts (id, relation_id, tenant_id) "
+            "VALUES (302, 402, 2)")
+        ds.execute(
+            "INSERT INTO party_relations (id, party1_id, party2_id, role, "
+            "status, tenant_id) VALUES (401, 102, 101, 'customer', "
+            "'active', 1)")
+        ds.execute(
+            "INSERT INTO party_relations (id, party1_id, party2_id, role, "
+            "status, tenant_id) VALUES (402, 202, 201, 'customer', "
+            "'active', 2)")
+
+    svc = iip.InternalIsoPairingService(data_source=ds, framework=_Fw())
+
+    with tenant_scope(1):
+        with pytest.raises(iip.InternalIsoPairingError) as exc:
+            svc._load_po(1)
+        assert exc.value.code == 'PO_NOT_FOUND'
+        assert svc._load_po(2)['order_no'] == 'PO-T1'
+        assert svc._load_po_lines(1) == []
+        t1_lines = svc._load_po_lines(2)
+        assert [(r['id'], r['line_type_code']) for r in t1_lines] == [
+            (101, 'STD')]
+        assert svc._find_existing_sales_order(1) is None
+        assert svc._find_existing_sales_order(2)['id'] == 2
+
+        # 配对解析：租户 2 的 SO 行 / 计划行 / 发运行均不可见
+        assert svc._parse_pair({'order_line_id': 11}, 'ar') is None
+        assert svc._parse_pair({'schedule_id': 8}, 'ap') is None
+        assert svc._parse_pair({'shipment_line_id': 1}, 'ar') is None
+        pair = svc._parse_pair({'order_line_id': 12}, 'ar')
+        assert (pair['sales_order_id'], pair['purchase_order_id'],
+                pair['purchase_order_line_id']) == (2, 2, 101)
+        pair_sched = svc._parse_pair({'schedule_id': 9}, 'ap')
+        assert (pair_sched['purchase_order_id'],
+                pair_sched['purchase_order_line_id']) == (2, 101)
+        pair_ship = svc._parse_pair({'shipment_line_id': 2}, 'ar')
+        assert (pair_ship['sales_order_id'], pair_ship['shipment_line_id'],
+                pair_ship['delivery_id']) == (2, 2, 2)
+
+        # 租户 2 挂在 SO 2 的交货不影响租户 1 的履约判定 → reduce 同步成功
+        svc._assert_pair_not_fulfilled(2)
+        reduced = svc.propagate_po_change(2, 'reduce')
+        assert reduced['lines'] == [{'sales_order_line_id': 12, 'qty': 5}]
+        raw = ds.execute(
+            'SELECT id, qty FROM sales_order_lines ORDER BY id').fetchall()
+        assert [tuple(r) for r in raw] == [(11, 10.0), (12, 5.0)]
+
+        # 跨租户 PO 不可传播
+        with pytest.raises(iip.InternalIsoPairingError) as exc2:
+            svc.propagate_po_change(1, 'cancel')
+        assert exc2.value.code == 'PAIR_NOT_FOUND'
+
+        cancelled = svc.propagate_po_change(2, 'cancel')
+        assert cancelled['status'] == 'cancelled'
+        raw = ds.execute(
+            'SELECT id, status FROM sales_orders ORDER BY id').fetchall()
+        assert [tuple(r) for r in raw] == [
+            (1, 'confirmed'), (2, 'cancelled')]
+
+        # 类型 / party / 客户档案解析
+        assert svc._resolve_type_id(
+            'purchase_order', 'document', 'INTERNAL_PO') == 51
+        assert svc._resolve_line_type_ids([]) == {'STD': 31, 'SVC': 32}
+        with pytest.raises(iip.InternalIsoPairingError) as exc3:
+            svc._assert_internal_po_type(
+                {'order_no': 'PO-T2', 'document_type_id': 999})
+        assert exc3.value.code == 'NOT_INTERNAL_PO'
+        svc._assert_internal_po_type(
+            {'order_no': 'PO-T1', 'document_type_id': 51})
+        with pytest.raises(iip.InternalIsoPairingError) as exc4:
+            svc._enrich_parties({'org_id': 2})
+        assert exc4.value.code == 'BUYER_PARTY_NOT_FOUND'
+        assert svc._enrich_parties({'org_id': 1})['buyer_party_id'] == 101
+        with pytest.raises(iip.InternalIsoPairingError) as exc5:
+            svc._seller_org_id(201)
+        assert exc5.value.code == 'SELLER_NOT_INTERNAL_ORG'
+        assert svc._seller_org_id(102) == 3
+        assert svc._resolve_customer_account(102, 101) == 301
+        with pytest.raises(iip.InternalIsoPairingError) as exc6:
+            svc._resolve_customer_account(202, 201)
+        assert exc6.value.code == 'CUSTOMER_ACCOUNT_NOT_FOUND'
+
+    with tenant_scope(2):
+        assert svc._load_po(1)['order_no'] == 'PO-T2'
+        assert svc._find_existing_sales_order(1)['id'] == 1
+        pair = svc._parse_pair({'order_line_id': 11}, 'ar')
+        assert (pair['sales_order_id'], pair['purchase_order_line_id']) == (
+            1, 201)
+        ship = svc._parse_pair({'shipment_line_id': 1}, 'ar')
+        assert (ship['sales_order_id'], ship['shipment_line_id']) == (1, 1)
+        with pytest.raises(iip.InternalIsoPairingError) as exc7:
+            svc._assert_pair_not_fulfilled(1)
+        assert exc7.value.code == 'PAIR_ALREADY_FULFILLED'
+        assert svc._resolve_type_id(
+            'purchase_order', 'document', 'INTERNAL_PO') == 51
+        assert svc._resolve_line_type_ids([]) == {'STD': 31, 'SVC': 32}
+        assert svc._resolve_customer_account(202, 201) == 302
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1302,7 +1546,9 @@ def test_all_case_tables_are_tenant_scoped():
         woc.TASK_TABLE, woc.OPERATION_TABLE, woc.PERMIT_TABLE,
         woc.COMPONENT_TABLE, woc.RESERVATION_TABLE, sdc.TASK_TABLE,
         'inventory_transactions', 'inventory_balances', 'inventory_counts',
-        'inventory_reservations', 'sales_order_lines',
+        'inventory_reservations', 'purchase_orders', 'purchase_order_lines',
+        'purchase_order_schedules', 'shipment_lines', 'parties',
+        'customer_accounts', 'party_relations', 'sales_order_lines',
         'work_orders', 'sla_milestones', 'work_order_permits',
         'sla_coverages', 'sla_coverage_rules',
         'serial_numbers', 'serial_transactions', 'document_serial_links',

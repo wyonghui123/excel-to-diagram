@@ -266,6 +266,8 @@ class _PairDS:
         self.calls = []
 
     def execute(self, sql, params=None):
+        if sql.lstrip().upper().startswith('PRAGMA'):
+            return None
         self.calls.append((sql, list(params or [])))
 
     def query(self, sql, params=None):

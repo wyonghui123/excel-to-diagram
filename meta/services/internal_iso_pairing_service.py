@@ -27,6 +27,9 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import created_id
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +236,8 @@ class InternalIsoPairingService:
 
     # ------------------------------------------------------------------ 读
     def _load_po(self, purchase_order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?'
             % MetadataResolver.table_name('purchase_order'),
             [purchase_order_id])
@@ -243,7 +247,8 @@ class InternalIsoPairingService:
         return dict(rows[0])
 
     def _load_po_lines(self, purchase_order_id: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE order_id = ? ORDER BY line_no, id'
             % MetadataResolver.table_name('purchase_order_line'),
             [purchase_order_id])
@@ -252,7 +257,8 @@ class InternalIsoPairingService:
         if not type_ids:
             return lines
         placeholders = ','.join(['?'] * len(type_ids))
-        type_rows = self.ds.query(
+        type_rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, code FROM type_definitions WHERE id IN (%s)' % placeholders,
             sorted(type_ids))
         code_by_id = {r['id']: r['code'] for r in type_rows}
@@ -262,7 +268,8 @@ class InternalIsoPairingService:
 
     def _find_existing_sales_order(
             self, purchase_order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE source_purchase_order_id = ?'
             % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
             [purchase_order_id])
@@ -296,7 +303,8 @@ class InternalIsoPairingService:
             return self._pair_from_shipment(shipment_line_id)
         schedule_id = line.get('schedule_id')
         if schedule_id:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT * FROM %s WHERE id = ?'
                 % MetadataResolver.table_name('purchase_order_schedule'),
                 [schedule_id])
@@ -305,7 +313,8 @@ class InternalIsoPairingService:
         return self._pair_from_po_line(line.get('order_line_id'))
 
     def _pair_from_shipment(self, shipment_line_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?'
             % MetadataResolver.table_name('shipment_line'),
             [shipment_line_id])
@@ -322,7 +331,8 @@ class InternalIsoPairingService:
                            delivery_id: Any = None) -> Optional[Dict[str, Any]]:
         if so_line_id in (None, ''):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?'
             % MetadataResolver.table_name('sales_order_line'),
             [so_line_id])
@@ -345,14 +355,16 @@ class InternalIsoPairingService:
     def _pair_from_po_line(self, po_line_id: Any) -> Optional[Dict[str, Any]]:
         if po_line_id in (None, ''):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?'
             % MetadataResolver.table_name('purchase_order_line'),
             [po_line_id])
         if not rows:
             return None
         po_line = dict(rows[0])
-        so_rows = self.ds.query(
+        so_rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE source_purchase_order_line_id = ?'
             % MetadataResolver.table_name('sales_order_line'),
             [po_line_id])
@@ -371,7 +383,8 @@ class InternalIsoPairingService:
     def _load_sales_order(self, sales_order_id: Any) -> Dict[str, Any]:
         if sales_order_id in (None, ''):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE id = ?'
             % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
             [sales_order_id])
@@ -414,7 +427,8 @@ class InternalIsoPairingService:
 
     def _assert_pair_not_fulfilled(self, sales_order_id: Any) -> None:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT COUNT(*) AS n FROM %s WHERE sales_order_id = ? '
                 "AND status NOT IN ('draft', 'cancelled')"
                 % MetadataResolver.table_name('delivery'), [sales_order_id])
@@ -433,7 +447,8 @@ class InternalIsoPairingService:
         直接写库模式，避免触发「用户单方取消」守卫。"""
         now = datetime.utcnow().isoformat(timespec='seconds')
         with self.framework.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
                 % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
                 [status, now, so.get('id')])
@@ -442,7 +457,8 @@ class InternalIsoPairingService:
 
     def _sync_line_qty(self, so: Dict[str, Any]) -> Dict[str, Any]:
         """按 PO 行当前数量同步未履约的 SO 行数量。"""
-        so_lines = self.ds.query(
+        so_lines = tenant_scoped_query(
+            self.ds,
             'SELECT id, source_purchase_order_line_id, qty FROM %s '
             'WHERE order_id = ? AND source_purchase_order_line_id IS NOT NULL'
             % MetadataResolver.table_name('sales_order_line'),
@@ -457,7 +473,8 @@ class InternalIsoPairingService:
             if float(line.get('qty') or 0) == float(target):
                 continue
             now = datetime.utcnow().isoformat(timespec='seconds')
-            self.ds.execute(
+            tenant_scoped_execute(
+                self.ds,
                 'UPDATE %s SET qty = ?, updated_at = ? WHERE id = ?'
                 % MetadataResolver.table_name('sales_order_line'),
                 [target, now, line.get('id')])
@@ -475,7 +492,8 @@ class InternalIsoPairingService:
                 % (po.get('order_no'), status), 'PO_NOT_CONFIRMED')
 
     def _assert_internal_po_type(self, po: Dict[str, Any]) -> None:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT code FROM type_definitions WHERE id = ?',
             [po.get('document_type_id')])
         code = str(rows[0].get('code') or '') if rows else ''
@@ -487,7 +505,8 @@ class InternalIsoPairingService:
 
     def _enrich_parties(self, po: Dict[str, Any]) -> Dict[str, Any]:
         po = dict(po)
-        buyer = self.ds.query(
+        buyer = tenant_scoped_query(
+            self.ds,
             "SELECT id, org_id FROM parties WHERE source = 'org' AND org_id = ?",
             [po.get('org_id')])
         if not buyer:
@@ -498,7 +517,8 @@ class InternalIsoPairingService:
         return po
 
     def _seller_org_id(self, supplier_party_id: Any) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT org_id FROM parties WHERE id = ? AND source = 'org'",
             [supplier_party_id])
         if not rows or rows[0].get('org_id') is None:
@@ -528,7 +548,8 @@ class InternalIsoPairingService:
 
     # ------------------------------------------------------------------ 解析
     def _resolve_type_id(self, scope_bo: str, level: str, code: str) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id FROM type_definitions WHERE scope_bo = ? AND level = ? '
             'AND code = ?', [scope_bo, level, code])
         if not rows:
@@ -539,7 +560,8 @@ class InternalIsoPairingService:
 
     def _resolve_customer_account(
             self, seller_party_id: Any, buyer_party_id: Any) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT ca.id FROM customer_accounts ca '
             'JOIN party_relations pr ON pr.id = ca.relation_id '
             "WHERE pr.party1_id = ? AND pr.party2_id = ? AND pr.role = 'customer' "
@@ -553,7 +575,8 @@ class InternalIsoPairingService:
 
     def _resolve_line_type_ids(
             self, po_lines: List[Dict[str, Any]]) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             "SELECT code, id FROM type_definitions WHERE scope_bo = ? "
             "AND level = 'line' AND code IN (?, ?)",
             [SALES_ORDER, SO_GOODS_TYPE_CODE, SO_SERVICE_TYPE_CODE])
