@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "source": "python -m meta.tools.platform_check --all --json",
+  "note": "存量 ERROR 按域×机制棘轮，只降不升；WARN 不计入；不新增豁免",
+  "domains": {
+    "finance": {
+      "table_const": 8
+    },
+    "hcm": {
+      "db": 17,
+      "inline_time": 1,
+      "numeric_guard": 1,
+      "raw_sql": 57,
+      "raw_write": 11,
+      "seeds": 17,
+      "table_const": 92
+    },
+    "inventory": {
+      "db": 1,
+      "inline_time": 1,
+      "seeds": 1,
+      "table_const": 29
+    },
+    "manufacturing": {
+      "db": 2,
+      "raw_sql": 1,
+      "seeds": 2
+    },
+    "other": {
+      "db": 1,
+      "inline_time": 1,
+      "raw_sql": 13,
+      "raw_write": 1,
+      "seeds": 1,
+      "table_const": 10
+    },
+    "platform": {
+      "errors": 6,
+      "inline_time": 1,
+      "raw_sql": 3,
+      "table_const": 4
+    },
+    "procurement": {
+      "db": 3,
+      "seeds": 2
+    },
+    "retail": {
+      "db": 8,
+      "raw_sql": 1,
+      "seeds": 8,
+      "table_const": 56
+    },
+    "sales": {
+      "raw_sql": 4,
+      "table_const": 22
+    }
+  },
+  "mechanisms": {
+    "db": 32,
+    "errors": 6,
+    "inline_time": 4,
+    "numeric_guard": 1,
+    "raw_sql": 79,
+    "raw_write": 12,
+    "seeds": 31,
+    "table_const": 221
+  },
+  "total": 386
+}

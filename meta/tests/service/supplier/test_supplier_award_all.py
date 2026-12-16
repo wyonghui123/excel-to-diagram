@@ -694,6 +694,36 @@ def test_reopen_resets_award_and_cancels_draft_po(tmp_path):
         conn.close()
 
 
+def test_reopen_cancels_draft_po_through_apply_state(tmp_path, monkeypatch):
+    """[B18] 重开授标撤销草稿 PO 必须走状态机统一执行点 apply_state。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        line_a = response_line_id_of(ds, response_a, line_ids[0])
+        award(ds, negotiation_id,
+              [{'response_line_id': line_a, 'awarded_qty': 60}], user_id=1)
+        po_id = ds.query('SELECT id FROM purchase_orders')[0]['id']
+
+        calls = []
+        original = award_module.apply_state
+
+        def _spy(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(award_module, 'apply_state', _spy)
+        reopen_award(ds, negotiation_id, user_id=1, reason='走统一执行点')
+
+        assert any(
+            call[1:5] == ('purchase_order', 'purchase_orders', 'cancel', po_id)
+            for call in calls), calls
+        assert ds.query(
+            'SELECT status FROM purchase_orders WHERE id = ?',
+            [po_id])[0]['status'] == 'cancelled'
+    finally:
+        conn.close()
+
+
 def test_reopen_blocked_by_active_po(tmp_path):
     conn, ds, negotiation_id, line_ids, response_a, _response_b = \
         _prepare_evaluating(tmp_path)

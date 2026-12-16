@@ -139,6 +139,7 @@ CREATE TABLE purchase_orders (
     created_by TEXT,
     created_at TEXT,
     updated_at TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE purchase_order_lines (

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "note": "规则执行闭环豁免白名单：仅允许 declared_only/untested 且非主域；每条须带 owner + expires_at + reason；ratchet.initial_total 只减不增（减少豁免时必须同步收紧该值）。",
+  "ratchet": {
+    "initial_total": 7
+  },
+  "exemptions": {
+    "serial_number:state_transition:serial_to_in_stores": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_issued": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_in_transit": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_shipped": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_consumed": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_returned": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    },
+    "serial_number:state_transition:serial_to_scrapped": {
+      "owner": "platform-metadata",
+      "expires_at": "2027-03-31",
+      "reason": "serial_number 遗留序列号流转规则，YAML 已显式 enabled:false（预留/停用），运行期不消费"
+    }
+  }
+}

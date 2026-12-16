@@ -94,7 +94,7 @@ _LEGACY_WRITES = {
     'sales_quotation_actions.py': 1,
     'sales_quotation_guard_service.py': 1,
     'shipment_service.py': 10,
-    'supplier_award_service.py': 5,
+    'supplier_award_service.py': 4,
     'supplier_negotiation_service.py': 3,
     'task_stage.py': 1,
     'transfer_order_from_allocation.py': 1,

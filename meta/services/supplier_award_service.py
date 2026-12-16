@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from meta.services.audit_service import write_business_audit
 from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.state_action import apply_state
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.core.tenant_context import current_tenant_id
 from meta.services.supplier_compare_service import (
@@ -641,10 +642,14 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
 
     with _transaction(ds):
         for po_id in sorted(draft_po_ids):
-            ds.execute(
-                'UPDATE purchase_orders SET status = ?, updated_at = ? '
-                ' WHERE id = ? AND status = ? AND tenant_id = ?',
-                ['cancelled', stamp, po_id, 'draft', current_tenant_id()])
+            # [P2 B18] 状态机统一执行点：草稿 PO 撤销授标走 transitions.cancel
+            apply_state(
+                ds, 'purchase_order', 'purchase_orders', 'cancel', po_id,
+                error_factory=lambda error, _po_id=po_id: SupplierSourcingError(
+                    'REOPEN_PO_STATE_CONFLICT',
+                    '采购订单 {0} 状态已变更，无法取消：{1}'.format(
+                        _po_id, error),
+                    status_code=409))
         for row in po_lines:
             if int(row['order_id']) not in draft_po_ids:
                 continue
