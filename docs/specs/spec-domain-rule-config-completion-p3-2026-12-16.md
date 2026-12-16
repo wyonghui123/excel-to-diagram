@@ -1,6 +1,6 @@
 # Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）
 
-> 日期：2026-12-16｜状态：待执行
+> 日期：2026-12-16｜状态：已完成（B14–B22，最终验收复核见 §15）
 > 关联：`spec-domain-rule-config-completion-2026-12-15.md`（一期 B0–B7）、`spec-domain-rule-config-completion-p2-2026-12-15.md`（二期 B8–B13）、`research-rule-config-head-products-2026-12-16.md`（三期路线依据）、`spec-tenant-hardening-2026-12-15/spec.md`（租户 P0）、`spec-pii-permission-adaptation-2026-12-15.md`（PII 权限模型）、`research-yaml-config-boundary.md`（配置分层）、`research-platform-modeling-head-products-2026-11-21.md`
 > 依据：二期收口后的全量规则资产盘点（`test_temp/rule_inventory_out.txt`：540 schema / 527 semantics / `rules` 123 对象 481 条 / `deletion_policy` 417 / `state_field_policies` 72 / `approval` 27 / `document.numbering` 31 + 顶层 `numbering` 13 / `actions` 80 / `doc_effect` 17）与头部产品研究 §4–§6。
 
@@ -263,7 +263,7 @@
 | B18 | `e2011ce8` | `rule_execution_matrix --check` OK（1503 条规则：enforced 1409 / declared_only 7 / untested 0 / bypassable 87；豁免 7 条到期 2027-03-31；主域 declared_only=0、bypassable=0）；`domain_ratchet --check` OK（current_total=386 baseline_total=386）；绕过守卫 7 passed、分域棘轮守卫 4 passed；lint/gate/platform_check 5 项 ERROR 0 |
 | B19 | `ffff6582` | `rule_catalog --check` OK（1503 条，digest `d4c68d36ecee`，enforced 1409 / declared_only 7 / bypassable 87）；`rule_impact` 正向/负向用例与 `--file` CLI 可用；`rule_change_reports` 守卫（含反向未登记失败、登记/环境变量豁免）7 passed；`rule_preflight` ALL PASS（6 项）；`test_domain_rule_id_guards/config_guards` 23 passed；`test_migrations_contracts` 37 passed（含等价归一新增用例） |
 | B20 | `656f4c39` | `rule_test_matrix --check` OK（digest `3aec5370fd0f`；top 域 4 个状态机 / 27 条声明迁移 / 59 legal + 8 illegal / 16 字段策略 / 5 删除 / 5 取号 / 5 审批）；生成测试 103 passed；`test_rule_dry_run` 15 passed（含真实执行一致性与无 DB 副作用）；矩阵守卫 4 passed；回归 `test_rule_governance_guards`/`test_rule_execution_guards`/`test_domain_rule_id_guards`/`test_number_sequence`/`test_deletion_policy_restrict_on` 均 exit 0 |
-| B21 | `48e82366` | 分层守卫 6 passed（L2/L3 租户隔离+审计、L1 平台表、种子升级保留客户值、filter_variant 仅本人可写、运行时禁写 schema YAML）；回归 `test_tenant_paths_all` 16 passed/1 skipped、`test_control_parameter_tenant` 4 passed、`test_query_filter_all` 20 passed/1 skipped、`test_rule_test_matrix_guards` 4 passed；边界文档落 `research-yaml-config-boundary.md` §16 |
+| B21 | `48e82366`（+ `1dc3389d` 执行矩阵重生成） | 分层守卫 6 passed（L2/L3 租户隔离+审计、L1 平台表、种子升级保留客户值、filter_variant 仅本人可写、运行时禁写 schema YAML）；回归 `test_tenant_paths_all` 16 passed/1 skipped、`test_control_parameter_tenant` 4 passed、`test_query_filter_all` 20 passed/1 skipped、`test_rule_test_matrix_guards` 4 passed；边界文档落 `research-yaml-config-boundary.md` §16 |
 | B22 | —（仅评估，无代码） | 评估结论：条件规则/决策表、可视化设计器、AI 规则提案三项均不排期，理由与重评触发条件见 §10 |
 
 ### B14 实施记录（2026-12-16）
@@ -583,3 +583,25 @@
 - `python d:\filework\test.py --file meta/tests/architecture/test_tenant_config_layering_guards.py` → 6 passed（exit 0）。
 - 回归（均 exit 0）：`test_tenant_paths_all.py` 16 passed/1 skipped；`test_control_parameter_tenant.py` 4 passed；`test_query_filter_all.py` 20 passed/1 skipped；`test_rule_test_matrix_guards.py` 4 passed。
 - 未改规则 YAML、未新增豁免/基线；并行 WIP 未纳入本批提交。
+
+**8. 最终验收复核补充（2026-12-16，提交 `1dc3389d`）**
+- 复核发现 B21 在 `filter_variant_api.py` 的注释行导致 `DELETE FROM filter_variants` 行号由 359 → 360，`meta/generated/rule_execution_matrix.json` 行号漂移，`rule_execution_matrix --check` 失败；已执行 `rule_execution_matrix --write` 重生成（仅该行号 1 处差异）并提交 `1dc3389d`。
+- 复核后 `rule_execution_matrix --check` exit 0；`rule_catalog --check` / `rule_test_matrix --check` / `declaration_gate` / `lint_metamodel --all`（1520 规则 ID，0 violation）/ `platform_check` 5 项（ERROR 0）/ `migration_equivalence --check`（0 差异）均 exit 0；`meta.core.bo_completeness --check` 维持已知口径（default dev DB 34 条既有种子缺失 ERROR；fresh / upgrade 双路径 ERROR 0）。
+
+## 15. 三期最终验收复核（2026-12-16）
+
+| §13 验收项 | 复核证据 | 结论 |
+|---|---|---|
+| 1. `lint_metamodel --all` 0 violation；`declaration_gate` 0/0；`platform_check` 5 项 ERROR 0 | `lint_metamodel --all`：relational 527 / actions 27 / rule-triggers 10 / permissions 48 / doc-flow 105 / field-policies 96 / capabilities 526 / ui-config 489 / keys 533 / master-data 480 / numbering 44 / field-sets 533 / rule-ids 1520 均 0 violation；`declaration_gate` exit 0；`platform_check` 5 项 exit 0 | 通过 |
+| 2. 规则 ID 覆盖 100%；编目/执行矩阵 `--check` 一致；主链路 `declared_only` 清零 | `rule_catalog --check` exit 0；`rule_execution_matrix --check` exit 0（修复行号漂移后）；`rule_test_matrix --check` exit 0；主域 declared_only=0 / bypassable=0，7 条豁免已登记 owner + 到期 2027-03-31 | 通过 |
+| 3. 租户护栏调用点粒度上线，基线只降；跨租户负向用例全绿 | B14 记录（`93fcf955`）58 passed/2 skipped，基线只降；B21 回归 `test_tenant_paths_all` 16 passed/1 skipped、`test_control_parameter_tenant` 4 passed | 通过 |
+| 4. `migration_equivalence --check` 0 差异；`bo_completeness` 双路径 0 ERROR | `migration_equivalence --check` exit 0；`meta.core.bo_completeness --check` fresh ERROR 0 / upgrade ERROR 0（default dev DB 34 条既有种子缺失 ERROR 已登记为既有 backlog，见 B19 记录 §6） | 通过（按已知口径） |
+| 5. PII 待确认清单全部关闭或显式挂起；无新增非 `:sensitive_read` 码 | B16 记录（`5fe981ac`）：12 项全部定版（4 项保留原样、8 项显式挂起 owner+到期日）；4 个 PII 测试文件 82 passed | 通过 |
+| 6. dry-run 与真实执行一致；L2 租户配置隔离 + 升级保留客户值用例通过 | B20 记录（`656f4c39`）：`test_rule_dry_run` 15 passed（含真实执行一致性/无 DB 副作用）；B21 守卫 6 passed（含种子升级保留客户值与 filter_variant 仅本人可写） | 通过 |
+| 7. 新守卫均带反向用例（先失败后转绿），记录写入 §14 | §14 B14–B21 各批实施记录均含反向守卫用例与验证结果；本轮复核补齐 `rule_execution_matrix.json` 行号漂移（`1dc3389d`） | 通过 |
+
+**遗留项（显式登记，不阻塞验收）**：
+1. `meta.core.bo_completeness --check` 默认 dev DB 的 34 条既有种子缺失 ERROR（vendor_invoice 默认行类型、performance/goal/retail_return 等权限与编号种子）——按 B19 记录归入既有数据补齐 backlog，另行处理。
+2. B16 挂起的 8 项地址快照 PII 待确认项（owner 产品负责人 + 合规，到期 2027-01-31）。
+3. B18 的 7 条 `declared_only` 豁免（到期 2027-03-31）、B22 三项 P2（条件规则/决策表、可视化设计器、AI 规则提案）按 §10 触发条件重评。
+4. 并行 WIP（performance 域、`task.yaml`、`self_service_api.py` 等）不在本 spec 提交与验收范围。
