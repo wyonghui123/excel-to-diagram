@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-16 21:00:54.395201
+-- 生成时间: 2026-12-17 00:52:34.505788
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6168,6 +6168,28 @@ CREATE TABLE IF NOT EXISTS member_accounts (
     FOREIGN KEY (merged_into_member_id) REFERENCES member_accounts(id),
     FOREIGN KEY (tier_id) REFERENCES member_tiers(id),
     FOREIGN KEY (home_location_id) REFERENCES locations(id)
+)
+
+-- 会员归属留痕: 会员门店/员工归属事件留痕（只追加；bind/rebind/release）
+CREATE TABLE IF NOT EXISTS member_attributions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL,
+    action VARCHAR(16) NOT NULL CHECK (action IN ('bind', 'rebind', 'release')),
+    shop_id INTEGER NOT NULL,
+    staff_ref VARCHAR(100),
+    channel VARCHAR(32) NOT NULL DEFAULT 'global' CHECK (channel IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('member_register', 'pos_transaction', 'manual')),
+    source_doc_id VARCHAR(64),
+    reason VARCHAR(200),
+    biz_key VARCHAR(128) NOT NULL,
+    occurred_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (member_id) REFERENCES member_accounts(id),
+    FOREIGN KEY (shop_id) REFERENCES locations(id)
 )
 
 -- 会员渠道能力矩阵: 平台权益能力矩阵（未配置默认 unsupported，不承诺全渠道全权益通）
@@ -14845,6 +14867,13 @@ CREATE INDEX IF NOT EXISTS idx_ma_tier ON member_accounts(tier_id)
 CREATE INDEX IF NOT EXISTS idx_member_accounts_id ON member_accounts(id)
 CREATE INDEX IF NOT EXISTS idx_member_accounts_tenant ON member_accounts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_member_accounts_uid ON member_accounts(uid)
+
+-- Indexes for 会员归属留痕
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mattr_biz ON member_attributions(tenant_id, biz_key)
+CREATE INDEX IF NOT EXISTS idx_mattr_member_latest ON member_attributions(tenant_id, member_id, id DESC)
+CREATE INDEX IF NOT EXISTS idx_mattr_shop_action ON member_attributions(tenant_id, shop_id, action)
+CREATE INDEX IF NOT EXISTS idx_member_attributions_tenant ON member_attributions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_attributions_uid ON member_attributions(uid)
 
 -- Indexes for 会员渠道能力矩阵
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_mcc_channel_capability ON member_channel_capabilities(tenant_id, channel_code, capability)

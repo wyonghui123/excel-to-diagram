@@ -1,0 +1,373 @@
+# 会员门店归属留痕 (member_attribution) — M1 会员域 · 只追加
+# 依据: docs/specs/spec-member-points-and-membership-2026-12-16.md §3.9 / §8.2
+
+id: member_attribution
+name: 会员归属留痕
+table_name: member_attributions
+description: 会员门店/员工归属事件留痕（只追加；bind/rebind/release）
+display_name_field: action
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 会员归属留痕
+  category: business_object
+  business_key: [biz_key]
+  aliases:
+    - 归属留痕
+    - 会员归属
+    - Member Attribution
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: false
+
+guards:
+  - name: omni_member_attribution_append_only
+    actions: [crud_update, crud_delete]
+  - name: omni_member_attribution_action_valid
+    actions: [crud_create]
+  - name: omni_member_attribution_shop_required
+    actions: [crud_create]
+  - name: omni_member_attribution_reason_required
+    actions: [crud_create]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: member_id
+    name: 会员账户
+    type: integer
+    db_column: member_id
+    required: true
+    description: 会员账户
+    semantics:
+      meaning: 会员账户
+      filterable: true
+      filter_type: number
+      display:
+        type: association
+        target_type: member_account
+        display_field: member_no
+    ui:
+      widget: select
+      relation: member_account
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: action
+    name: 归属动作
+    type: string
+    db_column: action
+    max_length: 16
+    required: true
+    enum_values: [bind, rebind, release]
+    description: 归属动作（bind/rebind/release）
+    semantics:
+      meaning: 归属动作
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_attribution_action
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: shop_id
+    name: 归属门店
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 归属门店（bind/rebind 必填）
+    semantics:
+      meaning: 归属门店
+      filterable: true
+      filter_type: number
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: staff_ref
+    name: 归属员工
+    type: string
+    db_column: staff_ref
+    max_length: 100
+    nullable: true
+    description: 归属员工引用（非 PII）
+    semantics:
+      meaning: 归属员工引用
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: channel
+    name: 来源渠道
+    type: string
+    db_column: channel
+    max_length: 32
+    required: true
+    default: global
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 来源渠道（统一渠道枚举 channel_code）
+    semantics:
+      meaning: 来源渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    max_length: 32
+    required: true
+    enum_values: [member_register, pos_transaction, manual]
+    description: 来源单据类型
+    semantics:
+      meaning: 来源单据类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_attribution_source_doc_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: source_doc_id
+    name: 来源单据
+    type: string
+    db_column: source_doc_id
+    max_length: 64
+    nullable: true
+    description: 来源单据 ID（注册会员/交易单号等）
+    semantics:
+      meaning: 来源单据 ID
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: reason
+    name: 原因
+    type: string
+    db_column: reason
+    max_length: 200
+    nullable: true
+    description: 操作原因（rebind/release 服务层必填）
+    semantics:
+      meaning: 操作原因
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: biz_key
+    name: 幂等键
+    type: string
+    db_column: biz_key
+    max_length: 128
+    required: true
+    description: 幂等键（租户内唯一）
+    semantics:
+      meaning: 幂等键
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    required: true
+    description: 发生时间
+    semantics:
+      meaning: 发生时间
+      filterable: true
+      filter_type: datetime
+    ui:
+      widget: datetime
+      fieldGroup: 来源
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+relations:
+  - id: member_attribution_member
+    name: 会员账户
+    type: reference
+    target: member_account
+    source_field: member_id
+    target_field: id
+    cardinality: N:1
+    description: 会员账户引用（真外键）
+  - id: member_attribution_shop
+    name: 归属门店
+    type: reference
+    target: location
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 归属门店引用（真外键）
+
+indexes:
+  - name: uidx_mattr_biz
+    fields: [biz_key]
+    unique: true
+  - name: idx_mattr_member_latest
+    fields: [member_id, id]
+    db_columns: [tenant_id, member_id, id DESC]
+    unique: false
+  - name: idx_mattr_shop_action
+    fields: [shop_id, action]
+    db_columns: [tenant_id, shop_id, action]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: false
+  list:
+    detail_mode: drawer
+    title: 会员归属留痕
+    columns:
+      - field: member_id
+        width: 150
+        render_as: association
+        target_type: member_account
+        display_field: member_no
+      - field: action
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: shop_id
+        width: 150
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: staff_ref
+        width: 120
+      - field: channel
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: source_doc_type
+        width: 120
+      - field: reason
+        width: 200
+      - field: occurred_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 会员归属留痕
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [member_id, action, shop_id]
+          - fields: [staff_ref, channel, reason]
+      - title: 来源
+        columns:
+          - fields: [source_doc_type, source_doc_id, biz_key]
+          - fields: [occurred_at]
+  detail:
+    layout: tabs
+    title: 会员归属留痕详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [member_id, action, shop_id, staff_ref, channel, reason, source_doc_type, source_doc_id, biz_key, occurred_at]
+      - id: audit
+        label: 审计
+        type: audit
+
+category_config:
+  create_permission: member_attribution:create
+  update_permission: member_attribution:create
+  delete_permission: member_attribution:create
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_attribution:read
+    - member_attribution:create

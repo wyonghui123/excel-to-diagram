@@ -26,6 +26,7 @@ from meta.core.omni_rules_dsl import validate_action, validate_condition
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v587__omni_member_metadata as v587
+from meta.migrations import v589__omni_member_attribution as v589
 
 pytestmark = pytest.mark.unit
 
@@ -155,9 +156,14 @@ def test_permissions_seed_matches_yaml():
     for object_id in TABLE_BY_OBJECT:
         data = _yaml(object_id)
         declared.update((data.get('seeds') or {}).get('permissions') or [])
+    attr = yaml.safe_load(
+        (SCHEMA_DIR / 'member_attribution.yaml').read_text(encoding='utf-8'))
+    declared.update((attr.get('seeds') or {}).get('permissions') or [])
     seeded = {code for code, _, _ in v587.PERMISSION_SEED}
-    assert declared == seeded, declared ^ seeded
+    extra = {code for code, _, _ in v589.PERMISSION_SEED}
+    assert declared == seeded | extra, declared ^ (seeded | extra)
     assert len(v587.PERMISSION_SEED) == 21
+    assert len(v589.PERMISSION_SEED) == 3
 
 
 def test_guard_names_registered():

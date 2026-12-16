@@ -620,3 +620,54 @@ def omni_member_channel_capability_validity(ctx: GuardContext) -> GuardResult:
             'valid_to 不可早于 valid_from（G-MCC-2）', 'valid_to',
             rule='MEMBER_CAPABILITY_VALIDITY_INVALID')
     return GuardResult.pass_()
+
+
+@register('omni_member_attribution_append_only')
+def omni_member_attribution_append_only(ctx: GuardContext) -> GuardResult:
+    """G-MATTR-1：归属留痕只追加，禁止修改/删除。"""
+    if ctx.action in ('crud_update', 'crud_delete'):
+        return GuardResult.fail(
+            '会员归属留痕只追加，禁止修改/删除（G-MATTR-1）',
+            rule='MEMBER_ATTRIBUTION_APPEND_ONLY')
+    return GuardResult.pass_()
+
+
+@register('omni_member_attribution_action_valid')
+def omni_member_attribution_action_valid(ctx: GuardContext) -> GuardResult:
+    """G-MATTR-2：action 必须为 bind/rebind/release。"""
+    data = ctx.effective_data
+    action = str(data.get('action') or '')
+    if action not in ('bind', 'rebind', 'release'):
+        return GuardResult.fail(
+            'action 非法（G-MATTR-2）', 'action',
+            rule='MEMBER_ATTRIBUTION_ACTION_INVALID')
+    return GuardResult.pass_()
+
+
+@register('omni_member_attribution_shop_required')
+def omni_member_attribution_shop_required(ctx: GuardContext) -> GuardResult:
+    """G-MATTR-3：bind/rebind 必须给出 shop_id。"""
+    data = ctx.effective_data
+    action = str(data.get('action') or '')
+    if action in ('bind', 'rebind') and not _to_int(data.get('shop_id')):
+        return GuardResult.fail(
+            'bind/rebind 必须填写 shop_id（G-MATTR-3）', 'shop_id',
+            rule='MEMBER_ATTRIBUTION_SHOP_REQUIRED')
+    if not _to_int(data.get('shop_id')):
+        return GuardResult.fail(
+            'shop_id 必填（G-MATTR-3）', 'shop_id',
+            rule='MEMBER_ATTRIBUTION_SHOP_REQUIRED')
+    return GuardResult.pass_()
+
+
+@register('omni_member_attribution_reason_required')
+def omni_member_attribution_reason_required(ctx: GuardContext) -> GuardResult:
+    """G-MATTR-4：rebind/release 必须给出 reason。"""
+    data = ctx.effective_data
+    action = str(data.get('action') or '')
+    if action in ('rebind', 'release') and not str(
+            data.get('reason') or '').strip():
+        return GuardResult.fail(
+            'rebind/release 必须填写 reason（G-MATTR-4）', 'reason',
+            rule='MEMBER_ATTRIBUTION_REASON_REQUIRED')
+    return GuardResult.pass_()

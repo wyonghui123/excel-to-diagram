@@ -598,3 +598,4 @@ seeds:
     - member_account:delete
     - member_account:view_pii
     - member_account:sensitive_read
+    - member_account:resolve
