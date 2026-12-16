@@ -40,6 +40,7 @@ from meta.services.document_number_service import DocumentNumberService
 from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,10 @@ def _phone_tail(value: Any) -> str:
 
 def _qty_equal(left: float, right: float) -> bool:
     return abs(float(left) - float(right)) <= QTY_EPS
+
+
+def _scoped_rows(ds: Any, sql: str, params=()) -> list:
+    return list(tenant_scoped_query(ds, sql, params) or [])
 
 
 class PickupService:
@@ -255,7 +260,7 @@ class PickupService:
 
     def _require_order(self, order_id: Any,
                        allow_closed: bool = False) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT id, fulfillment_no, status FROM %s WHERE id = ?' % ORDERS_TABLE,
             [order_id])
         if not rows:
@@ -269,14 +274,14 @@ class PickupService:
         return header
 
     def _require_pickup(self, pickup_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % PICKUPS_TABLE, [pickup_id])
         if not rows:
             raise PickupError('提货单不存在', field_name='id', rule='PICKUP_NOT_FOUND')
         return rows[0]
 
     def _find_pickup_by_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT * FROM %s WHERE fulfillment_order_id = ? ORDER BY id' % PICKUPS_TABLE,
             [order_id])
         return rows[0] if rows else None
@@ -364,7 +369,7 @@ class PickupService:
                 details={'remaining': remaining, 'requested': extra_qty})
 
     def _require_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_LINES_TABLE, [line_id])
         if not rows:
             raise PickupError('履约行不存在', field_name='fulfillment_line_id',
@@ -384,7 +389,7 @@ class PickupService:
         if not keys:
             return []
         placeholders = ', '.join('?' * len(keys))
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT * FROM %s WHERE fulfillment_pickup_id = ? '
             'AND idempotency_key IN (%s)' % (PICKUP_LINES_TABLE, placeholders),
             [pickup_id] + keys)
@@ -407,14 +412,14 @@ class PickupService:
         return updated
 
     def _next_seq(self, pickup_id: Any, line_id: Any) -> int:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT COALESCE(MAX(seq), 0) AS seq FROM %s '
             'WHERE fulfillment_pickup_id = ? AND fulfillment_line_id = ?'
             % PICKUP_LINES_TABLE, [pickup_id, line_id])
         return int(rows[0]['seq'] or 0) + 1 if rows else 1
 
     def _sum_picked(self, pickup_id: Any, line_id: Any) -> float:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT COALESCE(SUM(qty_picked), 0) AS picked FROM %s '
             'WHERE fulfillment_pickup_id = ? AND fulfillment_line_id = ?'
             % PICKUP_LINES_TABLE, [pickup_id, line_id])
@@ -568,12 +573,12 @@ class PickupService:
                 order_id, 'state_changed', {'status': (before, after)})
 
     def _order_status(self, order_id: Any) -> Any:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT status FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
         return rows[0].get('status') if rows else None
 
     def _order_all_fulfilled(self, order_id: Any) -> bool:
-        rows = self.ds.query(
+        rows = _scoped_rows(self.ds, 
             'SELECT status FROM %s WHERE fulfillment_order_id = ? '
             'AND superseded_by_line_id IS NULL' % ORDER_LINES_TABLE, [order_id])
         statuses = [str(row.get('status')) for row in rows]
@@ -582,15 +587,15 @@ class PickupService:
     def _snapshot(self, order_id: Any, pickle: Optional[List[Dict[str, Any]]] = None,
                   idempotent: bool = False) -> Dict[str, Any]:
         pickup = self._find_pickup_by_order(order_id) or {}
-        lines = self.ds.query(
+        lines = _scoped_rows(self.ds, 
             'SELECT id, fulfillment_line_id, seq, qty_picked, picked_at, '
             'idempotency_key FROM %s WHERE fulfillment_pickup_id = ? ORDER BY id'
             % PICKUP_LINES_TABLE, [pickup.get('id')])
-        order_lines = self.ds.query(
+        order_lines = _scoped_rows(self.ds, 
             'SELECT id, qty_requested, qty_fulfilled, status FROM %s '
             'WHERE fulfillment_order_id = ? AND superseded_by_line_id IS NULL'
             % ORDER_LINES_TABLE, [order_id])
-        header = self.ds.query(
+        header = _scoped_rows(self.ds, 
             'SELECT id, status FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
         return {
             'pickup_id': pickup.get('id'),

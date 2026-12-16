@@ -445,10 +445,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/pickup_service.py": {
-   "pct_dynamic": 12,
-   "join_tenant": 0
-  },
   "meta/services/pii_backfill_service.py": {
    "pct_dynamic": 4,
    "join_tenant": 0

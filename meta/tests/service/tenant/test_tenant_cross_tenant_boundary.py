@@ -27,6 +27,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B21 TransportExecutionService（月台交接 / 趟次 / 上架前置隔离）
   B22 ImportStagingService（导入暂存行落库 / 汇总 / 回写隔离）
   B23 ServiceAcceptanceService（验收事件 / 计划行回写 / 履约行推进隔离）
+  B24 PickupService（提货单查找 / 核销流水 / 履约行回写隔离）
 """
 
 from __future__ import annotations
@@ -2034,6 +2035,136 @@ def test_service_acceptance_cross_tenant_isolated(tmp_path):
     assert line_rows[1]['qty_fulfilled'] == pytest.approx(5.0)
 
 
+# ---------------------------------------------------------------------------
+# B24 PickupService（提货单 / 核销流水 / 履约行回写）
+# ---------------------------------------------------------------------------
+
+def test_pickup_cross_tenant_isolated(tmp_path, monkeypatch):
+    from meta.services.document_number_service import DocumentNumberService
+    from meta.services.pickup_service import PickupError, PickupService
+
+    monkeypatch.setattr(
+        DocumentNumberService, 'allocate_for',
+        lambda self, object_type, payload, required=False: 'PKU-20261216-000001')
+
+    ds = _ds(tmp_path, 'pickup_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE fulfillment_orders (id INTEGER PRIMARY KEY, '
+            'fulfillment_no TEXT, order_id INTEGER, fulfillment_type TEXT, '
+            'execution_channel TEXT, status TEXT, fulfillment_derived_at TEXT, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_order_lines (id INTEGER PRIMARY KEY, '
+            'fulfillment_order_id INTEGER, order_line_id INTEGER, '
+            'superseded_by_line_id INTEGER, item_id INTEGER, uom_id INTEGER, '
+            'location_id INTEGER, qty_requested REAL, qty_fulfilled REAL, '
+            'qty_cancelled REAL, status TEXT, picked_up_at TEXT, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_pickups (id INTEGER PRIMARY KEY, '
+            'fulfillment_order_id INTEGER, pickup_code TEXT, pickup_mode TEXT, '
+            'pickup_location_id INTEGER, authorized_pickup_name TEXT, '
+            'authorized_pickup_phone TEXT, ready_at TEXT, '
+            'pickup_expires_at TEXT, picked_up_at TEXT, '
+            'pickup_operator_id TEXT, status TEXT, created_at TEXT, '
+            'updated_at TEXT, created_by TEXT, updated_by TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_pickup_lines (id INTEGER PRIMARY KEY, '
+            'fulfillment_pickup_id INTEGER, fulfillment_line_id INTEGER, '
+            'seq INTEGER, qty_picked REAL, picked_at TEXT, operator_id TEXT, '
+            'idempotency_key TEXT, created_at TEXT, created_by TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE change_events (id INTEGER PRIMARY KEY, '
+            'object_type TEXT, object_id INTEGER, event_type TEXT, '
+            'changed_fields TEXT, old_values TEXT, new_values TEXT, '
+            'payload TEXT, channels TEXT, status TEXT, '
+            'retry_count INTEGER DEFAULT 0, created_at TEXT, '
+            'delivered_at TEXT, audit_log_id INTEGER, retention_until TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 租户 1：履约单 100 + 履约行 900
+        ds.execute("INSERT INTO fulfillment_orders (id, fulfillment_no, "
+                   "order_id, status, tenant_id) "
+                   "VALUES (100, 'FO-T1', 10, 'in_progress', 1)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+                   "order_line_id, qty_requested, qty_fulfilled, qty_cancelled, "
+                   "status, tenant_id) VALUES (900, 100, 501, 10, 0, 0, 'packed', 1)")
+        # 租户 2：履约单 200 + 履约行 910
+        ds.execute("INSERT INTO fulfillment_orders (id, fulfillment_no, "
+                   "order_id, status, tenant_id) "
+                   "VALUES (200, 'FO-T2', 20, 'in_progress', 2)")
+        ds.execute("INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+                   "order_line_id, qty_requested, qty_fulfilled, qty_cancelled, "
+                   "status, tenant_id) VALUES (910, 200, 502, 8, 0, 0, 'packed', 2)")
+
+    svc = PickupService(ds)
+
+    with tenant_scope(1):
+        with pytest.raises(PickupError) as exc:
+            svc.ensure_pickup(200)
+        assert exc.value.rule == 'PICKUP_ORDER_NOT_FOUND'
+        p1 = svc.ensure_pickup(100)
+        assert p1['fulfillment_order_id'] == 100
+
+    with tenant_scope(2):
+        with pytest.raises(PickupError) as exc2:
+            svc.ensure_pickup(100)
+        assert exc2.value.rule == 'PICKUP_ORDER_NOT_FOUND'
+        p2 = svc.ensure_pickup(200)
+        assert p2['fulfillment_order_id'] == 200
+
+    with tenant_scope(1):
+        # 租户 2 提货单不可见
+        with pytest.raises(PickupError) as exc3:
+            svc.mark_ready(p2['id'])
+        assert exc3.value.rule == 'PICKUP_NOT_FOUND'
+        svc.mark_ready(p1['id'])
+        # 租户 2 履约行不可见
+        with pytest.raises(PickupError) as exc4:
+            svc.confirm_pickup(100, 'req-t1-cross',
+                               [{'fulfillment_line_id': 910, 'qty_picked': 1}])
+        assert exc4.value.rule == 'PICKUP_LINE_NOT_FOUND'
+        # 租户 2 履约单不可见
+        with pytest.raises(PickupError) as exc5:
+            svc.confirm_pickup(200, 'req-t1-cross2',
+                               [{'fulfillment_line_id': 900, 'qty_picked': 1}])
+        assert exc5.value.rule == 'PICKUP_ORDER_NOT_FOUND'
+        done = svc.confirm_pickup(100, 'req-t1',
+                                  [{'fulfillment_line_id': 900, 'qty_picked': 4}])
+        assert done['pickup_lines'][0]['qty_picked'] == pytest.approx(4.0)
+
+    with tenant_scope(2):
+        svc.mark_ready(p2['id'])
+        done2 = svc.confirm_pickup(200, 'req-t2',
+                                   [{'fulfillment_line_id': 910, 'qty_picked': 3}])
+        assert done2['pickup_lines'][0]['qty_picked'] == pytest.approx(3.0)
+
+    pickup_rows = ds.query(
+        'SELECT id, fulfillment_order_id, tenant_id FROM fulfillment_pickups '
+        'ORDER BY id')
+    assert [(r['fulfillment_order_id'], r['tenant_id']) for r in pickup_rows] == [
+        (100, 1), (200, 2)]
+
+    pl_rows = ds.query(
+        'SELECT fulfillment_line_id, tenant_id FROM fulfillment_pickup_lines '
+        'ORDER BY id')
+    assert [(r['fulfillment_line_id'], r['tenant_id']) for r in pl_rows] == [
+        (900, 1), (910, 2)]
+
+    line_rows = ds.query(
+        'SELECT id, status, qty_fulfilled, tenant_id FROM fulfillment_order_lines '
+        'ORDER BY id')
+    assert [(r['id'], r['status'], r['tenant_id']) for r in line_rows] == [
+        (900, 'partially_fulfilled', 1), (910, 'partially_fulfilled', 2)]
+    assert line_rows[0]['qty_fulfilled'] == pytest.approx(4.0)
+    assert line_rows[1]['qty_fulfilled'] == pytest.approx(3.0)
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2059,6 +2190,7 @@ def test_all_case_tables_are_tenant_scoped():
         'task_groups', 'transport_handovers',
         'import_staging_rows',
         'service_events', 'fulfillment_orders',
+        'fulfillment_pickups', 'fulfillment_pickup_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
