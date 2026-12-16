@@ -35,7 +35,19 @@ REFUND_CHANNELS = {
     'offline': ('cash', 'authorized'),
     'manual': ('manual',),
 }
-RETURN_DISPOSITIONS = ('restock', 'inspection', 'scrap')
+RETURN_DISPOSITIONS = (
+    'restock', 'inspection', 'scrap', 'refurbish', 'quarantine',
+    'return_to_vendor',
+)
+DISPOSITION_STOCK_STATUS = {
+    'restock': 'unrestricted',
+    'inspection': 'inspection',
+    'refurbish': 'inspection',
+    'quarantine': 'inspection',
+    'scrap': None,
+    'return_to_vendor': 'blocked',
+}
+RETURN_FEE_TYPES = ('restocking', 'return_shipping', 'manual')
 PLATFORM_SYNC_STATES = ('pending', 'synced', 'failed')
 
 DEFAULT_WINDOW_DAYS = 7
@@ -50,6 +62,9 @@ STATE_INSPECTED = 'after_sale_inspected'
 STATE_REFUND = 'after_sale_refund_requested'
 STATE_PLATFORM_SYNC = 'after_sale_platform_sync'
 STATE_PLATFORM_OVERDUE = 'after_sale_platform_overdue'
+STATE_DISPOSITION = 'after_sale_disposition'
+STATE_CHARGEBACK = 'after_sale_chargeback'
+STATE_EARLY_REFUND = 'after_sale_early_refund'
 
 EVENT_REQUESTED = 'omni.after_sale.requested'
 EVENT_APPROVED = 'omni.after_sale.approved'
@@ -504,7 +519,222 @@ class OmniAfterSaleService:
             'is_logistics_intercepted': as_bool(payload.get('is_logistics_intercepted')),
             'payment_status': payload.get('payment_status') or (
                 (source.get('order') or {}).get('payment_status')),
+            'buyer_tier': payload.get('buyer_tier'),
+            'return_rate': payload.get('return_rate'),
+            'return_count_90d': payload.get('return_count_90d'),
+            'warranty_status': payload.get('warranty_status'),
+            'disposition_suggested': payload.get('disposition_suggested'),
         }
+
+    @staticmethod
+    def _source_ref(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            'source_type': snapshot.get('source_type') or 'sales_order',
+            'source_id': snapshot.get('source_id'),
+            'line_id': snapshot.get('line_id'),
+        }
+
+    def _record_rule_action(self, source: Dict[str, Any], trace_key: str,
+                            action_type: str, action_result: Any,
+                            outcome: str = 'applied', matched: bool = True,
+                            rule_hit: Optional[Dict[str, Any]] = None,
+                            actor: Any = None, moment: Optional[str] = None
+                            ) -> None:
+        """新扩展动作写 rule_hit_log（同 trace 追加 action_type 后缀，只追加）。"""
+        rule_id = as_int((rule_hit or {}).get('rule_id')) if rule_hit else 0
+        rule_version = (as_int((rule_hit or {}).get('rule_version'), 1)
+                        if rule_hit else 1)
+        trace = '%s:%s:%s' % (trace_key, action_type, outcome)
+        if isinstance(action_result, dict) and action_result.get('reason') \
+                and outcome != 'applied':
+            trace = '%s:%s' % (trace, action_result.get('reason'))
+        try:
+            self.policy.log_rule_hit(
+                rule_id, rule_version, 'after_sale',
+                source.get('source_type') or 'sales_order',
+                as_int(source.get('source_id')) or 0,
+                source.get('line_id'),
+                trace, matched, outcome,
+                {'action': action_type, 'result': action_result},
+                decided_at=moment or now(),
+                actor=str(actor) if actor else None)
+        except Exception:  # noqa: BLE001 - 留痕失败不阻断售后执行
+            pass
+
+    def _compute_return_fee(self, params: Dict[str, Any],
+                            context: Dict[str, Any],
+                            source: Dict[str, Any]
+                            ) -> Optional[Dict[str, Any]]:
+        if not params:
+            return None
+        fee_type = str(params.get('fee_type') or 'manual')
+        if fee_type not in RETURN_FEE_TYPES:
+            raise OmniError('AFTER_SALE_RETURN_FEE_INVALID', '退货费类型非法',
+                            {'fee_type': fee_type,
+                             'allowed': list(RETURN_FEE_TYPES)}, http_status=400)
+        waive_on = str(params.get('waive_on') or '').strip()
+        waived = False
+        waive_reason = None
+        if waive_on == 'quality_issue' and as_bool(context.get('is_quality_issue')):
+            waived, waive_reason = True, 'quality_issue'
+        elif waive_on == 'warranty' and str(
+                context.get('warranty_status') or '') == 'active':
+            waived, waive_reason = True, 'warranty'
+        elif waive_on == 'tier' and context.get('buyer_tier') is not None:
+            tiers = params.get('waive_tiers')
+            tier_value = context.get('buyer_tier')
+            if isinstance(tiers, (list, tuple, set)):
+                allowed = {str(item) for item in tiers}
+                if str(tier_value) in allowed:
+                    waived, waive_reason = True, 'tier'
+            elif tiers is None or str(tiers) == str(tier_value):
+                waived, waive_reason = True, 'tier'
+        base = as_float(source.get('amount'), 0.0) or as_float(
+            context.get('refund_amount'), 0.0)
+        amount = 0.0
+        if params.get('rate') is not None:
+            amount = base * as_float(params.get('rate'), 0.0)
+        if params.get('amount') is not None:
+            amount = as_float(params.get('amount'), 0.0)
+        cap = params.get('cap_amount')
+        if cap is not None:
+            amount = min(amount, as_float(cap, 0.0))
+        amount = round(max(amount, 0.0), 2)
+        if waived:
+            amount = 0.0
+        return {
+            'fee_type': fee_type, 'amount': amount,
+            'rate': params.get('rate'), 'cap_amount': cap,
+            'waived': waived, 'waive_reason': waive_reason,
+            'waive_on': waive_on or None,
+        }
+
+    @staticmethod
+    def _parse_evidence(payload: Dict[str, Any]) -> List[str]:
+        evidence: List[str] = []
+        for key in ('evidence', 'evidence_refs', 'evidence_ref',
+                    'attachment_ids', 'attachments', 'case_evidence'):
+            value = payload.get(key)
+            if value in (None, '', []):
+                continue
+            items = value if isinstance(value, (list, tuple)) else [value]
+            for item in items:
+                text = str(item or '').strip()
+                if text and text not in evidence:
+                    evidence.append(text)
+        return evidence
+
+    @staticmethod
+    def _chargeback_amount(rule: Dict[str, Any], snapshot: Dict[str, Any],
+                           diff_qty: float) -> float:
+        raw = rule.get('amount_rule')
+        amount = 0.0
+        if isinstance(raw, dict):
+            mode = str(raw.get('mode') or raw.get('type') or 'fixed')
+            value = raw.get('amount', raw.get('value', 0))
+            if mode in ('per_unit', 'per_qty', 'per_item'):
+                amount = as_float(value, 0.0) * max(diff_qty, 0.0)
+            elif mode in ('rate', 'ratio'):
+                base = as_float(snapshot.get('amount'), 0.0)
+                rate = raw.get('rate', value)
+                amount = base * as_float(rate, 0.0)
+            else:
+                amount = as_float(value, 0.0)
+        elif raw is not None:
+            amount = as_float(raw, 0.0)
+        else:
+            amount = as_float(rule.get('amount'), 0.0)
+        if rule.get('cap_amount') is not None:
+            amount = min(amount, as_float(rule.get('cap_amount'), 0.0))
+        limit = as_float(snapshot.get('amount'), 0.0)
+        if limit > EPS:
+            amount = min(amount, limit)
+        return round(max(amount, 0.0), 2)
+
+    def _evaluate_chargeback(self, case: Dict[str, Any],
+                             snapshot: Dict[str, Any],
+                             payload: Dict[str, Any],
+                             diff_qty: float, moment: str, actor: str
+                             ) -> Optional[Dict[str, Any]]:
+        rule = snapshot.get('chargeback')
+        if not isinstance(rule, dict) or not rule:
+            return None
+        case_id = as_int(case.get('id'))
+        trace = str(snapshot.get('trace_key') or 'after_sale:%s'
+                    % case.get('case_no'))
+        source = self._source_ref(snapshot)
+        if diff_qty <= EPS and payload.get('discrepancy_amount') in (None, '', 0):
+            result = {'status': 'skipped', 'reason': 'no_inspection_difference',
+                      'amount': 0.0}
+            self._record_rule_action(source, trace, 'chargeback_deduction',
+                                     result, outcome='skipped',
+                                     actor=actor, moment=moment)
+            return result
+        require_evidence = as_bool(rule.get('require_evidence'), True)
+        evidence = self._parse_evidence(payload)
+        if require_evidence and not evidence:
+            result = {'status': 'blocked',
+                      'error_code': 'AFTER_SALE_CHARGEBACK_NO_EVIDENCE',
+                      'reason': rule.get('reason')}
+            self._record_rule_action(source, trace, 'chargeback_deduction',
+                                     result, outcome='blocked',
+                                     actor=actor, moment=moment)
+            self._audit(case_id, STATE_CHARGEBACK, result, actor=actor,
+                        moment=moment)
+            raise OmniError(
+                'AFTER_SALE_CHARGEBACK_NO_EVIDENCE',
+                'chargeback 扣款缺少验收证据/差异依据，拒绝自动扣款',
+                {'case_id': case_id, 'reason': rule.get('reason')},
+                http_status=409)
+        amount = self._chargeback_amount(rule, snapshot, diff_qty)
+        if payload.get('discrepancy_amount') not in (None, ''):
+            amount = min(amount or as_float(payload.get('discrepancy_amount')),
+                         as_float(payload.get('discrepancy_amount')))
+        threshold = as_float(snapshot.get('approval_threshold'),
+                             DEFAULT_APPROVAL_THRESHOLD)
+        approved = (as_bool(payload.get('chargeback_approved'))
+                    or as_bool(payload.get('approved'))
+                    or bool(payload.get('approval_id')))
+        result: Dict[str, Any] = {
+            'status': 'applied', 'reason': rule.get('reason'),
+            'amount': amount, 'evidence': evidence,
+            'amount_rule': rule.get('amount_rule'),
+            'require_evidence': require_evidence,
+            'threshold': threshold,
+        }
+        if amount > threshold + EPS and not approved:
+            task_code = self._make_task(
+                'after_sale_chargeback_approval:%s' % case_id,
+                '售后扣款超阈值待审批：%s' % case.get('case_no'),
+                'channel_order_exception',
+                {'case_id': case_id, 'case_no': case.get('case_no'),
+                 'amount': amount, 'threshold': threshold,
+                 'reason': rule.get('reason'), 'evidence': evidence},
+                moment, priority='P1')
+            approval_id = None
+            if self._has_table('approvals'):
+                try:
+                    approval_id = self._insert('approvals', {
+                        'status': 'pending', 'approval_type': 'chargeback_deduction',
+                        'object_type': 'case', 'object_id': case_id,
+                        'requested_by': actor, 'created_at': moment,
+                        'tenant_id': tenant_id(),
+                    })
+                except Exception:  # noqa: BLE001
+                    approval_id = None
+            result.update({'status': 'pending_approval',
+                           'approval_task_id': task_code,
+                           'approval_id': approval_id or None})
+            self._record_rule_action(source, trace, 'chargeback_deduction',
+                                     result, outcome='blocked',
+                                     actor=actor, moment=moment)
+        else:
+            self._record_rule_action(source, trace, 'chargeback_deduction',
+                                     result, outcome='applied',
+                                     actor=actor, moment=moment)
+        self._audit(case_id, STATE_CHARGEBACK, result, actor=actor,
+                    moment=moment)
+        return result
 
     def _decide(self, source: Dict[str, Any], payload: Dict[str, Any],
                 as_of: datetime, trace_key: str) -> Dict[str, Any]:
@@ -533,6 +763,10 @@ class OmniAfterSaleService:
         refund_params: Optional[Dict[str, Any]] = None
         inspect_params: Optional[Dict[str, Any]] = None
         sync_params: Optional[Dict[str, Any]] = None
+        return_fee_params: Optional[Dict[str, Any]] = None
+        chargeback_params: Optional[Dict[str, Any]] = None
+        early_refund_params: Optional[Dict[str, Any]] = None
+        disposition_params: Optional[Dict[str, Any]] = None
         for action in actions:
             atype = str(action.get('type') or '')
             params = dict(action.get('params') or {})
@@ -550,12 +784,29 @@ class OmniAfterSaleService:
                 inspect_params = params
             elif atype == 'require_platform_sync':
                 sync_params = params
-        window_days = None
+            elif atype == 'apply_return_fee':
+                return_fee_params = params
+            elif atype == 'chargeback_deduction':
+                chargeback_params = params
+            elif atype == 'early_refund_on_first_scan':
+                early_refund_params = params
+            elif atype == 'assign_disposition':
+                disposition_params = params
+        window_candidates: List[int] = []
         if allow_return is not None:
             raw_window = allow_return.get('window_days',
                                           allow_return.get('max_days_since_delivered'))
             if raw_window is not None:
-                window_days = as_int(raw_window, DEFAULT_WINDOW_DAYS)
+                window_candidates.append(as_int(raw_window, DEFAULT_WINDOW_DAYS))
+            for key in ('platform_window_days', 'platform_return_window_days',
+                        'channel_window_days'):
+                if allow_return.get(key) is not None:
+                    window_candidates.append(as_int(allow_return.get(key)))
+        for key in ('platform_window_days', 'platform_return_window_days',
+                    'channel_window_days'):
+            if payload.get(key) is not None:
+                window_candidates.append(as_int(payload.get(key)))
+        window_days = min(window_candidates) if window_candidates else None
         days_delivered = context['days_since_delivered']
         can_exchange = after_sale_type == 'exchange' and exchange_action is not None \
             and as_bool(exchange_action.get('allowed'), True)
@@ -627,6 +878,15 @@ class OmniAfterSaleService:
                 'rule_key': hit.get('rule_key'),
                 'rule_version': hit.get('rule_version'),
             })
+        if disposition_params is not None:
+            suggested = str(disposition_params.get('disposition') or '')
+            if suggested not in RETURN_DISPOSITIONS:
+                raise OmniError(
+                    'AFTER_SALE_DISPOSITION_INVALID', '库存处置方式非法',
+                    {'disposition': suggested,
+                     'allowed': list(RETURN_DISPOSITIONS)}, http_status=400)
+        return_fee = self._compute_return_fee(
+            return_fee_params, context, source) if return_fee_params else None
         return {
             'decision': 'rejected' if rejection_code else 'accepted',
             'can_return': bool(can_return) and not rejection_code,
@@ -651,6 +911,16 @@ class OmniAfterSaleService:
             'approval_threshold': threshold,
             'external_order_no': source.get('external_order_no'),
             'shop_id': source.get('shop_id'),
+            'return_fee': return_fee,
+            'chargeback': dict(chargeback_params) if chargeback_params else None,
+            'early_refund': dict(early_refund_params) if early_refund_params else None,
+            'assign_disposition': dict(disposition_params)
+            if disposition_params else None,
+            'buyer_tier': context.get('buyer_tier'),
+            'return_rate': context.get('return_rate'),
+            'return_count_90d': context.get('return_count_90d'),
+            'warranty_status': context.get('warranty_status'),
+            'disposition_suggested': context.get('disposition_suggested'),
         }
 
     # ------------------------------------------------------------------ case helpers
@@ -828,6 +1098,13 @@ class OmniAfterSaleService:
                 'reason_text': decision.get('rejection_message'),
             }, actor=actor, moment=moment)
         else:
+            if decision.get('return_fee') is not None:
+                fee = decision.get('return_fee') or {}
+                self._record_rule_action(
+                    self._source_ref(snapshot), trace_key,
+                    'apply_return_fee', fee,
+                    outcome='applied' if as_float(fee.get('amount')) > EPS
+                    else 'skipped', actor=actor, moment=moment)
             self._emit(case_id, EVENT_REQUESTED, {
                 'case_id': case_id, 'sales_order_id': source['source_id']
                 if source['source_type'] == 'sales_order' else None,
@@ -1003,6 +1280,10 @@ class OmniAfterSaleService:
             'refund_mode': snapshot.get('refund_mode'),
             'require_inspection': snapshot.get('require_inspection'),
             'approved_amount': amount,
+            'return_fee': snapshot.get('return_fee'),
+            'chargeback': snapshot.get('chargeback'),
+            'early_refund': snapshot.get('early_refund'),
+            'assign_disposition': snapshot.get('assign_disposition'),
         }
         if after_sale_type in ('return', 'exchange'):
             if snapshot.get('source_type') == 'retail_transaction':
@@ -1442,8 +1723,18 @@ class OmniAfterSaleService:
                              'defective_qty': defective_qty,
                              'hold_qty': hold_qty}, http_status=400)
         sellable_qty = round(inspect_qty - defective_qty - hold_qty, 6)
-        disposition = str(payload.get('disposition')
-                          or self._first_disposition(execution) or 'restock')
+        assign_rule = snapshot.get('assign_disposition') or {}
+        if not isinstance(assign_rule, dict):
+            assign_rule = {}
+        if payload.get('disposition'):
+            disposition_source = 'payload'
+            disposition = str(payload.get('disposition'))
+        elif assign_rule.get('disposition'):
+            disposition_source = 'rule'
+            disposition = str(assign_rule.get('disposition'))
+        else:
+            disposition_source = 'default'
+            disposition = str(self._first_disposition(execution) or 'restock')
         if disposition not in RETURN_DISPOSITIONS:
             raise OmniError('AFTER_SALE_DISPOSITION_INVALID', '库存处置方式非法',
                             {'disposition': disposition,
@@ -1453,16 +1744,22 @@ class OmniAfterSaleService:
             raise OmniError('AFTER_SALE_DISPOSITION_INVALID', '不良品处置方式非法',
                             {'defective_disposition': defective_disposition},
                             http_status=400)
+        diff_qty = round(max(
+            defective_qty + hold_qty + max(total_qty - inspect_qty, 0.0),
+            as_float(payload.get('discrepancy_qty'), 0.0), 0.0), 6)
+        chargeback_result = self._evaluate_chargeback(
+            case, snapshot, payload, diff_qty, moment, actor_name)
         movements = [
             {'kind': 'sellable', 'qty': sellable_qty,
-             'stock_status': {'restock': 'unrestricted',
-                              'inspection': 'inspection'}.get(disposition)},
+             'stock_status': DISPOSITION_STOCK_STATUS.get(disposition)},
             {'kind': 'hold', 'qty': hold_qty, 'stock_status': 'inspection'},
             {'kind': 'defective', 'qty': defective_qty,
              'stock_status': 'inspection'
              if defective_disposition == 'inspection' else None},
         ]
         location_id = as_int(payload.get('location_id')
+                             or payload.get('target_location_id')
+                             or assign_rule.get('target_location_id')
                              or execution.get('return_location_id')
                              or snapshot.get('return_location_id'))
         postings = self._post_inbound(as_int(case.get('id')), snapshot,
@@ -1472,12 +1769,27 @@ class OmniAfterSaleService:
             'inspect_qty': inspect_qty, 'defective_qty': defective_qty,
             'hold_qty': hold_qty, 'sellable_qty': sellable_qty,
             'disposition': disposition,
+            'disposition_source': disposition_source,
+            'stock_status': DISPOSITION_STOCK_STATUS.get(disposition),
+            'disposition_rule': assign_rule or None,
             'defective_disposition': defective_disposition,
             'location_id': location_id,
             'postings': postings,
+            'chargeback': chargeback_result,
             'note': str(payload.get('note') or '')[:500],
             'inspected_by': actor_name, 'inspected_at': moment,
         }
+        trace = str(snapshot.get('trace_key') or 'after_sale:%s'
+                    % case.get('case_no'))
+        if assign_rule:
+            self._record_rule_action(
+                self._source_ref(snapshot), trace, 'assign_disposition', {
+                    'disposition': disposition,
+                    'disposition_source': disposition_source,
+                    'stock_status': DISPOSITION_STOCK_STATUS.get(disposition),
+                    'target_location_id': location_id,
+                    'postings': postings,
+                }, outcome='applied', actor=actor_name, moment=moment)
         if payload.get('photos'):
             result['photos'] = payload.get('photos')
         self._audit(case.get('id'), STATE_INSPECTED, result,
@@ -1581,6 +1893,29 @@ class OmniAfterSaleService:
                             '退款金额超过剩余可退金额',
                             {'amount': requested_amount, 'remaining': remaining,
                              'total_amount': total_amount}, http_status=409)
+        approved_payload = (self._latest(events, STATE_APPROVED)
+                            or {}).get('payload') or {}
+        return_fee = snapshot.get('return_fee') \
+            or approved_payload.get('return_fee') or {}
+        return_fee = return_fee if isinstance(return_fee, dict) else {}
+        fee_amount = 0.0 if as_bool(return_fee.get('waived')) else round(
+            as_float(return_fee.get('amount'), 0.0), 2)
+        inspected_payload = (self._latest(events, STATE_INSPECTED)
+                             or {}).get('payload') or {}
+        chargeback = inspected_payload.get('chargeback') or {}
+        chargeback = chargeback if isinstance(chargeback, dict) else {}
+        chargeback_amount = round(
+            as_float(chargeback.get('amount'), 0.0), 2) \
+            if str(chargeback.get('status') or '') == 'applied' else 0.0
+        deduction_total = round(fee_amount + chargeback_amount, 2)
+        net_amount = round(requested_amount - deduction_total, 2)
+        if net_amount <= EPS:
+            raise OmniError(
+                'AFTER_SALE_REFUND_AMOUNT_INVALID',
+                '扣除退货费/扣款后净退款金额必须大于 0',
+                {'amount': requested_amount, 'return_fee': fee_amount,
+                 'chargeback_deduction': chargeback_amount,
+                 'net_amount': net_amount}, http_status=400)
         if self.refund_port is None:
             raise OmniError('AFTER_SALE_REFUND_PORT_UNAVAILABLE',
                             '退款端口未配置（fail-closed）',
@@ -1588,6 +1923,12 @@ class OmniAfterSaleService:
         record: Dict[str, Any] = {
             'refund_seq': seq, 'mode': mode, 'channel': channel,
             'amount': requested_amount,
+            'gross_amount': requested_amount,
+            'return_fee': fee_amount,
+            'chargeback_deduction': chargeback_amount,
+            'net_amount': net_amount,
+            'return_fee_detail': return_fee or None,
+            'chargeback_detail': chargeback or None,
             'currency': snapshot.get('currency') or case.get('currency') or 'CNY',
             'status': 'pending_l1', 'requested_at': moment,
             'requested_by': actor_name, 'provider_ref': None, 'error': None,
@@ -1596,6 +1937,12 @@ class OmniAfterSaleService:
             request = {
                 'case_id': case.get('id'), 'case_no': case.get('case_no'),
                 'refund_seq': seq, 'amount': requested_amount,
+                'gross_amount': requested_amount,
+                'return_fee': fee_amount,
+                'chargeback_deduction': chargeback_amount,
+                'net_amount': net_amount,
+                'return_fee_detail': return_fee or None,
+                'chargeback_deduction_detail': chargeback or None,
                 'currency': record['currency'], 'mode': mode,
                 'channel': channel,
                 'source_type': snapshot.get('source_type'),
@@ -1649,6 +1996,301 @@ class OmniAfterSaleService:
         detail['refund'] = record
         detail['idempotent'] = False
         return detail
+
+    # ------------------------------------------------------------------ 首扫即退 / 处置
+    def early_refund_on_first_scan(self, case_id: Any,
+                                   payload: Optional[Dict[str, Any]] = None,
+                                   actor: Any = None) -> Dict[str, Any]:
+        """承运商首扫触发：阈值/风控/审批全过才发起退款，否则回落收货后退款。"""
+        payload = dict(payload or {})
+        case = self._after_sale_case(case_id)
+        events = self._events(case.get('id'))
+        if self._latest(events, STATE_REJECTED):
+            raise OmniError('AFTER_SALE_ALREADY_REJECTED',
+                            '售后申请已被拒绝，不可首扫即退',
+                            {'case_id': case.get('id')}, http_status=409)
+        snapshot = (self._latest(events, STATE_PREJUDGE) or {}).get('payload') or {}
+        if not snapshot:
+            raise OmniError('AFTER_SALE_PREJUDGE_MISSING', '缺少售后预判快照',
+                            {'case_id': case.get('id')}, http_status=409)
+        raw_as_of = payload.get('as_of') or payload.get('now')
+        moment = (_parse_dt(raw_as_of) or _parse_dt(now())
+                  or datetime.now()).strftime('%Y-%m-%d %H:%M:%S')
+        actor_name = str(actor or 'system:omni')
+        trace = str(snapshot.get('trace_key') or 'after_sale:%s'
+                    % case.get('case_no'))
+        source = self._source_ref(snapshot)
+        rule = snapshot.get('early_refund')
+        rule = rule if isinstance(rule, dict) else {}
+        amount = as_float(payload.get('amount'),
+                          as_float(snapshot.get('amount'), 0.0))
+        threshold = as_float(snapshot.get('approval_threshold'),
+                             DEFAULT_APPROVAL_THRESHOLD)
+
+        def _blocked(reason: str, message: str,
+                     extra: Optional[Dict[str, Any]] = None) -> None:
+            details: Dict[str, Any] = {
+                'case_id': case.get('id'), 'reason': reason,
+                'fallback': 'refund_after_receipt',
+                'error_code': 'AFTER_SALE_EARLY_REFUND_BLOCKED',
+                'amount': amount, 'threshold': threshold,
+            }
+            if extra:
+                details.update(extra)
+            result = dict(details)
+            result['status'] = 'blocked'
+            self._record_rule_action(
+                source, trace, 'early_refund_on_first_scan', result,
+                outcome='blocked', matched=bool(rule), actor=actor_name,
+                moment=moment)
+            self._audit(case.get('id'), STATE_EARLY_REFUND, result,
+                        actor=actor_name, moment=moment)
+            if reason == 'APPROVAL_REQUIRED':
+                self._make_task(
+                    'after_sale_early_refund_approval:%s' % case.get('id'),
+                    '首扫即退待审批：%s' % case.get('case_no'),
+                    'channel_order_exception',
+                    {'case_id': case.get('id'), 'case_no': case.get('case_no'),
+                     'amount': amount, 'threshold': threshold},
+                    moment, priority='P1')
+            raise OmniError('AFTER_SALE_EARLY_REFUND_BLOCKED', message,
+                            details, http_status=409)
+
+        if not rule:
+            _blocked('NO_EARLY_REFUND_RULE',
+                     '未配置首扫即退策略，回落收货后退款')
+        max_amount = rule.get('max_amount')
+        if max_amount is not None and amount > as_float(max_amount, 0.0) + EPS:
+            _blocked('AMOUNT_EXCEEDS_MAX',
+                     '首扫即退金额超过阈值，回落收货后退款',
+                     {'max_amount': as_float(max_amount, 0.0)})
+        max_rate = rule.get('max_rate')
+        return_rate = payload.get('return_rate')
+        if return_rate is None:
+            return_rate = snapshot.get('return_rate')
+        if max_rate is not None:
+            if return_rate is None:
+                _blocked('RISK_FIELD_MISSING',
+                         '缺少退货率字段，首扫即退 fail-closed',
+                         {'max_rate': as_float(max_rate, 0.0)})
+            if as_float(return_rate, 0.0) > as_float(max_rate, 0.0) + EPS:
+                _blocked('RETURN_RATE_EXCEEDED',
+                         '退货率超过首扫即退阈值，回落收货后退款',
+                         {'max_rate': as_float(max_rate, 0.0),
+                          'return_rate': as_float(return_rate, 0.0)})
+        if as_bool(payload.get('is_blacklisted')) or as_bool(
+                payload.get('risk_blacklisted')):
+            _blocked('RISK_BLACKLISTED', '买家命中风控黑名单，回落收货后退款')
+        require_risk_pass = as_bool(rule.get('require_risk_pass'), True)
+        risk_pass = payload.get('risk_pass')
+        if risk_pass is None:
+            risk_pass = snapshot.get('risk_pass')
+        if require_risk_pass and not as_bool(risk_pass, False):
+            _blocked('RISK_NOT_PASSED',
+                     '风控未通过或缺少风控结论，回落收货后退款')
+        approved = (as_bool(payload.get('approved'))
+                    or bool(payload.get('approval_id')))
+        if amount > threshold + EPS and not approved:
+            _blocked('APPROVAL_REQUIRED',
+                     '首扫即退金额超过审批阈值，回落收货后退款',
+                     {'approval_threshold': threshold})
+        existing_refunds = self._collect_refunds(events)
+        raw_seq = payload.get('refund_seq') if payload.get(
+            'refund_seq') is not None else payload.get('seq')
+        if raw_seq is None:
+            for item in existing_refunds:
+                if item.get('early_refund') and str(
+                        item.get('status') or '') in (
+                            'pending_l1', 'submitted', 'succeeded', 'processing'):
+                    detail = self.get_after_sale(case.get('id'))
+                    detail['refund'] = item
+                    detail['idempotent'] = True
+                    return detail
+            seq = max([as_int(x.get('refund_seq'), 0)
+                       for x in existing_refunds] or [0]) + 1
+        else:
+            seq = as_int(raw_seq, 0)
+            if seq <= 0:
+                raise OmniError('AFTER_SALE_REFUND_SEQ_INVALID', '退款序号非法',
+                                {'refund_seq': raw_seq}, http_status=400)
+            prev = self._latest_refund(events, seq)
+            if prev and str((prev.get('payload') or {}).get('status') or '') in (
+                    'pending_l1', 'submitted', 'succeeded', 'processing'):
+                detail = self.get_after_sale(case.get('id'))
+                detail['refund'] = prev.get('payload') or {}
+                detail['idempotent'] = True
+                return detail
+        mode = str(snapshot.get('refund_mode') or 'original')
+        channel = str(snapshot.get('refund_channel') or (
+            'online_original' if mode == 'original' else (
+                'cash' if mode == 'offline' else 'manual')))
+        return_fee = snapshot.get('return_fee') or {}
+        fee_amount = 0.0 if as_bool(return_fee.get('waived')) else round(
+            as_float(return_fee.get('amount'), 0.0), 2)
+        inspected_payload = (self._latest(events, STATE_INSPECTED)
+                             or {}).get('payload') or {}
+        chargeback = inspected_payload.get('chargeback') or {}
+        chargeback_amount = round(
+            as_float(chargeback.get('amount'), 0.0), 2) \
+            if str(chargeback.get('status') or '') == 'applied' else 0.0
+        net_amount = round(amount - fee_amount - chargeback_amount, 2)
+        if net_amount <= EPS:
+            _blocked('NET_AMOUNT_INVALID',
+                     '扣除退货费/扣款后净退款金额必须大于 0',
+                     {'return_fee': fee_amount,
+                      'chargeback_deduction': chargeback_amount,
+                      'net_amount': net_amount})
+        if self.refund_port is None:
+            raise OmniError('AFTER_SALE_REFUND_PORT_UNAVAILABLE',
+                            '退款端口未配置（fail-closed）',
+                            {'case_id': case.get('id')}, http_status=503)
+        approved_payload = (self._latest(events, STATE_APPROVED)
+                            or {}).get('payload') or {}
+        record: Dict[str, Any] = {
+            'refund_seq': seq, 'mode': mode, 'channel': channel,
+            'amount': amount, 'gross_amount': amount,
+            'return_fee': fee_amount,
+            'chargeback_deduction': chargeback_amount,
+            'net_amount': net_amount,
+            'currency': snapshot.get('currency') or case.get('currency') or 'CNY',
+            'status': 'pending_l1', 'requested_at': moment,
+            'requested_by': actor_name, 'provider_ref': None, 'error': None,
+            'early_refund': True, 'trigger': 'first_scan',
+        }
+        try:
+            request = {
+                'case_id': case.get('id'), 'case_no': case.get('case_no'),
+                'refund_seq': seq, 'amount': amount, 'gross_amount': amount,
+                'return_fee': fee_amount,
+                'chargeback_deduction': chargeback_amount,
+                'net_amount': net_amount,
+                'currency': record['currency'], 'mode': mode,
+                'channel': channel,
+                'source_type': snapshot.get('source_type'),
+                'source_id': snapshot.get('source_id'),
+                'line_id': snapshot.get('line_id'),
+                'return_order_id': approved_payload.get('return_order_id'),
+                'retail_return_id': approved_payload.get('retail_return_id'),
+                'early_refund': True, 'trigger': 'first_scan',
+                'sla_hours': rule.get('sla_hours'),
+            }
+            if hasattr(self.refund_port, 'request_refund'):
+                response = self.refund_port.request_refund(request)
+            elif callable(self.refund_port):
+                response = self.refund_port(request)
+            else:
+                raise RuntimeError('refund_port 不支持调用')
+            response = response if isinstance(response, dict) else {
+                'refund_id': response}
+            record['status'] = str(response.get('status') or 'submitted')
+            record['provider_ref'] = (response.get('refund_id')
+                                      or response.get('provider_ref')
+                                      or response.get('id'))
+            if response.get('l1_refund_id'):
+                record['l1_refund_id'] = response.get('l1_refund_id')
+        except Exception as exc:  # noqa: BLE001
+            record['status'] = 'failed'
+            record['error'] = str(exc)[:300]
+            self._make_task(
+                'after_sale_refund_retry:%s:%s' % (case.get('id'), seq),
+                '售后退款重试：%s #%s' % (case.get('case_no'), seq),
+                'channel_order_exception',
+                {'case_id': case.get('id'), 'case_no': case.get('case_no'),
+                 'refund_seq': seq, 'amount': amount, 'mode': mode,
+                 'channel': channel, 'error': record['error'],
+                 'early_refund': True},
+                moment, priority='P1')
+        if record['status'] != 'failed':
+            self._finish_task('after_sale_refund_retry:%s:%s' % (
+                case.get('id'), seq), moment, {'refunded': True})
+        self._audit(case.get('id'), STATE_REFUND, record,
+                    actor=actor_name, field_name='refund:%s' % seq,
+                    moment=moment)
+        action_result = {
+            'status': 'allowed', 'amount': amount, 'net_amount': net_amount,
+            'refund_seq': seq, 'provider_status': record['status'],
+            'max_amount': max_amount, 'max_rate': max_rate,
+            'return_rate': return_rate, 'sla_hours': rule.get('sla_hours'),
+        }
+        self._record_rule_action(
+            source, trace, 'early_refund_on_first_scan', action_result,
+            outcome='applied' if record['status'] != 'failed' else 'fallback',
+            matched=True, actor=actor_name, moment=moment)
+        self._audit(case.get('id'), STATE_EARLY_REFUND, action_result,
+                    actor=actor_name, moment=moment)
+        self._emit(case.get('id'), EVENT_REFUND_REQUESTED, {
+            'case_id': case.get('id'), 'refund_seq': seq,
+            'amount': amount, 'net_amount': net_amount, 'mode': mode,
+            'channel': channel, 'status': record['status'],
+            'early_refund': True,
+        }, actor=actor_name, moment=moment)
+        self._case_service().touch_case(case.get('id'), actor=actor_name)
+        detail = self.get_after_sale(case.get('id'))
+        detail['refund'] = record
+        detail['idempotent'] = False
+        return detail
+
+    def assign_disposition(self, case_id: Any,
+                           payload: Optional[Dict[str, Any]] = None,
+                           actor: Any = None) -> Dict[str, Any]:
+        """售后处置：只调 InventoryPostingService 过账，不直写库存事实表。"""
+        payload = dict(payload or {})
+        case = self._after_sale_case(case_id)
+        events = self._events(case.get('id'))
+        if self._latest(events, STATE_REJECTED):
+            raise OmniError('AFTER_SALE_ALREADY_REJECTED',
+                            '售后申请已被拒绝，不可处置',
+                            {'case_id': case.get('id')}, http_status=409)
+        snapshot = (self._latest(events, STATE_PREJUDGE) or {}).get('payload') or {}
+        if not snapshot:
+            raise OmniError('AFTER_SALE_PREJUDGE_MISSING', '缺少售后预判快照',
+                            {'case_id': case.get('id')}, http_status=409)
+        assign_rule = snapshot.get('assign_disposition') or {}
+        if not isinstance(assign_rule, dict):
+            assign_rule = {}
+        disposition = str(payload.get('disposition')
+                          or assign_rule.get('disposition')
+                          or snapshot.get('disposition_suggested') or '')
+        if disposition not in RETURN_DISPOSITIONS:
+            raise OmniError('AFTER_SALE_DISPOSITION_INVALID', '库存处置方式非法',
+                            {'disposition': disposition,
+                             'allowed': list(RETURN_DISPOSITIONS)},
+                            http_status=400)
+        raw_as_of = payload.get('as_of') or payload.get('now')
+        moment = (_parse_dt(raw_as_of) or _parse_dt(now())
+                  or datetime.now()).strftime('%Y-%m-%d %H:%M:%S')
+        actor_name = str(actor or 'system:omni')
+        qty = as_float(payload.get('qty'), as_float(snapshot.get('qty'), 0.0))
+        location_id = as_int(
+            payload.get('target_location_id') or payload.get('location_id')
+            or assign_rule.get('target_location_id')
+            or snapshot.get('return_location_id'))
+        postings = self._post_inbound(
+            as_int(case.get('id')), snapshot,
+            {'location_id': location_id,
+             'item_id': payload.get('item_id') or snapshot.get('item_id'),
+             'uom_id': payload.get('uom_id') or snapshot.get('uom_id')},
+            moment, actor_name,
+            [{'kind': 'disposition', 'qty': qty,
+              'stock_status': DISPOSITION_STOCK_STATUS.get(disposition)}])
+        result = {
+            'case_id': as_int(case.get('id')), 'disposition': disposition,
+            'stock_status': DISPOSITION_STOCK_STATUS.get(disposition),
+            'target_location_id': location_id, 'qty': qty,
+            'postings': postings, 'assigned_by': actor_name,
+            'assigned_at': moment,
+        }
+        trace = str(snapshot.get('trace_key') or 'after_sale:%s'
+                    % case.get('case_no'))
+        self._record_rule_action(
+            self._source_ref(snapshot), trace + ':assign_disposition',
+            'assign_disposition', result, outcome='applied',
+            matched=bool(assign_rule), actor=actor_name, moment=moment)
+        self._audit(case.get('id'), STATE_DISPOSITION, result,
+                    actor=actor_name, moment=moment)
+        self._emit(case.get('id'), 'omni.after_sale.disposition_assigned',
+                   result, actor=actor_name, moment=moment)
+        return result
 
     # ------------------------------------------------------------------ 平台协同 / SLA
     def record_platform_sync(self, case_id: Any, payload: Dict[str, Any],

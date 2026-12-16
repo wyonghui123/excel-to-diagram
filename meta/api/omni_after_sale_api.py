@@ -260,6 +260,41 @@ def request_refund(case_id: int):
     return jsonify({'success': True, 'data': detail})
 
 
+@omni_after_sale_bp.route('/<int:case_id>/first-scan-refund',
+                          methods=['POST'])
+@omni_after_sale_bp.route('/<int:case_id>/early-refund', methods=['POST'])
+@require_permission('case:update')
+def early_refund_first_scan(case_id: int):
+    payload = _body()
+    try:
+        detail = _svc().early_refund_on_first_scan(
+            case_id, payload, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    _audit_view(case_id, 'after_sale_early_refund_submitted', {
+        'amount': payload.get('amount'),
+        'risk_pass': payload.get('risk_pass'),
+        'return_rate': payload.get('return_rate'),
+    })
+    return jsonify({'success': True, 'data': detail})
+
+
+@omni_after_sale_bp.route('/<int:case_id>/disposition', methods=['POST'])
+@require_permission('case:update')
+def assign_after_sale_disposition(case_id: int):
+    payload = _body()
+    try:
+        detail = _svc().assign_disposition(case_id, payload, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    _audit_view(case_id, 'after_sale_disposition_submitted', {
+        'disposition': payload.get('disposition'),
+        'target_location_id': payload.get('target_location_id'),
+        'qty': payload.get('qty'),
+    })
+    return jsonify({'success': True, 'data': detail})
+
+
 @omni_after_sale_bp.route('/<int:case_id>/platform-sync', methods=['POST'])
 @require_permission('case:update')
 def record_platform_sync(case_id: int):
