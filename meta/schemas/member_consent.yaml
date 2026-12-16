@@ -1,0 +1,350 @@
+# 会员同意/授权 (member_consent) — 全渠道 O4 · 同意合规
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5.5 / §4.7 / §11.3
+
+id: member_consent
+name: 会员同意授权
+table_name: member_consents
+description: 会员同意/授权当前态表（每次变更写 audit_logs）
+display_name_field: consent_type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 会员同意授权
+  category: business_object
+  business_key: [member_id, consent_type, channel]
+  aliases:
+    - 会员授权
+    - 同意记录
+    - Member Consent
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_member_consent_revoked_requires_time
+    actions: [crud_create, crud_update]
+  - name: omni_member_consent_member_active
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: member_id
+    name: 会员
+    type: integer
+    db_column: member_id
+    required: true
+    description: 会员账户 id
+    semantics:
+      meaning: 会员账户
+      display:
+        type: association
+        target_type: member_account
+        display_field: member_no
+    ui:
+      widget: select
+      relation: member_account
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: consent_type
+    name: 授权类型
+    type: string
+    db_column: consent_type
+    max_length: 32
+    required: true
+    enum_values: [privacy_policy, membership_terms, marketing_sms, marketing_push, marketing_email, platform_data_sharing]
+    description: 授权类型
+    semantics:
+      meaning: 授权类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_consent_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: channel
+    name: 采集渠道
+    type: string
+    db_column: channel
+    max_length: 32
+    required: true
+    default: global
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 授权采集渠道
+    semantics:
+      meaning: 采集渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: granted
+    enum_values: [granted, revoked]
+    description: 当前态
+    semantics:
+      meaning: 授权当前态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_consent_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: policy_version
+    name: 协议版本
+    type: string
+    db_column: policy_version
+    max_length: 32
+    required: true
+    description: 协议版本（如 2026-12）
+    semantics:
+      meaning: 协议版本
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: evidence_ref
+    name: 凭证引用
+    type: string
+    db_column: evidence_ref
+    max_length: 255
+    nullable: true
+    description: 授权凭证引用（勾选记录/回执/工单号）
+    semantics:
+      meaning: 授权凭证引用
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: granted_at
+    name: 授权时间
+    type: datetime
+    db_column: granted_at
+    required: true
+    description: 授权时间
+    semantics:
+      meaning: 授权时间
+      filterable: true
+      filter_type: datetime
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: revoked_at
+    name: 撤回时间
+    type: datetime
+    db_column: revoked_at
+    nullable: true
+    description: status=revoked 时必填
+    semantics:
+      meaning: 撤回时间
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: member_consent_member
+    name: 所属会员
+    type: reference
+    target: member_account
+    source_field: member_id
+    target_field: id
+    cardinality: N:1
+    description: 会员账户引用（真外键）
+
+indexes:
+  - name: uidx_mc_member_type_channel
+    fields: [member_id, consent_type, channel]
+    unique: true
+  - name: idx_mc_member_status
+    fields: [member_id, status]
+    unique: false
+
+document:
+  state_field: status
+
+transitions:
+  - action: revoke
+    from: [granted]
+    to: revoked
+    description: "撤回授权（必须填 revoked_at 并写审计）"
+  - action: grant
+    from: [revoked]
+    to: granted
+    description: "重新授权（同一当前态行更新）"
+
+rules:
+  - id: mc_revoke_transition
+    name: 撤回授权
+    type: state_transition
+    state_field: status
+    from_states: [granted]
+    to_state: revoked
+    triggers: [before_update]
+    action_ref: "member_consent:revoke"
+  - id: mc_grant_transition
+    name: 重新授权
+    type: state_transition
+    state_field: status
+    from_states: [revoked]
+    to_state: granted
+    triggers: [before_update]
+    action_ref: "member_consent:grant"
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 会员同意授权
+    columns:
+      - field: member_id
+        width: 140
+        render_as: association
+        target_type: member_account
+        display_field: member_no
+      - field: consent_type
+        width: 170
+        filterable: true
+        filter_type: select
+      - field: channel
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: policy_version
+        width: 110
+      - field: granted_at
+        width: 160
+      - field: revoked_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 会员同意授权
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [member_id, consent_type, channel]
+          - fields: [policy_version, evidence_ref]
+      - title: 状态
+        columns:
+          - fields: [status, granted_at, revoked_at]
+  detail:
+    layout: tabs
+    title: 会员同意授权详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [member_id, consent_type, channel, policy_version, evidence_ref, status, granted_at, revoked_at]
+
+category_config:
+  create_permission: member_consent:create
+  update_permission: member_consent:update
+  delete_permission: member_consent:update
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_consent:read
+    - member_consent:create
+    - member_consent:update

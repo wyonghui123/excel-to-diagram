@@ -1,0 +1,435 @@
+# 会员渠道身份 (member_identity) — 全渠道 O4 · OneID 归并键
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5.2 / §4.7 / §11.3
+
+id: member_identity
+name: 会员渠道身份
+table_name: member_identities
+description: 会员渠道身份/归并键（唯一性真源），不存明文，仅存哈希与掩码
+display_name_field: identity_value_mask
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 会员渠道身份
+  category: business_object
+  business_key: [identity_type, identity_value_hash, channel]
+  aliases:
+    - 会员身份
+    - 渠道身份
+    - Member Identity
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_member_identity_active_unique
+    actions: [crud_create, crud_update]
+  - name: omni_member_identity_channel_capability
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: member_id
+    name: 会员
+    type: integer
+    db_column: member_id
+    required: true
+    description: 所属会员（仅 active 账户可绑定）
+    semantics:
+      meaning: 所属会员
+      display:
+        type: association
+        target_type: member_account
+        display_field: member_no
+    ui:
+      widget: select
+      relation: member_account
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: identity_type
+    name: 身份类型
+    type: string
+    db_column: identity_type
+    max_length: 16
+    required: true
+    enum_values: [phone, unionid, openid, member_card, platform_member]
+    description: 身份类型
+    semantics:
+      meaning: 身份类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_identity_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: identity_value_hash
+    name: 身份哈希
+    type: string
+    db_column: identity_value_hash
+    max_length: 64
+    required: true
+    description: 服务计算 SHA-256（手机号 E.164 规范化）
+    semantics:
+      meaning: 身份归并查找键
+      readonly_always: true
+    ui:
+      widget: input
+      read_only: true
+      editable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: identity_value_mask
+    name: 身份掩码
+    type: string
+    db_column: identity_value_mask
+    max_length: 64
+    required: true
+    description: 展示掩码（不存明文）
+    semantics:
+      meaning: 身份展示掩码
+      readonly_always: true
+    ui:
+      widget: input
+      read_only: true
+      editable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: channel
+    name: 来源渠道
+    type: string
+    db_column: channel
+    max_length: 32
+    required: true
+    default: global
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 来源渠道（手机号归并用 global）
+    semantics:
+      meaning: 来源渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: shop_id
+    name: 平台店铺
+    type: integer
+    db_column: shop_id
+    nullable: true
+    description: 平台店铺（平台身份必填）
+    semantics:
+      meaning: 平台店铺
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: external_member_no
+    name: 外部会员号
+    type: string
+    db_column: external_member_no
+    max_length: 64
+    nullable: true
+    description: 平台会员号/实体卡号引用（非 PII）
+    semantics:
+      meaning: 外部会员号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: is_primary
+    name: 是否主身份
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 同 member_id + identity_type + channel 最多一条主身份
+    semantics:
+      meaning: 主身份标记
+    ui:
+      widget: switch
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: verified_at
+    name: 校验时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 短信/平台 OAuth/门店核验时间
+    semantics:
+      meaning: 校验时间
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: active
+    enum_values: [active, unbound, replaced]
+    description: 身份状态
+    semantics:
+      meaning: 身份状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_identity_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: unbind_reason
+    name: 解绑原因
+    type: string
+    db_column: unbind_reason
+    max_length: 200
+    nullable: true
+    description: status != active 时必填
+    semantics:
+      meaning: 解绑/换绑原因
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: member_identity_member
+    name: 所属会员
+    type: reference
+    target: member_account
+    source_field: member_id
+    target_field: id
+    cardinality: N:1
+    description: 所属会员引用（真外键）
+  - id: member_identity_shop
+    name: 平台店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 平台店铺引用（可空）
+
+indexes:
+  - name: uidx_mi_active_identity
+    fields: [identity_type, identity_value_hash, channel]
+    unique: true
+    type: partial
+    condition: "status = 'active'"
+  - name: idx_mi_member
+    fields: [member_id, status]
+    unique: false
+  - name: idx_mi_lookup
+    fields: [identity_type, identity_value_hash, channel]
+    unique: false
+
+document:
+  state_field: status
+
+transitions:
+  - action: unbind
+    from: [active]
+    to: unbound
+    description: "解绑身份"
+  - action: replace
+    from: [active]
+    to: replaced
+    description: "换绑（旧值标记 replaced）"
+
+rules:
+  - id: mi_unbind_transition
+    name: 身份解绑
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: unbound
+    triggers: [before_update]
+    action_ref: "member_identity:unbind"
+  - id: mi_replace_transition
+    name: 身份换绑
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: replaced
+    triggers: [before_update]
+    action_ref: "member_identity:replace"
+
+field_policies:
+  - id: mi_inactive_readonly
+    when:
+      state: [unbound, replaced]
+    fields:
+      - member_id
+      - identity_type
+      - identity_value_hash
+      - identity_value_mask
+      - channel
+      - shop_id
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 会员渠道身份
+    columns:
+      - field: member_id
+        width: 140
+        render_as: association
+        target_type: member_account
+        display_field: member_no
+      - field: identity_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: identity_value_mask
+        width: 160
+      - field: channel
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: shop_id
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: is_primary
+        width: 90
+      - field: verified_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 会员渠道身份
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [member_id, identity_type, channel]
+          - fields: [identity_value_hash, identity_value_mask]
+          - fields: [shop_id, external_member_no]
+      - title: 状态
+        columns:
+          - fields: [is_primary, verified_at, status]
+          - fields: [unbind_reason]
+  detail:
+    layout: tabs
+    title: 会员渠道身份详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [member_id, identity_type, identity_value_hash, identity_value_mask, channel, shop_id, external_member_no]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [is_primary, verified_at, status, unbind_reason]
+
+category_config:
+  create_permission: member_identity:create
+  update_permission: member_identity:update
+  delete_permission: member_identity:update
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_identity:read
+    - member_identity:create
+    - member_identity:update

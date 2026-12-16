@@ -1,0 +1,600 @@
+# 会员账户 (member_account) — 全渠道 O4 · 会员 OneID
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5.1 / §4.7 / §11.3
+
+id: member_account
+name: 会员账户
+table_name: member_accounts
+description: 全渠道会员主账户（OneID），以 party 为个人身份底座，订单/POS 只存 member_ref=member_no
+display_name_field: member_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 全渠道会员主账户
+  category: business_object
+  business_key: [member_no]
+  aliases:
+    - 会员账户
+    - 会员
+    - Member Account
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: [member_no]
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_member_account_party_person
+    actions: [crud_create, crud_update]
+  - name: omni_member_account_derived_readonly
+    actions: [crud_create, crud_update]
+  - name: omni_member_account_primary_phone
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: member_no
+    name: 会员编号
+    type: string
+    db_column: member_no
+    max_length: 32
+    required: true
+    description: 对外 member_ref（M + 10 位序列）
+    semantics:
+      meaning: 会员编号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: party_id
+    name: 个人主体
+    type: integer
+    db_column: party_id
+    required: true
+    description: party.id（party_type='person'）
+    semantics:
+      meaning: 个人主体
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: active
+    enum_values: [active, merged, frozen, closed]
+    description: 账户状态
+    semantics:
+      meaning: 账户状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_account_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: merged_into_member_id
+    name: 归并目标会员
+    type: integer
+    db_column: merged_into_member_id
+    nullable: true
+    description: status=merged 时必填
+    semantics:
+      meaning: 归并到的主账户
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 归并
+      fieldGroupPosition: 30
+
+  - id: tier_id
+    name: 当前等级
+    type: integer
+    db_column: tier_id
+    nullable: true
+    description: 当前等级（由服务/任务写入）
+    semantics:
+      meaning: 会员等级
+      readonly_always: true
+      display:
+        type: association
+        target_type: member_tier
+        display_field: name
+    ui:
+      widget: number
+      read_only: true
+      editable: false
+      clearable: true
+      fieldGroup: 等级与余额
+      fieldGroupPosition: 20
+
+  - id: tier_valid_until
+    name: 等级有效期至
+    type: datetime
+    db_column: tier_valid_until
+    nullable: true
+    description: 等级有效期（空=长期）
+    semantics:
+      meaning: 等级有效期
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 等级与余额
+      fieldGroupPosition: 20
+
+  - id: growth_total
+    name: 累计成长值
+    type: number
+    db_column: growth_total
+    required: true
+    default: 0
+    description: 派生 = Σ growth_delta（账本为真源）
+    semantics:
+      meaning: 累计成长值
+      readonly_always: true
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      read_only: true
+      editable: false
+      fieldGroup: 等级与余额
+      fieldGroupPosition: 20
+
+  - id: points_balance
+    name: 可用积分
+    type: number
+    db_column: points_balance
+    required: true
+    default: 0
+    description: 派生 = Σ 有效 points_delta（账本为真源）
+    semantics:
+      meaning: 可用积分余额
+      readonly_always: true
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      read_only: true
+      editable: false
+      fieldGroup: 等级与余额
+      fieldGroupPosition: 20
+
+  - id: primary_phone
+    name: 主手机号
+    type: string
+    db_column: primary_phone
+    max_length: 32
+    nullable: true
+    description: 主手机号（唯一明文存储处，服务写入，读面默认掩码）
+    semantics:
+      meaning: 主手机号
+      pii:
+        level: L3
+        mask: last4
+        revealable: true
+        reveal_permission: member_account:sensitive_read
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 联系方式
+      fieldGroupPosition: 15
+
+  - id: primary_phone_hash
+    name: 主手机号哈希
+    type: string
+    db_column: primary_phone_hash
+    max_length: 64
+    nullable: true
+    description: 派生索引缓存（规范化后 SHA-256 + 租户盐）
+    semantics:
+      meaning: 主手机号哈希
+      readonly_always: true
+    ui:
+      widget: input
+      read_only: true
+      editable: false
+      fieldGroup: 联系方式
+      fieldGroupPosition: 15
+
+  - id: register_channel
+    name: 入会渠道
+    type: string
+    db_column: register_channel
+    max_length: 32
+    required: true
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 首次入会渠道
+    semantics:
+      meaning: 入会渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 入会信息
+      fieldGroupPosition: 25
+
+  - id: register_shop_id
+    name: 入会门店/店铺
+    type: integer
+    db_column: register_shop_id
+    nullable: true
+    description: 平台店 channel_shop.id 或门店 location.id
+    semantics:
+      meaning: 入会门店/店铺
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 入会信息
+      fieldGroupPosition: 25
+
+  - id: home_location_id
+    name: 归属门店
+    type: integer
+    db_column: home_location_id
+    nullable: true
+    description: 归属/服务门店（招募/服务归属）
+    semantics:
+      meaning: 归属门店
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 入会信息
+      fieldGroupPosition: 25
+
+  - id: register_at
+    name: 入会时间
+    type: datetime
+    db_column: register_at
+    required: true
+    description: 入会时间
+    semantics:
+      meaning: 入会时间
+      filterable: true
+      filter_type: datetime
+    ui:
+      widget: datetime
+      fieldGroup: 入会信息
+      fieldGroupPosition: 25
+
+  - id: last_active_at
+    name: 最近活跃时间
+    type: datetime
+    db_column: last_active_at
+    nullable: true
+    description: 最近一次识别/消费时间
+    semantics:
+      meaning: 最近活跃时间
+    ui:
+      widget: datetime
+      fieldGroup: 入会信息
+      fieldGroupPosition: 25
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: member_account_party
+    name: 个人主体
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 个人身份底座引用（真外键）
+  - id: member_account_merged_into
+    name: 归并目标会员
+    type: reference
+    target: member_account
+    source_field: merged_into_member_id
+    target_field: id
+    cardinality: N:1
+    description: 归并目标会员引用（可空）
+  - id: member_account_tier
+    name: 会员等级
+    type: reference
+    target: member_tier
+    source_field: tier_id
+    target_field: id
+    cardinality: N:1
+    description: 会员等级引用（可空）
+  - id: member_account_home_location
+    name: 归属门店
+    type: reference
+    target: location
+    source_field: home_location_id
+    target_field: id
+    cardinality: N:1
+    description: 归属门店引用（可空）
+
+indexes:
+  - name: uidx_ma_member_no
+    fields: [member_no]
+    unique: true
+  - name: uidx_ma_party
+    fields: [party_id]
+    unique: true
+  - name: idx_ma_phone_hash
+    fields: [primary_phone_hash]
+    unique: false
+  - name: idx_ma_status_merged
+    fields: [status, merged_into_member_id]
+    unique: false
+  - name: idx_ma_tier
+    fields: [tier_id]
+    unique: false
+
+document:
+  state_field: status
+
+transitions:
+  - action: merge_into
+    from: [active]
+    to: merged
+    description: "归并到目标会员（写 member_merge_log）"
+  - action: unmerge
+    from: [merged]
+    to: active
+    description: "按合并快照拆分回 active"
+  - action: freeze
+    from: [active]
+    to: frozen
+    description: "风控/纠纷冻结"
+  - action: unfreeze
+    from: [frozen]
+    to: active
+    description: "解冻"
+  - action: close
+    from: [active]
+    to: closed
+    description: "注销（积分=0 且无营销同意；终态）"
+
+rules:
+  - id: ma_merge_into_transition
+    name: 会员归并
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: merged
+    triggers: [before_update]
+    action_ref: "member_account:merge_into"
+  - id: ma_unmerge_transition
+    name: 会员拆分
+    type: state_transition
+    state_field: status
+    from_states: [merged]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "member_account:unmerge"
+  - id: ma_freeze_transition
+    name: 冻结会员
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: frozen
+    triggers: [before_update]
+    action_ref: "member_account:freeze"
+  - id: ma_unfreeze_transition
+    name: 解冻会员
+    type: state_transition
+    state_field: status
+    from_states: [frozen]
+    to_state: active
+    triggers: [before_update]
+    action_ref: "member_account:unfreeze"
+  - id: ma_close_transition
+    name: 注销会员
+    type: state_transition
+    state_field: status
+    from_states: [active]
+    to_state: closed
+    triggers: [before_update]
+    action_ref: "member_account:close"
+
+field_policies:
+  - id: ma_merged_readonly
+    when:
+      state: [merged]
+    fields:
+      - party_id
+      - primary_phone
+      - points_balance
+      - growth_total
+      - tier_id
+      - register_channel
+      - home_location_id
+    effect: readonly
+  - id: ma_closed_readonly
+    when:
+      state: [closed]
+    fields:
+      - party_id
+      - primary_phone
+      - points_balance
+      - growth_total
+      - tier_id
+      - register_channel
+      - home_location_id
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 会员账户
+    columns:
+      - field: member_no
+        width: 160
+        filterable: true
+        filter_type: text
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: primary_phone
+        width: 140
+      - field: tier_id
+        width: 120
+        render_as: association
+        target_type: member_tier
+        display_field: name
+      - field: growth_total
+        width: 110
+      - field: points_balance
+        width: 110
+      - field: register_channel
+        width: 110
+      - field: home_location_id
+        width: 140
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: register_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 会员账户
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [member_no, party_id, status]
+          - fields: [register_channel, register_at, home_location_id]
+      - title: 等级与余额
+        columns:
+          - fields: [tier_id, tier_valid_until]
+          - fields: [growth_total, points_balance]
+      - title: 联系方式
+        columns:
+          - fields: [primary_phone, primary_phone_hash]
+      - title: 其他
+        columns:
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: 会员账户详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [member_no, party_id, status, merged_into_member_id, register_channel, register_shop_id, home_location_id, register_at, last_active_at, remark]
+      - id: tier
+        label: 等级与余额
+        type: fields
+        fields: [tier_id, tier_valid_until, growth_total, points_balance]
+      - id: contact
+        label: 联系方式
+        type: fields
+        fields: [primary_phone, primary_phone_hash]
+
+category_config:
+  create_permission: member_account:create
+  update_permission: member_account:update
+  delete_permission: member_account:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_account:read
+    - member_account:create
+    - member_account:update
+    - member_account:delete
+    - member_account:view_pii
+    - member_account:sensitive_read

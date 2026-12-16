@@ -299,3 +299,324 @@ def omni_rule_key_immutable_version(ctx: GuardContext) -> GuardResult:
                 '修改规则必须 version+1（G-OPR-3）', 'version',
                 rule='OMNI_RULE_VERSION_STALE')
     return GuardResult.pass_()
+
+
+# ---------------------------------------------------------------------------
+# O4 会员 OneID 守卫（G-MA / G-MI / G-MT / G-MGL / G-MC / G-MML / G-MCC）
+# ---------------------------------------------------------------------------
+
+_MEMBER_PLATFORM_CHANNELS = frozenset({
+    'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou',
+    'dewu',
+})
+_MEMBER_ACCOUNT_DERIVED_FIELDS = (
+    'growth_total', 'points_balance', 'tier_id', 'primary_phone_hash',
+)
+
+
+def _query_rows(ctx: GuardContext, sql: str, params: Sequence[Any] = ()):
+    try:
+        return list(ctx.query(sql, params) or [])
+    except Exception:  # noqa: BLE001 - 精简夹具缺表 fail-open
+        return None
+
+
+def _member_account_row(ctx: GuardContext, member_id: Any):
+    if not _to_int(member_id):
+        return None
+    return _query_row(
+        ctx,
+        'SELECT id, status, merged_into_member_id FROM member_accounts '
+        'WHERE id = ?', [_to_int(member_id)])
+
+
+@register('omni_member_account_party_person')
+def omni_member_account_party_person(ctx: GuardContext) -> GuardResult:
+    """G-MA-1：party 必须为 person 且不存在其他会员账户。"""
+    data = ctx.effective_data
+    party_id = _to_int(data.get('party_id'))
+    if not party_id:
+        return GuardResult.fail(
+            'party_id 必填（G-MA-1）', 'party_id', rule='MEMBER_PARTY_REQUIRED')
+    row = _query_row(
+        ctx, 'SELECT id, party_type FROM parties WHERE id = ?', [party_id])
+    if row:
+        ptype = str(row.get('party_type') or '')
+        if ptype and ptype != 'person':
+            return GuardResult.fail(
+                '会员只能关联 person 类型 party（G-MA-1）', 'party_id',
+                rule='MEMBER_PARTY_NOT_PERSON')
+    rows = _query_rows(
+        ctx,
+        'SELECT id FROM member_accounts WHERE party_id = ? AND tenant_id = ?',
+        [party_id, _to_int(data.get('tenant_id')) or 1])
+    if rows:
+        own_id = _to_int(ctx.row_id)
+        if not own_id or any(_to_int(r.get('id')) != own_id for r in rows):
+            return GuardResult.fail(
+                '该 party 已存在会员账户（G-MA-1）', 'party_id',
+                rule='MEMBER_ACCOUNT_DUPLICATE_PARTY')
+    return GuardResult.pass_()
+
+
+@register('omni_member_account_derived_readonly')
+def omni_member_account_derived_readonly(ctx: GuardContext) -> GuardResult:
+    """G-MA-2：派生字段禁止通过 CRUD 直接写入（仅服务/账本任务更新）。"""
+    data = ctx.effective_data
+    old = ctx.old_data or {}
+    if old:
+        for name in _MEMBER_ACCOUNT_DERIVED_FIELDS:
+            if name in (ctx.params or {}) and \
+                    str(old.get(name)) != str(data.get(name)):
+                return GuardResult.fail(
+                    '{0} 为派生字段，不可直接修改（G-MA-2）'.format(name), name,
+                    rule='MEMBER_ACCOUNT_DERIVED_READONLY')
+    else:
+        for name in ('growth_total', 'points_balance'):
+            if _to_int(data.get(name)) not in (0,):
+                return GuardResult.fail(
+                    '{0} 为派生字段，新建时须为 0（G-MA-2）'.format(name), name,
+                    rule='MEMBER_ACCOUNT_DERIVED_READONLY')
+        if _to_int(data.get('tier_id')):
+            return GuardResult.fail(
+                'tier_id 为派生字段，不可直接指定（G-MA-2）', 'tier_id',
+                rule='MEMBER_ACCOUNT_DERIVED_READONLY')
+    return GuardResult.pass_()
+
+
+@register('omni_member_account_primary_phone')
+def omni_member_account_primary_phone(ctx: GuardContext) -> GuardResult:
+    """G-MA-3：手机号格式校验（允许 + 与数字，5–20 位）。"""
+    phone = str(ctx.effective_data.get('primary_phone') or '').strip()
+    if not phone:
+        return GuardResult.pass_()
+    digits = phone[1:] if phone.startswith('+') else phone
+    if not digits.isdigit() or not (5 <= len(digits) <= 20):
+        return GuardResult.fail(
+            'primary_phone 格式非法（G-MA-3）', 'primary_phone',
+            rule='MEMBER_PHONE_INVALID')
+    return GuardResult.pass_()
+
+
+@register('omni_member_identity_active_unique')
+def omni_member_identity_active_unique(ctx: GuardContext) -> GuardResult:
+    """G-MI-1：同类型+哈希+渠道仅允许一条 active 身份。"""
+    data = ctx.effective_data
+    if str(data.get('status') or 'active') != 'active':
+        return GuardResult.pass_()
+    rows = _query_rows(
+        ctx,
+        'SELECT id FROM member_identities WHERE identity_type = ? '
+        "AND identity_value_hash = ? AND channel = ? AND status = 'active' "
+        'AND tenant_id = ?',
+        [str(data.get('identity_type') or ''),
+         str(data.get('identity_value_hash') or ''),
+         str(data.get('channel') or 'global'),
+         _to_int(data.get('tenant_id')) or 1])
+    if rows:
+        own_id = _to_int(ctx.row_id)
+        if not own_id or any(_to_int(r.get('id')) != own_id for r in rows):
+            return GuardResult.fail(
+                '该渠道身份已被其他 active 记录占用（G-MI-1）',
+                'identity_value_hash', rule='MEMBER_IDENTITY_CONFLICT')
+    return GuardResult.pass_()
+
+
+@register('omni_member_identity_channel_capability')
+def omni_member_identity_channel_capability(ctx: GuardContext) -> GuardResult:
+    """G-MI-2：平台渠道身份绑定前需能力矩阵允许（未配置默认 unsupported）。"""
+    data = ctx.effective_data
+    channel = str(data.get('channel') or 'global')
+    if channel not in _MEMBER_PLATFORM_CHANNELS:
+        return GuardResult.pass_()
+    row = _query_row(
+        ctx,
+        'SELECT support_status FROM member_channel_capabilities '
+        "WHERE channel_code = ? AND capability = 'identity_bind' "
+        'AND is_enabled = 1',
+        [channel])
+    status = str((row or {}).get('support_status') or 'unsupported')
+    if status not in ('supported', 'limited'):
+        return GuardResult.fail(
+            '渠道 {0} 不支持会员身份绑定（G-MI-2）'.format(channel), 'channel',
+            rule='MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED')
+    return GuardResult.pass_()
+
+
+@register('omni_member_tier_min_growth_monotonic')
+def omni_member_tier_min_growth_monotonic(ctx: GuardContext) -> GuardResult:
+    """G-MT-1：同租户 rank 升序时 min_growth 非递减。"""
+    data = ctx.effective_data
+    rank = _to_int(data.get('rank'))
+    min_growth = as_float(data.get('min_growth'), default=-1.0)
+    if rank < 1 or min_growth < 0:
+        return GuardResult.fail(
+            'rank 须 ≥1 且 min_growth 须 ≥0（G-MT-1）', 'min_growth',
+            rule='MEMBER_TIER_RANGE')
+    rows = _query_rows(
+        ctx,
+        'SELECT id, rank, min_growth FROM member_tiers WHERE tenant_id = ? '
+        'ORDER BY rank ASC',
+        [_to_int(data.get('tenant_id')) or 1])
+    if not rows:
+        return GuardResult.pass_()
+    own_id = _to_int(ctx.row_id)
+    points = []
+    for row in rows:
+        if own_id and _to_int(row.get('id')) == own_id:
+            points.append((rank, min_growth))
+        else:
+            points.append((_to_int(row.get('rank')),
+                           as_float(row.get('min_growth'), default=0.0)))
+    if not any(p[0] == rank and p[1] == min_growth for p in points):
+        points.append((rank, min_growth))
+    points.sort(key=lambda item: item[0])
+    for prev, cur in zip(points, points[1:]):
+        if cur[1] < prev[1]:
+            return GuardResult.fail(
+                'min_growth 须随 rank 非递减（G-MT-1）', 'min_growth',
+                rule='MEMBER_TIER_NON_MONOTONIC')
+    return GuardResult.pass_()
+
+
+@register('omni_member_tier_min_growth_no_backfill')
+def omni_member_tier_min_growth_no_backfill(ctx: GuardContext) -> GuardResult:
+    """G-MT-2：已有等级 min_growth 不可下调（避免存量会员被回写降级）。"""
+    old = ctx.old_data or {}
+    if not old:
+        return GuardResult.pass_()
+    if 'min_growth' not in (ctx.params or {}):
+        return GuardResult.pass_()
+    old_val = as_float(old.get('min_growth'), default=0.0)
+    new_val = as_float(ctx.effective_data.get('min_growth'), default=0.0)
+    if new_val < old_val:
+        return GuardResult.fail(
+            '已有等级 min_growth 不可下调（G-MT-2）', 'min_growth',
+            rule='MEMBER_TIER_THRESHOLD_DECREASE')
+    return GuardResult.pass_()
+
+
+@register('omni_member_growth_ledger_append_only')
+def omni_member_growth_ledger_append_only(ctx: GuardContext) -> GuardResult:
+    """G-MGL-3：账本只追加，禁止更新/删除。"""
+    return GuardResult.fail(
+        '会员积分成长账本只追加，禁止修改/删除（G-MGL-3）',
+        rule='MEMBER_LEDGER_APPEND_ONLY')
+
+
+@register('omni_member_growth_ledger_biz_key_idempotent')
+def omni_member_growth_ledger_biz_key_idempotent(
+        ctx: GuardContext) -> GuardResult:
+    """G-MGL-1：biz_key 幂等。"""
+    data = ctx.effective_data
+    biz_key = str(data.get('biz_key') or '').strip()
+    if not biz_key:
+        return GuardResult.fail(
+            'biz_key 必填（G-MGL-1）', 'biz_key', rule='MEMBER_BIZ_KEY_REQUIRED')
+    rows = _query_rows(
+        ctx,
+        'SELECT id FROM member_growth_ledgers WHERE biz_key = ? '
+        'AND tenant_id = ?', [biz_key, _to_int(data.get('tenant_id')) or 1])
+    if rows:
+        return GuardResult.fail(
+            'biz_key 重复（G-MGL-1）', 'biz_key', rule='MEMBER_BIZ_KEY_DUPLICATE')
+    return GuardResult.pass_()
+
+
+@register('omni_member_growth_ledger_account_active')
+def omni_member_growth_ledger_account_active(ctx: GuardContext) -> GuardResult:
+    """G-MGL-2：仅 active 会员账户可记账。"""
+    row = _member_account_row(ctx, ctx.effective_data.get('member_id'))
+    if row is not None and str(row.get('status') or '') != 'active':
+        return GuardResult.fail(
+            '仅 active 会员账户可记账（G-MGL-2）', 'member_id',
+            rule='MEMBER_ACCOUNT_NOT_ACTIVE')
+    return GuardResult.pass_()
+
+
+@register('omni_member_consent_revoked_requires_time')
+def omni_member_consent_revoked_requires_time(ctx: GuardContext) -> GuardResult:
+    """G-MC-1：revoked 必须填 revoked_at；granted 不应有 revoked_at。"""
+    data = ctx.effective_data
+    status = str(data.get('status') or 'granted')
+    if status == 'revoked' and not data.get('revoked_at'):
+        return GuardResult.fail(
+            '撤回授权必须填写 revoked_at（G-MC-1）', 'revoked_at',
+            rule='MEMBER_CONSENT_REVOKED_AT_REQUIRED')
+    if status == 'granted' and data.get('revoked_at'):
+        return GuardResult.fail(
+            'granted 状态不应带 revoked_at（G-MC-1）', 'revoked_at',
+            rule='MEMBER_CONSENT_REVOKED_AT_UNEXPECTED')
+    return GuardResult.pass_()
+
+
+@register('omni_member_consent_member_active')
+def omni_member_consent_member_active(ctx: GuardContext) -> GuardResult:
+    """G-MC-2：仅 active 会员可采集/撤回授权。"""
+    row = _member_account_row(ctx, ctx.effective_data.get('member_id'))
+    if row is not None and str(row.get('status') or '') != 'active':
+        return GuardResult.fail(
+            '仅 active 会员可维护授权（G-MC-2）', 'member_id',
+            rule='MEMBER_ACCOUNT_NOT_ACTIVE')
+    return GuardResult.pass_()
+
+
+@register('omni_member_merge_log_append_only')
+def omni_member_merge_log_append_only(ctx: GuardContext) -> GuardResult:
+    """G-MML-1：合并日志只追加，禁止修改/删除。"""
+    if ctx.action in ('crud_update', 'crud_delete'):
+        return GuardResult.fail(
+            '会员合并日志只追加，禁止修改/删除（G-MML-1）',
+            rule='MEMBER_MERGE_LOG_APPEND_ONLY')
+    return GuardResult.pass_()
+
+
+@register('omni_member_merge_log_action_required')
+def omni_member_merge_log_action_required(ctx: GuardContext) -> GuardResult:
+    """G-MML-2：merge/unmerge 必须给出 merged_member_id；unbind 必须给出 identity_ids。"""
+    data = ctx.effective_data
+    action = str(data.get('action') or '')
+    if action not in ('merge', 'unmerge', 'unbind'):
+        return GuardResult.fail(
+            'action 非法（G-MML-2）', 'action', rule='MEMBER_MERGE_ACTION_INVALID')
+    if not _to_int(data.get('survivor_member_id')):
+        return GuardResult.fail(
+            'survivor_member_id 必填（G-MML-2）', 'survivor_member_id',
+            rule='MEMBER_MERGE_SURVIVOR_REQUIRED')
+    if action in ('merge', 'unmerge') and not _to_int(
+            data.get('merged_member_id')):
+        return GuardResult.fail(
+            'merge/unmerge 必须填写 merged_member_id（G-MML-2）',
+            'merged_member_id', rule='MEMBER_MERGE_TARGET_REQUIRED')
+    if action == 'unbind' and not data.get('identity_ids'):
+        return GuardResult.fail(
+            'unbind 必须给出 identity_ids（G-MML-2）', 'identity_ids',
+            rule='MEMBER_MERGE_IDENTITY_REQUIRED')
+    return GuardResult.pass_()
+
+
+@register('omni_member_channel_capability_limited_note')
+def omni_member_channel_capability_limited_note(
+        ctx: GuardContext) -> GuardResult:
+    """G-MCC-1：limited 必须给出 limitation_note。"""
+    data = ctx.effective_data
+    if str(data.get('support_status') or 'unsupported') == 'limited' and \
+            not str(data.get('limitation_note') or '').strip():
+        return GuardResult.fail(
+            'limited 状态必须填写 limitation_note（G-MCC-1）',
+            'limitation_note',
+            rule='MEMBER_CAPABILITY_NOTE_REQUIRED')
+    return GuardResult.pass_()
+
+
+@register('omni_member_channel_capability_validity')
+def omni_member_channel_capability_validity(ctx: GuardContext) -> GuardResult:
+    """G-MCC-2：valid_to 存在时必须 >= valid_from。"""
+    data = ctx.effective_data
+    to = str(data.get('valid_to') or '')
+    frm = str(data.get('valid_from') or '')
+    if to and frm and to < frm:
+        return GuardResult.fail(
+            'valid_to 不可早于 valid_from（G-MCC-2）', 'valid_to',
+            rule='MEMBER_CAPABILITY_VALIDITY_INVALID')
+    return GuardResult.pass_()

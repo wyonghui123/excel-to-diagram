@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-16 18:56:20.419924
+-- 生成时间: 2026-12-16 21:00:54.395201
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6135,6 +6135,162 @@ CREATE TABLE IF NOT EXISTS measuring_points (
     last_reading_at DATETIME,
     last_logical_value REAL,
     note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 会员账户: 全渠道会员主账户（OneID），以 party 为个人身份底座，订单/POS 只存 member_ref=member_no
+CREATE TABLE IF NOT EXISTS member_accounts (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_no VARCHAR(32) NOT NULL,
+    party_id INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'merged', 'frozen', 'closed')),
+    merged_into_member_id INTEGER,
+    tier_id INTEGER,
+    tier_valid_until DATETIME,
+    growth_total REAL NOT NULL DEFAULT 0,
+    points_balance REAL NOT NULL DEFAULT 0,
+    primary_phone VARCHAR(32),
+    primary_phone_hash VARCHAR(64),
+    register_channel VARCHAR(32) NOT NULL CHECK (register_channel IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    register_shop_id INTEGER,
+    home_location_id INTEGER,
+    register_at DATETIME NOT NULL,
+    last_active_at DATETIME,
+    remark VARCHAR(500),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (merged_into_member_id) REFERENCES member_accounts(id),
+    FOREIGN KEY (tier_id) REFERENCES member_tiers(id),
+    FOREIGN KEY (home_location_id) REFERENCES locations(id)
+)
+
+-- 会员渠道能力矩阵: 平台权益能力矩阵（未配置默认 unsupported，不承诺全渠道全权益通）
+CREATE TABLE IF NOT EXISTS member_channel_capabilities (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_code VARCHAR(32) NOT NULL CHECK (channel_code IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    capability VARCHAR(24) NOT NULL CHECK (capability IN ('identity_bind', 'points_sync', 'tier_sync', 'coupon_sync', 'stored_value_sync', 'order_history_read')),
+    support_status VARCHAR(16) NOT NULL DEFAULT 'unsupported' CHECK (support_status IN ('supported', 'limited', 'unsupported')),
+    limitation_note VARCHAR(255),
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 会员同意授权: 会员同意/授权当前态表（每次变更写 audit_logs）
+CREATE TABLE IF NOT EXISTS member_consents (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL,
+    consent_type VARCHAR(32) NOT NULL CHECK (consent_type IN ('privacy_policy', 'membership_terms', 'marketing_sms', 'marketing_push', 'marketing_email', 'platform_data_sharing')),
+    channel VARCHAR(32) NOT NULL DEFAULT 'global' CHECK (channel IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    status VARCHAR(16) NOT NULL DEFAULT 'granted' CHECK (status IN ('granted', 'revoked')),
+    policy_version VARCHAR(32) NOT NULL,
+    evidence_ref VARCHAR(255),
+    granted_at DATETIME NOT NULL,
+    revoked_at DATETIME,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (member_id) REFERENCES member_accounts(id)
+)
+
+-- 会员积分成长账本: 会员积分/成长单点账本（只追加；余额与成长累计派生自账本）
+CREATE TABLE IF NOT EXISTS member_growth_ledgers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL,
+    change_type VARCHAR(16) NOT NULL CHECK (change_type IN ('earn', 'redeem', 'expire', 'adjust', 'reverse')),
+    points_delta REAL NOT NULL DEFAULT 0,
+    growth_delta REAL NOT NULL DEFAULT 0,
+    biz_key VARCHAR(128) NOT NULL,
+    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('sales_order', 'retail_transaction', 'sales_return', 'retail_return', 'manual', 'expire_job')),
+    source_doc_id INTEGER,
+    calc_basis TEXT,
+    occurred_at DATETIME NOT NULL,
+    expires_at DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'expired', 'reversed')),
+    remark VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (member_id) REFERENCES member_accounts(id)
+)
+
+-- 会员渠道身份: 会员渠道身份/归并键（唯一性真源），不存明文，仅存哈希与掩码
+CREATE TABLE IF NOT EXISTS member_identities (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL,
+    identity_type VARCHAR(16) NOT NULL CHECK (identity_type IN ('phone', 'unionid', 'openid', 'member_card', 'platform_member')),
+    identity_value_hash VARCHAR(64) NOT NULL,
+    identity_value_mask VARCHAR(64) NOT NULL,
+    channel VARCHAR(32) NOT NULL DEFAULT 'global' CHECK (channel IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
+    shop_id INTEGER,
+    external_member_no VARCHAR(64),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    verified_at DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'unbound', 'replaced')),
+    unbind_reason VARCHAR(200),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (member_id) REFERENCES member_accounts(id),
+    FOREIGN KEY (shop_id) REFERENCES channel_shops(id)
+)
+
+-- 会员合并日志: 会员合并/拆分/解绑审计日志（只追加；unmerge 还原依据）
+CREATE TABLE IF NOT EXISTS member_merge_logs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action VARCHAR(16) NOT NULL CHECK (action IN ('merge', 'unmerge', 'unbind')),
+    survivor_member_id INTEGER NOT NULL,
+    merged_member_id INTEGER,
+    identity_ids TEXT,
+    reason VARCHAR(200) NOT NULL,
+    operator_id INTEGER,
+    snapshot TEXT,
+    occurred_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (survivor_member_id) REFERENCES member_accounts(id),
+    FOREIGN KEY (merged_member_id) REFERENCES member_accounts(id)
+)
+
+-- 会员等级配置: 会员等级定义（rank/min_growth/有效期/权益展示），默认只升不降
+CREATE TABLE IF NOT EXISTS member_tiers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tier_code VARCHAR(32) NOT NULL,
+    name VARCHAR(50) NOT NULL,
+    rank INTEGER NOT NULL,
+    min_growth REAL NOT NULL DEFAULT 0,
+    validity_months INTEGER,
+    downgrade_enabled INTEGER NOT NULL DEFAULT 0,
+    benefits TEXT,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    description VARCHAR(500),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
 )
@@ -14679,6 +14835,58 @@ CREATE INDEX IF NOT EXISTS ix_mp_object ON measuring_points(object_type, object_
 CREATE INDEX IF NOT EXISTS idx_measuring_points_name ON measuring_points(name)
 CREATE INDEX IF NOT EXISTS idx_measuring_points_tenant ON measuring_points(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_measuring_points_uid ON measuring_points(uid)
+
+-- Indexes for 会员账户
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_ma_member_no ON member_accounts(tenant_id, member_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_ma_party ON member_accounts(tenant_id, party_id)
+CREATE INDEX IF NOT EXISTS idx_ma_phone_hash ON member_accounts(primary_phone_hash)
+CREATE INDEX IF NOT EXISTS idx_ma_status_merged ON member_accounts(status, merged_into_member_id)
+CREATE INDEX IF NOT EXISTS idx_ma_tier ON member_accounts(tier_id)
+CREATE INDEX IF NOT EXISTS idx_member_accounts_id ON member_accounts(id)
+CREATE INDEX IF NOT EXISTS idx_member_accounts_tenant ON member_accounts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_accounts_uid ON member_accounts(uid)
+
+-- Indexes for 会员渠道能力矩阵
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mcc_channel_capability ON member_channel_capabilities(tenant_id, channel_code, capability)
+CREATE INDEX IF NOT EXISTS idx_member_channel_capabilities_id ON member_channel_capabilities(id)
+CREATE INDEX IF NOT EXISTS idx_member_channel_capabilities_tenant ON member_channel_capabilities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_channel_capabilities_uid ON member_channel_capabilities(uid)
+
+-- Indexes for 会员同意授权
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mc_member_type_channel ON member_consents(tenant_id, member_id, consent_type, channel)
+CREATE INDEX IF NOT EXISTS idx_mc_member_status ON member_consents(member_id, status)
+CREATE INDEX IF NOT EXISTS idx_member_consents_id ON member_consents(id)
+CREATE INDEX IF NOT EXISTS idx_member_consents_tenant ON member_consents(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_consents_uid ON member_consents(uid)
+
+-- Indexes for 会员积分成长账本
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mgl_biz ON member_growth_ledgers(tenant_id, biz_key)
+CREATE INDEX IF NOT EXISTS idx_mgl_member_time ON member_growth_ledgers(member_id, occurred_at)
+CREATE INDEX IF NOT EXISTS idx_mgl_expire ON member_growth_ledgers(status, expires_at)
+CREATE INDEX IF NOT EXISTS idx_member_growth_ledgers_id ON member_growth_ledgers(id)
+CREATE INDEX IF NOT EXISTS idx_member_growth_ledgers_tenant ON member_growth_ledgers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_growth_ledgers_uid ON member_growth_ledgers(uid)
+
+-- Indexes for 会员渠道身份
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mi_active_identity ON member_identities(tenant_id, identity_type, identity_value_hash, channel) WHERE status = 'active'
+CREATE INDEX IF NOT EXISTS idx_mi_member ON member_identities(member_id, status)
+CREATE INDEX IF NOT EXISTS idx_member_identities_id ON member_identities(id)
+CREATE INDEX IF NOT EXISTS idx_member_identities_tenant ON member_identities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_identities_uid ON member_identities(uid)
+
+-- Indexes for 会员合并日志
+CREATE INDEX IF NOT EXISTS idx_mml_survivor_time ON member_merge_logs(survivor_member_id, occurred_at)
+CREATE INDEX IF NOT EXISTS idx_mml_merged ON member_merge_logs(merged_member_id)
+CREATE INDEX IF NOT EXISTS idx_member_merge_logs_id ON member_merge_logs(id)
+CREATE INDEX IF NOT EXISTS idx_member_merge_logs_tenant ON member_merge_logs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_merge_logs_uid ON member_merge_logs(uid)
+
+-- Indexes for 会员等级配置
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mt_tier_code ON member_tiers(tenant_id, tier_code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_mt_rank ON member_tiers(tenant_id, rank)
+CREATE INDEX IF NOT EXISTS idx_mt_enabled_rank ON member_tiers(is_enabled, rank)
+CREATE INDEX IF NOT EXISTS idx_member_tiers_tenant ON member_tiers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_member_tiers_uid ON member_tiers(uid)
 
 -- Indexes for 消息历史
 CREATE INDEX IF NOT EXISTS idx_occurrence_transaction ON message_occurrences(transaction_id)
