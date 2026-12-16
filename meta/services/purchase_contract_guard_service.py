@@ -36,6 +36,7 @@ from meta.services.default_resolvers import apply_grouped_defaults, diff_default
 from meta.services.purchase_pricing_service import tier_unit_price
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 from meta.core.coercion import as_float
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,10 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
 
 def _key_equal(left: Any, right: Any) -> bool:
     return left is not None and right is not None and str(left) == str(right)
+
+
+def _scoped_rows(ds: Any, sql: str, params=()) -> list:
+    return list(tenant_scoped_query(ds, sql, params) or [])
 
 
 class PurchaseContractGuardError(DomainGuardError):
@@ -527,7 +532,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                                   ratio: Optional[float]) -> None:
         exclude_id = merged.get('id')
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, planned_qty, ratio_percent FROM %s '
                 'WHERE contract_line_id = ? AND status != ?' % SCHEDULE_TABLE,
                 [line_id, SCHEDULE_CANCELLED])
@@ -558,7 +563,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                              contract: Optional[Dict[str, Any]]) -> None:
         """C-PC-18：阶梯表 active / 币种一致 / 档位升序连续不重叠 / 费率非负。"""
         try:
-            tables = self.ds.query(
+            tables = _scoped_rows(self.ds, 
                 'SELECT id, code, status, currency FROM rate_tables WHERE id = ?',
                 [rate_table_id])
         except Exception as exc:  # noqa: BLE001 - 老库无阶梯表 → 不阻断
@@ -581,7 +586,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                 field_name='rate_table_id', rule='C-PC-18')
 
         try:
-            records = self.ds.query(
+            records = _scoped_rows(self.ds, 
                 "SELECT id, qty_from, qty_to, rate FROM rate_records "
                 " WHERE rate_table_id = ? AND status = 'active' "
                 " ORDER BY COALESCE(qty_from, -1) ASC, id ASC", [rate_table_id])
@@ -1016,7 +1021,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
     def _load_order_currency(self, line_id: Any) -> str:
         """订单头币种（G-PC-13 要求与合同一致，首版取订单侧实际值）。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT o.currency_id AS currency_id FROM %s o '
                 'JOIN %s l ON l.order_id = o.id WHERE l.id = ?'
                 % (ORDER_TABLE, ORDER_LINE_TABLE), [line_id])
@@ -1038,7 +1043,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
 
     def _edge_version(self, line_id: Any) -> int:
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT COUNT(*) AS c FROM doc_flow_edges WHERE rule_id = ? '
                 "AND target_bo = ? AND target_id = ? AND quantity_sign = 'normal'",
                 [RULE_ID, ORDER_LINE_OBJECT, str(line_id)])
@@ -1072,7 +1077,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(contract_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, contract_no, status, supplier_party_id, '
                 'purchase_org_id, purchase_legal_entity_id, org_id, currency_id, '
                 'effective_from, effective_to, payment_term_id, incoterm_code, '
@@ -1090,7 +1095,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(line_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, contract_id, line_no, line_type_id, status, '
                 'contract_qty, contract_amount, min_release_qty, uom_id, item_id, '
                 'unit_price, rate_table_id, tax_code_id, tax_rate_percent, '
@@ -1106,7 +1111,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
 
     def _load_previous_id(self, contract_id: Any) -> Optional[Any]:
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT previous_contract_id FROM %s WHERE id = ?'
                 % CONTRACT_TABLE, [contract_id])
         except Exception as exc:  # noqa: BLE001 - 旧库无该列 → 跳过
@@ -1119,7 +1124,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(order_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, order_no, status, supplier_party_id, purchase_org_id, '
                 'purchase_legal_entity_id, currency_id, order_date, requested_date '
                 'FROM %s WHERE id = ?' % ORDER_TABLE, [order_id])
@@ -1135,7 +1140,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
 
     def _load_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, order_id, contract_line_id, qty, uom_id, status, '
                 'net_amount FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → 由调用方兜底
@@ -1146,7 +1151,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
 
     def _line_count(self, contract_id: Any) -> int:
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT COUNT(*) AS c FROM %s WHERE contract_id = ?'
                 % CONTRACT_LINE_TABLE, [contract_id])
         except Exception as exc:  # noqa: BLE001 - 表缺失 → 不阻断激活
@@ -1156,7 +1161,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
 
     def _value_lines_amount_total(self, contract_id: Any) -> Optional[float]:
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT COALESCE(SUM(contract_amount), 0) AS total '
                 'FROM %s WHERE contract_id = ? AND measure = ?'
                 % CONTRACT_LINE_TABLE, [contract_id, MEASURE_VALUE])
@@ -1168,7 +1173,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
     def _consumed_amount_for_contract(self, contract_id: Any) -> Optional[float]:
         """合同维度 Σ 已释放金额（头 amount_limit 双控用）。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id FROM %s WHERE contract_id = ?' % CONTRACT_LINE_TABLE,
                 [contract_id])
         except Exception as exc:  # noqa: BLE001 - 表缺失 → fail-open
@@ -1187,7 +1192,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(contract_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, measure, contract_qty, contract_amount, unit_price '
                 'FROM %s WHERE contract_id = ?' % CONTRACT_LINE_TABLE,
                 [contract_id])
@@ -1223,7 +1228,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(currency_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT code FROM currencies WHERE id = ?', [currency_id])
         except Exception as exc:  # noqa: BLE001 - 老库无币种表 → 跳过
             logger.debug('[purchase_contract_guard] 读取币种 %s 失败: %s',
@@ -1237,7 +1242,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         if _is_blank(type_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT line_category FROM type_definitions WHERE id = ?',
                 [type_id])
         except Exception as exc:  # noqa: BLE001 - 表缺失 → fail-open

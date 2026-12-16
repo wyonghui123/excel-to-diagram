@@ -473,10 +473,6 @@
    "pct_dynamic": 5,
    "join_tenant": 0
   },
-  "meta/services/purchase_contract_guard_service.py": {
-   "pct_dynamic": 11,
-   "join_tenant": 0
-  },
   "meta/services/purchase_contract_invoice_action.py": {
    "pct_dynamic": 0,
    "join_tenant": 1

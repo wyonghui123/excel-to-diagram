@@ -28,6 +28,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B22 ImportStagingService（导入暂存行落库 / 汇总 / 回写隔离）
   B23 ServiceAcceptanceService（验收事件 / 计划行回写 / 履约行推进隔离）
   B24 PickupService（提货单查找 / 核销流水 / 履约行回写隔离）
+  B25 PurchaseContractGuardService（合同 / 合同行 / 期次引用隔离）
 """
 
 from __future__ import annotations
@@ -2165,6 +2166,105 @@ def test_pickup_cross_tenant_isolated(tmp_path, monkeypatch):
     assert line_rows[1]['qty_fulfilled'] == pytest.approx(3.0)
 
 
+# ---------------------------------------------------------------------------
+# B25 PurchaseContractGuardService（合同 / 合同行 / 期次引用）
+# ---------------------------------------------------------------------------
+
+def test_purchase_contract_guard_cross_tenant_isolated(tmp_path):
+    from meta.services.purchase_contract_guard_service import (
+        PurchaseContractGuardError, PurchaseContractGuardService,
+    )
+
+    ds = _ds(tmp_path, 'purchase_contract_guard_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_contracts (id INTEGER PRIMARY KEY, '
+            'contract_no TEXT, status TEXT, supplier_party_id INTEGER, '
+            'purchase_org_id INTEGER, purchase_legal_entity_id INTEGER, '
+            'org_id INTEGER, currency_id INTEGER, effective_from TEXT, '
+            'effective_to TEXT, payment_term_id INTEGER, incoterm_code TEXT, '
+            'document_type_id INTEGER, net_amount REAL, gross_amount REAL, '
+            'approval_status TEXT, approved_by INTEGER, approved_at TEXT, '
+            'terminated_reason TEXT, reopen_reason TEXT, over_release_mode TEXT, '
+            'amount_limit REAL, min_release_amount REAL, '
+            'is_frozen INTEGER DEFAULT 0, previous_contract_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_contract_lines (id INTEGER PRIMARY KEY, '
+            'contract_id INTEGER, line_no INTEGER, line_type_id INTEGER, '
+            'status TEXT, contract_qty REAL, contract_amount REAL, '
+            'min_release_qty REAL, uom_id INTEGER, item_id INTEGER, '
+            'unit_price REAL, rate_table_id INTEGER, tax_code_id INTEGER, '
+            'tax_rate_percent REAL, line_from TEXT, line_to TEXT, measure TEXT, '
+            'service_start_date TEXT, service_end_date TEXT, '
+            'service_acceptance_required INTEGER, billing_method TEXT, '
+            'description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_contract_schedules (id INTEGER PRIMARY KEY, '
+            'contract_line_id INTEGER, planned_qty REAL, ratio_percent REAL, '
+            'period_from TEXT, period_to TEXT, milestone_type TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+        # 租户 1：合同 1（自引用续签链诱饵）+ 行 10
+        ds.execute("INSERT INTO purchase_contracts (id, contract_no, status, "
+                   "supplier_party_id, purchase_org_id, currency_id, "
+                   "effective_from, effective_to, previous_contract_id, "
+                   "tenant_id) VALUES (1, 'PC-T1', 'active', 10, 1, 1, "
+                   "'2026-01-01', '2026-12-31', 1, 1)")
+        ds.execute("INSERT INTO purchase_contract_lines (id, contract_id, "
+                   "line_no, status, contract_qty, measure, line_from, line_to, "
+                   "tenant_id) VALUES (10, 1, 1, 'open', 100, 'quantity', "
+                   "'2026-01-01', '2026-12-31', 1)")
+        # 租户 2：合同 2 + 行 20
+        ds.execute("INSERT INTO purchase_contracts (id, contract_no, status, "
+                   "supplier_party_id, purchase_org_id, currency_id, "
+                   "effective_from, effective_to, tenant_id) "
+                   "VALUES (2, 'PC-T2', 'active', 20, 2, 1, "
+                   "'2026-01-01', '2026-12-31', 2)")
+        ds.execute("INSERT INTO purchase_contract_lines (id, contract_id, "
+                   "line_no, status, contract_qty, measure, line_from, line_to, "
+                   "tenant_id) VALUES (20, 2, 1, 'open', 50, 'quantity', "
+                   "'2026-01-01', '2026-12-31', 2)")
+
+    svc = PurchaseContractGuardService(ds)
+
+    with tenant_scope(1):
+        # 跨租户合同引用不可见
+        with pytest.raises(PurchaseContractGuardError) as exc:
+            svc.validate_order_write({'contract_id': 2})
+        assert exc.value.rule == 'G-PC-6'
+        with pytest.raises(PurchaseContractGuardError) as exc2:
+            svc.validate_line_write({'contract_line_id': 20, 'qty': 1})
+        assert exc2.value.rule == 'G-PC-7'
+        with pytest.raises(PurchaseContractGuardError) as exc3:
+            svc.validate_schedule_write({'contract_line_id': 20,
+                                         'planned_qty': 5})
+        assert exc3.value.rule == 'G-PC-10'
+        # 本租户合同可见且供应商校验仍生效
+        assert svc.validate_order_write({'contract_id': 1}) is None
+        with pytest.raises(PurchaseContractGuardError) as exc4:
+            svc.validate_order_write({'contract_id': 1,
+                                      'supplier_party_id': 999})
+        assert exc4.value.rule == 'G-PC-3'
+        assert svc.validate_line_write({'contract_line_id': 10, 'qty': 5}) is None
+        assert svc.validate_schedule_write(
+            {'contract_line_id': 10, 'planned_qty': 5,
+             'period_from': '2026-06-01'}) is None
+
+    with tenant_scope(2):
+        # 租户 1 合同（含自引用续签链）对租户 2 不可见，不会误判循环
+        with pytest.raises(PurchaseContractGuardError) as exc5:
+            svc.validate_order_write({'contract_id': 1})
+        assert exc5.value.rule == 'G-PC-6'
+        assert svc.validate_contract_write(
+            {'id': 202, 'previous_contract_id': 1}) is None
+        assert svc.validate_order_write({'contract_id': 2}) is None
+        assert svc.validate_line_write({'contract_line_id': 20, 'qty': 5}) is None
+        assert svc.validate_schedule_write(
+            {'contract_line_id': 20, 'planned_qty': 5,
+             'period_from': '2026-06-01'}) is None
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -2191,6 +2291,7 @@ def test_all_case_tables_are_tenant_scoped():
         'import_staging_rows',
         'service_events', 'fulfillment_orders',
         'fulfillment_pickups', 'fulfillment_pickup_lines',
+        'purchase_contracts', 'purchase_contract_schedules',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
