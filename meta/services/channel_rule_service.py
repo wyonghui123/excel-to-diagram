@@ -88,14 +88,6 @@ class ChannelRuleService:
     def _insert_fulfillment_line(self, *args, **kwargs):
         return self._impl._insert_fulfillment_line(*args, **kwargs)
 
-    @staticmethod
-    def _allocations_for_line(line: Dict[str, Any], mode: str,
-                              context: Dict[str, Any], explicit: List[Dict],
-                              preferred: Optional[int]
-                              ) -> List[Dict[str, Any]]:
-        return OmniOrderRuleService._allocations_for_line(
-            line, mode, context, explicit, preferred)
-
     def plan_fulfillment(self, sales_order_id: int,
                          context: Optional[Dict[str, Any]] = None,
                          actor: Any = None, moment: Optional[str] = None

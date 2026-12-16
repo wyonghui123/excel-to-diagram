@@ -507,50 +507,21 @@ class OmniOrderRuleService:
             [row[key] for key in keys])
         return as_int(getattr(cursor, 'lastrowid', 0))
 
-    @staticmethod
-    def _allocations_for_line(line: Dict[str, Any], mode: str,
-                              context: Dict[str, Any], explicit: List[Dict],
-                              preferred: Optional[int]
-                              ) -> List[Dict[str, Any]]:
-        order_line_id = as_int(line.get('id'))
-        if explicit:
-            return [item for item in explicit
-                    if as_int(item.get('order_line_id')) == order_line_id]
-        qty = as_float(line.get('qty'))
-        warehouse_stock = context.get('warehouse_stock') or {}
-        if not warehouse_stock or mode == 'never':
-            return [{'location_id': preferred, 'qty': qty}]
-        item_id = as_int(line.get('item_id'))
-        candidates = context.get('candidate_locations') or list(
-            warehouse_stock.keys())
-        allocations: List[Dict[str, Any]] = []
-        remaining = qty
-        for loc_key in candidates:
-            if remaining <= 0:
-                break
-            loc_id = as_int(loc_key)
-            stock_map = warehouse_stock.get(loc_key)
-            if stock_map is None:
-                stock_map = warehouse_stock.get(loc_id) or {}
-            stock = as_float((stock_map or {}).get(item_id) or 0)
-            take = min(remaining, stock)
-            if take <= 0:
-                continue
-            allocations.append({'location_id': loc_id,
-                                'qty': round(take, 4)})
-            remaining = round(remaining - take, 4)
-            if mode == 'first_fit' and take > 0:
-                # first_fit: 优先整单落第一个足够仓，不足才拆
-                continue
-        if remaining > 1e-9:
-            allocations.append({'location_id': preferred, 'qty': remaining,
-                                'short': True})
-        return allocations
+    def _fo_lines(self, fulfillment_order_id: int) -> List[Dict[str, Any]]:
+        if not table_has_column(self.ds, 'fulfillment_order_lines',
+                                'fulfillment_order_id'):
+            return []
+        return rows(
+            self.ds,
+            'SELECT * FROM fulfillment_order_lines '
+            'WHERE fulfillment_order_id = ? ORDER BY id',
+            [as_int(fulfillment_order_id)])
 
     def plan_fulfillment(self, sales_order_id: int,
                          context: Optional[Dict[str, Any]] = None,
                          actor: Any = None, moment: Optional[str] = None
                          ) -> Dict[str, Any]:
+        """拆合/赠品计划门面：路由与履约行统一委托 OmniOrderFlowService。"""
         moment = str(moment or now())
         order = self._order(sales_order_id)
         ext = self._ext(sales_order_id)
@@ -564,17 +535,13 @@ class OmniOrderRuleService:
             trace_key=trace_key, persist=True, at=moment)
         hits = evaluation.get('hits') or []
         action = hits[0].get('action') if hits else {
-            'type': 'split_order', 'params': {'mode': 'first_fit'}}
+            'type': 'split_order', 'params': {}}
         action_type = str(action.get('type') or 'split_order')
         params = dict(action.get('params') or {})
         rule_id = as_int((hits[0] if hits else {}).get('rule_id'))
         rule_version = as_int(
             (hits[0] if hits else {}).get('rule_version'))
-        shop = self._shop(ctx.get('shop_id'))
-        preferred = as_int(ctx.get('warehouse_id') or
-                           context.get('warehouse_id') if context else None) \
-            or as_int(ctx.get('location_id')) \
-            or as_int(shop.get('default_location_id'))
+        shop = self._shop(ctx.get('shop_id')) or {}
         result: Dict[str, Any] = {
             'sales_order_id': as_int(sales_order_id),
             'action': action_type,
@@ -610,51 +577,46 @@ class OmniOrderRuleService:
                      'require_same_receiver_mask')})
             result.update({'status': 'merge_planned', 'task_id': task_id})
             return result
-        mode = str(params.get('mode') or 'first_fit')
-        explicit = list(ctx.get('allocations') or
-                        (context or {}).get('allocations') or [])
-        fulfillment_order_id = self._ensure_fulfillment_order(
-            order, moment, actor=actor)
+        # 路由/履约行唯一入口：intake_order → routing.decide → 派工
+        from meta.services.omni_order_flow_service import (
+            OmniOrderFlowService,
+        )
+        flow = OmniOrderFlowService(self.ds, rule_service=self)
+        intake = flow.intake_order(
+            sales_order_id, context=ctx, actor=actor, moment=moment)
+        result['intake_status'] = intake.get('status')
+        result['route'] = intake.get('route')
+        route = intake.get('route') or {}
+        result['route_status'] = route.get('status')
+        result['decision_key'] = route.get('decision_key')
+        if not intake.get('routed'):
+            result['review'] = intake.get('review')
+            result['status'] = str(intake.get('status') or 'route_hold')
+            return result
+        fulfillment_order_id = as_int(intake.get('fulfillment_order_id'))
         result['fulfillment_order_id'] = fulfillment_order_id
         created_lines: List[Dict[str, Any]] = []
-        for line in lines:
-            allocations = self._allocations_for_line(
-                line, mode, ctx, explicit, preferred)
-            first_line_id = None
-            split = len(allocations) > 1
-            for seq, alloc in enumerate(allocations, start=1):
-                new_id = self._insert_fulfillment_line(
-                    fulfillment_order_id, line, alloc.get('qty'),
-                    as_int(alloc.get('location_id')) or preferred, moment,
-                    seq=seq, parent_line_id=(first_line_id if seq > 1 else None),
-                    split_reason=('multi_location' if split else None),
-                    actor=actor)
-                if first_line_id is None:
-                    first_line_id = new_id
-                entry = {
-                    'id': new_id, 'order_line_id': as_int(line.get('id')),
-                    'item_id': as_int(line.get('item_id')),
-                    'location_id': as_int(alloc.get('location_id')) or preferred,
-                    'qty_requested': alloc.get('qty'),
-                    'parent_line_id': first_line_id if seq > 1 else None,
-                    'split_seq': seq,
-                    'split_reason': 'multi_location' if split else None,
-                }
-                created_lines.append(entry)
-                if alloc.get('short'):
-                    result['exceptions'].append({
-                        'order_line_id': as_int(line.get('id')),
-                        'reason': 'INSUFFICIENT_WAREHOUSE_STOCK'})
+        for fo_line in self._fo_lines(fulfillment_order_id):
+            if str(fo_line.get('split_reason') or '') == 'channel_rule':
+                continue
+            created_lines.append({
+                'id': as_int(fo_line.get('id')),
+                'order_line_id': as_int(fo_line.get('order_line_id')),
+                'item_id': as_int(fo_line.get('item_id')),
+                'location_id': as_int(fo_line.get('location_id')) or None,
+                'qty_requested': as_float(fo_line.get('qty_requested')),
+                'parent_line_id': as_int(fo_line.get('parent_line_id'))
+                or None,
+                'split_seq': as_int(fo_line.get('split_seq')) or 1,
+                'split_reason': fo_line.get('split_reason'),
+                'decision_key': fo_line.get('decision_key'),
+            })
         result['lines'] = created_lines
-        if result['exceptions']:
-            result['exception_task_id'] = self._task(
-                'channel_order_exception',
-                'channel_fulfillment_exception:%s' % as_int(sales_order_id),
-                '拆仓缺货异常 sales_order=%s' % sales_order_id,
-                {'biz_type': 'sales_order',
-                 'biz_id': as_int(sales_order_id),
-                 'reason': 'INSUFFICIENT_WAREHOUSE_STOCK',
-                 'exceptions': result['exceptions']})
+        if created_lines and not result.get('decision_key'):
+            result['decision_key'] = created_lines[0].get('decision_key')
+        preferred = next((item['location_id'] for item in created_lines
+                          if item.get('location_id')), None) \
+            or as_int(shop.get('default_location_id'))
         gift_trace = 'sales_order:%s:gift' % as_int(sales_order_id)
         gift_eval = self.policy.evaluate_rules(
             'gift', ctx, channel=ctx.get('channel') or 'ecommerce',
@@ -672,7 +634,8 @@ class OmniOrderRuleService:
                     gift_id = self._insert_fulfillment_line(
                         fulfillment_order_id, base_line, gift_qty,
                         preferred, moment,
-                        seq=len(created_lines) + 1,
+                        seq=(len(created_lines) + len(
+                            result['gift_lines']) + 1),
                         parent_line_id=None,
                         split_reason='channel_rule',
                         item_id=gift_item, actor=actor)

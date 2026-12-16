@@ -41,7 +41,7 @@ def _setup():
 
 def _create_order(conn, shop_id: int, order_id: int = 100,
                   qty: float = 2, net_amount: float = 200,
-                  ext: dict = None) -> None:
+                  ext: dict = None, lines: list = None) -> None:
     conn.execute(
         "INSERT INTO sales_orders (id, order_no, document_type_id, order_date, "
         "customer_account_id, org_id, sales_org_id, currency_id, exchange_rate, "
@@ -51,12 +51,15 @@ def _create_order(conn, shop_id: int, order_id: int = 100,
         "?, 'draft', ?, ?, 1)",
         [order_id, 'EC%s' % order_id, net_amount, net_amount,
          'EXT-%s' % order_id, MOMENT, MOMENT])
-    conn.execute(
-        "INSERT INTO sales_order_lines (order_id, line_no, line_type_id, "
-        "item_id, qty, uom_id, unit_price, net_amount, gross_amount, status, "
-        "created_at, updated_at) VALUES (?, '000001', 1, ?, ?, 3, 100, ?, ?, "
-        "'open', ?, ?)",
-        [order_id, ITEM_ID, qty, qty * 100, qty * 100, MOMENT, MOMENT])
+    line_specs = lines or [(ITEM_ID, qty)]
+    for index, (item_id, line_qty) in enumerate(line_specs, start=1):
+        conn.execute(
+            "INSERT INTO sales_order_lines (order_id, line_no, line_type_id, "
+            "item_id, qty, uom_id, unit_price, net_amount, gross_amount, status, "
+            "created_at, updated_at) VALUES (?, ?, 1, ?, ?, 3, 100, ?, ?, "
+            "'open', ?, ?)",
+            [order_id, '%06d' % index, item_id, line_qty,
+             line_qty * 100, line_qty * 100, MOMENT, MOMENT])
     ext_data = {
         'sales_order_id': order_id, 'shop_id': shop_id,
         'external_order_no': 'EXT-%s' % order_id,
@@ -85,6 +88,59 @@ def _add_rule(conn, rule_key: str, rule_type: str, priority: int,
         [rule_key, rule_key, rule_type, priority,
          json.dumps(condition, ensure_ascii=False),
          json.dumps(action, ensure_ascii=False), enabled, MOMENT, MOMENT])
+    conn.commit()
+
+
+def _ensure_routing_tables(conn) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS inventory_balances ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, location_id INTEGER NOT NULL, "
+        "item_id INTEGER NOT NULL, qty_on_hand REAL NOT NULL DEFAULT 0, "
+        "stock_status VARCHAR(20) NOT NULL DEFAULT 'unrestricted', "
+        "stock_segment_type VARCHAR(20) NOT NULL DEFAULT 'owned', "
+        "tenant_id INTEGER NOT NULL DEFAULT 1)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS inventory_reservations ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, location_id INTEGER, "
+        "item_id INTEGER, uom_id INTEGER, status VARCHAR(24) DEFAULT 'open', "
+        "demand_object_type VARCHAR(32), peg_type VARCHAR(16), "
+        "qty_reserved REAL DEFAULT 0, qty_fulfilled REAL DEFAULT 0, "
+        "valid_to TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS inventory_allocation_rules ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, channel VARCHAR(20), "
+        "scope_level VARCHAR(20), scope_id INTEGER, location_group_id INTEGER, "
+        "cap_qty REAL, used_qty REAL DEFAULT 0, priority INTEGER DEFAULT 100, "
+        "valid_from TEXT, valid_to TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)")
+    conn.commit()
+
+
+def _enable_routing(conn, stock_by_location: dict) -> None:
+    """建最小 ATP/路由表并给候选地点建共享档案与库存。"""
+    _ensure_routing_tables(conn)
+    for location_id, stocks in stock_by_location.items():
+        exists = conn.execute(
+            'SELECT 1 FROM locations WHERE id = ?', [location_id]).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT INTO locations (id, org_id, status, name) "
+                "VALUES (?, 1, 'active', ?)",
+                [location_id, 'Location %s' % location_id])
+        conn.execute(
+            "INSERT INTO location_fulfillment_profiles "
+            "(org_id, location_id, ownership_type, share_policy, status, "
+            "is_ship_from_store_enabled, is_bopis_enabled, "
+            "is_instant_delivery_enabled, handling_time_minutes, priority, "
+            "effective_from, created_at, updated_at, tenant_id) "
+            "VALUES (1, ?, 'direct', 'shared', 'active', 1, 1, 1, 30, 100, "
+            "'2026-01-01 00:00:00', ?, ?, 1)",
+            [location_id, MOMENT, MOMENT])
+        for item_id, qty in stocks.items():
+            conn.execute(
+                "INSERT INTO inventory_balances (location_id, item_id, "
+                "qty_on_hand, stock_status, stock_segment_type, tenant_id) "
+                "VALUES (?, ?, ?, 'unrestricted', 'owned', 1)",
+                [location_id, item_id, qty])
     conn.commit()
 
 
@@ -245,35 +301,80 @@ def test_review_reject_cancels_order_and_creates_task():
     assert len(tasks) == 1
 
 
-def test_split_order_keeps_lineage_without_touching_order_lines():
+def test_split_order_routes_each_line_via_routing_without_touching_order_lines():
     conn, ds, shop_id = _setup()
-    _create_order(conn, shop_id, order_id=104, qty=5, net_amount=500)
+    second_item = ITEM_ID + 1
+    _enable_routing(conn, {LOCATION_ID: {ITEM_ID: 5},
+                           8: {second_item: 5}})
+    _create_order(conn, shop_id, order_id=104, net_amount=300,
+                  lines=[(ITEM_ID, 2), (second_item, 1)])
     service = ChannelRuleService(ds)
     result = service.plan_fulfillment(
-        104, context={'warehouse_stock': {
-            LOCATION_ID: {ITEM_ID: 3}, 8: {ITEM_ID: 5}},
-            'candidate_locations': [LOCATION_ID, 8],
-            'warehouse_id': LOCATION_ID},
-        actor='tester', moment=MOMENT)
+        104, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT)
     assert result['status'] == 'planned'
+    assert result['route_status'] == 'split'
     assert result['fulfillment_order_id']
     assert len(result['lines']) == 2
-    first, second = result['lines']
-    assert first['qty_requested'] == 3
-    assert second['qty_requested'] == 2
-    assert first['location_id'] == LOCATION_ID
-    assert second['location_id'] == 8
-    assert second['parent_line_id'] == first['id']
-    assert second['split_seq'] == 2
-    assert second['split_reason'] == 'multi_location'
-    order_line = ds.query(
-        'SELECT * FROM sales_order_lines WHERE order_id = 104')[0]
-    assert order_line['qty'] == 5
+    by_item = {line['item_id']: line for line in result['lines']}
+    assert by_item[ITEM_ID]['qty_requested'] == 2
+    assert by_item[ITEM_ID]['location_id'] == LOCATION_ID
+    assert by_item[second_item]['qty_requested'] == 1
+    assert by_item[second_item]['location_id'] == 8
+    assert all(line['split_reason'] == 'split_by_location'
+               for line in result['lines'])
+    assert all(line['decision_key'] for line in result['lines'])
+    # decision_key 可回溯到 rule_hit_log（路由规则命中日志）
+    decision_key = result['lines'][0]['decision_key']
+    _, rule_id, version_part, _location = decision_key.split(':')
+    logs = ds.query(
+        "SELECT * FROM rule_hit_logs WHERE rule_type = 'route' "
+        "AND rule_id = ? AND rule_version = ? AND biz_object_id = 104",
+        [int(rule_id), int(version_part.lstrip('v'))])
+    assert logs and logs[0]['trace_key'] == 'so:104:route'
+    order_lines = ds.query(
+        'SELECT * FROM sales_order_lines WHERE order_id = 104 ORDER BY id')
+    assert [row['qty'] for row in order_lines] == [2, 1]
     assert ds.query('SELECT COUNT(*) AS c FROM sales_orders')[0]['c'] == 1
-    assert ds.query('SELECT COUNT(*) AS c FROM sales_order_lines')[0]['c'] == 1
+    assert ds.query('SELECT COUNT(*) AS c FROM sales_order_lines')[0]['c'] == 2
     headers = ds.query(
         'SELECT * FROM fulfillment_orders WHERE order_id = 104')
     assert len(headers) == 1
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_order_lines')[0]['c'] == 2
+
+
+def test_plan_fulfillment_stop_ship_and_no_stock_create_no_lines():
+    conn, ds, shop_id = _setup()
+    _enable_routing(conn, {LOCATION_ID: {ITEM_ID: 1}})
+    _create_order(conn, shop_id, order_id=130, qty=2, net_amount=200)
+    service = ChannelRuleService(ds)
+    # 停发区域：审单挂起，不生成履约单/履约行
+    stop = service.plan_fulfillment(
+        130, context={'payment_status': 'paid',
+                      'is_stop_ship_region': True},
+        actor='tester', moment=MOMENT)
+    assert stop['status'] == 'held'
+    assert stop['lines'] == []
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_orders')[0]['c'] == 0
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_order_lines')[0]['c'] == 0
+    # 无库存：路由 hold_order，不生成履约单/履约行
+    no_stock = service.plan_fulfillment(
+        130, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT)
+    assert no_stock['status'] == 'route_hold_order'
+    assert no_stock['route_status'] == 'hold_order'
+    assert no_stock['lines'] == []
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_orders')[0]['c'] == 0
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_order_lines')[0]['c'] == 0
+    route_logs = ds.query(
+        "SELECT * FROM rule_hit_logs WHERE rule_type = 'route' "
+        "AND biz_object_id = 130")
+    assert route_logs and route_logs[0]['outcome'] == 'blocked'
 
 
 def test_merge_and_combine_only_plan_tasks_without_new_orders():
@@ -318,10 +419,11 @@ def test_gift_rule_adds_fulfillment_line_only():
         {'type': 'add_gift_line', 'params': {
             'gift_item_id': gift_item, 'qty': 1,
             'condition_ref': 'TEST_GIFT_OVER_100'}})
+    _enable_routing(conn, {LOCATION_ID: {ITEM_ID: 5}})
     _create_order(conn, shop_id, order_id=106, qty=2, net_amount=200)
     service = ChannelRuleService(ds)
     result = service.plan_fulfillment(
-        106, context={'warehouse_id': LOCATION_ID}, actor='tester',
+        106, context={'payment_status': 'paid'}, actor='tester',
         moment=MOMENT)
     assert result['status'] == 'planned'
     assert len(result['gift_lines']) == 1
@@ -341,6 +443,7 @@ def test_gift_rule_adds_fulfillment_line_only():
 
 def test_channel_rule_api_smoke(monkeypatch):
     conn, ds, shop_id = _setup()
+    _enable_routing(conn, {LOCATION_ID: {ITEM_ID: 5}})
     _create_order(conn, shop_id, order_id=120)
     state = {'user': {'user_id': 1, 'username': 'ecom_admin',
                       'permissions': ['*'], 'token_version': 0}}

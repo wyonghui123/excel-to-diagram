@@ -25,6 +25,7 @@ from meta.services.omni_store_fulfillment_service import (
 )
 
 FEEDBACK_OBJECT_TYPE = 'order_feedback'
+ROUTABLE_STATUSES = ('selected', 'split', 'fallback_warehouse')
 
 
 class OmniOrderFlowService:
@@ -93,6 +94,23 @@ class OmniOrderFlowService:
             self.ds,
             'SELECT * FROM fulfillment_order_lines WHERE %s = ? '
             'ORDER BY id' % column, [as_int(order_id)])
+
+    @staticmethod
+    def _to_route_line(line: Dict[str, Any],
+                       fulfillment_line_id: Optional[int] = None
+                       ) -> Dict[str, Any]:
+        fid = (as_int(fulfillment_line_id) if fulfillment_line_id is not None
+               else as_int(line.get('id')))
+        return {
+            'fulfillment_line_id': fid,
+            'id': fid,
+            'order_line_id': as_int(line.get('order_line_id')) or as_int(
+                line.get('id')),
+            'item_id': as_int(line.get('item_id')),
+            'uom_id': as_int(line.get('uom_id')) or None,
+            'qty': as_float(line.get('qty_requested') or line.get('qty')),
+            'location_id': as_int(line.get('location_id')) or None,
+        }
 
     def _pickup_for_order(self, sales_order_id: int,
                           pickup_id: Any = None) -> Optional[Dict[str, Any]]:
@@ -181,31 +199,60 @@ class OmniOrderFlowService:
                             'reason_code'),
                         'sales_order_id': as_int(sales_order_id)}
 
-            fo = self._ensure_fulfillment(order, ext, ctx, actor, moment)
-            order_id = as_int(fo['id'])
-            lines = self._fulfillment_lines(order_id)
-            if not lines:
-                lines = self._ensure_fulfillment_lines(
-                    fo, self._order_lines(sales_order_id), actor, moment)
-
             delivery_mode = str(
                 ctx.get('delivery_mode') or ctx.get('fulfillment_type')
                 or order.get('fulfillment_type') or
                 ('pickup' if as_bool(ctx.get('pickup_mode')) else 'ship'))
             route_order = self._route_order(
                 order, ext, shop, ctx, delivery_mode, moment)
-            route_lines = [{
-                'fulfillment_line_id': as_int(line['id']),
-                'id': as_int(line['id']),
-                'order_line_id': as_int(line.get('order_line_id')),
-                'item_id': as_int(line.get('item_id')),
-                'uom_id': as_int(line.get('uom_id')) or None,
-                'qty': as_float(line.get('qty_requested') or line.get('qty')),
-                'location_id': as_int(line.get('location_id')) or None,
-            } for line in lines]
+            existing_fo = self._fulfillment_order(sales_order_id)
+            existing_lines = self._fulfillment_lines(
+                as_int(existing_fo['id'])) if existing_fo else []
+            if existing_lines:
+                preview_lines = [self._to_route_line(line)
+                                 for line in existing_lines]
+            else:
+                preview_lines = [self._to_route_line(line)
+                                 for line in self._order_lines(sales_order_id)
+                                 if as_float(line.get('qty')
+                                             or line.get('quantity'), 0.0) > 0]
+            # 先只读预判：停发/无库存等无可行候选时不生成履约单/履约行
+            if preview_lines:
+                preview = self.routing.preview(route_order, preview_lines)
+                preview_status = str(preview.get('status') or '')
+            else:
+                preview = {'status': 'hold_order'}
+                preview_status = 'hold_order'
+            if preview_status not in ROUTABLE_STATUSES:
+                decision = (self.routing.decide(route_order, preview_lines)
+                            if preview_lines else preview)
+                status = str(decision.get('status') or preview_status)
+                write_audit(
+                    self.ds, 'sales_order', sales_order_id, 'omni_order_route',
+                    actor=actor,
+                    new={'route_status': status,
+                         'fulfillment_order_id': as_int(
+                             (existing_fo or {}).get('id')) or None},
+                    extra={'reason': '路由未选中候选'})
+                return {
+                    'status': 'route_' + status if status else 'route_hold',
+                    'review': review, 'routed': False,
+                    'fulfillment_order_id': as_int(
+                        (existing_fo or {}).get('id')) or None,
+                    'route': decision,
+                    'sales_order_id': as_int(sales_order_id),
+                }
+
+            fo = self._ensure_fulfillment(order, ext, ctx, actor, moment)
+            order_id = as_int(fo['id'])
+            lines = self._fulfillment_lines(order_id)
+            if not lines:
+                lines = self._ensure_fulfillment_lines(
+                    fo, self._order_lines(sales_order_id), actor, moment)
+            route_lines = [self._to_route_line(line) for line in lines]
             decision = self.routing.decide(route_order, route_lines)
             status = str(decision.get('status') or '')
-            if status not in ('selected', 'split', 'fallback_warehouse'):
+            if status not in ROUTABLE_STATUSES:
                 write_audit(
                     self.ds, 'sales_order', sales_order_id, 'omni_order_route',
                     actor=actor,

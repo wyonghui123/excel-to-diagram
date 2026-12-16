@@ -204,6 +204,31 @@ def test_omni_services_do_not_import_channel_modules():
     assert not offenders, 'omni_* 反向依赖 channel_*: %s' % sorted(set(offenders))
 
 
+def test_plan_fulfillment_delegates_routing_without_first_fit():
+    """G-GEN-2: plan_fulfillment 委托 intake_order/decide；禁 first_fit/warehouse_stock。"""
+    rule_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_rule_service.py').read_text(encoding='utf-8')
+    shell_text = (REPO_ROOT / 'meta' / 'services' /
+                  'channel_rule_service.py').read_text(encoding='utf-8')
+    for name, text in (('omni_order_rule_service.py', rule_text),
+                       ('channel_rule_service.py', shell_text)):
+        assert 'first_fit' not in text, name
+        assert 'warehouse_stock' not in text, name
+        assert '_allocations_for_line' not in text, name
+    assert 'intake_order' in rule_text
+    assert 'OmniOrderFlowService' in rule_text
+    # 仅 omni_routing_service 允许 UPDATE fulfillment_order_lines.location_id
+    for path in sorted((REPO_ROOT / 'meta' / 'services').glob('*.py')):
+        if path.name == 'omni_routing_service.py':
+            continue
+        text = path.read_text(encoding='utf-8')
+        for match in re.finditer(
+                r'UPDATE\s+fulfillment_order_lines\s+SET\b([^\'"]*)',
+                text, re.IGNORECASE):
+            assert not re.search(r'\blocation_id\s*=', match.group(1),
+                                 re.IGNORECASE), path.name
+
+
 def test_channel_superset_and_blueprint_registered():
     policy = yaml.safe_load(SCHEMA_FILES[1].read_text(encoding='utf-8'))
     channel_field = [field for field in policy['fields']
