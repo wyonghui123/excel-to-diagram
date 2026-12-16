@@ -14,7 +14,7 @@ from meta.core.guard_registry import GUARDS
 from meta.core.omni_rules_dsl import evaluate_condition, validate_condition
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-from meta.migrations import v583__ecommerce_delivery_restriction as v583
+from meta.migrations import v589__ecommerce_delivery_restriction as v589
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.channel_common import OmniError
 from meta.services.delivery_restriction_service import (
@@ -59,16 +59,16 @@ def test_delivery_restriction_metadata_contract():
     meta_object = get_meta_object('delivery_restriction')
     assert meta_object is not None
     ddl = generator.generate_create_table(meta_object)
-    assert any(_norm(sql) == _norm(ddl) for sql in v583.TABLE_SQLS)
+    assert any(_norm(sql) == _norm(ddl) for sql in v589.TABLE_SQLS)
     assert _norm(ddl) in snapshot
     for index_sql in generator.generate_create_index(meta_object):
         assert any(_norm(sql) == _norm(index_sql)
-                   for sql in v583.INDEX_SQLS), index_sql
+                   for sql in v589.INDEX_SQLS), index_sql
         assert _norm(index_sql) in snapshot, index_sql
 
-    assert len(v583.NEW_ENUMS) == 3
+    assert len(v589.NEW_ENUMS) == 3
     seed = {item[0]: {value[0] for value in item[3]}
-            for item in v583.NEW_ENUMS}
+            for item in v589.NEW_ENUMS}
     declared = {}
     for field in data['fields']:
         values = field.get('enum_values')
@@ -80,11 +80,11 @@ def test_delivery_restriction_metadata_contract():
         declared[enum_id] = set(values)
         expected = '%s IN (%s)' % (
             field['db_column'], ', '.join("'%s'" % v for v in values))
-        assert expected in _norm(v583.TABLE_SQLS[0]), expected
+        assert expected in _norm(v589.TABLE_SQLS[0]), expected
     assert declared == seed
-    assert {code for code, _, _ in v583.PERMISSION_SEED} == \
+    assert {code for code, _, _ in v589.PERMISSION_SEED} == \
         set(data['seeds']['permissions'])
-    assert len(v583.PERMISSION_SEED) == 4
+    assert len(v589.PERMISSION_SEED) == 4
 
 
 def test_create_validation_cancel_audit_and_recalc_task():

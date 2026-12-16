@@ -1,7 +1,7 @@
 # 规则命中日志 (rule_hit_log) — 全渠道 O1 · 只追加命中证据
 # 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.16 / §2.4.2 / §11.3
 # 边界:
-#   - append-only（v580 迁移建 BEFORE UPDATE/DELETE 触发器拦截）；不建更新/删除动作
+#   - append-only（v586 迁移建 BEFORE UPDATE/DELETE 触发器拦截）；不建更新/删除动作
 #   - 幂等唯一 (tenant_id, trace_key, rule_id, rule_version)，rule_id 为空时以 0 参与
 
 id: rule_hit_log

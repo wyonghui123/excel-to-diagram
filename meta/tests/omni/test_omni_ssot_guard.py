@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from meta.migrations import v580__omni_policy_metadata as v580
-from meta.migrations import v581__ecommerce_channel_metadata as v581
-from meta.migrations import v582__omni_fulfillment_seed as v582
-from meta.migrations import v583__ecommerce_delivery_restriction as v583
+from meta.migrations import v586__omni_policy_metadata as v586
+from meta.migrations import v587__ecommerce_channel_metadata as v587
+from meta.migrations import v588__omni_fulfillment_seed as v588
+from meta.migrations import v589__ecommerce_delivery_restriction as v589
 
 pytestmark = pytest.mark.unit
 
@@ -58,7 +58,7 @@ FORBIDDEN_TABLES = (
 
 
 def test_no_second_fact_tables_declared():
-    joined = '\n'.join(v580.TABLE_SQLS)
+    joined = '\n'.join(v586.TABLE_SQLS)
     yaml_ids = set()
     for path in SCHEMA_FILES:
         data = yaml.safe_load(path.read_text(encoding='utf-8'))
@@ -73,8 +73,8 @@ def test_no_second_fact_tables_declared():
     for forbidden in FORBIDDEN_TABLES:
         assert forbidden not in joined, forbidden
         assert forbidden not in yaml_ids, forbidden
-    assert len(v580.TABLES) == 4
-    assert not any(name.startswith('member_') for name in v580.TABLES)
+    assert len(v586.TABLES) == 4
+    assert not any(name.startswith('member_') for name in v586.TABLES)
 
 
 def test_reservation_writes_delegated_to_inventory_service():
@@ -128,7 +128,7 @@ def test_atp_formula_single_point():
 
 def test_all_new_tables_frozen_whitelist():
     ddl = '\n'.join(
-        list(v580.TABLE_SQLS) + list(v581.TABLE_SQLS) + list(v583.TABLE_SQLS))
+        list(v586.TABLE_SQLS) + list(v587.TABLE_SQLS) + list(v589.TABLE_SQLS))
     names = set(re.findall(
         r'CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)',
         ddl, re.IGNORECASE))
@@ -156,7 +156,7 @@ def test_task_kinds_declared_and_decision_key_pointer():
     field = [item for item in task['fields']
              if item['id'] == 'task_kind'][0]
     declared = {item['value'] for item in field['enum_values']}
-    required = {row[0] for row in v582.TASK_KIND_SEED}
+    required = {row[0] for row in v588.TASK_KIND_SEED}
     required.update({
         'store_short_pick', 'promise_recalc', 'pickup_slot_release',
         'channel_off_shelf', 'channel_order_exception',
@@ -412,7 +412,7 @@ def test_b2b_confirm_hooks_unified_intake():
     flow_text = (REPO_ROOT / 'meta' / 'services' /
                  'omni_order_flow_service.py').read_text(encoding='utf-8')
     seed_text = (REPO_ROOT / 'meta' / 'migrations' /
-                 'v582__omni_fulfillment_seed.py').read_text(encoding='utf-8')
+                 'v588__omni_fulfillment_seed.py').read_text(encoding='utf-8')
     # 确认钩子调用统一 intake 并显式声明 b2b 渠道
     assert 'OmniOrderFlowService' in guard_text
     assert re.search(
@@ -847,11 +847,11 @@ def test_g_gen_o4_member_does_not_reuse_customer_accounts():
     for path in member_files:
         text = path.read_text(encoding='utf-8')
         assert 'customer_accounts' not in text, path.name
-    v587_text = (REPO_ROOT / 'meta' / 'migrations' /
-                 'v587__omni_member_metadata.py').read_text(encoding='utf-8')
-    assert 'customer_accounts' not in v587_text
-    assert 'CREATE TABLE IF NOT EXISTS member_accounts' in v587_text
-    assert 'party_id' in v587_text
+    v593_text = (REPO_ROOT / 'meta' / 'migrations' /
+                 'v593__omni_member_metadata.py').read_text(encoding='utf-8')
+    assert 'customer_accounts' not in v593_text
+    assert 'CREATE TABLE IF NOT EXISTS member_accounts' in v593_text
+    assert 'party_id' in v593_text
     api_text = (REPO_ROOT / 'meta' / 'api' / 'member_api.py').read_text(
         encoding='utf-8')
     assert 'customer_accounts' not in api_text
@@ -892,9 +892,9 @@ def test_m1_guard_member_domain_never_references_customer_accounts():
         (REPO_ROOT / 'meta' / 'services').glob('member_*.py')))
     paths.extend(sorted((REPO_ROOT / 'meta' / 'api').glob('member*.py')))
     paths.append(REPO_ROOT / 'meta' / 'migrations' /
-                 'v587__omni_member_metadata.py')
+                 'v593__omni_member_metadata.py')
     paths.append(REPO_ROOT / 'meta' / 'migrations' /
-                 'v589__omni_member_attribution.py')
+                 'v595__omni_member_attribution.py')
     paths.extend(sorted(
         (REPO_ROOT / 'meta' / 'schemas').glob('member_*.yaml')))
     assert paths
@@ -929,13 +929,13 @@ def test_m1_guard_retail_order_domain_never_reads_member_attributions():
 def test_m1_guard_member_attributions_append_only_triggers():
     """M1 守卫: member_attributions 存在 append-only BEFORE UPDATE/DELETE 触发器。"""
     import sqlite3
-    from meta.migrations import v589__omni_member_attribution as v589
+    from meta.migrations import v595__omni_member_attribution as v595
     conn = sqlite3.connect(':memory:')
     try:
-        for sql in list(v589.TABLE_SQLS) + list(v589.INDEX_SQLS):
+        for sql in list(v595.TABLE_SQLS) + list(v595.INDEX_SQLS):
             conn.execute(sql)
-        assert len(v589.APPEND_ONLY_TRIGGERS) == 2
-        for _, sql in v589.APPEND_ONLY_TRIGGERS:
+        assert len(v595.APPEND_ONLY_TRIGGERS) == 2
+        for _, sql in v595.APPEND_ONLY_TRIGGERS:
             conn.execute(sql)
         conn.execute(
             "INSERT INTO member_attributions (member_id, action, shop_id, "
@@ -950,8 +950,8 @@ def test_m1_guard_member_attributions_append_only_triggers():
             assert 'append-only' in str(caught.value)
     finally:
         conn.close()
-    v589_text = (REPO_ROOT / 'meta' / 'migrations' /
-                 'v589__omni_member_attribution.py').read_text(encoding='utf-8')
-    assert 'BEFORE UPDATE ON member_attributions' in v589_text
-    assert 'BEFORE DELETE ON member_attributions' in v589_text
-    assert 'member_attributions is append-only' in v589_text
+    v595_text = (REPO_ROOT / 'meta' / 'migrations' /
+                 'v595__omni_member_attribution.py').read_text(encoding='utf-8')
+    assert 'BEFORE UPDATE ON member_attributions' in v595_text
+    assert 'BEFORE DELETE ON member_attributions' in v595_text
+    assert 'member_attributions is append-only' in v595_text

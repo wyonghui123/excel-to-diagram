@@ -1,4 +1,4 @@
-# ALLOW_RAW_SQL: M1 识别 API 测试需在内存库自建会员最小扩展表并迁移 v587/v589
+# ALLOW_RAW_SQL: M1 识别 API 测试需在内存库自建会员最小扩展表并迁移 v593/v595
 # -*- coding: utf-8 -*-
 """M1 会员识别 API 测试（MP-T14）：POST /api/member/resolve 权限 / 错误码 / 脱敏。"""
 from __future__ import annotations
@@ -9,8 +9,8 @@ from flask import Flask
 pytestmark = pytest.mark.unit
 
 from meta.api.member_api import init_services, member_bp  # noqa: E402
-from meta.migrations import v587__omni_member_metadata as v587  # noqa: E402
-from meta.migrations import v589__omni_member_attribution as v589  # noqa: E402
+from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
+from meta.migrations import v595__omni_member_attribution as v595  # noqa: E402
 from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.omni.omni_fixtures import build_omni_conn  # noqa: E402
@@ -46,8 +46,8 @@ CREATE TABLE IF NOT EXISTS person_profiles (
 def api(monkeypatch):
     conn, ds = build_omni_conn(shared_profile=False)
     conn.executescript(MEMBER_EXT_DDL)
-    v587.migrate_conn(conn)
-    v589.migrate_conn(conn)
+    v593.migrate_conn(conn)
+    v595.migrate_conn(conn)
     state = {
         'user': {
             'user_id': 1, 'id': 1, 'username': 'member_resolver',

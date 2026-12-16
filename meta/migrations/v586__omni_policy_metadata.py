@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v580 — 全渠道 O1 元数据：门店履约档案 / 库存策略 / 规则配置 / 规则命中日志。
+"""v586 — 全渠道 O1 元数据：门店履约档案 / 库存策略 / 规则配置 / 规则命中日志。
 
 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.3 / §2.2–2.4 / §11.2 / §11.3
 
@@ -426,15 +426,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v580] DB 不存在: %s' % path)
+        print('[v586] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v580] 开始: 全渠道 O1 元数据（门店履约档案/库存策略/规则/命中日志）')
+        print('[v586] 开始: 全渠道 O1 元数据（门店履约档案/库存策略/规则/命中日志）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v580] 迁移提交完成')
+        print('[v586] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -477,9 +477,9 @@ def verify_conn(conn):
                                 % PERMISSION_TABLE, (code,)).fetchone():
                 problems.append('缺权限码: %s' % code)
     if problems:
-        print('[v580 verify] FAIL: ' + '；'.join(problems))
+        print('[v586 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v580 verify] OK: 4 张表 / 2 只追加触发器 / 6 组枚举 / 17 权限码')
+    print('[v586 verify] OK: 4 张表 / 2 只追加触发器 / 6 组枚举 / 17 权限码')
     return True
 
 
@@ -497,7 +497,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v580 rollback] DB 不存在: %s' % path)
+        print('[v586 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -519,7 +519,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v580 rollback] 已回滚 4 张表 / 触发器 / 6 组枚举 / 17 权限码')
+        print('[v586 rollback] 已回滚 4 张表 / 触发器 / 6 组枚举 / 17 权限码')
         return True
     except Exception:
         conn.rollback()

@@ -4,7 +4,7 @@
 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md O-C1 / G-GEN-3
 
 口径:
-  · 只登记 v585 种子 `case_types.allowed_action_codes` 中的 omni 动作
+  · 只登记 v591 种子 `case_types.allowed_action_codes` 中的 omni 动作
     （approve / reject / inspect / request_refund / resolve），使 CaseService
     配置 lint（L12 动作必须已注册）通过；
   · 售后编排由 `OmniAfterSaleService` 直接调用领域服务，CaseService 独占

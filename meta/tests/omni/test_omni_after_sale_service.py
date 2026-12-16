@@ -10,7 +10,7 @@ import pytest
 from meta.core import event_outbox as _event_outbox
 from meta.migrations import v575__retail_returns as v575
 from meta.migrations import v576__retail_return_inventory_align as v576
-from meta.migrations import v585__omni_after_sale_seed as v585
+from meta.migrations import v591__omni_after_sale_seed as v591
 from meta.services.omni_after_sale_service import OmniAfterSaleService
 from meta.services.omni_common import OmniError, dumps_json
 from meta.tests.inventory_test_doubles import ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID
@@ -410,7 +410,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 """
 
 
-def _build(seed_v585: bool = True):
+def _build(seed_v591: bool = True):
     global _ACTIVE_DS
     conn, ds = build_omni_conn()
     _ACTIVE_DS = ds
@@ -457,8 +457,8 @@ def _build(seed_v585: bool = True):
         'DROP VIEW IF EXISTS v_retail_returnable_lines; '
         'CREATE VIEW v_retail_returnable_lines AS '
         + v576.VIEW_RETURNABLE_SQL + ';')
-    if seed_v585:
-        v585.migrate_conn(conn)
+    if seed_v591:
+        v591.migrate_conn(conn)
     conn.commit()
     conn.execute(
         'INSERT OR REPLACE INTO type_definitions '
@@ -604,20 +604,20 @@ def _platform_rule(ds):
 
 
 # ------------------------------------------------------------------ 迁移
-def test_v585_migration_seed_verify_idempotent():
-    conn, _ = _build(seed_v585=False)
-    first = v585.migrate_conn(conn)
+def test_v591_migration_seed_verify_idempotent():
+    conn, _ = _build(seed_v591=False)
+    first = v591.migrate_conn(conn)
     assert first['case_types'] == 3
     assert first['rules'] == 2
-    assert v585.verify_conn(conn) is True
-    second = v585.migrate_conn(conn)
+    assert v591.verify_conn(conn) is True
+    second = v591.migrate_conn(conn)
     assert second == {'case_types': 0, 'rules': 0}
     conn.execute("DELETE FROM order_processing_rules WHERE rule_key IN "
                  "('BORIS_POLICY_DEFAULT', 'AFTER_SALE_FALLBACK')")
     conn.execute("DELETE FROM case_types WHERE code IN "
                  "('omni_after_sale', 'omni_arbitration', "
                  "'omni_fulfillment_exception')")
-    assert v585.verify_conn(conn) is False
+    assert v591.verify_conn(conn) is False
     conn.rollback()
 
 

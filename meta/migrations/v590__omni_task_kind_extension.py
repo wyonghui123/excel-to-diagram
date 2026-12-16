@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""v584 — 全渠道 task_kind CHECK 扩展（修复 O2/P1 任务无法落库）。
+"""v590 — 全渠道 task_kind CHECK 扩展（修复 O2/P1 任务无法落库）。
 
 背景:
-  v582 只种了 task_kind_profiles，但 tasks.task_kind 既有 CHECK 仅含 14 个
+  v588 只种了 task_kind_profiles，但 tasks.task_kind 既有 CHECK 仅含 14 个
   仓储/生产/服务值，导致 store_pick / store_short_pick / promise_recalc /
   channel_off_shelf 等新任务在生产库 INSERT 失败（服务层静默返回 None）。
 
@@ -188,7 +188,7 @@ def _rebuild_tasks(conn) -> bool:
     indexes = [row[0] for row in conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='tasks' "
         "AND sql IS NOT NULL").fetchall()]
-    old = 'tasks_v584_old'
+    old = 'tasks_v590_old'
     conn.execute('DROP TABLE IF EXISTS %s' % old)
     conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
     conn.execute(TASK_DDL)
@@ -239,7 +239,7 @@ def _seed_profiles(conn) -> int:
     if not _has_table(conn, 'task_kind_profiles'):
         return 0
     try:
-        from meta.migrations.v582__omni_fulfillment_seed import (
+        from meta.migrations.v588__omni_fulfillment_seed import (
             _seed_task_kinds,
         )
         inserted = _seed_task_kinds(conn)
@@ -285,14 +285,14 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v584] DB 不存在: %s' % path)
+        print('[v590] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
         result = migrate_conn(conn)
         conn.commit()
-        print('[v584] 任务类型 CHECK 扩展完成: %s' % result)
+        print('[v590] 任务类型 CHECK 扩展完成: %s' % result)
         return True
     except Exception:
         conn.rollback()
@@ -323,9 +323,9 @@ def verify_conn(conn):
                     'AND kind=?', (TENANT_ID, code)).fetchone():
                 problems.append('缺 task_kind_profile: %s' % code)
     if problems:
-        print('[v584 verify] FAIL: ' + '；'.join(problems))
+        print('[v590 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v584 verify] OK: tasks.task_kind 43 值 / 29 全渠道+电商画像')
+    print('[v590 verify] OK: tasks.task_kind 43 值 / 29 全渠道+电商画像')
     return True
 
 
@@ -354,7 +354,7 @@ def rollback(db_path):
                     "DELETE FROM enum_values WHERE enum_type_id='task_kind' "
                     "AND code=?", (code,))
         conn.commit()
-        print('[v584 rollback] 已撤销 enum_values 新值（CHECK 扩展保留）')
+        print('[v590 rollback] 已撤销 enum_values 新值（CHECK 扩展保留）')
         return True
     except Exception:
         conn.rollback()

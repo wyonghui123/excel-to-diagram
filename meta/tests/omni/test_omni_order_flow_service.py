@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import pytest
 
 from meta.core.action_context import ActionResult
-from meta.migrations import v583__ecommerce_delivery_restriction as v583
-from meta.migrations import v582__omni_fulfillment_seed as v582
-from meta.migrations.v581__ecommerce_channel_metadata import (
-    migrate_conn as migrate_v581,
+from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.migrations import v588__omni_fulfillment_seed as v588
+from meta.migrations.v587__ecommerce_channel_metadata import (
+    migrate_conn as migrate_v587,
 )
 from meta.services.channel_common import OmniError
 from meta.services.channel_shop_service import ChannelShopService
@@ -189,8 +189,8 @@ def _setup():
         "VALUES (?, '淘宝连接', 1)", [CONNECTION_ID])
     conn.commit()
     with redirect_stdout(io.StringIO()):
-        migrate_v581(conn)
-        v583.migrate_conn(conn)
+        migrate_v587(conn)
+        v589.migrate_conn(conn)
     conn.commit()
     add_balance(ds, 20)
     add_rule(
@@ -466,9 +466,9 @@ def test_order_flow_api_smoke(monkeypatch):
 
 # ---------------- C2-T1：B2B 确认挂接统一 intake ----------------
 
-def _seed_v582_rules(conn):
+def _seed_v588_rules(conn):
     with redirect_stdout(io.StringIO()):
-        v582.migrate_conn(conn)
+        v588.migrate_conn(conn)
     conn.commit()
 
 
@@ -500,7 +500,7 @@ def _confirm_via_guard(monkeypatch, conn, ds, order_id):
 
 def test_b2b_confirm_uses_unified_intake_and_fallback_hold(monkeypatch):
     conn, ds, _shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     _create_order(conn, 200, qty=2, channel='b2b', with_ext=False)
 
     ctx = _confirm_via_guard(monkeypatch, conn, ds, 200)
@@ -537,7 +537,7 @@ def test_b2b_confirm_uses_unified_intake_and_fallback_hold(monkeypatch):
 
 def test_b2b_confirm_auto_confirm_routes_via_b2b_route_rule(monkeypatch):
     conn, ds, _shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     add_rule(
         ds, 'B2B_AUTO_CONFIRM', 'review',
         {'all': [{'field': 'channel', 'op': 'eq', 'value': 'b2b'}]},
@@ -591,7 +591,7 @@ def test_b2b_confirm_fail_closed_when_review_rule_missing(monkeypatch):
 
 def test_b2b_and_platform_share_review_route_redispatch_rules():
     conn, ds, _shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     b2b_types = {
         row['rule_type'] for row in ds.query(
             "SELECT rule_type FROM order_processing_rules "

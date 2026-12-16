@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from meta.migrations import v581__ecommerce_channel_metadata as v581
+from meta.migrations import v587__ecommerce_channel_metadata as v587
 
 pytestmark = pytest.mark.unit
 
@@ -36,13 +36,13 @@ FORBIDDEN = (
 
 
 def test_only_five_p0_tables_and_no_forbidden_facts():
-    assert len(v581.TABLES) == 5
-    joined = '\n'.join(v581.TABLE_SQLS)
+    assert len(v587.TABLES) == 5
+    joined = '\n'.join(v587.TABLE_SQLS)
     yaml_tables = set()
     for path in SCHEMA_FILES:
         data = yaml.safe_load(path.read_text(encoding='utf-8'))
         yaml_tables.add(data['table_name'])
-    assert yaml_tables == set(v581.TABLES)
+    assert yaml_tables == set(v587.TABLES)
     for forbidden in FORBIDDEN:
         assert forbidden not in joined, forbidden
         assert forbidden not in yaml_tables, forbidden

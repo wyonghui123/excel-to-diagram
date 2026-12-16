@@ -1,4 +1,4 @@
-# ALLOW_RAW_SQL: 元数据契约测试在独立临时库直查 DDL/枚举/触发器（v586）
+# ALLOW_RAW_SQL: 元数据契约测试在独立临时库直查 DDL/枚举/触发器（v592）
 # -*- coding: utf-8 -*-
 """B2C 电商 P2 元数据/迁移契约测试（P2-T1）。"""
 from __future__ import annotations
@@ -12,7 +12,7 @@ import yaml
 from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-from meta.migrations import v586__ecommerce_after_sale_settlement as v586
+from meta.migrations import v592__ecommerce_after_sale_settlement as v592
 
 pytestmark = pytest.mark.unit
 
@@ -36,7 +36,7 @@ def _yaml(object_id: str) -> dict:
 
 
 def _ddl_for(table: str) -> str:
-    for sql in v586.TABLE_SQLS:
+    for sql in v592.TABLE_SQLS:
         if 'CREATE TABLE IF NOT EXISTS %s' % table in _norm(sql):
             return sql
     raise AssertionError(table)
@@ -77,19 +77,19 @@ def test_generated_ddl_matches_migration_and_snapshot():
         meta_object = get_meta_object(object_id)
         assert meta_object is not None, object_id
         ddl = generator.generate_create_table(meta_object)
-        assert any(_norm(sql) == _norm(ddl) for sql in v586.TABLE_SQLS), \
+        assert any(_norm(sql) == _norm(ddl) for sql in v592.TABLE_SQLS), \
             'migration DDL drift: %s' % table
         assert _norm(ddl) in snapshot, 'generated_schema missing %s' % table
         for index_sql in generator.generate_create_index(meta_object):
             assert any(_norm(sql) == _norm(index_sql)
-                       for sql in v586.INDEX_SQLS), index_sql
+                       for sql in v592.INDEX_SQLS), index_sql
             assert _norm(index_sql) in snapshot, index_sql
 
 
 def test_locked_enums_eight_groups_three_way_consistent():
-    assert len(v586.NEW_ENUMS) == 8
+    assert len(v592.NEW_ENUMS) == 8
     seed = {item[0]: [value[0] for value in item[3]]
-            for item in v586.NEW_ENUMS}
+            for item in v592.NEW_ENUMS}
     declared = {}
     for object_id, table in OBJECTS.items():
         data = _yaml(object_id)
@@ -111,11 +111,11 @@ def test_locked_enums_eight_groups_three_way_consistent():
         assert set(codes) == set(seed[enum_id]), enum_id
     for enum_id in seed:
         assert enum_id in {
-            item[0] for item in v586.NEW_ENUMS if item[2] == 'locked'}
+            item[0] for item in v592.NEW_ENUMS if item[2] == 'locked'}
 
 
 def test_permissions_and_unique_indexes():
-    codes = {item[0] for item in v586.PERMISSION_SEED}
+    codes = {item[0] for item in v592.PERMISSION_SEED}
     assert len(codes) == 9
     yaml_codes = set()
     for object_id in OBJECTS:
@@ -129,7 +129,7 @@ def test_permissions_and_unique_indexes():
         'channel_settlement_bill:match', 'channel_settlement_bill:confirm',
         'channel_settlement_line:read',
     } == codes
-    joined = '\n'.join(v586.INDEX_SQLS)
+    joined = '\n'.join(v592.INDEX_SQLS)
     for name in (
             'uidx_cas_no ON channel_after_sales(tenant_id, shop_id, external_after_sale_no)',
             'idx_cas_order ON channel_after_sales(sales_order_id)',
@@ -161,22 +161,22 @@ CREATE TABLE permissions (
 
 
 def test_migration_idempotent_triggers_verify_and_rollback(tmp_path):
-    db_file = tmp_path / 'ecom_v586.db'
+    db_file = tmp_path / 'ecom_v592.db'
     conn = sqlite3.connect(str(db_file))
     conn.executescript(BASE_DDL)
     conn.commit()
     conn.close()
-    assert v586.migrate(str(db_file)) is True
-    assert v586.verify(str(db_file)) is True
+    assert v592.migrate(str(db_file)) is True
+    assert v592.verify(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
     conn.execute('BEGIN IMMEDIATE')
-    v586.migrate_conn(conn)
+    v592.migrate_conn(conn)
     conn.commit()
-    assert v586.verify_conn(conn) is True
+    assert v592.verify_conn(conn) is True
     assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 9
     enum_values = conn.execute(
         'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_values == len(sum((item[3] for item in v586.NEW_ENUMS), ()))
+    assert enum_values == len(sum((item[3] for item in v592.NEW_ENUMS), ()))
 
     # 售后唯一键
     conn.execute(
@@ -229,7 +229,7 @@ def test_migration_idempotent_triggers_verify_and_rollback(tmp_path):
     conn.rollback()
     conn.close()
 
-    assert v586.rollback(str(db_file)) is True
+    assert v592.rollback(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
     names = {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}

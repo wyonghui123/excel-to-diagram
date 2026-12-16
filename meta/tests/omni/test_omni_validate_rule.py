@@ -9,10 +9,10 @@ from contextlib import redirect_stdout
 
 import pytest
 
-from meta.migrations import v583__ecommerce_delivery_restriction as v583
-from meta.migrations import v588__omni_validate_rule_type as v588
-from meta.migrations.v580__omni_policy_metadata import (
-    migrate_conn as migrate_v580,
+from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.migrations import v594__omni_validate_rule_type as v594
+from meta.migrations.v586__omni_policy_metadata import (
+    migrate_conn as migrate_v586,
 )
 from meta.services.channel_rule_service import ChannelRuleService
 from meta.services.omni_order_flow_service import OmniOrderFlowService
@@ -51,9 +51,9 @@ def _setup():
     conn, ds, shop_id = build_ecom_ds(shop_active=True)
     conn.executescript(EXTRA_DDL)
     with redirect_stdout(io.StringIO()):
-        migrate_v580(conn)
-        v583.migrate_conn(conn)
-        v588.migrate_conn(conn)
+        migrate_v586(conn)
+        v589.migrate_conn(conn)
+        v594.migrate_conn(conn)
     conn.commit()
     return conn, ds, shop_id
 

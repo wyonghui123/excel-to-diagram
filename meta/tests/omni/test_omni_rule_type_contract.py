@@ -1,13 +1,13 @@
-# ALLOW_RAW_SQL: O-C4-T1 契约测试在独立临时库直查 CHECK/索引/触发器/枚举种子（v588）
+# ALLOW_RAW_SQL: O-C4-T1 契约测试在独立临时库直查 CHECK/索引/触发器/枚举种子（v594）
 # -*- coding: utf-8 -*-
 """全渠道规则类型契约测试（O-C4-T1）。
 
 校验:
-  1. validate 入 RULE_TYPES / YAML enum_values / v588 DDL CHECK / enum 种子 四处一致；
+  1. validate 入 RULE_TYPES / YAML enum_values / v594 DDL CHECK / enum 种子 四处一致；
      allocation 不入枚举或 RULE_TYPES；
   2. after_sale 新增 5 条件字段 + 4 动作、validate 快照字段 + 4 动作均被 DSL 接受；
      未知字段/动作/规则类型被拒绝；
-  3. v588 重建两表 CHECK 后旧数据行数、索引、只追加触发器保留；
+  3. v594 重建两表 CHECK 后旧数据行数、索引、只追加触发器保留；
      重复执行幂等、verify 通过、rollback 仅撤销枚举值。
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from meta.core.omni_rules_dsl import (
     ACTION_WHITELIST, B2B_FIELDS, CONDITION_FIELDS, RULE_TYPES,
     validate_action, validate_condition,
 )
-from meta.migrations import v580__omni_policy_metadata as v580
-from meta.migrations import v588__omni_validate_rule_type as v588
+from meta.migrations import v586__omni_policy_metadata as v586
+from meta.migrations import v594__omni_validate_rule_type as v594
 
 pytestmark = pytest.mark.unit
 
@@ -96,29 +96,29 @@ def test_validate_rule_type_four_way_consistent():
     expected = set(RULE_TYPES)
     assert expected == set(OLD_RULE_TYPES) | {'validate'}
     assert 'allocation' not in expected
-    assert set(v588.ALL_RULE_TYPES) == expected
-    assert len(v588.ALL_RULE_TYPES) == len(expected) == 9
-    assert {code for code, _, _ in v588.NEW_ENUM_VALUES} == {'validate'}
+    assert set(v594.ALL_RULE_TYPES) == expected
+    assert len(v594.ALL_RULE_TYPES) == len(expected) == 9
+    assert {code for code, _, _ in v594.NEW_ENUM_VALUES} == {'validate'}
 
     for name in ('order_processing_rule.yaml', 'rule_hit_log.yaml'):
         codes = _rule_type_enum_values(SCHEMA_DIR / name)
         assert set(codes) == expected, name
         assert 'allocation' not in codes, name
 
-    base_enum = [item for item in v580.NEW_ENUMS
-                 if item[0] == v588.ENUM_TYPE_ID][0]
+    base_enum = [item for item in v586.NEW_ENUMS
+                 if item[0] == v594.ENUM_TYPE_ID][0]
     base_codes = {value[0] for value in base_enum[3]}
     assert base_codes == set(OLD_RULE_TYPES)
     assert base_codes | {'validate'} == expected
 
-    for table, ddl in v588.TABLE_DDLS.items():
+    for table, ddl in v594.TABLE_DDLS.items():
         normalized = _norm(ddl)
         for code in expected:
             assert "'%s'" % code in normalized, (table, code)
         assert "'allocation'" not in normalized, table
 
     generated = _norm(GENERATED_SCHEMA.read_text(encoding='utf-8'))
-    for table, ddl in v588.TABLE_DDLS.items():
+    for table, ddl in v594.TABLE_DDLS.items():
         assert _norm(ddl) in generated, table
 
 
@@ -165,24 +165,24 @@ def test_dsl_registry_and_extensions():
 def _create_old_db(db_file: Path) -> None:
     conn = sqlite3.connect(str(db_file))
     conn.executescript(BASE_ENUM_DDL)
-    for table in v588.TABLES:
-        ddl = [sql for sql in v580.TABLE_SQLS if table in sql][0]
+    for table in v594.TABLES:
+        ddl = [sql for sql in v586.TABLE_SQLS if table in sql][0]
         assert "'validate'" not in ddl
         conn.execute(ddl)
-    for sql in v580.INDEX_SQLS:
-        if any(table in sql for table in v588.TABLES):
+    for sql in v586.INDEX_SQLS:
+        if any(table in sql for table in v594.TABLES):
             conn.execute(sql)
-    for _name, sql in v588.APPEND_ONLY_TRIGGERS:
+    for _name, sql in v594.APPEND_ONLY_TRIGGERS:
         conn.execute(sql)
     conn.execute(
         "INSERT INTO enum_types (id, name, category, mutability) "
         "VALUES (?, '全渠道规则类型', 'rule', 'locked')",
-        (v588.ENUM_TYPE_ID,))
+        (v594.ENUM_TYPE_ID,))
     for index, code in enumerate(OLD_RULE_TYPES, start=1):
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, name_en, '
             'sort_order, is_active, is_system) VALUES (?, ?, ?, ?, ?, 1, 0)',
-            (v588.ENUM_TYPE_ID, code, code, code.upper(), index))
+            (v594.ENUM_TYPE_ID, code, code, code.upper(), index))
     conn.execute(
         "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
         "channel, condition, action, tenant_id, uid) VALUES "
@@ -221,22 +221,22 @@ def _trigger_names(conn, table: str) -> set:
         (table,)).fetchall()}
 
 
-def test_v588_rebuild_preserves_rows_indexes_triggers(tmp_path):
-    db_file = tmp_path / 'omni_v588.db'
+def test_v594_rebuild_preserves_rows_indexes_triggers(tmp_path):
+    db_file = tmp_path / 'omni_v594.db'
     _create_old_db(db_file)
 
     conn = sqlite3.connect(str(db_file))
     before_counts = {table: conn.execute(
         'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-        for table in v588.TABLES}
+        for table in v594.TABLES}
     before_indexes = {table: _index_names(conn, table)
-                      for table in v588.TABLES}
+                      for table in v594.TABLES}
     before_triggers = _trigger_names(conn, 'rule_hit_logs')
     assert before_counts == {'order_processing_rules': 2, 'rule_hit_logs': 2}
-    assert set(v588.TRIGGER_NAMES) <= before_triggers
+    assert set(v594.TRIGGER_NAMES) <= before_triggers
 
     conn.execute('BEGIN IMMEDIATE')
-    result = v588.migrate_conn(conn)
+    result = v594.migrate_conn(conn)
     conn.commit()
     assert result['rebuilt'] == {
         'order_processing_rules': True, 'rule_hit_logs': True}
@@ -244,19 +244,19 @@ def test_v588_rebuild_preserves_rows_indexes_triggers(tmp_path):
 
     after_counts = {table: conn.execute(
         'SELECT COUNT(*) FROM %s' % table).fetchone()[0]
-        for table in v588.TABLES}
+        for table in v594.TABLES}
     assert after_counts == before_counts
-    for table in v588.TABLES:
+    for table in v594.TABLES:
         assert _index_names(conn, table) >= before_indexes[table]
-        for index_sql in v588.TABLE_INDEX_SQLS[table]:
+        for index_sql in v594.TABLE_INDEX_SQLS[table]:
             name = index_sql.split('EXISTS ', 1)[1].split(' ', 1)[0]
             assert name in _index_names(conn, table)
-    assert set(v588.TRIGGER_NAMES) <= _trigger_names(conn, 'rule_hit_logs')
-    assert v588.verify_conn(conn) is True
+    assert set(v594.TRIGGER_NAMES) <= _trigger_names(conn, 'rule_hit_logs')
+    assert v594.verify_conn(conn) is True
 
     codes = {row[0] for row in conn.execute(
         'SELECT code FROM enum_values WHERE enum_type_id=?',
-        (v588.ENUM_TYPE_ID,)).fetchall()}
+        (v594.ENUM_TYPE_ID,)).fetchall()}
     assert codes == set(RULE_TYPES)
 
     # 旧表 CHECK 只允许 8 值，重建后 validate 可写入；allocation 仍被拒
@@ -293,26 +293,26 @@ def test_v588_rebuild_preserves_rows_indexes_triggers(tmp_path):
 
     # 幂等重跑：不再重建、不重复插枚举
     conn.execute('BEGIN IMMEDIATE')
-    again = v588.migrate_conn(conn)
+    again = v594.migrate_conn(conn)
     conn.commit()
     assert again == {
         'rebuilt': {'order_processing_rules': False, 'rule_hit_logs': False},
         'enum_values': 0}
     assert conn.execute(
         "SELECT COUNT(*) FROM enum_values WHERE enum_type_id=? AND code=?",
-        (v588.ENUM_TYPE_ID, 'validate')).fetchone()[0] == 1
+        (v594.ENUM_TYPE_ID, 'validate')).fetchone()[0] == 1
     assert conn.execute(
         'SELECT COUNT(*) FROM order_processing_rules').fetchone()[0] == 3
     assert conn.execute(
         'SELECT COUNT(*) FROM rule_hit_logs').fetchone()[0] == 3
-    assert v588.verify_conn(conn) is True
+    assert v594.verify_conn(conn) is True
     conn.close()
 
-    assert v588.rollback(str(db_file)) is True
+    assert v594.rollback(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
     assert conn.execute(
         "SELECT 1 FROM enum_values WHERE enum_type_id=? AND code=?",
-        (v588.ENUM_TYPE_ID, 'validate')).fetchone() is None
+        (v594.ENUM_TYPE_ID, 'validate')).fetchone() is None
     # rollback 仅撤枚举值，CHECK 仍保留 validate 以兼容已写入数据
     conn.execute(
         "INSERT INTO order_processing_rules (rule_key, name, rule_type, "
@@ -321,4 +321,4 @@ def test_v588_rebuild_preserves_rows_indexes_triggers(tmp_path):
         "'{\"type\": \"allow_order\"}', 1, 'uid-opr-4')")
     conn.commit()
     conn.close()
-    assert v588.verify(str(db_file)) is False
+    assert v594.verify(str(db_file)) is False

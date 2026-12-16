@@ -93,7 +93,7 @@ def derive_object_permissions(obj: MetaObject) -> List[str]:
     return [p for p in perms if not (p in seen or seen.add(p))]
 
 
-# 全渠道只读模型权限（O4-T5；幂等种子，不改 v587 PERMISSION_SEED，不新增迁移号）
+# 全渠道只读模型权限（O4-T5；幂等种子，不改 v593 PERMISSION_SEED，不新增迁移号）
 READ_MODEL_PERMISSIONS = frozenset({
     'omni_order:read',
     'omni_order:cross_store_read',

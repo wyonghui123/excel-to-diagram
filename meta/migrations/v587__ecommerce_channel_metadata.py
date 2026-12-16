@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v581 — B2C 电商 P0 元数据：channel_shop / channel_inbound_event / channel_order_raw / channel_order_ext / channel_listing。
+"""v587 — B2C 电商 P0 元数据：channel_shop / channel_inbound_event / channel_order_raw / channel_order_ext / channel_listing。
 
 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.2–2.6 / §11.2–11.4
 内容:
@@ -454,15 +454,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v581] DB 不存在: %s' % path)
+        print('[v587] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v581] 开始: B2C 电商 P0 渠道元数据（5 表/12 枚举/20 权限/触发器）')
+        print('[v587] 开始: B2C 电商 P0 渠道元数据（5 表/12 枚举/20 权限/触发器）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v581] 迁移提交完成')
+        print('[v587] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -504,9 +504,9 @@ def verify_conn(conn):
                                 % PERMISSION_TABLE, (code,)).fetchone():
                 problems.append('缺权限码: %s' % code)
     if problems:
-        print('[v581 verify] FAIL: ' + '；'.join(problems))
+        print('[v587 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v581 verify] OK: 5 张表 / 3 触发器 / 12 组枚举 / 20 权限码')
+    print('[v587 verify] OK: 5 张表 / 3 触发器 / 12 组枚举 / 20 权限码')
     return True
 
 
@@ -524,7 +524,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v581 rollback] DB 不存在: %s' % path)
+        print('[v587 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -546,7 +546,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v581 rollback] 已回滚 5 张表 / 触发器 / 12 组枚举 / 20 权限码')
+        print('[v587 rollback] 已回滚 5 张表 / 触发器 / 12 组枚举 / 20 权限码')
         return True
     except Exception:
         conn.rollback()

@@ -1,9 +1,9 @@
-# ALLOW_RAW_SQL: O1 元数据契约测试在独立临时库直查 DDL/枚举/触发器（v580）
+# ALLOW_RAW_SQL: O1 元数据契约测试在独立临时库直查 DDL/枚举/触发器（v586）
 # -*- coding: utf-8 -*-
 """全渠道 O1 元数据/迁移契约测试（O1-T1 / O1-T6）。
 
 校验:
-  1. 4 个 BO YAML 可加载，生成 DDL 与 v580 迁移 DDL 逐字一致（归一化空白）；
+  1. 4 个 BO YAML 可加载，生成 DDL 与 v586 迁移 DDL 逐字一致（归一化空白）；
   2. 生成 schema 文件含四张表 DDL 与索引；
   3. locked 枚举三处一致（YAML enum_values ↔ 迁移 NEW_ENUMS ↔ DDL CHECK）；
   4. 权限种子与 YAML seeds.permissions 一致；
@@ -22,8 +22,8 @@ import yaml
 from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-from meta.migrations import v580__omni_policy_metadata as v580
-from meta.migrations import v588__omni_validate_rule_type as v588
+from meta.migrations import v586__omni_policy_metadata as v586
+from meta.migrations import v594__omni_validate_rule_type as v594
 
 pytestmark = pytest.mark.unit
 
@@ -55,16 +55,16 @@ def _yaml(object_id: str) -> dict:
 
 
 def _effective_table_ddl(table: str) -> str:
-    """v588 重建后的表 DDL 优先（order_processing_rules / rule_hit_logs）。"""
-    if table in v588.TABLE_DDLS:
-        return v588.TABLE_DDLS[table]
-    return [sql for sql in v580.TABLE_SQLS if table in sql][0]
+    """v594 重建后的表 DDL 优先（order_processing_rules / rule_hit_logs）。"""
+    if table in v594.TABLE_DDLS:
+        return v594.TABLE_DDLS[table]
+    return [sql for sql in v586.TABLE_SQLS if table in sql][0]
 
 
 def _effective_index_sqls() -> tuple:
     extra = tuple(
-        sql for sqls in v588.TABLE_INDEX_SQLS.values() for sql in sqls)
-    return tuple(v580.INDEX_SQLS) + extra
+        sql for sqls in v594.TABLE_INDEX_SQLS.values() for sql in sqls)
+    return tuple(v586.INDEX_SQLS) + extra
 
 
 def test_yaml_files_load_and_declarations_basic():
@@ -110,9 +110,9 @@ def test_generated_ddl_matches_migration_ddl():
 
 def test_locked_enums_three_way_consistent():
     seed_enums = {item[0]: [value[0] for value in item[3]]
-                  for item in v580.NEW_ENUMS}
-    seed_enums[v588.ENUM_TYPE_ID].extend(
-        code for code, _name, _name_en in v588.NEW_ENUM_VALUES)
+                  for item in v586.NEW_ENUMS}
+    seed_enums[v594.ENUM_TYPE_ID].extend(
+        code for code, _name, _name_en in v594.NEW_ENUM_VALUES)
     declared = {}
     for object_id in SCHEMA_FILES:
         data = _yaml(object_id)
@@ -154,7 +154,7 @@ def test_permission_seed_matches_yaml():
     for object_id in SCHEMA_FILES:
         data = _yaml(object_id)
         yaml_codes.update((data.get('seeds') or {}).get('permissions') or [])
-    seed_codes = {item[0] for item in v580.PERMISSION_SEED}
+    seed_codes = {item[0] for item in v586.PERMISSION_SEED}
     assert yaml_codes == seed_codes
     assert len(seed_codes) == 17
     assert 'location_fulfillment_profile:pause' in seed_codes
@@ -200,20 +200,20 @@ CREATE TABLE permissions (
 
 
 def test_migration_idempotent_verify_trigger_and_rollback(tmp_path):
-    db_file = tmp_path / 'omni_v580.db'
+    db_file = tmp_path / 'omni_v586.db'
     conn = sqlite3.connect(str(db_file))
     conn.executescript(BASE_DDL)
     conn.commit()
     conn.close()
 
-    assert v580.migrate(str(db_file)) is True
-    assert v580.verify(str(db_file)) is True
+    assert v586.migrate(str(db_file)) is True
+    assert v586.verify(str(db_file)) is True
     # 幂等重跑
     conn = sqlite3.connect(str(db_file))
     conn.execute('BEGIN IMMEDIATE')
-    v580.migrate_conn(conn)
+    v586.migrate_conn(conn)
     conn.commit()
-    assert v580.verify_conn(conn) is True
+    assert v586.verify_conn(conn) is True
 
     assert conn.execute('SELECT COUNT(*) FROM inventory_policies')\
         .fetchone()[0] == 0
@@ -221,7 +221,7 @@ def test_migration_idempotent_verify_trigger_and_rollback(tmp_path):
         .fetchone()[0] == 17
     enum_count = conn.execute(
         'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_count == len(sum((item[3] for item in v580.NEW_ENUMS), ()))
+    assert enum_count == len(sum((item[3] for item in v586.NEW_ENUMS), ()))
 
     # 只追加触发器：INSERT 可，UPDATE/DELETE 被拒
     conn.execute(
@@ -246,12 +246,12 @@ def test_migration_idempotent_verify_trigger_and_rollback(tmp_path):
         .fetchone()[0] == 1
     conn.close()
 
-    assert v580.rollback(str(db_file)) is True
+    assert v586.rollback(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
-    for table in v580.TABLES:
+    for table in v586.TABLES:
         assert not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (table,)).fetchone(), table
     assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] == 0
     conn.close()
-    assert v580.verify(str(db_file)) is False
+    assert v586.verify(str(db_file)) is False

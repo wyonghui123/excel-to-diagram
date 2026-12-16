@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v585 — 全渠道 O3 通退通换：售后 case 类型 + after_sale 默认规则种子。
+"""v591 — 全渠道 O3 通退通换：售后 case 类型 + after_sale 默认规则种子。
 
 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §3.4 / §4.5 / §6.4
 内容（不建新表，复用 cases / case_types / order_processing_rules）:
@@ -193,7 +193,7 @@ def _seed_after_sale_rules(conn) -> int:
             'valid_to': None,
             'is_enabled': 1,
             'version': 1,
-            'description': 'v585 全渠道 O3 售后规则种子',
+            'description': 'v591 全渠道 O3 售后规则种子',
             'created_at': SEED_AT,
             'updated_at': SEED_AT,
             'tenant_id': TENANT_ID,
@@ -218,15 +218,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v585] DB 不存在: %s' % path)
+        print('[v591] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v585] 开始: 全渠道 O3 售后 case 类型与 after_sale 规则种子')
+        print('[v591] 开始: 全渠道 O3 售后 case 类型与 after_sale 规则种子')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v585] 迁移提交完成')
+        print('[v591] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -254,9 +254,9 @@ def verify_conn(conn):
                     'AND rule_key = ?', (TENANT_ID, row[0])).fetchone():
                 problems.append('缺 after_sale 规则: %s' % row[0])
     if problems:
-        print('[v585 verify] FAIL: ' + '；'.join(problems))
+        print('[v591 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v585 verify] OK')
+    print('[v591 verify] OK')
     return True
 
 

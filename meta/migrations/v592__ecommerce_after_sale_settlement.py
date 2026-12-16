@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v586 — B2C 电商 P2：平台售后镜像 + 平台结算账单/账单行。
+"""v592 — B2C 电商 P2：平台售后镜像 + 平台结算账单/账单行。
 
 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.8 / §2.9 / §11.2–11.4
 内容:
@@ -378,15 +378,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v586] DB 不存在: %s' % path)
+        print('[v592] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v586] 开始: B2C 电商 P2 售后镜像+结算账单（3 表/8 枚举/9 权限）')
+        print('[v592] 开始: B2C 电商 P2 售后镜像+结算账单（3 表/8 枚举/9 权限）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v586] 迁移提交完成')
+        print('[v592] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -432,9 +432,9 @@ def verify_conn(conn):
                                 % PERMISSION_TABLE, (code,)).fetchone():
                 problems.append('缺权限码: %s' % code)
     if problems:
-        print('[v586 verify] FAIL: ' + '；'.join(problems))
+        print('[v592 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v586 verify] OK: 3 张表 / 8 组枚举 / 9 权限码 / 2 触发器')
+    print('[v592 verify] OK: 3 张表 / 8 组枚举 / 9 权限码 / 2 触发器')
     return True
 
 
@@ -452,7 +452,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v586 rollback] DB 不存在: %s' % path)
+        print('[v592 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -474,7 +474,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v586 rollback] 已回滚 3 张表 / 8 组枚举 / 9 权限码')
+        print('[v592 rollback] 已回滚 3 张表 / 8 组枚举 / 9 权限码')
         return True
     except Exception:
         conn.rollback()

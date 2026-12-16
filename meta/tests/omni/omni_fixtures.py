@@ -1,13 +1,13 @@
-# ALLOW_RAW_SQL: O1 测试夹具在内存库自建最小扩展表（v580/v471 测试替身）
+# ALLOW_RAW_SQL: O1 测试夹具在内存库自建最小扩展表（v586/v471 测试替身）
 # -*- coding: utf-8 -*-
-"""全渠道 O1 测试夹具：复用库存测试替身 + v580 DDL + 最小扩展表。"""
+"""全渠道 O1 测试夹具：复用库存测试替身 + v586 DDL + 最小扩展表。"""
 from __future__ import annotations
 
 import io
 from contextlib import redirect_stdout
 from typing import Any, Dict
 
-from meta.migrations.v580__omni_policy_metadata import migrate_conn
+from meta.migrations.v586__omni_policy_metadata import migrate_conn
 from meta.services.omni_common import dumps_json, now
 from meta.services.omni_profile_service import OmniProfileService
 from meta.tests.inventory_test_doubles import (

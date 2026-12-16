@@ -9,8 +9,8 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.migrations import v587__omni_member_metadata as v587  # noqa: E402
-from meta.migrations import v589__omni_member_attribution as v589  # noqa: E402
+from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
+from meta.migrations import v595__omni_member_attribution as v595  # noqa: E402
 from meta.migrations.v568__retail_transactions import (  # noqa: E402
     INDEX_SQLS, TABLE_SQLS,
 )
@@ -81,8 +81,8 @@ def env():
         conn.execute(sql)
     for sql in INDEX_SQLS:
         conn.execute(sql)
-    v587.migrate_conn(conn)
-    v589.migrate_conn(conn)
+    v593.migrate_conn(conn)
+    v595.migrate_conn(conn)
     ds = MemDataSource(conn)
     ds.insert('locations', {'id': STORE_ID, 'code': 'S010', 'name': '门店10',
                             'org_id': 1, 'warehouse_role': 'store',

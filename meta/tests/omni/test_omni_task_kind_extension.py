@@ -1,6 +1,6 @@
 # ALLOW_RAW_SQL: 任务类型扩展迁移测试在临时 sqlite 库重建 tasks 表并直查数据
 # -*- coding: utf-8 -*-
-"""O2/P1 P0 修复 · v584 tasks.task_kind CHECK 扩展与画像补种。"""
+"""O2/P1 P0 修复 · v590 tasks.task_kind CHECK 扩展与画像补种。"""
 from __future__ import annotations
 
 import io
@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
-from meta.migrations import v584__omni_task_kind_extension as v584
+from meta.migrations import v590__omni_task_kind_extension as v590
 
 pytestmark = pytest.mark.unit
 
@@ -91,12 +91,12 @@ def _old_db():
     return conn
 
 
-def test_v584_rebuilds_task_kind_check_and_keeps_data():
+def test_v590_rebuilds_task_kind_check_and_keeps_data():
     conn = _old_db()
     with redirect_stdout(io.StringIO()):
-        result = v584.migrate_conn(conn)
+        result = v590.migrate_conn(conn)
     assert result['rebuilt'] is True
-    assert result['enum_values'] == len(v584.NEW_TASK_KINDS)
+    assert result['enum_values'] == len(v590.NEW_TASK_KINDS)
     # 存量数据保留
     old = conn.execute('SELECT * FROM tasks WHERE id = ?', ('T-OLD',)).fetchone()
     assert old is not None
@@ -119,7 +119,7 @@ def test_v584_rebuilds_task_kind_check_and_keeps_data():
     sql = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
     ).fetchone()[0]
-    for code, _label in v584.NEW_TASK_KINDS:
+    for code, _label in v590.NEW_TASK_KINDS:
         assert "'%s'" % code in sql
     # 13 全渠道画像 + 16 B2C 画像 = 29
     count = conn.execute(
@@ -131,11 +131,11 @@ def test_v584_rebuilds_task_kind_check_and_keeps_data():
         "AND tbl_name='tasks'").fetchall()}
     assert 'uq_tasks_code' in indexes
     assert 'idx_tasks_kind_status' in indexes
-    assert v584.verify_conn(conn) is True
+    assert v590.verify_conn(conn) is True
     # 幂等重跑
     with redirect_stdout(io.StringIO()):
-        second = v584.migrate_conn(conn)
+        second = v590.migrate_conn(conn)
     assert second['rebuilt'] is False
     assert second['enum_values'] == 0
     assert second['task_kind_profiles'] == 0
-    assert v584.verify_conn(conn) is True
+    assert v590.verify_conn(conn) is True

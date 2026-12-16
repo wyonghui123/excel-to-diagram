@@ -12,9 +12,9 @@ from flask import Flask
 
 from meta.api.ecommerce_api import ecommerce_bp, init_services
 from meta.core.omni_rules_dsl import validate_action, validate_condition
-from meta.migrations import v583__ecommerce_delivery_restriction as v583
-from meta.migrations.v580__omni_policy_metadata import (
-    migrate_conn as migrate_v580,
+from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.migrations.v586__omni_policy_metadata import (
+    migrate_conn as migrate_v586,
 )
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.channel_rule_service import ChannelRuleService
@@ -34,8 +34,8 @@ MOMENT = '2026-12-15 10:00:00'
 def _setup():
     conn, ds, shop_id = build_ecom_ds(shop_active=True)
     with redirect_stdout(io.StringIO()):
-        migrate_v580(conn)
-        v583.migrate_conn(conn)
+        migrate_v586(conn)
+        v589.migrate_conn(conn)
     return conn, ds, shop_id
 
 

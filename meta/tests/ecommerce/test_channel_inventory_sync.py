@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from meta.migrations.v580__omni_policy_metadata import (
-    migrate_conn as migrate_v580,
+from meta.migrations.v586__omni_policy_metadata import (
+    migrate_conn as migrate_v586,
 )
 from meta.services.channel_common import OmniError
 from meta.services.channel_inventory_sync_service import (
@@ -144,7 +144,7 @@ def _setup(qty_on_hand: float = 10.0, dead_letter_threshold: int = 3):
     conn, ds, shop_id = build_ecom_ds(
         shop_active=True, dead_letter_threshold=dead_letter_threshold)
     with redirect_stdout(io.StringIO()):
-        migrate_v580(conn)
+        migrate_v586(conn)
     conn.executescript(ATP_AUX_DDL)
     conn.executescript(PRICING_DDL)
     OmniProfileService(ds).create_profile({

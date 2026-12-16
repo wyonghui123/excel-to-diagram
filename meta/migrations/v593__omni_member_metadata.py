@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v587 — 全渠道 O4 会员元数据：OneID 账户/身份/等级/账本/授权/合并日志/能力矩阵。
+"""v593 — 全渠道 O4 会员元数据：OneID 账户/身份/等级/账本/授权/合并日志/能力矩阵。
 
 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5 / §4.7 / §11.2–§11.4
 
@@ -11,7 +11,7 @@
   · 索引（部分唯一索引 uidx_mi_active_identity 由生成器产出）
   · member_growth_ledgers / member_merge_logs 只追加触发器（BEFORE UPDATE/DELETE 拦截）
   · 11 组 locked 枚举种子（YAML enum_values ↔ 种子 ↔ DDL CHECK 三处一致；
-    channel_code 复用 v581 统一枚举，不重复种子）
+    channel_code 复用 v587 统一枚举，不重复种子）
   · 21 个权限码种子
   · 种子：等级默认配置（普通/银卡/金卡，运营可改）、渠道能力矩阵
     （未配置默认 unsupported，平台渠道全部 unsupported）、member_earn 规则、
@@ -279,7 +279,7 @@ APPEND_ONLY_TRIGGERS = (
 TRIGGER_NAMES = tuple(name for name, _ in APPEND_ONLY_TRIGGERS)
 
 #: 新增 locked 枚举（YAML enum_values ↔ 本种子 ↔ DDL CHECK 三处一致）
-#: channel_code 复用 v581 统一枚举，不在此重复种子。
+#: channel_code 复用 v587 统一枚举，不在此重复种子。
 NEW_ENUMS = (
     ('member_account_status', '会员账户状态', 'locked', (
         ('active', '正常', 'ACTIVE'),
@@ -679,7 +679,7 @@ def _do_member_earn_rules(conn):
             'condition': dumps_json(condition), 'action': dumps_json(action),
             'is_stop_on_match': 0, 'valid_from': None, 'valid_to': None,
             'is_enabled': 1, 'version': 1,
-            'description': 'v587 会员积分成长默认规则种子',
+            'description': 'v593 会员积分成长默认规则种子',
             'created_at': SEED_TS, 'updated_at': SEED_TS,
             'tenant_id': TENANT_ID,
         }
@@ -738,15 +738,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v587] DB 不存在: %s' % path)
+        print('[v593] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v587] 开始: 全渠道 O4 会员元数据（7 表/枚举/权限/只追加触发器/种子）')
+        print('[v593] 开始: 全渠道 O4 会员元数据（7 表/枚举/权限/只追加触发器/种子）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v587] 迁移提交完成')
+        print('[v593] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -813,9 +813,9 @@ def verify_conn(conn):
                             (MENU_SEED['menu_code'],)).fetchone():
             problems.append('缺菜单: %s' % MENU_SEED['menu_code'])
     if problems:
-        print('[v587 verify] FAIL: ' + '；'.join(problems))
+        print('[v593 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v587 verify] OK: 7 表 / 4 只追加触发器 / 11 组枚举 / 21 权限码 / '
+    print('[v593 verify] OK: 7 表 / 4 只追加触发器 / 11 组枚举 / 21 权限码 / '
           '等级默认配置 / 能力矩阵 / member_earn 规则 / 会员菜单')
     return True
 
@@ -834,7 +834,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v587 rollback] DB 不存在: %s' % path)
+        print('[v593 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -864,7 +864,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v587 rollback] 已回滚 7 张表 / 触发器 / 枚举 / 权限码 / 种子')
+        print('[v593 rollback] 已回滚 7 张表 / 触发器 / 枚举 / 权限码 / 种子')
         return True
     except Exception:
         conn.rollback()

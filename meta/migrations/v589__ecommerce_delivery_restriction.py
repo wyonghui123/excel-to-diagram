@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v583 — B2C 电商 P1：delivery_restriction（停发区域/承运商不可用配置）。
+"""v589 — B2C 电商 P1：delivery_restriction（停发区域/承运商不可用配置）。
 
 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.7 / §11.2–11.4
 内容:
@@ -165,7 +165,7 @@ def _seed_rules(conn):
             'action': json.dumps(action, ensure_ascii=False),
             'is_stop_on_match': 1, 'valid_from': None, 'valid_to': None,
             'is_enabled': enabled, 'version': 1,
-            'description': 'v583 B2C 审单/拆合/赠品种子规则',
+            'description': 'v589 B2C 审单/拆合/赠品种子规则',
             'created_at': '2026-12-15 00:00:00',
             'updated_at': '2026-12-15 00:00:00', 'tenant_id': TENANT_ID,
         }
@@ -232,15 +232,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v583] DB 不存在: %s' % path)
+        print('[v589] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v583] 开始: B2C 电商 P1 停发配置（1 表/3 枚举/4 权限）')
+        print('[v589] 开始: B2C 电商 P1 停发配置（1 表/3 枚举/4 权限）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v583] 迁移提交完成')
+        print('[v589] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -283,9 +283,9 @@ def verify_conn(conn):
                     'AND rule_key = ?', (TENANT_ID, rule_key)).fetchone():
                 problems.append('缺种子规则: %s' % rule_key)
     if problems:
-        print('[v583 verify] FAIL: ' + '；'.join(problems))
+        print('[v589 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v583 verify] OK: 1 张表 / 3 组枚举 / 4 权限码')
+    print('[v589 verify] OK: 1 张表 / 3 组枚举 / 4 权限码')
     return True
 
 
@@ -303,7 +303,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v583 rollback] DB 不存在: %s' % path)
+        print('[v589 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -328,7 +328,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v583 rollback] 已回滚 1 张表 / 3 组枚举 / 4 权限码')
+        print('[v589 rollback] 已回滚 1 张表 / 3 组枚举 / 4 权限码')
         return True
     except Exception:
         conn.rollback()

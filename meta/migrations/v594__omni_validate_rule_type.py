@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v588 — 全渠道规则类型 CHECK 扩展：新增 validate（预占前资格校验）。
+"""v594 — 全渠道规则类型 CHECK 扩展：新增 validate（预占前资格校验）。
 
 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §4.6.1 / §11.2 / §11.6 M-OC-1
 
@@ -99,7 +99,7 @@ TABLE_INDEX_SQLS = {
     ),
 }
 
-#: rule_hit_logs 只追加触发器（与 v580 一致）
+#: rule_hit_logs 只追加触发器（与 v586 一致）
 APPEND_ONLY_TRIGGERS = (
     (
         'trg_rule_hit_logs_no_update',
@@ -159,7 +159,7 @@ def _rebuild_table(conn, table: str) -> bool:
     indexes = [row[0] for row in conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
         "AND sql IS NOT NULL", (table,)).fetchall()]
-    old = '%s_v588_old' % table
+    old = '%s_v594_old' % table
     conn.execute('DROP TABLE IF EXISTS %s' % old)
     conn.execute('ALTER TABLE %s RENAME TO %s' % (table, old))
     conn.execute(ddl)
@@ -225,14 +225,14 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v588] DB 不存在: %s' % path)
+        print('[v594] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         conn.execute('BEGIN IMMEDIATE')
         result = migrate_conn(conn)
         conn.commit()
-        print('[v588] 规则类型 CHECK 扩展完成: %s' % result)
+        print('[v594] 规则类型 CHECK 扩展完成: %s' % result)
         return True
     except Exception:
         conn.rollback()
@@ -280,9 +280,9 @@ def verify_conn(conn):
                 problems.append('enum_values(%s) 不应包含: allocation'
                                 % ENUM_TYPE_ID)
     if problems:
-        print('[v588 verify] FAIL: ' + '；'.join(problems))
+        print('[v594 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v588 verify] OK: 两表 rule_type 9 值（含 validate，无 allocation）')
+    print('[v594 verify] OK: 两表 rule_type 9 值（含 validate，无 allocation）')
     return True
 
 
@@ -311,7 +311,7 @@ def rollback(db_path):
                     'DELETE FROM enum_values WHERE enum_type_id=? AND code=?',
                     (ENUM_TYPE_ID, code))
         conn.commit()
-        print('[v588 rollback] 已撤销 enum_values 新值（CHECK 扩展保留）')
+        print('[v594 rollback] 已撤销 enum_values 新值（CHECK 扩展保留）')
         return True
     except Exception:
         conn.rollback()

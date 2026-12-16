@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from meta.migrations import v587__omni_member_metadata as v587
-from meta.migrations import v589__omni_member_attribution as v589
+from meta.migrations import v593__omni_member_metadata as v593
+from meta.migrations import v595__omni_member_attribution as v595
 from meta.services.member_account_service import MemberAccountService
 from meta.services.member_attribution_service import MemberAttributionService
 from meta.services.member_resolve_service import MemberResolveService
@@ -47,8 +47,8 @@ CREATE TABLE IF NOT EXISTS person_profiles (
 def env():
     conn, ds = build_omni_conn(shared_profile=False)
     conn.executescript(MEMBER_EXT_DDL)
-    v587.migrate_conn(conn)
-    v589.migrate_conn(conn)
+    v593.migrate_conn(conn)
+    v595.migrate_conn(conn)
     svc = MemberAccountService(ds)
     resolve = MemberResolveService(ds)
     attr = MemberAttributionService(ds)

@@ -1,4 +1,4 @@
-"""v589 — 会员归属留痕（MP-T16）：member_attributions 事件表 + 权限增量。
+"""v595 — 会员归属留痕（MP-T16）：member_attributions 事件表 + 权限增量。
 
 依据: docs/specs/spec-member-points-and-membership-2026-12-16.md §3.9 / §8.2
 
@@ -219,15 +219,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v589] DB 不存在: %s' % path)
+        print('[v595] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v589] 开始: 会员归属留痕（member_attributions/枚举/权限/只追加触发器）')
+        print('[v595] 开始: 会员归属留痕（member_attributions/枚举/权限/只追加触发器）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v589] 迁移提交完成')
+        print('[v595] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -270,9 +270,9 @@ def verify_conn(conn):
                                 % PERMISSION_TABLE, (code,)).fetchone():
                 problems.append('缺权限码: %s' % code)
     if problems:
-        print('[v589 verify] FAIL: ' + '；'.join(problems))
+        print('[v595 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v589 verify] OK: 1 表 / 2 只追加触发器 / 2 组枚举 / 3 权限码')
+    print('[v595 verify] OK: 1 表 / 2 只追加触发器 / 2 组枚举 / 3 权限码')
     return True
 
 
@@ -290,7 +290,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v589 rollback] DB 不存在: %s' % path)
+        print('[v595 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -312,7 +312,7 @@ def rollback(db_path):
                 conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                              (enum_type_id,))
         conn.commit()
-        print('[v589 rollback] 已回滚 member_attributions / 触发器 / 枚举 / 权限码')
+        print('[v595 rollback] 已回滚 member_attributions / 触发器 / 枚举 / 权限码')
         return True
     except Exception:
         conn.rollback()

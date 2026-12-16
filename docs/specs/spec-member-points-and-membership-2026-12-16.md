@@ -8,7 +8,7 @@
 | 上游母 spec | [`spec-omnichannel-module-scope-2026-12-15.md`](./spec-omnichannel-module-scope-2026-12-15.md) v0.8 §2.5、§3.5、§4.7、§6.5、§7.5、§11.3（O4-T1..T6） |
 | 关联 spec | [`spec-pii-permission-adaptation-2026-12-15.md`](./spec-pii-permission-adaptation-2026-12-15.md)（PII reveal 统一入口与权限适配） |
 | 契约归属 | 本 spec 生效后，积分与会员域的**口径变更、分期任务、接口与守卫**以本文件为准；与母 spec 冲突处按 §1.3「对齐修订」执行 |
-| 迁移真源 | `meta/migrations/v587__omni_member_metadata.py`（唯一建表/种子处；不得新增重复会员表） |
+| 迁移真源 | `meta/migrations/v593__omni_member_metadata.py`（唯一建表/种子处；不得新增重复会员表） |
 
 ---
 
@@ -73,7 +73,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 
 ---
 
-## 2. 对象模型（冻结基线，字段细节见 v587 与 `meta/schemas/member_*.yaml`）
+## 2. 对象模型（冻结基线，字段细节见 v593 与 `meta/schemas/member_*.yaml`）
 
 | 表 | 用途与关键约束 | 关键状态/枚举 |
 |---|---|---|
@@ -217,7 +217,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 
 - 明文手机号/身份原值不得出现在响应、日志、`audit_logs.detail` 或异常 message 中；需要明文走 §3.7 `/api/member/pii/reveal`。
 - **审计口径**：成功识别不逐条写审计（避免高频收银刷库）；仅在拒绝（`not_found` / `not_active` / `conflict` / `chain_too_deep`）与 `merged → survivor` 归一化时写 `audit_logs`（`object_type='member_account'`、`action ∈ member_resolve_denied / member_resolve_normalized`、`detail` 仅含 `identifier_type`、掩码值与结果码）。
-- **权限**：需新权限 `member_account:resolve`（M1 迁移新增，编号实现时取当次最大值 +1；v587 既有 21 项保持不变）；403 无权限，且接入数据范围守卫。
+- **权限**：需新权限 `member_account:resolve`（M1 迁移新增，编号实现时取当次最大值 +1；v593 既有 21 项保持不变）；403 无权限，且接入数据范围守卫。
 - **性能**：按 `member_identities` 唯一/部分唯一索引（`(tenant_id, channel_code, identity_type, identity_value_hash)`）、`(tenant_id, channel, external_member_no)` 与 `member_accounts.member_no` 唯一索引查询；**不再依赖 `idx_ma_phone_hash`**；单次 resolve 不做全表扫描。
 - **服务分层（SSOT）**：解析逻辑单点收敛在 `meta/services/member_resolve_service.py`（只读），`POST /api/member/resolve`、POS `member_ref` 校验（§3.10）、归属自动 bind、未来 B2C 挂点全部复用它，禁止各处自写查询；序列化摘要复用 `MemberAccountService.serialize_account` 的掩码口径（`mask_phone` / `mask_identity`），不返回明文、不读写 `customer_accounts`。
 
@@ -345,7 +345,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 
 所有拒绝动作必须写审计或拒绝事件（见 §3）。
 
-### 4.3 权限种子（v587 `PERMISSION_SEED`，共 21 项）
+### 4.3 权限种子（v593 `PERMISSION_SEED`，共 21 项）
 
 `member_account:read / create / update / delete / view_pii / sensitive_read`、`member_identity:read / create / update`、`member_tier:read / create / update / delete`、`member_growth_ledger:read / adjust`、`member_consent:read / create / update`、`member_merge_log:read`、`member_channel_capability:read / update`。
 
@@ -355,7 +355,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 - `member_account:resolve`：声明在 `meta/schemas/member_account.yaml` 的 `seeds.permissions`，用于 `POST /api/member/resolve`；
 - `member_attribution:read`、`member_attribution:create`：声明在 `meta/schemas/member_attribution.yaml` 的 `seeds.permissions`，用于归属 GET/POST（按对象声明，不复用 `member_account:read/update`，避免普通资料编辑权限可改归属）。
 
-三项在 M1 迁移（`v589__omni_member_attribution.py`）的 `PERMISSION_SEED` 中追加，权限编号实现时取库内当前最大值 +1（禁占号）；编号不与 v587 21 项冲突。**契约测试同步**：`test_omni_member_metadata_contract.py` 现断言「YAML 权限声明 == v587 `PERMISSION_SEED` 且 len==21」，M1 须改为「YAML 声明（24） == v587(21) ∪ v589 增量(3)」并保留 v587 基线断言，不得删除既有 7 表/枚举/能力种子断言。
+三项在 M1 迁移（`v595__omni_member_attribution.py`）的 `PERMISSION_SEED` 中追加，权限编号实现时取库内当前最大值 +1（禁占号）；编号不与 v593 21 项冲突。**契约测试同步**：`test_omni_member_metadata_contract.py` 现断言「YAML 权限声明 == v593 `PERMISSION_SEED` 且 len==21」，M1 须改为「YAML 声明（24） == v593(21) ∪ v595 增量(3)」并保留 v593 基线断言，不得删除既有 7 表/枚举/能力种子断言。
 
 ---
 
@@ -363,7 +363,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 
 | 类别 | 守卫/测试 | 文件 |
 |---|---|---|
-| 架构守卫 | 订单/渠道服务不读写会员明细表；订单表无会员/积分/等级列；会员域不复用 `customer_accounts`；`v587` 含 `member_accounts.party_id` | `meta/tests/omni/test_omni_ssot_guard.py`（O4-T6 新增 2 条） |
+| 架构守卫 | 订单/渠道服务不读写会员明细表；订单表无会员/积分/等级列；会员域不复用 `customer_accounts`；`v593` 含 `member_accounts.party_id` | `meta/tests/omni/test_omni_ssot_guard.py`（O4-T6 新增 2 条） |
 | 迁移契约 | 7 表/枚举/权限/等级/78 行能力/3 条计分规则种子与 schema 契约 | `meta/tests/omni/test_omni_member_metadata_contract.py` |
 | **M1 识别服务**（待实现） | resolve 四类 identifier、merged 归一（含多跳/超跳/环）、frozen/closed、手机号仅查 `member_identities`、明文不落审计 | `meta/tests/omni/test_omni_member_resolve_service.py` |
 | **M1 归属服务**（待实现） | append-only 触发器、bind/rebind/release、重复 bind 409、`biz_key` 幂等、rebind/release 原因必填、当前归属=最新事件、自动 bind 成功/失败不阻塞、禁止缓存列 | `meta/tests/omni/test_omni_member_attribution_service.py` |
@@ -400,7 +400,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 
 | 任务 | 依据 | 实现要点 | 出口条件 |
 |---|---|---|---|
-| MP-T16 归属留痕（表 + 元数据 + 服务 + API + 迁移） | §3.9、D-MP-08、D-MP-11、§8.1–§8.3 | **16a 元数据/迁移**：新增 `meta/schemas/member_attribution.yaml`（`table_name: member_attributions`，主键/租户/审计列、`member_id` FK `member_accounts`、`shop_id` FK `locations`、`staff_ref`、`channel` 13 渠道枚举复用、`source_doc_type ∈ member_register/pos_transaction/manual`、`source_doc_id`、`action ∈ bind/rebind/release`、`reason`、`biz_key` 唯一 `(tenant_id, biz_key)`、`occurred_at`；索引 `UNIQUE(tenant_id,biz_key)`、`(tenant_id, member_id, id DESC)`、`(tenant_id, shop_id, action)`；`seeds.permissions` 声明 `member_attribution:read/create`；`guards` 引用已注册守卫）。新增 `meta/migrations/v589__omni_member_attribution.py`（建表/索引/append-only BEFORE UPDATE/DELETE 触发器/满足 YAML 的 DDL/`NEW_ENUMS` 2 组/`PERMISSION_SEED` 3 项含 `member_account:resolve`，仿 v587 的 verify/rollback）；同步 `member_account.yaml` 权限种子增 `member_account:resolve`；`python -m meta.tools.sync_schema --diff` 后同步 `meta/schemas/generated_schema.sql`。**16b 服务**：`meta/services/member_attribution_service.py`（`append_event`、`current_attribution`、`history`、`bind_auto`；事务内校验当前归属；`biz_key` 幂等返回既有事件 `idempotent=true`；`source_doc_type='member_register/pos_transaction'` 自动键 `attr:bind:register:{member_id}` / `attr:bind:pos:{transaction_id}`；每次事件写审计，自动 bind 失败写 `success=false` 审计且不阻断主业务）。**16c API**：`meta/api/member_api.py` 增 `POST/GET /api/member/accounts/{member_id}/attribution`，权限 `member_attribution:create/read`（`require_permission`），租户/数据范围守卫，复用 `omni_common.write_audit` / `OmniError`。**16d 自动触发接线**：`MemberAccountService.register()` 在 `register_channel='pos'` 且 `register_shop_id` 时调用 `bind_auto`（`shop_id=register_shop_id`，`source_doc_type='member_register'`，`source_doc_id=member_id`）；失败捕获写审计不撤销注册 | 表/触发器/索引/DDL==YAML/枚举/权限契约测试（`member_attributions` DDL 逐字一致；2 组枚举 YAML↔种子↔DDL CHECK 三处一致；权限 21+3=24 断言更新）；append-only 触发器拒绝 UPDATE/DELETE；bind 幂等、重复 bind 409、rebind/release 带原因留痕、release 后可重新 bind、当前归属=最新事件且无缓存列；自动 bind 成功/失败两路径；GET 返回当前归属 + 历史分页；无权限 403 与租户隔离测试；SSOT 守卫（`member_accounts` 无归属缓存列、会员域不读写 `customer_accounts`、订单/零售域不 JOIN `member_attributions`） |
+| MP-T16 归属留痕（表 + 元数据 + 服务 + API + 迁移） | §3.9、D-MP-08、D-MP-11、§8.1–§8.3 | **16a 元数据/迁移**：新增 `meta/schemas/member_attribution.yaml`（`table_name: member_attributions`，主键/租户/审计列、`member_id` FK `member_accounts`、`shop_id` FK `locations`、`staff_ref`、`channel` 13 渠道枚举复用、`source_doc_type ∈ member_register/pos_transaction/manual`、`source_doc_id`、`action ∈ bind/rebind/release`、`reason`、`biz_key` 唯一 `(tenant_id, biz_key)`、`occurred_at`；索引 `UNIQUE(tenant_id,biz_key)`、`(tenant_id, member_id, id DESC)`、`(tenant_id, shop_id, action)`；`seeds.permissions` 声明 `member_attribution:read/create`；`guards` 引用已注册守卫）。新增 `meta/migrations/v595__omni_member_attribution.py`（建表/索引/append-only BEFORE UPDATE/DELETE 触发器/满足 YAML 的 DDL/`NEW_ENUMS` 2 组/`PERMISSION_SEED` 3 项含 `member_account:resolve`，仿 v593 的 verify/rollback）；同步 `member_account.yaml` 权限种子增 `member_account:resolve`；`python -m meta.tools.sync_schema --diff` 后同步 `meta/schemas/generated_schema.sql`。**16b 服务**：`meta/services/member_attribution_service.py`（`append_event`、`current_attribution`、`history`、`bind_auto`；事务内校验当前归属；`biz_key` 幂等返回既有事件 `idempotent=true`；`source_doc_type='member_register/pos_transaction'` 自动键 `attr:bind:register:{member_id}` / `attr:bind:pos:{transaction_id}`；每次事件写审计，自动 bind 失败写 `success=false` 审计且不阻断主业务）。**16c API**：`meta/api/member_api.py` 增 `POST/GET /api/member/accounts/{member_id}/attribution`，权限 `member_attribution:create/read`（`require_permission`），租户/数据范围守卫，复用 `omni_common.write_audit` / `OmniError`。**16d 自动触发接线**：`MemberAccountService.register()` 在 `register_channel='pos'` 且 `register_shop_id` 时调用 `bind_auto`（`shop_id=register_shop_id`，`source_doc_type='member_register'`，`source_doc_id=member_id`）；失败捕获写审计不撤销注册 | 表/触发器/索引/DDL==YAML/枚举/权限契约测试（`member_attributions` DDL 逐字一致；2 组枚举 YAML↔种子↔DDL CHECK 三处一致；权限 21+3=24 断言更新）；append-only 触发器拒绝 UPDATE/DELETE；bind 幂等、重复 bind 409、rebind/release 带原因留痕、release 后可重新 bind、当前归属=最新事件且无缓存列；自动 bind 成功/失败两路径；GET 返回当前归属 + 历史分页；无权限 403 与租户隔离测试；SSOT 守卫（`member_accounts` 无归属缓存列、会员域不读写 `customer_accounts`、订单/零售域不 JOIN `member_attributions`） |
 | MP-T14 会员识别解析端点（依赖 MP-T16 表） | §3.8、D-MP-07、D-MP-11、§8.4 | **14a 服务**：`meta/services/member_resolve_service.py`（只读；输入 `identifier_type/identifier/channel/shop_id`；校验类型/空值；phone 复用 `member_identity_service.normalize_phone/hash_identity`；**只查 `member_identities`**（入参 channel 精确优先 → `global` 回退，`identity_type='phone'`、`status='active'`），禁止读 `primary_phone_hash` 与 `customer_accounts`；`member_no` 查 `member_accounts.member_no`；`member_card`/`identity` 按 `external_member_no + channel`（表无此映射时返回 404，Q-MP-09）；`merged` 沿 `merged_into_member_id` 归一 ≤5 跳，超跳/成环 409 `MEMBER_MERGE_CHAIN_TOO_DEEP`；`frozen` 200 `usable=false`；`closed` 409 `MEMBER_ACCOUNT_NOT_ACTIVE`；多候选冲突 409 `MEMBER_IDENTITY_CONFLICT`；摘要复用 `MemberAccountService.serialize_account` 掩码口径；`current_attribution` 调 `MemberAttributionService.current_attribution`）。**14b 审计**：拒绝写审计（`member_resolve_denied` / `member_identity_conflict` 等），merged 归一流痕 `member_resolve_normalized`，成功不逐条审计；审计 extra 不含手机号明文/完整 hash。**14c API**：`meta/api/member_api.py` 增 `POST /api/member/resolve`，权限 `member_account:resolve`，租户谓词 + 数据范围守卫，统一错误映射（400/403/404/409） | 四类 identifier 命中/未命中 404/非法 400；phone 仅查 `member_identities`（构造 `primary_phone_hash` 非空但身份表无记录的用例必须 404，防双真源回归）；merged 归一含多跳与超跳 409；frozen/closed 语义；冲突 409；无权限 403；数据范围/租户隔离；手机号明文不出现在响应/日志/审计；响应 `current_attribution` 与实例一致；单测 + API 测试 |
 | MP-T15 POS `member_ref` 校验接线（依赖 MP-T14 + MP-T16） | §3.10、D-MP-08、§8.5 | 在 `meta/services/retail_transaction_service.py` 交易提交/过账入口（带 `member_ref` 时）调用 `MemberResolveService` 按 `member_no` 解析：active 正常过账并 `bind_auto`（`source_doc_type='pos_transaction'`、`source_doc_id=transaction_id`、`biz_key='attr:bind:pos:{transaction_id}'`，`shop_id` 取交易门店；已有当前归属则 no-op 不报错）；frozen 过账 + `member_usable=false`；merged 过账 + `member_normalized_to` + 用 survivor 触发 bind；未命中/closed 默认不拒单（`retail.member_ref_strict` 默认 false，读取配置安全默认值），返回 `member_ref_valid=false` + `MEMBER_REF_NOT_FOUND`/`MEMBER_REF_NOT_ACTIVE` 提示并写审计；strict=true 时按错误码拒绝；解析/归属异常一律吞并写审计，不阻断交易；`meta/api/retail_api.py` 响应透传校验字段；**不改 `retail_transactions` 表结构、不加会员列** | 有效 member_ref 正常过账且自动 bind；无效不拒单且响应带告警码；strict 开关开启时拒绝码正确；frozen/merged 提示正确；重复过账/重试 `biz_key` 幂等不重复 bind；自动 bind 失败仍成功过账并留审计；不回归零售既有测试（`meta/tests/service/retail/test_retail_transaction_service.py`、`meta/tests/api/test_retail_api.py`、`meta/tests/api/test_retail_member_lookup_api.py`） |
 
@@ -409,7 +409,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | 子任务 | 内容 | 主要文件（新建/修改） | 依赖 |
 |---|---|---|---|
 | MP-T16a | 归属 YAML（字段/枚举/索引/守卫/权限种子） | 新建 `meta/schemas/member_attribution.yaml`；改 `meta/schemas/member_account.yaml`（权限种子 +`member_account:resolve`） | — |
-| MP-T16b | 迁移 v589（表/索引/触发器/枚举/权限种子 3 项）+ 生成 schema 同步 | 新建 `meta/migrations/v589__omni_member_attribution.py`；更新 `meta/schemas/generated_schema.sql`（`python -m meta.tools.sync_schema --diff/--execute`） | T16a |
+| MP-T16b | 迁移 v595（表/索引/触发器/枚举/权限种子 3 项）+ 生成 schema 同步 | 新建 `meta/migrations/v595__omni_member_attribution.py`；更新 `meta/schemas/generated_schema.sql`（`python -m meta.tools.sync_schema --diff/--execute`） | T16a |
 | MP-T16c | 守卫注册（append-only 与归属校验） | 改 `meta/core/omni_guards.py` | T16a |
 | MP-T16d | 归属服务（事件追加/幂等/当前/历史/自动 bind） | 新建 `meta/services/member_attribution_service.py` | T16b |
 | MP-T16e | 归属 API + 注册自动 bind 接线 + 归属审计 | 改 `meta/api/member_api.py`、`meta/services/member_account_service.py` | T16d |
@@ -512,7 +512,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 
 ### 8.2 元数据模型驱动交付物（表 / YAML / 迁移 / 守卫）
 
-**新表 `member_attributions`（追加型事件表；迁移号实现时取当前最大 +1，当前应为 `v589`）**
+**新表 `member_attributions`（追加型事件表；迁移号实现时取当前最大 +1，当前应为 `v595`）**
 
 | 列 | 类型/语义 | 约束 |
 |---|---|---|
@@ -538,16 +538,16 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
    - `guards` 引用 `meta/core/omni_guards.py` 已注册守卫（新增 `omni_member_attribution_*`：append-only 写拦截、`shop_id` 必填、`action` 合法性等，注册后再在 YAML 引用）；
    - `seeds.permissions` 声明 `member_attribution:read`、`member_attribution:create`。
 2. 修改 `meta/schemas/member_account.yaml`：`seeds.permissions` 追加 `member_account:resolve`（不改字段与既有权限）。
-3. 新建 `meta/migrations/v589__omni_member_attribution.py`（仿 `v587__omni_member_metadata.py` 结构）：
+3. 新建 `meta/migrations/v595__omni_member_attribution.py`（仿 `v593__omni_member_metadata.py` 结构）：
    - `TABLE_SQLS`：建表 DDL 必须与 YAML 生成 DDL 逐字一致（含 CHECK 与默认值）；
    - `INDEX_SQLS`：3 个索引；
    - `APPEND_ONLY_TRIGGERS` + `_do_triggers`：为 `member_attributions` 建 BEFORE UPDATE / BEFORE DELETE 触发器，`RAISE(ABORT, 'member_attributions is append-only')`；
    - `NEW_ENUMS`：2 组 locked 枚举种子（与 YAML、DDL CHECK 一致）；
    - `PERMISSION_SEED`：M1 增量 3 项（`member_account:resolve`、`member_attribution:read`、`member_attribution:create`），权限编号取库内当前最大值 +1，不占号；
-   - `verify` / `rollback` 分支与 v587 同风格。
+   - `verify` / `rollback` 分支与 v593 同风格。
 4. 同步生成 Schema：在 `d:\filework\omni-impl-worktree`（分支 `agent/omni-impl`）运行 `python -m meta.tools.sync_schema --diff`，确认仅新增 `member_attributions` 相关条目（无未豁免漂移）后运行 `--execute`，更新 `meta/schemas/generated_schema.sql`；如有存量漂移走 `meta/schemas/drift_allowlist.json` 原则，不得顺手改无关表。
 5. 守卫：`meta/core/omni_guards.py` 注册归属守卫；扩展 `meta/tests/omni/test_omni_ssot_guard.py`：① `member_accounts` 不得出现归属缓存列（`current_shop_id / current_staff_ref / attribution_status` 等）；② 会员域代码不得引用 `customer_accounts`；③ 零售/订单域不得 JOIN/读取 `member_attributions`（只经 `MemberAttributionService`）；④ `member_attributions` 存在 append-only 触发器。
-6. 契约测试：更新 `meta/tests/omni/test_omni_member_metadata_contract.py`（权限断言改为 `YAML(24) == v587(21) ∪ v589(3)`，保留 v587 基线断言）；新建 `meta/tests/omni/test_omni_member_m1_metadata_contract.py`（新表 DDL == YAML、2 组枚举三处一致、权限 3 项、索引、触发器拒绝 UPDATE/DELETE）。
+6. 契约测试：更新 `meta/tests/omni/test_omni_member_metadata_contract.py`（权限断言改为 `YAML(24) == v593(21) ∪ v595(3)`，保留 v593 基线断言）；新建 `meta/tests/omni/test_omni_member_m1_metadata_contract.py`（新表 DDL == YAML、2 组枚举三处一致、权限 3 项、索引、触发器拒绝 UPDATE/DELETE）。
 
 ### 8.3 服务与 API 分层（单点收敛）
 
@@ -589,7 +589,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 
 ### 8.6 执行顺序与验收门禁
 
-1. MP-T16a/b/c（YAML + 迁移 v589 + 守卫 + 生成 schema）→ 跑 `test_omni_member_metadata_contract.py`、`test_omni_member_m1_metadata_contract.py`。
+1. MP-T16a/b/c（YAML + 迁移 v595 + 守卫 + 生成 schema）→ 跑 `test_omni_member_metadata_contract.py`、`test_omni_member_m1_metadata_contract.py`。
 2. MP-T16d/e（归属服务 + API + 注册自动 bind）→ 跑 `test_omni_member_attribution_service.py`、`test_omni_member_api.py`。
 3. MP-T14（识别服务 + API）→ 跑 `test_omni_member_resolve_service.py`、`test_omni_member_resolve_api.py`。
 4. MP-T15（POS 校验 + 自动 bind）→ 跑新增 POS 用例 + 零售相关既有测试。

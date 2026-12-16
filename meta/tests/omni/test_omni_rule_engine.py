@@ -1,6 +1,6 @@
-# ALLOW_RAW_SQL: 规则引擎与 v582 种子测试直查临时库/内存库副作用
+# ALLOW_RAW_SQL: 规则引擎与 v588 种子测试直查临时库/内存库副作用
 # -*- coding: utf-8 -*-
-"""全渠道 O2-T1 · 规则引擎门面与 v582 履约种子测试。"""
+"""全渠道 O2-T1 · 规则引擎门面与 v588 履约种子测试。"""
 from __future__ import annotations
 
 import io
@@ -10,8 +10,8 @@ from contextlib import redirect_stdout
 
 import pytest
 
-from meta.migrations import v580__omni_policy_metadata as v580
-from meta.migrations import v582__omni_fulfillment_seed as v582
+from meta.migrations import v586__omni_policy_metadata as v586
+from meta.migrations import v588__omni_fulfillment_seed as v588
 from meta.services.omni_common import OmniError
 from meta.services.omni_policy_service import OmniPolicyService
 from meta.services.omni_rule_engine import (
@@ -65,8 +65,8 @@ def test_rule_engine_evaluate_and_execute_custom_handler():
             register_action_handler('add_gift_line', old)
 
 
-def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
-    db_file = tmp_path / 'omni_v582.db'
+def test_v588_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
+    db_file = tmp_path / 'omni_v588.db'
     conn = sqlite3.connect(str(db_file))
     conn.executescript("""
         CREATE TABLE task_kind_profiles (
@@ -106,15 +106,15 @@ def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
     """)
     conn.commit()
     with redirect_stdout(io.StringIO()):
-        v580.migrate_conn(conn)
-        v582.migrate_conn(conn)
+        v586.migrate_conn(conn)
+        v588.migrate_conn(conn)
     conn.commit()
-    assert v582.verify_conn(conn) is True
+    assert v588.verify_conn(conn) is True
     # 幂等重跑
     with redirect_stdout(io.StringIO()):
-        result = v582.migrate_conn(conn)
+        result = v588.migrate_conn(conn)
     assert result == {'task_kinds': 0, 'rules': 0, 'menus': 0}
-    assert v582.verify_conn(conn) is True
+    assert v588.verify_conn(conn) is True
     # 直查 DB
     kinds = [row[0] for row in conn.execute(
         'SELECT kind FROM task_kind_profiles ORDER BY kind').fetchall()]
@@ -142,10 +142,10 @@ def test_v582_seed_idempotent_verify_rollback_and_rules_valid(tmp_path):
     assert 'location_fulfillment_profile:read' in json.loads(menu[2])
     conn.close()
 
-    assert v582.migrate(str(db_file)) is True
-    assert v582.verify(str(db_file)) is True
-    assert v582.rollback(str(db_file)) is True
-    assert v582.verify(str(db_file)) is False
+    assert v588.migrate(str(db_file)) is True
+    assert v588.verify(str(db_file)) is True
+    assert v588.rollback(str(db_file)) is True
+    assert v588.verify(str(db_file)) is False
 
 
 def test_b2b_rule_fields_and_default_seed():

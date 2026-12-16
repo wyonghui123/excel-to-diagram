@@ -1,9 +1,9 @@
-# ALLOW_RAW_SQL: O4 会员元数据契约测试在独立临时库直查 DDL/枚举/触发器/部分唯一索引（v587）
+# ALLOW_RAW_SQL: O4 会员元数据契约测试在独立临时库直查 DDL/枚举/触发器/部分唯一索引（v593）
 # -*- coding: utf-8 -*-
 """全渠道 O4 会员元数据/迁移契约测试（O4-T1）。
 
 校验:
-  1. 7 个会员 BO YAML 可加载、生成 DDL 与 v587 迁移 DDL 逐字一致（归一化空白）；
+  1. 7 个会员 BO YAML 可加载、生成 DDL 与 v593 迁移 DDL 逐字一致（归一化空白）；
   2. 生成 schema 文件含 7 张表 DDL 与索引（含部分唯一索引）；
   3. 11 组 locked 枚举三处一致（YAML enum_values ↔ 迁移 NEW_ENUMS ↔ DDL CHECK）；
      channel_code 复用统一枚举，不在 NEW_ENUMS 重复种子；
@@ -25,8 +25,8 @@ from meta.core.guard_registry import GUARDS
 from meta.core.omni_rules_dsl import validate_action, validate_condition
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-from meta.migrations import v587__omni_member_metadata as v587
-from meta.migrations import v589__omni_member_attribution as v589
+from meta.migrations import v593__omni_member_metadata as v593
+from meta.migrations import v595__omni_member_attribution as v595
 
 pytestmark = pytest.mark.unit
 
@@ -62,7 +62,7 @@ def _yaml(object_id: str) -> dict:
 
 def _table_ddl(table: str) -> str:
     marker = 'CREATE TABLE IF NOT EXISTS %s (' % table
-    return [_norm(sql) for sql in v587.TABLE_SQLS
+    return [_norm(sql) for sql in v593.TABLE_SQLS
             if marker in _norm(sql)][0]
 
 
@@ -100,18 +100,18 @@ def test_generated_ddl_matches_migration_ddl():
         for index_sql in generator.generate_create_index(meta_object):
             assert _norm(index_sql) in normalized_file, index_sql
             assert any(_norm(sql) == _norm(index_sql)
-                       for sql in v587.INDEX_SQLS), index_sql
+                       for sql in v593.INDEX_SQLS), index_sql
     # 部分唯一索引：仅 active 状态参与唯一约束
-    partial = [sql for sql in v587.INDEX_SQLS
+    partial = [sql for sql in v593.INDEX_SQLS
                if 'uidx_mi_active_identity' in sql][0]
     assert 'UNIQUE' in partial and "WHERE status = 'active'" in partial
 
 
 def test_locked_enums_three_way_consistent():
     seed_enums = {item[0]: [value[0] for value in item[3]]
-                  for item in v587.NEW_ENUMS}
+                  for item in v593.NEW_ENUMS}
     assert not (set(seed_enums) & REUSED_ENUM_IDS), \
-        'channel_code 等统一枚举不得在 v587 重复种子'
+        'channel_code 等统一枚举不得在 v593 重复种子'
     declared = {}
     for object_id in TABLE_BY_OBJECT:
         data = _yaml(object_id)
@@ -159,11 +159,11 @@ def test_permissions_seed_matches_yaml():
     attr = yaml.safe_load(
         (SCHEMA_DIR / 'member_attribution.yaml').read_text(encoding='utf-8'))
     declared.update((attr.get('seeds') or {}).get('permissions') or [])
-    seeded = {code for code, _, _ in v587.PERMISSION_SEED}
-    extra = {code for code, _, _ in v589.PERMISSION_SEED}
+    seeded = {code for code, _, _ in v593.PERMISSION_SEED}
+    extra = {code for code, _, _ in v595.PERMISSION_SEED}
     assert declared == seeded | extra, declared ^ (seeded | extra)
-    assert len(v587.PERMISSION_SEED) == 21
-    assert len(v589.PERMISSION_SEED) == 3
+    assert len(v593.PERMISSION_SEED) == 21
+    assert len(v595.PERMISSION_SEED) == 3
 
 
 def test_guard_names_registered():
@@ -174,7 +174,7 @@ def test_guard_names_registered():
 
 
 def test_member_earn_rule_seeds_valid_dsl():
-    for _key, _name, _priority, condition, action in v587.MEMBER_EARN_RULES:
+    for _key, _name, _priority, condition, action in v593.MEMBER_EARN_RULES:
         assert validate_condition('member_earn', condition) == [], condition
         assert validate_action('member_earn', action) == [], action
 
@@ -247,7 +247,7 @@ CREATE TABLE order_processing_rules (
 
 
 def _prepare_db(tmp_path: Path) -> Path:
-    db_file = tmp_path / 'omni_v587.db'
+    db_file = tmp_path / 'omni_v593.db'
     conn = sqlite3.connect(str(db_file))
     conn.executescript(BASE_DDL)
     conn.commit()
@@ -257,40 +257,40 @@ def _prepare_db(tmp_path: Path) -> Path:
 
 def test_migration_idempotent_verify_trigger_partial_index_and_seeds(tmp_path):
     db_file = _prepare_db(tmp_path)
-    assert v587.migrate(str(db_file)) is True
-    assert v587.verify(str(db_file)) is True
+    assert v593.migrate(str(db_file)) is True
+    assert v593.verify(str(db_file)) is True
 
     # 幂等重跑
     conn = sqlite3.connect(str(db_file))
     conn.execute('BEGIN IMMEDIATE')
-    v587.migrate_conn(conn)
+    v593.migrate_conn(conn)
     conn.commit()
-    assert v587.verify_conn(conn) is True
+    assert v593.verify_conn(conn) is True
 
     # 7 表 / 触发器 / 枚举 / 权限 / 种子计数
-    for table in v587.TABLES:
+    for table in v593.TABLES:
         assert conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (table,)).fetchone(), table
     assert conn.execute('SELECT COUNT(*) FROM permissions')\
-        .fetchone()[0] == len(v587.PERMISSION_SEED)
+        .fetchone()[0] == len(v593.PERMISSION_SEED)
     enum_count = conn.execute(
         'SELECT COUNT(*) FROM enum_values').fetchone()[0]
-    assert enum_count == len(sum((item[3] for item in v587.NEW_ENUMS), ()))
+    assert enum_count == len(sum((item[3] for item in v593.NEW_ENUMS), ()))
     assert conn.execute(
         'SELECT COUNT(*) FROM member_tiers WHERE tenant_id=1')\
-        .fetchone()[0] == len(v587.TIER_SEED)
+        .fetchone()[0] == len(v593.TIER_SEED)
     tiers = {row[0]: (row[1], row[2]) for row in conn.execute(
         'SELECT tier_code, rank, min_growth FROM member_tiers').fetchall()}
     assert tiers == {'normal': (1, 0.0), 'silver': (2, 1000.0),
                      'gold': (3, 5000.0)}
     assert conn.execute(
         'SELECT COUNT(*) FROM member_channel_capabilities')\
-        .fetchone()[0] == len(v587.CAPABILITY_SEED)
+        .fetchone()[0] == len(v593.CAPABILITY_SEED)
     assert conn.execute(
         "SELECT COUNT(*) FROM order_processing_rules "
         "WHERE rule_type='member_earn'")\
-        .fetchone()[0] == len(v587.MEMBER_EARN_RULES)
+        .fetchone()[0] == len(v593.MEMBER_EARN_RULES)
     assert conn.execute(
         "SELECT COUNT(*) FROM menus WHERE menu_code='omni_member_center'")\
         .fetchone()[0] == 1
@@ -341,9 +341,9 @@ def test_migration_idempotent_verify_trigger_partial_index_and_seeds(tmp_path):
     conn.commit()
     conn.close()
 
-    assert v587.rollback(str(db_file)) is True
+    assert v593.rollback(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
-    for table in v587.TABLES:
+    for table in v593.TABLES:
         assert not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (table,)).fetchone(), table
@@ -352,12 +352,12 @@ def test_migration_idempotent_verify_trigger_partial_index_and_seeds(tmp_path):
         "SELECT COUNT(*) FROM order_processing_rules WHERE "
         "rule_type='member_earn'").fetchone()[0] == 0
     conn.close()
-    assert v587.verify(str(db_file)) is False
+    assert v593.verify(str(db_file)) is False
 
 
 def test_capability_matrix_defaults_unsupported(tmp_path):
     db_file = _prepare_db(tmp_path)
-    assert v587.migrate(str(db_file)) is True
+    assert v593.migrate(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
     platform_channels = [row[0] for row in conn.execute(
         "SELECT DISTINCT channel_code FROM member_channel_capabilities "

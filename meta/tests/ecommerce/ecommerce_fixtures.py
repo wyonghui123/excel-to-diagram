@@ -1,15 +1,15 @@
-# ALLOW_RAW_SQL: 电商 P0 测试夹具在内存库建最小依赖表并执行 v581 迁移
+# ALLOW_RAW_SQL: 电商 P0 测试夹具在内存库建最小依赖表并执行 v587 迁移
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import io
 from contextlib import redirect_stdout
 
-from meta.migrations.v581__ecommerce_channel_metadata import migrate_conn
-from meta.migrations.v583__ecommerce_delivery_restriction import (
+from meta.migrations.v587__ecommerce_channel_metadata import migrate_conn
+from meta.migrations.v589__ecommerce_delivery_restriction import (
     migrate_conn as migrate_delivery_restriction,
 )
-from meta.migrations.v586__ecommerce_after_sale_settlement import (
+from meta.migrations.v592__ecommerce_after_sale_settlement import (
     migrate_conn as migrate_after_sale_settlement,
 )
 from meta.services.channel_shop_service import ChannelShopService

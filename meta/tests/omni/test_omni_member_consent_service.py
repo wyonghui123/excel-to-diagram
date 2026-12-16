@@ -9,7 +9,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.migrations import v587__omni_member_metadata as v587  # noqa: E402
+from meta.migrations import v593__omni_member_metadata as v593  # noqa: E402
 from meta.services.member_account_service import MemberAccountService  # noqa: E402
 from meta.services.member_consent_service import MemberConsentService  # noqa: E402
 from meta.services.omni_common import OmniError  # noqa: E402
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 def env():
     conn, ds = build_omni_conn(shared_profile=False)
     conn.executescript(MEMBER_EXT_DDL)
-    v587.migrate_conn(conn)
+    v593.migrate_conn(conn)
     conn.row_factory = sqlite3.Row
     accounts = MemberAccountService(ds)
     consents = MemberConsentService(ds)

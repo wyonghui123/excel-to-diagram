@@ -162,7 +162,7 @@
 
 ## 6. 对我方 O4 会员域的映射
 
-依据：`spec-member-points-and-membership-2026-12-16.md`（v0.1）+ `v587__omni_member_metadata.py`（7 表）+ `member_api.py`（14 端点）。
+依据：`spec-member-points-and-membership-2026-12-16.md`（v0.1）+ `v593__omni_member_metadata.py`（7 表）+ `member_api.py`（14 端点）。
 
 ### 6.1 已覆盖（不必重做）
 | 头部能力 | 我方载体 | 备注 |

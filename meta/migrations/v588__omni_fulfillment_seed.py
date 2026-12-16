@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v582 — 全渠道 O2 履约种子（无新表）。
+"""v588 — 全渠道 O2 履约种子（无新表）。
 
 内容（幂等，按唯一键判重）:
   · task_kind_profiles: 13 个全渠道作业画像（store_pick / store_pack /
@@ -9,7 +9,7 @@
   · order_processing_rules 默认种子: ROUTE_DEFAULT / REDISPATCH_DEFAULT / REVIEW_FALLBACK
   · menus 显式入口: 门店履约工作台（omni_store_workbench）
 
-task_kind CHECK 的扩展由后续 v584 迁移统一重建 tasks 表完成（本迁移只负责画像种子）。
+task_kind CHECK 的扩展由后续 v590 迁移统一重建 tasks 表完成（本迁移只负责画像种子）。
 """
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ def _seed_default_rules(conn):
                 'action': dumps_json(action),
                 'is_stop_on_match': stop, 'valid_from': None, 'valid_to': None,
                 'is_enabled': 1, 'version': 1,
-                'description': 'v582 全渠道默认规则种子',
+                'description': 'v588 全渠道默认规则种子',
                 'created_at': '2026-12-15 00:00:00',
                 'updated_at': '2026-12-15 00:00:00', 'tenant_id': TENANT_ID,
             }
@@ -222,15 +222,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v582] DB 不存在: %s' % path)
+        print('[v588] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v582] 开始: 全渠道 O2 履约种子（task_kind/默认规则/菜单）')
+        print('[v588] 开始: 全渠道 O2 履约种子（task_kind/默认规则/菜单）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v582] 迁移提交完成')
+        print('[v588] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -264,9 +264,9 @@ def verify_conn(conn):
     else:
         problems.append('缺表 menus')
     if problems:
-        print('[v582 verify] FAIL: ' + '；'.join(problems))
+        print('[v588 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v582 verify] OK: 13 task_kind_profiles / 6 默认规则 / 1 工作台菜单')
+    print('[v588 verify] OK: 13 task_kind_profiles / 6 默认规则 / 1 工作台菜单')
     return True
 
 
@@ -302,7 +302,7 @@ def rollback(db_path):
             conn.execute('DELETE FROM menus WHERE menu_code = ?',
                          (MENU_SEED['menu_code'],))
         conn.commit()
-        print('[v582 rollback] 已回滚种子（task_kind/默认规则/菜单）')
+        print('[v588 rollback] 已回滚种子（task_kind/默认规则/菜单）')
         return True
     except Exception:
         conn.rollback()

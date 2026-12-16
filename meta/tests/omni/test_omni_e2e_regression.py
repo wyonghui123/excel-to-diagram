@@ -13,7 +13,7 @@ from meta.tests.omni.test_omni_after_sale_service import (
     _StubRefundPort, _build as _build_after_sale,
 )
 from meta.tests.omni.test_omni_order_flow_service import (
-    MOMENT, _confirm_via_guard, _create_order, _seed_v582_rules, _setup,
+    MOMENT, _confirm_via_guard, _create_order, _seed_v588_rules, _setup,
 )
 from meta.tests.inventory_test_doubles import ITEM_ID, LOCATION_ID
 
@@ -36,7 +36,7 @@ def _fulfillment_snapshot(ds, order_id: int):
 # ------------------------------------------------------------------ 平台单
 def test_platform_order_e2e_intake_ship_feedback_and_multi_package():
     conn, ds, shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     _create_order(conn, 300, shop_id, qty=3)
     flow = OmniOrderFlowService(ds)
 
@@ -114,7 +114,7 @@ def _b2b_auto_confirm_rule(ds):
 
 def test_b2b_order_e2e_confirm_route_feedback_and_b2c_parity(monkeypatch):
     conn, ds, shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     _b2b_auto_confirm_rule(ds)
     _create_order(conn, 310, qty=3, channel='b2b', with_ext=False)
     _create_order(conn, 311, shop_id, qty=3)
@@ -184,7 +184,7 @@ def test_b2b_order_e2e_confirm_route_feedback_and_b2c_parity(monkeypatch):
 
 def test_b2b_and_platform_hold_fail_closed_parity():
     conn, ds, _shop_id = _setup()
-    _seed_v582_rules(conn)
+    _seed_v588_rules(conn)
     _create_order(conn, 320, qty=1, channel='b2b', with_ext=False)
     _create_order(conn, 321, _shop_id, qty=1)
     flow = OmniOrderFlowService(ds)

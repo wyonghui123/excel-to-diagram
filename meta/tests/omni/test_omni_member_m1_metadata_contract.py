@@ -1,11 +1,11 @@
-# ALLOW_RAW_SQL: M1 会员归属元数据契约测试在独立临时库直查 DDL/枚举/触发器/索引（v589）
+# ALLOW_RAW_SQL: M1 会员归属元数据契约测试在独立临时库直查 DDL/枚举/触发器/索引（v595）
 # -*- coding: utf-8 -*-
 """M1 会员归属留痕元数据/迁移契约测试（MP-T16）。
 
 校验:
-  1. member_attribution.yaml 可加载、生成 DDL 与 v589 迁移 DDL 逐字一致（归一化空白）；
+  1. member_attribution.yaml 可加载、生成 DDL 与 v595 迁移 DDL 逐字一致（归一化空白）；
   2. 生成 schema 文件含 member_attributions DDL 与全部索引；
-  3. 2 组 locked 枚举三处一致（YAML ↔ v589.NEW_ENUMS ↔ DDL CHECK）；
+  3. 2 组 locked 枚举三处一致（YAML ↔ v595.NEW_ENUMS ↔ DDL CHECK）；
      channel 复用 channel_code，不在 NEW_ENUMS 重复种子；
   4. 权限增量 3 项种子与 YAML seeds.permissions 一致；
   5. YAML 守卫均已在 guard_registry 注册；
@@ -23,7 +23,7 @@ import yaml
 from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
-from meta.migrations import v589__omni_member_attribution as v589
+from meta.migrations import v595__omni_member_attribution as v595
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +45,7 @@ def _yaml() -> dict:
 
 def _table_ddl() -> str:
     marker = 'CREATE TABLE IF NOT EXISTS %s (' % TABLE
-    return [_norm(sql) for sql in v589.TABLE_SQLS
+    return [_norm(sql) for sql in v595.TABLE_SQLS
             if marker in _norm(sql)][0]
 
 
@@ -80,13 +80,13 @@ def test_generated_ddl_matches_migration_ddl():
     for index_sql in generated_indexes:
         assert _norm(index_sql) in normalized_file, index_sql
         assert any(_norm(sql) == _norm(index_sql)
-                   for sql in v589.INDEX_SQLS), index_sql
+                   for sql in v595.INDEX_SQLS), index_sql
 
 
 def test_locked_enums_three_way_consistent():
     data = _yaml()
     seed_enums = {item[0]: [value[0] for value in item[3]]
-                  for item in v589.NEW_ENUMS}
+                  for item in v595.NEW_ENUMS}
     assert not (set(seed_enums) & REUSED_ENUM_IDS)
     declared = {}
     for field in data.get('fields', []):
@@ -121,11 +121,11 @@ def test_permissions_seed_matches_yaml():
         (SCHEMA_DIR / 'member_account.yaml').read_text(encoding='utf-8'))
     account_declared = set(
         (account.get('seeds') or {}).get('permissions') or [])
-    seeded = {code for code, _, _ in v589.PERMISSION_SEED}
+    seeded = {code for code, _, _ in v595.PERMISSION_SEED}
     assert 'member_account:resolve' in account_declared
     assert declared | account_declared >= seeded
     assert (declared | (account_declared & seeded)) == seeded
-    assert len(v589.PERMISSION_SEED) == 3
+    assert len(v595.PERMISSION_SEED) == 3
     assert seeded == {
         'member_account:resolve',
         'member_attribution:read',
@@ -172,7 +172,7 @@ CREATE TABLE locations (
 
 
 def _prepare_db(tmp_path: Path) -> Path:
-    db_file = tmp_path / 'omni_v589.db'
+    db_file = tmp_path / 'omni_v595.db'
     conn = sqlite3.connect(str(db_file))
     conn.executescript(BASE_DDL)
     conn.commit()
@@ -182,24 +182,24 @@ def _prepare_db(tmp_path: Path) -> Path:
 
 def test_migration_idempotent_verify_trigger_and_unique_index(tmp_path):
     db_file = _prepare_db(tmp_path)
-    assert v589.migrate(str(db_file)) is True
-    assert v589.verify(str(db_file)) is True
+    assert v595.migrate(str(db_file)) is True
+    assert v595.verify(str(db_file)) is True
 
     conn = sqlite3.connect(str(db_file))
     conn.execute('BEGIN IMMEDIATE')
-    v589.migrate_conn(conn)
+    v595.migrate_conn(conn)
     conn.commit()
-    assert v589.verify_conn(conn) is True
+    assert v595.verify_conn(conn) is True
 
-    for table in v589.TABLES:
+    for table in v595.TABLES:
         assert conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (table,)).fetchone(), table
     assert conn.execute('SELECT COUNT(*) FROM permissions').fetchone()[0] \
-        == len(v589.PERMISSION_SEED)
+        == len(v595.PERMISSION_SEED)
     assert conn.execute('SELECT COUNT(*) FROM enum_values').fetchone()[0] \
-        == len(sum((item[3] for item in v589.NEW_ENUMS), ()))
-    for name in v589.TRIGGER_NAMES:
+        == len(sum((item[3] for item in v595.NEW_ENUMS), ()))
+    for name in v595.TRIGGER_NAMES:
         assert conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
             (name,)).fetchone(), name
@@ -234,7 +234,7 @@ def test_migration_idempotent_verify_trigger_and_unique_index(tmp_path):
     conn.rollback()
     conn.close()
 
-    assert v589.rollback(str(db_file)) is True
+    assert v595.rollback(str(db_file)) is True
     conn = sqlite3.connect(str(db_file))
     assert not conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",

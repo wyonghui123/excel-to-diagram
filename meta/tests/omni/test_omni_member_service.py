@@ -7,7 +7,7 @@ import hashlib
 
 import pytest
 
-from meta.migrations import v587__omni_member_metadata as v587
+from meta.migrations import v593__omni_member_metadata as v593
 from meta.services.member_account_service import MemberAccountService
 from meta.services.omni_common import OmniError
 from meta.tests.omni.omni_fixtures import build_omni_conn
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS person_profiles (
 def env():
     conn, ds = build_omni_conn(shared_profile=False)
     conn.executescript(MEMBER_EXT_DDL)
-    v587.migrate_conn(conn)
+    v593.migrate_conn(conn)
     svc = MemberAccountService(ds)
     return conn, ds, svc
 
