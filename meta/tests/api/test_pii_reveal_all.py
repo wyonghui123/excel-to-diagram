@@ -940,3 +940,103 @@ class TestCandidateReveal:
         assert tuple(rows[0]) == (
             'pii_reveal', 'candidate', 'phone', 'compliance_review',
             '招聘合规抽查候选人联系方式', 'denied', 'PII_FORBIDDEN')
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [全渠道 O4-T4 2026-12-16] member_account 主手机号揭示（复用 PII reveal）
+# ─────────────────────────────────────────────────────────────────────────────
+
+MEMBER_ACCOUNT_DDL = (
+    'CREATE TABLE IF NOT EXISTS member_accounts ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'tenant_id INTEGER NOT NULL DEFAULT 1,'
+    'member_no TEXT,'
+    'primary_phone TEXT,'
+    'status TEXT)'
+)
+
+
+def _insert_member_account(ds, phone='13800138999'):
+    ds.execute(MEMBER_ACCOUNT_DDL)
+    ds.commit()
+    return ds.insert('member_accounts', {
+        'tenant_id': 1, 'member_no': 'M0001',
+        'primary_phone': phone, 'status': 'active',
+    })
+
+
+def _member_reveal_body(record_id):
+    return {
+        'object_type': 'member_account',
+        'record_id': record_id,
+        'field': 'primary_phone',
+        'purpose_code': 'employee_service',
+        'reason': '会员服务核对手机号',
+    }
+
+
+class TestMemberAccountReveal:
+    def test_success_and_audit(self, ds, client):
+        _FakeTokenService.user = {
+            'user_id': 7, 'username': 'member_staff',
+            'permissions': ['member_account:sensitive_read'],
+        }
+        record_id = _insert_member_account(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_member_reveal_body(record_id),
+                           headers=AUTH)
+        assert resp.status_code == 200, resp.get_json()
+        assert resp.get_json()['data'] == {
+            'value': '13800138999', 'expires_in': 0}
+        assert resp.headers['Cache-Control'] == 'no-store'
+        rows = _audit_rows(ds)
+        assert len(rows) == 1
+        assert tuple(rows[0]) == (
+            'pii_reveal', 'member_account', 'primary_phone',
+            'employee_service', '会员服务核对手机号', 'success', '')
+
+    def test_denied_without_sensitive_read_permission(self, ds, client):
+        _FakeTokenService.user = {
+            'user_id': 7, 'username': 'viewer',
+            'permissions': ['member_account:read'],
+        }
+        record_id = _insert_member_account(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_member_reveal_body(record_id),
+                           headers=AUTH)
+        assert resp.status_code == 403
+        assert resp.get_json()['error_code'] == 'PII_FORBIDDEN'
+        rows = _audit_rows(ds)
+        assert len(rows) == 1
+        assert tuple(rows[0]) == (
+            'pii_reveal', 'member_account', 'primary_phone',
+            'employee_service', '会员服务核对手机号', 'denied',
+            'PII_FORBIDDEN')
+
+    def test_member_alias_route(self, ds, client):
+        from meta.api.member_api import init_services, member_bp
+        _FakeTokenService.user = {
+            'user_id': 7, 'username': 'member_staff',
+            'permissions': ['member_account:sensitive_read'],
+        }
+        record_id = _insert_member_account(ds, '13800138998')
+        app = Flask(__name__)
+        app.config['TESTING'] = True
+        pii_reveal_api.init_pii_reveal_api(ds)
+        init_services(ds)
+        app.register_blueprint(pii_reveal_bp)
+        app.register_blueprint(member_bp)
+        alias_client = app.test_client()
+        resp = alias_client.post('/api/member/pii/reveal', json={
+            'member_id': record_id, 'purpose_code': 'employee_service',
+            'reason': '会员服务核对手机号',
+        }, headers=AUTH)
+        assert resp.status_code == 200, resp.get_json()
+        assert resp.get_json()['data']['value'] == '13800138998'
+
+        wrong_object = alias_client.post('/api/member/pii/reveal', json={
+            'object_type': 'candidate', 'member_id': record_id,
+            'purpose_code': 'employee_service', 'reason': 'x',
+        }, headers=AUTH)
+        assert wrong_object.status_code == 400
+        assert wrong_object.get_json()['error_code'] == 'PII_FIELD_INVALID'

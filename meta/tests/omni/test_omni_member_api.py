@@ -272,3 +272,49 @@ def test_ledger_and_recompute_endpoints(api):
         'member_id': mid, 'change_type': 'earn', 'points_delta': 10,
         'biz_key': 'api:earn:2'})
     assert forbidden.status_code == 403
+
+
+def test_consent_endpoints(api):
+    http, conn, _ds, state = api
+    member = _register(http, phone='13800138095', name='授权会员').get_json()['data']
+    mid = member['id']
+
+    granted = http.post('%s/consents' % BASE, json={
+        'member_id': mid, 'consent_type': 'marketing_sms',
+        'channel': 'global', 'policy_version': 'v1.0'})
+    assert granted.status_code == 200
+    data = granted.get_json()['data']
+    assert data['status'] == 'granted'
+    assert data['consent_type'] == 'marketing_sms'
+
+    repeat = http.post('%s/consents' % BASE, json={
+        'member_id': mid, 'consent_type': 'marketing_sms',
+        'channel': 'global', 'policy_version': 'v1.0'})
+    assert repeat.status_code == 200
+    assert repeat.get_json()['data']['idempotent'] is True
+
+    listed = http.get('%s/accounts/%s/consents' % (BASE, mid))
+    assert listed.status_code == 200
+    assert len(listed.get_json()['data']['consents']) == 1
+
+    revoked = http.post('%s/consents' % BASE, json={
+        'member_id': mid, 'consent_type': 'marketing_sms',
+        'channel': 'global', 'policy_version': 'v1.0', 'status': 'revoked'})
+    assert revoked.status_code == 200
+    assert revoked.get_json()['data']['status'] == 'revoked'
+    row = conn.execute(
+        'SELECT status FROM member_consents WHERE member_id = ?', (mid,)
+    ).fetchone()
+    assert row[0] == 'revoked'
+
+    invalid = http.post('%s/consents' % BASE, json={
+        'member_id': mid, 'consent_type': 'bad_type',
+        'policy_version': 'v1.0'})
+    assert invalid.status_code == 400
+    assert invalid.get_json()['code'] == 'MEMBER_CONSENT_TYPE_INVALID'
+
+    state['user']['permissions'] = ['member_account:read']
+    forbidden = http.post('%s/consents' % BASE, json={
+        'member_id': mid, 'consent_type': 'privacy_policy',
+        'policy_version': 'v1.0'})
+    assert forbidden.status_code == 403

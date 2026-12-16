@@ -99,11 +99,16 @@ def _coerce_record_id(raw: Any) -> Optional[int]:
     return value if value > 0 else None
 
 
-@pii_reveal_bp.route('/reveal', methods=['POST'])
-@login_required
-def reveal_pii_field():
-    payload = request.get_json(silent=True) or {}
+def reveal_pii_payload(payload: Dict[str, Any],
+                       forced_object_type: Optional[str] = None):
+    """PII 单次揭示核心逻辑（复用入口：person / member 别名路由）。"""
+    payload = payload or {}
     object_type = str(payload.get('object_type') or '').strip()
+    if forced_object_type:
+        if object_type and object_type != forced_object_type:
+            return error_response('该入口仅支持揭示会员敏感字段',
+                                  error_code='PII_FIELD_INVALID', status=400)
+        object_type = forced_object_type
     field = str(payload.get('field') or '').strip()
     purpose_code = str(payload.get('purpose_code') or '').strip()
     reason = str(payload.get('reason') or '').strip()
@@ -216,6 +221,12 @@ def reveal_pii_field():
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Pragma'] = 'no-cache'
     return response
+
+
+@pii_reveal_bp.route('/reveal', methods=['POST'])
+@login_required
+def reveal_pii_field():
+    return reveal_pii_payload(request.get_json(silent=True) or {})
 
 
 _DECISION_MESSAGES = {

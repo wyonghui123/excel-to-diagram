@@ -15,6 +15,9 @@
   POST /api/member/ledger/entries
   GET  /api/member/accounts/<member_id>/ledger
   POST /api/member/accounts/<member_id>/recompute
+  POST /api/member/consents
+  GET  /api/member/accounts/<member_id>/consents
+  POST /api/member/pii/reveal
 """
 from __future__ import annotations
 
@@ -22,8 +25,11 @@ from flask import Blueprint, g, jsonify, request
 
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
-from meta.services.auth_middleware import require_permission
+from meta.services.auth_middleware import (
+    login_required, require_permission, require_permission_any,
+)
 from meta.services.member_account_service import MemberAccountService
+from meta.services.member_consent_service import MemberConsentService
 from meta.services.member_growth_service import MemberGrowthService
 from meta.services.omni_common import OmniError, as_int
 
@@ -32,14 +38,16 @@ member_bp = Blueprint('member', __name__, url_prefix='/api/member')
 _data_source = None
 _service = None
 _growth_service = None
+_consent_service = None
 
 
 def init_services(data_source=None):
-    global _data_source, _service, _growth_service
+    global _data_source, _service, _growth_service, _consent_service
     if data_source is not None:
         _data_source = data_source
         _service = None
         _growth_service = None
+        _consent_service = None
     if _data_source is None:
         _data_source = get_data_source('sqlite', database=get_meta_db_path())
 
@@ -62,6 +70,13 @@ def _growth_svc():
     if _growth_service is None:
         _growth_service = MemberGrowthService(_ds())
     return _growth_service
+
+
+def _consent_svc():
+    global _consent_service
+    if _consent_service is None:
+        _consent_service = MemberConsentService(_ds())
+    return _consent_service
 
 
 def _body() -> dict:
@@ -222,3 +237,37 @@ def recompute_member(member_id: int):
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
     return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ 同意/授权
+@member_bp.route('/consents', methods=['POST'])
+@require_permission_any('member_consent:create', 'member_consent:update')
+def record_member_consent():
+    try:
+        result = _consent_svc().record_consent(_body(), actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+@member_bp.route('/accounts/<int:member_id>/consents', methods=['GET'])
+@require_permission('member_consent:read')
+def list_member_consents(member_id: int):
+    try:
+        result = _consent_svc().list_consents(member_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': result})
+
+
+# ------------------------------------------------------------------ PII 明文查看
+@member_bp.route('/pii/reveal', methods=['POST'])
+@login_required
+def reveal_member_pii():
+    from meta.api.pii_reveal_api import reveal_pii_payload
+    payload = _body()
+    payload.setdefault('object_type', 'member_account')
+    payload.setdefault('field', 'primary_phone')
+    if payload.get('record_id') is None and payload.get('member_id'):
+        payload['record_id'] = payload.get('member_id')
+    return reveal_pii_payload(payload, forced_object_type='member_account')
