@@ -19,6 +19,9 @@ from meta.services.channel_common import (
     table_has_column, transaction_scope, write_audit,
 )
 
+PASSTHROUGH_ERROR_CODES = (
+    'AFTER_SALE_CHARGEBACK_NO_EVIDENCE', 'AFTER_SALE_EARLY_REFUND_BLOCKED')
+
 
 class ChannelAfterSaleBridgeMixin:
     # ------------------------------------------------------------------ 全渠道执行桥
@@ -142,6 +145,50 @@ class ChannelAfterSaleBridgeMixin:
                            or as_int(execution.get('exchange_order_id')))
         pending_approval = bool(detail.get('pending_approval'))
 
+        # 扩展动作透传：inspect / early_refund / assign_disposition
+        extension_results: Dict[str, Any] = {}
+        extension_error_code: Optional[str] = None
+        extension_error_details: Dict[str, Any] = {}
+        extension_error_message: Optional[str] = None
+        extension_error_codes: List[str] = []
+        for action_key, method_name in (
+                ('inspect', 'inspect_after_sale'),
+                ('early_refund', 'early_refund_on_first_scan'),
+                ('assign_disposition', 'assign_disposition')):
+            action_payload = data.get(action_key)
+            if action_payload is None or not case_id:
+                continue
+            if not isinstance(action_payload, dict):
+                action_payload = {}
+            call_payload = {'as_of': action_payload.get('as_of') or moment}
+            call_payload.update({key: value for key, value in
+                                 action_payload.items() if key != 'as_of'})
+            try:
+                extension_results[action_key] = getattr(
+                    impl, method_name)(case_id, call_payload,
+                                       actor=actor) or {}
+            except OmniError as exc:
+                code = str(getattr(exc, 'code', '') or '')
+                extension_error_code = code or extension_error_code
+                if code and code not in extension_error_codes:
+                    extension_error_codes.append(code)
+                extension_error_details = dict(
+                    getattr(exc, 'details', {}) or {})
+                extension_error_message = str(exc)
+                with transaction_scope(self.ds):
+                    task = self._ensure_task(
+                        'CH-AS-EXT-%s-%s' % (aid, action_key),
+                        '售后扩展动作被拒绝：%s' % record.get(
+                            'external_after_sale_no'),
+                        'channel_order_exception',
+                        {'after_sale_id': aid, 'case_id': case_id,
+                         'issue': code or 'AFTER_SALE_ACTION_ERROR',
+                         'action': action_key, 'error': str(exc),
+                         'details': extension_error_details},
+                        moment)
+                if task:
+                    task_ids.append(task)
+
         update_values: Dict[str, Any] = {}
         if return_order_id:
             if after_sale_type in ('exchange', 'reship'):
@@ -157,6 +204,7 @@ class ChannelAfterSaleBridgeMixin:
 
         refund_obj: Optional[Dict[str, Any]] = None
         refund_error: Optional[str] = None
+        refund_error_code: Optional[str] = None
         if data.get('request_refund') and case_id:
             refund_payload: Dict[str, Any] = {
                 'refund_mode': data.get('refund_mode') or 'original',
@@ -196,6 +244,9 @@ class ChannelAfterSaleBridgeMixin:
                         update_values['status'] = 'refunding'
             except Exception as exc:  # noqa: BLE001 - 失败可见 task，不阻断桥
                 refund_error = str(exc)
+                refund_error_code = str(
+                    getattr(exc, 'code', None) or 'REFUND_REQUEST_FAILED')
+                issue_code = refund_error_code
                 with transaction_scope(self.ds):
                     task = self._ensure_task(
                         'CH-AS-RFD-%s' % aid,
@@ -204,7 +255,8 @@ class ChannelAfterSaleBridgeMixin:
                         'channel_order_exception',
                         {
                             'after_sale_id': aid, 'case_id': case_id,
-                            'issue': 'REFUND_REQUEST_FAILED',
+                            'issue': issue_code,
+                            'error_code': refund_error_code,
                             'error': refund_error,
                         },
                         moment)
@@ -247,8 +299,37 @@ class ChannelAfterSaleBridgeMixin:
                     })
 
         record = self._decode(self._row(aid)) or {}
+        inspect_result = extension_results.get('inspect') or {}
+        inspection = inspect_result.get('inspection') or {}
+        refund_issue_code = (refund_error_code
+                             if refund_error else None)
+        extensions = {
+            'apply_return_fee': (
+                execution.get('return_fee')
+                or (refund_obj or {}).get('return_fee_detail')
+                or (refund_obj or {}).get('return_fee')
+                or (detail.get('prejudge') or {}).get('apply_return_fee')),
+            'chargeback_deduction': (
+                execution.get('chargeback_deduction')
+                or execution.get('chargeback')
+                or (refund_obj or {}).get('chargeback_detail')
+                or (refund_obj or {}).get('chargeback_deduction')),
+            'early_refund_on_first_scan': (
+                extension_results.get('early_refund')
+                or execution.get('early_refund_on_first_scan')),
+            'assign_disposition': (
+                extension_results.get('assign_disposition')
+                or inspection.get('disposition')
+                or execution.get('assign_disposition')),
+        }
+        issues: List[str] = []
+        if refund_issue_code:
+            issues.append(refund_issue_code)
+        for code in extension_error_codes:
+            if code not in issues:
+                issues.append(code)
         return {
-            'success': refund_error is None,
+            'success': refund_error is None and extension_error_code is None,
             'idempotent': bool(detail.get('idempotent', False)),
             'after_sale_id': aid,
             'after_sale': record,
@@ -260,7 +341,14 @@ class ChannelAfterSaleBridgeMixin:
             'refund': refund_obj,
             'refund_error': refund_error,
             'pending_approval': pending_approval,
-            'issues': (['REFUND_REQUEST_FAILED'] if refund_error else []),
+            'extensions': extensions,
+            'extension_results': extension_results,
+            'error_code': extension_error_code or refund_issue_code,
+            'error_details': (extension_error_details
+                              if extension_error_code else {}),
+            'error_message': (extension_error_message
+                              if extension_error_code else refund_error),
+            'issues': issues,
             'task_ids': task_ids,
         }
 

@@ -314,6 +314,13 @@ def test_split_order_routes_each_line_via_routing_without_touching_order_lines()
         moment=MOMENT)
     assert result['status'] == 'planned'
     assert result['route_status'] == 'split'
+    assert result['candidates'] == result['route']['candidates']
+    assert result['excluded_best'] == result['route']['excluded_best']
+    assert result['decision_cost_gap'] == result['route'][
+        'decision_cost_gap']
+    assert result['policy_reason'] == result['route']['policy_reason']
+    assert result['decision_cost_gap']['currency'] == 'CNY'
+    assert result['policy_reason']
     assert result['fulfillment_order_id']
     assert len(result['lines']) == 2
     by_item = {line['item_id']: line for line in result['lines']}

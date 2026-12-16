@@ -32,6 +32,34 @@ class FakeAfterSaleService:
             'refund': {'provider_ref': 'RF-1', 'amount': 100,
                        'status': 'succeeded'},
         }
+        self.extension_calls = []
+        self.inspect_error = None
+        self.inspect_response = {
+            'inspection': {'disposition': 'quarantine'}}
+        self.early_refund_error = None
+        self.early_refund_response = {
+            'refund': {'early_refund': True, 'status': 'pending_l1'}}
+        self.disposition_error = None
+        self.disposition_response = {'disposition': 'scrap'}
+
+    def inspect_after_sale(self, case_id, payload, actor=None):
+        self.extension_calls.append(('inspect', case_id, dict(payload)))
+        if self.inspect_error:
+            raise self.inspect_error
+        return dict(self.inspect_response)
+
+    def early_refund_on_first_scan(self, case_id, payload, actor=None):
+        self.extension_calls.append(('early_refund', case_id, dict(payload)))
+        if self.early_refund_error:
+            raise self.early_refund_error
+        return dict(self.early_refund_response)
+
+    def assign_disposition(self, case_id, payload, actor=None):
+        self.extension_calls.append(
+            ('assign_disposition', case_id, dict(payload)))
+        if self.disposition_error:
+            raise self.disposition_error
+        return dict(self.disposition_response)
 
     def create_after_sale(self, payload, actor=None):
         self.create_calls.append(dict(payload))
@@ -548,6 +576,94 @@ def test_bridge_default_lazy_loads_omni_after_sale_service():
     svc = ChannelAfterSaleService(ds)
     impl = svc._after_sale()
     assert impl.__class__.__name__ == 'OmniAfterSaleService'
+
+
+def test_channel_after_sale_service_injects_refund_port():
+    _, ds, _shop_id, _ = _setup()
+
+    class _Port:
+        def __init__(self):
+            self.calls = []
+
+        def request_refund(self, request):
+            self.calls.append(dict(request))
+            return {'refund_id': 'RF-INJECT-1', 'status': 'succeeded'}
+
+    port = _Port()
+    svc = ChannelAfterSaleService(ds, refund_port=port)
+    impl = svc._after_sale()
+    assert impl.refund_port is port
+
+
+def test_bridge_passes_through_extension_results():
+    _, ds, shop_id, _ = _setup()
+    fake = FakeAfterSaleService()
+    fake.execution = {
+        'return_order_id': 8001, 'lines': [],
+        'return_fee': {'amount': 5, 'source': 'rule'},
+        'chargeback_deduction': {'amount': 10, 'reason': 'missing_tag'},
+    }
+    svc = ChannelAfterSaleService(ds, fake)
+    mirror = svc.sync_from_platform({
+        'shop_id': shop_id, 'external_after_sale_no': 'AS-EXT-OK',
+        'external_order_no': 'EXT-100', 'after_sale_type': 'return_refund',
+        'status': 'received', 'applied_amount': 100,
+        'items_mapping': [{'external_sku_id': 'TB-SKU-1', 'qty': 1}],
+    }, actor='tester', moment=MOMENT)
+    aid = mirror['after_sale_id']
+    result = svc.bridge_after_sale(
+        aid, {
+            'inspect': {'as_of': MOMENT, 'inspect_qty': 1},
+            'early_refund': {'as_of': MOMENT, 'risk_pass': True},
+            'assign_disposition': {'as_of': MOMENT,
+                                   'disposition': 'scrap'},
+        }, actor='tester', moment=MOMENT)
+    assert result['success'] is True
+    assert result['error_code'] is None
+    assert result['issues'] == []
+    assert result['extensions']['apply_return_fee'] == {
+        'amount': 5, 'source': 'rule'}
+    assert result['extensions']['chargeback_deduction'] == {
+        'amount': 10, 'reason': 'missing_tag'}
+    assert result['extensions']['early_refund_on_first_scan'] == (
+        fake.early_refund_response)
+    assert result['extensions']['assign_disposition'] == {
+        'disposition': 'scrap'}
+    assert result['extension_results']['inspect'] == fake.inspect_response
+    assert [call[0] for call in fake.extension_calls] == [
+        'inspect', 'early_refund', 'assign_disposition']
+
+
+def test_bridge_passes_through_extension_error_codes():
+    _, ds, shop_id, _ = _setup()
+    fake = FakeAfterSaleService()
+    fake.inspect_error = OmniError(
+        'AFTER_SALE_CHARGEBACK_NO_EVIDENCE', '扣款缺少举证',
+        {'reason': 'EVIDENCE_MISSING'}, http_status=409)
+    fake.early_refund_error = OmniError(
+        'AFTER_SALE_EARLY_REFUND_BLOCKED', '首扫即退被拦截',
+        {'reason': 'RISK_NOT_PASSED',
+         'fallback': 'refund_after_receipt'}, http_status=409)
+    svc = ChannelAfterSaleService(ds, fake)
+    mirror = svc.sync_from_platform({
+        'shop_id': shop_id, 'external_after_sale_no': 'AS-EXT-ERR',
+        'external_order_no': 'EXT-100', 'after_sale_type': 'return_refund',
+        'status': 'received', 'applied_amount': 100,
+        'items_mapping': [{'external_sku_id': 'TB-SKU-1', 'qty': 1}],
+    }, actor='tester', moment=MOMENT)
+    aid = mirror['after_sale_id']
+    result = svc.bridge_after_sale(
+        aid, {'inspect': {}, 'early_refund': {}}, actor='tester',
+        moment=MOMENT)
+    assert result['success'] is False
+    assert result['error_code'] == 'AFTER_SALE_EARLY_REFUND_BLOCKED'
+    assert 'AFTER_SALE_CHARGEBACK_NO_EVIDENCE' in result['issues']
+    assert 'AFTER_SALE_EARLY_REFUND_BLOCKED' in result['issues']
+    assert result['error_details']['reason'] == 'RISK_NOT_PASSED'
+    assert 'CH-AS-EXT-%s-inspect' % aid in result['task_ids']
+    assert 'CH-AS-EXT-%s-early_refund' % aid in result['task_ids']
+    task_rows = _task_rows(ds, 'CH-AS-EXT-%s-inspect' % aid)
+    assert len(task_rows) == 1
 
 
 def test_evidence_submit_success_and_failure():

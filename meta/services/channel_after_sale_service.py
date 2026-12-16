@@ -33,9 +33,11 @@ from meta.services.channel_common import (
 
 class ChannelAfterSaleService(ChannelAfterSaleSyncMixin,
                                ChannelAfterSaleBridgeMixin):
-    def __init__(self, data_source, after_sale_service: Any = None):
+    def __init__(self, data_source, after_sale_service: Any = None,
+                 refund_port: Any = None):
         self.ds = data_source
         self._after_sale_impl = after_sale_service
+        self._refund_port = refund_port
 
     # ------------------------------------------------------------------ helpers
     def _has_table(self, table: str) -> bool:
@@ -44,7 +46,8 @@ class ChannelAfterSaleService(ChannelAfterSaleSyncMixin,
     def _after_sale(self):
         if self._after_sale_impl is None:
             from meta.services.omni_after_sale_service import OmniAfterSaleService
-            self._after_sale_impl = OmniAfterSaleService(self.ds)
+            self._after_sale_impl = OmniAfterSaleService(
+                self.ds, refund_port=self._refund_port)
         return self._after_sale_impl
 
     def _shop(self, shop_id: Any) -> Dict[str, Any]:

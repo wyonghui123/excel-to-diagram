@@ -1049,6 +1049,10 @@ class OmniOrderRuleService:
         route = intake.get('route') or {}
         result['route_status'] = route.get('status')
         result['decision_key'] = route.get('decision_key')
+        result['candidates'] = route.get('candidates') or []
+        result['excluded_best'] = route.get('excluded_best')
+        result['decision_cost_gap'] = route.get('decision_cost_gap')
+        result['policy_reason'] = route.get('policy_reason')
         if not intake.get('routed'):
             result['review'] = intake.get('review')
             result['status'] = str(intake.get('status') or 'route_hold')
