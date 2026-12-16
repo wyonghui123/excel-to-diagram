@@ -11,6 +11,7 @@ from typing import (
 )
 
 from meta.core.qty_counter import QtyCounterError, increment
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
     COMPLETION_SOURCE_RECEIPT,
     COMPLETION_SOURCE_SHORT_CLOSE,
@@ -46,7 +47,7 @@ class ReceiptInventoryPostingMixin:
         if not ids:
             return set()
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 "SELECT id FROM items WHERE item_type = 'service' AND id IN (%s)"
                 % ', '.join(['?'] * len(ids)), list(ids))
         except Exception as exc:  # noqa: BLE001 - 读侧失败不阻断过账
@@ -248,7 +249,7 @@ class ReceiptInventoryPostingMixin:
         · 无分配：回退到收货行自身的 project_task_id（来源单据口径）。
         · 分配不唯一 / 与行上手填值冲突：400，禁止调用方自造项目归属。
         """
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT project_id, project_task_id FROM %s "
             "WHERE target_bo = 'receipt' AND target_line_id = ? "
             "AND status = 'active'" % _allocation_table(),
@@ -304,7 +305,7 @@ class ReceiptInventoryPostingMixin:
         if schedule.get('status') in SCHEDULE_PENDING_STATUSES:
             promised = schedule.get('promised_qty')
             if not _blank(promised) and net > 0:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET status = ?, completion_source = ?, '
                     'completion_prev_status = ?, updated_at = ? '
                     'WHERE id = ? AND status = ? '
@@ -318,7 +319,7 @@ class ReceiptInventoryPostingMixin:
     def _apply_schedule_reversal(self, schedule: Dict[str, Any], net: Decimal,
                                  now: str) -> None:
         """红字单：净收减回；仅回退由收货置位的完成（R-RC-10）。"""
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET received_qty = COALESCE(received_qty, 0) - ?, '
             'updated_at = ? WHERE id = ?' % _schedule_table(),
             [float(net), now, schedule['id']])
@@ -327,7 +328,7 @@ class ReceiptInventoryPostingMixin:
         if row.get('completion_source') == COMPLETION_SOURCE_RECEIPT \
                 and (_blank(promised)
                      or _dec(row.get('received_qty') or 0) < _dec(promised)):
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = COALESCE(completion_prev_status, ?), '
                 'completion_source = NULL, completion_prev_status = NULL, '
                 'updated_at = ? WHERE id = ? '
@@ -340,7 +341,7 @@ class ReceiptInventoryPostingMixin:
         """按已过账退货行聚合重算 returned_qty（幂等，不做增量）。"""
         if _blank(schedule_id):
             return _q4(Decimal('0'))
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(l.qty_received - l.qty_rejected), 0) AS qty '
             'FROM %s l '
             'JOIN %s r ON r.id = l.receipt_id '
@@ -350,7 +351,7 @@ class ReceiptInventoryPostingMixin:
             % (_line_table(), _header_table(), _type_table()),
             [schedule_id, STATUS_POSTED, STATUS_POSTED, DOC_CATEGORY_RETURN])
         value = _q4(_dec(rows[0].get('qty') if rows else 0))
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET returned_qty = ?, updated_at = ? WHERE id = ?'
             % _schedule_table(), [float(value), now or _now(), schedule_id])
         return value

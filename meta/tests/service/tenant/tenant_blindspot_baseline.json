@@ -225,10 +225,6 @@
    "pct_dynamic": 3,
    "join_tenant": 0
   },
-  "meta/services/customer_invoice/credit_mixin.py": {
-   "pct_dynamic": 7,
-   "join_tenant": 0
-  },
   "meta/services/customer_invoice/guard_mixin.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -239,10 +235,6 @@
   },
   "meta/services/customer_invoice/line_build_mixin.py": {
    "pct_dynamic": 1,
-   "join_tenant": 0
-  },
-  "meta/services/customer_invoice/persistence_mixin.py": {
-   "pct_dynamic": 7,
    "join_tenant": 0
   },
   "meta/services/customer_invoice/schedule_mixin.py": {
@@ -477,20 +469,12 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/receipt/inventory_posting_mixin.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
   "meta/services/receipt/line_mixin.py": {
    "pct_dynamic": 2,
    "join_tenant": 0
   },
   "meta/services/receipt/lookup_mixin.py": {
    "pct_dynamic": 5,
-   "join_tenant": 0
-  },
-  "meta/services/receipt/posting_mixin.py": {
-   "pct_dynamic": 7,
    "join_tenant": 0
   },
   "meta/services/receipt/reverse_prepare_mixin.py": {

@@ -29,6 +29,7 @@ from meta.services.receipt.constants import (
     STATUS_POSTED,
     UNORDERED_TXN_TYPE,
 )
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.common import (
     ReceiptError,
     _blank,
@@ -431,7 +432,7 @@ class ReceiptPostingMixin:
     def _work_order_completed_qty(self, work_order_id: Any) -> float:
         """累计净完工量：只计已过账且未被红冲的完工收货单。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(COALESCE(l.qty_received, 0) '
                 '- COALESCE(l.qty_rejected, 0)), 0) AS qty '
                 'FROM %s l JOIN %s r ON r.id = l.receipt_id '
@@ -504,7 +505,7 @@ class ReceiptPostingMixin:
         if _blank(line_id):
             return None, None, 'qty'
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT unit_price, service_value_limit, service_progress_basis '
                 'FROM %s WHERE id = ?' % _order_line_table(), [line_id])
         except Exception as error:  # noqa: BLE001 - 旧库无 v493 列
@@ -526,7 +527,7 @@ class ReceiptPostingMixin:
     def _service_value_limit_legacy(self, line_id: Any):
         """旧库降级：只有 unit_price / service_value_limit 两列。"""
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT unit_price, service_value_limit FROM %s WHERE id = ?'
                 % _order_line_table(), [line_id])
         except Exception as error:  # noqa: BLE001 - 旧库无 service_value_limit 列
@@ -547,7 +548,7 @@ class ReceiptPostingMixin:
         if _blank(line_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT accepted_amount FROM %s WHERE id = ?'
                 % _write_line_table(), [line_id])
         except Exception as error:  # noqa: BLE001 - 旧库缺列
@@ -560,7 +561,7 @@ class ReceiptPostingMixin:
         if _blank(line_id):
             return 0.0
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(COALESCE(l.accepted_amount, 0)), 0) AS amount '
                 'FROM %s l JOIN %s r ON r.id = l.receipt_id '
                 'JOIN %s s ON s.id = l.schedule_id '
@@ -578,7 +579,7 @@ class ReceiptPostingMixin:
         if _blank(line_id):
             return 0.0
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(COALESCE(l.qty_received, 0) '
                 '- COALESCE(l.qty_rejected, 0)), 0) AS qty '
                 'FROM %s l JOIN %s r ON r.id = l.receipt_id '
@@ -594,7 +595,7 @@ class ReceiptPostingMixin:
 
     def _mark_lines_posted(self, delivery_id: Any, now: str) -> None:
         """行过账：posted_qty = 到货量 - 拒收量（净收）。"""
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET status = ?, '
             'posted_qty = COALESCE(arrived_qty, 0) - COALESCE(rejected_qty, 0), '
             'updated_at = ? WHERE delivery_id = ? AND status = ?'

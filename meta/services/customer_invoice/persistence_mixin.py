@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.rounding import round_amount
 from meta.core.state_action import apply_state
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.customer_invoice.constants import (
     HEADER_TABLE,
     LINE_TABLE,
@@ -33,7 +34,7 @@ class InvoicePersistenceMixin:
         columns = list(row.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             HEADER_TABLE, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [self._db_value(row[c]) for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [self._db_value(row[c]) for c in columns])
         invoice_id = int(getattr(cursor, 'lastrowid', 0) or 0)
         row['id'] = invoice_id
         return invoice_id
@@ -59,7 +60,7 @@ class InvoicePersistenceMixin:
     def _assert_line_source_policy(self, invoice_id: int,
                                    lines: List[Dict[str, Any]]) -> None:
         """按头表角色快照校验行来源组合（与 YAML 声明一致）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT document_category, direction FROM %s WHERE id = ?'
             % HEADER_TABLE, [invoice_id])
         if not rows:
@@ -82,7 +83,7 @@ class InvoicePersistenceMixin:
             columns = list(row.keys())
             sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
                 LINE_TABLE, ', '.join(columns), ', '.join('?' * len(columns)))
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 sql, [self._db_value(row[c]) for c in columns])
             line['id'] = int(getattr(cursor, 'lastrowid', 0) or 0)
             line['invoice_id'] = invoice_id
@@ -95,7 +96,7 @@ class InvoicePersistenceMixin:
         columns = list(row.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             SCHEDULE_TABLE, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [self._db_value(row[c]) for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [self._db_value(row[c]) for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _recalc_impl(self, invoice_id: Any) -> Dict[str, float]:
@@ -119,7 +120,7 @@ class InvoicePersistenceMixin:
             # 抬头舍入差 = Σ(算术重建净额 - 净额快照)，为分摊/比例拆分留痕
             rounding_diff += (self._rebuild_net(line)
                               - finalized['net_amount'])
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET net_amount = ?, tax_amount = ?, gross_amount = ?, '
                 'updated_at = ? WHERE id = ?' % LINE_TABLE,
                 [float(finalized['net_amount']), float(finalized['tax_amount']),
@@ -130,7 +131,7 @@ class InvoicePersistenceMixin:
         rounding_diff = round_amount(rounding_diff, decimals)
         discount = round_amount(discount, decimals)
         surcharge = round_amount(surcharge, decimals)
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET net_amount = ?, tax_amount = ?, gross_amount = ?, '
             'rounding_diff = ?, header_discount_amount = ?, '
             'header_surcharge_amount = ?, updated_at = ? WHERE id = ?'
@@ -155,7 +156,7 @@ class InvoicePersistenceMixin:
                 rule='INVOICE_STATE_INVALID'))
 
     def _write_status(self, invoice_id: Any, status: str) -> None:
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
             % HEADER_TABLE, [status, _now(), invoice_id])
 
