@@ -555,3 +555,42 @@ def test_g_gen_7_price_single_source_no_test_injection():
     assert 'internal_price=' not in test_text
     assert not re.search(r'sync_listing\([^)]*\binternal_price\b', test_text)
     assert 'follow_rate_table' in test_text and 'rate_records' in test_text
+
+
+def test_g_gen_8_platform_review_validates_before_review_single_path():
+    """G-GEN-8: 平台审单薄壳不复制逻辑，validate 先于 review 且阻断零副作用。"""
+    shell_text = (REPO_ROOT / 'meta' / 'services' /
+                  'channel_rule_service.py').read_text(encoding='utf-8')
+    assert 'OmniOrderRuleService' in shell_text
+    assert 'self._impl.review_order_with_validation(' in shell_text
+    assert 'self._impl.review_order(' not in shell_text
+    for token in ('evaluate_rules', 'validate_condition',
+                  'validate_action', 'log_rule_hit'):
+        assert token not in shell_text, token
+    impl_text = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_rule_service.py').read_text(encoding='utf-8')
+    run_match = re.search(
+        r'\n    def run_order_rules\(.*?(?=\n    def |\Z)', impl_text,
+        re.DOTALL)
+    assert run_match, 'run_order_rules'
+    run_body = run_match.group(0)
+    assert 'self.validate_order(' in run_body
+    assert 'self.review_order(' in run_body
+    assert run_body.index('self.validate_order(') < \
+        run_body.index('self.review_order(')
+    platform_match = re.search(
+        r'\n    def review_order_with_validation\(.*?(?=\n    def |\Z)',
+        impl_text, re.DOTALL)
+    assert platform_match, 'review_order_with_validation'
+    assert 'self.run_order_rules(' in platform_match.group(0)
+    api_text = (REPO_ROOT / 'meta' / 'api' /
+                'ecommerce_api.py').read_text(encoding='utf-8')
+    review_match = re.search(
+        r'def review_channel_order\(.*?(?=\n@|\ndef |\Z)', api_text,
+        re.DOTALL)
+    assert review_match, 'review_channel_order'
+    review_body = review_match.group(0)
+    for token in ('VALIDATION_REJECTED', 'VALIDATION_HOLD',
+                  'RULE_FIELD_MISSING', 'status=409'):
+        assert token in review_body, token
+    assert 'ChannelRuleService(_ds()).review_order(' in review_body

@@ -157,21 +157,36 @@ class OmniOrderRuleService:
             receiver_region_code = provided.get(
                 'receiver_city_code') or provided.get(
                 'receiver_province_code') or receiver_region
+        order_source = self._pick_value(
+            provided, ('order_source',), [order, ext])
+        payment_status = self._pick_value(
+            provided, ('payment_status',), [ext, order])
+        if payment_status in (None, ''):
+            payment_status = 'paid'
+        risk_level = self._pick_value(
+            provided, ('risk_level',), [ext, order])
+        item_tag = self._pick_value(provided, ('item_tag',), [ext, order])
+        if item_tag is None:
+            for line in lines or []:
+                if line.get('item_tag') not in (None, ''):
+                    item_tag = line.get('item_tag')
+                    break
         ctx.update({
             'channel': channel, 'shop_id': as_int(shop_id) or None,
-            'order_source': order.get('order_source'),
+            'order_source': order_source,
             'external_status': ext.get('external_status'),
             'order_amount': as_float(
                 order.get('net_amount') if order.get('net_amount') is not None
                 else order.get('gross_amount'), 0.0),
             'paid_amount': as_float(order.get('net_amount'), 0.0),
             'line_qty': line_qty, 'quantity': line_qty,
-            'payment_status': 'paid',
+            'payment_status': payment_status,
             'is_pre_sale': is_pre_sale, 'is_presale': is_pre_sale,
             'has_buyer_message': bool(str(ext.get('buyer_message') or '').strip()),
             'seller_flag': ext.get('seller_flag'),
             'promised_ship_hours': promised_ship_hours,
-            'risk_level': 0,
+            'risk_level': as_int(risk_level, 0),
+            'item_tag': item_tag,
             'receiver_province_code': provided.get('receiver_province_code'),
             'receiver_city_code': provided.get('receiver_city_code'),
             'receiver_region_code': receiver_region_code,
@@ -259,12 +274,7 @@ class OmniOrderRuleService:
             po_present = bool(str(po_raw).strip())
         else:
             po_present = None
-        item_tag = self._pick_value(provided, ('item_tag',), None)
-        if item_tag is None:
-            for line in lines or []:
-                if line.get('item_tag') not in (None, ''):
-                    item_tag = line.get('item_tag')
-                    break
+        item_tag = base.get('item_tag')
         payment_terms = self._pick_value(
             provided, ('payment_terms', 'payment_terms_code',
                        'payment_terms_name'), [customer])
@@ -604,6 +614,36 @@ class OmniOrderRuleService:
             sales_order_id, context=context, actor=actor, moment=moment)
         result.update({'status': review.get('status'), 'review': review})
         return result
+
+    def review_order_with_validation(
+            self, sales_order_id: int,
+            context: Optional[Dict[str, Any]] = None,
+            actor: Any = None, moment: Optional[str] = None
+            ) -> Dict[str, Any]:
+        """平台审单入口：run_order_rules（validate 先于 review）+ 平铺兼容响应。"""
+        moment = str(moment or now())
+        outcome = self.run_order_rules(
+            sales_order_id, context=context, actor=actor, moment=moment)
+        validation = dict(outcome.get('validation') or {})
+        if str(validation.get('status')) != 'allowed':
+            return {
+                'sales_order_id': as_int(sales_order_id),
+                'action': validation.get('action'),
+                'status': validation.get('status'),
+                'matched': bool(validation.get('matched')),
+                'error_code': validation.get('error_code'),
+                'reason_code': validation.get('reason_code'),
+                'rule': validation.get('rule') or {'id': 0, 'version': 0},
+                'trace_key': validation.get('trace_key'),
+                'detail': validation.get('detail'),
+                'validation': validation,
+                'review': None,
+                'routed': False,
+            }
+        review = dict(outcome.get('review') or {})
+        review['validation'] = validation
+        review.setdefault('sales_order_id', as_int(sales_order_id))
+        return review
 
     # ------------------------------------------------------------------
     # 审单（review）

@@ -354,6 +354,17 @@ def review_channel_order(order_id: int):
             actor=_actor(), moment=body.get('now') or None)
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
+    validation = result.get('validation') or {}
+    if validation and str(validation.get('status')) != 'allowed':
+        if str(validation.get('status')) == 'rejected':
+            code = 'VALIDATION_REJECTED'
+        elif str(validation.get('error_code')) == 'RULE_FIELD_MISSING':
+            code = 'RULE_FIELD_MISSING'
+        else:
+            code = 'VALIDATION_HOLD'
+        return error_response(
+            '订单预占前资格校验未通过', error_code=code, status=409,
+            details=validation)
     return jsonify({'success': True, 'data': result})
 
 

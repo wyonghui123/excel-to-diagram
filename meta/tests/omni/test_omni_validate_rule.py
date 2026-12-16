@@ -14,6 +14,7 @@ from meta.migrations import v588__omni_validate_rule_type as v588
 from meta.migrations.v580__omni_policy_metadata import (
     migrate_conn as migrate_v580,
 )
+from meta.services.channel_rule_service import ChannelRuleService
 from meta.services.omni_order_flow_service import OmniOrderFlowService
 from meta.services.omni_order_rule_service import OmniOrderRuleService
 from meta.tests.ecommerce.ecommerce_fixtures import (
@@ -388,3 +389,185 @@ def test_validate_api_error_codes(monkeypatch):
     assert reject_resp.status_code == 409
     assert reject_resp.get_json()['code'] == 'VALIDATION_REJECTED'
     assert LOCATION_ID  # 夹具常量使用校验
+
+
+def _review_logs(ds, order_id: int):
+    return ds.query(
+        "SELECT * FROM rule_hit_logs WHERE rule_type = 'review' "
+        "AND biz_object_id = ? ORDER BY id", [order_id])
+
+
+def test_platform_review_runs_validate_then_review_single_skip_log():
+    conn, ds, shop_id = _setup()
+    _create_order(conn, shop_id, 210)
+    service = ChannelRuleService(ds)
+    result = service.review_order(
+        210, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT)
+    assert result['action'] == 'auto_confirm'
+    assert result['status'] == 'confirmed'
+    validation = result['validation']
+    assert validation['status'] == 'allowed'
+    assert validation['skipped'] is True
+    assert validation['trace_key'] == 'so:210:validate'
+    validate_logs = _validate_logs(ds, 210)
+    assert len(validate_logs) == 1
+    assert validate_logs[0]['trace_key'] == 'so:210:validate'
+    assert validate_logs[0]['rule_id'] == 0
+    assert validate_logs[0]['rule_version'] == 0
+    assert validate_logs[0]['is_matched'] == 0
+    assert validate_logs[0]['outcome'] == 'skipped'
+    review_logs = _review_logs(ds, 210)
+    assert review_logs
+    # validate 先于 review 仅一次
+    assert validate_logs[0]['id'] < review_logs[0]['id']
+    again = service.review_order(
+        210, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT_LATER)
+    assert again['validation']['status'] == 'allowed'
+    assert len(_validate_logs(ds, 210)) == 1
+
+
+def test_platform_review_validate_hold_blocks_review_and_side_effects():
+    conn, ds, shop_id = _setup()
+    _add_rule(
+        conn, 'VAL_PLATFORM_HOLD', 1,
+        {'all': [{'field': 'order_amount', 'op': 'gte', 'value': 100}]},
+        {'type': 'hold_for_validation',
+         'params': {'reason_code': 'PLATFORM_PO_REQUIRED'}})
+    _create_order(conn, shop_id, 211)
+    service = ChannelRuleService(ds)
+    result = service.review_order(
+        211, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT)
+    assert result['status'] == 'held'
+    assert result['action'] == 'hold_for_validation'
+    assert result['error_code'] == 'VALIDATION_HOLD'
+    assert result['reason_code'] == 'PLATFORM_PO_REQUIRED'
+    assert result['review'] is None
+    assert result['routed'] is False
+    assert result['validation']['status'] == 'held'
+    assert result['detail']['hold_type'] == 'validation'
+    assert _review_logs(ds, 211) == []
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_orders')[0]['c'] == 0
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM fulfillment_order_lines')[0]['c'] == 0
+    assert ds.query(
+        'SELECT COUNT(*) AS c FROM inventory_reservations')[0]['c'] == 0
+    assert ds.query('SELECT COUNT(*) AS c FROM inventory_locks')[0]['c'] == 0
+    order = ds.query('SELECT * FROM sales_orders WHERE id = 211')[0]
+    assert order['status'] == 'draft'
+    again = service.review_order(
+        211, context={'payment_status': 'paid'}, actor='tester',
+        moment=MOMENT_LATER)
+    assert again['status'] == 'held'
+    assert len(_validate_logs(ds, 211)) == 1
+    assert len(ds.query(
+        "SELECT * FROM holds WHERE object_type = 'sales_order' "
+        'AND record_id = 211')) == 1
+
+
+def test_platform_review_snapshot_fields_drive_validate():
+    conn, ds, shop_id = _setup()
+    _add_rule(
+        conn, 'VAL_SNAPSHOT', 1,
+        {'all': [
+            {'field': 'channel', 'op': 'eq', 'value': 'ecommerce'},
+            {'field': 'shop_id', 'op': 'eq', 'value': shop_id},
+            {'field': 'order_source', 'op': 'eq', 'value': 'taobao'},
+            {'field': 'order_amount', 'op': 'gte', 'value': 200},
+            {'field': 'line_qty', 'op': 'eq', 'value': 2},
+            {'field': 'payment_status', 'op': 'eq', 'value': 'paid'},
+            {'field': 'risk_level', 'op': 'eq', 'value': 0},
+        ]},
+        {'type': 'allow_order', 'params': {}})
+    _create_order(conn, shop_id, 212, qty=2, net_amount=200)
+    service = ChannelRuleService(ds)
+    result = service.review_order(212, actor='tester', moment=MOMENT)
+    assert result['validation']['matched'] is True
+    assert result['validation']['action'] == 'allow_order'
+    assert result['status'] == 'confirmed'
+
+
+def test_platform_review_snapshot_overrides_drive_validate():
+    conn, ds, shop_id = _setup()
+    _add_rule(
+        conn, 'VAL_TAG_RISK', 1,
+        {'all': [
+            {'field': 'item_tag', 'op': 'eq', 'value': 'fragile'},
+            {'field': 'risk_level', 'op': 'gte', 'value': 80},
+        ]},
+        {'type': 'hold_for_validation',
+         'params': {'reason_code': 'FRAGILE_RISK'}})
+    _create_order(conn, shop_id, 213)
+    service = ChannelRuleService(ds)
+    result = service.review_order(
+        213, context={'item_tag': 'fragile', 'risk_level': 90},
+        actor='tester', moment=MOMENT)
+    assert result['validation']['status'] == 'held'
+    assert result['reason_code'] == 'FRAGILE_RISK'
+    assert result['review'] is None
+
+
+def test_platform_review_api_validation_error_codes(monkeypatch):
+    from flask import Flask
+
+    from meta.api.ecommerce_api import ecommerce_bp
+    from meta.api.ecommerce_api import init_services as init_ecom_services
+    from meta.services.auth_middleware import token_blacklist_service
+    from meta.services.token_service import TokenService
+
+    conn, ds, shop_id = _setup()
+    _add_rule(
+        conn, 'VAL_API_HOLD', 1,
+        {'all': [{'field': 'order_amount', 'op': 'gte', 'value': 100}]},
+        {'type': 'hold_for_validation',
+         'params': {'reason_code': 'API_HOLD'}})
+    _create_order(conn, shop_id, 214)
+    monkeypatch.setattr(
+        TokenService, 'verify_token',
+        staticmethod(lambda token: {
+            'user_id': 1, 'username': 'ecom_admin',
+            'permissions': ['sales_order:update', 'sales_order:read'],
+            'token_version': 0, 'shop_ids': [shop_id]}))
+    monkeypatch.setattr(token_blacklist_service, 'is_blacklisted',
+                        lambda token: False)
+    app = Flask(__name__)
+    app.config.update(TESTING=True)
+    init_ecom_services(ds)
+    app.register_blueprint(ecommerce_bp)
+    client = app.test_client()
+    client.environ_base.update(
+        {'HTTP_AUTHORIZATION': 'Bearer ecom-test-token'})
+    hold = client.post('/api/ecommerce/orders/214/review',
+                       json={'now': MOMENT})
+    assert hold.status_code == 409
+    body = hold.get_json()
+    assert body['code'] == 'VALIDATION_HOLD'
+    assert body['details']['status'] == 'held'
+
+    conn.execute(
+        "DELETE FROM order_processing_rules WHERE rule_type = 'validate'")
+    _add_rule(
+        conn, 'VAL_API_REJECT', 0,
+        {'all': [{'field': 'order_amount', 'op': 'gte', 'value': 100}]},
+        {'type': 'reject_order',
+         'params': {'reason_code': 'API_REJECT'}})
+    _create_order(conn, shop_id, 215)
+    rejected = client.post('/api/ecommerce/orders/215/review',
+                           json={'now': MOMENT})
+    assert rejected.status_code == 409
+    assert rejected.get_json()['code'] == 'VALIDATION_REJECTED'
+
+    conn.execute(
+        "DELETE FROM order_processing_rules WHERE rule_type = 'validate'")
+    _add_rule(
+        conn, 'VAL_API_MISSING', 0,
+        {'all': [{'field': 'credit_status', 'op': 'eq', 'value': 'ok'}]},
+        {'type': 'allow_order', 'params': {}})
+    _create_order(conn, shop_id, 216)
+    missing = client.post('/api/ecommerce/orders/216/review',
+                          json={'now': MOMENT})
+    assert missing.status_code == 409
+    assert missing.get_json()['code'] == 'RULE_FIELD_MISSING'

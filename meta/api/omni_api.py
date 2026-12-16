@@ -900,9 +900,12 @@ def intake_omni_order(sales_order_id: int):
         return _fail(exc)
     validation = result.get('validation') or {}
     if validation and str(validation.get('status')) != 'allowed':
-        code = ('VALIDATION_REJECTED'
-                if str(validation.get('status')) == 'rejected'
-                else 'VALIDATION_HOLD')
+        if str(validation.get('status')) == 'rejected':
+            code = 'VALIDATION_REJECTED'
+        elif str(validation.get('error_code')) == 'RULE_FIELD_MISSING':
+            code = 'RULE_FIELD_MISSING'
+        else:
+            code = 'VALIDATION_HOLD'
         return error_response(
             '订单预占前资格校验未通过', error_code=code, status=409,
             details=validation)
@@ -927,8 +930,11 @@ def validate_omni_order(sales_order_id: int):
             '订单预占前资格校验拒绝', error_code='VALIDATION_REJECTED',
             status=409, details=result)
     if status != 'allowed':
+        error_code = ('RULE_FIELD_MISSING'
+                      if str(result.get('error_code')) == 'RULE_FIELD_MISSING'
+                      else 'VALIDATION_HOLD')
         return error_response(
-            '订单预占前资格校验挂起', error_code='VALIDATION_HOLD',
+            '订单预占前资格校验挂起', error_code=error_code,
             status=409, details=result)
     return jsonify({'success': True, 'data': result})
 

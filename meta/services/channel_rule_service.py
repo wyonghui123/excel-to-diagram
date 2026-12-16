@@ -54,8 +54,11 @@ class ChannelRuleService:
                      context: Optional[Dict[str, Any]] = None,
                      actor: Any = None, moment: Optional[str] = None
                      ) -> Dict[str, Any]:
-        return self._impl.review_order(
+        return self._impl.review_order_with_validation(
             sales_order_id, context=context, actor=actor, moment=moment)
+
+    def review_order_with_validation(self, *args, **kwargs) -> Dict[str, Any]:
+        return self._impl.review_order_with_validation(*args, **kwargs)
 
     def validate_order(self, *args, **kwargs) -> Dict[str, Any]:
         return self._impl.validate_order(*args, **kwargs)
