@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 日期 | 2026-12-16 |
-| 状态 | **v0.2**（2026-12-16 分期收敛：M1 = 会员识别 + 归属留痕，为当前唯一必做；POS 积分入账可选紧接；M2–M5 其余 P1/P2 后置。O4-T1..T6 已落地并冻结为本域基线） |
+| 状态 | **v0.3**（2026-12-16 增补：D-MP-10 定案 B2C 订单买家/会员挂点 `buyer_party_id + member_ref`（客户/自然人主档 + 会员子账户标准范式，P1 后置）；M1 范围不变，仍为当前唯一必做；O4-T1..T6 已落地并冻结为本域基线） |
 | 范围 | `domain=member`：会员账户 / 身份 / 等级 / 积分成长账本 / 同意 / 合并回滚 / 渠道能力矩阵 / 会员 PII |
 | 上游母 spec | [`spec-omnichannel-module-scope-2026-12-15.md`](./spec-omnichannel-module-scope-2026-12-15.md) v0.8 §2.5、§3.5、§4.7、§6.5、§7.5、§11.3（O4-T1..T6） |
 | 关联 spec | [`spec-pii-permission-adaptation-2026-12-15.md`](./spec-pii-permission-adaptation-2026-12-15.md)（PII reveal 统一入口与权限适配） |
@@ -32,6 +32,7 @@
 12. **会员识别口径（M1，D-MP-07）**：`POST /api/member/resolve` 是收银台/门店识别会员的唯一入口（按 `member_no / phone / member_card / identity`）。只读，仅返回掩码摘要与可用性，不返回 PII 明文（明文 reveal 仍走 `/api/member/pii/reveal`）；入参手机号仅在内存归一化 + hash，不写日志/审计明文。`merged` 自动沿 `merged_into_member_id` 归一到 survivor（≤5 跳，超出 `MEMBER_MERGE_CHAIN_TOO_DEEP` 409）并写审计；`closed` 拒绝 `MEMBER_ACCOUNT_NOT_ACTIVE`(409)；`frozen` 返回 200 但 `usable=false`（不透传会员权益）；成功不逐条写审计，仅拒绝/合并归一流痕。
 13. **归属留痕（M1，D-MP-08）**：新增追加型事件表 `member_attributions`（非重复会员表；M1 迁移创建，编号实现时取当前最大值 +1，禁占号），记录 `bind / rebind / release` 事件；当前归属 = 该会员最新事件。同一会员已有当前归属时再次 `bind` 拒绝 `MEMBER_ATTRIBUTION_ALREADY_BOUND`(409)，改归属须显式 `rebind` 带原因；归属**只留痕不做分账结算**，不改订单/POS 交易表结构。门店注册（`register_channel='pos'` 且带 `register_shop_id`）与首笔带 `member_ref` 的 POS 过账交易自动追加 `bind`（失败不阻塞交易，写审计）。
 14. **分期优先级（D-MP-09）**：M1（会员识别 + POS `member_ref` 校验 + 归属留痕）为当前唯一必做；POS 成交/退货积分入账接线（MP-T1/MP-T2 的 `retail_transaction / retail_return` 分支）可选紧接；标签画像、权益执行器、付费会员/权益卡、保级降级、储值、券、SCRM、平台会员通、积分风控/日账/集团换算等 P1/P2 全部后置（见 §6）。
+15. **B2C 订单买家/会员挂点（D-MP-10，P1 后置）**：采用「C 端自然人主档（`parties(person)`）+ 会员子账户」标准范式；`sales_orders` 新增可空 `buyer_party_id`（FK `parties`，仅 `party_type='person'`）与 `member_ref`（`member_no` 快照，无外键），订单表不存积分/等级/标签冗余；B2B `customer_accounts` 与 `customer_account_id` 语义不变（B2C 转单占位客户不视为真实买家，后续改为租户级默认配置）；写入优先官方绑定 `channel_order_ext.buyer_id → member_identities → member_accounts`，其次 `resolve` 命中会员回填；游客单两字段留空、写入失败不阻断下单；非会员建档默认不自动执行（Q-MP-11）；**不占 M1**。
 
 ---
 
@@ -42,6 +43,8 @@
 O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分账本、同意、合并、能力矩阵的服务/API/迁移/测试落地。随着积分与会员成为独立演进域（过期调度、订单接线、运营管理 API、合规治理），单列本 spec 承接后续需求，避免与全渠道主 spec 混杂；母 spec 仍保留总览与任务索引。
 
 **v0.2 收敛说明（2026-12-16）**：业务确认已有 Retail POS、当前阶段的核心诉求是「收银/门店能识别会员」，因此把原 P0（订单/平台全量接线）与 P1/P2 整体后置，M1 只保留最小闭环：**会员识别解析端点 + POS `member_ref` 校验 + 门店/导购归属留痕**。归属留痕必须从第一天起记录（否则后续启用归属/业绩分账时历史不可回溯）；积分入账接线保留为可选紧接项。行业对标见 [`research-member-private-domain-head-products-2026-12-16.md`](./research-member-private-domain-head-products-2026-12-16.md) §6。
+
+**v0.3 补充（2026-12-16）**：经二次对标有赞/微盟/Shopify/Square/Salesforce，确认头部产品在 B2C 订单上普遍保留 C 端买家/客户实体，会员作为其子账户/卡挂接（详见 D-MP-10 理由）。据此确定采用「客户（C 端自然人）⊃ 会员」标准范式：`sales_orders` 挂 `buyer_party_id + member_ref`（§3.11，P1 后置），B2B `customer_accounts` 语义不变；M1 范围不变。
 
 ### 1.2 范围与不在范围
 
@@ -54,6 +57,7 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 | 等级规则、成长升级与有效期 | 付费会员订阅、自动续费、权益卡 |
 | 同意记录与营销/平台同步门禁 | 平台开放 API 具体实现、平台侧积分接口对接 |
 | 渠道能力矩阵声明与降级 | 跨租户合并、跨品牌会员通 |
+| **B2C 订单买家/会员挂点（`buyer_party_id` + `member_ref`，D-MP-10，P1 后置）** | 平台原始买家快照存储改造、跨租户买家识别、B2C 客户建档自动化（默认不做，见 Q-MP-11） |
 | 会员 PII 掩码与 reveal 权限 | 全库 PII 规范本身（见 PII 专 spec） |
 
 ### 1.3 与母 spec 的对齐修订（本 spec 生效）
@@ -261,6 +265,34 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 2. 校验失败**不得**导致交易回滚或丢单（铁律：收银可用性优先）；错误码仅用于响应提示与监控。
 3. 不新增 `retail_transactions` 列、不改表结构；`member_ref` 仍为快照标识，不建外键。
 
+### 3.11 B2C 订单买家/会员挂点（D-MP-10，P1 后置）
+
+对标结论（有赞「客户 ⊃ 会员」同一用户 ID、微盟同一 `wid`、Shopify Customer、Square Customer Directory + LoyaltyAccount、Salesforce Customer Profile + LoyaltyProgramMember）：B2C 订单需要挂一个 C 端自然人实体，会员作为其子账户/卡挂在该实体上；B2B 客户（公司/售达方）是另一对象。本系统采用等价范式：**`parties(person)` 作为 C 端客户主档 + `member_accounts` 作为会员账户**，B2B `customer_accounts` 语义不变。
+
+**字段契约（`sales_orders` 新增，可空、不改历史数据）**
+
+| 字段 | 类型/约束 | 含义 |
+|---|---|---|
+| `buyer_party_id` | INTEGER NULL，FK `parties(id)`，仅允许 `party_type='person'`；索引 `(tenant_id, buyer_party_id)` | B2C 订单的下单自然人（客户主档）；非会员也可有；会员订单与 `member_accounts.party_id` 相同 |
+| `member_ref` | VARCHAR(64) NULL，不建外键；索引 `(tenant_id, member_ref, order_date)` | 与 POS `retail_transactions.member_ref` 同口径，存 `member_no` 快照；仅会员订单有值 |
+
+**写入规则（电商转单 / 订单确认时）**
+
+1. 优先按平台买家标识走官方绑定：`channel_order_ext.buyer_id → member_identities → member_accounts`，命中则写 `member_ref = member_no`、`buyer_party_id = member_accounts.party_id`。
+2. 无官方绑定但可识别（人工/客服调用 §3.8 `resolve` 或平台授权手机号命中会员）：写 `member_ref`，并回填 `buyer_party_id = 该会员.party_id`。
+3. 非会员买家：仅当来源明确授权或经客户域建档流程（`parties(person)`，`source='ecommerce_buyer'`）写入 `buyer_party_id`；**转单回调默认不自动建档**（避免未授权创建 PII 主体，见 Q-MP-11）。
+4. 游客单 / 未命中：`buyer_party_id` 与 `member_ref` 均留空，只保留 `channel_order_ext.buyer_id` 镜像；任何校验失败不得阻断下单/转单（写审计告警）。
+5. `sales_orders.customer_account_id`（B2B 售达方）保持必填与现有语义；B2C 转单仍填占位客户，**不得被当作真实买家**；后续单独将硬编码 `1` 改为租户级默认客户配置（缺失时告警）。
+
+**读侧与后续积分接线**
+
+- 订单查询可按 `member_ref` 反查（与 POS `GET /api/v1/retail/transactions?member_ref=` 同口径）；订单表不存会员等级/积分/标签冗余（守住 D-MP-06）。
+- M2 起 `sales_order` 分支积分入账以 `sales_orders.member_ref` 解析会员；为空则跳过并记录任务，不阻断订单。
+
+**守卫**
+
+- `member_ref` 为快照、不建外键；`buyer_party_id` 不得跨租户指向他租户 `parties`；`buyer_party_id` 非 person 拒绝写入。
+
 ---
 
 ## 4. API 与权限矩阵（冻结基线）
@@ -356,6 +388,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | MP-T2 退货/取消冲正接线（**POS `retail_return` 分支可选紧接**；`sales_return` 分支后置） | 母 spec §2.5.4；本 spec §3.3 | 确认退货/整单取消回调 `reverse_for_return`；按原单 `biz_key` 关联，部分退货累计不超原积分；已花完按扣至 0 + `adjusted=true` + 任务；原积分未入账不得冲正 | 部分/多次退累计正确；超扣不产生负余额；幂等重放不重复冲正 |
 | MP-T3 平台同步门禁接线 | 母 spec §2.5.5；本 spec §3.5/§3.6 | 平台数据同步前校验 `platform_data_sharing` 同意 + 对应渠道能力（如 `points_sync/tier_sync/order_history_read`）；撤回同意触发 `platform_sync_stopped` 下游通知；无同意拒绝并写审计 | 撤回同意后同步被阻断；limited 能力透传话术；单测 + 接线测试 |
 | MP-T4 营销触达同意门禁接线 | 母 spec §2.5.5 | 短信/push/邮件入口统一调营销同意门禁；拒绝记录 `consent_denied`（含触达类型/活动）；渠道精确优先 | 三类营销各覆盖未同意拒绝、同意放行、global 回退 |
+| MP-T17 B2C 订单买家/会员挂点（**P1 后置**） | §3.11、D-MP-10 | `sales_order.yaml` 同步新增 `buyer_party_id`（FK `parties(person)`）与 `member_ref`（`member_no` 文本、无外键）+ 索引（迁移号取当次最大 +1，`customer_account_id` 必填不动）；电商转单/审单按「官方绑定 `buyer_id → member_identities`」优先回填两者，`resolve` 命中可回填 `member_ref`；游客单留空且不阻断下单；非会员建档默认不自动执行；订单反查按 `member_ref` 与 POS 同口径 | 列/索引/契约测试（含 person 类型与跨租户校验）；绑定命中/识别命中/游客三路径；写入失败不阻断下单；订单表无积分/等级冗余（D-MP-06 守卫）；`member_ref` 反查命中 |
 
 ### M3 · 运营管理 API（P1，后置）
 
@@ -398,6 +431,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | D-MP-07 | 会员识别走单一只读端点 `POST /api/member/resolve`；入参手机号仅内存归一化+hash；响应全掩码；`merged` 归一到 survivor（≤5 跳）；`frozen` 200 但 `usable=false`；`closed` 409；成功不逐条审计、仅拒绝/归一写审计；新增权限 `member_account:resolve` | 收银高频识别不能泄漏明文或写爆审计；新权限与普通读隔离便于收银角色最小授权 |
 | D-MP-08 | 归属采用追加事件表 `member_attributions`（`bind/rebind/release`），当前归属=最新事件；重复 bind 拒绝、改归属须显式 rebind 带原因；只留痕不做分账；POS 带 `member_ref` 默认不拒单（严格模式由开关控制） | 历史归属不可回填，必须首日留痕；不改订单/POS 表保持域解耦；收银可用性优先 |
 | D-MP-09 | 分期收敛：M1（识别 + POS `member_ref` 校验 + 归属留痕）当前唯一必做；M2 的 POS 积分入账分支可选紧接；M3–M5 及其他 P1/P2 后置 | 当前诉求聚焦「识别用户」，先打通最小闭环，运营与合规类需求按实际排期启动 |
+| D-MP-10 | B2C 订单采用「C 端自然人主档 + 会员子账户」标准范式：`sales_orders` 新增可空 `buyer_party_id`（FK `parties(person)`）与 `member_ref`（`member_no` 快照、无外键），订单表不存积分/等级冗余；`customer_accounts` 仍为 B2B 售达方，B2C 转单占位客户不视为真实买家；游客单两字段留空、仅留平台 `buyer_id` 镜像；非会员建档默认不自动执行；属 P1 后置，不占 M1 | 对标有赞/微盟（同一客户 ID，会员为客户子集）、Shopify（Customer 与 Company 分离）、Square/Salesforce（客户档案 + 会员账户）的通用做法；补齐 B2C 订单与买家/会员断链；沿用 `customer_accounts` 不混合 B2B/B2C 语义 |
 
 ### 7.2 待决问题（M1 实现前 / 后续评审前确认）
 
@@ -413,3 +447,4 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | Q-MP-08 | 归属维度：门店 / 导购 / 加盟商是否需要多级归属或跨店调动 | M1 只记录 `shop_id + staff_ref` 单级当前归属；多级（大区/加盟商）与调动审批后置 |
 | Q-MP-09 | 识别入口与卡号类型：除手机号/会员号外，是否启用实体会员卡号、外部平台会员码 | M1 支持 `member_no / phone`；`member_card / identity` 端点预留，未配置数据时返回 404 |
 | Q-MP-10 | 本期是否启用 POS 成交/退货积分入账（MP-T1/T2 的 `retail_transaction / retail_return` 分支） | 默认暂不启用，M1 验收通过后按运营意愿紧接；启用前需确认 Q-MP-01/02 计分与冲正口径 |
+| Q-MP-11 | 非会员 B2C 买家的客户建档触发与 PII 边界（转单自动建 party vs 客服/运营授权后建；按手机号/收件人建 party 的合规口径） | 默认不自动建档：转单仅在官方绑定或 `resolve` 命中会员时写 `buyer_party_id`/`member_ref`，游客单留空；非会员建档走客户域后续流程（`parties(person)`，`source='ecommerce_buyer'`，最小 PII + 审计） |
