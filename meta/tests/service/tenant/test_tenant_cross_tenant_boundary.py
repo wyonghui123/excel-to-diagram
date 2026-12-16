@@ -17,6 +17,7 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B11 WorkExecutionService（任务 / 仓内任务读写隔离）
   B12 CustomerInvoiceService（抬头 / 发货单回查隔离）
   B13 SalesOrderFulfillmentService（订单 / 计划行 / 履约行 / 组合件结构隔离）
+  B14 TransferOrderService（调拨抬头 / 行汇总 / 反向单调拨回查隔离）
 """
 
 from __future__ import annotations
@@ -795,6 +796,74 @@ def test_sales_order_fulfillment_cross_tenant_isolated(tmp_path):
         assert exc.value.rule == 'FOL_ORDER_LINE_NOT_FOUND'
 
 
+# ---------------------------------------------------------------------------
+# B14 TransferOrderService
+# ---------------------------------------------------------------------------
+
+def test_transfer_order_cross_tenant_isolated(tmp_path):
+    from meta.services.transfer_order_service import (
+        TransferOrderError,
+        TransferOrderService,
+    )
+
+    ds = _ds(tmp_path, 'transfer_order_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE transfer_orders (id INTEGER PRIMARY KEY, '
+            'transfer_order_no TEXT, document_type_id INTEGER, '
+            'transfer_date TEXT, status TEXT, approval_status TEXT, '
+            'fulfillment_status TEXT, from_org_id INTEGER, to_org_id INTEGER, '
+            'legal_entity_id INTEGER, from_location_id INTEGER, '
+            'to_location_id INTEGER, project_id INTEGER, '
+            'actual_ship_date TEXT, carrier_name TEXT, waybill_no TEXT, '
+            'reversal_of_transfer_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_order_lines (id INTEGER PRIMARY KEY, '
+            'transfer_order_id INTEGER, line_no INTEGER, line_type_id INTEGER, '
+            'item_id INTEGER, uom_id INTEGER, qty REAL, qty_shipped REAL, '
+            'qty_received REAL, status TEXT, fulfillment_status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (1, 'TO-1', 'released', 2)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (2, 'TO-2', 'released', 1)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "reversal_of_transfer_id, tenant_id) "
+            "VALUES (3, 'TO-3', 'draft', 2, 2)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, line_no, "
+            "qty, qty_shipped, qty_received, status, tenant_id) "
+            "VALUES (10, 2, 10, 5, 5, 2, 'open', 1)")
+        # 租户 2 的行挂在租户 1 的调拨单 id 上：汇总若未加租户谓词会被算进去
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, line_no, "
+            "qty, qty_shipped, qty_received, status, tenant_id) "
+            "VALUES (20, 2, 10, 100, 100, 50, 'open', 2)")
+
+    svc = TransferOrderService(data_source=ds)
+
+    with tenant_scope(1):
+        assert svc._load_header(1) is None
+        with pytest.raises(TransferOrderError) as exc:
+            svc._require_header(1)
+        assert exc.value.rule == 'TO_NOT_FOUND'
+        assert svc._load_header(2)['id'] == 2
+        assert svc._total_shipped(2) == 5
+        assert svc._total_received(2) == 2
+        # 租户 2 的反向单不可见
+        assert svc._find_reversal(2) is None
+
+    with tenant_scope(2):
+        assert svc._load_header(2) is None
+        assert svc._load_header(1)['id'] == 1
+        assert svc._total_shipped(2) == 100
+        assert svc._total_received(2) == 50
+        assert svc._find_reversal(2)['id'] == 3
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -811,6 +880,7 @@ def test_all_case_tables_are_tenant_scoped():
         'customer_invoices', 'shipments',
         'sales_order_schedules', 'fulfillment_order_lines',
         'item_structures', 'item_structure_lines',
+        'transfer_orders', 'transfer_order_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

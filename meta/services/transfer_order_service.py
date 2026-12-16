@@ -34,7 +34,9 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.qty_counter import QtyCounterError, increment
 from meta.core.rollup import sum_values
 from meta.core.service_guard_base import DomainGuardError
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope, tenant_scoped_execute, tenant_scoped_query,
+)
 from meta.core.state_action import apply_state
 from meta.services.document_approval_gate import (
     DocumentApprovalGateError,
@@ -364,7 +366,7 @@ class TransferOrderService:
             original = self._require_header(original_id)
             self._assert_reversible(original)
             now = now_str()
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (transfer_order_no, document_type_id, '
                 'transfer_date, status, from_org_id, to_org_id, legal_entity_id, '
                 'from_location_id, to_location_id, project_id, '
@@ -413,7 +415,7 @@ class TransferOrderService:
 
     def _find_reversal(self, transfer_order_id: Any) -> Optional[Dict[str, Any]]:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE reversal_of_transfer_id = ? LIMIT 1'
                 % HEADER_TABLE, [transfer_order_id])
         except Exception as error:  # noqa: BLE001 - 旧库列缺失不阻断
@@ -425,7 +427,7 @@ class TransferOrderService:
                                   now: str) -> None:
         """release 时关闭 `delivery_relevant=0` 的行（服务行 / 资产行 / 文本行）。"""
         try:
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = ? '
                 'WHERE transfer_order_id = ? AND status = ? AND line_type_id IN '
                 '(SELECT id FROM type_definitions '
@@ -498,7 +500,7 @@ class TransferOrderService:
             ship_date = self._first_ship_date(lines)
             carrier = self._first_text(lines, 'carrier_name')
             waybill = self._first_text(lines, 'waybill_no')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET actual_ship_date = COALESCE(actual_ship_date, ?), '
                 'carrier_name = COALESCE(?, carrier_name), '
                 'waybill_no = COALESCE(?, waybill_no), updated_at = ? '
@@ -727,10 +729,10 @@ class TransferOrderService:
             # [P4-0] 表头状态写入统一走 apply_state（读状态 → guard → CAS）
             self._apply_transition('cancel', header,
                                    extra_sets={'updated_at': now})
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = ? WHERE transfer_order_id = ?'
                 % LINE_TABLE, [LINE_STATUS_CANCELLED, now, header['id']])
-            line_ids = [row['id'] for row in self.ds.query(
+            line_ids = [row['id'] for row in tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE transfer_order_id = ?' % LINE_TABLE,
                 [header['id']])]
             release_target_edges(self.ds, 'transfer_order_line', line_ids,
@@ -771,7 +773,7 @@ class TransferOrderService:
             # [P4-0] 表头状态写入统一走 apply_state（读状态 → guard → CAS）
             self._apply_transition('close', header,
                                    extra_sets={'updated_at': now})
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET status = ?, updated_at = ? '
                 'WHERE transfer_order_id = ? AND status = ?'
                 % LINE_TABLE,
@@ -794,12 +796,12 @@ class TransferOrderService:
                 derived = self._line_fulfillment(line)
                 if line.get('fulfillment_status') == derived:
                     continue
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET fulfillment_status = ?, updated_at = ? '
                     'WHERE id = ?' % LINE_TABLE, [derived, now, line['id']])
             derived = self._header_fulfillment(lines)
             if header.get('fulfillment_status') != derived:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET fulfillment_status = ?, updated_at = ? '
                     'WHERE id = ?' % HEADER_TABLE,
                     [derived, now, header['id']])
@@ -850,7 +852,7 @@ class TransferOrderService:
                         '调拨行 %s 不属于该调拨单' % line_id,
                         field_name='line_id', rule='TO_LINE_NOT_FOUND')
                 if reverse:
-                    cursor = self.ds.execute(
+                    cursor = tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET qty_received = COALESCE(qty_received, 0) - ?, '
                         'updated_at = ? WHERE id = ? AND transfer_order_id = ? '
                         'AND COALESCE(qty_received, 0) - ? >= 0' % LINE_TABLE,
@@ -887,22 +889,22 @@ class TransferOrderService:
                     and _status(header.get('fulfillment_status')) == FULFILL_RECEIVED)
                 if auto_closed and not all_received:
                     # 红冲回退：头从 closed 回到 released，行由 closed 回到 open
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET status = ?, updated_at = ? '
                         'WHERE transfer_order_id = ? AND status = ?'
                         % LINE_TABLE,
                         [LINE_STATUS_OPEN, now, header['id'], LINE_STATUS_CLOSED])
-                    self.ds.execute(
+                    tenant_scoped_execute(self.ds, 
                         'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
                         % HEADER_TABLE, [STATUS_RELEASED, now, header['id']])
             elif all_received:
                 # 全部收满：头自动关闭并置 received（行一并关闭）
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET status = ?, updated_at = ? '
                     'WHERE transfer_order_id = ? AND status = ?'
                     % LINE_TABLE,
                     [LINE_STATUS_CLOSED, now, header['id'], LINE_STATUS_OPEN])
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET status = ?, fulfillment_status = ?, updated_at = ? '
                     'WHERE id = ?' % HEADER_TABLE,
                     [STATUS_CLOSED, FULFILL_RECEIVED, now, header['id']])
@@ -1111,7 +1113,7 @@ class TransferOrderService:
     def _load_header(self, transfer_order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(transfer_order_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s FROM %s WHERE id = ?' % (_HEADER_COLUMNS, HEADER_TABLE),
             [transfer_order_id])
         return rows[0] if rows else None
@@ -1139,14 +1141,14 @@ class TransferOrderService:
                 rule='TO_STATE_INVALID'))
 
     def _total_shipped(self, transfer_order_id: Any) -> Decimal:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_shipped), 0) AS total FROM %s '
             'WHERE transfer_order_id = ? AND status <> ?'
             % LINE_TABLE, [transfer_order_id, LINE_STATUS_CANCELLED])
         return _num(rows[0].get('total')) if rows else Decimal('0')
 
     def _total_received(self, transfer_order_id: Any) -> Decimal:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty_received), 0) AS total FROM %s '
             'WHERE transfer_order_id = ? AND status <> ?'
             % LINE_TABLE, [transfer_order_id, LINE_STATUS_CANCELLED])

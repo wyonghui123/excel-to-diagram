@@ -681,10 +681,6 @@
    "pct_dynamic": 8,
    "join_tenant": 0
   },
-  "meta/services/transfer_order_service.py": {
-   "pct_dynamic": 17,
-   "join_tenant": 0
-  },
   "meta/services/transfer_shipment_service.py": {
    "pct_dynamic": 8,
    "join_tenant": 0
