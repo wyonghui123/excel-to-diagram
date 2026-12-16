@@ -97,7 +97,7 @@ fields:
     db_column: rule_type
     max_length: 24
     required: true
-    enum_values: [review, route, split_merge, gift, after_sale, redispatch, settlement, member_earn]
+    enum_values: [review, route, split_merge, gift, after_sale, redispatch, settlement, member_earn, validate]
     description: 规则类型（同 order_processing_rule.rule_type）
     semantics:
       meaning: 规则类型

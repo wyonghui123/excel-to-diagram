@@ -16,6 +16,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.omni_rules_dsl import (
+    RULE_TYPES as DSL_RULE_TYPES,
     evaluate_condition, validate_action, validate_condition,
 )
 from meta.services.omni_common import (
@@ -328,10 +329,7 @@ class OmniPolicyService:
                 return as_int(existing[0].get('id'))
         return as_int(getattr(cursor, 'lastrowid', 0))
 
-    RULE_TYPES = (
-        'review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch',
-        'settlement', 'member_earn',
-    )
+    RULE_TYPES = DSL_RULE_TYPES
     RULE_CHANNELS = ('all', 'b2b', 'retail', 'ecommerce')
 
     def _audit_rule(self, action: str, rule_id: int, old: Dict[str, Any],

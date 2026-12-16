@@ -23,6 +23,7 @@ from meta.core.guard_registry import GUARDS
 from meta.core.schema_generator import SchemaGenerator
 from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
 from meta.migrations import v580__omni_policy_metadata as v580
+from meta.migrations import v588__omni_validate_rule_type as v588
 
 pytestmark = pytest.mark.unit
 
@@ -51,6 +52,19 @@ def _norm(text: str) -> str:
 def _yaml(object_id: str) -> dict:
     with open(SCHEMA_FILES[object_id], 'r', encoding='utf-8') as stream:
         return yaml.safe_load(stream)
+
+
+def _effective_table_ddl(table: str) -> str:
+    """v588 重建后的表 DDL 优先（order_processing_rules / rule_hit_logs）。"""
+    if table in v588.TABLE_DDLS:
+        return v588.TABLE_DDLS[table]
+    return [sql for sql in v580.TABLE_SQLS if table in sql][0]
+
+
+def _effective_index_sqls() -> tuple:
+    extra = tuple(
+        sql for sqls in v588.TABLE_INDEX_SQLS.values() for sql in sqls)
+    return tuple(v580.INDEX_SQLS) + extra
 
 
 def test_yaml_files_load_and_declarations_basic():
@@ -84,19 +98,21 @@ def test_generated_ddl_matches_migration_ddl():
         assert meta_object is not None, object_id
         ddl = generator.generate_create_table(meta_object)
         # 迁移中存在与生成器逐字一致（归一化后）的 DDL
-        assert any(_norm(sql) == _norm(ddl) for sql in v580.TABLE_SQLS), \
+        assert _norm(ddl) == _norm(_effective_table_ddl(table)), \
             'migration DDL drift: %s' % table
         assert _norm(ddl) in normalized_file, \
             'generated_schema.sql missing %s' % table
         for index_sql in generator.generate_create_index(meta_object):
             assert _norm(index_sql) in normalized_file, index_sql
             assert any(_norm(sql) == _norm(index_sql)
-                       for sql in v580.INDEX_SQLS), index_sql
+                       for sql in _effective_index_sqls()), index_sql
 
 
 def test_locked_enums_three_way_consistent():
     seed_enums = {item[0]: [value[0] for value in item[3]]
                   for item in v580.NEW_ENUMS}
+    seed_enums[v588.ENUM_TYPE_ID].extend(
+        code for code, _name, _name_en in v588.NEW_ENUM_VALUES)
     declared = {}
     for object_id in SCHEMA_FILES:
         data = _yaml(object_id)
@@ -120,7 +136,7 @@ def test_locked_enums_three_way_consistent():
     for object_id in SCHEMA_FILES:
         data = _yaml(object_id)
         table = TABLE_BY_OBJECT[object_id]
-        ddl = [sql for sql in v580.TABLE_SQLS if table in sql][0]
+        ddl = _effective_table_ddl(table)
         for field in data.get('fields', []):
             values = field.get('enum_values')
             if not values:

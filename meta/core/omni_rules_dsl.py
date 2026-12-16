@@ -18,7 +18,7 @@ MAX_LEAVES = 50
 
 RULE_TYPES = (
     'review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch',
-    'settlement', 'member_earn',
+    'settlement', 'member_earn', 'validate',
 )
 
 CHANNELS = ('all', 'b2b', 'retail', 'ecommerce')
@@ -69,7 +69,8 @@ CONDITION_FIELDS: Dict[str, frozenset] = {
         'is_quality_issue', 'order_fulfillment_type', 'member_tier_rank',
         'store_location_id', 'after_sale_type', 'platform_arbitration_status',
         'external_order_no', 'refund_amount', 'is_logistics_intercepted',
-        'shop_id', 'payment_status',
+        'shop_id', 'payment_status', 'buyer_tier', 'return_rate',
+        'return_count_90d', 'warranty_status', 'disposition_suggested',
     }),
     'redispatch': frozenset({
         'channel', 'shop_id', 'location_id', 'item_id', 'category_id',
@@ -86,6 +87,13 @@ CONDITION_FIELDS: Dict[str, frozenset] = {
         'channel', 'shop_id', 'order_source', 'member_tier_rank', 'category_id',
         'item_tag', 'paid_amount', 'is_offline',
     }),
+    'validate': frozenset({
+        'channel', 'shop_id', 'order_source', 'customer_tier',
+        'customer_status', 'credit_status', 'credit_available', 'credit_hold',
+        'payment_terms', 'po_required', 'po_present', 'contract_price_status',
+        'qty_rule_violation', 'order_amount', 'line_qty', 'payment_status',
+        'risk_level', 'item_tag',
+    }),
 }
 
 B2B_FIELDS = frozenset({
@@ -99,7 +107,7 @@ B2B_FIELDS = frozenset({
     'weight_kg', 'shipping_method', 'incoterm', 'warehouse_zone',
 })
 for _b2b_rule_type in ('review', 'route', 'split_merge', 'gift', 'after_sale',
-                       'redispatch', 'settlement'):
+                       'redispatch', 'settlement', 'validate'):
     CONDITION_FIELDS[_b2b_rule_type] = (
         CONDITION_FIELDS[_b2b_rule_type] | B2B_FIELDS)
 
@@ -114,6 +122,8 @@ ACTION_WHITELIST: Dict[str, frozenset] = {
     'after_sale': frozenset({
         'allow_return', 'deny_return', 'route_return_location', 'refund_mode',
         'require_inspection', 'allow_exchange', 'require_platform_sync',
+        'apply_return_fee', 'chargeback_deduction', 'early_refund_on_first_scan',
+        'assign_disposition',
     }),
     'redispatch': frozenset({
         'reroute_order', 're_allocate', 'substitute_item', 'reassign_carrier',
@@ -123,6 +133,9 @@ ACTION_WHITELIST: Dict[str, frozenset] = {
         'attribute_performance', 'split_commission', 'internal_settle',
     }),
     'member_earn': frozenset({'earn_points', 'earn_growth', 'tier_upgrade'}),
+    'validate': frozenset({
+        'allow_order', 'hold_for_validation', 'reject_order', 'require_approval',
+    }),
 }
 
 _GROUP_KEYS = ('all', 'any', 'not')

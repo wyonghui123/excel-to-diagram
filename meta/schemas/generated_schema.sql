@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-16 09:11:11.741917
+-- 生成时间: 2026-12-16 11:03:19.576297
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6333,7 +6333,7 @@ CREATE TABLE IF NOT EXISTS order_processing_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     rule_key VARCHAR(64) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
+    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn', 'validate')),
     channel VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (channel IN ('all', 'b2b', 'retail', 'ecommerce')),
     shop_id INTEGER,
     priority INTEGER NOT NULL DEFAULT 100,
@@ -9152,7 +9152,7 @@ CREATE TABLE IF NOT EXISTS rule_hit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     rule_id INTEGER,
     rule_version INTEGER,
-    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn')),
+    rule_type VARCHAR(24) NOT NULL CHECK (rule_type IN ('review', 'route', 'split_merge', 'gift', 'after_sale', 'redispatch', 'settlement', 'member_earn', 'validate')),
     biz_object_type VARCHAR(32) NOT NULL,
     biz_object_id INTEGER NOT NULL,
     biz_line_id INTEGER,
