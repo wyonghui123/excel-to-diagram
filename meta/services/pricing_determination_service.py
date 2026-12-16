@@ -25,6 +25,7 @@ from meta.core.calc_procedure_executor import CalculationError
 from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.lookup_resolver import ResolutionError
 from meta.core.rounding import round_by_mode
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.pricing_service import PricingError, PricingService
 from meta.core.coercion import as_float
 
@@ -92,7 +93,8 @@ class PricingDeterminationService:
         """
         on_date = _date_key(price_date) or date.today().isoformat()
 
-        rows = self._query(
+        rows = self._scoped_query(
+            'pricing_determinations',
             "SELECT * FROM pricing_determinations"
             " WHERE status = 'active'"
             "   AND (valid_from IS NULL OR valid_from = '' OR valid_from <= ?)"
@@ -123,7 +125,8 @@ class PricingDeterminationService:
                 and rule_currency != order_currency):
             return self._miss(REASON_CURRENCY_MISMATCH, rule=rule)
 
-        procedure = self._one(
+        procedure = self._scoped_one(
+            'calc_procedures',
             'SELECT code FROM calc_procedures WHERE id = ?',
             [rule.get('calc_procedure_id')])
         if not procedure:
@@ -131,7 +134,8 @@ class PricingDeterminationService:
 
         sequence_code = None
         if rule.get('lookup_sequence_id') is not None:
-            sequence = self._one(
+            sequence = self._scoped_one(
+                'lookup_sequences',
                 'SELECT code FROM lookup_sequences WHERE id = ?',
                 [rule.get('lookup_sequence_id')])
             sequence_code = sequence.get('code') if sequence else None
@@ -173,7 +177,8 @@ class PricingDeterminationService:
 
         pinned_id = rule.get('rate_table_id')
         if pinned_id is not None:
-            table = self._one(
+            table = self._scoped_one(
+                'rate_tables',
                 'SELECT * FROM rate_tables WHERE id = ?', [pinned_id])
             if not table or table.get('status') != 'approved':
                 return None, REASON_NO_RATE_TABLE
@@ -189,7 +194,8 @@ class PricingDeterminationService:
         if not order_currency:
             return None, REASON_NO_RATE_TABLE
 
-        rows = self._query(
+        rows = self._scoped_query(
+            'rate_tables',
             "SELECT * FROM rate_tables"
             " WHERE status = 'approved' AND currency = ?"
             "   AND (owner_org_id IS NULL OR owner_org_id = ?)"
@@ -210,7 +216,8 @@ class PricingDeterminationService:
         """客户指定价目表：仅返回合法表，非法一律视为未指定（回退既有规则）。"""
         if table_id in (None, ''):
             return None
-        table = self._one('SELECT * FROM rate_tables WHERE id = ?', [table_id])
+        table = self._scoped_one(
+            'rate_tables', 'SELECT * FROM rate_tables WHERE id = ?', [table_id])
         if not table or table.get('status') != 'approved':
             return None
         table_currency = (table.get('currency') or '').strip().upper()
@@ -426,7 +433,8 @@ class PricingDeterminationService:
         fallback: List[Optional[Dict[str, Any]]] = [{'item_id': item_id}]
         if not sequence_code:
             return fallback
-        row = self._one(
+        row = self._scoped_one(
+            'lookup_sequences',
             'SELECT steps FROM lookup_sequences WHERE code = ?', [sequence_code])
         # [CPQ T4] steps 结构校验：坏步骤丢弃并告警，正常数据行为不变
         steps, step_errors, step_warnings = normalize_steps(
@@ -468,15 +476,17 @@ class PricingDeterminationService:
         if customer_account_id is None or customer_account_id == '':
             return None
         try:
-            from meta.core.tenant_sql_guard import tenant_condition
+            ca_clause, ca_params = tenant_condition(
+                'customer_accounts', self.ds, column_prefix='ca.')
             pr_clause, pr_params = tenant_condition(
                 'party_relations', self.ds, column_prefix='pr.')
+            ca_extra = (' AND ' + ca_clause) if ca_clause else ''
             pr_extra = (' AND ' + pr_clause) if pr_clause else ''
             row = self._one(
                 'SELECT pr.group_id FROM customer_accounts ca'
                 ' JOIN party_relations pr ON pr.id = ca.relation_id'
-                ' WHERE ca.id = ?' + pr_extra,
-                [customer_account_id] + pr_params)
+                ' WHERE ca.id = ?' + ca_extra + pr_extra,
+                [customer_account_id] + ca_params + pr_params)
         except Exception:       # 表未建 / 查询失败 → 该槽跳过（不阻断取价）
             return None
         group_id = (row or {}).get('group_id')
@@ -563,4 +573,15 @@ class PricingDeterminationService:
 
     def _one(self, sql: str, params: List[Any]) -> Optional[Dict[str, Any]]:
         rows = self._query(sql, params)
+        return rows[0] if rows else None
+
+    def _scoped_query(self, table: str, sql: str,
+                      params: List[Any]) -> List[Dict[str, Any]]:
+        scoped_sql, scoped_params = apply_tenant_scope(
+            sql, params, table, data_source=self.ds)
+        return self.ds.query(scoped_sql, scoped_params)
+
+    def _scoped_one(self, table: str, sql: str,
+                    params: List[Any]) -> Optional[Dict[str, Any]]:
+        rows = self._scoped_query(table, sql, params)
         return rows[0] if rows else None

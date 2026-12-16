@@ -539,7 +539,8 @@ class CustomerConsignmentService:
                                 line: Dict[str, Any],
                                 txn_date: Any) -> Optional[Dict[str, Any]]:
         try:
-            tables = self.ds.query(
+            tables = self._scoped_query(
+                'rate_tables',
                 "SELECT id FROM rate_tables WHERE status = 'approved' "
                 'ORDER BY id ASC')
         except Exception as exc:  # noqa: BLE001 - 未建取价表
@@ -550,7 +551,8 @@ class CustomerConsignmentService:
         day = _day(txn_date)
         for table in tables:
             try:
-                rows = self.ds.query(
+                rows = self._scoped_query(
+                    'rate_records',
                     "SELECT id, keys, rate, rate_qty, valid_from, valid_to "
                     "  FROM rate_records "
                     " WHERE rate_table_id = ? AND status = 'active' "
@@ -681,7 +683,7 @@ class CustomerConsignmentService:
         if not self._table_exists(EDGE_TABLE):
             return False
         line_ids = [_to_int(line.get('id')) for line in lines]
-        line_ids = [line_id for line_id in line_ids if line_id]
+        line_ids = [str(line_id) for line_id in line_ids if line_id]
         if not line_ids:
             return False
         placeholders = ', '.join('?' for _ in line_ids)

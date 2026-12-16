@@ -23,6 +23,9 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 _RANK_FALLBACK = 100
@@ -52,8 +55,8 @@ class LineTypeResolver:
     def __init__(self, data_source=None, scope_bo: str = _DEFAULT_SCOPE_BO):
         self._ds = data_source
         self.scope_bo = scope_bo or _DEFAULT_SCOPE_BO
-        self._by_doc_type: Dict[bool, Dict[Any, List[Dict[str, Any]]]] = {}
-        self._defaults: Optional[Dict[Any, Any]] = None
+        self._by_doc_type: Dict[Any, Dict[Any, List[Dict[str, Any]]]] = {}
+        self._defaults: Dict[Any, Dict[Any, Any]] = {}
 
     @property
     def doc_type_sql(self) -> str:
@@ -75,7 +78,7 @@ class LineTypeResolver:
     def invalidate(self) -> None:
         """配置写入后调用，丢弃缓存。"""
         self._by_doc_type = {}
-        self._defaults = None
+        self._defaults = {}
 
     # ------------------------------------------------------------------
     # 对外入口
@@ -163,12 +166,12 @@ class LineTypeResolver:
     # ------------------------------------------------------------------
 
     def _ensure_loaded(self, include_draft: bool = False):
-        mode = bool(include_draft)
-        if mode not in self._by_doc_type or self._defaults is None:
+        mode = (current_tenant_id(), bool(include_draft))
+        if mode not in self._by_doc_type:
             grouped: Dict[Any, List[Dict[str, Any]]] = {}
             defaults: Dict[Any, Any] = {}
             try:
-                for row in self._fetch_assignments(mode) or []:
+                for row in self._fetch_assignments(bool(include_draft)) or []:
                     grouped.setdefault(str(row.get('document_type_id')), []).append(row)
                 for row in self._fetch_doc_types() or []:
                     defaults[str(row.get('id'))] = row.get('default_type_id')
@@ -179,12 +182,14 @@ class LineTypeResolver:
                 rows.sort(key=lambda r: (_rank(r.get('specificity_rank')),
                                          r.get('id') or 0))
             self._by_doc_type[mode] = grouped
-            self._defaults = defaults
-        return self._by_doc_type[mode], self._defaults
+            self._defaults[mode] = defaults
+        return self._by_doc_type[mode], self._defaults[mode]
 
     def _fetch_assignments(self, include_draft: bool = False) -> List[Dict[str, Any]]:
-        return self.ds.query(self.DRAFT_ASSIGNMENT_SQL if include_draft
-                             else self.ASSIGNMENT_SQL)
+        sql, params = apply_tenant_scope(
+            self.DRAFT_ASSIGNMENT_SQL if include_draft else self.ASSIGNMENT_SQL,
+            [], 'line_type_assignments', data_source=self.ds)
+        return self.ds.query(sql, params)
 
     def _fetch_doc_types(self) -> List[Dict[str, Any]]:
         return self.ds.query(self.doc_type_sql)

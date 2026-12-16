@@ -31,6 +31,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -298,12 +299,21 @@ class SalesConfigGuardService:
             return None
         return rows[0] if rows else None
 
+    def _scoped_one(self, table: Optional[str], sql: str,
+                    params: List[Any]) -> Optional[Dict[str, Any]]:
+        if table:
+            sql, params = apply_tenant_scope(
+                sql, params, table, data_source=self.ds)
+        return self._one(sql, params)
+
     def _fetch_def(self, param_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one(
+        return self._scoped_one(
+            self.DEF_TABLE,
             f'SELECT * FROM {self.DEF_TABLE} WHERE id = ?', [param_id])
 
     def _count_values(self, param_id: Any) -> int:
-        row = self._one(
+        row = self._scoped_one(
+            self.VALUE_TABLE,
             f'SELECT COUNT(*) AS cnt FROM {self.VALUE_TABLE} '
             'WHERE control_parameter_id = ?', [param_id])
         return self._cnt(row)
@@ -323,7 +333,7 @@ class SalesConfigGuardService:
         )
         params = [param_id, org_id, doc_type_id, line_type_id, item_group_id,
                   _RANK_FALLBACK, rank, -1 if exclude_id is None else exclude_id]
-        return self._cnt(self._one(sql, params))
+        return self._cnt(self._scoped_one(self.VALUE_TABLE, sql, params))
 
     def _count_assignment_dup(self, doc_type_id: Any, item_group_id: Any,
                               rank: int, exclude_id: Any) -> int:
@@ -336,18 +346,20 @@ class SalesConfigGuardService:
         )
         params = [doc_type_id, item_group_id, _RANK_FALLBACK, rank,
                   -1 if exclude_id is None else exclude_id]
-        return self._cnt(self._one(sql, params))
+        return self._cnt(self._scoped_one(self.ASSIGNMENT_TABLE, sql, params))
 
     def _count_ref(self, target_bo: str, ref_id: Any) -> Optional[int]:
         """引用目标是否存在：0 = 不存在，None = 无法判定（fail-open）。"""
         table = self._resolve_table(target_bo)
         if table is None:
             return None
-        row = self._one(f'SELECT COUNT(*) AS cnt FROM {table} WHERE id = ?', [ref_id])
+        row = self._scoped_one(
+            table, f'SELECT COUNT(*) AS cnt FROM {table} WHERE id = ?', [ref_id])
         return None if row is None else self._cnt(row)
 
     def _count_enum_value(self, enum_type_id: Any, code: str) -> Optional[int]:
-        row = self._one(
+        row = self._scoped_one(
+            self.ENUM_VALUE_TABLE,
             f'SELECT COUNT(*) AS cnt FROM {self.ENUM_VALUE_TABLE} '
             'WHERE enum_type_id = ? AND code = ? AND COALESCE(is_active, 1) = 1',
             [enum_type_id, code])
@@ -356,9 +368,11 @@ class SalesConfigGuardService:
     def _count_ref_values(self, target_bo: str, record_id: Any) -> List[str]:
         """返回指向该记录的参数编码列表；查询失败 → 空列表（fail-open）。"""
         try:
-            defs = self.ds.query(
+            defs_sql, defs_params = apply_tenant_scope(
                 f"SELECT id, code FROM {self.DEF_TABLE} "
-                "WHERE value_type = 'ref' AND target_bo = ?", [target_bo])
+                "WHERE value_type = 'ref' AND target_bo = ?", [target_bo],
+                table=self.DEF_TABLE, data_source=self.ds)
+            defs = self.ds.query(defs_sql, defs_params)
         except Exception as e:
             logger.warning(f'[sales_config_guard] 查询引用型参数失败: {e}')
             return []
@@ -367,10 +381,12 @@ class SalesConfigGuardService:
             return []
         placeholders = ','.join('?' * len(ids))
         try:
-            rows = self.ds.query(
+            values_sql, values_params = apply_tenant_scope(
                 f"SELECT DISTINCT control_parameter_id FROM {self.VALUE_TABLE} "
                 f'WHERE control_parameter_id IN ({placeholders}) AND value = ?',
-                ids + [str(record_id).strip()])
+                ids + [str(record_id).strip()],
+                table=self.VALUE_TABLE, data_source=self.ds)
+            rows = self.ds.query(values_sql, values_params)
         except Exception as e:
             logger.warning(f'[sales_config_guard] 查询参数取值引用失败: {e}')
             return []

@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import normalize_decimals, round_amount
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 _ZERO = Decimal('0')
 logger = logging.getLogger(__name__)
@@ -73,12 +74,14 @@ def resolve_rate(ds, from_currency: Any, to_currency: Any, rate_date: Any, *,
         return Decimal('1')
 
     try:
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT rate FROM currency_rates'
             ' WHERE currency_id = ? AND to_currency_id = ? AND rate_type = ?'
             ' AND valid_from <= ?'
             ' ORDER BY valid_from DESC, id DESC LIMIT 1',
-            [from_currency, to_currency, kind, rate_date])
+            [from_currency, to_currency, kind, rate_date],
+            'currency_rates', data_source=ds)
+        rows = ds.query(sql, params)
     except Exception as error:  # noqa: BLE001 - 表缺失/连接异常按无汇率降级
         logger.warning('[currency_convert] 读取汇率失败 %s→%s: %s',
                        from_currency, to_currency, error)

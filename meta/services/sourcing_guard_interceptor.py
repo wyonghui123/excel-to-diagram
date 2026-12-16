@@ -33,6 +33,7 @@ from meta.services.sourcing_service import (
     SourcingError,
 )
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -99,16 +100,21 @@ def _to_decimal(value: Any) -> Decimal:
         return Decimal('0')
 
 
-def _query_rows(ds, sql: str, params: Optional[list]) -> List[Dict[str, Any]]:
+def _query_rows(ds, sql: str, params: Optional[list],
+                table: Optional[str] = None) -> List[Dict[str, Any]]:
     """参数化查询 → dict 列表（datasource.execute 返回游标）。"""
+    if table:
+        sql, params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=ds)
     cursor = ds.execute(sql, list(params or []))
     rows = cursor.fetchall()
     columns = [desc[0] for desc in (cursor.description or [])]
     return [dict(zip(columns, row)) for row in rows]
 
 
-def _count_rows(ds, sql: str, params: Optional[list]) -> int:
-    rows = _query_rows(ds, sql, params)
+def _count_rows(ds, sql: str, params: Optional[list],
+                table: Optional[str] = None) -> int:
+    rows = _query_rows(ds, sql, params, table=table)
     if not rows:
         return 0
     try:
@@ -205,6 +211,7 @@ class SourcingGuardInterceptor(Interceptor):
                     'SELECT COUNT(*) AS cnt FROM org_functions '
                     'WHERE org_id = ? AND function_type = ?',
                     [org_id, function_type],
+                    table='org_functions',
                 ) == 0:
                     raise SourcingError(
                         SOURCING_SOURCE_REF_MISMATCH,
@@ -221,6 +228,7 @@ class SourcingGuardInterceptor(Interceptor):
                     "WHERE role = 'vendor' AND COALESCE(status, 'active') = 'active' "
                     "AND (party1_id = ? OR party2_id = ?)",
                     [party_id, party_id],
+                    table='party_relations',
                 ) == 0:
                     raise SourcingError(
                         SOURCING_SOURCE_REF_MISMATCH,
@@ -244,6 +252,7 @@ class SourcingGuardInterceptor(Interceptor):
             'SELECT id, rank, allocation_pct FROM sourcing_rule_lines '
             'WHERE rule_id = ?',
             [rule_id],
+            table='sourcing_rule_lines',
         )
         bucket_rows = [
             row for row in persisted
@@ -321,6 +330,7 @@ class SourcingGuardInterceptor(Interceptor):
                 data.get('dest_location_id'),
                 current_id,
             ],
+            table='sourcing_rule_assignments',
         ) > 0:
             raise SourcingError(
                 SOURCING_ASSIGNMENT_CONFLICT,
@@ -349,7 +359,8 @@ class SourcingGuardInterceptor(Interceptor):
                 hint='scope_ref_id 指向物料或物料组 id',
             )
         if _count_rows(
-            ds, f'SELECT COUNT(*) AS cnt FROM {table} WHERE id = ?', [ref_id]
+            ds, f'SELECT COUNT(*) AS cnt FROM {table} WHERE id = ?', [ref_id],
+            table=table,
         ) == 0:
             raise SourcingError(
                 SOURCING_SOURCE_REF_MISMATCH,
@@ -384,6 +395,7 @@ class SourcingGuardInterceptor(Interceptor):
                 data.get('org_id'),
                 current_id,
             ],
+            table='sourcing_mode_policies',
         ) > 0:
             raise SourcingError(
                 SOURCING_ASSIGNMENT_CONFLICT,
@@ -412,6 +424,7 @@ class SourcingGuardInterceptor(Interceptor):
             ds,
             'SELECT COUNT(*) AS cnt FROM sourcing_rule_lines WHERE rule_id = ?',
             [rule_id],
+            table='sourcing_rule_lines',
         ) == 0:
             raise SourcingError(
                 SOURCING_ALL_LINES_INELIGIBLE,

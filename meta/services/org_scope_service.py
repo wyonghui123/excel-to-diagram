@@ -11,6 +11,9 @@ import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 # 控制参数（规格 24 §7.1）
@@ -20,8 +23,8 @@ ORG_SCOPE_COMPAT = 'compat'
 ORG_SCOPE_ENFORCE = 'enforce'
 ORG_SCOPE_MODES = (ORG_SCOPE_OFF, ORG_SCOPE_COMPAT, ORG_SCOPE_ENFORCE)
 
-_MODE_CACHE: Dict[int, Tuple[float, str]] = {}
-_VISIBLE_CACHE: Dict[Tuple[int, int], Tuple[float, Set[int]]] = {}
+_MODE_CACHE: Dict[Tuple[int, int], Tuple[float, str]] = {}
+_VISIBLE_CACHE: Dict[Tuple[int, int, int], Tuple[float, Set[int]]] = {}
 _CACHE_TTL = 300.0
 _CACHE_LOCK = threading.Lock()
 
@@ -57,17 +60,18 @@ class OrgScopeService:
         """三态开关：off | compat | enforce（默认 off）"""
         if self._mode_override:
             return self._mode_override
-        key = id(self._ds)
+        key = (id(self._ds), current_tenant_id())
         now = time.time()
         cached = _MODE_CACHE.get(key)
         if cached and now - cached[0] < 60.0:
             return cached[1]
         value = ORG_SCOPE_OFF
         try:
-            cursor = self._ds.execute(
+            sql, params = apply_tenant_scope(
                 "SELECT default_value FROM control_parameter_defs WHERE code = ? LIMIT 1",
-                [ORG_SCOPE_PARAM_CODE],
-            )
+                [ORG_SCOPE_PARAM_CODE], table='control_parameter_defs',
+                data_source=self._ds)
+            cursor = self._ds.execute(sql, params)
             row = cursor.fetchone()
             if row is not None:
                 raw = _row_get(row, 'default_value', 0)
@@ -88,7 +92,7 @@ class OrgScopeService:
         if user_id is None:
             return set()
 
-        key = (id(self._ds), int(user_id))
+        key = (id(self._ds), current_tenant_id(), int(user_id))
         now = time.time()
         with _CACHE_LOCK:
             cached = _VISIBLE_CACHE.get(key)
@@ -117,11 +121,12 @@ class OrgScopeService:
         ids = sorted(visible)
         placeholders = ','.join('?' * len(ids))
         try:
-            rows = self._ds.execute(
+            sql, params = apply_tenant_scope(
                 f"SELECT DISTINCT org_id FROM org_functions "
                 f"WHERE function_type = ? AND org_id IN ({placeholders})",
-                [function_type] + ids,
-            ).fetchall()
+                [function_type] + ids, table='org_functions',
+                data_source=self._ds)
+            rows = self._ds.execute(sql, params).fetchall()
         except Exception as exc:
             logger.debug('org function filter failed: %s', exc)
             return visible
@@ -276,11 +281,12 @@ class OrgScopeService:
         ids = sorted(record_org_ids)
         placeholders = ','.join('?' * len(ids))
         try:
-            rows = self._ds.execute(
+            sql, params = apply_tenant_scope(
                 f"SELECT DISTINCT org_id FROM org_functions "
                 f"WHERE function_type = ? AND org_id IN ({placeholders})",
-                [function_type] + ids,
-            ).fetchall()
+                [function_type] + ids, table='org_functions',
+                data_source=self._ds)
+            rows = self._ds.execute(sql, params).fetchall()
         except Exception as exc:
             logger.debug('check_function failed: %s', exc)
             return None
@@ -357,7 +363,10 @@ class OrgScopeService:
         if not table:
             return None
         try:
-            cursor = self._ds.execute(f"SELECT * FROM {table} WHERE id = ?", [record_id])
+            sql, params = apply_tenant_scope(
+                f"SELECT * FROM {table} WHERE id = ?", [record_id],
+                table=table, data_source=self._ds)
+            cursor = self._ds.execute(sql, params)
             row = cursor.fetchone()
         except Exception as exc:
             logger.debug('_fetch_row %s failed: %s', table, exc)

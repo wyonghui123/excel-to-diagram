@@ -392,12 +392,14 @@ class SalesOrderPricingService:
 
         on_date = _date_key(price_date) or date.today().isoformat()
         try:
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT rate, rate_type, valid_from FROM currency_rates'
                 " WHERE currency_id = ? AND to_currency_id = ? AND rate_type = 'spot'"
                 ' AND valid_from <= ?'
                 ' ORDER BY valid_from DESC, id DESC LIMIT 1',
-                [source_id, target_id, on_date])
+                [source_id, target_id, on_date],
+                'currency_rates', data_source=self.ds)
+            rows = self.ds.query(sql, params)
         except Exception as e:  # noqa: BLE001 - 查询失败按无汇率降级
             logger.warning(f'[sales_order_pricing] 读取汇率失败: {e}')
             return None, None, None, False

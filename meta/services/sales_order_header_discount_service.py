@@ -248,9 +248,10 @@ class SalesOrderHeaderDiscountService:
 
     def _procedure_semantic(self) -> str:
         try:
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT result_semantic FROM calc_procedures WHERE code = ?',
-                [PROCESS_CODE])
+                [PROCESS_CODE], 'calc_procedures', data_source=self.ds)
+            rows = self.ds.query(sql, params)
         except Exception as exc:
             logger.debug('[header_discount] 读取过程语义失败: %s', exc)
             return 'price'

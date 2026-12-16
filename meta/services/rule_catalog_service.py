@@ -112,12 +112,40 @@ def _meta_db():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def _query(data_source, sql: str) -> List[Dict[str, Any]]:
+def _query(data_source, sql: str, table: Optional[str] = None) -> List[Dict[str, Any]]:
+    params: List[Any] = []
+    if table:
+        from meta.core.tenant_sql_guard import apply_tenant_scope
+        sql, params = apply_tenant_scope(
+            sql, params, table, data_source=data_source)
     try:
+        if params:
+            return list(data_source.query(sql, params) or [])
         return list(data_source.query(sql) or [])
     except Exception as exc:  # noqa: BLE001 - 单来源失败不影响其它来源
         logger.warning('[rule_catalog] 查询失败 %s: %s', sql, exc)
         raise RuleCatalogError(str(exc)) from exc
+
+
+def _scoped_query_with_params(data_source, sql: str,
+                       params: List[Any]) -> List[Dict[str, Any]]:
+    try:
+        return list(data_source.query(sql, list(params)) or [])
+    except Exception as exc:  # noqa: BLE001 - 单来源失败不影响其它来源
+        logger.warning('[rule_catalog] 查询失败 %s: %s', sql, exc)
+        raise RuleCatalogError(str(exc)) from exc
+
+
+def _shared_scope_clause(data_source, table: str):
+    """参数域口径：本租户 + 租户 1 模板行（与 ControlParameterResolver 一致）。"""
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_guard import has_tenant_column
+    if not has_tenant_column(data_source, table):
+        return '', []
+    tenant_id = int(current_tenant_id())
+    if tenant_id == 1:
+        return 'tenant_id = ?', [1]
+    return 'tenant_id IN (?, ?)', [tenant_id, 1]
 
 
 def _descriptor(
@@ -288,8 +316,18 @@ def _control_parameter_descriptors(*, include_draft: bool = False) -> List[Dict[
     from meta.services.control_parameter_service import get_control_parameter_resolver
 
     resolver = get_control_parameter_resolver()
-    defs = _query(resolver.ds, "SELECT * FROM control_parameter_defs ORDER BY code")
-    values = _query(resolver.ds, "SELECT * FROM control_parameter_values")
+    def_clause, def_params = _shared_scope_clause(resolver.ds, 'control_parameter_defs')
+    defs = _scoped_query_with_params(
+        resolver.ds,
+        "SELECT * FROM control_parameter_defs"
+        + (' WHERE ' + def_clause if def_clause else '') + ' ORDER BY code',
+        def_params)
+    val_clause, val_params = _shared_scope_clause(resolver.ds, 'control_parameter_values')
+    values = _scoped_query_with_params(
+        resolver.ds,
+        'SELECT * FROM control_parameter_values'
+        + (' WHERE ' + val_clause if val_clause else ''),
+        val_params)
     grouped: Dict[Any, List[Dict[str, Any]]] = {}
     for row in values:
         grouped.setdefault(row.get('control_parameter_id'), []).append(row)
@@ -339,6 +377,7 @@ def _line_type_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any
         resolver.ds,
         "SELECT * FROM line_type_assignments "
         "ORDER BY document_type_id, specificity_rank DESC, id",
+        table='line_type_assignments',
     )
     items: List[Dict[str, Any]] = []
     for row in rows:
@@ -462,12 +501,15 @@ def _scope_summary(assignments: List[Dict[str, Any]]) -> str:
 def _sourcing_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any]]:
     """供应来源规则目录（只读）：BO 生命周期，不进入统一发布流。"""
     data_source = _meta_db()
-    rules = _query(data_source, "SELECT * FROM sourcing_rules ORDER BY code")
+    rules = _query(
+        data_source, "SELECT * FROM sourcing_rules ORDER BY code",
+        table='sourcing_rules')
     try:
         assignments = _query(
             data_source,
             "SELECT * FROM sourcing_rule_assignments "
             "ORDER BY rule_id, specificity_rank DESC, seq, id",
+            table='sourcing_rule_assignments',
         )
     except RuleCatalogError as exc:  # 子表缺失不阻断规则头可见性
         logger.warning('[rule_catalog] sourcing 作用域读取失败: %s', exc)
@@ -561,7 +603,8 @@ def _numbering_descriptors(*, include_draft: bool = False) -> List[Dict[str, Any
     sequences = _query(
         data_source,
         'SELECT id, code, name, pattern, date_field, start_value, on_exhaust, status '
-        'FROM number_sequences ORDER BY code')
+        'FROM number_sequences ORDER BY code',
+        table='number_sequences')
     try:
         links = _query(
             data_source,

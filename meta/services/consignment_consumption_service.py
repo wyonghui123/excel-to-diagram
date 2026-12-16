@@ -526,7 +526,8 @@ class ConsignmentConsumptionService:
                                 line: Dict[str, Any],
                                 txn_date: Any) -> Optional[Dict[str, Any]]:
         try:
-            tables = self.ds.query(
+            tables = self._scoped_query(
+                'rate_tables',
                 "SELECT id FROM rate_tables WHERE code = ? AND status = 'approved'",
                 [RATE_TABLE_CODE])
         except Exception as exc:  # noqa: BLE001 - 未建取价表
@@ -535,7 +536,8 @@ class ConsignmentConsumptionService:
         if not tables:
             return None
         table_id = tables[0]['id']
-        rows = self.ds.query(
+        rows = self._scoped_query(
+            'rate_records',
             "SELECT id, keys, rate, rate_qty, valid_from, valid_to "
             "  FROM rate_records "
             " WHERE rate_table_id = ? AND status = 'active' "

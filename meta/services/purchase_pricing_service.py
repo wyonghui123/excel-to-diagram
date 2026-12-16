@@ -372,12 +372,14 @@ class PurchasePricingService:
                          org_id=None) -> Optional[Dict[str, Any]]:
         if rate_table_id in (None, ''):
             return None
-        records = self._query(
+        sql, params = apply_tenant_scope(
             "SELECT id, code, keys, rate, rate_qty, currency, priority, "
             "       qty_from, qty_to, ship_to_location_id, valid_from, valid_to "
             "  FROM rate_records "
             " WHERE rate_table_id = ? AND status = 'active' "
-            " ORDER BY priority ASC, id ASC", [rate_table_id])
+            " ORDER BY priority ASC, id ASC", [rate_table_id],
+            table='rate_records', data_source=self.ds)
+        records = self._query(sql, params)
         candidates = []
         for rec in records:
             if not self._record_matches(rec, item_id, currency, price_date,

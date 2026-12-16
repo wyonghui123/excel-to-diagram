@@ -80,6 +80,15 @@ class RuleConfigPublishService:
             self._ds = _meta_db()
         return self._ds
 
+    def _scoped_query(self, sql: str,
+                      params: tuple = ()) -> List[Dict[str, Any]]:
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        return tenant_scoped_query(self.ds, sql, params)
+
+    def _scoped_execute(self, sql: str, params: tuple = ()) -> Any:
+        from meta.core.tenant_sql_guard import tenant_scoped_execute
+        return tenant_scoped_execute(self.ds, sql, params)
+
     # ------------------------------------------------------------------
     # 草稿
     # ------------------------------------------------------------------
@@ -96,7 +105,7 @@ class RuleConfigPublishService:
         if existing:
             values = {f: data.get(f) for f in spec['value_fields']}
             sets = ', '.join(f'{f} = ?' for f in values)
-            self.ds.execute(
+            self._scoped_execute(
                 f"UPDATE {spec['table']} SET {sets} WHERE id = ?",
                 tuple(list(values.values()) + [existing['id']]))
             draft_id = existing['id']
@@ -107,7 +116,7 @@ class RuleConfigPublishService:
             row['status'] = 'draft'
             row['created_at'] = now
             placeholders = ', '.join('?' for _ in row)
-            self.ds.execute(
+            self._scoped_execute(
                 f"INSERT INTO {spec['table']} ({', '.join(row)}) VALUES ({placeholders})",
                 tuple(row.values()))
             draft_id = self._last_id(spec['table'])
@@ -149,7 +158,7 @@ class RuleConfigPublishService:
         draft = self._find_draft(target, row)
         if not draft:
             raise RuleConfigNotFound(f'未找到待删除的草稿: {rule_key}')
-        self.ds.execute(
+        self._scoped_execute(
             f"DELETE FROM {spec['table']} WHERE id = ? AND status = 'draft'",
             (draft.get('id'),))
         self._audit('DISCARD', target, self._rule_key(target, row),
@@ -238,10 +247,10 @@ class RuleConfigPublishService:
 
         with self.ds.transaction():
             for row in superseded:
-                self.ds.execute(
+                self._scoped_execute(
                     f"UPDATE {spec['table']} SET status = 'inactive' WHERE id = ?",
                     (row.get('id'),))
-            self.ds.execute(
+            self._scoped_execute(
                 f"UPDATE {spec['table']} SET status = 'active' WHERE id = ?",
                 (draft.get('id'),))
 
@@ -283,7 +292,7 @@ class RuleConfigPublishService:
         restored_ids: List[Any] = []
         with self.ds.transaction():
             for row in current:
-                self.ds.execute(
+                self._scoped_execute(
                     f"UPDATE {spec['table']} SET status = 'inactive' WHERE id = ?",
                     (row.get('id'),))
             for row in before_rows:
@@ -291,7 +300,7 @@ class RuleConfigPublishService:
                             spec['key_fields'] + spec['value_fields']}
                 if self._load(target, row.get('id')) is not None:
                     sets = ', '.join(f'{f} = ?' for f in restored)
-                    self.ds.execute(
+                    self._scoped_execute(
                         f"UPDATE {spec['table']} SET {sets}, status = 'active' "
                         f"WHERE id = ?",
                         tuple(list(restored.values()) + [row.get('id')]))
@@ -300,7 +309,7 @@ class RuleConfigPublishService:
                     restored['status'] = 'active'
                     restored['created_at'] = _now()
                     placeholders = ', '.join('?' for _ in restored)
-                    self.ds.execute(
+                    self._scoped_execute(
                         f"INSERT INTO {spec['table']} ({', '.join(restored)}) "
                         f"VALUES ({placeholders})",
                         tuple(restored.values()))
@@ -347,7 +356,7 @@ class RuleConfigPublishService:
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(max(1, min(int(limit or 20), MAX_HISTORY)))
         try:
-            rows = self.ds.query(sql, tuple(params))
+            rows = self._scoped_query(sql, tuple(params))
         except Exception as e:  # noqa: BLE001
             raise RuleConfigError(f'读取配置历史失败: {e}') from e
 
@@ -569,7 +578,7 @@ class RuleConfigPublishService:
     def _active_rows(self, target: str, row: Dict[str, Any]) -> List[Dict[str, Any]]:
         spec = self._spec(target)
         where, params = self._key_where(spec, row)
-        return list(self.ds.query(
+        return list(self._scoped_query(
             f"SELECT * FROM {spec['table']} WHERE {where} AND status = 'active'",
             tuple(params)) or [])
 
@@ -578,7 +587,7 @@ class RuleConfigPublishService:
         return self._one(f"SELECT * FROM {spec['table']} WHERE id = ?", (row_id,))
 
     def _one(self, sql: str, params: tuple) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(sql, params) or []
+        rows = self._scoped_query(sql, params) or []
         return dict(rows[0]) if rows else None
 
     def _exists(self, table: str, value: Any) -> bool:

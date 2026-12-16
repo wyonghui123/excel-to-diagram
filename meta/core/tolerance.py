@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.coercion import as_decimal
 from meta.core.parameter_reader import read_parameter
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -84,10 +85,12 @@ class ToleranceResolver:
     def definition(self, code: str) -> Dict[str, Any]:
         """参数定义行（`tolerance_basis` / `tolerance_direction`）；缺表按空处理。"""
         try:
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT tolerance_basis, tolerance_direction '
                 'FROM control_parameter_defs '
-                "WHERE code = ? AND status = 'active'", [code])
+                "WHERE code = ? AND status = 'active'", [code],
+                table='control_parameter_defs', data_source=self.ds)
+            rows = self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 精简库 / 旧库无容差列
             logger.debug('[tolerance] 读取参数定义失败(%s)，按未声明处理: %s',
                          code, exc)

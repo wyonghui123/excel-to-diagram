@@ -529,7 +529,7 @@ def _table_exists(handle, table: str) -> bool:
         (table,)).fetchone() is not None
 
 
-def _template_scope(handle, table: str, sql: str, params: Sequence[Any] = ()):
+def _tenant_template_scope(handle, table: str, sql: str, params: Sequence[Any] = ()):
     """配置面模板种子查询固定只读模板租户（表无 tenant_id 列时降级不加谓词）。"""
     if not has_tenant_column(handle, table) or 'tenant_id' in sql:
         return sql, list(params)
@@ -539,7 +539,7 @@ def _template_scope(handle, table: str, sql: str, params: Sequence[Any] = ()):
 
 
 def _lookup_id(handle, table: str, code: str):
-    sql, params = _template_scope(handle, table, 'SELECT id FROM %s WHERE code=?' % table,
+    sql, params = _tenant_template_scope(handle, table, 'SELECT id FROM %s WHERE code=?' % table,
                                   (code,))
     row = handle.execute(sql, params).fetchone()
     return row[0] if row else None
@@ -549,7 +549,7 @@ def _fetch_declared(handle, spec: ObjectSpec, row: Dict[str, Any]):
     columns = [spec.column(name) for name in row]
     where = ' AND '.join('%s=?' % name for name in spec.natural_key)
     values = [row[name] for name in spec.natural_key]
-    sql, params = _template_scope(
+    sql, params = _tenant_template_scope(
         handle, spec.table,
         'SELECT %s FROM %s WHERE %s' % (', '.join(columns), spec.table, where),
         values)
@@ -603,7 +603,7 @@ def check_rate_record_references(handle) -> List[Any]:
     if not (_table_exists(handle, 'rate_records') and _table_exists(handle, 'items')):
         return []
     issues: List[Any] = []
-    sql, params = _template_scope(handle, 'rate_records',
+    sql, params = _tenant_template_scope(handle, 'rate_records',
                                   'SELECT code, keys FROM rate_records')
     for code, raw_keys in handle.execute(sql, params).fetchall():
         try:
@@ -615,7 +615,7 @@ def check_rate_record_references(handle) -> List[Any]:
         item_id = keys.get('item_id')
         if item_id is None:
             continue
-        item_sql, item_params = _template_scope(
+        item_sql, item_params = _tenant_template_scope(
             handle, 'items', 'SELECT 1 FROM items WHERE id=?', (item_id,))
         if handle.execute(item_sql, item_params).fetchone() is None:
             issues.append(_issue(
@@ -656,7 +656,7 @@ def check_pricing(handle, decl: Optional[PricingDeclaration] = None) -> List[Any
         if procedure_id is None:
             # 父过程缺失已由 calc_procedure 记录检查报错，这里不重复
             continue
-        step_sql, step_params = _template_scope(
+        step_sql, step_params = _tenant_template_scope(
             handle, 'calc_procedure_steps',
             'SELECT element_type, rate_type_id, params, rolling FROM '
             'calc_procedure_steps WHERE calc_procedure_id=? AND seq=?',
@@ -726,7 +726,7 @@ def inventory(handle=None,
             exists = bool(handle is not None and _table_exists(handle, spec.table))
             db_rows = None
             if exists:
-                count_sql, count_params = _template_scope(
+                count_sql, count_params = _tenant_template_scope(
                     handle, spec.table, 'SELECT COUNT(*) FROM %s' % spec.table)
                 db_rows = handle.execute(count_sql, count_params).fetchone()[0]
             rows.append({

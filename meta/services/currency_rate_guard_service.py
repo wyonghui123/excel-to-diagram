@@ -24,6 +24,8 @@ R2 必须放在应用层的原因：DB 唯一索引只能表达
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 logger = logging.getLogger(__name__)
 
 
@@ -95,8 +97,15 @@ class CurrencyRateGuardService:
             return None
         return rows[0] if rows else None
 
+    def _scoped_one(self, table: str, sql: str,
+                    params: list) -> Optional[Dict[str, Any]]:
+        sql, params = apply_tenant_scope(
+            sql, params, table, data_source=self.ds)
+        return self._one(sql, params)
+
     def _fetch_currency(self, currency_id: Any) -> Optional[Dict[str, Any]]:
-        return self._one(
+        return self._scoped_one(
+            self.CURRENCY_TABLE,
             f"SELECT id, code, status FROM {self.CURRENCY_TABLE} WHERE id = ?",
             [currency_id])
 
@@ -114,7 +123,7 @@ class CurrencyRateGuardService:
         if exclude_id is not None:
             sql += " AND id != ?"
             params.append(exclude_id)
-        row = self._one(sql, params)
+        row = self._scoped_one(self.RATE_TABLE, sql, params)
         if not row:
             return 0
         try:
