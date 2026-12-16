@@ -85,7 +85,7 @@ class HuConsistencyService:
         except sqlite3.Error:
             return set()
 
-    def _run(self, check: str, sql: str, params: Optional[list],
+    def _scoped_run(self, check: str, sql: str, params: Optional[list],
              builder, checks: Dict[str, str]) -> List[Dict[str, Any]]:
         """执行一条检查 SQL；失败记 skipped，不中断整体扫描。"""
         if not self._has_table(HU_TABLE):
@@ -167,7 +167,7 @@ WHERE h.parent_hu_id IS NOT NULL
       WHERE i.child_hu_id = h.id AND i.hu_id = h.parent_hu_id
   )%s
 ORDER BY h.id""" % org_filter
-        return self._run('SHELL_HU', sql, params, lambda r: _finding(
+        return self._scoped_run('SHELL_HU', sql, params, lambda r: _finding(
             'SHELL_HU', SEVERITY_HIGH,
             '子箱有父箱但父箱无装箱行（壳箱）',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
@@ -184,7 +184,7 @@ WHERE i.content_type = 'hu' AND i.child_hu_id IS NOT NULL%s
 GROUP BY i.child_hu_id
 HAVING COUNT(DISTINCT i.hu_id) > 1
 ORDER BY i.child_hu_id""" % org_filter.replace('h.org_id', 'h.org_id')
-        return self._run('DUAL_PARENT', sql, params, lambda r: _finding(
+        return self._scoped_run('DUAL_PARENT', sql, params, lambda r: _finding(
             'DUAL_PARENT', SEVERITY_HIGH,
             '同一子箱被 %s 个父箱引用' % r['parent_count'],
             org_id=r['org_id'], hu_id=r['child_hu_id'], hu_no=r['hu_no'],
@@ -201,7 +201,7 @@ WHERE i.content_type = 'hu' AND i.child_hu_id IS NOT NULL
   AND (c.id IS NULL OR c.parent_hu_id IS NULL
        OR c.parent_hu_id <> i.hu_id)%s
 ORDER BY i.hu_id, i.child_hu_id""" % org_filter
-        return self._run('ORPHAN_CHILD_LINK', sql, params, lambda r: _finding(
+        return self._scoped_run('ORPHAN_CHILD_LINK', sql, params, lambda r: _finding(
             'ORPHAN_CHILD_LINK', SEVERITY_HIGH,
             '子箱行与子箱 parent_hu_id 不一致',
             org_id=r['org_id'], hu_id=r['child_hu_id'], hu_no=r['hu_no'],
@@ -259,7 +259,7 @@ WHERE h.status IN ('sealed', 'shipped')
       SELECT 1 FROM handling_unit_items i WHERE i.hu_id = h.id
   )%s
 ORDER BY h.id""" % org_filter
-        return self._run('EMPTY_SEALED', sql, params, lambda r: _finding(
+        return self._scoped_run('EMPTY_SEALED', sql, params, lambda r: _finding(
             'EMPTY_SEALED', SEVERITY_HIGH,
             '已密封/已发运但没有任何内容行',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
@@ -276,7 +276,7 @@ LEFT JOIN serial_numbers s ON s.id = i.serial_id
 JOIN handling_units h ON h.id = i.hu_id
 WHERE i.serial_id IS NOT NULL AND s.id IS NULL%s
 ORDER BY i.hu_id""" % org_filter
-        return self._run('SERIAL_MISSING', sql, params, lambda r: _finding(
+        return self._scoped_run('SERIAL_MISSING', sql, params, lambda r: _finding(
             'SERIAL_MISSING', SEVERITY_HIGH, '箱内序列不存在',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
             serial_id=r['serial_id']), checks)
@@ -296,7 +296,7 @@ WHERE h.status = 'sealed' AND h.location_id IS NOT NULL
   AND (s.current_location_id IS NULL
        OR s.current_location_id <> h.location_id)%s
 ORDER BY i.hu_id""" % org_filter
-        return self._run('SERIAL_LOCATION_MISMATCH', sql, params, lambda r: _finding(
+        return self._scoped_run('SERIAL_LOCATION_MISMATCH', sql, params, lambda r: _finding(
             'SERIAL_LOCATION_MISMATCH', SEVERITY_MEDIUM,
             '封箱内序列库位与箱库位不一致',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
@@ -316,7 +316,7 @@ JOIN serial_numbers s ON s.id = i.serial_id
 JOIN handling_units h ON h.id = i.hu_id
 WHERE h.status = 'shipped' AND s.usage_status = 'in_stores'%s
 ORDER BY i.hu_id""" % org_filter
-        return self._run('SHIPPED_SERIAL_IN_STORES', sql, params, lambda r: _finding(
+        return self._scoped_run('SHIPPED_SERIAL_IN_STORES', sql, params, lambda r: _finding(
             'SHIPPED_SERIAL_IN_STORES', SEVERITY_MEDIUM,
             '容器已发运但箱内序列仍为在库',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
@@ -343,7 +343,7 @@ GROUP BY t.hu_id, t.txn_type, COALESCE(t.doc_type, ''),
          COALESCE(t.serial_id, 0), COALESCE(t.child_hu_id, 0)
 HAVING COUNT(*) > 1
 ORDER BY t.hu_id""" % org_filter
-        return self._run('DUP_EVENT', sql, params, lambda r: _finding(
+        return self._scoped_run('DUP_EVENT', sql, params, lambda r: _finding(
             'DUP_EVENT', SEVERITY_MEDIUM,
             '同幂等键事件重复 %s 条' % r['cnt'],
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],
@@ -364,7 +364,7 @@ FROM hu_transactions
 WHERE reversal_of_hu_transaction_id IS NOT NULL
 GROUP BY reversal_of_hu_transaction_id
 HAVING COUNT(*) > 1"""
-        return self._run('DUP_REVERSAL', sql, [], lambda r: _finding(
+        return self._scoped_run('DUP_REVERSAL', sql, [], lambda r: _finding(
             'DUP_REVERSAL', SEVERITY_HIGH,
             '同一源事件被反冲 %s 次' % r['cnt'],
             source_txn_id=r['source_txn_id'], txn_ids=r['txn_ids']), checks)
@@ -382,7 +382,7 @@ LEFT JOIN handling_units h ON h.id = l.hu_id
 WHERE h.id IS NULL%s
 ORDER BY l.id""" % (org_col, org_filter.replace('h.org_id', org_col)
                     if 'org_id' in self._columns(LINK_TABLE) else '')
-        return self._run('LINK_ORPHAN', sql, params, lambda r: _finding(
+        return self._scoped_run('LINK_ORPHAN', sql, params, lambda r: _finding(
             'LINK_ORPHAN', SEVERITY_HIGH, '单据容器关系指向不存在的容器',
             org_id=r['org_id'], doc_type=r['doc_type'], doc_id=r['doc_id'],
             line_id=r['line_id'], hu_id=r['hu_id'],
@@ -417,7 +417,7 @@ HAVING SUM(i.qty) > COALESCE((
       AND b.stock_status = 'unrestricted'
 ), 0) + 0.0001
 ORDER BY h.org_id, h.location_id""" % org_filter
-        return self._run('BALANCE_SHORTAGE', sql, params, lambda r: _finding(
+        return self._scoped_run('BALANCE_SHORTAGE', sql, params, lambda r: _finding(
             'BALANCE_SHORTAGE', SEVERITY_MEDIUM,
             '封箱内容数量超过库位余额',
             org_id=r['org_id'], location_id=r['location_id'],
@@ -430,7 +430,7 @@ SELECT h.id AS hu_id, h.hu_no, h.org_id, h.status
 FROM handling_units h
 WHERE h.status = 'in_transit'%s
 ORDER BY h.id""" % org_filter
-        return self._run('IN_TRANSIT_LEGACY', sql, params, lambda r: _finding(
+        return self._scoped_run('IN_TRANSIT_LEGACY', sql, params, lambda r: _finding(
             'IN_TRANSIT_LEGACY', SEVERITY_INFO,
             '历史 in_transit 状态（Phase 2 迁移为在途库位）',
             org_id=r['org_id'], hu_id=r['hu_id'], hu_no=r['hu_no'],

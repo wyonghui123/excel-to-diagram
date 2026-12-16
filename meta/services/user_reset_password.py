@@ -45,8 +45,11 @@ def user_reset_password_handler(params: Dict[str, Any], context: Dict[str, Any])
     if not ds:
         return {'success': False, 'data': None, 'message': '数据源未初始化'}
 
-    # 查用户存在
-    cursor = ds.execute("SELECT username FROM users WHERE id = ?", [user_id])
+    # 查用户存在（租户边界：跨租户按不存在处理）
+    from meta.core.tenant_sql_guard import apply_tenant_scope
+    lookup_sql, lookup_params = apply_tenant_scope(
+        "SELECT username FROM users WHERE id = ?", [user_id], 'users', data_source=ds)
+    cursor = ds.execute(lookup_sql, lookup_params)
     row = cursor.fetchone()
     if not row:
         return {'success': False, 'data': None, 'message': '用户不存在'}
@@ -56,8 +59,6 @@ def user_reset_password_handler(params: Dict[str, Any], context: Dict[str, Any])
     password_hash = _hash_password_pbdkdf2(new_password)
 
     # 写库 (事务)
-    from meta.core.tenant_sql_guard import apply_tenant_scope
-
     reset_sql, reset_params = apply_tenant_scope(
         "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
         [password_hash, user_id], 'users', data_source=ds)

@@ -35,6 +35,7 @@ from meta.core.hierarchy_loader import (
     get_scope_chain,
 )
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import apply_tenant_scope
 # [FIX 2026-09-25 缺陷④] permission_set_permissions 写入统一走 schema 自适应助手
 from meta.core.permission_set_permissions import ensure_granted as ensure_psp_granted
 
@@ -544,6 +545,7 @@ def _build_dimension_tree(dim: str, version_id: Optional[int] = None,
                 )
                 params = [version_id]
 
+        sql, params = apply_tenant_scope(sql, params, table_name, data_source=ds)
         cursor = ds.execute(sql, params)
         rows = cursor.fetchall()
 

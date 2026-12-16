@@ -251,7 +251,7 @@
 
 | 批次 | 提交 | 验证结果 |
 |---|---|---|
-| B14 | — | — |
+| B14 | `待回填` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
 | B15 | — | — |
 | B16 | — | — |
 | B17 | — | — |
@@ -260,3 +260,38 @@
 | B20 | — | — |
 | B21 | — | — |
 | B22 | — | 推迟（仅评估） |
+
+### B14 实施记录（2026-12-16）
+
+**提交**：`待回填`（回滚：`git revert <hash>`）。
+
+**1. 主护栏调用点粒度**（`meta/tests/service/tenant/test_tenant_paths_all.py`）
+- 「函数内出现任一 guard 即整函数跳过」改为按 SQL 调用点判定：返回被租户守卫覆盖的语句节点集合（`tenant_scoped_*` / `_scoped_load/_scoped_count` / `tenant_condition` / 显式 `tenant_id` 谓词等），未覆盖调用点逐条计入违规。
+- 平台表/系统表/已登记 helper 走既有白名单与受控全局豁免机制，不新开白名单；`tenant_raw_sql_files.json` 按真实违规重算（净减 55 行，只降）；`tenant_raw_sql_baseline.json` 新增 2026-12-16 账本行：business literal/dynamic/write `422/296/42`（上期 647/310/50）、meta_other `176/309/45`（上期 189/323/52），仅统计已跟踪文件（并行 performance WIP 未跟踪文件不计入）。
+- 盲区基线 `tenant_blindspot_baseline.json`：`hu_consistency_service.py`（join_tenant 11）修复后清零并退出基线；`handling_unit_service`/`serial_number_service`/`work_order_service`/`inventory_reservation_service`/`subcontract_service`/`work_execution_service` 在基线中已为 0；`native_sqlite_files` 仍为 9（A3 棘轮不新增豁免）。
+
+**2. 热点 `%s` / JOIN 清理与守卫补强**
+- `hu_consistency_service.py`：JOIN 租户表补租户谓词（11→0，退出盲区基线）。
+- `permission_dimension_api.py`：dynamic 12→6；`master_data_merge.py`：literal 6→4。
+- `sourcing_service.py`、`org_membership_projection_service.py`、`security_member_exception_service.py`、`assignment_permission_grant_service.py`、`user_reset_password.py`、`unified_permission_api.py`：裸 SQL 改走 `tenant_scoped_query/execute` 或补租户谓词。
+- 采购/销售合同/销售报价/调拨单 4 个 guard service（`purchase_order_guard_service.py`、`sales_contract_guard_service.py`、`sales_quotation_guard_service.py`、`transfer_order_guard_service.py`）：`_query`/`_execute`/`_scoped_rows` 统一走租户守卫。
+- HCM/直连路径：`confirmation_token_service.py`、`message_recorder.py`、`unified_permission_api.py`、`hu_consistency_service.py` 补 `tenant_sql_guard` 路径；3 个条件 INSERT 服务改走 `tenant_insert_parts`/`values_parts`。
+
+**3. 9 个直连 `sqlite3.connect` 文件处置口径**（A3 棘轮，不新增豁免）
+- 已补 `tenant_sql_guard` 路径：`unified_permission_api.py`、`confirmation_token_service.py`、`message_recorder.py`、`hu_consistency_service.py`；
+- 全局设计保留并豁免：`audit_hash_chain.py`（全局审计链）、`change_event_archive.py`（全局归档维护）；
+- 按现状保持（非租户业务路径）：`db_admin_api.py`（备份/恢复）、`intent_api.py`（仅注释提及 connect）、`permission_cache.py`。
+
+**4. HTTP 层跨租户负向用例**（新增 `meta/tests/service/tenant/test_tenant_http_boundary.py`，12 项）
+- 覆盖 top 5 读写入口：销售订单（跨租户读/写 404、列表不泄漏）、履约单（读/写 404）、工单（跨租户写/blockers 404、本租户 hold 200）、取号（列表不泄漏）、附件（跨租户读/删 404、列表不泄漏）。
+- 双租户（tenant 1/2）+ 真实 blueprint + `TenantIsolationInterceptor` 轻量 app；seed 走 `meta.tests.factories._raw_sql_bridge.insert`（遵守无裸 SQL 字面量契约）。
+
+**5. 验证结果**
+- `python d:\filework\test.py --file meta/tests/service/tenant/test_tenant_paths_all.py,meta/tests/service/tenant/test_tenant_blindspots.py,meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py,meta/tests/service/tenant/test_tenant_http_boundary.py` → 58 passed, 2 skipped（exit 0）。
+- 受守卫改动直接影响的服务/API 测试（confirmation_token / unified_permission_api / bo_message_recording / message_occurrences）→ 56 passed。
+- `python tools\tenant_enforce_gate.py` → exit 0，`today=2026-12-16 deadline=2026-12-21 remaining=5 default=shadow env=(unset)`。
+
+**6. `TENANT_SQL_REWRITE=enforce` 灰度切换清单（不切默认开关）**
+- 可优先切换（基线已清零/调用点全守卫，按域验证后开）：HCM 考勤/薪酬/缺勤/计件（`hu_consistency_service` 等）、附件（attachment_service B26 已守卫）、履约/工单/取号读写主链路、采购/销售合同/报价/调拨守卫服务、权限维度/统一权限/成员投影。
+- 暂缓切换（仍有存量热点，先降基线再切）：销售订单/发货/库存预留与出库、开票/收款、主数据合并、导入导出、任务看板/报表统计、BO 通用查询（`meta/api/bo/*`）。
+- 未清零热点到期日：**2026-12-21**（与 `tools/tenant_enforce_gate.py` deadline 对齐）；到期前按域继续降 `pct_dynamic`/`join_tenant` 计数并复核，不抬高基线。

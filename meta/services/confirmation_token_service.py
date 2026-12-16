@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope, tenant_insert_parts, tenant_values_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -97,20 +99,27 @@ def issue(action_ref: str, target_id: Any, user_id: str,
     token = uuid.uuid4().hex
     conn = _connect(db_path)
     try:
-        unused = conn.execute(
+        count_sql, count_params = apply_tenant_scope(
             'SELECT COUNT(*) FROM action_confirmations '
             'WHERE issued_by=? AND action_ref=? AND consumed_at IS NULL AND expires_at>?',
-            (user_id, action_ref, _iso(now))).fetchone()[0]
+            (user_id, action_ref, _iso(now)),
+            'action_confirmations', data_source=conn)
+        unused = conn.execute(count_sql, count_params).fetchone()[0]
         if unused >= MAX_UNUSED_PER_USER:
             raise ConfirmationError(
                 CODE_RATE_LIMITED, '未使用的确认令牌过多，请先完成或等待过期')
+        col_suffix, tid = tenant_insert_parts(conn, 'action_confirmations')
+        val_suffix, _ = tenant_values_parts(conn, 'action_confirmations')
+        insert_values = (token, action_ref, target_type, str(target_id),
+                         canonical_digest(target_type, target_id, params),
+                         user_id, _iso(now), _iso(expires))
+        if col_suffix:
+            insert_values = insert_values + tuple(tid)
         conn.execute(
             'INSERT INTO action_confirmations '
-            '(id, action_ref, target_type, target_id, params_digest, issued_by, issued_at, expires_at) '
-            'VALUES (?,?,?,?,?,?,?,?)',
-            (token, action_ref, target_type, str(target_id),
-             canonical_digest(target_type, target_id, params),
-             user_id, _iso(now), _iso(expires)))
+            '(id, action_ref, target_type, target_id, params_digest, issued_by, issued_at, expires_at'
+            + col_suffix + ') VALUES (?,?,?,?,?,?,?,?' + val_suffix + ')',
+            insert_values)
         conn.commit()
     finally:
         conn.close()
@@ -136,8 +145,10 @@ def consume(token: str, action_ref: str, user_id: str,
     now = _iso(_now())
     conn = _connect(db_path)
     try:
-        row = conn.execute(
-            'SELECT * FROM action_confirmations WHERE id=?', (token,)).fetchone()
+        select_sql, select_params = apply_tenant_scope(
+            'SELECT * FROM action_confirmations WHERE id=?', (token,),
+            'action_confirmations', data_source=conn)
+        row = conn.execute(select_sql, select_params).fetchone()
         if not row:
             raise ConfirmationError(CODE_INVALID, '确认令牌不存在')
         if row['issued_by'] != user_id:
@@ -154,10 +165,12 @@ def consume(token: str, action_ref: str, user_id: str,
         if row['expires_at'] <= now:
             raise ConfirmationError(CODE_EXPIRED, '确认令牌已过期')
 
-        cursor = conn.execute(
+        consume_sql, consume_params = apply_tenant_scope(
             'UPDATE action_confirmations SET consumed_at=?, consumed_by=? '
             'WHERE id=? AND consumed_at IS NULL AND expires_at>?',
-            (now, user_id, token, now))
+            (now, user_id, token, now),
+            'action_confirmations', data_source=conn)
+        cursor = conn.execute(consume_sql, consume_params)
         conn.commit()
         if cursor.rowcount != 1:
             raise ConfirmationError(CODE_CONSUMED, '确认令牌已被使用或已过期')
@@ -175,9 +188,11 @@ def release(token: str, user_id: str, db_path=None) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        cursor = conn.execute(
+        release_sql, release_params = apply_tenant_scope(
             'UPDATE action_confirmations SET consumed_at=NULL, consumed_by=NULL '
-            'WHERE id=? AND consumed_by=? AND consumed_at IS NOT NULL', (token, user_id))
+            'WHERE id=? AND consumed_by=? AND consumed_at IS NOT NULL',
+            (token, user_id), 'action_confirmations', data_source=conn)
+        cursor = conn.execute(release_sql, release_params)
         conn.commit()
         return cursor.rowcount == 1
     finally:

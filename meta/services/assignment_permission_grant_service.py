@@ -21,7 +21,8 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition, tenant_exists
+from meta.core.tenant_sql_guard import (
+    tenant_condition, tenant_exists, tenant_insert_parts, tenant_values_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -157,12 +158,14 @@ class AssignmentPermissionGrantService:
                    'reason', 'approved_by']
         values: List[Any] = [assignment_id, permission_set_id, expires_text,
                              reason_text, approver_text]
-        if has_tenant_column(self.ds, TABLE):
-            columns.append('tenant_id')
-            values.append(tenant)
+        col_suffix, tid = tenant_insert_parts(self.ds, TABLE, tenant_id=tenant)
+        val_suffix, _ = tenant_values_parts(self.ds, TABLE, tenant_id=tenant)
+        if col_suffix:
+            values.extend(tid)
         placeholders = ', '.join('?' for _ in values)
         cursor = self.ds.execute(
-            f'INSERT INTO {TABLE} ({", ".join(columns)}) VALUES ({placeholders})',
+            f'INSERT INTO {TABLE} ({", ".join(columns)}{col_suffix}) '
+            f'VALUES ({placeholders}{val_suffix})',
             values)
         row = {
             'id': getattr(cursor, 'lastrowid', None),

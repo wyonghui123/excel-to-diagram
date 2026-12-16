@@ -45,6 +45,7 @@ from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.guard_support import (
     as_decimal_or_raise, is_blank as _blank, as_status as _status)
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -704,7 +705,7 @@ class TransferOrderGuardService(ServiceGuard):
     # 查询（可覆写，便于单测注入）
     # ------------------------------------------------------------------
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
-        return self.ds.query(sql, list(params or []))
+        return list(tenant_scoped_query(self.ds, sql, list(params or [])) or [])
 
     def _load_header(self, transfer_order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(transfer_order_id):

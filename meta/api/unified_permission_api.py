@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from flask import Blueprint, current_app, g, jsonify, request
 from meta.api._response_contract import error_response, ok
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -204,12 +205,14 @@ def update_effective_intent(permission_set_id: int, intent_id: int):
 
         db_path = _get_db_path()
         with sqlite3.connect(db_path) as conn:
-            cursor = conn.execute(
+            sql, params = apply_tenant_scope(
                 '''UPDATE permission_set_effective_intents
                    SET data_scope = ?, updated_at = CURRENT_TIMESTAMP
                    WHERE id = ? AND permission_set_id = ?''',
                 [json.dumps(data_scope, ensure_ascii=False), intent_id, permission_set_id],
+                'permission_set_effective_intents', data_source=conn,
             )
+            cursor = conn.execute(sql, params)
             if cursor.rowcount == 0:
                 return error_response('Intent not found', status=404)
 
@@ -227,10 +230,12 @@ def delete_effective_intent(permission_set_id: int, intent_id: int):
     try:
         db_path = _get_db_path()
         with sqlite3.connect(db_path) as conn:
-            cursor = conn.execute(
+            sql, params = apply_tenant_scope(
                 'DELETE FROM permission_set_effective_intents WHERE id = ? AND permission_set_id = ?',
                 [intent_id, permission_set_id],
+                'permission_set_effective_intents', data_source=conn,
             )
+            cursor = conn.execute(sql, params)
             if cursor.rowcount == 0:
                 return error_response('Intent not found', status=404)
 

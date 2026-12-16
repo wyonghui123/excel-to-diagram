@@ -30,6 +30,7 @@ from meta.services.default_resolvers import (
     resolve_quotation_line_type,
 )
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 QUOTE_OBJECT = 'sales_quotation'
 LINE_OBJECT = 'sales_quotation_line'
@@ -120,13 +121,13 @@ class SalesQuotationGuardService(ServiceGuard):
     # ------------------------------------------------------------------
     def _query(self, sql, params=None):
         try:
-            return self.ds.query(sql, params or []) or []
+            return list(tenant_scoped_query(self.ds, sql, params or []) or [])
         except Exception:
             return []
 
     def _execute(self, sql, params=None):
         try:
-            self.ds.execute(sql, params or [])
+            tenant_scoped_execute(self.ds, sql, params or [])
             return True
         except Exception:
             return False

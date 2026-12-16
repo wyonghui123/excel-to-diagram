@@ -34,7 +34,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core.repository_support import table_exists
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import (
+    tenant_condition, tenant_insert_parts, tenant_values_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -125,14 +126,6 @@ def _has_column(ds: Any, table: str, column: str) -> bool:
     except Exception:  # noqa: BLE001 - 缺表 / 旧库
         return False
     return any(str(row[1]) == column for row in rows)
-
-
-def _tenant_scoped_values(ds: Any, table: str, tenant: int,
-                          columns: List[str], values: List[Any]) -> None:
-    """把 tenant_id 注入写入列；表无该列（旧库）时保持不变。"""
-    if _has_column(ds, table, 'tenant_id'):
-        columns.append('tenant_id')
-        values.append(tenant)
 
 
 def _tenant_scope_clauses(ds: Any, tenant: int,
@@ -307,10 +300,14 @@ def _insert_member_row(ds: Any, tenant: int, user_id: int, org_id: int,
     if _has_column(ds, TABLE, 'joined_at'):
         columns.append('joined_at')
         values.append(_now_text())
-    _tenant_scoped_values(ds, TABLE, tenant, columns, values)
+    col_suffix, tid = tenant_insert_parts(ds, TABLE, tenant_id=tenant)
+    val_suffix, _ = tenant_values_parts(ds, TABLE, tenant_id=tenant)
+    if col_suffix:
+        values.extend(tid)
     placeholders = ', '.join('?' for _ in values)
     ds.execute(
-        f'INSERT INTO {TABLE} ({", ".join(columns)}) VALUES ({placeholders})', values)
+        f'INSERT INTO {TABLE} ({", ".join(columns)}{col_suffix}) '
+        f'VALUES ({placeholders}{val_suffix})', values)
 
 
 def _insert_derived(ds: Any, tenant: int, user_id: int, org_id: int,

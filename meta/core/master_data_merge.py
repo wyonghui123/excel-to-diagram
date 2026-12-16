@@ -578,9 +578,10 @@ def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                                               'disposition': 'none'}
     elif target_profiles:
         # 目标已有 1:1 档案：源档案保留（历史），employee 改挂目标档案。
-        employees = _try_query(
-            ds, 'SELECT id FROM employees WHERE person_profile_id = ?',
-            [profiles[0].get('id')])
+        emp_sql, emp_params = _tenant_scoped(
+            'SELECT id FROM employees WHERE person_profile_id = ?',
+            [profiles[0].get('id')], 'employees', ds)
+        employees = _try_query(ds, emp_sql, emp_params)
         repointed = len(employees) if employees is not None else 0
         result['tables']['person_profiles'] = {
             'count': len(profiles), 'disposition': 'target_profile_exists',
@@ -633,9 +634,10 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
         kept = {'migrated': 0, 'skipped': 0,
                 'disposition': 'target_profile_exists',
                 'employees_repointed': 0}
-        employees = _try_query(
-            ds, 'SELECT id FROM employees WHERE person_profile_id = ?',
-            [source_profile_id])
+        emp_sql, emp_params = _tenant_scoped(
+            'SELECT id FROM employees WHERE person_profile_id = ?',
+            [source_profile_id], 'employees', ds)
+        employees = _try_query(ds, emp_sql, emp_params)
         for employee in employees or []:
             sql, params = _tenant_scoped(
                 'UPDATE employees SET person_profile_id = ? WHERE id = ?',

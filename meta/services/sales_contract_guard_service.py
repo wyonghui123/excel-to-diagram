@@ -61,8 +61,13 @@ from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.core.guard_support import is_empty as _is_blank
 from meta.core.coercion import as_float
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
+
+
+def _scoped_rows(ds: Any, sql: str, params=()) -> list:
+    return list(tenant_scoped_query(ds, sql, params) or [])
 
 CONTRACT_OBJECT = 'sales_contract'
 CONTRACT_LINE_OBJECT = 'sales_contract_line'
@@ -706,7 +711,7 @@ class SalesContractGuardService(ContractGuardBase):
     def _load_order_currency(self, line_id: Any) -> str:
         """订单头币种（价值合同按合同币种累计；首版要求合同/订单币种一致）。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT o.currency_id AS currency_id FROM %s o '
                 'JOIN %s l ON l.order_id = o.id WHERE l.id = ?'
                 % (ORDER_TABLE, ORDER_LINE_TABLE), [line_id])
@@ -721,7 +726,7 @@ class SalesContractGuardService(ContractGuardBase):
     def _edge_version(self, line_id: Any) -> int:
         """该订单行已有的正常边条数（target_item 版本号，防改量重放吞边）。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT COUNT(*) AS c FROM doc_flow_edges WHERE rule_id = ? '
                 "AND target_bo = ? AND target_id = ? AND quantity_sign = 'normal'",
                 [RULE_ID, ORDER_LINE_OBJECT, str(line_id)])
@@ -767,7 +772,7 @@ class SalesContractGuardService(ContractGuardBase):
         if _is_blank(contract_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, contract_no, status, customer_account_id, '
                 'sales_org_id, currency_id, effective_from, effective_to, '
                 'payment_term_id, document_type_id FROM %s WHERE id = ?' % CONTRACT_TABLE,
@@ -796,7 +801,7 @@ class SalesContractGuardService(ContractGuardBase):
     def _load_contract_previous(self, contract_id: Any) -> Optional[Any]:
         """读取合同的 previous_contract_id（列不存在 / 查询失败 → None）。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT previous_contract_id FROM %s WHERE id = ?'
                 % CONTRACT_TABLE, [contract_id])
         except Exception as exc:  # noqa: BLE001 - 旧库无该列 → 跳过校验
@@ -811,7 +816,7 @@ class SalesContractGuardService(ContractGuardBase):
                          exclude_id: Any = None) -> Optional[Dict[str, float]]:
         """Σ 期次量 / Σ 期次比例（排除当前期次）；表缺失或查询失败 → None。"""
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, planned_qty, ratio_percent FROM %s '
                 'WHERE contract_line_id = ?' % CONTRACT_SCHEDULE_TABLE,
                 [contract_line_id])
@@ -850,7 +855,7 @@ class SalesContractGuardService(ContractGuardBase):
         if _is_blank(line_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, order_id, contract_line_id, qty, uom_id, status, '
                 'net_amount FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → 由调用方兜底
@@ -889,7 +894,7 @@ class SalesContractGuardService(ContractGuardBase):
         if _is_blank(order_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT id, document_type_id, order_date, currency_id '
                 'FROM %s WHERE id = ?' % ORDER_TABLE, [order_id])
         except Exception as exc:  # noqa: BLE001 - 查询失败 → fail-open
@@ -905,7 +910,7 @@ class SalesContractGuardService(ContractGuardBase):
         if _is_blank(type_id):
             return None
         try:
-            rows = self.ds.query(
+            rows = _scoped_rows(self.ds, 
                 'SELECT line_category FROM type_definitions WHERE id = ?',
                 [type_id])
         except Exception as exc:  # noqa: BLE001 - 表缺失 / 查询失败 → fail-open

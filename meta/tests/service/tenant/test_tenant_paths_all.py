@@ -49,6 +49,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 from pathlib import Path
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -110,8 +111,8 @@ _COLLECT_MEMO = {}
 # 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
 # 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 647, "dynamic": 310, "write": 50},
-    "meta_other": {"literal": 189, "dynamic": 323, "write": 52},
+    "business": {"literal": 422, "dynamic": 296, "write": 42},
+    "meta_other": {"literal": 176, "dynamic": 309, "write": 45},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -204,6 +205,11 @@ _DYNAMIC_WRITE_RE = re.compile(
 )
 # 动态口径只认「像 SQL 的字符串」，避免把日志/错误消息里的 "from {0}" 计入。
 _SQL_RE = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.IGNORECASE)
+# 动态口径只认以 SQL 关键字开头的字符串，过滤日志里 "Failed to select from {...}"
+# 这类自然语言误报（如 action_executor 的 [M2M Cleanup] 日志）。
+_SQL_START_RE = re.compile(
+    r"^\s*(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|WITH)\b", re.IGNORECASE
+)
 _WRITE_RE = re.compile(
     r"^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)",
     re.IGNORECASE,
@@ -247,7 +253,20 @@ def is_guard_name(name: str) -> bool:
 
 
 #: 数据库元数据表：不属于任何租户，口径扫描直接排除。
-_SYSTEM_TABLES = {"sqlite_master", "sqlite_sequence", "sqlite_temp_master"}
+_SYSTEM_TABLES = {"sqlite_master", "sqlite_sequence", "sqlite_temp_master",
+                  "pragma_table_info"}
+
+
+def _tracked_py_files():
+    """已跟踪 .py 文件集合；gate 只对入库代码负责，未跟踪并行 WIP 显式排除。"""
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=str(PROJECT_ROOT),
+            capture_output=True, check=True, timeout=60)
+        return {p for p in proc.stdout.decode("utf-8", "replace").split("\0")
+                if p.endswith(".py")}
+    except Exception:
+        return None
 
 
 def _is_table_arg(arg: ast.AST) -> bool:
@@ -261,44 +280,183 @@ def _is_table_arg(arg: ast.AST) -> bool:
     if isinstance(arg, ast.Subscript):
         key = arg.slice
         return isinstance(key, ast.Constant) and key.value == "table"
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return tenancy.is_tenant_scoped(arg.value.lower())
     return False
 
 
-def _function_uses_guard(fn_node: ast.AST) -> bool:
-    for node in ast.walk(fn_node):
-        if isinstance(node, ast.Name) and (
-                node.id in _GUARD_NAMES or is_guard_name(node.id)):
-            return True
-        if isinstance(node, ast.Attribute) and (
-                node.attr in _GUARD_NAMES or is_guard_name(node.attr)):
-            return True
-        # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., table)
-        # 也覆盖模块级同义封装（_fetch(conn, sql, params, SKILL_TABLE)）。
-        if isinstance(node, ast.Call):
-            func_name = None
-            if isinstance(node.func, ast.Attribute):
-                func_name = node.func.attr
-            elif isinstance(node.func, ast.Name):
-                func_name = node.func.id
-            if func_name in {"_rows", "_one", "_fetch", "_fetch_first",
-                             "_query", "_execute"}:
-                if any(_is_table_arg(arg) for arg in node.args):
-                    return True
+def _callee_name(node: ast.Call):
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    return None
+
+
+def _is_guard_call(node: ast.Call) -> bool:
+    """该调用是否在调用点施加租户谓词/封装。"""
+    name = _callee_name(node)
+    if name and (name in _GUARD_NAMES or is_guard_name(name)):
+        return True
+    # MetaRepository 等仓储封装的 _scope(sql, params) 在返回前追加租户谓词
+    if name == "_scope":
+        return True
+    # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., table)
+    # 也覆盖模块级同义封装（_fetch(conn, sql, params, SKILL_TABLE)）。
+    if name in {"_rows", "_one", "_fetch", "_fetch_first", "_query", "_execute"}:
+        return any(_is_table_arg(arg) for arg in node.args)
     return False
 
 
-def _guarded_ranges(tree: ast.AST):
-    """返回已治理函数的行号区间列表。"""
-    ranges = []
+def _walk_owned(node: ast.AST):
+    """遍历属于当前作用域的节点，不进入嵌套函数/类。"""
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        yield cur
+        for child in ast.iter_child_nodes(cur):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            stack.append(child)
+
+
+def _stmt_targets(stmt: ast.AST):
+    targets = []
+    if isinstance(stmt, ast.Assign):
+        targets = stmt.targets
+    elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)):
+        targets = [stmt.target]
+    names = set()
+    for target in targets:
+        for n in ast.walk(target):
+            if isinstance(n, ast.Name):
+                names.add(n.id)
+    return names
+
+
+_MUTATING_METHODS = {"append", "extend", "insert", "add", "update"}
+_BODY_FIELDS = {"body", "orelse", "finalbody", "handlers", "cases"}
+_COMPOUND_TYPES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With,
+                   ast.AsyncWith, ast.Try) + tuple(
+    getattr(ast, name) for name in ("TryStar", "Match") if hasattr(ast, name))
+
+
+def _stmt_nodes(stmt: ast.AST):
+    """语句自身表达式节点：复合语句只取头部（test/iter/context_expr 等），
+    其 body/orelse 等子语句作为独立语句单独判定。"""
+    if isinstance(stmt, _COMPOUND_TYPES):
+        nodes = []
+        for field, value in ast.iter_fields(stmt):
+            if field in _BODY_FIELDS:
+                continue
+            values = value if isinstance(value, list) else [value]
+            for v in values:
+                if isinstance(v, ast.AST):
+                    nodes.extend(_walk_owned(v))
+        return nodes
+    return list(_walk_owned(stmt))
+
+
+def _mutated_receivers(stmt: ast.AST):
+    """语句中通过 list.append/extend 等被写入内容的接收者变量名。"""
+    names = set()
+    for n in _stmt_nodes(stmt):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr in _MUTATING_METHODS
+                and isinstance(n.func.value, ast.Name)):
+            names.add(n.func.value.id)
+    return names
+
+
+def _guarded_string_ids(tree: ast.AST):
+    """调用点粒度判定：返回被租户守卫覆盖的 SQL 字符串节点 id 集合。
+
+    不再「函数内出现任一 guard 即整函数豁免」，而是按语句调用点判定：
+    1. 语句本身含 guard 调用（同表达式/同语句）；
+    2. 语句引用了 guard 结果派生变量（如 tenant_condition 返回的谓词变量）；
+    3. 语句输出变量在后续 guard 调用/表感知封装中被消费（如 sql 变量传入
+       tenant_scoped_query / _rows(..., table)）。
+    """
+    guarded = set()
+    wrapper_names = {"_rows", "_one", "_fetch", "_fetch_first", "_query", "_execute"}
     for fn in ast.walk(tree):
-        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if _function_uses_guard(fn):
-                ranges.append((fn.lineno, getattr(fn, "end_lineno", fn.lineno)))
-    return ranges
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        stmts = [n for n in _walk_owned(fn)
+                 if isinstance(n, ast.stmt) and n is not fn]
+        if not stmts:
+            continue
+        stmts.sort(key=lambda s: (s.lineno, s.col_offset, s.col_offset))
+        guard_calls = [n for n in _walk_owned(fn)
+                       if isinstance(n, ast.Call) and (
+                           _is_guard_call(n)
+                           or (_callee_name(n) in wrapper_names
+                               and any(_is_table_arg(a) for a in n.args)))]
+        if not guard_calls:
+            continue
+        guard_ids = {id(c) for c in guard_calls}
+        assigns = {}
+        mutators = {}
+        loaded = {}
+        for idx, stmt in enumerate(stmts):
+            for name in _stmt_targets(stmt):
+                assigns.setdefault(name, []).append(idx)
+            for name in _mutated_receivers(stmt):
+                mutators.setdefault(name, []).append(idx)
+            loaded[idx] = {
+                n.id for n in _stmt_nodes(stmt)
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+            }
+            if isinstance(stmt, ast.AugAssign):
+                # sql += tenant_condition(...) 读改写：目标变量也算被读取
+                loaded[idx] |= {
+                    n.id for n in ast.walk(stmt.target)
+                    if isinstance(n, ast.Name)
+                }
+        marked = set()
+        derived = set()
 
+        def mark(idx):
+            if idx in marked:
+                return
+            marked.add(idx)
+            for name in loaded[idx]:
+                for p in assigns.get(name, []):
+                    if p < idx:
+                        mark(p)
+                # 语句组列表（conditions.append(...)）里混入的片段
+                for p in mutators.get(name, []):
+                    mark(p)
 
-def _in_ranges(lineno: int, ranges) -> bool:
-    return any(start <= lineno <= end for start, end in ranges)
+        guard_stmt_idx = {}
+        for idx, stmt in enumerate(stmts):
+            for n in _stmt_nodes(stmt):
+                if isinstance(n, ast.Call) and id(n) in guard_ids:
+                    guard_stmt_idx[id(n)] = idx
+        # 正向：guard 语句及其结果派生变量向下游传播
+        for idx, stmt in enumerate(stmts):
+            has_guard = any(id(n) in guard_ids for n in _stmt_nodes(stmt)
+                            if isinstance(n, ast.Call))
+            if has_guard or (loaded[idx] & derived):
+                mark(idx)
+                derived |= _stmt_targets(stmt)
+                derived |= _mutated_receivers(stmt)
+        # 反向：guard 调用实参引用的 SQL 变量（及其来源赋值）视为已治理
+        for call in guard_calls:
+            args = list(call.args) + [kw.value for kw in call.keywords]
+            call_idx = guard_stmt_idx.get(id(call), len(stmts))
+            for arg in args:
+                for n in _walk_owned(arg):
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                        for p in assigns.get(n.id, []):
+                            if p < call_idx:
+                                mark(p)
+        for idx in marked:
+            for n in _stmt_nodes(stmts[idx]):
+                if isinstance(n, ast.JoinedStr) or (
+                        isinstance(n, ast.Constant) and isinstance(n.value, str)):
+                    guarded.add(id(n))
+    return guarded
 
 
 def _joined_str_text(node: ast.JoinedStr) -> str:
@@ -312,8 +470,8 @@ def _joined_str_text(node: ast.JoinedStr) -> str:
     return "".join(parts)
 
 
-def _iter_string_constants(node: ast.AST, doc_ids, guarded=()):
-    """产出 (sql, lineno)；已治理函数内的常量跳过。
+def _iter_string_constants(node: ast.AST, doc_ids, guarded_ids=()):
+    """产出 (sql, lineno)；调用点已治理的字符串节点跳过。
 
     f-string（JoinedStr）会被还原成伪 SQL 一并产出；其内部片段 Constant
     同时跳过，避免同一条 f-string 被重复计数。
@@ -323,14 +481,14 @@ def _iter_string_constants(node: ast.AST, doc_ids, guarded=()):
         for value in joined.values:
             if isinstance(value, ast.Constant):
                 fragment_ids.add(id(value))
-        if guarded and _in_ranges(joined.lineno, guarded):
+        if guarded_ids and id(joined) in guarded_ids:
             continue
         yield _joined_str_text(joined), joined.lineno
     for child in ast.walk(node):
         if isinstance(child, ast.Constant) and isinstance(child.value, str):
             if id(child) in doc_ids or id(child) in fragment_ids:
                 continue
-            if guarded and _in_ranges(child.lineno, guarded):
+            if guarded_ids and id(child) in guarded_ids:
                 continue
             yield child.value, child.lineno
 
@@ -358,6 +516,8 @@ def _dynamic_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     seen = set()
     for sql, lineno in _iter_string_constants(tree, doc_ids, guarded):
         if "tenant_id" in sql.lower() or not _SQL_RE.search(sql):
+            continue
+        if not _SQL_START_RE.match(sql):
             continue
         if not (_DYNAMIC_FROM_RE.search(sql) or _DYNAMIC_WRITE_RE.search(sql)):
             continue
@@ -432,9 +592,12 @@ def _collect():
     cached = {} if force else _load_cache(fingerprint)
     literal, dynamic, write = [], [], []
     files_out = {}
+    tracked = _tracked_py_files()
     for base in SCAN_DIRS:
         for path in sorted(base.rglob("*.py")):
             rel = path.relative_to(PROJECT_ROOT).as_posix()
+            if tracked is not None and rel not in tracked:
+                continue
             try:
                 stat = path.stat()
             except OSError:
@@ -452,7 +615,7 @@ def _collect():
                     kinds = {key: [] for key in COUNT_KEYS}
                 else:
                     doc_ids = _docstring_ids(tree)
-                    guarded = _guarded_ranges(tree)
+                    guarded = _guarded_string_ids(tree)
                     kinds = {
                         "literal": _literal_violations(rel, tree, doc_ids, guarded),
                         "dynamic": _dynamic_violations(rel, tree, doc_ids, guarded),

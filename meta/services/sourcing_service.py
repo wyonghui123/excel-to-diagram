@@ -556,8 +556,10 @@ WHERE a.status = 'active' AND r.status = 'active'"""
                     })
                     continue
                 table = 'items' if scope_type == 'item' else 'item_groups'
-                if self._first(
-                        f'SELECT id FROM {table} WHERE id = ?', [ref_id]) is None:
+                scope_sql, scope_params = apply_tenant_scope(
+                    f'SELECT id FROM {table} WHERE id = ?', [ref_id],
+                    table, data_source=self.ds)
+                if self._first(scope_sql, scope_params) is None:
                     errors.append({
                         'code': SOURCING_SOURCE_REF_MISMATCH,
                         'message': f'分配 #{assignment.get("id")} 引用的 {scope_type} '

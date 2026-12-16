@@ -18,7 +18,7 @@ from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
-from meta.core.tenant_sql_guard import append_tenant_condition
+from meta.core.tenant_sql_guard import append_tenant_condition, tenant_scoped_query
 from meta.core.org_scope import has_org_function, legal_entity_of
 from meta.core.repository_support import table_exists
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
@@ -997,7 +997,7 @@ class PurchaseOrderGuardService(ServiceGuard):
     # 查询 / 引用校验
     # ==================================================================
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
-        return self.ds.query(sql, params or [])
+        return list(tenant_scoped_query(self.ds, sql, params or []) or [])
 
     def _query_scoped(self, table: str, sql: str,
                       params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:

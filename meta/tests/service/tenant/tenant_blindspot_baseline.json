@@ -309,10 +309,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/hu_consistency_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 11
-  },
   "meta/services/hu_event_service.py": {
    "pct_dynamic": 3,
    "join_tenant": 0
