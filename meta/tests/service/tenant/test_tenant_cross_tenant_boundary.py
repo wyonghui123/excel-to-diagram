@@ -632,6 +632,51 @@ def test_work_execution_cross_tenant_isolated(tmp_path):
             svc.load_task(2)
 
 
+# ---------------------------------------------------------------------------
+# B12 CustomerInvoiceService（lookup_mixin）
+# ---------------------------------------------------------------------------
+
+def test_customer_invoice_lookup_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice.common import CustomerInvoiceError
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+
+    ds = _ds(tmp_path, 'customer_invoice_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE customer_invoices (id INTEGER PRIMARY KEY, '
+            'invoice_no TEXT, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE shipments (id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO customer_invoices "
+                   "(id, invoice_no, status, tenant_id) "
+                   "VALUES (1, 'SI-T2', 'draft', 2)")
+        ds.execute("INSERT INTO customer_invoices "
+                   "(id, invoice_no, status, tenant_id) "
+                   "VALUES (2, 'SI-T1', 'draft', 1)")
+        ds.execute("INSERT INTO shipments (id, status, tenant_id) "
+                   "VALUES (1, 'shipped', 2)")
+        ds.execute("INSERT INTO shipments (id, status, tenant_id) "
+                   "VALUES (2, 'shipped', 1)")
+
+    svc = CustomerInvoiceService(ds)
+
+    with tenant_scope(1):
+        assert svc._require_header(2)['id'] == 2
+        with pytest.raises(CustomerInvoiceError):
+            svc._require_header(1)
+        assert svc._require_shipment(2)['id'] == 2
+        with pytest.raises(CustomerInvoiceError):
+            svc._require_shipment(1)
+
+    with tenant_scope(2):
+        assert svc._require_header(1)['id'] == 1
+        assert svc._require_shipment(1)['id'] == 1
+        with pytest.raises(CustomerInvoiceError):
+            svc._require_header(2)
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -645,6 +690,7 @@ def test_all_case_tables_are_tenant_scoped():
         'serial_numbers', 'serial_transactions', 'document_serial_links',
         'handling_units', 'handling_unit_items',
         'items', 'sales_order_lines', 'tasks', 'warehouse_tasks',
+        'customer_invoices', 'shipments',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

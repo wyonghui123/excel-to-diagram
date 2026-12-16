@@ -249,10 +249,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/customer_invoice/lookup_mixin.py": {
-   "pct_dynamic": 18,
-   "join_tenant": 3
-  },
   "meta/services/customer_invoice/persistence_mixin.py": {
    "pct_dynamic": 7,
    "join_tenant": 0

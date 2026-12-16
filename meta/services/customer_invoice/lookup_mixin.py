@@ -12,7 +12,9 @@ from meta.core.billing_readiness import evaluate, first, state_check
 from meta.core.doc_transform import transform
 from meta.core.feature_flags import is_enabled
 from meta.core.line_matcher import available as line_available
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import (
+    tenant_condition, tenant_scoped_query,
+)
 from meta.services.internal_trade_policy import (
     ar_quantity_basis,
     resolve_title_transfer_point_from_param,
@@ -58,7 +60,7 @@ class InvoiceLookupMixin:
         if _blank(invoice_id):
             raise CustomerInvoiceError('发票 ID 不能为空', field_name='id',
                                        rule='INVOICE_STATE_INVALID')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % HEADER_TABLE, [invoice_id])
         if not rows:
             raise CustomerInvoiceError('销售发票不存在', field_name='id',
@@ -66,12 +68,12 @@ class InvoiceLookupMixin:
         return rows[0]
 
     def _load_invoice_lines(self, invoice_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE invoice_id = ? ORDER BY line_no, id'
             % LINE_TABLE, [invoice_id])
 
     def _load_shipment_lines(self, shipment_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE delivery_id = ? ORDER BY id'
             % SHIPMENT_LINE_TABLE, [shipment_id])
 
@@ -79,7 +81,7 @@ class InvoiceLookupMixin:
         if _blank(shipment_id):
             raise CustomerInvoiceError('发货单 ID 不能为空', field_name='shipment_id',
                                        rule='INVOICE_SHIPMENT_STATE_INVALID')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % SHIPMENT_TABLE, [shipment_id])
         if not rows:
             raise CustomerInvoiceError('发货单不存在', field_name='shipment_id',
@@ -87,7 +89,7 @@ class InvoiceLookupMixin:
         return rows[0]
 
     def _require_shipment_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % SHIPMENT_LINE_TABLE, [line_id])
         if not rows:
             raise CustomerInvoiceError('发货行不存在', field_name='shipment_line_id',
@@ -100,7 +102,7 @@ class InvoiceLookupMixin:
         """发货单业务类别：优先直读列，否则 document_type_id → 类型定义。"""
         category = shipment.get('document_category')
         if _blank(category) and not _blank(shipment.get('document_type_id')):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT document_category FROM type_definitions WHERE id = ?',
                 [shipment['document_type_id']])
             category = (rows[0].get('document_category') if rows else '') or ''
@@ -143,7 +145,7 @@ class InvoiceLookupMixin:
         if not ids:
             return
         placeholders = ','.join('?' for _ in ids)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT DISTINCT l.source_line_id FROM %s l '
             'JOIN %s h ON h.id = l.invoice_id '
             'WHERE h.status <> ? AND l.source_doc_type = ? '
@@ -156,7 +158,7 @@ class InvoiceLookupMixin:
                 rule='INVOICE_CREDIT_EXCEEDED')
 
     def _require_order(self, order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_TABLE, [order_id])
         if not rows:
             raise CustomerInvoiceError('销售订单不存在', field_name='order_id',
@@ -166,12 +168,12 @@ class InvoiceLookupMixin:
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(order_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_TABLE, [order_id])
         return rows[0] if rows else None
 
     def _require_order_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
         if not rows:
             raise CustomerInvoiceError('订单行不存在', field_name='order_line_id',
@@ -181,7 +183,7 @@ class InvoiceLookupMixin:
     def _load_order_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_LINE_TABLE, [line_id])
         return rows[0] if rows else None
 
@@ -193,7 +195,7 @@ class InvoiceLookupMixin:
             plan = self._load_billing_plan(schedule_id)
             if plan is not None:
                 return plan
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDER_SCHEDULE_TABLE, [schedule_id])
         return rows[0] if rows else None
 
@@ -213,13 +215,13 @@ class InvoiceLookupMixin:
         sql = ('SELECT %s FROM %s p LEFT JOIN %s l ON l.id = p.order_line_id '
                'WHERE %s')
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 sql % (base_columns + ', p.acceptance_gate, p.billing_qty',
                        BILLING_PLAN_TABLE, ORDER_LINE_TABLE, where),
                 [plan_id] + scope_params)
         except Exception:  # noqa: BLE001 —— 旧库缺 P3 列时退回基础列
             try:
-                rows = self.ds.query(
+                rows = tenant_scoped_query(self.ds, 
                     sql % (base_columns, BILLING_PLAN_TABLE,
                            ORDER_LINE_TABLE, where),
                     [plan_id] + scope_params)
@@ -305,7 +307,7 @@ class InvoiceLookupMixin:
                 '开票计划行未挂订单行，无法校验验收门禁',
                 field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 "SELECT status, COALESCE(accepted_qty, 0) AS accepted_qty "
                 'FROM %s WHERE line_id = ? AND schedule_kind = ?'
                 % ORDER_SCHEDULE_TABLE, [line_id, 'service'])
@@ -353,24 +355,24 @@ class InvoiceLookupMixin:
         return order
 
     def _load_payment_term(self, term_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % PAYMENT_TERM_TABLE, [term_id])
         return rows[0] if rows else None
 
     def _load_payment_term_lines(self, term_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE payment_term_id = ? ORDER BY seq'
             % PAYMENT_TERM_LINE_TABLE, [term_id])
 
     def _find_red_invoice(self, invoice_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, invoice_no, status FROM %s '
             'WHERE reversal_of_invoice_id = ? AND direction < 0 AND status != ?'
             % HEADER_TABLE, [invoice_id, STATUS_CANCELLED])
         return rows[0] if rows else None
 
     def _default_type_id(self, code: str, level: str) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE scope_bo = ? AND level = ? AND code = ?'
             % TYPE_TABLE, ['customer_invoice', level, code])
         if not rows:
@@ -382,7 +384,7 @@ class InvoiceLookupMixin:
     def _default_type_by_role(self, role: str,
                               level: str = 'header') -> int:
         """按平台角色取默认类型（is_default=1），缺失 fail-closed。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE scope_bo = ? AND level = ? '
             'AND document_role = ? AND is_default = 1 AND status = ? '
             'ORDER BY id LIMIT 1' % TYPE_TABLE,
@@ -403,7 +405,7 @@ class InvoiceLookupMixin:
         cached = self._document_meta_cache.get(key)
         if cached is not None:
             return cached
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, code, document_role, direction, reversal_type_id, '
             'is_default, status FROM %s WHERE id = ? AND scope_bo = ?'
             % TYPE_TABLE, [document_type_id, SCOPE_BO])
@@ -450,7 +452,7 @@ class InvoiceLookupMixin:
         """可开票收货量 = 已过账收货量 − 已开票量（含草稿，防重复开票）。"""
         if _blank(so_line_id):
             return Decimal('0')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(rl.qty_received), 0) AS qty '
             'FROM receipt_lines rl '
             'JOIN receipts r ON r.id = rl.receipt_id '
@@ -499,12 +501,12 @@ class InvoiceLookupMixin:
 
     def _table_exists(self, table: str) -> bool:
         try:
-            self.ds.query(
+            tenant_scoped_query(self.ds, 
                 "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
                 [table])
         except Exception:  # pragma: no cover - 非 sqlite 数据源
             return False
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
             [table])
         return bool(rows)
