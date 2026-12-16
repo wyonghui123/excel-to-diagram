@@ -29,6 +29,7 @@ from meta.core.transition_engine import select_transition
 from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +217,7 @@ class FulfillmentOrderLineService:
     def _assert_serials_not_preempted(self, serial_ids: List[Any],
                                       line_id: Any) -> None:
         placeholders = ', '.join('?' for _ in serial_ids)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT dsl.serial_id, l.status, l.superseded_by_line_id '
             'FROM document_serial_links dsl '
             'LEFT JOIN %s l ON l.id = dsl.line_id '
@@ -405,7 +406,7 @@ class FulfillmentOrderLineService:
         location_id = self._optional_positive(payload.get('location_id'),
                                               'location_id')
         lot_id = self._optional_positive(payload.get('lot_id'), 'lot_id')
-        if lot_id is not None and not self.ds.query(
+        if lot_id is not None and not tenant_scoped_query(self.ds, 
                 'SELECT id FROM batches WHERE id = ?', [lot_id]):
             # [§17 G-14a] 承诺批次必须解析到主数据；非批次管理物料允许为空
             raise FulfillmentOrderLineError(
@@ -490,7 +491,7 @@ class FulfillmentOrderLineService:
         if exclude_line_id is not None:
             sql += ' AND id <> ?'
             params.append(exclude_line_id)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         return sum(_num(row.get('qty_requested') or 0, 'qty_requested',
                         'FOL_QTY_INVALID') for row in rows)
 
@@ -589,7 +590,7 @@ class FulfillmentOrderLineService:
         return [self._require_line(line_id) for line_id in created_ids]
 
     def _next_split_seq(self, order_line_id: Any) -> int:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT MAX(split_seq) AS max_seq FROM %s WHERE order_line_id = ?'
             % LINES_TABLE, [order_line_id])
         try:
@@ -599,7 +600,7 @@ class FulfillmentOrderLineService:
 
     def _next_line_seq(self, header_no: str) -> int:
         prefix = '%s-' % header_no
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT fulfillment_line_no FROM %s WHERE fulfillment_line_no LIKE ? '
             'ORDER BY id DESC LIMIT 1' % LINES_TABLE, [prefix + '%'])
         if not rows:
@@ -617,7 +618,7 @@ class FulfillmentOrderLineService:
         context = dict(line or {})
         order_id = context.get('fulfillment_order_id')
         if not _blank(order_id):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT * FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
             header = rows[0] if rows else {}
             channel = str(header.get('execution_channel') or '').strip()
@@ -632,7 +633,7 @@ class FulfillmentOrderLineService:
         return context
 
     def _require_header(self, fulfillment_order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % ORDERS_TABLE,
             [fulfillment_order_id])
         if not rows:
@@ -647,7 +648,7 @@ class FulfillmentOrderLineService:
         return header
 
     def _require_line(self, line_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM %s WHERE id = ?' % LINES_TABLE, [line_id])
         if not rows:
             raise FulfillmentOrderLineError(
@@ -656,7 +657,7 @@ class FulfillmentOrderLineService:
 
     def _require_order_line(self, order_line_id: Any,
                             order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, order_id, item_id, uom_id, qty FROM %s WHERE id = ?'
             % SALES_ORDER_LINES_TABLE, [order_line_id])
         if not rows:
@@ -690,7 +691,7 @@ class FulfillmentOrderLineService:
         columns = list(row.keys())
         sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
             table, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
+        cursor = tenant_scoped_execute(self.ds, sql, [row[c] for c in columns])
         return int(getattr(cursor, 'lastrowid', 0) or 0)
 
     def _update_line(self, line_id: Any, updates: Dict[str, Any]) -> None:

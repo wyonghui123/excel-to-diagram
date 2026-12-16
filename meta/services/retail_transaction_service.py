@@ -747,9 +747,9 @@ class RetailTransactionService:
             raise RetailError(
                 'RETAIL_TXN_PROMOTION_SNAPSHOT_STALE',
                 '促销折扣缺少 rule_id 快照', {'field_name': 'rule_id'})
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id, version FROM %s WHERE id = ?' % RULE_TABLE,
-            [as_int(rule_id)])
+            [as_int(rule_id)], RULE_TABLE)
         if rows is None:
             return  # 夹具缺表（fail-open）
         if not rows:
@@ -921,18 +921,20 @@ class RetailTransactionService:
         """D-R48 / D-R55：班次已关或日结已过 → 迟到（回执 ``false``）。"""
         shift_id = as_int(transaction.get('shift_id'))
         if shift_id:
-            shift = self._optional_rows(
-                'SELECT status FROM %s WHERE id = ?' % SHIFT_TABLE, [shift_id])
+            shift = self._scoped_optional_rows(
+                'SELECT status FROM %s WHERE id = ?' % SHIFT_TABLE, [shift_id],
+                SHIFT_TABLE)
             if shift and str(shift[0].get('status') or '') not in SHIFT_ACTIVE_STATUSES:
                 return True
         store_id = as_int(transaction.get('store_id'))
         business_date = date_key(transaction.get('business_date'))
         if not store_id or not business_date:
             return False
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT business_date, closed_at, status FROM %s WHERE store_id = ? '
             'AND business_date <= ? ORDER BY business_date DESC, id DESC '
-            'LIMIT 1' % DAY_CLOSE_TABLE, [store_id, business_date])
+            'LIMIT 1' % DAY_CLOSE_TABLE, [store_id, business_date],
+            DAY_CLOSE_TABLE)
         if not rows:
             return False
         row = rows[0]
@@ -974,9 +976,9 @@ class RetailTransactionService:
         if not shift_id:
             raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '缺少班次 shift_id',
                               {'field_name': 'shift_id'})
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id, store_id, status FROM %s WHERE id = ?' % SHIFT_TABLE,
-            [shift_id])
+            [shift_id], SHIFT_TABLE)
         if not rows:
             raise RetailError('RETAIL_TXN_SHIFT_MISMATCH',
                               '班次 %s 不存在' % shift_id,
@@ -984,9 +986,9 @@ class RetailTransactionService:
         return rows[0]
 
     def _require_item(self, item_id: Any) -> Dict[str, Any]:
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id, code, base_uom, is_weighted, barcode FROM %s '
-            'WHERE id = ?' % ITEM_TABLE, [item_id])
+            'WHERE id = ?' % ITEM_TABLE, [item_id], ITEM_TABLE)
         if not rows:
             raise RetailError('RETAIL_TXN_ITEM_NOT_FOUND',
                               '商品 %s 不存在' % item_id, {'item_id': item_id})
@@ -995,19 +997,19 @@ class RetailTransactionService:
     def _device_register(self, store_id: Any, device_id: str) -> Optional[int]:
         if not device_id:
             return None
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id FROM %s WHERE store_id = ? AND device_id = ? '
             "AND status = 'active' ORDER BY id LIMIT 1" % REGISTER_TABLE,
-            [store_id, device_id])
+            [store_id, device_id], REGISTER_TABLE)
         return as_int(rows[0].get('id')) if rows else None
 
     def _assert_listing(self, item_id: Any, store_id: Any,
                         business_date: Any) -> None:
         """V5：listing 有效（可售 + 有效期 + 非禁售）。"""
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT status, valid_from, valid_to FROM %s '
             'WHERE item_id = ? AND location_id = ?' % LISTING_TABLE,
-            [item_id, store_id])
+            [item_id, store_id], LISTING_TABLE)
         if rows is None:
             return  # 夹具缺表（fail-open）
         day = date_key(business_date)
@@ -1039,10 +1041,10 @@ class RetailTransactionService:
                 'RETAIL_TXN_WEIGHTED_PLU_REQUIRED',
                 '称重商品 %s（行 %s）必须扫入条码 / PLU'
                 % (item.get('id'), line_no), {'line_no': line_no})
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id FROM %s WHERE item_id = ? AND barcode = ? '
             "AND status = 'active'" % BARCODE_TABLE,
-            [item.get('id'), barcode])
+            [item.get('id'), barcode], BARCODE_TABLE)
         if rows is None:
             # 夹具缺表：回落 items.barcode（派生镜像）
             if str(item.get('barcode') or '') == barcode:
@@ -1067,10 +1069,10 @@ class RetailTransactionService:
                 % (business_date, today),
                 {'transaction_id': transaction.get('id'),
                  'business_date': business_date, 'current_business_date': today})
-        rows = self._optional_rows(
+        rows = self._scoped_optional_rows(
             'SELECT id FROM %s WHERE store_id = ? AND business_date = ? '
             "AND status = 'closed'" % DAY_CLOSE_TABLE,
-            [store_id, business_date])
+            [store_id, business_date], DAY_CLOSE_TABLE)
         if rows:
             raise RetailError(
                 'RETAIL_TXN_VOID_WINDOW_EXPIRED',
@@ -1144,11 +1146,11 @@ class RetailTransactionService:
             'tenant_id': tenant_id(),
         }
 
-    def _optional_rows(self, sql: str,
-                       params: Sequence[Any]) -> Optional[List[Dict[str, Any]]]:
-        """可选表查询：表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
+    def _scoped_optional_rows(self, sql: str, params: Sequence[Any],
+                              table: str) -> Optional[List[Dict[str, Any]]]:
+        """可选表查询（租户作用域）：表 / 列缺失返回 ``None``（fail-open），空结果返回 ``[]``。"""
         try:
-            rows = self.ds.query(sql, list(params))
+            rows = scoped_rows(self.ds, sql, list(params), table)
         except Exception:  # noqa: BLE001 - 精简夹具缺表
             return None
         return [dict(row) for row in rows]

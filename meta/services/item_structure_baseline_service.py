@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from meta.core.action_kernel import failure as _fail
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -243,7 +244,7 @@ class ProjectStructureBaselineService:
         baseline_hash = self.compute_hash(structure)
         captured_at = now_str()
 
-        existing = self.ds.query(
+        existing = tenant_scoped_query(self.ds, 
             'SELECT id, note FROM %s WHERE project_id = ? AND item_id = ? '
             'AND usage = ? AND alternative_no = ?' % BASELINE_TABLE,
             [project_id, item_id, usage, alternative_no])
@@ -255,12 +256,12 @@ class ProjectStructureBaselineService:
             if not _blank(note):
                 columns.append('note = ?')
                 params.append(str(note).strip())
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET %s WHERE id = ?'
                 % (BASELINE_TABLE, ', '.join(columns)),
                 params + [baseline_id])
         else:
-            cur = self.ds.execute(
+            cur = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (project_id, item_id, usage, alternative_no, '
                 'structure_id, baseline_hash, captured_at, note) '
                 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % BASELINE_TABLE,
@@ -269,7 +270,7 @@ class ProjectStructureBaselineService:
                  None if _blank(note) else str(note).strip()])
             baseline_id = getattr(cur, 'lastrowid', None)
             if baseline_id is None:
-                rows = self.ds.query(
+                rows = tenant_scoped_query(self.ds, 
                     'SELECT id FROM %s WHERE project_id = ? AND item_id = ? '
                     'AND usage = ? AND alternative_no = ?' % BASELINE_TABLE,
                     [project_id, item_id, usage, alternative_no])
@@ -314,7 +315,7 @@ class ProjectStructureBaselineService:
         if note is not None:
             columns.append('note = ?')
             params.append(None if _blank(note) else str(note).strip())
-        self.ds.execute(
+        tenant_scoped_execute(self.ds, 
             'UPDATE %s SET %s WHERE id = ?'
             % (BASELINE_TABLE, ', '.join(columns)),
             params + [baseline.get('id')])
@@ -324,7 +325,7 @@ class ProjectStructureBaselineService:
     # ---------- 查询（可覆写，便于单测注入）----------
 
     def _fetch_header(self, structure_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, item_id, usage, alternative_no, revision, status, '
             'base_qty, base_uom_id, valid_from, valid_to '
             'FROM %s WHERE id = ?' % STRUCTURE_TABLE, [structure_id])
@@ -332,13 +333,13 @@ class ProjectStructureBaselineService:
 
     def _fetch_lines(self, structure_id: Any) -> List[Dict[str, Any]]:
         columns = ', '.join(('line_no',) + LINE_HASH_FIELDS)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s FROM %s WHERE structure_id = ? ORDER BY line_no'
             % (columns, LINE_TABLE), [structure_id])
         return rows or []
 
     def _fetch_baseline(self, baseline_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, project_id, item_id, usage, alternative_no, '
             'structure_id, baseline_hash, captured_at, note '
             'FROM %s WHERE id = ?' % BASELINE_TABLE, [baseline_id])
@@ -364,7 +365,7 @@ class ProjectStructureBaselineService:
             item_id, usage, alternative_no, as_of)
 
     def _assert_project_design_mode(self, project_id: int) -> None:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT design_mode FROM projects WHERE id = ?', [project_id])
         if not rows:
             raise ProjectStructureBaselineError(

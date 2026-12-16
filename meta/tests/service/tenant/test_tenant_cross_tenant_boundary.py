@@ -38,6 +38,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B32 DemandTraceService（需求线索读写 / 追溯 / 关闭隔离）
   B33 HuProjectionService（容器投影加载 / 重建 / 回写隔离）
   B34 InventoryIssueService（出库行 / 分配上限 / 序列链接 / 解除分配隔离）
+  B35 FulfillmentOrderLineService（履约单/行读取 / 在建量 / 拆行序号 / 建行隔离）
+  B36 RetailTransactionService（班次 / 商品主数据读取隔离 + 缺表 fail-open）
+  B37 TransferShipmentService（发货单头行 / 调拨单 / 调拨行隔离）
+  B38 ProjectStructureBaselineService（项目校验 / 基线读取 / 刷新 / 建基线隔离）
 """
 
 from __future__ import annotations
@@ -3178,6 +3182,331 @@ def test_inventory_issue_cross_tenant_isolated(tmp_path):
     assert row['target_line_id'] == 0
 
 
+# ---------------------------------------------------------------------------
+# B35 FulfillmentOrderLineService
+# ---------------------------------------------------------------------------
+
+def test_fulfillment_order_line_cross_tenant_isolated(tmp_path):
+    from meta.services.fulfillment_order_line_service import (
+        FulfillmentOrderLineError, FulfillmentOrderLineService)
+
+    ds = _ds(tmp_path, 'fulfillment_line_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE fulfillment_orders ('
+            'id INTEGER PRIMARY KEY, status TEXT, execution_channel TEXT, '
+            'fulfillment_type TEXT, source_object_type TEXT, order_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE fulfillment_order_lines ('
+            'id INTEGER PRIMARY KEY, fulfillment_order_id INTEGER, '
+            'order_line_id INTEGER, fulfillment_line_no TEXT, status TEXT, '
+            'qty_requested REAL, split_seq INTEGER, '
+            'superseded_by_line_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_serial_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, serial_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO fulfillment_orders (id, status, order_id, tenant_id) "
+            "VALUES (1, 'open', 1, 1)")
+        ds.execute(
+            "INSERT INTO fulfillment_orders (id, status, order_id, tenant_id) "
+            "VALUES (2, 'open', 2, 2)")
+        ds.execute(
+            "INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+            "order_line_id, fulfillment_line_no, status, qty_requested, "
+            "split_seq, superseded_by_line_id, tenant_id) "
+            "VALUES (10, 1, 100, 'FO-1-1', 'pending', 2.0, 1, NULL, 1)")
+        ds.execute(
+            "INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+            "order_line_id, fulfillment_line_no, status, qty_requested, "
+            "split_seq, superseded_by_line_id, tenant_id) "
+            "VALUES (20, 2, 200, 'FO-1-9', 'pending', 5.0, 3, NULL, 2)")
+        ds.execute(
+            "INSERT INTO fulfillment_order_lines (id, fulfillment_order_id, "
+            "order_line_id, fulfillment_line_no, status, qty_requested, "
+            "split_seq, superseded_by_line_id, tenant_id) "
+            "VALUES (21, 2, 200, 'FO-1-10', 'pending', 0.0, 3, NULL, 2)")
+        ds.execute(
+            "INSERT INTO document_serial_links (id, doc_type, doc_id, "
+            "line_id, serial_id, tenant_id) "
+            "VALUES (1, 'fulfillment_order_line', 2, 21, 301, 2)")
+
+    svc = FulfillmentOrderLineService(ds)
+
+    with tenant_scope(1):
+        with pytest.raises(FulfillmentOrderLineError) as exc:
+            svc._require_header(2)
+        assert exc.value.rule == 'FOL_ORDER_NOT_FOUND'
+        assert svc._require_header(1)['id'] == 1
+        with pytest.raises(FulfillmentOrderLineError) as exc:
+            svc._require_line(20)
+        assert exc.value.rule == 'FOL_LINE_NOT_FOUND'
+        assert svc._active_requested(200) == 0.0
+        assert svc._active_requested(100) == 2.0
+        assert svc._next_split_seq(200) == 1
+        assert svc._next_split_seq(100) == 2
+        assert svc._next_line_seq('FO-1') == 2
+        # 租户 2 的序列号预占不可见
+        svc._assert_serials_not_preempted([301], 10)
+        assert svc._insert('fulfillment_order_lines', {
+            'fulfillment_order_id': 1,
+            'order_line_id': 100,
+            'fulfillment_line_no': 'FO-1-2',
+            'status': 'pending',
+            'qty_requested': 1.0,
+            'split_seq': 1,
+        }) > 0
+
+    assert ds.query(
+        "SELECT tenant_id FROM fulfillment_order_lines "
+        "WHERE fulfillment_line_no = 'FO-1-2'")[0]['tenant_id'] == 1
+
+    with tenant_scope(2):
+        with pytest.raises(FulfillmentOrderLineError) as exc:
+            svc._require_line(10)
+        assert exc.value.rule == 'FOL_LINE_NOT_FOUND'
+        assert svc._active_requested(200) == 5.0
+        assert svc._next_split_seq(200) == 4
+        with pytest.raises(FulfillmentOrderLineError) as exc:
+            svc._assert_serials_not_preempted([301], 20)
+        assert exc.value.rule == 'FOL_SERIAL_PREEMPTED'
+
+
+# ---------------------------------------------------------------------------
+# B36 RetailTransactionService
+# ---------------------------------------------------------------------------
+
+def test_retail_transaction_cross_tenant_isolated(tmp_path):
+    from meta.services.retail_common import RetailError
+    from meta.services.retail_transaction_service import RetailTransactionService
+
+    ds = _ds(tmp_path, 'retail_txn_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE store_shifts ('
+            'id INTEGER PRIMARY KEY, store_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items ('
+            'id INTEGER PRIMARY KEY, code TEXT, base_uom TEXT, '
+            'is_weighted INTEGER, barcode TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO store_shifts (id, store_id, status, tenant_id) "
+            "VALUES (1, 1, 'open', 1)")
+        ds.execute(
+            "INSERT INTO store_shifts (id, store_id, status, tenant_id) "
+            "VALUES (2, 2, 'open', 2)")
+        ds.execute(
+            "INSERT INTO items (id, code, base_uom, is_weighted, barcode, "
+            "tenant_id) VALUES (1, 'SKU-A', 'pcs', 0, '111', 1)")
+        ds.execute(
+            "INSERT INTO items (id, code, base_uom, is_weighted, barcode, "
+            "tenant_id) VALUES (2, 'SKU-B', 'pcs', 0, '222', 2)")
+
+    svc = RetailTransactionService(ds)
+
+    with tenant_scope(1):
+        assert svc._require_shift(1)['id'] == 1
+        with pytest.raises(RetailError) as exc:
+            svc._require_shift(2)
+        assert exc.value.code == 'RETAIL_TXN_SHIFT_MISMATCH'
+        assert svc._require_item(1)['code'] == 'SKU-A'
+        with pytest.raises(RetailError) as exc:
+            svc._require_item(2)
+        assert exc.value.code == 'RETAIL_TXN_ITEM_NOT_FOUND'
+        # 精简夹具缺表时仍 fail-open（返回 None）
+        assert svc._scoped_optional_rows(
+            'SELECT id FROM promotion_rules WHERE id = ?', [1],
+            'promotion_rules') is None
+
+    with tenant_scope(2):
+        assert svc._require_shift(2)['id'] == 2
+        with pytest.raises(RetailError) as exc:
+            svc._require_shift(1)
+        assert exc.value.code == 'RETAIL_TXN_SHIFT_MISMATCH'
+        assert svc._require_item(2)['code'] == 'SKU-B'
+        with pytest.raises(RetailError) as exc:
+            svc._require_item(1)
+        assert exc.value.code == 'RETAIL_TXN_ITEM_NOT_FOUND'
+
+
+# ---------------------------------------------------------------------------
+# B37 TransferShipmentService
+# ---------------------------------------------------------------------------
+
+def test_transfer_shipment_cross_tenant_isolated(tmp_path):
+    from meta.services.transfer_shipment_service import (
+        TransferShipmentError, TransferShipmentService)
+
+    ds = _ds(tmp_path, 'transfer_shipment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE deliveries ('
+            'id INTEGER PRIMARY KEY, delivery_no TEXT, order_id INTEGER, '
+            'shipped_at TEXT, planned_date TEXT, carrier_name TEXT, '
+            'waybill_no TEXT, status TEXT, remark TEXT, doc_type TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, line_no INTEGER, '
+            'order_line_id INTEGER, planned_qty REAL, remark TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_orders ('
+            'id INTEGER PRIMARY KEY, transfer_order_no TEXT, '
+            'document_type_id INTEGER, status TEXT, from_org_id INTEGER, '
+            'to_org_id INTEGER, from_location_id INTEGER, '
+            'to_location_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transfer_order_lines ('
+            'id INTEGER PRIMARY KEY, transfer_order_id INTEGER, '
+            'item_id INTEGER, uom_id INTEGER, qty REAL, qty_shipped REAL, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO deliveries (id, delivery_no, order_id, status, "
+            "doc_type, tenant_id) VALUES (1, 'TS-001', 1, 'draft', "
+            "'internal_transfer', 1)")
+        ds.execute(
+            "INSERT INTO deliveries (id, delivery_no, order_id, status, "
+            "doc_type, tenant_id) VALUES (2, 'TS-002', 2, 'draft', "
+            "'internal_transfer', 2)")
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, line_no, "
+            "order_line_id, planned_qty, tenant_id) "
+            "VALUES (11, 1, 10, 111, 3.0, 1)")
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, line_no, "
+            "order_line_id, planned_qty, tenant_id) "
+            "VALUES (22, 2, 10, 222, 4.0, 2)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (1, 'TO-001', 'released', 1)")
+        ds.execute(
+            "INSERT INTO transfer_orders (id, transfer_order_no, status, "
+            "tenant_id) VALUES (2, 'TO-002', 'released', 2)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, "
+            "item_id, uom_id, qty, qty_shipped, status, tenant_id) "
+            "VALUES (111, 1, 100, 1, 3.0, 0.0, 'released', 1)")
+        ds.execute(
+            "INSERT INTO transfer_order_lines (id, transfer_order_id, "
+            "item_id, uom_id, qty, qty_shipped, status, tenant_id) "
+            "VALUES (222, 2, 200, 1, 4.0, 0.0, 'released', 2)")
+
+    svc = TransferShipmentService(ds)
+
+    with tenant_scope(1):
+        assert svc._load_header(1)['id'] == 1
+        assert svc._load_header(2) is None
+        with pytest.raises(TransferShipmentError) as exc:
+            svc._require_header(2)
+        assert exc.value.rule == 'TRS_NOT_FOUND'
+        assert [r['id'] for r in svc._load_lines(1)] == [11]
+        assert svc._load_lines(2) == []
+        assert svc._require_order(1)['id'] == 1
+        with pytest.raises(TransferShipmentError) as exc:
+            svc._require_order(2)
+        assert exc.value.rule == 'TRS_ORDER_NOT_FOUND'
+        assert set(svc._load_order_lines(1)) == {111}
+        assert svc._load_order_lines(2) == {}
+
+    with tenant_scope(2):
+        assert svc._load_header(2)['id'] == 2
+        assert svc._load_header(1) is None
+        assert [r['id'] for r in svc._load_lines(2)] == [22]
+        assert svc._load_lines(1) == []
+        assert set(svc._load_order_lines(2)) == {222}
+        assert svc._load_order_lines(1) == {}
+
+
+# ---------------------------------------------------------------------------
+# B38 ProjectStructureBaselineService
+# ---------------------------------------------------------------------------
+
+def test_project_structure_baseline_cross_tenant_isolated(tmp_path, monkeypatch):
+    from meta.services.item_structure_baseline_service import (
+        ProjectStructureBaselineError, ProjectStructureBaselineService)
+
+    ds = _ds(tmp_path, 'project_baseline_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE projects ('
+            'id INTEGER PRIMARY KEY, design_mode TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE project_structure_baselines ('
+            'id INTEGER PRIMARY KEY, project_id INTEGER, item_id INTEGER, '
+            'usage TEXT, alternative_no INTEGER, structure_id INTEGER, '
+            'baseline_hash TEXT, captured_at TEXT, note TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO projects (id, design_mode, tenant_id) "
+            "VALUES (1, 'standard', 1)")
+        ds.execute(
+            "INSERT INTO projects (id, design_mode, tenant_id) "
+            "VALUES (2, 'standard', 2)")
+        ds.execute(
+            "INSERT INTO project_structure_baselines (id, project_id, item_id, "
+            "usage, alternative_no, structure_id, baseline_hash, captured_at, "
+            "note, tenant_id) "
+            "VALUES (1, 1, 101, 'manufacture', 1, NULL, 'h1', NULL, NULL, 1)")
+        ds.execute(
+            "INSERT INTO project_structure_baselines (id, project_id, item_id, "
+            "usage, alternative_no, structure_id, baseline_hash, captured_at, "
+            "note, tenant_id) "
+            "VALUES (2, 2, 202, 'manufacture', 1, NULL, 'h2', NULL, NULL, 2)")
+
+    svc = ProjectStructureBaselineService(ds)
+    monkeypatch.setattr(svc, 'resolve_structure',
+                        lambda *a, **k: {'id': 77, 'lines': []})
+    monkeypatch.setattr(svc, 'compute_hash', lambda structure: 'hx')
+
+    with tenant_scope(1):
+        svc._assert_project_design_mode(1)
+        with pytest.raises(ProjectStructureBaselineError) as exc:
+            svc._assert_project_design_mode(2)
+        assert exc.value.code == 'BASELINE_PROJECT_NOT_FOUND'
+        assert svc._fetch_baseline(1)['id'] == 1
+        assert svc._fetch_baseline(2) is None
+        with pytest.raises(ProjectStructureBaselineError) as exc:
+            svc.refresh(2)
+        assert exc.value.code == 'BASELINE_NOT_FOUND'
+        created = svc.create_or_update({
+            'project_id': 1, 'item_id': 303,
+            'usage': 'manufacture', 'alternative_no': 1})
+        assert created['item_id'] == 303
+
+    assert ds.query(
+        "SELECT tenant_id, baseline_hash FROM project_structure_baselines "
+        "WHERE id = 1")[0]['baseline_hash'] == 'h1'
+    assert ds.query(
+        "SELECT tenant_id FROM project_structure_baselines "
+        "WHERE item_id = 303")[0]['tenant_id'] == 1
+
+    with tenant_scope(2):
+        assert svc._fetch_baseline(1) is None
+        assert svc._fetch_baseline(2)['id'] == 2
+        with pytest.raises(ProjectStructureBaselineError) as exc:
+            svc._assert_project_design_mode(1)
+        assert exc.value.code == 'BASELINE_PROJECT_NOT_FOUND'
+        refreshed = svc.refresh(2)
+        assert refreshed['baseline_hash'] == 'hx'
+
+    row = ds.query(
+        "SELECT baseline_hash, tenant_id FROM project_structure_baselines "
+        "WHERE id = 2")[0]
+    assert row['baseline_hash'] == 'hx'
+    assert row['tenant_id'] == 2
+    assert set(
+        r['id'] for r in ds.query(
+            "SELECT id FROM project_structure_baselines")) == {1, 2, 3}
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -3211,6 +3540,8 @@ def test_all_case_tables_are_tenant_scoped():
         'sales_quotations', 'sales_quotation_lines',
         'sales_quotation_conversions', 'demand_allocations',
         'demand_trace_links', 'hu_transactions', 'inventory_issue_lines',
+        'store_shifts', 'delivery_lines', 'projects',
+        'project_structure_baselines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

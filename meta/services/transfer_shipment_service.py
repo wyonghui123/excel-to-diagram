@@ -40,6 +40,7 @@ from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import (
     REQUIRE_VALUE, as_decimal_or_raise, as_status as _status, is_blank as _blank)
 from meta.core.coercion import as_decimal, now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ class TransferShipmentService:
                         field_name='qty', rule='TRS_SHIP_QTY_EXCEEDED')
 
             now = now_str()
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
                 'order_no, from_location_id, to_location_id, planned_date, '
                 'carrier_name, waybill_no, status, remark, created_at, updated_at) '
@@ -217,7 +218,7 @@ class TransferShipmentService:
             line_nos = assign_line_nos(len(items), step=LINE_NO_STEP)
             for line_no, (order_line_id, qty) in zip(line_nos, items.items()):
                 order_line = order_lines.get(order_line_id) or {}
-                cursor = self.ds.execute(
+                cursor = tenant_scoped_execute(self.ds, 
                     'INSERT INTO %s (delivery_id, line_no, order_line_id, '
                     'item_id, uom_id, planned_qty, status, remark, '
                     'created_at, updated_at) '
@@ -327,13 +328,13 @@ class TransferShipmentService:
                         '仅草稿态发货单可取消', field_name='status',
                         rule='TRS_STATE_INVALID') from error
             else:
-                self.ds.execute(
+                tenant_scoped_execute(self.ds, 
                     'UPDATE %s SET status = ?, updated_at = ? '
                     'WHERE id = ? AND doc_type = ?'
                     % HEADER_TABLE,
                     [STATUS_CANCELLED, now, header['id'], DOC_TYPE])
             # 取消 → 释放调拨行被本发货行占用的量（边保留，视图不计）
-            line_ids = [row['id'] for row in self.ds.query(
+            line_ids = [row['id'] for row in tenant_scoped_query(self.ds, 
                 'SELECT id FROM %s WHERE delivery_id = ?' % LINE_TABLE,
                 [header['id']])]
             release_target_edges(
@@ -346,7 +347,7 @@ class TransferShipmentService:
 
     def _view_status(self, shipment_id: Any) -> str:
         """回查兼容视图状态（internal departure 的 shipped → posted 由视图映射）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT status FROM transfer_shipments WHERE id = ?', [shipment_id])
         return str(rows[0].get('status')) if rows else ''
 
@@ -385,7 +386,7 @@ class TransferShipmentService:
     def _load_header(self, shipment_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(shipment_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s FROM %s WHERE id = ? AND doc_type = ?'
             % (_HEADER_COLUMNS, HEADER_TABLE), [shipment_id, DOC_TYPE])
         return rows[0] if rows else None
@@ -398,13 +399,13 @@ class TransferShipmentService:
         return header
 
     def _load_lines(self, shipment_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT %s FROM %s WHERE delivery_id = ? '
             'ORDER BY line_no, id' % (_LINE_COLUMNS, LINE_TABLE),
             [shipment_id])
 
     def _require_order(self, transfer_order_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, transfer_order_no, document_type_id, status, '
             'from_org_id, to_org_id, from_location_id, to_location_id '
             'FROM %s WHERE id = ?' % TO_TABLE,
@@ -416,7 +417,7 @@ class TransferShipmentService:
         return rows[0]
 
     def _load_order_lines(self, transfer_order_id: Any) -> Dict[Any, Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, transfer_order_id, item_id, uom_id, qty, '
             'qty_shipped, status '
             'FROM %s WHERE transfer_order_id = ?' % TOL_TABLE,

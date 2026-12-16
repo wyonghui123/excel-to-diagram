@@ -293,10 +293,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/fulfillment_order_line_service.py": {
-   "pct_dynamic": 9,
-   "join_tenant": 0
-  },
   "meta/services/fulfillment_order_service.py": {
    "pct_dynamic": 4,
    "join_tenant": 0
@@ -351,10 +347,6 @@
   },
   "meta/services/invoice_pricing_adapter.py": {
    "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/item_structure_baseline_service.py": {
-   "pct_dynamic": 8,
    "join_tenant": 0
   },
   "meta/services/labor_costing_service.py": {
@@ -529,10 +521,6 @@
    "pct_dynamic": 2,
    "join_tenant": 0
   },
-  "meta/services/retail_transaction_service.py": {
-   "pct_dynamic": 9,
-   "join_tenant": 0
-  },
   "meta/services/reversal_primitives.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -607,10 +595,6 @@
   },
   "meta/services/transfer_order_from_allocation.py": {
    "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/services/transfer_shipment_service.py": {
-   "pct_dynamic": 8,
    "join_tenant": 0
   },
   "meta/services/transport_appointment_service.py": {
