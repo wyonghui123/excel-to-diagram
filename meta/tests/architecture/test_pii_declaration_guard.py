@@ -8,6 +8,7 @@
   4. audit.enabled:false 的 5 个对象只核对不修改（记录性断言）。
 """
 import re
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -40,21 +41,22 @@ PII_ALLOWLIST = {
     'employee_payroll_profile.bank_account_id': '外键引用，非账号本体',
     'location.address_id': '外键引用',
     'party_address.address_id': '外键引用',
-    'address.formatted_address': '企业/通用地址文本（地址快照待产品确认）',
-    'vendor_invoice.supplier_tax_no': '企业税号，非个人 PII',
+    # B16 定版（2026-12-16）：非个人 PII / 保留原样
+    'address.formatted_address': '定版：企业/通用地址主数据文本，随地址对象访问控制',
+    'vendor_invoice.supplier_tax_no': '定版：企业税号（对公商业标识），非自然人 PII',
+    'user.email': '定版：内部登录/目录标识，不纳入个人 PII 揭示模型',
+    'audit_log.ip_address': '定版：系统安全审计取证字段，仅审计管理角色可读',
     'task_kind_profile.mobile_profile': '任务类型配置',
     'task_kind_profile.is_mobile_enabled': '任务类型配置布尔',
-    # 待产品确认（暂列 allowlist）
-    'sales_order.ship_to_address_text': '地址快照待产品确认',
-    'sales_order.bill_to_address_text': '地址快照待产品确认',
-    'sales_order_line.ship_to_address_text': '地址快照待产品确认',
-    'sales_order_line.bill_to_address_text': '地址快照待产品确认',
-    'shipment.ship_to_address_text': '地址快照待产品确认',
-    'shipment_delivery.ship_to_address_text': '地址快照待产品确认',
-    'customer_invoice.bill_to_address_text': '地址快照待产品确认',
-    'delivery.to_address_text': '地址快照待产品确认',
-    'user.email': '登录邮箱待产品确认',
-    'audit_log.ip_address': '系统审计日志 IP',
+    # B16 显式挂起（到期日 2027-01-31，owner: 产品负责人 + 合规）
+    'sales_order.ship_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'sales_order.bill_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'sales_order_line.ship_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'sales_order_line.bill_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'shipment.ship_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'shipment_delivery.ship_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'customer_invoice.bill_to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
+    'delivery.to_address_text': '挂起至 2027-01-31：地址快照待产品/合规定版',
     # 历史/审计载荷（读面脱敏由统一策略兜底）
     'audit_log.new_value': '审计日志变更新值快照',
     'change_event.new_values': '变更事件载荷快照',
@@ -62,6 +64,63 @@ PII_ALLOWLIST = {
     'contract_revision.payload_json': '合同修订快照载荷',
     'signature_event.payload_json': '签署事件独立审计载荷',
 }
+
+#: B16 PII 待确认项定版（spec-domain-rule-config-completion-p3 §4）。
+#: decision: keep（③ 不属 PII/保留原样）| permanent_mask（① 永久脱敏，revealable: false）
+#:           | reveal（② 可揭示，显式 <object>:sensitive_read）| suspend（显式挂起，须 owner+到期日）
+PII_PENDING_DECISIONS = {
+    'address.formatted_address': {
+        'decision': 'keep',
+        'reason': '企业/通用地址主数据文本，非自然人专属 PII；随地址对象访问控制',
+    },
+    'user.email': {
+        'decision': 'keep',
+        'reason': '内部登录/目录标识，不纳入个人 PII 揭示模型（研究 §3）',
+    },
+    'audit_log.ip_address': {
+        'decision': 'keep',
+        'reason': '系统安全审计取证字段，仅审计管理角色可读，非个人 PII 揭示面',
+    },
+    'vendor_invoice.supplier_tax_no': {
+        'decision': 'keep',
+        'reason': '企业纳税人识别号（对公商业标识），非自然人 PII',
+    },
+    'sales_order.ship_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '履约打印必备明文；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'sales_order.bill_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '开票打印必备明文；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'sales_order_line.ship_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '地址快照；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'sales_order_line.bill_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '地址快照；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'shipment.ship_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '发货/面单必备明文；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'shipment_delivery.ship_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '发货单快照；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'customer_invoice.bill_to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '开票必备明文；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+    'delivery.to_address_text': {
+        'decision': 'suspend', 'owner': '产品负责人 + 合规', 'due': '2027-01-31',
+        'reason': '配送必备明文；是否掩码需产品/合规确认，期间维持现状且不建揭示码',
+    },
+}
+
+#: 允许清单里不得残留未定版标记；命中即要求进入 PII_PENDING_DECISIONS 且状态为 suspend
+_PENDING_MARKERS = ('待产品确认', '待确认', '待拍板')
 
 DELETION_POLICY_OBJECTS = (
     'asset_task', 'change_request', 'fulfillment_pickup', 'hu_transaction',
@@ -119,6 +178,67 @@ def test_suspected_pii_fields_are_declared_or_allowlisted():
     assert not violations, (
         '疑似 PII 字段未声明 semantics.pii/sensitivity 且未在 allowlist 登记: %s'
         % violations)
+
+
+def _schema_field(object_id, field_id):
+    path = SCHEMA_DIR / ('%s.yaml' % object_id)
+    raw = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+    for field in raw.get('fields') or []:
+        if isinstance(field, dict) and str(field.get('id')) == field_id:
+            return field
+    raise AssertionError('字段不存在: %s.%s' % (object_id, field_id))
+
+
+def test_pii_pending_decisions_closed_or_suspended_with_due_date():
+    """B16：待确认项每项须有定版判定；挂起项必须有 owner 与未到期到期日。"""
+    for key in sorted(PII_PENDING_DECISIONS):
+        meta = PII_PENDING_DECISIONS[key]
+        assert key in PII_ALLOWLIST, '待确认项未在 PII_ALLOWLIST 登记: %s' % key
+        decision = meta.get('decision')
+        assert decision in ('keep', 'permanent_mask', 'reveal', 'suspend'), (
+            '%s 判定非法: %r' % (key, decision))
+        assert str(meta.get('reason') or '').strip(), '%s 缺判定理由' % key
+
+        object_id, field_id = key.split('.', 1)
+        field = _schema_field(object_id, field_id)
+        semantics = field.get('semantics') or {}
+        pii = semantics.get('pii') if isinstance(semantics, dict) else None
+
+        if decision == 'permanent_mask':
+            assert isinstance(pii, dict), '%s 应落 YAML semantics.pii' % key
+            assert pii.get('revealable') in (False, 'false', 0), (
+                '%s 永久脱敏须 revealable: false' % key)
+            assert pii.get('mask'), '%s 缺掩码策略' % key
+        elif decision == 'reveal':
+            assert isinstance(pii, dict), '%s 应落 YAML semantics.pii' % key
+            code = str(pii.get('reveal_permission') or '').strip()
+            assert code.endswith(':sensitive_read'), (
+                '%s 揭示码须显式 <object>:sensitive_read，实际 %r' % (key, code))
+        elif decision == 'keep':
+            # ③ 不属 PII / 保留原样：不声明揭示码、不加掩码，读面行为不变
+            assert not (isinstance(pii, dict) and pii.get('reveal_permission')), key
+            assert not (isinstance(pii, dict) and pii.get('mask')), key
+        elif decision == 'suspend':
+            assert str(meta.get('owner') or '').strip(), '%s 挂起缺 owner' % key
+            due_text = str(meta.get('due') or '').strip()
+            assert due_text, '%s 挂起缺到期日' % key
+            assert date.fromisoformat(due_text) >= date.today(), (
+                '%s 挂起已到期（%s），须完成定版' % (key, due_text))
+            # safe 默认：不得因挂起临时开放揭示或改变既有读面
+            assert not (isinstance(pii, dict) and pii.get('reveal_permission')), key
+            assert not (isinstance(pii, dict) and pii.get('mask')), key
+
+
+def test_no_unfinalized_pending_markers_left_in_allowlist():
+    """B16：允许清单不得残留未定版标记（挂起项须显式登记在 PII_PENDING_DECISIONS）。"""
+    violations = []
+    for key, reason in PII_ALLOWLIST.items():
+        if not any(marker in str(reason) for marker in _PENDING_MARKERS):
+            continue
+        meta = PII_PENDING_DECISIONS.get(key)
+        if meta is None or meta.get('decision') != 'suspend':
+            violations.append(key)
+    assert not violations, '允许清单残留未定版/未登记挂起项: %s' % violations
 
 
 def test_deletion_policy_declared_for_thirteen_objects():
