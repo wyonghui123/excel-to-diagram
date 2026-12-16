@@ -50,6 +50,7 @@ _PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order',
 from meta.core.action_kernel import inject_user_context
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 
 
@@ -184,7 +185,7 @@ class TransferOrderFromAllocationService:
 
     # ------------------------------------------------------------------ 读
     def _load_allocations(self, allocation_ids: List[int]) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, demand_bo, demand_id, demand_line_id, demand_line_no, '
             'qty, uom_id, cost_center_id, target_bo, target_id, target_line_id, '
             'status FROM %s WHERE id IN (%s)'
@@ -243,7 +244,7 @@ class TransferOrderFromAllocationService:
                 '本波只支持 requisition 需求行的转调拨: %s' % unsupported,
                 'DEMAND_BO_UNSUPPORTED')
         line_ids = sorted({row['demand_line_id'] for row in allocations})
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, line_no, item_id, qty, uom_id, need_date, '
             'cost_center_id, status FROM %s WHERE id IN (%s)'
             % (REQUISITION_LINE_TABLE, ','.join(['?'] * len(line_ids))),
@@ -307,7 +308,7 @@ class TransferOrderFromAllocationService:
         return result
 
     def _default_line_type_id(self, document_type_id: Any) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT default_type_id FROM %s WHERE id = ?' % TYPE_TABLE,
             [document_type_id])
         if not rows:
@@ -317,7 +318,7 @@ class TransferOrderFromAllocationService:
 
     def _item_group_ids(self, item_ids: List[Any]) -> Dict[Any, Any]:
         ids = sorted({item_id for item_id in item_ids}, key=str)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, item_group_id FROM %s WHERE id IN (%s)'
             % (ITEM_TABLE, ','.join(['?'] * len(ids))),
             ids)
@@ -347,7 +348,7 @@ class TransferOrderFromAllocationService:
         return {k: v for k, v in data.items() if v is not None}
 
     def _default_header_type_id(self) -> Any:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE scope_bo = ? AND level = ? AND code = ? '
             "AND status = 'active'" % TYPE_TABLE,
             [HEADER_SCOPE_BO, 'header', DEFAULT_HEADER_TYPE_CODE])
@@ -416,7 +417,7 @@ class TransferOrderFromAllocationService:
                 raise ConversionError(
                     '需求分配 %s 未匹配到调拨行' % row.get('id'),
                     'TARGET_LINE_NOT_FOUND')
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET target_bo = ?, target_id = ?, '
                 'target_line_id = ?, qty = ?, status = ?, updated_at = ? '
                 'WHERE id = ?' % ALLOCATION_TABLE,

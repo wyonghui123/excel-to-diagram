@@ -42,6 +42,10 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B36 RetailTransactionService（班次 / 商品主数据读取隔离 + 缺表 fail-open）
   B37 TransferShipmentService（发货单头行 / 调拨单 / 调拨行隔离）
   B38 ProjectStructureBaselineService（项目校验 / 基线读取 / 刷新 / 建基线隔离）
+  B39 TransportAppointmentService（预约读取 / 冲突窗口 / 状态推进隔离）
+  B40 trace_link_service（序列 / 容器链接幂等判定与写入隔离）
+  B41 BatchTraceService（批次 / 序列 / 容器 / 单据 / 事件双向追溯隔离）
+  B42 TransferOrderFromAllocationService（分配 / 需求行 / 物料组 / 回写隔离）
 """
 
 from __future__ import annotations
@@ -3507,6 +3511,348 @@ def test_project_structure_baseline_cross_tenant_isolated(tmp_path, monkeypatch)
             "SELECT id FROM project_structure_baselines")) == {1, 2, 3}
 
 
+# ---------------------------------------------------------------------------
+# B39 TransportAppointmentService
+# ---------------------------------------------------------------------------
+
+def test_transport_appointment_cross_tenant_isolated(tmp_path):
+    from meta.services.transport_appointment_service import (
+        APPOINTMENT_NOT_FOUND, AppointmentError,
+        TransportAppointmentService)
+
+    ds = _ds(tmp_path, 'transport_appointment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE transport_appointments ('
+            'id INTEGER PRIMARY KEY, appointment_no TEXT, doc_ref_type TEXT, '
+            'doc_ref_id INTEGER, handover_type TEXT, dock_resource_id INTEGER, '
+            'scheduled_start_at TEXT, scheduled_end_at TEXT, status TEXT, '
+            'org_id INTEGER, note TEXT, created_by TEXT, created_at TEXT, '
+            'updated_at TEXT, checked_in_at TEXT, completed_at TEXT, '
+            'cancelled_reason TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO transport_appointments (id, appointment_no, "
+            "doc_ref_type, doc_ref_id, handover_type, dock_resource_id, "
+            "scheduled_start_at, scheduled_end_at, status, org_id, "
+            "created_at, updated_at, tenant_id) VALUES (1, 'AP-1', "
+            "'shipment', 1, 'load', 7, '2026-01-01 09:00:00', "
+            "'2026-01-01 10:00:00', 'requested', 1, "
+            "'2026-01-01 08:00:00', '2026-01-01 08:00:00', 1)")
+        ds.execute(
+            "INSERT INTO transport_appointments (id, appointment_no, "
+            "doc_ref_type, doc_ref_id, handover_type, dock_resource_id, "
+            "scheduled_start_at, scheduled_end_at, status, org_id, "
+            "created_at, updated_at, tenant_id) VALUES (2, 'AP-2', "
+            "'shipment', 2, 'load', 7, '2026-01-01 09:00:00', "
+            "'2026-01-01 10:00:00', 'requested', 1, "
+            "'2026-01-01 08:00:00', '2026-01-01 08:00:00', 2)")
+
+    svc = TransportAppointmentService(ds)
+
+    with tenant_scope(1):
+        assert svc.get(1)['appointment_no'] == 'AP-1'
+        with pytest.raises(AppointmentError) as exc:
+            svc.get(2)
+        assert exc.value.code == APPOINTMENT_NOT_FOUND
+        assert svc._conflict_ids(
+            dock_resource_id=7,
+            start_at='2026-01-01 09:30:00',
+            end_at='2026-01-01 10:30:00', dims={}) == [1]
+        confirmed = svc.confirm(1)
+        assert confirmed['status'] == 'confirmed'
+
+    row2 = ds.query(
+        'SELECT status, tenant_id FROM transport_appointments '
+        'WHERE id = 2')[0]
+    assert row2['status'] == 'requested'
+    assert row2['tenant_id'] == 2
+
+    with tenant_scope(2):
+        assert svc.get(2)['appointment_no'] == 'AP-2'
+        with pytest.raises(AppointmentError) as exc:
+            svc.cancel(1, 'cancel')
+        assert exc.value.code == APPOINTMENT_NOT_FOUND
+        assert svc._conflict_ids(
+            dock_resource_id=7,
+            start_at='2026-01-01 09:30:00',
+            end_at='2026-01-01 10:30:00', dims={}) == [2]
+        assert svc.confirm(2)['status'] == 'confirmed'
+
+    assert ds.query(
+        'SELECT status FROM transport_appointments WHERE id = 1'
+    )[0]['status'] == 'confirmed'
+
+
+# ---------------------------------------------------------------------------
+# B40 trace_link_service
+# ---------------------------------------------------------------------------
+
+def test_trace_link_cross_tenant_isolated(tmp_path):
+    from meta.services.trace_link_service import link_hu, link_serial
+
+    ds = _ds(tmp_path, 'trace_link_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE document_serial_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, serial_id INTEGER, direction TEXT, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_hu_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, hu_id INTEGER, direction TEXT, '
+            'link_type TEXT, tentative INTEGER, qty REAL, org_id INTEGER, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+
+    with tenant_scope(1):
+        assert link_serial(ds, 'issue_order', 1, 10, 501, 'out') is True
+        assert link_serial(ds, 'issue_order', 1, 10, 501, 'out') is False
+        assert link_hu(
+            ds, 'issue_order', 1, 10, 9, 'out',
+            link_type='planned', qty=1.0) == 'inserted'
+
+    with tenant_scope(2):
+        # 租户 1 已存在同键链接，不得命中其幂等判定
+        assert link_serial(ds, 'issue_order', 1, 10, 501, 'out') is True
+        # 租户 1 的容器链接为 planned，升级 packed 不得改写对方行
+        assert link_hu(
+            ds, 'issue_order', 1, 10, 9, 'out',
+            link_type='packed', qty=2.0) == 'inserted'
+
+    serials = ds.query(
+        'SELECT tenant_id FROM document_serial_links ORDER BY id')
+    assert [r['tenant_id'] for r in serials] == [1, 2]
+    hus = ds.query(
+        'SELECT id, tenant_id, link_type, qty FROM document_hu_links '
+        'ORDER BY id')
+    assert [(r['tenant_id'], r['link_type'], r['qty']) for r in hus] == [
+        (1, 'planned', 1.0), (2, 'packed', 2.0)]
+
+    with tenant_scope(1):
+        assert link_serial(ds, 'issue_order', 1, 10, 501, 'out') is False
+        assert link_hu(
+            ds, 'issue_order', 1, 10, 9, 'out',
+            link_type='packed', qty=3.0) == 'promoted'
+
+    hus = ds.query(
+        'SELECT tenant_id, link_type, qty FROM document_hu_links '
+        'ORDER BY id')
+    assert [(r['tenant_id'], r['link_type'], r['qty']) for r in hus] == [
+        (1, 'packed', 3.0), (2, 'packed', 2.0)]
+
+
+# ---------------------------------------------------------------------------
+# B41 BatchTraceService
+# ---------------------------------------------------------------------------
+
+def test_batch_trace_cross_tenant_isolated(tmp_path):
+    from meta.services.batch_trace_service import BatchTraceService
+
+    ds = _ds(tmp_path, 'batch_trace_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE batches ('
+            'id INTEGER PRIMARY KEY, batch_no TEXT, item_id INTEGER, '
+            'org_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_numbers ('
+            'id INTEGER PRIMARY KEY, serial_no TEXT, item_id INTEGER, '
+            'batch_id INTEGER, usage_status TEXT, quality_status TEXT, '
+            'current_location_id INTEGER, shipped_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_units ('
+            'id INTEGER PRIMARY KEY, hu_no TEXT, status TEXT, '
+            'location_id INTEGER, parent_hu_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE handling_unit_items ('
+            'id INTEGER PRIMARY KEY, hu_id INTEGER, batch_id INTEGER, '
+            'serial_id INTEGER, content_type TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_serial_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, direction TEXT, serial_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE document_hu_links ('
+            'id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, '
+            'line_id INTEGER, direction TEXT, hu_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE hu_transactions ('
+            'id INTEGER PRIMARY KEY, hu_id INTEGER, txn_type TEXT, '
+            'serial_id INTEGER, child_hu_id INTEGER, doc_type TEXT, '
+            'doc_id INTEGER, line_id INTEGER, txn_at TEXT, '
+            'created_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        for tid, bid, sid, hud, doc_id in (
+                (1, 1, 10, 100, 5), (2, 2, 20, 200, 6)):
+            ds.execute(
+                "INSERT INTO batches (id, batch_no, item_id, org_id, "
+                "tenant_id) VALUES (?, ?, 900, 1, ?)",
+                [bid, 'LOT-%d' % tid, tid])
+            ds.execute(
+                "INSERT INTO serial_numbers (id, serial_no, item_id, "
+                "batch_id, tenant_id) VALUES (?, ?, 900, ?, ?)",
+                [sid, 'SN-%d' % sid, bid, tid])
+            ds.execute(
+                "INSERT INTO handling_units (id, hu_no, status, "
+                "location_id, tenant_id) VALUES (?, ?, 'closed', 7, ?)",
+                [hud, 'HU-%d' % hud, tid])
+            ds.execute(
+                "INSERT INTO handling_unit_items (id, hu_id, batch_id, "
+                "serial_id, content_type, tenant_id) "
+                "VALUES (?, ?, ?, ?, 'material', ?)",
+                [tid, hud, bid, sid, tid])
+            ds.execute(
+                "INSERT INTO document_serial_links (id, doc_type, doc_id, "
+                "line_id, serial_id, direction, tenant_id) "
+                "VALUES (?, 'shipment', ?, 1, ?, 'out', ?)",
+                [tid, doc_id, sid, tid])
+            ds.execute(
+                "INSERT INTO document_hu_links (id, doc_type, doc_id, "
+                "line_id, hu_id, direction, tenant_id) "
+                "VALUES (?, 'shipment', ?, 1, ?, 'out', ?)",
+                [tid, doc_id, hud, tid])
+            ds.execute(
+                "INSERT INTO hu_transactions (id, hu_id, txn_type, "
+                "serial_id, tenant_id) VALUES (?, ?, 'pack', ?, ?)",
+                [tid, hud, sid, tid])
+
+    svc = BatchTraceService(ds)
+
+    with tenant_scope(1):
+        r1 = svc.trace_batch(1)
+        assert r1['batch']['id'] == 1
+        assert [s['id'] for s in r1['serials']] == [10]
+        assert [h['id'] for h in r1['hus']] == [100]
+        assert [(d['serial_id'], d['hu_id']) for d in r1['documents']] == [
+            (10, None), (None, 100)]
+        assert [e['id'] for e in r1['events']] == [1]
+        assert svc.trace_batch(2) == {
+            'batch': None, 'serials': [], 'hus': [], 'documents': [],
+            'events': []}
+
+    with tenant_scope(2):
+        r2 = svc.trace_batch(2)
+        assert r2['batch']['id'] == 2
+        assert [s['id'] for s in r2['serials']] == [20]
+        assert [h['id'] for h in r2['hus']] == [200]
+        assert [(d['serial_id'], d['hu_id']) for d in r2['documents']] == [
+            (20, None), (None, 200)]
+        assert [e['id'] for e in r2['events']] == [2]
+        assert svc.trace_batch(1) == {
+            'batch': None, 'serials': [], 'hus': [], 'documents': [],
+            'events': []}
+
+
+# ---------------------------------------------------------------------------
+# B42 TransferOrderFromAllocationService
+# ---------------------------------------------------------------------------
+
+def test_transfer_order_from_allocation_cross_tenant_isolated(tmp_path):
+    from meta.services.transfer_order_from_allocation import (
+        ConversionError, TransferOrderFromAllocationService)
+
+    ds = _ds(tmp_path, 'transfer_from_alloc_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE demand_allocations ('
+            'id INTEGER PRIMARY KEY, demand_bo TEXT, demand_id INTEGER, '
+            'demand_line_id INTEGER, demand_line_no TEXT, qty REAL, '
+            'uom_id INTEGER, cost_center_id INTEGER, target_bo TEXT, '
+            'target_id INTEGER, target_line_id INTEGER, status TEXT, '
+            'updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE requisition_lines ('
+            'id INTEGER PRIMARY KEY, line_no INTEGER, item_id INTEGER, '
+            'qty REAL, uom_id INTEGER, need_date TEXT, '
+            'cost_center_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, scope_bo TEXT, level TEXT, code TEXT, '
+            'status TEXT, default_type_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items ('
+            'id INTEGER PRIMARY KEY, item_group_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        for tid, alloc_id, line_id, item_id, group_id, type_id in (
+                (1, 1, 10, 101, 7, 5), (2, 2, 20, 202, 8, 6)):
+            ds.execute(
+                "INSERT INTO demand_allocations (id, demand_bo, demand_id, "
+                "demand_line_id, demand_line_no, qty, uom_id, target_bo, "
+                "target_id, target_line_id, status, tenant_id) "
+                "VALUES (?, 'requisition', ?, ?, ?, 4.0, 1, NULL, NULL, "
+                "NULL, 'active', ?)",
+                [alloc_id, tid, line_id, 'R-1-%d' % line_id, tid])
+            ds.execute(
+                "INSERT INTO requisition_lines (id, line_no, item_id, qty, "
+                "uom_id, status, tenant_id) "
+                "VALUES (?, ?, ?, 4.0, 1, 'open', ?)",
+                [line_id, line_id, item_id, tid])
+            ds.execute(
+                "INSERT INTO type_definitions (id, scope_bo, level, code, "
+                "status, default_type_id, tenant_id) "
+                "VALUES (?, 'transfer_order', 'header', 'TRF_STD', "
+                "'active', ?, ?)",
+                [tid, type_id, tid])
+            ds.execute(
+                "INSERT INTO items (id, item_group_id, tenant_id) "
+                "VALUES (?, ?, ?)",
+                [item_id, group_id, tid])
+
+    svc = TransferOrderFromAllocationService(ds)
+
+    with tenant_scope(1):
+        allocs = svc._load_allocations([1])
+        assert [a['id'] for a in allocs] == [1]
+        with pytest.raises(ConversionError) as exc:
+            svc._load_allocations([2])
+        assert exc.value.code == 'ALLOCATION_NOT_FOUND'
+        lines = svc._load_demand_lines(allocs)
+        assert set(lines) == {10}
+        with pytest.raises(ConversionError) as exc:
+            svc._load_demand_lines(
+                [{'demand_bo': 'requisition', 'demand_line_id': 20}])
+        assert exc.value.code == 'DEMAND_LINE_NOT_FOUND'
+        assert svc._default_line_type_id(1) == 5
+        # type_definitions 为平台级类型表，不做租户过滤（属预期）
+        assert svc._default_line_type_id(2) == 6
+        assert svc._default_header_type_id() == 1
+        assert svc._item_group_ids([101, 202]) == {'101': 7}
+        allocs[0]['convert_qty'] = 4.0
+        svc._write_back(allocs, lines, 900, [
+            {'item_id': 101, 'uom_id': 1, 'transfer_order_line_id': 501}])
+
+    raw1 = ds.query(
+        'SELECT target_bo, target_id, target_line_id, qty, status '
+        'FROM demand_allocations WHERE id = 1')[0]
+    assert raw1['target_bo'] == 'transfer_order'
+    assert raw1['target_id'] == 900
+    assert raw1['target_line_id'] == 501
+    assert raw1['qty'] == 4.0
+    raw2 = ds.query(
+        'SELECT target_bo, target_id, target_line_id '
+        'FROM demand_allocations WHERE id = 2')[0]
+    assert raw2['target_bo'] is None
+    assert raw2['target_id'] is None
+    assert raw2['target_line_id'] is None
+
+    with tenant_scope(2):
+        allocs2 = svc._load_allocations([2])
+        assert [a['id'] for a in allocs2] == [2]
+        with pytest.raises(ConversionError) as exc:
+            svc._load_allocations([1])
+        assert exc.value.code == 'ALLOCATION_NOT_FOUND'
+        assert set(svc._load_demand_lines(allocs2)) == {20}
+        assert svc._default_line_type_id(2) == 6
+        assert svc._item_group_ids([101, 202]) == {'202': 8}
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -3542,6 +3888,8 @@ def test_all_case_tables_are_tenant_scoped():
         'demand_trace_links', 'hu_transactions', 'inventory_issue_lines',
         'store_shifts', 'delivery_lines', 'projects',
         'project_structure_baselines',
+        'transport_appointments', 'document_hu_links', 'batches',
+        'requisition_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

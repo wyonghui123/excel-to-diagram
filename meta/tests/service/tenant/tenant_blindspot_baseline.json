@@ -185,10 +185,6 @@
    "pct_dynamic": 13,
    "join_tenant": 0
   },
-  "meta/services/batch_trace_service.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
   "meta/services/batch_write_service.py": {
    "pct_dynamic": 3,
    "join_tenant": 0
@@ -587,18 +583,6 @@
   },
   "meta/services/territory_guard_service.py": {
    "pct_dynamic": 4,
-   "join_tenant": 0
-  },
-  "meta/services/trace_link_service.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/services/transfer_order_from_allocation.py": {
-   "pct_dynamic": 6,
-   "join_tenant": 0
-  },
-  "meta/services/transport_appointment_service.py": {
-   "pct_dynamic": 7,
    "join_tenant": 0
   },
   "meta/services/vendor_invoice_match/policies.py": {

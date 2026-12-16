@@ -14,6 +14,7 @@
 from datetime import datetime
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 SERIAL_LINK_TABLE = 'document_serial_links'
 HU_LINK_TABLE = 'document_hu_links'
@@ -22,12 +23,12 @@ HU_LINK_RANK = {'planned': 0, 'packed': 1, 'shipped': 2}
 
 def link_serial(ds, doc_type, doc_id, line_id, serial_id, direction) -> bool:
     """建单据行 ↔ 序列号链接；已存在返回 False（幂等）。"""
-    if ds.query(
+    if tenant_scoped_query(ds,
             'SELECT id FROM %s WHERE doc_type = ? AND line_id = ? '
             'AND serial_id = ?' % SERIAL_LINK_TABLE,
             [doc_type, line_id, serial_id]):
         return False
-    ds.execute(
+    tenant_scoped_execute(ds,
         'INSERT INTO %s (doc_type, doc_id, line_id, serial_id, direction, '
         "created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))"
         % SERIAL_LINK_TABLE,
@@ -38,7 +39,7 @@ def link_serial(ds, doc_type, doc_id, line_id, serial_id, direction) -> bool:
 def link_hu(ds, doc_type, doc_id, line_id, hu_id, direction,
             link_type='packed', qty=None, tentative=0, org_id=None) -> str:
     """建/推进单据行 ↔ 容器链接；返回 'inserted' / 'promoted' / 'qty' / 'kept'。"""
-    rows = ds.query(
+    rows = tenant_scoped_query(ds,
         'SELECT id, link_type FROM %s WHERE doc_type = ? AND doc_id = ? '
         'AND COALESCE(line_id, 0) = ? AND hu_id = ? AND direction = ?'
         % HU_LINK_TABLE,
@@ -47,19 +48,19 @@ def link_hu(ds, doc_type, doc_id, line_id, hu_id, direction,
         row = rows[0]
         current = row.get('link_type') or 'planned'
         if HU_LINK_RANK.get(link_type, 0) > HU_LINK_RANK.get(current, 0):
-            ds.execute(
+            tenant_scoped_execute(ds,
                 'UPDATE %s SET link_type = ?, qty = COALESCE(?, qty), '
                 'updated_at = ? WHERE id = ?' % HU_LINK_TABLE,
                 [link_type, qty, now_str(), row['id']])
             return 'promoted'
         if not _blank(qty):
-            ds.execute(
+            tenant_scoped_execute(ds,
                 'UPDATE %s SET qty = ?, updated_at = ? WHERE id = ?'
                 % HU_LINK_TABLE, [qty, now_str(), row['id']])
             return 'qty'
         return 'kept'
     now = now_str()
-    ds.execute(
+    tenant_scoped_execute(ds,
         'INSERT INTO %s (doc_type, doc_id, line_id, hu_id, direction, '
         'link_type, tentative, qty, org_id, created_at, updated_at) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % HU_LINK_TABLE,

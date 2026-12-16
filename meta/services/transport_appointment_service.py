@@ -33,6 +33,7 @@ from meta.core.state_machine_loader import get_state_machine
 from meta.services.transport_dims import dims_for_shipment
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +165,7 @@ class TransportAppointmentService:
                 APPOINTMENT_TIME_INVALID, '计划结束早于计划开始',
                 {'scheduled_start_at': start_at,
                  'scheduled_end_at': end_at})
-        if self.ds.query('SELECT id FROM %s WHERE appointment_no = ?' % TABLE,
+        if tenant_scoped_query(self.ds, 'SELECT id FROM %s WHERE appointment_no = ?' % TABLE,
                          [data.get('appointment_no')]):
             raise AppointmentError(
                 APPOINTMENT_NO_DUPLICATE, '预约号已存在',
@@ -177,7 +178,7 @@ class TransportAppointmentService:
 
         now = MetaRepository.now()
         with self.ds.transaction():
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (appointment_no, doc_ref_type, doc_ref_id, '
                 'handover_type, dock_resource_id, scheduled_start_at, '
                 'scheduled_end_at, status, org_id, note, created_by, '
@@ -252,7 +253,7 @@ class TransportAppointmentService:
                 org_id=row.get('org_id'), trace_id=trace_id,
                 exclude_id=row.get('id'),
                 inputs={'appointment_id': row.get('id')})
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET scheduled_start_at = ?, scheduled_end_at = ?, '
                 'updated_at = ? WHERE id = ?' % TABLE,
                 [str(scheduled_start_at),
@@ -281,7 +282,7 @@ class TransportAppointmentService:
                 org_id=row.get('org_id'), trace_id=trace_id,
                 exclude_id=row.get('id'),
                 inputs={'appointment_id': row.get('id')})
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET dock_resource_id = ?, updated_at = ? '
                 'WHERE id = ?' % TABLE,
                 [_to_int(dock_resource_id) or None, MetaRepository.now(),
@@ -292,7 +293,7 @@ class TransportAppointmentService:
     # 读
     # ------------------------------------------------------------------
     def get(self, appointment_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM %s WHERE id = ?' % TABLE,
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM %s WHERE id = ?' % TABLE,
                              [_to_int(appointment_id)])
         if not rows:
             raise AppointmentError(
@@ -331,7 +332,7 @@ class TransportAppointmentService:
         columns['updated_at'] = MetaRepository.now()
         assignments = ', '.join('%s = ?' % name for name in columns)
         with self.ds.transaction():
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'UPDATE %s SET %s WHERE id = ?' % (TABLE, assignments),
                 list(columns.values()) + [_to_int(row.get('id'))])
         return self.get(row.get('id'))
@@ -387,7 +388,7 @@ class TransportAppointmentService:
         if exclude_id is not None:
             sql += ' AND id <> ?'
             params.append(_to_int(exclude_id))
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         return [row.get('id') for row in rows
                 if _overlaps(row.get('scheduled_start_at'),
                              row.get('scheduled_end_at'),

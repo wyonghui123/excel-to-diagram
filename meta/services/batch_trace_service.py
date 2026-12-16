@@ -11,6 +11,7 @@
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import as_int
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 
 def _as_int(value: Any) -> int:
@@ -34,14 +35,15 @@ class BatchTraceService:
     # ------------------------------------------------------------------
     # 内部查询
     # ------------------------------------------------------------------
-    def _query(self, sql: str, params: List[Any]) -> List[Dict[str, Any]]:
+    def _tenant_scoped_query(self, sql: str,
+                             params: List[Any]) -> List[Dict[str, Any]]:
         try:
-            return list(self.ds.query(sql, params))
+            return list(tenant_scoped_query(self.ds, sql, params))
         except Exception:  # noqa: BLE001 - 旧库缺表按空结果处理
             return []
 
     def _batch(self, batch_id: int) -> Optional[Dict[str, Any]]:
-        rows = self._query(
+        rows = self._tenant_scoped_query(
             'SELECT * FROM %s WHERE id = ?' % MetadataResolver.table_name('batch'),
             [batch_id])
         return rows[0] if rows else None
@@ -49,7 +51,7 @@ class BatchTraceService:
     def _serials(self, batch_id: int, limit: int, offset: int,
                  backward: bool) -> List[Dict[str, Any]]:
         order = 'DESC' if backward else 'ASC'
-        return self._query(
+        return self._tenant_scoped_query(
             'SELECT id, serial_no, item_id, batch_id, usage_status, '
             'quality_status, current_location_id, shipped_at '
             'FROM %s WHERE batch_id = ? ORDER BY id %s LIMIT ? OFFSET ?'
@@ -72,13 +74,13 @@ class BatchTraceService:
                MetadataResolver.table_name('handling_unit'),
                ' OR '.join(clauses)))
         params.append(limit)
-        return self._query(sql, params)
+        return self._tenant_scoped_query(sql, params)
 
     def _documents(self, serial_ids: List[int],
                    hu_ids: List[int], limit: int) -> List[Dict[str, Any]]:
         documents: List[Dict[str, Any]] = []
         if serial_ids:
-            documents.extend(self._query(
+            documents.extend(self._tenant_scoped_query(
                 'SELECT doc_type, doc_id, line_id, direction, serial_id, '
                 'NULL AS hu_id FROM %s WHERE serial_id IN (%s) '
                 'ORDER BY id LIMIT ?'
@@ -86,7 +88,7 @@ class BatchTraceService:
                    ','.join('?' * len(serial_ids))),
                 list(serial_ids) + [limit]))
         if hu_ids:
-            documents.extend(self._query(
+            documents.extend(self._tenant_scoped_query(
                 'SELECT doc_type, doc_id, line_id, direction, NULL AS serial_id, '
                 'hu_id FROM %s WHERE hu_id IN (%s) ORDER BY id LIMIT ?'
                 % (MetadataResolver.table_name('document_hu_link'),
@@ -107,7 +109,7 @@ class BatchTraceService:
         if not clauses:
             return []
         params.append(limit)
-        return self._query(
+        return self._tenant_scoped_query(
             'SELECT id, hu_id, txn_type, serial_id, child_hu_id, doc_type, '
             'doc_id, line_id, txn_at, created_at FROM %s '
             'WHERE %s ORDER BY id DESC LIMIT ?'
