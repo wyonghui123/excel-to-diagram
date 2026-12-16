@@ -806,3 +806,51 @@ def test_g_gen_9_routing_dry_run_zero_side_effect_and_force_rejected():
     for token in ('force_location_id', '_ensure_location_scope',
                   'dry_run', 'allowed_location_ids'):
         assert token in api_body, token
+
+
+def test_g_gen_o4_orders_do_not_store_member_detail():
+    """O4-T6 架构守卫：订单域不写会员明细（积分/等级/身份只归会员域）。"""
+    member_tables = ('member_accounts', 'member_identities',
+                     'member_growth_ledgers', 'member_tiers',
+                     'member_consents', 'member_merge_logs')
+    write_re = re.compile(
+        r'(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(%s)\b'
+        % '|'.join(member_tables), re.IGNORECASE)
+    orm_write_re = re.compile(
+        r'\.(insert|update|delete|execute)\(\s*[\'"](%s)[\'"]'
+        % '|'.join(member_tables), re.IGNORECASE)
+    order_files = sorted(
+        p for p in (REPO_ROOT / 'meta' / 'services').glob('*.py')
+        if p.name.startswith(('omni_', 'channel_'))
+        and not p.name.startswith('omni_member'))
+    assert order_files
+    for path in order_files:
+        text = path.read_text(encoding='utf-8')
+        assert write_re.search(text) is None, path.name
+        assert orm_write_re.search(text) is None, path.name
+    # 订单扩展迁移不得给订单/交易表加会员明细列
+    for path in sorted((REPO_ROOT / 'meta' / 'migrations').glob(
+            'v58[0-9]__omni_*.py')):
+        text = path.read_text(encoding='utf-8')
+        assert re.search(
+            r'ALTER\s+TABLE\s+(sales_orders|retail_transactions|'
+            r'sales_order_lines)\s+ADD\s+COLUMN\s+\w*(member|points|tier|growth)',
+            text, re.IGNORECASE) is None, path.name
+
+
+def test_g_gen_o4_member_does_not_reuse_customer_accounts():
+    """O4-T6 架构守卫：会员域不复用 customer_accounts（独立 member_* + parties）。"""
+    member_files = sorted(
+        p for p in (REPO_ROOT / 'meta' / 'services').glob('member_*.py'))
+    assert member_files
+    for path in member_files:
+        text = path.read_text(encoding='utf-8')
+        assert 'customer_accounts' not in text, path.name
+    v587_text = (REPO_ROOT / 'meta' / 'migrations' /
+                 'v587__omni_member_metadata.py').read_text(encoding='utf-8')
+    assert 'customer_accounts' not in v587_text
+    assert 'CREATE TABLE IF NOT EXISTS member_accounts' in v587_text
+    assert 'party_id' in v587_text
+    api_text = (REPO_ROOT / 'meta' / 'api' / 'member_api.py').read_text(
+        encoding='utf-8')
+    assert 'customer_accounts' not in api_text

@@ -483,7 +483,8 @@ class MemberGrowthService:
                 'tier': self._tier_snapshot(member),
                 'hits': [],
             }
-        # 平台渠道积分同步需 points_sync 能力（fail-closed）
+        # 平台渠道积分同步需 points_sync 能力（fail-closed；limited 降级标记）
+        capability = None
         member_channel = payload.get('member_channel')
         if member_channel:
             from meta.services.member_identity_service import (
@@ -494,7 +495,7 @@ class MemberGrowthService:
                                 '渠道非法: %s' % member_channel,
                                 details={'channel': member_channel})
             if member_channel not in SELF_CHANNELS:
-                MemberIdentityService(self.ds).ensure_capability(
+                capability = MemberIdentityService(self.ds).ensure_capability(
                     member_channel, 'points_sync')
 
         paid_amount = max(0.0, as_float(payload.get('paid_amount')))
@@ -567,7 +568,7 @@ class MemberGrowthService:
                 'points': 0.0, 'growth': 0.0,
                 'balance': self._compute_balances(member_id),
                 'tier': self._tier_snapshot(self._member(member_id)),
-                'hits': hit_summaries,
+                'hits': hit_summaries, 'capability': capability,
             }
         result = self.post_entry({
             'member_id': member_id, 'change_type': 'earn',
@@ -587,6 +588,7 @@ class MemberGrowthService:
         result['points'] = points
         result['growth'] = growth
         result['hits'] = hit_summaries
+        result['capability'] = capability
         return result
 
     # ------------------------------------------------------------------ 退货冲正

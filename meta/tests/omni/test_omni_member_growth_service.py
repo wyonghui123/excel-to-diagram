@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS person_profiles (
     created_by VARCHAR(50),
     updated_by VARCHAR(50)
 );
+CREATE TABLE IF NOT EXISTS tasks (
+    id VARCHAR(200) PRIMARY KEY, code VARCHAR(200),
+    title VARCHAR(200) NOT NULL, description TEXT, type VARCHAR(200),
+    status VARCHAR(200) DEFAULT 'pending', priority VARCHAR(200),
+    executor_type VARCHAR(200), task_kind VARCHAR(40), inputs TEXT,
+    created_at TEXT
+);
 """
 
 
@@ -240,3 +247,97 @@ def test_expire_points_job_and_idempotency(env):
         "SELECT COUNT(*) FROM member_growth_ledgers WHERE member_id=? "
         "AND change_type='expire'", (mid,)).fetchone()[0]
     assert expire_rows == 1
+
+
+def test_limited_capability_degrades_and_inactive_or_expired_rejects(env):
+    conn, _ds, accounts, growth = env
+    mid = _member(accounts, phone='13800138107')['id']
+    payload = {
+        'member_id': mid, 'event': 'order_completed',
+        'source_doc_type': 'sales_order', 'source_doc_id': 9201,
+        'paid_amount': 100, 'shipping_amount': 0,
+        'channel': 'all', 'order_source': 'ecommerce',
+        'member_tier_rank': 0, 'member_channel': 'taobao',
+    }
+
+    def _set(status, enabled=1, valid_to=None, note=None):
+        conn.execute(
+            "UPDATE member_channel_capabilities SET support_status=?, "
+            "is_enabled=?, valid_to=?, limitation_note=? WHERE "
+            "channel_code='taobao' AND capability='points_sync'",
+            (status, enabled, valid_to, note))
+        conn.commit()
+
+    # limited = 允许但降级标记（原样回传 capability 行）
+    _set('limited', note='仅同步历史积分')
+    degraded = growth.earn_for_order(payload, actor='tester')
+    assert degraded['posted'] is True
+    assert degraded['capability']['support_status'] == 'limited'
+    assert degraded['capability']['limitation_note'] == '仅同步历史积分'
+
+    # 拒绝路径：unsupported / 停用 / 过期（fail-closed）
+    cases = (
+        ('unsupported', 1, None),
+        ('limited', 0, None),
+        ('supported', 1, '2021-01-01 00:00:00'),
+    )
+    for idx, (status, enabled, valid_to) in enumerate(cases):
+        _set(status, enabled, valid_to)
+        with pytest.raises(OmniError) as exc:
+            growth.earn_for_order(dict(payload, source_doc_id=9300 + idx))
+        assert exc.value.code == 'MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED'
+        assert exc.value.details['configured'] is True
+
+    _set('supported')
+    ok = growth.earn_for_order(dict(payload, source_doc_id=9400),
+                               actor='tester')
+    assert ok['posted'] is True
+    assert ok['capability']['support_status'] == 'supported'
+    total = conn.execute(
+        "SELECT COUNT(*) FROM member_growth_ledgers WHERE member_id=? "
+        "AND change_type='earn'", (mid,)).fetchone()[0]
+    assert total == 2
+
+
+def test_concurrent_duplicate_posting_and_overspend_guard(env):
+    conn, _ds, accounts, growth = env
+    mid = _member(accounts, phone='13800138108')['id']
+    growth.post_entry({
+        'member_id': mid, 'change_type': 'earn', 'points_delta': 100,
+        'growth_delta': 100, 'biz_key': 'race:earn:1',
+    })
+    # 并发同 biz_key：后到者走幂等分支，不重复计分
+    dup = growth.post_entry({
+        'member_id': mid, 'change_type': 'earn', 'points_delta': 100,
+        'growth_delta': 100, 'biz_key': 'race:earn:1',
+    })
+    assert dup['idempotent'] is True
+    assert dup['balance']['points_balance'] == 100.0
+
+    # 余额重算在事务内执行：两次减分不超扣
+    growth.redeem(mid, 60, 'race:redeem:1')
+    with pytest.raises(OmniError) as exc:
+        growth.redeem(mid, 60, 'race:redeem:2')
+    assert exc.value.code == 'MEMBER_POINTS_INSUFFICIENT'
+    assert exc.value.http_status == 409
+    assert exc.value.details['points_balance'] == 40.0
+    # 失败分支回滚：不落流水、余额保持 40，并生成人工处理任务
+    redeem_rows = conn.execute(
+        "SELECT COUNT(*) FROM member_growth_ledgers WHERE member_id=? "
+        "AND change_type='redeem'", (mid,)).fetchone()[0]
+    assert redeem_rows == 1
+    assert growth._compute_balances(mid)['points_balance'] == 40.0
+    task_rows = conn.execute(
+        "SELECT COUNT(*) FROM tasks WHERE task_kind="
+        "'member_points_insufficient'").fetchone()[0]
+    assert task_rows == 1
+
+    # 负向 adjust 越界同样拒绝，不允许负余额
+    with pytest.raises(OmniError) as exc2:
+        growth.adjust(mid, -41, 0, 'race:adjust:neg')
+    assert exc2.value.code == 'MEMBER_POINTS_INSUFFICIENT'
+    assert growth._compute_balances(mid)['points_balance'] == 40.0
+    ledger_total = conn.execute(
+        "SELECT COUNT(*) FROM member_growth_ledgers WHERE member_id=?",
+        (mid,)).fetchone()[0]
+    assert ledger_total == 2
