@@ -287,6 +287,23 @@ class DeliveryChangeService:
             cr_row.get('target_object_id'), cr_row.get('reason_code'),
             changed_fields=header_fields, line_rows=line_rows)
 
+    # ------------------------------------------------------------------ 头字段落库
+    def apply_fields(self, delivery_id: Any, changes: Dict[str, Any],
+                     moment: Optional[str] = None) -> None:
+        """A/B 阶段头字段落库并递增 revision_no（交付域统一写 deliveries）。"""
+        updates = dict(changes or {})
+        if not updates:
+            return
+        try:
+            header = self.ds.find_by_id(DELIVERY_TABLE, delivery_id) or {}
+        except Exception:  # noqa: BLE001
+            header = {}
+        if 'revision_no' in header:
+            updates['revision_no'] = int(header.get('revision_no') or 0) + 1
+        if moment:
+            updates['updated_at'] = moment
+        self.ds.update(DELIVERY_TABLE, delivery_id, updates)
+
     # ------------------------------------------------------------------ 面单作废
     def void_labels(self, delivery_id: Any, change_request_id: Any = None,
                     reason_code: Any = REASON_REROUTE) -> Dict[str, Any]:

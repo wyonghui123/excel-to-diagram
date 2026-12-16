@@ -360,3 +360,44 @@ def test_g_gen_4_channel_waybill_single_writer():
                           flow_text, re.IGNORECASE)) == 1
     assert len(re.findall(r'UPDATE\s+deliveries\b',
                           flow_text, re.IGNORECASE)) == 1
+
+
+def test_g_gen_5_order_change_through_change_requests():
+    """G-GEN-5: 取消/改址/拦截仅经 change_requests；渠道服务只做薄适配。"""
+    channel_text = (REPO_ROOT / 'meta' / 'services' /
+                    'channel_order_change_service.py').read_text(
+                        encoding='utf-8')
+    omni_path = (REPO_ROOT / 'meta' / 'services' /
+                 'omni_order_change_service.py')
+    assert omni_path.exists()
+    omni_text = omni_path.read_text(encoding='utf-8')
+    # 渠道服务禁止直接改订单状态为取消 / 直接释放预占 / 直接写 change_requests
+    forbidden = (
+        r'UPDATE\s+sales_orders\b',
+        r'apply_state\s*\(',
+        r'\.release_order_locks\s*\(',
+        r'\.release_hold\s*\(',
+        r'(?:_insert_row|_update_row)\(\s*CR_TABLE',
+    )
+    for pattern in forbidden:
+        assert re.search(pattern, channel_text, re.IGNORECASE) is None, \
+            'channel_order_change_service.py 越权: %s' % pattern
+    # 渠道服务委托 OMS 域统一变更服务
+    assert 'OmniOrderChangeService' in channel_text
+    assert 'self.omni.cancel_order(' in channel_text
+    assert 'self.omni.request_address_change(' in channel_text
+    assert 'self.omni.record_change_result(' in channel_text
+    # OMS 域服务统一经 change_requests 闭环（取消 target=sales_order，改址 target=delivery）
+    assert re.search(r'(?m)^(?:from|import)\s+.*\bchannel_', omni_text) is None
+    assert 'CR_TABLE' in omni_text
+    assert re.search(r'_insert_row\(\s*CR_TABLE', omni_text)
+    assert re.search(r'_update_row\(\s*CR_TABLE', omni_text)
+    assert "'sales_order'" in omni_text
+    assert "'delivery'" in omni_text
+    assert "'change_requests'" in omni_text or 'change_requests' in omni_text
+    assert 'release_order_locks(' in omni_text
+    assert 'release_hold(' in omni_text
+    assert 'apply_state(' in omni_text
+    # 三阶段门禁由交付域判定（OMS 域服务不重复实现）
+    assert 'delivery_change.classify_stage(' in omni_text
+    assert 'delivery_change.validate_request(' in omni_text
