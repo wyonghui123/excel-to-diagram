@@ -1,0 +1,542 @@
+{
+  "assets": [
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "calc_procedure_id",
+        "element_type",
+        "rate_type_id"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "calc_procedure_step",
+      "owner_field": "",
+      "priority_fields": [
+        "seq"
+      ],
+      "schema": "calc_procedure_step.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "calc_procedure_steps",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "procedure_type"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "calc_procedure",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "calc_procedure.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "calc_procedures",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/control_parameter_service.py"
+      ],
+      "dimensions": [
+        "code",
+        "domain",
+        "target_bo"
+      ],
+      "domain": "parameter",
+      "layer": "L2",
+      "object_id": "control_parameter_def",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "control_parameter_def.yaml",
+      "seed_sources": [
+        "meta/scripts/init_sales_config_seed.py"
+      ],
+      "status_field": "status",
+      "table": "control_parameter_defs",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/control_parameter_service.py"
+      ],
+      "dimensions": [
+        "control_parameter_id",
+        "org_id",
+        "document_type_id",
+        "line_type_id",
+        "item_group_id"
+      ],
+      "domain": "parameter",
+      "layer": "L2",
+      "object_id": "control_parameter_value",
+      "owner_field": "",
+      "priority_fields": [
+        "specificity_rank"
+      ],
+      "schema": "control_parameter_value.yaml",
+      "seed_sources": [
+        "meta/scripts/init_sales_config_seed.py"
+      ],
+      "status_field": "status",
+      "table": "control_parameter_values",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/currency_rate_guard_service.py"
+      ],
+      "dimensions": [
+        "currency_id",
+        "to_currency_id",
+        "rate_type"
+      ],
+      "domain": "parameter",
+      "layer": "L2",
+      "object_id": "currency_rate",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "currency_rate.yaml",
+      "seed_sources": [
+        "meta/scripts/init_sales_config_seed.py"
+      ],
+      "status_field": "",
+      "table": "currency_rates",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "valid_from"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/api/filter_variant_api.py"
+      ],
+      "dimensions": [
+        "user_id",
+        "object_type"
+      ],
+      "domain": "preference",
+      "layer": "L3",
+      "object_id": "filter_variant",
+      "owner_field": "user_id",
+      "priority_fields": [],
+      "schema": "filter_variant.yaml",
+      "seed_sources": [],
+      "status_field": "",
+      "table": "filter_variants",
+      "tenant_scoped": true,
+      "upgrade_policy": "tenant_owned_runtime",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/control_parameter_service.py"
+      ],
+      "dimensions": [
+        "document_type_id",
+        "item_group_id"
+      ],
+      "domain": "parameter",
+      "layer": "L2",
+      "object_id": "line_type_assignment",
+      "owner_field": "",
+      "priority_fields": [
+        "specificity_rank"
+      ],
+      "schema": "line_type_assignment.yaml",
+      "seed_sources": [
+        "meta/scripts/init_sales_config_seed.py"
+      ],
+      "status_field": "status",
+      "table": "line_type_assignments",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "code"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "lookup_sequence",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "lookup_sequence.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "lookup_sequences",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_determination_service.py"
+      ],
+      "dimensions": [
+        "sales_org_id",
+        "order_type_id"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "pricing_determination",
+      "owner_field": "",
+      "priority_fields": [
+        "seq"
+      ],
+      "schema": "pricing_determination.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "status",
+      "table": "pricing_determinations",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "valid_from",
+        "valid_to"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "period_type"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "pricing_period",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "pricing_period.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "pricing_periods",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "rate_card_id",
+        "job_role",
+        "skill_level"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "rate_card_line",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "rate_card_line.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "rate_card_lines",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "supplier_party_id",
+        "currency_code"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "rate_card",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "rate_card.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "status",
+      "table": "rate_cards",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "valid_from",
+        "valid_to"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "rate_table_id",
+        "key_schema_id",
+        "rate_type_id",
+        "keys"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "rate_record",
+      "owner_field": "",
+      "priority_fields": [
+        "priority"
+      ],
+      "schema": "rate_record.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "status",
+      "table": "rate_records",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "valid_from",
+        "valid_to"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "type",
+        "currency",
+        "owner_org_id",
+        "party_id"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "rate_table",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "rate_table.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "status",
+      "table": "rate_tables",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/pricing_service.py"
+      ],
+      "dimensions": [
+        "code"
+      ],
+      "domain": "pricing",
+      "layer": "L2",
+      "object_id": "rate_type",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "rate_type.yaml",
+      "seed_sources": [
+        "meta/core/pricing_seed.py"
+      ],
+      "status_field": "",
+      "table": "rate_types",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/sourcing_service.py"
+      ],
+      "dimensions": [
+        "item_group_id",
+        "item_id",
+        "org_id"
+      ],
+      "domain": "sourcing",
+      "layer": "L2",
+      "object_id": "sourcing_mode_policy",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "sourcing_mode_policy.yaml",
+      "seed_sources": [
+        "meta/migrations/v341__sourcing_mode_policy_seed.py"
+      ],
+      "status_field": "status",
+      "table": "sourcing_mode_policies",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": []
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/sourcing_service.py"
+      ],
+      "dimensions": [
+        "rule_id",
+        "scope_type",
+        "scope_ref_id"
+      ],
+      "domain": "sourcing",
+      "layer": "L2",
+      "object_id": "sourcing_rule_assignment",
+      "owner_field": "",
+      "priority_fields": [
+        "specificity_rank",
+        "seq"
+      ],
+      "schema": "sourcing_rule_assignment.yaml",
+      "seed_sources": [
+        "meta/migrations/v340__sourcing_rule_seed.py"
+      ],
+      "status_field": "status",
+      "table": "sourcing_rule_assignments",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "effectivity_start",
+        "effectivity_end"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/sourcing_service.py"
+      ],
+      "dimensions": [
+        "rule_id",
+        "source_type"
+      ],
+      "domain": "sourcing",
+      "layer": "L2",
+      "object_id": "sourcing_rule_line",
+      "owner_field": "",
+      "priority_fields": [
+        "seq",
+        "rank"
+      ],
+      "schema": "sourcing_rule_line.yaml",
+      "seed_sources": [
+        "meta/migrations/v340__sourcing_rule_seed.py"
+      ],
+      "status_field": "",
+      "table": "sourcing_rule_lines",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "effectivity_start",
+        "effectivity_end"
+      ]
+    },
+    {
+      "audit_enabled": true,
+      "consumers": [
+        "meta/services/sourcing_service.py"
+      ],
+      "dimensions": [
+        "rule_usage"
+      ],
+      "domain": "sourcing",
+      "layer": "L2",
+      "object_id": "sourcing_rule",
+      "owner_field": "",
+      "priority_fields": [],
+      "schema": "sourcing_rule.yaml",
+      "seed_sources": [
+        "meta/migrations/v340__sourcing_rule_seed.py"
+      ],
+      "status_field": "status",
+      "table": "sourcing_rules",
+      "tenant_scoped": true,
+      "upgrade_policy": "template_insert_defaults_only",
+      "validity_fields": [
+        "effectivity_start",
+        "effectivity_end"
+      ]
+    }
+  ],
+  "config_prefixes": [
+    "pricing_",
+    "calc_",
+    "lookup_sequence",
+    "rate_",
+    "sourcing_",
+    "control_parameter_",
+    "line_type_assignment",
+    "currency_rate",
+    "filter_variant"
+  ],
+  "date": "2026-12-16",
+  "digest": "226aad6c59014156203fe7e502be56e337389a8ec197f8a05807b15a5a2b90c4",
+  "excluded_tables": [
+    {
+      "reason": "定价计算结果明细（事实数据），非配置",
+      "schema": "calc_detail.yaml",
+      "table": "calc_details"
+    },
+    {
+      "reason": "定价计算结果头（事实数据），非配置",
+      "schema": "calc_result.yaml",
+      "table": "calc_results"
+    }
+  ],
+  "generator": "meta/tools/rule_data_config_matrix.py",
+  "summary": {
+    "assets": 19,
+    "by_domain": {
+      "parameter": 4,
+      "preference": 1,
+      "pricing": 10,
+      "sourcing": 4
+    },
+    "by_layer": {
+      "L2": 18,
+      "L3": 1
+    },
+    "excluded": 2
+  }
+}
