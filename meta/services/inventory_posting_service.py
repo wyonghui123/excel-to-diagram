@@ -35,7 +35,7 @@ from meta.services.stock_segment_service import (
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str, today_str
 from meta.core.tenant_sql_guard import (
-    tenant_scoped_execute, tenant_scoped_query,
+    tenant_condition, tenant_scoped_execute, tenant_scoped_query,
 )
 
 logger = logging.getLogger(__name__)
@@ -533,8 +533,14 @@ class InventoryPostingService:
             'stock_segment_type', 'project_id', 'project_task_id',
             'sales_order_line_id', 'owner_party_id', 'custodian_party_id'))
         for org in org_ids:
+            scope_sql, scope_params = tenant_condition(TX_TABLE, self.ds)
             select_sql = InventoryAgingService.first_received_date_sql(
-                org_filter=True)
+                org_filter=True, data_source=self.ds,
+                tenant_id=scope_params[0] if scope_params else None)
+            params = [org, org, org]
+            if scope_sql:
+                tid = scope_params[0]
+                params = [org, tid, org, tid, org]
             tenant_scoped_execute(
                 self.ds,
                 'UPDATE %s AS b SET first_received_date = '
@@ -542,7 +548,7 @@ class InventoryPostingService:
                 'WHERE %s AND b.org_id = ? AND b.qty_on_hand > 0 '
                 'AND a.first_received_date IS NOT NULL'
                 % (BAL_TABLE, select_sql, match),
-                [org, org, org])
+                params)
 
     def rebuild_reserved_qty(self, org_id: Any = None) -> int:
         """由 inventory_reservations 汇总回写 qty_reserved（唯一写入口）。"""

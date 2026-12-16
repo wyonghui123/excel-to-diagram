@@ -110,8 +110,9 @@ def load_item_rules(conn: sqlite3.Connection, tenant_id: int) -> Dict[str, Any]:
             'source_codes': {row[0] for row in rows},
             'calc_types': {row[0]: row[1] for row in rows},
         }
-    if not conn.execute('SELECT 1 FROM %s LIMIT 1' % TABLE).fetchone():
+    if not conn.execute('SELECT 1 FROM payroll_items LIMIT 1').fetchone():
         # 整体未播种（旧库 / 最小夹具）：迁移期回退
+        # 该探针必须跨租户判定“整表是否有行”，不按当前租户过滤
         return _legacy_rules()
     raise ValueError('%s: 租户 %s 在工资项字典中无行' % (CODE_DICTIONARY_EMPTY, tenant_id))
 
@@ -135,8 +136,9 @@ def load_unit_codes(conn: sqlite3.Connection) -> tuple:
         return _LEGACY_UNITS
     if rows:
         return tuple(row[0] for row in rows)
+    # enum_types 是平台字典表（无 tenant_id），按声明 id 探针即可
     declared = _has_table(conn, ENUM_TYPE_TABLE) and conn.execute(
-        'SELECT 1 FROM %s WHERE id = ?' % ENUM_TYPE_TABLE, (UNIT_ENUM_TYPE,)).fetchone()
+        'SELECT 1 FROM enum_types WHERE id = ?', (UNIT_ENUM_TYPE,)).fetchone()
     if not declared:
         return _LEGACY_UNITS
     raise ValueError('%s: 枚举 %s 无可用值' % (CODE_UNIT_ENUM_EMPTY, UNIT_ENUM_TYPE))

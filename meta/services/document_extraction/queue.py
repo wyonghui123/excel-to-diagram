@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from meta.core.meta_repository import MetaRepository
+from meta.core.tenant_context import is_system_scope
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import constants as C
 from meta.services.document_extraction import engine as extraction_engine
 from meta.services.document_extraction import profile as profile_mod
@@ -100,8 +102,14 @@ def get(ds, extraction_id: int,
     sql = 'SELECT * FROM %s WHERE id = ?' % TABLE
     params: list = [extraction_id]
     if tenant_id is not None:
-        sql += ' AND tenant_id = ?'
-        params.append(tenant_id)
+        scope_sql, scope_params = tenant_condition(
+            TABLE, ds, tenant_id=tenant_id)
+        if scope_sql:
+            sql += ' AND ' + scope_sql
+            params.extend(scope_params)
+        else:
+            sql += ' AND tenant_id = ?'
+            params.append(tenant_id)
     return _one(ds.execute(sql, tuple(params)))
 
 
@@ -225,9 +233,18 @@ def claim_next(ds) -> Optional[Dict[str, Any]]:
     """取一条 queued 并置 running（attempts +1）。无任务返回 None。"""
     ds.begin_transaction()
     try:
-        row = _one(ds.execute(
-            'SELECT * FROM %s WHERE status = ? ORDER BY created_at, id '
-            'LIMIT 1' % TABLE, (C.STATUS_QUEUED,)))
+        # 跨租户 worker 在 system_scope 下领取；否则按当前租户隔离
+        if is_system_scope():
+            scope_sql, scope_params = '', []
+        else:
+            scope_sql, scope_params = tenant_condition(TABLE, ds)
+        sql = 'SELECT * FROM %s WHERE status = ?' % TABLE
+        params = [C.STATUS_QUEUED]
+        if scope_sql:
+            sql += ' AND ' + scope_sql
+            params.extend(scope_params)
+        sql += ' ORDER BY created_at, id LIMIT 1'
+        row = _one(ds.execute(sql, tuple(params)))
         if row is None:
             ds.commit()
             return None
@@ -252,9 +269,18 @@ def requeue_stale(ds, *, minutes: int = STALE_MINUTES) -> int:
     """回收 started_at 超时的 running 行（进程崩溃 / 被 kill）。"""
     cutoff = (datetime.now() - timedelta(minutes=minutes)).strftime(
         '%Y-%m-%d %H:%M:%S')
-    rows = _rows(ds.execute(
-        "SELECT * FROM %s WHERE status = ? AND started_at IS NOT NULL "
-        "AND started_at < ?" % TABLE, (C.STATUS_RUNNING, cutoff)))
+    # 跨租户 worker 在 system_scope 下回收；否则按当前租户隔离
+    if is_system_scope():
+        scope_sql, scope_params = '', []
+    else:
+        scope_sql, scope_params = tenant_condition(TABLE, ds)
+    sql = ("SELECT * FROM %s WHERE status = ? AND started_at IS NOT NULL "
+           "AND started_at < ?" % TABLE)
+    params = [C.STATUS_RUNNING, cutoff]
+    if scope_sql:
+        sql += ' AND ' + scope_sql
+        params.extend(scope_params)
+    rows = _rows(ds.execute(sql, tuple(params)))
     for row in rows:
         attempts = int(row.get('attempts') or 0)
         if attempts >= C.MAX_ATTEMPTS:

@@ -92,22 +92,26 @@ class PermissionAuditService:
             'consistency_warnings': []
         }
         
+        ur_clause, ur_params = tenant_condition(
+            'user_permission_sets', self.ds, column_prefix='ur.')
+        ur_suffix = (' AND ' + ur_clause) if ur_clause else ''
+
         # 1. 获取用户角色
-        cursor = self.ds.execute("""
-            SELECT r.* FROM permission_sets r
-            INNER JOIN user_permission_sets ur ON r.id = ur.permission_set_id
-            WHERE ur.user_id = ?
-        """, [user_id])
+        cursor = self.ds.execute(
+            "SELECT r.* FROM permission_sets r "
+            "INNER JOIN user_permission_sets ur ON r.id = ur.permission_set_id "
+            "WHERE ur.user_id = ?" + ur_suffix,
+            [user_id] + list(ur_params))
         summary['roles'] = self._rows_to_dicts(cursor)
         
         # 2. 获取功能权限
-        cursor = self.ds.execute("""
-            SELECT DISTINCT p.code, p.name
-            FROM permissions p
-            INNER JOIN permission_set_permissions rp ON p.id = rp.permission_id
-            INNER JOIN user_permission_sets ur ON rp.permission_set_id = ur.permission_set_id
-            WHERE ur.user_id = ?
-        """, [user_id])
+        cursor = self.ds.execute(
+            "SELECT DISTINCT p.code, p.name FROM permissions p "
+            "INNER JOIN permission_set_permissions rp ON p.id = rp.permission_id "
+            "INNER JOIN user_permission_sets ur "
+            "  ON rp.permission_set_id = ur.permission_set_id "
+            "WHERE ur.user_id = ?" + ur_suffix,
+            [user_id] + list(ur_params))
         summary['function_permissions'] = [
             {'code': row[0], 'name': row[1]} for row in cursor.fetchall()
         ]

@@ -18,6 +18,7 @@ from meta.core.pii_access_audit import (
     write_audit,
 )
 from meta.core.sql_paging import page_query
+from meta.core.tenant_sql_guard import tenant_condition
 
 #: 允许返回给前端的元数据列（白名单）
 AUDIT_COLUMNS = (
@@ -44,10 +45,11 @@ DEFAULT_PAGE_SIZE = 20
 QUERY_OBJECT_TYPE = 'access_audit'
 
 
-def _build_where(tenant_id: int, from_ts: str, to_ts: str,
+def _build_where(tenant_clause: str, tenant_params: List[Any],
+                 from_ts: str, to_ts: str,
                  filters: Dict[str, Any]) -> Tuple[str, List[Any]]:
-    clauses = ['tenant_id = ?', 'created_at >= ?', 'created_at <= ?']
-    params: List[Any] = [int(tenant_id), from_ts, to_ts]
+    clauses = [tenant_clause, 'created_at >= ?', 'created_at <= ?']
+    params: List[Any] = list(tenant_params) + [from_ts, to_ts]
     for key, column in FILTER_COLUMNS.items():
         value = filters.get(key)
         if value is None or value == '':
@@ -62,7 +64,12 @@ def query_audit(ds, *, tenant_id: int, from_ts: str, to_ts: str,
                 page: int = 1, size: int = DEFAULT_PAGE_SIZE
                 ) -> Dict[str, Any]:
     """分页查询审计元数据；默认按 ``created_at DESC, id DESC``。"""
-    where, params = _build_where(tenant_id, from_ts, to_ts, filters or {})
+    tenant_clause, tenant_params = tenant_condition(
+        AUDIT_TABLE, ds, tenant_id=tenant_id)
+    if not tenant_clause:
+        tenant_clause, tenant_params = 'tenant_id = ?', [int(tenant_id)]
+    where, params = _build_where(
+        tenant_clause, tenant_params, from_ts, to_ts, filters or {})
     count_sql = 'SELECT COUNT(*) FROM %s WHERE %s' % (AUDIT_TABLE, where)
     sql = ('SELECT %s FROM %s WHERE %s '
            'ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'

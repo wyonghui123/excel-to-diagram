@@ -10,6 +10,8 @@
 import logging
 from typing import List, Dict, Any, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 # [DECORATIVE] v3.18: trace_id 支持
 try:
     from meta.core.trace_id import TraceId
@@ -101,12 +103,15 @@ class PermissionService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
         cursor = self.ds.execute(
             f"""SELECT DISTINCT r.id, r.code, r.name, r.description, r.is_system
                FROM permission_sets r
                JOIN org_permission_sets gr ON r.id = gr.permission_set_id
-               WHERE gr.org_id IN ({placeholders})""",
-            org_ids
+               WHERE gr.org_id IN ({placeholders}){gr_suffix}""",
+            list(org_ids) + list(gr_params)
         )
         rows = self._rows_to_dicts(cursor)
         from meta.core.permission_grant_resolver import shadow_compare
@@ -125,12 +130,15 @@ class PermissionService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
         cursor = self.ds.execute(
             f"""SELECT DISTINCT p.code FROM permissions p
                JOIN permission_set_permissions rp ON p.id = rp.permission_id
                JOIN org_permission_sets gr ON rp.permission_set_id = gr.permission_set_id
-               WHERE gr.org_id IN ({placeholders})""",
-            org_ids
+               WHERE gr.org_id IN ({placeholders}){gr_suffix}""",
+            list(org_ids) + list(gr_params)
         )
         return [row[0] for row in cursor.fetchall()]
 

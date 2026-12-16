@@ -122,8 +122,13 @@ class OrgContextResolver:
         if not table:
             return 0
         try:
-            rows = self._ds.query(
-                'SELECT org_id FROM %s WHERE id = ?' % table, [row_id])
+            sql = 'SELECT org_id FROM %s WHERE id = ?' % table
+            params = [row_id]
+            scope_sql, scope_params = tenant_condition(table, self._ds)
+            if scope_sql:
+                sql += ' AND ' + scope_sql
+                params.extend(scope_params)
+            rows = self._ds.query(sql, params)
         except Exception:
             return 0
         return _to_int(rows[0].get('org_id')) if rows else 0
@@ -139,9 +144,13 @@ class OrgContextResolver:
         if not table:
             return 0
         try:
-            rows = self._ds.query(
-                'SELECT plant_location_id FROM %s WHERE id = ?' % table,
-                [line_id])
+            sql = 'SELECT plant_location_id FROM %s WHERE id = ?' % table
+            params = [line_id]
+            scope_sql, scope_params = tenant_condition(table, self._ds)
+            if scope_sql:
+                sql += ' AND ' + scope_sql
+                params.extend(scope_params)
+            rows = self._ds.query(sql, params)
         except Exception:
             return 0
         return self._location_org(rows[0].get('plant_location_id')) \
@@ -166,6 +175,11 @@ class OrgContextResolver:
             if scope_sql:
                 sql += ' AND ' + scope_sql
                 params.extend(scope_params)
+            loc_scope_sql, loc_scope_params = tenant_condition(
+                loc_table, self._ds, column_prefix='loc.')
+            if loc_scope_sql:
+                sql += ' AND ' + loc_scope_sql
+                params.extend(loc_scope_params)
             rows = self._ds.query(sql, params)
         except Exception:
             return 0

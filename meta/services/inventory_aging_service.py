@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
-from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.core.tenant_sql_guard import tenant_condition, tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,9 @@ class InventoryAgingService:
     # ------------------------------------------------------------------
     @staticmethod
     def first_received_date_sql(org_filter: bool = True,
-                                match_columns: Optional[Sequence[str]] = None
+                                match_columns: Optional[Sequence[str]] = None,
+                                data_source=None,
+                                tenant_id: Optional[int] = None
                                 ) -> str:
         """返回“最早未清入库层日期”的 CTE SQL（§5.3）。
 
@@ -100,8 +102,14 @@ class InventoryAgingService:
         match_columns    : FIFO 匹配键；默认 MATCH_COLUMNS。历史库可能尚未执行
                           v395（custodian_party_id 等后加列），迁移回填时须传
                           实际存在的列，否则 SQL 报 no such column。
+        data_source / tenant_id :
+                          传入数据源时按租户追加 predicate（两处 CTE 各一个
+                          `tenant_id = ?` 占位符）；迁移全量回填不传则保持全局。
         """
         columns = tuple(match_columns or MATCH_COLUMNS)
+        scope_sql, _ = tenant_condition(
+            TX_TABLE, data_source, tenant_id=tenant_id)
+        scope_suffix = ('\n    AND ' + scope_sql) if scope_sql else ''
         where = 'WHERE org_id = ? AND ' if org_filter else 'WHERE '
         select_prefix = '' if org_filter else 'org_id,\n         '
         partition_prefix = 'org_id, ' if not org_filter else ''
@@ -127,7 +135,7 @@ class InventoryAgingService:
             '         ) AS cum_in\n'
             '  FROM %(tx)s\n'
             "  %(where)s""direction = 'in'\n"
-            '    AND reversal_of_transaction_id IS NULL\n'
+            '    AND reversal_of_transaction_id IS NULL%(scope)s\n'
             '),\n'
             'outbound AS (\n'
             '  SELECT %(sp)s%(keys)s,\n'
@@ -136,7 +144,7 @@ class InventoryAgingService:
             '  FROM %(tx)s\n'
             "  %(where)s""(direction = 'out'\n"
             "         OR (direction = 'in'\n"
-            '             AND reversal_of_transaction_id IS NOT NULL))\n'
+            '             AND reversal_of_transaction_id IS NOT NULL))%(scope)s\n'
             '  GROUP BY %(gp)s%(group_keys)s\n'
             ')\n'
             'SELECT %(fp)s%(final_keys)s,\n'
@@ -151,7 +159,7 @@ class InventoryAgingService:
             'pp': partition_prefix, 'group_keys': group_keys,
             'gp': group_prefix, 'pg': 'r.' + group_prefix if not org_filter
             else '',
-            'tx': TX_TABLE, 'where': where,
+            'tx': TX_TABLE, 'where': where, 'scope': scope_suffix,
             'fp': final_prefix, 'final_keys': final_keys,
             'match_join': match_join,
             'final_group': ',\n         '.join(

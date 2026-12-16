@@ -133,10 +133,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/access_audit_query_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/asset_task_service.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -181,10 +177,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/document_extraction/queue.py": {
-   "pct_dynamic": 3,
-   "join_tenant": 0
-  },
   "meta/services/fulfillment_routing_service.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -209,20 +201,12 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/inventory_aging_service.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 1
-  },
   "meta/services/menu_permission_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 5
   },
   "meta/services/notification_inbox_service.py": {
    "pct_dynamic": 4,
-   "join_tenant": 0
-  },
-  "meta/services/org_context_resolver.py": {
-   "pct_dynamic": 2,
    "join_tenant": 0
   },
   "meta/services/org_scope_service.py": {
@@ -241,14 +225,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/payroll_item_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
-  "meta/services/permission_audit_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
-  },
   "meta/services/permission_bundle_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -256,10 +232,6 @@
   "meta/services/permission_resolver.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/permission_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
   },
   "meta/services/permission_set_service.py": {
    "pct_dynamic": 0,

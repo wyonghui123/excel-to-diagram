@@ -115,6 +115,12 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B109 InvoiceLifecycleMixin（取消应收期次按租户收敛）
   B110 InvoiceBillingMixin（订单派生开票状态读写隔离）
   B111 ScheduleSourceMixin（到期期次清单双路径联查隔离）
+  B112 document_extraction.queue（任务读取 / 领取 / 超时回收租户隔离与系统作用域旁路）
+  B113 access_audit_query_service（PII 访问审计查询按租户收敛）
+  B114 OrgContextResolver（项目 / 订单行 / 订单唯一行组织解析隔离）
+  B115 PermissionAuditService（用户权限摘要关联路径隔离）
+  B116 PermissionService（组织角色与权限码旧路径隔离）
+  B117 InventoryAgingService（FIFO 首个入库日 CTE 按租户收敛）
 """
 
 from __future__ import annotations
@@ -8124,6 +8130,354 @@ def test_invoice_list_due_schedules_cross_tenant_isolated(
         assert res['total'] == 1
 
 
+# ---------------------------------------------------------------------------
+# B112 document_extraction.queue
+# ---------------------------------------------------------------------------
+
+def test_extraction_queue_claim_requeue_cross_tenant_isolated(tmp_path):
+    from meta.core.tenant_context import system_scope
+    from meta.services.document_extraction import constants as C
+    from meta.services.document_extraction import queue
+
+    ds = _ds(tmp_path, 'extraction_queue_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE attachment_extractions ('
+            'id INTEGER PRIMARY KEY, status TEXT, attempts INTEGER, '
+            'started_at TEXT, created_at TEXT, error_code TEXT, '
+            'error_msg TEXT, finished_at TEXT, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (1, ?, 0, NULL, '2026-12-16 10:00:00', 1)",
+            (C.STATUS_QUEUED,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (2, ?, 0, NULL, '2026-12-01 10:00:00', 2)",
+            (C.STATUS_QUEUED,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (11, ?, 1, '2000-01-01 00:00:00', "
+            "'2026-01-01 00:00:00', 1)", (C.STATUS_RUNNING,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (12, ?, 1, '2000-01-01 00:00:00', "
+            "'2026-01-01 00:00:00', 2)", (C.STATUS_RUNNING,))
+
+    assert queue.get(ds, 1, tenant_id=1)['id'] == 1
+    assert queue.get(ds, 2, tenant_id=1) is None
+    assert queue.get(ds, 2, tenant_id=2)['id'] == 2
+    assert queue.get(ds, 1, tenant_id=2) is None
+    assert queue.get(ds, 2)['id'] == 2
+
+    with tenant_scope(1):
+        claimed = queue.claim_next(ds)
+        assert claimed['id'] == 1
+        assert queue.claim_next(ds) is None
+    with tenant_scope(2):
+        claimed = queue.claim_next(ds)
+        assert claimed['id'] == 2
+        assert queue.claim_next(ds) is None
+
+    with tenant_scope(1):
+        assert queue.requeue_stale(ds) == 1
+    assert ds.query('SELECT status FROM attachment_extractions '
+                    'WHERE id = 11')[0]['status'] == C.STATUS_QUEUED
+    assert ds.query('SELECT status FROM attachment_extractions '
+                    'WHERE id = 12')[0]['status'] == C.STATUS_RUNNING
+    with tenant_scope(2):
+        assert queue.requeue_stale(ds) == 1
+    assert ds.query('SELECT status FROM attachment_extractions '
+                    'WHERE id = 12')[0]['status'] == C.STATUS_QUEUED
+
+    with ds.transaction():
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (21, ?, 1, '2000-01-01 00:00:00', "
+            "'2026-01-01 00:00:00', 1)", (C.STATUS_RUNNING,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (22, ?, 1, '2000-01-01 00:00:00', "
+            "'2026-01-01 00:00:00', 2)", (C.STATUS_RUNNING,))
+    with system_scope('test-extraction-worker'):
+        assert queue.requeue_stale(ds) == 2
+    assert ds.query('SELECT status FROM attachment_extractions '
+                    'WHERE id = 21')[0]['status'] == C.STATUS_QUEUED
+    assert ds.query('SELECT status FROM attachment_extractions '
+                    'WHERE id = 22')[0]['status'] == C.STATUS_QUEUED
+
+    with ds.transaction():
+        ds.execute('UPDATE attachment_extractions SET status = ? '
+                   'WHERE id IN (11, 12, 21, 22)', (C.STATUS_CANCELLED,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (31, ?, 0, NULL, '2026-12-16 12:00:00', 1)",
+            (C.STATUS_QUEUED,))
+        ds.execute(
+            "INSERT INTO attachment_extractions "
+            "(id, status, attempts, started_at, created_at, tenant_id) "
+            "VALUES (32, ?, 0, NULL, '2026-12-16 11:00:00', 2)",
+            (C.STATUS_QUEUED,))
+    with system_scope('test-extraction-worker'):
+        claimed = queue.claim_next(ds)
+        assert claimed['id'] == 32
+
+
+# ---------------------------------------------------------------------------
+# B113 access_audit_query_service.query_audit
+# ---------------------------------------------------------------------------
+
+def test_access_audit_query_cross_tenant_isolated(tmp_path):
+    from meta.services.access_audit_query_service import query_audit
+
+    ds = _ds(tmp_path, 'access_audit_query_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE access_audit_logs ('
+            'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, '
+            'user_name TEXT, action TEXT, object_type TEXT, object_id TEXT, '
+            'field_name TEXT, purpose_code TEXT, reason TEXT, result TEXT, '
+            'deny_reason TEXT, ip_address TEXT, user_agent TEXT, '
+            'trace_id TEXT, request_id TEXT, approval_instance_id INTEGER, '
+            'created_at TEXT)')
+        ds.execute(
+            "INSERT INTO access_audit_logs "
+            "(id, tenant_id, user_id, action, object_type, result, created_at) "
+            "VALUES (1, 1, 7, 'pii_reveal', 'employee', 'success', "
+            "'2026-05-01 10:00:00')")
+        ds.execute(
+            "INSERT INTO access_audit_logs "
+            "(id, tenant_id, user_id, action, object_type, result, created_at) "
+            "VALUES (2, 2, 8, 'pii_reveal', 'employee', 'success', "
+            "'2026-05-02 10:00:00')")
+
+    with tenant_scope(1):
+        res = query_audit(ds, tenant_id=1, from_ts='2026-01-01 00:00:00',
+                          to_ts='2026-12-31 23:59:59')
+        assert res['total'] == 1
+        assert [row['id'] for row in res['items']] == [1]
+    with tenant_scope(2):
+        res = query_audit(ds, tenant_id=2, from_ts='2026-01-01 00:00:00',
+                          to_ts='2026-12-31 23:59:59')
+        assert res['total'] == 1
+        assert [row['id'] for row in res['items']] == [2]
+
+
+# ---------------------------------------------------------------------------
+# B114 OrgContextResolver
+# ---------------------------------------------------------------------------
+
+def test_org_context_resolver_cross_tenant_isolated(tmp_path):
+    from meta.services.org_context_resolver import (
+        OrgContextResolver, OrgNotResolved,
+    )
+
+    ds = _ds(tmp_path, 'org_context_resolver_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE projects (id INTEGER PRIMARY KEY, '
+                   'org_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE locations (id INTEGER PRIMARY KEY, '
+                   'org_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE sales_order_lines ('
+                   'id INTEGER PRIMARY KEY, order_id INTEGER, '
+                   'plant_location_id INTEGER, tenant_id INTEGER)')
+        ds.execute("INSERT INTO projects (id, org_id, tenant_id) "
+                   "VALUES (1, 101, 1), (2, 202, 2)")
+        ds.execute("INSERT INTO locations (id, org_id, tenant_id) "
+                   "VALUES (11, 301, 1), (22, 402, 2)")
+        ds.execute("INSERT INTO sales_order_lines "
+                   "(id, order_id, plant_location_id, tenant_id) "
+                   "VALUES (100, 500, 11, 1), (200, 500, 22, 2), "
+                   "(101, 600, 22, 1)")
+
+    resolver = OrgContextResolver(ds)
+    with tenant_scope(1):
+        assert resolver.from_project(1) == 101
+        with pytest.raises(OrgNotResolved):
+            resolver.from_project(2)
+        assert resolver.from_sales_order_line(
+            {'id': 100, 'plant_location_id': 11}) == (301, 11)
+        with pytest.raises(OrgNotResolved):
+            resolver.from_sales_order_line(
+                {'id': 100, 'plant_location_id': 22})
+        assert resolver.from_work_order({'order_line_id': 100}) == 301
+        assert resolver.from_work_order({'order_id': 500}) == 301
+        # 行属租户 1 但库位属租户 2：库位守卫必须拦住，不得串租户取组织
+        with pytest.raises(OrgNotResolved):
+            resolver.from_work_order({'order_id': 600})
+    with tenant_scope(2):
+        assert resolver.from_project(2) == 202
+        with pytest.raises(OrgNotResolved):
+            resolver.from_project(1)
+        assert resolver.from_sales_order_line(
+            {'id': 200, 'plant_location_id': 22}) == (402, 22)
+        with pytest.raises(OrgNotResolved):
+            resolver.from_sales_order_line(
+                {'id': 200, 'plant_location_id': 11})
+        assert resolver.from_work_order({'order_line_id': 200}) == 402
+        with pytest.raises(OrgNotResolved):
+            resolver.from_work_order({'order_line_id': 100})
+        assert resolver.from_work_order({'order_id': 500}) == 402
+        with pytest.raises(OrgNotResolved):
+            resolver.from_work_order({'order_id': 600})
+
+
+# ---------------------------------------------------------------------------
+# B115 PermissionAuditService.get_user_permission_summary
+# ---------------------------------------------------------------------------
+
+def test_permission_audit_summary_cross_tenant_isolated(tmp_path):
+    from meta.services.permission_audit_service import PermissionAuditService
+
+    ds = _ds(tmp_path, 'permission_audit_summary_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE permission_sets (id INTEGER PRIMARY KEY, '
+                   'code TEXT, name TEXT, description TEXT, is_system INTEGER)')
+        ds.execute('CREATE TABLE user_permission_sets ('
+                   'id INTEGER PRIMARY KEY, user_id INTEGER, '
+                   'permission_set_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE permissions (id INTEGER PRIMARY KEY, '
+                   'code TEXT, name TEXT)')
+        ds.execute('CREATE TABLE permission_set_permissions ('
+                   'id INTEGER PRIMARY KEY, permission_set_id INTEGER, '
+                   'permission_id INTEGER)')
+        ds.execute("INSERT INTO permission_sets "
+                   "(id, code, name, description, is_system) VALUES "
+                   "(1, 'role_t1', 'T1', '', 0), (2, 'role_t2', 'T2', '', 0)")
+        ds.execute("INSERT INTO permissions (id, code, name) "
+                   "VALUES (1, 'perm_t1', 'P1'), (2, 'perm_t2', 'P2')")
+        ds.execute("INSERT INTO permission_set_permissions "
+                   "(id, permission_set_id, permission_id) "
+                   "VALUES (1, 1, 1), (2, 2, 2)")
+        ds.execute("INSERT INTO user_permission_sets "
+                   "(id, user_id, permission_set_id, tenant_id) "
+                   "VALUES (1, 7, 1, 1), (2, 7, 2, 2)")
+
+    svc = PermissionAuditService(ds)
+    with tenant_scope(1):
+        summary = svc.get_user_permission_summary(7)
+        assert {r['id'] for r in summary['roles']} == {1}
+        assert {p['code'] for p in summary['function_permissions']} == {'perm_t1'}
+    with tenant_scope(2):
+        summary = svc.get_user_permission_summary(7)
+        assert {r['id'] for r in summary['roles']} == {2}
+        assert {p['code'] for p in summary['function_permissions']} == {'perm_t2'}
+
+
+# ---------------------------------------------------------------------------
+# B116 PermissionService（legacy 组织路径）
+# ---------------------------------------------------------------------------
+
+def test_permission_service_org_path_cross_tenant_isolated(tmp_path):
+    from meta.services.permission_service import PermissionService
+
+    ds = _ds(tmp_path, 'permission_service_org_tenant.db')
+    with ds.transaction():
+        ds.execute('CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT, '
+                   'name TEXT, parent_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE org_members ('
+                   'id INTEGER PRIMARY KEY, org_id INTEGER, user_id INTEGER, '
+                   'tenant_id INTEGER)')
+        ds.execute('CREATE TABLE org_permission_sets ('
+                   'id INTEGER PRIMARY KEY, org_id INTEGER, '
+                   'permission_set_id INTEGER, tenant_id INTEGER)')
+        ds.execute('CREATE TABLE permission_sets (id INTEGER PRIMARY KEY, '
+                   'code TEXT, name TEXT, description TEXT, is_system INTEGER)')
+        ds.execute('CREATE TABLE permissions (id INTEGER PRIMARY KEY, '
+                   'code TEXT, name TEXT)')
+        ds.execute('CREATE TABLE permission_set_permissions ('
+                   'id INTEGER PRIMARY KEY, permission_set_id INTEGER, '
+                   'permission_id INTEGER)')
+        ds.execute("INSERT INTO orgs (id, code, name, parent_id, tenant_id) "
+                   "VALUES (10, 'org10', 'O10', NULL, 1), "
+                   "(20, 'org20', 'O20', NULL, 2)")
+        ds.execute("INSERT INTO org_members (id, org_id, user_id, tenant_id) "
+                   "VALUES (1, 10, 7, 1), (2, 20, 7, 2)")
+        ds.execute("INSERT INTO permission_sets "
+                   "(id, code, name, description, is_system) VALUES "
+                   "(1, 'r1', 'R1', '', 0), (2, 'r2', 'R2', '', 0), "
+                   "(3, 'r3', 'R3', '', 0), (4, 'r4', 'R4', '', 0)")
+        ds.execute("INSERT INTO permissions (id, code, name) VALUES "
+                   "(1, 'perm_1', 'P1'), (2, 'perm_2', 'P2'), "
+                   "(3, 'perm_3', 'P3'), (4, 'perm_4', 'P4')")
+        ds.execute("INSERT INTO permission_set_permissions "
+                   "(id, permission_set_id, permission_id) VALUES "
+                   "(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)")
+        ds.execute("INSERT INTO org_permission_sets "
+                   "(id, org_id, permission_set_id, tenant_id) VALUES "
+                   "(1, 10, 1, 1), (2, 10, 3, 2), "
+                   "(3, 20, 2, 2), (4, 20, 4, 1)")
+
+    svc = PermissionService(ds)
+    with tenant_scope(1):
+        assert [r['id'] for r in svc.get_user_permission_sets(7)] == [1]
+        assert svc.get_user_permissions(7) == ['perm_1']
+    with tenant_scope(2):
+        assert [r['id'] for r in svc.get_user_permission_sets(7)] == [2]
+        assert svc.get_user_permissions(7) == ['perm_2']
+
+
+# ---------------------------------------------------------------------------
+# B117 InventoryAgingService.first_received_date_sql
+# ---------------------------------------------------------------------------
+
+def test_inventory_aging_first_received_date_sql_cross_tenant_isolated(tmp_path):
+    from meta.services.inventory_aging_service import InventoryAgingService
+
+    ds = _ds(tmp_path, 'inventory_aging_first_received_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_transactions ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, location_id INTEGER, '
+            'item_id INTEGER, batch_id INTEGER, stock_status TEXT, '
+            'stock_segment_type TEXT, project_id INTEGER, '
+            'project_task_id INTEGER, sales_order_line_id INTEGER, '
+            'owner_party_id INTEGER, custodian_party_id INTEGER, '
+            'direction TEXT, base_qty REAL, transaction_date TEXT, '
+            'reversal_of_transaction_id INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO inventory_transactions "
+            "(id, org_id, location_id, item_id, batch_id, stock_status, "
+            "stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "direction, base_qty, transaction_date, "
+            "reversal_of_transaction_id, tenant_id) VALUES "
+            "(1, 1, 10, 100, 1, 'available', 'owned', 0, 0, 0, 0, 0, "
+            "'in', 10, '2026-01-01', NULL, 1)")
+        ds.execute(
+            "INSERT INTO inventory_transactions "
+            "(id, org_id, location_id, item_id, batch_id, stock_status, "
+            "stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, custodian_party_id, "
+            "direction, base_qty, transaction_date, "
+            "reversal_of_transaction_id, tenant_id) VALUES "
+            "(2, 1, 10, 100, 1, 'available', 'owned', 0, 0, 0, 0, 0, "
+            "'in', 5, '2025-12-01', NULL, 2)")
+
+    with tenant_scope(1):
+        sql = InventoryAgingService.first_received_date_sql(data_source=ds)
+        assert 'tenant_id = ?' in sql
+        rows = ds.query(sql, [1, 1, 1, 1])
+        assert rows[0]['first_received_date'] == '2026-01-01'
+    with tenant_scope(2):
+        sql = InventoryAgingService.first_received_date_sql(data_source=ds)
+        rows = ds.query(sql, [1, 2, 1, 2])
+        assert rows[0]['first_received_date'] == '2025-12-01'
+    # 显式 tenant_id 优先于上下文；不传 data_source 保持全局口径（迁移回填）
+    sql_t2 = InventoryAgingService.first_received_date_sql(
+        data_source=ds, tenant_id=2)
+    assert ds.query(sql_t2, [1, 2, 1, 2])[0]['first_received_date'] == '2025-12-01'
+    sql_global = InventoryAgingService.first_received_date_sql()
+    assert 'tenant_id' not in sql_global
+    assert ds.query(sql_global, [1, 1])[0]['first_received_date'] == '2025-12-01'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -8184,6 +8538,8 @@ def test_all_case_tables_are_tenant_scoped():
         'vendor_invoice_lines', 'vendor_invoices',
         'doc_flow_edges', 'payment_allocations',
         'sales_order_billing_plans',
+        'access_audit_logs', 'user_permission_sets', 'org_permission_sets',
+        'org_members', 'orgs',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
