@@ -23,15 +23,18 @@ DDL = (
     "object_type TEXT NOT NULL, field_id TEXT NOT NULL, "
     "source_type TEXT NOT NULL DEFAULT 'master', "
     "is_price_relevant INTEGER NOT NULL DEFAULT 1, description TEXT, "
-    "created_at TEXT, updated_at TEXT)",
+    "tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, object_type, field_id))",
     "CREATE TABLE key_schemas (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, key_fields TEXT NOT NULL, "
-    "description TEXT, created_at TEXT, updated_at TEXT)",
+    "code TEXT NOT NULL, name TEXT NOT NULL, key_fields TEXT NOT NULL, "
+    "description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE lookup_sequences (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, steps TEXT NOT NULL, "
-    "description TEXT, created_at TEXT, updated_at TEXT)",
+    "code TEXT NOT NULL, name TEXT NOT NULL, steps TEXT NOT NULL, "
+    "description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE rate_types (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, rate_class TEXT NOT NULL, "
+    "code TEXT NOT NULL, name TEXT NOT NULL, rate_class TEXT NOT NULL, "
     "calc_type TEXT NOT NULL DEFAULT 'percent', "
     "rate_source TEXT NOT NULL DEFAULT 'rate_record', "
     "sign TEXT NOT NULL DEFAULT '+', rounding TEXT, numeric_field TEXT, "
@@ -39,36 +42,45 @@ DDL = (
     "manual_allowed INTEGER NOT NULL DEFAULT 0, "
     "mandatory INTEGER NOT NULL DEFAULT 0, "
     "statistical INTEGER NOT NULL DEFAULT 0, lookup_sequence_id INTEGER, "
-    "description TEXT, created_at TEXT, updated_at TEXT)",
+    "description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE exclusion_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, members TEXT NOT NULL, "
-    "resolution TEXT NOT NULL, description TEXT, created_at TEXT, updated_at TEXT)",
+    "code TEXT NOT NULL, name TEXT NOT NULL, members TEXT NOT NULL, "
+    "resolution TEXT NOT NULL, description TEXT, "
+    "tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE rate_tables (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, type TEXT, "
+    "code TEXT NOT NULL, name TEXT NOT NULL, type TEXT, "
     "currency TEXT NOT NULL, owner_org_id INTEGER, "
     "status TEXT NOT NULL DEFAULT 'draft', description TEXT, "
-    "created_at TEXT, updated_at TEXT)",
+    "tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE calc_procedures (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, "
+    "code TEXT NOT NULL, name TEXT NOT NULL, "
     "procedure_type TEXT NOT NULL DEFAULT 'pricing', "
     "result_semantic TEXT NOT NULL DEFAULT 'price', currency TEXT, "
-    "subtotal_keys TEXT, description TEXT, created_at TEXT, updated_at TEXT)",
+    "subtotal_keys TEXT, description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE calc_procedure_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, "
     "calc_procedure_id INTEGER NOT NULL, seq INTEGER NOT NULL, "
     "element_type TEXT NOT NULL, rate_type_id INTEGER, condition INTEGER, "
     "params TEXT, rolling INTEGER NOT NULL DEFAULT 0, base_step INTEGER, "
-    "subtotal_key TEXT, description TEXT, created_at TEXT, updated_at TEXT)",
+    "subtotal_key TEXT, description TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, calc_procedure_id, seq))",
     "CREATE TABLE pricing_determinations (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, sales_org_id INTEGER, "
+    "code TEXT NOT NULL, name TEXT NOT NULL, sales_org_id INTEGER, "
     "order_type_id INTEGER, rate_table_id INTEGER, "
     "calc_procedure_id INTEGER NOT NULL, lookup_sequence_id INTEGER, "
     "currency TEXT, seq INTEGER NOT NULL DEFAULT 100, valid_from TEXT, "
     "valid_to TEXT, status TEXT NOT NULL DEFAULT 'draft', description TEXT, "
-    "created_at TEXT, updated_at TEXT)",
+    "tenant_id INTEGER NOT NULL DEFAULT 1, "
+    "created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, code))",
     "CREATE TABLE rate_records (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "code TEXT UNIQUE NOT NULL, rate_table_id INTEGER, rate_type_id INTEGER, "
-    "keys TEXT, rate REAL, status TEXT NOT NULL DEFAULT 'active')",
-    "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT)",
+    "code TEXT NOT NULL, rate_table_id INTEGER, rate_type_id INTEGER, "
+    "keys TEXT, rate REAL, status TEXT NOT NULL DEFAULT 'active', "
+    "tenant_id INTEGER NOT NULL DEFAULT 1, UNIQUE (tenant_id, code))",
+    "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT, "
+    "tenant_id INTEGER NOT NULL DEFAULT 1)",
     "CREATE TABLE calc_results (id INTEGER PRIMARY KEY AUTOINCREMENT)",
     "CREATE TABLE calc_details (id INTEGER PRIMARY KEY AUTOINCREMENT)",
     "CREATE TABLE adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT)",
@@ -189,6 +201,87 @@ def test_second_run_is_idempotent(db, decl, tmp_path):
         'pricing_determinations': 1,
         'rate_records': 0,
     }
+
+
+def test_rerun_preserves_customer_edits_on_template_tenant(db, decl, tmp_path):
+    """D3 升级不覆盖：重跑种子保留模板租户上的客户改值（确定规则/过程/步骤）。"""
+    module = _migrate(decl, db, tmp_path)
+    conn = sqlite3.connect(str(db))
+    try:
+        conn.execute(
+            "UPDATE pricing_determinations SET seq=250, name='客户确定规则' "
+            "WHERE tenant_id=1 AND code='PD_STD'")
+        conn.execute(
+            "UPDATE calc_procedures SET name='客户定价过程' "
+            "WHERE tenant_id=1 AND code='PRICE_STD'")
+        conn.execute(
+            "UPDATE calc_procedure_steps SET params=?, description='客户步骤' "
+            "WHERE tenant_id=1 AND seq=10", ('{"expr": "base * 2"}',))
+        conn.commit()
+
+        assert module.migrate(db, skip_backup=True) is True
+
+        determination = conn.execute(
+            "SELECT seq, name FROM pricing_determinations "
+            "WHERE tenant_id=1 AND code='PD_STD'").fetchone()
+        procedure = conn.execute(
+            "SELECT name FROM calc_procedures "
+            "WHERE tenant_id=1 AND code='PRICE_STD'").fetchone()
+        step = conn.execute(
+            "SELECT params, description FROM calc_procedure_steps "
+            "WHERE tenant_id=1 AND seq=10").fetchone()
+    finally:
+        conn.close()
+    assert determination == (250, '客户确定规则')
+    assert procedure == ('客户定价过程',)
+    assert step == ('{"expr": "base * 2"}', '客户步骤')
+
+
+def test_rerun_restores_template_defaults_despite_customer_tenant_same_code(
+        db, decl, tmp_path):
+    """D3 仅模板租户：客户租户同码/同键定义不阻塞模板缺省补回，也不被改写。"""
+    module = _migrate(decl, db, tmp_path)
+    conn = sqlite3.connect(str(db))
+    try:
+        # 客户租户 2 持有同码确定规则、同自然键因子、同步骤号
+        conn.execute(
+            "UPDATE pricing_determinations SET tenant_id=2, seq=777, "
+            "name='租户2确定规则' WHERE tenant_id=1 AND code='PD_STD'")
+        conn.execute(
+            "UPDATE factor_catalogs SET tenant_id=2 "
+            "WHERE tenant_id=1 AND object_type='sales_order_line' "
+            "AND field_id='item_id'")
+        conn.execute(
+            "UPDATE calc_procedure_steps SET tenant_id=2 "
+            "WHERE tenant_id=1 AND seq=20")
+        conn.commit()
+
+        assert module.migrate(db, skip_backup=True) is True
+
+        template_det = conn.execute(
+            "SELECT seq, name FROM pricing_determinations "
+            "WHERE tenant_id=1 AND code='PD_STD'").fetchone()
+        customer_det = conn.execute(
+            "SELECT seq, name FROM pricing_determinations "
+            "WHERE tenant_id=2 AND code='PD_STD'").fetchone()
+        template_factor = conn.execute(
+            "SELECT COUNT(*) FROM factor_catalogs WHERE tenant_id=1").fetchone()[0]
+        customer_factor = conn.execute(
+            "SELECT COUNT(*) FROM factor_catalogs WHERE tenant_id=2").fetchone()[0]
+        template_step_seqs = [
+            row[0] for row in conn.execute(
+                "SELECT seq FROM calc_procedure_steps WHERE tenant_id=1 "
+                "ORDER BY seq").fetchall()]
+        customer_steps = conn.execute(
+            "SELECT COUNT(*) FROM calc_procedure_steps WHERE tenant_id=2").fetchone()[0]
+    finally:
+        conn.close()
+    assert template_det == (100, '标准定价确定规则')
+    assert customer_det == (777, '租户2确定规则')
+    assert template_factor == 6
+    assert customer_factor == 1
+    assert template_step_seqs == [10, 20]
+    assert customer_steps == 1
 
 
 def test_references_are_resolved_to_ids(db, decl, tmp_path):

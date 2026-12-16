@@ -32,13 +32,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import yaml
 
 from meta.core.bo_completeness import ERROR, WARN, _issue, format_issues
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import has_tenant_column
 from meta.core.db_path import get_meta_db_path
 
 #: 声明文件唯一位置（pricing 域，非单对象 schema YAML）
 DECLARATION_PATH = Path(__file__).resolve().parents[1] / 'seeds' / 'pricing.yaml'
 
 DOMAIN = 'pricing'
+
+#: 平台配置面种子固定归属的模板租户（不随运行时租户上下文/开关漂移）
+TEMPLATE_TENANT_ID = 1
 
 #: 配置面 13 对象（§17.2）
 CONFIG_OBJECTS = (
@@ -526,10 +529,18 @@ def _table_exists(handle, table: str) -> bool:
         (table,)).fetchone() is not None
 
 
+def _template_scope(handle, table: str, sql: str, params: Sequence[Any] = ()):
+    """配置面模板种子查询固定只读模板租户（表无 tenant_id 列时降级不加谓词）。"""
+    if not has_tenant_column(handle, table) or 'tenant_id' in sql:
+        return sql, list(params)
+    connector = ' AND ' if ' WHERE ' in sql else ' WHERE '
+    return ('%s%stenant_id = %d' % (sql, connector, TEMPLATE_TENANT_ID),
+            list(params))
+
+
 def _lookup_id(handle, table: str, code: str):
-    sql, params = apply_tenant_scope(
-        'SELECT id FROM %s WHERE code=?' % table, (code,), table,
-        data_source=handle)
+    sql, params = _template_scope(handle, table, 'SELECT id FROM %s WHERE code=?' % table,
+                                  (code,))
     row = handle.execute(sql, params).fetchone()
     return row[0] if row else None
 
@@ -538,9 +549,10 @@ def _fetch_declared(handle, spec: ObjectSpec, row: Dict[str, Any]):
     columns = [spec.column(name) for name in row]
     where = ' AND '.join('%s=?' % name for name in spec.natural_key)
     values = [row[name] for name in spec.natural_key]
-    sql, params = apply_tenant_scope(
+    sql, params = _template_scope(
+        handle, spec.table,
         'SELECT %s FROM %s WHERE %s' % (', '.join(columns), spec.table, where),
-        values, spec.table, data_source=handle)
+        values)
     db = handle.execute(sql, params).fetchone()
     return dict(zip(columns, db)) if db else None
 
@@ -591,9 +603,8 @@ def check_rate_record_references(handle) -> List[Any]:
     if not (_table_exists(handle, 'rate_records') and _table_exists(handle, 'items')):
         return []
     issues: List[Any] = []
-    sql, params = apply_tenant_scope(
-        'SELECT code, keys FROM rate_records', (), 'rate_records',
-        data_source=handle)
+    sql, params = _template_scope(handle, 'rate_records',
+                                  'SELECT code, keys FROM rate_records')
     for code, raw_keys in handle.execute(sql, params).fetchall():
         try:
             keys = json.loads(raw_keys or '{}')
@@ -604,9 +615,8 @@ def check_rate_record_references(handle) -> List[Any]:
         item_id = keys.get('item_id')
         if item_id is None:
             continue
-        item_sql, item_params = apply_tenant_scope(
-            'SELECT 1 FROM items WHERE id=?', (item_id,), 'items',
-            data_source=handle)
+        item_sql, item_params = _template_scope(
+            handle, 'items', 'SELECT 1 FROM items WHERE id=?', (item_id,))
         if handle.execute(item_sql, item_params).fetchone() is None:
             issues.append(_issue(
                 ERROR, 'rate_record', 'keys.%s' % code,
@@ -646,10 +656,12 @@ def check_pricing(handle, decl: Optional[PricingDeclaration] = None) -> List[Any
         if procedure_id is None:
             # 父过程缺失已由 calc_procedure 记录检查报错，这里不重复
             continue
-        found = handle.execute(
+        step_sql, step_params = _template_scope(
+            handle, 'calc_procedure_steps',
             'SELECT element_type, rate_type_id, params, rolling FROM '
             'calc_procedure_steps WHERE calc_procedure_id=? AND seq=?',
-            (procedure_id, step['seq'])).fetchone()
+            (procedure_id, step['seq']))
+        found = handle.execute(step_sql, step_params).fetchone()
         if found is None:
             issues.append(_issue(
                 ERROR, 'calc_procedure_step', 'record.%s' % where,
@@ -714,9 +726,8 @@ def inventory(handle=None,
             exists = bool(handle is not None and _table_exists(handle, spec.table))
             db_rows = None
             if exists:
-                count_sql, count_params = apply_tenant_scope(
-                    'SELECT COUNT(*) FROM %s' % spec.table, (), spec.table,
-                    data_source=handle)
+                count_sql, count_params = _template_scope(
+                    handle, spec.table, 'SELECT COUNT(*) FROM %s' % spec.table)
                 db_rows = handle.execute(count_sql, count_params).fetchone()[0]
             rows.append({
                 'bo': spec.bo,
@@ -738,7 +749,8 @@ def inventory(handle=None,
 # ─────────────────────────────────────────────────────────────────────────────
 
 _BODY = r'''
-# tenant_id: 生成物只写平台配置面种子，租户归属由执行器/表默认值处理
+# tenant_id: 生成物只写模板租户（TEMPLATE_TENANT_ID=1）；查重/插值/引用均按模板租户限定，
+# 客户租户同码定义不阻塞模板缺省补回，也不被改写。
 def _table_exists(conn, table):
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
@@ -747,13 +759,14 @@ def _table_exists(conn, table):
 
 def _exists(conn, table, key, row):
     where = ' AND '.join('%s=?' % name for name in key)
-    sql = 'SELECT 1 FROM %s WHERE %s' % (table, where)
+    sql = 'SELECT 1 FROM %s WHERE %s AND tenant_id = 1' % (table, where)
     return conn.execute(sql, [row[name] for name in key]).fetchone() is not None
 
 
 def _ref_id(conn, table, code):
     row = conn.execute(
-        'SELECT id FROM %s WHERE code=?' % table, (code,)).fetchone()
+        'SELECT id FROM %s WHERE code=? AND tenant_id = 1' % table,
+        (code,)).fetchone()
     if row is None:
         raise LookupError('引用未找到: %s.code=%s' % (table, code))
     return row[0]
@@ -793,7 +806,8 @@ STEP_COLUMNS = (
 
 def _step_exists(conn, procedure_id, seq):
     return conn.execute(
-        'SELECT 1 FROM calc_procedure_steps WHERE calc_procedure_id=? AND seq=?',
+        'SELECT 1 FROM calc_procedure_steps '
+        'WHERE calc_procedure_id=? AND seq=? AND tenant_id = 1',
         (procedure_id, seq)).fetchone() is not None
 
 
@@ -816,8 +830,8 @@ def migrate(db_path, skip_backup=False):
                 columns = [name for name in spec['columns'] if name in row]
                 values = [_value(conn, spec, name, row[name]) for name in columns]
                 sql = (
-                    'INSERT INTO %s (%s, created_at, updated_at) '
-                    'VALUES (%s, datetime(\'now\'), datetime(\'now\'))'
+                    'INSERT INTO %s (%s, tenant_id, created_at, updated_at) '
+                    "VALUES (%s, 1, datetime('now'), datetime('now'))"
                     % (spec['table'], ', '.join(columns),
                        ', '.join('?' for _ in columns)))
                 conn.execute(sql, values)
@@ -844,8 +858,9 @@ def migrate(db_path, skip_backup=False):
                 'description': step.get('description'),
             }
             sql = (
-                'INSERT INTO calc_procedure_steps (%s, created_at, updated_at) '
-                'VALUES (%s, datetime(\'now\'), datetime(\'now\'))'
+                'INSERT INTO calc_procedure_steps '
+                '(%s, tenant_id, created_at, updated_at) '
+                "VALUES (%s, 1, datetime('now'), datetime('now'))"
                 % (', '.join(STEP_COLUMNS),
                    ', '.join('?' for _ in STEP_COLUMNS)))
             conn.execute(sql, [values[name] for name in STEP_COLUMNS])

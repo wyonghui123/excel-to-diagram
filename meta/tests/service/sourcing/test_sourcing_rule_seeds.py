@@ -53,6 +53,17 @@ def test_declaration_uses_single_segment_codes(bo, path):
 
 
 @pytest.mark.parametrize('bo,path', CASES)
+def test_seed_is_create_only_and_touches_no_tenant_config_tables(bo, path):
+    """D3 升级不覆盖：寻源种子仅补平台权限（create-only），不写租户配置表。"""
+    source = path.read_text(encoding='utf-8')
+    assert 'UPDATE ' not in source
+    assert 'DELETE ' not in source
+    for table in ('sourcing_rules', 'sourcing_rule_lines',
+                  'sourcing_rule_assignments', 'sourcing_mode_policies'):
+        assert table not in source
+
+
+@pytest.mark.parametrize('bo,path', CASES)
 def test_migration_idempotent_and_gate_clean(bo, path, tmp_path):
     module = _load_migration(path, 'seed_' + bo)
     db_path = _make_db(tmp_path)
