@@ -1285,6 +1285,10 @@ def create_app(db_path=None):
     from meta.api.ecommerce_api import ecommerce_bp
     app.register_blueprint(ecommerce_bp)
 
+    # [全渠道 D12 O3 2026-12-16] 通退通换：统一售后入口 / 策略预判 / 验货 / 退款 / 平台协同。
+    from meta.api.omni_after_sale_api import omni_after_sale_bp
+    app.register_blueprint(omni_after_sale_bp)
+
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp
     app.register_blueprint(db_admin_bp)

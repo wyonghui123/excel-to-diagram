@@ -1241,7 +1241,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 4. **部分唯一索引**：用 `indexes: [{fields: [...], unique: true, type: partial, name: ..., condition: "status = 'active'"}]`（参考 `batch_selection_policy.yaml`）。
 5. **只追加/证据表**：`rule_hit_log`、`member_growth_ledger`、`member_merge_log` 在迁移中建 `BEFORE UPDATE/DELETE` 触发器（保护金额/内容字段；仅允许服务更新必要状态字段），并配只读 `field_policies`；删除策略 `restrict`。
 6. **权限**：标准 CRUD 走 `category_config`（`create_permission/update_permission/delete_permission`，与 `permissions` 表及 `sync_permission_codes` 一致）；自定义动作（`pause/resume/disable/enable/merge/unmerge/adjust/replay` 等）在 YAML 声明动作/权限并在迁移 `PERMISSION_SEED` 镜像（`code/name/resource_type`），按 code 判重幂等；`read` 沿用平台读取口径。
-7. **迁移编号现状（2026-12-15 核对）**：仓库最新为 `v579__hcm_master_status_normalize.py`；`v578` 已被 HCM 占用（原 spec 文首“retail T4 预占 v578”已过期，retail 离线 T4 需重新占位，如 `v588+`）。本 spec 迁移分配见 §11.2（**取代文首占位**）。
+7. **迁移编号现状（2026-12-16 核对）**：实现已落到 `v585__omni_after_sale_seed.py`（O3）；`v584__omni_task_kind_extension.py` 为 O3 前置。B2C P2 顺延 `v586+`，本 spec O4 顺延 `v587`，O5 从 `v588+` 另排；迁移分配见 §11.2（**取代文首占位**）。
 
 ### 11.2 迁移编号重排与依赖（跨两份 spec 统一）
 
@@ -1251,10 +1251,11 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | `v581` | `v581__ecommerce_channel_metadata.py` | B2C P0 | 5 表 + 枚举（含 `channel_code` 超集）+ 权限 + 触发器 | —（早于 O4） |
 | `v582` | `v582__omni_fulfillment_seed.py` | 本 spec O2 | 无新表：`task_kind` 种子、默认 `route/redispatch/review` 规则种子、门店工作台菜单/权限入口（显式播种并核对 DB） | v580, v581 |
 | `v583` | `v583__ecommerce_delivery_restriction.py` | B2C P1 | 1 表 + 枚举 + 权限 | v581, v580, v582 |
-| `v584` | `v584__omni_after_sale_seed.py` | 本 spec O3 | 无新表：`case_type` 种子（`omni_after_sale`/`omni_arbitration`/`omni_fulfillment_exception`）、`task_kind`、默认售后规则（`BORIS_POLICY_DEFAULT`/`AFTER_SALE_FALLBACK`）、权限入口 | v582, v583 |
-| `v585` | `v585__ecommerce_after_sale_settlement.py` | B2C P2 | 3 表 + 枚举 + 权限 | v581, v583, v584 |
-| `v586` | `v586__omni_member_metadata.py` | 本 spec O4 | 7 表 + 枚举 + 权限 + 只追加触发器 + 会员入口菜单 | v581（`channel_shop`）, v580 |
-| `v587+` | 财务域 spec 另排 | 本 spec O5 | 财务域对象（非本 spec 建表） | v580–v586 |
+| `v584` | `v584__omni_task_kind_extension.py` | 本 spec O3 前置 | 无新表：`task_kind` 扩展（`return_inspect`/`channel_after_sale_deadline`/`channel_arbitration`/`channel_order_exception`），供 O2/O3 复用 | v582 |
+| `v585` | `v585__omni_after_sale_seed.py` | 本 spec O3 | 无新表：`case_type` 种子（`omni_after_sale`/`omni_arbitration`/`omni_fulfillment_exception`）、默认售后规则（`BORIS_POLICY_DEFAULT`/`AFTER_SALE_FALLBACK`）、权限入口 | v582, v583, v584 |
+| `v586` | `v586__ecommerce_after_sale_settlement.py` | B2C P2（顺延） | 3 表 + 枚举 + 权限 | v581, v583, v585 |
+| `v587` | `v587__omni_member_metadata.py` | 本 spec O4（顺延） | 7 表 + 枚举 + 权限 + 只追加触发器 + 会员入口菜单 | v581（`channel_shop`）, v580 |
+| `v588+` | 财务域 spec 另排 | 本 spec O5 | 财务域对象（非本 spec 建表） | v580–v587 |
 
 > 原则：若开发顺序变化，按“依赖顺序连续重排”并同步本表；**B2C P0（`channel_shop`）必须早于本 spec O4**；O1/O2 是 B2C P1 的前置。
 
@@ -1299,9 +1300,9 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | `O2-T3` | `meta/services/omni_store_fulfillment_service.py`、`meta/services/omni_pickup_service.py`（时段 `delivery_slot`、curbside、部分提货、过期回收）；API store workspace/pickup stores/slots/checkin；测试 | — | 时段并发不超卖；核销幂等；只读工作台；task_kind 全量 |
 | `O2-T4` | `meta/services/omni_promise_service.py`（承诺重算/短拣替代/超时重派）；测试 | — | §4.10 流程用例；同/跨店替代按 ATP 硬过滤；短拣不静默关闭 |
 | `O2-T6` | 契约/权限/回归测试 | — | 全绿；`--failed` 无回归 |
-| `O3-T1..T3` | `meta/services/omni_after_sale_service.py`、`omni_return_service.py`（复用退货/换货/库存/退款请求）；`meta/migrations/v584__omni_after_sale_seed.py`；`meta/tests/omni/test_omni_after_sale*.py` | v584：case_type/task_kind/默认售后规则种子（无表） | 种子幂等 DB 直查；策略/两条退货链/换货/退款幂等/审计；BORIS E2E |
+| `O3-T1..T3` | `meta/services/omni_after_sale_service.py`、`meta/api/omni_after_sale_api.py`、`meta/migrations/v585__omni_after_sale_seed.py`（前置 `v584__omni_task_kind_extension.py`）；`meta/tests/omni/test_omni_after_sale*.py` | v584：task_kind 扩展；v585：case_type/默认售后规则种子（无表） | 种子幂等 DB 直查；策略/两条退货链/换货/退款幂等/审计；BORIS E2E |
 | `O3-T4` | 契约/权限/PII 测试 | — | 全绿 |
-| `O4-T1` | `meta/schemas/{member_account,member_identity,member_tier,member_growth_ledger,member_consent,member_merge_log,member_channel_capability}.yaml`；`generated_schema.sql`；`meta/migrations/v586__omni_member_metadata.py`；`meta/tests/omni/test_omni_member_metadata_contract.py` | v586：7 表 + 枚举 + 权限 + 只追加触发器（ledger/merge_log）+ 会员菜单入口 | 三处一致；部分唯一索引生效；触发器拒改金额；`channel_code` 复用统一枚举 |
+| `O4-T1` | `meta/schemas/{member_account,member_identity,member_tier,member_growth_ledger,member_consent,member_merge_log,member_channel_capability}.yaml`；`generated_schema.sql`；`meta/migrations/v587__omni_member_metadata.py`；`meta/tests/omni/test_omni_member_metadata_contract.py` | v587：7 表 + 枚举 + 权限 + 只追加触发器（ledger/merge_log）+ 会员菜单入口 | 三处一致；部分唯一索引生效；触发器拒改金额；`channel_code` 复用统一枚举 |
 | `O4-T2` | `meta/services/member_account_service.py`、`member_identity_service.py`；API `/api/member/*`；测试 | — | 归并/冲突/合并/拆分/解绑幂等；`channel_code` 能力矩阵门禁；审计 |
 | `O4-T3` | `meta/services/member_growth_service.py`（`member_earn` 规则、ledger 幂等、反向、过期任务、重算缓存/等级）；测试 | — | 幂等/并发非负/重算修复；缓存只读（SSOT 断言） |
 | `O4-T4` | `member_consent_service.py`、PII reveal 接入；测试 | — | 同意门禁/撤回；揭示权限+审计；无明文日志 |
