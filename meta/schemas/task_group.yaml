@@ -20,6 +20,8 @@ document:
   number_field: group_no
   business_date_field: planned_start_at
   state_field: status
+  # [B11 2026-12-15] 自定义取号（见 document_number_service.CUSTOM_NUMBERING_REGISTRY）：
+  # group_no 由创建入口人工/外部传入（task_group_service 只读校验）
 table_name: task_groups
 description: 任务分组与派工单元（不产账、不存进度）
 display_name_field: group_no

@@ -18,6 +18,8 @@ document:
   number_field: appointment_no
   business_date_field: scheduled_start_at
   state_field: status
+  # [B11 2026-12-15] 外部来号（见 document_number_service.CUSTOM_NUMBERING_REGISTRY）：
+  # appointment_no 由调用方传入，transport_appointment_service 校验唯一
 table_name: transport_appointments
 description: 月台门与时段预约（P2；不产账、不建任务、不改单据状态）
 display_name_field: appointment_no

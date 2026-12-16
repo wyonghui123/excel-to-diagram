@@ -40,6 +40,8 @@ document:
   number_field: receipt_no
   business_date_field: receipt_date
   state_field: status
+  numbering:
+    type_table: type_definitions
   line_object: receipt_line
   line_parent_field: receipt_id
   line_sequence_field: line_no
@@ -154,11 +156,6 @@ org_scope:
   field: inventory_org_id
   function: inventory
   write_check: true
-
-numbering:
-  no_field: receipt_no
-  date_field: receipt_date
-  type_table: type_definitions
 
 fields:
   - id: id

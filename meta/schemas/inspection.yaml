@@ -30,17 +30,13 @@ document:
   number_field: inspection_no
   business_date_field: inspection_date
   state_field: status
+  numbering:
+    # [P4-3 R3-6 2026-11-24] 与 quality_inspection_service 的 QIN 序列同源
+    code: QIN
+    pattern: 'QIN-{DATE:yyyymm}-{SEQ:6}'
   line_object: inspection_line
   line_parent_field: inspection_id
   line_sequence_field: line_no
-
-numbering:
-  no_field: inspection_no
-  date_field: inspection_date
-  type_table: type_definitions
-  # [P4-3 R3-6 2026-11-24] 与 quality_inspection_service 的 QIN 序列同源
-  code: QIN
-  pattern: 'QIN-{DATE:yyyymm}-{SEQ:6}'
 
 authorization:
   check: true

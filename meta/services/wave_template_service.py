@@ -129,8 +129,10 @@ class WaveTemplateService:
         """取号：声明 numbering 走门面，否则回落旧格式（模板号-日期-当日流水）。"""
         from meta.services.document_number_service import DocumentNumberService
 
+        created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         number, _via_facade = DocumentNumberService(self.ds).allocate_or_fallback(
-            'wave', {'wave_no': None}, lambda: self._next_wave_no(template))
+            'wave', {'wave_no': None, 'created_at': created_at},
+            lambda: self._next_wave_no(template))
         return number
 
     def _next_wave_no(self, template: Dict[str, Any]) -> str:

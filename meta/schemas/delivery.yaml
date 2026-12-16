@@ -18,6 +18,8 @@ document:
   number_field: delivery_no
   business_date_field: planned_date
   state_field: status
+  # [B11 2026-12-15] 自定义取号（见 document_number_service.CUSTOM_NUMBERING_REGISTRY）：
+  # delivery_no 由 shipment_service.allocate_delivery_no 取号（shipment 画像序列 / 旧格式回落）
 table_name: deliveries
 # [S2 2026-11-21] 跨实例可交换：收货单（receipt 视图）与写锚共享本表，
 # 对外身份统一由 delivery 承载

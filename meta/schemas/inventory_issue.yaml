@@ -33,6 +33,8 @@ document:
   number_field: issue_no
   business_date_field: issue_date
   state_field: status
+  numbering:
+    type_table: type_definitions
   line_object: inventory_issue_line
   line_parent_field: inventory_issue_id
   line_sequence_field: line_no
@@ -171,11 +173,6 @@ org_scope:
   field: org_id
   function: inventory
   write_check: true
-
-numbering:
-  no_field: issue_no
-  date_field: issue_date
-  type_table: type_definitions
 
 # 审批中心挂载：金额字段为空（出库不落金额），标题取单号。
 approval:

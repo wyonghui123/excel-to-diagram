@@ -19,7 +19,13 @@ import yaml
 from meta.core.models import registry
 from meta.core.yaml_loader import parse_meta_object
 from meta.migrations.v580__numbering_sequences_b3 import NUMBER_SEQUENCES
-from meta.services.document_number_service import DocumentNumberService, resolve_document_numbering
+from meta.services.document_number_service import (
+    CUSTOM_NUMBERING_REGISTRY,
+    DocumentNumberService,
+    _read_numbering,
+    resolve_document_numbering,
+)
+from meta.migrations.v583__numbering_sequences_b11 import NUMBER_SEQUENCES as WAVE_SEQUENCES
 from meta.tests.document_number_doubles import build_numbering_ds
 from meta.tools.lint_metamodel import NUMBERING_OVERLAP_BASELINE, lint_numbering
 
@@ -176,3 +182,85 @@ def test_business_documents_have_document_profile():
 def test_log_projection_objects_have_no_document_profile():
     for object_id in LOG_OBJECTS:
         assert _raw(object_id).get('document') is None, object_id
+
+
+# ---- B11：取号单源（spec p2 §5） ----
+
+MIGRATED_NUMBERING_OBJECTS = (
+    'contract', 'inspection', 'inspection_plan', 'inventory_issue',
+    'purchase_contract', 'purchase_order', 'receipt', 'sales_contract',
+    'sales_order', 'sales_quotation', 'transfer_order', 'inventory_reservation',
+)
+
+CUSTOM_OBJECTS = (
+    'delivery', 'signature_request', 'supplier_response', 'task_group',
+    'transport_appointment',
+)
+
+
+def test_b11_top_level_numbering_migrated_into_document():
+    for object_id in MIGRATED_NUMBERING_OBJECTS:
+        data = _raw(object_id)
+        assert 'numbering' not in data, '%s 仍残留顶层 numbering' % object_id
+        document = data.get('document') or {}
+        assert document.get('number_field'), object_id
+        numbering = document.get('numbering')
+        assert isinstance(numbering, dict) and numbering, \
+            '%s 缺 document.numbering' % object_id
+        config = resolve_document_numbering(object_id)
+        assert config and config.get('no_field') == document['number_field'], object_id
+        assert config.get('date_field') == (
+            numbering.get('date_field') or document.get('business_date_field') or ''), object_id
+
+
+def test_b11_inventory_reservation_numbering_converged():
+    data = _raw('inventory_reservation')
+    assert 'numbering' not in data
+    numbering = data['document']['numbering']
+    assert numbering.get('code') == 'RSV'
+    assert numbering.get('fallback_sequence_code') == 'RSV'
+    assert numbering.get('pattern', '').startswith('RSV-')
+
+
+def test_b11_custom_numbering_objects_registered():
+    for object_id in CUSTOM_OBJECTS:
+        assert object_id in CUSTOM_NUMBERING_REGISTRY, object_id
+        assert CUSTOM_NUMBERING_REGISTRY[object_id]
+        document = _raw(object_id).get('document') or {}
+        assert document.get('number_field'), object_id
+        # 登记对象不允许再声明 document.numbering（自定义口径，不走门面）
+        assert not document.get('numbering'), object_id
+    # promotion 的活动编码为人工码，已移除 number_field
+    assert not (_raw('promotions').get('document') or {}).get('number_field')
+
+
+def test_b11_wave_allocates_through_facade():
+    ds = build_numbering_ds(NUMBER_SEQUENCES + WAVE_SEQUENCES)
+    saved = dict(registry._objects)
+    try:
+        registry._objects['wave'] = parse_meta_object(
+            _raw('wave'), str(SCHEMA_DIR / 'wave.yaml'))
+        config = resolve_document_numbering('wave')
+        assert config.get('fallback_sequence_code') == 'WAVE_NO'
+        service = DocumentNumberService(ds)
+        number = service.allocate_for(
+            'wave', {'wave_no': None, 'created_at': '2026-12-15 10:00:00'},
+            required=True)
+        assert re.match(r'^WV-20261215-\d{6}$', number), number
+    finally:
+        registry._objects.clear()
+        registry._objects.update(saved)
+
+
+def test_b11_read_numbering_uses_document_profile():
+    saved = dict(registry._objects)
+    try:
+        for object_id in ('transfer_shipment', 'sales_order', 'inventory_reservation'):
+            registry._objects[object_id] = parse_meta_object(
+                _raw(object_id), str(SCHEMA_DIR / ('%s.yaml' % object_id)))
+        for object_id in ('transfer_shipment', 'sales_order', 'inventory_reservation'):
+            config = _read_numbering(object_id)
+            assert config and config.get('no_field'), object_id
+    finally:
+        registry._objects.clear()
+        registry._objects.update(saved)

@@ -11,7 +11,7 @@
 id: promotion
 name: 促销活动
 document:
-  number_field: code
+  # [B11 2026-12-15] 活动编码 code 为运营可读手工码（非流水号），不声明 number_field
   business_date_field: valid_from
   state_field: status
 table_name: promotions

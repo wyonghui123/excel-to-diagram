@@ -16,6 +16,12 @@ document:
   number_field: wave_no
   business_date_field: planned_start_at
   state_field: status
+  # 取号单源（B11）：统一走 DocumentNumberService，日期段取 created_at
+  numbering:
+    code: WAVE_NO
+    pattern: 'WV-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: created_at
+    fallback_sequence_code: WAVE_NO
 table_name: waves
 description: 需求分批与分配入口（不产账）
 display_name_field: wave_no

@@ -35,30 +35,78 @@ def _warn_fallback(object_type, reason):
                    object_type, reason)
 
 
+#: [B11 2026-12-15] 取号单源显式登记：声明了 ``document.number_field`` 但编号
+#: 由领域服务/人工/外部来号维护、不接入 ``DocumentNumberService`` 的对象。
+#: 值 = 取号口径说明（供门禁与审计追溯）。
+CUSTOM_NUMBERING_REGISTRY = {
+    'delivery': '交付单号由 shipment_service.allocate_delivery_no 按 shipment 画像序列取号，'
+                '未配置序列时回落旧格式 `<ORG>-DN-<yyyyMM>-<seq>`（领域自定义，不回写 delivery 画像）',
+    'signature_request': '签署请求号由 signature.service._provider_request_no 生成（签署域自定义格式）',
+    'supplier_response': '供应商报价号 = {negotiation_no}-S{supplier_party_id}-R{revision_no}'
+                         '（supplier_response_service 自定义拼装，含供应商段保证唯一）',
+    'task_group': '作业组号由创建入口人工/外部传入（task_group_service 只读校验）',
+    'transport_appointment': '预约号由调用方传入，transport_appointment_service 校验唯一（外部来号）',
+}
+
+
+def _profile_numbering(number_field, business_date_field, numbering):
+    """按 document 画像合成取号配置（与 resolve_document_numbering 同口径）。"""
+    config = {
+        'no_field': number_field,
+        'date_field': business_date_field or '',
+    }
+    numbering = dict(numbering or {})
+    if not numbering.get('scope_bo'):
+        config['type_table'] = 'type_definitions'
+    config.update(numbering)
+    return config
+
+
 def _read_numbering(object_type):
-    """读取对象的 numbering 声明；未声明返回 None。"""
+    """读取对象的编号声明；未声明返回 None。
+
+    优先 legacy 顶层 ``numbering``；未声明但存在 ``document.number_field`` 时
+    从单据画像合成（B11：顶层 numbering 迁入 document.numbering 后仍可读到）。
+    """
     from meta.core.models import registry
 
     meta_obj = registry.get(object_type)
     if meta_obj is not None:
-        return getattr(meta_obj, 'numbering', None) or None
+        config = getattr(meta_obj, 'numbering', None)
+        if config:
+            return config
+        profile = getattr(meta_obj, 'document_profile', None)
+        if profile is not None and profile.number_field:
+            return _profile_numbering(
+                profile.number_field, profile.business_date_field,
+                profile.numbering)
+        return None
 
     declaration = load_declaration(object_type) or {}
-    return declaration.get('numbering') or None
+    config = declaration.get('numbering')
+    if config:
+        return config
+    document = declaration.get('document') or {}
+    if document.get('number_field'):
+        return _profile_numbering(
+            document.get('number_field'), document.get('business_date_field'),
+            document.get('numbering'))
+    return None
 
 
 def get_numbering_map():
-    """返回 {object_type: numbering}，仅收录声明了取号规则的对象。
+    """返回 {object_type: numbering}，仅收录声明了编号规则的对象。
 
     辅助索引，不构成第二真源（§11.1 / §13 T6）：运行时一律以
-    ``resolve_document_numbering(object_type)`` 为准；本函数只读 legacy
-    顶层 ``numbering``，不感知 ``document.numbering``。禁止新增调用方。
+    ``resolve_document_numbering(object_type)`` 为准；兼容 legacy 顶层
+    ``numbering`` 与 ``document.numbering`` 画像（_read_numbering 同口径）。
+    禁止新增调用方。
     """
     from meta.core.models import registry
 
     result = {}
-    for object_type, meta_obj in (registry.get_all() or {}).items():
-        config = getattr(meta_obj, 'numbering', None)
+    for object_type in (registry.get_all() or {}):
+        config = _read_numbering(object_type)
         if config:
             result[object_type] = config
 

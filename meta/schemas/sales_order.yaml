@@ -52,6 +52,8 @@ document:
   number_field: order_no
   business_date_field: order_date
   state_field: status
+  numbering:
+    type_table: type_definitions
   line_object: sales_order_line
   line_parent_field: order_id
   line_sequence_field: line_no
@@ -133,11 +135,6 @@ org_scope:
   field: sales_org_id
   function: sales
   write_check: true
-
-numbering:
-  no_field: order_no
-  date_field: order_date
-  type_table: type_definitions
 
 # 审批对象注册（表名 + 金额取值优先级）；审批策略由 DB approval_policy 维护。
 # 事实源 = tasks(type=approval)；approval_status 只是单据上的只读缓存。
