@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 日期 | 2026-12-16 |
-| 状态 | **v0.1**（独立成文；O4-T1..T6 已落地并冻结为本域基线，后续按 M2–M5 迭代） |
+| 状态 | **v0.2**（2026-12-16 分期收敛：M1 = 会员识别 + 归属留痕，为当前唯一必做；POS 积分入账可选紧接；M2–M5 其余 P1/P2 后置。O4-T1..T6 已落地并冻结为本域基线） |
 | 范围 | `domain=member`：会员账户 / 身份 / 等级 / 积分成长账本 / 同意 / 合并回滚 / 渠道能力矩阵 / 会员 PII |
 | 上游母 spec | [`spec-omnichannel-module-scope-2026-12-15.md`](./spec-omnichannel-module-scope-2026-12-15.md) v0.8 §2.5、§3.5、§4.7、§6.5、§7.5、§11.3（O4-T1..T6） |
 | 关联 spec | [`spec-pii-permission-adaptation-2026-12-15.md`](./spec-pii-permission-adaptation-2026-12-15.md)（PII reveal 统一入口与权限适配） |
@@ -29,6 +29,9 @@
 9. **能力矩阵**：`member_channel_capabilities` 共 13 渠道 × 6 能力 = 78 行种子（自营 `global/pos/web/miniprogram` 除 `stored_value_sync` 外 `supported`；平台渠道默认 `unsupported`）。`supported` 放行；`limited` 放行并返回命中行以透传 `limitation_note`（降级而非静默）；未配置、`unsupported`、`is_enabled=0`、不在 `[valid_from, valid_to)` 一律拒绝 `MEMBER_CHANNEL_CAPABILITY_UNSUPPORTED`（`details` 含 `channel_code/capability/support_status/configured/limitation_note`）。
 10. **PII 最小化**：手机号明文仅存 `member_accounts.primary_phone`（`pii.level=L3 / mask=last4 / revealable=true / reveal_permission=member_account:sensitive_read`）；`member_identities.identity_value` 只存掩码值，`identity_value_hash` 存不可逆摘要；列表、聚合、读模型与日志默认掩码，明文仅经统一 `/api/member/pii/reveal`（转发 PII reveal 服务，权限 + 审计）。
 11. **测试入口**：`python d:\filework\test.py --root d:\filework\omni-impl-worktree --file <相对路径,...>`（禁 pytest）；本域回归禁新增失败，历史 8 条基线失败不属本域。
+12. **会员识别口径（M1，D-MP-07）**：`POST /api/member/resolve` 是收银台/门店识别会员的唯一入口（按 `member_no / phone / member_card / identity`）。只读，仅返回掩码摘要与可用性，不返回 PII 明文（明文 reveal 仍走 `/api/member/pii/reveal`）；入参手机号仅在内存归一化 + hash，不写日志/审计明文。`merged` 自动沿 `merged_into_member_id` 归一到 survivor（≤5 跳，超出 `MEMBER_MERGE_CHAIN_TOO_DEEP` 409）并写审计；`closed` 拒绝 `MEMBER_ACCOUNT_NOT_ACTIVE`(409)；`frozen` 返回 200 但 `usable=false`（不透传会员权益）；成功不逐条写审计，仅拒绝/合并归一流痕。
+13. **归属留痕（M1，D-MP-08）**：新增追加型事件表 `member_attributions`（非重复会员表；M1 迁移创建，编号实现时取当前最大值 +1，禁占号），记录 `bind / rebind / release` 事件；当前归属 = 该会员最新事件。同一会员已有当前归属时再次 `bind` 拒绝 `MEMBER_ATTRIBUTION_ALREADY_BOUND`(409)，改归属须显式 `rebind` 带原因；归属**只留痕不做分账结算**，不改订单/POS 交易表结构。门店注册（`register_channel='pos'` 且带 `register_shop_id`）与首笔带 `member_ref` 的 POS 过账交易自动追加 `bind`（失败不阻塞交易，写审计）。
+14. **分期优先级（D-MP-09）**：M1（会员识别 + POS `member_ref` 校验 + 归属留痕）为当前唯一必做；POS 成交/退货积分入账接线（MP-T1/MP-T2 的 `retail_transaction / retail_return` 分支）可选紧接；标签画像、权益执行器、付费会员/权益卡、保级降级、储值、券、SCRM、平台会员通、积分风控/日账/集团换算等 P1/P2 全部后置（见 §6）。
 
 ---
 
@@ -38,13 +41,17 @@
 
 O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分账本、同意、合并、能力矩阵的服务/API/迁移/测试落地。随着积分与会员成为独立演进域（过期调度、订单接线、运营管理 API、合规治理），单列本 spec 承接后续需求，避免与全渠道主 spec 混杂；母 spec 仍保留总览与任务索引。
 
+**v0.2 收敛说明（2026-12-16）**：业务确认已有 Retail POS、当前阶段的核心诉求是「收银/门店能识别会员」，因此把原 P0（订单/平台全量接线）与 P1/P2 整体后置，M1 只保留最小闭环：**会员识别解析端点 + POS `member_ref` 校验 + 门店/导购归属留痕**。归属留痕必须从第一天起记录（否则后续启用归属/业绩分账时历史不可回溯）；积分入账接线保留为可选紧接项。行业对标见 [`research-member-private-domain-head-products-2026-12-16.md`](./research-member-private-domain-head-products-2026-12-16.md) §6。
+
 ### 1.2 范围与不在范围
 
 | 在范围 | 不在范围（另行 spec/阶段） |
 |---|---|
 | 会员账户与状态机、OneID 绑定/换绑/合并/拆分 | 储值卡、礼品卡、余额支付（能力位 `stored_value_sync` 恒 `unsupported`） |
+| **会员识别解析（M1，收银台按手机号/会员码/会员号识别）** | 归属业绩分账/结算、导购提成发放（M1 只留痕，结算另行立项） |
+| **门店/导购归属事件留痕（M1，只留痕不结算）** | 会员标签画像、RFM、自动化营销、企微 SCRM 触达（P1/P2 后置） |
 | 积分/成长账本、幂等、冲正、过期、对账 | 积分商城、优惠券核销、券积分兑换 |
-| 等级规则、成长升级与有效期 | 付费会员订阅、自动续费 |
+| 等级规则、成长升级与有效期 | 付费会员订阅、自动续费、权益卡 |
 | 同意记录与营销/平台同步门禁 | 平台开放 API 具体实现、平台侧积分接口对接 |
 | 渠道能力矩阵声明与降级 | 跨租户合并、跨品牌会员通 |
 | 会员 PII 掩码与 reveal 权限 | 全库 PII 规范本身（见 PII 专 spec） |
@@ -146,6 +153,114 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
   4. 无权限 403，不支持字段 4xx，会员不存在 404。
 - `member_identities.identity_value` 仅掩码，不允许 reveal 身份原值。
 
+### 3.8 会员识别解析（M1，D-MP-07）
+
+**唯一入口**：`POST /api/member/resolve`，收银台 / 门店 / 线上客服识别会员只走此端点；不得自行拼接查询 `member_accounts` / `member_identities`。
+
+**入参**：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `identifier_type` | 是 | `member_no` / `phone` / `member_card` / `identity`；不在集合抛 `MEMBER_RESOLVE_IDENTIFIER_TYPE_INVALID` |
+| `identifier` | 是 | 对应类型的原值；空/全空白抛 `MEMBER_RESOLVE_IDENTIFIER_REQUIRED` |
+| `channel` | 否 | 默认 `global`；用于 `identity/member_card` 定位渠道内身份，非法抛 `MEMBER_CHANNEL_INVALID` |
+| `shop_id` | 否 | 仅用于归属判断上下文（见 §3.9），不参与身份匹配 |
+
+**匹配规则**：
+
+1. `member_no`：精确匹配 `member_accounts.member_no`（租户内唯一）。
+2. `phone`：先在内存用 `normalize_phone` 归一化（非法抛 `MEMBER_RESOLVE_IDENTIFIER_INVALID`，不落任何原文），再算不可逆 hash：
+   - 优先按 `member_identities(identity_type='phone', channel=入参 channel 或 global, identity_value_hash=hash, status='active')` 命中；
+   - 未命中回退匹配 `member_accounts.primary_phone_hash=hash`；
+   - 两处均无 → 404 `MEMBER_RESOLVE_NOT_FOUND`。
+3. `member_card`：按 `member_identities(identity_type='member_card', channel=入参 channel, identity_value_hash=hash(identifier))` 的 `active` 身份命中；成员多渠道时先匹配入参 `channel`，无则匹配 `global`。
+4. `identity`：按入参 `channel` 匹配 `member_identities.external_member_no = identifier` 的 `active` 身份（可选 `shop_id` 精确限定门店身份；未传 `shop_id` 时取渠道内匹配）。`identity_type` 覆盖 `openid / unionid / platform_member / member_card`。
+5. 所有路径均加租户谓词；同一 identifier 命中多条 active 身份（数据异常）时拒绝 `MEMBER_IDENTITY_CONFLICT`(409) 并写审计。
+
+**状态语义**：
+
+| 会员状态 | 行为 |
+|---|---|
+| `active` | 200，`usable=true` |
+| `frozen` | 200，`usable=false`（可识别、不可透传权益/计分；由调用方提示） |
+| `merged` | 沿 `merged_into_member_id` 归一到 survivor（≤5 跳，超出 409 `MEMBER_MERGE_CHAIN_TOO_DEEP`），响应返回 survivor 账户并带 `normalized_from_member_id` 与 `normalized=true`，写审计（`action='resolve_normalized'`） |
+| `closed` | 409 `MEMBER_ACCOUNT_NOT_ACTIVE`，写审计 |
+
+**响应（全部掩码，不含 PII 明文）**：
+
+```json
+{
+  "success": true,
+  "data": {
+    "member_id": 123,
+    "member_no": "M2026121600001",
+    "display_name": "张**",
+    "phone_mask": "138****1234",
+    "status": "active",
+    "usable": true,
+    "tier": {"tier_id": 2, "tier_code": "silver", "name": "银卡", "rank": 2, "tier_valid_until": null},
+    "points_balance": 320,
+    "growth_total": 1200,
+    "current_attribution": {"shop_id": 7, "staff_ref": "U1001", "action": "bind", "since": "2026-12-16 10:00:00"},
+    "normalized": false,
+    "normalized_from_member_id": null,
+    "matched_by": "phone"
+  }
+}
+```
+
+- 明文手机号/身份原值不得出现在响应、日志、`audit_logs.detail` 或异常 message 中；需要明文走 §3.7 `/api/member/pii/reveal`。
+- **审计口径**：成功识别不逐条写审计（避免高频收银刷库）；仅在拒绝（`not_found` / `not_active` / `conflict` / `chain_too_deep`）与 `merged → survivor` 归一化时写 `audit_logs`（`object_type='member_account'`、`action ∈ member_resolve_denied / member_resolve_normalized`、`detail` 仅含 `identifier_type`、掩码值与结果码）。
+- **权限**：需新权限 `member_account:resolve`（M1 迁移新增，编号实现时取当次最大值 +1；v587 既有 21 项保持不变）；403 无权限，且接入数据范围守卫。
+- **性能**：按 hash 走索引（`idx_ma_phone_hash` + 身份唯一/部分唯一索引 + `(channel, external_member_no)` 查询）；单次 resolve 不做全表扫描。
+
+### 3.9 归属留痕（M1，D-MP-08）
+
+**定位**：门店/导购归属是后续业绩分账、导购提成、私域运营的前置事实，必须在 M1 起持续记录；M1 只**记录事件**，不做分账结算、不发提成、不改订单/POS 交易表。
+
+**表 `member_attributions`（追加型，M1 迁移创建，不属重复会员表）**：
+
+| 列 | 说明 |
+|---|---|
+| `id` / `tenant_id` / `uid` / `created_by` / `created_at` | 标准列 |
+| `member_id` | 会员 id，FK → `member_accounts(id)`，NOT NULL |
+| `action` | CHECK ∈ `bind / rebind / release`，NOT NULL |
+| `shop_id` | 归属门店 id，FK → `locations(id)`，`bind/rebind` 时 NOT NULL |
+| `staff_ref` | 导购/员工标识（字符串，非强外键，允许为空） |
+| `channel` | 来源渠道，复用 13 渠道枚举 |
+| `source_doc_type` | CHECK ∈ `member_register / pos_transaction / manual`，NOT NULL |
+| `source_doc_id` | 来源单据 id（会员 id / 交易 id / 空） |
+| `reason` | `rebind/release` 必填；`bind` 可为空 |
+| `biz_key` | 幂等/去重键，唯一 `(tenant_id, biz_key)` |
+| `occurred_at` | 事件发生时间，NOT NULL |
+
+索引：`UNIQUE(tenant_id, biz_key)`、`INDEX(tenant_id, member_id, id DESC)`、`INDEX(tenant_id, shop_id, action)`。DB 触发器拦截全部 `UPDATE/DELETE`（与账本同款 append-only）。
+
+**规则**：
+
+1. **当前归属** = 该会员 `id` 最大的归属事件；`bind/rebind` 建立归属，`release` 释放（当前归属为空）。查询只取最新事件，不维护冗余缓存列（避免双写）。
+2. `bind`：已存在当前归属时拒绝 409 `MEMBER_ATTRIBUTION_ALREADY_BOUND`（详情返回当前归属），不得静默覆盖；改归属必须显式 `rebind` 并填 `reason`（缺失抛 `MEMBER_ATTRIBUTION_REASON_REQUIRED`）。
+3. `release`：须存在当前归属（否则 404 `MEMBER_ATTRIBUTION_NOT_FOUND`），须填 `reason`；释放后允许重新 `bind`。
+4. `action` 非法抛 `MEMBER_ATTRIBUTION_ACTION_INVALID`；`bind/rebind` 缺 `shop_id` 抛 `MEMBER_ATTRIBUTION_SHOP_REQUIRED`。
+5. `biz_key` 幂等：重复提交返回既有事件（`idempotent=true`），不重复追加；`bind` 自动触发时 `biz_key` 形如 `attr:bind:register:{member_id}` / `attr:bind:pos:{transaction_id}`。
+6. **自动 bind 触发点**（全部失败不阻塞主流程，写 `audit_logs` 并继续）：
+   - 会员注册：`register_channel='pos'` 且带 `register_shop_id` → 追加 `bind`（`source_doc_type='member_register'`、`source_doc_id=member_id`、`shop_id=register_shop_id`、`staff_ref=操作人`）；
+   - POS 过账交易：`retail_transactions.member_ref` 命中会员且该会员当前无归属 → 追加 `bind`（`source_doc_type='pos_transaction'`、`source_doc_id=transaction_id`、`shop_id=交易门店`）。`member_ref` 未能解析到会员时仅记录审计/返回值提示，不拒单（见 §3.10）。
+7. **审计**：每次归属事件写 `audit_logs`（`object_type='member_account'`、`action='member_attribution_{bind|rebind|release}'`）；自动 bind 的失败同样写审计并记 `success=false`。
+8. **API 与权限**：`POST /api/member/accounts/{member_id}/attribution`（追加 `bind/rebind/release` 事件，权限 `member_account:update`）、`GET /api/member/accounts/{member_id}/attribution`（当前归属 + 历史事件列表，分页，权限 `member_account:read`）。
+
+### 3.10 POS `member_ref` 校验（M1）
+
+现有 `retail_transactions.member_ref`（v568）为无外键自由文本，v577 已建 `(member_ref, business_date)` 索引，`GET /api/v1/retail/transactions?member_ref=` 反查已实现。M1 线上只补**写入侧**校验，不改历史数据：
+
+1. POS 交易过账请求带 `member_ref` 时，按 `member_no` 精确解析会员（等价于 §3.8 `identifier_type='member_no'`）：
+   - 命中 `active` → 正常过账，并按 §3.9 规则尝试自动 `bind`；
+   - 命中 `frozen` → 正常过账（不阻塞），响应带 `member_usable=false` 提示；
+   - 命中 `merged` → 过账仍按原 `member_ref` 落库（不改写历史语义），响应带 `member_normalized_to` 提示；自动 bind 记到 survivor；
+   - 未命中 / `closed` → **默认不拒单**，响应带 `member_ref_valid=false` 与告警码（`MEMBER_REF_NOT_FOUND` / `MEMBER_REF_NOT_ACTIVE`），写审计；由开关 `retail.member_ref_strict`（默认 `false`）控制是否严格拒绝。
+2. 校验失败**不得**导致交易回滚或丢单（铁律：收银可用性优先）；错误码仅用于响应提示与监控。
+3. 不新增 `retail_transactions` 列、不改表结构；`member_ref` 仍为快照标识，不建外键。
+
 ---
 
 ## 4. API 与权限矩阵（冻结基线）
@@ -168,8 +283,11 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 | POST | `/api/member/consents` | 记录/更新同意 | `member_consent:create` 或 `member_consent:update` |
 | GET | `/api/member/accounts/{member_id}/consents` | 查询会员同意 | `member_consent:read` |
 | POST | `/api/member/pii/reveal` | 会员 PII reveal（转发 `reveal_pii_payload`，统一权限+审计） | `member_account:sensitive_read`（由 PII 适配层校验） |
+| POST | `/api/member/resolve` | **M1 新增**：会员识别解析（`member_no/phone/member_card/identity`，只读掩码摘要，见 §3.8） | `member_account:resolve`（M1 迁移新增） |
+| POST | `/api/member/accounts/{member_id}/attribution` | **M1 新增**：追加归属事件（`bind/rebind/release`，见 §3.9） | `member_account:update` |
+| GET | `/api/member/accounts/{member_id}/attribution` | **M1 新增**：当前归属 + 历史事件（分页） | `member_account:read` |
 
-完整路由表以 `meta/api/member_api.py`（`member_bp`，`url_prefix='/api/member'`）为准，共 14 个端点。当前**尚未提供**：会员列表检索、等级管理、能力矩阵管理、合并日志查询、独立兑换/调账/撤回同意端点，分别由 M3 任务卡补齐；任何新增端点必须在 `member_bp` 注册并补权限种子与 403 测试。
+完整路由表以 `meta/api/member_api.py`（`member_bp`，`url_prefix='/api/member'`）为准：v0.1 基线 14 个端点，加 M1 新增 3 个 = 17 个。当前**尚未提供**：会员列表检索、等级管理、能力矩阵管理、合并日志查询、独立兑换/调账/撤回同意端点，分别由 M3 任务卡补齐；任何新增端点必须在 `member_bp` 注册并补权限种子与 403 测试。
 
 ### 4.2 错误码（统一错误体 `{code, message, details}`）
 
@@ -180,6 +298,9 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 | 合并/拆分 | `MEMBER_MERGE_SELF`、`MEMBER_MERGE_REASON_REQUIRED`、`MEMBER_ALREADY_MERGED`(409)、`MEMBER_MERGE_CYCLE`(409)、`MEMBER_NOT_MERGED`、`MEMBER_MERGE_LOG_NOT_FOUND`(404)、`MEMBER_MERGE_LOG_UNAVAILABLE` |
 | 账本 | `MEMBER_LEDGER_UNAVAILABLE`、`MEMBER_LEDGER_CHANGE_TYPE_INVALID`、`MEMBER_LEDGER_BIZ_KEY_REQUIRED`、`MEMBER_LEDGER_SOURCE_TYPE_INVALID`、`MEMBER_LEDGER_POST_FAILED`、`MEMBER_POINTS_INSUFFICIENT`(409)、`MEMBER_EARN_SOURCE_REQUIRED`、`MEMBER_REVERSE_SOURCE_REQUIRED`、`MEMBER_REVERSE_SOURCE_NOT_FOUND` |
 | 同意 | `MEMBER_CONSENT_TYPE_INVALID`、`MEMBER_CONSENT_CHANNEL_INVALID`、`MEMBER_CONSENT_STATUS_INVALID`、`MEMBER_CONSENT_POLICY_VERSION_REQUIRED`、`MEMBER_CONSENT_UNAVAILABLE`、`MEMBER_CONSENT_NOT_FOUND`(404)、`MEMBER_CONSENT_REQUIRED` |
+| 识别（M1） | `MEMBER_RESOLVE_IDENTIFIER_REQUIRED`、`MEMBER_RESOLVE_IDENTIFIER_INVALID`、`MEMBER_RESOLVE_IDENTIFIER_TYPE_INVALID`、`MEMBER_RESOLVE_NOT_FOUND`(404)、`MEMBER_MERGE_CHAIN_TOO_DEEP`(409)；复用 `MEMBER_CHANNEL_INVALID`、`MEMBER_IDENTITY_CONFLICT`(409)、`MEMBER_ACCOUNT_NOT_ACTIVE`(409) |
+| 归属（M1） | `MEMBER_ATTRIBUTION_ACTION_INVALID`、`MEMBER_ATTRIBUTION_SHOP_REQUIRED`、`MEMBER_ATTRIBUTION_ALREADY_BOUND`(409)、`MEMBER_ATTRIBUTION_NOT_FOUND`(404)、`MEMBER_ATTRIBUTION_REASON_REQUIRED` |
+| POS 校验提示（M1，非拒绝码） | `MEMBER_REF_NOT_FOUND`、`MEMBER_REF_NOT_ACTIVE`（仅响应提示与监控，不拒单，见 §3.10） |
 
 所有拒绝动作必须写审计或拒绝事件（见 §3）。
 
@@ -188,6 +309,8 @@ O4-T1..T6 已在母 spec v0.8 下完成会员账户、身份、等级、积分�
 `member_account:read / create / update / delete / view_pii / sensitive_read`、`member_identity:read / create / update`、`member_tier:read / create / update / delete`、`member_growth_ledger:read / adjust`、`member_consent:read / create / update`、`member_merge_log:read`、`member_channel_capability:read / update`。
 
 新增端点必须复用或补充权限种子并通过 `permission_sync_service` 同步；金额/敏感操作（调账、PII reveal、注销）默认走上述专用权限，不复用普通 update。
+
+**M1 权限增量**：新增 `member_account:resolve`（1 项，版权接入会员识别端点）；在 M1 迁移的 `PERMISSION_SEED` 中追加，权限编号实现时取库内当前最大值 +1（禁占号）；v587 既有 21 项不变，迁移后共 22 项。归属端点复用 `member_account:update` / `member_account:read`，不新增权限码。
 
 ---
 
@@ -213,16 +336,28 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 
 ## 6. 分期与任务卡（后续演进）
 
-### M2 · 订单/退货/平台接线（优先，P0）
+> **分期口径（D-MP-09，v0.2）**：M1 为当前唯一必做；M2 的 POS 积分入账分支可选紧接（M2 其余及 M3–M5 全部后置）。下文 M2–M5 保留完整任务卡供排期复用，不删除。
+
+### M1 · 会员识别与归属留痕（当前唯一必做，P0）
 
 | 任务 | 依据 | 实现要点 | 出口条件 |
 |---|---|---|---|
-| MP-T1 订单完成积分入账接线 | 母 spec §4.7；本 spec §3.3 | 订单 `completed` 事件回调 `MemberGrowthService.earn_for_order`；`biz_key` 由来源单据确定（`sales_order:{id}` / `retail_transaction:{id}`），重复事件幂等；平台渠道 `points_sync` limited 透传提示、unsupported 拒绝但**不阻塞订单完成**（记录拒绝任务/审计）；失败重试不造成双倍积分 | 订单完成/重放各 1 次流水；平台 unsupported 订单仍可完成且留拒绝痕迹；E2E 覆盖 |
-| MP-T2 退货/取消冲正接线 | 母 spec §2.5.4；本 spec §3.3 | 确认退货/整单取消回调 `reverse_for_return`；按原单 `biz_key` 关联，部分退货累计不超原积分；已花完按扣至 0 + `adjusted=true` + 任务；原积分未入账不得冲正 | 部分/多次退累计正确；超扣不产生负余额；幂等重放不重复冲正 |
+| MP-T14 会员识别解析端点 | §3.8、D-MP-07 | `POST /api/member/resolve`：`identifier_type ∈ member_no/phone/member_card/identity`；phone 内存归一化+hash 后查 `member_identities(phone)` 回退 `primary_phone_hash`；`merged` 沿链归一到 survivor（≤5 跳否则 409）；`frozen` 返回 200 + `usable=false`；`closed` 409；响应全掩码 + `current_attribution`；拒绝/归一写审计；新权限 `member_account:resolve`；租户谓词 + 数据范围；不落明文日志 | 四类 identifier 命中/未命中 404/非法 400；merged 归一含多跳与超跳 409；frozen/closed 语义；同一 identifier 冲突 409；无权限 403；手机号明文不出现在响应/日志/审计；单测 + API 测试 |
+| MP-T15 POS `member_ref` 校验接线 | §3.10、D-MP-08 | POS 过账带 `member_ref` 时按 `member_no` 解析：active 正常过账并触发自动 bind；frozen 过账 + `member_usable=false`；merged 过账 + `member_normalized_to`；未命中/closed 默认不拒单（`member_ref_strict` 开关控制），返回 `member_ref_valid=false` + 告警码并写审计；不改 `retail_transactions` 表结构 | 有效 member_ref 正常过账且自动 bind；无效不拒单且响应带告警；strict 开关开启时拒绝码正确；frozen/merged 提示正确；不回归 R1–R6 现有交易测试 |
+| MP-T16 归属留痕（表 + 服务 + API + 迁移） | §3.9、D-MP-08 | 新迁移创建 `member_attributions`（append-only 触发器 + 索引 + 权限种子 `member_account:resolve`，迁移号取当次最大 +1）；`MemberAttributionService`：`bind/rebind/release`、当前归属（最新事件）、`biz_key` 幂等；已有归属再 bind 409、rebind/release 原因必填；注册（`register_channel='pos'` + `register_shop_id`）与服务自动 bind（失败不阻塞主流程、写审计）；`POST/GET /api/member/accounts/{member_id}/attribution` | 表/触发器/索引/权限契约测试；bind 幂等、重复 bind 409、rebind 带原因留痕、release 后可重新 bind；自动 bind 成功/失败两路径；GET 返回当前归属 + 历史；权限 403 测试；append-only 触发器拒绝 UPDATE/DELETE |
+
+**M1 验收命令**：新增测试文件后追加到 §5 验收命令（统一入口 `python d:\filework\test.py --root d:\filework\omni-impl-worktree --file ...`，禁 pytest）；M1 回归须覆盖 §5 既有 7 个测试文件 + M1 新增测试文件，不新增失败。
+
+### M2 · 订单/退货/平台接线（**可选紧接**，P0；其中 POS 积分入账分支可后置）
+
+| 任务 | 依据 | 实现要点 | 出口条件 |
+|---|---|---|---|
+| MP-T1 订单完成积分入账接线（**POS `retail_transaction` 分支可选紧接**；`sales_order` 分支后置） | 母 spec §4.7；本 spec §3.3 | 订单 `completed` 事件回调 `MemberGrowthService.earn_for_order`；`biz_key` 由来源单据确定（`sales_order:{id}` / `retail_transaction:{id}`），重复事件幂等；平台渠道 `points_sync` limited 透传提示、unsupported 拒绝但**不阻塞订单完成**（记录拒绝任务/审计）；失败重试不造成双倍积分 | 订单完成/重放各 1 次流水；平台 unsupported 订单仍可完成且留拒绝痕迹；E2E 覆盖 |
+| MP-T2 退货/取消冲正接线（**POS `retail_return` 分支可选紧接**；`sales_return` 分支后置） | 母 spec §2.5.4；本 spec §3.3 | 确认退货/整单取消回调 `reverse_for_return`；按原单 `biz_key` 关联，部分退货累计不超原积分；已花完按扣至 0 + `adjusted=true` + 任务；原积分未入账不得冲正 | 部分/多次退累计正确；超扣不产生负余额；幂等重放不重复冲正 |
 | MP-T3 平台同步门禁接线 | 母 spec §2.5.5；本 spec §3.5/§3.6 | 平台数据同步前校验 `platform_data_sharing` 同意 + 对应渠道能力（如 `points_sync/tier_sync/order_history_read`）；撤回同意触发 `platform_sync_stopped` 下游通知；无同意拒绝并写审计 | 撤回同意后同步被阻断；limited 能力透传话术；单测 + 接线测试 |
 | MP-T4 营销触达同意门禁接线 | 母 spec §2.5.5 | 短信/push/邮件入口统一调营销同意门禁；拒绝记录 `consent_denied`（含触达类型/活动）；渠道精确优先 | 三类营销各覆盖未同意拒绝、同意放行、global 回退 |
 
-### M3 · 运营管理 API（P1）
+### M3 · 运营管理 API（P1，后置）
 
 | 任务 | 实现要点 | 出口条件 |
 |---|---|---|
@@ -231,14 +366,14 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | MP-T7 会员查询与合并日志 API | 会员分页检索（手机号后 4 位/会员号/等级/状态，手机号精确查询走 hash）、合并/拆分日志列表（`member_merge_log:read`）与账本筛选（类型/来源单据/时间）；全部输出掩码 | 检索命中/脱敏/权限测试 |
 | MP-T8 人工调账与兑换加强 | 基于 `POST /api/member/ledger/entries`（`member_growth_ledger:adjust`）或新增专用端点：原因/工单必填、操作人 + `biz_key` 幂等、调账上限与负向调账校验、禁止调分变负；兑换扣减复用 `redeem` 语义 | 权限/幂等/审计/超限测试 |
 
-### M4 · 过期与等级有效期任务（P1）
+### M4 · 过期与等级有效期任务（P1，后置）
 
 | 任务 | 实现要点 | 出口条件 |
 |---|---|---|
 | MP-T9 积分过期调度任务 | 定时/批量调用 `expire_points`；分页上限与游标、单次最大过期数、幂等（`expire:{id}` 已存在跳过）；`members` 非 active 跳过并记录；写运行摘要与失败重试；提供手工触发接口/命令；产生 `source_doc_type='expire_job'` 流水与 `points_posted` 事件 | 跨日多次运行不重复扣减；FIFO 剩余正确；部分消耗批次按剩余过期；重算一致 |
 | MP-T10 等级有效期与降级 | `tier_valid_until` 到期评估：`downgrade_enabled=1` 才允许按当前 `growth_total` 重算等级（追加 `tier_changed` 审计），否则维持原等级并顺延/标记；与过期任务分事务；输出到期清单 | 开启降级/未开启两路径测试；到期边界（含时区 Asia/Shanghai）测试 |
 
-### M5 · 合规与数据治理（P2）
+### M5 · 合规与数据治理（P2，后置）
 
 | 任务 | 实现要点 | 出口条件 |
 |---|---|---|
@@ -260,8 +395,11 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | D-MP-04 | 等级默认只升不降，降级按 tier 配置在 M4 才开启 | 避免过往消费下滑导致会员体验突变；运营可按等级显式开启 |
 | D-MP-05 | 身份表只存 hash + 掩码；会员域仅 `member_accounts.primary_phone` 可 reveal | 最小化 PII 落点，统一走 PII reveal 权限与审计 |
 | D-MP-06 | 订单/零售表不存会员积分/等级冗余列 | 订单域与会员域解耦，防止双写不一致（G-GEN-O4 守卫） |
+| D-MP-07 | 会员识别走单一只读端点 `POST /api/member/resolve`；入参手机号仅内存归一化+hash；响应全掩码；`merged` 归一到 survivor（≤5 跳）；`frozen` 200 但 `usable=false`；`closed` 409；成功不逐条审计、仅拒绝/归一写审计；新增权限 `member_account:resolve` | 收银高频识别不能泄漏明文或写爆审计；新权限与普通读隔离便于收银角色最小授权 |
+| D-MP-08 | 归属采用追加事件表 `member_attributions`（`bind/rebind/release`），当前归属=最新事件；重复 bind 拒绝、改归属须显式 rebind 带原因；只留痕不做分账；POS 带 `member_ref` 默认不拒单（严格模式由开关控制） | 历史归属不可回填，必须首日留痕；不改订单/POS 表保持域解耦；收银可用性优先 |
+| D-MP-09 | 分期收敛：M1（识别 + POS `member_ref` 校验 + 归属留痕）当前唯一必做；M2 的 POS 积分入账分支可选紧接；M3–M5 及其他 P1/P2 后置 | 当前诉求聚焦「识别用户」，先打通最小闭环，运营与合规类需求按实际排期启动 |
 
-### 7.2 待决问题（M2 评审前确认）
+### 7.2 待决问题（M1 实现前 / 后续评审前确认）
 
 | 编号 | 问题 | 建议默认 |
 |---|---|---|
@@ -271,3 +409,7 @@ python d:\filework\test.py --root d:\filework\omni-impl-worktree --file meta/tes
 | Q-MP-04 | 平台积分同步遇到平台侧已有积分/冲突时归属 | M2 先做能力拒绝与跳过，不自动合并平台积分；需平台侧对账另立项 |
 | Q-MP-05 | 积分精度（浮点 vs 整数分） | 当前账本字段浮点；对外展示按 2 位小数，调账最小单位 1 分（M3 收敛） |
 | Q-MP-06 | 合并后原账户等级有效期如何继承 | 取较高 rank 的 `tier_valid_until` 较大者；拆分按快照恢复 |
+| Q-MP-07 | 归属口径：首次注册 / 首次识别 / 首笔带 `member_ref` 交易 / 加盟与直营差异 | 默认取「首个可确定门店的事件」：POS 注册带门店，或首笔带 `member_ref` 的过账交易；加盟与直营 M1 一视同仁，结算阶段再区分 |
+| Q-MP-08 | 归属维度：门店 / 导购 / 加盟商是否需要多级归属或跨店调动 | M1 只记录 `shop_id + staff_ref` 单级当前归属；多级（大区/加盟商）与调动审批后置 |
+| Q-MP-09 | 识别入口与卡号类型：除手机号/会员号外，是否启用实体会员卡号、外部平台会员码 | M1 支持 `member_no / phone`；`member_card / identity` 端点预留，未配置数据时返回 404 |
+| Q-MP-10 | 本期是否启用 POS 成交/退货积分入账（MP-T1/T2 的 `retail_transaction / retail_return` 分支） | 默认暂不启用，M1 验收通过后按运营意愿紧接；启用前需确认 Q-MP-01/02 计分与冲正口径 |
