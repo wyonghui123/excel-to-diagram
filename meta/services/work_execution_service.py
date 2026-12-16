@@ -32,7 +32,9 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import (
+    apply_tenant_scope, tenant_scoped_query,
+)
 from meta.core.tenant_context import current_tenant_id
 from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
@@ -414,7 +416,7 @@ def _acceptance_scan_facts(svc: 'WorkExecutionService',
     if _blank(doc_id):
         return None
     try:
-        rows = svc.ds.query(
+        rows = tenant_scoped_query(svc.ds, 
             'SELECT ei.equipment_id, ei.location_id, e.equipment_no '
             'FROM equipment_installations ei '
             'LEFT JOIN equipment e ON e.id = ei.equipment_id '
@@ -720,7 +722,7 @@ class WorkExecutionService:
         wt = self._load_warehouse_task(task_id)
         self._assert_feature_enabled(task, wt)
 
-        events = [row['source_event_key'] for row in self.ds.query(
+        events = [row['source_event_key'] for row in tenant_scoped_query(self.ds, 
             'SELECT DISTINCT source_event_key FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND reversal_of_transaction_id IS NULL',
@@ -800,7 +802,7 @@ class WorkExecutionService:
             raise InventoryError('TASK_MEASUREMENT_TABLE_MISSING',
                                  'measurement_records 表不存在',
                                  {'task_id': task_id})
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM measurement_records WHERE id = ?', [record_id])
         if not rows:
             raise InventoryError('MEASUREMENT_NOT_FOUND', '读数不存在',
@@ -812,7 +814,7 @@ class WorkExecutionService:
                 'MEASUREMENT_TASK_MISMATCH', '读数不属于该任务',
                 {'task_id': task_id, 'record_id': record_id,
                  'source_ref': source_ref})
-        if int(original.get('is_reversed') or 0) == 1 or self.ds.query(
+        if int(original.get('is_reversed') or 0) == 1 or tenant_scoped_query(self.ds, 
                 'SELECT 1 FROM measurement_records WHERE reversal_of_id = ? '
                 'LIMIT 1', [record_id]):
             raise InventoryError(
@@ -864,7 +866,7 @@ class WorkExecutionService:
     # 读取
     # ------------------------------------------------------------------
     def _load_task(self, task_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(self.ds, 'SELECT * FROM tasks WHERE id = ?', [task_id])
         if not rows:
             raise InventoryError('TASK_NOT_FOUND', '任务不存在',
                                  {'task_id': task_id})
@@ -912,7 +914,7 @@ class WorkExecutionService:
             location_id = wt.get(key)
             if _blank(location_id):
                 continue
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT org_id FROM locations WHERE id = ?', [location_id])
             if rows and not _blank(rows[0].get('org_id')):
                 return rows[0].get('org_id')
@@ -929,7 +931,7 @@ class WorkExecutionService:
     def _load_warehouse_task(self, task_id: Any) -> Optional[Dict[str, Any]]:
         if not self._table_exists('warehouse_tasks'):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM warehouse_tasks WHERE task_id = ?', [task_id])
         return rows[0] if rows else None
 
@@ -938,7 +940,7 @@ class WorkExecutionService:
         if _blank(kind) or not self._table_exists('task_kind_profiles'):
             return {'is_warehouse_task_required': 0,
                     'transaction_profile': 'none'}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM task_kind_profiles WHERE tenant_id = ? AND kind = ?',
             [current_tenant_id(), kind])
         if not rows:
@@ -964,7 +966,7 @@ class WorkExecutionService:
                 from error
 
     def _event_posted(self, task_id: Any, client_token: str) -> bool:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT 1 FROM inventory_transactions WHERE source_doc_type = ? '
             'AND source_doc_id = ? AND source_event_key = ? LIMIT 1',
             [EXEC_DOC_TYPE, task_id, client_token])
@@ -972,7 +974,7 @@ class WorkExecutionService:
             return True
         # 非移动类不产事务：确认结果行即幂等锚（§0-4）
         if self._table_exists('task_events'):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 "SELECT 1 FROM task_events WHERE task_id = ? "
                 "AND event_type = 'confirm' AND doc_ref = ? LIMIT 1",
                 [task_id, client_token])
@@ -1030,7 +1032,7 @@ class WorkExecutionService:
         """任务实际量 = 执行锚下「未被冲销的出账腿」合计（SOT-E13）。"""
         if not self._table_exists('inventory_transactions'):
             return 0.0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(qty), 0) AS qty FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             "AND direction = 'out' AND reversal_of_transaction_id IS NULL "
@@ -1133,7 +1135,7 @@ class WorkExecutionService:
                 and self._column_exists('items', 'storage_condition_id'):
             columns.append('i.storage_condition_id AS storage_condition_id')
             joins += ' LEFT JOIN items i ON i.id = b.item_id'
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s FROM inventory_balances b%s '
             'WHERE b.location_id = ? AND b.qty_on_hand <> 0'
             % (', '.join(columns), joins), [location_id])
@@ -1223,7 +1225,7 @@ class WorkExecutionService:
                    'lc.allow_mixed_org']
         if self._column_exists('location_classes', 'allow_mixed_status'):
             columns.append('lc.allow_mixed_status')
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT %s FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?' % ', '.join(columns), [location_id])
@@ -1255,7 +1257,7 @@ class WorkExecutionService:
             if not self._table_exists('dangerous_goods') \
                     or not self._table_exists('inventory_balances'):
                 return
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT DISTINCT dg.segregation_group AS g '
                 'FROM inventory_balances b '
                 'JOIN dangerous_goods dg ON dg.item_id = b.item_id '
@@ -1337,7 +1339,7 @@ class WorkExecutionService:
         for prefix, sc_id in (('item', item_sc), ('location', location_sc)):
             if _blank(sc_id):
                 continue
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT temp_min, temp_max FROM storage_conditions '
                 'WHERE id = ?', [sc_id])
             if not rows:
@@ -1351,7 +1353,7 @@ class WorkExecutionService:
         """物料的危险品隔离组；未登记 / 空值返回 None。"""
         if _blank(item_id) or not self._table_exists('dangerous_goods'):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT segregation_group FROM dangerous_goods WHERE item_id = ?',
             [item_id])
         if not rows:
@@ -1364,7 +1366,7 @@ class WorkExecutionService:
         if _blank(item_id) or not self._table_exists('items') \
                 or not self._column_exists('items', 'storage_condition_id'):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT storage_condition_id FROM items WHERE id = ?', [item_id])
         return rows[0].get('storage_condition_id') if rows else None
 
@@ -1376,7 +1378,7 @@ class WorkExecutionService:
                 or not self._column_exists(
                     'location_classes', 'storage_condition_id'):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT lc.storage_condition_id FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?', [location_id])
@@ -1463,7 +1465,7 @@ class WorkExecutionService:
         if not self._table_exists('location_classes') \
                 or not self._column_exists('locations', 'location_class_id'):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT lc.max_hu_count, lc.max_qty, lc.max_qty_uom_id, '
             'lc.max_weight, lc.usable_volume FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
@@ -1493,7 +1495,7 @@ class WorkExecutionService:
             has_volume = self._column_exists('handling_units', 'volume')
             where = ("location_id = ? AND status <> 'shipped'"
                      + (' AND parent_hu_id IS NULL' if root_only else ''))
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COUNT(*) AS cnt, COALESCE(SUM(gross_weight), 0) AS w, '
                 '%s AS v, %s AS vm FROM handling_units WHERE %s' % (
                     'COALESCE(SUM(volume), 0)' if has_volume else '0',
@@ -1507,7 +1509,7 @@ class WorkExecutionService:
                 hu_volume_missing = bool(rows[0].get('vm') or 0)
         qty = 0.0
         if self._table_exists('inventory_balances'):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(qty_on_hand), 0) AS q '
                 'FROM inventory_balances WHERE location_id = ?', [location_id])
             if rows:
@@ -1527,7 +1529,7 @@ class WorkExecutionService:
                 or not self._table_exists('items') \
                 or not self._column_exists('items', 'volume'):
             return 0.0, True
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * b.qty_on_hand), 0) '
             'AS v, SUM(CASE WHEN i.volume IS NULL THEN 1 ELSE 0 END) AS vm '
             'FROM inventory_balances b LEFT JOIN items i ON i.id = b.item_id '
@@ -1537,7 +1539,7 @@ class WorkExecutionService:
         in_hu = 0.0
         if self._table_exists('handling_unit_items') \
                 and self._table_exists('handling_units'):
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * hi.qty), 0) AS v '
                 'FROM handling_unit_items hi '
                 'JOIN handling_units h ON h.id = hi.hu_id '
@@ -1552,7 +1554,7 @@ class WorkExecutionService:
         if _blank(item_id) or not self._table_exists('items') \
                 or not self._column_exists('items', 'volume'):
             return 0.0, True
-        rows = self.ds.query('SELECT volume FROM items WHERE id = ?',
+        rows = tenant_scoped_query(self.ds, 'SELECT volume FROM items WHERE id = ?',
                              [item_id])
         if not rows or rows[0].get('volume') is None:
             return 0.0, True
@@ -1568,7 +1570,7 @@ class WorkExecutionService:
                 or not self._column_exists(
                     'location_classes', 'is_capacity_override'):
             return False
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT lc.is_capacity_override FROM locations l '
             'JOIN location_classes lc ON lc.id = l.location_class_id '
             'WHERE l.id = ?', [location_id])
@@ -1588,14 +1590,14 @@ class WorkExecutionService:
             return value
         if from_key == to_key:
             return value
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, uom_group_id FROM uoms WHERE id IN (?, ?)',
             [from_key, to_key])
         groups = {row.get('id'): row.get('uom_group_id') for row in rows}
         group_id = groups.get(from_key)
         if _blank(group_id) or groups.get(to_key) != group_id:
             return value
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT uom_id, factor FROM uom_conversions '
             'WHERE uom_group_id = ? AND uom_id IN (?, ?)',
             [group_id, from_key, to_key])
@@ -1609,7 +1611,7 @@ class WorkExecutionService:
     def _hu_weight(self, hu_id: Any) -> float:
         if _blank(hu_id) or not self._table_exists('handling_units'):
             return 0.0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(gross_weight, 0) AS w FROM handling_units '
             'WHERE id = ?', [hu_id])
         return float(rows[0].get('w') or 0) if rows else 0.0
@@ -1766,7 +1768,7 @@ class WorkExecutionService:
         """递归展开 HU 内容为 物料×批次 行；包装物料与子 HU 不直接记账。"""
         if depth > 10 or _blank(hu_id) or not self._table_exists('handling_unit_items'):
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT content_type, item_id, batch_id, child_hu_id, qty, uom_id '
             'FROM handling_unit_items WHERE hu_id = ? ORDER BY id', [hu_id]) or []
         lines: List[Dict[str, Any]] = []
@@ -1808,7 +1810,7 @@ class WorkExecutionService:
             raise InventoryError(
                 'TASK_COUNT_LINE_MISSING', '盘点行表不存在',
                 {'task_id': task_id})
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT * FROM inventory_count_lines WHERE id = ?',
             [task.get('doc_ref_id')])
         if not rows:
@@ -2074,7 +2076,7 @@ class WorkExecutionService:
                 'TASK_ACCEPTANCE_DOC_NOT_FOUND', '被验收单据不存在',
                 {'task_id': task_id, 'doc_ref_type': target,
                  'doc_ref_id': doc_id})
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM %s WHERE id = ?' % table, [doc_id])
         if not rows:
             raise InventoryError(
@@ -2212,14 +2214,14 @@ class WorkExecutionService:
             raise InventoryError(
                 'PACK_SPEC_NOT_FOUND', '包装规格不存在',
                 {'pack_spec_id': pack_spec_id})
-        return self.ds.query(
+        return tenant_scoped_query(self.ds, 
             'SELECT * FROM pack_spec_lines WHERE pack_spec_id = ? '
             'ORDER BY level', [pack_spec_id])
 
     def _mixing_fields(self, pack_spec_id: Any) -> List[str]:
         if not self._table_exists('pack_specs'):
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT mixing_constraint FROM pack_specs WHERE id = ?',
             [pack_spec_id])
         if not rows:
@@ -2327,7 +2329,7 @@ class WorkExecutionService:
         """容器类型 category 即 hu_type（同值域，MD-22）；缺失回退 carton。"""
         if _blank(container_type_id) or not self._table_exists('container_types'):
             return 'carton'
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT category FROM container_types WHERE id = ?',
             [container_type_id])
         if rows and not _blank(rows[0].get('category')):
@@ -2354,12 +2356,12 @@ class WorkExecutionService:
         qty_per_parent = float(level2.get('qty_per_parent') or 0)
         if _blank(base_uom_id) or _blank(pack_uom_id):
             return
-        group_rows = self.ds.query(
+        group_rows = tenant_scoped_query(self.ds, 
             'SELECT uom_group_id FROM uoms WHERE id = ?', [base_uom_id])
         if not group_rows or _blank(group_rows[0].get('uom_group_id')):
             return
         group_id = group_rows[0]['uom_group_id']
-        conv = self.ds.query(
+        conv = tenant_scoped_query(self.ds, 
             'SELECT factor FROM uom_conversions WHERE uom_group_id = ? '
             'AND uom_id = ?', [group_id, pack_uom_id])
         if not conv:
@@ -2472,7 +2474,7 @@ class WorkExecutionService:
         if not (self._table_exists('attachments')
                 and self._table_exists('attachment_links')):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT a.id, a.sha256, a.mime_type, a.status AS attachment_status, '
             'l.target_type, l.target_id, l.status AS link_status '
             'FROM attachment_links l '
@@ -2490,7 +2492,7 @@ class WorkExecutionService:
         if not (self._table_exists('attachments')
                 and self._table_exists('attachment_links')):
             return False
-        links = self.ds.query(
+        links = tenant_scoped_query(self.ds, 
             "SELECT target_id FROM attachment_links "
             "WHERE attachment_id = ? AND target_type = 'task' "
             "AND status = 'active'", [attachment_id])
@@ -2499,7 +2501,7 @@ class WorkExecutionService:
                 return True
         if not self._table_exists('task_events'):
             return False
-        events = self.ds.query(
+        events = tenant_scoped_query(self.ds, 
             "SELECT doc_ref, payload FROM task_events "
             "WHERE task_id = ? AND event_type = 'confirm'", [task_id])
         for event in events:
@@ -2583,7 +2585,7 @@ class WorkExecutionService:
         work_area_id = wt.get('work_area_id')
         if _blank(work_area_id) or not self._table_exists('work_areas'):
             return
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT warehouse_id FROM work_areas WHERE id = ?', [work_area_id])
         if not rows:
             raise InventoryError(
@@ -2614,7 +2616,7 @@ class WorkExecutionService:
             seen.add(current)
             if str(current) == str(warehouse_id):
                 return True
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT parent_id FROM locations WHERE id = ?', [current])
             if not rows:
                 return False
@@ -2630,7 +2632,7 @@ class WorkExecutionService:
         has_parent = self._column_exists('locations', 'parent_id')
         while current not in (None, '') and current not in seen:
             seen.add(current)
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT org_id%s FROM locations WHERE id = ?'
                 % (', parent_id' if has_parent else ''), [current])
             if not rows:
@@ -2678,7 +2680,7 @@ class WorkExecutionService:
         """EX-12：未处置异常数（open / 待审核 / 已升级）；缺表按 0 处理。"""
         if not self._table_exists('task_exceptions'):
             return 0
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT COUNT(*) AS n FROM task_exceptions "
             "WHERE task_id = ? "
             "AND status IN ('open', 'pending_review', 'escalated')", [task_id])
@@ -2687,7 +2689,7 @@ class WorkExecutionService:
     def _recompute_operation_status(self, task_id: Any,
                                     actor: Optional[str] = None) -> None:
         """XD-6：任务状态迁移后同事务重算工序投影（调用方已持有事务）。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT line_refs, doc_ref_type, doc_ref_id FROM tasks WHERE id = ?',
             [task_id])
         if not rows:
@@ -2708,7 +2710,7 @@ class WorkExecutionService:
             if not self._auto_resolve_enabled():
                 return
             placeholders = ','.join('?' for _ in operation_ids)
-            ops = self.ds.query(
+            ops = tenant_scoped_query(self.ds, 
                 'SELECT DISTINCT work_order_id FROM work_order_operations '
                 'WHERE id IN (%s)' % placeholders, list(operation_ids))
             for row in ops or ():
@@ -2733,7 +2735,7 @@ class WorkExecutionService:
         sql, params = apply_tenant_scope(
             'SELECT id, status, order_type FROM work_orders WHERE id = ?',
             [work_order_id], 'work_orders', data_source=self.ds)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         if not rows:
             return
         work_order = rows[0]
@@ -2741,7 +2743,7 @@ class WorkExecutionService:
             return
         if str(work_order.get('status') or '') in SETTLED_WORK_ORDER_STATUSES:
             return
-        statuses = [str(row.get('status') or '') for row in self.ds.query(
+        statuses = [str(row.get('status') or '') for row in tenant_scoped_query(self.ds, 
             'SELECT status FROM work_order_operations WHERE work_order_id = ?',
             [work_order_id])]
         if not statuses or 'completed' not in statuses:
@@ -2758,7 +2760,7 @@ class WorkExecutionService:
         if not wt or _blank(wt.get('reservation_id')) \
                 or not self._table_exists('inventory_reservations'):
             return
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(SUM(t.qty), 0) AS qty FROM inventory_transactions t '
             'JOIN warehouse_tasks w ON w.task_id = t.source_doc_id '
             'WHERE w.reservation_id = ? AND t.source_doc_type = ? '
@@ -2768,7 +2770,7 @@ class WorkExecutionService:
             'WHERE reversal_of_transaction_id IS NOT NULL)',
             [wt.get('reservation_id'), EXEC_DOC_TYPE])
         fulfilled = round(float(rows[0]['qty'] or 0), 6) if rows else 0.0
-        res = self.ds.query(
+        res = tenant_scoped_query(self.ds, 
             'SELECT qty_reserved, qty_fulfilled, status, org_id '
             'FROM inventory_reservations WHERE id = ?',
             [wt.get('reservation_id')])
@@ -2795,7 +2797,7 @@ class WorkExecutionService:
             actor=actor)
 
     def _task_done(self, task_id: Any) -> bool:
-        rows = self.ds.query('SELECT status FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(self.ds, 'SELECT status FROM tasks WHERE id = ?', [task_id])
         return bool(rows) and rows[0]['status'] == 'done'
 
     # ------------------------------------------------------------------
@@ -2824,7 +2826,7 @@ class WorkExecutionService:
                 {'exception_type': exception_type, 'resolution': resolution,
                  'case_id': case_id})
         if not _blank(case_id) and self._table_exists('task_exceptions'):
-            hit = self.ds.query(
+            hit = tenant_scoped_query(self.ds, 
                 'SELECT id FROM task_exceptions WHERE case_id = ?', [case_id])
             if hit:
                 raise InventoryError('TASK_EXCEPTION_CASE_DUPLICATE',
@@ -2879,7 +2881,7 @@ class WorkExecutionService:
         sql, params = apply_tenant_scope(
             'SELECT id, task_id FROM task_exceptions WHERE id = ?',
             [exception_id], 'task_exceptions', data_source=self.ds)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         if not rows:
             raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
                                  '异常不存在: {0!r}'.format(exception_id))
@@ -2888,7 +2890,7 @@ class WorkExecutionService:
                 # 精简 schema（未装案表）：保留 case_id 弱引用行为
                 target = case_id
             else:
-                cases = self.ds.query(
+                cases = tenant_scoped_query(self.ds, 
                     'SELECT id, case_type_code, source_object_type, source_object_id '
                     'FROM cases WHERE id = ?', [case_id])
                 if not cases:
@@ -2912,7 +2914,7 @@ class WorkExecutionService:
                     'TASK_EXCEPTION_CASE_REQUIRED',
                     '升级处置必须提供 case_id（当前库无案表）',
                     {'exception_id': exception_id})
-            hits = self.ds.query(
+            hits = tenant_scoped_query(self.ds, 
                 "SELECT id FROM cases WHERE source_object_type = ? "
                 "AND source_object_id = ? AND case_type_code = ? "
                 "AND status <> 'cancelled' ORDER BY id LIMIT 1",
@@ -2956,7 +2958,7 @@ class WorkExecutionService:
                            actor: Optional[str] = None) -> Dict[str, Any]:
         """把已落库的 open 异常升级为案；重复调用复用同案（AC-15）。"""
         payload = payload or {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, status, case_id FROM task_exceptions WHERE id = ?',
             [exception_id])
         if not rows:
@@ -3056,7 +3058,7 @@ class WorkExecutionService:
         """异常上报幂等查询；无表/无行均返回 None。"""
         if not self._table_exists('task_events'):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             "SELECT to_status, payload FROM task_events WHERE task_id = ? "
             "AND event_type = 'exception_report' AND doc_ref = ? LIMIT 1",
             [task_id, client_token])
@@ -3091,7 +3093,7 @@ class WorkExecutionService:
     def _next_exception_seq(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):
             return 1
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT COALESCE(MAX(seq), 0) AS seq FROM task_exceptions '
             'WHERE task_id = ?', [task_id])
         return int(rows[0]['seq'] or 0) + 1 if rows else 1
@@ -3114,7 +3116,7 @@ class WorkExecutionService:
         suffix = 1
         while True:
             origin_key = '%s#r%s' % (task.get('origin_key') or task_id, suffix)
-            if not self.ds.query('SELECT 1 FROM tasks WHERE origin_key = ?',
+            if not tenant_scoped_query(self.ds, 'SELECT 1 FROM tasks WHERE origin_key = ?',
                                  [origin_key]):
                 break
             suffix += 1
@@ -3182,7 +3184,7 @@ class WorkExecutionService:
         if not item_id:
             return False
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
         except Exception:  # noqa: BLE001 - 老库缺列时视为不跟踪
             return False
@@ -3190,7 +3192,7 @@ class WorkExecutionService:
 
     def _org_for_location(self, location_id: Any) -> int:
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT org_id FROM locations WHERE id = ?',
                 [int(location_id or 0)])
         except Exception:  # noqa: BLE001 - 无库位表时跳过补批
@@ -3205,7 +3207,7 @@ class WorkExecutionService:
                 or not self._column_exists('hu_transactions',
                                            'reversal_of_hu_transaction_id'):
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id FROM hu_transactions WHERE doc_type = ? AND doc_id = ? '
             'AND txn_type = ? AND id NOT IN (SELECT '
             'reversal_of_hu_transaction_id FROM hu_transactions '
@@ -3232,7 +3234,7 @@ class WorkExecutionService:
     # 杂项
     # ------------------------------------------------------------------
     def _summary(self, task_id: Any, wt: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-        rows = self.ds.query('SELECT status FROM tasks WHERE id = ?', [task_id])
+        rows = tenant_scoped_query(self.ds, 'SELECT status FROM tasks WHERE id = ?', [task_id])
         status = rows[0]['status'] if rows else None
         confirmed = self._confirmed_qty(task_id)
         planned = float(wt['qty']) if wt is not None else None
@@ -3366,7 +3368,7 @@ class WorkExecutionService:
         if _blank(line_id) or not self._table_exists('inventory_count_lines'):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT id, item_id, location_id, batch_id '
                 'FROM inventory_count_lines WHERE id = ?', [line_id])
         except Exception:  # noqa: BLE001 - 缺表/缺列按无盘点事实
@@ -3421,7 +3423,7 @@ class WorkExecutionService:
         if not self._column_exists(table, column):
             return None
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(self.ds, 
                 'SELECT {0} AS v FROM {1} WHERE id = ?'.format(column, table),
                 [row_id])
         except Exception:  # noqa: BLE001 - 辅助字段不可读时降级
@@ -3437,7 +3439,7 @@ class WorkExecutionService:
         if wt is None or not self._table_exists('items') \
                 or not self._column_exists('items', 'serial_tracked'):
             return []
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT serial_tracked FROM items WHERE id = ?', [wt.get('item_id')])
         if not rows or not rows[0].get('serial_tracked'):
             return []
@@ -3491,7 +3493,7 @@ class WorkExecutionService:
             ref = ref.get('serial_no') or ref.get('id')
         if _blank(ref) or _blank(org_id):
             return None
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, serial_no, usage_status, quality_status, '
             'current_location_id, batch_id FROM serial_numbers '
             'WHERE item_id = ? AND org_id = ? '
@@ -3520,7 +3522,7 @@ class WorkExecutionService:
         for item in serial_moves:
             serial_id = item.get('serial_id')
             line_id = item.get('seq')
-            hit = self.ds.query(
+            hit = tenant_scoped_query(self.ds, 
                 "SELECT 1 FROM serial_transactions WHERE serial_id = ? "
                 "AND txn_type = 'transfer_in' AND doc_type = ? AND doc_id = ? "
                 'AND line_id = ?', [serial_id, EXEC_DOC_TYPE, task_id, line_id])
@@ -3558,7 +3560,7 @@ class WorkExecutionService:
         """
         if _blank(event_key) or not self._table_exists('inventory_transactions'):
             return {}
-        rows = self.ds.query(
+        rows = tenant_scoped_query(self.ds, 
             'SELECT id, source_line_id FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND source_event_key = ? AND reversal_of_transaction_id IS NULL',
@@ -3583,19 +3585,19 @@ class WorkExecutionService:
             "WHERE doc_type = ? AND doc_id = ? AND txn_type = 'transfer_in' "
             'ORDER BY id', [EXEC_DOC_TYPE, task_id], 'serial_transactions',
             data_source=self.ds)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(self.ds, sql, params)
         now = MetaRepository.now()
         reversed_count = 0
         for row in rows:
             serial_id = row.get('serial_id')
             line_id = row.get('line_id')
-            if self.ds.query(
+            if tenant_scoped_query(self.ds, 
                     "SELECT 1 FROM serial_transactions WHERE serial_id = ? "
                     "AND txn_type = 'adjust' AND doc_type = ? AND doc_id = ? "
                     'AND line_id = ?',
                     [serial_id, EXEC_DOC_TYPE, task_id, line_id]):
                 continue
-            outs = self.ds.query(
+            outs = tenant_scoped_query(self.ds, 
                 "SELECT location_from_id FROM serial_transactions "
                 "WHERE serial_id = ? AND txn_type = 'transfer_out' "
                 'AND doc_type = ? AND doc_id = ? AND line_id = ? '

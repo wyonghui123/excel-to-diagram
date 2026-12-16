@@ -589,6 +589,49 @@ def test_repository_support_cross_tenant_isolated(tmp_path):
             ds, 'sales_order_lines', 'item_id', 1)] == [1]
 
 
+# ---------------------------------------------------------------------------
+# B11 WorkExecutionService
+# ---------------------------------------------------------------------------
+
+def test_work_execution_cross_tenant_isolated(tmp_path):
+    from meta.core.inventory_errors import InventoryError
+    from meta.services.work_execution_service import WorkExecutionService
+
+    ds = _ds(tmp_path, 'work_execution_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE tasks (id INTEGER PRIMARY KEY, task_no TEXT, '
+            'status TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE warehouse_tasks (id INTEGER PRIMARY KEY, '
+            'task_id INTEGER, from_location_id INTEGER, '
+            'to_location_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO tasks (id, task_no, status, tenant_id) "
+                   "VALUES (1, 'T-T2', 'open', 2)")
+        ds.execute("INSERT INTO tasks (id, task_no, status, tenant_id) "
+                   "VALUES (2, 'T-T1', 'open', 1)")
+        ds.execute("INSERT INTO warehouse_tasks (id, task_id, tenant_id) "
+                   "VALUES (1, 1, 2)")
+        ds.execute("INSERT INTO warehouse_tasks (id, task_id, tenant_id) "
+                   "VALUES (2, 2, 1)")
+
+    svc = WorkExecutionService(ds)
+
+    with tenant_scope(1):
+        assert svc.load_task(2)['id'] == 2
+        with pytest.raises(InventoryError) as exc:
+            svc.load_task(1)
+        assert exc.value.code == 'TASK_NOT_FOUND'
+        assert svc._load_warehouse_task(1) is None
+        assert svc._load_warehouse_task(2)['id'] == 2
+
+    with tenant_scope(2):
+        assert svc.load_task(1)['id'] == 1
+        assert svc._load_warehouse_task(1)['id'] == 1
+        with pytest.raises(InventoryError):
+            svc.load_task(2)
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -601,7 +644,7 @@ def test_all_case_tables_are_tenant_scoped():
         'sla_coverages', 'sla_coverage_rules',
         'serial_numbers', 'serial_transactions', 'document_serial_links',
         'handling_units', 'handling_unit_items',
-        'items', 'sales_order_lines',
+        'items', 'sales_order_lines', 'tasks', 'warehouse_tasks',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

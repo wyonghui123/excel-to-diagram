@@ -137,10 +137,6 @@
    "pct_dynamic": 3,
    "join_tenant": 0
   },
-  "meta/core/repository_support.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/core/runtime_dimension_resolver.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -220,10 +216,6 @@
   "meta/services/consignment_consumption_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/consignment_settlement_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 3
   },
   "meta/services/customer_consignment_service.py": {
    "pct_dynamic": 3,
@@ -720,10 +712,6 @@
   "meta/services/wave_allocation_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/work_execution_service.py": {
-   "pct_dynamic": 1,
-   "join_tenant": 11
   },
   "meta/services/work_order_execution_service.py": {
    "pct_dynamic": 3,

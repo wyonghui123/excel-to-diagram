@@ -901,11 +901,6 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/case_executors/delivery_discrepancy.py": {
-   "literal": 0,
-   "dynamic": 0,
-   "write": 2
-  },
   "meta/services/case_hold_bridge.py": {
    "literal": 1,
    "dynamic": 0,
@@ -920,11 +915,6 @@
    "literal": 2,
    "dynamic": 0,
    "write": 0
-  },
-  "meta/services/case_service.py": {
-   "literal": 10,
-   "dynamic": 0,
-   "write": 4
   },
   "meta/services/change_event_archive.py": {
    "literal": 0,
@@ -985,11 +975,6 @@
    "literal": 1,
    "dynamic": 0,
    "write": 0
-  },
-  "meta/services/consignment_settlement_service.py": {
-   "literal": 4,
-   "dynamic": 0,
-   "write": 2
   },
   "meta/services/currency_rate_guard_service.py": {
    "literal": 0,
@@ -1809,11 +1794,6 @@
   "meta/services/work_definition_sequence_service.py": {
    "literal": 0,
    "dynamic": 3,
-   "write": 0
-  },
-  "meta/services/work_execution_service.py": {
-   "literal": 60,
-   "dynamic": 1,
    "write": 0
   },
   "meta/tools/billing_due_list.py": {
