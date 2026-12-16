@@ -32,7 +32,9 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_error
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import (
+    tenant_scoped_execute, tenant_scoped_query,
+)
 from meta.services.transport_dims import dims_for_shipment
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_int, as_float
@@ -123,7 +125,8 @@ class TransportExecutionService:
     # ------------------------------------------------------------------
     def assert_load_allowed(self, doc_ref_type: Any, doc_ref_id: Any) -> None:
         """§12.6-3：本单据的 wms_stage 任务必须全部 done。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, status FROM %s WHERE doc_ref_type = ? AND doc_ref_id = ? '
             "AND task_kind = 'wms_stage'" % TASK_TABLE,
             [doc_ref_type, _to_int(doc_ref_id)])
@@ -173,7 +176,8 @@ class TransportExecutionService:
                 HANDOVER_SEQ_REQUIRED, '交接序号必填且 >= 1',
                 {'seq': seq})
 
-        existing = self.ds.query(
+        existing = tenant_scoped_query(
+            self.ds,
             'SELECT * FROM %s WHERE doc_ref_type = ? AND doc_ref_id = ? '
             'AND handover_type = ? AND seq = ?' % HANDOVER_TABLE,
             [doc_ref_type, _to_int(doc_ref_id), handover_type, seq_int])
@@ -204,7 +208,8 @@ class TransportExecutionService:
 
         now = MetaRepository.now()
         with self.ds.transaction():
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(
+                self.ds,
                 'INSERT INTO %s (doc_ref_type, doc_ref_id, handover_type, seq, '
                 'appointment_id, actual_dock_resource_id, '
                 'actual_carrier_party_id, actual_vehicle_resource_id, '
@@ -232,14 +237,16 @@ class TransportExecutionService:
             if handover_type == 'return':
                 self._return_handling_unit(data.get('hu_id'))
 
-        return self.ds.query('SELECT * FROM %s WHERE id = ?' % HANDOVER_TABLE,
-                             [handover_id])[0]
+        return tenant_scoped_query(
+            self.ds, 'SELECT * FROM %s WHERE id = ?' % HANDOVER_TABLE,
+            [handover_id])[0]
 
     def reconcile_handovers(self, doc_ref_type: Any, doc_ref_id: Any,
                             expected: Optional[Dict[str, Any]] = None
                             ) -> Dict[str, Any]:
         """本表内一致性：类型计数 + return 类型不得有数量事务。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT handover_type, COUNT(*) AS cnt FROM %s '
             'WHERE doc_ref_type = ? AND doc_ref_id = ? GROUP BY handover_type'
             % HANDOVER_TABLE, [doc_ref_type, _to_int(doc_ref_id)])
@@ -255,7 +262,8 @@ class TransportExecutionService:
                                'expected': _to_int(want), 'actual': actual},
                 })
         if counts.get('return'):
-            ledger = self.ds.query(
+            ledger = tenant_scoped_query(
+                self.ds,
                 'SELECT COUNT(*) AS cnt FROM inventory_transactions '
                 'WHERE source_doc_type = ? AND source_doc_id = ?',
                 [doc_ref_type, _to_int(doc_ref_id)])
@@ -302,7 +310,8 @@ class TransportExecutionService:
                         '第 %s 行缺少必填字段 %s' % (index, field),
                         {'line': index, 'field': field})
 
-        unload = self.ds.query(
+        unload = tenant_scoped_query(
+            self.ds,
             'SELECT actual_start_at FROM %s WHERE doc_ref_type = ? '
             "AND doc_ref_id = ? AND handover_type = 'unload' "
             'ORDER BY actual_start_at ASC' % HANDOVER_TABLE,
@@ -334,7 +343,8 @@ class TransportExecutionService:
             line_key = str(line.get('line_key') or index)
             origin_key = 'putaway:%s:%s:%s' % (doc_ref_type,
                                                _to_int(doc_ref_id), line_key)
-            exists = self.ds.query(
+            exists = tenant_scoped_query(
+                self.ds,
                 'SELECT id FROM %s WHERE origin_key = ?' % TASK_TABLE,
                 [origin_key])
             if exists:
@@ -343,7 +353,8 @@ class TransportExecutionService:
             task_id = uuid.uuid4().hex
             qty = _num(line.get('qty'))
             with self.ds.transaction():
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'INSERT INTO %s (id, title, type, status, priority, '
                     'executor_type, task_kind, doc_ref_type, doc_ref_id, '
                     'origin_key, created_by, created_at, updated_at) '
@@ -352,7 +363,8 @@ class TransportExecutionService:
                     [task_id, '收货上架 %s#%s' % (doc_ref_type, line_key),
                      str(doc_ref_type), str(_to_int(doc_ref_id)), origin_key,
                      actor, now, now])
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'INSERT INTO %s (task_id, from_location_id, '
                     'to_location_id, item_id, uom_id, qty, base_qty, batch_id, '
                     'stock_status, hu_id, created_at) '
@@ -395,7 +407,8 @@ class TransportExecutionService:
                     {'group_no': group_no, 'seq': stop.get('seq')})
             seqs.append(seq_int)
             task_id = stop.get('task_id')
-            tasks = self.ds.query(
+            tasks = tenant_scoped_query(
+                self.ds,
                 'SELECT id, group_id FROM %s WHERE id = ?' % TASK_TABLE,
                 [task_id]) if not _blank(task_id) else []
             if not tasks:
@@ -410,14 +423,16 @@ class TransportExecutionService:
 
         now = MetaRepository.now()
         with self.ds.transaction():
-            cursor = self.ds.execute(
+            cursor = tenant_scoped_execute(
+                self.ds,
                 'INSERT INTO %s (group_no, group_type, title, status, org_id, '
                 "created_by, created_at) VALUES (?, 'transport_trip', ?, "
                 "'draft', ?, ?, ?)" % GROUP_TABLE,
                 [str(group_no), title, org_id_int, actor, now])
             group_id = cursor.lastrowid
             for stop in stops:
-                self.ds.execute(
+                tenant_scoped_execute(
+                    self.ds,
                     'UPDATE %s SET group_id = ?, group_seq = ? WHERE id = ?'
                     % TASK_TABLE,
                     [group_id, _to_int(stop.get('seq')), stop.get('task_id')])
@@ -425,7 +440,8 @@ class TransportExecutionService:
                 'stop_count': len(stops)}
 
     def trip_stops(self, group_id: Any) -> List[Dict[str, Any]]:
-        return self.ds.query(
+        return tenant_scoped_query(
+            self.ds,
             'SELECT id, group_seq, task_kind, doc_ref_type, doc_ref_id, status '
             'FROM %s WHERE group_id = ? ORDER BY group_seq ASC' % TASK_TABLE,
             [_to_int(group_id)])
@@ -446,7 +462,8 @@ class TransportExecutionService:
     # 内部
     # ------------------------------------------------------------------
     def _assert_discrepancy_code(self, code: Any) -> None:
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT 1 FROM reason_codes WHERE code = ? AND is_active = 1 '
             'AND scope IN (%s)' % ', '.join('?' for _ in TRANSPORT_REASON_SCOPES),
             [code] + list(TRANSPORT_REASON_SCOPES))
@@ -462,7 +479,8 @@ class TransportExecutionService:
             ref_type, ref_id = receipt_ref[0], _to_int(receipt_ref[1])
         else:
             ref_type, ref_id = doc_ref_type, _to_int(doc_ref_id)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT MIN(COALESCE(t.created_at, t.transaction_date)) AS first_at '
             'FROM inventory_transactions t '
             'JOIN inventory_transaction_types ty '
@@ -478,10 +496,8 @@ class TransportExecutionService:
         hu_int = _to_int(hu_id)
         if not hu_int:
             return
-        sql, params = apply_tenant_scope(
-            "SELECT status FROM handling_units WHERE id = ?", [hu_int],
-            'handling_units', data_source=self.ds)
-        rows = self.ds.query(sql, params)
+        rows = tenant_scoped_query(
+            self.ds, "SELECT status FROM handling_units WHERE id = ?", [hu_int])
         current = str(rows[0].get("status") or "") if rows else ""
         if current not in ("shipped", "in_transit"):
             return

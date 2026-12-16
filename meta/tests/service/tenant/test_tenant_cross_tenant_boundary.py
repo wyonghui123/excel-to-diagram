@@ -1641,6 +1641,148 @@ def test_approval_policy_admin_cross_tenant_isolated(tmp_path):
             (t1_id, 1), (t2_id, 2)}
 
 
+# ---------------------------------------------------------------------------
+# B21 TransportExecutionService（月台交接 / 趟次 / 上架前置）
+# ---------------------------------------------------------------------------
+
+def test_transport_execution_cross_tenant_isolated(tmp_path):
+    from meta.services.transport_execution_service import (
+        TransportExecutionService, TransportExecutionError,
+        LOAD_STAGE_INCOMPLETE, TRIP_TASK_INVALID, INBOUND_UNLOAD_REQUIRED,
+        PUTAWAY_LINE_INVALID,
+    )
+
+    ds = _ds(tmp_path, 'transport_execution_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, type TEXT, '
+            'status TEXT, priority TEXT, executor_type TEXT, task_kind TEXT, '
+            'doc_ref_type TEXT, doc_ref_id TEXT, origin_key TEXT, '
+            'group_id INTEGER, group_seq INTEGER, created_by TEXT, '
+            'created_at TEXT, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE warehouse_tasks (task_id TEXT, from_location_id INTEGER, '
+            'to_location_id INTEGER, item_id INTEGER, uom_id INTEGER, '
+            'qty REAL, base_qty REAL, batch_id INTEGER, stock_status TEXT, '
+            'hu_id INTEGER, created_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE task_groups (id INTEGER PRIMARY KEY, group_no TEXT, '
+            'group_type TEXT, title TEXT, status TEXT, org_id INTEGER, '
+            'created_by TEXT, created_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE transport_handovers (id INTEGER PRIMARY KEY, '
+            'doc_ref_type TEXT, doc_ref_id INTEGER, handover_type TEXT, '
+            'seq INTEGER, actual_start_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transactions (id INTEGER PRIMARY KEY, '
+            'source_doc_type TEXT, source_doc_id INTEGER, '
+            'transaction_type_id INTEGER, created_at TEXT, '
+            'transaction_date TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_transaction_types (id INTEGER PRIMARY KEY, '
+            'category TEXT)')
+        ds.execute("INSERT INTO inventory_transaction_types (id, category) "
+                   "VALUES (1, 'receipt')")
+
+        # 租户 1：单据 101 已完成集货 + 卸货交接 + 过账收货
+        ds.execute(
+            "INSERT INTO tasks (id, status, task_kind, doc_ref_type, doc_ref_id, "
+            "tenant_id) VALUES ('t1_done', 'done', 'wms_stage', "
+            "'goods_receipt', 101, 1)")
+        ds.execute(
+            "INSERT INTO transport_handovers (id, doc_ref_type, doc_ref_id, "
+            "handover_type, seq, actual_start_at, tenant_id) VALUES "
+            "(1, 'goods_receipt', 101, 'unload', 1, "
+            "'2026-01-01 08:00:00', 1)")
+        ds.execute(
+            'INSERT INTO inventory_transactions (id, source_doc_type, '
+            'source_doc_id, transaction_type_id, created_at, tenant_id) VALUES '
+            "(1, 'goods_receipt', 101, 1, '2026-01-01 09:00:00', 1)")
+        # 租户 2：单据 202 已完成集货；单据 101 有一条本租户卸载交接
+        ds.execute(
+            "INSERT INTO tasks (id, status, task_kind, doc_ref_type, doc_ref_id, "
+            "tenant_id) VALUES ('t2_done', 'done', 'wms_stage', "
+            "'goods_receipt', 202, 2)")
+        ds.execute(
+            "INSERT INTO transport_handovers (id, doc_ref_type, doc_ref_id, "
+            "handover_type, seq, actual_start_at, tenant_id) VALUES "
+            "(2, 'goods_receipt', 101, 'return', 1, "
+            "'2026-01-01 10:00:00', 2)")
+
+    svc = TransportExecutionService(ds)
+
+    # 1) assert_load_allowed 只认本租户集货任务
+    with tenant_scope(1):
+        svc.assert_load_allowed('goods_receipt', 101)
+    with tenant_scope(2):
+        with pytest.raises(TransportExecutionError) as exc:
+            svc.assert_load_allowed('goods_receipt', 101)
+        assert exc.value.code == LOAD_STAGE_INCOMPLETE
+        svc.assert_load_allowed('goods_receipt', 202)
+
+    # 2) create_putaway_tasks：卸货 / 收货过账均按租户过滤
+    putaway_line = [{'item_id': 1, 'uom_id': 1, 'qty': 2,
+                     'from_location_id': 1, 'to_location_id': 2}]
+    with tenant_scope(1):
+        first = svc.create_putaway_tasks('goods_receipt', 101, putaway_line)
+        assert first['created'] == 1
+        again = svc.create_putaway_tasks('goods_receipt', 101, putaway_line)
+        assert again['created'] == 0
+        assert again['task_ids'] == first['task_ids']
+    with tenant_scope(2):
+        with pytest.raises(TransportExecutionError) as exc:
+            svc.create_putaway_tasks('goods_receipt', 101, putaway_line)
+        assert exc.value.code == INBOUND_UNLOAD_REQUIRED
+
+    # 3) create_transport_trip / trip_stops：任务挂接与停靠列表按租户隔离
+    with tenant_scope(1):
+        trip1 = svc.create_transport_trip(
+            'TRIP-1', [{'seq': 1, 'task_id': 't1_done'}], org_id=10)
+        group1 = trip1['group_id']
+    with tenant_scope(2):
+        trip2 = svc.create_transport_trip(
+            'TRIP-2', [{'seq': 1, 'task_id': 't2_done'}], org_id=20)
+        group2 = trip2['group_id']
+        # 看不到租户 1 的任务，不能挂接
+        with pytest.raises(TransportExecutionError) as exc:
+            svc.create_transport_trip(
+                'TRIP-X', [{'seq': 1, 'task_id': 't1_done'}], org_id=20)
+        assert exc.value.code == TRIP_TASK_INVALID
+        assert svc.trip_stops(group1) == []
+        stops2 = svc.trip_stops(group2)
+        assert [row['id'] for row in stops2] == ['t2_done']
+    with tenant_scope(1):
+        stops1 = svc.trip_stops(group1)
+        assert [row['id'] for row in stops1] == ['t1_done']
+        assert svc.trip_stops(group2) == []
+
+    # 4) reconcile_handovers：计数与库存事务检查均只统计本租户
+    with tenant_scope(1):
+        rec1 = svc.reconcile_handovers('goods_receipt', 101,
+                                       expected={'unload': 1})
+        assert rec1['ok'] is True
+        assert rec1['counts'] == {'unload': 1}
+    with tenant_scope(2):
+        rec2 = svc.reconcile_handovers('goods_receipt', 101)
+        assert rec2['counts'] == {'return': 1}
+        # 租户 1 的单据 101 有库存事务，租户 2 自己这条 return 看不到它
+        assert rec2['ok'] is True
+
+    raw_groups = ds.query(
+        'SELECT id, tenant_id FROM task_groups ORDER BY id')
+    assert {(r['id'], r['tenant_id']) for r in raw_groups} == {
+        (group1, 1), (group2, 2)}
+    raw_tasks = ds.query(
+        "SELECT id, tenant_id FROM tasks WHERE task_kind = 'wms_putaway'")
+    assert len(raw_tasks) == 1 and raw_tasks[0]['tenant_id'] == 1
+    raw_wt = ds.query('SELECT tenant_id FROM warehouse_tasks')
+    assert [r['tenant_id'] for r in raw_wt] == [1]
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -1663,6 +1805,7 @@ def test_all_case_tables_are_tenant_scoped():
         'transfer_orders', 'transfer_order_lines',
         'approval_policies', 'approval_policy_conditions',
         'approval_policy_steps',
+        'task_groups', 'transport_handovers',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

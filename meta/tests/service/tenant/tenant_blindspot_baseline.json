@@ -669,10 +669,6 @@
    "pct_dynamic": 7,
    "join_tenant": 0
   },
-  "meta/services/transport_execution_service.py": {
-   "pct_dynamic": 13,
-   "join_tenant": 1
-  },
   "meta/services/vendor_invoice_match/policies.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
