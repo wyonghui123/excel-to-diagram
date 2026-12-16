@@ -85,6 +85,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B79 status_projection（状态投影读取子实体与回写父状态隔离）
   B80 number_sequence_engine（编号序列取号 / 预览按租户隔离）
   B81 fulfillment_source_profile（来源配置读取与解析按租户隔离）
+  B82 QualityInspectionService（控制参数/计划行/收货行/委外回写联查隔离）
+  B83 pii_backfill_service（存量加密回填跨租户隔离 + 状态表共享放行）
 """
 
 from __future__ import annotations
@@ -6670,6 +6672,208 @@ def test_fulfillment_source_profile_cross_tenant_isolated(tmp_path):
         assert exc.value.code == fsp.ERR_MISSING
 
 
+# ---------------------------------------------------------------------------
+# B82 QualityInspectionService
+# ---------------------------------------------------------------------------
+
+def test_quality_inspection_service_cross_tenant_isolated(tmp_path, monkeypatch):
+    from meta.core.contracts import quality as quality_contracts
+    from meta.services.quality_inspection_service import QualityInspectionService
+
+    ds = _ds(tmp_path, 'quality_inspection_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE control_parameter_defs ('
+            'id INTEGER PRIMARY KEY, code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE control_parameter_values ('
+            'id INTEGER PRIMARY KEY, control_parameter_id INTEGER, '
+            'value TEXT, status TEXT, org_id INTEGER, '
+            'specificity_rank INTEGER DEFAULT 1, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inspection_plan_lines ('
+            'id INTEGER PRIMARY KEY, plan_id INTEGER, line_no INTEGER, '
+            'characteristic_id INTEGER, target_value REAL, lower_limit REAL, '
+            'upper_limit REAL, uom_id INTEGER, '
+            'is_required INTEGER DEFAULT 0, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inspection_characteristics ('
+            'id INTEGER PRIMARY KEY, code TEXT, name TEXT, data_type TEXT, '
+            'severity TEXT, target_value REAL, lower_limit REAL, '
+            'upper_limit REAL, uom_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE deliveries ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, supplier_id INTEGER, '
+            'supplier_site_id INTEGER, delivery_no TEXT, doc_type TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE delivery_lines ('
+            'id INTEGER PRIMARY KEY, delivery_id INTEGER, line_no INTEGER, '
+            'item_id INTEGER, lot_no TEXT, serial_no TEXT, uom_id INTEGER, '
+            'posted_qty REAL, arrived_qty REAL, planned_qty REAL, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE items (id INTEGER PRIMARY KEY, '
+            'inspection_required INTEGER DEFAULT 0, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE batches (id INTEGER PRIMARY KEY, item_id INTEGER, '
+            'org_id INTEGER, batch_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_numbers (id INTEGER PRIMARY KEY, '
+            'item_id INTEGER, serial_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO control_parameter_defs VALUES "
+            "(1, 'quality.inspection.no_plan_policy', 1), "
+            "(2, 'quality.inspection.no_plan_policy', 2)")
+        ds.execute(
+            "INSERT INTO control_parameter_values VALUES "
+            "(1, 1, 'skip', 'active', NULL, 1, 1), "
+            "(2, 2, 'warn', 'active', NULL, 1, 2)")
+        ds.execute(
+            "INSERT INTO inspection_characteristics VALUES "
+            "(11, 'C1', '外观', 'boolean', 'major', NULL, NULL, NULL, NULL, 1), "
+            "(22, 'C2', '外观', 'boolean', 'major', NULL, NULL, NULL, NULL, 2)")
+        ds.execute(
+            "INSERT INTO inspection_plan_lines VALUES "
+            "(101, 1, 1, 11, NULL, NULL, NULL, NULL, 1, 1), "
+            "(202, 2, 1, 22, NULL, NULL, NULL, NULL, 1, 2)")
+        ds.execute(
+            "INSERT INTO deliveries VALUES "
+            "(1, 10, 5, 6, 'RC-1', 'subcontract_receipt', 1), "
+            "(2, 20, 7, 8, 'RC-2', 'subcontract_receipt', 2)")
+        ds.execute(
+            "INSERT INTO delivery_lines VALUES "
+            "(1, 1, 1, 1001, 'LOT-A', NULL, 1, 5, NULL, NULL, 1), "
+            "(2, 2, 1, 1002, 'LOT-B', NULL, 1, 7, NULL, NULL, 2)")
+        ds.execute(
+            "INSERT INTO items VALUES (1001, 1, 1), (1002, 1, 2)")
+        ds.execute(
+            "INSERT INTO batches VALUES (501, 1001, 10, 'LOT-A', 1), "
+            "(502, 1002, 20, 'LOT-B', 2)")
+
+    svc = QualityInspectionService(ds)
+    with tenant_scope(1):
+        assert svc.no_plan_policy(None) == 'skip'
+        assert [r['characteristic_code'] for r in svc._plan_lines(1)] == ['C1']
+        assert svc._plan_lines(2) == []
+        rows = svc._receipt_rows(1)
+        assert len(rows) == 1 and rows[0]['line_id'] == 1
+        assert rows[0]['batch_id'] == 501
+        assert svc._receipt_rows(2) == []
+
+    with tenant_scope(2):
+        assert svc.no_plan_policy(None) == 'warn'
+        assert [r['characteristic_code'] for r in svc._plan_lines(2)] == ['C2']
+        assert svc._plan_lines(1) == []
+        rows = svc._receipt_rows(2)
+        assert len(rows) == 1 and rows[0]['line_id'] == 2
+        assert rows[0]['batch_id'] == 502
+        assert svc._receipt_rows(1) == []
+
+    calls = []
+
+    def fake_apply(conn, inspection_id, code, *, defect_type=None):
+        calls.append((inspection_id, code, defect_type))
+
+    monkeypatch.setattr(
+        quality_contracts, 'apply_subcontract_quality_decision', fake_apply)
+    with tenant_scope(1):
+        svc._writeback_subcontract_quality(
+            {'source_doc_type': 'receipt', 'source_line_id': 2, 'id': 9},
+            'reject', None)
+        assert calls == []
+        svc._writeback_subcontract_quality(
+            {'source_doc_type': 'receipt', 'source_line_id': 1, 'id': 9},
+            'reject', 'major')
+        assert calls == [(9, 'reject', 'major')]
+    calls.clear()
+    with tenant_scope(2):
+        svc._writeback_subcontract_quality(
+            {'source_doc_type': 'receipt', 'source_line_id': 1, 'id': 10},
+            'reject', None)
+        assert calls == []
+        svc._writeback_subcontract_quality(
+            {'source_doc_type': 'receipt', 'source_line_id': 2, 'id': 10},
+            'reject', None)
+        assert calls == [(10, 'reject', None)]
+
+
+# ---------------------------------------------------------------------------
+# B83 pii_backfill_service
+# ---------------------------------------------------------------------------
+
+def test_pii_backfill_service_cross_tenant_isolated(tmp_path):
+    import sqlite3
+
+    from meta.migrations.v468__pii_backfill_state import migrate as migrate_v468
+    from meta.services import pii_backfill_service as svc
+
+    path = str(tmp_path / 'pii_backfill_tenant.db')
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            'CREATE TABLE person_identifications ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1, id_type TEXT, '
+            'id_number_encrypted TEXT, id_number_hash TEXT, '
+            'id_number_last4 TEXT)')
+        conn.execute(
+            "INSERT INTO person_identifications "
+            "(tenant_id, id_type, id_number_encrypted) VALUES "
+            "(1, 'national_id', '110101199001011234'), "
+            "(2, 'national_id', '110101199001015678')")
+        conn.commit()
+    finally:
+        conn.close()
+    assert migrate_v468(path) is True
+    ds = _ds(tmp_path, 'pii_backfill_tenant.db')
+
+    target = {
+        'table': 'person_identifications',
+        'column': 'id_number_encrypted',
+        'level': 'L3',
+        'hash_column': 'id_number_hash',
+        'hash_normalizer': 'national_id',
+        'last4_column': 'id_number_last4',
+    }
+
+    def ciphertexts():
+        raw = sqlite3.connect(path)
+        try:
+            return {
+                row[0]: row[1]
+                for row in raw.execute(
+                    'SELECT tenant_id, id_number_encrypted '
+                    'FROM person_identifications').fetchall()
+            }
+        finally:
+            raw.close()
+
+    with tenant_scope(1):
+        summary = svc.backfill_table(ds, target)
+        assert summary['scanned'] == 1 and summary['encrypted'] == 1
+    values = ciphertexts()
+    assert values[1].startswith(svc.ENCRYPTED_PREFIX)
+    assert values[2] == '110101199001015678'
+
+    with tenant_scope(2):
+        summary = svc.backfill_table(ds, target)
+        assert summary['scanned'] == 1 and summary['encrypted'] == 1
+    values = ciphertexts()
+    assert values[1].startswith(svc.ENCRYPTED_PREFIX)
+    assert values[2].startswith(svc.ENCRYPTED_PREFIX)
+
+    with tenant_scope(1):
+        assert svc.is_backfill_running(ds, 'person_identifications') is False
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -6717,6 +6921,9 @@ def test_all_case_tables_are_tenant_scoped():
         'delivery_slots', 'task_dependencies',
         'work_areas', 'work_order_operations',
         '_sequences', 'fulfillment_source_profiles',
+        'control_parameter_defs', 'control_parameter_values',
+        'inspection_plan_lines', 'inspection_characteristics',
+        'person_identifications',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

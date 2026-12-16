@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core import pii_crypto
 from meta.core.repository_support import update_row
+from meta.core.tenant_sql_guard import tenant_condition, tenant_insert_parts
 
 #: 单批最多处理行数（§10.2）
 BACKFILL_BATCH_SIZE = 500
@@ -79,9 +80,14 @@ def _table_exists(ds, table: str) -> bool:
 
 def is_backfill_running(ds, table: str) -> bool:
     """该表是否处于回填中；状态表缺失（未迁移）按未回填处理。"""
+    clause, extra = tenant_condition(STATE_TABLE, ds)
+    sql = 'SELECT phase FROM %s WHERE table_name = ?' % STATE_TABLE
+    params = [table]
+    if clause:
+        sql += ' AND ' + clause
+        params += extra
     try:
-        rows = ds.query(
-            'SELECT phase FROM %s WHERE table_name = ?' % STATE_TABLE, (table,))
+        rows = ds.query(sql, tuple(params))
     except Exception:
         return False
     return bool(rows) and str(rows[0].get('phase') or '') == 'running'
@@ -90,17 +96,26 @@ def is_backfill_running(ds, table: str) -> bool:
 def _mark(ds, table: str, status: str, *, scanned: int = 0,
           encrypted: int = 0) -> None:
     now = datetime.now().isoformat()
-    cur = ds.execute(
+    clause, extra = tenant_condition(STATE_TABLE, ds)
+    sql = (
         'UPDATE %s SET phase = ?, scanned_rows = ?, encrypted_rows = ?, '
-        'finished_at = ? WHERE table_name = ?' % STATE_TABLE,
-        (status, scanned, encrypted,
-         now if status != 'running' else None, table))
+        'finished_at = ? WHERE table_name = ?' % STATE_TABLE
+    )
+    params = [status, scanned, encrypted,
+              now if status != 'running' else None, table]
+    if clause:
+        sql += ' AND ' + clause
+        params += extra
+    cur = ds.execute(sql, tuple(params))
     if not getattr(cur, 'rowcount', 0):
+        ins_cols, ins_vals = tenant_insert_parts(STATE_TABLE, ds)
+        ins_marks = ', ?' if ins_vals else ''
         ds.execute(
             'INSERT INTO %s (table_name, phase, scanned_rows, encrypted_rows, '
-            'started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?)' % STATE_TABLE,
-            (table, status, scanned, encrypted, now,
-             now if status != 'running' else None))
+            'started_at, finished_at%s) VALUES (?, ?, ?, ?, ?, ?%s)'
+            % (STATE_TABLE, ins_cols, ins_marks),
+            tuple([table, status, scanned, encrypted, now,
+                   now if status != 'running' else None] + ins_vals))
     if not getattr(ds, 'in_transaction', False):
         ds.commit()
 
@@ -138,7 +153,8 @@ def backfill_table(ds, target: Dict[str, Any], *,
     last_id = 0
     scanned = 0
     encrypted = 0
-    tenant_clause = ' AND tenant_id = ?' if tenant_id is not None else ''
+    table_clause, table_extra = tenant_condition(
+        table, ds, tenant_id=tenant_id)
     try:
         while True:
             sql = (
@@ -146,11 +162,9 @@ def backfill_table(ds, target: Dict[str, Any], *,
                 "AND %s NOT LIKE 'enc:%%' AND id > ?%s "
                 'ORDER BY id LIMIT ?' % (
                     ', '.join(select_columns), table, column, column,
-                    column, tenant_clause))
-            params = ['']
-            if tenant_id is not None:
-                params.append(int(tenant_id))
-            params.extend([last_id, batch])
+                    column,
+                    (' AND ' + table_clause) if table_clause else ''))
+            params = ['', last_id] + list(table_extra) + [batch]
             rows = ds.query(sql, tuple(params))
             if not rows:
                 break

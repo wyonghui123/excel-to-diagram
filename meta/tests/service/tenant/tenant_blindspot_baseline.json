@@ -337,10 +337,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/pii_backfill_service.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
-  },
   "meta/services/pii_export_service.py": {
    "pct_dynamic": 1,
    "join_tenant": 0
@@ -372,10 +368,6 @@
   "meta/services/purchase_pricing_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
-  },
-  "meta/services/quality_inspection_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 4
   },
   "meta/services/query_service.py": {
    "pct_dynamic": 0,

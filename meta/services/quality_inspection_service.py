@@ -30,6 +30,7 @@ from meta.services.quality_rollup import (
     set_batch_serials_status,
 )
 from meta.core.coercion import now_str, today_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -251,15 +252,26 @@ class QualityInspectionService:
 
     def no_plan_policy(self, org_id=None) -> str:
         """读取控制参数 quality.inspection.no_plan_policy（组织级优先，默认 block）。"""
+        v_clause, v_extra = tenant_condition(
+            'control_parameter_values', self.conn, column_prefix='v.')
+        d_clause, d_extra = tenant_condition(
+            'control_parameter_defs', self.conn, column_prefix='d.')
         sql = (
             'SELECT v.value FROM control_parameter_values v '
             'JOIN control_parameter_defs d ON d.id = v.control_parameter_id '
             "WHERE d.code='quality.inspection.no_plan_policy' AND v.status='active' "
-            'AND (v.org_id=? OR v.org_id IS NULL) '
-            'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1'
+            'AND (v.org_id=? OR v.org_id IS NULL)'
         )
+        params = [org_id]
+        if v_clause:
+            sql += ' AND ' + v_clause
+            params += v_extra
+        if d_clause:
+            sql += ' AND ' + d_clause
+            params += d_extra
+        sql += ' ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1'
         try:
-            row = _row(self.conn, sql, (org_id,))
+            row = _row(self.conn, sql, tuple(params))
         except Exception as exc:  # noqa: BLE001 - 精简库/旧参数表结构
             logger.debug('[quality] 读取无计划策略失败，回落 block: %s', exc)
             row = None
@@ -399,8 +411,11 @@ class QualityInspectionService:
         return lines
 
     def _plan_lines(self, plan_id) -> list:
-        cursor = _exec(
-            self.conn,
+        l_clause, l_extra = tenant_condition(
+            'inspection_plan_lines', self.conn, column_prefix='l.')
+        c_clause, c_extra = tenant_condition(
+            'inspection_characteristics', self.conn, column_prefix='c.')
+        sql = (
             'SELECT l.line_no, l.characteristic_id, '
             'l.target_value AS override_target, '
             'l.lower_limit AS override_lower, l.upper_limit AS override_upper, '
@@ -410,8 +425,17 @@ class QualityInspectionService:
             'c.upper_limit, c.uom_id AS default_uom_id '
             'FROM inspection_plan_lines l '
             'JOIN inspection_characteristics c ON c.id = l.characteristic_id '
-            'WHERE l.plan_id=? ORDER BY l.line_no',
-            (plan_id,))
+            'WHERE l.plan_id=?'
+        )
+        params = [plan_id]
+        if l_clause:
+            sql += ' AND ' + l_clause
+            params += l_extra
+        if c_clause:
+            sql += ' AND ' + c_clause
+            params += c_extra
+        sql += ' ORDER BY l.line_no'
+        cursor = _exec(self.conn, sql, tuple(params))
         columns = [desc[0] for desc in cursor.description]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
@@ -576,34 +600,59 @@ class QualityInspectionService:
         columns = ('line_id', 'org_id', 'item_id', 'lot_no', 'serial_no',
                    'uom_id', 'net_qty', 'supplier_id', 'supplier_site_id',
                    'receipt_no')
+        l_clause, l_extra = tenant_condition(
+            'delivery_lines', self.conn, column_prefix='l.')
+        d_clause, d_extra = tenant_condition(
+            'deliveries', self.conn, column_prefix='d.')
+        sql = (
+            'SELECT l.id AS line_id, d.org_id, l.item_id, l.lot_no, '
+            'l.serial_no, l.uom_id, '
+            'COALESCE(l.posted_qty, l.arrived_qty, l.planned_qty) AS net_qty, '
+            'd.supplier_id, d.supplier_site_id, '
+            'd.delivery_no AS receipt_no '
+            'FROM delivery_lines l JOIN deliveries d ON d.id = l.delivery_id '
+            'WHERE l.delivery_id=?'
+        )
+        params = [receipt_id]
+        if l_clause:
+            sql += ' AND ' + l_clause
+            params += l_extra
+        if d_clause:
+            sql += ' AND ' + d_clause
+            params += d_extra
+        sql += ' ORDER BY l.line_no'
+        b_clause, b_extra = tenant_condition('batches', self.conn)
+        s_clause, s_extra = tenant_condition('serial_numbers', self.conn)
+        i_clause, i_extra = tenant_condition('items', self.conn)
         result = []
-        for row in _rows(
-                self.conn,
-                'SELECT l.id AS line_id, d.org_id, l.item_id, l.lot_no, '
-                'l.serial_no, l.uom_id, '
-                'COALESCE(l.posted_qty, l.arrived_qty, l.planned_qty) AS net_qty, '
-                'd.supplier_id, d.supplier_site_id, '
-                'd.delivery_no AS receipt_no '
-                'FROM delivery_lines l JOIN deliveries d ON d.id = l.delivery_id '
-                'WHERE l.delivery_id=? ORDER BY l.line_no', (receipt_id,)):
+        for row in _rows(self.conn, sql, tuple(params)):
             data = _dict(row, columns)
             data['batch_id'] = None
             data['serial_id'] = None
             if data.get('lot_no'):
-                found = _row(self.conn,
-                             'SELECT id FROM batches WHERE item_id=? AND org_id=? '
-                             'AND batch_no=?',
-                             (data['item_id'], data['org_id'], data['lot_no']))
+                b_sql = ('SELECT id FROM batches WHERE item_id=? AND org_id=? '
+                         'AND batch_no=?')
+                b_params = [data['item_id'], data['org_id'], data['lot_no']]
+                if b_clause:
+                    b_sql += ' AND ' + b_clause
+                    b_params += b_extra
+                found = _row(self.conn, b_sql, tuple(b_params))
                 data['batch_id'] = found[0] if found else None
             if data.get('serial_no'):
-                found = _row(self.conn,
-                             'SELECT id FROM serial_numbers WHERE item_id=? '
-                             'AND serial_no=?',
-                             (data['item_id'], data['serial_no']))
+                s_sql = ('SELECT id FROM serial_numbers WHERE item_id=? '
+                         'AND serial_no=?')
+                s_params = [data['item_id'], data['serial_no']]
+                if s_clause:
+                    s_sql += ' AND ' + s_clause
+                    s_params += s_extra
+                found = _row(self.conn, s_sql, tuple(s_params))
                 data['serial_id'] = found[0] if found else None
-            flag = _row(self.conn,
-                        'SELECT inspection_required FROM items WHERE id=?',
-                        (data['item_id'],))
+            i_sql = 'SELECT inspection_required FROM items WHERE id=?'
+            i_params = [data['item_id']]
+            if i_clause:
+                i_sql += ' AND ' + i_clause
+                i_params += i_extra
+            flag = _row(self.conn, i_sql, tuple(i_params))
             data['inspection_required'] = 1 if flag and flag[0] else 0
             result.append(data)
         return result
@@ -798,10 +847,24 @@ class QualityInspectionService:
         line_id = inspection.get('source_line_id')
         if line_id in (None, ''):
             return
-        row = _row(self.conn,
-                   'SELECT d.doc_type FROM delivery_lines dl '
-                   'JOIN deliveries d ON d.id = dl.delivery_id '
-                   'WHERE dl.id = ? LIMIT 1', (line_id,))
+        dl_clause, dl_extra = tenant_condition(
+            'delivery_lines', self.conn, column_prefix='dl.')
+        d_clause, d_extra = tenant_condition(
+            'deliveries', self.conn, column_prefix='d.')
+        sql = (
+            'SELECT d.doc_type FROM delivery_lines dl '
+            'JOIN deliveries d ON d.id = dl.delivery_id '
+            'WHERE dl.id = ?'
+        )
+        params = [line_id]
+        if dl_clause:
+            sql += ' AND ' + dl_clause
+            params += dl_extra
+        if d_clause:
+            sql += ' AND ' + d_clause
+            params += d_extra
+        sql += ' LIMIT 1'
+        row = _row(self.conn, sql, tuple(params))
         if not row or row[0] != 'subcontract_receipt':
             return
         quality_contracts.apply_subcontract_quality_decision(
