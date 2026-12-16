@@ -16,6 +16,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 TABLE = 'holds'
 ACTIVE_PREDICATE = 'released_at IS NULL'
@@ -52,7 +53,7 @@ class RuleHoldService:
         if self.is_held(object_type, record_id, rule_key):
             return False
         try:
-            self.ds.execute(
+            tenant_scoped_execute(self.ds, 
                 'INSERT INTO %s (object_type, record_id, rule_key, code, '
                 'reason, applied_by, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
                 % TABLE,
@@ -68,7 +69,7 @@ class RuleHoldService:
                 released_by: Optional[str] = None) -> int:
         """释放 active 行（UPDATE 不删行），返回释放条数。"""
         where, params = self._active_where(object_type, record_id, rule_key)
-        cursor = self.ds.execute(
+        cursor = tenant_scoped_execute(self.ds, 
             'UPDATE %s SET released_by = ?, released_at = ? WHERE %s'
             % (TABLE, where),
             [released_by, now_str()] + params)
@@ -80,21 +81,24 @@ class RuleHoldService:
     def is_held(self, object_type: str, record_id: Any,
                 rule_key: Optional[str] = None) -> bool:
         where, params = self._active_where(object_type, record_id, rule_key)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT 1 FROM %s WHERE %s LIMIT 1' % (TABLE, where), params)
         return bool(rows)
 
     def active_holds(self, object_type: str, record_id: Any,
                      rule_key: Optional[str] = None) -> List[Dict[str, Any]]:
         where, params = self._active_where(object_type, record_id, rule_key)
-        return self.ds.query(
+        return tenant_scoped_query(
+            self.ds,
             'SELECT id, object_type, record_id, rule_key, code, reason, '
             'applied_by, applied_at FROM %s WHERE %s ORDER BY applied_at, id'
             % (TABLE, where), params)
 
     def get(self, hold_id: Any) -> Optional[Dict[str, Any]]:
         """按 id 读取挂起行（含已释放），供按 id 释放时取定位键。"""
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT id, object_type, record_id, rule_key, code, reason, '
             'applied_by, applied_at, released_by, released_at FROM %s '
             'WHERE id = ?' % TABLE, [hold_id])

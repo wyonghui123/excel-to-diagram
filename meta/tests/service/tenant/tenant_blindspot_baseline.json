@@ -473,10 +473,6 @@
    "pct_dynamic": 1,
    "join_tenant": 0
   },
-  "meta/services/rule_hold_service.py": {
-   "pct_dynamic": 5,
-   "join_tenant": 0
-  },
   "meta/services/sales_order_guard_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
@@ -508,10 +504,6 @@
   "meta/services/sourcing_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/stock_availability_service.py": {
-   "pct_dynamic": 4,
-   "join_tenant": 0
   },
   "meta/services/subcontract_pricing_service.py": {
    "pct_dynamic": 0,

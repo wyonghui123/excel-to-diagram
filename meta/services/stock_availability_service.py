@@ -32,6 +32,7 @@ from meta.core.inventory_constants import (
     STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
 from meta.core.coercion import as_int, as_float
+from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +170,8 @@ class StockAvailabilityService:
         clause, params = self._segment_clause(segment, prefix='')
         scope_sql, scope_params = self._scope_clause(location_id, batch_id)
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT MAX(updated_at) AS last_at FROM %s '
                 'WHERE org_id = ? AND item_id = ? '
                 'AND stock_status IN (%s) ' % (BAL_TABLE, placeholders)
@@ -192,7 +194,8 @@ class StockAvailabilityService:
         clause, params = self._segment_clause(segment, prefix='')
         scope_sql, scope_params = self._scope_clause(location_id, batch_id)
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 'SELECT COALESCE(SUM(qty_on_hand), 0) AS total FROM %s '
                 'WHERE org_id = ? AND item_id = ? '
                 'AND stock_status IN (%s) ' % (BAL_TABLE, placeholders)
@@ -211,7 +214,8 @@ class StockAvailabilityService:
             return 0.0
         clause, params = self._segment_clause(segment, prefix='')
         scope_sql, scope_params = self._scope_clause(location_id, batch_id)
-        rows = self.ds.query(
+        rows = tenant_scoped_query(
+            self.ds,
             'SELECT COALESCE(SUM(qty_reserved - qty_fulfilled), 0) AS total '
             'FROM %s WHERE org_id = ? AND item_id = ? AND status IN (?, ?) '
             'AND (valid_to IS NULL OR valid_to > ?) '
@@ -290,7 +294,7 @@ class StockAvailabilityService:
             sql += ' LIMIT ?'
             params.append(_to_int(limit))
         try:
-            rows = self.ds.query(sql, params) or []
+            rows = tenant_scoped_query(self.ds, sql, params) or []
         except Exception as exc:  # noqa: BLE001 - 表未建时无候选
             logger.debug('[stock_availability] 批次候选集失败: %s', exc)
             return []
@@ -334,7 +338,8 @@ class StockAvailabilityService:
               'HAVING COALESCE(SUM(qty_on_hand - qty_reserved), 0) > 0'
         )
         try:
-            rows = self.ds.query(
+            rows = tenant_scoped_query(
+                self.ds,
                 sql, [_to_int(org_id), _to_int(item_id)]
                 + status_params + seg_params) or []
         except Exception as exc:  # noqa: BLE001

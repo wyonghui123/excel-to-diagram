@@ -58,6 +58,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B52 ReceiptReversePrepareMixin（发运 / 交付 / 退货流水读取隔离）
   B53 receipt_actions（计划行取行 / 计划行边写入隔离）
   B54 ReceiptCancelReverseMixin（红冲存在性 / 原单行置反隔离）
+  B55 RuleHoldService（挂起应用 / 释放 / 查询隔离）
+  B56 StockAvailabilityService（余额 / 预留 / 批次 / 库位 / 快照新鲜度隔离）
 """
 
 from __future__ import annotations
@@ -4874,6 +4876,166 @@ def test_receipt_cancel_reverse_cross_tenant_isolated(tmp_path):
         assert host._reversal_exists(11) is False
 
 
+# ---------------------------------------------------------------------------
+# B55 RuleHoldService
+# ---------------------------------------------------------------------------
+
+def test_rule_hold_service_cross_tenant_isolated(tmp_path):
+    from meta.services.rule_hold_service import RuleHoldService
+
+    ds = _ds(tmp_path, 'rule_hold_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE holds ('
+            'id INTEGER PRIMARY KEY, object_type TEXT, record_id INTEGER, '
+            'rule_key TEXT, code TEXT, reason TEXT, applied_by TEXT, '
+            'applied_at TEXT, released_by TEXT, released_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO holds (id, object_type, record_id, rule_key, code, "
+            "applied_at, tenant_id) VALUES "
+            "(1, 'inventory_count', 10, 'tolerance', 'HOLD_TOL', "
+            "'2026-12-15 09:00:00', 1), "
+            "(2, 'inventory_count', 10, 'tolerance', 'HOLD_TOL', "
+            "'2026-12-15 09:05:00', 2), "
+            "(3, 'inventory_count', 11, 'tolerance', 'HOLD_TOL', "
+            "'2026-12-15 09:10:00', 1)")
+        ds.execute(
+            "UPDATE holds SET released_at = '2026-12-15 09:30:00' WHERE id = 3")
+
+    with tenant_scope(1):
+        svc = RuleHoldService(ds)
+        assert svc.is_held('inventory_count', 10) is True
+        assert svc.is_held('inventory_count', 11) is False
+        assert [h['id'] for h in svc.active_holds('inventory_count', 10)] \
+            == [1]
+        assert svc.get(1)['id'] == 1
+        assert svc.get(2) is None
+        assert svc.apply('inventory_count', 10, 'tolerance') is False
+        assert svc.apply('inventory_count', 12, 'tolerance') is True
+        assert svc.release('inventory_count', 10) == 1
+
+    new_row = ds.query(
+        "SELECT * FROM holds WHERE record_id = 12 AND tenant_id = 1")
+    assert len(new_row) == 1
+    assert new_row[0]['released_at'] is None
+    t2 = ds.query('SELECT * FROM holds WHERE id = 2')[0]
+    assert t2['released_at'] is None
+    t1 = ds.query('SELECT * FROM holds WHERE id = 1')[0]
+    assert t1['released_at'] is not None
+
+    with tenant_scope(2):
+        svc = RuleHoldService(ds)
+        assert svc.is_held('inventory_count', 10) is True
+        assert svc.get(2)['id'] == 2
+        assert [h['id'] for h in svc.active_holds('inventory_count', 10)] \
+            == [2]
+        assert svc.apply('inventory_count', 10, 'tolerance') is False
+        assert svc.release('inventory_count', 10) == 1
+
+    assert ds.query('SELECT released_at FROM holds WHERE id = 2')[0][
+        'released_at'] is not None
+
+
+# ---------------------------------------------------------------------------
+# B56 StockAvailabilityService
+# ---------------------------------------------------------------------------
+
+def test_stock_availability_service_cross_tenant_isolated(tmp_path):
+    from datetime import datetime
+    from meta.services.stock_availability_service import (
+        StockAvailabilityService)
+
+    now_text = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    ds = _ds(tmp_path, 'stock_availability_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE inventory_balances ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, location_id INTEGER, '
+            'item_id INTEGER, batch_id INTEGER, stock_status TEXT, '
+            'qty_on_hand REAL, qty_reserved REAL, '
+            'stock_segment_type TEXT, project_id INTEGER, '
+            'project_task_id INTEGER, sales_order_line_id INTEGER, '
+            'owner_party_id INTEGER, updated_at TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE inventory_reservations ('
+            'id INTEGER PRIMARY KEY, org_id INTEGER, item_id INTEGER, '
+            'location_id INTEGER, batch_id INTEGER, qty_reserved REAL, '
+            'qty_fulfilled REAL, status TEXT, valid_to TEXT, '
+            'stock_segment_type TEXT, project_id INTEGER, '
+            'project_task_id INTEGER, sales_order_line_id INTEGER, '
+            'owner_party_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE batches ('
+            'id INTEGER PRIMARY KEY, batch_no TEXT, item_id INTEGER, '
+            'org_id INTEGER, status TEXT, quality_status TEXT, '
+            'expiry_date TEXT, grade_code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO inventory_balances (id, org_id, location_id, "
+            "item_id, batch_id, stock_status, qty_on_hand, qty_reserved, "
+            "stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, updated_at, tenant_id) "
+            "VALUES "
+            "(1, 1, 1, 2, 1, 'available', 10, 0, 'owned', 0, 0, 0, 0, ?, 1), "
+            "(2, 1, 2, 2, 2, 'available', 100, 0, 'owned', 0, 0, 0, 0, ?, 2)",
+            [now_text, now_text])
+        ds.execute(
+            "INSERT INTO inventory_reservations (id, org_id, item_id, "
+            "location_id, batch_id, qty_reserved, qty_fulfilled, status, "
+            "valid_to, stock_segment_type, project_id, project_task_id, "
+            "sales_order_line_id, owner_party_id, tenant_id) VALUES "
+            "(1, 1, 2, 1, 1, 3, 0, 'open', NULL, 'owned', 0, 0, 0, 0, 1), "
+            "(2, 1, 2, 2, 2, 20, 0, 'open', NULL, 'owned', 0, 0, 0, 0, 2)")
+        ds.execute(
+            "INSERT INTO batches (id, batch_no, item_id, org_id, status, "
+            "quality_status, expiry_date, tenant_id) VALUES "
+            "(1, 'B-T1', 2, 1, 'open', 'unrestricted', '2027-01-01', 1), "
+            "(2, 'B-T2', 2, 1, 'open', 'unrestricted', '2027-01-01', 2)")
+
+    with tenant_scope(1):
+        svc = StockAvailabilityService(ds)
+        result = svc.available_qty(
+            1, 2, stock_status='available', max_staleness_minutes=60)
+        assert result['on_hand'] == 10
+        assert result['reserved'] == 3
+        assert result['available'] == 7
+        assert result['snapshot_stale'] is False
+        batches = svc.eligible_batches(1, 2, stock_status='available')
+        assert [b['batch_id'] for b in batches] == [1]
+        locations = svc.eligible_locations(1, 2, stock_status='available')
+        assert [r['location_id'] for r in locations] == [1]
+
+    with tenant_scope(2):
+        svc = StockAvailabilityService(ds)
+        result = svc.available_qty(
+            1, 2, stock_status='available', max_staleness_minutes=60)
+        assert result['on_hand'] == 100
+        assert result['reserved'] == 20
+        assert result['available'] == 80
+        assert result['snapshot_stale'] is False
+        batches = svc.eligible_batches(1, 2, stock_status='available')
+        assert [b['batch_id'] for b in batches] == [2]
+        locations = svc.eligible_locations(1, 2, stock_status='available')
+        assert [r['location_id'] for r in locations] == [2]
+
+    with ds.transaction():
+        ds.execute(
+            "UPDATE inventory_balances SET updated_at = '2020-01-01 00:00:00' "
+            'WHERE tenant_id = 1')
+    with tenant_scope(1):
+        stale = StockAvailabilityService(ds).available_qty(
+            1, 2, stock_status='available', max_staleness_minutes=1)
+        assert stale['snapshot_stale'] is True
+        assert stale['available'] == 0
+    with tenant_scope(2):
+        fresh = StockAvailabilityService(ds).available_qty(
+            1, 2, stock_status='available', max_staleness_minutes=60)
+        assert fresh['snapshot_stale'] is False
+        assert fresh['available'] == 80
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -4914,7 +5076,7 @@ def test_all_case_tables_are_tenant_scoped():
         'transport_appointments', 'document_hu_links', 'batches',
         'requisition_lines',
         'attachment_extractions', 'attachment_extraction_fields',
-        'locations',
+        'locations', 'holds',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'
