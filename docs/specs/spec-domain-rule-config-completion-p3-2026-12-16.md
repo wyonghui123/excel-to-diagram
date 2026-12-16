@@ -253,7 +253,7 @@
 |---|---|---|
 | B14 | `93fcf955` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
 | B15 | `61aedad8` | `migration_equivalence --check` exit 0（schema/seed/config/migrations 差异均 0，允许清单 0 条）；`test_migrations_contracts.py` 36 passed；framework/runtime/idempotency/bo_completeness 相关 131 passed（`test_migration_core_all.py` 4 项租户上下文失败为既有并行问题，与本批无关） |
-| B16 | — | — |
+| B16 | `5fe981ac` | 待确认清单 12 项全部定版：4 项 ③ 保留原样、8 项地址快照显式挂起（owner 产品负责人 + 合规，到期 2027-01-31）；无新增揭示码、无读面变更；4 个 PII 测试文件 82 passed |
 | B17 | — | — |
 | B18 | — | — |
 | B19 | — | — |
@@ -325,3 +325,44 @@
 - `python -m meta.tools.migration_equivalence --check --json` → exit 0（`schema=0 seed=0 config=0 migrations=0`）。
 - `python d:\filework\test.py --file meta/tests/service/migration/test_migrations_contracts.py` → 36 passed。
 - 相关回归：`test_migration_framework_all.py`、`test_migration_runtime_all.py`、`test_migration_idempotency_matrix.py`、`test_bo_completeness.py` 全绿；`test_migration_core_all.py` 4 项既有租户上下文用例失败（`当前=1，请求=5/7`），改动文件不涉及该模块，为本批之外既有问题。
+
+### B16 实施记录（2026-12-16）
+
+**提交**：`5fe981ac`（回滚：`git revert 5fe981ac`）。仅新增守卫测试/判定表，无 YAML 读面变更、无迁移、无新增权限码。
+
+**1. 待确认项判定表**（`meta/tests/architecture/test_pii_declaration_guard.py` 的 `PII_PENDING_DECISIONS`）
+
+| 项 | 判定 | 理由 |
+|---|---|---|
+| `address.formatted_address` | ③ 不属 PII / 保留原样 | 企业/通用地址主数据文本，随地址对象访问控制 |
+| `user.email` | ③ 不属 PII / 保留原样 | 内部登录/目录标识，不纳入个人 PII 揭示模型（研究 §3） |
+| `audit_log.ip_address` | ③ 不属 PII / 保留原样 | 系统安全审计取证字段，仅审计管理角色可读 |
+| `vendor_invoice.supplier_tax_no` | ③ 保留原样 | 企业纳税人识别号（对公商业标识），非自然人 PII |
+| `sales_order.ship_to_address_text` / `bill_to_address_text` | 显式挂起 2027-01-31 | 履约/开票打印必备明文；待产品 + 合规确认是否掩码，期间维持现状且不建揭示码 |
+| `sales_order_line.ship_to_address_text` / `bill_to_address_text` | 显式挂起 2027-01-31 | 地址快照；同上 |
+| `shipment.ship_to_address_text` | 显式挂起 2027-01-31 | 发货/面单必备明文；同上 |
+| `shipment_delivery.ship_to_address_text` | 显式挂起 2027-01-31 | 发货单快照；同上 |
+| `customer_invoice.bill_to_address_text` | 显式挂起 2027-01-31 | 开票必备明文；同上 |
+| `delivery.to_address_text` | 显式挂起 2027-01-31 | 配送必备明文；同上 |
+
+- 8 项地址快照挂起 owner：产品负责人 + 合规，到期日 **2027-01-31**；期间 safe 默认 = 不声明揭示码（不可揭示）+ 不改既有单据明文读面，不得临时放开揭示。
+- 本轮无 ① 永久脱敏 / ② 可揭示判定，因此无需 YAML `semantics.pii` 变更、不改 `permission_sync_service` 派生、不新增非 `:sensitive_read` 码；研究文档提到的 `org.email` 为关联展示列（非顶层 field），不涉及字段声明。
+- 研究文档其余问题已在 `spec-pii-permission-adaptation-2026-12-15.md` B1–B4 收口（演示用 admin/手工权限集、角色模板暂缓、HCM restricted 统一、既有 5 码不改名）。
+
+**2. 守卫增强**（`meta/tests/architecture/test_pii_declaration_guard.py`）
+
+- `PII_ALLOWLIST` 去掉全部「待产品确认」字样，改为「定版：…」或「挂起至 2027-01-31：…」。
+- 新增 `test_pii_pending_decisions_closed_or_suspended_with_due_date`：逐项校验判定合法 + 理由非空；`keep` 断言 YAML 未声明揭示码/掩码（读面不变）；`suspend` 断言有 owner + 到期日且未过期（到期即测试失败，强制收口）；`permanent_mask` / `reveal` 分支预置校验（`revealable: false` + mask / 显式 `:sensitive_read`）。
+- 新增 `test_no_unfinalized_pending_markers_left_in_allowlist`：允许清单不得残留「待产品确认/待确认/待拍板」且未登记为挂起项。
+
+**3. 验证结果**
+
+- `python d:\filework\test.py --file meta/tests/architecture/test_pii_metadata_guard.py,meta/tests/architecture/test_pii_declaration_guard.py,meta/tests/service/pii/test_pii_schema_declarations.py,meta/tests/api/test_pii_reveal_all.py` → **82 passed**（exit 0）。
+- 无新增非 `:sensitive_read` 揭示码（`test_new_reveal_permission_codes_follow_sensitive_read_naming` 通过）；默认角色不授揭示码守卫通过。
+
+**4. 行级 Owner scope 评估结论（不实现）**
+
+- 现状：`POST /api/v2/person/pii/reveal` 以「对象级权限码 + 用途码 + 原因 + 限流 + 审计（L4 双人授权）」控制，无记录所有者行级校验（如电子签发件人仅可揭示自己发起的参与者）；`esign_contact:sensitive_read` 等域码授予后可见同租户对象内任意记录。
+- 成本：需在揭示 API 与各对象服务增加 owner 解析契约（发起人/招聘负责人/审批人/门店归属等），跨域 20+ 对象规则不一，且与数据权限（行级 scope）体系存在两套口径，需先统一 owner 判定入口。
+- 风险：不做行级校验的最大风险是「域内横向越权读取他人经手记录」；当前以最小授权（admin/手工权限集）+ 访问审计（成功/拒绝均留痕）+ 租户隔离兜底，风险可控。
+- 触发条件：产品化交付领域角色模板（`hr_recruiter`、`hcm_employee_admin` 等）或客户合同要求按记录归属授权时，再实现 owner scope（建议复用行级数据权限而非在 PII 层自建）。
