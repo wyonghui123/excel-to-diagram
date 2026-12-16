@@ -326,6 +326,9 @@ class RetailTransactionService:
             'created_by': actor,
             'tenant_id': tenant_id(),
         }
+        if (str(payload.get('member_ref') or '').strip()
+                and self._member_ref_strict(store_id)):
+            self._precheck_member_ref(payload.get('member_ref'), store_id, actor)
         with transaction_scope(self.ds):
             transaction_id = self.ds.insert(TXN_TABLE, txn_values)
             for line in lines:
@@ -345,9 +348,117 @@ class RetailTransactionService:
         self._log_submit_audit(transaction, actor, lines, discounts)
         receipt = self._receipt(transaction, duplicate=False)
         receipt['warnings'] = warnings
+        self._apply_member_ref_check(transaction, receipt, actor)
         if not receipt['settlement_posted']:
             self._ensure_late_task(transaction, actor)
         return receipt
+
+    # -------------------------------------------------- M1 会员识别（§3.10）
+    def _member_ref_strict(self, store_id: Any) -> bool:
+        """控制参数 retail.member_ref_strict，缺省 false（不拒单）。"""
+        try:
+            from meta.services.retail_return_service import _param_bool
+            return bool(_param_bool(
+                self.ds, store_id, 'retail.member_ref_strict', False))
+        except Exception:  # noqa: BLE001 - 参数缺失按默认非严格处理
+            return False
+
+    def _audit_member_ref(self, transaction: Dict[str, Any], member_ref: str,
+                          action: str, extra: Dict[str, Any],
+                          actor: Optional[str] = None) -> None:
+        try:
+            from meta.core.audit_service import write_business_audit
+            payload = {
+                'transaction_id': transaction.get('id'),
+                'store_id': transaction.get('store_id'),
+                'member_ref': member_ref,
+            }
+            payload.update(extra or {})
+            write_business_audit(
+                self.ds, 'retail_transaction', transaction.get('id'), action,
+                user_id=actor, extra=payload)
+        except Exception:  # noqa: BLE001 - 审计失败不阻断交易
+            pass
+
+    def _precheck_member_ref(self, member_ref: Any, store_id: Any,
+                             actor: Optional[str] = None) -> None:
+        """严格模式预检：会员标识未通过时直接拒绝，不落交易。"""
+        from meta.services.member_resolve_service import MemberResolveService
+        from meta.services.omni_common import OmniError
+        ref = str(member_ref or '').strip()
+        try:
+            MemberResolveService(self.ds).resolve(
+                'member_no', ref, channel='pos', shop_id=store_id, actor=actor)
+        except OmniError as exc:
+            self._audit_member_ref(
+                {'id': None, 'store_id': store_id}, ref,
+                'omni.member.member_ref_invalid',
+                {'reason_code': exc.code}, actor)
+            code = ('MEMBER_REF_NOT_ACTIVE'
+                    if exc.code == 'MEMBER_ACCOUNT_NOT_ACTIVE'
+                    else 'MEMBER_REF_NOT_FOUND')
+            raise RetailError(
+                code, '会员标识 %s 校验未通过（%s）' % (ref, exc.code),
+                {'member_ref': ref, 'reason_code': exc.code})
+        except Exception:  # noqa: BLE001 - 校验异常不阻断交易
+            return
+
+    def _apply_member_ref_check(self, transaction: Dict[str, Any],
+                                receipt: Dict[str, Any],
+                                actor: Optional[str] = None) -> None:
+        """POS 交易带 member_ref 时校验会员并尝试自动 bind（默认不拒单）。"""
+        member_ref = str(transaction.get('member_ref') or '').strip()
+        if not member_ref:
+            return
+        store_id = transaction.get('store_id')
+        from meta.services.member_attribution_service import (
+            MemberAttributionService)
+        from meta.services.member_resolve_service import MemberResolveService
+        from meta.services.omni_common import OmniError
+        receipt['member_ref_valid'] = False
+        receipt['member_usable'] = False
+        receipt['member_normalized_to'] = None
+        try:
+            resolved = MemberResolveService(self.ds).resolve(
+                'member_no', member_ref, channel='pos', shop_id=store_id,
+                actor=actor)
+        except OmniError as exc:
+            self._audit_member_ref(
+                transaction, member_ref, 'omni.member.member_ref_invalid',
+                {'reason_code': exc.code}, actor)
+            warning_code = ('MEMBER_REF_NOT_ACTIVE'
+                            if exc.code == 'MEMBER_ACCOUNT_NOT_ACTIVE'
+                            else 'MEMBER_REF_NOT_FOUND')
+            receipt['warnings'].append({
+                'code': warning_code,
+                'message': '会员标识 %s 校验未通过（%s），按默认策略继续过账'
+                           % (member_ref, exc.code),
+            })
+            return
+        except Exception as exc:  # noqa: BLE001 - 校验异常不阻断交易
+            self._audit_member_ref(
+                transaction, member_ref, 'omni.member.member_ref_check_failed',
+                {'reason_code': type(exc).__name__}, actor)
+            return
+        member = resolved.get('member') or {}
+        receipt['member_ref_valid'] = True
+        receipt['member_usable'] = bool(resolved.get('usable'))
+        if resolved.get('normalized'):
+            receipt['member_normalized_to'] = member.get('member_no')
+        if not resolved.get('usable'):
+            return
+        try:
+            MemberAttributionService(self.ds).bind_auto(
+                member_id=resolved.get('member_id'), shop_id=store_id,
+                channel='pos', source_doc_type='pos_transaction',
+                source_doc_id=str(transaction.get('id')),
+                member_no=member.get('member_no'),
+                biz_key='attr:bind:pos:%s' % transaction.get('id'),
+                actor=actor)
+        except Exception as exc:  # noqa: BLE001
+            self._audit_member_ref(
+                transaction, member_ref, 'omni.member.member_ref_check_failed',
+                {'reason_code': type(exc).__name__}, actor)
 
     def _log_submit_audit(self, transaction: Dict[str, Any],
                           actor: Optional[str],
