@@ -93,6 +93,9 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B87 AssetLifecycleService（单据序列链接 / 未关闭工单计数隔离）
   B88 InvoiceConsumptionMixin（客户寄售消耗抬头与行读取隔离）
   B89 invoice_pricing_adapter（开票定价模式控制参数读取隔离）
+  B90 ShipmentService（取号就绪探测 / 单据类型分类读取收敛）
+  B91 PartyAddressService（默认地址联查 / 客户档案伙伴回查隔离）
+  B92 PurchaseOrderFulfillmentService（采购抬头读取 / 行统计计划联查隔离）
 """
 
 from __future__ import annotations
@@ -7134,6 +7137,140 @@ def test_invoice_pricing_adapter_cross_tenant_isolated(tmp_path):
             'copy_manual_reprice_rest'
 
 
+# ---------------------------------------------------------------------------
+# B90 ShipmentService
+# ---------------------------------------------------------------------------
+
+def test_shipment_numbering_ready_and_document_category_cross_tenant(tmp_path):
+    ds = _ds(tmp_path, 'shipment_numbering_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, document_category TEXT, scope_bo TEXT, '
+            'number_sequence_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE number_sequences ('
+            'id INTEGER PRIMARY KEY, code TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO type_definitions VALUES "
+            "(1, 'delivery', 'delivery', 1, 1)")
+        ds.execute("INSERT INTO number_sequences VALUES (1, 'DN', 1)")
+
+    svc = ship_mod.ShipmentService(ds, platform_data_source=ds)
+    with tenant_scope(1):
+        assert svc._numbering_ready() is True
+        assert svc._load_document_category(1) == 'delivery'
+    # type_definitions 为共享字典表：分类读取按共享放行
+    with tenant_scope(2):
+        assert svc._numbering_ready() is True
+        assert svc._load_document_category(1) == 'delivery'
+
+
+# ---------------------------------------------------------------------------
+# B91 PartyAddressService
+# ---------------------------------------------------------------------------
+
+def test_party_address_cross_tenant_isolated(tmp_path):
+    from meta.services.party_address_service import PartyAddressService
+
+    ds = _ds(tmp_path, 'party_address_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE party_addresses ('
+            'id INTEGER PRIMARY KEY, party_id INTEGER, address_id INTEGER, '
+            'role TEXT, is_default INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE addresses ('
+            'id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_accounts ('
+            'id INTEGER PRIMARY KEY, relation_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE party_relations ('
+            'id INTEGER PRIMARY KEY, party2_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO addresses VALUES "
+            "(11, 'active', 1), (22, 'active', 2)")
+        ds.execute(
+            "INSERT INTO party_addresses VALUES "
+            "(1, 100, 11, 'ship_to', 1, 'active', 1), "
+            "(2, 100, 22, 'ship_to', 1, 'active', 2)")
+        ds.execute(
+            'INSERT INTO customer_accounts VALUES (1, 10, 1), (2, 20, 2)')
+        ds.execute(
+            'INSERT INTO party_relations VALUES (10, 100, 1), (20, 200, 2)')
+
+    svc = PartyAddressService(ds)
+    with tenant_scope(1):
+        assert svc.default_address_id(100, 'ship_to') == 11
+        assert svc.account_party_id(1) == 100
+        assert svc.account_party_id(2) is None
+    with tenant_scope(2):
+        assert svc.default_address_id(100, 'ship_to') == 22
+        assert svc.account_party_id(2) == 200
+        assert svc.account_party_id(1) is None
+
+
+# ---------------------------------------------------------------------------
+# B92 PurchaseOrderFulfillmentService
+# ---------------------------------------------------------------------------
+
+def test_purchase_order_fulfillment_cross_tenant_isolated(tmp_path):
+    from meta.services.purchase_order_fulfillment_service import (
+        PurchaseOrderFulfillmentService,
+    )
+
+    ds = _ds(tmp_path, 'po_fulfillment_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_orders ('
+            'id INTEGER PRIMARY KEY, status TEXT, fulfillment_status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_lines ('
+            'id INTEGER PRIMARY KEY, order_id INTEGER, status TEXT, '
+            'fulfillment_status TEXT, qty REAL, line_type_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE type_definitions ('
+            'id INTEGER PRIMARY KEY, delivery_relevant INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules ('
+            'id INTEGER PRIMARY KEY, line_id INTEGER, status TEXT, '
+            'received_qty REAL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute("INSERT INTO type_definitions VALUES (1, 1, 1)")
+        ds.execute(
+            "INSERT INTO purchase_orders VALUES "
+            "(1, 'open', 'open', 1), (2, 'open', 'open', 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_lines VALUES "
+            "(1, 1, 'open', 'open', 10, 1, 1), "
+            "(2, 2, 'open', 'open', 10, 1, 2)")
+        ds.execute(
+            "INSERT INTO purchase_order_schedules VALUES "
+            "(1, 1, 'planned', 0, 1), (2, 2, 'planned', 0, 2)")
+
+    svc = PurchaseOrderFulfillmentService(ds)
+    with tenant_scope(1):
+        assert svc._load_order(1) is not None
+        assert svc._load_order(2) is None
+        rows = svc._fetch_line_stats('l.order_id = ?', [1])
+        assert [r['id'] for r in rows] == [1]
+        assert svc._fetch_line_stats('l.order_id = ?', [2]) == []
+    with tenant_scope(2):
+        assert svc._load_order(2) is not None
+        assert svc._load_order(1) is None
+        rows = svc._fetch_line_stats('l.order_id = ?', [2])
+        assert [r['id'] for r in rows] == [2]
+        assert svc._fetch_line_stats('l.order_id = ?', [1]) == []
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -7187,6 +7324,7 @@ def test_all_case_tables_are_tenant_scoped():
         'customer_consignment_sites', 'document_serial_links',
         'customer_consignment_consumptions',
         'customer_consignment_consumption_lines',
+        'party_addresses', 'addresses',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

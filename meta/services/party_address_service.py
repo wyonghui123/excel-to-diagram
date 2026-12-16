@@ -22,6 +22,7 @@
 import logging
 from typing import Any, Dict, Optional
 from meta.core.guard_support import is_empty as _is_blank
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +63,24 @@ class PartyAddressService:
         if _is_blank(party_id):
             return None
         try:
-            rows = self.ds.query(
+            pa_clause, pa_extra = tenant_condition(
+                'party_addresses', self.ds, column_prefix='pa.')
+            a_clause, a_extra = tenant_condition(
+                'addresses', self.ds, column_prefix='a.')
+            sql = (
                 'SELECT pa.address_id FROM party_addresses pa '
                 'JOIN addresses a ON a.id = pa.address_id '
                 'WHERE pa.party_id = ? AND pa.role = ? AND pa.is_default = 1 '
-                "AND pa.status = 'active' AND a.status = 'active' "
-                'ORDER BY pa.id LIMIT 1',
-                [party_id, role])
+                "AND pa.status = 'active' AND a.status = 'active'")
+            params = [party_id, role]
+            if pa_clause:
+                sql += ' AND ' + pa_clause
+                params += pa_extra
+            if a_clause:
+                sql += ' AND ' + a_clause
+                params += a_extra
+            sql += ' ORDER BY pa.id LIMIT 1'
+            rows = self.ds.query(sql, params)
         except Exception as e:  # 读侧异常 → fail-open
             logger.warning('[party_address] 读取默认地址失败: %s', e)
             return None
@@ -82,11 +94,22 @@ class PartyAddressService:
         if _is_blank(customer_account_id):
             return None
         try:
-            rows = self.ds.query(
+            ca_clause, ca_extra = tenant_condition(
+                'customer_accounts', self.ds, column_prefix='ca.')
+            pr_clause, pr_extra = tenant_condition(
+                'party_relations', self.ds, column_prefix='pr.')
+            sql = (
                 'SELECT pr.party2_id FROM customer_accounts ca '
                 'JOIN party_relations pr ON pr.id = ca.relation_id '
-                'WHERE ca.id = ?',
-                [customer_account_id])
+                'WHERE ca.id = ?')
+            params = [customer_account_id]
+            if ca_clause:
+                sql += ' AND ' + ca_clause
+                params += ca_extra
+            if pr_clause:
+                sql += ' AND ' + pr_clause
+                params += pr_extra
+            rows = self.ds.query(sql, params)
         except Exception as e:  # 读侧异常 → fail-open
             logger.warning('[party_address] 读取客户对应伙伴失败: %s', e)
             return None

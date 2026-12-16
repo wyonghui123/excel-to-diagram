@@ -289,10 +289,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/party_address_service.py": {
-   "pct_dynamic": 0,
-   "join_tenant": 2
-  },
   "meta/services/payroll_item_service.py": {
    "pct_dynamic": 2,
    "join_tenant": 0
@@ -341,10 +337,6 @@
    "pct_dynamic": 0,
    "join_tenant": 1
   },
-  "meta/services/purchase_order_fulfillment_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
-  },
   "meta/services/purchase_pricing_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 2
@@ -388,10 +380,6 @@
   "meta/services/salesperson_service.py": {
    "pct_dynamic": 0,
    "join_tenant": 1
-  },
-  "meta/services/shipment_service.py": {
-   "pct_dynamic": 2,
-   "join_tenant": 0
   },
   "meta/services/sourcing_service.py": {
    "pct_dynamic": 0,

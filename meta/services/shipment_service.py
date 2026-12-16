@@ -1032,9 +1032,13 @@ class ShipmentService:
             except Exception:
                 ds = self.ds
         try:
-            rows = ds.query(
-                'SELECT document_category FROM %s WHERE id = ?' % TYPE_TABLE,
-                [document_type_id])
+            clause, extra = tenant_condition(TYPE_TABLE, ds)
+            sql = 'SELECT document_category FROM %s WHERE id = ?' % TYPE_TABLE
+            params = [document_type_id]
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+            rows = ds.query(sql, params)
         except Exception:
             return ''
         if not rows:
@@ -1640,7 +1644,12 @@ class ShipmentService:
                 except Exception:  # noqa: BLE001 - 桩数据源不实现
                     pass
             try:
-                self.ds.query('SELECT 1 FROM %s LIMIT 1' % table)
+                clause, extra = tenant_condition(table, self.ds)
+                sql = 'SELECT 1 FROM %s' % table
+                if clause:
+                    sql += ' WHERE ' + clause
+                sql += ' LIMIT 1'
+                self.ds.query(sql, extra)
             except Exception:  # noqa: BLE001 - 表不存在
                 return False
         try:

@@ -43,6 +43,7 @@ from meta.core.derived_rollup import (
 )
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import as_float
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -188,13 +189,33 @@ class PurchaseOrderFulfillmentService:
     # ---------------- 查询（可覆写，便于单测注入） ----------------
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
-            'SELECT id, status, fulfillment_status FROM %s WHERE id = ?'
-            % _order_table(), [order_id])
+        table = _order_table()
+        clause, extra = tenant_condition(table, self.ds)
+        sql = ('SELECT id, status, fulfillment_status FROM %s WHERE id = ?'
+               % table)
+        params = [order_id]
+        if clause:
+            sql += ' AND ' + clause
+            params += extra
+        rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _fetch_line_stats(self, where: str, params: list) -> List[Dict[str, Any]]:
         """单条 SQL 聚合每行的计划行统计（禁止逐行查询）。"""
+        line_table = _line_table()
+        type_table = _type_table()
+        schedule_table = _schedule_table()
+        line_clause, line_extra = tenant_condition(
+            line_table, self.ds, column_prefix='l.')
+        type_clause, type_extra = tenant_condition(
+            type_table, self.ds, column_prefix='t.')
+        schedule_clause, schedule_extra = tenant_condition(
+            schedule_table, self.ds, column_prefix='s.')
+        type_on = ' AND ' + type_clause if type_clause else ''
+        schedule_on = ' AND ' + schedule_clause if schedule_clause else ''
+        where_sql = where
+        if line_clause:
+            where_sql += ' AND ' + line_clause
         sql = (
             'SELECT l.id, l.order_id, l.status, l.fulfillment_status, l.qty, '
             '       COALESCE(t.delivery_relevant, 1) AS delivery_relevant, '
@@ -211,14 +232,21 @@ class PurchaseOrderFulfillmentService:
             '                    AND COALESCE(s.received_qty, 0) > 0 '
             '                    THEN 1 ELSE 0 END), 0) AS received_any '
             'FROM %s l '
-            'LEFT JOIN %s t ON t.id = l.line_type_id '
-            'LEFT JOIN %s s ON s.line_id = l.id '
-            'WHERE %s '
+            'LEFT JOIN %s t ON t.id = l.line_type_id'
+            % (line_table, type_table)
+        )
+        sql += type_on
+        sql += ' LEFT JOIN %s s ON s.line_id = l.id' % schedule_table
+        sql += schedule_on
+        sql += (
+            ' WHERE %s '
             'GROUP BY l.id, l.order_id, l.status, l.fulfillment_status, l.qty, '
             '         t.delivery_relevant'
-            % (_line_table(), _type_table(), _schedule_table(), where)
+            % where_sql
         )
         args = [SCHEDULE_STATUS_COMPLETED, SCHEDULE_STATUS_PENDING[0],
                 SCHEDULE_STATUS_PENDING[1], SCHEDULE_STATUS_CANCELLED,
                 SCHEDULE_STATUS_CANCELLED, SCHEDULE_STATUS_CANCELLED]
-        return self.ds.query(sql, args + list(params))
+        return self.ds.query(
+            sql, args + list(type_extra) + list(schedule_extra)
+            + list(params) + list(line_extra))
