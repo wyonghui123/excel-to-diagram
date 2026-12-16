@@ -13,6 +13,19 @@ description: 供应商寻源谈判（询价 / 信息征询）
 display_name_field: negotiation_no
 generic_api_mode: full
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  published:
+    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  bidding_closed:
+    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  evaluating:
+    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  awarded:
+    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
+  cancelled:
+    readonly: [negotiation_no, title, negotiation_type, purchase_org_id, currency_id, due_at]
 
 org_scope:
   mode: direct

@@ -15,6 +15,15 @@ table_name: attendance_schedules
 description: 员工逐日排班（班次、循环模式、计划时段与状态）
 display_name_field: employee_id
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  PUBLISHED:
+    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
+  CANCELLED:
+    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
+  COMPLETED:
+    readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
 
 semantics:
   meaning: 员工日排班

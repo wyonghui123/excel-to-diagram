@@ -18,6 +18,17 @@ table_name: project_tasks
 description: 项目活动（计划层 WBS 节点；只产需求不产动作）
 display_name_field: task_no
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  planned:
+    readonly: [project_id, task_no]
+  in_progress:
+    readonly: [project_id, task_no]
+  done:
+    readonly: [project_id, task_no]
+  cancelled:
+    readonly: [project_id, task_no]
 
 semantics:
   meaning: 项目活动

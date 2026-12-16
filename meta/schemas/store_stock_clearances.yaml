@@ -14,6 +14,15 @@ table_name: store_stock_clearances
 description: 门店日清单（门店、营业日、日清基准时刻、状态；明细见 store_stock_clearance_line）
 display_name_field: status
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  approved:
+    readonly: [store_id, business_date, cutoff_time]
+  executed:
+    readonly: [store_id, business_date, cutoff_time]
+  cancelled:
+    readonly: [store_id, business_date, cutoff_time]
 
 semantics:
   meaning: 门店日清单

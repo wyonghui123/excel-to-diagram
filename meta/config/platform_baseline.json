@@ -641,9 +641,6 @@
     "table_const|work_order_service|STRUCTURE_LINE_TABLE",
     "table_const|work_order_service|STRUCTURE_TABLE",
     "table_const|work_order_service|WORK_ORDER_TABLE",
-    "taxonomy|project_task|document",
-    "taxonomy|project|document",
-    "taxonomy|supplier_negotiation|document",
     "taxonomy|task|document"
   ]
 }

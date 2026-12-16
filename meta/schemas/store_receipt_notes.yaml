@@ -13,6 +13,13 @@ table_name: store_receipt_notes
 description: 门店收货确认（收货单、门店、收货人、差异数量/金额、确认状态、差异处理任务）
 display_name_field: status
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  confirmed:
+    readonly: [receipt_id, store_id, received_at]
+  disputed:
+    readonly: [receipt_id, store_id, received_at]
 
 semantics:
   meaning: 门店收货确认

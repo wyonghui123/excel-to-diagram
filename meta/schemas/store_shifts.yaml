@@ -15,6 +15,17 @@ table_name: store_shifts
 description: 收银班次（门店、收银台、收银员、营业日、开班/盲关/关账）
 display_name_field: shift_no
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  suspended:
+    readonly: [store_id, register_id, business_date, shift_no, opened_at]
+  blind_closed:
+    readonly: [store_id, register_id, business_date, shift_no, opened_at]
+  closed:
+    readonly: [store_id, register_id, business_date, shift_no, opened_at]
+  voided:
+    readonly: [store_id, register_id, business_date, shift_no, opened_at]
 
 semantics:
   meaning: 收银班次

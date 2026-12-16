@@ -1,14 +1,44 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 9b046ecf18a7
+version: 8a6831eef5ee
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 78
-  covered: 78
+  total: 95
+  covered: 95
   uncovered: []
 objects:
+  absence_certification:
+    schema: absence_certification.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      OVERDUE:
+        readonly:
+        - due_date
+        - is_required
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      SUBMITTED:
+        readonly:
+        - due_date
+        - is_required
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      WAIVED:
+        readonly:
+        - due_date
+        - is_required
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
   absence_request:
     schema: absence_request.yaml
     state_field: status
@@ -141,6 +171,66 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  attendance_period_summary:
+    schema: attendance_period_summary.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      CLOSED:
+        readonly:
+        - employee_id
+        - period_end
+        - period_start
+        - period_type
+        hidden: []
+        required: []
+        writable_fields: []
+      EXPORTED:
+        readonly:
+        - employee_id
+        - period_end
+        - period_start
+        - period_type
+        hidden: []
+        required: []
+        writable_fields: []
+  attendance_schedule:
+    schema: attendance_schedule.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      CANCELLED:
+        readonly:
+        - employee_id
+        - planned_end
+        - planned_start
+        - shift_id
+        - work_date
+        hidden: []
+        required: []
+        writable_fields: []
+      COMPLETED:
+        readonly:
+        - employee_id
+        - planned_end
+        - planned_start
+        - shift_id
+        - work_date
+        hidden: []
+        required: []
+        writable_fields: []
+      PUBLISHED:
+        readonly:
+        - employee_id
+        - planned_end
+        - planned_start
+        - shift_id
+        - work_date
+        hidden: []
+        required: []
+        writable_fields: []
   attendance_shift_swap:
     schema: attendance_shift_swap.yaml
     state_field: status
@@ -270,6 +360,39 @@ objects:
       in_progress:
         readonly:
         - task_no
+        hidden: []
+        required: []
+        writable_fields: []
+  background_check:
+    schema: background_check.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - compliance_code
+        - holder_party_id
+        - provider
+        - requested_at
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - compliance_code
+        - holder_party_id
+        - provider
+        - requested_at
+        hidden: []
+        required: []
+        writable_fields: []
+      in_progress:
+        readonly:
+        - compliance_code
+        - holder_party_id
+        - provider
+        - requested_at
         hidden: []
         required: []
         writable_fields: []
@@ -514,6 +637,22 @@ objects:
         - source_object_type
         - total_amount
         - total_qty
+        hidden: []
+        required: []
+        writable_fields: []
+  cash_drawer_session:
+    schema: cash_drawer_sessions.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      closed:
+        readonly:
+        - opened_at
+        - opened_by_employee_id
+        - opening_float
+        - shift_id
+        - store_id
         hidden: []
         required: []
         writable_fields: []
@@ -1868,6 +2007,122 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  global_assignment:
+    schema: global_assignment.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      approved:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      extended:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      failed:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_return:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_start:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - assignment_type
+        - home_employment_id
+        - host_employment_id
+        - host_legal_entity_id
+        - person_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
   handling_unit:
     schema: handling_unit.yaml
     state_field: status
@@ -2656,6 +2911,48 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  mobility_document:
+    schema: mobility_document.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      expired:
+        readonly:
+        - country_code
+        - doc_no
+        - doc_type
+        - global_assignment_id
+        hidden: []
+        required: []
+        writable_fields: []
+      expiring:
+        readonly:
+        - country_code
+        - doc_no
+        - doc_type
+        - global_assignment_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - country_code
+        - doc_no
+        - doc_type
+        - global_assignment_id
+        hidden: []
+        required: []
+        writable_fields: []
+      valid:
+        readonly:
+        - country_code
+        - doc_no
+        - doc_type
+        - global_assignment_id
+        hidden: []
+        required: []
+        writable_fields: []
   offer:
     schema: offer.yaml
     state_field: status
@@ -2859,6 +3156,75 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  person_document:
+    schema: person_document.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - document_no
+        - document_type_code
+        - issue_date
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
+      expired:
+        readonly:
+        - document_no
+        - document_type_code
+        - issue_date
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
+      revoked:
+        readonly:
+        - document_no
+        - document_type_code
+        - issue_date
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
+  person_identification:
+    schema: person_identification.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      expired:
+        readonly:
+        - id_number
+        - id_type
+        - issue_date
+        - issuing_country
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
+      lost:
+        readonly:
+        - id_number
+        - id_type
+        - issue_date
+        - issuing_country
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
+      revoked:
+        readonly:
+        - id_number
+        - id_type
+        - issue_date
+        - issuing_country
+        - person_id
+        hidden: []
+        required: []
+        writable_fields: []
   piece_rate_record:
     schema: piece_rate_record.yaml
     state_field: status
@@ -3000,6 +3366,101 @@ objects:
         - process_no
         - process_type
         - subject_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+  project:
+    schema: project.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - end_date
+        - name
+        - org_id
+        - project_no
+        - project_type_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - end_date
+        - name
+        - org_id
+        - project_no
+        - project_type_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - end_date
+        - name
+        - org_id
+        - project_no
+        - project_type_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      inactive:
+        readonly:
+        - end_date
+        - name
+        - org_id
+        - project_no
+        - project_type_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_close:
+        readonly:
+        - end_date
+        - name
+        - org_id
+        - project_no
+        - project_type_id
+        - start_date
+        hidden: []
+        required: []
+        writable_fields: []
+  project_task:
+    schema: project_task.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - project_id
+        - task_no
+        hidden: []
+        required: []
+        writable_fields: []
+      done:
+        readonly:
+        - project_id
+        - task_no
+        hidden: []
+        required: []
+        writable_fields: []
+      in_progress:
+        readonly:
+        - project_id
+        - task_no
+        hidden: []
+        required: []
+        writable_fields: []
+      planned:
+        readonly:
+        - project_id
+        - task_no
         hidden: []
         required: []
         writable_fields: []
@@ -3675,6 +4136,111 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  retail_return:
+    schema: retail_returns.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - business_date
+        - original_transaction_id
+        - register_id
+        - return_no
+        - return_type
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - business_date
+        - original_transaction_id
+        - register_id
+        - return_no
+        - return_type
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      posted:
+        readonly:
+        - business_date
+        - original_transaction_id
+        - register_id
+        - return_no
+        - return_type
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - business_date
+        - original_transaction_id
+        - register_id
+        - return_no
+        - return_type
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      reversed:
+        readonly:
+        - business_date
+        - original_transaction_id
+        - register_id
+        - return_no
+        - return_type
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+  retail_transaction:
+    schema: retail_transactions.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      posted:
+        readonly:
+        - business_date
+        - occurred_at
+        - receipt_no
+        - register_id
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      suspended:
+        readonly:
+        - business_date
+        - occurred_at
+        - receipt_no
+        - register_id
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      voided:
+        readonly:
+        - business_date
+        - occurred_at
+        - receipt_no
+        - register_id
+        - shift_id
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
   sales_contract:
     schema: sales_contract.yaml
     state_field: status
@@ -4322,6 +4888,104 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  store_receipt_note:
+    schema: store_receipt_notes.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      confirmed:
+        readonly:
+        - receipt_id
+        - received_at
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      disputed:
+        readonly:
+        - receipt_id
+        - received_at
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+  store_shift:
+    schema: store_shifts.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      blind_closed:
+        readonly:
+        - business_date
+        - opened_at
+        - register_id
+        - shift_no
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - business_date
+        - opened_at
+        - register_id
+        - shift_no
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      suspended:
+        readonly:
+        - business_date
+        - opened_at
+        - register_id
+        - shift_no
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      voided:
+        readonly:
+        - business_date
+        - opened_at
+        - register_id
+        - shift_no
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+  store_stock_clearance:
+    schema: store_stock_clearances.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - business_date
+        - cutoff_time
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - business_date
+        - cutoff_time
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
+      executed:
+        readonly:
+        - business_date
+        - cutoff_time
+        - store_id
+        hidden: []
+        required: []
+        writable_fields: []
   supplier_form_response:
     schema: supplier_form_response.yaml
     state_field: status
@@ -4580,6 +5244,67 @@ objects:
         - decision
         - document_type_id
         - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+  supplier_negotiation:
+    schema: supplier_negotiation.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      awarded:
+        readonly:
+        - currency_id
+        - due_at
+        - negotiation_no
+        - negotiation_type
+        - purchase_org_id
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      bidding_closed:
+        readonly:
+        - currency_id
+        - due_at
+        - negotiation_no
+        - negotiation_type
+        - purchase_org_id
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - currency_id
+        - due_at
+        - negotiation_no
+        - negotiation_type
+        - purchase_org_id
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      evaluating:
+        readonly:
+        - currency_id
+        - due_at
+        - negotiation_no
+        - negotiation_type
+        - purchase_org_id
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      published:
+        readonly:
+        - currency_id
+        - due_at
+        - negotiation_no
+        - negotiation_type
+        - purchase_org_id
+        - title
         hidden: []
         required: []
         writable_fields: []

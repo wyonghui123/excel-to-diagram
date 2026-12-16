@@ -24,6 +24,19 @@ table_name: projects
 description: 项目（商务层归集对象；挂载销售订单 / 订单行 / 计划行）
 display_name_field: name
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  active:
+    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
+  inactive:
+    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
+  pending_close:
+    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
+  closed:
+    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
+  cancelled:
+    readonly: [project_no, name, project_type_id, org_id, start_date, end_date]
 
 semantics:
   meaning: 项目

@@ -14,6 +14,15 @@ table_name: absence_certifications
 description: 请假证明材料要求与提交状态
 display_name_field: id
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  SUBMITTED:
+    readonly: [request_id, is_required, due_date]
+  OVERDUE:
+    readonly: [request_id, is_required, due_date]
+  WAIVED:
+    readonly: [request_id, is_required, due_date]
 
 semantics:
   meaning: 请假证明

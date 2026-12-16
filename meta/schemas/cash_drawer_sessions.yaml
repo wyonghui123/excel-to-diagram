@@ -15,6 +15,11 @@ table_name: cash_drawer_sessions
 description: 钱箱会话（开箱、备用金派生快照、实点与应有现金、差异）
 display_name_field: id
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  closed:
+    readonly: [store_id, shift_id, opened_by_employee_id, opened_at, opening_float]
 
 semantics:
   meaning: 钱箱会话

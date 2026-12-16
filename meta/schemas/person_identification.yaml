@@ -13,6 +13,15 @@ table_name: person_identifications
 description: 自然人专用证件（加密存储 + 到期管理）
 parent_object: person_profile
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  expired:
+    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
+  revoked:
+    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
+  lost:
+    readonly: [person_id, id_type, id_number, issuing_country, issue_date]
 
 semantics:
   meaning: 人员证件

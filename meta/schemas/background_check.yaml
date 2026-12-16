@@ -12,6 +12,15 @@ table_name: background_checks
 description: 背景调查报告与结论（事实记录）
 display_name_field: compliance_code
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  in_progress:
+    readonly: [holder_party_id, compliance_code, provider, requested_at]
+  completed:
+    readonly: [holder_party_id, compliance_code, provider, requested_at]
+  cancelled:
+    readonly: [holder_party_id, compliance_code, provider, requested_at]
 
 semantics:
   meaning: 背景调查记录

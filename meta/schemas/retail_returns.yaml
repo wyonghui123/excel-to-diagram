@@ -24,6 +24,23 @@ table_name: retail_returns
 description: POS 退货单（原交易、原门店、营业日、退款合计、退货类型、状态与退款方式）
 display_name_field: return_no
 aspects: [audit_aspect]
+doc_effect:
+  reversal: false
+  reversal_waiver:
+    reason: 退货冲正由 retail_return.reverse 新建冲正单（reversal_of_return_id 指回原单）承接并回冲库存/退款，原单仅 posted→reversed，不声明通用过账逆向面
+document:
+  state_field: status
+state_field_policies:
+  pending_approval:
+    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  approved:
+    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  posted:
+    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  rejected:
+    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
+  reversed:
+    readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]
 
 semantics:
   meaning: POS 退货单

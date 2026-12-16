@@ -15,6 +15,15 @@ table_name: person_documents
 description: 自然人通用证明性文书（可配置类型 + 附件引用）
 parent_object: person_profile
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  active:
+    readonly: [person_id, document_type_code, document_no, issue_date]
+  expired:
+    readonly: [person_id, document_type_code, document_no, issue_date]
+  revoked:
+    readonly: [person_id, document_type_code, document_no, issue_date]
 
 semantics:
   meaning: 人员文档

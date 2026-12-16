@@ -16,6 +16,17 @@ description: 外派行政文书（派遣函 / 任职函 / 完税证明 / 许可�
 parent_object: global_assignment
 display_name_field: doc_type
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  valid:
+    readonly: [global_assignment_id, doc_type, country_code, doc_no]
+  expiring:
+    readonly: [global_assignment_id, doc_type, country_code, doc_no]
+  expired:
+    readonly: [global_assignment_id, doc_type, country_code, doc_no]
+  rejected:
+    readonly: [global_assignment_id, doc_type, country_code, doc_no]
 
 semantics:
   meaning: 外派文书

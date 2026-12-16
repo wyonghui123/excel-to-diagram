@@ -27,6 +27,29 @@ table_name: global_assignments
 description: 全球外派主记录（短期派驻 / 长期派遣 / 本地化 / 通勤；关联 home/host 两段雇佣）
 display_name_field: person_id
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  pending_approval:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  approved:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  pending_start:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  active:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  pending_return:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  completed:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  rejected:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  cancelled:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  failed:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
+  extended:
+    readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]
 
 semantics:
   meaning: 全球外派主记录

@@ -15,6 +15,13 @@ table_name: attendance_period_summaries
 description: 考勤周期关账快照（出勤天数、工时、异常次数、调休与加班上限预警）
 display_name_field: period_start
 aspects: [audit_aspect]
+document:
+  state_field: status
+state_field_policies:
+  CLOSED:
+    readonly: [employee_id, period_start, period_end, period_type]
+  EXPORTED:
+    readonly: [employee_id, period_start, period_end, period_type]
 
 semantics:
   meaning: 考勤周期汇总快照
