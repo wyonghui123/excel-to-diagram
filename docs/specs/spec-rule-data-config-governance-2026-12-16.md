@@ -1,0 +1,84 @@
+# Spec：规则化配置主数据治理（数据驱动业务规则 · P4 候选）
+
+> 日期：2026-12-16｜状态：待评审（spec 细化完成，未实施）
+> 关联：`spec-domain-rule-config-completion-p3-2026-12-16.md`（B14–B22，规则模型三期）、`research-yaml-config-boundary.md`（L1/L2/L3 分层 + B21 最小切片）、`research-rule-config-head-products-2026-12-16.md` §8（定价/寻源/参数头部产品对标）、`spec-tenant-hardening-2026-12-15.md`（租户 P0）。
+
+## 0. 实现契约摘要（执行期只读本节）
+
+**定位**：本 spec 治理的是**规则化配置主数据（数据驱动的业务规则）**——`pricing_determination`、`calc_procedure`/`lookup_sequence`、`rate_*`、`sourcing_rule*`、`control_parameter_*` 等**配置 BO 表**。它们**不是** YAML `rules[]` 规则，**不新增 rule ID、不进 rule_catalog/执行矩阵**；本 spec 只沿 B21 口径补「清单 → 隔离/审计/升级 → 语义校验 → 变更审计」四类守卫。
+
+**目标（按优先级）**：
+1. D1 配置资产清单 + 漂移守卫（防新增配置表漏治理）；
+2. D2 租户隔离收口（消费路径全量带租户谓词 + 跨租户负向用例）；
+3. D3 升级不覆盖（种子只插缺省、仅模板租户 `tenant_id=1`、保留客户值）；
+4. D4 配置语义守卫（命中唯一性/优先级、引用完整性、生效期与状态、确定性）；
+5. D5 active 变更审计与写路径收敛；
+6. D6 影响面对比（只评估/可选，不阻塞）。
+
+**对象清单（初步，D1 落机器可读产物为准）**：
+
+| 域 | 表 | schema | 关键匹配/排序/生效字段 |
+|---|---|---|---|
+| 定价确定 | `pricing_determinations` | `pricing_determination.yaml` | sales_org_id / order_type_id / seq / valid_from / valid_to / status(draft/active/inactive) |
+| 定价期 | `pricing_periods` | `pricing_period.yaml` | 期间定义 |
+| 定价过程 | `calc_procedures`、`calc_procedure_steps` | `calc_procedure.yaml`、`calc_procedure_step.yaml` | 过程 + 有序步骤 |
+| 查找序列 | `lookup_sequences` | `lookup_sequence.yaml` | 取价槽位次序 |
+| 价目/汇率表 | `rate_tables`、`rate_records`、`rate_cards` | `rate_table.yaml`、`rate_record.yaml`、`rate_card.yaml` | 维度键 + 有效期 + 优先级 |
+| 寻源路由 | `sourcing_rules`、`sourcing_rule_lines`、`sourcing_rule_assignments`、`sourcing_mode_policies` | 同名 yaml | effectivity_start/end、rule_usage、作用域（全局/物料组/物料）、status(draft/active/inactive) |
+| 业务参数 | `control_parameter_defs`、`control_parameter_values`、`line_type_assignments`、`currency_rates` | 同名 yaml | org / 单据类型 / 物料组 / 行类型维度 + specificity_rank + 生效日 |
+| 个人偏好（L3） | `filter_variants` | `filter_variant.yaml` | user_id 仅本人可写（B21 已落地） |
+
+**硬约束**：
+- 不新增任何基线豁免；`tenant_blindspot_baseline.json` / `test_tenant_paths_all` 棘轮只降不升。
+- 不改 `meta/schemas/generated_schema.sql`（只读）、不改 `bo_capabilities.yaml`、不改 B22 已评估的决策表/设计器/AI 方向。
+- 不重写定价/寻源解析算法；除 D2/D3 的缺陷修复外，业务解析语义保持现状（变更需在实施记录说明）。
+- 每批先补失败守卫/用例，再改实现；显式 pathspec 单独提交（`--no-verify`），可按批 `git revert <hash>` 回滚；不混入并行 WIP（清单见 p3 spec §11）。
+- 规则测试入口 `python d:\filework\test.py --file <路径>`（新测试带 `pytestmark = pytest.mark.unit`；裸 SQL 测试需文件头 `# ALLOW_RAW_SQL:` + `os.environ.setdefault('ALLOW_RAW_SQL', '1')`）。
+
+| 批次 | 阶段 | 做什么 | 出口条件 |
+|---|---|---|---|
+| **D1** | P0 清单 | 落「规则化配置主数据清单」+ `meta/generated/rule_data_config_matrix.json` 产物 + `python -m meta.tools.rule_data_config_matrix --check` 守卫；每表标注：表名、schema、域、匹配维度键、优先级/排序字段、生效期字段、状态字段、租户隔离、审计、升级策略、种子来源、消费服务 | 产物与 YAML/schema 源一致（`--check` exit 0）；新增配置表未登记时守卫用例失败；架构守卫测试通过 |
+| **D2** | P0 隔离 | 逐一核查消费 service 的读写 SQL 是否带租户谓词（修复遗漏）；补跨租户负向用例（租户 A 不可见/不可改租户 B 的 determination / 价目表 / 寻源规则 / 参数值）；确认 `tenant_condition` 对无 `tenant_id` 旧库降级不破坏原行为 | 跨租户负向用例全绿；消费路径无遗漏（清单逐项签字）；`test_tenant_paths_all` 回归基线不升 |
+| **D3** | P0 升级 | 种子升级口径统一：`meta/core/pricing_seed.py` 的 `_lookup` 按 `code` 查询未限定 `tenant_id=1`（存在客户同码记录时可能漏插模板缺省）需修正；核查 `meta/migrations/v340__sourcing_rule_seed.py`、`v341__sourcing_mode_policy_seed.py` 是否只插缺省/仅模板租户/不覆盖客户值；B21 已完成的 `init_sales_config_seed.py` 保持 | 每域一条升级回归用例：改客户值（determination seq / 过程 / 汇率 rate / 寻源目标 / 参数 value）→ 重跑种子 → 客户值保留、缺省补回、客户租户自有同码定义不被改 |
+| **D4** | P0 语义 | 配置语义守卫：① 命中唯一性/优先级（同维度键生效期内歧义重叠、seq/rank 可排序且唯一）；② 引用完整性（determination 引用的 procedure/lookup_sequence/rate_table 存在且 active；sourcing 目标组织/仓库/供应商、参数值引用的 def/line_type 有效）；③ 生效期与状态（过滤 inactive、边界日语义、停用≠删除）；④ 解析确定性（同输入重复调用结果一致） | 每类至少 1 正 + 1 负用例；校验落服务写路径或公共校验函数（不改表结构、不加迁移）；既有定价/寻源用例回归全绿 |
+| **D5** | P1 变更审计 | active 配置修改必须经 BO API/动作执行器并落 `audit_log`（含 actor + 关键字段前后值）；排查裸 SQL 写入配置表的绕过路径（收敛或显式登记，不新增基线）；价目表/汇率敏感配置可选审批留评估结论 | active 变更审计用例通过；绕过审计的写路径清单为 0 或有登记说明 |
+| **D6** | P2 可选 | 配置变更影响面对比（当前 active vs 待变更 → 受影响未来单据范围）；状态流转规则如要纳入 YAML `state_transition`，需同步重生成 rule_catalog / 执行矩阵 / 测试矩阵（走 B19/B20 工具链，不手改产物） | 仅做评估与触发条件，不排期实现、不阻塞 D1–D5 |
+
+**明确不做**：把行数据搬进 YAML 规则段/申请 rule ID；通用决策表引擎（B22 P2 触发条件重评）；重写定价/寻源解析算法；修改 `generated_schema.sql`；新增豁免；在线配置发布流水线。
+
+## 1. 现状盘点（2026-12-16 核实）
+
+**已具备**：
+- 物理 `tenant_id` 列已由 v286 统一补齐，`generated_schema.sql` 中 `pricing_determinations` 等表均含 `tenant_id INTEGER NOT NULL DEFAULT 1` + `UNIQUE (tenant_id, code)`；`tenant_tables_generated.py` 已收录 `calc_procedures` / `lookup_sequences` / `pricing_determinations` / `rate_tables` / `sourcing_rules` 等，默认走租户口径。
+- schema `audit.enabled: true` 已声明：已核实 12 张定价/寻源 schema（`pricing_determination`、`pricing_period`、`calc_procedure`、`calc_procedure_step`、`lookup_sequence`、`rate_table`、`rate_record`、`rate_card`、`sourcing_rule`、`sourcing_rule_line`、`sourcing_rule_assignment`、`sourcing_mode_policy`）+ B21 已核实的控制参数/行类型分配/汇率/筛选变体。
+- B21 最小切片：`init_sales_config_seed.py` 已改为只插缺省、保留客户值、仅 `tenant_id=1`；`filter_variant_api.py` L3 仅本人可写。
+- 定价/寻源对象自身声明的删除策略（`restrict`）与状态流转已进入平台规则编目（对象级元规则，不在本 spec 范围）。
+
+**缺口（本 spec 要补）**：
+1. 没有统一清单与漂移守卫，新配置表可能绕过治理。
+2. 消费 service 的租户谓词未逐项核查（`pricing_determination_service.py` 目前仅见 1 处 `tenant_condition`）。
+3. `pricing_seed.py` 查询按 `code` 未带 `tenant_id=1`；`v340`/`v341` 寻源种子升级策略未核查。
+4. 配置语义无守卫：维度重叠、悬空引用、生效期边界、命中确定性无专门用例。
+5. active 配置变更的审计闭环与裸 SQL 绕过路径未盘点。
+
+## 2. 验证清单（实施时逐项取证）
+
+```powershell
+# 守卫与回归（cwd = d:\filework\excel-to-diagram）
+python -m meta.tools.rule_data_config_matrix --check
+python d:\filework\test.py --file meta/tests/architecture/test_rule_data_config_guards.py
+python d:\filework\test.py --file meta/tests/service/tenant/test_tenant_paths_all.py
+python d:\filework\test.py --file meta/tests/service/control/test_control_parameter_tenant.py
+python d:\filework\test.py --file meta/tests/service/pricing/<新增/相关>.py
+python d:\filework\test.py --file meta/tests/service/sourcing/<新增/相关>.py
+```
+
+## 3. 风险与回滚
+
+- 解析语义回归风险：D2/D4 只收紧校验与过滤，若改变既有解析结果，需先补正例固化现有语义再改。
+- 种子修正风险：D3 改动若使升级库补插模板缺省，需确认 `UNIQUE (tenant_id, code)` 不冲突；以幂等迁移/种子重跑测试兜底。
+- 回滚：按批 `git revert <hash>`；不改库结构、不加数据迁移，回滚无需逆向迁移。
+
+## 4. 实施记录
+
+（实施时按批回填：批次、日期、提交 hash、验证证据、遗留项。）

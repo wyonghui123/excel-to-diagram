@@ -1,15 +1,16 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 573 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 574 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (445)
+## （根目录） (446)
 
+- [Spec：规则化配置主数据治理（数据驱动业务规则 · P4 候选）](spec-rule-data-config-governance-2026-12-16.md) · 84 行 · 2026-12-16
 - [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 609 行 · 2026-12-16
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
 - [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1660 行 · 2026-12-16
-- [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 231 行 · 2026-12-16
+- [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 299 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
 - [Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）](spec-pii-permission-adaptation-2026-12-15.md) · 117 行 · 2026-12-15
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1332 行 · 2026-12-15

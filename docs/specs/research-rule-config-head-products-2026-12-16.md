@@ -229,3 +229,71 @@
 - [金蝶云优惠开发知识地图：规则配置](https://dev.kingdee.com/cusdevwiki)
 - [Camunda AI Governance & Process Governance](https://camunda.com/platform/governance/)
 - [Camunda Guardrails and Best Practices for Agentic Orchestration](https://camunda.com/fr/blog/2026/01/guardrails-and-best-practices-for-agentic-orchestration/)
+
+---
+
+## 8. 数据驱动业务规则（定价 / 寻源 / 参数）头部对标（2026-12-16 补充）
+
+> 对应新 spec：`spec-rule-data-config-governance-2026-12-16.md`（D1–D6）。本节只研究「配置主数据表表达的规则」在头部产品中的治理方式。
+
+### 8.1 产品要点
+
+**SAP S/4HANA Sales —— 条件技术（Condition Technique）**
+- 四层配置分离：条件类型（condition type）→ 访问序列（access sequence，有序条件表）→ 条件记录（condition record，维度键 + 有效期日期区间）→ 定价过程（pricing procedure，有序步骤），再由定价过程确定（sales org / customer 等）绑定到单据。
+- 典型排障路径：条件记录失效常见原因依次是“条件表关键字段与单据不匹配 / 有效期未覆盖定价日期 / 条件表不在访问序列中 / 条件类型不在已确定的定价过程”。说明**命中可解释/可追踪**是头等能力（事务内定价分析可逐步骤追踪）。
+- 支持条件排斥（condition exclusion）、阶梯（scales）、组条件、VOFM 公式扩展；有效期 `31.12.9999` 表示无实际到期日。
+- 采购侧（MM）同样用条件技术（价格条件、有效期、数量阶梯、供应商层级、多步计算模式）。
+
+**SAP S/4HANA 寻源 —— Source List / Quota Arrangement**
+- 配额安排（quota arrangement）优先级最高；源清单（source list）次之，按物料 + 工厂 + 有效期限定允许/禁止的来源；信息记录提供价格与条件。
+- 源清单的 MRP 指示符：空 = 仅手工采购、`1` = MRP 可自动分配、`2` = 固定源（MRP 只用该供应商，不考虑其他源）——「固定源」是一种显式的规则覆盖，需谨慎使用。
+- 治理启示：作用域（物料 + 工厂）+ 有效期 + 优先级 + 固定覆盖必须可校验、可解释。
+
+**Oracle Fusion Cloud Pricing / Advanced Pricing**
+- Pricing 采用 Profiles / Segments / Strategies 组合；定价算法（pricing algorithms）以**有序步骤**描述过程，可复制、编辑、重用、调整顺序。
+- 变更流程内置**版本（Create versions）→ 测试（test）→ 发布（publish）**：先验证再发布修改，而不是直接改生产生效配置。
+- 修饰符（modifiers）分桶计算，Null bucket 最后应用且始终基于 list price；当价目表/修饰符冲突不可兼容时，按**限定符属性优先级（1 最高）**归并。
+- 治理启示：过程/策略的顺序是第一等公民；冲突解决需明确优先级；版本化 + 测试 + 发布是标准动作。
+
+**Microsoft Dynamics 365 SCM —— 贸易协议 / 采购政策 / 多源策略**
+- 贸易协议并发（concurrence）解决方式可配置：开启 `find next` 则检查所有适用价格取最低价；否则按「价格属性组合等级（rank）」高者优先——即**显式声明 tie-break 规则**，而非依赖存储顺序。
+- 贸易协议按 3×3（客户/供应商维度 × 物料维度：Table > Group > All）严格优先级解析；采购政策按 Global → Department → Company 的优先级顺序应用。
+- 多源策略（multisource policies）按供应商设置百分比拆分，再分配到产品——来源规则可含“比例分配”而非仅单选。
+- 治理启示：维度特异性（rank）是最常用且最直观的冲突消解手段；企业级策略常有多级覆盖顺序。
+
+### 8.2 跨产品共性（6 条）
+
+1. **多层分解**：确定（determination）→ 过程（procedure/strategy）→ 序列（access sequence/steps）→ 记录（condition record / row），每层稳定标识、显式顺序。
+2. **确定性冲突解决**：优先级/特异性 rank + 明确 tie-break（最低价 / rank 高者 / 先命中）；不允许“取决于扫描顺序”的歧义。
+3. **生效期与状态是一等公民**：有效期区间 + 生命周期（draft → active → inactive）；历史单据不受后续变更影响；停用≠删除。
+4. **平台模板与租户配置分离**：标准/模板只插缺省，客户覆盖不反向污染标准（Clean Core 思想）。
+5. **可解释/可追踪**：命中路径追踪（哪个键、哪张表、哪个有效期、哪一步命中）是标准排障能力。
+6. **变更受控**：版本、测试/模拟、发布、审计与回滚；高敏感配置（价格/汇率）通常有额外审批或版本留痕。
+
+### 8.3 对我方的映射与取舍
+
+| 头部能力 | 我方现状 | 本 spec 对应 | 取舍 |
+|---|---|---|---|
+| 多层分解（determination→procedure→sequence→record） | 已有对应表：`pricing_determinations` 直接引用 `calc_procedure` / `lookup_sequence` / `rate_table` | D1 清单登记维度键/排序/生效字段 | 不改表结构，不重造四层模型 |
+| 冲突消解（rank / 最低价 / 优先级顺序） | `seq`、`specificity_rank` 字段存在，无专门守卫 | D4 命中唯一性与确定性用例 | 只收紧歧义与确定性，不改既有业务优先级语义 |
+| 生效期 + 生命周期 | 表已有 `valid_from/to` 或 `effectivity_start/end` 与 `status(draft/active/inactive)` | D4 生效期/状态守卫；D5 变更审计 | 暂不在本 spec 为其他对象新加状态迁移规则（需同步规则编目/矩阵，列 D6 评估） |
+| 模板/租户分离、升级不覆盖 | B21 已做控制参数等四表；定价/寻源种子未核查 | D3 种子修正 + 升级保留客户值回归 | 沿 B21 同口径，不新增租户模型 |
+| 命中追踪/定价分析 | 无统一追踪输出 | D4 确定性测试 + D6 影响面（可选） | 轻量补测即可，不建 SAP 式分析事务 |
+| 版本 → 测试 → 发布 | 无在线发布流水线 | D5 审计 + D6 评估 | 不排期实现；保留 draft→active 手工流程 |
+
+### 8.4 补充来源（访问日期 2026-12-16）
+
+- [SAP PRESS: Pricing for SAP S/4HANA Sales — Configuration, Determination, Troubleshooting](https://www.sap-press.com/online-courses/pricing-for-sap-s4hana-sales-configuration-determination-and-troubleshooting/)
+- [SAP PRESS: Pricing and the Condition Technique in SAP ERP — TOC](https://www.sap-press.com/pricing-and-the-condition-technique-in-sap-erp_4173/toc/2184)
+- [Key User Training: SAP SD Pricing Determination — The Condition Technique](https://keyusertraining.com/en/sap-sd-pricing-determination/)
+- [SAP MM Price Condition](https://sap.gugulii.com/docs/s4-mm/mm-a06-04/)
+- [SAP MM Source List（MRP 指示符）](https://sap.gugulii.com/docs/s4-mm/mm-a06-02/)
+- [Info Record, Source List and Quota — S/4HANA 源确定优先级](https://allabouts4hana.com/info-record-source-list-and-quota/)
+- [SAP SD 条件技术排障（有效期/访问序列/定价过程）](https://www.cmt.de/sap/preisfindung-vertrieb/)
+- [Oracle Cloud SCM: Order to Cash — Define Pricing Algorithms（版本/测试/发布）](https://www.oracle.com/webfolder/technetwork/tutorials/tutorial/cloud/r11/rcd/r11_scm_order_to_cash_rcd.htm)
+- [Oracle Fusion Cloud SCM Administering Pricing（Profiles/Segments/Strategies）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25b/faupr/administering-pricing.pdf)
+- [Oracle Advanced Pricing Implementation Guide — Modifier Buckets](https://docs.oracle.com/cd/E18727_01/doc.121/e13428/T327893T327903.htm)
+- [Oracle Advanced Pricing Implementation Guide — Precedence](https://docs.oracle.com/cd/E18727_01/doc.121/e13428/T327893T327908.htm)
+- [Dynamics 365: Sales trade agreement prices（并发规则/价格属性等级）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/unified-pricing-management/upm-sales-trade-agreement-prices)
+- [Dynamics 365: Source products from multiple vendors（多源策略）](https://learn.microsoft.com/en-nz/dynamics365/supply-chain/master-planning/source-from-multiple-vendors)
+- [Dynamics 365: Purchasing policies overview（Global→Department→Company 优先级）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/procurement/purchase-policies)
