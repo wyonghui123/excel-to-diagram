@@ -314,7 +314,7 @@ def test_requires_approval_qty_and_combined_rules():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_case_events_registered():
-    assert len(CASE_EVENT_NAMES) == 10
+    assert len(CASE_EVENT_NAMES) == 11
     assert CASE_EVENT_NAMES <= event_names.ALL_EVENTS
     for name in CASE_EVENT_NAMES:
         assert event_names.validate_event_name(name) == name
