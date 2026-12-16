@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 架构守卫测试只执行内存库 append-only 触发器验证与 SQL 关键字扫描，不触碰业务数据
 """全渠道 O1 · 架构守卫 / 单一事实源（SSOT）静态检查（O1-T6）。"""
 from __future__ import annotations
 
@@ -854,3 +855,103 @@ def test_g_gen_o4_member_does_not_reuse_customer_accounts():
     api_text = (REPO_ROOT / 'meta' / 'api' / 'member_api.py').read_text(
         encoding='utf-8')
     assert 'customer_accounts' not in api_text
+
+
+def test_m1_guard_member_accounts_has_no_attribution_cache_columns():
+    """M1 守卫: 归属唯一真源为 member_attributions，member_accounts 禁缓存列。"""
+    forbidden = ('current_shop_id', 'current_staff_ref', 'attribution_status')
+    account_yaml = yaml.safe_load(
+        (REPO_ROOT / 'meta' / 'schemas' / 'member_account.yaml').read_text(
+            encoding='utf-8'))
+    field_ids = {str(item.get('id')) for item in account_yaml.get('fields') or []}
+    assert not (field_ids & set(forbidden))
+    schema_text = (REPO_ROOT / 'meta' / 'schemas' /
+                   'generated_schema.sql').read_text(encoding='utf-8')
+    statements = schema_text.split(';')
+    account_ddl = next(
+        (statement for statement in statements if re.search(
+            r'CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+member_accounts\b',
+            statement, re.IGNORECASE)), None)
+    assert account_ddl, 'generated_schema.sql 缺少 member_accounts DDL'
+    for column in forbidden:
+        assert re.search(r'\b%s\b' % column, account_ddl,
+                         re.IGNORECASE) is None, column
+    for path in sorted((REPO_ROOT / 'meta' / 'migrations').glob('v5*.py')):
+        text = path.read_text(encoding='utf-8')
+        for column in forbidden:
+            pattern = (r'ALTER\s+TABLE\s+member_accounts\s+ADD\s+COLUMN\s+'
+                       r'["\']?%s\b' % column)
+            assert re.search(pattern, text, re.IGNORECASE) is None, \
+                (path.name, column)
+
+
+def test_m1_guard_member_domain_never_references_customer_accounts():
+    """M1 守卫: 会员域（服务/API/迁移/元数据）不引用 customer_accounts。"""
+    paths = []
+    paths.extend(sorted(
+        (REPO_ROOT / 'meta' / 'services').glob('member_*.py')))
+    paths.extend(sorted((REPO_ROOT / 'meta' / 'api').glob('member*.py')))
+    paths.append(REPO_ROOT / 'meta' / 'migrations' /
+                 'v587__omni_member_metadata.py')
+    paths.append(REPO_ROOT / 'meta' / 'migrations' /
+                 'v589__omni_member_attribution.py')
+    paths.extend(sorted(
+        (REPO_ROOT / 'meta' / 'schemas').glob('member_*.yaml')))
+    assert paths
+    for path in paths:
+        assert path.exists(), path
+        text = path.read_text(encoding='utf-8')
+        assert 'customer_accounts' not in text, path.name
+
+
+def test_m1_guard_retail_order_domain_never_reads_member_attributions():
+    """M1 守卫: 零售/订单域不 JOIN/读取 member_attributions，只经归属服务。"""
+    services = REPO_ROOT / 'meta' / 'services'
+    api = REPO_ROOT / 'meta' / 'api'
+    targets = [
+        path for path in sorted(services.glob('*.py'))
+        if path.name.startswith(
+            ('retail_', 'omni_order', 'channel_', 'sales_order', 'order_'))
+    ]
+    targets.extend(
+        path for path in sorted(api.glob('*.py'))
+        if path.name.startswith(
+            ('retail', 'omni_', 'channel_', 'sales_order', 'ecommerce')))
+    assert targets
+    for path in targets:
+        text = path.read_text(encoding='utf-8')
+        assert 'member_attributions' not in text, path.name
+    retail_text = (services / 'retail_transaction_service.py').read_text(
+        encoding='utf-8')
+    assert 'MemberAttributionService' in retail_text
+
+
+def test_m1_guard_member_attributions_append_only_triggers():
+    """M1 守卫: member_attributions 存在 append-only BEFORE UPDATE/DELETE 触发器。"""
+    import sqlite3
+    from meta.migrations import v589__omni_member_attribution as v589
+    conn = sqlite3.connect(':memory:')
+    try:
+        for sql in list(v589.TABLE_SQLS) + list(v589.INDEX_SQLS):
+            conn.execute(sql)
+        assert len(v589.APPEND_ONLY_TRIGGERS) == 2
+        for _, sql in v589.APPEND_ONLY_TRIGGERS:
+            conn.execute(sql)
+        conn.execute(
+            "INSERT INTO member_attributions (member_id, action, shop_id, "
+            "channel, source_doc_type, biz_key, occurred_at, created_at) "
+            "VALUES (1, 'bind', 7, 'pos', 'manual', 'k1', "
+            "'2026-12-16 00:00:00', '2026-12-16 00:00:00')")
+        for statement in (
+                "UPDATE member_attributions SET reason = 'x' WHERE biz_key = 'k1'",
+                "DELETE FROM member_attributions WHERE biz_key = 'k1'"):
+            with pytest.raises(sqlite3.IntegrityError) as caught:
+                conn.execute(statement)
+            assert 'append-only' in str(caught.value)
+    finally:
+        conn.close()
+    v589_text = (REPO_ROOT / 'meta' / 'migrations' /
+                 'v589__omni_member_attribution.py').read_text(encoding='utf-8')
+    assert 'BEFORE UPDATE ON member_attributions' in v589_text
+    assert 'BEFORE DELETE ON member_attributions' in v589_text
+    assert 'member_attributions is append-only' in v589_text
