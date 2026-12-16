@@ -1,0 +1,262 @@
+# Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）
+
+> 日期：2026-12-16｜状态：待执行
+> 关联：`spec-domain-rule-config-completion-2026-12-15.md`（一期 B0–B7）、`spec-domain-rule-config-completion-p2-2026-12-15.md`（二期 B8–B13）、`research-rule-config-head-products-2026-12-16.md`（三期路线依据）、`spec-tenant-hardening-2026-12-15/spec.md`（租户 P0）、`spec-pii-permission-adaptation-2026-12-15.md`（PII 权限模型）、`research-yaml-config-boundary.md`（配置分层）、`research-platform-modeling-head-products-2026-11-21.md`
+> 依据：二期收口后的全量规则资产盘点（`test_temp/rule_inventory_out.txt`：540 schema / 527 semantics / `rules` 123 对象 481 条 / `deletion_policy` 417 / `state_field_policies` 72 / `approval` 27 / `document.numbering` 31 + 顶层 `numbering` 13 / `actions` 80 / `doc_effect` 17）与头部产品研究 §4–§6。
+
+## 0. 实现契约摘要（执行期只读本节）
+
+**产品决策（2026-12-16 已拍板）**：
+1. **多租户交付：需要**。近期有租户客户交付 ⇒ 三期顺序按「交付治理优先」重排：**租户/权限/PII 边界 + 升级安全 先于 规则编目与执行闭环**；规则编目/执行闭环仍是 P0，但服务交付治理，不推迟到远期。
+2. **规则 ID 写入 YAML：可以**。范围限定为**有运行时行为的规则**（状态迁移、校验/约束、删除策略、审批、取号、状态字段策略、运行时动作、doc_effect）；纯描述性规则（`ui_hints`、`display`、`semantics`、纯文本说明）不加 ID。规则 ID 作为规则编目、执行矩阵与影响面分析的前提。
+
+**目标**：在三期把"声明一套、执行一套"的缺口收口，同时让近期租户交付具备可验证的隔离边界和升级路径：
+- 交付面：租户隔离护栏补齐到调用点粒度 + 升级/全新库等价门禁 + PII 待确认项定版；
+- 规则面：运行时规则统一稳定 ID → 执行闭环矩阵与绕过守卫 → 编目/影响面/变更治理；
+- 扩展面（P1）：测试矩阵自动生成、规则 dry-run 模拟、租户配置扩展分层；P2（决策表/设计器/AI）明确推迟。
+
+**硬约束**：
+- 不新增 `platform_baseline.json` / `schema_lint_baseline.json` / `tenant_blindspot_baseline.json` 豁免；已有基线只降不升（刷新须显式环境变量 + 只允许计数下降）。
+- 不改 `bo_capabilities.yaml` 放松约束；主数据 `status` 只允许小写 `active/inactive`；单据行禁 `transitions` / `state_transition` 规则 / 独立 `action_runtime`。
+- 租户边界沿用 `spec-tenant-hardening-2026-12-15` 口径：跨租户表现为不存在；不改运行开关默认值（`shadow`），灰度走清单。
+- PII：既有 5 个揭示码不改名，不新增揭示面；待确认项未拍板前保持「默认脱敏 + 不可揭示」。
+- 规则 ID 一旦合入即不可变（重命名必须登记旧 ID 别名，禁止复用已删除 ID）；`rules[].id` 既有值不破坏 loader。
+- 每批先补失败守卫/测试，再改实现；显式 pathspec 单独提交，可按批 `git revert <hash>` 回滚；存量库附幂等且可逆迁移。
+- 并行会话 WIP（performance 域、`task.yaml`/`generated_schema.sql` 等）与并行租户加固提交（`refactor(tenant): guard ... B13–B26`）不得混入本 spec 提交，边界见 §11。
+
+| 批次 | 阶段 | 做什么 | 出口条件 |
+|---|---|---|---|
+| **B14** | P0 交付 | 租户边界收口：接续并行租户加固，补调用点粒度主护栏、top `%s` 热点清理、HCM 直连 conn 静态规则、top API 跨租户 404 用例 | 主护栏切调用点后误报清理完成；热点文件计数下降；HTTP 层跨租户用例通过；基线只降 |
+| **B15** | P0 交付 | 升级安全：fresh vs upgrade 等价门禁（schema + 种子 + 权限/菜单/状态枚举）+ 迁移幂等/可重入 + 前置迁移依赖校验 | 等价脚本 fresh 与升级基线 0 差异；重复执行迁移幂等；守卫测试通过 |
+| **B16** | P0 交付 | PII 待确认项定版：逐项出判定表（脱敏/永久不可揭示/可揭示），已确认项落 YAML 并补守卫；未确认项维持 safe 默认 | 待确认清单每项有结论或显式挂起理由；`test_pii_metadata_guard` / 声明守卫通过；无新增揭示码 |
+| **B17** | P0 规则 | 规则 ID 入 YAML：确定 `<object>:<kind>:<slug>` 格式与字段位置，补 lint / `declaration_gate` / 守卫测试（唯一性、格式、不可变别名） | `lint_metamodel --rule-ids` 0 violation；运行时规则 ID 覆盖率 100%；新守卫测试通过 |
+| **B18** | P0 规则 | 规则执行闭环：生成「规则声明 ↔ 执行消费点」矩阵；输出未消费/可绕过清单，逐域收口 top 缺口；新增绕过负向守卫 | 矩阵产物 0 未消费（或有豁免登记到期）；top 域 table_const/raw_sql/raw_write 棘轮只降；绕过守卫用例通过 |
+| **B19** | P0 规则 | 规则编目与变更治理：`rule_catalog` 生成产物、影响面报告 CLI、变更审计记录（谁改规则→影响服务/测试/种子）、fresh vs upgrade 规则变更校验 | 编目与 YAML 一致（`--check`）；影响面命令可用；改规则不跑影响面守卫失败 |
+| **B20** | P1 扩展 | 规则测试矩阵自动生成 + 规则 dry-run 模拟（不落库预演迁移/校验/取号/删除判定） | 自动生成测试对 top 域状态机覆盖；dry-run 与真实执行结果一致；无副作用用例通过 |
+| **B21** | P1 扩展 | 租户扩展分层最小切片：L1 平台 schema（只读）→ L2 租户配置（配置 BO + 审计 + 升级不覆盖）→ L3 个人偏好；记录类型/配置覆盖与升级安全的边界文档化 | 租户配置表 tenant_id 隔离 + 审计用例；升级不覆盖客户配置验证；无运行时改 YAML 路径 |
+| **B22** | P2（推迟） | 条件规则/决策表、可视化设计器、AI 规则提案 guardrails | 仅出评估结论与触发条件，不排期实现 |
+
+**明确不做（本轮）**：行级数据权限实现（仅出评估结论）；PostgreSQL `FORCE ROW LEVEL SECURITY` 迁移（仅评估）；可视化规则设计器；DMN/FEEL 引擎；AI 自动生成/改写规则；规则模拟改为在线可写；存量 1032 项 `platform_check --all` 一次性清零（按域棘轮只降）；performance 域 WIP 本体。
+
+**验证入口**（禁 pytest，L1）：`python d:\filework\test.py --file <测试文件>`；CLI：`python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy`、`python -m meta.tools.lint_metamodel --all`、`python -m meta.tools.declaration_gate`、`python -m meta.core.bo_completeness --check`、`python -m meta.tools.tenant_enforce_gate`。
+
+## 1. 依据与现状基线（2026-12-16）
+
+| 维度 | 现状 | 来源 |
+|---|---|---|
+| 规则资产 | 540 schema（527 含 semantics）；`rules` 123 对象：`state_transition` 468、`validation` 10、`default` 2、`constraint` 1、`anchor_policy` 1；`deletion_policy` 417；`state_field_policies` 72；`states` 84；`approval` 27；`transitions` 125；`actions` 80；`document.numbering` 31 + 顶层 `numbering` 13；`doc_effect` 17；`validations` 1 | 规则盘点 |
+| 规则 ID | `rules[]` 已有对象内 `id`（如 `submit_sales_order`），但无全局命名空间、无唯一性/格式门禁；`deletion_policy`/`approval`/`numbering`/`state_field_policies`/`actions`/`doc_effect` 无稳定 ID，无法做影响面分析 | 抽样 sales_order.yaml / lint_metamodel.py |
+| 门禁 | `lint_metamodel --all` 0 violation；`declaration_gate` 0/0；常规 `platform_check` 5 项 ERROR 0 / WARN 1（并行 WIP `task.yaml`）；全量 `--all` 仍有 ERROR 386 / WARN 646（table_const 221、raw_sql 79、raw_write 12 等） | p2 §1.1 |
+| 租户 | P0 护栏与跨租户负向回归已落地（`test_tenant_blindspots.py`、`test_tenant_cross_tenant_boundary.py`，基线 `pct_dynamic` 893 / `join_tenant` 183 / `native_sqlite_files` 9）；并行会话已提交 B13–B26 守卫化改造（`git log` 最新 `0cc9d780`）；主护栏仍为函数级口径；默认改写模式 `shadow` | `spec-tenant-hardening-2026-12-15/spec.md`、`git log` |
+| 升级/种子 | v584 收口种子权限/菜单；`test_migrations_contracts.py` 覆盖迁移契约；全新库 vs 升级库等价尚未形成统一 CLI 门禁 | p2 §11 |
+| PII | 掩码 + 揭示模型已完成（B1–B4）；待产品确认项（地址快照、`user.email`、`audit_log.ip_address`、`supplier_tax_no` 等）仍维持 allowlist 待确认；行级 Owner scope 未实现 | `spec-pii-permission-adaptation-2026-12-15.md`、`research-pii-permission-inventory-2026-12-15.md` |
+| 头部结论 | 差距在"规则执行内核 + 生命周期治理"；最大风险"声明一套、执行一套"；配置变更按生产发布治理（validate-only / quality gates / transport / 回滚）；扩展分层 clean core；AI 只作为规则消费者并需 guardrails | `research-rule-config-head-products-2026-12-16.md` §4–§6 |
+
+## 2. B14 租户边界收口（P0 交付）
+
+**目标**：把租户隔离从「函数级护栏 + 存量基线」推进到「调用点级护栏 + 热点下降 + HTTP 层负向验证」，满足近期多租户交付的隔离可证明性。
+
+**前置**：合并/确认并行租户会话（`git log --oneline` 最新为 `refactor(tenant): guard ... B13–B26`）已完成的提交；**不重复改同一文件**，先 `git log -5 -- <file>` 判断归属，再决定是否接手。
+
+**改动清单**：
+1. **主护栏调用点粒度**（`meta/tests/service/tenant/test_tenant_paths_all.py`）：把「函数内任一 guard 即跳过整函数」改为按 SQL 调用点判定；处理误报（平台表/系统表/已登记 helper）后一次性更新快照，**只允许计数下降**；保留 `test_tenant_blindspots.py` 独立基线不动。
+2. **热点 `%s` / JOIN 清理**（棘轮下降）：`handling_unit_service`、`serial_number_service`、`work_order_service`、`inventory_reservation_service` 的裸 `%s` 查询改走 `tenant_sql_guard`；`subcontract_service`、`work_execution_service`、`hu_consistency_service` 的 JOIN 租户表补租户谓词（若并行会话已处理，则只更新基线并复核）。
+3. **HCM 直连 `conn` 路径**：考勤/薪酬/缺勤/计件等 `sqlite3.connect` 文件（基线 9 文件内）统一经 `tenant_sql_guard` 或显式 `tenant_id` 谓词；新增静态规则拦截新增直连文件（已有 A3 棘轮，不新增豁免）。
+4. **HTTP 层跨租户负向用例**（新增 `meta/tests/service/tenant/test_tenant_http_boundary.py` 或 API 测试）：对 top 5 读/写入口（销售订单、履约单、工单、取号、附件）建双租户数据，租户 1 访问租户 2 资源返回 404/既有 `NOT_FOUND` 语义，跨租户列表不泄漏。
+5. **灰度清单**：输出 `TENANT_SQL_REWRITE=enforce` 可切换清单（按服务/域）+ 未清零热点的到期日；不切默认开关。
+
+**出口条件**：
+- 主护栏调用点粒度上线，基线只降；`test_tenant_paths_all.py`、`test_tenant_blindspots.py`、`test_tenant_cross_tenant_boundary.py`、`test_tenant_http_boundary.py` 全绿；
+- 热点文件 `pct_dynamic`/`join_tenant` 计数较基线下降并在实施记录登记数值；
+- 新增直连 `sqlite3.connect` 文件失败；新裸 SQL 调用点失败（反向用例验证）。
+
+**验证**：`python d:\filework\test.py --file meta/tests/service/tenant/test_tenant_paths_all.py,meta/tests/service/tenant/test_tenant_blindspots.py,meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py,meta/tests/service/tenant/test_tenant_http_boundary.py`；`python -m meta.tools.tenant_enforce_gate`。
+
+## 3. B15 升级安全与迁移等价门禁（P0 交付）
+
+**目标**：让「升级已有库」与「全新装库」结果可证明一致，迁移可重入、可回滚，作为租户交付与后续规则变更的统一安全网。
+
+**改动清单**：
+1. 新增 `meta/tools/migration_equivalence.py`（CLI）或复用既有迁移测试能力：
+   - 建两份临时 SQLite：A = 全量迁移链跑到最新（升级路径，从上一发布基线快照起）；B = 全新初始化；
+   - 对比：表结构（表/列/索引/约束）、种子必需行（权限码/菜单/角色默认权限/状态枚举/权限集）、关键平台配置；
+   - 输出差异清单；`--check` 非 0 退出码；忽略登记过的「已知可接受差异」（带 owner + 到期日，只减不增）。
+2. 迁移契约扩展（`meta/tests/service/migration/test_migrations_contracts.py`）：
+   - 每个迁移必须可重复执行（幂等）或显式 `guard` 跳过；
+   - 前置迁移依赖校验（如 `v585` 依赖租户审批策略表，版本号/表存在性检查）；
+   - 禁止迁移里写死 `tenant_id=1` 之外的无来源租户常量（与 B14 一致）；
+   - 迁移失败必须整体回滚（事务边界检查）。
+3. `meta/core/bo_completeness.py --check` 接入上述等价验证：升级库跑一次 + 全新库跑一次，均 0 ERROR（并行 `task.yaml` WARN 不计入本批）。
+4. 幂等/可逆：本批只新增门禁与测试，不改现有业务数据；发现的迁移缺陷按缺陷单独修复并附数据校验。
+
+**出口条件**：等价 CLI 在升级路径与全新库 0 差异（除登记项）；迁移重复执行无报错、无重复行；前置依赖缺失时明确报错；相关测试全绿。
+
+**验证**：`python d:\filework\test.py --file meta/tests/service/migration/test_migrations_contracts.py`；`python -m meta.tools.migration_equivalence --check`；`python -m meta.core.bo_completeness --check`。
+
+## 4. B16 PII 待确认项定版（P0 交付，需产品确认）
+
+**目标**：把 `research-pii-permission-inventory-2026-12-15.md` 与 p2 §0 挂起的待确认项逐项定版，消除「allowlist 待确认」的长期不确定状态，同时不阻塞交付（未确认项保持 safe 默认）。
+
+**口径**：
+- 每项三选一并落表：① **永久脱敏**（`revealable: false`，不建码）② **可揭示**（显式 `<object>:sensitive_read`，默认不授予任何角色，成功/拒绝均审计）③ **不属 PII / 保留原样**（写理由）。
+- 默认（未拍板）继续保持「脱敏 + 不可揭示」，不得因交付临时放开。
+- 既有 5 码不改名；不新增非 `:sensitive_read` 揭示码。
+- 行级 Owner scope 本批只出评估结论（成本/风险/触发条件），不实现。
+
+**待确认清单（以研究文档为准，实施时逐项关闭）**：地址快照字段、`user.email`、`audit_log.ip_address`、`supplier_tax_no`，以及研究文档列出的其余 allowlist 待确认条目。
+
+**改动**：对应 schema 的 `semantics.pii` 声明或 `revealable: false`；必要时同步 `permission_sync_service` 派生（无手写迁移，自动建码）；更新声明守卫/契约测试；在 spec 实施记录登记判定表。
+
+**出口条件**：待确认清单每项有判定或带到期日的显式挂起；`meta/tests/architecture/test_pii_metadata_guard.py`、`test_pii_declaration_guard.py`、`meta/tests/service/pii/test_pii_schema_declarations.py`、`meta/tests/api/test_pii_reveal_all.py` 全绿；无新增非 `:sensitive_read` 码。
+
+**验证**：`python d:\filework\test.py --file meta/tests/architecture/test_pii_metadata_guard.py,meta/tests/architecture/test_pii_declaration_guard.py,meta/tests/service/pii/test_pii_schema_declarations.py,meta/tests/api/test_pii_reveal_all.py`。
+
+## 5. B17 规则 ID 入 YAML（P0 规则，决策 2）
+
+**目标**：给所有**有运行时行为**的规则一个稳定、全局唯一、可追溯的 ID，作为 B18 执行矩阵与 B19 编目/影响面分析的主键。
+
+**ID 格式**：`<object_id>:<kind>:<slug>`
+- `<object_id>`：schema 顶层 `id`；`<kind>` 取值见下表；`<slug>`：`[a-z][a-z0-9_]*`。
+- 例：`sales_order:state_transition:submit_sales_order`、`sales_order:deletion:restrict`、`sales_order:numbering:so_std`。
+- 稳定性：ID 合入后不可改；确需改时旧 ID 写入 `previous_ids`（别名）并由 lint 校验别名唯一且不被复用；已删除 ID 不得再次分配（由发布快照/守卫校验）。
+
+**范围与落点**（仅运行时行为；纯描述性不加）：
+
+| 规则类型 | kind | YAML 落点 | 现状数量（约） |
+|---|---|---|---|
+| 状态迁移 | `state_transition` | `rules[]`（`type: state_transition`）的 `id` | 468 |
+| 校验/约束/默认 | `validation` / `constraint` / `default` | `rules[]` 的 `id`（`anchor_policy` 不属运行时规则，不加） | 13 |
+| 删除策略 | `deletion` | `deletion_policy:` 下 `id` | 417 |
+| 审批注册 | `approval` | `approval:` 下 `id` | 27 |
+| 取号 | `numbering` | `document.numbering:` 下 `id`；顶层 `numbering:` 迁移期允许派生 ID 并登记 | 31 + 13 |
+| 状态字段策略 | `state_field_policy` | `state_field_policies[]` 每条 `id` | 72（对象级，条目数另计） |
+| 行动作 | `action` | `actions[]` 每条 `id`（`action_ref` 已用 `<object>:<action>`，统一对齐） | 80 对象 |
+| 文档副作用 | `doc_effect` | `doc_effects[]` 每条 `id` | 17 |
+| 显式校验声明 | `validations` | `validations[]` 每条 `id` | 1 |
+
+**不加 ID**：`ui_hints`、`display`/`label`、`semantics`（含 PII 描述性字段）、`field_policies` 中纯展示策略、注释、纯文档型 `description`。
+
+**改动清单**：
+1. 定义 schema 声明约定（`meta/tools/lint_metamodel.py` 新增 `--rule-ids` 子项，接入 `--all`）：
+   - 格式正则、kind 枚举、`<object_id>` 与实际对象一致、对象内/全局唯一；
+   - 每条运行时规则必须具备 ID；`previous_ids` 校验；
+   - `action_ref` 与 `actions[].id` 对齐校验（不得悬空）。
+2. `meta/tools/declaration_gate.py` 同步消费规则 ID（未登记消费者/悬空引用拦截）。
+3. 存量补齐：按上表逐类补 `id`；`rules[]` 若已有 `id` 且符合 slug，直接沿用（不重命名）；不符合的（大写/连字符/冲突）按批次补 `aliases`/规范化，并在实施记录登记映射。
+4. 守卫测试：新增 `meta/tests/architecture/test_rule_id_guard.py`（或并入 `test_domain_rule_config_guards.py`）——缺 ID、重复 ID、非法格式、kind 错配、复用已删除 ID、`action_ref` 悬空均失败；**反向用例先写后补**。
+5. 兼容：`yaml_loader` 读取既有 `id` 语义不变；新增字段只增不改；无 DB 迁移（YAML 声明变更，产物重生成）。
+
+**出口条件**：`lint_metamodel --rule-ids` 0 violation 且纳入 `--all`；运行时规则 ID 覆盖率 100%（按上表九类逐项计数，写入实施记录）；守卫测试含反向用例全绿；`declaration_gate` 0/0；`platform_check` 5 项 ERROR 0。
+
+**验证**：`python -m meta.tools.lint_metamodel --all`；`python -m meta.tools.declaration_gate`；`python d:\filework\test.py --file meta/tests/architecture/test_rule_id_guard.py,meta/tests/architecture/test_domain_rule_config_guards.py`。
+
+## 6. B18 规则执行闭环与绕过守卫（P0 规则）
+
+**目标**：针对研究指出的最大风险「声明一套、执行一套」，用规则 ID 建立「声明 ↔ 执行消费点 ↔ 测试」矩阵，暴露未消费/可绕过规则并收口 top 缺口。
+
+**改动清单**：
+1. 新增 `meta/tools/rule_execution_matrix.py`（输出 `meta/generated/rule_execution_matrix.json` 或 `.yaml`，随 `--check` 校验产物一致）：
+   - 扫描 YAML 规则 ID → 对应执行消费点（`state_action.apply_state`/`load_transitions`、删除守卫、`DocumentNumberService`、审批注册/审批服务、校验引擎、`state_field_policies` 执行点、`actions` 运行时、`doc_effect` 执行器）；
+   - 输出四态：`enforced`（有消费点 + 有测试）、`declared_only`（无消费点）、`untested`（有消费点无测试）、`bypassable`（存在绕过路径，如裸写状态/直删/直插序列）；
+   - 白名单：确属声明性/预留的规则登记 `exempt`（附 owner + 到期日，只减不增）。
+2. 逐域收口 `declared_only` / `bypassable`：优先 `sales_order` / `purchase_order` / `fulfillment_order` / `work_order` / `inventory_reservation` 等有审批/过账/终态的主链路；绕过点（裸 `UPDATE ... status`、服务内直接 `DELETE`、直接写 `number_sequences`）改走统一执行点或补守卫校验。
+3. 绕过负向守卫：为 top 域补「绕过应有运行时行为的服务写入口 → 必须被拦/必须走统一执行点」的测试；并把 p2 §1.1 的存量全量 `--all` ERROR 按域拆成棘轮（table_const 221 / raw_sql 79 / raw_write 12 等分域计数只降不升），**不新增豁免**。
+4. 注意：全量 `platform_check --all` 清零不在本批一口价；本批目标是把主链路闭环 + 存量按域棘轮化。
+
+**出口条件**：执行矩阵产物生成并与 YAML 一致；`declared_only` 主链路清零（其余进入登记豁免且到期日明确）；top 域绕过守卫用例（先失败→转绿）；分域棘轮基线登记且只降；`platform_check` 5 项 ERROR 0。
+
+**验证**：`python d:\filework\test.py --file meta/tests/architecture/test_domain_rule_config_guards.py,meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py,meta/tests/architecture/test_rule_id_guard.py`（及新增绕过守卫测试文件）；`python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy`。
+
+## 7. B19 规则编目与变更治理（P0 规则）
+
+**目标**：把规则 ID + 执行矩阵沉淀为可审阅的编目与影响面工具，让「改一条规则」的行为接近头部产品的配置发布治理（validate-only → 影响面 → 审计/记录 → 回滚）。
+
+**改动清单**：
+1. 生成 `meta/generated/rule_catalog.yaml`（或 `.json`）：每条规则 ID → 对象、kind、状态/条件摘要、执行消费模块、关联测试、所属域/层级、最近变更来源；`--check` 校验与 YAML/执行矩阵一致（纳入 `scripts/gen_specs_index.py` 类似生成物流程，不手工编辑）。
+2. 影响面 CLI：`python -m meta.tools.rule_impact --rule <rule_id>` / `--file <yaml>` 输出受影响服务、测试、种子/迁移、API/UI 引用；**守卫**：改动规则（新增/删除/状态枚举/删除策略/取号/审批）但未运行/未附影响面报告 → 架构守卫测试失败（以变更规则文件对应的映射清单校验，允许通过环境变量或 spec 记录声明豁免）。
+3. 变更审计：规则变更必须落到 spec 实施记录（批次/提交/规则 ID 清单）；可选生成 `rule_change_log` 产物（由 git 历史 + 规则 ID 映射导出，只读）。
+4. validate-only 预检：把 `lint_metamodel --all` + `declaration_gate` + `migration_equivalence --check` + `rule_execution_matrix --check` 合并为一个预检入口（如 `python -m meta.tools.rule_preflight` 或文档化脚本组合），交付前一次跑完。
+
+**出口条件**：编目产物 `--check` 通过且纳入生成物守卫；影响面 CLI 对示例规则输出正确受影响面（正向/负向用例）；改动规则未附影响面时守卫失败（反向验证）；预检入口文档化并跑通。
+
+**验证**：`python d:\filework\test.py --file meta/tests/architecture/test_rule_id_guard.py,meta/tests/architecture/test_domain_rule_config_guards.py`；`python -m meta.tools.rule_preflight`；`python scripts/gen_specs_index.py --check`。
+
+## 8. B20 规则测试矩阵自动生成与 dry-run 模拟（P1 扩展，可与 B19 并行）
+
+**目标**：降低规则变更的回归成本与配置风险，不改变运行时行为。
+
+**改动清单**：
+1. 测试矩阵生成：从执行矩阵 + 规则 ID 生成场景骨架（状态迁移合法/非法路径、删除策略 restrict/cascade、取号前缀跳号、状态字段锁定、审批门槛），落 `meta/tests/generated/`（或明确目录）并由 `test.py --file` 可跑；覆盖 top 域状态机，断言来自 YAML 而非硬编码。
+2. 规则 dry-run：新增「模拟入口」（不落库）：给定对象 + 动作 + 状态快照，返回校验结果/下一状态/是否可删/取号样例/审批是否触发；实现复用现有引擎（`yaml_loader`/`state_action`/`state_field_policies`/`DocumentNumberService` 判定函数），不得另写一套规则解释器。
+3. 一致性测试：dry-run 结果与真实执行路径在样本集上逐项一致；dry-run 无 DB 写入副作用（事务/快照断言）。
+
+**出口条件**：自动生成测试在 top 域状态机全绿且可重复生成（`--check`）；dry-run 与真实执行一致率 100%（样本集）；无副作用断言通过。
+
+**验证**：`python d:\filework\test.py --file <新增测试文件，实施时登记>`；生成物 `--check`。
+
+## 9. B21 租户配置扩展分层（P1 扩展，交付面持续）
+
+**目标**：明确「平台 schema / 租户配置 / 个人偏好」三层边界并落最小可交付切片（依据 `research-yaml-config-boundary.md` 三层模型 + Record Type），满足多租户客户差异化配置且升级不覆盖。
+
+**改动清单**：
+1. 分层清单：现有配置 BO（`enum_type`/`enum_value`/`menu`/`filter_variant`/`role_dimension_scope`/`role_permission`/`menu_permission`/`user_group_member` 及业务参数）逐项标注 L1/L2/L3、是否租户隔离、是否随升级覆盖。
+2. 最小切片（只做有交付需求的）：L2 租户配置表补齐 `tenant_id` 隔离（按现有租户 SQL 守卫口径）+ 审计（`audit_log`/`change_event`）+ 升级不覆盖（种子/升级只插缺省、保留客户值）；L3 个人偏好仅本人可写。
+3. 边界文档：明确「不允许生产直接改 YAML」；纯元数据项（公式/校验/UI）未来迁移到 L2 的前提（schema 热加载、审计、回滚）只做评估不实现。
+4. 守卫：L2 配置表未带租户隔离/无审计失败；升级覆盖客户配置的回归用例失败。
+
+**出口条件**：分层清单完成并经评审；最小切片测试（租户隔离、审计、升级保留客户值）全绿；边界文档落 `docs/specs` 或架构文档（不新建多余文档，复用现有）。
+
+**验证**：`python d:\filework\test.py --file <租户配置相关测试，实施时登记>`；`test_tenant_paths_all.py` 回归。
+
+## 10. B22 推迟项（P2，只记录触发条件）
+
+- 条件规则/决策表（DMN 风格确定性决策、审计轨迹）：触发条件 = 规则 ID 与执行矩阵稳定运行且出现需要非研发配置条件规则的客户需求。
+- 可视化规则设计器：触发条件 = B20 dry-run + B21 L2 边界成熟，且 L2 配置已具审计/回滚。
+- AI 规则提案：仅允许作为「规则消费者 + 只读提案」，不得自动改写 YAML/DB；需 guardrails（权限/审计/回滚/人工审批）后再评估。
+
+## 11. 并行 WIP 边界与提交纪律
+
+- 不得修改/暂存/提交他人 WIP：`meta/schemas/task.yaml`、`meta/schemas/generated_schema.sql`、`meta/api/self_service_api.py`、`meta/core/app_builder.py`、`meta/server.py`、`meta/tests/layering_baseline.json`、`meta/uid_type_codes.yaml`、`meta/api/performance_api.py`、`v578__hcm_performance_metadata.py`、`meta/schemas/performance_*.yaml` 等 performance 域未跟踪文件与 `meta/tests/service/performance/`、`docs/superpowers/specs/2026-10-29-so-wave3/evidence/b4b_orchestration_e2e.json`。
+- 并行租户加固（`refactor(tenant): ... B13–B26`）为已提交主线，B14 开工前先 `git log --oneline -10` 与 `git log -5 -- <file>` 确认是否已覆盖同一文件；已覆盖的不重做，只做基线复核与下降。
+- 每批提交：`git add <显式 pathspec>` → `git commit --no-verify -m "..."` → 验证 `git log --oneline -1` 与 `git show --stat HEAD`；提交前 `git status --short` 确认未带入并行 WIP。
+- 文档/索引：新 spec 入库后重跑 `python scripts/gen_specs_index.py`（已 git add 新文件后）再与 spec 同提交；生成物（`rule_catalog`、`rule_execution_matrix`、`bo_capability_matrix` 相关）由脚本生成，不手改。
+- 测试：只用 `python d:\filework\test.py --file ...`（禁 pytest）；修复后跑 `--failed` 而非 `--all`；临时文件放 `d:\filework\test_temp\`。
+
+## 12. 风险与回滚
+
+| 风险 | 缓解 |
+|---|---|
+| B14 主护栏切调用点后误报爆炸 | 先输出误报清单，登记平台表/helper 跳过规则；快照只降；与并行会话提交去重 |
+| B15 等价对比受并行 WIP（performance 域）干扰 | 对比只纳入已跟踪 schema/迁移；未跟踪文件显式排除并在差异报告标注；等 WIP 合入后再复核 |
+| B16 产品确认延期 | 未确认项保持 safe 默认（脱敏 + 不可揭示），不阻塞交付；挂起项写到期日 |
+| B17 存量规则 ID 重命名破坏引用 | 优先沿用已有 `id`；规范化走别名 `previous_ids`；`action_ref` 对齐由 lint 先拦 |
+| B18 `--all` 存量 ERROR 量大 | 按域棘轮只降不升；本批只要求主链路闭环，不一口价清零 |
+| B19 影响面守卫误拦正常改动 | 豁免通道需在 spec 实施记录登记规则 ID + 理由；后续收紧 |
+| B20 自动生成测试噪音/假测试 | 断言来自 YAML 期望值 + dry-run/真实执行一致性校验；不新增 duration 基线，只拆 fixture/标记 |
+| B21 租户配置升级覆盖客户值 | 种子只插缺省；升级保留客户值用例先失败后转绿；数据迁移幂等可逆 |
+
+回滚：每批独立提交，`git revert <批 hash>`；YAML 声明变更无 DB 迁移（B15/B21 的数据迁移须附带幂等回滚脚本或不改存量数据）。
+
+## 13. 三期最终验收（全批完成时）
+
+1. `lint_metamodel --all` 0 violation（含新 `--rule-ids`）；`declaration_gate` 0/0；常规 `platform_check` 5 项 ERROR 0。
+2. 运行时规则 ID 覆盖 100%，编目与执行矩阵 `--check` 一致；主链路 `declared_only` 清零（豁免有 owner + 到期日）。
+3. 租户护栏调用点粒度上线，基线只降；跨租户负向（服务层 + HTTP 层）用例全绿。
+4. `migration_equivalence --check` 升级路径 vs 全新库 0 差异；`bo_completeness --check` 双路径 0 ERROR。
+5. PII 待确认清单全部关闭或显式挂起；无新增非 `:sensitive_read` 码。
+6. dry-run 与真实执行一致；L2 租户配置隔离 + 升级保留客户值用例通过。
+7. 新守卫均带反向用例（先失败后转绿），记录写入 §14。
+
+## 14. 实施记录
+
+| 批次 | 提交 | 验证结果 |
+|---|---|---|
+| B14 | — | — |
+| B15 | — | — |
+| B16 | — | — |
+| B17 | — | — |
+| B18 | — | — |
+| B19 | — | — |
+| B20 | — | — |
+| B21 | — | — |
+| B22 | — | 推迟（仅评估） |

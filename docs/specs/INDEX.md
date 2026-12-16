@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 572 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 573 篇 / 43 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (444)
+## （根目录） (445)
 
+- [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 262 行 · 2026-12-16
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
 - [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 231 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
