@@ -225,10 +225,12 @@ class InvoiceLineBuildMixin:
         if _blank(line_type_id):
             return (self._default_type_id(DEFAULT_LINE_TYPE_CODE, 'line'),
                     LINE_CATEGORY_MATERIAL)
-        rows = self.ds.query(
+        from meta.core.tenant_sql_guard import apply_tenant_scope
+        type_sql, type_params = apply_tenant_scope(
             'SELECT id, line_category FROM %s '
             "WHERE id = ? AND scope_bo = 'customer_invoice' AND level = 'line'"
-            % TYPE_TABLE, [line_type_id])
+            % TYPE_TABLE, [line_type_id], TYPE_TABLE, data_source=self.ds)
+        rows = self.ds.query(type_sql, type_params)
         if not rows:
             raise CustomerInvoiceError(
                 '行类型不属于销售发票行', field_name='line_type_id',

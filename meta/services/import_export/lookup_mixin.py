@@ -590,14 +590,19 @@ class ImportLookupMixin:
             return None
 
         try:
-            query = """
+            from meta.core.tenant_sql_guard import tenant_condition
+            p_clause, p_params = tenant_condition(
+                'products', self.data_source, column_prefix='p.')
+            p_extra = (' AND ' + p_clause) if p_clause else ''
+            query = ("""
                 SELECT v.id
                 FROM versions v
-                LEFT JOIN products p ON v.product_id = p.id
+                LEFT JOIN products p ON v.product_id = p.id""" + p_extra + """
                 WHERE p.code = ? AND v.name = ?
                 LIMIT 1
-            """
-            cursor = self.data_source.execute(query, (product_code, version_name))
+            """)
+            cursor = self.data_source.execute(
+                query, list(p_params) + [product_code, version_name])
             row = cursor.fetchone()
             if row:
                 return row[0]

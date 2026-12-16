@@ -590,12 +590,17 @@ class ConsignmentConsumptionService:
         if source_type not in ('receipt', 'purchase_delivery') or not source_id:
             return None
         try:
+            from meta.core.tenant_sql_guard import tenant_condition
+            pol_clause, pol_params = tenant_condition(
+                'purchase_order_lines', self.ds, column_prefix='pol.')
+            pol_extra = (' AND ' + pol_clause) if pol_clause else ''
             rows = self.ds.query(
                 'SELECT pol.unit_price FROM receipt_lines rl '
                 '  JOIN purchase_order_lines pol ON pol.id = rl.order_line_id '
-                ' WHERE rl.receipt_id = ? AND rl.item_id = ? '
+                ' WHERE rl.receipt_id = ? AND rl.item_id = ?'
+                + pol_extra + ' '
                 ' ORDER BY rl.id DESC LIMIT 1',
-                [source_id, _to_int(line.get('item_id'))])
+                [source_id, _to_int(line.get('item_id'))] + pol_params)
         except Exception as exc:  # noqa: BLE001 - 视图缺失
             logger.debug('[consignment] 采购价回退失败: %s', exc)
             return None

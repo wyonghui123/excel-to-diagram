@@ -375,8 +375,11 @@ class CustomerInvoiceGuardInterceptor(Interceptor):
     @staticmethod
     def _require_line(service: CustomerInvoiceService,
                       line_id: Any) -> Dict[str, Any]:
-        rows = service.ds.query(
-            'SELECT * FROM %s WHERE id = ?' % LINE_TABLE, [line_id])
+        from meta.core.tenant_sql_guard import apply_tenant_scope
+        line_sql, line_params = apply_tenant_scope(
+            'SELECT * FROM %s WHERE id = ?' % LINE_TABLE, [line_id],
+            LINE_TABLE, data_source=service.ds)
+        rows = service.ds.query(line_sql, line_params)
         if not rows:
             raise CustomerInvoiceError('发票行不存在', field_name='id',
                                        rule='INVOICE_SOURCE_INVALID')

@@ -22,6 +22,7 @@ from typing import Any, Dict
 
 from meta.core.action_kernel import inject_user_context
 from meta.core.meta_repository import MetaRepository
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.supplier_uninvoiced_service import (
     LEDGER_VIEW,
     SupplierUninvoicedError,
@@ -321,11 +322,22 @@ class SupplierUninvoicedInvoiceGenerator:
             raise SupplierUninvoicedInvoiceError(
                 '锚点缺少供应商档案', ERR_VENDOR_MISSING)
         try:
-            rows = self.ds.query(
+            pr_sql, pr_params = tenant_condition(
+                'party_relations', self.ds, column_prefix='pr.')
+            va_sql, va_params = tenant_condition(
+                'vendor_accounts', self.ds, column_prefix='va.')
+            sql = (
                 'SELECT va.id FROM vendor_accounts va '
                 'JOIN party_relations pr ON pr.id = va.relation_id '
-                "WHERE pr.role = 'vendor' AND pr.party2_id = ? "
-                'ORDER BY va.id LIMIT 1', [party_id])
+                "WHERE pr.role = 'vendor' AND pr.party2_id = ?"
+            )
+            if pr_sql:
+                sql += ' AND ' + pr_sql
+            if va_sql:
+                sql += ' AND ' + va_sql
+            rows = self.ds.query(
+                sql + ' ORDER BY va.id LIMIT 1',
+                [party_id] + list(pr_params) + list(va_params))
         except Exception:  # noqa: BLE001
             rows = []
         if not rows:

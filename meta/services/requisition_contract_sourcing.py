@@ -131,6 +131,10 @@ class RequisitionContractSourcing:
     # ------------------------------------------------------------------ 候选
     def _candidates(self) -> List[Dict[str, Any]]:
         try:
+            from meta.core.tenant_sql_guard import tenant_condition
+            c_clause, c_params = tenant_condition(
+                'purchase_contracts', self.ds, column_prefix='c.')
+            c_extra = (' AND ' + c_clause) if c_clause else ''
             rows = self.ds.query(
                 'SELECT l.id AS contract_line_id, l.contract_id, l.item_id, '
                 '       l.uom_id, l.unit_price, l.contract_qty, l.contract_amount, '
@@ -139,8 +143,9 @@ class RequisitionContractSourcing:
                 '       c.purchase_org_id, c.effective_from, c.effective_to '
                 '  FROM purchase_contract_lines l '
                 '  JOIN purchase_contracts c ON c.id = l.contract_id '
-                " WHERE c.status = 'active' AND l.status = 'active' "
-                ' ORDER BY l.id ASC')
+                " WHERE c.status = 'active' AND l.status = 'active'"
+                + c_extra +
+                ' ORDER BY l.id ASC', list(c_params))
         except Exception as exc:  # noqa: BLE001 - 合同表缺失 → 无候选
             logger.warning('[req_sourcing] 读取合同候选失败: %s', exc)
             return []

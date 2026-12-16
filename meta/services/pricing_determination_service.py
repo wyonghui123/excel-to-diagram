@@ -468,10 +468,15 @@ class PricingDeterminationService:
         if customer_account_id is None or customer_account_id == '':
             return None
         try:
+            from meta.core.tenant_sql_guard import tenant_condition
+            pr_clause, pr_params = tenant_condition(
+                'party_relations', self.ds, column_prefix='pr.')
+            pr_extra = (' AND ' + pr_clause) if pr_clause else ''
             row = self._one(
                 'SELECT pr.group_id FROM customer_accounts ca'
                 ' JOIN party_relations pr ON pr.id = ca.relation_id'
-                ' WHERE ca.id = ?', [customer_account_id])
+                ' WHERE ca.id = ?' + pr_extra,
+                [customer_account_id] + pr_params)
         except Exception:       # 表未建 / 查询失败 → 该槽跳过（不阻断取价）
             return None
         group_id = (row or {}).get('group_id')

@@ -21,6 +21,7 @@ import re
 from typing import Any, Dict, NamedTuple, Optional
 
 from meta.core.doc_flow_attach import attach_edge
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -54,21 +55,24 @@ def next_event_key(ds, *, doc_type: str, doc_id: Any, stage: str,
     base = '%s:%s:%s' % (doc_type, doc_id, stage)
     if not sequential:
         return base
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT COUNT(DISTINCT source_event_key) AS c FROM %s '
         'WHERE source_doc_type = ? AND source_doc_id = ? '
         'AND source_event_key LIKE ? AND source_event_key NOT LIKE ?'
         % TXN_TABLE,
-        [doc_type, doc_id, base + ':%', '%:in'])
+        [doc_type, doc_id, base + ':%', '%:in'], TXN_TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     seq = int((rows[0].get('c') if rows else 0) or 0) + 1
     return '%s:%s' % (base, seq)
 
 
 def _txn_map(ds, event_key: str, line_key: str) -> Dict[int, Any]:
     """按事件键回查行事务：`{source_line_id: txn_id}`。"""
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT id, %s FROM %s WHERE source_event_key = ? ORDER BY id'
-        % (_ident(line_key), TXN_TABLE), [event_key])
+        % (_ident(line_key), TXN_TABLE), [event_key], TXN_TABLE,
+        data_source=ds)
+    rows = ds.query(sql, params)
     result: Dict[int, Any] = {}
     for row in rows:
         line_id = row.get(line_key)

@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import yaml
 
 from meta.core.bo_completeness import ERROR, WARN, _issue, format_issues
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.db_path import get_meta_db_path
 
 #: 声明文件唯一位置（pricing 域，非单对象 schema YAML）
@@ -526,7 +527,10 @@ def _table_exists(handle, table: str) -> bool:
 
 
 def _lookup_id(handle, table: str, code: str):
-    row = handle.execute('SELECT id FROM %s WHERE code=?' % table, (code,)).fetchone()
+    sql, params = apply_tenant_scope(
+        'SELECT id FROM %s WHERE code=?' % table, (code,), table,
+        data_source=handle)
+    row = handle.execute(sql, params).fetchone()
     return row[0] if row else None
 
 
@@ -534,9 +538,10 @@ def _fetch_declared(handle, spec: ObjectSpec, row: Dict[str, Any]):
     columns = [spec.column(name) for name in row]
     where = ' AND '.join('%s=?' % name for name in spec.natural_key)
     values = [row[name] for name in spec.natural_key]
-    db = handle.execute(
+    sql, params = apply_tenant_scope(
         'SELECT %s FROM %s WHERE %s' % (', '.join(columns), spec.table, where),
-        values).fetchone()
+        values, spec.table, data_source=handle)
+    db = handle.execute(sql, params).fetchone()
     return dict(zip(columns, db)) if db else None
 
 
@@ -586,8 +591,10 @@ def check_rate_record_references(handle) -> List[Any]:
     if not (_table_exists(handle, 'rate_records') and _table_exists(handle, 'items')):
         return []
     issues: List[Any] = []
-    for code, raw_keys in handle.execute(
-            'SELECT code, keys FROM rate_records').fetchall():
+    sql, params = apply_tenant_scope(
+        'SELECT code, keys FROM rate_records', (), 'rate_records',
+        data_source=handle)
+    for code, raw_keys in handle.execute(sql, params).fetchall():
         try:
             keys = json.loads(raw_keys or '{}')
         except (TypeError, ValueError):
@@ -597,7 +604,10 @@ def check_rate_record_references(handle) -> List[Any]:
         item_id = keys.get('item_id')
         if item_id is None:
             continue
-        if handle.execute('SELECT 1 FROM items WHERE id=?', (item_id,)).fetchone() is None:
+        item_sql, item_params = apply_tenant_scope(
+            'SELECT 1 FROM items WHERE id=?', (item_id,), 'items',
+            data_source=handle)
+        if handle.execute(item_sql, item_params).fetchone() is None:
             issues.append(_issue(
                 ERROR, 'rate_record', 'keys.%s' % code,
                 '引用物料 %s 不存在' % item_id,
@@ -704,8 +714,10 @@ def inventory(handle=None,
             exists = bool(handle is not None and _table_exists(handle, spec.table))
             db_rows = None
             if exists:
-                db_rows = handle.execute(
-                    'SELECT COUNT(*) FROM %s' % spec.table).fetchone()[0]
+                count_sql, count_params = apply_tenant_scope(
+                    'SELECT COUNT(*) FROM %s' % spec.table, (), spec.table,
+                    data_source=handle)
+                db_rows = handle.execute(count_sql, count_params).fetchone()[0]
             rows.append({
                 'bo': spec.bo,
                 'layer': LAYER_BY_OBJECT[spec.bo],
@@ -726,6 +738,7 @@ def inventory(handle=None,
 # ─────────────────────────────────────────────────────────────────────────────
 
 _BODY = r'''
+# tenant_id: 生成物只写平台配置面种子，租户归属由执行器/表默认值处理
 def _table_exists(conn, table):
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name=?",

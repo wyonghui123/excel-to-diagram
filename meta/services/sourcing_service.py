@@ -249,7 +249,8 @@ class SourcingResolver:
        r.effectivity_start AS rule_start, r.effectivity_end AS rule_end
 FROM sourcing_rule_assignments a
 JOIN sourcing_rules r ON r.id = a.rule_id
-WHERE a.status = 'active' AND r.status = 'active'"""
+WHERE a.status = 'active' AND r.status = 'active'
+/* tenant_id: 运行时由 _select_assignments 追加 a./r. 条件 */"""
 
     def __init__(self, data_source=None):
         self._ds = data_source

@@ -547,13 +547,17 @@ class PermissionResolver:
         try:
             # 查询: 该用户的角色是否有该字段的 mask 配置
             # 通过 user_permission_sets → field_permissions 关联
+            from meta.core.tenant_sql_guard import tenant_condition
+            ur_clause, ur_params = tenant_condition(
+                'user_permission_sets', self._ds, column_prefix='ur.')
+            ur_extra = (' AND ' + ur_clause) if ur_clause else ''
             rows = self._ds.execute(
                 "SELECT fp.is_masked FROM field_permissions fp "
                 "JOIN user_permission_sets ur ON fp.permission_set_id = ur.permission_set_id "
-                "WHERE ur.user_id = ? "
+                "WHERE ur.user_id = ?" + ur_extra +
                 "  AND fp.resource_type = ? AND fp.field_name = ? "
                 "  AND fp.permission_level = ? LIMIT 1",
-                [user_id, resource_type, field_name, action]
+                [user_id] + ur_params + [resource_type, field_name, action]
             ).fetchone()
 
             if rows and rows[0] == 1:

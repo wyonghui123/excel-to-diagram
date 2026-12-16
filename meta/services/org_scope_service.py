@@ -135,18 +135,25 @@ class OrgScopeService:
 
         ids = sorted(roots)
         placeholders = ','.join('?' * len(ids))
+        from meta.core.tenant_sql_guard import tenant_condition
+        org_clause, org_params = tenant_condition(
+            'orgs', self._ds, column_prefix='o.')
+        org_extra = (' AND ' + org_clause) if org_clause else ''
         sql = f"""
             WITH RECURSIVE subtree(id, depth) AS (
-                SELECT id, 0 FROM orgs WHERE id IN ({placeholders})
+                SELECT o.id, 0 FROM orgs o
+                WHERE o.id IN ({placeholders}){org_extra}
                 UNION
                 SELECT o.id, s.depth + 1
                 FROM orgs o JOIN subtree s ON o.parent_id = s.id
-                WHERE s.depth < 10
+                /* tenant_id: subtree 为递归 CTE 非实体表 */
+                WHERE s.depth < 10{org_extra}
             )
             SELECT DISTINCT id FROM subtree
         """
         try:
-            rows = self._ds.execute(sql, ids).fetchall()
+            params = list(ids) + list(org_params) + list(org_params)
+            rows = self._ds.execute(sql, params).fetchall()
             result = {int(_row_get(r, 'id', 0)) for r in rows}
             return result or roots
         except Exception as exc:

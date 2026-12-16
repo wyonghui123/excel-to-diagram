@@ -72,7 +72,7 @@ from meta.core.db_path import get_meta_db_path
 from meta.core.number_sequence_engine import NumberSequenceError
 
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 
 from meta.services.document_number_service import DocumentNumberError
@@ -357,13 +357,22 @@ def _current_user_roles() -> list:
         return []
     try:
         ds = _get_data_source()
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', ds, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cursor = ds.execute(
             """SELECT DISTINCT ps.code
                FROM permission_sets ps
                JOIN org_permission_sets gr ON gr.permission_set_id = ps.id
                JOIN org_members ugm ON gr.org_id = ugm.org_id
-               WHERE ugm.user_id = ?""",
-            [user_id]
+               WHERE ugm.user_id = ?""" + extra,
+            [user_id] + gr_params + ugm_params
         )
         return [str(row[0]) for row in cursor.fetchall() if row[0]]
     except Exception as exc:

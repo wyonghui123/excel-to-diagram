@@ -448,6 +448,7 @@ def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     source_id = plan.get('source_id')
     target_id = plan.get('target_id')
 
+    from meta.core.tenant_sql_guard import tenant_condition
     for table, column in PARTY_REFERENCE_TABLES:
         if column == 'party_id':
             rows = _try_query(
@@ -455,12 +456,21 @@ def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 [source_id])
         else:
             role = ACCOUNT_TABLE_ROLES[table]
+            a_clause, a_params = tenant_condition(
+                table, ds, column_prefix='a.')
+            r_clause, r_params = tenant_condition(
+                'party_relations', ds, column_prefix='r.')
+            extra = ''
+            if a_clause:
+                extra += ' AND ' + a_clause
+            if r_clause:
+                extra += ' AND ' + r_clause
             rows = _try_query(
                 ds,
                 'SELECT a.id, a.relation_id, r.role, r.le_org_id '
                 'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
-                'WHERE r.party_id = ? AND r.role = ?'.format(table),
-                [source_id, role])
+                'WHERE r.party_id = ? AND r.role = ?'.format(table) + extra,
+                [source_id, role] + a_params + r_params)
         if rows is None:
             result['tables'][table] = {'count': 0, 'disposition': 'not_present'}
             continue

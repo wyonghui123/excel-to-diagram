@@ -25,6 +25,7 @@ from meta.services.auth_middleware import get_current_user, login_required
 import json
 from datetime import datetime, timedelta
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import tenant_condition
 
 stats_bp = Blueprint('stats', __name__, url_prefix='/api/v1')
 
@@ -143,13 +144,22 @@ def _get_user_domain_scopes(ds, user):
         user_id = getattr(user, 'user_id', None)
         if user_id is None:
             return None
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', ds, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cursor = ds.execute(
             """SELECT rds.dimension_values
                FROM permission_set_dimension_scopes rds
                JOIN org_permission_sets gr ON rds.permission_set_id = gr.permission_set_id
                JOIN org_members ugm ON gr.org_id = ugm.org_id
-               WHERE ugm.user_id = ? AND rds.dimension_code = 'domain'""",
-            [user_id]
+               WHERE ugm.user_id = ? AND rds.dimension_code = 'domain'""" + extra,
+            [user_id] + gr_params + ugm_params
         )
         all_domain_ids = set()
         for row in cursor.fetchall():

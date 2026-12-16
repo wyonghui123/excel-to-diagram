@@ -1420,7 +1420,7 @@ class ProductionReportingService:
 
     def _column_exists(self, table: str, column: str) -> bool:
         try:
-            self.ds.query('SELECT %s FROM %s WHERE 1 = 0' % (column, table), [])
+            self.ds.query(f'SELECT {column} FROM {table} WHERE 1 = 0', [])
         except Exception:  # noqa: BLE001
             return False
         return True

@@ -90,10 +90,12 @@ def _build_where(key: Dict[str, Any], line_key: Optional[str],
 def _find_task(ds, key: Dict[str, Any], *, line_key: Optional[str],
                excluded: list) -> Optional[Dict[str, Any]]:
     where, params, line_values = _build_where(key, line_key, excluded)
+    from meta.core.tenant_sql_guard import apply_tenant_scope
     sql = 'SELECT * FROM %s' % TASK_TABLE
     if where:
         sql += ' WHERE ' + ' AND '.join(where)
     sql += ' ORDER BY created_at DESC, id DESC'
+    sql, params = apply_tenant_scope(sql, params, TASK_TABLE, data_source=ds)
     for row in ds.query(sql, params):
         if line_values is not None:
             refs = {str(ref) for ref in _line_refs_of(row)}

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from meta.core.pii_access_audit import token_hash
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 #: 下载令牌有效期（秒）：24 小时（§8）
 EXPORT_TOKEN_TTL_SECONDS = 86400
@@ -85,9 +86,10 @@ def load_export_token(ds, token: Any) -> Optional[Dict[str, Any]]:
     """按明文令牌读取令牌行（不解密、不消费）。"""
     if not token:
         return None
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT * FROM %s WHERE token_hash = ?' % EXPORT_TOKEN_TABLE,
-        (token_hash(token),))
+        (token_hash(token),), EXPORT_TOKEN_TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     return rows[0] if rows else None
 
 
@@ -121,10 +123,12 @@ def consume_export_token(ds, token: Any, *, tenant_id: int, user_id: Any,
 
     current = now or datetime.now()
     row = checked['row']
-    cursor = ds.execute(
+    sql, params = apply_tenant_scope(
         'UPDATE %s SET used_at = ? WHERE id = ? AND used_at IS NULL'
         % EXPORT_TOKEN_TABLE,
-        (current.isoformat(), row.get('id')))
+        [current.isoformat(), row.get('id')], EXPORT_TOKEN_TABLE,
+        tenant_id=tenant_id, data_source=ds)
+    cursor = ds.execute(sql, tuple(params))
     if not getattr(ds, 'in_transaction', False):
         ds.commit()
     if getattr(cursor, 'rowcount', 0) != 1:

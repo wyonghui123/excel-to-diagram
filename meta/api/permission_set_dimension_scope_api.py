@@ -19,6 +19,7 @@ from meta.api._response_contract import error_response, ok
 from functools import wraps
 import json
 from meta.core.db_path import get_meta_db_path
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -138,12 +139,21 @@ def _get_role_users(ds, permission_set_id):
         list of int: user_ids
     """
     try:
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', ds, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cursor = ds.execute(
             "SELECT DISTINCT ugm.user_id "
             "FROM org_permission_sets gr "
             "JOIN org_members ugm ON gr.org_id = ugm.org_id "
-            "WHERE gr.permission_set_id = ?",
-            [permission_set_id]
+            "WHERE gr.permission_set_id = ?" + extra,
+            [permission_set_id] + gr_params + ugm_params
         )
         return [row[0] for row in cursor.fetchall()]
     except Exception as e:
@@ -158,12 +168,21 @@ def _get_user_other_roles(ds, user_id, exclude_role_id):
         list of int: role_ids
     """
     try:
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', ds, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cursor = ds.execute(
             "SELECT DISTINCT gr.permission_set_id "
             "FROM org_permission_sets gr "
             "JOIN org_members ugm ON gr.org_id = ugm.org_id "
-            "WHERE ugm.user_id = ? AND gr.permission_set_id != ?",
-            [user_id, exclude_role_id]
+            "WHERE ugm.user_id = ? AND gr.permission_set_id != ?" + extra,
+            [user_id, exclude_role_id] + gr_params + ugm_params
         )
         return [row[0] for row in cursor.fetchall()]
     except Exception as e:

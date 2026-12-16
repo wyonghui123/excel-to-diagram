@@ -72,12 +72,22 @@ class PermissionFilterMixin:
                 from meta.services.query_service import _thread_local
 
                 effective_user_id = getattr(_thread_local, 'user_id', None) or user_id
+                from meta.core.tenant_sql_guard import tenant_condition
+                gr_clause, gr_params = tenant_condition(
+                    'org_permission_sets', self.data_source, column_prefix='gr.')
+                ugm_clause, ugm_params = tenant_condition(
+                    'org_members', self.data_source, column_prefix='ugm.')
+                extra = ''
+                if gr_clause:
+                    extra += ' AND ' + gr_clause
+                if ugm_clause:
+                    extra += ' AND ' + ugm_clause
                 cursor = self.data_source.execute(
                     """SELECT DISTINCT gr.permission_set_id
                        FROM org_permission_sets gr
                        JOIN org_members ugm ON gr.org_id = ugm.org_id
-                       WHERE ugm.user_id = ?""",
-                    [effective_user_id]
+                       WHERE ugm.user_id = ?""" + extra,
+                    [effective_user_id] + gr_params + ugm_params
                 )
                 role_ids = [row[0] for row in cursor.fetchall()]
 

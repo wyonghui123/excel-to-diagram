@@ -1348,11 +1348,15 @@ def _build_role_matrices(permission_set_id: int,
             return False
 
         try:
+            from meta.core.tenant_sql_guard import tenant_condition
+            rmp_clause, rmp_params = tenant_condition(
+                'permission_set_menu_permissions', ds, column_prefix='rmp.')
+            rmp_extra = (' AND ' + rmp_clause) if rmp_clause else ''
             cursor = ds.execute(
                 "SELECT m.required_permissions "
                 "FROM menus m JOIN permission_set_menu_permissions rmp ON m.menu_code = rmp.menu_code "
-                "WHERE rmp.permission_set_id = ? AND m.is_active = 1",
-                [permission_set_id],
+                "WHERE rmp.permission_set_id = ? AND m.is_active = 1" + rmp_extra,
+                [permission_set_id] + rmp_params,
             )
             for row in cursor.fetchall() or []:
                 req_raw = row[0]

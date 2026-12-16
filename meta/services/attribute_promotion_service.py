@@ -23,6 +23,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.core.coercion import now_iso, as_int, as_bool
 
@@ -162,21 +163,21 @@ class AttributePromotionService:
                 rule='promotion_exists', field_name='attribute_code')
 
         now = now_iso()
-        cursor = self.ds.execute(
+        cursor = self._tenant_scoped_execute(
             'INSERT INTO %s (object_type, attribute_code, target_table, '
             'target_column, data_type, sync_mode, status, backfilled_count, '
             'mismatch_count, created_at, updated_at) '
             'VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)' % PROMOTION_TABLE,
             [object_type, attribute_code, table, column,
              definition.get('data_type') or 'string', sync_mode,
-             STATUS_PENDING, now, now])
+             STATUS_PENDING, now, now], table=PROMOTION_TABLE)
         self._commit()
         return self.get(cursor.lastrowid)
 
     def get(self, promotion_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows = self._tenant_scoped_query(
             'SELECT * FROM %s WHERE id = ? LIMIT 1' % PROMOTION_TABLE,
-            [promotion_id]) or []
+            [promotion_id], table=PROMOTION_TABLE) or []
         if not rows:
             raise AttributePromotionError(
                 f'提升记录 {promotion_id} 不存在。',
@@ -185,20 +186,21 @@ class AttributePromotionService:
 
     def get_by_code(self, object_type: str,
                     attribute_code: str) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows = self._tenant_scoped_query(
             'SELECT * FROM %s WHERE object_type = ? AND attribute_code = ? '
             'LIMIT 1' % PROMOTION_TABLE,
-            [object_type, attribute_code]) or []
+            [object_type, attribute_code], table=PROMOTION_TABLE) or []
         return rows[0] if rows else None
 
     def list_by_status(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
         if status:
-            rows = self.ds.query(
+            rows = self._tenant_scoped_query(
                 'SELECT * FROM %s WHERE status = ? ORDER BY id' % PROMOTION_TABLE,
-                [status]) or []
+                [status], table=PROMOTION_TABLE) or []
         else:
-            rows = self.ds.query(
-                'SELECT * FROM %s ORDER BY id' % PROMOTION_TABLE) or []
+            rows = self._tenant_scoped_query(
+                'SELECT * FROM %s ORDER BY id' % PROMOTION_TABLE,
+                table=PROMOTION_TABLE) or []
         return list(rows)
 
     def transition(self, promotion_id: Any, to_status: str) -> Dict[str, Any]:
@@ -284,20 +286,21 @@ class AttributePromotionService:
                    % (cfg['owner'], value_column, cfg['table'],
                       value_column, cfg['owner']))
             params = [code]
-        rows = self.ds.query(sql, list(params)) or []
+        rows = self._tenant_scoped_query(sql, list(params), table=cfg['table']) or []
 
         table = str(record.get('target_table'))
         column = str(record.get('target_column'))
         updated = 0
         for row in rows:
-            cursor = self.ds.execute(
+            cursor = self._tenant_scoped_execute(
                 'UPDATE %s SET %s = ? WHERE id = ?' % (table, column),
-                [row.get('value'), row.get('owner_id')])
+                [row.get('value'), row.get('owner_id')], table=table)
             updated += max(cursor.rowcount or 0, 0)
         self._commit()
-        self.ds.execute(
+        self._tenant_scoped_execute(
             'UPDATE %s SET backfilled_count = ?, updated_at = ? WHERE id = ?'
-            % PROMOTION_TABLE, [updated, now_iso(), promotion_id])
+            % PROMOTION_TABLE, [updated, now_iso(), promotion_id],
+            table=PROMOTION_TABLE)
         self._commit()
         logger.info('[attribute_promotion] 回填 %s.%s: %s 行',
                     object_type, code, updated)
@@ -308,10 +311,11 @@ class AttributePromotionService:
         record = self.get(promotion_id)
         self._require_status(record, STATUS_BACKFILLED)
         result = self._diff(record)
-        self.ds.execute(
+        self._tenant_scoped_execute(
             'UPDATE %s SET mismatch_count = ?, last_checked_at = ?, '
             'updated_at = ? WHERE id = ?' % PROMOTION_TABLE,
-            [result['mismatched'], now_iso(), now_iso(), promotion_id])
+            [result['mismatched'], now_iso(), now_iso(), promotion_id],
+            table=PROMOTION_TABLE)
         self._commit()
         if result['mismatched']:
             return {
@@ -369,10 +373,11 @@ class AttributePromotionService:
         report: List[Dict[str, Any]] = []
         for record in self.list_by_status(STATUS_ACTIVE):
             result = self._diff(record)
-            self.ds.execute(
+            self._tenant_scoped_execute(
                 'UPDATE %s SET mismatch_count = ?, last_checked_at = ? '
                 'WHERE id = ?' % PROMOTION_TABLE,
-                [result['mismatched'], now_iso(), record.get('id')])
+                [result['mismatched'], now_iso(), record.get('id')],
+                table=PROMOTION_TABLE)
             self._commit()
             report.append({
                 'promotion_id': record.get('id'),
@@ -401,11 +406,13 @@ class AttributePromotionService:
             if cached is not None and cached[0] > now:
                 return set(cached[1])
         try:
-            rows = data_source.query(
+            scoped_sql, scoped_params = apply_tenant_scope(
                 'SELECT attribute_code FROM %s WHERE object_type = ? '
                 "AND status = 'active' AND attribute_code IN (%s)"
                 % (PROMOTION_TABLE, ','.join('?' for _ in code_list)),
-                [object_type] + code_list) or []
+                [object_type] + code_list, PROMOTION_TABLE,
+                data_source=data_source)
+            rows = data_source.query(scoped_sql, scoped_params) or []
         except Exception:  # promotion 表尚未创建
             return set()
         active = {str(row.get('attribute_code')) for row in rows}
@@ -438,13 +445,14 @@ class AttributePromotionService:
             params = [code]
         expected = {
             str(row.get('owner_id')): row.get('value')
-            for row in (self.ds.query(sql, params) or [])
+            for row in (self._tenant_scoped_query(sql, params, table=cfg['table']) or [])
         }
 
         table = str(record.get('target_table'))
         column = str(record.get('target_column'))
-        actual_rows = self.ds.query(
-            'SELECT id AS owner_id, %s AS value FROM %s' % (column, table)) or []
+        actual_rows = self._tenant_scoped_query(
+            'SELECT id AS owner_id, %s AS value FROM %s' % (column, table),
+            table=table) or []
         actual = {str(row.get('owner_id')): row.get('value')
                   for row in actual_rows}
 
@@ -494,6 +502,18 @@ class AttributePromotionService:
             raise AttributePromotionError(
                 f'当前状态为 {current}，该操作要求 {expected}。',
                 rule='promotion_status_conflict', field_name='status')
+
+    def _tenant_scoped_query(self, sql: str, params: Optional[Sequence[Any]] = None,
+                      table: Optional[str] = None) -> List[Dict[str, Any]]:
+        scoped_sql, scoped_params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self.ds.query(scoped_sql, scoped_params) or []
+
+    def _tenant_scoped_execute(self, sql: str, params: Optional[Sequence[Any]] = None,
+                        table: Optional[str] = None) -> Any:
+        scoped_sql, scoped_params = apply_tenant_scope(
+            sql, list(params or []), table, data_source=self.ds)
+        return self.ds.execute(scoped_sql, scoped_params)
 
     def _commit(self) -> None:
         commit = getattr(self.ds, 'commit', None)

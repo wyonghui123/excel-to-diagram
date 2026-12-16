@@ -23,6 +23,8 @@ import logging
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 logger = logging.getLogger(__name__)
 
 
@@ -222,12 +224,15 @@ class PermissionSetService:
     def get_user_permission_sets(self, user_id: int) -> List[Dict]:
         """[P13-T2] 查询用户的所有 Permission Set"""
         try:
+            ups_clause, ups_params = tenant_condition(
+                'user_permission_sets', self._ds, column_prefix='ups.')
+            ups_suffix = (' AND ' + ups_clause) if ups_clause else ''
             cursor = self._ds.execute(
-                """SELECT ps.* FROM permission_sets ps
+                f"""SELECT ps.* FROM permission_sets ps
                    JOIN user_permission_sets ups ON ps.id = ups.permission_set_id
-                   WHERE ups.user_id = ?
+                   WHERE ups.user_id = ?{ups_suffix}
                    ORDER BY ps.id""",
-                [user_id]
+                [user_id] + list(ups_params)
             )
             return [dict(r) for r in cursor.fetchall()]
         except Exception as e:
@@ -282,11 +287,14 @@ class PermissionSetService:
             ).fetchall()}
             use_code_col = 'permission_code' in psp_cols
             if 'role_permissions' in tables:
+                rp_clause, rp_params = tenant_condition(
+                    'role_permissions', self._ds, column_prefix='rp.')
+                rp_suffix = (' AND ' + rp_clause) if rp_clause else ''
                 cursor = self._ds.execute(
-                    """SELECT p.code, p.id FROM permissions p
+                    f"""SELECT p.code, p.id FROM permissions p
                        JOIN role_permissions rp ON rp.permission_id = p.id
-                       WHERE rp.role_id = ?""",
-                    [role_id]
+                       WHERE rp.role_id = ?{rp_suffix}""",
+                    [role_id] + list(rp_params)
                 )
             elif use_code_col:
                 cursor = self._ds.execute(
@@ -347,12 +355,15 @@ class PermissionSetService:
     def user_has_permission_via_set(self, user_id: int, permission: str) -> bool:
         """[P13-T3] 通过 Permission Set 检查用户是否有指定权限"""
         try:
+            ups_clause, ups_params = tenant_condition(
+                'user_permission_sets', self._ds, column_prefix='ups.')
+            ups_suffix = (' AND ' + ups_clause) if ups_clause else ''
             cursor = self._ds.execute(
-                """SELECT COUNT(*) FROM permission_set_permissions psp
+                f"""SELECT COUNT(*) FROM permission_set_permissions psp
                    JOIN user_permission_sets ups
                      ON ups.permission_set_id = psp.permission_set_id
-                   WHERE ups.user_id = ? AND psp.permission_code = ?""",
-                [user_id, permission]
+                   WHERE ups.user_id = ? AND psp.permission_code = ?{ups_suffix}""",
+                [user_id, permission] + list(ups_params)
             )
             row = cursor.fetchone()
             count = row[0] if row else 0

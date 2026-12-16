@@ -26,6 +26,8 @@ import sqlite3
 import sys
 from typing import Dict, List, Optional
 from meta.core.coercion import today_str
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import has_tenant_column
 
 _SQL_DUE = """
 SELECT o.order_no,
@@ -48,7 +50,8 @@ SELECT o.order_no,
   FROM sales_order_schedules s
   JOIN sales_order_lines ol ON ol.id = s.line_id
   JOIN sales_orders o       ON o.id = ol.order_id
- WHERE s.schedule_kind = 'billing'
+ WHERE s.tenant_id = ?
+   AND s.schedule_kind = 'billing'
    AND s.status IN ('planned', 'confirmed')
    AND COALESCE(s.billing_status, 'none') <> 'full'
    AND ol.billing_relevance = 'plan'
@@ -73,7 +76,14 @@ def query_due(db_path: str, as_of: Optional[str] = None) -> List[Dict[str, objec
     as_of = as_of or today_str()
     conn = _connect_readonly(db_path)
     try:
-        rows = conn.execute(_SQL_DUE, [as_of]).fetchall()
+        sql = _SQL_DUE
+        params: List[object] = [as_of]
+        if has_tenant_column(conn, 'sales_order_schedules'):
+            params = [current_tenant_id(), as_of]
+        else:
+            sql = sql.replace(
+                'WHERE s.tenant_id = ?\n   AND ', 'WHERE ', 1)
+        rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
     finally:
         conn.close()

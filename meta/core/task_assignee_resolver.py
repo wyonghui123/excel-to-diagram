@@ -21,6 +21,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 logger = logging.getLogger(__name__)
 
 #: 空池原因（spec §9.5-2）
@@ -116,22 +118,27 @@ def _resolve_role(participant, ctx, ds) -> Resolution:
         return Resolution(
             explain=[_evidence('approver_ref', 'exists', None, None, False)],
             source='user_permission_sets', reason=REASON_NO_MEMBER)
+    ups_clause, ups_params = tenant_condition(
+        'user_permission_sets', ds, column_prefix='ups.')
+    ups_suffix = (' AND ' + ups_clause) if ups_clause else ''
     rows = _query(
         ds,
-        'SELECT DISTINCT u.{username} AS username FROM {users} u '
-        'JOIN user_permission_sets ups ON ups.user_id = u.id '
-        'JOIN {permission_sets} ps ON ps.id = ups.permission_set_id '
-        "WHERE ps.{code} IN ({0}) "
-        "AND COALESCE(u.{status}, 'active') = 'active' "
-        'ORDER BY u.{username}'.format(
+        ('SELECT DISTINCT u.{username} AS username FROM {users} u '
+         'JOIN user_permission_sets ups ON ups.user_id = u.id '
+         'JOIN {permission_sets} ps ON ps.id = ups.permission_set_id '
+         "WHERE ps.{code} IN ({0}) "
+         "AND COALESCE(u.{status}, 'active') = 'active'"
+         '{tenant_suffix} '
+         'ORDER BY u.{username}').format(
             _placeholders(codes),
             # user_permission_sets 为平台内核表，表名/列名不随 BO 元模型走
             username=_col('user', 'username'),
             users=_table('user'),
             permission_sets=_table('permission_set'),
             code=_col('permission_set', 'code'),
-            status=_col('user', 'status')),
-        codes)
+            status=_col('user', 'status'),
+            tenant_suffix=ups_suffix),
+        list(codes) + list(ups_params))
     candidates = [r['username'] for r in rows if r.get('username')]
     if candidates:
         return Resolution(
@@ -196,10 +203,14 @@ def _resolve_org(participant, ctx, ds) -> Resolution:
         return Resolution(
             explain=[_evidence('approver_ref', 'exists', None, None, False)],
             source='org_members', reason=REASON_NO_MEMBER)
-    params = list(refs) + list(refs)  # code 与 id 两处占位
+    orgs_table = _table('org')
+    o_clause, o_params = tenant_condition(
+        orgs_table, ds, column_prefix='o.')
+    o_suffix = (' AND ' + o_clause) if o_clause else ''
+    params = list(refs) + list(refs) + list(o_params)  # code 与 id 两处占位
     cols = dict(
         ph=_placeholders(refs),
-        orgs=_table('org'),
+        orgs=orgs_table,
         org_code=_col('org', 'code'),
         parent_id=_col('org', 'parent_id'),
         org_members=_table('org_member'),
@@ -208,13 +219,15 @@ def _resolve_org(participant, ctx, ds) -> Resolution:
         users=_table('user'),
         username=_col('user', 'username'),
         user_status=_col('user', 'status'))
-    match = 'o.{org_code} IN ({ph}) OR CAST(o.id AS TEXT) IN ({ph})'.format(**cols)
+    match = ('o.{org_code} IN ({ph}) OR CAST(o.id AS TEXT) IN ({ph})'
+             .format(**cols) + o_suffix)
     if scope == 'descendants':
         sql = (
             'WITH RECURSIVE scope_orgs(id) AS ('
             ' SELECT o.id FROM {orgs} o WHERE ' + match + ' UNION '
             ' SELECT child.id FROM {orgs} child '
             ' JOIN scope_orgs parent ON child.{parent_id} = parent.id'
+            ' /* tenant_id: 锚点已按 o.tenant_id 过滤 */'
             ') '
             'SELECT DISTINCT u.{username} AS username FROM scope_orgs s '
             'JOIN {org_members} m ON m.{om_org_id} = s.id '

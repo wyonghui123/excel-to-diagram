@@ -339,10 +339,14 @@ class ConfigRuleGuardService:
     # ---------- 查询（可覆写，便于单测注入）----------
 
     def _fetch_structure_role(self, structure_id: Any) -> str:
+        from meta.core.tenant_sql_guard import tenant_condition
+        i_clause, i_params = tenant_condition(
+            'items', self.ds, column_prefix='i.')
+        i_extra = (' AND ' + i_clause) if i_clause else ''
         sql = (f"SELECT i.structure_role AS role FROM {_STRUCTURE_TABLE} s "
-               f"JOIN items i ON i.id = s.item_id WHERE s.id = ?")
+               f"JOIN items i ON i.id = s.item_id WHERE s.id = ?" + i_extra)
         try:
-            rows = self.ds.query(sql, [structure_id])
+            rows = self.ds.query(sql, [structure_id] + i_params)
         except Exception as e:  # fail-open
             logger.warning(f'[config_rule_guard] 读取结构角色失败: {e}')
             return ''

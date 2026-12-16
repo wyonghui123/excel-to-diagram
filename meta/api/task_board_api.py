@@ -69,6 +69,7 @@ LEFT JOIN handling_units hu ON hu.id = wt.hu_id
 LEFT JOIN batches b ON b.id = wt.batch_id
 LEFT JOIN waves w ON w.id = wt.wave_id
 LEFT JOIN task_groups tg ON tg.id = t.group_id
+WHERE COALESCE(t.tenant_id, 1) = ?
 """
 
 
@@ -150,7 +151,7 @@ def _build_where(task_kind, status, work_area_id, wave_id, group_id, item_id,
         where.append("t.group_id = ?"); params.append(int(group_id))
     if item_id:
         where.append("wt.item_id = ?"); params.append(int(item_id))
-    return "WHERE " + " AND ".join(where), params
+    return " AND " + " AND ".join(where), params
 
 
 _PRIORITY_RANK = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3}
@@ -325,6 +326,7 @@ def task_board_list(*, user, data_source=None, task_kind=None, status=None,
                       else admitted & set(task_kinds))
     where, params = _build_where(
         task_kind, status, work_area_id, wave_id, group_id, item_id, task_kinds)
+    params = [current_tenant_id()] + list(params)
     try:
         page = int(page)
         page_size = int(page_size)

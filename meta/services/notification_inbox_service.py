@@ -15,6 +15,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.change_event_types import (
     DEFAULT_RETENTION_DAYS,
     EVENT_TYPE_LABELS,
@@ -341,24 +342,24 @@ class NotificationInboxService:
             params.extend(['%' + keyword + '%', '%' + keyword + '%'])
 
         where_sql = ' AND '.join(where)
-        total = _scalar(self.ds.execute(
+        count_sql, count_params = apply_tenant_scope(
             'SELECT COUNT(*) FROM %s WHERE %s' % (INBOX_TABLE, where_sql),
-            tuple(params),
-        ))
-        cursor = self.ds.execute(
+            tuple(params), INBOX_TABLE, data_source=self.ds)
+        total = _scalar(self.ds.execute(count_sql, count_params))
+        list_sql, list_params = apply_tenant_scope(
             'SELECT * FROM %s WHERE %s ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
             % (INBOX_TABLE, where_sql),
-            tuple(params + [page_size, offset]),
-        )
+            params + [page_size, offset], INBOX_TABLE, data_source=self.ds)
+        cursor = self.ds.execute(list_sql, tuple(list_params))
         return _rows(cursor), total
 
     def unread_count(self, user_id: Any) -> int:
         """未读数（排除已忽略）。"""
-        return _scalar(self.ds.execute(
+        sql, params = apply_tenant_scope(
             'SELECT COUNT(*) FROM %s WHERE user_id = ? '
             'AND read_at IS NULL AND dismissed_at IS NULL' % INBOX_TABLE,
-            (int(user_id),),
-        ))
+            (int(user_id),), INBOX_TABLE, data_source=self.ds)
+        return _scalar(self.ds.execute(sql, params))
 
     # ------------------------------------------------------------------ 状态
     def mark_read(self, user_id: Any, inbox_id: Any) -> Optional[Dict[str, Any]]:
@@ -387,10 +388,11 @@ class NotificationInboxService:
         if event_type:
             where.append('event_type = ?')
             params.append(normalize(event_type) or event_type)
-        cursor = self.ds.execute(
-            'UPDATE %s SET read_at = ? WHERE %s' % (INBOX_TABLE, ' AND '.join(where)),
-            tuple([_now()] + params),
-        )
+        sql, scoped_params = apply_tenant_scope(
+            'UPDATE %s SET read_at = ? WHERE %s'
+            % (INBOX_TABLE, ' AND '.join(where)),
+            [_now()] + params, INBOX_TABLE, data_source=self.ds)
+        cursor = self.ds.execute(sql, tuple(scoped_params))
         return int(getattr(cursor, 'rowcount', 0) or 0)
 
     def dismiss(self, user_id: Any, inbox_id: Any) -> Optional[Dict[str, Any]]:

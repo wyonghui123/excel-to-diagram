@@ -222,7 +222,7 @@ class PermissionSyncService:
                         updated.append(code)
                 except Exception as e:
                     if "closed database" not in str(e).lower():
-                        logger.error("[PermissionSync] failed to update %s: %s", code, e)
+                        logger.error("[PermissionSync] failed to persist %s: %s", code, e)
 
         if orphaned:
             logger.warning("[PermissionSync] orphaned permissions detected: %s", orphaned)

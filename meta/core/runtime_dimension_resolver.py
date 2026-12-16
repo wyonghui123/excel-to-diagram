@@ -301,13 +301,23 @@ class RuntimeDimensionResolver:
                 if get_resolver_mode() == 'new':
                     from meta.core.permission_grant_resolver import resolve_permission_set_ids
                     return resolve_permission_set_ids(conn, user_id)
+                from meta.core.tenant_sql_guard import tenant_condition
+                ugm_clause, ugm_params = tenant_condition(
+                    'org_members', conn, column_prefix='ugm.')
+                gr_clause, gr_params = tenant_condition(
+                    'org_permission_sets', conn, column_prefix='gr.')
+                extra = ''
+                if ugm_clause:
+                    extra += ' AND ' + ugm_clause
+                if gr_clause:
+                    extra += ' AND ' + gr_clause
                 cursor = conn.cursor()
                 cursor.execute("""
                     SELECT DISTINCT gr.permission_set_id
                     FROM org_members ugm
                     JOIN org_permission_sets gr ON ugm.org_id = gr.org_id
                     WHERE ugm.user_id = ?
-                """, (user_id,))
+                """ + extra, tuple([user_id] + ugm_params + gr_params))
                 roles = [row[0] for row in cursor.fetchall()]
                 from meta.core.permission_grant_resolver import shadow_compare
                 shadow_compare('runtime_dimension_resolver', conn, user_id, roles)

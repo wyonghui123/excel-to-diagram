@@ -219,13 +219,17 @@ class PermissionBundleService:
         user_bundles = []
         
         # 获取用户的功能权限
+        from meta.core.tenant_sql_guard import tenant_condition
+        ur_clause, ur_params = tenant_condition(
+            'user_permission_sets', self.ds, column_prefix='ur.')
+        ur_extra = (' AND ' + ur_clause) if ur_clause else ''
         cursor = self.ds.execute("""
             SELECT DISTINCT p.code
             FROM permissions p
             INNER JOIN permission_set_permissions rp ON p.id = rp.permission_id
             INNER JOIN user_permission_sets ur ON rp.permission_set_id = ur.permission_set_id
             WHERE ur.user_id = ?
-        """, [user_id])
+        """ + ur_extra, [user_id] + ur_params)
         user_perms = set(row[0] for row in cursor.fetchall())
         
         for bundle in bundles:

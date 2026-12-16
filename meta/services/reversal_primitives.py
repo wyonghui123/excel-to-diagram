@@ -258,11 +258,15 @@ def reservation_release_by_demand(ds, args, ctx) -> Dict[str, Any]:
     qty = args.get("qty")
     if qty in (None, ""):
         try:
-            rows = ds.query(
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+            res_sql, res_params = apply_tenant_scope(
                 "SELECT qty_fulfilled FROM %s WHERE demand_object_type = ? "
-                "AND demand_object_id = ? AND status IN (?, ?)" % RESERVATION_TABLE,
+                "AND demand_object_id = ? AND status IN (?, ?)"
+                % RESERVATION_TABLE,
                 [demand_type, demand_id, STATUS_PARTIALLY_FULFILLED,
-                 STATUS_FULFILLED])
+                 STATUS_FULFILLED],
+                RESERVATION_TABLE, data_source=ds)
+            rows = ds.query(res_sql, res_params)
         except Exception as exc:  # noqa: BLE001 - 预留表缺失时视为无事实
             logger.warning("[reversal] 预留回退查询跳过: %s", exc)
             return {"count": 0, "unfulfilled": 0.0}

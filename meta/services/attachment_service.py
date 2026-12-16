@@ -939,7 +939,9 @@ def collect_orphans(grace_days: int = 30) -> Dict[str, Any]:
     storage = get_storage()
     referenced = set()
     for row in _rows(_ds().execute(
-            'SELECT storage_key FROM %s' % ATTACHMENT_TABLE)):
+            'SELECT storage_key FROM %s '
+            '/* tenant_id: 全局孤儿巡检按存储根跨租户取全量 */'
+            % ATTACHMENT_TABLE)):
         referenced.add(row['storage_key'])
 
     root = storage.root

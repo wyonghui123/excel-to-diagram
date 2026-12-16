@@ -54,8 +54,11 @@ def upsert_children(ds: Any, table: str, *, parent_field: str, parent_id: Any,
                              % (table, key_field, key, index))
         seen[normalized] = index
 
-    existing = ds.query('SELECT * FROM %s WHERE %s = ?' % (table, parent_field),
-                        [parent_id])
+    from meta.core.tenant_sql_guard import apply_tenant_scope
+    existing_sql, existing_params = apply_tenant_scope(
+        'SELECT * FROM %s WHERE %s = ?' % (table, parent_field),
+        [parent_id], table, data_source=ds)
+    existing = ds.query(existing_sql, existing_params)
     existing_by_key = {}
     for record in existing:
         key = record.get(key_field)

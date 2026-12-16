@@ -349,11 +349,16 @@ class PurchaseContractInvoiceGenerator:
             raise PurchaseContractInvoiceError(
                 '合同缺少供应商，无法生成发票', 'VENDOR_ACCOUNT_MISSING')
         try:
+            from meta.core.tenant_sql_guard import tenant_condition
+            pr_clause, pr_params = tenant_condition(
+                'party_relations', self.ds, column_prefix='pr.')
+            pr_extra = (' AND ' + pr_clause) if pr_clause else ''
             rows = self.ds.query(
                 'SELECT va.id FROM vendor_accounts va '
                 'JOIN party_relations pr ON pr.id = va.relation_id '
-                "WHERE pr.role = 'vendor' AND pr.party2_id = ? "
-                'ORDER BY va.id LIMIT 1', [party_id])
+                "WHERE pr.role = 'vendor' AND pr.party2_id = ?"
+                + pr_extra +
+                ' ORDER BY va.id LIMIT 1', [party_id] + pr_params)
         except Exception:  # noqa: BLE001 - 表缺失按无档案处理
             rows = []
         if not rows:

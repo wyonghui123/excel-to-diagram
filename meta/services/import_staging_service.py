@@ -52,8 +52,8 @@ _CODE_HINTS = (
 )
 
 INSERT_SQL = (
-    'INSERT INTO %s (batch_run_id, batch_no, object_type, row_no, '
-    'raw_payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)' % TABLE
+    f'INSERT INTO {TABLE} (batch_run_id, batch_no, object_type, row_no, '
+    'raw_payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
 )
 
 

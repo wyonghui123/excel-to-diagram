@@ -139,10 +139,13 @@ class LineGuardInterceptor(Interceptor):
         if not table:
             return []
         try:
+            from meta.core.tenant_sql_guard import apply_tenant_scope
             exclude = int(exclude_id) if exclude_id not in (None, '') else 0
-            return data_source.query(
+            sql, params = apply_tenant_scope(
                 'SELECT id, line_no FROM %s WHERE %s = ? AND id <> ?'
-                % (table, parent_field), [parent_id, exclude])
+                % (table, parent_field), [parent_id, exclude],
+                table, data_source=data_source)
+            return data_source.query(sql, params)
         except Exception as error:  # noqa: BLE001 - 查询失败不阻断写入
             logger.warning('[LineGuard] 兄弟行号查询失败: %s', error)
             return []

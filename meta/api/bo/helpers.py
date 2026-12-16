@@ -2,6 +2,7 @@
 """bo_api 内部业务辅助函数（T13 拆分）。"""
 
 from meta.api.bo.common import *  # noqa: F401,F403
+from meta.core.tenant_sql_guard import tenant_condition
 
 def _attach_change_history(record: dict, object_type: str, obj_id) -> None:
     """[FIX 2026-06-09] 为 v2 BO 读取响应附加 change_history (含子对象/关联操作)
@@ -114,14 +115,18 @@ def _attach_shipment_inventory_mode(data):
     shipment_id = data['id']
     try:
         ds = _get_data_source()
+        o_clause, o_params = tenant_condition(
+            'sales_orders', ds, column_prefix='o.')
+        o_extra = (' AND ' + o_clause) if o_clause else ''
         category_rows = ds.query(
             'SELECT COALESCE(NULLIF(t.document_category, \'\'), '
             '       ot.document_category, \'\') AS category '
             'FROM shipments s '
             'LEFT JOIN type_definitions t ON t.id = s.document_type_id '
-            'LEFT JOIN sales_orders o ON o.id = s.order_id '
+            'LEFT JOIN sales_orders o ON o.id = s.order_id'
+            + o_extra + ' '
             'LEFT JOIN type_definitions ot ON ot.id = o.document_type_id '
-            'WHERE s.id = ?', [shipment_id])
+            'WHERE s.id = ?', [shipment_id] + o_params)
         category = str((category_rows[0] or {}).get('category') or '').lower() \
             if category_rows else ''
         if category != 'return':
@@ -198,12 +203,21 @@ def _check_single_bo_in_dim_scope(object_type: str, obj_id: int):
                 logger.debug(f'[_check_single_bo_in_dim_scope] owner check failed: {e}')
 
         # 拿 user 的所有 permission_set_id
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', ds, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cursor = ds.execute(
             """SELECT DISTINCT gr.permission_set_id
                FROM org_permission_sets gr
                JOIN org_members ugm ON gr.org_id = ugm.org_id
-               WHERE ugm.user_id = ?""",
-            [user_id]
+               WHERE ugm.user_id = ?""" + extra,
+            [user_id] + gr_params + ugm_params
         )
         role_ids = [row[0] for row in cursor.fetchall()]
         if not role_ids:

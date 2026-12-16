@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from meta.core.amount_errors import SalesOrderAmountError
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.vendor_invoice_match.helpers import (
     Any,
     ControlParameterResolver,
@@ -157,12 +158,23 @@ class PolicyMixin:
         if schedule_id in (None, ''):
             return False
         try:
-            rows = self.ds.query(
+            ps_sql, ps_params = tenant_condition(
+                'purchase_order_schedules', self.ds, column_prefix='ps.')
+            pl_sql, pl_params = tenant_condition(
+                'purchase_order_lines', self.ds, column_prefix='pl.')
+            sql = (
                 'SELECT ps.schedule_kind, '
                 'COALESCE(pl.service_acceptance_required, 0) AS acceptance_required '
                 'FROM purchase_order_schedules ps '
                 'JOIN purchase_order_lines pl ON pl.id = ps.line_id '
-                'WHERE ps.id = ?', [_int(schedule_id)])
+                'WHERE ps.id = ?'
+            )
+            if ps_sql:
+                sql += ' AND ' + ps_sql
+            if pl_sql:
+                sql += ' AND ' + pl_sql
+            rows = self.ds.query(
+                sql, [_int(schedule_id)] + list(ps_params) + list(pl_params))
         except Exception as exc:
             logger.debug('[vendor_invoice] 判定服务 2-way 失败: %s', exc)
             return False

@@ -968,10 +968,13 @@ class ConfigAdapter:
                 continue
 
             try:
-                self.data_source.execute(
+                from meta.core.tenant_sql_guard import apply_tenant_scope
+                rollback_sql, rollback_params = apply_tenant_scope(
                     "UPDATE %s SET status = ?, rollback_ref = ? WHERE id = ?"
                     % _TABLE,
-                    (STATUS_ROLLED_BACK, current_version, row.get('id')))
+                    (STATUS_ROLLED_BACK, current_version, row.get('id')),
+                    _TABLE, data_source=self.data_source)
+                self.data_source.execute(rollback_sql, rollback_params)
             except Exception as exc:  # noqa: BLE001 - 登记失败按回滚失败上报
                 logger.warning('[migration] rollback 登记失败 app=%s: %s',
                                app_id, exc)

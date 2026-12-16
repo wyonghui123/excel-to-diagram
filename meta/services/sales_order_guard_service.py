@@ -142,7 +142,7 @@ from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
 from meta.core.coercion import as_decimal, as_float, is_blank
 from meta.core.declaration_loader import load_declaration
 from meta.core.field_freeze import assert_unlocked, policies_for
-from meta.core.tenant_sql_guard import append_tenant_condition
+from meta.core.tenant_sql_guard import append_tenant_condition, tenant_condition
 from meta.core.feature_flags import is_enabled
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
@@ -1769,14 +1769,30 @@ class SalesOrderGuardService(ServiceGuard):
         if _is_blank(line_id):
             return False
         try:
-            rows = self.ds.query(
+            ci_sql, ci_params = tenant_condition(
+                'customer_invoices', self.ds, column_prefix='ci.')
+            cil_sql, cil_params = tenant_condition(
+                'customer_invoice_lines', self.ds, column_prefix='cil.')
+            sch_sql, sch_params = tenant_condition(
+                'sales_order_schedules', self.ds)
+            sub = ('SELECT id FROM sales_order_schedules WHERE line_id = ?')
+            if sch_sql:
+                sub += ' AND ' + sch_sql
+            sql = (
                 'SELECT 1 AS hit FROM customer_invoice_lines cil '
-                'LEFT JOIN customer_invoices ci ON ci.id = cil.invoice_id '
-                'WHERE (cil.order_line_id = ? OR cil.schedule_id IN ('
-                '        SELECT id FROM sales_order_schedules '
-                '        WHERE line_id = ?)) '
-                "  AND COALESCE(ci.status, '') NOT IN ('cancelled', 'reversed') "
-                'LIMIT 1', [line_id, line_id])
+                'LEFT JOIN customer_invoices ci ON ci.id = cil.invoice_id'
+                ' WHERE (cil.order_line_id = ? OR cil.schedule_id IN ('
+                + sub + ')) '
+                "  AND COALESCE(ci.status, '') NOT IN ('cancelled', 'reversed')"
+            )
+            if ci_sql:
+                sql += ' AND ' + ci_sql
+            if cil_sql:
+                sql += ' AND ' + cil_sql
+            sql += ' LIMIT 1'
+            rows = self.ds.query(
+                sql,
+                [line_id, line_id, *sch_params, *ci_params, *cil_params])
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
                 f'[sales_order_guard] 读取订单行 {line_id} 发票引用失败: {e}')

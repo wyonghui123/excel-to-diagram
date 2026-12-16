@@ -165,7 +165,9 @@ def transit_balance(ds: Any, org_id: Any, location_id: Any,
     if not org_id or not location_id:
         return {}
     sql = ('SELECT item_id, COALESCE(SUM(qty_on_hand), 0) AS qty '
-           'FROM %s WHERE org_id = ? AND location_id = ?' % _BALANCE_TABLE)
+           'FROM %s WHERE org_id = ? AND location_id = ? '
+           '/* tenant_id: 平台级日结对账跨租户按 org/location 定位 */'
+           % _BALANCE_TABLE)
     params: List[Any] = [org_id, location_id]
     if item_id is not None:
         sql += ' AND item_id = ?'
@@ -253,6 +255,7 @@ def reconcile(ds: Any, limit: int = 500,
         "       COUNT(DISTINCT d.id) AS delivery_count, "
         "       COALESCE(SUM(l.planned_qty), 0) AS derived_qty "
         "FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id "
+        "/* tenant_id: 平台级日结对账跨租户聚合 */ "
         "WHERE d.transit_mode = 'inventory' AND d.shipped_at IS NOT NULL "
         "AND d.arrived_at IS NULL "
         "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "

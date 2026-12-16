@@ -318,12 +318,22 @@ def _apply_scope_filter(object_type: str, conditions):
         from meta.services.dimension_scope_engine import DimensionScopeEngine
         engine = DimensionScopeEngine(_data_source)
         # 查 user 的 role_ids
+        from meta.core.tenant_sql_guard import tenant_condition
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', _data_source, column_prefix='gr.')
+        ugm_clause, ugm_params = tenant_condition(
+            'org_members', _data_source, column_prefix='ugm.')
+        extra = ''
+        if gr_clause:
+            extra += ' AND ' + gr_clause
+        if ugm_clause:
+            extra += ' AND ' + ugm_clause
         cur = _data_source.execute(
             """SELECT DISTINCT gr.permission_set_id
                FROM org_permission_sets gr
                JOIN org_members ugm ON gr.org_id = ugm.org_id
-               WHERE ugm.user_id = ?""",
-            [user_id]
+               WHERE ugm.user_id = ?""" + extra,
+            [user_id] + gr_params + ugm_params
         )
         role_ids = [row[0] for row in cur.fetchall()]
         # 查 role 是否有 dimension scope

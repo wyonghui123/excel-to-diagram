@@ -27,6 +27,7 @@ import time
 from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -339,10 +340,11 @@ class AttributeProvider:
                                table, column)
                 continue
             try:
-                values = self.ds.query(
+                promoted_sql, promoted_params = apply_tenant_scope(
                     'SELECT id AS owner_id, %s AS value FROM %s '
                     'WHERE id IN (%s)' % (column, table, id_marks),
-                    list(ids)) or []
+                    list(ids), table, data_source=self.ds)
+                values = self.ds.query(promoted_sql, promoted_params) or []
             except Exception as exc:
                 logger.warning('[attribute_provider] 已提升属性读取失败 %s.%s: %s',
                                table, column, exc)
@@ -390,21 +392,24 @@ class AttributeProvider:
 
         if 'attr_code' in columns:
             # item 形状：无 tenant_id，编码在值行上
+            v_clause, v_params = tenant_condition(
+                table, self.ds, column_prefix='v.')
+            clause_sql = (' AND ' + v_clause) if v_clause else ''
             if org_id is None:
                 order = 'v.%s, (v.org_id IS NOT NULL), v.id' % owner
-                params: List[Any] = list(ids) + list(codes)
+                params: List[Any] = list(ids) + list(codes) + list(v_params)
             else:
                 order = ('v.%s, CASE WHEN v.org_id = ? THEN 0 '
                          'WHEN v.org_id IS NULL THEN 1 ELSE 2 END, v.id' % owner)
-                # 占位符顺序：WHERE ids → WHERE codes → ORDER BY org
-                params = list(ids) + list(codes) + [org_id]
+                # 占位符顺序：WHERE ids → WHERE codes → WHERE tenant → ORDER BY org
+                params = list(ids) + list(codes) + list(v_params) + [org_id]
             sql = (
                 'SELECT v.%s AS owner_id, v.attr_code AS code, v.attribute_id, '
                 '%s FROM %s v '
-                'WHERE v.%s IN (%s) AND v.attr_code IN (%s) '
+                'WHERE v.%s IN (%s) AND v.attr_code IN (%s)%s '
                 'ORDER BY %s' % (
                     owner, select_values, table, owner, id_marks, code_marks,
-                    order)
+                    clause_sql, order)
             )
         else:
             # party/batch 形状：编码在定义上，值行带 tenant_id / seq

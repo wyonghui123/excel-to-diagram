@@ -151,11 +151,26 @@ def _fetch(ds: Any, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]
     return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
 
+def _tenant_scoped_fetch(ds: Any, sql: str,
+                         params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
+    """巡检查询统一租户口径（enforce 改写；最小测试库缺 tenant_id 列自动跳过）。"""
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_rewriter import rewrite_sql
+    scoped_sql, scoped_params = rewrite_sql(
+        sql, list(params), tenant_id=current_tenant_id(), mode='enforce',
+        data_source=ds)
+    return _fetch(ds, scoped_sql, scoped_params)
+
+
 def _table_exists(ds: Any, table: str) -> bool:
     try:
-        _fetch(ds, 'SELECT 1 FROM %s LIMIT 1' % table)
-        return True
-    except Exception:  # noqa: BLE001 —— 缺表时 sqlite 抛 OperationalError
+        rows = _fetch(
+            ds,
+            "SELECT name FROM sqlite_master "
+            "WHERE type IN ('table', 'view') AND name = ?",
+            (table,))
+        return bool(rows)
+    except Exception:  # noqa: BLE001 —— 探测失败按缺表处理
         return False
 
 
@@ -163,8 +178,8 @@ def _column_exists(ds: Any, table: str, column: str) -> bool:
     if not _table_exists(ds, table):
         return False
     try:
-        _fetch(ds, 'SELECT %s FROM %s LIMIT 1' % (column, table))
-        return True
+        rows = _fetch(ds, 'PRAGMA table_info("%s")' % table)
+        return any(row.get('name') == column for row in rows)
     except Exception:  # noqa: BLE001
         return False
 
@@ -396,7 +411,7 @@ def _check_c7(ds: Any, page_size: int) -> CheckResult:
            '  AND l.id IS NULL AND t.id > ? ORDER BY t.id LIMIT ?')
     last_id = 0
     while True:
-        rows = _fetch(ds, sql, (last_id, page_size))
+        rows = _tenant_scoped_fetch(ds, sql, (last_id, page_size))
         if not rows:
             break
         for row in rows:
@@ -424,8 +439,9 @@ def _check_c8(ds: Any, org: Optional[int], page_size: int) -> CheckResult:
            '  AND l.id > ? ORDER BY l.id LIMIT ?' % (placeholders, clause))
     last_id = 0
     while True:
-        rows = _fetch(ds, sql,
-                      INACTIVE_TASK_STATUSES + tuple(params) + (last_id, page_size))
+        rows = _tenant_scoped_fetch(
+            ds, sql,
+            INACTIVE_TASK_STATUSES + tuple(params) + (last_id, page_size))
         if not rows:
             break
         for row in rows:
@@ -615,7 +631,7 @@ def _check_c12(ds: Any) -> CheckResult:
         '    WHERE rl.order_line_id = s.order_line_id '
         "      AND COALESCE(rl.status, 'posted') = 'posted'), 0) + ? "
         'ORDER BY s.order_line_id' % _service_po_line_ids_sql())
-    for row in _fetch(ds, sql, (EPS,)):
+    for row in _tenant_scoped_fetch(ds, sql, (EPS,)):
         result.scanned += 1
         result.add(purchase_order_line_id=row.get('order_line_id'),
                    invoiced_qty=row.get('invoiced'),
@@ -744,7 +760,7 @@ def _check_c17(ds: Any) -> CheckResult:
         'HAVING ABS(COALESCE(t.total_hours, 0) '
         '           - COALESCE(SUM(COALESCE(te.minutes, 0)), 0) / 60.0) > ? '
         'ORDER BY t.id')
-    for row in _fetch(ds, sql, (EPS,)):
+    for row in _tenant_scoped_fetch(ds, sql, (EPS,)):
         result.scanned += 1
         result.add(timesheet_id=row.get('id'),
                    stored=row.get('total_hours'),
@@ -776,7 +792,7 @@ def _check_c18(ds: Any) -> CheckResult:
         '          COALESCE((SELECT SUM(COALESCE(d.%s, 0)) FROM %s d '
         '                    WHERE d.invoice_id = i.id), 0)) > ? '
         'ORDER BY i.id' % (amount_col, detail, amount_col, detail))
-    for row in _fetch(ds, sql, (EPS,)):
+    for row in _tenant_scoped_fetch(ds, sql, (EPS,)):
         result.scanned += 1
         result.add(invoice_id=row.get('id'), stored=row.get('stored'),
                    expected=row.get('detail_amount'))
@@ -848,7 +864,7 @@ def _check_c19(ds: Any, org: Optional[int]) -> CheckResult:
                                        kind_filter, clause))
         last_id = 0
         while True:
-            rows = _fetch(ds, sql, tuple(params) + (last_id, 500))
+            rows = _tenant_scoped_fetch(ds, sql, tuple(params) + (last_id, 500))
             if not rows:
                 break
             for row in rows:
@@ -900,7 +916,7 @@ def _check_c20(ds: Any, include_p7: bool) -> CheckResult:
         '                    WHERE te.resource_id = h.resource_id '
         '                      AND te.work_date = h.work_date), 0)) > ? '
         'ORDER BY h.resource_id, h.work_date' % table)
-    for row in _fetch(ds, sql, (RECONCILIATION_TOLERANCE_MINUTES,)):
+    for row in _tenant_scoped_fetch(ds, sql, (RECONCILIATION_TOLERANCE_MINUTES,)):
         result.scanned += 1
         result.add(resource_id=row.get('resource_id'),
                    work_date=row.get('work_date'),
@@ -929,7 +945,7 @@ def _check_c21(ds: Any) -> CheckResult:
         '  AND COALESCE(a.source_system, \'\') <> COALESCE(b.source_system, \'\') '
         '  AND a.started_at < b.ended_at AND b.started_at < a.ended_at '
         'ORDER BY a.id, b.id')
-    for row in _fetch(ds, sql):
+    for row in _tenant_scoped_fetch(ds, sql):
         result.scanned += 1
         result.add(left_entry_id=row.get('left_id'),
                    right_entry_id=row.get('right_id'),
@@ -964,7 +980,7 @@ def _check_c22(ds: Any) -> CheckResult:
         'LEFT JOIN batches b ON b.id = l.lot_id '
         'WHERE l.lot_id IS NOT NULL AND l.lot_id <> 0 AND b.id IS NULL '
         'ORDER BY l.id')
-    for row in _fetch(ds, sql):
+    for row in _tenant_scoped_fetch(ds, sql):
         result.scanned += 1
         result.add(line_id=row.get('line_id'),
                    fulfillment_line_no=row.get('fulfillment_line_no'),
@@ -1003,7 +1019,7 @@ def _check_c23(ds: Any) -> CheckResult:
         '     AND t.line_id = l.line_id) '
         'ORDER BY l.doc_id, l.line_id'
         % (SERIAL_TX_TABLE, SERIAL_LINK_TABLE, SERIAL_TX_TABLE))
-    for row in _fetch(ds, sql, (FULFILLMENT_LINE_LINK_DOC_TYPE,)):
+    for row in _tenant_scoped_fetch(ds, sql, (FULFILLMENT_LINE_LINK_DOC_TYPE,)):
         result.scanned += 1
         result.add(doc_type=row.get('doc_type'), doc_id=row.get('doc_id'),
                    line_id=row.get('line_id'),
@@ -1029,7 +1045,7 @@ def _check_c24(ds: Any) -> CheckResult:
         'WHERE l.packing_unit_id IS NOT NULL AND l.packing_unit_id <> 0 '
         '  AND h.id IS NULL '
         'ORDER BY l.id' % HU_TABLE)
-    for row in _fetch(ds, dangling_sql):
+    for row in _tenant_scoped_fetch(ds, dangling_sql):
         result.scanned += 1
         result.add(line_id=row.get('line_id'),
                    fulfillment_line_no=row.get('fulfillment_line_no'),
@@ -1042,7 +1058,7 @@ def _check_c24(ds: Any) -> CheckResult:
             and _column_exists(ds, HU_LINK_VIEW, 'doc_id')):
         result.note = 'HU 关联视图未接入，仅校验装箱单元存在性'
         return result
-    linked_rows = _fetch(
+    linked_rows = _tenant_scoped_fetch(
         ds, 'SELECT 1 FROM %s WHERE doc_type IN (?, ?) LIMIT 1' % HU_LINK_VIEW,
         ('fulfillment_order', 'fulfillment_order_line'))
     if not linked_rows:
@@ -1059,8 +1075,9 @@ def _check_c24(ds: Any) -> CheckResult:
         '      (v.doc_type = ? AND v.doc_id = l.fulfillment_order_id) OR '
         '      (v.doc_type = ? AND v.doc_id = l.id))) '
         'ORDER BY l.id' % (HU_TABLE, HU_LINK_VIEW))
-    for row in _fetch(ds, unlinked_sql,
-                      ('fulfillment_order', 'fulfillment_order_line')):
+    for row in _tenant_scoped_fetch(
+            ds, unlinked_sql,
+            ('fulfillment_order', 'fulfillment_order_line')):
         result.scanned += 1
         result.add(line_id=row.get('line_id'),
                    fulfillment_line_no=row.get('fulfillment_line_no'),

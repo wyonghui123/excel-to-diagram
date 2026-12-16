@@ -290,11 +290,16 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
                 '类型声明的序列 {0} 未在 seeds.numbering 中'.format(expected),
                 '在 seeds.numbering 补充 {0}'.format(expected)))
             continue
+        from meta.core.tenant_sql_guard import tenant_condition
+        ns_clause, ns_params = tenant_condition(
+            'number_sequences', handle, column_prefix='ns.')
+        ns_extra = (' AND ' + ns_clause) if ns_clause else ''
         row = handle.execute(
             'SELECT ns.code FROM type_definitions td '
-            'LEFT JOIN number_sequences ns ON ns.id = td.number_sequence_id '
-            'WHERE td.scope_bo=? AND td.level=? AND td.code=?',
-            (decl.bo, level, item.get('code'))).fetchone()
+            'LEFT JOIN number_sequences ns ON ns.id = td.number_sequence_id'
+            + ns_extra +
+            ' WHERE td.scope_bo=? AND td.level=? AND td.code=?',
+            tuple(list(ns_params) + [decl.bo, level, item.get('code')])).fetchone()
         if row is None:
             continue  # 类型缺失已由上方 types 校验报 ERROR
         if row[0] != expected:

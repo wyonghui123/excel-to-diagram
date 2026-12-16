@@ -22,6 +22,7 @@ from .errors import MigrationError
 from .profile import apply_rename, build_steps, derive_profile, load_profile
 from .protocol import MigrationPlan, StepResult, VerificationReport
 from meta.core.coercion import now_iso
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,11 @@ class DataAdapter:
             return current_tenant_id() or 0
         except Exception:  # noqa: BLE001 - 无租户上下文按 0 归档
             return 0
+
+    def _scoped_sql(self, sql: str, params: Any = (),
+                    table: Optional[str] = None) -> Tuple[str, list]:
+        return apply_tenant_scope(
+            sql, list(params or ()), table or _TABLE, data_source=self.data_source)
 
     # ── 计划 ──────────────────────────────────────────────────────────────
     def plan(self, ctx, params: dict) -> MigrationPlan:
@@ -478,8 +484,10 @@ class DataAdapter:
         if not table:
             return stats
         try:
-            cursor = self.data_source.execute(
-                'SELECT COUNT(*) FROM %s' % table, ())
+            sql, params = apply_tenant_scope(
+                'SELECT COUNT(*) FROM %s' % table, (), table,
+                data_source=self.data_source)
+            cursor = self.data_source.execute(sql, tuple(params))
             row = cursor.fetchone()
             stats['target_rows'] = int(row[0]) if row else 0
         except Exception as exc:  # noqa: BLE001 - 统计失败只降级
@@ -500,11 +508,21 @@ class DataAdapter:
                 continue
             column = columns.get(item['id'], item['id'])
             try:
-                cursor = self.data_source.execute(
+                t_clause, t_params = tenant_condition(
+                    table, self.data_source, column_prefix='t.')
+                p_clause, p_params = tenant_condition(
+                    target_table, self.data_source, column_prefix='p.')
+                orphan_sql = (
                     'SELECT COUNT(*) FROM %s t WHERE t.%s IS NOT NULL '
                     "AND t.%s <> '' AND NOT EXISTS "
-                    '(SELECT 1 FROM %s p WHERE p.id = t.%s)'
-                    % (table, column, column, target_table, column), ())
+                    '(SELECT 1 FROM %s p WHERE p.id = t.%s%s)'
+                    % (table, column, column, target_table, column,
+                       (' AND ' + p_clause) if p_clause else ''))
+                if t_clause:
+                    orphan_sql = orphan_sql.replace(
+                        ' AND NOT EXISTS', ' AND ' + t_clause + ' AND NOT EXISTS', 1)
+                cursor = self.data_source.execute(
+                    orphan_sql, tuple(list(t_params) + list(p_params)))
                 count = int((cursor.fetchone() or [0])[0])
             except Exception as exc:  # noqa: BLE001 - 旧表缺列 → 跳过
                 logger.debug('[migration] 孤儿外键计数跳过 %s.%s: %s',
@@ -782,11 +800,12 @@ class DataAdapter:
         from meta.services.import_staging_service import ImportStagingService
 
         placeholders = ', '.join('?' for _ in statuses)
-        cursor = self.data_source.execute(
+        sql, params = self._scoped_sql(
             'SELECT row_no, status, raw_payload FROM %s WHERE batch_no = ? '
             'AND object_type = ? AND status IN (%s) ORDER BY row_no'
             % (_TABLE, placeholders),
             tuple([batch_no, object_type]) + tuple(statuses))
+        cursor = self.data_source.execute(sql, tuple(params))
         rows = []
         for row_no, status, raw in cursor.fetchall():
             rows.append({
@@ -798,25 +817,28 @@ class DataAdapter:
 
     def _set_target_record_id(self, batch_no: str, object_type: str,
                               row_no: int, record_id: Any) -> None:
-        self.data_source.execute(
+        sql, params = self._scoped_sql(
             'UPDATE %s SET target_record_id = ? WHERE batch_no = ? '
             'AND object_type = ? AND row_no = ?' % _TABLE,
             (record_id, batch_no, object_type, row_no))
+        self.data_source.execute(sql, tuple(params))
 
     def _status_counts(self, batch_no: str, object_type: str) -> Dict[str, int]:
-        cursor = self.data_source.execute(
+        sql, params = self._scoped_sql(
             'SELECT status, COUNT(*) FROM %s WHERE batch_no = ? '
             'AND object_type = ? GROUP BY status' % _TABLE,
             (batch_no, object_type))
+        cursor = self.data_source.execute(sql, tuple(params))
         return {str(status): int(count) for status, count in cursor.fetchall()}
 
     def _imported_without_target(self, batch_no: str,
                                  object_type: str) -> List[dict]:
-        cursor = self.data_source.execute(
+        sql, params = self._scoped_sql(
             'SELECT row_no FROM %s WHERE batch_no = ? AND object_type = ? '
             "AND status = 'imported' AND (target_record_id IS NULL "
             'OR target_record_id = \'\') ORDER BY row_no' % _TABLE,
             (batch_no, object_type))
+        cursor = self.data_source.execute(sql, tuple(params))
         return [{'row_no': row[0]} for row in cursor.fetchall()]
 
     def _write_artifact(self, plan: MigrationPlan, name: str,

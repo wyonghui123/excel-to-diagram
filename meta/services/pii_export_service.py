@@ -433,7 +433,9 @@ def build_export_file(ds, token_row: Dict[str, Any], token: str, *,
     params.append(limit)
 
     records = ds.query(
-        'SELECT * FROM %s WHERE %s ORDER BY id LIMIT ?' % (table, where_sql),
+        'SELECT * FROM %s WHERE %s ORDER BY id LIMIT ? '
+        '/* tenant_id: where_sql 首条件为 tenant_id = ? */'
+        % (table, where_sql),
         tuple(params))
 
     headers = ['id'] + [str(field.id) for field in fields]

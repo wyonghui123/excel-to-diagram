@@ -70,6 +70,12 @@ def optimistic_update(ds, table: str, row_id: Any,
             where_parts.append('%s = ?' % column)
             params.append(value)
 
+    from meta.core.tenant_sql_guard import tenant_condition
+    t_clause, t_params = tenant_condition(table, ds)
+    if t_clause:
+        where_parts.append(t_clause)
+        params.extend(t_params)
+
     cursor = ds.execute(
         'UPDATE %s SET %s WHERE id = ? AND %s'
         % (table, set_sql, ' AND '.join(where_parts)),

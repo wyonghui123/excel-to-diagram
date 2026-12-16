@@ -267,10 +267,20 @@ def get_visible_menu_tree():
         #   user_group_members      → org_members          (group_id, user_id) → (org_id, user_id)
         #   role_permissions        → permission_set_permissions
         #   role_menu_permissions   → permission_set_menu_permissions
+        from meta.core.tenant_sql_guard import tenant_condition
+        ops_clause, ops_params = tenant_condition(
+            'org_permission_sets', ds, column_prefix='ops.')
+        om_clause, om_params = tenant_condition(
+            'org_members', ds, column_prefix='om.')
+        extra = ''
+        if ops_clause:
+            extra += ' AND ' + ops_clause
+        if om_clause:
+            extra += ' AND ' + om_clause
         role_rows = ds.execute(
             """SELECT DISTINCT ops.permission_set_id FROM org_permission_sets ops
                JOIN org_members om ON ops.org_id = om.org_id
-               WHERE om.user_id = ?""", [user_id]
+               WHERE om.user_id = ?""" + extra, [user_id] + ops_params + om_params
         ).fetchall()
         permission_set_ids = [r[0] for r in role_rows]
 

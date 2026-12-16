@@ -220,9 +220,11 @@ class ProcessInstructionService:
         if _blank(resource_id):
             return None
         try:
-            rows = self.ds.query(
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+            res_sql, res_params = apply_tenant_scope(
                 'SELECT * FROM %s WHERE id = ?' % RESOURCE_TABLE,
-                [resource_id]) or []
+                [resource_id], RESOURCE_TABLE, data_source=self.ds)
+            rows = self.ds.query(res_sql, res_params) or []
         except Exception:  # pragma: no cover - 数据源异常交由上层处理
             logger.exception('process instruction resource query failed')
             return None

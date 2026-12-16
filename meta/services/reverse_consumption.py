@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 HEADER_TABLE = 'deliveries'
 LINE_TABLE = 'delivery_lines'
 
@@ -55,6 +57,11 @@ def consumed_qty_for_source_line(ds, source_line_id: Any,
            'WHERE l.source_line_id = ? '
            'AND r.status IN (%s)' % (LINE_TABLE, HEADER_TABLE, placeholders))
     params = [source_line_id, *statuses]
+    for alias, table in (('l', LINE_TABLE), ('r', HEADER_TABLE)):
+        t_sql, t_params = tenant_condition(table, ds, column_prefix=alias + '.')
+        if t_sql:
+            sql += ' AND ' + t_sql
+            params.extend(t_params)
     if source_doc_type:
         sql += ' AND r.source_doc_type = ?'
         params.append(source_doc_type)

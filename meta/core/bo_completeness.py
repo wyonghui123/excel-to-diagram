@@ -35,6 +35,7 @@ import yaml
 
 from meta.core.db_path import get_meta_db_path
 from meta.core.doc_flow_registry import get_pools
+from meta.core.tenant_sql_guard import tenant_condition
 
 ERROR = 'ERROR'
 WARN = 'WARN'
@@ -255,12 +256,16 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
     if not _table_exists(handle, 'number_sequences'):
         return [_issue(ERROR, bo, 'numbering', '表 number_sequences 不存在',
                        '先执行迁移补齐平台基础表')]
+    n_clause, n_params = tenant_condition(
+        'number_sequences', handle, column_prefix='n.')
+    n_extra = (' AND ' + n_clause) if n_clause else ''
     row = _rows(
         handle,
         'SELECT n.code, n.status FROM type_definitions t '
-        'LEFT JOIN number_sequences n ON n.id = t.number_sequence_id '
-        "WHERE t.scope_bo=? AND t.level='header' AND t.code=?",
-        (bo, code))
+        'LEFT JOIN number_sequences n ON n.id = t.number_sequence_id'
+        + n_extra +
+        " WHERE t.scope_bo=? AND t.level='header' AND t.code=?",
+        list(n_params) + [bo, code])
     if row:
         seq_code, seq_status = row[0]
         if not seq_code:
@@ -291,8 +296,9 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
         handle,
         'SELECT t.code FROM type_definitions t '
         'JOIN number_sequences n ON n.id = t.number_sequence_id '
-        "WHERE t.scope_bo=? AND t.level='header' AND n.code=?",
-        (bo, code))
+        "WHERE t.scope_bo=? AND t.level='header' AND n.code=?"
+        + n_extra,
+        [bo, code] + list(n_params))
     if not bound:
         return [_issue(
             ERROR, bo, 'numbering',

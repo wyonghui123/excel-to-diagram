@@ -154,10 +154,14 @@ def has_org_function(ds: Any, org_id: Any, function_type: str, *,
     不提供默认值，避免合并后某个域的 fail-closed 口径被静默改成 fail-open。
     """
     try:
+        from meta.core.tenant_sql_guard import tenant_condition
+        table = _org_function_table()
+        t_clause, t_params = tenant_condition(table, ds)
+        t_extra = (' AND ' + t_clause) if t_clause else ''
         rows = _select_rows(
             ds,
-            'SELECT 1 FROM %s WHERE org_id = ? AND function_type = ? LIMIT 1'
-            % _org_function_table(), [org_id, function_type])
+            'SELECT 1 FROM %s WHERE org_id = ? AND function_type = ?%s LIMIT 1'
+            % (table, t_extra), [org_id, function_type] + t_params)
         return bool(rows)
     except Exception as error:  # noqa: BLE001 - 旧环境 / 替身无职能表
         if fail_open:

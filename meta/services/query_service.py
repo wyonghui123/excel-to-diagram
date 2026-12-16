@@ -1637,12 +1637,22 @@ class QueryService:
         """
         try:
             # 1. 查 user 的所有 permission_set_id (通过 group 链路)
+            from meta.core.tenant_sql_guard import tenant_condition
+            gr_clause, gr_params = tenant_condition(
+                'org_permission_sets', self.ds, column_prefix='gr.')
+            ugm_clause, ugm_params = tenant_condition(
+                'org_members', self.ds, column_prefix='ugm.')
+            extra = ''
+            if gr_clause:
+                extra += ' AND ' + gr_clause
+            if ugm_clause:
+                extra += ' AND ' + ugm_clause
             cursor = self.ds.execute(
                 """SELECT DISTINCT gr.permission_set_id
                    FROM org_permission_sets gr
                    JOIN org_members ugm ON gr.org_id = ugm.org_id
-                   WHERE ugm.user_id = ?""",
-                [user_id]
+                   WHERE ugm.user_id = ?""" + extra,
+                [user_id] + gr_params + ugm_params
             )
             role_ids = [row[0] for row in cursor.fetchall()]
         except Exception as e:

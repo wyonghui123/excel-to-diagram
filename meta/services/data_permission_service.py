@@ -780,12 +780,15 @@ class DataPermissionService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
         cursor = self.ds.execute(f"""
             SELECT rdp.* FROM permission_set_data_permissions rdp
             INNER JOIN org_permission_sets gr ON rdp.permission_set_id = gr.permission_set_id
-            WHERE gr.org_id IN ({placeholders})
+            WHERE gr.org_id IN ({placeholders}){gr_suffix}
             ORDER BY rdp.resource_type, rdp.resource_id
-        """, org_ids)
+        """, org_ids + list(gr_params))
         return self._rows_to_dicts(cursor)
 
     def get_all_user_data_permissions(self, user_id: int) -> List[Dict[str, Any]]:
@@ -945,12 +948,15 @@ class DataPermissionService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
         cursor = self.ds.execute(f"""
             SELECT DISTINCT rdp.* FROM permission_set_data_permissions rdp
             INNER JOIN org_permission_sets gr ON rdp.permission_set_id = gr.permission_set_id
-            WHERE gr.org_id IN ({placeholders})
+            WHERE gr.org_id IN ({placeholders}){gr_suffix}
             ORDER BY rdp.resource_type, rdp.resource_id
-        """, org_ids)
+        """, org_ids + list(gr_params))
         return self._rows_to_dicts(cursor)
 
     def get_user_data_permissions_from_groups_legacy(self, user_id: int) -> List[Dict[str, Any]]:
@@ -1008,11 +1014,14 @@ class DataPermissionService:
         if not org_ids:
             return 0
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
         cursor = self.ds.execute(f"""
             SELECT MAX(r.priority) FROM permission_sets r
             INNER JOIN org_permission_sets gr ON r.id = gr.permission_set_id
-            WHERE gr.org_id IN ({placeholders})
-        """, org_ids)
+            WHERE gr.org_id IN ({placeholders}){gr_suffix}
+        """, org_ids + list(gr_params))
         row = cursor.fetchone()
         return row[0] if row and row[0] is not None else 0
 

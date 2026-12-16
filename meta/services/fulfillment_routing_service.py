@@ -113,11 +113,14 @@ class FulfillmentRoutingService:
 
     def _load_rules(self) -> List[Dict[str, Any]]:
         try:
-            return self.ds.query(
+            from meta.core.tenant_sql_guard import apply_tenant_scope
+            rule_sql, rule_params = apply_tenant_scope(
                 'SELECT id, priority, item_type, procurement_type, delivery_mode, '
                 'site_id, workflow_key, is_default, enabled, remark FROM %s '
                 'WHERE enabled = 1 ORDER BY priority ASC, id ASC'
-                % ROUTING_RULE_TABLE)
+                % ROUTING_RULE_TABLE, [], ROUTING_RULE_TABLE,
+                data_source=self.ds)
+            return self.ds.query(rule_sql, rule_params)
         except Exception as e:  # 表未就绪 → 视为未配置（触发 MISS）
             logger.warning('[fulfillment_routing] 读取路由规则失败: %s', e)
             return []

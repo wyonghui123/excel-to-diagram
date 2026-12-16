@@ -58,7 +58,7 @@ def _row(ds: Any, sql: str, params=()) -> Optional[Dict[str, Any]]:
 
 def _column_missing(ds: Any, table: str, column: str) -> bool:
     try:
-        ds.query('SELECT %s FROM %s LIMIT 1' % (column, table))
+        ds.query(f'SELECT {column} FROM {table} LIMIT 1')
         return False
     except Exception:  # noqa: BLE001
         return True

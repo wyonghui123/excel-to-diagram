@@ -121,6 +121,14 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B115 PermissionAuditService（用户权限摘要关联路径隔离）
   B116 PermissionService（组织角色与权限码旧路径隔离）
   B117 InventoryAgingService（FIFO 首个入库日 CTE 按租户收敛）
+  B118 reverse_consumption（来源行已消费量两表 JOIN 隔离）
+  B119 SalespersonService（主销售员解析 assignments/salespersons 隔离）
+  B120 SalesOrderGuardService（订单行发票引用查询隔离）
+  B121 SupplierUninvoicedInvoiceGenerator（供应商科目解析 party_relations/vendor_accounts 隔离）
+  B122 PolicyMixin（服务验收二单匹配 schedules/lines 隔离）
+  B123 WaveAllocationService（默认暂存库位 locations/location_classes 隔离）
+  B124 OrgScopeService（组织子树递归 CTE 隔离）
+  B125 child_task（任务复用查找按租户收敛）
 """
 
 from __future__ import annotations
@@ -8478,6 +8486,227 @@ def test_inventory_aging_first_received_date_sql_cross_tenant_isolated(tmp_path)
     assert ds.query(sql_global, [1, 1])[0]['first_received_date'] == '2025-12-01'
 
 
+# B118 reverse_consumption（来源行已消费量）
+def test_reverse_consumption_source_line_cross_tenant_isolated(tmp_path):
+    from meta.services.reverse_consumption import consumed_qty_for_source_line
+
+    ds = _ds(tmp_path, 'reverse_consumption_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE deliveries (id INTEGER PRIMARY KEY, status TEXT, '
+            'source_doc_type TEXT, tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE delivery_lines (id INTEGER PRIMARY KEY, '
+            'delivery_id INTEGER, source_line_id INTEGER, item_id INTEGER, '
+            'arrived_qty REAL, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO deliveries (id, status, source_doc_type, tenant_id) "
+            "VALUES (1, 'posted', 'sales_order', 1), (2, 'posted', 'sales_order', 2)")
+        ds.execute(
+            "INSERT INTO delivery_lines (id, delivery_id, source_line_id, "
+            "item_id, arrived_qty, tenant_id) VALUES "
+            "(10, 1, 500, 1, 3, 1), (20, 2, 500, 1, 7, 2), "
+            "(30, 1, 500, 1, 9, 2)")
+    with tenant_scope(1):
+        assert consumed_qty_for_source_line(ds, 500) == 3.0
+    with tenant_scope(2):
+        assert consumed_qty_for_source_line(ds, 500) == 7.0
+
+
+# B119 SalespersonService.resolve
+def test_salesperson_resolve_cross_tenant_isolated(tmp_path):
+    from meta.services.salesperson_service import SalespersonService
+
+    ds = _ds(tmp_path, 'salesperson_resolve_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE salespersons (id INTEGER PRIMARY KEY, status TEXT, '
+            'tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE customer_salesperson_assignments (id INTEGER PRIMARY KEY, '
+            'customer_account_id INTEGER, salesperson_id INTEGER, '
+            'is_primary INTEGER, status TEXT, sales_org_id INTEGER, '
+            'valid_from TEXT, valid_to TEXT, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO salespersons (id, status, tenant_id) VALUES "
+            "(11, 'active', 1), (22, 'active', 2), (33, 'active', 1)")
+        ds.execute(
+            "INSERT INTO customer_salesperson_assignments (id, "
+            "customer_account_id, salesperson_id, is_primary, status, "
+            "sales_org_id, valid_from, valid_to, tenant_id) VALUES "
+            "(1, 500, 33, 1, 'active', NULL, NULL, NULL, 2), "
+            "(2, 500, 11, 1, 'active', NULL, NULL, NULL, 1), "
+            "(3, 500, 22, 1, 'active', NULL, NULL, NULL, 2)")
+    svc = SalespersonService(ds)
+    with tenant_scope(1):
+        assert svc.resolve(500, None) == 11
+    with tenant_scope(2):
+        assert svc.resolve(500, None) == 22
+
+
+# B120 SalesOrderGuardService._has_invoice_refs
+def test_sales_order_guard_invoice_refs_cross_tenant_isolated(tmp_path):
+    from meta.services.sales_order_guard_service import SalesOrderGuardService
+
+    ds = _ds(tmp_path, 'sales_order_invoice_refs_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE customer_invoices (id INTEGER PRIMARY KEY, '
+            'status TEXT, tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE customer_invoice_lines (id INTEGER PRIMARY KEY, '
+            'invoice_id INTEGER, order_line_id INTEGER, schedule_id INTEGER, '
+            'tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE sales_order_schedules (id INTEGER PRIMARY KEY, '
+            'line_id INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO customer_invoices (id, status, tenant_id) VALUES "
+            "(1, 'posted', 2), (2, 'posted', 1)")
+        ds.execute(
+            "INSERT INTO customer_invoice_lines (id, invoice_id, order_line_id, "
+            "schedule_id, tenant_id) VALUES "
+            "(1, 1, 700, NULL, 2), (2, 1, 700, NULL, 1)")
+    guard = object.__new__(SalesOrderGuardService)
+    guard.ds = ds
+    with tenant_scope(1):
+        assert guard._has_invoice_refs(700) is False
+    with tenant_scope(2):
+        assert guard._has_invoice_refs(700) is True
+
+
+# B121 SupplierUninvoicedInvoiceGenerator._resolve_supplier_account
+def test_supplier_account_resolve_cross_tenant_isolated(tmp_path):
+    from meta.services.supplier_uninvoiced_actions import (
+        SupplierUninvoicedInvoiceGenerator,
+    )
+
+    ds = _ds(tmp_path, 'supplier_account_resolve_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE party_relations (id INTEGER PRIMARY KEY, role TEXT, '
+            'party2_id INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE vendor_accounts (id INTEGER PRIMARY KEY, '
+            'relation_id INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO party_relations (id, role, party2_id, tenant_id) VALUES "
+            "(1, 'vendor', 900, 1), (2, 'vendor', 900, 2)")
+        ds.execute(
+            'INSERT INTO vendor_accounts (id, relation_id, tenant_id) VALUES '
+            '(10, 1, 1), (20, 2, 2)')
+    gen = SupplierUninvoicedInvoiceGenerator(ds)
+    line = {'supplier_party_id': 900}
+    with tenant_scope(1):
+        assert gen._resolve_supplier_account(line) == 10
+    with tenant_scope(2):
+        assert gen._resolve_supplier_account(line) == 20
+
+
+# B122 PolicyMixin._service_two_way
+def test_vendor_invoice_service_two_way_cross_tenant_isolated(tmp_path):
+    from meta.services.vendor_invoice_match.policies import PolicyMixin
+
+    class _Policy(PolicyMixin):
+        def __init__(self, ds):
+            self.ds = ds
+
+    ds = _ds(tmp_path, 'vendor_invoice_two_way_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE purchase_order_schedules (id INTEGER PRIMARY KEY, '
+            'line_id INTEGER, schedule_kind TEXT, tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE purchase_order_lines (id INTEGER PRIMARY KEY, '
+            'service_acceptance_required INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO purchase_order_schedules (id, line_id, schedule_kind, "
+            "tenant_id) VALUES (300, 400, 'service', 1), "
+            "(600, 800, 'service', 2), (301, 801, 'service', 1)")
+        ds.execute(
+            'INSERT INTO purchase_order_lines (id, service_acceptance_required, '
+            'tenant_id) VALUES (400, 0, 1), (800, 0, 2), (801, 0, 2)')
+    policy = _Policy(ds)
+    with tenant_scope(1):
+        assert policy._service_two_way({'schedule_id': 300}) is True
+        assert policy._service_two_way({'schedule_id': 301}) is False
+        assert policy._service_two_way({'schedule_id': 600}) is False
+    with tenant_scope(2):
+        assert policy._service_two_way({'schedule_id': 600}) is True
+        assert policy._service_two_way({'schedule_id': 300}) is False
+
+
+# B123 WaveAllocationService._default_staging_location
+def test_wave_allocation_staging_location_cross_tenant_isolated(tmp_path):
+    from meta.services.wave_allocation_service import WaveAllocationService
+
+    ds = _ds(tmp_path, 'wave_allocation_staging_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE location_classes (id INTEGER PRIMARY KEY, '
+            'is_staging INTEGER, tenant_id INTEGER)')
+        ds.execute(
+            'CREATE TABLE locations (id INTEGER PRIMARY KEY, org_id INTEGER, '
+            'location_class_id INTEGER, status TEXT, tenant_id INTEGER)')
+        ds.execute(
+            'INSERT INTO location_classes (id, is_staging, tenant_id) VALUES '
+            '(10, 1, 1), (20, 1, 2)')
+        ds.execute(
+            "INSERT INTO locations (id, org_id, location_class_id, status, "
+            "tenant_id) VALUES (100, 7, 10, 'active', 1), "
+            "(200, 7, 20, 'active', 2), (300, 7, 10, 'active', 2)")
+    svc = object.__new__(WaveAllocationService)
+    svc.ds = ds
+    with tenant_scope(1):
+        assert svc._default_staging_location(7) == 100
+    with tenant_scope(2):
+        assert svc._default_staging_location(7) == 200
+
+
+# B124 OrgScopeService.expand_subtree
+def test_org_scope_expand_subtree_cross_tenant_isolated(tmp_path):
+    from meta.services.org_scope_service import OrgScopeService
+
+    ds = _ds(tmp_path, 'org_scope_expand_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE orgs (id INTEGER PRIMARY KEY, parent_id INTEGER, '
+            'tenant_id INTEGER)')
+        ds.execute(
+            'INSERT INTO orgs (id, parent_id, tenant_id) VALUES '
+            '(1, NULL, 1), (2, 1, 1), (3, NULL, 2), (4, 3, 2), (5, 1, 2)')
+    svc = OrgScopeService(ds)
+    with tenant_scope(1):
+        assert svc.expand_subtree([1]) == {1, 2}
+    with tenant_scope(2):
+        result = svc.expand_subtree([3])
+        assert result == {3, 4}
+        assert 2 not in result
+
+
+# B125 child_task._find_task
+def test_child_task_find_cross_tenant_isolated(tmp_path):
+    from meta.core.child_task import _find_task
+
+    ds = _ds(tmp_path, 'child_task_find_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE tasks (id TEXT PRIMARY KEY, biz_key TEXT, '
+            'status TEXT, created_at TEXT, tenant_id INTEGER)')
+        ds.execute(
+            "INSERT INTO tasks (id, biz_key, status, created_at, tenant_id) "
+            "VALUES ('t1', 'K1', 'done', '2026-01-01', 1), "
+            "('t2', 'K1', 'done', '2026-01-02', 2)")
+    with tenant_scope(1):
+        row = _find_task(ds, {'biz_key': 'K1'}, line_key=None,
+                         excluded=['cancelled'])
+        assert row and row['id'] == 't1'
+    with tenant_scope(2):
+        row = _find_task(ds, {'biz_key': 'K1'}, line_key=None,
+                         excluded=['cancelled'])
+        assert row and row['id'] == 't2'
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -8540,6 +8769,7 @@ def test_all_case_tables_are_tenant_scoped():
         'sales_order_billing_plans',
         'access_audit_logs', 'user_permission_sets', 'org_permission_sets',
         'org_members', 'orgs',
+        'location_classes', 'salespersons', 'customer_salesperson_assignments',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

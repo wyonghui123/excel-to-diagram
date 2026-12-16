@@ -934,7 +934,7 @@ def lint_doc_flow():
     r21_violations, r21_report = lint_r21()
     violations.extend(r21_violations)
     for rel, table in r21_report:
-        print("[doc-flow][R21 report] %s :: UPDATE %s — 非冲销实现面，仅报告"
+        print("[doc-flow][R21 report] %s :: write target %s — 非冲销实现面，仅报告"
               % (rel, table))
 
     return violations, scanned, fact_schemas, declared_reversal

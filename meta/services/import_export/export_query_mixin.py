@@ -198,14 +198,19 @@ class ExportQueryMixin:
             return ('', '')
 
         try:
-            query = """
+            from meta.core.tenant_sql_guard import tenant_condition
+            p_clause, p_params = tenant_condition(
+                'products', self.data_source, column_prefix='p.')
+            p_extra = (' AND ' + p_clause) if p_clause else ''
+            query = ("""
                 SELECT p.code as product_code, v.name as version_code
                 FROM versions v
-                LEFT JOIN products p ON v.product_id = p.id
+                LEFT JOIN products p ON v.product_id = p.id""" + p_extra + """
                 WHERE v.id = ?
                 LIMIT 1
-            """
-            cursor = self.data_source.execute(query, (version_id,))
+            """)
+            cursor = self.data_source.execute(
+                query, list(p_params) + [version_id])
             row = cursor.fetchone()
             if row:
                 return (row[0] or '', row[1] or '')

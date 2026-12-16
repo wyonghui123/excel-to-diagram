@@ -237,13 +237,17 @@ class DemandEntryService:
 
     def _request_needs_approval(self, request_id: Any) -> bool:
         """任一行引用的目录项要求审批即需审批（goods 行 / 无目录项视为免审批）。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+        c_clause, c_params = tenant_condition(
+            'service_catalog_items', self._ds, column_prefix='c.')
+        c_extra = (' AND ' + c_clause) if c_clause else ''
         rows = self._ds.query(
             'SELECT c.requires_approval AS requires_approval, '
             '       c.approval_policy AS approval_policy '
             'FROM service_request_lines l '
             'JOIN service_catalog_items c ON c.id = l.catalog_item_id '
-            'WHERE l.request_id = ? AND l.status <> ?',
-            [request_id, 'cancelled'],
+            'WHERE l.request_id = ? AND l.status <> ?' + c_extra,
+            [request_id, 'cancelled'] + c_params,
         )
         for row in rows:
             if int(row.get('requires_approval') or 0) == 1:

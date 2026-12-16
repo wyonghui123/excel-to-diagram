@@ -53,16 +53,23 @@ class PartyAccountService:
 
     def find_orphans(self, limit: int = 2000) -> List[Dict[str, Any]]:
         """返回 relation_id 失效（缺失 / 角色不符）的档案行。"""
+        from meta.core.tenant_sql_guard import tenant_condition
+        r_clause, r_params = tenant_condition(
+            'party_relations', self.ds, column_prefix='r.')
+        on_clause = 'ON r.id = a.relation_id'
+        if r_clause:
+            on_clause += ' AND ' + r_clause
         orphans: List[Dict[str, Any]] = []
         for table, role in ACCOUNT_TABLES:
             try:
+                sql = (
+                    f'SELECT a.id, a.relation_id, r.role AS relation_role '
+                    f'FROM {table} a LEFT JOIN party_relations r {on_clause} '
+                    f'WHERE a.relation_id IS NULL OR r.id IS NULL '
+                    f'OR r.role != ? LIMIT ?'
+                )
                 rows = self.ds.query(
-                    'SELECT a.id, a.relation_id, r.role AS relation_role '
-                    'FROM {0} a LEFT JOIN party_relations r '
-                    'ON r.id = a.relation_id '
-                    'WHERE a.relation_id IS NULL OR r.id IS NULL '
-                    'OR r.role != ? LIMIT ?'.format(table),
-                    [role, int(limit)])
+                    sql, list(r_params) + [role, int(limit)])
             except Exception:  # noqa: BLE001 - 表尚未部署时跳过
                 continue
             for row in rows:

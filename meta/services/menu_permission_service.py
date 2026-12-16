@@ -11,6 +11,8 @@
 from typing import List, Dict, Any, Optional, Set
 import json
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 
 class MenuPermissionService:
 
@@ -120,13 +122,16 @@ class MenuPermissionService:
             org_ids = self._get_user_effective_org_ids(user_id)
             if org_ids:
                 placeholders = ','.join('?' * len(org_ids))
+                gr_clause, gr_params = tenant_condition(
+                    'org_permission_sets', self.ds, column_prefix='gr.')
+                gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
                 cursor = self.ds.execute(f"""
                     SELECT 1
                     FROM permission_set_menu_permissions rmp
                     INNER JOIN org_permission_sets gr ON rmp.permission_set_id = gr.permission_set_id
-                    WHERE gr.org_id IN ({placeholders}) AND rmp.menu_code = ?
+                    WHERE gr.org_id IN ({placeholders}) AND rmp.menu_code = ?{gr_suffix}
                     LIMIT 1
-                """, org_ids + [menu_code])
+                """, org_ids + [menu_code] + list(gr_params))
                 if cursor.fetchone():
                     result['visible'] = True
                     result['reason'] = '通过角色菜单权限直接授予'
@@ -266,13 +271,16 @@ class MenuPermissionService:
         result = set()
 
         # [FIX 2026-06-08] 路径1：用户-角色直连（user_permission_sets）
-        cursor = self.ds.execute("""
+        ur_clause, ur_params = tenant_condition(
+            'user_permission_sets', self.ds, column_prefix='ur.')
+        ur_suffix = (' AND ' + ur_clause) if ur_clause else ''
+        cursor = self.ds.execute(f"""
             SELECT DISTINCT p.code
             FROM permissions p
             INNER JOIN permission_set_permissions rp ON p.id = rp.permission_id
             INNER JOIN user_permission_sets ur ON rp.permission_set_id = ur.permission_set_id
-            WHERE ur.user_id = ?
-        """, [user_id])
+            WHERE ur.user_id = ?{ur_suffix}
+        """, [user_id] + list(ur_params))
 
         for row in cursor.fetchall():
             result.add(row[0])
@@ -282,13 +290,16 @@ class MenuPermissionService:
         org_ids = self._get_user_effective_org_ids(user_id)
         if org_ids:
             placeholders = ','.join('?' * len(org_ids))
+            gr_clause, gr_params = tenant_condition(
+                'org_permission_sets', self.ds, column_prefix='gr.')
+            gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
             cursor = self.ds.execute(f"""
                 SELECT DISTINCT p.code
                 FROM permissions p
                 INNER JOIN permission_set_permissions rp ON p.id = rp.permission_id
                 INNER JOIN org_permission_sets gr ON rp.permission_set_id = gr.permission_set_id
-                WHERE gr.org_id IN ({placeholders})
-            """, org_ids)
+                WHERE gr.org_id IN ({placeholders}){gr_suffix}
+            """, org_ids + list(gr_params))
 
             for row in cursor.fetchall():
                 result.add(row[0])
@@ -302,18 +313,21 @@ class MenuPermissionService:
         
         for rt in resource_types:
             org_ids = self._get_user_effective_org_ids(user_id)
+            ur_clause, ur_params = tenant_condition(
+                'user_permission_sets', self.ds, column_prefix='ur.')
+            ur_suffix = (' AND ' + ur_clause) if ur_clause else ''
             if not org_ids:
                 # 无有效组织 → org 分支恒空，仅检查直连与个人组角色路径
-                cursor = self.ds.execute("""
+                cursor = self.ds.execute(f"""
                     SELECT COUNT(*) FROM (
                         SELECT 1 FROM data_permissions 
                         WHERE user_id = ? AND resource_type = ?
                         UNION
                         SELECT 1 FROM permission_set_data_permissions rdp
                         INNER JOIN user_permission_sets ur ON rdp.permission_set_id = ur.permission_set_id
-                        WHERE ur.user_id = ? AND rdp.resource_type = ?
+                        WHERE ur.user_id = ? AND rdp.resource_type = ?{ur_suffix}
                     )
-                """, [user_id, rt, user_id, rt])
+                """, [user_id, rt, user_id, rt] + list(ur_params))
             else:
                 placeholders = ','.join('?' * len(org_ids))
                 cursor = self.ds.execute(f"""
@@ -323,12 +337,12 @@ class MenuPermissionService:
                         UNION
                         SELECT 1 FROM permission_set_data_permissions rdp
                         INNER JOIN user_permission_sets ur ON rdp.permission_set_id = ur.permission_set_id
-                        WHERE ur.user_id = ? AND rdp.resource_type = ?
+                        WHERE ur.user_id = ? AND rdp.resource_type = ?{ur_suffix}
                         UNION
                         SELECT 1 FROM org_data_permissions gdp
                         WHERE gdp.org_id IN ({placeholders}) AND gdp.resource_type = ?
                     )
-                """, [user_id, rt, user_id, rt] + org_ids + [rt])
+                """, [user_id, rt, user_id, rt] + list(ur_params) + org_ids + [rt])
             
             count = cursor.fetchone()[0]
             if count > 0:

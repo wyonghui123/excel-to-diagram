@@ -13,6 +13,7 @@ from meta.services.auth_middleware import login_required, get_current_user, is_a
 from meta.services.rate_limiter import rate_limiter
 from meta.services.token_blacklist_service import token_blacklist_service
 from meta.core.datasource import get_data_source
+from meta.core.tenant_sql_guard import tenant_condition
 import os
 from meta.core.db_path import get_meta_db_path
 
@@ -341,16 +342,28 @@ def dev_login():
     # [FIX 2026-09-17] 同时纳入直接用户授权 (user_permission_sets),
     # 之前只走 org_permission_sets, admin 的 user_permission_sets=admin → permission_set=admin → '*'
     # 在 org_permission_sets 为空时全部丢失, dev-login 拿到空 permissions, is_admin() 返回 False。
+    u_clause, u_params = tenant_condition('users', _data_source, column_prefix='u.')
+    ups_clause, ups_params = tenant_condition(
+        'user_permission_sets', _data_source, column_prefix='ups.')
+    gr_clause, gr_params = tenant_condition(
+        'org_permission_sets', _data_source, column_prefix='gr.')
+    ugm_clause, ugm_params = tenant_condition(
+        'org_members', _data_source, column_prefix='ugm.')
+    u_on = (' AND ' + u_clause) if u_clause else ''
+    ups_on = (' AND ' + ups_clause) if ups_clause else ''
+    gr_on = (' AND ' + gr_clause) if gr_clause else ''
+    ugm_on = (' AND ' + ugm_clause) if ugm_clause else ''
     cursor2 = _data_source.execute(
         "SELECT r.name, r.code, p.code "
         "FROM permission_sets r "
-        "JOIN users u ON u.username = ? "
-        "LEFT JOIN user_permission_sets ups ON ups.user_id = u.id AND ups.permission_set_id = r.id "
-        "LEFT JOIN org_permission_sets gr ON gr.permission_set_id = r.id "
-        "LEFT JOIN org_members ugm ON ugm.org_id = gr.org_id AND ugm.user_id = u.id "
+        "JOIN users u ON u.username = ?" + u_on + " "
+        "LEFT JOIN user_permission_sets ups ON ups.user_id = u.id AND ups.permission_set_id = r.id" + ups_on + " "
+        "LEFT JOIN org_permission_sets gr ON gr.permission_set_id = r.id" + gr_on + " "
+        "LEFT JOIN org_members ugm ON ugm.org_id = gr.org_id AND ugm.user_id = u.id" + ugm_on + " "
         "LEFT JOIN permission_set_permissions rp ON r.id = rp.permission_set_id "
         "LEFT JOIN permissions p ON rp.permission_id = p.id "
-        "WHERE ups.id IS NOT NULL OR ugm.id IS NOT NULL", [username]
+        "WHERE ups.id IS NOT NULL OR ugm.id IS NOT NULL",
+        [username] + list(u_params) + list(ups_params) + list(gr_params) + list(ugm_params)
     )
     rows = cursor2.fetchall()
     roles = {}

@@ -20,6 +20,7 @@ from meta.core.pii_access_audit import (
     read_bounded_int_param,
     token_hash,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 #: [P2-②] L4 授权有效期控制参数（全局零维，秒）
 GRANT_TTL_PARAM = 'pii_reveal_grant_ttl_seconds'
@@ -99,9 +100,11 @@ def consume_grant(ds, token: Any, *, tenant_id: int, user_id: Any,
     if not token:
         return {'ok': False, 'code': CODE_REQUIRED, 'grant': None}
 
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT * FROM %s WHERE token_hash = ?' % GRANT_TABLE,
-        (token_hash(token),))
+        (token_hash(token),), GRANT_TABLE, tenant_id=tenant_id,
+        data_source=ds)
+    rows = ds.query(sql, params)
     if not rows:
         return {'ok': False, 'code': CODE_REQUIRED, 'grant': None}
     grant = rows[0]
@@ -121,9 +124,11 @@ def consume_grant(ds, token: Any, *, tenant_id: int, user_id: Any,
     if expires_at is None or expires_at <= current:
         return {'ok': False, 'code': CODE_EXPIRED, 'grant': grant}
 
-    cursor = ds.execute(
+    sql, params = apply_tenant_scope(
         'UPDATE %s SET used_at = ? WHERE id = ? AND used_at IS NULL' % GRANT_TABLE,
-        (current.isoformat(), grant.get('id')))
+        [current.isoformat(), grant.get('id')], GRANT_TABLE,
+        tenant_id=tenant_id, data_source=ds)
+    cursor = ds.execute(sql, tuple(params))
     if not getattr(ds, 'in_transaction', False):
         ds.commit()
     if getattr(cursor, 'rowcount', 0) != 1:

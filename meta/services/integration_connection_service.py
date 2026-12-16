@@ -484,7 +484,10 @@ class IntegrationConnectionService:
     def _count(self, table: str, column: str, value: Any) -> int:
         if column not in self._columns(table):
             return 0
+        from meta.core.tenant_sql_guard import tenant_condition
+        t_clause, t_params = tenant_condition(table, self.ds)
+        t_extra = (' AND ' + t_clause) if t_clause else ''
         row = self.ds.execute(
-            'SELECT COUNT(*) FROM %s WHERE %s = ?' % (table, column),
-            (value,)).fetchone()
+            f'SELECT COUNT(*) FROM {table} WHERE {column} = ?' + t_extra,
+            [value] + t_params).fetchone()
         return int(row[0]) if row else 0

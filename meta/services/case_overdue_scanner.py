@@ -121,14 +121,19 @@ class CaseOverdueScanner:
         return hits, events
 
     def _scan_actions(self, now_text: str, now_dt: datetime) -> Tuple[int, int]:
+        from meta.core.tenant_sql_guard import tenant_condition
+        c_clause, c_params = tenant_condition(
+            'cases', self._ds, column_prefix='c.')
+        c_extra = (' AND ' + c_clause) if c_clause else ''
         rows = self._ds.query(
             'SELECT a.id AS action_id, a.case_id AS case_id, '
             'a.action_code AS action_code, a.due_at AS action_due_at, '
             'c.case_no AS case_no, c.due_at AS case_due_at '
-            'FROM case_actions a LEFT JOIN cases c ON c.id = a.case_id '
+            'FROM case_actions a LEFT JOIN cases c ON c.id = a.case_id'
+            + c_extra + ' '
             "WHERE a.status IN ('proposed', 'approval_pending', 'approved') "
             'AND a.due_at IS NOT NULL AND a.due_at < ?',
-            [now_text])
+            list(c_params) + [now_text])
         hits = 0
         events = 0
         for row in rows:

@@ -266,18 +266,32 @@ def _build_dim_scope_stats() -> dict:
 
             # 3. 冲突用户检测 (FR-005: 同一用户的所有角色不允许同时有 wildcard + exclude)
             # 查询同时绑定 wildcard 角色和 exclude 角色的用户
+            from meta.core.tenant_sql_guard import tenant_condition
+            conflict_extra = ''
+            conflict_params = []
+            for tbl, prefix in (('org_members', 'ugm.'),
+                                ('org_permission_sets', 'gr1.')):
+                clause, cparams = tenant_condition(tbl, conn, column_prefix=prefix)
+                if clause:
+                    conflict_extra += ' AND ' + clause
+                    conflict_params += cparams
+            gr2_clause, gr2_params = tenant_condition(
+                'org_permission_sets', conn, column_prefix='gr2.')
+            gr2_extra = (' AND ' + gr2_clause) if gr2_clause else ''
             conflict_rows = conn.execute(
                 "SELECT DISTINCT ugm.user_id "
                 "FROM org_members ugm "
                 "JOIN org_permission_sets gr1 ON ugm.org_id = gr1.org_id "
                 "JOIN permission_set_dimension_scopes rds1 ON gr1.permission_set_id = rds1.permission_set_id "
                 "WHERE rds1.dimension_values LIKE '%\"*\"%' AND rds1.scope_mode = 'include' "
+                + conflict_extra +
                 "AND EXISTS ("
                 "  SELECT 1 FROM org_permission_sets gr2 "
                 "  JOIN permission_set_dimension_scopes rds2 ON gr2.permission_set_id = rds2.permission_set_id "
                 "  WHERE gr2.org_id = ugm.org_id "
-                "  AND rds2.scope_mode = 'exclude'"
+                "  AND rds2.scope_mode = 'exclude'" + gr2_extra +
                 ")"
+                , conflict_params + gr2_params
             ).fetchall()
             result['conflict_users'] = [r[0] for r in conflict_rows]
 

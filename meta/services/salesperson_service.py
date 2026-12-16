@@ -20,6 +20,7 @@
 import logging
 from typing import Any, Optional
 from meta.core.guard_support import is_empty as _is_blank
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,16 @@ class SalespersonService:
             'AND (a.sales_org_id = ? OR a.sales_org_id IS NULL)'
         ]
         params = [customer_account_id, sales_org_id]
+        s_sql, s_params = tenant_condition(
+            'salespersons', self.ds, column_prefix='s.')
+        if s_sql:
+            sql.append('AND ' + s_sql)
+            params.extend(s_params)
+        a_sql, a_params = tenant_condition(
+            'customer_salesperson_assignments', self.ds, column_prefix='a.')
+        if a_sql:
+            sql.append('AND ' + a_sql)
+            params.extend(a_params)
         if not _is_blank(price_date):
             sql.append('AND (a.valid_from IS NULL OR a.valid_from <= ?) '
                        'AND (a.valid_to IS NULL OR a.valid_to > ?)')

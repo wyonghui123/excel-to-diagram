@@ -23,6 +23,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.batch_eligibility import (
     QUALITY_UNRESTRICTED, expiry_clause, quality_clause, resolve_sort,
 )
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_reservation_service import (
     InventoryReservationService,
@@ -498,11 +499,22 @@ class WaveAllocationService:
         if not self._has_table('location_classes') \
                 or not self._has_column('locations', 'location_class_id'):
             return 0
-        rows = self.ds.query(
+        l_sql, l_params = tenant_condition(
+            'locations', self.ds, column_prefix='l.')
+        lc_sql, lc_params = tenant_condition(
+            'location_classes', self.ds, column_prefix='lc.')
+        sql = (
             'SELECT l.id FROM locations l JOIN location_classes lc '
             'ON lc.id = l.location_class_id WHERE l.org_id = ? '
-            "AND lc.is_staging = 1 AND l.status = 'active' "
-            'ORDER BY l.id LIMIT 1', [org_id])
+            "AND lc.is_staging = 1 AND l.status = 'active'"
+        )
+        if l_sql:
+            sql += ' AND ' + l_sql
+        if lc_sql:
+            sql += ' AND ' + lc_sql
+        rows = self.ds.query(
+            sql + ' ORDER BY l.id LIMIT 1',
+            [org_id] + list(l_params) + list(lc_params))
         return _to_int(rows[0].get('id')) if rows else 0
 
     def _base_uom(self, item_id: int) -> int:

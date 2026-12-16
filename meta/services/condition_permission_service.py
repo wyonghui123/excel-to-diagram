@@ -17,6 +17,7 @@ import logging
 import os
 import re
 from typing import Dict, List, Any, Optional, Tuple
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.condition_evaluator import ConditionEvaluator
 from meta.core.condition_converter import ConditionParseError, validate_condition_text
 from meta.core.condition_parser import allowed_operators_for, validate_operator
@@ -1243,10 +1244,10 @@ class ConditionPermissionService:
         # product: 直接查 owner_id
         if resource_type == 'product':
             try:
-                cursor = self.ds.execute(
+                sql, params = apply_tenant_scope(
                     f"SELECT owner_id FROM {table_name} WHERE id = ?",
-                    [resource_id]
-                )
+                    [resource_id], table_name, data_source=self.ds)
+                cursor = self.ds.execute(sql, params)
                 row = cursor.fetchone()
                 return row and row[0] == user_id
             except Exception:
@@ -1254,24 +1255,27 @@ class ConditionPermissionService:
 
         # 子对象: 通过 product chain 追溯 owner
         # [FIX BUG-V010] 不用 created_by (V1.1 后 user 也变了), 也不用 owner_id (列已删)
+        p_clause, p_params = tenant_condition(
+            'products', self.ds, column_prefix='p.')
+        p_suffix = (' AND ' + p_clause) if p_clause else ''
         chain_sql_map = {
             'version': f"""
                 SELECT p.owner_id FROM {table_name} t
                 JOIN products p ON t.product_id = p.id
-                WHERE t.id = ?
+                WHERE t.id = ?{p_suffix}
             """,
             'domain': f"""
                 SELECT p.owner_id FROM {table_name} t
                 JOIN versions v ON t.version_id = v.id
                 JOIN products p ON v.product_id = p.id
-                WHERE t.id = ?
+                WHERE t.id = ?{p_suffix}
             """,
             'sub_domain': f"""
                 SELECT p.owner_id FROM {table_name} t
                 JOIN domains d ON t.domain_id = d.id
                 JOIN versions v ON d.version_id = v.id
                 JOIN products p ON v.product_id = p.id
-                WHERE t.id = ?
+                WHERE t.id = ?{p_suffix}
             """,
             'service_module': f"""
                 SELECT p.owner_id FROM {table_name} t
@@ -1279,7 +1283,7 @@ class ConditionPermissionService:
                 JOIN domains d ON sd.domain_id = d.id
                 JOIN versions v ON d.version_id = v.id
                 JOIN products p ON v.product_id = p.id
-                WHERE t.id = ?
+                WHERE t.id = ?{p_suffix}
             """,
             'business_object': f"""
                 SELECT p.owner_id FROM {table_name} t
@@ -1288,14 +1292,14 @@ class ConditionPermissionService:
                 JOIN domains d ON sd.domain_id = d.id
                 JOIN versions v ON d.version_id = v.id
                 JOIN products p ON v.product_id = p.id
-                WHERE t.id = ?
+                WHERE t.id = ?{p_suffix}
             """,
         }
         sql = chain_sql_map.get(resource_type)
         if not sql:
             return False
         try:
-            cursor = self.ds.execute(sql, [resource_id])
+            cursor = self.ds.execute(sql, [resource_id] + list(p_params))
             row = cursor.fetchone()
             return row and row[0] == user_id
         except Exception:
@@ -1419,16 +1423,20 @@ class ConditionPermissionService:
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))
+        gr_clause, gr_params = tenant_condition(
+            'org_permission_sets', self.ds, column_prefix='gr.')
+        gr_suffix = (' AND ' + gr_clause) if gr_clause else ''
+        rule_params = org_ids + [resource_type] + list(gr_params)
         # 主来源: 统一表（只取 condition/prohibition 两类；owner/visibility/dimension 有各自通道）
         try:
             cursor = self.ds.execute(f"""
                 SELECT pr.id, pr.* FROM data_permission_rules pr
                 INNER JOIN org_permission_sets gr ON pr.permission_set_id = gr.permission_set_id
-                WHERE gr.org_id IN ({placeholders}) AND pr.resource_type = ?
+                WHERE gr.org_id IN ({placeholders}) AND pr.resource_type = ?{gr_suffix}
                   AND pr.rule_type IN ('condition', 'prohibition')
                   AND pr.condition IS NOT NULL AND pr.condition != ''
                 ORDER BY pr.is_denied DESC, pr.id
-            """, org_ids + [resource_type])
+            """, rule_params)
             return self._expand_rule_anchors(self._rows_to_dicts(cursor), resource_type)
         except Exception:
             pass
@@ -1437,9 +1445,9 @@ class ConditionPermissionService:
             cursor = self.ds.execute(f"""
                 SELECT pr.rowid AS id, pr.* FROM permission_rules pr
                 INNER JOIN org_permission_sets gr ON pr.permission_set_id = gr.permission_set_id
-                WHERE gr.org_id IN ({placeholders}) AND pr.resource_type = ?
+                WHERE gr.org_id IN ({placeholders}) AND pr.resource_type = ?{gr_suffix}
                 ORDER BY pr.is_denied DESC, pr.rowid
-            """, org_ids + [resource_type])
+            """, rule_params)
             return self._expand_rule_anchors(self._rows_to_dicts(cursor), resource_type)
         except Exception:
             return []

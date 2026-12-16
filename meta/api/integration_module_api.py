@@ -31,6 +31,7 @@ from meta.api.notification_api import (
     _retry_debounce,
     _same_user,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.yaml_loader import load_yaml_file
 from meta.services.auth_middleware import get_current_user, is_admin, login_required
 from meta.services.import_staging_service import ImportStagingService
@@ -380,6 +381,16 @@ def list_deliveries():
         where.append('d.created_at <= ?')
         params.append(until)
 
+    d_clause, d_params = tenant_condition(DELIVERY_TABLE, ds, column_prefix='d.')
+    if d_clause:
+        where.append(d_clause)
+        params.extend(d_params)
+    e_clause, e_params = tenant_condition('change_events', ds, column_prefix='e.')
+    c_clause, c_params = tenant_condition(
+        'integration_connection', ds, column_prefix='c.')
+    e_on = (' AND ' + e_clause) if e_clause else ''
+    c_on = (' AND ' + c_clause) if c_clause else ''
+
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
 
     # 列排序：只认 YAML 列声明过的白名单，默认按主键倒序（最新在前）
@@ -394,7 +405,7 @@ def list_deliveries():
         tuple(params)).fetchone()
     total = int(total_row[0]) if total_row else 0
 
-    cursor = ds.execute(
+    select_sql = (
         'SELECT d.id, d.event_id, d.subscription_id, d.user_id, d.channel, '
         'd.target, d.status, d.business_state, d.message_id, d.receipt_type, '
         'd.signed, d.received_at, d.attempts, d.last_error, d.next_retry_at, '
@@ -402,11 +413,14 @@ def list_deliveries():
         'd.direction, e.object_type, e.object_id, e.event_type, '
         'e.origin_instance_code, c.code AS connection_code '
         'FROM %s d '
-        'LEFT JOIN change_events e ON e.id = d.event_id '
-        'LEFT JOIN integration_connection c ON c.id = d.connection_id'
-        '%s ORDER BY %s LIMIT ? OFFSET ?'
-        % (DELIVERY_TABLE, clause, order_sql),
-        tuple(params) + (page_size, (page - 1) * page_size))
+        'LEFT JOIN change_events e ON e.id = d.event_id' + e_on + ' '
+        'LEFT JOIN integration_connection c ON c.id = d.connection_id' + c_on +
+        ' %s ORDER BY %s LIMIT ? OFFSET ?'
+    ) % (DELIVERY_TABLE, clause, order_sql)
+    cursor = ds.execute(
+        select_sql,
+        tuple(e_params) + tuple(c_params) + tuple(params)
+        + (page_size, (page - 1) * page_size))
     rows = cursor.fetchall()
     columns = [desc[0] for desc in cursor.description]
 
@@ -430,19 +444,24 @@ def delivery_stats():
         return error_response(
             '投递事实列未就绪，请执行集成模块数据层迁移', status=503)
 
+    status_sql, status_params = apply_tenant_scope(
+        'SELECT status, COUNT(*) FROM %s GROUP BY status' % DELIVERY_TABLE,
+        (), DELIVERY_TABLE, data_source=ds)
     status_counts = {
         row[0]: int(row[1])
-        for row in ds.execute(
-            'SELECT status, COUNT(*) FROM %s GROUP BY status' % DELIVERY_TABLE
-        ).fetchall()
+        for row in ds.execute(status_sql, tuple(status_params)).fetchall()
     }
-    exhausted_row = ds.execute(
+    exhausted_sql, exhausted_params = apply_tenant_scope(
         'SELECT COUNT(*) FROM %s WHERE status = ? AND next_retry_at IS NULL'
-        % DELIVERY_TABLE, ('failed',)).fetchone()
-    latency_row = ds.execute(
+        % DELIVERY_TABLE, ('failed',), DELIVERY_TABLE, data_source=ds)
+    exhausted_row = ds.execute(
+        exhausted_sql, tuple(exhausted_params)).fetchone()
+    latency_sql, latency_params = apply_tenant_scope(
         'SELECT AVG((julianday(delivered_at) - julianday(created_at)) * 86400000.0) '
         'FROM %s WHERE status = ? AND delivered_at IS NOT NULL' % DELIVERY_TABLE,
-        ('delivered',)).fetchone()
+        ('delivered',), DELIVERY_TABLE, data_source=ds)
+    latency_row = ds.execute(
+        latency_sql, tuple(latency_params)).fetchone()
 
     avg_latency_ms = None
     if latency_row and latency_row[0] is not None:

@@ -36,6 +36,7 @@ from meta.core.notification_contract import (  # noqa: F401
     SUPPRESS_REASONS,
 )
 from meta.core.coercion import as_int
+from meta.core.tenant_sql_guard import tenant_condition
 
 
 def _rule_type_of(rule: Any) -> str:
@@ -151,15 +152,24 @@ def _default_role_resolver(role_code: Any, data_source=None) -> List[int]:
     if data_source is None:
         from meta.core.datasource import get_platform_data_source
         data_source = get_platform_data_source()
+    ups_clause, ups_params = tenant_condition(
+        'user_permission_sets', data_source, column_prefix='ups.')
+    u_clause, u_params = tenant_condition(
+        'users', data_source, column_prefix='u.')
+    extra = ''
+    if ups_clause:
+        extra += ' AND ' + ups_clause
+    if u_clause:
+        extra += ' AND ' + u_clause
     sql = (
         'SELECT u.id FROM permission_sets r '
         'JOIN user_permission_sets ups ON ups.permission_set_id = r.id '
         'JOIN users u ON u.id = ups.user_id '
         'WHERE r.code = ? AND (u.status IS NULL '
-        "OR u.status NOT IN ('inactive', 'disabled', 'deleted'))"
+        "OR u.status NOT IN ('inactive', 'disabled', 'deleted'))" + extra
     )
     try:
-        cursor = data_source.execute(sql, (code,))
+        cursor = data_source.execute(sql, [code] + ups_params + u_params)
         rows = cursor.fetchall() if cursor is not None else []
     except Exception as exc:  # 表缺失 / 结构差异：fail-closed
         logger.warning('[notification] 角色 %r 解析失败：%s', code, exc)
