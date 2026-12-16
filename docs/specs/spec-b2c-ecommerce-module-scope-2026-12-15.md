@@ -1,6 +1,6 @@
 # Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）
 
-> 状态：**评审稿 v0.5（2026-12-15：v0.5 元数据模型驱动审视与实现方案/迁移重排/文件清单见 §11；v0.4 单一事实审视见 §2.12；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.6（2026-12-16：v0.6 B2C/B2B 通用化审视与收敛契约见 §2.13/§7.5/§11.5；v0.5 元数据模型驱动审视与实现方案/迁移重排/文件清单见 §11；v0.4 单一事实审视见 §2.12；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.2/§3.3/§3.5；待冻结 D-E13…D-E20 与 Q1–Q10 默认值）**。本文把 `research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11「全部在第三方电商平台售卖」收缩方案）细化为可实施规格：对象字段级契约、状态/状态映射、渠道适配 SPI、规则/库存同步/售后/对账口径、权限 PII 审计、API/事件/错误码、分期任务卡与测试门禁。
 > 上游：`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 为准；v0.1 通用自营 B2C 仅作对照与未来自营立项参考）、`spec-omnichannel-module-scope-2026-12-15.md`（v0.1：全渠道策略层；**`order_processing_rule`/`rule_hit_log`/`inventory_policy` 归其所有，本 spec 复用不重建**）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10、T23–T30、单一事实）、`spec-integration-module-2026-11-15.md`、`spec-pii-permission-adaptation-2026-12-15.md`。
 > 范围口径：**全部交易发生在第三方电商平台**（淘宝天猫/京东/抖音/拼多多/微信小店/小红书/快手/得物等），不做自营商城前端/购物车/结算/支付网关/平台会员/平台券（D-E15）。本模块 ≈「多平台订单中台 / 电商 ERP 接入层」。
 > 迁移号占位（**已被 §11.2 分配表取代，以 §11.2 为准**）：仓库最新迁移 `v585`（O3 已落地，`v584` 为 O3 前置）；本 spec 实现分配 P0=`v581`、P1=`v583`、P2=`v586`（全渠道 O1=`v580`、O2 种子=`v582`、O3 种子=`v585`、O4=`v587`；本 spec P0 必须早于全渠道 O4）。
@@ -29,10 +29,11 @@
 | 0.15 | 明确不做 | 自营商城/购物车/结算/支付网关/平台会员/平台券/装修/内容/评价/客服 IM/推荐搜索/跨境多币种（P3 另议）/第二套商品 SKU 模型（D-E15；§1.4） |
 | 0.16 | 权限/PII | 新权限码按对象 `channel_*`/`delivery_restriction`/`channel_after_sale`/`channel_settlement_*`；店铺级数据范围（用户→店铺授权）；收件人 PII 走 `sales_order` 既有掩码 + `order_contact:sensitive_read` 揭示与审计；平台密文/隐私号仅通过平台解密 API 获取且只在履约必要范围使用；原始报文加密/脱敏留存（默认 180 天可配）；明文不落日志 |
 | 0.17 | 读模型/异常 | `GET /api/ecommerce/exceptions`（异常/待办队列）、`GET /api/ecommerce/orders`（`sales_orders`+`channel_order_ext`+履约/售后投影，只读）；异常自动建 `task`（映射缺失、解密失败、未知状态、状态映射冲突、库存同步失败、面单失败、超时、对账差异） |
-| 0.18 | 分期 | P0 单平台纵向打通（`v584` 5 表 + 适配 SPI 1 个平台 + 原始单/映射/转单/失败任务）→ P1 审单/拆合/库存同步/面单回传/停发/快递优选（`v585` 1 表 + 复用全渠道规则与策略）→ P2 售后闭环+平台账单对账+订单/SKU 利润（`v586` 3 表，财务联合）→ P3 多平台复制/奇门 3PL/跨境/私域（按业务） |
+| 0.18 | 分期 | P0 单平台纵向打通（`v581` 5 表 + 适配 SPI 1 个平台 + 原始单/映射/转单/失败任务）→ P1 审单/拆合/库存同步/面单回传/停发/快递优选（`v583` 1 表 + 复用全渠道规则与策略）→ P2 售后闭环+平台账单对账+订单/SKU 利润（`v586` 3 表，财务联合）→ P3 多平台复制/奇门 3PL/跨境/私域（按业务） |
 | 0.19 | 测试入口 | `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；门禁含元数据/枚举/权限/契约/幂等/重放/乱序/PII/架构守卫/E2E（§8） |
 | 0.20 | 头部缺口补充（v0.3） | 不新增表：`channel_order_ext` 增 `is_pre_sale/pre_sale_ship_at`、`channel_after_sale` 增退货物流/收货/举证字段；SPI 增发票上传/隐私号续期/售后举证/退货面单；快递优选复用全渠道 `carrier_capability`；补揽收超时/虚假发货风险任务与预售挂起释放（§2.4/§2.8/§3.4/§3.5/§3.7/§4.3/§6） |
-| 0.21 | 元数据模型驱动实现（v0.5） | 建表唯一真源=BO YAML+生成器；迁移分配 P0 `v581` / P1 `v583` / P2 `v585`（§11.2）；9 个 BO 的 YAML 落点/23 组 locked 枚举/唯一索引与只读字段/只追加触发器/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为共享超集枚举、`channel_shop` 仅平台码子集（`G-CS-4`） |
+| 0.21 | 元数据模型驱动实现（v0.5） | 建表唯一真源=BO YAML+生成器；迁移分配 P0 `v581` / P1 `v583` / P2 `v586`（§11.2）；9 个 BO 的 YAML 落点/23 组 locked 枚举/唯一索引与只读字段/只追加触发器/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为共享超集枚举、`channel_shop` 仅平台码子集（`G-CS-4`） |
+| 0.22 | B2C/B2B 通用化收敛（v0.6） | 本模块=**渠道接入层**（平台事实/映射/同步/回传）；审单/路由/取消/发货落库/售后执行/库存过账/退款/case 状态一律委托全渠道与领域服务，禁止直写事实表；收敛项 `C-E-1..C-E-9` 与守卫 `G-GEN-1..7` 见 §2.13；任务卡 §7.5、文件清单 §11.5；`C0/C1` 先于 P2（`v586`）；**不新增表、不占迁移号**（`v586` P2、`v587` O4 不变）；`delivery_restriction` 升级为共享配送限制配置 |
 
 ---
 
@@ -72,7 +73,8 @@
 | 会员子域 `member_*` | 全渠道 spec §2.5 | **本模式不启用**（D-E15；平台拥有买家与平台营销；私域会员另立 CRM 项目）；仅 O4 立项时可用 `channel_order_ext.buyer_id` 做官方绑定来源，O4 晚于本 spec P0 |
 | `channel_shop` / `channel_code` 枚举 | **本 spec 所有** | 全渠道 spec 只引用 `channel_shop.id` 与同一 `channel_code` 枚举（`order_processing_rule.shop_id`、会员身份/能力矩阵），以本 spec 字段为准 |
 | `channel_settlement_bill(_line)` | **本 spec 所有**（§2.9） | 财务域/全渠道只读消费做对账/利润输入；本模块不建凭证/总账分录 |
-| `delivery_restriction` | **本 spec 所有**（§2.7） | 全渠道门店发货/快递优选可复用同一停发/承运商不可用配置（若启用），不重复定义 |
+| `delivery_restriction` | **本 spec 建表（`v583`）；契约=共享配送限制配置**（§2.7/§2.13） | 停发区域/承运商不可用**唯一真源**：全渠道路由硬过滤（`omni_routing_service`）、B2B 审单/路由/改派、本模块 `is_stop_ship_region` 均读同一表；各方不得另建停发配置 |
+| 统一订单执行层（审单/拆改赠/预占释放/路由/取消/发货落库/售后执行/库存过账/退款/case 状态） | 全渠道 spec §1.7（O2/O3）+ 既有领域服务（`sales_order_return_actions`、`RetailReturnService`、`retail_return_posting`、`InventoryPostingService`、`SalesOrderRefundService`、`CaseService`） | **只编排与回传，执行一律委托**；禁止直写事实表，禁止在本模块重写路由/退货/过账/退款（§2.13；守卫 `G-GEN-1..7`） |
 
 ### 1.3 复用/不建红线
 
@@ -84,6 +86,9 @@
 | 第二套退货/换货执行引擎 | `sales_orders(document_category=return/exchange)` + `reference_line_id` + `replacement_of_order_id` + 库存回补 + 财务退款 |
 | 第二套促销/价格/商品 SKU 模型 | `promotions*`、`rate_table/rate_record/pricing_determination`、`items`/变体/类目/属性/条码 |
 | 第二套审批/任务/审计/集成连接 | `task`、`approval`、`audit_logs`、`integration_connection`/投递/staging/`task_runs` |
+| 第二套审单/履约计划/路由分配实现（`channel_rule_service.plan_fulfillment` 自算 first_fit、直写 `fulfillment_order_lines`） | 统一订单执行层 `omni_order_flow_service` + `omni_routing_service`（`intake_order→decide→dispatch_after_route` 单一入口）；`channel_rule_service` 仅薄兼容壳（无 SQL、仅转发） |
+| 直写事实表（`deliveries`/`shipments`/`fulfillment_*`/`sales_orders(return/exchange)`/`retail_returns`/`inventory_balances`/`inventory_transactions`/退款状态/`cases` 状态） | 领域服务：统一发货落库服务、`sales_order_return_actions`、`RetailReturnService`、`InventoryPostingService`、`SalesOrderRefundService`、`CaseService` |
+| 渠道取价真源（`listing.platform_price`/ratio/测试注入 `internal_price`） | 内部价格真源 `rate_table`/`rate_record`/`pricing_determination`（经统一取价服务）；平台价仅镜像 |
 | 购物车/结算会话/支付意图/尝试/回调/平台会员/平台券/储值 | 平台承载；仅当未来立项自营前台或私域 CRM 时另行 spec（v0.1 研究保留作对照） |
 
 ### 1.4 明确不做（默认）
@@ -497,7 +502,86 @@
 
 **禁止事项（守卫测试覆盖）**：①覆盖/修改已写入的 raw 版本行；②用 `channel_inbound_event.payload` 直接建单/驱动资金；③写 `channel_order_ext` 平台字段回内部订单/财务真源；④B2C 自建会员身份/价格/库存/规则/账单之外的平行表；⑤镜像状态跳过执行事实直接完成；⑥在适配器层外硬编码平台策略分支。
 
----
+### 2.13 B2C/B2B 通用化收敛契约（v0.6）
+
+> 目标：把 B2C 已实现的渠道无关能力归位到「统一订单执行层」，B2B 直销单、门店 POS、平台电商共用同一套审单/路由/履约/售后/库存/退款；B2C 模块只保留渠道接入与平台回传。判定标准：**“换一个渠道（B2B 直销单、门店 POS、平台电商、即时零售），这段逻辑还成立吗？”** 成立 → 下沉统一层；只跟某平台 API/字段/状态/时效相关 → 留渠道层。全渠道侧同口径见全渠道 spec §1.7。
+
+#### 2.13.1 分层边界与归属
+
+```
+渠道接入层（本 spec，B2C/电商专属；O6 即时零售复用同一底座）
+  channel_shop · channel_inbound_event · channel_order_raw · channel_order_ext · channel_listing
+  channel_adapter_registry(SPI) · 平台状态映射 · channel_after_sale(平台售后镜像) · channel_settlement_bill(_line)
+        │ 只负责：外部事实接入、幂等、映射、同步、平台回传/举证
+        ▼
+统一订单执行层（全渠道 spec O2/O3 + 既有领域服务，B2B 与 B2C 共用）
+  审单/拆改赠/预占与挂起释放(omni_order_rule_store) → 路由与履约(omni_order_flow + omni_routing + pickup + store)
+  → 取消/改址/拦截(change_requests + DeliveryChangeService) → 发货落库(单一发货服务)
+  → 售后入口(omni_after_sale: 策略/预判/编排) → 执行委托领域服务
+  → 库存过账(InventoryPostingService) / 退货单(sales_order_return_actions) / 零售退货(RetailReturnService)
+  → 退款(财务 L1 SalesOrderRefundService) / 结算(O5)
+        │
+        ▼
+事实与配置真源：sales_orders / fulfillment_* / deliveries / inventory_* / cases / tasks / audit_logs
+                location_fulfillment_profile / inventory_policy / delivery_restriction / order_processing_rules
+```
+
+#### 2.13.2 通用化矩阵（B2C 能力 → 归属判定）
+
+| B2C 现有能力 | 现行落点 | 判定 | 目标落点 |
+|---|---|---|---|
+| 规则引擎（审单/路由/重派/售后） | 全渠道 `omni_policy_service` + `rule_hit_logs` | ✅ 已通用 | 维持；B2C 只传上下文（`channel/shop_id/biz_object_*`） |
+| ATP/四层库存计算/渠道库存上报 | `omni_atp_service` + `channel_inventory_sync_service` | ✅ 公式已通用；取价待收敛 | 上报编排留渠道层；取价接内部价表（`C-E-8`） |
+| 门店履约档案/库存策略 | `omni_profile_service` / `omni_policy_service` | ✅ 已通用 | 维持 |
+| 停发区域/承运商限制 `delivery_restriction` | `channel_*` 建表（`v583`），`omni_routing_service` 已消费 | ✅ 已是准通用 | 契约升级为**共享配送限制配置**（表/迁移不动，B2B 审单/路由同样读） |
+| 审单/拆合单/赠品/预占与挂起释放 | `channel_rule_service` | ⚠️ 应下沉通用 | 上移 `omni_order_rule_service`；`channel_rule_service` 仅薄兼容壳（`C-E-1`） |
+| 履约计划/拆仓分配 `plan_fulfillment` | `channel_rule_service` | ❌ 二套路径 | 改为委托 `intake_order→route→dispatch`；删 first_fit/`warehouse_stock`（`C-E-2`） |
+| 取消/改址/拦截/缺货协同 | `channel_order_change_service` | 🟡 编排可通用、入口应统一 | 统一 `change_requests` + 改派域；本模块只做平台事件适配/回传/幂等（`C-E-6`） |
+| 电子面单/多包裹/轨迹/隐私号 | `channel_waybill_service` | 🟡 拆两层 | 取号/回传/轨迹/隐私号留渠道层；`deliveries/shipments` 落库收敛单一 writer（`C-E-5`） |
+| 售后统一入口/策略/验货/退款/平台协同 | `omni_after_sale_service` | 🟡 入口策略通用、执行层必须改委托 | 执行全部委托领域服务（`C-E-3`）；case 状态走 `CaseService`（`C-E-4`） |
+| 店铺/授权/原始单/货品映射/订单扩展 | `channel_*` | ✅ 渠道集成底座（不只 B2C） | 维持，归渠道集成域；O6/O4/O5 复用同一底座 |
+| 平台状态映射/平台售后镜像/平台账单（P2） | spec §3.1/§3.5/§3.6 | ✅ 渠道专属 | 维持；只记录+对账，不回写内部事实（P2 设计前置约束见 §3.5/§7.3） |
+| 读模型/异常队列 | `channel_exception_service.orders` + `omni_order_view` | ⚠️ 应统一 | 并入 `omni_order_view`，异常统一 `tasks`/异常中心（`C-E-7`） |
+
+#### 2.13.3 收敛项清单（现状证据 → 风险 → 处置）
+
+| 编号 | 现状（v0.6 审计证据） | 风险 | 处置与验收 |
+|---|---|---|---|
+| `C-E-1` | 审单/预占释放落在 `channel_rule_service.py`（`review_order` / `release_order_locks` / `release_hold`），而全渠道 `omni_order_flow_service.py` 反向 import 它 | 依赖方向错位：B2C 改字段/语义会直接伤 B2B；模块归属与 domain 不符 | 抽出 `omni_order_rule_service.py` 承接；`omni_order_flow` 改依赖新模块；`channel_rule_service` 保留同名薄壳（无 SQL、仅转发、标注 deprecated）；守卫 `G-GEN-1` |
+| `C-E-2` | `plan_fulfillment` 用传入 `context.warehouse_stock` 自算 first_fit 并直插 `fulfillment_order_lines`，绕过 `location_fulfillment_profile`/`inventory_policy`/ATP/5 维打分，与 `intake_order` 并行 | 二套路由：可能绕过停发/产能/ATP，承诺失真或超卖；计划与路由结果不一致 | 改为门面委托 `OmniOrderFlowService.intake_order→OmniRoutingService.decide→dispatch_after_route`；删除自有分配与 `warehouse_stock` 依赖；路由结果可回溯 `rule_hit_log`/`decision_key` |
+| `C-E-3` | O3 `__create_return_order`/`__create_retail_return`/`__post_inbound` 直写 `sales_orders(return)`、`retail_returns`、`inventory_balances`/`inventory_transactions`；`refund_port` 在 `server.py` 未注入，退款停在 `pending_l1` | 第二套退货/过账/退款写法：绕过 B2B 退货 BO 动作（价格复制 R-RET-11、金额重算、退货量守卫）、`RetailReturnService` 校验与 `InventoryPostingService` 过账校验；财务 L1 未闭环（假完成） | 分别委托 `sales_order_return_actions`（线上原单）/`RetailReturnService`+`retail_return_posting`（POS 原单）/`InventoryPostingService`（过账）/`SalesOrderRefundService`（并补 `server.py` 注入 `refund_port`）；守卫 `G-GEN-2`；验收含金额/守卫一致、L1 真实回执、重复请求幂等 |
+| `C-E-4` | O3 的 case 状态/快照全部写 `audit_logs`（`after_sale_*`/`omni.after_sale.*`），`case_types` 已种但未驱动 `CaseService` 状态机/动作链 | 第二套 case 状态机：`cases.status`、`case_actions` 与 `audit_logs` 快照可能不一致，跨端工作流看不到 | case 状态与动作迁 `CaseService`（`case_types` 驱动 stages/allowed_action_codes）；`audit_logs` 仅事件/审计载荷；GET 聚合改读 `cases`+动作链，保留事件投影兼容 |
+| `C-E-5` | `channel_waybill_service` 自己 INSERT/UPDATE `deliveries`，`omni_order_flow_service` 也写 `deliveries` | `deliveries`/`shipments` 双 writer：状态/包裹号/签收口径可能打架 | 唯一发货落库服务承担全部写入；`channel_waybill_service` 只做平台取号/打印/回传/轨迹/隐私号；架构扫描断言单 writer |
+| `C-E-6` | `channel_order_change_service.cancel_order` 自行写状态机+holds+走 `ChannelRuleService.release_order_locks`，与 OMS `change_requests`/改派域并行（改址/缺货已复用共享服务） | 取消/拦截双轨：库存释放与履约/退款时序可能不一致，B2B 取消能力无法复用 | 平台取消/改址事件统一转 `change_requests` + 订单生命周期/改派服务；本模块保留平台事件映射、回传与幂等；守卫 `G-GEN-5` |
+| `C-E-7` | B2C 订单读模型在 `channel_exception_service.orders`，全渠道为 `omni_order_view`；异常任务部分直写 `tasks` | 两套读模型/异常筛选口径，权限/数据范围不一致 | 订单投影并入 `omni_order_view`；异常统一 `tasks` + 异常中心读模型；旧 API 保留兼容壳并标 deprecated |
+| `C-E-8` | `channel_inventory_sync_service._resolve_price` 用 `listing.platform_price`/ratio；`internal_price` 仅测试注入，未接内部价表 | 渠道/B2B 两套价格口径；测试参数可绕过真实取价 | 取价接统一取价/`rate_table`/`rate_record`/`pricing_determination`；移除 `internal_price` 测试注入路径；`platform_price` 仅镜像 |
+| `C-E-9` | 统一入口 `OmniOrderFlowService.intake_order` 只经 `/api/omni` 暴露；B2B 原生销售单确认/审核动作未挂接（B2B 默认审单/路由/重派规则已种） | B2C 走规则引擎/B2B 仍走旧路径：双轨审单、规则命中不可见、无法统一指标 | B2B 原生确认/审核动作调用 `intake_order(channel='b2b')`；校验默认规则命中并可回溯 `rule_hit_log`；未命中 fail-closed 进异常 task |
+
+#### 2.13.4 执行层委托契约（本模块禁止直写）
+
+| 动作 | 必须调用 | 禁止直写对象 |
+|---|---|---|
+| 退货单/换货单（线上原单） | `sales_order_return_actions`（BO 动作 + 金额/价格复制/守卫） | `sales_orders`、`sales_order_lines` 直接插入/改金额 |
+| 门店原单退货（POS） | `RetailReturnService` + `retail_return_posting` | `retail_returns` 直接插入 |
+| 验货回补/隔离/报损 | `InventoryPostingService` | `inventory_balances`/`inventory_transactions` 直接改/插 |
+| 退款请求/执行 | `SalesOrderRefundService`（财务 L1，`refund_port` 必须接线） | 自行改退款状态制造完成假象 |
+| case 状态/动作 | `CaseService`（`case_types` 驱动） | 仅以 `audit_logs` 快照充当状态真源 |
+| 履约计划/路由 | `OmniOrderFlowService.intake_order` + `OmniRoutingService` | 自算分配/直写 `fulfillment_orders(l)ines` |
+| 取消/改址/拦截 | `change_requests` + `DeliveryChangeService`/改派服务 | 自写取消状态机/holds/释放预占 |
+| 发货/包裹/轨迹落库 | 统一发货落库服务 | 自写 `deliveries`/`shipments` |
+| 价格/改价 | 统一取价/价表真源 | 以 `listing.platform_price` 驱动内部结算 |
+
+#### 2.13.5 架构与 SSOT 守卫（`G-GEN-1..7`，测试覆盖）
+
+1. `G-GEN-1` 依赖方向：`omni_*` 不得 import `channel_*`；渠道无关能力只归统一执行层；`channel_rule_service` 兼容壳无 SQL/分支逻辑且标注 deprecated。
+2. `G-GEN-2` 禁止直写事实表：本模块服务/适配器不得 INSERT/UPDATE `deliveries`/`shipments`/`sales_orders(return/exchange)`/`retail_returns`/`inventory_balances`/`inventory_transactions`/退款状态/case 状态。
+3. `G-GEN-3` 路由单一入口：仅 `intake_order→decide→dispatch_after_route` 一条路由/履约计划路径；禁止 second first_fit 分配。
+4. `G-GEN-4` 发货单一 writer：`deliveries`/`shipments` 全库唯一写入方。
+5. `G-GEN-5` 取消/改址单一编排：`change_requests`/改派为唯一事实入口。
+6. `G-GEN-6` 读模型单一：全渠道订单读模型唯一为 `omni_order_view`；渠道层只做平台镜像投影。
+7. `G-GEN-7` 价格单一：内部结算只读内部价表/统一取价结果；平台价仅镜像；禁止测试参数替代取价真源。
+
+> P2 前置约束（与 §3.5/§7.3 一致）：`channel_after_sale` 只做**平台售后镜像 + SPI 举证**，统一售后策略/验货/执行永远由 O3 承接；`channel_settlement_bill(_line)` 只进财务域对账/利润输入，不在 B2C 侧建第二套账务或利润算法。
 
 ---
 
@@ -821,7 +905,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 ## 7. 分期任务卡（P0–P3）
 
-> 元数据模型驱动细化（YAML 落点、迁移重排、文件清单、契约测试）见 §11（v0.5），任务卡交付路径以 §11.4 为准。
+> 元数据模型驱动细化（YAML 落点、迁移重排、文件清单、契约测试）见 §11（v0.5），任务卡交付路径以 §11.4 为准；B2C/B2B 通用化收敛任务卡见 §7.5（文件清单 §11.5），**`C0/C1` 先于 P2（`v586`）**，不新增表/不占迁移号。
 
 > 任务卡编号 `P{期}-T{n}`；迁移为占位（开发前按最新号重排）；所有期次继承既有门禁（元数据/枚举/权限/契约/OpenAPI 漂移/测试入口 `python d:\filework\test.py --file ...`）。
 
@@ -872,6 +956,25 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | 跨境/全托管/多币种税 | 业务立项 | 另行 spec；不改变本 spec 平台模式核心对象 |
 | 自营商城/私域会员/平台刊登 | 业务明确且单独立项 | 另立 spec（参考 v0.1 研究），不拖回本模块 |
 | 平台客服/评价同步（如抖店飞鸽） | 业务立项 | 复用 `cases`/`integration_connection`，不建客服 IM |
+
+### 7.5 通用化收敛任务卡（C0–C3；无新表/不占迁移号；v0.6）
+
+> 目标：把渠道无关能力归位到统一订单执行层，消除二套路径与直写事实表（§2.13）。**顺序约束**：`C0/C1` 先于本 spec P2（`v586`），避免平台售后镜像/账单在二套路径上继续扩展；`C2/C3` 可与全渠道 O4（`v587`）并行。不新增表、不改迁移号；兼容壳保留至少 1 期并标注 deprecated。
+
+| 任务卡 | 依赖 | 交付 | 验收 |
+|---|---|---|---|
+| `C0-T1` 审单/预占释放归位与依赖纠偏 | O2-T1、P1-T1 | 新建 `meta/services/omni_order_rule_service.py`（承接 `review_order`、拆/改/赠品、`release_order_locks`/`release_hold`）；`channel_rule_service.py` 保留同名方法薄壳（仅转发、无 SQL）；`omni_order_flow_service.py` 改为依赖新服务（消除 `omni_* → channel_*` 反向依赖） | 现有 ecommerce/omni 测试全绿；守卫 `G-GEN-1` 通过（`omni_*` 不 import `channel_*`）；兼容壳无 SQL/无分支逻辑；调用方行为不变 |
+| `C1-T1` 售后执行委托领域服务 | O3-T2/T3、C0-T1 | `omni_after_sale_service` 改造：线上退换货委托 `sales_order_return_actions`（BO 动作/金额重算/守卫）；POS 退货委托 `RetailReturnService` + `retail_return_posting`；验货回补/隔离/报损委托 `InventoryPostingService`；退款接 `SalesOrderRefundService`（`server.py` 注入 `refund_port`，禁止留空）；case 状态走 `CaseService`（`audit_logs` 仅事件/审计） | 退货单金额/取号/守卫与 BO 动作一致；零售退货走 `RetailReturnService`；库存流水仅 `InventoryPostingService` 写；退款请求在 L1 有真实回执；重复请求幂等；无直写事实表（守卫 `G-GEN-2`） |
+| `C1-T2` 履约计划并入单一路由 | C0-T1、O2-T2/T5 | `channel_rule_service.plan_fulfillment` 改为门面：委托 `OmniOrderFlowService.intake_order → OmniRoutingService.decide → dispatch_after_route`；删除自算 first_fit 分配与 `context.warehouse_stock` 依赖 | 路由结果与 `omni_routing_service` 一致（含 ATP/停发/产能/profile）；停发/无库存场景不生成履约行；`decision_key` 可回溯 `rule_hit_log`；守卫 `G-GEN-3` |
+| `C1-T3` 发货/面单落库单一 writer | P1-T4、O2-T5 | `channel_waybill_service` 只做平台取号/打印/回传/轨迹/隐私号；`deliveries`/`shipments` 落库统一委托发货落库服务（`omni_order_flow_service.report_shipment` 或领域发货服务） | 全库仅一处写 `deliveries`/`shipments`（架构扫描）；一单多包/重复回传幂等；轨迹/异常任务不受影响 |
+| `C1-T4` 取消/改址/拦截统一编排 | P1-T5、O2-T4 | `channel_order_change_service` 改为薄适配：平台取消/改址事件转 `change_requests` + 统一改派/订单生命周期服务；本模块只保留平台回传、幂等与事件映射 | 平台取消→`change_requests` 闭环→释放预占；三阶段门禁由 OMS 域判定；重复事件幂等；守卫 `G-GEN-5` |
+| `C2-T1` B2B 原生入口挂接统一 intake | C0-T1、O2-T5 | B2B 销售单确认/审核动作调用 `OmniOrderFlowService.intake_order(channel='b2b')`；校验默认审单/路由/重派规则命中；渠道与 B2B 共用 `review/route/redispatch` 规则 | B2B 销售单与平台单走同一审单→路由→履约链路；规则命中写 `rule_hit_log`；未命中 fail-closed 进异常 task；既有 B2B 确认行为兼容 |
+| `C2-T2` 端到端回归 | C1-T1..T4、C2-T1 | 统一回归：平台单/B2B 单/POS 售后全链路 E2E；幂等/并发/回传测试 | 全绿；`test.py --failed` 无回归；B2B 与 B2C 同一能力结果一致 |
+| `C3-T1` 读模型与异常中心统一 | O4-T5、P0-T5 | B2C 订单投影（`channel_exception_service.orders`）并入 `omni_order_view`；异常队列统一 `tasks`/异常中心读模型；旧路由保留兼容壳 | 读模型字段来源可追溯、只读可重建；无第二份订单读模型查询；跨店/权限/审计通过 |
+| `C3-T2` 取价接内部真源 | P1-T2、C1-T2 | `channel_inventory_sync_service._resolve_price` 接统一取价/`rate_table`/`rate_record`/`pricing_determination`；移除测试注入 `internal_price` 路径；`platform_price` 仅镜像 | `follow_rate_table` 模式取价与内部价一致；无测试参数绕过；平台价不回写内部价 |
+| `C3-T3` 通用化门禁与守卫 | C0..C3 | `G-GEN-1..7` 架构/SSOT 守卫入 `meta/tests/omni/test_omni_ssot_guard.py` + 回归 | 全绿；`--failed` 无回归；兼容壳标记 deprecated 且有下线计划 |
+
+**收敛硬验收**：`omni_*` 无 `channel_*` 依赖；全库无直写 `deliveries`/`shipments`/退货单/零售退货/库存流水/退款状态；履约/路由/售后/取消/发货/价格均有单一入口；B2B 与 B2C 在同一执行层跑通。
 
 ---
 
@@ -967,6 +1070,8 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 | `v586` | `v586__ecommerce_after_sale_settlement.py` | P2（顺延） | 3 表 + 8 组枚举 + 权限 + 触发器/索引 | v581, v583, 全渠道 v584/v585 |
 | 全渠道侧 | `v580/v582/v585/v587` | O1/O2/O3/O4 | 见全渠道 spec §11.2（O3=v585，O4=v587） | O4 依赖本 spec P0 v581 |
 
+> 通用化收敛（§7.5）**不新增表、不占迁移号**：`v586` 仍为 P2、`v587` 仍为全渠道 O4；若收敛任务需要局部种子调整，复用既有迁移幂等重放，不另开重载迁移。
+
 ### 11.3 本 spec 9 个 BO 的 YAML 元数据落点
 
 | 对象 | YAML | tenancy / org_scope | state_field · transitions | 删除/只读 | UI/菜单 |
@@ -1016,6 +1121,21 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 **落地顺序与验证**：每期按「YAML → 生成器刷新 `generated_schema.sql` → 迁移（DDL 逐字一致/枚举三处/权限/触发器/种子）→ 服务/适配器/API → 测试」推进；迁移提供 `verify()` 与回滚说明，改完直查 DB/Read 验证（L5）；测试统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest）。
 
+### 11.5 通用化收敛文件清单（对应 §7.5；均无 DDL/无迁移）
+
+| 任务卡 | 主要文件 | 迁移/元数据 | 验收补充 |
+|---|---|---|---|
+| `C0-T1` | `meta/services/omni_order_rule_service.py`（新）；`meta/services/channel_rule_service.py`（薄壳）；`meta/services/omni_order_flow_service.py`（改依赖）；`meta/tests/omni/test_omni_ssot_guard.py`（`G-GEN-1`） | 无 | 依赖方向扫描；兼容壳行为回归；调用方零改动 |
+| `C1-T1` | `meta/services/omni_after_sale_service.py`、`meta/api/omni_after_sale_api.py`、`meta/server.py`（注入 `refund_port`）；`meta/tests/omni/test_omni_after_sale_service.py` + ecommerce 回归 | 无（如 BO 动作缺退货单价规则按需在既有迁移幂等补充） | 金额/守卫/幂等/退款 L1 回执直查 DB；case 走 `CaseService`；无直写事实表 |
+| `C1-T2` | `meta/services/channel_rule_service.py`（`plan_fulfillment` 门面）、`meta/services/omni_order_flow_service.py`、`meta/services/omni_routing_service.py`；相关测试 | 无 | 路由/停发/ATP/`decision_key` 一致；无 first_fit 分配残留 |
+| `C1-T3` | `meta/services/channel_waybill_service.py`（瘦身）、统一发货落库服务（`omni_order_flow_service` 或领域服务）；相关测试 | 无 | 单 writer 扫描；一单多包/重复回传幂等 |
+| `C1-T4` | `meta/services/channel_order_change_service.py`、`change_requests` 接入；相关测试 | 无 | 取消/改址门禁与幂等；预占释放时序直查 DB |
+| `C2-T1` | B2B 销售单确认/审核动作处理器、`meta/services/omni_order_flow_service.py`；测试 | 无（复用既有 B2B 默认规则种子） | B2B 与平台单同链路；规则命中写 `rule_hit_log`；未命中 fail-closed |
+| `C2-T2` | E2E/回归用例（平台单、B2B 单、POS 售后） | 无 | 全绿；`--failed` 无回归 |
+| `C3-T1` | `meta/services/channel_exception_service.py`（投影收口）、`omni_read_model_service.py`；测试 | 无 | 只读/可重建；旧路由兼容壳 |
+| `C3-T2` | `meta/services/channel_inventory_sync_service.py`；取价接入；测试 | 无 | 取价与内部价表一致；无 `internal_price` 测试注入 |
+| `C3-T3` | `meta/tests/omni/test_omni_ssot_guard.py`（`G-GEN-1..7`）、回归 | 无 | 全绿；`--failed` 无回归 |
+
 ---
 
 ## CHANGELOG
@@ -1028,6 +1148,7 @@ off_shelf_threshold = res.effective_off_shelf_threshold  # listing 优先，否�
 
 | v0.4 | 2026-12-15 | 单一事实审视（§2.12）：`channel_order_raw` 改版本追加（唯一键含 `raw_payload_version`，旧版本 `superseded` 只读；F-E-1）；事件 payload 与 raw 边界（F-E-2）；ext 镜像/投影与真源矩阵（F-E-3/4/6）；`buyer_id`≠会员身份（F-E-4）；`channel_listing` 为映射真源（F-E-5）；售后镜像不反写执行/财务（F-E-7）；平台价/同步回执不污染内部价/库存（F-E-8）；新增守卫 `G-COE-3/G-CL-3/G-CA-3`、SSOT 测试与验收 |
 | v0.5 | 2026-12-15 | 元数据模型驱动审视与实现方案（§11）：迁移重排（P0 `v581`/P1 `v583`/P2 `v585`；最新库 `v579`、`v578/v579` 已被 HCM 占用）；9 个 BO 的 YAML 落点/tenancy/org_scope/状态机策略/三态 UI+`skip_auto_menu`；`channel_code` 共享超集+平台子集守卫 `G-CS-4`（M-E-1）；唯一索引/只读字段/只追加触发器/23 组 locked 枚举/JSON/关系（M-E-2..9）；P0–P2 任务卡文件清单与验收（§11.4） |
+| v0.6 | 2026-12-16 | B2C/B2B 通用化审视与收敛契约（§2.13）：明确本模块=渠道接入层、执行层委托统一订单执行层；`delivery_restriction` 升级为共享配送限制配置；新增通用化矩阵与 9 项收敛项 `C-E-1..C-E-9`（审单/预占归位、履约计划并入单一路由、售后执行委托退货/零售退货/库存过账/退款/case 服务、发货单一 writer、取消改址统一 `change_requests`、读模型统一、取价接内部真源、B2B 入口挂接 `intake_order`）；新增守卫 `G-GEN-1..7`；新增 §7.5 收敛任务卡 `C0–C3` 与 §11.5 文件清单；不新增表/不占迁移号（`v586` P2、`v587` O4 不变）；同步修正 §0.18/§0.21 过期迁移号 |
 
 ## 上游与参考
 
