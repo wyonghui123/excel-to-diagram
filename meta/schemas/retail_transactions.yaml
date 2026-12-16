@@ -25,6 +25,21 @@ doc_effect:
     reason: 交易作废由 retail_transaction.void 新建反向交易（reversal_of_transaction_id 指回原单）承接并回冲库存，原单仅 posted→voided，不声明通用过账逆向面
 document:
   state_field: status
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: suspended
+    label: 挂单
+    seq: 2
+  - code: posted
+    label: 已过账
+    seq: 3
+  - code: voided
+    label: 已作废
+    category: terminal
+    seq: 4
 state_field_policies:
   suspended:
     readonly: [store_id, register_id, shift_id, business_date, receipt_no, occurred_at]

@@ -29,6 +29,45 @@ display_name_field: person_id
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: pending_approval
+    label: 待审批
+    seq: 2
+  - code: approved
+    label: 已批准
+    seq: 3
+  - code: pending_start
+    label: 待生效
+    seq: 4
+  - code: active
+    label: 生效中
+    seq: 5
+  - code: pending_return
+    label: 待回国
+    seq: 6
+  - code: completed
+    label: 已完成
+    category: terminal
+    seq: 7
+  - code: rejected
+    label: 已驳回
+    category: terminal
+    seq: 8
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 9
+  - code: failed
+    label: 生效失败
+    category: terminal
+    seq: 10
+  - code: extended
+    label: 已延期
+    seq: 11
 state_field_policies:
   pending_approval:
     readonly: [person_id, home_employment_id, host_employment_id, assignment_type, host_legal_entity_id, start_date]

@@ -32,7 +32,7 @@ STATUS_CHECK_RE = re.compile(r"(CHECK\s*\(\s*status\s+IN\s*\()([^)]*)(\)\s*\))",
 def _needs_normalize(sql):
     if not sql:
         return False
-    if re.search(r"(?i)(DEFAULT\s+)'(ACTIVE|INACTIVE|retired)'", sql):
+    if re.search(r"(?i:DEFAULT\s+)'(?:ACTIVE|INACTIVE|retired)'", sql):
         return True
     for match in STATUS_CHECK_RE.finditer(sql):
         for code in re.findall(r"'([^']*)'", match.group(2)):

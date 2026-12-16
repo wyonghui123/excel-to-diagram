@@ -769,11 +769,25 @@ def collect_taxonomy() -> List[Dict[str, str]]:
 
         transitions = [item for item in (data.get('transitions') or [])
                        if isinstance(item, dict)]
-        if type_def.flag('forbid_transitions') and transitions:
-            issues.append(_issue(
-                'taxonomy', ERROR, object_id, 'transitions',
-                '{0} 类型禁止声明 transitions（只追加 / 随头）'.format(type_def.label),
-                '删除 transitions，改由反向记录或头对象驱动'))
+        if type_def.flag('forbid_transitions'):
+            if transitions:
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id, 'transitions',
+                    '{0} 类型禁止声明 transitions（只追加 / 随头）'.format(type_def.label),
+                    '删除 transitions，改由反向记录或头对象驱动'))
+            # [B13 2026-12-15] 禁止 transitions 的对象同样不得用 state_transition 规则绕过
+            bad_rules = [
+                rule for rule in (data.get('rules') or [])
+                if isinstance(rule, dict)
+                and str(rule.get('type') or rule.get('rule_type') or '').lower()
+                == 'state_transition'
+                and str(rule.get('state_field') or 'status') == 'status'
+            ]
+            if bad_rules:
+                issues.append(_issue(
+                    'taxonomy', ERROR, object_id, 'rules.state_transition',
+                    '{0} 类型禁止 state_transition 规则'.format(type_def.label),
+                    '删除 state_transition 规则，改由反向记录或头对象驱动'))
 
         if type_def.flag('forbid_action_runtime') and data.get('action_runtime'):
             issues.append(_issue(

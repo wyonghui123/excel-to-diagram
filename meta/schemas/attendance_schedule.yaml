@@ -17,6 +17,22 @@ display_name_field: employee_id
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: DRAFT
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: PUBLISHED
+    label: 已发布
+    seq: 2
+  - code: CANCELLED
+    label: 已取消
+    category: terminal
+    seq: 3
+  - code: COMPLETED
+    label: 已完成
+    category: terminal
+    seq: 4
 state_field_policies:
   PUBLISHED:
     readonly: [employee_id, work_date, shift_id, planned_start, planned_end]

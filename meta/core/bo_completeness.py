@@ -472,8 +472,18 @@ def _check_org_scope(bo: str) -> List[Issue]:
     field = decl.get('field') if isinstance(decl, dict) else None
     if not field:
         return []
-    columns = {f.db_column for f in obj.fields if f.db_column}
-    columns |= {f.id for f in obj.fields}
+    target_obj = obj
+    if isinstance(decl, dict) and decl.get('mode') == 'chain':
+        host = decl.get('host')
+        if host:
+            try:
+                target_obj = get_meta_object(host)
+            except Exception:
+                target_obj = None
+            if target_obj is None:
+                return []
+    columns = {f.db_column for f in target_obj.fields if f.db_column}
+    columns |= {f.id for f in target_obj.fields}
     if field in columns:
         return []
     return [_issue(

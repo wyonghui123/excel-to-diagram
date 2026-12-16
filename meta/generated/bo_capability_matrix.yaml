@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: b16fb969d22f
-generated_at: '2026-12-15T01:04:07Z'
+version: 5ee7b44caece
+generated_at: '2026-12-16T02:09:37Z'
 scan:
   schemas_dir: meta/schemas
   yaml_scanned: 514
-  classified: 505
-  unclassified: 9
+  classified: 514
+  unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
 capability_rules:
@@ -334,7 +334,6 @@ archetypes:
     - batch_selection_policy
     - config_rule
     - config_rule_term
-    - configuration
     - configuration_component
     - configuration_value
     - contract_clause_rule
@@ -346,6 +345,7 @@ archetypes:
     - pack_spec
     - piece_rate_rule
     - piece_rate_rule_tier
+    - stock_segment_stocking_policy
     - task_kind_profile
     - task_template
     - transport_mode
@@ -354,7 +354,7 @@ archetypes:
     capabilities:
       audit:
         enabled: 20
-        declared: 17
+        declared: 16
         total: 20
         coverage: 20/20
       numbering:
@@ -363,10 +363,10 @@ archetypes:
         total: 20
         coverage: 0/20
       state_machine:
-        enabled: 1
-        declared: 1
+        enabled: 0
+        declared: 0
         total: 20
-        coverage: 1/20
+        coverage: 0/20
       posting:
         enabled: 0
         declared: 0
@@ -374,7 +374,7 @@ archetypes:
         coverage: 0/20
       soft_delete:
         enabled: 0
-        declared: 14
+        declared: 13
         total: 20
         coverage: 0/20
       revision:
@@ -387,7 +387,6 @@ archetypes:
       - batch_selection_policy
       - config_rule
       - config_rule_term
-      - configuration
       - configuration_component
       - configuration_value
       - contract_clause_rule
@@ -399,6 +398,7 @@ archetypes:
       - pack_spec
       - piece_rate_rule
       - piece_rate_rule_tier
+      - stock_segment_stocking_policy
       - task_kind_profile
       - task_template
       - transport_mode
@@ -419,6 +419,7 @@ archetypes:
       - pack_spec
       - piece_rate_rule
       - piece_rate_rule_tier
+      - stock_segment_stocking_policy
       - task_kind_profile
       - task_template
       - transport_mode
@@ -428,7 +429,6 @@ archetypes:
       - batch_selection_policy
       - config_rule
       - config_rule_term
-      - configuration
       - configuration_component
       - configuration_value
       - contract_clause_rule
@@ -440,6 +440,7 @@ archetypes:
       - pack_spec
       - piece_rate_rule
       - piece_rate_rule_tier
+      - stock_segment_stocking_policy
       - task_kind_profile
       - task_template
       - transport_mode
@@ -449,7 +450,6 @@ archetypes:
       - batch_selection_policy
       - config_rule
       - config_rule_term
-      - configuration
       - configuration_component
       - configuration_value
       - contract_clause_rule
@@ -461,6 +461,7 @@ archetypes:
       - pack_spec
       - piece_rate_rule
       - piece_rate_rule_tier
+      - stock_segment_stocking_policy
       - task_kind_profile
       - task_template
       - transport_mode
@@ -470,7 +471,6 @@ archetypes:
       - batch_selection_policy
       - config_rule
       - config_rule_term
-      - configuration
       - configuration_component
       - configuration_value
       - contract_clause_rule
@@ -482,6 +482,7 @@ archetypes:
       - pack_spec
       - piece_rate_rule
       - piece_rate_rule_tier
+      - stock_segment_stocking_policy
       - task_kind_profile
       - task_template
       - transport_mode
@@ -491,13 +492,22 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 85
+      transactional: 108
       master_data: 1
     objects:
+    - absence_certification
+    - absence_request
     - adjustment
     - allocation_result
     - asset_task
-    - automation_task
+    - attendance_exception_appeal
+    - attendance_makeup_request
+    - attendance_payroll_input
+    - attendance_period_summary
+    - attendance_punch_record
+    - attendance_schedule
+    - attendance_shift_swap
+    - background_check
     - benefit_contribution
     - benefit_enrollment
     - benefit_enrollment_dependent
@@ -505,6 +515,7 @@ archetypes:
     - calc_detail
     - calc_result
     - case
+    - cash_drawer_session
     - change_request
     - classification_review
     - cumulative_usage
@@ -512,7 +523,6 @@ archetypes:
     - delivery
     - demand_allocation
     - device_event
-    - employee_payroll_profile
     - engagement
     - engineering_change
     - equipment_downtime
@@ -523,6 +533,7 @@ archetypes:
     - fulfillment_order
     - fulfillment_pickup
     - gig_assignment
+    - global_assignment
     - hu_transaction
     - inspection
     - inspection_plan
@@ -538,16 +549,22 @@ archetypes:
     - journey_task
     - kb_article
     - measurement_record
+    - mobility_document
     - offer
     - offer_revisions
+    - overtime_record
+    - overtime_request
     - payroll_period
     - payroll_result_batch
     - payroll_result_line
     - payslip
+    - person_document
+    - person_identification
+    - piece_rate_record
     - piece_rate_warning
-    - process_instance
     - production_task
     - project_structure_baseline
+    - promotion
     - purchase_contract
     - purchase_order
     - rebate_contract
@@ -555,6 +572,9 @@ archetypes:
     - receipt
     - recruiting_requisition
     - requisition
+    - retail_payment
+    - retail_return
+    - retail_transaction
     - sales_contract
     - sales_order
     - sales_quotation
@@ -564,6 +584,10 @@ archetypes:
     - shipment
     - signature_request
     - social_insurance_city
+    - store_day_close
+    - store_receipt_note
+    - store_shift
+    - store_stock_clearance
     - supplier_form_response
     - supplier_lifecycle_process
     - supplier_response
@@ -582,41 +606,50 @@ archetypes:
     - workflow_run
     capabilities:
       audit:
-        enabled: 86
-        declared: 76
-        total: 86
-        coverage: 86/86
+        enabled: 109
+        declared: 99
+        total: 109
+        coverage: 109/109
       numbering:
-        enabled: 20
-        declared: 20
-        total: 86
-        coverage: 20/86
+        enabled: 8
+        declared: 8
+        total: 109
+        coverage: 8/109
       state_machine:
-        enabled: 20
-        declared: 20
-        total: 86
-        coverage: 20/86
+        enabled: 58
+        declared: 58
+        total: 109
+        coverage: 58/109
       posting:
-        enabled: 10
-        declared: 10
-        total: 86
-        coverage: 10/86
+        enabled: 13
+        declared: 13
+        total: 109
+        coverage: 13/109
       soft_delete:
         enabled: 0
-        declared: 73
-        total: 86
-        coverage: 0/86
+        declared: 109
+        total: 109
+        coverage: 0/109
       revision:
         enabled: 1
         declared: 1
-        total: 86
-        coverage: 1/86
+        total: 109
+        coverage: 1/109
     gaps:
       numbering:
+      - absence_certification
+      - absence_request
       - adjustment
       - allocation_result
       - asset_task
-      - automation_task
+      - attendance_exception_appeal
+      - attendance_makeup_request
+      - attendance_payroll_input
+      - attendance_period_summary
+      - attendance_punch_record
+      - attendance_schedule
+      - attendance_shift_swap
+      - background_check
       - benefit_contribution
       - benefit_enrollment
       - benefit_enrollment_dependent
@@ -624,13 +657,13 @@ archetypes:
       - calc_detail
       - calc_result
       - case
+      - cash_drawer_session
       - change_request
       - classification_review
       - cumulative_usage
       - delivery
       - demand_allocation
       - device_event
-      - employee_payroll_profile
       - engagement
       - engineering_change
       - equipment_downtime
@@ -641,37 +674,63 @@ archetypes:
       - fulfillment_order
       - fulfillment_pickup
       - gig_assignment
+      - global_assignment
       - hu_transaction
+      - inspection
+      - inspection_plan
       - internal_opportunity
       - interview
       - interview_participants
       - inventory_adjustment
       - inventory_count
+      - inventory_issue
+      - inventory_reservation
       - journey
       - journey_task
       - measurement_record
+      - mobility_document
       - offer_revisions
+      - overtime_record
+      - overtime_request
       - payroll_period
       - payroll_result_batch
       - payroll_result_line
       - payslip
+      - person_document
+      - person_identification
+      - piece_rate_record
       - piece_rate_warning
-      - process_instance
       - production_task
       - project_structure_baseline
+      - promotion
+      - purchase_contract
+      - purchase_order
+      - receipt
       - requisition
+      - retail_payment
+      - retail_return
+      - retail_transaction
+      - sales_contract
+      - sales_order
+      - sales_quotation
       - sales_quotation_conversion
       - security_access
       - service_request
       - shipment
       - signature_request
       - social_insurance_city
+      - store_day_close
+      - store_receipt_note
+      - store_shift
+      - store_stock_clearance
       - supplier_form_response
       - supplier_lifecycle_process
       - supplier_response
       - task_exception
       - task_group
       - timesheet
+      - transfer_order
+      - transfer_shipment
       - transport_appointment
       - transport_handover
       - warehouse_task
@@ -683,21 +742,15 @@ archetypes:
       - adjustment
       - allocation_result
       - asset_task
-      - automation_task
+      - attendance_punch_record
       - benefit_contribution
-      - benefit_enrollment
       - benefit_enrollment_dependent
-      - benefit_enrollment_window
       - calc_detail
       - calc_result
-      - case
       - classification_review
       - cumulative_usage
       - customer_invoice
-      - delivery
-      - demand_allocation
       - device_event
-      - employee_payroll_profile
       - engagement
       - equipment_downtime
       - equipment_installation
@@ -709,48 +762,48 @@ archetypes:
       - gig_assignment
       - hu_transaction
       - internal_opportunity
-      - interview
       - interview_participants
       - inventory_issue
-      - inventory_reservation
       - job_application
       - journey
       - journey_task
       - kb_article
       - measurement_record
-      - offer
       - offer_revisions
-      - payroll_period
-      - payroll_result_batch
+      - overtime_record
       - payroll_result_line
-      - payslip
       - piece_rate_warning
-      - process_instance
       - production_task
       - project_structure_baseline
-      - recruiting_requisition
       - requisition
+      - retail_payment
       - sales_order
       - sales_quotation_conversion
       - security_access
       - service_request
-      - signature_request
       - social_insurance_city
       - supplier_response
       - timesheet
       - transfer_order
-      - transport_appointment
       - transport_handover
       - vendor_invoice
       - warehouse_task
       - work_order
-      - work_plan_forecast
       - workflow_run
       posting:
+      - absence_certification
+      - absence_request
       - adjustment
       - allocation_result
       - asset_task
-      - automation_task
+      - attendance_exception_appeal
+      - attendance_makeup_request
+      - attendance_payroll_input
+      - attendance_period_summary
+      - attendance_punch_record
+      - attendance_schedule
+      - attendance_shift_swap
+      - background_check
       - benefit_contribution
       - benefit_enrollment
       - benefit_enrollment_dependent
@@ -758,13 +811,12 @@ archetypes:
       - calc_detail
       - calc_result
       - case
+      - cash_drawer_session
       - change_request
       - classification_review
       - cumulative_usage
-      - delivery
       - demand_allocation
       - device_event
-      - employee_payroll_profile
       - engagement
       - engineering_change
       - equipment_downtime
@@ -775,6 +827,7 @@ archetypes:
       - fulfillment_order
       - fulfillment_pickup
       - gig_assignment
+      - global_assignment
       - inspection
       - inspection_plan
       - internal_opportunity
@@ -786,21 +839,28 @@ archetypes:
       - journey_task
       - kb_article
       - measurement_record
+      - mobility_document
       - offer
       - offer_revisions
+      - overtime_record
+      - overtime_request
       - payroll_period
       - payroll_result_batch
       - payroll_result_line
       - payslip
+      - person_document
+      - person_identification
+      - piece_rate_record
       - piece_rate_warning
-      - process_instance
       - production_task
       - project_structure_baseline
+      - promotion
       - purchase_contract
       - purchase_order
       - rebate_contract
       - recruiting_requisition
       - requisition
+      - retail_payment
       - sales_contract
       - sales_order
       - sales_quotation
@@ -809,6 +869,10 @@ archetypes:
       - service_request
       - signature_request
       - social_insurance_city
+      - store_day_close
+      - store_receipt_note
+      - store_shift
+      - store_stock_clearance
       - supplier_form_response
       - supplier_lifecycle_process
       - supplier_response
@@ -823,10 +887,19 @@ archetypes:
       - work_plan_forecast
       - workflow_run
       soft_delete:
+      - absence_certification
+      - absence_request
       - adjustment
       - allocation_result
       - asset_task
-      - automation_task
+      - attendance_exception_appeal
+      - attendance_makeup_request
+      - attendance_payroll_input
+      - attendance_period_summary
+      - attendance_punch_record
+      - attendance_schedule
+      - attendance_shift_swap
+      - background_check
       - benefit_contribution
       - benefit_enrollment
       - benefit_enrollment_dependent
@@ -834,6 +907,7 @@ archetypes:
       - calc_detail
       - calc_result
       - case
+      - cash_drawer_session
       - change_request
       - classification_review
       - cumulative_usage
@@ -841,7 +915,6 @@ archetypes:
       - delivery
       - demand_allocation
       - device_event
-      - employee_payroll_profile
       - engagement
       - engineering_change
       - equipment_downtime
@@ -852,6 +925,7 @@ archetypes:
       - fulfillment_order
       - fulfillment_pickup
       - gig_assignment
+      - global_assignment
       - hu_transaction
       - inspection
       - inspection_plan
@@ -867,16 +941,22 @@ archetypes:
       - journey_task
       - kb_article
       - measurement_record
+      - mobility_document
       - offer
       - offer_revisions
+      - overtime_record
+      - overtime_request
       - payroll_period
       - payroll_result_batch
       - payroll_result_line
       - payslip
+      - person_document
+      - person_identification
+      - piece_rate_record
       - piece_rate_warning
-      - process_instance
       - production_task
       - project_structure_baseline
+      - promotion
       - purchase_contract
       - purchase_order
       - rebate_contract
@@ -884,6 +964,9 @@ archetypes:
       - receipt
       - recruiting_requisition
       - requisition
+      - retail_payment
+      - retail_return
+      - retail_transaction
       - sales_contract
       - sales_order
       - sales_quotation
@@ -893,6 +976,10 @@ archetypes:
       - shipment
       - signature_request
       - social_insurance_city
+      - store_day_close
+      - store_receipt_note
+      - store_shift
+      - store_stock_clearance
       - supplier_form_response
       - supplier_lifecycle_process
       - supplier_response
@@ -910,10 +997,19 @@ archetypes:
       - work_plan_forecast
       - workflow_run
       revision:
+      - absence_certification
+      - absence_request
       - adjustment
       - allocation_result
       - asset_task
-      - automation_task
+      - attendance_exception_appeal
+      - attendance_makeup_request
+      - attendance_payroll_input
+      - attendance_period_summary
+      - attendance_punch_record
+      - attendance_schedule
+      - attendance_shift_swap
+      - background_check
       - benefit_contribution
       - benefit_enrollment
       - benefit_enrollment_dependent
@@ -921,6 +1017,7 @@ archetypes:
       - calc_detail
       - calc_result
       - case
+      - cash_drawer_session
       - change_request
       - classification_review
       - cumulative_usage
@@ -928,7 +1025,6 @@ archetypes:
       - delivery
       - demand_allocation
       - device_event
-      - employee_payroll_profile
       - engagement
       - engineering_change
       - equipment_downtime
@@ -939,6 +1035,7 @@ archetypes:
       - fulfillment_order
       - fulfillment_pickup
       - gig_assignment
+      - global_assignment
       - hu_transaction
       - inspection
       - inspection_plan
@@ -954,16 +1051,22 @@ archetypes:
       - journey_task
       - kb_article
       - measurement_record
+      - mobility_document
       - offer
       - offer_revisions
+      - overtime_record
+      - overtime_request
       - payroll_period
       - payroll_result_batch
       - payroll_result_line
       - payslip
+      - person_document
+      - person_identification
+      - piece_rate_record
       - piece_rate_warning
-      - process_instance
       - production_task
       - project_structure_baseline
+      - promotion
       - purchase_contract
       - purchase_order
       - rebate_contract
@@ -971,6 +1074,9 @@ archetypes:
       - receipt
       - recruiting_requisition
       - requisition
+      - retail_payment
+      - retail_return
+      - retail_transaction
       - sales_contract
       - sales_quotation
       - sales_quotation_conversion
@@ -979,6 +1085,10 @@ archetypes:
       - shipment
       - signature_request
       - social_insurance_city
+      - store_day_close
+      - store_receipt_note
+      - store_shift
+      - store_stock_clearance
       - supplier_form_response
       - supplier_lifecycle_process
       - supplier_response
@@ -1086,13 +1196,13 @@ archetypes:
         total: 66
         coverage: 3/66
       posting:
-        enabled: 0
-        declared: 0
+        enabled: 1
+        declared: 1
         total: 66
-        coverage: 0/66
+        coverage: 1/66
       soft_delete:
         enabled: 0
-        declared: 55
+        declared: 66
         total: 66
         coverage: 0/66
       revision:
@@ -1266,7 +1376,6 @@ archetypes:
       - purchase_order_line
       - purchase_order_schedule
       - rebate_settlement_line
-      - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
@@ -1438,12 +1547,18 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 31
+      master_data: 54
       transactional: 2
       configuration: 1
       analytical: 1
     objects:
+    - attendance_group
+    - attendance_shift_pattern
+    - attribute_definition
+    - automation_task
+    - batch
     - carrier_capability
+    - configuration
     - consignment_consumption
     - consignment_settlement
     - contract
@@ -1458,12 +1573,24 @@ archetypes:
     - customer_consignment_consumption
     - customer_consignment_site
     - delivery_slot
+    - do_not_rehire
+    - employee
+    - external_worker
     - freight_order
     - grir_accrual_run
+    - handling_unit
     - inventory_lock
+    - item
+    - item_listing
+    - item_structure
+    - person_skill
+    - process_instance
+    - production_version
     - project
     - project_task
     - project_task_dependency
+    - qualification_holding
+    - rate_card
     - rebate_accrual
     - rebate_accrual_calendar
     - rebate_contract_type
@@ -1471,6 +1598,9 @@ archetypes:
     - rebate_settlement_run
     - rebate_volume_snapshot
     - recertification_task
+    - service_catalog_item
+    - store_calendar
+    - store_profile
     - supplier_form_answer
     - supplier_form_template
     - supplier_form_template_version
@@ -1478,40 +1608,51 @@ archetypes:
     - supplier_process_participant
     - supplier_qualification
     - task
+    - work_definition
+    - work_plan
     capabilities:
       audit:
-        enabled: 35
-        declared: 33
-        total: 35
-        coverage: 35/35
+        enabled: 58
+        declared: 56
+        total: 58
+        coverage: 58/58
       numbering:
-        enabled: 5
-        declared: 5
-        total: 35
-        coverage: 5/35
+        enabled: 0
+        declared: 0
+        total: 58
+        coverage: 0/58
       state_machine:
-        enabled: 20
-        declared: 20
-        total: 35
-        coverage: 20/35
+        enabled: 23
+        declared: 23
+        total: 58
+        coverage: 23/58
       posting:
         enabled: 3
         declared: 3
-        total: 35
-        coverage: 3/35
+        total: 58
+        coverage: 3/58
       soft_delete:
         enabled: 0
-        declared: 32
-        total: 35
-        coverage: 0/35
+        declared: 57
+        total: 58
+        coverage: 0/58
       revision:
-        enabled: 0
-        declared: 0
-        total: 35
-        coverage: 0/35
+        enabled: 1
+        declared: 1
+        total: 58
+        coverage: 1/58
     gaps:
       numbering:
+      - attendance_group
+      - attendance_shift_pattern
+      - attribute_definition
+      - automation_task
+      - batch
       - carrier_capability
+      - configuration
+      - consignment_consumption
+      - consignment_settlement
+      - contract
       - contract_clause
       - contract_clause_snapshot
       - contract_link
@@ -1520,13 +1661,27 @@ archetypes:
       - contract_template
       - contract_template_version
       - contract_version
+      - customer_consignment_consumption
       - customer_consignment_site
       - delivery_slot
+      - do_not_rehire
+      - employee
+      - external_worker
+      - freight_order
       - grir_accrual_run
+      - handling_unit
       - inventory_lock
+      - item
+      - item_listing
+      - item_structure
+      - person_skill
+      - process_instance
+      - production_version
       - project
       - project_task
       - project_task_dependency
+      - qualification_holding
+      - rate_card
       - rebate_accrual
       - rebate_accrual_calendar
       - rebate_contract_type
@@ -1534,6 +1689,9 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - service_catalog_item
+      - store_calendar
+      - store_profile
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1541,24 +1699,52 @@ archetypes:
       - supplier_process_participant
       - supplier_qualification
       - task
+      - work_definition
+      - work_plan
       state_machine:
+      - attendance_group
+      - attendance_shift_pattern
+      - attribute_definition
+      - batch
       - carrier_capability
       - contract_clause_snapshot
       - contract_link
       - customer_consignment_site
       - delivery_slot
+      - do_not_rehire
+      - employee
+      - external_worker
+      - handling_unit
       - inventory_lock
+      - item
+      - item_listing
+      - item_structure
+      - person_skill
+      - production_version
       - project
       - project_task
       - project_task_dependency
+      - qualification_holding
+      - rate_card
       - rebate_volume_snapshot
       - recertification_task
+      - service_catalog_item
+      - store_calendar
+      - store_profile
       - supplier_form_answer
       - supplier_negotiation
       - supplier_process_participant
       - supplier_qualification
+      - work_definition
+      - work_plan
       posting:
+      - attendance_group
+      - attendance_shift_pattern
+      - attribute_definition
+      - automation_task
+      - batch
       - carrier_capability
+      - configuration
       - consignment_consumption
       - consignment_settlement
       - contract
@@ -1573,16 +1759,31 @@ archetypes:
       - customer_consignment_consumption
       - customer_consignment_site
       - delivery_slot
+      - do_not_rehire
+      - employee
+      - external_worker
       - freight_order
+      - handling_unit
       - inventory_lock
+      - item
+      - item_listing
+      - item_structure
+      - person_skill
+      - process_instance
+      - production_version
       - project
       - project_task
       - project_task_dependency
+      - qualification_holding
+      - rate_card
       - rebate_accrual_calendar
       - rebate_contract_type
       - rebate_settlement_calendar
       - rebate_volume_snapshot
       - recertification_task
+      - service_catalog_item
+      - store_calendar
+      - store_profile
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1590,8 +1791,16 @@ archetypes:
       - supplier_process_participant
       - supplier_qualification
       - task
+      - work_definition
+      - work_plan
       soft_delete:
+      - attendance_group
+      - attendance_shift_pattern
+      - attribute_definition
+      - automation_task
+      - batch
       - carrier_capability
+      - configuration
       - consignment_consumption
       - consignment_settlement
       - contract
@@ -1606,12 +1815,24 @@ archetypes:
       - customer_consignment_consumption
       - customer_consignment_site
       - delivery_slot
+      - do_not_rehire
+      - employee
+      - external_worker
       - freight_order
       - grir_accrual_run
+      - handling_unit
       - inventory_lock
+      - item
+      - item_listing
+      - item_structure
+      - person_skill
+      - process_instance
+      - production_version
       - project
       - project_task
       - project_task_dependency
+      - qualification_holding
+      - rate_card
       - rebate_accrual
       - rebate_accrual_calendar
       - rebate_contract_type
@@ -1619,6 +1840,9 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - service_catalog_item
+      - store_calendar
+      - store_profile
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1626,8 +1850,16 @@ archetypes:
       - supplier_process_participant
       - supplier_qualification
       - task
+      - work_definition
+      - work_plan
       revision:
+      - attendance_group
+      - attendance_shift_pattern
+      - attribute_definition
+      - automation_task
+      - batch
       - carrier_capability
+      - configuration
       - consignment_consumption
       - consignment_settlement
       - contract
@@ -1642,12 +1874,23 @@ archetypes:
       - customer_consignment_consumption
       - customer_consignment_site
       - delivery_slot
+      - do_not_rehire
+      - employee
+      - external_worker
       - freight_order
       - grir_accrual_run
+      - handling_unit
       - inventory_lock
+      - item_listing
+      - item_structure
+      - person_skill
+      - process_instance
+      - production_version
       - project
       - project_task
       - project_task_dependency
+      - qualification_holding
+      - rate_card
       - rebate_accrual
       - rebate_accrual_calendar
       - rebate_contract_type
@@ -1655,6 +1898,9 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - service_catalog_item
+      - store_calendar
+      - store_profile
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1662,40 +1908,28 @@ archetypes:
       - supplier_process_participant
       - supplier_qualification
       - task
+      - work_definition
+      - work_plan
     not_applicable: {}
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 168
+      master_data: 127
     objects:
     - absence_accrual_rule
-    - absence_certification
     - absence_ledger
     - absence_plan
     - absence_reason
-    - absence_request
     - absence_request_day
     - absence_type
     - address
     - assignment_package
     - attendance_daily_result
-    - attendance_exception_appeal
-    - attendance_group
     - attendance_group_member
-    - attendance_makeup_request
-    - attendance_payroll_input
     - attendance_payroll_input_line
-    - attendance_period_summary
-    - attendance_punch_record
     - attendance_punch_rule
-    - attendance_schedule
-    - attendance_shift_pattern
-    - attendance_shift_swap
     - attendance_work_time_system
-    - attribute_definition
     - attribute_scope
-    - background_check
-    - batch
     - batch_attribute_value
     - business_object
     - calendar
@@ -1704,7 +1938,6 @@ archetypes:
     - candidate
     - carrier
     - case_type
-    - cash_drawer_session
     - comp_time_ledger
     - compliance_def
     - compliance_requirement
@@ -1720,37 +1953,30 @@ archetypes:
     - dependent
     - device_signal_mapping
     - division
-    - do_not_rehire
     - document_type
     - domain
-    - employee
+    - employee_payroll_profile
     - equipment
-    - external_worker
-    - global_assignment
-    - handling_unit
     - incoterm
     - inspection_characteristic
-    - item
     - item_attribute_value
     - item_barcode
     - item_group
-    - item_listing
-    - item_structure
     - item_structure_attribute
     - item_structure_line
     - item_uom_conversion
+    - job_family
+    - job_grade
     - line_type
     - location
     - location_class
     - location_format
     - lock_code
     - measuring_point
-    - mobility_document
     - number_sequence
     - occupational_health_exam
     - occupational_health_exam_factor
-    - overtime_record
-    - overtime_request
+    - org_unit
     - party
     - party_address
     - party_attribute_value
@@ -1759,23 +1985,16 @@ archetypes:
     - payment_term
     - person_bank_account
     - person_contact
-    - person_document
     - person_document_type
-    - person_identification
     - person_profile
-    - person_skill
-    - piece_rate_record
+    - position
     - product
-    - production_version
-    - promotion
     - promotion_rule
     - promotion_scope
     - qualification_def
     - qualification_evidence
-    - qualification_holding
     - qualification_requirement
     - qualification_verification
-    - rate_card
     - rate_card_line
     - reason_code
     - rebate_condition
@@ -1789,17 +2008,13 @@ archetypes:
     - resource_group_member
     - resource_rate
     - resource_territory_assignment
-    - retail_payment
-    - retail_return
     - retail_return_line
-    - retail_transaction
     - retail_transaction_discount
     - retail_transaction_line
     - safety_permit
     - salesperson
     - salesperson_territory_assignment
     - serial_number
-    - service_catalog_item
     - service_module
     - shift
     - skill
@@ -1808,15 +2023,9 @@ archetypes:
     - sla_coverage_rule
     - sla_milestone
     - storage_condition
-    - store_calendar
     - store_cash_register
-    - store_day_close
     - store_day_close_line
-    - store_profile
-    - store_receipt_note
-    - store_shift
     - store_shift_declaration
-    - store_stock_clearance
     - store_stock_clearance_line
     - sub_domain
     - tax_classification
@@ -1834,69 +2043,53 @@ archetypes:
     - vendor_account
     - version
     - work_area
-    - work_definition
-    - work_plan
     capabilities:
       audit:
-        enabled: 168
-        declared: 165
-        total: 168
-        coverage: 168/168
+        enabled: 127
+        declared: 120
+        total: 127
+        coverage: 127/127
       numbering:
         enabled: 1
         declared: 1
-        total: 168
-        coverage: 1/168
+        total: 127
+        coverage: 1/127
       state_machine:
         enabled: 1
         declared: 1
-        total: 168
-        coverage: 1/168
+        total: 127
+        coverage: 1/127
       posting:
         enabled: 0
         declared: 0
-        total: 168
-        coverage: 0/168
+        total: 127
+        coverage: 0/127
       soft_delete:
         enabled: 0
-        declared: 135
-        total: 168
-        coverage: 0/168
+        declared: 104
+        total: 127
+        coverage: 0/127
       revision:
-        enabled: 1
-        declared: 1
-        total: 168
-        coverage: 1/168
+        enabled: 0
+        declared: 0
+        total: 127
+        coverage: 0/127
     gaps:
       numbering:
       - absence_accrual_rule
-      - absence_certification
       - absence_ledger
       - absence_plan
       - absence_reason
-      - absence_request
       - absence_request_day
       - absence_type
       - address
       - assignment_package
       - attendance_daily_result
-      - attendance_exception_appeal
-      - attendance_group
       - attendance_group_member
-      - attendance_makeup_request
-      - attendance_payroll_input
       - attendance_payroll_input_line
-      - attendance_period_summary
-      - attendance_punch_record
       - attendance_punch_rule
-      - attendance_schedule
-      - attendance_shift_pattern
-      - attendance_shift_swap
       - attendance_work_time_system
-      - attribute_definition
       - attribute_scope
-      - background_check
-      - batch
       - batch_attribute_value
       - business_object
       - calendar
@@ -1904,7 +2097,6 @@ archetypes:
       - calendar_shift
       - carrier
       - case_type
-      - cash_drawer_session
       - comp_time_ledger
       - compliance_def
       - compliance_requirement
@@ -1920,37 +2112,30 @@ archetypes:
       - dependent
       - device_signal_mapping
       - division
-      - do_not_rehire
       - document_type
       - domain
-      - employee
+      - employee_payroll_profile
       - equipment
-      - external_worker
-      - global_assignment
-      - handling_unit
       - incoterm
       - inspection_characteristic
-      - item
       - item_attribute_value
       - item_barcode
       - item_group
-      - item_listing
-      - item_structure
       - item_structure_attribute
       - item_structure_line
       - item_uom_conversion
+      - job_family
+      - job_grade
       - line_type
       - location
       - location_class
       - location_format
       - lock_code
       - measuring_point
-      - mobility_document
       - number_sequence
       - occupational_health_exam
       - occupational_health_exam_factor
-      - overtime_record
-      - overtime_request
+      - org_unit
       - party
       - party_address
       - party_attribute_value
@@ -1959,23 +2144,16 @@ archetypes:
       - payment_term
       - person_bank_account
       - person_contact
-      - person_document
       - person_document_type
-      - person_identification
       - person_profile
-      - person_skill
-      - piece_rate_record
+      - position
       - product
-      - production_version
-      - promotion
       - promotion_rule
       - promotion_scope
       - qualification_def
       - qualification_evidence
-      - qualification_holding
       - qualification_requirement
       - qualification_verification
-      - rate_card
       - rate_card_line
       - reason_code
       - rebate_condition
@@ -1989,17 +2167,13 @@ archetypes:
       - resource_group_member
       - resource_rate
       - resource_territory_assignment
-      - retail_payment
-      - retail_return
       - retail_return_line
-      - retail_transaction
       - retail_transaction_discount
       - retail_transaction_line
       - safety_permit
       - salesperson
       - salesperson_territory_assignment
       - serial_number
-      - service_catalog_item
       - service_module
       - shift
       - skill
@@ -2008,15 +2182,9 @@ archetypes:
       - sla_coverage_rule
       - sla_milestone
       - storage_condition
-      - store_calendar
       - store_cash_register
-      - store_day_close
       - store_day_close_line
-      - store_profile
-      - store_receipt_note
-      - store_shift
       - store_shift_declaration
-      - store_stock_clearance
       - store_stock_clearance_line
       - sub_domain
       - tax_classification
@@ -2034,37 +2202,21 @@ archetypes:
       - vendor_account
       - version
       - work_area
-      - work_definition
-      - work_plan
       state_machine:
       - absence_accrual_rule
-      - absence_certification
       - absence_ledger
       - absence_plan
       - absence_reason
-      - absence_request
       - absence_request_day
       - absence_type
       - address
       - assignment_package
       - attendance_daily_result
-      - attendance_exception_appeal
-      - attendance_group
       - attendance_group_member
-      - attendance_makeup_request
-      - attendance_payroll_input
       - attendance_payroll_input_line
-      - attendance_period_summary
-      - attendance_punch_record
       - attendance_punch_rule
-      - attendance_schedule
-      - attendance_shift_pattern
-      - attendance_shift_swap
       - attendance_work_time_system
-      - attribute_definition
       - attribute_scope
-      - background_check
-      - batch
       - batch_attribute_value
       - business_object
       - calendar
@@ -2073,7 +2225,6 @@ archetypes:
       - candidate
       - carrier
       - case_type
-      - cash_drawer_session
       - comp_time_ledger
       - compliance_def
       - compliance_requirement
@@ -2089,37 +2240,30 @@ archetypes:
       - dependent
       - device_signal_mapping
       - division
-      - do_not_rehire
       - document_type
       - domain
-      - employee
+      - employee_payroll_profile
       - equipment
-      - external_worker
-      - global_assignment
-      - handling_unit
       - incoterm
       - inspection_characteristic
-      - item
       - item_attribute_value
       - item_barcode
       - item_group
-      - item_listing
-      - item_structure
       - item_structure_attribute
       - item_structure_line
       - item_uom_conversion
+      - job_family
+      - job_grade
       - line_type
       - location
       - location_class
       - location_format
       - lock_code
       - measuring_point
-      - mobility_document
       - number_sequence
       - occupational_health_exam
       - occupational_health_exam_factor
-      - overtime_record
-      - overtime_request
+      - org_unit
       - party
       - party_address
       - party_attribute_value
@@ -2128,23 +2272,16 @@ archetypes:
       - payment_term
       - person_bank_account
       - person_contact
-      - person_document
       - person_document_type
-      - person_identification
       - person_profile
-      - person_skill
-      - piece_rate_record
+      - position
       - product
-      - production_version
-      - promotion
       - promotion_rule
       - promotion_scope
       - qualification_def
       - qualification_evidence
-      - qualification_holding
       - qualification_requirement
       - qualification_verification
-      - rate_card
       - rate_card_line
       - reason_code
       - rebate_condition
@@ -2158,16 +2295,12 @@ archetypes:
       - resource_group_member
       - resource_rate
       - resource_territory_assignment
-      - retail_payment
-      - retail_return
       - retail_return_line
-      - retail_transaction
       - retail_transaction_discount
       - retail_transaction_line
       - safety_permit
       - salesperson
       - salesperson_territory_assignment
-      - service_catalog_item
       - service_module
       - shift
       - skill
@@ -2176,15 +2309,9 @@ archetypes:
       - sla_coverage_rule
       - sla_milestone
       - storage_condition
-      - store_calendar
       - store_cash_register
-      - store_day_close
       - store_day_close_line
-      - store_profile
-      - store_receipt_note
-      - store_shift
       - store_shift_declaration
-      - store_stock_clearance
       - store_stock_clearance_line
       - sub_domain
       - tax_classification
@@ -2202,37 +2329,21 @@ archetypes:
       - vendor_account
       - version
       - work_area
-      - work_definition
-      - work_plan
       posting:
       - absence_accrual_rule
-      - absence_certification
       - absence_ledger
       - absence_plan
       - absence_reason
-      - absence_request
       - absence_request_day
       - absence_type
       - address
       - assignment_package
       - attendance_daily_result
-      - attendance_exception_appeal
-      - attendance_group
       - attendance_group_member
-      - attendance_makeup_request
-      - attendance_payroll_input
       - attendance_payroll_input_line
-      - attendance_period_summary
-      - attendance_punch_record
       - attendance_punch_rule
-      - attendance_schedule
-      - attendance_shift_pattern
-      - attendance_shift_swap
       - attendance_work_time_system
-      - attribute_definition
       - attribute_scope
-      - background_check
-      - batch
       - batch_attribute_value
       - business_object
       - calendar
@@ -2241,7 +2352,6 @@ archetypes:
       - candidate
       - carrier
       - case_type
-      - cash_drawer_session
       - comp_time_ledger
       - compliance_def
       - compliance_requirement
@@ -2257,37 +2367,30 @@ archetypes:
       - dependent
       - device_signal_mapping
       - division
-      - do_not_rehire
       - document_type
       - domain
-      - employee
+      - employee_payroll_profile
       - equipment
-      - external_worker
-      - global_assignment
-      - handling_unit
       - incoterm
       - inspection_characteristic
-      - item
       - item_attribute_value
       - item_barcode
       - item_group
-      - item_listing
-      - item_structure
       - item_structure_attribute
       - item_structure_line
       - item_uom_conversion
+      - job_family
+      - job_grade
       - line_type
       - location
       - location_class
       - location_format
       - lock_code
       - measuring_point
-      - mobility_document
       - number_sequence
       - occupational_health_exam
       - occupational_health_exam_factor
-      - overtime_record
-      - overtime_request
+      - org_unit
       - party
       - party_address
       - party_attribute_value
@@ -2296,23 +2399,16 @@ archetypes:
       - payment_term
       - person_bank_account
       - person_contact
-      - person_document
       - person_document_type
-      - person_identification
       - person_profile
-      - person_skill
-      - piece_rate_record
+      - position
       - product
-      - production_version
-      - promotion
       - promotion_rule
       - promotion_scope
       - qualification_def
       - qualification_evidence
-      - qualification_holding
       - qualification_requirement
       - qualification_verification
-      - rate_card
       - rate_card_line
       - reason_code
       - rebate_condition
@@ -2326,17 +2422,13 @@ archetypes:
       - resource_group_member
       - resource_rate
       - resource_territory_assignment
-      - retail_payment
-      - retail_return
       - retail_return_line
-      - retail_transaction
       - retail_transaction_discount
       - retail_transaction_line
       - safety_permit
       - salesperson
       - salesperson_territory_assignment
       - serial_number
-      - service_catalog_item
       - service_module
       - shift
       - skill
@@ -2345,15 +2437,9 @@ archetypes:
       - sla_coverage_rule
       - sla_milestone
       - storage_condition
-      - store_calendar
       - store_cash_register
-      - store_day_close
       - store_day_close_line
-      - store_profile
-      - store_receipt_note
-      - store_shift
       - store_shift_declaration
-      - store_stock_clearance
       - store_stock_clearance_line
       - sub_domain
       - tax_classification
@@ -2371,37 +2457,21 @@ archetypes:
       - vendor_account
       - version
       - work_area
-      - work_definition
-      - work_plan
       soft_delete:
       - absence_accrual_rule
-      - absence_certification
       - absence_ledger
       - absence_plan
       - absence_reason
-      - absence_request
       - absence_request_day
       - absence_type
       - address
       - assignment_package
       - attendance_daily_result
-      - attendance_exception_appeal
-      - attendance_group
       - attendance_group_member
-      - attendance_makeup_request
-      - attendance_payroll_input
       - attendance_payroll_input_line
-      - attendance_period_summary
-      - attendance_punch_record
       - attendance_punch_rule
-      - attendance_schedule
-      - attendance_shift_pattern
-      - attendance_shift_swap
       - attendance_work_time_system
-      - attribute_definition
       - attribute_scope
-      - background_check
-      - batch
       - batch_attribute_value
       - business_object
       - calendar
@@ -2410,7 +2480,6 @@ archetypes:
       - candidate
       - carrier
       - case_type
-      - cash_drawer_session
       - comp_time_ledger
       - compliance_def
       - compliance_requirement
@@ -2426,37 +2495,30 @@ archetypes:
       - dependent
       - device_signal_mapping
       - division
-      - do_not_rehire
       - document_type
       - domain
-      - employee
+      - employee_payroll_profile
       - equipment
-      - external_worker
-      - global_assignment
-      - handling_unit
       - incoterm
       - inspection_characteristic
-      - item
       - item_attribute_value
       - item_barcode
       - item_group
-      - item_listing
-      - item_structure
       - item_structure_attribute
       - item_structure_line
       - item_uom_conversion
+      - job_family
+      - job_grade
       - line_type
       - location
       - location_class
       - location_format
       - lock_code
       - measuring_point
-      - mobility_document
       - number_sequence
       - occupational_health_exam
       - occupational_health_exam_factor
-      - overtime_record
-      - overtime_request
+      - org_unit
       - party
       - party_address
       - party_attribute_value
@@ -2465,23 +2527,16 @@ archetypes:
       - payment_term
       - person_bank_account
       - person_contact
-      - person_document
       - person_document_type
-      - person_identification
       - person_profile
-      - person_skill
-      - piece_rate_record
+      - position
       - product
-      - production_version
-      - promotion
       - promotion_rule
       - promotion_scope
       - qualification_def
       - qualification_evidence
-      - qualification_holding
       - qualification_requirement
       - qualification_verification
-      - rate_card
       - rate_card_line
       - reason_code
       - rebate_condition
@@ -2495,17 +2550,13 @@ archetypes:
       - resource_group_member
       - resource_rate
       - resource_territory_assignment
-      - retail_payment
-      - retail_return
       - retail_return_line
-      - retail_transaction
       - retail_transaction_discount
       - retail_transaction_line
       - safety_permit
       - salesperson
       - salesperson_territory_assignment
       - serial_number
-      - service_catalog_item
       - service_module
       - shift
       - skill
@@ -2514,15 +2565,9 @@ archetypes:
       - sla_coverage_rule
       - sla_milestone
       - storage_condition
-      - store_calendar
       - store_cash_register
-      - store_day_close
       - store_day_close_line
-      - store_profile
-      - store_receipt_note
-      - store_shift
       - store_shift_declaration
-      - store_stock_clearance
       - store_stock_clearance_line
       - sub_domain
       - tax_classification
@@ -2540,37 +2585,21 @@ archetypes:
       - vendor_account
       - version
       - work_area
-      - work_definition
-      - work_plan
       revision:
       - absence_accrual_rule
-      - absence_certification
       - absence_ledger
       - absence_plan
       - absence_reason
-      - absence_request
       - absence_request_day
       - absence_type
       - address
       - assignment_package
       - attendance_daily_result
-      - attendance_exception_appeal
-      - attendance_group
       - attendance_group_member
-      - attendance_makeup_request
-      - attendance_payroll_input
       - attendance_payroll_input_line
-      - attendance_period_summary
-      - attendance_punch_record
       - attendance_punch_rule
-      - attendance_schedule
-      - attendance_shift_pattern
-      - attendance_shift_swap
       - attendance_work_time_system
-      - attribute_definition
       - attribute_scope
-      - background_check
-      - batch
       - batch_attribute_value
       - business_object
       - calendar
@@ -2579,7 +2608,6 @@ archetypes:
       - candidate
       - carrier
       - case_type
-      - cash_drawer_session
       - comp_time_ledger
       - compliance_def
       - compliance_requirement
@@ -2595,36 +2623,30 @@ archetypes:
       - dependent
       - device_signal_mapping
       - division
-      - do_not_rehire
       - document_type
       - domain
-      - employee
+      - employee_payroll_profile
       - equipment
-      - external_worker
-      - global_assignment
-      - handling_unit
       - incoterm
       - inspection_characteristic
       - item_attribute_value
       - item_barcode
       - item_group
-      - item_listing
-      - item_structure
       - item_structure_attribute
       - item_structure_line
       - item_uom_conversion
+      - job_family
+      - job_grade
       - line_type
       - location
       - location_class
       - location_format
       - lock_code
       - measuring_point
-      - mobility_document
       - number_sequence
       - occupational_health_exam
       - occupational_health_exam_factor
-      - overtime_record
-      - overtime_request
+      - org_unit
       - party
       - party_address
       - party_attribute_value
@@ -2633,23 +2655,16 @@ archetypes:
       - payment_term
       - person_bank_account
       - person_contact
-      - person_document
       - person_document_type
-      - person_identification
       - person_profile
-      - person_skill
-      - piece_rate_record
+      - position
       - product
-      - production_version
-      - promotion
       - promotion_rule
       - promotion_scope
       - qualification_def
       - qualification_evidence
-      - qualification_holding
       - qualification_requirement
       - qualification_verification
-      - rate_card
       - rate_card_line
       - reason_code
       - rebate_condition
@@ -2663,17 +2678,13 @@ archetypes:
       - resource_group_member
       - resource_rate
       - resource_territory_assignment
-      - retail_payment
-      - retail_return
       - retail_return_line
-      - retail_transaction
       - retail_transaction_discount
       - retail_transaction_line
       - safety_permit
       - salesperson
       - salesperson_territory_assignment
       - serial_number
-      - service_catalog_item
       - service_module
       - shift
       - skill
@@ -2682,15 +2693,9 @@ archetypes:
       - sla_coverage_rule
       - sla_milestone
       - storage_condition
-      - store_calendar
       - store_cash_register
-      - store_day_close
       - store_day_close_line
-      - store_profile
-      - store_receipt_note
-      - store_shift
       - store_shift_declaration
-      - store_stock_clearance
       - store_stock_clearance_line
       - sub_domain
       - tax_classification
@@ -2708,8 +2713,6 @@ archetypes:
       - vendor_account
       - version
       - work_area
-      - work_definition
-      - work_plan
     not_applicable: {}
   internal_anchor:
     bo_category: transactional
@@ -3012,84 +3015,108 @@ archetypes:
   relationship:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 7
+      master_data: 11
     objects:
+    - assignment
     - employee_shift_assignment
+    - employment
     - item_group_attribute
     - item_xref
+    - org_hierarchy
     - party_relation
+    - probation
     - relationship
     - task_dependency
     - work_plan_target
     capabilities:
       audit:
-        enabled: 7
+        enabled: 11
         declared: 5
-        total: 7
-        coverage: 7/7
+        total: 11
+        coverage: 11/11
       numbering:
         enabled: 0
         declared: 0
-        total: 7
-        coverage: 0/7
+        total: 11
+        coverage: 0/11
       state_machine:
         enabled: 0
         declared: 0
-        total: 7
-        coverage: 0/7
+        total: 11
+        coverage: 0/11
       posting:
         enabled: 0
         declared: 0
-        total: 7
-        coverage: 0/7
+        total: 11
+        coverage: 0/11
       soft_delete:
         enabled: 0
-        declared: 3
-        total: 7
-        coverage: 0/7
+        declared: 5
+        total: 11
+        coverage: 0/11
       revision:
         enabled: 0
         declared: 0
-        total: 7
-        coverage: 0/7
+        total: 11
+        coverage: 0/11
     gaps:
       numbering:
+      - assignment
       - employee_shift_assignment
+      - employment
       - item_group_attribute
       - item_xref
+      - org_hierarchy
       - party_relation
+      - probation
       - relationship
       - task_dependency
       - work_plan_target
       state_machine:
+      - assignment
       - employee_shift_assignment
+      - employment
       - item_group_attribute
       - item_xref
+      - org_hierarchy
       - party_relation
+      - probation
       - relationship
       - task_dependency
       - work_plan_target
       posting:
+      - assignment
       - employee_shift_assignment
+      - employment
       - item_group_attribute
       - item_xref
+      - org_hierarchy
       - party_relation
+      - probation
       - relationship
       - task_dependency
       - work_plan_target
       soft_delete:
+      - assignment
       - employee_shift_assignment
+      - employment
       - item_group_attribute
       - item_xref
+      - org_hierarchy
       - party_relation
+      - probation
       - relationship
       - task_dependency
       - work_plan_target
       revision:
+      - assignment
       - employee_shift_assignment
+      - employment
       - item_group_attribute
       - item_xref
+      - org_hierarchy
       - party_relation
+      - probation
       - relationship
       - task_dependency
       - work_plan_target
@@ -3621,14 +3648,5 @@ archetypes:
       - test_objects
       - test_table
     not_applicable: {}
-unclassified_objects:
-- assignment
-- employment
-- job_family
-- job_grade
-- org_hierarchy
-- org_unit
-- position
-- probation
-- stock_segment_stocking_policy
+unclassified_objects: []
 errors: []

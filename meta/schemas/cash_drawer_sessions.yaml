@@ -17,6 +17,15 @@ display_name_field: id
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: open
+    label: 开箱
+    category: initial
+    seq: 1
+  - code: closed
+    label: 关箱
+    category: terminal
+    seq: 2
 state_field_policies:
   closed:
     readonly: [store_id, shift_id, opened_by_employee_id, opened_at, opening_float]

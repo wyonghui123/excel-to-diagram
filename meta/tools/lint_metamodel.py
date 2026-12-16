@@ -681,6 +681,13 @@ def lint_r21():
     return violations, report
 
 
+#: [B13 2026-12-15] business_document 必须声明 document 画像；
+#: 4 个日志/投影对象（不承载单据状态机与取号）显式豁免。
+DOCUMENT_PROFILE_EXEMPT_OBJECTS = frozenset({
+    "hu_transaction", "kb_article", "measurement_record", "workflow_run",
+})
+
+
 def lint_doc_flow():
     """R-MM-05 正/逆/调整同构 lint；返回 (违规列表, 扫描的事实单据数)。"""
     profiles, valid_modes, valid_commitments, doc_creators = _reversal_constants()
@@ -711,6 +718,17 @@ def lint_doc_flow():
         schema_id = str(raw.get("id"))
         schema_ids.add(schema_id)
         schema_labels[schema_id] = label
+
+        # [B13 2026-12-15] business_document 必须有 document 画像（日志/投影对象登记豁免）。
+        _semantics = raw.get("semantics")
+        _category = (str(_semantics.get("category") or "").strip()
+                     if isinstance(_semantics, dict) else "")
+        if _category in ("business_document", "document") \
+                and not isinstance(raw.get("document"), dict) \
+                and schema_id not in DOCUMENT_PROFILE_EXEMPT_OBJECTS:
+            violations.append(
+                (label, "document",
+                 "business_document 必须声明 document 画像（日志/投影豁免需登记）"))
 
         field_names = set()
         for item in raw.get("fields") or ():
@@ -1122,6 +1140,12 @@ def lint_field_policies(role_codes=None):
         "uncovered": coverage["uncovered"],
         "declared_objects": scanned,
     }
+    # [B13 2026-12-15] 事实单据覆盖必须闭环：未覆盖清单非空即违规
+    # （豁免对象已由 gen_state_field_matrix.STATE_FIELD_POLICY_EXEMPT 扣除）。
+    for _name in report["uncovered"]:
+        violations.append(
+            (str(_name), "field_policies",
+             "事实单据未声明状态字段策略（补策略或登记 STATE_FIELD_POLICY_EXEMPT）"))
     if stamp is not None:
         _FIELD_POLICY_CACHE[stamp] = (list(violations), scanned, dict(report))
     return violations, scanned, report
@@ -1848,6 +1872,14 @@ NUMBERING_DECL_KEYS = frozenset({
 NUMBERING_OVERLAP_BASELINE = {}
 
 
+#: [B13 2026-12-15] 有号不取号豁免注册表：number_field 非空但自定义/外部/引擎来号，
+#: 不经 DocumentNumberService 门面（与 CUSTOM_NUMBERING_REGISTRY 对齐 + process_instance）。
+NUMBERING_CUSTOM_OBJECTS = frozenset({
+    "delivery", "process_instance", "signature_request",
+    "supplier_response", "task_group", "transport_appointment",
+})
+
+
 def lint_numbering(docs=None):
     """取号声明单源 lint（§11.1 / §13 T5）。
 
@@ -1868,6 +1900,15 @@ def lint_numbering(docs=None):
         nested = document.get("numbering")
         has_top = isinstance(top, dict) and bool(top)
         has_nested = isinstance(nested, dict) and bool(nested)
+        obj_id = str(raw.get("id") or "").strip()
+        # [B13 2026-12-15] 有号必取号：document.number_field 非空时必须同时声明
+        # document.numbering，或在显式非门面取号注册表内（自定义/外部来号豁免）。
+        if document.get("number_field") and not has_nested \
+                and obj_id not in NUMBERING_CUSTOM_OBJECTS:
+            violations.append(
+                (label, "document.numbering",
+                 "document.number_field 非空但未声明 document.numbering，"
+                 "且不在 NUMBERING_CUSTOM_OBJECTS 豁免注册表"))
         if not has_top and not has_nested:
             continue
         scanned += 1
@@ -2123,6 +2164,48 @@ def lint_field_set_print_warnings(docs=None):
     return warnings, scanned
 
 
+def lint_rule_triggers(docs=None):
+    """[B13 2026-12-15] validation 规则必须显式声明 triggers 且取值合法（禁旧键 trigger）。"""
+    from meta.core.yaml_loader import RULE_TRIGGER_MAP
+    valid = {str(k).lower() for k in RULE_TRIGGER_MAP}
+    violations = []
+    scanned = 0
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or raw.get("_error"):
+            continue
+        obj_id = str(raw.get("id") or label)
+        for idx, rule in enumerate(raw.get("rules") or []):
+            if not isinstance(rule, dict):
+                continue
+            rule_type = str(rule.get("type") or rule.get("rule_type") or "validation").lower()
+            if rule_type != "validation":
+                continue
+            rid = str(rule.get("id") or "#%d" % idx)
+            scanned += 1
+            if "trigger" in rule and "triggers" not in rule:
+                violations.append(
+                    ("%s.%s" % (obj_id, rid), "trigger",
+                     "旧键 trigger 已被忽略，须显式声明 triggers"))
+            if "triggers" not in rule:
+                violations.append(
+                    ("%s.%s" % (obj_id, rid), "triggers",
+                     "validation 规则必须显式声明 triggers"))
+                continue
+            tokens = rule.get("triggers")
+            if not isinstance(tokens, list) or not tokens:
+                violations.append(
+                    ("%s.%s" % (obj_id, rid), "triggers",
+                     "triggers 必须是非空列表"))
+                continue
+            for token in tokens:
+                if str(token).lower() not in valid:
+                    violations.append(
+                        ("%s.%s" % (obj_id, rid), "triggers",
+                         "非法 trigger %r，允许：%s"
+                         % (token, "/".join(sorted(valid)))))
+    return violations, scanned
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--relations", action="store_true",
@@ -2177,7 +2260,12 @@ def main() -> int:
             print("[actions] %s :: %s — %s" % (action_id, field, reason))
         print("[actions] %d action(s) scanned, %d violation(s), 声明-实现签名差异: 0"
               % (len(actions), len(violations)))
-        failed = failed or bool(violations)
+        trigger_violations, trigger_scanned = lint_rule_triggers()
+        for rule_id, field, reason in trigger_violations:
+            print("[rule-triggers] %s :: %s — %s" % (rule_id, field, reason))
+        print("[rule-triggers] %d validation rule(s) scanned, %d violation(s)"
+              % (trigger_scanned, len(trigger_violations)))
+        failed = failed or bool(violations) or bool(trigger_violations)
 
     if run_all or args.permissions:
         declarations = _load_authorization_declarations()

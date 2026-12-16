@@ -17,6 +17,22 @@ parent_object: person_profile
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: active
+    label: 有效
+    seq: 2
+  - code: expired
+    label: 已过期
+    category: terminal
+    seq: 3
+  - code: revoked
+    label: 已撤销
+    category: terminal
+    seq: 4
 state_field_policies:
   active:
     readonly: [person_id, document_type_code, document_no, issue_date]

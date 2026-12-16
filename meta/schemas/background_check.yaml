@@ -14,6 +14,22 @@ display_name_field: compliance_code
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: requested
+    label: 已发起
+    category: initial
+    seq: 1
+  - code: in_progress
+    label: 进行中
+    seq: 2
+  - code: completed
+    label: 已完成
+    category: terminal
+    seq: 3
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 4
 state_field_policies:
   in_progress:
     readonly: [holder_party_id, compliance_code, provider, requested_at]

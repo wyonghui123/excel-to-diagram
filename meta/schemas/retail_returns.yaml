@@ -30,6 +30,28 @@ doc_effect:
     reason: 退货冲正由 retail_return.reverse 新建冲正单（reversal_of_return_id 指回原单）承接并回冲库存/退款，原单仅 posted→reversed，不声明通用过账逆向面
 document:
   state_field: status
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: pending_approval
+    label: 待审批
+    seq: 2
+  - code: approved
+    label: 已审批
+    seq: 3
+  - code: posted
+    label: 已过账
+    seq: 4
+  - code: rejected
+    label: 已驳回
+    category: terminal
+    seq: 5
+  - code: reversed
+    label: 已冲正
+    category: terminal
+    seq: 6
 state_field_policies:
   pending_approval:
     readonly: [store_id, register_id, shift_id, business_date, return_no, original_transaction_id, return_type]

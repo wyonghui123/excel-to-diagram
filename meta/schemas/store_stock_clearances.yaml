@@ -16,6 +16,22 @@ display_name_field: status
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: approved
+    label: 已审批
+    seq: 2
+  - code: executed
+    label: 已执行
+    category: terminal
+    seq: 3
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 4
 state_field_policies:
   approved:
     readonly: [store_id, business_date, cutoff_time]

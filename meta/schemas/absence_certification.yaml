@@ -16,6 +16,21 @@ display_name_field: id
 aspects: [audit_aspect]
 document:
   state_field: status
+states:
+  - code: PENDING
+    label: 待提交
+    category: initial
+    seq: 1
+  - code: SUBMITTED
+    label: 已提交
+    seq: 2
+  - code: OVERDUE
+    label: 已逾期
+    seq: 3
+  - code: WAIVED
+    label: 已豁免
+    category: terminal
+    seq: 4
 state_field_policies:
   SUBMITTED:
     readonly: [request_id, is_required, due_date]
