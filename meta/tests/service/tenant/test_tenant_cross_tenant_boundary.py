@@ -90,6 +90,8 @@ OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源
   B84 qty_counter（累计量条件更新 / 余额回读按租户收敛）
   B85 ServiceInvoiceService（已开票守卫 / 行类型 / 客户账户回查隔离）
   B86 CustomerConsignmentService（站点余额解析 / 物料基本单位回查隔离）
+  B87 AssetLifecycleService（单据序列链接 / 未关闭工单计数隔离）
+  B88 InvoiceConsumptionMixin（客户寄售消耗抬头与行读取隔离）
 """
 
 from __future__ import annotations
@@ -7009,6 +7011,91 @@ def test_customer_consignment_service_cross_tenant_isolated(tmp_path):
         assert svc._item_base_uom([1, 2]) == {2: 20}
 
 
+# ---------------------------------------------------------------------------
+# B87 AssetLifecycleService
+# ---------------------------------------------------------------------------
+
+def test_asset_lifecycle_service_cross_tenant_isolated(tmp_path):
+    from meta.services.asset_lifecycle_service import AssetLifecycleService
+
+    ds = _ds(tmp_path, 'asset_lifecycle_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE document_serial_links ('
+            'id INTEGER PRIMARY KEY, serial_id INTEGER, doc_type TEXT, '
+            'line_id INTEGER, doc_id INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE serial_numbers (id INTEGER PRIMARY KEY, '
+            'serial_no TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_orders ('
+            'id INTEGER PRIMARY KEY, equipment_id INTEGER, status TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE work_order_equipments ('
+            'id INTEGER PRIMARY KEY, work_order_id INTEGER, '
+            'equipment_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO serial_numbers VALUES "
+            "(1, 'SN-1', 1), (2, 'SN-2', 2)")
+        ds.execute(
+            "INSERT INTO document_serial_links VALUES "
+            "(1, 1, 'receipt', 5, 1, 1), (2, 2, 'receipt', 5, 1, 2)")
+        ds.execute(
+            "INSERT INTO work_orders VALUES "
+            "(1, 100, 'In Progress', 1), (2, 100, 'In Progress', 2)")
+
+    svc = AssetLifecycleService(data_source=ds)
+    inactive = frozenset(['completed', 'cancelled'])
+    with tenant_scope(1):
+        rows = svc._line_serials(5)
+        assert [row['serial_id'] for row in rows] == [1]
+        assert svc._count_open_work_orders(100, inactive) == 1
+
+    with tenant_scope(2):
+        rows = svc._line_serials(5)
+        assert [row['serial_id'] for row in rows] == [2]
+        assert svc._count_open_work_orders(100, inactive) == 1
+        assert svc._count_open_work_orders(200, inactive) == 0
+
+
+# ---------------------------------------------------------------------------
+# B88 InvoiceConsumptionMixin
+# ---------------------------------------------------------------------------
+
+def test_invoice_consumption_mixin_cross_tenant_isolated(tmp_path):
+    from meta.services.customer_invoice_service import CustomerInvoiceService
+
+    ds = _ds(tmp_path, 'invoice_consumption_tenant.db')
+    with ds.transaction():
+        ds.execute(
+            'CREATE TABLE customer_consignment_consumptions ('
+            'id INTEGER PRIMARY KEY, consumption_no TEXT, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            'CREATE TABLE customer_consignment_consumption_lines ('
+            'id INTEGER PRIMARY KEY, consumption_id INTEGER, line_no INTEGER, '
+            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+        ds.execute(
+            "INSERT INTO customer_consignment_consumptions VALUES "
+            "(1, 'CC-1', 1), (2, 'CC-2', 2)")
+        ds.execute(
+            "INSERT INTO customer_consignment_consumption_lines VALUES "
+            "(1, 1, 1, 1), (2, 2, 1, 2)")
+
+    svc = CustomerInvoiceService(data_source=ds)
+    with tenant_scope(1):
+        assert svc._require_consumption(1)['consumption_no'] == 'CC-1'
+        assert [row['id'] for row in svc._load_consumption_lines(1)] == [1]
+        assert svc._load_consumption_lines(2) == []
+
+    with tenant_scope(2):
+        assert svc._require_consumption(2)['consumption_no'] == 'CC-2'
+        assert [row['id'] for row in svc._load_consumption_lines(2)] == [2]
+        assert svc._load_consumption_lines(1) == []
+
+
 def test_all_case_tables_are_tenant_scoped():
     """防夹具误用平台表：上述用例涉及的表必须登记为租户表。"""
     tables = {
@@ -7059,7 +7146,9 @@ def test_all_case_tables_are_tenant_scoped():
         'control_parameter_defs', 'control_parameter_values',
         'inspection_plan_lines', 'inspection_characteristics',
         'person_identifications', 'inventory_balances',
-        'customer_consignment_sites',
+        'customer_consignment_sites', 'document_serial_links',
+        'customer_consignment_consumptions',
+        'customer_consignment_consumption_lines',
     }
     for table in sorted(tables):
         assert tenancy.is_tenant_scoped(table), f'{table} 必须是租户表'

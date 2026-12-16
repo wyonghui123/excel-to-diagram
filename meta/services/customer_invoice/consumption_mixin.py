@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Dict, List
 
 from meta.core.data_access import atomic as _atomic
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
     SOURCE_CONSIGNMENT_CONSUMPTION,
     SOURCE_TRANSFER_ORDER_LINE,
@@ -130,9 +131,13 @@ class ConsumptionSourceMixin:
                                        field_name='consumption_id',
                                        rule='INVOICE_SOURCE_INVALID')
         try:
-            rows = self.ds.query(
-                'SELECT * FROM %s WHERE id = ?' % CONSIGNMENT_TABLE,
-                [int(consumption_id)])
+            clause, extra = tenant_condition(CONSIGNMENT_TABLE, self.ds)
+            sql = 'SELECT * FROM %s WHERE id = ?' % CONSIGNMENT_TABLE
+            params = [int(consumption_id)]
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+            rows = self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 表未建（批次 C 迁移前）
             raise CustomerInvoiceError(
                 '客户寄售消耗表不可用：%s' % exc,
@@ -147,9 +152,15 @@ class ConsumptionSourceMixin:
     def _load_consumption_lines(self,
                                 consumption_id: Any) -> List[Dict[str, Any]]:
         try:
-            return self.ds.query(
-                'SELECT * FROM %s WHERE consumption_id = ? ORDER BY line_no'
-                % CONSIGNMENT_LINE_TABLE, [int(consumption_id)])
+            clause, extra = tenant_condition(CONSIGNMENT_LINE_TABLE, self.ds)
+            sql = ('SELECT * FROM %s WHERE consumption_id = ?'
+                   % CONSIGNMENT_LINE_TABLE)
+            params = [int(consumption_id)]
+            if clause:
+                sql += ' AND ' + clause
+                params += extra
+            sql += ' ORDER BY line_no'
+            return self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 表未建
             raise CustomerInvoiceError(
                 '客户寄售消耗行表不可用：%s' % exc, field_name='consumption_id',

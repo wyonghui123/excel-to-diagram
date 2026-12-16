@@ -35,6 +35,7 @@ from meta.core.asset_errors import AssetLifecycleError
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.core.coercion import now_str
+from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
 
@@ -299,23 +300,44 @@ class AssetLifecycleService:
 
     def _line_serials(self, line_id: Any) -> List[Dict[str, Any]]:
         placeholders = ', '.join('?' for _ in RECEIPT_DOC_TYPES)
-        return self.ds.query(
+        dsl_clause, dsl_extra = tenant_condition(
+            'document_serial_links', self.ds, column_prefix='dsl.')
+        sn_clause, sn_extra = tenant_condition(
+            'serial_numbers', self.ds, column_prefix='sn.')
+        sql = (
             'SELECT dsl.serial_id AS serial_id, sn.serial_no AS serial_no '
             'FROM document_serial_links dsl '
-            'LEFT JOIN serial_numbers sn ON sn.id = dsl.serial_id '
-            'WHERE dsl.doc_type IN ({0}) AND dsl.line_id = ?'.format(placeholders),
-            list(RECEIPT_DOC_TYPES) + [line_id],
-        )
+            'LEFT JOIN serial_numbers sn ON sn.id = dsl.serial_id')
+        if sn_clause:
+            # LEFT JOIN 右表谓词必须落在 ON 上，否则会把未命中行整条过滤掉
+            sql += ' AND ' + sn_clause
+        sql += ' WHERE dsl.doc_type IN ({0}) AND dsl.line_id = ?'.format(
+            placeholders)
+        params: List[Any] = list(sn_extra) + list(RECEIPT_DOC_TYPES) + [line_id]
+        if dsl_clause:
+            sql += ' AND ' + dsl_clause
+            params += dsl_extra
+        return self.ds.query(sql, params)
 
     def _txn_serials(self, transaction_id: Any) -> List[Dict[str, Any]]:
         placeholders = ', '.join('?' for _ in ISSUE_DOC_TYPES)
-        return self.ds.query(
+        dsl_clause, dsl_extra = tenant_condition(
+            'document_serial_links', self.ds, column_prefix='dsl.')
+        sn_clause, sn_extra = tenant_condition(
+            'serial_numbers', self.ds, column_prefix='sn.')
+        sql = (
             'SELECT dsl.serial_id AS serial_id, sn.serial_no AS serial_no '
             'FROM document_serial_links dsl '
-            'LEFT JOIN serial_numbers sn ON sn.id = dsl.serial_id '
-            'WHERE dsl.doc_type IN ({0}) AND dsl.doc_id = ?'.format(placeholders),
-            list(ISSUE_DOC_TYPES) + [transaction_id],
-        )
+            'LEFT JOIN serial_numbers sn ON sn.id = dsl.serial_id')
+        if sn_clause:
+            sql += ' AND ' + sn_clause
+        sql += ' WHERE dsl.doc_type IN ({0}) AND dsl.doc_id = ?'.format(
+            placeholders)
+        params: List[Any] = list(sn_extra) + list(ISSUE_DOC_TYPES) + [transaction_id]
+        if dsl_clause:
+            sql += ' AND ' + dsl_clause
+            params += dsl_extra
+        return self.ds.query(sql, params)
 
     def _resolve_cost(self, line: Dict[str, Any]) -> Tuple[float, str]:
         """成本来源（D7 的 P0 简化）：PO 行单价；币种取 PO 头，缺省参数币种。"""
@@ -983,12 +1005,21 @@ class AssetLifecycleService:
 
     def _count_open_work_orders(self, equipment_id: Any, inactive: FrozenSet[str]) -> int:
         sql = ('SELECT COUNT(DISTINCT wo.id) AS cnt FROM work_orders wo '
-               'LEFT JOIN work_order_equipments woe ON woe.work_order_id = wo.id '
-               'WHERE (wo.equipment_id = ? OR woe.equipment_id = ?)')
-        params: List[Any] = [equipment_id, equipment_id]
+               'LEFT JOIN work_order_equipments woe ON woe.work_order_id = wo.id')
+        wo_clause, wo_extra = tenant_condition(
+            'work_orders', self.ds, column_prefix='wo.')
+        woe_clause, woe_extra = tenant_condition(
+            'work_order_equipments', self.ds, column_prefix='woe.')
+        if woe_clause:
+            sql += ' AND ' + woe_clause
+        sql += ' WHERE (wo.equipment_id = ? OR woe.equipment_id = ?)'
+        params: List[Any] = list(woe_extra) + [equipment_id, equipment_id]
         if inactive:
             sql += ' AND wo.status NOT IN ({0})'.format(', '.join('?' for _ in inactive))
             params.extend(sorted(inactive))
+        if wo_clause:
+            sql += ' AND ' + wo_clause
+            params += wo_extra
         rows = self.ds.query(sql, params)
         return int(_as_float(rows[0].get('cnt')) if rows else 0)
 
