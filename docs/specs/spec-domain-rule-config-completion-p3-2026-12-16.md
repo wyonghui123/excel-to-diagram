@@ -254,7 +254,7 @@
 | B14 | `93fcf955` | 4 个护栏/HTTP 测试文件 58 passed, 2 skipped；`tenant_enforce_gate.py` exit 0（deadline 2026-12-21, remaining=5, default=shadow）；基线只降（business 422/296/42、meta_other 176/309/45；盲区 `hu_consistency_service` 退出；快照净减 55 行） |
 | B15 | `61aedad8` | `migration_equivalence --check` exit 0（schema/seed/config/migrations 差异均 0，允许清单 0 条）；`test_migrations_contracts.py` 36 passed；framework/runtime/idempotency/bo_completeness 相关 131 passed（`test_migration_core_all.py` 4 项租户上下文失败为既有并行问题，与本批无关） |
 | B16 | `5fe981ac` | 待确认清单 12 项全部定版：4 项 ③ 保留原样、8 项地址快照显式挂起（owner 产品负责人 + 合规，到期 2027-01-31）；无新增揭示码、无读面变更；4 个 PII 测试文件 82 passed |
-| B17 | — | — |
+| B17 | `fe3efba2` | lint_metamodel `--rule-ids` 1520/0、`--all` 0 violation；declaration_gate 0/0；platform_check 5 项 ERROR 0；规则 ID 守卫 10 passed（tracked 规则 ID 1503 条，11 kind 全覆盖）；回归 84 passed / 16 skipped（`test_state_transition_parity` 1 项既有失败与本批无关） |
 | B18 | — | — |
 | B19 | — | — |
 | B20 | — | — |
@@ -366,3 +366,44 @@
 - 成本：需在揭示 API 与各对象服务增加 owner 解析契约（发起人/招聘负责人/审批人/门店归属等），跨域 20+ 对象规则不一，且与数据权限（行级 scope）体系存在两套口径，需先统一 owner 判定入口。
 - 风险：不做行级校验的最大风险是「域内横向越权读取他人经手记录」；当前以最小授权（admin/手工权限集）+ 访问审计（成功/拒绝均留痕）+ 租户隔离兜底，风险可控。
 - 触发条件：产品化交付领域角色模板（`hr_recruiter`、`hcm_employee_admin` 等）或客户合同要求按记录归属授权时，再实现 owner scope（建议复用行级数据权限而非在 PII 层自建）。
+
+### B17 实施记录（2026-12-16）
+
+**提交**：`fe3efba2`（回滚：`git revert fe3efba2`）。
+
+**1. 规则 ID 契约与采集器**（新增 `meta/core/rule_ids.py`）
+- 全局 ID 格式 `<object_id>:<kind>:<slug>`；YAML 仅存 slug（`id`）与可选 `previous_ids`（历史别名）；slug 正则 `^[a-z][a-z0-9_]*$`。
+- 受控 kind 11 个：`state_transition` / `validation` / `validations` / `constraint` / `default` / `deletion` / `approval` / `numbering` / `state_field_policy` / `action` / `doc_effect`；`anchor_policy` 跳过不入 ID 体系。
+- 各块 ID 落点与 slug 派生：
+  - `rules[]`：沿用既有 `id`，`type` 映射 kind；`action_ref` 解析词表 = 标准动作池 + 本对象 `actions[]`/`transitions[]`/`action_runtime` + `_transition_actions.yaml` 的 `transition_verbs` / `permission_namespaces`（`<obj|ns>:<verb>`）。既有 `action_ref` 全部合法（含 `change_subscription:enable/disable`、`version:unset_current`、`serial_number:*`），YAML 未改。
+  - `actions[]`：沿用既有 `id`。
+  - `deletion_policy`：slug = `mode`（缺 `mode` 时按 `cascade_delete` 非空取 `cascade`，否则 `restrict`）。
+  - `approval`：slug = `approve`。
+  - `document.numbering` / 顶层 `numbering`：派生链 `code → fallback_sequence_code → seeds.numbering.code/fallback（dict 或 list）→ no_field → default`；`sales_order` 固定为 `so_std`。
+  - `state_field_policies.<state>`：slug = `slugify(state key)`（如 `"In Progress"` → `in_progress`）。
+  - `doc_effect`：含 `posting` 键 → `posting`，否则 `default`。
+  - `validations[]`：slug = `slugify(field_rule)`。
+- 守卫项（`lint_rule_ids`）：缺 `id` / 非法 slug / 非法 kind / 重复 ID / `previous_ids` 非法或与当前 ID 或跨条目冲突或同规则内重复 / `retired` 复用 / 快照漂移（已发布 ID 消失须登记 `retired` 或 `previous_ids`；别名集合须与快照 `previous_ids` 一致）/ `action_ref` 悬空。
+- 快照 `meta/schemas/.rule_ids_snapshot.json`（`{"version":1,"ids":[...],"previous_ids":[...],"retired":[...]}`）：仅按 git tracked schema 生成（排除并行未跟踪 WIP，避免 clean checkout 漂移）；校验允许新增未入快照的 ID（发布候选），已发布 ID 消失必须登记。
+
+**2. YAML 批量落点与规模**
+- 416 个对象 schema 共补 797 处 `id`；其中 tracked 文件 403 个、未跟踪 performance WIP 13 个（后者不暂存/不提交，其 17 条 ID 也未入快照）。
+- tracked 规则 ID 分类计数（合计 1503）：`state_transition` 468、`deletion` 403、`state_field_policy` 291、`action` 242、`numbering` 41、`approval` 26、`doc_effect` 17、`validation` 10、`default` 2、`validations` 2、`constraint` 1。
+- 插入脚本按行号只追加 `id:`，保留注释/换行/BOM；`lint_metamodel` 的 field-policies 校验放行 `state_field_policies` 条目上的 `id`/`previous_ids` 元数据键（运行时读取方 `field_policy_model` / `gen_state_field_matrix` 只消费 `hidden/readonly/required`，不受影响）。
+
+**3. lint / gate 接入**
+- `meta/tools/lint_metamodel.py`：新增 `--rule-ids` 并纳入 `--all`；输出 `[rule-ids] N rule id(s) scanned, M violation(s)`。
+- `meta/tools/declaration_gate.py`：schema 戳纳入 `.rule_ids_snapshot.json` mtime；默认 schema 目录时带快照校验 `check_snapshot=True`。
+- `meta/core/declaration_schema.py` `KNOWN_KEYS` 与 `meta/core/declaration_consumers.py` `CONSUMERS`：为 `document.numbering`、`numbering`、`deletion_policy`、`approval`、`validations.item`、`doc_effect` 登记 `id` / `previous_ids`，消费方 `meta.core.rule_ids.collect_rule_entries`。
+- 无 DB 迁移（纯声明元数据），运行时读取面不新增字段；产物按既有 schema 重新生成。
+
+**4. 守卫测试**（新增 `meta/tests/architecture/test_domain_rule_id_guards.py`，10 项）
+- 真实 schema 0 违规且 11 kind 全覆盖；快照同步；缺 id / 非法 slug / 非法 kind；重复 ID；`previous_ids` 冲突（等于当前 ID、跨条目占用、同列表重复、非法 slug）；`retired` 复用与快照漂移（含 `build_snapshot` round-trip）；`action_ref` 悬空与合法标准动作/namespace verb；`anchor_policy` 跳过；从 `lint_metamodel` 与 `declaration_gate` 两侧触发消费验证。
+
+**5. 验证结果**
+- `python -m meta.tools.lint_metamodel --rule-ids` → `1520 rule id(s) scanned, 0 violation(s)`（含并行未跟踪 WIP schema）；`--all` → exit 0（含 `[rule-ids]` 行，0 violation）。
+- `python -m meta.tools.declaration_gate` → `YAML 声明错误: 0；未登记消费者的键: 0`（exit 0）。
+- `python -m meta.tools.platform_check --schema --actions --policy --transitions --taxonomy` → 问题 1（ERROR 0，余 1 条既有基线豁免 WARN）。
+- `python d:\filework\test.py --file meta/tests/architecture/test_domain_rule_id_guards.py` → 10 passed（exit 0）。
+- 回归：`test_domain_rule_config_guards.py` / `test_spec22_state_transition_action_pool.py` / `test_version_visibility_unit.py` / `test_state_field_policy_all.py` 等合并执行 → 84 passed, 16 skipped；`test_state_transition_parity.py::test_every_transition_covered_by_rule` 1 项失败为既有问题（4 个对象使用非 `status` 的 `state_field`，被 `platform_check._state_transition_rules` 过滤，本批对相关 YAML 仅追加 `id` 行）。
+- `meta.core.bo_completeness --check` 仍报 34 条默认 dev DB 既有种子缺失 ERROR（B15 已记录，与规则 ID 无关）。并行 WIP（`task.yaml` 字段枚举、未跟踪 performance schema/服务/迁移及 `meta/server.py` 等）未纳入本批提交。
