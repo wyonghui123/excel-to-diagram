@@ -1,12 +1,13 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 569 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 570 篇 / 42 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (443)
+## （根目录） (444)
 
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-16
+- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 273 行 · 2026-12-16
 - [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 1209 行 · 2026-12-16
 - [头部 OMS × B2C/B2B 通用化补充研究（方向验证与规格缺口）](research-omni-b2b-b2c-unification-benchmark-2026-12-16.md) · 129 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
