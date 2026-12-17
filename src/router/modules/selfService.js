@@ -50,6 +50,19 @@ export default [
     component: () => import('@/views/self-service/PayslipDetailView.vue'),
     meta: { title: '工资条详情', requiresAuth: true, hiddenFromMenu: true }
   },
+  // [B3 自助 2026-12-17] 我的目标 / 我的绩效&反馈（入口在 ProfileView 按钮 + DB 自定义菜单）
+  {
+    path: '/self-service/goals',
+    name: 'self-service-goals',
+    component: () => import('@/views/self-service/GoalsView.vue'),
+    meta: { title: '我的目标', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
+    path: '/self-service/performance',
+    name: 'self-service-performance',
+    component: () => import('@/views/self-service/PerformanceView.vue'),
+    meta: { title: '我的绩效', requiresAuth: true, hiddenFromMenu: true }
+  },
   {
     path: '/self-service/requests',
     name: 'self-service-requests',

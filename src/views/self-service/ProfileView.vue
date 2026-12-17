@@ -27,6 +27,12 @@
       <el-button type="primary" plain @click="router.push('/self-service/payslips')">
         我的工资条
       </el-button>
+      <el-button type="primary" plain @click="router.push('/self-service/goals')">
+        我的目标
+      </el-button>
+      <el-button type="primary" plain @click="router.push('/self-service/performance')">
+        我的绩效
+      </el-button>
       <el-button type="primary" plain @click="router.push('/self-service/requests')">
         我的申请
       </el-button>

@@ -917,7 +917,7 @@ def get_my_feedbacks():
             items.append(svc.serialize_feedback_for(ds, actor, row))
         except Exception:  # noqa: BLE001 - 不可见跳过
             continue
-    return ok({'items': items})
+    return ok({'items': items, 'employee_id': ctx.employee_id})
 
 
 @self_service_bp.route('/api/v1/self/feedbacks/anytime', methods=['POST'])

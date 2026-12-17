@@ -47,7 +47,22 @@ export const selfServiceApi = {
   // 我的工资条（B6 P1）：已发布批次投影，未发布/他人 id 统一 404
   listPayslips: (params = {}) => apiV1.get('/self/payslips', { params }),
   getPayslip: (id) => apiV1.get(`/self/payslips/${id}`),
-  downloadPayslipPdf: (id) => apiV1.download(`/self/payslips/${id}/pdf`)
+  downloadPayslipPdf: (id) => apiV1.download(`/self/payslips/${id}/pdf`),
+  // 我的目标 / 我的绩效 / 我的反馈（B3 自助）：服务端按登录员工强制归属本人
+  listMyGoals: (params = {}) => apiV1.get('/self/goals', { params }),
+  createMyGoal: (payload) => apiV1.post('/self/goals', payload),
+  updateMyGoal: (id, payload) => apiV1.patch(`/self/goals/${id}`, payload),
+  updateMyGoalProgress: (id, payload) => apiV1.post(`/self/goals/${id}/progress`, payload),
+  publishMyGoal: (id) => apiV1.post(`/self/goals/${id}/publish`),
+  listMyPerformance: () => apiV1.get('/self/performance'),
+  getMyPerformance: (id) => apiV1.get(`/self/performance/${id}`),
+  submitMySelfEval: (id, ratings) => apiV1.post(`/self/performance/${id}/self-eval`, { ratings }),
+  acknowledgeMyPerformance: (id) => apiV1.post(`/self/performance/${id}/acknowledge`),
+  listMyFeedbacks: () => apiV1.get('/self/feedbacks'),
+  createMyAnytimeFeedback: (payload) => apiV1.post('/self/feedbacks/anytime', payload),
+  requestMyFeedback: (payload) => apiV1.post('/self/feedbacks/request', payload),
+  submitMyFeedback: (id, body) => apiV1.post(`/self/feedbacks/${id}/submit`, { body }),
+  declineMyFeedback: (id, reason) => apiV1.post(`/self/feedbacks/${id}/decline`, { reason })
 }
 
 /**

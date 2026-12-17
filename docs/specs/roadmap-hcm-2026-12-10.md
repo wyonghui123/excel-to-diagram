@@ -1,7 +1,7 @@
 # HCM 后续模块路线图（对标 Oracle Fusion HCM）
 
-> v1.2 · 2026-12-13 · 性质：**规划文档（非实现规格）**
-> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；**Phase B 部分落码**（B1 / B5 P0 / B1.1 薪酬结果承接与工资条 / **B2 招聘 ATS 服务层、迁移与 §5.3 视图**）；B3 / B4 / B6 待启动
+> v1.3 · 2026-12-17 · 性质：**规划文档（非实现规格）**
+> 状态：**Phase A（A1–A6）已落码**（交付记录见 §5.1）；**Phase B 剩余仅 B4 培训待启动**（已落码：B1 / B5 P0 / B1.1 薪酬结果承接与工资条 / B2 招聘 ATS 服务层、迁移与 §5.3 视图 / **B3 绩效与目标** / **B6 HR 工单**）
 > 上游：
 > - [Oracle Fusion 劳动力管理研究报告](research-fusion-workforce-management-2026-12-05.md) §6（HCM 产品家族）
 > - [Oracle Fusion 考勤深研](research-fusion-attendance-2026-12-10.md)
@@ -11,7 +11,7 @@
 > - [HCM 员工自助门户 P0/P1](spec-hcm-employee-self-service-portal-2026-12-09.md)
 > 范围：HCM 域后续模块的排序、边界、依赖与验收口径。
 > 非范围：具体表结构 / 接口签名（由各模块 spec 落）、薪酬引擎算法、第三方 ATS 渠道对接。
-> 变更：v1.0 首版（依据仓库现状盘点与 Fusion 25B/26B 能力域整理）；v1.1（2026-12-11）回填 Phase A 交付记录，据实修正 §1/§2/§3 基线与 §6.2 C7 口径；v1.2（2026-12-13）回填 Phase B 已落码状态（§0/§1/§2/§3），并把工资条规格编号由 B6 改标 **B1.1**（B6 保留给 HR 工单，避免撞号）。
+> 变更：v1.0 首版（依据仓库现状盘点与 Fusion 25B/26B 能力域整理）；v1.1（2026-12-11）回填 Phase A 交付记录，据实修正 §1/§2/§3 基线与 §6.2 C7 口径；v1.2（2026-12-13）回填 Phase B 已落码状态（§0/§1/§2/§3），并把工资条规格编号由 B6 改标 **B1.1**（B6 保留给 HR 工单，避免撞号）；v1.3（2026-12-17）回填 **B3 绩效与目标、B6 HR 工单已落码**（题头/§0/§1/§2/§3/§5 Phase B）。
 
 ---
 
@@ -20,6 +20,8 @@
 > 2026-12-11 回填：Phase A 已闭环（A1–A6，见 §5.1），下列排序结论不变；当前起点 = Phase B（B1 薪酬输入最优先）。
 >
 > 2026-12-14 回填：**B2 招聘 ATS 已落码**（T3–T13：7 对象 + `recruiting_service` / `offer_service` + v558 迁移 + v562/v563 作业与类型播种），**§5.3 视图 ①②③④ 已收口**（需求入职进度 / 申请看板 / 面试日历 / Offer 倒计时；呈现层通用规格 [spec-list-views-board-calendar-2026-12-14](spec-list-views-board-calendar-2026-12-14.md)，收尾决策见 B2 §5.3.1），Phase B 剩余 3 项，建议顺序 **B6 → B4 → B3**。B2 闭环边界已冻结为「需求 → Offer → 既有 `hire`」，D10–D18 决策摘要见 §5 B2 行。
+>
+> 2026-12-17 回填：**B3 绩效与目标已落码**（规格 [spec-hcm-performance-b3](spec-hcm-performance-b3-2026-12-15.md) v1.2，提交 `d3b4f0d5`，迁移 v580 / v596，含自助页面「我的目标 / 我的绩效&反馈」）；**B6 HR 工单已落码**（规格 [spec-hcm-hr-helpdesk-b6](spec-hcm-hr-helpdesk-b6-2026-12-14.md) v1.10，T1–T10，提交 `8bef7fbd`…`1aa6232c`，迁移 v569 / v571）。Phase B 仅剩 **B4 培训**待启动。
 
 1. **L1 Core HR 已基本闭环**（人员、任职、组织职位编制、入转调离、旅程、资质技能、合规、权限投影、自助门户 P0/P1、外部用工），当前缺的不是“再加一个主数据对象”，而是 **L2 事务层**。
 2. **下一个最该做的是考勤与假期（Absence + Time & Labor）**，理由不是“Fusion 有”，而是仓库里已有三块相邻资产：`shift` / `calendar_shift` / `employee_shift_assignment`（班次与人员排班关系）、`time_entry`（项目工时）、`timesheet`（外部用工工时单）。缺的是 **假期额度（应计/余额）** 与 **可支付工时规则链**，补齐后 HCM 才形成“休假—工时—结算”闭环。
@@ -51,14 +53,16 @@
 | 薪资输入（B1） | 薪资关系、工资项、薪资周期、社保/个税参数表、导出方案（不自研计税引擎） | `employee_payroll_profile` / `payroll_item` / `payroll_period` / `payroll_export_profile`、`payroll_export_service` |
 | 薪酬结果承接（B1.1） | 外部结果批次导入 / 对账门禁 / 发布 / 撤销、工资条快照、员工自助查看与 PDF、打印归档 | `payroll_result_batch` / `payroll_result_line` / `payslip`、`payroll_result_service`、`/api/v1/self/payslips` |
 | 福利（B5 P0） | 福利计划、资格、费率与保额、参保（含家属）、缴费生成 | 14 表 `benefit_*`、`benefit_*_service` |
+| 绩效与目标（B3） | 统一目标（组织 / 岗位 / 员工多态）、评估模板与周期、评审项、自评 / 经理评 / 360 参与人评分、校准、结果共享与确认、反馈（随时 / 请求）；员工自助「我的目标 / 我的绩效 / 我的反馈」 | 13 表 `goals` / `performance_*` / `rating_scale*`（v596，编号序列 v580）、`goal_service` / `performance_service` / `performance_feedback_service`、`/api/v1/self/goals|performance|feedbacks`、`GoalsView` / `PerformanceView` |
+| HR 工单（B6） | 复用 `case` 内核：服务台受理 / 回复 / 内部备注 / 分派 / 认领 / 升级 / 解决 / 关闭 / 重开 / CSAT、首响 + 解决双 SLA 扫描、`case_message` 消息分域、`kb_article` 知识库（检索权限前置 / AI 就绪）、通用员工帮助中心与 `kb_article` 管理 UI | `case` 扩展 + `case_message` / `kb_article` / `kb_article_feedback`（v569、v571）、`helpdesk_service` / `kb_article_service`、`/api/v1/self/help/*` |
 
 ### 1.2 未实现
 
 - **Payroll**：算薪引擎与社保/个税计算（B1 已交付输入四类 + 导出，B1.1 已交付结果承接 + 工资条，均不自研引擎）；银行代发与 GL 过账（P2/P3）。
 - **Scheduling 深化**：需求预测、自动排班、换班竞标（A5 已交付换班 / 开放班次认领与合规校验）。
 - **Recruiting**：B2 已落码（2026-12-14，含 §5.3 ①②③④ 视图），不再列为未实现。
-- **Talent**：绩效与目标、培训、继任、职业发展、动态技能、人力规划。
-- **横切**：HR 工单、数字助手、人力分析。
+- **Talent**：绩效与目标已落码（B3，2026-12-15）；培训（B4）、继任、职业发展、动态技能、人力规划未实现。
+- **横切**：HR 工单已落码（B6，2026-12-15）；数字助手、人力分析未实现。
 
 ---
 
@@ -68,8 +72,8 @@
 |---|---|---|
 | L1 Core HR | Core HR、Document Records、Journeys、Workforce Structures | **已覆盖** |
 | L2 事务 | Absence Management、Time and Labor、Workforce Scheduling、Payroll、Benefits、Compensation、Recruiting | Absence / Time & Labor / Scheduling **已覆盖（Phase A）**；Payroll（B1 输入 + B1.1 结果承接/工资条）、Benefits（P0）、**Recruiting（B2）已覆盖**；Compensation **缺失** |
-| L3 人才 | Performance + Goals、Learning、Succession、Career Development、Dynamic Skills、Workforce Modeling | **仅技能匹配** |
-| 横切 | HR Help Desk、Digital Assistant、HCM Analytics | 缺失（平台有通用报表/指标能力可复用） |
+| L3 人才 | Performance + Goals、Learning、Succession、Career Development、Dynamic Skills、Workforce Modeling | **Performance + Goals（B3）已覆盖**；Learning 待启动（B4）；Succession / Career Development / Dynamic Skills / Workforce Modeling 缺失；技能仅有匹配 |
+| 横切 | HR Help Desk、Digital Assistant、HCM Analytics | **HR Help Desk（B6）已覆盖**（复用 `case` 内核 + 知识库 + 帮助中心）；Digital Assistant、HCM Analytics 缺失（平台有通用报表/指标能力可复用） |
 
 > 注：Fusion 的模块清单与能力描述见 [research-fusion-workforce-management-2026-12-05.md](research-fusion-workforce-management-2026-12-05.md) §6.1–§6.5；考勤细节见 [research-fusion-attendance-2026-12-10.md](research-fusion-attendance-2026-12-10.md)。
 
@@ -88,7 +92,8 @@
 | 假期 | **A1–A3 完成**：类型/计划/应计/台账批号/申请/证明/结转 | 法定工龄口径已补（H12），无剩余 P0 | — |
 | 薪酬 | **B1 完成**：薪资关系 / 工资项 / 周期 / 导出；**B1.1 完成**：结果承接 / 对账 / 发布 / 工资条（含 PDF） | 算薪与社保个税引擎（不做）；银行代发 / GL 过账（P2/P3） | — |
 | 招聘 | **B2 完成**：需求 / 候选人 / 面试 / Offer → 既有 `hire`；列表视图 ①–④（进度 / 看板 / 日历 / 倒计时） | 渠道直连、电子签、候选人门户（不做） | — |
-| 绩效 / 培训 / 福利 | 福利 **B5 P0 完成**（计划 / 参保 / 缴费）；绩效与培训无 | 目标、评估、课程 | P2 |
+| 绩效 / 培训 / 福利 | 福利 **B5 P0 完成**（计划 / 参保 / 缴费）；绩效 **B3 完成**（目标 / 评估 / 校准 / 反馈 / 自助）；培训无 | 课程、报名、完成记录（B4） | P2 |
+| HR 工单 | **B6 完成**（服务台受理 / 消息分域 / SLA / CSAT / 知识库 / 帮助中心） | 全渠道 / 邮件入站、Omnichannel、FCR 对外口径（不做） | — |
 | 继任 / 职业 / 人力规划 / 分析 | 无 | 人才盘点、编制模拟、指标 | P3 |
 
 ---
@@ -159,16 +164,18 @@ A6 收尾（导出就绪门禁 / 报文契约）、规则链配置校验、请�
 | B1 | 薪酬输入 | 薪资关系、工资项、周期汇总、社保/个税参数表、导出；**不自研计税引擎**（计件输入侧已落码）。**已落码（2026-12-12）**，迁移 v534 / v536 / v537 / v538 / v539 / v540 | A6 |
 | B1.1 | 薪酬结果承接 + 工资条 | 外部薪资结果回传（导入 / 对账门禁 / 发布 / 撤销）、`payslip` 发布快照、员工自助查看与 PDF 归档。**已落码（2026-12-13）**，迁移 v548 | B1 |
 | B2 | 招聘 ATS | 招聘需求 → 候选人 → 面试 → Offer → 调用既有 `hire`（规格 [spec-hcm-recruiting-b2](spec-hcm-recruiting-b2-2026-12-13.md) **v1.3**：7 对象 / 10 枚举 / 21 权限 / 4 参数 / T1–T13；已拍板 D1–D18，含 SLA 报表、排期改期、再投递、事件口径）。**已落码 2026-12-14**：`recruiting_service` / `offer_service` + v558（7 表 / 12 索引）/ v562（3 条批量作业）/ v563（4 头类型挂编号）；**R5 视图收口 2026-12-14**：§5.3 ①②③④ 以列表呈现层落地（[通用视图规格](spec-list-views-board-calendar-2026-12-14.md)，收尾决策见 B2 §5.3.1）；决策摘要 D3 需求软校验·Offer 接受硬校验、D8 `filled` 派生不落列、D9 修订 append-only、D10/D11 aging 走 `stage_entered_at` 且 SLA 单阈值、D13 只标重不合并、D15 事件只写 `change_events` 由外部只读消费、D18 模板变量入 `snapshot_json` | 岗位编制、入职编排 |
-| B3 | 绩效与目标 | 目标库、评估周期、评级、校准 | 任职、岗位 |
+| B3 | 绩效与目标 | 目标库、评估周期、评级、校准。规格 [spec-hcm-performance-b3](spec-hcm-performance-b3-2026-12-15.md) v1.2（13 表 / 23 组枚举）。**已落码 2026-12-15**：迁移 v580（编号序列）+ v596（结构与元数据：13 表 / 5 管理端菜单 / 参考量表），提交 `d3b4f0d5`；`goal_service` / `performance_service` / `performance_feedback_service` + `/api/v1/self/goals|performance|feedbacks` + 自助页面「我的目标 / 我的绩效&反馈」 | 任职、岗位 |
 | B4 | 培训 | 课程、报名、完成记录 → 回写资质/技能 | 资质、技能 |
 | B5 | 福利 | 福利计划、参保、员工缴费；**P0 已落码（2026-12-12）**，迁移 v545 / v546 / v547 | B1 |
-| B6 | HR 工单 | 人事问询 / 事务异常 / 投诉申诉；复用 `case` + `case_type`（不建 `hr_ticket`）；新增 `case_message`（回复/内部备注分域）与 `kb_article`（知识库）；首响+解决双 SLA、自动关闭/重开、CSAT；规格 [spec-hcm-hr-helpdesk-b6](spec-hcm-hr-helpdesk-b6-2026-12-14.md) v1.2（D-B6-01…26，含 AI 就绪与单一事实/元数据驱动约束：`sensitivity` 检索前置过滤、反馈事件化、权限归 `case:*`、声明位置矩阵；见 [KB+AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md)）。**规格已出，待落码**（T1–T10）；不做全渠道/邮件入站、Omnichannel、FCR/自助解决率对外口径 | 自助门户 |
+| B6 | HR 工单 | 人事问询 / 事务异常 / 投诉申诉；复用 `case` + `case_type`（不建 `hr_ticket`）；新增 `case_message`（回复/内部备注分域）与 `kb_article`（知识库）；首响+解决双 SLA、自动关闭/重开、CSAT；规格 [spec-hcm-hr-helpdesk-b6](spec-hcm-hr-helpdesk-b6-2026-12-14.md) v1.2（D-B6-01…26，含 AI 就绪与单一事实/元数据驱动约束：`sensitivity` 检索前置过滤、反馈事件化、权限归 `case:*`、声明位置矩阵；见 [KB+AI 研究](research-hcm-kb-agentic-ai-2026-12-14.md)）。**已落码 2026-12-15**（T1–T10，提交 `8bef7fbd`…`1aa6232c`；迁移 v569 结构/服务台种子/知识库与 v571 SLA 作业；`helpdesk_service` / `kb_article_service`、`/api/v1/self/help/*`、通用帮助中心与 `kb_article` 管理 UI；规格已回填至 v1.10，测试实际路径见 B6 §T10/§11）；不做全渠道/邮件入站、Omnichannel、FCR/自助解决率对外口径 | 自助门户 |
 
 > 2026-12-12 回填：B1 已落码（T1–T7，迁移 v534 / v536 / v537 / v538 / v539 / v540；规格 [spec-hcm-payroll-b1-2026-12-12.md](spec-hcm-payroll-b1-2026-12-12.md)）。范围仍按 K8 / Q7 收窄：只做薪资关系、工资项、周期、导出方案四类输入与导出，不自研计税与社保计算引擎；B5 的依赖（薪资关系）已具备。
 >
 > 2026-12-12 回填：B5 P0 已落码（T1–T12，迁移 v545 结构+14 表 / v546 菜单与权限码 / v547 动作权限码）。范围按 T0 定稿 A/A/A/B/A 执行（**14 表 / 17 组枚举**）；只做计划配置、资格、费率与保额、参保（含家属）、缴费生成，不自研计税与社保计算，不做 billing / COBRA / 欠缴追缴 / 弹性商城。三文档互链：[规格](spec-hcm-benefits-b5-2026-12-12.md) / [任务分解](tasks-hcm-benefits-b5-2026-12-12.md) / [决策记录](decision-hcm-benefits-model-2026-12-12.md)。
 >
 > 2026-12-13 回填：B1 的下游「薪资结果承接 + 工资条」已落码（T1–T7，迁移 v548；规格 [spec-hcm-payroll-result-payslip-2026-12-13.md](spec-hcm-payroll-result-payslip-2026-12-13.md)，交付记录见其 §7.1）。范围：外部结果回传（导入 / 对账门禁 / 发布 / 撤销）+ 工资条发布快照 + 员工自助查看与 PDF 下载（标准打印模板 + 归档）；仍不自研计税与社保计算，不做银行代发与 GL 过账（P2/P3）。B6 工单模块本身尚未启动。
+>
+> 2026-12-17 回填：**B3 绩效与目标、B6 HR 工单均已落码并合并**。B3：规格 v1.2，提交 `d3b4f0d5`，迁移 v580 / v596，含员工自助「我的目标 / 我的绩效&反馈」页面；B6：规格 v1.10（状态与测试路径已回填），T1–T10，提交 `8bef7fbd`…`1aa6232c`，迁移 v569 / v571。Phase B 仅剩 **B4 培训**待启动。
 
 ### Phase C — 战略与优化（P2/P3）
 

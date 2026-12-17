@@ -955,6 +955,12 @@ def serialize_review_for(ds, actor: Optional[Dict[str, Any]],
                 if emp_id is not None and str(rating.get('rater_employee_id')) == str(emp_id):
                     visible_ratings.append(rating)
     data['ratings'] = visible_ratings
+    template_row = _template(ds, review.get('template_id'))
+    data['scale_levels'] = [
+        {'id': lvl.get('id'), 'score': lvl.get('score'),
+         'label': lvl.get('label'), 'band_code': lvl.get('band_code')}
+        for lvl in _template_scale_levels(ds, template_row)
+    ]
 
     if is_manager or is_approver or is_calibrator or is_hr:
         data['calculated_score'] = review.get('calculated_score')

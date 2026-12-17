@@ -1,6 +1,7 @@
 # HCM B6 HR 工单（HR Help Desk）规格
 
-- 版本：v1.9（2026-12-15）
+- 版本：v1.10（2026-12-17）
+- 状态：已落码（2026-12-17 回填）——T1–T10 全部落码，提交 `8bef7fbd`…`1aa6232c`（T1 `v569` / T3 `v571` 迁移）；测试实际路径与命名见 T10 与 §11
 - 范围：HCM Phase B6「HR 工单」——员工问询/事务异常/投诉申诉的受理、处理、SLA、知识库与满意度
 - 对标依据：[research-hcm-hr-helpdesk-b6-2026-12-14.md](research-hcm-hr-helpdesk-b6-2026-12-14.md)（Oracle Fusion Help Desk / Workday Help，16 条来源）
 - 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) B6；平台既有 [Case 规格](spec-platform-case-2026-11-19/spec.md)、[共享服务中心对象模型](spec-shared-service-center-object-model-2026-10-31.md)
@@ -496,7 +497,7 @@ UI 约束：
 | T7 | 通用员工帮助中心 UI | 自助帮助中心、我的工单、详情/CSAT；入口文案/可建类型/分类来自配置与服务下发，不写死 HR | A-1/A-4/A-7/A-14/A-19 |
 | T8 | 通用 `kb_article` 管理 UI | 列表/详情由 YAML 驱动；发布/归档动作、过期标记、反馈聚合/原因查看 | A-8/A-14/A-17/A-19 |
 | T9 | 种子与配置 | 4 个 HR `case_type`（stages/allowed_action_codes/config）、知识分类映射、菜单入口（由 BO `ui_view_config.menu` 声明生成，不手写菜单 SQL；含可选 HR 预设视图）、`HR_SLA_SCAN_MINUTES` / `HR_CSAT_ENABLED` | A-1/A-14/A-18/A-19 |
-| T10 | 契约与回归 | `test_helpdesk_service.py`、`test_hr_helpdesk_self_service.py`、`test_kb_article.py`（含 AI 就绪与权限过滤）、`test_ui_helpdesk_contracts.py`、`test_helpdesk_metadata_contract.py`（config lint/声明位置）、前端 vitest | A-1–A-18 |
+| T10 | 契约与回归 | `meta/tests/service/case/test_helpdesk_service.py`、`meta/tests/api/test_self_help_api.py`（原规划名 `test_hr_helpdesk_self_service.py`）、`meta/tests/service/case/test_kb_article.py`（含 AI 就绪与权限过滤）、`meta/tests/api/test_ui_helpdesk_contracts.py`、`meta/tests/api/test_helpdesk_metadata_contract.py`（config lint/声明位置）、迁移测试 `test_v569_hr_helpdesk_metadata.py` / `test_v571_hr_helpdesk_jobs.py`、前端 vitest | A-1–A-18 |
 
 ---
 
@@ -518,9 +519,9 @@ UI 约束：
 
 ## §11 测试与门禁
 
-- 后端：`python d:\filework\test.py --file meta/tests/service/hr/test_helpdesk_service.py,meta/tests/api/test_hr_helpdesk_self_service.py,meta/tests/service/hr/test_kb_article.py,meta/tests/api/test_ui_helpdesk_contracts.py,meta/tests/api/test_helpdesk_metadata_contract.py`
-- 迁移/快照：`python d:\filework\test.py --file meta/tests/migrations`（或仓库既有 tolerance 门禁）
-- 前端：`npx vitest run src/views/self/__tests__ src/components/business/HelpCenter/__tests__`（按 T7/T8 实际路径）
+- 后端：`python d:\filework\test.py --file meta/tests/service/case/test_helpdesk_service.py,meta/tests/api/test_self_help_api.py,meta/tests/service/case/test_kb_article.py,meta/tests/api/test_ui_helpdesk_contracts.py,meta/tests/api/test_helpdesk_metadata_contract.py`
+- 迁移/快照：`python d:\filework\test.py --file meta/tests/migrations/test_v569_hr_helpdesk_metadata.py,meta/tests/migrations/test_v571_hr_helpdesk_jobs.py`（或仓库既有 tolerance 门禁）
+- 前端：`npx vitest run src/views/self/__tests__/selfHelpViews.spec.js src/components/business/HelpCenter/__tests__/HelpCenterPanels.spec.js src/components/business/HelpCenterDrawer/__tests__/HelpCenterDrawer.spec.js`
 - 数据边界：租户 SQL 门禁、PII 默认掩码、权限矩阵逐条断言。
 
 ---
@@ -539,3 +540,4 @@ UI 约束：
 | v1.7 | 2026-12-15 | T5 落码：`kb_article_service.KbArticleService` 真实实现（生命周期 `create_article/update_article/submit_review/return_to_draft/publish/archive`；可见性唯一出口 `visible_articles_query(role)` SQL 前置；搜索/详情/推荐；反馈事件 `submit_feedback` 同日同人同文去重 + `feedback_stats` 读时聚合；`link_case_article`/`cited_by_cases` 复用 `case_link(relation='knowledge_article')`；枚举合法值读 BO 声明）+ 分层基线登记 `helpdesk`/`kb_article_service`（L1/X1）与 `kb_article*` schema 域归属 |
 | v1.8 | 2026-12-15 | T4 落码：`self_service_api.py` 新增 `/api/v1/self/help/*` 10 个端点（文章搜索/详情/反馈、建单/我的工单/详情/回复/关闭/重开/CSAT），错误码映射 404/403/409/400；`HelpdeskService` 增员工自助边界方法（`employee_open_ticket` 强制 PORTAL/请求人=当前用户/非机密、`list_my_cases` 仅本人、`employee_case_detail` PUBLIC 双重过滤 + CSAT/可用动作、`employee_post_message/close/reopen/submit_csat` 先校验归属） |
 | v1.9 | 2026-12-15 | 单一事实/元数据模型驱动审视：新增 D-B6-27/28/29（通用页面与入口、UI 单一事实、自助入口通用）；§5 改通用页面口径并新增 §5.1 入口通用化（菜单入口=数据+生成器、HR 入口只是 `case` 预设视图）；§3.2 建单校验改为服务台 profile 而非硬编码 `domain='hr'`；§2.8/§7.1 增补 UI/动作可用性/菜单入口/可建类型声明位置与禁止项；T6–T9 口径收敛、A-14 更新、新增 A-19 |
+| v1.10 | 2026-12-17 | 状态回填：题头标注 T1–T10 全部落码；T10 与 §11 测试路径/命名按实际文件核对回填（`service/hr/` → `service/case/`，`test_hr_helpdesk_self_service.py` → `test_self_help_api.py`，补迁移测试与前端 vitest 实际路径） |
