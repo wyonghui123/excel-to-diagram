@@ -1,0 +1,323 @@
+# 评审项（performance_review_item）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.7
+# 定位: 目标/能力项快照与权重；增删由 performance_admin_service.add_item/remove_item 控制。
+#       多态 ref_id 不配单一 value_help（按 item_type 由服务解析，M5）。
+
+id: performance_review_item
+name: 评审项
+table_name: performance_review_items
+description: 评审项（目标/能力快照 + 权重）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: business
+  auto_menu: false
+
+semantics:
+  meaning: 评审项
+  category: business_object
+  aliases: [评审项, review item]
+  display_name_field: id
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: review_id
+    name: 评审
+    type: integer
+    db_column: review_id
+    required: true
+    description: 所属评审
+    semantics:
+      meaning: 评审引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_review
+        value_field: id
+        display_field: review_no
+        code_field: review_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: section_id
+    name: 模板分区
+    type: integer
+    db_column: section_id
+    required: true
+    description: 所属模板分区（须属于该评审模板且类型匹配）
+    semantics:
+      meaning: 模板分区引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_template_section
+        value_field: id
+        display_field: section_type
+        code_field: section_type
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: item_type
+    name: 评审项类型
+    type: string
+    db_column: item_type
+    required: true
+    max_length: 20
+    description: 评审项类型（perf_item_type：GOAL / COMPETENCY）
+    enum_values:
+      - value: GOAL
+        label: 目标
+      - value: COMPETENCY
+        label: 能力
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_item_type
+        sort_by: sort_order
+    semantics:
+      meaning: 评审项类型
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: ref_id
+    name: 关联对象
+    type: integer
+    db_column: ref_id
+    required: true
+    description: 关联对象 ID（item_type=GOAL→goals.id；COMPETENCY→skills.id；多态不设单一 value_help）
+    semantics:
+      meaning: 关联对象 ID
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: title_snapshot
+    name: 标题快照
+    type: string
+    db_column: title_snapshot
+    required: true
+    max_length: 200
+    description: 目标标题/技能名称快照
+    semantics:
+      meaning: 评审项标题快照
+    ui:
+      widget: input
+      fieldGroup: 快照
+
+  - id: description_snapshot
+    name: 描述快照
+    type: text
+    db_column: description_snapshot
+    nullable: true
+    description: 描述快照
+    semantics:
+      meaning: 评审项描述快照
+    ui:
+      widget: textarea
+      fieldGroup: 快照
+
+  - id: target_snapshot
+    name: 目标值快照
+    type: decimal
+    db_column: target_snapshot
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 目标值快照（仅 GOAL）
+    semantics:
+      meaning: 目标值快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: actual_snapshot
+    name: 实际值快照
+    type: decimal
+    db_column: actual_snapshot
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 实际值快照（仅 GOAL）
+    semantics:
+      meaning: 实际值快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: unit_snapshot
+    name: 单位快照
+    type: string
+    db_column: unit_snapshot
+    nullable: true
+    max_length: 32
+    description: 单位快照（仅 GOAL）
+    semantics:
+      meaning: 单位快照
+    ui:
+      widget: input
+      fieldGroup: 快照
+
+  - id: weight
+    name: 权重
+    type: decimal
+    db_column: weight
+    required: true
+    precision: 5
+    scale: 2
+    default: 1.0
+    description: 项权重（必须 >0；目标带入时取 goal.weight 或 1）
+    semantics:
+      meaning: 评审项权重
+    ui:
+      widget: number
+      fieldGroup: 权重
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    nullable: true
+    default: 0
+    description: 排序号
+    semantics:
+      meaning: 展示排序
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [review_id, section_id, item_type, ref_id]
+    unique: true
+    name: ux_performance_review_item_ref
+  - fields: [review_id]
+    name: idx_performance_review_item_review
+  - fields: [section_id]
+    name: idx_performance_review_item_section
+
+relations:
+  - id: performance_review_item_to_review
+    name: 评审
+    type: reference
+    target: performance_review
+    source_field: review_id
+    target_field: id
+    cardinality: N:1
+    description: 评审项所属评审
+  - id: performance_review_item_to_section
+    name: 模板分区
+    type: reference
+    target: performance_template_section
+    source_field: section_id
+    target_field: id
+    cardinality: N:1
+    description: 评审项所属模板分区
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 评审项
+    columns:
+      - field: review_id
+        width: 120
+      - field: section_id
+        width: 120
+      - field: item_type
+        width: 110
+      - field: title_snapshot
+        width: 220
+      - field: weight
+        width: 90
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 评审项
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [review_id, section_id]
+          - fields: [item_type, ref_id]
+          - fields: [weight, sort_order]
+      - title: 快照
+        columns:
+          - fields: [title_snapshot]
+          - fields: [description_snapshot]
+          - fields: [target_snapshot, actual_snapshot]
+          - fields: [unit_snapshot]
+  detail:
+    facets:
+      - title: 基本信息
+        id: review_item_basic
+        type: fieldGroup
+        fields: [review_id, section_id, item_type, ref_id, weight, sort_order]
+      - title: 快照
+        id: review_item_snapshot
+        type: fieldGroup
+        fields: [title_snapshot, description_snapshot, target_snapshot, actual_snapshot, unit_snapshot]
+      - title: 系统信息
+        id: review_item_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

@@ -1,0 +1,337 @@
+# 评估模板（performance_template）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.4
+# 定位: 模板类型/量表/计分方式/流程开关；一个周期绑定一个模板。
+
+id: performance_template
+name: 评估模板
+table_name: performance_templates
+description: 绩效评估模板（量表 + 计分方式 + 流程开关）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 评估模板
+  category: business_object
+  aliases: [评估模板, 绩效模板, performance template]
+  display_name_field: name
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 模板编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 模板编码（全局唯一）
+    semantics:
+      meaning: 模板编码
+      business_key: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: name
+    name: 模板名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 模板名称
+    semantics:
+      meaning: 模板名称
+      display_name: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 模板说明
+    semantics:
+      meaning: 模板说明
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+
+  - id: template_type
+    name: 模板类型
+    type: string
+    db_column: template_type
+    required: true
+    max_length: 20
+    description: 模板类型（perf_template_type）
+    enum_values:
+      - value: ANNUAL
+        label: 年度
+      - value: SEMI_ANNUAL
+        label: 半年度
+      - value: QUARTERLY
+        label: 季度
+      - value: PROBATION
+        label: 试用期
+      - value: PROJECT
+        label: 项目
+      - value: CUSTOM
+        label: 自定义
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_template_type
+        sort_by: sort_order
+    semantics:
+      meaning: 模板类型
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: scale_id
+    name: 评分量表
+    type: integer
+    db_column: scale_id
+    required: true
+    description: 统一评分量表（模板内统一量表）
+    semantics:
+      meaning: 评分量表引用
+    value_help:
+      source:
+        type: bo
+        target_bo: rating_scale
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: calc_method
+    name: 计分方式
+    type: string
+    db_column: calc_method
+    required: true
+    max_length: 20
+    default: WEIGHTED_AVERAGE
+    description: 计分方式（perf_calc_method：WEIGHTED_AVERAGE / MANUAL）
+    enum_values:
+      - value: WEIGHTED_AVERAGE
+        label: 加权平均
+      - value: MANUAL
+        label: 手动给分
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_calc_method
+        sort_by: sort_order
+    semantics:
+      meaning: 计分方式
+    ui:
+      widget: select
+      fieldGroup: 计分
+
+  - id: is_self_eval_enabled
+    name: 启用自评
+    type: integer
+    db_column: is_self_eval_enabled
+    required: true
+    default: 1
+    description: 是否启用自评（0 时创建评审直接进入 MANAGER_EVAL）
+    semantics:
+      meaning: 启用自评开关
+    ui:
+      widget: switch
+      fieldGroup: 流程开关
+
+  - id: is_participant_enabled
+    name: 启用 360 反馈
+    type: integer
+    db_column: is_participant_enabled
+    required: true
+    default: 0
+    description: 是否允许经理添加 360 参与者
+    semantics:
+      meaning: 启用参与者反馈开关
+    ui:
+      widget: switch
+      fieldGroup: 流程开关
+
+  - id: is_approval_required
+    name: 需要审批
+    type: integer
+    db_column: is_approval_required
+    required: true
+    default: 0
+    description: 经理提交后是否走审批
+    semantics:
+      meaning: 启用审批开关
+    ui:
+      widget: switch
+      fieldGroup: 流程开关
+
+  - id: is_employee_ack_required
+    name: 需要员工确认
+    type: integer
+    db_column: is_employee_ack_required
+    required: true
+    default: 1
+    description: 共享后是否需员工确认才完成（0 时共享即完成）
+    semantics:
+      meaning: 启用员工确认开关
+    ui:
+      widget: switch
+      fieldGroup: 流程开关
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: DRAFT
+    description: 模板状态（perf_template_status）；只经状态动作写
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+      - value: ACTIVE
+        label: 启用
+      - value: ARCHIVED
+        label: 已归档
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_template_status
+        sort_by: sort_order
+    semantics:
+      meaning: 模板状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_performance_template_code
+  - fields: [status]
+    name: idx_performance_template_status
+
+relations:
+  - id: performance_template_to_scale
+    name: 评分量表
+    type: reference
+    target: rating_scale
+    source_field: scale_id
+    target_field: id
+    cardinality: N:1
+    description: 模板统一量表
+
+transitions:
+  - action: activate
+    from: [DRAFT]
+    to: ACTIVE
+  - action: archive
+    from: [ACTIVE]
+    to: ARCHIVED
+
+ui_view_config:
+  list:
+    title: 评估模板
+    columns:
+      - field: code
+        width: 140
+      - field: name
+        width: 200
+      - field: template_type
+        width: 110
+      - field: calc_method
+        width: 140
+      - field: status
+        width: 100
+    searchFields: [code, name]
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 评估模板
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [template_type, scale_id]
+          - fields: [calc_method, status]
+          - fields: [description]
+      - title: 流程开关
+        columns:
+          - fields: [is_self_eval_enabled, is_participant_enabled]
+          - fields: [is_approval_required, is_employee_ack_required]
+  detail:
+    facets:
+      - title: 基本信息
+        id: performance_template_basic
+        type: fieldGroup
+        fields: [code, name, template_type, scale_id, calc_method, description, status]
+      - title: 流程开关
+        id: performance_template_flow
+        type: fieldGroup
+        fields: [is_self_eval_enabled, is_participant_enabled, is_approval_required, is_employee_ack_required]
+      - title: 系统信息
+        id: performance_template_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

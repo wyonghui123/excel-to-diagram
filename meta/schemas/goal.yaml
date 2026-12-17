@@ -1,0 +1,572 @@
+# 统一目标（goal）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.2 / §5.1
+# 定位: ORG/POSITION/EMPLOYEE 统一目标树；状态只经 goal_service._transition_goal 写；
+#       is_locked 为派生投影（唯一写者 performance_admin_service._lock_goals_for_items）。
+#       多态 owner_id 不配单一 value_help（按 owner_type 由服务解析，M5）。
+
+id: goal
+name: 目标
+table_name: goals
+description: 统一目标（组织/岗位/员工目标树 + 进度 + 可见性）
+display_name_field: goal_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 目标
+  category: business_object
+  aliases: [目标, 绩效目标, goal]
+  display_name_field: goal_no
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: goal_no
+    name: 目标编号
+    type: string
+    db_column: goal_no
+    required: true
+    max_length: 32
+    description: 目标编号（序列 GOAL，格式 GOAL-<n>）；只由服务取号写入
+    semantics:
+      meaning: 目标编号
+      display_name: true
+      business_key: true
+      readonly_always: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: title
+    name: 目标标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 目标标题
+    semantics:
+      meaning: 目标标题
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: description
+    name: 目标描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 目标描述/成功标准
+    semantics:
+      meaning: 目标描述
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+
+  - id: goal_type
+    name: 目标类型
+    type: string
+    db_column: goal_type
+    required: true
+    max_length: 20
+    description: 目标类型（perf_goal_type；服务按 owner_type 给默认）
+    enum_values:
+      - value: STRATEGIC
+        label: 战略目标
+      - value: OPERATIONAL
+        label: 运营目标
+      - value: PERFORMANCE
+        label: 绩效目标
+      - value: DEVELOPMENT
+        label: 发展目标
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_goal_type
+        sort_by: sort_order
+    semantics:
+      meaning: 目标类型
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: owner_type
+    name: 归属类型
+    type: string
+    db_column: owner_type
+    required: true
+    max_length: 20
+    description: 归属类型（perf_goal_owner_type：ORG / POSITION / EMPLOYEE）
+    enum_values:
+      - value: ORG
+        label: 组织
+      - value: POSITION
+        label: 岗位
+      - value: EMPLOYEE
+        label: 员工
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_goal_owner_type
+        sort_by: sort_order
+    semantics:
+      meaning: 目标归属类型
+    ui:
+      widget: select
+      fieldGroup: 归属
+
+  - id: owner_id
+    name: 归属对象
+    type: integer
+    db_column: owner_id
+    required: true
+    description: 归属对象 ID（按 owner_type 由服务解析 orgs/positions/employees；多态不设单一 value_help）
+    semantics:
+      meaning: 目标归属对象
+    ui:
+      widget: input
+      fieldGroup: 归属
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织（owner_type=ORG 时=owner_id；否则为归属组织快照）
+    semantics:
+      meaning: 归属组织
+    ui:
+      widget: input
+      fieldGroup: 归属
+
+  - id: parent_goal_id
+    name: 父目标
+    type: integer
+    db_column: parent_goal_id
+    nullable: true
+    description: 对齐父目标（自引用 FK；禁止自引用与成环）
+    semantics:
+      meaning: 父目标
+    value_help:
+      source:
+        type: bo
+        target_bo: goal
+        value_field: id
+        display_field: goal_no
+        code_field: goal_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 对齐
+
+  - id: period_start
+    name: 周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 目标周期开始
+    semantics:
+      meaning: 目标周期开始
+    ui:
+      widget: date
+      fieldGroup: 周期
+
+  - id: period_end
+    name: 周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 目标周期结束（必须 >= period_start）
+    semantics:
+      meaning: 目标周期结束
+    ui:
+      widget: date
+      fieldGroup: 周期
+
+  - id: metric_name
+    name: 指标名称
+    type: string
+    db_column: metric_name
+    nullable: true
+    max_length: 120
+    description: 指标名称（如 销售额）
+    semantics:
+      meaning: 指标名称
+    ui:
+      widget: input
+      fieldGroup: 衡量
+
+  - id: target_value
+    name: 目标值
+    type: decimal
+    db_column: target_value
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 目标值
+    semantics:
+      meaning: 目标值
+    ui:
+      widget: number
+      fieldGroup: 衡量
+
+  - id: current_value
+    name: 当前值
+    type: decimal
+    db_column: current_value
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 当前实际值（描述性，不自动算进度）
+    semantics:
+      meaning: 当前实际值
+    ui:
+      widget: number
+      fieldGroup: 衡量
+
+  - id: unit
+    name: 单位
+    type: string
+    db_column: unit
+    nullable: true
+    max_length: 32
+    description: 单位（如 万元 / % / 单）
+    semantics:
+      meaning: 衡量单位
+    ui:
+      widget: input
+      fieldGroup: 衡量
+
+  - id: progress_direction
+    name: 方向
+    type: string
+    db_column: progress_direction
+    required: true
+    max_length: 10
+    default: INCREASE
+    description: 进度方向（perf_progress_direction：INCREASE / DECREASE；仅展示提示）
+    enum_values:
+      - value: INCREASE
+        label: 越高越好
+      - value: DECREASE
+        label: 越低越好
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_progress_direction
+        sort_by: sort_order
+    semantics:
+      meaning: 进度方向
+    ui:
+      widget: select
+      fieldGroup: 衡量
+
+  - id: progress_pct
+    name: 进度
+    type: decimal
+    db_column: progress_pct
+    required: true
+    precision: 5
+    scale: 2
+    default: 0
+    description: 进度百分比（0–100，唯一进度事实，手工维护）
+    semantics:
+      meaning: 目标进度百分比
+    ui:
+      widget: number
+      fieldGroup: 衡量
+
+  - id: weight
+    name: 权重
+    type: decimal
+    db_column: weight
+    nullable: true
+    precision: 5
+    scale: 2
+    description: 目标权重（>0；空视为 1）
+    semantics:
+      meaning: 目标权重
+    ui:
+      widget: number
+      fieldGroup: 衡量
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: DRAFT
+    description: 目标状态（perf_goal_status）；只经 goal_service._transition_goal 写
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+      - value: ACTIVE
+        label: 进行中
+      - value: AT_RISK
+        label: 有风险
+      - value: ACHIEVED
+        label: 已达成
+      - value: CANCELLED
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_goal_status
+        sort_by: sort_order
+    semantics:
+      meaning: 目标状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: visibility
+    name: 可见性
+    type: string
+    db_column: visibility
+    required: true
+    max_length: 20
+    default: PRIVATE
+    description: 可见性（perf_goal_visibility：PRIVATE / ORG_TREE / COMPANY）
+    enum_values:
+      - value: PRIVATE
+        label: 仅本人
+      - value: ORG_TREE
+        label: 组织树可见
+      - value: COMPANY
+        label: 全员可见
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_goal_visibility
+        sort_by: sort_order
+    semantics:
+      meaning: 目标可见性
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    max_length: 20
+    default: SELF
+    description: 来源类型（perf_goal_source_type：SELF / MANAGER / ORG / CASCADE）
+    enum_values:
+      - value: SELF
+        label: 本人创建
+      - value: MANAGER
+        label: 经理分配
+      - value: ORG
+        label: 组织下达
+      - value: CASCADE
+        label: 级联复制
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_goal_source_type
+        sort_by: sort_order
+    semantics:
+      meaning: 目标来源类型
+    ui:
+      widget: select
+      fieldGroup: 归属
+
+  - id: source_goal_id
+    name: 来源目标
+    type: integer
+    db_column: source_goal_id
+    nullable: true
+    description: 级联来源目标（source_type=CASCADE 时必填）
+    semantics:
+      meaning: 级联来源目标
+    ui:
+      widget: input
+      fieldGroup: 归属
+
+  - id: is_locked
+    name: 已锁定
+    type: integer
+    db_column: is_locked
+    default: 0
+    description: 锁定标记（派生投影：被评审项引用后置 1；唯一写者 _lock_goals_for_items）
+    semantics:
+      meaning: 目标定义锁定标记
+      readonly_always: true
+    ui:
+      widget: switch
+      fieldGroup: 状态
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [goal_no]
+    unique: true
+    name: ux_goal_no
+  - fields: [owner_type, owner_id, period_start, period_end]
+    name: idx_goal_owner_period
+  - fields: [parent_goal_id]
+    name: idx_goal_parent
+  - fields: [org_id, status]
+    name: idx_goal_org_status
+  - fields: [source_goal_id]
+    name: idx_goal_source
+
+relations:
+  - id: goal_to_parent
+    name: 父目标
+    type: reference
+    target: goal
+    source_field: parent_goal_id
+    target_field: id
+    cardinality: N:1
+    description: 目标对齐父目标（自引用）
+
+transitions:
+  - action: publish
+    from: [DRAFT]
+    to: ACTIVE
+  - action: flag_at_risk
+    from: [ACTIVE]
+    to: AT_RISK
+  - action: clear_at_risk
+    from: [AT_RISK]
+    to: ACTIVE
+  - action: achieve
+    from: [ACTIVE, AT_RISK]
+    to: ACHIEVED
+  - action: reopen
+    from: [ACHIEVED]
+    to: ACTIVE
+  - action: cancel
+    from: [DRAFT, ACTIVE, AT_RISK, ACHIEVED]
+    to: CANCELLED
+
+numbering:
+  id: goal
+  no_field: goal_no
+  date_field: period_start
+  fallback_sequence_code: GOAL
+
+seeds:
+  permissions:
+    - goal:cascade
+    - goal:manage_org
+
+ui_view_config:
+  list:
+    title: 目标
+    columns:
+      - field: goal_no
+        width: 140
+      - field: title
+        width: 240
+      - field: owner_type
+        width: 110
+      - field: progress_pct
+        width: 100
+      - field: status
+        width: 100
+      - field: period_start
+        width: 120
+      - field: period_end
+        width: 120
+    searchFields: [goal_no, title]
+    defaultSort:
+      field: period_start
+      order: desc
+  form:
+    title: 目标
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [title]
+          - fields: [description]
+          - fields: [goal_type, visibility]
+      - title: 归属与对齐
+        columns:
+          - fields: [owner_type, owner_id]
+          - fields: [org_id, parent_goal_id]
+          - fields: [source_type, source_goal_id]
+      - title: 周期与衡量
+        columns:
+          - fields: [period_start, period_end]
+          - fields: [metric_name, unit]
+          - fields: [target_value, current_value]
+          - fields: [progress_direction, progress_pct]
+          - fields: [weight]
+  detail:
+    facets:
+      - title: 基本信息
+        id: goal_basic
+        type: fieldGroup
+        fields: [goal_no, title, description, goal_type, visibility]
+      - title: 归属与对齐
+        id: goal_owner
+        type: fieldGroup
+        fields: [owner_type, owner_id, org_id, parent_goal_id, source_type, source_goal_id]
+      - title: 周期与衡量
+        id: goal_measure
+        type: fieldGroup
+        fields: [period_start, period_end, metric_name, unit, target_value, current_value, progress_direction, progress_pct, weight]
+      - title: 状态
+        id: goal_status
+        type: fieldGroup
+        fields: [status, is_locked]
+      - title: 系统信息
+        id: goal_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

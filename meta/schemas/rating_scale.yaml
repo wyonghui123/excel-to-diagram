@@ -1,0 +1,186 @@
+# 评分量表（rating_scale）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.1
+# 定位: 平台共享量表主档（绩效与供应商绩效共用）；status 复用 active_status
+# 不设独立菜单（skip_auto_menu）；配置对象直连表单维护。
+
+id: rating_scale
+name: 评分量表
+table_name: rating_scales
+description: 评分量表主档（code/name/status）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: master_data
+  auto_menu: false
+
+semantics:
+  meaning: 评分量表
+  category: master_data
+  aliases: [评分量表, rating scale]
+  display_name_field: name
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 量表编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 量表编码（全局唯一，如 SCALE_1_5）
+    semantics:
+      meaning: 量表编码
+      business_key: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: name
+    name: 量表名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 量表名称
+    semantics:
+      meaning: 量表名称
+      display_name: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 量表说明
+    semantics:
+      meaning: 量表说明
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: active
+    description: 状态（active_status：active / inactive）；只经状态动作写
+    enum_values:
+      - value: active
+        label: 启用
+      - value: inactive
+        label: 停用
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+    semantics:
+      meaning: 量表状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_rating_scale_code
+  - fields: [status]
+    name: idx_rating_scale_status
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 评分量表
+    columns:
+      - field: code
+        width: 160
+      - field: name
+        width: 200
+      - field: status
+        width: 100
+    searchFields: [code, name]
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 评分量表
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [description]
+          - fields: [status]
+  detail:
+    facets:
+      - title: 基本信息
+        id: rating_scale_basic
+        type: fieldGroup
+        fields: [code, name, description, status]
+      - title: 系统信息
+        id: rating_scale_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

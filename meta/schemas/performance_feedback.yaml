@@ -1,0 +1,352 @@
+# 反馈（performance_feedback）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.9
+# 定位: 随时/请求/评审反馈（不匿名）；status 只经 performance_feedback_service 状态动作写。
+
+id: performance_feedback
+name: 绩效反馈
+table_name: performance_feedbacks
+description: 绩效反馈（随时/请求/评审内，三档可见性）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: business
+  auto_menu: false
+
+semantics:
+  meaning: 绩效反馈
+  category: business_object
+  aliases: [绩效反馈, feedback]
+  display_name_field: id
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: subject_employee_id
+    name: 反馈对象
+    type: integer
+    db_column: subject_employee_id
+    required: true
+    description: 反馈对象员工
+    semantics:
+      meaning: 反馈对象员工
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: provider_employee_id
+    name: 提供者
+    type: integer
+    db_column: provider_employee_id
+    required: true
+    description: 反馈提供者员工（不得等于反馈对象；一期不匿名）
+    semantics:
+      meaning: 反馈提供者员工
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: review_id
+    name: 关联评审
+    type: integer
+    db_column: review_id
+    nullable: true
+    description: 关联评审（评审内反馈必填，subject=review.employee_id）
+    semantics:
+      meaning: 关联评审引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_review
+        value_field: id
+        display_field: review_no
+        code_field: review_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: feedback_type
+    name: 反馈类型
+    type: string
+    db_column: feedback_type
+    required: true
+    max_length: 20
+    description: 反馈类型（perf_feedback_type：ANYTIME / REQUESTED / REVIEW）
+    enum_values:
+      - value: ANYTIME
+        label: 随时反馈
+      - value: REQUESTED
+        label: 请求反馈
+      - value: REVIEW
+        label: 评审反馈
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_feedback_type
+        sort_by: sort_order
+    semantics:
+      meaning: 反馈类型
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: REQUESTED
+    description: 反馈状态（perf_feedback_status）；只经状态动作写
+    enum_values:
+      - value: REQUESTED
+        label: 已请求
+      - value: SUBMITTED
+        label: 已提交
+      - value: DECLINED
+        label: 已拒绝
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_feedback_status
+        sort_by: sort_order
+    semantics:
+      meaning: 反馈状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: visibility
+    name: 可见性
+    type: string
+    db_column: visibility
+    required: true
+    max_length: 20
+    default: PUBLIC
+    description: 可见性（perf_feedback_visibility：PUBLIC / MANAGER_ONLY / CONFIDENTIAL）
+    enum_values:
+      - value: PUBLIC
+        label: 公开
+      - value: MANAGER_ONLY
+        label: 仅经理
+      - value: CONFIDENTIAL
+        label: 机密
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_feedback_visibility
+        sort_by: sort_order
+    semantics:
+      meaning: 反馈可见性
+    ui:
+      widget: select
+      fieldGroup: 可见性
+
+  - id: body
+    name: 反馈正文
+    type: text
+    db_column: body
+    nullable: true
+    description: 反馈正文（SUBMITTED 时必填）
+    semantics:
+      meaning: 反馈正文
+    ui:
+      widget: textarea
+      fieldGroup: 反馈内容
+
+  - id: requested_by_user_id
+    name: 请求人
+    type: integer
+    db_column: requested_by_user_id
+    nullable: true
+    description: 请求人用户 ID（REQUESTED/评审请求时必填）
+    semantics:
+      meaning: 反馈请求人
+    ui:
+      widget: number
+      fieldGroup: 请求信息
+
+  - id: requested_at
+    name: 请求时间
+    type: datetime
+    db_column: requested_at
+    nullable: true
+    description: 请求时间
+    semantics:
+      meaning: 反馈请求时间
+      readonly_always: true
+
+  - id: due_date
+    name: 期望日期
+    type: date
+    db_column: due_date
+    nullable: true
+    description: 请求反馈期望日期
+    semantics:
+      meaning: 反馈期望日期
+    ui:
+      widget: date
+      fieldGroup: 请求信息
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 反馈提交时间
+      readonly_always: true
+
+  - id: decline_reason
+    name: 拒绝原因
+    type: string
+    db_column: decline_reason
+    nullable: true
+    max_length: 200
+    description: 拒绝原因
+    semantics:
+      meaning: 拒绝反馈原因
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [subject_employee_id, status]
+    name: idx_performance_feedback_subject_status
+  - fields: [provider_employee_id, status]
+    name: idx_performance_feedback_provider_status
+  - fields: [review_id]
+    name: idx_performance_feedback_review
+
+relations:
+  - id: performance_feedback_to_review
+    name: 关联评审
+    type: reference
+    target: performance_review
+    source_field: review_id
+    target_field: id
+    cardinality: N:1
+    description: 评审内反馈所属评审
+
+transitions:
+  - action: submit
+    from: [REQUESTED]
+    to: SUBMITTED
+  - action: decline
+    from: [REQUESTED]
+    to: DECLINED
+
+seeds:
+  permissions:
+    - performance_feedback:read_confidential
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 绩效反馈
+    columns:
+      - field: subject_employee_id
+        width: 130
+      - field: provider_employee_id
+        width: 130
+      - field: feedback_type
+        width: 120
+      - field: status
+        width: 110
+      - field: visibility
+        width: 130
+      - field: submitted_at
+        width: 150
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 绩效反馈
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [subject_employee_id, provider_employee_id]
+          - fields: [feedback_type, visibility]
+          - fields: [review_id]
+      - title: 内容
+        columns:
+          - fields: [body]
+          - fields: [due_date, decline_reason]
+  detail:
+    facets:
+      - title: 基本信息
+        id: feedback_basic
+        type: fieldGroup
+        fields: [subject_employee_id, provider_employee_id, review_id, feedback_type, status, visibility]
+      - title: 内容与请求
+        id: feedback_body
+        type: fieldGroup
+        fields: [body, requested_by_user_id, requested_at, due_date, submitted_at, decline_reason]
+      - title: 系统信息
+        id: feedback_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

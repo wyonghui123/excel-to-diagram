@@ -14,6 +14,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from meta.api._response_contract import error_response, ok
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import tenant_scoped_query
 from meta.services.auth_middleware import login_required
 from meta.services import view_meta
 from meta.services.employee_self_service_service import (
@@ -713,6 +714,266 @@ def post_help_case_csat(case_id: int):
         case_id, body.get('score'), comment=body.get('comment') or '',
         opened_by=str(ctx.user_id))
     return ok({'case': case}, '满意度已提交')
+
+
+# ===========================================================================
+# [B3-T8 2026-12-15] 员工自助：我的目标 / 我的绩效 / 我的反馈
+# ===========================================================================
+_PERF_PERM_CANDIDATES = (
+    'goal:read', 'goal:create', 'goal:update', 'goal:cascade', 'goal:manage_org',
+    'performance_review:read', 'performance_review:submit_self',
+    'performance_review:acknowledge', 'performance_review:update',
+    'performance_review:cancel', 'performance_review:reopen',
+    'performance_review:approve', 'performance_feedback:read',
+    'performance_feedback:create', 'performance_feedback:update',
+    'performance_feedback:read_confidential',
+    'calibration_session:manage', 'performance_result:read',
+    'performance_cycle:start',
+)
+
+
+def _perf_handle(fn):
+    from meta.services.performance_score import PerformanceError
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except PerformanceError as exc:
+            return error_response(exc.message, code=exc.code,
+                                  status=exc.http_status)
+        except ValueError as exc:
+            return error_response(str(exc), code='PERF_INVALID_PARAM', status=400)
+
+    return wrapper
+
+
+def _perf_actor(ds, ctx):
+    from meta.core.permission_gate import evaluate_code
+    user = getattr(g, 'current_user', None) or {}
+    perms = {code for code in _PERF_PERM_CANDIDATES
+             if evaluate_code(user, code)} if isinstance(user, dict) else set()
+    return {
+        'user_id': ctx.user_id,
+        'employee_id': ctx.employee_id,
+        'org_id': getattr(ctx, 'org_id', None),
+        'permissions': perms,
+        'is_hr': 'performance_review:update' in perms,
+        'is_calibrator': 'calibration_session:manage' in perms,
+        'is_approver': 'performance_review:approve' in perms,
+    }
+
+
+@self_service_bp.route('/api/v1/self/goals', methods=['GET'])
+@login_required
+@_perf_handle
+def get_my_goals():
+    from meta.services import goal_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    items = goal_service.list_goals_for(ds, actor, {
+        'owner_type': 'EMPLOYEE', 'owner_id': ctx.employee_id,
+        'status': request.args.get('status') or None})
+    return ok({'items': items})
+
+
+@self_service_bp.route('/api/v1/self/goals', methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_goal():
+    from meta.services import goal_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    body['owner_type'] = 'EMPLOYEE'
+    body['owner_id'] = ctx.employee_id
+    body.setdefault('source_type', 'SELF')
+    goal = goal_service.create_goal(ds, body, actor)
+    return ok({'goal': goal}, '目标已创建')
+
+
+@self_service_bp.route('/api/v1/self/goals/<int:goal_id>', methods=['PATCH'])
+@login_required
+@_perf_handle
+def patch_my_goal(goal_id: int):
+    from meta.services import goal_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    return ok({'goal': goal_service.update_goal(
+        ds, goal_id, request.get_json(silent=True) or {}, actor)}, '目标已更新')
+
+
+@self_service_bp.route('/api/v1/self/goals/<int:goal_id>/progress',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_goal_progress(goal_id: int):
+    from meta.services import goal_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    return ok({'goal': goal_service.update_progress(
+        ds, goal_id, progress_pct=body.get('progress_pct'),
+        current_value=body.get('current_value'), status=body.get('status'),
+        actor=actor, reason=body.get('reason'))}, '目标进度已更新')
+
+
+@self_service_bp.route('/api/v1/self/goals/<int:goal_id>/publish',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_goal_publish(goal_id: int):
+    from meta.services import goal_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    return ok({'goal': goal_service.publish_goal(ds, goal_id, actor)},
+              '目标已发布')
+
+
+@self_service_bp.route('/api/v1/self/performance', methods=['GET'])
+@login_required
+@_perf_handle
+def get_my_performance():
+    from meta.services import performance_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    rows = list(tenant_scoped_query(
+        ds,
+        'SELECT * FROM performance_reviews WHERE employee_id = ? ORDER BY id DESC',
+        [int(ctx.employee_id)]))
+    items = []
+    for row in rows:
+        try:
+            items.append(svc.serialize_review_for(ds, actor, row))
+        except Exception:  # noqa: BLE001 - 无权读取的跳过
+            continue
+    return ok({'items': items})
+
+
+@self_service_bp.route('/api/v1/self/performance/<int:review_id>',
+                       methods=['GET'])
+@login_required
+@_perf_handle
+def get_my_performance_detail(review_id: int):
+    from meta.services import performance_service as svc
+    from meta.services.performance_score import PerformanceError
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    review = svc.load_review(ds, review_id)
+    if not review:
+        raise PerformanceError('PERF_REVIEW_NOT_FOUND', '评审不存在', 404)
+    return ok({'review': svc.serialize_review_for(ds, actor, review)})
+
+
+@self_service_bp.route('/api/v1/self/performance/<int:review_id>/self-eval',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_self_eval(review_id: int):
+    from meta.services import performance_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    return ok({'review': svc.submit_self_eval(
+        ds, review_id, body.get('ratings') or [], actor)}, '自评已提交')
+
+
+@self_service_bp.route('/api/v1/self/performance/<int:review_id>/acknowledge',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_acknowledge(review_id: int):
+    from meta.services import performance_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    return ok({'review': svc.acknowledge(ds, review_id, actor)}, '评审已确认')
+
+
+@self_service_bp.route('/api/v1/self/feedbacks', methods=['GET'])
+@login_required
+@_perf_handle
+def get_my_feedbacks():
+    from meta.services import performance_feedback_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    rows = list(tenant_scoped_query(
+        ds,
+        'SELECT * FROM performance_feedbacks WHERE subject_employee_id = ? '
+        'OR provider_employee_id = ? ORDER BY id DESC',
+        [int(ctx.employee_id), int(ctx.employee_id)]))
+    items = []
+    for row in rows:
+        try:
+            items.append(svc.serialize_feedback_for(ds, actor, row))
+        except Exception:  # noqa: BLE001 - 不可见跳过
+            continue
+    return ok({'items': items})
+
+
+@self_service_bp.route('/api/v1/self/feedbacks/anytime', methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_feedback_anytime():
+    from meta.services import performance_feedback_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    body['provider_employee_id'] = ctx.employee_id
+    return ok({'feedback': svc.create_anytime(ds, body, actor)},
+              '随时反馈已提交')
+
+
+@self_service_bp.route('/api/v1/self/feedbacks/request', methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_feedback_request():
+    from meta.services import performance_feedback_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    body.setdefault('subject_employee_id', ctx.employee_id)
+    return ok({'feedback': svc.request_feedback(ds, body, actor)},
+              '请求反馈已发起')
+
+
+@self_service_bp.route('/api/v1/self/feedbacks/<int:feedback_id>/submit',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_feedback_submit(feedback_id: int):
+    from meta.services import performance_feedback_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    return ok({'feedback': svc.submit_feedback(
+        ds, feedback_id, body.get('body'), actor)}, '反馈已提交')
+
+
+@self_service_bp.route('/api/v1/self/feedbacks/<int:feedback_id>/decline',
+                       methods=['POST'])
+@login_required
+@_perf_handle
+def post_my_feedback_decline(feedback_id: int):
+    from meta.services import performance_feedback_service as svc
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    actor = _perf_actor(ds, ctx)
+    body = request.get_json(silent=True) or {}
+    return ok({'feedback': svc.decline_feedback(
+        ds, feedback_id, body.get('reason'), actor)}, '反馈已拒绝')
 
 
 def register_self_service_blueprint(app) -> None:

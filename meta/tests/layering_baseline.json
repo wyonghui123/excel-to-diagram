@@ -405,7 +405,11 @@
           "^gig_",
           "^payroll_(profile|period|export_profile|item)_",
           "^recruiting_",
-          "^offer_service$"
+          "^offer_service$",
+          "^goal",
+          "^performance",
+          "^rating_scale",
+          "^calibration"
         ],
         "schema_patterns": [
           "^org_",
@@ -461,7 +465,11 @@
           "^candidate",
           "^interview",
           "^offer",
-          "^recruiting_"
+          "^recruiting_",
+          "^goal",
+          "^performance",
+          "^rating_scale",
+          "^calibration"
         ]
       },
       "D09": {
@@ -815,6 +823,24 @@
       }
     },
     "prefix_registry": {
+      "goal": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
+      "performance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
+      "calibration": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
       "offer_service": {
         "domain": "D10",
         "layer": "L1",
@@ -2375,6 +2401,9 @@
           "^case_",
           "^helpdesk",
           "^kb_article_",
+          "^goal_service$",
+          "^performance_",
+          "^calibration_",
           "^automation_task",
           "^rule_",
           "^employee_service",

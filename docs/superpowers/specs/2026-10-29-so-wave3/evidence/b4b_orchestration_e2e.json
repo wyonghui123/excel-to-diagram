@@ -1,9 +1,9 @@
 {
   "batch": "4b",
-  "generated_at": "2026-12-02T23:11:13",
+  "generated_at": "2026-12-15T21:41:06",
   "flows": {
     "stock": {
-      "run_id": "78898a7ec80941cd8b67442906e0112d",
+      "run_id": "9bd6d79cdebf40658cc86c5b0fd369f4",
       "shipment_id": 1,
       "shipment_status": "delivered",
       "delivered_qty": 5,
@@ -20,7 +20,7 @@
       }
     },
     "mto": {
-      "run_id": "4e99105628ae40e48240b08339982b6e",
+      "run_id": "91802aeca0544904a5cb4c082921ed84",
       "shipment_id": 1,
       "produce_task_status": "done",
       "shipment_status": "delivered",
@@ -37,7 +37,7 @@
       }
     },
     "mto_production": {
-      "run_id": "2942cb20267b498e99e00285c9a7ac5d",
+      "run_id": "fa5035f36b224a2eaeac1462fcb44fa7",
       "production_work_order_id": 1,
       "production_status": "resolved",
       "component_qty": {
@@ -60,7 +60,7 @@
       }
     },
     "service": {
-      "run_id": "637e74e740cd4f9b93c4f60b17de41b3",
+      "run_id": "b7ea86f971ab44b9ac4042768d604208",
       "work_order_id": 1,
       "work_order_status": "resolved",
       "schedule_status": "completed",
@@ -72,7 +72,7 @@
       }
     },
     "mixed": {
-      "run_id": "0f452842774043ee9bb8c46803efa654",
+      "run_id": "bd99b403af474506b0d32207efbd04cf",
       "shipment_id": 1,
       "shipment_status": "delivered",
       "install_work_order_id": 1,
@@ -91,19 +91,19 @@
       }
     },
     "dynamic_failure": {
-      "run_id": "062f635e5ba14c8d98ea2a3d75e35f78",
+      "run_id": "54fbec6d3ead4fb196f1fb5a7e0ebe28",
       "shipment_id": 1,
       "ship_status": "failed",
       "exception_status": "ready",
       "deliver_status": "pending"
     },
     "rework": {
-      "source_run_id": "15b975fcd19f464691433ba38a6f0135",
-      "new_run_id": "5ff155cac4764e93ae898e296c7b2d86",
+      "source_run_id": "a662973c76cf4ebc9dfd278aa75b2bf0",
+      "new_run_id": "d0d7e9c1d25042b5972648f7691b23bc",
       "workflow_key": "wf-fulfill-service",
       "variables": {
         "reason": "rework",
-        "retry_of": "2a3ffb0c83b74e559459e7b4fa648300"
+        "retry_of": "6d35fa198dca4509b1f2bcff24ea3879"
       },
       "task_count": 4
     }

@@ -1,0 +1,228 @@
+# 量表级别（rating_scale_level）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.1
+# 定位: 量表档位（score/label/band_code/sort_order）；随量表表单维护。
+
+id: rating_scale_level
+name: 量表级别
+table_name: rating_scale_levels
+description: 评分量表级别档位（数值/标签/校准分组）
+display_name_field: label
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: master_data
+  auto_menu: false
+
+semantics:
+  meaning: 量表级别
+  category: master_data
+  aliases: [量表级别, rating scale level]
+  display_name_field: label
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: scale_id
+    name: 量表
+    type: integer
+    db_column: scale_id
+    required: true
+    description: 所属评分量表
+    semantics:
+      meaning: 量表引用
+    value_help:
+      source:
+        type: bo
+        target_bo: rating_scale
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: score
+    name: 档位数值
+    type: decimal
+    db_column: score
+    required: true
+    precision: 5
+    scale: 2
+    description: 档位数值（如 1.00–5.00）
+    semantics:
+      meaning: 档位数值
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: label
+    name: 档位标签
+    type: string
+    db_column: label
+    required: true
+    max_length: 64
+    description: 档位标签（如 符合预期）
+    semantics:
+      meaning: 档位标签
+      display_name: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: description
+    name: 档位说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 档位说明
+    semantics:
+      meaning: 档位说明
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+
+  - id: band_code
+    name: 校准分组
+    type: string
+    db_column: band_code
+    nullable: true
+    max_length: 10
+    description: 校准看板分组（perf_scale_band_code：LOW / MID / HIGH）
+    enum_values:
+      - value: LOW
+        label: 低档
+      - value: MID
+        label: 中档
+      - value: HIGH
+        label: 高档
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_scale_band_code
+        sort_by: sort_order
+    semantics:
+      meaning: 校准分组
+    ui:
+      widget: select
+      fieldGroup: 校准
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    default: 0
+    description: 排序号（升序展示）
+    semantics:
+      meaning: 展示排序
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [scale_id, score]
+    unique: true
+    name: ux_rating_scale_level_score
+  - fields: [scale_id, sort_order]
+    unique: true
+    name: ux_rating_scale_level_sort
+
+relations:
+  - id: rating_scale_level_to_scale
+    name: 量表
+    type: reference
+    target: rating_scale
+    source_field: scale_id
+    target_field: id
+    cardinality: N:1
+    description: 档位所属量表
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 量表级别
+    columns:
+      - field: scale_id
+        width: 120
+      - field: score
+        width: 100
+      - field: label
+        width: 180
+      - field: band_code
+        width: 100
+      - field: sort_order
+        width: 90
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 量表级别
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [scale_id, score]
+          - fields: [label, band_code]
+          - fields: [description]
+          - fields: [sort_order]
+  detail:
+    facets:
+      - title: 基本信息
+        id: rating_scale_level_basic
+        type: fieldGroup
+        fields: [scale_id, score, label, description, band_code, sort_order]
+      - title: 系统信息
+        id: rating_scale_level_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

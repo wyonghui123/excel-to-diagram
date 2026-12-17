@@ -1,0 +1,560 @@
+# 员工评审（performance_review）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.5 / §5.2
+# 定位: 员工×周期评审实例与结果；status 只经 performance_service._transition_review 写；
+#       effective_level_id 不落列（COALESCE(calibrated_level_id, rating_level_id)）。
+
+id: performance_review
+name: 绩效评审
+table_name: performance_reviews
+description: 员工绩效评审（8 状态流程 + 分数/评级/校准投影）
+display_name_field: review_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 绩效评审
+  category: business_object
+  aliases: [绩效评审, 员工评审, performance review]
+  display_name_field: review_no
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+approval:
+  id: approve
+  table: performance_reviews
+  amount_fields: []
+  title_prefix: 绩效评审审批
+  title_field: review_no
+  id_key: performance_review_id
+  approve_permission: performance_review:approve
+  context_object:
+    object_type: performance_review
+  decision_actions:
+    approve: performance_review.approve
+    reject: performance_review.reject
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: review_no
+    name: 评审编号
+    type: string
+    db_column: review_no
+    required: true
+    max_length: 32
+    description: 评审编号（序列 PR，格式 PR-<n>）；只由服务取号写入
+    semantics:
+      meaning: 评审编号
+      display_name: true
+      business_key: true
+      readonly_always: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: cycle_id
+    name: 评估周期
+    type: integer
+    db_column: cycle_id
+    required: true
+    description: 所属评估周期
+    semantics:
+      meaning: 评估周期引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_cycle
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: template_id
+    name: 评估模板
+    type: integer
+    db_column: template_id
+    required: true
+    description: 模板快照（生成时取 cycle.template_id）
+    semantics:
+      meaning: 评估模板引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_template
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: employee_id
+    name: 评审员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 评审对象员工
+    semantics:
+      meaning: 评审对象员工
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: assignment_id
+    name: 任职快照
+    type: integer
+    db_column: assignment_id
+    nullable: true
+    description: 任职快照（生成时员工主任职；弱引用无外键）
+    semantics:
+      meaning: 任职快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: org_id
+    name: 组织快照
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 组织快照（用于数据范围/查询）
+    semantics:
+      meaning: 组织快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: position_id
+    name: 岗位快照
+    type: integer
+    db_column: position_id
+    nullable: true
+    description: 岗位快照
+    semantics:
+      meaning: 岗位快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: manager_employee_id
+    name: 直属经理快照
+    type: integer
+    db_column: manager_employee_id
+    nullable: true
+    description: 直属经理快照（可经 transfer_manager 变更）
+    semantics:
+      meaning: 直属经理快照
+    ui:
+      widget: number
+      fieldGroup: 快照
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: DRAFT
+    description: 评审状态（perf_review_status）；只经 _transition_review 写
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+      - value: SELF_EVAL
+        label: 自评中
+      - value: MANAGER_EVAL
+        label: 经理评估
+      - value: PARTICIPANT_FEEDBACK
+        label: 360 反馈
+      - value: PENDING_APPROVAL
+        label: 待审批
+      - value: SHARED
+        label: 已共享
+      - value: COMPLETED
+        label: 已完成
+      - value: CANCELLED
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_review_status
+        sort_by: sort_order
+    semantics:
+      meaning: 评审状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: calculated_score
+    name: 系统计算分
+    type: decimal
+    db_column: calculated_score
+    nullable: true
+    precision: 6
+    scale: 2
+    description: 系统按公式算出的原始总分（仅 WEIGHTED_AVERAGE 写）
+    semantics:
+      meaning: 系统计算原始总分
+      readonly_always: true
+    ui:
+      widget: number
+      fieldGroup: 结果
+
+  - id: overall_score
+    name: 有效总分
+    type: decimal
+    db_column: overall_score
+    nullable: true
+    precision: 6
+    scale: 2
+    description: 有效总分（默认=calculated_score；手动覆盖后写此列）
+    semantics:
+      meaning: 有效总分
+      readonly_always: true
+    ui:
+      widget: number
+      fieldGroup: 结果
+
+  - id: rating_level_id
+    name: 评级档位
+    type: integer
+    db_column: rating_level_id
+    nullable: true
+    description: 有效评级档（由 overall_score 映射或手动覆盖）
+    semantics:
+      meaning: 评级档位引用
+      readonly_always: true
+    ui:
+      widget: number
+      fieldGroup: 结果
+
+  - id: override_reason
+    name: 覆盖原因
+    type: text
+    db_column: override_reason
+    nullable: true
+    description: 手动覆盖原因（存在覆盖时必填）
+    semantics:
+      meaning: 覆盖评分原因
+      readonly_always: true
+    ui:
+      widget: textarea
+      fieldGroup: 结果
+
+  - id: calibrated_level_id
+    name: 校准后档位
+    type: integer
+    db_column: calibrated_level_id
+    nullable: true
+    description: 校准提交后写入的档位（唯一写者 calibration_service.submit_session）
+    semantics:
+      meaning: 校准后评级档位
+      readonly_always: true
+    ui:
+      widget: number
+      fieldGroup: 结果
+
+  - id: self_submitted_at
+    name: 自评提交时间
+    type: datetime
+    db_column: self_submitted_at
+    nullable: true
+    description: 自评提交时间
+    semantics:
+      meaning: 自评提交时间
+      readonly_always: true
+
+  - id: manager_submitted_at
+    name: 经理提交时间
+    type: datetime
+    db_column: manager_submitted_at
+    nullable: true
+    description: 经理评估提交时间（reopen 时清空）
+    semantics:
+      meaning: 经理提交时间
+      readonly_always: true
+
+  - id: shared_at
+    name: 共享时间
+    type: datetime
+    db_column: shared_at
+    nullable: true
+    description: 共享给员工时间
+    semantics:
+      meaning: 共享时间
+      readonly_always: true
+
+  - id: acknowledged_at
+    name: 员工确认时间
+    type: datetime
+    db_column: acknowledged_at
+    nullable: true
+    description: 员工确认时间（不需要确认时=shared_at）
+    semantics:
+      meaning: 员工确认时间
+      readonly_always: true
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 完成时间
+    semantics:
+      meaning: 完成时间
+      readonly_always: true
+
+  - id: cancelled_at
+    name: 取消时间
+    type: datetime
+    db_column: cancelled_at
+    nullable: true
+    description: 取消时间
+    semantics:
+      meaning: 取消时间
+      readonly_always: true
+
+  - id: cancel_reason
+    name: 取消/重开原因
+    type: text
+    db_column: cancel_reason
+    nullable: true
+    description: 取消/重开原因（重开保留最近一次原因）
+    semantics:
+      meaning: 取消或重开原因
+      readonly_always: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [review_no]
+    unique: true
+    name: ux_performance_review_no
+  - fields: [cycle_id, employee_id, status]
+    name: idx_performance_review_cycle_emp_status
+  - fields: [manager_employee_id, status]
+    name: idx_performance_review_manager_status
+  - fields: [org_id, status]
+    name: idx_performance_review_org_status
+  - fields: [employee_id, cycle_id]
+    name: idx_performance_review_emp_cycle
+
+relations:
+  - id: performance_review_to_cycle
+    name: 评估周期
+    type: reference
+    target: performance_cycle
+    source_field: cycle_id
+    target_field: id
+    cardinality: N:1
+    description: 评审所属周期
+  - id: performance_review_to_template
+    name: 评估模板
+    type: reference
+    target: performance_template
+    source_field: template_id
+    target_field: id
+    cardinality: N:1
+    description: 评审模板
+  - id: performance_review_to_employee
+    name: 评审员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 评审对象员工
+
+transitions:
+  - action: start
+    from: [DRAFT]
+    to: SELF_EVAL
+    permission: performance_review:start
+  - action: submit_self_eval
+    from: [SELF_EVAL]
+    to: MANAGER_EVAL
+    permission: performance_review:submit_self
+  - action: submit_manager_eval
+    from: [MANAGER_EVAL]
+    to: SHARED
+    permission: performance_review:submit_manager
+  - action: submit_participant
+    from: [PARTICIPANT_FEEDBACK]
+    to: SHARED
+    permission: performance_review:update
+  - action: approve
+    from: [PENDING_APPROVAL]
+    to: SHARED
+    permission: performance_review:approve
+  - action: reject
+    from: [PENDING_APPROVAL]
+    to: MANAGER_EVAL
+    permission: performance_review:approve
+  - action: share
+    from: [SHARED]
+    to: COMPLETED
+    permission: performance_review:update
+  - action: acknowledge
+    from: [SHARED]
+    to: COMPLETED
+    permission: performance_review:acknowledge
+  - action: complete
+    from: [SHARED]
+    to: COMPLETED
+    permission: performance_review:update
+  - action: cancel
+    from: [DRAFT, SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, PENDING_APPROVAL, SHARED]
+    to: CANCELLED
+    permission: performance_review:cancel
+  - action: reopen
+    from: [COMPLETED, CANCELLED]
+    to: MANAGER_EVAL
+    permission: performance_review:reopen
+
+numbering:
+  id: pr
+  no_field: review_no
+  date_field: created_at
+  fallback_sequence_code: PR
+
+seeds:
+  permissions:
+    - performance_review:start
+    - performance_review:submit_self
+    - performance_review:submit_manager
+    - performance_review:acknowledge
+    - performance_review:request_participant
+    - performance_review:approve
+    - performance_review:cancel
+    - performance_review:reopen
+    - performance_review:transfer_manager
+    - performance_review:override_score
+
+ui_view_config:
+  list:
+    title: 绩效评审
+    columns:
+      - field: review_no
+        width: 140
+      - field: cycle_id
+        width: 120
+      - field: employee_id
+        width: 120
+      - field: manager_employee_id
+        width: 130
+      - field: overall_score
+        width: 100
+      - field: status
+        width: 130
+    searchFields: [review_no]
+    defaultSort:
+      field: review_no
+      order: desc
+  form:
+    title: 绩效评审
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [review_no, cycle_id]
+          - fields: [template_id, employee_id]
+          - fields: [manager_employee_id]
+      - title: 快照
+        columns:
+          - fields: [assignment_id, org_id]
+          - fields: [position_id]
+      - title: 状态与结果
+        columns:
+          - fields: [status]
+          - fields: [calculated_score, overall_score]
+          - fields: [rating_level_id, calibrated_level_id]
+          - fields: [override_reason]
+  detail:
+    facets:
+      - title: 基本信息
+        id: performance_review_basic
+        type: fieldGroup
+        fields: [review_no, cycle_id, template_id, employee_id]
+      - title: 快照
+        id: performance_review_snapshot
+        type: fieldGroup
+        fields: [assignment_id, org_id, position_id, manager_employee_id]
+      - title: 状态与结果
+        id: performance_review_result
+        type: fieldGroup
+        fields: [status, calculated_score, overall_score, rating_level_id, calibrated_level_id, override_reason]
+      - title: 时间线
+        id: performance_review_timeline
+        type: fieldGroup
+        fields: [self_submitted_at, manager_submitted_at, shared_at, acknowledged_at, completed_at, cancelled_at, cancel_reason]
+      - title: 系统信息
+        id: performance_review_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
