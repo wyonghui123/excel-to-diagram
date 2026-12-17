@@ -27,6 +27,7 @@ document:
   state_field: status
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: [location_id]
   cascade_delete: []

@@ -20,6 +20,7 @@ semantics:
 tenancy: tenant
 
 deletion_policy:
+  id: restrict
   mode: restrict
   restrict_on: [member_no]
   cascade_delete: []
