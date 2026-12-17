@@ -647,7 +647,7 @@ fields:
     db_column: close_code
     nullable: true
     max_length: 40
-    description: resolved_no_action/accepted/repaired/scrapped/returned/other
+    description: resolved_no_action/accepted/repaired/scrapped/returned/other/answered/transferred/no_response/resolved/compensated/escalated/submitted/guided/refused/completed/cancelled/arbitrated
     enum_values:
       - value: resolved_no_action
         label: 无需处理
@@ -661,11 +661,40 @@ fields:
         label: 已退回
       - value: other
         label: 其他
+      # [Spec1-T6 2026-12-17] 交易域客服 / 售后关闭码（业务字典 case_close_code）
+      - value: answered
+        label: 已答复
+      - value: transferred
+        label: 已转接
+      - value: no_response
+        label: 无响应
+      - value: resolved
+        label: 已解决
+      - value: compensated
+        label: 已补偿
+      - value: escalated
+        label: 已升级
+      - value: submitted
+        label: 已代申
+      - value: guided
+        label: 已引导
+      - value: refused
+        label: 已拒绝
+      - value: completed
+        label: 已完成
+      - value: cancelled
+        label: 已取消
+      - value: arbitrated
+        label: 已仲裁
     semantics:
       meaning: 关闭结论代码
       filterable: true
       filter_type: enum
       filter_label: 关闭代码
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_close_code
     ui:
       widget: select
 
@@ -1106,7 +1135,11 @@ ui_view_config:
               claim: 索赔
               inventory_txn: 库存事务
               service_request: 服务请求
+              work_order: 维修工单
               knowledge_article: 知识文章
+              sales_order: 销售订单
+              channel_after_sale: 平台售后单
+              refund_record: 退款记录
               other: 其他
           execution:
             object: case_action

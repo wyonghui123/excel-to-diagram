@@ -91,7 +91,7 @@ fields:
     required: true
     default: generic
     max_length: 30
-    description: quality/delivery/service/audit/compliance/maintenance/hr/generic
+    description: quality/delivery/service/audit/compliance/maintenance/hr/ecommerce/omni/generic
     enum_values:
       - value: quality
         label: 质量
@@ -110,6 +110,12 @@ fields:
       #   HR_COMPLAINT / HR_CASE_APPEAL（与 case_kernel DOMAIN_WHITELIST 同步）
       - value: hr
         label: 人事
+      # [Spec1-T6 2026-12-17] 交易域客服（ecommerce）/ 全渠道售后（omni）
+      #   （与 case_kernel DOMAIN_WHITELIST 同步）
+      - value: ecommerce
+        label: 电商
+      - value: omni
+        label: 全渠道
       - value: generic
         label: 通用
     semantics:

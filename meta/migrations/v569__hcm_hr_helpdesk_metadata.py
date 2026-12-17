@@ -190,7 +190,8 @@ DOMAIN_VALUES_LEGACY = ('quality', 'delivery', 'service', 'audit', 'compliance',
 #: 关联类型 CHECK 扩展（D-B6-14：case_link.relation 新增 knowledge_article）
 RELATION_VALUES = ('counterparty_document', 'finance_document', 'claim',
                    'inventory_txn', 'service_request', 'work_order',
-                   'knowledge_article', 'other')
+                   'knowledge_article', 'sales_order', 'channel_after_sale',
+                   'refund_record', 'other')
 RELATION_VALUES_LEGACY = ('counterparty_document', 'finance_document', 'claim',
                           'inventory_txn', 'service_request', 'work_order',
                           'other')

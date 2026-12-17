@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 20:41:30.924124
+-- 生成时间: 2026-12-17 22:03:55.509588
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1789,7 +1789,7 @@ CREATE TABLE IF NOT EXISTS cases (
     resolved_by VARCHAR(64),
     closed_at DATETIME,
     closed_by VARCHAR(64),
-    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other')),
+    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other', 'answered', 'transferred', 'no_response', 'resolved', 'compensated', 'escalated', 'submitted', 'guided', 'refused', 'completed', 'cancelled', 'arbitrated')),
     resolution_note TEXT,
     root_cause TEXT,
     containment_summary TEXT,
@@ -1896,7 +1896,7 @@ CREATE TABLE IF NOT EXISTS case_links (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id INTEGER NOT NULL,
-    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'other')),
+    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'sales_order', 'channel_after_sale', 'refund_record', 'other')),
     object_type VARCHAR(60) NOT NULL,
     object_id VARCHAR(64) NOT NULL,
     direction VARCHAR(10) CHECK (direction IN ('in', 'out')),
@@ -1928,7 +1928,7 @@ CREATE TABLE IF NOT EXISTS case_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(32) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'generic')),
+    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'ecommerce', 'omni', 'generic')),
     source_object_types TEXT NOT NULL,
     default_severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (default_severity IN ('minor', 'major', 'critical')),
     stages TEXT NOT NULL,
@@ -5909,7 +5909,7 @@ CREATE TABLE IF NOT EXISTS kb_articles (
     title VARCHAR(200) NOT NULL,
     summary VARCHAR(300) NOT NULL,
     body TEXT,
-    category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'OTHER')),
+    category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'AFTER_SALE', 'CUSTOMER_SERVICE', 'OTHER')),
     sensitivity VARCHAR(16) NOT NULL DEFAULT 'INTERNAL' CHECK (sensitivity IN ('PUBLIC', 'INTERNAL', 'HR_ONLY', 'CONFIDENTIAL')),
     status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'published', 'archived')),
     version INTEGER NOT NULL DEFAULT 1,

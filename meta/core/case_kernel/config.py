@@ -26,6 +26,8 @@ DOMAIN_WHITELIST: Tuple[str, ...] = (
     'quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance',
     # [B6 2026-12-14] HR 工单域（case_type.domain 同步声明）
     'hr',
+    # [Spec1-T6 2026-12-17] 交易域售后 / 全渠道售后（schema 同步声明）
+    'ecommerce', 'omni',
     'generic')
 
 SEVERITIES: Tuple[str, ...] = ('minor', 'major', 'critical')

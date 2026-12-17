@@ -2122,7 +2122,11 @@ class OmniAfterSaleService:
                 created = self._create_return_order(case, snapshot, payload,
                                                     actor_name, moment, category)
             execution.update(created)
-        self._case_service().set_stage(
+        case_svc = self._case_service()
+        if str(case.get('status') or '') == 'open':
+            case_svc.begin_processing(
+                case.get('id'), actor=actor_name, commit=True)
+        case_svc.set_stage(
             case.get('id'), 'resolution', actor=actor_name, commit=True)
         approved_payload = dict(execution)
         approved_payload.update({

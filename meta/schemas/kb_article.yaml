@@ -132,7 +132,7 @@ fields:
     db_column: category_code
     nullable: true
     max_length: 40
-    description: POLICY/BENEFITS/PAYROLL/ATTENDANCE/TRAINING/OTHER（枚举 kb_article_category）
+    description: POLICY/BENEFITS/PAYROLL/ATTENDANCE/TRAINING/AFTER_SALE/CUSTOMER_SERVICE/OTHER（枚举 kb_article_category）
     enum_values:
       - value: POLICY
         label: 政策制度
@@ -144,6 +144,11 @@ fields:
         label: 考勤假期
       - value: TRAINING
         label: 培训
+      # [Spec1-T6 2026-12-17] 售后政策 / 客服话术与 FAQ
+      - value: AFTER_SALE
+        label: 售后政策
+      - value: CUSTOMER_SERVICE
+        label: 客服话术
       - value: OTHER
         label: 其他
     semantics:

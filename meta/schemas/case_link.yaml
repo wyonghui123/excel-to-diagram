@@ -85,7 +85,7 @@ fields:
     db_column: relation
     required: true
     max_length: 30
-    description: counterparty_document/finance_document/claim/inventory_txn/service_request/work_order/knowledge_article/other
+    description: counterparty_document/finance_document/claim/inventory_txn/service_request/work_order/knowledge_article/sales_order/channel_after_sale/refund_record/other
     enum_values:
       - value: counterparty_document
         label: 对方单据
@@ -103,6 +103,13 @@ fields:
       # [B6 2026-12-14] HR 工单 ↔ 知识文章（D-B6-14）
       - value: knowledge_article
         label: 知识文章
+      # [Spec1-T6 2026-12-17] 交易域售后：case ↔ 订单 / 平台售后镜像 / 退款记录
+      - value: sales_order
+        label: 销售订单
+      - value: channel_after_sale
+        label: 平台售后单
+      - value: refund_record
+        label: 退款记录
       - value: other
         label: 其他
     semantics:

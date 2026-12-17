@@ -462,7 +462,6 @@
     "calendar_day.day_type",
     "carrier.status",
     "carrier_external_code.code_type",
-    "case.close_code",
     "case.liability_party_type",
     "case.severity",
     "case.status",
