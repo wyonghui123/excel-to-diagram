@@ -28,6 +28,7 @@ from meta.services.omni_common import (
     rows,
     table_has_column,
     tenant_id as current_tenant_id,
+    write_audit,
 )
 from meta.services.omni_read_model_service import OmniReadModelService
 
@@ -470,8 +471,13 @@ class CaseWorkbenchService:
 
     def get_case_detail(self, case_id: Any, *,
                         allowed_shop_ids: Any = None,
-                        tenant: Optional[Any] = None) -> Optional[Dict[str, Any]]:
-        """只读详情 + 侧栏（订单 / 售后 / 证据 / 知识占位）。"""
+                        tenant: Optional[Any] = None,
+                        reveal_pii: bool = False,
+                        actor: str = '') -> Optional[Dict[str, Any]]:
+        """只读详情 + 侧栏（订单 / 售后 / 证据 / 知识）。
+
+        reveal_pii=True 需由调用方校验 pii:view 权限；查看明文写审计。
+        """
         if not self._view_ready():
             return None
         tenant_value = as_int(tenant if tenant is not None else current_tenant_id(), 1)
@@ -496,6 +502,26 @@ class CaseWorkbenchService:
             if order_id:
                 bundle = self._case360_bundle(case_key, order_id)
         order_row = _safe_pick(bundle.get('order'), ORDER_SAFE_FIELDS)
+        if reveal_pii:
+            raw_order_id = (as_int((bundle.get('order') or {}).get('id'))
+                            or self._resolve_order_id(case_key, tenant_value))
+            if raw_order_id and table_has_column(
+                    self.ds, 'sales_orders', 'contact_name_text'):
+                raw = rows(
+                    self.ds,
+                    'SELECT contact_name_text, contact_phone_text '
+                    'FROM sales_orders WHERE id = ? LIMIT 1',
+                    [raw_order_id])
+                if raw:
+                    case_row['customer_name'] = raw[0].get('contact_name_text')
+                    case_row['customer_phone'] = raw[0].get('contact_phone_text')
+                    write_audit(
+                        self.ds, 'cs_workbench_pii_reveal', case_key,
+                        'reveal', actor=actor,
+                        extra={'fields': ['contact_name_text',
+                                          'contact_phone_text'],
+                               'case_no': case_row.get('case_no'),
+                               'order_id': raw_order_id})
         after_sales = [
             _safe_pick(item, AFTER_SALE_SAFE_FIELDS)
             for item in (bundle.get('after_sales') or [])

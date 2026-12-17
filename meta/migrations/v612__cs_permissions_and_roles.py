@@ -43,6 +43,7 @@ PERMISSIONS = (
     ('cs_evidence:submit', '上传举证/发起协商', 'case_evidence', 'submit'),
     ('cs_compensate', '客服补偿', 'sales_order', 'compensate'),
     ('cs_stats:view', '客服统计查看', 'cs_workbench', 'view_stats'),
+    ('pii:view', '查看敏感 PII 明文', 'pii', 'view'),
 )
 
 ALL_CS_CODES = tuple(item[0] for item in PERMISSIONS)
@@ -231,7 +232,7 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
     if problems:
         print('[v612 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v612 verify] OK: 19 权限码 + 5 角色权限集')
+    print('[v612 verify] OK: 20 权限码 + 5 角色权限集')
     return True
 
 

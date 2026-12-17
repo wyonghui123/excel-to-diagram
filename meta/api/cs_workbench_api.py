@@ -101,12 +101,24 @@ def list_workbench_cases():
 @require_permission('cs_workbench:view')
 @_handle
 def get_workbench_case(case_id: int):
+    reveal = str(request.args.get('reveal_sensitive')
+                 or request.args.get('reveal_pii') or '').lower() in (
+                     '1', 'true', 'yes')
+    if reveal and not _has_any_permission(('pii:view', 'case:sensitive_read')):
+        return error_response('缺少敏感信息查看权限（pii:view）',
+                              code='CS_PII_REVEAL_FORBIDDEN', status=403)
     detail = CaseWorkbenchService(_get_data_source()).get_case_detail(
-        case_id, allowed_shop_ids=_allowed_shop_ids())
+        case_id, allowed_shop_ids=_allowed_shop_ids(),
+        reveal_pii=reveal, actor=_actor())
     if detail is None:
         return error_response('案例不存在或无权访问',
                               code='CS_CASE_NOT_FOUND', status=404)
     return ok(detail)
+
+
+def _has_any_permission(codes) -> bool:
+    perms = _permissions()
+    return '*' in perms or any(code in perms for code in codes)
 
 
 # ---------------------------------------------------------------- T8 委托动作
@@ -209,6 +221,8 @@ def execute_workbench_action(action_id: int):
 # ---------------------------------------------------------------- T9 批量动作 / 导出
 @cs_workbench_bp.route(
     '/api/v1/cs/workbench/cases/bulk-actions', methods=['POST'])
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/batch', methods=['POST'])
 @login_required
 def bulk_workbench_actions():
     body = _json_body()

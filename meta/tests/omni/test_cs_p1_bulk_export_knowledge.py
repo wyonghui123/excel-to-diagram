@@ -384,3 +384,42 @@ def test_knowledge_feedback_http(api):
         json={'helpful': 2})
     assert invalid.status_code == 400
     assert len(ds.query('SELECT id FROM kb_article_feedback')) == 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. 侧栏详情 PII 明文权限 + 审计 / batch 路由别名
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_detail_pii_reveal_requires_permission_and_audits(api):
+    client, state, _conn_obj, ds = api
+    default = client.get('/api/v1/cs/workbench/cases/1')
+    assert default.status_code == 200
+    assert default.get_json()['data']['case'].get('customer_name') != '张三'
+    denied = client.get(
+        '/api/v1/cs/workbench/cases/1?reveal_sensitive=1')
+    assert denied.status_code == 403
+    assert denied.get_json()['code'] == 'CS_PII_REVEAL_FORBIDDEN'
+    state['user']['permissions'] = ['cs_workbench:view', 'pii:view']
+    revealed = client.get(
+        '/api/v1/cs/workbench/cases/1?reveal_sensitive=1')
+    assert revealed.status_code == 200
+    case_data = revealed.get_json()['data']['case']
+    assert case_data['customer_name'] == '张三'
+    assert case_data['customer_phone'] == '138-0013-8000'
+    audits = ds.query(
+        "SELECT created_by, action FROM audit_logs "
+        "WHERE object_type = 'cs_workbench_pii_reveal'")
+    assert len(audits) == 1
+    assert audits[0]['created_by'] == 'cs_agent'
+    assert audits[0]['action'] == 'reveal'
+
+
+def test_batch_route_alias(api):
+    client, state, _conn_obj, _ds = api
+    state['user']['permissions'] = ['cs_workbench:view', 'cs_case:claim']
+    response = client.post(
+        '/api/v1/cs/workbench/cases/batch',
+        json={'action': 'claim', 'case_ids': [1],
+              'payload': {'dedupe_key': 'alias-batch-1'}})
+    assert response.status_code == 200
+    assert response.get_json()['data']['success_count'] == 1

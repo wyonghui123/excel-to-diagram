@@ -33,6 +33,7 @@ from meta.services.omni_after_sale_service import (
 )
 from meta.services.omni_common import as_int, now, rows, tenant_id
 from meta.services.omni_cs_workbench_service import CaseWorkbenchService
+from meta.services.omni_order_flow_service import OmniOrderFlowService
 
 APPROVAL_THRESHOLD_PARAM = 'after_sale.refund_approval_amount'
 APPROVAL_PERMISSION = 'cs_workbench:approve'
@@ -59,8 +60,22 @@ HELPDESK_ACTIONS = frozenset({
 OMNI_ACTIONS = frozenset({
     'submit_after_sale', 'approve_after_sale', 'reject_after_sale', 'inspect',
     'request_refund', 'refund_adjust', 'manual_refund',
-    'disposition', 'submit_evidence', 'negotiate',
+    'disposition', 'submit_evidence', 'negotiate', 'compensate',
 })
+
+#: HelpdeskService 动作码 ↔ case_type.config.allowed_actions 白名单码
+HELPDESK_WHITELIST_MAP = {
+    'claim': 'claim',
+    'assign': 'assign',
+    'escalate': 'escalate',
+    'resolve': 'helpdesk_resolve',
+    'close': 'helpdesk_close',
+    'reopen': 'helpdesk_reopen',
+}
+
+#: 补偿审批阈值参数（缺省 1000，可由参数中心覆盖）
+COMPENSATE_THRESHOLD_PARAM = 'after_sale.compensation_approval_amount'
+DEFAULT_COMPENSATE_THRESHOLD = 1000.0
 
 #: 动作矩阵：动作码 → 分组 / 权限码 / 审批要求（never | threshold | always）
 #: 权限码与规格 §6.1 角色权限表 / §7.4 动作矩阵保持一致。
@@ -110,6 +125,9 @@ ACTION_DEFS: Dict[str, Dict[str, str]] = {
     'negotiate': {'group': 'after_sale',
                   'permission': 'cs_evidence:submit',
                   'approval': 'never'},
+    'compensate': {'group': 'after_sale',
+                   'permission': 'cs_compensate',
+                   'approval': 'threshold'},
 }
 
 
@@ -139,10 +157,12 @@ class CsActionService:
 
     def __init__(self, data_source: Any, *,
                  helpdesk: Optional[Any] = None,
-                 omni: Optional[Any] = None):
+                 omni: Optional[Any] = None,
+                 order_flow: Optional[Any] = None):
         self.ds = data_source
         self._helpdesk = helpdesk
         self._omni = omni
+        self._order_flow = order_flow
 
     # ------------------------------------------------------------ 依赖
     @property
@@ -156,6 +176,12 @@ class CsActionService:
         if self._omni is None:
             self._omni = OmniAfterSaleService(self.ds)
         return self._omni
+
+    @property
+    def order_flow(self):
+        if self._order_flow is None:
+            self._order_flow = OmniOrderFlowService(self.ds)
+        return self._order_flow
 
     # ------------------------------------------------------------ 基础
     def _tenant(self) -> int:
@@ -222,13 +248,56 @@ class CsActionService:
             amount_value = float(amount) if amount not in (None, '') else 0.0
         except (TypeError, ValueError):
             amount_value = 0.0
-        raw_threshold = read_parameter(
-            self.ds, APPROVAL_THRESHOLD_PARAM, DEFAULT_APPROVAL_THRESHOLD)
+        if action == 'compensate':
+            param_code, default_threshold = (
+                COMPENSATE_THRESHOLD_PARAM, DEFAULT_COMPENSATE_THRESHOLD)
+        else:
+            param_code, default_threshold = (
+                APPROVAL_THRESHOLD_PARAM, DEFAULT_APPROVAL_THRESHOLD)
+        raw_threshold = read_parameter(self.ds, param_code, default_threshold)
         try:
             threshold = float(raw_threshold)
         except (TypeError, ValueError):
-            threshold = float(DEFAULT_APPROVAL_THRESHOLD)
+            threshold = float(default_threshold)
         return amount_value > threshold
+
+    def _case_type_profile(self, case_row: Dict[str, Any], tenant: int):
+        """读取 case_type 行与 JSON config（白名单 / 关闭原因校验用）。"""
+        found = rows(
+            self.ds,
+            'SELECT * FROM case_types WHERE tenant_id = ? AND (id = ? OR code = ?) '
+            'LIMIT 1',
+            [tenant, as_int(case_row.get('case_type_id')),
+             str(case_row.get('case_type_code') or '')])
+        if not found:
+            return {}, {}
+        raw = found[0].get('config')
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (TypeError, ValueError):
+                raw = {}
+        return found[0], (raw if isinstance(raw, dict) else {})
+
+    def _assert_action_allowed(self, case_row: Dict[str, Any], action: str,
+                               tenant: int) -> None:
+        """Helpdesk 动作白名单：case_type.config.allowed_actions。"""
+        mapped = HELPDESK_WHITELIST_MAP.get(action)
+        if not mapped:
+            return
+        _type_row, config = self._case_type_profile(case_row, tenant)
+        allowed = config.get('allowed_actions')
+        if isinstance(allowed, str):
+            try:
+                allowed = json.loads(allowed)
+            except (TypeError, ValueError):
+                allowed = None
+        if isinstance(allowed, (list, tuple)) and allowed \
+                and mapped not in allowed:
+            raise CsActionError(
+                'CS_ACTION_NOT_ALLOWED',
+                '动作 {0} 不在 case_type.allowed_actions 白名单中'.format(action),
+                422)
 
     def _next_seq_no(self, case_id: int) -> int:
         found = rows(
@@ -265,6 +334,19 @@ class CsActionService:
                     case_id, str(data.get('note') or ''), actor=actor,
                     close_code=data.get('close_code'))
             if action == 'close':
+                case_row = self._load_case(case_id, self._tenant())
+                _type_row, cfg = self._case_type_profile(
+                    case_row, self._tenant())
+                close_codes = list(cfg.get('close_codes') or [])
+                close_code = data.get('close_code') or case_row.get('close_code')
+                if close_codes and not close_code:
+                    raise CsActionError(
+                        'CS_CASE_CLOSE_CODE_REQUIRED',
+                        '关闭工单必须提供关闭原因码 close_code', 422)
+                if close_code and close_codes and close_code not in close_codes:
+                    raise CsActionError(
+                        'CS_CASE_CLOSE_CODE_INVALID',
+                        '关闭原因码不在 case_type.close_codes 内', 422)
                 return svc.close(case_id, actor=actor)
             if action == 'reopen':
                 return svc.reopen(
@@ -299,6 +381,24 @@ class CsActionService:
             if action == 'disposition':
                 return self.omni.assign_disposition(
                     case_id, data, actor=actor)
+            if action == 'compensate':
+                tenant = self._tenant()
+                order_id = as_int(data.get('sales_order_id')) or \
+                    CaseWorkbenchService(self.ds)._resolve_order_id(
+                        case_id, tenant)
+                if not order_id:
+                    raise CsActionError(
+                        'CS_COMPENSATE_ORDER_MISSING',
+                        '案例未关联销售订单，无法发起补偿', 422)
+                context = data.get('context')
+                return self.order_flow.request_compensation(
+                    order_id, amount=data.get('amount') or 0,
+                    compensation_type=(data.get('compensation_type')
+                                       or 'appeasement'),
+                    operator_id=data.get('operator_id') or actor or 'system:cs',
+                    reason=data.get('reason') or data.get('remark'),
+                    context=context if isinstance(context, dict) else None,
+                    actor=actor)
         raise CsActionError(
             'CS_ACTION_NOT_SUPPORTED', '动作 {0!r} 无委托执行器'.format(action),
             400)
@@ -363,6 +463,7 @@ class CsActionService:
         case_row = self._load_case(case_id, tenant)
         case_key = as_int(case_row.get('id'))
         self._assert_shop_scope(case_key, tenant, allowed_shop_ids)
+        self._assert_action_allowed(case_row, action, tenant)
 
         dedupe_key = self._dedupe_key(case_key, action, data)
         existing = rows(
@@ -544,8 +645,10 @@ class CsActionService:
                 'CS_ACTION_INVALID_PARAM', '单次批量动作不超过 200 个案例', 400)
         results: List[Dict[str, Any]] = []
         success_count = 0
+        tenant = self._tenant()
         for case_key in keys:
             try:
+                self._assert_bulk_precondition(case_key, action, tenant)
                 outcome = self.submit_action(
                     case_key, action, payload, actor=actor,
                     permissions=permissions,
@@ -575,6 +678,34 @@ class CsActionService:
             'failure_count': len(results) - success_count,
             'results': results,
         }
+
+    def _assert_bulk_precondition(self, case_key: int, action: str,
+                                  tenant: int) -> None:
+        """平台售后批量同意前置：仅 received/processing 且无进行中仲裁。"""
+        if action != 'approve_after_sale':
+            return
+        found = rows(
+            self.ds,
+            'SELECT cas.status AS status, cas.arbitration_status AS arbitration_status '
+            'FROM channel_after_sales cas WHERE cas.tenant_id = ? AND '
+            '(cas.linked_case_id = ? OR cas.id = ('
+            ' SELECT CAST(c.source_object_id AS INTEGER) FROM cases c '
+            " WHERE c.id = ? AND c.source_object_type = 'channel_after_sale'"
+            ')) LIMIT 1',
+            [tenant, case_key, case_key])
+        if not found:
+            return
+        status = str(found[0].get('status') or '').strip().lower()
+        arbitration = str(found[0].get('arbitration_status') or '').strip().lower()
+        if status not in ('received', 'processing'):
+            raise CsActionError(
+                'CS_BATCH_APPROVE_STATUS_INVALID',
+                '平台售后批量同意仅限 received/processing（当前 {0}）'.format(
+                    status or '-'), 422)
+        if arbitration not in ('', 'none', 'closed', 'decided'):
+            raise CsActionError(
+                'CS_BATCH_APPROVE_ARBITRATION_ACTIVE',
+                '平台售后存在仲裁，不可批量同意', 422)
 
     # ------------------------------------------------------------ 对外：台账查询
     def list_actions(self, case_id: Any) -> List[Dict[str, Any]]:

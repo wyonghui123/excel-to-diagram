@@ -142,8 +142,11 @@ def test_action_matrix_covers_spec_actions():
         'close', 'reopen', 'submit_after_sale', 'approve_after_sale',
         'reject_after_sale', 'inspect', 'request_refund', 'refund_adjust',
         'manual_refund', 'disposition', 'submit_evidence', 'negotiate',
+        'compensate',
     }
     assert required <= set(ACTION_DEFS)
+    assert ACTION_DEFS['compensate']['approval'] == 'threshold'
+    assert ACTION_DEFS['compensate']['permission'] == 'cs_compensate'
     assert ACTION_DEFS['refund_adjust']['approval'] == 'always'
     assert ACTION_DEFS['manual_refund']['approval'] == 'always'
     assert ACTION_DEFS['request_refund']['approval'] == 'threshold'
@@ -451,3 +454,79 @@ def test_api_approval_state_machine(api):
         '/api/v1/cs/workbench/case-actions/%s/approve' % action['id'],
         json={})
     assert denied_approve.status_code == 403
+
+
+def test_compensate_action_threshold_and_delegate(env, monkeypatch):
+    svc, fake, _conn, ds = env
+
+    class FakeOrderFlow:
+        def __init__(self):
+            self.calls = []
+
+        def request_compensation(self, sales_order_id, **kwargs):
+            self.calls.append((sales_order_id, kwargs))
+            return {'status': 'applied', 'sales_order_id': sales_order_id}
+
+    order_flow = FakeOrderFlow()
+    svc._order_flow = order_flow
+    monkeypatch.setattr(
+        'meta.services.omni_cs_action_service.read_parameter',
+        lambda ds_, code, default: 500.0 if code.endswith(
+            'compensation_approval_amount') else default)
+    # 超阈：挂审批，不执行
+    pending = svc.submit_action(
+        1, 'compensate',
+        {'sales_order_id': 100, 'amount': 800, 'compensation_type': 'coupon',
+         'dedupe_key': 'comp-1'},
+        actor='agent1', permissions=['cs_compensate'])
+    assert pending['approval_required'] is True
+    assert pending['executed'] is False
+    assert order_flow.calls == []
+    action_id = pending['action']['id']
+    svc.approve_action(action_id, actor='sup', permissions=['cs_workbench:approve'])
+    executed = svc.execute_approved(
+        action_id, {'sales_order_id': 100, 'amount': 800,
+                    'compensation_type': 'coupon'},
+        actor='sup', permissions=['cs_compensate'])
+    assert executed['status'] == 'executed'
+    assert len(order_flow.calls) == 1
+    assert order_flow.calls[0][0] == 100
+    assert order_flow.calls[0][1]['compensation_type'] == 'coupon'
+    # 未超阈：直接执行
+    direct = svc.submit_action(
+        2, 'compensate',
+        {'sales_order_id': 101, 'amount': 100, 'dedupe_key': 'comp-2'},
+        actor='agent1', permissions=['cs_compensate'])
+    assert direct['executed'] is True
+    assert len(order_flow.calls) == 2
+
+
+def test_helpdesk_action_whitelist_and_close_code(env):
+    svc, _fake, _conn, _ds = env
+    _conn.execute(
+        'UPDATE case_types SET config = ? WHERE id = 10',
+        (json.dumps(dict(CS_CONFIG, allowed_actions=['claim'])),))
+    with pytest.raises(CsActionError) as exc:
+        svc.submit_action(1, 'assign', {'owner_user_id': 'u9'},
+                          actor='agent1', permissions=['cs_case:assign'])
+    assert exc.value.code == 'CS_ACTION_NOT_ALLOWED'
+    assert exc.value.status == 422
+    # 白名单内动作仍可执行
+    claimed = svc.submit_action(
+        1, 'claim', {'dedupe_key': 'wl-claim'}, actor='agent1',
+        permissions=['cs_case:claim'])
+    assert claimed['executed'] is True
+    # 关闭必须提供合法 close_code
+    _conn.execute(
+        'UPDATE case_types SET config = ? WHERE id = 10',
+        (json.dumps(CS_CONFIG),))
+    _conn.execute(
+        "UPDATE cases SET status = 'resolved', stage = 'resolved' WHERE id = 2")
+    with pytest.raises(CsActionError) as exc:
+        svc.submit_action(2, 'close', {}, actor='agent1',
+                          permissions=['cs_case:close'])
+    assert exc.value.code == 'CS_CASE_CLOSE_CODE_REQUIRED'
+    with pytest.raises(CsActionError) as exc:
+        svc.submit_action(2, 'close', {'close_code': 'bad'}, actor='agent1',
+                          permissions=['cs_case:close'])
+    assert exc.value.code == 'CS_CASE_CLOSE_CODE_INVALID'
