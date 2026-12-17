@@ -1,7 +1,7 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 590 篇 / 44 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 591 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
 ## （根目录） (457)
@@ -629,6 +629,10 @@
 - [Spec：统一迁移能力（Schema / Config / Data 三轨）](spec-migration-platform-2026-11-18/spec.md) · 830 行 · 2026-11-19
 - [统一迁移平台 v3 — 验收清单](spec-migration-platform-2026-11-18/checklist.md) · 65 行 · 2026-11-19
 
+## spec-ops-topology-deploy-infra-2026-12-17 (1)
+
+- [Spec：整体拓扑 → 部署架构 → 持续运营基础设施（Phase A–D）](spec-ops-topology-deploy-infra-2026-12-17/spec.md) · 504 行 · 2026-12-17
+
 ## spec-platform-case-2026-11-19 (4)
 
 - [Tasks: 平台级 Case 内核](spec-platform-case-2026-11-19/tasks.md) · 573 行 · 2026-11-20
@@ -695,9 +699,9 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (5)
 
-- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 604 行 · 2026-12-17
+- [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
-- [头部产品「开发 → 部署 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 220 行 · 2026-12-17
+- [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17
 - [头部产品与一手资料补充研究：PostgreSQL RLS 多租户（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-head-products-2026-12-16.md) · 79 行 · 2026-12-17
 - [Phase 0 冻结规则与豁免 / 旁路决策记录](spec-tenant-pg-rls-2026-12-16/phase0-decisions.md) · 76 行 · 2026-12-17
 

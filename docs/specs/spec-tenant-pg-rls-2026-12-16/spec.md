@@ -409,6 +409,38 @@ P0 清点并在后续阶段并行收口：
   - SQLite 形态回归：`doctor` 与 SQLite 测试保持通过；`gen_specs_index.py --check`/`pg_readiness_report.py --check` 通过。
 - G1.5 剩余评审项：CI 远端实跑待 PR 触发；P1 项（多 Agent 槽位 PG 隔离、`PG_TEST_COMPAT=0` strict 观察 job、发布流水线 PG 产物链、`sync-integration-db.ps1` 后端感知、advisory lock、运维脚本公共 helper 收口）按计划在 Phase 2–4 前完成。
 
+**执行状态（2026-12-17，Phase 1.5 P1 已落地）**：
+- **P1-1 发布流水线 PG 产物链**：新增 `tools/verify_release_pg_artifacts.py`，发布前强制校验 ① `meta/schemas/generated_schema_pg.sql` 存在非空 ② `sync_schema --check --against snapshot --source postgresql`（及 SQLite 快照）无漂移 ③ `tools/validate_deploy_topology.py` 通过；任一失败退出码非 0，`build-deploy-package.sh` / `.ps1` 中止打包（fail-closed）；通过后写出 `PG_ARTIFACTS_VERIFIED.json`（含产物 sha256）随包发布并在 `MANIFEST` 记录 `pg_artifacts_verified: true`；打包同时复制 `scripts/lib/`。
+- **P1-2 迁移并发安全**：`sql_adapters.PostgreSQLAdapter` 新增 `acquire_advisory_xact_lock(key, timeout_ms)` / `release_advisory_xact_lock()`（独立连接事务持有 `pg_advisory_xact_lock`，`SET LOCAL lock_timeout` 超时返回 False，断开时自动释放）与 `apply_local_timeouts()`（仅事务内 `SET LOCAL lock_timeout/statement_timeout`）；`migration_runner.run_pg_pending_migrations` 外层加互斥锁（`PG_MIGRATION_ADVISORY_LOCK_KEY='META_MIG'`，`PG_MIGRATION_LOCK_TIMEOUT_MS` 默认 60000，取锁失败跳过本轮返回 0）；基线装载 / `.sql` 迁移 / `.py` 迁移（包事务）统一应用 `PG_MIGRATION_DDL_LOCK_TIMEOUT_MS`（默认 5000）与 `PG_MIGRATION_STATEMENT_TIMEOUT_MS`（默认 300000）。
+- **P1-3 运维脚本公共 helper 收口**：`pg_ops.py` CLI 新增 `backend`（唯一后端分派入口）与 `mask-dsn`（DSN 脱敏）；新增 `scripts/lib/pg_ops_common.sh`（`resolve_db_backend` / `is_pg_backend` / `mask_pg_dsn` / `pg_ops_cli`），`backup.sh`、`health-check.sh` 删除内联 python，统一 source 公共库。
+- **P1-4 多 Agent 槽位 PG 隔离**：`db_backends.py` 新增 `resolve_slot_id`（`AGENT_SLOT`/`SM_SLOT` → 端口按 `ports.json` 基准 + 步长 20 反推 → slot0）、`pg_slot_schema_prefix`（slot0=`t_`，slotN=`t_slotN_`）、`pg_slot_application_name`（`*-slotN`）、`pg_slot_isolation`；`pg_test_support.py` 按槽位前缀建 schema、孤儿清扫仅清本槽（slot0 显式排除 `t_slotN_`）、`application_name` 带槽位号；`service_manager.py` 注册表新增 `db_backend_info`（`db_backend` / `pg_schema_prefix` / `pg_application_name` / `pg_test_database`，不含凭证），`acquire-session` 与 `registry list` 输出 PG 隔离信息。
+- **P1-5 strict 观察 job + 迁移兼容检查清单**：`tests.yml` 新增 `backend-pg-strict` job（`postgres:17` + `PG_TEST_COMPAT=0` + `continue-on-error: true`，观察期后移除该行转阻塞）。
+- **P1-6 `sync-integration-db.ps1` 后端感知**：`validate_deploy_topology.py` 新增 `--print-backend <target>`；脚本按 `integration.backend` 分派，`backend=pg` 时拒绝 SQLite 文件拷贝（exit 2）并输出 `pg_ops backup` / `verify-backup` / `pg_restore` / `restore-drill` 路径；SQLite 分支保持原逻辑。
+- **P1-7 PgBouncer transaction pooling 契约**：`sql_adapters.py` 新增 `PGBOUNCER_FORBIDDEN_SQL_PATTERNS` / `pgbouncer_transaction_pooling_violation()`，`PostgreSQLAdapter.execute()` 运行时拒绝会话级 `SET`/`RESET`/`DISCARD` 与会话级 `pg_advisory_lock()`（放行 `SET LOCAL`/`SET TRANSACTION`/`SET CONSTRAINTS`/`pg_advisory_xact_lock`）；`db_backends.PG_INCOMPATIBLE_SQL_PATTERNS` 同步纳入两类模式，新迁移 `pg_compat` 检查直接拦截；契约单测见 `meta/tests/service/sql/test_db_backends_contract.py`。
+
+**PgBouncer 事务池兼容矩阵（P1-7）**：
+
+| 能力 / SQL | transaction pooling | 约束与替代 |
+|---|---|---|
+| 普通事务 `BEGIN/COMMIT/ROLLBACK` | ✅ 兼容 | 连接在事务间复用，禁止依赖连接级状态 |
+| `SET LOCAL lock_timeout/statement_timeout` | ✅ 兼容 | 仅事务内，`apply_local_timeouts()` 封装 |
+| `SET TRANSACTION ...` / `SET CONSTRAINTS ...` | ✅ 兼容 | 事务作用域 |
+| `SELECT set_config('app.tenant_id', %s, true)` | ✅ 兼容 | `tenant_transaction()` 已使用事务内 `true` |
+| `pg_advisory_xact_lock(key)` | ✅ 兼容 | 迁移互斥使用；连接事务持有，回滚即释放 |
+| 会话级 `SET` / `RESET` / `DISCARD ALL` | ❌ 禁止 | `execute()` 运行时抛 `ValueError`；新迁移 `pg_compat` 拦截 |
+| 会话级 `pg_advisory_lock()` / `pg_try_advisory_lock()` / `pg_advisory_unlock*()` | ❌ 禁止 | 运行时 + 静态/迁移检查双重拦截 |
+| 预处理语句跨事务复用（`PREPARE`） | ⚠️ 受限 | 事务池下不可依赖会话级 prepared statement 命名复用 |
+| `LISTEN/NOTIFY`、临时表跨事务 | ❌ 禁止 | 需改用独立直连（session pooling）通道 |
+
+**新迁移 PG 兼容检查清单（P1-5，`migration_runner --dry-run` 的 `pg_compat` 自动检查 + 评审必读）**：
+1. 仅使用 SQLite/PG 双方言语法（占位符 `%s`、类型、`ON CONFLICT`、`RETURNING` 等按 `DIALECT_DIFFS` 对齐，禁止 `strftime()` 等 SQLite 专有函数）；
+2. 禁止会话级 `SET` / `RESET` / `DISCARD`，超时统一用事务内 `SET LOCAL`；
+3. 禁止会话级 `pg_advisory_lock()` 系列，互斥用 `pg_advisory_xact_lock`；
+4. 新建租户表必须同时 `ENABLE` + `FORCE ROW LEVEL SECURITY` 并带 `tenant_isolation` 策略（Phase 3 起由 `test_rls_coverage` 强制）；
+5. 新迁移版本号必须 `> PG_LEGACY_MAX_VERSION`（585），不得重放历史 SQLite 迁移；
+6. 新增/修改 SQL 后运行 `python -m meta.core.migration_runner --db-backend pg --dry-run` 与 `PG_TEST_COMPAT=0` strict 套件确认；
+7. 大表 DDL 需可重入（`IF NOT EXISTS` / 幂等），并评估 `PG_MIGRATION_DDL_LOCK_TIMEOUT_MS` 下锁等待失败时的重试策略。
+
 ---
 
 ### Phase 2 — 租户上下文事务化 + fail-closed
