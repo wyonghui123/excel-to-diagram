@@ -64,6 +64,17 @@ jobs:
       run: |
         pytest -m "unit and not deprecated" -q --tb=short --cov=meta --cov-append --cov-report=xml --cov-report=term-missing
 
+    - name: Deploy topology guard tests
+      # A10 长期守卫：tools/tests 不在 pytest.ini testpaths(meta/tests) 内，显式登记
+      run: |
+        pytest \
+          tools/tests/test_topology_single_loader.py \
+          tools/tests/test_no_hardcoded_env_facts.py \
+          tools/tests/test_release_manifest.py \
+          tools/tests/test_release_gate.py \
+          tools/tests/test_health_gate.py \
+          -q --tb=short
+
     - name: Upload coverage
       if: always()
       uses: codecov/codecov-action@v4

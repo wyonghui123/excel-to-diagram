@@ -546,7 +546,7 @@ def cmd_healthcheck(args, target: DeployTarget) -> int:
     """健康检查: 调用 health_check 端点 + introspect Python 模块实际加载路径.
 
     introspect 逻辑:
-      1. 解析 health_check.spec22_endpoints 对应的 Python 模块名
+      1. 解析 health_check.checks 对应 URL 的 Python 模块名
          (从 endpoint 路径推断, 如 /api/v2/bo/user/state-transition-actions
           -> meta.api.v2_bo.bo_user + 关注路由定义在 meta.api.v2_bo.bo_user)
       2. 远端执行 `python -c "import X; print(X.__file__)"`
@@ -561,17 +561,18 @@ def cmd_healthcheck(args, target: DeployTarget) -> int:
         print(f"[{target.name}] no exec_fn bound, 跳过 introspect")
         return 1
 
-    # 1) HTTP 健康检查
+    # 1) HTTP 健康检查（环境事实统一经 DeployTarget，禁止直读 yaml）
     import json
-    base_url = None
+    base_url = getattr(target, 'health_base_url', None)
     try:
-        from lib.deploy_topology import DeployTarget as _DT  # noqa
-        # 拿 health_check 配置 (从原始 yaml)
-        import yaml  # type: ignore
-        cfg_path = Path(__file__).parent / "config" / "deploy_topology.yaml"
-        cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-        base_url = cfg.get(target.name, {}).get("health_check", {}).get("base_url")
-        endpoints = cfg.get(target.name, {}).get("health_check", {}).get("spec22_endpoints", [])
+        urls = []
+        for item in target.health_checks():
+            url = item.get('url')
+            if not url:
+                continue
+            urls.append(url if url.startswith(('http://', 'https://')) else (
+                f'{base_url}{url}' if base_url else url))
+        endpoints = urls
     except Exception as e:
         print(f"  [WARN] 读 health_check 配置失败: {e}")
         endpoints = []
@@ -582,7 +583,7 @@ def cmd_healthcheck(args, target: DeployTarget) -> int:
         # 不依赖 requests, 用 urllib
         try:
             import urllib.request, urllib.error
-            full_url = f"{base_url}{ep}" if base_url else ep
+            full_url = ep
             with urllib.request.urlopen(full_url, timeout=10) as r:
                 code = r.getcode()
                 body = r.read().decode("utf-8", errors="replace")[:200]
