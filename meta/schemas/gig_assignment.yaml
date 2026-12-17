@@ -379,3 +379,8 @@ category_config:
   update_permission: gig_assignment:update
   delete_permission: gig_assignment:delete
   owner_auto_permission: false
+
+states:
+  - {code: active, label: "进行中", category: initial, seq: 1}
+  - {code: completed, label: "已完成", category: terminal, seq: 2}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 3}

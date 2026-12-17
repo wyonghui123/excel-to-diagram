@@ -28,6 +28,12 @@ parent_object: engagement
 display_name_field: work_order_no
 aspects: [audit_aspect]
 
+numbering:
+  id: ewo
+  no_field: work_order_no
+  date_field: start_date
+  fallback_sequence_code: EWO
+
 semantics:
   meaning: 外部人员派工单
   category: transactional
@@ -307,5 +313,20 @@ indexes:
 
 relations: []
 
+states:
+  - {code: open, label: "待开始", category: initial, seq: 1}
+  - {code: active, label: "在岗", category: normal, seq: 2}
+  - {code: closed, label: "已结束", category: terminal, seq: 3}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 4}
+
 ui_view_config:
   skip_auto_menu: true
+
+seeds:
+  numbering:
+    code: EWO
+    name: 外部派工单编号
+    pattern: 'EWO-{DATE:yyyymm}-{SEQ:4}'
+    date_field: start_date
+    start_value: 1
+    on_exhaust: error

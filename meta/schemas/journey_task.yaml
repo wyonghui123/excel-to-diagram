@@ -262,5 +262,13 @@ indexes:
 
 relations: []
 
+states:
+  - {code: pending, label: "待处理", category: initial, seq: 1}
+  - {code: in_progress, label: "处理中", category: normal, seq: 2}
+  - {code: completed, label: "已完成", category: terminal, seq: 3}
+  - {code: blocked, label: "已阻塞", category: normal, seq: 4}
+  - {code: skipped, label: "已跳过", category: terminal, seq: 5}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 6}
+
 ui_view_config:
   skip_auto_menu: true

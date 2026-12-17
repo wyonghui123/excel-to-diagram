@@ -456,3 +456,9 @@ ui_view_config:
         label: 审计
         type: fields
         fields: [created_at, updated_at]
+
+states:
+  - {code: unmatched, label: "未匹配", category: initial, seq: 1}
+  - {code: matched, label: "已匹配", category: normal, seq: 2}
+  - {code: variance, label: "有差异", category: normal, seq: 3}
+  - {code: approved, label: "已核准", category: terminal, seq: 4}

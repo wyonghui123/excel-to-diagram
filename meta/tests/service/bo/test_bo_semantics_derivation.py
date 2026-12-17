@@ -25,6 +25,7 @@ from meta.core.models_enums import (  # noqa: E402
 )
 from meta.core.yaml_loader import load_yaml_file, parse_meta_object  # noqa: E402
 from meta.tools.gen_capability_matrix import (  # noqa: E402
+    CAPABILITIES,
     OUT_PATH as CAP_MATRIX_PATH,
     SCHEMAS_DIR,
     _build_payload,
@@ -138,3 +139,114 @@ def test_a_12_4_generated_matrix_not_used_as_decision_source():
         if pattern.search(path.read_text(encoding="utf-8")):
             offenders.append(rel)
     assert offenders == []
+
+
+def _records_by_id():
+    grouped, unclassified, _errors, _scanned = _collect()
+    records = [r for items in grouped.values() for r in items] + unclassified
+    return {r["id"]: r for r in records}
+
+
+def test_capabilities_declaration_sources_and_reversible():
+    recs = _records_by_id()
+
+    # document.* 声明也计入能力（不再只看顶层字段）
+    receipt = recs["receipt"]["capabilities"]
+    assert receipt["numbering"]["enabled"] is True
+    assert "document.numbering" in receipt["numbering"]["declared_in"]
+    assert receipt["state_machine"]["enabled"] is True
+    assert receipt["posting"]["enabled"] is True
+    assert receipt["reversible"]["enabled"] is True
+    assert receipt["reversible"]["source"] == "derived"
+
+    # revision 只认显式 document.version_field，不认 loader 默认值
+    purchase_order = recs["purchase_order"]["capabilities"]
+    assert purchase_order["revision"]["enabled"] is True
+    assert purchase_order["revision"]["declared_in"] == ["document.version_field"]
+    assert purchase_order["reversible"]["enabled"] is False
+    assert "doc_flow" in purchase_order["reversible"]["missing_prerequisites"]
+
+    # 有 posting 可冲销但未注册 doc_flow → 缺口显式暴露
+    adjustment = recs["inventory_adjustment"]["capabilities"]
+    assert adjustment["posting"]["enabled"] is True
+    assert adjustment["reversible"]["enabled"] is False
+    assert adjustment["reversible"]["missing_prerequisites"] == ["doc_flow"]
+
+    # 行对象 reversal 已豁免给单头 → 不视为独立可冲销
+    receipt_line = recs["receipt_line"]["capabilities"]
+    assert receipt_line["reversible"]["enabled"] is False
+    assert "posting.reversal" in receipt_line["reversible"]["missing_prerequisites"]
+
+    assert recs["customer_invoice"]["capabilities"]["reversible"]["enabled"] is True
+
+
+def test_baseline_compliance_and_waivers():
+    payload = _build_payload(*_collect())
+    assert set(CAPABILITIES) == {
+        "audit", "numbering", "state_machine", "posting",
+        "reversible", "soft_delete", "revision",
+    }
+    summary = payload["baseline_summary"]
+    assert summary["required"]["missing"] == 0
+    assert summary["required_gaps"] == {}
+    assert summary["expected"]["total"] > 0
+    # Phase 2：business_config.revision 下调 optional；reversible 不适用对象显式登记 NA
+    assert summary["expected"]["missing"] == 0
+    bc_levels = payload["archetypes"]["business_config"]["baseline_compliance"]["levels"]
+    assert bc_levels["revision"] == "optional"
+    bd_rev_na = payload["archetypes"]["business_document"]["not_applicable"]["reversible"]
+    assert {"inventory_adjustment", "inventory_count", "purchase_order",
+            "vendor_invoice", "delivery"} <= set(bd_rev_na)
+    bo_rev_na = payload["archetypes"]["business_object"]["not_applicable"]["reversible"]
+    assert {"consignment_consumption", "grir_accrual_run"} <= set(bo_rev_na)
+    waived = summary["waived_objects"]
+    assert set(waived) == {
+        "asset_task", "equipment_installation", "production_task",
+        "project_structure_baseline", "transport_handover", "warehouse_task",
+    }
+    assert all(v == ["state_machine"] for v in waived.values())
+    assert "customer_invoice" in summary["service_managed_exceptions"]
+
+    for archetype, data in payload["archetypes"].items():
+        assert set(data["baseline"]) == set(CAPABILITIES), archetype
+        assert "soft_delete" in data["baseline_not_applicable"], archetype
+        assert data["baseline_compliance"]["levels"]["soft_delete"] == "not_applicable"
+        assert set(data["capabilities"]) == set(CAPABILITIES)
+
+
+def test_baseline_not_applicable_and_service_managed_effects():
+    payload = _build_payload(*_collect())
+    summary = payload["baseline_summary"]
+    # B1 服务层取号：从 missing 排除并单列 service_managed
+    bd = payload["archetypes"]["business_document"]["baseline_compliance"]["expected"]
+    num = bd["numbering"]
+    assert num["service_managed"] == 10
+    assert set(num["service_managed_objects"]) == {
+        "delivery", "gig_assignment", "internal_opportunity", "journey",
+        "person_document", "retail_return", "signature_request",
+        "supplier_response", "task_group", "transport_appointment",
+    }
+    assert "delivery" not in num.get("missing", [])
+    assert not num.get("missing")
+    assert num["coverage"] == "49/49"
+    # 语义不适用对象不计入 total/missing
+    sm = bd["state_machine"]
+    assert not sm.get("missing")
+    assert sm["coverage"] == "81/87"
+    assert "interview_participants" not in sm.get("missing", [])
+    assert "allocation_result" in payload["archetypes"]["business_document"]["not_applicable"]["state_machine"]
+    # audit 缺口经 not_applicable 消解
+    assert "audit" not in payload["archetypes"]["auxiliary"]["gaps"]
+    assert "audit" not in payload["archetypes"]["security_entity"]["gaps"]
+    # 无缺口时 gap_details 为空
+    details = payload["archetypes"]["business_document"]["gap_details"]
+    assert details == {}
+    assert "service_managed" in summary["expected"]
+
+
+def test_uid_scope_reuses_central_alias_table():
+    from meta.core.uid_scope import _CATEGORY_ALIASES
+
+    assert _CATEGORY_ALIASES == {
+        k: v.value for k, v in SEMANTICS_CATEGORY_ALIASES.items()}
+    assert _CATEGORY_ALIASES.get("link_entity") == "relationship"

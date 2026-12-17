@@ -369,3 +369,10 @@ indexes:
     name: idx_engagement_supplier_status
 
 relations: []
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: approved, label: "已批准", category: normal, seq: 2}
+  - {code: active, label: "生效中", category: normal, seq: 3}
+  - {code: completed, label: "已完成", category: terminal, seq: 4}
+  - {code: terminated, label: "已终止", category: terminal, seq: 5}

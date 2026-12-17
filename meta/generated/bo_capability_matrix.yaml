@@ -1,21 +1,92 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: 1455482a58b8
-generated_at: '2026-12-17T00:14:09Z'
+# 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
+version: 30b2671e4cee
+generated_at: '2026-12-17T13:18:02Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 548
-  classified: 548
+  yaml_scanned: 553
+  classified: 553
   unclassified: 0
   errors: 0
-  basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
+  basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
 capability_rules:
   audit: audit.enabled（缺省 true = 平台基线审计）
-  numbering: numbering 段非空
-  state_machine: requires_state_machine 或 states 非空
-  posting: doc_effect 段非空
-  soft_delete: deletion_policy.soft_delete.enabled
-  revision: revision_policy 已声明
+  numbering: 顶层 numbering 非空，或 document.numbering 非空
+  state_machine: requires_state_machine / states / transitions / rules[type=state_transition]
+    / document.state_field 任一已声明
+  posting: doc_effect 非空，或 document.posting_state 已声明
+  reversible: 派生：posting 已启用且可冲销（doc_effect.reversal 非空或 document.posting_state 已声明）+
+    doc_flow 已注册（自身/line_object 池）+ 原单引用或唯一业务键（document.number_field / unique 字段 /
+    引用字段）
+  soft_delete: deletion_policy.soft_delete.enabled（平台当前未消费该声明，基线统一 not_applicable）
+  revision: revision_policy 已声明，或 document.version_field 显式声明
+baseline_config: meta/config/bo_capability_baseline.yaml
+baseline_summary:
+  required:
+    total: 485
+    met: 485
+    service_managed: 0
+    waived: 0
+    missing: 0
+    coverage: 485/485
+  expected:
+    total: 198
+    met: 180
+    service_managed: 12
+    waived: 6
+    missing: 0
+    coverage: 192/198
+  required_gaps: {}
+  waived_objects:
+    asset_task:
+    - state_machine
+    equipment_installation:
+    - state_machine
+    production_task:
+    - state_machine
+    project_structure_baseline:
+    - state_machine
+    transport_handover:
+    - state_machine
+    warehouse_task:
+    - state_machine
+  service_managed_exceptions:
+    customer_invoice:
+      posting: 过账（submitted→posted）由 customer_invoice 服务 + 守卫执行；声明 document.posting_state
+        会启用声明式过账锁（见 schema 注释），暂不迁；取号已声明顶层 numbering（DocumentNumberService 读取）
+    kb_article:
+      state_machine: 日志/投影对象不补 document 画像（schema 注明）；状态流转由 kb_article_service._require_status/submit_review/publish/archive
+        守卫，draft→in_review→published→archived
+    job_application:
+      state_machine: schema 注明不声明 transitions；阶段（stage）由 recruiting_service.move_application_stage/_apply_stage_change
+        CAS 推进（APPLIED→SCREENING→OFFER→ACCEPTED/HIRED/REJECTED/WITHDRAWN）
+    gig_assignment:
+      numbering: 服务层取号（assignment_no，gig_assignment_service.create_assignment 生成 GIG-{uuid10}），未走声明式
+        DocumentNumberService
+    internal_opportunity:
+      numbering: 服务层取号（opportunity_no，internal_opportunity_service.create_opportunity
+        生成 OPP-{type}-{uuid10}），未走声明式 DocumentNumberService
+    journey:
+      numbering: 服务层取号（journey_no，journey_service.create_journey 生成 JNY-{type}-{uuid10}），未走声明式
+        DocumentNumberService
+    person_document:
+      numbering: 服务层取号（document_no，employee_self_service_service 按 {number_prefix}-{request_no}
+        生成），未走声明式 DocumentNumberService
+    retail_return:
+      numbering: 服务层取号（return_no，retail_return_service.create_return 生成 RT-{store_id}-{yyyymmdd}-{local_seq}，冲销
+        RT-...-RV{seq}），未走声明式 DocumentNumberService
+    delivery:
+      numbering: document.number_field=delivery_no 已声明；取号由 shipment_service.allocate_delivery_no
+        服务层执行，未迁 DocumentNumberService
+    signature_request:
+      numbering: 服务层取号（request_no），未走声明式 DocumentNumberService
+    supplier_response:
+      numbering: 服务层取号（response_no），未走声明式 DocumentNumberService
+    task_group:
+      numbering: 服务层取号（group_no），未走声明式 DocumentNumberService
+    transport_appointment:
+      numbering: 服务层取号（appointment_no），未走声明式 DocumentNumberService
 archetypes:
   auxiliary:
     bo_category: master_data
@@ -87,9 +158,14 @@ archetypes:
         declared: 0
         total: 44
         coverage: 0/44
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 44
+        coverage: 0/44
       soft_delete:
         enabled: 0
-        declared: 11
+        declared: 0
         total: 44
         coverage: 0/44
       revision:
@@ -97,235 +173,56 @@ archetypes:
         declared: 0
         total: 44
         coverage: 0/44
-    gaps:
+    baseline:
+      audit: expected
+      numbering: optional
+      state_machine: not_applicable
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - state_machine
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: expected
+        numbering: optional
+        state_machine: not_applicable
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required: {}
+      required_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+      expected:
+        audit:
+          total: 43
+          met: 43
+          service_managed: 0
+          waived: 0
+          coverage: 43/43
+      expected_summary:
+        total: 43
+        met: 43
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 43/43
+    gaps: {}
+    gap_details: {}
+    not_applicable:
       audit:
-      - signature_event
-      numbering:
-      - annotation
-      - attachment
-      - attachment_extraction
-      - attachment_extraction_field
-      - attachment_link
-      - carrier_external_code
-      - carrier_transport_mode
-      - case_link
-      - case_message
-      - collab_identity_alias
-      - collab_inbound_hold
-      - delivery_ledger
-      - demand_trace_graph
-      - document_hu_link_view
-      - equipment_bom_line
-      - hierarchies
-      - import_staging_rows
-      - integration_connection
-      - kb_article_feedback
-      - location_class_container_type
-      - location_format_segment
-      - message_occurrence
-      - notification_delivery
-      - pack_spec_line
-      - party_archive
-      - party_internal
-      - print_binding
-      - print_run
-      - print_template
-      - signature_document
-      - signature_event
-      - signature_evidence_bundle
-      - signature_participant
-      - signature_provider
-      - signature_task
-      - supplier_uninvoiced_open_line
-      - task_event
-      - task_run
-      - task_worklog
-      - work_area_location
-      - work_area_resource_group
-      - work_order_cost
-      - work_order_cost_snapshot
-      - work_plan_line
-      state_machine:
-      - annotation
-      - attachment
-      - attachment_extraction
-      - attachment_extraction_field
-      - attachment_link
-      - carrier_external_code
-      - carrier_transport_mode
-      - case_link
-      - case_message
-      - collab_identity_alias
-      - collab_inbound_hold
-      - delivery_ledger
-      - demand_trace_graph
-      - document_hu_link_view
-      - equipment_bom_line
-      - hierarchies
-      - import_staging_rows
-      - integration_connection
-      - kb_article_feedback
-      - location_class_container_type
-      - location_format_segment
-      - message_occurrence
-      - notification_delivery
-      - pack_spec_line
-      - party_archive
-      - party_internal
-      - print_binding
-      - print_run
-      - print_template
-      - signature_document
-      - signature_event
-      - signature_evidence_bundle
-      - signature_participant
-      - signature_provider
-      - signature_task
-      - supplier_uninvoiced_open_line
-      - task_event
-      - task_run
-      - task_worklog
-      - work_area_location
-      - work_area_resource_group
-      - work_order_cost
-      - work_order_cost_snapshot
-      - work_plan_line
-      posting:
-      - annotation
-      - attachment
-      - attachment_extraction
-      - attachment_extraction_field
-      - attachment_link
-      - carrier_external_code
-      - carrier_transport_mode
-      - case_link
-      - case_message
-      - collab_identity_alias
-      - collab_inbound_hold
-      - delivery_ledger
-      - demand_trace_graph
-      - document_hu_link_view
-      - equipment_bom_line
-      - hierarchies
-      - import_staging_rows
-      - integration_connection
-      - kb_article_feedback
-      - location_class_container_type
-      - location_format_segment
-      - message_occurrence
-      - notification_delivery
-      - pack_spec_line
-      - party_archive
-      - party_internal
-      - print_binding
-      - print_run
-      - print_template
-      - signature_document
-      - signature_event
-      - signature_evidence_bundle
-      - signature_participant
-      - signature_provider
-      - signature_task
-      - supplier_uninvoiced_open_line
-      - task_event
-      - task_run
-      - task_worklog
-      - work_area_location
-      - work_area_resource_group
-      - work_order_cost
-      - work_order_cost_snapshot
-      - work_plan_line
-      soft_delete:
-      - annotation
-      - attachment
-      - attachment_extraction
-      - attachment_extraction_field
-      - attachment_link
-      - carrier_external_code
-      - carrier_transport_mode
-      - case_link
-      - case_message
-      - collab_identity_alias
-      - collab_inbound_hold
-      - delivery_ledger
-      - demand_trace_graph
-      - document_hu_link_view
-      - equipment_bom_line
-      - hierarchies
-      - import_staging_rows
-      - integration_connection
-      - kb_article_feedback
-      - location_class_container_type
-      - location_format_segment
-      - message_occurrence
-      - notification_delivery
-      - pack_spec_line
-      - party_archive
-      - party_internal
-      - print_binding
-      - print_run
-      - print_template
-      - signature_document
-      - signature_event
-      - signature_evidence_bundle
-      - signature_participant
-      - signature_provider
-      - signature_task
-      - supplier_uninvoiced_open_line
-      - task_event
-      - task_run
-      - task_worklog
-      - work_area_location
-      - work_area_resource_group
-      - work_order_cost
-      - work_order_cost_snapshot
-      - work_plan_line
-      revision:
-      - annotation
-      - attachment
-      - attachment_extraction
-      - attachment_extraction_field
-      - attachment_link
-      - carrier_external_code
-      - carrier_transport_mode
-      - case_link
-      - case_message
-      - collab_identity_alias
-      - collab_inbound_hold
-      - delivery_ledger
-      - demand_trace_graph
-      - document_hu_link_view
-      - equipment_bom_line
-      - hierarchies
-      - import_staging_rows
-      - integration_connection
-      - kb_article_feedback
-      - location_class_container_type
-      - location_format_segment
-      - message_occurrence
-      - notification_delivery
-      - pack_spec_line
-      - party_archive
-      - party_internal
-      - print_binding
-      - print_run
-      - print_template
-      - signature_document
-      - signature_event
-      - signature_evidence_bundle
-      - signature_participant
-      - signature_provider
-      - signature_task
-      - supplier_uninvoiced_open_line
-      - task_event
-      - task_run
-      - task_worklog
-      - work_area_location
-      - work_area_resource_group
-      - work_order_cost
-      - work_order_cost_snapshot
-      - work_plan_line
-    not_applicable: {}
+        signature_event: 签署事件流（append-only 唯一事实源），审计与事件流等价
+    waivers: {}
   business_config:
     bo_category: configuration
     bo_category_breakdown:
@@ -372,9 +269,14 @@ archetypes:
         declared: 0
         total: 20
         coverage: 0/20
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 20
+        coverage: 0/20
       soft_delete:
         enabled: 0
-        declared: 13
+        declared: 0
         total: 20
         coverage: 0/20
       revision:
@@ -382,113 +284,53 @@ archetypes:
         declared: 0
         total: 20
         coverage: 0/20
-    gaps:
-      numbering:
-      - batch_selection_policy
-      - config_rule
-      - config_rule_term
-      - configuration_component
-      - configuration_value
-      - contract_clause_rule
-      - contract_template_clause
-      - control_parameter_value
-      - fulfillment_routing_rule
-      - fulfillment_source_profile
-      - inventory_allocation_rule
-      - pack_spec
-      - piece_rate_rule
-      - piece_rate_rule_tier
-      - stock_segment_stocking_policy
-      - task_kind_profile
-      - task_template
-      - transport_mode
-      - wave_template
-      - workflow
-      state_machine:
-      - batch_selection_policy
-      - config_rule
-      - config_rule_term
-      - configuration_component
-      - configuration_value
-      - contract_clause_rule
-      - contract_template_clause
-      - control_parameter_value
-      - fulfillment_routing_rule
-      - fulfillment_source_profile
-      - inventory_allocation_rule
-      - pack_spec
-      - piece_rate_rule
-      - piece_rate_rule_tier
-      - stock_segment_stocking_policy
-      - task_kind_profile
-      - task_template
-      - transport_mode
-      - wave_template
-      - workflow
-      posting:
-      - batch_selection_policy
-      - config_rule
-      - config_rule_term
-      - configuration_component
-      - configuration_value
-      - contract_clause_rule
-      - contract_template_clause
-      - control_parameter_value
-      - fulfillment_routing_rule
-      - fulfillment_source_profile
-      - inventory_allocation_rule
-      - pack_spec
-      - piece_rate_rule
-      - piece_rate_rule_tier
-      - stock_segment_stocking_policy
-      - task_kind_profile
-      - task_template
-      - transport_mode
-      - wave_template
-      - workflow
-      soft_delete:
-      - batch_selection_policy
-      - config_rule
-      - config_rule_term
-      - configuration_component
-      - configuration_value
-      - contract_clause_rule
-      - contract_template_clause
-      - control_parameter_value
-      - fulfillment_routing_rule
-      - fulfillment_source_profile
-      - inventory_allocation_rule
-      - pack_spec
-      - piece_rate_rule
-      - piece_rate_rule_tier
-      - stock_segment_stocking_policy
-      - task_kind_profile
-      - task_template
-      - transport_mode
-      - wave_template
-      - workflow
-      revision:
-      - batch_selection_policy
-      - config_rule
-      - config_rule_term
-      - configuration_component
-      - configuration_value
-      - contract_clause_rule
-      - contract_template_clause
-      - control_parameter_value
-      - fulfillment_routing_rule
-      - fulfillment_source_profile
-      - inventory_allocation_rule
-      - pack_spec
-      - piece_rate_rule
-      - piece_rate_rule_tier
-      - stock_segment_stocking_policy
-      - task_kind_profile
-      - task_template
-      - transport_mode
-      - wave_template
-      - workflow
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 20
+          met: 20
+          service_managed: 0
+          waived: 0
+          coverage: 20/20
+      required_summary:
+        total: 20
+        met: 20
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 20/20
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   business_document:
     bo_category: transactional
     bo_category_breakdown:
@@ -611,503 +453,232 @@ archetypes:
         total: 109
         coverage: 109/109
       numbering:
+        enabled: 39
+        declared: 39
+        total: 109
+        coverage: 39/109
+      state_machine:
+        enabled: 79
+        declared: 79
+        total: 109
+        coverage: 79/109
+      posting:
+        enabled: 15
+        declared: 15
+        total: 109
+        coverage: 15/109
+      reversible:
+        enabled: 5
+        declared: 0
+        total: 109
+        coverage: 5/109
+      soft_delete:
+        enabled: 0
+        declared: 0
+        total: 109
+        coverage: 0/109
+      revision:
         enabled: 8
         declared: 8
         total: 109
         coverage: 8/109
-      state_machine:
-        enabled: 58
-        declared: 58
+    baseline:
+      audit: required
+      numbering: expected
+      state_machine: expected
+      posting: optional
+      reversible: optional
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: expected
+        state_machine: expected
+        posting: optional
+        reversible: optional
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 109
+          met: 109
+          service_managed: 0
+          waived: 0
+          coverage: 109/109
+      required_summary:
         total: 109
-        coverage: 58/109
-      posting:
-        enabled: 13
-        declared: 13
-        total: 109
-        coverage: 13/109
-      soft_delete:
-        enabled: 0
-        declared: 109
-        total: 109
-        coverage: 0/109
-      revision:
-        enabled: 1
-        declared: 1
-        total: 109
-        coverage: 1/109
-    gaps:
-      numbering:
-      - absence_certification
-      - absence_request
-      - adjustment
-      - allocation_result
-      - asset_task
-      - attendance_exception_appeal
-      - attendance_makeup_request
-      - attendance_payroll_input
-      - attendance_period_summary
-      - attendance_punch_record
-      - attendance_schedule
-      - attendance_shift_swap
-      - background_check
-      - benefit_contribution
-      - benefit_enrollment
-      - benefit_enrollment_dependent
-      - benefit_enrollment_window
-      - calc_detail
-      - calc_result
-      - case
-      - cash_drawer_session
-      - change_request
-      - classification_review
-      - cumulative_usage
-      - delivery
-      - demand_allocation
-      - device_event
-      - engagement
-      - engineering_change
-      - equipment_downtime
-      - equipment_installation
-      - external_work_order
-      - external_worker_asset
-      - external_worker_invoice
-      - fulfillment_order
-      - fulfillment_pickup
-      - gig_assignment
-      - global_assignment
-      - hu_transaction
-      - inspection
-      - inspection_plan
-      - internal_opportunity
-      - interview
-      - interview_participants
-      - inventory_adjustment
-      - inventory_count
-      - inventory_issue
-      - inventory_reservation
-      - journey
-      - journey_task
-      - measurement_record
-      - mobility_document
-      - offer_revisions
-      - overtime_record
-      - overtime_request
-      - payroll_period
-      - payroll_result_batch
-      - payroll_result_line
-      - payslip
-      - person_document
-      - person_identification
-      - piece_rate_record
-      - piece_rate_warning
-      - production_task
-      - project_structure_baseline
-      - promotion
-      - purchase_contract
-      - purchase_order
-      - receipt
-      - requisition
-      - retail_payment
-      - retail_return
-      - retail_transaction
-      - sales_contract
-      - sales_order
-      - sales_quotation
-      - sales_quotation_conversion
-      - security_access
-      - service_request
-      - shipment
-      - signature_request
-      - social_insurance_city
-      - store_day_close
-      - store_receipt_note
-      - store_shift
-      - store_stock_clearance
-      - supplier_form_response
-      - supplier_lifecycle_process
-      - supplier_response
-      - task_exception
-      - task_group
-      - timesheet
-      - transfer_order
-      - transfer_shipment
-      - transport_appointment
-      - transport_handover
-      - warehouse_task
-      - wave
-      - work_order
-      - work_plan_forecast
-      - workflow_run
-      state_machine:
-      - adjustment
-      - allocation_result
-      - asset_task
-      - attendance_punch_record
-      - benefit_contribution
-      - benefit_enrollment_dependent
-      - calc_detail
-      - calc_result
-      - classification_review
-      - cumulative_usage
-      - customer_invoice
-      - device_event
-      - engagement
-      - equipment_downtime
-      - equipment_installation
-      - external_work_order
-      - external_worker_asset
-      - external_worker_invoice
-      - fulfillment_order
-      - fulfillment_pickup
-      - gig_assignment
-      - hu_transaction
-      - internal_opportunity
-      - interview_participants
-      - inventory_issue
-      - job_application
-      - journey
-      - journey_task
-      - kb_article
-      - measurement_record
-      - offer_revisions
-      - overtime_record
-      - payroll_result_line
-      - piece_rate_warning
-      - production_task
-      - project_structure_baseline
-      - requisition
-      - retail_payment
-      - sales_order
-      - sales_quotation_conversion
-      - security_access
-      - service_request
-      - social_insurance_city
-      - supplier_response
-      - timesheet
-      - transfer_order
-      - transport_handover
-      - vendor_invoice
-      - warehouse_task
-      - work_order
-      - workflow_run
-      posting:
-      - absence_certification
-      - absence_request
-      - adjustment
-      - allocation_result
-      - asset_task
-      - attendance_exception_appeal
-      - attendance_makeup_request
-      - attendance_payroll_input
-      - attendance_period_summary
-      - attendance_punch_record
-      - attendance_schedule
-      - attendance_shift_swap
-      - background_check
-      - benefit_contribution
-      - benefit_enrollment
-      - benefit_enrollment_dependent
-      - benefit_enrollment_window
-      - calc_detail
-      - calc_result
-      - case
-      - cash_drawer_session
-      - change_request
-      - classification_review
-      - cumulative_usage
-      - demand_allocation
-      - device_event
-      - engagement
-      - engineering_change
-      - equipment_downtime
-      - equipment_installation
-      - external_work_order
-      - external_worker_asset
-      - external_worker_invoice
-      - fulfillment_order
-      - fulfillment_pickup
-      - gig_assignment
-      - global_assignment
-      - inspection
-      - inspection_plan
-      - internal_opportunity
-      - interview
-      - interview_participants
-      - inventory_reservation
-      - job_application
-      - journey
-      - journey_task
-      - kb_article
-      - measurement_record
-      - mobility_document
-      - offer
-      - offer_revisions
-      - overtime_record
-      - overtime_request
-      - payroll_period
-      - payroll_result_batch
-      - payroll_result_line
-      - payslip
-      - person_document
-      - person_identification
-      - piece_rate_record
-      - piece_rate_warning
-      - production_task
-      - project_structure_baseline
-      - promotion
-      - purchase_contract
-      - purchase_order
-      - rebate_contract
-      - recruiting_requisition
-      - requisition
-      - retail_payment
-      - sales_contract
-      - sales_order
-      - sales_quotation
-      - sales_quotation_conversion
-      - security_access
-      - service_request
-      - signature_request
-      - social_insurance_city
-      - store_day_close
-      - store_receipt_note
-      - store_shift
-      - store_stock_clearance
-      - supplier_form_response
-      - supplier_lifecycle_process
-      - supplier_response
-      - task_exception
-      - task_group
-      - timesheet
-      - transport_appointment
-      - transport_handover
-      - warehouse_task
-      - wave
-      - work_order
-      - work_plan_forecast
-      - workflow_run
-      soft_delete:
-      - absence_certification
-      - absence_request
-      - adjustment
-      - allocation_result
-      - asset_task
-      - attendance_exception_appeal
-      - attendance_makeup_request
-      - attendance_payroll_input
-      - attendance_period_summary
-      - attendance_punch_record
-      - attendance_schedule
-      - attendance_shift_swap
-      - background_check
-      - benefit_contribution
-      - benefit_enrollment
-      - benefit_enrollment_dependent
-      - benefit_enrollment_window
-      - calc_detail
-      - calc_result
-      - case
-      - cash_drawer_session
-      - change_request
-      - classification_review
-      - cumulative_usage
-      - customer_invoice
-      - delivery
-      - demand_allocation
-      - device_event
-      - engagement
-      - engineering_change
-      - equipment_downtime
-      - equipment_installation
-      - external_work_order
-      - external_worker_asset
-      - external_worker_invoice
-      - fulfillment_order
-      - fulfillment_pickup
-      - gig_assignment
-      - global_assignment
-      - hu_transaction
-      - inspection
-      - inspection_plan
-      - internal_opportunity
-      - interview
-      - interview_participants
-      - inventory_adjustment
-      - inventory_count
-      - inventory_issue
-      - inventory_reservation
-      - job_application
-      - journey
-      - journey_task
-      - kb_article
-      - measurement_record
-      - mobility_document
-      - offer
-      - offer_revisions
-      - overtime_record
-      - overtime_request
-      - payroll_period
-      - payroll_result_batch
-      - payroll_result_line
-      - payslip
-      - person_document
-      - person_identification
-      - piece_rate_record
-      - piece_rate_warning
-      - production_task
-      - project_structure_baseline
-      - promotion
-      - purchase_contract
-      - purchase_order
-      - rebate_contract
-      - rebate_settlement
-      - receipt
-      - recruiting_requisition
-      - requisition
-      - retail_payment
-      - retail_return
-      - retail_transaction
-      - sales_contract
-      - sales_order
-      - sales_quotation
-      - sales_quotation_conversion
-      - security_access
-      - service_request
-      - shipment
-      - signature_request
-      - social_insurance_city
-      - store_day_close
-      - store_receipt_note
-      - store_shift
-      - store_stock_clearance
-      - supplier_form_response
-      - supplier_lifecycle_process
-      - supplier_response
-      - task_exception
-      - task_group
-      - timesheet
-      - transfer_order
-      - transfer_shipment
-      - transport_appointment
-      - transport_handover
-      - vendor_invoice
-      - warehouse_task
-      - wave
-      - work_order
-      - work_plan_forecast
-      - workflow_run
-      revision:
-      - absence_certification
-      - absence_request
-      - adjustment
-      - allocation_result
-      - asset_task
-      - attendance_exception_appeal
-      - attendance_makeup_request
-      - attendance_payroll_input
-      - attendance_period_summary
-      - attendance_punch_record
-      - attendance_schedule
-      - attendance_shift_swap
-      - background_check
-      - benefit_contribution
-      - benefit_enrollment
-      - benefit_enrollment_dependent
-      - benefit_enrollment_window
-      - calc_detail
-      - calc_result
-      - case
-      - cash_drawer_session
-      - change_request
-      - classification_review
-      - cumulative_usage
-      - customer_invoice
-      - delivery
-      - demand_allocation
-      - device_event
-      - engagement
-      - engineering_change
-      - equipment_downtime
-      - equipment_installation
-      - external_work_order
-      - external_worker_asset
-      - external_worker_invoice
-      - fulfillment_order
-      - fulfillment_pickup
-      - gig_assignment
-      - global_assignment
-      - hu_transaction
-      - inspection
-      - inspection_plan
-      - internal_opportunity
-      - interview
-      - interview_participants
-      - inventory_adjustment
-      - inventory_count
-      - inventory_issue
-      - inventory_reservation
-      - job_application
-      - journey
-      - journey_task
-      - kb_article
-      - measurement_record
-      - mobility_document
-      - offer
-      - offer_revisions
-      - overtime_record
-      - overtime_request
-      - payroll_period
-      - payroll_result_batch
-      - payroll_result_line
-      - payslip
-      - person_document
-      - person_identification
-      - piece_rate_record
-      - piece_rate_warning
-      - production_task
-      - project_structure_baseline
-      - promotion
-      - purchase_contract
-      - purchase_order
-      - rebate_contract
-      - rebate_settlement
-      - receipt
-      - recruiting_requisition
-      - requisition
-      - retail_payment
-      - retail_return
-      - retail_transaction
-      - sales_contract
-      - sales_quotation
-      - sales_quotation_conversion
-      - security_access
-      - service_request
-      - shipment
-      - signature_request
-      - social_insurance_city
-      - store_day_close
-      - store_receipt_note
-      - store_shift
-      - store_stock_clearance
-      - supplier_form_response
-      - supplier_lifecycle_process
-      - supplier_response
-      - task_exception
-      - task_group
-      - timesheet
-      - transfer_order
-      - transfer_shipment
-      - transport_appointment
-      - transport_handover
-      - vendor_invoice
-      - warehouse_task
-      - wave
-      - work_order
-      - work_plan_forecast
-      - workflow_run
+        met: 109
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 109/109
+      expected:
+        numbering:
+          total: 49
+          met: 39
+          service_managed: 10
+          waived: 0
+          coverage: 49/49
+          service_managed_objects:
+          - delivery
+          - gig_assignment
+          - internal_opportunity
+          - journey
+          - person_document
+          - retail_return
+          - signature_request
+          - supplier_response
+          - task_group
+          - transport_appointment
+        state_machine:
+          total: 87
+          met: 79
+          service_managed: 2
+          waived: 6
+          coverage: 81/87
+          service_managed_objects:
+          - job_application
+          - kb_article
+          waived_objects:
+          - asset_task
+          - equipment_installation
+          - production_task
+          - project_structure_baseline
+          - transport_handover
+          - warehouse_task
+      expected_summary:
+        total: 136
+        met: 118
+        service_managed: 12
+        waived: 6
+        missing: 0
+        coverage: 130/136
+    gaps: {}
+    gap_details: {}
     not_applicable:
+      numbering:
+        absence_certification: 证明材料附件类单据，无业务编号需求
+        absence_request: 请假申请审批单，无业务编号需求
+        adjustment: 无单据编号需求
+        allocation_result: 分配计算结果，无单据编号
+        asset_task: 资产任务单据，无业务编号需求
+        attendance_exception_appeal: 考勤异常申诉单，无业务编号需求
+        attendance_makeup_request: 补卡申请单，无业务编号需求
+        attendance_payroll_input: 考勤薪资输入单，无业务编号需求
+        attendance_period_summary: 考勤周期汇总单，无业务编号需求
+        attendance_punch_record: 无单据编号需求
+        attendance_schedule: 排班计划单，无业务编号需求
+        attendance_shift_swap: 换班申请单，无业务编号需求
+        background_check: 背调任务单，无业务编号需求
+        benefit_contribution: 无单据编号需求
+        benefit_enrollment: 福利参保单，无业务编号需求
+        benefit_enrollment_dependent: 福利参保附属记录，无单据编号
+        benefit_enrollment_window: 参保窗口配置单，无业务编号需求
+        calc_detail: 无单据编号需求
+        calc_result: 计算结果，无单据编号
+        cash_drawer_session: 钱箱班次会话，无业务编号需求
+        change_request: 变更申请单，无业务编号需求
+        cumulative_usage: 无单据编号需求
+        demand_allocation: 需求分配单，无业务编号需求
+        device_event: 无单据编号需求
+        engagement: 外包/合作主数据，无单据编号
+        equipment_downtime: 无单据编号需求
+        equipment_installation: 设备安装事实扩展单据，无业务编号需求
+        external_worker_invoice: 外部用工结算记录，无单据编号
+        global_assignment: 全局指派单，无业务编号需求
+        hu_transaction: 台账行无单据编号需求
+        interview: 面试安排单，无业务编号需求
+        interview_participants: 子明细无独立单据编号
+        journey_task: 旅程任务子项，无单据编号
+        measurement_record: 无单据编号需求
+        mobility_document: 外部行政文书来号（doc_no 可空），非自身编号
+        offer_revisions: 版本记录子明细无独立单据编号
+        overtime_record: 无单据编号需求
+        overtime_request: 加班申请单，无业务编号需求
+        payroll_period: 薪资周期单，无业务编号需求
+        payroll_result_batch: 薪资核算批次单，无业务编号需求
+        payroll_result_line: 薪资结果行无独立单据编号
+        person_identification: 人员身份识别单，无业务编号需求
+        piece_rate_record: 计件记录单，无业务编号需求
+        piece_rate_warning: 计件预警记录，无单据编号
+        production_task: 生产任务单据，无业务编号需求
+        project_structure_baseline: BOM 快照指针，无业务编号需求
+        promotion: 促销活动单，无业务编号需求
+        retail_payment: 收款记录无独立单据编号
+        retail_transaction: 零售交易记录单，无业务编号需求
+        sales_quotation_conversion: 报价转单记录，无单据编号
+        social_insurance_city: 社保城市配置，无单据编号
+        store_day_close: 门店日结单，无业务编号需求
+        store_receipt_note: 门店收货便签单，无业务编号需求
+        store_shift: 门店班次单，无业务编号需求
+        store_stock_clearance: 门店清仓单，无业务编号需求
+        task_exception: 任务异常单，无业务编号需求
+        transport_handover: 月台交接事实记录，无业务编号需求
+        warehouse_task: 仓储任务单据，无业务编号需求
+        work_plan_forecast: 工作计划预测单，无业务编号需求
+        workflow_run: 无单据编号需求
+      state_machine:
+        adjustment: 调整记录（事实/结果流水），无独立生命周期状态
+        allocation_result: 分配计算结果事实，active/invalid 仅随重算作废，无生命周期状态机
+        attendance_punch_record: 考勤打卡事件流，append-only 事实记录
+        benefit_contribution: 福利缴纳明细/计算事实，无独立状态机
+        benefit_enrollment_dependent: 参保附属开关记录（active_status），无生命周期状态机
+        calc_detail: 计算明细事实，无生命周期状态
+        calc_result: 计算结果事实（定价候选），active/invalid 仅随重算作废，无生命周期状态机
+        classification_review: 分类复核历史事实（用 trigger_type/result 表达，schema 不设 status），无状态机
+        cumulative_usage: 累计用量汇总事实，无生命周期状态
+        device_event: 设备事件流水，append-only 事实记录
+        equipment_downtime: 设备停机事实记录，无独立状态机
+        hu_transaction: 包装单元台账行，过账随父单据
+        interview_participants: 面试官关联子明细，状态随 interview 父单流转
+        measurement_record: 计量读数事实记录，无生命周期状态
+        offer_revisions: offer 版本历史子明细，状态随 offer 主表
+        overtime_record: 加班事实记录，无独立状态机
+        payroll_result_line: 薪资结果行子明细，状态随薪资批次
+        piece_rate_warning: 计件稽核结果快照（仅 severity WARN/BLOCK，先删后插），无生命周期状态机
+        retail_payment: 零售收款子明细，状态随零售交易
+        sales_quotation_conversion: 报价转订单转化事实（只读），无状态字段与状态机
+        social_insurance_city: 社保城市字典级 BO（ACTIVE/INACTIVE 开关），无状态机
+        workflow_run: 工作流执行实例日志，状态由引擎承载
       posting:
         hu_transaction: 包装单元台账行：过账随父单据执行
+      reversible:
+        delivery: doc_effect.reversal=false + reversal_waiver：红冲经销售退货/收货反冲单据承接（reverse_delivery
+          仅关闭原单），不声明通用过账逆向面
+        inventory_adjustment: 库存调整不参与单据流（doc_flow_reconcile._NON_DOC_FLOW_DOC_TYPES
+          明确非 doc_flow 对象）；红冲由 doc_effect 原语 inventory_reverse_* 执行，无消费边可冲
+        inventory_count: 盘点单不参与单据流（_NON_DOC_FLOW_DOC_TYPES）；doc_effect.reversal=false
+          + reversal_waiver 委派 inventory_adjustment 反向调整单承载更正
+        purchase_order: posting_state=confirmed 为订单确认业务态非账务过账；单据流消耗由 purchase_order_schedule
+          / receipt_line 源池承载
+        rebate_settlement: 冲销由 rebate_actions 写 credit/debit note 原语（无库存边），doc_flow
+          不适用
+        retail_return: doc_effect.reversal=false + reversal_waiver：退货冲正由 retail_return.reverse
+          新建冲正单（reversal_of_return_id）承接并回冲库存/退款，不声明通用过账逆向面
+        retail_transaction: doc_effect.reversal=false + reversal_waiver：交易作废由 retail_transaction.void
+          新建反向交易（reversal_of_transaction_id）承接并回冲库存，不声明通用过账逆向面
+        sales_quotation: schema 注释明确报价→订单走复制式转化，不注册 doc_flow；posting_state=accepted
+          为业务接受态非账务过账
+        transfer_shipment: doc_effect.reversal=false + reversal_waiver：红冲由父单 transfer_order
+          统一编排；调拨消耗池登记在 transfer_order_line
+        vendor_invoice: 发票行是 doc_flow 目标侧（source_bo=schedule/receipt/consignment_settlement_line），红字冲减通过
+          red_ink_edge 回冲原来源边，自身不注册源池
+    waivers:
+      asset_task:
+        state_machine: 执行事实扩展（task 1:1 扩展），无状态字段；状态由 task 承载
+      equipment_installation:
+        state_machine: 设备安装占用区间事实（active 表达未拆卸），无状态字段
+      production_task:
+        state_machine: 生产报工事实扩展，无状态字段；状态由 task 承载
+      project_structure_baseline:
+        state_machine: BOM 结构时点快照指针（只读事实），无状态字段
+      transport_handover:
+        state_machine: 月台交接活动事实记录（不产账、不建任务），无状态字段
+      warehouse_task:
+        state_machine: 仓储任务物理事实（task 1:1 扩展），无状态字段；状态由 task 承载
   business_document_line:
     bo_category: transactional
     bo_category_breakdown:
@@ -1200,9 +771,14 @@ archetypes:
         declared: 1
         total: 66
         coverage: 1/66
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 66
+        coverage: 0/66
       soft_delete:
         enabled: 0
-        declared: 66
+        declared: 0
         total: 66
         coverage: 0/66
       revision:
@@ -1210,344 +786,66 @@ archetypes:
         declared: 0
         total: 66
         coverage: 0/66
-    gaps:
-      numbering:
-      - case_action
-      - case_line
-      - change_request_line
-      - consignment_consumption_line
-      - consignment_settlement_line
-      - customer_consignment_consumption_line
-      - customer_invoice_line
-      - customer_invoice_schedule
-      - delivery_line
-      - demand_trace_link
-      - document_hu_link
-      - document_serial_link
-      - engineering_change_line
-      - freight_order_line
-      - fulfillment_order_line
-      - fulfillment_pickup_line
-      - grir_accrual_line
-      - handling_unit_item
-      - inspection_line
-      - inspection_plan_line
-      - inventory_adjustment_line
-      - inventory_count_line
-      - inventory_issue_line
-      - inventory_quota_ledger
-      - inventory_transaction
-      - operation_resource_requirement
-      - payment_term_line
-      - person_change_request_line
-      - process_instruction
-      - production_task_output
-      - purchase_contract_line
-      - purchase_contract_schedule
-      - purchase_order_line
-      - purchase_order_schedule
-      - rebate_settlement_line
-      - receipt_line
-      - requisition_line
-      - resource_assignment
-      - resource_availability
-      - sales_contract_line
-      - sales_contract_schedule
-      - sales_order_billing_plan
-      - sales_order_line
-      - sales_order_schedule
-      - sales_quotation_line
-      - self_service_request_payload
-      - serial_transaction
-      - service_request_line
-      - shipment_line
-      - supplier_negotiation_line
-      - supplier_negotiation_supplier
-      - supplier_response_line
-      - time_entry
-      - transfer_order_line
-      - transfer_shipment_line
-      - vendor_invoice_line
-      - vendor_invoice_schedule
-      - wave_line
-      - work_definition_item_requirement
-      - work_definition_operation
-      - work_definition_operation_output
-      - work_definition_sequence
-      - work_order_component
-      - work_order_equipment
-      - work_order_operation
-      state_machine:
-      - case_action
-      - case_line
-      - change_request_line
-      - consignment_consumption_line
-      - consignment_settlement_line
-      - customer_consignment_consumption_line
-      - customer_invoice_line
-      - customer_invoice_schedule
-      - delivery_line
-      - demand_trace_link
-      - document_hu_link
-      - document_serial_link
-      - freight_order_line
-      - fulfillment_order_line
-      - fulfillment_pickup_line
-      - grir_accrual_line
-      - handling_unit_item
-      - inspection_line
-      - inspection_plan_line
-      - inventory_adjustment_line
-      - inventory_count_line
-      - inventory_issue_line
-      - inventory_quota_ledger
-      - inventory_transaction
-      - operation_resource_requirement
-      - payment_term_line
-      - person_change_request_line
-      - process_instruction
-      - production_task_output
-      - purchase_contract_line
-      - purchase_contract_schedule
-      - purchase_order_line
-      - purchase_order_schedule
-      - rebate_settlement_line
-      - receipt_line
-      - requisition_line
-      - resource_assignment
-      - resource_availability
-      - sales_contract_line
-      - sales_contract_schedule
-      - sales_order_billing_plan
-      - sales_order_line
-      - self_service_request_payload
-      - serial_transaction
-      - service_request_line
-      - shipment_line
-      - supplier_negotiation_line
-      - supplier_negotiation_supplier
-      - supplier_response_line
-      - time_entry
-      - transfer_order_line
-      - transfer_shipment_line
-      - vendor_invoice_line
-      - vendor_invoice_schedule
-      - wave_line
-      - work_definition_item_requirement
-      - work_definition_operation
-      - work_definition_operation_output
-      - work_definition_sequence
-      - work_order_component
-      - work_order_equipment
-      - work_order_operation
-      - work_order_permit
-      posting:
-      - case_action
-      - case_line
-      - change_request_line
-      - consignment_consumption_line
-      - consignment_settlement_line
-      - customer_consignment_consumption_line
-      - customer_invoice_line
-      - customer_invoice_schedule
-      - delivery_line
-      - demand_trace_link
-      - document_hu_link
-      - document_serial_link
-      - engineering_change_line
-      - freight_order_line
-      - fulfillment_order_line
-      - fulfillment_pickup_line
-      - grir_accrual_line
-      - handling_unit_item
-      - inspection_line
-      - inspection_plan_line
-      - inventory_adjustment_line
-      - inventory_count_line
-      - inventory_issue_line
-      - inventory_quota_ledger
-      - operation_resource_requirement
-      - payment_term_line
-      - person_change_request_line
-      - process_instruction
-      - production_task_output
-      - purchase_contract_line
-      - purchase_contract_schedule
-      - purchase_order_line
-      - purchase_order_schedule
-      - rebate_settlement_line
-      - requisition_line
-      - resource_assignment
-      - resource_availability
-      - sales_contract_line
-      - sales_contract_schedule
-      - sales_order_billing_plan
-      - sales_order_line
-      - sales_order_schedule
-      - sales_quotation_line
-      - self_service_request_payload
-      - service_request_line
-      - shipment_line
-      - supplier_negotiation_line
-      - supplier_negotiation_supplier
-      - supplier_response_line
-      - time_entry
-      - transfer_order_line
-      - transfer_shipment_line
-      - vendor_invoice_line
-      - vendor_invoice_schedule
-      - wave_line
-      - work_definition_item_requirement
-      - work_definition_operation
-      - work_definition_operation_output
-      - work_definition_sequence
-      - work_order_component
-      - work_order_equipment
-      - work_order_operation
-      - work_order_permit
-      soft_delete:
-      - case_action
-      - case_line
-      - change_request_line
-      - consignment_consumption_line
-      - consignment_settlement_line
-      - customer_consignment_consumption_line
-      - customer_invoice_line
-      - customer_invoice_schedule
-      - delivery_line
-      - demand_trace_link
-      - document_hu_link
-      - document_serial_link
-      - engineering_change_line
-      - freight_order_line
-      - fulfillment_order_line
-      - fulfillment_pickup_line
-      - grir_accrual_line
-      - handling_unit_item
-      - inspection_line
-      - inspection_plan_line
-      - inventory_adjustment_line
-      - inventory_count_line
-      - inventory_issue_line
-      - inventory_quota_ledger
-      - inventory_transaction
-      - operation_resource_requirement
-      - payment_term_line
-      - person_change_request_line
-      - process_instruction
-      - production_task_output
-      - purchase_contract_line
-      - purchase_contract_schedule
-      - purchase_order_line
-      - purchase_order_schedule
-      - rebate_settlement_line
-      - receipt_line
-      - requisition_line
-      - resource_assignment
-      - resource_availability
-      - sales_contract_line
-      - sales_contract_schedule
-      - sales_order_billing_plan
-      - sales_order_line
-      - sales_order_schedule
-      - sales_quotation_line
-      - self_service_request_payload
-      - serial_transaction
-      - service_request_line
-      - shipment_line
-      - supplier_negotiation_line
-      - supplier_negotiation_supplier
-      - supplier_response_line
-      - time_entry
-      - transfer_order_line
-      - transfer_shipment_line
-      - vendor_invoice_line
-      - vendor_invoice_schedule
-      - wave_line
-      - work_definition_item_requirement
-      - work_definition_operation
-      - work_definition_operation_output
-      - work_definition_sequence
-      - work_order_component
-      - work_order_equipment
-      - work_order_operation
-      - work_order_permit
-      revision:
-      - case_action
-      - case_line
-      - change_request_line
-      - consignment_consumption_line
-      - consignment_settlement_line
-      - customer_consignment_consumption_line
-      - customer_invoice_line
-      - customer_invoice_schedule
-      - delivery_line
-      - demand_trace_link
-      - document_hu_link
-      - document_serial_link
-      - engineering_change_line
-      - freight_order_line
-      - fulfillment_order_line
-      - fulfillment_pickup_line
-      - grir_accrual_line
-      - handling_unit_item
-      - inspection_line
-      - inspection_plan_line
-      - inventory_adjustment_line
-      - inventory_count_line
-      - inventory_issue_line
-      - inventory_quota_ledger
-      - inventory_transaction
-      - operation_resource_requirement
-      - payment_term_line
-      - person_change_request_line
-      - process_instruction
-      - production_task_output
-      - purchase_contract_line
-      - purchase_contract_schedule
-      - purchase_order_line
-      - purchase_order_schedule
-      - rebate_settlement_line
-      - receipt_line
-      - requisition_line
-      - resource_assignment
-      - resource_availability
-      - sales_contract_line
-      - sales_contract_schedule
-      - sales_order_billing_plan
-      - sales_order_line
-      - sales_order_schedule
-      - sales_quotation_line
-      - self_service_request_payload
-      - serial_transaction
-      - service_request_line
-      - shipment_line
-      - supplier_negotiation_line
-      - supplier_negotiation_supplier
-      - supplier_response_line
-      - time_entry
-      - transfer_order_line
-      - transfer_shipment_line
-      - vendor_invoice_line
-      - vendor_invoice_schedule
-      - wave_line
-      - work_definition_item_requirement
-      - work_definition_operation
-      - work_definition_operation_output
-      - work_definition_sequence
-      - work_order_component
-      - work_order_equipment
-      - work_order_operation
-      - work_order_permit
+    baseline:
+      audit: required
+      numbering: not_applicable
+      state_machine: not_applicable
+      posting: optional
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: not_applicable
+    baseline_not_applicable:
+    - numbering
+    - state_machine
+    - reversible
+    - soft_delete
+    - revision
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: not_applicable
+        state_machine: not_applicable
+        posting: optional
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: not_applicable
+      required:
+        audit:
+          total: 66
+          met: 66
+          service_managed: 0
+          waived: 0
+          coverage: 66/66
+      required_summary:
+        total: 66
+        met: 66
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 66/66
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable:
       posting:
         inventory_transaction: 库存台账行：过账由 inventory_adjustment / receipt / shipment
           的 doc_effect 执行
         serial_transaction: 序列号台账行：过账随父单据执行
+      reversible:
+        receipt_line: 行对象过账/红冲随收货单头 receipt 联动（reversal_waiver delegated_to=receipt），不独立承载通用逆向编排；doc_flow
+          池已声明
+    waivers: {}
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 86
+      master_data: 87
       transactional: 2
       configuration: 1
       analytical: 1
@@ -1615,6 +913,7 @@ archetypes:
     - performance_template
     - performance_template_section
     - person_skill
+    - person_skill_evidence
     - process_instance
     - production_version
     - project
@@ -1644,462 +943,94 @@ archetypes:
     - work_plan
     capabilities:
       audit:
-        enabled: 90
-        declared: 88
-        total: 90
-        coverage: 90/90
+        enabled: 91
+        declared: 89
+        total: 91
+        coverage: 91/91
       numbering:
-        enabled: 3
-        declared: 3
-        total: 90
-        coverage: 3/90
+        enabled: 8
+        declared: 8
+        total: 91
+        coverage: 8/91
       state_machine:
-        enabled: 23
-        declared: 23
-        total: 90
-        coverage: 23/90
+        enabled: 45
+        declared: 45
+        total: 91
+        coverage: 45/91
       posting:
-        enabled: 3
-        declared: 3
-        total: 90
-        coverage: 3/90
+        enabled: 6
+        declared: 6
+        total: 91
+        coverage: 6/91
+      reversible:
+        enabled: 2
+        declared: 0
+        total: 91
+        coverage: 2/91
       soft_delete:
         enabled: 0
-        declared: 89
-        total: 90
-        coverage: 0/90
+        declared: 0
+        total: 91
+        coverage: 0/91
       revision:
         enabled: 1
         declared: 1
-        total: 90
-        coverage: 1/90
-    gaps:
-      numbering:
-      - attendance_group
-      - attendance_shift_pattern
-      - attribute_definition
-      - automation_task
-      - batch
-      - calibration_placement
-      - carrier_capability
-      - channel_after_sale
-      - channel_inbound_event
-      - channel_listing
-      - channel_order_ext
-      - channel_order_raw
-      - channel_settlement_bill
-      - channel_settlement_line
-      - channel_shop
-      - configuration
-      - consignment_consumption
-      - consignment_settlement
-      - contract
-      - contract_clause
-      - contract_clause_snapshot
-      - contract_link
-      - contract_obligation
-      - contract_revision
-      - contract_template
-      - contract_template_version
-      - contract_version
-      - customer_consignment_consumption
-      - customer_consignment_site
-      - delivery_restriction
-      - delivery_slot
-      - do_not_rehire
-      - employee
-      - external_worker
-      - freight_order
-      - grir_accrual_run
-      - handling_unit
-      - inventory_lock
-      - inventory_policy
-      - item
-      - item_listing
-      - item_structure
-      - location_fulfillment_profile
-      - member_account
-      - member_attribution
-      - member_channel_capability
-      - member_consent
-      - member_growth_ledger
-      - member_identity
-      - member_merge_log
-      - member_tier
-      - order_processing_rule
-      - performance_cycle
-      - performance_feedback
-      - performance_review_item
-      - performance_review_participant
-      - performance_review_rating
-      - performance_template
-      - performance_template_section
-      - person_skill
-      - process_instance
-      - production_version
-      - project
-      - project_task
-      - project_task_dependency
-      - qualification_holding
-      - rate_card
-      - rebate_accrual
-      - rebate_accrual_calendar
-      - rebate_contract_type
-      - rebate_settlement_calendar
-      - rebate_settlement_run
-      - rebate_volume_snapshot
-      - recertification_task
-      - rule_hit_log
-      - service_catalog_item
-      - store_calendar
-      - store_profile
-      - supplier_form_answer
-      - supplier_form_template
-      - supplier_form_template_version
-      - supplier_negotiation
-      - supplier_process_participant
-      - supplier_qualification
-      - task
-      - work_definition
-      - work_plan
-      state_machine:
-      - attendance_group
-      - attendance_shift_pattern
-      - attribute_definition
-      - batch
-      - calibration_placement
-      - calibration_session
-      - carrier_capability
-      - channel_after_sale
-      - channel_inbound_event
-      - channel_listing
-      - channel_order_ext
-      - channel_order_raw
-      - channel_settlement_bill
-      - channel_settlement_line
-      - channel_shop
-      - contract_clause_snapshot
-      - contract_link
-      - customer_consignment_site
-      - delivery_restriction
-      - delivery_slot
-      - do_not_rehire
-      - employee
-      - external_worker
-      - goal
-      - handling_unit
-      - inventory_lock
-      - inventory_policy
-      - item
-      - item_listing
-      - item_structure
-      - location_fulfillment_profile
-      - member_account
-      - member_attribution
-      - member_channel_capability
-      - member_consent
-      - member_growth_ledger
-      - member_identity
-      - member_merge_log
-      - member_tier
-      - order_processing_rule
-      - performance_cycle
-      - performance_feedback
-      - performance_review
-      - performance_review_item
-      - performance_review_participant
-      - performance_review_rating
-      - performance_template
-      - performance_template_section
-      - person_skill
-      - production_version
-      - project
-      - project_task
-      - project_task_dependency
-      - qualification_holding
-      - rate_card
-      - rebate_volume_snapshot
-      - recertification_task
-      - rule_hit_log
-      - service_catalog_item
-      - store_calendar
-      - store_profile
-      - supplier_form_answer
-      - supplier_negotiation
-      - supplier_process_participant
-      - supplier_qualification
-      - work_definition
-      - work_plan
-      posting:
-      - attendance_group
-      - attendance_shift_pattern
-      - attribute_definition
-      - automation_task
-      - batch
-      - calibration_placement
-      - calibration_session
-      - carrier_capability
-      - channel_after_sale
-      - channel_inbound_event
-      - channel_listing
-      - channel_order_ext
-      - channel_order_raw
-      - channel_settlement_bill
-      - channel_settlement_line
-      - channel_shop
-      - configuration
-      - consignment_consumption
-      - consignment_settlement
-      - contract
-      - contract_clause
-      - contract_clause_snapshot
-      - contract_link
-      - contract_obligation
-      - contract_revision
-      - contract_template
-      - contract_template_version
-      - contract_version
-      - customer_consignment_consumption
-      - customer_consignment_site
-      - delivery_restriction
-      - delivery_slot
-      - do_not_rehire
-      - employee
-      - external_worker
-      - freight_order
-      - goal
-      - handling_unit
-      - inventory_lock
-      - inventory_policy
-      - item
-      - item_listing
-      - item_structure
-      - location_fulfillment_profile
-      - member_account
-      - member_attribution
-      - member_channel_capability
-      - member_consent
-      - member_growth_ledger
-      - member_identity
-      - member_merge_log
-      - member_tier
-      - order_processing_rule
-      - performance_cycle
-      - performance_feedback
-      - performance_review
-      - performance_review_item
-      - performance_review_participant
-      - performance_review_rating
-      - performance_template
-      - performance_template_section
-      - person_skill
-      - process_instance
-      - production_version
-      - project
-      - project_task
-      - project_task_dependency
-      - qualification_holding
-      - rate_card
-      - rebate_accrual_calendar
-      - rebate_contract_type
-      - rebate_settlement_calendar
-      - rebate_volume_snapshot
-      - recertification_task
-      - rule_hit_log
-      - service_catalog_item
-      - store_calendar
-      - store_profile
-      - supplier_form_answer
-      - supplier_form_template
-      - supplier_form_template_version
-      - supplier_negotiation
-      - supplier_process_participant
-      - supplier_qualification
-      - task
-      - work_definition
-      - work_plan
-      soft_delete:
-      - attendance_group
-      - attendance_shift_pattern
-      - attribute_definition
-      - automation_task
-      - batch
-      - calibration_placement
-      - calibration_session
-      - carrier_capability
-      - channel_after_sale
-      - channel_inbound_event
-      - channel_listing
-      - channel_order_ext
-      - channel_order_raw
-      - channel_settlement_bill
-      - channel_settlement_line
-      - channel_shop
-      - configuration
-      - consignment_consumption
-      - consignment_settlement
-      - contract
-      - contract_clause
-      - contract_clause_snapshot
-      - contract_link
-      - contract_obligation
-      - contract_revision
-      - contract_template
-      - contract_template_version
-      - contract_version
-      - customer_consignment_consumption
-      - customer_consignment_site
-      - delivery_restriction
-      - delivery_slot
-      - do_not_rehire
-      - employee
-      - external_worker
-      - freight_order
-      - goal
-      - grir_accrual_run
-      - handling_unit
-      - inventory_lock
-      - inventory_policy
-      - item
-      - item_listing
-      - item_structure
-      - location_fulfillment_profile
-      - member_account
-      - member_attribution
-      - member_channel_capability
-      - member_consent
-      - member_growth_ledger
-      - member_identity
-      - member_merge_log
-      - member_tier
-      - order_processing_rule
-      - performance_cycle
-      - performance_feedback
-      - performance_review
-      - performance_review_item
-      - performance_review_participant
-      - performance_review_rating
-      - performance_template
-      - performance_template_section
-      - person_skill
-      - process_instance
-      - production_version
-      - project
-      - project_task
-      - project_task_dependency
-      - qualification_holding
-      - rate_card
-      - rebate_accrual
-      - rebate_accrual_calendar
-      - rebate_contract_type
-      - rebate_settlement_calendar
-      - rebate_settlement_run
-      - rebate_volume_snapshot
-      - recertification_task
-      - rule_hit_log
-      - service_catalog_item
-      - store_calendar
-      - store_profile
-      - supplier_form_answer
-      - supplier_form_template
-      - supplier_form_template_version
-      - supplier_negotiation
-      - supplier_process_participant
-      - supplier_qualification
-      - task
-      - work_definition
-      - work_plan
-      revision:
-      - attendance_group
-      - attendance_shift_pattern
-      - attribute_definition
-      - automation_task
-      - batch
-      - calibration_placement
-      - calibration_session
-      - carrier_capability
-      - channel_after_sale
-      - channel_inbound_event
-      - channel_listing
-      - channel_order_ext
-      - channel_order_raw
-      - channel_settlement_bill
-      - channel_settlement_line
-      - channel_shop
-      - configuration
-      - consignment_consumption
-      - consignment_settlement
-      - contract
-      - contract_clause
-      - contract_clause_snapshot
-      - contract_link
-      - contract_obligation
-      - contract_revision
-      - contract_template
-      - contract_template_version
-      - contract_version
-      - customer_consignment_consumption
-      - customer_consignment_site
-      - delivery_restriction
-      - delivery_slot
-      - do_not_rehire
-      - employee
-      - external_worker
-      - freight_order
-      - goal
-      - grir_accrual_run
-      - handling_unit
-      - inventory_lock
-      - inventory_policy
-      - item_listing
-      - item_structure
-      - location_fulfillment_profile
-      - member_account
-      - member_attribution
-      - member_channel_capability
-      - member_consent
-      - member_growth_ledger
-      - member_identity
-      - member_merge_log
-      - member_tier
-      - order_processing_rule
-      - performance_cycle
-      - performance_feedback
-      - performance_review
-      - performance_review_item
-      - performance_review_participant
-      - performance_review_rating
-      - performance_template
-      - performance_template_section
-      - person_skill
-      - process_instance
-      - production_version
-      - project
-      - project_task
-      - project_task_dependency
-      - qualification_holding
-      - rate_card
-      - rebate_accrual
-      - rebate_accrual_calendar
-      - rebate_contract_type
-      - rebate_settlement_calendar
-      - rebate_settlement_run
-      - rebate_volume_snapshot
-      - recertification_task
-      - rule_hit_log
-      - service_catalog_item
-      - store_calendar
-      - store_profile
-      - supplier_form_answer
-      - supplier_form_template
-      - supplier_form_template_version
-      - supplier_negotiation
-      - supplier_process_participant
-      - supplier_qualification
-      - task
-      - work_definition
-      - work_plan
-    not_applicable: {}
+        total: 91
+        coverage: 1/91
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: optional
+      reversible: optional
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: optional
+        reversible: optional
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 91
+          met: 91
+          service_managed: 0
+          waived: 0
+          coverage: 91/91
+      required_summary:
+        total: 91
+        met: 91
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 91/91
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
+    not_applicable:
+      reversible:
+        consignment_consumption: 寄售消耗确认产生库存事务但不注册 doc_flow 消耗池（寄售结算行 consignment_settlement_line
+          才登记 ap_match 池）
+        grir_accrual_run: 冲销由 doc_effect.reversal create_document 生成反向预提运行（grir_accrual_reversal_run），无库存/消耗边，doc_flow
+          不适用
+        rebate_accrual: doc_effect 仅声明 reversal（无 posting 原语），冲销由 rebate_actions 台账状态迁移（无库存边），doc_flow
+          不适用
+        rebate_settlement_run: doc_effect.reversal=false + reversal_waiver：批处理运行日志不承载可冲销账务事实，结算冲销由
+          rebate_settlement 承载
+    waivers: {}
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
@@ -2244,18 +1175,23 @@ archetypes:
         total: 127
         coverage: 1/127
       state_machine:
-        enabled: 1
-        declared: 1
+        enabled: 29
+        declared: 29
         total: 127
-        coverage: 1/127
+        coverage: 29/127
       posting:
+        enabled: 0
+        declared: 0
+        total: 127
+        coverage: 0/127
+      reversible:
         enabled: 0
         declared: 0
         total: 127
         coverage: 0/127
       soft_delete:
         enabled: 0
-        declared: 104
+        declared: 0
         total: 127
         coverage: 0/127
       revision:
@@ -2263,646 +1199,53 @@ archetypes:
         declared: 0
         total: 127
         coverage: 0/127
-    gaps:
-      numbering:
-      - absence_accrual_rule
-      - absence_ledger
-      - absence_plan
-      - absence_reason
-      - absence_request_day
-      - absence_type
-      - address
-      - assignment_package
-      - attendance_daily_result
-      - attendance_group_member
-      - attendance_payroll_input_line
-      - attendance_punch_rule
-      - attendance_work_time_system
-      - attribute_scope
-      - batch_attribute_value
-      - business_object
-      - calendar
-      - calendar_day
-      - calendar_shift
-      - carrier
-      - case_type
-      - comp_time_ledger
-      - compliance_def
-      - compliance_requirement
-      - container_type
-      - control_parameter_def
-      - cost_allocation
-      - currency
-      - currency_rate
-      - customer_account
-      - customer_sales_org
-      - customer_salesperson_assignment
-      - dangerous_goods
-      - dependent
-      - device_signal_mapping
-      - division
-      - document_type
-      - domain
-      - employee_payroll_profile
-      - equipment
-      - incoterm
-      - inspection_characteristic
-      - item_attribute_value
-      - item_barcode
-      - item_group
-      - item_structure_attribute
-      - item_structure_line
-      - item_uom_conversion
-      - job_family
-      - job_grade
-      - line_type
-      - location
-      - location_class
-      - location_format
-      - lock_code
-      - measuring_point
-      - number_sequence
-      - occupational_health_exam
-      - occupational_health_exam_factor
-      - org_unit
-      - party
-      - party_address
-      - party_attribute_value
-      - party_group
-      - party_tax_registration
-      - payment_term
-      - person_bank_account
-      - person_contact
-      - person_document_type
-      - person_profile
-      - position
-      - product
-      - promotion_rule
-      - promotion_scope
-      - qualification_def
-      - qualification_evidence
-      - qualification_requirement
-      - qualification_verification
-      - rate_card_line
-      - reason_code
-      - rebate_condition
-      - rebate_eligibility
-      - region
-      - repatriation_plan
-      - resource
-      - resource_capability
-      - resource_capacity
-      - resource_group
-      - resource_group_member
-      - resource_rate
-      - resource_territory_assignment
-      - retail_return_line
-      - retail_transaction_discount
-      - retail_transaction_line
-      - safety_permit
-      - salesperson
-      - salesperson_territory_assignment
-      - serial_number
-      - service_module
-      - shift
-      - skill
-      - skill_requirement
-      - sla_coverage
-      - sla_coverage_rule
-      - sla_milestone
-      - storage_condition
-      - store_cash_register
-      - store_day_close_line
-      - store_shift_declaration
-      - store_stock_clearance_line
-      - sub_domain
-      - tax_classification
-      - tax_code
-      - tax_rate
-      - territory
-      - territory_account_assignment
-      - timesheet_line
-      - transport_lane
-      - transport_service
-      - type_definition
-      - uom
-      - uom_conversion
-      - uom_group
-      - vendor_account
-      - version
-      - work_area
-      state_machine:
-      - absence_accrual_rule
-      - absence_ledger
-      - absence_plan
-      - absence_reason
-      - absence_request_day
-      - absence_type
-      - address
-      - assignment_package
-      - attendance_daily_result
-      - attendance_group_member
-      - attendance_payroll_input_line
-      - attendance_punch_rule
-      - attendance_work_time_system
-      - attribute_scope
-      - batch_attribute_value
-      - business_object
-      - calendar
-      - calendar_day
-      - calendar_shift
-      - candidate
-      - carrier
-      - case_type
-      - comp_time_ledger
-      - compliance_def
-      - compliance_requirement
-      - container_type
-      - control_parameter_def
-      - cost_allocation
-      - currency
-      - currency_rate
-      - customer_account
-      - customer_sales_org
-      - customer_salesperson_assignment
-      - dangerous_goods
-      - dependent
-      - device_signal_mapping
-      - division
-      - document_type
-      - domain
-      - employee_payroll_profile
-      - equipment
-      - incoterm
-      - inspection_characteristic
-      - item_attribute_value
-      - item_barcode
-      - item_group
-      - item_structure_attribute
-      - item_structure_line
-      - item_uom_conversion
-      - job_family
-      - job_grade
-      - line_type
-      - location
-      - location_class
-      - location_format
-      - lock_code
-      - measuring_point
-      - number_sequence
-      - occupational_health_exam
-      - occupational_health_exam_factor
-      - org_unit
-      - party
-      - party_address
-      - party_attribute_value
-      - party_group
-      - party_tax_registration
-      - payment_term
-      - person_bank_account
-      - person_contact
-      - person_document_type
-      - person_profile
-      - position
-      - product
-      - promotion_rule
-      - promotion_scope
-      - qualification_def
-      - qualification_evidence
-      - qualification_requirement
-      - qualification_verification
-      - rate_card_line
-      - reason_code
-      - rebate_condition
-      - rebate_eligibility
-      - region
-      - repatriation_plan
-      - resource
-      - resource_capability
-      - resource_capacity
-      - resource_group
-      - resource_group_member
-      - resource_rate
-      - resource_territory_assignment
-      - retail_return_line
-      - retail_transaction_discount
-      - retail_transaction_line
-      - safety_permit
-      - salesperson
-      - salesperson_territory_assignment
-      - service_module
-      - shift
-      - skill
-      - skill_requirement
-      - sla_coverage
-      - sla_coverage_rule
-      - sla_milestone
-      - storage_condition
-      - store_cash_register
-      - store_day_close_line
-      - store_shift_declaration
-      - store_stock_clearance_line
-      - sub_domain
-      - tax_classification
-      - tax_code
-      - tax_rate
-      - territory
-      - territory_account_assignment
-      - timesheet_line
-      - transport_lane
-      - transport_service
-      - type_definition
-      - uom
-      - uom_conversion
-      - uom_group
-      - vendor_account
-      - version
-      - work_area
-      posting:
-      - absence_accrual_rule
-      - absence_ledger
-      - absence_plan
-      - absence_reason
-      - absence_request_day
-      - absence_type
-      - address
-      - assignment_package
-      - attendance_daily_result
-      - attendance_group_member
-      - attendance_payroll_input_line
-      - attendance_punch_rule
-      - attendance_work_time_system
-      - attribute_scope
-      - batch_attribute_value
-      - business_object
-      - calendar
-      - calendar_day
-      - calendar_shift
-      - candidate
-      - carrier
-      - case_type
-      - comp_time_ledger
-      - compliance_def
-      - compliance_requirement
-      - container_type
-      - control_parameter_def
-      - cost_allocation
-      - currency
-      - currency_rate
-      - customer_account
-      - customer_sales_org
-      - customer_salesperson_assignment
-      - dangerous_goods
-      - dependent
-      - device_signal_mapping
-      - division
-      - document_type
-      - domain
-      - employee_payroll_profile
-      - equipment
-      - incoterm
-      - inspection_characteristic
-      - item_attribute_value
-      - item_barcode
-      - item_group
-      - item_structure_attribute
-      - item_structure_line
-      - item_uom_conversion
-      - job_family
-      - job_grade
-      - line_type
-      - location
-      - location_class
-      - location_format
-      - lock_code
-      - measuring_point
-      - number_sequence
-      - occupational_health_exam
-      - occupational_health_exam_factor
-      - org_unit
-      - party
-      - party_address
-      - party_attribute_value
-      - party_group
-      - party_tax_registration
-      - payment_term
-      - person_bank_account
-      - person_contact
-      - person_document_type
-      - person_profile
-      - position
-      - product
-      - promotion_rule
-      - promotion_scope
-      - qualification_def
-      - qualification_evidence
-      - qualification_requirement
-      - qualification_verification
-      - rate_card_line
-      - reason_code
-      - rebate_condition
-      - rebate_eligibility
-      - region
-      - repatriation_plan
-      - resource
-      - resource_capability
-      - resource_capacity
-      - resource_group
-      - resource_group_member
-      - resource_rate
-      - resource_territory_assignment
-      - retail_return_line
-      - retail_transaction_discount
-      - retail_transaction_line
-      - safety_permit
-      - salesperson
-      - salesperson_territory_assignment
-      - serial_number
-      - service_module
-      - shift
-      - skill
-      - skill_requirement
-      - sla_coverage
-      - sla_coverage_rule
-      - sla_milestone
-      - storage_condition
-      - store_cash_register
-      - store_day_close_line
-      - store_shift_declaration
-      - store_stock_clearance_line
-      - sub_domain
-      - tax_classification
-      - tax_code
-      - tax_rate
-      - territory
-      - territory_account_assignment
-      - timesheet_line
-      - transport_lane
-      - transport_service
-      - type_definition
-      - uom
-      - uom_conversion
-      - uom_group
-      - vendor_account
-      - version
-      - work_area
-      soft_delete:
-      - absence_accrual_rule
-      - absence_ledger
-      - absence_plan
-      - absence_reason
-      - absence_request_day
-      - absence_type
-      - address
-      - assignment_package
-      - attendance_daily_result
-      - attendance_group_member
-      - attendance_payroll_input_line
-      - attendance_punch_rule
-      - attendance_work_time_system
-      - attribute_scope
-      - batch_attribute_value
-      - business_object
-      - calendar
-      - calendar_day
-      - calendar_shift
-      - candidate
-      - carrier
-      - case_type
-      - comp_time_ledger
-      - compliance_def
-      - compliance_requirement
-      - container_type
-      - control_parameter_def
-      - cost_allocation
-      - currency
-      - currency_rate
-      - customer_account
-      - customer_sales_org
-      - customer_salesperson_assignment
-      - dangerous_goods
-      - dependent
-      - device_signal_mapping
-      - division
-      - document_type
-      - domain
-      - employee_payroll_profile
-      - equipment
-      - incoterm
-      - inspection_characteristic
-      - item_attribute_value
-      - item_barcode
-      - item_group
-      - item_structure_attribute
-      - item_structure_line
-      - item_uom_conversion
-      - job_family
-      - job_grade
-      - line_type
-      - location
-      - location_class
-      - location_format
-      - lock_code
-      - measuring_point
-      - number_sequence
-      - occupational_health_exam
-      - occupational_health_exam_factor
-      - org_unit
-      - party
-      - party_address
-      - party_attribute_value
-      - party_group
-      - party_tax_registration
-      - payment_term
-      - person_bank_account
-      - person_contact
-      - person_document_type
-      - person_profile
-      - position
-      - product
-      - promotion_rule
-      - promotion_scope
-      - qualification_def
-      - qualification_evidence
-      - qualification_requirement
-      - qualification_verification
-      - rate_card_line
-      - reason_code
-      - rebate_condition
-      - rebate_eligibility
-      - region
-      - repatriation_plan
-      - resource
-      - resource_capability
-      - resource_capacity
-      - resource_group
-      - resource_group_member
-      - resource_rate
-      - resource_territory_assignment
-      - retail_return_line
-      - retail_transaction_discount
-      - retail_transaction_line
-      - safety_permit
-      - salesperson
-      - salesperson_territory_assignment
-      - serial_number
-      - service_module
-      - shift
-      - skill
-      - skill_requirement
-      - sla_coverage
-      - sla_coverage_rule
-      - sla_milestone
-      - storage_condition
-      - store_cash_register
-      - store_day_close_line
-      - store_shift_declaration
-      - store_stock_clearance_line
-      - sub_domain
-      - tax_classification
-      - tax_code
-      - tax_rate
-      - territory
-      - territory_account_assignment
-      - timesheet_line
-      - transport_lane
-      - transport_service
-      - type_definition
-      - uom
-      - uom_conversion
-      - uom_group
-      - vendor_account
-      - version
-      - work_area
-      revision:
-      - absence_accrual_rule
-      - absence_ledger
-      - absence_plan
-      - absence_reason
-      - absence_request_day
-      - absence_type
-      - address
-      - assignment_package
-      - attendance_daily_result
-      - attendance_group_member
-      - attendance_payroll_input_line
-      - attendance_punch_rule
-      - attendance_work_time_system
-      - attribute_scope
-      - batch_attribute_value
-      - business_object
-      - calendar
-      - calendar_day
-      - calendar_shift
-      - candidate
-      - carrier
-      - case_type
-      - comp_time_ledger
-      - compliance_def
-      - compliance_requirement
-      - container_type
-      - control_parameter_def
-      - cost_allocation
-      - currency
-      - currency_rate
-      - customer_account
-      - customer_sales_org
-      - customer_salesperson_assignment
-      - dangerous_goods
-      - dependent
-      - device_signal_mapping
-      - division
-      - document_type
-      - domain
-      - employee_payroll_profile
-      - equipment
-      - incoterm
-      - inspection_characteristic
-      - item_attribute_value
-      - item_barcode
-      - item_group
-      - item_structure_attribute
-      - item_structure_line
-      - item_uom_conversion
-      - job_family
-      - job_grade
-      - line_type
-      - location
-      - location_class
-      - location_format
-      - lock_code
-      - measuring_point
-      - number_sequence
-      - occupational_health_exam
-      - occupational_health_exam_factor
-      - org_unit
-      - party
-      - party_address
-      - party_attribute_value
-      - party_group
-      - party_tax_registration
-      - payment_term
-      - person_bank_account
-      - person_contact
-      - person_document_type
-      - person_profile
-      - position
-      - product
-      - promotion_rule
-      - promotion_scope
-      - qualification_def
-      - qualification_evidence
-      - qualification_requirement
-      - qualification_verification
-      - rate_card_line
-      - reason_code
-      - rebate_condition
-      - rebate_eligibility
-      - region
-      - repatriation_plan
-      - resource
-      - resource_capability
-      - resource_capacity
-      - resource_group
-      - resource_group_member
-      - resource_rate
-      - resource_territory_assignment
-      - retail_return_line
-      - retail_transaction_discount
-      - retail_transaction_line
-      - safety_permit
-      - salesperson
-      - salesperson_territory_assignment
-      - serial_number
-      - service_module
-      - shift
-      - skill
-      - skill_requirement
-      - sla_coverage
-      - sla_coverage_rule
-      - sla_milestone
-      - storage_condition
-      - store_cash_register
-      - store_day_close_line
-      - store_shift_declaration
-      - store_stock_clearance_line
-      - sub_domain
-      - tax_classification
-      - tax_code
-      - tax_rate
-      - territory
-      - territory_account_assignment
-      - timesheet_line
-      - transport_lane
-      - transport_service
-      - type_definition
-      - uom
-      - uom_conversion
-      - uom_group
-      - vendor_account
-      - version
-      - work_area
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 127
+          met: 127
+          service_managed: 0
+          waived: 0
+          coverage: 127/127
+      required_summary:
+        total: 127
+        met: 127
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 127/127
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   internal_anchor:
     bo_category: transactional
     bo_category_breakdown:
@@ -2931,6 +1274,11 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
         declared: 0
@@ -2941,27 +1289,55 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
-    gaps:
-      numbering:
-      - internal_transfer_delivery
-      - internal_transfer_delivery_line
-      state_machine:
-      - internal_transfer_delivery
-      - internal_transfer_delivery_line
-      posting:
-      - internal_transfer_delivery
-      - internal_transfer_delivery_line
-      soft_delete:
-      - internal_transfer_delivery
-      - internal_transfer_delivery_line
-      revision:
-      - internal_transfer_delivery
-      - internal_transfer_delivery_line
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: optional
+      reversible: optional
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: optional
+        reversible: optional
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 2
+          met: 2
+          service_managed: 0
+          waived: 0
+          coverage: 2/2
+      required_summary:
+        total: 2
+        met: 2
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 2/2
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   master_data:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 16
+      master_data: 20
       configuration: 1
     objects:
     - asset_financial_link
@@ -2981,128 +1357,93 @@ archetypes:
     - payroll_item
     - rating_scale
     - rating_scale_level
+    - skill_alias
+    - skill_external_mapping
+    - skill_proficiency_level
+    - skill_relation
     capabilities:
       audit:
-        enabled: 17
-        declared: 17
-        total: 17
-        coverage: 17/17
+        enabled: 21
+        declared: 21
+        total: 21
+        coverage: 21/21
       numbering:
         enabled: 0
         declared: 0
-        total: 17
-        coverage: 0/17
+        total: 21
+        coverage: 0/21
       state_machine:
-        enabled: 1
-        declared: 1
-        total: 17
-        coverage: 1/17
+        enabled: 2
+        declared: 2
+        total: 21
+        coverage: 2/21
       posting:
         enabled: 0
         declared: 0
-        total: 17
-        coverage: 0/17
+        total: 21
+        coverage: 0/21
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 21
+        coverage: 0/21
       soft_delete:
         enabled: 0
-        declared: 16
-        total: 17
-        coverage: 0/17
+        declared: 0
+        total: 21
+        coverage: 0/21
       revision:
         enabled: 0
         declared: 0
-        total: 17
-        coverage: 0/17
-    gaps:
-      numbering:
-      - asset_financial_link
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - contract_type
-      - inventory_balance
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
-      state_machine:
-      - asset_financial_link
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - inventory_balance
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
-      posting:
-      - asset_financial_link
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - contract_type
-      - inventory_balance
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
-      soft_delete:
-      - asset_financial_link
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - contract_type
-      - inventory_balance
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
-      revision:
-      - asset_financial_link
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - contract_type
-      - inventory_balance
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
+        total: 21
+        coverage: 0/21
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 21
+          met: 21
+          service_managed: 0
+          waived: 0
+          coverage: 21/21
+      required_summary:
+        total: 21
+        met: 21
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 21/21
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   meta_object:
     bo_category: configuration
     bo_category_breakdown:
@@ -3131,6 +1472,11 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
         declared: 0
@@ -3141,23 +1487,53 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
-    gaps:
-      numbering:
-      - enum_type
-      - enum_value
-      state_machine:
-      - enum_type
-      - enum_value
-      posting:
-      - enum_type
-      - enum_value
-      soft_delete:
-      - enum_type
-      - enum_value
-      revision:
-      - enum_type
-      - enum_value
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 2
+          met: 2
+          service_managed: 0
+          waived: 0
+          coverage: 2/2
+      required_summary:
+        total: 2
+        met: 2
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 2/2
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   receipt_anchor:
     bo_category: transactional
     bo_category_breakdown:
@@ -3186,6 +1562,11 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
         declared: 0
@@ -3196,23 +1577,51 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
-    gaps:
-      numbering:
-      - purchase_receipt_delivery
-      - purchase_receipt_delivery_line
-      state_machine:
-      - purchase_receipt_delivery
-      - purchase_receipt_delivery_line
-      posting:
-      - purchase_receipt_delivery
-      - purchase_receipt_delivery_line
-      soft_delete:
-      - purchase_receipt_delivery
-      - purchase_receipt_delivery_line
-      revision:
-      - purchase_receipt_delivery
-      - purchase_receipt_delivery_line
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: optional
+      reversible: optional
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: optional
+        reversible: optional
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 2
+          met: 2
+          service_managed: 0
+          waived: 0
+          coverage: 2/2
+      required_summary:
+        total: 2
+        met: 2
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 2/2
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   relationship:
     bo_category: master_data
     bo_category_breakdown:
@@ -3241,18 +1650,23 @@ archetypes:
         total: 11
         coverage: 0/11
       state_machine:
+        enabled: 1
+        declared: 1
+        total: 11
+        coverage: 1/11
+      posting:
         enabled: 0
         declared: 0
         total: 11
         coverage: 0/11
-      posting:
+      reversible:
         enabled: 0
         declared: 0
         total: 11
         coverage: 0/11
       soft_delete:
         enabled: 0
-        declared: 5
+        declared: 0
         total: 11
         coverage: 0/11
       revision:
@@ -3260,68 +1674,53 @@ archetypes:
         declared: 0
         total: 11
         coverage: 0/11
-    gaps:
-      numbering:
-      - assignment
-      - employee_shift_assignment
-      - employment
-      - item_group_attribute
-      - item_xref
-      - org_hierarchy
-      - party_relation
-      - probation
-      - relationship
-      - task_dependency
-      - work_plan_target
-      state_machine:
-      - assignment
-      - employee_shift_assignment
-      - employment
-      - item_group_attribute
-      - item_xref
-      - org_hierarchy
-      - party_relation
-      - probation
-      - relationship
-      - task_dependency
-      - work_plan_target
-      posting:
-      - assignment
-      - employee_shift_assignment
-      - employment
-      - item_group_attribute
-      - item_xref
-      - org_hierarchy
-      - party_relation
-      - probation
-      - relationship
-      - task_dependency
-      - work_plan_target
-      soft_delete:
-      - assignment
-      - employee_shift_assignment
-      - employment
-      - item_group_attribute
-      - item_xref
-      - org_hierarchy
-      - party_relation
-      - probation
-      - relationship
-      - task_dependency
-      - work_plan_target
-      revision:
-      - assignment
-      - employee_shift_assignment
-      - employment
-      - item_group_attribute
-      - item_xref
-      - org_hierarchy
-      - party_relation
-      - probation
-      - relationship
-      - task_dependency
-      - work_plan_target
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 11
+          met: 11
+          service_managed: 0
+          waived: 0
+          coverage: 11/11
+      required_summary:
+        total: 11
+        met: 11
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 11/11
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   security_entity:
     bo_category: master_data
     bo_category_breakdown:
@@ -3362,18 +1761,23 @@ archetypes:
         total: 22
         coverage: 0/22
       state_machine:
+        enabled: 1
+        declared: 1
+        total: 22
+        coverage: 1/22
+      posting:
         enabled: 0
         declared: 0
         total: 22
         coverage: 0/22
-      posting:
+      reversible:
         enabled: 0
         declared: 0
         total: 22
         coverage: 0/22
       soft_delete:
         enabled: 0
-        declared: 2
+        declared: 0
         total: 22
         coverage: 0/22
       revision:
@@ -3381,127 +1785,57 @@ archetypes:
         declared: 0
         total: 22
         coverage: 0/22
-    gaps:
+    baseline:
+      audit: expected
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: expected
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required: {}
+      required_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+      expected:
+        audit:
+          total: 19
+          met: 19
+          service_managed: 0
+          waived: 0
+          coverage: 19/19
+      expected_summary:
+        total: 19
+        met: 19
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 19/19
+    gaps: {}
+    gap_details: {}
+    not_applicable:
       audit:
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_set_dimension_scopes
-      numbering:
-      - assignment_permission_grant
-      - data_permission
-      - dimension_object_mapping
-      - group_data_permission
-      - line_type_assignment
-      - menu
-      - menu_permission
-      - org
-      - org_data_permission
-      - org_legal_entity
-      - org_member
-      - org_sales_org
-      - permission
-      - permission_bundle
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_rule
-      - permission_set_data_permission
-      - permission_set_dimension_scope
-      - permission_set_dimension_scopes
-      - position_permission_set
-      - security_member_exception
-      state_machine:
-      - assignment_permission_grant
-      - data_permission
-      - dimension_object_mapping
-      - group_data_permission
-      - line_type_assignment
-      - menu
-      - menu_permission
-      - org
-      - org_data_permission
-      - org_legal_entity
-      - org_member
-      - org_sales_org
-      - permission
-      - permission_bundle
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_rule
-      - permission_set_data_permission
-      - permission_set_dimension_scope
-      - permission_set_dimension_scopes
-      - position_permission_set
-      - security_member_exception
-      posting:
-      - assignment_permission_grant
-      - data_permission
-      - dimension_object_mapping
-      - group_data_permission
-      - line_type_assignment
-      - menu
-      - menu_permission
-      - org
-      - org_data_permission
-      - org_legal_entity
-      - org_member
-      - org_sales_org
-      - permission
-      - permission_bundle
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_rule
-      - permission_set_data_permission
-      - permission_set_dimension_scope
-      - permission_set_dimension_scopes
-      - position_permission_set
-      - security_member_exception
-      soft_delete:
-      - assignment_permission_grant
-      - data_permission
-      - dimension_object_mapping
-      - group_data_permission
-      - line_type_assignment
-      - menu
-      - menu_permission
-      - org
-      - org_data_permission
-      - org_legal_entity
-      - org_member
-      - org_sales_org
-      - permission
-      - permission_bundle
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_rule
-      - permission_set_data_permission
-      - permission_set_dimension_scope
-      - permission_set_dimension_scopes
-      - position_permission_set
-      - security_member_exception
-      revision:
-      - assignment_permission_grant
-      - data_permission
-      - dimension_object_mapping
-      - group_data_permission
-      - line_type_assignment
-      - menu
-      - menu_permission
-      - org
-      - org_data_permission
-      - org_legal_entity
-      - org_member
-      - org_sales_org
-      - permission
-      - permission_bundle
-      - permission_resource
-      - permission_resource_inheritance
-      - permission_rule
-      - permission_set_data_permission
-      - permission_set_dimension_scope
-      - permission_set_dimension_scopes
-      - position_permission_set
-      - security_member_exception
-    not_applicable: {}
+        permission_resource: 权限表视图（view over permissions），非独立实体
+        permission_resource_inheritance: 权限继承规则视图（view over data_permission_rules），非独立实体
+        permission_set_dimension_scopes: 权限集维度范围视图（alias of permission_set_dimension_scope），非独立实体
+    waivers: {}
   shipment_anchor:
     bo_category: transactional
     bo_category_breakdown:
@@ -3530,6 +1864,11 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
         declared: 0
@@ -3540,23 +1879,51 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
-    gaps:
-      numbering:
-      - shipment_delivery
-      - shipment_delivery_line
-      state_machine:
-      - shipment_delivery
-      - shipment_delivery_line
-      posting:
-      - shipment_delivery
-      - shipment_delivery_line
-      soft_delete:
-      - shipment_delivery
-      - shipment_delivery_line
-      revision:
-      - shipment_delivery
-      - shipment_delivery_line
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: optional
+      reversible: optional
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: optional
+        reversible: optional
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 2
+          met: 2
+          service_managed: 0
+          waived: 0
+          coverage: 2/2
+      required_summary:
+        total: 2
+        met: 2
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 2/2
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   system_entity:
     bo_category: configuration
     bo_category_breakdown:
@@ -3606,18 +1973,23 @@ archetypes:
         total: 32
         coverage: 0/32
       state_machine:
+        enabled: 5
+        declared: 5
+        total: 32
+        coverage: 5/32
+      posting:
         enabled: 0
         declared: 0
         total: 32
         coverage: 0/32
-      posting:
+      reversible:
         enabled: 0
         declared: 0
         total: 32
         coverage: 0/32
       soft_delete:
         enabled: 0
-        declared: 23
+        declared: 0
         total: 32
         coverage: 0/32
       revision:
@@ -3625,173 +1997,53 @@ archetypes:
         declared: 0
         total: 32
         coverage: 0/32
-    gaps:
-      numbering:
-      - allocation_rule
-      - audit_log
-      - calc_procedure
-      - calc_procedure_step
-      - change_event
-      - change_subscription
-      - employee_data_scope
-      - exclusion_group
-      - external_rate_source
-      - factor_catalog
-      - filter_variant
-      - key_schema
-      - lookup_sequence
-      - new_object
-      - object_change_log
-      - permission_set
-      - permission_set_permission
-      - pricing_determination
-      - pricing_period
-      - rate_record
-      - rate_table
-      - rate_type
-      - rule_hold
-      - rule_trace
-      - service_event
-      - sourcing_mode_policy
-      - sourcing_rule
-      - sourcing_rule_assignment
-      - sourcing_rule_line
-      - tenant
-      - usage_group
-      - user
-      state_machine:
-      - allocation_rule
-      - audit_log
-      - calc_procedure
-      - calc_procedure_step
-      - change_event
-      - change_subscription
-      - employee_data_scope
-      - exclusion_group
-      - external_rate_source
-      - factor_catalog
-      - filter_variant
-      - key_schema
-      - lookup_sequence
-      - new_object
-      - object_change_log
-      - permission_set
-      - permission_set_permission
-      - pricing_determination
-      - pricing_period
-      - rate_record
-      - rate_table
-      - rate_type
-      - rule_hold
-      - rule_trace
-      - service_event
-      - sourcing_mode_policy
-      - sourcing_rule
-      - sourcing_rule_assignment
-      - sourcing_rule_line
-      - tenant
-      - usage_group
-      - user
-      posting:
-      - allocation_rule
-      - audit_log
-      - calc_procedure
-      - calc_procedure_step
-      - change_event
-      - change_subscription
-      - employee_data_scope
-      - exclusion_group
-      - external_rate_source
-      - factor_catalog
-      - filter_variant
-      - key_schema
-      - lookup_sequence
-      - new_object
-      - object_change_log
-      - permission_set
-      - permission_set_permission
-      - pricing_determination
-      - pricing_period
-      - rate_record
-      - rate_table
-      - rate_type
-      - rule_hold
-      - rule_trace
-      - service_event
-      - sourcing_mode_policy
-      - sourcing_rule
-      - sourcing_rule_assignment
-      - sourcing_rule_line
-      - tenant
-      - usage_group
-      - user
-      soft_delete:
-      - allocation_rule
-      - audit_log
-      - calc_procedure
-      - calc_procedure_step
-      - change_event
-      - change_subscription
-      - employee_data_scope
-      - exclusion_group
-      - external_rate_source
-      - factor_catalog
-      - filter_variant
-      - key_schema
-      - lookup_sequence
-      - new_object
-      - object_change_log
-      - permission_set
-      - permission_set_permission
-      - pricing_determination
-      - pricing_period
-      - rate_record
-      - rate_table
-      - rate_type
-      - rule_hold
-      - rule_trace
-      - service_event
-      - sourcing_mode_policy
-      - sourcing_rule
-      - sourcing_rule_assignment
-      - sourcing_rule_line
-      - tenant
-      - usage_group
-      - user
-      revision:
-      - allocation_rule
-      - audit_log
-      - calc_procedure
-      - calc_procedure_step
-      - change_event
-      - change_subscription
-      - employee_data_scope
-      - exclusion_group
-      - external_rate_source
-      - factor_catalog
-      - filter_variant
-      - key_schema
-      - lookup_sequence
-      - new_object
-      - object_change_log
-      - permission_set
-      - permission_set_permission
-      - pricing_determination
-      - pricing_period
-      - rate_record
-      - rate_table
-      - rate_type
-      - rule_hold
-      - rule_trace
-      - service_event
-      - sourcing_mode_policy
-      - sourcing_rule
-      - sourcing_rule_assignment
-      - sourcing_rule_line
-      - tenant
-      - usage_group
-      - user
+    baseline:
+      audit: required
+      numbering: optional
+      state_machine: optional
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: required
+        numbering: optional
+        state_machine: optional
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required:
+        audit:
+          total: 32
+          met: 32
+          service_managed: 0
+          waived: 0
+          coverage: 32/32
+      required_summary:
+        total: 32
+        met: 32
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: 32/32
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
   test:
     bo_category: master_data
     bo_category_breakdown:
@@ -3820,6 +2072,11 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
+      reversible:
+        enabled: 0
+        declared: 0
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
         declared: 0
@@ -3830,24 +2087,47 @@ archetypes:
         declared: 0
         total: 2
         coverage: 0/2
-    gaps:
-      audit:
-      - test_table
-      numbering:
-      - test_objects
-      - test_table
-      state_machine:
-      - test_objects
-      - test_table
-      posting:
-      - test_objects
-      - test_table
-      soft_delete:
-      - test_objects
-      - test_table
-      revision:
-      - test_objects
-      - test_table
+    baseline:
+      audit: optional
+      numbering: optional
+      state_machine: not_applicable
+      posting: not_applicable
+      reversible: not_applicable
+      soft_delete: not_applicable
+      revision: optional
+    baseline_not_applicable:
+    - state_machine
+    - posting
+    - reversible
+    - soft_delete
+    baseline_compliance:
+      levels:
+        audit: optional
+        numbering: optional
+        state_machine: not_applicable
+        posting: not_applicable
+        reversible: not_applicable
+        soft_delete: not_applicable
+        revision: optional
+      required: {}
+      required_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+      expected: {}
+      expected_summary:
+        total: 0
+        met: 0
+        service_managed: 0
+        waived: 0
+        missing: 0
+        coverage: n/a
+    gaps: {}
+    gap_details: {}
     not_applicable: {}
+    waivers: {}
 unclassified_objects: []
 errors: []

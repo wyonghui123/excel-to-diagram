@@ -1,0 +1,369 @@
+# [能力基线 2026-12-17] 按 BO 类型（semantics.category 归一后 archetype）的应有能力基线。
+#
+# 口径：只读审计配置，运行期不读（与 meta/generated/bo_capability_matrix.yaml 配套）。
+# 级别：
+#   required       应有且必须有；缺 = 欠账（需补声明或登记 waivers）
+#   expected       应有，统计覆盖率；缺项进矩阵 gaps
+#   optional       可选，不计缺口
+#   not_applicable 语义不适用，不计缺口（archetype 级，逐对象特例仍用 NOT_APPLICABLE）
+#
+# 修改后执行：python -m meta.tools.gen_capability_matrix
+# 校验执行：  python -m meta.tools.gen_capability_matrix --check [--strict]
+
+capability_baseline:
+  business_document:
+    audit: required
+    numbering: expected
+    state_machine: expected
+    posting: optional
+    reversible: optional
+    soft_delete: not_applicable
+    revision: optional
+  business_document_line:
+    audit: required
+    numbering: not_applicable
+    state_machine: not_applicable
+    posting: optional
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: not_applicable
+  business_object:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: optional
+    reversible: optional
+    soft_delete: not_applicable
+    revision: optional
+  core_entity:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  master_data:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  business_config:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    # 2026-12-17 Phase 2：20 个业务配置（规则/模板/参数/工作流定义）均为静态配置数据，
+    # 无 revision_no 字段与版本化需求（变更留痕由 audit 承担）；全库仅 items / sales_order
+    # 声明 revision_policy。故由 expected 下调为 optional，避免为过宽基线臆造 revision_policy。
+    revision: optional
+  auxiliary:
+    audit: expected
+    numbering: optional
+    state_machine: not_applicable
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  system_entity:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  security_entity:
+    audit: expected
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  relationship:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  meta_object:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+  internal_anchor:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: optional
+    reversible: optional
+    soft_delete: not_applicable
+    revision: optional
+  receipt_anchor:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: optional
+    reversible: optional
+    soft_delete: not_applicable
+    revision: optional
+  shipment_anchor:
+    audit: required
+    numbering: optional
+    state_machine: optional
+    posting: optional
+    reversible: optional
+    soft_delete: not_applicable
+    revision: optional
+  test:
+    audit: optional
+    numbering: optional
+    state_machine: not_applicable
+    posting: not_applicable
+    reversible: not_applicable
+    soft_delete: not_applicable
+    revision: optional
+
+# 逐对象豁免（仅登记语义上确不应具备的能力；理由必填，审计产物原样带出）
+waivers:
+  asset_task:
+    state_machine: "执行事实扩展（task 1:1 扩展），无状态字段；状态由 task 承载"
+  equipment_installation:
+    state_machine: "设备安装占用区间事实（active 表达未拆卸），无状态字段"
+  production_task:
+    state_machine: "生产报工事实扩展，无状态字段；状态由 task 承载"
+  project_structure_baseline:
+    state_machine: "BOM 结构时点快照指针（只读事实），无状态字段"
+  transport_handover:
+    state_machine: "月台交接活动事实记录（不产账、不建任务），无状态字段"
+  warehouse_task:
+    state_machine: "仓储任务物理事实（task 1:1 扩展），无状态字段；状态由 task 承载"
+
+# 对象级语义不适用：与 waivers（expected 缺口的显式豁免）不同，这些条目不计入 total / missing。
+not_applicable_objects:
+  # 无状态机的子明细（随父对象流转）
+  interview_participants:
+    state_machine: "面试官关联子明细，状态随 interview 父单流转"
+    numbering: "子明细无独立单据编号"
+  offer_revisions:
+    state_machine: "offer 版本历史子明细，状态随 offer 主表"
+    numbering: "版本记录子明细无独立单据编号"
+  payroll_result_line:
+    state_machine: "薪资结果行子明细，状态随薪资批次"
+    numbering: "薪资结果行无独立单据编号"
+  retail_payment:
+    state_machine: "零售收款子明细，状态随零售交易"
+    numbering: "收款记录无独立单据编号"
+  # 事实/结果/事件/流水记录（无状态机、无单据编号）
+  adjustment:
+    state_machine: "调整记录（事实/结果流水），无独立生命周期状态"
+    numbering: "无单据编号需求"
+  attendance_punch_record:
+    state_machine: "考勤打卡事件流，append-only 事实记录"
+    numbering: "无单据编号需求"
+  benefit_contribution:
+    state_machine: "福利缴纳明细/计算事实，无独立状态机"
+    numbering: "无单据编号需求"
+  calc_detail:
+    state_machine: "计算明细事实，无生命周期状态"
+    numbering: "无单据编号需求"
+  cumulative_usage:
+    state_machine: "累计用量汇总事实，无生命周期状态"
+    numbering: "无单据编号需求"
+  device_event:
+    state_machine: "设备事件流水，append-only 事实记录"
+    numbering: "无单据编号需求"
+  equipment_downtime:
+    state_machine: "设备停机事实记录，无独立状态机"
+    numbering: "无单据编号需求"
+  hu_transaction:
+    state_machine: "包装单元台账行，过账随父单据"
+    numbering: "台账行无单据编号需求"
+  measurement_record:
+    state_machine: "计量读数事实记录，无生命周期状态"
+    numbering: "无单据编号需求"
+  overtime_record:
+    state_machine: "加班事实记录，无独立状态机"
+    numbering: "无单据编号需求"
+  workflow_run:
+    state_machine: "工作流执行实例日志，状态由引擎承载"
+    numbering: "无单据编号需求"
+  allocation_result:
+    state_machine: "分配计算结果事实，active/invalid 仅随重算作废，无生命周期状态机"
+    numbering: "分配计算结果，无单据编号"
+  calc_result:
+    state_machine: "计算结果事实（定价候选），active/invalid 仅随重算作废，无生命周期状态机"
+    numbering: "计算结果，无单据编号"
+  benefit_enrollment_dependent:
+    state_machine: "参保附属开关记录（active_status），无生命周期状态机"
+    numbering: "福利参保附属记录，无单据编号"
+  classification_review:
+    state_machine: "分类复核历史事实（用 trigger_type/result 表达，schema 不设 status），无状态机"
+  mobility_document:
+    numbering: "外部行政文书来号（doc_no 可空），非自身编号"
+  engagement:
+    numbering: "外包/合作主数据，无单据编号"
+  external_worker_invoice:
+    numbering: "外部用工结算记录，无单据编号"
+  journey_task:
+    numbering: "旅程任务子项，无单据编号"
+  piece_rate_warning:
+    state_machine: "计件稽核结果快照（仅 severity WARN/BLOCK，先删后插），无生命周期状态机"
+    numbering: "计件预警记录，无单据编号"
+  sales_quotation_conversion:
+    state_machine: "报价转订单转化事实（只读），无状态字段与状态机"
+    numbering: "报价转单记录，无单据编号"
+  social_insurance_city:
+    state_machine: "社保城市字典级 BO（ACTIVE/INACTIVE 开关），无状态机"
+    numbering: "社保城市配置，无单据编号"
+  # 审批/排班/任务/盘点/快照类 document：无编号字段，不需自动编号
+  absence_certification:
+    numbering: "证明材料附件类单据，无业务编号需求"
+  absence_request:
+    numbering: "请假申请审批单，无业务编号需求"
+  asset_task:
+    numbering: "资产任务单据，无业务编号需求"
+  attendance_exception_appeal:
+    numbering: "考勤异常申诉单，无业务编号需求"
+  attendance_makeup_request:
+    numbering: "补卡申请单，无业务编号需求"
+  attendance_payroll_input:
+    numbering: "考勤薪资输入单，无业务编号需求"
+  attendance_period_summary:
+    numbering: "考勤周期汇总单，无业务编号需求"
+  attendance_schedule:
+    numbering: "排班计划单，无业务编号需求"
+  attendance_shift_swap:
+    numbering: "换班申请单，无业务编号需求"
+  background_check:
+    numbering: "背调任务单，无业务编号需求"
+  benefit_enrollment:
+    numbering: "福利参保单，无业务编号需求"
+  benefit_enrollment_window:
+    numbering: "参保窗口配置单，无业务编号需求"
+  cash_drawer_session:
+    numbering: "钱箱班次会话，无业务编号需求"
+  change_request:
+    numbering: "变更申请单，无业务编号需求"
+  demand_allocation:
+    numbering: "需求分配单，无业务编号需求"
+  equipment_installation:
+    numbering: "设备安装事实扩展单据，无业务编号需求"
+  global_assignment:
+    numbering: "全局指派单，无业务编号需求"
+  interview:
+    numbering: "面试安排单，无业务编号需求"
+  overtime_request:
+    numbering: "加班申请单，无业务编号需求"
+  payroll_period:
+    numbering: "薪资周期单，无业务编号需求"
+  payroll_result_batch:
+    numbering: "薪资核算批次单，无业务编号需求"
+  person_identification:
+    numbering: "人员身份识别单，无业务编号需求"
+  piece_rate_record:
+    numbering: "计件记录单，无业务编号需求"
+  production_task:
+    numbering: "生产任务单据，无业务编号需求"
+  project_structure_baseline:
+    numbering: "BOM 快照指针，无业务编号需求"
+  promotion:
+    numbering: "促销活动单，无业务编号需求"
+  retail_transaction:
+    numbering: "零售交易记录单，无业务编号需求"
+    reversible: "doc_effect.reversal=false + reversal_waiver：交易作废由 retail_transaction.void 新建反向交易（reversal_of_transaction_id）承接并回冲库存，不声明通用过账逆向面"
+  retail_return:
+    reversible: "doc_effect.reversal=false + reversal_waiver：退货冲正由 retail_return.reverse 新建冲正单（reversal_of_return_id）承接并回冲库存/退款，不声明通用过账逆向面"
+  store_day_close:
+    numbering: "门店日结单，无业务编号需求"
+  store_receipt_note:
+    numbering: "门店收货便签单，无业务编号需求"
+  store_shift:
+    numbering: "门店班次单，无业务编号需求"
+  store_stock_clearance:
+    numbering: "门店清仓单，无业务编号需求"
+  task_exception:
+    numbering: "任务异常单，无业务编号需求"
+  transport_handover:
+    numbering: "月台交接事实记录，无业务编号需求"
+  warehouse_task:
+    numbering: "仓储任务单据，无业务编号需求"
+  work_plan_forecast:
+    numbering: "工作计划预测单，无业务编号需求"
+  # 派生 reversible 的 doc_flow 前置不适用：以下对象不是 doc_flow 消耗池 source_bo
+  # （目标侧 / 非 doc_flow 文档 / 冲销由反向单或声明原语承接），补 doc_flow.pools 会臆造源池。
+  delivery:
+    reversible: "doc_effect.reversal=false + reversal_waiver：红冲经销售退货/收货反冲单据承接（reverse_delivery 仅关闭原单），不声明通用过账逆向面"
+  rebate_settlement_run:
+    reversible: "doc_effect.reversal=false + reversal_waiver：批处理运行日志不承载可冲销账务事实，结算冲销由 rebate_settlement 承载"
+  inventory_adjustment:
+    reversible: "库存调整不参与单据流（doc_flow_reconcile._NON_DOC_FLOW_DOC_TYPES 明确非 doc_flow 对象）；红冲由 doc_effect 原语 inventory_reverse_* 执行，无消费边可冲"
+  inventory_count:
+    reversible: "盘点单不参与单据流（_NON_DOC_FLOW_DOC_TYPES）；doc_effect.reversal=false + reversal_waiver 委派 inventory_adjustment 反向调整单承载更正"
+  sales_quotation:
+    reversible: "schema 注释明确报价→订单走复制式转化，不注册 doc_flow；posting_state=accepted 为业务接受态非账务过账"
+  purchase_order:
+    reversible: "posting_state=confirmed 为订单确认业务态非账务过账；单据流消耗由 purchase_order_schedule / receipt_line 源池承载"
+  transfer_shipment:
+    reversible: "doc_effect.reversal=false + reversal_waiver：红冲由父单 transfer_order 统一编排；调拨消耗池登记在 transfer_order_line"
+  vendor_invoice:
+    reversible: "发票行是 doc_flow 目标侧（source_bo=schedule/receipt/consignment_settlement_line），红字冲减通过 red_ink_edge 回冲原来源边，自身不注册源池"
+  grir_accrual_run:
+    reversible: "冲销由 doc_effect.reversal create_document 生成反向预提运行（grir_accrual_reversal_run），无库存/消耗边，doc_flow 不适用"
+  rebate_accrual:
+    reversible: "doc_effect 仅声明 reversal（无 posting 原语），冲销由 rebate_actions 台账状态迁移（无库存边），doc_flow 不适用"
+  rebate_settlement:
+    reversible: "冲销由 rebate_actions 写 credit/debit note 原语（无库存边），doc_flow 不适用"
+  consignment_consumption:
+    reversible: "寄售消耗确认产生库存事务但不注册 doc_flow 消耗池（寄售结算行 consignment_settlement_line 才登记 ap_match 池）"
+  receipt_line:
+    reversible: "行对象过账/红冲随收货单头 receipt 联动（reversal_waiver delegated_to=receipt），不独立承载通用逆向编排；doc_flow 池已声明"
+  # 系统/派生/只追加视图，不适用业务审计
+  signature_event:
+    audit: "签署事件流（append-only 唯一事实源），审计与事件流等价"
+  permission_resource:
+    audit: "权限表视图（view over permissions），非独立实体"
+  permission_resource_inheritance:
+    audit: "权限继承规则视图（view over data_permission_rules），非独立实体"
+  permission_set_dimension_scopes:
+    audit: "权限集维度范围视图（alias of permission_set_dimension_scope），非独立实体"
+
+# 服务层自管能力例外：声明仍由服务层承担（不迁声明），审计产物带出理由
+service_managed_exceptions:
+  customer_invoice:
+    posting: "过账（submitted→posted）由 customer_invoice 服务 + 守卫执行；声明 document.posting_state 会启用声明式过账锁（见 schema 注释），暂不迁；取号已声明顶层 numbering（DocumentNumberService 读取）"
+  kb_article:
+    state_machine: "日志/投影对象不补 document 画像（schema 注明）；状态流转由 kb_article_service._require_status/submit_review/publish/archive 守卫，draft→in_review→published→archived"
+  job_application:
+    state_machine: "schema 注明不声明 transitions；阶段（stage）由 recruiting_service.move_application_stage/_apply_stage_change CAS 推进（APPLIED→SCREENING→OFFER→ACCEPTED/HIRED/REJECTED/WITHDRAWN）"
+  gig_assignment:
+    numbering: "服务层取号（assignment_no，gig_assignment_service.create_assignment 生成 GIG-{uuid10}），未走声明式 DocumentNumberService"
+  internal_opportunity:
+    numbering: "服务层取号（opportunity_no，internal_opportunity_service.create_opportunity 生成 OPP-{type}-{uuid10}），未走声明式 DocumentNumberService"
+  journey:
+    numbering: "服务层取号（journey_no，journey_service.create_journey 生成 JNY-{type}-{uuid10}），未走声明式 DocumentNumberService"
+  person_document:
+    numbering: "服务层取号（document_no，employee_self_service_service 按 {number_prefix}-{request_no} 生成），未走声明式 DocumentNumberService"
+  retail_return:
+    numbering: "服务层取号（return_no，retail_return_service.create_return 生成 RT-{store_id}-{yyyymmdd}-{local_seq}，冲销 RT-...-RV{seq}），未走声明式 DocumentNumberService"
+  delivery:
+    numbering: "document.number_field=delivery_no 已声明；取号由 shipment_service.allocate_delivery_no 服务层执行，未迁 DocumentNumberService"
+  signature_request:
+    numbering: "服务层取号（request_no），未走声明式 DocumentNumberService"
+  supplier_response:
+    numbering: "服务层取号（response_no），未走声明式 DocumentNumberService"
+  task_group:
+    numbering: "服务层取号（group_no），未走声明式 DocumentNumberService"
+  transport_appointment:
+    numbering: "服务层取号（appointment_no），未走声明式 DocumentNumberService"

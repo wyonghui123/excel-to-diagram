@@ -424,3 +424,8 @@ category_config:
   update_permission: internal_opportunity:update
   delete_permission: internal_opportunity:delete
   owner_auto_permission: false
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: published, label: "已发布", category: normal, seq: 2}
+  - {code: closed, label: "已关闭", category: terminal, seq: 3}

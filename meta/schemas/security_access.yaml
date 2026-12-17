@@ -23,6 +23,12 @@ description: 外部人员门禁 / 系统 / 网络权限的授予与回收记录
 display_name_field: access_no
 aspects: [audit_aspect]
 
+numbering:
+  id: acc
+  no_field: access_no
+  date_field: granted_at
+  fallback_sequence_code: ACC
+
 semantics:
   meaning: 外部人员门禁与系统权限
   category: transactional
@@ -280,3 +286,19 @@ indexes:
     name: idx_security_access_worker_status
 
 relations: []
+
+states:
+  - {code: pending, label: "待生效", category: initial, seq: 1}
+  - {code: active, label: "生效中", category: normal, seq: 2}
+  - {code: suspended, label: "已暂停", category: normal, seq: 3}
+  - {code: revoked, label: "已回收", category: terminal, seq: 4}
+  - {code: expired, label: "已过期", category: terminal, seq: 5}
+
+seeds:
+  numbering:
+    code: ACC
+    name: 门禁权限编号
+    pattern: 'ACC-{DATE:yyyymm}-{SEQ:4}'
+    date_field: granted_at
+    start_value: 1
+    on_exhaust: error
