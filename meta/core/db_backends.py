@@ -21,9 +21,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional, Tuple
 from urllib.parse import unquote, urlsplit
@@ -51,6 +53,16 @@ __all__ = [
     'ENV_TEST_PG_STATEMENT_TIMEOUT_MS',
     'ENV_TEST_PG_SCHEMA_TTL_HOURS',
     'ENV_TEST_PG_APP_NAME',
+    'ENV_AGENT_SLOT',
+    'ENV_SM_SLOT',
+    'ENV_AGENT_PORT',
+    'ENV_BACKEND_PORT',
+    'SLOT_PORT_STRIDE',
+    'DEFAULT_SLOT',
+    'resolve_slot_id',
+    'pg_slot_schema_prefix',
+    'pg_slot_application_name',
+    'pg_slot_isolation',
     'BackendCapabilities',
     'BackendProfile',
     'BACKEND_PROFILES',
@@ -133,6 +145,18 @@ DEFAULT_TEST_COMPAT = True
 DEFAULT_PG_STATEMENT_TIMEOUT_MS = 15000
 DEFAULT_PG_SCHEMA_TTL_HOURS = 6
 DEFAULT_PG_APP_NAME = 'meta-test'
+
+# 多 Agent 槽位 PG 隔离（P1-4）：
+# - 槽位编号来源优先级: AGENT_SLOT / SM_SLOT -> BACKEND_PORT/AGENT_PORT 按 ports.json
+#   基准端口 + 步长 20 反推 -> 默认 0（共享槽）；
+# - schema 前缀: slot0 保持 profile.test_schema_prefix ('t_')，slotN 为 't_slotN_'；
+# - application_name 带 '-slotN' 后缀，便于 pg_stat_activity 归因。
+ENV_AGENT_SLOT = 'AGENT_SLOT'
+ENV_SM_SLOT = 'SM_SLOT'
+ENV_AGENT_PORT = 'AGENT_PORT'
+ENV_BACKEND_PORT = 'BACKEND_PORT'
+SLOT_PORT_STRIDE = 20
+DEFAULT_SLOT = 0
 
 
 class BackendConfigError(ValueError):
@@ -454,6 +478,11 @@ PG_INCOMPATIBLE_SQL_PATTERNS: Tuple[Tuple[Any, str], ...] = (
     (re.compile(r"\bINSERT\s+OR\s+(?:REPLACE|IGNORE)\b", re.I), "INSERT OR REPLACE/IGNORE"),
     (re.compile(r"\bdatetime\s*\(\s*['\"]now['\"]", re.I), "datetime('now')"),
     (re.compile(r"\bstrftime\s*\(", re.I), "strftime()"),
+    # [P1-7] PgBouncer transaction pooling 契约：新迁移禁止会话级 SET / advisory lock
+    (re.compile(r"^\s*SET\s+(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)", re.I | re.M),
+     "session-level SET (use SET LOCAL)"),
+    (re.compile(r"\bpg_(?:try_)?advisory_(?:un)?lock(?:_all)?\s*\(", re.I),
+     "session-level pg_advisory_lock() (use pg_advisory_xact_lock)"),
 )
 
 
@@ -750,6 +779,104 @@ def validate_test_dsn(dsn: Optional[str] = None,
             )
         non_test_acknowledged = True
     info['non_test_acknowledged'] = non_test_acknowledged
+    return info
+
+
+# ---------------------------------------------------------------------------
+# 多 Agent 槽位 PG 隔离（P1-4）
+# ---------------------------------------------------------------------------
+
+def _ports_json_backend_port() -> Optional[int]:
+    """读取 scripts/ports.json 的 backend 基准端口（唯一真源，不硬编码）。"""
+    ports_file = Path(__file__).resolve().parents[2] / 'scripts' / 'ports.json'
+    try:
+        with open(ports_file, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        return int(data['backend'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def resolve_slot_id(env: Optional[Mapping[str, str]] = None) -> int:
+    """解析多 Agent 槽位编号（slot0 共享，slot1+ 私有沙箱）。"""
+    environ = os.environ if env is None else env
+    for name in (ENV_AGENT_SLOT, ENV_SM_SLOT):
+        raw = environ.get(name)
+        if raw is None or not str(raw).strip():
+            continue
+        try:
+            value = int(str(raw).strip())
+        except ValueError as exc:
+            raise BackendConfigError(
+                '%s 必须是整数槽位编号，收到: %r' % (name, raw)
+            ) from exc
+        if value < 0:
+            raise BackendConfigError('%s 不能为负数: %r' % (name, raw))
+        return value
+    base_port = _ports_json_backend_port()
+    if base_port is not None:
+        for name in (ENV_BACKEND_PORT, ENV_AGENT_PORT):
+            raw = environ.get(name)
+            if raw is None or not str(raw).strip():
+                continue
+            try:
+                port = int(str(raw).strip())
+            except ValueError:
+                continue
+            if port >= base_port and (port - base_port) % SLOT_PORT_STRIDE == 0:
+                return (port - base_port) // SLOT_PORT_STRIDE
+    return DEFAULT_SLOT
+
+
+def pg_slot_schema_prefix(slot: Optional[int] = None,
+                          env: Optional[Mapping[str, str]] = None) -> str:
+    """PG 测试 schema 前缀：slot0 = 't_'，slotN = 't_slotN_'。"""
+    value = resolve_slot_id(env) if slot is None else slot
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise BackendConfigError('槽位编号必须是非负整数，收到: %r' % (value,))
+    base = BACKEND_PROFILES[BACKEND_PG].test_schema_prefix or 't_'
+    if value == DEFAULT_SLOT:
+        return base
+    stem = base.rstrip('_')
+    return '%s_slot%d_' % (stem, value)
+
+
+def pg_slot_application_name(slot: Optional[int] = None,
+                             base: Optional[str] = None,
+                             env: Optional[Mapping[str, str]] = None) -> str:
+    """PG application_name 的槽位后缀（base-slotN）。"""
+    environ = os.environ if env is None else env
+    value = resolve_slot_id(environ) if slot is None else slot
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise BackendConfigError('槽位编号必须是非负整数，收到: %r' % (value,))
+    name_base = base or environ.get(ENV_TEST_PG_APP_NAME) or DEFAULT_PG_APP_NAME
+    return ('%s-slot%d' % (name_base, value))[:52]
+
+
+def pg_slot_isolation(env: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """返回槽位 PG 隔离信息（schema 前缀 / application_name / 测试库名）。
+
+    测试库名仅取 DSN 的 database 字段，不含任何凭证，可直接写入注册表/日志。
+    """
+    environ = os.environ if env is None else env
+    slot = resolve_slot_id(environ)
+    info: Dict[str, Any] = {
+        'slot': slot,
+        'schema_prefix': pg_slot_schema_prefix(slot),
+        'application_name': pg_slot_application_name(slot, env=environ),
+        'test_database': None,
+    }
+    dsn = environ.get(ENV_TEST_PG_DSN)
+    if not dsn:
+        for alias in ENV_TEST_PG_DSN_ALIASES:
+            dsn = environ.get(alias)
+            if dsn:
+                break
+    if dsn:
+        try:
+            info['test_database'] = parse_dsn(dsn)['database']
+        except BackendConfigError:
+            info['test_database'] = None
     return info
 
 

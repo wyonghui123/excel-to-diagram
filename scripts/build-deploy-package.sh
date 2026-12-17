@@ -34,6 +34,26 @@ cleanup() {
 }
 
 # ============================================================
+# [P1-1] 发布前 PG 产物链校验（缺一不发布）
+# 校验 generated_schema_pg.sql 无漂移 + validate_deploy_topology 通过，
+# 通过后生成标记 $BUILD_DIR/PG_ARTIFACTS_VERIFIED.json 随包发布。
+# ============================================================
+verify_pg_artifacts() {
+    log_info "校验 PG 发布产物 (generated_schema_pg.sql + deploy_topology)..."
+    local marker="${BUILD_DIR}/PG_ARTIFACTS_VERIFIED.json"
+    local python_bin="${PYTHON_BIN:-python3}"
+    if ! "$python_bin" "${PROJECT_ROOT}/tools/verify_release_pg_artifacts.py" --output "$marker"; then
+        log_fail "PG 发布产物校验失败，中止发布包构建"
+        exit 1
+    fi
+    if [[ ! -f "$marker" ]]; then
+        log_fail "PG 产物通过标记未生成: $marker"
+        exit 1
+    fi
+    log_pass "PG 发布产物校验通过"
+}
+
+# ============================================================
 # 构建前端
 # ============================================================
 build_frontend() {
@@ -200,6 +220,11 @@ copy_scripts_and_config() {
     mkdir -p "$BUILD_DIR/scripts"
     if [[ -d "${PROJECT_ROOT}/scripts" ]]; then
         cp "${PROJECT_ROOT}/scripts/"*.sh "$BUILD_DIR/scripts/" 2>/dev/null || true
+        # 公共 shell helper（P1-3: scripts/lib/pg_ops_common.sh 等）
+        if [[ -d "${PROJECT_ROOT}/scripts/lib" ]]; then
+            mkdir -p "$BUILD_DIR/scripts/lib"
+            cp -r "${PROJECT_ROOT}/scripts/lib/"* "$BUILD_DIR/scripts/lib/" 2>/dev/null || true
+        fi
     fi
     
     # 复制配置文件
@@ -223,6 +248,8 @@ create_manifest() {
 version: "v${VERSION}"
 released_at: "${current_date}"
 built_by: "build-deploy-package.sh"
+pg_artifacts_verified: true
+pg_artifacts_marker: "PG_ARTIFACTS_VERIFIED.json"
 
 changes:
   - "自动构建 $(date '+%Y-%m-%d %H:%M:%S')"
@@ -319,6 +346,7 @@ main() {
     echo ""
     
     cleanup
+    verify_pg_artifacts
     build_frontend
     copy_backend
     copy_migrations

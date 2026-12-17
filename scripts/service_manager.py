@@ -270,6 +270,30 @@ def _registry_prune_idle(data: dict, idle_seconds: int = 600) -> tuple[dict, int
     return data, removed
 
 
+def _slot_backend_info(slot: int) -> dict:
+    """[P1-4] 槽位后端 / PG 隔离信息（写入注册表；仅含库名，不含 DSN 凭证）。"""
+    env = dict(os.environ)
+    env["AGENT_SLOT"] = str(slot)
+    info = {
+        "db_backend": (env.get("DB_BACKEND") or "sqlite").strip().lower() or "sqlite",
+        "pg_schema_prefix": None,
+        "pg_application_name": None,
+        "pg_test_database": None,
+    }
+    try:
+        if str(PROJECT_ROOT) not in sys.path:
+            sys.path.insert(0, str(PROJECT_ROOT))
+        from meta.core import db_backends as _db
+        info["db_backend"] = _db.resolve_runtime_backend(env=env)
+        pg_info = _db.pg_slot_isolation(env=env)
+        info["pg_schema_prefix"] = pg_info["schema_prefix"]
+        info["pg_application_name"] = pg_info["application_name"]
+        info["pg_test_database"] = pg_info.get("test_database")
+    except Exception as exc:  # noqa: BLE001 - 体检信息失败不阻断登记
+        info["error"] = str(exc)
+    return info
+
+
 def _registry_register(services: dict, slot: int | None = None,
                        instance: dict | None = None) -> None:
     """登记本会话端口归属并刷新心跳。services: {svc_name: port}
@@ -293,12 +317,14 @@ def _registry_register(services: dict, slot: int | None = None,
                 entry["services"] = kept
             else:
                 del data["sessions"][sid]
+    entry_slot = SESSION_SLOT if slot is None else slot
     entry = {
-        "slot": SESSION_SLOT if slot is None else slot,
+        "slot": entry_slot,
         "pid": os.getpid(),
         "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "heartbeat": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "services": services,
+        "db_backend_info": _slot_backend_info(int(entry_slot)),
     }
     if instance:
         entry["instance"] = instance
@@ -1625,6 +1651,13 @@ def acquire_session_command(slot: int | None = None) -> int:
     print("  验证脚本/浏览器指向 (env 方式, PlaywrightCLI 已支持):")
     print(f"    BACKEND_PORT={be}  VITE_PORT={fe}  SM_SLOT={slot}")
     print()
+    backend_info = _slot_backend_info(slot)
+    print("  PG 隔离 (P1-4, 按 DB_BACKEND 生效):")
+    print(f"    db_backend={backend_info.get('db_backend')}  "
+          f"schema 前缀={backend_info.get('pg_schema_prefix')}  "
+          f"application_name={backend_info.get('pg_application_name')}")
+    print(f"    PG 测试库: {backend_info.get('pg_test_database') or '(未设置 PG_TEST_DSN)'}")
+    print()
     print("  用完后释放 (停止沙箱服务并摘除注册):")
     print(f"    python scripts/service_manager.py release-session --slot {slot}")
     return 0
@@ -2076,8 +2109,13 @@ def doctor_command(fix: bool = False) -> int:
     for sid, e in sorted(active.items(), key=lambda kv: (kv[1].get("slot", 0), kv[0])):
         svc_ports = "  ".join(f"{k}={v}" for k, v in sorted((e.get("services") or {}).items()))
         mine = " ← 本会话" if sid == SESSION_ID else ""
+        backend_info = e.get("db_backend_info") or {}
+        pg_note = ""
+        if backend_info.get("db_backend") == "pg":
+            pg_note = (f"  pg_db={backend_info.get('pg_test_database') or '-'}"
+                       f" pg_prefix={backend_info.get('pg_schema_prefix') or '-'}")
         print(f"  {sid}  slot={e.get('slot')}  pid={e.get('pid')}  "
-              f"hb={_registry_age_minutes(e)}前  {svc_ports}  {mine}")
+              f"hb={_registry_age_minutes(e)}前  {svc_ports}{pg_note}  {mine}")
     if not active:
         print("  (空 — 所有服务均未登记归属, 孤儿对账按无主处理)")
     # 刷新本会话心跳 (仅当已登记)

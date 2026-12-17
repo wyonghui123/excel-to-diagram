@@ -9,6 +9,9 @@ set -euo pipefail
 # 配置
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/../config/environment/server-prod.toml"
+
+# 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
+source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
 APP_DIR="/opt/app"
 STATE_DIR="$APP_DIR/state"
 LOG_DIR="$APP_DIR/shared/logs"
@@ -194,29 +197,23 @@ resolve_repo_root() {
     fi
 }
 
-# 解析数据库后端 (统一入口 meta.core.pg_ops.dispatch_backend)
-resolve_db_backend() {
+# 初始化公共 helper 的 python / repo_root 覆盖项
+pg_ops_env_init() {
     local py_path
     py_path=$(get_config "dependencies.python" "binary" 2>/dev/null || true)
     if [[ -z "$py_path" ]]; then py_path="${PYTHON_BIN:-python3}"; fi
-    local repo_root
-    repo_root=$(resolve_repo_root)
-    local backend=""
-    backend=$(cd "$repo_root" 2>/dev/null && PYTHONPATH="$repo_root" "$py_path" -c \
-        "from meta.core.pg_ops import dispatch_backend; print(dispatch_backend())" 2>/dev/null || true)
-    if [[ -z "$backend" ]]; then backend="${DB_BACKEND:-sqlite}"; fi
-    echo "$backend"
+    PG_OPS_PYTHON="$py_path"
+    PG_OPS_REPO_ROOT="$(resolve_repo_root)"
+    export PG_OPS_PYTHON PG_OPS_REPO_ROOT
 }
 
 # 检查 PostgreSQL 数据库 (§3.13 #7: 委托 meta.core.pg_ops health)
 check_database_pg() {
-    local py_path
-    py_path=$(get_config "dependencies.python" "binary" 2>/dev/null || true)
-    if [[ -z "$py_path" ]]; then py_path="${PYTHON_BIN:-python3}"; fi
-    local repo_root
-    repo_root=$(resolve_repo_root)
+    local py_path repo_root
+    py_path="$(pg_ops_python)"
+    repo_root="$(pg_ops_repo_root)"
     local output="" rc=0
-    output=$(cd "$repo_root" && PYTHONPATH="$repo_root" "$py_path" -m meta.core.pg_ops health --json 2>&1) || rc=$?
+    output=$(pg_ops_cli health --json 2>&1) || rc=$?
     if [[ -z "$output" || "${output:0:1}" != "{" ]]; then
         add_check "PostgreSQL 健康检查" "FAIL" "pg_ops health 执行失败(rc=$rc): ${output:-无输出}" "repo:$repo_root"
         return 1
@@ -514,6 +511,8 @@ main() {
     # 确保日志目录存在
     mkdir -p "$LOG_DIR"
     mkdir -p "$STATE_DIR"
+
+    pg_ops_env_init
     
     if [[ "$json_only" != "true" ]]; then
         echo ""

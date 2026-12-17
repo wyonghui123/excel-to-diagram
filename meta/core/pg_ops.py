@@ -639,6 +639,11 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog='meta.core.pg_ops')
     sub = parser.add_subparsers(dest='command', required=True)
 
+    p_backend = sub.add_parser('backend', help='输出运行时数据库后端 (sqlite|pg)')
+
+    p_mask = sub.add_parser('mask-dsn', help='DSN 脱敏输出')
+    p_mask.add_argument('--dsn', default=None)
+
     p_health = sub.add_parser('health', help='PG 健康检查')
     p_health.add_argument('--dsn', default=None)
     p_health.add_argument('--role', default=ROLE_OPS)
@@ -662,6 +667,17 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == 'backend':
+            print(dispatch_backend())
+            return 0
+
+        if args.command == 'mask-dsn':
+            value = args.dsn
+            if value is None:
+                value = os.environ.get(ENV_RUNTIME_PG_DSN, '')
+            print(mask_dsn(value))
+            return 0
+
         if args.command == 'health':
             report = pg_health_checks(dsn=args.dsn, role=args.role)
             if args.json:

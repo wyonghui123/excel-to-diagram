@@ -223,11 +223,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='校验 deploy_topology.yaml 数据库后端声明')
     parser.add_argument('--file', default=str(DEFAULT_TOPOLOGY))
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--print-backend', metavar='TARGET', default=None,
+                        help='输出指定 target 声明的 backend（供脚本按拓扑分派）')
     args = parser.parse_args(argv)
     path = Path(args.file)
     if not path.is_file():
         print(f'[FAIL] 文件不存在: {path}', file=sys.stderr)
         return 1
+    if args.print_backend:
+        try:
+            import yaml  # type: ignore
+            cfg = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        except Exception as exc:  # noqa: BLE001
+            print(f'[FAIL] 解析失败: {exc}', file=sys.stderr)
+            return 1
+        target = cfg.get(args.print_backend) if isinstance(cfg, dict) else None
+        backend = target.get('backend') if isinstance(target, dict) else None
+        if not backend:
+            print(f'[FAIL] target 未声明 backend: {args.print_backend}', file=sys.stderr)
+            return 1
+        print(str(backend).strip())
+        return 0
     try:
         cfg, errors = load_and_validate(path)
     except Exception as exc:  # noqa: BLE001

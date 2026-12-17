@@ -72,11 +72,16 @@ def _schema_ttl_hours() -> float:
     return max(0.0, value)
 
 
+def _schema_prefix() -> str:
+    """[P1-4] 当前槽位的测试 schema 前缀（slot0='t_'，slotN='t_slotN_'）。"""
+    return _db.pg_slot_schema_prefix()
+
+
 def _app_name_base() -> str:
     base = os.environ.get(_db.ENV_TEST_PG_APP_NAME) or _db.DEFAULT_PG_APP_NAME
     worker = os.environ.get('PYTEST_XDIST_WORKER') or ('pid%s' % os.getpid())
-    slot = os.environ.get('AGENT_PORT') or 'slot0'
-    return ('%s-%s-%s' % (base, worker, slot))[:52]
+    slot = _db.resolve_slot_id()
+    return ('%s-%s-slot%d' % (base, worker, slot))[:52]
 
 
 def _dsn_parts() -> dict:
@@ -143,10 +148,13 @@ def sweep_orphan_schemas() -> int:
     遗留不自动删除，避免误删其他并发会话正在使用的 schema。
     """
     profile = _profile()
-    prefix = profile.test_schema_prefix or 't_'
+    base_prefix = profile.test_schema_prefix or 't_'
+    prefix = _schema_prefix()
     ttl_hours = _schema_ttl_hours()
     if ttl_hours <= 0:
         return 0
+    # slot0 的 't_' 前缀会匹配到其他槽位的 't_slotN_'，清扫时显式排除
+    other_slot_re = re.compile(r'^%s%s\d+_' % (re.escape(base_prefix), 'slot'))
     like = prefix.replace('_', r'\_') + '%'
     now = datetime.now(timezone.utc)
     dropped = 0
@@ -159,6 +167,8 @@ def sweep_orphan_schemas() -> int:
         )
         rows = cur.fetchall()
         for name, comment in rows:
+            if prefix == base_prefix and other_slot_re.match(name):
+                continue
             m = _SCHEMA_CREATED_AT_RE.search(comment or '')
             if not m:
                 continue
@@ -222,8 +232,7 @@ def make_ds(tmp_path, filename: str):
 
     _PG_DS_USED = True
 
-    profile = _profile()
-    prefix = profile.test_schema_prefix or 't_'
+    prefix = _schema_prefix()
     schema = prefix + uuid.uuid4().hex[:12]
     cur = _admin().cursor()
     try:

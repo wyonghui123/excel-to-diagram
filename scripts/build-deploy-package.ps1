@@ -65,6 +65,24 @@ if (Test-Path $BuildDir) { Remove-Item $BuildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $BuildDir | Out-Null
 
 # ============================================================
+# Step 0.5: [P1-1] PG release artifacts verification (fail-closed)
+# ============================================================
+Write-Info "Step 0.5: Verify PG release artifacts..."
+$VerifyTool = Join-Path $ProjectRoot "tools\verify_release_pg_artifacts.py"
+$PgMarker = Join-Path $BuildDir "PG_ARTIFACTS_VERIFIED.json"
+$pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+if (-not (Test-Path $VerifyTool) -or -not $pythonCmd) {
+    Write-Fail "PG artifact verifier or python not found - aborting release"
+    exit 1
+}
+& python $VerifyTool --output $PgMarker
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $PgMarker)) {
+    Write-Fail "PG artifact verification failed (generated_schema_pg.sql / deploy_topology) - aborting release"
+    exit 1
+}
+Write-Pass "PG artifacts verified (marker: PG_ARTIFACTS_VERIFIED.json)"
+
+# ============================================================
 # Step 1: Frontend (dist/)
 # ============================================================
 Write-Info "Step 1: Frontend..."
@@ -211,6 +229,13 @@ $ScriptsSrc = Join-Path $ProjectRoot "scripts"
 if (Test-Path $ScriptsSrc) {
     Get-ChildItem $ScriptsSrc -Filter "*.sh" | Copy-Item -Destination $ScriptsDist -Force
     Get-ChildItem $ScriptsSrc -Filter "*.ps1" | Copy-Item -Destination $ScriptsDist -Force
+    # 公共 shell helper（P1-3: scripts/lib/pg_ops_common.sh 等）
+    $LibSrc = Join-Path $ScriptsSrc "lib"
+    if (Test-Path $LibSrc) {
+        $LibDist = Join-Path $ScriptsDist "lib"
+        New-Item -ItemType Directory -Path $LibDist -Force | Out-Null
+        Copy-Item "$LibSrc\*" $LibDist -Recurse -Force
+    }
     Write-Pass "Scripts copied"
 }
 
@@ -255,6 +280,8 @@ version: "v$Version"
 released_at: "$(Get-Date -Format "yyyy-MM-ddTHH:mm:sszzz")"
 built_by: "build-deploy-package.ps1"
 build_host: "$env:COMPUTERNAME"
+pg_artifacts_verified: true
+pg_artifacts_marker: "PG_ARTIFACTS_VERIFIED.json"
 
 git:
   branch: "$gitBranch"

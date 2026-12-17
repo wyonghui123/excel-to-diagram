@@ -43,6 +43,32 @@ from meta.core.table_name_validator import validate_table_name
 
 _DOLLAR_QUOTE_RE = re.compile(r'\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$')
 
+# ---------------------------------------------------------------------------
+# [P1-7] PgBouncer transaction pooling 契约（静态 + 运行时检查）
+# 事务池下同一客户端连接会在事务间被复用/切换后端，以下会话级 SQL 一律禁止：
+# - 会话级 SET / RESET / DISCARD（允许 SET LOCAL / SET TRANSACTION / SET CONSTRAINTS）
+# - 会话级 pg_advisory_lock() / pg_advisory_unlock() / pg_try_advisory_lock() 等
+#   （迁移互斥必须用事务级 pg_advisory_xact_lock）
+# ---------------------------------------------------------------------------
+PGBOUNCER_FORBIDDEN_SQL_PATTERNS = (
+    (re.compile(r'^\s*SET\s+(?!LOCAL\b|TRANSACTION\b|CONSTRAINTS\b)', re.I),
+     'session-level SET'),
+    (re.compile(r'^\s*(?:RESET|DISCARD)\b', re.I),
+     'session-level RESET/DISCARD'),
+    (re.compile(r'\bpg_(?:try_)?advisory_(?:un)?lock(?:_all)?\s*\(', re.I),
+     'session-level pg_advisory_lock()'),
+)
+
+
+def pgbouncer_transaction_pooling_violation(sql: str) -> Optional[str]:
+    """返回违反 PgBouncer 事务池契约的标签；合规返回 None。"""
+    if not sql:
+        return None
+    for pattern, label in PGBOUNCER_FORBIDDEN_SQL_PATTERNS:
+        if pattern.search(sql):
+            return label
+    return None
+
 
 def translate_sql_to_postgres(sql: str, has_params: bool = True) -> str:
     """把 SQLite 风格 ``?`` 占位符 SQL 转为 psycopg2 可执行 SQL。
@@ -2167,6 +2193,7 @@ class PostgreSQLAdapter(SQLDataSource):
         self._id_column_cache: Dict[str, bool] = {}
         self._sp_cursor = None
         self._sp_seq = 0
+        self._advisory_lock_conn = None
 
     @property
     def source_type(self) -> DataSourceType:
@@ -2287,6 +2314,12 @@ class PostgreSQLAdapter(SQLDataSource):
                 self.rollback()
             except Exception:  # noqa: BLE001 - 断开时清理失败不阻断
                 logger.debug("PostgreSQL rollback during disconnect failed", exc_info=True)
+        if self._advisory_lock_conn is not None:
+            try:
+                self.release_advisory_xact_lock()
+            except Exception:  # noqa: BLE001 - 断开时释放锁失败不阻断
+                logger.debug("PostgreSQL advisory lock release during disconnect failed",
+                             exc_info=True)
         pool = self._pool
         self._pool = None
         self._connect_kwargs = None
@@ -2297,6 +2330,112 @@ class PostgreSQLAdapter(SQLDataSource):
                 pool.closeall()
             except Exception as e:  # noqa: BLE001
                 logger.warning("PostgreSQL pool close failed: %s", str(e))
+
+    def apply_local_timeouts(self, lock_timeout_ms: Optional[int] = None,
+                             statement_timeout_ms: Optional[int] = None) -> None:
+        """事务内设置 ``SET LOCAL lock_timeout/statement_timeout``。
+
+        仅允许在活动事务内调用（事务结束自动失效），PgBouncer 事务池安全。
+        """
+        if not self._in_transaction or self._cursor is None:
+            raise RuntimeError(
+                "apply_local_timeouts requires an active transaction "
+                "(SET LOCAL is transaction-scoped)"
+            )
+        for name, value in (
+            ("lock_timeout", lock_timeout_ms),
+            ("statement_timeout", statement_timeout_ms),
+        ):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(
+                    "%s must be a non-negative int (ms), got %r" % (name, value)
+                )
+            self._cursor.execute("SET LOCAL %s = '%dms'" % (name, value))
+
+    def acquire_advisory_xact_lock(self, key: int, timeout_ms: int = 60000) -> bool:
+        """用独立连接的事务持有 ``pg_advisory_xact_lock(key)``（迁移互斥）。
+
+        - 事务级锁：连接在事务间可被 PgBouncer 复用，事务结束/回滚自动释放；
+        - 等待上限由 ``SET LOCAL lock_timeout`` 控制，超时返回 False（不抛错）；
+        - 成功返回 True，锁由 :meth:`release_advisory_xact_lock` 释放。
+        """
+        if self._advisory_lock_conn is not None:
+            raise RuntimeError("advisory xact lock already held by this adapter")
+        if isinstance(key, bool) or not isinstance(key, int):
+            raise ValueError("advisory lock key must be an int, got %r" % (key,))
+        if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms < 0:
+            raise ValueError("timeout_ms must be a non-negative int, got %r" % (timeout_ms,))
+        self._ensure_pool()
+        conn = self._pool.getconn()
+        cur = None
+        try:
+            conn.autocommit = False
+            cur = conn.cursor()
+            cur.execute("SET LOCAL lock_timeout = '%dms'" % timeout_ms)
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+        except Exception as exc:
+            pgcode = getattr(exc, "pgcode", None)
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                conn.autocommit = True
+            except Exception:  # noqa: BLE001
+                pass
+            if cur is not None:
+                try:
+                    cur.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                self._pool.putconn(conn)
+            except Exception:  # noqa: BLE001
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            message = str(exc).lower()
+            if pgcode == '55P03' or 'lock timeout' in message:
+                return False
+            raise
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._advisory_lock_conn = conn
+        return True
+
+    def release_advisory_xact_lock(self) -> None:
+        """释放 :meth:`acquire_advisory_xact_lock` 持有的锁（回滚事务并还池）。"""
+        conn = self._advisory_lock_conn
+        self._advisory_lock_conn = None
+        if conn is None:
+            return
+        pool = self._pool
+        try:
+            conn.rollback()
+        finally:
+            try:
+                conn.autocommit = True
+            except Exception:  # noqa: BLE001
+                pass
+            if pool is not None:
+                try:
+                    pool.putconn(conn)
+                except Exception:  # noqa: BLE001
+                    try:
+                        conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _ensure_pool(self) -> None:
         if self._pool is not None:
@@ -2581,6 +2720,12 @@ class PostgreSQLAdapter(SQLDataSource):
             self._cursor.execute(sql)
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        violation = pgbouncer_transaction_pooling_violation(command)
+        if violation is not None:
+            raise ValueError(
+                "PgBouncer transaction pooling 契约禁止 %s: %s"
+                % (violation, (command or '').strip()[:120])
+            )
         pragma_table = None
         if command:
             pm = _PG_PRAGMA_TABLE_INFO_RE.match(command)

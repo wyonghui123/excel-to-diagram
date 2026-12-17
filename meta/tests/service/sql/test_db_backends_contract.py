@@ -276,3 +276,187 @@ def test_pg_ready_test_files_registry_points_to_existing_files():
         "meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py",
     ):
         assert core in db.PG_READY_TEST_FILES
+
+
+# --------------------------------------------------------------------------
+# [P1-4] 多 Agent 槽位 PG 隔离
+# --------------------------------------------------------------------------
+
+def test_slot_resolution_and_schema_prefix():
+    assert db.SLOT_PORT_STRIDE == 20
+    assert db.DEFAULT_SLOT == 0
+    assert db.resolve_slot_id(env={}) == db.DEFAULT_SLOT
+    assert db.resolve_slot_id(env={db.ENV_AGENT_SLOT: "2"}) == 2
+    assert db.resolve_slot_id(env={db.ENV_SM_SLOT: "3"}) == 3
+    # AGENT_SLOT 优先于 SM_SLOT
+    assert db.resolve_slot_id(env={db.ENV_AGENT_SLOT: "1", db.ENV_SM_SLOT: "2"}) == 1
+    # 端口按步长反推槽位（基准端口来自 scripts/ports.json 真源）
+    import json
+    ports = json.loads((REPO_ROOT / "scripts/ports.json").read_text(encoding="utf-8"))
+    base_port = int(ports["backend"])
+    assert db.resolve_slot_id(
+        env={db.ENV_AGENT_PORT: str(base_port + db.SLOT_PORT_STRIDE)}
+    ) == 1
+    assert db.resolve_slot_id(env={db.ENV_AGENT_PORT: str(base_port)}) == 0
+    for bad in ("-1", "abc"):
+        with pytest.raises(db.BackendConfigError):
+            db.resolve_slot_id(env={db.ENV_AGENT_SLOT: bad})
+
+    assert db.pg_slot_schema_prefix(0) == "t_"
+    assert db.pg_slot_schema_prefix(1) == "t_slot1_"
+    assert db.pg_slot_schema_prefix(2) == "t_slot2_"
+    for bad in (-1, "1"):
+        with pytest.raises(db.BackendConfigError):
+            db.pg_slot_schema_prefix(bad)
+
+    assert db.pg_slot_application_name(0, base="meta") == "meta-slot0"
+    assert db.pg_slot_application_name(1, base="meta") == "meta-slot1"
+    assert len(db.pg_slot_application_name(1, base="x" * 80)) == 52
+
+
+def test_slot_isolation_info_hides_credentials():
+    info = db.pg_slot_isolation(env={
+        db.ENV_AGENT_SLOT: "1",
+        db.ENV_TEST_PG_DSN: "postgresql://u:secret@127.0.0.1:5432/meta_test",
+    })
+    assert info["slot"] == 1
+    assert info["schema_prefix"] == "t_slot1_"
+    assert info["application_name"].endswith("-slot1")
+    assert info["test_database"] == "meta_test"
+    assert "secret" not in repr(info)
+    assert "u:" not in repr(info)
+
+
+# --------------------------------------------------------------------------
+# [P1-7] PgBouncer transaction pooling 契约
+# --------------------------------------------------------------------------
+
+def test_pgbouncer_transaction_pooling_violation_detection():
+    from meta.core import sql_adapters as sa
+
+    for bad in (
+        "SET search_path = public",
+        "set statement_timeout = 0",
+        "RESET ALL",
+        "DISCARD ALL",
+        "SELECT pg_advisory_lock(1)",
+        "SELECT pg_try_advisory_lock(123)",
+        "SELECT pg_advisory_unlock(123)",
+    ):
+        assert sa.pgbouncer_transaction_pooling_violation(bad), bad
+    for ok in (
+        "",
+        "SELECT 1",
+        "SET LOCAL lock_timeout = '5000ms'",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        "SET CONSTRAINTS ALL DEFERRED",
+        "SELECT pg_advisory_xact_lock(42)",
+        "SELECT set_config('app.tenant_id', '1', true)",
+    ):
+        assert sa.pgbouncer_transaction_pooling_violation(ok) is None, ok
+
+
+def test_pg_adapter_execute_rejects_session_level_sql():
+    from meta.core.sql_adapters import PostgreSQLAdapter
+
+    bare = PostgreSQLAdapter.__new__(PostgreSQLAdapter)
+    with pytest.raises(ValueError, match="PgBouncer"):
+        bare.execute("SET search_path = public")
+    with pytest.raises(ValueError, match="PgBouncer"):
+        bare.execute("SELECT pg_advisory_lock(1)")
+
+
+def test_pg_incompatible_sql_patterns_flag_pgbouncer_violations():
+    labels = []
+    samples = ("SET statement_timeout = 0", "SELECT pg_advisory_lock(1)")
+    for pattern, label in db.PG_INCOMPATIBLE_SQL_PATTERNS:
+        if any(pattern.search(sample) for sample in samples):
+            labels.append(label)
+    assert any("session-level SET" in label for label in labels)
+    assert any("pg_advisory_lock" in label for label in labels)
+
+
+# --------------------------------------------------------------------------
+# [P1-2] PG 迁移互斥（事务级 advisory lock + SET LOCAL 超时）
+# --------------------------------------------------------------------------
+
+def test_pg_migration_advisory_lock_and_timeout_contract(monkeypatch):
+    from meta.core import migration_runner as mr
+    from meta.core.sql_adapters import PostgreSQLAdapter
+
+    assert isinstance(mr.PG_MIGRATION_ADVISORY_LOCK_KEY, int)
+    assert mr.PG_MIGRATION_ADVISORY_LOCK_KEY > 0
+    for const in (
+        mr.PG_MIGRATION_LOCK_TIMEOUT_MS_DEFAULT,
+        mr.PG_MIGRATION_DDL_LOCK_TIMEOUT_MS_DEFAULT,
+        mr.PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT,
+    ):
+        assert const > 0
+
+    env_name = mr.ENV_PG_MIGRATION_LOCK_TIMEOUT_MS
+    monkeypatch.delenv(env_name, raising=False)
+    assert mr._env_ms(env_name, 123) == 123
+    monkeypatch.setenv(env_name, "5000")
+    assert mr._env_ms(env_name, 123) == 5000
+    for bad in ("bad", "-5"):
+        monkeypatch.setenv(env_name, bad)
+        assert mr._env_ms(env_name, 123) == 123
+
+    for method in (
+        "apply_local_timeouts",
+        "acquire_advisory_xact_lock",
+        "release_advisory_xact_lock",
+    ):
+        assert callable(getattr(PostgreSQLAdapter, method, None)), method
+
+    bare = PostgreSQLAdapter.__new__(PostgreSQLAdapter)
+    bare._in_transaction = False
+    bare._cursor = None
+    bare._advisory_lock_conn = None
+    with pytest.raises(RuntimeError):
+        bare.apply_local_timeouts(lock_timeout_ms=1000)
+    with pytest.raises(ValueError):
+        bare.acquire_advisory_xact_lock("not-int")
+
+
+# --------------------------------------------------------------------------
+# [P1-1 / P1-3 / P1-5 / P1-6] 发布产物链 / 运维公共库 / CI 观察 job / 集成同步
+# --------------------------------------------------------------------------
+
+def test_p1_release_verifier_and_ops_common_lib_present():
+    verify_tool = REPO_ROOT / "tools/verify_release_pg_artifacts.py"
+    assert verify_tool.is_file()
+    verifier_text = verify_tool.read_text(encoding="utf-8")
+    assert "generated_schema_pg.sql" in verifier_text
+    assert "validate_deploy_topology.py" in verifier_text
+
+    lib_text = (REPO_ROOT / "scripts/lib/pg_ops_common.sh").read_text(encoding="utf-8")
+    for fn in (
+        "pg_ops_repo_root",
+        "pg_ops_python",
+        "pg_ops_cli",
+        "resolve_db_backend",
+        "is_pg_backend",
+        "mask_pg_dsn",
+    ):
+        assert ("%s()" % fn) in lib_text, fn
+
+    for name in ("scripts/build-deploy-package.sh", "scripts/build-deploy-package.ps1"):
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        assert "verify_release_pg_artifacts.py" in text, name
+        assert "PG_ARTIFACTS_VERIFIED.json" in text, name
+
+
+def test_p1_ci_pg_compat_strict_observer_job_configured():
+    workflow = (REPO_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert "backend-pg-strict:" in workflow
+    block = workflow[workflow.index("backend-pg-strict:"):]
+    assert "continue-on-error: true" in block
+    assert "PG_TEST_COMPAT: '0'" in block
+
+
+def test_p1_sync_integration_db_is_backend_aware():
+    text = (REPO_ROOT / "scripts/sync-integration-db.ps1").read_text(encoding="utf-8")
+    assert "validate_deploy_topology.py" in text
+    assert "print-backend" in text
+    assert "pg_restore" in text

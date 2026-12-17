@@ -22,6 +22,8 @@
 #   8. (非 -SkipRestart) 重启 3018
 #
 # 注意:
+#   - [P1-6] 后端感知: 按 deploy_topology.yaml 的 integration.backend 分派;
+#     backend=pg 时拒绝 SQLite 拷贝并提示 pg_dump/pg_restore 路径 (exit 2).
 #   - 此脚本只同步 DB, 不动代码. 代码同步见 SOP §4.2.
 #   - 不影响前端 3007 (vite dev HMR 自动感知).
 #   - [FIX 2026-07-04] 加 integrity_check 防止坏 DB 被覆盖 (历史事故: 246MB 坏 DB 静默写入)
@@ -46,6 +48,40 @@ $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 Write-Host "=========================================="
 Write-Host "Integration DB Sync (triggered: $timestamp)"
 Write-Host "=========================================="
+
+# --- [P1-6] 后端感知: 按 deploy_topology.yaml 分派 (sqlite 文件拷贝 / pg 走 pg_dump+pg_restore) ---
+$ProjectRoot = Split-Path $PSScriptRoot -Parent
+$topologyCandidates = @(
+    (Join-Path $IntegrationPath 'tools\config\deploy_topology.yaml'),
+    (Join-Path $ProjectRoot 'tools\config\deploy_topology.yaml')
+)
+$topologyFile = $topologyCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$pythonBin = if (Test-Path $PythonExe) { $PythonExe } else { 'python' }
+$dbBackend = ''
+$validator = Join-Path $ProjectRoot 'tools\validate_deploy_topology.py'
+if ($topologyFile -and (Test-Path $validator)) {
+    try {
+        $raw = & $pythonBin $validator --file $topologyFile --print-backend integration 2>$null
+        if ($LASTEXITCODE -eq 0 -and $raw) {
+            $dbBackend = ($raw | Select-Object -First 1).ToString().Trim().ToLower()
+        }
+    } catch { $dbBackend = '' }
+}
+$backendSource = if ($dbBackend) { $topologyFile } else { 'env DB_BACKEND (topology unavailable)' }
+if (-not $dbBackend) {
+    $dbBackend = if ($env:DB_BACKEND) { $env:DB_BACKEND.Trim().ToLower() } else { 'sqlite' }
+}
+Write-Host "[0/6] Backend dispatch: $dbBackend  (source: $backendSource)"
+if ($dbBackend -eq 'pg') {
+    Write-Host "  [ERROR] integration target backend=pg: 拒绝 SQLite 文件拷贝 (architecture.db)" -ForegroundColor Red
+    Write-Host "  [HINT] PG 后端请改用 pg_dump / pg_restore 路径:" -ForegroundColor Yellow
+    Write-Host "    1) release 导出:   python -m meta.core.pg_ops backup --output release.pgdump" -ForegroundColor Yellow
+    Write-Host "    2) 校验备份:       python -m meta.core.pg_ops verify-backup --file release.pgdump" -ForegroundColor Yellow
+    Write-Host "    3) 恢复到 integration: pg_restore --clean --if-exists --no-owner --no-acl -d `$env:INTEGRATION_PG_DSN release.pgdump" -ForegroundColor Yellow
+    Write-Host "       (或演练/校验: python -m meta.core.pg_ops restore-drill --file release.pgdump --dsn `$env:INTEGRATION_PG_DSN)" -ForegroundColor Yellow
+    Write-Host "    详见 docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.13" -ForegroundColor Yellow
+    exit 2
+}
 
 $releaseDb = "$ReleasePath\meta\architecture.db"
 $integrationDb = "$IntegrationPath\meta\architecture.db"

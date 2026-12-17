@@ -143,6 +143,66 @@ jobs:
           meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py \
           -q --tb=short
 
+  # [P1-5] PG_TEST_COMPAT=0 strict 观察 job（非阻塞）：
+  # 观察期（建议连续 2 周无 flaky/失败）结束后移除 continue-on-error: true 转为阻塞门禁。
+  # 目的：提前暴露依赖 PG_TEST_COMPAT 兼容对象的新增/存量用例回归。
+  backend-pg-strict:
+    name: Backend (PostgreSQL strict PG_TEST_COMPAT=0 observer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: meta_migrator
+          POSTGRES_PASSWORD: meta_migrator_test_pw
+          POSTGRES_DB: meta_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U meta_migrator -d meta_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DB_BACKEND: 'pg'
+      PG_TEST_COMPAT: '0'
+      PG_TEST_DSN: 'postgresql://meta_migrator:meta_migrator_test_pw@localhost:5432/meta_test'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements-dev.txt
+
+    - name: Prepare SQLite test database
+      timeout-minutes: 5
+      run: |
+        python -m meta.tools.sync_schema --source sqlite --local meta/architecture.db
+
+    - name: Run PostgreSQL strict (compat disabled) suites
+      run: |
+        pytest \
+          meta/tests/service/sql/test_db_backends_contract.py \
+          meta/tests/service/sql/test_dialect_compat_matrix.py \
+          meta/tests/service/tenant/test_tenant_core_all.py \
+          meta/tests/service/tenant/test_tenant_isolation.py \
+          meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py \
+          -q --tb=short
+
   frontend-unit:
     name: Frontend (Vitest)
     runs-on: ubuntu-latest

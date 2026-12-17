@@ -13,6 +13,9 @@ BACKUP_DIR="${BACKUP_DIR:-/opt/app/backups}"
 LOG_DIR="${APP_DIR}/logs"
 CONFIG_FILE="${SCRIPT_DIR}/backup.conf"
 
+# 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
+source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
+
 # 加载配置
 if [[ -f "$CONFIG_FILE" ]]; then
     source "$CONFIG_FILE"
@@ -165,17 +168,6 @@ get_db_path() {
     return 1
 }
 
-# 解析数据库后端 (统一入口 meta.core.pg_ops.dispatch_backend)
-resolve_db_backend() {
-    local backend=""
-    backend=$(cd "${APP_DIR}" 2>/dev/null && PYTHONPATH="${APP_DIR}" "${PYTHON_BIN:-python3}" -c \
-        "from meta.core.pg_ops import dispatch_backend; print(dispatch_backend())" 2>/dev/null || true)
-    if [[ -z "$backend" ]]; then
-        backend="${DB_BACKEND:-sqlite}"
-    fi
-    echo "$backend"
-}
-
 # 备份数据库 (按 backend 分派)
 backup_database() {
     local backend
@@ -197,7 +189,7 @@ backup_database_pg() {
     vlog "开始备份 PostgreSQL 数据库 (backend=pg)"
 
     local result=""
-    if ! result=$(cd "${APP_DIR}" && PYTHONPATH="${APP_DIR}" "${PYTHON_BIN:-python3}" -m meta.core.pg_ops backup --output "$db_backup_path" 2>&1); then
+    if ! result=$(pg_ops_cli backup --output "$db_backup_path" 2>&1); then
         log_error "PostgreSQL 备份失败: $result"
         return 1
     fi
