@@ -1,10 +1,10 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 592 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 593 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (458)
+## （根目录） (459)
 
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2009 行 · 2026-12-17
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
@@ -20,6 +20,7 @@
 - [HCM B3 绩效与目标：Oracle Fusion Performance Management / Workday Talent Optimization 对标研究](research-hcm-performance-b3-2026-12-15.md) · 418 行 · 2026-12-17
 - [研究：AI 原生组织的目标与绩效管理（2026-12 趋势与落点）](research-hcm-ai-native-performance-2026-12-15.md) · 307 行 · 2026-12-17
 - [Oracle Fusion 售后服务（After-Sales Service）深度研究：Service · Field Service · Service Logistics · Depot Repair · Retail OMS Returns](research-fusion-after-sales-service-2026-12-17.md) · 275 行 · 2026-12-17
+- [电商 / Commerce 售后服务与客服深度研究：Shopify · Adobe Commerce · Oracle Commerce · Salesforce · 抖店/千牛 · Zendesk/Gorgias](research-commerce-after-sales-customer-service-2026-12-17.md) · 268 行 · 2026-12-17
 - [国内头部产品二次研究（P2 认领回收 + ATP 口径）](research-cn-oms-2026-12-13.md) · 186 行 · 2026-12-17
 - [HCM B3 绩效与目标：单一事实 + 元数据模型驱动审视](decision-hcm-performance-model-2026-12-15.md) · 187 行 · 2026-12-17
 - [HCM 考勤 ↔ 履约执行：跨域契约决策](decision-hcm-fulfillment-boundary-2026-12-10.md) · 160 行 · 2026-12-17
