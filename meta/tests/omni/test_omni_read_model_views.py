@@ -101,7 +101,10 @@ def _seed_platform_order(ds, shop_id: int, order_no: str,
     mapped = ChannelOrderMapService(ds).map_raw(
         int(raw['raw']['id']), actor='tester')
     assert mapped['mapped'] is True
-    return int(mapped['sales_order_id'])
+    sales_order_id = int(mapped['sales_order_id'])
+    ds.execute('UPDATE sales_orders SET order_date = ? WHERE id = ?',
+               (MOMENT[:10], sales_order_id))
+    return sales_order_id
 
 
 def _seed_tx(conn, *, store_id=LOCATION_ID, receipt_no='POS-1',
