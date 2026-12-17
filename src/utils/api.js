@@ -62,7 +62,43 @@ export const selfServiceApi = {
   createMyAnytimeFeedback: (payload) => apiV1.post('/self/feedbacks/anytime', payload),
   requestMyFeedback: (payload) => apiV1.post('/self/feedbacks/request', payload),
   submitMyFeedback: (id, body) => apiV1.post(`/self/feedbacks/${id}/submit`, { body }),
-  declineMyFeedback: (id, reason) => apiV1.post(`/self/feedbacks/${id}/decline`, { reason })
+  declineMyFeedback: (id, reason) => apiV1.post(`/self/feedbacks/${id}/decline`, { reason }),
+  // 我的技能（HCM 技能与能力域）：本人持有 / 证据 / 核验提交 / 差距
+  listMySkills: () => apiV1.get('/self/skills'),
+  declareMySkill: (payload) => apiV1.post('/self/skills', payload),
+  updateMySkill: (id, payload) => apiV1.patch(`/self/skills/${id}`, payload),
+  withdrawMySkill: (id) => apiV1.delete(`/self/skills/${id}`),
+  addMySkillEvidence: (id, payload) => apiV1.post(`/self/skills/${id}/evidences`, payload),
+  submitMySkill: (id) => apiV1.post(`/self/skills/${id}/submit`),
+  getMySkillGaps: (params = {}) => apiV1.get('/self/skills/gaps', { params }),
+  searchMySkillOptions: (params = {}) => apiV1.get('/self/skills/options', { params })
+}
+
+/**
+ * [Skills 2026-12-17] 技能核验与治理（/api/v1/skills/*）
+ * 权限由后端校验（skill:verify / skill:manage / skill:read）。
+ */
+export const skillApi = {
+  listVerifications: (params = {}) => apiV1.get('/skills/verifications', { params }),
+  acceptEvidence: (id, payload = {}) => apiV1.post(`/skills/evidences/${id}/accept`, payload),
+  rejectEvidence: (id, payload = {}) => apiV1.post(`/skills/evidences/${id}/reject`, payload),
+  verifyPersonSkill: (id, payload = {}) => apiV1.post(`/skills/person-skills/${id}/verify`, payload),
+  rejectPersonSkill: (id, payload = {}) => apiV1.post(`/skills/person-skills/${id}/reject`, payload),
+  adjustLevel: (id, payload = {}) => apiV1.post(`/skills/person-skills/${id}/adjust-level`, payload),
+  refreshStatus: (payload = {}) => apiV1.post('/skills/refresh-status', payload),
+  mergeSkill: (id, payload = {}) => apiV1.post(`/skills/${id}/merge`, payload),
+  retireSkill: (id, payload = {}) => apiV1.post(`/skills/${id}/retire`, payload),
+  addRelation: (id, payload = {}) => apiV1.post(`/skills/${id}/relations`, payload),
+  deleteRelation: (id) => apiV1.delete(`/skills/relations/${id}`),
+  addAlias: (id, payload = {}) => apiV1.post(`/skills/${id}/aliases`, payload),
+  deleteAlias: (id) => apiV1.delete(`/skills/aliases/${id}`),
+  setProficiencyLevels: (id, payload = {}) => apiV1.put(`/skills/${id}/proficiency-levels`, payload),
+  matchSkills: (params = {}) => apiV1.get('/skills/match', { params }),
+  getSkillGaps: (params = {}) => apiV1.get('/skills/gaps', { params }),
+  getTeamOverview: (params = {}) => apiV1.get('/skills/team-overview', { params }),
+  listExternalMappings: (id) => apiV1.get(`/skills/${id}/external-mappings`),
+  addExternalMapping: (id, payload = {}) => apiV1.post(`/skills/${id}/external-mappings`, payload),
+  deleteExternalMapping: (id) => apiV1.delete(`/skills/external-mappings/${id}`)
 }
 
 /**

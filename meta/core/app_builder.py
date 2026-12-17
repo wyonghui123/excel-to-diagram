@@ -451,6 +451,8 @@ class ApplicationBuilder:
         from meta.api.performance_api import (
             performance_bp, init_performance_api,
         )
+        # [Skills 2026-12-17] HCM 技能与能力接口（/api/v1/skills/*）。
+        from meta.api.skill_api import skill_bp, init_skill_api
         # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII）。
         from meta.api.public_verify_api import (
             public_verify_bp, init_public_verify_api,
@@ -532,6 +534,8 @@ class ApplicationBuilder:
         app.register_blueprint(helpdesk_bp)
         init_performance_api(self._data_source)
         app.register_blueprint(performance_bp)
+        init_skill_api(self._data_source)
+        app.register_blueprint(skill_bp)
         init_public_verify_api(self._data_source)
         app.register_blueprint(public_verify_bp)
         app.register_blueprint(meta_util_bp)

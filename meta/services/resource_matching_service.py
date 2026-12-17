@@ -653,17 +653,22 @@ def match_resources(conn, skill_id: Optional[int] = None,
         where.append(_tc)
         where_params.extend(_tp)
 
-    if skill_id is not None:
-        selected.append('cap.level AS level')
-        joins.append(
-            'JOIN resource_capabilities cap ON cap.resource_id = r.id '
-            'AND cap.skill_id = ? '
-            'AND (cap.valid_from IS NULL OR substr(cap.valid_from, 1, 10) <= ?) '
-            'AND (cap.valid_to IS NULL OR substr(cap.valid_to, 1, 10) >= ?)')
-        join_params.extend([skill_id, as_of_date, as_of_date])
-        if min_level is not None:
-            where.append('cap.level >= ?')
-            where_params.append(min_level)
+    # [方案 A] 技能匹配经适配层按资源 kind 分流：人员类资源读 person_skills，
+    # 非人员资源仍读 resource_capabilities（见 skill_holding_adapter）。
+    if skill_id is None:
+        if group_id is not None:
+            where.append(
+                'EXISTS (SELECT 1 FROM resource_group_members m '
+                'WHERE m.group_id = ? AND m.resource_id = r.id '
+                'AND (m.valid_from IS NULL OR substr(m.valid_from, 1, 10) <= ?) '
+                'AND (m.valid_to IS NULL OR substr(m.valid_to, 1, 10) >= ?))')
+            where_params.extend([group_id, as_of_date, as_of_date])
+        if resource_kind:
+            where.append('r.resource_kind = ?')
+            where_params.append(resource_kind)
+        sql = 'SELECT {0} FROM resources r {1} WHERE {2} ORDER BY r.code ASC'.format(
+            ', '.join(selected), ' '.join(joins), ' AND '.join(where))
+        return _fetch_all(conn, sql, tuple(join_params + where_params))
 
     if group_id is not None:
         where.append(
@@ -677,11 +682,36 @@ def match_resources(conn, skill_id: Optional[int] = None,
         where.append('r.resource_kind = ?')
         where_params.append(resource_kind)
 
-    order_by = 'cap.level DESC, r.code ASC' if skill_id is not None \
-        else 'r.code ASC'
-    sql = 'SELECT {0} FROM resources r {1} WHERE {2} ORDER BY {3}'.format(
-        ', '.join(selected), ' '.join(joins), ' AND '.join(where), order_by)
-    return _fetch_all(conn, sql, tuple(join_params + where_params))
+    try:
+        resource_columns = {row[1] for row in conn.execute(
+            'PRAGMA table_info(resources)')}
+    except Exception:  # noqa: BLE001
+        resource_columns = set()
+    extra_select = [
+        ('r.person_ref' if 'person_ref' in resource_columns else 'NULL AS person_ref'),
+        ('r.party_id' if 'party_id' in resource_columns else 'NULL AS party_id'),
+    ]
+    base_select = ', '.join(selected + extra_select)
+    sql = 'SELECT {0} FROM resources r {1} WHERE {2} ORDER BY r.code ASC'.format(
+        base_select, ' '.join(joins), ' AND '.join(where))
+    candidates = _fetch_all(conn, sql, tuple(join_params + where_params))
+    if not candidates:
+        return []
+    from meta.services.skill_holding_adapter import batch_holding_levels
+    levels = batch_holding_levels(conn, candidates, skill_id, as_of=as_of_date)
+    result: List[Dict[str, Any]] = []
+    for row in candidates:
+        level = levels.get(int(row['resource_id']))
+        if level is None:
+            continue
+        if min_level is not None and int(level) < int(min_level):
+            continue
+        item = {key: value for key, value in row.items()
+                if key not in ('person_ref', 'party_id')}
+        item['level'] = int(level)
+        result.append(item)
+    result.sort(key=lambda r: (-int(r['level']), str(r.get('code') or '')))
+    return result
 
 
 # ============================================================================
@@ -786,18 +816,11 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
 
     warnings: List[str] = []
     if operation['required_skill_id']:
-        _sql, _params = apply_tenant_scope(
-            """
-            SELECT 1 AS ok FROM resource_capabilities
-            WHERE resource_id = ? AND skill_id = ?
-              AND (valid_from IS NULL OR substr(valid_from, 1, 10) <= ?)
-              AND (valid_to IS NULL OR substr(valid_to, 1, 10) >= ?)
-            LIMIT 1
-            """,
-            (resource_id, operation['required_skill_id'], start_text[:10],
-             start_text[:10]), 'resource_capabilities', data_source=conn)
-        capability = _fetch_one(conn, _sql, _params)
-        if not capability:
+        from meta.services.skill_holding_adapter import get_resource_skill_level
+        level = get_resource_skill_level(
+            conn, resource_id, operation['required_skill_id'],
+            as_of=start_text[:10])
+        if level is None:
             warnings.append('SKILL_NOT_VERIFIED')
 
     return {

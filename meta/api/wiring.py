@@ -145,6 +145,9 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [SALES_CONF 2026-10-25] 销售配置守卫（P46）。
     from meta.services.sales_config_guard_interceptor import SalesConfigGuardInterceptor
     bo_framework.register_interceptor(SalesConfigGuardInterceptor())
+    # [SKILLS 2026-12-17] 资源能力写入守卫（方案 A：人员/外部资源改走 person_skills）。
+    from meta.services.resource_capability_guard import ResourceCapabilityGuardInterceptor
+    bo_framework.register_interceptor(ResourceCapabilityGuardInterceptor())
     # [TYPE_DEF 2026-10-25] 类型字典守卫（P47）。
     from meta.services.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
     bo_framework.register_interceptor(TypeDefinitionGuardInterceptor())

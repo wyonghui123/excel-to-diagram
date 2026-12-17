@@ -36,6 +36,19 @@ MAX_SKILL_LEVEL = 5
 
 SKILL_CATEGORIES = ('trade', 'certification', 'language', 'soft')
 SKILL_STATUSES = ('active', 'inactive')
+SKILL_TYPES = ('specialist', 'capability', 'technology', 'knowledge')
+#: 人员技能等级来源（migrated 仅历史回填写入）
+LEVEL_SOURCES = ('self_declared', 'evidence_computed', 'hr_adjusted', 'migrated')
+#: 内置 5 档等级描述（技能无专属描述时读取回落，不落库）
+DEFAULT_PROFICIENCY_LEVELS = {
+    1: {'level': 1, 'label': '入门', 'description': '了解基本概念，可在指导下完成'},
+    2: {'level': 2, 'label': '基础', 'description': '掌握基础知识，可独立完成常规任务'},
+    3: {'level': 3, 'label': '熟练', 'description': '熟练应用，可处理复杂任务'},
+    4: {'level': 4, 'label': '精通', 'description': '精通并指导他人，可解决疑难问题'},
+    5: {'level': 5, 'label': '专家', 'description': '领域专家，可制定标准与方法'},
+}
+#: 复核提前预警天数
+EXPIRING_DAYS = 30
 
 PERSON_SKILL_STATUSES = (
     'unverified', 'valid', 'expiring', 'expired', 'revoked', 'suspended')
@@ -111,6 +124,25 @@ def _table_exists(conn, table: str) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
         [table]).fetchone()
     return bool(row)
+
+
+def _has_column(conn, table: str, column: str) -> bool:
+    """表存在且含该列（兼容旧最小测试夹具 / 渐进迁移）。"""
+    if not _table_exists(conn, table):
+        return False
+    return any(row[1] == column for row in conn.execute(
+        'PRAGMA table_info(%s)' % table))
+
+
+def _add_months(date_text: str, months: int) -> str:
+    """日期加 N 个月（月末对齐：目标月无该日则取月末）。"""
+    from calendar import monthrange
+    parsed = date.fromisoformat(date_text[:10])
+    month_index = parsed.month - 1 + int(months)
+    year = parsed.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(parsed.day, monthrange(year, month)[1])
+    return date(year, month, day).isoformat()
 
 
 def _require_int(value: Any, code: str, label: str) -> int:
@@ -201,6 +233,24 @@ def _check_validity_months(value: Any) -> Optional[int]:
     return number
 
 
+def _check_skill_type(value: Any) -> str:
+    text = str(value or 'specialist').strip().lower()
+    if text not in SKILL_TYPES:
+        raise SkillServiceError(
+            'skill_type_invalid', '技能类型必须是 %s' % ' / '.join(SKILL_TYPES))
+    return text
+
+
+def _check_review_cycle(value: Any) -> Optional[int]:
+    if value in (None, ''):
+        return None
+    number = _require_int(value, 'skill_review_cycle_invalid', '复核周期（月）')
+    if number < 1:
+        raise SkillServiceError(
+            'skill_review_cycle_invalid', '复核周期（月）必须 ≥ 1')
+    return number
+
+
 def _skill_depth(conn, skill_id: int) -> int:
     """节点层级（根 = 1）；父链断裂时按可达层数返回。"""
     depth = 1
@@ -258,13 +308,20 @@ def create_skill(conn, code: str, name: str, *, category: str = 'trade',
                  requires_certification: bool = False,
                  default_validity_months: Optional[int] = None,
                  description: Optional[str] = None,
-                 status: str = 'active') -> Dict[str, Any]:
+                 status: str = 'active',
+                 skill_type: str = 'specialist',
+                 steward_party_id: Optional[int] = None,
+                 review_cycle_months: Optional[int] = None) -> Dict[str, Any]:
     """新建技能（code 全局唯一，父子层级 ≤ 3）。"""
     code = _check_code(code)
     name = _check_name(name)
     category = _check_category(category)
     status = _check_status(status)
+    skill_type = _check_skill_type(skill_type)
     validity = _check_validity_months(default_validity_months)
+    review_cycle = _check_review_cycle(review_cycle_months)
+    steward = None if steward_party_id in (None, '') else _require_int(
+        steward_party_id, 'skill_steward_invalid', '技能负责人')
     parent = None if parent_id in (None, '') else _require_int(
         parent_id, 'skill_parent_invalid', '上级技能')
     _validate_parent(conn, parent)
@@ -274,19 +331,26 @@ def create_skill(conn, code: str, name: str, *, category: str = 'trade',
         raise SkillServiceError('skill_code_duplicate', '技能编码已存在: %s' % code)
 
     now = now_iso()
+    data: Dict[str, Any] = {
+        'code': code,
+        'name': name,
+        'category': category,
+        'parent_id': parent,
+        'requires_certification': 1 if requires_certification else 0,
+        'default_validity_months': validity,
+        'status': status,
+        'description': description,
+        'created_at': now,
+        'updated_at': now,
+    }
+    if _has_column(conn, SKILL_TABLE, 'skill_type'):
+        data['skill_type'] = skill_type
+    if _has_column(conn, SKILL_TABLE, 'steward_party_id'):
+        data['steward_party_id'] = steward
+    if _has_column(conn, SKILL_TABLE, 'review_cycle_months'):
+        data['review_cycle_months'] = review_cycle
     try:
-        skill_id = _insert_row(conn, SKILL_TABLE, {
-            'code': code,
-            'name': name,
-            'category': category,
-            'parent_id': parent,
-            'requires_certification': 1 if requires_certification else 0,
-            'default_validity_months': validity,
-            'status': status,
-            'description': description,
-            'created_at': now,
-            'updated_at': now,
-        })
+        skill_id = _insert_row(conn, SKILL_TABLE, data)
     except sqlite3.IntegrityError:
         raise SkillServiceError('skill_code_duplicate', '技能编码已存在: %s' % code)
     return {'skill_id': skill_id, 'code': code, 'status': status}
@@ -295,19 +359,34 @@ def create_skill(conn, code: str, name: str, *, category: str = 'trade',
 #: update 允许字段（code 为外部稳定键，不可改）
 SKILL_UPDATABLE_FIELDS = (
     'name', 'category', 'parent_id', 'requires_certification',
-    'default_validity_months', 'description', 'status')
+    'default_validity_months', 'description', 'status',
+    'skill_type', 'steward_party_id', 'review_cycle_months')
 
 
 def update_skill(conn, skill_id: int, **changes: Any) -> Dict[str, Any]:
-    """更新技能（不可改 code；父节点防环 + 层级校验）。"""
+    """更新技能（不可改 code；父节点防环 + 层级校验；终态不可启用/改父级）。"""
     skill_id = _require_int(skill_id, 'skill_id_invalid', '技能 ID')
-    if _load_skill(conn, skill_id) is None:
+    row = _load_skill(conn, skill_id)
+    if row is None:
         raise SkillServiceError('skill_not_found', '技能不存在: %s' % skill_id)
     unknown = set(changes) - set(SKILL_UPDATABLE_FIELDS)
     if unknown:
         raise SkillServiceError(
             'skill_field_not_updatable',
             '字段不可更新: %s' % ', '.join(sorted(unknown)))
+
+    deprecated = row.get('deprecated_at') not in (None, '')
+    if deprecated:
+        if 'status' in changes and str(
+                changes.get('status') or '').strip().lower() != 'inactive':
+            raise SkillServiceError(
+                'skill_deprecated', '技能已合并/废弃（终态），不可启用')
+        if 'parent_id' in changes:
+            raise SkillServiceError(
+                'skill_deprecated', '技能已合并/废弃（终态），不可修改父级')
+        if 'merged_into_skill_id' in changes:
+            raise SkillServiceError(
+                'skill_deprecated', '技能已合并/废弃（终态），不可再次合并')
 
     normalized: Dict[str, Any] = {}
     if 'name' in changes:
@@ -316,6 +395,22 @@ def update_skill(conn, skill_id: int, **changes: Any) -> Dict[str, Any]:
         normalized['category'] = _check_category(changes['category'])
     if 'status' in changes:
         normalized['status'] = _check_status(changes['status'])
+    if 'skill_type' in changes:
+        if not _has_column(conn, SKILL_TABLE, 'skill_type'):
+            raise SkillServiceError('skill_field_not_updatable', '字段暂不可用: skill_type')
+        normalized['skill_type'] = _check_skill_type(changes['skill_type'])
+    if 'steward_party_id' in changes:
+        if not _has_column(conn, SKILL_TABLE, 'steward_party_id'):
+            raise SkillServiceError('skill_field_not_updatable', '字段暂不可用: steward_party_id')
+        value = changes['steward_party_id']
+        normalized['steward_party_id'] = (
+            None if value in (None, '')
+            else _require_int(value, 'skill_steward_invalid', '技能负责人'))
+    if 'review_cycle_months' in changes:
+        if not _has_column(conn, SKILL_TABLE, 'review_cycle_months'):
+            raise SkillServiceError('skill_field_not_updatable', '字段暂不可用: review_cycle_months')
+        normalized['review_cycle_months'] = _check_review_cycle(
+            changes['review_cycle_months'])
     if 'requires_certification' in changes:
         normalized['requires_certification'] = (
             1 if changes['requires_certification'] else 0)
@@ -391,15 +486,22 @@ def add_person_skill(conn, holder_party_id: int, skill_id: int, *,
                      verification_status: str = 'not_verified',
                      source: str = 'self_report',
                      holder_ref_id: Optional[int] = None,
-                     evidence_ref: Optional[str] = None) -> Dict[str, Any]:
-    """新增人员技能持有（同人同技能同取得日唯一）。"""
+                     evidence_ref: Optional[str] = None,
+                     declared_level: Optional[int] = None,
+                     level_source: Optional[str] = None) -> Dict[str, Any]:
+    """新增人员技能持有（同人同技能同取得日唯一）。
+
+    未填到期日且技能有默认有效期时自动计算 expiry_date；
+    复核日期优先取 expiry_date，否则按技能复核周期计算。
+    """
     holder_party_id = _require_int(
         holder_party_id, 'person_skill_holder_invalid', '持有人 party ID')
     if holder_party_id <= 0:
         raise SkillServiceError(
             'person_skill_holder_invalid', '持有人 party ID 必须为正整数')
     skill_id = _require_int(skill_id, 'skill_id_invalid', '技能 ID')
-    if _load_skill(conn, skill_id) is None:
+    skill = _load_skill(conn, skill_id)
+    if skill is None:
         raise SkillServiceError('skill_not_found', '技能不存在: %s' % skill_id)
 
     level = _require_int(level, 'person_skill_level_invalid', '技能等级')
@@ -407,12 +509,41 @@ def add_person_skill(conn, holder_party_id: int, skill_id: int, *,
         raise SkillServiceError(
             'person_skill_level_invalid',
             '技能等级必须在 %d–%d' % (MIN_SKILL_LEVEL, MAX_SKILL_LEVEL))
+    if declared_level not in (None, ''):
+        declared = _require_int(
+            declared_level, 'person_skill_level_invalid', '申报等级')
+        if declared < MIN_SKILL_LEVEL or declared > MAX_SKILL_LEVEL:
+            raise SkillServiceError(
+                'person_skill_level_invalid',
+                '申报等级必须在 %d–%d' % (MIN_SKILL_LEVEL, MAX_SKILL_LEVEL))
+    else:
+        declared = level
+    source_level = str(level_source or 'self_declared').strip().lower()
+    if source_level not in LEVEL_SOURCES:
+        raise SkillServiceError(
+            'person_skill_level_source_invalid',
+            '等级来源必须是 %s' % ' / '.join(LEVEL_SOURCES))
 
     acquired = _date_text(acquired_date, default_today=True, label='取得日期')
     expiry = _date_text(expiry_date, label='到期日期')
+    validity = skill.get('default_validity_months')
+    computed_expiry = (
+        _add_months(acquired, int(validity))
+        if validity not in (None, '') and int(validity) > 0 else None)
+    if expiry and computed_expiry and expiry > computed_expiry:
+        raise SkillServiceError(
+            'person_skill_expiry_exceeds_default',
+            '到期日期不能晚于技能默认有效期上限 %s' % computed_expiry)
+    if expiry is None and computed_expiry:
+        expiry = computed_expiry
     if expiry and expiry < acquired:
         raise SkillServiceError(
             'person_skill_expiry_before_acquired', '到期日期不能早于取得日期')
+
+    next_review = expiry
+    review_cycle = skill.get('review_cycle_months')
+    if next_review is None and review_cycle not in (None, '') and int(review_cycle) > 0:
+        next_review = _add_months(acquired, int(review_cycle))
 
     status = _check_person_skill_status(status)
     verification_status = str(verification_status or 'not_verified').strip().lower()
@@ -437,21 +568,28 @@ def add_person_skill(conn, holder_party_id: int, skill_id: int, *,
             '该人员在此取得日期已登记同一技能（id=%s）' % exists['id'])
 
     now = now_iso()
+    data: Dict[str, Any] = {
+        'holder_party_id': holder_party_id,
+        'holder_ref_id': holder_ref_id,
+        'skill_id': skill_id,
+        'level': level,
+        'acquired_date': acquired,
+        'expiry_date': expiry,
+        'status': status,
+        'verification_status': verification_status,
+        'source': source,
+        'evidence_ref': evidence_ref,
+        'created_at': now,
+        'updated_at': now,
+    }
+    if _has_column(conn, PERSON_SKILL_TABLE, 'declared_level'):
+        data['declared_level'] = declared
+    if _has_column(conn, PERSON_SKILL_TABLE, 'level_source'):
+        data['level_source'] = source_level
+    if _has_column(conn, PERSON_SKILL_TABLE, 'next_review_date'):
+        data['next_review_date'] = next_review
     try:
-        person_skill_id = _insert_row(conn, PERSON_SKILL_TABLE, {
-            'holder_party_id': holder_party_id,
-            'holder_ref_id': holder_ref_id,
-            'skill_id': skill_id,
-            'level': level,
-            'acquired_date': acquired,
-            'expiry_date': expiry,
-            'status': status,
-            'verification_status': verification_status,
-            'source': source,
-            'evidence_ref': evidence_ref,
-            'created_at': now,
-            'updated_at': now,
-        })
+        person_skill_id = _insert_row(conn, PERSON_SKILL_TABLE, data)
     except sqlite3.IntegrityError:
         raise SkillServiceError(
             'person_skill_duplicate', '该人员在此取得日期已登记同一技能')
@@ -460,6 +598,8 @@ def add_person_skill(conn, holder_party_id: int, skill_id: int, *,
         'holder_party_id': holder_party_id,
         'skill_id': skill_id,
         'status': status,
+        'expiry_date': expiry,
+        'next_review_date': next_review,
     }
 
 
@@ -541,6 +681,7 @@ def add_skill_requirement(conn, skill_id: int, scope_type: str, scope_id: int,
                           *, min_level: Optional[int] = None,
                           is_mandatory: bool = True,
                           is_require_valid: bool = True,
+                          is_critical: bool = False,
                           effective_start_date: Any = None,
                           effective_end_date: Any = None) -> Dict[str, Any]:
     """新增技能要求（同一作用域同生效日唯一）。"""
@@ -591,19 +732,22 @@ def add_skill_requirement(conn, skill_id: int, scope_type: str, scope_id: int,
             '同一作用域在该生效起始日已有要求（id=%s）' % exists['id'])
 
     now = now_iso()
+    data: Dict[str, Any] = {
+        'skill_id': skill_id,
+        'scope_type': scope_type,
+        'scope_id': scope_id,
+        'min_level': min_level,
+        'is_mandatory': 1 if is_mandatory else 0,
+        'is_require_valid': 1 if is_require_valid else 0,
+        'effective_start_date': start,
+        'effective_end_date': end,
+        'created_at': now,
+        'updated_at': now,
+    }
+    if _has_column(conn, REQUIREMENT_TABLE, 'is_critical'):
+        data['is_critical'] = 1 if is_critical else 0
     try:
-        requirement_id = _insert_row(conn, REQUIREMENT_TABLE, {
-            'skill_id': skill_id,
-            'scope_type': scope_type,
-            'scope_id': scope_id,
-            'min_level': min_level,
-            'is_mandatory': 1 if is_mandatory else 0,
-            'is_require_valid': 1 if is_require_valid else 0,
-            'effective_start_date': start,
-            'effective_end_date': end,
-            'created_at': now,
-            'updated_at': now,
-        })
+        requirement_id = _insert_row(conn, REQUIREMENT_TABLE, data)
     except sqlite3.IntegrityError:
         raise SkillServiceError(
             'skill_requirement_duplicate', '同一作用域在该生效起始日已有要求')
@@ -744,3 +888,344 @@ def evaluate_skill_match(conn, holder_party_id: int, scope_type: str,
         'missing_skill_ids': missing,
         'reasons': reasons,
     }
+
+
+# ── 状态刷新 / 差距 / 搜索 / 团队盘点 ─────────────────────────────────────
+def refresh_person_skill_status(conn, as_of: Any = None) -> Dict[str, Any]:
+    """批量刷新持有状态（幂等，不提交事务）。
+
+    派生规则：expiry < as_of → expired；30 天内到期 → expiring；
+    其余已核验 → valid；未核验保持 unverified；revoked/suspended 不覆盖。
+    """
+    from datetime import timedelta
+    as_of_text = _date_text(as_of, default_today=True, label='刷新日期')
+    warn_date = (date.fromisoformat(as_of_text)
+                 + timedelta(days=EXPIRING_DAYS)).isoformat()
+    rows = _fetch(
+        conn,
+        'SELECT id, status, verification_status, expiry_date FROM person_skills '
+        "WHERE status NOT IN ('revoked', 'suspended')", [], PERSON_SKILL_TABLE)
+    scanned = len(rows)
+    updated = expired = expiring = 0
+    for row in rows:
+        current = str(row.get('status') or '')
+        raw_expiry = row.get('expiry_date')
+        expiry = str(raw_expiry)[:10] if raw_expiry not in (None, '') else None
+        if expiry and expiry < as_of_text:
+            target = 'expired'
+        elif expiry and expiry <= warn_date:
+            target = 'expiring'
+        elif str(row.get('verification_status') or '') == 'verified' \
+                or current in ('valid', 'expiring'):
+            target = 'valid'
+        else:
+            target = 'unverified'
+        if target != current:
+            _execute(
+                conn, 'UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?',
+                [target, now_iso(), int(row['id'])], PERSON_SKILL_TABLE)
+            updated += 1
+            if target == 'expired':
+                expired += 1
+            elif target == 'expiring':
+                expiring += 1
+    return {'scanned': scanned, 'updated': updated,
+            'expired': expired, 'expiring': expiring}
+
+
+def compute_skill_gaps(conn, holder_party_id: int, scopes: List[Dict[str, Any]],
+                       as_of: Any = None) -> Dict[str, Any]:
+    """实时计算人员技能差距（多作用域取最严，不落表）。"""
+    holder_party_id = _require_int(
+        holder_party_id, 'person_skill_holder_invalid', '持有人 party ID')
+    as_of_text = _date_text(as_of, default_today=True, label='评估日期')
+    seen_scopes = set()
+    requirements_by_skill: Dict[int, Dict[str, Any]] = {}
+    for scope in scopes or []:
+        scope_type = _check_scope_type((scope or {}).get('scope_type'))
+        scope_id = _require_int(
+            (scope or {}).get('scope_id'),
+            'skill_requirement_scope_id_invalid', '作用域对象 ID')
+        key = (scope_type, scope_id)
+        if key in seen_scopes:
+            continue
+        seen_scopes.add(key)
+        # 同作用域同技能多条生效要求取 effective_start_date 最大者
+        scope_latest: Dict[int, Dict[str, Any]] = {}
+        for req in list_skill_requirements(
+                conn, scope_type=scope_type, scope_id=scope_id, as_of=as_of_text):
+            sid = int(req['skill_id'])
+            current = scope_latest.get(sid)
+            if current is None or str(req.get('effective_start_date') or '') > str(
+                    current.get('effective_start_date') or ''):
+                scope_latest[sid] = req
+        for sid, req in scope_latest.items():
+            agg = requirements_by_skill.setdefault(sid, {
+                'required_level': None,
+                'is_mandatory': False,
+                'is_critical': False,
+                'is_require_valid': False,
+                'scope_refs': [],
+            })
+            min_level = req.get('min_level')
+            if min_level is not None:
+                value = int(min_level)
+                agg['required_level'] = (
+                    value if agg['required_level'] is None
+                    else max(agg['required_level'], value))
+            agg['is_mandatory'] = agg['is_mandatory'] or bool(req.get('is_mandatory'))
+            agg['is_critical'] = agg['is_critical'] or bool(req.get('is_critical'))
+            agg['is_require_valid'] = (
+                agg['is_require_valid'] or (req.get('is_require_valid') is None
+                                            or bool(req.get('is_require_valid'))))
+            agg['scope_refs'].append({'scope_type': scope_type, 'scope_id': scope_id})
+
+    items: List[Dict[str, Any]] = []
+    for sid in sorted(requirements_by_skill):
+        agg = requirements_by_skill[sid]
+        skill = _load_skill(conn, sid) or {}
+        holding = _latest_skill_holding(conn, holder_party_id, sid, as_of_text)
+        required_level = agg['required_level']
+        actual_level: Optional[int] = None
+        verified = False
+        status: str
+        if holding is None:
+            status = 'missing' if agg['is_mandatory'] else 'optional_missing'
+        else:
+            actual_level = int(holding.get('level') or 0) or None
+            verified = str(holding.get('verification_status') or '') == 'verified'
+            raw_status = str(holding.get('status') or '').lower()
+            expiry = _date_text(holding.get('expiry_date'))
+            if raw_status in ('revoked', 'suspended'):
+                status = 'invalid'
+            elif agg['is_require_valid'] and (
+                    raw_status == 'expired'
+                    or (expiry and expiry < as_of_text)):
+                status = 'expired'
+            elif required_level is not None and (
+                    actual_level is None or actual_level < required_level):
+                status = 'level_insufficient'
+            else:
+                status = 'met'
+        if status in ('met',):
+            gap = 0
+        elif required_level is None:
+            gap = None
+        elif actual_level is None:
+            gap = required_level
+        else:
+            gap = max(0, required_level - actual_level)
+        blocking = bool(agg['is_mandatory'] and status in (
+            'missing', 'level_insufficient', 'expired', 'invalid'))
+        items.append({
+            'skill_id': sid,
+            'skill_code': skill.get('code'),
+            'skill_name': skill.get('name'),
+            'required_level': required_level,
+            'actual_level': actual_level,
+            'gap': gap,
+            'is_mandatory': agg['is_mandatory'],
+            'is_critical': agg['is_critical'],
+            'status': status,
+            'blocking': blocking,
+            'scope_refs': agg['scope_refs'],
+            'verified': verified,
+        })
+    items.sort(key=lambda item: (
+        not item['blocking'], not item['is_critical'],
+        -(item['gap'] or 0), item['skill_id']))
+    summary = {
+        'total': len(items),
+        'met': sum(1 for i in items if i['status'] == 'met'),
+        'missing': sum(1 for i in items if i['status'] == 'missing'),
+        'insufficient': sum(1 for i in items if i['status'] == 'level_insufficient'),
+        'blocking': sum(1 for i in items if i['blocking']),
+    }
+    return {'holder_party_id': holder_party_id, 'as_of': as_of_text,
+            'items': items, 'summary': summary}
+
+
+def _normalize_alias(text: Any) -> str:
+    value = str(text or '').strip().lower()
+    return value
+
+
+def search_skills(conn, keyword: Optional[str] = None, *,
+                  include_inactive: bool = False,
+                  skill_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    """技能搜索（code/name/别名；排序：名称精确 > 别名精确 > 前缀 > 包含）。"""
+    rows = _fetch(
+        conn,
+        'SELECT * FROM skills' + ('' if include_inactive else " WHERE status = 'active'"),
+        [], SKILL_TABLE)
+    if skill_type:
+        wanted = _check_skill_type(skill_type)
+        rows = [r for r in rows if str(r.get('skill_type') or 'specialist') == wanted]
+    alias_map: Dict[int, List[str]] = {}
+    if _table_exists(conn, 'skill_aliases'):
+        for alias_row in _fetch(
+                conn, 'SELECT skill_id, normalized_alias FROM skill_aliases', [],
+                'skill_aliases'):
+            alias_map.setdefault(int(alias_row['skill_id']), []).append(
+                str(alias_row.get('normalized_alias') or ''))
+    term = _normalize_alias(keyword)
+    if not term:
+        return sorted(rows, key=lambda r: str(r.get('code') or ''))
+
+    def _rank(row: Dict[str, Any]) -> Optional[int]:
+        name = _normalize_alias(row.get('name'))
+        code = _normalize_alias(row.get('code'))
+        aliases = alias_map.get(int(row['id']), [])
+        if name == term:
+            return 0
+        if term in aliases:
+            return 1
+        if code == term or name.startswith(term) or code.startswith(term) \
+                or any(a.startswith(term) for a in aliases):
+            return 2
+        if term in name or term in code or any(term in a for a in aliases):
+            return 3
+        return None
+
+    ranked = [(rank, row) for row in rows
+              for rank in [_rank(row)] if rank is not None]
+    ranked.sort(key=lambda pair: (pair[0], str(pair[1].get('code') or '')))
+    return [row for _rank, row in ranked]
+
+
+def get_skill_level_description(conn, skill_id: int, level: Any) -> Dict[str, Any]:
+    """技能等级描述（缺省回落内置 5 档，不落库）。"""
+    try:
+        level_int = int(level)
+    except (TypeError, ValueError):
+        level_int = 0
+    if _table_exists(conn, 'skill_proficiency_levels'):
+        row = _fetch_first(
+            conn,
+            'SELECT level, label, description, behavior_indicators '
+            'FROM skill_proficiency_levels WHERE skill_id = ? AND level = ?',
+            [int(skill_id), level_int], 'skill_proficiency_levels')
+        if row:
+            return dict(row)
+    return dict(DEFAULT_PROFICIENCY_LEVELS.get(level_int, {
+        'level': level_int, 'label': '', 'description': '', 'behavior_indicators': ''}))
+
+
+def resolve_holder_scopes(conn, holder_party_id: int) -> List[Dict[str, Any]]:
+    """按持有人（party）解析默认差距作用域：在职员工 position / org / active assignment。"""
+    holder_party_id = _require_int(
+        holder_party_id, 'person_skill_holder_invalid', '持有人 party ID')
+    if not (_table_exists(conn, 'employees')
+            and _table_exists(conn, 'person_profiles')):
+        return []
+    profiles = _fetch(
+        conn, 'SELECT id FROM person_profiles WHERE party_id = ?',
+        [holder_party_id], 'person_profiles')
+    profile_ids = [int(p['id']) for p in profiles if p.get('id') is not None]
+    if not profile_ids:
+        return []
+    placeholders = ', '.join('?' for _ in profile_ids)
+    employees = _fetch(
+        conn,
+        "SELECT id, org_id, position_id FROM employees "
+        "WHERE person_profile_id IN (%s) AND status = 'active' "
+        'ORDER BY id' % placeholders,
+        profile_ids, 'employees')
+    scopes: List[Dict[str, Any]] = []
+    seen = set()
+
+    def _add(scope_type: str, scope_id: Any) -> None:
+        if scope_id in (None, ''):
+            return
+        key = (scope_type, int(scope_id))
+        if key in seen:
+            return
+        seen.add(key)
+        scopes.append({'scope_type': scope_type, 'scope_id': int(scope_id)})
+
+    for employee in employees:
+        _add('position', employee.get('position_id'))
+        _add('org', employee.get('org_id'))
+        if _table_exists(conn, 'assignment'):
+            assignments = _fetch(
+                conn,
+                "SELECT position_id, org_unit_id FROM assignment "
+                "WHERE employment_id = ? AND status = 'active' ORDER BY id",
+                [int(employee['id'])], 'assignment')
+            for assignment in assignments:
+                _add('position', assignment.get('position_id'))
+                _add('org', assignment.get('org_unit_id'))
+    return scopes
+
+
+def team_skill_overview(conn, org_id: int, as_of: Any = None) -> List[Dict[str, Any]]:
+    """团队技能盘点（按组织成员投影聚合技能持有与缺口，只读）。"""
+    org_id = _require_int(org_id, 'skill_requirement_scope_id_invalid', '组织 ID')
+    as_of_text = _date_text(as_of, default_today=True, label='盘点日期')
+    if not (_table_exists(conn, 'employees')
+            and _table_exists(conn, 'person_profiles')):
+        return []
+    employees = _fetch(
+        conn,
+        "SELECT id, person_profile_id FROM employees "
+        "WHERE org_id = ? AND status = 'active'",
+        [org_id], 'employees')
+    profile_ids = [int(e['person_profile_id']) for e in employees
+                   if e.get('person_profile_id') is not None]
+    if not profile_ids:
+        return []
+    placeholders = ', '.join('?' for _ in profile_ids)
+    profiles = _fetch(
+        conn,
+        'SELECT id, party_id FROM person_profiles WHERE id IN (%s)' % placeholders,
+        profile_ids, 'person_profiles')
+    party_ids = [int(p['party_id']) for p in profiles if p.get('party_id') is not None]
+    requirements = list_skill_requirements(
+        conn, scope_type='org', scope_id=org_id, as_of=as_of_text)
+    required_by_skill: Dict[int, Optional[int]] = {}
+    for req in requirements:
+        sid = int(req['skill_id'])
+        min_level = req.get('min_level')
+        if min_level is not None:
+            value = int(min_level)
+            prev = required_by_skill.get(sid)
+            required_by_skill[sid] = value if prev is None else max(prev, value)
+        else:
+            required_by_skill.setdefault(sid, None)
+    holdings_by_skill: Dict[int, List[Dict[str, Any]]] = {}
+    for party_id in party_ids:
+        holdings = _fetch(
+            conn,
+            'SELECT skill_id, level, acquired_date, status FROM person_skills '
+            'WHERE holder_party_id = ? ORDER BY substr(acquired_date, 1, 10) DESC, id DESC',
+            [party_id], PERSON_SKILL_TABLE)
+        latest: Dict[int, Dict[str, Any]] = {}
+        for holding in holdings:
+            sid = int(holding['skill_id'])
+            if sid in latest:
+                continue
+            if str(holding.get('status') or '') in (
+                    'revoked', 'suspended', 'expired'):
+                continue
+            latest[sid] = holding
+        for sid, holding in latest.items():
+            holdings_by_skill.setdefault(sid, []).append(holding)
+    result: List[Dict[str, Any]] = []
+    for sid in sorted(set(required_by_skill) | set(holdings_by_skill)):
+        skill = _load_skill(conn, sid) or {}
+        required_level = required_by_skill.get(sid)
+        holders = holdings_by_skill.get(sid, [])
+        levels = [int(h.get('level') or 0) for h in holders]
+        gap_holders = sum(
+            1 for lv in levels
+            if required_level is not None and lv < required_level)
+        result.append({
+            'skill_id': sid,
+            'skill_name': skill.get('name'),
+            'required_by_roles': required_level is not None,
+            'required_level': required_level,
+            'holders': len(holders),
+            'avg_level': round(sum(levels) / len(levels), 2) if levels else None,
+            'gap_holders': gap_holders,
+        })
+    return result

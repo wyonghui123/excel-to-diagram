@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 17:24:28.473649
+-- 生成时间: 2026-12-17 21:29:47.178304
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7670,6 +7670,8 @@ CREATE TABLE IF NOT EXISTS person_skills (
     holder_ref_id INTEGER,
     skill_id INTEGER NOT NULL,
     level INTEGER NOT NULL DEFAULT 1,
+    declared_level INTEGER,
+    level_source VARCHAR(20) NOT NULL DEFAULT 'self_declared' CHECK (level_source IN ('self_declared', 'evidence_computed', 'hr_adjusted', 'migrated')),
     acquired_date DATETIME NOT NULL,
     expiry_date DATETIME,
     status VARCHAR(16) NOT NULL DEFAULT 'unverified' CHECK (status IN ('unverified', 'valid', 'expiring', 'expired', 'revoked', 'suspended')),
@@ -7680,6 +7682,32 @@ CREATE TABLE IF NOT EXISTS person_skills (
     next_review_date DATETIME,
     source VARCHAR(16) NOT NULL DEFAULT 'self_report' CHECK (source IN ('self_report', 'recruiting', 'training', 'interface', 'migration')),
     evidence_ref VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 人员技能证据: 人员技能结构化证据（类型/等级/权重/状态）
+CREATE TABLE IF NOT EXISTS person_skill_evidences (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_skill_id INTEGER NOT NULL,
+    holder_party_id INTEGER NOT NULL,
+    evidence_type VARCHAR(24) NOT NULL CHECK (evidence_type IN ('certificate', 'assessment', 'course', 'project', 'work_history', 'endorsement_manager', 'endorsement_peer', 'other')),
+    title VARCHAR(200) NOT NULL,
+    issuer VARCHAR(200),
+    evidence_date DATETIME NOT NULL,
+    evidence_level INTEGER NOT NULL,
+    weight REAL NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'expired')),
+    source_system VARCHAR(32),
+    source_ref VARCHAR(128),
+    file_ref VARCHAR(512),
+    verified_by INTEGER,
+    verified_at DATETIME,
+    reject_reason VARCHAR(255),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -9390,7 +9418,7 @@ CREATE TABLE IF NOT EXISTS resource_availabilities (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
--- 资源能力: 资源持有技能的能力记录（等级 / 有效期 / 认证 / 核实信息）
+-- 资源能力: 非人员资源技能持有（等级 / 有效期 / 认证 / 核实信息）；人员技能见 person_skills
 CREATE TABLE IF NOT EXISTS resource_capabilities (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
@@ -10740,7 +10768,7 @@ CREATE TABLE IF NOT EXISTS signature_tasks (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 技能: 技能主数据——能力持有（resource_capability）与工序要求（required_skill_id）的共同字典
+-- 技能: 技能主数据——平台通用技能目录（人员技能持有 person_skills / 资源能力 resource_capability / 工序要求 / HCM 技能要求的共同字典）
 CREATE TABLE IF NOT EXISTS skills (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
@@ -10753,12 +10781,82 @@ CREATE TABLE IF NOT EXISTS skills (
     default_validity_months INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
+    skill_type VARCHAR(16) NOT NULL DEFAULT 'specialist' CHECK (skill_type IN ('specialist', 'capability', 'technology', 'knowledge')),
+    steward_party_id INTEGER,
+    review_cycle_months INTEGER,
+    merged_into_skill_id INTEGER,
+    deprecated_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code),
     FOREIGN KEY (parent_id) REFERENCES skills(id)
+)
+
+-- 技能别名: 技能别名/同义词（搜索与合并用）
+CREATE TABLE IF NOT EXISTS skill_aliases (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    skill_id INTEGER NOT NULL,
+    alias VARCHAR(128) NOT NULL,
+    normalized_alias VARCHAR(128) NOT NULL,
+    locale VARCHAR(16),
+    source VARCHAR(16) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'import', 'ai')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 技能外部映射: 技能与外部税则编码的映射
+CREATE TABLE IF NOT EXISTS skill_external_mappings (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    skill_id INTEGER NOT NULL,
+    taxonomy VARCHAR(16) NOT NULL CHECK (taxonomy IN ('lightcast', 'esco', 'onet', 'custom')),
+    external_code VARCHAR(64) NOT NULL,
+    external_name VARCHAR(200),
+    confidence REAL,
+    mapped_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 技能等级描述: 技能级 1–5 等级描述
+CREATE TABLE IF NOT EXISTS skill_proficiency_levels (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    skill_id INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    label VARCHAR(40) NOT NULL,
+    description TEXT,
+    behavior_indicators TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 技能关系: 技能间关系（先修/相关/相邻/替代）
+CREATE TABLE IF NOT EXISTS skill_relations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_skill_id INTEGER NOT NULL,
+    to_skill_id INTEGER NOT NULL,
+    relation_type VARCHAR(16) NOT NULL CHECK (relation_type IN ('prerequisite', 'related', 'adjacent', 'alternative')),
+    strength REAL,
+    description VARCHAR(255),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 技能要求: 按作用域声明的技能要求（技能、最低等级、是否强制、生效区间）
@@ -10772,6 +10870,7 @@ CREATE TABLE IF NOT EXISTS skill_requirements (
     min_level INTEGER,
     is_mandatory INTEGER DEFAULT 1,
     is_require_valid INTEGER DEFAULT 1,
+    is_critical INTEGER NOT NULL DEFAULT 0,
     effective_start_date DATETIME NOT NULL,
     effective_end_date DATETIME,
     created_at DATETIME,
@@ -15621,6 +15720,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_person_skill_holder_skill_acquired ON perso
 CREATE INDEX IF NOT EXISTS idx_person_skills_tenant ON person_skills(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skills_uid ON person_skills(uid)
 
+-- Indexes for 人员技能证据
+CREATE INDEX IF NOT EXISTS idx_person_skill_evidence_ps_status ON person_skill_evidences(person_skill_id, status)
+CREATE INDEX IF NOT EXISTS idx_person_skill_evidence_holder ON person_skill_evidences(holder_party_id)
+CREATE INDEX IF NOT EXISTS idx_person_skill_evidences_title ON person_skill_evidences(title)
+CREATE INDEX IF NOT EXISTS idx_person_skill_evidences_id ON person_skill_evidences(id)
+CREATE INDEX IF NOT EXISTS idx_person_skill_evidences_tenant ON person_skill_evidences(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skill_evidences_uid ON person_skill_evidences(uid)
+
 -- Indexes for 计件记录
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_employee_id ON piece_rate_records(employee_id)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_org_id ON piece_rate_records(org_id)
@@ -16500,6 +16607,34 @@ CREATE INDEX IF NOT EXISTS idx_skill_status ON skills(status)
 CREATE INDEX IF NOT EXISTS idx_skills_name ON skills(name)
 CREATE INDEX IF NOT EXISTS idx_skills_tenant ON skills(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_skills_uid ON skills(uid)
+
+-- Indexes for 技能别名
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_alias_skill_norm ON skill_aliases(tenant_id, skill_id, normalized_alias)
+CREATE INDEX IF NOT EXISTS idx_skill_alias_norm ON skill_aliases(normalized_alias)
+CREATE INDEX IF NOT EXISTS idx_skill_aliases_id ON skill_aliases(id)
+CREATE INDEX IF NOT EXISTS idx_skill_aliases_tenant ON skill_aliases(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_aliases_uid ON skill_aliases(uid)
+
+-- Indexes for 技能外部映射
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_ext_map ON skill_external_mappings(tenant_id, skill_id, taxonomy, external_code)
+CREATE INDEX IF NOT EXISTS idx_skill_external_mappings_external_name ON skill_external_mappings(external_name)
+CREATE INDEX IF NOT EXISTS idx_skill_external_mappings_id ON skill_external_mappings(id)
+CREATE INDEX IF NOT EXISTS idx_skill_external_mappings_tenant ON skill_external_mappings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_external_mappings_uid ON skill_external_mappings(uid)
+
+-- Indexes for 技能等级描述
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_proficiency_skill_level ON skill_proficiency_levels(tenant_id, skill_id, level)
+CREATE INDEX IF NOT EXISTS idx_skill_proficiency_levels_label ON skill_proficiency_levels(label)
+CREATE INDEX IF NOT EXISTS idx_skill_proficiency_levels_tenant ON skill_proficiency_levels(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_proficiency_levels_uid ON skill_proficiency_levels(uid)
+
+-- Indexes for 技能关系
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_relation_pair ON skill_relations(tenant_id, from_skill_id, to_skill_id, relation_type)
+CREATE INDEX IF NOT EXISTS idx_skill_relation_from ON skill_relations(from_skill_id)
+CREATE INDEX IF NOT EXISTS idx_skill_relation_to ON skill_relations(to_skill_id)
+CREATE INDEX IF NOT EXISTS idx_skill_relations_id ON skill_relations(id)
+CREATE INDEX IF NOT EXISTS idx_skill_relations_tenant ON skill_relations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_relations_uid ON skill_relations(uid)
 
 -- Indexes for 技能要求
 CREATE INDEX IF NOT EXISTS idx_skill_requirement_skill ON skill_requirements(skill_id)

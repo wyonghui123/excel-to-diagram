@@ -92,6 +92,34 @@ def _handle(fn):
                 code=exc.code,
                 status=_SERVICE_ERROR_STATUS.get(exc.code, 400))
         except ValueError as exc:
+            from meta.services.skill_service import SkillServiceError
+            from meta.services.skill_evidence_service import SkillEvidenceError
+            if isinstance(exc, SkillEvidenceError):
+                skill_evidence_status = {
+                    'person_skill_evidence_required': 422,
+                    'skill_forbidden': 403,
+                    'person_skill_locked': 409,
+                    'person_skill_not_found': 404,
+                    'skill_evidence_duplicate': 409,
+                    'skill_evidence_not_found': 404,
+                }
+                return error_response(
+                    exc.message, code=exc.code,
+                    status=skill_evidence_status.get(exc.code, exc.http_status))
+            if isinstance(exc, SkillServiceError):
+                status_map = {
+                    'person_skill_not_found': 404,
+                    'person_skill_duplicate': 409,
+                    'person_skill_locked': 409,
+                    'skill_not_found': 404,
+                    'skill_inactive': 422,
+                    'skill_forbidden': 403,
+                    'person_skill_expiry_exceeds_default': 422,
+                    'person_skill_expiry_before_acquired': 422,
+                    'person_skill_level_invalid': 422,
+                }
+                return error_response(exc.message, code=exc.code,
+                                      status=status_map.get(exc.code, 400))
             return error_response(str(exc), code='SELF_INVALID_PARAM',
                                   status=400)
 
@@ -974,6 +1002,184 @@ def post_my_feedback_decline(feedback_id: int):
     body = request.get_json(silent=True) or {}
     return ok({'feedback': svc.decline_feedback(
         ds, feedback_id, body.get('reason'), actor)}, '反馈已拒绝')
+
+
+# ── 我的技能（HCM 技能与能力域，/api/v1/self/skills*） ────────────────────
+def _self_skill_scopes(ctx) -> list:
+    scopes = []
+    if getattr(ctx, 'org_unit_id', None):
+        scopes.append({'scope_type': 'org', 'scope_id': int(ctx.org_unit_id)})
+    if getattr(ctx, 'primary_assignment_id', None):
+        scopes.append({'scope_type': 'assignment',
+                       'scope_id': int(ctx.primary_assignment_id)})
+    return scopes
+
+
+def _serialize_my_skills(ds, party_id: int) -> list:
+    from meta.services import skill_service, skill_evidence_service
+    rows = skill_service.list_person_skills(ds, party_id)
+    items = []
+    for row in rows:
+        item = skill_evidence_service.serialize_person_skill_for(ds, row)
+        skill = skill_service.get_skill(ds, int(row['skill_id'])) or {}
+        item['skill_id'] = int(row['skill_id'])
+        item['person_skill_id'] = int(row['id'])
+        item['skill_code'] = skill.get('code')
+        item['skill_name'] = skill.get('name')
+        item['skill_type'] = skill.get('skill_type') or 'specialist'
+        item.pop('holder_party_id', None)
+        items.append(item)
+    return items
+
+
+@self_service_bp.route('/api/v1/self/skills', methods=['GET'])
+@login_required
+@_handle
+def get_my_skills():
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    return ok({'items': _serialize_my_skills(ds, ctx.party_id)})
+
+
+@self_service_bp.route('/api/v1/self/skills', methods=['POST'])
+@login_required
+@_handle
+def post_my_skill():
+    from meta.services import skill_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    skill_id = body.get('skill_id')
+    if skill_id in (None, ''):
+        raise ValueError('skill_id 必填')
+    skill = skill_service.get_skill(ds, int(skill_id))
+    if skill is None:
+        from meta.services.skill_service import SkillServiceError
+        raise SkillServiceError('skill_not_found', '技能不存在: %s' % skill_id)
+    if str(skill.get('status')) != 'active':
+        from meta.services.skill_service import SkillServiceError
+        raise SkillServiceError(
+            'skill_inactive', '技能已停用，不能申报: %s' % skill.get('code'))
+    result = skill_service.add_person_skill(
+        ds, ctx.party_id, int(skill_id),
+        level=body.get('level', 1),
+        acquired_date=body.get('acquired_date'),
+        expiry_date=body.get('expiry_date'),
+        status='unverified',
+        verification_status='not_verified',
+        source='self_report',
+        holder_ref_id=ctx.employee_id,
+        evidence_ref=body.get('evidence_ref'),
+        declared_level=body.get('level', 1),
+        level_source='self_declared')
+    ds.commit()
+    return ok({
+        'person_skill_id': result['person_skill_id'],
+        'status': 'unverified',
+        'verification_status': 'not_verified',
+        'expiry_date': result.get('expiry_date'),
+        'next_review_date': result.get('next_review_date'),
+    }, '技能申报已提交')
+
+
+@self_service_bp.route('/api/v1/self/skills/<int:person_skill_id>',
+                       methods=['PATCH'])
+@login_required
+@_handle
+def patch_my_skill(person_skill_id: int):
+    from meta.services import skill_evidence_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    allowed = {k: body.get(k) for k in ('level', 'acquired_date', 'expiry_date')
+               if k in body}
+    result = skill_evidence_service.update_self_person_skill(
+        ds, person_skill_id, ctx.party_id, allowed)
+    ds.commit()
+    return ok(result, '技能持有已更新')
+
+
+@self_service_bp.route('/api/v1/self/skills/<int:person_skill_id>',
+                       methods=['DELETE'])
+@login_required
+@_handle
+def delete_my_skill(person_skill_id: int):
+    from meta.services import skill_evidence_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    result = skill_evidence_service.withdraw_self_person_skill(
+        ds, person_skill_id, ctx.party_id)
+    ds.commit()
+    return ok(result, '技能申报已撤回')
+
+
+@self_service_bp.route('/api/v1/self/skills/<int:person_skill_id>/evidences',
+                       methods=['POST'])
+@login_required
+@_handle
+def post_my_skill_evidence(person_skill_id: int):
+    from meta.services import skill_evidence_service
+    from meta.services.skill_evidence_service import SkillEvidenceError
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    from meta.services import skill_service
+    holding = skill_service._fetch_first(
+        ds, 'SELECT holder_party_id FROM person_skills WHERE id = ?',
+        [int(person_skill_id)], 'person_skills')
+    if holding is None:
+        raise SkillEvidenceError('person_skill_not_found',
+                                 '技能持有记录不存在', 404)
+    if int(holding['holder_party_id']) != int(ctx.party_id):
+        raise SkillEvidenceError('skill_forbidden', '无权操作他人技能记录', 403)
+    body = request.get_json(silent=True) or {}
+    result = skill_evidence_service.create_evidence(
+        ds, person_skill_id, body, actor={'party_id': ctx.party_id})
+    ds.commit()
+    return ok(result, '证据已提交')
+
+
+@self_service_bp.route('/api/v1/self/skills/<int:person_skill_id>/submit',
+                       methods=['POST'])
+@login_required
+@_handle
+def post_my_skill_submit(person_skill_id: int):
+    from meta.services import skill_evidence_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    result = skill_evidence_service.submit_for_verification(
+        ds, person_skill_id, actor={'party_id': ctx.party_id},
+        holder_party_id=ctx.party_id)
+    ds.commit()
+    return ok(result, '已提交核验')
+
+
+@self_service_bp.route('/api/v1/self/skills/gaps', methods=['GET'])
+@login_required
+@_handle
+def get_my_skill_gaps():
+    from meta.services import skill_service
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    scopes = _self_skill_scopes(ctx)
+    if not scopes:
+        scopes = skill_service.resolve_holder_scopes(ds, ctx.party_id)
+    return ok(skill_service.compute_skill_gaps(
+        ds, ctx.party_id, scopes,
+        as_of=request.args.get('as_of')))
+
+
+@self_service_bp.route('/api/v1/self/skills/options', methods=['GET'])
+@login_required
+@_handle
+def get_my_skill_options():
+    from meta.services import skill_service
+    ds = _get_data_source()
+    items = skill_service.search_skills(
+        ds, keyword=request.args.get('keyword') or None)
+    return ok({'items': [{
+        'id': row['id'], 'code': row.get('code'), 'name': row.get('name'),
+        'skill_type': row.get('skill_type') or 'specialist',
+        'category': row.get('category')} for row in items]})
 
 
 def register_self_service_blueprint(app) -> None:

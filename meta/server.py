@@ -228,6 +228,8 @@ from meta.api.helpdesk_api import (   # [B6-T6 2026-12-15] 服务台代理侧消
     helpdesk_bp, init_helpdesk_api)
 from meta.api.performance_api import (   # [B3-T8 2026-12-15] HCM 绩效与目标接口
     performance_bp, init_performance_api)
+from meta.api.skill_api import (   # [Skills 2026-12-17] HCM 技能与能力接口
+    skill_bp, init_skill_api)
 from meta.api.public_verify_api import (   # [HCM 自助门户 P1 2026-12-10] 公开核验
     public_verify_bp, init_public_verify_api)
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
@@ -1158,6 +1160,8 @@ def create_app(db_path=None):
     app.register_blueprint(helpdesk_bp)
     init_performance_api(data_source)
     app.register_blueprint(performance_bp)
+    init_skill_api(data_source)
+    app.register_blueprint(skill_bp)
     # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII，未装配注册表 → 503）。
     init_public_verify_api(data_source)
     app.register_blueprint(public_verify_bp)

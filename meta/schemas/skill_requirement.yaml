@@ -195,6 +195,18 @@ fields:
     ui:
       widget: switch
 
+  - id: is_critical
+    name: 关键技能
+    type: boolean
+    db_column: is_critical
+    required: true
+    default: false
+    description: 关键技能标记（用于差距排序与高亮，不影响 allowed）
+    semantics:
+      meaning: 关键技能标记
+    ui:
+      widget: switch
+
   - id: effective_start_date
     name: 生效起始日
     type: date

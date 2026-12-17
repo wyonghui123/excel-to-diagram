@@ -1,0 +1,356 @@
+# 人员技能证据（person_skill_evidence）— HCM 技能与能力域
+# 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §4.7
+# 定位: 结构化证据（证书/测评/课程/项目/工作经历/主管背书/同伴背书/其他）；
+#   仅 status='accepted' 且 weight >= 0.5 的证据参与生效等级计算（服务层）。
+id: person_skill_evidence
+name: 人员技能证据
+table_name: person_skill_evidences
+description: 人员技能结构化证据（类型/等级/权重/状态）
+tenancy: tenant
+display_name_field: title
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员技能证据
+  category: business_object
+  aliases: [技能证据, person skill evidence]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_skill_id
+    name: 所属持有记录
+    type: integer
+    db_column: person_skill_id
+    required: true
+    description: 所属人员技能持有（person_skills.id）
+    semantics:
+      meaning: 人员技能持有引用
+    ui:
+      widget: number
+
+  - id: holder_party_id
+    name: 持有人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 持有人 party（冗余，服务从持有记录带出）
+    semantics:
+      meaning: 持有人 party 引用
+    ui:
+      widget: number
+
+  - id: evidence_type
+    name: 证据类型
+    type: string
+    db_column: evidence_type
+    required: true
+    max_length: 24
+    description: 证据类型
+    enum_values:
+      - value: certificate
+        label: 证书
+        color: success
+        is_initial: true
+      - value: assessment
+        label: 测评
+        color: primary
+      - value: course
+        label: 课程
+        color: info
+      - value: project
+        label: 项目
+        color: primary
+      - value: work_history
+        label: 工作经历
+        color: info
+      - value: endorsement_manager
+        label: 主管背书
+        color: warning
+      - value: endorsement_peer
+        label: 同伴背书
+        color: info
+      - value: other
+        label: 其他
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_evidence_type
+        sort_by: sort_order
+    semantics:
+      meaning: 证据类型
+    ui:
+      widget: select
+
+  - id: title
+    name: 证据标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 证据标题
+    semantics:
+      meaning: 证据标题
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+
+  - id: issuer
+    name: 颁发机构
+    type: string
+    db_column: issuer
+    nullable: true
+    max_length: 200
+    description: 颁发/来源机构
+    semantics:
+      meaning: 颁发机构
+    ui:
+      widget: input
+
+  - id: evidence_date
+    name: 证据日期
+    type: date
+    db_column: evidence_date
+    required: true
+    description: 证据发生/取得日期
+    semantics:
+      meaning: 证据日期
+    ui:
+      widget: date
+
+  - id: evidence_level
+    name: 支撑等级
+    type: integer
+    db_column: evidence_level
+    required: true
+    description: 该证据可支撑的等级（1–5）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 5
+        decimal_places: 0
+    semantics:
+      meaning: 证据支撑等级
+    ui:
+      widget: number
+
+  - id: weight
+    name: 权重
+    type: decimal
+    db_column: weight
+    required: true
+    description: 权重（默认取证据类型权重，服务写）
+    semantics:
+      meaning: 证据权重
+      readonly_always: true
+    ui:
+      widget: number
+
+  - id: status
+    name: 证据状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: pending
+    description: 证据状态
+    enum_values:
+      - value: pending
+        label: 待核验
+        color: warning
+        is_initial: true
+      - value: accepted
+        label: 已接受
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: expired
+        label: 已过期
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_evidence_status
+        sort_by: sort_order
+    semantics:
+      meaning: 证据状态
+      readonly_always: true
+    ui:
+      widget: select
+
+  - id: source_system
+    name: 来源系统
+    type: string
+    db_column: source_system
+    nullable: true
+    max_length: 32
+    description: 来源系统（如 training / recruiting / manual / migration）
+    semantics:
+      meaning: 来源系统
+    ui:
+      widget: input
+
+  - id: source_ref
+    name: 来源业务引用
+    type: string
+    db_column: source_ref
+    nullable: true
+    max_length: 128
+    description: 来源业务引用（课程结业 id、证书编号等）
+    semantics:
+      meaning: 来源业务引用
+    ui:
+      widget: input
+
+  - id: file_ref
+    name: 附件引用
+    type: string
+    db_column: file_ref
+    nullable: true
+    max_length: 512
+    description: 附件引用（复用平台附件机制）
+    semantics:
+      meaning: 证据附件引用
+    ui:
+      widget: input
+
+  - id: verified_by
+    name: 核验人
+    type: integer
+    db_column: verified_by
+    nullable: true
+    description: 核验人 party.id
+    semantics:
+      meaning: 核验人引用
+      readonly_always: true
+    ui:
+      widget: number
+
+  - id: verified_at
+    name: 核验时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 核验时刻
+    semantics:
+      meaning: 核验时刻
+      readonly_always: true
+    ui:
+      widget: datetime
+
+  - id: reject_reason
+    name: 驳回原因
+    type: string
+    db_column: reject_reason
+    nullable: true
+    max_length: 255
+    description: 驳回原因
+    semantics:
+      meaning: 驳回原因
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [person_skill_id, status]
+    name: idx_person_skill_evidence_ps_status
+  - fields: [holder_party_id]
+    name: idx_person_skill_evidence_holder
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 人员技能证据
+    columns:
+      - field: person_skill_id
+        width: 160
+      - field: evidence_type
+        width: 130
+      - field: title
+        width: 200
+      - field: evidence_date
+        width: 120
+      - field: evidence_level
+        width: 100
+      - field: weight
+        width: 80
+      - field: status
+        width: 100
+    searchFields: [title, issuer]
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 人员技能证据
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [person_skill_id, evidence_type]
+          - fields: [title, issuer]
+          - fields: [evidence_date, evidence_level]
+      - title: 来源
+        columns:
+          - fields: [source_system, source_ref]
+          - fields: [file_ref]
+      - title: 核验
+        columns:
+          - fields: [status, reject_reason]
+          - fields: [verified_by, verified_at]
+  detail:
+    facets:
+      - title: 基本信息
+        id: person_skill_evidence_basic
+        type: fieldGroup
+        fields: [person_skill_id, holder_party_id, evidence_type, title, issuer, evidence_date, evidence_level, weight, status, source_system, source_ref, file_ref, verified_by, verified_at, reject_reason, created_at, updated_at]
