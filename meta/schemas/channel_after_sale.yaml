@@ -357,6 +357,48 @@ fields:
       clearable: true
       fieldGroup: 内部执行引用
       fieldGroupPosition: 40
+  - id: linked_case_id
+    name: 关联售后工单
+    type: integer
+    db_column: linked_case_id
+    nullable: true
+    description: 内部售后 case 引用（只读，由内部服务回填）
+    semantics:
+      meaning: 关联售后工单
+      readonly: true
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 内部执行引用
+      fieldGroupPosition: 40
+  - id: linked_return_order_id
+    name: 关联内部退货单
+    type: integer
+    db_column: linked_return_order_id
+    nullable: true
+    description: 内部退货单（sales_orders return）引用（只读）
+    semantics:
+      meaning: 关联内部退货单
+      readonly: true
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 内部执行引用
+      fieldGroupPosition: 40
   - id: refund_request_ref
     name: 退款请求引用
     type: string
@@ -552,6 +594,22 @@ relations:
     target_field: id
     cardinality: N:1
     description: 内部换货单引用（可空）
+  - id: channel_after_sale_linked_case
+    name: 关联售后工单
+    type: reference
+    target: case
+    source_field: linked_case_id
+    target_field: id
+    cardinality: N:1
+    description: 内部售后 case 引用（可空）
+  - id: channel_after_sale_linked_return
+    name: 关联内部退货单
+    type: reference
+    target: sales_order
+    source_field: linked_return_order_id
+    target_field: id
+    cardinality: N:1
+    description: 内部退货单引用（可空）
   - id: channel_after_sale_raw
     name: 原始报文
     type: reference
@@ -635,7 +693,7 @@ ui_view_config:
           - fields: [arbitration_status]
       - title: 内部执行引用
         columns:
-          - fields: [internal_return_order_id, internal_exchange_order_id, refund_request_ref]
+          - fields: [internal_return_order_id, internal_exchange_order_id, linked_case_id, linked_return_order_id, refund_request_ref]
       - title: 退货物流
         columns:
           - fields: [logistics_intercept_status, return_tracking_no]
@@ -659,7 +717,7 @@ ui_view_config:
       - id: internal
         label: 内部执行引用
         type: fields
-        fields: [internal_return_order_id, internal_exchange_order_id, refund_request_ref]
+        fields: [internal_return_order_id, internal_exchange_order_id, linked_case_id, linked_return_order_id, refund_request_ref]
       - id: logistics
         label: 退货物流
         type: fields

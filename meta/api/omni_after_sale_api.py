@@ -73,6 +73,8 @@ def _actor() -> str:
 def _fail(exc):
     if isinstance(exc, OmniError):
         return jsonify(exc.to_dict()), exc.http_status
+    if hasattr(exc, 'to_dict') and hasattr(exc, 'http_status'):
+        return jsonify(exc.to_dict()), exc.http_status
     code = getattr(exc, 'code', None)
     if code:
         return jsonify({'success': False, 'code': code, 'message': str(exc),
@@ -315,4 +317,112 @@ def check_platform_sla(case_id: int):
         detail = _svc().check_platform_sla(case_id, payload, actor=_actor())
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)
+    return jsonify({'success': True, 'data': detail})
+
+
+# ------------------------------------------------------------------ 可退性 / 预估退款
+def _line_ids_from_args(args) -> list:
+    raw = args.getlist('line_ids') or args.getlist('line_ids[]')
+    out = []
+    for item in raw:
+        for part in str(item or '').split(','):
+            text = part.strip()
+            if not text:
+                continue
+            out.append(as_int(text) if text.isdigit() else text)
+    return out
+
+
+@omni_after_sale_bp.route('/returnable', methods=['GET'])
+@require_permission('case:read')
+def check_returnable():
+    args = request.args
+    payload = {
+        'after_sale_type': args.get('after_sale_type') or 'return',
+        'platform_allowed': (args.get('platform_allowed') or '').lower()
+        in ('1', 'true', 'yes') if args.get('platform_allowed') is not None
+        else None,
+        'item_tag': args.get('item_tag'),
+        'qty': args.get('qty'),
+    }
+    payload = {k: v for k, v in payload.items() if v is not None}
+    try:
+        data = _svc().check_returnable(
+            order_id=args.get('order_id') or args.get('sales_order_id'),
+            line_ids=_line_ids_from_args(args) or None,
+            channel=args.get('channel'), shop_id=args.get('shop_id'),
+            at=args.get('at'), request_seq=args.get('request_seq'),
+            payload=payload)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': data})
+
+
+@omni_after_sale_bp.route('/estimate-refund', methods=['POST'])
+@require_permission('case:read')
+def estimate_refund():
+    payload = _body()
+    try:
+        data = _svc().estimate_refund(
+            order_id=payload.get('order_id') or payload.get('sales_order_id'),
+            lines=payload.get('lines') or payload.get('line_ids'),
+            channel=payload.get('channel'), shop_id=payload.get('shop_id'),
+            at=payload.get('at'), payload=payload)
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': data})
+
+
+# ------------------------------------------------------------------ 通用举证 / 协商
+def _evidence_service():
+    from meta.services.case_evidence_service import (
+        list_evidence, submit_evidence,
+    )
+    return list_evidence, submit_evidence
+
+
+@omni_after_sale_bp.route('/<int:case_id>/evidence', methods=['GET'])
+@require_permission('case:read')
+def list_case_evidence(case_id: int):
+    list_evidence, _submit = _evidence_service()
+    args = request.args
+    try:
+        data = list_evidence(
+            _ds(), case_id=case_id, scene=args.get('scene'),
+            evidence_type=args.get('evidence_type'),
+            result=args.get('result'), limit=args.get('limit'))
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return jsonify({'success': True, 'data': data})
+
+
+@omni_after_sale_bp.route('/<int:case_id>/evidence', methods=['POST'])
+@require_permission('case:update')
+def submit_case_evidence(case_id: int):
+    _list, submit_evidence = _evidence_service()
+    payload = _body()
+    payload['case_id'] = case_id
+    try:
+        data = submit_evidence(_ds(), payload, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    _audit_view(case_id, 'after_sale_evidence_submitted',
+                {'evidence_id': data.get('id'),
+                 'scene': data.get('scene'),
+                 'evidence_type': data.get('evidence_type')})
+    return jsonify({'success': True, 'data': data}), 201
+
+
+@omni_after_sale_bp.route('/<int:case_id>/negotiation', methods=['POST'])
+@require_permission('case:update')
+def record_negotiation(case_id: int):
+    payload = _body()
+    try:
+        detail = _svc().record_negotiation_event(
+            case_id, payload, actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    _audit_view(case_id, 'after_sale_negotiation_submitted',
+                {'result': payload.get('result'),
+                 'reason_code': payload.get('reason_code')})
     return jsonify({'success': True, 'data': detail})

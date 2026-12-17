@@ -1,0 +1,353 @@
+# ============================================
+# 通用举证（case_evidence）
+# 依据: docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.3
+#
+# 定位: 跨场景通用举证元数据（售后协商 / 平台仲裁 / 平台申诉 / 拒付申诉 /
+#       RMA 申诉 / 质量索赔 / 投诉 / 验货）。文件走 attachments +
+#       attachment_links(target_type='case_evidence', target_id=evidence.id)，
+#       本表不设 file_id。
+#
+# 约束:
+#   · case_id 与 (subject_type, subject_id) 至少一个非空；
+#   · 除 result / result_by / result_at / remark 外 append-only
+#     （迁移内以 SQLite 触发器兜底）；
+#   · 审计开启。
+# ============================================
+
+id: case_evidence
+name: 通用举证
+table_name: case_evidence
+description: 通用举证元数据（多态挂接 case 或业务单据，append-only）
+display_name_field: evidence_type
+
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 通用举证
+  category: auxiliary
+  business_key: []
+  aliases:
+    - 举证
+    - Case Evidence
+    - 申诉证据
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+
+import_export:
+  auto_crud: false
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: case_evidence:read
+    list: case_evidence:read
+    create: case_evidence:create
+    update: case_evidence:review
+    delete: case_evidence:review
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: case_id
+    name: 关联工单
+    type: integer
+    db_column: case_id
+    nullable: true
+    description: 所属 case（可空；与 subject_type/subject_id 至少一个非空）
+    semantics:
+      meaning: 所属工单
+      display:
+        type: association
+        target_type: case
+        display_field: case_no
+    ui:
+      widget: select
+      relation: case
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: subject_type
+    name: 主体类型
+    type: string
+    db_column: subject_type
+    max_length: 32
+    nullable: true
+    enum_values: [case, channel_after_sale, rma_order, work_order, sales_order, customer_invoice]
+    description: 多态业务主体类型（锁定枚举）
+    semantics:
+      meaning: 主体类型
+      filterable: true
+      filter_type: select
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: subject_id
+    name: 主体ID
+    type: integer
+    db_column: subject_id
+    nullable: true
+    description: 多态业务主体主键（与 subject_type 成对）
+    semantics:
+      meaning: 主体主键
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: scene
+    name: 举证场景
+    type: string
+    db_column: scene
+    max_length: 32
+    required: true
+    description: 举证场景（可扩展枚举 case_evidence_scene）
+    semantics:
+      meaning: 举证场景
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_evidence_scene
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: evidence_type
+    name: 证据类型
+    type: string
+    db_column: evidence_type
+    max_length: 32
+    required: true
+    description: 证据类型（可扩展枚举 case_evidence_type）
+    semantics:
+      meaning: 证据类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_evidence_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: content
+    name: 举证内容
+    type: text
+    db_column: content
+    nullable: true
+    description: 文本内容 / 说明 / 单号 / 报告摘要
+    semantics:
+      meaning: 举证内容
+      searchable: true
+    ui:
+      widget: textarea
+      clearable: true
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: submitted_by_type
+    name: 提交方类型
+    type: string
+    db_column: submitted_by_type
+    max_length: 16
+    required: true
+    default: AGENT
+    enum_values: [CUSTOMER, AGENT, PLATFORM, SUPPLIER]
+    description: 提交方类型（锁定枚举）
+    semantics:
+      meaning: 提交方类型
+      filterable: true
+      filter_type: select
+    ui:
+      widget: select
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: submitted_by_id
+    name: 提交方ID
+    type: integer
+    db_column: submitted_by_id
+    nullable: true
+    description: 提交方主键（用户 / 坐席 / 平台账号 / 供应商）
+    semantics:
+      meaning: 提交方主键
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 举证提交时间
+    semantics:
+      meaning: 提交时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 举证信息
+      fieldGroupPosition: 20
+
+  - id: result
+    name: 举证结果
+    type: string
+    db_column: result
+    max_length: 16
+    required: true
+    default: PENDING
+    enum_values: [PENDING, ACCEPTED, REJECTED]
+    description: 举证认定结果（锁定枚举）
+    semantics:
+      meaning: 举证结果
+      filterable: true
+      filter_type: select
+    ui:
+      widget: select
+      fieldGroup: 认定结果
+      fieldGroupPosition: 30
+
+  - id: result_by
+    name: 认定人
+    type: integer
+    db_column: result_by
+    nullable: true
+    description: 认定操作人主键
+    semantics:
+      meaning: 认定人
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 认定结果
+      fieldGroupPosition: 30
+
+  - id: result_at
+    name: 认定时间
+    type: datetime
+    db_column: result_at
+    nullable: true
+    description: 认定时间
+    semantics:
+      meaning: 认定时间
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 认定结果
+      fieldGroupPosition: 30
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 认定备注（可更新字段）
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      clearable: true
+      fieldGroup: 认定结果
+      fieldGroupPosition: 30
+
+indexes:
+  - fields: [case_id]
+    name: idx_case_evidence_case
+    description: 按工单查询举证
+  - fields: [subject_type, subject_id, scene]
+    name: idx_case_evidence_subject_scene
+    description: 按业务主体与场景查询举证
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 通用举证
+    columns:
+      - field: case_id
+        width: 120
+      - field: subject_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: subject_id
+        width: 100
+      - field: scene
+        width: 160
+        filterable: true
+        filter_type: select
+      - field: evidence_type
+        width: 120
+      - field: result
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: submitted_at
+        width: 160
+    defaultSort:
+      field: submitted_at
+      order: desc
+  detail:
+    layout: vertical
+    title: 通用举证
+    tabs:
+      - id: basic
+        label: 举证
+        type: fields
+        fields: [case_id, subject_type, subject_id, scene, evidence_type, content, submitted_by_type, submitted_by_id, submitted_at, result, result_by, result_at, remark]
+
+seeds:
+  permissions:
+    - case_evidence:read
+    - case_evidence:create
+    - case_evidence:review

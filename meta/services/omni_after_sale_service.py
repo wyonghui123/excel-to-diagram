@@ -23,12 +23,13 @@ from meta.services.omni_common import (
     rows, scoped_rows, table_has_column, tenant_id,
 )
 from meta.services.omni_policy_service import OmniPolicyService
+from meta.core.parameter_reader import read_parameter
 
 AFTER_SALE_CASE_TYPE = 'omni_after_sale'
 ARBITRATION_CASE_TYPE = 'omni_arbitration'
 CASE_OBJECT_TYPE = 'case'
 
-AFTER_SALE_TYPES = ('return', 'exchange', 'refund_only')
+AFTER_SALE_TYPES = ('return', 'exchange', 'refund_only', 'cancel')
 REFUND_MODES = ('original', 'offline', 'manual')
 REFUND_CHANNELS = {
     'original': ('online_original', 'pos_original'),
@@ -52,8 +53,34 @@ PLATFORM_SYNC_STATES = ('pending', 'synced', 'failed')
 
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_PLATFORM_SLA_HOURS = 48
+DEFAULT_PLATFORM_WARN_HOURS = 12
 DEFAULT_APPROVAL_THRESHOLD = 1000.0
 EPS = 0.005
+
+# 参数注册表参数码（优先级：店铺/渠道规则 > 参数注册表 > 代码兜底）
+PARAM_WINDOW_DAYS = 'after_sale.window_days'
+PARAM_PLATFORM_SLA_HOURS = 'after_sale.platform_sla_hours'
+PARAM_PLATFORM_WARN_HOURS = 'after_sale.platform_warn_hours'
+PARAM_REFUND_APPROVAL_AMOUNT = 'after_sale.refund_approval_amount'
+PARAM_CANCEL_FEE_RATE = 'after_sale.cancel_fee_rate'
+PARAM_CANCEL_FEE_FIXED = 'after_sale.cancel_fee_fixed'
+
+# check_returnable 行级可退状态码（锁定）
+RETURNABLE_CODE_ORDER_NOT_FULFILLED = 'AFTER_SALE_ORDER_NOT_FULFILLED'
+RETURNABLE_CODE_LINE_NOT_RETURNABLE = 'AFTER_SALE_LINE_NOT_RETURNABLE'
+RETURNABLE_CODE_NON_SHIPPABLE = 'AFTER_SALE_NON_SHIPPABLE_ITEM'
+RETURNABLE_CODE_ASSETABLE = 'AFTER_SALE_ASSETABLE_ITEM'
+RETURNABLE_CODE_ADDON_BUNDLED = 'AFTER_SALE_ADDON_BUNDLED'
+RETURNABLE_CODE_QTY_EXCEEDED = 'AFTER_SALE_QTY_EXCEEDED'
+RETURNABLE_CODE_WINDOW_EXPIRED = 'AFTER_SALE_WINDOW_EXPIRED'
+RETURNABLE_CODE_PLATFORM_NOT_ALLOWED = 'AFTER_SALE_PLATFORM_NOT_ALLOWED'
+RETURNABLE_CODE_EXCHANGE_NOT_ALLOWED = 'AFTER_SALE_EXCHANGE_NOT_ALLOWED'
+RETURNABLE_CODE_ALREADY_REFUNDED = 'AFTER_SALE_ALREADY_REFUNDED'
+RETURNABLE_CODE_ALREADY_IN_PROGRESS = 'AFTER_SALE_ALREADY_IN_PROGRESS'
+RETURNABLE_CODE_ARBITRATION_IN_PROGRESS = 'AFTER_SALE_ARBITRATION_IN_PROGRESS'
+RETURNABLE_CODE_CANCEL_NOT_ALLOWED = 'AFTER_SALE_CANCEL_NOT_ALLOWED'
+RETURNABLE_ORDER_STATUSES = ('fulfilled', 'partially_fulfilled', 'partial')
+OPEN_CASE_STATUSES_EXCLUDED = ('closed', 'cancelled', 'resolved', 'rejected')
 
 STATE_PREJUDGE = 'after_sale_prejudge'
 STATE_APPROVED = 'after_sale_approved'
@@ -65,12 +92,14 @@ STATE_PLATFORM_OVERDUE = 'after_sale_platform_overdue'
 STATE_DISPOSITION = 'after_sale_disposition'
 STATE_CHARGEBACK = 'after_sale_chargeback'
 STATE_EARLY_REFUND = 'after_sale_early_refund'
+STATE_NEGOTIATION = 'after_sale_negotiation'
 
 EVENT_REQUESTED = 'omni.after_sale.requested'
 EVENT_APPROVED = 'omni.after_sale.approved'
 EVENT_INSPECTED = 'omni.after_sale.inspected'
 EVENT_REFUND_REQUESTED = 'omni.after_sale.refund_requested'
 EVENT_PLATFORM_OVERDUE = 'omni.after_sale.platform_overdue'
+EVENT_NEGOTIATION = 'omni.after_sale.negotiation'
 
 PII_KEY_HINTS = ('address', 'phone', 'mobile', 'contact_name', 'receiver_name', 'id_card')
 CASE_CHANNEL_MAP = {
@@ -182,6 +211,23 @@ class OmniAfterSaleService:
         found = (scoped_rows(self.ds, sql, params or [], table) if table
                  else rows(self.ds, sql, params or []))
         return found[0] if found else None
+
+    # ------------------------------------------------------------------ 参数读取
+    def _param(self, code: str, default: Any, org_id: Any = None) -> Any:
+        """读参数注册表（优先级：规则 > 参数注册表 > 代码兜底）。"""
+        try:
+            value = read_parameter(self.ds, code, default,
+                                   org_id=as_int(org_id) or None)
+        except Exception:  # noqa: BLE001 - 参数表缺失时回退代码兜底
+            return default
+        return default if value is None else value
+
+    def _param_float(self, code: str, default: float,
+                     org_id: Any = None) -> float:
+        return as_float(self._param(code, default, org_id=org_id), default)
+
+    def _param_int(self, code: str, default: int, org_id: Any = None) -> int:
+        return as_int(self._param(code, default, org_id=org_id), default)
 
     # ------------------------------------------------------------------ 审计 / 事件
     def _audit(self, case_id: Any, action: str, extra: Any = None,
@@ -524,6 +570,13 @@ class OmniAfterSaleService:
             'return_count_90d': payload.get('return_count_90d'),
             'warranty_status': payload.get('warranty_status'),
             'disposition_suggested': payload.get('disposition_suggested'),
+            'sales_channel': payload.get('sales_channel')
+            or (source.get('order') or {}).get('sales_channel')
+            or (source.get('order') or {}).get('channel'),
+            'customer_tier': payload.get('customer_tier')
+            or payload.get('buyer_tier'),
+            'contract_id': payload.get('contract_id')
+            or as_int((source.get('order') or {}).get('contract_id')) or None,
         }
 
     @staticmethod
@@ -596,6 +649,12 @@ class OmniAfterSaleService:
             amount = base * as_float(params.get('rate'), 0.0)
         if params.get('amount') is not None:
             amount = as_float(params.get('amount'), 0.0)
+        if params.get('fixed') is not None:
+            amount = as_float(params.get('fixed'), 0.0)
+        if params.get('min') is not None:
+            amount = max(amount, as_float(params.get('min'), 0.0))
+        if params.get('max') is not None:
+            amount = min(amount, as_float(params.get('max'), 0.0))
         cap = params.get('cap_amount')
         if cap is not None:
             amount = min(amount, as_float(cap, 0.0))
@@ -604,9 +663,54 @@ class OmniAfterSaleService:
             amount = 0.0
         return {
             'fee_type': fee_type, 'amount': amount,
-            'rate': params.get('rate'), 'cap_amount': cap,
+            'rate': params.get('rate'), 'fixed': params.get('fixed'),
+            'min': params.get('min'), 'max': params.get('max'),
+            'cap_amount': cap,
             'waived': waived, 'waive_reason': waive_reason,
             'waive_on': waive_on or None,
+        }
+
+    def _compute_cancel_fee(self, params: Optional[Dict[str, Any]],
+                            context: Dict[str, Any],
+                            source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """未发货取消手续费（规则 apply_cancel_fee > 参数注册表 > 0）。"""
+        params = dict(params or {})
+        org_id = source.get('org_id')
+        rate = params.get('rate')
+        if rate is None:
+            rate = self._param_float(PARAM_CANCEL_FEE_RATE, 0.0, org_id=org_id)
+        fixed = params.get('fixed')
+        if fixed is None:
+            fixed = self._param_float(PARAM_CANCEL_FEE_FIXED, 0.0, org_id=org_id)
+        base = as_float(source.get('amount'), 0.0) or as_float(
+            context.get('refund_amount'), 0.0)
+        amount = as_float(fixed, 0.0)
+        if as_float(rate, 0.0) > 0:
+            amount = max(amount, base * as_float(rate, 0.0))
+        if params.get('min') is not None:
+            amount = max(amount, as_float(params.get('min'), 0.0))
+        if params.get('max') is not None:
+            amount = min(amount, as_float(params.get('max'), 0.0))
+        waive_on = str(params.get('waive_on') or '').strip()
+        waived = False
+        waive_reason = None
+        if waive_on == 'quality_issue' and as_bool(context.get('is_quality_issue')):
+            waived, waive_reason = True, 'quality_issue'
+        elif waive_on == 'tier' and context.get('buyer_tier') is not None:
+            tiers = params.get('waive_tiers')
+            if isinstance(tiers, (list, tuple, set)):
+                if str(context.get('buyer_tier')) in {str(t) for t in tiers}:
+                    waived, waive_reason = True, 'tier'
+            elif tiers is None or str(tiers) == str(context.get('buyer_tier')):
+                waived, waive_reason = True, 'tier'
+        amount = round(max(amount, 0.0), 2)
+        if waived:
+            amount = 0.0
+        return {
+            'amount': amount, 'rate': as_float(rate, 0.0),
+            'fixed': as_float(fixed, 0.0),
+            'min': params.get('min'), 'max': params.get('max'),
+            'waived': waived, 'waive_reason': waive_reason,
         }
 
     @staticmethod
@@ -759,6 +863,7 @@ class OmniAfterSaleService:
         allow_return = None
         deny_action = None
         exchange_action = None
+        cancel_action = None
         route_params: Optional[Dict[str, Any]] = None
         refund_params: Optional[Dict[str, Any]] = None
         inspect_params: Optional[Dict[str, Any]] = None
@@ -767,6 +872,7 @@ class OmniAfterSaleService:
         chargeback_params: Optional[Dict[str, Any]] = None
         early_refund_params: Optional[Dict[str, Any]] = None
         disposition_params: Optional[Dict[str, Any]] = None
+        cancel_fee_params: Optional[Dict[str, Any]] = None
         for action in actions:
             atype = str(action.get('type') or '')
             params = dict(action.get('params') or {})
@@ -792,6 +898,10 @@ class OmniAfterSaleService:
                 early_refund_params = params
             elif atype == 'assign_disposition':
                 disposition_params = params
+            elif atype == 'allow_cancel':
+                cancel_action = params
+            elif atype == 'apply_cancel_fee':
+                cancel_fee_params = params
         window_candidates: List[int] = []
         if allow_return is not None:
             raw_window = allow_return.get('window_days',
@@ -806,23 +916,57 @@ class OmniAfterSaleService:
                     'channel_window_days'):
             if payload.get(key) is not None:
                 window_candidates.append(as_int(payload.get(key)))
-        window_days = min(window_candidates) if window_candidates else None
+        window_days = min(window_candidates) if window_candidates else self._param_int(
+            PARAM_WINDOW_DAYS, DEFAULT_WINDOW_DAYS, org_id=source.get('org_id'))
         days_delivered = context['days_since_delivered']
         can_exchange = after_sale_type == 'exchange' and exchange_action is not None \
             and as_bool(exchange_action.get('allowed'), True)
+        can_cancel = after_sale_type == 'cancel' and cancel_action is not None \
+            and as_bool(cancel_action.get('allowed'), True)
         can_return = after_sale_type in ('return', 'exchange') and allow_return is not None
         if allow_return is not None and isinstance(allow_return.get('allowed'), bool):
             can_return = can_return and allow_return.get('allowed')
         can_return = can_return and after_sale_type != 'refund_only' or (
             after_sale_type == 'refund_only' and allow_return is not None)
+        # 品类/标签禁退（allow_return.exclude_categories / exclude_tags）
+        excluded = False
+        if allow_return is not None:
+            ex_cats = allow_return.get('exclude_categories')
+            if isinstance(ex_cats, (list, tuple, set)):
+                if str(context.get('category_id')) in {str(c) for c in ex_cats}:
+                    excluded = True
+            ex_tags = allow_return.get('exclude_tags')
+            if isinstance(ex_tags, (list, tuple, set)):
+                item_tag = context.get('item_tag')
+                tags = {str(t) for t in ex_tags}
+                if isinstance(item_tag, (list, tuple, set)):
+                    if {str(t) for t in item_tag} & tags:
+                        excluded = True
+                elif item_tag is not None and str(item_tag) in tags:
+                    excluded = True
+        platform_blocked = False
+        if allow_return is not None and allow_return.get('platform_allowed') is False:
+            platform_blocked = True
+        if payload.get('platform_allowed') is False:
+            platform_blocked = True
         rejection_code = None
         rejection_message = None
         if deny_action is not None:
             rejection_code = deny_action.get('reason_code') or 'AFTER_SALE_POLICY_DENIED'
             rejection_message = deny_action.get('message') or '策略拒绝售后'
+        elif after_sale_type == 'cancel':
+            if not can_cancel:
+                rejection_code = 'AFTER_SALE_CANCEL_NOT_ALLOWED'
+                rejection_message = '当前策略不允许未发货取消'
+        elif excluded:
+            rejection_code = 'AFTER_SALE_LINE_NOT_RETURNABLE'
+            rejection_message = '该品类/标签商品不支持售后'
         elif window_days is not None and as_int(days_delivered) > window_days:
             rejection_code = 'AFTER_SALE_WINDOW_EXPIRED'
             rejection_message = '已超过售后可退换窗口（%s 天）' % window_days
+        elif platform_blocked:
+            rejection_code = 'AFTER_SALE_PLATFORM_NOT_ALLOWED'
+            rejection_message = '平台限制不允许该售后'
         elif after_sale_type == 'exchange' and not can_exchange:
             rejection_code = 'AFTER_SALE_EXCHANGE_NOT_ALLOWED'
             rejection_message = '当前策略不允许换货'
@@ -862,13 +1006,28 @@ class OmniAfterSaleService:
             require_inspection = as_bool(payload.get('require_inspection'))
         sla_hours = as_int(payload.get('platform_sla_hours'),
                            as_int((sync_params or {}).get('sla_hours'),
-                                  DEFAULT_PLATFORM_SLA_HOURS))
-        platform_due_at = payload.get('platform_due_at')
+                                  self._param_int(PARAM_PLATFORM_SLA_HOURS,
+                                                  DEFAULT_PLATFORM_SLA_HOURS,
+                                                  org_id=source.get('org_id'))))
+        platform_due_at = (payload.get('platform_due_at')
+                           or payload.get('platform_deadline_at'))
         if not platform_due_at and require_platform_sync:
             platform_due_at = (as_of + timedelta(hours=max(sla_hours, 1))).strftime(
                 '%Y-%m-%d %H:%M:%S')
+        warn_hours = as_int(payload.get('platform_warn_hours'),
+                            self._param_int(PARAM_PLATFORM_WARN_HOURS,
+                                            DEFAULT_PLATFORM_WARN_HOURS,
+                                            org_id=source.get('org_id')))
+        platform_warn_at = None
+        if platform_due_at:
+            due_dt = _parse_dt(platform_due_at)
+            if due_dt:
+                platform_warn_at = (due_dt - timedelta(
+                    hours=max(warn_hours, 0))).strftime('%Y-%m-%d %H:%M:%S')
         threshold = as_float((refund_params or {}).get('approval_threshold'),
-                             DEFAULT_APPROVAL_THRESHOLD)
+                             self._param_float(PARAM_REFUND_APPROVAL_AMOUNT,
+                                               DEFAULT_APPROVAL_THRESHOLD,
+                                               org_id=source.get('org_id')))
         hits = []
         for hit in result.get('hits') or []:
             if not isinstance(hit, dict):
@@ -887,10 +1046,14 @@ class OmniAfterSaleService:
                      'allowed': list(RETURN_DISPOSITIONS)}, http_status=400)
         return_fee = self._compute_return_fee(
             return_fee_params, context, source) if return_fee_params else None
+        cancel_fee = self._compute_cancel_fee(
+            cancel_fee_params, context, source) \
+            if after_sale_type == 'cancel' and not rejection_code else None
         return {
             'decision': 'rejected' if rejection_code else 'accepted',
             'can_return': bool(can_return) and not rejection_code,
             'can_exchange': bool(can_exchange) and not rejection_code,
+            'can_cancel': bool(can_cancel) and not rejection_code,
             'after_sale_type': after_sale_type,
             'refund_mode': refund_mode,
             'refund_channel': refund_channel,
@@ -907,11 +1070,14 @@ class OmniAfterSaleService:
             'rule_outcome': result.get('outcome'),
             'trace_key': result.get('trace_key') or trace_key,
             'platform_due_at': platform_due_at,
+            'platform_warn_at': platform_warn_at,
+            'platform_warn_hours': warn_hours,
             'platform_after_sale_no': payload.get('platform_after_sale_no'),
             'approval_threshold': threshold,
             'external_order_no': source.get('external_order_no'),
             'shop_id': source.get('shop_id'),
             'return_fee': return_fee,
+            'cancel_fee': cancel_fee,
             'chargeback': dict(chargeback_params) if chargeback_params else None,
             'early_refund': dict(early_refund_params) if early_refund_params else None,
             'assign_disposition': dict(disposition_params)
@@ -921,6 +1087,547 @@ class OmniAfterSaleService:
             'return_count_90d': context.get('return_count_90d'),
             'warranty_status': context.get('warranty_status'),
             'disposition_suggested': context.get('disposition_suggested'),
+        }
+
+    # ------------------------------------------------------------------ 可退性 / 预估退款
+    @staticmethod
+    def _parse_line_refs(lines: Any) -> List[Dict[str, Any]]:
+        """解析行入参：[1, 2] / [{'line_id': 1, 'qty': 2}] / 单值。"""
+        if lines in (None, '', []):
+            return []
+        if isinstance(lines, (int, str, dict)):
+            lines = [lines]
+        refs: List[Dict[str, Any]] = []
+        for item in lines:
+            if isinstance(item, dict):
+                line_id = as_int(item.get('line_id') or item.get('id'))
+                raw_qty = item.get('qty')
+                refs.append({
+                    'line_id': line_id,
+                    'qty': as_float(raw_qty) if raw_qty not in (None, '') else None,
+                })
+            else:
+                refs.append({'line_id': as_int(item), 'qty': None})
+        return [ref for ref in refs if ref.get('line_id')]
+
+    def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
+        order = self._first(
+            'SELECT * FROM sales_orders WHERE id = ? AND tenant_id = ?',
+            [as_int(order_id), tenant_id()])
+        if not order:
+            order = self._first('SELECT * FROM sales_orders WHERE id = ?',
+                                [as_int(order_id)])
+        return order
+
+    @staticmethod
+    def _order_is_sales(order: Dict[str, Any]) -> bool:
+        category = order.get('document_category')
+        if category in (None, ''):
+            return True
+        return str(category).strip().lower() in (
+            'sales', 'sale', 'order', 'sales_order', 'standard')
+
+    @staticmethod
+    def _order_is_fulfilled(order: Dict[str, Any]) -> bool:
+        fulfillment = str(order.get('fulfillment_status') or '').strip().lower()
+        if fulfillment:
+            return fulfillment in RETURNABLE_ORDER_STATUSES
+        status = str(order.get('status') or '').strip().lower()
+        return status in RETURNABLE_ORDER_STATUSES
+
+    @staticmethod
+    def _order_fulfilled_at(order: Dict[str, Any]) -> Optional[str]:
+        return (order.get('fulfilled_at') or order.get('fulfillment_derived_at')
+                or order.get('delivered_at') or order.get('order_date')
+                or order.get('created_at'))
+
+    def _line_returned_qty(self, line_id: Any) -> float:
+        """已退数量（退货单行 reference_line_id 汇总，口径同 sales_order_return_actions）。"""
+        if not (self._has_table('sales_order_lines') and self._has_table('sales_orders')):
+            return 0.0
+        if 'reference_line_id' not in self._cols('sales_order_lines'):
+            return 0.0
+        sql = ("SELECT COALESCE(SUM(rl.qty), 0) AS qty FROM sales_order_lines rl "
+               "JOIN sales_orders ro ON ro.id = rl.order_id "
+               "WHERE rl.reference_line_id = ? "
+               "AND COALESCE(rl.status, '') <> 'cancelled' "
+               "AND COALESCE(ro.status, '') <> 'cancelled'")
+        if 'document_category' in self._cols('sales_orders'):
+            sql += " AND COALESCE(ro.document_category, 'return') = 'return'"
+        found = rows(self.ds, sql, [as_int(line_id)])
+        return as_float((found[0] if found else {}).get('qty'), 0.0)
+
+    def _line_reserved_qty(self, line_id: Any, exclude_case_id: Any = None) -> float:
+        """占用数量（未结售后 case 行 qty_affected 汇总）。"""
+        if not (self._has_table('case_lines') and self._has_table('cases')):
+            return 0.0
+        cl_cols = self._cols('case_lines')
+        if 'source_line_id' not in cl_cols or 'source_line_type' not in cl_cols:
+            return 0.0
+        placeholders = ','.join('?' for _ in OPEN_CASE_STATUSES_EXCLUDED)
+        sql = ("SELECT COALESCE(SUM(cl.qty_affected), 0) AS qty FROM case_lines cl "
+               "JOIN cases c ON c.id = cl.case_id "
+               "WHERE c.case_type_code = ? AND c.status NOT IN (%s) "
+               "AND cl.source_line_type = 'sales_order_line' "
+               "AND CAST(cl.source_line_id AS TEXT) = ?" % placeholders)
+        params: List[Any] = [AFTER_SALE_CASE_TYPE] \
+            + list(OPEN_CASE_STATUSES_EXCLUDED) + [str(as_int(line_id))]
+        if exclude_case_id:
+            sql += " AND c.id <> ?"
+            params.append(as_int(exclude_case_id))
+        found = rows(self.ds, sql, params)
+        return as_float((found[0] if found else {}).get('qty'), 0.0)
+
+    def _line_open_case(self, line_id: Any) -> Optional[Dict[str, Any]]:
+        if not (self._has_table('case_lines') and self._has_table('cases')):
+            return None
+        if 'source_line_id' not in self._cols('case_lines'):
+            return None
+        placeholders = ','.join('?' for _ in OPEN_CASE_STATUSES_EXCLUDED)
+        sql = ("SELECT c.* FROM cases c JOIN case_lines cl ON cl.case_id = c.id "
+               "WHERE c.tenant_id = ? AND c.case_type_code = ? "
+               "AND c.status NOT IN (%s) "
+               "AND cl.source_line_type = 'sales_order_line' "
+               "AND CAST(cl.source_line_id AS TEXT) = ? ORDER BY c.id ASC LIMIT 1"
+               % placeholders)
+        return self._first(sql, [tenant_id(), AFTER_SALE_CASE_TYPE]
+                           + list(OPEN_CASE_STATUSES_EXCLUDED)
+                           + [str(as_int(line_id))])
+
+    def _order_arbitration_in_progress(self, order: Dict[str, Any]) -> bool:
+        if not self._has_table('channel_after_sales'):
+            return False
+        cols = self._cols('channel_after_sales')
+        if 'arbitration_status' not in cols:
+            return False
+        conds: List[str] = []
+        params: List[Any] = []
+        if 'sales_order_id' in cols and order.get('id'):
+            conds.append('sales_order_id = ?')
+            params.append(as_int(order.get('id')))
+        ext_no = order.get('source_order_no') or order.get('order_no')
+        if 'external_order_no' in cols and ext_no:
+            conds.append('external_order_no = ?')
+            params.append(ext_no)
+        if not conds:
+            return False
+        sql = ("SELECT 1 AS ok FROM channel_after_sales WHERE (%s) "
+               "AND arbitration_status IN ('buyer_requested', 'platform_intervened') "
+               "LIMIT 1" % ' OR '.join(conds))
+        return bool(self._first(sql, params))
+
+    @staticmethod
+    def _line_paid_share(line: Dict[str, Any],
+                         qty: Optional[float] = None) -> float:
+        """行实付分摊 = net_amount + 抬头折扣分摊 + 税额（按请求数量比例）。"""
+        line_qty = as_float(line.get('qty'), 0.0)
+        net = line.get('net_amount')
+        if net in (None, ''):
+            net = line_qty * as_float(line.get('unit_price'), 0.0)
+        paid_full = (as_float(net, 0.0)
+                     + as_float(line.get('header_discount_amount'), 0.0)
+                     + as_float(line.get('tax_amount'), 0.0))
+        if qty is not None and line_qty > EPS and as_float(qty, 0.0) < line_qty - EPS:
+            paid_full = paid_full * (max(as_float(qty, 0.0), 0.0) / line_qty)
+        return round(paid_full, 2)
+
+    def _line_refunded_amount(self, order_id: Any, line_id: Any) -> float:
+        if not (self._has_table('cases') and self._has_table('audit_logs')):
+            return 0.0
+        found = rows(
+            self.ds,
+            "SELECT id FROM cases WHERE tenant_id = ? AND case_type_code = ? "
+            "AND source_object_type = 'sales_order' "
+            "AND CAST(source_object_id AS TEXT) = ?",
+            [tenant_id(), AFTER_SALE_CASE_TYPE, str(as_int(order_id))])
+        total = 0.0
+        for item in found or []:
+            events = self._events(item.get('id'))
+            snapshot = (self._latest(events, STATE_PREJUDGE) or {}).get('payload') or {}
+            if as_int(snapshot.get('line_id')) != as_int(line_id):
+                continue
+            for refund in self._collect_refunds(events):
+                if str(refund.get('status') or '') in ('failed', 'cancelled'):
+                    continue
+                total += as_float(refund.get('net_amount', refund.get('amount')), 0.0)
+        return round(total, 2)
+
+    def _evaluate_order_policy(self, order: Dict[str, Any], order_id: int,
+                               channel: Any, shop_id: Any, at_dt: datetime,
+                               after_sale_type: str = 'return',
+                               line: Optional[Dict[str, Any]] = None,
+                               payload: Optional[Dict[str, Any]] = None
+                               ) -> Dict[str, Any]:
+        ext = None
+        if self._has_table('channel_order_exts'):
+            ext = self._first(
+                'SELECT * FROM channel_order_exts WHERE sales_order_id = ? LIMIT 1',
+                [order_id])
+        line_qty = as_float((line or {}).get('qty'), 1.0) or 1.0
+        unit_price = as_float((line or {}).get('unit_price'), 0.0)
+        amount = as_float((line or {}).get('net_amount'),
+                          round(unit_price * line_qty, 2) if unit_price else 0.0)
+        source = {
+            'source_type': 'sales_order', 'source_id': order_id, 'order': order,
+            'order_no': order.get('order_no'),
+            'line': line, 'line_id': as_int((line or {}).get('id')) or None,
+            'item_id': as_int((line or {}).get('item_id')),
+            'uom_id': as_int((line or {}).get('uom_id')) or 1,
+            'qty': line_qty, 'amount': amount,
+            'org_id': as_int(order.get('org_id')) or 1,
+            'currency': order.get('currency_id') or 'CNY',
+            'channel_raw': channel or order.get('channel') or 'ecommerce',
+            'shop_id': as_int(shop_id) or as_int((ext or {}).get('shop_id')),
+            'external_order_no': (ext or {}).get('external_order_no')
+            or order.get('source_order_no'),
+            'order_date': order.get('order_date')
+            or (order.get('created_at') or '')[:10],
+            'delivered_at': self._order_fulfilled_at(order),
+            'location_id': None,
+            'original_refund_mode': order.get('refund_mode'),
+            'original_refund_channel': order.get('refund_channel'),
+            'exchange_mode': order.get('exchange_mode'),
+            'line_type_id': as_int((line or {}).get('line_type_id')),
+            'item_group_id': None,
+        }
+        context_payload = dict(payload or {})
+        context_payload.setdefault('after_sale_type', after_sale_type)
+        context = self._build_context(source, context_payload, at_dt)
+        trace_key = 'after_sale_check:%s:%s' % (
+            order_id, source.get('line_id') or 0)
+        result = self.policy.evaluate_rules(
+            'after_sale', context, channel=context['channel'],
+            shop_id=source.get('shop_id') or None,
+            biz_object_type='sales_order', biz_object_id=order_id,
+            biz_line_id=source.get('line_id'),
+            trace_key=trace_key, persist=False,
+            at=at_dt.strftime('%Y-%m-%d'))
+        if not result.get('matched'):
+            raise OmniError('AFTER_SALE_POLICY_UNRESOLVED',
+                            '未匹配任何售后策略（无策略 fail-closed）',
+                            {'sales_order_id': order_id, 'trace_key': trace_key},
+                            http_status=409)
+        parsed: Dict[str, Any] = {
+            'allow_return': None, 'deny_return': None,
+            'allow_exchange': None, 'allow_cancel': None,
+            'apply_return_fee': None,
+        }
+        for action in self._flatten_actions(result.get('actions') or []):
+            atype = str(action.get('type') or '')
+            if atype in parsed:
+                parsed[atype] = dict(action.get('params') or {})
+        parsed.update({
+            'context': context, 'source': source, 'result': result,
+            'hits': result.get('hits') or [],
+        })
+        return parsed
+
+    def _return_window_days(self, allow_return: Optional[Dict[str, Any]],
+                            payload: Optional[Dict[str, Any]],
+                            source: Optional[Dict[str, Any]] = None
+                            ) -> Optional[int]:
+        candidates: List[int] = []
+        if allow_return:
+            for key in ('window_days', 'max_days_since_delivered',
+                        'platform_window_days', 'platform_return_window_days',
+                        'channel_window_days'):
+                if allow_return.get(key) is not None:
+                    candidates.append(as_int(allow_return.get(key),
+                                             DEFAULT_WINDOW_DAYS))
+        for key in ('platform_window_days', 'platform_return_window_days',
+                    'channel_window_days'):
+            if (payload or {}).get(key) is not None:
+                candidates.append(as_int(payload.get(key)))
+        if candidates:
+            return min(candidates)
+        return self._param_int(PARAM_WINDOW_DAYS, DEFAULT_WINDOW_DAYS,
+                               org_id=(source or {}).get('org_id'))
+
+    def check_returnable(self, order_id: Any = None,
+                         line_ids: Any = None, channel: Any = None,
+                         shop_id: Any = None, at: Any = None,
+                         request_seq: Any = None,
+                         payload: Optional[Dict[str, Any]] = None
+                         ) -> Dict[str, Any]:
+        """可退性判定（§4.1，只读，不落库）。"""
+        payload = dict(payload or {})
+        order_id = as_int(order_id if order_id is not None
+                          else payload.get('order_id')
+                          or payload.get('sales_order_id'))
+        if not order_id:
+            raise OmniError('AFTER_SALE_SOURCE_REQUIRED', '必须提供 order_id',
+                            http_status=400)
+        after_sale_type = str(payload.get('after_sale_type') or 'return')
+        if after_sale_type not in AFTER_SALE_TYPES:
+            raise OmniError('AFTER_SALE_TYPE_INVALID', '售后类型非法',
+                            {'after_sale_type': after_sale_type},
+                            http_status=400)
+        at_dt = _parse_dt(at or payload.get('at')) or _parse_dt(now()) \
+            or datetime.now()
+        order = self._load_order(order_id)
+        if not order or not self._order_is_sales(order) \
+                or not self._order_is_fulfilled(order):
+            return {'returnable': False,
+                    'code': RETURNABLE_CODE_ORDER_NOT_FULFILLED,
+                    'lines': []}
+        refs = self._parse_line_refs(
+            line_ids if line_ids is not None else payload.get('line_ids'))
+        if not refs:
+            found_lines = rows(
+                self.ds,
+                'SELECT id FROM sales_order_lines WHERE order_id = ? ORDER BY id ASC',
+                [order_id])
+            refs = [{'line_id': as_int(row.get('id')), 'qty': None}
+                    for row in found_lines or []]
+        if self._order_arbitration_in_progress(order):
+            return {
+                'returnable': False,
+                'code': RETURNABLE_CODE_ARBITRATION_IN_PROGRESS,
+                'lines': [{'line_id': ref['line_id'], 'available_qty': 0.0,
+                           'returnable': False,
+                           'code': RETURNABLE_CODE_ARBITRATION_IN_PROGRESS}
+                          for ref in refs],
+            }
+        results: List[Dict[str, Any]] = []
+        for ref in refs:
+            line_id = ref['line_id']
+            line = self._first(
+                'SELECT * FROM sales_order_lines WHERE id = ? AND order_id = ?',
+                [line_id, order_id])
+            if not line:
+                raise OmniError('SALES_ORDER_LINE_NOT_FOUND',
+                                '订单行不存在或不属于该订单',
+                                {'line_id': line_id, 'order_id': order_id},
+                                http_status=404)
+            policy = self._evaluate_order_policy(
+                order, order_id, channel, shop_id, at_dt, after_sale_type,
+                line=line, payload=payload)
+            allow_return = policy.get('allow_return')
+            shipped_qty = as_float(line.get('shipped_qty'),
+                                   as_float(line.get('qty'), 0.0))
+            returned_qty = self._line_returned_qty(line_id)
+            reserved_qty = self._line_reserved_qty(line_id)
+            available_qty = round(
+                max(shipped_qty - returned_qty - reserved_qty, 0.0), 4)
+            requested_qty = ref.get('qty')
+            if requested_qty is None and payload.get('qty') is not None:
+                requested_qty = as_float(payload.get('qty'))
+            result: Dict[str, Any] = {
+                'line_id': line_id, 'available_qty': available_qty,
+                'returnable': True, 'code': None,
+            }
+            code: Optional[str] = None
+            if after_sale_type == 'cancel':
+                cancel_action = policy.get('allow_cancel')
+                if cancel_action is None or not as_bool(
+                        cancel_action.get('allowed'), True):
+                    code = RETURNABLE_CODE_CANCEL_NOT_ALLOWED
+                elif (allow_return is not None
+                      and allow_return.get('platform_allowed') is False) \
+                        or payload.get('platform_allowed') is False:
+                    code = RETURNABLE_CODE_PLATFORM_NOT_ALLOWED
+                result['returnable'] = code is None
+                result['code'] = code
+                results.append(result)
+                continue
+            # ② 数量
+            if requested_qty is not None and as_float(requested_qty) \
+                    > available_qty + EPS:
+                code = RETURNABLE_CODE_QTY_EXCEEDED
+            elif available_qty <= EPS:
+                code = RETURNABLE_CODE_QTY_EXCEEDED
+            # ③ 商品属性 / 品类标签禁退
+            item = None
+            if self._has_table('items') and line.get('item_id'):
+                item = self._first('SELECT * FROM items WHERE id = ?',
+                                   [as_int(line.get('item_id'))])
+            if not code and item:
+                if str(item.get('item_type') or '').lower() == 'service':
+                    code = RETURNABLE_CODE_NON_SHIPPABLE
+                elif as_bool(item.get('asset_managed')):
+                    code = RETURNABLE_CODE_ASSETABLE
+            if not code and allow_return is not None:
+                category_id = (item or {}).get('category_id') \
+                    or (item or {}).get('item_group_id')
+                ex_cats = allow_return.get('exclude_categories')
+                if isinstance(ex_cats, (list, tuple, set)) \
+                        and category_id is not None \
+                        and str(category_id) in {str(c) for c in ex_cats}:
+                    code = RETURNABLE_CODE_LINE_NOT_RETURNABLE
+                ex_tags = allow_return.get('exclude_tags')
+                item_tag = payload.get('item_tag')
+                if not code and isinstance(ex_tags, (list, tuple, set)) \
+                        and item_tag is not None:
+                    tags = {str(t) for t in ex_tags}
+                    if isinstance(item_tag, (list, tuple, set)):
+                        if {str(t) for t in item_tag} & tags:
+                            code = RETURNABLE_CODE_LINE_NOT_RETURNABLE
+                    elif str(item_tag) in tags:
+                        code = RETURNABLE_CODE_LINE_NOT_RETURNABLE
+            # ④ 子行捆绑（主行未整行退完）
+            if not code and as_int(line.get('parent_line_id')):
+                parent = self._first(
+                    'SELECT * FROM sales_order_lines WHERE id = ?',
+                    [as_int(line.get('parent_line_id'))])
+                if parent:
+                    parent_shipped = as_float(
+                        parent.get('shipped_qty'),
+                        as_float(parent.get('qty'), 0.0))
+                    parent_returned = self._line_returned_qty(
+                        as_int(parent.get('id')))
+                    if parent_returned + EPS < parent_shipped:
+                        code = RETURNABLE_CODE_ADDON_BUNDLED
+            # ⑤ 时限
+            if not code:
+                window_days = self._return_window_days(
+                    allow_return, payload, policy.get('source'))
+                fulfilled_dt = _parse_dt(
+                    (policy.get('source') or {}).get('delivered_at'))
+                if window_days is not None and fulfilled_dt and at_dt \
+                        > fulfilled_dt + timedelta(days=window_days):
+                    code = RETURNABLE_CODE_WINDOW_EXPIRED
+            # ⑥ 平台限制
+            if not code:
+                if (allow_return is not None
+                    and allow_return.get('platform_allowed') is False) \
+                        or payload.get('platform_allowed') is False:
+                    code = RETURNABLE_CODE_PLATFORM_NOT_ALLOWED
+            # ⑦ 同行未结售后（幂等命中返回既有单）
+            if not code:
+                open_case = self._line_open_case(line_id)
+                if open_case:
+                    expected_ref = None
+                    if request_seq is not None:
+                        expected_ref = 'idem:%s:%s:%s:%s' % (
+                            'sales_order', order_id, line_id, request_seq)
+                    if expected_ref and str(
+                            open_case.get('external_ref') or '') == expected_ref:
+                        result['existing_case_id'] = as_int(
+                            open_case.get('id'))
+                        result['idempotent'] = True
+                    else:
+                        code = RETURNABLE_CODE_ALREADY_IN_PROGRESS
+                        result['existing_case_id'] = as_int(
+                            open_case.get('id'))
+            # ⑧ 换货 / 已退款
+            if not code and after_sale_type == 'exchange':
+                exchange_action = policy.get('allow_exchange')
+                if exchange_action is None or not as_bool(
+                        exchange_action.get('allowed'), True):
+                    code = RETURNABLE_CODE_EXCHANGE_NOT_ALLOWED
+            if not code:
+                paid_share = self._line_paid_share(line, qty=shipped_qty)
+                refunded = self._line_refunded_amount(order_id, line_id)
+                if paid_share > EPS and refunded + EPS >= paid_share \
+                        and returned_qty >= shipped_qty - EPS:
+                    code = RETURNABLE_CODE_ALREADY_REFUNDED
+            if code:
+                result['returnable'] = False
+                result['code'] = code
+            results.append(result)
+        first_bad = next((item['code'] for item in results
+                          if item.get('code')), None)
+        return {
+            'returnable': bool(results) and first_bad is None,
+            'code': first_bad,
+            'lines': results,
+        }
+
+    def estimate_refund(self, order_id: Any = None, lines: Any = None,
+                        channel: Any = None, shop_id: Any = None,
+                        at: Any = None,
+                        payload: Optional[Dict[str, Any]] = None
+                        ) -> Dict[str, Any]:
+        """预估可退金额（§4.2，只读纯计算，不落库）。"""
+        payload = dict(payload or {})
+        order_id = as_int(order_id if order_id is not None
+                          else payload.get('order_id')
+                          or payload.get('sales_order_id'))
+        if not order_id:
+            raise OmniError('AFTER_SALE_SOURCE_REQUIRED', '必须提供 order_id',
+                            http_status=400)
+        at_dt = _parse_dt(at or payload.get('at')) or _parse_dt(now()) \
+            or datetime.now()
+        order = self._load_order(order_id)
+        if not order:
+            raise OmniError('SALES_ORDER_NOT_FOUND', '销售订单不存在',
+                            {'sales_order_id': order_id}, http_status=404)
+        refs = self._parse_line_refs(
+            lines if lines is not None else payload.get('lines'))
+        if not refs:
+            found_lines = rows(
+                self.ds,
+                'SELECT id FROM sales_order_lines WHERE order_id = ? ORDER BY id ASC',
+                [order_id])
+            refs = [{'line_id': as_int(row.get('id')), 'qty': None}
+                    for row in found_lines or []]
+        out_lines: List[Dict[str, Any]] = []
+        rule_refs: List[Any] = []
+        total = 0.0
+        currency = str(order.get('currency_id') or payload.get('currency')
+                       or 'CNY')
+        manual_required = False
+        if payload.get('currency') and str(payload.get('currency')) \
+                != currency:
+            manual_required = True
+        for ref in refs:
+            line_id = ref['line_id']
+            line = self._first(
+                'SELECT * FROM sales_order_lines WHERE id = ? AND order_id = ?',
+                [line_id, order_id])
+            if not line:
+                raise OmniError('SALES_ORDER_LINE_NOT_FOUND',
+                                '订单行不存在或不属于该订单',
+                                {'line_id': line_id, 'order_id': order_id},
+                                http_status=404)
+            shipped_qty = as_float(line.get('shipped_qty'),
+                                   as_float(line.get('qty'), 0.0))
+            returned_qty = self._line_returned_qty(line_id)
+            reserved_qty = self._line_reserved_qty(line_id)
+            available_qty = round(
+                max(shipped_qty - returned_qty - reserved_qty, 0.0), 4)
+            req_qty = ref.get('qty')
+            if req_qty is None:
+                req_qty = available_qty
+            req_qty = min(as_float(req_qty, 0.0), available_qty) \
+                if available_qty > EPS else 0.0
+            paid_share = self._line_paid_share(line, qty=req_qty) \
+                if req_qty > EPS else 0.0
+            policy = self._evaluate_order_policy(
+                order, order_id, channel, shop_id, at_dt, 'return',
+                line=line, payload=payload)
+            fee_params = policy.get('apply_return_fee')
+            source = policy.get('source') or {}
+            context = policy.get('context') or {}
+            source['amount'] = paid_share
+            context['refund_amount'] = paid_share
+            restocking_fee = 0.0
+            if fee_params:
+                computed = self._compute_return_fee(
+                    fee_params, context, source) or {}
+                restocking_fee = round(
+                    as_float(computed.get('amount'), 0.0), 2)
+            already_refunded = self._line_refunded_amount(order_id, line_id)
+            refundable = round(max(
+                0.0, paid_share - already_refunded - restocking_fee), 2)
+            total += refundable
+            for hit in policy.get('hits') or []:
+                if isinstance(hit, dict) and hit.get('rule_id') is not None \
+                        and hit.get('rule_id') not in rule_refs:
+                    rule_refs.append(hit.get('rule_id'))
+            out_lines.append({
+                'line_id': line_id, 'qty': round(req_qty, 4),
+                'paid_share': paid_share,
+                'restocking_fee': restocking_fee,
+                'already_refunded': already_refunded,
+                'refundable': refundable,
+            })
+        return {
+            'lines': out_lines,
+            'total': round(total, 2),
+            'currency': currency,
+            'rule_refs': rule_refs,
+            'manual_required': manual_required,
         }
 
     # ------------------------------------------------------------------ case helpers
@@ -967,7 +1674,8 @@ class OmniAfterSaleService:
 
     def _make_task(self, code: str, title: str, kind: str,
                    inputs: Dict[str, Any], moment: str, priority: str = 'P1',
-                   description: str = '') -> str:
+                   description: str = '',
+                   due_at: Optional[str] = None) -> str:
         if not self._has_table('tasks'):
             return ''
         if table_has_column(self.ds, 'tasks', 'code'):
@@ -982,6 +1690,8 @@ class OmniAfterSaleService:
             'inputs': dumps_json(_mask_pii(inputs or {})),
             'created_at': moment, 'created_by': 'system:omni',
         }
+        if due_at and table_has_column(self.ds, 'tasks', 'due_at'):
+            row['due_at'] = due_at
         try:
             self._insert('tasks', row)
         except Exception:  # noqa: BLE001
@@ -1124,12 +1834,14 @@ class OmniAfterSaleService:
                 self._make_task(
                     'after_sale_deadline:%s' % case_id,
                     '平台售后时效跟进：%s' % case_no,
-                    'channel_after_sale_deadline',
+                    'after_sale_deadline',
                     {'case_id': case_id, 'case_no': case_no,
                      'shop_id': decision.get('shop_id'),
                      'external_after_sale_no': decision.get('platform_after_sale_no'),
-                     'due_at': decision.get('platform_due_at')},
-                    moment, priority='P1')
+                     'due_at': decision.get('platform_due_at'),
+                     'warn_at': decision.get('platform_warn_at')},
+                    moment, priority='P1',
+                    due_at=decision.get('platform_due_at'))
         detail = self.get_after_sale(case_id)
         detail['idempotent'] = False
         if (not rejected and as_bool(payload.get('auto_create'), False)
@@ -1835,6 +2547,15 @@ class OmniAfterSaleService:
         if after_sale_type != 'refund_only' and not self._latest(events, STATE_APPROVED):
             raise OmniError('AFTER_SALE_NOT_APPROVED', '售后申请尚未审核通过，不可退款',
                             {'case_id': case.get('id')}, http_status=409)
+        # 退款门禁：非仅退款且 require_inspection 时须已验货（或允许首扫即退且已早退）
+        if after_sale_type != 'refund_only' and snapshot.get('require_inspection'):
+            early_cfg = snapshot.get('early_refund') or {}
+            early_ok = bool(early_cfg) and bool(
+                self._latest(events, STATE_EARLY_REFUND))
+            if not (self._latest(events, STATE_INSPECTED) or early_ok):
+                raise OmniError('AFTER_SALE_INSPECTION_REQUIRED',
+                                '需先完成验货或首扫即退后方可退款',
+                                {'case_id': case.get('id')}, http_status=409)
         raw_as_of = payload.get('as_of') or payload.get('now')
         moment = (_parse_dt(raw_as_of) or _parse_dt(now()) or datetime.now()).strftime(
             '%Y-%m-%d %H:%M:%S')
@@ -2358,20 +3079,33 @@ class OmniAfterSaleService:
                          or ('pending' if required else 'not_required'))
         due_at = snapshot.get('platform_due_at') or case.get('due_at')
         due_dt = _parse_dt(due_at)
+        warn_hours = as_int(payload.get('platform_warn_hours'),
+                            self._param_int(PARAM_PLATFORM_WARN_HOURS,
+                                            DEFAULT_PLATFORM_WARN_HOURS,
+                                            org_id=case.get('org_id')))
+        warn_at = snapshot.get('platform_warn_at')
+        if not warn_at and due_dt is not None:
+            warn_at = (due_dt - timedelta(
+                hours=max(warn_hours, 0))).strftime('%Y-%m-%d %H:%M:%S')
         seconds_remaining = None
         if due_dt is not None:
             seconds_remaining = int((due_dt - as_of).total_seconds())
         overdue = bool(required and due_dt is not None
                        and seconds_remaining is not None
                        and seconds_remaining < 0 and sync_state != 'synced')
+        warn_dt = _parse_dt(warn_at)
+        warning = bool(required and not overdue and warn_dt is not None
+                       and as_of >= warn_dt and sync_state != 'synced')
         overdue_ev = self._latest(events, STATE_PLATFORM_OVERDUE)
         if not overdue:
             detail = self.get_after_sale(case.get('id'))
             detail['idempotent'] = False
             detail['sla'] = {
                 'required': required, 'status': sync_state,
-                'due_at': due_at, 'seconds_remaining': seconds_remaining,
-                'overdue': False,
+                'due_at': due_at, 'warn_at': warn_at,
+                'warn_hours': warn_hours,
+                'seconds_remaining': seconds_remaining,
+                'overdue': False, 'warning': warning,
                 'escalated': overdue_ev is not None,
             }
             return detail
@@ -2380,8 +3114,10 @@ class OmniAfterSaleService:
             detail['idempotent'] = True
             detail['sla'] = {
                 'required': required, 'status': 'overdue',
-                'due_at': due_at,
+                'due_at': due_at, 'warn_at': warn_at,
+                'warn_hours': warn_hours,
                 'seconds_remaining': seconds_remaining, 'overdue': True,
+                'warning': False,
                 'escalated': True,
             }
             return detail
@@ -2416,14 +3152,14 @@ class OmniAfterSaleService:
         task_code = self._make_task(
             'after_sale_arbitration:%s' % case_id_int,
             '平台售后超时仲裁：%s' % case.get('case_no'),
-            'channel_arbitration',
+            'after_sale_arbitration',
             {'case_id': case_id_int, 'case_no': case.get('case_no'),
              'arbitration_case_id': arbitration_case_id,
              'arbitration_case_no': arb_no,
              'external_after_sale_no': snapshot.get('platform_after_sale_no'),
              'shop_id': snapshot.get('shop_id'),
              'due_at': due_at, 'overdue_seconds': abs(seconds_remaining or 0)},
-            moment, priority='P0')
+            moment, priority='P0', due_at=due_at)
         payload_overdue = {
             'arbitration_case_id': arbitration_case_id,
             'arbitration_case_no': arb_no,
@@ -2448,10 +3184,217 @@ class OmniAfterSaleService:
         detail['idempotent'] = False
         detail['sla'] = {
             'required': required, 'status': 'overdue',
-            'due_at': due_at, 'seconds_remaining': seconds_remaining,
-            'overdue': True, 'escalated': True,
+            'due_at': due_at, 'warn_at': warn_at,
+            'warn_hours': warn_hours,
+            'seconds_remaining': seconds_remaining,
+            'overdue': True, 'warning': False, 'escalated': True,
             'arbitration_case_id': arbitration_case_id,
             'arbitration_task_id': task_code,
         }
         return detail
+
+    # ------------------------------------------------------------------ 协商 / 仲裁
+    NEGOTIATION_RESULTS = ('ACCEPTED', 'REJECTED', 'PARTIAL', 'ESCALATED',
+                           'TIMEOUT')
+    NEGOTIATION_REJECT_ACTIONS = ('REJECTED', 'REJECT', 'TIMEOUT')
+
+    def _business_dict_codes(self, enum_type_id: str) -> Optional[List[str]]:
+        """读取可扩展业务字典值；字典表 / 值缺失返回 None（不阻断）。"""
+        if not self._has_table('enum_values'):
+            return None
+        try:
+            found = rows(
+                self.ds,
+                'SELECT code FROM enum_values WHERE enum_type_id = ? '
+                'AND is_active = 1 ORDER BY sort_order ASC', [enum_type_id])
+        except Exception:  # noqa: BLE001
+            return None
+        codes = [str(item.get('code')) for item in found if item.get('code')]
+        return codes or None
+
+    def record_negotiation_event(self, case_id: Any, payload: Dict[str, Any],
+                                 actor: Any = None) -> Dict[str, Any]:
+        """记录协商 / 仲裁内部动作：写 case 事件 + 可选举证（不新增状态列）。"""
+        payload = dict(payload or {})
+        case = self._after_sale_case(case_id)
+        case_id_int = as_int(case.get('id'))
+        events = self._events(case_id_int)
+        moment = str(payload.get('at') or payload.get('occurred_at') or now())
+        actor_name = str(actor or 'system:omni')
+
+        result = str(payload.get('result') or payload.get('outcome') or '').strip().upper()
+        action = str(payload.get('action') or '').strip().upper()
+        result_codes = (self._business_dict_codes('after_sale_negotiation_result')
+                        or list(self.NEGOTIATION_RESULTS))
+        if result:
+            if result not in result_codes:
+                raise OmniError(
+                    'AFTER_SALE_NEGOTIATION_RESULT_INVALID',
+                    '协商结果不在业务字典中',
+                    {'result': result, 'allowed': result_codes}, http_status=400)
+        reason_code = str(payload.get('reason_code') or '').strip()
+        if result in ('REJECTED', 'TIMEOUT') or action in ('REJECTED', 'TIMEOUT'):
+            if not reason_code:
+                raise OmniError(
+                    'AFTER_SALE_NEGOTIATION_REASON_REQUIRED',
+                    '拒绝 / 超时必须提供业务字典原因', {'result': result},
+                    http_status=400)
+            reject_codes = self._business_dict_codes('after_sale_reject_reason')
+            if reject_codes is not None and reason_code not in reject_codes:
+                raise OmniError(
+                    'AFTER_SALE_NEGOTIATION_REASON_INVALID',
+                    '协商拒绝原因不在业务字典中',
+                    {'reason_code': reason_code,
+                     'allowed': reject_codes}, http_status=400)
+
+        seq = len([ev for ev in events
+                   if ev.get('action') == STATE_NEGOTIATION]) + 1
+        evidence = None
+        evidence_payload = payload.get('evidence')
+        has_evidence = bool(
+            isinstance(evidence_payload, dict) and evidence_payload
+            or payload.get('evidence_content') or payload.get('evidence_type')
+            or payload.get('attachment_ids') or payload.get('attachments'))
+        if has_evidence:
+            from meta.services.case_evidence_service import submit_evidence
+            ev_src = evidence_payload if isinstance(evidence_payload, dict) else {}
+            ev_payload = {
+                'case_id': case_id_int,
+                'scene': ev_src.get('scene') or payload.get('scene')
+                or 'after_sale_negotiation',
+                'evidence_type': ev_src.get('evidence_type')
+                or payload.get('evidence_type') or 'TEXT',
+                'content': ev_src.get('content') or payload.get('evidence_content')
+                or payload.get('content'),
+                'submitted_by_type': ev_src.get('submitted_by_type')
+                or payload.get('submitted_by_type') or 'AGENT',
+                'submitted_by_id': ev_src.get('submitted_by_id')
+                or payload.get('submitted_by_id')
+                or (as_int(actor) or None),
+                'attachment_ids': ev_src.get('attachment_ids')
+                or payload.get('attachment_ids') or payload.get('attachments'),
+                'link_role': ev_src.get('link_role') or payload.get('link_role'),
+                'visibility': ev_src.get('visibility') or payload.get('visibility'),
+                'remark': ev_src.get('remark') or payload.get('remark'),
+            }
+            evidence = submit_evidence(self.ds, ev_payload, actor=actor_name,
+                                       at=moment)
+
+        event_payload = {
+            'case_id': case_id_int, 'seq': seq,
+            'result': result or None,
+            'reason_code': reason_code or None,
+            'reason_text': payload.get('reason_text'),
+            'content': payload.get('content'),
+            'scene': payload.get('scene') or 'after_sale_negotiation',
+            'evidence_id': (evidence or {}).get('id'),
+            'at': moment,
+        }
+        self._audit(case_id_int, STATE_NEGOTIATION, event_payload,
+                    actor=actor_name, field_name='negotiation:%s' % seq,
+                    moment=moment)
+        self._emit(case_id_int, EVENT_NEGOTIATION, event_payload,
+                   actor=actor_name, moment=moment)
+        case_service = self._case_service()
+        if hasattr(case_service, 'touch_case'):
+            case_service.touch_case(case_id_int, actor=actor_name)
+        detail = self.get_after_sale(case_id_int)
+        detail['idempotent'] = False
+        detail['negotiation'] = {
+            'seq': seq, 'result': result or None,
+            'reason_code': reason_code or None,
+            'evidence_id': (evidence or {}).get('id'),
+            'at': moment,
+        }
+        detail['evidence'] = evidence
+        return detail
+
+    # ------------------------------------------------------------------ 平台消息转 case
+    PLATFORM_MESSAGE_CASE_TYPE = 'omni_platform_message'
+
+    def convert_platform_message(self, payload: Dict[str, Any],
+                                 actor: Any = None) -> Dict[str, Any]:
+        """平台消息一键转 case：channel + external_message_id 幂等。"""
+        payload = dict(payload or {})
+        actor_name = str(actor or 'system:omni')
+        moment = str(payload.get('at') or now())
+        external_message_id = str(
+            payload.get('external_message_id') or payload.get('message_id')
+            or payload.get('external_event_id') or '').strip()
+        if not external_message_id:
+            raise OmniError('PLATFORM_MESSAGE_ID_REQUIRED',
+                            'external_message_id 必填', {}, http_status=400)
+        shop_id = as_int(payload.get('shop_id')) or None
+        channel_code = str(payload.get('channel') or '').strip()
+        if not channel_code and shop_id and self._has_table('channel_shops'):
+            shop_cols = self._cols('channel_shops')
+            code_col = ('channel_code'
+                        if 'channel_code' in shop_cols
+                        else ('code' if 'code' in shop_cols else None))
+            if code_col:
+                shop = self._first(
+                    'SELECT %s AS shop_code FROM channel_shops WHERE id = ?'
+                    % code_col, [shop_id])
+                channel_code = str((shop or {}).get('shop_code') or '')
+        channel_code = channel_code or 'unknown'
+        external_ref = 'platform_message:%s:%s' % (
+            channel_code, external_message_id)
+        existing = self._first(
+            'SELECT * FROM cases WHERE external_ref = ? AND tenant_id = ?',
+            [external_ref, tenant_id()]) or self._first(
+            'SELECT * FROM cases WHERE external_ref = ?', [external_ref])
+        if existing:
+            return {
+                'idempotent': True,
+                'case': {
+                    'id': as_int(existing.get('id')),
+                    'case_no': existing.get('case_no'),
+                    'case_type_code': existing.get('case_type_code'),
+                    'status': existing.get('status'),
+                    'source_object_type': existing.get('source_object_type'),
+                    'source_object_id': existing.get('source_object_id'),
+                    'external_ref': existing.get('external_ref'),
+                },
+                'channel': channel_code,
+                'external_message_id': external_message_id,
+            }
+        case_type_code = str(
+            payload.get('case_type_code') or self.PLATFORM_MESSAGE_CASE_TYPE)
+        content = payload.get('content') or payload.get('body') \
+            or payload.get('text') or ''
+        buyer = str(payload.get('buyer_nick') or payload.get('buyer_name') or '')
+        title = str(payload.get('title') or (
+            '平台消息：%s' % (buyer or external_message_id)))[:200]
+        opened = self._case_service().open_case({
+            'case_no': self._case_no('PM'),
+            'case_type_code': case_type_code,
+            'source_object_type': 'platform_message',
+            'source_object_id': str(external_message_id),
+            'source_doc_no': str(external_message_id),
+            'channel': 'API',
+            'title': title,
+            'description': str(content or '')[:2000],
+            'severity': str(payload.get('severity') or 'minor'),
+            'owner_user_id': payload.get('owner_user_id'),
+            'org_id': payload.get('org_id'),
+            'detected_at': moment,
+            'external_ref': external_ref,
+            'remark': 'platform_message',
+        }, actor=actor_name, commit=True) or {}
+        case_id_int = as_int(opened.get('id'))
+        return {
+            'idempotent': False,
+            'case': {
+                'id': case_id_int,
+                'case_no': opened.get('case_no'),
+                'case_type_code': opened.get('case_type_code') or case_type_code,
+                'status': opened.get('status'),
+                'source_object_type': 'platform_message',
+                'source_object_id': str(external_message_id),
+                'external_ref': external_ref,
+            },
+            'channel': channel_code,
+            'external_message_id': external_message_id,
+            'shop_id': shop_id,
+        }
 

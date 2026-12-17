@@ -190,11 +190,14 @@ class ChannelAfterSaleBridgeMixin:
                     task_ids.append(task)
 
         update_values: Dict[str, Any] = {}
+        if case_id:
+            update_values['linked_case_id'] = case_id
         if return_order_id:
             if after_sale_type in ('exchange', 'reship'):
                 update_values['internal_exchange_order_id'] = return_order_id
             else:
                 update_values['internal_return_order_id'] = return_order_id
+                update_values['linked_return_order_id'] = return_order_id
         if not detail.get('rejection') and status in (
                 'received', 'processing'):
             if pending_approval:

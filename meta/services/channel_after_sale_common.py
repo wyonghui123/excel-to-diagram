@@ -77,7 +77,7 @@ INTERCEPT_VALUES = ('none', 'requested', 'succeeded', 'failed')
 #: 平台镜像同步不得写入的执行回执字段（G-CA-3）
 READONLY_REF_FIELDS = (
     'internal_return_order_id', 'internal_exchange_order_id',
-    'refund_request_ref',
+    'refund_request_ref', 'linked_case_id', 'linked_return_order_id',
 )
 #: 平台镜像同步允许写入的平台事实字段
 MIRROR_FIELDS = (

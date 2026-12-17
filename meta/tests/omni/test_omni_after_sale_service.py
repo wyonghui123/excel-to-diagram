@@ -860,6 +860,10 @@ def test_boris_retail_return_full_flow_and_refund_failure_retry():
         'request_seq': 'port-fail-1',
     }, actor='tester')['case']['id']
     svc.approve_after_sale(failed_case, {'as_of': MOMENT}, actor='approver')
+    svc.inspect_after_sale(failed_case, {
+        'as_of': MOMENT, 'inspect_qty': 1, 'defective_qty': 0,
+        'disposition': 'restock', 'location_id': LOCATION_ID,
+    }, actor='inspector')
     svc_fail = OmniAfterSaleService(ds, refund_port=_BrokenPort())
     failed = svc_fail.request_refund(failed_case, {'as_of': MOMENT,
                                                    'amount': 100},
@@ -907,7 +911,7 @@ def test_platform_sla_overdue_escalation_and_sync():
     assert platform['due_at'] == '2026-12-18 10:00:00'
     deadline = ds.query('SELECT * FROM tasks WHERE code = ?',
                         ['after_sale_deadline:%s' % case_id])
-    assert deadline and deadline[0]['task_kind'] == 'channel_after_sale_deadline'
+    assert deadline and deadline[0]['task_kind'] == 'after_sale_deadline'
 
     escalated = svc.check_platform_sla(case_id, {
         'as_of': '2026-12-19 10:00:00', 'owner_user_id': 88}, actor='system')
@@ -921,7 +925,7 @@ def test_platform_sla_overdue_escalation_and_sync():
     assert arb['owner_user_id'] == 88
     arb_task = ds.query('SELECT * FROM tasks WHERE code = ?',
                         ['after_sale_arbitration:%s' % case_id])
-    assert arb_task and arb_task[0]['task_kind'] == 'channel_arbitration'
+    assert arb_task and arb_task[0]['task_kind'] == 'after_sale_arbitration'
     assert ds.query('SELECT status FROM tasks WHERE code = ?',
                     ['after_sale_deadline:%s' % case_id])[0]['status'] == 'done'
     dup = svc.check_platform_sla(case_id, {'as_of': '2026-12-20 10:00:00'},

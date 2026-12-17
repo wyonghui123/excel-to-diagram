@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 17:24:28.473649
+-- 生成时间: 2026-12-17 20:41:30.924124
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1840,6 +1840,28 @@ CREATE TABLE IF NOT EXISTS case_actions (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 通用举证: 通用举证元数据（多态挂接 case 或业务单据，append-only）
+CREATE TABLE IF NOT EXISTS case_evidence (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER,
+    subject_type VARCHAR(32) CHECK (subject_type IN ('case', 'channel_after_sale', 'rma_order', 'work_order', 'sales_order', 'customer_invoice')),
+    subject_id INTEGER,
+    scene VARCHAR(32) NOT NULL,
+    evidence_type VARCHAR(32) NOT NULL,
+    content TEXT,
+    submitted_by_type VARCHAR(16) NOT NULL DEFAULT 'AGENT' CHECK (submitted_by_type IN ('CUSTOMER', 'AGENT', 'PLATFORM', 'SUPPLIER')),
+    submitted_by_id INTEGER,
+    submitted_at DATETIME,
+    result VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (result IN ('PENDING', 'ACCEPTED', 'REJECTED')),
+    result_by INTEGER,
+    result_at DATETIME,
+    remark VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 案例影响行: 案例受影响行（物料/批次/数量/金额/缺陷）
 CREATE TABLE IF NOT EXISTS case_lines (
     created_at DATETIME,
@@ -2062,6 +2084,8 @@ CREATE TABLE IF NOT EXISTS channel_after_sales (
     arbitration_status VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (arbitration_status IN ('none', 'buyer_requested', 'platform_intervened', 'decided')),
     internal_return_order_id INTEGER,
     internal_exchange_order_id INTEGER,
+    linked_case_id INTEGER,
+    linked_return_order_id INTEGER,
     refund_request_ref VARCHAR(128),
     logistics_intercept_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (logistics_intercept_status IN ('none', 'requested', 'succeeded', 'failed')),
     return_tracking_no VARCHAR(64),
@@ -2078,6 +2102,8 @@ CREATE TABLE IF NOT EXISTS channel_after_sales (
     FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (internal_return_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (internal_exchange_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (linked_case_id) REFERENCES cases(id),
+    FOREIGN KEY (linked_return_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (raw_payload_ref) REFERENCES channel_order_raws(id)
 )
 
@@ -11615,7 +11641,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'after_sale_deadline', 'after_sale_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL')),
     group_id INTEGER,
     group_seq INTEGER,
     origin_key VARCHAR(120),
@@ -13883,6 +13909,12 @@ CREATE INDEX IF NOT EXISTS idx_case_actions_dedupe ON case_actions(dedupe_key)
 CREATE INDEX IF NOT EXISTS idx_case_actions_case ON case_actions(case_id, status)
 CREATE INDEX IF NOT EXISTS idx_case_actions_task ON case_actions(approval_task_id)
 CREATE INDEX IF NOT EXISTS idx_case_actions_tenant ON case_actions(tenant_id)
+
+-- Indexes for 通用举证
+CREATE INDEX IF NOT EXISTS idx_case_evidence_case ON case_evidence(case_id)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_subject_scene ON case_evidence(subject_type, subject_id, scene)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_submitted_at ON case_evidence(submitted_at)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_tenant ON case_evidence(tenant_id)
 
 -- Indexes for 案例影响行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_case_lines_no ON case_lines(tenant_id, case_id, line_no)

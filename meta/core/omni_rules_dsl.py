@@ -71,6 +71,7 @@ CONDITION_FIELDS: Dict[str, frozenset] = {
         'external_order_no', 'refund_amount', 'is_logistics_intercepted',
         'shop_id', 'payment_status', 'buyer_tier', 'return_rate',
         'return_count_90d', 'warranty_status', 'disposition_suggested',
+        'sales_channel', 'customer_tier', 'contract_id',
     }),
     'redispatch': frozenset({
         'channel', 'shop_id', 'location_id', 'item_id', 'category_id',
@@ -123,7 +124,7 @@ ACTION_WHITELIST: Dict[str, frozenset] = {
         'allow_return', 'deny_return', 'route_return_location', 'refund_mode',
         'require_inspection', 'allow_exchange', 'require_platform_sync',
         'apply_return_fee', 'chargeback_deduction', 'early_refund_on_first_scan',
-        'assign_disposition',
+        'assign_disposition', 'allow_cancel', 'apply_cancel_fee',
     }),
     'redispatch': frozenset({
         'reroute_order', 're_allocate', 'substitute_item', 'reassign_carrier',

@@ -132,6 +132,8 @@ class ChannelIngestService:
     def _default_processor(self, event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if event.get('event_type') == 'order_cancel_push':
             return self._process_cancel_event(event)
+        if event.get('event_type') == 'platform_message':
+            return self._process_platform_message(event)
         if event.get('event_type') not in (
                 'order_push', 'order_update', 'refund_push'):
             return None
@@ -145,6 +147,44 @@ class ChannelIngestService:
             as_int(event.get('shop_id')), raw_type, external_no, payload,
             external_status=normalized.get('external_status'),
             actor='system:ingest')
+
+    def _process_platform_message(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        """平台咨询消息 → 一键转 case（channel + external_message_id 幂等）。"""
+        payload = loads_json(event.get('payload'), {}) or {}
+        if not (payload.get('external_message_id') or payload.get('message_id')
+                or payload.get('content') or payload.get('text')
+                or payload.get('body')):
+            return {'ignored': True,
+                    'reason': 'PLATFORM_MESSAGE_NO_CONVERTIBLE_FIELDS'}
+        from meta.services.omni_after_sale_service import OmniAfterSaleService
+        result = OmniAfterSaleService(self.ds).convert_platform_message({
+            'shop_id': as_int(event.get('shop_id')),
+            'external_message_id': payload.get('external_message_id')
+            or payload.get('message_id') or event.get('external_event_id'),
+            'content': payload.get('content') or payload.get('text')
+            or payload.get('body'),
+            'buyer_nick': payload.get('buyer_nick') or payload.get('buyer_name'),
+            'sales_order_id': payload.get('sales_order_id'),
+            'case_type_code': payload.get('case_type_code'),
+            'title': payload.get('title'),
+            'inbound_event_id': as_int(event.get('id')),
+            'at': event.get('occurred_at') or event.get('received_at'),
+        }, actor='system:ingest')
+        return {'platform_message': result}
+
+    def convert_platform_message(self, event_id: int,
+                                 actor: Any = None) -> Dict[str, Any]:
+        """平台消息事件一键转 case（幂等，不改变事件处理状态）。"""
+        event = self.get_event(event_id)
+        if event.get('event_type') != 'platform_message':
+            raise OmniError('CHANNEL_EVENT_TYPE_INVALID',
+                            '仅 platform_message 事件可转 case',
+                            {'event_type': event.get('event_type')},
+                            http_status=400)
+        result = self._process_platform_message(event)
+        write_audit(self.ds, 'channel_inbound_event', as_int(event_id),
+                    'convert_to_case', None, result, actor)
+        return result
 
     def _process_cancel_event(self, event: Dict[str, Any]) -> Dict[str, Any]:
         payload = loads_json(event.get('payload'), {}) or {}

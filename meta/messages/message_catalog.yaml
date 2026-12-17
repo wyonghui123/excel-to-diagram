@@ -124,3 +124,160 @@ messages:
     tokens: [reason]
     components:
       action: "请联系管理员并提供 transaction_id"
+
+  # ---- 售后可退性拒绝码（Spec 1 §4.1，每个系统码一条文案）----
+  - code: RUL-0102
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ORDER_NOT_FULFILLED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "订单尚未发货完成，不能发起售后"
+      en-US: "Order is not fulfilled yet; after-sale is not allowed"
+    tokens: []
+
+  - code: RUL-0103
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_LINE_NOT_RETURNABLE
+    source: rule
+    persist: always
+    text:
+      zh-CN: "该订单行不支持售后"
+      en-US: "This order line is not returnable"
+    tokens: []
+
+  - code: RUL-0104
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_NON_SHIPPABLE_ITEM
+    source: rule
+    persist: always
+    text:
+      zh-CN: "服务类物料不支持退货"
+      en-US: "Service items cannot be returned"
+    tokens: []
+
+  - code: RUL-0105
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ASSETABLE_ITEM
+    source: rule
+    persist: always
+    text:
+      zh-CN: "资产类物料不支持退货"
+      en-US: "Asset-managed items cannot be returned"
+    tokens: []
+
+  - code: RUL-0106
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ADDON_BUNDLED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "附加子项需随主商品整行退回"
+      en-US: "Add-on line must be returned together with its parent line"
+    tokens: []
+
+  - code: RUL-0107
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_QTY_EXCEEDED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "售后数量超过可退数量"
+      en-US: "After-sale quantity exceeds returnable quantity"
+    tokens: []
+
+  - code: RUL-0108
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_WINDOW_EXPIRED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "已超过售后申请时限"
+      en-US: "After-sale window has expired"
+    tokens: []
+
+  - code: RUL-0109
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_PLATFORM_NOT_ALLOWED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "当前平台不支持该售后类型"
+      en-US: "This after-sale type is not supported by the platform"
+    tokens: []
+
+  - code: RUL-0110
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_EXCHANGE_NOT_ALLOWED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "当前订单不支持换货"
+      en-US: "Exchange is not allowed for this order"
+    tokens: []
+
+  - code: RUL-0111
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ALREADY_REFUNDED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "该订单行已全额退款"
+      en-US: "This order line has already been fully refunded"
+    tokens: []
+
+  - code: RUL-0112
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ALREADY_IN_PROGRESS
+    source: rule
+    persist: always
+    text:
+      zh-CN: "该订单行已有进行中的售后单"
+      en-US: "An after-sale request is already in progress for this line"
+    tokens: []
+
+  - code: RUL-0113
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_ARBITRATION_IN_PROGRESS
+    source: rule
+    persist: always
+    text:
+      zh-CN: "该订单行正在平台仲裁中"
+      en-US: "Platform arbitration is in progress for this line"
+    tokens: []
+
+  - code: RUL-0114
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: AFTER_SALE_CANCEL_NOT_ALLOWED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "当前订单不支持取消"
+      en-US: "Cancellation is not allowed for this order"
+    tokens: []

@@ -350,6 +350,12 @@ fields:
       - value: channel_arbitration
         label: 平台仲裁
         color: danger
+      - value: after_sale_deadline
+        label: 售后时限
+        color: warning
+      - value: after_sale_arbitration
+        label: 售后仲裁
+        color: danger
       - value: channel_settlement_diff
         label: 结算对账差异
         color: danger
