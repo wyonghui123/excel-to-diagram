@@ -401,6 +401,9 @@ def test_override_tender_requires_permission(env):
 
 
 def test_offline_switch_and_approval(env):
+    # 矩阵内允许离线有原单退货，才进入离线总开关门禁（顺序：矩阵 → 门禁）
+    _param(env, 'retail.offline_action_matrix',
+           '{"actions": ["return_original"], "refund_tenders": ["cash"]}')
     payload = _payload(is_offline=True)
     _raises('RETAIL_RETURN_OFFLINE_FORBIDDEN',
             lambda: _service(env).create_return(payload))

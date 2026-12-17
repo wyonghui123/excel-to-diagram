@@ -255,6 +255,22 @@ fields:
       widget: number
       min: 1
 
+  - id: is_offline
+    name: 离线补传
+    type: boolean
+    db_column: is_offline
+    required: true
+    default: false
+    description: 离线补传标记（D-R102；true 走离线动作白名单矩阵与差异评估）
+    semantics:
+      meaning: 离线补传标识
+      filterable: true
+      filter_type: boolean
+      filter_label: 离线补传
+      filter_scope: local
+    ui:
+      widget: switch
+
   - id: occurred_at
     name: 发生时间
     type: datetime
@@ -666,6 +682,9 @@ indexes:
   - fields: [store_id, business_date]
     name: ix_retail_transaction_store_date
     description: 按门店 + 营业日查小票
+  - fields: [store_id, is_offline, business_date]
+    name: ix_retail_transaction_offline
+    description: 按门店 + 离线标记 + 营业日查离线补传单（D-R102）
   - fields: [shift_id]
     name: ix_retail_transaction_shift
     description: 按班次汇总（日结 / 关班校验 pending_posting）

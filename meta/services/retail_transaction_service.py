@@ -20,11 +20,14 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+import logging
+import sqlite3
+from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.child_task import ensure_task
-from meta.core.coercion import as_int
+from meta.core.coercion import as_bool, as_int
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services import retail_posting
@@ -33,7 +36,14 @@ from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
     tenant_id, transaction_scope,
 )
+from meta.services.retail_offline_policy import (
+    RetailOfflinePolicy, load_matrix, max_hours as offline_max_hours,
+    price_diff_threshold,
+)
+from meta.services.retail_price_quote import quote_lines
 from meta.services.store_profile_service import StoreProfileService
+
+logger = logging.getLogger(__name__)
 
 TXN_TABLE = 'retail_transactions'
 LINE_TABLE = 'retail_transaction_lines'
@@ -91,6 +101,44 @@ def _dec(value: Any, field: str = 'amount') -> Decimal:
 
 def _trunc2(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_DOWN)
+
+
+def _round2(value: Decimal) -> Decimal:
+    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _is_payable_discount(row: Dict[str, Any]) -> bool:
+    """A5：``affects_total=0`` 为只读派生调整行（离线价差），不计入应付合计。"""
+    value = row.get('affects_total', 1)
+    if value is None:
+        return True
+    try:
+        return bool(int(value))
+    except (TypeError, ValueError):
+        return True
+
+
+def _payable_discount_total(discounts: Iterable[Dict[str, Any]]) -> Decimal:
+    """A5 唯一过滤入口：仅汇总 ``affects_total=1`` 的折扣行。"""
+    return sum((_dec(row['amount']) for row in discounts
+                if _is_payable_discount(row)), _ZERO)
+
+
+def _parse_ts(value: Any) -> Optional[datetime]:
+    text = str(value or '').strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        pass
+    for fmt in ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S',
+                '%Y-%m-%dT%H:%M:%S'):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
 
 
 def _f(value: Decimal) -> float:
@@ -236,6 +284,11 @@ class RetailTransactionService:
             raise RetailError('RETAIL_TXN_REQUIRED_FIELD', '交易至少需要一行',
                               {'field_name': 'lines'})
 
+        is_offline = bool(as_bool(payload.get('is_offline')))
+        if is_offline:
+            RetailOfflinePolicy.assert_transaction(
+                self.ds, payload, store_id=store_id, actor=actor)
+
         profile = StoreProfileService(self.ds).find_by_location(store_id)
         if profile is None:
             raise RetailError(
@@ -304,6 +357,7 @@ class RetailTransactionService:
             'receipt_no': receipt_no,
             'device_id': device_id,
             'local_seq': local_seq,
+            'is_offline': 1 if is_offline else 0,
             'occurred_at': occurred_at,
             'submitted_at': stamp,
             'channel': str(payload.get('channel') or 'pos'),
@@ -329,20 +383,27 @@ class RetailTransactionService:
         if (str(payload.get('member_ref') or '').strip()
                 and self._member_ref_strict(store_id)):
             self._precheck_member_ref(payload.get('member_ref'), store_id, actor)
-        with transaction_scope(self.ds):
-            transaction_id = self.ds.insert(TXN_TABLE, txn_values)
-            for line in lines:
-                self.ds.insert(LINE_TABLE, dict(line, transaction_id=transaction_id,
-                                                created_at=stamp, created_by=actor,
-                                                tenant_id=tenant_id()))
-            for discount in discounts:
-                self.ds.insert(DISCOUNT_TABLE, dict(
-                    discount, transaction_id=transaction_id, created_at=stamp,
-                    created_by=actor, tenant_id=tenant_id()))
-            for payment in payments:
-                self.ds.insert(PAYMENT_TABLE, dict(
-                    payment, transaction_id=transaction_id, created_at=stamp,
-                    created_by=actor, tenant_id=tenant_id()))
+        try:
+            with transaction_scope(self.ds):
+                transaction_id = self.ds.insert(TXN_TABLE, txn_values)
+                for line in lines:
+                    self.ds.insert(LINE_TABLE, dict(line, transaction_id=transaction_id,
+                                                    created_at=stamp, created_by=actor,
+                                                    tenant_id=tenant_id()))
+                for discount in discounts:
+                    self.ds.insert(DISCOUNT_TABLE, dict(
+                        discount, transaction_id=transaction_id, created_at=stamp,
+                        created_by=actor, tenant_id=tenant_id()))
+                for payment in payments:
+                    self.ds.insert(PAYMENT_TABLE, dict(
+                        payment, transaction_id=transaction_id, created_at=stamp,
+                        created_by=actor, tenant_id=tenant_id()))
+        except sqlite3.IntegrityError:
+            # 并发同 (store_id, device_id, local_seq)：回读原单保持幂等
+            existing = self.find_by_offline_key(store_id, device_id, local_seq)
+            if existing is not None:
+                return self._receipt(existing, duplicate=True)
+            raise
 
         transaction = self.require_transaction(transaction_id)
         self._log_submit_audit(transaction, actor, lines, discounts)
@@ -351,6 +412,15 @@ class RetailTransactionService:
         self._apply_member_ref_check(transaction, receipt, actor)
         if not receipt['settlement_posted']:
             self._ensure_late_task(transaction, actor)
+        if is_offline:
+            try:
+                receipt['offline'] = self._evaluate_offline_settlement(
+                    transaction, actor)
+            except Exception as error:  # noqa: BLE001 - 离线评估失败不回滚交易
+                logger.warning(
+                    '[retail_offline] 提交后离线评估失败 txn=%s: %s',
+                    transaction_id, error)
+                self._audit_offline_eval_failed(transaction, actor, error)
         return receipt
 
     # -------------------------------------------------- M1 会员识别（§3.10）
@@ -530,7 +600,7 @@ class RetailTransactionService:
                         register_id, shift, business_date, occurred_at,
                         operated_by) -> Dict[str, Any]:
         gross = sum((_dec(line['line_gross']) for line in lines), _ZERO)
-        discount = sum((_dec(row['amount']) for row in discounts), _ZERO)
+        discount = _payable_discount_total(discounts)
         tax = sum((_dec(line.get('tax_amount')) for line in lines), _ZERO)
         rounding = _dec(payload.get('rounding_amount'), 'rounding_amount')
         net = gross - discount
@@ -631,6 +701,11 @@ class RetailTransactionService:
                 raise RetailError(
                     'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
                     '折扣来源非法: %r' % source, {'field_name': 'source'})
+            if source == 'adjustment':
+                raise RetailError(
+                    'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
+                    '折扣来源 adjustment 仅服务端派生，不接受客户端入参',
+                    {'field_name': 'source'})
             amount = _dec(raw.get('amount'), 'amount')
             if amount < 0:
                 raise RetailError(
@@ -708,6 +783,7 @@ class RetailTransactionService:
             'line_no': line_no,
             'source': source,
             'amount': _f(amount),
+            'affects_total': 1,
             'promotion_id': as_int(raw.get('promotion_id')) or None,
             'rule_id': (str(raw.get('rule_id')).strip()
                         if raw.get('rule_id') not in (None, '') else None),
@@ -725,6 +801,8 @@ class RetailTransactionService:
         """D-R53：行 ``discount_allocated`` 由明细汇总（只读派生）。"""
         per_line: Dict[int, Decimal] = {}
         for row in discounts:
+            if not _is_payable_discount(row):
+                continue
             line_no = int(row['line_no'])
             per_line[line_no] = per_line.get(line_no, _ZERO) + _dec(row['amount'])
         for line in lines:
@@ -821,8 +899,8 @@ class RetailTransactionService:
                 'RETAIL_TXN_PAYMENT_MISMATCH',
                 '存在找零但缺少现金支付行（找零只允许现金）',
                 {'change_amount': str(change)})
-        # V11 分摊合计
-        detail_total = sum((_dec(row['amount']) for row in discounts), _ZERO)
+        # V11 分摊合计（仅 affects_total=1 的折扣行计入，A5）
+        detail_total = _payable_discount_total(discounts)
         if abs(detail_total - discount) > AMOUNT_EPS:
             raise RetailError(
                 'RETAIL_TXN_DISCOUNT_SUM_MISMATCH',
@@ -831,6 +909,8 @@ class RetailTransactionService:
                  'detail_total': str(detail_total)})
         per_line: Dict[int, Decimal] = {}
         for row in discounts:
+            if not _is_payable_discount(row):
+                continue
             line_no = int(row['line_no'])
             per_line[line_no] = per_line.get(line_no, _ZERO) + _dec(row['amount'])
         for line in lines:
@@ -1025,11 +1105,38 @@ class RetailTransactionService:
         transaction = self.require_transaction(transaction_id)
         if str(transaction.get('posting_state') or '') in (
                 POSTING_PENDING, POSTING_FAILED):
-            return self.post(transaction.get('id'), actor=actor)
-        return self._receipt(transaction, duplicate=False)
+            receipt = self.post(transaction.get('id'), actor=actor)
+        else:
+            receipt = self._receipt(transaction, duplicate=False)
+        if as_int(transaction.get('is_offline')):
+            try:
+                receipt['offline'] = self._evaluate_offline_settlement(
+                    self.require_transaction(transaction.get('id')), actor)
+            except Exception as error:  # noqa: BLE001 - 离线评估失败不回滚
+                logger.warning(
+                    '[retail_offline] sync 离线评估失败 txn=%s: %s',
+                    transaction.get('id'), error)
+                self._audit_offline_eval_failed(transaction, actor, error)
+        return receipt
+
+    def _offline_elapsed(self, transaction: Dict[str, Any]):
+        """离线补传时长（小时）与阈值（小时）；阈值缺失按 0 fail-closed。"""
+        max_h = float(offline_max_hours(self.ds))
+        occurred = _parse_ts(transaction.get('occurred_at'))
+        submitted = _parse_ts(transaction.get('submitted_at'))
+        if occurred is None or submitted is None:
+            return 0.0, max_h
+        seconds = (submitted - occurred).total_seconds()
+        if seconds < 0:
+            seconds = 0.0
+        return round(seconds / 3600.0, 4), max_h
 
     def is_late_settlement(self, transaction: Dict[str, Any]) -> bool:
-        """D-R48 / D-R55：班次已关或日结已过 → 迟到（回执 ``false``）。"""
+        """D-R48 / D-R55：班次已关或日结已过，或离线补传超窗 → 迟到（回执 ``false``）。"""
+        if as_int(transaction.get('is_offline')):
+            elapsed, max_h = self._offline_elapsed(transaction)
+            if elapsed > max_h:
+                return True
         shift_id = as_int(transaction.get('shift_id'))
         if shift_id:
             shift = self._scoped_optional_rows(
@@ -1080,6 +1187,255 @@ class RetailTransactionService:
                 'change': transaction.get('change_amount'),
             },
             'warnings': [],
+            'offline': self._offline_receipt_block(transaction),
+        }
+
+    # -------------------------------------------------- 离线差异 / 迟到评估
+    def _offline_receipt_block(self, transaction: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if not as_int(transaction.get('is_offline')):
+            return None
+        elapsed, max_h = self._offline_elapsed(transaction)
+        return {
+            'is_offline': True,
+            'late_settlement': self.is_late_settlement(transaction),
+            'elapsed_hours': elapsed,
+            'max_hours': max_h,
+            'price_diff': self._stored_price_diff(transaction),
+        }
+
+    def _stored_price_diff(self, transaction: Dict[str, Any]) -> Dict[str, Any]:
+        tid = as_int(transaction.get('id'))
+        threshold = float(price_diff_threshold(self.ds))
+        submitted_net = float(transaction.get('net_amount') or 0.0)
+        detail: Dict[str, Any] = {
+            'reference_net': None,
+            'submitted_net': submitted_net,
+            'diff': None,
+            'direction': None,
+            'threshold': threshold,
+            'applied': False,
+        }
+        rows = self._scoped_optional_rows(
+            'SELECT inputs FROM tasks WHERE origin_key = ?',
+            ['retail_transaction:%s:offline_price_diff' % tid], 'tasks') or []
+        if rows:
+            try:
+                inputs = json.loads(rows[0].get('inputs') or '{}')
+            except (TypeError, ValueError):
+                inputs = {}
+            if not inputs.get('pricing_failed'):
+                detail.update({
+                    'reference_net': inputs.get('reference_net'),
+                    'submitted_net': inputs.get('submitted_net', submitted_net),
+                    'diff': inputs.get('diff'),
+                    'direction': inputs.get('direction'),
+                    'threshold': inputs.get('threshold', threshold),
+                    'applied': True,
+                })
+            return detail
+        adjustments = self._scoped_optional_rows(
+            'SELECT id FROM %s WHERE transaction_id = ? AND source = ? '
+            'AND line_no = 0' % DISCOUNT_TABLE, [tid, 'adjustment'],
+            DISCOUNT_TABLE) or []
+        if adjustments:
+            detail['applied'] = True
+        return detail
+
+    def _has_offline_audit(self, object_id: Any, action: str) -> bool:
+        rows = self._scoped_optional_rows(
+            "SELECT id FROM audit_logs WHERE object_type = 'retail_transaction' "
+            'AND object_id = ? AND action = ? LIMIT 1',
+            [as_int(object_id), action], 'audit_logs')
+        return bool(rows)
+
+    def _ensure_offline_price_diff_task(self, transaction: Dict[str, Any],
+                                        inputs: Dict[str, Any],
+                                        actor: Optional[str]) -> Optional[str]:
+        return self._ensure_task(
+            origin_key='retail_transaction:%s:offline_price_diff'
+                       % transaction.get('id'),
+            title='离线价差待核对：小票 %s' % transaction.get('receipt_no'),
+            description=('离线成交净额与服务端参考取价不一致；只派生 adjustment '
+                         '行留痕，不改原单金额，须人工核对'),
+            inputs=dict(inputs, transaction_id=transaction.get('id'),
+                        receipt_no=transaction.get('receipt_no'),
+                        feature='offline_price_diff'),
+            actor=actor,
+            task_kind='offline_conflict',
+        )
+
+    def _audit_offline_eval_failed(self, transaction: Dict[str, Any],
+                                   actor: Optional[str],
+                                   error: Exception) -> None:
+        try:
+            log_retail_event(
+                self.ds, object_type='retail_transaction',
+                object_id=transaction.get('id'),
+                action='offline_evaluation_failed',
+                actor=actor, device_id=transaction.get('device_id'),
+                register_id=transaction.get('register_id'),
+                store_id=transaction.get('store_id'),
+                after={'is_offline': True, 'error': str(error)[:500]})
+        except Exception:  # noqa: BLE001 - 审计失败不阻断
+            pass
+
+    def _evaluate_offline_settlement(self, transaction: Dict[str, Any],
+                                     actor: Optional[str] = None
+                                     ) -> Dict[str, Any]:
+        """离线差异与迟到评估（submit / sync 共用唯一实现，幂等）。"""
+        tid = as_int(transaction.get('id'))
+        store_id = as_int(transaction.get('store_id'))
+        occurred_at = transaction.get('occurred_at')
+        elapsed, max_h = self._offline_elapsed(transaction)
+        late = self.is_late_settlement(transaction)
+        threshold = price_diff_threshold(self.ds)
+        submitted_net = float(transaction.get('net_amount') or 0.0)
+        scope = {
+            'actor': actor,
+            'device_id': transaction.get('device_id'),
+            'register_id': transaction.get('register_id'),
+            'store_id': store_id,
+        }
+        price_diff: Dict[str, Any] = {
+            'reference_net': None,
+            'submitted_net': submitted_net,
+            'diff': None,
+            'direction': None,
+            'threshold': float(threshold),
+            'applied': False,
+        }
+
+        # 幂等锚：已存在 adjustment 派生行 → 跳过写入，返回既有摘要
+        existing = self._scoped_optional_rows(
+            'SELECT id FROM %s WHERE transaction_id = ? AND source = ? '
+            'AND line_no = 0' % DISCOUNT_TABLE, [tid, 'adjustment'],
+            DISCOUNT_TABLE) or []
+        if existing:
+            price_diff = self._stored_price_diff(transaction)
+            return {
+                'is_offline': True,
+                'late_settlement': late,
+                'elapsed_hours': elapsed,
+                'max_hours': max_h,
+                'price_diff': price_diff,
+            }
+
+        lines = self.list_lines(tid)
+        quoted: Dict[str, Any] = {}
+        try:
+            quoted = quote_lines(
+                self.ds, store_id=store_id, at=occurred_at,
+                lines=[{'item_id': line.get('item_id'),
+                        'quantity': line.get('quantity'),
+                        'at': occurred_at} for line in lines])
+        except Exception as error:  # noqa: BLE001 - 取价失败走失败留痕
+            logger.warning(
+                '[retail_offline] 参考取价失败 txn=%s: %s', tid, error)
+            quoted = {'pricing_failed': True}
+        pricing_failed = (bool(quoted.get('pricing_failed'))
+                          or quoted.get('reference_net') is None)
+
+        if pricing_failed:
+            inputs = {
+                'submitted_net': submitted_net,
+                'pricing_failed': True,
+                'threshold': float(threshold),
+            }
+            self._ensure_offline_price_diff_task(transaction, inputs, actor)
+            if not self._has_offline_audit(tid, 'offline_price_diff'):
+                log_retail_event(
+                    self.ds, object_type='retail_transaction',
+                    object_id=tid, action='offline_price_diff',
+                    before={'net_amount': submitted_net},
+                    after={'submitted_net': submitted_net,
+                           'reference_net': None,
+                           'pricing_failed': True,
+                           'threshold': float(threshold)},
+                    **scope)
+        else:
+            reference_net = float(quoted.get('reference_net'))
+            diff_dec = _round2(Decimal(str(reference_net))
+                               - Decimal(str(submitted_net)))
+            diff = float(diff_dec)
+            abs_diff = float(abs(diff_dec))
+            direction = ('undercharge' if diff > 0
+                         else 'overcharge' if diff < 0 else None)
+            price_diff.update({
+                'reference_net': reference_net,
+                'submitted_net': submitted_net,
+                'diff': diff,
+                'direction': direction,
+            })
+            if diff_dec != 0 and Decimal(str(abs_diff)) >= threshold:
+                price_diff['applied'] = True
+                try:
+                    with transaction_scope(self.ds):
+                        self.ds.insert(DISCOUNT_TABLE, {
+                            'transaction_id': tid,
+                            'line_no': 0,
+                            'source': 'adjustment',
+                            'amount': abs_diff,
+                            'affects_total': 0,
+                            'promotion_id': None,
+                            'rule_id': None,
+                            'rule_version': None,
+                            'tier_index': None,
+                            'approved_by_employee_id': None,
+                            'created_at': now(),
+                            'created_by': actor,
+                            'tenant_id': tenant_id(),
+                        })
+                except sqlite3.IntegrityError:
+                    # 并发已派生：幂等忽略
+                    pass
+                self._ensure_offline_price_diff_task(transaction, {
+                    'direction': direction,
+                    'reference_net': reference_net,
+                    'submitted_net': submitted_net,
+                    'diff': diff,
+                    'abs_diff': abs_diff,
+                    'threshold': float(threshold),
+                }, actor)
+                if not self._has_offline_audit(tid, 'offline_price_diff'):
+                    log_retail_event(
+                        self.ds, object_type='retail_transaction',
+                        object_id=tid, action='offline_price_diff',
+                        before={'net_amount': submitted_net},
+                        after={'reference_net': reference_net,
+                               'submitted_net': submitted_net,
+                               'diff': diff,
+                               'direction': direction,
+                               'abs_diff': abs_diff,
+                               'threshold': float(threshold)},
+                        **scope)
+
+        # 离线超窗 + 离线卡支付 → 追加审计（不拒绝已收款补传，L1 支付域捕获）
+        if elapsed > max_h:
+            payments = self.list_payments(tid)
+            card_allowed = 'card' in load_matrix(self.ds).get('tx_tenders', ())
+            has_card = any(
+                str(p.get('tender_type') or '') == 'card'
+                and str(p.get('direction') or 'in') == 'in'
+                for p in payments)
+            if card_allowed and has_card and not self._has_offline_audit(
+                    tid, 'offline_late_settlement'):
+                log_retail_event(
+                    self.ds, object_type='retail_transaction',
+                    object_id=tid, action='offline_late_settlement',
+                    before={'occurred_at': occurred_at,
+                            'submitted_at': transaction.get('submitted_at')},
+                    after={'late_reason': 'offline_window_exceeded',
+                           'elapsed_hours': elapsed,
+                           'max_hours': max_h},
+                    extra={'card_capture_required': True},
+                    **scope)
+
+        return {
+            'is_offline': True,
+            'late_settlement': late,
+            'elapsed_hours': elapsed,
+            'max_hours': max_h,
+            'price_diff': price_diff,
         }
 
     def _require_shift(self, shift_id: Any) -> Dict[str, Any]:
@@ -1269,16 +1625,25 @@ class RetailTransactionService:
     # ------------------------------------------------------------------ 任务
     def _ensure_late_task(self, transaction: Dict[str, Any],
                           actor: Optional[str]) -> Optional[str]:
+        inputs = {'transaction_id': transaction.get('id'),
+                  'receipt_no': transaction.get('receipt_no'),
+                  'business_date': transaction.get('business_date')}
+        if as_int(transaction.get('is_offline')):
+            elapsed, max_h = self._offline_elapsed(transaction)
+            if elapsed > max_h:
+                inputs.update({
+                    'late_reason': 'offline_window_exceeded',
+                    'elapsed_hours': elapsed,
+                    'max_hours': max_h,
+                })
         return self._ensure_task(
             origin_key='retail_transaction:%s:late_settlement'
                        % transaction.get('id'),
             title='迟到交易补结算：小票 %s' % transaction.get('receipt_no'),
-            description=('交易在班次已关 / 日结已过后送达，回执 '
+            description=('交易在班次已关 / 日结已过或离线补传超窗后送达，回执 '
                          'settlement_posted=false；须由日结后调整凭证处理，'
                          '不得回改交易或原日结快照'),
-            inputs={'transaction_id': transaction.get('id'),
-                    'receipt_no': transaction.get('receipt_no'),
-                    'business_date': transaction.get('business_date')},
+            inputs=inputs,
             actor=actor,
         )
 
@@ -1298,9 +1663,10 @@ class RetailTransactionService:
 
     def _ensure_task(self, origin_key: str, title: str, description: str,
                      inputs: Dict[str, Any],
-                     actor: Optional[str]) -> Optional[str]:
+                     actor: Optional[str],
+                     task_kind: Optional[str] = None) -> Optional[str]:
         def factory() -> Dict[str, Any]:
-            return {
+            row = {
                 'title': title,
                 'description': description,
                 'type': 'story',
@@ -1316,6 +1682,9 @@ class RetailTransactionService:
                 'created_at': now(),
                 'tenant_id': tenant_id(),
             }
+            if task_kind:
+                row['task_kind'] = task_kind
+            return row
 
         task_id, _created = ensure_task(
             self.ds, key={'origin_key': origin_key}, factory=factory)

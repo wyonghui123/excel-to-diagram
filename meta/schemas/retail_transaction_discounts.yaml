@@ -93,7 +93,7 @@ fields:
     type: integer
     db_column: line_no
     required: true
-    description: 折扣分摊到的交易行号（必须存在于 retail_transaction_lines）
+    description: 折扣分摊到的交易行号（必须存在于 retail_transaction_lines；0 = 整单级派生行哨兵，仅服务端写入且 affects_total=0，行级折扣 ≥1）
     semantics:
       meaning: 分摊行号
     ui:
@@ -142,6 +142,18 @@ fields:
         result_type: dropdown
     ui:
       widget: select
+
+  - id: affects_total
+    name: 计入应付合计
+    type: boolean
+    db_column: affects_total
+    required: true
+    default: true
+    description: 是否计入应付折扣合计；0=只读派生调整行（离线价差），1=计入（A5）
+    semantics:
+      meaning: 是否计入应付折扣合计
+    ui:
+      widget: switch
 
   - id: amount
     name: 折扣金额

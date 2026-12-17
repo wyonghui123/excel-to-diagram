@@ -169,6 +169,11 @@ def env():
         conn.execute(ddl)
     for sql in TABLE_SQLS:
         conn.execute(sql)
+    # v598 增量列（离线补传标记 / 派生折扣是否计入应付合计）
+    conn.execute('ALTER TABLE retail_transactions ADD COLUMN '
+                 'is_offline INTEGER NOT NULL DEFAULT 0')
+    conn.execute('ALTER TABLE retail_transaction_discounts ADD COLUMN '
+                 'affects_total INTEGER NOT NULL DEFAULT 1')
     for sql in INDEX_SQLS:
         conn.execute(sql)
     ds = MemDataSource(conn)

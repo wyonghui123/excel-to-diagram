@@ -28,6 +28,7 @@ from meta.core.guard_support import as_decimal_or_raise
 from meta.core.sql_predicates import in_clause
 from meta.services import retail_return_posting as posting
 from meta.services.retail_audit import log_retail_event
+from meta.services.retail_offline_policy import RetailOfflinePolicy
 from meta.services.retail_common import (
     RetailError, date_key, now, resolve_business_date, scoped_rows,
     tenant_id, transaction_scope,
@@ -839,6 +840,24 @@ class RetailReturnService:
                     {'store_id': store_id, 'device_id': device_id,
                      'local_seq': local_seq})
             return self._receipt(existing, duplicate=True)
+
+        # 离线动作白名单矩阵：先于离线总开关门禁（矩阵外即拒，顺序固定）
+        if is_offline:
+            original_context = None
+            if original_txn_id:
+                try:
+                    original_context = _row(
+                        self.ds,
+                        'SELECT id, store_id, status FROM %s '
+                        'WHERE id = ? AND tenant_id = ?' % TXN_TABLE,
+                        [original_txn_id, tenant_id()], TXN_TABLE)
+                except Exception:  # noqa: BLE001 - 夹具缺表按无原单上下文
+                    original_context = None
+            RetailOfflinePolicy.assert_return(
+                self.ds,
+                dict(payload, return_type=return_type, refund_tender_mode=mode),
+                store_id=store_id, original_transaction=original_context,
+                actor=actor)
 
         # V1 上下文：门店属性 / 班次归属 / 营业日（不读入参）
         profile = self._profile(store_id)

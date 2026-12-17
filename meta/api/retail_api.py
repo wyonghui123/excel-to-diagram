@@ -25,20 +25,13 @@ import json
 
 from flask import Blueprint, jsonify, request
 
-from meta.core.calc_procedure_executor import CalculationError
 from meta.core.coercion import as_int
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
-from meta.core.lookup_resolver import ResolutionError
-from meta.core.tenant_sql_guard import tenant_scoped_query
-from meta.core.lookup_sequence_validator import normalize_steps
-from meta.services.pricing_determination_service import (
-    PricingDeterminationService,
-)
-from meta.services.pricing_service import PricingError, PricingService
-from meta.services.promotion_service import PromotionService
 from meta.services.retail_availability_service import RetailAvailabilityService
 from meta.services.retail_common import RetailError
+from meta.services.retail_offline_policy import policy_view
+from meta.services.retail_price_quote import quote_lines
 from meta.services.auth_middleware import (
     login_required, require_permission, require_permission_any,
 )
@@ -105,11 +98,14 @@ def get_store(store_id: int):
     except RetailError as exc:
         status = 404 if exc.code == 'STORE_PROFILE_MISSING' else 400
         return jsonify(exc.to_dict()), status
+    if _data_source is None:
+        init_services()
     return jsonify({
         'success': True,
         'data': {
             'profile': profile,
             'store_open': service.is_store_open(store_id),
+            'offline_policy': policy_view(_data_source, store_id),
         },
     })
 
@@ -136,55 +132,35 @@ def get_prices():
                               {'field_name': 'item_ids'})
         if _data_source is None:
             init_services()
-        store = RetailAvailabilityService(_data_source).require_store(store_id)
+        quoted = quote_lines(
+            _data_source, store_id=store_id, at=at,
+            lines=[{'item_id': as_int(raw), 'quantity': 1}
+                   for raw in raw_items if as_int(raw)])
     except RetailError as exc:
         status = 404 if exc.code in (
             'STORE_LOCATION_NOT_FOUND', 'STORE_LOCATION_NOT_STORE',
             'STORE_LOCATION_INACTIVE', 'STORE_PROFILE_MISSING') else 400
         return jsonify(exc.to_dict()), status
 
-    sales_org_id = as_int(store.get('org_id'))
-    pricing = PricingDeterminationService(_data_source)
-    promotions = PromotionService(_data_source)
-    resolved = pricing.resolve(sales_org_id=sales_org_id, price_date=at)
     items = []
-    for raw in raw_items:
-        item_id = as_int(raw)
-        if not item_id:
-            continue
-        base = _base_price(pricing, resolved, store_id, item_id, at)
-        base_price = base.get('unit_price')
-        if base_price is None:
-            items.append({
-                'item_id': item_id,
-                'base_price': None,
-                'pricing_status': 'failed',
-                'reason': base.get('reason'),
-                'unit_price': None,
-                'price_source': None,
-                'discount_amount': 0.0,
-                'promotion_hits': [],
-            })
-            continue
-        priced = promotions.evaluate_line(
-            base_price=base_price, qty=1, at=at, store_id=store_id,
-            item_id=item_id)
-        items.append({
-            'item_id': item_id,
-            'base_price': base_price,
-            'pricing_status': 'determined',
-            'reason': None,
-            'price_source_base': base.get('price_source'),
-            **priced,
-        })
+    for quoted_item in quoted.get('items') or []:
+        base_item = {
+            'item_id': quoted_item['item_id'],
+            'base_price': quoted_item['base_price'],
+            'pricing_status': quoted_item['pricing_status'],
+            'reason': quoted_item['reason'],
+            'unit_price': quoted_item['unit_price'],
+            'price_source': quoted_item['price_source'],
+            'discount_amount': quoted_item['discount_amount'],
+            'promotion_hits': quoted_item['promotion_hits'],
+        }
+        if quoted_item['pricing_status'] == 'determined':
+            base_item['price_source_base'] = quoted_item['base_price_source']
+        items.append(base_item)
     return jsonify({
         'success': True,
         'data': {'store_id': store_id, 'at': at, 'items': items},
     })
-
-
-#: 门店价查找序列（pricing 种子：门店 × 物料 → 物料）
-STORE_LOOKUP_SEQUENCE = 'LK_STORE_ITEM'
 
 
 # ---------------------------------------------------------------- 日结（R6）
@@ -467,72 +443,4 @@ def get_transaction(transaction_id: int):
     return jsonify({'success': True, 'data': receipt})
 
 
-def _base_price(pricing, resolved, store_id, item_id, at):
-    """基础价：门店价优先、缺失回落基础价（门店价真源 = rate_record，D-R36）。
 
-    直接复用 ``PricingService.price_line``（取价唯一链路），只把查找序列换成
-    ``LK_STORE_ITEM`` 并在槽位里带上门店；不新写取价算法、不落库。
-    """
-    if not resolved.get('matched'):
-        return {'unit_price': None, 'reason': resolved.get('reason')}
-    table = resolved.get('rate_table') or {}
-    sequence_code = (STORE_LOOKUP_SEQUENCE
-                     if pricing.pricing.get_sequence(STORE_LOOKUP_SEQUENCE)
-                     else resolved.get('sequence_code'))
-    slots = _slot_keys(pricing, sequence_code,
-                       {'location_id': store_id, 'item_id': item_id})
-    try:
-        result = PricingService(pricing.ds).price_line(
-            process_code=resolved['procedure_code'],
-            rate_table_id=table['id'],
-            slot_keys=slots,
-            base=1,
-            sequence_code=sequence_code,
-            valid_on=_date_text(at),
-            persist=False,
-        )
-    except (PricingError, ResolutionError, CalculationError):
-        return {'unit_price': None, 'reason': 'NO_CANDIDATE'}
-    if not result.get('hit_ids'):
-        return {'unit_price': None, 'reason': 'NO_CANDIDATE'}
-    traces = result.get('traces') or []
-    source = 'store' if traces and traces[0].get('hit_ids') else 'base'
-    return {
-        'unit_price': round(float(result.get('net_amount') or 0.0), 2),
-        'reason': None,
-        'price_source': source,
-    }
-
-
-def _date_text(at):
-    text = str(at or '').strip()[:10]
-    return text or None
-
-
-def _slot_keys(pricing, sequence_code, values):
-    """按序列槽位与 ``key_schemas.key_fields`` 组键（缺因子即该槽跳过）。"""
-    if not sequence_code:
-        return [{'item_id': values.get('item_id')}]
-    rows = tenant_scoped_query(
-        pricing.ds,
-        'SELECT steps FROM lookup_sequences WHERE code = ?', [sequence_code])
-    row = rows[0] if rows else None
-    steps, _errors, _warnings = normalize_steps(
-        (row or {}).get('steps'), source='lookup_sequence:%s' % sequence_code)
-    slots = []
-    for step in steps:
-        schema = pricing._one('SELECT key_fields FROM key_schemas WHERE id = ?',
-                              [step.get('key_schema_id')])
-        try:
-            fields = json.loads((schema or {}).get('key_fields') or '[]')
-        except (TypeError, ValueError):
-            fields = []
-        keys = {}
-        for field in fields:
-            value = values.get(field)
-            if value in (None, ''):
-                keys = None
-                break
-            keys[field] = value
-        slots.append(keys)
-    return slots

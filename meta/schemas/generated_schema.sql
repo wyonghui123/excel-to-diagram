@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 08:14:19.722507
+-- 生成时间: 2026-12-17 17:24:28.473649
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -9646,6 +9646,7 @@ CREATE TABLE IF NOT EXISTS retail_transactions (
     receipt_no VARCHAR(40) NOT NULL,
     device_id VARCHAR(64) NOT NULL,
     local_seq INTEGER NOT NULL,
+    is_offline INTEGER NOT NULL DEFAULT 0,
     occurred_at DATETIME NOT NULL,
     submitted_at DATETIME NOT NULL,
     channel VARCHAR(20) NOT NULL DEFAULT 'pos' CHECK (channel IN ('pos', 'online_pickup', 'marketplace')),
@@ -9682,6 +9683,7 @@ CREATE TABLE IF NOT EXISTS retail_transaction_discounts (
     transaction_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
     source VARCHAR(20) NOT NULL CHECK (source IN ('promotion', 'manual', 'coupon', 'rounding', 'adjustment')),
+    affects_total INTEGER NOT NULL DEFAULT 1,
     amount REAL NOT NULL,
     promotion_id INTEGER,
     rule_id VARCHAR(64),
@@ -16200,6 +16202,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_return_lines_uid ON retail_return_li
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_receipt ON retail_transactions(tenant_id, store_id, receipt_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_retail_transaction_offline_key ON retail_transactions(tenant_id, store_id, device_id, local_seq)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_store_date ON retail_transactions(store_id, business_date)
+CREATE INDEX IF NOT EXISTS ix_retail_transaction_offline ON retail_transactions(store_id, is_offline, business_date)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_shift ON retail_transactions(shift_id)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_status ON retail_transactions(status)
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_posting ON retail_transactions(posting_state)

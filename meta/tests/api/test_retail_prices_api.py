@@ -229,15 +229,34 @@ def test_prices_applies_store_price_then_promotion(client, monkeypatch):
     assert captured['slot_keys'][-1] == {'item_id': ITEM_ID}
 
 
+def test_store_exposes_offline_policy(client):
+    http, _ds = client
+    response = http.get('/api/v1/retail/stores/%s' % STORE_ID)
+    assert response.status_code == 200
+    policy = response.get_json()['data']['offline_policy']
+    assert set(policy) == {'allow_offline_return', 'action_matrix',
+                           'price_diff_threshold', 'offline_max_hours'}
+    # 未配参数时 fail-closed：矩阵空、阈值与窗口为 0
+    assert policy['allow_offline_return'] is False
+    assert policy['action_matrix'] == {'actions': [], 'tx_tenders': [],
+                                       'refund_tenders': []}
+    assert policy['price_diff_threshold'] == 0
+    assert policy['offline_max_hours'] == 0
+
+
 def test_prices_slot_keys_fall_back_without_location():
-    from meta.api.retail_api import _slot_keys
+    from meta.services.retail_price_quote import _slot_keys
+
+    class _StubDS:
+        def query(self, sql, params=None):
+            return [{'steps': json.dumps(
+                [{'seq': 10, 'key_schema_id': 1},
+                 {'seq': 20, 'key_schema_id': 2}])}]
 
     class _StubPricing:
+        ds = _StubDS()
+
         def _one(self, sql, params):
-            if 'lookup_sequences' in sql:
-                return {'steps': json.dumps(
-                    [{'seq': 10, 'key_schema_id': 1},
-                     {'seq': 20, 'key_schema_id': 2}])}
             return {'key_fields': json.dumps(
                 ['location_id', 'item_id'] if params[0] == 1 else ['item_id'])}
 

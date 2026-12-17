@@ -191,6 +191,18 @@ def test_reverse_stock_doc_conflict_returns_409_not_500(client):
     assert current.get_json()['data']['return']['status'] == 'posted'
 
 
+def test_offline_forbidden_maps_to_400(client):
+    """离线动作白名单拒绝 → 稳定 400 + OFFLINE_ACTION_FORBIDDEN。"""
+    test_client, ds = client
+    r5_fixture._param(
+        ds, 'retail.offline_action_matrix',
+        '{"actions": [], "tx_tenders": [], "refund_tenders": []}')
+    response = test_client.post(
+        BASE_URL, json=_payload(is_offline=True))
+    assert response.status_code == 400
+    assert response.get_json()['code'] == 'OFFLINE_ACTION_FORBIDDEN'
+
+
 def test_post_and_reverse_require_state(client):
     test_client, _ds = client
     created = test_client.post(BASE_URL, json=_payload(lines=[{

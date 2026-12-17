@@ -168,7 +168,7 @@ def test_store_range_checks_margin(env):
 
 # --------------------------------------------------------------- 下线回落
 def _base_price(monkeypatch, traces):
-    from meta.api.retail_api import _base_price as resolve_base
+    from meta.services.retail_price_quote import _base_price as resolve_base
     from meta.services.pricing_service import PricingService
 
     def fake_price_line(self, **kwargs):
@@ -181,15 +181,17 @@ def _base_price(monkeypatch, traces):
         def get_sequence(self, code):
             return None
 
+    class _StubDS:
+        def query(self, sql, params=None):
+            return [{'steps': json.dumps(
+                [{'seq': 10, 'key_schema_id': 1},
+                 {'seq': 20, 'key_schema_id': 2}])}]
+
     class _StubPricing:
         pricing = _StubSequence()
-        ds = None
+        ds = _StubDS()
 
         def _one(self, sql, params):
-            if 'lookup_sequences' in sql:
-                return {'steps': json.dumps(
-                    [{'seq': 10, 'key_schema_id': 1},
-                     {'seq': 20, 'key_schema_id': 2}])}
             return {'key_fields': json.dumps(
                 ['location_id', 'item_id'] if params[0] == 1 else ['item_id'])}
 
