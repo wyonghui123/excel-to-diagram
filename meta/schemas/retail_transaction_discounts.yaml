@@ -145,10 +145,10 @@ fields:
 
   - id: affects_total
     name: 计入应付合计
-    type: boolean
+    type: integer
     db_column: affects_total
     required: true
-    default: true
+    default: 1
     description: 是否计入应付折扣合计；0=只读派生调整行（离线价差），1=计入（A5）
     semantics:
       meaning: 是否计入应付折扣合计
