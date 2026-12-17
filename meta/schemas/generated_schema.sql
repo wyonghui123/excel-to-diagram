@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 22:03:55.509588
+-- 生成时间: 2026-12-17 22:57:02.532899
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3013,6 +3013,167 @@ CREATE TABLE IF NOT EXISTS cost_allocations (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
 )
+
+-- 客服工作台案例: 只读查询投影：客服工作台案例列表与详情（来源 cases + case_links + channel_after_sales + 客户脱敏）
+CREATE VIEW IF NOT EXISTS cs_case_view AS SELECT
+  b.id AS id,
+  b.id AS case_id,
+  b.case_no AS case_no,
+  b.case_type_code AS case_type_code,
+  b.domain AS domain,
+  b.channel AS channel,
+  b.status AS status,
+  b.priority AS priority,
+  b.shop_id AS shop_id,
+  b.assignee AS assignee,
+  b.first_response_due_at AS first_response_due_at,
+  CASE WHEN b.first_response_due_at IS NOT NULL
+        AND b.first_responded_at IS NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.first_response_due_at) < datetime('now')
+       THEN 1 ELSE 0 END AS first_response_breached,
+  b.due_at AS due_at,
+  CASE WHEN b.due_at IS NOT NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.due_at) < datetime('now')
+       THEN 1 ELSE 0 END AS due_breached,
+  b.platform_deadline_at AS platform_deadline_at,
+  CASE WHEN b.platform_deadline_at IS NOT NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.platform_deadline_at) < datetime('now')
+       THEN 1 ELSE 0 END AS platform_deadline_breached,
+  CASE WHEN (
+        (b.first_response_due_at IS NOT NULL
+         AND b.first_responded_at IS NULL
+         AND datetime(b.first_response_due_at) < datetime('now'))
+        OR (b.due_at IS NOT NULL
+            AND datetime(b.due_at) < datetime('now'))
+        OR (b.platform_deadline_at IS NOT NULL
+            AND datetime(b.platform_deadline_at) < datetime('now'))
+       )
+       AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+       THEN 1 ELSE 0 END AS sla_breached,
+  b.csat_score AS csat_score,
+  b.customer_id AS customer_id,
+  b.customer_name AS customer_name,
+  b.order_no AS order_no,
+  b.order_status AS order_status,
+  b.after_sale_type AS after_sale_type,
+  b.after_sale_status AS after_sale_status,
+  b.arbitration_status AS arbitration_status,
+  b.updated_at AS updated_at,
+  b.after_sale_no AS after_sale_no,
+  b.customer_phone_last4 AS customer_phone_last4,
+  b.refund_ref AS refund_ref,
+  b.org_id AS org_id,
+  b.tenant_id AS tenant_id
+FROM (
+  SELECT
+    k.id AS id,
+    k.case_no AS case_no,
+    k.case_type_code AS case_type_code,
+    k.domain AS domain,
+    k.channel AS channel,
+    k.status AS status,
+    k.severity AS priority,
+    COALESCE(
+      cas.shop_id,
+      (SELECT coe.shop_id FROM channel_order_exts coe
+       WHERE coe.tenant_id = k.tenant_id
+         AND coe.sales_order_id = k.order_id
+       ORDER BY coe.id LIMIT 1)
+    ) AS shop_id,
+    k.owner_user_id AS assignee,
+    k.first_response_due_at AS first_response_due_at,
+    k.first_responded_at AS first_responded_at,
+    k.due_at AS due_at,
+    k.csat_score AS csat_score,
+    cas.platform_deadline_at AS platform_deadline_at,
+    cas.after_sale_type AS after_sale_type,
+    cas.status AS after_sale_status,
+    COALESCE(cas.arbitration_status, 'none') AS arbitration_status,
+    cas.external_after_sale_no AS after_sale_no,
+    COALESCE(
+      cas.refund_request_ref,
+      (SELECT cl.object_id FROM case_links cl
+       WHERE cl.tenant_id = k.tenant_id AND cl.case_id = k.id
+         AND cl.relation = 'refund_record'
+       ORDER BY cl.id LIMIT 1)
+    ) AS refund_ref,
+    COALESCE(so.customer_account_id, so.contact_party_id) AS customer_id,
+    CASE
+      WHEN COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                    NULLIF(trim(p.name), '')) IS NULL THEN NULL
+      WHEN length(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                           NULLIF(trim(p.name), ''))) <= 1 THEN '**'
+      ELSE substr(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                           NULLIF(trim(p.name), '')), 1, 1) || '**'
+    END AS customer_name,
+    COALESCE(so.order_no, k.source_doc_no) AS order_no,
+    so.status AS order_status,
+    CASE
+      WHEN so.contact_phone_text IS NULL
+           OR trim(so.contact_phone_text) = '' THEN NULL
+      WHEN length(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', '')) < 4
+        THEN NULL
+      ELSE substr(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', ''), -4)
+    END AS customer_phone_last4,
+    k.org_id AS org_id,
+    k.updated_at AS updated_at,
+    k.tenant_id AS tenant_id
+  FROM (
+    SELECT
+      c.id AS id,
+      c.case_no AS case_no,
+      c.case_type_code AS case_type_code,
+      ct.domain AS domain,
+      c.channel AS channel,
+      c.status AS status,
+      c.severity AS severity,
+      c.owner_user_id AS owner_user_id,
+      c.first_response_due_at AS first_response_due_at,
+      c.first_responded_at AS first_responded_at,
+      c.due_at AS due_at,
+      c.csat_score AS csat_score,
+      c.source_doc_no AS source_doc_no,
+      c.org_id AS org_id,
+      c.updated_at AS updated_at,
+      c.tenant_id AS tenant_id,
+      COALESCE(
+        CASE WHEN c.source_object_type = 'sales_order'
+             THEN NULLIF(CAST(c.source_object_id AS INTEGER), 0) END,
+        (SELECT CAST(cl.object_id AS INTEGER) FROM case_links cl
+         WHERE cl.tenant_id = c.tenant_id AND cl.case_id = c.id
+           AND cl.relation = 'sales_order'
+         ORDER BY cl.id LIMIT 1)
+      ) AS order_id,
+      (SELECT cas2.id FROM channel_after_sales cas2
+       WHERE cas2.tenant_id = c.tenant_id
+         AND (
+           cas2.linked_case_id = c.id
+           OR EXISTS (
+             SELECT 1 FROM case_links cl2
+             WHERE cl2.tenant_id = c.tenant_id AND cl2.case_id = c.id
+               AND cl2.relation = 'channel_after_sale'
+               AND cl2.object_id = CAST(cas2.id AS TEXT)
+           )
+           OR (
+             c.source_object_type = 'sales_order'
+             AND cas2.sales_order_id = NULLIF(CAST(c.source_object_id AS INTEGER), 0)
+             AND c.external_ref IS NOT NULL
+             AND cas2.external_after_sale_no = c.external_ref
+           )
+         )
+       ORDER BY cas2.id DESC
+       LIMIT 1) AS channel_after_sale_id
+    FROM cases c
+    LEFT JOIN case_types ct ON ct.id = c.case_type_id
+  ) k
+  LEFT JOIN sales_orders so ON so.id = k.order_id
+  LEFT JOIN parties p ON p.id = so.contact_party_id
+  LEFT JOIN channel_after_sales cas ON cas.id = k.channel_after_sale_id
+) b
+
 
 -- 累计用量: 累计用量——费率记录跨单据累计已用量（合同量用满失效）
 CREATE TABLE IF NOT EXISTS cumulative_usages (

@@ -128,6 +128,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'control_parameter_defs',
     'control_parameter_values',
     'cost_allocations',
+    'cs_case_view',
     'cumulative_usages',
     'currencies',
     'currency_rates',

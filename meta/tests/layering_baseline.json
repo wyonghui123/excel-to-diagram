@@ -890,6 +890,7 @@
           "^change_event",
           "^change_notification",
           "^case_",
+          "^cs_",
           "^task_(group|dependency|participation|stage)",
           "^related_tasks_",
           "^automation_task",

@@ -1,0 +1,717 @@
+# ============================================
+# 客服工作台案例投影（cs_case_view）— 查询投影，不落物理表
+# 依据: docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §7 / §9 T7
+#
+# [为什么是视图]
+#   客服工作台只需要「读」：case 头 + 关联订单 / 平台售后镜像 + 客户脱敏投影；
+#   写面全部回到 case / case_action / HelpdeskService（不双写、不落读模型表）。
+#   投影字段与派生列（first_response_breached / due_breached /
+#   platform_deadline_breached / sla_breached）在查询表达式中实时计算，
+#   不物化、不新建第二份账；性能不足时再单独裁决物化（I-14）。
+#
+# [数据来源]
+#   cases                     → 工单头（状态 / 时限 / CSAT / 责任）
+#   case_types                → domain（ecommerce / omni / ...）
+#   case_links                → 订单 / 平台售后 / 退款关联（sales_order /
+#                               channel_after_sale / refund_record）
+#   channel_after_sales       → 平台售后镜像字段（platform_deadline_at /
+#                               arbitration_status / after_sale_type / status / shop_id）
+#   sales_orders / parties    → 订单号 / 订单状态 / 客户脱敏投影（customer_name 掩码）
+#   channel_order_exts        → 店铺兜底（无平台售后镜像时按订单取 shop_id）
+#
+# [脱敏]
+#   customer_name 在视图中即按首字 + '**' 掩码；customer_phone_last4 仅留末 4 位
+#   供关键字检索（不暴露完整手机号）；PII 明文字段不出视图。
+#
+# [租户]
+#   view_definition 必须字面出现 tenant_id（gen_tenant_tables 要求）。
+# ============================================
+
+id: cs_case_view
+name: 客服工作台案例
+table_name: cs_case_view
+description: 只读查询投影：客服工作台案例列表与详情（来源 cases + case_links + channel_after_sales + 客户脱敏）
+display_name_field: case_no
+object_type: view
+view_definition: |
+  SELECT
+    b.id AS id,
+    b.id AS case_id,
+    b.case_no AS case_no,
+    b.case_type_code AS case_type_code,
+    b.domain AS domain,
+    b.channel AS channel,
+    b.status AS status,
+    b.priority AS priority,
+    b.shop_id AS shop_id,
+    b.assignee AS assignee,
+    b.first_response_due_at AS first_response_due_at,
+    CASE WHEN b.first_response_due_at IS NOT NULL
+          AND b.first_responded_at IS NULL
+          AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+          AND datetime(b.first_response_due_at) < datetime('now')
+         THEN 1 ELSE 0 END AS first_response_breached,
+    b.due_at AS due_at,
+    CASE WHEN b.due_at IS NOT NULL
+          AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+          AND datetime(b.due_at) < datetime('now')
+         THEN 1 ELSE 0 END AS due_breached,
+    b.platform_deadline_at AS platform_deadline_at,
+    CASE WHEN b.platform_deadline_at IS NOT NULL
+          AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+          AND datetime(b.platform_deadline_at) < datetime('now')
+         THEN 1 ELSE 0 END AS platform_deadline_breached,
+    CASE WHEN (
+          (b.first_response_due_at IS NOT NULL
+           AND b.first_responded_at IS NULL
+           AND datetime(b.first_response_due_at) < datetime('now'))
+          OR (b.due_at IS NOT NULL
+              AND datetime(b.due_at) < datetime('now'))
+          OR (b.platform_deadline_at IS NOT NULL
+              AND datetime(b.platform_deadline_at) < datetime('now'))
+         )
+         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+         THEN 1 ELSE 0 END AS sla_breached,
+    b.csat_score AS csat_score,
+    b.customer_id AS customer_id,
+    b.customer_name AS customer_name,
+    b.order_no AS order_no,
+    b.order_status AS order_status,
+    b.after_sale_type AS after_sale_type,
+    b.after_sale_status AS after_sale_status,
+    b.arbitration_status AS arbitration_status,
+    b.updated_at AS updated_at,
+    b.after_sale_no AS after_sale_no,
+    b.customer_phone_last4 AS customer_phone_last4,
+    b.refund_ref AS refund_ref,
+    b.org_id AS org_id,
+    b.tenant_id AS tenant_id
+  FROM (
+    SELECT
+      k.id AS id,
+      k.case_no AS case_no,
+      k.case_type_code AS case_type_code,
+      k.domain AS domain,
+      k.channel AS channel,
+      k.status AS status,
+      k.severity AS priority,
+      COALESCE(
+        cas.shop_id,
+        (SELECT coe.shop_id FROM channel_order_exts coe
+         WHERE coe.tenant_id = k.tenant_id
+           AND coe.sales_order_id = k.order_id
+         ORDER BY coe.id LIMIT 1)
+      ) AS shop_id,
+      k.owner_user_id AS assignee,
+      k.first_response_due_at AS first_response_due_at,
+      k.first_responded_at AS first_responded_at,
+      k.due_at AS due_at,
+      k.csat_score AS csat_score,
+      cas.platform_deadline_at AS platform_deadline_at,
+      cas.after_sale_type AS after_sale_type,
+      cas.status AS after_sale_status,
+      COALESCE(cas.arbitration_status, 'none') AS arbitration_status,
+      cas.external_after_sale_no AS after_sale_no,
+      COALESCE(
+        cas.refund_request_ref,
+        (SELECT cl.object_id FROM case_links cl
+         WHERE cl.tenant_id = k.tenant_id AND cl.case_id = k.id
+           AND cl.relation = 'refund_record'
+         ORDER BY cl.id LIMIT 1)
+      ) AS refund_ref,
+      COALESCE(so.customer_account_id, so.contact_party_id) AS customer_id,
+      CASE
+        WHEN COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                      NULLIF(trim(p.name), '')) IS NULL THEN NULL
+        WHEN length(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                             NULLIF(trim(p.name), ''))) <= 1 THEN '**'
+        ELSE substr(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                             NULLIF(trim(p.name), '')), 1, 1) || '**'
+      END AS customer_name,
+      COALESCE(so.order_no, k.source_doc_no) AS order_no,
+      so.status AS order_status,
+      CASE
+        WHEN so.contact_phone_text IS NULL
+             OR trim(so.contact_phone_text) = '' THEN NULL
+        WHEN length(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', '')) < 4
+          THEN NULL
+        ELSE substr(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', ''), -4)
+      END AS customer_phone_last4,
+      k.org_id AS org_id,
+      k.updated_at AS updated_at,
+      k.tenant_id AS tenant_id
+    FROM (
+      SELECT
+        c.id AS id,
+        c.case_no AS case_no,
+        c.case_type_code AS case_type_code,
+        ct.domain AS domain,
+        c.channel AS channel,
+        c.status AS status,
+        c.severity AS severity,
+        c.owner_user_id AS owner_user_id,
+        c.first_response_due_at AS first_response_due_at,
+        c.first_responded_at AS first_responded_at,
+        c.due_at AS due_at,
+        c.csat_score AS csat_score,
+        c.source_doc_no AS source_doc_no,
+        c.org_id AS org_id,
+        c.updated_at AS updated_at,
+        c.tenant_id AS tenant_id,
+        COALESCE(
+          CASE WHEN c.source_object_type = 'sales_order'
+               THEN NULLIF(CAST(c.source_object_id AS INTEGER), 0) END,
+          (SELECT CAST(cl.object_id AS INTEGER) FROM case_links cl
+           WHERE cl.tenant_id = c.tenant_id AND cl.case_id = c.id
+             AND cl.relation = 'sales_order'
+           ORDER BY cl.id LIMIT 1)
+        ) AS order_id,
+        (SELECT cas2.id FROM channel_after_sales cas2
+         WHERE cas2.tenant_id = c.tenant_id
+           AND (
+             cas2.linked_case_id = c.id
+             OR EXISTS (
+               SELECT 1 FROM case_links cl2
+               WHERE cl2.tenant_id = c.tenant_id AND cl2.case_id = c.id
+                 AND cl2.relation = 'channel_after_sale'
+                 AND cl2.object_id = CAST(cas2.id AS TEXT)
+             )
+             OR (
+               c.source_object_type = 'sales_order'
+               AND cas2.sales_order_id = NULLIF(CAST(c.source_object_id AS INTEGER), 0)
+               AND c.external_ref IS NOT NULL
+               AND cas2.external_after_sale_no = c.external_ref
+             )
+           )
+         ORDER BY cas2.id DESC
+         LIMIT 1) AS channel_after_sale_id
+      FROM cases c
+      LEFT JOIN case_types ct ON ct.id = c.case_type_id
+    ) k
+    LEFT JOIN sales_orders so ON so.id = k.order_id
+    LEFT JOIN parties p ON p.id = so.contact_party_id
+    LEFT JOIN channel_after_sales cas ON cas.id = k.channel_after_sale_id
+  ) b
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+import_export:
+  auto_crud: false
+
+generic_api_mode: read_only
+skip_auto_menu: true
+
+semantics:
+  meaning: 客服工作台案例只读查询投影
+  category: auxiliary
+  business_key: [case_no]
+  aliases:
+    - 客服工作台
+    - 客服工作台案例
+    - CS Workbench
+    - cs_case_view
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+authorization:
+  check: true
+  permissions:
+    read: cs_workbench:view
+    list: cs_workbench:view
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 投影主键（= cases.id，详情 / 委托动作定位用）
+    semantics:
+      meaning: 案例主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: case_id
+    name: 案例ID
+    type: integer
+    db_column: case_id
+    description: 来源 cases.id
+    semantics:
+      meaning: 案例主键（同 id）
+
+  - id: case_no
+    name: 案例编号
+    type: string
+    db_column: case_no
+    max_length: 40
+    description: 来源 cases.case_no
+    semantics:
+      meaning: 案例编号
+      business_key: true
+      filterable: true
+      filter_type: string
+      filter_label: 案例编号
+    ui:
+      widget: input
+
+  - id: case_type_code
+    name: 类型编码
+    type: string
+    db_column: case_type_code
+    max_length: 40
+    description: 来源 cases.case_type_code
+    semantics:
+      meaning: 客服 / 售后类型编码（cs_*）
+      filterable: true
+      filter_type: string
+      filter_label: 类型
+    ui:
+      widget: input
+
+  - id: domain
+    name: 业务域
+    type: string
+    db_column: domain
+    max_length: 40
+    description: 来源 case_types.domain（ecommerce / omni / ...）
+    semantics:
+      meaning: 工单所属业务域
+      filterable: true
+      filter_type: string
+      filter_label: 业务域
+    ui:
+      widget: input
+
+  - id: channel
+    name: 渠道
+    type: string
+    db_column: channel
+    max_length: 16
+    description: 来源 cases.channel（PORTAL / AGENT / IMPORT / API）
+    semantics:
+      meaning: 建单渠道
+      filterable: true
+      filter_type: string
+      filter_label: 渠道
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 20
+    description: 来源 cases.status（draft / open / in_progress / resolved / closed / cancelled）
+    semantics:
+      meaning: 工单生命周期状态
+      filterable: true
+      filter_type: string
+      filter_label: 状态
+
+  - id: priority
+    name: 优先级
+    type: string
+    db_column: priority
+    max_length: 20
+    description: 来源 cases.severity（minor / major / critical，critical 最高）
+    semantics:
+      meaning: 工单优先级（映射 cases.severity）
+      filterable: true
+      filter_type: string
+      filter_label: 优先级
+
+  - id: shop_id
+    name: 店铺
+    type: integer
+    db_column: shop_id
+    description: 来源 channel_after_sales.shop_id，兜底 channel_order_exts.shop_id
+    semantics:
+      meaning: 渠道店铺（数据范围过滤字段）
+      filterable: true
+      filter_type: number
+      filter_label: 店铺
+
+  - id: assignee
+    name: 处理人
+    type: string
+    db_column: assignee
+    max_length: 64
+    description: 来源 cases.owner_user_id
+    semantics:
+      meaning: 工单当前处理人
+      filterable: true
+      filter_type: string
+      filter_label: 处理人
+
+  - id: first_response_due_at
+    name: 首响时限
+    type: datetime
+    db_column: first_response_due_at
+    description: 来源 cases.first_response_due_at
+    semantics:
+      meaning: 首次响应时限（SLA）
+      filter_label: 首响时限
+    ui:
+      widget: datetime
+
+  - id: first_response_breached
+    name: 首响超时
+    type: integer
+    db_column: first_response_breached
+    description: 派生：首响时限已过、尚未首响且工单未终态（1 是 / 0 否）
+    semantics:
+      meaning: 首响超时标记（查询表达式计算）
+      filterable: true
+      filter_type: select
+      filter_label: 首响超时
+    ui:
+      widget: badge
+
+  - id: due_at
+    name: 处理时限
+    type: datetime
+    db_column: due_at
+    description: 来源 cases.due_at
+    semantics:
+      meaning: 处理时限（SLA）
+
+  - id: due_breached
+    name: 处理超时
+    type: integer
+    db_column: due_breached
+    description: 派生：处理时限已过且工单未终态（1 是 / 0 否）
+    semantics:
+      meaning: 处理超时标记（查询表达式计算）
+      filterable: true
+      filter_type: select
+      filter_label: 处理超时
+    ui:
+      widget: badge
+
+  - id: platform_deadline_at
+    name: 平台截止
+    type: datetime
+    db_column: platform_deadline_at
+    description: 来源 channel_after_sales.platform_deadline_at
+    semantics:
+      meaning: 平台售后 / 仲裁截止时间
+    ui:
+      widget: datetime
+
+  - id: platform_deadline_breached
+    name: 平台截止超时
+    type: integer
+    db_column: platform_deadline_breached
+    description: 派生：平台截止已过且工单未终态（1 是 / 0 否）
+    semantics:
+      meaning: 平台截止超时标记（查询表达式计算）
+      filterable: true
+      filter_type: select
+      filter_label: 平台截止超时
+    ui:
+      widget: badge
+
+  - id: sla_breached
+    name: 是否超时
+    type: integer
+    db_column: sla_breached
+    description: 派生：任一超时标记为 1（首响 / 处理 / 平台截止）
+    semantics:
+      meaning: SLA 超时汇总标记（工作台队列筛选）
+      filterable: true
+      filter_type: select
+      filter_label: 是否超时
+    ui:
+      widget: badge
+
+  - id: csat_score
+    name: CSAT
+    type: integer
+    db_column: csat_score
+    description: 来源 cases.csat_score（1-5；≤2 为低分）
+    semantics:
+      meaning: 客户满意度评分
+      filterable: true
+      filter_type: number
+      filter_label: CSAT
+    ui:
+      widget: number
+
+  - id: customer_id
+    name: 客户ID
+    type: integer
+    db_column: customer_id
+    description: 来源 sales_orders.customer_account_id（兜底 contact_party_id）
+    semantics:
+      meaning: 客户标识（投影）
+
+  - id: customer_name
+    name: 客户名称
+    type: string
+    db_column: customer_name
+    max_length: 200
+    description: 客户脱敏投影（首字 + '**'；不输出明文）
+    semantics:
+      meaning: 客户名称（脱敏投影）
+
+  - id: order_no
+    name: 订单号
+    type: string
+    db_column: order_no
+    max_length: 64
+    description: 来源 sales_orders.order_no（兜底 cases.source_doc_no）
+    semantics:
+      meaning: 关联订单号
+      filterable: true
+      filter_type: string
+      filter_label: 订单号
+
+  - id: order_status
+    name: 订单状态
+    type: string
+    db_column: order_status
+    max_length: 20
+    description: 来源 sales_orders.status
+    semantics:
+      meaning: 关联订单状态
+
+  - id: after_sale_type
+    name: 售后类型
+    type: string
+    db_column: after_sale_type
+    max_length: 20
+    description: 来源 channel_after_sales.after_sale_type
+    semantics:
+      meaning: 平台售后类型
+
+  - id: after_sale_status
+    name: 售后状态
+    type: string
+    db_column: after_sale_status
+    max_length: 16
+    description: 来源 channel_after_sales.status（平台镜像状态）
+    semantics:
+      meaning: 平台售后状态镜像
+      filterable: true
+      filter_type: string
+      filter_label: 售后状态
+
+  - id: arbitration_status
+    name: 仲裁状态
+    type: string
+    db_column: arbitration_status
+    max_length: 20
+    description: 来源 channel_after_sales.arbitration_status（无平台售后时为 none）
+    semantics:
+      meaning: 平台仲裁状态
+      filterable: true
+      filter_type: select
+      filter_label: 仲裁状态
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 来源 cases.updated_at
+    semantics:
+      meaning: 工单最近更新时间
+
+  - id: after_sale_no
+    name: 平台售后单号
+    type: string
+    db_column: after_sale_no
+    max_length: 64
+    description: 来源 channel_after_sales.external_after_sale_no（关键字检索用）
+    semantics:
+      meaning: 平台售后单号（检索辅助列）
+
+  - id: customer_phone_last4
+    name: 手机号后四位
+    type: string
+    db_column: customer_phone_last4
+    max_length: 4
+    description: 客户手机号末四位（密钥检索辅助列，仅末 4 位）
+    semantics:
+      meaning: 客户手机号后四位（脱敏检索辅助列）
+
+  - id: refund_ref
+    name: 退款引用
+    type: string
+    db_column: refund_ref
+    max_length: 128
+    description: 来源 channel_after_sales.refund_request_ref（兜底 case_links refund_record）
+    semantics:
+      meaning: 退款请求引用
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    description: 来源 cases.org_id（组织维度）
+    semantics:
+      meaning: 建案归属组织
+      filterable: true
+      filter_type: number
+      filter_label: 组织
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    description: 来源 cases.tenant_id
+    semantics:
+      meaning: 租户隔离字段
+
+ui_view_config:
+  version: 1
+  showChangeHistory: false
+  list:
+    title: 客服工作台
+    detail_mode: drawer
+    pageSize: 20
+    # 自定义只读端点：多键排序（平台截止 NULLS LAST → 首响 → 优先级 → 更新）
+    data_source:
+      url: /api/v1/cs/workbench/cases
+      method: get
+      items_path: data.items
+      total_path: data.total
+    columns:
+      - field: case_no
+        width: 170
+        sortable: true
+      - field: case_type_code
+        width: 140
+      - field: domain
+        width: 110
+        filterable: true
+        filter_type: string
+      - field: priority
+        width: 100
+        filterable: true
+        filter_type: string
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: string
+      - field: order_no
+        width: 160
+      - field: after_sale_status
+        width: 110
+      - field: arbitration_status
+        width: 120
+      - field: shop_id
+        width: 100
+        filterable: true
+        filter_type: number
+      - field: assignee
+        width: 120
+        filterable: true
+        filter_type: string
+      - field: first_response_due_at
+        width: 160
+        criticality:
+          when:
+            field: first_response_breached
+            equals: 1
+          style: danger
+      - field: due_at
+        width: 160
+        criticality:
+          when:
+            field: due_breached
+            equals: 1
+          style: danger
+      - field: platform_deadline_at
+        width: 160
+        criticality:
+          when:
+            field: platform_deadline_breached
+            equals: 1
+          style: danger
+      - field: csat_score
+        width: 90
+        criticality:
+          when:
+            field: csat_score
+            in: [1, 2]
+          style: warning
+      - field: updated_at
+        width: 160
+        sortable: true
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [case_no, order_no, after_sale_no, customer_phone_last4]
+    defaultSort:
+      field: platform_deadline_at
+      order: asc
+    markers:
+      overdue:
+        field: platform_deadline_at
+        status_field: status
+        terminal: [resolved, closed, cancelled]
+      first_response_overdue:
+        field: first_response_due_at
+        status_field: status
+        terminal: [resolved, closed, cancelled]
+        responded_field: first_responded_at
+      held:
+        object_types: [case, case_action]
+    queues:
+      - { id: all, label: 全部 }
+      - { id: mine, label: 我的队列, filter: { assignee: $current_user } }
+      - { id: sla_breached, label: SLA 超时, filter: { sla_breached: 1 } }
+      - { id: first_response, label: 首响超时, filter: { first_response_breached: 1 } }
+      - { id: platform_deadline, label: 平台截止, filter: { platform_deadline_breached: 1 } }
+      - id: arbitration
+        label: 仲裁中
+        filter: { arbitration_status__in: buyer_requested,platform_intervened,decided }
+      - id: low_csat
+        label: 低分 CSAT
+        filter: { csat_score__lte: 2 }
+    actions:
+      - id: export
+        label: 导出
+        type: export
+        position: toolbar
+        permission: cs_workbench:view
+  detail:
+    layout: tabs
+    title: "{record.case_no} 工作台"
+    tabs:
+      - id: messages
+        label: 消息
+        type: case_messages
+        order: 10
+      - id: basic
+        label: 概览
+        type: fields
+        order: 20
+        fields: [case_no, case_type_code, domain, channel, status, priority, assignee, shop_id, org_id, updated_at]
+      - id: sla
+        label: 时限
+        type: fields
+        order: 30
+        fields: [first_response_due_at, first_response_breached, due_at, due_breached, platform_deadline_at, platform_deadline_breached, sla_breached]
+      - id: order
+        label: 订单
+        type: fields
+        order: 40
+        fields: [order_no, order_status, customer_id, customer_name]
+      - id: after_sale
+        label: 售后
+        type: fields
+        order: 50
+        fields: [after_sale_no, after_sale_type, after_sale_status, arbitration_status, refund_ref]
+      - id: csat
+        label: 满意度
+        type: fields
+        order: 60
+        fields: [csat_score]

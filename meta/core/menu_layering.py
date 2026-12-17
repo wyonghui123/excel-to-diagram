@@ -148,6 +148,8 @@ _MENU_OVERRIDES = {
     'business-config': 'platform-integration',
     # [v501 2026-12-11] 员工自助门户（custom_page，路由为前端静态 /self-service/*）
     'hr-self-service': 'hr-core',
+    # [T7 2026-12-17] 客服工作台（cs_case_view 只读投影）归销售履约分组
+    'cs_workbench': 'sales',
 }
 
 #: 历史聚合 hub：子菜单上提后自身置 is_active=0（避免三层）

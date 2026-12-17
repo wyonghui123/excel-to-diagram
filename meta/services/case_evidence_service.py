@@ -17,14 +17,71 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Iterable, List, Optional
 
-from meta.services.omni_common import (
-    as_int,
-    now,
-    rows,
-    table_has_column,
-    tenant_id,
-    write_audit,
-)
+from meta.core.coercion import now_str
+from meta.core.tenant_context import current_tenant_id
+
+
+# ── 本地 SQL 原语（L1 案例内核只依赖 L0，不引入全渠道域 L4 共享模块）──
+def now() -> str:
+    return now_str()
+
+
+def tenant_id() -> int:
+    return current_tenant_id()
+
+
+def as_int(value: Any, default: int = 0) -> int:
+    if value is None or value == '':
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return default
+
+
+def dumps_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def rows(data_source: Any, sql: str, params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]:
+    query = getattr(data_source, 'query', None)
+    if callable(query):
+        return [dict(row) for row in query(sql, list(params or []))]
+    cursor = data_source.execute(sql, list(params or []))
+    columns = [item[0] for item in (cursor.description or [])]
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+def table_has_column(data_source: Any, table: str, column: str) -> bool:
+    try:
+        info = rows(data_source, 'PRAGMA table_info("%s")' % table)
+    except Exception:  # noqa: BLE001
+        return False
+    return any(str(row.get('name')) == column for row in info)
+
+
+def write_audit(data_source: Any, object_type: str, object_id: int,
+                action: str, old: Any = None, new: Any = None,
+                actor: Any = None, extra: Any = None) -> None:
+    """审计辅助：audit_logs 不可用或写入失败时静默降级，不阻断业务。"""
+    if not table_has_column(data_source, 'audit_logs', 'action'):
+        return
+    try:
+        data_source.execute(
+            'INSERT INTO audit_logs (created_by, updated_by, log_category, '
+            'log_level, object_type, object_id, action, field_name, old_value, '
+            'new_value, extra_data, created_at) '
+            "VALUES (?, ?, 'business', 'INFO', ?, ?, ?, '*', ?, ?, ?, ?)",
+            [str(actor or 'system'), str(actor or 'system'), object_type,
+             as_int(object_id), action,
+             dumps_json(old) if old is not None else None,
+             dumps_json(new) if new is not None else None,
+             dumps_json(extra) if extra is not None else None, now()])
+    except Exception:  # noqa: BLE001 - 审计失败不阻断业务
+        pass
 
 SUBJECT_TYPES = (
     'case', 'channel_after_sale', 'rma_order', 'work_order',

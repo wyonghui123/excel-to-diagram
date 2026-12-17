@@ -447,6 +447,10 @@ class ApplicationBuilder:
         from meta.api.helpdesk_api import (
             helpdesk_bp, init_helpdesk_api,
         )
+        # [T7 2026-12-17] 客服工作台只读投影（cs_case_view / cs_workbench）。
+        from meta.api.cs_workbench_api import (
+            cs_workbench_bp, init_cs_workbench_api,
+        )
         # [B3-T8 2026-12-15] HCM 绩效与目标自定义接口（/api/v1/performance/*）。
         from meta.api.performance_api import (
             performance_bp, init_performance_api,
@@ -530,6 +534,8 @@ class ApplicationBuilder:
         app.register_blueprint(self_service_bp)
         init_helpdesk_api(self._data_source)
         app.register_blueprint(helpdesk_bp)
+        init_cs_workbench_api(self._data_source)
+        app.register_blueprint(cs_workbench_bp)
         init_performance_api(self._data_source)
         app.register_blueprint(performance_bp)
         init_public_verify_api(self._data_source)

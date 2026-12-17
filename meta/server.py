@@ -226,6 +226,8 @@ from meta.api.self_service_api import (   # [HCM 自助门户 P0 2026-12-09] /ap
     self_service_bp, init_self_service_api)
 from meta.api.helpdesk_api import (   # [B6-T6 2026-12-15] 服务台代理侧消息接口
     helpdesk_bp, init_helpdesk_api)
+from meta.api.cs_workbench_api import (   # [T7 2026-12-17] 客服工作台只读投影
+    cs_workbench_bp, init_cs_workbench_api)
 from meta.api.performance_api import (   # [B3-T8 2026-12-15] HCM 绩效与目标接口
     performance_bp, init_performance_api)
 from meta.api.public_verify_api import (   # [HCM 自助门户 P1 2026-12-10] 公开核验
@@ -1156,6 +1158,9 @@ def create_app(db_path=None):
     app.register_blueprint(self_service_bp)
     init_helpdesk_api(data_source)
     app.register_blueprint(helpdesk_bp)
+    # [T7 2026-12-17] 客服工作台只读投影（cs_case_view / cs_workbench）。
+    init_cs_workbench_api(data_source)
+    app.register_blueprint(cs_workbench_bp)
     init_performance_api(data_source)
     app.register_blueprint(performance_bp)
     # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII，未装配注册表 → 503）。
