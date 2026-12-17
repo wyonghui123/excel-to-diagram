@@ -108,6 +108,9 @@ def test_pg_target_with_instance_override_passes():
     cfg = _cfg(production=_pg(instances=[
         {
             'id': 'wms',
+            'apps': [],
+            'fe_port': 3101,
+            'be_port': 3102,
             'backend': 'pg',
             'database': 'meta_wms',
             'dsn_env': 'META_MIGRATOR_DSN',

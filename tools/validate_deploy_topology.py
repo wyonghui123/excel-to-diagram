@@ -57,6 +57,8 @@ SECRET_KEY_NAMES = {
 }
 PG_DB_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 ENV_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+# [2026-12-17 A3] 与 tools/lib/deploy_topology.py INSTANCE_ID_PATTERN 保持一致
+INSTANCE_ID_RE = re.compile(r'^[a-z][a-z0-9_]{1,39}$')
 PG_DSN_WITH_PASSWORD_RE = re.compile(r'^postgres(?:ql)?://[^/@:]+:[^/@]+@', re.I)
 
 # [2026-12-17 A1] spec-ops §3.1: 拓扑结构校验常量
@@ -388,41 +390,141 @@ def validate_topology(cfg: Any) -> List[str]:
                         elif not value.startswith('/') or value.startswith('//'):
                             errors.append(f'{ctx}: paths.{key} 必须为绝对路径: {value!r}')
 
-        instances = target.get('instances')
-        if instances is None:
-            continue
-        if not isinstance(instances, list):
-            errors.append(f'{ctx}: instances 需为列表')
-            continue
-        seen_db: Dict[Tuple[str, str], str] = {}
-        for idx, inst in enumerate(instances):
-            if not isinstance(inst, dict):
-                errors.append(f'{ctx} instances[{idx}]: 需为对象')
-                continue
-            inst_ctx = f"{ctx} instances[{idx}]"
-            unknown = sorted(set(inst.keys()) - INSTANCE_ALLOWED_KEYS)
-            if unknown:
-                errors.append(
-                    f"{inst_ctx}: 含未知字段 {unknown}（允许: {sorted(INSTANCE_ALLOWED_KEYS)}）")
-            backend = inst['backend'] if 'backend' in inst else env_backend
-            database = inst['database'] if 'database' in inst else env_database
-            dsn_env = inst['dsn_env'] if 'dsn_env' in inst else env_dsn_env
-            roles = inst['roles'] if 'roles' in inst else env_roles
-            db_path = inst.get('db_path', env_db_path)
-            key = _validate_effective(
-                inst_ctx, backend, database, dsn_env, roles,
-                db_path if isinstance(db_path, str) else None, errors)
-            if key is None:
-                continue
-            # 未声明 instances 时的隐式实例基于环境级配置校验；显式实例与环境级共享同一 DB 视为冲突
-            if key in seen_db:
-                errors.append(
-                    f"{inst_ctx}: (backend, database)={key} 与 '{seen_db[key]}' 共享")
-            else:
-                seen_db[key] = inst_ctx
+        _validate_instances(name, target, errors)
 
     _validate_cross_env_isolation(cfg, errors)
     return errors
+
+
+def _validate_instances(name: str, target: Dict[str, Any], errors: List[str]) -> None:
+    """spec-ops §3.1 规则 4 + A3：instances 显式声明校验（未声明允许，隐式派生 <env>_default）。
+
+    与 tools/lib/deploy_topology.py `_parse_instances()` 的不变量对齐：
+    id 规范/唯一、fe_port/be_port 必填且互异、端口/db_path 不跨实例重复、
+    同一 app 只落一个实例、未知字段（含 name/weight）拒绝。
+    """
+    instances = target.get('instances')
+    if instances is None:
+        return
+    ctx = f"target '{name}'"
+    if not isinstance(instances, list):
+        errors.append(f'{ctx}: instances 需为列表')
+        return
+
+    env_backend = target.get('backend')
+    env_database = target.get('database')
+    env_dsn_env = target.get('dsn_env')
+    env_roles = target.get('roles') or {}
+    env_db_path = target.get('db_path')
+    env_db = env_db_path if isinstance(env_db_path, str) and env_db_path.strip() else None
+
+    seen_ids: Dict[str, int] = {}
+    seen_apps: Dict[str, str] = {}
+    seen_db: Dict[str, str] = {}
+    seen_ports: Dict[int, str] = {}
+    seen_backend_db: Dict[Tuple[str, str], str] = {}
+    for idx, inst in enumerate(instances):
+        inst_ctx = f"{ctx} instances[{idx}]"
+        if not isinstance(inst, dict):
+            errors.append(f'{inst_ctx}: 需为对象')
+            continue
+        unknown = sorted(set(inst.keys()) - INSTANCE_ALLOWED_KEYS)
+        if unknown:
+            errors.append(
+                f'{inst_ctx}: 含未知字段 {unknown}（允许: {sorted(INSTANCE_ALLOWED_KEYS)}）')
+
+        inst_id = inst.get('id')
+        if not isinstance(inst_id, str) or not inst_id.strip():
+            errors.append(f'{inst_ctx}: 缺少 id')
+            inst_label = inst_ctx
+        else:
+            inst_id = inst_id.strip()
+            inst_label = inst_id
+            if not INSTANCE_ID_RE.match(inst_id):
+                errors.append(
+                    f"{inst_ctx}: id '{inst_id}' 不符合规范 {INSTANCE_ID_RE.pattern}")
+            elif inst_id in seen_ids:
+                errors.append(
+                    f"{inst_ctx}: id '{inst_id}' 重复（与 instances[{seen_ids[inst_id]}] 冲突）")
+            else:
+                seen_ids[inst_id] = idx
+
+        apps_raw = inst.get('apps', [])
+        if not isinstance(apps_raw, list):
+            errors.append(f'{inst_ctx}: apps 需为列表')
+            apps_raw = []
+        local_apps: set = set()
+        for app_id in apps_raw:
+            if not isinstance(app_id, str) or not app_id.strip():
+                errors.append(f'{inst_ctx}: apps 含空值')
+                continue
+            app_id = app_id.strip()
+            if app_id in local_apps:
+                errors.append(f"{inst_ctx}: apps 内重复: '{app_id}'")
+                continue
+            local_apps.add(app_id)
+            owner = seen_apps.get(app_id)
+            if owner is not None:
+                errors.append(
+                    f"{inst_ctx}: app '{app_id}' 已属于实例 '{owner}'"
+                    "（同一环境内一个 app 只能落在一个实例）")
+            else:
+                seen_apps[app_id] = inst_label
+
+        db_path = inst.get('db_path', env_db)
+        if db_path is not None:
+            if not isinstance(db_path, str) or not db_path.strip():
+                errors.append(f'{inst_ctx}: db_path 需为非空字符串')
+            else:
+                db_path = db_path.strip()
+                if db_path in seen_db:
+                    errors.append(
+                        f"{inst_ctx}: db_path 与实例 '{seen_db[db_path]}' 共享: {db_path}"
+                        "（一实例一份）")
+                else:
+                    seen_db[db_path] = inst_label
+
+        parsed_ports: Dict[str, int] = {}
+        for pname in ('fe_port', 'be_port'):
+            val = inst.get(pname)
+            if val is None:
+                errors.append(f'{inst_ctx}: 缺少 {pname}')
+            elif not _valid_port(val):
+                errors.append(f'{inst_ctx}: {pname} 需为 1-65535 整数端口，当前: {val!r}')
+            else:
+                parsed_ports[pname] = val
+        if len(parsed_ports) == 2 and parsed_ports['fe_port'] == parsed_ports['be_port']:
+            errors.append(
+                f"{inst_ctx}: fe_port 与 be_port 相同: {parsed_ports['fe_port']}")
+        for pname, val in parsed_ports.items():
+            if val in seen_ports:
+                errors.append(
+                    f"{inst_ctx}: 端口 {val} 与实例 '{seen_ports[val]}' 冲突"
+                    "（同一环境内端口不得重复）")
+            else:
+                seen_ports[val] = inst_label
+
+        backend = inst['backend'] if 'backend' in inst else env_backend
+        if 'database' in inst:
+            database = inst['database']
+        elif backend == BACKEND_SQLITE and isinstance(db_path, str) and db_path.strip():
+            # sqlite 实例覆盖 db_path 时, database 事实即 db_path（未显式覆盖 database）
+            database = db_path.strip()
+        else:
+            database = env_database
+        dsn_env = inst['dsn_env'] if 'dsn_env' in inst else env_dsn_env
+        roles = inst['roles'] if 'roles' in inst else env_roles
+        key = _validate_effective(
+            inst_ctx, backend, database, dsn_env, roles,
+            db_path if isinstance(db_path, str) else None, errors)
+        if key is None:
+            continue
+        # 同一 target 内 (backend, database) 不得重复
+        if key in seen_backend_db:
+            errors.append(
+                f"{inst_ctx}: (backend, database)={key} 与 '{seen_backend_db[key]}' 共享")
+        else:
+            seen_backend_db[key] = inst_ctx
 
 
 def _validate_cross_env_isolation(cfg: Dict[str, Any], errors: List[str]) -> None:

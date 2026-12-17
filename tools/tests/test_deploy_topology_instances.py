@@ -224,3 +224,118 @@ def test_existing_targets_load_with_implicit_instance(env_name):
     assert insts[0].id == f'{env_name}_default'
     assert insts[0].deploy_root == target.deploy_root
     assert insts[0].db_path == (target.db_path or '')
+
+
+# ----------------------------------------------------------------------
+# 9. [A3] validate_deploy_topology 校验器与加载器不变量对齐（共用同一逻辑）
+# ----------------------------------------------------------------------
+import copy  # noqa: E402
+
+import yaml  # noqa: E402
+
+from tools.validate_deploy_topology import DEFAULT_TOPOLOGY, validate_topology  # noqa: E402
+
+
+def _cfg():
+    return yaml.safe_load(Path(DEFAULT_TOPOLOGY).read_text(encoding='utf-8'))
+
+
+def _validator_inst(**over):
+    base = {
+        'id': 'wms_one',
+        'apps': ['warehouse'],
+        'db_path': '/opt/app/staging/meta/wms_one/platform.db',
+        'fe_port': 3206,
+        'be_port': 3210,
+    }
+    base.update(over)
+    return base
+
+
+def test_validator_accepts_real_yaml_and_implicit_instances():
+    cfg = _cfg()
+    assert 'instances' not in cfg['staging']
+    assert validate_topology(cfg) == []
+
+
+def test_validator_accepts_valid_explicit_instances():
+    cfg = _cfg()
+    cfg['staging']['instances'] = [
+        _validator_inst(),
+        _validator_inst(id='tms_one', apps=['tms'],
+                        db_path='/opt/app/staging/meta/tms_one/platform.db',
+                        fe_port=3226, be_port=3231),
+    ]
+    assert validate_topology(cfg) == []
+
+
+def test_validator_rejects_unknown_instance_fields_including_weight():
+    for field in ('name', 'weight'):
+        cfg = _cfg()
+        item = _validator_inst()
+        item[field] = 'x'
+        cfg['staging']['instances'] = [item]
+        errors = validate_topology(cfg)
+        assert any('未知字段' in e and field in e for e in errors), errors
+
+
+@pytest.mark.parametrize('patch, keyword', [
+    ({'id': 'WMS_ONE'}, '不符合规范'),
+    ({'fe_port': None}, '缺少 fe_port'),
+    ({'be_port': '3210'}, 'be_port'),
+    ({'fe_port': 3206, 'be_port': 3206}, '相同'),
+])
+def test_validator_rejects_bad_instance_shape(patch, keyword):
+    cfg = _cfg()
+    item = _validator_inst(**patch)
+    if patch.get('fe_port') is None and 'fe_port' in patch:
+        item.pop('fe_port', None)
+    cfg['staging']['instances'] = [item]
+    errors = validate_topology(cfg)
+    assert any(keyword in e for e in errors), errors
+
+
+def test_validator_rejects_duplicate_id_and_ports_and_db_and_app():
+    cfg = _cfg()
+    cfg['staging']['instances'] = [
+        _validator_inst(),
+        _validator_inst(apps=['tms'],
+                        db_path='/opt/app/staging/meta/tms_one/platform.db',
+                        fe_port=3226, be_port=3231),
+    ]
+    assert any('重复' in e for e in validate_topology(cfg))
+
+    cfg = _cfg()
+    cfg['staging']['instances'] = [
+        _validator_inst(),
+        _validator_inst(id='wms_two', apps=['tms'],
+                        db_path='/opt/app/staging/meta/wms_two/platform.db',
+                        fe_port=3206, be_port=3231),
+    ]
+    assert any('端口 3206' in e and '冲突' in e for e in validate_topology(cfg))
+
+    cfg = _cfg()
+    shared_db = '/opt/app/staging/meta/shared.db'
+    cfg['staging']['instances'] = [
+        _validator_inst(db_path=shared_db),
+        _validator_inst(id='wms_two', apps=['tms'], db_path=shared_db,
+                        fe_port=3226, be_port=3231),
+    ]
+    assert any('db_path' in e and '共享' in e for e in validate_topology(cfg))
+
+    cfg = _cfg()
+    cfg['staging']['instances'] = [
+        _validator_inst(apps=['warehouse']),
+        _validator_inst(id='wms_two', apps=['warehouse'],
+                        db_path='/opt/app/staging/meta/wms_two/platform.db',
+                        fe_port=3226, be_port=3231),
+    ]
+    errors = validate_topology(cfg)
+    assert any("app 'warehouse'" in e and '已属于' in e for e in errors), errors
+
+
+def test_validator_rejects_duplicate_app_within_one_instance():
+    cfg = _cfg()
+    cfg['staging']['instances'] = [_validator_inst(apps=['warehouse', 'warehouse'])]
+    errors = validate_topology(cfg)
+    assert any('apps 内重复' in e for e in errors), errors

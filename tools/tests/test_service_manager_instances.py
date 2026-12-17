@@ -187,3 +187,34 @@ def test_default_ports_come_from_ports_json():
     assert sm.SERVICES['frontend']['port'] == ports['frontend']
     assert sm.SERVICES['backend']['port'] == ports['backend']
     assert sm.ACTIVE_INSTANCE is None
+
+
+# ----------------------------------------------------------------------
+# 6. [A3] 多 Agent 槽位 / 本机端口守卫（只防漂移，不改槽位逻辑）
+# ----------------------------------------------------------------------
+def test_ports_json_is_single_source_of_truth():
+    ports = json.loads((REPO / 'scripts' / 'ports.json').read_text(encoding='utf-8'))
+    assert isinstance(ports['frontend'], int) and not isinstance(ports['frontend'], bool)
+    assert isinstance(ports['backend'], int) and not isinstance(ports['backend'], bool)
+    assert ports['frontend'] == 3006
+    assert ports['backend'] == 3010
+    for key in ('wms_exec', 'mes_exec', 'delivery_exec'):
+        assert isinstance(ports.get(key), int), f'ports.json 缺少 {key}'
+
+
+def test_slot_stride_and_derived_ports_match_contract():
+    ports = json.loads((REPO / 'scripts' / 'ports.json').read_text(encoding='utf-8'))
+    assert sm.SLOT_STRIDE == 20
+    assert sm._slot_ports(0) == (ports['frontend'], ports['backend'])
+    assert sm._slot_ports(1) == (ports['frontend'] + 20, ports['backend'] + 20)
+    # 按当前实现: FE=3006+20=3026, BE=3010+20=3030（槽位逻辑不改，守卫生效）
+    assert sm._slot_ports(1) == (3026, 3030)
+    assert sm._slot_ports(2) == (ports['frontend'] + 40, ports['backend'] + 40)
+
+
+def test_slot_ports_do_not_collide_with_reserved_ports():
+    ports = json.loads((REPO / 'scripts' / 'ports.json').read_text(encoding='utf-8'))
+    reserved = {ports[k] for k in ('frontend', 'backend', 'wms_exec', 'mes_exec', 'delivery_exec')}
+    for slot in range(1, 10):
+        derived = set(sm._slot_ports(slot))
+        assert not (derived & reserved), f'slot{slot} 派生端口 {derived} 撞保留端口 {reserved}'
