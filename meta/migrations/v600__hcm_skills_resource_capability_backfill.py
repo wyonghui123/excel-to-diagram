@@ -19,6 +19,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
 TENANT_ID = 1
 PERSON_SKILL_TABLE = 'person_skills'
 EVIDENCE_TABLE = 'person_skill_evidences'
@@ -29,14 +34,21 @@ class _Err(Exception):
     pass
 
 
-def _has_table(conn: sqlite3.Connection, table: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-    ).fetchone())
+def _has_table(conn, table: str) -> bool:
+    return _ms_has_table(conn, table)
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> set:
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+def _columns(conn, table: str) -> set:
+    return set(_ms_table_columns(conn, table))
+
+
+def _is_integrity_error(exc: Exception) -> bool:
+    """唯一键冲突判定（SQLite IntegrityError / PG UniqueViolation）。"""
+    if isinstance(exc, sqlite3.IntegrityError):
+        return True
+    name = type(exc).__name__
+    text = str(exc).lower()
+    return name in ('IntegrityError', 'UniqueViolation') or 'unique' in text or 'duplicate' in text
 
 
 def _today() -> str:
@@ -189,19 +201,27 @@ def migrate_conn(conn: sqlite3.Connection) -> Dict[str, Any]:
             cols = [c for c in data if c in person_cols]
             placeholders = ', '.join('?' for _ in cols)
             try:
-                cursor = conn.execute(
+                conn.execute(
                     'INSERT INTO person_skills (%s) VALUES (%s)'
                     % (', '.join(cols), placeholders),
                     [data[c] for c in cols])
-                person_skill_id = int(cursor.lastrowid)
+                # PG/psycopg2 的 lastrowid 不是自增主键，统一按唯一键回查
+                id_row = conn.execute(
+                    'SELECT id FROM person_skills WHERE holder_party_id = ? '
+                    'AND skill_id = ? AND acquired_date = ?',
+                    (holder_party_id, int(cap['skill_id']), valid_from)).fetchone()
+                if not id_row:
+                    report['skipped_duplicate'] += 1
+                    continue
+                person_skill_id = int(id_row[0])
                 report['inserted'] += 1
-            except sqlite3.IntegrityError:
+            except Exception as exc:  # noqa: BLE001
+                if not _is_integrity_error(exc):
+                    raise
                 report['skipped_duplicate'] += 1
                 continue
 
-        if certified and EVIDENCE_TABLE in (t[0] for t in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")) \
-                and evidence_cols:
+        if certified and _has_table(conn, EVIDENCE_TABLE) and evidence_cols:
             source_ref = '%s%s' % (SOURCE_REF_PREFIX, int(cap['id']))
             exists = conn.execute(
                 'SELECT id FROM person_skill_evidences WHERE person_skill_id = ? '
@@ -232,8 +252,9 @@ def migrate_conn(conn: sqlite3.Connection) -> Dict[str, Any]:
                         % (', '.join(ecols), ', '.join('?' for _ in ecols)),
                         [evidence[c] for c in ecols])
                     report['evidence_created'] += 1
-                except sqlite3.IntegrityError:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    if not _is_integrity_error(exc):
+                        raise
     _record_report(conn, report, now)
     return report
 
@@ -245,7 +266,7 @@ def _record_report(conn: sqlite3.Connection, report: Dict[str, Any], now: str) -
         cols = _columns(conn, 'audit_logs')
         payload = {
             'log_category': 'business', 'log_level': 'INFO',
-            'object_type': 'skill_backfill', 'object_id': 0,
+            'object_type': 'skill_backfill', 'object_id': '0',
             'action': 'skill.backfill',
             'new_value': json.dumps(report, ensure_ascii=False),
             'created_at': now, 'tenant_id': TENANT_ID,
@@ -344,3 +365,8 @@ def rollback(db_path) -> bool:
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source) -> bool:
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

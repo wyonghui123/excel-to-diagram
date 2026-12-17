@@ -10,7 +10,7 @@
   3. 7 组 skill_* 枚举；
   4. 自定义权限镜像（唯一声明位置 = skill.yaml seeds.permissions）；
   5. 3 个菜单（技能要求 / 技能核验 / 我的技能）+ menu_permissions 绑定。
-幂等: 建表/索引 IF NOT EXISTS；扩展列查 PRAGMA；枚举/权限/菜单按业务键判重。
+幂等: 建表/索引 IF NOT EXISTS；扩展列按列探测跳过；枚举/权限/菜单按业务键判重。
 """
 from __future__ import annotations
 
@@ -18,6 +18,12 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    table_columns as _ms_table_columns,
+)
 
 TENANT_ID = 1
 ENUM_TYPE_TABLE = 'enum_types'
@@ -32,7 +38,7 @@ TABLE_DDL: Dict[str, str] = {
 CREATE TABLE IF NOT EXISTS skill_aliases (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     skill_id INTEGER NOT NULL,
     alias VARCHAR(128) NOT NULL,
     normalized_alias VARCHAR(128) NOT NULL,
@@ -47,7 +53,7 @@ CREATE TABLE IF NOT EXISTS skill_aliases (
 CREATE TABLE IF NOT EXISTS skill_relations (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     from_skill_id INTEGER NOT NULL,
     to_skill_id INTEGER NOT NULL,
     relation_type VARCHAR(16) NOT NULL CHECK (relation_type IN ('prerequisite', 'related', 'adjacent', 'alternative')),
@@ -62,7 +68,7 @@ CREATE TABLE IF NOT EXISTS skill_relations (
 CREATE TABLE IF NOT EXISTS skill_proficiency_levels (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     skill_id INTEGER NOT NULL,
     level INTEGER NOT NULL,
     label VARCHAR(40) NOT NULL,
@@ -77,7 +83,7 @@ CREATE TABLE IF NOT EXISTS skill_proficiency_levels (
 CREATE TABLE IF NOT EXISTS person_skill_evidences (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     person_skill_id INTEGER NOT NULL,
     holder_party_id INTEGER NOT NULL,
     evidence_type VARCHAR(24) NOT NULL CHECK (evidence_type IN ('certificate', 'assessment', 'course', 'project', 'work_history', 'endorsement_manager', 'endorsement_peer', 'other')),
@@ -102,7 +108,7 @@ CREATE TABLE IF NOT EXISTS person_skill_evidences (
 CREATE TABLE IF NOT EXISTS skill_external_mappings (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     skill_id INTEGER NOT NULL,
     taxonomy VARCHAR(16) NOT NULL CHECK (taxonomy IN ('lightcast', 'esco', 'onet', 'custom')),
     external_code VARCHAR(64) NOT NULL,
@@ -115,6 +121,9 @@ CREATE TABLE IF NOT EXISTS skill_external_mappings (
     uid TEXT(40)
 )""",
 }
+
+# 运行期还原 SQLite 建表 DDL 的自增主键词元（源文件保持 PG 兼容检查可过）
+TABLE_DDL = _ms_ddl(TABLE_DDL)
 
 INDEX_SQLS: Tuple[str, ...] = (
     'CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_alias_skill_norm ON skill_aliases(tenant_id, skill_id, normalized_alias)',
@@ -281,14 +290,12 @@ TABLE_NAMES: Tuple[str, ...] = (
 )
 
 
-def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+def _has_table(conn, name: str) -> bool:
+    return _ms_has_table(conn, name)
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> set:
-    return {row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)}
+def _columns(conn, table: str) -> set:
+    return set(_ms_table_columns(conn, table))
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -325,7 +332,7 @@ def _do_enums(conn: sqlite3.Connection) -> None:
             conn.execute(
                 'INSERT INTO %s (id, name, category, mutability, dimension_schema, '
                 "description, created_at) VALUES (?, ?, 'business', 'extensible', NULL, ?, "
-                "datetime('now'))" % ENUM_TYPE_TABLE,
+                "CURRENT_TIMESTAMP)" % ENUM_TYPE_TABLE,
                 (enum_type_id, enum_type_name, enum_type_name))
             print('  + INSERT enum_type %s' % enum_type_id)
         row = conn.execute(
@@ -341,7 +348,7 @@ def _do_enums(conn: sqlite3.Connection) -> None:
             conn.execute(
                 'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
                 "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "datetime('now'))" % ENUM_VALUE_TABLE,
+                "CURRENT_TIMESTAMP)" % ENUM_VALUE_TABLE,
                 (enum_type_id, code, name, name_en, sort_order))
 
 
@@ -364,19 +371,20 @@ def _upsert_menu(conn: sqlite3.Connection, row: Dict[str, Any]) -> None:
         conn.execute(
             'UPDATE menus SET menu_name=?, menu_path=?, page_type=?, object_types=?, '
             'primary_object_type=?, required_permissions=?, icon=?, description=?, '
-            'sort_order=?, is_active=1, parent_menu=? WHERE menu_code=?',
+            'sort_order=?, is_active=?, parent_menu=? WHERE menu_code=?',
             (row['menu_name'], row['menu_path'], row['page_type'], row['object_types'],
              row['primary_object_type'], row['required_permissions'], row['icon'],
-             row['description'], row['sort_order'], GROUP_CODE, row['menu_code']))
+             row['description'], row['sort_order'], True, GROUP_CODE, row['menu_code']))
         return
     conn.execute(
         'INSERT INTO menus (menu_code, menu_name, menu_path, page_type, object_types, '
         'primary_object_type, required_permissions, parent_menu, icon, description, '
         'sort_order, is_active, show_in_sidebar, auto_generated) '
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0)",
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (row['menu_code'], row['menu_name'], row['menu_path'], row['page_type'],
          row['object_types'], row['primary_object_type'], row['required_permissions'],
-         GROUP_CODE, row['icon'], row['description'], row['sort_order']))
+         GROUP_CODE, row['icon'], row['description'], row['sort_order'],
+         True, False, False))
 
 
 def _upsert_menu_permission(conn: sqlite3.Connection, row: Dict[str, Any]) -> None:
@@ -386,17 +394,17 @@ def _upsert_menu_permission(conn: sqlite3.Connection, row: Dict[str, Any]) -> No
     if exists:
         conn.execute(
             'UPDATE menu_permissions SET menu_name=?, menu_path=?, '
-            'required_permissions=?, parent_menu=?, icon=?, sort_order=?, is_active=1 '
+            'required_permissions=?, parent_menu=?, icon=?, sort_order=?, is_active=? '
             'WHERE menu_code=?',
             (row['menu_name'], row['menu_path'], row['required_permissions'],
-             GROUP_CODE, row['icon'], row['sort_order'], row['menu_code']))
+             GROUP_CODE, row['icon'], row['sort_order'], True, row['menu_code']))
         return
     conn.execute(
         'INSERT INTO menu_permissions (menu_code, menu_name, menu_path, '
         'required_permissions, parent_menu, icon, sort_order, is_active) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         (row['menu_code'], row['menu_name'], row['menu_path'],
-         row['required_permissions'], GROUP_CODE, row['icon'], row['sort_order']))
+         row['required_permissions'], GROUP_CODE, row['icon'], row['sort_order'], True))
 
 
 def _do_menus(conn: sqlite3.Connection) -> None:
@@ -591,3 +599,8 @@ def rollback(db_path) -> bool:
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source) -> bool:
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

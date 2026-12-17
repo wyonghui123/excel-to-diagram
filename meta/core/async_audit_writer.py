@@ -31,6 +31,12 @@ AUDIT_RETRY_DELAY_BASE = float(os.environ.get('AUDIT_RETRY_DELAY_BASE', '0.1'))
 _TESTING_MODE = os.environ.get('TESTING', '').lower() in ('true', '1', 'yes')
 
 
+def _is_pg_ds(ds) -> bool:
+    """数据源是否 PostgreSQL 适配器（其连接池线程安全但事务状态非线程隔离）。"""
+    dialect = str(getattr(ds, 'dialect', '') or '').lower()
+    return dialect in ('pg', 'postgres', 'postgresql')
+
+
 class AsyncAuditWriter:
     _instance = None
     _lock = threading.Lock()
@@ -90,6 +96,10 @@ class AsyncAuditWriter:
         """
         try:
             import sqlite3 as _sqlite3
+            # [PG 适配] PG 数据源不打开 SQLite thread-local 连接，直接复用池化适配器
+            if _is_pg_ds(self._ds):
+                self._tls.ds = self._ds
+                return self._ds
             # 优先从闭包 audit_fn 里拿 ds 的 db path
             db_path = None
             try:
@@ -98,6 +108,9 @@ class AsyncAuditWriter:
                 for cell in cells:
                     obj = cell.cell_contents
                     if hasattr(obj, 'ds') and obj.ds is not None:
+                        if _is_pg_ds(obj.ds):
+                            self._tls.ds = obj.ds
+                            return obj.ds
                         # obj 是 action_executor, 拿 ds.db_path
                         candidate = getattr(obj.ds, 'database', None) or getattr(obj.ds, 'db_path', None)
                         if candidate:
@@ -182,7 +195,10 @@ class AsyncAuditWriter:
                 self._stats['failed'] += 1
             return False
 
-        if not AUDIT_ASYNC_ENABLED or self._ds is None or not self._running:
+        if not AUDIT_ASYNC_ENABLED or self._ds is None or not self._running \
+                or _is_pg_ds(self._ds):
+            # [PG 适配] worker 线程事务状态/连接池非线程隔离，PG 走调用线程同步写入
+            # （autocommit 由 PostgreSQLAdapter 连接池保障线程安全）。
             return self._write_sync(
                 audit_fn, trace_id, transaction_id,
                 user_id=user_id, user_name=user_name,
@@ -319,7 +335,8 @@ class AsyncAuditWriter:
                     logger.warning("Database not connected (thread=%s), skipping audit write", threading.current_thread().name)
                     return False
 
-                in_txn = getattr(thread_ds, 'in_transaction', False)
+                in_txn = (not _is_pg_ds(thread_ds)) and getattr(
+                    thread_ds, 'in_transaction', False)
 
                 if in_txn:
                     if not callable(audit_fn):
@@ -336,7 +353,7 @@ class AsyncAuditWriter:
                              ip_address=ip_address, user_agent=user_agent,
                              change_set_id=change_set_id, reason_code=reason_code,
                              exclude_fields=exclude_fields)
-                elif hasattr(thread_ds, 'begin_transaction'):
+                elif hasattr(thread_ds, 'begin_transaction') and not _is_pg_ds(thread_ds):
                     thread_ds.begin_transaction()
                     try:
                         if not callable(audit_fn):

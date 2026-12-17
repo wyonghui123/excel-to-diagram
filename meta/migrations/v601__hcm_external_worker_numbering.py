@@ -34,6 +34,23 @@ def _exists(conn, code):
     return row is not None
 
 
+def migrate_conn(conn) -> bool:
+    """在已打开连接上播种编号序列（SQLite / PG 共用；事务由调用方控制）。"""
+    for row in NUMBER_SEQUENCES:
+        code = row[0]
+        if _exists(conn, code):
+            print('  - [SKIP] 编号序列 %s 已存在' % code)
+            continue
+        conn.execute(
+            'INSERT INTO number_sequences '
+            '(code, name, pattern, scope_fields, date_field, start_value, '
+            ' on_exhaust, preview, status, description, created_at) '
+            "VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'active', ?, CURRENT_TIMESTAMP)",
+            row)
+        print('  - [NEW] 编号序列 %s' % code)
+    return True
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -43,18 +60,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     try:
         print('[v601] 开始: HCM 外部劳动力取号序列播种')
         conn.execute('BEGIN IMMEDIATE')
-        for row in NUMBER_SEQUENCES:
-            code = row[0]
-            if _exists(conn, code):
-                print('  - [SKIP] 编号序列 %s 已存在' % code)
-                continue
-            conn.execute(
-                'INSERT INTO number_sequences '
-                '(code, name, pattern, scope_fields, date_field, start_value, '
-                ' on_exhaust, preview, status, description, created_at) '
-                "VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'active', ?, datetime('now'))",
-                row)
-            print('  - [NEW] 编号序列 %s' % code)
+        migrate_conn(conn)
         conn.commit()
         print('[v601] 完成')
         return True
@@ -64,6 +70,11 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source) -> bool:
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 def verify(db_path) -> bool:
