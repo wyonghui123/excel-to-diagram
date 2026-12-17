@@ -26,16 +26,6 @@ groups:
           summary: "前端服务不可用"
           description: "{{ $labels.instance }} 前端服务已停止运行超过1分钟"
 
-      - alert: AdminDown
-        expr: up{job="admin"} == 0
-        for: 2m
-        labels:
-          severity: warning
-          component: admin
-        annotations:
-          summary: "Admin服务不可用"
-          description: "{{ $labels.instance }} Admin服务已停止运行超过2分钟"
-
   - name: excel-to-diagram-health
     interval: 1m
     rules:

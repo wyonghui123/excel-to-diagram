@@ -20,6 +20,8 @@ on:
       - 'tools/config/deploy_topology.yaml'
       - 'tools/lib/deploy_topology.py'
       - 'tools/validate_deploy_topology.py'
+      - 'tools/gen_monitoring_targets.py'
+      - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
       - 'meta/core/pg_rls.py'
   push:
@@ -39,6 +41,8 @@ on:
       - 'tools/config/deploy_topology.yaml'
       - 'tools/lib/deploy_topology.py'
       - 'tools/validate_deploy_topology.py'
+      - 'tools/gen_monitoring_targets.py'
+      - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
       - 'meta/core/pg_rls.py'
   workflow_dispatch:
@@ -80,6 +84,10 @@ jobs:
     - name: Check deploy topology backend declarations
       run: |
         python tools/validate_deploy_topology.py
+
+    - name: Check monitoring targets drift
+      run: |
+        python tools/gen_monitoring_targets.py --check
 
     - name: Check tenant table registry drift
       run: |

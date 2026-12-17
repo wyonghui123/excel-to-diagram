@@ -53,6 +53,17 @@ HEALTH_CHECK_ENV=staging bash scripts/health-check.sh
 - 监控配置：`tools/alert_monitor_config.json`（明文凭据一律用 `<从环境变量 ... 读取>` 占位）。
 - 心跳文件路径：拓扑 `state_files.heartbeat`（可用 `--heartbeat-path` 或 `ALERT_HEARTBEAT_PATH` 覆盖）。
 - 反向告警阈值：心跳过期阈值为 `2 × alert.interval_sec`；Prometheus 规则见 `config/monitoring/prometheus-alerts.yml`。
+- Prometheus 采集配置由拓扑生成，禁止手改：
+
+```bash
+# 重新生成 config/monitoring/prometheus.yml（目标来自拓扑 services/health_check）
+python tools/gen_monitoring_targets.py --env production --write
+
+# 漂移校验（CI/schema-check 调用；不一致 exit 1）
+python tools/gen_monitoring_targets.py --check
+```
+
+- 说明：旧版采集配置中无拓扑声明的 admin 与 pushgateway 两个采集任务已移除（对应旧端口失效），其 AdminDown 告警规则同步清理；控制面 log/core/observability/ops_scheduler/health_supervisor 全部按拓扑纳入采集与告警。
 - Windows 计划任务重建（以管理员身份执行）：
 
 ```powershell

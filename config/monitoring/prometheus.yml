@@ -1,6 +1,7 @@
-# Excel to Diagram Prometheus 监控配置
-# 版本: v1.0
-# 更新日期: 2026-04-29
+# 本文件由 tools/gen_monitoring_targets.py 从拓扑真源 tools/config/deploy_topology.yaml 生成。
+# 环境: production  重新生成: python tools/gen_monitoring_targets.py --env production --write
+# 请勿手工修改；漂移校验: python tools/gen_monitoring_targets.py --check
+# [2026-12-17 A8] 已移除失效采集目标: admin 与 pushgateway（旧端口不在拓扑服务声明中）。
 
 global:
   scrape_interval: 15s
@@ -23,7 +24,7 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
-  # 后端服务监控 (Python/Flask)
+  # 后端服务监控 (Python/Flask) — 拓扑 services.backend
   - job_name: 'backend'
     static_configs:
       - targets: ['172.20.59.7:5001']
@@ -31,19 +32,58 @@ scrape_configs:
     scrape_interval: 10s
     scrape_timeout: 5s
 
-  # 前端服务监控 (静态文件服务器)
+  # 前端入口监控 — 拓扑 services.unified
   - job_name: 'frontend'
     static_configs:
       - targets: ['172.20.59.7:8081']
     metrics_path: '/metrics'
     scrape_interval: 30s
 
-  # Admin 服务监控
-  - job_name: 'admin'
+  # 控制面: log_service — 拓扑 services.control_plane.log_service
+  - job_name: 'control-plane-log'
     static_configs:
-      - targets: ['172.20.59.7:8080']
+      - targets: ['172.20.59.7:9101']
     metrics_path: '/metrics'
-    scrape_interval: 30s
+    scrape_interval: 15s
+    scrape_timeout: 5s
+
+  # 控制面: core_service — 拓扑 services.control_plane.core_service
+  - job_name: 'control-plane-core'
+    static_configs:
+      - targets: ['172.20.59.7:9200']
+    metrics_path: '/metrics'
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    scrape_interval: 15s
+    scrape_timeout: 5s
+
+  # 控制面: observability_service — 拓扑 services.control_plane.observability_service
+  # status=not_listening_since_2026-07-14
+  - job_name: 'control-plane-observability'
+    static_configs:
+      - targets: ['172.20.59.7:9201']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+    scrape_timeout: 5s
+
+  # 控制面: ops_scheduler — 拓扑 services.control_plane.ops_scheduler
+  # status=not_listening_since_2026-07-14
+  - job_name: 'control-plane-ops-scheduler'
+    static_configs:
+      - targets: ['172.20.59.7:9202']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+    scrape_timeout: 5s
+
+  # 控制面: health_supervisor — 拓扑 services.control_plane.health_supervisor
+  # status=not_listening_since_2026-07-14
+  - job_name: 'control-plane-health-supervisor'
+    static_configs:
+      - targets: ['172.20.59.7:9206']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+    scrape_timeout: 5s
 
   # Node Exporter (系统指标)
   - job_name: 'node'
@@ -51,15 +91,15 @@ scrape_configs:
       - targets: ['172.20.59.7:9100']
     scrape_interval: 15s
 
-  # Blackbox Exporter (HTTP探测)
+  # Blackbox Exporter (HTTP探测) — 目标来自拓扑 health_check.checks
   - job_name: 'blackbox'
     metrics_path: /probe
     params:
       module: [http_2xx]
     static_configs:
       - targets:
-          - http://172.20.59.7:8081
           - http://172.20.59.7:5001/api/v1/health
+          - http://172.20.59.7:8081/
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -67,9 +107,3 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: 172.20.59.7:9115
-
-  # Pushgateway (接收自定义指标)
-  - job_name: 'pushgateway'
-    static_configs:
-      - targets: ['172.20.59.7:9091']
-    honor_labels: true
