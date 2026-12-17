@@ -13,8 +13,8 @@ from meta.api.cs_workbench_api import (
     cs_workbench_bp,
     init_cs_workbench_api,
 )
-from meta.migrations import v604__cs_case_view as v604
-from meta.migrations import v605__cs_permissions_and_roles as v605
+from meta.migrations import v611__cs_case_view as v611
+from meta.migrations import v612__cs_permissions_and_roles as v612
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.helpdesk import HelpdeskService
 from meta.services.omni_cs_action_service import (
@@ -65,8 +65,8 @@ def _conn():
                 _event_outbox.OUTBOX_DEDUPE_INDEX_DDL,
                 _event_outbox.OUTBOX_PENDING_INDEX_DDL):
         conn.execute(sql)
-    v604.migrate_conn(conn)
-    v605.migrate_conn(conn)
+    v611.migrate_conn(conn)
+    v612.migrate_conn(conn)
     _seed(conn)
     return conn
 
@@ -174,27 +174,27 @@ def api(monkeypatch, env):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# T9-1 权限元数据迁移 v605
+# T9-1 权限元数据迁移 v612
 # ─────────────────────────────────────────────────────────────────────────────
 
-def test_v605_permissions_and_role_sets_idempotent_and_rollback(tmp_path):
+def test_v612_permissions_and_role_sets_idempotent_and_rollback(tmp_path):
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, ['permissions', 'permission_sets',
                          'permission_set_permissions'])
-    v605.migrate_conn(conn)
+    v612.migrate_conn(conn)
     codes = {row[0] for row in conn.execute(
         'SELECT code FROM permissions').fetchall()}
-    assert set(c for c, _n, _r, _a in v605.PERMISSIONS) <= codes
+    assert set(c for c, _n, _r, _a in v612.PERMISSIONS) <= codes
     sets = {row[0] for row in conn.execute(
         'SELECT code FROM permission_sets').fetchall()}
     assert sets == {'cs_agent', 'cs_supervisor', 'after_sale_specialist',
                     'warehouse_receiver', 'cs_analyst'}
     grant_count = conn.execute(
         'SELECT COUNT(*) FROM permission_set_permissions').fetchone()[0]
-    assert grant_count == sum(len(item[3]) for item in v605.ROLE_SETS)
-    assert v605.verify_conn(conn) is True
+    assert grant_count == sum(len(item[3]) for item in v612.ROLE_SETS)
+    assert v612.verify_conn(conn) is True
     # 幂等：重复执行不再新增
-    v605.migrate_conn(conn)
+    v612.migrate_conn(conn)
     assert conn.execute(
         'SELECT COUNT(*) FROM permission_set_permissions').fetchone()[0] == grant_count
     # 角色授权符合 §6.1
@@ -213,16 +213,16 @@ def test_v605_permissions_and_role_sets_idempotent_and_rollback(tmp_path):
         "WHERE s.code = 'cs_agent'").fetchall()}
     assert 'cs_case:assign' not in agent
     assert 'cs_after_sale:submit' in agent
-    # 回滚清理运行时权限与角色集，仅保留 v604 的 cs_workbench:view
-    db_file = str(tmp_path / 'v605.db')
+    # 回滚清理运行时权限与角色集，仅保留 v611 的 cs_workbench:view
+    db_file = str(tmp_path / 'v612.db')
     disk = sqlite3.connect(db_file)
     create_tables(disk, ['permissions', 'permission_sets',
                          'permission_set_permissions'])
-    v605.migrate_conn(disk)
+    v612.migrate_conn(disk)
     disk.commit()
     disk.close()
-    assert v605.verify(db_file) is True
-    assert v605.rollback(db_file) is True
+    assert v612.verify(db_file) is True
+    assert v612.rollback(db_file) is True
     disk = sqlite3.connect(db_file)
     assert disk.execute(
         'SELECT COUNT(*) FROM permission_sets').fetchone()[0] == 0

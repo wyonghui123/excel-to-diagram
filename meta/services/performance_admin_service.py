@@ -529,6 +529,23 @@ def _pull_competency_items(ds, employee: Dict[str, Any],
     today = _today()
     seen: Set[int] = set()
     result: List[Dict[str, Any]] = []
+    # [Skills T11] 只读差距提示：按持有人当前有效持有计算（不写任何技能表）
+    gap_by_skill: Dict[int, Dict[str, Any]] = {}
+    holder_party_id = _resolve_employee_holder_party(ds, employee)
+    if holder_party_id is not None:
+        try:
+            from meta.services import skill_service
+            gap_result = skill_service.compute_skill_gaps(
+                ds, holder_party_id,
+                [{'scope_type': scope_type, 'scope_id': scope_id}
+                 for scope_type, scope_id in scope_pairs],
+                as_of=today)
+            gap_by_skill = {
+                int(item['skill_id']): item
+                for item in gap_result.get('items') or []
+            }
+        except Exception:  # noqa: BLE001 - 技能表缺失/未迁移时降级为原口径
+            gap_by_skill = {}
     for scope_type, scope_id in scope_pairs:
         try:
             rows = _tenant_scoped_rows(
@@ -548,14 +565,50 @@ def _pull_competency_items(ds, employee: Dict[str, Any],
             if skill_id in (None, '') or int(skill_id) in seen:
                 continue
             seen.add(int(skill_id))
+            gap = gap_by_skill.get(int(skill_id)) or {}
+            description = row.get('description')
+            hint_parts: List[str] = []
+            required_level = gap.get('required_level')
+            actual_level = gap.get('actual_level')
+            if required_level is not None:
+                hint_parts.append('要求 %s 级' % required_level)
+            if gap:
+                if actual_level is not None:
+                    hint_parts.append('当前 %s 级' % actual_level)
+                else:
+                    hint_parts.append('暂无有效持有')
+                if gap.get('gap'):
+                    hint_parts.append('差距 %s 级' % gap['gap'])
+            if hint_parts:
+                hint = '（%s）' % '；'.join(hint_parts)
+                description = ('%s%s' % (description, hint)) if description else hint
             result.append({
                 'item_type': 'COMPETENCY',
                 'ref_id': int(skill_id),
                 'title_snapshot': row.get('name') or ('技能#%s' % skill_id),
-                'description_snapshot': row.get('description'),
+                'description_snapshot': description,
+                'target_snapshot': required_level,
+                'actual_snapshot': actual_level,
+                'unit_snapshot': '级' if (required_level is not None
+                                         or actual_level is not None) else None,
                 'weight': 1.0,
             })
     return result
+
+
+def _resolve_employee_holder_party(ds, employee: Dict[str, Any]) -> Optional[int]:
+    """员工 → person_profile.party_id（缺失/异常返回 None，不阻断绩效）。"""
+    try:
+        profile_id = employee.get('person_profile_id')
+        if profile_id in (None, ''):
+            return None
+        profile = _tenant_scoped_one(
+            ds, 'SELECT party_id FROM person_profiles WHERE id = ?', (int(profile_id),))
+        if profile and profile.get('party_id') not in (None, ''):
+            return int(profile['party_id'])
+    except Exception:  # noqa: BLE001
+        return None
+    return None
 
 
 def _lock_goals_for_items(ds, review_id: Any) -> List[int]:

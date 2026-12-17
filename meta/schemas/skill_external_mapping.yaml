@@ -1,0 +1,200 @@
+# 技能外部税则映射（skill_external_mapping）— HCM 技能与能力域（P1）
+# 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §4.8
+# 定位: 内部技能与外部税则（Lightcast / ESCO / O*NET / custom）的映射；只做映射不做全量导入。
+id: skill_external_mapping
+name: 技能外部映射
+table_name: skill_external_mappings
+description: 技能与外部税则编码的映射
+tenancy: tenant
+display_name_field: external_name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 技能外部映射
+  category: master_data
+  aliases: [技能外部映射, skill external mapping]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: skill_id
+    name: 内部技能
+    type: integer
+    db_column: skill_id
+    required: true
+    description: 内部技能（skills.id）
+    semantics:
+      meaning: 技能引用
+    ui:
+      widget: select
+      relation: skill
+
+  - id: taxonomy
+    name: 外部税则
+    type: string
+    db_column: taxonomy
+    required: true
+    max_length: 16
+    description: 外部税则
+    enum_values:
+      - value: lightcast
+        label: Lightcast
+        color: primary
+        is_initial: true
+      - value: esco
+        label: ESCO
+        color: info
+      - value: onet
+        label: O*NET
+        color: success
+      - value: custom
+        label: 自定义
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_external_taxonomy
+        sort_by: sort_order
+    semantics:
+      meaning: 外部税则
+    ui:
+      widget: select
+
+  - id: external_code
+    name: 外部编码
+    type: string
+    db_column: external_code
+    required: true
+    max_length: 64
+    description: 外部税则编码
+    semantics:
+      meaning: 外部编码
+      searchable: true
+    ui:
+      widget: input
+
+  - id: external_name
+    name: 外部名称
+    type: string
+    db_column: external_name
+    nullable: true
+    max_length: 200
+    description: 外部名称快照
+    semantics:
+      meaning: 外部名称
+      display_name: true
+    ui:
+      widget: input
+
+  - id: confidence
+    name: 映射置信度
+    type: decimal
+    db_column: confidence
+    nullable: true
+    description: 映射置信度 0–1
+    semantics:
+      meaning: 映射置信度
+    ui:
+      widget: number
+
+  - id: mapped_at
+    name: 映射时间
+    type: datetime
+    db_column: mapped_at
+    nullable: true
+    description: 映射时间
+    semantics:
+      meaning: 映射时间
+    ui:
+      widget: datetime
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [skill_id, taxonomy, external_code]
+    unique: true
+    name: ux_skill_ext_map
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 技能外部映射
+    columns:
+      - field: skill_id
+        width: 160
+      - field: taxonomy
+        width: 110
+      - field: external_code
+        width: 160
+      - field: external_name
+        width: 200
+      - field: confidence
+        width: 100
+      - field: mapped_at
+        width: 150
+    searchFields: [external_code, external_name]
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 技能外部映射
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [skill_id, taxonomy]
+          - fields: [external_code, external_name]
+          - fields: [confidence, mapped_at]
+  detail:
+    facets:
+      - title: 基本信息
+        id: skill_external_mapping_basic
+        type: fieldGroup
+        fields: [skill_id, taxonomy, external_code, external_name, confidence, mapped_at, created_at, updated_at]

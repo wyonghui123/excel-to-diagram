@@ -63,6 +63,13 @@ export default [
     component: () => import('@/views/self-service/PerformanceView.vue'),
     meta: { title: '我的绩效', requiresAuth: true, hiddenFromMenu: true }
   },
+  // [Skills 2026-12-17] 我的技能（custom_page 静态路由，菜单由 v599 迁移登记）
+  {
+    path: '/self-service/skills',
+    name: 'self-service-skills',
+    component: () => import('@/views/self-service/SkillsView.vue'),
+    meta: { title: '我的技能', requiresAuth: true, hiddenFromMenu: true }
+  },
   {
     path: '/self-service/requests',
     name: 'self-service-requests',

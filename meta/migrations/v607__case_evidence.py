@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 通用举证表 DDL / 索引 / 触发器 + 业务字典与权限种子，按平台既有口径直写。
-"""v600 —— 通用举证 `case_evidence`（append-only，多态主体）。
+"""v607 —— 通用举证 `case_evidence`（append-only，多态主体）。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.3 / §2.4 / §8 T3
@@ -26,7 +26,14 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-MIGRATION_NAME = 'v600__case_evidence'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
+
+MIGRATION_NAME = 'v607__case_evidence'
+SEED_AT = '2026-12-17 00:00:00'
 
 ENUM_TYPE_TABLE = 'enum_types'
 ENUM_VALUE_TABLE = 'enum_values'
@@ -37,7 +44,7 @@ CREATE TABLE IF NOT EXISTS case_evidence (
     created_at DATETIME,
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     case_id INTEGER,
     subject_type VARCHAR(32) CHECK (subject_type IN ('case', 'channel_after_sale', 'rma_order', 'work_order', 'sales_order', 'customer_invoice')),
     subject_id INTEGER,
@@ -132,6 +139,8 @@ BUSINESS_ENUMS = (
     )),
 )
 
+TABLE_DDL = _ms_ddl(TABLE_DDL)
+
 ENUM_TYPE_IDS = tuple(item[0] for item in BUSINESS_ENUMS)
 
 PERMISSIONS = (
@@ -142,9 +151,7 @@ PERMISSIONS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _do_table(conn):
@@ -168,8 +175,8 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO %s (id, name, category, mutability, dimension_schema, '
                 "description, created_at) VALUES (?, ?, 'business', 'extensible', "
-                "NULL, ?, datetime('now'))" % ENUM_TYPE_TABLE,
-                (enum_type_id, enum_type_name, enum_type_name))
+                'NULL, ?, ?)' % ENUM_TYPE_TABLE,
+                (enum_type_id, enum_type_name, enum_type_name, SEED_AT))
             print('  + INSERT enum_type %s' % enum_type_id)
         row = conn.execute(
             'SELECT COALESCE(MAX(sort_order), 0) FROM %s WHERE enum_type_id=?'
@@ -183,9 +190,9 @@ def _do_enums(conn):
             sort_order += 1
             conn.execute(
                 'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
-                "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "datetime('now'))" % ENUM_VALUE_TABLE,
-                (enum_type_id, code, name, name_en, sort_order))
+                'is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?)'
+                % ENUM_VALUE_TABLE,
+                (enum_type_id, code, name, name_en, sort_order, SEED_AT))
 
 
 def _do_permissions(conn):
@@ -212,15 +219,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v600] DB 不存在: %s' % path)
+        print('[v607] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v600] 开始: 通用举证 case_evidence')
+        print('[v607] 开始: 通用举证 case_evidence')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v600] 迁移提交完成')
+        print('[v607] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -235,9 +242,7 @@ def verify_conn(conn):
         problems.append('缺表 case_evidence')
     else:
         for name, _sql in TRIGGER_SQLS:
-            if not conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
-                    (name,)).fetchone():
+            if not _ms_trigger_exists(conn, name):
                 problems.append('缺触发器: %s' % name)
     if _has_table(conn, ENUM_TYPE_TABLE):
         for enum_type_id in ENUM_TYPE_IDS:
@@ -246,9 +251,9 @@ def verify_conn(conn):
                     (enum_type_id,)).fetchone():
                 problems.append('缺 enum_type: %s' % enum_type_id)
     if problems:
-        print('[v600 verify] FAIL: ' + '；'.join(problems))
+        print('[v607 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v600 verify] OK: case_evidence + 触发器 + 2 业务字典 + 3 权限')
+    print('[v607 verify] OK: case_evidence + 触发器 + 2 业务字典 + 3 权限')
     return True
 
 
@@ -266,7 +271,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v600 rollback] DB 不存在: %s' % path)
+        print('[v607 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -289,10 +294,15 @@ def rollback(db_path):
                 conn.execute(
                     'DELETE FROM %s WHERE code=?' % PERMISSION_TABLE, (code,))
         conn.commit()
-        print('[v600 rollback] 已回滚 case_evidence')
+        print('[v607 rollback] 已回滚 case_evidence')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

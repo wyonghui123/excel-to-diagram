@@ -1,7 +1,7 @@
 ﻿# -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 重建列级 CHECK 约束（case_types.domain / case_links.relation /
 # cases.close_code / kb_articles.category_code）并播种 case_types 与业务字典。
-"""v603 —— 交易域客服 case_type 种子 + 元数据扩展（T6）。
+"""v610 —— 交易域客服 case_type 种子 + 元数据扩展（T6）。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md
@@ -30,7 +30,13 @@ import json
 import sqlite3
 from pathlib import Path
 
-MIGRATION_NAME = 'v603__cs_case_type_and_metadata'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+)
+
+MIGRATION_NAME = 'v610__cs_case_type_and_metadata'
 
 TENANT_ID = 1
 SEED_AT = '2026-12-17 00:00:00'
@@ -212,24 +218,18 @@ OMNI_AFTER_SALE_PATCH = {
 
 
 def _has_table(conn, name) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
     try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()}
+        return set(_ms_table_columns(conn, table))
     except Exception:  # noqa: BLE001
         return set()
 
 
 def _table_sql(conn, table) -> str:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-        (table,)).fetchone()
-    return str(row[0] or '') if row else ''
+    return _ms_table_sql(conn, table)
 
 
 def _dumps(value) -> str:
@@ -391,16 +391,16 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v603] DB 不存在: %s' % path)
+        print('[v610] DB 不存在: %s' % path)
         return False
     rebuilt = _rebuild_checks(path)
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v603] 开始: 交易域客服 case_type 种子 + 元数据扩展')
+        print('[v610] 开始: 交易域客服 case_type 种子 + 元数据扩展')
         conn.execute('BEGIN IMMEDIATE')
         result = migrate_conn(conn)
         conn.commit()
-        print('[v603] 迁移提交完成: %s rebuilt=%s' % (result, rebuilt))
+        print('[v610] 迁移提交完成: %s rebuilt=%s' % (result, rebuilt))
         return True
     except Exception:
         conn.rollback()
@@ -479,9 +479,9 @@ def verify_conn(conn):
             if ("'%s'" % value) not in sql:
                 problems.append('%s.%s CHECK 缺值: %s' % (table, column, value))
     if problems:
-        print('[v603 verify] FAIL: ' + '；'.join(problems))
+        print('[v610 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v603 verify] OK: cs_* seeds + omni_after_sale + case_close_code')
+    print('[v610 verify] OK: cs_* seeds + omni_after_sale + case_close_code')
     return True
 
 
@@ -499,7 +499,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v603 rollback] DB 不存在: %s' % path)
+        print('[v610 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -538,10 +538,15 @@ def rollback(db_path):
                     'DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                     (enum_type_id,))
         conn.commit()
-        print('[v603 rollback] 已撤销 cs_* / case_close_code（CHECK 扩展保留）')
+        print('[v610 rollback] 已撤销 cs_* / case_close_code（CHECK 扩展保留）')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

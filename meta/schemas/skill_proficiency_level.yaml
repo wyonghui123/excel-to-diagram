@@ -1,0 +1,168 @@
+# 技能等级描述（skill_proficiency_level）— HCM 技能与能力域
+# 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §4.6
+# 定位: 技能级 1–5 等级行为描述；缺省回落内置 5 档描述（不落库）。
+id: skill_proficiency_level
+name: 技能等级描述
+table_name: skill_proficiency_levels
+description: 技能级 1–5 等级描述
+tenancy: tenant
+display_name_field: label
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 技能等级描述
+  category: master_data
+  aliases: [技能等级描述, proficiency level]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: skill_id
+    name: 技能
+    type: integer
+    db_column: skill_id
+    required: true
+    description: 技能（skills.id）
+    semantics:
+      meaning: 技能引用
+    ui:
+      widget: select
+      relation: skill
+
+  - id: level
+    name: 等级
+    type: integer
+    db_column: level
+    required: true
+    description: 等级 1–5
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 5
+        decimal_places: 0
+    semantics:
+      meaning: 技能等级
+    ui:
+      widget: number
+
+  - id: label
+    name: 等级标签
+    type: string
+    db_column: label
+    required: true
+    max_length: 40
+    description: 等级标签
+    semantics:
+      meaning: 等级标签
+      display_name: true
+    ui:
+      widget: input
+
+  - id: description
+    name: 等级说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 等级定义
+    semantics:
+      meaning: 等级说明
+    ui:
+      widget: textarea
+
+  - id: behavior_indicators
+    name: 行为指标
+    type: text
+    db_column: behavior_indicators
+    nullable: true
+    description: 行为指标（分条文本）
+    semantics:
+      meaning: 行为指标
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [skill_id, level]
+    unique: true
+    name: ux_skill_proficiency_skill_level
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 技能等级描述
+    columns:
+      - field: skill_id
+        width: 180
+      - field: level
+        width: 80
+      - field: label
+        width: 140
+      - field: description
+        width: 240
+    defaultSort:
+      field: skill_id
+      order: asc
+  form:
+    title: 技能等级描述
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [skill_id, level]
+          - fields: [label]
+          - fields: [description]
+          - fields: [behavior_indicators]
+  detail:
+    facets:
+      - title: 基本信息
+        id: skill_proficiency_basic
+        type: fieldGroup
+        fields: [skill_id, level, label, description, behavior_indicators, created_at, updated_at]

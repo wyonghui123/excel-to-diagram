@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 控制参数与业务字典（enum_types / enum_values）按平台既有口径直写。
-"""v599 —— 交易域售后 P0：6 条控制参数 + 3 组业务字典。
+"""v606 —— 交易域售后 P0：6 条控制参数 + 3 组业务字典。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.4 / §4.4 / §8 T1
@@ -25,7 +25,13 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-MIGRATION_NAME = 'v599__after_sale_p0_params'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
+MIGRATION_NAME = 'v606__after_sale_p0_params'
+SEED_AT = '2026-12-17 00:00:00'
 
 TENANT_ID = 1
 PARAM_TABLE = 'control_parameter_defs'
@@ -80,15 +86,12 @@ ENUM_TYPE_IDS = tuple(item[0] for item in BUSINESS_ENUMS)
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
     try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()}
+        return set(_ms_table_columns(conn, table))
     except Exception:  # noqa: BLE001
         return set()
 
@@ -131,14 +134,16 @@ def _do_params(conn):
         }
         keys = [k for k in record if k in cols]
         if 'created_at' in cols:
-            sql = ("INSERT INTO %s (%s, created_at) VALUES (%s, datetime('now'))"
+            sql = ("INSERT INTO %s (%s, created_at) VALUES (%s, ?)"
                    % (PARAM_TABLE, ', '.join(keys),
                       ', '.join('?' for _ in keys)))
+            params = [record[k] for k in keys] + [SEED_AT]
         else:
             sql = ('INSERT INTO %s (%s) VALUES (%s)'
                    % (PARAM_TABLE, ', '.join(keys),
                       ', '.join('?' for _ in keys)))
-        conn.execute(sql, [record[k] for k in keys])
+            params = [record[k] for k in keys]
+        conn.execute(sql, params)
         print('  + INSERT 参数 %s' % code)
         written += 1
     return written
@@ -157,8 +162,8 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO %s (id, name, category, mutability, dimension_schema, '
                 "description, created_at) VALUES (?, ?, 'business', 'extensible', "
-                "NULL, ?, datetime('now'))" % ENUM_TYPE_TABLE,
-                (enum_type_id, enum_type_name, enum_type_name))
+                'NULL, ?, ?)' % ENUM_TYPE_TABLE,
+                (enum_type_id, enum_type_name, enum_type_name, SEED_AT))
             print('  + INSERT enum_type %s' % enum_type_id)
         row = conn.execute(
             'SELECT COALESCE(MAX(sort_order), 0) FROM %s WHERE enum_type_id=?'
@@ -172,9 +177,9 @@ def _do_enums(conn):
             sort_order += 1
             conn.execute(
                 'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
-                "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "datetime('now'))" % ENUM_VALUE_TABLE,
-                (enum_type_id, code, name, name_en, sort_order))
+                'is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?)'
+                % ENUM_VALUE_TABLE,
+                (enum_type_id, code, name, name_en, sort_order, SEED_AT))
             written += 1
     return written
 
@@ -189,15 +194,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v599] DB 不存在: %s' % path)
+        print('[v606] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v599] 开始: 交易域售后 P0 控制参数与业务字典')
+        print('[v606] 开始: 交易域售后 P0 控制参数与业务字典')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v599] 迁移提交完成')
+        print('[v606] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -232,9 +237,9 @@ def verify_conn(conn):
                     (enum_type_id,)).fetchone():
                 problems.append('缺 enum_type: %s' % enum_type_id)
     if problems:
-        print('[v599 verify] FAIL: ' + '；'.join(problems))
+        print('[v606 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v599 verify] OK: 6 参数 / 3 业务字典')
+    print('[v606 verify] OK: 6 参数 / 3 业务字典')
     return True
 
 
@@ -278,10 +283,15 @@ def rollback(db_path):
                     'DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                     (enum_type_id,))
         conn.commit()
-        print('[v599 rollback] 已回滚参数与业务字典')
+        print('[v606 rollback] 已回滚参数与业务字典')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

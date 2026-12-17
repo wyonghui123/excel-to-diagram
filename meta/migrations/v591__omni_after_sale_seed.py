@@ -12,6 +12,17 @@ import json
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    trigger_exists as _ms_trigger_exists,
+)
+
 TENANT_ID = 1
 SEED_AT = '2026-12-16 00:00:00'
 
@@ -109,17 +120,11 @@ AFTER_SALE_RULES = (
 
 
 def _has_table(conn, name) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
-    try:
-        return {row[1] for row in conn.execute(
-            'PRAGMA table_info("%s")' % table).fetchall()}
-    except Exception:  # noqa: BLE001
-        return set()
+    return _ms_table_columns(conn, table)
 
 
 def _dumps(value) -> str:
@@ -286,3 +291,8 @@ def rollback(db_path):
         return True
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

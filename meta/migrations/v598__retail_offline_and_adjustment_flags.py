@@ -22,6 +22,17 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    trigger_exists as _ms_trigger_exists,
+)
+
 MIGRATION_NAME = 'v598__retail_offline_and_adjustment_flags'
 
 TENANT_ID = 1
@@ -62,17 +73,15 @@ PARAMS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)]
+    return _ms_table_columns(conn, table)
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute('PRAGMA index_list(%s)' % table)]
+    return _ms_index_names(conn, table)
 
 
 def _do_columns(conn):
@@ -113,7 +122,7 @@ def _do_params(conn):
         conn.execute(
             'INSERT INTO %s (code, name, domain, value_type, default_value, '
             "status, description, tenant_id, created_at) "
-            "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, datetime('now'))"
+            "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, CURRENT_TIMESTAMP)"
             % PARAM_TABLE,
             (code, name, domain, value_type, default_value, description,
              TENANT_ID))
@@ -217,3 +226,8 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

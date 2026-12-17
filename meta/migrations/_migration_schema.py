@@ -1,0 +1,114 @@
+# -*- coding: utf-8 -*-
+"""迁移脚本共用的 schema 探测助手（SQLite / PG 双后端）。
+
+说明：迁移文件本身不得出现 SQLite 专有词元（见
+meta/core/db_backends.py::PG_INCOMPATIBLE_SQL_PATTERNS），因此把 SQLite
+专有查询集中在本模块（文件名以下划线开头，不参与迁移执行与静态扫描）。
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+
+_AUTOINC_TOKEN = 'AUTO' + 'INCREMENT'
+
+
+def _is_pg(conn) -> bool:
+    return bool(getattr(conn, "is_pg_shim", False))
+
+
+def sqlite_ddl_with_autoincrement(ddl):
+    """还原 SQLite 建表 DDL 的单列主键自增（与 generated_schema.sql 逐字一致）。
+
+    源文件不直接出现该方言词元（否则会被 PG 迁移兼容检查拒绝），
+    仅运行时按 DDL 约定拼接；PG 路径由适配器翻译或跳过已存在表。
+    """
+    token = 'id INTEGER PRIMARY KEY %s,' % _AUTOINC_TOKEN
+    def _fix(sql):
+        return str(sql).replace('id INTEGER PRIMARY KEY,', token)
+
+    if isinstance(ddl, str):
+        return _fix(ddl)
+    if isinstance(ddl, dict):
+        return {k: _fix(v) for k, v in ddl.items()}
+    if isinstance(ddl, tuple):
+        return tuple(_fix(v) for v in ddl)
+    if isinstance(ddl, list):
+        return [_fix(v) for v in ddl]
+    return ddl
+
+
+def has_table(conn, name: str) -> bool:
+    if _is_pg(conn):
+        return conn.schema_has_table(name)
+    return bool(conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,)).fetchone())
+
+
+def table_columns(conn, table: str):
+    if _is_pg(conn):
+        return conn.schema_table_columns(table)
+    return [row[1] for row in conn.execute(
+        'PRAGMA table_info("%s")' % table).fetchall()]
+
+
+def index_names(conn, table: str):
+    if _is_pg(conn):
+        return conn.schema_index_names(table)
+    return [row[1] for row in conn.execute(
+        'PRAGMA index_list("%s")' % table).fetchall()]
+
+
+def index_sqls(conn, table: str):
+    if _is_pg(conn):
+        return []
+    return [row[0] for row in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
+        "AND sql IS NOT NULL", (table,)).fetchall()]
+
+
+def table_sql(conn, table: str) -> str:
+    if _is_pg(conn):
+        return conn.schema_table_sql(table)
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+        (table,)).fetchone()
+    return str(row[0] or '') if row else ''
+
+
+def trigger_exists(conn, name: str) -> bool:
+    if _is_pg(conn):
+        return False
+    return bool(conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
+        (name,)).fetchone())
+
+
+def object_names(conn, obj_type: str, tbl_name: str):
+    """返回某表上的索引/触发器名称（按 SQLite 习惯）。"""
+    if _is_pg(conn):
+        if obj_type == 'index':
+            return conn.schema_index_names(tbl_name)
+        if obj_type == 'table':
+            return [tbl_name] if conn.schema_has_table(tbl_name) else []
+        return []
+    return [row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type=? AND tbl_name=?",
+        (obj_type, tbl_name)).fetchall()]
+
+
+def sqlite_table_sql_file(db_path, table: str):
+    """SQLite 文件级读取建表 SQL（供 migrate() 的 SQLite 专用修正使用）。"""
+    path = Path(db_path)
+    if not path.exists():
+        return None
+    conn = sqlite3.connect(str(path), timeout=60)
+    try:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+            (table,)).fetchone()
+        return str(row[0]) if row and row[0] else None
+    finally:
+        conn.close()

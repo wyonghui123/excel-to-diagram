@@ -1,0 +1,188 @@
+# 技能关系（skill_relation）— HCM 技能与能力域
+# 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §4.5
+# 定位: 技能间关系（先修/相关/相邻/替代）；prerequisite 必须无环（服务层校验）。
+id: skill_relation
+name: 技能关系
+table_name: skill_relations
+description: 技能间关系（先修/相关/相邻/替代）
+tenancy: tenant
+display_name_field: relation_type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 技能关系
+  category: master_data
+  aliases: [技能关系, skill relation]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: from_skill_id
+    name: 源技能
+    type: integer
+    db_column: from_skill_id
+    required: true
+    description: 源技能（skills.id）
+    semantics:
+      meaning: 源技能引用
+    ui:
+      widget: select
+      relation: skill
+
+  - id: to_skill_id
+    name: 目标技能
+    type: integer
+    db_column: to_skill_id
+    required: true
+    description: 目标技能（skills.id）
+    semantics:
+      meaning: 目标技能引用
+    ui:
+      widget: select
+      relation: skill
+
+  - id: relation_type
+    name: 关系类型
+    type: string
+    db_column: relation_type
+    required: true
+    max_length: 16
+    description: 关系类型
+    enum_values:
+      - value: prerequisite
+        label: 先修
+        color: warning
+        is_initial: true
+      - value: related
+        label: 相关
+        color: primary
+      - value: adjacent
+        label: 相邻
+        color: info
+      - value: alternative
+        label: 替代
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_relation_type
+        sort_by: sort_order
+    semantics:
+      meaning: 技能关系类型
+    ui:
+      widget: select
+
+  - id: strength
+    name: 关系强度
+    type: decimal
+    db_column: strength
+    nullable: true
+    description: 关系强度 0–1（默认 1.0）
+    semantics:
+      meaning: 关系强度
+    ui:
+      widget: number
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 关系说明
+    semantics:
+      meaning: 关系说明
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [from_skill_id, to_skill_id, relation_type]
+    unique: true
+    name: ux_skill_relation_pair
+  - fields: [from_skill_id]
+    name: idx_skill_relation_from
+  - fields: [to_skill_id]
+    name: idx_skill_relation_to
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 技能关系
+    columns:
+      - field: from_skill_id
+        width: 180
+      - field: to_skill_id
+        width: 180
+      - field: relation_type
+        width: 120
+      - field: strength
+        width: 100
+      - field: description
+        width: 200
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 技能关系
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [from_skill_id, to_skill_id]
+          - fields: [relation_type, strength]
+          - fields: [description]
+  detail:
+    facets:
+      - title: 基本信息
+        id: skill_relation_basic
+        type: fieldGroup
+        fields: [from_skill_id, to_skill_id, relation_type, strength, description, created_at, updated_at]

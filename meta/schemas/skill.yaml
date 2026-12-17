@@ -14,9 +14,14 @@
 id: skill
 name: 技能
 table_name: skills
-description: 技能主数据——能力持有（resource_capability）与工序要求（required_skill_id）的共同字典
+description: 技能主数据——平台通用技能目录（人员技能持有 person_skills / 资源能力 resource_capability / 工序要求 / HCM 技能要求的共同字典）
 display_name_field: name
 aspects: [audit_aspect]
+seeds:
+  permissions:
+    - skill:manage
+    - skill:verify
+    - skill:read
 
 semantics:
   meaning: 技能主数据
@@ -41,6 +46,12 @@ deletion_policy:
     - table: work_order_operations
       foreign_key: required_skill_id
       message: 该技能仍被作业步骤引用，请先调整步骤后再删除
+    - table: person_skills
+      foreign_key: skill_id
+      message: 该技能仍被人员技能持有引用，请先处理持有记录后再删除
+    - table: skill_requirements
+      foreign_key: skill_id
+      message: 该技能仍被技能要求引用，请先处理要求后再删除
   cascade_delete: []
 
 audit:
@@ -248,7 +259,7 @@ fields:
     db_column: status
     required: true
     default: active
-    description: 启用状态（停用后不再进入新候选）
+    description: 启用状态（停用后不再进入新候选；终态不可改）
     enum_values:
       - value: active
         label: 启用
@@ -261,6 +272,7 @@ fields:
         category: inactive
     semantics:
       meaning: 技能启用状态
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 状态
@@ -284,6 +296,130 @@ fields:
       widget: textarea
       fieldGroup: 其他
       fieldGroupPosition: 80
+
+  - id: skill_type
+    name: 技能类型
+    type: string
+    db_column: skill_type
+    required: true
+    default: specialist
+    max_length: 16
+    description: 跨域分类（专业技能/通用能力/技术工具/知识）
+    enum_values:
+      - value: specialist
+        label: 专业技能
+        color: primary
+        is_initial: true
+      - value: capability
+        label: 通用能力
+        color: success
+      - value: technology
+        label: 技术工具
+        color: info
+      - value: knowledge
+        label: 知识
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_type
+        sort_by: sort_order
+    semantics:
+      meaning: 技能类型（跨域分类）
+      filterable: true
+      filter_type: enum
+      filter_label: 技能类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 35
+
+  - id: steward_party_id
+    name: 技能负责人
+    type: integer
+    db_column: steward_party_id
+    nullable: true
+    description: 技能负责人（party.id，通常为 HR 或领域专家）
+    semantics:
+      meaning: 技能负责人引用
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{id} - {name}"
+        columns:
+          - field: name
+            label: 名称
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+      fieldGroup: 治理
+      fieldGroupPosition: 82
+
+  - id: review_cycle_months
+    name: 复核周期（月）
+    type: integer
+    db_column: review_cycle_months
+    nullable: true
+    description: 技能复核周期（月，≥1）；用于计算持有复核日期
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 技能复核周期月数
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 治理
+      fieldGroupPosition: 83
+
+  - id: merged_into_skill_id
+    name: 合并目标技能
+    type: integer
+    db_column: merged_into_skill_id
+    nullable: true
+    description: 合并目标技能（skills.id）；非空表示已被合并（终态）
+    semantics:
+      meaning: 合并目标技能引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: skill
+        display_field: name
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 治理
+      fieldGroupPosition: 84
+
+  - id: deprecated_at
+    name: 废弃时间
+    type: datetime
+    db_column: deprecated_at
+    nullable: true
+    description: 合并/废弃时刻；非空表示终态（不可再启用）
+    semantics:
+      meaning: 技能废弃时刻
+      readonly_always: true
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 治理
+      fieldGroupPosition: 85
 
   - id: created_at
     name: 创建时间
@@ -341,6 +477,10 @@ ui_view_config:
         width: 110
         filterable: true
         filter_type: select
+      - field: skill_type
+        width: 110
+        filterable: true
+        filter_type: select
       - field: parent_id
         width: 180
         filterable: true
@@ -377,11 +517,14 @@ ui_view_config:
       - title: 基本信息
         columns:
           - fields: [code, name]
-          - fields: [category, parent_id]
+          - fields: [category, skill_type, parent_id]
           - fields: [status]
       - title: 资质
         columns:
           - fields: [requires_certification, default_validity_months]
+      - title: 治理
+        columns:
+          - fields: [steward_party_id, review_cycle_months]
       - title: 其他
         columns:
           - fields: [description]
@@ -392,7 +535,11 @@ ui_view_config:
       - id: basic
         label: 基本信息
         type: fields
-        fields: [code, name, category, parent_id, requires_certification, default_validity_months, status, description]
+        fields: [code, name, category, skill_type, parent_id, requires_certification, default_validity_months, status, description]
+      - id: governance
+        label: 治理
+        type: fields
+        fields: [steward_party_id, review_cycle_months, merged_into_skill_id, deprecated_at]
 
 category_config:
   create_permission: skill:create

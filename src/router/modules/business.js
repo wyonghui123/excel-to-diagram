@@ -127,5 +127,19 @@ export default [
     name: 'benefit-workbench',
     component: () => import('@/views/Benefit/BenefitWorkbench.vue'),
     meta: { title: '福利工作台', requiresAuth: true }
+  },
+  // [Skills 2026-12-17] 技能核验（custom_page 静态路由，菜单由 v599 迁移登记）。
+  {
+    path: '/hr-core/skills/verification',
+    name: 'skill-verification',
+    component: () => import('@/views/Skill/SkillVerificationView.vue'),
+    meta: { title: '技能核验', requiresAuth: true }
+  },
+  // [Skills 2026-12-17] 团队技能盘点（custom_page 静态路由，菜单由 v599 迁移登记）。
+  {
+    path: '/hr-core/skills/team-overview',
+    name: 'skill-team-overview',
+    component: () => import('@/views/Skill/TeamSkillsView.vue'),
+    meta: { title: '团队技能盘点', requiresAuth: true }
   }
 ]

@@ -507,7 +507,9 @@
           "^goal",
           "^performance",
           "^rating_scale",
-          "^calibration"
+          "^calibration",
+          "^skill_",
+          "^resource_capability_guard$"
         ],
         "schema_patterns": [
           "^org_",
@@ -567,7 +569,8 @@
           "^goal",
           "^performance",
           "^rating_scale",
-          "^calibration"
+          "^calibration",
+          "^skill_"
         ]
       },
       "D11": {
@@ -2357,6 +2360,18 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "resource_capability_guard": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-17"
+      },
+      "skill": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-17"
       }
     },
     "schema_domain_exceptions": [],
@@ -2582,7 +2597,9 @@
           "^task_",
           "^service_coverage_service$",
           "^recruiting_",
-          "^offer_service$"
+          "^offer_service$",
+          "^skill_",
+          "^resource_capability_guard$"
         ],
         "may_import": [
           "L0",

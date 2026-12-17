@@ -16,7 +16,7 @@ from meta.api.cs_workbench_api import (
 )
 from meta.core import yaml_compat as yaml
 from meta.core.menu_layering import group_for
-from meta.migrations import v604__cs_case_view as v604
+from meta.migrations import v611__cs_case_view as v611
 from meta.services.auth_middleware import token_blacklist_service
 from meta.services.omni_cs_workbench_service import (
     FIELD_SOURCES,
@@ -208,7 +208,7 @@ def _seed_channel_after_sales(conn):
 def _build_conn(seed_extra=True):
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, TABLES)
-    v604.migrate_conn(conn)
+    v611.migrate_conn(conn)
     _seed_types(conn)
     _seed_orders(conn)
     _seed_cases(conn)
@@ -307,11 +307,11 @@ def test_ui_view_config_list_and_detail():
 
 def test_menu_layering_and_migration_seed_constants():
     assert group_for('cs_workbench', 'cs_case_view') == 'sales'
-    assert v604.MENU_SEED['menu_code'] == 'cs_workbench'
-    assert v604.MENU_SEED['primary_object_type'] == 'cs_case_view'
-    assert v604.MENU_SEED['menu_path'] == '/cs/workbench'
-    assert 'cs_workbench:view' in v604.MENU_SEED['required_permissions']
-    assert ('cs_workbench:view', '客服工作台查看') in v604.PERMISSIONS
+    assert v611.MENU_SEED['menu_code'] == 'cs_workbench'
+    assert v611.MENU_SEED['primary_object_type'] == 'cs_case_view'
+    assert v611.MENU_SEED['menu_path'] == '/cs/workbench'
+    assert 'cs_workbench:view' in v611.MENU_SEED['required_permissions']
+    assert ('cs_workbench:view', '客服工作台查看') in v611.PERMISSIONS
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -566,17 +566,17 @@ def test_api_requires_permission_and_applies_shop_scope(api):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 6. 迁移 v604：视图 + 菜单 + 权限 + 幂等 + 回滚
+# 6. 迁移 v611：视图 + 菜单 + 权限 + 幂等 + 回滚
 # ─────────────────────────────────────────────────────────────────────────────
 
-def test_migration_v604_seeds_idempotent_and_rollback(tmp_path):
-    db_path = tmp_path / 'v604.db'
+def test_migration_v611_seeds_idempotent_and_rollback(tmp_path):
+    db_path = tmp_path / 'v611.db'
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     create_tables(conn, ['menus', 'permissions'])
     conn.close()
 
-    assert v604.migrate(str(db_path)) is True
-    assert v604.verify(str(db_path)) is True
+    assert v611.migrate(str(db_path)) is True
+    assert v611.verify(str(db_path)) is True
 
     conn = sqlite3.connect(str(db_path))
     view_row = conn.execute(
@@ -597,7 +597,7 @@ def test_migration_v604_seeds_idempotent_and_rollback(tmp_path):
     conn.close()
 
     # 幂等：重复执行不报错、不产生重复菜单 / 权限
-    assert v604.migrate(str(db_path)) is True
+    assert v611.migrate(str(db_path)) is True
     conn = sqlite3.connect(str(db_path))
     assert conn.execute(
         "SELECT COUNT(*) FROM menus WHERE menu_code='cs_workbench'"
@@ -608,7 +608,7 @@ def test_migration_v604_seeds_idempotent_and_rollback(tmp_path):
     conn.close()
 
     # 回滚：删除视图 / 菜单 / 权限，事实表不受影响
-    assert v604.rollback(str(db_path)) is True
+    assert v611.rollback(str(db_path)) is True
     conn = sqlite3.connect(str(db_path))
     assert not conn.execute(
         "SELECT 1 FROM sqlite_master WHERE name='cs_case_view'").fetchone()
@@ -617,4 +617,4 @@ def test_migration_v604_seeds_idempotent_and_rollback(tmp_path):
     assert not conn.execute(
         "SELECT 1 FROM permissions WHERE code='cs_workbench:view'").fetchone()
     conn.close()
-    assert v604.verify(str(db_path)) is False
+    assert v611.verify(str(db_path)) is False

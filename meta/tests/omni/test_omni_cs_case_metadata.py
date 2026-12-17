@@ -13,7 +13,7 @@ from meta.core import yaml_compat as yaml
 from meta.core.case_kernel.config import DOMAIN_WHITELIST
 from meta.core.event_outbox import ensure_outbox_table
 from meta.migrations import v591__omni_after_sale_seed as v591
-from meta.migrations import v603__cs_case_type_and_metadata as v603
+from meta.migrations import v610__cs_case_type_and_metadata as v610
 from meta.services.case_service import LINK_RELATIONS
 from meta.services.helpdesk import (
     HELPDESK_CLOSE_CODE_INVALID,
@@ -81,10 +81,10 @@ def test_close_codes_schema_and_business_dictionary():
     assert source.get('type') == 'enum'
     assert source.get('enum_type_id') == 'case_close_code'
 
-    enum_ids = {item[0] for item in v603.BUSINESS_ENUMS}
+    enum_ids = {item[0] for item in v610.BUSINESS_ENUMS}
     assert 'case_close_code' in enum_ids
     dict_codes = {
-        code for enum_id, _name, values_ in v603.BUSINESS_ENUMS
+        code for enum_id, _name, values_ in v610.BUSINESS_ENUMS
         if enum_id == 'case_close_code' for code, _label, _en in values_
     }
     assert spec_new <= dict_codes
@@ -96,7 +96,7 @@ def test_cs_case_type_seeds_match_spec_table():
         _enum_values(_fields(_yaml('kb_article'))['category_code']))
     close_codes = set(
         _enum_values(_fields(_yaml('case'))['close_code']))
-    by_code = {item['code']: item for item in v603.CS_CASE_TYPES}
+    by_code = {item['code']: item for item in v610.CS_CASE_TYPES}
     expected = {
         'cs_inquiry': ('ecommerce', 2, 1, True, 'CUSTOMER_SERVICE',
                        ['answered', 'transferred', 'no_response']),
@@ -128,7 +128,7 @@ def test_cs_case_type_seeds_match_spec_table():
         assert config['allowed_actions']
         assert seed['allowed_action_codes'] == []
 
-    patch = v603.OMNI_AFTER_SALE_PATCH
+    patch = v610.OMNI_AFTER_SALE_PATCH
     assert patch['domain'] == 'omni'
     assert patch['config_patch']['kb_category'] == 'AFTER_SALE'
     assert set(patch['config_patch']['close_codes']) == {
@@ -136,7 +136,7 @@ def test_cs_case_type_seeds_match_spec_table():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. 迁移 v603：CHECK 重建 + 种子 + 幂等 + 回滚
+# 2. 迁移 v610：CHECK 重建 + 种子 + 幂等 + 回滚
 # ─────────────────────────────────────────────────────────────────────────────
 
 _OLD_SCHEMA_SQL = """
@@ -202,7 +202,7 @@ CREATE TABLE enum_values (
 
 
 def _old_db(tmp_path):
-    db_path = tmp_path / 'v603.db'
+    db_path = tmp_path / 'v610.db'
     conn = sqlite3.connect(str(db_path))
     conn.executescript(_OLD_SCHEMA_SQL)
     conn.execute(
@@ -226,8 +226,8 @@ def test_migration_rebuilds_checks_and_seeds_idempotently(tmp_path):
     db_path, conn = _old_db(tmp_path)
     conn.close()
 
-    assert v603.migrate(str(db_path)) is True
-    assert v603.verify(str(db_path)) is True
+    assert v610.migrate(str(db_path)) is True
+    assert v610.verify(str(db_path)) is True
 
     conn = sqlite3.connect(str(db_path))
     sql = {row[0]: str(row[1] or '') for row in conn.execute(
@@ -274,8 +274,8 @@ def test_migration_rebuilds_checks_and_seeds_idempotently(tmp_path):
     # 幂等（先提交并释放读连接，避免重建表时锁库）
     conn.commit()
     conn.close()
-    assert v603.migrate(str(db_path)) is True
-    assert v603.verify(str(db_path)) is True
+    assert v610.migrate(str(db_path)) is True
+    assert v610.verify(str(db_path)) is True
     conn = sqlite3.connect(str(db_path))
     assert conn.execute(
         "SELECT COUNT(*) FROM case_types WHERE code='cs_inquiry'"
@@ -283,7 +283,7 @@ def test_migration_rebuilds_checks_and_seeds_idempotently(tmp_path):
     conn.close()
 
     # 回滚：撤销 cs_* 与字典，还原 omni_after_sale
-    assert v603.rollback(str(db_path)) is True
+    assert v610.rollback(str(db_path)) is True
     conn = sqlite3.connect(str(db_path))
     assert conn.execute(
         "SELECT COUNT(*) FROM case_types WHERE code LIKE 'cs_%'"
@@ -309,7 +309,7 @@ def helpdesk_env(tmp_path):
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     create_tables(conn, TABLES, with_indexes=True)
     v591.migrate_conn(conn)
-    v603.migrate_conn(conn)
+    v610.migrate_conn(conn)
     conn.execute(
         "INSERT INTO number_sequences (tenant_id, code, name, pattern, "
         "date_field, start_value, on_exhaust, status) VALUES "
@@ -445,7 +445,7 @@ def test_omni_after_sale_case_resolve_with_new_close_code(tmp_path):
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     create_tables(conn, TABLES, with_indexes=True)
     v591.migrate_conn(conn)
-    v603.migrate_conn(conn)
+    v610.migrate_conn(conn)
     conn.execute(
         "INSERT INTO number_sequences (tenant_id, code, name, pattern, "
         "date_field, start_value, on_exhaust, status) VALUES "

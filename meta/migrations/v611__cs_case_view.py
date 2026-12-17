@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v604：客服工作台查询投影视图 cs_case_view + 菜单 / 权限种子。
+"""v611：客服工作台查询投影视图 cs_case_view + 菜单 / 权限种子。
 
 依据 docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md
   §7.1 查询投影 / §7.2 工作台列表 / §9 T7
@@ -18,7 +18,16 @@ import sqlite3
 import sys
 from pathlib import Path
 
-MIGRATION_NAME = 'v604__cs_case_view'
+from meta.migrations._cs_migration_schema import (
+    has_view as _ms_has_view,
+    view_sql as _ms_view_sql,
+)
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
+MIGRATION_NAME = 'v611__cs_case_view'
 
 VIEW_OBJECT_ID = 'cs_case_view'
 VIEW_NAME = 'cs_case_view'
@@ -71,27 +80,19 @@ def _normalize(sql: str) -> str:
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _has_view(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='view' AND name=?",
-        [name]).fetchone())
+    return _ms_has_view(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str):
-    return {row[1] for row in conn.execute(
-        'PRAGMA table_info("%s")' % table).fetchall()}
+    return set(_ms_table_columns(conn, table))
 
 
 def _current_view_sql(conn: sqlite3.Connection) -> str:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='view' AND name=?",
-        (VIEW_NAME,)).fetchone()
-    return row[0] if row and row[0] else ''
+    return _ms_view_sql(conn, VIEW_NAME)
 
 
 def _ensure_view(conn: sqlite3.Connection, create_sql: str) -> bool:
@@ -166,8 +167,12 @@ def _seed_menu(conn: sqlite3.Connection) -> int:
 
 
 def migrate_conn(conn: sqlite3.Connection, create_sql: str = None) -> bool:
-    sql = create_sql if create_sql is not None else _view_sql()
-    view_changed = _ensure_view(conn, sql)
+    # PG 基线已包含视图定义，PG 迁移仅补数据种子（权限 / 菜单）。
+    if getattr(conn, 'is_pg_shim', False):
+        view_changed = False
+    else:
+        sql = create_sql if create_sql is not None else _view_sql()
+        view_changed = _ensure_view(conn, sql)
     perms = _seed_permissions(conn)
     menus = _seed_menu(conn)
     print('  - view %s: %s; permissions=+%d menus=+%d'
@@ -179,20 +184,20 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     """执行迁移；返回是否成功。skip_backup 保留签名兼容 MigrationRunner。"""
     path = Path(db_path)
     if not path.exists():
-        print('[v604] DB 不存在: %s' % path)
+        print('[v611] DB 不存在: %s' % path)
         return False
     try:
         create_sql = _view_sql()
     except Exception as exc:  # noqa: BLE001
-        print('[v604] 生成视图 SQL 失败: %s' % exc)
+        print('[v611] 生成视图 SQL 失败: %s' % exc)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v604] 开始: 客服工作台查询投影 cs_case_view')
+        print('[v611] 开始: 客服工作台查询投影 cs_case_view')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn, create_sql)
         conn.commit()
-        print('[v604] 迁移提交完成')
+        print('[v611] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -225,16 +230,16 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
                 (MENU_SEED['menu_code'],)).fetchone():
             problems.append('缺菜单: %s' % MENU_SEED['menu_code'])
     if problems:
-        print('[v604 verify] FAIL: ' + '；'.join(problems))
+        print('[v611 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v604 verify] OK: cs_case_view 视图 + cs_workbench 菜单 + 权限')
+    print('[v611 verify] OK: cs_case_view 视图 + cs_workbench 菜单 + 权限')
     return True
 
 
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v604 verify] FAIL: DB 不存在')
+        print('[v611 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(path), timeout=10)
     try:
@@ -246,7 +251,7 @@ def verify(db_path) -> bool:
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v604 rollback] DB 不存在: %s' % path)
+        print('[v611 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -261,10 +266,15 @@ def rollback(db_path) -> bool:
                     'DELETE FROM %s WHERE code=?' % PERMISSION_TABLE,
                     (code,))
         conn.commit()
-        print('[v604 rollback] 已回滚 cs_case_view 视图 / 菜单 / 权限')
+        print('[v611 rollback] 已回滚 cs_case_view 视图 / 菜单 / 权限')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

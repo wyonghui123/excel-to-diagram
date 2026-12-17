@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 重建 tasks 表 CHECK 约束并播种枚举 / 任务画像，按 v590 既有口径直写。
-"""v602 —— 售后时限 / 仲裁任务类型：after_sale_deadline / after_sale_arbitration。
+"""v609 —— 售后时限 / 仲裁任务类型：after_sale_deadline / after_sale_arbitration。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §4.6 / §8 T4
@@ -19,7 +19,14 @@ import json
 import sqlite3
 from pathlib import Path
 
-MIGRATION_NAME = 'v602__omni_task_kind_after_sale'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_sqls as _ms_index_sqls,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+)
+
+MIGRATION_NAME = 'v609__omni_task_kind_after_sale'
 
 TENANT_ID = 1
 
@@ -152,20 +159,15 @@ TASK_INDEX_SQLS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
-    return [row[1] for row in conn.execute('PRAGMA table_info("%s")' % table)]
+    return list(_ms_table_columns(conn, table))
 
 
 def _table_sql(conn, table):
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-        (table,)).fetchone()
-    return str(row[0] or '') if row else ''
+    return _ms_table_sql(conn, table)
 
 
 def _rebuild_tasks(conn):
@@ -174,12 +176,13 @@ def _rebuild_tasks(conn):
         for sql in TASK_INDEX_SQLS:
             conn.execute(sql)
         return True
+    # PG 基线已包含目标任务表结构，不执行表重建，仅重放数据播种。
+    if getattr(conn, 'is_pg_shim', False):
+        return False
     sql = _table_sql(conn, 'tasks')
     if all(("'%s'" % code) in sql for code, _ in NEW_TASK_KINDS):
         return False
-    indexes = [row[0] for row in conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='tasks' "
-        "AND sql IS NOT NULL").fetchall()]
+    indexes = _ms_index_sqls(conn, 'tasks')
     old = 'tasks_v602_old'
     conn.execute('DROP TABLE IF EXISTS %s' % old)
     conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
@@ -306,15 +309,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v602] DB 不存在: %s' % path)
+        print('[v609] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v602] 开始: 售后时限/仲裁 task_kind 扩展')
+        print('[v609] 开始: 售后时限/仲裁 task_kind 扩展')
         conn.execute('BEGIN IMMEDIATE')
         result = migrate_conn(conn)
         conn.commit()
-        print('[v602] 迁移提交完成: %s' % result)
+        print('[v609] 迁移提交完成: %s' % result)
         return True
     except Exception:
         conn.rollback()
@@ -350,9 +353,9 @@ def verify_conn(conn):
                 (TENANT_ID, PLATFORM_MESSAGE_CASE_TYPE['code'])).fetchone():
             problems.append('缺 case_type: %s' % PLATFORM_MESSAGE_CASE_TYPE['code'])
     if problems:
-        print('[v602 verify] FAIL: ' + '；'.join(problems))
+        print('[v609 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v602 verify] OK: tasks.task_kind + after_sale_deadline / after_sale_arbitration')
+    print('[v609 verify] OK: tasks.task_kind + after_sale_deadline / after_sale_arbitration')
     return True
 
 
@@ -370,7 +373,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v602 rollback] DB 不存在: %s' % path)
+        print('[v609 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -390,10 +393,15 @@ def rollback(db_path):
                 'DELETE FROM case_types WHERE tenant_id=? AND code=?',
                 (TENANT_ID, PLATFORM_MESSAGE_CASE_TYPE['code']))
         conn.commit()
-        print('[v602 rollback] 已撤销枚举/画像新值（CHECK 扩展保留）')
+        print('[v609 rollback] 已撤销枚举/画像新值（CHECK 扩展保留）')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

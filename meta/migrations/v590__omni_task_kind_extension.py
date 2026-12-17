@@ -17,6 +17,17 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    trigger_exists as _ms_trigger_exists,
+)
+
 TENANT_ID = 1
 
 NEW_TASK_KINDS = (
@@ -159,21 +170,15 @@ TASK_INDEX_SQLS = (
 
 
 def _has_table(conn, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table: str) -> list:
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("%s")' % table).fetchall()]
+    return _ms_table_columns(conn, table)
 
 
 def _table_sql(conn, table: str) -> str:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-        (table,)).fetchone()
-    return str(row[0] or '') if row else ''
+    return _ms_table_sql(conn, table)
 
 
 def _rebuild_tasks(conn) -> bool:
@@ -185,9 +190,7 @@ def _rebuild_tasks(conn) -> bool:
     sql = _table_sql(conn, 'tasks')
     if all(("'%s'" % code) in sql for code, _ in NEW_TASK_KINDS):
         return False
-    indexes = [row[0] for row in conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='tasks' "
-        "AND sql IS NOT NULL").fetchall()]
+    indexes = _ms_index_sqls(conn, 'tasks')
     old = 'tasks_v590_old'
     conn.execute('DROP TABLE IF EXISTS %s' % old)
     conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
@@ -361,3 +364,12 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    """PG 基线 tasks.task_kind 无 CHECK 约束，跳过 SQLite 表重建，仅补种子。"""
+    from meta.migrations._pg_migration_shim import PgMigrationConn
+    conn = PgMigrationConn(data_source)
+    _seed_enum_values(conn)
+    _seed_profiles(conn)
+    return True

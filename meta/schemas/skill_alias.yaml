@@ -1,0 +1,193 @@
+# 技能别名（skill_alias）— HCM 技能与能力域
+# 依据: docs/specs/spec-hcm-skills-capability-2026-12-17.md §4.4
+# 定位: 技能别名/同义词，用于搜索与合并；同一租户内 normalized_alias 只指向一个技能（服务层校验）。
+id: skill_alias
+name: 技能别名
+table_name: skill_aliases
+description: 技能别名/同义词（搜索与合并用）
+tenancy: tenant
+display_name_field: alias
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 技能别名
+  category: master_data
+  aliases: [技能别名, skill alias]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: skill_id
+    name: 所属技能
+    type: integer
+    db_column: skill_id
+    required: true
+    description: 所属技能（skills.id）
+    semantics:
+      meaning: 技能引用
+      display:
+        type: association
+        target_type: skill
+        display_field: name
+    ui:
+      widget: select
+      relation: skill
+
+  - id: alias
+    name: 别名
+    type: string
+    db_column: alias
+    required: true
+    max_length: 128
+    description: 别名/同义词原文
+    semantics:
+      meaning: 技能别名原文
+      searchable: true
+    ui:
+      widget: input
+
+  - id: normalized_alias
+    name: 规范化别名
+    type: string
+    db_column: normalized_alias
+    required: true
+    max_length: 128
+    description: 规范化文本（去首尾空格、转小写、全角转半角），服务计算
+    semantics:
+      meaning: 规范化别名
+      readonly_always: true
+      searchable: true
+    ui:
+      widget: input
+
+  - id: locale
+    name: 语言区域
+    type: string
+    db_column: locale
+    nullable: true
+    max_length: 16
+    description: 语言区域（如 zh-CN / en）
+    semantics:
+      meaning: 别名语言区域
+    ui:
+      widget: input
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: manual
+    description: 别名来源
+    enum_values:
+      - value: manual
+        label: 手工维护
+        color: primary
+        is_initial: true
+      - value: import
+        label: 导入
+        color: info
+      - value: ai
+        label: AI 建议
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_alias_source
+        sort_by: sort_order
+    semantics:
+      meaning: 别名来源
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [skill_id, normalized_alias]
+    unique: true
+    name: ux_skill_alias_skill_norm
+  - fields: [normalized_alias]
+    name: idx_skill_alias_norm
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 技能别名
+    columns:
+      - field: skill_id
+        width: 180
+      - field: alias
+        width: 200
+      - field: normalized_alias
+        width: 200
+      - field: locale
+        width: 100
+      - field: source
+        width: 100
+    searchFields: [alias, normalized_alias]
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 技能别名
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [skill_id, alias]
+          - fields: [normalized_alias, locale]
+          - fields: [source]
+  detail:
+    facets:
+      - title: 基本信息
+        id: skill_alias_basic
+        type: fieldGroup
+        fields: [skill_id, alias, normalized_alias, locale, source, created_at, updated_at]

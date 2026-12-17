@@ -169,10 +169,65 @@ fields:
         lte: 5
     semantics:
       meaning: 技能等级
+      readonly_always: true
       analytics:
         category: measure
     ui:
       widget: number
+
+  - id: declared_level
+    name: 申报等级
+    type: integer
+    db_column: declared_level
+    nullable: true
+    description: 申报等级（自评或录入时原值，1–5）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 5
+        decimal_places: 0
+    semantics:
+      meaning: 自评申报等级
+      readonly_always: true
+    ui:
+      widget: number
+
+  - id: level_source
+    name: 等级来源
+    type: string
+    db_column: level_source
+    required: true
+    max_length: 20
+    default: self_declared
+    description: 生效等级来源（自评/证据计算/人工调级/历史迁移）
+    enum_values:
+      - value: self_declared
+        label: 自评申报
+        color: info
+        is_initial: true
+      - value: evidence_computed
+        label: 证据计算
+        color: success
+      - value: hr_adjusted
+        label: 人工调级
+        color: primary
+      - value: migrated
+        label: 历史迁移
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_skill_level_source
+        sort_by: sort_order
+    semantics:
+      meaning: 生效等级来源
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 等级来源
+      filter_scope: local
+    ui:
+      widget: select
 
   - id: acquired_date
     name: 取得日期
@@ -230,6 +285,7 @@ fields:
         color: warning
     semantics:
       meaning: 技能持有状态
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 持有状态
@@ -265,6 +321,7 @@ fields:
         color: danger
     semantics:
       meaning: 技能验证状态
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 验证状态
@@ -298,6 +355,7 @@ fields:
         color: info
     semantics:
       meaning: 技能验证来源
+      readonly_always: true
       filterable: true
       filter_type: enum
       filter_label: 验证来源
@@ -314,6 +372,7 @@ fields:
     description: 技能验证时间
     semantics:
       meaning: 技能核实时刻
+      readonly_always: true
     ui:
       widget: datetime
       clearable: true
@@ -326,6 +385,7 @@ fields:
     description: 执行验证的人员（party.id）
     semantics:
       meaning: 验证人引用
+      readonly_always: true
     ui:
       widget: number
       clearable: true
@@ -338,6 +398,7 @@ fields:
     description: 下次复核日期（到期日或复核周期）
     semantics:
       meaning: 下次复核日期
+      readonly_always: true
     ui:
       widget: date
       clearable: true
@@ -485,7 +546,8 @@ ui_view_config:
       - title: 持有人与技能
         columns:
           - fields: [holder_party_id, skill_id]
-          - fields: [level, acquired_date]
+          - fields: [level, declared_level, level_source]
+          - fields: [acquired_date]
       - title: 有效期
         columns:
           - fields: [expiry_date, next_review_date]

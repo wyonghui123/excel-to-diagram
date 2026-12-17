@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 结构迁移按平台既有口径直写 ALTER / 回填 / 索引。
-"""v601 —— 平台售后镜像补内部引用列 linked_case_id / linked_return_order_id。
+"""v608 —— 平台售后镜像补内部引用列 linked_case_id / linked_return_order_id。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.2 / §8 T2
@@ -22,7 +22,12 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-MIGRATION_NAME = 'v601__channel_after_sale_links'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
+MIGRATION_NAME = 'v608__channel_after_sale_links'
 
 TABLE = 'channel_after_sales'
 
@@ -42,13 +47,11 @@ INDEX_SQLS = (
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
-    return [row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)]
+    return list(_ms_table_columns(conn, table))
 
 
 def _do_columns(conn):
@@ -111,15 +114,15 @@ def migrate_conn(conn):
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v601] DB 不存在: %s' % path)
+        print('[v608] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v601] 开始: channel_after_sales 内部引用列')
+        print('[v608] 开始: channel_after_sales 内部引用列')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v601] 迁移提交完成')
+        print('[v608] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -138,9 +141,9 @@ def verify_conn(conn):
             if column not in cols:
                 problems.append('缺列 %s.%s' % (TABLE, column))
     if problems:
-        print('[v601 verify] FAIL: ' + '；'.join(problems))
+        print('[v608 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v601 verify] OK: linked_case_id / linked_return_order_id')
+    print('[v608 verify] OK: linked_case_id / linked_return_order_id')
     return True
 
 
@@ -158,7 +161,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v601 rollback] DB 不存在: %s' % path)
+        print('[v608 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -172,10 +175,15 @@ def rollback(db_path):
                     conn.execute(
                         'ALTER TABLE %s DROP COLUMN %s' % (TABLE, column))
         conn.commit()
-        print('[v601 rollback] 已回滚内部引用列')
+        print('[v608 rollback] 已回滚内部引用列')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

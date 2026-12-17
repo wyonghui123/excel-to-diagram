@@ -339,6 +339,13 @@ def dev_login():
     if not row:
         return error_response(f'用户 {username} 不存在', status=404)
 
+    # [PG 租户上下文] TENANT_REQUIRE_CONTEXT=1 时，登录前尚无 session 租户；
+    # 先按用户归属租户建立请求上下文，供下方 tenant_condition 使用。
+    from meta.core.tenant_context import resolve_user_tenant, set_tenant_context
+    _dev_tenant_id = resolve_user_tenant(row[0], _data_source)
+    if _dev_tenant_id is not None:
+        set_tenant_context(int(_dev_tenant_id))
+
     # [FIX 2026-09-17] 同时纳入直接用户授权 (user_permission_sets),
     # 之前只走 org_permission_sets, admin 的 user_permission_sets=admin → permission_set=admin → '*'
     # 在 org_permission_sets 为空时全部丢失, dev-login 拿到空 permissions, is_admin() 返回 False。

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from meta.migrations import v599__after_sale_p0_params as v599
-from meta.migrations import v600__case_evidence as v600
-from meta.migrations import v601__channel_after_sale_links as v601
-from meta.migrations import v602__omni_task_kind_after_sale as v602
+from meta.migrations import v606__after_sale_p0_params as v606
+from meta.migrations import v607__case_evidence as v607
+from meta.migrations import v608__channel_after_sale_links as v608
+from meta.migrations import v609__omni_task_kind_after_sale as v609
 from meta.services import case_evidence_service as evidence_svc
 from meta.services.omni_after_sale_service import OmniAfterSaleService
 from meta.services.omni_common import OmniError
@@ -139,8 +139,8 @@ def _build():
     task_cols = {row[1] for row in conn.execute('PRAGMA table_info(tasks)')}
     if 'due_at' not in task_cols:
         conn.execute('ALTER TABLE tasks ADD COLUMN due_at DATETIME')
-    v599.migrate_conn(conn)
-    v600.migrate_conn(conn)
+    v606.migrate_conn(conn)
+    v607.migrate_conn(conn)
     conn.commit()
     return conn, ds
 
@@ -327,7 +327,7 @@ def test_dsl_allow_cancel_and_cancel_not_allowed_code():
     assert result['lines'][0]['code'] == 'AFTER_SALE_CANCEL_NOT_ALLOWED'
 
 
-def test_v599_params_seeded_and_override_priority():
+def test_v606_params_seeded_and_override_priority():
     conn, ds = _build()
     row = conn.execute(
         "SELECT default_value FROM control_parameter_defs WHERE code = ?",
@@ -337,14 +337,14 @@ def test_v599_params_seeded_and_override_priority():
         "SELECT 1 FROM enum_types WHERE id = 'after_sale_reject_reason'"
     ).fetchone() is not None
     # 幂等：重复 migrate 不重复插入
-    v599.migrate_conn(conn)
+    v606.migrate_conn(conn)
     assert conn.execute(
         "SELECT COUNT(*) FROM control_parameter_defs WHERE code LIKE "
         "'after_sale.%'").fetchone()[0] == 6
 
 
 # ------------------------------------------------------------------ T2 镜像链接 / 退款门禁
-def test_v601_channel_after_sale_links_migration_backfill():
+def test_v608_channel_after_sale_links_migration_backfill():
     conn = sqlite3.connect(':memory:')
     conn.executescript("""
         CREATE TABLE channel_after_sales (
@@ -369,8 +369,8 @@ def test_v601_channel_after_sale_links_migration_backfill():
     conn.execute(
         "INSERT INTO cases (id, tenant_id, external_ref, source_object_type, "
         "source_object_id) VALUES (1, 1, 'AS-EXT-1', 'sales_order', '10')")
-    assert v601.migrate_conn(conn) is True
-    assert v601.verify_conn(conn) is True
+    assert v608.migrate_conn(conn) is True
+    assert v608.verify_conn(conn) is True
     row = conn.execute(
         'SELECT linked_case_id, linked_return_order_id FROM channel_after_sales '
         'WHERE id = 1').fetchone()
@@ -404,9 +404,9 @@ def test_request_refund_requires_inspection_gate():
 
 
 # ------------------------------------------------------------------ T3 通用举证
-def test_v600_case_evidence_constraints_and_append_only():
+def test_v607_case_evidence_constraints_and_append_only():
     conn, ds = _build()
-    assert v600.verify_conn(conn) is True
+    assert v607.verify_conn(conn) is True
     # case_id 与 (subject_type, subject_id) 至少一个非空
     with pytest.raises(evidence_svc.CaseEvidenceError) as err:
         evidence_svc.submit_evidence(ds, {
@@ -527,7 +527,7 @@ def test_negotiation_requires_reason_and_writes_evidence():
     assert row is not None
 
 
-def test_v602_task_kinds_and_platform_message_case_type():
+def test_v609_task_kinds_and_platform_message_case_type():
     conn = sqlite3.connect(':memory:')
     conn.executescript("""
         CREATE TABLE tasks (
@@ -570,11 +570,11 @@ def test_v602_task_kinds_and_platform_message_case_type():
     conn.execute(
         "INSERT INTO tasks (id, code, title, status, executor_type, task_kind) "
         "VALUES ('T1', 'C1', '旧任务', 'pending', 'human', 'wms_pick')")
-    result = v602.migrate_conn(conn)
+    result = v609.migrate_conn(conn)
     assert result['rebuilt'] is True
     assert result['enum_values'] == 2
     assert result['case_types'] == 1
-    assert v602.verify_conn(conn) is True
+    assert v609.verify_conn(conn) is True
     kinds = {row[0] for row in conn.execute(
         'SELECT kind FROM task_kind_profiles')}
     assert {'after_sale_deadline', 'after_sale_arbitration'} <= kinds

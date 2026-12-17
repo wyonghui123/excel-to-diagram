@@ -5,6 +5,11 @@
 # 定位: resource 的附属明细（child_sections），不单独成菜单。
 #   能力代表"持有"（资源具备某技能及等级），工序/服务项代表"要求"，
 #   两侧对齐才可匹配。
+# [Skills 2026-12-17 方案 A] 本表仅服务**非人员资源**（machine/vehicle/tool/
+#   facility/site）；人员/外部人员的技能持有唯一真源 = person_skills
+#   （见 docs/specs/spec-hcm-skills-capability-2026-12-17.md §3.3 / §10.4）。
+#   人员类资源写入由 resource_capability_guard 拦截（409
+#   resource_capability_person_moved）；历史人员行由 v600 回填并保留只读。
 #
 # 约束:
 #   ① level ∈ 1..5。
@@ -15,7 +20,7 @@
 id: resource_capability
 name: 资源能力
 table_name: resource_capabilities
-description: 资源持有技能的能力记录（等级 / 有效期 / 认证 / 核实信息）
+description: 非人员资源技能持有（等级 / 有效期 / 认证 / 核实信息）；人员技能见 person_skills
 parent_object: resource
 display_name_field: skill_id
 aspects: [audit_aspect]
@@ -25,9 +30,9 @@ semantics:
   category: core_entity
   aliases:
     - 资源能力
-    - 技能持有
+    - 非人员资源能力
     - resource capability
-    - qualification
+    - equipment capability
 
 deletion_policy:
   id: restrict

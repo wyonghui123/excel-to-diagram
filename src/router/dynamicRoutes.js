@@ -34,7 +34,9 @@ const STATIC_ROUTE_NAMES = new Set([
   // 消息中心 / 订阅设置（FR-10，静态路由在 router/modules/system.js 注册）
   'notifications', 'notification-settings',
   // 电子签署（custom_page，静态路由在 router/modules/signature.js 注册）
-  'signature-requests'
+  'signature-requests',
+  // 技能核验 / 我的技能 / 团队技能盘点（custom_page 静态路由已注册）
+  'skill-verification', 'skill-my-skills', 'skill-team-overview'
 ])
 
 const STATIC_ROUTE_PATHS = new Set([
@@ -58,6 +60,9 @@ const STATIC_ROUTE_PATHS = new Set([
   '/notifications', '/settings/notifications',
   // 电子签署（custom_page）
   '/signature-requests',
+  // 技能核验 / 我的技能 / 团队技能盘点（custom_page）
+  '/hr-core/skills/verification', '/self-service/skills',
+  '/hr-core/skills/team-overview',
 ])
 
 let _routesRegistered = false

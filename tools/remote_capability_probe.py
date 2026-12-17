@@ -15,6 +15,7 @@ import hashlib
 import http.client
 import json
 import os
+import ssl
 import sys
 import time
 
@@ -84,8 +85,58 @@ EXEC_WHITELIST = {
 }
 
 
+def _build_port_schemes():
+    """端口 → scheme，全部由 deploy_topology 派生 (prod core_service 为 https)。"""
+    schemes = {}
+    for env in ('production', 'staging'):
+        t = _target(env)
+        for svc in (t.control_plane_services() or {}).values():
+            if isinstance(svc, dict) and 'port' in svc:
+                scheme = svc.get('scheme') or ('https' if svc.get('self_signed') else 'http')
+                schemes[int(svc['port'])] = scheme
+        for name in ('backend', 'unified'):
+            svc = t.service(name)
+            if isinstance(svc, dict) and 'port' in svc:
+                scheme = svc.get('scheme') or ('https' if svc.get('self_signed') else 'http')
+                schemes[int(svc['port'])] = scheme
+    return schemes
+
+
 # [V007.55] 每个端口的 health-check 路径（由拓扑派生；无 health_path 的服务默认 /api）
 PORT_HEALTH_PATHS = _build_health_paths()
+PORT_SCHEMES = _build_port_schemes()
+
+
+def _probe_get(port, path, timeout):
+    """按拓扑 scheme 发 GET；HTTPS 自签证书跳过校验。"""
+    if PORT_SCHEMES.get(port, 'http') == 'https':
+        conn = http.client.HTTPSConnection(
+            _host(), port, timeout=timeout + 5, context=ssl._create_unverified_context())
+        try:
+            conn.request('GET', path)
+            resp = conn.getresponse()
+            return resp.status, resp.read().decode('utf-8', errors='replace')
+        except Exception as e:
+            return 0, str(e)
+        finally:
+            conn.close()
+    return _http_get(_host(), port, path, timeout)
+
+
+def _probe_post(port, path, data, timeout):
+    """按拓扑 scheme 发 POST；HTTPS 自签证书跳过校验。"""
+    if PORT_SCHEMES.get(port, 'http') == 'https':
+        conn = http.client.HTTPSConnection(
+            _host(), port, timeout=timeout + 5, context=ssl._create_unverified_context())
+        try:
+            conn.request('POST', path, body=data, headers={'Content-Type': 'application/octet-stream'})
+            resp = conn.getresponse()
+            return resp.status, resp.read().decode('utf-8', errors='replace')
+        except Exception as e:
+            return 0, str(e)
+        finally:
+            conn.close()
+    return _http_post(_host(), port, path, data, timeout=timeout)
 
 
 def probe_port(port, label):
@@ -94,7 +145,11 @@ def probe_port(port, label):
     """
     path = PORT_HEALTH_PATHS.get(port, '/api')
     try:
-        conn = http.client.HTTPConnection(_host(), port, timeout=5)
+        if PORT_SCHEMES.get(port, 'http') == 'https':
+            conn = http.client.HTTPSConnection(
+                _host(), port, timeout=5, context=ssl._create_unverified_context())
+        else:
+            conn = http.client.HTTPConnection(_host(), port, timeout=5)
         conn.request('GET', path)
         resp = conn.getresponse()
         body = resp.read().decode('utf-8', errors='replace')
@@ -124,7 +179,7 @@ def find_working_secret(port, test_cmd='echo YONAA_PROBE_OK'):
         for tk in _gen_tokens(sec, count=2):
             try:
                 params = urllib.parse.urlencode({'cmd': test_cmd, 'timeout': '10', 'token': tk})
-                status, body = _http_get(_host(), port, f'/api/exec?{params}', timeout=10)
+                status, body = _probe_get(port, f'/api/exec?{params}', timeout=10)
                 if status == 200:
                     try:
                         data = json.loads(body)
@@ -150,7 +205,7 @@ def probe_exec_whitelist(port, secret):
     results = []
     for label, cmd in test_cmds:
         params = urllib.parse.urlencode({'cmd': cmd, 'timeout': '5', 'token': _gen_tokens(secret)[0]})
-        status, body = _http_get(_host(), port, f'/api/exec?{params}', timeout=10)
+        status, body = _probe_get(port, f'/api/exec?{params}', timeout=10)
         if status == 200:
             try:
                 data = json.loads(body)
@@ -180,9 +235,9 @@ def probe_upload(port, secret):
                 url = f'{ep}{sep}path=%2Ftmp%2Fyonaa_probe.txt&token={tk}'
                 if ep == '/api/upload_multi':
                     # multipart 协议, 这里只测端点存在性
-                    status, body = _http_get(_host(), port, url, timeout=5)
+                    status, body = _probe_get(port, url, timeout=5)
                 else:
-                    status, body = _http_post(_host(), port, url, data, timeout=10)
+                    status, body = _probe_post(port, url, data, timeout=10)
                 if status in (200, 400):  # 400 也算端点存在 (参数问题)
                     return ep, status, body[:200]
         return None, 0, 'no upload endpoint'

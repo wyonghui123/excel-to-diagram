@@ -14,6 +14,18 @@ import json
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
+
 TENANT_ID = 1
 PERMISSION_TABLE = 'permissions'
 ENUM_TYPE_TABLE = 'enum_types'
@@ -25,7 +37,7 @@ TABLE_SQLS = (
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         name VARCHAR(100) NOT NULL,
         restriction_type VARCHAR(20) NOT NULL DEFAULT 'stop_ship' CHECK (restriction_type IN ('stop_ship', 'delay_ship', 'carrier_unavailable')),
         region_code VARCHAR(32),
@@ -132,19 +144,15 @@ TABLES = tuple(REQUIRED_COLUMNS.keys())
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return _ms_table_columns(conn, table)
 
 
 def _indexes(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return _ms_index_names(conn, table)
 
 
 def _seed_rules(conn):
@@ -190,7 +198,7 @@ def migrate_conn(conn):
                 conn.execute(
                     'INSERT INTO %s (id, name, category, mutability, '
                     'dimension_schema, description, created_at) '
-                    "VALUES (?, ?, 'business', ?, NULL, ?, datetime('now'))"
+                    "VALUES (?, ?, 'business', ?, NULL, ?, CURRENT_TIMESTAMP)"
                     % ENUM_TYPE_TABLE,
                     (enum_type_id, enum_name, mutability, enum_name))
             row = conn.execute(
@@ -206,7 +214,7 @@ def migrate_conn(conn):
                 conn.execute(
                     'INSERT INTO %s (enum_type_id, code, name, name_en, '
                     'sort_order, is_active, is_system, created_at) '
-                    "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))"
+                    "VALUES (?, ?, ?, ?, ?, 1, 0, CURRENT_TIMESTAMP)"
                     % ENUM_VALUE_TABLE,
                     (enum_type_id, code, name, name_en, order))
     if _has_table(conn, PERMISSION_TABLE):
@@ -335,3 +343,11 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+TABLE_SQLS = _ms_ddl(TABLE_SQLS)
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

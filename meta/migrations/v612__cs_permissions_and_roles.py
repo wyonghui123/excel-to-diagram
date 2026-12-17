@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v605：客服工作台权限码 + 角色权限集（cs_agent / cs_supervisor / ...）。
+"""v612：客服工作台权限码 + 角色权限集（cs_agent / cs_supervisor / ...）。
 
 依据 docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md
   §6.1 权限与角色 / §6.2 PII 与导出 / §9 T9
@@ -14,7 +14,12 @@ import sqlite3
 import sys
 from pathlib import Path
 
-MIGRATION_NAME = 'v605__cs_permissions_and_roles'
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    table_columns as _ms_table_columns,
+)
+
+MIGRATION_NAME = 'v612__cs_permissions_and_roles'
 
 TENANT_ID = 1
 
@@ -73,14 +78,11 @@ def _bootstrap() -> None:
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [name]).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn: sqlite3.Connection, table: str):
-    return {row[1] for row in conn.execute(
-        'PRAGMA table_info("%s")' % table).fetchall()}
+    return set(_ms_table_columns(conn, table))
 
 
 def _seed_permissions(conn: sqlite3.Connection) -> int:
@@ -182,7 +184,7 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     perms = _seed_permissions(conn)
     sets = _seed_sets(conn)
     grants = _seed_grants(conn)
-    print('  - [v605] permissions=+%d permission_sets=+%d grants=+%d'
+    print('  - [v612] permissions=+%d permission_sets=+%d grants=+%d'
           % (perms, sets, grants))
     return True
 
@@ -190,15 +192,15 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
-        print('[v605] DB 不存在: %s' % path)
+        print('[v612] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v605] 开始: 客服工作台权限码 + 角色权限集')
+        print('[v612] 开始: 客服工作台权限码 + 角色权限集')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v605] 迁移提交完成')
+        print('[v612] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -227,9 +229,9 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
     else:
         problems.append('缺 permission_sets 表')
     if problems:
-        print('[v605 verify] FAIL: ' + '；'.join(problems))
+        print('[v612 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v605 verify] OK: 19 权限码 + 5 角色权限集')
+    print('[v612 verify] OK: 19 权限码 + 5 角色权限集')
     return True
 
 
@@ -247,7 +249,7 @@ def verify(db_path) -> bool:
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v605 rollback] DB 不存在: %s' % path)
+        print('[v612 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -277,10 +279,15 @@ def rollback(db_path) -> bool:
                 'DELETE FROM permissions WHERE code IN (%s)'
                 % ', '.join('?' for _ in removable), removable)
         conn.commit()
-        print('[v605 rollback] 已回滚客服权限码 / 角色权限集 / 绑定')
+        print('[v612 rollback] 已回滚客服权限码 / 角色权限集 / 绑定')
         return True
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
