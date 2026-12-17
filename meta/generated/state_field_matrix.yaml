@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 1901138da53d
+version: cf99ed372c88
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
   total: 84
-  covered: 32
+  covered: 35
   uncovered:
   - absence_request
   - attendance_exception_appeal
@@ -17,7 +17,6 @@ coverage:
   - benefit_enrollment
   - benefit_enrollment_window
   - case
-  - channel_shop
   - contract_clause
   - contract_obligation
   - contract_revision
@@ -25,12 +24,10 @@ coverage:
   - contract_template_version
   - contract_version
   - delivery
-  - delivery_restriction
   - freight_order
   - fulfillment_pickup
   - grir_accrual_run
   - interview
-  - member_consent
   - offer
   - overtime_request
   - payroll_period
@@ -455,8 +452,26 @@ objects:
     schema: channel_shop.yaml
     state_field: status
     posting_state: ''
-    source: none
-    states: {}
+    source: declared
+    states:
+      disabled:
+        readonly:
+        - auth_token_ref
+        - auth_type
+        - channel_code
+        - connection_id
+        - default_location_id
+        - default_return_location_id
+        - external_shop_id
+        - return_address_id
+        - settlement_account_ref
+        - shop_name
+        - status_mapping
+        - sync_config
+        - waybill_account_ref
+        hidden: []
+        required: []
+        writable_fields: []
   consignment_consumption:
     schema: consignment_consumption.yaml
     state_field: status
@@ -1025,8 +1040,22 @@ objects:
     schema: delivery_restriction.yaml
     state_field: status
     posting_state: ''
-    source: none
-    states: {}
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - carrier_id
+        - reason
+        - region_code
+        - region_level
+        - region_name
+        - restriction_type
+        - service_code
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
   engineering_change:
     schema: engineering_change.yaml
     state_field: status
@@ -2037,8 +2066,19 @@ objects:
     schema: member_consent.yaml
     state_field: status
     posting_state: ''
-    source: none
-    states: {}
+    source: declared
+    states:
+      revoked:
+        readonly:
+        - channel
+        - consent_type
+        - evidence_ref
+        - granted_at
+        - member_id
+        - policy_version
+        hidden: []
+        required: []
+        writable_fields: []
   member_identity:
     schema: member_identity.yaml
     state_field: status

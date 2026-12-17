@@ -363,6 +363,22 @@ ui_view_config:
         type: fields
         fields: [valid_from, valid_to]
 
+field_policies:
+  - id: dr_cancelled_readonly
+    when:
+      state: [cancelled]
+    fields:
+      - restriction_type
+      - region_code
+      - region_level
+      - region_name
+      - carrier_id
+      - service_code
+      - valid_from
+      - valid_to
+      - reason
+    effect: readonly
+
 category_config:
   create_permission: delivery_restriction:create
   update_permission: delivery_restriction:update

@@ -197,7 +197,7 @@ fields:
     description: 只存密钥托管引用，不存明文 token
     semantics:
       meaning: 凭据引用
-      pii: true
+      pii: {level: L4, mask: redacted, revealable: false}
     ui:
       widget: input
       fieldGroup: 授权与连接
@@ -520,6 +520,26 @@ ui_view_config:
         label: 履约与平台配置
         type: fields
         fields: [default_location_id, default_return_location_id, return_address_id, waybill_account_ref, settlement_account_ref, status_mapping, sync_config]
+
+field_policies:
+  - id: cs_disabled_readonly
+    when:
+      state: [disabled]
+    fields:
+      - channel_code
+      - shop_name
+      - external_shop_id
+      - auth_type
+      - connection_id
+      - auth_token_ref
+      - default_location_id
+      - default_return_location_id
+      - return_address_id
+      - waybill_account_ref
+      - settlement_account_ref
+      - status_mapping
+      - sync_config
+    effect: readonly
 
 category_config:
   create_permission: channel_shop:create

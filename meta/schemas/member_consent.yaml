@@ -337,6 +337,19 @@ ui_view_config:
         type: fields
         fields: [member_id, consent_type, channel, policy_version, evidence_ref, status, granted_at, revoked_at]
 
+field_policies:
+  - id: mc_revoked_readonly
+    when:
+      state: [revoked]
+    fields:
+      - member_id
+      - consent_type
+      - channel
+      - policy_version
+      - evidence_ref
+      - granted_at
+    effect: readonly
+
 category_config:
   create_permission: member_consent:create
   update_permission: member_consent:update

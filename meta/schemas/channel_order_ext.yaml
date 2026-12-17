@@ -168,7 +168,7 @@ fields:
     description: 平台买家标识（脱敏/哈希；非会员身份）
     semantics:
       meaning: 平台买家标识
-      pii: true
+      pii: {level: L2, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input
@@ -184,7 +184,7 @@ fields:
     description: 买家昵称（掩码/脱敏展示，禁止明文）
     semantics:
       meaning: 买家昵称
-      pii: true
+      pii: {level: L2, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input
@@ -342,7 +342,7 @@ fields:
     description: 平台地址密文/隐私号引用（不存明文）
     semantics:
       meaning: 地址密文引用
-      pii: true
+      pii: {level: L3, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input
@@ -358,7 +358,7 @@ fields:
     description: 收件人姓名掩码
     semantics:
       meaning: 收件人姓名掩码
-      pii: true
+      pii: {level: L3, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input
@@ -374,7 +374,7 @@ fields:
     description: 收件人电话掩码
     semantics:
       meaning: 收件人电话掩码
-      pii: true
+      pii: {level: L3, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input
@@ -390,7 +390,7 @@ fields:
     description: 收件地址掩码
     semantics:
       meaning: 收件地址掩码
-      pii: true
+      pii: {level: L3, mask: redacted, revealable: false}
       readonly: true
     ui:
       widget: input

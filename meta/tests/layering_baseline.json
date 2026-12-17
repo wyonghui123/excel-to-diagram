@@ -554,7 +554,8 @@
         "module_patterns": [
           "^channel_",
           "^ecommerce_",
-          "^delivery_restriction_"
+          "^delivery_restriction_",
+          "^adapter_registry$"
         ],
         "schema_patterns": [
           "^channel_shop$",
@@ -2166,6 +2167,12 @@
         "layer": "L4",
         "owner": "retail",
         "since": "2026-12-14"
+      },
+      "adapter_registry": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-16"
       }
     },
     "schema_domain_exceptions": [],
@@ -2655,7 +2662,8 @@
           "^work_order_fulfillment_actions$",
           "^omni_",
           "^channel_",
-          "^member_"
+          "^member_",
+          "^adapter_registry$"
         ],
         "may_import": [
           "L0",
