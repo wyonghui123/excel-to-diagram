@@ -83,14 +83,14 @@ staging:
     log_root: /opt/app/staging/logs
     state_root: /var/lib/excel-to-diagram/staging
     backend_log: /opt/app/staging/logs/backend.log
-    core_service_log: /var/log/core_service_staging.log
+    core_service_log: /opt/app/staging/logs/core_service.log
 
   # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: staging 由 staging_services.sh 管理)
   services:
     backend:
       unit: staging_services.sh:meta_backend
       port: 13011
-      health_path: /api/v1/health
+      health_path: /health
     unified:
       unit: staging_services.sh:unified_18081
       port: 18081
@@ -171,7 +171,7 @@ staging:
   health_check:
     base_url: http://172.20.59.7:13011
     checks:
-      - { name: backend,  url: "http://172.20.59.7:13011/api/v1/health", expected_status: [200], timeout_s: 5 }
+      - { name: backend,  url: "http://172.20.59.7:13011/health", expected_status: [200], timeout_s: 5 }
       - { name: frontend, url: "http://172.20.59.7:18081/",             expected_status: [200, 302], timeout_s: 5 }
     spec22_endpoints:
       - /api/v2/bo/user/state-transition-actions
@@ -225,7 +225,7 @@ production:
     backend:
       unit: meta-backend.service
       port: 5001
-      health_path: /api/v1/health
+      health_path: /health
     unified:
       unit: meta-unified.service
       port: 8081
@@ -261,7 +261,7 @@ production:
   health_check:
     base_url: http://172.20.59.7:5001
     checks:
-      - { name: backend,  url: "http://172.20.59.7:5001/api/v1/health", expected_status: [200], timeout_s: 5 }
+      - { name: backend,  url: "http://172.20.59.7:5001/health", expected_status: [200], timeout_s: 5 }
       - { name: frontend, url: "http://172.20.59.7:8081/",              expected_status: [200, 302], timeout_s: 5 }
 
 # ---------- dev (本地 copy) ----------

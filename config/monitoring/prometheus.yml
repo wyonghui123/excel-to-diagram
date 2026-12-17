@@ -98,7 +98,7 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-          - http://172.20.59.7:5001/api/v1/health
+          - http://172.20.59.7:5001/health
           - http://172.20.59.7:8081/
     relabel_configs:
       - source_labels: [__address__]

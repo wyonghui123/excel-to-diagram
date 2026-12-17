@@ -43,7 +43,7 @@ groups:
           description: "{{ $labels.instance }} 健康检查失败"
 
       - alert: BackendHealthCheckFailed
-        expr: probe_success{instance=~".*/api/v1/health"} == 0
+        expr: probe_success{instance=~".*/health$"} == 0
         for: 1m
         labels:
           severity: critical

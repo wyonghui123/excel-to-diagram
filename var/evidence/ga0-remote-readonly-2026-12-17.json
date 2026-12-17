@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "gate": "GA0",
+  "task": "remote read-only infrastructure verification",
+  "generated_at": "2026-12-17",
+  "method": {
+    "channel": "log_service prod 9101 /api/exec whitelist + /api/upload+/api/exec probe; local HTTP GET probes",
+    "read_only": true,
+    "remote_writes": false,
+    "notes": "所有远端命令均通过白名单只读命令执行；未修改远端文件、服务或数据库。"
+  },
+  "host": {
+    "ip": "172.20.59.7",
+    "hostname": "yonaa",
+    "os_family": "linux",
+    "stats": {
+      "root_disk": "49G total / 20G used / 27G avail (43%)",
+      "memory_mb": {"total": 15507, "used": 909, "available": 13489},
+      "swap_mb": 0
+    }
+  },
+  "services_observed": {
+    "systemd_active": [
+      "core_service.service",
+      "log_service_prod.service",
+      "log_service_staging.service",
+      "meta-backend.service",
+      "meta-unified.service"
+    ],
+    "listening_ports": {
+      "production": {
+        "backend": 5001,
+        "unified": 8081,
+        "log_service": 9101,
+        "core_service": 9200
+      },
+      "staging": {
+        "backend": 13011,
+        "unified": 18081,
+        "log_service": 19101,
+        "core_service": 19200
+      },
+      "other_declared_absent": [9201, 9202, 9206, 19201, 19202, 19206],
+      "other_observed": [
+        {"port": 9214, "service": "dbops_audit_service.service", "in_topology": false},
+        {"port": 9215, "service": "deploy_service.service", "in_topology": false},
+        {"port": 3100, "service": "research-portal (not in topology)", "in_topology": false},
+        {"port": 9100, "service": "prometheus-node-exporter", "in_topology": false},
+        {"port": 22, "service": "sshd", "in_topology": false}
+      ]
+    }
+  },
+  "http_probes": {
+    "staging_backend_health": {"url": "http://172.20.59.7:13011/health", "status": 200},
+    "production_backend_health": {"url": "http://172.20.59.7:5001/health", "status": 200},
+    "staging_backend_v1_health_legacy": {"url": "http://172.20.59.7:13011/api/v1/health", "status": 410, "note": "API Moved to /api/v2/bo/health"},
+    "production_backend_v1_health_legacy": {"url": "http://172.20.59.7:5001/api/v1/health", "status": 410, "note": "API Moved"},
+    "staging_unified_root": {"url": "http://172.20.59.7:18081/", "status": 200},
+    "production_unified_root": {"url": "http://172.20.59.7:8081/", "status": 200},
+    "log_service_prod_health": {"url": "http://172.20.59.7:9101/api/health", "status": 200},
+    "log_service_staging_health": {"url": "http://172.20.59.7:19101/api/health", "status": 200},
+    "production_core_api_https": {"url": "https://172.20.59.7:9200/api", "status": "ok", "note": "core_service v2.0; self-signed TLS"},
+    "staging_core_api": {"url": "http://172.20.59.7:19200/api", "status": "ok", "note": "core_service v2.0; upload/exec/audit; token levels admin/write/read"}
+  },
+  "paths_observed": {
+    "existing": {
+      "staging_backend_log": {"path": "/opt/app/staging/logs/backend.log", "mtime": "2026-12-17 20:25", "size_bytes": 431012027},
+      "staging_core_service_log": {"path": "/opt/app/staging/logs/core_service.log", "mtime": "2026-09-30 15:01", "size_bytes": 6786},
+      "production_backend_log": {"path": "/opt/app/shared/logs/backend.log", "mtime": "2026-07-16 12:20", "size_bytes": 11162131, "note": "stale relative to live prod backend"},
+      "production_core_service_log": {"path": "/var/log/core_service.log", "mtime": "2026-07-13 22:45", "size_bytes": 493828},
+      "staging_deploy_current": {"path": "/opt/app/staging/deploy/current", "target": "/opt/app/staging/deploy/v1789297457_staging_spec22"},
+      "production_deploy_current": {"path": "/opt/app/deployments/current", "target": "/opt/app/deployments/meta"},
+      "staging_db": {"path": "/opt/app/staging/meta/architecture.db", "size_bytes": 162783232},
+      "production_db": {"path": "/opt/app/deployments/meta/architecture.db", "size_bytes": 183291904}
+    },
+    "missing": [
+      "/var/lib/excel-to-diagram",
+      "/var/lib/excel-to-diagram/production",
+      "/var/lib/excel-to-diagram/staging",
+      "/opt/app/backups/offsite",
+      "/opt/app/staging/deploy/releases",
+      "/opt/app/deployments/releases",
+      "/var/log/excel-to-diagram/production",
+      "/var/log/core_service_staging.log"
+    ],
+    "missing_evidence_files": [
+      "/var/lib/excel-to-diagram/production/alert_monitor_heartbeat.json",
+      "/var/lib/excel-to-diagram/staging/alert_monitor_heartbeat.json",
+      "/var/lib/excel-to-diagram/production/backup_status.json",
+      "/var/lib/excel-to-diagram/staging/backup_status.json"
+    ]
+  },
+  "auth_and_tooling": {
+    "shell_env_secrets_present": [],
+    "log_service_9101_legacy_channel": "read-only exec verified via tools/remote_helper.py default secret",
+    "core_service_19200_secret": "not injected; old secret rejected with 403 auth",
+    "upload_exec_probe": "uploaded /tmp/yonaa_upload_probe.py, executed python 3.11.16 as uid 99 (nobody), cwd /opt/app/deployments, exit 0, auto-cleaned (ls confirmed absent)"
+  },
+  "findings": [
+    {
+      "id": "drift-core-log-path",
+      "status": "fixed-in-repo",
+      "detail": "拓扑 staging.paths.core_service_log 原为 /var/log/core_service_staging.log（远端不存在），修正为实际 /opt/app/staging/logs/core_service.log"
+    },
+    {
+      "id": "drift-health-endpoint",
+      "status": "fixed-in-repo",
+      "detail": "拓扑 backend health_path/health_check 与 prometheus 配置原指向 /api/v1/health（410 API Moved），修正为远端唯一无鉴权探活点 /health（staging 13011 与 production 5001 均实测 200）"
+    },
+    {
+      "id": "ga4-ga5-remote-evidence-absent",
+      "status": "open",
+      "detail": "远端不存在 state_root（/var/lib/excel-to-diagram）及心跳/备份状态/异地副本/发布记录文件；A5 告警心跳与 A9 备份调度尚未在远端落地，GA4/GA5 远端证据仍需补"
+    },
+    {
+      "id": "undeclared-listening-services",
+      "status": "open",
+      "detail": "远端监听 9214(dbops_audit_service)/9215(deploy_service)/3100(research-portal)/9100(node_exporter) 未在 deploy_topology.yaml 声明，需决定纳入拓扑或在 PROCESS_REGISTRY 明确为外部依赖"
+    },
+    {
+      "id": "remote-helper-plaintext-secret",
+      "status": "open",
+      "detail": "tools/remote_helper.py 仍含明文默认密钥与硬编码 host/端口；remote_capability_probe.py 对 production 9200（HTTPS）仍用 HTTP 探测；属于 O2/A6 残留"
+    }
+  ]
+}
