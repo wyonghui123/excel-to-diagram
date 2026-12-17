@@ -25,6 +25,8 @@
 12. **权限元数据驱动**：角色 `service_agent / service_supervisor / depot_technician / warranty_specialist / billing_clerk` 走权限元数据注册；goodwill / 超限 / 超预算走 `approval`。
 13. **幂等**：`entitlement_no` / `rma_no` 唯一；`(source_type, source_id, rma_type)` 一单一次；用量 `unique(entitlement_id, work_order_id, usage_type)`；红字沿用 `uq_customer_invoice_reversal_of`；`finalize_costs` 已 finalized 返回既有快照。
 14. **元数据登记**：新 schema / 枚举 / 错误码 / 参数 / 视图按 §2.7 六项登记；落地顺序 P0 = T1–T3；P1 = T4–T7；P2 = T8–T10。
+15. **通用举证复用**：RMA 拒收 / 让步接收申诉、B2B 质量索赔 / 8D 等举证复用 Spec 1 §2.3 的 `case_evidence`（`subject_type='rma_order'` 等）+ `attachment_links`；不新建 RMA 举证表，不存文件本体。
+16. **B2B 适用**：B2B 复用 `entitlement` / `rma_order` / `work_order_charge` / `credit_memo` / `sales_contract`；批量 RMA、批次 / 序列号、让步接收、质量索赔、rebate 回收为扩展点；不新造 `b2b` domain（§1.3）。
 
 ---
 
@@ -53,6 +55,13 @@
 | 任务 / 审批 | `tasks` + `approval` + `holds` | 超限 / goodwill / 超预算必审批 |
 | 知识 | `kb_article`（服务分类 / sensitivity） | 不跨域混检 |
 | 审计 | `audit_logs` + `service_event` + `case_action`（工作台动作） | 动作必留痕 |
+
+### 1.3 B2B 适用性与通用举证
+
+- **B2B 复用同一底座**：`entitlement`（`contract_id → contract / sales_contract`、`sales_order_id`）、`rma_order` / `rma_order_line`（按 `sales_channel=b2b` 的销售单建单）、`work_order_charge` / `finalize_costs`、`customer_invoice(credit_memo, reversal_of_invoice_id)` 均不区分 B2C / B2B；不新建 B2B 售后表 / 引擎 / domain。
+- **差异点落扩展位**：① 权益优先级与覆盖条款由 `contract` / `sla_coverage` 驱动（B2B 合同覆盖默认优先于保修）；② 退费默认红字（服务域本就仅红字，与 B2B 口径一致）；③ B2B 专属形态——批量 RMA / 退货授权、批次 / 序列号追溯、让步接收（`disposition=accept_with_concession` 可作行级处置值扩展）、质量索赔（8D / 责任判定）、rebate 回收、对账单调整——分别落 RMA / 财务 / 既有 `quality` 域，不另建售后引擎。
+- **通用举证**：RMA 拒收 / 让步接收申诉（`scene=rma_appeal`）、B2B 质量索赔 / 8D（`scene=quality_claim`）、客服投诉（`scene=complaint`）统一写 `case_evidence`（`subject_type='rma_order' | 'work_order' | 'sales_order'` + `subject_id`，`case_id` 可空），文件经 `attachments` + `attachment_links(target_type='case_evidence')`；不建 RMA 专属举证表。
+- **边界**：B2B 合同账本（blanket / standing / call-off）为 `docs/TODOS.md` G-10 订单侧缺口，不阻塞服务售后；质量索赔走既有 `quality` 域（`case_type.domain='quality'`）。
 
 ---
 
@@ -205,7 +214,7 @@
 | 层 | 机制 | 本 spec 内容 |
 |---|---|---|
 | 状态机 / 行为绑定枚举 | schema inline enum（locked） | `entitlement.coverage_type / service_type / status / source_type`、`entitlement_usage.usage_type`、`rma_order.rma_type / source_type / ship_from_type / ship_to_type / status / inspection_result / disposition_reason`、`rma_order_line.disposition`、`work_order_charge.charge_type / coverage_type` |
-| 业务字典（可扩） | `enum_type / enum_value`（extensible） | `defect_code`（复用既有故障字典）、`rma_reject_reason`、`entitlement_adjust_reason`（新建，种子化） |
+| 业务字典（可扩） | `enum_type / enum_value`（extensible） | `defect_code`（复用既有故障字典）、`rma_reject_reason`、`entitlement_adjust_reason`（新建，种子化）、`case_evidence_scene` / `case_evidence_type`（Spec 1 §2.3 统一维护，服务域复用） |
 | 系统错误码 | `meta/core/error_codes.py` + message catalog | `ENTITLEMENT_*`（§4.1，locked，每码一条文案） |
 | 阈值 / 开关 | `parameter_reader.read_parameter` | `service.rma.replace_cost_ratio`、`service.goodwill_approval_amount`、`service.rma.deadline_hours`、`service.sla.pause_on_waiting`、`service.rma.diagnostic_fee` |
 
@@ -344,6 +353,7 @@ draft → submitted → authorized → in_transit → received → inspecting �
 | `create_credit_from_invoice / create_credit_on_account` | `customer_invoice_service`（已有） | 红字 |
 | `create_invoice(...)` | 同上 | 账单发票（行来源 `work_order_charge`） |
 | `propose_case_action / execute_case_action` | `case_action` 服务（同 Spec 1） | 工作台动作台账 |
+| `submit_evidence / list_evidence / set_result` | `case_evidence_service`（Spec 1 通用） | RMA 申诉 / 让步接收 / 质量索赔举证（`subject_type='rma_order'` 等，文件走 `attachment_links`） |
 | `open_ticket / reply / claim / assign / escalate / resolve / close / reopen / scan_sla` | `HelpdeskService`（已有） | 服务域 case |
 
 ### 5.2 HTTP
@@ -352,6 +362,7 @@ draft → submitted → authorized → in_transit → received → inspecting �
 - RMA：`GET/POST /api/v1/service/rma-orders`、`GET /api/v1/service/rma-orders/{id}`、`POST /api/v1/service/rma-orders/{id}/{authorize|reject|cancel|ship|receive|inspect|disposition|close}`。
 - 工单费用：`POST /api/v1/service/work-orders/{id}/finalize-costs`、`POST /api/v1/service/work-orders/{id}/invoice`。
 - 红字 / 发票：复用 `/api/v1/finance/customer-invoices/*`（按现有命名）。
+- 举证：`GET/POST /api/v1/service/rma-orders/{id}/evidence`（内部委托 `case_evidence_service`，`subject_type='rma_order'`）；通用接口 `/api/v1/cases/{id}/evidence` 可选。
 - 复用：`/api/v1/helpdesk/*`、`/api/v1/self/help/*`。
 
 ### 5.3 幂等
@@ -385,6 +396,7 @@ draft → submitted → authorized → in_transit → received → inspecting �
 - **计费**：待开票 billable 列表、红字入口、快照对比。
 - 读模型：`rma_workbench_view` 为**查询投影**（BO 查询 + view config + data permission，不落表、不双写）；BO 菜单 `service_rma`（`skip_auto_menu` 视约定）。
 - 工作台写动作一律委托领域服务并落 `case_action`（同 Spec 1 §5.1）；不直写权益 / RMA / 计费 / 发票。
+- RMA 详情侧栏「证据」Tab 复用 `case_evidence`（`subject_type='rma_order'`，`scene` 含 `rma_appeal / quality_claim`），文件走 `attachment_links`。
 
 ---
 
@@ -439,6 +451,7 @@ draft → submitted → authorized → in_transit → received → inspecting �
 - **I-15** 故障码 / 拒绝原因复用业务字典 `enum_type`，不新建故障码表；系统码进 `error_codes` + message catalog。
 - **I-16** 阈值 / 开关唯一真源 = 参数注册表（`parameter_reader`）；业务代码不写死数字。
 - **I-17** 工作台读模型为查询投影，不落表、不双写；写动作落 `case_action` 并委托领域服务。
+- **I-18** 服务域举证唯一真源 = 通用 `case_evidence` + `attachment_links(target_type='case_evidence')`；不建 RMA 专属举证表，不存文件本体。
 
 ---
 
@@ -458,6 +471,8 @@ draft → submitted → authorized → in_transit → received → inspecting �
 | Q10 | `defect_code` 字典归属 | 复用 `case_type.defect_enum_type_id` 指向的 `enum_type`；无则种子化，不建新表 |
 | Q11 | 返修工单 `source_demand_type` 是否已有 `service_request` | T5 前核对 schema 枚举；缺则补 |
 | Q12 | `case_action` 服务是否已有 | 先查 `meta/services` 既有实现；缺则补薄封装，不建新表 |
+| Q13 | RMA 拒收 / 让步接收是否算 `disposition` 值 | 一期 `reject` 已覆盖拒收；让步接收如需独立语义，作为 `rma_order_line.disposition` 枚举扩展（改 schema），不另建审批表 |
+| Q14 | B2B 质量索赔（8D / 责任判定）是否走 QMS | 走既有 `quality` 域 + `case_evidence(scene=quality_claim)`；服务域只做 RMA / 红字，不新建 QMS |
 
 ---
 
@@ -473,6 +488,7 @@ draft → submitted → authorized → in_transit → received → inspecting �
 |---|---|
 | 2026-12-17 | 首版：服务域售后实施规格（Entitlement / RMA / 返修 / 备件 / 计费） |
 | 2026-12-17 | 「单一事实 + 元数据模型驱动」审视修订：新增 `entitlement_usage` 台账去 `consumed_amount`；保修真源收口 entitlement；`work_order_charge` 为金额唯一真源；RMA 去 `linked_*` 反向引用；行级处置为真源；错误码 `ENTITLEMENT_*` + message catalog；参数码；元数据登记；投影不落表；新增 I-9..I-17 |
+| 2026-12-17 | 补通用举证复用（`case_evidence`，不建 RMA 专属举证表）与 B2B 适用性（§1.3）；新增 I-18、Q13/Q14、R14/R15 |
 
 ---
 
@@ -493,3 +509,5 @@ draft → submitted → authorized → in_transit → received → inspecting �
 | R11 | 未写元数据登记步骤 | 补 §2.7 七项登记（sync_schema / gen_tenant_tables / gen_uid_type_codes / message catalog / declaration gate / ui view config / 权限元数据） |
 | R12 | 枚举与业务字典混写 | §2.6 四层分层（locked inline / extensible `enum_type` / 系统码 / 参数码） |
 | R13 | `rma_workbench_view` 易被理解为落表；工作台动作未接台账 | 改查询投影（BO view config + data permission，不落表）；写动作落 `case_action` 并委托领域服务 |
+| R14 | RMA 申诉 / 质量索赔举证未定归属，易另建表 | 复用 Spec 1 §2.3 通用 `case_evidence`（多态 `subject_type='rma_order'` 等）+ `attachment_links`；`case_evidence_service` 通用 |
+| R15 | 未说明 B2B 适用性 | §1.3：复用 entitlement / RMA / charge / credit_memo / contract；红字优先；批量 RMA、批次 / 序列号、让步接收、质量索赔 / 8D、rebate 回收为扩展点；不新造 `b2b` domain |

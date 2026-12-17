@@ -14,7 +14,7 @@
 
 > 已过「单一事实 + 元数据模型驱动」审视（2026-12-17），修订点见 §14。
 
-1. **事实真源**：线上退货 / 换货执行 = `sales_orders(document_category=return/exchange)` + `InventoryPostingService` + `SalesOrderRefundService`；`retail_returns` 仅线下 POS（store/register/shift）退货，线上不写；售后流程真源 = `case` + 既有 case 事件流（`omni_after_sale_service` 的 `STATE_*` / `omni.after_sale.*`）；`channel_after_sale` 仅平台外部字段镜像（G-CA-3）；`after_sale_evidence` 仅举证。
+1. **事实真源**：线上退货 / 换货执行 = `sales_orders(document_category=return/exchange)` + `InventoryPostingService` + `SalesOrderRefundService`；`retail_returns` 仅线下 POS（store/register/shift）退货，线上不写；售后流程真源 = `case` + 既有 case 事件流（`omni_after_sale_service` 的 `STATE_*` / `omni.after_sale.*`）；`channel_after_sale` 仅平台外部字段镜像（G-CA-3）；举证 = 通用 `case_evidence`（文件走 `attachments` + `attachment_links`，可复用于 RMA 申诉 / 质量索赔 / 客服投诉）。
 2. **不建**：`after_sale_rule`（复用 `order_processing_rule`）、`service_ticket`（复用 `case` / `case_type`）、`case_action` 之外的委托回执表、IM 引擎、第二套退货执行引擎、`cs_case_view` 物理表。
 3. **状态单一事实**：流程状态只在 `case` 事件流；`channel_after_sale.status` 只反映平台上报；**不新增 `return_sub_status` 列**（展示由事件派生）。
 4. **处置复用**：库存处置唯一真源 = 既有 `RETURN_DISPOSITIONS`（`restock / inspection / scrap / refurbish / quarantine / return_to_vendor`）+ `DISPOSITION_STOCK_STATUS`；退款门禁看既有 `after_sale_inspected` / `after_sale_early_refund` 事件；**不新建 disposition reason 枚举**。
@@ -31,6 +31,7 @@
 15. **元数据登记**：任何新表 / 字段 / 枚举值须过 `sync_schema`、`gen_tenant_tables`、`gen_uid_type_codes`、message catalog、declaration gate、ui view config；`case_link.relation` 复用 `knowledge_article / service_request / work_order`，仅补 `sales_order / channel_after_sale / refund_record`。
 16. **口径**：「不做客服 IM」= 不做实时会话引擎；异步 `case_message` + `channel_inbound_event(platform_message)` 落库转 case 属于范围（§1.3）。C-E-4：case 状态由 `CaseService` 驱动，事件流存储沿用现有实现，不新建并行事件表。
 17. **落地顺序**：P0 = T1–T4（可退性 / 镜像核对与门禁 / 举证 / 时限任务）；P1 = T5–T10；P2 = 统计 / 模板 / AI / 平台会话。
+18. **B2B 适用**：B2B 复用同一底座（`sales_order.sales_channel=b2b`、`contract_id → sales_contract`、`price_list_id`、`payment_term_id`、`customer_account_id`），走「内部发起」路径（无平台镜像）+ 规则 / 审批；退费默认红字（`credit_memo`）；差异仅作为规则条件（`sales_channel / customer_tier / contract_id`）与 RMA / 索赔扩展点，不新建 B2B 售后表 / 引擎 / domain（§1.4）。
 
 ---
 
@@ -63,6 +64,15 @@
 - **做**：`case_message` 异步线程（`PUBLIC` / `INTERNAL`）；平台咨询经 `channel_inbound_event(platform_message)` 落库（`channel_order_raw` / 镜像）并可一键转 `case`；工单内**只读看单 + 委托动作**；`/api/v1/self/help/*` 自助提交；`scan_sla` 时限扫描。
 - 如未来接入飞鸽 / 千牛会话，按 `Q1` 单独裁决（P2）。
 
+### 1.4 B2B 售后适用性【决】
+
+- **订单底座已共用**：`sales_order` 有 `sales_channel` 枚举（含 `b2b`）、`contract_id → sales_contract`、`price_list_id`、`payment_term_id`、`customer_account_id / bill_to / ship_to / payer`；不建 B2B 专用订单 / 售后 / 证据表。
+- **路径**：B2B 无平台镜像，走「内部发起」`create_after_sale`（`source=internal`）+ `order_processing_rule(rule_type='after_sale')` 条件加 `sales_channel / customer_tier / contract_id` + 审批；退货 / 退运执行复用 `sales_orders(return/exchange)`，需返修 / 授权走服务域 `rma_order`（Spec 2）。
+- **退费**：B2B 默认红字 `customer_invoice(credit_memo, reversal_of_invoice_id=原发票)` 或贷记（与 Spec 2 服务退货口径一致），不默认原路退款。
+- **专属扩展点（不阻塞一期）**：批量 RMA / 退货授权、批次 / 序列号、让步接收、质量索赔（8D / 责任判定）、rebate 回收、对账单调整——分别落 RMA / 发票 / `rebate_settlement` / QMS，不另建售后引擎。
+- **域归属**：售后 / 退货用 `ecommerce` / `omni` 域（`case_type.domain` 扩展同步 `DOMAIN_WHITELIST`）；质量索赔用既有 `quality` 域；不新造 `b2b` domain。
+- **边界**：B2B 合同账本（blanket / standing / call-off）在 `docs/TODOS.md` G-10 仍为「未立 spec」，属订单侧缺口，不影响售后复用。
+
 ---
 
 ## 2. 对象模型
@@ -89,37 +99,40 @@
 
 - 只允许平台适配器 / 同步任务回填；内部服务不得反向写平台状态（G-CA-3）。
 - 仅补 2 个外键（若缺）：`linked_case_id`（内部售后 case）、`linked_return_order_id`（内部退货单 `sales_orders` return）。
-- **不新增** `return_sub_status / return_authorized_at / inspection_result / disposition_reason / disposition_at / disposition_by / negotiation_status / evidence_count / cancel_fee_amount / estimated_refund_amount`：这些是内部执行 / 派生数据，真源分别为 case 事件流、`sales_orders` 退货单、`after_sale_evidence`、`estimate_refund` 返回值（写入既有 `after_sale_prejudge` 快照）。
+- **不新增** `return_sub_status / return_authorized_at / inspection_result / disposition_reason / disposition_at / disposition_by / negotiation_status / evidence_count / cancel_fee_amount / estimated_refund_amount`：这些是内部执行 / 派生数据，真源分别为 case 事件流、`sales_orders` 退货单、`case_evidence`、`estimate_refund` 返回值（写入既有 `after_sale_prejudge` 快照）。
 - 平台完成与内部完成冲突 → `tasks(after_sale_conflict)`，不改写平台字段（F-E-7）。
 
-### 2.3 新增表 `after_sale_evidence`（举证，append-only）
+### 2.3 新增表 `case_evidence`（通用举证元数据，append-only）
+
+> 原 `after_sale_evidence` 泛化为 `case_evidence`：举证不是售后专属，RMA 申诉、质量索赔、客服投诉、平台仲裁 / chargeback 申诉共用同一张表；**文件本体不在本表**，走既有 `attachments` + `attachment_links`（`target_type='case_evidence'`，`link_role` / `visibility` 复用）。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | int PK | |
 | `tenant_id` | int | |
 | `case_id` | int null | 关联客服 / 售后 case |
-| `channel_after_sale_id` | int null | 关联平台镜像 |
-| `phase` | enum(locked) | `negotiation / arbitration / appeal / inspection` |
-| `evidence_type` | enum(locked) | `TEXT / IMAGE / VIDEO / FILE / LOGISTICS_NO / RECEIPT` |
+| `subject_type` | enum(locked) | 多态主体：`case / channel_after_sale / rma_order / work_order / sales_order / customer_invoice` |
+| `subject_id` | int null | 主体 ID（与 `case_id` 至少一个非空） |
+| `scene` | enum_type（extensible） | 场景：`after_sale_negotiation / platform_arbitration / platform_appeal / chargeback_appeal / rma_appeal / quality_claim / complaint / inspection` |
+| `evidence_type` | enum_type（extensible） | 证据类型：`TEXT / IMAGE / VIDEO / FILE / LOGISTICS_NO / RECEIPT / INSPECTION_REPORT / 8D`（渲染按 value 兜底） |
 | `content` | text | 文本说明 / 物流单号 / 凭证号 |
-| `file_id` | int null | 复用平台文件 / 附件 |
-| `submitted_by_type` | enum(locked) | `CUSTOMER / AGENT / PLATFORM` |
+| `submitted_by_type` | enum(locked) | `CUSTOMER / AGENT / PLATFORM / SUPPLIER` |
 | `submitted_by_id` | int null | |
 | `submitted_at` | datetime | |
 | `result` | enum(locked) | `PENDING / ACCEPTED / REJECTED`（仅结果字段可更新） |
+| `result_by` / `result_at` | int / datetime null | 判定人与时间 |
 | `remark` | string(500) | |
 | `created_at` | datetime | |
 
-约束：`case_id` 与 `channel_after_sale_id` 至少一个非空；append-only（除 `result` / `remark`）；审计开启；索引 `(case_id)`、`(channel_after_sale_id, phase)`。
+约束：`case_id` 与 `(subject_type, subject_id)` 至少一个非空；append-only（除 `result` / `result_by` / `result_at` / `remark`）；审计开启；索引 `(case_id)`、`(subject_type, subject_id, scene)`；文件经 `attachment_links` 关联，不设 `file_id` 单列。
 
 ### 2.4 字典 / 枚举分层（元数据驱动）
 
 | 层 | 载体 | 取值 / 示例 | 扩展方式 |
 |---|---|---|---|
-| 状态机枚举（locked） | schema inline enum | `case.status`、`channel_after_sale.status`、`after_sale_evidence.phase` 等 | 改代码 + schema |
+| 状态机枚举（locked） | schema inline enum | `case.status`、`channel_after_sale.status`、`case_evidence.result` 等 | 改代码 + schema |
 | 行为绑定枚举（locked） | 代码常量 + schema | 库存处置 `RETURN_DISPOSITIONS` + `DISPOSITION_STOCK_STATUS`（已有）；`after_sale_type`（已有） | 改代码 + schema |
-| 业务字典（extensible） | `enum_type` / `enum_value` | 退货原因 `after_sale_return_reason`、客服拒绝原因 `after_sale_reject_reason`、协商结果 `after_sale_negotiation_result`、关闭码 | 元数据新增，不改代码 |
+| 业务字典（extensible） | `enum_type` / `enum_value` | 退货原因 `after_sale_return_reason`、客服拒绝原因 `after_sale_reject_reason`、协商结果 `after_sale_negotiation_result`、证据场景 `case_evidence_scene`、证据类型 `case_evidence_type`、关闭码 | 元数据新增，不改代码 |
 | 系统错误码（locked） | `error_codes` + message catalog | `check_returnable` 拒绝码 `AFTER_SALE_*`（§4.1）、服务异常码 | 改代码 + 消息目录 |
 
 - 业务字典由 `case_type.reason_enum_type_id` 一类字段引用；`case_type.config.close_codes` 存 enum_value code。
@@ -145,7 +158,8 @@
 
 - `case_link.relation`（已有：`counterparty_document / finance_document / claim / inventory_txn / service_request / work_order / knowledge_article / other`）：复用 `knowledge_article`、`service_request`、`work_order`；仅新增 `sales_order`、`channel_after_sale`、`refund_record`。
 - `kb_article_category` 增 `AFTER_SALE`、`CUSTOMER_SERVICE`（inline enum 改 schema）。
-- `order_processing_rule` `rule_type='after_sale'` 动作白名单（已有 10 个）新增：`allow_cancel`、`apply_cancel_fee`；`allow_return` / `apply_return_fee` 参数扩展（§4.4）。
+- 业务字典种子：`case_evidence_scene`、`case_evidence_type`（extensible，`enum_type` / `enum_value`）；`case_evidence` 文件经 `attachment_links(target_type='case_evidence')` 关联，不另建文件表。
+- `order_processing_rule` `rule_type='after_sale'` 动作白名单（已有 10 个）新增：`allow_cancel`、`apply_cancel_fee`；`allow_return` / `apply_return_fee` 参数扩展（§4.4）；条件白名单补 `sales_channel / customer_tier / contract_id`（B2B，§1.4）。
 - **元数据登记清单**（每个新表 / 字段 / 枚举值落地必过）：
   1. schema YAML → `python -m meta.tools.sync_schema`（DDL 同步）；
   2. `python tools/gen_tenant_tables.py`（租户表注册）；
@@ -290,7 +304,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 
 - 既有 `check_platform_sla` / `STATE_PLATFORM_OVERDUE` 保留；补 `tasks`（kind `after_sale_deadline` / `after_sale_arbitration`，`due_at` 来自 `platform_deadline_at`，提前量 `after_sale.platform_warn_hours`），超时升级并记 `audit_logs`。
 - 平台消息 `platform_message` → 一键转 `case`（`source=platform_message`），`channel + external_message_id` 幂等。
-- 协商 / 仲裁：平台事实看 `channel_after_sale.arbitration_status`，内部动作走 case 事件，不新增 `negotiation_status` 列；举证写 `after_sale_evidence`；拒绝 / 超时必须带业务字典原因。
+- 协商 / 仲裁：平台事实看 `channel_after_sale.arbitration_status`，内部动作走 case 事件，不新增 `negotiation_status` 列；举证写 `case_evidence`（`scene=platform_arbitration / platform_appeal`）；拒绝 / 超时必须带业务字典原因。
 - 平台时限数值来自参数 / 平台配置，代码不写死。
 
 ---
@@ -308,7 +322,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 | `inspect_after_sale / assign_disposition` | 同上（已有） | 验货 / 处置（复用 `RETURN_DISPOSITIONS` + 库存过账） |
 | `request_refund / early_refund_on_first_scan` | 同上（已有） | 退款（门禁 + 幂等） |
 | `record_platform_sync / check_platform_sla` | 同上（已有） | 平台回填 / SLA（补建 task，不另造状态） |
-| `submit_evidence / list_evidence` | `after_sale_evidence_service`（新，或并入 `omni_after_sale_service`） | 举证（唯一新表） |
+| `submit_evidence / list_evidence / set_result` | `case_evidence_service`（新，通用；RMA / 索赔 / 投诉共用） | 通用举证元数据（文件走 `attachment_links`） |
 | `record_negotiation_event` | `omni_after_sale_service` | 协商 / 仲裁内部动作写 case 事件 + 举证，不新增状态列 |
 | `propose_case_action / execute_case_action` | `case_action` 服务（已有则复用；缺则补薄服务） | 工作台委托动作统一台账（`case_action`，不另建表） |
 | `open_ticket / reply / claim / assign / escalate / resolve / close / reopen / submit_csat / scan_sla` | `HelpdeskService`（已有） | 工单内核 |
@@ -375,7 +389,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 ### 7.3 详情页布局
 
 - 左：`CaseMessageTimeline`（PUBLIC / INTERNAL 切换、回复、回复模板）；顶部状态条 + 动作按钮。
-- 右（侧栏 Tab）：**订单**（订单 / 支付 / 履约 / 物流）/ **售后**（`channel_after_sale` + 退货单 + 退款记录 + disposition）/ **证据**（`after_sale_evidence` 列表 + 上传）/ **知识**（按 `case_type.config.kb_category` 匹配的已发布文章 + 反馈）。
+- 右（侧栏 Tab）：**订单**（订单 / 支付 / 履约 / 物流）/ **售后**（`channel_after_sale` + 退货单 + 退款记录 + disposition）/ **证据**（`case_evidence` 列表 + 上传，文件走 `attachment_links`）/ **知识**（按 `case_type.config.kb_category` 匹配的已发布文章 + 反馈）。
 - 只读展示；动作按钮按权限 + `allowed_action_codes` 动态显示。
 
 ### 7.4 动作矩阵
@@ -391,7 +405,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 | 调整退款金额 | `cs_after_sale:refund_adjust` | `request_refund`（带调整） | **是** | `case_action`（approval_task_id） |
 | 手工退款登记 | `cs_after_sale:refund_request` | `SalesOrderRefundService`（manual） | **是** | `case_action` + 退款记录 |
 | 收货确认 / 验货 / 处置 | `cs_after_sale:receive` / `disposition` | `inspect_after_sale` / `assign_disposition`（复用 `RETURN_DISPOSITIONS`） | 否 | `case_action` + 库存过账引用 |
-| 上传举证 / 发起协商 | `cs_evidence:submit` | `after_sale_evidence_service` / `record_negotiation_event` | 否 | `after_sale_evidence` + case 事件 |
+| 上传举证 / 发起协商 | `cs_evidence:submit` | `case_evidence_service` / `record_negotiation_event` | 否 | `case_evidence` + case 事件 |
 | 补偿（发券 / 权益） | `cs_compensate` | 权益 / 券服务（不直写） | 超阈需审批 | `case_action` + 引用 |
 | 关闭 / 重开 | `cs_case:close` / `reopen` | `HelpdeskService` | 否（关闭需 close_code） | `case_action` + 审计 |
 
@@ -413,7 +427,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 |---|---|---|---|---|
 | **T1** | P0 | `check_returnable` + 系统拒绝码 + `estimate_refund`；`DEFAULT_WINDOW_DAYS` / `DEFAULT_PLATFORM_SLA_HOURS` 迁参数码；错误码 / message catalog 登记 | `omni_after_sale_service.py`、参数元数据、`error_codes` / messages、API、单测 | §4.1 全部拒绝码用例；窗口 / SLA 可参数覆盖；错误码有文案 |
 | **T2** | P0 | 镜像核对：只补 `linked_case_id` / `linked_return_order_id`（若缺），不扩内部字段；退款门禁复用 `after_sale_inspected` / `after_sale_early_refund`；处置复用 `RETURN_DISPOSITIONS` + `DISPOSITION_STOCK_STATUS`；核对线上路径不写 `retail_returns` | `channel_after_sale.yaml`、迁移、服务 | 镜像无内部状态列；`scrap` 不回库；未验货退款被拒；元数据登记完成 |
-| **T3** | P0 | `after_sale_evidence` 表 + 服务 + API（协商 / 仲裁 / 申诉） | 新 schema、迁移、服务、路由、七项元数据登记 | 举证可增查；仅 result 可更新；审计有记录 |
+| **T3** | P0 | `case_evidence` 表 + 通用服务 + API（协商 / 仲裁 / 申诉 / 投诉，RMA / 质量索赔复用） | 新 schema、迁移、服务、路由、七项元数据登记 | 多态 subject 可增查；文件经 `attachment_links`；仅 result 可更新；审计有记录 |
 | **T4** | P0 | 时限任务化（`platform_deadline_at` / 仲裁 → `tasks`，复用 `check_platform_sla` / `STATE_PLATFORM_OVERDUE`）+ 平台消息转 case | `omni_after_sale_service`、`channel_ingest_service` / 适配器 | 任务生成 / 提醒 / 升级可查；不伪造完成 |
 | **T5** | P1 | 取消规则（`allow_cancel` / `apply_cancel_fee`）+ 预估退款接入下单取消 + 参数码 | `order_processing_rule` 白名单、`sales_order` 取消路径 | 未发货取消走规则 + 自动退款；有手续费 |
 | **T6** | P1 | `case_type.domain` 扩展（同步 `DOMAIN_WHITELIST`）+ 种子 + `kb_article_category` / `case_link.relation` 扩展 + 业务字典 `enum_type` 种子 + C-E-4 迁 `CaseService` | 迁移、`case_executors/omni_after_sale.py`、`case_service.py` | 新类型可开单；字典元数据可扩；case 状态由 CaseService 驱动 |
@@ -460,6 +474,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 - **I-13** 字典分层：状态机 / 行为绑定枚举 locked inline；业务字典 extensible `enum_type`；系统码进 `error_codes` + message catalog。
 - **I-14** `cs_case_view` 为查询投影，不落表、不双写。
 - **I-15** 引用单向：下游持 source ref（`case_link` / `sales_order` / `case_action`），镜像与 case 不反向存下游明细状态。
+- **I-16** 举证唯一真源 = `case_evidence` 元数据 + `attachment_links(target_type='case_evidence')` 文件链接；不建售后 / RMA / 索赔专属举证表，不在业务表存文件本体。
 
 ---
 
@@ -477,6 +492,8 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 | Q8 | 评价 / 口碑同步 | 保持 TODOS G-10 P2 |
 | Q9 | 线上路径是否仍调用 `_create_retail_return` | 落地前 grep 核对；线上一律写 `sales_orders(return/exchange)`，`retail_returns` 仅线下 POS |
 | Q10 | 现有 `case_action` 服务是否可直接复用 | 先查 `meta/services` 既有实现；缺则补薄封装，不建新表 |
+| Q11 | `case_evidence_scene / case_evidence_type` 种子范围 | 先按 §2.3 初始值建 extensible 字典；RMA / 质量索赔 / 考勤等场景按需加值，不改代码 |
+| Q12 | B2B 质量索赔（8D / 责任判定）归属 | 走既有 `quality` 域 + `case_evidence(scene=quality_claim)`；售后只做退货 / 退费，不新建 QMS |
 
 ---
 
@@ -492,6 +509,7 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 |---|---|
 | 2026-12-17 | 首版：交易域售后 + 客服工作台实施规格（P0/P1/P2 任务卡） |
 | 2026-12-17 | 「单一事实 + 元数据模型驱动」审视修订：镜像不扩内部字段；线上退货真源改 `sales_orders`；复用 `RETURN_DISPOSITIONS` / `case_action` / case 事件流；阈值迁 `parameter_reader`；字典分层与七项元数据登记；读模型改查询投影；新增 I-9..I-15 |
+| 2026-12-17 | 证据通用化：`after_sale_evidence` → `case_evidence`（多态 subject、`scene` / `evidence_type` 走 extensible `enum_type`、文件走 `attachment_links`、通用 `case_evidence_service`）；补 B2B 售后适用性（§1.4）与规则条件扩展点；新增 I-16、Q11/Q12、R12/R13 |
 
 ---
 
@@ -510,3 +528,5 @@ total_refundable  = Σ line_refundable（按支付方式 / 币种汇总）
 | R9 | 未写元数据登记步骤 | 补 6 项登记清单（sync_schema / gen_tenant_tables / gen_uid_type_codes / message catalog / declaration gate / ui view config） |
 | R10 | 字典与状态枚举混写 | 四层分层：状态机 / 行为绑定 locked inline、业务字典 extensible `enum_type`、系统码 `error_codes` + message catalog |
 | R11 | `case_type.domain` 扩展未提同步点 | 明确同步 `case_kernel DOMAIN_WHITELIST`；`close_codes` 进 `enum_type` |
+| R12 | `after_sale_evidence` 仅售后专用、`phase` / `evidence_type` 写死 locked、`file_id` 单列 | 泛化 `case_evidence`：多态 `subject_type/subject_id`（与 `case_id` 二选一）+ `scene` / `evidence_type` extensible `enum_type`；文件走 `attachments` + `attachment_links(target_type='case_evidence')`；`result` locked；通用 `case_evidence_service` |
+| R13 | 未说明 B2B 适用性 | §1.4：复用 `sales_order(sales_channel=b2b)` + `sales_contract` / `price_list` / `payment_term`，内部发起路径，红字优先，规则条件扩展 `sales_channel / customer_tier / contract_id`，不建 B2B 专属售后表 / domain |
