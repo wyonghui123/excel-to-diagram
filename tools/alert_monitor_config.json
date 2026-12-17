@@ -18,6 +18,10 @@
       "webhook": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<替换>"
     }
   },
+  "reverse_alert": {
+    "webhook": "<从环境变量 ALERT_REVERSE_WEBHOOK 读取>",
+    "secret": "<从环境变量 ALERT_REVERSE_SECRET 读取>"
+  },
   "alert": {
     "interval_sec": 300,
     "cooldown_sec": 600,

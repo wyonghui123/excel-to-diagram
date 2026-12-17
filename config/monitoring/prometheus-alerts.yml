@@ -53,7 +53,7 @@ groups:
           description: "{{ $labels.instance }} 健康检查失败"
 
       - alert: BackendHealthCheckFailed
-        expr: probe_success{instance="http://172.20.59.7:5001/api/v1/health"} == 0
+        expr: probe_success{instance=~".*/api/v1/health"} == 0
         for: 1m
         labels:
           severity: critical
@@ -71,6 +71,62 @@ groups:
         annotations:
           summary: "HTTP 5xx错误率过高"
           description: "5分钟内5xx错误率超过5%"
+
+  - name: excel-to-diagram-alerting
+    interval: 30s
+    rules:
+      # ============================================================
+      # 告警系统自身存活 (反向监控) + 控制面监控 (A5)
+      # ============================================================
+      - alert: AlertMonitorHeartbeatStale
+        expr: (time() - alert_monitor_heartbeat_last_success_timestamp_seconds) > 600
+        for: 2m
+        labels:
+          severity: critical
+          component: alerting
+        annotations:
+          summary: "告警监控心跳超时 (>2×alert.interval_sec)"
+          description: "alert_monitor 超过 600s 未成功运行, 告警系统自身可能已失效"
+
+      - alert: AlertMonitorHeartbeatMissing
+        expr: absent(alert_monitor_heartbeat_last_success_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+          component: alerting
+        annotations:
+          summary: "告警监控心跳指标缺失"
+          description: "未采集到 alert_monitor 心跳, 请检查计划任务/定时器与 textfile 采集"
+
+      - alert: ControlPlaneDown
+        expr: up{job=~"control-plane.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: control-plane
+        annotations:
+          summary: "控制面组件不可用"
+          description: "{{ $labels.job }} / {{ $labels.instance }} 控制面目标不可用超过2分钟"
+
+      - alert: CoreServiceDown
+        expr: up{job="control-plane-core"} == 0 or probe_success{job="control-plane-core"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: control-plane
+        annotations:
+          summary: "核心控制面服务 core_service 不可用"
+          description: "core_service 探测失败超过1分钟"
+
+      - alert: LogServiceDown
+        expr: up{job="control-plane-log"} == 0 or probe_success{job="control-plane-log"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: control-plane
+        annotations:
+          summary: "日志控制面服务 log_service 不可用"
+          description: "log_service 探测失败超过1分钟"
 
   - name: excel-to-diagram-resources
     interval: 1m

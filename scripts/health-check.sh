@@ -6,16 +6,54 @@
 
 set -euo pipefail
 
-# 配置
+# 配置 (拓扑唯一真源, 禁止再读旧 env toml / 写死端口)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="${SCRIPT_DIR}/../config/environment/server-prod.toml"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+HEALTH_ENV="${HEALTH_CHECK_ENV:-production}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+TOPO_FILE="$(mktemp "${TMPDIR:-/tmp}/health-check-topology.XXXXXX.json")"
+trap 'rm -f "$TOPO_FILE"' EXIT
 
 # 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
 source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
-APP_DIR="/opt/app"
-STATE_DIR="$APP_DIR/state"
-LOG_DIR="$APP_DIR/shared/logs"
+
+if ! (cd "$REPO_ROOT" && "$PYTHON_BIN" -m tools.lib.deploy_topology show "$HEALTH_ENV" > "$TOPO_FILE" 2>/dev/null); then
+    echo "[FAIL] 无法从 deploy_topology 加载环境: $HEALTH_ENV" >&2
+    exit 2
+fi
+
+# 从拓扑 JSON 读取点分路径
+topo_get() {
+    "$PYTHON_BIN" - "$TOPO_FILE" "$1" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    cur = json.load(f)
+for seg in sys.argv[2].split('.'):
+    if isinstance(cur, dict) and seg in cur:
+        cur = cur[seg]
+    elif isinstance(cur, list) and seg.isdigit():
+        cur = cur[int(seg)]
+    else:
+        raise SystemExit(1)
+if cur is None:
+    raise SystemExit(1)
+if isinstance(cur, (dict, list)):
+    print(json.dumps(cur, ensure_ascii=False))
+else:
+    print(cur)
+PY
+}
+
+DEPLOY_ROOT="$(topo_get deploy_root || true)"
+DB_PATH_TOPOLOGY="$(topo_get db_path || true)"
+STATE_DIR="${HEALTH_STATE_DIR:-$(topo_get paths.state_root || true)}"
+LOG_DIR="${HEALTH_LOG_DIR:-$(topo_get paths.log_root || true)}"
 REPORT_FILE="$STATE_DIR/health-report.json"
+
+if [[ -z "$STATE_DIR" || -z "$LOG_DIR" || -z "$DEPLOY_ROOT" ]]; then
+    echo "[FAIL] 拓扑缺少 deploy_root / paths.state_root / paths.log_root" >&2
+    exit 2
+fi
 
 # 颜色
 RED='\033[0;31m'
@@ -41,27 +79,60 @@ log_error() { echo -e "${RED}[✗]${NC} $1"; }
 log_step() { echo -e "${BLUE}[→]${NC} $1"; }
 log_debug() { echo -e "${CYAN}[ℹ]${NC} $1"; }
 
-# 从配置读取值
-get_config() {
-    local section="$1"
-    local key="$2"
-    
-    if [[ ! -f "$CONFIG_FILE" ]]; then
-        echo ""
-        return
-    fi
-    
-    awk -F'=' -v section="[$section]" '
-        BEGIN { in_section=0 }
-        /^\[/ { in_section = ($0 == section) }
-        in_section && $1 ~ /^'"$key"'$/ {
-            gsub(/^[ \t]+|[ \t]+$/, "", $0)
-            sub(/^'"$key"'[ \t]*=[ \t]*/, "")
-            gsub(/^[ \t"]+|[ \t"]+$/, "", $0)
-            print $0
-            exit
-        }
-    ' "$CONFIG_FILE" 2>/dev/null || echo ""
+# 健康检查项 / 服务 / 控制面 全部从拓扑派生
+topology_health_checks_tsv() {
+    "$PYTHON_BIN" - "$TOPO_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+checks = ((data.get('health_check') or {}).get('checks') or {})
+for name, item in checks.items():
+    if not isinstance(item, dict):
+        continue
+    url = item.get('url') or ''
+    expected = item.get('expected_status') or item.get('expected') or 200
+    if isinstance(expected, list):
+        expected = ','.join(str(x) for x in expected)
+    timeout = item.get('timeout') or 5
+    print('%s\t%s\t%s\t%s' % (name, url, expected, timeout))
+PY
+}
+
+topology_app_services_tsv() {
+    "$PYTHON_BIN" - "$TOPO_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+services = data.get('services') or {}
+for name, item in services.items():
+    if name == 'control_plane' or not isinstance(item, dict):
+        continue
+    port = item.get('port')
+    unit = item.get('unit') or ''
+    if port:
+        print('%s\t%s\t%s' % (name, port, unit))
+PY
+}
+
+topology_control_plane_tsv() {
+    "$PYTHON_BIN" - "$TOPO_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+cp = (data.get('services') or {}).get('control_plane') or {}
+if isinstance(cp, dict):
+    items = cp.items()
+else:
+    items = []
+for name, item in items:
+    if not isinstance(item, dict):
+        continue
+    port = item.get('port') or ''
+    unit = item.get('unit') or ''
+    scheme = item.get('scheme') or 'http'
+    status = item.get('status') or ''
+    print('%s\t%s\t%s\t%s\t%s' % (name, port, unit, scheme, status))
+PY
 }
 
 # 添加检查结果
@@ -117,7 +188,14 @@ check_http() {
     
     local http_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time "$timeout" "$url" 2>/dev/null || echo "000")
     
-    if [[ "$http_code" == "$expected_code" || "$http_code" == "200" ]]; then
+    local matched="false"
+    local IFS_OLD="$IFS"
+    IFS=','
+    for code in $expected_code; do
+        if [[ "$http_code" == "$code" ]]; then matched="true"; fi
+    done
+    IFS="$IFS_OLD"
+    if [[ "$matched" == "true" || "$http_code" == "200" ]]; then
         add_check "$service HTTP" "PASS" "HTTP $http_code" "url:$url"
         return 0
     elif [[ "$http_code" == "000" ]]; then
@@ -156,9 +234,11 @@ check_filesystem() {
 
 # 检查 Python 环境
 check_python() {
-    local py_path=$(get_config "dependencies.python" "binary" || echo "/usr/local/bin/python3")
-    
-    if [[ ! -x "$py_path" ]]; then
+    local py_path="$PYTHON_BIN"
+    if [[ "$py_path" != /* ]]; then
+        py_path="$(command -v "$py_path" 2>/dev/null || true)"
+    fi
+    if [[ -z "$py_path" || ! -x "$py_path" ]]; then
         add_check "Python 环境" "FAIL" "Python 不存在或不可执行: $py_path" ""
         return 1
     fi
@@ -193,15 +273,13 @@ resolve_repo_root() {
     if [[ -f "${SCRIPT_DIR}/../meta/core/pg_ops.py" ]]; then
         (cd "${SCRIPT_DIR}/.." && pwd)
     else
-        echo "$APP_DIR/current"
+        echo "$DEPLOY_ROOT"
     fi
 }
 
 # 初始化公共 helper 的 python / repo_root 覆盖项
 pg_ops_env_init() {
-    local py_path
-    py_path=$(get_config "dependencies.python" "binary" 2>/dev/null || true)
-    if [[ -z "$py_path" ]]; then py_path="${PYTHON_BIN:-python3}"; fi
+    local py_path="$PYTHON_BIN"
     PG_OPS_PYTHON="$py_path"
     PG_OPS_REPO_ROOT="$(resolve_repo_root)"
     export PG_OPS_PYTHON PG_OPS_REPO_ROOT
@@ -258,10 +336,8 @@ check_database() {
         return $?
     fi
 
-    local db_dir=$(get_config "paths" "shared_data" || echo "$APP_DIR/shared/data")
-    local db_file=$(get_config "database" "file" || echo "architecture.db")
-    local db_path="$db_dir/$db_file"
-    local py_path=$(get_config "dependencies.python" "binary" || echo "/usr/local/bin/python3")
+    local db_path="${DB_PATH_TOPOLOGY:-$(topo_get db_path || true)}"
+    local py_path="$PYTHON_BIN"
     
     if [[ ! -f "$db_path" ]]; then
         add_check "数据库文件" "FAIL" "不存在: $db_path" ""
@@ -343,33 +419,67 @@ check_memory() {
     return 0
 }
 
-# 检查当前版本
+# 检查当前版本 / 部署目录 (拓扑 deploy_root)
 check_current_version() {
-    if [[ -L "$APP_DIR/current" ]]; then
-        local version=$(readlink "$APP_DIR/current" | xargs basename)
-        add_check "当前版本" "PASS" "$version" "path:$APP_DIR/current"
+    if [[ -e "$DEPLOY_ROOT" ]]; then
+        add_check "部署目录" "PASS" "$DEPLOY_ROOT" "path:$DEPLOY_ROOT"
+        if [[ -L "${DEPLOY_ROOT}/../current" ]]; then
+            local version=$(readlink "${DEPLOY_ROOT}/../current" | xargs basename)
+            add_check "当前版本" "PASS" "$version" "path:${DEPLOY_ROOT}/../current"
+        fi
     else
-        add_check "当前版本" "FAIL" "current 链接不存在" ""
+        add_check "部署目录" "FAIL" "不存在: $DEPLOY_ROOT" ""
         return 1
     fi
     
     return 0
 }
 
-# 检查 API 端点
-check_api_endpoints() {
-    local backend_port=$(get_config "services.backend" "port" || echo "5001")
-    local base_url="http://localhost:$backend_port"
-    
-    # 检查健康检查端点
-    check_http "$base_url/api/v1/health" "API 健康检查" 200
-    
-    # 检查 Schema API
-    check_http "$base_url/api/v1/schema" "Schema API" 200
-    
-    # 检查 Manage API
-    check_http "$base_url/api/v1/manage/product" "Manage API" 200
-    
+# 检查 systemd unit 是否 active
+check_systemd_unit() {
+    local unit="$1"
+    local label="$2"
+    if [[ -z "$unit" ]]; then
+        return 0
+    fi
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+        add_check "${label} systemd" "PASS" "${unit} active" "unit:${unit}"
+        return 0
+    fi
+    add_check "${label} systemd" "FAIL" "${unit} 未 active" "unit:${unit}"
+    return 1
+}
+
+# 控制面检查 (core_service / log_service / monitoring stack; 未部署项按拓扑 status 标 WARN)
+check_control_plane() {
+    local lines
+    lines="$(topology_control_plane_tsv)"
+    if [[ -z "$lines" ]]; then
+        add_check "控制面" "WARN" "拓扑未声明 services.control_plane" ""
+        return 0
+    fi
+    while IFS=$'\t' read -r name port unit scheme status; do
+        [[ -z "$name" ]] && continue
+        if [[ -n "$status" && "$status" != "active" && "$status" != "running" ]]; then
+            add_check "控制面:${name}" "WARN" "未部署/未监听 (status=$status)" "status:$status"
+            continue
+        fi
+        [[ -n "$port" ]] && check_port "$port" "控制面:${name}"
+        check_systemd_unit "$unit" "控制面:${name}" || true
+        if [[ -n "$port" ]]; then
+            local code
+            if [[ "$scheme" == "https" ]]; then
+                code=$(curl -sk -o /dev/null -w "%{http_code}" --max-time 5 "https://localhost:${port}/" 2>/dev/null || echo "000")
+            else
+                code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://localhost:${port}/" 2>/dev/null || echo "000")
+            fi
+            if [[ "$code" != "000" && "$code" -lt 500 ]]; then
+                add_check "控制面:${name} HTTP" "PASS" "HTTP $code" "port:$port"
+            else
+                add_check "控制面:${name} HTTP" "FAIL" "HTTP $code" "port:$port"
+            fi
+        fi
+    done <<< "$lines"
     return 0
 }
 
@@ -525,30 +635,35 @@ main() {
     # 执行检查
     if [[ "$check_type" == "all" || "$check_type" == "filesystem" ]]; then
         [[ "$quiet" != "true" ]] && log_step "检查文件系统..."
-        check_filesystem "$APP_DIR" "应用目录"
-        check_filesystem "$APP_DIR/shared/data" "数据目录"
-        check_filesystem "$APP_DIR/shared/logs" "日志目录"
+        check_filesystem "$DEPLOY_ROOT" "部署目录"
+        local data_dir
+        data_dir="$(dirname "${DB_PATH_TOPOLOGY:-$DEPLOY_ROOT}")"
+        check_filesystem "$data_dir" "数据目录"
+        check_filesystem "$LOG_DIR" "日志目录"
     fi
     
     if [[ "$check_type" == "all" || "$check_type" == "services" ]]; then
         [[ "$quiet" != "true" ]] && log_step "检查服务状态..."
         
-        # 端口检查
-        local frontend_port=$(get_config "services.frontend" "port" || echo "8081")
-        local backend_port=$(get_config "services.backend" "port" || echo "5001")
-        local admin_port=$(get_config "services.admin" "port" || echo "8080")
+        # 应用服务端口 + systemd unit (拓扑 services.*, 排除 control_plane)
+        local svc_lines
+        svc_lines="$(topology_app_services_tsv)"
+        while IFS=$'\t' read -r sname port unit; do
+            [[ -z "$sname" ]] && continue
+            check_port "$port" "${sname}"
+            check_systemd_unit "$unit" "${sname}" || true
+        done <<< "$svc_lines"
         
-        check_port "$frontend_port" "前端服务"
-        check_port "$backend_port" "后端服务"
-        check_port "$admin_port" "Admin服务"
+        # HTTP 检查 (拓扑 health_check.checks 唯一真源)
+        local hc_lines
+        hc_lines="$(topology_health_checks_tsv)"
+        while IFS=$'\t' read -r cname url expected timeout; do
+            [[ -z "$cname" || -z "$url" ]] && continue
+            check_http "$url" "${cname}" "${expected:-200}" "${timeout:-5}"
+        done <<< "$hc_lines"
         
-        # HTTP 检查
-        check_http "http://localhost:$frontend_port/" "前端 HTTP"
-        check_http "http://localhost:$backend_port/api/v1/health" "后端 HTTP"
-        check_http "http://localhost:$admin_port/admin" "Admin HTTP" 200
-        
-        # API 端点检查
-        check_api_endpoints
+        # 控制面 (core_service / log_service / monitoring stack)
+        check_control_plane
     fi
     
     if [[ "$check_type" == "all" || "$check_type" == "database" ]]; then

@@ -33,10 +33,12 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone
 
 # 复用 V007.59 的 IM/alert 逻辑
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,6 +52,145 @@ from alert_monitor import (
 def log(msg: str):
     _orig_log(msg)
     _log_to_file(msg)
+
+
+# ============================================================
+# [A5] 凭据 / 结构化心跳 / 告警计数
+# ============================================================
+_ENV_PLACEHOLDER_RE = re.compile(r'^<从环境变量 ([A-Z][A-Z0-9_]*) 读取>$')
+LAST_RUN_ALERTS_SENT = 0
+
+
+class CredentialError(RuntimeError):
+    """已启用 IM 通道的凭据缺失 / 仍为占位符 (fail-fast)"""
+
+
+def _utc_now_iso(now=None) -> str:
+    if now is None:
+        return datetime.now(timezone.utc).isoformat(timespec='seconds')
+    if isinstance(now, (int, float)):
+        return datetime.fromtimestamp(now, tz=timezone.utc).isoformat(timespec='seconds')
+    return str(now)
+
+
+def resolve_heartbeat_path(override=None) -> str:
+    """心跳文件路径: CLI --heartbeat-path > ALERT_HEARTBEAT_PATH > deploy_topology production.
+
+    拓扑真源: tools/config/deploy_topology.yaml + tools/lib/deploy_topology.py
+    (target.state_files['heartbeat'] -> <paths.state_root>/alert_monitor_heartbeat.json)
+    """
+    if override:
+        return str(override)
+    env_path = os.environ.get('ALERT_HEARTBEAT_PATH', '').strip()
+    if env_path:
+        return env_path
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    try:
+        from tools.lib.deploy_topology import DeployTarget
+        return str(DeployTarget.from_name('production').state_path('heartbeat'))
+    except Exception as e:
+        raise RuntimeError(f'无法从 deploy_topology 派生心跳路径: {e}') from e
+
+
+def load_heartbeat(path: str) -> dict:
+    base = {
+        'last_attempt_at': None,
+        'last_success_at': None,
+        'consecutive_failures': 0,
+        'alerts_sent': 0,
+    }
+    if not path or not os.path.exists(path):
+        return base
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            base.update(data)
+    except Exception:
+        pass
+    return base
+
+
+def write_heartbeat(path: str, success: bool, *, error: str = None,
+                    alerts_sent_delta: int = 0, now=None) -> dict:
+    """每轮运行成功/失败都写 heartbeat (原子替换, 字段固定)."""
+    data = load_heartbeat(path)
+    ts = _utc_now_iso(now)
+    data['last_attempt_at'] = ts
+    if success:
+        data['last_success_at'] = ts
+        data['consecutive_failures'] = 0
+        data.pop('last_error', None)
+    else:
+        data['consecutive_failures'] = int(data.get('consecutive_failures') or 0) + 1
+        data['last_error'] = (error or 'unknown error')[:500]
+    data['alerts_sent'] = int(data.get('alerts_sent') or 0) + int(alerts_sent_delta or 0)
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = f'{path}.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+    return data
+
+
+def load_enabled_channel_credentials(cfg: dict, environ=None) -> tuple:
+    """按 im.default 解析已启用通道凭据, 占位符一律从 os.environ 读取.
+
+    任何缺失 / 占位符残留 -> 抛 CredentialError (fail-fast).
+    其它未启用通道不校验.
+    """
+    env = os.environ if environ is None else environ
+    im = cfg.get('im') or {}
+    im_type = im.get('default') or ''
+    if not im_type:
+        raise CredentialError('配置缺少 im.default')
+    channel = im.get(im_type)
+    if not isinstance(channel, dict):
+        raise CredentialError(f'im.default={im_type} 未在配置中定义或格式非法')
+
+    resolved = {}
+    for key, val in channel.items():
+        if not isinstance(val, str):
+            resolved[key] = val
+            continue
+        m = _ENV_PLACEHOLDER_RE.match(val.strip())
+        if m:
+            env_name = m.group(1)
+            v = str(env.get(env_name, '') or '').strip()
+            if not v or '<' in v or '替换' in v:
+                raise CredentialError(
+                    f'{im_type}.{key} 需要环境变量 {env_name}, 当前未配置')
+            resolved[key] = v
+        elif '<' in val or '>' in val or '替换' in val:
+            raise CredentialError(f'{im_type}.{key} 仍是占位符, 未绑定环境变量')
+        else:
+            resolved[key] = val
+
+    if im_type == 'lark_app':
+        missing = [k for k in ('app_id', 'app_secret', 'chat_id') if not resolved.get(k)]
+        if missing:
+            raise CredentialError(f'lark_app 缺少凭据: {",".join(missing)}')
+    return im_type, resolved
+
+
+def alert_interval_sec(cfg: dict) -> int:
+    """告警间隔唯一来源: config.alert.interval_sec."""
+    interval = int((cfg.get('alert') or {}).get('interval_sec') or 0)
+    if interval <= 0:
+        raise ValueError('config.alert.interval_sec 必须 > 0')
+    return interval
+
+
+def _send_via(im_type, cfg, title, content, at_all=False):
+    ok, body = send_im(im_type, cfg, title, content, at_all)
+    if ok:
+        global LAST_RUN_ALERTS_SENT
+        LAST_RUN_ALERTS_SENT += 1
+    return ok, body
 
 # === 复用 yonaa_exec (拉 SSH 数据) ===
 try:
@@ -549,6 +690,8 @@ def save_v0760_state(state, state_path):
 def run_once_v0760(cfg, state_path, force=False):
     """V007.60 run_once: 分层调度 + 应用层监控"""
     log('[V007.60 CHECK] 开始分层监控...')
+    global LAST_RUN_ALERTS_SENT
+    LAST_RUN_ALERTS_SENT = 0
 
     state = load_v0760_state(state_path)
     now = time.time()
@@ -600,7 +743,7 @@ def run_once_v0760(cfg, state_path, force=False):
         if new_failed and (now - last_alert_ts) > cooldown_sec:
             title, content = format_alert(failed)
             at_all = cfg.get('alert', {}).get('at_all_on_fail', False)
-            ok, body = send_im(im_type, cfg, title, content, at_all)
+            ok, body = _send_via(im_type, cfg, title, content, at_all)
             log(f'  [IM] {im_type}: {"OK" if ok else "FAIL: " + body}')
             state['last_alert_ts'] = now
 
@@ -608,7 +751,7 @@ def run_once_v0760(cfg, state_path, force=False):
             recovered_list = [r for r in all_results if f'{r["name"]}:{r.get("port", "")}' in recovered]
             title, content = format_recovery(recovered_list)
             at_all = cfg.get('alert', {}).get('at_all_on_recovery', False)
-            ok, body = send_im(im_type, cfg, title, content, at_all)
+            ok, body = _send_via(im_type, cfg, title, content, at_all)
             log(f'  [RECOVERY IM] {im_type}: {"OK" if ok else "FAIL: " + body}')
 
         state['failed_keys'] = list(failed_keys)
@@ -620,7 +763,7 @@ def run_once_v0760(cfg, state_path, force=False):
             recovered_list = [{'name': k, 'port': ''} for k in prev_failed_keys]
             title, content = format_recovery(recovered_list)
             at_all = cfg.get('alert', {}).get('at_all_on_recovery', False)
-            ok, body = send_im(im_type, cfg, title, content, at_all)
+            ok, body = _send_via(im_type, cfg, title, content, at_all)
             log(f'  [RECOVERY IM] {im_type}: {"OK" if ok else "FAIL: " + body}')
             state['last_alert_ts'] = now
 
@@ -636,11 +779,12 @@ def run_once_v0760(cfg, state_path, force=False):
 def _send_heartbeat(cfg, state, all_results, state_path):
     """V007.63 心跳: 每 N 分钟发一次, 表明监控在跑
 
-    频次: HEARTBEAT_INTERVAL_SEC env var (默认 1800 = 30min)
+    频次: HEARTBEAT_INTERVAL_SEC env 可覆盖, 默认 = config.alert.interval_sec (唯一真源)
     风格: 蓝色卡片, 不 @ 全体, 跟告警区分
     内容: 9 项检查统计 + 上次告警时间 + 任务运行时长
     """
-    interval = int(os.environ.get('HEARTBEAT_INTERVAL_SEC', '1800'))
+    default_interval = alert_interval_sec(cfg)
+    interval = int(os.environ.get('HEARTBEAT_INTERVAL_SEC', str(default_interval)))
     now = time.time()
     last = state.get('last_heartbeat_ts', 0)
     if (now - last) < interval:
@@ -672,25 +816,30 @@ def _send_heartbeat(cfg, state, all_results, state_path):
         lines.append(f'• 滞后项: {", ".join(stale_checks)}')
 
     title = f'[HEARTBEAT] yonaa 监控运行中 ({"正常" if failed == 0 else f"{failed} 项异常"})'
-    ok, body = send_im(im_type, cfg, title, '\n'.join(lines), at_all=False)
+    ok, body = _send_via(im_type, cfg, title, '\n'.join(lines), at_all=False)
     log(f'  [HEARTBEAT] {im_type}: {"OK" if ok else "FAIL: " + body}')
     if ok:
         state['last_heartbeat_ts'] = now
         save_v0760_state(state, state_path)
 
 
-def run_daemon_v0760(cfg, state_path):
-    """守护模式: 每 5 分钟触发一次, 检查项按各自 interval 决定跑不跑"""
-    interval = cfg.get('alert', {}).get('interval_sec', 300)
+def run_daemon_v0760(cfg, state_path, heartbeat_path=None):
+    """守护模式: 按 config.alert.interval_sec 触发, 每轮成功/失败都写 heartbeat"""
+    interval = alert_interval_sec(cfg)
     log(f'[V007.60 DAEMON] 启动, 间隔 {interval}s, 共 {len(CHECKS)} 项检查')
     while True:
         try:
             run_once_v0760(cfg, state_path)
+            if heartbeat_path:
+                write_heartbeat(heartbeat_path, True,
+                                alerts_sent_delta=LAST_RUN_ALERTS_SENT)
         except KeyboardInterrupt:
             log('[DAEMON] Ctrl+C, 退出')
             break
         except Exception as e:
             log(f'[DAEMON ERROR] {e}')
+            if heartbeat_path:
+                write_heartbeat(heartbeat_path, False, error=f'{type(e).__name__}: {e}')
         time.sleep(interval)
 
 
@@ -719,6 +868,8 @@ def main():
     parser.add_argument('--list-checks', action='store_true', help='列出所有 V007.60 检查项')
     parser.add_argument('--check-one', help='只跑指定检查项 (例如 real_health)')
     parser.add_argument('--log-file', help='同时输出到日志文件 (Task Scheduler / no-console 必备)')
+    parser.add_argument('--heartbeat-path', default=None,
+                        help='结构化心跳文件路径 (覆盖 ALERT_HEARTBEAT_PATH / 拓扑派生路径)')
     args = parser.parse_args()
 
     # 打开 log file (如果指定)
@@ -737,13 +888,30 @@ def main():
             _LOG_FILE_HANDLE.close()
         return 0
 
+    # [A5] 心跳路径 (所有退出路径尽量写心跳失败态)
+    try:
+        heartbeat_path = resolve_heartbeat_path(args.heartbeat_path)
+    except Exception as e:
+        log(f'[FAIL] 心跳路径解析失败: {e}')
+        if _LOG_FILE_HANDLE:
+            _LOG_FILE_HANDLE.close()
+        return 2
+
+    def _finish(rc, result_msg=None):
+        if result_msg:
+            try:
+                write_heartbeat(heartbeat_path, False, error=result_msg)
+            except Exception as hb_exc:
+                log(f'[WARN] heartbeat 写入失败: {hb_exc}')
+        if _LOG_FILE_HANDLE:
+            _LOG_FILE_HANDLE.close()
+        return rc
+
     # 加载配置
     if not os.path.exists(args.config):
         log(f'[FAIL] 配置不存在: {args.config}, 请先 --init-config 或拷贝示例')
         _log_to_file(f'[FAIL] 配置不存在: {args.config}')
-        if _LOG_FILE_HANDLE:
-            _LOG_FILE_HANDLE.close()
-        return 2
+        return _finish(2, f'配置不存在: {args.config}')
     with open(args.config, 'r', encoding='utf-8') as f:
         cfg = json.load(f)
 
@@ -752,15 +920,32 @@ def main():
     if args.check_one:
         if args.check_one not in CHECKS:
             log(f'[FAIL] 未知检查项: {args.check_one}')
+            if _LOG_FILE_HANDLE:
+                _LOG_FILE_HANDLE.close()
             return 2
         results = CHECKS[args.check_one]['fn']()
         print(json.dumps(results, indent=2, ensure_ascii=False))
+        if _LOG_FILE_HANDLE:
+            _LOG_FILE_HANDLE.close()
         return 0 if all(r.get('ok') for r in results) else 1
 
+    if args.check_now or args.daemon:
+        # [A5] 已启用通道凭据必须从 env 读取, 缺失 fail-fast 并写心跳失败态
+        try:
+            load_enabled_channel_credentials(cfg)
+        except CredentialError as e:
+            log(f'[FAIL] IM 凭据校验失败 (fail-fast): {e}')
+            return _finish(2, f'CredentialError: {e}')
+
     if args.check_now:
-        rc = run_once_v0760(cfg, state_path, force=args.force)
+        try:
+            rc = run_once_v0760(cfg, state_path, force=args.force)
+            write_heartbeat(heartbeat_path, True, alerts_sent_delta=LAST_RUN_ALERTS_SENT)
+        except Exception as e:
+            log(f'[FAIL] 监控轮次异常: {type(e).__name__}: {e}')
+            return _finish(1, f'{type(e).__name__}: {e}')
     elif args.daemon:
-        run_daemon_v0760(cfg, state_path)
+        run_daemon_v0760(cfg, state_path, heartbeat_path=heartbeat_path)
         rc = 0
     else:
         parser.print_help()
