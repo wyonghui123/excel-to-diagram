@@ -8,10 +8,13 @@
   - 简单 retry (transient 错误重试 2 次)
 
 API:
-  yexec(cmd, port=19200, secret=None, timeout=60) -> dict
-  yupload(local_path, remote_path, port=19200, secret=None) -> dict
-  yuploaderun(local_path, remote_path='/tmp/agent.py', port=19200) -> dict
+  yexec(cmd, port=None, secret=None, timeout=60) -> dict       # 默认端口 = 拓扑 staging core_service
+  yupload(local_path, remote_path, port=None, secret=None) -> dict
+  yuploaderun(local_path, remote_path='/tmp/agent.py', port=None) -> dict
   sleep_between() -> None
+
+环境事实（host / 端口）来自 tools/config/deploy_topology.yaml；
+secret 只从环境变量注入（12-Factor），仓库不保存明文。
 
 用法:
   from tools.yonaa_exec import yexec, yuploaderun
@@ -24,31 +27,84 @@ API:
 import hashlib
 import http.client
 import os
+import sys
 import time
 import urllib.parse
 
-HOST = '172.20.59.7'
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-# 已知 secret 列表 (按优先级: prod 优先于 staging)
-KNOWN_SECRETS = {
-    'prod_write':  'v007.52-core-write',
-    'prod_admin':  'v007.52-core-admin',
-    'prod_read':   'v007.52-core-read',
-    'prod_single': 'v007.52-core',           # 单 secret 模式
-    'infra':       'v007.35-infra',          # log_service
-    'staging':     'staging-v007.49-d',      # staging 启动脚本里写的
-}
+_TARGET_CACHE = {}
 
-# 已知端口 (按用途)
+
+def _target(env='production'):
+    """经统一加载器读取环境拓扑（按环境缓存）。"""
+    t = _TARGET_CACHE.get(env)
+    if t is None:
+        from tools.lib.deploy_topology import DeployTarget
+        t = DeployTarget.from_name(env)
+        _TARGET_CACHE[env] = t
+    return t
+
+
+def _service(env, name):
+    svc = _target(env).service(name)
+    if not isinstance(svc, dict) or 'port' not in svc:
+        raise KeyError(f"deploy_topology[{env}].services 缺少 {name}.port")
+    return svc
+
+
+def _port(env, name):
+    return int(_service(env, name)['port'])
+
+
+# 环境事实唯一真源 = tools/config/deploy_topology.yaml
+HOST = _target('production').host or _target('staging').host
+
+# 已知端口 (按用途，全部由拓扑派生)
 KNOWN_PORTS = {
-    'observability': 9201,    # 探活 + upload (无 exec)
-    'core_prod':     9200,    # prod core_service
-    'core_staging':  19200,   # staging core_service
-    'log_prod':      9101,    # prod log_service
-    'log_staging':   19101,   # staging log_service
-    'frontend':      8081,    # 前端 (无 token)
-    'backend':       3011,    # backend (无 token)
+    'observability': _port('production', 'observability_service'),
+    'core_prod':     _port('production', 'core_service'),
+    'core_staging':  _port('staging', 'core_service'),
+    'log_prod':      _port('production', 'log_service'),
+    'log_staging':   _port('staging', 'log_service'),
+    'frontend':      _port('production', 'unified'),
+    'backend':       _port('production', 'backend'),
 }
+
+# secret alias → 环境变量候选（12-Factor: 仓库不保存明文密钥）
+_SECRET_ENV_CANDIDATES = {
+    'prod_write':  ('YONAA_PROD_WRITE_SECRET', 'CORE_SERVICE_SECRET', 'YONAA_SECRET', 'PROD_GW_SECRET'),
+    'prod_admin':  ('YONAA_PROD_ADMIN_SECRET', 'CORE_SERVICE_SECRET', 'YONAA_SECRET', 'PROD_GW_SECRET'),
+    'prod_read':   ('YONAA_PROD_READ_SECRET', 'CORE_SERVICE_SECRET', 'YONAA_SECRET', 'PROD_GW_SECRET'),
+    'prod_single': ('YONAA_PROD_SECRET', 'CORE_SERVICE_SECRET', 'YONAA_SECRET', 'PROD_GW_SECRET'),
+    'infra':       ('YONAA_INFRA_SECRET', 'CORE_SERVICE_SECRET', 'YONAA_SECRET'),
+    'staging':     ('YONAA_STAGING_SECRET', 'STAGING_CORE_SECRET', 'CORE_SERVICE_SECRET',
+                    'YONAA_SECRET', 'STAGING_GW_SECRET'),
+}
+
+
+class _SecretAliasMap(dict):
+    """alias → secret 解析映射：取值时从环境变量注入，缺失即报错（不回落明文）。"""
+
+    def __init__(self):
+        super().__init__({k: k for k in _SECRET_ENV_CANDIDATES})
+
+    def __getitem__(self, alias):
+        candidates = _SECRET_ENV_CANDIDATES.get(alias)
+        if candidates is None:
+            raise KeyError(alias)
+        for env_name in candidates:
+            v = (os.environ.get(env_name) or '').strip()
+            if v:
+                return v
+        raise KeyError(
+            f"secret alias '{alias}' 需要环境变量注入（候选: {', '.join(candidates)}）；"
+            "仓库禁止明文密钥，请在运行环境设置后重试")
+
+
+KNOWN_SECRETS = _SecretAliasMap()
 
 
 def _gen_tokens(secret, count=3):
@@ -107,18 +163,16 @@ def _classify_error(status, body):
 
 
 def _resolve_secret(secret):
-    """解析 secret: alias → 实际值; env 覆盖; None → 报错"""
+    """解析 secret: None → env 注入; alias → env 注入（缺失即 KeyError）; 否则按运行时传入值。"""
     if secret is None:
-        # 优先 env
         for env_name in ('YONAA_SECRET', 'CORE_SERVICE_SECRET'):
-            v = os.environ.get(env_name)
+            v = (os.environ.get(env_name) or '').strip()
             if v:
                 return v
-        # fallback 到 known dict
         return KNOWN_SECRETS['prod_write']
-    if secret in KNOWN_SECRETS:
+    if secret in _SECRET_ENV_CANDIDATES:
         return KNOWN_SECRETS[secret]
-    return secret  # 当作明文 secret
+    return secret  # 调用方运行时传入的显式值
 
 
 def sleep_between(sec=None):
@@ -128,13 +182,13 @@ def sleep_between(sec=None):
     time.sleep(sec)
 
 
-def yexec(cmd, port=19200, secret=None, timeout=60, retries=2, bg=False):
+def yexec(cmd, port=KNOWN_PORTS['core_staging'], secret=None, timeout=60, retries=2, bg=False):
     """GET /api/exec?cmd=...&token=...
 
     Args:
         cmd: 要执行的命令 (不要 'cd X &&', 应该用 'bash -c "cd X && ..."')
-        port: 端口 (默认 19200 staging core_service)
-        secret: secret 字符串 / alias / None (None 时从 env/KNOWN_SECRETS 取)
+        port: 端口 (默认取拓扑 staging core_service)
+        secret: secret 字符串 / alias / None (None 时从环境变量注入)
         timeout: 命令超时 (秒, max 120)
         retries: 重试次数 (transient 错误: 429 / network)
         bg: 后台跑 (返回 Popen pid, 不等结果; 启服务用)
@@ -174,14 +228,14 @@ def yexec(cmd, port=19200, secret=None, timeout=60, retries=2, bg=False):
     return {'error': True, **last_err}
 
 
-def yupload(local_path, remote_path, port=19200, secret=None, timeout=120):
+def yupload(local_path, remote_path, port=KNOWN_PORTS['core_staging'], secret=None, timeout=120):
     """POST /api/upload?path=...&token=...
 
     Args:
         local_path: 本地文件路径
         remote_path: 远端路径 (受 ALLOWED_DIRS 限制)
-        port: 端口
-        secret: secret
+        port: 端口 (默认取拓扑 staging core_service)
+        secret: secret 字符串 / alias / None (None 时从环境变量注入)
         timeout: 超时
 
     Returns:
@@ -210,7 +264,7 @@ def yupload(local_path, remote_path, port=19200, secret=None, timeout=120):
     return {'error': True, 'error_class': 'auth', 'reason': 'all tokens 403'}
 
 
-def yuploaderun(local_path, remote_path='/tmp/agent.py', port=19200, secret=None, cleanup=True):
+def yuploaderun(local_path, remote_path='/tmp/agent.py', port=KNOWN_PORTS['core_staging'], secret=None, cleanup=True):
     """上传脚本 + 执行 + 清理 (一步到位)
 
     Returns:
@@ -229,22 +283,21 @@ def yuploaderun(local_path, remote_path='/tmp/agent.py', port=19200, secret=None
 # ============== 便捷入口 ==============
 
 if __name__ == '__main__':
-    import sys
     if len(sys.argv) < 2:
         print('Usage:')
-        print('  python tools/yonaa_exec.py exec <cmd> [port=19200] [secret=prod_write]')
-        print('  python tools/yonaa_exec.py upload <local> <remote> [port=19200]')
+        print('  python tools/yonaa_exec.py exec <cmd> [port] [secret_alias]')
+        print('  python tools/yonaa_exec.py upload <local> <remote> [port]')
         print('  python tools/yonaa_exec.py probe <port>')
         sys.exit(1)
     op = sys.argv[1]
     if op == 'exec':
         cmd = sys.argv[2]
-        port = int(sys.argv[3]) if len(sys.argv) > 3 else 19200
-        secret = sys.argv[4] if len(sys.argv) > 4 else 'prod_write'
+        port = int(sys.argv[3]) if len(sys.argv) > 3 else KNOWN_PORTS['core_staging']
+        secret = sys.argv[4] if len(sys.argv) > 4 else None
         print(yexec(cmd, port=port, secret=secret))
     elif op == 'upload':
         local, remote = sys.argv[2], sys.argv[3]
-        port = int(sys.argv[4]) if len(sys.argv) > 4 else 19200
+        port = int(sys.argv[4]) if len(sys.argv) > 4 else KNOWN_PORTS['core_staging']
         print(yupload(local, remote, port=port))
     elif op == 'probe':
         port = int(sys.argv[2])

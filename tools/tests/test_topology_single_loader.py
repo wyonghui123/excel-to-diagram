@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """A10 守卫：环境事实单一加载器。
 
-执行器 / 上传 / 健康检查 / 监控生成器 / 备份闭环中：
+执行器 / 上传 / 健康检查 / 监控生成器 / 备份闭环 / 告警链中：
 - 不得出现生产 host 或 staging/production 端口字面量；
 - 不得直接 yaml.safe_load(deploy_topology.yaml)；
 - 必须经 tools/lib/deploy_topology.py（DeployTarget / topology show）读取；
@@ -27,6 +27,12 @@ EXECUTOR_FILES = {
     'scripts/health-check.sh': ROOT / 'scripts' / 'health-check.sh',
     'tools/gen_monitoring_targets.py': ROOT / 'tools' / 'gen_monitoring_targets.py',
     'tools/lib/backup_ops.py': ROOT / 'tools' / 'lib' / 'backup_ops.py',
+    # [2026-12-17 A5/A10] 告警链同样不得硬编码环境事实或明文凭据
+    'tools/alert_monitor.py': ROOT / 'tools' / 'alert_monitor.py',
+    'tools/alert_monitor_v0760.py': ROOT / 'tools' / 'alert_monitor_v0760.py',
+    'tools/check_alert_monitor_health.py': ROOT / 'tools' / 'check_alert_monitor_health.py',
+    'tools/yonaa_exec.py': ROOT / 'tools' / 'yonaa_exec.py',
+    'tools/remote_capability_probe.py': ROOT / 'tools' / 'remote_capability_probe.py',
 }
 
 PROD_HOST_LITERAL = '172.20.59.7'
@@ -89,6 +95,16 @@ def test_executors_use_single_loader():
     assert 'from lib.deploy_topology import DeployTarget' in backup
     assert 'DeployTarget.from_name' in backup
 
+    for rel in (
+        'tools/alert_monitor.py',
+        'tools/alert_monitor_v0760.py',
+        'tools/yonaa_exec.py',
+        'tools/remote_capability_probe.py',
+    ):
+        text = _read(rel)
+        assert 'DeployTarget' in text and 'from_name' in text, \
+            f'{rel} 未使用 DeployTarget 统一加载器'
+
 
 def _collect_ports(obj, out):
     if isinstance(obj, dict):
@@ -120,6 +136,25 @@ def test_topology_env_ports_not_duplicated_as_constants():
             if _port_regex(port).search(text):
                 violations.append(f'{rel}: 环境端口 {port}')
     assert violations == [], '\n'.join(violations)
+
+
+def test_scan_all_covers_alert_chain_with_no_hits():
+    """A6/A10: --scan-all 必须覆盖告警链，且告警链当前 0 命中（防假绿）。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.validate_deploy_topology import SCAN_TARGET_FILES, scan_repo
+    alert_chain = (
+        'tools/alert_monitor.py',
+        'tools/alert_monitor_v0760.py',
+        'tools/check_alert_monitor_health.py',
+        'tools/yonaa_exec.py',
+        'tools/remote_capability_probe.py',
+    )
+    missing = [rel for rel in alert_chain if rel not in SCAN_TARGET_FILES]
+    assert missing == [], f'SCAN_TARGET_FILES 未覆盖告警链: {missing}'
+    files, hits = scan_repo()
+    alert_hits = [h for h in hits if h.get('file') in alert_chain]
+    assert alert_hits == [], f'告警链存在硬编码/明文命中: {alert_hits}'
 
 
 def test_local_dev_ports_allowed_only_in_ports_json():

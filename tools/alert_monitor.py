@@ -56,20 +56,42 @@ import urllib.parse
 DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'alert_monitor_config.json')
 
 # yonaa 端点 (与 core_service / log_service 通信)
-# yonaa 端点 (与 core_service / log_service 通信)
 # 注意: core_service 用 401/403 (认证失败) 也算 OK, 因为端口活着
-YONAA_PROBE = {
-    'log_service_prod': ('172.20.59.7', 9101, '/api/health'),
-    'log_service_staging': ('172.20.59.7', 19101, '/api/health'),
-    'core_service_prod': ('172.20.59.7', 9200, '/'),  # core_service 没 /api/health, 用 /
-    'core_service_staging': ('172.20.59.7', 19200, '/'),
-    'frontend': ('172.20.59.7', 8081, '/'),
-    # [FIX 2026-09-03] prod backend 实际端口 5001 (3011 为 2026-07 临时方案已废弃),
-    # 且 .env_global 合规绑定 172.20.59.7, 必须打该 IP 而非 127.0.0.1
-    'backend': ('172.20.59.7', 5001, '/api/v1/enum-types'),
-    'prod_api_via_gateway': ('172.20.59.7', 8081, '/api/v1/enum-types'),
-    'observability': ('172.20.59.7', 9201, '/'),
-}
+# [2026-12-17 A5] 环境事实唯一真源 = tools/config/deploy_topology.yaml
+def _build_yonaa_probe() -> dict:
+    """从 deploy_topology 派生探测项（host/端口/控制面全覆盖）。"""
+    try:
+        from lib.deploy_topology import DeployTarget
+    except ImportError:
+        from tools.lib.deploy_topology import DeployTarget
+
+    prod = DeployTarget.from_name('production')
+    staging = DeployTarget.from_name('staging')
+
+    def _cp(t, name):
+        svc = (t.control_plane_services() or {}).get(name) or {}
+        return svc.get('port')
+
+    probes = {
+        'log_service_prod': (prod.host, _cp(prod, 'log_service'), '/api/health'),
+        'log_service_staging': (staging.host, _cp(staging, 'log_service'), '/api/health'),
+        'core_service_prod': (prod.host, _cp(prod, 'core_service'), '/'),  # core_service 没 /api/health, 用 /
+        'core_service_staging': (staging.host, _cp(staging, 'core_service'), '/'),
+        'frontend': (prod.host, prod.service('unified')['port'], '/'),
+        'backend': (prod.host, prod.service('backend')['port'], '/api/v1/enum-types'),
+        'prod_api_via_gateway': (prod.host, prod.service('unified')['port'], '/api/v1/enum-types'),
+        'observability': (prod.host, _cp(prod, 'observability_service'), '/'),
+    }
+    # 控制面全覆盖: ops_scheduler / health_supervisor 纳入告警（未监听项在拓扑有 status 标记，但必须可见）
+    for env_label, t in (('prod', prod), ('staging', staging)):
+        for svc_name in ('ops_scheduler', 'health_supervisor'):
+            port = _cp(t, svc_name)
+            if port is not None:
+                probes[f'{svc_name}_{env_label}'] = (t.host, port, '/')
+    return {k: v for k, v in probes.items() if v[1] is not None}
+
+
+YONAA_PROBE = _build_yonaa_probe()
 
 # 复用的 probe 函数 (从 remote_capability_probe 借)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -395,8 +417,8 @@ def check_systemd_via_agent() -> list:
         # 我们重新调 probe 拿端口状态
         results = []
         log_ports = [
-            (9101, 'prod log_service'),
-            (19101, 'staging log_service'),
+            (YONAA_PROBE['log_service_prod'][1], 'prod log_service'),
+            (YONAA_PROBE['log_service_staging'][1], 'staging log_service'),
         ]
         for port, label in log_ports:
             r = probe_port(port, label)
@@ -414,8 +436,8 @@ def check_log_service_via_agent() -> list:
     try:
         results = []
         log_ports = [
-            (9101, 'prod log_service'),
-            (19101, 'staging log_service'),
+            (YONAA_PROBE['log_service_prod'][1], 'prod log_service'),
+            (YONAA_PROBE['log_service_staging'][1], 'staging log_service'),
         ]
         alive = 0
         for port, label in log_ports:
@@ -428,7 +450,7 @@ def check_log_service_via_agent() -> list:
         try:
             from yonaa_exec import yexec
             r = yexec('bash -c "ps -ef | grep log_service | grep -v grep || echo NO_PROCESS"',
-                      port=9200, secret='prod_write', timeout=10)
+                      port=YONAA_PROBE['core_service_prod'][1], secret=None, timeout=10)
             out = (r.get('stdout') or '').strip()
             if 'NO_PROCESS' in out or not out:
                 results.append({'name': 'log_service:process', 'port': 0, 'ok': False, 'msg': 'no log_service process on server'})
@@ -445,7 +467,7 @@ def format_alert(failed: list) -> tuple:
 
     lines = ['**yonaa 端服务异常告警**', '']
     for f in failed:
-        ok_mark = '✓' if f.get('ok') else '✗'
+        ok_mark = 'OK' if f.get('ok') else 'FAIL'
         name = f.get('name', '?')
         msg = f.get('msg', '?')
         port = f.get('port', '')
@@ -462,7 +484,7 @@ def format_recovery(recovered: list) -> tuple:
     title = f'[OK] yonaa 全部恢复 ({len(recovered)})'
     lines = ['**yonaa 端服务已恢复**', '']
     for f in recovered:
-        lines.append(f'- ✓ {f.get("name", "?")} (port {f.get("port", "?")})')
+        lines.append(f'- OK {f.get("name", "?")} (port {f.get("port", "?")})')
     lines.append('')
     lines.append(f'恢复时间: {time.strftime("%Y-%m-%d %H:%M:%S")}')
     return title, '\n'.join(lines)
@@ -701,12 +723,12 @@ def main():
     # 模拟失败
     if args.simulate_fail:
         title = '[ALERT] yonaa 服务异常 (模拟)'
-        content = '''这是 agent 端模拟的告警, 用于验证推送链路.
+        content = f'''这是 agent 端模拟的告警, 用于验证推送链路.
 
-**场景**: 模拟 log_service 9101 端口死掉
+**场景**: 模拟 log_service {YONAA_PROBE['log_service_prod'][1]} 端口死掉
 
 - 服务: log_service_prod
-- 端口: 9101
+- 端口: {YONAA_PROBE['log_service_prod'][1]}
 - 期望: 5 分钟内能 @all 推送告警
 - 验证: 手机应收到红色卡片, 标题 [ALERT]'''
 

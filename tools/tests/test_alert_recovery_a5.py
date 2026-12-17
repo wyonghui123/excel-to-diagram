@@ -186,6 +186,22 @@ def test_check_heartbeat_fresh_never_succeeded(tmp_path):
     assert ok is False and 'last_success_at' in msg
 
 
+def test_check_heartbeat_present_uses_stale_sec(tmp_path):
+    """回归: HEARTBEAT_STALE_SEC 未定义导致 Check 3 抛 NameError。"""
+    now_dt = datetime.now()
+    now = now_dt.timestamp()
+    log = tmp_path / 'monitor.log'
+    recent = (now_dt - timedelta(seconds=30)).strftime('%Y-%m-%d %H:%M:%S')
+    log.write_text(f'[{recent}] [HEARTBEAT-V00786F] alive\n', encoding='utf-8')
+    ok, msg = camh.check_heartbeat_present(str(log), now, 180)
+    assert ok is True, msg
+
+    old = (now_dt - timedelta(seconds=700)).strftime('%Y-%m-%d %H:%M:%S')
+    log.write_text(f'[{old}] [HEARTBEAT-V00786F] alive\n', encoding='utf-8')
+    ok, msg = camh.check_heartbeat_present(str(log), now, 180)
+    assert ok is False and '180' in msg
+
+
 def test_reverse_alert_uses_independent_webhook(monkeypatch, tmp_path):
     seen = {}
 

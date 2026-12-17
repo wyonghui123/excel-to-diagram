@@ -117,8 +117,8 @@ def check_log_recent(log_path: str, now: float) -> Tuple[bool, str]:
     return True, f'log 最新: {age}s 前'
 
 
-def check_heartbeat_present(log_path: str, now: float) -> Tuple[bool, str]:
-    """Check 3: [HEARTBEAT-V00786F] line within HEARTBEAT_STALE_SEC"""
+def check_heartbeat_present(log_path: str, now: float, stale_sec: int) -> Tuple[bool, str]:
+    """Check 3: [HEARTBEAT-V00786F] line within stale_sec (2 × alert.interval_sec)"""
     tail = read_log_tail(log_path, max_bytes=100000)
     if not tail:
         return False, 'log 为空'
@@ -134,8 +134,8 @@ def check_heartbeat_present(log_path: str, now: float) -> Tuple[bool, str]:
     if last_heartbeat_ts is None:
         return False, 'log 中无 [HEARTBEAT-V00786F] 标记 (V007.86g 必须有)'
     age = int(now - last_heartbeat_ts)
-    if age > HEARTBEAT_STALE_SEC:
-        return False, f'HEARTBEAT 滞后: {age}s 前 (> {HEARTBEAT_STALE_SEC}s)'
+    if age > stale_sec:
+        return False, f'HEARTBEAT 滞后: {age}s 前 (> {stale_sec}s)'
     return True, f'HEARTBEAT 最新: {age}s 前'
 
 
@@ -348,7 +348,7 @@ V007.86g 检查项 (5 项, 失败 -> 飞书告警):
         ('heartbeat_fresh', check_heartbeat_fresh, (heartbeat_path, now, stale_sec)),
         ('log_exists', check_log_exists, (args.log,)),
         ('log_recent', check_log_recent, (args.log, now)),
-        ('heartbeat_present', check_heartbeat_present, (args.log, now)),
+        ('heartbeat_present', check_heartbeat_present, (args.log, now, stale_sec)),
         ('no_error_patterns', check_no_error_patterns, (args.log,)),
         ('state_recent', check_state_recent, (args.state, now)),
     ]

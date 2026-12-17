@@ -82,6 +82,8 @@ staging:
     backup_offsite_root: /opt/app/backups/offsite/staging
     log_root: /opt/app/staging/logs
     state_root: /var/lib/excel-to-diagram/staging
+    backend_log: /opt/app/staging/logs/backend.log
+    core_service_log: /var/log/core_service_staging.log
 
   # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: staging 由 staging_services.sh 管理)
   services:
@@ -215,6 +217,8 @@ production:
     backup_offsite_root: /opt/app/backups/offsite/production
     log_root: /var/log/excel-to-diagram/production
     state_root: /var/lib/excel-to-diagram/production
+    backend_log: /opt/app/shared/logs/backend.log
+    core_service_log: /var/log/core_service.log
 
   # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: prod systemd 单元)
   services:

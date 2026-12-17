@@ -202,6 +202,46 @@ except ImportError:
 # ============================================================
 # V007.60 检查项注册表
 # ============================================================
+# [2026-12-17 A5] 环境事实唯一真源 = tools/config/deploy_topology.yaml
+_TARGET_CACHE = {}
+
+
+def _target(env: str):
+    """经统一加载器读取环境拓扑（按环境缓存）。"""
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    t = _TARGET_CACHE.get(env)
+    if t is None:
+        from tools.lib.deploy_topology import DeployTarget
+        t = DeployTarget.from_name(env)
+        _TARGET_CACHE[env] = t
+    return t
+
+
+def _log_service_endpoints():
+    """[(host, port, label)] —— prod/staging log_service，全部由拓扑派生。"""
+    out = []
+    for env, label in (('production', 'prod'), ('staging', 'staging')):
+        t = _target(env)
+        svc = (t.control_plane_services() or {}).get('log_service') or {}
+        out.append((t.host, int(svc['port']), label))
+    return out
+
+
+def _core_service_port(env: str) -> int:
+    t = _target(env)
+    return int((t.control_plane_services() or {})['core_service']['port'])
+
+
+def _err_log_targets(path_key: str):
+    """[(log_path, label, core_port)] —— 日志路径来自拓扑 paths，端口来自 control_plane。"""
+    return [
+        (_target('production').paths[path_key], 'prod', _core_service_port('production')),
+        (_target('staging').paths[path_key], 'staging', _core_service_port('staging')),
+    ]
+
+
 # 通用 helper
 def _http_get_local(host, port, path, timeout=5):
     """直接 HTTP GET (用于调 log_service 自己的端点)"""
@@ -227,8 +267,8 @@ def check_real_health():
     端口 200 不代表业务 ok. /api/health 返回 {"ok": true} 才算真健康.
     """
     results = []
-    for port, label in [(9101, 'prod'), (19101, 'staging')]:
-        status, body = _http_get_local('172.20.59.7', port, '/api/health', timeout=4)
+    for host, port, label in _log_service_endpoints():
+        status, body = _http_get_local(host, port, '/api/health', timeout=4)
         name = f'real_health:log_service:{label}'
         if status == 0:
             results.append({'name': name, 'ok': False, 'msg': f'connect fail: {body[:60]}'})
@@ -254,9 +294,9 @@ def check_real_health():
 def check_db_health():
     """Layer 2 [15min] - SQLite 完整性检查 (直接调 log_service HTTP, 不用 SSH)"""
     results = []
-    for ls_port, label in [(9101, 'prod'), (19101, 'staging')]:
+    for host, ls_port, label in _log_service_endpoints():
         name = f'db_health:log_service:{label}'
-        status, body = _http_get_local('172.20.59.7', ls_port, '/api/db/health', timeout=8)
+        status, body = _http_get_local(host, ls_port, '/api/db/health', timeout=8)
         if status != 200:
             results.append({'name': name, 'ok': False, 'msg': f'HTTP {status} body={body[:120]}'})
             continue
@@ -284,9 +324,9 @@ def check_db_health():
 def check_db_can_write():
     """Layer 1 [5min] - SQLite 是否可写 (锁/权限/磁盘)"""
     results = []
-    for port, label in [(9101, 'prod'), (19101, 'staging')]:
+    for host, port, label in _log_service_endpoints():
         name = f'db_can_write:log_service:{label}'
-        status, body = _http_get_local('172.20.59.7', port, '/api/db/can_write', timeout=5)
+        status, body = _http_get_local(host, port, '/api/db/can_write', timeout=5)
         if status != 200:
             results.append({'name': name, 'ok': False, 'msg': f'HTTP {status} body={body[:80]}'})
             continue
@@ -310,9 +350,9 @@ def check_disk_errors():
     if not HAS_YEXEC:
         return [{'name': 'disk_errors', 'ok': False, 'msg': 'yonaa_exec unavailable'}]
     results = []
-    for port, label in [(9101, 'prod'), (19101, 'staging')]:
+    for host, port, label in _log_service_endpoints():
         name = f'disk_errors:log_service:{label}'
-        status, body = _http_get_local('172.20.59.7', port, '/api/disk/errors', timeout=5)
+        status, body = _http_get_local(host, port, '/api/disk/errors', timeout=5)
         if status != 200:
             results.append({'name': name, 'ok': False, 'msg': f'HTTP {status}'})
             continue
@@ -338,9 +378,9 @@ def check_disk_check():
     if not HAS_YEXEC:
         return [{'name': 'disk_check', 'ok': False, 'msg': 'yonaa_exec unavailable'}]
     results = []
-    for port, label in [(9101, 'prod'), (19101, 'staging')]:
+    for host, port, label in _log_service_endpoints():
         name = f'disk_check:log_service:{label}'
-        status, body = _http_get_local('172.20.59.7', port, '/api/disk/check', timeout=8)
+        status, body = _http_get_local(host, port, '/api/disk/check', timeout=8)
         if status != 200:
             results.append({'name': name, 'ok': False, 'msg': f'HTTP {status}'})
             continue
@@ -365,9 +405,9 @@ def check_disk_check():
 def check_disk_usage():
     """Layer 3 [30min] - 磁盘使用率 (从 /api/system 取)"""
     results = []
-    for port, label in [(9101, 'prod'), (19101, 'staging')]:
+    for host, port, label in _log_service_endpoints():
         name = f'disk_usage:log_service:{label}'
-        status, body = _http_get_local('172.20.59.7', port, '/api/system', timeout=5)
+        status, body = _http_get_local(host, port, '/api/system', timeout=5)
         if status != 200:
             results.append({'name': name, 'ok': False, 'msg': f'HTTP {status}'})
             continue
@@ -405,13 +445,13 @@ def check_journal_errors():
         return [{'name': 'journal_errors', 'ok': False, 'msg': 'yonaa_exec unavailable'}]
     results = []
     for unit_suffix, label, core_port in [
-        ('log_service_prod', 'prod', 9200),
-        ('log_service_staging', 'staging', 19200),
+        ('log_service_prod', 'prod', _core_service_port('production')),
+        ('log_service_staging', 'staging', _core_service_port('staging')),
     ]:
         name = f'journal_errors:{label}'
         r = yexec(
             f"journalctl -u {unit_suffix}.service --since '5 minutes ago' --no-pager 2>&1 | grep -cE '(Traceback|ERROR|CRITICAL|FATAL)'",
-            port=core_port, secret='prod_write', timeout=12)
+            port=core_port, secret=None, timeout=12)
         if r.get('error'):
             results.append({'name': name, 'ok': False, 'msg': f"exec fail: {r.get('reason', r)[:80]}"})
             sleep_between()
@@ -453,7 +493,7 @@ _IGNORED_EXC = {
 _IGNORED_PATHS = ('/health', '/api/health', '/favicon.ico')
 
 
-def _v0761_upload_filter(log_path: str, minutes: int, port: int = 9200) -> dict:
+def _v0761_upload_filter(log_path: str, minutes: int, port: int = None) -> dict:
     """Upload + run a Python filter script to yonaa, return stdout."""
     import tempfile as _tmp
     script_content = (
@@ -488,11 +528,13 @@ def _v0761_upload_filter(log_path: str, minutes: int, port: int = 9200) -> dict:
     try:
         from yonaa_exec import yupload as _yu
         remote_script = '/tmp/_v0761_filter.py'
-        up = _yu(local_script, remote_path=remote_script, port=port, secret='prod_write')
+        if port is None:
+            port = _core_service_port('production')
+        up = _yu(local_script, remote_path=remote_script, port=port, secret=None)
         if up.get('error'):
             return up
         r = yexec(f'python3 {remote_script} {log_path}; rm -f {remote_script}',
-                  port=port, secret='prod_write', timeout=20)
+                  port=port, secret=None, timeout=20)
         return r
     finally:
         try:
@@ -563,16 +605,12 @@ def _v0761_parse_core_service(lines: list) -> dict:
 def check_backend_err():
     """L1 [5min] - backend.log 最近 5min 的 5xx + Traceback (按接口分组)
 
-    prod:   /opt/app/shared/logs/backend.log
-    staging: /opt/app/staging/logs/backend.log
+    日志路径来自拓扑 paths.backend_log，端口来自 control_plane.core_service。
     """
     if not HAS_YEXEC:
         return [{'name': 'backend_err', 'ok': False, 'msg': 'yonaa_exec unavailable'}]
     results = []
-    targets = [
-        ('/opt/app/shared/logs/backend.log', 'prod', 9200),
-        ('/opt/app/staging/logs/backend.log', 'staging', 19200),
-    ]
+    targets = _err_log_targets('backend_log')
     threshold = int(os.environ.get('BACKEND_ERR_THRESHOLD', '3'))
     for log_path, label, port in targets:
         name = f'backend_err:{label}'
@@ -604,10 +642,7 @@ def check_core_service_err():
     if not HAS_YEXEC:
         return [{'name': 'core_service_err', 'ok': False, 'msg': 'yonaa_exec unavailable'}]
     results = []
-    targets = [
-        ('/var/log/core_service.log', 'prod', 9200),
-        ('/var/log/core_service_staging.log', 'staging', 19200),
-    ]
+    targets = _err_log_targets('core_service_log')
     threshold = int(os.environ.get('CORE_SVC_ERR_THRESHOLD', '1'))
     for log_path, label, port in targets:
         name = f'core_service_err:{label}'
@@ -870,7 +905,7 @@ def _send_heartbeat(cfg, state, all_results, state_path):
     lines = [
         f'**yonaa 监控心跳**',
         '',
-        f'✓ 9 项检查通过 / 共 {total} 个子项 (failed: {failed})',
+        f'OK 9 项检查通过 / 共 {total} 个子项 (failed: {failed})',
         f'• 上次告警: {time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(state.get("last_alert_ts", 0))) if state.get("last_alert_ts") else "无"}',
         f'• 任务已运行: {int((now - state.get("started_ts", now))/3600)}h (Task Scheduler 持久化)',
         f'• 当前模式: {"异常" if failed else "全部健康"}',
