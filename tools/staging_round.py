@@ -72,6 +72,15 @@ try:
 except Exception:
     pass
 
+# ---- [2026-12-17 A7] 发布包部署端校验 ----
+def verify_release_artifact(path, *, require_pg_marker: bool = True):
+    """部署端校验发布包/解包目录 MANIFEST.sha256（唯一实现 = lib/release_manifest）。"""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    from lib.release_manifest import verify_path
+    return verify_path(Path(path), require_pg_marker=require_pg_marker)
+
+
 # ---- 常量 ----
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = REPO / 'tools'
@@ -1881,6 +1890,16 @@ def cmd_prod_deploy(args):
       7. introspect: 远端 import 验证模块实际加载路径
       8. 端点验收 (ADMIN_USERNAME / ADMIN_PASSWORD 真实登录, 12-Factor 环境变量注入)
     """
+    # [2026-12-17 A7] 若指定发布包/解包目录，先做 MANIFEST 完整性校验（不通过 fail-closed）
+    release_artifact = getattr(args, 'release_artifact', None)
+    if release_artifact:
+        res = verify_release_artifact(release_artifact)
+        if not res.ok:
+            print(f'[ABORT] 发布包 MANIFEST 校验失败: {release_artifact}')
+            for v in res.violations[:20]:
+                print(f'  - [{v.kind}] {v}')
+            sys.exit(1)
+        print(f'[MANIFEST] OK files={res.file_count} sha={res.manifest_sha256[:12]}')
     use_prod_gateway()
     plt_files = [f for f in (args.files or []) if f]
     app_ids = [a for a in (getattr(args, 'apps', None) or []) if a]
@@ -2508,6 +2527,8 @@ def main():
     # ---- prod 子命令 (2.1 2026-09-15: 一站式 prod 部署/验收/状态/回滚) ----
     p_pp = sub.add_parser('prod-preflight', help='[prod] 部署前 4 项 sanity check (port/service/DB/落后 commits)')
     p_pd = sub.add_parser('prod-deploy', help='[prod] 一站式 prod 部署 (preflight+upload+restart+introspect+端点)')
+    p_pd.add_argument('--release-artifact', default=None,
+                      help='[A7] 发布包 zip 或解包目录（先校验 MANIFEST.sha256）')
     # [2026-09-18 P0-3] nargs='*' 兼容 PowerShell 数组 (nargs='+' 必须至少 1 个,
     # PowerShell 传入 @() 空数组 + 引号字符串会被当作单个 arg). default=None 改 []
     # 让代码层做"至少 1 个 .py"的校验, 而不是 argparse 强制 (后者在 PS 下报错不友好).

@@ -73,6 +73,34 @@ def _local_md5(path: Path) -> str:
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
+def verify_release_artifact(local: Path) -> tuple:
+    """[2026-12-17 A7] 上传前校验发布包 MANIFEST.sha256（仅 deploy-v*.zip 或含清单目录）。
+
+    返回 (ok, message)；非发布包产物直接放行。
+    """
+    import zipfile
+    from lib.release_manifest import verify_path
+
+    is_release = False
+    if local.is_dir():
+        is_release = (local / 'MANIFEST.sha256').is_file()
+    elif local.is_file() and local.suffix.lower() == '.zip' and local.name.startswith('deploy-v'):
+        is_release = True
+    elif local.is_file() and local.suffix.lower() == '.zip':
+        try:
+            with zipfile.ZipFile(local, 'r') as zf:
+                is_release = any(Path(n).name == 'MANIFEST.sha256' for n in zf.namelist())
+        except Exception:
+            is_release = False
+    if not is_release:
+        return True, ''
+    res = verify_path(local, require_pg_marker=True)
+    if res.ok:
+        return True, f'MANIFEST ok files={res.file_count} sha={res.manifest_sha256[:12]}'
+    detail = '; '.join(f'{v.path}: {v.message}' for v in res.violations[:8])
+    return False, f'MANIFEST 校验失败 ({len(res.violations)} 项): {detail}'
+
+
 def _abs_path(lp: str) -> Path:
     """相对路径归一化: 先按 CWD, 再按 repo 根 (tools/ 上一级).
 
@@ -345,6 +373,25 @@ def cmd_upload(args, target: DeployTarget) -> int:
         _drift_count = 0
         _ok = True
         _error = ""
+        # [2026-12-17 A7] 发布包上传前本地校验 MANIFEST.sha256（不通过则拒绝上传）
+        _rel_ok, _rel_msg = verify_release_artifact(local)
+        if not _rel_ok:
+            print(f"  [ABORT] {_rel_msg}")
+            audit_append(
+                audit_file=Path(__file__).parent.parent / ".staging_deploy_audit.jsonl",
+                action="upload",
+                target=target.name,
+                files=[str(local)],
+                ok=False,
+                duration_sec=_time.time() - _t0,
+                actor="deploy-upload",
+                error="manifest verification failed",
+                note="abort by release manifest verifier",
+            )
+            any_fail = True
+            continue
+        elif _rel_msg:
+            print(f"  [MANIFEST] {_rel_msg}")
         # [P0-2 2026-09-16] Pre-deploy validator (SQL vs DB schema drift)
         # 在 dry_run 之前也跑: 早发现问题, 即使 dry_run 也报 [ABORT]
         if not args.skip_pre_validate:
