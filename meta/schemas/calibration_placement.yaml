@@ -1,0 +1,248 @@
+# 校准明细（calibration_placement）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.10
+# 定位: 原评级/校准后评级/原因；只经 calibration_service.update_placement 改档。
+#       校准事实源（SUBMITTED 后只读）；reviews.calibrated_level_id 是其投影缓存。
+
+id: calibration_placement
+name: 校准明细
+table_name: calibration_placements
+description: 校准明细（原评级 / 校准后评级 / 原因）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: business
+  auto_menu: false
+
+semantics:
+  meaning: 校准明细
+  category: business_object
+  aliases: [校准明细, calibration placement]
+  display_name_field: id
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: session_id
+    name: 校准场次
+    type: integer
+    db_column: session_id
+    required: true
+    description: 所属校准场次
+    semantics:
+      meaning: 校准场次引用
+    value_help:
+      source:
+        type: bo
+        target_bo: calibration_session
+        value_field: id
+        display_field: session_no
+        code_field: session_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: review_id
+    name: 评审
+    type: integer
+    db_column: review_id
+    required: true
+    description: 被校准评审（同场次唯一）
+    semantics:
+      meaning: 评审引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_review
+        value_field: id
+        display_field: review_no
+        code_field: review_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: employee_id
+    name: 评审员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 评审员工快照
+    semantics:
+      meaning: 评审员工快照
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: original_level_id
+    name: 原评级档位
+    type: integer
+    db_column: original_level_id
+    required: true
+    description: 打开/同步时 review.rating_level_id 快照
+    semantics:
+      meaning: 原始评级档位
+      readonly_always: true
+    ui:
+      widget: number
+      fieldGroup: 评级
+
+  - id: calibrated_level_id
+    name: 校准后档位
+    type: integer
+    db_column: calibrated_level_id
+    nullable: true
+    description: 校准后档位（空=未改档；须与模板量表一致）
+    semantics:
+      meaning: 校准后评级档位
+    ui:
+      widget: number
+      fieldGroup: 评级
+
+  - id: reason
+    name: 改档原因
+    type: text
+    db_column: reason
+    nullable: true
+    description: 改档原因（改档时必填）
+    semantics:
+      meaning: 校准改档原因
+    ui:
+      widget: textarea
+      fieldGroup: 评级
+
+  - id: adjusted_at
+    name: 最近调整时间
+    type: datetime
+    db_column: adjusted_at
+    nullable: true
+    description: 最近调整时间
+    semantics:
+      meaning: 最近调整时间
+      readonly_always: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [session_id, review_id]
+    unique: true
+    name: ux_calibration_placement_session_review
+  - fields: [session_id, employee_id]
+    name: idx_calibration_placement_session_emp
+
+relations:
+  - id: calibration_placement_to_session
+    name: 校准场次
+    type: reference
+    target: calibration_session
+    source_field: session_id
+    target_field: id
+    cardinality: N:1
+    description: 明细所属场次
+  - id: calibration_placement_to_review
+    name: 评审
+    type: reference
+    target: performance_review
+    source_field: review_id
+    target_field: id
+    cardinality: N:1
+    description: 明细对应评审
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 校准明细
+    columns:
+      - field: session_id
+        width: 130
+      - field: review_id
+        width: 130
+      - field: employee_id
+        width: 120
+      - field: original_level_id
+        width: 130
+      - field: calibrated_level_id
+        width: 130
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 校准明细
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [session_id, review_id]
+          - fields: [employee_id]
+      - title: 评级调整
+        columns:
+          - fields: [original_level_id, calibrated_level_id]
+          - fields: [reason]
+  detail:
+    facets:
+      - title: 基本信息
+        id: calibration_placement_basic
+        type: fieldGroup
+        fields: [session_id, review_id, employee_id]
+      - title: 评级调整
+        id: calibration_placement_level
+        type: fieldGroup
+        fields: [original_level_id, calibrated_level_id, reason, adjusted_at]
+      - title: 系统信息
+        id: calibration_placement_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

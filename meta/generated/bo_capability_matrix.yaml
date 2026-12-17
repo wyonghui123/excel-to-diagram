@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: 81d7b5c42ce6
-generated_at: '2026-12-17T00:02:49Z'
+version: 1455482a58b8
+generated_at: '2026-12-17T00:14:09Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 535
-  classified: 535
+  yaml_scanned: 548
+  classified: 548
   unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -1547,7 +1547,7 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 75
+      master_data: 86
       transactional: 2
       configuration: 1
       analytical: 1
@@ -1557,6 +1557,8 @@ archetypes:
     - attribute_definition
     - automation_task
     - batch
+    - calibration_placement
+    - calibration_session
     - carrier_capability
     - channel_after_sale
     - channel_inbound_event
@@ -1586,6 +1588,7 @@ archetypes:
     - employee
     - external_worker
     - freight_order
+    - goal
     - grir_accrual_run
     - handling_unit
     - inventory_lock
@@ -1603,6 +1606,14 @@ archetypes:
     - member_merge_log
     - member_tier
     - order_processing_rule
+    - performance_cycle
+    - performance_feedback
+    - performance_review
+    - performance_review_item
+    - performance_review_participant
+    - performance_review_rating
+    - performance_template
+    - performance_template_section
     - person_skill
     - process_instance
     - production_version
@@ -1633,35 +1644,35 @@ archetypes:
     - work_plan
     capabilities:
       audit:
-        enabled: 79
-        declared: 77
-        total: 79
-        coverage: 79/79
+        enabled: 90
+        declared: 88
+        total: 90
+        coverage: 90/90
       numbering:
-        enabled: 0
-        declared: 0
-        total: 79
-        coverage: 0/79
+        enabled: 3
+        declared: 3
+        total: 90
+        coverage: 3/90
       state_machine:
         enabled: 23
         declared: 23
-        total: 79
-        coverage: 23/79
+        total: 90
+        coverage: 23/90
       posting:
         enabled: 3
         declared: 3
-        total: 79
-        coverage: 3/79
+        total: 90
+        coverage: 3/90
       soft_delete:
         enabled: 0
-        declared: 78
-        total: 79
-        coverage: 0/79
+        declared: 89
+        total: 90
+        coverage: 0/90
       revision:
         enabled: 1
         declared: 1
-        total: 79
-        coverage: 1/79
+        total: 90
+        coverage: 1/90
     gaps:
       numbering:
       - attendance_group
@@ -1669,6 +1680,7 @@ archetypes:
       - attribute_definition
       - automation_task
       - batch
+      - calibration_placement
       - carrier_capability
       - channel_after_sale
       - channel_inbound_event
@@ -1715,6 +1727,13 @@ archetypes:
       - member_merge_log
       - member_tier
       - order_processing_rule
+      - performance_cycle
+      - performance_feedback
+      - performance_review_item
+      - performance_review_participant
+      - performance_review_rating
+      - performance_template
+      - performance_template_section
       - person_skill
       - process_instance
       - production_version
@@ -1748,6 +1767,8 @@ archetypes:
       - attendance_shift_pattern
       - attribute_definition
       - batch
+      - calibration_placement
+      - calibration_session
       - carrier_capability
       - channel_after_sale
       - channel_inbound_event
@@ -1765,6 +1786,7 @@ archetypes:
       - do_not_rehire
       - employee
       - external_worker
+      - goal
       - handling_unit
       - inventory_lock
       - inventory_policy
@@ -1781,6 +1803,14 @@ archetypes:
       - member_merge_log
       - member_tier
       - order_processing_rule
+      - performance_cycle
+      - performance_feedback
+      - performance_review
+      - performance_review_item
+      - performance_review_participant
+      - performance_review_rating
+      - performance_template
+      - performance_template_section
       - person_skill
       - production_version
       - project
@@ -1806,6 +1836,8 @@ archetypes:
       - attribute_definition
       - automation_task
       - batch
+      - calibration_placement
+      - calibration_session
       - carrier_capability
       - channel_after_sale
       - channel_inbound_event
@@ -1835,6 +1867,7 @@ archetypes:
       - employee
       - external_worker
       - freight_order
+      - goal
       - handling_unit
       - inventory_lock
       - inventory_policy
@@ -1851,6 +1884,14 @@ archetypes:
       - member_merge_log
       - member_tier
       - order_processing_rule
+      - performance_cycle
+      - performance_feedback
+      - performance_review
+      - performance_review_item
+      - performance_review_participant
+      - performance_review_rating
+      - performance_template
+      - performance_template_section
       - person_skill
       - process_instance
       - production_version
@@ -1883,6 +1924,8 @@ archetypes:
       - attribute_definition
       - automation_task
       - batch
+      - calibration_placement
+      - calibration_session
       - carrier_capability
       - channel_after_sale
       - channel_inbound_event
@@ -1912,6 +1955,7 @@ archetypes:
       - employee
       - external_worker
       - freight_order
+      - goal
       - grir_accrual_run
       - handling_unit
       - inventory_lock
@@ -1929,6 +1973,14 @@ archetypes:
       - member_merge_log
       - member_tier
       - order_processing_rule
+      - performance_cycle
+      - performance_feedback
+      - performance_review
+      - performance_review_item
+      - performance_review_participant
+      - performance_review_rating
+      - performance_template
+      - performance_template_section
       - person_skill
       - process_instance
       - production_version
@@ -1963,6 +2015,8 @@ archetypes:
       - attribute_definition
       - automation_task
       - batch
+      - calibration_placement
+      - calibration_session
       - carrier_capability
       - channel_after_sale
       - channel_inbound_event
@@ -1992,6 +2046,7 @@ archetypes:
       - employee
       - external_worker
       - freight_order
+      - goal
       - grir_accrual_run
       - handling_unit
       - inventory_lock
@@ -2008,6 +2063,14 @@ archetypes:
       - member_merge_log
       - member_tier
       - order_processing_rule
+      - performance_cycle
+      - performance_feedback
+      - performance_review
+      - performance_review_item
+      - performance_review_participant
+      - performance_review_rating
+      - performance_template
+      - performance_template_section
       - person_skill
       - process_instance
       - production_version
@@ -2898,7 +2961,7 @@ archetypes:
   master_data:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 14
+      master_data: 16
       configuration: 1
     objects:
     - asset_financial_link
@@ -2916,37 +2979,39 @@ archetypes:
     - inventory_balance
     - payroll_export_profile
     - payroll_item
+    - rating_scale
+    - rating_scale_level
     capabilities:
       audit:
-        enabled: 15
-        declared: 15
-        total: 15
-        coverage: 15/15
+        enabled: 17
+        declared: 17
+        total: 17
+        coverage: 17/17
       numbering:
         enabled: 0
         declared: 0
-        total: 15
-        coverage: 0/15
+        total: 17
+        coverage: 0/17
       state_machine:
         enabled: 1
         declared: 1
-        total: 15
-        coverage: 1/15
+        total: 17
+        coverage: 1/17
       posting:
         enabled: 0
         declared: 0
-        total: 15
-        coverage: 0/15
+        total: 17
+        coverage: 0/17
       soft_delete:
         enabled: 0
-        declared: 14
-        total: 15
-        coverage: 0/15
+        declared: 16
+        total: 17
+        coverage: 0/17
       revision:
         enabled: 0
         declared: 0
-        total: 15
-        coverage: 0/15
+        total: 17
+        coverage: 0/17
     gaps:
       numbering:
       - asset_financial_link
@@ -2964,6 +3029,8 @@ archetypes:
       - inventory_balance
       - payroll_export_profile
       - payroll_item
+      - rating_scale
+      - rating_scale_level
       state_machine:
       - asset_financial_link
       - benefit_coverage_rule
@@ -2979,6 +3046,8 @@ archetypes:
       - inventory_balance
       - payroll_export_profile
       - payroll_item
+      - rating_scale
+      - rating_scale_level
       posting:
       - asset_financial_link
       - benefit_coverage_rule
@@ -2995,6 +3064,8 @@ archetypes:
       - inventory_balance
       - payroll_export_profile
       - payroll_item
+      - rating_scale
+      - rating_scale_level
       soft_delete:
       - asset_financial_link
       - benefit_coverage_rule
@@ -3011,6 +3082,8 @@ archetypes:
       - inventory_balance
       - payroll_export_profile
       - payroll_item
+      - rating_scale
+      - rating_scale_level
       revision:
       - asset_financial_link
       - benefit_coverage_rule
@@ -3027,6 +3100,8 @@ archetypes:
       - inventory_balance
       - payroll_export_profile
       - payroll_item
+      - rating_scale
+      - rating_scale_level
     not_applicable: {}
   meta_object:
     bo_category: configuration

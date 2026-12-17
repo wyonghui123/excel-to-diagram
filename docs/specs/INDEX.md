@@ -1,14 +1,24 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 581 篇 / 44 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 590 篇 / 44 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (449)
+## （根目录） (457)
 
+- [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
 - [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 596 行 · 2026-12-17
+- [HCM B3 绩效与目标（Performance & Goals）实现规格](spec-hcm-performance-b3-2026-12-15.md) · 1238 行 · 2026-12-17
+- [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 1209 行 · 2026-12-17
 - [头部 OMS × B2C/B2B 通用化补充研究（方向验证与规格缺口）](research-omni-b2b-b2c-unification-benchmark-2026-12-16.md) · 129 行 · 2026-12-17
 - [私域会员模块头部产品研究（2026-12-16）](research-member-private-domain-head-products-2026-12-16.md) · 233 行 · 2026-12-17
+- [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-17
+- [绩效与目标管理头部产品扩展研究（SAP SuccessFactors / Lattice / Culture Amp / 15Five / Betterworks / Leapsome / 北森 / 飞书绩效）](research-hcm-performance-leaders-2026-12-15.md) · 283 行 · 2026-12-17
+- [HCM B3 绩效与目标：Oracle Fusion Performance Management / Workday Talent Optimization 对标研究](research-hcm-performance-b3-2026-12-15.md) · 418 行 · 2026-12-17
+- [研究：AI 原生组织的目标与绩效管理（2026-12 趋势与落点）](research-hcm-ai-native-performance-2026-12-15.md) · 307 行 · 2026-12-17
+- [国内头部产品二次研究（P2 认领回收 + ATP 口径）](research-cn-oms-2026-12-13.md) · 186 行 · 2026-12-17
+- [HCM B3 绩效与目标：单一事实 + 元数据模型驱动审视](decision-hcm-performance-model-2026-12-15.md) · 187 行 · 2026-12-17
+- [HCM 考勤 ↔ 履约执行：跨域契约决策](decision-hcm-fulfillment-boundary-2026-12-10.md) · 160 行 · 2026-12-17
 - [Spec：规则化配置主数据治理（数据驱动业务规则 · P4 候选）](spec-rule-data-config-governance-2026-12-16.md) · 123 行 · 2026-12-16
 - [Spec：领域规则配置三期（多租户交付边界 · 规则 ID · 执行闭环与变更治理）](spec-domain-rule-config-completion-p3-2026-12-16.md) · 609 行 · 2026-12-16
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
@@ -16,11 +26,9 @@
 - [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 299 行 · 2026-12-16
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
 - [Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）](spec-pii-permission-adaptation-2026-12-15.md) · 117 行 · 2026-12-15
-- [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-15
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
 - [Spec：领域层规则配置补齐（taxonomy · 状态机 · 单据/取号 · 字段策略 · PII/生命周期）](spec-domain-rule-config-completion-2026-12-15.md) · 300 行 · 2026-12-15
 - [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
-- [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 1209 行 · 2026-12-15
 - [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
 - [研究：跨领域 PII 权限盘点与收敛建议（只读评估清单）](research-pii-permission-inventory-2026-12-15.md) · 87 行 · 2026-12-15
 - [全渠道经营研究报告（统一库存 · 全渠道订单 · 门店履约 · 通退通换 · 会员 OneID · 结算与治理）](research-omnichannel-retail-2026-12-15.md) · 323 行 · 2026-12-15
@@ -685,10 +693,11 @@
 - [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
 - [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
-## spec-tenant-pg-rls-2026-12-16 (4)
+## spec-tenant-pg-rls-2026-12-16 (5)
 
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 604 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
+- [头部产品「开发 → 部署 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 220 行 · 2026-12-17
 - [头部产品与一手资料补充研究：PostgreSQL RLS 多租户（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-head-products-2026-12-16.md) · 79 行 · 2026-12-17
 - [Phase 0 冻结规则与豁免 / 旁路决策记录](spec-tenant-pg-rls-2026-12-16/phase0-decisions.md) · 76 行 · 2026-12-17
 

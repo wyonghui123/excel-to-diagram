@@ -1,0 +1,316 @@
+# 校准场次（calibration_session）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.10 / §5.3
+# 定位: 周期校准场次（PERFORMANCE 轴三档看板）；submit 唯一写 reviews.calibrated_level_id。
+
+id: calibration_session
+name: 校准场次
+table_name: calibration_sessions
+description: 绩效校准场次（周期 + 组织范围 + 状态 + 轴模式）
+display_name_field: session_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 校准场次
+  category: business_object
+  aliases: [校准场次, calibration session]
+  display_name_field: session_no
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: session_no
+    name: 场次编号
+    type: string
+    db_column: session_no
+    required: true
+    max_length: 32
+    description: 场次编号（序列 CAL，格式 CAL-<n>）；只由服务取号写入
+    semantics:
+      meaning: 场次编号
+      display_name: true
+      business_key: true
+      readonly_always: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: cycle_id
+    name: 评估周期
+    type: integer
+    db_column: cycle_id
+    required: true
+    description: 所属评估周期（须为 ACTIVE）
+    semantics:
+      meaning: 评估周期引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_cycle
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: name
+    name: 场次名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 场次名称（如 2026 年度经理校准）
+    semantics:
+      meaning: 场次名称
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: scope_org_id
+    name: 组织范围
+    type: integer
+    db_column: scope_org_id
+    nullable: true
+    description: 参与校准的评审组织范围（组织子树）；空=全周期
+    semantics:
+      meaning: 校准组织范围
+    ui:
+      widget: number
+      fieldGroup: 范围
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: DRAFT
+    description: 场次状态（perf_calibration_status）；只经状态动作写
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+      - value: OPEN
+        label: 进行中
+      - value: SUBMITTED
+        label: 已提交
+      - value: CANCELLED
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_calibration_status
+        sort_by: sort_order
+    semantics:
+      meaning: 场次状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: axis_mode
+    name: 轴模式
+    type: string
+    db_column: axis_mode
+    required: true
+    max_length: 20
+    default: PERFORMANCE
+    description: 轴模式（perf_calibration_axis_mode；打开时仅允许 PERFORMANCE）
+    enum_values:
+      - value: PERFORMANCE
+        label: 绩效
+      - value: PERFORMANCE_POTENTIAL
+        label: 绩效-潜力
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_calibration_axis_mode
+        sort_by: sort_order
+    semantics:
+      meaning: 校准轴模式
+    ui:
+      widget: select
+      fieldGroup: 范围
+
+  - id: facilitator_user_id
+    name: 校准负责人
+    type: integer
+    db_column: facilitator_user_id
+    nullable: true
+    description: 校准负责人（默认创建人）
+    semantics:
+      meaning: 校准负责人用户
+    ui:
+      widget: number
+      fieldGroup: 范围
+
+  - id: note
+    name: 说明
+    type: text
+    db_column: note
+    nullable: true
+    description: 场次说明
+    semantics:
+      meaning: 场次说明
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+
+  - id: opened_at
+    name: 打开时间
+    type: datetime
+    db_column: opened_at
+    nullable: true
+    description: 打开时间
+    semantics:
+      meaning: 场次打开时间
+      readonly_always: true
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 场次提交时间
+      readonly_always: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [session_no]
+    unique: true
+    name: ux_calibration_session_no
+  - fields: [cycle_id, status]
+    name: idx_calibration_session_cycle_status
+  - fields: [scope_org_id]
+    name: idx_calibration_session_org
+
+relations:
+  - id: calibration_session_to_cycle
+    name: 评估周期
+    type: reference
+    target: performance_cycle
+    source_field: cycle_id
+    target_field: id
+    cardinality: N:1
+    description: 校准场次所属周期
+
+transitions:
+  - action: open
+    from: [DRAFT]
+    to: OPEN
+    permission: calibration_session:manage
+  - action: submit
+    from: [OPEN]
+    to: SUBMITTED
+    permission: calibration_session:manage
+  - action: cancel
+    from: [DRAFT, OPEN]
+    to: CANCELLED
+    permission: calibration_session:manage
+
+numbering:
+  id: cal
+  no_field: session_no
+  date_field: created_at
+  fallback_sequence_code: CAL
+
+seeds:
+  permissions:
+    - calibration_session:manage
+
+ui_view_config:
+  list:
+    title: 校准场次
+    columns:
+      - field: session_no
+        width: 140
+      - field: cycle_id
+        width: 120
+      - field: name
+        width: 220
+      - field: status
+        width: 110
+      - field: axis_mode
+        width: 140
+    searchFields: [session_no, name]
+    defaultSort:
+      field: session_no
+      order: desc
+  form:
+    title: 校准场次
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [session_no, cycle_id]
+          - fields: [name, status]
+          - fields: [axis_mode, facilitator_user_id]
+          - fields: [scope_org_id]
+          - fields: [note]
+  detail:
+    facets:
+      - title: 基本信息
+        id: calibration_session_basic
+        type: fieldGroup
+        fields: [session_no, cycle_id, name, status, axis_mode, facilitator_user_id, scope_org_id, note]
+      - title: 时间
+        id: calibration_session_time
+        type: fieldGroup
+        fields: [opened_at, submitted_at]
+      - title: 系统信息
+        id: calibration_session_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

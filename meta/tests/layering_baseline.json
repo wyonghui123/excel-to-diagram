@@ -1,6 +1,71 @@
 {
-  "core_services_import_lines": 54,
-  "present_blacklisted_modules": [],
+  "baseline_meta": {
+    "core_services_import_lines": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "meta/core 对 meta/services 的存量 import，只降不增；目标 105 行"
+    },
+    "present_blacklisted_modules": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "core 已冻结的业务域服务引用，新增即失败"
+    },
+    "object_literals": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "core 内业务对象字面量存量，只降不增"
+    },
+    "layer_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1 越层边 M3 归位清零；其余层依赖存量只降不增"
+    },
+    "domain_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T11 后 D03→D08 经 finance 契约清零（D08→D03 已于 T10 清零）；域轴无未走端口违例，只降不增"
+    },
+    "write_boundary_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1-L3 直写 L4 表存量，只降不增"
+    },
+    "dynamic_table_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1 动态表名存量，只降不增；新增必须静态可解析"
+    },
+    "org_predicate_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1-L4 裸 org_id IN 存量，只降不增"
+    },
+    "layer_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "L0-L5 层归属未命中豁免策略；目标清零，临时冻结必须带 owner"
+    },
+    "cross_layer_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "L3->L4 唯一过账端口 inventory_posting_service 的跨层例外；新增须评审"
+    },
+    "schema_domain_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "G3 schema 文件级域归属未命中冻结；新增未命中直接失败"
+    },
+    "domain_layer_alignment_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "域-层组合越界预算，只降不增，目标全部落入 allowed_layers"
+    },
+    "status_write_boundary": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "存量裸写 SET status（CAP-05 清单），只降不增"
+    }
+  },
   "blacklisted_modules": [
     "receipt_service",
     "shipment_service",
@@ -9,111 +74,130 @@
     "customer_invoice_service",
     "vendor_invoice_match_service"
   ],
-  "object_literals": {
-    "sales_order": 2,
-    "sales_orders": 2,
-    "purchase_order": 2,
-    "purchase_orders": 2,
-    "receipt": 9,
-    "receipts": 3,
-    "shipment": 7,
-    "shipments": 3,
-    "vendor_invoice": 3,
-    "vendor_invoices": 2,
-    "customer_invoice": 3,
-    "customer_invoices": 2
-  },
-  "domains": {
+  "core_services_import_lines": 54,
+  "domain_layer_alignment": {
     "version": 1,
-    "unclassified_policy": "fail",
-    "subpackage_domains": {
-      "case_executors": "X1",
-      "channel_adapters": "D13",
-      "customer_invoice": "D08",
-      "document_extraction": "P05",
-      "document_extraction/parsers": "P05",
-      "document_extraction/targets": "P05",
-      "import_export": "P05",
-      "query": "P06",
-      "receipt": "D03",
-      "signature": "D06",
-      "signature/providers": "D06",
-      "signature/targets": "D06",
-      "vendor_invoice_match": "D08"
+    "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。覆盖 meta/services 全部模块（顶层 + 子包）；子包域由 subpackage_domains 目录决定。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
+    "allowed_layers": {
+      "D01": [
+        "L4"
+      ],
+      "D02": [
+        "L4"
+      ],
+      "D03": [
+        "L4"
+      ],
+      "D04": [
+        "L2",
+        "L3"
+      ],
+      "D05": [
+        "L3"
+      ],
+      "D06": [
+        "L4"
+      ],
+      "D07": [
+        "L1"
+      ],
+      "D08": [
+        "L4"
+      ],
+      "D09": [
+        "L2"
+      ],
+      "D10": [
+        "L1"
+      ],
+      "D11": [
+        "L4"
+      ],
+      "D12": [
+        "L4"
+      ],
+      "D13": [
+        "L4"
+      ],
+      "X1": [
+        "L1"
+      ],
+      "X3": [
+        "L5"
+      ],
+      "P01": [
+        "L0"
+      ],
+      "P02": [
+        "L0"
+      ],
+      "P03": [
+        "L0"
+      ],
+      "P04": [
+        "L0"
+      ],
+      "P05": [
+        "L0"
+      ],
+      "P06": [
+        "L0"
+      ]
     },
-    "order": [
-      "D01",
-      "D08",
-      "D02",
-      "D06",
-      "X3",
-      "D13",
-      "D03",
-      "D04",
-      "D05",
-      "D07",
-      "D10",
-      "D09",
-      "D11",
-      "D12",
-      "X1",
-      "P01",
-      "P02",
-      "P03",
-      "P04",
-      "P05",
-      "P06"
-    ],
-    "ports": [
-      {
-        "id": "inventory_posting",
-        "from": "D03",
-        "to": "D08",
-        "modules": [
-          "inventory_posting_service"
-        ],
-        "direction": "one_way",
-        "note": "库存过账写财务的唯一端口（D03->D08）；D08 不得反向 import D03 非端口模块"
+    "exceptions": {
+      "D01": {
+        "L1": 2,
+        "L2": 3
+      },
+      "D03": {
+        "L2": 5,
+        "L1": 4,
+        "L0": 1
+      },
+      "D06": {
+        "L1": 16,
+        "L2": 1
+      },
+      "D07": {
+        "L4": 1
+      },
+      "D08": {
+        "L5": 2
+      },
+      "D09": {
+        "L1": 2
+      },
+      "X1": {
+        "L3": 1,
+        "L0": 5
+      },
+      "X3": {
+        "L4": 5,
+        "L2": 3
+      },
+      "P01": {
+        "L2": 10,
+        "L1": 8,
+        "L5": 1
+      },
+      "P02": {
+        "L1": 4
+      },
+      "P04": {
+        "L3": 1
+      },
+      "P05": {
+        "L4": 2
+      },
+      "P06": {
+        "L2": 2,
+        "L4": 1,
+        "L1": 1
       }
-    ],
-    "golden_modules": {
-      "strategic_contract_actions": "D06",
-      "rebate_actions": "D01",
-      "asset_card_handlers": "D05",
-      "integration_connection_service": "P04",
-      "project_overview_service": "X1",
-      "customer_invoice_service": "D08",
-      "pricing_service": "X3",
-      "permission_service": "P02",
-      "inventory_posting_service": "D03",
-      "pricing_determination_service": "X3",
-      "payment_term_guard_service": "X3",
-      "payment_term_schedule_service": "X3",
-      "vendor_payment_term_service": "X3",
-      "currency_rate_guard_service": "X3",
-      "tax_guard_service": "X3",
-      "amount_recalc_service": "X3",
-      "amount_trace_service": "X3",
-      "quality_gate_service": "X3",
-      "customer_invoice_guard_interceptor": "D08",
-      "vendor_invoice_match_service": "D08",
-      "vendor_invoice_amount_service": "D08",
-      "vendor_invoice_charge_allocation_service": "D08",
-      "supplier_uninvoiced_service": "D08",
-      "supplier_uninvoiced_actions": "D08",
-      "grir_accrual_service": "D08",
-      "billing_plan_service": "D08",
-      "consignment_settlement_service": "D08",
-      "freight_order_service": "D08",
-      "service_invoice_service": "D08"
-    },
-    "forbidden_edges": [
-      "X3->D01",
-      "X3->D02",
-      "X3->D08",
-      "D08->D03",
-      "D03->D08"
-    ],
+    }
+  },
+  "domain_violations": {},
+  "domains": {
     "contract_exports": {
       "finance": [
         "sales_order_amount_service",
@@ -161,95 +245,6 @@
           "^requisition_",
           "^subcontract_",
           "^requisition"
-        ]
-      },
-      "D06": {
-        "name": "合同与变更",
-        "kind": "business",
-        "module_patterns": [
-          "^contract_",
-          "^strategic_contract_",
-          "^revision_",
-          "^engineering_change",
-          "^change_request_"
-        ],
-        "schema_patterns": [
-          "^contract_",
-          "^strategic_contract_",
-          "^revision_",
-          "^engineering_change",
-          "^change_request_",
-          "^contract",
-          "^change_request",
-          "^signature"
-        ]
-      },
-      "D08": {
-        "name": "财务交易",
-        "kind": "business",
-        "module_patterns": [
-          "^customer_invoice_",
-          "^vendor_invoice_",
-          "^supplier_uninvoiced_",
-          "^grir_",
-          "^billing_plan",
-          "^consignment_settlement_",
-          "^freight_order_",
-          "^service_invoice_"
-        ],
-        "schema_patterns": [
-          "^customer_invoice_",
-          "^vendor_invoice_",
-          "^supplier_uninvoiced_",
-          "^grir_",
-          "^billing_plan",
-          "^consignment_settlement_",
-          "^customer_invoice",
-          "^vendor_invoice",
-          "^grir",
-          "^consignment_settlement",
-          "^supplier_uninvoiced",
-          "^freight_order",
-          "^freight_order$"
-        ]
-      },
-      "X3": {
-        "name": "共享能力",
-        "kind": "capability",
-        "module_patterns": [
-          "pricing",
-          "^currency_rate",
-          "^tax_guard",
-          "^payment_term_",
-          "^vendor_payment_term",
-          "^external_rate_source",
-          "^amount_recalc",
-          "^amount_trace",
-          "^quality_",
-          "^allocation_"
-        ],
-        "schema_patterns": [
-          "pricing",
-          "^currency_rate",
-          "^tax_guard",
-          "^payment_term_",
-          "^vendor_payment_term",
-          "^external_rate_source",
-          "^amount_recalc",
-          "^amount_trace",
-          "^quality_",
-          "^allocation_",
-          "^calc",
-          "^currency",
-          "^tax",
-          "^payment_term",
-          "^rate",
-          "^factor",
-          "^exclusion_group",
-          "^usage_group",
-          "^cumulative_usage",
-          "^inspection",
-          "^quality"
         ]
       },
       "D03": {
@@ -357,6 +352,27 @@
           "^measuring_point"
         ]
       },
+      "D06": {
+        "name": "合同与变更",
+        "kind": "business",
+        "module_patterns": [
+          "^contract_",
+          "^strategic_contract_",
+          "^revision_",
+          "^engineering_change",
+          "^change_request_"
+        ],
+        "schema_patterns": [
+          "^contract_",
+          "^strategic_contract_",
+          "^revision_",
+          "^engineering_change",
+          "^change_request_",
+          "^contract",
+          "^change_request",
+          "^signature"
+        ]
+      },
       "D07": {
         "name": "服务与售后",
         "kind": "business",
@@ -370,6 +386,85 @@
           "^service_catalog",
           "^service_event",
           "^sla_"
+        ]
+      },
+      "D08": {
+        "name": "财务交易",
+        "kind": "business",
+        "module_patterns": [
+          "^customer_invoice_",
+          "^vendor_invoice_",
+          "^supplier_uninvoiced_",
+          "^grir_",
+          "^billing_plan",
+          "^consignment_settlement_",
+          "^freight_order_",
+          "^service_invoice_"
+        ],
+        "schema_patterns": [
+          "^customer_invoice_",
+          "^vendor_invoice_",
+          "^supplier_uninvoiced_",
+          "^grir_",
+          "^billing_plan",
+          "^consignment_settlement_",
+          "^customer_invoice",
+          "^vendor_invoice",
+          "^grir",
+          "^consignment_settlement",
+          "^supplier_uninvoiced",
+          "^freight_order",
+          "^freight_order$"
+        ]
+      },
+      "D09": {
+        "name": "主数据",
+        "kind": "business",
+        "module_patterns": [
+          "^party_",
+          "^customer_account",
+          "^vendor_account",
+          "^item_",
+          "^uom_",
+          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
+          "^serial_",
+          "^location",
+          "^address_derive",
+          "^master_data_",
+          "^owner_transfer_",
+          "^territory_",
+          "^salesperson_"
+        ],
+        "schema_patterns": [
+          "^party_",
+          "^customer_account",
+          "^vendor_account",
+          "^item_",
+          "^uom_",
+          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
+          "^serial_",
+          "^location",
+          "^address_derive",
+          "^master_data_",
+          "^owner_transfer_",
+          "^territory_",
+          "^salesperson_",
+          "^address",
+          "^batch",
+          "^carrier",
+          "^container_type",
+          "^dangerous_goods",
+          "^division",
+          "^incoterm",
+          "^item",
+          "^party",
+          "^product",
+          "^region",
+          "^relationship",
+          "^salesperson",
+          "^storage_condition",
+          "^territory",
+          "^uom"
         ]
       },
       "D10": {
@@ -408,7 +503,11 @@
           "^gig_",
           "^payroll_(profile|period|export_profile|item)_",
           "^recruiting_",
-          "^offer_service$"
+          "^offer_service$",
+          "^goal",
+          "^performance",
+          "^rating_scale",
+          "^calibration"
         ],
         "schema_patterns": [
           "^org_",
@@ -464,57 +563,11 @@
           "^candidate",
           "^interview",
           "^offer",
-          "^recruiting_"
-        ]
-      },
-      "D09": {
-        "name": "主数据",
-        "kind": "business",
-        "module_patterns": [
-          "^party_",
-          "^customer_account",
-          "^vendor_account",
-          "^item_",
-          "^uom_",
-          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
-          "^serial_",
-          "^location",
-          "^address_derive",
-          "^master_data_",
-          "^owner_transfer_",
-          "^territory_",
-          "^salesperson_"
-        ],
-        "schema_patterns": [
-          "^party_",
-          "^customer_account",
-          "^vendor_account",
-          "^item_",
-          "^uom_",
-          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
-          "^serial_",
-          "^location",
-          "^address_derive",
-          "^master_data_",
-          "^owner_transfer_",
-          "^territory_",
-          "^salesperson_",
-          "^address",
-          "^batch",
-          "^carrier",
-          "^container_type",
-          "^dangerous_goods",
-          "^division",
-          "^incoterm",
-          "^item",
-          "^party",
-          "^product",
-          "^region",
-          "^relationship",
-          "^salesperson",
-          "^storage_condition",
-          "^territory",
-          "^uom"
+          "^recruiting_",
+          "^goal",
+          "^performance",
+          "^rating_scale",
+          "^calibration"
         ]
       },
       "D11": {
@@ -567,50 +620,6 @@
           "^channel_settlement_bill$",
           "^channel_settlement_line$",
           "^delivery_restriction$"
-        ]
-      },
-      "X1": {
-        "name": "计划与编排协同",
-        "kind": "capability",
-        "module_patterns": [
-          "^project_",
-          "^approval_",
-          "^document_approval",
-          "^doc_flow_",
-          "^change_event",
-          "^change_notification",
-          "^case_",
-          "^helpdesk",
-          "^kb_article_",
-          "^task_(group|dependency|participation|stage)",
-          "^related_tasks_",
-          "^automation_task",
-          "^subflow_",
-          "^notification_",
-          "^message_",
-          "^event_"
-        ],
-        "schema_patterns": [
-          "^project_",
-          "^approval_",
-          "^document_approval",
-          "^doc_flow_",
-          "^change_event",
-          "^change_notification",
-          "^case_",
-          "^task_(group|dependency|participation|stage)",
-          "^related_tasks_",
-          "^automation_task",
-          "^subflow_",
-          "^notification_",
-          "^message_",
-          "^event_",
-          "^case",
-          "^kb_article",
-          "^project",
-          "^task",
-          "^change_subscription",
-          "^collab_inbound_hold"
         ]
       },
       "P01": {
@@ -851,50 +860,170 @@
           "^resource",
           "^workflow"
         ]
+      },
+      "X1": {
+        "name": "计划与编排协同",
+        "kind": "capability",
+        "module_patterns": [
+          "^project_",
+          "^approval_",
+          "^document_approval",
+          "^doc_flow_",
+          "^change_event",
+          "^change_notification",
+          "^case_",
+          "^helpdesk",
+          "^kb_article_",
+          "^task_(group|dependency|participation|stage)",
+          "^related_tasks_",
+          "^automation_task",
+          "^subflow_",
+          "^notification_",
+          "^message_",
+          "^event_"
+        ],
+        "schema_patterns": [
+          "^project_",
+          "^approval_",
+          "^document_approval",
+          "^doc_flow_",
+          "^change_event",
+          "^change_notification",
+          "^case_",
+          "^task_(group|dependency|participation|stage)",
+          "^related_tasks_",
+          "^automation_task",
+          "^subflow_",
+          "^notification_",
+          "^message_",
+          "^event_",
+          "^case",
+          "^kb_article",
+          "^project",
+          "^task",
+          "^change_subscription",
+          "^collab_inbound_hold"
+        ]
+      },
+      "X3": {
+        "name": "共享能力",
+        "kind": "capability",
+        "module_patterns": [
+          "pricing",
+          "^currency_rate",
+          "^tax_guard",
+          "^payment_term_",
+          "^vendor_payment_term",
+          "^external_rate_source",
+          "^amount_recalc",
+          "^amount_trace",
+          "^quality_",
+          "^allocation_"
+        ],
+        "schema_patterns": [
+          "pricing",
+          "^currency_rate",
+          "^tax_guard",
+          "^payment_term_",
+          "^vendor_payment_term",
+          "^external_rate_source",
+          "^amount_recalc",
+          "^amount_trace",
+          "^quality_",
+          "^allocation_",
+          "^calc",
+          "^currency",
+          "^tax",
+          "^payment_term",
+          "^rate",
+          "^factor",
+          "^exclusion_group",
+          "^usage_group",
+          "^cumulative_usage",
+          "^inspection",
+          "^quality"
+        ]
       }
     },
+    "forbidden_edges": [
+      "X3->D01",
+      "X3->D02",
+      "X3->D08",
+      "D08->D03",
+      "D03->D08"
+    ],
+    "golden_modules": {
+      "strategic_contract_actions": "D06",
+      "rebate_actions": "D01",
+      "asset_card_handlers": "D05",
+      "integration_connection_service": "P04",
+      "project_overview_service": "X1",
+      "customer_invoice_service": "D08",
+      "pricing_service": "X3",
+      "permission_service": "P02",
+      "inventory_posting_service": "D03",
+      "pricing_determination_service": "X3",
+      "payment_term_guard_service": "X3",
+      "payment_term_schedule_service": "X3",
+      "vendor_payment_term_service": "X3",
+      "currency_rate_guard_service": "X3",
+      "tax_guard_service": "X3",
+      "amount_recalc_service": "X3",
+      "amount_trace_service": "X3",
+      "quality_gate_service": "X3",
+      "customer_invoice_guard_interceptor": "D08",
+      "vendor_invoice_match_service": "D08",
+      "vendor_invoice_amount_service": "D08",
+      "vendor_invoice_charge_allocation_service": "D08",
+      "supplier_uninvoiced_service": "D08",
+      "supplier_uninvoiced_actions": "D08",
+      "grir_accrual_service": "D08",
+      "billing_plan_service": "D08",
+      "consignment_settlement_service": "D08",
+      "freight_order_service": "D08",
+      "service_invoice_service": "D08"
+    },
+    "order": [
+      "D01",
+      "D08",
+      "D02",
+      "D06",
+      "X3",
+      "D13",
+      "D03",
+      "D04",
+      "D05",
+      "D07",
+      "D10",
+      "D09",
+      "D11",
+      "D12",
+      "X1",
+      "P01",
+      "P02",
+      "P03",
+      "P04",
+      "P05",
+      "P06"
+    ],
+    "ports": [
+      {
+        "id": "inventory_posting",
+        "from": "D03",
+        "to": "D08",
+        "modules": [
+          "inventory_posting_service"
+        ],
+        "direction": "one_way",
+        "note": "库存过账写财务的唯一端口（D03->D08）；D08 不得反向 import D03 非端口模块"
+      }
+    ],
     "prefix_registry": {
-      "omni": {
-        "domain": "D12",
-        "layer": "L4",
-        "owner": "omnichannel",
-        "since": "2026-12-15"
-      },
-      "channel": {
-        "domain": "D13",
-        "layer": "L4",
-        "owner": "ecommerce",
-        "since": "2026-12-15"
-      },
-      "member": {
-        "domain": "D12",
-        "layer": "L4",
-        "owner": "omnichannel",
-        "since": "2026-12-16"
-      },
-      "delivery_restriction": {
-        "domain": "D13",
-        "layer": "L4",
-        "owner": "ecommerce",
-        "since": "2026-12-15"
-      },
-      "offer_service": {
+      "absence": {
         "domain": "D10",
         "layer": "L1",
         "owner": "hcm",
-        "since": "2026-12-15"
-      },
-      "recruiting": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-15"
-      },
-      "work_order_fulfillment_actions": {
-        "domain": "D03",
-        "layer": "L4",
-        "owner": "fulfillment",
-        "since": "2026-12-15"
+        "since": "2026-12-10"
       },
       "access_audit_query_service": {
         "domain": "P03",
@@ -914,17 +1043,17 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "adapter_registry": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-16"
+      },
       "address_derive": {
         "domain": "D09",
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "assignment": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-09"
       },
       "allocation": {
         "domain": "X3",
@@ -956,6 +1085,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "assignment": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
+      },
       "assoc_query": {
         "domain": "P06",
         "layer": "L0",
@@ -985,6 +1120,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "attendance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
       },
       "attribute": {
         "domain": "P01",
@@ -1064,23 +1205,17 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "benefit": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
       "billing_plan": {
         "domain": "D08",
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "freight_order": {
-        "domain": "D08",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-11"
-      },
-      "service_invoice": {
-        "domain": "D08",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-12"
       },
       "bo": {
         "domain": "P06",
@@ -1106,6 +1241,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "calibration": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
       "cascade": {
         "domain": "P06",
         "layer": "L0",
@@ -1117,6 +1258,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "cash_drawer": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
       },
       "certificate_templates": {
         "domain": "D10",
@@ -1147,6 +1294,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "channel": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-15"
       },
       "commitment": {
         "domain": "D03",
@@ -1274,6 +1427,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "delivery_restriction": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-15"
+      },
       "demand": {
         "domain": "D03",
         "layer": "L4",
@@ -1297,12 +1456,6 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "pdp_ports": {
-        "domain": "P06",
-        "layer": "L0",
-        "owner": "platform",
-        "since": "2026-12-13"
       },
       "doc_flow": {
         "domain": "X1",
@@ -1370,36 +1523,6 @@
         "owner": "platform",
         "since": "2026-12-06"
       },
-      "person_credential_service": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "platform",
-        "since": "2026-12-06"
-      },
-      "person_document_type_registry": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-10"
-      },
-      "pii": {
-        "domain": "P02",
-        "layer": "L1",
-        "owner": "platform",
-        "since": "2026-12-09"
-      },
-      "qualification_recertification_service": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-09"
-      },
-      "skill_service": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-09"
-      },
       "field": {
         "domain": "P02",
         "layer": "L0",
@@ -1411,6 +1534,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "freight_order": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-11"
       },
       "fulfillment": {
         "domain": "D03",
@@ -1429,6 +1558,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-07"
+      },
+      "goal": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
       },
       "grir": {
         "domain": "D08",
@@ -1592,6 +1727,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "member": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-16"
+      },
       "menu": {
         "domain": "P02",
         "layer": "L0",
@@ -1622,6 +1763,18 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "offer_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
+      "omni": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-15"
+      },
       "operation_status_projection": {
         "domain": "P01",
         "layer": "L0",
@@ -1633,6 +1786,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "outsourcing": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-10"
       },
       "owner_transfer": {
         "domain": "D09",
@@ -1658,15 +1817,87 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "payroll_export_profile": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
+      "payroll_item": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
+      "payroll_period": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
+      "payroll_profile": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
+      "payroll_result": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-13"
+      },
+      "payslip": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-13"
+      },
+      "pdp_ports": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-13"
+      },
+      "performance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
       "permission": {
         "domain": "P02",
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "person_credential_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
+      },
+      "person_document_type_registry": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
+      },
       "pickup": {
         "domain": "D03",
         "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-09"
+      },
+      "piece_rate": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-11"
+      },
+      "pii": {
+        "domain": "P02",
+        "layer": "L1",
         "owner": "platform",
         "since": "2026-12-09"
       },
@@ -1687,12 +1918,6 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "promotion": {
-        "domain": "D11",
-        "layer": "L4",
-        "owner": "retail",
-        "since": "2026-12-14"
       },
       "process_instance": {
         "domain": "D10",
@@ -1718,11 +1943,23 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "promotion": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
+      },
       "purchase": {
         "domain": "D02",
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "qualification_recertification_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
       },
       "quality": {
         "domain": "X3",
@@ -1754,6 +1991,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "recruiting": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-15"
+      },
       "related_tasks": {
         "domain": "X1",
         "layer": "L3",
@@ -1771,6 +2014,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "retail": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
       },
       "reversal": {
         "domain": "D03",
@@ -1838,29 +2087,35 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
-      "shipment": {
-        "domain": "D03",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-05"
-      },
       "service": {
         "domain": "D07",
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-10"
       },
+      "service_invoice": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-12"
+      },
+      "shipment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "skill_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
+      },
       "sourcing": {
         "domain": "D02",
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "outsourcing": {
-        "domain": "D02",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-10"
       },
       "stage_indicator": {
         "domain": "P06",
@@ -1885,6 +2140,12 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "store": {
+        "domain": "D11",
+        "layer": "L4",
+        "owner": "retail",
+        "since": "2026-12-14"
       },
       "strategic_contract": {
         "domain": "D06",
@@ -2036,6 +2297,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "view_meta": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "hcm",
+        "since": "2026-12-13"
+      },
       "visibility_condition_mapper": {
         "domain": "P06",
         "layer": "L0",
@@ -2078,242 +2345,47 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "work_order_fulfillment_actions": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "fulfillment",
+        "since": "2026-12-15"
+      },
       "write_scope": {
         "domain": "P02",
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "attendance": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-10"
-      },
-      "absence": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-10"
-      },
-      "piece_rate": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-11"
-      },
-      "payroll_profile": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-12"
-      },
-      "payroll_item": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-12"
-      },
-      "payroll_export_profile": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-12"
-      },
-      "payroll_period": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-12"
-      },
-      "benefit": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-12"
-      },
-      "payroll_result": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-13"
-      },
-      "payslip": {
-        "domain": "D10",
-        "layer": "L1",
-        "owner": "hcm",
-        "since": "2026-12-13"
-      },
-      "view_meta": {
-        "domain": "P06",
-        "layer": "L0",
-        "owner": "hcm",
-        "since": "2026-12-13"
-      },
-      "cash_drawer": {
-        "domain": "D11",
-        "layer": "L4",
-        "owner": "retail",
-        "since": "2026-12-14"
-      },
-      "retail": {
-        "domain": "D11",
-        "layer": "L4",
-        "owner": "retail",
-        "since": "2026-12-14"
-      },
-      "store": {
-        "domain": "D11",
-        "layer": "L4",
-        "owner": "retail",
-        "since": "2026-12-14"
-      },
-      "adapter_registry": {
-        "domain": "D13",
-        "layer": "L4",
-        "owner": "ecommerce",
-        "since": "2026-12-16"
       }
     },
     "schema_domain_exceptions": [],
-    "schema_patterns_note": "文件级静态映射（G3）：与 module_patterns 不互相推导；inspection*/items/batches 等命名不对称项在此显式登记。"
+    "schema_patterns_note": "文件级静态映射（G3）：与 module_patterns 不互相推导；inspection*/items/batches 等命名不对称项在此显式登记。",
+    "subpackage_domains": {
+      "case_executors": "X1",
+      "channel_adapters": "D13",
+      "customer_invoice": "D08",
+      "document_extraction": "P05",
+      "document_extraction/parsers": "P05",
+      "document_extraction/targets": "P05",
+      "import_export": "P05",
+      "query": "P06",
+      "receipt": "D03",
+      "signature": "D06",
+      "signature/providers": "D06",
+      "signature/targets": "D06",
+      "vendor_invoice_match": "D08"
+    },
+    "unclassified_policy": "fail",
+    "version": 1
   },
-  "domain_layer_alignment": {
-    "version": 1,
-    "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。覆盖 meta/services 全部模块（顶层 + 子包）；子包域由 subpackage_domains 目录决定。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
-    "allowed_layers": {
-      "D01": [
-        "L4"
-      ],
-      "D02": [
-        "L4"
-      ],
-      "D03": [
-        "L4"
-      ],
-      "D04": [
-        "L2",
-        "L3"
-      ],
-      "D05": [
-        "L3"
-      ],
-      "D06": [
-        "L4"
-      ],
-      "D07": [
-        "L1"
-      ],
-      "D08": [
-        "L4"
-      ],
-      "D09": [
-        "L2"
-      ],
-      "D10": [
-        "L1"
-      ],
-      "D11": [
-        "L4"
-      ],
-      "D12": [
-        "L4"
-      ],
-      "D13": [
-        "L4"
-      ],
-      "X1": [
-        "L1"
-      ],
-      "X3": [
-        "L5"
-      ],
-      "P01": [
-        "L0"
-      ],
-      "P02": [
-        "L0"
-      ],
-      "P03": [
-        "L0"
-      ],
-      "P04": [
-        "L0"
-      ],
-      "P05": [
-        "L0"
-      ],
-      "P06": [
-        "L0"
+  "dynamic_table_violations": {},
+  "layer_violations": {},
+  "layers": {
+    "cross_layer_exceptions": {
+      "L3->L4": [
+        "inventory_posting_service"
       ]
     },
-    "exceptions": {
-      "D01": {
-        "L1": 2,
-        "L2": 3
-      },
-      "D03": {
-        "L2": 5,
-        "L1": 4,
-        "L0": 1
-      },
-      "D06": {
-        "L1": 16,
-        "L2": 1
-      },
-      "D07": {
-        "L4": 1
-      },
-      "D08": {
-        "L5": 2
-      },
-      "D09": {
-        "L1": 2
-      },
-      "X1": {
-        "L3": 1,
-        "L0": 5
-      },
-      "X3": {
-        "L4": 5,
-        "L2": 3
-      },
-      "P01": {
-        "L2": 10,
-        "L1": 8,
-        "L5": 1
-      },
-      "P02": {
-        "L1": 4
-      },
-      "P04": {
-        "L3": 1
-      },
-      "P05": {
-        "L4": 2
-      },
-      "P06": {
-        "L2": 2,
-        "L4": 1,
-        "L1": 1
-      }
-    }
-  },
-  "layers": {
-    "external_roots": {
-      "meta.core": "L0",
-      "meta.api": "L0",
-      "meta.tools": "L0"
-    },
-    "layer_exceptions": [],
-    "order": [
-      "L5",
-      "L4",
-      "L3",
-      "L1",
-      "L2",
-      "L0"
-    ],
     "definitions": {
       "L0": {
         "name": "技术平台",
@@ -2450,6 +2522,9 @@
           "^case_",
           "^helpdesk",
           "^kb_article_",
+          "^goal_service$",
+          "^performance_",
+          "^calibration_",
           "^automation_task",
           "^rule_",
           "^employee_service",
@@ -2702,84 +2777,38 @@
         ]
       }
     },
-    "cross_layer_exceptions": {
-      "L3->L4": [
-        "inventory_posting_service"
-      ]
-    }
+    "external_roots": {
+      "meta.core": "L0",
+      "meta.api": "L0",
+      "meta.tools": "L0"
+    },
+    "layer_exceptions": [],
+    "order": [
+      "L5",
+      "L4",
+      "L3",
+      "L1",
+      "L2",
+      "L0"
+    ]
   },
-  "layer_violations": {},
-  "write_boundary_violations": {},
-  "dynamic_table_violations": {},
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属声明（全部模块含子包必须命中，未命中即失败 G1）；domains 段为域归属声明，meta/services 顶层模块未命中任何域或平台桶即 CI 失败（unclassified_policy=fail），meta/schemas 顶层 schema 未命中 schema_patterns 同样失败（G3）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。",
+  "object_literals": {
+    "sales_order": 2,
+    "sales_orders": 2,
+    "purchase_order": 2,
+    "purchase_orders": 2,
+    "receipt": 9,
+    "receipts": 3,
+    "shipment": 7,
+    "shipments": 3,
+    "vendor_invoice": 3,
+    "vendor_invoices": 2,
+    "customer_invoice": 3,
+    "customer_invoices": 2
+  },
   "org_predicate_violations": {},
-  "domain_violations": {},
-  "baseline_meta": {
-    "core_services_import_lines": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "meta/core 对 meta/services 的存量 import，只降不增；目标 105 行"
-    },
-    "present_blacklisted_modules": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "core 已冻结的业务域服务引用，新增即失败"
-    },
-    "object_literals": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "core 内业务对象字面量存量，只降不增"
-    },
-    "layer_violations": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "L1 越层边 M3 归位清零；其余层依赖存量只降不增"
-    },
-    "domain_violations": {
-      "owner": "架构平台组",
-      "expires_at": "2027-06-30",
-      "reason": "T11 后 D03→D08 经 finance 契约清零（D08→D03 已于 T10 清零）；域轴无未走端口违例，只降不增"
-    },
-    "write_boundary_violations": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "L1-L3 直写 L4 表存量，只降不增"
-    },
-    "dynamic_table_violations": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "L1 动态表名存量，只降不增；新增必须静态可解析"
-    },
-    "org_predicate_violations": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "L1-L4 裸 org_id IN 存量，只降不增"
-    },
-    "layer_exceptions": {
-      "owner": "架构平台组",
-      "expires_at": "2027-06-30",
-      "reason": "L0-L5 层归属未命中豁免策略；目标清零，临时冻结必须带 owner"
-    },
-    "cross_layer_exceptions": {
-      "owner": "架构平台组",
-      "expires_at": "2027-06-30",
-      "reason": "L3->L4 唯一过账端口 inventory_posting_service 的跨层例外；新增须评审"
-    },
-    "schema_domain_exceptions": {
-      "owner": "架构平台组",
-      "expires_at": "2027-06-30",
-      "reason": "G3 schema 文件级域归属未命中冻结；新增未命中直接失败"
-    },
-    "domain_layer_alignment_exceptions": {
-      "owner": "架构平台组",
-      "expires_at": "2027-06-30",
-      "reason": "域-层组合越界预算，只降不增，目标全部落入 allowed_layers"
-    },
-    "status_write_boundary": {
-      "owner": "架构平台组",
-      "expires_at": "2027-03-31",
-      "reason": "存量裸写 SET status（CAP-05 清单），只降不增"
-    }
-  },
+  "present_blacklisted_modules": [],
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属声明（全部模块含子包必须命中，未命中即失败 G1）；domains 段为域归属声明，meta/services 顶层模块未命中任何域或平台桶即 CI 失败（unclassified_policy=fail），meta/schemas 顶层 schema 未命中 schema_patterns 同样失败（G3）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
+  "write_boundary_violations": {}
 }

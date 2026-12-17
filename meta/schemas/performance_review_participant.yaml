@@ -1,0 +1,288 @@
+# 评审参与者（performance_review_participant）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.6
+# 定位: 360 参与者与角色；status 只经 performance_service._set_participant 写。
+
+id: performance_review_participant
+name: 评审参与者
+table_name: performance_review_participants
+description: 评审 360 参与者（角色 + 状态 + 拒绝原因）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: business
+  auto_menu: false
+
+semantics:
+  meaning: 评审参与者
+  category: business_object
+  aliases: [评审参与者, review participant]
+  display_name_field: id
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: review_id
+    name: 评审
+    type: integer
+    db_column: review_id
+    required: true
+    description: 所属评审
+    semantics:
+      meaning: 评审引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_review
+        value_field: id
+        display_field: review_no
+        code_field: review_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: participant_employee_id
+    name: 参与者
+    type: integer
+    db_column: participant_employee_id
+    required: true
+    description: 参与者员工（不得等于评审对象员工）
+    semantics:
+      meaning: 参与者员工
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: role_code
+    name: 参与者角色
+    type: string
+    db_column: role_code
+    required: true
+    max_length: 20
+    description: 参与者角色（perf_participant_role）
+    enum_values:
+      - value: PEER
+        label: 同事
+      - value: MENTOR
+        label: 导师
+      - value: CUSTOMER
+        label: 客户
+      - value: MATRIX_MANAGER
+        label: 矩阵经理
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_participant_role
+        sort_by: sort_order
+    semantics:
+      meaning: 参与者角色
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: REQUESTED
+    description: 参与者状态（perf_participant_status）；只经 _set_participant 写
+    enum_values:
+      - value: REQUESTED
+        label: 已请求
+      - value: IN_PROGRESS
+        label: 进行中
+      - value: SUBMITTED
+        label: 已提交
+      - value: DECLINED
+        label: 已拒绝
+      - value: CANCELLED
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_participant_status
+        sort_by: sort_order
+    semantics:
+      meaning: 参与者状态
+      readonly_always: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+
+  - id: requested_at
+    name: 请求时间
+    type: datetime
+    db_column: requested_at
+    nullable: true
+    description: 请求时间
+    semantics:
+      meaning: 请求时间
+      readonly_always: true
+
+  - id: due_at
+    name: 期望完成时间
+    type: datetime
+    db_column: due_at
+    nullable: true
+    description: 期望完成时间
+    semantics:
+      meaning: 反馈期望完成时间
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 反馈提交时间
+      readonly_always: true
+
+  - id: decline_reason
+    name: 拒绝原因
+    type: string
+    db_column: decline_reason
+    nullable: true
+    max_length: 200
+    description: 拒绝原因
+    semantics:
+      meaning: 拒绝反馈原因
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [review_id, participant_employee_id, role_code]
+    unique: true
+    name: ux_performance_review_participant_role
+  - fields: [review_id]
+    name: idx_performance_review_participant_review
+
+relations:
+  - id: performance_review_participant_to_review
+    name: 评审
+    type: reference
+    target: performance_review
+    source_field: review_id
+    target_field: id
+    cardinality: N:1
+    description: 参与者所属评审
+
+transitions:
+  - action: start
+    from: [REQUESTED]
+    to: IN_PROGRESS
+  - action: submit
+    from: [REQUESTED, IN_PROGRESS]
+    to: SUBMITTED
+  - action: decline
+    from: [REQUESTED, IN_PROGRESS]
+    to: DECLINED
+  - action: cancel
+    from: [REQUESTED, IN_PROGRESS]
+    to: CANCELLED
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 评审参与者
+    columns:
+      - field: review_id
+        width: 120
+      - field: participant_employee_id
+        width: 140
+      - field: role_code
+        width: 130
+      - field: status
+        width: 110
+      - field: requested_at
+        width: 150
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 评审参与者
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [review_id, participant_employee_id]
+          - fields: [role_code, status]
+          - fields: [due_at, decline_reason]
+  detail:
+    facets:
+      - title: 基本信息
+        id: participant_basic
+        type: fieldGroup
+        fields: [review_id, participant_employee_id, role_code, status]
+      - title: 时间与拒绝
+        id: participant_time
+        type: fieldGroup
+        fields: [requested_at, due_at, submitted_at, decline_reason]
+      - title: 系统信息
+        id: participant_system
+        type: fieldGroup
+        fields: [created_at, updated_at]

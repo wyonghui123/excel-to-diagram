@@ -356,6 +356,21 @@ fields:
       - value: channel_auth_expiry
         label: 渠道授权到期
         color: warning
+      - value: SELF_EVAL
+        label: 自评
+        color: primary
+      - value: MANAGER_EVAL
+        label: 经理评估
+        color: primary
+      - value: PARTICIPANT_FEEDBACK
+        label: 参与者反馈
+        color: info
+      - value: EMPLOYEE_ACK
+        label: 员工确认
+        color: success
+      - value: APPROVAL
+        label: 评审审批
+        color: warning
     value_help:
       source:
         type: enum

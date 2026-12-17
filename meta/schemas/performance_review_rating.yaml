@@ -1,0 +1,259 @@
+# 评审评分（performance_review_rating）— HCM B3
+# 依据: docs/specs/spec-hcm-performance-b3-2026-12-15.md §4.8
+# 定位: 自评/经理/参与者评级与评论；只由评分动作内部 upsert_rating 写。
+
+id: performance_review_rating
+name: 评审评分
+table_name: performance_review_ratings
+description: 评审项评分（角色 + 评级档 + 评论）
+display_name_field: id
+tenancy: tenant
+aspects: [audit_aspect]
+category_config:
+  category: business
+  auto_menu: false
+
+semantics:
+  meaning: 评审评分
+  category: business_object
+  aliases: [评审评分, review rating]
+  display_name_field: id
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: review_id
+    name: 评审
+    type: integer
+    db_column: review_id
+    required: true
+    description: 所属评审
+    semantics:
+      meaning: 评审引用
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: item_id
+    name: 评审项
+    type: integer
+    db_column: item_id
+    required: true
+    description: 所属评审项
+    semantics:
+      meaning: 评审项引用
+    value_help:
+      source:
+        type: bo
+        target_bo: performance_review_item
+        value_field: id
+        display_field: title_snapshot
+        code_field: id
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: rater_role
+    name: 评分角色
+    type: string
+    db_column: rater_role
+    required: true
+    max_length: 20
+    description: 评分角色（perf_rater_role：SELF / MANAGER / PARTICIPANT）
+    enum_values:
+      - value: SELF
+        label: 自评
+      - value: MANAGER
+        label: 经理评估
+      - value: PARTICIPANT
+        label: 参与者
+    value_help:
+      source:
+        type: enum
+        enum_type_id: perf_rater_role
+        sort_by: sort_order
+    semantics:
+      meaning: 评分角色
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+
+  - id: rater_employee_id
+    name: 评分人
+    type: integer
+    db_column: rater_employee_id
+    required: true
+    description: 评分人员工（须与角色一致）
+    semantics:
+      meaning: 评分人员工
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: participant_id
+    name: 参与者记录
+    type: integer
+    db_column: participant_id
+    nullable: true
+    description: 参与者记录（PARTICIPANT 必填，其余为空）
+    semantics:
+      meaning: 参与者记录引用
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+
+  - id: rating_level_id
+    name: 评级档位
+    type: integer
+    db_column: rating_level_id
+    nullable: true
+    description: 评级档位（须属于评审模板量表；经理提交时必填）
+    semantics:
+      meaning: 评级档位引用
+    ui:
+      widget: number
+      fieldGroup: 评分
+
+  - id: comment
+    name: 评论
+    type: text
+    db_column: comment
+    nullable: true
+    description: 评论/评语
+    semantics:
+      meaning: 评分评论
+    ui:
+      widget: textarea
+      fieldGroup: 评分
+
+  - id: rated_at
+    name: 评分时间
+    type: datetime
+    db_column: rated_at
+    nullable: true
+    description: 评分时间
+    semantics:
+      meaning: 评分时间
+      readonly_always: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [item_id, rater_role, participant_id]
+    name: idx_performance_review_rating_item_role
+  - fields: [review_id]
+    name: idx_performance_review_rating_review
+
+relations:
+  - id: performance_review_rating_to_review
+    name: 评审
+    type: reference
+    target: performance_review
+    source_field: review_id
+    target_field: id
+    cardinality: N:1
+    description: 评分所属评审
+  - id: performance_review_rating_to_item
+    name: 评审项
+    type: reference
+    target: performance_review_item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 评分所属评审项
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 评审评分
+    columns:
+      - field: review_id
+        width: 120
+      - field: item_id
+        width: 120
+      - field: rater_role
+        width: 120
+      - field: rater_employee_id
+        width: 130
+      - field: rating_level_id
+        width: 120
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 评审评分
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [review_id, item_id]
+          - fields: [rater_role, rater_employee_id]
+          - fields: [participant_id]
+      - title: 评分
+        columns:
+          - fields: [rating_level_id]
+          - fields: [comment]
+  detail:
+    facets:
+      - title: 基本信息
+        id: rating_basic
+        type: fieldGroup
+        fields: [review_id, item_id, rater_role, rater_employee_id, participant_id]
+      - title: 评分
+        id: rating_value
+        type: fieldGroup
+        fields: [rating_level_id, comment, rated_at]
+      - title: 系统信息
+        id: rating_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
