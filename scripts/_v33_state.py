@@ -138,7 +138,7 @@ def transition(bug_id: str, new_state: str, actor: str = 'coordinator', note: st
     pm = v33.setdefault('pm_review_pending', {
         'pending': False,
         'bugs': [],
-        'ready_for': 'PM 验证 release-prep 3006/3011',
+        'ready_for': 'PM 验证（端口见 scripts/ports.json / service_manager.py）',
     })
     dp = v33.setdefault('deploy_pending', {
         'pending': False,

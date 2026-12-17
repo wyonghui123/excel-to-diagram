@@ -1,6 +1,12 @@
 # Integration Scripts README
 
-> 最后更新: 2026-07-04 (v3.3 加 O11)
+> **DEPRECATED 声明（2026-12-17，A6）**：本文中 `D:\filework\worktrees\release-prep`、
+> `release-prep-worktree` 路径与主后端 `3011` 端口约定已废弃，不再作为操作依据。
+> 当前 worktree 用 `scripts/agent_bootstrap.ps1` 创建；共享槽启停用 `scripts/service_manager.py`；
+> 本地端口唯一真源为 `scripts/ports.json`（共享槽 frontend=3006 / backend=3010，取自该文件）。
+> integration 固定环境（3007/3018）仍以 `INFRA_HANDOVER.md` 为准。下文仅保留历史排障参考。
+>
+> 最后更新: 2026-12-17 (A6 标记废弃 + 端口真源说明)
 > 适用范围: 协调智能体 (PM) 日常维护 integration 环境 (3007/3018) + release 同步
 > 上游文档:
 > - [../INFRA_HANDOVER.md](../INFRA_HANDOVER.md) (SOP v3.2)
@@ -101,20 +107,21 @@ Remove-Item D:\filework\worktrees/integration\meta\.architecture.lock
 
 ### 3.1 端口
 
-| 端口 | 服务 | 用途 |
+> 主环境端口不在文档硬编码：以 `scripts/ports.json` 为准（`python scripts/service_manager.py status` 可查看）。
+> integration 固定端口见 `INFRA_HANDOVER.md`。
+
+| 环境 | 服务 | 用途 |
 |---|---|---|
-| **3006** | vite preview (主前端) | 用户访问 |
-| **3011** | waitress (主后端) | 用户访问 |
-| **3007** | vite dev (integration 前端) | Agent 验证 |
-| **3018** | waitress (integration 后端) | Agent 验证 |
+| 共享槽 | 前端 / 后端 | 端口读 `scripts/ports.json` |
+| integration | 前端 / 后端 | 端口读 `INFRA_HANDOVER.md` |
 
 ### 3.2 路径
 
 | 路径 | 说明 |
 |---|---|
 | `D:\filework\excel-to-diagram\` | 主仓库 (主工作台) |
-| `D:\filework\worktrees/release-prep\` | release worktree (3006/3011) |
-| `D:\filework\worktrees/integration\` | integration worktree (3007/3018) |
+| `D:\filework\worktrees/release-prep\` | 已废弃（原 release worktree）；不要依赖该路径 |
+| `D:\filework\worktrees/integration\` | integration worktree（端口见 INFRA_HANDOVER.md） |
 | `D:\filework\scripts\` | 本目录 (脚本) |
 | `D:\filework\INFRA_HANDOVER.md` | 完整 SOP 文档 |
 | `D:\filework\excel-to-diagram\PARALLEL_DEV_SOP.md` | v3.2 并行开发 SOP |

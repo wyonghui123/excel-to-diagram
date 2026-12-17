@@ -1,14 +1,20 @@
 ---
 alwaysApply: false
 title: Release Sync Workflow — v3.3 协调智能体的标准流程
-last_updated: 2026-08-01
-status: 活跃
+last_updated: 2026-12-17
+status: 已废弃（历史参考）
 version: v3.3
 ---
 
-# Release Sync Workflow — v3.3 协调智能体的标准流程
+# Release Sync Workflow — v3.3 协调智能体的标准流程（已废弃）
 
-> 状态: 活跃
+> **DEPRECATED（2026-12-17，A6）**：旧 `D:\filework\release-prep-worktree` 路径与主
+> 3006/3011 端口约定已废弃，不再作为操作依据。
+> 当前 worktree 使用 `scripts/agent_bootstrap.ps1 -AgentName <name> -Port <3010-3019>`；
+> 启停使用 `scripts/service_manager.py`（端口真源 `scripts/ports.json`，共享槽 frontend=3006/backend=3010）；
+> 环境端点/部署拓扑唯一真源 `tools/config/deploy_topology.yaml`。下文流程仅保留历史参考。
+>
+> 状态: 已废弃（历史参考）
 > 适用范围: 协调智能体 (coordinator)
 > 触发条件: e2e agent 报告 BUG fix 在 integration 测试通过
 > 与本文件配套: `development-workflow.md`, `INFRA_HANDOVER.md` §4.2

@@ -5,29 +5,30 @@
 > **更新者**: coordinator (v3.3 可发现性补全)
 > **本文件用途**: AI Agent 5 分钟接手本项目, 知道: 这是什么、怎么部署、怎么远端操作、找哪个文档、**怎么监控告警**
 > **详细规范**: 见下方 §0 索引
-> **[!] V007.71 重要更新**: 所有 worktree 路径从 `D:/filework/<name>-worktree/` 迁移到 `D:/filework/worktrees/<name>/` — 详见 §0.5
-> **如使用本文件碰到 FileNotFound**: 立即跳到 §0.5 检查路径是否需要更新
+> **[!] DEPRECATED 说明（2026-12-17，A6）**: 旧 `D:/filework/worktrees/release-prep` 固定 worktree、
+> 主端口 3011 与 7 端口固定表已废弃。环境事实唯一真源为 `tools/config/deploy_topology.yaml`
+> （`python -m tools.lib.deploy_topology show <env>`）；本地启停与端口见 `scripts/ports.json` /
+> `scripts/service_manager.py`；部署/告警/回滚见 `docs/OPS_MANUAL.md` 与 `docs/DEPLOYMENT_STANDARDS.md`。
+> 下文涉及 `worktrees/release-prep` 的链接/路径均为历史档案，不再维护。
 
 ---
 
 ## 0. 文档索引 (1 张表)
 
-| 场景 | 文档 | 行数 | 用途 |
-|------|------|------|------|
-| **总入口** | [DEPLOY_INFRASTRUCTURE.md](file:///d:/filework/worktrees/release-prep/DEPLOY_INFRASTRUCTURE.md) | 331 | 7 章节, 18 工具, 7 端口 — **永远先看这** |
-| **部署节奏** | [docs/DEPLOY_RHYTHM.md](file:///d:/filework/worktrees/release-prep/docs/DEPLOY_RHYTHM.md) | 220 | **daily 21:00 / hotfix 立即** — 何时用哪个 |
-| **远端操作速查** | 本文件 §1 | — | 5 个 Python 函数 / 5 行 CLI / **回归测试 §1.4** |
-| **回归测试** | [docs/REGRESSION_TEST_SUITE.md](file:///d:/filework/worktrees/release-prep/docs/REGRESSION_TEST_SUITE.md) | 250+ | 9 个 sqlite io error 场景 — staging 自动化 |
-| **告警与监控** | [docs/INCIDENT_ALERT_SETUP.md](file:///d:/filework/worktrees/release-prep/docs/INCIDENT_ALERT_SETUP.md) | — | **9 项分层监控 + 飞书告警 (V007.58~V007.61)** |
-| **5min 监控速查** | [docs/MONITORING_QUICK_REFERENCE.md](file:///d:/filework/worktrees/release-prep/docs/MONITORING_QUICK_REFERENCE.md) | 198 | **Agent 速查首选: 架构 / 9 项 / 端点 / 命令 / 故障排查 (V007.58~V007.63)** |
-| **事故响应** | [docs/INCIDENT_RESPONSE_RUNBOOK.md](file:///d:/filework/worktrees/release-prep/docs/INCIDENT_RESPONSE_RUNBOOK.md) | 7 类事故 | 收到告警后怎么办 (含 V007.61 用户异常) |
-| **运维手册** | [docs/OPS_MANUAL.md](file:///d:/filework/worktrees/release-prep/docs/OPS_MANUAL.md) | — | 运维日常操作 (含监控章节) |
-| **Migration 操作** | [docs/MIGRATION_GUIDE.md](file:///d:/filework/worktrees/release-prep/docs/MIGRATION_GUIDE.md) | 200+ | migration 创建/运行/lint 实战 |
-| **Migration 设计依据** | [docs/MIGRATION_SPEC.md](file:///d:/filework/worktrees/release-prep/docs/MIGRATION_SPEC.md) | 1711 | 完整设计 spec (历史 design, 不必读) |
-| **staging 操作** | [docs/STAGING_GUIDE.md](file:///d:/filework/worktrees/release-prep/docs/STAGING_GUIDE.md) | 200+ | staging 部署/排错 |
-| **部署规范** | [docs/DEPLOYMENT_STANDARDS.md](file:///d:/filework/worktrees/release-prep/docs/DEPLOYMENT_STANDARDS.md) | 587 | 编码/部署/审计规范 |
-| **并行开发SOP v3.3** | [PARALLEL_DEV_SOP.md](file:///d:/filework/worktrees/agent-v061-staging/PARALLEL_DEV_SOP.md) | — | **6阶段流程 (部署智能体关注阶段5-7)** |
-| **完整索引** | [docs/INDEX.md](file:///d:/filework/worktrees/release-prep/docs/INDEX.md) | (待建) | 全部 docs/ 分类 |
+> 文档索引已校正为当前仓库相对路径（2026-12-17，A6）；不存在的旧文件不再保留死链。
+
+| 场景 | 文档 | 用途 |
+|------|------|------|
+| **运维手册（当前）** | [docs/OPS_MANUAL.md](./OPS_MANUAL.md) | 拓扑查询/凭据/发布回滚/健康检查/告警 |
+| **部署规范** | [docs/DEPLOYMENT_STANDARDS.md](./DEPLOYMENT_STANDARDS.md) | 编码/部署/审计规范（拓扑真源版） |
+| **部署节奏** | [docs/DEPLOY_RHYTHM.md](./DEPLOY_RHYTHM.md) | 发布节奏说明 |
+| **回归测试** | [docs/REGRESSION_TEST_SUITE.md](./REGRESSION_TEST_SUITE.md) | staging 回归场景 |
+| **告警与监控** | [docs/INCIDENT_ALERT_SETUP.md](./INCIDENT_ALERT_SETUP.md) | 监控与飞书告警 |
+| **事故响应** | [docs/INCIDENT_RESPONSE_RUNBOOK.md](./INCIDENT_RESPONSE_RUNBOOK.md) | 告警处置手册 |
+| **Migration 操作** | [docs/MIGRATION_GUIDE.md](./MIGRATION_GUIDE.md) | migration 创建/运行/lint |
+| **Migration 设计依据** | [docs/MIGRATION_SPEC.md](./MIGRATION_SPEC.md) | 历史设计 spec |
+| **staging 操作** | [docs/STAGING_GUIDE.md](./STAGING_GUIDE.md) | staging 部署/排错 |
+| **远端操作速查** | 本文件 §1 | 远端操作与健康检查 |
 
 ---
 

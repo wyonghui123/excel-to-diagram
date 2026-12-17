@@ -59,32 +59,14 @@ audience: 运维、开发者
 ### 2.1 服务架构
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                      用户浏览器                                   │
-│                  http://172.20.59.7:18081/                     │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│      前端服务 unified_18081.py (18081端口)  [2026-09-02 更新]    │
-│    - 静态文件服务: /opt/app/staging/deploy/current/dist        │
-│    - API代理: /api/* → http://localhost:13011                  │
-└─────────────────────────────────────────────────────────────────┘
-                              │ 代理转发
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│      后端服务 server.py (13011端口)  [2026-09-02 更新]            │
-│    - /api/v1/product, /api/v1/import 等                        │
-│    - 数据库: /opt/app/staging/meta/architecture.db            │
-└─────────────────────────────────────────────────────────────────┘
+环境事实唯一真源: tools/config/deploy_topology.yaml
+查看当前 staging/production 完整拓扑（host / services / paths / db / health 等）:
 
-辅助服务（部署运维用）:
-  - core_service (19200): exec/upload/audit (元能力, 4 端点架构冻结)
-  - log_service (19101): log/alerts/deploy (10+ 端点, 已 systemd 守护)
+  python -m tools.lib.deploy_topology show staging
+  python -m tools.lib.deploy_topology show production
 
-守护机制:
-  - staging_watchdog.sh (2026-09-02 v1.0): 30s 周期探测 4 服务, 自动重启
-  - 详见 .trae/rules/staging-process-guardian.md
+本图不再硬编码任何 IP/端口/路径；旧版 staging 端点图已废弃。
+服务清单、健康检查端点与守护方式以拓扑输出及 scripts/health-check.sh 为准。
 ```
 
 ### 2.2 服务器环境要求
@@ -109,7 +91,7 @@ audience: 运维、开发者
 
 ```bash
 # Python（python 与 python3 输出版本必须一致）
-ssh root@172.20.59.7 "python -V; python3 -V"
+ssh root@<拓扑 production.host> "python -V; python3 -V"
 # 期望: Python 3.9.25 / Python 3.9.25
 
 # SSH / OpenSSL
@@ -117,7 +99,7 @@ ssh -V
 # 期望: OpenSSH_10.3p1, OpenSSL 1.1.1w 11 Sep 2023
 ```
 
-> 注：`ssh -V` 在本地执行即可（显示客户端版本）；服务端版本用 `ssh root@172.20.59.7 "sshd -V"` 或 `cat /etc/redhat-release`。
+> 注：`ssh -V` 在本地执行即可（显示客户端版本）；服务端版本用 `ssh root@<拓扑 production.host> "sshd -V"` 或 `cat /etc/redhat-release`。
 
 ---
 
@@ -169,11 +151,12 @@ database:
   migrations:
     - "003_add_fields.sql"
 
+# 端口不写死；实际值由部署拓扑派生（见 tools/config/deploy_topology.yaml）
 services:
   frontend:
-    port: 8081
+    port: "${frontend.port}"
   backend:
-    port: 5001
+    port: "${backend.port}"
 ```
 
 ---
@@ -251,8 +234,8 @@ services:
 
 | 服务名 | 端口 | 进程名 | 健康检查端点 |
 |--------|------|--------|-------------|
-| frontend | 8081 | server.py | /health |
-| backend | 5001 | server.py | /api/v1/health |
+| frontend | 见拓扑 services.frontend.port | server.py | /health |
+| backend | 见拓扑 services.backend.port | server.py | /api/v1/health |
 
 ### 5.2 服务启停
 
@@ -274,8 +257,8 @@ services:
 /opt/app/scripts/health-check.sh
 
 # 检查单个服务
-curl http://localhost:8081/health
-curl http://localhost:5001/api/v1/health
+curl "http://<拓扑 host>:<frontend.port>/health"
+curl "http://<拓扑 host>:<backend.port>/api/v1/health"
 ```
 
 ---
@@ -604,7 +587,7 @@ _data_source = get_data_source("sqlite", database="architecture.db")
 
 ```bash
 # 查看服务状态
-netstat -tlnp | grep -E "8081|5001"
+ss -tlnp  # 端口清单以 python -m tools.lib.deploy_topology show production 为准
 
 # 查看日志
 tail -f /opt/app/shared/logs/backend.log
@@ -620,7 +603,7 @@ cat /opt/app/state/deployment_history.json
 
 | 问题 | 可能原因 | 解决方案 |
 |------|----------|----------|
-| 端口占用 | 旧进程未退出 | `fuser -k 8081/tcp` |
+| 端口占用 | 旧进程未退出 | `fuser -k <port>/tcp`（端口取自拓扑） |
 | 数据库连接失败 | 路径错误 | 检查配置文件 |
 | API返回404 | 后端未启动 | 检查后端进程 |
 
@@ -651,14 +634,9 @@ cat /opt/app/state/deployment_history.json
 | `docs/INCIDENT_ALERT_SETUP.md` | **V007.58** IM 告警配置 5 分钟上手 (含网络拓扑/IM webhook 获取/Windows 任务计划) | 第一次配 IM | **运维** |
 | `tools/rebuild_bundle.ps1` | 本地 rebuild (保留) | 保留 |
 
-**新端口 (agent 入口, 7 个)**:
-- 9200 (prod core_service), 19200 (staging core_service)
-- 9201 (observability, 5 端点)
-- **9101 (prod log_service, 10+ 端点, 本会话重启)**
-- **19101 (staging log_service, 10+ 端点, 本会话重启)**
-- 8081 (frontend), 3011 (backend)
+**服务清单与端口**: 不再在文档列举；统一以 `python -m tools.lib.deploy_topology show <env>` 输出为准。
 
-**认证**: `SHA256(secret+hour)[:16]`, secret = `v007.52-core-write` (9200/19200) 或 `v007.35-infra` (9201/9101/19101)
+**认证**: 网关/运维 secret 仅由部署环境注入（变量名见 `docs/OPS_MANUAL.md` 第 2 节），仓库禁止保存默认 secret 或 token 推导公式。
 
 ### §13.2 Migration 升级 (P0/P1/P1.5)
 
@@ -684,15 +662,8 @@ cat /opt/app/state/deployment_history.json
 
 ### §13.3 老 staging 架构下线 (2026-07-15)
 
-| 旧端口 | 旧服务 | 新状态 |
-|------|------|------|
-| 13011 | meta_backend | ❌ dead (改用 core_service exec) |
-| 18081 | unified | ❌ dead (agent 不通过 unified 调) |
-| **19101** | **staging log_service** | ✅ **alive (本会话重启)** |
-| **9101** | **prod log_service** | ✅ **alive (本会话重启)** |
-| **19200** | **staging core_service** | ✅ alive |
-| **9200** | **prod core_service** | ✅ alive |
-| **9201** | **observability** | ✅ alive (5 端点) |
+旧 staging 架构（legacy meta_backend / unified 等固定端口服务）已下线；
+当前服务清单、端口与健康检查以 `python -m tools.lib.deploy_topology show <env>` 输出为唯一真源，本文不再维护第二份端口表。
 
 **新部署架构**: 2 服务 = `core_service.py` (exec + upload + audit) + `log_service.py` (10+ 端点), 通过 env var 切 port + db path。
 

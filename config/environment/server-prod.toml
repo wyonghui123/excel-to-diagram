@@ -1,7 +1,17 @@
 # ============================================================
-# 生产服务器环境配置
+# DEPRECATED: 本文件不再维护环境事实（2026-12-17，A6）
 # ============================================================
-# 最后更新: 2026-04-28
+# 唯一真源: tools/config/deploy_topology.yaml
+# 查询方式: python -m tools.lib.deploy_topology show production
+# 现存读取方（仅 legacy shell 只读兼容）:
+#   scripts/service-manager.sh / scripts/server-preflight-check.sh /
+#   scripts/ci-cd-test.sh / scripts/snapshot-environment.sh / scripts/snapshot-enhanced.sh
+# 迁移计划: A7/A8 统一打包/监控改造时，上述脚本改调拓扑 CLI；
+#           本文件禁止新增读取方，端口/网络等环境事实不得回填。
+# ============================================================
+# 生产服务器环境配置（历史快照）
+# ============================================================
+# 最后更新: 2026-12-17
 # 版本: v1.0
 
 [metadata]
@@ -95,7 +105,8 @@ enabled = false
 # -------- 服务配置 --------
 [services.frontend]
 name = "frontend"
-port = 8081
+# DEPRECATED: 端口以拓扑 services.frontend.port 为准，禁止在此写死
+port = "<topology>"
 process_pattern = "server.py"
 health_endpoint = "/health"
 work_dir = "/opt/app"
@@ -105,18 +116,20 @@ check_retry = 3
 
 [services.backend]
 name = "backend"
-port = 5000
+# DEPRECATED: 端口以拓扑 services.backend.port 为准，禁止在此写死
+port = "<topology>"
 process_pattern = "server.py"
 health_endpoint = "/api/v1/health"
 work_dir = "/opt/app/meta"
 startup_command = "python server.py"
 check_timeout = 5
 check_retry = 3
-note = "端口从5001改为5000，与后端实际配置一致"
+note = "历史值已移除；实际端口/拓扑映射以 deploy_topology.yaml 为准"
 
 # -------- 网络配置 --------
 [network]
-allowed_sources = ["172.20.0.0/16"]
+# DEPRECATED: 网段由部署环境网络策略/拓扑注入
+allowed_sources = ["<topology>"]
 firewall_required = false
 
 # -------- 安全配置 --------

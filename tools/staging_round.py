@@ -84,7 +84,7 @@ DEFAULT_SPEC = TOOLS / '.staging_rounds' / 'default_spec.json'
 HOST = None
 GW_PORT = None       # core_service: /api/exec + /api/upload
 GW_SECRET = ''       # 只从环境变量注入 (12-Factor), 不在仓库保存明文
-GW_HTTPS = False     # prod 9200 是 HTTPS(self-signed); staging 19200 是 HTTP
+GW_HTTPS = False     # 由拓扑 gw_https 派生: prod HTTPS(self-signed); staging HTTP
 STAGING_FRONTEND_DIR = ''
 STAGING_FRONTEND_DIR_FMT = ''
 STAGING_PUBLIC_URL = ''
@@ -158,7 +158,7 @@ def _topology_target(env_name: str = 'staging'):
 
 
 def use_prod_gateway(target_dict: dict | None = None):
-    """切换到 prod core_service 网关（拓扑 production: 9200 / HTTPS）。"""
+    """切换到 prod core_service 网关（host/port/HTTPS 均来自拓扑 production）。"""
     global HOST, GW_PORT, GW_HTTPS, GW_SECRET
     if target_dict is None:
         t = _topology_target('production')
@@ -1044,7 +1044,7 @@ def cmd_rollback(args):
 # prod 常量 + 工具 (2026-09-15: 2.1 prod 一站式部署子命令)
 # ======================================================================
 # [2026-12-17 A2] prod 常量已在模块底部 _init_from_topology() 按拓扑 production 赋值;
-# 此处保留注释: prod 走 systemd (services.backend.unit), gateway 9200/HTTPS, 与 staging 不共用.
+# 此处保留注释: prod 走 systemd (services.backend.unit), gateway 走 HTTPS(port 由拓扑派生), 与 staging 不共用.
 # PROD_DEPLOY_ROOT = deploy_root 的父目录 (rollback 用 `{PROD_DEPLOY_ROOT}/{rel}` 拼 meta/... 路径)
 
 # 部署历史记录 (每次 prod deploy 落一笔, 给 status / rollback 用)

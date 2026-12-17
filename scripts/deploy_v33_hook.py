@@ -41,7 +41,15 @@ def main():
 
     # 1. 实际部署
     if not args.skip_deploy:
-        deploy_cmd = ['python', str(Path(__file__).resolve().parents[1].parent / 'worktrees' / 'release-prep' / 'tools' / 'staging_deploy_orchestrator.py')]
+        # 旧 release-prep worktree 路径已废弃；从当前仓库根定位编排器（可用 env 覆盖）
+        orchestrator = Path(os.environ.get(
+            'STAGING_DEPLOY_ORCHESTRATOR',
+            str(Path(__file__).resolve().parents[1] / 'tools' / 'staging_deploy_orchestrator.py'),
+        ))
+        if not orchestrator.is_file():
+            print(f'  [ABORT] 未找到部署编排器: {orchestrator}')
+            return 1
+        deploy_cmd = ['python', str(orchestrator)]
         if args.mode == 'hotfix':
             os.environ['DEPLOY_MODE'] = 'hotfix'
         ok = run_deploy(deploy_cmd)

@@ -571,13 +571,144 @@ def load_and_validate(path: Path) -> Tuple[Dict[str, Any], List[str]]:
     return cfg, validate_topology(cfg)
 
 
+SCAN_TARGET_FILES = (
+    'tools/staging_round.py',
+    'tools/deploy_upload.py',
+    'tools/alert_monitor_config.json',
+    'docs/OPS_MANUAL.md',
+    'docs/DEPLOYMENT_STANDARDS.md',
+    'config/environment/server-prod.toml',
+)
+# 文明禁止新增第二套扫描器：环境事实/明文凭据扫描唯一入口 = --scan-all。
+_LEGACY_SECRET_RE = re.compile(r'v007\.\d+[-.][A-Za-z0-9_.-]+', re.IGNORECASE)
+_IPV4_RE = re.compile(
+    r'(?<![\d.])(?!127\.0\.0\.1|0\.0\.0\.0)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}'
+    r'(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])'
+)
+# 已知 staging/production 端口；出现即硬编码环境事实。
+# 高信号 legacy 端口（独立出现也报），其余端口必须带 port/端口/URL 上下文，
+# 避免把 timeout=5000 / wait_for_timeout(5000) 这类超时数字误判成端口。
+_PORT_NUMBERS = r'(?:3011|3010|13011|18081|19101|19200|19201|19202|19206|9200|9201|9206|9101|5001|8081|3006|5000)'
+_LEGACY_PORT_STANDALONE = r'(?:3011|13011|18081|19101|19200|19201|19202|19206|9200|9201|9206|9101)'
+_HARDCODED_PORT_RE = re.compile(
+    rf'''(?ix)
+    (?:port|端口)\s*[:=：]?\s*["']?{_PORT_NUMBERS}(?![\w.])
+    | https?://[^\s"'`]+:{_PORT_NUMBERS}(?![\w.])
+    | (?<![\w.]){_LEGACY_PORT_STANDALONE}(?![\w.])
+    '''
+)
+_QUOTED_SECRET_RE = re.compile(
+    r'''(?i)\b([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|APP_SECRET|WEBHOOK)[A-Z0-9_]*)\s*["']?\s*[:=]\s*["']([^"']+)["']'''
+)
+_ENV_SECRET_RE = re.compile(
+    r'^\s*([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|APP_SECRET|WEBHOOK)[A-Z0-9_]*)\s*=\s*(.*)$'
+)
+_PLACEHOLDER_PREFIXES = ('change_me', 'your_', '<', '${', '$', 'os.environ', 'env(', 'none', '')
+_WHITELIST_DIRS = (
+    'docs/specs/spec-ops-topology-deploy-infra-2026-12-17',
+    'docs/research',
+)
+
+
+def _is_placeholder(value: str) -> bool:
+    raw = (value or '').strip().strip('"\'')
+    low = raw.lower()
+    if not low:
+        return True
+    if '从环境变量' in raw:
+        return True
+    return any(low.startswith(p) for p in _PLACEHOLDER_PREFIXES)
+
+
+def _scan_text(path: Path, rel: str, text: str) -> List[Dict[str, Any]]:
+    hits: List[Dict[str, Any]] = []
+    is_env_example = rel == '.env.example'
+    for lineno, line in enumerate(text.splitlines(), 1):
+        masked = line
+        for m in _LEGACY_SECRET_RE.finditer(line):
+            hits.append({'file': rel, 'line': lineno, 'rule': 'plaintext_secret',
+                         'detail': 'legacy v007 literal'})
+            masked = masked.replace(m.group(0), '***')
+        for m in _IPV4_RE.finditer(line):
+            hits.append({'file': rel, 'line': lineno, 'rule': 'hardcoded_ip',
+                         'detail': m.group(0)})
+            masked = masked.replace(m.group(0), '***')
+        if not is_env_example:
+            for m in _HARDCODED_PORT_RE.finditer(line):
+                hits.append({'file': rel, 'line': lineno, 'rule': 'hardcoded_port',
+                             'detail': m.group(0)})
+                masked = masked.replace(m.group(0), '***')
+        if path.suffix in ('.env', '.example', '.production') or rel.startswith('.env'):
+            m = _ENV_SECRET_RE.match(line)
+            if m and not _is_placeholder(m.group(2)):
+                hits.append({'file': rel, 'line': lineno, 'rule': 'plaintext_secret',
+                             'detail': f'{m.group(1)}=<redacted>'})
+        else:
+            for m in _QUOTED_SECRET_RE.finditer(line):
+                if not _is_placeholder(m.group(2)):
+                    hits.append({'file': rel, 'line': lineno, 'rule': 'plaintext_secret',
+                                 'detail': f'{m.group(1)}=<redacted>'})
+                    masked = masked.replace(m.group(2), '***')
+        if 'SHA256(secret+hour)' in line or 'hashlib.sha256' in line and 'v007' in line:
+            hits.append({'file': rel, 'line': lineno, 'rule': 'token_formula',
+                         'detail': 'default secret/token formula'})
+    return hits
+
+
+def scan_repo(repo_root: Optional[Path] = None) -> Tuple[List[str], List[Dict[str, Any]]]:
+    root = repo_root or REPO_ROOT
+    files: List[str] = []
+    for rel in SCAN_TARGET_FILES:
+        if (root / rel).is_file():
+            files.append(rel)
+    # tracked .env* (git ls-files)，避免把本地未提交 .env 当仓库内容
+    try:
+        import subprocess
+        out = subprocess.run(
+            ['git', '-C', str(root), 'ls-files', '.env*'],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        tracked_env = [line.strip() for line in out.stdout.splitlines() if line.strip()]
+    except Exception:  # noqa: BLE001
+        tracked_env = [p.name for p in root.glob('.env*') if p.is_file()]
+    for rel in tracked_env:
+        rel = rel.replace('\\', '/')
+        if rel not in files and (root / rel).is_file():
+            files.append(rel)
+    files = [f for f in files if not any(f.startswith(d + '/') for d in _WHITELIST_DIRS)]
+    hits: List[Dict[str, Any]] = []
+    for rel in files:
+        path = root / rel
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except Exception as exc:  # noqa: BLE001
+            hits.append({'file': rel, 'line': 0, 'rule': 'read_error', 'detail': str(exc)})
+            continue
+        hits.extend(_scan_text(path, rel, text))
+    return files, hits
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='校验 deploy_topology.yaml 数据库后端声明')
     parser.add_argument('--file', default=str(DEFAULT_TOPOLOGY))
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--scan-all', action='store_true',
+                        help='扫描明文 secret/token 公式与硬编码环境 IP/端口（唯一入口）')
     parser.add_argument('--print-backend', metavar='TARGET', default=None,
                         help='输出指定 target 声明的 backend（供脚本按拓扑分派）')
     args = parser.parse_args(argv)
+    if args.scan_all:
+        files, hits = scan_repo()
+        if args.json:
+            print(json.dumps({'files': files, 'hit_count': len(hits), 'hits': hits},
+                             ensure_ascii=False, indent=2))
+        elif hits:
+            print(f'[FAIL] 扫描发现 {len(hits)} 项命中 ({len(files)} 文件):')
+            for h in hits:
+                print(f"  - {h['file']}:{h['line']} [{h['rule']}] {h['detail']}")
+        else:
+            print(f'[OK] 扫描通过: 0 项命中 ({len(files)} 文件)')
+        return 0 if not hits else 1
     path = Path(args.file)
     if not path.is_file():
         print(f'[FAIL] 文件不存在: {path}', file=sys.stderr)
