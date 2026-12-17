@@ -902,6 +902,21 @@ class AuditService:
             
             if not getattr(self.ds, 'in_transaction', False):
                 self.ds.commit()
+
+            # [审计物化列] 写入成功后刷新 audit_callback 表的物化 updated_at
+            # （users/enum_types/enum_values；双后端统一走 audit_materialization）
+            if object_id is not None and str(action or '').upper() == 'UPDATE':
+                try:
+                    from meta.core.audit_materialization import (
+                        refresh_materialized_updated_at,
+                    )
+
+                    refresh_materialized_updated_at(self.ds, [(object_type, object_id)])
+                except Exception:
+                    _logger.warning(
+                        '[Audit] 刷新物化 updated_at 失败 (object_type=%s, object_id=%s)',
+                        object_type, object_id, exc_info=True,
+                    )
             
             return True
             

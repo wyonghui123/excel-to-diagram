@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-17 21:29:47.178304
+-- 生成时间: 2026-12-18 06:32:26.120618
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4095,7 +4095,8 @@ CREATE TABLE IF NOT EXISTS enum_types (
     mutability VARCHAR(200) NOT NULL CHECK (mutability IN ('fullEditable', 'extensible', 'locked')),
     dimension_schema TEXT,
     description TEXT,
-    created_at DATETIME
+    created_at DATETIME,
+    updated_at TEXT
 )
 
 -- 枚举值: 枚举类型的具体值项，支持多维枚举值和层级枚举。
@@ -4114,6 +4115,7 @@ CREATE TABLE IF NOT EXISTS enum_values (
     parent_code VARCHAR(200),
     metadata TEXT,
     created_at DATETIME,
+    updated_at TEXT,
     FOREIGN KEY (enum_type_id) REFERENCES enum_types(id)
 )
 
@@ -12475,6 +12477,7 @@ CREATE TABLE IF NOT EXISTS users (
     time_style VARCHAR(200) DEFAULT 'short' CHECK (time_style IN ('full', 'long', 'medium', 'short')),
     hour_cycle INTEGER DEFAULT 24 CHECK (hour_cycle IN ('12', '24')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT,
     UNIQUE (tenant_id, username)
 )
 
