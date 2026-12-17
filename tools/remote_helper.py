@@ -4,9 +4,11 @@
 使用方式 (参考 .trae/rules/remote-execution-simplicity.md V3):
   1. 本地直跑:  RunCommand 直跑
   2. yonaa 远端 (无 SSH, 必须 HTTP):
-     - 单行命令: http_exec('ls -la /tmp', secret='v007.35-infra')
+     - 单行命令: http_exec('ls -la /tmp')  # secret 经环境变量注入
      - 复杂脚本: http_upload(local, '/tmp/agent.py', secret) + http_exec('python3 /tmp/agent.py; rm -f /tmp/agent.py', secret)
      - 不允许 base64, 不允许 bash -c 嵌套
+     - 环境事实 (host / 端口) 来自 tools/config/deploy_topology.yaml；
+       secret 只从环境变量 YONAA_LOG_SECRET / YONAA_INFRA_SECRET / YONAA_SECRET / LOG_SERVICE_SECRET 注入。
 
 禁止 (L1/L2/L5):
   - HTTP 调 127.0.0.1 (自己调自己)
@@ -16,47 +18,92 @@
 """
 import hashlib
 import json
+import os
+import sys
 import time
 import urllib.parse
 import urllib.request
 import urllib.error
 from typing import Optional, Tuple
 
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-# 默认 token secret (仅用于 log_service 9101)
-DEFAULT_SECRET = "v007.35-infra"
-YONAA = "172.20.59.7"
-LOG_SERVICE_URL = f"http://{YONAA}:9101"
+_TARGET_CACHE = {}
 
 
-def get_token(secret: str = DEFAULT_SECRET) -> str:
+def _target(env='production'):
+    """经统一加载器读取环境拓扑（按环境缓存）。
+    """
+    t = _TARGET_CACHE.get(env)
+    if t is None:
+        try:
+            from lib.deploy_topology import DeployTarget
+        except ImportError:
+            from tools.lib.deploy_topology import DeployTarget
+        t = DeployTarget.from_name(env)
+        _TARGET_CACHE[env] = t
+    return t
+
+
+# 环境事实唯一真源 = tools/config/deploy_topology.yaml
+YONAA = _target('production').host or _target('staging').host
+LOG_PORT = int(_target('production').service('log_service')['port'])
+LOG_SERVICE_URL = f"http://{YONAA}:{LOG_PORT}"
+
+# 12-Factor: 仓库不保存明文密钥，运行时从环境变量注入
+_SECRET_ENV_CANDIDATES = (
+    'YONAA_LOG_SECRET',
+    'YONAA_INFRA_SECRET',
+    'YONAA_SECRET',
+    'LOG_SERVICE_SECRET',
+)
+
+
+def _resolve_secret(secret: Optional[str]) -> str:
+    if secret:
+        return secret
+    for name in _SECRET_ENV_CANDIDATES:
+        value = (os.environ.get(name) or '').strip()
+        if value:
+            return value
+    raise KeyError(
+        "remote_helper 需要环境变量注入 secret（候选: "
+        + ", ".join(_SECRET_ENV_CANDIDATES)
+        + "）；仓库禁止明文密钥"
+    )
+
+
+def get_token(secret: Optional[str] = None) -> str:
     """生成时变 token: sha256(secret:hour)[:16]
 
     Args:
-        secret: 共享密钥 (不同服务不同)
+        secret: 共享密钥 (缺失时从环境变量解析)
 
     Returns:
         16 字符 token
     """
+    secret = _resolve_secret(secret)
     h = int(time.time()) // 3600
     return hashlib.sha256(f"{secret}:{h}".encode()).hexdigest()[:16]
 
 
 def http_exec(
     cmd: str,
-    secret: str = DEFAULT_SECRET,
+    secret: Optional[str] = None,
     timeout: int = 30,
     host: str = YONAA,
-    port: int = 9101,
+    port: int = LOG_PORT,
 ) -> dict:
     """远端 yonaa 执行单行命令 (L2: HTTP GET /api/exec 明文)
 
     Args:
         cmd: 单行命令 (URL 编码自动处理, 不 base64)
-        secret: 共享密钥 (v007.35-infra 默认)
+        secret: 共享密钥 (缺失时从环境变量注入)
         timeout: 命令执行超时秒
-        host: yonaa IP (默认 172.20.59.7)
-        port: log_service 端口 (默认 9101)
+        host: yonaa IP (来自拓扑)
+        port: log_service 端口 (来自拓扑)
 
     Returns:
         dict: {stdout, stderr, exit_code, success}
@@ -116,9 +163,9 @@ def http_exec(
 def http_upload(
     local_path: str,
     remote_path: str,
-    secret: str = DEFAULT_SECRET,
+    secret: Optional[str] = None,
     host: str = YONAA,
-    port: int = 9101,
+    port: int = LOG_PORT,
 ) -> Tuple[bool, str]:
     """远端 yonaa 上传文件 (L2: 明文 POST /api/upload)
 
@@ -163,10 +210,10 @@ def http_upload(
 def http_script(
     local_path: str,
     remote_path: str = "/tmp/agent_script.py",
-    secret: str = DEFAULT_SECRET,
+    secret: Optional[str] = None,
     cleanup: bool = True,
     host: str = YONAA,
-    port: int = 9101,
+    port: int = LOG_PORT,
 ) -> dict:
     """远端 yonaa 上传并执行 Python 脚本 (L2 + L5 修复)
 
@@ -208,7 +255,7 @@ def http_script(
 
 # ─── 兼容性包装 (V3 之前的 monitor_prod.py 调用风格) ─────────────
 
-def exec_remote(cmd: str, secret: str = DEFAULT_SECRET, **kwargs) -> Optional[dict]:
+def exec_remote(cmd: str, secret: Optional[str] = None, **kwargs) -> Optional[dict]:
     """兼容 monitor_prod.py 的 exec_remote() 接口
 
     Returns None on HTTP error (vs http_exec returns dict).

@@ -33,6 +33,7 @@ EXECUTOR_FILES = {
     'tools/check_alert_monitor_health.py': ROOT / 'tools' / 'check_alert_monitor_health.py',
     'tools/yonaa_exec.py': ROOT / 'tools' / 'yonaa_exec.py',
     'tools/remote_capability_probe.py': ROOT / 'tools' / 'remote_capability_probe.py',
+    'tools/remote_helper.py': ROOT / 'tools' / 'remote_helper.py',
 }
 
 PROD_HOST_LITERAL = '172.20.59.7'
@@ -100,6 +101,7 @@ def test_executors_use_single_loader():
         'tools/alert_monitor_v0760.py',
         'tools/yonaa_exec.py',
         'tools/remote_capability_probe.py',
+        'tools/remote_helper.py',
     ):
         text = _read(rel)
         assert 'DeployTarget' in text and 'from_name' in text, \
@@ -155,6 +157,9 @@ def test_scan_all_covers_alert_chain_with_no_hits():
     files, hits = scan_repo()
     alert_hits = [h for h in hits if h.get('file') in alert_chain]
     assert alert_hits == [], f'告警链存在硬编码/明文命中: {alert_hits}'
+    assert 'tools/remote_helper.py' in SCAN_TARGET_FILES, 'SCAN_TARGET_FILES 未覆盖 remote_helper'
+    helper_hits = [h for h in hits if h.get('file') == 'tools/remote_helper.py']
+    assert helper_hits == [], f'remote_helper 存在硬编码/明文命中: {helper_hits}'
 
 
 def test_local_dev_ports_allowed_only_in_ports_json():

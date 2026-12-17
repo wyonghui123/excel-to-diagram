@@ -14,8 +14,13 @@ from remote_helper import (
     http_exec,
     http_upload,
     http_script,
-    DEFAULT_SECRET,
 )
+
+
+@pytest.fixture(autouse=True)
+def _inject_log_secret(monkeypatch):
+    """12-Factor: remote_helper 不保存明文密钥，单测通过环境变量注入。"""
+    monkeypatch.setenv("YONAA_LOG_SECRET", "unit-test-secret")
 
 
 # ─── Test 1: get_token 格式正确 ─────────────────────────────────────
@@ -42,6 +47,14 @@ def test_get_token_different_secret_different_token():
     t1 = get_token("secret-A")
     t2 = get_token("secret-B")
     assert t1 != t2
+
+
+def test_get_token_requires_env_secret(monkeypatch):
+    """未注入任何 secret 环境变量时 fail-fast，不回落明文。"""
+    for name in ("YONAA_LOG_SECRET", "YONAA_INFRA_SECRET", "YONAA_SECRET", "LOG_SERVICE_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(KeyError, match="环境变量"):
+        get_token()
 
 
 # ─── Test 2: http_exec 输入校验 (L3 简化) ─────────────────────

@@ -580,6 +580,7 @@ SCAN_TARGET_FILES = (
     'tools/check_alert_monitor_health.py',
     'tools/yonaa_exec.py',
     'tools/remote_capability_probe.py',
+    'tools/remote_helper.py',
     'docs/OPS_MANUAL.md',
     'docs/DEPLOYMENT_STANDARDS.md',
     'config/environment/server-prod.toml',
