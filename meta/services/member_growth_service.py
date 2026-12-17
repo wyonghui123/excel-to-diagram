@@ -19,7 +19,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.services.omni_common import (
@@ -56,6 +56,14 @@ def _add_months(moment: str, months: int) -> str:
     else:
         candidate = stamp.replace(year=year, month=month, day=day)
     return candidate.strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _add_days(moment: str, days: int) -> str:
+    try:
+        stamp = datetime.strptime(str(moment)[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        stamp = datetime.now().replace(microsecond=0)
+    return (stamp + timedelta(days=int(days))).strftime('%Y-%m-%d %H:%M:%S')
 
 
 class MemberGrowthService:
@@ -454,6 +462,15 @@ class MemberGrowthService:
             'remark': remark,
         }, actor=actor)
 
+    def _points_valid_days(self) -> int:
+        """默认积分有效期（天）；经控制参数 SSOT 读取，0 = 不过期。"""
+        try:
+            from meta.core.parameter_reader import read_parameter
+            return as_int(read_parameter(
+                self.ds, 'member.points_valid_days', 0), 0)
+        except Exception:  # noqa: BLE001 - 参数不可用按不过期处理
+            return 0
+
     # ------------------------------------------------------------------ 计分规则
     def earn_for_order(self, payload: Dict[str, Any], actor: Any = None
                        ) -> Dict[str, Any]:
@@ -570,13 +587,19 @@ class MemberGrowthService:
                 'tier': self._tier_snapshot(self._member(member_id)),
                 'hits': hit_summaries, 'capability': capability,
             }
+        occurred_at = str(payload.get('occurred_at') or now())
+        expires_at = payload.get('expires_at')
+        if not expires_at:
+            valid_days = self._points_valid_days()
+            if valid_days > 0:
+                expires_at = _add_days(occurred_at, valid_days)
         result = self.post_entry({
             'member_id': member_id, 'change_type': 'earn',
             'points_delta': points, 'growth_delta': growth,
             'biz_key': biz_key, 'source_doc_type': source_doc_type,
             'source_doc_id': source_doc_id,
-            'occurred_at': payload.get('occurred_at'),
-            'expires_at': payload.get('expires_at'),
+            'occurred_at': occurred_at,
+            'expires_at': expires_at,
             'remark': payload.get('remark'),
             'calc_basis': {
                 'event': event, 'hits': hit_summaries,
@@ -638,12 +661,36 @@ class MemberGrowthService:
                 "ORDER BY id ASC",
                 [tenant_id(), original_type, original_id])
             if not originals:
-                raise OmniError(
-                    'MEMBER_REVERSE_SOURCE_NOT_FOUND',
-                    '未找到可冲正的原积分流水',
-                    details={'original_source_doc_type': original_type,
-                             'original_source_doc_id': original_id},
-                    http_status=404)
+                skipped_member = as_int(payload.get('member_id'))
+                skipped_balance = None
+                skipped_tier = None
+                if skipped_member:
+                    account = self._first(
+                        'SELECT * FROM member_accounts WHERE id = ? '
+                        'AND tenant_id = ?',
+                        [skipped_member, tenant_id()])
+                    if account:
+                        skipped_balance = self._compute_balances(skipped_member)
+                        skipped_tier = self._tier_snapshot(account)
+                try:
+                    from meta.core.audit_service import write_business_audit
+                    write_business_audit(
+                        self.ds, 'member_growth_ledger', original_id or 0,
+                        'omni.member.points_reverse_skipped',
+                        user_id=actor,
+                        extra={'original_source_doc_type': original_type,
+                               'original_source_doc_id': original_id,
+                               'return_type': return_type,
+                               'return_id': return_id,
+                               'reason': 'no_original_earn'})
+                except Exception:  # noqa: BLE001 - 审计失败不阻断
+                    pass
+                return {
+                    'success': True, 'posted': False, 'idempotent': False,
+                    'skipped': True, 'reason': 'no_original_earn',
+                    'entry': None, 'adjusted': False,
+                    'balance': skipped_balance, 'tier': skipped_tier,
+                }
             member_id = as_int(payload.get('member_id')
                                or originals[0].get('member_id'))
             member = self._member(member_id)
@@ -652,32 +699,72 @@ class MemberGrowthService:
                               for item in originals)
             want_growth = sum(as_float(item.get('growth_delta'))
                               for item in originals)
+            refund_amount = payload.get('refund_amount')
+            original_paid_amount = payload.get('original_paid_amount')
+            partial = (refund_amount is not None
+                       and original_paid_amount is not None)
+            target_points = want_points
+            target_growth = want_growth
+            if partial:
+                paid = as_float(original_paid_amount)
+                if paid <= 0:
+                    ratio = 1.0
+                else:
+                    ratio = min(
+                        1.0, max(0.0, as_float(refund_amount)) / paid)
+                target_points = float(
+                    int(max(0.0, want_points) * ratio + EPS))
+                target_growth = float(
+                    int(max(0.0, want_growth) * ratio + EPS))
+                reversed_points, reversed_growth = self._reversed_actual(
+                    member_id, original_type, original_id)
+                want_points = max(0.0, target_points - reversed_points)
+                want_growth = max(0.0, target_growth - reversed_growth)
+            if want_points <= EPS and want_growth <= EPS:
+                return {
+                    'success': True, 'posted': False, 'idempotent': False,
+                    'skipped': True, 'reason': 'nothing_to_reverse',
+                    'entry': None, 'adjusted': False,
+                    'balance': balances,
+                    'tier': self._tier_snapshot(member),
+                }
             applied_points = min(want_points, balances['points_balance'])
             applied_growth = min(want_growth, balances['growth_total'])
             applied_points = max(0.0, applied_points)
             applied_growth = max(0.0, applied_growth)
             adjusted = (applied_points + EPS < want_points) or \
                 (applied_growth + EPS < want_growth)
-            remark = 'return reverse: %s' % reason
+            void_reverse = bool(payload.get('void_reverse'))
+            remark = ('void_reverse: %s' if void_reverse
+                      else 'return reverse: %s') % reason
             if adjusted:
                 remark += ' (adjusted)'
+            calc_basis = {
+                'original_source_doc_type': original_type,
+                'original_source_doc_id': original_id,
+                'original_ledger_ids': [
+                    as_int(item.get('id')) for item in originals],
+                'want_points': want_points, 'want_growth': want_growth,
+                'reversed_points': applied_points,
+                'reversed_growth': applied_growth,
+                'adjusted': adjusted,
+                'reason': reason,
+                'void_reverse': void_reverse,
+            }
+            if partial:
+                calc_basis.update({
+                    'refund_amount': as_float(refund_amount),
+                    'original_paid_amount': as_float(original_paid_amount),
+                    'target_cum_points': target_points,
+                    'target_cum_growth': target_growth,
+                })
             entry_id = self._insert('member_growth_ledgers', {
                 'member_id': member_id, 'change_type': 'reverse',
                 'points_delta': -applied_points,
                 'growth_delta': -applied_growth,
                 'biz_key': biz_key, 'source_doc_type': return_type,
                 'source_doc_id': return_id,
-                'calc_basis': dumps_json({
-                    'original_source_doc_type': original_type,
-                    'original_source_doc_id': original_id,
-                    'original_ledger_ids': [
-                        as_int(item.get('id')) for item in originals],
-                    'want_points': want_points, 'want_growth': want_growth,
-                    'reversed_points': applied_points,
-                    'reversed_growth': applied_growth,
-                    'adjusted': adjusted,
-                    'reason': reason,
-                }),
+                'calc_basis': dumps_json(calc_basis),
                 'occurred_at': str(payload.get('occurred_at') or now()),
                 'status': 'posted', 'remark': remark,
                 'created_at': now(), 'tenant_id': tenant_id(),
@@ -729,6 +816,28 @@ class MemberGrowthService:
             }
         raise OmniError('MEMBER_LEDGER_POST_FAILED', '冲正流水写入失败')
 
+    def _reversed_actual(self, member_id: int, original_type: str,
+                         original_id: int) -> tuple:
+        """累计已冲正（实际入账数）：指向同一原单的 reverse 流水之和。"""
+        entries = rows(
+            self.ds,
+            "SELECT points_delta, growth_delta, calc_basis "
+            "FROM member_growth_ledgers WHERE tenant_id = ? AND member_id = ? "
+            "AND change_type = 'reverse' AND status = 'posted'",
+            [tenant_id(), member_id])
+        points = 0.0
+        growth = 0.0
+        for item in entries:
+            basis = loads_json(item.get('calc_basis'), {})
+            if (str(basis.get('original_source_doc_type') or '')
+                    != original_type):
+                continue
+            if as_int(basis.get('original_source_doc_id')) != original_id:
+                continue
+            points += max(0.0, -as_float(item.get('points_delta')))
+            growth += max(0.0, -as_float(item.get('growth_delta')))
+        return points, growth
+
     # ------------------------------------------------------------------ 过期任务
     def _fifo_batch_remaining(self, member_id: int) -> Dict[int, float]:
         """FIFO 归因：按流水 id 升序，负向流水平滑消耗最老的正向积分批次。
@@ -758,77 +867,163 @@ class MemberGrowthService:
         return {int(batch[0]): max(0.0, batch[1]) for batch in batches}
 
     def expire_points(self, moment: Optional[str] = None,
-                      actor: Any = None) -> Dict[str, Any]:
+                      actor: Any = None, *,
+                      batch_size: int = 200,
+                      max_expire: Optional[int] = None,
+                      dry_run: bool = False,
+                      cursor: Optional[Any] = None) -> Dict[str, Any]:
         stamp = str(moment or now())
-        candidates = rows(
-            self.ds,
-            "SELECT * FROM member_growth_ledgers WHERE tenant_id = ? "
-            "AND change_type = 'earn' AND status = 'posted' "
-            "AND expires_at IS NOT NULL AND expires_at != '' "
-            "AND expires_at <= ? ORDER BY id ASC",
-            [tenant_id(), stamp])
+        started_at = now()
+        size = max(1, min(1000, as_int(batch_size, 200)))
+        limit = None if max_expire is None else max(0, as_int(max_expire, 0))
+        cursor_id = as_int(cursor, 0) or 0
         expired: List[Dict[str, Any]] = []
+        failed: List[Dict[str, Any]] = []
         total = 0.0
-        fifo_cache: Dict[int, Dict[int, float]] = {}
-        for origin in candidates:
-            origin_id = as_int(origin.get('id'))
-            biz_key = 'expire:%s' % origin_id
-            if self._entry_by_biz(biz_key):
-                continue
-            member_id = as_int(origin.get('member_id'))
-            original_points = max(0.0, as_float(origin.get('points_delta')))
-            if member_id not in fifo_cache:
-                fifo_cache[member_id] = self._fifo_batch_remaining(member_id)
-            amount = min(original_points,
-                         fifo_cache[member_id].get(origin_id, 0.0))
-            if amount <= EPS:
-                continue
-            with transaction_scope(self.ds):
-                existing = self._entry_by_biz(biz_key)
-                if existing:
+        scanned = 0
+        skipped_inactive = 0
+        last_cursor = cursor_id
+        finished = True
+        while True:
+            candidates = rows(
+                self.ds,
+                "SELECT l.*, a.status AS member_status "
+                "FROM member_growth_ledgers l "
+                "LEFT JOIN member_accounts a ON a.id = l.member_id "
+                "AND a.tenant_id = l.tenant_id "
+                "WHERE l.tenant_id = ? AND l.change_type = 'earn' "
+                "AND l.status = 'posted' AND l.expires_at IS NOT NULL "
+                "AND l.expires_at != '' AND l.expires_at <= ? "
+                "AND l.id > ? AND NOT EXISTS ("
+                "SELECT 1 FROM member_growth_ledgers e "
+                "WHERE e.tenant_id = l.tenant_id "
+                "AND e.biz_key = 'expire:' || l.id) "
+                "ORDER BY l.id ASC LIMIT ?",
+                [tenant_id(), stamp, cursor_id, size])
+            if not candidates:
+                finished = True
+                break
+            stop = False
+            for origin in candidates:
+                if limit is not None and len(expired) >= limit:
+                    finished = False
+                    stop = True
+                    break
+                origin_id = as_int(origin.get('id'))
+                last_cursor = origin_id
+                cursor_id = origin_id
+                scanned += 1
+                if str(origin.get('member_status') or '') != 'active':
+                    skipped_inactive += 1
                     continue
-                member = self._member(member_id)
-                fresh = self._compute_balances(member_id)
-                fresh_fifo = self._fifo_batch_remaining(member_id)
-                amount = min(original_points,
-                             fresh_fifo.get(origin_id, 0.0),
-                             fresh['points_balance'])
-                if amount <= EPS:
+                biz_key = 'expire:%s' % origin_id
+                member_id = as_int(origin.get('member_id'))
+                original_points = max(0.0, as_float(origin.get('points_delta')))
+                try:
+                    if dry_run:
+                        remaining = self._fifo_batch_remaining(member_id)
+                        fresh = self._compute_balances(member_id)
+                        amount = min(original_points,
+                                     remaining.get(origin_id, 0.0),
+                                     fresh['points_balance'])
+                        if amount > EPS:
+                            expired.append({
+                                'origin_ledger_id': origin_id,
+                                'member_id': member_id,
+                                'points': amount,
+                                'dry_run': True,
+                            })
+                            total += amount
+                        continue
+                    with transaction_scope(self.ds):
+                        existing = self._entry_by_biz(biz_key)
+                        if existing:
+                            continue
+                        member = self._member(member_id)
+                        self._ensure_active(member)
+                        fresh = self._compute_balances(member_id)
+                        fresh_fifo = self._fifo_batch_remaining(member_id)
+                        amount = min(original_points,
+                                     fresh_fifo.get(origin_id, 0.0),
+                                     fresh['points_balance'])
+                        if amount <= EPS:
+                            continue
+                        entry_id = self._insert('member_growth_ledgers', {
+                            'member_id': member_id, 'change_type': 'expire',
+                            'points_delta': -amount, 'growth_delta': 0.0,
+                            'biz_key': biz_key,
+                            'source_doc_type': 'expire_job',
+                            'source_doc_id': origin_id,
+                            'calc_basis': dumps_json({
+                                'original_ledger_id': origin_id,
+                                'original_points': original_points,
+                                'expired_points': amount,
+                                'expires_at': origin.get('expires_at'),
+                            }),
+                            'occurred_at': stamp, 'status': 'posted',
+                            'remark': 'points expired', 'created_at': now(),
+                            'tenant_id': tenant_id(),
+                            'created_by': str(actor or ''),
+                            'updated_by': str(actor or ''),
+                        })
+                        refreshed = self._refresh_member(member, actor=actor)
+                        entry = self._first(
+                            'SELECT * FROM member_growth_ledgers WHERE id = ?',
+                            [entry_id]) or {}
+                        self._emit(entry_id, 'omni.member.points_posted', {
+                            'member_id': member_id, 'entry_id': entry_id,
+                            'biz_key': biz_key, 'change_type': 'expire',
+                            'points_delta': -amount, 'growth_delta': 0.0,
+                            'points_balance': refreshed['points_balance'],
+                            'growth_total': refreshed['growth_total'],
+                        }, actor=actor)
+                        expired.append(self.serialize_entry(entry))
+                        total += amount
+                except Exception as exc:  # noqa: BLE001 - 单条失败隔离
+                    failed.append({
+                        'origin_id': origin_id,
+                        'error': '%s: %s' % (type(exc).__name__, exc),
+                    })
                     continue
-                fifo_cache.pop(member_id, None)
-                entry_id = self._insert('member_growth_ledgers', {
-                    'member_id': member_id, 'change_type': 'expire',
-                    'points_delta': -amount, 'growth_delta': 0.0,
-                    'biz_key': biz_key, 'source_doc_type': 'expire_job',
-                    'source_doc_id': origin_id,
-                    'calc_basis': dumps_json({
-                        'original_ledger_id': origin_id,
-                        'original_points': original_points,
-                        'expired_points': amount,
-                        'expires_at': origin.get('expires_at'),
-                    }),
-                    'occurred_at': stamp, 'status': 'posted',
-                    'remark': 'points expired', 'created_at': now(),
-                    'tenant_id': tenant_id(),
-                    'created_by': str(actor or ''),
-                    'updated_by': str(actor or ''),
-                })
-                refreshed = self._refresh_member(member, actor=actor)
-                entry = self._first(
-                    'SELECT * FROM member_growth_ledgers WHERE id = ?',
-                    [entry_id]) or {}
-                self._emit(entry_id, 'omni.member.points_posted', {
-                    'member_id': member_id, 'entry_id': entry_id,
-                    'biz_key': biz_key, 'change_type': 'expire',
-                    'points_delta': -amount, 'growth_delta': 0.0,
-                    'points_balance': refreshed['points_balance'],
-                    'growth_total': refreshed['growth_total'],
-                }, actor=actor)
-                expired.append(self.serialize_entry(entry))
-                total += amount
+            if stop:
+                break
+            if len(candidates) < size:
+                finished = True
+                break
+        finished_at = now()
+        if not dry_run:
+            try:
+                from meta.core.audit_service import write_business_audit
+                write_business_audit(
+                    self.ds, 'member_growth_ledger', 0,
+                    'omni.member.points_expire_run',
+                    user_id=actor,
+                    extra={
+                        'moment': stamp,
+                        'started_at': started_at,
+                        'finished_at': finished_at,
+                        'scanned': scanned,
+                        'expired': len(expired),
+                        'points': total,
+                        'skipped_inactive': skipped_inactive,
+                        'failed': failed[:20],
+                        'last_cursor': last_cursor,
+                        'dry_run': bool(dry_run),
+                        'cursor_finished': finished,
+                    })
+            except Exception:  # noqa: BLE001 - 审计失败不阻断过期任务
+                pass
         return {
-            'success': True, 'expired_count': len(expired),
-            'total_points_expired': total, 'entries': expired,
+            'success': True,
+            'expired_count': len(expired),
+            'total_points_expired': total,
+            'entries': expired,
+            'scanned': scanned,
+            'skipped_inactive': skipped_inactive,
+            'failed': failed,
+            'last_cursor': last_cursor,
+            'dry_run': bool(dry_run),
+            'finished': finished,
         }
 
     # ------------------------------------------------------------------ 对账 / 列表

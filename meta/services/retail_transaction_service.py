@@ -24,7 +24,7 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.child_task import ensure_task
-from meta.core.coercion import as_int
+from meta.core.coercion import as_float, as_int
 from meta.core.guard_support import as_decimal_or_raise
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services import retail_posting
@@ -348,7 +348,8 @@ class RetailTransactionService:
         self._log_submit_audit(transaction, actor, lines, discounts)
         receipt = self._receipt(transaction, duplicate=False)
         receipt['warnings'] = warnings
-        self._apply_member_ref_check(transaction, receipt, actor)
+        member_ctx = self._apply_member_ref_check(transaction, receipt, actor)
+        self._post_member_points(transaction, member_ctx, actor)
         if not receipt['settlement_posted']:
             self._ensure_late_task(transaction, actor)
         return receipt
@@ -405,11 +406,14 @@ class RetailTransactionService:
 
     def _apply_member_ref_check(self, transaction: Dict[str, Any],
                                 receipt: Dict[str, Any],
-                                actor: Optional[str] = None) -> None:
+                                actor: Optional[str] = None) -> Dict[str, Any]:
         """POS 交易带 member_ref 时校验会员并尝试自动 bind（默认不拒单）。"""
         member_ref = str(transaction.get('member_ref') or '').strip()
+        ctx = {'member_ref': member_ref, 'member_id': None,
+               'usable': False, 'reason': 'member_ref_missing',
+               'member_no': None}
         if not member_ref:
-            return
+            return ctx
         store_id = transaction.get('store_id')
         from meta.services.member_attribution_service import (
             MemberAttributionService)
@@ -434,19 +438,27 @@ class RetailTransactionService:
                 'message': '会员标识 %s 校验未通过（%s），按默认策略继续过账'
                            % (member_ref, exc.code),
             })
-            return
+            ctx['reason'] = exc.code
+            return ctx
         except Exception as exc:  # noqa: BLE001 - 校验异常不阻断交易
             self._audit_member_ref(
                 transaction, member_ref, 'omni.member.member_ref_check_failed',
                 {'reason_code': type(exc).__name__}, actor)
-            return
+            ctx['reason'] = 'member_ref_check_failed'
+            return ctx
         member = resolved.get('member') or {}
         receipt['member_ref_valid'] = True
         receipt['member_usable'] = bool(resolved.get('usable'))
         if resolved.get('normalized'):
             receipt['member_normalized_to'] = member.get('member_no')
+        ctx['member_id'] = (as_int(resolved.get('member_id'))
+                            if resolved.get('member_id') else None)
+        ctx['member_no'] = member.get('member_no')
         if not resolved.get('usable'):
-            return
+            ctx['reason'] = 'member_not_active'
+            return ctx
+        ctx['usable'] = True
+        ctx['reason'] = None
         try:
             MemberAttributionService(self.ds).bind_auto(
                 member_id=resolved.get('member_id'), shop_id=store_id,
@@ -459,6 +471,118 @@ class RetailTransactionService:
             self._audit_member_ref(
                 transaction, member_ref, 'omni.member.member_ref_check_failed',
                 {'reason_code': type(exc).__name__}, actor)
+        return ctx
+
+    # -------------------------------------------------- M2 积分接线（MP-T1）
+    def _audit_member_points(self, transaction: Dict[str, Any], action: str,
+                             extra: Dict[str, Any],
+                             actor: Optional[str] = None) -> None:
+        try:
+            from meta.core.audit_service import write_business_audit
+            payload = {
+                'transaction_id': transaction.get('id'),
+                'store_id': transaction.get('store_id'),
+            }
+            payload.update(extra or {})
+            write_business_audit(
+                self.ds, 'retail_transaction', transaction.get('id'), action,
+                user_id=actor, extra=payload)
+        except Exception:  # noqa: BLE001 - 审计失败不阻断交易
+            pass
+
+    def _task_member_points_failed(self, kind: str, code: str, title: str,
+                                   inputs: Dict[str, Any]) -> None:
+        try:
+            from meta.services.member_growth_service import MemberGrowthService
+            MemberGrowthService(self.ds)._task(kind, code, title, inputs)
+        except Exception:  # noqa: BLE001 - 任务留痕失败不阻断交易
+            pass
+
+    def _post_member_points(self, transaction: Dict[str, Any],
+                            member_ctx: Optional[Dict[str, Any]],
+                            actor: Optional[str] = None) -> None:
+        """成交后会员积分入账（MP-T1，best-effort 不阻断收银）。"""
+        from meta.core.repository_support import table_exists
+        if not table_exists(self.ds, 'member_growth_ledgers'):
+            return
+        transaction_id = as_int(transaction.get('id'))
+        net_amount = as_float(transaction.get('net_amount'))
+        # 反向交易（负金额）不入账
+        if net_amount <= 0:
+            return
+        ctx = member_ctx or {}
+        if not ctx.get('usable') or not ctx.get('member_id'):
+            self._audit_member_points(
+                transaction, 'omni.member.points_earn_skipped',
+                {'reason': ctx.get('reason') or 'member_ref_missing',
+                 'member_ref': ctx.get('member_ref'),
+                 'member_id': ctx.get('member_id')}, actor)
+            return
+        member_id = as_int(ctx.get('member_id'))
+        try:
+            from meta.services.member_growth_service import MemberGrowthService
+            MemberGrowthService(self.ds).earn_for_order({
+                'member_id': member_id,
+                'event': 'order_completed',
+                'source_doc_type': 'retail_transaction',
+                'source_doc_id': transaction_id,
+                'paid_amount': net_amount,
+                'shipping_amount': 0,
+                'channel': 'pos',
+                'occurred_at': str(transaction.get('occurred_at') or '') or None,
+            }, actor=actor)
+        except Exception as exc:  # noqa: BLE001 - 积分失败不阻断交易
+            self._audit_member_points(
+                transaction, 'omni.member.points_earn_failed',
+                {'member_id': member_id,
+                 'error': '%s: %s' % (type(exc).__name__, exc)}, actor)
+            self._task_member_points_failed(
+                'member_points_earn_failed',
+                'member_points_earn_failed:retail_transaction:%s'
+                % transaction_id,
+                'POS 交易 %s 会员积分入账失败' % transaction_id,
+                {'transaction_id': transaction_id, 'member_id': member_id,
+                 'reason': str(exc)})
+
+    def _reverse_member_points_on_void(self, transaction: Dict[str, Any],
+                                       reversal: Dict[str, Any],
+                                       reason: str,
+                                       actor: Optional[str] = None) -> None:
+        """作废后按原单全额冲正积分（MP-T2；反向交易本身不入账）。"""
+        original_id = as_int(transaction.get('id'))
+        reversal_id = as_int(reversal.get('id'))
+        if not original_id or not reversal_id:
+            return
+        from meta.core.repository_support import table_exists
+        if not table_exists(self.ds, 'member_growth_ledgers'):
+            return
+        net_amount = as_float(transaction.get('net_amount'))
+        try:
+            from meta.services.member_growth_service import MemberGrowthService
+            MemberGrowthService(self.ds).reverse_for_return({
+                'original_source_doc_type': 'retail_transaction',
+                'original_source_doc_id': original_id,
+                'return_type': 'retail_return',
+                'return_id': reversal_id,
+                'reason': reason or 'POS 交易作废冲正',
+                'refund_amount': net_amount,
+                'original_paid_amount': net_amount,
+                'void_reverse': True,
+            }, actor=actor)
+        except Exception as exc:  # noqa: BLE001 - 冲正失败不阻断作废
+            self._audit_member_points(
+                transaction, 'omni.member.points_reverse_failed',
+                {'reversal_transaction_id': reversal_id,
+                 'return_type': 'retail_return',
+                 'error': '%s: %s' % (type(exc).__name__, exc)}, actor)
+            self._task_member_points_failed(
+                'member_points_reverse_failed',
+                'member_points_reverse_failed:retail_transaction:%s:void'
+                % original_id,
+                'POS 交易 %s 作废积分冲正失败' % original_id,
+                {'transaction_id': original_id,
+                 'reversal_transaction_id': reversal_id,
+                 'reason': str(exc)})
 
     def _log_submit_audit(self, transaction: Dict[str, Any],
                           actor: Optional[str],
@@ -1015,6 +1139,8 @@ class RetailTransactionService:
                    'posting_state': posting_state},
             reason_code=reason or None,
             extra={'reversal_transaction_id': reversal_id})
+        self._reverse_member_points_on_void(
+            transaction, reversal, reason, actor=actor)
         return {'original': self.require_transaction(transaction.get('id')),
                 'reversal': reversal, 'duplicate': False}
 
