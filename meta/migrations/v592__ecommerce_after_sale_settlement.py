@@ -13,6 +13,18 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
+
 PERMISSION_TABLE = 'permissions'
 ENUM_TYPE_TABLE = 'enum_types'
 ENUM_VALUE_TABLE = 'enum_values'
@@ -23,7 +35,7 @@ TABLE_SQLS = (
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         shop_id INTEGER NOT NULL,
         external_after_sale_no VARCHAR(64) NOT NULL,
         sales_order_id INTEGER,
@@ -64,7 +76,7 @@ TABLE_SQLS = (
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         shop_id INTEGER NOT NULL,
         bill_no VARCHAR(64) NOT NULL,
         bill_type VARCHAR(20) NOT NULL DEFAULT 'settlement' CHECK (bill_type IN ('settlement', 'commission', 'promotion', 'refund', 'other')),
@@ -95,7 +107,7 @@ TABLE_SQLS = (
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         bill_id INTEGER NOT NULL,
         line_no INTEGER NOT NULL,
         line_type VARCHAR(24) NOT NULL CHECK (line_type IN ('order_income', 'commission', 'promotion_fee', 'slot_fee', 'shipping_insurance', 'influencer_commission', 'subsidy', 'technical_service_fee', 'refund', 'other')),
@@ -308,19 +320,15 @@ TABLES = tuple(REQUIRED_COLUMNS.keys())
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return _ms_table_columns(conn, table)
 
 
 def _indexes(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return _ms_index_names(conn, table)
 
 
 def migrate_conn(conn):
@@ -337,7 +345,7 @@ def migrate_conn(conn):
                 conn.execute(
                     'INSERT INTO %s (id, name, category, mutability, '
                     'dimension_schema, description, created_at) '
-                    "VALUES (?, ?, 'business', ?, NULL, ?, datetime('now'))"
+                    "VALUES (?, ?, 'business', ?, NULL, ?, CURRENT_TIMESTAMP)"
                     % ENUM_TYPE_TABLE,
                     (enum_type_id, enum_name, mutability, enum_name))
             row = conn.execute(
@@ -353,7 +361,7 @@ def migrate_conn(conn):
                 conn.execute(
                     'INSERT INTO %s (enum_type_id, code, name, name_en, '
                     'sort_order, is_active, is_system, created_at) '
-                    "VALUES (?, ?, ?, ?, ?, 1, 0, datetime('now'))"
+                    "VALUES (?, ?, ?, ?, ?, 1, 0, CURRENT_TIMESTAMP)"
                     % ENUM_VALUE_TABLE,
                     (enum_type_id, code, name, name_en, order))
     if _has_table(conn, PERMISSION_TABLE):
@@ -396,9 +404,7 @@ def migrate(db_path, skip_backup=False):
 
 
 def _trigger_exists(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
-        (name,)).fetchone())
+    return _ms_trigger_exists(conn, name)
 
 
 def verify_conn(conn):
@@ -481,3 +487,11 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+TABLE_SQLS = _ms_ddl(TABLE_SQLS)
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

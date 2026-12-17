@@ -85,9 +85,16 @@ def _fingerprint(meta_objects: List[Any], dialect: str) -> Tuple[str, str, Set[s
 
 
 def _query_names(data_source, kind_sql: str) -> Set[str]:
-    cursor = data_source.execute(
-        f"SELECT name FROM sqlite_master WHERE type IN ({kind_sql})"
-    )
+    dialect = (getattr(data_source, "dialect", "") or "").lower()
+    if dialect in ("postgresql", "postgres", "pg"):
+        cursor = data_source.execute(
+            "SELECT table_name AS name FROM information_schema.tables "
+            "WHERE table_schema = 'public'"
+        )
+    else:
+        cursor = data_source.execute(
+            f"SELECT name FROM sqlite_master WHERE type IN ({kind_sql})"
+        )
     rows = cursor.fetchall() if cursor is not None else []
     names = set()
     for row in rows:
@@ -114,7 +121,7 @@ def _write_guard(data_source, scope_key: str, declaration_hash: str) -> None:
         f"CREATE TABLE IF NOT EXISTS {_GUARD_TABLE} ("
         "scope_key VARCHAR(80) PRIMARY KEY,"
         "declaration_hash VARCHAR(64) NOT NULL,"
-        "applied_at DATETIME)"
+        "applied_at TIMESTAMP)"
     )
     data_source.execute(
         f"INSERT OR REPLACE INTO {_GUARD_TABLE} "
@@ -131,7 +138,7 @@ def _guard_hit(data_source, scope_key: str, declaration_hash: str,
             f"CREATE TABLE IF NOT EXISTS {_GUARD_TABLE} ("
             "scope_key VARCHAR(80) PRIMARY KEY,"
             "declaration_hash VARCHAR(64) NOT NULL,"
-            "applied_at DATETIME)"
+            "applied_at TIMESTAMP)"
         )
         data_source.commit()
         if _lookup_guard(data_source, scope_key) != declaration_hash:

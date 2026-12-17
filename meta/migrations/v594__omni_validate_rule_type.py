@@ -14,6 +14,18 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
+
 TENANT_ID = 1
 ENUM_TYPE_ID = 'order_processing_rule_type'
 
@@ -36,7 +48,7 @@ TABLE_DDLS = {
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         rule_key VARCHAR(64) NOT NULL,
         name VARCHAR(100) NOT NULL,
         rule_type VARCHAR(24) NOT NULL CHECK (%s),
@@ -61,7 +73,7 @@ TABLE_DDLS = {
         created_at DATETIME,
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         rule_id INTEGER,
         rule_version INTEGER,
         rule_type VARCHAR(24) NOT NULL CHECK (%s),
@@ -126,21 +138,15 @@ TRIGGER_NAMES = tuple(name for name, _ in APPEND_ONLY_TRIGGERS)
 
 
 def _has_table(conn, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _columns(conn, table: str) -> list:
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("%s")' % table).fetchall()]
+    return _ms_table_columns(conn, table)
 
 
 def _table_sql(conn, table: str) -> str:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-        (table,)).fetchone()
-    return str(row[0] or '') if row else ''
+    return _ms_table_sql(conn, table)
 
 
 def _rebuild_table(conn, table: str) -> bool:
@@ -156,9 +162,7 @@ def _rebuild_table(conn, table: str) -> bool:
     sql = _table_sql(conn, table)
     if "'validate'" in sql:
         return False
-    indexes = [row[0] for row in conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
-        "AND sql IS NOT NULL", (table,)).fetchall()]
+    indexes = _ms_index_sqls(conn, table)
     old = '%s_v594_old' % table
     conn.execute('DROP TABLE IF EXISTS %s' % old)
     conn.execute('ALTER TABLE %s RENAME TO %s' % (table, old))
@@ -252,17 +256,13 @@ def verify_conn(conn):
             problems.append('%s.rule_type CHECK 缺值: validate' % table)
         if "'allocation'" in sql:
             problems.append('%s.rule_type CHECK 不应包含: allocation' % table)
-        existing = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",
-            (table,)).fetchall()}
+        existing = set(_ms_index_names(conn, table))
         for index_sql in TABLE_INDEX_SQLS[table]:
             name = index_sql.split('EXISTS ', 1)[1].split(' ', 1)[0]
             if name not in existing:
                 problems.append('%s 缺索引: %s' % (table, name))
     if _has_table(conn, 'rule_hit_logs'):
-        triggers = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='trigger' "
-            "AND tbl_name='rule_hit_logs'").fetchall()}
+        triggers = set(_ms_object_names(conn, 'trigger', 'rule_hit_logs'))
         for name in TRIGGER_NAMES:
             if name not in triggers:
                 problems.append('rule_hit_logs 缺触发器: %s' % name)
@@ -318,3 +318,14 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+TABLE_DDLS = _ms_ddl(TABLE_DDLS)
+
+
+def migrate_pg(data_source):
+    """PG 基线两表 rule_type 无 CHECK 约束，跳过 SQLite 表重建，仅补枚举种子。"""
+    from meta.migrations._pg_migration_shim import PgMigrationConn
+    conn = PgMigrationConn(data_source)
+    _seed_enum_values(conn)
+    return True

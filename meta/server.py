@@ -568,7 +568,8 @@ def create_app(db_path=None):
     init_org_services(data_source)
     init_org_function_services(data_source)
     
-    init_change_notification_tables(data_source)
+    if not _is_pg:
+        init_change_notification_tables(data_source)
 
     init_database_services(data_source=data_source)
     init_audit_services(data_source=data_source)

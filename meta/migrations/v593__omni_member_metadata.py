@@ -24,6 +24,18 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
+
 from meta.services.omni_common import dumps_json
 
 TENANT_ID = 1
@@ -37,7 +49,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_accounts (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         member_no VARCHAR(32) NOT NULL,
         party_id INTEGER NOT NULL,
         status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'merged', 'frozen', 'closed')),
@@ -68,7 +80,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_channel_capabilities (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         channel_code VARCHAR(32) NOT NULL CHECK (channel_code IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
         capability VARCHAR(24) NOT NULL CHECK (capability IN ('identity_bind', 'points_sync', 'tier_sync', 'coupon_sync', 'stored_value_sync', 'order_history_read')),
         support_status VARCHAR(16) NOT NULL DEFAULT 'unsupported' CHECK (support_status IN ('supported', 'limited', 'unsupported')),
@@ -86,7 +98,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_consents (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         member_id INTEGER NOT NULL,
         consent_type VARCHAR(32) NOT NULL CHECK (consent_type IN ('privacy_policy', 'membership_terms', 'marketing_sms', 'marketing_push', 'marketing_email', 'platform_data_sharing')),
         channel VARCHAR(32) NOT NULL DEFAULT 'global' CHECK (channel IN ('global', 'pos', 'web', 'miniprogram', 'taobao', 'tmall', 'jd', 'douyin', 'pdd', 'wechat_shop', 'xhs', 'kuaishou', 'dewu')),
@@ -106,7 +118,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_growth_ledgers (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         member_id INTEGER NOT NULL,
         change_type VARCHAR(16) NOT NULL CHECK (change_type IN ('earn', 'redeem', 'expire', 'adjust', 'reverse')),
         points_delta REAL NOT NULL DEFAULT 0,
@@ -129,7 +141,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_identities (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         member_id INTEGER NOT NULL,
         identity_type VARCHAR(16) NOT NULL CHECK (identity_type IN ('phone', 'unionid', 'openid', 'member_card', 'platform_member')),
         identity_value_hash VARCHAR(64) NOT NULL,
@@ -153,7 +165,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_merge_logs (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         action VARCHAR(16) NOT NULL CHECK (action IN ('merge', 'unmerge', 'unbind')),
         survivor_member_id INTEGER NOT NULL,
         merged_member_id INTEGER,
@@ -173,7 +185,7 @@ TABLE_SQLS = (
     CREATE TABLE IF NOT EXISTS member_tiers (
         created_by VARCHAR(200),
         updated_by VARCHAR(200),
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id INTEGER PRIMARY KEY,
         tier_code VARCHAR(32) NOT NULL,
         name VARCHAR(50) NOT NULL,
         rank INTEGER NOT NULL,
@@ -516,19 +528,15 @@ TABLES = tuple(REQUIRED_COLUMNS.keys())
 
 
 def _has_table(conn, name):
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,)).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _column_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA table_info("{0}")'.format(table)).fetchall()]
+    return _ms_table_columns(conn, table)
 
 
 def _index_names(conn, table):
-    return [row[1] for row in conn.execute(
-        'PRAGMA index_list("{0}")'.format(table)).fetchall()]
+    return _ms_index_names(conn, table)
 
 
 def _do_tables(conn):
@@ -558,7 +566,7 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO %s (id, name, category, mutability, '
                 'dimension_schema, description, created_at) '
-                "VALUES (?, ?, 'business', ?, NULL, ?, datetime('now'))"
+                "VALUES (?, ?, 'business', ?, NULL, ?, CURRENT_TIMESTAMP)"
                 % ENUM_TYPE_TABLE,
                 (enum_type_id, enum_type_name, mutability, enum_type_name))
             print('  + INSERT enum_type %s' % enum_type_id)
@@ -576,7 +584,7 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
                 "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "datetime('now'))" % ENUM_VALUE_TABLE,
+                "CURRENT_TIMESTAMP)" % ENUM_VALUE_TABLE,
                 (enum_type_id, code, name, name_en, sort_order))
             print('  + INSERT enum_value %s.%s' % (enum_type_id, code))
 
@@ -771,9 +779,7 @@ def verify_conn(conn):
         if missing_indexes:
             problems.append('%s 缺索引: %s' % (table, ', '.join(missing_indexes)))
     for name in TRIGGER_NAMES:
-        if not conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
-                (name,)).fetchone():
+        if not _ms_trigger_exists(conn, name):
             problems.append('缺触发器 %s' % name)
     if _has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE):
         for enum_type_id, _, _, values in NEW_ENUMS:
@@ -871,3 +877,11 @@ def rollback(db_path):
         raise
     finally:
         conn.close()
+
+
+TABLE_SQLS = _ms_ddl(TABLE_SQLS)
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

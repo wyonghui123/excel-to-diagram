@@ -23,6 +23,18 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+
+from meta.migrations._migration_schema import (
+    has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    index_sqls as _ms_index_sqls,
+    object_names as _ms_object_names,
+    sqlite_table_sql_file as _ms_table_sql_file,
+    table_columns as _ms_table_columns,
+    table_sql as _ms_table_sql,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
+    trigger_exists as _ms_trigger_exists,
+)
 from typing import Any, Dict, List, Tuple
 
 TENANT_ID = 1
@@ -42,7 +54,7 @@ TABLE_DDL: Dict[str, str] = {
 CREATE TABLE IF NOT EXISTS rating_scales (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
     description TEXT,
@@ -56,7 +68,7 @@ CREATE TABLE IF NOT EXISTS rating_scales (
 CREATE TABLE IF NOT EXISTS rating_scale_levels (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     scale_id INTEGER NOT NULL,
     score REAL NOT NULL,
     label VARCHAR(64) NOT NULL,
@@ -73,7 +85,7 @@ CREATE TABLE IF NOT EXISTS rating_scale_levels (
 CREATE TABLE IF NOT EXISTS goals (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     goal_no VARCHAR(32) NOT NULL,
     title VARCHAR(200) NOT NULL,
     description TEXT,
@@ -106,7 +118,7 @@ CREATE TABLE IF NOT EXISTS goals (
 CREATE TABLE IF NOT EXISTS performance_templates (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
     description TEXT,
@@ -128,7 +140,7 @@ CREATE TABLE IF NOT EXISTS performance_templates (
 CREATE TABLE IF NOT EXISTS performance_template_sections (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     template_id INTEGER NOT NULL,
     section_type VARCHAR(20) NOT NULL CHECK (section_type IN ('GOAL', 'COMPETENCY', 'SUMMARY')),
     name VARCHAR(120) NOT NULL,
@@ -147,7 +159,7 @@ CREATE TABLE IF NOT EXISTS performance_template_sections (
 CREATE TABLE IF NOT EXISTS performance_cycles (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
     cycle_type VARCHAR(20) NOT NULL CHECK (cycle_type IN ('ANNUAL', 'SEMI_ANNUAL', 'QUARTERLY', 'PROBATION', 'PROJECT', 'CUSTOM')),
@@ -169,7 +181,7 @@ CREATE TABLE IF NOT EXISTS performance_cycles (
 CREATE TABLE IF NOT EXISTS performance_reviews (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     review_no VARCHAR(32) NOT NULL,
     cycle_id INTEGER NOT NULL,
     template_id INTEGER NOT NULL,
@@ -203,7 +215,7 @@ CREATE TABLE IF NOT EXISTS performance_reviews (
 CREATE TABLE IF NOT EXISTS performance_review_participants (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     review_id INTEGER NOT NULL,
     participant_employee_id INTEGER NOT NULL,
     role_code VARCHAR(20) NOT NULL CHECK (role_code IN ('PEER', 'MENTOR', 'CUSTOMER', 'MATRIX_MANAGER')),
@@ -222,7 +234,7 @@ CREATE TABLE IF NOT EXISTS performance_review_participants (
 CREATE TABLE IF NOT EXISTS performance_review_items (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     review_id INTEGER NOT NULL,
     section_id INTEGER NOT NULL,
     item_type VARCHAR(20) NOT NULL CHECK (item_type IN ('GOAL', 'COMPETENCY')),
@@ -245,7 +257,7 @@ CREATE TABLE IF NOT EXISTS performance_review_items (
 CREATE TABLE IF NOT EXISTS performance_review_ratings (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     review_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
     rater_role VARCHAR(20) NOT NULL CHECK (rater_role IN ('SELF', 'MANAGER', 'PARTICIPANT')),
@@ -265,7 +277,7 @@ CREATE TABLE IF NOT EXISTS performance_review_ratings (
 CREATE TABLE IF NOT EXISTS performance_feedbacks (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     subject_employee_id INTEGER NOT NULL,
     provider_employee_id INTEGER NOT NULL,
     review_id INTEGER,
@@ -288,7 +300,7 @@ CREATE TABLE IF NOT EXISTS performance_feedbacks (
 CREATE TABLE IF NOT EXISTS calibration_sessions (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     session_no VARCHAR(32) NOT NULL,
     cycle_id INTEGER NOT NULL,
     name VARCHAR(120) NOT NULL,
@@ -309,7 +321,7 @@ CREATE TABLE IF NOT EXISTS calibration_sessions (
 CREATE TABLE IF NOT EXISTS calibration_placements (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     session_id INTEGER NOT NULL,
     review_id INTEGER NOT NULL,
     employee_id INTEGER NOT NULL,
@@ -651,9 +663,7 @@ TABLE_NAMES: Tuple[str, ...] = (
 # 迁移动作
 # ─────────────────────────────────────────────────────────────────────────────
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    return bool(conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone())
+    return _ms_has_table(conn, name)
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -677,7 +687,7 @@ def _do_enums(conn: sqlite3.Connection) -> None:
             conn.execute(
                 'INSERT INTO %s (id, name, category, mutability, dimension_schema, '
                 "description, created_at) VALUES (?, ?, 'business', 'extensible', NULL, ?, "
-                "datetime('now'))" % ENUM_TYPE_TABLE,
+                "CURRENT_TIMESTAMP)" % ENUM_TYPE_TABLE,
                 (enum_type_id, enum_type_name, enum_type_name))
             print('  + INSERT enum_type %s' % enum_type_id)
         row = conn.execute(
@@ -693,7 +703,7 @@ def _do_enums(conn: sqlite3.Connection) -> None:
             conn.execute(
                 'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
                 "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "datetime('now'))" % ENUM_VALUE_TABLE,
+                "CURRENT_TIMESTAMP)" % ENUM_VALUE_TABLE,
                 (enum_type_id, code, name, name_en, sort_order))
 
 
@@ -717,7 +727,7 @@ def _do_task_kind_enum(conn: sqlite3.Connection) -> None:
         conn.execute(
             'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
             "is_active, is_system, created_at) VALUES ('task_kind', ?, ?, ?, ?, 1, 0, "
-            "datetime('now'))" % ENUM_VALUE_TABLE,
+            "CURRENT_TIMESTAMP)" % ENUM_VALUE_TABLE,
             (code, name, code, sort_order))
 
 
@@ -750,7 +760,7 @@ def _do_sequences(conn: sqlite3.Connection) -> None:
         conn.execute(
             'INSERT INTO %s (code, name, pattern, scope_fields, date_field, '
             ' start_value, on_exhaust, preview, status, description, created_at) '
-            "VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'active', ?, datetime('now'))"
+            "VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'active', ?, CURRENT_TIMESTAMP)"
             % SEQUENCE_TABLE,
             (code, name, pattern, date_field, start_value, on_exhaust, desc))
 
@@ -765,7 +775,7 @@ def _do_scale_seed(conn: sqlite3.Connection) -> None:
         cur = conn.execute(
             'INSERT INTO rating_scales (code, name, description, status, '
             "created_at, updated_at, tenant_id) VALUES (?, ?, ?, 'active', "
-            "datetime('now'), datetime('now'), ?)",
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)",
             (SCALE_SEED['code'], SCALE_SEED['name'], SCALE_SEED['description'],
              TENANT_ID))
         scale_id = int(cur.lastrowid)
@@ -777,7 +787,7 @@ def _do_scale_seed(conn: sqlite3.Connection) -> None:
         conn.execute(
             'INSERT INTO rating_scale_levels (scale_id, score, label, band_code, '
             "sort_order, created_at, updated_at, tenant_id) VALUES (?, ?, ?, ?, ?, "
-            "datetime('now'), datetime('now'), ?)",
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)",
             (scale_id, score, label, band_code, sort_order, TENANT_ID))
 
 
@@ -847,14 +857,8 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
 
 def _extend_task_kind_check(db_path) -> None:
     """放宽 tasks.task_kind CHECK 以容纳 5 个评审投影值（幂等）。"""
-    probe = sqlite3.connect(str(db_path), timeout=60)
-    try:
-        row = probe.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
-        ).fetchone()
-    finally:
-        probe.close()
-    if not row or not row[0] or 'SELF_EVAL' in (row[0] or ''):
+    task_sql = _ms_table_sql_file(str(db_path), 'tasks')
+    if not task_sql or 'SELF_EVAL' in task_sql:
         return
     from meta.core.schema_generator import rebuild_table_with_checks
     rebuild_table_with_checks(str(db_path), 'tasks',
@@ -962,10 +966,8 @@ def verify(db_path) -> bool:
                     problems.append('孤儿菜单权限: %s' % ', '.join(orphans))
 
         # tasks.task_kind CHECK 已放宽（含 5 个评审投影值）
-        task_row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
-        ).fetchone()
-        if not task_row or 'SELF_EVAL' not in (task_row[0] or ''):
+        task_sql = _ms_table_sql(conn, 'tasks')
+        if 'SELF_EVAL' not in task_sql:
             problems.append('tasks.task_kind CHECK 未包含 SELF_EVAL 等评审投影值')
 
         # 审批元数据（唯一真源：performance_review.yaml approval 声明）
@@ -1067,3 +1069,11 @@ def rollback(db_path) -> bool:
         raise
     finally:
         conn.close()
+
+
+TABLE_DDL = _ms_ddl(TABLE_DDL)
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
