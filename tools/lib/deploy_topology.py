@@ -141,6 +141,21 @@ class VerifyResult:
 #: 实例 id 规范: 与 app id 同构 (小写字母开头, 仅小写字母/数字/下划线)
 INSTANCE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
+#: [2026-12-17 A1] 实例声明允许字段（未知字段含 name/weight 必须失败, spec §3.1 规则 4）
+INSTANCE_ALLOWED_KEYS = frozenset({
+    "id", "apps", "db_path", "fe_port", "be_port", "host", "deploy_root",
+    "apps_root", "health_base_url", "backend", "database", "dsn_env", "roles",
+})
+
+#: [2026-12-17 A1] state_root 下的派生状态文件（spec §3.2 state_dir 派生）
+STATE_FILE_NAMES: Dict[str, str] = {
+    "heartbeat": "alert_monitor_heartbeat.json",
+    "release_history": "release_history.jsonl",
+    "backup_status": "backup_status.json",
+    "backup_scheduler_status": "backup_scheduler_status.json",
+    "drills": "drills",
+}
+
 
 class InstanceDeclError(ValueError):
     """`instances:` 声明非法（解析期抛错）。"""
@@ -273,6 +288,10 @@ def _parse_instances(env_name: str, d: dict) -> List[InstanceDecl]:
         ctx = f"target '{env_name}' instances[{index}]"
         if not isinstance(item, dict):
             raise InstanceDeclError(f"{ctx} 需为对象")
+        unknown = sorted(set(item.keys()) - INSTANCE_ALLOWED_KEYS)
+        if unknown:
+            raise InstanceDeclError(
+                f"{ctx} 含未知字段 {unknown}（允许: {sorted(INSTANCE_ALLOWED_KEYS)}）")
 
         inst_id = item.get("id")
         if not isinstance(inst_id, str) or not inst_id.strip():
@@ -391,6 +410,11 @@ class DeployTarget:
     dsn_env: Optional[str] = None
     roles: Dict[str, str] = field(default_factory=dict)
     owner: str = ""
+    # [2026-12-17 A1] spec-ops §3.1: 环境路径 / 应用层+控制面 / 探针 / 同机声明
+    paths: Dict[str, str] = field(default_factory=dict)
+    services: Dict[str, Any] = field(default_factory=dict)
+    health_check_checks: List[Dict[str, Any]] = field(default_factory=list)
+    isolation: Dict[str, Any] = field(default_factory=dict)
     # 默认注入 staging_round 的远端函数 (本机 dev 可注入 None 用本地 fs)
     exec_fn: Optional[Any] = None
     upload_fn: Optional[Any] = None
@@ -438,6 +462,7 @@ class DeployTarget:
             except ImportError:
                 pass
         backend, database, dsn_env, roles = _parse_db_backend_fields({}, d, f"target '{name}'")
+        hc = d.get("health_check") or {}
         return cls(
             name=name,
             host=d.get("host"),
@@ -456,6 +481,10 @@ class DeployTarget:
             dsn_env=dsn_env,
             roles=roles,
             owner=str(d.get("owner") or ""),
+            paths=dict(d.get("paths") or {}),
+            services=dict(d.get("services") or {}),
+            health_check_checks=list(hc.get("checks") or []),
+            isolation=dict(d.get("isolation") or {}),
             exec_fn=exec_fn,
             upload_fn=upload_fn,
             md5_fn=md5_fn,
@@ -482,6 +511,53 @@ class DeployTarget:
             dsn_env=self.dsn_env,
             roles=dict(self.roles),
         )]
+
+    # ------------------------------------------------------------------
+    # [2026-12-17 A1] 拓扑访问器（spec-ops §3.2）
+    # ------------------------------------------------------------------
+    def health_checks(self) -> List[Dict[str, Any]]:
+        """返回 health_check.checks 探针清单（未声明返回空列表）。"""
+        return [dict(c) for c in self.health_check_checks]
+
+    def service(self, name: str) -> Optional[Dict[str, Any]]:
+        """按名字取服务声明：backend / unified 或 control_plane 下任一服务。"""
+        if name in ("backend", "unified") and isinstance(self.services.get(name), dict):
+            return dict(self.services[name])
+        cp = self.services.get("control_plane")
+        if isinstance(cp, dict) and isinstance(cp.get(name), dict):
+            return dict(cp[name])
+        if isinstance(self.services.get(name), dict):
+            return dict(self.services[name])
+        return None
+
+    def control_plane_services(self) -> Dict[str, Any]:
+        """返回 control_plane 服务字典（未声明返回空 dict）。"""
+        cp = self.services.get("control_plane")
+        return dict(cp) if isinstance(cp, dict) else {}
+
+    @property
+    def state_dir(self) -> Optional[str]:
+        """paths.state_root；未声明返回 None。"""
+        value = self.paths.get("state_root")
+        return str(value) if value else None
+
+    @property
+    def state_files(self) -> Dict[str, str]:
+        """由 state_root 派生的状态文件路径表（spec §0 单一事实源清单）。"""
+        root = self.state_dir
+        if not root:
+            return {}
+        base = root.rstrip("/")
+        return {k: f"{base}/{v}" for k, v in STATE_FILE_NAMES.items()}
+
+    def state_path(self, kind: str) -> str:
+        """取派生状态路径（kind: heartbeat/release_history/backup_status/...）。"""
+        files = self.state_files
+        if not files:
+            raise KeyError(f"target '{self.name}' 未配置 paths.state_root")
+        if kind not in files:
+            raise KeyError(f"unknown state kind '{kind}'; valid: {sorted(files)}")
+        return files[kind]
 
     # ------------------------------------------------------------------
     # 路径解析
@@ -676,10 +752,75 @@ class DeployTarget:
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
+def _instance_to_dict(inst: InstanceDecl) -> Dict[str, Any]:
+    return {
+        "id": inst.id, "apps": inst.apps, "db_path": inst.db_path,
+        "fe_port": inst.fe_port, "be_port": inst.be_port, "host": inst.host,
+        "deploy_root": inst.deploy_root, "apps_root": inst.apps_root,
+        "health_base_url": inst.health_base_url, "backend": inst.backend,
+        "database": inst.database, "dsn_env": inst.dsn_env, "roles": inst.roles,
+    }
+
+
+def _target_to_dict(t: DeployTarget) -> Dict[str, Any]:
+    """`show` 输出的拓扑字典视图（不触发任何远端调用）。"""
+    return {
+        "name": t.name,
+        "host": t.host,
+        "gw_port": t.gw_port,
+        "gw_https": t.gw_https,
+        "deploy_root": t.deploy_root,
+        "resolver": t.resolver_name,
+        "owner": t.owner,
+        "apps_root": t.apps_root,
+        "apps": t.apps,
+        "db_path": t.db_path,
+        "backend": t.backend,
+        "database": t.database,
+        "dsn_env": t.dsn_env,
+        "roles": t.roles,
+        "resource_overrides": t.resource_overrides,
+        "paths": t.paths,
+        "services": t.services,
+        "health_check": {"base_url": t.health_base_url, "checks": t.health_checks()},
+        "isolation": t.isolation,
+        "state_dir": t.state_dir,
+        "state_files": t.state_files,
+        "instances": [_instance_to_dict(i) for i in t.resolve_instances()],
+    }
+
+
+def _dotted_get(t: DeployTarget, key: str) -> Any:
+    view = _target_to_dict(t)
+    if key == "health_checks":
+        return t.health_checks()
+    if key in view:
+        cur = view[key]
+        rest = []
+    else:
+        parts = key.split(".")
+        cur = view.get(parts[0], None)
+        if cur is None and parts[0] in view:
+            raise KeyError(key)
+        if cur is None:
+            raise KeyError(key)
+        rest = parts[1:]
+    for seg in rest:
+        if isinstance(cur, dict):
+            if seg not in cur:
+                raise KeyError(key)
+            cur = cur[seg]
+        elif isinstance(cur, list) and seg.isdigit():
+            cur = cur[int(seg)]
+        else:
+            raise KeyError(key)
+    return cur
+
+
 def _main():
     import argparse
     p = argparse.ArgumentParser(
-        description="通用部署拓扑工具 (上传 / 解析路径 / 验证)"
+        description="通用部署拓扑工具 (上传 / 解析路径 / 验证 / 拓扑查询)"
     )
     p.add_argument("--target", "-t", default="staging",
                    help="部署目标 (staging/production/dev/...)")
@@ -701,7 +842,46 @@ def _main():
     sp_verify.add_argument("--remote", action="append", default=None,
                            help="指定要校验的远端路径 (可多次), 默认自动 resolve")
 
+    sp_show = sub.add_parser("show", help="输出环境拓扑 (JSON)")
+    sp_show.add_argument("env")
+    sp_show.add_argument("--json", action="store_true", help="(默认即 JSON, 兼容参数)")
+
+    sp_get = sub.add_parser("get", help="按点路径取拓扑值, 如 paths.state_root")
+    sp_get.add_argument("env")
+    sp_get.add_argument("key")
+    sp_get.add_argument("--json", action="store_true", help="以 JSON 输出")
+
+    sub.add_parser("validate", help="校验 deploy_topology.yaml (规则见 §3.1)")
+
     args = p.parse_args()
+
+    if args.cmd == "validate":
+        sys.path.insert(0, str(Path(__file__).parent.parent))
+        from validate_deploy_topology import DEFAULT_TOPOLOGY, load_and_validate
+        _, errors = load_and_validate(DEFAULT_TOPOLOGY)
+        for e in errors:
+            print(f"[FAIL] {e}")
+        if errors:
+            sys.exit(1)
+        print("[OK] deploy_topology.yaml 校验通过")
+        return
+
+    if args.cmd in ("show", "get"):
+        t = DeployTarget.from_name(args.env)
+        if args.cmd == "show":
+            print(json.dumps(_target_to_dict(t), ensure_ascii=False, indent=2))
+            return
+        try:
+            value = _dotted_get(t, args.key)
+        except KeyError:
+            print(f"[FAIL] key not found: {args.key}", file=sys.stderr)
+            sys.exit(2)
+        if args.json or isinstance(value, (dict, list)):
+            print(json.dumps(value, ensure_ascii=False, indent=2))
+        else:
+            print("" if value is None else value)
+        return
+
     target = DeployTarget.from_name(args.target)
     local_path = Path(args.local_path)
     if args.cmd == "resolve":

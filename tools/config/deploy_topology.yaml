@@ -74,6 +74,37 @@ staging:
   #   app-status 由它推导同目录的 runtime_apps.json 事实副本.
   db_path: /opt/app/staging/meta/architecture.db
 
+  # [2026-12-17 A1] 路径 SSOT (spec-ops §3.1): 只放顶层没有的路径
+  paths:
+    frontend_dist_root: /opt/app/staging/frontend_dist_files
+    releases_root: /opt/app/staging/deploy/releases
+    backup_root: /opt/app/backups/staging
+    backup_offsite_root: /opt/app/backups/offsite/staging
+    log_root: /opt/app/staging/logs
+    state_root: /var/lib/excel-to-diagram/staging
+
+  # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: staging 由 staging_services.sh 管理)
+  services:
+    backend:
+      unit: staging_services.sh:meta_backend
+      port: 13011
+      health_path: /api/v1/health
+    unified:
+      unit: staging_services.sh:unified_18081
+      port: 18081
+      health_path: /
+    control_plane:
+      log_service:        { port: 19101, unit: staging_services.sh:log_service }
+      core_service:       { port: 19200, unit: staging_services.sh:core_service, scheme: http, self_signed: false }
+      observability_service: { port: 19201, status: not_listening_since_2026-07-14 }
+      ops_scheduler:      { port: 19202, status: not_listening_since_2026-07-14 }
+      health_supervisor:  { port: 19206, status: not_listening_since_2026-07-14 }
+
+  # [2026-12-17 A1] A 阶段同机声明 (D 阶段拆独立主机后移除)
+  isolation:
+    shared_host: true
+    risk_ack: "2026-12-17"
+
   # [§3.3 阶段 A] 可选: 显式实例清单 (roadmap §3.3). 初始为注释态 —— 取消注释
   # 才会生效; 不声明时 resolve_instances() 派生隐式实例 staging_default, 行为与今天一致.
   # 每项可覆盖上面的环境级默认值 (host / deploy_root / apps_root / health_check).
@@ -137,6 +168,9 @@ staging:
   # 健康检查端点 (verify 时用)
   health_check:
     base_url: http://172.20.59.7:13011
+    checks:
+      - { name: backend,  url: "http://172.20.59.7:13011/api/v1/health", expected_status: [200], timeout_s: 5 }
+      - { name: frontend, url: "http://172.20.59.7:18081/",             expected_status: [200, 302], timeout_s: 5 }
     spec22_endpoints:
       - /api/v2/bo/user/state-transition-actions
       - /api/v2/bo/user/1/state_transitions
@@ -173,6 +207,37 @@ production:
   # app-status 由它推导同目录的 runtime_apps.json 事实副本.
   db_path: /opt/app/deployments/meta/architecture.db
 
+  # [2026-12-17 A1] 路径 SSOT (spec-ops §3.1): 只放顶层没有的路径
+  paths:
+    frontend_dist_root: /opt/app/deployments/frontend_dist_files
+    releases_root: /opt/app/deployments/releases
+    backup_root: /opt/app/backups/production
+    backup_offsite_root: /opt/app/backups/offsite/production
+    log_root: /var/log/excel-to-diagram/production
+    state_root: /var/lib/excel-to-diagram/production
+
+  # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: prod systemd 单元)
+  services:
+    backend:
+      unit: meta-backend.service
+      port: 5001
+      health_path: /api/v1/health
+    unified:
+      unit: meta-unified.service
+      port: 8081
+      health_path: /
+    control_plane:
+      log_service:        { port: 9101, unit: log_service_prod.service }
+      core_service:       { port: 9200, unit: core_service.service, scheme: https, self_signed: true }
+      observability_service: { port: 9201, status: not_listening_since_2026-07-14 }
+      ops_scheduler:      { port: 9202, status: not_listening_since_2026-07-14 }
+      health_supervisor:  { port: 9206, status: not_listening_since_2026-07-14 }
+
+  # [2026-12-17 A1] A 阶段同机声明 (D 阶段拆独立主机后移除)
+  isolation:
+    shared_host: true
+    risk_ack: "2026-12-17"
+
   # [§3.3 阶段 A] 可选: 显式实例清单 (同 staging, 初始注释态).
   # 不声明 ⇒ 隐式实例 production_default, 行为与今天一致.
   # instances:
@@ -191,6 +256,9 @@ production:
       target_path_template: "{deploy_root}/{relative}"
   health_check:
     base_url: http://172.20.59.7:5001
+    checks:
+      - { name: backend,  url: "http://172.20.59.7:5001/api/v1/health", expected_status: [200], timeout_s: 5 }
+      - { name: frontend, url: "http://172.20.59.7:8081/",              expected_status: [200, 302], timeout_s: 5 }
 
 # ---------- dev (本地 copy) ----------
 dev:

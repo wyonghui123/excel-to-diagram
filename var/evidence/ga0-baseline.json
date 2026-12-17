@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "gate": "GA0",
+  "task": "A0 baseline inventory (read-only)",
+  "generated_at": "2026-12-17",
+  "method": {
+    "verification": "static-repo-evidence",
+    "ssh_probe": "not-performed (no SSH access; remote ops via core_service/log_service gateway per docs/OPS_MANUAL.md)",
+    "note": "所有条目的 remote_live 字段标 unverified 的，实测确认需在部署主机窗口内执行；本文件是仓库内唯一可查的静态基线。"
+  },
+  "shared_host": {
+    "ip": "172.20.59.7",
+    "staging_and_production_colocated": true,
+    "evidence": [
+      "tools/config/deploy_topology.yaml staging.host / production.host",
+      "docs/specs/spec-ops-topology-deploy-infra-2026-12-17/spec.md §1.2"
+    ]
+  },
+  "environments": {
+    "staging": {
+      "host": "172.20.59.7",
+      "deploy_root": "/opt/app/staging/deploy/current",
+      "apps_root": "/opt/app/staging/deploy/current/apps",
+      "db_path": "/opt/app/staging/meta/architecture.db",
+      "backend": "sqlite",
+      "resolver": "symlink_namespace_package",
+      "paths": {
+        "frontend_dist_root": {
+          "value": "/opt/app/staging/frontend_dist_files",
+          "evidence": "tools/staging_round.py:85 STAGING_FRONTEND_DIR"
+        },
+        "log_root": {
+          "value": "/opt/app/staging/logs",
+          "evidence": "tools/staging_services.sh:31 LOG_DIR"
+        },
+        "backup_root": {
+          "value": "/opt/app/backups/staging (planned; currently backup.sh default /opt/app/backups, not namespaced by env)",
+          "evidence": "scripts/backup.sh:12 BACKUP_DIR default"
+        },
+        "backup_offsite_root": {
+          "value": "/opt/app/backups/offsite/staging (planned; no offsite copy today)",
+          "evidence": "scripts/backup.sh:32 REMOTE_BACKUP_PATH default /opt/app/remote-backups (disabled REMOTE_BACKUP_ENABLED=false)"
+        },
+        "releases_root": {
+          "value": "/opt/app/staging/deploy/releases (planned; Phase B dual-slot)",
+          "evidence": "spec §3.1"
+        },
+        "state_root": {
+          "value": "/var/lib/excel-to-diagram/staging (planned)",
+          "evidence": "spec §3.1"
+        }
+      },
+      "services": {
+        "backend": {
+          "port": 13011,
+          "process": "server.py (cwd /opt/app/staging/deploy/current)",
+          "unit": "staging_services.sh:meta_backend (live staging uses tools/staging_services.sh, not systemd)",
+          "template_units_in_repo": ["tools/staging-backend.service", "tools/templates/meta-staging.service"],
+          "health_path": "/api/v1/health",
+          "live_status": "unverified",
+          "evidence": [
+            "tools/staging_services.sh:38 SVC_PORT[meta_backend]=13011",
+            "tools/staging-backend.service Environment PORT=13011",
+            "docs/staging-runbook.md:604 staging 用 staging_services.sh restart meta_backend"
+          ]
+        },
+        "unified": {
+          "port": 18081,
+          "process": "unified_18081.py",
+          "unit": "staging_services.sh:unified_18081",
+          "health_path": "/",
+          "live_status": "unverified",
+          "evidence": [
+            "tools/staging_services.sh:39 SVC_PORT[unified_18081]=18081",
+            "tools/staging_round.py:87 STAGING_PUBLIC_URL=http://172.20.59.7:18081"
+          ]
+        },
+        "control_plane": {
+          "core_service": {
+            "port": 19200,
+            "scheme": "http",
+            "self_signed": false,
+            "unit": "staging_services.sh:core_service",
+            "evidence": ["tools/staging_services.sh:36", "tools/staging_round.py:82-84"]
+          },
+          "log_service": {
+            "port": 19101,
+            "unit": "staging_services.sh:log_service (template tools/log_service_staging.service)",
+            "evidence": ["tools/staging_services.sh:37", "tools/log_service_staging.service"]
+          },
+          "observability_service": {
+            "port": 19201,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40", "docs/V007.86_REMOTE_MONITOR_DROPPED.md"]
+          },
+          "ops_scheduler": {
+            "port": 19202,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40"]
+          },
+          "health_supervisor": {
+            "port": 19206,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40"]
+          }
+        }
+      }
+    },
+    "production": {
+      "host": "172.20.59.7",
+      "deploy_root": "/opt/app/deployments/meta",
+      "apps_root": "/opt/app/deployments/apps",
+      "db_path": "/opt/app/deployments/meta/architecture.db",
+      "backend": "sqlite",
+      "resolver": "flat_meta_package",
+      "gw_port": 9200,
+      "gw_https": true,
+      "paths": {
+        "frontend_dist_root": {
+          "value": "/opt/app/deployments/frontend_dist_files",
+          "evidence": ["tools/config/deploy_topology.yaml production 注释", "docs/spec-... §1.2"]
+        },
+        "log_root": {
+          "value": "/var/log/excel-to-diagram/production (planned; prod logs today /opt/app/deployments/logs)",
+          "evidence": ["tools/log_service_prod.service LOG_SERVICE_LOG_DIR=/opt/app/deployments/meta"]
+        },
+        "backup_root": {
+          "value": "/opt/app/backups/production (planned; currently /opt/app/backups shared with staging)",
+          "evidence": ["scripts/backup.sh:12"]
+        },
+        "backup_offsite_root": {
+          "value": "/opt/app/backups/offsite/production (planned)",
+          "evidence": ["spec §3.1"]
+        },
+        "releases_root": {
+          "value": "/opt/app/deployments/releases (planned; Phase B)",
+          "evidence": ["spec §3.1"]
+        },
+        "state_root": {
+          "value": "/var/lib/excel-to-diagram/production (planned)",
+          "evidence": ["spec §3.1"]
+        }
+      },
+      "services": {
+        "backend": {
+          "port": 5001,
+          "process": "server.py (cwd /opt/app/deployments/meta)",
+          "unit": "meta-backend.service",
+          "health_path": "/api/v1/health",
+          "live_status": "unverified",
+          "evidence": [
+            "docs/retrospectives/2026-09-03-prod-8081-outage-self-inflicted.md:117",
+            "tools/staging_round.py:1574",
+            "tools/config/deploy_topology.yaml production.health_check.base_url http://172.20.59.7:5001"
+          ]
+        },
+        "unified": {
+          "port": 8081,
+          "process": "lib/unified_8081.py",
+          "unit": "meta-unified.service",
+          "health_path": "/",
+          "live_status": "unverified",
+          "evidence": [
+            "docs/retrospectives/2026-09-03-prod-8081-outage-self-inflicted.md:118",
+            "tools/config/deploy_topology.yaml production 注释"
+          ]
+        },
+        "control_plane": {
+          "core_service": {
+            "port": 9200,
+            "scheme": "https",
+            "self_signed": true,
+            "unit": "core_service.service",
+            "evidence": ["tools/config/deploy_topology.yaml production.gw_https", "docs/PROCESS_REGISTRY.md:13", "tools/staging_round.py:90-95"]
+          },
+          "log_service": {
+            "port": 9101,
+            "unit": "log_service_prod.service",
+            "evidence": ["tools/log_service_prod.service", "docs/STAGING_GUIDE.md:49"]
+          },
+          "observability_service": {
+            "port": 9201,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40"]
+          },
+          "ops_scheduler": {
+            "port": 9202,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40"]
+          },
+          "health_supervisor": {
+            "port": 9206,
+            "unit": null,
+            "live_status": "not_listening_since_2026-07-14",
+            "evidence": ["docs/OPS_MANUAL.md:38-40"]
+          }
+        }
+      }
+    },
+    "dev": {
+      "host": null,
+      "ports_source": "scripts/ports.json (FE=3006, BE=3010, slot step 20)",
+      "services": "local slot model via scripts/service_manager.py (not part of remote topology schema)"
+    },
+    "integration": {
+      "host": null,
+      "ports": "3007/3018 (see INFRA_HANDOVER.md)",
+      "services": "local"
+    }
+  },
+  "alerting_baseline": {
+    "monitor_script": "tools/alert_monitor_v0760.py",
+    "config_file": "tools/alert_monitor_config.json",
+    "interval_sec": 300,
+    "env_reading": {
+      "reads_LARK_APP_ID": false,
+      "reads_LARK_APP_SECRET": false,
+      "reads_LARK_CHAT_ID": false,
+      "actual_env_vars_read": ["HEARTBEAT_INTERVAL_SEC", "ALERT_HEARTBEAT_PATH?"],
+      "finding": "alert_monitor_v0760.py 目前不读取 LARK_APP_ID/LARK_APP_SECRET/LARK_CHAT_ID 环境变量；配置里的 lark_app 字段是占位符字符串。A5 必须补齐 env 读取并在缺失时 fail-fast。"
+    },
+    "scheduled_task": "\\yonaa_alert_monitor (rebuilt in A5; live status unverified)",
+    "heartbeat_file": "absent today (planned <state_root>/alert_monitor_heartbeat.json)"
+  },
+  "backup_baseline": {
+    "backup_sh": "scripts/backup.sh (BACKUP_DIR=/opt/app/backups, REMOTE_BACKUP_ENABLED=false)",
+    "scheduler": "scripts/backup-scheduler.sh (cron.d file /etc/cron.d/excel-to-diagram-backup, no post-install verification)",
+    "restore_drill": "scripts/recover_db.py --drill exists, no cadence/records",
+    "status_file": "absent today (planned <state_root>/backup_status.json)"
+  },
+  "open_questions_resolved": {
+    "control_plane_disposition": "保留在拓扑 services.control_plane 中并标记 live_status=not_listening_since_2026-07-14；A5 纳入健康检查与告警（由 spec §7.3 默认决定）",
+    "staging_unit_names": "staging 由 tools/staging_services.sh 管理，服务名 meta_backend / unified_18081 / core_service / log_service；拓扑 unit 记为 'staging_services.sh:<name>'",
+    "production_unit_names": "meta-backend.service / meta-unified.service / core_service.service / log_service_prod.service"
+  }
+}

@@ -24,6 +24,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -36,6 +37,7 @@ from meta.core.db_backends import (  # noqa: E402
     allowed_dsn_env_names,
 )
 from meta.core.pg_rls import ROLE_APP, ROLE_MIGRATOR, ROLE_OPS  # noqa: E402
+from tools.lib.deploy_topology import INSTANCE_ALLOWED_KEYS  # noqa: E402
 
 DEFAULT_TOPOLOGY = REPO_ROOT / 'tools' / 'config' / 'deploy_topology.yaml'
 REQUIRED_ENV_CLASSES = (
@@ -56,6 +58,191 @@ SECRET_KEY_NAMES = {
 PG_DB_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 ENV_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 PG_DSN_WITH_PASSWORD_RE = re.compile(r'^postgres(?:ql)?://[^/@:]+:[^/@]+@', re.I)
+
+# [2026-12-17 A1] spec-ops §3.1: 拓扑结构校验常量
+REMOTE_APPLICATION_ENVS = ('staging', 'production')
+SERVICE_REQUIRED_FIELDS = ('unit', 'port', 'health_path')
+REQUIRED_PATH_KEYS = (
+    'frontend_dist_root', 'releases_root', 'backup_root',
+    'backup_offsite_root', 'log_root', 'state_root',
+)
+FORBIDDEN_PATH_KEYS = frozenset({'deploy_root', 'apps_root', 'db_path', 'database'})
+CROSS_ENV_PATH_KEYS = ('backup_root', 'state_root', 'releases_root')
+CROSS_ENV_BACKEND_DEPLOY_ROOT = 'deploy_root'
+
+
+def _valid_port(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 65535
+
+
+def _parse_url_host_port(url: Any) -> Optional[Tuple[str, int]]:
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return None
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port is None or not 1 <= port <= 65535:
+        return None
+    return parsed.hostname, port
+
+
+def _paths_overlap(a: str, b: str) -> bool:
+    a = a.rstrip('/')
+    b = b.rstrip('/')
+    if not a or not b:
+        return False
+    return a == b or a.startswith(b + '/') or b.startswith(a + '/')
+
+
+def _validate_remote_topology(
+    name: str,
+    target: Dict[str, Any],
+    errors: List[str],
+) -> None:
+    """spec-ops §3.1 规则 1–3：services / health_check / paths。"""
+    ctx = f"target '{name}'"
+    host = target.get('host')
+
+    services = target.get('services')
+    declared_ports: set = set()
+    backend_port = None
+    unified_port = None
+    if not isinstance(services, dict):
+        errors.append(f"{ctx}: 缺少 services（需声明 backend 与 unified）")
+        services = {}
+    for svc_name in ('backend', 'unified'):
+        svc = services.get(svc_name)
+        if not isinstance(svc, dict):
+            errors.append(f"{ctx}: services 缺少 {svc_name}")
+            continue
+        for field_name in SERVICE_REQUIRED_FIELDS:
+            if field_name not in svc:
+                errors.append(f"{ctx}: services.{svc_name} 缺少 {field_name}")
+        unit = svc.get('unit')
+        if 'unit' in svc and (not isinstance(unit, str) or not unit.strip()):
+            errors.append(f"{ctx}: services.{svc_name}.unit 需为非空字符串")
+        port = svc.get('port')
+        if 'port' in svc and not _valid_port(port):
+            errors.append(f"{ctx}: services.{svc_name}.port 非法: {port!r}")
+        if 'port' in svc and _valid_port(port):
+            declared_ports.add(port)
+            if svc_name == 'backend':
+                backend_port = port
+            else:
+                unified_port = port
+        hp = svc.get('health_path')
+        if 'health_path' in svc and (not isinstance(hp, str) or not hp.startswith('/')):
+            errors.append(f"{ctx}: services.{svc_name}.health_path 需以 / 开头")
+
+    cp = services.get('control_plane')
+    if cp is not None:
+        if not isinstance(cp, dict):
+            errors.append(f"{ctx}: services.control_plane 需为对象")
+        else:
+            for cp_name, cp_svc in cp.items():
+                if not isinstance(cp_svc, dict):
+                    errors.append(f"{ctx}: services.control_plane.{cp_name} 需为对象")
+                    continue
+                if 'port' not in cp_svc or not _valid_port(cp_svc.get('port')):
+                    errors.append(
+                        f"{ctx}: services.control_plane.{cp_name}.port 非法: {cp_svc.get('port')!r}")
+                else:
+                    declared_ports.add(cp_svc['port'])
+                if 'unit' in cp_svc and (not isinstance(cp_svc['unit'], str) or not cp_svc['unit'].strip()):
+                    errors.append(f"{ctx}: services.control_plane.{cp_name}.unit 需为非空字符串")
+                if 'scheme' in cp_svc and cp_svc['scheme'] not in ('http', 'https'):
+                    errors.append(
+                        f"{ctx}: services.control_plane.{cp_name}.scheme 仅支持 http/https")
+                if 'self_signed' in cp_svc and not isinstance(cp_svc['self_signed'], bool):
+                    errors.append(
+                        f"{ctx}: services.control_plane.{cp_name}.self_signed 需为布尔值")
+
+    gw_port = target.get('gw_port')
+    if _valid_port(gw_port):
+        declared_ports.add(gw_port)
+
+    # 规则 2: health_check
+    hc = target.get('health_check')
+    if not isinstance(hc, dict):
+        errors.append(f'{ctx}: 缺少 health_check（需含 base_url 与 checks）')
+        hc = {}
+    base_parsed = _parse_url_host_port(hc.get('base_url'))
+    if base_parsed is None:
+        errors.append(f"{ctx}: health_check.base_url 非法: {hc.get('base_url')!r}")
+    else:
+        b_host, b_port = base_parsed
+        if host and b_host != host:
+            errors.append(
+                f"{ctx}: health_check.base_url host {b_host} 与本环境 host {host} 不一致")
+        if b_port not in (backend_port, unified_port):
+            errors.append(
+                f"{ctx}: health_check.base_url 端口 {b_port} 与 services.backend/unified 端口"
+                f" ({backend_port}/{unified_port}) 不一致")
+    checks = hc.get('checks')
+    if not isinstance(checks, list) or not checks:
+        errors.append(f'{ctx}: health_check.checks 必须为非空列表（staging/production 必填）')
+        checks = []
+    seen_check_names: set = set()
+    for idx, chk in enumerate(checks):
+        cctx = f"{ctx} health_check.checks[{idx}]"
+        if not isinstance(chk, dict):
+            errors.append(f'{cctx}: 需为对象')
+            continue
+        cname = chk.get('name')
+        if not isinstance(cname, str) or not cname.strip():
+            errors.append(f'{cctx}: 缺少 name')
+        elif cname in seen_check_names:
+            errors.append(f'{cctx}: name 重复: {cname}')
+        else:
+            seen_check_names.add(cname)
+        parsed = _parse_url_host_port(chk.get('url'))
+        if parsed is None:
+            errors.append(f"{cctx}: url 非法: {chk.get('url')!r}")
+        else:
+            c_host, c_port = parsed
+            if host and c_host != host:
+                errors.append(f"{cctx}: url host {c_host} 与本环境 host {host} 不一致")
+            if c_port not in declared_ports:
+                errors.append(
+                    f"{cctx}: url 端口 {c_port} 不在本环境 services 已声明端口集合 {sorted(declared_ports)} 内")
+        exp = chk.get('expected_status')
+        if (not isinstance(exp, list) or not exp
+                or any(not isinstance(s, int) or isinstance(s, bool) or not 100 <= s <= 599 for s in exp)):
+            errors.append(f'{cctx}: expected_status 需为非空 HTTP 状态码整数列表')
+        timeout_s = chk.get('timeout_s')
+        if (not isinstance(timeout_s, (int, float)) or isinstance(timeout_s, bool)
+                or timeout_s <= 0):
+            errors.append(f'{cctx}: timeout_s 需为正数')
+
+    # 规则 3: paths
+    paths = target.get('paths')
+    if not isinstance(paths, dict):
+        errors.append(f'{ctx}: 缺少 paths（需声明 {list(REQUIRED_PATH_KEYS)}）')
+        paths = {}
+    for forbidden in sorted(FORBIDDEN_PATH_KEYS & set(paths.keys())):
+        errors.append(
+            f"{ctx}: paths 不得重复声明 {forbidden}（该事实由顶层字段声明，单一事实源）")
+    for key in REQUIRED_PATH_KEYS:
+        value = paths.get(key)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"{ctx}: paths 缺少 {key} 或非字符串")
+            continue
+        if not value.startswith('/') or value.startswith('//'):
+            errors.append(f"{ctx}: paths.{key} 必须为绝对路径: {value!r}")
+    for key, value in paths.items():
+        if key in FORBIDDEN_PATH_KEYS:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"{ctx}: paths.{key} 需为非空字符串")
+        elif not value.startswith('/') or value.startswith('//'):
+            errors.append(f"{ctx}: paths.{key} 必须为绝对路径: {value!r}")
 
 
 def _safe_dsn_env_label(value: str) -> str:
@@ -182,6 +369,25 @@ def validate_topology(cfg: Any) -> List[str]:
             ctx, env_backend, env_database, env_dsn_env, env_roles,
             env_db_path if isinstance(env_db_path, str) else None, errors)
 
+        if name in REMOTE_APPLICATION_ENVS:
+            _validate_remote_topology(name, target, errors)
+        else:
+            paths = target.get('paths')
+            if paths is not None:
+                if not isinstance(paths, dict):
+                    errors.append(f'{ctx}: paths 需为对象')
+                else:
+                    for forbidden in sorted(FORBIDDEN_PATH_KEYS & set(paths.keys())):
+                        errors.append(
+                            f"{ctx}: paths 不得重复声明 {forbidden}（该事实由顶层字段声明）")
+                    for key, value in paths.items():
+                        if key in FORBIDDEN_PATH_KEYS:
+                            continue
+                        if not isinstance(value, str) or not value.strip():
+                            errors.append(f'{ctx}: paths.{key} 需为非空字符串')
+                        elif not value.startswith('/') or value.startswith('//'):
+                            errors.append(f'{ctx}: paths.{key} 必须为绝对路径: {value!r}')
+
         instances = target.get('instances')
         if instances is None:
             continue
@@ -194,6 +400,10 @@ def validate_topology(cfg: Any) -> List[str]:
                 errors.append(f'{ctx} instances[{idx}]: 需为对象')
                 continue
             inst_ctx = f"{ctx} instances[{idx}]"
+            unknown = sorted(set(inst.keys()) - INSTANCE_ALLOWED_KEYS)
+            if unknown:
+                errors.append(
+                    f"{inst_ctx}: 含未知字段 {unknown}（允许: {sorted(INSTANCE_ALLOWED_KEYS)}）")
             backend = inst['backend'] if 'backend' in inst else env_backend
             database = inst['database'] if 'database' in inst else env_database
             dsn_env = inst['dsn_env'] if 'dsn_env' in inst else env_dsn_env
@@ -210,7 +420,47 @@ def validate_topology(cfg: Any) -> List[str]:
                     f"{inst_ctx}: (backend, database)={key} 与 '{seen_db[key]}' 共享")
             else:
                 seen_db[key] = inst_ctx
+
+    _validate_cross_env_isolation(cfg, errors)
     return errors
+
+
+def _validate_cross_env_isolation(cfg: Dict[str, Any], errors: List[str]) -> None:
+    """spec-ops §3.1 规则 5：staging 与 production 跨环境隔离红线。"""
+    staging = cfg.get('staging')
+    production = cfg.get('production')
+    if not isinstance(staging, dict) or not isinstance(production, dict):
+        return
+    pairs = (('staging', staging), ('production', production))
+    for key in CROSS_ENV_PATH_KEYS:
+        s_paths = staging.get('paths') if isinstance(staging.get('paths'), dict) else {}
+        p_paths = production.get('paths') if isinstance(production.get('paths'), dict) else {}
+        a = s_paths.get(key)
+        b = p_paths.get(key)
+        if isinstance(a, str) and isinstance(b, str) and _paths_overlap(a, b):
+            errors.append(
+                f"跨环境隔离: paths.{key} 重叠（staging={a} / production={b}）")
+    a = staging.get(CROSS_ENV_BACKEND_DEPLOY_ROOT)
+    b = production.get(CROSS_ENV_BACKEND_DEPLOY_ROOT)
+    if isinstance(a, str) and isinstance(b, str) and _paths_overlap(a, b):
+        errors.append(f'跨环境隔离: deploy_root 重叠（staging={a} / production={b}）')
+
+    s_host = staging.get('host')
+    p_host = production.get('host')
+    if isinstance(s_host, str) and s_host.strip() and s_host == p_host:
+        for env_name, target in pairs:
+            iso = target.get('isolation')
+            if not isinstance(iso, dict):
+                errors.append(
+                    f"target '{env_name}': 与另一环境共用 host {s_host}，必须声明 isolation.shared_host=true 与 risk_ack")
+                continue
+            if iso.get('shared_host') is not True:
+                errors.append(
+                    f"target '{env_name}': host 与其他环境相同，isolation.shared_host 必须为 true")
+            ack = iso.get('risk_ack')
+            if not isinstance(ack, str) or not ack.strip():
+                errors.append(
+                    f"target '{env_name}': host 与其他环境相同，isolation.risk_ack 必须声明日期")
 
 
 def load_and_validate(path: Path) -> Tuple[Dict[str, Any], List[str]]:

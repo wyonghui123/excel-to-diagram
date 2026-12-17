@@ -21,11 +21,47 @@ pytestmark = pytest.mark.unit
 PG_ROLES = {'migrator': 'meta_migrator', 'app': 'meta_app', 'ops': 'meta_ops'}
 
 
+def _remote_extras(prefix, base_port, fe_port, log_port, core_port):
+    paths_root = f'/opt/app/{prefix}'
+    return {
+        'host': '172.20.59.7',
+        'services': {
+            'backend': {'unit': f'{prefix}-backend.service', 'port': base_port,
+                        'health_path': '/api/v1/health'},
+            'unified': {'unit': f'{prefix}-unified.service', 'port': fe_port,
+                        'health_path': '/'},
+            'control_plane': {
+                'log_service': {'port': log_port},
+                'core_service': {'port': core_port, 'scheme': 'http', 'self_signed': False},
+            },
+        },
+        'paths': {
+            'frontend_dist_root': f'{paths_root}/frontend_dist_files',
+            'releases_root': f'{paths_root}/releases',
+            'backup_root': f'{paths_root}/backups',
+            'backup_offsite_root': f'{paths_root}/backups/offsite',
+            'log_root': f'{paths_root}/logs',
+            'state_root': f'{paths_root}/state',
+        },
+        'health_check': {
+            'base_url': f'http://172.20.59.7:{base_port}',
+            'checks': [
+                {'name': 'backend', 'url': f'http://172.20.59.7:{base_port}/api/v1/health',
+                 'expected_status': [200], 'timeout_s': 5},
+                {'name': 'frontend', 'url': f'http://172.20.59.7:{fe_port}/',
+                 'expected_status': [200, 302], 'timeout_s': 5},
+            ],
+        },
+        'isolation': {'shared_host': True, 'risk_ack': '2026-12-17'},
+    }
+
+
 def _sqlite(**over):
     base = {
         'owner': 'platform-ops',
         'backend': 'sqlite',
-        'database': '/opt/app/meta/architecture.db',
+        'database': '/opt/app/staging/architecture.db',
+        **_remote_extras('staging', 13011, 18081, 19101, 19200),
     }
     base.update(over)
     return base
@@ -38,16 +74,21 @@ def _pg(**over):
         'database': 'meta_prod',
         'dsn_env': 'PG_DSN',
         'roles': dict(PG_ROLES),
+        **_remote_extras('production', 5001, 8081, 9101, 9200),
     }
     base.update(over)
     return base
 
 
+def _local_sqlite(database):
+    return {'owner': 'local-dev', 'backend': 'sqlite', 'database': database}
+
+
 def _cfg(**over):
     base = {
-        'dev': _sqlite(database='/opt/app/dev/architecture.db'),
-        'integration': _sqlite(database='/opt/app/integration/architecture.db'),
-        'staging': _sqlite(database='/opt/app/staging/architecture.db'),
+        'dev': _local_sqlite('/opt/app/dev/architecture.db'),
+        'integration': _local_sqlite('/opt/app/integration/architecture.db'),
+        'staging': _sqlite(),
         'production': _pg(),
     }
     base.update(over)
