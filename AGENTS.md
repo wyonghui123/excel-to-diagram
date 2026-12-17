@@ -38,7 +38,7 @@
 
 ### 7. 服务层数据访问 / 状态投影约定（防漂移，硬约束）
 新建 BO / 领域 service（`meta/services/`）必须遵守，违反会被
-`meta/tests/service/test_service_style_guard.py` 拦下：
+`meta/tests/service/service/test_service_style_guard.py` 拦下：
 - **简单单表增改走抽象**：`ds.insert(table, dict)` / `ds.update(table, id, dict)`；
   仅当需要原生语义（`COALESCE` 首次写入、`WHERE` 非主键、跨表/聚集、DDL）时才用
   `ds.execute` / `ds.query`，并在守卫基线中登记（新文件基线为 0）。
@@ -50,7 +50,7 @@
 - **租户谓词（硬约束）**：`meta/services/`、`meta/api/` 新增或修改的 raw SQL 查询必须
   带 `tenant_id`，或走 `meta.core.tenant_sql_guard` 的 `apply_tenant_scope` /
   `tenant_condition`（运行期 enforce 默认开启）。新增文件出现绕过会被
-  `meta/tests/service/test_tenant_paths_all.py`（`-k raw_sql` 用例）直接拦下（按文件快照零容忍），
+  `meta/tests/service/tenant/test_tenant_paths_all.py`（`-k raw_sql` 用例）直接拦下（按文件快照零容忍），
   存量文件只降不升；**不得**为通过而抬高基线（rebaseline 需写 reason 并人工审）。
 
 ### 8. 平台分层（L0–L5，改 `meta/services/` 前必查）

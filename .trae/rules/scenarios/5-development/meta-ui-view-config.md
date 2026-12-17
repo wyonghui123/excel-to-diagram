@@ -38,7 +38,7 @@ if not _ui_view_config_has_renderable_form(config.get('ui_view_config')):
 
 ### 1.2 编辑态空白的根因（两处渲染来源不同）
 
-`src/components/common/DetailPage/DetailPage.vue` 的 `computedSections`：
+`src/components/business/DetailPage/DetailPage.vue` 的 `computedSections`：
 
 | 来源 | 行号 | 生效条件 |
 |------|------|---------|
@@ -243,11 +243,11 @@ ui_view_config:
 ## 六、相关代码
 
 - 兜底推导入口：[config_builder.py](file:///d:/filework/excel-to-diagram/meta/core/ui_config/config_builder.py) L7-24 / L70-75
-- 详情页分区计算：[DetailPage.vue](file:///d:/filework/excel-to-diagram/src/components/common/DetailPage/DetailPage.vue) L636-932
-- 关联分区组件：[AssociationSection.vue](file:///d:/filework/excel-to-diagram/src/components/common/ObjectPage/AssociationSection.vue)
-- 单页 hub 解析：[hubOptions.js](file:///d:/filework/excel-to-diagram/src/components/common/MultiObjectHubPage/hubOptions.js)
-- 单页 hub 渲染：[MultiObjectHubPage.vue](file:///d:/filework/excel-to-diagram/src/components/common/MultiObjectHubPage/MultiObjectHubPage.vue)
-- 通用左树：[HierarchyScopeTree.vue](file:///d:/filework/excel-to-diagram/src/components/common/HierarchyScopeTree/HierarchyScopeTree.vue)
+- 详情页分区计算：[DetailPage.vue](file:///d:/filework/excel-to-diagram/src/components/business/DetailPage/DetailPage.vue)
+- 关联分区组件：[AssociationSection.vue](file:///d:/filework/excel-to-diagram/src/components/business/ObjectPage/AssociationSection.vue)
+- 单页 hub 解析：[hubOptions.js](file:///d:/filework/excel-to-diagram/src/components/business/MultiObjectHubPage/hubOptions.js)
+- 单页 hub 渲染：[MultiObjectHubPage.vue](file:///d:/filework/excel-to-diagram/src/components/business/MultiObjectHubPage/MultiObjectHubPage.vue)
+- 通用左树：[HierarchyScopeTree.vue](file:///d:/filework/excel-to-diagram/src/components/business/HierarchyScopeTree/HierarchyScopeTree.vue)
 - 参照实现（客户档案）：[customer_account.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/customer_account.yaml)
 
 ---

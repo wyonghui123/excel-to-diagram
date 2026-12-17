@@ -101,7 +101,7 @@ src/components/
 | **AppTabs** | **多页面 Tab 管理（最多8-10个，溢出菜单）** | `AppTabs/AppTabs.vue` | [OK] **已完成** |
 | **BreadcrumbNav** | **面包屑导航（支持省略号、路由跳转）** | `BreadcrumbNav/BreadcrumbNav.vue` | [OK] **已完成** |
 | **UserMenu** | **用户下拉菜单（头像+角色+操作项）** | `UserMenu/UserMenu.vue` | [OK] **已完成** |
-| **GlobalSearch** | **全局搜索（Ctrl+K快捷键、建议列表）** | `GlobalSearch/GlobalSearch.vue` | [OK] **已完成** |
+| **GlobalSearch** | **全局搜索（Ctrl+K快捷键、建议列表）** | 已移除（现存搜索组件见 `src/components/business/EnumSearchHelp.vue` / `SearchHelpDialog.vue`） | 已移除 |
 | **PageHeader** | **页面标题栏（返回按钮+标题+操作区）** | `AppHeader.vue` | [OK] **已完成** |
 
 ### B. 复合业务组件 (Composite Business Components)

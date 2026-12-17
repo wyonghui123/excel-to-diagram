@@ -286,7 +286,7 @@ def validate_metadata_on_startup():
 
 ### 5.2 审计日志查看组件
 
-**组件位置**: [AuditLog.vue](../../src/components/common/AuditLog/AuditLog.vue)
+**组件位置**: [AuditLog.vue](../../src/components/business/AuditLog/AuditLog.vue)
 
 在对象详情页中嵌入审计日志面板：
 

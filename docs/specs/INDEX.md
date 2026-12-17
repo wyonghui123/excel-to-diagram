@@ -6,10 +6,13 @@
 
 ## （根目录） (457)
 
+- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2009 行 · 2026-12-17
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
-- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 596 行 · 2026-12-17
+- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 600 行 · 2026-12-17
 - [HCM B3 绩效与目标（Performance & Goals）实现规格](spec-hcm-performance-b3-2026-12-15.md) · 1238 行 · 2026-12-17
+- [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) — 已落码（2026-12- · 543 行 · 2026-12-17
 - [Spec：B2C 电商模块范围与对象契约（平台售卖模式 · 渠道接入 · 审单规则 · 库存同步 · 售后与业财对账）](spec-b2c-ecommerce-module-scope-2026-12-15.md) · 1209 行 · 2026-12-17
+- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 243 行 · 2026-12-17
 - [头部 OMS × B2C/B2B 通用化补充研究（方向验证与规格缺口）](research-omni-b2b-b2c-unification-benchmark-2026-12-16.md) · 129 行 · 2026-12-17
 - [私域会员模块头部产品研究（2026-12-16）](research-member-private-domain-head-products-2026-12-16.md) · 233 行 · 2026-12-17
 - [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-17
@@ -24,9 +27,7 @@
 - [Spec：领域层规则配置补齐二期（覆盖度 · 取号单源 · 逆向/审批/删除 · 门禁防回归）](spec-domain-rule-config-completion-p2-2026-12-15.md) · 286 行 · 2026-12-16
 - [研究报告：YAML 配置与运行时配置边界](research-yaml-config-boundary.md) · 1660 行 · 2026-12-16
 - [领域规则配置头部产品研究（聚焦规则生命周期与执行治理）](research-rule-config-head-products-2026-12-16.md) · 299 行 · 2026-12-16
-- [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2000 行 · 2026-12-15
 - [Spec：PII 权限模型跨领域适配（外部联系人脱敏 · revealable 开关 · HCM 统一）](spec-pii-permission-adaptation-2026-12-15.md) · 117 行 · 2026-12-15
-- [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) · 541 行 · 2026-12-15
 - [Spec：领域层规则配置补齐（taxonomy · 状态机 · 单据/取号 · 字段策略 · PII/生命周期）](spec-domain-rule-config-completion-2026-12-15.md) · 300 行 · 2026-12-15
 - [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 1955 行 · 2026-12-15
 - [零售退货换货头部产品研究（第五轮）：原单 / 无单退货 · 可退量 · 退款渠道 · 换货 · 回库段 · 跨店 · 离线](research-retail-returns-2026-12-15.md) · 297 行 · 2026-12-15
@@ -36,7 +37,6 @@
 - [B2C 电商模块研究（领域分解 · 对象清单 · 分期建议）](research-b2c-ecommerce-module-2026-12-15.md) · 522 行 · 2026-12-15
 - [列表视图模式（看板 / 日历）通用组件 spec](spec-list-views-board-calendar-2026-12-14.md) · 260 行 · 2026-12-14
 - [B2 招聘 ATS 实现规格（HCM Recruiting）](spec-hcm-recruiting-b2-2026-12-13.md) · 909 行 · 2026-12-14
-- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 236 行 · 2026-12-14
 - [Retail R0 评审记录（字段评审 · 样本画像 · 通用性裁决）](review-retail-r0-2026-12-14.md) · 145 行 · 2026-12-14
 - [零售 POS 头部产品研究（第三轮）：交易上传 / 交易号 / 作废 / 折扣分摊 / 支付幂等](research-retail-pos-transaction-2026-12-14.md) · 163 行 · 2026-12-14
 - [零售 POS 头部产品研究（第二轮）：现金 / 支付 / 营业日 / 离线 / 退货 / 溢短 / 促销裁决](research-retail-head-products-r2-2026-12-14.md) · 162 行 · 2026-12-14
