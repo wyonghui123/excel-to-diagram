@@ -57,12 +57,13 @@ HELPDESK_ACTIONS = frozenset({
 })
 
 OMNI_ACTIONS = frozenset({
-    'approve_after_sale', 'reject_after_sale', 'inspect',
+    'submit_after_sale', 'approve_after_sale', 'reject_after_sale', 'inspect',
     'request_refund', 'refund_adjust', 'manual_refund',
-    'disposition', 'submit_evidence',
+    'disposition', 'submit_evidence', 'negotiate',
 })
 
 #: 动作矩阵：动作码 → 分组 / 权限码 / 审批要求（never | threshold | always）
+#: 权限码与规格 §6.1 角色权限表 / §7.4 动作矩阵保持一致。
 ACTION_DEFS: Dict[str, Dict[str, str]] = {
     'reply': {'group': 'helpdesk', 'permission': 'cs_case:reply',
               'approval': 'never'},
@@ -80,14 +81,17 @@ ACTION_DEFS: Dict[str, Dict[str, str]] = {
               'approval': 'never'},
     'reopen': {'group': 'helpdesk', 'permission': 'cs_case:reopen',
                'approval': 'never'},
+    'submit_after_sale': {'group': 'after_sale',
+                          'permission': 'cs_after_sale:submit',
+                          'approval': 'never'},
     'approve_after_sale': {'group': 'after_sale',
-                           'permission': 'cs_after_sale:approve',
+                           'permission': 'cs_after_sale:review',
                            'approval': 'never'},
     'reject_after_sale': {'group': 'after_sale',
-                          'permission': 'cs_after_sale:approve',
+                          'permission': 'cs_after_sale:review',
                           'approval': 'never'},
     'inspect': {'group': 'after_sale',
-                'permission': 'cs_after_sale:inspect', 'approval': 'never'},
+                'permission': 'cs_after_sale:receive', 'approval': 'never'},
     'request_refund': {'group': 'after_sale',
                        'permission': 'cs_after_sale:refund_request',
                        'approval': 'threshold'},
@@ -95,14 +99,17 @@ ACTION_DEFS: Dict[str, Dict[str, str]] = {
                       'permission': 'cs_after_sale:refund_adjust',
                       'approval': 'always'},
     'manual_refund': {'group': 'after_sale',
-                      'permission': 'cs_after_sale:manual_refund',
+                      'permission': 'cs_after_sale:refund_request',
                       'approval': 'always'},
     'disposition': {'group': 'after_sale',
                     'permission': 'cs_after_sale:disposition',
                     'approval': 'never'},
     'submit_evidence': {'group': 'after_sale',
-                        'permission': 'cs_case:evidence',
+                        'permission': 'cs_evidence:submit',
                         'approval': 'never'},
+    'negotiate': {'group': 'after_sale',
+                  'permission': 'cs_evidence:submit',
+                  'approval': 'never'},
 }
 
 
@@ -263,6 +270,11 @@ class CsActionService:
                 return svc.reopen(
                     case_id, str(data.get('reason') or ''), actor=actor)
         if group == 'after_sale':
+            if action == 'submit_after_sale':
+                return self.omni.create_after_sale(data, actor=actor)
+            if action == 'negotiate':
+                return self.omni.record_negotiation_event(
+                    case_id, data, actor=actor)
             if action == 'submit_evidence':
                 evidence_payload = dict(data)
                 evidence_payload.setdefault('case_id', case_id)
@@ -499,6 +511,70 @@ class CsActionService:
         return self._run_delegate(
             action, action_code, as_int(action.get('case_id')), dict(payload or {}),
             actor)
+
+    # ------------------------------------------------------------ 对外：批量动作（逐笔独立回执）
+    def bulk_submit(self, case_ids: Any, action: str,
+                    payload: Optional[Dict[str, Any]] = None,
+                    *, actor: str = '',
+                    permissions: Optional[List[str]] = None,
+                    allowed_shop_ids: Any = None) -> Dict[str, Any]:
+        """批量委托动作：逐案独立执行 + 逐条回执（部分失败不影响其余）。
+
+        动作未定义 / 无权限为整批拒绝；单案不存在 / 越权 / 状态冲突 / 执行失败
+        记录在对应回执中。
+        """
+        action = str(action or '').strip()
+        definition = ACTION_DEFS.get(action)
+        if definition is None:
+            raise CsActionError(
+                'CS_ACTION_UNKNOWN', '未定义的工作台动作: {0!r}'.format(action),
+                400)
+        if not _permission_allowed(permissions, definition['permission']):
+            raise CsActionError(
+                'CS_ACTION_FORBIDDEN',
+                '缺少动作权限: {0}'.format(definition['permission']), 403)
+        if isinstance(case_ids, str):
+            case_ids = [item for item in case_ids.split(',') if item.strip()]
+        keys = [as_int(item) for item in (case_ids or []) if as_int(item)]
+        if not keys:
+            raise CsActionError(
+                'CS_ACTION_INVALID_PARAM', 'case_ids 不能为空', 400)
+        if len(keys) > 200:
+            raise CsActionError(
+                'CS_ACTION_INVALID_PARAM', '单次批量动作不超过 200 个案例', 400)
+        results: List[Dict[str, Any]] = []
+        success_count = 0
+        for case_key in keys:
+            try:
+                outcome = self.submit_action(
+                    case_key, action, payload, actor=actor,
+                    permissions=permissions,
+                    allowed_shop_ids=allowed_shop_ids)
+                success_count += 1
+                results.append({
+                    'case_id': case_key,
+                    'ok': True,
+                    'idempotent': outcome.get('idempotent', False),
+                    'executed': outcome.get('executed', False),
+                    'approval_required': outcome.get('approval_required', False),
+                    'action_id': (outcome.get('action') or {}).get('id'),
+                    'status': (outcome.get('action') or {}).get('status'),
+                })
+            except CsActionError as exc:
+                results.append({
+                    'case_id': case_key,
+                    'ok': False,
+                    'code': exc.code,
+                    'message': str(exc).split(': ', 1)[-1],
+                    'status': exc.status,
+                })
+        return {
+            'action': action,
+            'total': len(results),
+            'success_count': success_count,
+            'failure_count': len(results) - success_count,
+            'results': results,
+        }
 
     # ------------------------------------------------------------ 对外：台账查询
     def list_actions(self, case_id: Any) -> List[Dict[str, Any]]:

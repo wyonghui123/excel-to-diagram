@@ -139,9 +139,9 @@ def env():
 def test_action_matrix_covers_spec_actions():
     required = {
         'reply', 'internal_note', 'claim', 'assign', 'escalate', 'resolve',
-        'close', 'reopen', 'approve_after_sale', 'reject_after_sale',
-        'inspect', 'request_refund', 'refund_adjust', 'manual_refund',
-        'disposition', 'submit_evidence',
+        'close', 'reopen', 'submit_after_sale', 'approve_after_sale',
+        'reject_after_sale', 'inspect', 'request_refund', 'refund_adjust',
+        'manual_refund', 'disposition', 'submit_evidence', 'negotiate',
     }
     assert required <= set(ACTION_DEFS)
     assert ACTION_DEFS['refund_adjust']['approval'] == 'always'
@@ -224,7 +224,7 @@ def test_evidence_action_delegates_case_evidence(env):
             'scene': 'complaint', 'evidence_type': 'TEXT',
             'content': '客户聊天截图', 'submitted_by_type': 'AGENT',
             'dedupe_key': 'ev-1',
-        }, actor='agent1', permissions=['cs_case:evidence'])
+        }, actor='agent1', permissions=['cs_evidence:submit'])
     assert result['executed'] is True
     assert conn.execute(
         'SELECT COUNT(*) FROM case_evidence WHERE case_id = 1'
@@ -356,7 +356,7 @@ def api(monkeypatch):
     ds = MemDataSource(conn)
     state = {'user': {
         'user_id': 1, 'id': 1, 'username': 'cs_agent',
-        'permissions': ['cs_case:reply', 'cs_case:evidence',
+        'permissions': ['cs_case:reply', 'cs_evidence:submit',
                         'cs_workbench:view', 'cs_workbench:approve'],
         'token_version': 0,
     }}

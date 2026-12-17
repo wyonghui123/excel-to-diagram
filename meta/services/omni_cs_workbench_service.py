@@ -18,11 +18,13 @@
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.services.case_evidence_service import list_evidence
 from meta.services.omni_common import (
     as_int,
+    now,
     rows,
     table_has_column,
     tenant_id as current_tenant_id,
@@ -153,6 +155,17 @@ AFTER_SALE_SAFE_FIELDS = (
 
 FULFILLMENT_SAFE_FIELDS = (
     'id', 'fulfillment_no', 'status', 'created_at',
+)
+
+#: 工作台侧栏知识推荐口径（§8 知识挂接）
+KNOWLEDGE_SENSITIVITIES = ('PUBLIC', 'INTERNAL')
+KNOWLEDGE_LIMIT = 5
+KNOWLEDGE_ARTICLE_FIELDS = (
+    'id', 'article_no', 'title', 'summary', 'category_code',
+    'sensitivity', 'status', 'published_at', 'updated_at', 'view_count',
+)
+FEEDBACK_REASON_CODES = (
+    'OUTDATED', 'NOT_APPLICABLE', 'UNCLEAR', 'NOT_FOUND', 'OTHER',
 )
 
 
@@ -356,6 +369,105 @@ class CaseWorkbenchService:
                 return as_int(links[0].get('object_id')) or None
         return None
 
+    def _knowledge_articles(self, case_id: int, tenant: int) -> List[Dict[str, Any]]:
+        """按 case_type.config.kb_category 推荐已发布可见文章（T10）。"""
+        if not (table_has_column(self.ds, 'kb_articles', 'id')
+                and table_has_column(self.ds, 'case_types', 'config')):
+            return []
+        found = rows(
+            self.ds,
+            'SELECT ct.config AS config FROM cases c '
+            'LEFT JOIN case_types ct ON ct.id = c.case_type_id '
+            'WHERE c.id = ? AND c.tenant_id = ? LIMIT 1',
+            [case_id, tenant])
+        if not found:
+            return []
+        raw_config = found[0].get('config')
+        try:
+            config = (json.loads(raw_config) if isinstance(raw_config, str)
+                      else raw_config) or {}
+        except (TypeError, ValueError):
+            config = {}
+        category = str(config.get('kb_category') or '').strip()
+        if not category:
+            return []
+        placeholders = ', '.join('?' for _ in KNOWLEDGE_SENSITIVITIES)
+        articles = rows(
+            self.ds,
+            'SELECT * FROM kb_articles WHERE tenant_id = ? AND status = ? '
+            'AND category_code = ? AND sensitivity IN (%s) '
+            "AND (expires_at IS NULL OR expires_at = '' "
+            '     OR datetime(expires_at) >= datetime(?)) '
+            'ORDER BY published_at DESC, id DESC LIMIT ?' % placeholders,
+            [tenant, 'published', category, *KNOWLEDGE_SENSITIVITIES,
+             now(), KNOWLEDGE_LIMIT])
+        return [
+            {key: row.get(key) for key in KNOWLEDGE_ARTICLE_FIELDS if key in row}
+            for row in articles
+        ]
+
+    def submit_knowledge_feedback(self, article_id: Any,
+                                  payload: Optional[Dict[str, Any]] = None,
+                                  *, actor: str = '',
+                                  tenant: Optional[Any] = None) -> Dict[str, Any]:
+        """知识侧栏反馈：kb_article_feedback（source=CASE）。"""
+        tenant_value = as_int(tenant if tenant is not None else current_tenant_id(), 1)
+        article_key = as_int(article_id)
+        if not article_key:
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        if not table_has_column(self.ds, 'kb_articles', 'id'):
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        now_value = now()
+        found = rows(
+            self.ds,
+            'SELECT id, status, sensitivity, expires_at FROM kb_articles '
+            'WHERE id = ? AND tenant_id = ? LIMIT 1',
+            [article_key, tenant_value])
+        if not found:
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        article = found[0]
+        if article.get('status') != 'published':
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        if article.get('sensitivity') not in KNOWLEDGE_SENSITIVITIES:
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        expires_at = article.get('expires_at')
+        if expires_at and str(expires_at) < now_value:
+            raise LookupError('CS_KNOWLEDGE_NOT_FOUND')
+        data = dict(payload or {})
+        helpful_raw = data.get('helpful')
+        if isinstance(helpful_raw, bool):
+            helpful = 1 if helpful_raw else 0
+        else:
+            helpful = as_int(helpful_raw, -1)
+        if helpful not in (0, 1):
+            raise ValueError('helpful 必须为 0/1')
+        reason_code = data.get('reason_code')
+        if reason_code not in (None, ''):
+            reason_code = str(reason_code).strip()
+            if reason_code not in FEEDBACK_REASON_CODES:
+                raise ValueError('非法 reason_code: {0!r}'.format(reason_code))
+        else:
+            reason_code = None
+        row = {
+            'article_id': article_key,
+            'helpful': helpful,
+            'reason_code': reason_code,
+            'query_text': (str(data.get('query_text'))[:300]
+                           if data.get('query_text') is not None else None),
+            'source': 'CASE',
+            'user_id': str(actor or ''),
+            'created_at': now_value,
+            'tenant_id': tenant_value,
+        }
+        feedback_id = self.ds.insert('kb_article_feedback', row)
+        return {
+            'id': feedback_id,
+            'article_id': article_key,
+            'helpful': helpful,
+            'reason_code': reason_code,
+            'source': 'CASE',
+        }
+
     def get_case_detail(self, case_id: Any, *,
                         allowed_shop_ids: Any = None,
                         tenant: Optional[Any] = None) -> Optional[Dict[str, Any]]:
@@ -424,7 +536,7 @@ class CaseWorkbenchService:
             'evidence': evidence.get('items', []),
             'evidence_total': evidence.get('total', 0),
             # T10: 按 case_type.config.kb_category 匹配已发布文章 + 反馈
-            'knowledge': [],
+            'knowledge': self._knowledge_articles(case_key, tenant_value),
             'timeline': timeline,
             'read_only': True,
         }

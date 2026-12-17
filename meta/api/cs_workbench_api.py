@@ -13,13 +13,15 @@
 """
 from __future__ import annotations
 
+import csv
+import io
 from functools import wraps
 
-from flask import Blueprint, g, request
+from flask import Blueprint, Response, g, request
 
 from meta.api._response_contract import error_response, ok, ok_list
 from meta.services.auth_middleware import login_required, require_permission
-from meta.services.omni_common import as_int
+from meta.services.omni_common import as_int, write_audit
 from meta.services.omni_cs_action_service import (
     CsActionError,
     CsActionService,
@@ -202,3 +204,94 @@ def execute_workbench_action(action_id: int):
         return error_response(str(exc).split(': ', 1)[-1],
                               code=exc.code, status=exc.status)
     return ok(row)
+
+
+# ---------------------------------------------------------------- T9 批量动作 / 导出
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/bulk-actions', methods=['POST'])
+@login_required
+def bulk_workbench_actions():
+    body = _json_body()
+    try:
+        result = CsActionService(_get_data_source()).bulk_submit(
+            body.get('case_ids'), body.get('action'),
+            body.get('payload') or {},
+            actor=_actor(), permissions=_permissions(),
+            allowed_shop_ids=_allowed_shop_ids())
+    except CsActionError as exc:
+        return error_response(str(exc).split(': ', 1)[-1],
+                              code=exc.code, status=exc.status)
+    return ok(result)
+
+
+_EXPORT_COLUMNS = (
+    'case_no', 'case_type_code', 'domain', 'status', 'priority', 'assignee',
+    'shop_id', 'order_no', 'after_sale_type', 'after_sale_status',
+    'arbitration_status', 'first_response_due_at', 'first_response_breached',
+    'due_at', 'due_breached', 'platform_deadline_at',
+    'platform_deadline_breached', 'csat_score', 'customer_name', 'updated_at',
+)
+
+
+@cs_workbench_bp.route('/api/v1/cs/workbench/cases/export', methods=['GET'])
+@login_required
+@require_permission('cs_workbench:export')
+@_handle
+def export_workbench_cases():
+    """导出工作台列表（仅脱敏投影字段；需 cs_workbench:export + 写审计）。"""
+    filters = {
+        key: value for key, value in request.args.items()
+        if key not in _RESERVED_PARAMS
+    }
+    service = CaseWorkbenchService(_get_data_source())
+    items = []
+    page = 1
+    while page <= 10:
+        result = service.list_cases(
+            filters=filters, keyword=request.args.get('keyword'),
+            page=page, page_size=200, ordering=request.args.get('ordering'),
+            allowed_shop_ids=_allowed_shop_ids())
+        batch = result.get('items') or []
+        items.extend(batch)
+        if not batch or len(items) >= result.get('total', 0):
+            break
+        page += 1
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(_EXPORT_COLUMNS)
+    for item in items:
+        writer.writerow([
+            '' if item.get(column) is None else item.get(column)
+            for column in _EXPORT_COLUMNS
+        ])
+    write_audit(
+        _get_data_source(), 'cs_workbench_export', 0, 'export',
+        actor=_actor(),
+        extra={'count': len(items),
+               'filters': {key: str(value) for key, value in filters.items()},
+               'keyword': request.args.get('keyword')})
+    response = Response('\ufeff' + buffer.getvalue(),
+                        mimetype='text/csv; charset=utf-8')
+    response.headers['Content-Disposition'] = (
+        'attachment; filename="cs_workbench_cases.csv"')
+    return response
+
+
+# ---------------------------------------------------------------- T10 知识反馈
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/knowledge/<int:article_id>/feedback',
+    methods=['POST'])
+@login_required
+@require_permission('cs_workbench:view')
+def submit_workbench_knowledge_feedback(article_id: int):
+    try:
+        result = CaseWorkbenchService(
+            _get_data_source()).submit_knowledge_feedback(
+            article_id, _json_body(), actor=_actor())
+    except LookupError:
+        return error_response('知识文章不存在或不可见',
+                              code='CS_KNOWLEDGE_NOT_FOUND', status=404)
+    except ValueError as exc:
+        return error_response(str(exc), code='CS_KNOWLEDGE_FEEDBACK_INVALID',
+                              status=400)
+    return ok(result)

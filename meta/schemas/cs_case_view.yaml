@@ -681,7 +681,7 @@ ui_view_config:
         label: 导出
         type: export
         position: toolbar
-        permission: cs_workbench:view
+        permission: cs_workbench:export
   detail:
     layout: tabs
     title: "{record.case_no} 工作台"
