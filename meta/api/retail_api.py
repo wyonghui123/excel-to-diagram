@@ -22,14 +22,18 @@
 from __future__ import annotations
 
 import json
+from uuid import uuid4
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 from meta.core.coercion import as_int
 from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.services.retail_availability_service import RetailAvailabilityService
-from meta.services.retail_common import RetailError
+from meta.services.retail_common import (
+    RetailError, http_status_for_error,
+)
 from meta.services.retail_offline_policy import policy_view
 from meta.services.retail_price_quote import quote_lines
 from meta.services.auth_middleware import (
@@ -60,6 +64,35 @@ def _service() -> StoreProfileService:
     return StoreProfileService(_data_source)
 
 
+def _error_response(exc: RetailError):
+    """零售 API 唯一错误出口：状态码按 ``error_class`` 集中映射。"""
+    if exc.error_class == 'INTERNAL' and not exc.trace_id:
+        exc.trace_id = str(request.headers.get('X-Trace-Id') or uuid4().hex)
+    return jsonify(exc.to_dict()), http_status_for_error(exc)
+
+
+@retail_bp.errorhandler(RetailError)
+def _on_retail_error(exc: RetailError):
+    return _error_response(exc)
+
+
+@retail_bp.errorhandler(Exception)
+def _on_unhandled_error(exc: Exception):
+    """兜底：未转译异常统一为 JSON ``INTERNAL_ERROR``（500 + trace_id）。"""
+    if isinstance(exc, HTTPException):
+        return exc
+    trace_id = str(request.headers.get('X-Trace-Id') or uuid4().hex)
+    try:
+        current_app.logger.exception(
+            'retail api unhandled error trace_id=%s', trace_id)
+    except Exception:  # noqa: BLE001 - 日志失败不影响错误响应
+        pass
+    error = RetailError('INTERNAL_ERROR', '服务内部错误', {},
+                        error_class='INTERNAL', retryable=False,
+                        trace_id=trace_id)
+    return _error_response(error)
+
+
 @retail_bp.route('/availability', methods=['GET'])
 @login_required
 def get_availability():
@@ -78,10 +111,7 @@ def get_availability():
         items = RetailAvailabilityService(_data_source).available(
             store_id, item_ids)
     except RetailError as exc:
-        status = 404 if exc.code in (
-            'STORE_LOCATION_NOT_FOUND', 'STORE_LOCATION_NOT_STORE',
-            'STORE_LOCATION_INACTIVE') else 400
-        return jsonify(exc.to_dict()), status
+        return _error_response(exc)
     return jsonify({
         'success': True,
         'data': {'store_id': store_id, 'items': items},
@@ -96,8 +126,7 @@ def get_store(store_id: int):
     try:
         profile = service.require_profile(store_id)
     except RetailError as exc:
-        status = 404 if exc.code == 'STORE_PROFILE_MISSING' else 400
-        return jsonify(exc.to_dict()), status
+        return _error_response(exc)
     if _data_source is None:
         init_services()
     return jsonify({
@@ -137,10 +166,7 @@ def get_prices():
             lines=[{'item_id': as_int(raw), 'quantity': 1}
                    for raw in raw_items if as_int(raw)])
     except RetailError as exc:
-        status = 404 if exc.code in (
-            'STORE_LOCATION_NOT_FOUND', 'STORE_LOCATION_NOT_STORE',
-            'STORE_LOCATION_INACTIVE', 'STORE_PROFILE_MISSING') else 400
-        return jsonify(exc.to_dict()), status
+        return _error_response(exc)
 
     items = []
     for quoted_item in quoted.get('items') or []:
@@ -170,14 +196,6 @@ def _day_close_service() -> StoreDayCloseService:
     return StoreDayCloseService(_data_source)
 
 
-def _day_close_status(exc: RetailError) -> int:
-    if exc.code == 'RETAIL_DAY_CLOSE_NOT_FOUND':
-        return 404
-    if exc.code == 'RETAIL_DAY_CLOSE_LOCKED':
-        return 409
-    return 400
-
-
 @retail_bp.route('/day-close', methods=['POST'])
 @require_permission('retail:reconcile_day_close')
 def create_day_close():
@@ -190,7 +208,7 @@ def create_day_close():
             actor=_actor())
         data = service.snapshot(service.require_day_close(day_close.get('id')))
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _day_close_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data})
 
 
@@ -202,7 +220,7 @@ def reconcile_day_close(day_close_id: int):
         data = _day_close_service().reconcile(
             day_close_id, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _day_close_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data,
                     'message': '日结已重算（%s）' % data.get('status')})
 
@@ -216,7 +234,7 @@ def close_day_close(day_close_id: int):
         data = _day_close_service().close(
             day_close_id, payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _day_close_status(exc)
+        return _error_response(exc)
     message = ('日结已关账，返回原快照' if data.get('duplicate')
                else '日结已关账')
     return jsonify({'success': True, 'data': data, 'message': message})
@@ -230,7 +248,7 @@ def get_day_close(day_close_id: int):
     try:
         day_close = service.require_day_close(day_close_id)
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _day_close_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': service.snapshot(day_close)})
 
 
@@ -243,7 +261,7 @@ def get_day_close_payments(day_close_id: int):
         data = service.payment_detail(
             day_close_id, request.args.get('tender_type'))
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _day_close_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data})
 
 
@@ -265,10 +283,6 @@ def _actor() -> str:
             or 'system')
 
 
-def _txn_status(exc: RetailError) -> int:
-    return 404 if exc.code == 'RETAIL_TXN_NOT_FOUND' else 400
-
-
 @retail_bp.route('/transactions', methods=['POST'])
 @require_permission('retail:submit_transaction')
 def submit_transaction():
@@ -277,7 +291,7 @@ def submit_transaction():
     try:
         receipt = _txn_service().submit(payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _txn_status(exc)
+        return _error_response(exc)
     message = ('交易已存在，返回原单' if receipt.get('duplicate')
                else ('交易已落账（迟到交易）'
                      if not receipt.get('settlement_posted', True)
@@ -294,7 +308,7 @@ def sync_transaction(transaction_id: int):
     try:
         receipt = _txn_service().sync(transaction_id, payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _txn_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': receipt, 'message': '交易状态已同步'})
 
 
@@ -307,24 +321,6 @@ def _return_service():
     return RetailReturnService(_data_source)
 
 
-def _return_status(exc: RetailError) -> int:
-    if exc.code == 'RETAIL_RETURN_NOT_FOUND':
-        return 404
-    if exc.code == 'RETAIL_RETURN_FORBIDDEN':
-        return 403
-    if exc.code in (
-            'RETAIL_RETURN_STATE_INVALID',
-            'RETAIL_RETURN_IDEMPOTENCY_CONFLICT',
-            'RETAIL_RETURN_REVERSAL_CONFLICT',
-            'RETAIL_RETURN_EXCHANGE_CONFLICT',
-            'RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED',
-            'RETAIL_RETURN_STOCK_DOC_STATE_INVALID',
-            'RETAIL_RETURN_APPROVAL_TASK_FAILED',
-            'RETAIL_RETURN_APPROVAL_RESOLVE_FAILED'):
-        return 409
-    return 400
-
-
 @retail_bp.route('/returns', methods=['POST'])
 @require_permission('retail:create_return')
 def create_return():
@@ -333,7 +329,7 @@ def create_return():
     try:
         data = _return_service().create_return(payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _return_status(exc)
+        return _error_response(exc)
     message = ('退货单已存在，返回原单' if data.get('duplicate')
                else ('退货单已建单（待审批）' if data.get('approval_required')
                      else '退货单已建单（已审批）'))
@@ -358,7 +354,7 @@ def get_returnable_lines():
             _data_source, store_id=store_id,
             original_line_ids=raw_ids or None, transaction_no=transaction_no)
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _return_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True,
                     'data': {'store_id': store_id,
                              'transaction_no': transaction_no,
@@ -374,7 +370,7 @@ def post_return(return_id: int):
         data = _return_service().post_return(
             return_id, payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _return_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data,
                     'message': '退货单已过账'})
 
@@ -388,7 +384,7 @@ def reverse_return(return_id: int):
         data = _return_service().reverse_return(
             return_id, payload, actor=_actor())
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _return_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data,
                     'message': '退货单已冲正'})
 
@@ -400,7 +396,7 @@ def get_return(return_id: int):
     try:
         data = _return_service().snapshot(return_id)
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _return_status(exc)
+        return _error_response(exc)
     return jsonify({'success': True, 'data': data})
 
 
@@ -413,14 +409,14 @@ def list_member_transactions():
         error = RetailError('RETAIL_TXN_MEMBER_REF_REQUIRED',
                             '必须指定 member_ref',
                             {'field_name': 'member_ref'})
-        return jsonify(error.to_dict()), 400
+        return _error_response(error)
     store_id = as_int(request.args.get('store_id'))
     limit = as_int(request.args.get('limit')) or 50
     try:
         rows = _txn_service().list_by_member(
             member_ref, store_id=store_id, limit=limit)
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _txn_status(exc)
+        return _error_response(exc)
     return jsonify({
         'success': True,
         'data': {'member_ref': member_ref, 'transactions': rows},
@@ -435,7 +431,7 @@ def get_transaction(transaction_id: int):
     try:
         transaction = service.require_transaction(transaction_id)
     except RetailError as exc:
-        return jsonify(exc.to_dict()), _txn_status(exc)
+        return _error_response(exc)
     receipt = service._receipt(transaction, duplicate=False)
     receipt['lines'] = service.list_lines(transaction_id)
     receipt['payments'] = service.list_payments(transaction_id)

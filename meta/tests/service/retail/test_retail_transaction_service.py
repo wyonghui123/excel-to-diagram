@@ -158,6 +158,11 @@ class FakeIssueService:
         self._guard('reverse')
         self.ds.update('inventory_issues', issue_id, {'status': 'reversed'})
 
+    def cancel(self, issue_id, remark=None, actor=None):
+        self._guard('cancel')
+        self.ds.update('inventory_issues', issue_id, {'status': 'cancelled'})
+        return {'inventory_issue_id': issue_id, 'status': 'cancelled'}
+
 
 @pytest.fixture
 def env():
@@ -532,6 +537,74 @@ def test_posting_failure_keeps_transaction_posted(env, monkeypatch):
     assert after['transaction']['posting_error']
     assert env.query('SELECT COUNT(*) AS n FROM tasks '
                      "WHERE origin_key LIKE '%:post'")[0]['n'] == 1
+
+
+@pytest.mark.parametrize('initial_status,expected_status,expected_stage', [
+    ('draft', 'cancelled', 'cancel'),
+    ('submitted', 'cancelled', 'cancel'),
+    ('approved', 'cancelled', 'cancel'),
+    ('issued', 'reversed', 'reverse'),
+])
+def test_void_cleans_stock_doc_by_status(
+        env, monkeypatch, initial_status, expected_status, expected_stage):
+    """D-R106：作废按出库单状态取消/红冲并回执 stock_docs。"""
+    fake = FakeIssueService(env)
+    monkeypatch.setattr(retail_posting, '_issue_service', lambda _ds: fake)
+    service = _service(env)
+    receipt = service.submit(_payload())
+    issue_id = env.insert('inventory_issues', {
+        'source_doc_type': 'retail_transaction',
+        'source_doc_id': receipt['transaction_id'],
+        'status': initial_status, 'tenant_id': 1})
+    result = service.void(receipt['transaction_id'])
+    assert fake.calls == [expected_stage]
+    assert result['reversal']['posting_state'] == 'posted'
+    expected_doc = {'doc_type': 'inventory_issue', 'doc_id': issue_id,
+                    'status': expected_status}
+    assert result['stock_docs'] == [expected_doc]
+    rows = env.query('SELECT status FROM inventory_issues WHERE id = ?',
+                     [issue_id])
+    assert rows[0]['status'] == expected_status
+    duplicate = service.void(receipt['transaction_id'])
+    assert duplicate['duplicate'] is True
+    assert duplicate['stock_docs'] == [expected_doc]
+
+
+@pytest.mark.parametrize('initial_status,fail_stage', [
+    ('draft', 'cancel'),
+    ('submitted', 'cancel'),
+    ('approved', 'cancel'),
+    ('issued', 'reverse'),
+])
+def test_void_stock_doc_cleanup_failure_marks_reversal_failed(
+        env, monkeypatch, initial_status, fail_stage):
+    """D-R106：取消/红冲失败 → 冲正单 failed + posting_error + 任务。"""
+    fake = FakeIssueService(env, fail_on=fail_stage)
+    monkeypatch.setattr(retail_posting, '_issue_service', lambda _ds: fake)
+    service = _service(env)
+    receipt = service.submit(_payload())
+    issue_id = env.insert('inventory_issues', {
+        'source_doc_type': 'retail_transaction',
+        'source_doc_id': receipt['transaction_id'],
+        'status': initial_status, 'tenant_id': 1})
+    result = service.void(receipt['transaction_id'])
+    reversal = result['reversal']
+    assert reversal['posting_state'] == 'failed'
+    assert reversal['posting_error']
+    assert result['stock_docs'] == [{
+        'doc_type': 'inventory_issue', 'doc_id': issue_id,
+        'status': initial_status}]
+    rows = env.query('SELECT origin_key FROM tasks '
+                     "WHERE origin_key LIKE '%:post'")
+    assert rows[0]['origin_key'] == (
+        'retail_transaction:%s:post' % reversal['id'])
+
+
+def test_void_without_stock_doc_returns_empty_stock_docs(env):
+    service = _service(env)
+    receipt = service.submit(_payload())
+    result = service.void(receipt['transaction_id'])
+    assert result['stock_docs'] == []
 
 
 def test_pending_posting_visible_for_shift_close(env):

@@ -1002,7 +1002,9 @@ class RetailTransactionService:
         if str(transaction.get('status') or '') == STATUS_VOIDED:
             reversal = self._find_reversal(transaction.get('id'))
             return {'original': transaction, 'reversal': reversal,
-                    'duplicate': True}
+                    'duplicate': True,
+                    'stock_docs': retail_posting.stock_doc_status(
+                        self.ds, transaction.get('id'))}
         if str(transaction.get('status') or '') != STATUS_POSTED:
             raise RetailError(
                 'RETAIL_TXN_NOT_POSTED',
@@ -1096,7 +1098,8 @@ class RetailTransactionService:
             reason_code=reason or None,
             extra={'reversal_transaction_id': reversal_id})
         return {'original': self.require_transaction(transaction.get('id')),
-                'reversal': reversal, 'duplicate': False}
+                'reversal': reversal, 'duplicate': False,
+                'stock_docs': outcome.get('stock_docs') or []}
 
     def sync(self, transaction_id: Any,
              payload: Dict[str, Any] = None,

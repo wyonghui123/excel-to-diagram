@@ -164,6 +164,10 @@ def env(monkeypatch):
                  'return_window_days INTEGER DEFAULT 30')
     conn.execute('ALTER TABLE store_profiles ADD COLUMN '
                  'price_adjust_window_days INTEGER DEFAULT 7')
+    conn.execute('ALTER TABLE retail_transactions ADD COLUMN '
+                 'is_offline INTEGER NOT NULL DEFAULT 0')
+    conn.execute('ALTER TABLE retail_transaction_discounts ADD COLUMN '
+                 'affects_total INTEGER NOT NULL DEFAULT 1')
     v576.migrate_conn(conn)
     conn.execute(v570.VIEW_LATE_SQL)
     conn.execute('CREATE VIEW v_retail_return_payment_summary AS\n%s'

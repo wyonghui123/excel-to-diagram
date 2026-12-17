@@ -143,18 +143,54 @@ def post_transaction(data_source: Any, transaction: Dict[str, Any],
                 'error': str(exc)}
 
 
+def stock_doc_status(data_source: Any,
+                     transaction_id: Any) -> List[Dict[str, Any]]:
+    """作废回执用：当前出库单状态投影（无出库单返回空列表）。"""
+    existing = find_issue(data_source, transaction_id)
+    if not existing:
+        return []
+    return [{'doc_type': 'inventory_issue',
+             'doc_id': existing.get('id'),
+             'status': str(existing.get('status') or '')}]
+
+
 def reverse_transaction(data_source: Any, transaction_id: Any,
                         actor: Optional[str] = None) -> Dict[str, Any]:
-    """库存冲正（作废）：对既有出库单调 ``reverse``；无出库单 → 视为无需冲正。"""
+    """库存冲正（作废）：按出库单状态清理并留痕。
+
+    craft/submitted/approved → 取消（``cancel``）；issued → 红冲（``reverse``）；
+    已 cancelled/reversed 幂等跳过；任一失败返回 ``reversed=False`` 交调用方落
+    ``posting_state='failed'`` + 任务。
+    """
     existing = find_issue(data_source, transaction_id)
-    if not existing or str(existing.get('status') or '') != 'issued':
-        return {'reversed': True, 'skipped': True, 'error': None}
+    if not existing:
+        return {'reversed': True, 'skipped': True, 'error': None,
+                'stock_docs': []}
+    doc_id = existing.get('id')
+    status = str(existing.get('status') or '')
+    docs = [{'doc_type': 'inventory_issue', 'doc_id': doc_id, 'status': status}]
+    if status in ('cancelled', 'reversed'):
+        return {'reversed': True, 'skipped': True, 'error': None,
+                'stock_docs': docs}
+    service = _issue_service(data_source)
     try:
-        _issue_service(data_source).reverse(existing.get('id'),
-                                            remark='POS 交易作废冲正',
-                                            actor=actor)
-        return {'reversed': True, 'skipped': False, 'error': None}
+        if status in ('draft', 'submitted', 'approved'):
+            result = service.cancel(doc_id, remark='POS 交易作废取消',
+                                    actor=actor)
+            final_status = str((result or {}).get('status') or 'cancelled')
+            return {'reversed': True, 'skipped': False, 'error': None,
+                    'stock_docs': [{'doc_type': 'inventory_issue',
+                                    'doc_id': doc_id,
+                                    'status': final_status}]}
+        if status == 'issued':
+            service.reverse(doc_id, remark='POS 交易作废冲正', actor=actor)
+            return {'reversed': True, 'skipped': False, 'error': None,
+                    'stock_docs': [{'doc_type': 'inventory_issue',
+                                    'doc_id': doc_id,
+                                    'status': 'reversed'}]}
+        raise ValueError('不支持的出库单状态：%s' % status)
     except Exception as exc:  # noqa: BLE001 - 失败隔离
         logger.warning('[retail_posting] 交易 %s 库存冲正失败：%s',
                        transaction_id, exc)
-        return {'reversed': False, 'skipped': False, 'error': str(exc)}
+        return {'reversed': False, 'skipped': False, 'error': str(exc),
+                'stock_docs': docs}

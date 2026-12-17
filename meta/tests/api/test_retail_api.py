@@ -24,6 +24,9 @@ from meta.migrations.v560__retail_store_tables import (  # noqa: E402
     INDEX_SQLS, TABLE_ORDER, TABLE_SQLS,
 )
 from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
+from meta.services.retail_common import (  # noqa: E402
+    RetailError, classify_error,
+)
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 
@@ -243,3 +246,64 @@ def test_write_endpoints_require_permission(client, monkeypatch):
         response = http.post(path, **kwargs)
         assert response.status_code == 403, path
         assert response.get_json()['error_code'] == 'forbidden'
+
+
+# ---------------------------------------------------------------------------
+# D-R105 统一错误分类与响应契约
+# ---------------------------------------------------------------------------
+
+def test_error_classification_matrix():
+    cases = {
+        'OFFLINE_ACTION_FORBIDDEN': ('VALIDATION', 400),
+        'RETAIL_TXN_MEMBER_REF_REQUIRED': ('VALIDATION', 400),
+        'RETAIL_RETURN_FORBIDDEN': ('AUTH', 403),
+        'UNAUTHORIZED': ('AUTH', 401),
+        'STORE_PROFILE_MISSING': ('NOT_FOUND', 404),
+        'RETAIL_DAY_CLOSE_LOCKED': ('CONFLICT', 409),
+        'RETAIL_SYNC_TRANSIENT': ('TRANSIENT', 503),
+        'INTERNAL_ERROR': ('INTERNAL', 500),
+    }
+    for code, (error_class, _http) in cases.items():
+        assert classify_error(code) == error_class, code
+        error = RetailError(code, '测试错误')
+        assert error.error_class == error_class
+        payload = error.to_dict()
+        assert payload['success'] is False
+        assert payload['error_class'] == error_class
+        assert payload['retryable'] is (error_class == 'TRANSIENT')
+        assert payload['code'] == code
+
+
+def test_error_response_includes_class_and_retryable(client):
+    http, _ds = client
+    not_found = http.get('/api/v1/retail/stores/%s' % NO_PROFILE_STORE_ID)
+    assert not_found.status_code == 404
+    body = not_found.get_json()
+    assert body['error_class'] == 'NOT_FOUND'
+    assert body['retryable'] is False
+    invalid = http.get('/api/v1/retail/availability?item_ids=100')
+    assert invalid.status_code == 400
+    body = invalid.get_json()
+    assert body['error_class'] == 'VALIDATION'
+    assert body['retryable'] is False
+
+
+def test_unhandled_error_returns_internal_json_with_trace_id(
+        client, monkeypatch):
+    http, _ds = client
+    from meta.api import retail_api
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(retail_api.StoreProfileService,
+                        'require_profile', _boom)
+    response = http.get('/api/v1/retail/stores/%s' % STORE_ID,
+                        headers={'X-Trace-Id': 'trace-abc'})
+    assert response.status_code == 500
+    body = response.get_json()
+    assert body['success'] is False
+    assert body['code'] == 'INTERNAL_ERROR'
+    assert body['error_class'] == 'INTERNAL'
+    assert body['retryable'] is False
+    assert body['trace_id'] == 'trace-abc'

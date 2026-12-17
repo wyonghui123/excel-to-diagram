@@ -21,24 +21,99 @@ from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 __all__ = (
-    'RetailError', 'now', 'tenant_id', 'scoped_rows', 'transaction_scope',
+    'RetailError', 'ERROR_CLASSES', 'ERROR_CLASS_HTTP',
+    'RETRYABLE_ERROR_CLASSES', 'classify_error', 'http_status_for_error',
+    'now', 'tenant_id', 'scoped_rows', 'transaction_scope',
     'date_key', 'parse_cutoff', 'resolve_business_date',
 )
+
+ERROR_CLASSES = (
+    'VALIDATION', 'AUTH', 'NOT_FOUND', 'CONFLICT', 'TRANSIENT', 'INTERNAL',
+)
+ERROR_CLASS_HTTP = {
+    'VALIDATION': 400,
+    'AUTH': 401,
+    'NOT_FOUND': 404,
+    'CONFLICT': 409,
+    'TRANSIENT': 503,
+    'INTERNAL': 500,
+}
+RETRYABLE_ERROR_CLASSES = ('TRANSIENT',)
+
+NOT_FOUND_CODES = frozenset({
+    'STORE_PROFILE_MISSING', 'STORE_LOCATION_NOT_FOUND',
+    'STORE_LOCATION_NOT_STORE', 'STORE_LOCATION_INACTIVE',
+    'RETAIL_TXN_NOT_FOUND', 'RETAIL_RETURN_NOT_FOUND',
+    'RETAIL_DAY_CLOSE_NOT_FOUND',
+})
+CONFLICT_CODES = frozenset({
+    'RETAIL_DAY_CLOSE_LOCKED', 'RETAIL_RETURN_STATE_INVALID',
+    'RETAIL_RETURN_IDEMPOTENCY_CONFLICT', 'RETAIL_RETURN_REVERSAL_CONFLICT',
+    'RETAIL_RETURN_EXCHANGE_CONFLICT',
+    'RETAIL_RETURN_STOCK_DOC_ALREADY_POSTED',
+    'RETAIL_RETURN_STOCK_DOC_STATE_INVALID',
+    'RETAIL_RETURN_APPROVAL_TASK_FAILED',
+    'RETAIL_RETURN_APPROVAL_RESOLVE_FAILED',
+})
+
+
+def classify_error(code: str) -> str:
+    """按稳定错误码归类 6 类 ``error_class``（缺省 ``VALIDATION``）。"""
+    text = str(code or '')
+    if text == 'OFFLINE_ACTION_FORBIDDEN':
+        return 'VALIDATION'
+    if text in NOT_FOUND_CODES or text.endswith('_NOT_FOUND'):
+        return 'NOT_FOUND'
+    if text in CONFLICT_CODES:
+        return 'CONFLICT'
+    if text.endswith('_FORBIDDEN') or text in (
+            'UNAUTHORIZED', 'RETAIL_AUTH_REQUIRED'):
+        return 'AUTH'
+    if ('TRANSIENT' in text or text.endswith('_TIMEOUT')
+            or text.endswith('_BUSY')):
+        return 'TRANSIENT'
+    if text == 'INTERNAL_ERROR' or text.endswith('_INTERNAL_ERROR'):
+        return 'INTERNAL'
+    return 'VALIDATION'
+
+
+def http_status_for_error(error: Any) -> int:
+    """错误 → HTTP 状态码（``AUTH`` 按 FORBIDDEN 细分 403/401）。"""
+    error_class = getattr(error, 'error_class', 'INTERNAL')
+    if error_class == 'AUTH':
+        code = str(getattr(error, 'code', '') or '')
+        return 403 if code.endswith('_FORBIDDEN') else 401
+    return ERROR_CLASS_HTTP.get(error_class, 500)
 
 
 class RetailError(ValueError):
     """零售域业务错误；``code`` 稳定可对外，``details`` 携带定位信息。"""
 
     def __init__(self, code: str, message: str,
-                 details: Dict[str, Any] = None):
+                 details: Dict[str, Any] = None,
+                 error_class: str = None, retryable: bool = None,
+                 trace_id: str = None):
         super().__init__('[%s] %s' % (code, message))
         self.code = code
         self.message = message
         self.details = details or {}
+        resolved = str(error_class or classify_error(code)).upper()
+        self.error_class = (resolved if resolved in ERROR_CLASS_HTTP
+                            else 'INTERNAL')
+        if retryable is None:
+            self.retryable = self.error_class in RETRYABLE_ERROR_CLASSES
+        else:
+            self.retryable = bool(retryable)
+        self.trace_id = trace_id
 
     def to_dict(self) -> Dict[str, Any]:
-        return {'code': self.code, 'message': self.message,
-                'details': self.details, 'success': False}
+        payload = {'code': self.code, 'message': self.message,
+                   'details': self.details, 'success': False,
+                   'error_class': self.error_class,
+                   'retryable': self.retryable}
+        if self.trace_id:
+            payload['trace_id'] = self.trace_id
+        return payload
 
 
 def now() -> str:
