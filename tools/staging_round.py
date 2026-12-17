@@ -77,26 +77,99 @@ TOOLS = REPO / 'tools'
 ROUNDS_DIR = TOOLS / '.staging_rounds'
 DEFAULT_SPEC = TOOLS / '.staging_rounds' / 'default_spec.json'
 
-# staging 远端 (与现有 mx80/mx79/probe_staging_delta 一致)
-HOST = '172.20.59.7'
-GW_PORT = 19200      # core_service: /api/exec + /api/upload
-GW_SECRET = 'v007.52-core-write'
+# [2026-12-17 A2] 环境事实单一真源 = tools/config/deploy_topology.yaml（经 lib.deploy_topology）。
+# 以下全局变量仅为兼容旧的 `from staging_round import GW_PORT` 式调用方，真实取值
+# 在模块底部 _init_from_topology() / _topology_target() / use_prod_gateway() 中按拓扑赋值。
+HOST = None
+GW_PORT = None       # core_service: /api/exec + /api/upload
+GW_SECRET = ''       # 只从环境变量注入 (12-Factor), 不在仓库保存明文
 GW_HTTPS = False     # prod 9200 是 HTTPS(self-signed); staging 19200 是 HTTP
-STAGING_FRONTEND_DIR = '/opt/app/staging/frontend_dist_files'
-STAGING_FRONTEND_DIR_FMT = f'{STAGING_FRONTEND_DIR}/'
-STAGING_PUBLIC_URL = 'http://172.20.59.7:18081'
+STAGING_FRONTEND_DIR = ''
+STAGING_FRONTEND_DIR_FMT = ''
+STAGING_PUBLIC_URL = ''
+STAGING_DB_PATH = ''
+STAGING_BACKEND_PORT = None
+STAGING_BACKEND_UNIT = ''
+PROD_BACKEND_PORT = None
+PROD_BACKEND_SERVICE = ''
+PROD_DEPLOY_ROOT = ''
+PROD_DB_PATH = ''
+PROD_FRONTEND_DIR = ''
+PROD_UNIFIED_SERVICE = ''
+PROD_PUBLIC_URL = ''
+
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+from lib.release_gate import (  # noqa: E402
+    ReleaseGateError,
+    approval_record,
+    new_record,
+    operator as release_operator,
+    remote_append_release_record,
+    require_approval,
+    require_secrets,
+    utc_now,
+)
+from lib.health_gate import run_health_gate  # noqa: E402
+
+_TARGET_CACHE = {}
 
 
-def use_prod_gateway():
-    """切换到 prod core_service 网关: 9200 / HTTPS / secret v007.52-core."""
-    global GW_PORT, GW_SECRET, GW_HTTPS
-    GW_PORT = 9200
-    GW_SECRET = 'v007.52-core'
-    GW_HTTPS = True
+def _gateway_secret(env_name: str) -> str:
+    """网关 secret 只从环境变量注入（staging: STAGING_GW_SECRET / prod: PROD_GW_SECRET，兼容 GW_SECRET）。"""
+    if env_name == 'production':
+        return (os.environ.get('PROD_GW_SECRET') or os.environ.get('GW_SECRET') or '').strip()
+    return (os.environ.get('STAGING_GW_SECRET') or os.environ.get('GW_SECRET') or '').strip()
+
+
+def require_gateway_secret(env_name: str, action: str = '') -> str:
+    """网关 secret preflight（fail-fast，缺失即 ReleaseGateError.exit_code=2）。"""
+    var = 'PROD_GW_SECRET' if env_name == 'production' else 'STAGING_GW_SECRET'
+    secret = _gateway_secret(env_name)
+    if not secret:
+        raise ReleaseGateError(
+            f"[{action or env_name}] 缺少网关 secret 环境变量 {var}（兼容 GW_SECRET）。"
+            f" 请通过运行时环境或部署主机受控 env 文件注入（12-Factor，仓库禁止明文）。",
+            action=action or None, env_var=var, missing=[var])
+    return secret
+
+
+def _apply_gateway(env_name: str, t) -> None:
+    global HOST, GW_PORT, GW_HTTPS, GW_SECRET
+    HOST = t.host or HOST
+    GW_PORT = t.gw_port
+    GW_HTTPS = bool(t.gw_https)
+    GW_SECRET = _gateway_secret(env_name)
+
+
+def _topology_target(env_name: str = 'staging'):
+    """经统一加载器读取环境拓扑（按环境缓存）。"""
+    from lib.deploy_topology import DeployTarget
+    t = _TARGET_CACHE.get(env_name)
+    if t is None:
+        t = DeployTarget.from_name(env_name)
+        _TARGET_CACHE[env_name] = t
+    _apply_gateway(env_name, t)
+    return t
+
+
+def use_prod_gateway(target_dict: dict | None = None):
+    """切换到 prod core_service 网关（拓扑 production: 9200 / HTTPS）。"""
+    global HOST, GW_PORT, GW_HTTPS, GW_SECRET
+    if target_dict is None:
+        t = _topology_target('production')
+        target_dict = {'host': t.host, 'gw_port': t.gw_port, 'gw_https': t.gw_https}
+    HOST = target_dict.get('host') or HOST
+    GW_PORT = target_dict.get('gw_port')
+    GW_HTTPS = bool(target_dict.get('gw_https', False))
+    GW_SECRET = _gateway_secret('production')
 
 
 def _connect(timeout: int):
     """按 GW_HTTPS 返回 HTTP/HTTPS 连接 (prod 自签证书, 跳过校验)."""
+    if not HOST or not GW_PORT:
+        raise ReleaseGateError('拓扑未声明 host/gw_port, 无法连接网关')
     import http.client as _hc
     if GW_HTTPS:
         import ssl
@@ -117,6 +190,11 @@ def _now_ts() -> int:
     return int(time.time())
 
 def _tokens(count: int = 3) -> list:
+    if not GW_SECRET:
+        raise ReleaseGateError(
+            '缺少网关 secret：请设置 STAGING_GW_SECRET / PROD_GW_SECRET（或 GW_SECRET）后重试',
+            missing=['STAGING_GW_SECRET', 'PROD_GW_SECRET'],
+        )
     now = _now_ts()
     return [hashlib.sha256(f"{GW_SECRET}:{(now - o*3600)//3600}".encode()).hexdigest()[:16]
             for o in range(count)]
@@ -481,13 +559,34 @@ def _check_dev_login_warm(base_url: str) -> tuple:
         code = -1
     return (code == 200), f'http={code}'
 
+def _staging_db_path() -> str:
+    """staging 平台库路径（拓扑 staging.db_path / database）。"""
+    t = _topology_target('staging')
+    return STAGING_DB_PATH or t.db_path or t.database
+
+
+def _staging_backend_port() -> int:
+    t = _topology_target('staging')
+    return STAGING_BACKEND_PORT or _service_port(t, 'backend')
+
+
+def _service_port(t, name: str) -> int:
+    """取拓扑中某服务的端口（缺失即门禁错误，禁止硬编码兜底）。"""
+    svc = t.service(name) or {}
+    port = svc.get('port')
+    if not port:
+        raise ReleaseGateError(f"拓扑 {t.name}.services.{name} 未声明 port", action=t.name)
+    return int(port)
+
+
 def _check_key_tables() -> tuple:
     """远端关键表是否存在. gateway 禁 sqlite3 命令, 用 python3 + sqlite3 模块."""
+    db_path = _staging_db_path()
     py = _build_remote_py_helper(
         '_pf_tables',
         """
 import sqlite3, json, sys
-db = '/opt/app/staging/meta/architecture.db'
+db = __DB_PATH__
 # [FIX 2026-09-18] Spec 16 v073 后 role_permissions 已废弃, 由 permission_set_permissions 替代
 # Spec 19 v089 后 org_* 已替代 user_group* / group_roles
 need = ['permission_sets', 'permission_set_permissions', 'user_permission_sets',
@@ -501,7 +600,7 @@ try:
                       'total_tables': len(found)}, ensure_ascii=False))
 except Exception as e:
     print(json.dumps({'error': str(e)}))
-"""
+""".replace('__DB_PATH__', repr(db_path))
     )
     r = remote_exec(f'python3 {py}', timeout=20)
     if r.get('error'):
@@ -519,11 +618,12 @@ except Exception as e:
 
 def _check_last_migrations(limit: int = 5) -> tuple:
     """schema_migrations 末尾 N 条 status 应是 SUCCESS. gateway 禁 sqlite3, 用 python3."""
+    db_path = _staging_db_path()
     py = _build_remote_py_helper(
         '_pf_migrations',
         f"""
 import sqlite3, json
-db = '/opt/app/staging/meta/architecture.db'
+db = {db_path!r}
 try:
     c = sqlite3.connect(db)
     rows = c.execute(
@@ -563,16 +663,18 @@ def _build_remote_py_helper(tag: str, body: str) -> str:
 
 def cmd_preflight(args):
     """deploy 前的 5 项 sanity check. 任何 FAIL → exit 2."""
+    require_gateway_secret('staging', 'preflight')  # 密钥缺失 preflight fail-fast
+    backend_port = _staging_backend_port()
     print('[preflight] staging 部署前健康检查\n')
     checks = []
     overall = True
 
-    # 1. 端口 13011
-    ok, info = _check_port_open(13011)
-    checks.append(('port 13011 LISTEN', ok, info))
-    print(f'  [PASS]' if ok else '  [FAIL]', f'port 13011 LISTEN: {info}')
+    # 1. 端口 (拓扑 staging.services.backend.port)
+    ok, info = _check_port_open(backend_port)
+    checks.append((f'port {backend_port} LISTEN', ok, info))
+    print(f'  [PASS]' if ok else '  [FAIL]', f'port {backend_port} LISTEN: {info}')
 
-    # 2. 进程 (server.py 13011)
+    # 2. 进程 (server.py)
     ok, info = _check_process_alive('server.py')
     checks.append(('server.py 进程', ok, info))
     print(f'  [PASS]' if ok else '  [FAIL]', f'server.py 进程: {info}')
@@ -605,6 +707,7 @@ def cmd_preflight(args):
 # 子命令: deploy
 # ======================================================================
 def cmd_deploy(args):
+    require_gateway_secret('staging', 'deploy')  # 密钥缺失 fail-fast
     n = args.round or _latest_round_with_build()
     rdata = load_round(n)
     if not rdata.get('build'):
@@ -621,7 +724,7 @@ def cmd_deploy(args):
 
     # 1. DB .backup + manifest (P1-1 2026-09-12: deploy 前给 DB 留快照, 出事可回滚)
     print(f'[1/5] DB .backup + manifest ...')
-    db_remote = '/opt/app/staging/meta/architecture.db'
+    db_remote = _staging_db_path()
     db_backup_remote = f'{db_remote}.bak_{stamp}'
     db_manifest_remote = f'{db_remote}.manifest_{stamp}.json'
     # 用 sqlite3 .backup 命令做 hot copy (无需停服), 同时收集 manifest 指纹
@@ -937,12 +1040,9 @@ def cmd_rollback(args):
 # ======================================================================
 # prod 常量 + 工具 (2026-09-15: 2.1 prod 一站式部署子命令)
 # ======================================================================
-# prod = meta-backend.service (systemd 化, port 5001, gateway 9200/HTTPS)
-# 与 staging 不共用: prod 走 systemd, 不走 staging_services.sh.
-PROD_BACKEND_PORT = 5001
-PROD_BACKEND_SERVICE = 'meta-backend.service'
-PROD_DEPLOY_ROOT = '/opt/app/deployments'
-PROD_DB_PATH = f'{PROD_DEPLOY_ROOT}/meta/architecture.db'
+# [2026-12-17 A2] prod 常量已在模块底部 _init_from_topology() 按拓扑 production 赋值;
+# 此处保留注释: prod 走 systemd (services.backend.unit), gateway 9200/HTTPS, 与 staging 不共用.
+# PROD_DEPLOY_ROOT = deploy_root 的父目录 (rollback 用 `{PROD_DEPLOY_ROOT}/{rel}` 拼 meta/... 路径)
 
 # 部署历史记录 (每次 prod deploy 落一笔, 给 status / rollback 用)
 PROD_HISTORY = TOOLS / '.prod_deploy_history.json'
@@ -991,6 +1091,112 @@ def _update_prod_history(stamp: str, **patch) -> bool:
     return found
 
 
+# ----------------------------------------------------------------------
+# [2026-12-17 A2] 统一发布记录 (spec §3.5) + 远端健康探针
+# ----------------------------------------------------------------------
+def _prod_state_root() -> str:
+    """production 状态目录 (拓扑 paths.state_root)。"""
+    return _topology_target('production').paths.get('state_root', '')
+
+
+def _prod_release_record_path() -> str:
+    return _topology_target('production').state_path('release_history')
+
+
+def _append_prod_release_record(record: dict) -> bool:
+    """把统一发布记录 append 到生产主机 state_root/release_history.jsonl（best-effort 告警）。"""
+    try:
+        path = _prod_release_record_path()
+    except Exception as e:
+        print(f'[WARN] 无法解析 release_history 路径: {e}')
+        return False
+    r = remote_append_release_record(record, path, remote_exec)
+    if isinstance(r, dict) and r.get('error'):
+        print(f'[WARN] 写入远端发布记录失败 ({path}): {r.get("reason") or r.get("body")}')
+        return False
+    return True
+
+
+def _emit_prod_release_record(
+    *,
+    action: str,
+    stamp: str,
+    started_at: str,
+    result: str,
+    health: dict | None = None,
+    approval: dict | None = None,
+    extra: dict | None = None,
+) -> dict:
+    rec = new_record(
+        'production', action,
+        version=stamp,
+        commit=git_head(),
+        artifact_sha256=None,
+        operator_name=release_operator(),
+        approval=approval if approval is not None else approval_record(deploy=True),
+        health=health,
+        result=result,
+        started_at=started_at,
+        finished_at=utc_now(),
+        extra={'stamp': stamp, **(extra or {})},
+    )
+    _append_prod_release_record(rec)
+    return rec
+
+
+def _remote_curl_probe(check: dict) -> dict:
+    """健康门控远端探针: 经网关在 prod/staging 主机本机 curl 127.0.0.1:<port><path>。
+
+    沿用拓扑 health_check.checks 的 name/url/expected_status/timeout_s；
+    探测地址取 url 的 path + 端口，主机固定为远端 127.0.0.1（不依赖外部回环可达）。
+    """
+    import shlex
+    import urllib.parse
+    name = check.get('name')
+    url = str(check.get('url') or '')
+    parsed = urllib.parse.urlparse(url)
+    port = parsed.port
+    if not port:
+        return {'name': name, 'url': url, 'status': None, 'ok': False,
+                'error': 'url missing port'}
+    path = parsed.path or '/'
+    if parsed.query:
+        path += '?' + parsed.query
+    expected = [int(x) for x in (check.get('expected_status') or [200])]
+    timeout_s = int(float(check.get('timeout_s') or 5))
+    target_url = f'http://127.0.0.1:{port}{path}'
+    r = remote_exec(
+        f"curl -s -o /dev/null -w '%{{http_code}}' -m {timeout_s} {shlex.quote(target_url)}",
+        timeout=timeout_s + 10,
+    )
+    if r.get('error'):
+        return {'name': name, 'url': url, 'status': None, 'ok': False,
+                'error': str(r.get('reason') or r.get('body') or 'remote_exec error')[:200]}
+    out = (r.get('stdout') or '').strip().splitlines()
+    code = out[-1].strip() if out else ''
+    try:
+        status = int(code)
+    except ValueError:
+        return {'name': name, 'url': url, 'status': None, 'ok': False,
+                'error': f'unexpected curl output: {code[:80]}'}
+    return {'name': name, 'url': url, 'status': status, 'ok': status in expected}
+
+
+def _run_topology_health_gate(env_name: str) -> dict:
+    """按拓扑 health_check.checks 执行健康门控（远端 curl 探针）。"""
+    t = _topology_target(env_name)
+    res = run_health_gate(
+        t,
+        probe_fn=_remote_curl_probe,
+        log_fn=lambda msg: print(f'       {msg}'),
+    )
+    print(f'       health-gate: passed={res.get("passed")} attempts={res.get("attempts")}'
+          f'/{res.get("max_attempts")} checks={len(res.get("checks") or [])}')
+    if res.get('error'):
+        print(f'       health-gate error: {res["error"]}')
+    return res
+
+
 def _check_prod_service_active() -> tuple:
     """prod meta-backend.service 是否 active."""
     r = remote_exec(
@@ -1003,8 +1209,10 @@ def _check_prod_service_active() -> tuple:
     return (out == 'active'), out
 
 
-def _check_prod_port_listen(port: int = PROD_BACKEND_PORT) -> tuple:
-    """prod 端口 5001 是否 LISTEN."""
+def _check_prod_port_listen(port: int | None = None) -> tuple:
+    """prod 后端端口（拓扑 production.services.backend.port）是否 LISTEN."""
+    if port is None:
+        port = PROD_BACKEND_PORT
     r = remote_exec(
         f"ss -ltn 'sport = :{port}' 2>/dev/null | tail -n +2 | head -1",
         timeout=15
@@ -1097,6 +1305,22 @@ class ProdVerifyError(RuntimeError):
         super().__init__(msg)
 
 
+def _admin_credentials(action: str = 'prod-verify'):
+    """prod 管理台登录凭据 (12-Factor: 只从环境变量 ADMIN_USERNAME/ADMIN_PASSWORD 读取)."""
+    env = os.environ
+    username = (env.get('ADMIN_USERNAME') or 'admin').strip()
+    password = require_secrets(
+        ['ADMIN_PASSWORD'], action=action, hint='(prod 管理台登录凭据)')['ADMIN_PASSWORD']
+    return username, password
+
+
+def _login_payload_json() -> str:
+    """构造登录 JSON 并做 shell 单引号转义, 避免密码中特殊字符破坏命令."""
+    username, password = _admin_credentials('prod-verify')
+    payload = json.dumps({'username': username, 'password': password})
+    return payload.replace("'", "'\"'\"'")
+
+
 def _prod_verify_endpoint(path: str) -> dict:
     """POST /api/v1/auth/login 取 Bearer + GET path 探活. 真实登录 (prod 无 dev-login).
 
@@ -1104,7 +1328,7 @@ def _prod_verify_endpoint(path: str) -> dict:
     """
     login = remote_exec(
         f"curl -s -m 8 -X POST -H 'Content-Type: application/json' "
-        f"-d '{{\"username\":\"admin\",\"password\":\"admin123\"}}' "
+        f"-d '{_login_payload_json()}' "
         f"http://127.0.0.1:{PROD_BACKEND_PORT}/api/v1/auth/login",
         timeout=20
     )
@@ -1181,7 +1405,7 @@ def _hint_empty_table_for_failed_endpoint(failed_path: str, exc: 'ProdVerifyErro
     try:
         login = remote_exec(
             "curl -s -m 8 -X POST -H 'Content-Type: application/json' "
-            '-d \'{"username":"admin","password":"admin123"}\' '
+            f"-d '{_login_payload_json()}' "
             f'http://127.0.0.1:{PROD_BACKEND_PORT}/api/v1/auth/login',
             timeout=20
         )
@@ -1227,6 +1451,10 @@ def _hint_empty_table_for_failed_endpoint(failed_path: str, exc: 'ProdVerifyErro
 def cmd_prod_preflight(args):
     """prod deploy 前 4 项 sanity check. 任何 FAIL → exit 2."""
     use_prod_gateway()
+    # [A2] 密钥/凭据 preflight fail-fast: 缺任一即 exit 2 (不打印值)
+    require_gateway_secret('production', 'prod-preflight')
+    require_secrets(['ADMIN_PASSWORD'], action='prod-preflight',
+                    hint='(prod 管理台登录凭据 ADMIN_PASSWORD)')
     print(f'[prod-preflight] 部署前健康检查 @ {datetime.now(TZ_CN).strftime("%Y-%m-%d %H:%M:%S")}\n')
     checks = []
     overall = True
@@ -1447,12 +1675,12 @@ def cmd_prod_deploy(args):
       0. [B 2026-09-26] --apps 清单展开 + app 前置门禁 (只读; 未传 --apps 时跳过)
       1. prod-preflight (4 项 sanity check)
       2. local HEAD vs prod 落后 commits 比对 (warn, 不阻断)
-      3. APPROVED_DEPLOY=1 门禁
+      3. APPROVED_DEPLOY=1 + PROD_GW_SECRET 门禁 (fail-closed, 缺任一 exit 2)
       4. DB .backup + manifest
       5. 调 deploy_upload.py upload --target production (含 1.1 stale check)
       6. systemctl restart meta-backend.service + 探活
       7. introspect: 远端 import 验证模块实际加载路径
-      8. 端点验收 (admin/admin123 真实登录)
+      8. 端点验收 (ADMIN_USERNAME / ADMIN_PASSWORD 真实登录, 12-Factor 环境变量注入)
     """
     use_prod_gateway()
     plt_files = [f for f in (args.files or []) if f]
@@ -1463,9 +1691,10 @@ def cmd_prod_deploy(args):
                  '            --apps warehouse  (app 需先登记在 '
                  'tools/config/deploy_topology.yaml 的 production.apps)')
 
-    if os.environ.get('APPROVED_DEPLOY') != '1':
-        sys.exit('[ABORT] prod 部署需要 APPROVED_DEPLOY=1 环境变量门禁.\n'
-                 '       用户批准 prod 部署时再 export APPROVED_DEPLOY=1 重跑.')
+    # [A2] fail-closed 审批门禁: 缺 APPROVED_DEPLOY=1 抛 ReleaseGateError → main 统一 exit 2
+    require_approval('prod-deploy', 'APPROVED_DEPLOY')
+    require_gateway_secret('production', 'prod-deploy')
+    started_at = utc_now()
 
     print(f'[prod-deploy] @ {datetime.now(TZ_CN).strftime("%Y-%m-%d %H:%M:%S")} '
           f'local HEAD={git_head_short()} files={len(plt_files)} '
@@ -1612,8 +1841,30 @@ def cmd_prod_deploy(args):
         _update_prod_history(stamp, status='FAIL_RESTART',
                              service_active_after=service_ok,
                              port_listen=port_ok)
+        _emit_prod_release_record(
+            action='prod-deploy', stamp=stamp, started_at=started_at,
+            result='FAILED', health={'passed': False, 'stage': 'restart',
+                                     'service_active': service_ok, 'port_listen': port_ok},
+            approval=approval_record(deploy=True),
+            extra={'status': 'FAIL_RESTART', 'files': list(all_files)})
         sys.exit(f'[ABORT] 重启后 {GRACE_SECONDS}s grace + {PROBE_RETRY_MAX} 次探活仍未就绪 '
                  f'(service={service_ok} port={port_ok}). 用 prod-rollback 回滚.')
+
+    # Step 6.5 [A2] 部署后健康门控 (拓扑 health_check.checks, 单点常量见 lib/health_gate.py)
+    print('\n[6.5/7] health gate (拓扑 health_check.checks) ...')
+    health_gate = _run_topology_health_gate('production')
+    if not health_gate.get('passed'):
+        _update_prod_history(stamp, status='FAIL_HEALTH',
+                             service_active_after=service_ok,
+                             port_listen=port_ok,
+                             health=health_gate)
+        _emit_prod_release_record(
+            action='prod-deploy', stamp=stamp, started_at=started_at,
+            result='FAILED', health=health_gate,
+            approval=approval_record(deploy=True),
+            extra={'status': 'FAIL_HEALTH', 'files': list(all_files)})
+        sys.exit('[ABORT] health gate 失败: 部署后探活未通过 (见上). '
+                 f'已上传到 prod, DB backup 在 {db_backup}, 用 prod-rollback 回滚.')
 
     # Step 7: introspect + 端点验收
     print('\n[7/7] introspect + 端点验收 ...')
@@ -1630,8 +1881,8 @@ def cmd_prod_deploy(args):
         if r.get('error') or not last or 'Error' in last or 'Traceback' in last:
             print(f'       [FAIL] introspect {mod}: {r.get("stdout", "")[:200]}')
             introspect_ok = False
-        elif '/opt/app/deployments/' not in last:
-            print(f'       [WARN] introspect {mod} → {last[:120]} (不在 /opt/app/deployments/?)')
+        elif f'{PROD_DEPLOY_ROOT}/' not in last:
+            print(f'       [WARN] introspect {mod} → {last[:120]} (不在 {PROD_DEPLOY_ROOT}/?)')
         else:
             print(f'       [OK] {mod} → {last[:120]}')
 
@@ -1655,7 +1906,14 @@ def cmd_prod_deploy(args):
                                      service_active_after=service_ok,
                                      port_listen=port_ok,
                                      introspect_ok=introspect_ok,
-                                     endpoints=endpoint_results)
+                                     endpoints=endpoint_results,
+                                     health=health_gate)
+                _emit_prod_release_record(
+                    action='prod-deploy', stamp=stamp, started_at=started_at,
+                    result='FAILED', health=health_gate,
+                    approval=approval_record(deploy=True),
+                    extra={'status': 'FAIL_VERIFY', 'files': list(all_files),
+                           'endpoints': endpoint_results})
                 # [P0-2] prod-deploy 在 verify 失败时也 abort, 但保留 DB backup (回滚用)
                 sys.exit(f'[ABORT] prod-verify 失败 ({p} stage={e.stage}). '
                          f'已上传到 prod, DB backup 在 {db_backup}, 用 prod-rollback 回滚.')
@@ -1669,7 +1927,15 @@ def cmd_prod_deploy(args):
                          service_active_after=service_ok,
                          port_listen=port_ok,
                          introspect_ok=introspect_ok,
-                         endpoints=endpoint_results)
+                         endpoints=endpoint_results,
+                         health=health_gate)
+    _emit_prod_release_record(
+        action='prod-deploy', stamp=stamp, started_at=started_at,
+        result='DEPLOYED' if introspect_ok else 'DEPLOYED_WITH_WARN',
+        health=health_gate,
+        approval=approval_record(deploy=True),
+        extra={'status': final_status, 'files': list(all_files),
+               'endpoints': endpoint_results})
 
     print()
     if introspect_ok:
@@ -1701,7 +1967,7 @@ def cmd_prod_verify(args):
             )
             out_lines = (r.get('stdout') or '').strip().splitlines()
             last = out_lines[-1] if out_lines else ''
-            tag = 'OK' if '/opt/app/deployments/' in last else 'WARN'
+            tag = 'OK' if f'{PROD_DEPLOY_ROOT}/' in last else 'WARN'
             print(f'  [{tag}] {mod} → {last[:120]}')
 
     if args.endpoints:
@@ -1787,6 +2053,11 @@ def cmd_prod_rollback(args):
     if not args.to:
         sys.exit('[ABORT] --to <stamp> 必传. 从 prod-status 历史里挑一个 stamp.')
 
+    # [A2] fail-closed 审批门禁: --confirm 不替代审批; 缺 APPROVED_ROLLBACK=1 即 exit 2
+    if args.confirm:
+        require_approval('prod-rollback', 'APPROVED_ROLLBACK')
+        require_gateway_secret('production', 'prod-rollback')
+
     print(f'[prod-rollback] target stamp: {args.to}')
     h = _load_prod_history()
     target_entry = next((e for e in h['entries'] if e['stamp'] == args.to), None)
@@ -1804,8 +2075,7 @@ def cmd_prod_rollback(args):
         print('\n确认执行请加 --confirm (会触发 systemctl restart).')
         return
 
-    if os.environ.get('APPROVED_ROLLBACK') != '1' and os.environ.get('APPROVED_DEPLOY') != '1':
-        print('[WARN] 推荐 APPROVED_DEPLOY=1 (或 APPROVED_ROLLBACK=1) 门禁. 继续.')
+    started_at = utc_now()
 
     # Step 1: 停服前先 DB backup
     pre_stamp = f'pre_rollback_{args.to}_{int(time.time())}'
@@ -1852,6 +2122,9 @@ def cmd_prod_rollback(args):
     ok, info = _check_prod_service_active()
     print(f'       service: {ok} ({info})')
 
+    # [A2] 回滚后健康门控 (拓扑 health_check.checks)
+    health_gate = _run_topology_health_gate('production')
+
     _record_prod_deploy({
         'stamp': pre_stamp,
         'at': datetime.now(TZ_CN).isoformat(timespec='seconds'),
@@ -1864,12 +2137,22 @@ def cmd_prod_rollback(args):
         'service_active_after': ok,
         'restored': [{'file': f, 'bak': b, 'md5': m} for f, b, m in restored],
         'failed': [{'file': f, 'reason': r2} for f, r2 in failed],
+        'health': health_gate,
     })
+    _emit_prod_release_record(
+        action='prod-rollback', stamp=pre_stamp, started_at=started_at,
+        result='ROLLED_BACK' if (not failed and ok and health_gate.get('passed')) else 'FAILED',
+        health=health_gate,
+        approval=approval_record(rollback=True),
+        extra={'rollback_to': args.to, 'restored': len(restored),
+               'failed': len(failed), 'db_backup': db_backup})
 
     print()
     print(f'[DONE] rollback 完成. 成功 {len(restored)}/{len(files)} 文件.')
     if failed:
         print(f'       失败 {len(failed)}: {[f for f, _ in failed]}')
+    if not health_gate.get('passed'):
+        sys.exit('[ABORT] rollback 后 health gate 失败 (见上), 请人工检查 prod.')
 
 
 # ======================================================================
@@ -1930,13 +2213,57 @@ def main():
     p_pr.add_argument('--confirm', action='store_true', help='确认执行 (不加则只 dry-run)')
 
     args = p.parse_args()
-    {'init': cmd_init, 'pack': cmd_pack, 'deploy': cmd_deploy,
-     'verify': cmd_verify, 'status': cmd_status, 'rollback': cmd_rollback,
-     'preflight': cmd_preflight,
-     'prod-preflight': cmd_prod_preflight, 'prod-deploy': cmd_prod_deploy,
-     'prod-verify': cmd_prod_verify, 'prod-status': cmd_prod_status,
-     'app-status': cmd_app_status,
-     'prod-rollback': cmd_prod_rollback}[args.cmd](args)
+    handlers = {'init': cmd_init, 'pack': cmd_pack, 'deploy': cmd_deploy,
+                'verify': cmd_verify, 'status': cmd_status, 'rollback': cmd_rollback,
+                'preflight': cmd_preflight,
+                'prod-preflight': cmd_prod_preflight, 'prod-deploy': cmd_prod_deploy,
+                'prod-verify': cmd_prod_verify, 'prod-status': cmd_prod_status,
+                'app-status': cmd_app_status,
+                'prod-rollback': cmd_prod_rollback}
+    try:
+        handlers[args.cmd](args)
+    except ReleaseGateError as e:
+        print(f'[ABORT] {e}', file=sys.stderr)
+        sys.exit(e.exit_code)
+
+def _init_from_topology():
+    """[A2] 模块底部: 按拓扑一次性填充兼容全局变量（staging/production）。"""
+    global STAGING_FRONTEND_DIR, STAGING_FRONTEND_DIR_FMT, STAGING_PUBLIC_URL
+    global STAGING_DB_PATH, STAGING_BACKEND_PORT, STAGING_BACKEND_UNIT
+    global PROD_BACKEND_PORT, PROD_BACKEND_SERVICE, PROD_DEPLOY_ROOT, PROD_DB_PATH
+    global PROD_FRONTEND_DIR, PROD_UNIFIED_SERVICE, PROD_PUBLIC_URL
+
+    def _public_url(t) -> str:
+        unified = t.service('unified') or {}
+        port = unified.get('port')
+        if not port:
+            return ''
+        scheme = 'https' if unified.get('scheme') == 'https' else 'http'
+        return f'{scheme}://{t.host}:{port}'
+
+    st = _topology_target('staging')
+    STAGING_FRONTEND_DIR = (st.paths or {}).get('frontend_dist_root', '')
+    STAGING_FRONTEND_DIR_FMT = f'{STAGING_FRONTEND_DIR}/' if STAGING_FRONTEND_DIR else ''
+    STAGING_PUBLIC_URL = _public_url(st)
+    STAGING_DB_PATH = st.db_path or st.database or ''
+    STAGING_BACKEND_PORT = _service_port(st, 'backend')
+    STAGING_BACKEND_UNIT = (st.service('backend') or {}).get('unit', '')
+
+    pr = _topology_target('production')
+    PROD_BACKEND_PORT = _service_port(pr, 'backend')
+    PROD_BACKEND_SERVICE = (pr.service('backend') or {}).get('unit', '')
+    deploy_root = (pr.deploy_root or '').rstrip('/')
+    PROD_DEPLOY_ROOT = deploy_root.rsplit('/', 1)[0] if '/' in deploy_root else deploy_root
+    PROD_DB_PATH = pr.db_path or pr.database or ''
+    PROD_FRONTEND_DIR = (pr.paths or {}).get('frontend_dist_root', '')
+    PROD_UNIFIED_SERVICE = (pr.service('unified') or {}).get('unit', '')
+    PROD_PUBLIC_URL = _public_url(pr)
+    # 恢复 staging 网关为默认态 (目标缓存里 production 构造可能切换过全局变量)
+    _apply_gateway('staging', st)
+
+
+_init_from_topology()
+
 
 if __name__ == '__main__':
     main()

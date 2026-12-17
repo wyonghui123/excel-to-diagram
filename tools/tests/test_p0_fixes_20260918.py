@@ -156,6 +156,12 @@ class TestRetryOnMismatch(unittest.TestCase):
 class TestProdVerifyError(unittest.TestCase):
     """P0-2: _prod_verify_endpoint 失败时 raise ProdVerifyError"""
 
+    def setUp(self):
+        # [A2] 管理台凭据改为 12-Factor 环境变量注入 (ADMIN_PASSWORD 必填)
+        self._env_patch = patch.dict(os.environ, {'ADMIN_PASSWORD': 'test-pass'})
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+
     def test_prod_verify_error_constructs(self):
         from staging_round import ProdVerifyError
         e = ProdVerifyError('login-no-token', '/api/v2/bo/test', raw='{"data":{"foo":"bar"}}')

@@ -177,7 +177,7 @@ staging:
 
 # ---------- production (2026-09-14 实测修正) ----------
 # 实测事实:
-#   - 网关: core_service 9200, HTTPS (self-signed), secret 见 staging_round.use_prod_gateway
+#   - 网关: core_service 9200, HTTPS (self-signed), secret 经环境变量 PROD_GW_SECRET 注入 (12-Factor, spec §3.7)
 #   - deploy_root = /opt/app/deployments/meta (meta 包根本身, 扁平布局;
 #     /opt/app/deployments/current -> meta 为兼容 symlink)
 #   - backend: meta-backend.service, python3.11.16 (P9 2026-09-30), 监听 172.20.59.7:5001

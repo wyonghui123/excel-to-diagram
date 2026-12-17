@@ -747,28 +747,21 @@ def cmd_sync(args, target: DeployTarget) -> int:
 
     # 5/6 重启 server
     print(f"\n=== 5/6 重启 server ===")
-    # 端口用 health_check.base_url 推断: http://host:port -> port
-    try:
-        import yaml as _yaml  # type: ignore
-        cfg_path = Path(__file__).parent / "config" / "deploy_topology.yaml"
-        cfg = _yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-        base_url = cfg.get(target.name, {}).get("health_check", {}).get("base_url", "")
-    except Exception as e:
-        print(f"  [WARN] 读 health_check 配置失败: {e}, 用默认 13011")
-        base_url = ""
-    port = "13011"  # 默认 staging
-    if ":" in base_url.split("/")[-1] if base_url else "":
-        # 形如 http://x:5001
-        tail = base_url.rsplit(":", 1)[-1].rstrip("/")
-        if tail.isdigit():
-            port = tail
-    elif base_url:
-        # 尝试 rfind ':'
-        idx = base_url.rfind(":")
+    # [A2] 端口只从拓扑读取（禁用硬编码兜底）: services.backend.port 优先，
+    # 其次从 health_check.base_url 解析 http://host:port。
+    port = ""
+    backend_svc = target.service("backend") or {}
+    if backend_svc.get("port"):
+        port = str(backend_svc["port"])
+    if not port and target.health_base_url:
+        idx = target.health_base_url.rfind(":")
         if idx > 0:
-            tail = base_url[idx+1:].rstrip("/")
+            tail = target.health_base_url[idx + 1:].split("/")[0]
             if tail.isdigit():
                 port = tail
+    if not port:
+        print("  [ERROR] 拓扑未声明 backend 端口（services.backend.port / health_check.base_url），拒绝重启")
+        return 1
 
     cmd = (
         'bash -c "'

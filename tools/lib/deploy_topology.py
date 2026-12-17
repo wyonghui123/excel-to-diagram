@@ -414,6 +414,8 @@ class DeployTarget:
     paths: Dict[str, str] = field(default_factory=dict)
     services: Dict[str, Any] = field(default_factory=dict)
     health_check_checks: List[Dict[str, Any]] = field(default_factory=list)
+    # [2026-12-17 A2] health_check.gate 可选覆盖 (max_attempts / interval_s)
+    health_gate: Dict[str, Any] = field(default_factory=dict)
     isolation: Dict[str, Any] = field(default_factory=dict)
     # 默认注入 staging_round 的远端函数 (本机 dev 可注入 None 用本地 fs)
     exec_fn: Optional[Any] = None
@@ -454,8 +456,9 @@ class DeployTarget:
                 sys.path.insert(0, str(Path(__file__).parent.parent))
                 import staging_round as _sr
                 # [2026-09-14] gw_https=true → prod 网关 (9200/HTTPS/专用 secret)
+                # [2026-12-17 A2] 传入拓扑字典, 避免 from_name('production') 构建期重入
                 if d.get("gw_https"):
-                    _sr.use_prod_gateway()
+                    _sr.use_prod_gateway(d)
                 exec_fn = exec_fn or _sr.remote_exec
                 upload_fn = upload_fn or _sr.remote_upload
                 md5_fn = md5_fn or _sr.remote_md5
@@ -484,6 +487,7 @@ class DeployTarget:
             paths=dict(d.get("paths") or {}),
             services=dict(d.get("services") or {}),
             health_check_checks=list(hc.get("checks") or []),
+            health_gate=dict(hc.get("gate") or {}),
             isolation=dict(d.get("isolation") or {}),
             exec_fn=exec_fn,
             upload_fn=upload_fn,
@@ -782,7 +786,11 @@ def _target_to_dict(t: DeployTarget) -> Dict[str, Any]:
         "resource_overrides": t.resource_overrides,
         "paths": t.paths,
         "services": t.services,
-        "health_check": {"base_url": t.health_base_url, "checks": t.health_checks()},
+        "health_check": {
+            "base_url": t.health_base_url,
+            "checks": t.health_checks(),
+            **({"gate": t.health_gate} if t.health_gate else {}),
+        },
         "isolation": t.isolation,
         "state_dir": t.state_dir,
         "state_files": t.state_files,
