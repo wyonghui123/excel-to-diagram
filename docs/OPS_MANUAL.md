@@ -20,6 +20,7 @@ python tools/validate_deploy_topology.py --json
 
 - 任何脚本、文档、CI 不得复制粘贴具体端口/IP/部署路径；一律调用上述命令或 `DeployTarget.from_name(env)`。
 - 环境归属、服务清单、健康检查端点、路径、备份与告警配置均从拓扑派生。
+- **拓扑边界（外部依赖）**：`dbops_audit_service`、`deploy_service`、`research-portal`、`prometheus-node-exporter` 是主机级外部/平台服务，不纳入 `deploy_topology` 控制面；其进程-端口归属只在 `docs/PROCESS_REGISTRY.md` 维护，勿把它们加入发布/健康门控或告警拓扑。
 
 ## 2. 凭据与密钥管理（12-Factor）
 
