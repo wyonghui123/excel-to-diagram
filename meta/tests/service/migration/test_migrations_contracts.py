@@ -611,7 +611,10 @@ def test_b15_new_migrations_naming_and_version_monotonic():
     tracked = [p for p in tracked_migration_files()
                if p.suffix in ('.py', '.sql') and p.parent.name == 'migrations']
     names = sorted(p.name for p in tracked)
-    new_names = [n for n in names if n not in legacy]
+    # 以下划线开头的是迁移共用辅助模块（如 _migration_schema.py），
+    # 不参与迁移执行/命名校验；其余新增文件必须符合 v<num>__<slug>。
+    new_names = [n for n in names
+                 if n not in legacy and not n.startswith('_')]
     seen = {}
     for name in new_names:
         m = re.match(r'^v(\d+)__[a-z0-9_]+\.(?:py|sql)$', name)

@@ -110,6 +110,13 @@ fields:
       meaning: 主体类型
       filterable: true
       filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_evidence_subject_type
+      behavior:
+        multiple: false
+        validation: true
     ui:
       widget: select
       clearable: true
@@ -204,6 +211,13 @@ fields:
       meaning: 提交方类型
       filterable: true
       filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_evidence_submitted_by_type
+      behavior:
+        multiple: false
+        validation: true
     ui:
       widget: select
       fieldGroup: 举证信息
@@ -252,6 +266,13 @@ fields:
       meaning: 举证结果
       filterable: true
       filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: case_evidence_result
+      behavior:
+        multiple: false
+        validation: true
     ui:
       widget: select
       fieldGroup: 认定结果

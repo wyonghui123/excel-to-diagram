@@ -18,13 +18,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from meta.migrations._cs_migration_schema import (
-    has_view as _ms_has_view,
-    view_sql as _ms_view_sql,
-)
 from meta.migrations._migration_schema import (
     has_table as _ms_has_table,
+    has_view as _ms_has_view,
     table_columns as _ms_table_columns,
+    view_sql as _ms_view_sql,
 )
 
 MIGRATION_NAME = 'v611__cs_case_view'

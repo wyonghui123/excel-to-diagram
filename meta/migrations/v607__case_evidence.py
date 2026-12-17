@@ -14,7 +14,9 @@
         至少一个非空（表级约束 yaml 无法表达）；
       trg_case_evidence_append_only — UPDATE 时除 result / result_by / result_at /
         remark / updated_by 外不可修改；DELETE 一律拒绝；
-  · 业务字典 case_evidence_scene / case_evidence_type（extensible）；
+  · 业务字典 case_evidence_scene / case_evidence_type /
+    case_evidence_subject_type / case_evidence_submitted_by_type /
+    case_evidence_result（extensible）；
   · 权限 case_evidence:read / create / review。
 
 幂等: 表/索引 IF NOT EXISTS；触发器 CREATE TRIGGER IF NOT EXISTS；
@@ -137,6 +139,25 @@ BUSINESS_ENUMS = (
         ('INSPECTION_REPORT', '验货报告', 'INSPECTION_REPORT'),
         ('8D', '8D 报告', '8D'),
     )),
+    ('case_evidence_subject_type', '举证主体类型', (
+        ('case', '工单', 'case'),
+        ('channel_after_sale', '平台售后', 'channel_after_sale'),
+        ('rma_order', 'RMA 单', 'rma_order'),
+        ('work_order', '维修工单', 'work_order'),
+        ('sales_order', '销售订单', 'sales_order'),
+        ('customer_invoice', '客户发票', 'customer_invoice'),
+    )),
+    ('case_evidence_submitted_by_type', '举证提交方类型', (
+        ('CUSTOMER', '客户', 'CUSTOMER'),
+        ('AGENT', '坐席', 'AGENT'),
+        ('PLATFORM', '平台', 'PLATFORM'),
+        ('SUPPLIER', '供应商', 'SUPPLIER'),
+    )),
+    ('case_evidence_result', '举证认定结果', (
+        ('PENDING', '待认定', 'PENDING'),
+        ('ACCEPTED', '采信', 'ACCEPTED'),
+        ('REJECTED', '驳回', 'REJECTED'),
+    )),
 )
 
 TABLE_DDL = _ms_ddl(TABLE_DDL)
@@ -253,7 +274,7 @@ def verify_conn(conn):
     if problems:
         print('[v607 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v607 verify] OK: case_evidence + 触发器 + 2 业务字典 + 3 权限')
+    print('[v607 verify] OK: case_evidence + 触发器 + 5 业务字典 + 3 权限')
     return True
 
 
