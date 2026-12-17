@@ -15,22 +15,31 @@ from __future__ import annotations
 import base64
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-# 统一发布记录字段（spec §0 第 12 条）
+# 统一发布记录字段（spec §3.5 schema, A4 补齐 id/previous_version/db_* 等）
 RECORD_FIELDS = (
+    "id",
+    "schema_version",
     "env",
+    "action",
     "version",
+    "previous_version",
     "commit",
     "artifact_sha256",
     "operator",
     "approval",
+    "db_backend",
+    "db_forward_only",
+    "migration_phase",
     "health",
     "result",
     "started_at",
     "finished_at",
+    "notes",
 )
 
 # 发布记录中常见的 result 取值（仅作文档/提醒，不做强校验）
@@ -38,6 +47,8 @@ RESULT_DEPLOYED = "DEPLOYED"
 RESULT_FAILED = "FAILED"
 RESULT_ROLLED_BACK = "ROLLED_BACK"
 RESULT_PENDING_VERIFY = "PENDING_VERIFY"
+RESULT_SUCCESS = "success"
+SUCCESS_RESULTS = (RESULT_DEPLOYED, RESULT_SUCCESS)
 
 APPROVAL_ENV_VARS = {
     "prod-deploy": "APPROVED_DEPLOY",
@@ -144,36 +155,82 @@ def new_record(
     action: str,
     *,
     version: Optional[str] = None,
+    previous_version: Optional[str] = None,
     commit: Optional[str] = None,
     artifact_sha256: Optional[str] = None,
     operator_name: Optional[str] = None,
     approval: Optional[Dict[str, Any]] = None,
+    db_backend: Optional[str] = None,
+    db_forward_only: bool = False,
+    migration_phase: Optional[str] = None,
     health: Optional[Dict[str, Any]] = None,
     result: str = RESULT_PENDING_VERIFY,
     started_at: Optional[str] = None,
     finished_at: Optional[str] = None,
+    notes: str = "",
+    record_id: Optional[str] = None,
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """构造一条统一发布记录（APPEND-ONLY，字段顺序固定）。"""
     rec: Dict[str, Any] = {
+        "id": record_id or str(uuid.uuid4()),
+        "schema_version": 1,
         "env": env_name,
+        "action": action,
         "version": version,
+        "previous_version": previous_version,
         "commit": commit,
         "artifact_sha256": artifact_sha256,
         "operator": operator_name if operator_name is not None else operator(),
         "approval": approval if approval is not None else approval_record(),
+        "db_backend": db_backend,
+        "db_forward_only": bool(db_forward_only),
+        "migration_phase": migration_phase or "none",
         "health": health,
         "result": result,
         "started_at": started_at or utc_now(),
         "finished_at": finished_at,
+        "notes": notes or "",
     }
-    rec["action"] = action
-    rec["schema_version"] = 1
     if extra:
         for k, v in extra.items():
             if k not in rec:
                 rec[k] = v
     return rec
+
+
+def parse_release_records(text: str) -> List[Dict[str, Any]]:
+    """解析 JSON Lines 发布记录（容错跳过空行/损坏行）。"""
+    out: List[Dict[str, Any]] = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(obj, dict):
+            out.append(obj)
+    return out
+
+
+def latest_success_record(
+    records: Iterable[Dict[str, Any]],
+    *,
+    env_name: Optional[str] = None,
+    actions: Iterable[str] = ("prod-deploy", "deploy"),
+) -> Optional[Dict[str, Any]]:
+    """返回最近一条 result=success（含 DEPLOYED）的部署记录；无则 None。"""
+    action_set = set(actions)
+    for rec in reversed(list(records)):
+        if env_name is not None and rec.get("env") != env_name:
+            continue
+        if rec.get("action") not in action_set:
+            continue
+        if str(rec.get("result", "")) in SUCCESS_RESULTS:
+            return rec
+    return None
 
 
 def append_release_record(record: Dict[str, Any], path: str | Path) -> Dict[str, Any]:

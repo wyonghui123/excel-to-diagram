@@ -33,8 +33,9 @@ staging_round.py - staging 部署-验证-修复多轮迭代工作台
   python staging_round.py prod-status                # prod 服务状态 + 落后 commits + 历史
   APPROVED_DEPLOY=1 python staging_round.py prod-deploy --files meta/services/audit_service.py --verify-endpoints /api/v2/bo/audit_log
   python staging_round.py prod-verify --files meta/services/audit_service.py --endpoints /api/v2/bo/audit_log
-  python staging_round.py prod-rollback --to <stamp> # dry-run
-  python staging_round.py prod-rollback --to <stamp> --confirm   # 实际回滚
+  python staging_round.py prod-rollback --to <stamp|last-good> # dry-run
+  python staging_round.py prod-rollback --to <stamp|last-good> --confirm   # 实际回滚 (APPROVED_ROLLBACK=1)
+  # migration_phase=contract 时默认拒绝, 需加 --allow-db-forward-only 显式放行 DB 只前滚
 
 --- [2026-09-18 P0-3] PowerShell 调用示例 (注意 nargs='*' + 数组参数):
   # 必传 APPROVED_DEPLOY=1; --files / --endpoints 用 PowerShell 数组 @('a','b','c')
@@ -104,8 +105,10 @@ if str(TOOLS) not in sys.path:
 from lib.release_gate import (  # noqa: E402
     ReleaseGateError,
     approval_record,
+    latest_success_record,
     new_record,
     operator as release_operator,
+    parse_release_records,
     remote_append_release_record,
     require_approval,
     require_secrets,
@@ -1126,22 +1129,218 @@ def _emit_prod_release_record(
     health: dict | None = None,
     approval: dict | None = None,
     extra: dict | None = None,
+    version: str | None = None,
+    previous_version: str | None = None,
+    db_backend: str | None = None,
+    db_forward_only: bool = False,
+    migration_phase: str | None = None,
+    notes: str = '',
 ) -> dict:
     rec = new_record(
         'production', action,
-        version=stamp,
+        version=version if version is not None else stamp,
+        previous_version=previous_version,
         commit=git_head(),
         artifact_sha256=None,
         operator_name=release_operator(),
         approval=approval if approval is not None else approval_record(deploy=True),
+        db_backend=db_backend,
+        db_forward_only=db_forward_only,
+        migration_phase=migration_phase,
         health=health,
         result=result,
         started_at=started_at,
         finished_at=utc_now(),
+        notes=notes,
         extra={'stamp': stamp, **(extra or {})},
     )
     _append_prod_release_record(rec)
     return rec
+
+
+def _load_prod_release_records(strict: bool = False) -> list:
+    """[A4] 读取生产主机 release_history.jsonl（只读）。strict=False 时失败降级为空。"""
+    path = _prod_release_record_path()
+    try:
+        r = remote_exec(f'cat {path} 2>/dev/null || true', timeout=20)
+    except ReleaseGateError:
+        if strict:
+            raise
+        print('[WARN] 无法读取远端 release_history（缺少网关密钥），按无发布记录继续')
+        return []
+    if r.get('error'):
+        msg = str(r.get('reason') or r.get('body'))[:200]
+        if strict:
+            sys.exit(f'[ABORT] 读取 release_history 失败 ({path}): {msg}')
+        print(f'[WARN] 读取 release_history 失败 ({path}): {msg}')
+        return []
+    return parse_release_records(r.get('stdout') or '')
+
+
+def _resolve_rollback_target(to: str, history: dict, records: list) -> dict:
+    """[A4] 解析回滚目标：支持 stamp 与 last-good（最近一次 result=success 部署）。"""
+    entries = (history or {}).get('entries') or []
+    target_record = None
+    if to == 'last-good':
+        target_record = latest_success_record(records, env_name='production')
+        if not target_record:
+            raise ReleaseGateError(
+                '[prod-rollback] --to last-good: release_history 中找不到 result=success 的部署记录',
+                action='prod-rollback')
+        stamp = str(target_record.get('stamp') or target_record.get('version') or '').strip()
+        if not stamp:
+            raise ReleaseGateError(
+                '[prod-rollback] last-good 记录缺少 stamp/version', action='prod-rollback')
+        entry = next((e for e in entries if e.get('stamp') == stamp), None)
+        files = list(entry.get('files') or []) if entry else list(target_record.get('files') or [])
+        version = str(target_record.get('version') or stamp)
+    else:
+        stamp = to
+        entry = next((e for e in entries if e.get('stamp') == to), None)
+        target_record = next(
+            (r for r in reversed(records) if r.get('stamp') == to or r.get('version') == to), None)
+        if not entry and not (target_record and target_record.get('files')):
+            sys.exit(f'[ABORT] stamp {to} 不在历史中. 查 prod-status.')
+        files = list(entry.get('files') or []) if entry else list(target_record.get('files') or [])
+        version = str((target_record or {}).get('version') or to)
+    if not files:
+        sys.exit('[ABORT] 历史记录无 files 字段.')
+    return {'stamp': stamp, 'version': version, 'files': files,
+            'entry': entry, 'record': target_record}
+
+
+def _latest_deploy_record(records: list) -> dict | None:
+    for r in reversed(records or []):
+        if r.get('action') in ('prod-deploy', 'deploy'):
+            return r
+    return None
+
+
+def _verify_prod_manifest(version: str, stamp: str) -> dict:
+    """[A4] 目标版本 MANIFEST.sha256 校验（版本目录）；无版本目录时回退 legacy .bak 模式说明。"""
+    t = _topology_target('production')
+    releases_root = t.paths.get('releases_root', '')
+    candidates = []
+    if releases_root:
+        for v in (version, stamp, f'v{version}', f'deploy-{version}'):
+            if not v:
+                continue
+            base = f'{releases_root}/versions/{v}'
+            candidates.append((base, f'{base}/MANIFEST.sha256'))
+    seen = set()
+    for base, man in candidates:
+        if base in seen:
+            continue
+        seen.add(base)
+        r = remote_exec(f'test -f {man} && echo YES || echo NO', timeout=10)
+        if (r.get('stdout') or '').strip() != 'YES':
+            continue
+        ver = remote_exec(f'cd {base} && sha256sum -c MANIFEST.sha256 2>&1', timeout=60)
+        out = (ver.get('stdout') or '')
+        rc = ver.get('exit_code')
+        ok = (not ver.get('error')) and (rc in (0, '0', None)) and ('FAILED' not in out)
+        return {'checked': True, 'manifest': man, 'ok': ok,
+                'output': out[-400:]}
+    return {'checked': False, 'manifest': None, 'ok': True, 'mode': 'legacy_bak',
+            'reason': 'releases_root 下无目标版本 MANIFEST.sha256，按 legacy .bak 产物回滚'}
+
+
+def _rollback_prod_frontend(stamp: str, pre_stamp: str) -> dict:
+    """[A4] 恢复前端 dist：远端存在 {frontend_dist_root}.bak_<stamp>* 时替换当前目录。"""
+    info = {'dir': PROD_FRONTEND_DIR, 'backup': None, 'restored': False, 'ok': True, 'reason': ''}
+    if not PROD_FRONTEND_DIR:
+        info['reason'] = 'frontend_dist_root 未声明'
+        return info
+    r = remote_exec(f'ls -d {PROD_FRONTEND_DIR}.bak_{stamp}* 2>/dev/null | head -1', timeout=10)
+    matches = [x.strip() for x in (r.get('stdout') or '').splitlines() if x.strip()]
+    if not matches:
+        info['reason'] = f'no {PROD_FRONTEND_DIR}.bak_{stamp}* found'
+        return info
+    bak = matches[0]
+    info['backup'] = bak
+    pre_bak = f'{PROD_FRONTEND_DIR}.pre_rollback_{pre_stamp}'
+    cmd = (
+        f'if [ -d {PROD_FRONTEND_DIR} ]; then mv {PROD_FRONTEND_DIR} {pre_bak} || exit 1; fi; '
+        f'if cp -a {bak} {PROD_FRONTEND_DIR}; then echo OK; else '
+        f'rm -rf {PROD_FRONTEND_DIR}; [ -d {pre_bak} ] && mv {pre_bak} {PROD_FRONTEND_DIR}; '
+        f'echo FAIL; exit 1; fi'
+    )
+    rr = remote_exec(cmd, timeout=90)
+    out = (rr.get('stdout') or '').strip()
+    rc = rr.get('exit_code')
+    ok = (not rr.get('error')) and (rc in (0, '0', None)) and ('OK' in out)
+    info.update({'restored': ok, 'ok': ok, 'pre_backup': pre_bak,
+                 'reason': '' if ok else (str(rr.get('reason') or rr.get('body') or out)[:200])})
+    return info
+
+
+def _switch_prod_resolver(version: str, stamp: str) -> dict:
+    """[A4] resolver 切换：存在 releases_root/versions/<ver> 时按 resolver 类型切 symlink 或走文件覆盖。"""
+    t = _topology_target('production')
+    resolver = getattr(t, 'resolver_name', '') or ''
+    info = {'resolver': resolver, 'switched': False, 'mode': 'files'}
+    releases_root = t.paths.get('releases_root', '')
+    deploy_root = t.deploy_root or ''
+    if not releases_root or not deploy_root:
+        return info
+    for cand in (version, stamp, f'v{version}', f'deploy-{version}'):
+        if not cand:
+            continue
+        vdir = f'{releases_root}/versions/{cand}'
+        r = remote_exec(f'test -d {vdir} && echo YES || echo NO', timeout=10)
+        if (r.get('stdout') or '').strip() != 'YES':
+            continue
+        info['version_dir'] = vdir
+        if resolver not in ('flat_meta_package', 'flat'):
+            link = f'{deploy_root}/current'
+            rr = remote_exec(f'ln -sfn {vdir} {link} && readlink {link}', timeout=15)
+            if not rr.get('error'):
+                info.update({'switched': True, 'mode': 'symlink', 'link': link})
+            else:
+                info.update({'mode': 'symlink_failed',
+                             'reason': str(rr.get('reason') or rr.get('body'))[:200]})
+            return info
+        info.update({'mode': 'flat_files'})
+        return info
+    return info
+
+
+def _restart_prod_services() -> dict:
+    """[A4] 按拓扑 services.*.unit 重启 backend + unified 并校验 active。"""
+    t = _topology_target('production')
+    units = []
+    for svc_name in ('backend', 'unified'):
+        unit = (t.service(svc_name) or {}).get('unit')
+        if unit and unit not in units:
+            units.append(unit)
+    if not units and PROD_BACKEND_SERVICE:
+        units.append(PROD_BACKEND_SERVICE)
+    results = {}
+    for unit in units:
+        r = remote_exec(f'systemctl restart {unit} 2>&1', timeout=90)
+        results[unit] = {'restart_out': (r.get('stdout') or '').strip(),
+                         'restart_error': bool(r.get('error'))}
+        print(f'       restart {unit}: exit={r.get("exit_code", "?")} {results[unit]["restart_out"]}')
+    time.sleep(2.0)
+    for unit in units:
+        chk = remote_exec(f'systemctl is-active {unit} 2>&1', timeout=15)
+        state = (chk.get('stdout') or '').strip()
+        results[unit]['state'] = state
+        results[unit]['active'] = (not chk.get('error')) and state == 'active'
+    return results
+
+
+def _emit_rollback_alert(message: str, detail: dict | None = None) -> None:
+    """[A4] 回滚健康/完整性失败告警（保持已回滚状态，不二次自动切换）。"""
+    print(f'[ALERT] {message}')
+    event = {'at': utc_now(), 'kind': 'rollback_failed', 'message': message,
+             'detail': detail or {}}
+    try:
+        state_root = _prod_state_root()
+        if state_root:
+            remote_append_release_record(event, f'{state_root}/alerts.jsonl', remote_exec)
+    except Exception as e:  # noqa: BLE001
+        print(f'[WARN] 写告警事件失败: {e}')
 
 
 def _remote_curl_probe(check: dict) -> dict:
@@ -2051,42 +2250,108 @@ def cmd_prod_status(args):
 def cmd_prod_rollback(args):
     use_prod_gateway()
     if not args.to:
-        sys.exit('[ABORT] --to <stamp> 必传. 从 prod-status 历史里挑一个 stamp.')
+        sys.exit('[ABORT] --to <stamp|last-good> 必传. 从 prod-status 历史里挑一个 stamp.')
 
     # [A2] fail-closed 审批门禁: --confirm 不替代审批; 缺 APPROVED_ROLLBACK=1 即 exit 2
     if args.confirm:
         require_approval('prod-rollback', 'APPROVED_ROLLBACK')
         require_gateway_secret('production', 'prod-rollback')
 
-    print(f'[prod-rollback] target stamp: {args.to}')
+    print(f'[prod-rollback] target: {args.to}')
     h = _load_prod_history()
-    target_entry = next((e for e in h['entries'] if e['stamp'] == args.to), None)
-    if not target_entry:
-        sys.exit(f'[ABORT] stamp {args.to} 不在历史中. 查 prod-status.')
+    records = _load_prod_release_records(strict=(args.to == 'last-good'))
+    target = _resolve_rollback_target(args.to, h, records)
+    stamp = target['stamp']
+    version = target['version']
+    files = target['files']
+    target_record = target['record']
+    latest_deploy = _latest_deploy_record(records)
 
-    files = target_entry.get('files', [])
-    if not files:
-        sys.exit('[ABORT] 历史记录无 files 字段.')
+    phases = []
+    for rec in (target_record, latest_deploy):
+        if rec and rec.get('migration_phase'):
+            phases.append(str(rec.get('migration_phase')).strip().lower())
+    migration_phase = 'contract' if 'contract' in phases else next(
+        (p for p in phases if p and p != 'none'), 'none')
+    contract_forward_only = migration_phase == 'contract'
+    allow_fwd = bool(getattr(args, 'allow_db_forward_only', False))
+
+    previous_version = None
+    if latest_deploy:
+        cur_ver = latest_deploy.get('version')
+        if cur_ver and str(cur_ver) != str(version):
+            previous_version = str(cur_ver)
+
+    t = _topology_target('production')
+    units = []
+    for svc_name in ('backend', 'unified'):
+        unit = (t.service(svc_name) or {}).get('unit')
+        if unit and unit not in units:
+            units.append(unit)
+    resolver = getattr(t, 'resolver_name', '') or ''
+    db_backend = getattr(t, 'backend', '') or ''
+    manifest_info = None
 
     if not args.confirm:
-        print(f'\n[DRY-RUN] 将恢复以下文件到 stamp={args.to} 之前的版本:')
+        print(f'\n[DRY-RUN] 回滚计划 (零副作用) → version={version} stamp={stamp}')
+        print('  组件清单:')
+        print(f'    1) 前端 dist: {PROD_FRONTEND_DIR or "(未声明)"}  (存在 .bak_{stamp}* 时恢复)')
+        print(f'    2) 后端文件/apps: {len(files)} 个 (.bak_{stamp}* 恢复)')
         for f in files:
-            print(f'  - {f}')
-        print('\n确认执行请加 --confirm (会触发 systemctl restart).')
+            print(f'       - {f}')
+        print(f'    3) resolver: {resolver or "(未声明)"} (版本目录存在则切换/文件覆盖)')
+        print(f'    4) 服务重启: {", ".join(units) or "(未声明)"}')
+        print(f'    5) DB: backend={db_backend or "?"}, migration_phase={migration_phase}, 不回滚 DB')
+        if contract_forward_only and not allow_fwd:
+            print('       [WARN] migration_phase=contract: --confirm 需显式 --allow-db-forward-only, 否则默认拒绝 (exit 2)')
+        elif contract_forward_only:
+            print('       [OK] migration_phase=contract 且已带 --allow-db-forward-only')
+        print('\n确认执行请加 --confirm + APPROVED_ROLLBACK=1 (会触发 systemctl restart).')
         return
+
+    # [A4] DB 只前滚: contract 迁移不可回退; 默认拒绝, 必须显式放行
+    if contract_forward_only and not allow_fwd:
+        raise ReleaseGateError(
+            '[prod-rollback] 目标/当前发布标记 migration_phase=contract（DB 只前滚），'
+            '回滚默认拒绝。确认旧代码兼容当前 DB schema 后，加 --allow-db-forward-only 显式放行。',
+            action='prod-rollback')
 
     started_at = utc_now()
 
+    # [A4] 执行前校验目标版本产物清单 MANIFEST.sha256（存在版本目录时）
+    manifest_info = _verify_prod_manifest(version, stamp)
+    if not manifest_info.get('ok'):
+        raise ReleaseGateError(
+            f"[prod-rollback] MANIFEST.sha256 校验失败: {manifest_info.get('manifest')} :: "
+            f"{manifest_info.get('output', '')[-200:]}", action='prod-rollback')
+
     # Step 1: 停服前先 DB backup
-    pre_stamp = f'pre_rollback_{args.to}_{int(time.time())}'
+    pre_stamp = f'pre_rollback_{stamp}_{int(time.time())}'
     db_backup = f'{PROD_DB_PATH}.bak_{pre_stamp}'
-    print(f'[1/3] DB .backup pre-rollback → {db_backup}')
+    print(f'[1/5] DB .backup pre-rollback → {db_backup}')
     r = remote_exec(f'sqlite3 {PROD_DB_PATH} ".backup {db_backup}" 2>&1', timeout=60)
-    if 'Error' in (r.get('stderr') or ''):
+    if 'Error' in (r.get('stderr') or '') or r.get('error'):
+        _emit_prod_release_record(
+            action='prod-rollback', stamp=pre_stamp, started_at=started_at,
+            result='FAILED', approval=approval_record(rollback=True),
+            version=version, previous_version=previous_version,
+            db_backend=db_backend, db_forward_only=allow_fwd or contract_forward_only,
+            migration_phase=migration_phase, notes='DB backup failed',
+            extra={'stamp': pre_stamp, 'rollback_to': stamp, 'db_backup': db_backup})
         sys.exit(f'[ABORT] DB backup 失败: {r}')
 
-    # Step 2: 对每个文件找 .bak_<args.to> 配对回滚
-    print(f'[2/3] 回滚 {len(files)} 个文件 ...')
+    # Step 2: 前端 dist 恢复（存在 .bak_<stamp>* 时）
+    print(f'[2/5] 前端 dist 回滚 ...')
+    frontend_info = _rollback_prod_frontend(stamp, pre_stamp)
+    if frontend_info.get('restored'):
+        print(f'       [OK] {frontend_info["dir"]} <- {frontend_info["backup"]}')
+    elif frontend_info.get('ok'):
+        print(f'       [SKIP] {frontend_info.get("reason") or "无备份"}')
+    else:
+        print(f'       [FAIL] {frontend_info.get("reason")}')
+
+    # Step 3: 对每个后端文件/apps 找 .bak_<stamp> 配对回滚（含配置文件）
+    print(f'[3/5] 回滚 {len(files)} 个后端文件 ...')
     restored = []
     failed = []
     for f in files:
@@ -2095,13 +2360,13 @@ def cmd_prod_rollback(args):
         d = '/'.join(remote_file.split('/')[:-1])
         base = remote_file.split('/')[-1]
         findr = remote_exec(
-            f"find {d} -maxdepth 1 -name '{base}.bak_{args.to}*' 2>/dev/null | head -3",
+            f"find {d} -maxdepth 1 -name '{base}.bak_{stamp}*' 2>/dev/null | head -3",
             timeout=10
         )
         matches = (findr.get('stdout') or '').strip().splitlines()
         if not matches:
-            failed.append((f, f'no .bak_{args.to} found'))
-            print(f'  [FAIL] {f}: no .bak_{args.to} found')
+            failed.append((f, f'no .bak_{stamp} found'))
+            print(f'  [FAIL] {f}: no .bak_{stamp} found')
             continue
         bak_glob = matches[0]
         cpr = remote_exec(f"cp {bak_glob} {remote_file} && md5sum {remote_file}", timeout=30)
@@ -2113,17 +2378,40 @@ def cmd_prod_rollback(args):
             restored.append((f, bak_glob, md5))
             print(f'  [OK] {f}: <- {bak_glob} (md5={md5[:8]})')
 
-    # Step 3: 重启
-    print(f'[3/3] systemctl restart {PROD_BACKEND_SERVICE} ...')
-    r = _prod_restart()
-    out = (r.get('stdout') or '').strip()
-    print(f'       exit={r.get("exit_code","?")} {out}')
-    time.sleep(2.0)
-    ok, info = _check_prod_service_active()
-    print(f'       service: {ok} ({info})')
+    # Step 4: resolver 切换（版本目录 symlink 模式; flat 模式随文件恢复）
+    print('[4/5] resolver 切换 ...')
+    resolver_info = _switch_prod_resolver(version, stamp)
+    print(f'       resolver={resolver_info.get("resolver")} mode={resolver_info.get("mode")} '
+          f'switched={resolver_info.get("switched")}')
+
+    # Step 5: 重启 backend + unified 服务并校验 active
+    print(f'[5/5] 重启服务: {", ".join(units) or "(未声明)"} ...')
+    svc_results = _restart_prod_services()
+    services_ok = bool(svc_results) and all(v.get('active') for v in svc_results.values())
+    for unit, st in svc_results.items():
+        print(f'       {unit}: active={st.get("active")} state={st.get("state", "")}')
+    if not svc_results:
+        services_ok = False
+        print('       [FAIL] 拓扑未声明任何可重启服务单元')
 
     # [A2] 回滚后健康门控 (拓扑 health_check.checks)
     health_gate = _run_topology_health_gate('production')
+
+    frontend_ok = bool(frontend_info.get('ok')) if frontend_info.get('backup') else True
+    overall_ok = (not failed) and services_ok and frontend_ok and bool(health_gate.get('passed'))
+    result = 'ROLLED_BACK' if overall_ok else 'FAILED'
+    notes = ''
+    if not overall_ok:
+        reasons = []
+        if not health_gate.get('passed'):
+            reasons.append('health gate failed')
+        if failed:
+            reasons.append(f'{len(failed)} file(s) failed')
+        if not services_ok:
+            reasons.append('service not active')
+        if not frontend_ok:
+            reasons.append('frontend restore failed')
+        notes = '; '.join(reasons)
 
     _record_prod_deploy({
         'stamp': pre_stamp,
@@ -2133,26 +2421,57 @@ def cmd_prod_rollback(args):
         'files': [f for f, _, _ in restored],
         'db_backup': db_backup,
         'kind': 'rollback',
-        'rollback_to': args.to,
-        'service_active_after': ok,
+        'rollback_to': stamp,
+        'rollback_version': version,
+        'previous_version': previous_version,
+        'migration_phase': migration_phase,
+        'db_forward_only': bool(allow_fwd or contract_forward_only),
+        'allow_db_forward_only': allow_fwd,
+        'manifest': manifest_info,
+        'frontend': frontend_info,
+        'resolver': resolver_info,
+        'service_active_after': services_ok,
+        'services': {u: {'active': v.get('active'), 'state': v.get('state')} for u, v in svc_results.items()},
         'restored': [{'file': f, 'bak': b, 'md5': m} for f, b, m in restored],
         'failed': [{'file': f, 'reason': r2} for f, r2 in failed],
         'health': health_gate,
+        'result': result,
     })
     _emit_prod_release_record(
         action='prod-rollback', stamp=pre_stamp, started_at=started_at,
-        result='ROLLED_BACK' if (not failed and ok and health_gate.get('passed')) else 'FAILED',
+        result=result,
         health=health_gate,
         approval=approval_record(rollback=True),
-        extra={'rollback_to': args.to, 'restored': len(restored),
-               'failed': len(failed), 'db_backup': db_backup})
+        version=version,
+        previous_version=previous_version,
+        db_backend=db_backend,
+        db_forward_only=bool(allow_fwd or contract_forward_only),
+        migration_phase=migration_phase,
+        notes=notes,
+        extra={'stamp': pre_stamp, 'rollback_to': stamp, 'restored': len(restored),
+               'failed': len(failed), 'db_backup': db_backup,
+               'frontend': frontend_info, 'resolver': resolver_info,
+               'services': {u: {'active': v.get('active'), 'state': v.get('state')} for u, v in svc_results.items()},
+               'manifest': manifest_info, 'allow_db_forward_only': allow_fwd})
+
+    if not overall_ok:
+        _emit_rollback_alert(
+            f'prod rollback {stamp} 完整性/健康校验失败: {notes or "unknown"}',
+            {'stamp': stamp, 'version': version, 'pre_stamp': pre_stamp,
+             'health': health_gate, 'failed': [f for f, _ in failed],
+             'frontend': frontend_info})
 
     print()
     print(f'[DONE] rollback 完成. 成功 {len(restored)}/{len(files)} 文件.')
     if failed:
         print(f'       失败 {len(failed)}: {[f for f, _ in failed]}')
-    if not health_gate.get('passed'):
-        sys.exit('[ABORT] rollback 后 health gate 失败 (见上), 请人工检查 prod.')
+    if not overall_ok:
+        detail = ''
+        if not health_gate.get('passed'):
+            detail = ' 原因: rollback 后 health gate 失败 (见上), 保持已回滚状态, 请人工检查 prod.'
+        elif notes:
+            detail = f' 原因: {notes}'
+        sys.exit(f'[ABORT] rollback 未通过校验.{detail}')
 
 
 # ======================================================================
@@ -2208,9 +2527,11 @@ def main():
     p_as = sub.add_parser('app-status', help='[B] app 三方对账 (只读): yaml 清单 vs /health vs runtime_apps.json')
     p_as.add_argument('--target', '-t', default='production',
                       help='部署目标 (production / staging, 默认 production)')
-    p_pr = sub.add_parser('prod-rollback', help='[prod] 用 .bak_<stamp> 回滚到指定历史 deploy')
-    p_pr.add_argument('--to', required=True, help='目标 stamp (从 prod-status 历史里挑)')
-    p_pr.add_argument('--confirm', action='store_true', help='确认执行 (不加则只 dry-run)')
+    p_pr = sub.add_parser('prod-rollback', help='[prod] 回滚到指定历史 deploy (stamp 或 last-good)')
+    p_pr.add_argument('--to', required=True, help='目标 stamp (从 prod-status 历史里挑) 或 last-good (最近 result=success 版本)')
+    p_pr.add_argument('--confirm', action='store_true', help='确认执行 (不加则只 dry-run; 需 APPROVED_ROLLBACK=1)')
+    p_pr.add_argument('--allow-db-forward-only', action='store_true',
+                      help='显式放行 DB 只前滚回滚 (目标/当前发布 migration_phase=contract 时必需; 默认拒绝 exit 2)')
 
     args = p.parse_args()
     handlers = {'init': cmd_init, 'pack': cmd_pack, 'deploy': cmd_deploy,
