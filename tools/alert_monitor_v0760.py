@@ -634,6 +634,68 @@ def check_core_service_err():
     return results
 
 
+def resolve_backup_status_path(override=None) -> str:
+    """备份状态路径: 参数 > BACKUP_STATUS_PATH > deploy_topology production."""
+    if override:
+        return str(override)
+    env_path = os.environ.get('BACKUP_STATUS_PATH', '').strip()
+    if env_path:
+        return env_path
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from tools.lib.backup_ops import backup_status_path
+    env = os.environ.get('DEPLOY_ENV', 'production')
+    return str(backup_status_path(env))
+
+
+def check_backup_status(status_path=None, now=None):
+    """L2 [15min] - 备份状态告警 (A9): 读取 backup_status.json 并评估阈值。
+
+    信号源不来自本机进程，经现有 IM 告警通道外发：
+    - 最近备份失败 / 从未成功
+    - >26h 无 full 备份
+    - >2h 无数据库（hourly db）备份
+    - 异地副本缺失或 sha256 校验失败
+    """
+    try:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from tools.lib.backup_ops import evaluate_backup_health
+        path = resolve_backup_status_path(status_path)
+        status = {}
+        if os.path.exists(path):
+            try:
+                with open(path, 'r', encoding='utf-8') as fh:
+                    loaded = json.load(fh)
+                if isinstance(loaded, dict):
+                    status = loaded
+            except Exception:
+                status = {}
+        alerts = evaluate_backup_health(status, now=now)
+    except Exception as exc:
+        return [{'name': 'backup_status:runner', 'ok': False,
+                 'msg': f'{type(exc).__name__}: {str(exc)[:200]}'}]
+
+    if not alerts:
+        return [{
+            'name': 'backup_status',
+            'ok': True,
+            'msg': f"backup healthy: last_success_at={status.get('last_success_at')} "
+                   f"offsite_copied={status.get('offsite_copied')}",
+        }]
+    results = []
+    for alert in alerts:
+        results.append({
+            'name': f"backup:{alert.get('id')}",
+            'ok': False,
+            'msg': f"[{alert.get('severity')}] {alert.get('summary')}: {alert.get('detail')}"[:500],
+            'extra': alert,
+        })
+    return results
+
+
 # ============================================================
 # 检查注册表
 # ============================================================
@@ -647,6 +709,7 @@ CHECKS = {
     'disk_errors':       {'fn': check_disk_errors,        'interval_sec': 900,  'severity': 'P0'},   # 15min
     'disk_check':        {'fn': check_disk_check,         'interval_sec': 1800, 'severity': 'P0'},   # 30min
     'disk_usage':        {'fn': check_disk_usage,         'interval_sec': 1800, 'severity': 'P0'},   # 30min
+    'backup_status':     {'fn': check_backup_status,      'interval_sec': 900,  'severity': 'P1'},   # 15min (A9)
 }
 
 

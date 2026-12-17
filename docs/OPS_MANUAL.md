@@ -86,7 +86,16 @@ python tools/validate_deploy_topology.py
 python scripts/check_rules_consistency.py --strict
 ```
 
-## 7. 废弃说明
+## 7. 备份与恢复演练（A9）
+
+- 环境事实（备份根目录、异地副本目录、状态目录、DB 路径/后端）统一由拓扑派生：
+  `python3 tools/lib/backup_ops.py topology-env --env production`。
+- 备份执行：`scripts/backup.sh --type full|db|app|config [--retention N]`。成功/失败均写入状态目录下 `backup_status.json`（含 `sha256`、大小、后端、保留策略、最近 full/db 成功时间、`offsite_copied/offsite_artifact/offsite_sha256`）；产物同时复制到拓扑异地目录并校验 sha256。
+- 定时任务：`bash scripts/backup-scheduler.sh install|remove|status|check`（`--check` 只读校验）。安装后校验 cron 文件权限 0644/属主 root、计划语法、包含 full+db+周期演练任务，并写 `backup_scheduler_status.json`。
+- 恢复演练：`python3 scripts/recover_db.py --drill --report var/drills/<date>-restore-drill.json`（SQLite 临时副本恢复 + `integrity_check`；PG 临时库恢复 + 行数比对），报告记录实测 RTO/RPO、校验结果与后端；周期任务每月归档到 `var/drills/`。
+- 告警：`tools/alert_monitor_v0760.py` 的 `backup_status` 检查（15min）读取 `backup_status.json`，超过阈值（>26h 无 full、>2h 无 db、最近失败、异地副本缺失/sha 不一致）走现有告警通道外发；可用 `BACKUP_STATUS_PATH` 覆盖状态文件路径。
+
+## 8. 废弃说明
 
 - `config/environment/server-prod.toml` 已标 DEPRECATED，仅为旧 shell 脚本只读兼容保留；新代码禁止读取，迁移目标为拓扑 CLI。
 - 旧的固定 worktree/端口约定不再作为操作依据；worktree 使用临时端口由 `AGENT_PORT` 分配，端口真源见 `scripts/ports.json`（本地开发）与部署拓扑（staging/production）。

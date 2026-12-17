@@ -9,14 +9,25 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(dirname "$SCRIPT_DIR")"
-BACKUP_DIR="${BACKUP_DIR:-/opt/app/backups}"
+export BACKUP_ENV="${BACKUP_ENV:-production}"
 LOG_DIR="${APP_DIR}/logs"
 CONFIG_FILE="${SCRIPT_DIR}/backup.conf"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+BACKUP_OPS="${APP_DIR}/tools/lib/backup_ops.py"
+TOPOLOGY_ENV="${BACKUP_ENV:-production}"
 
 # 公共 helper: 后端分派 / pg_ops CLI（唯一入口）
 source "${SCRIPT_DIR}/lib/pg_ops_common.sh"
 
-# 加载配置
+# [A9] 环境事实（备份目录/异地目录/状态目录/DB 路径/后端）统一来自拓扑
+if command -v "$PYTHON_BIN" >/dev/null 2>&1 && [[ -f "$BACKUP_OPS" ]]; then
+    eval "$("$PYTHON_BIN" "$BACKUP_OPS" topology-env --env "$TOPOLOGY_ENV")"
+fi
+BACKUP_DIR="${BACKUP_DIR:-${TOPOLOGY_BACKUP_ROOT:-/opt/app/backups}}"
+BACKUP_OFFSITE_DIR="${BACKUP_OFFSITE_DIR:-${TOPOLOGY_BACKUP_OFFSITE_ROOT:-}}"
+DB_PATH_TOPOLOGY="${TOPOLOGY_DB_PATH:-}"
+
+# 加载配置（backup.conf 仅放可调策略，不硬编码路径/环境事实）
 if [[ -f "$CONFIG_FILE" ]]; then
     source "$CONFIG_FILE"
 fi
@@ -149,9 +160,18 @@ init_backup_dir() {
     chmod 755 "${BACKUP_DIR}"
 }
 
-# 获取数据库路径
+# 获取数据库路径（优先拓扑 db_path）
 get_db_path() {
-    local db_paths=(
+    if [[ -n "$DB_PATH_TOPOLOGY" && -f "$DB_PATH_TOPOLOGY" ]]; then
+        echo "$DB_PATH_TOPOLOGY"
+        return 0
+    fi
+
+    local db_paths=()
+    if [[ -n "${DB_PATHS+x}" ]]; then
+        db_paths+=("${DB_PATHS[@]}")
+    fi
+    db_paths+=(
         "${APP_DIR}/data/app.db"
         "${APP_DIR}/admin/data/app.db"
         "${APP_DIR}/meta/data/architecture.db"
@@ -199,6 +219,7 @@ backup_database_pg() {
     fi
 
     printf '%s\n' "$result" > "${BACKUP_DIR}/metadata/${db_backup_name}.meta"
+    DB_ARTIFACT="$db_backup_path"
     log_success "PostgreSQL 数据库已备份: $db_backup_path"
 }
 
@@ -233,9 +254,11 @@ backup_database_sqlite() {
                 rm -f "${BACKUP_DIR}/db/temp_${timestamp}.db"
                 ;;
         esac
+        DB_ARTIFACT="$compressed_path"
         log_success "数据库已备份并压缩: $compressed_path"
     else
         sqlite3 "$db_path" ".backup '$db_backup_path'"
+        DB_ARTIFACT="$db_backup_path"
         log_success "数据库已备份: $db_backup_path"
     fi
 
@@ -290,6 +313,7 @@ backup_application() {
             final_path="${app_backup_path}.${ext}"
         fi
 
+        APP_ARTIFACT="$final_path"
         log_success "应用数据已备份: $final_path"
 
         # 记录备份元数据
@@ -304,7 +328,8 @@ backup_application() {
 }
 EOF
     else
-        log_warn "未找到应用目录进行备份"
+        log_error "应用数据备份失败：未生成产物"
+        return 1
     fi
 }
 
@@ -332,6 +357,7 @@ backup_config() {
         tar -cf "$config_backup_path" -C "$APP_DIR" config scripts 2>/dev/null || true
 
         if [[ -f "$config_backup_path" ]]; then
+            CONFIG_ARTIFACT="$config_backup_path"
             log_success "配置已备份: $config_backup_path"
 
             cat > "${BACKUP_DIR}/metadata/config_${timestamp}.meta" << EOF
@@ -342,9 +368,13 @@ backup_config() {
     "size_bytes": $(stat -c%s "$config_backup_path")
 }
 EOF
+        else
+            log_error "配置备份失败：未生成产物"
+            return 1
         fi
     else
-        log_warn "未找到配置目录进行备份"
+        log_error "未找到配置目录进行备份"
+        return 1
     fi
 }
 
@@ -364,7 +394,7 @@ cleanup_old_backups() {
         if [[ $days_old -gt $RETENTION_DAYS ]]; then
             rm -f "$file" "${file%.${BACKUP_COMPRESSION}}.meta" 2>/dev/null || true
             log_info "已删除过期备份: $file"
-            ((deleted_count++))
+            deleted_count=$((deleted_count + 1))
         fi
     done < <(find "${BACKUP_DIR}/db" -type f \( -name "*.sql*" -o -name "*.db*" -o -name "*.pgdump*" \) -print0 2>/dev/null)
 
@@ -377,7 +407,7 @@ cleanup_old_backups() {
         if [[ $days_old -gt $RETENTION_DAYS ]]; then
             rm -f "$file" "${file%.tar*}.meta" 2>/dev/null || true
             log_info "已删除过期应用备份: $file"
-            ((deleted_count++))
+            deleted_count=$((deleted_count + 1))
         fi
     done < <(find "${BACKUP_DIR}/app" -type f -name "*.tar*" -print0 2>/dev/null)
 
@@ -389,7 +419,7 @@ cleanup_old_backups() {
 
         if [[ $days_old -gt $RETENTION_DAYS ]]; then
             rm -f "$file"
-            ((deleted_count++))
+            deleted_count=$((deleted_count + 1))
         fi
     done < <(find "${BACKUP_DIR}/metadata" -type f -name "*.meta" -print0 2>/dev/null)
 
@@ -456,6 +486,48 @@ generate_report() {
     echo "$report_file"
 }
 
+# [A9] 记录 backup_status.json（成功：产物 + sha256 + 异地副本校验；失败：trap ERR）
+DB_ARTIFACT=""
+APP_ARTIFACT=""
+CONFIG_ARTIFACT=""
+
+record_backup_failure_trap() {
+    local rc=$?
+    trap - ERR
+    set +e
+    local backend="unknown"
+    backend=$(resolve_db_backend 2>/dev/null || echo "unknown")
+    "$PYTHON_BIN" "$BACKUP_OPS" record-backup \
+        --env "$TOPOLOGY_ENV" --type "$BACKUP_TYPE" --result failure \
+        --backend "$backend" --retention "$RETENTION_DAYS" \
+        --error "backup.sh failed (type=${BACKUP_TYPE}, rc=${rc})" >/dev/null 2>&1 || true
+    exit "$rc"
+}
+
+record_backup_success() {
+    local artifact="$1"
+    local subdir="$2"
+    if [[ -z "$artifact" || ! -f "$artifact" ]]; then
+        log_warn "未找到可记录的备份产物，跳过 backup_status.json 更新"
+        return 0
+    fi
+    local backend=""
+    backend=$(resolve_db_backend 2>/dev/null || echo "${TOPOLOGY_BACKEND:-sqlite}")
+    local offsite_args=()
+    if [[ -n "$BACKUP_OFFSITE_DIR" ]]; then
+        offsite_args=(--offsite-root "$BACKUP_OFFSITE_DIR" --offsite-subdir "$subdir")
+    fi
+    if "$PYTHON_BIN" "$BACKUP_OPS" record-backup \
+        --env "$TOPOLOGY_ENV" --type "$BACKUP_TYPE" \
+        --artifact "$artifact" --backend "$backend" \
+        --retention "$RETENTION_DAYS" \
+        ${offsite_args[@]+"${offsite_args[@]}"} >/dev/null; then
+        log_info "备份状态已记录: backup_status.json"
+    else
+        log_warn "backup_status.json 记录失败"
+    fi
+}
+
 # 主函数
 main() {
     local start_time=$(date +%s)
@@ -476,9 +548,9 @@ main() {
 
     case "$BACKUP_TYPE" in
         full)
-            [[ "$ENABLE_DB_BACKUP" == "true" ]] && backup_database
-            [[ "$ENABLE_APP_BACKUP" == "true" ]] && backup_application
-            [[ "$ENABLE_LOG_BACKUP" == "true" ]] && backup_config
+            if [[ "$ENABLE_DB_BACKUP" == "true" ]]; then backup_database; fi
+            if [[ "$ENABLE_APP_BACKUP" == "true" ]]; then backup_application; fi
+            if [[ "$ENABLE_LOG_BACKUP" == "true" ]]; then backup_config; fi
             ;;
         db)
             backup_database
@@ -507,8 +579,34 @@ main() {
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     echo ""
 
-    generate_report
+    local report_file
+    report_file=$(generate_report)
     log_info "备份报告: $report_file"
+
+    local primary_artifact=""
+    local offsite_subdir="db"
+    case "$BACKUP_TYPE" in
+        full)
+            if [[ -n "$DB_ARTIFACT" ]]; then
+                primary_artifact="$DB_ARTIFACT"; offsite_subdir="db"
+            elif [[ -n "$APP_ARTIFACT" ]]; then
+                primary_artifact="$APP_ARTIFACT"; offsite_subdir="app"
+            elif [[ -n "$CONFIG_ARTIFACT" ]]; then
+                primary_artifact="$CONFIG_ARTIFACT"; offsite_subdir="config"
+            fi
+            ;;
+        db)
+            primary_artifact="$DB_ARTIFACT"; offsite_subdir="db"
+            ;;
+        app)
+            primary_artifact="$APP_ARTIFACT"; offsite_subdir="app"
+            ;;
+        config)
+            primary_artifact="$CONFIG_ARTIFACT"; offsite_subdir="config"
+            ;;
+    esac
+    record_backup_success "$primary_artifact" "$offsite_subdir"
 }
 
+trap record_backup_failure_trap ERR
 main
