@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 8a6831eef5ee
+version: e16a1c82d000
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 95
-  covered: 95
+  total: 106
+  covered: 106
   uncovered: []
 objects:
   absence_certification:
@@ -754,6 +754,265 @@ objects:
         - target_object_id
         - target_object_type
         - target_revision_no
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_after_sale:
+    schema: channel_after_sale.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      closed:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - actual_refund_amount
+        - applied_amount
+        - external_status
+        - items_mapping
+        - return_tracking_no
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_inbound_event:
+    schema: channel_inbound_event.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      failed:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      ignored:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      processed:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      processing:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      received:
+        readonly:
+        - event_type
+        - external_event_id
+        - occurred_at
+        - payload
+        - payload_hash
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_order_ext:
+    schema: channel_order_ext.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - address_cipher_ref
+        - buyer_id
+        - buyer_nickname
+        - external_order_no
+        - external_status
+        - external_status_updated_at
+        - invoice_info
+        - is_pre_sale
+        - platform_commission_amount
+        - platform_discount_amount
+        - platform_fee_summary
+        - pre_sale_ship_at
+        - promised_ship_at
+        - raw_order_id
+        - receiver_address_mask
+        - receiver_name_mask
+        - receiver_phone_mask
+        - sales_order_id
+        - ship_deadline_at
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_order_raw:
+    schema: channel_order_raw.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      ignored:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      mapped:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      parsed:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      received:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - external_order_no
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      superseded:
+        readonly:
+        - error_code
+        - error_message
+        - external_order_no
+        - external_status
+        - parse_status
+        - raw_payload
+        - raw_payload_hash
+        - raw_payload_version
+        - raw_type
+        - sales_order_id
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_settlement_bill:
+    schema: channel_settlement_bill.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      confirmed:
+        readonly:
+        - bill_no
+        - bill_type
+        - confirmed_at
+        - currency_code
+        - difference_count
+        - fee_amount
+        - import_batch_no
+        - line_count
+        - matched_at
+        - period_end
+        - period_start
+        - refund_amount
+        - remark
+        - shop_id
+        - source_file_hash
+        - source_file_ref
+        - status
+        - subsidy_amount
+        - total_amount
+        hidden: []
+        required: []
+        writable_fields: []
+  channel_shop:
+    schema: channel_shop.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      disabled:
+        readonly:
+        - auth_token_ref
+        - auth_type
+        - channel_code
+        - connection_id
+        - default_location_id
+        - default_return_location_id
+        - external_shop_id
+        - return_address_id
+        - settlement_account_ref
+        - shop_name
+        - status_mapping
+        - sync_config
+        - waybill_account_ref
         hidden: []
         required: []
         writable_fields: []
@@ -1559,6 +1818,26 @@ objects:
         - order_no
         - planned_date
         - to_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+  delivery_restriction:
+    schema: delivery_restriction.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - carrier_id
+        - reason
+        - region_code
+        - region_level
+        - region_name
+        - restriction_type
+        - service_code
+        - valid_from
+        - valid_to
         hidden: []
         required: []
         writable_fields: []
@@ -2908,6 +3187,141 @@ objects:
         - item_type
         - name
         - structure_role
+        hidden: []
+        required: []
+        writable_fields: []
+  location_fulfillment_profile:
+    schema: location_fulfillment_profile.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      disabled:
+        readonly:
+        - cutoff_time
+        - daily_capacity_qty
+        - default_carrier_id
+        - default_display_lock_qty
+        - default_safety_buffer_qty
+        - effective_from
+        - effective_to
+        - handling_time_minutes
+        - is_bopis_enabled
+        - is_curbside_enabled
+        - is_exchange_receive_enabled
+        - is_instant_delivery_enabled
+        - is_return_center_enabled
+        - is_ship_from_store_enabled
+        - location_id
+        - max_open_orders
+        - org_id
+        - ownership_type
+        - priority
+        - return_address_id
+        - return_to_location_id
+        - share_policy
+        hidden: []
+        required: []
+        writable_fields: []
+      paused:
+        readonly:
+        - cutoff_time
+        - daily_capacity_qty
+        - default_carrier_id
+        - default_display_lock_qty
+        - default_safety_buffer_qty
+        - effective_from
+        - effective_to
+        - handling_time_minutes
+        - is_bopis_enabled
+        - is_curbside_enabled
+        - is_exchange_receive_enabled
+        - is_instant_delivery_enabled
+        - is_return_center_enabled
+        - is_ship_from_store_enabled
+        - location_id
+        - max_open_orders
+        - org_id
+        - ownership_type
+        - priority
+        - return_address_id
+        - return_to_location_id
+        - share_policy
+        hidden: []
+        required: []
+        writable_fields: []
+  member_account:
+    schema: member_account.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      closed:
+        readonly:
+        - growth_total
+        - home_location_id
+        - party_id
+        - points_balance
+        - primary_phone
+        - register_channel
+        - tier_id
+        hidden: []
+        required: []
+        writable_fields: []
+      merged:
+        readonly:
+        - growth_total
+        - home_location_id
+        - party_id
+        - points_balance
+        - primary_phone
+        - register_channel
+        - tier_id
+        hidden: []
+        required: []
+        writable_fields: []
+  member_consent:
+    schema: member_consent.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      revoked:
+        readonly:
+        - channel
+        - consent_type
+        - evidence_ref
+        - granted_at
+        - member_id
+        - policy_version
+        hidden: []
+        required: []
+        writable_fields: []
+  member_identity:
+    schema: member_identity.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      replaced:
+        readonly:
+        - channel
+        - identity_type
+        - identity_value_hash
+        - identity_value_mask
+        - member_id
+        - shop_id
+        hidden: []
+        required: []
+        writable_fields: []
+      unbound:
+        readonly:
+        - channel
+        - identity_type
+        - identity_value_hash
+        - identity_value_mask
+        - member_id
+        - shop_id
         hidden: []
         required: []
         writable_fields: []

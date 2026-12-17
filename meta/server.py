@@ -575,6 +575,15 @@ def create_app(db_path=None):
         from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
         enhance_audit_log(db_path)
 
+    # [全渠道 O-C1-T1] 售后退款端口必须注入（G-GEN-3，fail-closed）
+    from meta.services.sales_order_refund_service import get_refund_port
+    from meta.api.omni_after_sale_api import init_services as init_omni_after_sale_services
+    init_omni_after_sale_services(data_source, refund_port=get_refund_port())
+
+    # [全渠道 O4-T2 2026-12-16] 会员账户 / OneID 身份服务注入
+    from meta.api.member_api import init_services as init_member_services
+    init_member_services(data_source)
+
     from meta.services.async_audit_writer import async_audit_writer
     async_audit_writer.set_data_source(data_source)
 
@@ -1302,6 +1311,23 @@ def create_app(db_path=None):
     # [零售 D11 R1.5 2026-12-14] 门店可营业状态只读（POS 开单前置，D-7）。
     from meta.api.retail_api import retail_bp
     app.register_blueprint(retail_bp)
+
+    # [全渠道 D12 O1 2026-12-15] 门店履约档案 / 策略 / ATP / 锁生命周期。
+    from meta.api.omni_api import omni_bp, omni_compat_bp
+    app.register_blueprint(omni_bp)
+    app.register_blueprint(omni_compat_bp)
+
+    # [B2C 电商 P0 2026-12-15] 渠道店铺 / 入站 / 原始单 / 货品映射 / 异常读模型。
+    from meta.api.ecommerce_api import ecommerce_bp
+    app.register_blueprint(ecommerce_bp)
+
+    # [全渠道 D12 O3 2026-12-16] 通退通换：统一售后入口 / 策略预判 / 验货 / 退款 / 平台协同。
+    from meta.api.omni_after_sale_api import omni_after_sale_bp
+    app.register_blueprint(omni_after_sale_bp)
+
+    # [全渠道 O4-T2 2026-12-16] 会员账户 / OneID 身份：注册 / 绑定 / 合并 / 拆分 / 状态。
+    from meta.api.member_api import member_bp
+    app.register_blueprint(member_bp)
 
     # [DECORATIVE] v3.16: DB 损坏预防 3 大方案端点
     from meta.api.db_admin_api import db_admin_bp

@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
-    tenant_condition, tenant_exists, tenant_insert_parts, tenant_values_parts)
+    tenant_condition, tenant_exists, tenant_insert_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -133,13 +133,12 @@ class SecurityMemberExceptionService:
         columns = ['user_id', 'org_id', 'reason', 'expires_at']
         values: List[Any] = [user_id, org_id, reason_text, expires_text]
         col_suffix, tid = tenant_insert_parts(self.ds, TABLE, tenant_id=tenant)
-        val_suffix, _ = tenant_values_parts(self.ds, TABLE, tenant_id=tenant)
         if col_suffix:
             values.extend(tid)
         placeholders = ', '.join('?' for _ in values)
         cursor = self.ds.execute(
             f'INSERT INTO {TABLE} ({", ".join(columns)}{col_suffix}) '
-            f'VALUES ({placeholders}{val_suffix})', values)
+            f'VALUES ({placeholders})', values)
         row = {
             'id': getattr(cursor, 'lastrowid', None),
             'user_id': user_id,

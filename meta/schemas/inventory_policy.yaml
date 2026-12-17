@@ -1,0 +1,617 @@
+# 库存策略配置 (inventory_policy) — 全渠道 O1 · 四层库存解耦参数
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §0.5 / §2.3 / §11.3
+# 边界:
+#   - 只存四层库存解耦参数，不存库存数量、不存配额占用流水
+#   - 匹配算法（作用域兼容 + specificity 得分 + 逐字段回落）在 omni_policy_service 单点实现
+
+id: inventory_policy
+name: 库存策略配置
+table_name: inventory_policies
+description: 展示锁/安全缓冲/可售比例/同步缓冲/软锁 TTL/离线优先 等库存策略参数
+display_name_field: policy_name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 全渠道库存策略参数配置
+  category: business_object
+  business_key: [policy_name]
+  aliases:
+    - 库存策略
+    - 库存策略配置
+    - Inventory Policy
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_inventory_policy_scope_exclusive
+    actions: [crud_create, crud_update]
+  - name: omni_inventory_policy_params_present
+    actions: [crud_create, crud_update]
+  - name: omni_inventory_policy_channel_location
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: policy_name
+    name: 策略名称
+    type: string
+    db_column: policy_name
+    max_length: 100
+    required: true
+    description: 库存策略名称
+    semantics:
+      meaning: 策略名称
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: channel
+    name: 适用渠道
+    type: string
+    db_column: channel
+    max_length: 20
+    required: true
+    default: all
+    enum_values: [all, b2b, retail, ecommerce]
+    description: 适用渠道（与 sales_order_channel 同枚举语义，增加 all 通配）
+    semantics:
+      meaning: 适用渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: omni_channel
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: location_id
+    name: 门店/仓
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 指定门店/仓（可空，与 location_group_id 互斥）
+    semantics:
+      meaning: 作用门店/仓
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: location_group_id
+    name: 地点组
+    type: integer
+    db_column: location_group_id
+    nullable: true
+    description: 指定地点组（可空，与 location_id 互斥）
+    semantics:
+      meaning: 作用地点组
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 指定物料（可空，与 category_id 互斥）
+    semantics:
+      meaning: 作用物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: category_id
+    name: 品类
+    type: integer
+    db_column: category_id
+    nullable: true
+    description: 指定品类（可空，与 item_id 互斥）
+    semantics:
+      meaning: 作用品类
+      display:
+        type: association
+        target_type: item_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: item_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: item_group
+      multiple: false
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 匹配优先级（同精度按 id 升序）
+    semantics:
+      meaning: 匹配优先级
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    required: true
+    description: 策略生效起始日期
+    semantics:
+      meaning: 生效起始日期
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 策略失效日期（空=长期）
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: is_enabled
+    required: true
+    default: true
+    description: 是否启用
+    semantics:
+      meaning: 启用开关
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: display_lock_qty
+    name: 展示锁数量
+    type: number
+    db_column: display_lock_qty
+    nullable: true
+    description: 展示锁定固定数量（≥0）
+    semantics:
+      meaning: 展示锁定固定数量
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: display_lock_ratio
+    name: 展示锁比例
+    type: number
+    db_column: display_lock_ratio
+    nullable: true
+    description: 展示锁定占在架比例（0–1，与固定量取大）
+    semantics:
+      meaning: 展示锁定比例
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: safety_buffer_qty
+    name: 安全缓冲数量
+    type: number
+    db_column: safety_buffer_qty
+    nullable: true
+    description: 安全缓冲固定数量（≥0）
+    semantics:
+      meaning: 安全缓冲固定数量
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: safety_buffer_ratio
+    name: 安全缓冲比例
+    type: number
+    db_column: safety_buffer_ratio
+    nullable: true
+    description: 安全缓冲占在架比例（0–1）
+    semantics:
+      meaning: 安全缓冲比例
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: safety_buffer_days
+    name: 动态安全缓冲天数
+    type: number
+    db_column: safety_buffer_days
+    nullable: true
+    description: 按近 N 日日均动销天数折算安全缓冲（≥0）
+    semantics:
+      meaning: 动态安全缓冲天数
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: sellable_ratio
+    name: 可售比例
+    type: number
+    db_column: sellable_ratio
+    nullable: true
+    description: 可参与全渠道的门店/渠道库存可售比例（0–1）
+    semantics:
+      meaning: 可售比例
+    ui:
+      widget: number
+      fieldGroup: 四层库存参数
+      fieldGroupPosition: 30
+
+  - id: sync_buffer_qty
+    name: 渠道同步缓冲
+    type: number
+    db_column: sync_buffer_qty
+    required: true
+    default: 0
+    description: 上报平台可售 = max(0, ATP - sync_buffer_qty)
+    semantics:
+      meaning: 渠道同步缓冲数量
+    ui:
+      widget: number
+      fieldGroup: 渠道同步参数
+      fieldGroupPosition: 35
+
+  - id: off_shelf_threshold_qty
+    name: 下架阈值
+    type: number
+    db_column: off_shelf_threshold_qty
+    nullable: true
+    description: 可售跌破该值触发渠道下架/停售任务（空=不触发）
+    semantics:
+      meaning: 渠道下架阈值
+    ui:
+      widget: number
+      fieldGroup: 渠道同步参数
+      fieldGroupPosition: 35
+
+  - id: soft_lock_ttl_minutes
+    name: 软锁 TTL(分钟)
+    type: integer
+    db_column: soft_lock_ttl_minutes
+    required: true
+    default: 30
+    description: 下单未支付软锁 TTL（1–1440）
+    semantics:
+      meaning: 软锁有效期（分钟）
+    ui:
+      widget: number
+      fieldGroup: 库存锁定参数
+      fieldGroupPosition: 40
+
+  - id: is_offline_priority
+    name: 离线成交优先
+    type: boolean
+    db_column: is_offline_priority
+    required: true
+    default: true
+    description: 离线 POS 物理成交优先于线上软锁（规格字段 offline_priority）
+    semantics:
+      meaning: 离线成交优先开关
+    ui:
+      widget: switch
+      fieldGroup: 库存锁定参数
+      fieldGroupPosition: 40
+
+  - id: allocation_rule_id
+    name: 渠道配额规则
+    type: integer
+    db_column: allocation_rule_id
+    nullable: true
+    description: 关联的渠道配额规则（G5 真源；本表不存配额上限）
+    semantics:
+      meaning: 关联渠道配额规则
+      display:
+        type: association
+        target_type: inventory_allocation_rule
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: inventory_allocation_rule
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: inventory_allocation_rule
+      multiple: false
+      clearable: true
+      fieldGroup: 库存锁定参数
+      fieldGroupPosition: 40
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    max_length: 500
+    nullable: true
+    description: 策略说明
+    semantics:
+      meaning: 策略说明
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: inventory_policy_location
+    name: 门店/仓
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 门店/仓引用（可空）
+  - id: inventory_policy_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 物料引用（可空）
+  - id: inventory_policy_category
+    name: 品类
+    type: reference
+    target: item_group
+    source_field: category_id
+    target_field: id
+    cardinality: N:1
+    description: 品类引用（可空）
+  - id: inventory_policy_allocation_rule
+    name: 渠道配额规则
+    type: reference
+    target: inventory_allocation_rule
+    source_field: allocation_rule_id
+    target_field: id
+    cardinality: N:1
+    description: 渠道配额规则引用（可空）
+
+indexes:
+  - name: idx_ip_scope
+    fields: [channel, item_id, category_id, location_id, location_group_id]
+    unique: false
+  - name: idx_ip_enabled_valid
+    fields: [is_enabled, valid_from, valid_to]
+    unique: false
+  - name: idx_ip_priority
+    fields: [priority, id]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 库存策略配置
+    columns:
+      - field: policy_name
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: channel
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: location_id
+        width: 180
+        render_as: association
+        target_type: location
+        display_field: name
+      - field: item_id
+        width: 180
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: category_id
+        width: 160
+        render_as: association
+        target_type: item_group
+        display_field: name
+      - field: priority
+        width: 90
+      - field: is_enabled
+        width: 90
+      - field: valid_from
+        width: 120
+  form:
+    title: 库存策略配置
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [policy_name, channel, priority]
+          - fields: [valid_from, valid_to, is_enabled]
+          - fields: [description]
+      - title: 适用范围
+        columns:
+          - fields: [location_id, location_group_id]
+          - fields: [item_id, category_id]
+      - title: 四层库存参数
+        columns:
+          - fields: [display_lock_qty, display_lock_ratio]
+          - fields: [safety_buffer_qty, safety_buffer_ratio, safety_buffer_days]
+          - fields: [sellable_ratio]
+      - title: 渠道同步与锁定
+        columns:
+          - fields: [sync_buffer_qty, off_shelf_threshold_qty]
+          - fields: [soft_lock_ttl_minutes, is_offline_priority]
+          - fields: [allocation_rule_id]
+  detail:
+    layout: tabs
+    title: 库存策略配置详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [policy_name, channel, priority, valid_from, valid_to, is_enabled, description]
+      - id: scope
+        label: 适用范围
+        type: fields
+        fields: [location_id, location_group_id, item_id, category_id]
+      - id: params
+        label: 参数
+        type: fields
+        fields: [display_lock_qty, display_lock_ratio, safety_buffer_qty, safety_buffer_ratio, safety_buffer_days, sellable_ratio, sync_buffer_qty, off_shelf_threshold_qty, soft_lock_ttl_minutes, is_offline_priority, allocation_rule_id]
+
+category_config:
+  create_permission: inventory_policy:create
+  update_permission: inventory_policy:update
+  delete_permission: inventory_policy:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - inventory_policy:read
+    - inventory_policy:create
+    - inventory_policy:update
+    - inventory_policy:delete

@@ -6,5 +6,6 @@ FR-003 越层归位后，只在 L1 保留 `case_service_grc` / `delivery_discrep
 """
 from meta.services.case_executors import case_service_grc  # noqa: F401
 from meta.services.case_executors import delivery_discrepancy  # noqa: F401
+from meta.services.case_executors import omni_after_sale  # noqa: F401
 
-__all__ = ['case_service_grc', 'delivery_discrepancy']
+__all__ = ['case_service_grc', 'delivery_discrepancy', 'omni_after_sale']

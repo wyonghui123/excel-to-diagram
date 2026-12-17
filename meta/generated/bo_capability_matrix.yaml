@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: 5ee7b44caece
-generated_at: '2026-12-16T02:09:37Z'
+version: 81d7b5c42ce6
+generated_at: '2026-12-17T00:02:49Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 514
-  classified: 514
+  yaml_scanned: 535
+  classified: 535
   unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -1547,7 +1547,7 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 54
+      master_data: 75
       transactional: 2
       configuration: 1
       analytical: 1
@@ -1558,6 +1558,14 @@ archetypes:
     - automation_task
     - batch
     - carrier_capability
+    - channel_after_sale
+    - channel_inbound_event
+    - channel_listing
+    - channel_order_ext
+    - channel_order_raw
+    - channel_settlement_bill
+    - channel_settlement_line
+    - channel_shop
     - configuration
     - consignment_consumption
     - consignment_settlement
@@ -1572,6 +1580,7 @@ archetypes:
     - contract_version
     - customer_consignment_consumption
     - customer_consignment_site
+    - delivery_restriction
     - delivery_slot
     - do_not_rehire
     - employee
@@ -1580,9 +1589,20 @@ archetypes:
     - grir_accrual_run
     - handling_unit
     - inventory_lock
+    - inventory_policy
     - item
     - item_listing
     - item_structure
+    - location_fulfillment_profile
+    - member_account
+    - member_attribution
+    - member_channel_capability
+    - member_consent
+    - member_growth_ledger
+    - member_identity
+    - member_merge_log
+    - member_tier
+    - order_processing_rule
     - person_skill
     - process_instance
     - production_version
@@ -1598,6 +1618,7 @@ archetypes:
     - rebate_settlement_run
     - rebate_volume_snapshot
     - recertification_task
+    - rule_hit_log
     - service_catalog_item
     - store_calendar
     - store_profile
@@ -1612,35 +1633,35 @@ archetypes:
     - work_plan
     capabilities:
       audit:
-        enabled: 58
-        declared: 56
-        total: 58
-        coverage: 58/58
+        enabled: 79
+        declared: 77
+        total: 79
+        coverage: 79/79
       numbering:
         enabled: 0
         declared: 0
-        total: 58
-        coverage: 0/58
+        total: 79
+        coverage: 0/79
       state_machine:
         enabled: 23
         declared: 23
-        total: 58
-        coverage: 23/58
+        total: 79
+        coverage: 23/79
       posting:
         enabled: 3
         declared: 3
-        total: 58
-        coverage: 3/58
+        total: 79
+        coverage: 3/79
       soft_delete:
         enabled: 0
-        declared: 57
-        total: 58
-        coverage: 0/58
+        declared: 78
+        total: 79
+        coverage: 0/79
       revision:
         enabled: 1
         declared: 1
-        total: 58
-        coverage: 1/58
+        total: 79
+        coverage: 1/79
     gaps:
       numbering:
       - attendance_group
@@ -1649,6 +1670,14 @@ archetypes:
       - automation_task
       - batch
       - carrier_capability
+      - channel_after_sale
+      - channel_inbound_event
+      - channel_listing
+      - channel_order_ext
+      - channel_order_raw
+      - channel_settlement_bill
+      - channel_settlement_line
+      - channel_shop
       - configuration
       - consignment_consumption
       - consignment_settlement
@@ -1663,6 +1692,7 @@ archetypes:
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
+      - delivery_restriction
       - delivery_slot
       - do_not_rehire
       - employee
@@ -1671,9 +1701,20 @@ archetypes:
       - grir_accrual_run
       - handling_unit
       - inventory_lock
+      - inventory_policy
       - item
       - item_listing
       - item_structure
+      - location_fulfillment_profile
+      - member_account
+      - member_attribution
+      - member_channel_capability
+      - member_consent
+      - member_growth_ledger
+      - member_identity
+      - member_merge_log
+      - member_tier
+      - order_processing_rule
       - person_skill
       - process_instance
       - production_version
@@ -1689,6 +1730,7 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - rule_hit_log
       - service_catalog_item
       - store_calendar
       - store_profile
@@ -1707,18 +1749,38 @@ archetypes:
       - attribute_definition
       - batch
       - carrier_capability
+      - channel_after_sale
+      - channel_inbound_event
+      - channel_listing
+      - channel_order_ext
+      - channel_order_raw
+      - channel_settlement_bill
+      - channel_settlement_line
+      - channel_shop
       - contract_clause_snapshot
       - contract_link
       - customer_consignment_site
+      - delivery_restriction
       - delivery_slot
       - do_not_rehire
       - employee
       - external_worker
       - handling_unit
       - inventory_lock
+      - inventory_policy
       - item
       - item_listing
       - item_structure
+      - location_fulfillment_profile
+      - member_account
+      - member_attribution
+      - member_channel_capability
+      - member_consent
+      - member_growth_ledger
+      - member_identity
+      - member_merge_log
+      - member_tier
+      - order_processing_rule
       - person_skill
       - production_version
       - project
@@ -1728,6 +1790,7 @@ archetypes:
       - rate_card
       - rebate_volume_snapshot
       - recertification_task
+      - rule_hit_log
       - service_catalog_item
       - store_calendar
       - store_profile
@@ -1744,6 +1807,14 @@ archetypes:
       - automation_task
       - batch
       - carrier_capability
+      - channel_after_sale
+      - channel_inbound_event
+      - channel_listing
+      - channel_order_ext
+      - channel_order_raw
+      - channel_settlement_bill
+      - channel_settlement_line
+      - channel_shop
       - configuration
       - consignment_consumption
       - consignment_settlement
@@ -1758,6 +1829,7 @@ archetypes:
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
+      - delivery_restriction
       - delivery_slot
       - do_not_rehire
       - employee
@@ -1765,9 +1837,20 @@ archetypes:
       - freight_order
       - handling_unit
       - inventory_lock
+      - inventory_policy
       - item
       - item_listing
       - item_structure
+      - location_fulfillment_profile
+      - member_account
+      - member_attribution
+      - member_channel_capability
+      - member_consent
+      - member_growth_ledger
+      - member_identity
+      - member_merge_log
+      - member_tier
+      - order_processing_rule
       - person_skill
       - process_instance
       - production_version
@@ -1781,6 +1864,7 @@ archetypes:
       - rebate_settlement_calendar
       - rebate_volume_snapshot
       - recertification_task
+      - rule_hit_log
       - service_catalog_item
       - store_calendar
       - store_profile
@@ -1800,6 +1884,14 @@ archetypes:
       - automation_task
       - batch
       - carrier_capability
+      - channel_after_sale
+      - channel_inbound_event
+      - channel_listing
+      - channel_order_ext
+      - channel_order_raw
+      - channel_settlement_bill
+      - channel_settlement_line
+      - channel_shop
       - configuration
       - consignment_consumption
       - consignment_settlement
@@ -1814,6 +1906,7 @@ archetypes:
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
+      - delivery_restriction
       - delivery_slot
       - do_not_rehire
       - employee
@@ -1822,9 +1915,20 @@ archetypes:
       - grir_accrual_run
       - handling_unit
       - inventory_lock
+      - inventory_policy
       - item
       - item_listing
       - item_structure
+      - location_fulfillment_profile
+      - member_account
+      - member_attribution
+      - member_channel_capability
+      - member_consent
+      - member_growth_ledger
+      - member_identity
+      - member_merge_log
+      - member_tier
+      - order_processing_rule
       - person_skill
       - process_instance
       - production_version
@@ -1840,6 +1944,7 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - rule_hit_log
       - service_catalog_item
       - store_calendar
       - store_profile
@@ -1859,6 +1964,14 @@ archetypes:
       - automation_task
       - batch
       - carrier_capability
+      - channel_after_sale
+      - channel_inbound_event
+      - channel_listing
+      - channel_order_ext
+      - channel_order_raw
+      - channel_settlement_bill
+      - channel_settlement_line
+      - channel_shop
       - configuration
       - consignment_consumption
       - consignment_settlement
@@ -1873,6 +1986,7 @@ archetypes:
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
+      - delivery_restriction
       - delivery_slot
       - do_not_rehire
       - employee
@@ -1881,8 +1995,19 @@ archetypes:
       - grir_accrual_run
       - handling_unit
       - inventory_lock
+      - inventory_policy
       - item_listing
       - item_structure
+      - location_fulfillment_profile
+      - member_account
+      - member_attribution
+      - member_channel_capability
+      - member_consent
+      - member_growth_ledger
+      - member_identity
+      - member_merge_log
+      - member_tier
+      - order_processing_rule
       - person_skill
       - process_instance
       - production_version
@@ -1898,6 +2023,7 @@ archetypes:
       - rebate_settlement_run
       - rebate_volume_snapshot
       - recertification_task
+      - rule_hit_log
       - service_catalog_item
       - store_calendar
       - store_profile

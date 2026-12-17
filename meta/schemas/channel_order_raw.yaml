@@ -1,0 +1,415 @@
+# 平台原始单/退款单 (channel_order_raw) — B2C 电商 P0 · staging 证据（版本追加）
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.4 / §11.3
+
+id: channel_order_raw
+name: 渠道原始单
+table_name: channel_order_raws
+description: 平台原始订单/退款单 staging 与证据（按 raw_payload_version 追加，旧版本只读）
+display_name_field: external_order_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 平台原始订单/退款单证据
+  category: business_object
+  business_key: [shop_id, raw_type, external_order_no, raw_payload_version]
+  aliases: [渠道原始单, 平台原始单, Channel Order Raw]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: false
+    fields: business_only
+
+guards:
+  - name: channel_raw_payload_required
+    actions: [crud_create]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: shop_id
+    name: 来源店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 来源店铺
+    semantics:
+      meaning: 来源店铺
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: raw_type
+    name: 原始类型
+    type: string
+    db_column: raw_type
+    max_length: 16
+    required: true
+    default: order
+    enum_values: [order, refund]
+    description: 平台订单 / 平台退款单
+    semantics:
+      meaning: 原始类型
+      filterable: true
+      filter_type: select
+      readonly: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_order_raw_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_order_no
+    name: 平台单号
+    type: string
+    db_column: external_order_no
+    max_length: 64
+    required: true
+    description: 平台订单号/退款单号
+    semantics:
+      meaning: 平台单号
+      filterable: true
+      filter_type: text
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_status
+    name: 平台原始状态
+    type: string
+    db_column: external_status
+    max_length: 64
+    nullable: true
+    description: 平台原始状态（不翻译）
+    semantics:
+      meaning: 平台原始状态
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: raw_payload
+    name: 原始报文
+    type: json
+    db_column: raw_payload
+    required: true
+    description: 平台原始报文完整证据（脱敏/密文引用；写入后不可改）
+    semantics:
+      meaning: 平台原始报文
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      fieldGroup: 报文证据
+      fieldGroupPosition: 20
+  - id: raw_payload_hash
+    name: 报文哈希
+    type: string
+    db_column: raw_payload_hash
+    max_length: 64
+    required: true
+    description: 该版本报文 SHA-256
+    semantics:
+      meaning: 报文哈希
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 报文证据
+      fieldGroupPosition: 20
+  - id: raw_payload_version
+    name: 报文版本
+    type: integer
+    db_column: raw_payload_version
+    required: true
+    default: 1
+    description: 同一原单从 1 递增（版本追加）
+    semantics:
+      meaning: 报文版本
+      filterable: true
+      filter_type: number
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 报文证据
+      fieldGroupPosition: 20
+  - id: parse_status
+    name: 处理状态
+    type: string
+    db_column: parse_status
+    max_length: 16
+    required: true
+    default: received
+    enum_values: [received, parsed, mapped, rejected, ignored, superseded]
+    description: 解析/映射状态（服务驱动）
+    semantics:
+      meaning: 解析状态
+      filterable: true
+      filter_type: select
+      readonly: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_order_raw_parse_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: sales_order_id
+    name: 内部销售单
+    type: integer
+    db_column: sales_order_id
+    nullable: true
+    description: 映射后的内部销售单（mapped 时必填）
+    semantics:
+      meaning: 内部销售单引用
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: error_code
+    name: 失败原因码
+    type: string
+    db_column: error_code
+    max_length: 64
+    nullable: true
+    description: ITEM_MAPPING_MISSING / ADDRESS_DECRYPT_FAILED / STATUS_UNKNOWN
+    semantics:
+      meaning: 失败原因码
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: error_message
+    name: 失败详情
+    type: string
+    db_column: error_message
+    max_length: 500
+    nullable: true
+    description: 失败详情（不含明文 PII）
+    semantics:
+      meaning: 失败详情
+    ui:
+      widget: textarea
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: retry_count
+    name: 重试次数
+    type: integer
+    db_column: retry_count
+    required: true
+    default: 0
+    description: 解析/映射重试次数
+    semantics:
+      meaning: 重试次数
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: fetch_batch_no
+    name: 拉取批次号
+    type: string
+    db_column: fetch_batch_no
+    max_length: 64
+    nullable: true
+    description: 拉取批次号
+    semantics:
+      meaning: 拉取批次号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: fetched_at
+    name: 拉取时间
+    type: datetime
+    db_column: fetched_at
+    required: true
+    description: 拉取/接收时间
+    semantics:
+      meaning: 拉取时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_order_raw_shop
+    name: 来源店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 来源店铺引用
+
+indexes:
+  - name: uidx_cor_key
+    fields: [shop_id, raw_type, external_order_no, raw_payload_version]
+    unique: true
+  - name: idx_cor_latest
+    fields: [raw_type, shop_id, external_order_no, raw_payload_version]
+    unique: false
+  - name: idx_cor_parse
+    fields: [parse_status, fetched_at]
+    unique: false
+  - name: idx_cor_sales_order
+    fields: [sales_order_id]
+    unique: false
+  - name: idx_cor_batch
+    fields: [fetch_batch_no]
+    unique: false
+
+field_policies:
+  - id: cor_payload_readonly
+    when:
+      state: [received, parsed, mapped, rejected, ignored, superseded]
+    fields:
+      - shop_id
+      - raw_type
+      - external_order_no
+      - raw_payload
+      - raw_payload_hash
+      - raw_payload_version
+    effect: readonly
+  - id: cor_superseded_readonly
+    when:
+      state: [superseded]
+    fields:
+      - external_status
+      - parse_status
+      - sales_order_id
+      - error_code
+      - error_message
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: false
+  list:
+    detail_mode: drawer
+    title: 渠道原始单
+    columns:
+      - field: shop_id
+        width: 180
+        render_as: association
+        target_type: channel_shop
+        display_field: shop_name
+      - field: raw_type
+        width: 90
+      - field: external_order_no
+        width: 200
+      - field: external_status
+        width: 140
+      - field: raw_payload_version
+        width: 100
+      - field: parse_status
+        width: 110
+      - field: fetched_at
+        width: 160
+  form:
+    title: 渠道原始单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [shop_id, raw_type, external_order_no]
+          - fields: [external_status, parse_status, sales_order_id]
+          - fields: [error_code, error_message, retry_count, fetch_batch_no, fetched_at]
+      - title: 报文证据
+        columns:
+          - fields: [raw_payload_hash, raw_payload_version]
+          - fields: [raw_payload]
+  detail:
+    layout: tabs
+    title: 渠道原始单详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [shop_id, raw_type, external_order_no, external_status, parse_status, sales_order_id, error_code, error_message, retry_count, fetch_batch_no, fetched_at]
+      - id: payload
+        label: 报文证据
+        type: fields
+        fields: [raw_payload_hash, raw_payload_version, raw_payload]
+
+category_config:
+  create_permission: channel_order_raw:create
+  update_permission: channel_order_raw:update
+  delete_permission: channel_order_raw:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_order_raw:read
+    - channel_order_raw:create
+    - channel_order_raw:update
+    - channel_order_raw:delete

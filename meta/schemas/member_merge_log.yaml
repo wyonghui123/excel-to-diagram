@@ -1,0 +1,290 @@
+# 会员合并/拆分/解绑审计 (member_merge_log) — 全渠道 O4 · 只追加
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5.6 / §4.7 / §11.3
+
+id: member_merge_log
+name: 会员合并日志
+table_name: member_merge_logs
+description: 会员合并/拆分/解绑审计日志（只追加；unmerge 还原依据）
+display_name_field: action
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 会员合并日志
+  category: business_object
+  aliases:
+    - 合并审计
+    - 会员合并日志
+    - Member Merge Log
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: false
+
+guards:
+  - name: omni_member_merge_log_append_only
+    actions: [crud_update, crud_delete]
+  - name: omni_member_merge_log_action_required
+    actions: [crud_create]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: action
+    name: 动作
+    type: string
+    db_column: action
+    max_length: 16
+    required: true
+    enum_values: [merge, unmerge, unbind]
+    description: 合并/拆分/解绑
+    semantics:
+      meaning: 动作类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_merge_action
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: survivor_member_id
+    name: 保留账户
+    type: integer
+    db_column: survivor_member_id
+    required: true
+    description: 保留账户（unbind 时=所属会员）
+    semantics:
+      meaning: 保留账户
+      display:
+        type: association
+        target_type: member_account
+        display_field: member_no
+    ui:
+      widget: select
+      relation: member_account
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: merged_member_id
+    name: 被合并账户
+    type: integer
+    db_column: merged_member_id
+    nullable: true
+    description: merge/unmerge 必填
+    semantics:
+      meaning: 被合并/迁出账户
+      display:
+        type: association
+        target_type: member_account
+        display_field: member_no
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: identity_ids
+    name: 涉及身份
+    type: json
+    db_column: identity_ids
+    nullable: true
+    description: identity id 数组
+    semantics:
+      meaning: 涉及身份 ID 数组
+    ui:
+      widget: textarea
+      fieldGroup: 快照
+      fieldGroupPosition: 20
+
+  - id: reason
+    name: 原因
+    type: string
+    db_column: reason
+    max_length: 200
+    required: true
+    description: 操作原因
+    semantics:
+      meaning: 操作原因
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: operator_id
+    name: 操作人
+    type: integer
+    db_column: operator_id
+    nullable: true
+    description: 操作人 user id
+    semantics:
+      meaning: 操作人
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: snapshot
+    name: 操作前快照
+    type: json
+    db_column: snapshot
+    nullable: true
+    description: 账户/身份/余额快照（unmerge 还原依据）
+    semantics:
+      meaning: 操作前快照
+      readonly_always: true
+    ui:
+      widget: textarea
+      read_only: true
+      editable: false
+      fieldGroup: 快照
+      fieldGroupPosition: 20
+
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    required: true
+    description: 发生时间
+    semantics:
+      meaning: 发生时间
+      filterable: true
+      filter_type: datetime
+    ui:
+      widget: datetime
+      fieldGroup: 快照
+      fieldGroupPosition: 20
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+relations:
+  - id: member_merge_log_survivor
+    name: 保留账户
+    type: reference
+    target: member_account
+    source_field: survivor_member_id
+    target_field: id
+    cardinality: N:1
+    description: 保留账户引用（真外键）
+  - id: member_merge_log_merged
+    name: 被合并账户
+    type: reference
+    target: member_account
+    source_field: merged_member_id
+    target_field: id
+    cardinality: N:1
+    description: 被合并账户引用（可空）
+
+indexes:
+  - name: idx_mml_survivor_time
+    fields: [survivor_member_id, occurred_at]
+    unique: false
+  - name: idx_mml_merged
+    fields: [merged_member_id]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: false
+  list:
+    detail_mode: drawer
+    title: 会员合并日志
+    columns:
+      - field: action
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: survivor_member_id
+        width: 150
+        render_as: association
+        target_type: member_account
+        display_field: member_no
+      - field: merged_member_id
+        width: 150
+        render_as: association
+        target_type: member_account
+        display_field: member_no
+      - field: reason
+        width: 200
+      - field: operator_id
+        width: 100
+      - field: occurred_at
+        width: 160
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 会员合并日志
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [action, survivor_member_id, merged_member_id]
+          - fields: [reason, operator_id, occurred_at]
+      - title: 快照
+        columns:
+          - fields: [identity_ids, snapshot]
+  detail:
+    layout: tabs
+    title: 会员合并日志详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [action, survivor_member_id, merged_member_id, reason, operator_id, occurred_at, identity_ids, snapshot]
+
+category_config:
+  create_permission: member_account:update
+  update_permission: member_account:update
+  delete_permission: member_account:update
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_merge_log:read

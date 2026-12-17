@@ -1,0 +1,479 @@
+# 平台结算账单行 (channel_settlement_line) — B2C 电商 P2
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.9 / §11.3
+
+id: channel_settlement_line
+name: 平台结算账单行
+table_name: channel_settlement_lines
+description: 平台账单明细行与内部订单/SKU/售后的匹配结果（只读）
+display_name_field: external_order_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 平台结算账单行
+  category: business_object
+  business_key: [bill_id, line_no]
+  aliases: [账单明细, 对账行, Settlement Line]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: bill_id
+    name: 所属账单
+    type: integer
+    db_column: bill_id
+    required: true
+    description: 结算账单引用
+    semantics:
+      meaning: 所属结算账单
+      filterable: true
+      filter_type: select
+      display:
+        type: association
+        target_type: channel_settlement_bill
+        display_field: bill_no
+    ui:
+      widget: select
+      relation: channel_settlement_bill
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 账单内行号
+    semantics:
+      meaning: 账单行号
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: line_type
+    name: 行类型
+    type: string
+    db_column: line_type
+    max_length: 24
+    required: true
+    enum_values: [order_income, commission, promotion_fee, slot_fee, shipping_insurance, influencer_commission, subsidy, technical_service_fee, refund, other]
+    description: 订单收入/佣金/推广费/坑位费/运费险/达人佣金/补贴/技术服务费/退款/其他
+    semantics:
+      meaning: 账单行类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: settlement_line_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_order_no
+    name: 平台订单号
+    type: string
+    db_column: external_order_no
+    max_length: 64
+    nullable: true
+    description: 平台订单号
+    semantics:
+      meaning: 平台订单号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 平台信息
+      fieldGroupPosition: 20
+  - id: external_after_sale_no
+    name: 平台售后单号
+    type: string
+    db_column: external_after_sale_no
+    max_length: 64
+    nullable: true
+    description: 平台售后单号
+    semantics:
+      meaning: 平台售后单号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 平台信息
+      fieldGroupPosition: 20
+  - id: external_sku_id
+    name: 平台 SKU
+    type: string
+    db_column: external_sku_id
+    max_length: 64
+    nullable: true
+    description: 平台 SKU 编码
+    semantics:
+      meaning: 平台 SKU
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 平台信息
+      fieldGroupPosition: 20
+  - id: qty
+    name: 数量
+    type: number
+    db_column: qty
+    nullable: true
+    description: 数量
+    semantics:
+      meaning: 数量
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 金额与时间
+      fieldGroupPosition: 30
+  - id: amount
+    name: 金额
+    type: number
+    db_column: amount
+    required: true
+    description: 行金额（带符号）
+    semantics:
+      meaning: 行金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 金额与时间
+      fieldGroupPosition: 30
+  - id: occurred_at
+    name: 发生时间
+    type: datetime
+    db_column: occurred_at
+    nullable: true
+    description: 平台交易发生时间
+    semantics:
+      meaning: 发生时间
+      readonly: true
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 金额与时间
+      fieldGroupPosition: 30
+  - id: sales_order_id
+    name: 销售订单
+    type: integer
+    db_column: sales_order_id
+    nullable: true
+    description: 匹配到的销售订单
+    semantics:
+      meaning: 匹配销售订单
+      readonly: true
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: sales_order_line_id
+    name: 销售订单行
+    type: integer
+    db_column: sales_order_line_id
+    nullable: true
+    description: 匹配到的销售订单行
+    semantics:
+      meaning: 匹配销售订单行
+      readonly: true
+      display:
+        type: association
+        target_type: sales_order_line
+        display_field: id
+    ui:
+      widget: select
+      relation: sales_order_line
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: item_id
+    name: 内部 SKU
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 匹配到的内部物料
+    semantics:
+      meaning: 匹配内部物料
+      readonly: true
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: match_status
+    name: 匹配状态
+    type: string
+    db_column: match_status
+    max_length: 16
+    required: true
+    default: unmatched
+    enum_values: [unmatched, matched, difference, ignored]
+    description: 未匹配/已匹配/有差异/忽略
+    semantics:
+      meaning: 匹配状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: settlement_line_match_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: diff_reason
+    name: 差异原因
+    type: string
+    db_column: diff_reason
+    max_length: 200
+    nullable: true
+    description: 匹配差异原因
+    semantics:
+      meaning: 差异原因
+      readonly: true
+    ui:
+      widget: textarea
+      read_only: true
+      clearable: true
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: task_id
+    name: 差异任务
+    type: string
+    db_column: task_id
+    max_length: 40
+    nullable: true
+    description: 差异闭环任务 ID
+    semantics:
+      meaning: 差异任务
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      clearable: true
+      fieldGroup: 匹配结果
+      fieldGroupPosition: 40
+  - id: raw_json
+    name: 原始行 JSON
+    type: json
+    db_column: raw_json
+    nullable: true
+    description: 平台原始账单行 JSON
+    semantics:
+      meaning: 原始行报文
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      clearable: true
+      fieldGroup: 平台信息
+      fieldGroupPosition: 20
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_settlement_line_bill
+    name: 所属账单
+    type: reference
+    target: channel_settlement_bill
+    source_field: bill_id
+    target_field: id
+    cardinality: N:1
+    description: 结算账单引用
+  - id: channel_settlement_line_order
+    name: 销售订单
+    type: reference
+    target: sales_order
+    source_field: sales_order_id
+    target_field: id
+    cardinality: N:1
+    description: 匹配销售订单引用（可空）
+  - id: channel_settlement_line_order_line
+    name: 销售订单行
+    type: reference
+    target: sales_order_line
+    source_field: sales_order_line_id
+    target_field: id
+    cardinality: N:1
+    description: 匹配销售订单行引用（可空）
+  - id: channel_settlement_line_item
+    name: 内部 SKU
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 匹配内部物料引用（可空）
+  - id: channel_settlement_line_task
+    name: 差异任务
+    type: reference
+    target: task
+    source_field: task_id
+    target_field: id
+    cardinality: N:1
+    description: 差异任务引用（可空）
+
+indexes:
+  - name: uidx_csl_line
+    fields: [bill_id, line_no]
+    unique: true
+  - name: idx_csl_order
+    fields: [external_order_no]
+    unique: false
+  - name: idx_csl_sales_order
+    fields: [sales_order_id]
+    unique: false
+  - name: idx_csl_match
+    fields: [match_status]
+    unique: false
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 平台结算账单行
+    columns:
+      - field: bill_id
+        width: 150
+        filterable: true
+        filter_type: select
+      - field: line_no
+        width: 80
+      - field: line_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: external_order_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: external_sku_id
+        width: 140
+      - field: amount
+        width: 110
+      - field: match_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: diff_reason
+        width: 200
+  form:
+    title: 平台结算账单行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [bill_id, line_no, line_type]
+      - title: 平台信息
+        columns:
+          - fields: [external_order_no, external_after_sale_no, external_sku_id]
+          - fields: [raw_json]
+      - title: 金额与时间
+        columns:
+          - fields: [qty, amount, occurred_at]
+      - title: 匹配结果
+        columns:
+          - fields: [sales_order_id, sales_order_line_id, item_id]
+          - fields: [match_status, diff_reason, task_id]
+  detail:
+    layout: tabs
+    title: 平台结算账单行详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [bill_id, line_no, line_type, external_order_no, external_after_sale_no, external_sku_id]
+      - id: amount
+        label: 金额与时间
+        type: fields
+        fields: [qty, amount, occurred_at, raw_json]
+      - id: match
+        label: 匹配结果
+        type: fields
+        fields: [sales_order_id, sales_order_line_id, item_id, match_status, diff_reason, task_id]
+
+category_config:
+  create_permission: channel_settlement_bill:import
+  update_permission: channel_settlement_bill:match
+  delete_permission: channel_settlement_bill:confirm
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_settlement_line:read

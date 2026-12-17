@@ -28,6 +28,7 @@
     "unclassified_policy": "fail",
     "subpackage_domains": {
       "case_executors": "X1",
+      "channel_adapters": "D13",
       "customer_invoice": "D08",
       "document_extraction": "P05",
       "document_extraction/parsers": "P05",
@@ -46,6 +47,7 @@
       "D02",
       "D06",
       "X3",
+      "D13",
       "D03",
       "D04",
       "D05",
@@ -53,6 +55,7 @@
       "D10",
       "D09",
       "D11",
+      "D12",
       "X1",
       "P01",
       "P02",
@@ -530,6 +533,42 @@
           "^cash_drawer_"
         ]
       },
+      "D12": {
+        "name": "全渠道（Omnichannel / Unified Commerce）",
+        "kind": "business",
+        "module_patterns": [
+          "^omni_",
+          "^member_"
+        ],
+        "schema_patterns": [
+          "^location_fulfillment_profile$",
+          "^inventory_policy$",
+          "^order_processing_rule$",
+          "^rule_hit_log$",
+          "^member_"
+        ]
+      },
+      "D13": {
+        "name": "电商渠道（B2C Marketplace Integration）",
+        "kind": "business",
+        "module_patterns": [
+          "^channel_",
+          "^ecommerce_",
+          "^delivery_restriction_",
+          "^adapter_registry$"
+        ],
+        "schema_patterns": [
+          "^channel_shop$",
+          "^channel_inbound_event$",
+          "^channel_order_raw$",
+          "^channel_order_ext$",
+          "^channel_listing$",
+          "^channel_after_sale$",
+          "^channel_settlement_bill$",
+          "^channel_settlement_line$",
+          "^delivery_restriction$"
+        ]
+      },
       "X1": {
         "name": "计划与编排协同",
         "kind": "capability",
@@ -815,6 +854,30 @@
       }
     },
     "prefix_registry": {
+      "omni": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-15"
+      },
+      "channel": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-15"
+      },
+      "member": {
+        "domain": "D12",
+        "layer": "L4",
+        "owner": "omnichannel",
+        "since": "2026-12-16"
+      },
+      "delivery_restriction": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-15"
+      },
       "offer_service": {
         "domain": "D10",
         "layer": "L1",
@@ -2104,6 +2167,12 @@
         "layer": "L4",
         "owner": "retail",
         "since": "2026-12-14"
+      },
+      "adapter_registry": {
+        "domain": "D13",
+        "layer": "L4",
+        "owner": "ecommerce",
+        "since": "2026-12-16"
       }
     },
     "schema_domain_exceptions": [],
@@ -2145,6 +2214,12 @@
         "L1"
       ],
       "D11": [
+        "L4"
+      ],
+      "D12": [
+        "L4"
+      ],
+      "D13": [
         "L4"
       ],
       "X1": [
@@ -2205,7 +2280,7 @@
       },
       "P01": {
         "L2": 10,
-        "L1": 7,
+        "L1": 8,
         "L5": 1
       },
       "P02": {
@@ -2584,7 +2659,11 @@
           "^retail_",
           "^promotion",
           "^cash_drawer_",
-          "^work_order_fulfillment_actions$"
+          "^work_order_fulfillment_actions$",
+          "^omni_",
+          "^channel_",
+          "^member_",
+          "^adapter_registry$"
         ],
         "may_import": [
           "L0",

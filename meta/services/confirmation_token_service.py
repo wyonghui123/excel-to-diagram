@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.db_path import get_meta_db_path
 from meta.core.tenant_sql_guard import (
-    apply_tenant_scope, tenant_insert_parts, tenant_values_parts)
+    apply_tenant_scope, tenant_insert_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,6 @@ def issue(action_ref: str, target_id: Any, user_id: str,
             raise ConfirmationError(
                 CODE_RATE_LIMITED, '未使用的确认令牌过多，请先完成或等待过期')
         col_suffix, tid = tenant_insert_parts(conn, 'action_confirmations')
-        val_suffix, _ = tenant_values_parts(conn, 'action_confirmations')
         insert_values = (token, action_ref, target_type, str(target_id),
                          canonical_digest(target_type, target_id, params),
                          user_id, _iso(now), _iso(expires))
@@ -118,7 +117,7 @@ def issue(action_ref: str, target_id: Any, user_id: str,
         conn.execute(
             'INSERT INTO action_confirmations '
             '(id, action_ref, target_type, target_id, params_digest, issued_by, issued_at, expires_at'
-            + col_suffix + ') VALUES (?,?,?,?,?,?,?,?' + val_suffix + ')',
+            + col_suffix + ') VALUES (' + ','.join('?' for _ in insert_values) + ')',
             insert_values)
         conn.commit()
     finally:

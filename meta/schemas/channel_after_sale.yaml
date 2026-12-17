@@ -1,0 +1,679 @@
+# 平台售后镜像 (channel_after_sale) — B2C 电商 P2
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.8 / §11.3
+
+id: channel_after_sale
+name: 平台售后单镜像
+table_name: channel_after_sales
+description: 平台售后单只读镜像与内部退货/换货/退款引用，执行委托全渠道售后
+display_name_field: external_after_sale_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 平台售后单镜像
+  category: business_object
+  business_key: [shop_id, external_after_sale_no]
+  aliases: [平台售后, 售后镜像, Channel After Sale]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: channel_after_sale_mirror_fields_readonly
+    actions: [crud_update]
+  - name: channel_after_sale_amount_required
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: shop_id
+    name: 店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 渠道店铺引用
+    semantics:
+      meaning: 渠道店铺
+      filterable: true
+      filter_type: select
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_after_sale_no
+    name: 平台售后单号
+    type: string
+    db_column: external_after_sale_no
+    max_length: 64
+    required: true
+    description: 平台售后单号（幂等业务键）
+    semantics:
+      meaning: 平台售后单号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: sales_order_id
+    name: 销售订单
+    type: integer
+    db_column: sales_order_id
+    nullable: true
+    description: 关联销售订单引用
+    semantics:
+      meaning: 内部销售订单
+      readonly: true
+      filterable: true
+      filter_type: select
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_order_no
+    name: 平台订单号
+    type: string
+    db_column: external_order_no
+    max_length: 64
+    required: true
+    description: 平台订单号
+    semantics:
+      meaning: 平台订单号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: after_sale_type
+    name: 售后类型
+    type: string
+    db_column: after_sale_type
+    max_length: 20
+    required: true
+    enum_values: [refund_only, return_refund, exchange, reship]
+    description: 仅退款/退货退款/换货/补发
+    semantics:
+      meaning: 售后类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_after_sale_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: status
+    name: 平台售后状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: received
+    enum_values: [received, processing, approved, returning, refunding, completed, rejected, closed]
+    description: 平台售后状态镜像（服务/事件驱动，只读）
+    semantics:
+      meaning: 平台售后状态
+      readonly: true
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_after_sale_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: external_status
+    name: 平台原始状态
+    type: string
+    db_column: external_status
+    max_length: 64
+    nullable: true
+    description: 平台原始状态文本
+    semantics:
+      meaning: 平台原始状态
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    max_length: 32
+    nullable: true
+    description: 平台售后原因码
+    semantics:
+      meaning: 售后原因码
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: reason_text
+    name: 原因说明
+    type: string
+    db_column: reason_text
+    max_length: 200
+    nullable: true
+    description: 售后原因描述
+    semantics:
+      meaning: 售后原因说明
+      readonly: true
+    ui:
+      widget: textarea
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: applied_amount
+    name: 申请金额
+    type: number
+    db_column: applied_amount
+    nullable: true
+    description: 买家申请退款金额
+    semantics:
+      meaning: 申请退款金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 金额与期限
+      fieldGroupPosition: 30
+  - id: actual_refund_amount
+    name: 实退金额
+    type: number
+    db_column: actual_refund_amount
+    nullable: true
+    description: 平台实退金额（不可超过可退原始行金额）
+    semantics:
+      meaning: 实退金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 金额与期限
+      fieldGroupPosition: 30
+  - id: items_mapping
+    name: 商品映射快照
+    type: json
+    db_column: items_mapping
+    nullable: true
+    description: 平台售后行与内部 SKU 映射快照
+    semantics:
+      meaning: 商品映射快照
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: platform_deadline_at
+    name: 平台处理时限
+    type: datetime
+    db_column: platform_deadline_at
+    nullable: true
+    description: 平台售后处理截止时间
+    semantics:
+      meaning: 平台处理时限
+      readonly: true
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 金额与期限
+      fieldGroupPosition: 30
+  - id: arbitration_status
+    name: 仲裁状态
+    type: string
+    db_column: arbitration_status
+    max_length: 20
+    required: true
+    default: none
+    enum_values: [none, buyer_requested, platform_intervened, decided]
+    description: 平台介入/仲裁状态
+    semantics:
+      meaning: 仲裁状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_arbitration_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: internal_return_order_id
+    name: 内部退货单
+    type: integer
+    db_column: internal_return_order_id
+    nullable: true
+    description: 内部退货单（sales_orders return）引用
+    semantics:
+      meaning: 内部退货单引用
+      readonly: true
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 内部执行引用
+      fieldGroupPosition: 40
+  - id: internal_exchange_order_id
+    name: 内部换货单
+    type: integer
+    db_column: internal_exchange_order_id
+    nullable: true
+    description: 内部换货单（sales_orders exchange）引用
+    semantics:
+      meaning: 内部换货单引用
+      readonly: true
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 内部执行引用
+      fieldGroupPosition: 40
+  - id: refund_request_ref
+    name: 退款请求引用
+    type: string
+    db_column: refund_request_ref
+    max_length: 128
+    nullable: true
+    description: 财务 L1 退款请求引用（只读）
+    semantics:
+      meaning: 退款请求引用
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      clearable: true
+      fieldGroup: 内部执行引用
+      fieldGroupPosition: 40
+  - id: logistics_intercept_status
+    name: 物流拦截状态
+    type: string
+    db_column: logistics_intercept_status
+    max_length: 16
+    required: true
+    default: none
+    enum_values: [none, requested, succeeded, failed]
+    description: 退货物流拦截状态
+    semantics:
+      meaning: 物流拦截状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_intercept_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 退货物流
+      fieldGroupPosition: 50
+  - id: return_tracking_no
+    name: 退货物流单号
+    type: string
+    db_column: return_tracking_no
+    max_length: 64
+    nullable: true
+    description: 买家退货物流单号
+    semantics:
+      meaning: 退货物流单号
+      readonly: true
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      read_only: true
+      clearable: true
+      fieldGroup: 退货物流
+      fieldGroupPosition: 50
+  - id: return_shipped_at
+    name: 退货寄出时间
+    type: datetime
+    db_column: return_shipped_at
+    nullable: true
+    description: 买家退货寄出时间
+    semantics:
+      meaning: 退货寄出时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 退货物流
+      fieldGroupPosition: 50
+  - id: return_received_at
+    name: 退货签收时间
+    type: datetime
+    db_column: return_received_at
+    nullable: true
+    description: 退货签收时间
+    semantics:
+      meaning: 退货签收时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 退货物流
+      fieldGroupPosition: 50
+  - id: platform_evidence_refs
+    name: 平台举证引用
+    type: json
+    db_column: platform_evidence_refs
+    nullable: true
+    description: 平台举证材料引用列表
+    semantics:
+      meaning: 平台举证引用
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: raw_payload_ref
+    name: 原始报文引用
+    type: integer
+    db_column: raw_payload_ref
+    nullable: true
+    description: channel_order_raw 引用（证据）
+    semantics:
+      meaning: 原始报文引用
+      readonly: true
+      display:
+        type: association
+        target_type: channel_order_raw
+        display_field: external_order_no
+    ui:
+      widget: select
+      relation: channel_order_raw
+      multiple: false
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: last_synced_at
+    name: 最近同步时间
+    type: datetime
+    db_column: last_synced_at
+    nullable: true
+    description: 最近平台同步时间
+    semantics:
+      meaning: 最近同步时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 售后信息
+      fieldGroupPosition: 20
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_after_sale_shop
+    name: 店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 渠道店铺引用
+  - id: channel_after_sale_order
+    name: 销售订单
+    type: reference
+    target: sales_order
+    source_field: sales_order_id
+    target_field: id
+    cardinality: N:1
+    description: 销售订单引用（可空）
+  - id: channel_after_sale_return_order
+    name: 内部退货单
+    type: reference
+    target: sales_order
+    source_field: internal_return_order_id
+    target_field: id
+    cardinality: N:1
+    description: 内部退货单引用（可空）
+  - id: channel_after_sale_exchange_order
+    name: 内部换货单
+    type: reference
+    target: sales_order
+    source_field: internal_exchange_order_id
+    target_field: id
+    cardinality: N:1
+    description: 内部换货单引用（可空）
+  - id: channel_after_sale_raw
+    name: 原始报文
+    type: reference
+    target: channel_order_raw
+    source_field: raw_payload_ref
+    target_field: id
+    cardinality: N:1
+    description: 原始报文引用（可空）
+
+indexes:
+  - name: uidx_cas_no
+    fields: [shop_id, external_after_sale_no]
+    unique: true
+  - name: idx_cas_order
+    fields: [sales_order_id]
+    unique: false
+  - name: idx_cas_status
+    fields: [status, platform_deadline_at]
+    unique: false
+  - name: idx_cas_arbitration
+    fields: [arbitration_status]
+    unique: false
+
+field_policies:
+  - id: channel_after_sale_mirror_snapshot
+    when:
+      state: [completed, rejected, closed]
+    fields: [external_status, applied_amount, actual_refund_amount, items_mapping, return_tracking_no]
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 平台售后单镜像
+    columns:
+      - field: external_after_sale_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: external_order_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: after_sale_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: applied_amount
+        width: 110
+      - field: actual_refund_amount
+        width: 110
+      - field: platform_deadline_at
+        width: 150
+      - field: arbitration_status
+        width: 130
+        filterable: true
+        filter_type: select
+  form:
+    title: 平台售后单镜像
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [shop_id, external_after_sale_no, external_order_no]
+          - fields: [sales_order_id, remark]
+      - title: 售后信息
+        columns:
+          - fields: [after_sale_type, status, external_status]
+          - fields: [reason_code, reason_text]
+          - fields: [items_mapping, platform_evidence_refs, raw_payload_ref]
+      - title: 金额与期限
+        columns:
+          - fields: [applied_amount, actual_refund_amount, platform_deadline_at]
+          - fields: [arbitration_status]
+      - title: 内部执行引用
+        columns:
+          - fields: [internal_return_order_id, internal_exchange_order_id, refund_request_ref]
+      - title: 退货物流
+        columns:
+          - fields: [logistics_intercept_status, return_tracking_no]
+          - fields: [return_shipped_at, return_received_at]
+  detail:
+    layout: tabs
+    title: 平台售后单详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [shop_id, external_after_sale_no, external_order_no, sales_order_id, after_sale_type, status, external_status, remark]
+      - id: after_sale
+        label: 售后信息
+        type: fields
+        fields: [reason_code, reason_text, items_mapping, platform_evidence_refs, raw_payload_ref]
+      - id: money
+        label: 金额与期限
+        type: fields
+        fields: [applied_amount, actual_refund_amount, platform_deadline_at, arbitration_status]
+      - id: internal
+        label: 内部执行引用
+        type: fields
+        fields: [internal_return_order_id, internal_exchange_order_id, refund_request_ref]
+      - id: logistics
+        label: 退货物流
+        type: fields
+        fields: [logistics_intercept_status, return_tracking_no, return_shipped_at, return_received_at, last_synced_at]
+
+category_config:
+  create_permission: channel_after_sale:update
+  update_permission: channel_after_sale:update
+  delete_permission: channel_after_sale:update
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_after_sale:read
+    - channel_after_sale:update
+    - channel_after_sale:sync
+    - channel_after_sale:handle

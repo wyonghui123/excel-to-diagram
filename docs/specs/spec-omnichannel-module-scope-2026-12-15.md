@@ -1,10 +1,10 @@
 # Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）
 
-> 状态：**评审稿 v0.5（2026-12-15：v0.5 元数据模型驱动审视与实现方案/文件清单/迁移重排见 §11；v0.4 单一事实审视见 §1.6；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
+> 状态：**评审稿 v0.8（2026-12-16：v0.8 单一事实与元数据模型驱动实现细化见 §11.6/§11.2/§7.8（`validate` 枚举迁移 `v594`、`rule_hit_log` 落库对齐 `is_matched/outcome`、`O-C4-T1..T5` 拆解与守卫断言）；v0.7 头部 OMS 研究回写见 §1.7.6/§2.4.3/§4.3/§4.5.1–4.5.2/§4.6.1/§5.2/§6.1–6.2/§6.6/§7.8/§11.5，对应 `R-OMNI-1/7/9/10` 与预留边界 `R-OMNI-2/3/5/6/8`；v0.6 B2C/B2B 通用化边界与收敛契约见 §1.7/§7.8/§11.5；v0.5 元数据模型驱动审视与实现方案/文件清单/迁移重排见 §11；v0.4 单一事实审视见 §1.6；v0.3 头部产品缺口补充；v0.2 跨文档对齐见 §1.5；待冻结 D-O1…D-O15 与 Q1–Q12 默认值）**。本文把 `research-omnichannel-retail-2026-12-15.md`（v0.1）的研究结论细化为可实施规格：对象字段级契约、状态机、规则/算法口径、权限与审计、API/事件契约、分期任务卡与测试门禁。
 > 上游：`research-omnichannel-retail-2026-12-15.md`（全渠道研究）、`research-b2c-ecommerce-module-2026-12-15.md`（v0.2 §11 平台售卖收缩版）、`spec-oms-supply-chain-unified-architecture-2026-12-06.md`（v39：G1–G10 / T23–T30 / 单一事实）、`spec-retail-module-scope-2026-12-13.md`（v0.23：R1–R6 已落地、D-R15/D-R16/D-R98）、`spec-pii-permission-adaptation-2026-12-15.md`（PII/revealable 口径）、`spec-integration-module-2026-11-15.md`。
 > 范围：只做**范围、对象契约、状态机、规则口径、分期任务卡**，不含实现代码；字段级以「对象契约表」表达（非 DDL，落地时按 DDL 规范转 YAML）。
-> 迁移号占位（**已被 §11.2 分配表取代，以 §11.2 为准**）：仓库最新迁移 `v579`（`v578/v579` 已被 HCM 占用，原“retail T4 预占 v578”已过期，需重新占位）；本 spec 实现分配 O1=`v580`、O2 种子=`v582`、O3 种子=`v584`、O4=`v586`（B2C P0=`v581` 必须早于 O4）。
-> 跨 spec 依赖：`channel_shop` 由 `spec-b2c-ecommerce-module-scope-2026-12-15.md` P0 所有（`v584` 占位）；**全渠道 O4（平台会员绑定）必须晚于 B2C P0 建表**；B2C P1 依赖本 spec O1/O2（策略/ATP/规则引擎），B2C P2 依赖 O3/O5（售后策略/财务对账）。规则/ATP 的跨 spec 口径见 §1.5。
+> 迁移号占位（**已被 §11.2 分配表取代，以 §11.2 为准**）：仓库最新迁移 `v591`（O3 已落地，`v590` 为 task_kind 扩展前置）；本 spec 实现分配 O1=`v586`、O2 种子=`v588`、O3 种子=`v591`、O4=`v593`（B2C P0=`v587`、P1=`v589`、P2=`v592`，P0 必须早于 O4）。
+> 跨 spec 依赖：`channel_shop` 由 `spec-b2c-ecommerce-module-scope-2026-12-15.md` P0 所有（`v587` 落地）；**全渠道 O4（平台会员绑定）必须晚于 B2C P0 建表**；B2C P1 依赖本 spec O1/O2（策略/ATP/规则引擎），B2C P2 依赖 O3/O5（售后策略/财务对账）。规则/ATP 的跨 spec 口径见 §1.5。
 
 ---
 
@@ -35,9 +35,12 @@
 | 0.21 | 读模型 | `omni_order_view`（`sales_orders`+`retail_transactions`+`channel_order_ext`+`cases`/售后+履约/退款投影）、`atp_view`、`store_fulfillment_task_view`、`store_performance_view`、KPI 指标；**只读、可重建、不双写事实** |
 | 0.22 | 迁移与开关 | 新表按 `tenant_id` 隔离；配置表不自动挂菜单（`skip_auto_menu`）；功能开关按租户/门店配置在 `inventory_policy`/`location_fulfillment_profile` 的 `is_enabled`，不引入代码级 feature flag |
 | 0.23 | 测试入口 | 统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest，L1）；每个期次附契约/状态机/门禁测试与 DoD（§8） |
-| 0.24 | 分期 | O1 门店档案+共享库存/ATP（`v580`）→ O2 门店履约（`v581`）→ O3 BORIS 售后 → O4 会员 OneID+统一视图/客服（`v583`）→ O5 财务域结算 → O6 按业务触发；先 1 区域 + 1–2 直营门店试点 |
+| 0.24 | 分期 | O1 门店档案+共享库存/ATP（`v586`）→ O2 门店履约（种子 `v588`）→ O3 BORIS 售后（种子 `v591`，已落地）→ O4 会员 OneID+统一视图/客服（`v593`）→ O5 财务域结算（`v595+` 另排）→ O6 按业务触发；先 1 区域 + 1–2 直营门店试点 |
 | 0.25 | 头部缺口补充（v0.3） | 不新增表：复用 `delivery_slot`（取货/路边自提时段容量）+ `carrier_capability`（承运商服务级别/能力）与 route 参数；新增流程/API/字段：承诺重算与短拣替代（§4.10）、BOPIS 附近门店/时段/curbside（§3.3/§6.1）、RMA/退货物流/取件（§3.4）、客服操作矩阵（§5.2）、会员归属门店 `home_location_id`（§2.5.1） |
-| 0.26 | 元数据模型驱动实现（v0.5） | 以仓库 BO YAML+生成器为建表唯一真源；迁移分配见 §11.2（O1 v580 / O2 种子 v582 / O3 种子 v584 / O4 v586；B2C P0 v581 早于 O4）；11 个 BO 的 YAML 落点/枚举三处一致/部分唯一索引/只读字段/只追加触发器/权限/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为统一超集枚举（§11.3 M-O-1） |
+| 0.26 | 元数据模型驱动实现（v0.5） | 以仓库 BO YAML+生成器为建表唯一真源；迁移分配见 §11.2（O1 v586 / O2 种子 v588 / O3 种子 v591 / O4 v593；B2C P0 v587 早于 O4）；11 个 BO 的 YAML 落点/枚举三处一致/部分唯一索引/只读字段/只追加触发器/权限/菜单入口（§11.3）；任务卡文件清单与验收见 §11.4；`channel_code` 为统一超集枚举（§11.3 M-O-1） |
+| 0.27 | B2C/B2B 通用化边界与收敛（v0.6） | 全渠道=**策略/编排/读模型层**（统一订单执行层），B2B 直销、门店 POS、平台电商共用；本 spec 及 B2C 模块禁止自建审单/路由/发货落库/退货过账/退款/case 状态第二套执行路径，一律委托领域服务（§1.7）；红线 `O-GEN-1..8` + 守卫 `G-GEN-1..7`（`test_omni_ssot_guard.py`）；`delivery_restriction` 升级为共享配送限制配置；收敛任务卡 `O-C0–O-C3`（§7.8）与文件清单（§11.5）；**不新增表、不占迁移号**（`v592` P2、`v593` O4 不变）；`C0/C1` 先于 B2C P2 |
+| 0.28 | 头部 OMS 研究回写（v0.7） | 回写 `R-OMNI-1/7/9/10`：新增 `rule_type='validate'` 预占前资格校验（§2.4.3/§4.6.1，动作 `allow_order/hold_for_validation/reject_order/require_approval`，只读账户快照字段，缺失 fail-closed）；`after_sale` 扩动作 `apply_return_fee/chargeback_deduction/early_refund_on_first_scan/assign_disposition` 与分段资格条件（§4.5.1）；客服代理下单/补偿预算/warranty/case 360（§4.5.2/§5.2）；路由 `dry_run` 与 `decision_cost_gap`/`excluded_best` 归因写入 `rule_hit_log.action_result`（§4.3/§6.2/§6.6）；边界预留 `R-OMNI-2/3/5/6/8`（§1.7.6，ATP `horizon_slices` 默认空、`allocation` 规则仅声明）；任务卡 `O-C4` 增量（§7.8/§11.5）；**仍不新增表**（`v592`/`v593` 不变；v0.8 更正：`validate` 枚举扩展需 `v594` 迁移，见 §0.29/§11.6） |
+| 0.29 | 实现细化与元数据约束修正（v0.8） | 落地核对（基线截至 `v591`）：`order_processing_rules.rule_type`/`rule_hit_logs.rule_type` 有 DB CHECK、`order_processing_rule_type` 为 locked 枚举、代码白名单唯一真源为 `meta/core/omni_rules_dsl.py`；新增 `validate` 规则类型需 **1 个 DDL 迁移 `v594`**（重建两表 CHECK+索引+只追加触发器、枚举/`enum_values` 幂等种子；**不新增表**；`allocation` 暂不入枚举）；`rule_hit_logs` 无 `matched` 列，未命中跳过契约为 `is_matched=0, outcome='skipped', rule_id=0, rule_version=0`（复用 `uidx_rule_hit_trace` 幂等）；路由复用既有 `preview/decide` 扩展 `decide(order, lines, options=...)`；`O-C4` 拆为 `O-C4-T1..T5`（§11.6）；O5 顺延 `v595+` |
 
 ---
 
@@ -153,6 +156,79 @@
 
 **禁止事项（守卫测试覆盖）**：①任何服务对投影/缓存/读模型表直接写入；②在订单/会员/库存事实表之外存第二份数量账或明文 PII；③在规则表外硬编码策略分支；④将平台镜像或 `rule_hit_log` 反写为业务事实；⑤绕过 `rule_hit_log` 解释决策。
 
+### 1.7 B2C/B2B 通用化边界与收敛契约（v0.6）
+
+> 口径来源：2026-12-16 B2C/B2B 能力通用化复盘（约七成能力为渠道无关，应下沉为统一订单执行层；真渠道专属仅在接入层）。与 B2C spec §2.13 互为镜像，冲突时以本节红线与守卫为准。
+
+#### 1.7.1 分层与归属
+
+| 层 | 职责 | 归属 |
+|---|---|---|
+| 渠道接入层 | 平台授权/报文/状态映射/原始单/货品映射/库存价格同步/面单取号/平台售后镜像/账单导入/隐私号与地址解密 | B2C spec（`channel_*`）+ 门店 POS（retail）+ B2B 直销入口 + O6 即时零售适配；**SIP 差异收敛在适配器** |
+| 统一订单执行层 | 审单/拦截/拆合赠/预占释放/路由分配/取消改址拦截/发货落库/售后执行/库存过账/退款请求/case 状态 | **本 spec**：`omni_order_rule_service`、`omni_order_flow_service`、`omni_routing_service`、`omni_order_change_service`、`omni_after_sale_service`、`omni_atp_service` + 既有领域服务（`sales_order_return_actions`、`RetailReturnService`+`retail_return_posting`、`InventoryPostingService`、`SalesOrderRefundService`、`CaseService`） |
+| 事实与配置真源 | `sales_orders(_lines)`、`retail_transactions`/`retail_returns`、`inventory_*`、`fulfillment_*`/`deliveries`/`shipments`、`cases`/`change_requests`/`holds`/`task`、`order_processing_rule`/`rule_hit_log`、`inventory_policy`、`location_fulfillment_profile`、`delivery_restriction`(共享配置) | 既有域 + 本 spec 11 表 + B2C 9 表；**执行层只编排，不写第二份事实** |
+
+**判定标准**：每段逻辑先问“换一个渠道（B2B 直销单、门店 POS、平台电商、即时零售），这段逻辑还成立吗？”成立 ⇒ 属统一订单执行层（本 spec），不成立 ⇒ 属渠道接入层。
+
+#### 1.7.2 通用化矩阵（摘要，细项见 B2C spec §2.13.2）
+
+| 能力 | 通用化判定 | 落点（唯一入口） |
+|---|---|---|
+| 审单/风控挂起/拆合赠/预占释放 | 通用 | `omni_order_rule_service`（规则执行 + `rule_hit_log`） |
+| 路由/寻源/改派/承运优选 | 通用 | `omni_routing_service.decide`（唯一路由入口） |
+| 取消/改址/拦截 | 通用 | `change_requests` + `omni_order_change_service` |
+| 发货落库（`deliveries`/`shipments`） | 通用 | `omni_order_flow_service` 单一 writer（渠道仅取号/回传/轨迹） |
+| 售后策略/验货/回补/隔离/报损/换货 | 通用 | `omni_after_sale_service` 编排 → 委托领域服务执行 |
+| 库存过账/预占/配额/ATP | 通用 | `InventoryPostingService`、ATP 四层库存（§4.1）、`omni_atp_service` |
+| 退款请求（L1 执行） | 通用 | `SalesOrderRefundService`（`refund_port` 必须注入；无注入 fail-closed） |
+| 售后/异常 case 状态机 | 通用 | `CaseService`（`audit_logs` 仅事件/审计） |
+| 订单统一读模型 | 通用 | `omni_order_view`（含 B2C/渠道异常投影） |
+| 取价/促销 | 通用 | `rate_table`/`rate_record`/`pricing_determination` + `promotions*` |
+| 平台报文/映射/同步/回传 | 渠道专属 | B2C `channel_*` / 适配 SPI |
+
+#### 1.7.3 红线（`O-GEN-1..O-GEN-8`）
+
+| # | 红线 | 允许的替代 |
+|---|---|---|
+| O-GEN-1 | 依赖方向：`omni_*` 不得 import `channel_*`（`channel_rule_service` 等）；B2C 渠道服务可依赖 `omni_*` 薄门面，`omni_order_flow_service` 不得反向依赖 `channel_rule_service` | 审单/规则能力归位 `omni_order_rule_service`；`channel_rule_service` 保留薄兼容壳（无 SQL/无规则实现） |
+| O-GEN-2 | 路由单一入口：禁止 `plan_fulfillment` first_fit / 读 `context.warehouse_stock` 自算路由；禁止旁路写 `fulfillment_order_line.location_id` | 一律 `omni_order_flow_service.intake_order → OmniRoutingService.decide → dispatch_after_route` |
+| O-GEN-3 | 售后执行禁直写：`omni_after_sale_service` 不得直写 `sales_orders`/`retail_returns`/`inventory_balances`/`inventory_transactions`；`refund_port` 不得为可选路径；case 状态不得直写 `cases` | 委托 `sales_order_return_actions` / `RetailReturnService`+`retail_return_posting` / `InventoryPostingService` / `SalesOrderRefundService` / `CaseService`；`server.py` 注入 `refund_port`，失败 fail-closed |
+| O-GEN-4 | 发货单一 writer：`deliveries`/`shipments` 仅 `omni_order_flow_service` 写入；`channel_waybill_service` 只做取号/回传/轨迹/隐私号 | 渠道回传经 flow 服务落库（幂等键 `(shop_id, shipment_no)` 保持） |
+| O-GEN-5 | 取消/改址/拦截统一编排：渠道服务不得自行改址/取消订单状态或释放预占 | `change_requests` + `omni_order_change_service` |
+| O-GEN-6 | 读模型单一：渠道异常/待办投影并入 `omni_order_view`，禁止长期保留 `channel_exception_service.orders` 独立 SQL 读源 | 兼容层委托 `omni_read_model_service`，只读、可重建 |
+| O-GEN-7 | 价格单一：渠道库存/价格同步不得读测试注入 `internal_price` 或自建价表；取价走内部价表/统一取价 | `rate_table`/`rate_record`/`pricing_determination`（测试改为播种价表） |
+| O-GEN-8 | 入口统一：B2B 原生销售单确认/审核（及 POS/其他渠道）必须挂接 `OmniOrderFlowService.intake_order(channel='b2b'|'pos'|'ecommerce')`，不得绕过审单/路由/事件 | 入口适配器薄层，渠道差异写入 `context`/规则参数 |
+
+#### 1.7.4 `delivery_restriction` 共享配置升级
+
+`delivery_restriction` 表与迁移 `v589` 仍归 B2C P1 创建（不重排）；归属语义升级为**共享配送限制配置**：`omni_routing_service` 硬过滤、B2B 审单/路由/改派、B2C `is_stop_ship_region` 读同一表。新增引用方须登记在守卫白名单，禁止另建停发表或代码内停发清单。
+
+#### 1.7.5 守卫登记（`G-GEN-1..G-GEN-7`）
+
+以下守卫加入 `meta/tests/omni/test_omni_ssot_guard.py`（细则见 B2C spec §2.13.5）：
+
+| 守卫 | 断言 |
+|---|---|
+| `G-GEN-1` | AST import 扫描：`meta/services/omni_*.py` 禁止 import `channel_*` / `meta.services.channel_*` |
+| `G-GEN-2` | 禁止对 `fulfillment_order_lines.location_id` 旁路 UPDATE（仅 `omni_routing_service` 白名单）；`plan_fulfillment` 不再含 first_fit/`warehouse_stock` |
+| `G-GEN-3` | `omni_after_sale_service.py` 禁止直写 `sales_orders`/`retail_returns`/`inventory_balances`/`inventory_transactions`；`init_services` 必须注入 `refund_port`；case 状态经 `CaseService` |
+| `G-GEN-4` | 写 `deliveries`/`shipments` 的模块集合快照（仅 `omni_order_flow_service` 新增写入），`channel_waybill_service` 禁 INSERT/UPDATE 该两表 |
+| `G-GEN-5` | 取消/改址/拦截仅经 `change_requests`（渠道服务禁止直接 UPDATE `sales_orders.status='cancelled'`） |
+| `G-GEN-6` | `channel_exception_service.orders` 委托 `omni_read_model_service`（无独立业务 SQL） |
+| `G-GEN-7` | `channel_inventory_sync_service` 禁 `internal_price` 注入取价；取价调用统一取价服务/价表 |
+
+#### 1.7.6 后续边界与预留（v0.7，对应 `R-OMNI-2/3/5/6/8`）
+
+> 本节仅冻结边界与接口预留，**不进入本轮收敛任务卡、不占迁移号、不新增表**；实现归 O5/O6 或 B2B 独立立项。
+
+| 能力 | 预留/边界 | 归属与约束 |
+|---|---|---|
+| 时间分段 ATP / 供应管道（`R-OMNI-2`） | §6.1 ATP 响应预留可选 `horizon_slices`（默认空数组）；`promise_date` 匹配时段为后续扩展 | 只读供应投影优先聚合既有采购/入库/调拨计划；若需独立供应事实表 → O6/B2B 立项（新 spec + 新迁移号）；**不得绕过 `omni_atp_service` 另写 ATP** |
+| 客户层级优先分配/欠交批量再分配（`R-OMNI-3`） | §2.4.3 预留 `rule_type='allocation'` + `run_reallocation` 声明（dry-run/幂等/写 `rule_hit_log`）；优先级维度复用 `inventory_allocation_rules`（需核对现有 dimension） | 执行必须委托既有预占/锁服务，禁止直写 `inventory_reservation`；本期不实现 |
+| B2B 合同结构（`R-OMNI-5`） | 订单侧仅预留只读 `contract_ref`/合同余额校验接口（由 B2B 领域服务提供，非本 spec 建表） | 单独立项（B2B 合同/协议 spec）；规则引擎不重算合同余额 |
+| 外部履约网络（`R-OMNI-6`） | 外部节点复用 `location`（按 `location_type` 区分）+ `location_fulfillment_profile` 表达约束与共享策略；对接走 `integration_connection`；扣款对账为 O5 财务输入 | 外部节点同样受排他/权属约束（`share_policy='excluded'` 默认）；本 spec 不建供应商档案表 |
+| 寻源时替代品（`R-OMNI-8`） | §4.3 注记扩展点（替代品关系由既有商品配置提供） | 本期不实现，不在 O2/P1 验收 |
+
 ---
 
 ## 2. 对象契约（字段级，非 DDL）
@@ -161,17 +237,17 @@
 
 | # | 对象 | 表名 | 归属域 | 类型 | 期次 | 唯一/幂等键 | 状态机 |
 |---|---|---|---|---|---|---|---|
-| 1 | `location_fulfillment_profile` | `location_fulfillment_profiles` | omnichannel | 配置（1:1 门店） | O1 `v580` | `(tenant_id, location_id)` 唯一 | `status: active / paused / disabled` |
-| 2 | `inventory_policy` | `inventory_policies` | omnichannel | 配置（策略） | O1 `v580` | 无唯一；按优先级/作用域匹配 | `is_enabled`（无状态机） |
-| 3 | `order_processing_rule` | `order_processing_rules` | omnichannel | 规则配置 | O1 `v580` | `(tenant_id, rule_key)` 唯一 | `is_enabled` + 生效窗口 |
-| 4 | `rule_hit_log` | `rule_hit_logs` | omnichannel | 审计/证据（只追加） | O1 `v580`（O2 起写入） | `(tenant_id, trace_key, rule_id, rule_version)` 唯一 | 无（append-only） |
-| 5 | `member_account` | `member_accounts` | member | 主数据 | O4 `v583` | `(tenant_id, member_no)` 唯一；`(tenant_id, party_id)` 唯一 | `active / merged / frozen / closed` |
-| 6 | `member_identity` | `member_identities` | member | 主数据 | O4 `v583` | `(tenant_id, identity_type, identity_value_hash, channel)` 活跃唯一 | `active / unbound / replaced` |
-| 7 | `member_tier` | `member_tiers` | member | 配置 | O4 `v583` | `(tenant_id, tier_code)` 唯一；`(tenant_id, rank)` 唯一 | `is_enabled` |
-| 8 | `member_growth_ledger` | `member_growth_ledgers` | member | 流水（只追加） | O4 `v583` | `(tenant_id, biz_key)` 唯一 | 无（append-only） |
-| 9 | `member_consent` | `member_consents` | member | 合规记录 | O4 `v583` | `(tenant_id, member_id, consent_type, channel)` 唯一（当前态） | `granted / revoked` |
-| 10 | `member_merge_log` | `member_merge_logs` | member | 审计（只追加） | O4 `v583` | 无 | 无（append-only） |
-| 11 | `member_channel_capability` | `member_channel_capabilities` | member | 配置（能力矩阵） | O4 `v583` | `(tenant_id, channel_code, capability)` 唯一 | `is_enabled` |
+| 1 | `location_fulfillment_profile` | `location_fulfillment_profiles` | omnichannel | 配置（1:1 门店） | O1 `v586` | `(tenant_id, location_id)` 唯一 | `status: active / paused / disabled` |
+| 2 | `inventory_policy` | `inventory_policies` | omnichannel | 配置（策略） | O1 `v586` | 无唯一；按优先级/作用域匹配 | `is_enabled`（无状态机） |
+| 3 | `order_processing_rule` | `order_processing_rules` | omnichannel | 规则配置 | O1 `v586` | `(tenant_id, rule_key)` 唯一 | `is_enabled` + 生效窗口 |
+| 4 | `rule_hit_log` | `rule_hit_logs` | omnichannel | 审计/证据（只追加） | O1 `v586`（O2 起写入） | `(tenant_id, trace_key, rule_id, rule_version)` 唯一 | 无（append-only） |
+| 5 | `member_account` | `member_accounts` | member | 主数据 | O4 `v589` | `(tenant_id, member_no)` 唯一；`(tenant_id, party_id)` 唯一 | `active / merged / frozen / closed` |
+| 6 | `member_identity` | `member_identities` | member | 主数据 | O4 `v589` | `(tenant_id, identity_type, identity_value_hash, channel)` 活跃唯一 | `active / unbound / replaced` |
+| 7 | `member_tier` | `member_tiers` | member | 配置 | O4 `v589` | `(tenant_id, tier_code)` 唯一；`(tenant_id, rank)` 唯一 | `is_enabled` |
+| 8 | `member_growth_ledger` | `member_growth_ledgers` | member | 流水（只追加） | O4 `v589` | `(tenant_id, biz_key)` 唯一 | 无（append-only） |
+| 9 | `member_consent` | `member_consents` | member | 合规记录 | O4 `v589` | `(tenant_id, member_id, consent_type, channel)` 唯一（当前态） | `granted / revoked` |
+| 10 | `member_merge_log` | `member_merge_logs` | member | 审计（只追加） | O4 `v589` | 无 | 无（append-only） |
+| 11 | `member_channel_capability` | `member_channel_capabilities` | member | 配置（能力矩阵） | O4 `v589` | `(tenant_id, channel_code, capability)` 唯一 | `is_enabled` |
 
 > 计数口径：O1=4 张（含 O2 才写入的 `rule_hit_log` 建表）；O2/O3 不新增表（复用 `fulfillment_pickup(_lines)`/`task`/`holds`/`cases`/`sales_orders`/`retail_returns`）；O4=7 张；O5 结算对象归财务域（§2.7）。**合计本 spec 新增 11 张表**。
 
@@ -327,11 +403,13 @@
 | `rule_type` | 典型动作 `action.type` | 结果落点 | 期次 |
 |---|---|---|---|
 | `review` | `hold_order` / `auto_confirm` / `reject_order` / `flag_risk` | `holds` / `sales_order.status` / `task` | B2C/O2 |
-| `route` | `select_store` / `select_warehouse` / `split_by_location` / `ban_location` / `select_carrier`（B2C 快递优选，参数见 B2C spec §2.11） | `fulfillment_order_line.location_id` / `decision_key` / `shipment.carrier` / `rule_hit_log` | O2/B2C P1 |
+| `validate` | `allow_order` / `hold_for_validation` / `reject_order` / `require_approval`（预占前资格校验，`R-OMNI-1`；参数与条件白名单见 §4.6.1） | `holds` / `task` / `approval` / `rule_hit_log`（**不直写订单金额/状态事实**；`reject_order` 委托领域服务） | O-C4（v0.7） |
+| `route` | `select_store` / `select_warehouse` / `split_by_location` / `ban_location` / `select_carrier`（B2C 快递优选，参数见 B2C spec §2.11）；`dry_run` 仅用于决策模拟（§6.2，不落库） | `fulfillment_order_line.location_id` / `decision_key` / `shipment.carrier` / `rule_hit_log.action_result`（含 `decision_cost_gap`） | O2/B2C P1 |
 | `split_merge` | `split_order` / `merge_orders` / `hold_for_combine` | `fulfillment_orders/lines`（`parent_line_id`/`split_reason`） | O2 |
 | `gift` | `add_gift_line` / `require_combined_ship` | 履约行/备注 | O2(可选) |
-| `after_sale` | `allow_return` / `deny_return` / `route_return_location` / `refund_mode` / `require_inspection` / `allow_exchange` | `cases` 处理结果 / `sales_orders(return)` / `retail_returns` / `fulfillment_pickup` | O3 |
-| `redispatch` | `reroute_order` / `re_allocate` / `substitute_item` / `reassign_carrier` / `cancel_and_refund`（短拣/替代/承诺重算见 §4.10） | `change_requests` / OMS 改派 / 履约行 / `task` | O2 |
+| `after_sale` | `allow_return` / `deny_return` / `route_return_location` / `refund_mode` / `require_inspection` / `allow_exchange` / `apply_return_fee` / `chargeback_deduction` / `early_refund_on_first_scan` / `assign_disposition`（`R-OMNI-7`，参数见 §4.5.1） | `cases` 处理结果 / `sales_orders(return)` / `retail_returns` / `fulfillment_pickup` / 过账（委托 `InventoryPostingService`） | O3 / O-C4（v0.7 增量） |
+| `redispatch` | `reroute_order` / `re_allocate` / `substitute_item` / `reassign_carrier` / `cancel_and_refund`（短拣/替代/承诺重算见 §4.10）；`substitute_item` 可前移到路由候选阶段（`R-OMNI-8`，见 §4.3 注记） | `change_requests` / OMS 改派 / 履约行 / `task` | O2 |
+| `allocation` | `run_reallocation`（仅预留声明，`R-OMNI-3`；支持 `dry_run=true`/幂等键/写 `rule_hit_log`+`task`，执行委托既有预占与锁服务，禁止直写 `inventory_reservation`） | 委托预占/锁服务；`rule_hit_log` / `task`（**本 spec 不实现，O5/O6 或 B2B 立项**） | 预留（O5/O6/B2B） |
 | `settlement` | `attribute_performance` / `split_commission` / `internal_settle` | 财务域（O5，§2.7） | O5 |
 | `member_earn` | `earn_points` / `earn_growth` / `tier_upgrade` | `member_growth_ledger` / `member_account`（§4.7） | O4 |
 
@@ -741,6 +819,13 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 **结果落点**：`fulfillment_order_line.location_id`、`promised_ship_date`/`promised_delivery_date`、`decision_key`（=`rule:{rule_id}:v{version}:{loc_id}`）、`decided_at`，并写 `rule_hit_log(action_result={selected_location_id, score_breakdown, candidates})`。
 
+**决策归因与 dry-run（v0.7，`R-OMNI-9`）**：
+- `rule_hit_log.action_result` 统一追加（复用 JSON，无 DDL）：`candidates[]`（每个候选的 `location_id`、各维得分、`score`、`eligible`、`excluded_reasons[]`）、`excluded_best`（未选中的最高分候选）、`decision_cost_gap`（所选方案与 `excluded_best` 的估算成本差，含币种/成本基数说明）、`policy_reason`（如「成本非最低原因：时效/产能/停发/距离」）。
+- `rule_hit_log` 仅追加；历史日志无该字段时读模型按缺失处理，不回填。
+- 路由决策服务开放 `dry_run=true`（§6.2）：只读计算并返回候选/分数/排除原因，**不写履约行、不预占、不写 `rule_hit_log`**（或写标记 `dry_run` 的审计需单独开关，默认不写）；仿真不得触发任何副作用。
+
+**寻源时替代品（预留注记，`R-OMNI-8`）**：路由硬过滤无解或库存不足时，允许在候选阶段带出可替代 SKU（来源为既有商品关系/替代品配置，不建表）；由 `route` 在**预占前**决定是否 `substitute_item`，仍走统一 `intake_order→...→dispatch_after_route` 链路并写 `rule_hit_log`。本期不实现，仅保留扩展点，不在 P1/O2 验收范围。
+
 **无可行门店/超产能兜底**（按顺序）：
 1. 若订单多行可拆 → `split_by_location` 按行拆分到多个门店（保留 `parent_line_id`/`split_reason`）；
 2. 允许回落中心仓/区域仓（规则 `fallback_location_id` 可配）；
@@ -777,7 +862,7 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 ### 4.5 售后策略（`rule_type='after_sale'`，O3）
 
-**条件字段白名单**：`channel`、`shop_id`、`order_source`、`days_since_delivered`、`days_since_order`、`category_id`、`item_id`、`item_tag`（如 `fresh/customized/non_returnable`）、`is_opened`、`is_quality_issue`、`order_fulfillment_type`（ship/pickup）、`member_tier_rank`、`store_location_id`、`after_sale_type`（`refund_only/return_refund/exchange`）、`platform_arbitration_status`。
+**条件字段白名单**：`channel`、`shop_id`、`order_source`、`days_since_delivered`、`days_since_order`、`category_id`、`item_id`、`item_tag`（如 `fresh/customized/non_returnable`）、`is_opened`、`is_quality_issue`、`order_fulfillment_type`（ship/pickup）、`member_tier_rank`、`buyer_tier`（客户/会员分级快照，`R-OMNI-7`）、`store_location_id`、`after_sale_type`（`refund_only/return_refund/exchange`）、`platform_arbitration_status`、`return_rate`（买家历史退货率 0–1 只读快照）、`return_count_90d`、`warranty_status`（`active/expired/none`）、`disposition_suggested`（验货建议处置，见 §4.5.1）。
 
 **动作与参数**（可多条动作在同一 `action.params.actions[]` 中按序执行，或命中多条规则按优先级合并）：
 
@@ -796,6 +881,35 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 - 兜底 `AFTER_SALE_FALLBACK`：`deny_return(reason_code='NO_POLICY')`（fail-closed），避免未配置即放行。
 
 **执行纪律**：策略只决定「能不能退、退到哪、怎么退、要不要验货」；执行永远落既有退货/换货单、库存域、财务退款（D-O6/D-O7）；平台时效/仲裁进 `cases`/`task`；不伪造或改写平台原单状态。
+
+#### 4.5.1 退货精细化动作与处置映射（v0.7，`R-OMNI-7`）
+
+> 来源：Kibo 分段退货规则/退货窗口与数量上限/disposition/逐行退款/replace-and-refund/warranty；Manhattan 首扫即退与错退少退损坏 chargeback。全部复用 `rule_type='after_sale'` 与既有退货执行链，**不新增表**。
+
+| 动作 | 参数 | 约束/守卫 | 委托执行 |
+|---|---|---|---|
+| `apply_return_fee` | `fee_type ∈ {restocking, return_shipping, manual}`、`amount` 或 `rate`、`cap_amount`、`waive_on ∈ {quality_issue, warranty, tier}` | 金额只能落退货单费用行/结算调整（财务域）；不得直接扣减退款事实之外的钱；须写 `rule_hit_log.action_result` 可解释 | `sales_orders(return)` 费用/退款协同（财务域） |
+| `chargeback_deduction` | `reason ∈ {wrong_item, short_qty, damaged, late_return}`、`amount_rule`、`require_evidence`（bool） | 仅对已验收差异（验货结果）生效；必须带证据引用（`cases`/附件）；超阈值进 `approval`；**拒绝无证据自动扣款** | 财务域应收/扣款输入（O5），本 spec 不建扣款流水 |
+| `early_refund_on_first_scan` | `max_amount`、`max_rate`、`require_risk_pass`（bool）、`sla_hours` | 承运商首扫事件触发；必须同时满足：金额/比例阈值内、风控规则通过（`return_rate`/黑名单/历史异常）、`approval` 阈值外转人工；未通过则退回「收货后退款」；全程写 `rule_hit_log` + 审计 | 财务 L1 退款请求（原路/平台退款）；承运商扫描事件来自 `task_runs`/集成投递 |
+| `assign_disposition` | `disposition ∈ {restock, refurbish, quarantine, scrap, return_to_vendor}`、`target_location_id`（可选） | 仅决定**处置意图**，不直接写库存；实际过账必须调用 `InventoryPostingService`（过账类型映射：`restock→可用入库`、`refurbish/quarantine→隔离/待检`、`scrap→报废`、`return_to_vendor→退供`）；落 `cases` 处理结果 | `InventoryPostingService` + `retail_return_posting`（既有） |
+
+- **资格窗口与数量上限**：用既有条件字段 `days_since_delivered`、`buyer_tier`、`item_tag`、`return_rate`、`return_count_90d`、`warranty_status` 组合表达（按客户/分段/产品差异化），不引入新字段表；窗口以渠道/平台更严者为准（平台单优先平台口径）。
+- **warranty**：`warranty_status='active'` 时可由规则放开窗口/免除退货费/转 `assign_disposition(return_to_vendor)`；无账户级配置则按普通售后规则。
+- **replace-and-refund / 换货同单**：沿用 `allow_exchange` + `exchange_mode`（§2.4/§4.5），同一次 `cases` 内完成退货与替换单关联（G7），不新增第三类单据。
+- **fail-closed**：未配置/字段缺失时不自动放行 `early_refund_on_first_scan` 与 `chargeback_deduction`；`deny_return` 必须有 `reason_code`。
+
+#### 4.5.2 客服执行动作与补偿治理（v0.7，`R-OMNI-10`）
+
+> 来源：Radial 客服动作矩阵、Kibo 账户级 warranty 规则、Manhattan ActiveAgents 补发/延迟退款。复用 `cases`/`service_request`/`task`/`approval` 与 `omni_order_view`，**不新增表**。
+
+| 客服动作 | 入口/委托 | 约束/审批 | 审计 |
+|---|---|---|---|
+| 代理下单（agent order） | 调用统一入口 `intake_order`，`source='agent'`、`operator_id` 必填 | 必须走与自助单相同的 `validate→review→...` 链路；禁止跳过 `validate`；代客价格只读价表，不改价 | `audit_logs` + `sales_orders.created_by` / `rule_hit_log` |
+| 免费补发 / 补偿（appeasement / zero-cost reship） | 委托既有 reship 流程（B2C §3.5）/ 退款与信用入口 | 补偿上限（金额/次数/周期）放策略配置（复用审批阈值参数，JSON，不建表）；超上限必须 `approval`；黑名单/高退款率买家强制审批 | `cases` 处理记录 + `approval` + `audit_logs` |
+| warranty 受理 | `rule_type='after_sale'`（`warranty_status`）+ `cases` | 账户级规则（如客户分段）由条件字段表达；不得绕过验货/风控 | `rule_hit_log` + `cases` |
+| 跨渠道 case 360 | 读模型 `omni_order_view`（C-E-7 已并入口）聚合 `cases`/售后/履约/退款 | **只读**；动作必须回到对应领域服务 | 查敏感字段走 PII reveal 审计 |
+
+**禁止**：客服不得直接改库存、改财务数据、改历史订单行金额；所有状态变化必须由领域服务执行并留痕。
 
 ### 4.6 规则 DSL（`condition` / `action` 统一契约）
 
@@ -823,10 +937,42 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 **匹配与执行语义**：
 1. 取 `is_enabled=true` 且 `valid_from ≤ now ≤ valid_to` 且 `rule_type/channel/shop_id` 匹配的规则，按 `priority ASC, id ASC` 排序；
-2. 逐条求值 `condition`；命中则记录 `rule_hit_log(matched=true, outcome='applied')` 并执行动作；`stop_on_match=true` 则停止；否则继续（后命中规则可覆盖/追加，具体由动作执行器定义）；
-3. 全部不命中 → 若存在兜底规则按兜底，否则记 `rule_hit_log(matched=false, outcome='blocked')` 并返回 `RULE_NO_MATCH`（fail-closed 的业务入口由各服务定义默认行为，见 §4.3/§4.5）；
+2. 逐条求值 `condition`；命中则记录 `rule_hit_log(is_matched=1, outcome='applied')` 并执行动作；`stop_on_match=true` 则停止；否则继续（后命中规则可覆盖/追加，具体由动作执行器定义）；
+3. 全部不命中 → 若存在兜底规则按兜底，否则记 `rule_hit_log(is_matched=0, outcome='blocked')` 并返回 `RULE_NO_MATCH`（fail-closed 的业务入口由各服务定义默认行为，见 §4.3/§4.5）；
 4. 规则求值本身**只读**；动作副作用由各领域服务在同一事务/编排中执行，失败回滚且仍落 `rule_hit_log`（`outcome='blocked'` + `action_result.error`）；
 5. 命中日志 `trace_key` 唯一，重放同一业务动作不重复写（幂等）。
+
+#### 4.6.1 `validate` 规则契约（预占前资格校验，v0.7，`R-OMNI-1`）
+
+> 来源：Manhattan 预占前校验（缺 PO/异常数量/账户限制/支付问题）、EPG 履约前校验、Acumatica 信用挂起/自动解锁/override、Kibo B2B 信用/付款条款/purchase limit、Shopify B2B 账期/信用/PO/审批角色。
+
+**执行时机（统一链路，唯一入口）**：`intake_order` 落单 → **`validate`（本规则）** → `review` → 预占硬锁 → `split_merge`/`gift`/`route` → `dispatch_after_route` → 履约。`validate` 结论为 `hold_for_validation` / `reject_order` / `require_approval` 时**不得进入预占与路由**；`allow_order`（或未命中且无阻断规则）才继续。B2C 平台单同样经过本阶段（规则集可按 `channel='ecommerce'` 配置，默认无阻断规则）。
+
+**只读快照字段白名单**（均由领域服务提供只读快照；规则引擎**不重算**信用/合同，缺失一律视为 `null`）：
+
+| 字段 | 来源（只读委托） | 说明 |
+|---|---|---|
+| `channel` / `shop_id` / `order_source` | 订单上下文 | 渠道与店铺 |
+| `customer_tier` / `customer_status` | `customer_accounts` | B2B 客户分级与账户状态（B2C 无账户时为空） |
+| `credit_status` / `credit_available` / `credit_hold` | `customer_accounts` + 财务信用服务 | 仅只读判定；额度占用/释放由财务域执行 |
+| `payment_terms` | `customer_accounts` | 如 `net30`/`prepaid` |
+| `po_required` / `po_present` | 订单/客户配置 | B2B PO 必填校验 |
+| `contract_price_status` | 合同/价格服务（若接入） | `ok/expired/missing`；未接入时恒为 `null` |
+| `qty_rule_violation` | 商品/客户数量规则服务 | `none/moq/below_min/multiple_of/above_max/over_credit_limit` |
+| `order_amount` / `line_qty` / `payment_status` / `risk_level` / `item_tag` | 订单上下文（与 review 共享） | 兼容 B2C 风控与金额校验 |
+
+**动作与参数**：
+
+| 动作 | 参数 | 结果落点 | 约束 |
+|---|---|---|---|
+| `allow_order` | — | `rule_hit_log` | 放行；不写订单事实 |
+| `hold_for_validation` | `reason_code`、`hold_reason`、`sla_hours`（可选）、`required_evidence[]`（如 `po_number`/`credit_override`/`payment_proof`） | `holds`（`hold_type='validation'`）+ `task` | 必填 `reason_code`；同一订单重复触发按幂等键去重；补齐证据后由领域服务解除 hold 再回到 `validate` 重跑 |
+| `reject_order` | `reason_code`、`message` | 委托领域服务（订单取消/关闭），`rule_hit_log` | 规则引擎不直接写订单状态；必须记录 `action_result` |
+| `require_approval` | `approval_type`（如 `credit_override`/`po_exception`）、`approvers_role`、`sla_hours` | `approval` + `task` | 审批通过前保持 `hold`；超阈值自动升级 |
+
+**fail-closed 与默认**：若租户未配置任何 `validate` 规则，视为「不校验直接放行」（保持既有 B2C 行为，写 `rule_hit_log(is_matched=0, outcome='skipped', rule_id=0, rule_version=0)`，`rule_id=0/rule_version=0` 复用 `uidx_rule_hit_trace(tenant_id, trace_key, rule_id, rule_version)` 保证重放幂等）；一旦存在匹配 `validate` 规则但求值缺字段/异常，返回 `RULE_FIELD_MISSING` 并按 `default_action`（缺省 `hold_for_validation`）处理，不静默放行。`validate` 动作只产生 `holds`/`task`/`approval`/日志，**不得直接改订单金额、库存、财务数据**。
+
+**契约测试**：`rule_type='validate'` 的字段白名单枚举校验、动作白名单、委托调用断言（`holds`/`approval`/领域服务）、缺失字段 fail-closed、`validate` 阻断时不产生预占/路由、`rule_hit_log` 幂等。
 
 ### 4.7 会员 OneID / 积分等级规则（O4）
 
@@ -908,6 +1054,11 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
   - 退款/赔偿/优惠补偿需按金额阈值走 `approval`（阈值配置在规则/审批流，不写死代码）；超阈值无审批不得执行；
   - 平台售后同步单的举证材料补充（引用 `channel_after_sale` 协议，不绕过平台时限）；
   - 禁止：直接改价格/改库存数量/改已过账财务数据/删除审计；任何越权尝试记审计告警。
+- **客服扩展动作（v0.7，`R-OMNI-10`，细化见 §4.5.2）**：
+  - 代理下单：经统一 `intake_order` 入口（`source='agent'`、操作者必填），不得跳过 `validate`/`review`；
+  - 补偿/免费补发预算上限：按金额/次数/周期配置在审批阈值参数（JSON），超限必须 `approval`，高退款率/黑名单买家强制审批；
+  - warranty 受理：走 `rule_type='after_sale'` + `warranty_status` 条件（账户级规则由条件字段表达）；
+  - 跨渠道 case 360：只读聚合 `omni_order_view`（含 `cases`/售后/履约/退款），操作仍需回到领域服务执行。
 
 ### 5.3 PII 与同意
 
@@ -973,10 +1124,12 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
   "reason": null,
   "policy_ids": [3, 5],
   "as_of": "2026-12-15T10:00:00+08:00",
-  "atp_version": "loc12:item341:1734..."
+  "atp_version": "loc12:item341:1734...",
+  "horizon_slices": []
 }
 ```
 
+- `horizon_slices`（v0.7 预留，`R-OMNI-2`）：默认空数组，仅表示「未启用时间分段供应」；后续启用时元素为 `{date, qty_available, source}`，由只读供应投影聚合（不改变本节 ATP 公式与锁语义）。本期不实现、不参与路由硬过滤。
 - `reason` 枚举：`NO_BALANCE` / `BELOW_DISPLAY_LOCK` / `BELOW_SAFETY_BUFFER` / `LOCKED` / `QUOTA_EXHAUSTED` / `LOCATION_NOT_SHARED` / `LOCATION_INACTIVE` / `CAPABILITY_DISABLED`。
 - 批量上限 200 行；`realtime=true` 跳过缓存且在下单事务内复核；查询不产生锁定。
 - 配套：`POST /api/omni/atp/locks/confirm`（下单/支付回调内部服务调用）、`POST /api/omni/atp/refresh`（策略刷新任务内部接口，带 scope 与幂等键）。
@@ -990,8 +1143,9 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 ### 6.2 路由决策服务（O2）
 
-- 内部服务：`omni_routing_service.decide(sales_order_id, options={preview, force_location_id})` → 返回 `{plan: [{line_id, location_id, promised_ship_date, promised_delivery_date, score_breakdown, rule_id, rule_version}], split: bool, fallback: bool, hit_log_trace_key}`。
+- 内部服务：`omni_routing_service.decide(sales_order_id, options={preview, dry_run, force_location_id})` → 返回 `{plan: [{line_id, location_id, promised_ship_date, promised_delivery_date, score_breakdown, rule_id, rule_version, policy_reason}], split: bool, fallback: bool, hit_log_trace_key, candidates[], excluded_best, decision_cost_gap}`。
 - 预览端点：`POST /api/omni/routing/preview`（权限 `order_processing_rule:read`；运营/客服用于解释"为什么选这家店"）；预览不落履约行、不写 `rule_hit_log`（`dry_run=true`）。
+- **决策归因（v0.7，`R-OMNI-9`）**：`candidates[]` 返回每个候选的 `location_id`、各维得分、`score`、`eligible`、`excluded_reasons[]`；`excluded_best` 为未选中的最高分候选；`decision_cost_gap` 为所选与 `excluded_best` 的估算成本差（`{amount, currency, basis}`）。非预览执行时上述字段写入 `rule_hit_log.action_result`（只追加 JSON，无 DDL）；预览/dry-run 绝不写履约行、不预占、不写 `rule_hit_log`。
 - 执行入口由 OMS 编排调用（建履约行前）：服务落 `location_id`/`decision_key`/`decided_at`/承诺日期，写 `rule_hit_log`；结果不修改 `sales_order_lines`。
 - 超时重派：`POST /api/omni/fulfillment/redispatch`（内部/运营，权限 `order_processing_rule:update` 或任务执行权限）→ 生成 `change_requests` + 改派任务。
 
@@ -1037,7 +1191,7 @@ B2C 服务不得自行重写 ATP 扣减公式，只透传 listing 覆盖参数�
 
 字段（订单视图最小集）：`view_id`（来源+事实 id 复合键，文档 id 约定 `sales_order:{id}` / `retail_tx:{id}`）、`source_channel`、`source_type`（`platform_order/own_order/pos`）、`external_order_no`、`internal_order_no`、`fulfillment_status`、`after_sale_status`、`amounts{payable/paid/refunded}`、`fulfillment_locations[]`、`pickup{code_ready,expires_at}`、`member_ref`、`business_date`、`updated_at`。**视图不提供写接口**。
 
-KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承诺达成率（按承诺日期）、超卖/负 ATP 告警数、线上单门店发货及时率、门店备货/交接时长 P50/P90、自提爽约率、核销时长、退货率、BORIS 占比、跨渠道退换率、换货转化率、售后时效/平台仲裁超时数、拆单/重派率、门店履约成本/单（O5 财务口径后补）、全渠道复购/会员渗透。异常指标自动生成 `task`（阈值配置在告警配置，不建新表；复用平台 task/告警机制）。
+KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承诺达成率（按承诺日期）、超卖/负 ATP 告警数、线上单门店发货及时率、门店备货/交接时长 P50/P90、自提爽约率、核销时长、退货率、BORIS 占比、跨渠道退换率、换货转化率、售后时效/平台仲裁超时数、拆单/重派率、门店履约成本/单（O5 财务口径后补）、全渠道复购/会员渗透、**路由决策成本差 `decision_cost_gap`（v0.7，`R-OMNI-9`：所选方案相对未选中最高分候选的估算成本差，只读投影，数据来自 `rule_hit_log.action_result`，缺失记 0 并计覆盖率）**。异常指标自动生成 `task`（阈值配置在告警配置，不建新表；复用平台 task/告警机制）。
 
 ### 6.7 领域事件（异步，消费者可重试）
 
@@ -1066,6 +1220,10 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | `OMNI_CAPACITY_EXCEEDED` | 门店日产能/在手单上限已满 |
 | `RULE_FIELD_NOT_ALLOWED` / `RULE_ACTION_NOT_ALLOWED` | 规则配置字段/动作不在白名单 |
 | `RULE_NO_MATCH` | 无规则命中且无兜底 |
+| `RULE_FIELD_MISSING` | `validate` 规则求值缺只读快照字段（v0.7，按 `default_action` 处理，不静默放行） |
+| `VALIDATION_HOLD` / `VALIDATION_REJECTED` | 预占前资格校验挂起（`holds(hold_type='validation')`）/拒绝 |
+| `AFTER_SALE_CHARGEBACK_NO_EVIDENCE` | `chargeback_deduction` 缺少验收证据/差异依据（v0.7） |
+| `AFTER_SALE_EARLY_REFUND_BLOCKED` | 首扫即退未满足阈值/风控/审批（v0.7，回落收货后退款） |
 | `QUOTA_EXHAUSTED` | 渠道配额耗尽（G5） |
 | `AFTER_SALE_WINDOW_EXPIRED` / `AFTER_SALE_DENIED` | 售后策略拒绝 |
 | `AFTER_SALE_PLATFORM_OVERDUE` | 平台时效已超，需转仲裁 |
@@ -1091,7 +1249,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | `O0-T2` 试点门店清单与基线 | 试点门店 `location` 清单与 `ownership_type`、营业日历、截单/产能初值；KPI 基线采样（近 4 周：库存准确率、履约时长、退货率、超卖/缺货、会员数） | 清单经门店/财务/平台负责人确认；基线写入试点文档；无加盟/寄售混入（或明确不共享） |
 | `O0-T3` 平台能力矩阵初版 | 目标平台（淘宝/京东/抖音/微信小店等）官方会员/售后/发货能力调研落 `member_channel_capability` 种子草案 | 每平台每能力标 `supported/limited/unsupported` + 说明；无法兑现的权益有对外话术 |
 
-### 7.2 O1 门店履约档案 + 共享库存/ATP（迁移 `v580`：4 表 + 枚举 + 权限 + 守卫）
+### 7.2 O1 门店履约档案 + 共享库存/ATP（迁移 `v586`：4 表 + 枚举 + 权限 + 守卫）
 
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
@@ -1104,7 +1262,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 **O1 硬验收**：线上线下并发抢购不超卖；展示锁/安全缓冲生效且可解释；软锁超时释放、硬锁释放仅经取消/退货；ATP 返回分层明细；停发/加盟排除生效。
 
-### 7.3 O2 门店履约 Ship-from-Store + BOPIS（迁移 `v581`：规则引擎/任务种子，无新事实表）
+### 7.3 O2 门店履约 Ship-from-Store + BOPIS（迁移 `v588`：规则引擎/任务种子，无新事实表）
 
 > 外部依赖：B2C 平台订单适配器（`channel_order_raw → sales_orders`）与电子面单/发货回传（B2C 研究 P0/E3）；未就绪时以自营商单（`sales_orders(channel='ecommerce')` 直接建单）联调。
 
@@ -1119,7 +1277,7 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 **O2 硬验收**：试点门店线上单门店发货与自提全链路成功；承诺达成率/交接时长达标；超时自动告警/重派；库存预占与履约行一致；无规则硬编码分支（代码审查+守卫测试）。
 
-### 7.4 O3 通退通换（BORIS 优先；数据迁移种子，无新事实表）
+### 7.4 O3 通退通换（BORIS 优先；数据迁移种子 `v590`/`v591`，无新事实表）
 
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
@@ -1130,7 +1288,9 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 
 **O3 硬验收**：线上买门店退试点成功（原路退/门店代收/换货至少 1 种）；库存回补/隔离正确；平台时效与仲裁可追踪；权限/审计通过。
 
-### 7.5 O4 会员 OneID/权益 + 统一视图/客服（迁移 `v583`：7 表）
+> **v0.6 收敛注**：O3 已落地实现中存在直写 `sales_orders`/`retail_returns`/`inventory_balances`/`inventory_transactions`、未注入 `refund_port`、case 状态直写 `cases` 的捷径；由收敛任务 `O-C1`（§7.8）替换为领域服务委托，行为与对外 API 不变、原 O3 测试保持通过。
+
+### 7.5 O4 会员 OneID/权益 + 统一视图/客服（迁移 `v593`：7 表）
 
 | 任务卡 | 依赖 | 交付 | 验收 |
 |---|---|---|---|
@@ -1159,6 +1319,20 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | 离线 POS 深化 | retail T4（`v578`）落地 | §4.4 仲裁规则 + 冲突 KPI + 补偿任务 |
 | 储值/礼品卡 | 财务确认负债口径 | 独立 `stored_value_account/ledger`，不进 `member_*` 交易账 |
 | 私域营销/券、BISRO、预测补货/AI 路由 | 有干净 KPI 数据后 | 复用促销引擎；预测输入 `atp_view`/KPI，不反向写事实 |
+
+### 7.8 通用化收敛任务卡（O-C0–O-C4；无新表；`validate` 枚举需 `v594`；v0.6/v0.7/v0.8）
+
+> 对应 §1.7 红线与 `G-GEN-1..7`；文件清单见 §11.5，任务拆解见 §11.6。**不新增表**（`v592` P2、`v593` O4 不变；`O-C0..O-C3` 不占迁移号，局部种子复用既有迁移幂等重放）；`O-C4` 的 `validate` 规则类型枚举扩展由 `v594` 承担（§11.2/§11.6）。顺序：`O-C0`、`O-C1` 先于 B2C P2（`v592`）；`O-C2`/`O-C3` 可与 O4（`v593`）并行；`O-C4` 在 `O-C1`/`O-C2` 之后、不阻塞 P2/O4（`v594` 可与 `O-C0` 并行开发）。
+
+| 任务卡 | 依赖 | 交付 | 验收 |
+|---|---|---|---|
+| `O-C0` 审单归位与依赖方向 | — | 新增 `omni_order_rule_service.py`（承接审单/拦截/拆合赠/预占释放 + `rule_hit_log`）；`omni_order_flow_service` 改依赖它；`channel_rule_service` 降为薄兼容壳（无 SQL、委托 `omni_order_rule_service`）；`meta/server.py` 注入同步 | `G-GEN-1` 绿；既有 B2C 审单/拆合测试与 `/api/omni` 契约无回归；薄壳无直接 SQL |
+| `O-C1` 售后执行委托与单一路由 | `O-C0`（可并行部分） | ①`omni_after_sale_service` 退货/换货执行改为委托 `sales_order_return_actions` / `RetailReturnService`+`retail_return_posting` / `InventoryPostingService` / `SalesOrderRefundService`；②`omni_after_sale_api.init_services` 与 `meta/server.py` 注入 `refund_port`（失败 fail-closed）；③case 状态迁移至 `CaseService`（`audit_logs` 仅事件/审计）；④`channel_rule_service.plan_fulfillment` 删除 first_fit/`warehouse_stock`，改为委托 `intake_order→OmniRoutingService.decide→dispatch_after_route` | `G-GEN-2/3` 绿；O3 全量测试（`test_omni_after_sale*.py`）通过；线上单/门店单/换货/退款/库存回补隔离断言不变；未注入 `refund_port` 时明确报错而非静默跳过 |
+| `O-C2` 入口与写路径统一 | `O-C1` | ①`omni_order_flow_service` 为 `deliveries`/`shipments` 单一 writer，`channel_waybill_service` 仅取号/回传/轨迹/隐私号；②取消/改址/拦截统一 `change_requests` + `omni_order_change_service`（渠道停用直改订单状态）；③B2B 原生销售单确认/审核动作挂接 `intake_order(channel='b2b')`（POS 入口同） | `G-GEN-4/5` 绿；B2C 面单回传幂等 `(shop_id, shipment_no)` 测试通过；B2B 确认→审单→路由链 E2E 通过；渠道无直接取消状态写入 |
+| `O-C3` 读模型/价格/守卫 | `O-C0` | ①`channel_exception_service.orders` 并入 `omni_order_view`（委托 `omni_read_model_service`，保留兼容字段）；②`channel_inventory_sync_service._resolve_price` 改读内部价表/统一取价，测试改为播种价表、移除 `internal_price` 注入；③`G-GEN-1..7` 入 `meta/tests/omni/test_omni_ssot_guard.py` 并接入 `--all` | `G-GEN-6/7` 绿；异常列表字段兼容；库存价格同步测试通过；守卫在 `--failed` 无回归 |
+| `O-C4` 头部能力增量（v0.7；v0.8 拆为 `O-C4-T1..T5`，见 §11.6） | `O-C1`/`O-C2` | ①`validate` 规则类型与动作入白名单/枚举（`v594` 迁移 + `meta/core/omni_rules_dsl.py`），只读快照接口接入审单服务（`validate` 先于 `review`，阻断时不预占/路由；无规则写 `rule_hit_log(is_matched=0, outcome='skipped', rule_id=0, rule_version=0)`，幂等）；②`after_sale` 扩展动作 + 分段条件字段，`early_refund_on_first_scan` 仅首扫事件触发且受阈值/风控/审批约束，`assign_disposition` 委托 `InventoryPostingService`；③路由 `dry_run`/`force_location_id` 与决策归因字段写 `rule_hit_log.action_result` 与 KPI 只读投影 `decision_cost_gap`；④客服代理下单经 `intake_order(source='agent')`、补偿预算上限复用阈值审批参数；⑤新增守卫断言：`validate`/`after_sale` 新动作不直写事实表、无规则不校验默认不阻断、`horizon_slices` 空默认、`allocation` 不落实现 | 新增白名单/契约/失败关闭测试全绿；`G-GEN-1..7` 无回归；`test_omni_ssot_guard.py` 增新动作守卫断言；`O-C0..C3` 验收不回退；**无新增表；`validate` 枚举经 `v594` 迁移（重建 CHECK/索引/触发器直查 DB，`allocation` 未入枚举）** |
+
+**收敛硬验收（全部）**：①`G-GEN-1..7` 全绿；②B2C P0/P1/O2/O3 既有测试无回归；③`omni_*` 无 `channel_*` import；④禁止直写事实表的文件均移除直写或登记白名单；⑤无新增表/迁移号。
 
 ---
 
@@ -1241,22 +1415,26 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 4. **部分唯一索引**：用 `indexes: [{fields: [...], unique: true, type: partial, name: ..., condition: "status = 'active'"}]`（参考 `batch_selection_policy.yaml`）。
 5. **只追加/证据表**：`rule_hit_log`、`member_growth_ledger`、`member_merge_log` 在迁移中建 `BEFORE UPDATE/DELETE` 触发器（保护金额/内容字段；仅允许服务更新必要状态字段），并配只读 `field_policies`；删除策略 `restrict`。
 6. **权限**：标准 CRUD 走 `category_config`（`create_permission/update_permission/delete_permission`，与 `permissions` 表及 `sync_permission_codes` 一致）；自定义动作（`pause/resume/disable/enable/merge/unmerge/adjust/replay` 等）在 YAML 声明动作/权限并在迁移 `PERMISSION_SEED` 镜像（`code/name/resource_type`），按 code 判重幂等；`read` 沿用平台读取口径。
-7. **迁移编号现状（2026-12-15 核对）**：仓库最新为 `v579__hcm_master_status_normalize.py`；`v578` 已被 HCM 占用（原 spec 文首“retail T4 预占 v578”已过期，retail 离线 T4 需重新占位，如 `v588+`）。本 spec 迁移分配见 §11.2（**取代文首占位**）。
+7. **迁移编号现状（2026-12-16 核对）**：实现已落到 `v591__omni_after_sale_seed.py`（O3）；`v590__omni_task_kind_extension.py` 为 O3 前置。B2C P2 顺延 `v592+`，本 spec O4 顺延 `v593`；**v0.8 新增 `v594` 承载 `O-C4` 的 `validate` 规则类型枚举扩展**，O5 从 `v595+` 另排；迁移分配见 §11.2（**取代文首占位**）。
 
 ### 11.2 迁移编号重排与依赖（跨两份 spec 统一）
 
 | 迁移号 | 文件（占位命名） | 归属/期次 | 内容 | 依赖 |
 |---|---|---|---|---|
-| `v580` | `v580__omni_policy_metadata.py` | 本 spec O1 | 4 表 DDL（YAML 生成一致）+ 6 组枚举 + 权限 + 触发器 | — |
-| `v581` | `v581__ecommerce_channel_metadata.py` | B2C P0 | 5 表 + 枚举（含 `channel_code` 超集）+ 权限 + 触发器 | —（早于 O4） |
-| `v582` | `v582__omni_fulfillment_seed.py` | 本 spec O2 | 无新表：`task_kind` 种子、默认 `route/redispatch/review` 规则种子、门店工作台菜单/权限入口（显式播种并核对 DB） | v580, v581 |
-| `v583` | `v583__ecommerce_delivery_restriction.py` | B2C P1 | 1 表 + 枚举 + 权限 | v581, v580, v582 |
-| `v584` | `v584__omni_after_sale_seed.py` | 本 spec O3 | 无新表：`case_type` 种子（`omni_after_sale`/`omni_arbitration`/`omni_fulfillment_exception`）、`task_kind`、默认售后规则（`BORIS_POLICY_DEFAULT`/`AFTER_SALE_FALLBACK`）、权限入口 | v582, v583 |
-| `v585` | `v585__ecommerce_after_sale_settlement.py` | B2C P2 | 3 表 + 枚举 + 权限 | v581, v583, v584 |
-| `v586` | `v586__omni_member_metadata.py` | 本 spec O4 | 7 表 + 枚举 + 权限 + 只追加触发器 + 会员入口菜单 | v581（`channel_shop`）, v580 |
-| `v587+` | 财务域 spec 另排 | 本 spec O5 | 财务域对象（非本 spec 建表） | v580–v586 |
+| `v586` | `v586__omni_policy_metadata.py` | 本 spec O1 | 4 表 DDL（YAML 生成一致）+ 6 组枚举 + 权限 + 触发器 | — |
+| `v587` | `v587__ecommerce_channel_metadata.py` | B2C P0 | 5 表 + 枚举（含 `channel_code` 超集）+ 权限 + 触发器 | —（早于 O4） |
+| `v588` | `v588__omni_fulfillment_seed.py` | 本 spec O2 | 无新表：`task_kind` 种子、默认 `route/redispatch/review` 规则种子、门店工作台菜单/权限入口（显式播种并核对 DB） | v586, v587 |
+| `v589` | `v589__ecommerce_delivery_restriction.py` | B2C P1 | 1 表 + 枚举 + 权限 | v587, v586, v588 |
+| `v590` | `v590__omni_task_kind_extension.py` | 本 spec O3 前置 | 无新表：`task_kind` 扩展（`return_inspect`/`channel_after_sale_deadline`/`channel_arbitration`/`channel_order_exception`），供 O2/O3 复用 | v588 |
+| `v591` | `v591__omni_after_sale_seed.py` | 本 spec O3 | 无新表：`case_type` 种子（`omni_after_sale`/`omni_arbitration`/`omni_fulfillment_exception`）、默认售后规则（`BORIS_POLICY_DEFAULT`/`AFTER_SALE_FALLBACK`）、权限入口 | v588, v589, v590 |
+| `v592` | `v592__ecommerce_after_sale_settlement.py` | B2C P2（顺延） | 3 表 + 枚举 + 权限 | v587, v589, v591 |
+| `v593` | `v593__omni_member_metadata.py` | 本 spec O4（顺延） | 7 表 + 枚举 + 权限 + 只追加触发器 + 会员入口菜单 | v587（`channel_shop`）, v586 |
+| `v594` | `v594__omni_validate_rule_type.py` | 本 spec `O-C4`（v0.8 新增） | 无新表：重建 `order_processing_rules`/`rule_hit_logs` 放宽 `rule_type` CHECK 加 `validate`（保留既有数据、索引与只追加触发器）+ `order_processing_rule_type` 枚举/`enum_values` 幂等种子；YAML `order_processing_rule.yaml`/`rule_hit_log.yaml` 枚举同步 | v586 |
+| `v595+` | 财务域 spec 另排 | 本 spec O5 | 财务域对象（非本 spec 建表） | v586–v594 |
 
 > 原则：若开发顺序变化，按“依赖顺序连续重排”并同步本表；**B2C P0（`channel_shop`）必须早于本 spec O4**；O1/O2 是 B2C P1 的前置。
+> v0.6 收敛说明：通用化收敛任务 `O-C0–O-C3`（§7.8）**不新增表、不占迁移号**，`v592`（B2C P2）与 `v593`（O4）保持不变；局部种子（case_type/默认售后规则/task_kind 补齐）复用既有迁移幂等重放。
+> v0.8 更正：`O-C4` 引入新规则类型 `validate`，`order_processing_rules`/`rule_hit_logs` 的 `rule_type` CHECK 与 locked 枚举不可免 DDL，故新增 `v594`（**不新增表**；重建方式复刻 `v590` 的 `task_kind` 扩展模式）并顺延 O5 至 `v595+`；`allocation` 仅规范声明、不落枚举；`O-C4` 其余（动作/条件字段/归因/客服）均为 JSON DSL 白名单与代码变更，无 DDL。
 
 ### 11.3 本 spec 11 个 BO 的 YAML 元数据落点
 
@@ -1281,27 +1459,27 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 - **M-O-4** 字段只读声明：派生/缓存/系统字段在 YAML 标 `semantics.readonly: true` + `ui.readonly` +（状态相关）`field_policies`；`member_account` 余额/成长/等级/手机号 hash 禁止 UI/CRUD 写入（仅会员服务写入）；`rule_hit_log`/`member_merge_log` 全部只读；`member_growth_ledger` 金额列只读。
 - **M-O-5** 守卫登记：`G-LFP-1..4`、`G-IP-1..3`、`G-OPR-1..3`、`G-MA-1..3`、`G-MI-*`（含活跃唯一冲突）、`G-MT-1..2`、`G-MGL-1..3` 对应 YAML `guards`（`actions: [crud_create, crud_update]`）+ 服务验证器；跨表/跨对象校验放服务层并保留同名错误码，必须配契约测试。`delete` 对 config/主数据走 `deletion_policy: restrict`，只追加表禁删。
 - **M-O-6** 字段类型：金额/数量用 `type: number`（按平台精度约束 + `constraints`），时间/日期用 `datetime`/`date`，`condition/action/action_result/benefits/calc_basis/identity_ids/snapshot` 用 `type: json`；关系字段用 `relations(reference, N:1, 可空)`（`location_id/org_id/item_id/category_id/member_id/merge target` 等）。
-- **M-O-7** 菜单：11 个 BO 均 `skip_auto_menu: true`（配置/证据/账本/镜像，禁止自动生成 CRUD 菜单），YAML 仍写全 `ui_view_config` 三态；页面入口由读模型工作台承载（`门店履约工作台`/`全渠道会员与订单查询`），菜单/权限由迁移 `v582`/`v586` 显式播种并直查 DB 验证（不以 exit 0 为准）。
+- **M-O-7** 菜单：11 个 BO 均 `skip_auto_menu: true`（配置/证据/账本/镜像，禁止自动生成 CRUD 菜单），YAML 仍写全 `ui_view_config` 三态；页面入口由读模型工作台承载（`门店履约工作台`/`全渠道会员与订单查询`），菜单/权限由迁移 `v588`/`v592` 显式播种并直查 DB 验证（不以 exit 0 为准）。
 - **M-O-8** 审计：11 个 BO 都声明 `audit_aspect` 与 `audit`（配置对象记录 changed_only；只追加证据表以触发器为准、审计最小化）；`org_scope.field=org_id` 的仅 `location_fulfillment_profile`。
 
 ### 11.4 细化任务卡与文件清单（对应 §7）
 
 | 任务卡 | 交付文件（建议路径，遵循仓库既有布局） | 迁移/元数据 | 验收补充 |
 |---|---|---|---|
-| `O1-T1` | `meta/schemas/{location_fulfillment_profile,inventory_policy,order_processing_rule,rule_hit_log}.yaml`；`meta/schemas/generated_schema.sql`（生成器产出）；`meta/migrations/v580__omni_policy_metadata.py`；`meta/tests/omni/test_omni_policy_metadata_contract.py` | v580：4 表 DDL 与生成 SQL 逐字一致；6 组 locked 枚举三处一致；权限种子；`rule_hit_log` 只追加触发器 | 元数据 lint/`validate_ui_view_config`/`sync_schema` 校验通过；YAML↔迁移↔generated 三处一致测试通过；迁移重复执行幂等/回滚脚本验证（直查 DB） |
+| `O1-T1` | `meta/schemas/{location_fulfillment_profile,inventory_policy,order_processing_rule,rule_hit_log}.yaml`；`meta/schemas/generated_schema.sql`（生成器产出）；`meta/migrations/v586__omni_policy_metadata.py`；`meta/tests/omni/test_omni_policy_metadata_contract.py` | v586：4 表 DDL 与生成 SQL 逐字一致；6 组 locked 枚举三处一致；权限种子；`rule_hit_log` 只追加触发器 | 元数据 lint/`validate_ui_view_config`/`sync_schema` 校验通过；YAML↔迁移↔generated 三处一致测试通过；迁移重复执行幂等/回滚脚本验证（直查 DB） |
 | `O1-T2` | `meta/services/omni_policy_service.py`（resolve 回落链 + 刷新 + 预占对账 + drift KPI）；`meta/tests/omni/test_omni_policy_service.py` | 无新迁移 | 单元测试覆盖回落链/对账/幂等；`INVENTORY_POLICY_DRIFT` 告警落库可见 |
 | `O1-T3` | `meta/services/omni_atp_service.py`（分层 ATP + `listing_override` 透传 + 软/硬锁转换/过期）；`meta/tests/omni/test_omni_atp_service.py`、并发 E2E | 无新迁移 | §6.1 响应字段完整；实时校验/并发不超卖；锁 TTL 释放；SSOT 只读预占断言 |
 | `O1-T4` | `meta/services/omni_profile_service.py` + `meta/api` 路由（CRUD + pause/resume/disable/enable）；`meta/tests/omni/test_omni_profile_api.py` | — | 守卫 G-LFP-1..4、数据范围、审计；越权 403；加盟共享拒绝 |
 | `O1-T5` | 盘点校准 hook（复用库存调整/审批）、`meta/tests/omni/test_omni_calibration.py` | — | 盘点后预占重算/软锁重派告警；KPI 口径 |
 | `O1-T6` | 上述测试汇总；架构/SSOT 守卫测试（`meta/tests/omni/test_omni_ssot_guard.py`） | — | `python d:\filework\test.py --file <新增测试>` 全绿；`--failed` 无回归；无 `settlement_rule`/第二套事实表/明文 PII |
-| `O2-T1` | `meta/services/omni_rule_engine.py`（DSL 求值/白名单/动作注册/`rule_hit_log`）；`meta/migrations/v582__omni_fulfillment_seed.py`；`meta/tests/omni/test_omni_rule_engine.py` | v582：task_kind/默认规则/菜单入口种子（无表） | 字段/动作白名单拒绝；确定性/兜底/日志幂等；种子可重放幂等并通过 DB 直查验证 |
+| `O2-T1` | `meta/services/omni_rule_engine.py`（DSL 求值/白名单/动作注册/`rule_hit_log`）；`meta/migrations/v588__omni_fulfillment_seed.py`；`meta/tests/omni/test_omni_rule_engine.py` | v588：task_kind/默认规则/菜单入口种子（无表） | 字段/动作白名单拒绝；确定性/兜底/日志幂等；种子可重放幂等并通过 DB 直查验证 |
 | `O2-T2` | `meta/services/omni_routing_service.py`；API preview/decide；`meta/tests/omni/test_omni_routing_service.py` | — | 硬过滤逐项、5 维打分、tie-break、拆分/仓回落；写 `fulfillment_order_line` 契约断言 |
 | `O2-T3` | `meta/services/omni_store_fulfillment_service.py`、`meta/services/omni_pickup_service.py`（时段 `delivery_slot`、curbside、部分提货、过期回收）；API store workspace/pickup stores/slots/checkin；测试 | — | 时段并发不超卖；核销幂等；只读工作台；task_kind 全量 |
 | `O2-T4` | `meta/services/omni_promise_service.py`（承诺重算/短拣替代/超时重派）；测试 | — | §4.10 流程用例；同/跨店替代按 ATP 硬过滤；短拣不静默关闭 |
 | `O2-T6` | 契约/权限/回归测试 | — | 全绿；`--failed` 无回归 |
-| `O3-T1..T3` | `meta/services/omni_after_sale_service.py`、`omni_return_service.py`（复用退货/换货/库存/退款请求）；`meta/migrations/v584__omni_after_sale_seed.py`；`meta/tests/omni/test_omni_after_sale*.py` | v584：case_type/task_kind/默认售后规则种子（无表） | 种子幂等 DB 直查；策略/两条退货链/换货/退款幂等/审计；BORIS E2E |
+| `O3-T1..T3` | `meta/services/omni_after_sale_service.py`、`meta/api/omni_after_sale_api.py`、`meta/migrations/v591__omni_after_sale_seed.py`（前置 `v590__omni_task_kind_extension.py`）；`meta/tests/omni/test_omni_after_sale*.py` | v590：task_kind 扩展；v591：case_type/默认售后规则种子（无表） | 种子幂等 DB 直查；策略/两条退货链/换货/退款幂等/审计；BORIS E2E |
 | `O3-T4` | 契约/权限/PII 测试 | — | 全绿 |
-| `O4-T1` | `meta/schemas/{member_account,member_identity,member_tier,member_growth_ledger,member_consent,member_merge_log,member_channel_capability}.yaml`；`generated_schema.sql`；`meta/migrations/v586__omni_member_metadata.py`；`meta/tests/omni/test_omni_member_metadata_contract.py` | v586：7 表 + 枚举 + 权限 + 只追加触发器（ledger/merge_log）+ 会员菜单入口 | 三处一致；部分唯一索引生效；触发器拒改金额；`channel_code` 复用统一枚举 |
+| `O4-T1` | `meta/schemas/{member_account,member_identity,member_tier,member_growth_ledger,member_consent,member_merge_log,member_channel_capability}.yaml`；`generated_schema.sql`；`meta/migrations/v593__omni_member_metadata.py`；`meta/tests/omni/test_omni_member_metadata_contract.py` | v593：7 表 + 枚举 + 权限 + 只追加触发器（ledger/merge_log）+ 会员菜单入口 | 三处一致；部分唯一索引生效；触发器拒改金额；`channel_code` 复用统一枚举 |
 | `O4-T2` | `meta/services/member_account_service.py`、`member_identity_service.py`；API `/api/member/*`；测试 | — | 归并/冲突/合并/拆分/解绑幂等；`channel_code` 能力矩阵门禁；审计 |
 | `O4-T3` | `meta/services/member_growth_service.py`（`member_earn` 规则、ledger 幂等、反向、过期任务、重算缓存/等级）；测试 | — | 幂等/并发非负/重算修复；缓存只读（SSOT 断言） |
 | `O4-T4` | `member_consent_service.py`、PII reveal 接入；测试 | — | 同意门禁/撤回；揭示权限+审计；无明文日志 |
@@ -1309,6 +1487,50 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | `O4-T6` | 契约/SSOT/权限/回归测试 | — | 全绿；`--failed` 无回归 |
 
 **落地顺序与验证**：每期按「YAML → 生成器更新 `generated_schema.sql` → 迁移（DDL 逐字一致/枚举三处/权限/触发器/种子）→ 服务/API → 测试」推进；每步后直查 DB/Read 验证（L5），迁移均提供 `verify()` 与回滚说明；测试统一 `python d:\filework\test.py --file <path>` / `--failed`（禁 pytest）。
+
+### 11.5 通用化收敛文件清单（对应 §7.8；仅 `O-C4` 含 `v594` 枚举迁移，无新增表）
+
+| 任务卡 | 主要文件 | 验收补充 |
+|---|---|---|
+| `O-C0` | 新增 `meta/services/omni_order_rule_service.py`；改 `meta/services/omni_order_flow_service.py`（改依赖）、`meta/services/channel_rule_service.py`（薄壳/无 SQL）、`meta/server.py`；测试 `meta/tests/omni/test_omni_order_rule_service.py`、`test_omni_ssot_guard.py`（`G-GEN-1`） | 归位后 B2C 审单/拆合/赠品/预占释放契约与 `rule_hit_log` 命中不变；薄壳委托可断言 |
+| `O-C1` | 改 `meta/services/omni_after_sale_service.py`（委托 `sales_order_return_actions`/`RetailReturnService`+`retail_return_posting`/`InventoryPostingService`/`SalesOrderRefundService`/`CaseService`）、`meta/api/omni_after_sale_api.py`（注入 `refund_port`）、`meta/server.py`（`refund_port`）、`meta/services/channel_rule_service.py`（`plan_fulfillment` 委托 flow/routing）、`meta/services/omni_order_flow_service.py`；测试 `meta/tests/omni/test_omni_after_sale*.py` 补委托断言、`test_omni_ssot_guard.py`（`G-GEN-2/3`） | 直写对象断言为 0；`refund_port` 缺失明确报错；`plan_fulfillment` 经 `OmniRoutingService` 结果与路由审计一致 |
+| `O-C2` | 改 `meta/services/omni_order_flow_service.py`（`deliveries`/`shipments` 单一 writer + B2B/POS 入口挂 `intake_order`）、`meta/services/channel_waybill_service.py`（仅取号/回传/轨迹/隐私号）、`meta/services/omni_order_change_service.py`（取消/改址/拦截统一 `change_requests`）、对应渠道取消/改址调用点、B2B 销售单确认/审核入口；测试 `meta/tests/omni/test_omni_order_flow*.py`、`test_omni_ssot_guard.py`（`G-GEN-4/5`） | 面单回传幂等保持；取消/改址均产生 `change_requests`；B2B 确认触发审单/路由事件 |
+| `O-C3` | 改 `meta/services/channel_exception_service.py`（`orders` 委托 `omni_read_model_service`）、`meta/services/omni_read_model_service.py`（异常投影）、`meta/services/channel_inventory_sync_service.py`（`_resolve_price` 接入统一取价/价表）、`meta/tests/omni/test_omni_ssot_guard.py`（`G-GEN-1..7`），相关测试播种价表替代 `internal_price` | 异常列表字段兼容、只读可重建；价格测试无 `internal_price` 注入；守卫全绿 |
+| `O-C4` | 改 `meta/services/omni_order_rule_service.py`（`validate` 先于 `review`、动作与只读快照、`is_matched/outcome` 落库）、`meta/services/omni_after_sale_service.py`（扩展动作委托 + 首扫/审批/处置映射）、`meta/services/omni_routing_service.py`（`decide(order, lines, options=...)`/`dry_run`/`force_location_id`/`candidates`/`excluded_best`/`decision_cost_gap`）、`meta/services/omni_order_flow_service.py`（`intake_order(source='agent')`/warranty 入口）、`meta/services/omni_read_model_service.py`（KPI `decision_cost_gap` 只读投影、case 360）、`meta/api/omni_*.py`（预览/校验错误码/权限）、`meta/core/omni_rules_dsl.py`（`RULE_TYPES`/`CONDITION_FIELDS`/`ACTION_WHITELIST`）、`meta/schemas/{order_processing_rule,rule_hit_log}.yaml`、`meta/migrations/v594__omni_validate_rule_type.py`、`meta/schemas/generated_schema.sql`；测试新增 `meta/tests/omni/test_omni_validate_rule.py`、`test_omni_after_sale_extensions.py`、`test_omni_routing_dry_run.py`、`test_omni_rule_type_contract.py`，并补 `test_omni_ssot_guard.py`（新动作委托/不直写断言） | 白名单/动作/委托/fail-closed 断言全绿；dry-run 零副作用；未配 validate 的 skip 日志幂等（`rule_id=0,rule_version=0`）；`v594` 重建后 CHECK/索引/触发器/数据直查 DB；`allocation` 未入枚举；`O-C0..C3` 无回归；无新增表 |
+
+### 11.6 单一事实与元数据模型驱动实现细化（v0.8，对应 §7.8 与 v0.7 增量）
+
+**基线（2026-12-16 核对仓库）**：已落地 `v586`–`v591`（4 张策略/规则表 + O2/O3 种子；已有 `omni_rule_engine.py`/`omni_routing_service.py`/`omni_after_sale_service.py`/`omni_order_flow_service.py`/`omni_atp_service.py`/`omni_read_model_service.py`）；未落地：`O-C0`–`O-C4`（收敛 + v0.7 增量）、B2C `C0`–`C4`、B2C P2（`v592`）、O4（`v593`）。`meta/services/omni_order_rule_service.py` 尚未存在（`O-C0` 新建）。
+
+**元数据与 SSOT 约束核对（v0.7 回写落地修正）**：
+
+| # | 约束/现状（仓库实测） | 对实现任务的约束 | 落点 |
+|---|---|---|---|
+| M-OC-1 | `order_processing_rules.rule_type` 与 `rule_hit_logs.rule_type` 均有 DB CHECK（8 值），`order_processing_rule_type` 为 locked 枚举（`v586`） | 新增 `validate` 必须 DDL：新增 `v594__omni_validate_rule_type.py`，按 `v590` 同模式重建两表放宽 CHECK（保留行数据、唯一索引、只追加触发器），同步 YAML `enum_values` 与枚举种子；`verify()` 直查 CHECK 文本/数据行数/触发器 | `v594`（§11.2）、`test_omni_rule_type_contract.py` |
+| M-OC-2 | 代码白名单唯一真源 `meta/core/omni_rules_dsl.py`（`RULE_TYPES`/`CONDITION_FIELDS`/`ACTION_WHITELIST`；`B2B_FIELDS` 并入除 `member_earn` 外的规则类型） | `validate` 入 `RULE_TYPES`；`CONDITION_FIELDS['validate']` 显式登记 §4.6.1 全部快照字段（`credit_status` 等与 B2B 同名字段语义一致）；`ACTION_WHITELIST['validate']` 登记四动作；`after_sale` 增 5 条件字段 + 4 动作；动作/字段是 JSON DSL，**不加 YAML 枚举** | `meta/core/omni_rules_dsl.py`、DSL 契约测试 |
+| M-OC-3 | `rule_hit_logs` 实际列为 `is_matched`（无 `matched`）、`outcome ∈ {applied,fallback,blocked,skipped}`、`action_result` 为 JSON；唯一索引 `uidx_rule_hit_trace(tenant_id, trace_key, rule_id, rule_version)` | 未命中跳过契约固定为 `trace_key='so:<order_id>:validate'`、`rule_type='validate'`、`rule_id=0`、`rule_version=0`、`is_matched=0`、`outcome='skipped'`（0/0 使唯一索引幂等，重复审单不重复写）；阻断/放行落 `blocked`/`applied`（兜底 `fallback`）；日志只追加 | `omni_order_rule_service`、`test_omni_validate_rule.py` |
+| M-OC-4 | `omni_routing_service` 已有 `preview(order, lines)`（只读）与 `decide(order, lines)`（写决策列 + `rule_hit_log`） | `decide(order, lines, options=None)` 兼容旧签名；`options={preview, dry_run, force_location_id}`；`preview/dry_run` 不写 `rule_hit_log`/`fulfillment_order_line`/`decision_key`/任何库存表；归因写 `rule_hit_log.action_result`（JSON，无 DDL） | `omni_routing_service`、`test_omni_routing_dry_run.py` |
+| M-OC-5 | 规则执行当前在 `channel_rule_service`（ecommerce）；B2B 入口待 `O-C2` 挂 `intake_order` | `validate` 只在 `omni_order_rule_service` 执行一次（`O-C0` 抽出）；`channel_rule_service` 仅薄壳；阻断返回前不得调用预占/路由/建履约行 | `omni_order_rule_service`、`G-GEN-1`/`G-GEN-8` |
+| M-OC-6 | 售后执行事实只经领域服务（`O-C1` 委托后）；财务/库存不直写 | `after_sale` 新动作只在 `omni_after_sale_service` 执行：退货费/扣款影响 `SalesOrderRefundService`/`refund_port` 请求参数；`chargeback_deduction` 无证据拒绝（`AFTER_SALE_CHARGEBACK_NO_EVIDENCE`）；`early_refund_on_first_scan` 未过阈值/风控/审批回落收货后退款（`AFTER_SALE_EARLY_REFUND_BLOCKED`）；`assign_disposition` 只调 `InventoryPostingService` | `omni_after_sale_service`、`test_omni_after_sale_extensions.py` |
+
+**`O-C4` 子任务拆解（文件/动作级）**：
+
+| 子任务 | 依赖 | 交付 | 验收（命令/直查） |
+|---|---|---|---|
+| `O-C4-T1` 元数据与 DSL 白名单 | `v586` | `v594__omni_validate_rule_type.py`；`meta/schemas/{order_processing_rule,rule_hit_log}.yaml` 枚举同步 + `generated_schema.sql`；`meta/core/omni_rules_dsl.py`（`RULE_TYPES` 加 `validate`、`validate` 条件/动作、`after_sale` 扩字段/动作）；`meta/tests/omni/test_omni_rule_type_contract.py` | 三处一致（DSL/YAML/DDL CHECK/枚举种子）；迁移重复执行幂等、重建后旧数据行数/索引/触发器保留（直查 `sqlite_master`/`SELECT`）；`allocation` 不在枚举或 `RULE_TYPES`；未知字段/动作被 DSL 拒绝 |
+| `O-C4-T2` `validate` 执行与审单顺序 | `O-C0`、`O-C4-T1` | `meta/services/omni_order_rule_service.py`：`validate_order(ctx)` + `run_order_rules` 固定顺序 `validate→review→…`；只读快照上下文构建；缺字段 fail-closed（`RULE_FIELD_MISSING`，无兜底策略 `default_action` 缺省 `hold_for_validation`）；无规则写 skip 幂等日志；`meta/api/omni_*.py` 错误码 `VALIDATION_HOLD`/`VALIDATION_REJECTED`；`meta/tests/omni/test_omni_validate_rule.py` | 四动作（`allow_order`/`hold_for_validation`/`reject_order`/`require_approval`）语义正确；阻断时无预占/锁/履约行/`decision_key`；`reject_order` 委托领域取消服务；平台单未配置规则时行为不变且仅 1 条 skip 日志 |
+| `O-C4-T3` 售后扩展动作与处置映射 | `O-C1`、`O-C4-T1` | `meta/services/omni_after_sale_service.py`：注册 `apply_return_fee`/`chargeback_deduction`/`early_refund_on_first_scan`/`assign_disposition`；条件字段 `buyer_tier`/`return_rate`/`return_count_90d`/`warranty_status`/`disposition_suggested` 上下文；disposition→`InventoryPostingService` 映射（restock/refurbish/quarantine/scrap/return_to_vendor）；`meta/api/omni_after_sale_api.py`；`meta/tests/omni/test_omni_after_sale_extensions.py` | 分段资格/更严窗口生效；chargeback 无证据拒绝；首扫即退未过门槛回落且返回对应错误码；处置过账后直查 `inventory_transaction`/余额与 `rule_hit_log`；无直写事实表 |
+| `O-C4-T4` 路由归因与 dry-run | `O-C1`、`O-C4-T1` | `meta/services/omni_routing_service.py`：`decide(order, lines, options=None)`；`candidates[]`（硬过滤失败原因/5 维分明细/总分/排名）、`excluded_best`、`decision_cost_gap`、`policy_reason`；`force_location_id`；归因写 `rule_hit_log.action_result`；`meta/services/omni_read_model_service.py` KPI `decision_cost_gap` 只读投影；`meta/api/omni_*.py`（预览/dry-run 参数与权限）；`meta/tests/omni/test_omni_routing_dry_run.py` | `preview/dry_run` 前后直查 `fulfillment_orders/lines`、`rule_hit_log`、`inventory_*` 行数与快照不变；无 `options` 的旧调用行为与决策一致；`force_location_id` 硬过滤不通过时报错不落库；KPI 字段只读、缺失历史不回填 |
+| `O-C4-T5` 客服执行/守卫/回归 | `O-C4-T2`、`O-C4-T4`、`O-C2` | `meta/services/omni_order_flow_service.py`：`intake_order(source='agent', operator_id)`（权限/审计，走同一 `validate→review→route`）；补偿/免费补发预算上限复用审批阈值参数并写 `approval`/`audit_logs`（不建表）；`meta/services/omni_read_model_service.py` case 360 只读聚合；`meta/tests/omni/test_omni_agent_intake.py`、`meta/tests/omni/test_omni_ssot_guard.py`（`G-GEN-8..11`） | 代理下单/补偿超阈值走审批、审计可查；case 360 只读可重建；守卫断言全绿（`G-GEN-8..11` 见下）；`--failed` 无回归 |
+
+**守卫断言增补（`meta/tests/omni/test_omni_ssot_guard.py`）**：
+- `G-GEN-8`（validate 阻断路径）：阻断/挂起时订单无 `inventory_reservation`/`inventory_lock`、无 `fulfillment_order*`、无 `decision_key`；`reject_order` 不直写 `sales_orders` 状态。
+- `G-GEN-9`（dry-run/preview 零副作用）：`decide(..., options={'dry_run': True})` 与 `preview()` 前后上述表行数/快照不变；`force_location_id` 越权或硬过滤不通过时拒绝。
+- `G-GEN-10`（skip 幂等/只追加）：无 `validate` 规则重复审单仅 1 条 `is_matched=0/outcome='skipped'` 日志（`rule_id=0,rule_version=0`）；`rule_hit_log` 无 UPDATE/DELETE 路径。
+- `G-GEN-11`（after_sale 委托/证据）：新动作无直写 `inventory_*`/财务字段；`chargeback_deduction`/`early_refund_on_first_scan` 缺少证据或审批时返回错误码不执行。
+- 静态一致性：`horizon_slices` 默认空；`allocation` 未入 `RULE_TYPES`/YAML 枚举/v594 CHECK。
+
+**实施顺序**：`v594`（可与 `O-C0` 并行）→ `O-C0`/B2C `C0` → `O-C1`/`C1` → `O-C2`/`C2` → `O-C3`/`C3` → `O-C4`/`C4` → B2C P2 `v592` → O4 `v593` → O5 `v595+`。每步验收：`python d:\filework\test.py --file <path>`（禁 pytest，L1）；迁移/种子直查 SQLite `sqlite_master`/`PRAGMA`/`SELECT`（L5）；`generated_schema.sql` 只由生成器产出，禁止手改。
 
 ---
 
@@ -1320,7 +1542,10 @@ KPI（O4 首批，先可观测后优化，D-O15）：库存准确率、ATP 承�
 | v0.2 | 2026-12-15 | 与 B2C 电商 spec 跨文档对齐：新增 §1.5 边界/单一真源/路线依赖；`channel_settlement_bill(_line)` 归属电商域（B2C spec 所有，本 spec 只读引用）；规则白名单登记处确认为本 spec 并并入 B2C 扩展（`route.select_carrier` 等）；ATP 服务统一接收 `listing_override` 计算 `platform_report_qty`/下架阈值；`channel_code` 枚举统一来源 B2C `channel_shop`；`delivery_restriction` 接入路由硬过滤；迁移依赖说明（O4 晚于 B2C P0） |
 | v0.3 | 2026-12-15 | 头部产品缺口补充（`research-omnichannel-b2c-benchmark-gap-2026-12-15.md`）：新增 §4.10 承诺重算/门店短拣替代/部分履约；BOPIS 附近门店/时段/curbside（复用 `delivery_slot`）；§3.4 C1a RMA/退货物流/取件与举证；§2.6 复用 `carrier_capability`；§5.2 客服操作能力矩阵；§2.5.1 `member_account.home_location_id`；§6.1 取货门店查询与时段/curbside API；`task_kind` 与 O2 任务卡验收补充 |
 | v0.4 | 2026-12-15 | 单一事实审视（§1.6）：修正结算规则双源（删除 `settlement_rule`，统一 `order_processing_rule(settlement)`）；明确策略与档案默认值回落链（F-O-2）与策略预占对账（F-O-3）；会员手机号真源/派生缓存（F-O-4）；投影/缓存/只读模型与真源矩阵、售后三态真源（F-O-5/6）；`decision_key` 仅指针（F-O-7）；退货地点优先级（F-O-8）；同步 O1-T2/测试/守卫 |
-| v0.5 | 2026-12-15 | 元数据模型驱动审视与实现方案（§11）：以仓库 BO YAML+生成器为建表唯一真源；迁移重排（O1 `v580`/O2 种子 `v582`/O3 种子 `v584`/O4 `v586`，最新库 `v579`、`v578/v579` 已被 HCM 占用）；11 个 BO 的 YAML 落点/tenancy/org_scope/状态机/只读策略/三态 UI+`skip_auto_menu`；`channel_code` 超集枚举（M-O-1）；部分唯一索引/租户前缀规则（M-O-2/3）；只追加触发器、守卫登记、类型/JSON/关系（M-O-4..8）；O1–O4 任务卡文件清单与验收（§11.4） |
+| v0.5 | 2026-12-15 | 元数据模型驱动审视与实现方案（§11）：以仓库 BO YAML+生成器为建表唯一真源；迁移重排（O1 `v586`/O2 种子 `v588`/O3 种子 `v590`/O4 `v592`，最新库 `v579`、`v578/v579` 已被 HCM 占用）；11 个 BO 的 YAML 落点/tenancy/org_scope/状态机/只读策略/三态 UI+`skip_auto_menu`；`channel_code` 超集枚举（M-O-1）；部分唯一索引/租户前缀规则（M-O-2/3）；只追加触发器、守卫登记、类型/JSON/关系（M-O-4..8）；O1–O4 任务卡文件清单与验收（§11.4） |
+| v0.6 | 2026-12-16 | B2C/B2B 通用化边界与收敛契约：新增 §1.7（分层归属/通用化矩阵/红线 `O-GEN-1..8`/`delivery_restriction` 共享配置升级/守卫 `G-GEN-1..7`）；新增 §7.8 收敛任务卡 `O-C0–O-C3` 与 §11.5 文件清单；O3 硬验收后补直写收敛注；修正文首/§0.24/§0.26/§7.5 过期迁移号（O3 种子 `v591`、O4 `v593`，B2C P0 `v587`/P1 `v589`/P2 `v592`）；明确收敛不新增表、不占迁移号（`v592`/`v593` 不变） |
+| v0.7 | 2026-12-16 | 头部 OMS 研究回写（[research-omni-b2b-b2c-unification-benchmark-2026-12-16.md](research-omni-b2b-b2c-unification-benchmark-2026-12-16.md)）：`R-OMNI-1` 预占前 `validate` 规则契约（§2.4.3/§4.6.1，只读账户/信用/PO 快照，fail-closed）；`R-OMNI-7` 退货精细化动作与 disposition 映射（§4.5.1）；`R-OMNI-10` 客服扩展动作/补偿预算/warranty/case 360（§4.5.2/§5.2）；`R-OMNI-9` 路由 `dry_run` 与 `decision_cost_gap`/`excluded_best` 归因（§4.3/§6.2/§6.6）；`R-OMNI-2/3/5/6/8` 边界与接口预留（§1.7.6、ATP `horizon_slices` 默认空、`allocation` 仅声明）；新增错误码与 `O-C4` 任务卡/文件清单；**不新增表、不占迁移号** |
+| v0.8 | 2026-12-16 | 单一事实与元数据模型驱动实现细化（§11.6）：核对仓库实测后更正 `validate` 枚举约束——`order_processing_rules`/`rule_hit_logs` 的 `rule_type` CHECK 与 locked 枚举需 DDL，新增 `v594__omni_validate_rule_type.py`（重建 CHECK/索引/触发器 + 枚举种子，**不新增表**，O5 顺延 `v595+`；`allocation` 不入枚举）；`rule_hit_log` 跳过契约对齐实际列 `is_matched=0, outcome='skipped', rule_id=0, rule_version=0`（`uidx_rule_hit_trace` 幂等）；明确白名单唯一真源 `meta/core/omni_rules_dsl.py`、路由扩展签名 `decide(..., options=...)`；新增 M-OC-1..6 约束矩阵、`O-C4-T1..T5` 子任务与 `G-GEN-8..11` 守卫断言；修正 §7.3/§7.4 标题过期迁移号（`v587`→`v588`，补 `v590`/`v591`） |
 
 ## 上游与参考
 

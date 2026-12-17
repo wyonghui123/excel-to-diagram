@@ -1,0 +1,543 @@
+# 渠道订单扩展 (channel_order_ext) — B2C 电商 P0 · 1:1 挂 sales_orders
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.5 / §11.3
+
+id: channel_order_ext
+name: 渠道订单扩展
+table_name: channel_order_exts
+description: 销售单的渠道镜像扩展（平台状态/买家留言/承诺时限/平台费用/发票与密文引用），不存数量账
+display_name_field: external_order_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 渠道订单扩展镜像
+  category: business_object
+  business_key: [sales_order_id]
+  aliases: [渠道订单扩展, 平台订单扩展, Channel Order Ext]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: channel_order_ext_mirror_fields_readonly
+    actions: [crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: sales_order_id
+    name: 内部销售单
+    type: integer
+    db_column: sales_order_id
+    required: true
+    description: 内部销售单（1:1）
+    semantics:
+      meaning: 内部销售单引用
+      display:
+        type: association
+        target_type: sales_order
+        display_field: order_no
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: sales_order
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: shop_id
+    name: 店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 来源店铺
+    semantics:
+      meaning: 来源店铺
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_order_no
+    name: 平台单号
+    type: string
+    db_column: external_order_no
+    max_length: 64
+    required: true
+    description: 平台单号（= sales_orders.source_order_no）
+    semantics:
+      meaning: 平台单号
+      filterable: true
+      filter_type: text
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: raw_order_id
+    name: 映射原始单
+    type: integer
+    db_column: raw_order_id
+    nullable: true
+    description: 最近一次映射的原始单
+    semantics:
+      meaning: 映射原始单引用
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_status
+    name: 平台状态
+    type: string
+    db_column: external_status
+    max_length: 64
+    nullable: true
+    description: 平台当前状态原值镜像
+    semantics:
+      meaning: 平台状态镜像
+      filterable: true
+      filter_type: text
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: external_status_updated_at
+    name: 平台状态时间
+    type: datetime
+    db_column: external_status_updated_at
+    nullable: true
+    description: 平台状态时间
+    semantics:
+      meaning: 平台状态时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: buyer_id
+    name: 平台买家标识
+    type: string
+    db_column: buyer_id
+    max_length: 64
+    nullable: true
+    description: 平台买家标识（脱敏/哈希；非会员身份）
+    semantics:
+      meaning: 平台买家标识
+      pii: {level: L2, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: buyer_nickname
+    name: 买家昵称
+    type: string
+    db_column: buyer_nickname
+    max_length: 100
+    nullable: true
+    description: 买家昵称（掩码/脱敏展示，禁止明文）
+    semantics:
+      meaning: 买家昵称
+      pii: {level: L2, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: buyer_message
+    name: 买家留言
+    type: string
+    db_column: buyer_message
+    max_length: 500
+    nullable: true
+    description: 买家留言
+    semantics:
+      meaning: 买家留言
+    ui:
+      widget: textarea
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: seller_flag
+    name: 卖家标记
+    type: string
+    db_column: seller_flag
+    max_length: 32
+    nullable: true
+    description: 平台旗帜/标记
+    semantics:
+      meaning: 卖家标记
+    ui:
+      widget: input
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: remark
+    name: 内部备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 内部备注
+    semantics:
+      meaning: 内部备注
+    ui:
+      widget: textarea
+      fieldGroup: 平台镜像
+      fieldGroupPosition: 20
+  - id: promised_ship_at
+    name: 承诺发货时间
+    type: datetime
+    db_column: promised_ship_at
+    nullable: true
+    description: 平台承诺发货时间
+    semantics:
+      meaning: 承诺发货时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 承诺与时限
+      fieldGroupPosition: 30
+  - id: is_pre_sale
+    name: 是否预售
+    type: boolean
+    db_column: is_pre_sale
+    required: true
+    default: false
+    description: 是否预售单
+    semantics:
+      meaning: 是否预售单
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 承诺与时限
+      fieldGroupPosition: 30
+  - id: pre_sale_ship_at
+    name: 预售最早发货时间
+    type: datetime
+    db_column: pre_sale_ship_at
+    nullable: true
+    description: 预售最早可发货时间
+    semantics:
+      meaning: 预售最早可发货时间
+    ui:
+      widget: datetime
+      fieldGroup: 承诺与时限
+      fieldGroupPosition: 30
+  - id: ship_deadline_at
+    name: 发货截止时间
+    type: datetime
+    db_column: ship_deadline_at
+    nullable: true
+    description: 平台发货截止时间（超时预警基准）
+    semantics:
+      meaning: 发货截止时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 承诺与时限
+      fieldGroupPosition: 30
+  - id: platform_discount_amount
+    name: 平台优惠合计
+    type: number
+    db_column: platform_discount_amount
+    nullable: true
+    description: 平台优惠摘要（不写内部促销表）
+    semantics:
+      meaning: 平台优惠合计
+    ui:
+      widget: number
+      fieldGroup: 平台费用
+      fieldGroupPosition: 40
+  - id: platform_commission_amount
+    name: 平台佣金摘要
+    type: number
+    db_column: platform_commission_amount
+    nullable: true
+    description: 平台佣金摘要（P2 以账单为准）
+    semantics:
+      meaning: 平台佣金摘要
+    ui:
+      widget: number
+      fieldGroup: 平台费用
+      fieldGroupPosition: 40
+  - id: platform_fee_summary
+    name: 平台费用摘要
+    type: json
+    db_column: platform_fee_summary
+    nullable: true
+    description: 佣金/推广/运费险/补贴/技术服务费等摘要
+    semantics:
+      meaning: 平台费用摘要
+    ui:
+      widget: json
+      fieldGroup: 平台费用
+      fieldGroupPosition: 40
+  - id: invoice_info
+    name: 发票信息
+    type: json
+    db_column: invoice_info
+    nullable: true
+    description: 发票抬头快照/状态引用（开票明细归发票域）
+    semantics:
+      meaning: 发票信息引用
+    ui:
+      widget: json
+      fieldGroup: 平台费用
+      fieldGroupPosition: 40
+  - id: address_cipher_ref
+    name: 地址密文引用
+    type: string
+    db_column: address_cipher_ref
+    max_length: 255
+    nullable: true
+    description: 平台地址密文/隐私号引用（不存明文）
+    semantics:
+      meaning: 地址密文引用
+      pii: {level: L3, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 收件人掩码
+      fieldGroupPosition: 50
+  - id: receiver_name_mask
+    name: 收件人姓名掩码
+    type: string
+    db_column: receiver_name_mask
+    max_length: 50
+    nullable: true
+    description: 收件人姓名掩码
+    semantics:
+      meaning: 收件人姓名掩码
+      pii: {level: L3, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 收件人掩码
+      fieldGroupPosition: 50
+  - id: receiver_phone_mask
+    name: 收件人电话掩码
+    type: string
+    db_column: receiver_phone_mask
+    max_length: 32
+    nullable: true
+    description: 收件人电话掩码
+    semantics:
+      meaning: 收件人电话掩码
+      pii: {level: L3, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 收件人掩码
+      fieldGroupPosition: 50
+  - id: receiver_address_mask
+    name: 收件地址掩码
+    type: string
+    db_column: receiver_address_mask
+    max_length: 255
+    nullable: true
+    description: 收件地址掩码
+    semantics:
+      meaning: 收件地址掩码
+      pii: {level: L3, mask: redacted, revealable: false}
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 收件人掩码
+      fieldGroupPosition: 50
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_order_ext_sales_order
+    name: 内部销售单
+    type: reference
+    target: sales_order
+    source_field: sales_order_id
+    target_field: id
+    cardinality: N:1
+    description: 内部销售单引用
+  - id: channel_order_ext_shop
+    name: 店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 店铺引用
+
+indexes:
+  - name: uidx_coe_order
+    fields: [sales_order_id]
+    unique: true
+  - name: uidx_coe_ext
+    fields: [shop_id, external_order_no]
+    unique: true
+  - name: idx_coe_deadline
+    fields: [ship_deadline_at]
+    unique: false
+  - name: idx_coe_shop_status
+    fields: [shop_id, external_status]
+    unique: false
+
+field_policies:
+  - id: coe_mirror_readonly
+    when:
+      state: [active]
+    fields:
+      - sales_order_id
+      - shop_id
+      - external_order_no
+      - raw_order_id
+      - external_status
+      - external_status_updated_at
+      - buyer_id
+      - buyer_nickname
+      - promised_ship_at
+      - is_pre_sale
+      - pre_sale_ship_at
+      - ship_deadline_at
+      - platform_discount_amount
+      - platform_commission_amount
+      - platform_fee_summary
+      - invoice_info
+      - address_cipher_ref
+      - receiver_name_mask
+      - receiver_phone_mask
+      - receiver_address_mask
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 渠道订单扩展
+    columns:
+      - field: external_order_no
+        width: 200
+        filterable: true
+        filter_type: text
+      - field: sales_order_id
+        width: 180
+        render_as: association
+        target_type: sales_order
+        display_field: order_no
+      - field: shop_id
+        width: 180
+        render_as: association
+        target_type: channel_shop
+        display_field: shop_name
+      - field: external_status
+        width: 140
+      - field: ship_deadline_at
+        width: 160
+  form:
+    title: 渠道订单扩展
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [sales_order_id, shop_id, external_order_no, raw_order_id]
+          - fields: [seller_flag, remark, buyer_message]
+      - title: 平台镜像
+        columns:
+          - fields: [external_status, external_status_updated_at, buyer_id, buyer_nickname]
+      - title: 承诺与时限
+        columns:
+          - fields: [promised_ship_at, is_pre_sale, pre_sale_ship_at, ship_deadline_at]
+      - title: 平台费用与发票
+        columns:
+          - fields: [platform_discount_amount, platform_commission_amount]
+          - fields: [platform_fee_summary, invoice_info]
+      - title: 收件人掩码
+        columns:
+          - fields: [address_cipher_ref, receiver_name_mask, receiver_phone_mask, receiver_address_mask]
+  detail:
+    layout: tabs
+    title: 渠道订单扩展详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [sales_order_id, shop_id, external_order_no, raw_order_id, seller_flag, remark, buyer_message]
+      - id: mirror
+        label: 平台镜像
+        type: fields
+        fields: [external_status, external_status_updated_at, buyer_id, buyer_nickname, promised_ship_at, is_pre_sale, pre_sale_ship_at, ship_deadline_at, platform_discount_amount, platform_commission_amount, platform_fee_summary, invoice_info]
+      - id: mask
+        label: 收件人掩码
+        type: fields
+        fields: [address_cipher_ref, receiver_name_mask, receiver_phone_mask, receiver_address_mask]
+
+category_config:
+  create_permission: channel_order_ext:create
+  update_permission: channel_order_ext:update
+  delete_permission: channel_order_ext:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_order_ext:read
+    - channel_order_ext:create
+    - channel_order_ext:update
+    - channel_order_ext:delete

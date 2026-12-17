@@ -133,6 +133,24 @@ def _get_data_source():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
+def _context_data_source(context=None):
+    """从调用上下文解析显式 data_source（支持 dict 或对象）。"""
+    if isinstance(context, dict):
+        return context.get('data_source')
+    return getattr(context, 'data_source', None)
+
+
+@contextmanager
+def _bind_data_source(ds):
+    """把调用方数据源绑定到 BO 框架解析上下文（供 crud_create 落同一库）。"""
+    from meta.core import datasource as _ds_mod
+    token = _ds_mod._bound_app_data_source.set(ds)
+    try:
+        yield
+    finally:
+        _ds_mod._bound_app_data_source.reset(token)
+
+
 
 def _resolve_type_id(ds, level: str, code: str) -> Optional[Any]:
     rows = _query(
@@ -280,7 +298,8 @@ def create_sales_return_handler(params: Dict[str, Any],
     if not specs:
         return _fail('缺少退货行 lines', 'INVALID_ARGUMENT')
 
-    ds = _get_data_source()
+    ctx_ds = _context_data_source(context)
+    ds = ctx_ds if ctx_ds is not None else _get_data_source()
     source_order = _load_source_order(ds, source_order_id)
     if not source_order:
         return _fail('原销售订单不存在', 'RET_ORIGIN_NOT_FOUND')
@@ -301,8 +320,14 @@ def create_sales_return_handler(params: Dict[str, Any],
                      '（customer_invoice.create_credit_from_invoice）',
                      'RET_NO_GOODS_LINE')
 
-    header_type_id = _resolve_type_id(ds, 'header', RETURN_HEADER_CODE)
-    line_type_id = _resolve_type_id(ds, 'line', RETURN_LINE_CODE)
+    header_type_id = params.get('document_type_id')
+    if _blank(header_type_id):
+        header_type_id = _resolve_type_id(
+            ds, 'header', params.get('document_type_code') or RETURN_HEADER_CODE)
+    line_type_id = params.get('line_type_id')
+    if _blank(line_type_id):
+        line_type_id = _resolve_type_id(
+            ds, 'line', params.get('line_type_code') or RETURN_LINE_CODE)
     if _blank(header_type_id) or _blank(line_type_id):
         return _fail('缺少 RE / RET 单据类型种子', 'RETURN_TYPE_MISSING')
 
@@ -352,6 +377,14 @@ def create_sales_return_handler(params: Dict[str, Any],
             line_no='%04d' % seq,
             requested_date=return_date,
         )
+        line_extras = params.get('line_extras')
+        if isinstance(line_extras, dict):
+            line_data.update({k: v for k, v in line_extras.items()
+                              if v is not None})
+        spec_extras = spec.get('extras')
+        if isinstance(spec_extras, dict):
+            line_data.update({k: v for k, v in spec_extras.items()
+                              if v is not None})
         if price_override and not _blank(spec.get('unit_price')):
             logger.info('[sales_return] 行 %s 改价：原 %s → %s（price_override）',
                         source_line_id, source_line.get('unit_price'),
@@ -382,6 +415,10 @@ def create_sales_return_handler(params: Dict[str, Any],
         'header_discount_amount': 0,
         'header_surcharge_amount': 0,
     })
+    header_extras = params.get('header_extras')
+    if isinstance(header_extras, dict):
+        header_data.update({k: v for k, v in header_extras.items()
+                            if v is not None})
 
     idem_key = (params.get('_idempotency_key')
                 or _derive_return_idem_key(source_order_id, return_date, specs))
@@ -450,10 +487,11 @@ def create_sales_return_handler(params: Dict[str, Any],
     # 写入失败（_ActionAbort / 守卫异常）必须让 run_idempotent 整体回滚：
     # 幂等键不落库，客户端可用同键安全重试。
     try:
-        outcome = run_idempotent(
-            ds, idem_key,
-            lambda _ds: {'fingerprint': fingerprint, 'payload': _apply(_ds)},
-            scope=idem.SCOPE_HTTP)
+        with _bind_data_source(ds):
+            outcome = run_idempotent(
+                ds, idem_key,
+                lambda _ds: {'fingerprint': fingerprint, 'payload': _apply(_ds)},
+                scope=idem.SCOPE_HTTP)
     except _ActionAbort as exc:
         return exc.result
     except Exception as exc:  # noqa: BLE001 - 守卫 / 金额错误统一回滚

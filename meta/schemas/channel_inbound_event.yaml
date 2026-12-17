@@ -1,0 +1,348 @@
+# 平台推送/回调收件箱 (channel_inbound_event) — B2C 电商 P0 · 薄表
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.3 / §11.3
+
+id: channel_inbound_event
+name: 渠道入站事件
+table_name: channel_inbound_events
+description: 平台推送/回调收件箱（去重与信封证据；不直接建单）
+display_name_field: external_event_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 平台入站事件
+  category: business_object
+  business_key: [shop_id, external_event_id]
+  aliases: [渠道入站事件, 推送收件箱, Inbound Event]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: false
+    fields: business_only
+
+guards:
+  - name: channel_event_payload_required
+    actions: [crud_create]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: shop_id
+    name: 来源店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 来源店铺
+    semantics:
+      meaning: 来源店铺
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+      filterable: true
+      filter_type: relation
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: event_type
+    name: 事件类型
+    type: string
+    db_column: event_type
+    max_length: 32
+    required: true
+    enum_values: [order_push, order_update, order_cancel_push, after_sale_push, refund_push, waybill_push, shipment_push, platform_message, auth_event]
+    description: 归一化事件类型
+    semantics:
+      meaning: 归一化事件类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_inbound_event_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: external_event_id
+    name: 平台事件ID
+    type: string
+    db_column: external_event_id
+    max_length: 128
+    required: true
+    description: 平台事件ID/推送ID（幂等键）
+    semantics:
+      meaning: 平台事件ID
+      filterable: true
+      filter_type: text
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: payload_hash
+    name: 报文哈希
+    type: string
+    db_column: payload_hash
+    max_length: 64
+    required: true
+    description: SHA-256(原始 payload)
+    semantics:
+      meaning: 报文哈希
+      readonly: true
+    ui:
+      widget: input
+      read_only: true
+      fieldGroup: 报文证据
+      fieldGroupPosition: 20
+  - id: payload
+    name: 事件载荷
+    type: json
+    db_column: payload
+    required: true
+    description: 归一化/原始收件内容（脱敏后落库；写入后只读）
+    semantics:
+      meaning: 事件载荷
+      readonly: true
+    ui:
+      widget: json
+      read_only: true
+      fieldGroup: 报文证据
+      fieldGroupPosition: 20
+  - id: occurred_at
+    name: 事件发生时间
+    type: datetime
+    db_column: occurred_at
+    nullable: true
+    description: 平台事件发生时间（乱序基准）
+    semantics:
+      meaning: 平台事件发生时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: received
+    enum_values: [received, processing, processed, failed, ignored]
+    description: 收件箱状态（服务驱动）
+    semantics:
+      meaning: 收件箱状态
+      filterable: true
+      filter_type: select
+      readonly: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_inbound_event_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: retry_count
+    name: 重试次数
+    type: integer
+    db_column: retry_count
+    required: true
+    default: 0
+    description: 重试次数（≥0）
+    semantics:
+      meaning: 重试次数
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: error_message
+    name: 最近失败原因
+    type: string
+    db_column: error_message
+    max_length: 500
+    nullable: true
+    description: 最近失败原因（脱敏）
+    semantics:
+      meaning: 最近失败原因
+      readonly: true
+    ui:
+      widget: textarea
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: received_at
+    name: 接收时间
+    type: datetime
+    db_column: received_at
+    required: true
+    description: 接收时间
+    semantics:
+      meaning: 接收时间
+      filterable: true
+      filter_type: date
+    ui:
+      widget: datetime
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: processed_at
+    name: 处理完成时间
+    type: datetime
+    db_column: processed_at
+    nullable: true
+    description: 处理完成时间
+    semantics:
+      meaning: 处理完成时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      fieldGroup: 处理状态
+      fieldGroupPosition: 30
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_inbound_event_shop
+    name: 来源店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 来源店铺引用
+
+indexes:
+  - name: uidx_cie_event
+    fields: [shop_id, external_event_id]
+    unique: true
+  - name: idx_cie_status
+    fields: [status, received_at]
+    unique: false
+  - name: idx_cie_type
+    fields: [event_type]
+    unique: false
+
+field_policies:
+  - id: cie_payload_readonly
+    when:
+      state: [received, processing, processed, failed, ignored]
+    fields:
+      - shop_id
+      - event_type
+      - external_event_id
+      - payload_hash
+      - payload
+      - occurred_at
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: false
+  list:
+    detail_mode: drawer
+    title: 渠道入站事件
+    columns:
+      - field: shop_id
+        width: 180
+        render_as: association
+        target_type: channel_shop
+        display_field: shop_name
+      - field: event_type
+        width: 140
+      - field: external_event_id
+        width: 200
+      - field: status
+        width: 110
+      - field: retry_count
+        width: 90
+      - field: received_at
+        width: 160
+  form:
+    title: 渠道入站事件
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [shop_id, event_type, external_event_id]
+          - fields: [occurred_at, status, retry_count]
+          - fields: [error_message]
+      - title: 报文证据
+        columns:
+          - fields: [payload_hash, payload]
+  detail:
+    layout: tabs
+    title: 渠道入站事件详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [shop_id, event_type, external_event_id, occurred_at, status, retry_count, error_message, received_at, processed_at]
+      - id: payload
+        label: 报文证据
+        type: fields
+        fields: [payload_hash, payload]
+
+category_config:
+  create_permission: channel_inbound_event:create
+  update_permission: channel_inbound_event:update
+  delete_permission: channel_inbound_event:delete
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_inbound_event:read
+    - channel_inbound_event:create
+    - channel_inbound_event:update
+    - channel_inbound_event:delete

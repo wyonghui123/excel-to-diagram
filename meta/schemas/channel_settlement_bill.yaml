@@ -1,0 +1,513 @@
+# 平台结算账单 (channel_settlement_bill) — B2C 电商 P2
+# 依据: docs/specs/spec-b2c-ecommerce-module-scope-2026-12-15.md §2.9 / §11.3
+
+id: channel_settlement_bill
+name: 平台结算账单
+table_name: channel_settlement_bills
+description: 平台结算单/对账单导入、匹配与财务确认（确认后只读，不生成凭证）
+display_name_field: bill_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 平台结算账单
+  category: business_object
+  business_key: [shop_id, bill_no]
+  aliases: [结算单, 对账单, Settlement Bill]
+
+tenancy: tenant
+
+org_scope:
+  mode: global
+  field: org_id
+
+document:
+  state_field: status
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+  - id: shop_id
+    name: 店铺
+    type: integer
+    db_column: shop_id
+    required: true
+    description: 渠道店铺引用
+    semantics:
+      meaning: 渠道店铺
+      filterable: true
+      filter_type: select
+      display:
+        type: association
+        target_type: channel_shop
+        display_field: shop_name
+    ui:
+      widget: select
+      relation: channel_shop
+      multiple: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: bill_no
+    name: 平台账单号
+    type: string
+    db_column: bill_no
+    max_length: 64
+    required: true
+    description: 平台账单号（幂等业务键）
+    semantics:
+      meaning: 平台账单号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: bill_type
+    name: 账单类型
+    type: string
+    db_column: bill_type
+    max_length: 20
+    required: true
+    default: settlement
+    enum_values: [settlement, commission, promotion, refund, other]
+    description: 结算/佣金/推广/退款/其他
+    semantics:
+      meaning: 账单类型
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: settlement_bill_type
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: period_start
+    name: 账期开始
+    type: date
+    db_column: period_start
+    nullable: true
+    description: 账期开始日期
+    semantics:
+      meaning: 账期开始
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: period_end
+    name: 账期结束
+    type: date
+    db_column: period_end
+    nullable: true
+    description: 账期结束日期
+    semantics:
+      meaning: 账期结束
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    max_length: 8
+    required: true
+    default: CNY
+    description: 币种
+    semantics:
+      meaning: 币种
+    ui:
+      widget: input
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: total_amount
+    name: 账单总额
+    type: number
+    db_column: total_amount
+    required: true
+    default: 0
+    description: 账单总额（带符号）
+    semantics:
+      meaning: 账单总额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: fee_amount
+    name: 费用金额
+    type: number
+    db_column: fee_amount
+    nullable: true
+    description: 平台费用金额
+    semantics:
+      meaning: 费用金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: refund_amount
+    name: 退款金额
+    type: number
+    db_column: refund_amount
+    nullable: true
+    description: 退款金额
+    semantics:
+      meaning: 退款金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: subsidy_amount
+    name: 平台补贴金额
+    type: number
+    db_column: subsidy_amount
+    nullable: true
+    description: 平台补贴金额
+    semantics:
+      meaning: 补贴金额
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      clearable: true
+      fieldGroup: 账期与金额
+      fieldGroupPosition: 20
+  - id: source_file_ref
+    name: 源文件引用
+    type: string
+    db_column: source_file_ref
+    max_length: 255
+    nullable: true
+    description: 平台账单源文件引用
+    semantics:
+      meaning: 源文件引用
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 导入信息
+      fieldGroupPosition: 30
+  - id: source_file_hash
+    name: 源文件哈希
+    type: string
+    db_column: source_file_hash
+    max_length: 64
+    nullable: true
+    description: 源文件哈希（去重）
+    semantics:
+      meaning: 源文件哈希
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 导入信息
+      fieldGroupPosition: 30
+  - id: import_batch_no
+    name: 导入批次号
+    type: string
+    db_column: import_batch_no
+    max_length: 64
+    required: true
+    description: 导入批次号
+    semantics:
+      meaning: 导入批次号
+      filterable: true
+      filter_type: text
+    ui:
+      widget: input
+      fieldGroup: 导入信息
+      fieldGroupPosition: 30
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    required: true
+    default: imported
+    enum_values: [imported, matching, matched, difference, confirmed]
+    description: 账单状态（导入/匹配中/已匹配/有差异/已确认）
+    semantics:
+      meaning: 账单状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: settlement_bill_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态与进度
+      fieldGroupPosition: 40
+  - id: line_count
+    name: 行数
+    type: integer
+    db_column: line_count
+    required: true
+    default: 0
+    description: 账单行数
+    semantics:
+      meaning: 账单行数
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 状态与进度
+      fieldGroupPosition: 40
+  - id: difference_count
+    name: 差异行数
+    type: integer
+    db_column: difference_count
+    required: true
+    default: 0
+    description: 差异行数
+    semantics:
+      meaning: 差异行数
+      readonly: true
+    ui:
+      widget: number
+      read_only: true
+      fieldGroup: 状态与进度
+      fieldGroupPosition: 40
+  - id: matched_at
+    name: 匹配完成时间
+    type: datetime
+    db_column: matched_at
+    nullable: true
+    description: 匹配完成时间
+    semantics:
+      meaning: 匹配完成时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 状态与进度
+      fieldGroupPosition: 40
+  - id: confirmed_at
+    name: 财务确认时间
+    type: datetime
+    db_column: confirmed_at
+    nullable: true
+    description: 财务确认时间
+    semantics:
+      meaning: 财务确认时间
+      readonly: true
+    ui:
+      widget: datetime
+      read_only: true
+      clearable: true
+      fieldGroup: 状态与进度
+      fieldGroupPosition: 40
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations:
+  - id: channel_settlement_bill_shop
+    name: 店铺
+    type: reference
+    target: channel_shop
+    source_field: shop_id
+    target_field: id
+    cardinality: N:1
+    description: 渠道店铺引用
+
+indexes:
+  - name: uidx_csb_no
+    fields: [shop_id, bill_no]
+    unique: true
+  - name: idx_csb_period
+    fields: [period_start, period_end, status]
+    unique: false
+  - name: idx_csb_status
+    fields: [status]
+    unique: false
+
+transitions:
+  - action: confirm
+    from: [matched, difference]
+    to: confirmed
+    description: 财务确认结算单（确认后整体只读）
+
+rules:
+  - id: csb_confirm_transition
+    name: 财务确认结算单
+    type: state_transition
+    state_field: status
+    from_states: [matched, difference]
+    to_state: confirmed
+    triggers: [before_update]
+    action_ref: "channel_settlement_bill:confirm"
+
+field_policies:
+  - id: csb_confirmed_readonly
+    when:
+      state: [confirmed]
+    fields:
+      - shop_id
+      - bill_no
+      - bill_type
+      - period_start
+      - period_end
+      - currency_code
+      - total_amount
+      - fee_amount
+      - refund_amount
+      - subsidy_amount
+      - source_file_ref
+      - source_file_hash
+      - import_batch_no
+      - status
+      - line_count
+      - difference_count
+      - matched_at
+      - confirmed_at
+      - remark
+    effect: readonly
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 平台结算账单
+    columns:
+      - field: bill_no
+        width: 180
+        filterable: true
+        filter_type: text
+      - field: bill_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: period_start
+        width: 110
+      - field: period_end
+        width: 110
+      - field: total_amount
+        width: 120
+      - field: line_count
+        width: 90
+      - field: difference_count
+        width: 100
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+  form:
+    title: 平台结算账单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [shop_id, bill_no, bill_type, status]
+          - fields: [import_batch_no, remark]
+      - title: 账期与金额
+        columns:
+          - fields: [period_start, period_end, currency_code]
+          - fields: [total_amount, fee_amount]
+          - fields: [refund_amount, subsidy_amount]
+      - title: 导入信息
+        columns:
+          - fields: [source_file_ref, source_file_hash]
+      - title: 状态与进度
+        columns:
+          - fields: [line_count, difference_count]
+          - fields: [matched_at, confirmed_at]
+  detail:
+    layout: tabs
+    title: 平台结算账单详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [shop_id, bill_no, bill_type, status, import_batch_no, remark]
+      - id: period
+        label: 账期与金额
+        type: fields
+        fields: [period_start, period_end, currency_code, total_amount, fee_amount, refund_amount, subsidy_amount]
+      - id: import
+        label: 导入信息
+        type: fields
+        fields: [source_file_ref, source_file_hash, line_count, difference_count, matched_at, confirmed_at]
+
+category_config:
+  create_permission: channel_settlement_bill:import
+  update_permission: channel_settlement_bill:match
+  delete_permission: channel_settlement_bill:confirm
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - channel_settlement_bill:read
+    - channel_settlement_bill:import
+    - channel_settlement_bill:match
+    - channel_settlement_bill:confirm

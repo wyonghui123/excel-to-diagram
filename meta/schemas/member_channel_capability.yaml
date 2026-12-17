@@ -1,0 +1,282 @@
+# 渠道能力矩阵 (member_channel_capability) — 全渠道 O4 · 配置
+# 依据: docs/specs/spec-omnichannel-module-scope-2026-12-15.md §2.5.7 / §4.7 / §11.3
+
+id: member_channel_capability
+name: 会员渠道能力矩阵
+table_name: member_channel_capabilities
+description: 平台权益能力矩阵（未配置默认 unsupported，不承诺全渠道全权益通）
+display_name_field: capability
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 会员渠道能力矩阵
+  category: business_object
+  business_key: [channel_code, capability]
+  aliases:
+    - 渠道能力矩阵
+    - 平台权益矩阵
+    - Member Channel Capability
+
+tenancy: tenant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: omni_member_channel_capability_limited_note
+    actions: [crud_create, crud_update]
+  - name: omni_member_channel_capability_validity
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+    ui:
+      widget: number
+      read_only: true
+
+  - id: channel_code
+    name: 渠道
+    type: string
+    db_column: channel_code
+    max_length: 32
+    required: true
+    enum_values: [global, pos, web, miniprogram, taobao, tmall, jd, douyin, pdd, wechat_shop, xhs, kuaishou, dewu]
+    description: 平台/渠道（复用 channel_code 超集）
+    semantics:
+      meaning: 渠道
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: channel_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: capability
+    name: 能力项
+    type: string
+    db_column: capability
+    max_length: 24
+    required: true
+    enum_values: [identity_bind, points_sync, tier_sync, coupon_sync, stored_value_sync, order_history_read]
+    description: 能力项
+    semantics:
+      meaning: 能力项
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_capability_code
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: support_status
+    name: 支持状态
+    type: string
+    db_column: support_status
+    max_length: 16
+    required: true
+    default: unsupported
+    enum_values: [supported, limited, unsupported]
+    description: 能力状态（默认 unsupported）
+    semantics:
+      meaning: 能力支持状态
+      filterable: true
+      filter_type: select
+    value_help:
+      source:
+        type: enum
+        enum_type_id: member_capability_support_status
+      behavior:
+        multiple: false
+        validation: true
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: limitation_note
+    name: 限制说明
+    type: string
+    db_column: limitation_note
+    max_length: 255
+    nullable: true
+    description: limited/unsupported 时填写对外说明
+    semantics:
+      meaning: 限制说明
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    required: true
+    description: 生效日期
+    semantics:
+      meaning: 生效日
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 30
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 空=长期
+    semantics:
+      meaning: 失效日
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 有效期
+      fieldGroupPosition: 30
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: is_enabled
+    required: true
+    default: true
+    description: 启用开关
+    semantics:
+      meaning: 是否启用
+      filterable: true
+      filter_type: select
+    ui:
+      widget: switch
+      fieldGroup: 有效期
+      fieldGroupPosition: 30
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      read_only: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+relations: []
+
+indexes:
+  - name: uidx_mcc_channel_capability
+    fields: [channel_code, capability]
+    unique: true
+
+ui_view_config:
+  version: 2
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 会员渠道能力矩阵
+    columns:
+      - field: channel_code
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: capability
+        width: 160
+        filterable: true
+        filter_type: select
+      - field: support_status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: limitation_note
+        width: 220
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+      - field: is_enabled
+        width: 90
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 会员渠道能力矩阵
+    layout: vertical
+    sections:
+      - title: 能力配置
+        columns:
+          - fields: [channel_code, capability, support_status]
+          - fields: [limitation_note]
+          - fields: [valid_from, valid_to, is_enabled]
+  detail:
+    layout: tabs
+    title: 会员渠道能力矩阵详情
+    tabs:
+      - id: basic
+        label: 能力配置
+        type: fields
+        fields: [channel_code, capability, support_status, limitation_note, valid_from, valid_to, is_enabled]
+
+category_config:
+  create_permission: member_channel_capability:update
+  update_permission: member_channel_capability:update
+  delete_permission: member_channel_capability:update
+  owner_auto_permission: false
+
+seeds:
+  permissions:
+    - member_channel_capability:read
+    - member_channel_capability:update

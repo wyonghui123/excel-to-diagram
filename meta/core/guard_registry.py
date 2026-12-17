@@ -1745,3 +1745,9 @@ def hu_nesting_invariants(ctx: GuardContext) -> GuardResult:
 # 放在文件末尾：``retail_guards`` 反向导入本模块的 GUARDS / GuardResult，
 # 必须等本模块定义完成后才执行，否则循环导入拿不到符号。
 from meta.core import retail_guards  # noqa: E402,F401  (注册副作用)
+
+# [O1 2026-12-15] 全渠道域守卫（D12）在独立模块实现，导入即注册。
+from meta.core import omni_guards  # noqa: E402,F401  (注册副作用)
+
+# [B2C P0 2026-12-15] 电商渠道域守卫（D13）导入即注册。
+from meta.core import channel_guards  # noqa: E402,F401  (注册副作用)

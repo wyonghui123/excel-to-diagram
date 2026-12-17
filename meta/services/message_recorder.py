@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.message_catalog import get_catalog
 from meta.core.tenant_sql_guard import (
-    apply_tenant_scope, tenant_insert_parts, tenant_values_parts)
+    apply_tenant_scope, tenant_insert_parts)
 
 logger = logging.getLogger(__name__)
 
@@ -208,14 +208,13 @@ class MessageRecorder:
             if existing:
                 return existing[0]
             col_suffix, tid = tenant_insert_parts(conn, TABLE)
-            val_suffix, _ = tenant_values_parts(conn, TABLE)
             columns = [key for key in row if row[key] is not None]
             placeholders = ', '.join('?' for _ in columns)
             insert_values = [row[key] for key in columns]
             if col_suffix:
                 insert_values.extend(tid)
-            sql = 'INSERT INTO %s (%s%s) VALUES (%s%s)' % (
-                TABLE, ', '.join(columns), col_suffix, placeholders, val_suffix)
+            sql = 'INSERT INTO %s (%s%s) VALUES (%s)' % (
+                TABLE, ', '.join(columns), col_suffix, placeholders)
             cursor = conn.execute(sql, tuple(insert_values))
             conn.commit()
             return cursor.lastrowid
