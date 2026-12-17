@@ -1310,7 +1310,7 @@ class OmniAfterSaleService:
         parsed: Dict[str, Any] = {
             'allow_return': None, 'deny_return': None,
             'allow_exchange': None, 'allow_cancel': None,
-            'apply_return_fee': None,
+            'apply_return_fee': None, 'apply_cancel_fee': None,
         }
         for action in self._flatten_actions(result.get('actions') or []):
             atype = str(action.get('type') or '')
@@ -1628,6 +1628,118 @@ class OmniAfterSaleService:
             'currency': currency,
             'rule_refs': rule_refs,
             'manual_required': manual_required,
+        }
+
+    @staticmethod
+    def _order_is_cancellable(order: Dict[str, Any]) -> bool:
+        """未发货可取消：已履约 / 已发货（partially 也算）不可走取消。"""
+        fulfillment = str(order.get('fulfillment_status') or '').strip().lower()
+        if fulfillment in ('fulfilled', 'partially_fulfilled', 'partial'):
+            return False
+        status = str(order.get('status') or '').strip().lower()
+        return status not in ('shipped', 'fulfilled', 'partially_fulfilled',
+                              'partial', 'cancelled', 'voided')
+
+    def estimate_cancel_refund(self, order_id: Any = None,
+                               channel: Any = None, shop_id: Any = None,
+                               at: Any = None,
+                               payload: Optional[Dict[str, Any]] = None
+                               ) -> Dict[str, Any]:
+        """未发货取消：规则判定（allow_cancel / apply_cancel_fee）+ 预估退款。
+
+        优先级：规则 > 参数注册表（after_sale.cancel_fee_rate/fixed）> 0；
+        无规则命中时默认允许取消、手续费走参数注册表（兼容既有取消路径）。
+        """
+        payload = dict(payload or {})
+        order_id = as_int(order_id if order_id is not None
+                          else payload.get('order_id')
+                          or payload.get('sales_order_id'))
+        if not order_id:
+            raise OmniError('AFTER_SALE_SOURCE_REQUIRED', '必须提供 order_id',
+                            http_status=400)
+        order = self._load_order(order_id)
+        if not order or not self._order_is_sales(order):
+            raise OmniError('SALES_ORDER_NOT_FOUND', '销售订单不存在',
+                            {'sales_order_id': order_id}, http_status=404)
+        at_dt = _parse_dt(at or payload.get('at')) or _parse_dt(now()) \
+            or datetime.now()
+        currency = str(order.get('currency_id') or payload.get('currency')
+                       or 'CNY')
+        if not self._order_is_cancellable(order):
+            return {
+                'allowed': False, 'code': RETURNABLE_CODE_CANCEL_NOT_ALLOWED,
+                'order_amount': 0.0, 'cancel_fee': 0.0, 'refundable': 0.0,
+                'currency': currency, 'rule_refs': [],
+            }
+        lines = rows(
+            self.ds,
+            'SELECT * FROM sales_order_lines WHERE order_id = ? ORDER BY id ASC',
+            [order_id]) or []
+        order_amount = 0.0
+        for line in lines:
+            order_amount += self._line_paid_share(
+                line, qty=as_float(line.get('qty'), 0.0))
+        if not lines:
+            order_amount = (as_float(order.get('net_amount'), 0.0)
+                            + as_float(order.get('header_discount_amount'), 0.0)
+                            + as_float(order.get('tax_amount'), 0.0))
+            if order_amount <= EPS:
+                order_amount = as_float(order.get('gross_amount'), 0.0)
+        order_amount = round(max(order_amount, 0.0), 2)
+
+        parsed = None
+        try:
+            parsed = self._evaluate_order_policy(
+                order, order_id, channel, shop_id, at_dt, 'cancel',
+                line=lines[0] if lines else None, payload=payload)
+        except OmniError as exc:
+            if exc.code != 'AFTER_SALE_POLICY_UNRESOLVED':
+                raise
+        if parsed:
+            allow_cancel = parsed.get('allow_cancel')
+            fee_params = parsed.get('apply_cancel_fee')
+            source = dict(parsed.get('source') or {})
+            context = dict(parsed.get('context') or {})
+            hits = parsed.get('hits') or []
+        else:
+            allow_cancel = None
+            fee_params = None
+            source = {'org_id': as_int(order.get('org_id')) or 1,
+                      'amount': order_amount}
+            context = {'refund_amount': order_amount,
+                       'channel': str(channel or order.get('channel')
+                                      or 'ecommerce').lower()}
+            hits = []
+        rule_refs = [hit.get('rule_id') for hit in hits
+                     if isinstance(hit, dict) and hit.get('rule_id') is not None]
+        if allow_cancel is not None and not as_bool(
+                allow_cancel.get('allowed'), True):
+            return {
+                'allowed': False, 'code': RETURNABLE_CODE_CANCEL_NOT_ALLOWED,
+                'order_amount': order_amount, 'cancel_fee': 0.0,
+                'refundable': 0.0, 'currency': currency,
+                'rule_refs': rule_refs,
+            }
+        source['amount'] = order_amount
+        source.setdefault('org_id', as_int(order.get('org_id')) or 1)
+        context['refund_amount'] = order_amount
+        fee = self._compute_cancel_fee(fee_params, context, source) \
+            or {'amount': 0.0}
+        fee_amount = round(as_float(fee.get('amount'), 0.0), 2)
+        refundable = round(max(0.0, order_amount - fee_amount), 2)
+        return {
+            'allowed': True, 'code': None,
+            'order_amount': order_amount,
+            'cancel_fee': fee_amount,
+            'cancel_fee_detail': fee,
+            'refundable': refundable,
+            'currency': currency,
+            'rule_refs': rule_refs,
+            'rule_hits': [
+                {'rule_id': hit.get('rule_id'),
+                 'rule_key': hit.get('rule_key'),
+                 'rule_version': hit.get('rule_version')}
+                for hit in hits if isinstance(hit, dict)],
         }
 
     # ------------------------------------------------------------------ case helpers

@@ -61,15 +61,17 @@ def _register_tables() -> None:
 class ChannelOrderChangeService:
     def __init__(self, data_source, rule_service: Optional[Any] = None,
                  delivery_change_service: Optional[DeliveryChangeService] = None,
-                 promise_service: Any = None):
+                 promise_service: Any = None, refund_port: Any = None):
         self.ds = data_source
         self._col_cache: Dict[str, Dict[str, bool]] = {}
         _register_tables()
         self.delivery_change = delivery_change_service or DeliveryChangeService(data_source)
         self.promise = promise_service
+        self.refund_port = refund_port
         self.omni = OmniOrderChangeService(
             data_source, rule_service=rule_service,
-            delivery_change_service=self.delivery_change)
+            delivery_change_service=self.delivery_change,
+            refund_port=refund_port)
 
     # ------------------------------------------------------------------ helpers
     def _has_col(self, table: str, column: str) -> bool:
@@ -315,7 +317,8 @@ class ChannelOrderChangeService:
 
         omni_result = self.omni.cancel_order(
             sid, reason_code=reason_code, reason=reason,
-            source=source, actor=actor, moment=moment)
+            source=source, actor=actor, moment=moment,
+            refund_port=self.refund_port)
         previous_status = omni_result.get('previous_status')
         idempotent = bool(omni_result.get('idempotent'))
         released_reservation_ids: List[int] = (
@@ -333,6 +336,11 @@ class ChannelOrderChangeService:
             'released_reservation_ids': released_reservation_ids,
             'released_hold_ids': released_hold_ids,
             'feedback': feedback,
+            'order_amount': omni_result.get('order_amount'),
+            'cancel_fee': omni_result.get('cancel_fee'),
+            'refundable': omni_result.get('refundable'),
+            'rule_refs': omni_result.get('rule_refs') or [],
+            'cancel_refund': omni_result.get('cancel_refund'),
         }
         payload = dict(result)
         payload.pop('idempotent', None)

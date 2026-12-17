@@ -21,7 +21,8 @@ from meta.services.delivery_change_service import (
     DeliveryChangeService,
 )
 from meta.services.omni_common import (
-    OmniError, as_int, dumps_json, now, table_has_column, transaction_scope,
+    OmniError, as_float, as_int, dumps_json, now, table_has_column,
+    transaction_scope, write_audit,
 )
 from meta.services.omni_order_rule_service import OmniOrderRuleService
 
@@ -46,13 +47,15 @@ def _register_tables() -> None:
 class OmniOrderChangeService:
     def __init__(self, data_source,
                  rule_service: Optional[OmniOrderRuleService] = None,
-                 delivery_change_service: Optional[DeliveryChangeService] = None):
+                 delivery_change_service: Optional[DeliveryChangeService] = None,
+                 refund_port: Any = None):
         self.ds = data_source
         self._col_cache: Dict[str, Dict[str, bool]] = {}
         _register_tables()
         self.rule = rule_service or OmniOrderRuleService(data_source)
         self.delivery_change = (
             delivery_change_service or DeliveryChangeService(data_source))
+        self.refund_port = refund_port
 
     # ------------------------------------------------------------------ helpers
     def _has_col(self, table: str, column: str) -> bool:
@@ -220,11 +223,82 @@ class OmniOrderChangeService:
             })
         return cr_id
 
+    def _cancel_policy(self, sid: int, order: Dict[str, Any],
+                       reason_code: str, moment: str) -> Dict[str, Any]:
+        """未发货取消规则判定 + 预估退款（规则 > 参数 > 0）。"""
+        from meta.services.omni_after_sale_service import OmniAfterSaleService
+        channel = order.get('channel')
+        shop_id = None
+        if table_has_column(self.ds, 'channel_order_exts', 'sales_order_id'):
+            ext = self.ds.find('channel_order_exts',
+                               {'sales_order_id': sid}, limit=1) or []
+            if ext:
+                shop_id = as_int(ext[0].get('shop_id')) or None
+        return OmniAfterSaleService(self.ds).estimate_cancel_refund(
+            order_id=sid, channel=channel, shop_id=shop_id, at=moment,
+            payload={'sales_order_id': sid, 'reason_code': reason_code})
+
+    def _auto_cancel_refund(self, sid: int, policy: Dict[str, Any],
+                            reason_code: str, moment: str,
+                            actor_name: str, refund_port: Any = None
+                            ) -> Dict[str, Any]:
+        """取消后自动退款（未发货 + 可退金额 > 0 + 退款端口可用）。"""
+        amount = as_float(policy.get('refundable'), 0.0)
+        base: Dict[str, Any] = {
+            'amount': amount,
+            'cancel_fee': as_float(policy.get('cancel_fee'), 0.0),
+            'currency': policy.get('currency'),
+        }
+        if amount <= 0:
+            return dict(base, status='skipped', reason='ZERO_REFUNDABLE')
+        port = refund_port if refund_port is not None else self.refund_port
+        if port is None:
+            try:
+                from meta.services.sales_order_refund_service import (
+                    get_refund_port,
+                )
+                port = get_refund_port()
+            except Exception:  # noqa: BLE001 - 未接 L1 时降级
+                port = None
+        if port is None:
+            result = dict(base, status='skipped',
+                          reason='REFUND_PORT_UNAVAILABLE')
+        else:
+            request = {
+                'order_id': sid, 'sales_order_id': sid,
+                'amount': amount, 'currency': policy.get('currency'),
+                'refund_seq': 1, 'reason': reason_code,
+                'reason_code': reason_code, 'source': 'order_cancel',
+                'idempotency_key': 'cancel:%s' % sid,
+                'cancel_fee': as_float(policy.get('cancel_fee'), 0.0),
+            }
+            try:
+                if hasattr(port, 'request_refund'):
+                    response = port.request_refund(request)
+                elif callable(port):
+                    response = port(request)
+                else:
+                    raise RuntimeError('refund_port 不支持调用')
+                ok = not (isinstance(response, dict)
+                          and response.get('success') is False)
+                result = dict(base, status='requested' if ok else 'failed',
+                              ok=ok, response=response, request=request)
+            except Exception as exc:  # noqa: BLE001 - 退款失败不阻断取消主流程
+                result = dict(base, status='failed', ok=False,
+                              error=str(exc)[:200], request=request)
+        try:
+            write_audit(self.ds, 'sales_order', sid, 'order_cancel_refund',
+                        None, result, actor_name)
+        except Exception:  # noqa: BLE001 - 审计失败不阻断
+            pass
+        return result
+
     def cancel_order(self, sales_order_id: Any,
                      reason_code: str = 'PLATFORM_CANCEL',
                      reason: Optional[str] = None,
                      source: str = 'platform',
-                     actor: Any = None, moment: Optional[str] = None
+                     actor: Any = None, moment: Optional[str] = None,
+                     refund_port: Any = None
                      ) -> Dict[str, Any]:
         """取消订单：change_requests 闭环 + 释放预占/挂起 + 状态机取消。"""
         moment = str(moment or now())
@@ -243,6 +317,13 @@ class OmniOrderChangeService:
                 'change_request_id': as_int(existing.get('id')),
                 'previous_status': previous_status,
             }
+        policy = self._cancel_policy(sid, order, reason_code, moment)
+        if not policy.get('allowed'):
+            raise OmniError(
+                policy.get('code') or 'AFTER_SALE_CANCEL_NOT_ALLOWED',
+                '未发货取消规则拒绝：%s' % (policy.get('code') or ''),
+                {'sales_order_id': sid, 'code': policy.get('code')},
+                http_status=409)
         idempotent = previous_status == 'cancelled'
         with transaction_scope(self.ds):
             cr_id = self._insert_order_cancel_request(
@@ -262,6 +343,10 @@ class OmniOrderChangeService:
                     'status': 'applied', 'applied_at': moment,
                     'applied_by': actor_name, 'updated_by': actor_name,
                     'updated_at': moment})
+        cancel_refund = None
+        if not idempotent:
+            cancel_refund = self._auto_cancel_refund(
+                sid, policy, reason_code, moment, actor_name, refund_port)
         return {
             'sales_order_id': sid, 'cancelled': True,
             'idempotent': idempotent, 'order_status': 'cancelled',
@@ -270,6 +355,11 @@ class OmniOrderChangeService:
             'released_hold_ids': hold_result.get('hold_ids') or [],
             'change_request_id': cr_id,
             'previous_status': previous_status,
+            'order_amount': policy.get('order_amount'),
+            'cancel_fee': policy.get('cancel_fee'),
+            'refundable': policy.get('refundable'),
+            'rule_refs': policy.get('rule_refs') or [],
+            'cancel_refund': cancel_refund,
         }
 
     # ------------------------------------------------------------------ 改址/拦截
