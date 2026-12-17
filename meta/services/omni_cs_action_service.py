@@ -1,0 +1,511 @@
+# -*- coding: utf-8 -*-
+"""客服工作台委托动作服务（case_action 动作台账 + 动作矩阵 + 审批阈值参数化）。
+
+依据: docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md
+      §2.1 case_action / §6.1 权限动作矩阵 / §7.4 动作矩阵 / §9 T8
+
+口径:
+  · 每动作落 `case_actions` 台账（action_code / status / approval_task_id /
+    dedupe_key / amount / reason_code / result），不新增动作回执表；
+  · 写面全部委托既有领域服务：
+      客服内核 → HelpdeskService（回复 / 备注 / 认领 / 分派 / 升级 / 解决 /
+                 关闭 / 重开）
+      售后域   → OmniAfterSaleService（审核 / 驳回 / 验货 / 退款 / 处置）
+                  + case_evidence_service.submit_evidence（举证）
+  · 审批阈值参数化：`after_sale.refund_approval_amount`（缺省 1000）；
+    调价（refund_adjust）/ 手工退款（manual_refund）恒需审批；
+    退款申请（request_refund）超阈需审批；未审批通过不可执行；
+  · 幂等：同 case_id + dedupe_key 的重复调用直接返回既有动作（不二次执行）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Dict, List, Optional
+
+from meta.core.parameter_reader import read_parameter
+from meta.services.approval_task_service import ApprovalTaskService
+from meta.services.case_evidence_service import submit_evidence
+from meta.services.helpdesk import HelpdeskService
+from meta.services.omni_after_sale_service import (
+    DEFAULT_APPROVAL_THRESHOLD,
+    OmniAfterSaleService,
+)
+from meta.services.omni_common import as_int, now, rows, tenant_id
+from meta.services.omni_cs_workbench_service import CaseWorkbenchService
+
+APPROVAL_THRESHOLD_PARAM = 'after_sale.refund_approval_amount'
+APPROVAL_PERMISSION = 'cs_workbench:approve'
+TASK_OBJECT_TYPE = 'case_action'
+
+#: 审批人策略快照（工作台动作审批：客服主管角色单级审批）
+APPROVAL_POLICY_SNAPSHOT = {
+    'policy_code': 'cs_workbench_action_approval',
+    'steps': [{
+        'stage_no': 1,
+        'step_no': 1,
+        'action_type': 'approve',
+        'approver_type': 'user',
+        'approver_ref': 'cs_supervisor',
+        'approve_mode': 'any',
+    }],
+}
+
+HELPDESK_ACTIONS = frozenset({
+    'reply', 'internal_note', 'claim', 'assign', 'escalate',
+    'resolve', 'close', 'reopen',
+})
+
+OMNI_ACTIONS = frozenset({
+    'approve_after_sale', 'reject_after_sale', 'inspect',
+    'request_refund', 'refund_adjust', 'manual_refund',
+    'disposition', 'submit_evidence',
+})
+
+#: 动作矩阵：动作码 → 分组 / 权限码 / 审批要求（never | threshold | always）
+ACTION_DEFS: Dict[str, Dict[str, str]] = {
+    'reply': {'group': 'helpdesk', 'permission': 'cs_case:reply',
+              'approval': 'never'},
+    'internal_note': {'group': 'helpdesk', 'permission': 'cs_case:reply',
+                      'approval': 'never'},
+    'claim': {'group': 'helpdesk', 'permission': 'cs_case:claim',
+              'approval': 'never'},
+    'assign': {'group': 'helpdesk', 'permission': 'cs_case:assign',
+               'approval': 'never'},
+    'escalate': {'group': 'helpdesk', 'permission': 'cs_case:escalate',
+                 'approval': 'never'},
+    'resolve': {'group': 'helpdesk', 'permission': 'cs_case:resolve',
+                'approval': 'never'},
+    'close': {'group': 'helpdesk', 'permission': 'cs_case:close',
+              'approval': 'never'},
+    'reopen': {'group': 'helpdesk', 'permission': 'cs_case:reopen',
+               'approval': 'never'},
+    'approve_after_sale': {'group': 'after_sale',
+                           'permission': 'cs_after_sale:approve',
+                           'approval': 'never'},
+    'reject_after_sale': {'group': 'after_sale',
+                          'permission': 'cs_after_sale:approve',
+                          'approval': 'never'},
+    'inspect': {'group': 'after_sale',
+                'permission': 'cs_after_sale:inspect', 'approval': 'never'},
+    'request_refund': {'group': 'after_sale',
+                       'permission': 'cs_after_sale:refund_request',
+                       'approval': 'threshold'},
+    'refund_adjust': {'group': 'after_sale',
+                      'permission': 'cs_after_sale:refund_adjust',
+                      'approval': 'always'},
+    'manual_refund': {'group': 'after_sale',
+                      'permission': 'cs_after_sale:manual_refund',
+                      'approval': 'always'},
+    'disposition': {'group': 'after_sale',
+                    'permission': 'cs_after_sale:disposition',
+                    'approval': 'never'},
+    'submit_evidence': {'group': 'after_sale',
+                        'permission': 'cs_case:evidence',
+                        'approval': 'never'},
+}
+
+
+class CsActionError(Exception):
+    """工作台动作错误（携带错误码与 HTTP 状态）。"""
+
+    def __init__(self, code: str, message: str, status: int = 400):
+        self.code = code
+        self.status = status
+        super().__init__('{0}: {1}'.format(code, message))
+
+
+def _permission_allowed(permissions: Optional[List[str]], code: str) -> bool:
+    if permissions is None:
+        return True
+    if '*' in permissions:
+        return True
+    return code in permissions
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+class CsActionService:
+    """客服工作台动作委托服务（case_actions 台账 + 审批门禁 + 幂等）。"""
+
+    def __init__(self, data_source: Any, *,
+                 helpdesk: Optional[Any] = None,
+                 omni: Optional[Any] = None):
+        self.ds = data_source
+        self._helpdesk = helpdesk
+        self._omni = omni
+
+    # ------------------------------------------------------------ 依赖
+    @property
+    def helpdesk(self):
+        if self._helpdesk is None:
+            self._helpdesk = HelpdeskService(self.ds)
+        return self._helpdesk
+
+    @property
+    def omni(self):
+        if self._omni is None:
+            self._omni = OmniAfterSaleService(self.ds)
+        return self._omni
+
+    # ------------------------------------------------------------ 基础
+    def _tenant(self) -> int:
+        return tenant_id()
+
+    def _load_case(self, case_id: Any, tenant: int) -> Dict[str, Any]:
+        case_key = as_int(case_id)
+        if not case_key:
+            raise CsActionError('CS_CASE_NOT_FOUND', '案例不存在', 404)
+        found = rows(
+            self.ds,
+            'SELECT * FROM cases WHERE id = ? AND tenant_id = ? LIMIT 1',
+            [case_key, tenant])
+        if not found:
+            raise CsActionError('CS_CASE_NOT_FOUND', '案例不存在', 404)
+        return found[0]
+
+    def _assert_shop_scope(self, case_id: int, tenant: int,
+                           allowed_shop_ids: Any) -> None:
+        scope = CaseWorkbenchService._normalize_scope(allowed_shop_ids)
+        if scope is None:
+            return
+        found = rows(
+            self.ds,
+            'SELECT shop_id FROM cs_case_view WHERE case_id = ? AND '
+            'tenant_id = ? LIMIT 1',
+            [case_id, tenant])
+        shop_id = as_int(found[0].get('shop_id')) if found else 0
+        if shop_id not in scope:
+            raise CsActionError('CS_CASE_NOT_FOUND', '案例不存在或无权访问', 404)
+
+    def _load_action(self, action_id: Any, tenant: int) -> Dict[str, Any]:
+        found = rows(
+            self.ds,
+            'SELECT * FROM case_actions WHERE id = ? AND tenant_id = ? LIMIT 1',
+            [as_int(action_id), tenant])
+        if not found:
+            raise CsActionError('CS_ACTION_NOT_FOUND', '动作不存在', 404)
+        return found[0]
+
+    @staticmethod
+    def _dedupe_key(case_id: int, action: str,
+                    payload: Dict[str, Any]) -> str:
+        explicit = str(payload.get('dedupe_key') or '').strip()
+        if explicit:
+            return explicit[:160]
+        canonical = {
+            key: value for key, value in payload.items()
+            if key not in ('dedupe_key', 'actor')
+        }
+        digest = hashlib.sha1(
+            json.dumps(canonical, ensure_ascii=False, sort_keys=True,
+                       default=str).encode('utf-8')).hexdigest()[:12]
+        return 'cs:%d:%s:%s' % (case_id, action, digest)
+
+    def _requires_approval(self, action: str, payload: Dict[str, Any]) -> bool:
+        rule = ACTION_DEFS[action]['approval']
+        if rule == 'always':
+            return True
+        if rule != 'threshold':
+            return False
+        amount = payload.get('amount')
+        try:
+            amount_value = float(amount) if amount not in (None, '') else 0.0
+        except (TypeError, ValueError):
+            amount_value = 0.0
+        raw_threshold = read_parameter(
+            self.ds, APPROVAL_THRESHOLD_PARAM, DEFAULT_APPROVAL_THRESHOLD)
+        try:
+            threshold = float(raw_threshold)
+        except (TypeError, ValueError):
+            threshold = float(DEFAULT_APPROVAL_THRESHOLD)
+        return amount_value > threshold
+
+    def _next_seq_no(self, case_id: int) -> int:
+        found = rows(
+            self.ds,
+            'SELECT COALESCE(MAX(seq_no), 0) AS max_seq FROM case_actions '
+            'WHERE case_id = ?',
+            [case_id])
+        return as_int(found[0].get('max_seq') if found else 0) + 1
+
+    # ------------------------------------------------------------ 委托执行
+    def _delegate(self, action: str, case_id: int,
+                  payload: Dict[str, Any], actor: str) -> Any:
+        data = dict(payload or {})
+        group = ACTION_DEFS[action]['group']
+        if group == 'helpdesk':
+            svc = self.helpdesk
+            if action == 'reply':
+                return svc.post_message(
+                    case_id, str(data.get('body') or ''), actor=actor)
+            if action == 'internal_note':
+                return svc.add_internal_note(
+                    case_id, str(data.get('body') or ''), actor=actor)
+            if action == 'claim':
+                return svc.claim(case_id, actor=actor)
+            if action == 'assign':
+                return svc.assign(
+                    case_id, str(data.get('owner_user_id') or ''), actor=actor)
+            if action == 'escalate':
+                return svc.escalate(
+                    case_id, str(data.get('severity') or ''), actor=actor,
+                    reason=str(data.get('reason') or ''))
+            if action == 'resolve':
+                return svc.resolve(
+                    case_id, str(data.get('note') or ''), actor=actor,
+                    close_code=data.get('close_code'))
+            if action == 'close':
+                return svc.close(case_id, actor=actor)
+            if action == 'reopen':
+                return svc.reopen(
+                    case_id, str(data.get('reason') or ''), actor=actor)
+        if group == 'after_sale':
+            if action == 'submit_evidence':
+                evidence_payload = dict(data)
+                evidence_payload.setdefault('case_id', case_id)
+                evidence_payload.setdefault('subject_type', 'case')
+                evidence_payload.setdefault('subject_id', case_id)
+                return submit_evidence(self.ds, evidence_payload, actor=actor)
+            if action == 'refund_adjust':
+                data.setdefault('mode', 'manual')
+                data.setdefault('adjustment', True)
+                return self.omni.request_refund(case_id, data, actor=actor)
+            if action == 'manual_refund':
+                data.setdefault('mode', 'manual')
+                return self.omni.request_refund(case_id, data, actor=actor)
+            if action == 'request_refund':
+                return self.omni.request_refund(case_id, data, actor=actor)
+            if action == 'approve_after_sale':
+                return self.omni.approve_after_sale(case_id, data, actor=actor)
+            if action == 'reject_after_sale':
+                return self.omni.reject_after_sale(case_id, data, actor=actor)
+            if action == 'inspect':
+                return self.omni.inspect_after_sale(case_id, data, actor=actor)
+            if action == 'disposition':
+                return self.omni.assign_disposition(
+                    case_id, data, actor=actor)
+        raise CsActionError(
+            'CS_ACTION_NOT_SUPPORTED', '动作 {0!r} 无委托执行器'.format(action),
+            400)
+
+    @staticmethod
+    def _external_ref(result: Any) -> Optional[str]:
+        if not isinstance(result, dict):
+            return None
+        for key in ('case_id', 'id', 'external_ref', 'refund_seq', 'task_id'):
+            value = result.get(key)
+            if value not in (None, ''):
+                return str(value)
+        return None
+
+    def _run_delegate(self, action_row: Dict[str, Any], action: str,
+                      case_id: int, payload: Dict[str, Any],
+                      actor: str) -> Dict[str, Any]:
+        """执行动作并回写台账：approved → executing → executed / failed。"""
+        action_id = action_row.get('id')
+        self.ds.execute(
+            "UPDATE case_actions SET status = 'executing', updated_by = ? "
+            "WHERE id = ?",
+            [actor, action_id])
+        try:
+            result = self._delegate(action, case_id, payload, actor)
+        except CsActionError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 委托异常落 failed 台账
+            code = getattr(exc, 'code', 'CS_ACTION_EXECUTION_FAILED')
+            self.ds.execute(
+                "UPDATE case_actions SET status = 'failed', result = ?, "
+                "updated_by = ? WHERE id = ?",
+                [_dump({'code': code, 'message': str(exc)}), actor, action_id])
+            raise CsActionError(
+                'CS_ACTION_EXECUTION_FAILED',
+                str(exc), 422)
+        external_ref = self._external_ref(result)
+        self.ds.execute(
+            "UPDATE case_actions SET status = 'executed', executed_by = ?, "
+            "executed_at = ?, external_ref = ?, result = ?, updated_by = ? "
+            "WHERE id = ?",
+            [actor, now(), external_ref, _dump(result), actor, action_id])
+        return self._load_action(action_id, self._tenant())
+
+    # ------------------------------------------------------------ 对外：提出 / 执行
+    def submit_action(self, case_id: Any, action: str, payload: Optional[Dict[str, Any]] = None,
+                      *, actor: str = '', permissions: Optional[List[str]] = None,
+                      allowed_shop_ids: Any = None) -> Dict[str, Any]:
+        """工作台动作入口：幂等检查 → 审批判定 → 写台账 → 直接执行或挂审批。"""
+        action = str(action or '').strip()
+        definition = ACTION_DEFS.get(action)
+        if definition is None:
+            raise CsActionError(
+                'CS_ACTION_UNKNOWN', '未定义的工作台动作: {0!r}'.format(action),
+                400)
+        if not _permission_allowed(permissions, definition['permission']):
+            raise CsActionError(
+                'CS_ACTION_FORBIDDEN',
+                '缺少动作权限: {0}'.format(definition['permission']), 403)
+        data = dict(payload or {})
+        tenant = self._tenant()
+        case_row = self._load_case(case_id, tenant)
+        case_key = as_int(case_row.get('id'))
+        self._assert_shop_scope(case_key, tenant, allowed_shop_ids)
+
+        dedupe_key = self._dedupe_key(case_key, action, data)
+        existing = rows(
+            self.ds,
+            'SELECT * FROM case_actions WHERE tenant_id = ? AND case_id = ? '
+            'AND dedupe_key = ? LIMIT 1',
+            [tenant, case_key, dedupe_key])
+        if existing:
+            return {
+                'action': existing[0],
+                'approval_required': bool(existing[0].get('approval_required')),
+                'idempotent': True,
+                'executed': existing[0].get('status') == 'executed',
+            }
+
+        approval_required = self._requires_approval(action, data)
+        status = 'approval_pending' if approval_required else 'approved'
+        amount = data.get('amount')
+        try:
+            amount_value = float(amount) if amount not in (None, '') else None
+        except (TypeError, ValueError):
+            amount_value = None
+        now_dt = now()
+        row = {
+            'tenant_id': tenant,
+            'case_id': case_key,
+            'dedupe_key': dedupe_key,
+            'action_code': action,
+            'action_group': 'other',
+            'seq_no': self._next_seq_no(case_key),
+            'status': status,
+            'amount': amount_value,
+            'reason_code': data.get('reason_code'),
+            'approval_required': 1 if approval_required else 0,
+            'approval_task_id': None,
+            'decided_by': None if approval_required else 'system:auto',
+            'decided_at': None if approval_required else now_dt,
+            'executor_key': 'cs_workbench',
+            'remark': data.get('remark'),
+            'result': None,
+            'created_at': now_dt,
+            'created_by': actor,
+            'updated_by': actor,
+        }
+        action_id = self.ds.insert('case_actions', row)
+        if approval_required:
+            task_id = ApprovalTaskService(self.ds).create_task(
+                TASK_OBJECT_TYPE, action_id,
+                policy_snapshot=APPROVAL_POLICY_SNAPSHOT,
+                actor=actor, origin_key=dedupe_key)
+            if not task_id:
+                self.ds.execute(
+                    'DELETE FROM case_actions WHERE id = ?', [action_id])
+                raise CsActionError(
+                    'CS_ACTION_APPROVAL_TASK_FAILED',
+                    '动作需审批但审批任务创建失败', 500)
+            self.ds.execute(
+                'UPDATE case_actions SET approval_task_id = ? WHERE id = ?',
+                [task_id, action_id])
+            action_row = self._load_action(action_id, tenant)
+            return {
+                'action': action_row,
+                'approval_required': True,
+                'idempotent': False,
+                'executed': False,
+            }
+
+        action_row = self._load_action(action_id, tenant)
+        try:
+            executed = self._run_delegate(
+                action_row, action, case_key, data, actor)
+        except CsActionError:
+            raise
+        return {
+            'action': executed,
+            'approval_required': False,
+            'idempotent': False,
+            'executed': True,
+        }
+
+    # ------------------------------------------------------------ 对外：审批 / 执行已批准动作
+    def decide_action(self, action_id: Any, approved: bool, *,
+                      actor: str = '', comment: str = '',
+                      permissions: Optional[List[str]] = None) -> Dict[str, Any]:
+        """审批决策：approval_pending → approved / rejected。"""
+        if not _permission_allowed(permissions, APPROVAL_PERMISSION):
+            raise CsActionError(
+                'CS_ACTION_FORBIDDEN',
+                '缺少审批权限: {0}'.format(APPROVAL_PERMISSION), 403)
+        tenant = self._tenant()
+        action = self._load_action(action_id, tenant)
+        if action.get('status') != 'approval_pending':
+            raise CsActionError(
+                'CS_ACTION_STATE_INVALID',
+                '动作状态 {0!r} 不允许审批（需 approval_pending）'.format(
+                    action.get('status')), 409)
+        target = 'approved' if approved else 'rejected'
+        remark = action.get('remark') or ''
+        if comment:
+            remark = '{0}\n{1}'.format(remark, comment) if remark else comment
+        self.ds.execute(
+            'UPDATE case_actions SET status = ?, decided_by = ?, '
+            'decided_at = ?, remark = ?, updated_by = ? WHERE id = ?',
+            [target, actor, now(), remark or None, actor, action.get('id')])
+        return self._load_action(action.get('id'), tenant)
+
+    def approve_action(self, action_id: Any, *, actor: str = '',
+                       comment: str = '',
+                       permissions: Optional[List[str]] = None) -> Dict[str, Any]:
+        return self.decide_action(
+            action_id, True, actor=actor, comment=comment,
+            permissions=permissions)
+
+    def reject_action(self, action_id: Any, *, actor: str = '',
+                      comment: str = '',
+                      permissions: Optional[List[str]] = None) -> Dict[str, Any]:
+        return self.decide_action(
+            action_id, False, actor=actor, comment=comment,
+            permissions=permissions)
+
+    def execute_approved(self, action_id: Any,
+                         payload: Optional[Dict[str, Any]] = None,
+                         *, actor: str = '',
+                         permissions: Optional[List[str]] = None) -> Dict[str, Any]:
+        """执行已批准动作：未审批（approval_pending）不可执行。"""
+        tenant = self._tenant()
+        action = self._load_action(action_id, tenant)
+        action_code = str(action.get('action_code') or '')
+        definition = ACTION_DEFS.get(action_code)
+        if definition and not _permission_allowed(
+                permissions, definition['permission']):
+            raise CsActionError(
+                'CS_ACTION_FORBIDDEN',
+                '缺少动作权限: {0}'.format(definition['permission']), 403)
+        status = action.get('status')
+        if status == 'executed':
+            return action
+        if status == 'approval_pending':
+            raise CsActionError(
+                'CS_ACTION_APPROVAL_PENDING',
+                '动作需审批通过后才能执行（当前 approval_pending）', 409)
+        if status != 'approved':
+            raise CsActionError(
+                'CS_ACTION_STATE_INVALID',
+                '动作状态 {0!r} 不允许执行'.format(status), 409)
+        return self._run_delegate(
+            action, action_code, as_int(action.get('case_id')), dict(payload or {}),
+            actor)
+
+    # ------------------------------------------------------------ 对外：台账查询
+    def list_actions(self, case_id: Any) -> List[Dict[str, Any]]:
+        tenant = self._tenant()
+        case_key = as_int(case_id)
+        return rows(
+            self.ds,
+            'SELECT * FROM case_actions WHERE tenant_id = ? AND case_id = ? '
+            'ORDER BY seq_no ASC, id ASC',
+            [tenant, case_key])

@@ -19,8 +19,12 @@ from flask import Blueprint, g, request
 
 from meta.api._response_contract import error_response, ok, ok_list
 from meta.services.auth_middleware import login_required, require_permission
-from meta.services.omni_cs_workbench_service import CaseWorkbenchService
 from meta.services.omni_common import as_int
+from meta.services.omni_cs_action_service import (
+    CsActionError,
+    CsActionService,
+)
+from meta.services.omni_cs_workbench_service import CaseWorkbenchService
 
 cs_workbench_bp = Blueprint('cs_workbench', __name__)
 
@@ -101,3 +105,100 @@ def get_workbench_case(case_id: int):
         return error_response('案例不存在或无权访问',
                               code='CS_CASE_NOT_FOUND', status=404)
     return ok(detail)
+
+
+# ---------------------------------------------------------------- T8 委托动作
+def _permissions():
+    user = getattr(g, 'current_user', None) or {}
+    if not isinstance(user, dict):
+        return []
+    perms = user.get('permissions')
+    if isinstance(perms, (list, tuple, set)):
+        return list(perms)
+    return []
+
+
+def _actor():
+    user = getattr(g, 'current_user', None) or {}
+    if not isinstance(user, dict):
+        return ''
+    return str(user.get('username') or user.get('user_id') or '')
+
+
+def _json_body():
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/<int:case_id>/actions/<action>',
+    methods=['POST'])
+@login_required
+def submit_workbench_action(case_id: int, action: str):
+    try:
+        result = CsActionService(_get_data_source()).submit_action(
+            case_id, action, _json_body(),
+            actor=_actor(), permissions=_permissions(),
+            allowed_shop_ids=_allowed_shop_ids())
+    except CsActionError as exc:
+        return error_response(str(exc).split(': ', 1)[-1],
+                              code=exc.code, status=exc.status)
+    return ok(result)
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/<int:case_id>/actions',
+    methods=['GET'])
+@login_required
+@require_permission('cs_workbench:view')
+def list_workbench_actions(case_id: int):
+    items = CsActionService(_get_data_source()).list_actions(case_id)
+    return ok({'items': items, 'total': len(items), 'read_only': True})
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/case-actions/<int:action_id>/approve',
+    methods=['POST'])
+@login_required
+def approve_workbench_action(action_id: int):
+    body = _json_body()
+    try:
+        row = CsActionService(_get_data_source()).approve_action(
+            action_id, actor=_actor(),
+            comment=str(body.get('comment') or ''), permissions=_permissions())
+    except CsActionError as exc:
+        return error_response(str(exc).split(': ', 1)[-1],
+                              code=exc.code, status=exc.status)
+    return ok(row)
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/case-actions/<int:action_id>/reject',
+    methods=['POST'])
+@login_required
+def reject_workbench_action(action_id: int):
+    body = _json_body()
+    try:
+        row = CsActionService(_get_data_source()).reject_action(
+            action_id, actor=_actor(),
+            comment=str(body.get('comment') or ''), permissions=_permissions())
+    except CsActionError as exc:
+        return error_response(str(exc).split(': ', 1)[-1],
+                              code=exc.code, status=exc.status)
+    return ok(row)
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/case-actions/<int:action_id>/execute',
+    methods=['POST'])
+@login_required
+def execute_workbench_action(action_id: int):
+    body = _json_body()
+    try:
+        row = CsActionService(_get_data_source()).execute_approved(
+            action_id, body.get('payload') or body,
+            actor=_actor(), permissions=_permissions())
+    except CsActionError as exc:
+        return error_response(str(exc).split(': ', 1)[-1],
+                              code=exc.code, status=exc.status)
+    return ok(row)
