@@ -16,6 +16,7 @@ import os
 os.environ.setdefault("ALLOW_RAW_SQL", "1")
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.services.bo_action_registrations import register_all_bo_actions
 from meta.core.task_event_schema import ensure_task_event_tables
@@ -33,6 +34,13 @@ def _prepare_task_db(source):
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -84,7 +92,7 @@ def _read_task(ds, task_id):
     record = dict(zip(keys, rows[0]))
     for key in ("executor_config", "inputs", "outputs", "meta"):
         if isinstance(record[key], str) and record[key]:
-            record[key] = json.loads(record[key])
+            record[key] = _tds.loads_json(record[key])
     return record
 
 

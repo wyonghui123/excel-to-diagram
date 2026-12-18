@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core.event_outbox import ensure_outbox_table
 from meta.services.case_service import CaseError, CaseService
@@ -211,6 +212,13 @@ def _prepare_case_k7b_schema(source):
     _add_delivery(source, 'IN-001', type_def_id, commit=False)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _env_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -287,7 +295,7 @@ def _event_payload(env, event_name):
     rows = env['ds'].query(
         'SELECT payload FROM event_outbox WHERE event_name = ? '
         'ORDER BY id DESC LIMIT 1', [event_name])
-    return json.loads(rows[0]['payload']) if rows else {}
+    return _tds.loads_json(rows[0]['payload']) if rows else {}
 
 
 def _expect_code(excinfo, code):
@@ -428,7 +436,7 @@ def test_backorder_create_close_and_pending_decision(env):
         'action_code': 'backorder_create', 'case_line_id': line_id,
         'reason_code': 'SHORT'}, actor='tester')
     created = service.execute_action(create['id'], actor='tester')
-    result = json.loads(created['result'])
+    result = _tds.loads_json(created['result'])
 
     expected_no = 'BK-{0}-{1}'.format(env['delivery_id'], env['line_id'])
     assert result['delivery_no'] == expected_no
@@ -442,7 +450,7 @@ def test_backorder_create_close_and_pending_decision(env):
         'action_code': 'backorder_close', 'case_line_id': line_id},
         actor='tester')
     closed = service.execute_action(close['id'], actor='tester')
-    assert json.loads(closed['result'])['open_qty'] == 0
+    assert _tds.loads_json(closed['result'])['open_qty'] == 0
 
     source_line = _delivery_line(env, env['line_id'])
     assert float(source_line['planned_qty']) == float(source_line['arrived_qty'])

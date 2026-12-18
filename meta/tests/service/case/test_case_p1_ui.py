@@ -41,6 +41,13 @@ def _prepare_case_p1_ui_schema(source):
     ensure_task_event_tables(source)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _env_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -171,7 +178,7 @@ def test_list_activities_merges_and_sorts(env):
         status='done', executor_type='human', doc_ref_type='case',
         doc_ref_id='7', created_at='2026-11-19 10:00:00')
     insert(
-        ds, 'task_events', task_id='TASK-1', event_type='completed',
+        ds, 'task_events', id='TE-1', task_id='TASK-1', event_type='completed',
         from_status='ready', to_status='done', actor='bob',
         reason='完成', occurred_at='2026-11-19 11:00:00')
     ds.commit()

@@ -186,13 +186,25 @@ def _require_sqlite_backend(api_name: str) -> None:
         )
 
 
+_PG_TEMPLATE_PREPARES = {}
+
+
 def build_sqlite_template(tmp_path_factory, tag, prepare, filename="template.db"):
     """建空表结构模板库：``prepare(source)`` 只执行一次，用例复制使用。
 
     适用「每个用例都重跑同一套建表 DDL」的 unit 夹具（实测单次 setup
     约 1s → 复制后数 ms）。被测对象本身就是 DDL/迁移时**不得**使用，
     此时建表语句正是断言对象。
+
+    非 SQLite 后端（PG）：不落盘 SQLite 模板，返回模板令牌；``prepare`` 延迟到
+    ``copy_sqlite_template`` 时在当前用例的隔离 schema 上执行（用例间仍隔离）。
     """
+    from meta.core import db_backends as _db
+
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        token = '%s:%s:%d' % (tag, filename, len(_PG_TEMPLATE_PREPARES))
+        _PG_TEMPLATE_PREPARES[token] = prepare
+        return token
     _require_sqlite_backend('build_sqlite_template')
     from meta.core.datasource import get_data_source
 
@@ -225,6 +237,13 @@ def copy_sqlite_file(template, dest):
 
 def copy_sqlite_template(template, dest):
     """复制模板库到 ``dest`` 并返回其 DataSource（用例间仍完全隔离）。"""
+    if isinstance(template, str) and template in _PG_TEMPLATE_PREPARES:
+        from meta.tests import test_db_support as _tds
+
+        conn = _tds.new_compat_conn('template.db')
+        with conn.transaction():
+            _PG_TEMPLATE_PREPARES[template](conn)
+        return conn
     _require_sqlite_backend('copy_sqlite_template')
     from meta.core.datasource import get_data_source
 

@@ -42,6 +42,13 @@ def _prepare_decision_api_schema(source):
     ensure_idempotency_table(source)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _decision_api_db_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template

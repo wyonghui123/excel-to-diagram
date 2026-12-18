@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import as_json, now_iso
+from meta.core.coercion import as_json_value, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -320,8 +320,8 @@ def get_async_wait(data_source, async_token: str) -> Optional[Dict[str, Any]]:
     return {
         "id": r[0], "async_token": r[1], "idem_key": r[2], "envelope_key": r[3],
         "task_id": r[4], "workflow_run_id": r[5], "attempt": r[6],
-        "wait_status": r[7], "expected_lines": as_json(r[8], None),
-        "received_lines": as_json(r[9], []), "outputs": as_json(r[10], None),
+        "wait_status": r[7], "expected_lines": as_json_value(r[8], None),
+        "received_lines": as_json_value(r[9], []), "outputs": as_json_value(r[10], None),
         "created_at": r[11], "expires_at": r[12], "completed_at": r[13],
     }
 
@@ -340,7 +340,7 @@ def get_receipt(data_source, receipt_key: str) -> Optional[Dict[str, Any]]:
     return {
         "id": r[0], "receipt_key": r[1], "async_token": r[2], "idem_key": r[3],
         "envelope_key": r[4], "task_id": r[5], "biz_line_no": r[6],
-        "outputs": as_json(r[7], None), "occurred_at": r[8], "created_at": r[9],
+        "outputs": as_json_value(r[7], None), "occurred_at": r[8], "created_at": r[9],
     }
 
 

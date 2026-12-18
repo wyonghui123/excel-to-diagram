@@ -33,6 +33,7 @@ import os
 from datetime import datetime
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -86,6 +87,13 @@ def _prepare_async_guard_schema(source):
     ensure_task_event_tables(source)
     ensure_idempotency_table(source)
     ensure_async_tables(source)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -420,7 +428,7 @@ def _task_row(ds, task_id):
         return None
     return {"status": row[0], "finished_at": row[1], "workflow_run_id": row[2],
             "workflow_node_id": row[3],
-            "meta": json.loads(row[4]) if row[4] else {}}
+            "meta": _tds.loads_json(row[4]) if row[4] else {}}
 
 
 def _count(ds, sql, params=()):
@@ -558,7 +566,7 @@ class TestCompensateTask:
         payload = ds.execute(
             "SELECT payload FROM task_events WHERE task_id = ? AND event_type = 'created'",
             (result["task_id"],)).fetchone()[0]
-        assert json.loads(payload)["compensates_task_id"] == n1
+        assert _tds.loads_json(payload)["compensates_task_id"] == n1
 
     def test_requires_done_task(self, ds):
         """TC-WFR-023: 仅 done 可补偿（ready / failed 均拒）"""

@@ -577,6 +577,31 @@ TEST_COMPAT_OBJECTS: Tuple[Dict[str, str], ...] = (
         ),
         'reason': 'SQLite json_extract(text, path) 在 PG 无同名函数',
     },
+    {
+        'name': 'json_extract(jsonb)',
+        'backend': BACKEND_PG,
+        'kind': 'function',
+        'statement': (
+            "CREATE OR REPLACE FUNCTION json_extract(t jsonb, path text) RETURNS text AS $jeb$ "
+            "DECLARE p text; BEGIN "
+            "IF t IS NULL OR path IS NULL THEN RETURN NULL; END IF; "
+            "IF path = '$' THEN RETURN t::text; END IF; "
+            "p := regexp_replace(path, '^\\$\\.', ''); "
+            "RETURN t #>> string_to_array(p, '.'); "
+            "EXCEPTION WHEN others THEN RETURN NULL; END $jeb$ LANGUAGE plpgsql IMMUTABLE"
+        ),
+        'reason': 'PG jsonb 列调用 json_extract(jsonb, path) 需重载',
+    },
+    {
+        'name': 'json_valid(jsonb)',
+        'backend': BACKEND_PG,
+        'kind': 'function',
+        'statement': (
+            "CREATE OR REPLACE FUNCTION json_valid(t jsonb) RETURNS boolean AS $jvb$ "
+            "BEGIN IF t IS NULL THEN RETURN NULL; END IF; RETURN TRUE; END $jvb$ LANGUAGE plpgsql IMMUTABLE"
+        ),
+        'reason': 'PG jsonb 列调用 json_valid(jsonb) 需重载',
+    },
 )
 
 # 后端专属模块白名单：新增带后端专有逻辑的模块必须在此登记（spec §3.10 #16）
@@ -1412,6 +1437,25 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/reversal/test_reversal_orchestrator.py',
         'meta/tests/service/sla/test_sla_ladder.py',
         'meta/tests/unit/test_enrichment_engine_enum.py',
+        # P2 第三十八批 模板复制型夹具 PG 兼容 + get_data_source/task JSONB 适配
+        'meta/tests/api/test_task_decision_api.py',
+        'meta/tests/service/case/test_case_actions.py',
+        'meta/tests/service/case/test_case_approval.py',
+        'meta/tests/service/case/test_case_delivery_discrepancy.py',
+        'meta/tests/service/case/test_case_overdue.py',
+        'meta/tests/service/case/test_case_p1_ui.py',
+        'meta/tests/service/case/test_case_remediation_task.py',
+        'meta/tests/service/decision/test_decision_effect.py',
+        'meta/tests/service/doc_flow/test_doc_flow_compensation_adapter.py',
+        'meta/tests/service/doc_flow/test_doc_flow_m5_acceptance.py',
+        'meta/tests/service/party/test_party_account.py',
+        'meta/tests/service/person/test_person_profile.py',
+        'meta/tests/service/task/test_task_assignment_all.py',
+        'meta/tests/service/task/test_task_async_guard_all.py',
+        'meta/tests/service/task/test_task_lifecycle_all.py',
+        'meta/tests/service/task/test_task_release.py',
+        'meta/tests/service/trace/test_trace_division.py',
+        'meta/tests/service/workflow/test_workflow_definition_all.py',
     ),
     BACKEND_SQLITE: (),
 })

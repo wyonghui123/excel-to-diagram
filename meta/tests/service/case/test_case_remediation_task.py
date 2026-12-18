@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core import approval_meta_loader
 from meta.core.event_outbox import ensure_outbox_table
@@ -112,6 +113,13 @@ def _prepare_case_k10e_schema(source):
         description='K10e 测试策略')
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _env_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -179,11 +187,11 @@ def test_approve_creates_single_remediation_task(env):
     assert task['status'] == 'ready'
     assert task['executor_type'] == 'human'
     assert task['doc_ref'] == str(action['id'])
-    config = json.loads(task['executor_config'])
+    config = _tds.loads_json(task['executor_config'])
     assert config['case_action_id'] == str(action['id'])
     assert config['case_id'] == str(case['id'])
     assert config['executor_key'] == approved['executor_key']
-    assert json.loads(task['inputs'])['id'] == str(action['id'])
+    assert _tds.loads_json(task['inputs'])['id'] == str(action['id'])
 
     # 幂等：重复调用不新增
     assert create_for_action(env['ds'], approved, case, actor='system') \

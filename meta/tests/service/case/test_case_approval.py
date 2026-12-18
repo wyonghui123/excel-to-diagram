@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core.event_outbox import ensure_outbox_table
 from meta.services.case_service import CaseError, CaseService
@@ -158,6 +159,13 @@ def _prepare_case_k5_schema(source):
     _seed_case_type(source, 'TEST_BASIC', seq_id, approval_action_codes='[]')
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _env_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -246,7 +254,7 @@ def test_policy_hit_creates_approval_task(env):
     assert task['doc_ref_type'] == 'case_action'
     assert task['doc_ref_id'] == str(action['id'])
 
-    inputs = json.loads(task['inputs'])
+    inputs = _tds.loads_json(task['inputs'])
     snapshot = inputs['policy_snapshot']
     assert snapshot['policy_code'] == 'CASE_ACT_APPROVAL'
     assert snapshot['trigger_action'] == 'case_action'
@@ -364,7 +372,7 @@ def test_snapshot_not_backfilled_after_policy_change(env):
     _, action = _pending_action(env)
 
     task = _task_row(env, action['id'])
-    before = json.loads(task['inputs'])['policy_snapshot']
+    before = _tds.loads_json(task['inputs'])['policy_snapshot']
     assert before['priority'] == 100
 
     update(env['ds'], 'approval_policies', {'id': policy_id}, priority=900)
@@ -375,7 +383,7 @@ def test_snapshot_not_backfilled_after_policy_change(env):
     assert int(rows[0]['priority']) == 900
 
     refreshed = _task_row(env, action['id'])
-    after = json.loads(refreshed['inputs'])['policy_snapshot']
+    after = _tds.loads_json(refreshed['inputs'])['policy_snapshot']
     assert after['policy_code'] == 'CASE_ACT_APPROVAL'
     assert after['priority'] == 100
 

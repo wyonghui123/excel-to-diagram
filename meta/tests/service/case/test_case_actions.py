@@ -18,6 +18,7 @@ from meta.core.event_outbox import ensure_outbox_table
 from meta.services.case_service import CaseError, CaseService
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
 
 TABLES = [
     'cases', 'case_lines', 'case_actions', 'case_links',
@@ -72,6 +73,13 @@ def _prepare_case_k4_schema(source):
                     close_requires_verification=1)
     _seed_case_type(source, 'TEST_APPROVAL', seq_id,
                     approval_action_codes='["credit_only"]')
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -232,7 +240,9 @@ def test_close_requires_verification(env):
         case['id'], evidence_ref='EVIDENCE-1', effective=True)
     assert verify['status'] == 'executed'
     assert verify['action_group'] == 'verification'
-    assert '"effective": true' in (verify['result'] or '')
+    result = verify['result']
+    result = _tds.loads_json(result) if isinstance(result, str) else (result or {})
+    assert result.get('effective') is True
 
     closed = env['service'].close_case(case['id'])
     assert closed['status'] == 'closed'
@@ -308,4 +318,6 @@ def test_credit_only_requires_external_ref_and_marks_failed(env):
 
     saved = env['service'].get_action(action['id'])
     assert saved['status'] == 'failed'
-    assert 'CASE_EXTERNAL_REF_REQUIRED' in (saved['result'] or '')
+    result = saved['result']
+    result = _tds.loads_json(result) if isinstance(result, str) else (result or {})
+    assert result.get('code') == 'CASE_EXTERNAL_REF_REQUIRED'

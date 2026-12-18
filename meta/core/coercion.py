@@ -148,6 +148,13 @@ def as_json(text: Any, default: Any = None) -> Any:
         return default
 
 
+def as_json_value(value: Any, default: Any = None) -> Any:
+    """读取库内 JSON 列：兼容 SQLite 文本与 PG jsonb 原生 dict/list。"""
+    if isinstance(value, (dict, list)):
+        return value
+    return as_json(value, default)
+
+
 #: 数值近似比较的默认容差（浮点累加噪音量级，业务容差不走这里）
 EPSILON = Decimal('1e-9')
 
@@ -167,7 +174,7 @@ def nearly_equal(left: Any, right: Any, tolerance: Any = EPSILON) -> bool:
 
 __all__ = [
     'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON', 'TRUE_TOKENS',
-    'now_str', 'now_iso', 'today_str',
+    'now_str', 'now_iso', 'today_str', 'as_json_value',
     'is_blank', 'as_float', 'as_int', 'as_decimal', 'as_text', 'as_bool',
     'as_date', 'as_datetime', 'as_json', 'nearly_equal',
 ]

@@ -28,7 +28,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TERMINAL_STATES, TransitionContext, require_transition,
 )
-from meta.core.coercion import as_json, now_iso
+from meta.core.coercion import as_json_value, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
         "trace_id": r[2] or "",
         "agent_session_id": r[3] or "",
         "doc_ref": r[4] or "",
-        "line_refs": as_json(r[5], None),
+        "line_refs": as_json_value(r[5], None),
         "doc_ref_type": r[6] or "",
         "doc_ref_id": r[7],
     }

@@ -1,3 +1,4 @@
+from meta.tests import test_db_support as _tds
 # -*- coding: utf-8 -*-
 """任务归属：分配/认领 + 改派 + 委托（A4 / M4-1 / M4-3）。
 
@@ -62,6 +63,13 @@ def _prepare_assignment_schema(source):
     ensure_idempotency_table(source)
     ensure_participation_tables(source)
     ensure_delegation_tables(source)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -475,7 +483,7 @@ def _task_row(ds, task_id):
     r = ds.execute(
         "SELECT executor_assignee, executor_candidates, status FROM tasks WHERE id = ?",
         (task_id,)).fetchall()[0]
-    return {"assignee": r[0], "candidates": json.loads(r[1] or "[]"), "status": r[2]}
+    return {"assignee": r[0], "candidates": _tds.loads_json(r[1] or "[]"), "status": r[2]}
 
 
 def _worklogs(ds, task_id):
@@ -515,7 +523,7 @@ class TestReassignOwnership:
         logs = _worklogs(ds, "T-1")
         assert logs and logs[0][0] == "note"
         assert logs[0][1] == "u1"
-        detail = json.loads(logs[0][3])
+        detail = _tds.loads_json(logs[0][3])
         assert detail["action"] == "reassign" and detail["to_user"] == "u2"
         # 改派不是状态迁移：事件账保持 0 条
         count = ds.execute(

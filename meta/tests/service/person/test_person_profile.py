@@ -77,6 +77,13 @@ def _prepare_profile_db(source, schema_name):
     sync_schema_from_meta(source, [obj])
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope='module', autouse=True)
 def _profile_db_templates(tmp_path_factory):
     """两套表结构只建一次（模板），用例复制使用。"""

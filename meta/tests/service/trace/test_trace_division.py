@@ -12,6 +12,7 @@ import os
 os.environ.setdefault("ALLOW_RAW_SQL", "1")
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core.bo_action_executor import BOActionExecutor, OUTCOME_COMPLETED
 from meta.core.datasource import _clear_data_source_cache_for_testing
@@ -68,6 +69,13 @@ def _metas():
         ],
     )
     return source, target
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -203,7 +211,7 @@ class TestTraceDivision:
 
         assert outcome["status"] == OUTCOME_COMPLETED
         assert outcome["task_status"] == "done"
-        outputs = json.loads(platform_ds.execute(
+        outputs = _tds.loads_json(platform_ds.execute(
             "SELECT outputs FROM tasks WHERE id = ?", (task_id,)).fetchall()[0][0])
         edge_ids = outputs["edge_ids"]
         edge_rows = app_ds.execute(

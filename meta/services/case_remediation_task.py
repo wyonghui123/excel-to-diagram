@@ -21,7 +21,7 @@ from meta.core.task_event_schema import record_task_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.approval_task_service import _has_task_column, _scoped_task_row
-from meta.core.coercion import now_str
+from meta.core.coercion import as_json_value, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -152,15 +152,13 @@ def complete(ds: Any, task_id: str, actor: str = '') -> Dict[str, Any]:
             'CASE_ACTION_STATE_INVALID',
             '任务 {0} 不是案例整改任务'.format(task_id))
 
-    try:
-        inputs = json.loads(task.get('inputs') or '{}')
-    except (TypeError, ValueError):
+    inputs = as_json_value(task.get('inputs'), {})
+    if not isinstance(inputs, dict):
         inputs = {}
     action_id = str(inputs.get('case_action_id') or '')
     if not action_id:
-        try:
-            executor_cfg = json.loads(task.get('executor_config') or '{}')
-        except (TypeError, ValueError):
+        executor_cfg = as_json_value(task.get('executor_config'), {})
+        if not isinstance(executor_cfg, dict):
             executor_cfg = {}
         action_id = str(executor_cfg.get('case_action_id') or '')
     if not action_id:

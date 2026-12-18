@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import as_datetime, as_json, now_iso
+from meta.core.coercion import as_datetime, as_json_value, now_iso
 
 SLA_ID = "task_sla"
 SLA_TABLE = "task_slas"
@@ -187,7 +187,7 @@ def _json_text(value: Any, fallback: str = "null") -> str:
 
 def _row_to_dict(row) -> Dict[str, Any]:
     d = dict(zip(_COLUMNS, row))
-    d["on_breach"] = as_json(d.get("on_breach"), None)
+    d["on_breach"] = as_json_value(d.get("on_breach"), None)
     return d
 
 
@@ -263,7 +263,7 @@ def open_sla_for_task(data_source, task_id: str, *,
     ).fetchall()
     if not rows:
         raise SlaError(f"任务不存在：{task_id}")
-    cfg = as_json(rows[0][0], {}) or {}
+    cfg = as_json_value(rows[0][0], {}) or {}
     due_at = rows[0][1]
     run_id = rows[0][2] or ""
     if not isinstance(cfg, dict):

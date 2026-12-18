@@ -32,7 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.sla_ladder import RUNG_WARN, ladder_status
 from meta.core.task_assignment import is_candidate
 from meta.core.task_schema import TASK_TABLE
-from meta.core.coercion import as_datetime, as_json
+from meta.core.coercion import as_datetime, as_json_value
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def _row_to_task(r) -> Dict[str, Any]:
         "priority": r[4], "app_id": r[5] or "",
         "executor_type": r[6] or "human",
         "executor_assignee": r[7] or "",
-        "executor_candidates": as_json(r[8], []),
+        "executor_candidates": as_json_value(r[8], []),
         "assign_policy": r[9] or "direct",
         "due_at": r[10] or "", "created_by": r[11] or "",
         "updated_at": r[12] or "", "agent_session_id": r[13] or "",
@@ -90,8 +90,8 @@ def _attach_detail_fields(task: Dict[str, Any], r) -> Dict[str, Any]:
     前端审批链、命中依据、单据跳转的唯一数据源（D-AP-09：不新增审批链 API）。
     """
     base = len(_TASK_COLUMNS)
-    task["inputs"] = as_json(r[base], {})
-    task["executor_config"] = as_json(r[base + 1], {})
+    task["inputs"] = as_json_value(r[base], {})
+    task["executor_config"] = as_json_value(r[base + 1], {})
     task["doc_ref_type"] = r[base + 2] or ""
     task["doc_ref_id"] = r[base + 3] or ""
     # [M5] 阶段序号（可选列；旧库缺列时回落 1 = 单阶段）

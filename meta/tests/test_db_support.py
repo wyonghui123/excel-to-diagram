@@ -92,6 +92,7 @@ _SQLITE_TIME_MOD_RE = re.compile(
 _SQLITE_NOW_FN_RE = re.compile(
     r"\b(datetime|date|time)\s*\(\s*'now'((?:\s*,\s*'[^']*')*)\s*\)", re.I)
 _SQLITE_DATE_FN_RE = re.compile(r'\bdate\s*\(([^()]*)\)', re.I)
+_SQLITE_DATETIME_ARG_RE = re.compile(r'\bdatetime\s*\(\s*([^()]+?)\s*\)', re.I)
 
 
 def _pg_now_text_expr(kind, mods):
@@ -152,6 +153,14 @@ def _translate_sqlite_fns_for_pg(sql):
             args[0], args[1])
 
     out = _SQLITE_DATE_FN_RE.sub(_repl_date, out)
+
+    def _repl_datetime_arg(m):
+        arg = m.group(1).strip()
+        if arg.lower().startswith("'now'") or arg.lower().startswith('"now"'):
+            return m.group(0)
+        return 'CAST(%s AS TIMESTAMP)' % arg
+
+    out = _SQLITE_DATETIME_ARG_RE.sub(_repl_datetime_arg, out)
     return out
 
 
@@ -203,6 +212,26 @@ _PG_PRAGMA_FK_LIST_SQL = (
     "AND n.nspname = current_schema() "
     "ORDER BY c.conname, k.ord"
 )
+_PG_PRAGMA_TABLE_INFO_RE = re.compile(
+    r'^\s*PRAGMA\s+table_info\s*\(\s*["\'`]?([A-Za-z_][A-Za-z0-9_]*)["\'`]?\s*\)\s*;?\s*$',
+    re.I)
+_PG_PRAGMA_TABLE_INFO_SQL = (
+    "SELECT (c.ordinal_position - 1)::bigint AS cid, c.column_name AS name, "
+    "c.data_type AS type, "
+    "CASE WHEN c.is_nullable = 'NO' THEN 1 ELSE 0 END AS \"notnull\", "
+    "c.column_default AS dflt_value, "
+    "CASE WHEN EXISTS ("
+    "  SELECT 1 FROM pg_index i "
+    "  JOIN pg_class t ON t.oid = i.indrelid "
+    "  JOIN pg_namespace n ON n.oid = t.relnamespace "
+    "  JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey) "
+    "  WHERE i.indisprimary AND n.nspname = current_schema() "
+    "    AND t.relname = c.table_name AND a.attname = c.column_name"
+    ") THEN 1 ELSE 0 END AS pk "
+    "FROM information_schema.columns c "
+    "WHERE c.table_schema = current_schema() AND c.table_name = %s "
+    "ORDER BY c.ordinal_position"
+)
 
 
 def _translate_pragma_for_pg(sql):
@@ -218,6 +247,9 @@ def _translate_pragma_for_pg(sql):
     m = _PG_PRAGMA_FK_LIST_RE.match(sql)
     if m:
         return _PG_PRAGMA_FK_LIST_SQL, (m.group(1),)
+    m = _PG_PRAGMA_TABLE_INFO_RE.match(sql)
+    if m:
+        return _PG_PRAGMA_TABLE_INFO_SQL, (m.group(1),)
     return None
 
 
@@ -1274,3 +1306,14 @@ class TestDatabase:
                     self._sqlite_conn.close()
                 except Exception:  # noqa: BLE001
                     pass
+
+
+def loads_json(value):
+    """解析 JSON 列：SQLite 返回文本，PG 原生 jsonb 返回 dict/list（已解析）。"""
+    import json as _json
+
+    if isinstance(value, (dict, list)):
+        return value
+    if value is None or value == '':
+        return value
+    return _json.loads(value)

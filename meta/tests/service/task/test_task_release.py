@@ -29,6 +29,13 @@ def _prepare_schema(source):
     ensure_task_event_tables(source)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template

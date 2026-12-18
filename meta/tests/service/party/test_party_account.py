@@ -155,6 +155,13 @@ def _prepare_party_db(source, party):
         source.execute(f'CREATE TABLE IF NOT EXISTS {target}s (id INTEGER PRIMARY KEY)')
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope='module', autouse=True)
 def _party_db_templates(tmp_path_factory):
     """两套落库 schema 只建一次（模板），用例按需复制，避免重复 DDL。"""

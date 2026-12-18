@@ -28,7 +28,7 @@ from meta.core.decision_effect import build_effect_key
 from meta.core.task_control import TaskControlError, TaskNotFoundError, cancel_task
 from meta.core.task_idempotency import run_idempotent
 from meta.core.task_schema import TASK_TABLE
-from meta.core.coercion import as_json, now_iso
+from meta.core.coercion import as_json_value, now_iso
 
 #: 可撤回的任务状态（审批在途）
 WITHDRAWABLE_STATES = frozenset({"waiting_approval"})
@@ -59,7 +59,7 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
         "id": r[0], "type": r[1] or "", "status": r[2] or "",
         "created_by": r[3] or "", "attempt": r[4] or 1,
         "doc_ref": r[5] or "", "doc_ref_type": r[6] or "",
-        "doc_ref_id": r[7] or "", "outputs": as_json(r[8], {}),
+        "doc_ref_id": r[7] or "", "outputs": as_json_value(r[8], {}),
         "workflow_run_id": r[9] or "",
     }
 
@@ -77,7 +77,7 @@ def _ensure_no_approved(data_source, task: Dict[str, Any]) -> None:
                "AND doc_ref_type = ? AND doc_ref = ? AND status = 'done'")
         params = (doc_ref_type, task["doc_ref"])
     for row in data_source.execute(sql, params).fetchall():
-        outputs = as_json(row[1], {})
+        outputs = as_json_value(row[1], {})
         if str((outputs or {}).get("decision") or "") == "approve":
             raise TaskWithdrawError(
                 "单据已存在有效审批通过（任务 %s），不能撤回" % row[0])

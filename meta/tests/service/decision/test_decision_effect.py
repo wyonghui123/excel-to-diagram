@@ -1,4 +1,5 @@
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -38,6 +39,13 @@ from meta.core.decision_effect import (
 # ─────────────────────────────────────────────────────────────────────────────
 # 夹具
 # ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 @pytest.fixture(scope='module')
 def _ds_template(tmp_path_factory):
@@ -192,7 +200,7 @@ class TestApprove:
         assert outcome["status"] == "completed"
         assert outcome["task_status"] == "done"
         assert _status(ds, tid) == "done"
-        outputs = json.loads(_column(ds, tid, "outputs"))
+        outputs = _tds.loads_json(_column(ds, tid, "outputs"))
         assert outputs["decision"] == "approve"
         assert outputs["comment"] == "同意"
         assert outputs["receipt"]["new_status"] == "approved"
@@ -203,7 +211,7 @@ class TestApprove:
         # A3：waiting_approval→done 一条事件 + 一条工作日志（含审核意见）
         assert _count(ds, "task_events", "task_id = ?", (tid,)) == 1
         assert _count(ds, "task_worklogs", "task_id = ?", (tid,)) == 1
-        detail = json.loads(ds.execute(
+        detail = _tds.loads_json(ds.execute(
             "SELECT detail FROM task_worklogs WHERE task_id = ?", (tid,)).fetchall()[0][0])
         assert detail["comment"] == "同意"
 

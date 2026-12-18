@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core.event_outbox import ensure_outbox_table
 from meta.services.case_overdue_scanner import CaseOverdueScanner
@@ -83,6 +84,13 @@ def _prepare_case_k6_schema(source):
                     action_due_days=None)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _env_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -141,7 +149,7 @@ def test_case_overdue_emits_event(env):
     rows = _overdue_events(env)
     assert len(rows) == 1
     assert rows[0]['entity_id'] == case['id']
-    payload = json.loads(rows[0]['payload'])
+    payload = _tds.loads_json(rows[0]['payload'])
     assert payload['case_id'] == case['id']
     assert payload['case_no'] == case['case_no']
     assert payload['due_at'] == CASE_DUE
@@ -167,7 +175,7 @@ def test_action_overdue_emits_event_with_action_id(env):
 
     rows = _overdue_events(env)
     assert len(rows) == 1
-    payload = json.loads(rows[0]['payload'])
+    payload = _tds.loads_json(rows[0]['payload'])
     assert payload['case_id'] == case['id']
     assert payload['action_id'] == action['id']
     assert payload['action_code'] == 'accept'

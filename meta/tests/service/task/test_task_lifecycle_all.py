@@ -1,3 +1,4 @@
+from meta.tests import test_db_support as _tds
 # -*- coding: utf-8 -*-
 """任务生命周期：统一状态机 + 阶段推进 + 队列配置（A2 / M5-3 / S2）。
 
@@ -596,6 +597,13 @@ def _prepare_stage_schema(source):
     ensure_participation_tables(source)
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture(scope="module")
 def _stage_db_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
@@ -662,8 +670,8 @@ def test_advance_moves_to_next_stage(stage_ds):
     row = stage_ds.query('SELECT stage_no, executor_candidates, executor_config '
                          'FROM tasks WHERE id = ?', ['T-1'])[0]
     assert row['stage_no'] == 2
-    assert json.loads(row['executor_candidates']) == ['bob']
-    assert json.loads(row['executor_config'])['stage'] == 2
+    assert _tds.loads_json(row['executor_candidates']) == ['bob']
+    assert _tds.loads_json(row['executor_config'])['stage'] == 2
 
     pending = stage_ds.query("SELECT participant FROM task_participations "
                              "WHERE task_id = ? AND outcome = 'pending'", ['T-1'])
@@ -739,7 +747,7 @@ def test_stage_sla_uses_min_hours_across_steps(stage_ds):
     sla = stage_ds.query("SELECT target_seconds, due_at FROM task_slas "
                          "WHERE task_id = ? AND sla_key = 'stage-2'", ['T-1'])[0]
     assert sla['target_seconds'] == 12 * 3600
-    assert sla['due_at'] == '2026-11-15T21:00:00'
+    assert str(sla['due_at']).replace(' ', 'T') == '2026-11-15T21:00:00'
 
 
 def test_stage_completion_mode_all_if_any_step_all(stage_ds):
@@ -756,7 +764,7 @@ def test_stage_completion_mode_all_if_any_step_all(stage_ds):
 
     row = stage_ds.query('SELECT executor_config FROM tasks WHERE id = ?',
                          ['T-1'])[0]
-    assert json.loads(row['executor_config'])['completion_mode'] == 'all'
+    assert _tds.loads_json(row['executor_config'])['completion_mode'] == 'all'
 
 
 def test_advance_cas_skips_when_stage_moved(stage_ds, monkeypatch):

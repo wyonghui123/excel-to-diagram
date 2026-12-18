@@ -15,6 +15,7 @@ import os
 os.environ.setdefault("ALLOW_RAW_SQL", "1")
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 from meta.core.bo_action_executor import BOActionExecutor, OUTCOME_COMPLETED
 from meta.core.datasource import _clear_data_source_cache_for_testing
@@ -73,6 +74,13 @@ def _metas():
         ],
     )
     return source, target
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -182,20 +190,20 @@ def _run_params():
 def _task_inputs(ds, task_id):
     raw = ds.execute(
         "SELECT inputs FROM tasks WHERE id = ?", (task_id,)).fetchall()[0][0]
-    return json.loads(raw) if raw else None
+    return _tds.loads_json(raw) if raw else None
 
 
 def _task_outputs(ds, task_id):
     raw = ds.execute(
         "SELECT outputs FROM tasks WHERE id = ?", (task_id,)).fetchall()[0][0]
-    return json.loads(raw) if raw else None
+    return _tds.loads_json(raw) if raw else None
 
 
 def _task_executor_config(ds, task_id):
     raw = ds.execute(
         "SELECT executor_config FROM tasks WHERE id = ?",
         (task_id,)).fetchall()[0][0]
-    return json.loads(raw) if raw else {}
+    return _tds.loads_json(raw) if raw else {}
 
 
 def _target_count(app_ds):
