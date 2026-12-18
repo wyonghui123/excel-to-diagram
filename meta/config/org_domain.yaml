@@ -53,6 +53,10 @@ hierarchy_purpose_policy:
     can_grant_permission: false
     root_policy: single_root_allowed
 
+# 组织版本化字段（变更唯一入口 OrgAdjustmentService；开关 ORG_ADJUSTMENT_ENFORCED）
+# 未列出的非版本字段（如 description）可继续走普通 CRUD。
+versioned_fields: [code, name, parent_id, status, org_kind, org_subtype, manager_ref]
+
 # 岗位报告线策略（其余 type code 归 enum_type position_hierarchy_type）
 position_hierarchy_policy:
   primary_code: reports_to

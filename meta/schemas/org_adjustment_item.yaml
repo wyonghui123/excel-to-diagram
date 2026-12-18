@@ -1,0 +1,282 @@
+# [OD-P3 2026-12-18] 组织调整单明细（business_document_line：随头管理，禁独立流转/动作）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.5 / §2.11.3
+# 口径:
+#   · status 仅作为结果数据字段（pending/applied/failed/skipped），无状态机/无 transitions/无 action_runtime；
+#   · 由 OrgAdjustmentService 随头事务写入，禁止通用 CRUD 独立改状态。
+id: org_adjustment_item
+name: 组织调整单明细
+table_name: org_adjustment_items
+tenancy: tenant
+description: 组织调整单明细（调整项类型/目标/前后快照/应用结果）
+display_name_field: id
+parent_object: org_adjustment
+aspects: [audit_aspect]
+skip_generic_api: true
+
+hierarchy:
+  parent_field: adjustment_id
+
+semantics:
+  meaning: 组织调整单明细
+  category: business_document_line
+  business_key: []
+  display_name_field: id
+  aliases:
+    - 组织调整明细
+    - OrgAdjustmentItem
+
+deletion_policy:
+  id: cascade
+  mode: cascade
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: false
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: adjustment_id
+    name: 调整单
+    type: integer
+    db_column: adjustment_id
+    required: true
+    description: 所属组织调整单（父字段）
+    semantics:
+      meaning: 所属调整单
+      display:
+        type: association
+        target_type: org_adjustment
+        display_field: adjustment_no
+    ui:
+      widget: select
+      relation: org_adjustment
+      hidden_in_form: true
+
+  - id: item_type
+    name: 明细类型
+    type: string
+    db_column: item_type
+    required: true
+    max_length: 32
+    description: 调整项类型（create_org/update_org/deactivate_org/activate_org/move_parent/change_manager/change_subtype/publish_hierarchy）
+    enum_values:
+      - value: create_org
+        label: 创建组织
+        color: success
+      - value: update_org
+        label: 更新组织
+        color: primary
+      - value: deactivate_org
+        label: 停用组织
+        color: warning
+      - value: activate_org
+        label: 启用组织
+        color: info
+      - value: move_parent
+        label: 调整上级
+        color: primary
+      - value: change_manager
+        label: 变更负责人
+        color: primary
+      - value: change_subtype
+        label: 变更分类
+        color: primary
+      - value: publish_hierarchy
+        label: 发布层级
+        color: success
+    semantics:
+      meaning: 调整项类型
+      filterable: true
+      filter_type: enum
+      filter_label: 明细类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: target_entity
+    name: 目标实体
+    type: string
+    db_column: target_entity
+    required: true
+    max_length: 16
+    description: 目标实体类型 org/org_unit
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    semantics:
+      meaning: 目标实体类型
+      filterable: true
+      filter_type: enum
+      filter_label: 目标实体
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: target_id
+    name: 目标ID
+    type: integer
+    db_column: target_id
+    nullable: true
+    description: 目标组织 ID（create_org 应用前可为空）
+    semantics:
+      meaning: 目标组织引用
+    ui:
+      widget: number
+
+  - id: payload_json
+    name: 调整载荷
+    type: text
+    db_column: payload_json
+    nullable: true
+    description: 调整项载荷 JSON（版本化字段新值/创建属性/层级版本引用）
+    semantics:
+      meaning: 调整载荷
+    ui:
+      widget: textarea
+      editable: false
+
+  - id: before_json
+    name: 应用前快照
+    type: text
+    db_column: before_json
+    nullable: true
+    description: 应用前版本化字段快照 JSON（补偿调整单反演依据）
+    semantics:
+      meaning: 应用前快照
+    ui:
+      widget: textarea
+      editable: false
+
+  - id: status
+    name: 应用结果
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 16
+    description: 明细应用结果 pending/applied/failed/skipped（结果数据字段，无独立状态机）
+    enum_values:
+      - value: pending
+        label: 待处理
+        color: info
+        is_initial: true
+      - value: applied
+        label: 已应用
+        color: success
+      - value: failed
+        label: 失败
+        color: danger
+      - value: skipped
+        label: 跳过
+        color: default
+    semantics:
+      meaning: 明细应用结果
+      enum_type_ref: org_adjustment_item_result
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_adjustment_item_result
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_adjustment_item_result
+
+  - id: error_message
+    name: 错误信息
+    type: text
+    db_column: error_message
+    nullable: true
+    description: 应用失败错误信息
+    semantics:
+      meaning: 应用错误信息
+    ui:
+      widget: textarea
+      editable: false
+
+  - id: applied_at
+    name: 应用时间
+    type: datetime
+    db_column: applied_at
+    nullable: true
+    description: 明细应用成功时刻
+    semantics:
+      meaning: 应用时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [adjustment_id]
+    name: idx_org_adjustment_item_parent
+  - fields: [adjustment_id, status]
+    name: idx_org_adjustment_item_status
+
+relations:
+  - id: adjustment_item_to_adjustment
+    name: 所属调整单
+    type: reference
+    target: org_adjustment
+    source_field: adjustment_id
+    target_field: id
+    cardinality: N:1
+    description: 明细归属调整单（随头事务）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 调整明细
+    columns:
+      - { field: item_type, width: 140 }
+      - { field: target_entity, width: 100 }
+      - { field: target_id, width: 100 }
+      - { field: status, width: 100 }
+      - { field: error_message, width: 220 }
+      - { field: applied_at, width: 160 }
+  detail:
+    layout: fields
+    title: 调整明细详情
+    fields: [adjustment_id, item_type, target_entity, target_id, payload_json,
+             before_json, status, error_message, applied_at]

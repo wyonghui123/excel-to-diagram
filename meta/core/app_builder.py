@@ -306,6 +306,9 @@ class ApplicationBuilder:
         # [OD-P1 2026-12-18] 组织分类字段直写守卫（与 server.py 同位登记）
         from meta.api.wiring import register_org_classification_guard
         register_org_classification_guard(bo_framework)
+        # [OD-P3 2026-12-18] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）
+        from meta.api.wiring import register_org_adjustment_guard
+        register_org_adjustment_guard(bo_framework)
         bo_framework.register_interceptor(SecurityLogInterceptor())
         bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
         # [消息平台 2026-11-14] 变更事件：CRUD 成功后写 change_events（fail-open）。

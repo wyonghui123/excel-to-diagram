@@ -677,6 +677,9 @@ def create_app(db_path=None):
     # [OD-P1 2026-12-18] 组织分类字段直写守卫（与 app_builder 同位登记）
     from meta.api.wiring import register_org_classification_guard
     register_org_classification_guard(bo_framework)
+    # [OD-P3 2026-12-18] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）
+    from meta.api.wiring import register_org_adjustment_guard
+    register_org_adjustment_guard(bo_framework)
     # [多产品平台 §6.14.2] 跨应用事件：业务写成功后在同一事务内写 outbox。
     # 无事件契约时 should_execute 直接短路 → legacy 零影响。
     from meta.core.interceptors.outbox_interceptor import OutboxInterceptor

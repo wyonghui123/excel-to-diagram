@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 04:37:58.050287
+-- 生成时间: 2026-12-19 04:57:52.724605
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7415,6 +7415,55 @@ CREATE TABLE IF NOT EXISTS orgs (
     FOREIGN KEY (parent_id) REFERENCES orgs(id)
 )
 
+-- 组织调整单: 组织调整单头（生效版本与组织调整唯一入口）
+CREATE TABLE IF NOT EXISTS org_adjustments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    adjustment_no VARCHAR(40) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    effective_date DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'published', 'cancelled')),
+    scope_entities VARCHAR(16) NOT NULL DEFAULT 'org' CHECK (scope_entities IN ('org', 'org_unit', 'mixed')),
+    reason TEXT,
+    compensates_adjustment_id INTEGER,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    last_attempt_at DATETIME,
+    submitted_by INTEGER,
+    submitted_at DATETIME,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    published_by INTEGER,
+    published_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, adjustment_no),
+    FOREIGN KEY (compensates_adjustment_id) REFERENCES org_adjustments(id)
+)
+
+-- 组织调整单明细: 组织调整单明细（调整项类型/目标/前后快照/应用结果）
+CREATE TABLE IF NOT EXISTS org_adjustment_items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    adjustment_id INTEGER NOT NULL,
+    item_type VARCHAR(32) NOT NULL CHECK (item_type IN ('create_org', 'update_org', 'deactivate_org', 'activate_org', 'move_parent', 'change_manager', 'change_subtype', 'publish_hierarchy')),
+    target_entity VARCHAR(16) NOT NULL CHECK (target_entity IN ('org', 'org_unit')),
+    target_id INTEGER,
+    payload_json TEXT,
+    before_json TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'failed', 'skipped')),
+    error_message TEXT,
+    applied_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (adjustment_id) REFERENCES org_adjustments(id)
+)
+
 -- 组织数据权限: 组织的数据访问权限
 CREATE TABLE IF NOT EXISTS org_data_permissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -7425,6 +7474,33 @@ CREATE TABLE IF NOT EXISTS org_data_permissions (
     inherit_to_children INTEGER DEFAULT 1,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 组织历史版本: 组织实体历史版本（append-only；生效区间半开且不重叠）
+CREATE TABLE IF NOT EXISTS org_entity_versions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    adjustment_id INTEGER,
+    adjustment_item_id INTEGER,
+    code VARCHAR(64),
+    name VARCHAR(200),
+    org_kind VARCHAR(32),
+    org_subtype VARCHAR(32),
+    parent_id INTEGER,
+    status VARCHAR(16),
+    manager_ref INTEGER,
+    attributes_json TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (adjustment_id) REFERENCES org_adjustments(id)
 )
 
 -- 组织职能: 组织职能映射（一个 org 可兼具多个职能；唯一写入方 org_function_service）
@@ -16455,10 +16531,29 @@ CREATE INDEX IF NOT EXISTS idx_org_status ON orgs(status)
 CREATE INDEX IF NOT EXISTS idx_orgs_name ON orgs(name)
 CREATE INDEX IF NOT EXISTS idx_orgs_tenant ON orgs(tenant_id)
 
+-- Indexes for 组织调整单
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_adjustment_no ON org_adjustments(tenant_id, adjustment_no)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_due ON org_adjustments(status, effective_date)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_compensates ON org_adjustments(compensates_adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_adjustments_tenant ON org_adjustments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_adjustments_uid ON org_adjustments(uid)
+
+-- Indexes for 组织调整单明细
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_item_parent ON org_adjustment_items(adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_item_status ON org_adjustment_items(adjustment_id, status)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_items_tenant ON org_adjustment_items(tenant_id)
+
 -- Indexes for 组织数据权限
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_data_perm_unique ON org_data_permissions(tenant_id, org_id, resource_type, resource_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_perm_org ON org_data_permissions(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_permissions_tenant ON org_data_permissions(tenant_id)
+
+-- Indexes for 组织历史版本
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_entity_version_unique ON org_entity_versions(tenant_id, org_entity, org_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_org_entity_version_effective ON org_entity_versions(org_entity, org_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_entity_version_adjustment ON org_entity_versions(adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_entity_versions_tenant ON org_entity_versions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_entity_versions_uid ON org_entity_versions(uid)
 
 -- Indexes for 组织职能
 CREATE UNIQUE INDEX IF NOT EXISTS ux_org_functions_org_type ON org_functions(org_id, function_type)

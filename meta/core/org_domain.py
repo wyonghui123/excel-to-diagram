@@ -33,7 +33,14 @@ ALLOWED_TOP_LEVEL = frozenset({
     'hierarchy_purpose_policy', 'position_hierarchy_policy',
     'org_role_policy', 'party_mirror_policy',
     'legacy_org_type_map', 'compat_org_type_by_subtype',
+    'versioned_fields',
 })
+
+#: 组织版本化字段闭集（spec §2.5；变更唯一入口 OrgAdjustmentService）
+VERSIONED_FIELD_CODES = (
+    'code', 'name', 'parent_id', 'status',
+    'org_kind', 'org_subtype', 'manager_ref',
+)
 
 REQUIRED_TOP_LEVEL = frozenset(ALLOWED_TOP_LEVEL - {'version'})
 
@@ -295,6 +302,20 @@ def _validate_legacy_maps(cfg: Mapping[str, Any], enum_map: Mapping[str, Sequenc
                 combo, org_type))
 
 
+def _validate_versioned_fields(cfg: Mapping[str, Any]) -> None:
+    fields = cfg.get('versioned_fields')
+    if not isinstance(fields, list) or not fields:
+        _invalid('versioned_fields 必须是非空列表')
+    if any(not isinstance(item, str) or not item.strip() for item in fields):
+        _invalid('versioned_fields 只能包含非空字符串')
+    if len(set(fields)) != len(fields):
+        _invalid('versioned_fields 存在重复项')
+    if set(fields) != set(VERSIONED_FIELD_CODES):
+        _invalid('versioned_fields 必须等于版本化字段闭集: missing=%s extra=%s' % (
+            sorted(set(VERSIONED_FIELD_CODES) - set(fields)),
+            sorted(set(fields) - set(VERSIONED_FIELD_CODES))))
+
+
 def validate_config(config: Mapping[str, Any],
                     enum_map: Optional[Mapping[str, Sequence[str]]] = None,
                     legacy_org_types: Optional[Sequence[str]] = None) -> Dict[str, Any]:
@@ -318,6 +339,7 @@ def validate_config(config: Mapping[str, Any],
     _validate_role_policy(config, enum_map)
     _validate_mirror_policy(config, enum_map)
     _validate_legacy_maps(config, enum_map, legacy_org_types)
+    _validate_versioned_fields(config)
     assert_org_function_enum_parity(enum_map)
     return dict(config)
 
@@ -525,6 +547,11 @@ def should_mirror_org(kind: Optional[str] = None, subtype: Optional[str] = None,
     if subtype in set(policy.get('mirror_subtypes') or ()):
         return True
     return False
+
+
+def get_versioned_fields() -> Tuple[str, ...]:
+    """组织版本化字段（需调整单驱动；唯一入口 OrgAdjustmentService）。"""
+    return tuple(get_config().get('versioned_fields') or ())
 
 
 def get_subject_function_codes() -> Tuple[str, ...]:
