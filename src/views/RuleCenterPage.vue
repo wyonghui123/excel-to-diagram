@@ -94,6 +94,39 @@
               </el-descriptions-item>
             </el-descriptions>
 
+            <template v-if="customizationResult">
+              <h4 class="result-title">
+                {{ messages.customization_context }} · {{ messages.matched_variant }}
+              </h4>
+              <el-descriptions :column="2" border size="small">
+                <el-descriptions-item
+                  v-for="item in customizationSummary"
+                  :key="item.label"
+                  :label="item.label"
+                >
+                  {{ item.value }}
+                </el-descriptions-item>
+              </el-descriptions>
+              <el-table
+                v-if="customizationCandidates.length"
+                :data="customizationCandidates"
+                size="small"
+                border
+              >
+                <el-table-column
+                  v-for="column in customizationColumns"
+                  :key="column"
+                  :label="customizationColumnLabel(column)"
+                  min-width="120"
+                >
+                  <template #default="{ row }">
+                    <span class="cell-text">{{ formatCell(row[column]) }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <pre v-if="customizationResult.context" class="code-block">{{ JSON.stringify(customizationResult.context, null, 2) }}</pre>
+            </template>
+
             <template v-if="simulateCandidates.length">
               <h4 class="result-title">{{ messages.candidates }}</h4>
               <el-table :data="simulateCandidates" size="small" border>
@@ -679,6 +712,27 @@ const decisionMeta = computed(() => config.value.decision_meta || {})
 const customizationAxes = computed(() => decisionMeta.value.customization?.axes || [])
 
 const simulateCandidates = computed(() => simulateResult.value?.candidates || [])
+const customizationResult = computed(() => simulateResult.value?.customization || null)
+const customizationCandidates = computed(() => customizationResult.value?.candidates || [])
+const customizationColumns = ['code', 'variant_key', 'priority', 'eligible', 'winner', 'reason']
+const customizationSummary = computed(() => {
+  const result = customizationResult.value
+  if (!result) return []
+  return [
+    [messages.value.matched_variant || 'matched_variant', result.matched_variant_code || '-'],
+    [messages.value.resolved_key || 'resolved_key', result.resolved_key],
+    [messages.value.specificity || 'specificity', (result.specificity || []).join(', ') || '-'],
+    [labelOfColumn('priority'), result.priority],
+    [messages.value.ambiguous || 'ambiguous', result.ambiguous],
+  ].map(([label, value]) => ({ label, value: formatCell(value) }))
+})
+
+function customizationColumnLabel(key) {
+  const fields = decisionMeta.value.customization?.fields || {}
+  if (fields[key]) return fields[key]
+  if (key === 'reason') return messages.value.match_reason || key
+  return messages.value[key] || key
+}
 
 const candidateColumns = computed(() => {
   const rows = simulateCandidates.value

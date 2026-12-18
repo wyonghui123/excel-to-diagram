@@ -326,6 +326,7 @@ class RuleTraceService:
               dims: Optional[Dict[str, Any]] = None,
               codes: Optional[Iterable[str]] = None,
               from_state: Any = None, to_state: Any = None,
+              customization_context: Any = None,
               data_source: Any = None) -> Dict[str, Any]:
         if registry.get(object_type) is None:
             raise RuleTraceNotFound(f'object_type 未注册: {object_type!r}')
@@ -357,6 +358,7 @@ class RuleTraceService:
                 scenario, object_type=object_type, record=record,
                 record_id=record_id, factors=factors,
                 codes=codes, from_state=from_state, to_state=to_state,
+                customization_context=customization_context,
                 data_source=ds,
             )
             # sourcing 一次求值产出三段（scope/filter/select）节点
@@ -423,7 +425,8 @@ class RuleTraceService:
                       record: Dict[str, Any], record_id: Any,
                       factors: Dict[str, Any], codes: Optional[Iterable[str]],
                       from_state: Any, to_state: Any,
-                      data_source: Any) -> Dict[str, Any]:
+                      data_source: Any,
+                      customization_context: Any = None) -> Dict[str, Any]:
         started = time.perf_counter()
         try:
             handler = TRACE_SCENARIO_HANDLERS.get(scenario)
@@ -436,6 +439,7 @@ class RuleTraceService:
                     handler, scenario=scenario, object_type=object_type,
                     record=record, record_id=record_id, factors=factors,
                     codes=codes, from_state=from_state, to_state=to_state,
+                    customization_context=customization_context,
                     data_source=data_source, started=started,
                 )
         except RuleTraceError:
@@ -460,7 +464,9 @@ class RuleTraceService:
                               factors: Dict[str, Any],
                               codes: Optional[Iterable[str]],
                               from_state: Any, to_state: Any,
-                              data_source: Any, started: float) -> Dict[str, Any]:
+                              data_source: Any, started: float,
+                              customization_context: Any = None
+                              ) -> Dict[str, Any]:
         """按场景注册表声明的 handler 调度（唯一分发表，F-3）。"""
         if handler == 'core':
             return self._core_scenario(
@@ -488,13 +494,15 @@ class RuleTraceService:
             # [contract_clause M2 2026-12-03] 条款触发：平台 + 租户规则求值
             return self._contract_clause(record, factors, data_source, started)
         if handler == 'decision_table':
-            # [spec-rule-model M4 2026-12-18] 通用决策表场景
+            # [spec-rule-model M4/M9a-3 2026-12-18] 通用决策表 + 变体解析场景
             return self._decision_table(
-                object_type, record, factors, data_source, started)
+                object_type, record, factors, data_source, started,
+                customization_context=customization_context)
         if handler == 'decision_definition':
-            # [spec-rule-model M5 2026-12-18] 命名决策 DAG 场景
+            # [spec-rule-model M5/M9a-3 2026-12-18] 命名决策 DAG + 变体解析场景
             return self._decision_definition(
-                object_type, record, factors, data_source, started)
+                object_type, record, factors, data_source, started,
+                customization_context=customization_context)
         if handler == 'doc_flow':
             return self._doc_flow(object_type, data_source, started)
         raise RuleTraceError(f'场景 handler 未实现: {handler!r}')
@@ -561,42 +569,135 @@ class RuleTraceService:
 
     def _decision_table(self, object_type: str, record: Dict[str, Any],
                         factors: Dict[str, Any], data_source: Any,
-                        started: float) -> Dict[str, Any]:
-        """决策表场景推导（M4）：候选行 → 命中行 → typed decisions。"""
+                        started: float,
+                        customization_context: Any = None) -> Dict[str, Any]:
+        """决策表场景推导（M4/M9a-3）：变体解析 → 候选行 → 命中行 → decisions。"""
         from meta.core.decision_table_compiler import serialize_evaluation
+        from meta.core.rule_customization import (
+            VariantResolutionError,
+            resolve_variant,
+        )
         from meta.core.rule_keys import decision_table_key
         from meta.services.decision_table_service import DecisionTableService
 
         service = DecisionTableService(data_source)
+        eval_context = (
+            {'customization_context': customization_context}
+            if customization_context is not None else None)
         requested = str(
             factors.get('table_code') or factors.get('code') or '').strip()
-        compiled_list = []
+        items: List[Dict[str, Any]] = []
+        skipped_summaries: List[Dict[str, Any]] = []
+        customizations: List[Dict[str, Any]] = []
         if requested:
+            resolved_code = requested
+            resolution_payload = None
+            if customization_context is not None:
+                try:
+                    resolution = resolve_variant(
+                        'decision_table', requested, customization_context,
+                        data_source=data_source)
+                except VariantResolutionError as exc:
+                    return _envelope(
+                        'decision_table', 'skipped',
+                        source='db:decision_tables',
+                        reason='[%s] %s' % (exc.code, exc.message),
+                        factors=dict(factors),
+                        detail={
+                            'tables': [], 'candidates': [],
+                            'customization': {
+                                'error_code': exc.code,
+                                'reason': exc.message,
+                                'base_key': requested,
+                            },
+                        },
+                        stage='calc',
+                        elapsed_ms=(time.perf_counter() - started) * 1000)
+                resolved_code = resolution.resolved_key
+                resolution_payload = resolution.to_dict()
+                customizations.append(resolution_payload)
             try:
-                compiled_list = [service.get_compiled(requested)]
+                compiled = service.get_compiled(resolved_code)
             except Exception as exc:  # noqa: BLE001
                 return _envelope(
                     'decision_table', 'not_declared', source='db:decision_tables',
                     reason=str(exc), factors=dict(factors),
                     detail={'tables': [], 'candidates': []}, stage='calc',
                     elapsed_ms=(time.perf_counter() - started) * 1000)
+            items.append({
+                'compiled': compiled,
+                'requested_table_code': requested,
+                'customization': resolution_payload,
+            })
         else:
             compiled_list = service.list_active_for_object(object_type)
-        if not compiled_list:
-            return _envelope(
-                'decision_table', 'not_declared', source='db:decision_tables',
-                reason='no_active_decision_tables', factors=dict(factors),
-                detail={'tables': [], 'candidates': []}, stage='calc',
-                elapsed_ms=(time.perf_counter() - started) * 1000)
-        table_summaries = []
+            if not compiled_list:
+                return _envelope(
+                    'decision_table', 'not_declared',
+                    source='db:decision_tables',
+                    reason='no_active_decision_tables', factors=dict(factors),
+                    detail={'tables': [], 'candidates': []}, stage='calc',
+                    elapsed_ms=(time.perf_counter() - started) * 1000)
+            if customization_context is None:
+                items = [{
+                    'compiled': compiled,
+                    'requested_table_code': compiled['table'].get('code'),
+                    'customization': None,
+                } for compiled in compiled_list]
+            else:
+                seen = set()
+                for compiled in compiled_list:
+                    base_code = str(compiled['table'].get('code') or '')
+                    try:
+                        resolution = resolve_variant(
+                            'decision_table', base_code,
+                            customization_context,
+                            data_source=data_source)
+                    except VariantResolutionError as exc:
+                        skipped_summaries.append({
+                            'table_code': base_code,
+                            'decision': 'skipped',
+                            'matched': False,
+                            'error_code': exc.code,
+                            'reason': exc.message,
+                            'selected_count': 0,
+                        })
+                        continue
+                    resolved_code = resolution.resolved_key
+                    if resolved_code in seen:
+                        continue
+                    seen.add(resolved_code)
+                    customizations.append(resolution.to_dict())
+                    try:
+                        resolved_compiled = service.get_compiled(resolved_code)
+                    except Exception as exc:  # noqa: BLE001
+                        skipped_summaries.append({
+                            'table_code': base_code,
+                            'decision': 'skipped',
+                            'matched': False,
+                            'reason': str(exc),
+                            'selected_count': 0,
+                        })
+                        continue
+                    items.append({
+                        'compiled': resolved_compiled,
+                        'requested_table_code': base_code,
+                        'customization': resolution.to_dict(),
+                    })
+        table_summaries: List[Dict[str, Any]] = list(skipped_summaries)
         candidates: List[Dict[str, Any]] = []
         decisions: List[Any] = []
         explain: List[Any] = []
         any_hit = False
-        for compiled in compiled_list:
+        for item in items:
+            compiled = item['compiled']
             table_code = compiled['table'].get('code')
             try:
-                raw = service.evaluate_compiled(compiled, record)
+                if eval_context is not None:
+                    raw = service.evaluate_compiled(
+                        compiled, record, context=eval_context)
+                else:
+                    raw = service.evaluate_compiled(compiled, record)
             except Exception as exc:  # noqa: BLE001
                 table_summaries.append({
                     'table_code': table_code, 'decision': 'skipped',
@@ -609,28 +710,41 @@ class RuleTraceService:
             decisions.extend(payload.get('decisions') or [])
             explain.extend(payload.get('explain') or [])
             for candidate in payload.get('candidates') or []:
-                item = dict(candidate)
-                item['table_code'] = table_code
-                candidates.append(item)
-            table_summaries.append({
+                row = dict(candidate)
+                row['table_code'] = table_code
+                candidates.append(row)
+            summary = {
                 'table_code': table_code,
                 'decision': payload.get('decision'),
                 'decision_type': payload.get('decision_type'),
                 'matched': matched,
                 'selected_count': len(payload.get('selected') or []),
-            })
+            }
+            if item['requested_table_code'] and (
+                    item['requested_table_code'] != table_code):
+                summary['requested_table_code'] = item['requested_table_code']
+            if item['customization'] is not None:
+                summary['customization'] = item['customization']
+            table_summaries.append(summary)
+        first_code = (items[0]['compiled']['table'].get('code')
+                      if items else (requested or None))
+        detail: Dict[str, Any] = {
+            'tables': table_summaries,
+            'candidates': candidates,
+            'decisions': decisions,
+            'explain': explain,
+        }
+        if customizations:
+            detail['customization'] = (
+                customizations[0] if len(customizations) == 1
+                else customizations)
         return _envelope(
             'decision_table', 'applied' if any_hit else 'not_matched',
-            rule_id=decision_table_key(compiled_list[0]['table'].get('code')),
+            rule_id=decision_table_key(first_code) if first_code else None,
             source='db:decision_tables',
             reason='' if any_hit else 'no_entry_matched',
             factors={'object_type': object_type, **dict(factors or {})},
-            detail={
-                'tables': table_summaries,
-                'candidates': candidates,
-                'decisions': decisions,
-                'explain': explain,
-            },
+            detail=detail,
             stage='calc',
             elapsed_ms=(time.perf_counter() - started) * 1000)
 
@@ -667,8 +781,10 @@ class RuleTraceService:
 
     def _decision_definition(self, object_type: str, record: Dict[str, Any],
                              factors: Dict[str, Any], data_source: Any,
-                             started: float) -> Dict[str, Any]:
-        """命名决策场景推导（M5）：请求级缓存求值 + 稳定错误码。"""
+                             started: float,
+                             customization_context: Any = None
+                             ) -> Dict[str, Any]:
+        """命名决策场景推导（M5/M9a-3）：变体解析 + 请求级缓存求值。"""
         from meta.core.decision_runtime import (
             DecisionContext,
             DecisionRuntime,
@@ -696,9 +812,13 @@ class RuleTraceService:
         summaries: List[Dict[str, Any]] = []
         errors: List[DecisionRuntimeError] = []
         any_hit = False
+        customizations: List[Dict[str, Any]] = []
         for key in keys:
+            eval_kwargs: Dict[str, Any] = {'decision_context': dc}
+            if customization_context is not None:
+                eval_kwargs['customization_context'] = customization_context
             try:
-                result = runtime.evaluate(key, record, decision_context=dc)
+                result = runtime.evaluate(key, record, **eval_kwargs)
             except DecisionRuntimeError as exc:
                 errors.append(exc)
                 summaries.append({
@@ -709,32 +829,44 @@ class RuleTraceService:
                 continue
             matched = bool(result.get('matched'))
             any_hit = any_hit or matched
-            summaries.append({
+            summary = {
                 'key': key,
                 'decision': result.get('decision'),
                 'matched': matched,
                 'outputs': result.get('outputs'),
                 'unmatched_reason': result.get('unmatched_reason'),
                 'warnings': result.get('warnings') or [],
-            })
+            }
+            if result.get('customization') is not None:
+                summary['customization'] = result.get('customization')
+                summary['resolved_key'] = result.get('decision_key')
+                customizations.append(result.get('customization'))
+            summaries.append(summary)
         if errors and not any_hit:
             decision = 'skipped'
             reason = errors[0].code
         else:
             decision = 'applied' if any_hit else 'not_matched'
             reason = '' if any_hit else 'no_decision_matched'
+        first_resolved = (summaries[0].get('resolved_key')
+                          if summaries else None) or keys[0]
+        detail: Dict[str, Any] = {
+            'definitions': summaries,
+            'warnings': [
+                warning for item in summaries
+                for warning in (item.get('warnings') or [])
+            ],
+        }
+        if customizations:
+            detail['customization'] = (
+                customizations[0] if len(customizations) == 1
+                else customizations)
         return _envelope(
             'decision_definition', decision,
-            rule_id=decision_definition_key(keys[0]),
+            rule_id=decision_definition_key(first_resolved),
             source='db:decision_definitions', reason=reason,
             factors={'object_type': object_type, **dict(factors or {})},
-            detail={
-                'definitions': summaries,
-                'warnings': [
-                    warning for item in summaries
-                    for warning in (item.get('warnings') or [])
-                ],
-            },
+            detail=detail,
             stage='calc',
             elapsed_ms=(time.perf_counter() - started) * 1000)
 

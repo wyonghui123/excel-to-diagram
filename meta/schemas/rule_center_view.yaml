@@ -529,6 +529,13 @@ trace:
     delete: 删除
     # [spec-rule-model M9a-3] 决策变体上下文试算输入（轴由 decision_meta.customization.axes 下发）
     customization_context: 定制上下文
+    matched_variant: 命中变体
+    resolved_key: 解析目标
+    specificity: 特异性
+    ambiguous: 歧义
+    eligible: 是否生效
+    winner: 胜出
+    match_reason: 匹配原因
     # 配置变更动作 → 展示文案
     action_labels:
       SAVE: 保存草稿

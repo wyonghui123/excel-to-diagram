@@ -16,6 +16,7 @@
 试算 / 解释 / 推导只读：不落库、不改变业务数据。
 """
 
+import json
 import logging
 from typing import Any, Optional
 
@@ -624,6 +625,15 @@ def get_rule_trace(object_type: str, record_id: str):
             # 不暴露记录存在性（与 bo_api 单条 get 口径一致）
             return error_response('记录不存在', status=404, error_code='NOT_FOUND')
 
+        customizing_context = None
+        raw_context = (args.get('customization_context')
+                       or args.get('context'))
+        if raw_context:
+            try:
+                customizing_context = json.loads(raw_context)
+            except ValueError:
+                return error_response(
+                    'customization_context 必须是 JSON 对象', status=400)
         result = get_rule_trace_service().build(
             object_type,
             record_id=record_pk,
@@ -632,6 +642,7 @@ def get_rule_trace(object_type: str, record_id: str):
             codes=_split_csv(args.get('codes')),
             from_state=args.get('from_state') or None,
             to_state=args.get('to_state') or None,
+            customization_context=customizing_context,
         )
         return ok(result)
     except RuleTraceNotFound as e:

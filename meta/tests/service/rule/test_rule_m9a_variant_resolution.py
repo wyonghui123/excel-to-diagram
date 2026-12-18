@@ -13,6 +13,7 @@ from meta.core.db_path import get_meta_db_path
 from meta.core.decision_runtime import DecisionService, DecisionRuntime
 from meta.core.decision_table_compiler import evaluate_table
 from meta.core.rule_explainer import explain
+from meta.core.rule_trace_service import RuleTraceService
 from meta.core.tenant_context import tenant_scope
 from meta.migrations import (
     v605__decision_table_tables as v605,
@@ -406,6 +407,52 @@ def test_decision_definition_service_route_and_explain(tmp_path):
         'dec.base', {'amount': 60},
         customization_context={'role_code': 'buyer'})
     assert runtime_result['decision_key'] == 'dec.alt'
+
+
+def test_trace_records_variant_hit_and_candidates(tmp_path):
+    ds, svc = _make_service(tmp_path)
+    _seed_table(svc, 'base_table', [_entry(
+        1, {'field': 'amount', 'op': '>=', 'value': 100}, 'BASE_LIMIT')])
+    _seed_table(svc, 'variant_table', [_entry(
+        1, {'field': 'amount', 'op': '>=', 'value': 50}, 'VARIANT_LIMIT')])
+    _publish_variant(svc, 'var_buyer', 'base_table', 'variant_table',
+                     scope_role_code='buyer')
+    for key, table_code in (('dec.base', 'base_table'),
+                            ('dec.alt', 'variant_table')):
+        svc.save_draft('decision_definition', {
+            'key': key, 'name': key, 'source_kind': 'decision_table',
+            'source_table_code': table_code, 'version': 'v1',
+            'dependencies': []})
+        svc.publish('decision_definition', {'key': key})
+    _publish_variant(svc, 'var_def', 'dec.base', 'dec.alt',
+                     target_type='decision_definition',
+                     scope_role_code='buyer')
+
+    builder = RuleTraceService()
+    table_trace = builder.build(
+        'contract_obligation', data={'amount': 60},
+        scenarios=['decision_table'], dims={'table_code': 'base_table'},
+        data_source=ds, customization_context={'role_code': 'buyer'})
+    table_node = table_trace['scenarios'][0]
+    assert table_node['decision'] == 'applied'
+    assert table_node['rule_id'] == 'decision_table:variant_table'
+    assert table_node['detail']['customization'][
+        'matched_variant_code'] == 'var_buyer'
+    assert table_node['detail']['customization']['candidates']
+    assert table_node['detail']['tables'][0]['requested_table_code'] == \
+        'base_table'
+
+    definition_trace = builder.build(
+        'contract_obligation', data={'amount': 60},
+        scenarios=['decision_definition'], dims={'decision_key': 'dec.base'},
+        data_source=ds, customization_context={'role_code': 'buyer'})
+    definition_node = definition_trace['scenarios'][0]
+    assert definition_node['decision'] == 'applied'
+    assert definition_node['rule_id'] == 'decision_definition:dec.alt'
+    assert definition_node['detail']['customization'][
+        'matched_variant_code'] == 'var_def'
+    assert definition_node['detail']['definitions'][0]['resolved_key'] == \
+        'dec.alt'
 
 
 def test_dry_run_context_snapshot_and_snapshot_variant_resolution(tmp_path):
