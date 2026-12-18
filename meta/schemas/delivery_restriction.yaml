@@ -48,6 +48,10 @@ guards:
     actions: [crud_create, crud_update]
   - name: delivery_restriction_carrier_required
     actions: [crud_create, crud_update]
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: delivery_restriction_to_service
 
 fields:
   - id: id
@@ -275,6 +279,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 承运商引用（可空）
+  - id: delivery_restriction_to_service
+    name: 承运服务
+    type: reference
+    target: transport_service
+    source_field: service_code
+    target_field: code
+    cardinality: N:1
+    description: 承运服务码引用（可空；按 code 关联）
 
 indexes:
   - name: idx_dr_region

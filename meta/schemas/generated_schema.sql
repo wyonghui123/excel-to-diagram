@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 14:17:17.464855
+-- 生成时间: 2026-12-18 14:26:52.572235
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5092,7 +5092,8 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     UNIQUE (tenant_id, freight_no),
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
-    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id),
+    FOREIGN KEY (carrier_party_id) REFERENCES parties(id)
 )
 
 -- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
@@ -12925,7 +12926,9 @@ CREATE TABLE IF NOT EXISTS transport_appointments (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, appointment_no)
+    UNIQUE (tenant_id, appointment_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (dock_resource_id) REFERENCES resources(id)
 )
 
 -- 运输设备组: 运输设备组（设备规格与容量约束主数据）
@@ -12987,7 +12990,13 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (actual_carrier_id) REFERENCES carriers(id)
+    FOREIGN KEY (actual_carrier_id) REFERENCES carriers(id),
+    FOREIGN KEY (appointment_id) REFERENCES transport_appointments(id),
+    FOREIGN KEY (actual_dock_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_carrier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (actual_vehicle_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_trailer_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_driver_resource_id) REFERENCES resources(id)
 )
 
 -- 运输线路: 运输线路（层级 + 编码端点，按运输方式区分）
@@ -17948,6 +17957,7 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
 
 -- Indexes for 月台预约
+CREATE INDEX IF NOT EXISTS idx_transport_appointments_org_id ON transport_appointments(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_appointments_no ON transport_appointments(tenant_id, appointment_no)
 CREATE INDEX IF NOT EXISTS idx_appointments_doc ON transport_appointments(doc_ref_type, doc_ref_id)
 CREATE INDEX IF NOT EXISTS idx_appointments_dock_time ON transport_appointments(dock_resource_id, scheduled_start_at)

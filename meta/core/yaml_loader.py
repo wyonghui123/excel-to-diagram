@@ -3657,7 +3657,7 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
     from meta.core.guard_registry import validate_when
 
     items: List[Dict[str, Any]] = []
-    seen = set()
+    seen = {}
     for index, item in enumerate(raw):
         if isinstance(item, str):
             name = item.strip()
@@ -3700,11 +3700,18 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
             raise ValueError(
                 "[S3] {0}: {1}[{2}] 缺少 name{3}".format(
                     object_id, where, index, suffix))
-        if name in seen:
+        params = declaration.get('params') or {}
+        signature = (
+            declaration.get('when'),
+            tuple(declaration.get('actions') or ()),
+            tuple(sorted((str(key), repr(value))
+                         for key, value in params.items())),
+        )
+        if name in seen and signature in seen[name]:
             raise ValueError(
                 "[S3] {0}: {1} 重复声明守卫 {2!r}{3}".format(
                     object_id, where, name, suffix))
-        seen.add(name)
+        seen.setdefault(name, set()).add(signature)
         items.append(declaration)
     return items
 

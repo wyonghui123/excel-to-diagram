@@ -465,6 +465,54 @@ relations:
     target_field: id
     cardinality: N:1
     description: 实际承运商主数据引用（可空）
+  - id: transport_handover_to_appointment
+    name: 到场预约
+    type: reference
+    target: transport_appointment
+    source_field: appointment_id
+    target_field: id
+    cardinality: N:1
+    description: 对应到场预约（可空）
+  - id: transport_handover_to_dock_resource
+    name: 月台资源
+    type: reference
+    target: resource
+    source_field: actual_dock_resource_id
+    target_field: id
+    cardinality: N:1
+    description: 实际月台/装卸门资源（可空）
+  - id: transport_handover_to_carrier_party
+    name: 承运商主体
+    type: reference
+    target: party
+    source_field: actual_carrier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 实际承运商交易主体（可空）
+  - id: transport_handover_to_vehicle_resource
+    name: 车辆资源
+    type: reference
+    target: resource
+    source_field: actual_vehicle_resource_id
+    target_field: id
+    cardinality: N:1
+    description: 实际车辆资源（可空）
+  - id: transport_handover_to_trailer_resource
+    name: 挂车资源
+    type: reference
+    target: resource
+    source_field: actual_trailer_resource_id
+    target_field: id
+    cardinality: N:1
+    description: 实际挂车资源（可空）
+  - id: transport_handover_to_driver_resource
+    name: 司机资源
+    type: reference
+    target: resource
+    source_field: actual_driver_resource_id
+    target_field: id
+    cardinality: N:1
+    description: 实际司机资源（可空）
 
 guards:
   - name: carrier_ref_consistent
@@ -473,6 +521,30 @@ guards:
       carrier_field: actual_carrier_id
       party_field: actual_carrier_party_id
       require_on_create: false
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_appointment
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_dock_resource
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_carrier_party
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_vehicle_resource
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_trailer_resource
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_handover_to_driver_resource
 
 ui_view_config:
   list:

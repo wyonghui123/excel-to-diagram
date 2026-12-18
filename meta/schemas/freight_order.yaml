@@ -203,6 +203,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 承运商主数据引用（可空）
+  - id: freight_order_to_carrier_party
+    name: 承运商主体
+    type: reference
+    target: party
+    source_field: carrier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商交易主体引用（可空）
 
 guards:
   - name: carrier_ref_consistent
@@ -212,6 +220,10 @@ guards:
       name_field: carrier_name
       party_field: carrier_party_id
       require_on_create: false
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: freight_order_to_carrier_party
 
 # ==================== 动作运行期声明（P2-e 2026-12-12） ====================
 # 计费 / 开票 / 关闭 / 发票反查 / 发运生成全部转服务层：

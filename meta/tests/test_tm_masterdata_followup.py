@@ -1659,3 +1659,256 @@ def test_v616_zone_migration_matches_generated_columns():
         assert migration.verify_conn(conn) is True
     finally:
         conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T8 元数据引用关系补齐
+# ════════════════════════════════════════
+def test_tm_relations_declared():
+    expected = {
+        'transport_appointment': [
+            ('transport_appointment_to_org', 'org_id', 'org', 'id'),
+            ('transport_appointment_to_dock_resource',
+             'dock_resource_id', 'resource', 'id'),
+        ],
+        'transport_handover': [
+            ('transport_handover_to_carrier',
+             'actual_carrier_id', 'carrier', 'id'),
+            ('transport_handover_to_appointment',
+             'appointment_id', 'transport_appointment', 'id'),
+            ('transport_handover_to_dock_resource',
+             'actual_dock_resource_id', 'resource', 'id'),
+            ('transport_handover_to_carrier_party',
+             'actual_carrier_party_id', 'party', 'id'),
+            ('transport_handover_to_vehicle_resource',
+             'actual_vehicle_resource_id', 'resource', 'id'),
+            ('transport_handover_to_trailer_resource',
+             'actual_trailer_resource_id', 'resource', 'id'),
+            ('transport_handover_to_driver_resource',
+             'actual_driver_resource_id', 'resource', 'id'),
+        ],
+        'freight_order': [
+            ('freight_order_to_carrier', 'carrier_id', 'carrier', 'id'),
+            ('freight_order_to_carrier_party',
+             'carrier_party_id', 'party', 'id'),
+        ],
+        'delivery_restriction': [
+            ('delivery_restriction_carrier',
+             'carrier_id', 'carrier', 'id'),
+            ('delivery_restriction_to_service',
+             'service_code', 'transport_service', 'code'),
+        ],
+    }
+    checked_relations = {
+        'transport_appointment': [
+            'transport_appointment_to_org',
+            'transport_appointment_to_dock_resource',
+        ],
+        'transport_handover': [
+            'transport_handover_to_appointment',
+            'transport_handover_to_dock_resource',
+            'transport_handover_to_carrier_party',
+            'transport_handover_to_vehicle_resource',
+            'transport_handover_to_trailer_resource',
+            'transport_handover_to_driver_resource',
+        ],
+        'freight_order': ['freight_order_to_carrier_party'],
+        'delivery_restriction': ['delivery_restriction_to_service'],
+    }
+    for object_name, items in expected.items():
+        schema = _load_schema(object_name)
+        relations = {item['id']: item for item in schema.get('relations', [])}
+        for rel_id, source_field, target, target_field in items:
+            assert rel_id in relations, (object_name, rel_id)
+            relation = relations[rel_id]
+            assert relation['type'] == 'reference'
+            assert relation['source_field'] == source_field
+            assert relation['target'] == target
+            assert relation['target_field'] == target_field
+            assert relation['cardinality'] == 'N:1'
+        guard_relations = []
+        for guard in schema.get('guards', []):
+            if guard.get('name') != 'relation_target_exists':
+                continue
+            assert 'crud_create' in guard.get('actions', [])
+            assert 'crud_update' in guard.get('actions', [])
+            guard_relations.append(guard.get('params', {}).get('relation_id'))
+        for rel_id in checked_relations[object_name]:
+            assert rel_id in guard_relations, (object_name, rel_id)
+
+
+def _relation_guard_ctx(ds, object_id, relation, data):
+    from meta.core.guard_registry import GuardContext
+    import types
+    meta_object = types.SimpleNamespace(
+        id=object_id,
+        relations=[types.SimpleNamespace(
+            id=relation['id'],
+            source_field=relation['source_field'],
+            target_object=relation['target_object'],
+            target_field=relation['target_field'])])
+    return GuardContext(
+        object_id=object_id, action='crud_create', params=data,
+        old_data={}, data_source=ds, meta_object=meta_object,
+        declaration={'params': {'relation_id': relation['id']}})
+
+
+def test_relation_target_exists_guards():
+    from meta.core.guard_registry import relation_target_exists
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, [
+            'resources', 'transport_appointments', 'parties',
+            'transport_services'])
+        ds = MemDataSource(conn)
+        resource_id = ds.insert('resources', {
+            'code': 'R1', 'name': '月台1'})
+        party_id = ds.insert('parties', {
+            'code': 'P1', 'name': '承运主体'})
+        appointment_id = ds.insert('transport_appointments', {
+            'appointment_no': 'AP1', 'doc_ref_type': 'delivery',
+            'doc_ref_id': 1, 'handover_type': 'pickup',
+            'scheduled_start_at': '2026-12-18 10:00:00',
+            'org_id': 1, 'created_at': '2026-12-18 09:00:00'})
+
+        appointment_dock = {
+            'id': 'transport_appointment_to_dock_resource',
+            'source_field': 'dock_resource_id',
+            'target_object': 'resource', 'target_field': 'id'}
+        # 存在通过 / 空放行 / 不存在拒绝
+        assert relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_appointment', appointment_dock,
+            {'dock_resource_id': resource_id})).ok is True
+        assert relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_appointment', appointment_dock,
+            {'dock_resource_id': None})).ok is True
+        rejected = relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_appointment', appointment_dock,
+            {'dock_resource_id': 99999}))
+        assert rejected.ok is False
+        assert rejected.field_name == 'dock_resource_id'
+
+        # 交接：司机资源 + 既有预约
+        driver_relation = {
+            'id': 'transport_handover_to_driver_resource',
+            'source_field': 'actual_driver_resource_id',
+            'target_object': 'resource', 'target_field': 'id'}
+        assert relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_handover', driver_relation,
+            {'actual_driver_resource_id': resource_id})).ok is True
+        missing_driver = relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_handover', driver_relation,
+            {'actual_driver_resource_id': 88888}))
+        assert missing_driver.ok is False
+        assert missing_driver.field_name == 'actual_driver_resource_id'
+
+        appointment_relation = {
+            'id': 'transport_handover_to_appointment',
+            'source_field': 'appointment_id',
+            'target_object': 'transport_appointment', 'target_field': 'id'}
+        assert relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_handover', appointment_relation,
+            {'appointment_id': appointment_id})).ok is True
+        missing_appointment = relation_target_exists(_relation_guard_ctx(
+            ds, 'transport_handover', appointment_relation,
+            {'appointment_id': 77777}))
+        assert missing_appointment.ok is False
+        assert missing_appointment.field_name == 'appointment_id'
+
+        # 结算：carrier_party_id
+        party_relation = {
+            'id': 'freight_order_to_carrier_party',
+            'source_field': 'carrier_party_id',
+            'target_object': 'party', 'target_field': 'id'}
+        assert relation_target_exists(_relation_guard_ctx(
+            ds, 'freight_order', party_relation,
+            {'carrier_party_id': party_id})).ok is True
+        missing_party = relation_target_exists(_relation_guard_ctx(
+            ds, 'freight_order', party_relation,
+            {'carrier_party_id': 66666}))
+        assert missing_party.ok is False
+        assert missing_party.field_name == 'carrier_party_id'
+
+        # 表缺失 fail-open
+        empty_conn = _new_memory_conn()
+        try:
+            empty_ds = MemDataSource(empty_conn)
+            assert relation_target_exists(_relation_guard_ctx(
+                empty_ds, 'transport_appointment', appointment_dock,
+                {'dock_resource_id': 99999})).ok is True
+        finally:
+            empty_conn.close()
+    finally:
+        conn.close()
+
+
+def test_generated_schema_fk_for_tm_relations():
+    sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
+
+    def ddl(table):
+        marker = 'CREATE TABLE IF NOT EXISTS %s (' % table
+        start = sql.index(marker)
+        end = sql.find('\n)\n', start)
+        return sql[start:end if end > start else start + 8000]
+
+    appointment_ddl = ddl('transport_appointments')
+    assert 'FOREIGN KEY (org_id) REFERENCES orgs(id)' in appointment_ddl
+    assert 'FOREIGN KEY (dock_resource_id) REFERENCES resources(id)' in \
+        appointment_ddl
+
+    handover_ddl = ddl('transport_handovers')
+    for clause in (
+            'FOREIGN KEY (appointment_id) REFERENCES transport_appointments(id)',
+            'FOREIGN KEY (actual_dock_resource_id) REFERENCES resources(id)',
+            'FOREIGN KEY (actual_carrier_party_id) REFERENCES parties(id)',
+            'FOREIGN KEY (actual_vehicle_resource_id) REFERENCES resources(id)',
+            'FOREIGN KEY (actual_trailer_resource_id) REFERENCES resources(id)',
+            'FOREIGN KEY (actual_driver_resource_id) REFERENCES resources(id)'):
+        assert clause in handover_ddl, clause
+
+    freight_ddl = ddl('freight_orders')
+    assert 'FOREIGN KEY (carrier_party_id) REFERENCES parties(id)' in \
+        freight_ddl
+
+    restriction_ddl = ddl('delivery_restrictions')
+    # code 型关系不生成 DDL 外键
+    assert 'FOREIGN KEY (service_code)' not in restriction_ddl
+
+
+def test_delivery_restriction_service_code_guard():
+    from meta.core.guard_registry import relation_target_exists
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['transport_services'])
+        ds = MemDataSource(conn)
+        ds.insert('transport_services', {
+            'code': 'STD', 'name': '标快', 'transport_mode_id': 1,
+            'status': 'active'})
+        relation = {
+            'id': 'delivery_restriction_to_service',
+            'source_field': 'service_code',
+            'target_object': 'transport_service', 'target_field': 'code'}
+
+        def ctx_for(data, source):
+            return _relation_guard_ctx(
+                source, 'delivery_restriction', relation, data)
+
+        assert relation_target_exists(
+            ctx_for({'service_code': 'STD'}, ds)).ok is True
+        assert relation_target_exists(
+            ctx_for({'service_code': None}, ds)).ok is True
+        rejected = relation_target_exists(
+            ctx_for({'service_code': 'NOT_EXIST'}, ds))
+        assert rejected.ok is False
+        assert rejected.field_name == 'service_code'
+        empty_conn = _new_memory_conn()
+        try:
+            assert relation_target_exists(ctx_for(
+                {'service_code': 'NOT_EXIST'}, MemDataSource(empty_conn)
+            )).ok is True
+        finally:
+            empty_conn.close()
+    finally:
+        conn.close()
