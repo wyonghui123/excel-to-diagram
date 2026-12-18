@@ -9,6 +9,7 @@ from typing import (
     Optional,
 )
 
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
 from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 from meta.services.receipt.constants import (
@@ -372,28 +373,12 @@ class ReceiptLineMixin:
         }
 
     def _unordered_enabled(self, org_id: Any) -> bool:
-        """组织参数 `allow_unordered_receipt`；未定义或未开启一律视为关闭。
-
-        优先取本组织参数值，未配置则回落参数默认值（默认 false）。
-        """
-        try:
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
-                % _param_table(), [UNORDERED_PARAM, 'active'])
-            if not rows:
-                return False
-            value = rows[0].get('default_value')
-            if not _blank(org_id):
-                scoped = tenant_scoped_query(self.ds, 
-                    'SELECT value FROM %s WHERE control_parameter_id = ? '
-                    "AND status = 'active' AND org_id = ? ORDER BY id DESC LIMIT 1"
-                    % _param_value_table(), [rows[0]['id'], org_id])
-                if scoped and not _blank(scoped[0].get('value')):
-                    value = scoped[0]['value']
-            return _truthy(value)
-        except Exception as e:  # noqa: BLE001 - 单测库无参数表
-            logger.debug('[receipt] 读取无单收货参数失败，按关闭处理: %s', e)
-            return False
+        """组织参数 `allow_unordered_receipt`；未定义或未开启一律视为关闭。"""
+        raw = read_parameter(
+            parameter_data_source(self.ds), UNORDERED_PARAM, False,
+            org_id=(None if _blank(org_id) else org_id),
+            empty_as_default=True)
+        return _truthy(raw)
 
     def _assert_item_unordered_allowed(self, item_id: Any) -> None:
         """物料标志 `allow_unordered_receipt` 必须开启（Oracle 双开关之一）。"""

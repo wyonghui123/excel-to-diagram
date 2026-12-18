@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_decimal, as_int
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.state_action import apply_state
 from meta.services.cash_drawer_service import CashDrawerService
 from meta.services.retail_audit import log_retail_event
@@ -439,24 +440,11 @@ class StoreDayCloseService:
 
     def cash_variance_threshold(self, org_id: Any = None) -> float:
         """现金差异审批阈值（``retail.cash_variance_threshold``，默认 20）。"""
-        rows = self._optional_scoped_rows(
-            'SELECT v.value AS value, d.default_value AS default_value '
-            'FROM control_parameter_defs d '
-            'LEFT JOIN control_parameter_values v '
-            'ON v.control_parameter_id = d.id AND v.status = ? '
-            'AND (v.org_id = ? OR v.org_id IS NULL) '
-            'WHERE d.code = ? AND d.tenant_id = ? '
-            'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1',
-            ['active', org_id, CASH_THRESHOLD_PARAM, tenant_id()],
-            'control_parameter_defs')
-        if not rows:
-            return DEFAULT_CASH_THRESHOLD
-        row = rows[0]
-        value = row.get('value')
-        if value in (None, ''):
-            value = row.get('default_value')
+        raw = read_parameter(
+            parameter_data_source(self.ds), CASH_THRESHOLD_PARAM, None,
+            org_id=org_id, empty_as_default=False)
         try:
-            return float(value)
+            return float(raw)
         except (TypeError, ValueError):
             return DEFAULT_CASH_THRESHOLD
 

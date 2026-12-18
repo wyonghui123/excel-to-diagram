@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.coercion import as_bool, as_int, now_str
 from meta.core.guard_registry import GuardContext, GuardResult, register
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.tenant_context import current_tenant_id as tenant_id
 
 RETAIL_SHIFT_INVALID = 'RETAIL_SHIFT_INVALID'
@@ -1093,23 +1094,13 @@ def retail_day_close(ctx: GuardContext) -> GuardResult:
 
 def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
     """现金差异阈值（控制参数；缺表 / 缺值回落 20）。"""
-    row = _scoped_load_one(
-        ctx,
-        'SELECT v.value AS value, d.default_value AS default_value '
-        'FROM control_parameter_defs d '
-        'LEFT JOIN control_parameter_values v '
-        'ON v.control_parameter_id = d.id AND v.status = ? '
-        'AND (v.org_id = ? OR v.org_id IS NULL) '
-        'WHERE d.code = ? ORDER BY (v.org_id IS NULL) ASC, '
-        'v.specificity_rank ASC LIMIT 1',
-        ['active', store_id, 'retail.cash_variance_threshold'])
-    if not row:
+    if ctx.data_source is None:
         return 20.0
-    value = row.get('value')
-    if value in (None, ''):
-        value = row.get('default_value')
+    raw = read_parameter(
+        parameter_data_source(ctx.data_source), 'retail.cash_variance_threshold',
+        None, org_id=store_id, empty_as_default=False)
     try:
-        return float(value)
+        return float(raw)
     except (TypeError, ValueError):
         return 20.0
 
@@ -1118,25 +1109,14 @@ def _cash_variance_threshold(ctx: GuardContext, store_id: int) -> float:
 def _param_bool(ctx: GuardContext, store_id: int, code: str,
                 default: bool = False) -> bool:
     """读取布尔型控制参数（缺表 / 缺值回落默认值）。"""
-    row = _scoped_load_one(
-        ctx,
-        'SELECT v.value AS value, d.default_value AS default_value '
-        'FROM control_parameter_defs d '
-        'LEFT JOIN control_parameter_values v '
-        'ON v.control_parameter_id = d.id AND v.status = ? '
-        'AND v.tenant_id = d.tenant_id '
-        'AND (v.org_id = ? OR v.org_id IS NULL) '
-        'WHERE d.code = ? AND d.tenant_id = ? '
-        'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1',
-        ['active', store_id, code, tenant_id()])
-    if not row:
+    if ctx.data_source is None:
         return default
-    value = row.get('value')
-    if value in (None, ''):
-        value = row.get('default_value')
-    if value in (None, ''):
+    raw = read_parameter(
+        parameter_data_source(ctx.data_source), code, None,
+        org_id=store_id, empty_as_default=True)
+    if raw is None:
         return default
-    return bool(as_bool(value))
+    return bool(as_bool(raw))
 
 
 @register('retail_return_create')

@@ -15,15 +15,16 @@
 """
 
 import logging
-from typing import Any, Dict, Optional
-
-from meta.core.tenant_sql_guard import tenant_condition
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 PARAM_DEF_TABLE = 'control_parameter_defs'
 PARAM_VALUE_TABLE = 'control_parameter_values'
 PARAM_CODE = 'billing_pricing_mode'
+
+#: M9d-4b 切换门禁：新旧语义审计报告通过并完成种子/夹具对齐后置 True。
+BILLING_PRICING_MODE_SWITCH_APPROVED = False
 
 #: 平台默认（与 v244 控制参数 default_value 一致）
 DEFAULT_MODE = 'copy_frozen_redetermine_tax'
@@ -63,72 +64,41 @@ def _clean(value: Any) -> str:
     return str(value or '').strip()
 
 
-def _table_exists(ds, table: str) -> bool:
+def _resolver_candidates(ds) -> Tuple[Any, Dict[str, Any]]:
+    """经控制参数解析 owner 读取定义 + active 取值（不手写 SQL）。"""
+    if ds is None:
+        return None, {'defined': False, 'rows': [], 'hit': None,
+                      'default_value': None}
+    from meta.core.control_parameter_service import ControlParameterResolver
+    from meta.core.parameter_reader import parameter_data_source
+
+    resolver = ControlParameterResolver(parameter_data_source(ds))
     try:
-        return bool(ds.table_exists(table))
-    except Exception as exc:  # 数据源不带 table_exists 时按缺失处理
-        logger.debug('[invoice_pricing] 检查表 %s 失败: %s', table, exc)
-        return False
+        info = resolver.candidates(PARAM_CODE, {})
+    except Exception as exc:  # noqa: BLE001 - 元数据表缺失 / 查询失败按未配置处理
+        logger.debug('[invoice_pricing] 读取控制参数失败（按未配置处理）: %s', exc)
+        info = {'defined': False, 'rows': [], 'hit': None,
+                'default_value': None}
+    return resolver, info or {}
 
 
-def _query(ds, sql: str, params: list) -> list:
-    try:
-        return list(ds.query(sql, params) or [])
-    except Exception as exc:
-        logger.debug('[invoice_pricing] 查询失败（按未配置处理）: %s', exc)
-        return []
-
-
-def resolve_billing_pricing_mode(ds, document_type_id: Any = None,
-                                 org_id: Any = None,
-                                 default: Optional[str] = None) -> str:
-    """解析建单时使用的定价模式码。
-
-    优先级（高 → 低）：
-      1. 组织 + 发票类型（`specificity_rank` 越大越优先）
-      2. 仅组织
-      3. 仅发票类型（v244 为 SINV/SCR/SDN/SRV 播种，rank=1）
-      4. 仅 `specificity_rank=0` 的全局取值
-      5. 控制参数 `default_value`
-      6. 平台默认 `DEFAULT_MODE`
-
-    未配置 / 元数据表缺失 / 取值不在值域内 → 回落，不抛错（FR-005 验收）。
-    """
+def _fallback_of(info: Dict[str, Any], default: Optional[str]) -> str:
     fallback = _clean(default) or DEFAULT_MODE
-    if not _table_exists(ds, PARAM_DEF_TABLE):
+    if not info.get('defined'):
         return fallback
+    configured = _clean(info.get('default_value'))
+    return configured or fallback
 
-    def_clause, def_extra = tenant_condition(PARAM_DEF_TABLE, ds)
-    def_sql = ('SELECT id, default_value FROM %s WHERE code = ? AND status = ?'
-               % PARAM_DEF_TABLE)
-    def_params = [PARAM_CODE, 'active']
-    if def_clause:
-        def_sql += ' AND ' + def_clause
-        def_params += def_extra
-    rows = _query(ds, def_sql, def_params)
-    if not rows:
-        return fallback
-    param_id = rows[0].get('id')
-    fallback = _clean(rows[0].get('default_value')) or fallback
 
-    if not _table_exists(ds, PARAM_VALUE_TABLE):
-        return fallback
-
-    val_clause, val_extra = tenant_condition(PARAM_VALUE_TABLE, ds)
-    val_sql = ('SELECT org_id, document_type_id, specificity_rank, value '
-               'FROM %s WHERE control_parameter_id = ? AND status = ?'
-               % PARAM_VALUE_TABLE)
-    val_params = [param_id, 'active']
-    if val_clause:
-        val_sql += ' AND ' + val_clause
-        val_params += val_extra
-    values = _query(ds, val_sql, val_params)
-
+def _legacy_value(rows: List[Dict[str, Any]], document_type_id: Any,
+                  org_id: Any) -> Optional[str]:
+    """旧语义（切换前默认）：rank 越大越优先，且组织 +2 / 类型 +1 加分。"""
     best_value, best_score = None, -1
-    for row in values:
+    for row in rows:
+        if str(row.get('status') or 'active').lower() != 'active':
+            continue
         row_org = row.get('org_id')
         row_type = row.get('document_type_id')
-        # 组织级取值只对同一组织生效；无组织上下文时不命中组织级配置
         if row_org is not None and (
                 org_id is None or str(row_org) != str(org_id)):
             continue
@@ -138,14 +108,111 @@ def resolve_billing_pricing_mode(ds, document_type_id: Any = None,
         if value not in COPY_STRATEGIES:
             logger.warning('[invoice_pricing] 忽略未知定价模式取值 %s', value)
             continue
-        score = int(row.get('specificity_rank') or 0) * 10
+        try:
+            rank = int(row.get('specificity_rank') or 0)
+        except (TypeError, ValueError):
+            rank = 0
+        score = rank * 10
         if row_org is not None:
             score += 2
         if row_type is not None:
             score += 1
         if score > best_score:
             best_value, best_score = value, score
-    return best_value or fallback
+    return best_value
+
+
+def _canonical_value(resolver, rows: List[Dict[str, Any]],
+                     document_type_id: Any, org_id: Any) -> Optional[str]:
+    """canonical 语义：resolver 行序（租户优先 → rank 升序 → id 升序）+ 维度匹配。"""
+    dims: Dict[str, Any] = {}
+    if org_id is not None and _clean(org_id):
+        dims['org_id'] = org_id
+    if document_type_id is not None and _clean(document_type_id):
+        dims['document_type_id'] = document_type_id
+    for row in rows:
+        if str(row.get('status') or 'active').lower() != 'active':
+            continue
+        if not resolver._matches(row, dims):
+            continue
+        value = _clean(row.get('value'))
+        if value not in COPY_STRATEGIES:
+            logger.warning('[invoice_pricing] 忽略未知定价模式取值 %s', value)
+            continue
+        return value
+    return None
+
+
+def resolve_billing_pricing_mode(ds, document_type_id: Any = None,
+                                 org_id: Any = None,
+                                 default: Optional[str] = None) -> str:
+    """解析建单时使用的定价模式码。
+
+    切换前（``BILLING_PRICING_MODE_SWITCH_APPROVED=False``）保持旧语义：
+    组织 + 发票类型 > 仅组织 > 仅发票类型 > 全局，`specificity_rank` 越大越优先。
+    审计报告通过并切换后使用 ``ControlParameterResolver`` 的 canonical 语义：
+    rank 升序、id 升序、租户优先（通配维度不加分）。
+
+    未配置 / 元数据表缺失 / 取值不在值域内 → 回落，不抛错（FR-005 验收）。
+    """
+    _resolver, info = _resolver_candidates(ds)
+    fallback = _fallback_of(info, default)
+    if not info.get('defined'):
+        return fallback
+    rows = list(info.get('rows') or [])
+    if BILLING_PRICING_MODE_SWITCH_APPROVED:
+        value = _canonical_value(_resolver, rows, document_type_id, org_id)
+    else:
+        value = _legacy_value(rows, document_type_id, org_id)
+    return value or fallback
+
+
+def billing_pricing_mode_semantic_report(ds) -> Dict[str, Any]:
+    """M9d-4b 只读语义审计：列出 active 行并对照旧/新口径在关键上下文的结果。"""
+    resolver, info = _resolver_candidates(ds)
+    fallback_default = _fallback_of(info, None)
+    rows = [
+        dict(row) for row in (info.get('rows') or [])
+        if str(row.get('status') or 'active').lower() == 'active'
+    ]
+    contexts = {(None, None)}
+    for row in rows:
+        org = row.get('org_id')
+        doc = row.get('document_type_id')
+        if org is not None or doc is not None:
+            contexts.add((org, doc))
+    differences: List[Dict[str, Any]] = []
+    for org, doc in sorted(contexts, key=lambda item: (str(item[0]), str(item[1]))):
+        legacy = _legacy_value(rows, doc, org) or fallback_default
+        canonical = _canonical_value(resolver, rows, doc, org) or fallback_default
+        if legacy != canonical:
+            differences.append({
+                'org_id': org,
+                'document_type_id': doc,
+                'legacy': legacy,
+                'canonical': canonical,
+            })
+    return {
+        'gate': ('canonical' if BILLING_PRICING_MODE_SWITCH_APPROVED
+                 else 'legacy'),
+        'switch_approved': bool(BILLING_PRICING_MODE_SWITCH_APPROVED),
+        'defined': bool(info.get('defined')),
+        'default_value': info.get('default_value'),
+        'rows': [
+            {
+                'id': row.get('id'),
+                'org_id': row.get('org_id'),
+                'document_type_id': row.get('document_type_id'),
+                'specificity_rank': row.get('specificity_rank'),
+                'value': row.get('value'),
+            }
+            for row in rows
+        ],
+        'differences': differences,
+        'safe_to_switch': not differences,
+        'legacy_semantics': 'score = rank*10 + org(2) + type(1); higher wins',
+        'canonical_semantics': 'tenant preference, rank asc, id asc; no scope bonus',
+    }
 
 
 def validate_pricing_mode(mode: Any) -> str:

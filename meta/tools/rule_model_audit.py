@@ -22,6 +22,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -691,6 +692,67 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
                         'decision_variant.%s 类型/长度与 AXIS_SPECS 不一致'
                         % spec.scope_column))
 
+    # 6) M9d 控制参数 owner 契约（维度 / 值类型 / 布尔字面量 / 无新宽表）
+    try:
+        from meta.core import rule_keys as rk
+        from meta.core.control_parameter_service import (
+            CONTROL_PARAMETER_TRUE_LITERALS,
+            CONTROL_PARAMETER_VALUE_TYPES,
+        )
+        param_dims = tuple(spec.dim for spec in rc.PARAMETER_DIM_SPECS)
+        if param_dims != tuple(rk.CONTROL_PARAMETER_DIM_FIELDS):
+            findings.append(_finding(
+                'metadata_consistency', 'error',
+                'CONTROL_PARAMETER_DIM_DIVERGE',
+                'PARAMETER_DIM_SPECS 与 rule_keys.CONTROL_PARAMETER_DIM_FIELDS '
+                '不一致'))
+        for spec in rc.PARAMETER_DIM_SPECS:
+            if spec.dim == 'document_type_id' and spec.context_attr != 'document_type':
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'CONTROL_PARAMETER_DIM_DIVERGE',
+                    'document_type_id 必须适配上下文属性 document_type'))
+        schema_value_types = sm.schema_enum_values(
+            'control_parameter_def', 'value_type')
+        if tuple(CONTROL_PARAMETER_VALUE_TYPES) != tuple(schema_value_types):
+            findings.append(_finding(
+                'metadata_consistency', 'error',
+                'CONTROL_PARAMETER_VALUE_TYPE_DIVERGE',
+                'CONTROL_PARAMETER_VALUE_TYPES 与 control_parameter_def '
+                'value_type 枚举不一致'))
+        schema_dim_names = set(sm.schema_field_names('control_parameter_value'))
+        missing_dims = [dim for dim in param_dims if dim not in schema_dim_names]
+        if missing_dims:
+            findings.append(_finding(
+                'metadata_consistency', 'error',
+                'CONTROL_PARAMETER_DIM_SCHEMA_DIVERGE',
+                'control_parameter_value 缺少维度列: %s' % ','.join(missing_dims)))
+        sales_guard_path = (
+            _PROJECT_ROOT / 'meta' / 'services' / 'sales_config_guard_service.py')
+        if sales_guard_path.exists():
+            sales_src = sales_guard_path.read_text(encoding='utf-8')
+            for literal in CONTROL_PARAMETER_TRUE_LITERALS:
+                pattern = r"frozenset\(\{[^}]*['\"]%s['\"]" % re.escape(literal)
+                if re.search(pattern, sales_src):
+                    findings.append(_finding(
+                        'metadata_consistency', 'error',
+                        'CONTROL_PARAMETER_LITERAL_DUPLICATE',
+                        '布尔字面量 owner 只能位于 control_parameter_service'))
+                    break
+        for schema_path in sorted(sm.SCHEMA_DIR.glob('*.yaml')):
+            stem = schema_path.stem
+            raw_doc = sm.load_schema_document(stem) or {}
+            table_name = str(raw_doc.get('table_name') or raw_doc.get('table') or '')
+            if 'customiz' in stem.lower() or 'customiz' in table_name.lower():
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'NEW_CUSTOMIZING_WIDE_TABLE',
+                    '禁止新增 customizing 宽表 schema: %s' % schema_path.name))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error',
+            'CONTROL_PARAMETER_CONTRACT_CHECK_FAILED', str(exc)))
+
 
 def audit_decision_variants(
         data_source=None) -> List[Dict[str, Any]]:
@@ -775,6 +837,171 @@ def audit_decision_variants(
     return findings
 
 
+_DIRECT_CP_SQL_PATTERN = re.compile(
+    r'(?is)\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^;\n]{0,300}?'
+    r'control_parameter_values|'
+    r'control_parameter_values[^;\n]{0,300}?\b(?:WHERE|SET|VALUES)\b')
+
+#: 允许仍包含 control_parameter_values SQL 的 owner / 只读载体（M9d-4c）
+_CONTROL_PARAMETER_SQL_WHITELIST = frozenset({
+    'control_parameter_service.py',
+    'rule_config_semantic_guard.py',
+    'rule_catalog_service.py',
+    'rule_config_publish_service.py',
+})
+
+
+def audit_control_parameter_direct_sql(
+        root: Path | str | None = None) -> List[Dict[str, Any]]:
+    """扫描生产代码中直接查询 control_parameter_values 的新增点（M9d-4c）。"""
+    base_root = Path(root) if root is not None else _PROJECT_ROOT
+    findings: List[Dict[str, Any]] = []
+    for folder in ('meta/services', 'meta/core', 'meta/api'):
+        directory = base_root / folder
+        if not directory.exists():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel_parts = path.relative_to(base_root).parts
+            if any(part in ('migrations', 'tests', 'scripts')
+                   for part in rel_parts):
+                continue
+            if path.name in _CONTROL_PARAMETER_SQL_WHITELIST:
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+            except OSError:
+                continue
+            if _DIRECT_CP_SQL_PATTERN.search(text):
+                findings.append(_finding(
+                    'customizing', 'error', 'CONTROL_PARAMETER_DIRECT_SQL',
+                    '生产代码直查 control_parameter_values（必须走 parameter_reader / '
+                    'resolver / 合法 owner）: %s' % path.relative_to(base_root).as_posix(),
+                    file=path.relative_to(base_root).as_posix()))
+    return findings
+
+
+def audit_customizing_convergence(
+        data_source=None) -> List[Dict[str, Any]]:
+    """M9d 存量 customizing 收敛只读审计（§15.10.3 / §15.12.3）。"""
+    from meta.core.control_parameter_service import CONTROL_PARAMETER_VALUE_TYPES
+    from meta.core.rule_keys import (
+        control_parameter_scope_key,
+        normalize_control_parameter_rank,
+    )
+
+    findings: List[Dict[str, Any]] = []
+    findings.extend(audit_control_parameter_direct_sql())
+
+    defs = vals = None
+    try:
+        if data_source is None:
+            from meta.core.decision_runtime import default_meta_data_source
+            data_source = default_meta_data_source()
+        if data_source is not None:
+            try:
+                defs = list(data_source.query(
+                    'SELECT * FROM control_parameter_defs', []) or [])
+            except Exception:  # noqa: BLE001 - 无表跳过
+                defs = None
+            try:
+                vals = list(data_source.query(
+                    'SELECT * FROM control_parameter_values', []) or [])
+            except Exception:  # noqa: BLE001 - 无表跳过
+                vals = None
+    except Exception:  # noqa: BLE001 - 无数据源跳过 DB 部分
+        defs = vals = None
+
+    if defs is not None:
+        for row in defs:
+            value_type = str(row.get('value_type') or 'string').strip().lower()
+            if value_type not in CONTROL_PARAMETER_VALUE_TYPES:
+                findings.append(_finding(
+                    'customizing', 'error', 'CONTROL_PARAMETER_VALUE_TYPE_INVALID',
+                    '参数定义 id=%s 的 value_type 非法: %r'
+                    % (row.get('id'), row.get('value_type'))))
+    if vals is not None:
+        defs_by_id = {str(row.get('id')): row for row in (defs or [])}
+        groups: Dict[Any, List[Dict[str, Any]]] = {}
+        for row in vals:
+            status = str(row.get('status') or 'active').strip().lower()
+            if status != 'active':
+                continue
+            row_id = row.get('id')
+            try:
+                normalize_control_parameter_rank(row.get('specificity_rank'))
+            except ValueError as exc:
+                findings.append(_finding(
+                    'customizing', 'error', 'CONTROL_PARAMETER_RANK_INVALID',
+                    '参数取值 id=%s 的 specificity_rank 非法: %s'
+                    % (row_id, exc)))
+            scope = control_parameter_scope_key(row)
+            tenant = row.get('tenant_id')
+            if tenant is None:
+                tenant = 1
+            key = (str(tenant), str(row.get('control_parameter_id')), scope)
+            groups.setdefault(key, []).append(row)
+            if defs is not None:
+                definition = defs_by_id.get(str(row.get('control_parameter_id')))
+                if definition is None:
+                    findings.append(_finding(
+                        'customizing', 'error', 'CONTROL_PARAMETER_REF_MISSING',
+                        '参数取值 id=%s 引用的参数定义不存在' % row_id))
+                elif str(definition.get('status') or 'active').strip().lower() \
+                        != 'active':
+                    findings.append(_finding(
+                        'customizing', 'error', 'CONTROL_PARAMETER_REF_INACTIVE',
+                        '参数取值 id=%s 引用的参数定义非 active' % row_id))
+                else:
+                    def_tenant = definition.get('tenant_id')
+                    if def_tenant is not None and str(def_tenant) != str(tenant):
+                        findings.append(_finding(
+                            'customizing', 'error',
+                            'CONTROL_PARAMETER_CROSS_TENANT_REF',
+                            '参数取值 id=%s 租户 %s 引用了租户 %s 的参数定义'
+                            % (row_id, tenant, def_tenant)))
+        for key, rows in sorted(groups.items(), key=lambda item: item[0]):
+            if len(rows) > 1:
+                findings.append(_finding(
+                    'customizing', 'error',
+                    'CONTROL_PARAMETER_SCOPE_DUPLICATE',
+                    '同租户同参数同作用域存在多条 active 取值: %s' % (key,),
+                    value_ids=[row.get('id') for row in rows]))
+
+    # billing_pricing_mode 新旧语义报告 / 切换门禁（M9d-4b）
+    try:
+        from meta.services import invoice_pricing_adapter as ipa
+        if data_source is None:
+            from meta.core.decision_runtime import default_meta_data_source
+            data_source = default_meta_data_source()
+        report = ipa.billing_pricing_mode_semantic_report(data_source)
+        diff_count = len(report.get('differences') or [])
+        if report.get('switch_approved'):
+            if diff_count:
+                findings.append(_finding(
+                    'customizing', 'error',
+                    'BILLING_PRICING_MODE_SWITCH_UNSAFE',
+                    'billing_pricing_mode 已切换 canonical 但存在 %d 个语义差异上下文'
+                    % diff_count,
+                    differences=report.get('differences')))
+            adapter_src = Path(ipa.__file__).read_text(encoding='utf-8')
+            if 'def _legacy_value' in adapter_src:
+                findings.append(_finding(
+                    'customizing', 'error',
+                    'BILLING_PRICING_MODE_LEGACY_RETAINED',
+                    'billing_pricing_mode 已切换 canonical 但仍保留旧排序评分函数'))
+        else:
+            findings.append(_finding(
+                'customizing', 'info',
+                'BILLING_PRICING_MODE_SWITCH_PENDING',
+                'billing_pricing_mode 仍使用 legacy 语义（待审计通过后切换）；'
+                '差异上下文数=%d' % diff_count,
+                safe_to_switch=bool(report.get('safe_to_switch')),
+                difference_count=diff_count))
+    except Exception:  # noqa: BLE001 - 适配器不可用时跳过
+        pass
+    return findings
+
+
 _CHECKS = {
     'fact_catalog': audit_fact_catalog,
     'capabilities': audit_capabilities,
@@ -784,6 +1011,7 @@ _CHECKS = {
     'frontend_operators': audit_frontend_operators,
     'metadata_consistency': audit_metadata_consistency,
     'decision_variants': audit_decision_variants,
+    'customizing': audit_customizing_convergence,
 }
 
 

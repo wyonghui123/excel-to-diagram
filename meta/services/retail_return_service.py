@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from meta.core.child_task import ensure_task
 from meta.core.coercion import as_int, as_bool
 from meta.core.guard_support import as_decimal_or_raise
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.sql_predicates import in_clause
 from meta.services import retail_return_posting as posting
 from meta.services.retail_audit import log_retail_event
@@ -132,24 +133,12 @@ def _row(ds: Any, sql: str, params: Sequence[Any],
 
 def _param_raw(ds: Any, store_id: Any, code: str) -> Optional[str]:
     """读控制参数原值（org / store 作用域优先，缺值回落 default_value）。"""
-    sql = (
-        'SELECT v.value AS value, d.default_value AS default_value '
-        'FROM %s d LEFT JOIN %s v ON v.control_parameter_id = d.id '
-        "AND v.status = 'active' AND v.tenant_id = d.tenant_id "
-        'AND (v.org_id = ? OR v.org_id IS NULL) '
-        'WHERE d.code = ? AND d.tenant_id = ? '
-        'ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1'
-        % (PARAM_DEF_TABLE, PARAM_VALUE_TABLE))
-    try:
-        rows = ds.query(sql, [as_int(store_id), code, tenant_id()])
-    except Exception:  # noqa: BLE001 - 精简夹具缺表
+    raw = read_parameter(
+        parameter_data_source(ds), code, None,
+        org_id=store_id, empty_as_default=False)
+    if raw is None or raw == '':
         return None
-    if not rows:
-        return None
-    value = rows[0].get('value')
-    if value in (None, ''):
-        value = rows[0].get('default_value')
-    return None if value in (None, '') else str(value)
+    return str(raw)
 
 
 def _param_bool(ds: Any, store_id: Any, code: str, default: bool = False) -> bool:

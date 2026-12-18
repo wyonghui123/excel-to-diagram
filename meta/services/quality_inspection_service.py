@@ -30,6 +30,7 @@ from meta.services.quality_rollup import (
     set_batch_serials_status,
 )
 from meta.core.coercion import now_str, today_str
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
@@ -252,30 +253,11 @@ class QualityInspectionService:
 
     def no_plan_policy(self, org_id=None) -> str:
         """读取控制参数 quality.inspection.no_plan_policy（组织级优先，默认 block）。"""
-        v_clause, v_extra = tenant_condition(
-            'control_parameter_values', self.conn, column_prefix='v.')
-        d_clause, d_extra = tenant_condition(
-            'control_parameter_defs', self.conn, column_prefix='d.')
-        sql = (
-            'SELECT v.value FROM control_parameter_values v '
-            'JOIN control_parameter_defs d ON d.id = v.control_parameter_id '
-            "WHERE d.code='quality.inspection.no_plan_policy' AND v.status='active' "
-            'AND (v.org_id=? OR v.org_id IS NULL)'
-        )
-        params = [org_id]
-        if v_clause:
-            sql += ' AND ' + v_clause
-            params += v_extra
-        if d_clause:
-            sql += ' AND ' + d_clause
-            params += d_extra
-        sql += ' ORDER BY (v.org_id IS NULL) ASC, v.specificity_rank ASC LIMIT 1'
-        try:
-            row = _row(self.conn, sql, tuple(params))
-        except Exception as exc:  # noqa: BLE001 - 精简库/旧参数表结构
-            logger.debug('[quality] 读取无计划策略失败，回落 block: %s', exc)
-            row = None
-        value = str(row[0]).strip().lower() if row else 'block'
+        raw = read_parameter(
+            parameter_data_source(self.conn),
+            'quality.inspection.no_plan_policy', 'block',
+            org_id=org_id, empty_as_default=True)
+        value = str(raw).strip().lower() if raw is not None else 'block'
         return value if value in ('block', 'warn', 'skip') else 'block'
 
     # ──────────────────────────────────────────────────────────────
