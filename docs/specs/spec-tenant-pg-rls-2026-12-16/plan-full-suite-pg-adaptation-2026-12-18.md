@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **572** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **574** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -435,6 +435,11 @@
 - **范围与过程**：从白名单外 264 个小文件候选（排除 `recruiting/**`、`create_app`、`:memory:`、`sqlite3.connect`）中取 40 个 `service/**`/`unit`/`declaration` 软文件做 PG 试跑，6 个直接通过（`uid_schema_generation` / `view_object_readonly_guard` / `metadata_contract` / `sales_order_defaults` / `aggregate_projection` / `ecommerce_ssot_guard`）。对 `hire_flow`、`consignment_advice_export`、`receipt_quality_hook` 补租户上下文夹具；`quality_fixtures.enable_item_inspection` 的 `is_required` 字面量改 `TRUE`，`quality_inspection_service` 快照/落库 `is_required` 改 Python bool，修复 PG boolean 类型不匹配。
 - **结果**：共 **9 个文件 PG+SQLite 双绿**纳入白名单（上述 6 个 + `hire_flow`、`consignment_advice_export`、`receipt_quality_hook`），SQLite 回归 **58 passed**，**PG 白名单 563 → 572**；`batch_trace` / `hu_cross_org_serial` 仍依赖 `hu_test_doubles.build_db` 裸 sqlite3（禁止驱动），已还原夹具改动；其余候选多为基线漂移（错误码登记 / ratchet 基线 / `memory_template_conn`）或 app 绑定，未纳入。
 
+### P2 第二十六批批次记录（2026-12-18，剩余软文件批量试跑）
+
+- **范围与过程**：从 62 个剩余小文件候选（排除 `create_app` / `:memory:` / `sqlite3` / `memory_template_conn` / `hu_test_doubles` / `shared_app` / `_permission_grant_helpers` 等已知 sqlite-only 夹具）中取 37 个 `service/**` / `unit/**` 文件做 PG 试跑。
+- **结果**：仅 **2 个文件 PG+SQLite 双绿**纳入白名单（`leaf_domain_issue`、`party_module_gate`），SQLite 回归 **12 passed**，**PG 白名单 572 → 574**；其余 35 个失败集中在 sqlite-only 夹具（`memory_template_conn` / `subcontract_fixtures` / `_customer_invoice_helpers`）、`create_app` D-2 绑定、FakeClient/FakeResponse 与基线漂移；剩余软文件收益见底，后续应转向共享夹具迁移。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -467,3 +472,4 @@
 | 2026-12-18 | P2 第二十三批 | 续跑剩余软文件并补 7 个文件租户夹具（1 个触发 architecture.db 守卫还原），13 个 PG+SQLite 双绿纳入白名单（544 → 557），SQLite 回归 51 passed / 1 skipped；招聘目录 345–440s 慢文件与 sqlite-only 夹具候选排除，见 §11 |
 | 2026-12-18 | P2 第二十四批 | 20 小文件 PG 试跑 + 2 个收据文件定向修复（compat 补 `ALTER TABLE` DDL 翻译 / `PRAGMA index_info` / `last_insert_rowid`，`v395` 改用 PRAGMA 判表，`resolve_type` 类型转换与租户夹具），6 个 PG+SQLite 双绿纳入白名单（557 → 563），SQLite 回归 62 passed，见 §11 |
 | 2026-12-18 | P2 第二十五批 | 40 个软文件候选 PG 试跑（6 直接通过）+ 3 个补租户夹具 + `is_required` boolean 兼容修复（`quality_fixtures` / `quality_inspection_service`），9 个 PG+SQLite 双绿纳入白名单（563 → 572），SQLite 回归 58 passed，见 §11 |
+| 2026-12-18 | P2 第二十六批 | 37 个剩余小文件候选 PG 试跑，仅 2 个双绿纳入白名单（572 → 574），SQLite 回归 12 passed；其余为 sqlite-only 夹具 / `create_app` 绑定 / 基线漂移，剩余软文件收益见底，见 §11 |

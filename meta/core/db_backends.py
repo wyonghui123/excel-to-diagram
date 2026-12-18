@@ -1209,6 +1209,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/sales/test_sales_order_defaults.py',
         'meta/tests/service/uid/test_uid_schema_generation.py',
         'meta/tests/service/view/test_view_object_readonly_guard.py',
+        # P2 第二十六批 软文件批量
+        'meta/tests/service/leaf/test_leaf_domain_issue.py',
+        'meta/tests/service/party/test_party_module_gate.py',
     ),
     BACKEND_SQLITE: (),
 })
