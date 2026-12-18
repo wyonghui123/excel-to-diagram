@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  buildCustomizationContext,
   buildDecisionDefinitionPayload,
   buildDecisionTablePayload,
+  buildDecisionVariantPayload,
   normalizeDecisionDependencies,
   normalizeDecisionTableEntries,
   parseJsonField,
@@ -100,6 +102,57 @@ describe('normalizeDecisionDependencies / buildDecisionDefinitionPayload', () =>
       source_kind: 'decision_table',
       source_table_code: 'expense_limit_table',
       dependencies: [{ seq: 2, depends_on_key: 'approval.base' }],
+    })
+  })
+})
+
+describe('buildDecisionVariantPayload / buildCustomizationContext', () => {
+  it('构造决策变体 payload（priority 默认 0、空作用域清理）', () => {
+    const payload = buildDecisionVariantPayload(
+      { rule_key: 'decision_variant:org_limit' },
+      {
+        name: '组织定制',
+        target_type: 'decision_table',
+        base_key: 'base_table',
+        variant_key: 'variant_table',
+        scope_org_id: '10',
+        scope_document_type: '',
+        scope_role_code: null,
+        priority: '',
+        effective_from: '2026-01-01T00:00:00',
+        effective_to: '',
+        version: 'v1',
+      },
+    )
+    expect(payload).toMatchObject({
+      rule_key: 'decision_variant:org_limit',
+      target_type: 'decision_table',
+      base_key: 'base_table',
+      variant_key: 'variant_table',
+      scope_org_id: '10',
+      scope_document_type: '',
+      scope_role_code: '',
+      priority: 0,
+    })
+    expect(() => buildDecisionVariantPayload(
+      { rule_key: 'decision_variant:x' },
+      { priority: 'abc', target_type: 'decision_table' },
+    )).toThrow('priority')
+  })
+
+  it('由 decision_meta.customization.axes 动态构造上下文，空值返回 null', () => {
+    const axes = [
+      { axis: 'org_id', id: 'org_id' },
+      { axis: 'role_code', id: 'role_code' },
+    ]
+    expect(buildCustomizationContext(axes, {})).toBeNull()
+    expect(buildCustomizationContext(axes, {
+      org_id: ' 10 ',
+      role_code: '',
+      effective_at: '2026-01-01T00:00:00',
+    })).toEqual({
+      org_id: '10',
+      effective_at: '2026-01-01T00:00:00',
     })
   })
 })

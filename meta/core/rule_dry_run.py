@@ -438,13 +438,15 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
 # ----------------------------------------------------------------------
 def dry_run_decision_table(compiled: Optional[Mapping[str, Any]],
                            record: Mapping[str, Any], *,
-                           now: Optional[datetime] = None) -> Dict[str, Any]:
+                           now: Optional[datetime] = None,
+                           customization_context: Any = None) -> Dict[str, Any]:
     """用已编译的决策表快照预演求值（纯逻辑，不访问数据库）。"""
     from meta.core.decision_table_compiler import (
         DecisionTableError,
         evaluate_table,
         serialize_evaluation,
     )
+    from meta.core.rule_customization import masked_context_snapshot
 
     if not isinstance(compiled, Mapping) or 'table' not in compiled:
         return {
@@ -453,8 +455,12 @@ def dry_run_decision_table(compiled: Optional[Mapping[str, Any]],
             'selected': [], 'decisions': [], 'explain': [],
             'dry_run': True,
         }
+    eval_context = None
+    if customization_context is not None:
+        eval_context = {'customization_context': customization_context}
     try:
-        raw = evaluate_table(compiled, dict(record or {}), now=now)
+        raw = evaluate_table(
+            compiled, dict(record or {}), context=eval_context, now=now)
     except DecisionTableError as exc:
         return {
             'ok': False, 'code': exc.code, 'message': str(exc),
@@ -463,16 +469,48 @@ def dry_run_decision_table(compiled: Optional[Mapping[str, Any]],
         }
     payload = serialize_evaluation(raw)
     payload.update({'ok': True, 'code': None, 'message': '', 'dry_run': True})
+    snapshot_resolution = compiled.get('customization')
+    if isinstance(snapshot_resolution, Mapping):
+        payload['customization'] = dict(snapshot_resolution)
+    elif customization_context is not None:
+        from meta.core.rule_customization import CustomizationContext
+        from meta.core.tenant_context import current_tenant_id
+        table_code = str((compiled.get('table') or {}).get('code') or '')
+        context_snapshot = masked_context_snapshot(
+            CustomizationContext.from_context(
+                customization_context,
+                tenant_id=current_tenant_id()))
+        payload['customization'] = {
+            'target_type': 'decision_table',
+            'base_key': table_code,
+            'resolved_key': table_code,
+            'matched': False,
+            'matched_variant_id': None,
+            'matched_variant_code': None,
+            'specificity': [],
+            'priority': None,
+            'candidates': [],
+            'context': context_snapshot,
+            'ambiguous': False,
+        }
     return payload
 
 
 def dry_run_decision_definition(snapshot: Optional[Mapping[str, Any]],
                                 record: Optional[Mapping[str, Any]],
-                                now: Any = None) -> Dict[str, Any]:
+                                now: Any = None,
+                                customization_context: Any = None
+                                ) -> Dict[str, Any]:
     """命名决策纯快照试算（零 DB 写；缺依赖/定义快照返回 missing_context）。"""
     from meta.core.decision_runtime import (
         DecisionRuntime,
         DecisionRuntimeError,
+    )
+    from meta.core.rule_customization import (
+        VariantResolution,
+        VariantResolutionError,
+        masked_context_snapshot,
+        resolve_variant_rows,
     )
 
     key = str((snapshot or {}).get('key') or '').strip() if isinstance(
@@ -493,9 +531,61 @@ def dry_run_decision_definition(snapshot: Optional[Mapping[str, Any]],
         definitions=list(definitions),
         dependencies=dict(dependencies),
         table_service=(snapshot or {}).get('table_service'))
+    resolved_key = key
+    resolution: Any = (snapshot or {}).get('customization')
+    variants = (snapshot or {}).get('variants')
+    if (resolution is None and customization_context is not None
+            and isinstance(variants, list)):
+        definition_keys = set()
+        for item in definitions or []:
+            if isinstance(item, Mapping):
+                item_key = str(item.get('key') or '').strip()
+                if item_key:
+                    definition_keys.add(item_key)
+        try:
+            resolution = resolve_variant_rows(
+                'decision_definition', key, customization_context, variants,
+                target_available=lambda target: target in definition_keys)
+        except VariantResolutionError as exc:
+            return {
+                'ok': False,
+                'status': 'error',
+                'code': exc.code,
+                'dry_run': True,
+                'key': key,
+                'reason': exc.message,
+            }
+    if isinstance(resolution, VariantResolution):
+        resolved_key = resolution.resolved_key
+        customization_payload: Any = resolution.to_dict()
+    elif isinstance(resolution, Mapping):
+        resolved_key = str(resolution.get('resolved_key') or key)
+        customization_payload = dict(resolution)
+    elif customization_context is not None:
+        from meta.core.rule_customization import CustomizationContext
+        from meta.core.tenant_context import current_tenant_id
+        customization_payload = {
+            'target_type': 'decision_definition',
+            'base_key': key,
+            'resolved_key': resolved_key,
+            'matched': False,
+            'matched_variant_id': None,
+            'matched_variant_code': None,
+            'specificity': [],
+            'priority': None,
+            'candidates': [],
+            'context': masked_context_snapshot(
+                CustomizationContext.from_context(
+                    customization_context,
+                    tenant_id=current_tenant_id())),
+            'ambiguous': False,
+        }
+    else:
+        customization_payload = None
     try:
         evaluated = runtime.evaluate(
-            key, dict(record or {}), now=now)
+            resolved_key, dict(record or {}), now=now,
+            customization_context=customization_context)
     except DecisionRuntimeError as exc:
         return {
             'ok': False,
@@ -505,7 +595,7 @@ def dry_run_decision_definition(snapshot: Optional[Mapping[str, Any]],
             'key': key,
             'reason': exc.message,
         }
-    return {
+    result = {
         'ok': True,
         'status': 'ok',
         'dry_run': True,
@@ -517,6 +607,11 @@ def dry_run_decision_definition(snapshot: Optional[Mapping[str, Any]],
         'warnings': evaluated.get('warnings') or [],
         'unmatched_reason': evaluated.get('unmatched_reason') or '',
     }
+    if resolved_key != key:
+        result['resolved_key'] = resolved_key
+    if customization_payload is not None:
+        result['customization'] = customization_payload
+    return result
 
 
 # ----------------------------------------------------------------------
@@ -539,6 +634,7 @@ def simulate(object_type: str, action: Optional[str] = None, *,
              transitions: Optional[Iterable[Any]] = None,
              decision_table: Optional[Mapping[str, Any]] = None,
              decision_definition: Optional[Mapping[str, Any]] = None,
+             customization_context: Any = None,
              now: Optional[datetime] = None) -> Dict[str, Any]:
     """给定对象 + 动作 + 快照，聚合返回各规则预演结果（全部无副作用）。"""
     result: Dict[str, Any] = {'object_type': object_type, 'dry_run': True}
@@ -561,7 +657,8 @@ def simulate(object_type: str, action: Optional[str] = None, *,
                 and ('definitions' in decision_definition
                      or 'key' in decision_definition)):
             decision_result = dry_run_decision_definition(
-                decision_definition, record or {}, now=now)
+                decision_definition, record or {}, now=now,
+                customization_context=customization_context)
             result['decision_definition'] = decision_result
             if decision_result.get('ok'):
                 mapping: Dict[str, Any] = {}
@@ -580,10 +677,12 @@ def simulate(object_type: str, action: Optional[str] = None, *,
         object_type, record or {}, policies=policies,
         trigger_action=trigger_action, now=now,
         decision_context=approval_decision_context,
+        customization_context=customization_context,
     )
     if decision_table is not None:
         result['decision_table'] = dry_run_decision_table(
-            decision_table, record or {}, now=now)
+            decision_table, record or {}, now=now,
+            customization_context=customization_context)
     if field_id:
         state = field_state if field_state is not None else (record or {}).get('status')
         result['field_policy'] = dry_run_field_policy(

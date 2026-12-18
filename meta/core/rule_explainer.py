@@ -31,7 +31,8 @@ def _envelope(scenario: str, decision: str, *, rule_id: Optional[str] = None,
               source: str = 'code', reason: str = '',
               factors: Optional[Dict[str, Any]] = None,
               detail: Optional[Dict[str, Any]] = None,
-              elapsed_ms: float = 0.0, ok: bool = True) -> Dict[str, Any]:
+              elapsed_ms: float = 0.0, ok: bool = True,
+              customization: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     envelope = {
         'ok': ok,
         'scenario': scenario,
@@ -44,6 +45,8 @@ def _envelope(scenario: str, decision: str, *, rule_id: Optional[str] = None,
     }
     if detail is not None:
         envelope['detail'] = detail
+    if customization is not None:
+        envelope['customization'] = customization
     return envelope
 
 
@@ -285,7 +288,8 @@ def _explain_approval(object_type: str, record_id: Any,
 
 def _explain_decision_table(object_type: str, table_code: Optional[str],
                             data: Optional[Dict[str, Any]],
-                            data_source: Any) -> Dict[str, Any]:
+                            data_source: Any,
+                            customization_context: Any = None) -> Dict[str, Any]:
     from meta.core.rule_keys import decision_table_key
     from meta.services.decision_table_service import (
         DecisionTableError,
@@ -310,12 +314,14 @@ def _explain_decision_table(object_type: str, table_code: Optional[str],
     matched_item = None
     for code in codes:
         try:
-            item = service.evaluate(code, record)
+            item = service.evaluate(
+                code, record, customization_context=customization_context)
         except DecisionTableError as exc:
             return _envelope(
                 'decision_table', 'error', source='db', ok=False,
                 rule_id=decision_table_key(code),
-                reason='[%s] %s' % (exc.code, exc.message),
+                reason='[%s] %s' % (
+                    exc.code, getattr(exc, 'message', str(exc))),
                 factors={'table_code': code, 'record': record})
         evaluated_items.append(item)
         if matched_item is None and item.get('decision') != 'not_matched':
@@ -338,12 +344,14 @@ def _explain_decision_table(object_type: str, table_code: Optional[str],
             'unmatched_reason': chosen.get('unmatched_reason') or '',
             'tables': [item.get('table_code') for item in evaluated_items],
         },
+        customization=chosen.get('customization'),
     )
 
 
 def _explain_decision_definition(object_type: str, decision_key: Optional[str],
                                  data: Optional[Dict[str, Any]],
-                                 data_source: Any) -> Dict[str, Any]:
+                                 data_source: Any,
+                                 customization_context: Any = None) -> Dict[str, Any]:
     from meta.core.decision_runtime import (
         DecisionRuntime,
         DecisionRuntimeError,
@@ -360,22 +368,27 @@ def _explain_decision_definition(object_type: str, decision_key: Optional[str],
     runtime = DecisionRuntime(
         ds=data_source or default_meta_data_source())
     try:
-        evaluated = runtime.evaluate(key, dict(data or {}))
+        evaluated = runtime.evaluate(
+            key, dict(data or {}),
+            customization_context=customization_context)
     except DecisionRuntimeError as exc:
         return _envelope(
             'decision_definition', 'error', source='db', ok=False,
             rule_id=decision_definition_key(key),
-            reason='[%s] %s' % (exc.code, exc.message),
+            reason='[%s] %s' % (
+                exc.code, getattr(exc, 'message', str(exc))),
             factors={'decision_key': key, 'object_type': object_type})
     matched = bool(evaluated.get('matched'))
+    resolved_key = str(evaluated.get('decision_key') or key)
     return _envelope(
         'decision_definition', 'applied' if matched else 'not_matched',
-        rule_id=decision_definition_key(key),
+        rule_id=decision_definition_key(resolved_key),
         source='db',
         reason=str(evaluated.get('unmatched_reason') or ''),
         factors={
             'object_type': object_type,
             'decision_key': key,
+            'resolved_key': resolved_key,
             'matched': matched,
             'decision': evaluated.get('decision'),
             'outputs': evaluated.get('outputs') or {},
@@ -383,6 +396,7 @@ def _explain_decision_definition(object_type: str, decision_key: Optional[str],
             'warnings': evaluated.get('warnings') or [],
             'unmatched_reason': evaluated.get('unmatched_reason') or '',
         },
+        customization=evaluated.get('customization'),
     )
 
 
@@ -396,7 +410,8 @@ def explain(object_type: str, scenario: str, *,
             to_state: Any = None,
             table_code: Optional[str] = None,
             decision_key: Optional[str] = None,
-            data_source: Any = None) -> Dict[str, Any]:
+            data_source: Any = None,
+            customization_context: Any = None) -> Dict[str, Any]:
     """解释一次规则决策；非法入参抛 ``ValueError``（API 层转 400）。"""
     if scenario not in SCENARIOS:
         raise ValueError(f'scenario 非法: {scenario!r}')
@@ -414,10 +429,12 @@ def explain(object_type: str, scenario: str, *,
             object_type, state_field, from_state, to_state)
     elif scenario == 'decision_table':
         result = _explain_decision_table(
-            object_type, table_code, data, data_source)
+            object_type, table_code, data, data_source,
+            customization_context=customization_context)
     elif scenario == 'decision_definition':
         result = _explain_decision_definition(
-            object_type, decision_key, data, data_source)
+            object_type, decision_key, data, data_source,
+            customization_context=customization_context)
     else:
         result = _explain_approval(object_type, record_id, data_source)
 

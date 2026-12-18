@@ -937,6 +937,94 @@ def _decision_definition_descriptors(
     return items
 
 
+def _decision_variant_descriptors(
+        *, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """决策变体目录（真源 decision_variants；spec-rule-model §15.1.4）。"""
+    from meta.core.rule_keys import decision_variant_key
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    data_source = _meta_db()
+    try:
+        rows = tenant_scoped_query(
+            data_source,
+            'SELECT * FROM decision_variants ORDER BY code ASC, id DESC',
+            ()) or []
+    except Exception as exc:  # noqa: BLE001
+        raise RuleCatalogError(str(exc)) from exc
+    chosen: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        code = str(row.get('code') or '')
+        if not code:
+            continue
+        status = str(row.get('status') or '')
+        current = chosen.get(code)
+        if current is None:
+            chosen[code] = row
+        elif include_draft and status == 'draft':
+            chosen[code] = row
+        elif not include_draft and status == 'active':
+            chosen[code] = row
+        elif (current.get('status') == 'inactive'
+              and status in ('draft', 'active')):
+            chosen[code] = row
+    items: List[Dict[str, Any]] = []
+    for code in sorted(chosen):
+        row = chosen[code]
+        status = str(row.get('status') or 'active')
+        if not include_draft and status != 'active':
+            continue
+        try:
+            priority = int(row.get('priority') or 0)
+        except (TypeError, ValueError):
+            priority = 0
+        detail = {
+            'code': code,
+            'target_type': str(row.get('target_type') or ''),
+            'base_key': str(row.get('base_key') or ''),
+            'variant_key': str(row.get('variant_key') or ''),
+            'scope_org_id': row.get('scope_org_id') or '',
+            'scope_document_type': row.get('scope_document_type') or '',
+            'scope_role_code': row.get('scope_role_code') or '',
+            'priority': priority,
+            'effective_from': str(row.get('effective_from') or ''),
+            'effective_to': str(row.get('effective_to') or ''),
+            'status': status,
+            'version': str(row.get('version') or ''),
+            'previous_ids': row.get('previous_ids'),
+            'declared_at': 'decision_variants',
+            'tenant_id': row.get('tenant_id'),
+        }
+        items.append(_descriptor(
+            'decision_variant',
+            decision_variant_key(code),
+            str(row.get('name') or code),
+            rule_type='decision_variant',
+            scope_bo=str(row.get('base_key') or ''),
+            factors={
+                'target_type': detail['target_type'],
+                'base_key': detail['base_key'],
+                'variant_key': detail['variant_key'],
+                'scope_org_id': detail['scope_org_id'],
+                'scope_document_type': detail['scope_document_type'],
+                'scope_role_code': detail['scope_role_code'],
+                'priority': priority,
+            },
+            configurable=True,
+            publishable=True,
+            status=status,
+            version=detail['version'],
+            priority=priority,
+            effective_from=detail['effective_from'],
+            effective_to=detail['effective_to'],
+            enabled=True,
+            source_tags=['decision_variant', 'tenant'],
+            detail=detail,
+            layer='L1',
+            links=links_for('decision_variant', status),
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -950,6 +1038,7 @@ _ADAPTERS = {
     'contract_clause': _contract_clause_descriptors,
     'decision_table': _decision_table_descriptors,
     'decision_definition': _decision_definition_descriptors,
+    'decision_variant': _decision_variant_descriptors,
 }
 
 
@@ -1022,6 +1111,10 @@ class RuleCatalogService:
         from meta.core.rule_decisions import DECISION_TABLE_OUTPUT_SEVERITIES
         from meta.core.rule_hit_policy import HIT_POLICIES
 
+        from meta.core import rule_customization as rc
+        from meta.core.schema_metadata import schema_field_labels
+
+        variant_labels = schema_field_labels('decision_variant')
         config['decision_meta'] = {
             'decision_types': list(MVP_DECISION_TYPES),
             'output_severities': list(DECISION_TABLE_OUTPUT_SEVERITIES),
@@ -1030,6 +1123,29 @@ class RuleCatalogService:
             'row_order': list(ROW_ORDER),
             'source_kinds': list(VALID_SOURCE_KINDS),
             'rule_types': list(RULE_TYPES),
+            # [spec-rule-model M9a-3] 定制上下文元数据由 rule_customization owner 派生
+            'customization': {
+                'axes': [
+                    {
+                        'axis': spec.axis,
+                        'id': spec.axis,
+                        'scope_column': spec.scope_column,
+                        'context_fact': spec.context_fact,
+                        'data_type': spec.data_type,
+                        'specificity_rank': spec.specificity_rank,
+                        'label_key': spec.label_key,
+                        'label': variant_labels.get(
+                            spec.scope_column, spec.axis),
+                    }
+                    for spec in rc.AXIS_SPECS
+                ],
+                'specificity_order': list(rc.SPECIFICITY_ORDER),
+                'target_types': list(rc.VARIANT_TARGET_TYPES),
+                'context_facts': [
+                    spec['field_id'] for spec in rc.context_fact_specs()],
+                'effective_at_fact': 'context.effective_at',
+                'fields': variant_labels,
+            },
         }
         # [规则中心 UI 下沉 2026-11-17] P2 标记由动作清单派生，前端不再硬编码动作名。
         for tab in (config.get('tabs') or []):

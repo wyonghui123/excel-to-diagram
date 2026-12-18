@@ -5,7 +5,41 @@
         <el-input v-model="form.name" clearable />
       </el-form-item>
 
-      <template v-if="target === 'decision_table'">
+      <template v-if="target === 'decision_variant'">
+        <el-form-item :label="labelOf('target_type')">
+          <el-select v-model="form.target_type" class="full-width">
+            <el-option
+              v-for="option in variantTargetTypes"
+              :key="option"
+              :label="option"
+              :value="option"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="labelOf('base_key')">
+          <el-input v-model="form.base_key" clearable />
+        </el-form-item>
+        <el-form-item :label="labelOf('variant_key')">
+          <el-input v-model="form.variant_key" clearable />
+        </el-form-item>
+        <el-form-item
+          v-for="axis in customizationAxes"
+          :key="axis.axis"
+          :label="axisLabel(axis)"
+        >
+          <el-input v-model="form[axis.scope_column]" clearable />
+        </el-form-item>
+        <el-form-item :label="labelOf('priority')">
+          <el-input-number
+            v-model="form.priority"
+            :step="1"
+            size="small"
+            controls-position="right"
+          />
+        </el-form-item>
+      </template>
+
+      <template v-else-if="target === 'decision_table'">
         <el-form-item :label="labelOf('scope_bo')">
           <el-input v-model="form.object_id" clearable />
         </el-form-item>
@@ -31,7 +65,7 @@
         </el-form-item>
       </template>
 
-      <template v-else>
+      <template v-else-if="target === 'decision_definition'">
         <el-form-item :label="labelOf('source_kind')">
           <el-select v-model="form.source_kind" class="full-width">
             <el-option
@@ -75,7 +109,7 @@
       <el-form-item :label="labelOf('effective_to')">
         <el-input v-model="form.effective_to" clearable />
       </el-form-item>
-      <el-form-item :label="labelOf('description')">
+      <el-form-item v-if="target !== 'decision_variant'" :label="labelOf('description')">
         <el-input v-model="form.description" type="textarea" :rows="2" />
       </el-form-item>
     </el-form>
@@ -138,7 +172,7 @@
       </el-table>
     </template>
 
-    <template v-else>
+    <template v-else-if="target === 'decision_definition'">
       <div class="matrix-toolbar">
         <h5>{{ labelOf('dependency_count') }}</h5>
         <el-button size="small" type="primary" @click="addDependency">
@@ -175,12 +209,13 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { createRuleDraft } from '@/services/domain/X1/ruleCenterService'
 import {
   buildDecisionDefinitionPayload,
   buildDecisionTablePayload,
+  buildDecisionVariantPayload,
   normalizeDecisionDependencies,
   normalizeDecisionTableEntries,
 } from '@/views/RuleCenter/decisionConfig'
@@ -216,13 +251,26 @@ const form = reactive({
   effective_from: detail.effective_from || props.row?.effective_from || '',
   effective_to: detail.effective_to || props.row?.effective_to || '',
   description: detail.description || '',
+  target_type: detail.target_type || rowFactors.target_type || 'decision_table',
+  base_key: detail.base_key || rowFactors.base_key || '',
+  variant_key: detail.variant_key || rowFactors.variant_key || '',
+  scope_org_id: detail.scope_org_id ?? rowFactors.scope_org_id ?? '',
+  scope_document_type: detail.scope_document_type ?? rowFactors.scope_document_type ?? '',
+  scope_role_code: detail.scope_role_code ?? rowFactors.scope_role_code ?? '',
+  priority: Number(detail.priority ?? rowFactors.priority ?? 0),
 })
 
 const entries = ref(normalizeDecisionTableEntries(detail))
 const dependencies = ref(normalizeDecisionDependencies(detail))
+const customizationAxes = computed(() => props.meta?.customization?.axes || [])
+const variantTargetTypes = computed(() => props.meta?.customization?.target_types || [])
 
 function labelOf(key) {
   return props.labels[key] || key
+}
+
+function axisLabel(axis) {
+  return props.labels[axis.label_key] || axis.label || axis.axis
 }
 
 function addEntry() {
@@ -243,6 +291,9 @@ function addDependency() {
 }
 
 function buildPayload() {
+  if (props.target === 'decision_variant') {
+    return buildDecisionVariantPayload(props.row, form)
+  }
   if (props.target === 'decision_table') {
     return buildDecisionTablePayload(props.row, form, entries.value)
   }

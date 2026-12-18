@@ -204,7 +204,7 @@ SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
     'line_type', 'state_machine', 'numbering', 'validation', 'notification',
     'integration', 'reverse_contract', 'contract_clause',
-    'decision_table', 'decision_definition',
+    'decision_table', 'decision_definition', 'decision_variant',
 )
 
 # 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载；
@@ -217,7 +217,8 @@ SOURCE_CARRIERS: Mapping[str, str] = {
 
 # 只读目录来源：有统一读取 adapter（规则中心可见），但不参与 trace 求值。
 # 与 SOURCE_CARRIERS 的区别：它的载体不是任何 instrumented 场景，故单独登记。
-READ_ONLY_SOURCES: Tuple[str, ...] = ('numbering', 'reverse_contract')
+READ_ONLY_SOURCES: Tuple[str, ...] = (
+    'numbering', 'reverse_contract', 'decision_variant')
 
 # 全部载体：显式顺序 + 注册表场景引入的新载体
 SOURCES: Tuple[str, ...] = tuple(dict.fromkeys(
@@ -300,6 +301,14 @@ _SOURCE_CAPABILITY_OVERRIDES: Dict[str, Dict[str, object]] = {
         'explain_reason': '只读逆向契约索引，执行方为服务层',
         'simulate_supported': False,
         'simulate_reason': '只读逆向契约索引，执行方为服务层',
+    },
+    # [spec-rule-model M9a-3 2026-12-18] 决策变体：governance 目录来源，
+    # 求值经决策表/命名决策 + customization_context 解析，不单列 trace 场景。
+    'decision_variant': {
+        'explain_supported': False,
+        'explain_reason': '决策变体通过 decision_table / decision_definition 上下文试算与 explain 展示',
+        'simulate_supported': False,
+        'simulate_reason': '决策变体通过 decision_table / decision_definition 试算传入 customization_context',
     },
 }
 

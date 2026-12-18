@@ -71,6 +71,8 @@ def test_decision_sources_closed_across_registries(service):
     assert set(_ADAPTERS) == set(RULE_SOURCES) - covered_by_bo
     assert {'decision_table', 'decision_definition'} <= set(_ADAPTERS)
     assert {'decision_table', 'decision_definition'} <= view_sources
+    assert 'decision_variant' in _ADAPTERS
+    assert 'decision_variant' in view_sources
 
 
 def test_view_config_is_closed_against_code_declarations(service):
@@ -102,8 +104,32 @@ def test_view_config_is_closed_against_code_declarations(service):
     tabs = {tab['id']: tab for tab in config['tabs']}
     assert tabs['decision_table']['sources'] == ['decision_table']
     assert tabs['decision_definition']['sources'] == ['decision_definition']
+    assert tabs['decision_variant']['sources'] == ['decision_variant']
     assert {'table_code', 'decision_key', 'data_json'} <= set(
         config['simulate']['fields'])
+
+    # M9a-3：变体元数据由 rule_customization owner 与 schema 标签派生
+    from meta.core import rule_customization as rc
+    from meta.core.schema_metadata import schema_field_labels
+
+    customization = decision_meta['customization']
+    variant_labels = schema_field_labels('decision_variant')
+    assert [axis['axis'] for axis in customization['axes']] == list(
+        rc.CUSTOMIZATION_AXES)
+    assert [axis['scope_column'] for axis in customization['axes']] == [
+        spec.scope_column for spec in rc.AXIS_SPECS]
+    assert customization['specificity_order'] == list(rc.SPECIFICITY_ORDER)
+    assert customization['target_types'] == list(rc.VARIANT_TARGET_TYPES)
+    assert customization['context_facts'] == [
+        spec['field_id'] for spec in rc.context_fact_specs()]
+    assert customization['effective_at_fact'] == 'context.effective_at'
+    assert customization['fields'] == variant_labels
+    for column in tabs['decision_variant']['columns']:
+        if column in variant_labels:
+            assert config['column_labels'][column] == variant_labels[column]
+    assert 'decision_variant' in config['filter_options']['source']
+    assert 'decision_variant' in config['filter_options']['rule_type']
+    assert config['simulate']['hints'].get('table_code') is not None
 
     options = config['filter_options']
     assert options['source'] == list(rule_keys.RULE_SOURCES)

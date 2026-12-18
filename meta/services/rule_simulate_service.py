@@ -59,6 +59,9 @@ def invalidate_simulate_cache() -> None:
 class RuleSimulateService:
     """规则试算（只读）。"""
 
+    def __init__(self, data_source: Any = None):
+        self._data_source = data_source
+
     def simulate(self, scenario: str, *,
                  factors: Optional[Dict[str, Any]] = None,
                  record_id: Any = None,
@@ -71,6 +74,7 @@ class RuleSimulateService:
                  to_state: Any = None,
                  table_code: Optional[str] = None,
                  decision_key: Optional[str] = None,
+                 customization_context: Any = None,
                  now: Any = None) -> Dict[str, Any]:
         started = time.perf_counter()
         if not scenario:
@@ -111,22 +115,27 @@ class RuleSimulateService:
                 DecisionTableNotFound,
                 DecisionTableService,
             )
+            simulate_kwargs: Dict[str, Any] = {
+                'record': dict(data or {}), 'config_mode': mode, 'now': now}
+            if customization_context is not None:
+                simulate_kwargs['customization_context'] = customization_context
             try:
-                detail = DecisionTableService().simulate(
-                    str(code), record=dict(data or {}), config_mode=mode,
-                    now=now)
+                detail = DecisionTableService(self._data_source).simulate(
+                    str(code), **simulate_kwargs)
             except DecisionTableNotFound as exc:
                 raise RuleSimulateError(str(exc)) from exc
             except DecisionTableError as exc:
                 raise RuleSimulateError(str(exc)) from exc
             elapsed = (time.perf_counter() - started) * 1000
+            resolved_table_code = str(detail.get('table_code') or code)
             result = {
                 'ok': True,
                 'status': 'ok',
                 'scenario': 'decision_table',
                 'config_mode': mode,
                 'source': 'db:decision_tables',
-                'rule_id': decision_table_key(str(code)),
+                'table_code': resolved_table_code,
+                'rule_id': decision_table_key(resolved_table_code),
                 'reason': detail.get('unmatched_reason') or '',
                 'factors': dict(factors or {}),
                 'candidates': detail.get('candidates') or [],
@@ -148,6 +157,10 @@ class RuleSimulateService:
                     detail if mode == 'draft' else None),
                 'diff': detail.get('diff') or [],
             }
+            if detail.get('customization') is not None:
+                result['customization'] = detail.get('customization')
+                result['requested_table_code'] = detail.get(
+                    'requested_table_code', str(code))
             return result
 
         if scenario == 'decision_definition':
@@ -163,10 +176,15 @@ class RuleSimulateService:
                     default_meta_data_source,
                 )
                 from meta.core.rule_keys import decision_definition_key
-                runtime = DecisionRuntime(ds=default_meta_data_source())
+                runtime = DecisionRuntime(
+                    ds=self._data_source or default_meta_data_source())
+                runtime_kwargs: Dict[str, Any] = {'now': now}
+                if customization_context is not None:
+                    runtime_kwargs['customization_context'] = (
+                        customization_context)
                 try:
                     evaluated = runtime.evaluate(
-                        str(key), dict(data or {}), now=now)
+                        str(key), dict(data or {}), **runtime_kwargs)
                 except DecisionRuntimeError as exc:
                     raise RuleSimulateError(
                         '[%s] %s' % (exc.code, exc.message)) from exc
@@ -214,6 +232,8 @@ class RuleSimulateService:
                     'draft': None,
                     'diff': [],
                 }
+                if evaluated.get('customization') is not None:
+                    result['customization'] = evaluated.get('customization')
                 return result
 
         delegated = scenario not in (
@@ -783,8 +803,10 @@ def _trace_id() -> str:
 _simulator: Optional[RuleSimulateService] = None
 
 
-def get_rule_simulate_service() -> RuleSimulateService:
+def get_rule_simulate_service(data_source: Any = None) -> RuleSimulateService:
     global _simulator
+    if data_source is not None:
+        return RuleSimulateService(data_source=data_source)
     if _simulator is None:
         _simulator = RuleSimulateService()
     return _simulator

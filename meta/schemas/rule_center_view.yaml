@@ -51,6 +51,9 @@ sources:
   # [spec-rule-model M5 2026-12-18] 命名决策定义
   - id: decision_definition
     label: 命名决策
+  # [spec-rule-model M9a-3 2026-12-18] 决策变体（上下文定制路由）
+  - id: decision_variant
+    label: 决策变体
 
 # 列/筛选的展示文案（前端壳只读这里的映射，不得在组件内写死中文）
 column_labels:
@@ -96,6 +99,14 @@ column_labels:
   dependency_count: 依赖数
   table_code: 决策表编码
   decision_key: 命名决策键
+  # [spec-rule-model M9a-3] 决策变体列标签（与 schema decision_variant 字段契约一致）
+  target_type: 目标类型
+  base_key: 基准目标键
+  variant_key: 变体目标键
+  scope_org_id: 组织范围
+  scope_document_type: 单据类型范围
+  scope_role_code: 角色范围
+  effective_at: 生效时间
   data_json: 单据数据（JSON）
   owner: 负责人
   description: 说明
@@ -157,7 +168,7 @@ tabs:
     label: 全部规则
     default: true
     # 表格页签覆盖全部已接入来源（state_machine / numbering 自 2026-11-16 起有只读入口）
-    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract, contract_clause, decision_table, decision_definition]
+    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract, contract_clause, decision_table, decision_definition, decision_variant]
     columns: [rule_key, name, rule_type, source, scope_bo, factors, configurable, status, updated_at]
     filters: [domain, rule_type, source, configurable, status, keyword]
     actions: [detail, edit, view_source, simulate, copy_key]
@@ -208,6 +219,14 @@ tabs:
     sources: [decision_definition]
     columns: [rule_key, name, scope_bo, source_kind, source_table_code, dependency_count, status, version, updated_at]
     filters: [scope_bo, status, keyword]
+    actions: [detail, edit, simulate, copy_key]
+
+  # [spec-rule-model M9a-3 2026-12-18] 决策变体：作用域/优先级/生效期/目标；上下文试算在试算页签
+  - id: decision_variant
+    label: 决策变体
+    sources: [decision_variant]
+    columns: [rule_key, name, target_type, base_key, variant_key, priority, status, version, updated_at]
+    filters: [status, keyword]
     actions: [detail, edit, simulate, copy_key]
 
   - id: validation
@@ -508,6 +527,8 @@ trace:
     column_required: 请填写 {field}
     add_row: 新增行
     delete: 删除
+    # [spec-rule-model M9a-3] 决策变体上下文试算输入（轴由 decision_meta.customization.axes 下发）
+    customization_context: 定制上下文
     # 配置变更动作 → 展示文案
     action_labels:
       SAVE: 保存草稿

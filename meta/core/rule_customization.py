@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -372,6 +372,7 @@ _VARIANT_CODE_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 _VARIANT_DEF_KEY_RE = re.compile(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$')
 
 _CUSTOMIZATION_CACHE_GENERATION = 0
+_VARIANT_RESOLUTION_CACHE: Dict[Tuple[Any, ...], 'VariantResolution'] = {}
 
 
 def customization_cache_generation() -> int:
@@ -383,7 +384,13 @@ def invalidate_customization_cache() -> int:
     """失效定制/变体解析缓存（由发布服务等写路径调用）。"""
     global _CUSTOMIZATION_CACHE_GENERATION
     _CUSTOMIZATION_CACHE_GENERATION += 1
+    _VARIANT_RESOLUTION_CACHE.clear()
     return _CUSTOMIZATION_CACHE_GENERATION
+
+
+def clear_variant_resolution_cache() -> None:
+    """清空变体解析缓存但不变更代数（测试隔离用）。"""
+    _VARIANT_RESOLUTION_CACHE.clear()
 
 
 def variant_scope_key(scope: Mapping[str, Any]) -> Tuple[Tuple[str, str], ...]:
@@ -520,3 +527,319 @@ def validate_variant_payload(
             RULE_VARIANT_SCOPE_INVALID,
             'effective_from 必须早于 effective_to'))
     return errors
+
+
+# ---------------------------------------------------------------------------
+# 决策变体解析（§15.1.3 / M9a-3）
+# ---------------------------------------------------------------------------
+
+class VariantResolutionError(ValueError):
+    """变体解析 fail-closed 错误（带 owner 错误码）。"""
+
+    def __init__(self, message: str, *,
+                 code: str = RULE_VARIANT_TARGET_UNAVAILABLE):
+        self.code = code
+        self.message = message
+        super().__init__('[%s] %s' % (code, message))
+
+
+@dataclass(frozen=True)
+class VariantResolution:
+    """变体解析结果（explain / trace / simulate 共用信封）。"""
+
+    target_type: str
+    base_key: str
+    resolved_key: str
+    matched_variant_id: Optional[Any] = None
+    matched_variant_code: Optional[str] = None
+    specificity: Tuple[str, ...] = ()
+    priority: Optional[int] = None
+    candidates: Tuple[Dict[str, Any], ...] = field(default_factory=tuple)
+    context: Dict[str, Any] = field(default_factory=dict)
+    ambiguous: bool = False
+
+    @property
+    def matched(self) -> bool:
+        return self.matched_variant_id is not None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'target_type': self.target_type,
+            'base_key': self.base_key,
+            'resolved_key': self.resolved_key,
+            'matched_variant_id': self.matched_variant_id,
+            'matched_variant_code': self.matched_variant_code,
+            'matched': self.matched,
+            'specificity': list(self.specificity),
+            'priority': self.priority,
+            'candidates': [dict(item) for item in self.candidates],
+            'context': dict(self.context),
+            'ambiguous': bool(self.ambiguous),
+        }
+
+
+def _variant_target_active(data_source: Any, target_type: str,
+                           key: str) -> bool:
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    spec = {
+        'decision_table': ('decision_tables', 'code'),
+        'decision_definition': ('decision_definitions', 'key'),
+    }.get(target_type)
+    if not spec:
+        return False
+    table, column = spec
+    try:
+        rows = tenant_scoped_query(
+            data_source,
+            "SELECT status FROM %s WHERE %s = ? AND status = 'active'"
+            % (table, column), (key,)) or []
+    except Exception:  # noqa: BLE001 - 目标表不可用按 fail-closed
+        return False
+    return bool(rows)
+
+
+def _variant_effective_ok(row: Mapping[str, Any],
+                          effective_at: Optional[datetime]) -> bool:
+    start = _comparable_time(row.get('effective_from'))
+    end = _comparable_time(row.get('effective_to'))
+    if effective_at is None:
+        return start is None and end is None
+    if start is not None and effective_at < start:
+        return False
+    if end is not None and not (effective_at < end):
+        return False
+    return True
+
+
+def _variant_specificity_axes(scope: Mapping[str, Any]) -> Tuple[str, ...]:
+    axes: List[str] = []
+    for axis in SPECIFICITY_ORDER:
+        spec = _CONTEXT_AXIS_SPECS_BY_AXIS[axis]
+        if not _is_wildcard(_scope_value(scope, spec)):
+            axes.append(axis)
+    return tuple(axes)
+
+
+def _variant_rank_key(row: Mapping[str, Any]) -> Tuple[Any, ...]:
+    try:
+        priority = int(row.get('priority')
+                       if row.get('priority') not in (None, '') else 0)
+    except (TypeError, ValueError):
+        priority = 0
+    start = _comparable_time(row.get('effective_from'))
+    time_rank = (1, start) if start is not None else (0, datetime.min)
+    try:
+        row_id = int(row.get('id') or 0)
+    except (TypeError, ValueError):
+        row_id = 0
+    return (specificity_key(row), priority, time_rank, row_id)
+
+
+def _same_tie_rank(first: Mapping[str, Any],
+                   second: Mapping[str, Any]) -> bool:
+    if specificity_key(first) != specificity_key(second):
+        return False
+    first_priority = _variant_rank_key(first)[1]
+    second_priority = _variant_rank_key(second)[1]
+    if first_priority != second_priority:
+        return False
+    return _comparable_time(first.get('effective_from')) == \
+        _comparable_time(second.get('effective_from'))
+
+
+def variants_ambiguous(first: Mapping[str, Any],
+                       second: Mapping[str, Any]) -> bool:
+    """同作用域/同 priority/同 effective_from 的 active 变体歧义对。"""
+    return variants_conflict(first, second) and _same_tie_rank(
+        first, second)
+
+
+def resolve_variant_rows(target_type: str, base_key: str, context: Any,
+                         variants: Sequence[Mapping[str, Any]],
+                         *, target_available=None) -> VariantResolution:
+    """从给定变体行解析（纯逻辑，dry-run 快照与 DB 解析共用同一排序）。
+
+    ``target_available`` 可传回调校验命中目标；返回 False 时 fail-closed
+    抛 ``RULE_VARIANT_TARGET_UNAVAILABLE``。传 None 时跳过目标可用性校验。
+    """
+    from meta.core.tenant_context import current_tenant_id
+
+    target_type = str(target_type or '').strip()
+    if target_type not in VARIANT_TARGET_TYPES:
+        raise VariantResolutionError(
+            'target_type 必须是 %s 之一: %r'
+            % ('/'.join(VARIANT_TARGET_TYPES), target_type),
+            code=RULE_VARIANT_TYPE_INVALID)
+    base_key = str(base_key or '').strip()
+    if not base_key:
+        raise VariantResolutionError('base_key 不能为空',
+                                     code=RULE_VARIANT_SCOPE_INVALID)
+
+    tenant = current_tenant_id()
+    provided_tenant = _context_value(
+        context if context is not None else {}, 'tenant_id')
+    if provided_tenant not in (None, '') and str(provided_tenant) != str(tenant):
+        raise VariantResolutionError(
+            'context.tenant_id 与当前租户不一致',
+            code=RULE_CUSTOMIZATION_CONTEXT_INVALID)
+    ctx = CustomizationContext.from_context(context, tenant_id=tenant)
+
+    rows = [
+        row for row in (variants or [])
+        if isinstance(row, Mapping)
+        and str(row.get('target_type') or '') == target_type
+        and str(row.get('base_key') or '') == base_key
+        and str(row.get('status') or 'active') == 'active'
+    ]
+    effective_at = _comparable_time(ctx.effective_at)
+    evaluated: List[Tuple[Mapping[str, Any], bool, bool]] = []
+    for row in rows:
+        scope_ok = matches_scope(row, ctx)
+        window_ok = _variant_effective_ok(row, effective_at)
+        evaluated.append((row, scope_ok, window_ok))
+
+    eligible = [
+        row for row, scope_ok, window_ok in evaluated
+        if scope_ok and window_ok]
+    winner = max(eligible, key=_variant_rank_key) if eligible else None
+    ambiguous = False
+    if winner is not None:
+        ambiguous = any(
+            row is not winner and _same_tie_rank(row, winner)
+            for row in eligible)
+
+    winner_id = winner.get('id') if winner is not None else None
+    ranked = sorted(
+        [row for row in rows], key=_variant_rank_key, reverse=True)
+    candidates: List[Dict[str, Any]] = []
+    eval_by_id = {id(row): (scope_ok, window_ok)
+                  for row, scope_ok, window_ok in evaluated}
+    for row in ranked:
+        scope_ok, window_ok = eval_by_id.get(id(row), (False, False))
+        is_winner = winner is not None and row is winner
+        if not window_ok:
+            reason = 'not_effective'
+        elif not scope_ok:
+            reason = 'scope_mismatch'
+        elif is_winner:
+            reason = 'tie_id_desc' if ambiguous else 'winner'
+        else:
+            reason = 'outranked'
+        scope_snapshot = {}
+        for spec in AXIS_SPECS:
+            value = _scope_value(row, spec)
+            scope_snapshot[spec.axis] = (
+                None if _is_wildcard(value) else str(value).strip())
+        try:
+            priority_value = int(row.get('priority')
+                                 if row.get('priority') not in (None, '')
+                                 else 0)
+        except (TypeError, ValueError):
+            priority_value = 0
+        candidates.append({
+            'variant_id': row.get('id'),
+            'code': str(row.get('code') or ''),
+            'variant_key': str(row.get('variant_key') or ''),
+            'priority': priority_value,
+            'effective_from': row.get('effective_from'),
+            'effective_to': row.get('effective_to'),
+            'scope': scope_snapshot,
+            'specificity': list(_variant_specificity_axes(row)),
+            'eligible': bool(scope_ok and window_ok),
+            'winner': bool(is_winner),
+            'reason': reason,
+        })
+
+    snapshot = masked_context_snapshot(ctx)
+    if winner is None:
+        return VariantResolution(
+            target_type=target_type,
+            base_key=base_key,
+            resolved_key=base_key,
+            candidates=tuple(candidates),
+            context=snapshot,
+        )
+
+    variant_code = str(winner.get('code') or '')
+    resolved_key = str(winner.get('variant_key') or '').strip()
+    if not resolved_key:
+        raise VariantResolutionError(
+            '变体 %s 缺少 variant_key' % variant_code,
+            code=RULE_VARIANT_TARGET_UNAVAILABLE)
+    if target_available is not None and not target_available(resolved_key):
+        raise VariantResolutionError(
+            '变体 %s 指向的目标不可用: %s' % (variant_code, resolved_key),
+            code=RULE_VARIANT_TARGET_UNAVAILABLE)
+
+    return VariantResolution(
+        target_type=target_type,
+        base_key=base_key,
+        resolved_key=resolved_key,
+        matched_variant_id=winner_id,
+        matched_variant_code=variant_code,
+        specificity=_variant_specificity_axes(winner),
+        priority=_variant_rank_key(winner)[1],
+        candidates=tuple(candidates),
+        context=snapshot,
+        ambiguous=ambiguous,
+    )
+
+
+def resolve_variant(target_type: str, base_key: str, context: Any = None,
+                    *, data_source: Any = None,
+                    use_cache: bool = True) -> VariantResolution:
+    """按上下文解析基础目标对应的 active 变体（fail-closed，确定性排序）。
+
+    排序：特异性向量 DESC（owner SPECIFICITY_ORDER）→ priority DESC →
+    effective_from DESC（空最小）→ id DESC。无候选回退 base_key。
+    """
+    from meta.core.tenant_context import current_tenant_id
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    target_type = str(target_type or '').strip()
+    if target_type not in VARIANT_TARGET_TYPES:
+        raise VariantResolutionError(
+            'target_type 必须是 %s 之一: %r'
+            % ('/'.join(VARIANT_TARGET_TYPES), target_type),
+            code=RULE_VARIANT_TYPE_INVALID)
+    base_key = str(base_key or '').strip()
+    if not base_key:
+        raise VariantResolutionError('base_key 不能为空',
+                                     code=RULE_VARIANT_SCOPE_INVALID)
+    tenant = current_tenant_id()
+    provided_tenant = _context_value(
+        context if context is not None else {}, 'tenant_id')
+    if provided_tenant not in (None, '') and str(provided_tenant) != str(tenant):
+        raise VariantResolutionError(
+            'context.tenant_id 与当前租户不一致',
+            code=RULE_CUSTOMIZATION_CONTEXT_INVALID)
+    ctx = CustomizationContext.from_context(context, tenant_id=tenant)
+    axis_values = tuple(
+        (axis, getattr(ctx, axis)) for axis in CUSTOMIZATION_AXES)
+    effective_iso = (ctx.effective_at.isoformat()
+                     if ctx.effective_at else '')
+    cache_key = (
+        id(data_source), str(tenant), target_type, base_key,
+        axis_values, effective_iso, _CUSTOMIZATION_CACHE_GENERATION)
+    if use_cache and cache_key in _VARIANT_RESOLUTION_CACHE:
+        return _VARIANT_RESOLUTION_CACHE[cache_key]
+
+    rows: List[Dict[str, Any]] = []
+    if data_source is not None:
+        try:
+            rows = list(tenant_scoped_query(
+                data_source,
+                "SELECT * FROM decision_variants "
+                "WHERE target_type = ? AND base_key = ? "
+                "AND status = 'active' ORDER BY id DESC",
+                (target_type, base_key)) or [])
+        except Exception:  # noqa: BLE001 - 未迁移/无表时按无变体回退 base
+            rows = []
+    resolution = resolve_variant_rows(
+        target_type, base_key, context, rows,
+        target_available=lambda key: _variant_target_active(
+            data_source, target_type, key))
+    if use_cache:
+        _VARIANT_RESOLUTION_CACHE[cache_key] = resolution
+    return resolution

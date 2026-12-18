@@ -464,6 +464,10 @@ def explain_bo_rules(object_type):
             state_field=payload.get('state_field') or 'status',
             from_state=payload.get('from_state'),
             to_state=payload.get('to_state'),
+            table_code=payload.get('table_code'),
+            decision_key=payload.get('decision_key'),
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')),
         )
     except ValueError as exc:
         return error_response(str(exc), code='BAD_REQUEST', status=400)

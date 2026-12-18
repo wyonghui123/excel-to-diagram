@@ -201,6 +201,8 @@ def simulate_decision_table(code: str):
             code,
             record=payload.get('record') or payload.get('data') or {},
             config_mode=payload.get('config_mode') or 'baseline',
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')),
             now=payload.get('now'),
         )
         return ok(result)
@@ -227,6 +229,8 @@ def evaluate_decision_table(code: str):
             payload.get('record') or payload.get('data') or {},
             now=payload.get('now'),
             include_draft=bool(payload.get('include_draft')),
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')),
         )
         return ok(result)
     except DecisionTableNotFound as e:
@@ -276,6 +280,63 @@ def list_decision_definitions():
         return error_response('查询命名决策失败', status=500)
 
 
+@rule_center_bp.route('/decision-variants', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_decision_variants():
+    """决策变体列表（read-only）。"""
+    try:
+        from meta.core.decision_runtime import default_meta_data_source
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        ds = default_meta_data_source()
+        status = request.args.get('status') or None
+        rows = tenant_scoped_query(
+            ds,
+            'SELECT * FROM decision_variants ORDER BY code ASC, id DESC',
+            ()) or []
+        chosen = {}
+        rank = {'active': 3, 'draft': 2, 'inactive': 1}
+        for row in rows:
+            code = row.get('code')
+            if not code:
+                continue
+            if status and str(row.get('status') or '') != status:
+                continue
+            current = chosen.get(code)
+            if current is None or rank.get(
+                    str(row.get('status') or ''), 0) > rank.get(
+                    str(current.get('status') or ''), 0):
+                chosen[code] = row
+        items = [chosen[code] for code in sorted(chosen)]
+        return ok({'items': items, 'total': len(items)})
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list decision variants: %s', e)
+        return error_response('查询决策变体失败', status=500)
+
+
+@rule_center_bp.route('/decision-variants/<code>', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_decision_variant(code: str):
+    """决策变体详情（含历史版本行）。"""
+    try:
+        from meta.core.decision_runtime import default_meta_data_source
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        ds = default_meta_data_source()
+        rows = tenant_scoped_query(
+            ds,
+            'SELECT * FROM decision_variants WHERE code = ? ORDER BY id DESC',
+            (code,)) or []
+        if not rows:
+            return error_response('决策变体不存在', status=404,
+                                  error_code='NOT_FOUND')
+        return ok({'code': code, 'items': rows,
+                   'variant': rows[0]})
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to load decision variant %s: %s', code, e)
+        return error_response('加载决策变体失败', status=500)
+
+
 @rule_center_bp.route('/decision-definitions/<path:key>/evaluate', methods=['POST'])
 @login_required
 @require_permission('rule_center:read')
@@ -291,7 +352,9 @@ def evaluate_decision_definition(key: str):
         runtime = DecisionRuntime(ds=default_meta_data_source())
         result = runtime.evaluate(
             key, payload.get('record') or payload.get('data') or {},
-            now=payload.get('now'))
+            now=payload.get('now'),
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')))
         return ok(result)
     except DecisionRuntimeError as e:
         status = 404 if e.code == 'DECISION_DEF_NOT_FOUND' else 400
@@ -406,6 +469,8 @@ def simulate_rule():
             to_state=payload.get('to_state'),
             table_code=payload.get('table_code') or payload.get('code'),
             decision_key=payload.get('decision_key'),
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')),
             now=payload.get('now'),
         )
         return ok(result)
@@ -533,6 +598,8 @@ def explain_rule(object_type: str):
             to_state=payload.get('to_state'),
             table_code=payload.get('table_code'),
             decision_key=payload.get('decision_key'),
+            customization_context=(payload.get('customization_context')
+                                   or payload.get('context')),
         )
         return ok(result)
     except ValueError as e:

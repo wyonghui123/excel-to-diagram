@@ -64,6 +64,47 @@ export function buildDecisionTablePayload(row, form, entries) {
   }
 }
 
+export function buildDecisionVariantPayload(row, form) {
+  const rawPriority = form.priority
+  const priority = rawPriority === '' || rawPriority === null || rawPriority === undefined
+    ? 0
+    : Number(rawPriority)
+  if (!Number.isInteger(priority)) {
+    throw new Error('priority: 必须为整数')
+  }
+  return {
+    rule_key: row.rule_key,
+    name: form.name,
+    target_type: form.target_type,
+    base_key: form.base_key,
+    variant_key: form.variant_key,
+    scope_org_id: form.scope_org_id || '',
+    scope_document_type: form.scope_document_type || '',
+    scope_role_code: form.scope_role_code || '',
+    priority,
+    effective_from: form.effective_from || '',
+    effective_to: form.effective_to || '',
+    version: form.version || '',
+  }
+}
+
+export function buildCustomizationContext(axes = [], values = {}) {
+  const context = {}
+  for (const axis of axes || []) {
+    const key = axis.axis || axis.id
+    const raw = values[key]
+    if (raw === '' || raw === null || raw === undefined) continue
+    const text = String(raw).trim()
+    if (text) context[key] = text
+  }
+  const effective = values.effective_at
+  if (effective !== '' && effective !== null && effective !== undefined) {
+    const text = String(effective).trim()
+    if (text) context.effective_at = text
+  }
+  return Object.keys(context).length ? context : null
+}
+
 export function buildDecisionDefinitionPayload(row, form, dependencies) {
   return {
     rule_key: row.rule_key,

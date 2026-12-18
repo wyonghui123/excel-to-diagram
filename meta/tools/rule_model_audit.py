@@ -765,6 +765,13 @@ def audit_decision_variants(
                     'active 变体 %s 与 %s 作用域/生效期/优先级冲突'
                     % (first.get('code'), second.get('code')),
                     object_type='decision_variant'))
+            if rc.variants_ambiguous(first, second):
+                findings.append(_finding(
+                    'decision_variants', 'error',
+                    rc.RULE_VARIANT_AMBIGUOUS,
+                    'active 变体 %s 与 %s 同分歧义'
+                    % (first.get('code'), second.get('code')),
+                    object_type='decision_variant'))
     return findings
 
 

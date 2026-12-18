@@ -528,8 +528,23 @@ class DecisionRuntime:
     def evaluate(self, key: str, record: Mapping[str, Any], *,
                  context: Any = None,
                  decision_context: Optional[DecisionContext] = None,
-                 now: Any = None) -> Dict[str, Any]:
-        key = self.resolve_key(str(key or '').strip())
+                 now: Any = None,
+                 customization_context: Any = None) -> Dict[str, Any]:
+        requested_key = self.resolve_key(str(key or '').strip())
+        key = requested_key
+        resolution = None
+        if customization_context is not None and self._ds is not None:
+            from meta.core.rule_customization import (
+                VariantResolutionError,
+                resolve_variant,
+            )
+            try:
+                resolution = resolve_variant(
+                    'decision_definition', requested_key, customization_context,
+                    data_source=self._ds)
+            except VariantResolutionError as exc:
+                raise DecisionRuntimeError(exc.code, exc.message) from exc
+            key = resolution.resolved_key
         order = self._reachable_order(key)
         definition = self._definitions.get(key)
         if definition is None:
@@ -563,6 +578,9 @@ class DecisionRuntime:
         eval_context: Dict[str, Any] = {}
         if isinstance(context, Mapping):
             eval_context.update(context)
+        if customization_context is not None:
+            eval_context.setdefault('customization_context',
+                                    customization_context)
         eval_context['decision_resolver'] = _decision_resolver
 
         evaluated: List[str] = []
@@ -601,7 +619,7 @@ class DecisionRuntime:
                 unmatched = DECISION_FACT_UNKNOWN
             else:
                 unmatched = outputs.get('unmatched_reason') or 'not_matched'
-        return {
+        result = {
             'ok': True,
             'status': 'ok',
             'decision_key': key,
@@ -613,6 +631,10 @@ class DecisionRuntime:
             'evaluated': evaluated,
             'warnings': result_warnings,
         }
+        if resolution is not None:
+            result['requested_key'] = requested_key
+            result['customization'] = resolution.to_dict()
+        return result
 
     def _unmatched_outputs(self, source_kind: str, rule_type: str,
                            warnings: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -778,19 +800,23 @@ class DecisionService:
 
     def evaluate(self, key: str, record: Mapping[str, Any],
                  context: Optional[DecisionContext] = None,
-                 now: Any = None) -> Dict[str, Any]:
+                 now: Any = None,
+                 customization_context: Any = None) -> Dict[str, Any]:
         return self.runtime.evaluate(
-            key, record, decision_context=context, now=now)
+            key, record, decision_context=context, now=now,
+            customization_context=customization_context)
 
     def evaluate_many(self, keys: Sequence[str],
                       record: Mapping[str, Any],
                       context: Optional[DecisionContext] = None,
-                      now: Any = None) -> Dict[str, Dict[str, Any]]:
+                      now: Any = None,
+                      customization_context: Any = None) -> Dict[str, Dict[str, Any]]:
         dc = context or DecisionContext()
         results: Dict[str, Dict[str, Any]] = {}
         for key in keys:
             results[key] = self.runtime.evaluate(
-                key, record, decision_context=dc, now=now)
+                key, record, decision_context=dc, now=now,
+                customization_context=customization_context)
         return results
 
 

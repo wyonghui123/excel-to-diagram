@@ -31,7 +31,7 @@ NOT_INSTRUMENTED_SOURCES = _SCENARIO_NOT_INSTRUMENTED
 DERIVED_RULE_TYPES = (
     'control_parameter', 'line_type_assignment', 'doc_flow', 'approval', 'sourcing',
     'state_machine', 'numbering', 'reverse_contract',
-    'decision_table', 'decision_definition',
+    'decision_table', 'decision_definition', 'decision_variant',
 )
 RULE_TYPES = tuple(item.value for item in RuleType) + DERIVED_RULE_TYPES
 
@@ -94,6 +94,11 @@ def decision_table_key(table_code: Any) -> str:
 def decision_definition_key(decision_key: Any) -> str:
     """命名决策定义唯一身份键。"""
     return f'decision_definition:{decision_key}'
+
+
+def decision_variant_key(code: Any) -> str:
+    """决策变体唯一身份键（目录 / 发布审计共用）。"""
+    return f'decision_variant:{code}'
 
 
 _PREVIOUS_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')

@@ -57,6 +57,24 @@
                 clearable
               />
             </el-form-item>
+            <el-form-item v-if="customizationAxes.length" :label="messages.customization_context">
+              <div class="customization-context">
+                <el-input
+                  v-for="axis in customizationAxes"
+                  :key="axis.axis"
+                  v-model="simulateContext[axis.axis]"
+                  class="customization-input"
+                  :placeholder="axis.label || axis.axis"
+                  clearable
+                />
+                <el-input
+                  v-model="simulateContext.effective_at"
+                  class="customization-input"
+                  :placeholder="labelOfColumn('effective_at')"
+                  clearable
+                />
+              </div>
+            </el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="simulating" @click="runSimulate">
                 {{ messages.simulate_run }}
@@ -400,7 +418,7 @@
         <section v-if="canEditConfig && configTarget" class="detail-section config-section">
           <h4>{{ messages.configure }}</h4>
           <DecisionConfigEditor
-            v-if="configTarget === 'decision_table' || configTarget === 'decision_definition'"
+            v-if="configTarget === 'decision_table' || configTarget === 'decision_definition' || configTarget === 'decision_variant'"
             :key="detailRow.rule_key"
             :target="configTarget"
             :row="detailRow"
@@ -552,6 +570,7 @@ import { useAuthStore } from '@/stores/authStore'
 import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import ApprovalPolicyPanel from '@/views/RuleCenter/ApprovalPolicyPanel.vue'
 import DecisionConfigEditor from '@/views/RuleCenter/DecisionConfigEditor.vue'
+import { buildCustomizationContext } from '@/views/RuleCenter/decisionConfig'
 import { apiV1 } from '@/utils/httpClient'
 import { getRule, getRuleCenterViewConfig, getRuleConfigHistory, listRuleHolds, listRules, publishRuleConfig, releaseRuleHold, rollbackRuleConfig, simulateRule } from '@/services/domain/X1/ruleCenterService'
 import { createRuleDraft, getRuleOperatorCatalog, listRuleHealth } from '@/services/domain/X1/ruleCenterService'
@@ -582,6 +601,7 @@ const drawerVisible = ref(false)
 const detailRow = ref(null)
 
 const simulateForm = reactive({})
+const simulateContext = reactive({})
 const simulating = ref(false)
 const simulateResult = ref(null)
 
@@ -656,6 +676,7 @@ const traceFields = computed(() => traceMeta.value.tab?.fields || [])
 const traceDecisions = computed(() => traceMeta.value.decisions || {})
 const configModeOptions = computed(() => simulateMeta.value.config_modes || [])
 const decisionMeta = computed(() => config.value.decision_meta || {})
+const customizationAxes = computed(() => decisionMeta.value.customization?.axes || [])
 
 const simulateCandidates = computed(() => simulateResult.value?.candidates || [])
 
@@ -758,6 +779,7 @@ function simulatePlaceholder(field) {
 
 function resetSimulate() {
   Object.keys(simulateForm).forEach(key => delete simulateForm[key])
+  Object.keys(simulateContext).forEach(key => delete simulateContext[key])
   simulateForm.scenario = scenarioOptions.value[0] || ''
   simulateForm.config_mode = configModeOptions.value[0] || ''
   simulateResult.value = null
@@ -906,6 +928,9 @@ function buildSimulatePayload() {
     }
   }
   if (Object.keys(factors).length) payload.factors = factors
+  const customizationContext = buildCustomizationContext(
+    customizationAxes.value, simulateContext)
+  if (customizationContext) payload.customization_context = customizationContext
   return payload
 }
 
@@ -954,6 +979,14 @@ function useSimulate(row) {
   }
   if (row?.source === 'decision_definition') {
     simulateForm.decision_key = natural
+  }
+  if (row?.source === 'decision_variant') {
+    for (const axis of customizationAxes.value) {
+      const value = row.factors?.[axis.scope_column]
+      if (value !== undefined && value !== null && value !== '') {
+        simulateContext[axis.axis] = String(value)
+      }
+    }
   }
   if (row?.scope_bo) {
     simulateForm.object_type = row.scope_bo

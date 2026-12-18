@@ -228,18 +228,51 @@ class DecisionTableService:
                                      code='DECISION_TABLE_INPUT_INVALID')
         return evaluate_table(compiled, record, context=context, now=now)
 
+    def _resolve_table_code(self, code: str, customization_context: Any):
+        if customization_context is None:
+            return code, None
+        from meta.core.rule_customization import (
+            VariantResolutionError,
+            resolve_variant,
+        )
+        try:
+            resolution = resolve_variant(
+                'decision_table', code, customization_context,
+                data_source=self.ds)
+        except VariantResolutionError as exc:
+            raise DecisionTableError(exc.message, code=exc.code) from exc
+        return resolution.resolved_key, resolution
+
+    @staticmethod
+    def _merge_customization_context(context: Any,
+                                     customization_context: Any) -> Any:
+        if customization_context is None:
+            return context
+        if isinstance(context, Mapping):
+            merged = dict(context)
+            merged.setdefault('customization_context', customization_context)
+            return merged
+        return {'customization_context': customization_context}
+
     def evaluate(self, code: str, record: Mapping[str, Any], *,
                  context: Any = None, now: Any = None,
-                 include_draft: bool = False) -> Dict[str, Any]:
-        compiled = self.get_compiled(code, include_draft=include_draft)
-        raw = self.evaluate_compiled(compiled, record, context=context, now=now)
+                 include_draft: bool = False,
+                 customization_context: Any = None) -> Dict[str, Any]:
+        resolved_code, resolution = self._resolve_table_code(
+            code, customization_context)
+        eval_context = self._merge_customization_context(
+            context, customization_context)
+        compiled = self.get_compiled(
+            resolved_code, include_draft=include_draft)
+        raw = self.evaluate_compiled(
+            compiled, record, context=eval_context, now=now)
         payload = serialize_evaluation(raw)
-        return {
+        result = {
             'ok': True,
             'status': 'ok',
             'scenario': 'decision_table',
-            'table_code': code,
-            'rule_key': decision_table_key(code),
+            'table_code': resolved_code,
+            'rule_key': decision_table_key(resolved_code),
             'decision_type': payload.get('decision_type'),
             'hit_policy': payload.get('hit_policy'),
             'decision': payload.get('decision'),
@@ -253,38 +286,48 @@ class DecisionTableService:
             'table_id': compiled['table'].get('id'),
             'row_order': ROW_ORDER_SQL,
         }
+        if resolution is not None:
+            result['requested_table_code'] = code
+            result['customization'] = resolution.to_dict()
+        return result
 
     def simulate(self, code: str, *,
                  record: Optional[Mapping[str, Any]] = None,
                  context: Any = None,
                  config_mode: str = 'baseline',
-                 now: Any = None) -> Dict[str, Any]:
+                 now: Any = None,
+                 customization_context: Any = None) -> Dict[str, Any]:
         record = dict(record or {})
         mode = str(config_mode or 'baseline').lower()
         if mode not in ('baseline', 'draft', 'both'):
             raise DecisionTableError(
                 'config_mode 非法: %s；可选 baseline/draft/both' % config_mode,
                 code='DECISION_TABLE_INPUT_INVALID')
+        resolved_code, resolution = self._resolve_table_code(
+            code, customization_context)
+        eval_context = self._merge_customization_context(
+            context, customization_context)
 
         def _run(compiled: Mapping[str, Any]) -> Dict[str, Any]:
-            raw = evaluate_table(compiled, record, context=context, now=now)
+            raw = evaluate_table(
+                compiled, record, context=eval_context, now=now)
             return serialize_evaluation(raw)
 
         baseline = draft = None
         baseline_version = draft_version = ''
         if mode in ('baseline', 'both'):
-            active = self.get_active(code)
+            active = self.get_active(resolved_code)
             if active is None:
                 raise DecisionTableNotFound(
-                    '决策表 %s 没有已发布(active)版本' % code)
-            baseline_compiled = self.get_compiled(code)
+                    '决策表 %s 没有已发布(active)版本' % resolved_code)
+            baseline_compiled = self.get_compiled(resolved_code)
             baseline_version = baseline_compiled.get('source_version') or ''
             baseline = _run(baseline_compiled)
         if mode in ('draft', 'both'):
-            draft_data = self.get_draft(code)
+            draft_data = self.get_draft(resolved_code)
             if draft_data is None:
                 raise DecisionTableNotFound(
-                    '决策表 %s 没有草稿(draft)版本' % code)
+                    '决策表 %s 没有草稿(draft)版本' % resolved_code)
             draft_compiled = self.compile_row(
                 draft_data['table'], draft_data['entries'])
             draft_version = draft_compiled.get('source_version') or ''
@@ -296,8 +339,8 @@ class DecisionTableService:
             'status': 'ok',
             'scenario': 'decision_table',
             'config_mode': mode,
-            'table_code': code,
-            'rule_key': decision_table_key(code),
+            'table_code': resolved_code,
+            'rule_key': decision_table_key(resolved_code),
             'decision': primary.get('decision'),
             'candidates': primary.get('candidates') or [],
             'selected': primary.get('selected') or [],
@@ -305,10 +348,13 @@ class DecisionTableService:
             'explain': primary.get('explain') or [],
             'unmatched_reason': primary.get('unmatched_reason') or '',
             'final': primary.get('final'),
-            'source_version': draft_version or baseline_version or code,
+            'source_version': draft_version or baseline_version or resolved_code,
             'cached_at': _now_text(),
             'cached': False,
         }
+        if resolution is not None:
+            result['requested_table_code'] = code
+            result['customization'] = resolution.to_dict()
         if mode == 'both':
             result['baseline'] = baseline
             result['draft'] = draft

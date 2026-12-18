@@ -147,6 +147,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'decision_dependencies',
     'decision_table_entries',
     'decision_tables',
+    'decision_variants',
     'deliveries',
     'delivery_lines',
     'delivery_restrictions',
