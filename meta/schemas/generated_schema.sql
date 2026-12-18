@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 06:32:26.120618
+-- 生成时间: 2026-12-18 07:54:23.754408
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4253,6 +4253,260 @@ CREATE TABLE IF NOT EXISTS exclusion_groups (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code)
+)
+
+-- 费用类别: 费用类别主数据（政策匹配、票据要求与会计映射的基础字典）
+CREATE TABLE IF NOT EXISTS expense_categories (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category_group VARCHAR(24) NOT NULL DEFAULT 'other' CHECK (category_group IN ('travel', 'lodging', 'meal', 'transport', 'office', 'entertainment', 'other')),
+    parent_id INTEGER,
+    receipt_required INTEGER NOT NULL DEFAULT 0,
+    allow_personal_expense INTEGER NOT NULL DEFAULT 0,
+    is_prepaid INTEGER NOT NULL DEFAULT 0,
+    is_mileage INTEGER NOT NULL DEFAULT 0,
+    is_per_diem INTEGER NOT NULL DEFAULT 0,
+    default_account_code VARCHAR(64),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (parent_id) REFERENCES expense_categories(id)
+)
+
+-- 费用报销单: 员工费用报销单聚合根（表头、冻结政策快照、派生汇总、审批/审计/付款状态）
+CREATE TABLE IF NOT EXISTS expense_claims (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    document_type_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_no VARCHAR(40) NOT NULL,
+    title VARCHAR(160),
+    requester_employee_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    currency_id INTEGER NOT NULL,
+    policy_id INTEGER,
+    policy_snapshot TEXT,
+    business_purpose TEXT,
+    source VARCHAR(16) NOT NULL DEFAULT 'self' CHECK (source IN ('self', 'proxy', 'agent', 'import')),
+    status VARCHAR(24) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'pending_approval', 'audit_pending', 'approved', 'ready_for_payment', 'paid', 'closed', 'returned', 'rejected', 'withdrawn', 'cancelled')),
+    approval_status VARCHAR(16) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    audit_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (audit_status IN ('pending', 'in_review', 'completed', 'waived')),
+    total_claimed_amount REAL NOT NULL DEFAULT 0,
+    total_approved_amount REAL NOT NULL DEFAULT 0,
+    total_short_paid_amount REAL NOT NULL DEFAULT 0,
+    employee_payable_amount REAL NOT NULL DEFAULT 0,
+    card_issuer_payable_amount REAL NOT NULL DEFAULT 0,
+    corporate_paid_amount REAL NOT NULL DEFAULT 0,
+    advance_applied_amount REAL NOT NULL DEFAULT 0,
+    net_payable_amount REAL NOT NULL DEFAULT 0,
+    total_paid_amount REAL NOT NULL DEFAULT 0,
+    audit_required INTEGER NOT NULL DEFAULT 0,
+    submitted_at DATETIME,
+    approved_at DATETIME,
+    paid_at DATETIME,
+    closed_at DATETIME,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, claim_no),
+    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (policy_id) REFERENCES expense_policies(id)
+)
+
+-- 费用分摊: 报销明细行的费用分摊（组织 / 项目 / 任务 / 成本 / 科目占位）
+CREATE TABLE IF NOT EXISTS expense_claim_allocations (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id INTEGER NOT NULL,
+    line_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    allocation_type VARCHAR(16) NOT NULL DEFAULT 'org' CHECK (allocation_type IN ('org', 'project', 'internal', 'other')),
+    org_id INTEGER,
+    project_id INTEGER,
+    project_task_id INTEGER,
+    cost_center_code VARCHAR(64),
+    account_code VARCHAR(64),
+    allocated_amount REAL NOT NULL DEFAULT 0,
+    note VARCHAR(255),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (line_id) REFERENCES expense_claim_lines(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (project_task_id) REFERENCES project_tasks(id)
+)
+
+-- 费用报销明细: 报销单费用明细行（原币/折算、票据、政策投影、可付金额）
+CREATE TABLE IF NOT EXISTS expense_claim_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    expense_category_id INTEGER NOT NULL,
+    expense_date DATETIME NOT NULL,
+    description VARCHAR(255),
+    merchant_name VARCHAR(160),
+    original_amount REAL NOT NULL,
+    original_currency_id INTEGER NOT NULL,
+    exchange_rate REAL NOT NULL DEFAULT 1,
+    claim_amount REAL NOT NULL DEFAULT 0,
+    approved_amount REAL,
+    short_paid_amount REAL,
+    quantity REAL,
+    unit VARCHAR(16),
+    unit_rate REAL,
+    funding_source VARCHAR(24) NOT NULL CHECK (funding_source IN ('employee_personal', 'corporate_card', 'corporate_paid')),
+    source_type VARCHAR(24) NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual', 'card', 'travel_order', 'corporate_payment', 'agent', 'import')),
+    source_id VARCHAR(128),
+    is_personal_expense INTEGER NOT NULL DEFAULT 0,
+    is_prepaid INTEGER NOT NULL DEFAULT 0,
+    receipt_required INTEGER NOT NULL DEFAULT 0,
+    receipt_waived INTEGER NOT NULL DEFAULT 0,
+    receipt_status VARCHAR(16) NOT NULL DEFAULT 'missing' CHECK (receipt_status IN ('missing', 'attached', 'verified', 'waived')),
+    receipt_attachment_id INTEGER,
+    purpose VARCHAR(255),
+    project_id INTEGER,
+    project_task_id INTEGER,
+    corporate_card_transaction_id INTEGER,
+    policy_status VARCHAR(16) NOT NULL DEFAULT 'unchecked' CHECK (policy_status IN ('unchecked', 'compliant', 'warning', 'violation', 'waived')),
+    policy_snapshot TEXT,
+    line_status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (line_status IN ('active', 'adjusted', 'returned', 'short_paid', 'rejected')),
+    itemization_parent_line_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (expense_category_id) REFERENCES expense_categories(id),
+    FOREIGN KEY (original_currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (project_task_id) REFERENCES project_tasks(id),
+    FOREIGN KEY (receipt_attachment_id) REFERENCES attachments(id)
+)
+
+-- 合规发现: 合规与审计发现（警告/阻断/少付/转审计）及其处理结果
+CREATE TABLE IF NOT EXISTS expense_compliance_findings (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id INTEGER NOT NULL,
+    line_id INTEGER NOT NULL DEFAULT 0,
+    policy_id INTEGER,
+    policy_rule_id INTEGER NOT NULL DEFAULT 0,
+    finding_type VARCHAR(32) NOT NULL CHECK (finding_type IN ('receipt_missing', 'receipt_invalid', 'policy_limit', 'category_not_allowed', 'duplicate_suspected', 'fx_missing', 'request_missing', 'allocation_invalid', 'card_mismatch', 'budget_exceeded', 'invoice_duplicate', 'invoice_verification_failed', 'location_mismatch', 'itinerary_mismatch', 'time_conflict', 'merchant_risk', 'other')),
+    finding_code VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL DEFAULT 'warn' CHECK (severity IN ('warn', 'block', 'short_pay', 'audit')),
+    message VARCHAR(500) NOT NULL,
+    source VARCHAR(16) NOT NULL DEFAULT 'rule' CHECK (source IN ('rule', 'ai', 'human', 'third_party')),
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'waived', 'resolved', 'rejected')),
+    suggested_action VARCHAR(24) NOT NULL DEFAULT 'none' CHECK (suggested_action IN ('none', 'warn', 'waive_receipt', 'adjust_amount', 'short_pay', 'return', 'reject')),
+    suggested_amount REAL,
+    evidence TEXT,
+    confidence REAL,
+    rule_version VARCHAR(64),
+    resolved_by VARCHAR(128),
+    resolved_at DATETIME,
+    resolution_note TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (policy_id) REFERENCES expense_policies(id),
+    FOREIGN KEY (policy_rule_id) REFERENCES expense_policy_rules(id)
+)
+
+-- 报销付款: 报销付款指令与回执（员工 / 发卡行两类收款方）
+CREATE TABLE IF NOT EXISTS expense_payments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payment_no VARCHAR(40) NOT NULL,
+    claim_id INTEGER,
+    payee_type VARCHAR(16) NOT NULL CHECK (payee_type IN ('employee', 'card_issuer')),
+    payee_employee_id INTEGER,
+    card_issuer_party_id INTEGER,
+    payment_amount REAL NOT NULL DEFAULT 0,
+    currency_id INTEGER NOT NULL,
+    advance_applied_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'exported', 'paid', 'failed', 'cancelled')),
+    export_batch_no VARCHAR(64),
+    exported_at DATETIME,
+    paid_at DATETIME,
+    payment_reference VARCHAR(128),
+    bank_account_snapshot TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, payment_no),
+    FOREIGN KEY (claim_id) REFERENCES expense_claims(id),
+    FOREIGN KEY (payee_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (card_issuer_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 费用政策: 费用政策头（按 scope + 生效期匹配，规则由 expense_policy_rule 承载）
+CREATE TABLE IF NOT EXISTS expense_policies (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    scope_type VARCHAR(24) NOT NULL DEFAULT 'global' CHECK (scope_type IN ('global', 'legal_entity', 'org', 'position')),
+    scope_id INTEGER,
+    org_id INTEGER,
+    position_id INTEGER,
+    currency_id INTEGER,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    audit_required INTEGER NOT NULL DEFAULT 0,
+    receipt_threshold_amount REAL,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 费用政策规则: 费用政策规则子表（限额、票据、等级、严重度与扩展参数）
+CREATE TABLE IF NOT EXISTS expense_policy_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_id INTEGER NOT NULL,
+    rule_code VARCHAR(48) NOT NULL,
+    rule_type VARCHAR(32) NOT NULL CHECK (rule_type IN ('limit_per_item', 'limit_per_day', 'limit_per_trip', 'limit_per_month', 'receipt_required', 'duplicate_check', 'allow_personal_expense', 'require_request', 'min_advance_age', 'max_amount_total', 'budget_check', 'invoice_verification', 'cross_scene_check', 'auto_approve', 'audit_sampling_rate')),
+    expense_category_id INTEGER,
+    limit_amount REAL,
+    limit_unit VARCHAR(16) CHECK (limit_unit IN ('item', 'day', 'trip', 'month', 'total')),
+    currency_id INTEGER,
+    severity VARCHAR(16) NOT NULL DEFAULT 'warn' CHECK (severity IN ('warn', 'block', 'short_pay', 'audit')),
+    params TEXT,
+    priority INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (policy_id) REFERENCES expense_policies(id),
+    FOREIGN KEY (expense_category_id) REFERENCES expense_categories(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
 -- 外部价格源: 外部价格源——外部行情 / 指数取价来源定义
@@ -14654,6 +14908,80 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_installations_uid ON equipment_in
 CREATE UNIQUE INDEX IF NOT EXISTS idx_exclusion_group_code ON exclusion_groups(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_exclusion_groups_name ON exclusion_groups(name)
 CREATE INDEX IF NOT EXISTS idx_exclusion_groups_tenant ON exclusion_groups(tenant_id)
+
+-- Indexes for 费用类别
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_category_code ON expense_categories(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_expense_category_parent ON expense_categories(parent_id)
+CREATE INDEX IF NOT EXISTS idx_expense_category_group ON expense_categories(category_group)
+CREATE INDEX IF NOT EXISTS idx_expense_category_status ON expense_categories(status)
+CREATE INDEX IF NOT EXISTS idx_expense_categories_name ON expense_categories(name)
+CREATE INDEX IF NOT EXISTS idx_expense_categories_sort_order ON expense_categories(sort_order)
+CREATE INDEX IF NOT EXISTS idx_expense_categories_tenant ON expense_categories(tenant_id)
+
+-- Indexes for 费用报销单
+CREATE INDEX IF NOT EXISTS idx_expense_claims_currency_id ON expense_claims(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_no ON expense_claims(tenant_id, claim_no)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_requester_status ON expense_claims(requester_employee_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_status_submitted ON expense_claims(status, submitted_at)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_org ON expense_claims(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claims_id ON expense_claims(id)
+CREATE INDEX IF NOT EXISTS idx_expense_claims_tenant ON expense_claims(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_claims_uid ON expense_claims(uid)
+
+-- Indexes for 费用分摊
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocations_org_id ON expense_claim_allocations(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocations_project_id ON expense_claim_allocations(project_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocations_project_task_id ON expense_claim_allocations(project_task_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_allocation_seq ON expense_claim_allocations(tenant_id, line_id, seq)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocation_claim ON expense_claim_allocations(claim_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocation_line ON expense_claim_allocations(line_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_allocations_tenant ON expense_claim_allocations(tenant_id)
+
+-- Indexes for 费用报销明细
+CREATE INDEX IF NOT EXISTS idx_expense_claim_lines_project_id ON expense_claim_lines(project_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_lines_project_task_id ON expense_claim_lines(project_task_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_line_no ON expense_claim_lines(tenant_id, claim_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_line_claim ON expense_claim_lines(claim_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_line_card_txn ON expense_claim_lines(corporate_card_transaction_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_line_category ON expense_claim_lines(expense_category_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_lines_description ON expense_claim_lines(description)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_lines_tenant ON expense_claim_lines(tenant_id)
+
+-- Indexes for 合规发现
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_finding_idem ON expense_compliance_findings(tenant_id, claim_id, line_id, policy_rule_id, finding_code)
+CREATE INDEX IF NOT EXISTS idx_expense_finding_claim_status ON expense_compliance_findings(claim_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_finding_severity_status ON expense_compliance_findings(severity, status)
+CREATE INDEX IF NOT EXISTS idx_expense_compliance_findings_message ON expense_compliance_findings(message)
+CREATE INDEX IF NOT EXISTS idx_expense_compliance_findings_id ON expense_compliance_findings(id)
+CREATE INDEX IF NOT EXISTS idx_expense_compliance_findings_tenant ON expense_compliance_findings(tenant_id)
+
+-- Indexes for 报销付款
+CREATE INDEX IF NOT EXISTS idx_expense_payments_currency_id ON expense_payments(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_payment_no ON expense_payments(tenant_id, payment_no)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_claim_payee ON expense_payments(claim_id, payee_type, status)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_status ON expense_payments(status)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_batch ON expense_payments(export_batch_no)
+CREATE INDEX IF NOT EXISTS idx_expense_payments_id ON expense_payments(id)
+CREATE INDEX IF NOT EXISTS idx_expense_payments_tenant ON expense_payments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_payments_uid ON expense_payments(uid)
+
+-- Indexes for 费用政策
+CREATE INDEX IF NOT EXISTS idx_expense_policies_org_id ON expense_policies(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_position_id ON expense_policies(position_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_currency_id ON expense_policies(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_policy_code ON expense_policies(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_status_effective ON expense_policies(status, effective_from)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_scope ON expense_policies(scope_type, scope_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_name ON expense_policies(name)
+CREATE INDEX IF NOT EXISTS idx_expense_policies_tenant ON expense_policies(tenant_id)
+
+-- Indexes for 费用政策规则
+CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_currency_id ON expense_policy_rules(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_policy_rule_code ON expense_policy_rules(tenant_id, policy_id, rule_code)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_rule_policy_status ON expense_policy_rules(policy_id, status)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_rule_category ON expense_policy_rules(expense_category_id)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_priority ON expense_policy_rules(priority)
+CREATE INDEX IF NOT EXISTS idx_expense_policy_rules_tenant ON expense_policy_rules(tenant_id)
 
 -- Indexes for 外部价格源
 CREATE UNIQUE INDEX IF NOT EXISTS idx_external_rate_source_code ON external_rate_sources(tenant_id, code)

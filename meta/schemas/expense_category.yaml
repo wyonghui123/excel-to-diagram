@@ -1,0 +1,407 @@
+# 费用类别 (Expense Category) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.1 / §4.17
+# 定位: 费用类别/类型主数据（差旅、住宿、餐饮、办公等），政策与会计映射基础。
+id: expense_category
+name: 费用类别
+table_name: expense_categories
+display_name_field: name
+description: 费用类别主数据（政策匹配、票据要求与会计映射的基础字典）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_category:create
+    read: expense_category:read
+    update: expense_category:update
+    delete: expense_category:delete
+
+semantics:
+  meaning: 费用类别
+  category: business_config
+  business_key: [code]
+  aliases:
+    - 费用类别
+    - 费用类型
+    - Expense Category
+    - Expense Type
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: expense_policy_rules
+      foreign_key: expense_category_id
+      message: 该费用类别仍被政策规则引用，请先处理规则后再删除
+    - table: expense_claim_lines
+      foreign_key: expense_category_id
+      message: 该费用类别仍被报销明细引用，请先处理明细后再删除
+    - table: expense_categories
+      foreign_key: parent_id
+      message: 该费用类别下仍有子类别，请先处理子类别后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类别编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 32
+    description: 费用类别唯一编码（如 TRAVEL_AIR）
+    semantics:
+      meaning: 费用类别业务代码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 类别名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 费用类别展示名
+    semantics:
+      meaning: 费用类别显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: category_group
+    name: 类别分组
+    type: string
+    db_column: category_group
+    required: true
+    max_length: 24
+    default: other
+    description: 费用类别分组（差旅/住宿/餐饮/交通/办公/招待/其他）
+    enum_values:
+      - value: travel
+        label: 差旅
+        is_initial: true
+      - value: lodging
+        label: 住宿
+      - value: meal
+        label: 餐饮
+      - value: transport
+        label: 交通
+      - value: office
+        label: 办公
+      - value: entertainment
+        label: 招待
+      - value: other
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_category_group
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 费用类别分组
+      filterable: true
+      filter_type: enum
+      filter_label: 类别分组
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: parent_id
+    name: 上级类别
+    type: integer
+    db_column: parent_id
+    nullable: true
+    description: 上级费用类别（类别树≤3 级，服务层防环）
+    semantics:
+      meaning: 上级费用类别引用
+      parent_key: true
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 层级
+      fieldGroupPosition: 40
+
+  - id: is_receipt_required
+    name: 默认需要票据
+    type: boolean
+    db_column: receipt_required
+    required: true
+    default: false
+    description: 默认是否必须提供票据（政策可按金额覆盖）
+    semantics:
+      meaning: 默认必须票据标记
+    ui:
+      widget: switch
+      fieldGroup: 业务特性
+      fieldGroupPosition: 50
+
+  - id: is_allow_personal_expense
+    name: 允许个人消费
+    type: boolean
+    db_column: allow_personal_expense
+    required: true
+    default: false
+    description: 是否允许录入个人消费行（个人消费不计入报销）
+    semantics:
+      meaning: 是否允许个人消费
+    ui:
+      widget: switch
+      fieldGroup: 业务特性
+      fieldGroupPosition: 60
+
+  - id: is_prepaid
+    name: 预付费类别
+    type: boolean
+    db_column: is_prepaid
+    required: true
+    default: false
+    description: 是否预付费类费用
+    semantics:
+      meaning: 预付费类别标记
+    ui:
+      widget: switch
+      fieldGroup: 业务特性
+      fieldGroupPosition: 70
+
+  - id: is_mileage
+    name: 里程类别
+    type: boolean
+    db_column: is_mileage
+    required: true
+    default: false
+    description: 是否里程类费用（按数量×单价计算）
+    semantics:
+      meaning: 里程类别标记
+    ui:
+      widget: switch
+      fieldGroup: 业务特性
+      fieldGroupPosition: 80
+
+  - id: is_per_diem
+    name: 餐补类别
+    type: boolean
+    db_column: is_per_diem
+    required: true
+    default: false
+    description: 是否差旅补贴/餐补类费用
+    semantics:
+      meaning: 餐补类别标记
+    ui:
+      widget: switch
+      fieldGroup: 业务特性
+      fieldGroupPosition: 90
+
+  - id: default_account_code
+    name: 默认科目编码
+    type: string
+    db_column: default_account_code
+    nullable: true
+    max_length: 64
+    description: 默认会计科目编码占位（COA 落地前占位）
+    semantics:
+      meaning: 默认科目编码占位
+    ui:
+      widget: input
+      fieldGroup: 会计
+      fieldGroupPosition: 100
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 启用状态（active / inactive）
+    enum_values:
+      - value: active
+        label: 启用
+        is_initial: true
+      - value: inactive
+        label: 停用
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_active_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 费用类别启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 110
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 排序序号（升序）
+    semantics:
+      meaning: 排序序号
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_expense_category_code
+  - fields: [parent_id]
+    name: idx_expense_category_parent
+  - fields: [category_group]
+    name: idx_expense_category_group
+  - fields: [status]
+    name: idx_expense_category_status
+
+relations:
+  - id: expense_category_to_parent
+    name: 上级类别
+    type: reference
+    target: expense_category
+    source_field: parent_id
+    target_field: id
+    cardinality: N:1
+    description: 上级费用类别引用（自引用树）
+
+seeds:
+  permissions:
+    - expense_category:create
+    - expense_category:read
+    - expense_category:update
+    - expense_category:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 费用类别
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: category_group
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_receipt_required
+        width: 110
+      - field: default_account_code
+        width: 150
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: sort_order
+        width: 90
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建费用类别
+        icon: plus
+        type: primary
+        permission: expense_category:create
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 费用类别
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [category_group, parent_id]
+          - fields: [status, sort_order]
+      - title: 业务特性
+        columns:
+          - fields: [is_receipt_required, is_allow_personal_expense]
+          - fields: [is_prepaid, is_mileage, is_per_diem]
+      - title: 会计
+        columns:
+          - fields: [default_account_code]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, category_group, parent_id, is_receipt_required, is_allow_personal_expense, is_prepaid, is_mileage, is_per_diem, default_account_code, status, sort_order]

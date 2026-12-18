@@ -1,0 +1,604 @@
+# 合规与审计发现 (Expense Compliance Finding) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.10 / §5.2 / §6.4
+# 定位: 合规/审计判定唯一真源；幂等键 (claim_id, line_id, policy_rule_id, finding_code)
+#       （单据级/非规则级用 0 占位）。行票据/政策投影由 finding 派生，禁止直接修改投影。
+id: expense_compliance_finding
+name: 合规发现
+table_name: expense_compliance_findings
+display_name_field: finding_code
+description: 合规与审计发现（警告/阻断/少付/转审计）及其处理结果
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_compliance_finding:create
+    read: expense_compliance_finding:read
+    update: expense_compliance_finding:update
+    delete: expense_compliance_finding:delete
+    resolve: expense_compliance_finding:resolve
+
+semantics:
+  meaning: 合规发现
+  category: business_document_line
+  aliases:
+    - 合规发现
+    - 审计发现
+    - Compliance Finding
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    required: true
+    description: 所属报销单 ID
+    semantics:
+      meaning: 所属报销单引用
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: line_id
+    name: 明细行
+    type: integer
+    db_column: line_id
+    required: true
+    default: 0
+    description: 明细行 ID（单据级发现用 0 占位）
+    semantics:
+      meaning: 明细行引用（0=单据级）
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: policy_id
+    name: 政策
+    type: integer
+    db_column: policy_id
+    nullable: true
+    description: 命中政策 ID（非政策类发现为空）
+    semantics:
+      meaning: 命中政策引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: policy_rule_id
+    name: 政策规则
+    type: integer
+    db_column: policy_rule_id
+    required: true
+    default: 0
+    description: 命中规则 ID（单据级/非规则级用 0 占位）
+    semantics:
+      meaning: 命中规则引用（0=非规则级）
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: finding_type
+    name: 发现类型
+    type: string
+    db_column: finding_type
+    required: true
+    max_length: 32
+    description: 发现类型
+    enum_values:
+      - value: receipt_missing
+        label: 缺少票据
+        is_initial: true
+      - value: receipt_invalid
+        label: 票据无效
+      - value: policy_limit
+        label: 超限额
+      - value: category_not_allowed
+        label: 类别不允许
+      - value: duplicate_suspected
+        label: 疑似重复
+      - value: fx_missing
+        label: 缺少汇率
+      - value: request_missing
+        label: 缺少事前申请
+      - value: allocation_invalid
+        label: 分摊无效
+      - value: card_mismatch
+        label: 卡流水不匹配
+      - value: budget_exceeded
+        label: 超预算
+      - value: invoice_duplicate
+        label: 发票重复
+      - value: invoice_verification_failed
+        label: 发票查验失败
+      - value: location_mismatch
+        label: 地点不匹配
+      - value: itinerary_mismatch
+        label: 行程不匹配
+      - value: time_conflict
+        label: 时间冲突
+      - value: merchant_risk
+        label: 商户风险
+      - value: other
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_finding_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 发现类型
+      filterable: true
+      filter_type: enum
+      filter_label: 发现类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 判定
+      fieldGroupPosition: 50
+
+  - id: finding_code
+    name: 发现编码
+    type: string
+    db_column: finding_code
+    required: true
+    max_length: 64
+    description: 幂等键组成（同 claim/line/rule 下唯一）
+    semantics:
+      meaning: 发现编码
+      business_key: true
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 判定
+      fieldGroupPosition: 60
+
+  - id: severity
+    name: 严重度
+    type: string
+    db_column: severity
+    required: true
+    max_length: 16
+    default: warn
+    description: 严重度（warn / block / short_pay / audit）
+    enum_values:
+      - value: warn
+        label: 警告
+        is_initial: true
+      - value: block
+        label: 阻断
+      - value: short_pay
+        label: 少付
+      - value: audit
+        label: 转审计
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_policy_severity
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 发现严重度
+      filterable: true
+      filter_type: enum
+      filter_label: 严重度
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 判定
+      fieldGroupPosition: 70
+
+  - id: message
+    name: 发现说明
+    type: string
+    db_column: message
+    required: true
+    max_length: 500
+    description: 面向用户的发现说明
+    semantics:
+      meaning: 发现说明
+      display_name: true
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 判定
+      fieldGroupPosition: 80
+
+  - id: source
+    name: 发现来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: rule
+    description: 来源（rule / ai / human / third_party）
+    enum_values:
+      - value: rule
+        label: 规则
+        is_initial: true
+      - value: ai
+        label: AI
+      - value: human
+        label: 人工
+      - value: third_party
+        label: 第三方
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_finding_source
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 发现来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 判定
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 处理状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: open
+    description: 处理状态（open / waived / resolved / rejected）
+    enum_values:
+      - value: open
+        label: 待处理
+        is_initial: true
+      - value: waived
+        label: 已豁免
+      - value: resolved
+        label: 已解决
+      - value: rejected
+        label: 已驳回
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_finding_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 发现处理状态
+      filterable: true
+      filter_type: enum
+      filter_label: 处理状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 处理
+      fieldGroupPosition: 100
+
+  - id: suggested_action
+    name: 建议处理
+    type: string
+    db_column: suggested_action
+    required: true
+    max_length: 24
+    default: none
+    description: 建议处理动作（warn / waive_receipt / adjust_amount / short_pay / return / reject / none）
+    enum_values:
+      - value: none
+        label: 无
+        is_initial: true
+      - value: warn
+        label: 警告
+      - value: waive_receipt
+        label: 豁免票据
+      - value: adjust_amount
+        label: 调整金额
+      - value: short_pay
+        label: 少付
+      - value: return
+        label: 退回
+      - value: reject
+        label: 拒绝
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_finding_suggested_action
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 建议处理动作
+    ui:
+      widget: select
+      fieldGroup: 处理
+      fieldGroupPosition: 110
+
+  - id: suggested_amount
+    name: 建议金额
+    type: number
+    db_column: suggested_amount
+    nullable: true
+    description: 建议调整/少付金额
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 建议金额
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 120
+
+  - id: evidence
+    name: 证据
+    type: json
+    db_column: evidence
+    nullable: true
+    description: 判定证据（规则命中明细/抽取值/附件指针）
+    semantics:
+      meaning: 证据 JSON
+    ui:
+      widget: textarea
+      fieldGroup: 证据
+      fieldGroupPosition: 130
+
+  - id: confidence
+    name: 置信度
+    type: number
+    db_column: confidence
+    nullable: true
+    description: AI/第三方建议置信度（0~1）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 1
+        decimal_places: 4
+    semantics:
+      meaning: 置信度
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 证据
+      fieldGroupPosition: 140
+
+  - id: rule_version
+    name: 规则版本
+    type: string
+    db_column: rule_version
+    nullable: true
+    max_length: 64
+    description: 规则版本/快照标识
+    semantics:
+      meaning: 规则版本
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 证据
+      fieldGroupPosition: 150
+
+  - id: resolved_by
+    name: 处理人
+    type: string
+    db_column: resolved_by
+    nullable: true
+    max_length: 128
+    description: 处理/豁免人
+    semantics:
+      meaning: 处理人标识
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 160
+
+  - id: resolved_at
+    name: 处理时间
+    type: datetime
+    db_column: resolved_at
+    nullable: true
+    description: 处理完成时间
+    semantics:
+      meaning: 处理时间
+    ui:
+      widget: datetime
+      clearable: true
+      fieldGroup: 处理
+      fieldGroupPosition: 170
+
+  - id: resolution_note
+    name: 处理说明
+    type: text
+    db_column: resolution_note
+    nullable: true
+    description: 豁免/少付/驳回原因说明
+    semantics:
+      meaning: 处理说明
+    ui:
+      widget: textarea
+      fieldGroup: 处理
+      fieldGroupPosition: 180
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [claim_id, line_id, policy_rule_id, finding_code]
+    unique: true
+    name: uq_expense_finding_idem
+  - fields: [claim_id, status]
+    name: idx_expense_finding_claim_status
+  - fields: [severity, status]
+    name: idx_expense_finding_severity_status
+
+relations:
+  - id: expense_finding_to_claim
+    name: 报销单
+    type: reference
+    target: expense_claim
+    source_field: claim_id
+    target_field: id
+    cardinality: N:1
+    description: 所属报销单引用
+  - id: expense_finding_to_policy
+    name: 政策
+    type: reference
+    target: expense_policy
+    source_field: policy_id
+    target_field: id
+    cardinality: N:1
+    description: 命中政策引用（可空）
+  - id: expense_finding_to_rule
+    name: 政策规则
+    type: reference
+    target: expense_policy_rule
+    source_field: policy_rule_id
+    target_field: id
+    cardinality: N:1
+    description: 命中规则引用（0=非规则级占位）
+
+seeds:
+  permissions:
+    - expense_compliance_finding:create
+    - expense_compliance_finding:read
+    - expense_compliance_finding:update
+    - expense_compliance_finding:delete
+    - expense_compliance_finding:resolve
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 合规发现
+    columns:
+      - field: claim_id
+        width: 100
+      - field: line_id
+        width: 90
+      - field: finding_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: finding_code
+        width: 160
+      - field: severity
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: source
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: suggested_action
+        width: 130
+      - field: message
+        width: 240
+    searchFields: [finding_code, message]
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 合规发现
+    layout: vertical
+    sections:
+      - title: 判定
+        columns:
+          - fields: [claim_id, line_id, policy_id, policy_rule_id]
+          - fields: [finding_type, finding_code, severity, source]
+          - fields: [message]
+      - title: 处理
+        columns:
+          - fields: [status, suggested_action, suggested_amount]
+          - fields: [resolved_by, resolved_at]
+          - fields: [resolution_note]
+      - title: 证据
+        columns:
+          - fields: [confidence, rule_version, evidence]
+  detail:
+    layout: tabs
+    title: "{record.finding_code} 详情"
+    tabs:
+      - id: basic
+        label: 发现信息
+        type: fields
+        fields: [claim_id, line_id, policy_id, policy_rule_id, finding_type, finding_code, severity, source, status, suggested_action, suggested_amount, message, confidence, rule_version, evidence, resolved_by, resolved_at, resolution_note]

@@ -119,6 +119,9 @@
       "D13": [
         "L4"
       ],
+      "D14": [
+        "L1"
+      ],
       "X1": [
         "L1"
       ],
@@ -625,6 +628,16 @@
           "^delivery_restriction$"
         ]
       },
+      "D14": {
+        "name": "财务与费控",
+        "kind": "business",
+        "module_patterns": [
+          "^expense_"
+        ],
+        "schema_patterns": [
+          "^expense_"
+        ]
+      },
       "P01": {
         "name": "元模型与规则",
         "kind": "platform",
@@ -1001,6 +1014,7 @@
       "D09",
       "D11",
       "D12",
+      "D14",
       "X1",
       "P01",
       "P02",
@@ -1513,6 +1527,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "expense": {
+        "domain": "D14",
+        "layer": "L1",
+        "owner": "finance",
+        "since": "2026-12-18"
       },
       "external_rate_source": {
         "domain": "X3",
@@ -2598,6 +2618,7 @@
           "^recruiting_",
           "^offer_service$",
           "^skill_",
+          "^expense_",
           "^resource_capability_guard$"
         ],
         "may_import": [

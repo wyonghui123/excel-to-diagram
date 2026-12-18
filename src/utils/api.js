@@ -71,7 +71,79 @@ export const selfServiceApi = {
   addMySkillEvidence: (id, payload) => apiV1.post(`/self/skills/${id}/evidences`, payload),
   submitMySkill: (id) => apiV1.post(`/self/skills/${id}/submit`),
   getMySkillGaps: (params = {}) => apiV1.get('/self/skills/gaps', { params }),
-  searchMySkillOptions: (params = {}) => apiV1.get('/self/skills/options', { params })
+  searchMySkillOptions: (params = {}) => apiV1.get('/self/skills/options', { params }),
+  // 我的报销（财务费控 P0）：本人建单/明细/分摊/提交/撤回/票据/助手只读
+  listExpenseOptions: () => apiV1.get('/self/expenses/options'),
+  listMyExpenses: (params = {}) => apiV1.get('/self/expenses', { params }),
+  createMyExpense: (payload) => apiV1.post('/self/expenses', payload),
+  getMyExpense: (id) => apiV1.get(`/self/expenses/${id}`),
+  updateMyExpense: (id, payload) => apiV1.patch(`/self/expenses/${id}`, payload),
+  deleteMyExpense: (id) => apiV1.delete(`/self/expenses/${id}`),
+  addMyExpenseLine: (id, payload) =>
+    apiV1.post(`/self/expenses/${id}/lines`, payload),
+  updateMyExpenseLine: (id, lineId, payload) =>
+    apiV1.patch(`/self/expenses/${id}/lines/${lineId}`, payload),
+  deleteMyExpenseLine: (id, lineId) =>
+    apiV1.delete(`/self/expenses/${id}/lines/${lineId}`),
+  saveMyExpenseAllocation: (id, lineId, allocations) =>
+    apiV1.put(`/self/expenses/${id}/lines/${lineId}/allocation`, { allocations }),
+  submitMyExpense: (id) => apiV1.post(`/self/expenses/${id}/submit`),
+  withdrawMyExpense: (id, reason) =>
+    apiV1.post(`/self/expenses/${id}/withdraw`, { reason }),
+  bindMyExpenseReceipt: (id, payload) =>
+    apiV1.post(`/self/expenses/${id}/receipts`, payload),
+  createMyExpenseDraft: (payload) => apiV1.post('/self/expenses/drafts', payload),
+  askExpenseAssistant: (question) =>
+    apiV1.post('/self/expenses/assistant/query', { question }),
+  listMyExpensePolicies: (params = {}) => apiV1.get('/self/expenses/policies', { params })
+}
+
+/**
+ * 财务费控管理端（财务费控 P0）：/api/v1/expenses/*
+ * 所有写操作权限由后端 canonical 权限码校验。
+ */
+export const expenseApi = {
+  listCategories: (params = {}) => apiV1.get('/expenses/categories', { params }),
+  createCategory: (payload) => apiV1.post('/expenses/categories', payload),
+  updateCategory: (id, payload) => apiV1.patch(`/expenses/categories/${id}`, payload),
+  deleteCategory: (id) => apiV1.delete(`/expenses/categories/${id}`),
+  listPolicies: (params = {}) => apiV1.get('/expenses/policies', { params }),
+  getPolicy: (id) => apiV1.get(`/expenses/policies/${id}`),
+  createPolicy: (payload) => apiV1.post('/expenses/policies', payload),
+  updatePolicy: (id, payload) => apiV1.patch(`/expenses/policies/${id}`, payload),
+  deletePolicy: (id) => apiV1.delete(`/expenses/policies/${id}`),
+  activatePolicy: (id) => apiV1.post(`/expenses/policies/${id}/activate`),
+  retirePolicy: (id) => apiV1.post(`/expenses/policies/${id}/retire`),
+  listPolicyRules: (policyId) => apiV1.get(`/expenses/policies/${policyId}/rules`),
+  createPolicyRule: (policyId, payload) =>
+    apiV1.post(`/expenses/policies/${policyId}/rules`, payload),
+  updatePolicyRule: (policyId, ruleId, payload) =>
+    apiV1.patch(`/expenses/policies/${policyId}/rules/${ruleId}`, payload),
+  deletePolicyRule: (policyId, ruleId) =>
+    apiV1.delete(`/expenses/policies/${policyId}/rules/${ruleId}`),
+  listClaims: (params = {}) => apiV1.get('/expenses/claims', { params }),
+  getClaim: (id) => apiV1.get(`/expenses/claims/${id}`),
+  getClaimPolicySnapshot: (id) => apiV1.get(`/expenses/claims/${id}/policy-snapshot`),
+  approveClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/approve`, payload),
+  returnClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/return`, payload),
+  rejectClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/reject`, payload),
+  auditClaimAction: (id, payload) =>
+    apiV1.post(`/expenses/claims/${id}/audit-actions`, payload),
+  recheckClaim: (id) => apiV1.post(`/expenses/claims/${id}/recheck`),
+  aiReviewClaim: (id) => apiV1.post(`/expenses/claims/${id}/ai-review`),
+  listFindings: (params = {}) => apiV1.get('/expenses/findings', { params }),
+  resolveFinding: (id, payload) =>
+    apiV1.post(`/expenses/findings/${id}/resolve`, payload),
+  listPayments: (params = {}) => apiV1.get('/expenses/payments', { params }),
+  exportPayment: (id, payload = {}) =>
+    apiV1.post(`/expenses/payments/${id}/export`, payload),
+  recordPaymentReceipt: (id, payload) =>
+    apiV1.post(`/expenses/payments/${id}/receipt`, payload),
+  exportPaymentBatch: (payload) => apiV1.post('/expenses/payments/export-batch', payload),
+  getReportsSummary: (params = {}) => apiV1.get('/expenses/reports/summary', { params })
 }
 
 /**

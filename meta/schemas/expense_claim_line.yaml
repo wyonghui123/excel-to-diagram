@@ -1,0 +1,842 @@
+# 费用报销明细 (Expense Claim Line) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.8 / §6.1
+# 定位: 报销单行；原币金额为输入事实，claim_amount/approved_amount/short_paid_amount
+#       与投影字段由 expense_service / expense_compliance_service 派生，禁止直写。
+id: expense_claim_line
+name: 费用报销明细
+table_name: expense_claim_lines
+display_name_field: description
+description: 报销单费用明细行（原币/折算、票据、政策投影、可付金额）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_claim_line:create
+    read: expense_claim_line:read
+    update: expense_claim_line:update
+    delete: expense_claim_line:delete
+
+semantics:
+  meaning: 费用报销明细行
+  category: business_document_line
+  aliases:
+    - 费用明细
+    - 报销明细
+    - Expense Line
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: expense_claim_allocations
+      foreign_key: line_id
+      message: 该明细仍存在分摊记录，请先处理分摊后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    required: true
+    description: 所属报销单 ID
+    semantics:
+      meaning: 所属报销单引用
+    ui:
+      widget: select
+      relation: expense_claim
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 单内行号（唯一）
+    semantics:
+      meaning: 报销明细行号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: expense_category_id
+    name: 费用类别
+    type: integer
+    db_column: expense_category_id
+    required: true
+    description: 费用类别 ID
+    semantics:
+      meaning: 费用类别引用
+    ui:
+      widget: select
+      relation: expense_category
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: expense_date
+    name: 费用发生日
+    type: date
+    db_column: expense_date
+    required: true
+    description: 费用发生日期（汇率取此日）
+    semantics:
+      meaning: 费用发生日期
+      filterable: true
+      filter_type: date
+      filter_label: 费用发生日
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: description
+    name: 摘要
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 摘要 / 商户 / 事由
+    semantics:
+      meaning: 费用摘要
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: merchant_name
+    name: 商户名称
+    type: string
+    db_column: merchant_name
+    nullable: true
+    max_length: 160
+    description: 商户名（重复检测归一化用）
+    semantics:
+      meaning: 商户名称
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: original_amount
+    name: 原币金额
+    type: number
+    db_column: original_amount
+    required: true
+    description: 原币金额（输入事实，>0；数量单价类由服务派生写回）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 原币金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: original_currency_id
+    name: 原币
+    type: integer
+    db_column: original_currency_id
+    required: true
+    description: 原币币种 ID
+    semantics:
+      meaning: 原币币种引用
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 80
+
+  - id: exchange_rate
+    name: 汇率
+    type: number
+    db_column: exchange_rate
+    required: true
+    default: 1
+    description: 1 原币 = N 报销单币种（服务按费用日取数写入）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 12
+    semantics:
+      meaning: 折算汇率
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 90
+
+  - id: claim_amount
+    name: 报销金额
+    type: number
+    db_column: claim_amount
+    required: true
+    default: 0
+    description: 折算报销金额（服务派生：round(original_amount × exchange_rate)）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 折算后报销金额
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 100
+
+  - id: approved_amount
+    name: 可付金额
+    type: number
+    db_column: approved_amount
+    nullable: true
+    description: 唯一可付金额真源（默认=claim_amount，仅审计动作可改）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 可付金额
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 110
+
+  - id: short_paid_amount
+    name: 少付金额
+    type: number
+    db_column: short_paid_amount
+    nullable: true
+    description: 派生缓存：claim_amount - approved_amount（服务写，禁止独立输入）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 少付金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 120
+
+  - id: quantity
+    name: 数量
+    type: number
+    db_column: quantity
+    nullable: true
+    description: 数量（里程/餐补类）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 数量
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 数量单价
+      fieldGroupPosition: 130
+
+  - id: unit
+    name: 单位
+    type: string
+    db_column: unit
+    nullable: true
+    max_length: 16
+    description: 数量单位
+    semantics:
+      meaning: 数量单位
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 数量单价
+      fieldGroupPosition: 140
+
+  - id: unit_rate
+    name: 单价
+    type: number
+    db_column: unit_rate
+    nullable: true
+    description: 单价（数量×单价由服务计算并写回 original_amount）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 单价
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 数量单价
+      fieldGroupPosition: 150
+
+  - id: funding_source
+    name: 资金性质
+    type: string
+    db_column: funding_source
+    required: true
+    max_length: 24
+    description: 资金性质（employee_personal / corporate_card / corporate_paid）
+    enum_values:
+      - value: employee_personal
+        label: 员工垫付
+        is_initial: true
+      - value: corporate_card
+        label: 公司卡
+      - value: corporate_paid
+        label: 企业直付
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_funding_source
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 资金性质
+      filterable: true
+      filter_type: enum
+      filter_label: 资金性质
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 160
+
+  - id: source_type
+    name: 数据来源
+    type: string
+    db_column: source_type
+    required: true
+    max_length: 24
+    default: manual
+    description: 数据来源（manual / card / travel_order / corporate_payment / agent / import）
+    enum_values:
+      - value: manual
+        label: 手工录入
+        is_initial: true
+      - value: card
+        label: 公司卡流水
+      - value: travel_order
+        label: 差旅订单
+      - value: corporate_payment
+        label: 企业支付
+      - value: agent
+        label: 智能助手
+      - value: import
+        label: 导入
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_line_source_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 明细数据来源
+      filterable: true
+      filter_type: enum
+      filter_label: 数据来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 170
+
+  - id: source_id
+    name: 来源单号
+    type: string
+    db_column: source_id
+    nullable: true
+    max_length: 128
+    description: 外部来源单号/流水逻辑引用
+    semantics:
+      meaning: 外部来源单号
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 180
+
+  - id: is_personal_expense
+    name: 个人消费
+    type: boolean
+    db_column: is_personal_expense
+    required: true
+    default: false
+    description: 个人消费标记（不计报销但仍记录原币）
+    semantics:
+      meaning: 个人消费标记
+    ui:
+      widget: switch
+      fieldGroup: 归属
+      fieldGroupPosition: 190
+
+  - id: is_prepaid
+    name: 预付费
+    type: boolean
+    db_column: is_prepaid
+    required: true
+    default: false
+    description: 预付费标记
+    semantics:
+      meaning: 预付费标记
+    ui:
+      widget: switch
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: is_receipt_required
+    name: 需要票据
+    type: boolean
+    db_column: receipt_required
+    required: true
+    default: false
+    description: 政策投影：是否必须票据（服务写）
+    semantics:
+      meaning: 需要票据标记（投影）
+      readonly_always: true
+    ui:
+      widget: switch
+      editable: false
+      fieldGroup: 票据
+      fieldGroupPosition: 210
+
+  - id: is_receipt_waived
+    name: 票据已豁免
+    type: boolean
+    db_column: receipt_waived
+    required: true
+    default: false
+    description: 政策投影：票据豁免（由 finding 派生，服务写）
+    semantics:
+      meaning: 票据豁免标记（投影）
+      readonly_always: true
+    ui:
+      widget: switch
+      editable: false
+      fieldGroup: 票据
+      fieldGroupPosition: 220
+
+  - id: receipt_status
+    name: 票据状态
+    type: string
+    db_column: receipt_status
+    required: true
+    max_length: 16
+    default: missing
+    description: 票据状态投影（missing / attached / verified / waived）
+    enum_values:
+      - value: missing
+        label: 缺失
+        is_initial: true
+      - value: attached
+        label: 已附票据
+      - value: verified
+        label: 已查验
+      - value: waived
+        label: 已豁免
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_receipt_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 票据状态（投影）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 票据状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 票据
+      fieldGroupPosition: 230
+
+  - id: receipt_attachment_id
+    name: 主票据附件
+    type: integer
+    db_column: receipt_attachment_id
+    nullable: true
+    description: 主票据附件指针（attachments.id；完整性以 attachment_links 为准）
+    semantics:
+      meaning: 主票据附件引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 票据
+      fieldGroupPosition: 240
+
+  - id: purpose
+    name: 费用用途
+    type: string
+    db_column: purpose
+    nullable: true
+    max_length: 255
+    description: 业务目的/客户/项目说明
+    semantics:
+      meaning: 费用用途
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 250
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 直接归集项目（默认分摊继承）
+    semantics:
+      meaning: 项目引用
+    ui:
+      widget: select
+      relation: project
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 260
+
+  - id: project_task_id
+    name: 项目任务
+    type: integer
+    db_column: project_task_id
+    nullable: true
+    description: 直接归集项目任务（默认分摊继承）
+    semantics:
+      meaning: 项目任务引用
+    ui:
+      widget: select
+      relation: project_task
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 270
+
+  - id: corporate_card_transaction_id
+    name: 公司卡流水
+    type: integer
+    db_column: corporate_card_transaction_id
+    nullable: true
+    description: 关联公司卡流水 ID（P1；非空时强制 funding_source=corporate_card）
+    semantics:
+      meaning: 公司卡流水引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 280
+
+  - id: policy_status
+    name: 政策状态
+    type: string
+    db_column: policy_status
+    required: true
+    max_length: 16
+    default: unchecked
+    description: 政策状态投影（unchecked / compliant / warning / violation / waived）
+    enum_values:
+      - value: unchecked
+        label: 未检查
+        is_initial: true
+      - value: compliant
+        label: 合规
+      - value: warning
+        label: 警告
+      - value: violation
+        label: 违规
+      - value: waived
+        label: 已豁免
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_policy_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 政策状态（由 finding 投影）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 政策状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 290
+
+  - id: policy_snapshot
+    name: 行级政策快照
+    type: json
+    db_column: policy_snapshot
+    nullable: true
+    description: 行级命中政策/规则明细（只读，指向 claim 冻结快照）
+    semantics:
+      meaning: 行级政策快照
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 300
+
+  - id: line_status
+    name: 行状态
+    type: string
+    db_column: line_status
+    required: true
+    max_length: 16
+    default: active
+    description: 行状态（active / adjusted / returned / short_paid / rejected）
+    enum_values:
+      - value: active
+        label: 有效
+        is_initial: true
+      - value: adjusted
+        label: 已调整
+      - value: returned
+        label: 已退回
+      - value: short_paid
+        label: 少付
+      - value: rejected
+        label: 已拒绝
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_line_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 明细行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 行状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 政策
+      fieldGroupPosition: 310
+
+  - id: itemization_parent_line_id
+    name: 父明细行
+    type: integer
+    db_column: itemization_parent_line_id
+    nullable: true
+    description: 酒店等子项拆分父行（P1）
+    semantics:
+      meaning: 父明细行引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 320
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [claim_id, line_no]
+    unique: true
+    name: uq_expense_claim_line_no
+  - fields: [claim_id]
+    name: idx_expense_claim_line_claim
+  - fields: [corporate_card_transaction_id]
+    name: idx_expense_claim_line_card_txn
+  - fields: [expense_category_id]
+    name: idx_expense_claim_line_category
+
+relations:
+  - id: expense_claim_line_to_claim
+    name: 报销单
+    type: reference
+    target: expense_claim
+    source_field: claim_id
+    target_field: id
+    cardinality: N:1
+    description: 所属报销单引用
+  - id: expense_claim_line_to_category
+    name: 费用类别
+    type: reference
+    target: expense_category
+    source_field: expense_category_id
+    target_field: id
+    cardinality: N:1
+    description: 费用类别引用
+  - id: expense_claim_line_to_currency
+    name: 原币
+    type: reference
+    target: currency
+    source_field: original_currency_id
+    target_field: id
+    cardinality: N:1
+    description: 原币币种引用
+  - id: expense_claim_line_to_project
+    name: 项目
+    type: reference
+    target: project
+    source_field: project_id
+    target_field: id
+    cardinality: N:1
+    description: 项目引用（可空）
+  - id: expense_claim_line_to_project_task
+    name: 项目任务
+    type: reference
+    target: project_task
+    source_field: project_task_id
+    target_field: id
+    cardinality: N:1
+    description: 项目任务引用（可空）
+  - id: expense_claim_line_to_attachment
+    name: 主票据附件
+    type: reference
+    target: attachment
+    source_field: receipt_attachment_id
+    target_field: id
+    cardinality: N:1
+    description: 主票据附件引用（可空）
+
+seeds:
+  permissions:
+    - expense_claim_line:create
+    - expense_claim_line:read
+    - expense_claim_line:update
+    - expense_claim_line:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 费用明细
+    columns:
+      - field: line_no
+        width: 70
+      - field: expense_date
+        width: 110
+      - field: expense_category_id
+        width: 130
+      - field: description
+        width: 200
+      - field: original_amount
+        width: 110
+      - field: original_currency_id
+        width: 90
+      - field: claim_amount
+        width: 110
+      - field: funding_source
+        width: 110
+      - field: receipt_status
+        width: 100
+      - field: policy_status
+        width: 100
+      - field: line_status
+        width: 100
+    searchFields: [description, merchant_name]
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 费用明细
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [claim_id, line_no, expense_category_id, expense_date]
+          - fields: [description, merchant_name]
+      - title: 金额
+        columns:
+          - fields: [original_amount, original_currency_id, exchange_rate]
+          - fields: [claim_amount, approved_amount, short_paid_amount]
+          - fields: [quantity, unit, unit_rate]
+      - title: 归属与资金
+        columns:
+          - fields: [funding_source, source_type, source_id]
+          - fields: [is_personal_expense, is_prepaid]
+          - fields: [project_id, project_task_id, purpose]
+      - title: 票据与政策
+        columns:
+          - fields: [receipt_attachment_id, receipt_status, is_receipt_required, is_receipt_waived]
+          - fields: [policy_status, line_status]
+          - fields: [policy_snapshot]
+  detail:
+    layout: tabs
+    title: "{record.description} 详情"
+    tabs:
+      - id: basic
+        label: 明细信息
+        type: fields
+        fields: [claim_id, line_no, expense_category_id, expense_date, description, merchant_name, original_amount, original_currency_id, exchange_rate, claim_amount, approved_amount, short_paid_amount, funding_source, source_type, is_personal_expense, receipt_status, policy_status, line_status]

@@ -1,0 +1,369 @@
+# 费用分摊 (Expense Claim Allocation) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.9 / §6.5
+# 定位: 明细行费用分摊；allocated_amount 为分摊金额唯一真源，行分摊合计必须等于行 approved_amount。
+id: expense_claim_allocation
+name: 费用分摊
+table_name: expense_claim_allocations
+display_name_field: id
+description: 报销明细行的费用分摊（组织 / 项目 / 任务 / 成本 / 科目占位）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_claim_allocation:create
+    read: expense_claim_allocation:read
+    update: expense_claim_allocation:update
+    delete: expense_claim_allocation:delete
+
+semantics:
+  meaning: 费用分摊
+  category: business_document_line
+  aliases:
+    - 费用分摊
+    - 分摊明细
+    - Expense Allocation
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    required: true
+    description: 所属报销单 ID
+    semantics:
+      meaning: 所属报销单引用
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: line_id
+    name: 明细行
+    type: integer
+    db_column: line_id
+    required: true
+    description: 所属明细行 ID
+    semantics:
+      meaning: 所属明细行引用
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: seq
+    name: 分摊序号
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 行内分摊序号
+    semantics:
+      meaning: 分摊序号
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: allocation_type
+    name: 分摊类型
+    type: string
+    db_column: allocation_type
+    required: true
+    max_length: 16
+    default: org
+    description: 分摊类型（org / project / internal / other）
+    enum_values:
+      - value: org
+        label: 组织
+        is_initial: true
+      - value: project
+        label: 项目
+      - value: internal
+        label: 内部结算
+      - value: other
+        label: 其他
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_allocation_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 分摊类型
+      filterable: true
+      filter_type: enum
+      filter_label: 分摊类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 分摊维度
+      fieldGroupPosition: 40
+
+  - id: org_id
+    name: 承担组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 承担组织（allocation_type=org 时必填）
+    semantics:
+      meaning: 承担组织引用
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 分摊维度
+      fieldGroupPosition: 50
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 分摊项目（allocation_type=project 时必填且 active）
+    semantics:
+      meaning: 分摊项目引用
+    ui:
+      widget: select
+      relation: project
+      clearable: true
+      fieldGroup: 分摊维度
+      fieldGroupPosition: 60
+
+  - id: project_task_id
+    name: 项目任务
+    type: integer
+    db_column: project_task_id
+    nullable: true
+    description: 分摊项目任务（须属于项目）
+    semantics:
+      meaning: 分摊项目任务引用
+    ui:
+      widget: select
+      relation: project_task
+      clearable: true
+      fieldGroup: 分摊维度
+      fieldGroupPosition: 70
+
+  - id: cost_center_code
+    name: 成本中心编码
+    type: string
+    db_column: cost_center_code
+    nullable: true
+    max_length: 64
+    description: 成本中心编码占位（COA 落地前占位）
+    semantics:
+      meaning: 成本中心编码占位
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 会计
+      fieldGroupPosition: 80
+
+  - id: account_code
+    name: 科目编码
+    type: string
+    db_column: account_code
+    nullable: true
+    max_length: 64
+    description: 会计科目编码占位（COA 落地前占位）
+    semantics:
+      meaning: 科目编码占位
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 会计
+      fieldGroupPosition: 90
+
+  - id: allocated_amount
+    name: 分摊金额
+    type: number
+    db_column: allocated_amount
+    required: true
+    default: 0
+    description: 分摊金额（唯一真源，行合计=行 approved_amount）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 分摊金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 100
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 255
+    description: 分摊备注
+    semantics:
+      meaning: 分摊备注
+    ui:
+      widget: input
+      clearable: true
+      fieldGroup: 其他
+      fieldGroupPosition: 110
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [line_id, seq]
+    unique: true
+    name: uq_expense_claim_allocation_seq
+  - fields: [claim_id]
+    name: idx_expense_claim_allocation_claim
+  - fields: [line_id]
+    name: idx_expense_claim_allocation_line
+
+relations:
+  - id: expense_claim_allocation_to_claim
+    name: 报销单
+    type: reference
+    target: expense_claim
+    source_field: claim_id
+    target_field: id
+    cardinality: N:1
+    description: 所属报销单引用
+  - id: expense_claim_allocation_to_line
+    name: 明细行
+    type: reference
+    target: expense_claim_line
+    source_field: line_id
+    target_field: id
+    cardinality: N:1
+    description: 所属明细行引用
+  - id: expense_claim_allocation_to_org
+    name: 承担组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 承担组织引用（可空）
+  - id: expense_claim_allocation_to_project
+    name: 项目
+    type: reference
+    target: project
+    source_field: project_id
+    target_field: id
+    cardinality: N:1
+    description: 分摊项目引用（可空）
+  - id: expense_claim_allocation_to_project_task
+    name: 项目任务
+    type: reference
+    target: project_task
+    source_field: project_task_id
+    target_field: id
+    cardinality: N:1
+    description: 分摊项目任务引用（可空）
+
+seeds:
+  permissions:
+    - expense_claim_allocation:create
+    - expense_claim_allocation:read
+    - expense_claim_allocation:update
+    - expense_claim_allocation:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 费用分摊
+    columns:
+      - field: line_id
+        width: 100
+      - field: seq
+        width: 70
+      - field: allocation_type
+        width: 100
+      - field: org_id
+        width: 120
+      - field: project_id
+        width: 120
+      - field: project_task_id
+        width: 120
+      - field: allocated_amount
+        width: 120
+      - field: account_code
+        width: 120
+    defaultSort:
+      field: seq
+      order: asc
+  form:
+    title: 费用分摊
+    layout: vertical
+    sections:
+      - title: 分摊维度
+        columns:
+          - fields: [claim_id, line_id, seq]
+          - fields: [allocation_type, org_id]
+          - fields: [project_id, project_task_id]
+      - title: 金额与会计
+        columns:
+          - fields: [allocated_amount, cost_center_code, account_code]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "分摊详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [claim_id, line_id, seq, allocation_type, org_id, project_id, project_task_id, allocated_amount, cost_center_code, account_code, note]
