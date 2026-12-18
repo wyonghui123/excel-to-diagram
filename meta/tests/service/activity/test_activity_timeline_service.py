@@ -11,7 +11,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from meta.core.sql_adapters import SQLiteAdapter
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.migrations.v410__activity_log import ACTIVITY_LOG_DDL
 from meta.services.activity_timeline_service import DEFAULT_SOURCES, list_activities
@@ -46,8 +53,8 @@ def _stub_meta_facets(sources):
 
 @pytest.fixture()
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'activity_timeline.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     create_tables(data_source, ['audit_logs', 'tasks'], with_indexes=True)
     ensure_task_event_tables(data_source)
     for statement in ACTIVITY_LOG_DDL:
@@ -68,7 +75,7 @@ def _seed_three_sources(ds):
         status='done', executor_type='human', doc_ref_type='sales_order',
         doc_ref_id='7', created_at='2026-11-19 10:00:00')
     insert(
-        ds, 'task_events', task_id='TASK-1', event_type='completed',
+        ds, 'task_events', id='EVT-1', task_id='TASK-1', event_type='completed',
         from_status='ready', to_status='done', actor='bob', reason='完成',
         occurred_at='2026-11-19 10:30:00')
     insert(

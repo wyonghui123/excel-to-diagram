@@ -17,12 +17,19 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.hook_registry import register_hook
 from meta.core.models import FieldType, MetaField, MetaObject
-from meta.core.sql_adapters import SQLiteAdapter
+
 from meta.core.table_name_validator import register_table_name
 from meta.services import delivery_change_service as delivery_change_module
 from meta.services.change_request_service import (
@@ -157,8 +164,8 @@ def _delivery_object():
 
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 't17_delivery_change.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     from meta.core.task_schema import ensure_task_tables
 
     for name, ddl in DDL.items():

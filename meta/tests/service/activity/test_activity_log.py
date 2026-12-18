@@ -8,12 +8,18 @@
 from __future__ import annotations
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 from flask import Flask, g
 
 from meta.api import bo_api
 from meta.api.bo import activity as bo_activity
 from meta.core import activity_log as core
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.tenant_context import tenant_scope
 from meta.migrations.v410__activity_log import ACTIVITY_LOG_DDL
 
@@ -28,8 +34,8 @@ def _create_activity_log(ds):
 
 @pytest.fixture()
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'activity_log.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     _create_activity_log(data_source)
     yield data_source
     data_source.disconnect()

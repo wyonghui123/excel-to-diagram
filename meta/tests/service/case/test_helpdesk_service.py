@@ -20,8 +20,15 @@ from datetime import datetime, timedelta
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.event_outbox import ensure_outbox_table
-from meta.core.sql_adapters import SQLiteAdapter
+
 from meta.services.helpdesk import (
     HELPDESK_ALREADY_CLAIMED,
     HELPDESK_CSAT_DUPLICATE,
@@ -94,8 +101,8 @@ def _type_values(code, seq_id, config=None, **overrides):
 
 @pytest.fixture()
 def env(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'helpdesk.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     ds.execute('PRAGMA foreign_keys = OFF')
     create_tables(ds, TABLES, with_indexes=True)
     ensure_outbox_table(ds)

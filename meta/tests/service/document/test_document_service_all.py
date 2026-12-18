@@ -17,6 +17,13 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -30,7 +37,7 @@ from meta.core.models import (  # noqa: E402
     MetaStateDefinition,
     registry,
 )
-from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
+
 from meta.core.table_name_validator import register_table_name  # noqa: E402
 from meta.core.tenant_context import tenant_scope  # noqa: E402
 from meta.core.tenant_sql_guard import reset_tenant_column_cache  # noqa: E402
@@ -375,8 +382,8 @@ def test_no_profile_returns_false():
 
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / "posting.db"))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     for name, ddl in DDL.items():
         data_source.execute(ddl)
         register_table_name(name)

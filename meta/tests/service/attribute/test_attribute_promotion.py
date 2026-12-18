@@ -13,6 +13,13 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, ROOT)
 
@@ -60,10 +67,9 @@ DDL = [
 
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'attribute_promotion.db'))
+    adapter = _tds.new_compat_conn()
     for ddl in DDL:
         adapter.execute(ddl)
     yield adapter

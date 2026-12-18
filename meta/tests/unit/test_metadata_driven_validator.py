@@ -25,7 +25,6 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.metadata_driven_validator import MetadataDrivenValidator
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.models import (
     MetaObject, MetaField, FieldType, FieldStorage,
 )
@@ -33,12 +32,17 @@ from meta.core.models_annotations import SemanticAnnotation
 from meta.tests.factories._metadata_validator_helpers import seed_validator_test_db
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    # v3.13+ :memory: 不支持，改用临时文件
-    db_path = tmp_path / "test_validator.db"
-    data_source.connect(path=str(db_path))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
 
     # [TBD-13 2026-10-06] 建表+播种移至 factories 助手 (raw SQL 白名单目录):
     # 本文件不再含 raw SQL 字样, 默认口径即可运行, 不再整文件被门控 skip。

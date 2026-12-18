@@ -15,10 +15,16 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.services.qualification_recertification_service import (
     generate_recertification_tasks,
@@ -27,8 +33,8 @@ from meta.services.qualification_recertification_service import (
 
 @pytest.fixture
 def ds(tmp_path):
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'recert.db'))
+    from meta.tests import test_db_support as _tds
+    adapter = _tds.new_compat_conn()
     _create_tables(adapter)
     return adapter
 

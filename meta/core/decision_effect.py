@@ -133,6 +133,13 @@ def _decision_target(decision: str, allow_rework: bool) -> str:
     return "in_progress" if allow_rework else "failed"
 
 
+def _json_column(value: Any, default: Any) -> Any:
+    """读取 JSON 列：兼容 SQLite 文本与 PG JSONB 原生 dict/list。"""
+    if isinstance(value, (dict, list)):
+        return value
+    return as_json(value, default)
+
+
 def _json_text(value: Any, fallback: str = "null") -> str:
     if value is None:
         return fallback
@@ -160,11 +167,11 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     r = rows[0]
     return {
         "id": r[0], "type": r[1], "status": r[2],
-        "inputs": as_json(r[3], {}), "outputs": as_json(r[4], {}),
-        "attempt": r[5] or 1, "executor_config": as_json(r[6], {}),
+        "inputs": _json_column(r[3], {}), "outputs": _json_column(r[4], {}),
+        "attempt": r[5] or 1, "executor_config": _json_column(r[6], {}),
         "workflow_run_id": r[7] or "", "trace_id": r[8] or "",
         "agent_session_id": r[9] or "", "doc_ref": r[10] or "",
-        "line_refs": as_json(r[11], None), "created_by": r[12] or "",
+        "line_refs": _json_column(r[11], None), "created_by": r[12] or "",
         "stage_no": r[13] or 1,
     }
 
@@ -497,13 +504,13 @@ def reconcile_effects(
     ).fetchall()
     for r in rows:
         task_id, status, task_type, outputs_raw, doc_ref, finished_at, config_raw = r
-        outputs = as_json(outputs_raw, {}) or {}
+        outputs = _json_column(outputs_raw, {}) or {}
         receipt = outputs.get("receipt") if isinstance(outputs, dict) else None
         new_status = receipt.get(DEFAULT_RECEIPT_KEY) if isinstance(receipt, dict) else None
 
         # 方向 0：活跃审批任务缺 decision_actions 配置（「接线了但没人配」的假闭环护栏）
         if status not in _INACTIVE_STATES:
-            config = as_json(config_raw, {}) or {}
+            config = _json_column(config_raw, {}) or {}
             missing = []
             for dec in DECISIONS:
                 try:

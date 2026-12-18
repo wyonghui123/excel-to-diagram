@@ -167,6 +167,13 @@ class TestFormatterOutput:
 # ────────────────────────────────────────
 # 4+5+6+7. 行为层（enrichment）
 # ────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def enrich_env(tmp_path):
     """临时库：parties（含 org_id 有值/为 NULL 两类行）+ orgs
@@ -175,14 +182,13 @@ def enrich_env(tmp_path):
     - party id=17: org_id=318
     - party id=22: org_id=NULL ← 历史脏数据（外部主体没 org 行）
     """
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.core.yaml_loader import load_yaml_file
     from meta.core.models import registry
     from meta.core.enrichment_engine import EnrichmentEngine
     from meta.core.redundancy_registry import redundancy_registry
+    from meta.tests import test_db_support as _tds
 
-    ds = SQLiteAdapter()
-    assert ds.connect(path=str(tmp_path / 'fk_detail_target.db'))
+    ds = _tds.new_compat_conn()
     ds.execute("CREATE TABLE parties (id INTEGER PRIMARY KEY, code TEXT, "
                "name TEXT, party_type TEXT, source TEXT, org_id INTEGER, status TEXT)")
     ds.execute("CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT, "

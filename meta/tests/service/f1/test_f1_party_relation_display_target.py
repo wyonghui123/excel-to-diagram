@@ -134,6 +134,13 @@ class TestModelLayer:
 # ────────────────────────────────────────
 # 3+4. 行为层
 # ────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def enrich_env(tmp_path):
     """临时库：parties（含视图内外两类行）+ orgs + party_groups
@@ -141,14 +148,13 @@ def enrich_env(tmp_path):
     - id=1: source=NULL（对外主体，不在 party_internal 视图内）← 复现报障的当事行
     - id=2: source='org'（内部组织表示，在 party_internal 视图内）
     """
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.core.yaml_loader import load_yaml_file
     from meta.core.models import registry
     from meta.core.enrichment_engine import EnrichmentEngine
     from meta.core.redundancy_registry import redundancy_registry
+    from meta.tests import test_db_support as _tds
 
-    ds = SQLiteAdapter()
-    assert ds.connect(path=str(tmp_path / 'party_display_target.db'))
+    ds = _tds.new_compat_conn()
     ds.execute("CREATE TABLE parties (id INTEGER PRIMARY KEY, name TEXT, source TEXT)")
     ds.execute("CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT, code TEXT)")
     ds.execute("CREATE TABLE party_groups (id INTEGER PRIMARY KEY, name TEXT)")
@@ -306,12 +312,11 @@ def resolve_env(tmp_path):
     该函数读模块级 _data_source_instance ⇒ 必须注入并在 teardown 复位。
     """
     from meta.core import data_source_access
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.core.yaml_loader import load_yaml_file
     from meta.core.models import registry
+    from meta.tests import test_db_support as _tds
 
-    ds = SQLiteAdapter()
-    assert ds.connect(path=str(tmp_path / 'party_resolve_target.db'))
+    ds = _tds.new_compat_conn()
     ds.execute("CREATE TABLE parties (id INTEGER PRIMARY KEY, code TEXT, "
                "name TEXT, party_type TEXT, source TEXT, org_id INTEGER)")
     ds.execute("CREATE VIEW party_internal AS SELECT id, code, name, "

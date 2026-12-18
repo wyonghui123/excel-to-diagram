@@ -3,6 +3,13 @@
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.formula_functions import FormulaFunctionRegistry
 from meta.core.models import MetaObject
 from meta.core.models_enums import ObjectType
@@ -23,7 +30,6 @@ from meta.core.rule_predicate import (
     evaluate_conditions,
     normalize_operator,
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.tenant_context import tenant_scope
 from meta.tests.factories._raw_sql_bridge import insert
 
@@ -182,12 +188,12 @@ _ATOM_DDL = (
 
 @pytest.fixture()
 def atom_ds(tmp_path):
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'rule_atoms.db'))
+    from meta.tests import test_db_support as _tds
+    adapter = _tds.new_compat_conn()
     for ddl in _ATOM_DDL:
         adapter.execute(ddl)
     yield adapter
-    adapter.disconnect()
+    adapter.close()
 
 
 def _atom_context(ds):

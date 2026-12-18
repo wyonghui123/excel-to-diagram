@@ -17,6 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, ROOT)
@@ -191,14 +198,13 @@ DDL = [
 
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'attrs_expr.db'))
+    adapter = _tds.new_compat_conn()
     for ddl in DDL:
         adapter.execute(ddl)
     yield adapter
-    adapter.disconnect()
+    adapter.close()
 
 
 def _definition(ds, code, *, status='active', revision=1):
@@ -360,11 +366,9 @@ class TestDefaultRuleIntegration:
 # ══════════════════════════════════════════════════════════════════════
 
 def _adapter(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'catalog.db'))
-    return adapter
+    return _tds.new_compat_conn()
 
 
 def test_bo_yaml_emits_state_catalog_rows():

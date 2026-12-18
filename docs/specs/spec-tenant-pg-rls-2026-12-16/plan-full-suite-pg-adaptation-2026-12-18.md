@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **651** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **674** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -481,6 +481,14 @@
 - **sqlite-only 用例登记（D-3）**：新增 `test_location_resolver::test_scene_kind_seeds_cover_five`、`test_data_scope_dimension_activation::TestMigrationV135` 5 条、`test_f1_party_view_facets::TestSamplingRealSchema` 2 条、`test_permission_set::TestP13T4UIPermissionSetAPI::test_api_list_permission_sets`、`test_position_master_data` 2 条、`test_runtime_resolver_v101::TestRuntimeResolverUpward` T2/T3、`test_billing_due_list` 整文件、`test_stocking_type_policy_p1a` / `test_labor_costing_p1b` / `test_work_order_coverage_p1c` 迁移各 1 条、`test_transition_all` 4 条一致性生成器用例、`test_sales_uninvoiced_view_v420` 整文件。
 - **结果**：**43 个文件 PG+SQLite 双绿**纳入白名单（临时候选 45 个中 1 个已在既有白名单、1 个整文件 sqlite-only 剔除），PG 43 文件批次 **815 passed / 28 skipped / 0 failed**（exit 0），SQLite 全批回归 **845 passed / 8 skipped**，修复 helper WAL 锁冲突后 `test_runtime_resolver_v101` **2 passed / 1 skipped**、helper 依赖 7 文件回归 **180 passed / 6 skipped**；**PG 白名单 608 → 651**，白名单路径零缺失、零重复。
 
+### P2 第三十二批批次记录（2026-12-18，纯夹具 SQLiteAdapter → new_compat_conn）
+
+- **共享测试替身迁移**：23 个测试文件的裸 `SQLiteAdapter()` 建库夹具改为 `test_db_support.new_compat_conn()`，并补 autouse `tenant_scope(1)`：`test_rule_predicate`、`test_rule_core_all`、`test_rule_scenarios_registry`、`test_qualification_recertification_service`、`test_items_default_rules`、`test_document_service_all`、`test_delivery_slot_service`、`test_delivery_change`、`test_kb_article`、`test_helpdesk_service`、`test_activity_log`、`test_activity_timeline_service`、`test_activity_due_reminder`、`test_attribute_promotion`、`test_action_executor_validation_integration`、`test_allocation_allocate`、`test_change_request_apply`、`test_change_request_cancel`、`test_change_request_decision`、`test_fk_detail_target_bo`、`test_revision_line_policy`、`test_metadata_driven_validator`、`test_f1_party_relation_display_target`。
+- **生产 JSONB/列兼容修复**：`meta/core/decision_effect.py` 新增 `_json_column()`，兼容 PG JSONB 列返回原生 dict/list（`_load_task` 与 `reconcile_effects` 读取 `executor_config` / `outputs` / `inputs` / `line_refs`），修复任务审批配置在 PG 下被 `as_json` 误判缺失。
+- **测试数据/断言适配**：`test_activity_timeline_service` 的 `task_events` 种子行补显式 `id='EVT-1'`（PG 主键 NOT NULL）；`test_rule_scenarios_registry` 的视图配置用例传空数据源桩，避免无 PG 数据源时回退 SQLite；`test_attribute_promotion::test_migration_is_idempotent` 登记为 sqlite-only（自建 SQLite 文件跑 v232.migrate/verify）。
+- **SQLite 基线漂移前置筛选**：先用 `scripts/pg_baseline_drift_screen.py` 筛 25 个候选（SQLite 全绿，登记为 `sqlite_green`），再迁移其中 23 个；`test_notification_rule_all`、`test_bo_message_recording` 因自建 SQLite 文件跑迁移入口，本批不纳入 PG 白名单。
+- **结果**：**23 个文件 PG+SQLite 双绿**纳入白名单（**651 → 674**，路径零缺失/零重复）；PG **313 passed / 1 skipped** + **163 passed / 0 failed**（合计 476 passed / 1 skipped），SQLite **314 passed** + **163 passed**（合计 477 passed / 0 failed）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -519,3 +527,4 @@
 | 2026-12-18 | P2 第二十九批 | 87 文件大批量 PG 试跑 + 10 个租户夹具批量补齐，仅 2 个双绿纳入白名单（589 → 591），SQLite 回归 29 passed；多数为 SQLite 基线漂移与 sqlite-only 夹具/`create_app` 绑定，见 §11 |
 | 2026-12-18 | P2 第三十批 | `hu_test_doubles`/`transfer_order_test_doubles` 迁移 `make_ds`+兼容连接，compat 补 PRAGMA no-op / `CREATE VIEW IF NOT EXISTS` / `backup`，`line_items` 去 `NOT GLOB`，17 个 hu/transfer 文件双绿纳入白名单（591 → 608），PG 271 passed / 8 skipped，SQLite 323 passed，见 §11 |
 | 2026-12-18 | P2 第三十一批 | 剩余共享测试替身迁移 `new_compat_conn()` + PG 布尔/JSONB/时间空串兼容；43 个文件双绿纳入白名单（608 → 651），PG 815 passed / 28 skipped，SQLite 847 passed；新增 `scripts/pg_baseline_drift_screen.py` 与 `pg-baseline-drift-registry.json` 隔离 SQLite 基线漂移文件，见 §11 |
+| 2026-12-18 | P2 第三十二批 | 23 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文，`decision_effect` 兼容 PG JSONB 原生 dict/list，`task_events` 种子补显式 id；23 文件双绿纳入白名单（651 → 674），PG 476 passed / 1 skipped，SQLite 477 passed，见 §11 |

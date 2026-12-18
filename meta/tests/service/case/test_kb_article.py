@@ -20,7 +20,14 @@ import json
 
 import pytest
 
-from meta.core.sql_adapters import SQLiteAdapter
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 from meta.services.kb_article_service import (
     KB_ARTICLE_FIELD_REQUIRED,
     KB_ARTICLE_NOT_FOUND,
@@ -43,8 +50,8 @@ TABLES = [
 
 @pytest.fixture()
 def env(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'kb_article.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     ds.execute('PRAGMA foreign_keys = OFF')
     create_tables(ds, TABLES, with_indexes=True)
     insert(

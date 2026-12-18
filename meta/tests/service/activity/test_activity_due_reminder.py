@@ -11,9 +11,16 @@ from datetime import datetime
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 import meta.core.task_tick as task_tick
 from meta.core import activity_log as core
-from meta.core.sql_adapters import SQLiteAdapter
+
 from meta.migrations.v410__activity_log import ACTIVITY_LOG_DDL
 from meta.tests.factories._raw_sql_bridge import update
 
@@ -31,8 +38,8 @@ def _create_activity_log(ds):
 
 @pytest.fixture()
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'activity_due.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     _create_activity_log(data_source)
     yield data_source
     data_source.disconnect()

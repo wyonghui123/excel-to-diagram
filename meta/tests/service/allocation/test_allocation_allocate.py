@@ -26,7 +26,6 @@ from meta.core.models import (
     ActionType, FieldType, MetaAction, MetaField, MetaObject, registry,
 )
 from meta.core.rule_executor import RuleEngine
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.services.allocation_service import AllocationError, AllocationService
 
@@ -81,11 +80,18 @@ def _child_meta():
     )
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def env(tmp_path):
     """独立 sqlite + 注入 registry (其余对象仍走真实 registry)。"""
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'alloc.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     ds.execute(ORDERS_DDL)
     ds.execute(LINES_DDL)
 

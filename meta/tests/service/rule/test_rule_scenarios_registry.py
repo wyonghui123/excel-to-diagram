@@ -9,6 +9,13 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, ROOT)
 
@@ -146,12 +153,11 @@ def test_sourcing_rule_key_roundtrip():
 
 
 def test_catalog_sourcing_uses_same_rule_key(monkeypatch, tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.services import rule_catalog_service as catalog
+    from meta.tests import test_db_support as _tds
     from meta.tests.factories._raw_sql_bridge import insert
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'catalog.db'))
+    adapter = _tds.new_compat_conn()
     adapter.execute(
         "CREATE TABLE sourcing_rules (id INTEGER PRIMARY KEY AUTOINCREMENT,"
         " code TEXT, name TEXT, rule_usage TEXT, effectivity_start TEXT,"
@@ -189,11 +195,10 @@ def test_catalog_sourcing_uses_same_rule_key(monkeypatch, tmp_path):
 
 
 def test_catalog_sourcing_degrades_when_table_missing(monkeypatch, tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.services import rule_catalog_service as catalog
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'empty.db'))
+    adapter = _tds.new_compat_conn()
     monkeypatch.setattr(catalog, '_meta_db', lambda: adapter)
     try:
         with pytest.raises(catalog.RuleCatalogError):
@@ -235,7 +240,12 @@ def test_attribute_codes_must_not_overlap_factor_keys():
 def test_view_config_sources_and_scenarios_follow_registry():
     from meta.services.rule_catalog_service import RuleCatalogService
 
-    config = RuleCatalogService(view_path=VIEW_PATH).get_view_config()
+    class _EmptyDS:
+        def query(self, sql, params=None):
+            return []
+
+    config = RuleCatalogService(
+        view_path=VIEW_PATH).get_view_config(data_source=_EmptyDS())
     assert [entry['id'] for entry in config['sources']] == list(SOURCES)
     assert config['trace']['scenarios'] == list(TRACE_SCENARIOS)
     assert set(config['filter_options']['source']) == set(SOURCES)

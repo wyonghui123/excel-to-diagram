@@ -30,7 +30,6 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.decision_effect import DecisionEffectError, DecisionEffectProtocol
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.services.change_request_decision import (
     change_request_approve_handler,
@@ -76,15 +75,22 @@ DDL = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def ds(tmp_path):
     """临时平台库：变更申请两表 + 任务/事件/幂等账。"""
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
+    from meta.tests import test_db_support as _tds
 
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'm3_decision.db'))
+    data_source = _tds.new_compat_conn()
     for name, ddl in DDL.items():
         data_source.execute(ddl)
         register_table_name(name)

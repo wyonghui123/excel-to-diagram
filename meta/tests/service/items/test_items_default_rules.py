@@ -25,11 +25,20 @@ from meta.core.action_executor import ActionExecutor
 from meta.core.models_enums import RuleType
 from meta.core.rule_executor import RuleEngine
 from meta.core.schema_generator import sync_schema_from_meta
-from meta.core.sql_adapters import SQLiteAdapter
+
 from meta.core.table_name_validator import register_table_name
 from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.db_schema import create_audit_logs
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _SCHEMA_DIR = os.path.join(os.path.dirname(_HERE), "schemas")
@@ -46,8 +55,8 @@ def _load_items():
 def _prepare(tmp_path):
     """独立 sqlite 库 + 真实 items 元对象 + ActionExecutor（真实保存链路）"""
     obj = _load_items()
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / "items_default.db"))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     register_table_name(obj.table_name)
     create_audit_logs(ds)
     sync_schema_from_meta(ds, [obj])

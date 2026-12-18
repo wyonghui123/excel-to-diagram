@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-18T22:15:21",
+  "updated_at": "2026-12-18T22:28:07",
   "files": {
     "meta/tests/_consolidated/test_p2_enhancements.py": {
       "status": "sqlite_baseline_drift",
@@ -38,11 +38,186 @@
       "reason": "场景缺少声明校验器（decision_table/decision_definition），SQLite 基线同样失败（第九批记录）",
       "source_batch": "第九批"
     },
+    "meta/tests/service/activity/test_activity_due_reminder.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/activity/test_activity_log.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/activity/test_activity_timeline_service.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/asset/test_asset_lifecycle_service.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/attribute/test_attribute_promotion.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/audit/test_audit_logger.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/audit/test_audit_retention.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/bo/test_bo_message_recording.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/case/test_helpdesk_service.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/case/test_kb_article.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/collab/test_collab_dangling.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/collab/test_collab_hold.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/collab/test_collab_receiver.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/delivery/test_delivery_change.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/delivery/test_delivery_slot_service.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/document/test_document_service_all.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
     "meta/tests/service/hu/test_hu_schema_all.py": {
       "status": "sqlite_baseline_drift",
       "updated_at": "2026-12-18T22:00:00",
       "reason": "test_columns_and_yaml_definition_match 在 SQLite 基线同样失败：YAML/generated_schema 已含 CAST(... AS TEXT) 而 v220.VIEW_SQL 未同步",
       "source_batch": "第三十批"
+    },
+    "meta/tests/service/items/test_items_default_rules.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/notification/test_notification_rule_all.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/pricing/test_pricing_chain_contracts.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/pricing/test_pricing_customer_group_key.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/pricing/test_pricing_discount.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:28:07",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/qualification/test_qualification_recertification_service.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/rule/test_rule_core_all.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/rule/test_rule_predicate.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/rule/test_rule_scenarios_registry.py": {
+      "status": "sqlite_green",
+      "updated_at": "2026-12-18T22:27:18",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
     },
     "meta/tests/service/service/test_service_guard_base.py": {
       "status": "dual_green",

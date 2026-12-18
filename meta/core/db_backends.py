@@ -1294,6 +1294,30 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/customer/test_customer_invoice_declaration_all.py',
         'meta/tests/service/customer/test_customer_invoice_actions_all.py',
         'meta/tests/service/customer/test_customer_invoice_lineage.py',
+        # P2 第三十二批 直接构造 SQLiteAdapter 的测试夹具迁移 new_compat_conn
+        'meta/tests/service/rule/test_rule_predicate.py',
+        'meta/tests/service/rule/test_rule_core_all.py',
+        'meta/tests/service/rule/test_rule_scenarios_registry.py',
+        'meta/tests/service/qualification/test_qualification_recertification_service.py',
+        'meta/tests/service/items/test_items_default_rules.py',
+        'meta/tests/service/document/test_document_service_all.py',
+        'meta/tests/service/delivery/test_delivery_slot_service.py',
+        'meta/tests/service/delivery/test_delivery_change.py',
+        'meta/tests/service/case/test_kb_article.py',
+        'meta/tests/service/case/test_helpdesk_service.py',
+        'meta/tests/service/activity/test_activity_log.py',
+        'meta/tests/service/activity/test_activity_timeline_service.py',
+        'meta/tests/service/activity/test_activity_due_reminder.py',
+        'meta/tests/service/attribute/test_attribute_promotion.py',
+        'meta/tests/service/action/test_action_executor_validation_integration.py',
+        'meta/tests/service/allocation/test_allocation_allocate.py',
+        'meta/tests/service/change/test_change_request_apply.py',
+        'meta/tests/service/change/test_change_request_cancel.py',
+        'meta/tests/service/change/test_change_request_decision.py',
+        'meta/tests/service/fk/test_fk_detail_target_bo.py',
+        'meta/tests/service/revision/test_revision_line_policy.py',
+        'meta/tests/unit/test_metadata_driven_validator.py',
+        'meta/tests/service/f1/test_f1_party_relation_display_target.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1574,6 +1598,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/migrations/test_sales_uninvoiced_view_v420.py',
         'reason': '用例围绕 v420.migrate/verify(db_path) 的 SQLite 文件迁移与视图校验',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/attribute/test_attribute_promotion.py'
+                 '::test_migration_is_idempotent'),
+        'reason': '用例自建 SQLite 文件并调用 v232.migrate/verify(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
     },
 )

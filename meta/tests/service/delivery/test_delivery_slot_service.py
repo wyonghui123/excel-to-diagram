@@ -14,10 +14,17 @@ import sys
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
 
-from meta.core.sql_adapters import SQLiteAdapter
+
 from meta.services.delivery_slot_service import DeliverySlotError, DeliverySlotService
 
 DDL = """
@@ -37,8 +44,8 @@ DDL = """
 
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 't08_delivery_slot.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     data_source.execute(DDL)
     yield data_source
     data_source.disconnect()

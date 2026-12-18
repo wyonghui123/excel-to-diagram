@@ -30,7 +30,6 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.decision_effect import reconcile_effects
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.core.task_event_schema import ensure_task_event_tables, record_transition
 from meta.core.task_schema import ensure_task_tables
@@ -84,10 +83,17 @@ class RegistryStub:
         return []
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'm3_cancel.db'))
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
     for name, ddl in DDL.items():
         data_source.execute(ddl)
         register_table_name(name)
