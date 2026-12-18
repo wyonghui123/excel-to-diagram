@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：已细化，待实施（v1.2，2026-12-18 单一事实规范 + 权限回归专项修订）
+> 状态：已细化，待实施（v1.3，2026-12-18 单一事实规范 + 权限回归 + 元数据模型驱动审视修订）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -19,12 +19,14 @@
    employee.org_id 不是人事组织（为法人雇主兼容投影），assignment.org_unit_id 才是人事组织。
 2. 单一事实总规则：每个业务事实只允许一个 canonical 真源 + 由唯一服务维护的派生投影；
    禁止两个可写入口、禁止独立 SQL 重算派生、禁止手工改 generated_schema*.sql。
-3. 词表分层：
-   - meta/config/org_domain.yaml：组织 kind/subtype、层级 purpose、岗位报告线类型、
-     组织角色类型、party 镜像策略、legacy 映射（唯一组织域配置真源）；
-   - meta/core/org_function.py::ALL：org_functions.function_type 合法值唯一词表，
-     org_domain.yaml 只引用/校验策略子集，不复制完整清单；
-   - meta/core/org_domain.py：只读加载 + 闭集/矩阵校验，禁止业务代码硬编码第二份。
+3. 词表/策略分层（元数据模型驱动）：
+   - enum_type 元数据枚举注册表：org_kind/org_subtype/org_hierarchy_purpose/
+     position_hierarchy_type/org_role_type/org_function_type 及状态枚举的值+label+排序
+     唯一真源（迁移 seed；字段通过 ui.enum_type/value_help/semantics.enum_type_ref 引用）；
+   - meta/config/org_domain.yaml：只放组合/行为策略矩阵（按枚举 code 引用）、镜像策略、
+     legacy 映射；不复制 label/完整值清单；
+   - meta/core/org_domain.py：读元数据枚举提供者 + 校验策略闭包；org_function.ALL 与
+     org_function_type 元数据枚举双向 parity（漂移即失败）；业务代码/前端/服务不得硬编码第二份词表。
 4. 组织分类：orgs 新增 org_kind + org_subtype 为唯一分类真源；org_type 为兼容派生投影
    （唯一写手 OrgService/OrgClassificationService）；org_functions 仅保留业务职能标签
    （cost_center/warehouse/manufacturing/sales/...），不再把业务职能塞进 subtype；
@@ -33,8 +35,8 @@
 5. 法人/雇佣：org 法人身份真源=orgs.org_kind='legal_entity'；人员法人雇主真源=
    employment.legal_entity_id；employees.org_id 为主雇佣兼容投影（唯一写手 HCM 服务）；
    org_unit.legal_entity_id 是组织默认法人属性，不是人的事实。
-6. 多用途层级：org_hierarchy_def/active|retired + is_default、org_hierarchy_version
-   (draft|published|retired)、org_hierarchy_node、org_hierarchy_closure（派生缓存）；
+6. 多用途层级：org_hierarchy_def/active|inactive + is_default、org_hierarchy_version
+   (draft|published|archived，遵循 business_config 能力)、org_hierarchy_node、org_hierarchy_closure（派生缓存）；
    过渡期旧表（orgs.parent_id / org_unit.parent_id / 旧 org_hierarchy）仍为权威，
    新表只回填只读、双读校验；按 purpose 逐一切换唯一写手 OrgHierarchyService，
    旧列变为兼容投影，旧 org_hierarchy 冻结；禁止双写、禁止业务直改 parent_id。
@@ -53,12 +55,14 @@
 10. Party 镜像：org_domain.party_mirror_policy 唯一定义（mirror_kinds/subtypes/functions），
     OrgPartyMirrorService 去掉本地 SUBJECT_FUNCTIONS 副本；默认只镜像法人/business_unit/
     management_unit 组织，不默认镜像全部部门/团队；不删除已有 party。
-11. DDL 只出现在 OD-P1~P4；迁移 idempotent，带 migrate_conn/migrate_pg/verify/rollback；
-    修改 schema/视图必须先改 YAML 声明再重生成 SQL；不改 layering/tenant_raw_sql baseline。
+11. 元数据优先（Schema-first）：所有新对象/字段/枚举/状态流转/动作/UI/能力分类先落
+    meta/schemas/*.yaml + enum_type seed；过 declaration_gate/lint_metamodel/
+    bo_capabilities 约束/validate_ui_view_config；再由生成器出 DDL/快照，迁移只做数据/
+    回填/必要 ALTER 并与生成的 schema 语义一致；禁止手改 generated 文件。
 12. 测试唯一入口：python D:/filework/test.py --root D:/filework/after-sales-worktree --file <path>；
     门禁：sync_schema、gen_tenant_tables --check、gen_uid_type_codes --check、schema_lint、
-    declaration_gate、validate_ui_view_config、masterdata_registry --check、
-    lint_metamodel --master-data、lint_tests、分层守卫。
+    declaration_gate、validate_ui_view_config、gen_capability_matrix --check、
+    masterdata_registry --check、lint_metamodel --master-data、lint_tests、分层守卫。
 ```
 
 ### 0.1 新增/修订错误码（统一登记 `meta/core/error_codes.py` + 消息目录）
@@ -94,7 +98,7 @@
 
 | # | v1.0 的双真源/歧义 | 修订裁定（v1.1） | 唯一真源 / 防护 |
 |---|---|---|---|
-| 1 | `org_subtypes` 含 cost_center/value_stream/warehouse/plant，与 `org_functions` 多职能标签重复 | **拆清语义**：subtype 仅表达组织结构性类别（company/division/department/business_unit/team/other）；cost_center/warehouse/manufacturing/sales 等留在 `org_functions` 多值标签，不再进 subtype | `org_domain.yaml` 分类闭集 + `org_function.ALL`；lint/测试禁止同义值同时出现 |
+| 1 | `org_subtypes` 含 cost_center/value_stream/warehouse/plant，与 `org_functions` 多职能标签重复 | **拆清语义**：subtype 仅表达组织结构性类别（company/division/department/business_unit/team/other）；cost_center/warehouse/manufacturing/sales 等留在 `org_functions` 多值标签，不再进 subtype | 元数据 `org_subtype` 枚举 + `org_domain.yaml` 策略矩阵 + `org_function_type` 枚举；lint/测试禁止同义值同时出现 |
 | 2 | legal_entity 同时由 `org_kind`、`org_functions.function_type='legal_entity'`、`org_legal_entity` 视图谓词三处表达且都可写 | **`org_kind='legal_entity'` 为唯一真源**；`org_functions.legal_entity` 仅为过渡期派生投影，由唯一服务维护；`org_legal_entity` 视图改读 kind（经 schema 声明重生成） | OrgClassificationService 单写手；`OrgFunctionService.add/remove('legal_entity')` 必须委托 classification 服务 |
 | 3 | 新配置自称唯一词表，但 `org_function.py::ALL` 是现有职能词表真源 | 分层声明：`org_function.ALL` 继续是 `function_type` 合法值唯一真源；`org_domain.yaml` 只引用策略子集并按 `ALL` 校验，不复制 12 项清单 | `org_domain.py` import `org_function`；迁移/测试断言无硬编码第二份 |
 | 4 | `org_type` 既是旧真源又要兼容派生，但 kind/subtype→org_type 映射有损且未定义写手 | 明确 `org_type` 为**只读兼容投影**，唯一写手 OrgService；配置补齐 `compat_org_type_by_subtype`；UI/旧 API 可读，新逻辑禁止以其判断分类 | 迁移回填 + 写入派生 + 禁止 CRUD 直改的守卫/测试 |
@@ -102,7 +106,7 @@
 | 6 | `employees.org_id`、`employment.legal_entity_id`、`org_unit.legal_entity_id` 均被称为法人引用但未分主从 | 人员法人雇主真源=`employment.legal_entity_id`；`employees.org_id`=主雇佣兼容投影（HCM 服务写）；`org_unit.legal_entity_id`=组织默认法人属性；视图统一走 kind | 单一投影服务 + DQ/回归断言 |
 | 7 | 权限/成员存在多套读取/映射路径：`meta/core/org_scope.py`、`org_scope_service.py`、`permission_grant_resolver`、`org_membership_projection_service` 各自读取或递归 | 明确事实归属：assignment 为 HR 真源，org_members derived 为投影（唯一写手 projection 服务），manual/exception 独立；`org_unit→org` 映射只留一个共享 helper；权限读取统一 resolver/org_scope；`OrgScopeService` 的递归子树改为 `OrgHierarchyService` 提供，不新增第二套 SQL | 共享 helper + 删除/委托旧递归 + 测试禁止新增重复查询 |
 | 8 | 岗位/经理/组织负责人多字段并存且 v1.0 未定义“组织角色表” | **三事实分离**：岗位直属/矩阵=`position_hierarchy_edge`；组织负责人=`org_role_assignment`；历史字段 `position.reports_to_position_id`、`orgs.manager_id`、`org_unit.manager_employee_id`、`assignment.manager_employee_id` 分别降为投影/兼容快照，单一写手 | 两个领域服务；写入守卫与 parity 测试 |
-| 9 | `org_hierarchy_def.status` 与 version status 双状态；默认安全层级未定义 | def 只保留 `active|retired` + `is_default`（同 purpose 唯一 active 默认）；version 为 `draft|published|retired` 且区间不重叠；当前版本由查询派生，不冗余存标志 | 唯一约束 + 服务校验 `ORG_HIERARCHY_DEFAULT_CONFLICT` |
+| 9 | `org_hierarchy_def.status` 与 version status 双状态；默认安全层级未定义 | def 只保留 `active|inactive` + `is_default`（同 purpose 唯一 active 默认，匹配 master_data 能力）；version 为 `draft|published|archived`（匹配 business_config 发布流）且区间不重叠；当前版本由查询派生，不冗余存标志 | 元数据 capabilities 校验 + 服务校验 `ORG_HIERARCHY_DEFAULT_CONFLICT` |
 | 10 | 区间边界、调整失败状态含糊（“由配置决定”） | 新表统一半开区间 `[effective_from, effective_to)`；调整失败整单回滚、状态保持 `approved`、写 `last_error/retry_count/last_attempt_at`，不依赖配置歧义 | 迁移/服务/测试统一断言 |
 | 11 | 新对象是否进主数据 registry、是否给 generic API/UI 未定 | 增加对象治理矩阵（§2.8）：主数据对象给 profile + UI；派生/内部/事务表不给 profile、关闭 generic API（`skip_generic_api`）或显式列出 | registry/lint/UI 门禁逐对象校验 |
 | 12 | 视图 SQL 直接改 generated 文件会形成第二份真源 | 所有视图谓词在 schema YAML 视图声明中维护，改声明后运行生成器输出 SQLite/PG DDL，禁止手改生成 SQL | 生成器 + `sync_schema --check` + 测试 |
@@ -135,81 +139,66 @@
 
 `meta/core/org_domain.py` 只读加载并校验；`org_function.py::ALL` 继续作为 function_type 合法值唯一真源，本配置只引用策略子集。
 
+**值/标签真源归元数据枚举系统**：`org_kind / org_subtype / org_hierarchy_purpose / position_hierarchy_type / org_role_type / org_function_type` 以及新状态枚举统一注册到平台 `enum_type`/`enum_types`（迁移 seed，模式同 `v475__hcm_core_enums.py`），字段通过 `ui.enum_type` / `semantics.enum_type_ref` / `value_help.source={type: enum, enum_type_id}` 引用；**`org_domain.yaml` 不复制枚举值标签清单，只声明组合/行为策略（按枚举 code 引用）**，加载期校验策略引用的 code 必须存在于枚举注册表。
+
 ```yaml
 version: 1
 
-org_kinds:
-  legal_entity:
-    label: 法人主体
-    entity_store: org
-    party_mirror: true
-  operating_unit:
-    label: 运营单位
-    entity_store: org
-    party_mirror: conditional
-  team:
-    label: 团队
-    entity_store: org
-    party_mirror: false
-    in_hierarchy: false
-  hcm_org:
-    label: 人事组织
-    entity_store: org_unit
-    party_mirror: false
+# 以下 code 的 label/排序/启停归 enum_type 元数据（org_kind/org_subtype 枚举），此处只放行为策略
+org_kind_policy:
+  legal_entity:   {entity_store: org, party_mirror: true}
+  operating_unit: {entity_store: org, party_mirror: conditional}
+  team:           {entity_store: org, party_mirror: false, in_hierarchy: false}
+  hcm_org:        {entity_store: org_unit, party_mirror: false}
 
 # subtype 只表达组织结构类别；cost_center/warehouse/manufacturing/sales 等仍是 org_functions 多值标签
-org_subtypes:
+subtypes_by_kind:
   legal_entity: [company]
   operating_unit: [company, division, department, business_unit, other]
   team: [team]
   hcm_org: [company, business_unit, division, department, team]
 
-hierarchy_purposes:
+# code/label 归 enum_type 元数据（org_hierarchy_purpose）；此处只声明矩阵/行为
+hierarchy_purpose_policy:
   security:
-    label: 安全/业务授权层级
     scope_entities: [org]
     allowed_kinds: [legal_entity, operating_unit]
     allowed_subtypes: [company, division, department, business_unit, other]
     can_grant_permission: true
     root_policy: single_root_allowed
   management:
-    label: HCM 管理汇报层级
     scope_entities: [org_unit]
     allowed_subtypes: [company, business_unit, division, department, team]
     can_grant_permission: false
     root_policy: single_root_allowed
   reporting:
-    label: 经营/财务报表层级
     scope_entities: [org]
     allowed_kinds: [legal_entity, operating_unit]
     allowed_subtypes: [company, division, department, business_unit, other]
     can_grant_permission: false
     root_policy: single_root_allowed
   procurement:
-    label: 采购政策层级
     scope_entities: [org]
     allowed_kinds: [legal_entity, operating_unit]
     allowed_subtypes: [company, division, department, business_unit, other]
     can_grant_permission: false
     root_policy: single_root_allowed
   establishment:
-    label: 机构/经营场所层级
     scope_entities: [org]
     allowed_kinds: [operating_unit]
     allowed_subtypes: [business_unit, department, other]
     can_grant_permission: false
     root_policy: single_root_allowed
 
-position_hierarchy_types:
-  reports_to: {label: 直接汇报, is_primary: true}
-  matrix: {label: 矩阵/虚线汇报, is_primary: false}
-  project: {label: 项目汇报, is_primary: false}
+position_hierarchy_policy:
+  primary_code: reports_to   # 唯一主类型；其余 code（matrix/project 等）归 enum_type 元数据
+  require_single_parent_per_type: true
+  allow_self: false
 
-org_role_types:
-  manager:
-    label: 组织负责人
-    assignee_types: [employee, user]
-    is_primary: true
+org_role_policy:
+  manager_code: manager
+  primary_role_codes: [manager]
+  assignee_types_by_role: {manager: [employee, user]}
 
 # 镜像策略：满足任一条件即镜像我方内部 Party（默认沿用现状，不镜像全部部门/团队）
 party_mirror_policy:
@@ -218,7 +207,7 @@ party_mirror_policy:
   mirror_functions: [management_unit]
   never_mirror_subtypes: [department, team]
 
-# orgs.org_type <-> org_kind/org_subtype 兼容映射（有损，仅供兼容投影）
+# orgs.org_type <-> org_kind/org_subtype 兼容映射（有损，仅供兼容投影；code 均须存在于元数据枚举）
 legacy_org_type_map:
   company: {kind: operating_unit, subtype: company}
   division: {kind: operating_unit, subtype: division}
@@ -235,14 +224,15 @@ compat_org_type_by_subtype:
   team/team: team
 ```
 
-校验约束（加载期 + lint）：
-- 顶层仅允许 `version/org_kinds/org_subtypes/hierarchy_purposes/position_hierarchy_types/org_role_types/party_mirror_policy/legacy_org_type_map/compat_org_type_by_subtype`；
+校验约束（加载期 + lint + 元数据一致性）：
+- 顶层仅允许 `version/org_kind_policy/subtypes_by_kind/hierarchy_purpose_policy/position_hierarchy_policy/org_role_policy/party_mirror_policy/legacy_org_type_map/compat_org_type_by_subtype`；
+- **覆盖与引用校验**：`org_kind_policy` 键集合必须等于元数据 `org_kind` 枚举启用值集合；`subtypes_by_kind` 覆盖全部 kind 且每个 subtype 都必须存在于元数据 `org_subtype` 枚举；`hierarchy_purpose_policy` 键集合等于 `org_hierarchy_purpose` 枚举启用值；引用的 kind/subtype 必须存在于对应元数据枚举；任一缺失/孤儿 code 均报 `ORG_DOMAIN_CONFIG_INVALID`（不静默）；
 - `entity_store ∈ {org, org_unit}`；`party_mirror ∈ {true,false,conditional}`；
-- `org_subtypes` 键必须命中 `org_kinds`，值非空无重复；**`org_subtypes` 值不得包含 `org_function.ALL` 中的业务职能码**（如 cost_center/warehouse/manufacturing/sales 等）；任何新增例外须改造此约束而非加值；
-- `hierarchy_purposes` 的 scope/allowed 矩阵必须闭包合法；至少一个 `can_grant_permission: true` 且 scope 含 `org` 的 purpose；
-- `position_hierarchy_types` 恰有 0 或 1 个 `is_primary: true`；`org_role_types` 至少含 `manager`，`is_primary` 角色每组织唯一（服务校验）；
-- `party_mirror_policy.mirror_kinds/subtypes` 命中闭集；`mirror_functions` 为 `org_function.ALL` 子集；`never_mirror_subtypes` 命中闭集且不与 mirror_subtypes 冲突；
-- `legacy_org_type_map` 覆盖现有 `orgs.org_type` 闭集；`compat_org_type_by_subtype` 覆盖 `org_subtypes` 所有 `(kind/subtype)` 组合，值必须命中 orgs.org_type 闭集。
+- `subtypes_by_kind` 值不得包含 `org_function.ALL` 中的业务职能码（如 cost_center/warehouse/manufacturing/sales 等）；
+- `hierarchy_purpose_policy` 至少一个 `can_grant_permission: true` 且 scope 含 `org` 的 purpose；
+- `position_hierarchy_policy.primary_code` 必须是元数据 `position_hierarchy_type` 枚举中的启用值；如枚举含多个 is_primary 标志，由元数据/enum 属性唯一约束；`org_role_policy.manager_code` 必须存在于元数据 `org_role_type` 枚举，且 role 主负责人规则由服务校验；
+- `party_mirror_policy` 的 kind/subtype/function 均须存在于元数据枚举/`org_function_type` 枚举；
+- `legacy_org_type_map` 覆盖 orgs.org_type 元数据枚举闭集；`compat_org_type_by_subtype` 覆盖 `subtypes_by_kind` 所有组合且值命中 orgs.org_type 枚举。
 
 ### 2.2 组织分型与兼容投影（OD-P1）
 
@@ -258,7 +248,7 @@ compat_org_type_by_subtype:
 - `OrgClassificationService`（可由 `OrgService` 复用）是 `org_kind/org_subtype/org_type` 唯一写手；写入时按 `compat_org_type_by_subtype` 派生 `org_type`；P3 后经调整单写入；
 - `OrgFunctionService.add_function('legal_entity')` 委托 classification 服务将 org 置为 `legal_entity/company`，并确保投影函数行存在；`remove_function('legal_entity')` 不能直接删投影行，必须走分类变更（降为 operating_unit/other 等）并同步视图/party 策略；P1 过渡期保留投影行，P4 parity 稳定后再评估删除该函数码；
 - 直接通过通用 CRUD 写 `org_kind/org_subtype/org_type` 被守卫/字段只读配置拦截（`ORG_CLASSIFICATION_WRITE_FORBIDDEN`）；
-- `org_unit.org_type` 保持 HCM 子类型，迁移 verify 校验全部命中 `org_subtypes.hcm_org`；
+- `org_unit.org_type` 保持 HCM 子类型，迁移 verify 校验全部命中 `subtypes_by_kind.hcm_org`（并与元数据 `org_unit.org_type` 枚举一致）；
 - `org_functions` 读取口径保持现状（行存在即 active；`effective_from/effective_to` 本 spec 不改语义），避免悄然改变既有权限/视图行为。
 
 ### 2.3 法人/雇佣单一事实（OD-P1）
@@ -276,8 +266,8 @@ compat_org_type_by_subtype:
 
 | 表 / schema | 关键字段 | 约束 |
 |---|---|---|
-| `org_hierarchy_def` | id, code, name, purpose, scope_entity, is_default, status(`active\|retired`), description, audit | `UNIQUE(code)`；同 purpose 至多一个 `is_default=1 AND status='active'`（服务+部分唯一索引 `ux_org_hierarchy_def_default(purpose) WHERE is_default=1 AND status='active'`）；purpose/scope 命中配置矩阵 |
-| `org_hierarchy_version` | id, hierarchy_id FK, version_no, effective_from date, effective_to date nullable, status(`draft\|published\|retired`), published_at/by, change_note, adjustment_id nullable | `UNIQUE(hierarchy_id, version_no)`；同日唯一起始 `UNIQUE(hierarchy_id, effective_from)`；同层级 published 版本区间半开 `[from, to)` 不重叠、不悬空；draft 不可被业务读取/授权 |
+| `org_hierarchy_def` | id, code, name, purpose, scope_entity, is_default, status(`active\|inactive`), description, audit | `UNIQUE(code)`；同 purpose 至多一个 `is_default=1 AND status='active'`（服务+并发互斥；如 schema_generator 支持 `indexes.condition` 则声明 partial unique 索引并在 SQLite/PG 双侧验证，否则由服务锁+唯一测试保证）；purpose/scope 命中配置矩阵 |
+| `org_hierarchy_version` | id, hierarchy_id FK, version_no, effective_from date, effective_to date nullable, status(`draft\|published\|archived`), published_at/by, change_note, adjustment_id nullable | `UNIQUE(hierarchy_id, version_no)`；同日唯一起始 `UNIQUE(hierarchy_id, effective_from)`；同层级 published 版本区间半开 `[from, to)` 不重叠、不悬空；draft 不可被业务读取/授权；archived 为终态不删除 |
 | `org_hierarchy_node` | id, hierarchy_id, version_id FK, org_entity, org_id, parent_org_id nullable, tree_order, is_root | `UNIQUE(version_id, org_entity, org_id)`；org_entity 必须等于 def.scope_entity；同版本单父、无环、depth≤10；org 必须存在且 kind/subtype 命中 purpose 允许矩阵 |
 | `org_hierarchy_closure` | id, hierarchy_id, version_id FK, ancestor_entity, ancestor_id, descendant_entity, descendant_id, depth | 派生缓存 `UNIQUE(version_id, ancestor_entity, ancestor_id, descendant_entity, descendant_id)`；仅发布事务内全量重建，禁止业务直写；verify 校验与 node 可达性一致 |
 
@@ -336,8 +326,8 @@ compat_org_type_by_subtype:
 
 #### `position_hierarchy_edge`（`position_hierarchy_edges`）
 
-字段：`id, hierarchy_type_code, position_id, reports_to_position_id, effective_from, effective_to nullable, status(active|inactive)`。
-- `hierarchy_type_code` 命中 `position_hierarchy_types`（`reports_to` 主类型，`matrix`/`project` 等非主类型可并行）；
+字段：`id, hierarchy_type_code, position_id, reports_to_position_id, effective_from, effective_to nullable`（有效状态由区间 `[effective_from, effective_to)` 派生，不设冗余 status 状态字段，避免与 support 能力“禁状态机/禁流转”冲突）。
+- `hierarchy_type_code` 命中元数据 `position_hierarchy_type` 枚举（主类型为 `position_hierarchy_policy.primary_code`=`reports_to`，其余非主类型可并行）；
 - 同 type 同岗位有效区间不重叠且每天至多一个上级；禁 self、禁同 type 环；上级岗位必须存在；
 - 从 `position.reports_to_position_id`（既有列）回填 `reports_to` 边：`effective_from = COALESCE(date(position.created_at), '1970-01-01')`，`effective_to=NULL`；verify 逐行核对非空旧列都有对应边；
 - `position.reports_to_position_id` 降为兼容投影：`PositionHierarchyService` 单写手维护当前有效 `reports_to` 边，其余路径只读/拦截；直写不得改旧列；
@@ -346,7 +336,7 @@ compat_org_type_by_subtype:
 
 #### `org_role_assignment`（`org_role_assignments`）
 
-字段：`id, org_entity(org|org_unit), org_id, role_code(org_role_types), assignee_type(employee|user), assignee_id, is_primary, effective_from, effective_to nullable, status(active|inactive), audit`。
+字段：`id, org_entity(org|org_unit), org_id, role_code(元数据 org_role_type 枚举), assignee_type(元数据 org_assignee_type 枚举 employee|user), assignee_id, is_primary, effective_from, effective_to nullable, status(active|inactive), audit`。
 - 同 `(org_entity, org_id, role_code)` 有效区间不重叠；`is_primary=true` 的角色同组织同天至多一个；负责人角色 `manager` 必填主负责人；
 - **canonical 为组织负责人/角色真源**；`orgs.manager_id`（user id）、`org_unit.manager_employee_id`（employee id）降为当前主 manager 的兼容投影，仅 `OrgRoleService` 同事务维护；旧字段只读兼容，不得反推 role 表；
 - 与岗位直属经理语义不同：`org_role_assignment(manager)` 是组织负责人（行政/管理角色，可为 user/employee），`position_hierarchy_edge(reports_to)` 是岗位汇报线；两者可不同、不可互写；
@@ -414,6 +404,78 @@ compat_org_type_by_subtype:
 
 本 spec 明确**不做**：不改变权限码、不改变 `permission_grant_resolver` 来源顺序与并集语义、不改变 `org_members`/`org_data_permissions` 生效口径、不把 `org_role_assignment`/`position_hierarchy_edge` 自动接入授权、不新增“多部门权限并集”、不修改 `dimension_object_mapping` 与 `permission_set_dimension_scopes` 结构。
 
+### 2.11 元数据模型驱动契约（Schema-first / Capabilities / Enum / UI / Actions）
+
+**原则**：组织域新对象与字段的**结构、枚举、状态机、动作、权限码、UI 视图、能力类型**一律以 `meta/schemas/*.yaml` 元数据为唯一程序可读真源；`org_domain.yaml` 只是**行为策略配置**，不是 schema 的替代；服务/API/前端/测试都消费元数据，不各自写死组织类型、状态流转或页面。
+
+#### 2.11.1 元数据优先交付顺序（每个切片强制）
+
+```text
+1) 先改/新增 meta/schemas/*.yaml（字段/枚举引用/约束/索引/关系/actions/transitions/states/
+   ui_view_config/master_data_profile/aspects/deletion_policy/skip_generic_api/auto_crud）
+2) 枚举 seed（enum_type/enum_type_values，迁移脚本按既有 v475 模式）
+3) 元数据门禁：parse_meta_object 加载通过 → declaration_gate / lint_metamodel /
+   bo_capabilities 约束（gen_capability_matrix --check）/ validate_ui_view_config /
+   schema lint / masterdata_registry
+4) 由 schema_generator/sync_schema 生成 DDL 与快照；存量库变更写迁移（仅数据/回填/必要 ALTER，
+   DDL 必须与 schema 生成结果语义一致并由 sync_schema --check 验证无漂移）
+5) 再写领域服务/action handler/API；服务只做元数据无法表达的业务编排与跨表不变量
+6) UI 只消费 ui_view_config/actions/value_help/enum_type，不硬编码下拉选项/状态按钮/页面
+```
+
+- 新表字段一律先在 YAML 声明再生成，禁止只在迁移 SQL/服务常量里定义“影子字段”；
+- 生成物（`generated_schema.sql`/`_pg.sql`/`tenant_tables_generated.py`/`bo_capability_matrix.yaml`/`uid_type_codes.yaml`/schema snapshot）只由工具生成，禁止手改；
+- `bo_capabilities.yaml` 现有类型已覆盖本 spec（`master_data`、`business_config`、`business_document`、`business_document_line`、`support`、`transaction`/`fact`），不新增类型；新对象分类与状态必须满足其 `constraints`：
+  - `master_data`：状态值只允许 `active/inactive`（停用不删除）；
+  - `transaction/fact`：禁 transition，generic CRUD 只读，仅追加；
+  - `support`：禁状态机/流转，内部 generic CRUD；
+  - `business_config`：状态流只允许 `draft → published → archived`，且必须投递状态事件；
+  - `business_document`（document_header）：必须有 `document.state_field` + `transitions`/状态动作声明，rules_require_document；`business_document_line`：禁 transitions 与 action runtime，随头管理。
+
+#### 2.11.2 枚举注册与引用（替代散落词表）
+
+- 所需元数据枚举类型（迁移 seed 到 `enum_types`，含 code/name/排序/启停）：
+  `org_kind`（legal_entity/operating_unit/team）；`org_subtype`（company/division/department/business_unit/other/team 等，按 kind 的合法矩阵由 `org_domain.yaml` 策略约束）；`org_hierarchy_purpose`（security/management/reporting/procurement/establishment）；`position_hierarchy_type`（reports_to/matrix/project，reports_to 为主类型）；`org_role_type`（manager 等）；`org_assignee_type`（employee/user）；`org_adjustment_status`、`org_hierarchy_def_status`、`org_hierarchy_version_status`、`org_role_assignment_status`、`org_adjustment_item_result`；以及 `org_function_type`（收拢现有 `org_function.py::ALL` 与枚举注册表的漂移，见下）。
+- 字段声明必须使用元数据枚举引用（按平台既有写法：`ui: {widget: select, enum_type: <code>}`、`semantics.enum_type_ref: <code>`、`value_help: {source: {type: enum, enum_type_id: <code>}, behavior: {validation: true, binding_strength: strict}}`）；不允许前端/服务/配置各自维护带 label 的第二份选项表。
+- `org_domain.py` 的枚举闭集校验从**元数据枚举提供者**（`enum_type` 注册表/枚举解析服务，测试用同一 seed 真源）读取 code 集合；`org_domain.yaml` 中所有 kind/subtype/purpose/role/position type 引用必须能在元数据枚举中找到，否则 `ORG_DOMAIN_CONFIG_INVALID`；配置不再写 label/中文名。
+- `org_function_type`：OD-P0 注册元数据枚举并 seed，`meta/schemas/org_functions.yaml.function_type` 改为枚举引用 + strict value_help；`meta/core/org_function.py::ALL` 保留为兼容常量但必须与元数据枚举值集合相等（启动/lint/测试断言，任一漂移失败），后续再评估由枚举提供者动态派生（不在本 spec 破坏现有调用方）。
+- 状态枚举与 `bo_capabilities` 约束对齐：`org_hierarchy_def_status=[active,inactive]`；`org_hierarchy_version_status=[draft,published,archived]`；`org_adjustment_status=[draft,submitted,approved,published,cancelled]`；`org_role_assignment_status=[active,inactive]`；`position_hierarchy_edge` 无状态字段；`org_entity_version` 无状态机。
+
+#### 2.11.3 新对象元数据声明矩阵
+
+| 对象（schema id） | semantics.category → 能力类型 | 状态/流转/动作（YAML 声明） | profile / registry | UI / generic API / 写入口 | 删除/审计/租户 |
+|---|---|---|---|---|---|
+| `orgs`（补字段） | core_entity → master_data（既有） | 既有状态；`org_kind/org_subtype` 枚举引用；`org_type` 声明只读兼容投影 | 既有 | 既有表单自动显示枚举下拉；写路径仅 OrgService/分类服务；直写拦截 | 既有 audit_aspect/tenant |
+| `org_functions`（补枚举） | 既有 master_data | `function_type` 枚举引用 strict value help | 既有 | 既有 | 既有 |
+| `org_hierarchy_def` | master_data → master_data | `status` 枚举 active/inactive；声明 `activate/deactivate` actions（如状态机开启）；`actions` 声明创建草稿/发布入口（路由服务），禁止通用写关键字段 | profile `{kind: core, domain: organization, owner: masterdata.organization, sharing: tenant, change_fields: [code,name,purpose,scope_entity,is_default,status]}`；registry required | `ui_view_config` list/detail/表单枚举；`auto_crud: false` 或等价 metadata 写限制；`skip_generic_api` 按动作白名单配置 | `deletion_policy` 停用不删除；audit_aspect；tenant |
+| `org_hierarchy_version` | business_config → config | `status` draft/published/archived；transitions `publish: draft→published`、`archive: published→archived`；必须声明状态事件/effect（满足 required_effects:[event]）；动作 `publish/archive` 权限码登记 | 无 profile/registry；内部版本 | 只读列表/详情或 skip_auto_menu；`skip_generic_api: true`，读/动作经 service 暴露 | 不物理删除（归档）；audit_aspect；tenant |
+| `org_hierarchy_node` | auxiliary → support | 无状态机/transition/actions | 无 profile/registry | `skip_generic_api: true`；树视图/读动作由 metadata action/service 提供 | 随草稿版本清理；audit/tenant |
+| `org_hierarchy_closure` | auxiliary → support | 无状态机/transition/actions | 无 profile/registry | `skip_generic_api: true`；无 UI 入口 | 仅发布事务重建；tenant（不暴露写接口） |
+| `org_adjustment` | business_document → document_header | 必须声明 `document.state_field: status`、`states` 与 `transitions`：`submit(draft→submitted)`、`approve(submitted→approved)`、`publish(approved→published)`、`cancel(draft/submitted/approved→cancelled)`（可选 `return(submitted→draft)`）；每个 transition 绑定 action 名/权限码/guard（§2.5 校验在此声明）；`actions`/`ui_actions` 由元数据驱动 | 无 master_data profile；事务单据 | `ui_view_config` list/detail + actions；API 动作由 action runtime 路由服务；状态更新必须走共享状态引擎（`apply_state` 类），禁止服务手写 `UPDATE status` | 生效后禁删/仅取消未生效；audit_aspect；tenant；`document` 六件套声明完整 |
+| `org_adjustment_item` | business_document_line → document_line | 禁 transitions/action runtime；字段 `status` 的枚举（pending/applied/failed/skipped）仅作为结果数据字段（无状态机/无独立流转），由服务随头事务写 | 无 profile | `parent_object: org_adjustment`；内嵌只读；`skip_generic_api: true` | 随头；audit/tenant |
+| `org_entity_version` | 交易/追加事实（`transactional` 或别名 `fact`）→ transaction | 无 transition/状态机；仅追加 | 无 profile | `skip_generic_api: true`（只读历史由 action/详情 tab 暴露） | 禁止更新/删除（append-only）；audit/tenant |
+| `position_hierarchy_edge` | relationship → support | 无状态字段/状态机/transition/action；有效区间表达生效 | 无 profile | `skip_generic_api: true`；查/写经 PositionHierarchyService action；`ui` 只读查询配置 | 历史边保留只追加/结束区间；audit/tenant |
+| `org_role_assignment` | master_data → master_data | 声明状态枚举 active/inactive；如启用状态机仅允许 active/inactive 之间 activate/deactivate actions；`assign/replace` 等动作经 service action 声明并挂权限码 | profile `{kind: core, domain: organization, owner: masterdata.organization, sharing: tenant, change_fields: [org_entity,org_id,role_code,assignee_type,assignee_id,is_primary,effective_from,effective_to,status]}`；registry required | `ui_view_config` list/detail；写入口由 actions/service 限制，`auto_crud: false` 或字段只读声明 | 停用不删除；audit_aspect；tenant |
+
+#### 2.11.4 字段/视图/关系/校验元数据要求
+
+- 所有新字段必须在 YAML 声明类型、`required`、默认值、`enum_type`/`enum_values`、索引/FK 关系、`readonly`（对派生投影字段：`orgs.org_type`、`employees.org_id`、`position.reports_to_position_id`、`orgs.manager_id`、`org_unit.manager_employee_id`、`assignment.manager_employee_id` 等必须显式声明为只读/兼容投影并附描述；服务写入口单独放行）；不得只靠 prose 约定“只读”。
+- 状态字段、动作、权限码：`actions`/`transitions`/`states`/`document`/`ui_actions` 元数据声明完整；`declaration_gate`/`lint_metamodel` 必须通过；服务侧仅实现 guard/handler，不新增硬编码状态流转表；API 动作权限由 action 元数据的 permission 配置驱动（`org_adjustment:*`、`org_hierarchy:*`、`org_role:*` 等）。
+- `ui_view_config`：所有有界面对象必须提供有效 list/detail（如适用 form），枚举列/表单控件由 `enum_type` 自动生成；树/历史 `as_of` 查询作为声明式只读 action/视图配置（复用现有通用组件；如需新组件，走平台 metadata widget 通用能力，不在对象页写死硬编码枚举/状态按钮）。`validate_ui_view_config` 必须通过。
+- 删除策略：`master_data` 类（`org_hierarchy_def`/`org_role_assignment`）采用停用不删除；`org_hierarchy_version` 归档；`org_adjustment` 未生效可取消、已生效不删除；`org_entity_version`、`org_hierarchy_closure` 只追加/派生不开放删除；`position_hierarchy_edge` 用 `effective_to` 结束而非删除；每个 schema 显式写 `deletion_policy`，与平台默认规则一致。
+- 审计/租户/aspect：新 schema 全部声明 `aspects: [audit_aspect]`（或既有等价 audit 配置）与租户策略，由生成器注入列/表；不得在迁移里手写与 YAML aspects 冲突的审计列。
+- 数据质量：对 `org_hierarchy_def`/`org_role_assignment` 等登记对象在 `meta/quality/rules/` 声明必要 `required/unique` 规则（如 code 唯一、role 主负责人唯一由服务/DQ 协同）；新增 schema 在 `master_data_scope.yaml.required_first_batch` 按切片增量加入并同步测试。
+- 关系声明：`org_adjustment_item.adjustment_id → org_adjustment`、`org_hierarchy_version.hierarchy_id → org_hierarchy_def`、`org_hierarchy_node.version_id → org_hierarchy_version`、`org_role_assignment.org_id → orgs/org_unit`、`position_hierarchy_edge.position_id/reports_to_position_id → positions` 等必须在 YAML relations/FK 与索引声明，生成器负责 DDL；迁移 verify 校验关系一致。
+
+#### 2.11.5 元数据守卫测试
+
+新增 `meta/tests/test_org_domain_metadata.py`，至少覆盖：
+- 新 schema 均能被 `parse_meta_object` 解析；`semantics.category` 均命中 `bo_capabilities.yaml` 且所有约束通过（含 status 闭集、business_config 发布流、document_header 六件套/transitions、document_line 禁流转、transaction/support 禁状态机）；
+- 枚举 seed 与 `org_domain.yaml` 策略 code 双向一致（无孤儿/缺失）；`org_function.py::ALL` 与 `org_function_type` 枚举 0 差异；
+- 字段 `ui.enum_type`/`value_help`/`semantics.enum_type_ref` 引用存在；投影字段声明只读；必填/唯一/索引/FK 声明齐全；
+- `ui_view_config` 合法且无硬编码枚举/状态按钮扫描命中；`actions`/`transitions` permission 码登记；
+- `master_data_profile` 均满足 `change_fields` 非空、profile 词表合法、`required_first_batch` 对应 schema 存在；新 schema 的 DDL/tenant/uid/capability matrix 生成物与 YAML 一致；无手写生成物。
+
 ---
 
 ## 3. 任务切片
@@ -422,16 +484,17 @@ compat_org_type_by_subtype:
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OD-P0-1 | 新增 `meta/config/org_domain.yaml`（按 §2.1，含 role types/镜像策略/双向 legacy 映射） | 配置加载通过；非法（缺键/重复 subtype/职能码混入 subtype/矩阵冲突/默认角色缺失）单测被拒 |
-| OD-P0-2 | 新增 `meta/core/org_domain.py`（校验 + 查表 + `validate_org_classification` + `position_hierarchy_type` + `org_role_type` + `party_mirror_policy`）；错误码登记 | 单测覆盖全部错误码；依赖 `org_function.ALL`（不复制清单） |
-| OD-P0-3 | lint 工具（`python -m meta.tools.org_domain --check` 或并入 lint_metamodel）校验配置与代码无第二份词表；纳入门禁 | `--check` 通过；注入违规 fixture 能报具体键 |
-| OD-P0-4 | 盘点/登记 SSOT 写手：`OrgClassificationService` 接口骨架（无 DDL）、共享映射 helper 设计、`org_party_mirror_service` 策略读取改造（默认行为保持现状） | 既有镜像/职能/权限测试全绿；新增策略解析测试 |
+| OD-P0-1 | 新增 `meta/config/org_domain.yaml`（按 §2.1 **policy-only**：kind 策略/subtype 矩阵/purpose 矩阵/position/role/镜像策略/双向 legacy 映射；不写 label/完整值清单） | 配置加载通过；非法（缺键/孤儿 code/职能码混入 subtype/矩阵冲突）单测被拒 |
+| OD-P0-2 | 元数据枚举 seed：按既有 `v475__hcm_core_enums.py` 模式注册 `org_kind/org_subtype/org_hierarchy_purpose/position_hierarchy_type/org_role_type/org_function_type` 及状态枚举；字段引用 `ui.enum_type`/`value_help`/`semantics.enum_type_ref` 规则形成模板 | 枚举注册表 seed 幂等；枚举值与配置策略双向一致；无第二份 label 表 |
+| OD-P0-3 | 新增 `meta/core/org_domain.py`（校验 + 查表 + `validate_org_classification` + position/role/mirror policy）；枚举 code 校验从元数据枚举提供者读取；错误码登记 | 单测覆盖全部错误码；配置引用与枚举 0 漂移；`org_function.ALL` 与 `org_function_type` 枚举一致（漂移即失败） |
+| OD-P0-4 | lint/元数据工具（`python -m meta.tools.org_domain --check` 并入 lint_metamodel/declaration_gate）校验策略/枚举/schema 引用与代码无第二份词表；纳入门禁（含 `gen_capability_matrix --check`） | `--check` 通过；注入违规 fixture 能报具体键；已有 74 主数据对象门禁不倒退 |
+| OD-P0-5 | 盘点/登记 SSOT 写手：`OrgClassificationService` 接口骨架（无 DDL）、共享映射 helper 设计、`org_party_mirror_service` 策略读取改造（默认行为保持现状） | 既有镜像/职能/权限测试全绿；新增策略解析测试 |
 
 ### OD-P1：组织分型、法人/雇佣投影与视图切换
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OD-P1-1 | `org.yaml` 新增 `org_kind/org_subtype` + 索引 + UI 字段；`org_unit.yaml` 校验 HCM 子类型（受 org_domain 约束） | schema/UI/declaration 门禁通过 |
+| OD-P1-1 | `org.yaml` 新增 `org_kind/org_subtype`（枚举引用 + strict value_help + 索引 + UI 下拉自动生成）、`org_type` 声明只读兼容投影；`org_unit.yaml` 校验 HCM 子类型（受 org_domain 约束）；更新 `org_functions.yaml.function_type` 枚举引用 | schema/元数据/UI/declaration 门禁通过；投影字段声明只读 |
 | OD-P1-2 | 迁移：加列、按配置回填、冲突报告、verify/rollback；初始化 legal_entity 投影 parity | 幂等；verify 逐行不变量（无 NULL、kind/subtype 合法、冲突清单为空或评审；parity 0 差异） |
 | OD-P1-3 | `OrgClassificationService`/`OrgService` 单写手改造；守卫拦截 CRUD 直写分类/org_type；`OrgFunctionService` legal_entity 委托分类服务 | 新写入 kind/subtype/org_type 一致；直写被拒；旧 API 兼容 |
 | OD-P1-4 | `org_legal_entity` 视图声明改为 kind 谓词；`party_internal` 视图声明按 `party_mirror_policy`；重生成 SQLite/PG DDL；`OrgPartyMirrorService` 去本地常量；**保留 `legal_entity` 函数投影并生成视图/函数候选集快照** | 生成物一致；`org_legal_entity`/`party_internal`/`visible_org_ids_for_function` 切前切后候选集 0 差异；镜像幂等/不删除；回归通过 |
@@ -441,18 +504,18 @@ compat_org_type_by_subtype:
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OD-P2-1 | 新增 schema/migration：`org_hierarchy_def/version/node/closure`（含 is_default 部分唯一索引、租户列、外键、审计） | 生成 DDL/租户/UID 检查通过；迁移幂等 verify/rollback |
+| OD-P2-1 | 按 §2.11 先声明 schema：`org_hierarchy_def`(master_data/active-inactive/profile/UI)、`org_hierarchy_version`(business_config/draft-published-archived/transitions+event/只读动作)、`org_hierarchy_node/closure`(auxiliary-support/skip_generic_api)；再写 migration（is_default 唯一、租户列、FK、审计），schema 生成 DDL 与迁移语义一致 | 生成 DDL/租户/UID/capability matrix 检查通过；迁移幂等 verify/rollback；状态流转/事件元数据通过 declaration_gate |
 | OD-P2-2 | `OrgHierarchyService`（§2.4 契约 + 只读模式 `ORG_HIERARCHY_READ_ONLY` 守卫 + 默认层级唯一约束） | 单测覆盖全部错误码/区间/发布/闭包一致 |
 | OD-P2-3 | 回填 `security_default`（orgs.parent_id）与 `hcm_management`（org_unit.parent_id + 旧 org_hierarchy）；双读 parity 报告 | 样本+全量祖先/深度一致；差异为空或已评审；新表写入拒绝 |
 | OD-P2-4 | 切换 management purpose：新表唯一写手；`org_unit.parent_id` 投影同步；旧 `org_hierarchy` 冻结；读 consumer 迁移 facade；回滚重建旧闭包 CLI | parity 测试；grep/测试无旧表新查询；回滚演练通过 |
 | OD-P2-5 | 切换 security purpose：先执行 §2.10 全量权限快照（resolver/OrgScopeService/登录/data scope）并 0 差异；再让 `OrgScopeService.expand_subtree`/`meta/core/org_scope.py` 委托 security 默认层级；旧 `orgs.parent_id` 投影；回滚开关 | 权限快照 0 差异；权限回归矩阵全通过；`inherit_children/include/exclude` 语义不变；无重复递归 SQL |
-| OD-P2-6 | BO/API/UI：层级定义/版本/节点最小读写（动作：创建草稿/校验/发布/查看树）与只读历史 | 通用 BO 入口、权限/租户隔离、UI 无占位符 |
+| OD-P2-6 | BO/API/UI：按元数据 `ui_view_config`/`actions`/`ui_actions` 暴露层级定义/版本/节点只读界面与动作（创建草稿/校验/发布/归档/查看树），不写死前端枚举/状态按钮 | 通用 BO 入口、权限/租户隔离、`validate_ui_view_config` 通过、UI 无占位符/硬编码选项 |
 
 ### OD-P3：生效版本与组织调整
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OD-P3-1 | 新增 schema/migration：`org_adjustment`、`org_adjustment_item`、`org_entity_version`（含 retry/last_error 字段、区间半开约束校验） | 迁移/verify/rollback；门禁通过 |
+| OD-P3-1 | 按 §2.11 先声明 schema：`org_adjustment`(business_document/document.state_field/transitions/actions/ui_actions/permission 码)、`org_adjustment_item`(business_document_line/parent/禁流转)、`org_entity_version`(fact/append-only/readonly)；再写 migration（retry/last_error、区间校验） | declaration_gate/capability/UI/DDL 生成检查通过；迁移幂等 verify/rollback；状态流转不在服务硬编码 |
 | OD-P3-2 | `OrgAdjustmentService`：生命周期、同单校验、权限码、补偿调整、`as_of` 查询 | 状态机/互斥/错误码/权限测试通过 |
 | OD-P3-3 | 初始化全部 org/org_unit version 1；生效作业 `apply_due_adjustments`（整单事务、失败保持 approved + retry 字段、幂等）；生效字段清单守卫 | 未来/当日/失败回滚/重跑/并发幂等测试通过 |
 | OD-P3-4 | 打开 `ORG_ADJUSTMENT_ENFORCED` 前审计旧 CRUD 写入；切换 versioned 字段唯一入口；剩余旁路清零 | 直写 versioned 字段被拒；reconciliation 无差异 |
@@ -462,7 +525,7 @@ compat_org_type_by_subtype:
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OD-P4-1 | 新增 schema/migration：`position_hierarchy_edge`、`org_role_assignment`；回填现有 `position.reports_to_position_id` 与 `orgs.manager_id`/`org_unit.manager_employee_id` | 全量回填 verify；单父/无环/主负责人唯一；旧列 parity |
+| OD-P4-1 | 按 §2.11 先声明 schema：`position_hierarchy_edge`(relationship/support、无状态机、skip_generic_api)、`org_role_assignment`(master_data/active-inactive/actions/profile/UI)；再写 migration；回填 `position.reports_to_position_id` 与 `orgs.manager_id`/`org_unit.manager_employee_id` | 元数据门禁通过；全量回填 verify；单父/无环/主负责人唯一；旧列只读投影 parity |
 | OD-P4-2 | `PositionHierarchyService` & `OrgRoleService`（单写手 + 兼容投影）；直属经理推导与旧快照规则；矩阵链查询 | 直属/矩阵/多岗/主岗/无岗位/多占用冲突测试通过；HCM 回归通过 |
 | OD-P4-3 | 成员/权限收口：共享 security mapping helper 落地；`org_scope`/`org_scope_service` 去重复递归；仅 security purpose 授权；`ORG_SECURITY_MAPPING_MISSING` 报告；**不改 `auth_api` join、不改 resolver 并集/来源顺序、不改生效/`as_of` 口径、不改 `org_members.is_manager`** | 权限快照 0 差异；投影/缺映射测试；grep 无新重复 SQL；org_unit 无权限表 |
 | OD-P4-4 | Party 镜像最终收口：`party_internal` 与镜像服务策略一致；legal_entity 函数投影退役评估；`org_legal_entity` 视图只读 kind；记录旧负责人/经理字段逐行 parity | 视图候选集 0 差异；镜像/回归测试；无重复 party/删除；任务分派/审批消费者未受影响 |
@@ -497,7 +560,8 @@ compat_org_type_by_subtype:
 
 | 测试文件（建议） | 覆盖 |
 |---|---|
-| `meta/tests/test_org_domain_config.py` | 配置加载/闭集/矩阵/role types/镜像策略/双向映射/无第二份词表扫描 |
+| `meta/tests/test_org_domain_config.py` | 配置加载/闭集/矩阵/role types/镜像策略/双向映射/无第二份词表扫描；策略 code 与元数据枚举双向一致 |
+| `meta/tests/test_org_domain_metadata.py` | §2.11 元数据驱动门禁：新 schema 可 parse、semantics.category 命中 bo_capabilities 且状态/流转/事件/文档约束通过、枚举引用与 value_help 有效、投影字段只读、ui_view_config/actions/permissions、profile/registry/DQ、生成物与 YAML 一致、无手写生成物、`org_function.ALL`↔`org_function_type` 0 漂移 |
 | `meta/tests/test_org_domain_typing.py` | kind/subtype 回填、冲突报告、verify/rollback、org_type 投影、legal_entity 函数 parity、统一写手/直写拦截 |
 | `meta/tests/test_org_domain_legal_entity.py` | org_legal_entity 视图、employment.legal_entity_id vs employees.org_id 投影、多雇佣、org_unit.legal_entity_id、party 镜像策略/视图 |
 | `meta/tests/service/org/test_org_hierarchy_service.py` | def/version/node/closure、is_default 唯一、区间半开/不重叠、草稿/发布、as_of、只读模式、切换投影、回滚重建、旧树双读 parity |
@@ -514,7 +578,7 @@ compat_org_type_by_subtype:
 
 | ID | 验收标准 | 证据 |
 |---|---|---|
-| AC-OD-1 | `org_domain.yaml` 是组织域配置唯一真源；`org_function.ALL` 是职能词表唯一真源；无第二份硬编码/复制清单 | 单测 + lint/扫描 |
+| AC-OD-1 | `enum_type` 元数据枚举是组织域值/label 唯一真源；`org_domain.yaml` 仅策略矩阵且 code 与枚举双向一致；`org_function.ALL` 与 `org_function_type` 枚举 0 漂移；无第二份硬编码/复制清单/前端选项表 | 单测 + lint/扫描 |
 | AC-OD-2 | `orgs` 全量合法 kind/subtype；冲突清单为空/评审；`org_type` 仅派生投影且直写被拦截；subtype 不含业务职能码 | 迁移 verify + 守卫测试 |
 | AC-OD-3 | legal_entity 唯一真源=kind；org_legal_entity 视图由 kind 生成；party_internal/镜像策略一致；视图均从 YAML 声明生成 | 生成校验 + 视图/镜像测试 |
 | AC-OD-4 | 人员法人雇主唯一真源=employment.legal_entity_id；employees.org_id 投影 parity；org_unit.legal_entity_id 校验 kind | 投影/冲突测试 |
@@ -534,6 +598,8 @@ compat_org_type_by_subtype:
 | AC-OD-18 | 权限语义零变更：P2 security 切换/P4 收口前后，全量快照（resolver 四来源、OrgScopeService 可见集、登录 roles/permissions、典型 data scope）0 差异；`inherit_children/include/exclude`、租户隔离、缓存失效通过 | §2.10 快照报告 + `test_org_domain_permission_regression.py` |
 | AC-OD-19 | 权限表/权限码/来源顺序/生效口径/`auth_api` join/`org_members.is_manager`/`dimension_object_mapping` 未被修改；权限相关写入不被组织调整单误拦截 | git diff + 回归 + 代码扫描 |
 | AC-OD-20 | `org_legal_entity`/`party_internal` 视图与 `org_functions` 相关候选集在切换前后 0 差异；`legal_entity` 函数投影在切换前保持有效；旧负责人/经理字段逐行 parity | 候选集快照 + parity 报告 |
+| AC-OD-21 | 新对象元数据声明完整：category/bo_capabilities 约束（master_data active/inactive、business_config draft→published→archived+event、document_header document+transitions/actions、document_line 禁流转、transaction/support 禁流转）、枚举引用 strict value_help、投影字段只读、profile/change_fields/registry、ui_view_config/actions/permissions、deletion_policy/aspects/tenant/FK/index 齐全；`gen_capability_matrix --check` 通过 | `test_org_domain_metadata.py` + lint/declaration/UI 输出 |
+| AC-OD-22 | Schema-first 流程成立：新对象/字段先有 YAML 再生成 DDL/快照；迁移 DDL 与生成 schema 语义一致且 `sync_schema --check` 无漂移；无手改 generated 文件；UI 全部由元数据驱动，无硬编码枚举/状态按钮/页面 | 生成物 diff + 测试/扫描 |
 
 ---
 
@@ -570,3 +636,4 @@ compat_org_type_by_subtype:
 | 2026-12-18 | v1.0 | 初稿细化：汇总 Fusion/Workday/飞书/Dynamics；确定“逻辑统一 + 分型存储 + 多用途层级 + 生效版本”路线，拆分 OD-P0~P4 |
 | 2026-12-18 | v1.1 | 单一事实规范审视：清除 subtype 与 org_functions 重复语义；确定 legal_entity/org_type/法人雇主/层级/岗位/负责人/成员投影唯一真源与投影关系；补 `org_role_assignment`；明确层级分阶段权威与切换回滚；统一半开区间与调整失败状态；新增对象治理矩阵、视图生成约束、SSOT 守卫测试与 AC-OD-1~17；新增错误码与开放决策 |
 | 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |
+| 2026-12-18 | v1.3 | 元数据模型驱动审视：`org_domain.yaml` 改为 policy-only，词表/标签迁 `enum_type` 元数据注册；新增 §2.11（Schema-first 交付顺序、能力类型/状态流转/动作/文档六件套约束、§2.11.3 对象元数据声明矩阵、字段/UI/关系/只读投影/aspect/租户/DQ 要求）；修正 `org_hierarchy_def` active‖inactive、`org_hierarchy_version` draft‖published‖archived+事件、`org_adjustment` document_header、item document_line、`position_hierarchy_edge` 去状态字段；新增 `test_org_domain_metadata.py` 与 AC-OD-21~22、OD-P0 枚举/元数据任务 |
