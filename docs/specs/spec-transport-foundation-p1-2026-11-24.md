@@ -233,7 +233,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 | 归属与隔离 | 9 张表均**不设 `org_id`**，与 `uoms` / `currencies` 同为全局主数据；未来若需组织隔离，统一加列，不在个别表试点 |
 | 删除语义 | 被引用主数据（carrier / transport_mode / transport_service / transport_lane）用 `restrict`；从属表（carrier_external_codes / carrier_transport_modes）用 `cascade`；运价复用 `rate_tables`，沿用引擎既有删除策略 |
 | 状态与时间 | `status` 只表达流程（draft/active/inactive）；时间有效性只由 `valid_from/valid_to` 表达；`expired` 一律读时派生 |
-| 配置种子 | `transport_modes` 与运费类 `rate_type` 的初始值走 `meta/seeds/pricing.yaml` 迁移种子，不写成代码枚举；业务新增只加数据 |
+| 配置种子 | `transport_modes` 与运费类 `rate_type` 的初始值走 `meta/seeds/pricing.yaml` 迁移种子，不写成代码枚举；业务新增只加数据<br>**2026-12-18 TM 主数据 followup 校准（MD-T1）**：`transport_modes` 初始值改由 `meta/seeds/tm_masterdata.yaml` + 迁移 `v614__tm_masterdata_seeds` 播种；`pricing.yaml` 仅保留 `rate_type`/`factor_catalog`/`key_schema`/`lookup_sequence` |
 | 展示名 | `carrier.name` 是可选业务简称，读取用 `COALESCE(carrier.name, party.name)`；party 改名立即反映到未覆盖的展示 |
 | 审计 | 全部 `aspects: [audit_aspect]`；从属表也保留 created_at / updated_at |
 
@@ -464,6 +464,11 @@ python d:\filework\test.py --file meta/tests/test_transport_rate.py
 ---
 
 ## 10. 附录 A（P2 预留）：`freight_order`（TO）关系设计
+
+> **2026-12-18 TM 主数据 followup 校准（MD-T2）**：本附录计划产物名统一改用 `transport_freight_*` 前缀并生效：
+> `freight_order` → `transport_freight_order`、`freight_order_stop` → `transport_freight_order_stop`、
+> `freight_unit` → `transport_freight_unit`、`freight_order_line` → `transport_freight_order_line`、
+> `freight_order_stop_id` → `transport_freight_order_stop_id`；与结算单 `freight_orders` / `freight_order_lines` 区分。旧名仅作历史对照。
 
 > 命名：口语的「TO / 运输订单」统一为 **`freight_order`（FO）**，与 §3.3 的 `freight_order_id` 一致，并避免与既有 `shipments`（交货单）冲突。
 > 定位：计划 / 调度结果的**唯一载体**。不是交货单、不是 WMS 任务、不写库存账。
