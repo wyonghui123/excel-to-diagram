@@ -33,6 +33,7 @@ from meta.tests.shared.schema_subset import create_tables  # noqa: E402
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 _SPEC_DIR = Path(__file__).resolve().parents[2] / 'docs' / 'specs'
+REPO_ROOT = _SPEC_DIR.parents[1]
 
 
 def _load_schema(name):
@@ -2121,3 +2122,318 @@ def test_transport_pricing_service_resolves_lane_from_locations():
         assert exc_info.value.code == 'TM_RATE_MISSING'
     finally:
         conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T10 治理门禁（lint / health / 旧 spec 校准）
+# ════════════════════════════════════════
+def test_tm_masterdata_lint_clean_on_repo():
+    from meta.tools.tm_masterdata_lint import run_lint
+
+    problems = run_lint(REPO_ROOT)
+    assert problems == [], problems[:10]
+
+
+def _build_lint_fixture(tmp_path):
+    import shutil
+    import yaml
+
+    root = tmp_path / 'fixture'
+    schema_dir = root / 'meta' / 'schemas'
+    seed_dir = root / 'meta' / 'seeds'
+    services_dir = root / 'meta' / 'services'
+    schema_dir.mkdir(parents=True, exist_ok=True)
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    services_dir.mkdir(parents=True, exist_ok=True)
+    for name in (
+            'carrier_capability.yaml', 'delivery_restriction.yaml',
+            'transport_zone.yaml', 'transport_zone_member.yaml',
+            'transport_equipment_group.yaml', 'carrier_qualification.yaml',
+            'transport_mode.yaml'):
+        shutil.copyfile(
+            _SCHEMA_DIR / name, schema_dir / name)
+    shutil.copyfile(
+        _SCHEMA_DIR / 'generated_schema.sql',
+        schema_dir / 'generated_schema.sql')
+    shutil.copyfile(
+        REPO_ROOT / 'meta' / 'seeds' / 'tm_masterdata.yaml',
+        seed_dir / 'tm_masterdata.yaml')
+    return root
+
+
+def _mutate_yaml(root, name, mutate):
+    import yaml
+    path = root / 'meta' / 'schemas' / name
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    mutate(data)
+    path.write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
+        encoding='utf-8')
+
+
+def _lint_rules(root):
+    from meta.tools.tm_masterdata_lint import run_lint
+    return [item['rule'] for item in run_lint(root)]
+
+
+def test_tm_masterdata_lint_fixture_baseline(tmp_path):
+    root = _build_lint_fixture(tmp_path)
+    from meta.tools.tm_masterdata_lint import run_lint
+    problems = run_lint(root)
+    assert problems == [], problems[:10]
+
+
+def test_tm_masterdata_lint_catches_violations(tmp_path):
+    # ① carrier_name 作为业务键
+    root = _build_lint_fixture(tmp_path / 'c1')
+
+    def mutate_name_key(data):
+        data['semantics']['business_key'] = ['carrier_name', 'capability']
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_name_key)
+    assert 'TM-1' in _lint_rules(root)
+
+    # ② 缺 carrier_id relation
+    root = _build_lint_fixture(tmp_path / 'c2')
+
+    def mutate_relation(data):
+        data['relations'] = [
+            rel for rel in data['relations']
+            if rel.get('source_field') != 'carrier_id']
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_relation)
+    assert 'TM-1' in _lint_rules(root)
+
+    # ③ 对象专属承运商守卫
+    root = _build_lint_fixture(tmp_path / 'c3')
+
+    def mutate_guard(data):
+        data['guards'].append({
+            'name': 'carrier_capability_carrier_ref',
+            'actions': ['crud_create']})
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_guard)
+    assert 'TM-1' in _lint_rules(root)
+
+    # ④ carrier_ref_consistent 缺 params.carrier_field / actions
+    root = _build_lint_fixture(tmp_path / 'c4')
+
+    def mutate_params(data):
+        for item in data['guards']:
+            if item.get('name') == 'carrier_ref_consistent':
+                item['params'].pop('carrier_field', None)
+                item.pop('actions', None)
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_params)
+    assert 'MDM-11' in _lint_rules(root)
+
+    # ⑤ zone member 枚举含 zone
+    root = _build_lint_fixture(tmp_path / 'c5')
+
+    def mutate_enum(data):
+        for field in data['fields']:
+            if field['id'] == 'member_level':
+                field['enum_values'].append({
+                    'value': 'zone', 'label': '区域',
+                    'color': 'info', 'category': 'zone'})
+    _mutate_yaml(root, 'transport_zone_member.yaml', mutate_enum)
+    assert 'TM-3' in _lint_rules(root)
+
+    # ⑥ delivery_restriction 丢守卫
+    root = _build_lint_fixture(tmp_path / 'c6')
+
+    def mutate_dr(data):
+        data['guards'] = [
+            item for item in data.get('guards', [])
+            if not (item.get('name') == 'relation_target_exists'
+                    and (item.get('params') or {}).get('relation_id')
+                    == 'delivery_restriction_to_service')]
+    _mutate_yaml(root, 'delivery_restriction.yaml', mutate_dr)
+    assert 'TM-6' in _lint_rules(root)
+
+    # ⑦ freight_order_stop.yaml 出现
+    root = _build_lint_fixture(tmp_path / 'c7')
+
+    def write_stop():
+        import yaml
+        path = root / 'meta' / 'schemas' / 'freight_order_stop.yaml'
+        path.write_text(yaml.safe_dump({
+            'id': 'freight_order_stop',
+            'name': '停靠点',
+            'table_name': 'freight_order_stops',
+            'fields': [],
+        }, allow_unicode=True), encoding='utf-8')
+    write_stop()
+    assert 'TM-4' in _lint_rules(root)
+
+    # ⑧ 种子缺一条
+    root = _build_lint_fixture(tmp_path / 'c8')
+    seed_path = root / 'meta' / 'seeds' / 'tm_masterdata.yaml'
+    seed_data = yaml.safe_load(seed_path.read_text(encoding='utf-8'))
+    seed_data['records']['transport_mode'].pop()
+    seed_path.write_text(
+        yaml.safe_dump(seed_data, allow_unicode=True, sort_keys=False),
+        encoding='utf-8')
+    assert 'TM-5' in _lint_rules(root)
+
+    # ⑨ 新对象缺 audit
+    root = _build_lint_fixture(tmp_path / 'c9')
+
+    def mutate_audit(data):
+        data.pop('audit', None)
+    _mutate_yaml(root, 'transport_equipment_group.yaml', mutate_audit)
+    assert 'MDM-9' in _lint_rules(root)
+
+    # ⑩ 新对象表名单数
+    root = _build_lint_fixture(tmp_path / 'c10')
+
+    def mutate_table(data):
+        data['table_name'] = 'transport_zone_member'
+    _mutate_yaml(root, 'transport_zone_member.yaml', mutate_table)
+    assert 'MDM-9' in _lint_rules(root)
+
+    # ⑪ 关系字段缺 value_help.source.target_bo
+    root = _build_lint_fixture(tmp_path / 'c11')
+
+    def mutate_value_help(data):
+        for field in data['fields']:
+            if field['id'] == 'carrier_id':
+                field.pop('value_help', None)
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_value_help)
+    assert 'MDM-10' in _lint_rules(root)
+
+    # ⑫ ui_view_config 引用不存在字段
+    root = _build_lint_fixture(tmp_path / 'c12')
+
+    def mutate_ui(data):
+        data['ui_view_config']['list']['columns'].append(
+            {'field': 'not_exists_field'})
+    _mutate_yaml(root, 'transport_equipment_group.yaml', mutate_ui)
+    assert 'MDM-10' in _lint_rules(root)
+
+    # ⑬ carrier_name 未标 derived/readonly
+    root = _build_lint_fixture(tmp_path / 'c13')
+
+    def mutate_derived(data):
+        for field in data['fields']:
+            if field['id'] == 'carrier_name':
+                field['semantics']['derived'] = False
+    _mutate_yaml(root, 'carrier_capability.yaml', mutate_derived)
+    assert 'MDM-10' in _lint_rules(root)
+
+    # ⑭ 新对象用 float 别名
+    root = _build_lint_fixture(tmp_path / 'c14')
+
+    def mutate_type(data):
+        for field in data['fields']:
+            if field['id'] == 'max_weight':
+                field['type'] = 'float'
+    _mutate_yaml(root, 'transport_equipment_group.yaml', mutate_type)
+    assert 'MDM-12' in _lint_rules(root)
+
+    # ⑮ 服务裸 valid_from 比较且未导入 date_windows
+    root = _build_lint_fixture(tmp_path / 'c15')
+    (root / 'meta' / 'services' / 'transport_bad.py').write_text(
+        'def bad(valid_from, day):\n    return valid_from <= day\n',
+        encoding='utf-8')
+    assert 'MDM-14' in _lint_rules(root)
+
+
+def test_tm_masterdata_health_counts(tmp_path):
+    from meta.tools import tm_masterdata_health as health
+
+    db_path = tmp_path / 'health.db'
+    conn = sqlite3.connect(str(db_path))
+    try:
+        # 健康检查只依赖少量列，用最小化表避免耦合其他业务字段
+        for table, columns in (
+                ('carriers', 'code varchar(20), name varchar(50), '
+                             'status varchar(20)'),
+                ('carrier_capability', 'carrier_id integer, '
+                                       'carrier_name varchar(50)'),
+                ('freight_orders', 'carrier_id integer'),
+                ('transport_handovers', 'actual_carrier_id integer'),
+                ('deliveries', 'carrier_id integer'),
+                ('delivery_restrictions', 'service_code varchar(20)'),
+                ('transport_services', 'code varchar(20)'),
+                ('shipments', 'carrier_id integer'),
+                ('transfer_shipments', 'carrier_id integer')):
+            conn.execute(
+                'create table %s (id integer primary key, '
+                'tenant_id integer default 1, %s)' % (table, columns))
+        conn.commit()
+        ds = MemDataSource(conn)
+        carrier_id = ds.insert('carriers', {
+            'tenant_id': 1, 'code': 'SF', 'name': '顺丰',
+            'status': 'active'})
+        # 1 条未回填能力（名称未匹配） + 1 条已回填
+        ds.insert('carrier_capability', {
+            'tenant_id': 1, 'carrier_id': None, 'carrier_name': '旧承'})
+        ds.insert('carrier_capability', {
+            'tenant_id': 1, 'carrier_id': carrier_id,
+            'carrier_name': '顺丰'})
+        ds.insert('freight_orders', {'tenant_id': 1, 'carrier_id': None})
+        ds.insert('transport_handovers', {
+            'tenant_id': 1, 'actual_carrier_id': None})
+        ds.insert('deliveries', {'tenant_id': 1, 'carrier_id': None})
+        ds.insert('transport_services', {
+            'tenant_id': 1, 'code': 'STD'})
+        ds.insert('delivery_restrictions', {
+            'tenant_id': 1, 'service_code': 'BAD'})
+        ds.insert('shipments', {'tenant_id': 1, 'carrier_id': None})
+        ds.insert('transfer_shipments', {
+            'tenant_id': 1, 'carrier_id': None})
+        counts = health.collect(ds)
+        assert counts['carrier_capability_missing_carrier_id'] == 1
+        assert counts['freight_orders_missing_carrier_id'] == 1
+        assert counts['transport_handovers_missing_actual_carrier_id'] == 1
+        assert counts['shipments_missing_carrier_id'] == 1
+        assert counts['deliveries_missing_carrier_id'] == 1
+        assert counts['transfer_shipments_missing_carrier_id'] == 1
+        assert counts['delivery_restrictions_bad_service_code'] == 1
+        assert counts['carrier_capability_legacy_unmatched'] == 1
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 表缺失不抛错
+    empty_conn = _new_memory_conn()
+    try:
+        empty_counts = health.collect(MemDataSource(empty_conn))
+        assert all(value is None for value in empty_counts.values())
+    finally:
+        empty_conn.close()
+
+    # CLI --strict 退出码 1；--json 可解析
+    assert health.main(['--db', str(db_path), '--json', '--strict']) == 1
+    empty_db = tmp_path / 'empty.db'
+    sqlite3.connect(str(empty_db)).close()
+    assert health.main(['--db', str(empty_db), '--json', '--strict']) == 0
+
+
+def test_tm_old_spec_amendments():
+    foundation = (
+        REPO_ROOT / 'docs' / 'specs' /
+        'spec-transport-foundation-p1-2026-11-24.md').read_text(
+            encoding='utf-8')
+    assert '2026-12-18 TM 主数据 followup 校准（MD-T1）' in foundation
+    assert '2026-12-18 TM 主数据 followup 校准（MD-T2）' in foundation
+    for marker in ('MD-T4', 'MD-T5'):
+        assert '2026-12-18 TM 主数据 followup 校准（%s）' % marker \
+            in foundation
+    freight = (
+        REPO_ROOT / 'docs' / 'specs' /
+        'spec-transport-freight-order-impl-2026-11-24.md').read_text(
+            encoding='utf-8')
+    assert '2026-12-18 命名校准（MD-T2）' in freight
+    assert 'transport_freight_' in freight
+    rule_model = (
+        REPO_ROOT / 'docs' / 'specs' /
+        'spec-tm-rule-model-2026-11-28.md').read_text(encoding='utf-8')
+    for marker in ('MD-T5', 'MD-T7', 'MD-T9'):
+        assert '2026-12-18 TM 主数据 followup 校准（%s）' % marker \
+            in rule_model
+    assert 'dangerous_goods' in rule_model
+    assert 'RT_MIN_FREIGHT' in rule_model
+    assert 'carrier_lanes' in rule_model
+    oms = (
+        REPO_ROOT / 'docs' / 'specs' /
+        'spec-oms-supply-chain-unified-architecture-2026-12-06.md'
+    ).read_text(encoding='utf-8')
+    assert '2026-12-18 TM 主数据 followup 校准（MD-T3）' in oms

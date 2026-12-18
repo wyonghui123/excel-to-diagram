@@ -223,3 +223,29 @@ indexes:
   - fields: [match_key]
     unique: true
     name: uidx_freight_order_line_match_key
+
+relations:
+  - id: freight_order_line_to_order
+    name: 运费结算单
+    type: reference
+    target: freight_order
+    source_field: freight_order_id
+    target_field: id
+    cardinality: N:1
+    description: 所属运费结算单（必填）
+  - id: freight_order_line_to_rate_record
+    name: 运价记录
+    type: reference
+    target: rate_record
+    source_field: rate_record_id
+    target_field: id
+    cardinality: N:1
+    description: 取价命中的运价记录（可空）
+  - id: freight_order_line_to_invoice_line
+    name: 发票行
+    type: reference
+    target: vendor_invoice_line
+    source_field: matched_invoice_line_id
+    target_field: id
+    cardinality: N:1
+    description: 匹配的发票行（可空）

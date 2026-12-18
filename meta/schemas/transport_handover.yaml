@@ -135,8 +135,31 @@ fields:
     description: 月台预约（P2）；为空 = 无预约到场
     semantics:
       meaning: 关联月台预约
+      display:
+        type: association
+        target_type: transport_appointment
+        display_field: appointment_no
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_appointment
+        value_field: id
+        display_field: appointment_no
+        code_field: appointment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{appointment_no}"
     ui:
-      widget: number
+      widget: select
+      relation: transport_appointment
+      multiple: false
+      clearable: true
       fieldGroup: 单据
       fieldGroupPosition: 50
 
@@ -148,12 +171,35 @@ fields:
     description: 实际使用的门（resource_kind='facility'，role='dock_door'）
     semantics:
       meaning: 实际使用月台门
+      display:
+        type: association
+        target_type: resource
+        display_field: name
       filterable: true
-      filter_type: number
+      filter_type: relation
       filter_label: 月台门
       filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: resource
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: resource
+      multiple: false
+      clearable: true
       fieldGroup: 现场
       fieldGroupPosition: 10
 
@@ -205,8 +251,31 @@ fields:
     description: 实际承运商；与计划不一致时 discrepancy_code 必填
     semantics:
       meaning: 实际承运方
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: party
+      multiple: false
+      clearable: true
       fieldGroup: 现场
       fieldGroupPosition: 20
 
@@ -218,12 +287,35 @@ fields:
     description: 实际车辆（resource_kind='vehicle'）
     semantics:
       meaning: 实际车辆资源
+      display:
+        type: association
+        target_type: resource
+        display_field: name
       filterable: true
-      filter_type: number
+      filter_type: relation
       filter_label: 车辆
       filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: resource
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: resource
+      multiple: false
+      clearable: true
       fieldGroup: 现场
       fieldGroupPosition: 30
 
@@ -235,8 +327,31 @@ fields:
     description: 实际挂车/厢（resource_kind='vehicle'）
     semantics:
       meaning: 实际挂车资源
+      display:
+        type: association
+        target_type: resource
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: resource
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: resource
+      multiple: false
+      clearable: true
       fieldGroup: 现场
       fieldGroupPosition: 40
 
@@ -248,8 +363,31 @@ fields:
     description: 实际司机（resource_kind='person'，role='driver'）
     semantics:
       meaning: 实际司机资源
+      display:
+        type: association
+        target_type: resource
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: resource
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
-      widget: number
+      widget: select
+      relation: resource
+      multiple: false
+      clearable: true
       fieldGroup: 现场
       fieldGroupPosition: 50
 

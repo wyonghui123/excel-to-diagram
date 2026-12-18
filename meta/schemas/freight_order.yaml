@@ -211,6 +211,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 承运商交易主体引用（可空）
+  - id: freight_order_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 结算币种引用（可空）
 
 guards:
   - name: carrier_ref_consistent
@@ -365,8 +373,31 @@ fields:
     description: 计费归属组织
     semantics:
       meaning: 计费归属组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
       widget: select
+      relation: org
+      multiple: false
+      clearable: true
 
   - id: carrier_id
     name: 承运商主数据
@@ -416,8 +447,31 @@ fields:
     description: 承运商（party 主键，可空）
     semantics:
       meaning: 承运商引用
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
       widget: select
+      relation: party
+      multiple: false
+      clearable: true
 
   - id: carrier_name
     name: 承运商名称
@@ -441,8 +495,27 @@ fields:
         type: association
         target_type: delivery
         display_field: delivery_no
+    value_help:
+      source:
+        type: bo
+        target_bo: delivery
+        value_field: id
+        display_field: delivery_no
+        code_field: delivery_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{delivery_no}"
     ui:
       widget: select
+      relation: delivery
+      multiple: false
+      clearable: true
 
   - id: currency_id
     name: 币种
@@ -452,7 +525,31 @@ fields:
     description: 结算币种
     semantics:
       meaning: 结算币种
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
+      widget: select
+      relation: currency
+      multiple: false
+      clearable: true
       widget: select
 
   - id: freight_date

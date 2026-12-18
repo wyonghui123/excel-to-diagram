@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 14:26:52.572235
+-- 生成时间: 2026-12-18 14:44:32.051664
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5093,7 +5093,8 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
     FOREIGN KEY (carrier_id) REFERENCES carriers(id),
-    FOREIGN KEY (carrier_party_id) REFERENCES parties(id)
+    FOREIGN KEY (carrier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
 -- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
@@ -5114,7 +5115,10 @@ CREATE TABLE IF NOT EXISTS freight_order_lines (
     matched_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (freight_order_id) REFERENCES freight_orders(id),
+    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id),
+    FOREIGN KEY (matched_invoice_line_id) REFERENCES vendor_invoice_lines(id)
 )
 
 -- 履约单: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
@@ -15619,6 +15623,7 @@ CREATE INDEX IF NOT EXISTS idx_filter_variants_tenant ON filter_variants(tenant_
 
 -- Indexes for 运费结算单
 CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
+CREATE INDEX IF NOT EXISTS idx_freight_orders_currency_id ON freight_orders(currency_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
 CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
 CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
@@ -15627,6 +15632,8 @@ CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id
 CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
 
 -- Indexes for 运费结算行
+CREATE INDEX IF NOT EXISTS idx_freight_order_lines_freight_order_id ON freight_order_lines(freight_order_id)
+CREATE INDEX IF NOT EXISTS idx_freight_order_lines_rate_record_id ON freight_order_lines(rate_record_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_no ON freight_order_lines(tenant_id, freight_order_id, line_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_match_key ON freight_order_lines(tenant_id, match_key)
 CREATE INDEX IF NOT EXISTS idx_freight_order_lines_tenant ON freight_order_lines(tenant_id)

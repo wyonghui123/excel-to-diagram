@@ -205,6 +205,22 @@ fields:
         type: association
         target_type: transport_mode
         display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_mode
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
       widget: select
       relation: transport_mode
@@ -269,6 +285,22 @@ fields:
         type: association
         target_type: transport_service
         display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_service
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
     ui:
       widget: select
       relation: transport_service

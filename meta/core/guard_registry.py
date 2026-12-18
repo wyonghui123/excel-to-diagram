@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 from meta.core.coercion import as_float, as_int
-from meta.core.date_windows import normalize_date, windows_overlap
+from meta.core.date_windows import is_within, normalize_date, windows_overlap
 
 logger = logging.getLogger(__name__)
 
@@ -1586,7 +1586,8 @@ def carrier_qualification_period_valid(ctx: GuardContext) -> GuardResult:
     data = ctx.effective_data
     valid_from = normalize_date(data.get('valid_from'))
     valid_to = normalize_date(data.get('valid_to'))
-    if valid_from and valid_to and valid_from > valid_to:
+    if valid_from and valid_to \
+            and not is_within(valid_to, valid_from, valid_to):
         return GuardResult.fail(
             '资质生效起 %s 不能晚于生效止 %s' % (valid_from, valid_to),
             'valid_to')
