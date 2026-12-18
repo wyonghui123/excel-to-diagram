@@ -10,7 +10,14 @@
 """
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -124,7 +131,7 @@ CREATE TABLE assignment (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     # 组织树: 1 总公司 → 2 华东事业部 → 3 上海仓库；4 其它部门
     c.executemany(
@@ -353,3 +360,9 @@ def test_transfer_group_member_keeps_inherited_scopes(conn):
 
     assert result['inserted'] is True
     assert result['closed_member_ids'] == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

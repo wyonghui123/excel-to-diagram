@@ -6,10 +6,17 @@
 退款 1:N 支付行、冲正与调整任务。
 """
 
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -139,6 +146,11 @@ FIXTURE_DDL = (
     v575.PAYMENTS_V575_SQL,
 ) + tuple(v575.TABLE_SQLS)
 
+# 审批任务 id 为 UUID 字符串（ApprovalTaskService.create_task），测试库按业务值放宽列类型
+FIXTURE_DDL = tuple(
+    ddl.replace('approval_request_id INTEGER', 'approval_request_id TEXT')
+    for ddl in FIXTURE_DDL)
+
 
 def _today(delta=0):
     return (datetime.now() - timedelta(days=delta)).strftime('%Y-%m-%d')
@@ -146,7 +158,7 @@ def _today(delta=0):
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in FIXTURE_DDL:
         conn.execute(ddl)
     for sql in v575.INDEX_SQLS:
@@ -839,3 +851,9 @@ def test_online_pickup_return_references_original_transaction_line(env):
     columns = {row['name'] for row in env.query(
         'PRAGMA table_info(retail_return_lines)')}
     assert 'sales_order_line_id' not in columns
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

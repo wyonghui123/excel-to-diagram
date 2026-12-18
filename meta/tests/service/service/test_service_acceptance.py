@@ -15,7 +15,14 @@
 
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -79,7 +86,7 @@ CREATE TABLE fulfillment_source_profiles (
 
 
 def _conn(schema=ACCEPTANCE_SCHEMA):
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(schema)
     return conn
 
@@ -300,7 +307,7 @@ def test_close_rejects_unknown_outcome():
 
 # ---------------------------------------------------------- 计划行守卫 C15
 def _guard_ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute('CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, status TEXT)')
     conn.execute('CREATE TABLE sales_order_lines (id INTEGER PRIMARY KEY, '
                  'order_id INTEGER, qty REAL)')
@@ -444,3 +451,9 @@ def test_gate_accepted_qty_requires_billing_qty_snapshot():
     rows = [(1, 500, 'service', 'completed', 10)]
     with pytest.raises(CustomerInvoiceError):
         _gate(rows, acceptance_gate='accepted_qty')
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -10,7 +10,14 @@ from typing import Any, Dict, Iterable, List, Sequence
 
 
 def connect(db_path: str = ':memory:') -> sqlite3.Connection:
-    return sqlite3.connect(db_path)
+    import tempfile
+    from pathlib import Path
+
+    from meta.tests import test_db_support as _tds
+    from meta.tests.test_db_support import _AdapterCompatConnection
+
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 
 def close(conn: sqlite3.Connection) -> None:

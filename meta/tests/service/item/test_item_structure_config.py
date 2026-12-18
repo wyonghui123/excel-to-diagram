@@ -8,12 +8,18 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 # 本文件只用 :memory: sqlite 造最小表，不碰真实库；按项目惯例解除 raw-SQL 守卫跳过。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import json
-import sqlite3
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -88,7 +94,7 @@ class _SqliteDS:
 
 
 def _new_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(
         """
         CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT,
@@ -897,3 +903,9 @@ class TestConfigurationInterceptor:
         with pytest.raises(ValidationFailedError) as info:
             interceptor.before_action(context)
         assert info.value.details[0]['rule'] == 'configuration_delete_locked'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

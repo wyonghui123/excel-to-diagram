@@ -8,7 +8,14 @@
   · 非法事件名 → EventContractError（fail-closed）
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -24,7 +31,7 @@ from meta.core.event_outbox import (  # noqa: E402
 
 
 def _conn():
-    return sqlite3.connect(':memory:')
+    return _p2_mem_conn()
 
 
 def test_no_table_short_circuit():
@@ -90,3 +97,9 @@ def test_invalid_event_name_raises():
     conn.execute(OUTBOX_DDL)
     with pytest.raises(EventContractError):
         emit_platform_event(conn, 'not-an-event', 'x', 1, {})
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

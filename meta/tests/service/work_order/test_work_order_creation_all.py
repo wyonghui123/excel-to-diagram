@@ -11,8 +11,14 @@
 """
 
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -232,7 +238,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.execute(
         "INSERT INTO sales_orders (id, order_no, order_date, customer_account_id) "
@@ -839,3 +845,9 @@ def test_crud_create_after_action_expands_components():
         'SELECT qty_required FROM work_order_components '
         'WHERE work_order_id = 1').fetchone()[0]
     assert qty == pytest.approx(10.0)  # 2 × 5
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

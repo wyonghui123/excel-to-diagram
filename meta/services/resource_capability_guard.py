@@ -68,10 +68,14 @@ def resolve_resource_person_holder(target, resource_id: Any) -> Optional[int]:
     columns: set = set()
     try:
         if hasattr(target, 'query'):
-            columns = {r[1] for r in target.query('PRAGMA table_info(resources)')}
+            probes = target.query('PRAGMA table_info(resources)')
         else:
-            columns = {r[1] for r in target.execute(
-                'PRAGMA table_info(resources)').fetchall()}
+            probes = target.execute(
+                'PRAGMA table_info(resources)').fetchall()
+        for r in probes:
+            name = r.get('name') if isinstance(r, dict) else r[1]
+            if name:
+                columns.add(name)
     except Exception:  # noqa: BLE001
         columns = set()
     person_ref_expr = 'person_ref' if 'person_ref' in columns else 'NULL AS person_ref'

@@ -46,6 +46,8 @@ def make_dim_scope_engine_ds() -> Iterator[object]:
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript("""
@@ -132,6 +134,8 @@ def make_runtime_resolver_ds() -> Iterator[object]:
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
     conn = sqlite3.connect(db_path)
     conn.executescript("""
         CREATE TABLE org_members (
@@ -302,6 +306,8 @@ def make_scope_alignment_ds() -> Iterator[object]:
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
     conn = sqlite3.connect(db_path)
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS orgs (

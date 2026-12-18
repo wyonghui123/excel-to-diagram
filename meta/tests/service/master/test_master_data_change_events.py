@@ -11,7 +11,6 @@
 """
 
 import json
-import sqlite3
 import unittest
 from types import SimpleNamespace
 
@@ -25,6 +24,15 @@ from meta.services.master_data_change_service import (
     pending_distribution,
     publish_masterdata_changed,
 )
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+import pytest
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 
 class _DS:
@@ -71,7 +79,7 @@ class _DS:
 
 class MasterDataChangeEventTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.conn.executescript(
             """
             CREATE TABLE change_events (
@@ -188,7 +196,7 @@ class MasterDataChangeEventTest(unittest.TestCase):
 
 class MasterDataChangeInterceptorTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.conn.executescript(
             """
             CREATE TABLE change_events (
@@ -268,3 +276,9 @@ class MasterDataChangeInterceptorTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

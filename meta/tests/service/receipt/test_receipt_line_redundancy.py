@@ -19,6 +19,7 @@ from meta.tests.factories._redundancy_helpers import (
     build_receipt_line_fixture,
     repair_order_id,
 )
+from meta.tests import test_db_support as _tds
 
 
 def _defs():
@@ -55,12 +56,10 @@ def test_declaration_passes_metadata_validation():
 
 
 def test_auditor_reports_only_drifted_rows(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
 
     _defs()
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'receipt_line_redundancy.db'))
+    ds = _tds.make_ds(tmp_path, 'receipt_line_redundancy.db')
     build_receipt_line_fixture(ds)
 
     violations = RedundancyAuditor(ds, redundancy_registry).validate_object(

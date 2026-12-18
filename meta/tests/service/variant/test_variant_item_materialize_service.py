@@ -11,9 +11,16 @@
 
 import logging
 import os
-import sqlite3
 import sys
 from contextlib import contextmanager
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -107,7 +114,7 @@ class _SqliteDS:
 def ds():
     level = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(
         """
         CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -580,3 +587,9 @@ def test_project_tagged_configuration_materializes_unchanged(ds):
     assert _config(ds, project_cfg)['variant_item_id'] == result['item_id']
     # 项目上下文留在配置实例上，不写进物料主数据
     assert _config(ds, project_cfg)['project_id'] == 1
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

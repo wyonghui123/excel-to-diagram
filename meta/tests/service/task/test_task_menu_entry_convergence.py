@@ -15,12 +15,18 @@
 不绑任何遗留实体，且 task.v1 页面路由所需的 task 管理权限不再挂在遗留码上。
 """
 import json
-import sqlite3
-
 import pytest
 
 from meta.scripts.init_task_menus import init_task_menus
 from meta.tests.factories._raw_sql_bridge import insert
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 #遗留实体 BO：入口收敛后不应再出现在 task-management 的任何绑定里
 LEGACY_BOS = ('scheduled_task', 'task_queue', 'task_execution', 'ai_async_task')
@@ -32,7 +38,7 @@ LEGACY_LEAF_CODES = ('task-definitions', 'task-queues', 'task-executions', 'ai-a
 @pytest.fixture
 def ds(tmp_path):
     """最小 data_source 替身：只需 query / execute / commit。"""
-    con = sqlite3.connect(':memory:')
+    con = _p2_mem_conn()
     con.execute("""CREATE TABLE menus (
         menu_code TEXT PRIMARY KEY, menu_name TEXT, menu_path TEXT,
         page_type TEXT, primary_object_type TEXT, object_types TEXT,

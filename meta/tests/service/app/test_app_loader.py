@@ -201,7 +201,7 @@ class TestExternalSystemsDecl:
         assert load_manifest(_write_app(tmp_path, "no_ext")).external_systems == []
 
     def test_real_app_unaffected(self):
-        assert load_manifest(get_apps_root() / "warehouse").external_systems == []
+        assert load_manifest(get_apps_root() / "hello_world").external_systems == []
 
     def test_valid_declaration_parsed(self, tmp_path):
         app_dir = _write_app(tmp_path, "with_ext", external_systems=[dict(self._VALID)])

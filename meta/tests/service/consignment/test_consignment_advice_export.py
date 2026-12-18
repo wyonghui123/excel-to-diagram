@@ -19,6 +19,13 @@ from meta.services.consignment_settlement_service import (
     ConsignmentSettlementError, ConsignmentSettlementService)
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 class _FakeDS:
     def __init__(self, rows=None):
         self.rows = rows or []

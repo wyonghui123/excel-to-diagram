@@ -5,8 +5,6 @@
 无变化只刷新 derived_at；check_drift 只读定位脏数据。
 """
 
-import sqlite3
-
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -17,8 +15,17 @@ from meta.core.derived_rollup import (
     recompute,
     recompute_all,
 )
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 _DDL = (
     'CREATE TABLE parents (id INTEGER PRIMARY KEY, status TEXT, '
@@ -68,8 +75,8 @@ def _spec(**overrides):
 
 
 @pytest.fixture()
-def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+def ds(tmp_path):
+    conn = _AdapterCompatConnection(_tds.make_ds(tmp_path, 'derived_rollup.db'))
     for ddl in _DDL:
         conn.executescript(ddl)
     insert(conn, 'parents', id=1, status='open')

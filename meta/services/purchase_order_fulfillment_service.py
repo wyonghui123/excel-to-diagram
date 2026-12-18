@@ -218,7 +218,7 @@ class PurchaseOrderFulfillmentService:
             where_sql += ' AND ' + line_clause
         sql = (
             'SELECT l.id, l.order_id, l.status, l.fulfillment_status, l.qty, '
-            '       COALESCE(t.delivery_relevant, 1) AS delivery_relevant, '
+            '       t.delivery_relevant AS delivery_relevant, '
             '       COALESCE(SUM(CASE WHEN s.status = ? THEN 1 ELSE 0 END), 0) '
             '           AS done_cnt, '
             '       COALESCE(SUM(CASE WHEN s.status IN (?, ?) THEN 1 ELSE 0 END), 0) '
@@ -247,6 +247,10 @@ class PurchaseOrderFulfillmentService:
         args = [SCHEDULE_STATUS_COMPLETED, SCHEDULE_STATUS_PENDING[0],
                 SCHEDULE_STATUS_PENDING[1], SCHEDULE_STATUS_CANCELLED,
                 SCHEDULE_STATUS_CANCELLED, SCHEDULE_STATUS_CANCELLED]
-        return self.ds.query(
+        rows = self.ds.query(
             sql, args + list(type_extra) + list(schedule_extra)
             + list(params) + list(line_extra))
+        for row in rows:
+            if row.get('delivery_relevant') is None:
+                row['delivery_relevant'] = True
+        return rows

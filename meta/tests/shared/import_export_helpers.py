@@ -28,6 +28,9 @@ def _first_existing_version_id() -> int:
     [2026-11-19] version_id 已有 value_help 校验，空表时回退 1 会直接创建失败，
     因此改为按需补基线数据。
     """
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold(
+        'meta.tests.shared.import_export_helpers::_first_existing_version_id')
     ds = get_data_source('sqlite', database=get_test_db_path())
     row = ds.execute("SELECT id FROM versions ORDER BY id LIMIT 1").fetchone()
     if not row:

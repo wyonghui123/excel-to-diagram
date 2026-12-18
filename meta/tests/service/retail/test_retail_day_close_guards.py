@@ -6,9 +6,15 @@
 口径：守卫只拦「绕过服务层的通用 CRUD 写」，用例直接调守卫函数，不经过 HTTP。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +85,7 @@ BASE_DDL = (
 
 def _build_env(shift_status='closed', drawer=True, card_declared=True,
                posting_state='posted', cash_diff=0.0):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in BASE_DDL:
         conn.execute(ddl)
     for statement in v570.TABLE_SQLS:
@@ -207,3 +213,9 @@ def test_close_guard_blocks_unapproved_variance(env):
     result = GUARDS['retail_day_close'](_close_ctx(env))
     assert result.ok is False
     assert result.rule == 'RETAIL_DAY_CLOSE_VARIANCE_UNAPPROVED'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

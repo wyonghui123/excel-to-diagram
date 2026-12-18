@@ -1,13 +1,26 @@
 # -*- coding: utf-8 -*-
 """编制校验服务（HCM P1-2 C7 / C5 / R4）单元测试。"""
-import sqlite3
-
 import pytest
 
 from meta.services import headcount_check_service as svc
 from meta.tests.factories import hcm_p1_flow_fixture as fx
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 EVENT_NAME = 'headcount.check_blocked'
 
@@ -27,7 +40,7 @@ class _DS:
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     fx.create_flow_schema(conn)
     fx.create_outbox(conn)
     conn.commit()

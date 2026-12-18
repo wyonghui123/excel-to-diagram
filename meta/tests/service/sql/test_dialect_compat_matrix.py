@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 方言翻译矩阵测试，需在字符串中保留 SQLite 专有语法作为被测输入
 """DIALECT_DIFFS 双后端行为矩阵（Phase 1.5 P0 / G1.5）。
 
 依据: docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.10 #16、§3.11、§3.12

@@ -266,12 +266,20 @@ def generate_payroll_batch(conn: sqlite3.Connection, tenant_id: int,
         ValueError: PAYROLL_PERIOD_LOCKED（区间已被锁定 / 已导出 / 已归档周期覆盖）
     """
     _assert_period_editable(conn, tenant_id, period_start, period_end)
-    row = conn.execute(
-        'SELECT COALESCE(MAX(version), 0) FROM attendance_payroll_inputs '
-        'WHERE tenant_id = ? AND period_start = ? AND period_end = ? '
-        '  AND group_id IS ?',
-        (tenant_id, period_start, period_end, group_id),
-    ).fetchone()
+    if group_id is None:
+        row = conn.execute(
+            'SELECT COALESCE(MAX(version), 0) FROM attendance_payroll_inputs '
+            'WHERE tenant_id = ? AND period_start = ? AND period_end = ? '
+            '  AND group_id IS NULL',
+            (tenant_id, period_start, period_end),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            'SELECT COALESCE(MAX(version), 0) FROM attendance_payroll_inputs '
+            'WHERE tenant_id = ? AND period_start = ? AND period_end = ? '
+            '  AND group_id = ?',
+            (tenant_id, period_start, period_end, group_id),
+        ).fetchone()
     version = int(row[0] or 0) + 1
 
     now = now_str()
@@ -466,9 +474,11 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     employees = _employee_scope(conn, tenant_id, period_start, period_end, group_id)
     # 稽核快照全量覆盖（幂等）：无员工时也要写空快照，避免残留上次结果；
     # remark 为人工列，重建不触碰（spec §12.2 P0-1/P0-3）。
+    param_ds = conn if hasattr(conn, 'query') else None
     _write_warning_snapshot(
         conn, tenant_id, batch_id, period_start, period_end,
-        list_piece_rate_warnings(conn, tenant_id, period_start, period_end, employees))
+        list_piece_rate_warnings(conn, tenant_id, period_start, period_end, employees,
+                                 ds=param_ds))
     if not employees:
         return {'batch_id': batch_id, 'line_count': 0, 'status': BATCH_DRAFT}
 
@@ -503,7 +513,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     #      UNIT_PRICE_ADJUST 下计件时段加班改由 ATT_PIECE_OT_PREMIUM 加成计发，
     #      因此 ATT_OT_* 只保留非计件工时部分（1 - 计件分钟/出勤分钟）；
     #      HOURLY_RATE 口径（回滚开关）保持原口径，不做折算。
-    ot_mode = resolve_piece_ot_mode()
+    ot_mode = resolve_piece_ot_mode(param_ds)
     nonpiece_ratio: Dict[int, float] = {}
     if ot_mode == OT_MODE_UNIT_PRICE_ADJUST:
         for employee_id, total in work_rows:
@@ -586,7 +596,8 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     #    加班倍率缺失 → PIECE_OT_RATE_MISSING 整批 block）
     if ot_mode == OT_MODE_UNIT_PRICE_ADJUST:
         for line in build_piece_ot_premium_lines(
-                conn, tenant_id, period_start, period_end, employees):
+                conn, tenant_id, period_start, period_end, employees,
+                ds=param_ds):
             employee_id = int(line['employee_id'])
             amount = round(float(line['amount']), 4)
             if employee_id not in scope or amount <= 0:

@@ -323,11 +323,18 @@ class MemoryDataSource:
             self.in_transaction = False
 
 
+def _require_sqlite_scaffold():
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold(
+        'meta.tests.factories._customer_invoice_helpers::build_conn')
+
+
 def build_conn(*, shipment_qty: float = 40.0,
                with_shipment: bool = True,
                with_payment_term: bool = True,
                payment_term_lines=None) -> sqlite3.Connection:
     """建库并播种一套可直接开票的最小主数据（内存）。"""
+    _require_sqlite_scaffold()
     conn = sqlite3.connect(':memory:')
     _init(conn, shipment_qty=shipment_qty, with_shipment=with_shipment,
           with_payment_term=with_payment_term,
@@ -337,6 +344,7 @@ def build_conn(*, shipment_qty: float = 40.0,
 
 def build_file(path, **kwargs) -> sqlite3.Connection:
     """同上，落盘版本（迁移测试需要真实文件路径）。"""
+    _require_sqlite_scaffold()
     conn = sqlite3.connect(str(path))
     _init(conn, **kwargs)
     return conn
@@ -383,6 +391,7 @@ def _init(conn, *, shipment_qty: float = 40.0,
 
 def build_bare_file(path) -> sqlite3.Connection:
     """迁移专用：只有上游表与两条订单行，发票三表交给 migrate() 创建。"""
+    _require_sqlite_scaffold()
     conn = sqlite3.connect(str(path))
     conn.executescript(_UPSTREAM_DDL)
     conn.execute(
@@ -413,6 +422,7 @@ def build_bare_file(path) -> sqlite3.Connection:
 
 def build_permission_file(path, menu_rows=None) -> sqlite3.Connection:
     """v239 专用：上游表 + 权限集 + 菜单种子（menu_rows: (code, name, parent, order)）。"""
+    _require_sqlite_scaffold()
     conn = sqlite3.connect(str(path))
     conn.executescript(_UPSTREAM_DDL)
     for code in ('admin', 'default'):
@@ -428,6 +438,7 @@ def build_permission_file(path, menu_rows=None) -> sqlite3.Connection:
 
 
 def make_ds(conn: sqlite3.Connection) -> MemoryDataSource:
+    _require_sqlite_scaffold()
     return MemoryDataSource(conn)
 
 

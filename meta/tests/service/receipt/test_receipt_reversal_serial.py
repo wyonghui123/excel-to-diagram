@@ -22,6 +22,13 @@ from meta.services.serial_number_service import SerialNumberService
 from meta.tests import inventory_test_doubles as inv
 from meta.tests import receipt_test_doubles as rt
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 DOC_TYPE_STD = 1
 RECEIPT_QTY = 10.0
 SERIAL_NO = 'SN-RCV-1'

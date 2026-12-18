@@ -12,8 +12,14 @@
 """
 
 import os
-import sqlite3
 from pathlib import Path
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -115,7 +121,7 @@ class _MemDS:
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     yield connection
     connection.close()
@@ -817,13 +823,13 @@ class _DS:
 
 @pytest.fixture()
 def db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     create_tables(conn, _SNAPSHOT_TABLES)
     conn.executemany(
         'INSERT INTO type_definitions (id, code, name, scope_bo, level, '
         'delivery_relevant) VALUES (?, ?, ?, ?, ?, ?)',
-        [(1, 'PO_GOODS', '标准物料', 'purchase_order', 'line', 1),
-         (2, 'PO_TEXT', '文本行', 'purchase_order', 'line', 0)])
+        [(1, 'PO_GOODS', '标准物料', 'purchase_order', 'line', True),
+         (2, 'PO_TEXT', '文本行', 'purchase_order', 'line', False)])
     conn.commit()
     ds = _DS(conn)
     yield ds
@@ -1074,3 +1080,9 @@ def test_allocation_target_bo_domain():
     unique_names = {i['name'] for i in indexes if i.get('unique')}
     assert 'uidx_demand_alloc_target' in unique_names
     assert 'uidx_demand_alloc_target_schedule' in unique_names
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

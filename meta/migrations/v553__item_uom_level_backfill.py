@@ -81,7 +81,11 @@ def migrate_conn(conn):
     try:
         conn.execute(LEVEL_INDEX_SQL)
         print('  + CREATE UNIQUE INDEX %s' % LEVEL_INDEX)
-    except sqlite3.IntegrityError:
+    except Exception as exc:  # noqa: BLE001 - 唯一约束冲突按后端归一为告警
+        if not (isinstance(exc, sqlite3.IntegrityError)
+                or 'unique' in str(exc).lower()
+                or 'duplicate' in str(exc).lower()):
+            raise
         print('  ! [WARN] %s 未建立：存在 factor 相等的同层行，人工裁决后执行：%s'
               % (LEVEL_INDEX, LEVEL_INDEX_SQL))
     print('  + 回填层级 %d 行（冲突商品 %d 个）' % (updated, len(conflicts)))

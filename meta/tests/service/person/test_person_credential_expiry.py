@@ -11,7 +11,6 @@
 种子 DML 集中于 ``meta/tests/factories/person_credential_fixture.py``。
 """
 import json
-import sqlite3
 import unittest
 
 from meta.core.event_names import (
@@ -29,7 +28,15 @@ from meta.tests.factories.person_credential_fixture import (
     fetch_identifications,
     seed_identification,
 )
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+import pytest
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 AS_OF = '2026-12-06'
 
 
@@ -81,7 +88,7 @@ def _events(conn):
 
 class PersonCredentialExpiryTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         create_schema(self.conn)
         create_outbox(self.conn)
         self.ds = _DS(self.conn)
@@ -217,3 +224,9 @@ class PersonCredentialExpiryTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

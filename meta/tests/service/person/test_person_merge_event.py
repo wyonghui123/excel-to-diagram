@@ -5,12 +5,19 @@
 ``test_master_data_merge.py`` 覆盖。
 """
 import json
-import sqlite3
 import unittest
 
 from meta.core.event_names import PERSON_MERGED, is_known_event
 from meta.core.master_data_merge import _emit_person_merged
 from meta.tests.factories.person_credential_fixture import create_outbox
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 
 class _DS:
@@ -33,7 +40,7 @@ PLAN = {
 
 class PersonMergeEventTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.ds = _DS(self.conn)
 
     def tearDown(self):

@@ -6,12 +6,20 @@
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
+
 pytestmark = pytest.mark.unit
 
 from meta.services.line_type_service import (
     LineTypeResolver,
     get_line_type_resolver,
 )
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
 
 
 class _FakeDS:

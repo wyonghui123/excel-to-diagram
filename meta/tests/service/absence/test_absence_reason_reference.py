@@ -12,12 +12,18 @@
   · 提交动作接入校验：非法原因不推进状态；已提交幂等分支不重复校验
 """
 
-import sqlite3
-
 import pytest
 
 from meta.services.absence_reason_service import validate_reason_reference
 from meta.services.attendance_approval_service import submit_absence_request
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +61,7 @@ CREATE TABLE absence_requests (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     c.executemany(
         'INSERT INTO absence_reasons '
@@ -168,3 +174,9 @@ def test_已提交幂等分支不重复校验(conn):
     result = submit_absence_request(conn, TENANT, 10)
     assert result['already_applied'] is True
     assert _status(conn, 10) == 'submitted'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

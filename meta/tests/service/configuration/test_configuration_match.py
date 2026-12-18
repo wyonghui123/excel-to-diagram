@@ -6,11 +6,18 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import logging
-import sqlite3
 from contextlib import contextmanager
 
 import pytest
@@ -74,7 +81,7 @@ def env():
     level = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
-        conn = sqlite3.connect(':memory:')
+        conn = _p2_mem_conn()
         conn.executescript(
             """
             CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT,
@@ -289,3 +296,9 @@ class TestReuseMiss:
             _match(env, 9999)
         assert info.value.code == 'CONFIG_VERSION_MISMATCH'
         assert info.value.rule == 'configuration_not_found'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

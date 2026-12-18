@@ -9,8 +9,14 @@
   · 非法状态 / 跨租户 / 不存在
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -102,7 +108,7 @@ E = 100
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO absence_types (tenant_id, name, unit) VALUES (1, '年假', 'DAY')")
     c.execute("INSERT INTO absence_plans (tenant_id, code, absence_type_id) VALUES (1, 'PLAN-ANNUAL', 1)")
@@ -575,3 +581,9 @@ def test_overtime_cancel_handler_envelope(handler_env):
 
     assert result['success'] is True
     assert result['data']['new_status'] == 'cancelled'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

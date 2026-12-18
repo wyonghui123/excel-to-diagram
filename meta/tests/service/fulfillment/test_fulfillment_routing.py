@@ -11,8 +11,15 @@
 """
 
 import os
-import sqlite3
 from datetime import datetime
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -123,7 +130,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.execute(
         "INSERT INTO sales_orders (id, order_no, customer_account_id) "
@@ -291,3 +298,9 @@ def test_create_fulfillment_order_with_site_and_date():
     assert result['site_id'] == 3
     assert result['fulfillment_type'] == 'onsite'
     assert result['planned_date'] == '2026-11-05'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

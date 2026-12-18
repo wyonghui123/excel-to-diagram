@@ -11,10 +11,15 @@
 """
 
 import json
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 from meta.core.guard_registry import GUARDS, GuardContext  # noqa: E402
@@ -38,7 +43,7 @@ DDL = (
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in DDL:
         conn.execute(ddl)
     ds = MemDataSource(conn)
@@ -221,3 +226,9 @@ def test_miss_returns_no_candidate(monkeypatch):
                                        {'hit_ids': [], 'slot_seq': 20}])
     assert result['unit_price'] is None
     assert result['reason'] == 'NO_CANDIDATE'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

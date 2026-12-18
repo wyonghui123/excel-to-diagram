@@ -32,6 +32,7 @@ import warnings
 import pytest
 
 from meta.core.db_path import get_meta_db_path
+from meta.tests.shared.fixture_apps import override_apps_root, stage_test_apps
 
 WAREHOUSE = "warehouse"
 HELLO_WORLD = "hello_world"
@@ -102,9 +103,12 @@ def routed_env(tmp_path_factory):
     """
     keys = ("SQLITE_DB_DIR", "APP_DB_ROUTING", "ENABLED_APPS")
     previous = _keep_env(keys)
-    app, app_dir = _build_app(tmp_path_factory, f"{WAREHOUSE},{HELLO_WORLD}")
     try:
-        yield {"app": app, "app_dir": app_dir}
+        apps_root = stage_test_apps(
+            tmp_path_factory.mktemp("apps_root"), [WAREHOUSE, HELLO_WORLD])
+        with override_apps_root(apps_root):
+            app, app_dir = _build_app(tmp_path_factory, f"{WAREHOUSE},{HELLO_WORLD}")
+            yield {"app": app, "app_dir": app_dir}
     finally:
         _restore_env(previous)
 

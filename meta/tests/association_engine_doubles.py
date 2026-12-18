@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""AssociationEngine 真实 SQL 场景测试的数据源替身（内存 sqlite + 造数）。
+"""AssociationEngine 真实 SQL 场景测试的数据源替身（后端无关 + 造数）。
+
+[P2] 数据源由 test_db_support.make_ds 按当前测试后端创建
+（sqlite → 临时库文件；pg → 每用例隔离 schema）；建表/播种按语句执行，
+DDL 使用跨后端可翻译的 ``INTEGER PRIMARY KEY`` 写法（PG 适配器自动补自增触发器）。
 
 放这里的理由：conftest 对 `test_*.py` 内的 raw SQL 会整文件 SKIP，
 建表与造数必须留在非测试模块。
@@ -21,9 +25,11 @@
                 (id=2,order=1,line_no=2,amount=250,memo='赠品')
                 (id=3,order=2,line_no=1,amount=9,  memo='补发')
 """
-import sqlite3
+import tempfile
+from pathlib import Path
 
-from meta.tests.labor_costing_doubles import DictDS
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 _DDL = (
     'CREATE TABLE biz_orders ('
@@ -31,14 +37,14 @@ _DDL = (
     'CREATE TABLE sys_roles ('
     'id INTEGER PRIMARY KEY, name TEXT, code TEXT, created_at TEXT)',
     'CREATE TABLE order_roles ('
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, role_id INTEGER, '
+    'id INTEGER PRIMARY KEY, order_id INTEGER, role_id INTEGER, '
     'sort_order INTEGER)',
     'CREATE TABLE order_lines ('
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, line_no INTEGER, '
+    'id INTEGER PRIMARY KEY, order_id INTEGER, line_no INTEGER, '
     'amount REAL, memo TEXT)',
     # 角色的第二组多对多（用于 computed count：menus_count 过滤/排序）
     'CREATE TABLE role_menus ('
-    'id INTEGER PRIMARY KEY AUTOINCREMENT, role_id INTEGER, menu_id INTEGER)',
+    'id INTEGER PRIMARY KEY, role_id INTEGER, menu_id INTEGER)',
 )
 
 _ORDERS = (
@@ -72,25 +78,46 @@ _ROLE_MENUS = (
 )
 
 
+class _DoublesDS:
+    """适配器薄包装：对用例暴露 execute/query，并提供 ``.conn`` 兼容口。"""
+
+    def __init__(self, adapter):
+        self._adapter = adapter
+        self.conn = _AdapterCompatConnection(adapter)
+
+    def execute(self, sql, params=None):
+        return self._adapter.execute(sql, params)
+
+    def query(self, sql, params=None):
+        return self._adapter.query(sql, params)
+
+    def __getattr__(self, name):
+        return getattr(self._adapter, name)
+
+
 def association_db():
-    """建库 + 造数，返回与生产 ds 同形的 DictDS。"""
-    conn = sqlite3.connect(':memory:')
+    """建库 + 造数，返回与生产 ds 同形的后端无关数据源替身。"""
+    tmpdir = tempfile.mkdtemp(prefix='assoc_engine_')
+    adapter = _tds.make_ds(Path(tmpdir), 'association_engine.db')
     for ddl in _DDL:
-        conn.execute(ddl)
-    conn.executemany(
-        'INSERT INTO biz_orders (id, code, name, role_id) VALUES (?,?,?,?)', _ORDERS)
-    conn.executemany(
-        'INSERT INTO sys_roles (id, name, code, created_at) VALUES (?,?,?,?)', _ROLES)
-    conn.executemany(
-        'INSERT INTO order_roles (order_id, role_id, sort_order) VALUES (?,?,?)',
-        _ORDER_ROLES)
-    conn.executemany(
-        'INSERT INTO order_lines (id, order_id, line_no, amount, memo) '
-        'VALUES (?,?,?,?,?)', _ORDER_LINES)
-    conn.executemany(
-        'INSERT INTO role_menus (role_id, menu_id) VALUES (?,?)', _ROLE_MENUS)
-    conn.commit()
-    return DictDS(conn)
+        adapter.execute(ddl)
+    for row in _ORDERS:
+        adapter.execute(
+            'INSERT INTO biz_orders (id, code, name, role_id) VALUES (?,?,?,?)', row)
+    for row in _ROLES:
+        adapter.execute(
+            'INSERT INTO sys_roles (id, name, code, created_at) VALUES (?,?,?,?)', row)
+    for row in _ORDER_ROLES:
+        adapter.execute(
+            'INSERT INTO order_roles (order_id, role_id, sort_order) VALUES (?,?,?)', row)
+    for row in _ORDER_LINES:
+        adapter.execute(
+            'INSERT INTO order_lines (id, order_id, line_no, amount, memo) '
+            'VALUES (?,?,?,?,?)', row)
+    for row in _ROLE_MENUS:
+        adapter.execute(
+            'INSERT INTO role_menus (role_id, menu_id) VALUES (?,?)', row)
+    return _DoublesDS(adapter)
 
 
 def role_ids(ds, order_id):

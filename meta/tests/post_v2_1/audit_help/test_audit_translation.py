@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
 """
 test_audit_translation.py
 覆盖提交: db4e151 (业务名显示 + 补全缺失的枚举值翻译), 4fbbe96 (workflow → business 数据修复)

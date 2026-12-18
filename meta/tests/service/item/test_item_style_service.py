@@ -9,9 +9,15 @@
   - 变体稳定排序。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +31,7 @@ from meta.tests.shared.schema_subset import create_tables  # noqa: E402
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     create_tables(conn, ['item_groups', 'items'])
     ds = MemDataSource(conn)
     ds.insert('item_groups', {'id': 1, 'code': 'G1', 'name': '服装'})
@@ -81,3 +87,9 @@ def test_query_is_read_only_and_creates_no_parent_row(env):
 def test_null_style_items_are_not_grouped(env):
     result = env['svc'].list_variants('TS-B')
     assert 'TS-NOSTYLE' not in [row['code'] for row in result['variants']]
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

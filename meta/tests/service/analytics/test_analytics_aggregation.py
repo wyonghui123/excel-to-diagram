@@ -1,4 +1,5 @@
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.integration
 
@@ -6,7 +7,6 @@ import pytest
 from meta import get_meta_object, registry
 from meta.core.models import SemanticAnnotation
 from meta.services.query_service import QueryService, AggregateRequest, AggregateMeasure
-from meta.core.sql_adapters import SQLiteAdapter
 
 
 class TestAnalyticsSemanticParsing:
@@ -71,9 +71,7 @@ class TestAggregateRequest:
 class TestAggregateQueryAPI:
     @pytest.fixture
     def query_service(self, tmp_path):
-        adapter = SQLiteAdapter()
-        adapter.connect(path=str(tmp_path / 'test_aggregate.db'))
-        
+        adapter = _tds.make_ds(tmp_path, 'test_aggregate.db')
         adapter.execute("""
             CREATE TABLE IF NOT EXISTS domains (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

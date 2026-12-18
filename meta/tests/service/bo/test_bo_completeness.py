@@ -10,9 +10,15 @@ meta/tests/integration/test_schema_migration_drift.py 断言（那里的库是�
 
 ALLOW_RAW_SQL: 本文件是结构定义型测试，需要自建最小表结构来构造缺失场景。
 """
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -33,7 +39,7 @@ _DDL = (
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     for ddl in _DDL:
         connection.execute(ddl)
     yield connection

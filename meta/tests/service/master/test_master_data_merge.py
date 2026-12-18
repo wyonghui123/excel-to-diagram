@@ -12,7 +12,6 @@
 种子 DML 集中在 ``meta/tests/factories/master_data_merge_fixture.py``。
 """
 
-import sqlite3
 import unittest
 from types import SimpleNamespace
 
@@ -41,6 +40,15 @@ from meta.tests.factories.master_data_merge_fixture import (
     set_party_status,
 )
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+import pytest
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 
 class _DS:
@@ -62,7 +70,7 @@ class _DS:
 
 class MasterDataMergeTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.conn.executescript(
             """
             CREATE TABLE parties (
@@ -507,3 +515,9 @@ class MasterDataMergeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

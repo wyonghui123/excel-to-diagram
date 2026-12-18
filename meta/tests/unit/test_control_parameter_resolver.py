@@ -6,12 +6,20 @@
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
+
 pytestmark = pytest.mark.unit
 
 from meta.services.control_parameter_service import (
     ControlParameterResolver,
     get_control_parameter_resolver,
 )
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
 
 
 # ─────────────────────────────────────────────────────────────────────────────

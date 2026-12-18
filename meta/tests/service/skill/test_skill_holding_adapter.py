@@ -6,7 +6,14 @@
       resource_capabilities、unresolved 走 legacy 回退、守卫 409。
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -69,7 +76,7 @@ CREATE TABLE resource_availabilities (
 
 
 def _connect():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.executescript("""
         INSERT INTO parties (id, party_type) VALUES (100, 'person');
@@ -225,3 +232,9 @@ def test_resource_capability_interceptor_raises_409_business_code():
     assert exc.value.status_code == 409
     context.action = 'crud_delete'
     assert interceptor.should_execute(context) is False
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

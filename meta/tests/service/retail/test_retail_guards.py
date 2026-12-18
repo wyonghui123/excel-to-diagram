@@ -9,9 +9,15 @@
 不经过 HTTP；业务路径的行为由 test_retail_store_services.py 覆盖。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +85,7 @@ CREATE TABLE IF NOT EXISTS item_listings (
 
 
 def _build_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(LOCATIONS_DDL)
     conn.execute(RECEIPTS_DDL)
     conn.execute(RECEIPT_LINES_DDL)
@@ -391,7 +397,7 @@ def test_receipt_note_guard_requires_listed_items(env):
 def r3_env():
     from meta.migrations.v566__retail_pricing_promotion import TABLE_SQLS as R3
 
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in R3:
         conn.execute(ddl)
     ds = MemDataSource(conn)
@@ -561,3 +567,9 @@ def test_clearance_apply_guard_requires_disposal_mode(r3_env):
                   _clearance_ctx(r3_env, clearance_id))
     assert not result.ok
     assert result.field_name == 'disposal_mode'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

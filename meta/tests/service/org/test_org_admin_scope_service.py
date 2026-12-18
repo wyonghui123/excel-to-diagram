@@ -10,10 +10,17 @@ Spec 19 M2 单元测试：OrgAdminScopeService（双钥匙之钥匙二）
 - extract_org_ids_from_params：挂载点提取
 """
 import os
-import sqlite3
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 # 本文件为服务层单元测试，用内存库 fixture 构造平台内部表
 # （orgs / org_members / permission_sets / org_permission_sets / data_permission_rules），
@@ -35,7 +42,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def db():
     """最小 schema：orgs 树 + 成员 + 权限集链路"""
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript("""
         CREATE TABLE orgs (
             id INTEGER PRIMARY KEY,
@@ -278,3 +285,9 @@ class TestExtractOrgIds:
     def test_empty(self):
         assert OrgAdminScopeService.extract_org_ids_from_params({}) == []
         assert OrgAdminScopeService.extract_org_ids_from_params(None) == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -5,10 +5,17 @@
 以及校验失败仍转 ValidationFailedError。
 """
 
-import sqlite3
 import types
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -29,7 +36,7 @@ CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT);
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(DDL)
     conn.execute("INSERT INTO items (id, code, base_uom) VALUES (11, 'FG', 3)")
     conn.execute("INSERT INTO uoms (id, code, uom_group_id) VALUES (3, 'EA', 1)")

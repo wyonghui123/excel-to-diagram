@@ -116,13 +116,50 @@ def _current_enabled_apps_key():
         enabled = tuple(get_enabled_app_ids())
     except Exception:
         enabled = ()
+    # [多后端 P1-1] 缓存键纳入 backend / profile 隔离形态 / 测试 DSN / 数据作用域键：
+    # 不同测试后端或不同用例数据源（PG 每用例 schema）不得复用同一 app 实例。
+    from meta.core import db_backends as _db
+    from meta.tests import test_db_support as _tds
+
+    try:
+        backend = _tds.current_backend()
+        profile = _db.get_profile(backend)
+        isolation = profile.capabilities.test_isolation
+        dsn_value = ''
+        for env_key in filter(None, (profile.test_dsn_env,) + tuple(profile.test_dsn_env_aliases)):
+            dsn_value = os.environ.get(env_key) or ''
+            if dsn_value:
+                break
+        data_scope = _tds.current_data_scope_key()
+    except Exception:
+        backend, isolation, dsn_value, data_scope = '', '', '', ''
     return (
         enabled,
         os.environ.get('SQLITE_DB_DIR', ''),
         os.environ.get('APP_DB_ROUTING', ''),
         os.environ.get('SQLITE_DB_PATH', ''),
         os.environ.get('TEST_DB_PATH', ''),
+        backend,
+        isolation,
+        dsn_value,
+        data_scope,
     )
+
+
+def create_test_app(config=None, **kwargs):
+    """[P1-1 / P1-6] 测试用 Flask app 单一创建工厂（按当前测试后端绑数据源）。"""
+    if OPTIMIZER_AVAILABLE:
+        create_app_func = create_app_with_retry(max_retries=5, retry_delay=1.0)
+        app = create_app_func()
+    else:
+        from meta.server import create_app
+        app = create_app()
+    app.config['TESTING'] = True
+    if config:
+        app.config.update(config)
+    for key, value in kwargs.items():
+        app.config[key] = value
+    return app
 
 
 def _dedupe_interceptors_once():
@@ -155,13 +192,7 @@ def get_shared_app():
     env_key = _current_enabled_apps_key()
     if _SHARED_APP is None or _SHARED_APP_ENV_KEY != env_key:
         if env_key not in _APP_CACHE:
-            if OPTIMIZER_AVAILABLE:
-                create_app_func = create_app_with_retry(max_retries=5, retry_delay=1.0)
-                _SHARED_APP = create_app_func()
-            else:
-                from meta.server import create_app
-                _SHARED_APP = create_app()
-            _SHARED_APP.config['TESTING'] = True
+            _SHARED_APP = create_test_app()
             _APP_CACHE[env_key] = _SHARED_APP
         else:
             _SHARED_APP = _APP_CACHE[env_key]
@@ -209,7 +240,6 @@ try:
     )
     from meta.tests.shared.fixtures import *
     from meta.tests.shared.mocks import *
-    from meta.tests.shared.app_fixtures import WorkerAwareSession
 except ImportError as e:
     _import_error = e
     # 回退到相对导入（当从 meta/tests 目录内运行时）
@@ -222,7 +252,6 @@ except ImportError as e:
         )
         from .shared.fixtures import *
         from .shared.mocks import *
-        from .shared.app_fixtures import WorkerAwareSession
     except ImportError:
         pass  # 允许在 shared 模块不存在时仍可运行
 
@@ -270,30 +299,33 @@ def isolated_token_service():
 
 @pytest.fixture(autouse=True)
 def _pg_test_schema_cleanup():
-    """[PG Phase 1/1.5] PG 后端用例隔离清理与 SQLite 防回落断言；SQLite 后端零开销。"""
-    from meta.tests.pg_test_support import (
-        cleanup_all,
-        is_pg_backend,
-        pg_ds_used,
-        reset_sqlite_connect_guard,
-        set_runtime_guard_active,
-        sqlite_connect_calls,
-    )
-    pg = is_pg_backend()
-    if pg:
-        reset_sqlite_connect_guard()
-        set_runtime_guard_active(True)
-    yield
-    if not pg:
+    """[多后端 P0-6] 非 SQLite 后端用例隔离清理与禁止驱动防护断言；SQLite 后端零开销。
+
+    选定非 SQLite 后端时恒断言零次被禁止驱动连接调用（不再以「是否用过该后端
+    数据源」为条件），并回收 provider 创建的隔离环境。
+    """
+    from meta.core import db_backends as _db
+    from meta.tests import test_db_support as tds
+
+    backend = tds.current_backend()
+    if backend == _db.BACKEND_SQLITE:
+        yield
         return
-    set_runtime_guard_active(False)
-    calls = sqlite_connect_calls() if pg_ds_used() else []
+    tds.reset_runtime_guard()
+    tds.set_runtime_guard_active(True)
+    yield
+    tds.set_runtime_guard_active(False)
+    calls = tds.guard_counted_calls()
     errors = []
     if calls:
-        samples = '; '.join(f'{target} @ {stack}' for target, stack in calls[:3])
-        errors.append(f'PG profile 出现 {len(calls)} 次 sqlite3.connect 调用（应为 0）: {samples}')
+        samples = '; '.join(
+            f'{driver}:{target} @ {stack}' for driver, target, stack in calls[:3]
+        )
+        errors.append(
+            f'{backend} profile 出现 {len(calls)} 次被禁止驱动连接调用（应为 0）: {samples}'
+        )
     try:
-        cleanup_all()
+        tds.cleanup_all(backend)
     except AssertionError as e:
         errors.append(str(e))
     if errors:
@@ -829,6 +861,17 @@ def _publish_seed_cache(seed, cache_dir, config=None):
 
 @pytest.fixture(scope='session')
 def platform_migrated_seed(request):
+    """[多后端 P0-2] 会话级种子环境（按测试后端分派到 provider）。
+
+    - sqlite：全量 YAML 基线 + 全量迁移后的种子库文件（内容哈希落盘缓存）；
+    - 其他后端（如 pg）：provider 创建并复用模板隔离环境（如模板 schema）。
+    """
+    from meta.tests import test_db_support as tds
+
+    return tds.make_seed(request)
+
+
+def _build_sqlite_platform_seed(request):
     """[TEST-EFF P0-3] 全量 YAML 基线 + 全量迁移后的库, 按内容哈希落盘缓存。
 
     构建一次约 110s (sync_schema_from_meta 全量 + run_all_migrations 全量), 而
@@ -925,47 +968,21 @@ def _snapshot_db(src, dst):
     _shutil.copy2(src, dst)
 
 
-class TestDatabase:
-    """`db` fixture 的句柄：真实 schema 的独立库 + 惰性 DataSource。
-
-    - `conn`：`sqlite3.Connection`（`row_factory = Row`），可直接 `execute`
-    - `ds`：`meta.core.datasource` 的 DataSource，首次访问才创建（服务层测试用）
-    - `path`：库文件路径
-
-    约定：新增用例需要前置数据时用 `db` + `meta.tests.factories`，
-    非 migrations 目录不再自建 `_make_db`（lint: local-db-builder）。
-    """
-
-    def __init__(self, path):
-        self.path = path
-        self.conn = sqlite3.connect(path)
-        self.conn.row_factory = sqlite3.Row
-        self._ds = None
-
-    @property
-    def ds(self):
-        if self._ds is None:
-            from meta.core.datasource import get_data_source
-            self._ds = get_data_source('sqlite', database=self.path)
-        return self._ds
-
-    def close(self):
-        try:
-            if self._ds is not None:
-                self._ds.disconnect()
-        finally:
-            try:
-                self.conn.close()
-            except sqlite3.Error:
-                pass
+# [多后端 P0-4] TestDatabase 已迁至 meta.tests.test_db_support（后端无关句柄），
+# 此处保留 conftest.TestDatabase 名称以兼容历史导入。
+from meta.tests.test_db_support import TestDatabase  # noqa: E402
 
 
 @pytest.fixture
 def db(platform_migrated_seed, tmp_path):
-    """[DATA-PREP P0] 每用例一份「全量 YAML + 全量迁移」真实 schema 库。
+    """[DATA-PREP P0 / 多后端 P0-5] 每用例一份「全量 YAML + 全量迁移」真实 schema 环境。
 
-    模板来自 `platform_migrated_seed`（内容哈希缓存，冷建一次约 110s，之后 0.1s
-    级快照），本 fixture 再用 SQLite backup API 拷贝出独立副本，约 20ms/用例，
+    通过 `test_db_support.clone_case_env` 按测试后端分派：
+    - sqlite：模板来自 `platform_migrated_seed`（内容哈希缓存，冷建一次约 110s，
+      之后 0.1s 级快照），SQLite backup API 拷贝独立副本（约 20ms/用例）；
+    - 其他后端（如 pg）：provider 克隆一份用例级隔离环境（独立 schema），
+      teardown 由 autouse 清理夹具回收；`.conn` 为兼容连接，`.ds` 为唯一契约。
+
     用例之间不共享任何数据，不需要手工清理。
 
     用法::
@@ -974,9 +991,9 @@ def db(platform_migrated_seed, tmp_path):
             rows = db.conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchall()
             data = db.ds.query('product', page_size=1)   # 需要 DataSource 时才建
     """
-    path = str(tmp_path / 'test.db')
-    _snapshot_db(platform_migrated_seed, path)
-    handle = TestDatabase(path)
+    from meta.tests import test_db_support as tds
+
+    handle = tds.clone_case_env(platform_migrated_seed, tmp_path)
     try:
         yield handle
     finally:
@@ -1003,25 +1020,27 @@ def pytest_configure(config):
     if not os.environ.get("TEST_ENTRY"):
         _block_unguarded_entry()
 
-    # [PG Phase 1/1.5] --db=pg 不得静默回落到 SQLite（假绿）：启动即预检 DSN/驱动/版本，
-    # 并安装运行时守卫（拒绝 SQLiteAdapter，统计 sqlite3.connect 调用应为 0）。
-    from meta.tests.pg_test_support import (
-        install_pg_runtime_guard,
-        is_pg_backend,
-        preflight,
-    )
-    if is_pg_backend():
-        from meta.core import db_backends as _db_backends
+    # [多后端 P0-8] 非 SQLite 测试后端不得静默回落（假绿）：启动即做 provider 预检
+    #（DSN/驱动/版本/孤儿隔离环境清扫），强制注入 profile.env_defaults 并安装
+    # profile 驱动的运行时守卫（禁止适配器/驱动清单）。
+    from meta.core import db_backends as _db_backends
+    from meta.tests import test_db_support as _tds
 
-        for _key, _value in _db_backends.pg_profile_defaults().items():
+    _test_backend = _tds.current_backend()
+    if _test_backend != _db_backends.BACKEND_SQLITE:
+        _profile = _db_backends.get_profile(_test_backend)
+        for _key, _value in _profile.env_defaults.items():
             os.environ[_key] = _value
         try:
-            preflight()
+            _tds.preflight(_test_backend)
         except Exception as e:  # noqa: BLE001 - 统一转为 pytest 启动错误
             raise pytest.UsageError(
-                'TEST_DB_BACKEND=pg 预检失败（需要可用的 PG_TEST_DSN 与 psycopg2）: %s' % e
+                'TEST_DB_BACKEND=%s 预检失败（检查运行环境/驱动/DSN）: %s'
+                % (_test_backend, e)
             )
-        install_pg_runtime_guard()
+        _tds.install_runtime_guard(_test_backend)
+        print('[TEST-DB] backend=%s isolation=%s'
+              % (_test_backend, _profile.capabilities.test_isolation))
 
     _test_temp_dir = os.environ.get(
         'TEST_TEMP_DIR',
@@ -1434,7 +1453,6 @@ def pytest_unconfigure(config):
     _cleanup_worker_dbs()
     _phase_log("unconfigure:leaks+worker_db清理")
     _arm_exit_probe()
-    WorkerAwareSession.clear()
 
 # 确保 admin 用户状态为 active 且密码正确（防止 rate limiter 锁定）
 # 优化：改为 session 级别，只在测试会话开始时执行一次，节省约 4.5 分钟
@@ -1935,6 +1953,28 @@ def _apply_quarantine(config, items):
         print(f'[QUARANTINE] 跳过 {skipped} 条已知失败用例 (test.py --quarantine 单独复跑)')
 
 
+def _apply_sqlite_only_skips(config, items):
+    """[P0-6 / D-3] 非 SQLite 后端下显式 skip 登记在 SQLITE_ONLY_TESTS 的用例。"""
+    from meta.core import db_backends as _db
+
+    backend = _db.resolve_test_backend()
+    if backend == _db.BACKEND_SQLITE:
+        return
+    skipped = 0
+    for item in items:
+        reason = _db.sqlite_only_test_reason(item.nodeid)
+        if reason is None:
+            continue
+        item.add_marker(pytest.mark.skip(
+            reason='[sqlite_only] %s 后端不执行（SQLITE_ONLY_TESTS 登记）: %s'
+            % (backend, reason)
+        ))
+        skipped += 1
+    if skipped and not hasattr(config, 'workerinput'):
+        print('[DB-SQLITE-ONLY] %d 条用例登记为 sqlite-only，%s 下显式 skip'
+              '（见 meta/core/db_backends.py::SQLITE_ONLY_TESTS）' % (skipped, backend))
+
+
 def pytest_collection_modifyitems(config, items):
     """
     自动为测试添加分层标记
@@ -1993,6 +2033,8 @@ def pytest_collection_modifyitems(config, items):
     _mark_slow_files(items)
     # [QUARANTINE 2026-12-11] 已知失败隔离 (默认 skip / --quarantine 只跑清单)
     _apply_quarantine(config, items)
+    # [多后端 P0-6/D-3] sqlite-only 用例在非 SQLite 后端显式 skip（登记表驱动）
+    _apply_sqlite_only_skips(config, items)
 
 
 # ─── [P0 v3.18+] 调试协议硬阻断 ───
@@ -2181,14 +2223,8 @@ def shared_app():
     global _SHARED_APP, _SHARED_CLIENT
     
     if _SHARED_APP is None:
-        # 使用带重试机制的create_app来处理数据库锁定问题
-        if OPTIMIZER_AVAILABLE:
-            create_app_func = create_app_with_retry(max_retries=5, retry_delay=1.0)
-            _SHARED_APP = create_app_func()
-        else:
-            from meta.server import create_app
-            _SHARED_APP = create_app()
-        _SHARED_APP.config['TESTING'] = True
+        # [P1-6] 统一经 create_test_app() 工厂（按当前测试后端绑定数据源）
+        _SHARED_APP = create_test_app()
         _SHARED_CLIENT = _SHARED_APP.test_client()
     
     return _SHARED_APP
@@ -2276,6 +2312,9 @@ def db_session():
     """
     import sqlite3
 
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.conftest::db_session')
+
     db_path = os.environ.get('TEST_DB_PATH', 'meta/test.db')
 
     conn = sqlite3.connect(db_path, timeout=30.0)
@@ -2318,6 +2357,9 @@ def db_connection():
     """
     import sqlite3
     import tempfile
+
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.conftest::db_connection')
 
     db_fd, db_path = tempfile.mkstemp(suffix='.db')
     os.close(db_fd)

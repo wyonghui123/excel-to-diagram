@@ -99,6 +99,8 @@ def create_aux_tables(conn):
 
 def build():
     """工单 1：物料 1000；委外工序 401；PO 行 602（委外）/604（普通）。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.work_order_cost_fixtures')
     conn = sqlite3.connect(':memory:')
     conn.executescript(SCHEMA)
     conn.execute(_view_sql())

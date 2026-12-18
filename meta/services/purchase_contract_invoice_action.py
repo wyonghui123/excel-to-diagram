@@ -78,8 +78,8 @@ class PurchaseContractInvoiceGenerator:
             return _envelope_error('缺少 schedule_id', 'INVALID_ARGUMENT')
         try:
             data = self._run(int(schedule_id),
-                             invoice_date=_blank(invoice_date) and None
-                             or str(invoice_date)[:10],
+                             invoice_date=(None if _blank(invoice_date)
+                                           else str(invoice_date)[:10]),
                              dry_run=bool(dry_run))
         except PurchaseContractInvoiceError as exc:
             return _envelope_error(exc.message, exc.code)

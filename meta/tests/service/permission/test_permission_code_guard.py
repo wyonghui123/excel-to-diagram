@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """[C4 / TP-30 2026-11-21] 双段旧权限码守卫（WARN + 单段建议）。"""
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 from meta.core.seed_declaration import SeedDeclaration, check_declaration
@@ -20,7 +25,7 @@ CREATE TABLE permissions (
 def _issues(*codes):
     decl = SeedDeclaration(bo='sourcing_rule', source='inline',
                            permissions=tuple(codes))
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(DDL)
     try:
         return list(check_declaration(decl, conn))
@@ -48,3 +53,9 @@ def test_other_namespace_suffix_not_warned():
     warnings = [item for item in _issues('supplier_negotiation:read')
                 if item.level == 'WARN']
     assert warnings == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

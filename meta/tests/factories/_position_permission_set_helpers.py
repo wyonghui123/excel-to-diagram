@@ -12,6 +12,8 @@ from meta.tests.shared.schema_subset import create_tables
 
 def new_db() -> sqlite3.Connection:
     """空库上按 generated_schema.sql 建表（含索引）。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._position_permission_set_helpers')
     conn = sqlite3.connect(':memory:')
     create_tables(conn, ['position_permission_sets'], with_indexes=True)
     return conn

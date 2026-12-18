@@ -5,8 +5,14 @@
 口径: 内存 SQLite 真 SQL，覆盖证据权重、唯一性、锁定、核验流转与差距派生。
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -140,7 +146,7 @@ CREATE TABLE projects (
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     connection.execute(
         "INSERT INTO projects (id, name, tenant_id) VALUES (10, '项目A', 1)")
@@ -467,3 +473,9 @@ def test_search_skills_ranking_and_inactive(conn):
     assert [r['code'] for r in search_skills(conn, 'old', include_inactive=True)] \
         == ['OLD']
     assert search_skills(conn, 'old') == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

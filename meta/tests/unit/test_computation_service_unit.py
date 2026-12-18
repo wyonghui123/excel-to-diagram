@@ -11,12 +11,22 @@ ComputationService 单元测试 (P0-2026-06-10)
 - invalidate_cache
 - merge_computed_columns / get_computed_columns_from_rules
 """
-import sqlite3
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
 from meta.services.computation_service import computation_service
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 
 # =============================================================================
@@ -37,7 +47,8 @@ class MockDataSource:
 @pytest.fixture
 def mock_db():
     """内存 sqlite，建好 count_children/count_relations 所需的所有表"""
-    conn = sqlite3.connect(":memory:")
+    tmpdir = tempfile.mkdtemp(prefix='computation_unit_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'computation.db'))
     cur = conn.cursor()
 
     # 层级表（count_children 测试用）

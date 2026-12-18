@@ -15,12 +15,19 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import io
 import logging
-import sqlite3
 from contextlib import contextmanager, redirect_stdout
 
 import pytest
@@ -95,7 +102,7 @@ def items_conn():
             registry.reload(os.path.join(_META_DIR, 'schemas'))
         meta_object = registry.get('item')
         assert meta_object is not None, 'schema item 未注册'
-        conn = sqlite3.connect(':memory:')
+        conn = _p2_mem_conn()
         gen = SchemaGenerator('sqlite')
         conn.execute(gen.generate_create_table(meta_object))
         for index_sql in gen.generate_create_index(meta_object):
@@ -111,7 +118,7 @@ def config_env():
     """求解/复用消费链最小表集（口径同 test_configuration_match.py）。"""
     level = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(
         """
         CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT,
@@ -249,3 +256,9 @@ def test_off_policy_rejects_materialize_and_writes_nothing(config_env):
     assert config_env.query(
         'SELECT COUNT(*) AS n FROM configurations'
         ' WHERE variant_item_id IS NOT NULL')[0]['n'] == 0
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

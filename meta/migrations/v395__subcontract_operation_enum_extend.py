@@ -167,10 +167,19 @@ def _column_exists(conn, table, column):
                for row in conn.execute('PRAGMA table_info("{0}")'.format(table)))
 
 
+def _table_has_columns(conn, table):
+    """表存在性判断：不依赖 sqlite_master.sql（PG 兼容视图该列为 NULL）。"""
+    try:
+        return bool(conn.execute(
+            'PRAGMA table_info("{0}")'.format(table)).fetchall())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _ensure_custodian_column(conn):
     changed = False
     for table in (TX_TABLE, BALANCE_TABLE):
-        if not _table_sql(conn, table):
+        if not _table_has_columns(conn, table):
             continue
         if _column_exists(conn, table, 'custodian_party_id'):
             continue
@@ -200,7 +209,7 @@ def _expected_balance_columns(conn):
 
 
 def _ensure_balance_index(conn):
-    if not _table_sql(conn, BALANCE_TABLE):
+    if not _table_has_columns(conn, BALANCE_TABLE):
         return
     expected = _expected_balance_columns(conn)
     current = _index_columns(conn, BALANCE_INDEX, BALANCE_TABLE)

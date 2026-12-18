@@ -71,7 +71,16 @@ __all__ = [
     'PG_INCOMPATIBLE_SQL_PATTERNS',
     'TEST_COMPAT_OBJECTS',
     'BACKEND_SPECIFIC_MODULE_ALLOWLIST',
+    'TEST_READY_FILES',
     'PG_READY_TEST_FILES',
+    'ready_test_files',
+    'SQLITE_ONLY_TESTS',
+    'sqlite_only_test_reason',
+    'SQLITE_ONLY_SCAFFOLDS',
+    'sqlite_only_scaffold_reason',
+    'SQLITE_ONLY_PATTERNS',
+    'sqlite_only_pattern_hits',
+    'schema_snapshot_path',
     'BackendConfigError',
     'normalize_backend_name',
     'get_profile',
@@ -214,6 +223,12 @@ class BackendProfile:
     test_dsn_suffix: Optional[str]
     test_schema_prefix: Optional[str]
     min_version: Optional[int]
+    # [full-suite PG 适配 P0-11] 测试 DDL 子集所用生成物快照文件名（meta/schemas/ 下）
+    schema_snapshot_name: Optional[str] = None
+    # [P0-7] 非默认后端测试期禁止构造的适配器类名（meta.core.sql_adapters 内）
+    test_forbidden_adapters: Tuple[str, ...] = ()
+    # [P0-7] 非默认后端测试期统计连接的驱动模块名（模块须暴露 connect）
+    test_forbidden_drivers: Tuple[str, ...] = ()
 
 
 BACKEND_PROFILES: Mapping[str, BackendProfile] = MappingProxyType({
@@ -248,6 +263,9 @@ BACKEND_PROFILES: Mapping[str, BackendProfile] = MappingProxyType({
         test_dsn_suffix='_test',
         test_schema_prefix='t_',
         min_version=MIN_PG_VERSION,
+        schema_snapshot_name='generated_schema_pg.sql',
+        test_forbidden_adapters=('SQLiteAdapter',),
+        test_forbidden_drivers=('sqlite3',),
     ),
     BACKEND_SQLITE: BackendProfile(
         name=BACKEND_SQLITE,
@@ -276,6 +294,9 @@ BACKEND_PROFILES: Mapping[str, BackendProfile] = MappingProxyType({
         test_dsn_suffix=None,
         test_schema_prefix=None,
         min_version=None,
+        schema_snapshot_name='generated_schema.sql',
+        test_forbidden_adapters=(),
+        test_forbidden_drivers=(),
     ),
 })
 
@@ -495,6 +516,7 @@ PG_INCOMPATIBLE_SQL_PATTERNS: Tuple[Tuple[Any, str], ...] = (
 TEST_COMPAT_OBJECTS: Tuple[Dict[str, str], ...] = (
     {
         'name': 'sqlite_master',
+        'backend': BACKEND_PG,
         'kind': 'view',
         'statement': (
             "CREATE OR REPLACE VIEW sqlite_master AS "
@@ -518,6 +540,7 @@ TEST_COMPAT_OBJECTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'name': 'json_valid',
+        'backend': BACKEND_PG,
         'kind': 'function',
         'statement': (
             "CREATE OR REPLACE FUNCTION json_valid(t text) RETURNS boolean AS $jv$ "
@@ -529,6 +552,7 @@ TEST_COMPAT_OBJECTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'name': 'round(double precision, integer)',
+        'backend': BACKEND_PG,
         'kind': 'function',
         'statement': (
             "CREATE OR REPLACE FUNCTION round(double precision, integer) "
@@ -539,6 +563,7 @@ TEST_COMPAT_OBJECTS: Tuple[Dict[str, str], ...] = (
     },
     {
         'name': 'json_extract',
+        'backend': BACKEND_PG,
         'kind': 'function',
         'statement': (
             "CREATE OR REPLACE FUNCTION json_extract(t text, path text) RETURNS text AS $je$ "
@@ -562,9 +587,9 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
         'reason': 'PG 角色/策略/GUC/白名单/版本下限契约',
     },
     {
-        'module': 'meta.tests.pg_test_support',
+        'module': 'meta.tests.pg_test_provider',
         'backend': BACKEND_PG,
-        'reason': 'PG 每用例 schema 隔离、兼容对象与孤儿 schema 清扫',
+        'reason': 'PG 测试隔离 provider：每用例 schema、种子模板克隆、兼容对象与孤儿 schema 清扫',
     },
     {
         'module': 'meta.tools.pg_readiness_report',
@@ -578,16 +603,931 @@ BACKEND_SPECIFIC_MODULE_ALLOWLIST: Tuple[Dict[str, str], ...] = (
     },
 )
 
-# PG 就绪测试套件白名单（spec §3.12 #8）：
-# --db=pg 只允许运行这些文件（或全量范围裁剪到这些文件），其余套件显式报错
-# 并标注 ``pg_unsupported``，禁止静默跳过造成假绿。
-PG_READY_TEST_FILES: Tuple[str, ...] = (
-    'meta/tests/service/tenant/test_tenant_core_all.py',
-    'meta/tests/service/tenant/test_tenant_isolation.py',
-    'meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py',
-    'meta/tests/service/sql/test_db_backends_contract.py',
-    'meta/tests/service/sql/test_dialect_compat_matrix.py',
+# 各后端就绪测试套件白名单（spec §3.12 #8 / 适配清单 P0-10）：
+# --db=<backend> 只允许运行该后端的白名单文件，其余套件显式报错并标注
+# ``<backend>_unsupported``，禁止静默跳过造成假绿；未登记后端默认空集。
+TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
+    BACKEND_PG: (
+        # service/tenant（首批业务目录：4 条历史 sqlite-only 用例 + 1 个 sqlite-only 文件已按 D-3 登记）
+        'meta/tests/service/tenant/test_tenant_core_all.py',
+        'meta/tests/service/tenant/test_tenant_isolation.py',
+        'meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py',
+        'meta/tests/service/tenant/test_tenant_config_masterdata_boundary.py',
+        'meta/tests/service/tenant/test_tenant_paths_all.py',
+        # service/sql（后端契约与方言/配置单元测试）
+        'meta/tests/service/sql/test_db_backends_contract.py',
+        'meta/tests/service/sql/test_dialect_compat_matrix.py',
+        'meta/tests/service/sql/test_test_db_support.py',
+        'meta/tests/service/sql/test_pg_adapter_dialect.py',
+        'meta/tests/service/sql/test_sql_adapters_filters.py',
+        'meta/tests/service/sql/test_sql_config.py',
+        # service/external（单据编号校验，已改走后端无关测试库）
+        'meta/tests/service/external/test_external_document_number.py',
+        # service 其他子目录（纯逻辑/契约/静态护栏测试，无 SQLite/HTTP 夹具）
+        'meta/tests/service/absence/test_absence_batch_ops_service.py',
+        'meta/tests/service/action/test_action_dispatcher.py',
+        'meta/tests/service/action/test_action_kernel.py',
+        'meta/tests/service/action/test_action_models.py',
+        'meta/tests/service/action/test_action_policy.py',
+        'meta/tests/service/action/test_action_policy_fields.py',
+        'meta/tests/service/amount/test_amount_kernel_golden.py',
+        'meta/tests/service/analytics/test_analytics_p0_adaptation.py',
+        'meta/tests/service/analytics/test_analytics_p1_adaptation.py',
+        'meta/tests/service/aspect/test_aspect_resolution.py',
+        'meta/tests/service/association/test_association_interceptor.py',
+        'meta/tests/service/association/test_association_service.py',
+        'meta/tests/service/attribute/test_attribute_type_spec_contracts.py',
+        'meta/tests/service/audit/test_audit_log_create_batch.py',
+        'meta/tests/service/audit/test_audit_p1_p2_fix.py',
+        'meta/tests/service/bo/test_bo_action_contract.py',
+        'meta/tests/service/bug/test_bug_v008_fk_sections.py',
+        'meta/tests/service/cache/test_cache_monitor.py',
+        'meta/tests/service/capability/test_capability_layer_lint.py',
+        'meta/tests/service/case/test_case_kernel.py',
+        'meta/tests/service/change/test_change_notification_config.py',
+        'meta/tests/service/change/test_change_request_schema.py',
+        'meta/tests/service/collaboration/test_collaboration_port.py',
+        'meta/tests/service/computation/test_computation_by_semantics.py',
+        'meta/tests/service/computed/test_computed_fields.py',
+        'meta/tests/service/computed/test_computed_subqueries_matrix.py',
+        'meta/tests/service/config/test_config_integration.py',
+        'meta/tests/service/constraint/test_constraint_validation_interceptor.py',
+        'meta/tests/service/container/test_container_rules.py',
+        'meta/tests/service/context/test_context_injection_ratchet.py',
+        'meta/tests/service/core/test_core_models.py',
+        'meta/tests/service/cpq/test_cpq_guards.py',
+        'meta/tests/service/cross/test_cross_domain_relation_perm.py',
+        'meta/tests/service/currency/test_currency_convert.py',
+        'meta/tests/service/currency/test_currency_rate_guard.py',
+        'meta/tests/service/data/test_data_permission_or_of_and_v1230.py',
+        'meta/tests/service/data/test_data_quality.py',
+        'meta/tests/service/deletion/test_deletion_service.py',
+        'meta/tests/service/delivery/test_delivery_action_service.py',
+        'meta/tests/service/delivery/test_delivery_watermark.py',
+        'meta/tests/service/derivation/test_derivation.py',
+        'meta/tests/service/detail/test_detail_derivation_samples.py',
+        'meta/tests/service/effects/test_effects_loader.py',
+        'meta/tests/service/enrichment/test_enrichment_fk_display_format.py',
+        'meta/tests/service/enum/test_enum_protection_interceptor.py',
+        'meta/tests/service/equipment/test_equipment_kind_compat.py',
+        'meta/tests/service/excel/test_excel_design_system.py',
+        'meta/tests/service/excel/test_excel_format.py',
+        'meta/tests/service/feature/test_feature_flags_eng.py',
+        'meta/tests/service/field/test_field_metadata_yaml.py',
+        'meta/tests/service/field/test_field_policy_interceptor.py',
+        'meta/tests/service/field/test_field_policy_role.py',
+        'meta/tests/service/filter/test_filter_field_semantics.py',
+        'meta/tests/service/filter/test_filter_service.py',
+        'meta/tests/service/fulfillment/test_fulfillment_action_declarations.py',
+        'meta/tests/service/graphql/test_graphql_poc.py',
+        'meta/tests/service/graphql/test_graphql_sdl_consistency.py',
+        'meta/tests/service/grayscale/test_grayscale_rollout_p12.py',
+        'meta/tests/service/guard/test_org_scope_single_source.py',
+        'meta/tests/service/integration/test_integration_connection_security_fields.py',
+        'meta/tests/service/integration/test_integration_delivery_stats.py',
+        'meta/tests/service/integration/test_integration_metadata_consistency.py',
+        'meta/tests/service/integration/test_integration_route_evaluator.py',
+        'meta/tests/service/integration/test_integration_route_loader.py',
+        'meta/tests/service/internal/test_internal_trade_ssot.py',
+        'meta/tests/service/is/test_is_admin_v1.py',
+        'meta/tests/service/key/test_key_template_user_editable_v1_1.py',
+        'meta/tests/service/line/test_line_guard.py',
+        'meta/tests/service/lock/test_lock_interceptor.py',
+        'meta/tests/service/log/test_log_filter_service.py',
+        'meta/tests/service/log/test_log_model_all.py',
+        'meta/tests/service/master/test_master_data.py',
+        'meta/tests/service/message/test_message_catalog.py',
+        'meta/tests/service/meta/test_meta_fingerprint.py',
+        'meta/tests/service/metrics/test_metrics_store_eng.py',
+        'meta/tests/service/navigation/test_navigation.py',
+        'meta/tests/service/nested/test_nested_where_dsl_eng.py',
+        'meta/tests/service/new/test_new_bo.py',
+        'meta/tests/service/notification/test_notification_security.py',
+        'meta/tests/service/outbound/test_outbound_validation.py',
+        'meta/tests/service/owner/test_owner_field_protection_v109.py',
+        'meta/tests/service/party/test_party_scope_intra_trade.py',
+        'meta/tests/service/payment/test_payment_term_guard.py',
+        'meta/tests/service/payment/test_payment_term_schedule.py',
+        'meta/tests/service/performance/test_performance_score.py',
+        'meta/tests/service/permission/test_permission_spec_eng.py',
+        'meta/tests/service/permission/test_permission_sync_coverage.py',
+        'meta/tests/service/permission/test_permission_v101.py',
+        'meta/tests/service/phase3/test_phase3_final_verification.py',
+        'meta/tests/service/pii/test_pii_schema_declarations.py',
+        'meta/tests/service/policy/test_policy_snapshot_schema.py',
+        'meta/tests/service/posting/test_posting_primitives.py',
+        'meta/tests/service/preview/test_preview_contracts.py',
+        'meta/tests/service/print/test_print_renderer.py',
+        'meta/tests/service/quality/test_quality_decision.py',
+        'meta/tests/service/query/test_assoc_query_service.py',
+        'meta/tests/service/query/test_query_allow_list_eng.py',
+        'meta/tests/service/query/test_query_interceptor.py',
+        'meta/tests/service/query/test_query_service_or_of_and_v1230.py',
+        'meta/tests/service/query/test_query_spec.py',
+        'meta/tests/service/record/test_record_validations.py',
+        'meta/tests/service/record/test_validation_rule_execution.py',
+        'meta/tests/service/recruiting/test_recruiting_schema_contracts.py',
+        'meta/tests/service/relation/test_relation_authorization.py',
+        'meta/tests/service/relation/test_relation_metamodel.py',
+        'meta/tests/service/retail/test_promotion_evaluator.py',
+        'meta/tests/service/retail/test_retail_declarations.py',
+        'meta/tests/service/retail/test_retail_enum_consistency.py',
+        'meta/tests/service/revision/test_revision_guard.py',
+        'meta/tests/service/revision/test_revision_policy_load.py',
+        'meta/tests/service/rollup/test_rollup.py',
+        'meta/tests/service/rule/test_rule_condition_ast.py',
+        'meta/tests/service/rule/test_rule_decisions.py',
+        'meta/tests/service/rule/test_rule_mode.py',
+        'meta/tests/service/rule/test_rule_model_contract.py',
+        'meta/tests/service/rule/test_rule_overlap_check.py',
+        'meta/tests/service/rule/test_rule_scenario_policy_fields.py',
+        'meta/tests/service/sales/test_sales_config_guard.py',
+        'meta/tests/service/schedule/test_schedule_generator.py',
+        'meta/tests/service/schema/test_schema_enum_consistency.py',
+        'meta/tests/service/security/test_security_log_interceptor.py',
+        'meta/tests/service/service/test_service_action.py',
+        'meta/tests/service/shipment/test_shipment_guard_interceptor.py',
+        'meta/tests/service/signature/test_signature_target_strategic_contract.py',
+        'meta/tests/service/spec22/test_spec22_state_transition_action_pool.py',
+        'meta/tests/service/standard/test_standard_action_loader.py',
+        'meta/tests/service/startup/test_startup_checks.py',
+        'meta/tests/service/state/test_state_adoption_verification.py',
+        'meta/tests/service/state/test_state_field_policy_all.py',
+        'meta/tests/service/storage/test_storage_filtering.py',
+        'meta/tests/service/strategic/test_strategic_contract_jobs.py',
+        'meta/tests/service/strategic/test_strategic_contract_obligation.py',
+        'meta/tests/service/subscription/test_subscription_filter_service.py',
+        'meta/tests/service/sync/test_sync_schema_drift_allowlist.py',
+        'meta/tests/service/sync/test_sync_schema_hash.py',
+        'meta/tests/service/task/test_task_yaml_parity.py',
+        'meta/tests/service/test_dim_scope_relationship_includer.py',
+        'meta/tests/service/test_view_meta.py',
+        'meta/tests/service/trace/test_trace_id_eng.py',
+        'meta/tests/service/ui/test_ui_actions.py',
+        'meta/tests/service/ui/test_ui_detail_derivation.py',
+        'meta/tests/service/unified/test_unified_meta_model.py',
+        'meta/tests/service/validation/test_validation_messages_eng.py',
+        'meta/tests/service/view/test_view_config.py',
+        'meta/tests/service/visibility/test_visibility_condition_mapper.py',
+        'meta/tests/service/webhook/test_webhook_service.py',
+        # services（顶层 services 套件，无 SQLite 直连）
+        'meta/tests/services/test_return_disposition_guard.py',
+        'meta/tests/services/test_sales_order_return_idempotency.py',
+        'meta/tests/services/test_vendor_invoice_match.py',
+        'meta/tests/services/test_vendor_invoice_posting_policy.py',
+        'meta/tests/services/test_action_policy_batch.py',
+        'meta/tests/services/test_view_config_visibility.py',
+        'meta/tests/services/test_rule_catalog_governance.py',
+        'meta/tests/services/test_user_services.py',
+        'meta/tests/services/test_attendance_recalc_exception.py',
+        'meta/tests/services/test_hu_exception_retry_worker.py',
+        'meta/tests/services/test_transport_fulfillment_alignment.py',
+        'meta/tests/services/test_reversal_unique_indexes.py',
+        # m8（查询 DSL / 聚合 / 值帮助 / ETag，无 SQLite 直连）
+        'meta/tests/m8/test_m81_valuehelp.py',
+        'meta/tests/m8/test_m82_nested_dsl.py',
+        'meta/tests/m8/test_m83_aggregate.py',
+        'meta/tests/m8/test_m84_reverse_expand.py',
+        'meta/tests/m8/test_m85_etag.py',
+        'meta/tests/m8/test_m86_custom_order.py',
+        'meta/tests/m8/test_m8_e2e.py',
+        # unit（纯逻辑/假数据源单测，无 SQLite 直连；4 个假数据源用例补 tenant_scope）
+        'meta/tests/unit/test_transition_engine.py',
+        'meta/tests/unit/test_rounding_unification.py',
+        'meta/tests/unit/test_document_primitives.py',
+        'meta/tests/unit/test_safe_expr_evaluator.py',
+        'meta/tests/unit/test_pii_crypto.py',
+        'meta/tests/unit/test_log_interceptors.py',
+        'meta/tests/unit/test_interceptor_contract.py',
+        'meta/tests/unit/test_maintenance_case_executors.py',
+        'meta/tests/unit/test_line_matcher.py',
+        'meta/tests/unit/test_billing_readiness.py',
+        'meta/tests/unit/test_rate_record_match.py',
+        'meta/tests/unit/test_table_name_validator.py',
+        'meta/tests/unit/test_query_builder.py',
+        'meta/tests/unit/test_condition_evaluator.py',
+        'meta/tests/unit/test_association_validators.py',
+        'meta/tests/unit/test_case_executors.py',
+        'meta/tests/unit/test_calc_procedure_executor.py',
+        'meta/tests/unit/test_metadata_resolver.py',
+        'meta/tests/unit/test_defaults_resolver.py',
+        'meta/tests/unit/test_notification_rule_evaluator.py',
+        'meta/tests/unit/test_enrichment_engine_cache.py',
+        'meta/tests/unit/test_rule_constraint_evaluator.py',
+        'meta/tests/unit/test_action_executor_error_translation.py',
+        'meta/tests/unit/test_query_service_computed_unit.py',
+        'meta/tests/unit/test_sales_line_type_resolver.py',
+        'meta/tests/unit/test_control_parameter_resolver.py',
+        'meta/tests/unit/test_default_rule_unit.py',
+        'meta/tests/unit/test_rule_provider_unit.py',
+        'meta/tests/unit/test_scope_evaluator_eng.py',
+        'meta/tests/unit/test_condition_evaluator_eng.py',
+        'meta/tests/unit/test_cron_parser.py',
+        'meta/tests/unit/test_cron_parser_eng.py',
+        'meta/tests/unit/test_pg_ops_offline.py',
+        'meta/tests/unit/test_lookup_resolver.py',
+        'meta/tests/unit/test_version_visibility_unit.py',
+        'meta/tests/unit/test_rule_engine.py',
+        'meta/tests/unit/test_association_engine.py',
+        'meta/tests/unit/test_hook_registry.py',
+        'meta/tests/unit/test_pii_field_guard.py',
+        'meta/tests/unit/test_chain_owner_resolver.py',
+        'meta/tests/unit/test_computation_service_unit.py',
+        'meta/tests/unit/test_analytical_filters.py',
+        'meta/tests/unit/test_sourcing_resolver.py',
+        'meta/tests/unit/test_key_template_engine.py',
+        # declaration（静态声明/文档护栏，无 SQLite 依赖）
+        'meta/tests/declaration/test_action_declaration.py',
+        'meta/tests/declaration/test_audit_declaration.py',
+        'meta/tests/declaration/test_b5_seed_closure.py',
+        'meta/tests/declaration/test_declaration_consumers.py',
+        'meta/tests/declaration/test_declaration_gate.py',
+        'meta/tests/declaration/test_declaration_gate_approval.py',
+        'meta/tests/declaration/test_declaration_gate_secret_scan.py',
+        'meta/tests/declaration/test_declaration_loader.py',
+        'meta/tests/declaration/test_declaration_references.py',
+        'meta/tests/declaration/test_declaration_set.py',
+        'meta/tests/declaration/test_doc_effect_declarations.py',
+        'meta/tests/declaration/test_migration_rollback_declaration.py',
+        'meta/tests/declaration/test_rule_declaration_wiring.py',
+        'meta/tests/declaration/test_supplier_lifecycle_declarations.py',
+        'meta/tests/declaration/test_transition_declarations.py',
+        'meta/tests/declaration/test_work_order_detail_actions.py',
+        # architecture（静态护栏/契约，无 SQLite 依赖）
+        'meta/tests/architecture/test_case_executor_registry.py',
+        'meta/tests/architecture/test_declaration_nested_validation.py',
+        'meta/tests/architecture/test_domain_ratchet_guard.py',
+        'meta/tests/architecture/test_frontend_layering_guard.py',
+        'meta/tests/architecture/test_generic_layer_boundary.py',
+        'meta/tests/architecture/test_hcm_menu_coverage.py',
+        'meta/tests/architecture/test_layer_write_boundaries.py',
+        'meta/tests/architecture/test_numbering_declarations.py',
+        'meta/tests/architecture/test_permission_single_source.py',
+        'meta/tests/architecture/test_pii_metadata_guard.py',
+        'meta/tests/architecture/test_rule_data_config_audit_paths_d5.py',
+        'meta/tests/architecture/test_rule_data_config_guards.py',
+        'meta/tests/architecture/test_rule_test_matrix_guards.py',
+        'meta/tests/architecture/test_self_service_contract.py',
+        'meta/tests/architecture/test_serial_number_lazy_tables.py',
+        'meta/tests/architecture/test_task_kind_governance.py',
+        'meta/tests/architecture/test_tenant_config_layering_guards.py',
+        'meta/tests/architecture/test_ui_view_config_schema.py',
+        # post_v2_1（audit_help / cascade / frontend / import_export / integration / permission）
+        'meta/tests/post_v2_1/audit_help/test_audit_translation.py',
+        'meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py',
+        'meta/tests/post_v2_1/audit_help/test_debug_hooks_v4.py',
+        'meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py',
+        'meta/tests/post_v2_1/audit_help/test_help_drawer_shortcut.py',
+        'meta/tests/post_v2_1/audit_help/test_help_user_menu.py',
+        'meta/tests/post_v2_1/audit_help/test_owner_chain_v2_1.py',
+        'meta/tests/post_v2_1/cascade/test_cascade_bug_v013.py',
+        'meta/tests/post_v2_1/cascade/test_cascade_bug_v014.py',
+        'meta/tests/post_v2_1/cascade/test_cascade_e2e.py',
+        'meta/tests/post_v2_1/frontend/test_frontend_bug_v015_detail.py',
+        'meta/tests/post_v2_1/frontend/test_frontend_bug_v015_list.py',
+        'meta/tests/post_v2_1/import_export/test_annotation_cascade_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_cascade_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_export_column_order_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_export_filename_v3_24.py',
+        'meta/tests/post_v2_1/import_export/test_export_operation_mode_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_export_owner_id_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_import_deep_delete_order.py',
+        'meta/tests/post_v2_1/import_export/test_import_force_cascade_v2_1.py',
+        'meta/tests/post_v2_1/import_export/test_import_force_override_v2_1.py',
+        'meta/tests/post_v2_1/integration/test_e2e_v2_1_browser_bug_v015.py',
+        'meta/tests/post_v2_1/integration/test_e2e_v2_1_integration_async.py',
+        'meta/tests/post_v2_1/integration/test_e2e_v2_1_integration_audit.py',
+        'meta/tests/post_v2_1/integration/test_e2e_v2_1_integration_force.py',
+        'meta/tests/post_v2_1/integration/test_e2e_v2_1_integration_rbac.py',
+        'meta/tests/post_v2_1/permission/test_h15_2_child_object_types.py',
+        'meta/tests/post_v2_1/permission/test_h15_2_graceful_export.py',
+        'meta/tests/post_v2_1/permission/test_h15_2_selectedmulti_initial.py',
+        'meta/tests/post_v2_1/permission/test_h15_3_global_button_perm.py',
+        'meta/tests/post_v2_1/permission/test_h15_3_import_rbac.py',
+        'meta/tests/post_v2_1/permission/test_thread_local_user_h15_2.py',
+        'meta/tests/post_v2_1/permission/test_write_scope_denied_v2_1.py',
+        'meta/tests/post_v2_1/permission/test_write_scope_v2_1_5.py',
+        'meta/tests/post_v2_1/permission/test_write_scope_v2_1_6_9.py',
+        # core（纯逻辑/SQL 生成/静态护栏单测，无 SQLite 直连）
+        'meta/tests/core/test_association_engine_dispatch.py',
+        'meta/tests/core/test_association_engine_sql.py',
+        'meta/tests/core/test_orphan_tx_detector.py',
+        'meta/tests/core/test_async_interceptor_engine.py',
+        'meta/tests/core/test_doc_flow_mapping_hooks.py',
+        'meta/tests/core/test_sql_slow_query_logger.py',
+        'meta/tests/core/test_association_expander.py',
+        'meta/tests/core/test_analytics_query_builder.py',
+        'meta/tests/core/test_descendant_subquery.py',
+        'meta/tests/core/test_query_plan_cache.py',
+        'meta/tests/core/test_sql_paging.py',
+        'meta/tests/core/test_sql_predicates.py',
+        'meta/tests/core/test_tolerance.py',
+        'meta/tests/core/test_approval_request_flow.py',
+        'meta/tests/core/test_task_kind_profile.py',
+        'meta/tests/core/test_qty_counter.py',
+        'meta/tests/core/test_upsert_children.py',
+        'meta/tests/core/test_derived_rollup.py',
+        'meta/tests/core/test_child_task.py',
+        'meta/tests/core/test_fulfillment_reconcile.py',
+        'meta/tests/core/test_fulfillment_qty_materializer.py',
+        'meta/tests/core/test_field_freeze.py',
+        'meta/tests/core/test_json_contract.py',
+        'meta/tests/core/test_dimension_mapping_position.py',
+        'meta/tests/core/test_reversal_profiles.py',
+        'meta/tests/core/test_approval_flow.py',
+        'meta/tests/core/test_outbound_pipeline.py',
+        'meta/tests/core/test_doc_transform.py',
+        'meta/tests/core/test_work_calendar.py',
+        'meta/tests/core/test_posting_stage.py',
+        'meta/tests/core/test_change_event_emitter.py',
+        'meta/tests/core/test_settlement_summary.py',
+        'meta/tests/core/test_batch_runner.py',
+        'meta/tests/core/test_asset_rule_params.py',
+        'meta/tests/core/test_menu_bo_linker.py',
+        'meta/tests/core/test_service_executor.py',
+        'meta/tests/core/test_rule_dispatcher.py',
+        # 根目录（静态护栏/契约与纯逻辑测试，无 SQLite 直连）
+        'meta/tests/test_masterdata_wms.py',
+        'meta/tests/test_page_type_contract.py',
+        'meta/tests/test_performance.py',
+        'meta/tests/test_pricing_kernel_contract.py',
+        'meta/tests/test_transport_p1.py',
+        # api（无 SQLite/HTTP 夹具的契约与纯逻辑单测）
+        'meta/tests/api/test_api_action_contract.py',
+        'meta/tests/api/test_bo_api_openapi.py',
+        'meta/tests/api/test_bo_list_available_actions.py',
+        'meta/tests/api/test_duplicate_check_api.py',
+        'meta/tests/api/test_expense_metadata_contract.py',
+        'meta/tests/api/test_generic_api_mode.py',
+        'meta/tests/api/test_helpdesk_metadata_contract.py',
+        'meta/tests/api/test_integration_options_api.py',
+        'meta/tests/api/test_lint_ui_config.py',
+        'meta/tests/api/test_retail_api_contract.py',
+        'meta/tests/api/test_state_api_and_formula.py',
+        # 其他小目录（纯逻辑/契约测试，无 SQLite/HTTP 夹具）
+        'meta/tests/auth/test_token_service.py',
+        'meta/tests/integration/test_integration_scenarios.py',
+        'meta/tests/metadata/test_metadata_validators.py',
+        'meta/tests/permission_matrix/test_annotation_permission.py',
+        # soft-hardless 候选批（无硬性 SQLite/HTTP 迹象，试跑后保留通过项）
+        'meta/tests/_yaml_driver/test_yaml_driven_constraints.py',
+        'meta/tests/bo/test_formula_bo.py',
+        'meta/tests/service/action/test_action_metamodel.py',
+        'meta/tests/service/alert/test_alert_service_bridge.py',
+        'meta/tests/service/allocation/test_allocation_plan.py',
+        'meta/tests/service/architecture/test_architecture_preview_optimization.py',
+        'meta/tests/service/asset/test_asset_card_handlers.py',
+        'meta/tests/service/asset/test_asset_spec_contract.py',
+        'meta/tests/service/bo/test_bo_categories.py',
+        'meta/tests/service/bo/test_bo_framework_display_name.py',
+        'meta/tests/service/business/test_business_key_service.py',
+        'meta/tests/service/cascade/test_cascade_service.py',
+        'meta/tests/service/collab/test_collab_policy.py',
+        'meta/tests/service/concurrency/test_concurrency_policy.py',
+        'meta/tests/service/date/test_date_format_service.py',
+        'meta/tests/service/display/test_display_name_service.py',
+        'meta/tests/service/doc_flow/test_doc_flow_registry_all.py',
+        'meta/tests/service/exchangeable/test_exchangeable_declaration.py',
+        'meta/tests/service/formula/test_formula_all.py',
+        'meta/tests/service/friendly/test_friendly_condition.py',
+        'meta/tests/service/hierarchy/test_hierarchy_path_service.py',
+        'meta/tests/service/import/test_import_export_n1_optimization.py',
+        'meta/tests/service/integration/test_integration_route_trace.py',
+        'meta/tests/service/lifecycle/test_lifecycle_schema_contracts.py',
+        'meta/tests/service/menu/test_menu_eligibility.py',
+        'meta/tests/service/meta/test_meta_impact_service.py',
+        'meta/tests/service/object/test_object_identity_all.py',
+        'meta/tests/service/operation/test_operation_log_interceptor.py',
+        'meta/tests/service/relationship/test_relationship_scope_type.py',
+        'meta/tests/service/reversal/test_reversal_platform.py',
+        'meta/tests/service/rule/test_rule_explain_simulation_coverage.py',
+        'meta/tests/service/service/test_service_domain_contracts.py',
+        'meta/tests/service/signature/test_signature_profile.py',
+        'meta/tests/service/strategic/test_strategic_contract_link.py',
+        'meta/tests/service/ui/test_ui_config_enhanced.py',
+        'meta/tests/service/validation/test_validation_message_registry.py',
+        'meta/tests/service/version/test_version_context_interceptor.py',
+        'meta/tests/service/write/test_write_scope_perm_all.py',
+        # other-bucket 大批量试跑通过（无硬性 SQLite/HTTP 关键词）
+        'meta/tests/service/structured/test_structured_logger.py',
+        'meta/tests/service/territory/test_territory.py',
+        'meta/tests/service/ui/test_ui_panels_p11.py',
+        'meta/tests/service/uom/test_uom_conversion_guard.py',
+        'meta/tests/service/vendor/test_vendor_invoice_amount.py',
+        'meta/tests/service/version/test_version_cascade_delete.py',
+        'meta/tests/service/wms/test_wms_masterdata_guards.py',
+        'meta/tests/service/write/test_write_scope_interceptor.py',
+        'meta/tests/test_code_size_ratchet.py',
+        'meta/tests/test_frontend_convention_guard.py',
+        'meta/tests/test_ssot_adoption_ratchet.py',
+        'meta/tests/test_ssot_convention_ratchet.py',
+        'meta/tests/unit/test_field_policy_single_source.py',
+        # other-bucket 补测通过
+        'meta/tests/service/sales/test_sales_order_guard_write.py',
+        'meta/tests/service/scaffold/test_scaffold_bo.py',
+        'meta/tests/service/strategic/test_strategic_contract_actions.py',
+        'meta/tests/service/strategic/test_strategic_contract_revision.py',
+        # P2 第十四批 codemod 批量转换通过
+        'meta/tests/service/actor/test_actor_directory.py',
+        'meta/tests/service/aggregate/test_aggregate_redundancy.py',
+        'meta/tests/service/analytics/test_analytics_aggregation.py',
+        'meta/tests/service/audit/test_rule_config_active_change_audit_d5.py',
+        'meta/tests/service/bo/test_bo_status_event.py',
+        'meta/tests/service/bo/test_bo_status_interceptor.py',
+        'meta/tests/service/receipt/test_receipt_line_redundancy.py',
+        'meta/tests/service/revision/test_revision_no_state_transition.py',
+        'meta/tests/service/revision/test_revision_service.py',
+        'meta/tests/service/rule/test_rule_trace_all.py',
+        # P2 第十五批 codemod 批量转换通过
+        'meta/tests/service/batch/test_batch_guard_interceptor.py',
+        'meta/tests/service/bo/test_bo_completeness.py',
+        'meta/tests/service/computation/test_computation_aggregation.py',
+        'meta/tests/service/config/test_config_rule.py',
+        'meta/tests/service/customer/test_customer_sales_org.py',
+        'meta/tests/service/employee/test_employee_compliance_service.py',
+        'meta/tests/service/employee/test_employee_service.py',
+        'meta/tests/service/item/test_item_structure.py',
+        'meta/tests/service/lookup/test_lookup_sequence_validator.py',
+        'meta/tests/service/outsourcing/test_outsourcing_guard.py',
+        'meta/tests/service/person/test_person_merge_event.py',
+        'meta/tests/service/resource/test_resource_matching_service.py',
+        'meta/tests/service/task/test_task_menu_entry_convergence.py',
+        # P2 第十六批 接近通过文件修复
+        'meta/tests/service/audit/test_audit_masking.py',
+        'meta/tests/service/optimistic/test_optimistic_update.py',
+        'meta/tests/service/rule/test_rule_metrics.py',
+        'meta/tests/service/sales/test_sales_order_refund_contract.py',
+        'meta/tests/service/service/test_service_coverage.py',
+        'meta/tests/service/uid/test_uid_identity.py',
+        'meta/tests/service/work_order/test_work_order_rework.py',
+        'meta/tests/unit/test_task_assignee_resolver.py',
+        # P2 第十七批 codemod 批量转换通过
+        'meta/tests/service/bo/test_bo_action_governance.py',
+        # P2 第十八批 共享夹具 DDL 兼容
+        'meta/tests/service/approval/test_approval_flow_all.py',
+        'meta/tests/service/attendance/test_attendance_approval_service.py',
+        'meta/tests/service/attendance/test_attendance_exception_appeal.py',
+        'meta/tests/service/consignment/test_consignment_receipt_identity.py',
+        'meta/tests/service/customer/test_customer_consignment_balance.py',
+        'meta/tests/service/demand/test_demand_allocation_schema.py',
+        'meta/tests/service/document/test_document_lifecycle_all.py',
+        'meta/tests/service/external/test_external_worker_classification_service.py',
+        'meta/tests/service/external/test_external_worker_settlement.py',
+        'meta/tests/service/fulfillment/test_fulfillment_order_line_service.py',
+        'meta/tests/service/gig/test_gig_opportunity_service.py',
+        'meta/tests/service/headcount/test_headcount_check_service.py',
+        'meta/tests/service/holiday/test_holiday_calendar_service.py',
+        'meta/tests/service/item/test_item_master_guard.py',
+        'meta/tests/service/item/test_item_structure_config.py',
+        'meta/tests/service/party/test_party_account_consistency.py',
+        'meta/tests/service/permission/test_permission_code_guard.py',
+        'meta/tests/service/person/test_person_credential_expiry.py',
+        'meta/tests/service/pickup/test_pickup_service.py',
+        'meta/tests/service/purchase/test_purchase_contract_price_break.py',
+        'meta/tests/service/purchase/test_purchase_contract_schedule.py',
+        'meta/tests/service/retail/test_retail_availability.py',
+        'meta/tests/service/retail/test_retail_offline_policy.py',
+        'meta/tests/service/retail/test_store_price.py',
+        'meta/tests/service/sales/test_sales_quotation_pricing.py',
+        'meta/tests/service/service/test_service_progress_payment.py',
+        'meta/tests/service/shipment/test_shipment_short_ship.py',
+        'meta/tests/service/skill/test_skill_evidence_service.py',
+        'meta/tests/service/skill/test_skill_governance_service.py',
+        'meta/tests/service/skill/test_skill_service.py',
+        'meta/tests/service/work_order/test_work_order_assignment_contract.py',
+        'meta/tests/service/work_order/test_work_order_creation_all.py',
+        # P2 第十九批 近通过文件定向修复
+        'meta/tests/service/attendance/test_attendance_comp_time_service.py',
+        'meta/tests/service/attendance/test_attendance_group_service.py',
+        'meta/tests/service/attendance/test_attendance_makeup_service.py',
+        'meta/tests/service/attendance/test_attendance_overtime_service.py',
+        'meta/tests/service/configuration/test_configuration_match.py',
+        'meta/tests/service/configuration/test_configuration_materialize_inert.py',
+        'meta/tests/service/employee/test_employee_mobility_service.py',
+        'meta/tests/service/hcm/test_hcm_downstream_contracts.py',
+        'meta/tests/service/job/test_job_dispatch_all.py',
+        'meta/tests/service/party/test_party_address.py',
+        'meta/tests/service/process/test_process_instance_service.py',
+        'meta/tests/service/purchase/test_purchase_order_all.py',
+        'meta/tests/service/sales/test_salesperson.py',
+        'meta/tests/service/service/test_service_acceptance.py',
+        'meta/tests/service/shipment/test_shipment_service.py',
+        'meta/tests/service/skill/test_skill_holding_adapter.py',
+        'meta/tests/unit/test_job_executor_registry.py',
+        # P2 第二十批 剩余近通过候选
+        'meta/tests/service/absence/test_absence_reason_reference.py',
+        'meta/tests/service/attendance/test_attendance_daily_result_calculator.py',
+        'meta/tests/service/attendance/test_attendance_payroll_export_service.py',
+        'meta/tests/service/attendance/test_attendance_period_summary_service.py',
+        'meta/tests/service/fulfillment/test_fulfillment_routing.py',
+        'meta/tests/service/item/test_item_listing_service.py',
+        'meta/tests/service/master/test_master_data_merge.py',
+        'meta/tests/service/payroll/test_payroll_export_profile_service.py',
+        'meta/tests/service/payroll/test_payroll_item_service.py',
+        'meta/tests/service/payroll/test_payroll_period_service.py',
+        'meta/tests/service/payroll/test_payroll_profile_service.py',
+        'meta/tests/service/payroll/test_payroll_result_service.py',
+        'meta/tests/service/purchase/test_purchase_contract_invoice.py',
+        'meta/tests/service/retail/test_promotion_service.py',
+        'meta/tests/service/retail/test_retail_day_close_guards.py',
+        'meta/tests/service/retail/test_retail_guards.py',
+        'meta/tests/service/retail/test_retail_offline_transaction.py',
+        'meta/tests/service/retail/test_retail_return_guards.py',
+        'meta/tests/service/retail/test_retail_store_receipt.py',
+        'meta/tests/service/retail/test_retail_store_services.py',
+        'meta/tests/service/retail/test_retail_transaction_service.py',
+        'meta/tests/service/retail/test_store_clearance_service.py',
+        'meta/tests/service/retail/test_store_day_close_service.py',
+        'meta/tests/service/serial/test_serial_completion_genealogy.py',
+        'meta/tests/service/time/test_time_entry.py',
+        'meta/tests/service/variant/test_variant_item_materialize_service.py',
+        # P2 第二十一批 剩余含方言语句候选
+        'meta/tests/core/test_event_outbox_emit.py',
+        'meta/tests/omni/test_omni_ssot_guard.py',
+        'meta/tests/service/absence/test_absence_calc_service.py',
+        'meta/tests/service/compliance/test_compliance_record_service.py',
+        'meta/tests/service/fulfillment/test_fulfillment_sourcing.py',
+        'meta/tests/service/item/test_item_master_data_migrations.py',
+        'meta/tests/service/item/test_item_style_service.py',
+        'meta/tests/service/master/test_master_data_change_events.py',
+        'meta/tests/service/org/test_org_admin_scope_service.py',
+        'meta/tests/service/piece/test_piece_rate_service.py',
+        'meta/tests/service/retail/test_retail_return_service.py',
+        'meta/tests/service/sales/test_sales_order_fulfillment_status.py',
+        'meta/tests/service/schema/test_schema_subset_helper.py',
+        'meta/tests/service/serial/test_serial_tracking_posting.py',
+        'meta/tests/service/strategic/test_strategic_contract_clause_all.py',
+        # P2 第二十二批 纯逻辑软文件
+        'meta/tests/service/app/test_app_loader.py',
+        'meta/tests/service/app/test_app_package.py',
+        'meta/tests/service/app/test_app_registry.py',
+        'meta/tests/service/auth/test_auth_helpers_eng.py',
+        'meta/tests/service/backfill/test_backfill_employment_assignment.py',
+        'meta/tests/service/bo/test_bo_capabilities.py',
+        'meta/tests/service/case/test_case_service_grc.py',
+        'meta/tests/service/core/test_core_services_contracts.py',
+        'meta/tests/service/customer/test_customer_consignment_actions_registered.py',
+        'meta/tests/service/db/test_db_path.py',
+        'meta/tests/service/declarative/test_declarative_write_paths.py',
+        'meta/tests/service/delivery/test_delivery_lifecycle.py',
+        'meta/tests/service/delivery/test_delivery_transit.py',
+        'meta/tests/service/deployment/test_deployment_units.py',
+        'meta/tests/service/enum/test_enum_protection_matrix.py',
+        'meta/tests/service/field/test_field_set.py',
+        'meta/tests/service/i18n/test_i18n_service.py',
+        'meta/tests/service/instance/test_instance_display_name_20261013.py',
+        'meta/tests/service/maintenance/test_maintenance_scheduler.py',
+        'meta/tests/service/membership/test_membership_reconcile.py',
+        # P2 第二十三批 剩余纯逻辑软文件
+        'meta/tests/service/org/test_org_unit_security_org_mapping.py',
+        'meta/tests/service/permission/test_permission_coverage.py',
+        'meta/tests/service/probation/test_probation_confirm.py',
+        'meta/tests/service/receipt/test_receipt_allocation.py',
+        'meta/tests/service/receipt/test_receipt_schema.py',
+        'meta/tests/service/ref/test_ref_graph.py',
+        'meta/tests/service/rule/test_rule_fact_catalog.py',
+        'meta/tests/service/secondment/test_secondment.py',
+        'meta/tests/service/strategic/test_strategic_contract_redline.py',
+        'meta/tests/service/terminate/test_terminate_offboarding.py',
+        'meta/tests/service/transfer/test_transfer_cross_legal.py',
+        'meta/tests/service/transfer/test_transfer_same_legal.py',
+        'meta/tests/service/v10/test_v10_verify.py',
+        # P2 第二十四批 剩余纯逻辑软文件
+        'meta/tests/service/owner/test_owner_auto_permission_interceptor.py',
+        'meta/tests/service/pii/test_pii_targets.py',
+        'meta/tests/service/receipt/test_receipt_reversal_serial.py',
+        'meta/tests/service/receipt/test_receipt_unordered.py',
+        'meta/tests/service/redundancy/test_redundancy_registry_enum.py',
+        'meta/tests/service/rule/test_rule_metadata_single_source.py',
+        # P2 第二十五批 软文件批量
+        'meta/tests/core/test_aggregate_projection.py',
+        'meta/tests/ecommerce/test_ecommerce_ssot_guard.py',
+        'meta/tests/service/consignment/test_consignment_advice_export.py',
+        'meta/tests/service/hire/test_hire_flow.py',
+        'meta/tests/service/metadata/test_metadata_contract.py',
+        'meta/tests/service/receipt/test_receipt_quality_hook.py',
+        'meta/tests/service/sales/test_sales_order_defaults.py',
+        'meta/tests/service/uid/test_uid_schema_generation.py',
+        'meta/tests/service/view/test_view_object_readonly_guard.py',
+    ),
+    BACKEND_SQLITE: (),
+})
+# 兼容别名（历史调用方/契约测试使用）
+PG_READY_TEST_FILES: Tuple[str, ...] = TEST_READY_FILES[BACKEND_PG]
+
+
+def ready_test_files(backend: Any) -> Tuple[str, ...]:
+    """返回指定后端的就绪测试白名单；未登记后端返回空集（闸门显式 unsupported）。"""
+    return TEST_READY_FILES.get(normalize_backend_name(backend), ())
+
+
+# [多后端 P0-6 / D-3] sqlite-only 用例登记表：非 SQLite 后端下由 conftest 显式 skip
+#（打印汇总 + skip reason，禁止静默跳过）。每项必须有 reason / removal_phase。
+SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
+    {
+        'test': ('meta/tests/service/tenant/test_tenant_isolation.py'
+                 '::test_permission_cache_manager_isolates_tenants'),
+        'reason': 'PermissionCacheManager 内部用 sqlite3 :memory: 实现缓存（生产代码 SQLite 依赖）',
+        'removal_phase': 'P2/M3：缓存存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
+                 '::test_job_run_store_cross_tenant_isolated'),
+        'reason': '用例自建 sqlite3 :memory: 表验证 JobRunStore（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
+                 '::test_fulfillment_qty_materializer_cross_tenant_isolated'),
+        'reason': '用例自建临时 .db 文件验证 FulfillmentQtyMaterializer（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/tenant/test_tenant_cross_tenant_boundary.py'
+                 '::test_status_projection_cross_tenant_isolated'),
+        'reason': '用例自建临时 .db 文件验证 status_projection（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/tenant/test_tenant_paths_all.py',
+        'reason': '整文件验证 SQLiteAdapter / 原生 sqlite3 连接与 PRAGMA 探针的租户查询路径（含缓存键按库路径语义）',
+        'removal_phase': 'P2/M3：按 make_ds/当前后端适配器重写查询路径与缓存探针后移除',
+    },
+    {
+        'test': 'meta/tests/post_v2_1/audit_help/test_audit_translation.py',
+        'reason': '整文件直连 meta/architecture.db（sqlite3）校验审计翻译（SQLite 专有独立库）',
+        'removal_phase': 'P2/M3：改为平台 ds 查询或登记 SQLite 兼容桥后移除',
+    },
+    {
+        'test': 'meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py',
+        'reason': '整文件直连 meta/architecture.db（sqlite3 + PRAGMA table_info）校验审计事务轨迹',
+        'removal_phase': 'P2/M3：改为平台 ds 查询后移除',
+    },
+    {
+        'test': 'meta/tests/post_v2_1/audit_help/test_owner_chain_v2_1.py',
+        'reason': '整文件直连 meta/architecture.db（sqlite3）校验 owner_chain',
+        'removal_phase': 'P2/M3：改为平台 ds 查询后移除',
+    },
+    {
+        'test': 'meta/tests/architecture/test_pii_metadata_guard.py',
+        'reason': '整文件在内存 sqlite3 自建权限表并校验 sync_all 派生权限码（SQLite 专有测试写法）',
+        'removal_phase': 'P2/M3：改走 make_ds/provider schema 后移除',
+    },
+    {
+        'test': 'meta/tests/architecture/test_tenant_config_layering_guards.py',
+        'reason': '整文件在内存 sqlite3 自建租户配置表跑种子（SQLite 专有测试写法）',
+        'removal_phase': 'P2/M3：改走 make_ds/db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/services/test_return_disposition_guard.py',
+        'reason': '整文件依赖 memory_template_conn（sqlite 模板库复制夹具，已登记 SQLITE_ONLY_SCAFFOLDS）',
+        'removal_phase': 'P2/M3：memory_template_conn 改 provider 种子/克隆后移除',
+    },
+    {
+        'test': 'meta/tests/services/test_vendor_invoice_match.py',
+        'reason': '整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）',
+        'removal_phase': 'P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/services/test_vendor_invoice_posting_policy.py',
+        'reason': '整文件依赖 _vendor_invoice_helpers.make_env（直接构造 SQLiteAdapter，已登记 SQLITE_ONLY_SCAFFOLDS）',
+        'removal_phase': 'P2/M3：_vendor_invoice_helpers 改 db/make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/services/test_transport_fulfillment_alignment.py',
+        'reason': '整文件在内存 sqlite3 自建 v508 视图/写穿透触发器并用 PRAGMA 校验索引（SQLite 触发器方言）',
+        'removal_phase': 'P2/M3：v508 视图/触发器 PG 等价实现或改由迁移装载后移除',
+    },
+    {
+        'test': 'meta/tests/services/test_reversal_unique_indexes.py',
+        'reason': '整文件调用 v505.migrate/verify(db_path)（迁移实现直连 sqlite3 + PRAGMA index_list/index_info/table_info）',
+        'removal_phase': 'P2/M3：v505 迁移支持当前后端适配器后移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_association_engine.py',
+        'reason': '整文件依赖 conftest::db_connection 手写 SQLite DDL 建 7 张关联表并分页查询（SQLite 专有夹具）',
+        'removal_phase': 'P2/M3：db_connection 依赖迁移到 make_ds/provider 后再评估移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_document_primitives.py::test_seal_provider_defaults_to_none',
+        'reason': 'get_seal_provider(None) 触发 ControlParameterResolver 懒取 SQLite 平台库（get_data_source(\'sqlite\')）',
+        'removal_phase': 'P2/M3：ControlParameterResolver(None) 后端无关化后移除',
+    },
 )
+
+
+def sqlite_only_test_reason(nodeid: str) -> Optional[str]:
+    """命中 sqlite-only 登记表时返回原因，否则 None。
+
+    - `file.py::test_fn` 条目：按 nodeid 路径后缀匹配；
+    - 仅 `file.py` 条目（文件级）：匹配该文件下所有用例 nodeid。
+    """
+    normalized = str(nodeid or '').replace('\\', '/')
+    for entry in SQLITE_ONLY_TESTS:
+        target = entry['test']
+        if '::' in target:
+            if normalized.endswith(target):
+                return entry['reason']
+        elif normalized == target or normalized.startswith(target + '::'):
+            return entry['reason']
+    return None
+
+
+# [多后端 P1-3~P1-10 / D-3] sqlite-only 测试脚手架登记表：旧夹具/工厂/helper 的非 SQLite
+# 后端行为 = 显式拒绝运行（raise RuntimeError，消息附 reason/removal_phase），禁止静默
+# 回落到 SQLite 造成假绿。逐函数 ds 化属 P2/M3 批量写法改造，完成后移除登记。
+SQLITE_ONLY_SCAFFOLDS: Tuple[Dict[str, str], ...] = (
+    {
+        'target': 'meta.tests.conftest::db_session',
+        'kind': 'fixture',
+        'reason': 'session 级裸 sqlite3 连接（TEST_DB_PATH）+ WAL PRAGMA',
+        'removal_phase': 'P2/M3：改 worker 级 provider ds 或删除使用方后移除',
+    },
+    {
+        'target': 'meta.tests.conftest::db_connection',
+        'kind': 'fixture',
+        'reason': '临时 .db 文件 + 手写 SQLite DDL（7 张表）',
+        'removal_phase': 'P2/M3：改 schema_subset/TestDatabase 兼容连接后移除',
+    },
+    {
+        'target': 'meta.tests.shared.fixtures::db_session',
+        'kind': 'fixture',
+        'reason': '裸 sqlite3.connect(TEST_DB_PATH) 只读连接',
+        'removal_phase': 'P2/M3：改 provider 只读 ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.fixtures::db_isolated',
+        'kind': 'fixture',
+        'reason': '独立临时 .db + 手写 SQLite DDL（_create_test_schema）',
+        'removal_phase': 'P2/M3：改用 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._hcm_helpers::connect',
+        'kind': 'factory',
+        'reason': '裸 sqlite3.connect(:memory:) + 手写 SQLite DDL',
+        'removal_phase': 'P2/M3：接受 SQLDataSource / provider 连接后移除',
+    },
+    {
+        'target': 'meta.tests.factories._permission_grant_helpers::connect',
+        'kind': 'factory',
+        'reason': '裸 sqlite3.connect(:memory:) 权限授予测试库',
+        'removal_phase': 'P2/M3：接受 SQLDataSource 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._customer_invoice_helpers::build_memory',
+        'kind': 'factory',
+        'reason': '内存 sqlite3 库 + SQLite DDL 开票测试脚手架',
+        'removal_phase': 'P2/M3：接受 ds/provider 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._vendor_invoice_helpers::make_env',
+        'kind': 'factory',
+        'reason': '直接构造 SQLiteAdapter + 模板库复制',
+        'removal_phase': 'P2/M3：改用 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.import_export_helpers::_first_existing_version_id',
+        'kind': 'helper',
+        'reason': "get_data_source('sqlite') 固定 SQLite 测试库",
+        'removal_phase': 'P2/M3：改用 make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._billing_plan_helpers',
+        'kind': 'factory',
+        'reason': 'sqlite3 :memory: + 手写 SQLite DDL 计费计划测试库',
+        'removal_phase': 'P2/M3：接受 SQLDataSource 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._dimension_scope_engine_helpers',
+        'kind': 'factory',
+        'reason': 'sqlite3 :memory: + 手写 SQLite DDL 维度范围测试库',
+        'removal_phase': 'P2/M3：接受 SQLDataSource 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._position_permission_set_helpers',
+        'kind': 'factory',
+        'reason': 'sqlite3 :memory: 职位权限集测试库',
+        'removal_phase': 'P2/M3：接受 SQLDataSource 后移除',
+    },
+    {
+        'target': 'meta.tests.factories._location_resolver_helpers',
+        'kind': 'factory',
+        'reason': 'sqlite3 :memory:/文件库地点解析测试脚手架',
+        'removal_phase': 'P2/M3：接受 SQLDataSource 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.quality_fixtures',
+        'kind': 'fixture-helper',
+        'reason': 'e2e_connection 裸 sqlite3 连接 + PRAGMA 补列',
+        'removal_phase': 'P2/M3：改走 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.subcontract_fixtures',
+        'kind': 'fixture-helper',
+        'reason': 'sqlite3 :memory: + 手写 DDL/MemDataSource 委外测试夹具',
+        'removal_phase': 'P2/M3：改走 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.work_order_cost_fixtures',
+        'kind': 'fixture-helper',
+        'reason': 'sqlite3 :memory: + 手写 DDL 工单成本测试夹具',
+        'removal_phase': 'P2/M3：改走 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.transition_event_fixtures',
+        'kind': 'fixture-helper',
+        'reason': 'sqlite3 :memory: 状态迁移事件测试夹具',
+        'removal_phase': 'P2/M3：改走 db / make_ds 后移除',
+    },
+    {
+        'target': 'meta.tests.shared.meta_repository_fixtures',
+        'kind': 'fixture-helper',
+        'reason': 'sqlite3 :memory: MetaRepository 测试夹具',
+        'removal_phase': 'P2/M3：改走 db / make_ds 后移除',
+    },
+)
+
+
+def sqlite_only_scaffold_reason(target: str) -> Optional[str]:
+    """命中 sqlite-only 脚手架登记表时返回原因，否则 None。
+
+    精确匹配 `module::func`，或按模块级条目（target 为模块路径）匹配整个模块。
+    """
+    module = str(target or '').split('::', 1)[0]
+    for entry in SQLITE_ONLY_SCAFFOLDS:
+        if entry['target'] == target or entry['target'] == module:
+            return entry['reason']
+    return None
+
+
+# [P1-7] SQLite 专有测试写法禁止模式表（lint 规则真源，按后端可扩展）。
+# 每项: id / regex（编译期逐行匹配）/ reason。
+SQLITE_ONLY_PATTERNS: Tuple[Dict[str, str], ...] = (
+    {
+        'id': 'sqlite3-driver',
+        'regex': r'\bsqlite3\.connect\s*\(',
+        'reason': '禁止 sqlite3 直连（非 SQLite 后端不可运行）',
+    },
+    {
+        'id': 'sqlite-adapter',
+        'regex': r'\bSQLiteAdapter\s*\(',
+        'reason': '禁止直接构造 SQLiteAdapter（改用 make_ds / db fixture）',
+    },
+    {
+        'id': 'get-data-source-sqlite',
+        'regex': r"""get_data_source\(\s*['"]sqlite['"]""",
+        'reason': "禁止 get_data_source('sqlite')（改用 make_ds / provider）",
+    },
+    {
+        'id': 'pragma',
+        'regex': r'\bPRAGMA\s+\w+',
+        'reason': 'PRAGMA 为 SQLite 专有元指令',
+    },
+    {
+        'id': 'sqlite-master',
+        'regex': r'\bsqlite_(?:master|schema)\b',
+        'reason': 'sqlite_master/sqlite_schema 为 SQLite 专有元表（PG 仅兼容视图，strict 目标应改 introspection）',
+    },
+    {
+        'id': 'autoincrement',
+        'regex': r'\bAUTOINCREMENT\b',
+        'reason': 'AUTOINCREMENT 为 SQLite 专有语法（PG 用 IDENTITY）',
+    },
+    {
+        'id': 'sqlite-now',
+        'regex': r"\bdatetime\(\s*'now'\s*\)",
+        'reason': "datetime('now') 为 SQLite 专有时间函数",
+    },
+)
+
+_SQLITE_ONLY_PATTERN_RE = tuple(
+    (p['id'], re.compile(p['regex']), p['reason']) for p in SQLITE_ONLY_PATTERNS
+)
+
+
+def sqlite_only_pattern_hits(text: str) -> Tuple[str, ...]:
+    """返回文本命中的 SQLite 专有模式 id（按登记顺序去重）；用于 lint 增量门禁。"""
+    if not text:
+        return ()
+    hits = []
+    for pattern_id, pattern_re, _reason in _SQLITE_ONLY_PATTERN_RE:
+        if pattern_re.search(text) and pattern_id not in hits:
+            hits.append(pattern_id)
+    return tuple(hits)
+
+
+def schema_snapshot_path(raw: Any) -> Path:
+    """按后端返回测试用 schema 快照文件路径（meta/schemas/<profile 声明>）；缺失 fail-fast。"""
+    profile = get_profile(raw)
+    name = profile.schema_snapshot_name
+    if not name:
+        raise BackendConfigError('后端 %r 未声明 schema_snapshot_name' % profile.name)
+    path = Path(__file__).resolve().parents[2] / 'meta' / 'schemas' / name
+    if not path.is_file():
+        raise FileNotFoundError(
+            '后端 %r 的 schema 快照缺失: %s' % (profile.name, path)
+        )
+    return path
 
 
 # ---------------------------------------------------------------------------

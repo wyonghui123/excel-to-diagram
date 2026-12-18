@@ -5,9 +5,15 @@
 """
 
 import json
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -27,7 +33,7 @@ VALID_TO = '2026-12-15 00:00'
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
     # 审批策略表（空 = 未配置策略，走平台「免审批」口径）
@@ -313,3 +319,9 @@ def test_reject_decision_chain_returns_receipt_and_settles_task(ds, monkeypatch)
     assert ds.query(
         'SELECT status FROM tasks WHERE id = ?', [task_id])[0]['status'] == 'failed'
     assert ds.find_by_id('promotions', promotion_id)['status'] == 'draft'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -12,6 +12,7 @@
 """
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -30,7 +31,7 @@ def ds(tmp_path):
     """独立临时库：只建 Actor 目录依赖的四张表。"""
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "actor.db"))
+    source = _tds.make_ds(tmp_path, "actor.db")
     with source.transaction():
         source.execute(
             "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, "

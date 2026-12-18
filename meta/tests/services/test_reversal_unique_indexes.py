@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 调用 v505.migrate/verify(db_path) 且直连 sqlite3 + PRAGMA 校验索引（已登记 sqlite-only 文件）
 # ALLOW_RAW_SQL: 唯一索引验收需在 tmp 库自建最小物理表并直接插行断言 IntegrityError。
 """红冲唯一约束（spec-reversal-exception-hardening-2026-12-11 §4 P0-1 / §6 #1）。
 

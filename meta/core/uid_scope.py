@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+from meta.core.models_enums import SEMANTICS_CATEGORY_ALIASES
+
 #: 需要跨实例身份的对象语义类别（白名单）
 UID_CATEGORIES = frozenset({
     'business_document',
@@ -35,10 +37,10 @@ UID_DENYLIST = frozenset({
     'system_settings',
 })
 
-#: 读取层别名归一（与 models_enums.SEMANTICS_CATEGORY_ALIASES 同口径）
+#: 读取层别名归一：直接复用 models_enums.SEMANTICS_CATEGORY_ALIASES（单一真源，含 link_entity）
 _CATEGORY_ALIASES = {
-    'transactional': 'business_document',
-    'configuration': 'business_config',
+    str(alias): target.value
+    for alias, target in SEMANTICS_CATEGORY_ALIASES.items()
 }
 
 

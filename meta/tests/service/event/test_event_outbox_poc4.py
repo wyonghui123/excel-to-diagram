@@ -37,6 +37,7 @@ from meta.core.event_outbox import (
     EventContractError, EventContractRegistry, EventDispatcher, evaluate_condition,
     get_event_contract_registry,
 )
+from meta.tests.shared.fixture_apps import override_apps_root, stage_test_apps
 
 WAREHOUSE = "warehouse"
 TMS = "tms"
@@ -72,49 +73,52 @@ def event_env(tmp_path_factory):
     keys = ("SQLITE_DB_DIR", "APP_DB_ROUTING", "ENABLED_APPS")
     previous = _keep_env(keys)
     app_dir = tmp_path_factory.mktemp("eventdata")
+    apps_root = stage_test_apps(
+        tmp_path_factory.mktemp("apps_root"), [WAREHOUSE, TMS])
 
     os.environ["SQLITE_DB_DIR"] = str(app_dir)
     os.environ["APP_DB_ROUTING"] = "1"
     os.environ["ENABLED_APPS"] = f"{WAREHOUSE},{TMS}"
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        from meta.server import create_app
-        app = create_app()
-    app.config["TESTING"] = True
-
-    # 冻结后台投递线程: 本文件要**自己控制投递时机**（表达"崩溃后未投递"与
-    # "重复投递"），否则 1s 轮询会让"投递前"的断言不确定。
-    from meta.core.event_outbox import stop_event_dispatcher
-    stop_event_dispatcher()
-
-    # [FIX 2026-10-29] outbound_order 的 item_id / warehouse_id 声明了
-    # ui.widget: select + relation，yaml_loader 据此推导出 validation=True 的
-    # value_help；bo_api.create_bo 写入前会校验值必须在有效选项中。
-    # 原用例用临时空库且写死 item_id=101 / warehouse_id=1，库里没有任何主数据
-    # ⇒ 6 个跨应用用例全部 400 VALUE_HELP_VALIDATION_FAILED。
-    # 这里在冻结投递线程后一次性建好主数据（module 级），供 _create_order 使用。
-    seed_client = app.test_client()
-    seed_client.get("/api/v1/auth/dev-login?username=admin")
-    wh_resp = seed_client.post("/api/v2/bo/warehouse", json={
-        "code": "WH_POC4", "name": "PoC4 发货仓库",
-    })
-    assert wh_resp.status_code in (200, 201), wh_resp.get_data(as_text=True)[:400]
-    warehouse_id = wh_resp.get_json()["data"]["id"]
-
-    item_resp = seed_client.post("/api/v2/bo/stock_item", json={
-        "code": "ITEM_POC4", "name": "PoC4 物料",
-        "warehouse_id": warehouse_id, "quantity": 100.0,
-    })
-    assert item_resp.status_code in (200, 201), item_resp.get_data(as_text=True)[:400]
-    item_id = item_resp.get_json()["data"]["id"]
-
     try:
-        yield {
-            "app": app,
-            "app_dir": app_dir,
-            "warehouse_id": warehouse_id,
-            "item_id": item_id,
-        }
+        with override_apps_root(apps_root):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                from meta.server import create_app
+                app = create_app()
+            app.config["TESTING"] = True
+
+            # 冻结后台投递线程: 本文件要**自己控制投递时机**（表达"崩溃后未投递"与
+            # "重复投递"），否则 1s 轮询会让"投递前"的断言不确定。
+            from meta.core.event_outbox import stop_event_dispatcher
+            stop_event_dispatcher()
+
+            # [FIX 2026-10-29] outbound_order 的 item_id / warehouse_id 声明了
+            # ui.widget: select + relation，yaml_loader 据此推导出 validation=True 的
+            # value_help；bo_api.create_bo 写入前会校验值必须在有效选项中。
+            # 原用例用临时空库且写死 item_id=101 / warehouse_id=1，库里没有任何主数据
+            # ⇒ 6 个跨应用用例全部 400 VALUE_HELP_VALIDATION_FAILED。
+            # 这里在冻结投递线程后一次性建好主数据（module 级），供 _create_order 使用。
+            seed_client = app.test_client()
+            seed_client.get("/api/v1/auth/dev-login?username=admin")
+            wh_resp = seed_client.post("/api/v2/bo/warehouse", json={
+                "code": "WH_POC4", "name": "PoC4 发货仓库",
+            })
+            assert wh_resp.status_code in (200, 201), wh_resp.get_data(as_text=True)[:400]
+            warehouse_id = wh_resp.get_json()["data"]["id"]
+
+            item_resp = seed_client.post("/api/v2/bo/stock_item", json={
+                "code": "ITEM_POC4", "name": "PoC4 物料",
+                "warehouse_id": warehouse_id, "quantity": 100.0,
+            })
+            assert item_resp.status_code in (200, 201), item_resp.get_data(as_text=True)[:400]
+            item_id = item_resp.get_json()["data"]["id"]
+
+            yield {
+                "app": app,
+                "app_dir": app_dir,
+                "warehouse_id": warehouse_id,
+                "item_id": item_id,
+            }
     finally:
         _restore_env(previous)
 
@@ -146,9 +150,10 @@ class TestEventContracts:
         yield
         get_event_contract_registry().reset()
 
-    def test_real_apps_declare_matching_contract(self):
+    def test_real_apps_declare_matching_contract(self, tmp_path):
         """warehouse 发布 / tms 订阅的声明能正确解析（§6.14.3）。"""
-        manifests = {m.app_id: m for m in load_apps([WAREHOUSE, TMS])}
+        apps_root = stage_test_apps(tmp_path / "apps_root", [WAREHOUSE, TMS])
+        manifests = {m.app_id: m for m in load_apps([WAREHOUSE, TMS], apps_root=apps_root)}
 
         pubs = manifests[WAREHOUSE].events_publish
         assert len(pubs) == 1, f"warehouse 应声明 1 条 publish, 实际 {pubs}"

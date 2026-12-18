@@ -5,6 +5,14 @@
 §6.5（寻源决策规则优先级）与 §9.2 T16（规则求值 + 决策依据留痕）。
 """
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -67,7 +75,7 @@ CREATE TABLE fulfillment_orders (
     direction TEXT,
     source_profile_key TEXT,
     status TEXT DEFAULT 'released',
-    workflow_run_id INTEGER,
+    workflow_run_id VARCHAR(200),
     planned_date TEXT,
     notes TEXT,
     created_at TEXT,
@@ -133,7 +141,7 @@ CREATE UNIQUE INDEX uidx_fulfillment_order_line_decision
 
 class DataSource:
     def __init__(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         # 落行后同事务启动编排 run（M1 接线）：需要工作流表 + 已注册动作
@@ -579,3 +587,9 @@ def test_create_order_same_source_and_channel_is_duplicate():
         svc.create_fulfillment_order(
             {'order_id': 1, 'fulfillment_type': 'delivery'})
     assert err.value.rule == 'FO_SOURCE_DUPLICATE'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

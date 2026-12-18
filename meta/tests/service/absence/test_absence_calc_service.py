@@ -9,7 +9,14 @@
   · 审批回调 absence_request APPROVED → ledger.USE
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -80,7 +87,7 @@ CREATE TABLE absence_request_days (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     c.execute("""INSERT INTO absence_types (tenant_id, code, name, unit)
                  VALUES (1, 'ANNUAL', '年假', 'DAY')""")
@@ -382,3 +389,9 @@ def test_on_request_cancelled_reverses_batches_lifo(conn):
     again = on_request_cancelled(conn, T, request_id=request_id)
     assert again['reversed'] is False
     assert read_balance(conn, T, E, P) == 10.0
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -11,8 +11,14 @@
 """
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -69,7 +75,7 @@ CREATE TABLE attendance_work_time_systems (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     c.execute("""INSERT INTO calendars (tenant_id, code, name) VALUES (1, 'CN', '中国日历')""")
     c.execute("""INSERT INTO calendars (tenant_id, code, name, status)
@@ -215,3 +221,9 @@ def test_list_and_count_workdays(conn):
 def test_resolve_range_invalid_dates(conn):
     with pytest.raises(ValueError, match='INVALID_DATE_RANGE'):
         svc.resolve_range(conn, 1, 1, '2026-12-20', '2026-12-14')
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

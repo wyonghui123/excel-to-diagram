@@ -9,7 +9,14 @@
   · use_comp_time 等价 USE 追加
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -40,7 +47,7 @@ CREATE TABLE comp_time_ledgers (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     yield c
     c.close()
@@ -183,3 +190,9 @@ def test_balance_tenant_isolation(conn):
     append_comp_event(conn, 2, E, EVENT_EARN, 20)
     assert read_comp_balance(conn, 1, E) == 10
     assert read_comp_balance(conn, 2, E) == 20
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

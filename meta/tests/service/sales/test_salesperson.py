@@ -12,8 +12,6 @@
 
 测试隔离：内存 SQLite 最小表结构 + factories 播种；本文件不含裸 SQL DML。
 """
-import sqlite3
-
 import pytest
 
 from meta.api import bo_api
@@ -26,6 +24,14 @@ from meta.tests.factories._salesperson_helpers import (
     seed_order,
     seed_salesperson,
 )
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -47,7 +53,7 @@ class _CountingDS(SqliteDS):
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     create_tables(c)
     yield c
     c.close()
@@ -216,3 +222,9 @@ class TestReapply:
         out = bo_api._reapply_declared_defaults(
             'sales_order', 1, {'customer_account_id': 2})
         assert out == {'customer_account_id': 2}
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

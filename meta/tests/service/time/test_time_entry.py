@@ -13,9 +13,16 @@
 """
 import logging
 import os
-import sqlite3
 import sys
 from datetime import date, timedelta
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -226,7 +233,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.executescript("""
         INSERT INTO resources (id, code, name, is_active)
@@ -516,3 +523,9 @@ class TestP7HcmTimeSync:
         assert row['ot_minutes'] is None
         assert row['approval_status'] is None
         assert row['approval_ref'] is None
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

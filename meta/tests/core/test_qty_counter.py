@@ -6,7 +6,8 @@
 YAML 注册表。
 """
 
-import sqlite3
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -14,8 +15,17 @@ pytestmark = pytest.mark.unit
 
 from meta.core.qty_counter import QtyCounterError, increment
 from meta.core.table_name_validator import register_table_name
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 _TABLE = 't_qty'
 register_table_name(_TABLE)
@@ -28,7 +38,8 @@ _DDL = (
 
 
 def _ds(**overrides):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='qty_counter_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'qty_counter.db'))
     conn.executescript(_DDL)
     row = {'id': 1, 'qty': 10, 'promised_qty': 10,
            'billed_qty': 0, 'billed_amount': 0}

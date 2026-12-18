@@ -20,6 +20,7 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -473,10 +474,8 @@ DDL = [
 
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'trace_sourcing.db'))
+    adapter = _tds.make_ds(tmp_path, 'trace_sourcing.db')
     for ddl in DDL:
         adapter.execute(ddl)
     yield adapter

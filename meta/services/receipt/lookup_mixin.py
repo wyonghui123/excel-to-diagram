@@ -210,7 +210,7 @@ class ReceiptLookupMixin:
                 'AND source_id IN ({1}) GROUP BY source_id'
                 .format(POOL_AP_MATCH, placeholders), line_ids)
         except Exception as error:  # noqa: BLE001 - 未启用单据流的库无此视图
-            if 'no such table' not in str(error):
+            if 'no such table' not in str(error) and 'does not exist' not in str(error):
                 raise
             logger.warning('[receipt] 消耗视图不可读，跳过发票占用校验: %s', error)
             return []

@@ -15,6 +15,14 @@ import pytest
 
 from meta.migrations import v538__hcm_payroll_period as v538
 from meta.services import payroll_period_service as svc
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 #: 仅本测试需要的考勤汇总最小列（真实表见 attendance_period_summary.yaml）
 ATTENDANCE_DDL = """CREATE TABLE attendance_period_summaries (
@@ -28,7 +36,7 @@ ATTENDANCE_DDL = """CREATE TABLE attendance_period_summaries (
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.row_factory = sqlite3.Row
     connection.execute(v538.TABLE_SQL)
     for sql in v538.INDEX_SQLS:
@@ -169,3 +177,9 @@ def test_锁定后区间禁止编辑(conn):
     svc.assert_period_editable(conn, 1, '2027-01-01', '2027-01-31')
     # 他租户不受影响
     svc.assert_period_editable(conn, 2, '2026-12-10', '2026-12-20')
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

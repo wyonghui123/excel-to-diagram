@@ -2,8 +2,17 @@
 """M2 离职 / 离场编排验收：结束任职与雇佣 + 投影移除 + 阻断任务旅程。"""
 import unittest
 
+import pytest
+
 from meta.services import employee_lifecycle_service as lifecycle
 from meta.tests.factories import _hcm_helpers as hcm
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestTerminateOffboarding(unittest.TestCase):

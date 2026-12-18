@@ -7,12 +7,18 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 # 本文件只用 :memory: sqlite 造最小表，不碰真实库；按项目惯例解除 raw-SQL 守卫跳过
 # （同 test_allocation_by_rule / test_bo_status_interceptor 的口径）。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -56,7 +62,7 @@ class _SqliteDS:
 
 
 def _new_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute(
         'CREATE TABLE items (id INTEGER PRIMARY KEY, structure_role TEXT, '
         'item_type TEXT, status TEXT)')

@@ -6,11 +6,14 @@
       未注册 handler → 不消耗重试次数（保持 pending）。
 """
 import os
-import sqlite3
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
+
+from meta.core.tenant_context import tenant_scope  # noqa: E402
+from meta.tests import test_db_support as tds  # noqa: E402
+from meta.tests.test_db_support import _split_statements  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -26,7 +29,7 @@ from meta.core.exception_queue import (  # noqa: E402
 
 _SCHEMA = """
 CREATE TABLE hu_exceptions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     org_id INTEGER,
     hu_id INTEGER,
     hu_txn_id INTEGER,
@@ -37,9 +40,9 @@ CREATE TABLE hu_exceptions (
     status VARCHAR(16) NOT NULL DEFAULT 'pending',
     last_error TEXT,
     retry_count INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME,
-    updated_at DATETIME,
-    resolved_at DATETIME,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP,
+    resolved_at TIMESTAMP,
     resolved_by VARCHAR(64),
     doc_type VARCHAR(64),
     doc_id INTEGER
@@ -48,10 +51,12 @@ CREATE TABLE hu_exceptions (
 
 
 @pytest.fixture
-def ds():
-    conn = sqlite3.connect(':memory:')
-    conn.executescript(_SCHEMA)
-    return ensure_data_source(conn)
+def ds(tmp_path):
+    adapter = tds.make_ds(tmp_path, 'hu_exception.db')
+    for statement in _split_statements(_SCHEMA):
+        adapter.execute(statement)
+    with tenant_scope(1):
+        yield ensure_data_source(adapter)
 
 
 def _row(ds, exception_id):

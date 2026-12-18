@@ -96,6 +96,8 @@ CREATE TABLE sales_order_billing_plans (
 def build_conn(*, order_status: str = 'confirmed',
                confirmed_date: str = '2026-01-10',
                project_id: int = 7) -> sqlite3.Connection:
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._billing_plan_helpers')
     conn = sqlite3.connect(':memory:')
     conn.executescript(DDL)
     conn.execute(

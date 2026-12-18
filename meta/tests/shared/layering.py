@@ -28,6 +28,21 @@ def match_domain(rel, domains):
     return None
 
 
+def schema_domain_candidates(stem, domains):
+    """返回 schema 命中的全部 (域, pattern)，每域只保留首个命中的 pattern。
+
+    与 match_domain 不同，这里不在首个命中处提前返回，用于检测宽前缀
+    跨域抢匹配（例如 D04 ^skill 抢先命中 D10 的 skill_*）。
+    """
+    hits = []
+    for code in domains['order']:
+        for pattern in domains['definitions'][code].get('schema_patterns', []):
+            if re.search(pattern, stem):
+                hits.append((code, pattern))
+                break
+    return hits
+
+
 def module_rel(path):
     """服务文件相对 meta/services 的无后缀点分路径（不含 __init__）。"""
     rel = path.relative_to(SERVICES_DIR).with_suffix('')

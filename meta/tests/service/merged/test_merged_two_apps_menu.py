@@ -29,6 +29,7 @@ import pytest
 
 from meta.core.db_path import get_meta_db_path
 from meta.core.menu_layering import DEMO_APP_MENUS, GROUP_CODES
+from meta.tests.shared.fixture_apps import override_apps_root, stage_test_apps
 
 WAREHOUSE = "warehouse"
 TMS = "tms"
@@ -66,22 +67,25 @@ def merged_env(tmp_path_factory):
     keys = ("SQLITE_DB_DIR", "APP_DB_ROUTING", "ENABLED_APPS")
     previous = _keep_env(keys)
     app_dir = tmp_path_factory.mktemp("mergeddata")
+    apps_root = stage_test_apps(
+        tmp_path_factory.mktemp("apps_root"), [WAREHOUSE, TMS])
 
     os.environ["SQLITE_DB_DIR"] = str(app_dir)
     os.environ["APP_DB_ROUTING"] = "1"
     os.environ["ENABLED_APPS"] = f"{WAREHOUSE},{TMS}"
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        from meta.server import create_app
-        app = create_app()
-    app.config["TESTING"] = True
-
-    # 冻结后台事件投递线程: 本文件不测事件流, 不需要 1s 轮询的干扰
-    from meta.core.event_outbox import stop_event_dispatcher
-    stop_event_dispatcher()
-
     try:
-        yield {"app": app, "app_dir": app_dir}
+        with override_apps_root(apps_root):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                from meta.server import create_app
+                app = create_app()
+            app.config["TESTING"] = True
+
+            # 冻结后台事件投递线程: 本文件不测事件流, 不需要 1s 轮询的干扰
+            from meta.core.event_outbox import stop_event_dispatcher
+            stop_event_dispatcher()
+
+            yield {"app": app, "app_dir": app_dir}
     finally:
         _restore_env(previous)
 

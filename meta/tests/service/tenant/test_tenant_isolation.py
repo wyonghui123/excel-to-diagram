@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: P3 父子同租户用例在 tmp_path 临时库自建 orgs/org_members DDL 与种子（不触碰共享库）
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 租户隔离用例含 SQLite 专有写法断言（已登记 sqlite-only 用例/兼容层）
 """租户隔离 P2 测试（上下文贯通 + 拦截器）
 
 依据: docs/specs/spec-tenant-model-2026-11-17/spec.md §11.1 第 3 项

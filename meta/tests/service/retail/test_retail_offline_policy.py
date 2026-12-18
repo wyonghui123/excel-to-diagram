@@ -3,10 +3,15 @@
 """零售离线 POS 策略（G-03 / R-18 / T4）：矩阵 / 阈值 / 校验 / 下发视图。"""
 
 import json
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 from meta.services.retail_common import RetailError  # noqa: E402
@@ -52,7 +57,7 @@ DEFAULT_MATRIX = {
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in FIXTURE_DDL:
         conn.execute(ddl)
     source = MemDataSource(conn)
@@ -289,3 +294,9 @@ def test_forbidden_audit_has_unique_trace(ds):
     assert len(rows) == 2
     assert {row['object_type'] for row in rows} == {
         'retail_transaction', 'retail_return'}
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

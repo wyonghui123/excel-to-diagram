@@ -20,6 +20,7 @@ from meta.tests.factories._redundancy_helpers import (
     build_purchase_order_aggregate_fixture,
     repair_purchase_order_gross_amount,
 )
+from meta.tests import test_db_support as _tds
 
 
 def _aggregate_def():
@@ -64,12 +65,10 @@ def test_declaration_passes_metadata_validation():
 
 
 def test_auditor_reports_only_drifted_rows(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
 
     _aggregate_def()
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'purchase_order_aggregate.db'))
+    ds = _tds.make_ds(tmp_path, 'purchase_order_aggregate.db')
     build_purchase_order_aggregate_fixture(ds)
 
     auditor = RedundancyAuditor(ds, redundancy_registry)
@@ -103,13 +102,11 @@ def test_auditor_reports_only_drifted_rows(tmp_path):
 
 def test_audit_entry_reports_violations(tmp_path):
     """meta.tools.redundancy_audit 是声明的运行入口，输出机读报告。"""
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.tools.redundancy_audit import audit_all
 
     _aggregate_def()
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'audit_entry.db'))
+    ds = _tds.make_ds(tmp_path, 'audit_entry.db')
     build_purchase_order_aggregate_fixture(ds)
 
     report = audit_all(

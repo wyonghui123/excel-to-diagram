@@ -218,13 +218,36 @@ def _seed_approvals(conn):
             if exists:
                 print('  SKIP approval step %s#%s' % (code, step_no))
                 continue
+            # [EX-02 2026-12-18] 关键字段投影：stage_no/action_type/routing_json/sla_hours
+            # （旧库缺列时按 PRAGMA 跳过，不写不存在列）
+            columns = {{row[1] for row in conn.execute(
+                'PRAGMA table_info(approval_policy_steps)').fetchall()}}
+            step_cols = ['policy_id', 'step_no', 'approver_type', 'approver_ref',
+                         'approve_mode']
+            step_vals = [policy_id, step_no, step.get('approver_type') or 'role',
+                         step.get('approver_ref') or '',
+                         step.get('approve_mode') or 'any']
+            optional = {{
+                'stage_no': int(step.get('stage_no') or 1),
+                'action_type': step.get('action_type') or 'approve',
+                'sla_hours': (int(step['sla_hours'])
+                              if step.get('sla_hours') is not None else None),
+            }}
+            routing = step.get('routing_json')
+            if isinstance(routing, (dict, list)):
+                routing = json.dumps(routing, ensure_ascii=False, sort_keys=True)
+            elif routing is not None:
+                routing = str(routing)
+            optional['routing_json'] = routing
+            for key, value in optional.items():
+                if key in columns:
+                    step_cols.append(key)
+                    step_vals.append(value)
             conn.execute(
-                'INSERT INTO approval_policy_steps (policy_id, step_no, '
-                'approver_type, approver_ref, approve_mode, created_at) '
-                "VALUES (?, ?, ?, ?, ?, datetime('now'))",
-                (policy_id, step_no, step.get('approver_type') or 'role',
-                 step.get('approver_ref') or '',
-                 step.get('approve_mode') or 'any'))
+                'INSERT INTO approval_policy_steps (%s, created_at) '
+                "VALUES (%s, datetime('now'))"
+                % (', '.join(step_cols), ', '.join(['?'] * len(step_cols))),
+                step_vals)
             print('  + INSERT approval step %s#%s' % (code, step_no))
 
 

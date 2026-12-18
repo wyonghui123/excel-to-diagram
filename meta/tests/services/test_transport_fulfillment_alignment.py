@@ -1,3 +1,4 @@
+# ALLOW_SQLITE_SYNTAX: 内存 sqlite3 自建 v508 视图/触发器 + PRAGMA 索引校验（已登记 sqlite-only 文件）
 # ALLOW_RAW_SQL: 统一库形态夹具需自建物理表 + 兼容视图（v508 模板）+ 写穿透触发器。
 # -*- coding: utf-8 -*-
 """运输 ↔ 履约对齐（A1 / A2 / A3）与验收 S1–S7。

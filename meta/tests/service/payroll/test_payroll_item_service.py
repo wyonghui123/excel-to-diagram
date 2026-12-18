@@ -7,7 +7,6 @@
   · FIXED / COMPUTED 必带 amount；INPUT 禁带 amount
 """
 
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,13 @@ from meta.migrations import v537__hcm_payroll_item as v537
 from meta.migrations import v545__hcm_benefits_p0 as v545
 from meta.services import attendance_payroll_export_service as export
 from meta.services import payroll_item_service as svc
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 _LINES_DDL = """CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,7 +42,7 @@ _LINES_DDL = """CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
 
 
 def _conn():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute('CREATE TABLE enum_types (id TEXT PRIMARY KEY, name TEXT, '
                  'category TEXT, mutability TEXT, dimension_schema TEXT, '
                  'description TEXT, created_at TEXT)')
@@ -58,7 +64,7 @@ def _seed_dict(conn):
 
 
 def test_无字典时回退历史集合():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     rules = svc.load_item_rules(conn, 1)
     assert rules['source_codes'] == set(export.ITEM_CODES)
     assert rules['calc_types']['ATT_PIECE_RATE_AMOUNT'] == 'COMPUTED'
@@ -133,7 +139,7 @@ def _yaml_enum_values(schema_name, field_id):
 
 
 def test_字典表已有其他租户行时本租户缺项显式失败():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute(
         'CREATE TABLE payroll_items (id INTEGER PRIMARY KEY AUTOINCREMENT, '
         'tenant_id INTEGER NOT NULL, code TEXT, source_item_code TEXT, '
@@ -149,7 +155,7 @@ def test_字典表已有其他租户行时本租户缺项显式失败():
 
 
 def test_字典表整体为空仍按旧库回退():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute(
         'CREATE TABLE payroll_items (id INTEGER PRIMARY KEY AUTOINCREMENT, '
         'tenant_id INTEGER NOT NULL, code TEXT, source_item_code TEXT, '
@@ -204,3 +210,9 @@ def test_计量单位枚举与回退集合相等():
 def test_导出服务不以常量兜底():
     source = Path(export.__file__).read_text(encoding='utf-8')
     assert "rules['source_codes'] or ITEM_CODES" not in source
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

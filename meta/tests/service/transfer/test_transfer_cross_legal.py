@@ -2,8 +2,17 @@
 """M2 跨法人调动验收：旧雇佣结束 + 新雇佣继承 + 投影 + 事件。"""
 import unittest
 
+import pytest
+
 from meta.services import employee_lifecycle_service as lifecycle
 from meta.tests.factories import _hcm_helpers as hcm
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestTransferCrossLegal(unittest.TestCase):

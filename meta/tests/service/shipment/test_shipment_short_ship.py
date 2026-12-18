@@ -14,9 +14,15 @@
 """
 
 import os
-import sqlite3
 from contextlib import contextmanager
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -216,7 +222,7 @@ class _MemDS:
 
 def _db(line_specs):
     """建统一库夹具：1 张交货单 + 指定交付行，状态 released + 已拣货。"""
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.execute("INSERT INTO orgs (id, code) VALUES (1, 'SH')")
     conn.execute(
@@ -430,3 +436,9 @@ def test_repeat_ship_confirm_is_idempotent():
     assert second['id'] == first['id']
     assert _line_row(conn)[1] == pytest.approx(3)
     assert _schedule_row(conn)[0] == pytest.approx(3)
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

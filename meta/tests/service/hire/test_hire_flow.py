@@ -2,8 +2,17 @@
 """M2 入职（hire）验收：主数据落账 + 编制校验 + 投影 + 事件 + 旅程。"""
 import unittest
 
+import pytest
+
 from meta.services import employee_lifecycle_service as lifecycle
 from meta.tests.factories import _hcm_helpers as hcm
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestHireFlow(unittest.TestCase):

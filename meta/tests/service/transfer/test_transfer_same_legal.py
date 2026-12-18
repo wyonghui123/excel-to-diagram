@@ -2,8 +2,17 @@
 """M2 同法人调动验收：结束旧主职 + 新主职 + 投影切换 + 事件。"""
 import unittest
 
+import pytest
+
 from meta.services import employee_lifecycle_service as lifecycle
 from meta.tests.factories import _hcm_helpers as hcm
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestTransferSameLegal(unittest.TestCase):

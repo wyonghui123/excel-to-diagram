@@ -386,14 +386,21 @@ def _try_query(ds, sql: str, params=None):
         return None
 
 
+def _null_safe(col: str, value: Any):
+    """可空列等值条件：None → IS NULL，否则 = ?（兼容 PG 不支持 ``IS ?``）。"""
+    if value is None:
+        return '{0} IS NULL'.format(col), []
+    return '{0} = ?'.format(col), [value]
+
+
 def _target_relation_id(ds, source_relation: Dict[str, Any], target_id: Any):
     """同角色 + 同法人域（le_org_id）的目标 party_relation id；不存在则 None。"""
+    org_cond, org_params = _null_safe('le_org_id', source_relation.get('le_org_id'))
     rows = _try_query(
         ds,
         'SELECT id FROM party_relations WHERE party_id = ? AND role = ? '
-        'AND le_org_id IS ?',
-        [target_id, source_relation.get('role'),
-         source_relation.get('le_org_id')])
+        'AND ' + org_cond,
+        [target_id, source_relation.get('role')] + org_params)
     return rows[0]['id'] if rows else None
 
 
@@ -410,32 +417,37 @@ def _detect_reference_conflict(ds, table: str, column: str, row: Dict[str, Any],
         return 'target_account_exists' if hit else ''
 
     if table == 'party_addresses':
+        a_cond, a_params = _null_safe('address_id', row.get('address_id'))
+        r_cond, r_params = _null_safe('role', row.get('role'))
         hit = _try_query(
             ds,
             'SELECT id FROM party_addresses WHERE party_id = ? '
-            'AND address_id IS ? AND role IS ?',
-            [target_id, row.get('address_id'), row.get('role')])
+            'AND ' + a_cond + ' AND ' + r_cond,
+            [target_id] + a_params + r_params)
         if hit:
             return 'duplicate_address_role'
         is_default = str(row.get('is_default') or '').lower() in ('1', 'true')
         if is_default and str(row.get('status') or 'active') == 'active':
+            role_cond, role_params = _null_safe('role', row.get('role'))
             hit = _try_query(
                 ds,
-                "SELECT id FROM party_addresses WHERE party_id = ? AND role IS ? "
-                "AND is_default = 1 AND status = 'active'",
-                [target_id, row.get('role')])
+                "SELECT id FROM party_addresses WHERE party_id = ? AND "
+                + role_cond + " AND is_default = 1 AND status = 'active'",
+                [target_id] + role_params)
             if hit:
                 return 'default_address_conflict'
         return ''
 
     if table == 'party_tax_registrations':
+        c_cond, c_params = _null_safe('country_id', row.get('country_id'))
+        t_cond, t_params = _null_safe('tax_type', row.get('tax_type'))
+        n_cond, n_params = _null_safe(
+            'registration_number', row.get('registration_number'))
         hit = _try_query(
             ds,
             'SELECT id FROM party_tax_registrations WHERE party_id = ? '
-            'AND country_id IS ? AND tax_type IS ? '
-            'AND registration_number IS ?',
-            [target_id, row.get('country_id'), row.get('tax_type'),
-             row.get('registration_number')])
+            'AND ' + c_cond + ' AND ' + t_cond + ' AND ' + n_cond,
+            [target_id] + c_params + t_params + n_params)
         return 'duplicate_tax_registration' if hit else ''
 
     return ''
@@ -555,8 +567,13 @@ def _detect_person_conflict(ds, table: str, column: str,
     keys = PERSON_CONFLICT_KEYS.get(table)
     if not keys or any(key not in row for key in keys):
         return ''
-    condition = ' AND '.join('{0} IS ?'.format(key) for key in keys)
-    params = [target_id] + [row.get(key) for key in keys]
+    conds, key_params = [], []
+    for key in keys:
+        cond, extra = _null_safe(key, row.get(key))
+        conds.append(cond)
+        key_params.extend(extra)
+    condition = ' AND '.join(conds)
+    params = [target_id] + key_params
     hit = _try_query(
         ds,
         'SELECT id FROM {0} WHERE {1} = ? AND {2}'.format(table, column, condition),

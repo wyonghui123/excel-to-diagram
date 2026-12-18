@@ -10,8 +10,15 @@
 """
 
 import os
-import sqlite3
 from decimal import Decimal
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -41,7 +48,7 @@ CREATE TABLE sla_coverages (id INTEGER PRIMARY KEY);
 
 
 def _ds(schema=SCHEMA, **row):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.executescript(schema)
     values = dict(row)
     coverage_id = values.pop('id', 1)

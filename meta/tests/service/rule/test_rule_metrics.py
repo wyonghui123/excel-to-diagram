@@ -8,15 +8,28 @@
 """
 
 import os
-import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 from meta.core.rule_declaration_validator import validate_metric_definitions
 from meta.core.rule_metrics import (
@@ -214,7 +227,7 @@ class _MemDS:
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     yield connection
     connection.close()

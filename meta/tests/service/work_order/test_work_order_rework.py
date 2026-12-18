@@ -9,13 +9,27 @@
 """
 
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 from meta.services.work_order_service import (
     WorkOrderError,
@@ -29,7 +43,7 @@ SOURCE_WO = 900
 
 def _db():
     """生产工单最小库：work_orders 补 item_id / planned_qty，并种一张原工单。"""
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.execute('ALTER TABLE work_orders ADD COLUMN item_id INTEGER')
     conn.execute('ALTER TABLE work_orders ADD COLUMN planned_qty REAL')

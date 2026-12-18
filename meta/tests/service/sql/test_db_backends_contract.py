@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 后端契约测试，需同时断言 SQLite/PG 方言差异与兼容对象
 """多后端契约模块测试（Phase 1.5 P0 / G1.5）。
 
 依据: docs/specs/spec-tenant-pg-rls-2026-12-16/spec.md §3.10 #16、§3.11.1、§3.12、Phase 1.5

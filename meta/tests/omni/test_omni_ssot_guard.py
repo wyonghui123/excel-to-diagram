@@ -14,6 +14,13 @@ from meta.migrations import v586__omni_policy_metadata as v586
 from meta.migrations import v587__ecommerce_channel_metadata as v587
 from meta.migrations import v588__omni_fulfillment_seed as v588
 from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -928,9 +935,8 @@ def test_m1_guard_retail_order_domain_never_reads_member_attributions():
 
 def test_m1_guard_member_attributions_append_only_triggers():
     """M1 守卫: member_attributions 存在 append-only BEFORE UPDATE/DELETE 触发器。"""
-    import sqlite3
     from meta.migrations import v595__omni_member_attribution as v595
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     try:
         for sql in list(v595.TABLE_SQLS) + list(v595.INDEX_SQLS):
             conn.execute(sql)
@@ -945,9 +951,13 @@ def test_m1_guard_member_attributions_append_only_triggers():
         for statement in (
                 "UPDATE member_attributions SET reason = 'x' WHERE biz_key = 'k1'",
                 "DELETE FROM member_attributions WHERE biz_key = 'k1'"):
-            with pytest.raises(sqlite3.IntegrityError) as caught:
+            raised = None
+            try:
                 conn.execute(statement)
-            assert 'append-only' in str(caught.value)
+            except Exception as exc:  # noqa: BLE001 - PG 为 RaiseException，SQLite 为 IntegrityError
+                raised = exc
+            assert raised is not None
+            assert 'append-only' in str(raised)
     finally:
         conn.close()
     v595_text = (REPO_ROOT / 'meta' / 'migrations' /
@@ -955,3 +965,9 @@ def test_m1_guard_member_attributions_append_only_triggers():
     assert 'BEFORE UPDATE ON member_attributions' in v595_text
     assert 'BEFORE DELETE ON member_attributions' in v595_text
     assert 'member_attributions is append-only' in v595_text
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

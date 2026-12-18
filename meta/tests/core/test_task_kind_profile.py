@@ -4,7 +4,8 @@
 覆盖：来源类型解析、缺表/空参放行、未知/停用拒绝、空 allowed 放行、
 非法来源拒绝、``project_task`` 需求类语义、``EXECUTION_KERNEL_V2`` 回滚。
 """
-import sqlite3
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,16 @@ from meta.core.task_kind_profile import (
     is_demand_task_kind,
     parse_allowed_doc_ref_types,
 )
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 _DDL = (
     'CREATE TABLE task_kind_profiles ('
@@ -29,7 +39,8 @@ _DDL = (
 
 
 def _ds(rows=(), ddl=_DDL):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='task_kind_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'task_kind.db'))
     if ddl:
         conn.executescript(ddl)
     ds = MemDataSource(conn)

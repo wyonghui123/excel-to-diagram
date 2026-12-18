@@ -10,7 +10,14 @@
   · get_period_summary 读回、OPEN 行升级为 CLOSED
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -119,7 +126,7 @@ CREATE TABLE comp_time_ledgers (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.row_factory = None
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO attendance_work_time_systems "
@@ -277,3 +284,9 @@ def test_open_row_is_updated_not_duplicated(conn):
         'SELECT COUNT(*) FROM attendance_period_summaries '
         'WHERE tenant_id = 1 AND employee_id = ?', (EMPLOYEE_ID,)).fetchone()[0]
     assert count == 1
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

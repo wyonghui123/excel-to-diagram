@@ -19,6 +19,13 @@ from meta.services.receipt_service import ReceiptError, ReceiptService
 from meta.tests import inventory_test_doubles as inv
 from meta.tests import receipt_test_doubles as rt
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 DOC_TYPE_STD = 1
 DOC_TYPE_RED = 2
 ORG_ID = 1

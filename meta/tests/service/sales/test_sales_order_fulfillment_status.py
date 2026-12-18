@@ -13,8 +13,14 @@
 
 import importlib.util
 import os
-import sqlite3
 from pathlib import Path
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 # 本文件用内存 SQLite（:memory:）验证派生 SQL 与迁移回填 SQL 同构，
 # 不触碰真实库；因此绕开 conftest 的 raw SQL 拦截
@@ -99,7 +105,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     create_audit_logs(conn)
     return conn
@@ -140,18 +146,32 @@ def _value(conn, sql, params=None):
     return conn.execute(sql, list(params or [])).fetchone()[0]
 
 
+def _shift_hours(base, offset):
+    """把 YYYY-MM-DD HH:MM:SS 文本按 SQLite 风格 modifier（如 '-2 hours'）平移。"""
+    if not offset:
+        return base
+    from datetime import datetime, timedelta
+    parts = str(offset).strip().split()
+    if len(parts) != 2:
+        return base
+    value = int(parts[0])
+    unit = parts[1].lower().rstrip('s')
+    delta = timedelta(**{unit + 's': value})
+    return (datetime.strptime(base, '%Y-%m-%d %H:%M:%S') + delta).strftime(
+        '%Y-%m-%d %H:%M:%S')
+
+
 def _audit_time(conn, offset=''):
     """生产口径：audit.created_at 是**本地时间**明文（框架 datetime.now().isoformat）。"""
-    if offset:
-        return _value(conn, "SELECT datetime('now','localtime','%s')" % offset)
-    return _value(conn, "SELECT datetime('now','localtime')")
+    from datetime import datetime
+    return _shift_hours(datetime.now().strftime('%Y-%m-%d %H:%M:%S'), offset)
 
 
 def _derived_time(conn, offset=''):
     """服务层口径：fulfillment_derived_at 是 **UTC** 明文（datetime('now')）。"""
-    if offset:
-        return _value(conn, "SELECT datetime('now','%s')" % offset)
-    return _value(conn, "SELECT datetime('now')")
+    from datetime import datetime, timezone
+    base = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+    return _shift_hours(base, offset)
 
 
 def _add_audit(conn, audit_id, object_type, object_id, created_at,
@@ -702,3 +722,9 @@ def test_cascade_cancel_keeps_completed_schedules():
                         'WHERE id = 1') == 'completed'
     assert _value(conn, 'SELECT status FROM sales_order_schedules '
                         'WHERE id = 2') == 'cancelled'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

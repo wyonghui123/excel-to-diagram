@@ -76,6 +76,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -84,6 +85,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 SQL_RE = re.compile(
     r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|"
@@ -165,7 +168,27 @@ CHECKS = {
     "raises-broad": ("medium", "pytest.raises(Exception) 未收窄异常类型：真实缺陷也会被当作预期错误放行"),
     "real-db-dependency": ("medium", "测试直连开发库 architecture.db：数据漂移/并发写入导致假通过或顺序依赖"),
     "status-any": ("low", "期望状态码集合 >=4 且跨 2xx/4xx：成功与失败都算通过，用例失去判别力"),
+    "sqlite-only-pattern": (
+        "medium",
+        "SQLite 专有测试写法（sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等）："
+        "非 SQLite 后端不可运行；确为方言翻译类测试时文件头加 ALLOW_SQLITE_SYNTAX + 理由",
+    ),
 }
+
+
+def _sqlite_only_pattern_hits(text):
+    """[P1-7] 按 db_backends.SQLITE_ONLY_PATTERNS 扫描文本；每个模式只回报首个命中行。"""
+    from meta.core import db_backends as _db
+
+    results = []
+    lines = text.splitlines()
+    for pattern in _db.SQLITE_ONLY_PATTERNS:
+        pattern_re = re.compile(pattern["regex"])
+        for idx, line in enumerate(lines, 1):
+            if pattern_re.search(line):
+                results.append((idx, pattern["id"], pattern["reason"]))
+                break
+    return results
 
 
 def _dotted(node):
@@ -922,7 +945,7 @@ def scan_quarantine(path):
     return findings
 
 
-def scan(files, strict=False):
+def scan(files, strict=False, sqlite_patterns=False):
     findings = []
     test_defs = defaultdict(list)
     content_hash = defaultdict(list)
@@ -944,8 +967,15 @@ def scan(files, strict=False):
         allow_broad = "ALLOW_BROAD_RAISES" in text
         allow_real_db = "ALLOW_REAL_DB" in text
         allow_wide = "ALLOW_WIDE_STATUS" in text
+        allow_sqlite_syntax = "ALLOW_SQLITE_SYNTAX" in text
         has_shared_app = "get_shared_app" in text or "shared" in text
         has_marker = False
+
+        if sqlite_patterns and not allow_sqlite_syntax:
+            for lineno, pattern_id, reason in _sqlite_only_pattern_hits(text):
+                findings.append(Finding(
+                    rel, lineno, "sqlite-only-pattern",
+                    f"{pattern_id}: {reason}（非 SQLite 后端模式 lint）"))
 
         try:
             tree = ast.parse(text, filename=str(path))
@@ -1366,6 +1396,10 @@ def main(argv=None):
                         metavar="BASE",
                         help="只扫相对 BASE（默认 HEAD，即未提交改动）有变更的测试文件；"
                              "配合 --baseline 实现「改动文件内不得新增问题」，供 pre-commit 用")
+    parser.add_argument("--sqlite-patterns", action="store_true",
+                        help="[P1-7] 非 SQLite 后端模式 lint：按 db_backends.SQLITE_ONLY_PATTERNS "
+                             "检出 sqlite3 直连/PRAGMA/sqlite_master/AUTOINCREMENT/datetime('now') 等"
+                             "（TEST_DB_BACKEND 为非 sqlite 时默认开启）")
     args = parser.parse_args(argv)
 
     root = (Path(args.root) if args.root else REPO_ROOT / "meta" / "tests").resolve()
@@ -1382,7 +1416,10 @@ def main(argv=None):
             total = len(files)
             files = [p for p in files if p.resolve() in changed]
             print(f"[changed] 相对 {args.changed} 有改动：{len(files)}/{total} 个测试文件")
-    findings, file_count, test_count = scan(files, strict=args.strict)
+    env_backend = os.environ.get("TEST_DB_BACKEND", "").strip().lower()
+    sqlite_patterns = args.sqlite_patterns or env_backend not in ("", "sqlite")
+    findings, file_count, test_count = scan(
+        files, strict=args.strict, sqlite_patterns=sqlite_patterns)
     # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
     if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():
         findings.extend(scan_quarantine(QUARANTINE_FILE))

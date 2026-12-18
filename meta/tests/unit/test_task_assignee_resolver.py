@@ -10,13 +10,27 @@ position_hierarchy / expression / initiator_choice；空池原因；
 import json
 import os
 import re
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 from meta.core import task_assignee_resolver as resolver
 from meta.services.approval_task_service import ApprovalTaskService
@@ -72,7 +86,7 @@ class _DS:
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     _seed(connection)
     yield connection
@@ -307,7 +321,7 @@ def test_unsupported_type_reports_reason(ds):
 # ───────────────────────── 接入建任务 ─────────────────────────
 
 def _build_task_db():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA + _TASK_SCHEMA)
     _seed(connection)
     connection.execute(
@@ -475,7 +489,7 @@ def renamed_ds():
                     _field('status', 'status')]),
     })
 
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_RENAMED_SCHEMA)
     _seed_renamed(connection)
     data_source = _DS(connection)

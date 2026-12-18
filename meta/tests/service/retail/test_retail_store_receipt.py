@@ -9,9 +9,15 @@
 收货数量事实仍在 receipts / receipt_lines，本表只存店侧确认与差异。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -75,7 +81,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 
 def _build_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(LOCATIONS_DDL)
     conn.execute(RECEIPTS_DDL)
     conn.execute(TASKS_DDL)
@@ -192,3 +198,9 @@ def test_dispute_task_is_idempotent_by_origin_key(env):
         env['service'].require_receipt(RECEIPT_POSTED_ID), 1, 0, 'tester')
     assert again == first['dispute_task_id']
     assert len(_task_rows(env)) == 1
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

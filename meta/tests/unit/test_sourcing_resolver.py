@@ -59,18 +59,24 @@ DDL = [
     " dest_org_id INTEGER, dest_location_id INTEGER,"
     " specificity_rank INTEGER, seq INTEGER, effectivity_start TEXT,"
     " effectivity_end TEXT, status TEXT, created_at TEXT, updated_at TEXT)",
-    "CREATE TABLE sourcing_mode_policies (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+    "CREATE TABLE sourcing_mode_policies (id INTEGER PRIMARY KEY,"
     " item_group_id INTEGER, item_id INTEGER, org_id INTEGER, mode TEXT,"
     " status TEXT, created_at TEXT, updated_at TEXT)",
 ]
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / "sourcing.db"))
+    adapter = _tds.make_ds(tmp_path, "sourcing.db")
     for ddl in DDL:
         adapter.execute(ddl)
     yield adapter

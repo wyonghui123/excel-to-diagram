@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 仅在 SQLite 后端运行（已登记 SQLITE_ONLY_TESTS），内存 sqlite3 自建权限表
 # ALLOW_RAW_SQL: 本文件为架构守卫，需构造权限表并按迁移播种结果校验派生权限码
 """PII 揭示目标元数据化守卫（spec D-PT-07）。
 

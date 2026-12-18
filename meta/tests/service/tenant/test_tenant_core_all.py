@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 用例在 tmp_path 临时库自建表与种子（不触碰共享库）
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 租户核心用例含 SQLite 方言/兼容视图断言（双后端可运行）
 """租户核心契约（分类 / fail-closed 上下文 / 迁移 / 改写器）合并测试
 
 合并来源（断言原样保留，仅共享 import / 常量 / helper / fixture）：

@@ -12,7 +12,15 @@ from meta.core.key_template_engine import (
     SequenceEngine,
     KeyTemplateEngine,
 )
-from meta.core.datasource import get_data_source
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
+from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 
 class TestKeyTemplateParser:
@@ -184,7 +192,7 @@ class TestSequenceEngine:
 
     def setup_method(self):
         self.db_path = os.path.join(tempfile.gettempdir(), f"test_kt_{os.getpid()}.db")
-        self.ds = get_data_source("sqlite", database=self.db_path)
+        self.ds = _tds.make_ds(Path(tempfile.mkdtemp(prefix='kt_')), 'kt.db')
         self.engine = SequenceEngine(self.ds)
 
     def teardown_method(self):
@@ -236,7 +244,7 @@ class TestKeyTemplateEngine:
 
     def setup_method(self):
         self.db_path = os.path.join(tempfile.gettempdir(), f"test_kt_engine_{os.getpid()}.db")
-        self.ds = get_data_source("sqlite", database=self.db_path)
+        self.ds = _tds.make_ds(Path(tempfile.mkdtemp(prefix='kt_engine_')), 'kt_engine.db')
         self.engine = KeyTemplateEngine(self.ds)
 
     def teardown_method(self):

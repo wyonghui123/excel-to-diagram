@@ -40,6 +40,8 @@ _SYSTEM_TABLES = frozenset({
     'pii_export_tokens',
     # [PII P1-e 2026-12-07] 存量加密回填状态（平台表 / 无 YAML schema）
     'pii_backfill_state',
+    # 平台异常队列（v421 物理表 / 无 YAML schema）
+    'hu_exceptions',
     'sqlite_master', 'sqlite_sequence',
 })
 

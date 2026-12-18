@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 #: 平台保留事件名（§9.7 规范 4；由 BoStatusInterceptor 专属处理）
 BO_STATUS_CHANGED = "bo.status_changed"
 
-#: 约定：BO 的状态列名为 `status`（与 apps/warehouse/app.yaml 的
+#: 约定：BO 的状态列名为 `status`（与 meta/tests/fixtures/apps/warehouse/app.yaml 的
 #: `condition: "status == 'shipped'"` 同一约定）
 STATUS_FIELD = "status"
 

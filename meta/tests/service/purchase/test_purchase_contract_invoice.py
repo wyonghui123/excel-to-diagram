@@ -13,7 +13,14 @@
 """
 
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -59,7 +66,7 @@ def _build(contract_status='active', schedule_status='planned',
            milestone='advance', ratio=None, planned_qty=None,
            unit_price=100.0, contract_qty=10.0, line_net_amount=None,
            tax_code_id=None, with_type=True, supplier_account_id=5):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     create_tables(conn, _SNAPSHOT_TABLES)
     conn.executescript(_TRACKING_DDL)
     conn.executemany(
@@ -257,3 +264,9 @@ def test_schedule_not_found():
 
     assert result['success'] is False
     assert result['code'] == 'SCHEDULE_NOT_FOUND'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

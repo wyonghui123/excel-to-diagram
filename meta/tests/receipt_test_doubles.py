@@ -4,7 +4,11 @@
 只供 meta/tests/test_receipt_*.py 使用；不触碰真实库。
 """
 
-import sqlite3
+import tempfile
+from pathlib import Path
+
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 SCHEMA = """
 CREATE TABLE purchase_orders (
@@ -289,7 +293,11 @@ class _Tx:
 
     def __enter__(self):
         if not self.ds.conn.in_transaction:
-            self.ds.conn.execute('BEGIN IMMEDIATE')
+            starter = getattr(self.ds.conn, 'begin_transaction', None)
+            if callable(starter):
+                starter()
+            else:
+                self.ds.conn.execute('BEGIN IMMEDIATE')
             self.owned = True
         return self
 
@@ -351,7 +359,8 @@ class MemDS:
 def build_db():
     # isolation_level=None = 自动提交：避免测试里的裸 INSERT/UPDATE 留下未提交
     # 事务，被 NumberSequenceEngine 判为「取号嵌在调用方事务内」而拒绝。
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
     conn.executescript(SCHEMA)
     conn.commit()
     return conn

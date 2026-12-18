@@ -16,10 +16,17 @@
 （conftest 的裸 SQL 门控白名单目录），本文件不含裸 SQL DML。
 """
 import inspect
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +49,7 @@ from meta.tests.factories._customer_sales_org_helpers import (
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     create_tables(c)
     yield c
     c.close()

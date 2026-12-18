@@ -5,11 +5,19 @@
 """
 import pytest
 
+from meta.core.tenant_context import tenant_scope
+
 pytestmark = pytest.mark.unit
 
 from meta.core import document_qr
 from meta.core import document_verify_code as codes
 from meta.core import payload_schema
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
 
 
 # ------------------------------------------------------------------ 核验码

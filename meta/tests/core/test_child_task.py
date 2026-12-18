@@ -6,7 +6,8 @@
 factory 缺失时只复用 / 重放不新增 / 非法参数 / 不提交事务。
 """
 
-import sqlite3
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +15,16 @@ pytestmark = pytest.mark.unit
 
 from meta.core.child_task import ensure_task
 from meta.core.task_kind_profile import TaskKindProfileError
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 _DDL = (
     'CREATE TABLE tasks ('
@@ -27,7 +37,8 @@ _KEY = {'type': 'approval', 'doc_ref_type': 'work_order', 'doc_ref_id': '1'}
 
 
 def _ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='child_task_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'child_task.db'))
     conn.executescript(_DDL)
     return MemDataSource(conn)
 
@@ -184,9 +195,12 @@ def test_非法参数被拒():
 
 def test_不提交事务():
     ds = _ds()
-    with ds.transaction():
+    ds.conn.begin_transaction()
+    try:
         ensure_task(ds, key=_KEY, factory=_factory(), reuse='non_terminal')
         assert ds.in_transaction is True
+    finally:
+        ds.conn.commit()
     assert _count(ds) == 1
 
 
@@ -202,7 +216,8 @@ _PROFILE_DDL = (
 
 
 def _ds_with_profile():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='child_task_profile_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'child_task_profile.db'))
     conn.executescript(_DDL + ';\n' + _PROFILE_DDL)
     ds = MemDataSource(conn)
     ds.insert('task_kind_profiles', {

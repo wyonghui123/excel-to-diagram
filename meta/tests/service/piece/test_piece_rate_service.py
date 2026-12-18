@@ -18,7 +18,14 @@
   14 计件加班加成：按日/类型切分、倍率缺失 block、HOURLY_RATE 回滚开关、DRAFT 不计入
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -220,7 +227,7 @@ TENANT = 1
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     yield connection
     connection.close()
@@ -1300,3 +1307,9 @@ def test_list_warnings_normal_data_returns_zero(conn, monkeypatch):
     assert warnings == []
     assert save_piece_rate_warnings(conn, TENANT, 9, '2026-12-04', '2026-12-05',
                                     warnings) == 0
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -1,0 +1,742 @@
+# -*- coding: utf-8 -*-
+"""PostgreSQL 测试隔离 provider（由 meta.tests.test_db_support 按后端分派）。
+
+多后端契约真源：``meta/core/db_backends.py``（本模块不重复声明 env 名/兼容对象/DSN 守卫）。
+
+职责（均为 P0-1 约定的 provider 接口）：
+- :func:`preflight`：DSN/驱动/版本校验 + 清扫超过 TTL 的孤儿测试 schema；
+- :func:`make_ds`：每用例独立 schema（前缀取 profile.test_schema_prefix），适配器通过
+  ``options='-c search_path=<schema> -c statement_timeout=<ms>'`` 隔离；
+- :func:`make_seed`：会话级种子模板 schema（全量 YAML + PG 基线 + 迁移，内容哈希命名）；
+- :func:`clone_seed`：从模板 schema 克隆一份独立 schema（表结构/数据 + 视图）；
+- :func:`cleanup_all`：断连 → 断言 ``pg_stat_activity`` 无残留连接 → DROP SCHEMA；
+- :func:`prepare_test_backend`：测试入口启动准备钩子（DSN/驱动/版本/env 注入）；
+- :func:`wrap_platform_data_source`：单库语义下平台数据源与当前用例 PG 数据源同源
+  （禁止回落到全局 SQLite 单例）；
+- :func:`cleanup_case_state`：重置当前用例标记（供通用守卫 reset 调用）。
+"""
+
+from __future__ import annotations
+
+import atexit
+import hashlib
+import logging
+import os
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from meta.core import db_backends as _db
+
+logger = logging.getLogger(__name__)
+
+_TRACKED = []  # [(adapter, schema, app_name)]
+_ADMIN = None
+_ADMIN_KEY = None
+_PG_DS_USED = False  # 当前用例是否创建过 PG 数据源（make_ds / clone_seed）
+_ACTIVE_PG_DS = None  # 当前用例最近创建的 PG 数据源（单库语义下的平台库同源）
+
+_SCHEMA_CREATED_AT_RE = re.compile(r'created_at=([0-9T:\-+.]+)')
+
+
+# ---------------------------------------------------------------------------
+# 后端/环境解析（统一消费 db_backends）
+# ---------------------------------------------------------------------------
+def _profile():
+    return _db.get_profile(_db.BACKEND_PG)
+
+
+def _statements_timeout_ms() -> int:
+    raw = os.environ.get(_db.ENV_TEST_PG_STATEMENT_TIMEOUT_MS)
+    try:
+        value = int(raw) if raw not in (None, '') else _db.DEFAULT_PG_STATEMENT_TIMEOUT_MS
+    except (TypeError, ValueError):
+        value = _db.DEFAULT_PG_STATEMENT_TIMEOUT_MS
+    return max(0, value)
+
+
+def _schema_ttl_hours() -> float:
+    raw = os.environ.get(_db.ENV_TEST_PG_SCHEMA_TTL_HOURS)
+    try:
+        value = float(raw) if raw not in (None, '') else float(_db.DEFAULT_PG_SCHEMA_TTL_HOURS)
+    except (TypeError, ValueError):
+        value = float(_db.DEFAULT_PG_SCHEMA_TTL_HOURS)
+    return max(0.0, value)
+
+
+def _schema_prefix() -> str:
+    """[P1-4] 当前槽位的测试 schema 前缀（slot0='t_'，slotN='t_slotN_'）。"""
+    return _db.pg_slot_schema_prefix()
+
+
+def _app_name_base() -> str:
+    base = os.environ.get(_db.ENV_TEST_PG_APP_NAME) or _db.DEFAULT_PG_APP_NAME
+    worker = os.environ.get('PYTEST_XDIST_WORKER') or ('pid%s' % os.getpid())
+    slot = _db.resolve_slot_id()
+    return ('%s-%s-slot%d' % (base, worker, slot))[:52]
+
+
+def _dsn_parts() -> dict:
+    """解析并守卫 PG 测试 DSN（库名必须 ``_test`` 结尾，契约模块负责逃生口）。"""
+    dsn = os.environ.get(_db.ENV_TEST_PG_DSN)
+    if not dsn:
+        for alias in _db.ENV_TEST_PG_DSN_ALIASES:
+            dsn = os.environ.get(alias)
+            if dsn:
+                break
+    info = _db.validate_test_dsn(dsn)
+    info['application_name'] = _app_name_base() + '-admin'
+    return info
+
+
+def _admin():
+    """复用一个 autocommit 管理连接：建/删测试 schema、清扫孤儿、检查残留连接。"""
+    global _ADMIN, _ADMIN_KEY
+    parts = _dsn_parts()
+    key = (parts['dsn'], parts['application_name'], _statements_timeout_ms())
+    if _ADMIN is not None and (getattr(_ADMIN, 'closed', 0) or _ADMIN_KEY != key):
+        try:
+            _ADMIN.close()
+        except Exception:  # noqa: BLE001 - 重建连接失败不阻断
+            pass
+        _ADMIN = None
+    if _ADMIN is None:
+        import psycopg2
+
+        kwargs = {
+            'host': parts['host'],
+            'port': parts['port'],
+            'user': parts['user'],
+            'database': parts['database'],
+            'application_name': parts['application_name'],
+        }
+        if parts['password']:
+            kwargs['password'] = parts['password']
+        timeout_ms = _statements_timeout_ms()
+        if timeout_ms > 0:
+            kwargs['options'] = '-c statement_timeout=%d' % timeout_ms
+        conn = psycopg2.connect(**kwargs)
+        conn.autocommit = True
+        _ADMIN = conn
+        _ADMIN_KEY = key
+    return _ADMIN
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _created_at_iso() -> str:
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S+00:00')
+
+
+# ---------------------------------------------------------------------------
+# 预检：连通性/版本/孤儿 schema 清扫
+# ---------------------------------------------------------------------------
+def sweep_orphan_schemas() -> int:
+    """清扫前缀匹配且创建时间超过 TTL 的孤儿测试 schema（返回清理数量）。
+
+    仅清理带 ``meta_test_created_at`` 注释（本工具创建）的 schema；无注释的历史
+    遗留不自动删除，避免误删其他并发会话正在使用的 schema。
+    """
+    profile = _profile()
+    base_prefix = profile.test_schema_prefix or 't_'
+    prefix = _schema_prefix()
+    ttl_hours = _schema_ttl_hours()
+    if ttl_hours <= 0:
+        return 0
+    # slot0 的 't_' 前缀会匹配到其他槽位的 't_slotN_'，清扫时显式排除
+    other_slot_re = re.compile(r'^%s%s\d+_' % (re.escape(base_prefix), 'slot'))
+    like = prefix.replace('_', r'\_') + '%'
+    now = datetime.now(timezone.utc)
+    dropped = 0
+    cur = _admin().cursor()
+    try:
+        cur.execute(
+            "SELECT n.nspname, obj_description(n.oid, 'pg_namespace') "
+            "FROM pg_namespace n WHERE n.nspname LIKE %s ESCAPE '\\'",
+            (like,),
+        )
+        rows = cur.fetchall()
+        for name, comment in rows:
+            if prefix == base_prefix and other_slot_re.match(name):
+                continue
+            m = _SCHEMA_CREATED_AT_RE.search(comment or '')
+            if not m:
+                continue
+            try:
+                created = datetime.fromisoformat(m.group(1).replace('Z', '+00:00'))
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if (now - created).total_seconds() < ttl_hours * 3600:
+                continue
+            try:
+                cur.execute('DROP SCHEMA IF EXISTS %s CASCADE' % _quote_ident(name))
+                dropped += 1
+            except Exception as e:  # noqa: BLE001 - 单个孤儿清理失败不影响预检
+                logger.warning('清扫孤儿测试 schema 失败 %s: %s', name, e)
+    finally:
+        cur.close()
+    if dropped:
+        logger.info('已清扫 %d 个过期 PG 测试 schema', dropped)
+    return dropped
+
+
+def preflight() -> None:
+    """PG 后端启动预检：DSN 守卫、驱动可用、版本 ≥ min_version、清扫孤儿 schema。"""
+    parts = _dsn_parts()
+    profile = _profile()
+    cur = _admin().cursor()
+    try:
+        cur.execute('SHOW server_version_num')
+        row = cur.fetchone()
+        version_num = int(row[0]) if row else 0
+    finally:
+        cur.close()
+    min_version = profile.min_version or 0
+    if version_num < min_version * 10000:
+        raise RuntimeError(
+            'PostgreSQL >= %s required, got server_version_num=%s'
+            % (min_version, version_num)
+        )
+    if parts.get('non_test_acknowledged'):
+        logger.warning(
+            'PG_TEST_DSN_ALLOW_NON_TEST=1: 正在非 %s 库 %r 上运行 PG 测试（结果不可用于门禁）',
+            profile.test_dsn_suffix, parts['database'],
+        )
+    sweep_orphan_schemas()
+
+
+# ---------------------------------------------------------------------------
+# 隔离 schema 基础设施
+# ---------------------------------------------------------------------------
+def _schema_exists(schema: str) -> bool:
+    cur = _admin().cursor()
+    try:
+        cur.execute('SELECT 1 FROM pg_namespace WHERE nspname = %s', (schema,))
+        return cur.fetchone() is not None
+    finally:
+        cur.close()
+
+
+def _create_schema(schema: str) -> None:
+    cur = _admin().cursor()
+    try:
+        cur.execute('CREATE SCHEMA %s' % _quote_ident(schema))
+        cur.execute(
+            "COMMENT ON SCHEMA %s IS 'meta_test_created_at=%s'"
+            % (_quote_ident(schema), _created_at_iso())
+        )
+    finally:
+        cur.close()
+
+
+_DROP_BATCH_SIZE = 50
+
+
+def _schema_relations(schema: str, kinds) -> list:
+    cur = _admin().cursor()
+    try:
+        cur.execute(
+            'SELECT c.relname FROM pg_class c '
+            'JOIN pg_namespace n ON n.oid = c.relnamespace '
+            'WHERE n.nspname = %s AND c.relkind IN %s ORDER BY c.relname',
+            (schema, tuple(kinds)),
+        )
+        return [row[0] for row in cur.fetchall()]
+    finally:
+        cur.close()
+
+
+def _drop_schema(schema: str) -> None:
+    """删除隔离 schema。
+
+    不再对含数百张表的 schema 直接 ``DROP SCHEMA ... CASCADE``：单语句要为全部对象
+    加锁，实测会超出 max_locks_per_transaction（out of shared memory）。改为逐批
+    DROP VIEW / DROP TABLE（每语句自动提交后释放锁），最后 DROP SCHEMA 收尾
+    （兼容函数等少量残留对象）。
+    """
+    cur = _admin().cursor()
+    try:
+        for kinds, verb in ((('v',), 'VIEW'), (('m',), 'MATERIALIZED VIEW')):
+            for name in _schema_relations(schema, kinds):
+                cur.execute(
+                    'DROP %s IF EXISTS %s.%s CASCADE'
+                    % (verb, _quote_ident(schema), _quote_ident(name))
+                )
+        tables = _schema_relations(schema, ('r', 'p', 'f'))
+        for i in range(0, len(tables), _DROP_BATCH_SIZE):
+            batch = tables[i:i + _DROP_BATCH_SIZE]
+            cur.execute(
+                'DROP TABLE IF EXISTS %s CASCADE' % ', '.join(
+                    '%s.%s' % (_quote_ident(schema), _quote_ident(t)) for t in batch
+                )
+            )
+        cur.execute('DROP SCHEMA IF EXISTS %s CASCADE' % _quote_ident(schema))
+    finally:
+        cur.close()
+
+
+def _safe_drop_schema(schema: str) -> None:
+    """清理路径：删除失败只记录日志，不掩盖原始异常。"""
+    try:
+        _drop_schema(schema)
+    except Exception as e:  # noqa: BLE001 - 清理失败只记录
+        logger.warning('DROP SCHEMA %s failed: %s', schema, e)
+
+
+def _connect_adapter(schema: str):
+    """连接到指定隔离 schema（search_path + statement_timeout + 兼容对象）。"""
+    from meta.core.sql_adapters import PostgreSQLAdapter
+
+    parts = _dsn_parts()
+    app_name = '%s-%s' % (_app_name_base(), schema[-12:])
+    adapter = PostgreSQLAdapter()
+    timeout_ms = _statements_timeout_ms()
+    options = '-c search_path=%s' % schema
+    if timeout_ms > 0:
+        options += ' -c statement_timeout=%d' % timeout_ms
+    ok = adapter.connect(
+        host=parts['host'],
+        port=parts['port'],
+        user=parts['user'],
+        password=parts['password'],
+        database=parts['database'],
+        options=options,
+        application_name=app_name,
+    )
+    if not ok:
+        raise RuntimeError('PG 测试适配器连接失败')
+    if _db.test_compat_enabled():
+        _install_pg_compat(adapter)
+    return adapter, app_name
+
+
+def _install_pg_compat(adapter) -> None:
+    """安装测试 schema 兼容对象（清单真源 db_backends.TEST_COMPAT_OBJECTS）。"""
+    for obj in _db.TEST_COMPAT_OBJECTS:
+        if obj.get('backend') not in (None, _db.BACKEND_PG):
+            continue
+        try:
+            adapter.execute(obj['statement'])
+        except Exception as e:  # noqa: BLE001 - 兼容对象失败不阻断基础用例
+            logger.warning('PG 测试兼容对象 %s 创建失败: %s', obj.get('name'), e)
+
+
+def _create_case_schema():
+    """创建一份用例级隔离 schema 并返回 (adapter, schema, app_name)。"""
+    global _PG_DS_USED, _ACTIVE_PG_DS
+    prefix = _schema_prefix()
+    schema = prefix + uuid.uuid4().hex[:12]
+    _create_schema(schema)
+    try:
+        adapter, app_name = _connect_adapter(schema)
+    except Exception:
+        _safe_drop_schema(schema)
+        raise
+    _TRACKED.append((adapter, schema, app_name))
+    _ACTIVE_PG_DS = adapter
+    _PG_DS_USED = True
+    return adapter, schema, app_name
+
+
+# ---------------------------------------------------------------------------
+# 测试数据源工厂
+# ---------------------------------------------------------------------------
+def make_ds(tmp_path, filename: str):
+    """返回一个绑定独立 PG schema 的测试数据源。"""
+    adapter, _schema, _app_name = _create_case_schema()
+    return adapter
+
+
+# ---------------------------------------------------------------------------
+# 会话级种子模板 + 用例克隆（P0-2 / P0-3）
+# ---------------------------------------------------------------------------
+def _seed_content_hash() -> str:
+    """种子模板内容哈希：YAML + 迁移 + 构建器 + PG 基线快照变化即失效。"""
+    root = Path(__file__).resolve().parents[2]
+    h = hashlib.sha256()
+    for sub, pattern in (
+            ('meta/schemas', '*.yaml'),
+            ('meta/migrations', '*.py'),
+            ('meta/core', 'schema_generator.py'),
+            ('meta/core', 'migration_runner.py'),
+            ('meta/schemas', 'generated_schema_pg.sql')):
+        for p in sorted((root / sub).glob(pattern)):
+            h.update(p.name.encode('utf-8'))
+            h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def make_seed(request=None):
+    """构建/复用会话级模板 schema（全量 YAML + PG 基线 + 迁移），返回种子句柄。"""
+    prefix = _schema_prefix()
+    digest = _seed_content_hash()
+    target = '%sseed_%s' % (prefix, digest)
+    if not _schema_exists(target):
+        staging = '%sseedbuild_%s' % (prefix, uuid.uuid4().hex[:8])
+        _create_schema(staging)
+        adapter = None
+        try:
+            adapter, _app_name = _connect_adapter(staging)
+            from meta.core.migration_runner import run_all_migrations
+            from meta.core.tenant_context import tenant_scope
+
+            with tenant_scope(1):
+                # PG 种子 = 迁移路径：装载 PG 基线快照（全量 CREATE TABLE → 索引/视图 →
+                # ALTER TABLE ADD FOREIGN KEY）后执行 > PG_LEGACY_MAX_VERSION 的待执行迁移。
+                # 不走 sync_schema_from_meta 建表：其内联外键按 hierarchy_level 排序，
+                # 无法满足 PG 的前向引用校验（基线快照的 FK 已是后置 ALTER）。
+                run_all_migrations(adapter)
+        except Exception:
+            if adapter is not None:
+                try:
+                    adapter.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            _safe_drop_schema(staging)
+            raise
+        else:
+            adapter.disconnect()
+        cur = _admin().cursor()
+        try:
+            cur.execute(
+                'ALTER SCHEMA %s RENAME TO %s'
+                % (_quote_ident(staging), _quote_ident(target))
+            )
+        except Exception:
+            # 并发 worker 已建成同名模板 → 丢弃本次 staging；否则向上抛
+            _safe_drop_schema(staging)
+            if not _schema_exists(target):
+                raise
+        finally:
+            cur.close()
+    return {'backend': _db.BACKEND_PG, 'schema': target}
+
+
+def _template_tables(template: str):
+    cur = _admin().cursor()
+    try:
+        cur.execute(
+            'SELECT tablename FROM pg_tables WHERE schemaname = %s ORDER BY tablename',
+            (template,),
+        )
+        return [row[0] for row in cur.fetchall()]
+    finally:
+        cur.close()
+
+
+def _reset_identity_sequences(adapter, schema: str, tables) -> None:
+    """克隆后把自增序列推进到 MAX(id)+1，避免后续默认插入撞已复制主键。"""
+    for tbl in tables:
+        q = _quote_ident(tbl)
+        cur = adapter.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = %s "
+            "AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')",
+            [schema, tbl],
+        )
+        cols = [row[0] for row in cur.fetchall()]
+        for col in cols:
+            seq_cur = adapter.execute(
+                'SELECT pg_get_serial_sequence(%s, %s)',
+                ['%s.%s' % (schema, tbl), col],
+            )
+            row = seq_cur.fetchone()
+            seq = row[0] if row else None
+            if not seq:
+                continue
+            adapter.execute(
+                'SELECT setval(%s, COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)'
+                % ('%s', _quote_ident(col), q),
+                [seq],
+            )
+
+
+def _template_views(template: str):
+    cur = _admin().cursor()
+    try:
+        cur.execute(
+            'SELECT viewname, definition FROM pg_views '
+            'WHERE schemaname = %s ORDER BY viewname',
+            (template,),
+        )
+        return [(row[0], row[1]) for row in cur.fetchall()]
+    finally:
+        cur.close()
+
+
+def _copy_views(adapter, template: str, schema: str) -> None:
+    """把模板 schema 的视图复制到用例 schema（剥离模板 schema 限定符）。"""
+    views = _template_views(template)
+    if not views:
+        return
+    qualified = (_quote_ident(template) + '.', template + '.')
+    pending = []
+    for name, definition in views:
+        body = definition or ''
+        for prefix in qualified:
+            body = body.replace(prefix, '')
+        pending.append((name, body))
+    # 视图间可能有依赖：按轮次重试直到全部创建或无法推进
+    last_error = None
+    while pending:
+        failed = []
+        progressed = False
+        for name, body in pending:
+            try:
+                adapter.execute(
+                    'CREATE OR REPLACE VIEW %s AS %s'
+                    % (_quote_ident(name), body)
+                )
+                progressed = True
+            except Exception as e:  # noqa: BLE001 - 依赖未就绪时下一轮重试
+                failed.append((name, body))
+                last_error = e
+        if not progressed:
+            raise RuntimeError(
+                'PG 种子克隆创建视图失败（%d 个未创建，首个错误: %s）'
+                % (len(failed), last_error)
+            )
+        pending = failed
+
+
+def clone_seed(source, tmp_path):
+    """按 D-1 方案 B：从模板 schema 克隆一份用例独立 schema 并返回 TestDatabase。"""
+    template = source['schema'] if isinstance(source, dict) else str(source)
+    if not _schema_exists(template):
+        raise RuntimeError('PG 种子模板 schema 不存在: %s' % template)
+    adapter, schema, _app_name = _create_case_schema()
+    try:
+        tables = _template_tables(template)
+        from meta.core.tenant_context import tenant_scope
+
+        # 逐句自动提交（不用单个大事务）：527 张表 + 索引一次事务会超出
+        # max_locks_per_transaction，导致后续 DROP SCHEMA 报 out of shared memory。
+        with tenant_scope(1):
+            for tbl in tables:
+                q = _quote_ident(tbl)
+                adapter.execute(
+                    'CREATE TABLE %s (LIKE %s.%s INCLUDING ALL)'
+                    % (q, _quote_ident(template), q)
+                )
+                adapter.execute(
+                    'INSERT INTO %s SELECT * FROM %s.%s'
+                    % (q, _quote_ident(template), q)
+                )
+        _reset_identity_sequences(adapter, schema, tables)
+        _copy_views(adapter, template, schema)
+    except Exception:
+        try:
+            adapter.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _TRACKED.remove((adapter, schema, _app_name))
+        except ValueError:
+            pass
+        _safe_drop_schema(schema)
+        raise
+    from meta.tests.test_db_support import TestDatabase
+    return TestDatabase.from_ds(adapter)
+
+
+# ---------------------------------------------------------------------------
+# 清理
+# ---------------------------------------------------------------------------
+def _wait_backends_gone(cur, app_name: str, timeout: float = 2.0) -> list:
+    """轮询等待指定 application_name 的连接全部退出；返回残留 pid 列表。"""
+    deadline = time.time() + timeout
+    while True:
+        cur.execute(
+            'SELECT pid FROM pg_stat_activity WHERE application_name = %s '
+            'AND pid <> pg_backend_pid()',
+            (app_name,),
+        )
+        pids = [row[0] for row in cur.fetchall()]
+        if not pids or time.time() >= deadline:
+            return pids
+        time.sleep(0.05)
+
+
+def cleanup_all() -> None:
+    """用例结束清理：断连 → 断言连接回收 → 删除隔离 schema。"""
+    global _TRACKED, _ACTIVE_PG_DS, _PG_DS_USED
+    items, _TRACKED = _TRACKED, []
+    _ACTIVE_PG_DS = None
+    _PG_DS_USED = False
+    if not items:
+        return
+    errors = []
+    for adapter, _schema, _app_name in items:
+        try:
+            adapter.disconnect()
+        except Exception as e:  # noqa: BLE001 - 记录后继续清理其余 schema
+            errors.append('disconnect failed: %s' % e)
+    # 列探针缓存按表名缓存，跨 schema 用例之间清空，避免命中上一用例残留
+    try:
+        import meta.core.sql_adapters as sa
+
+        with sa._table_columns_lock:
+            sa._table_columns_cache.clear()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from meta.core.tenant_sql_guard import reset_tenant_column_cache
+
+        reset_tenant_column_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        cur = _admin().cursor()
+        try:
+            for _adapter, schema, app_name in items:
+                leaked = _wait_backends_gone(cur, app_name)
+                if leaked:
+                    errors.append(
+                        '连接未回收 (application_name=%s, pids=%s)' % (app_name, leaked)
+                    )
+                    try:
+                        cur.execute(
+                            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
+                            'WHERE application_name = %s AND pid <> pg_backend_pid()',
+                            (app_name,),
+                        )
+                    except Exception:  # noqa: BLE001 - 终止失败由断言暴露
+                        pass
+                try:
+                    _drop_schema(schema)
+                except Exception as e:  # noqa: BLE001
+                    errors.append('DROP SCHEMA %s failed: %s' % (schema, e))
+        finally:
+            cur.close()
+    except Exception as e:  # noqa: BLE001 - 清理连接失败转为断言错误
+        errors.append('cleanup admin failed: %s' % e)
+    if errors:
+        raise AssertionError('PG 测试清理失败: ' + '; '.join(errors))
+
+
+def cleanup_case_state() -> None:
+    """重置当前用例标记（通用守卫 reset 调用）。"""
+    global _PG_DS_USED
+    _PG_DS_USED = False
+
+
+def case_ds_used() -> bool:
+    """当前用例是否创建过 PG 数据源（仅诊断/兼容用）。"""
+    return _PG_DS_USED
+
+
+# ---------------------------------------------------------------------------
+# 平台数据源同源钩子（PG 单库语义）
+# ---------------------------------------------------------------------------
+def app_data_source(db_path=None):
+    """create_app() 在 PG 测试命名空间下的数据源：复用当前用例已绑定的 PG 适配器。
+
+    未被用例/夹具绑定时显式报错（禁止回落 SQLite 造成假绿；session app 的 worker 级
+    只读数据源属 M2 工作，见计划 D-2）。
+    """
+    if _ACTIVE_PG_DS is None:
+        raise RuntimeError(
+            'PG 测试命名空间下 create_app() 需要先绑定用例数据源：'
+            '在用例/夹具中使用 make_ds() 或 db fixture（计划 D-2）'
+        )
+    return _ACTIVE_PG_DS
+
+
+def app_scope_key() -> str:
+    """app 缓存数据作用域键：绑定当前用例 PG 数据源（未绑定时 none）。"""
+    return str(id(_ACTIVE_PG_DS)) if _ACTIVE_PG_DS is not None else 'none'
+
+
+def wrap_platform_data_source(orig_fn, is_active):
+    """用例窗口内 ``get_platform_data_source`` 返回当前用例 PG 数据源。"""
+
+    def _pg_platform_data_source():
+        if is_active() and _ACTIVE_PG_DS is not None:
+            return _ACTIVE_PG_DS
+        return orig_fn()
+
+    return _pg_platform_data_source
+
+
+# ---------------------------------------------------------------------------
+# 测试入口启动准备钩子（P0-9）
+# ---------------------------------------------------------------------------
+def prepare_test_backend(profile, args) -> int:
+    """校验 DSN/驱动/版本并注入 PG profile 环境；成功返回 0，失败返回 2。"""
+    try:
+        info = _db.validate_test_dsn()
+    except _db.BackendConfigError as e:
+        print('[DB] %s' % e)
+        return 2
+
+    import importlib.util
+    if importlib.util.find_spec('psycopg2') is None:
+        print('[DB] --db=pg 需要安装 psycopg2 (当前解释器未找到，请先 pip install -r requirements.txt)')
+        return 2
+    try:
+        import psycopg2
+
+        kwargs = {
+            'host': info['host'],
+            'port': info['port'],
+            'user': info['user'],
+            'dbname': info['database'],
+            'connect_timeout': 5,
+        }
+        if info['password']:
+            kwargs['password'] = info['password']
+        conn = psycopg2.connect(**kwargs)
+        try:
+            cur = conn.cursor()
+            cur.execute('SHOW server_version_num')
+            version_num = int(cur.fetchone()[0])
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001 - 连接失败需 fail-closed 报错
+        print('[DB] --db=pg 无法连接 PG 测试库 %s:%s/%s: %s'
+              % (info['host'], info['port'], info['database'], e))
+        return 2
+
+    min_version = profile.min_version or 0
+    if version_num < min_version * 10000:
+        print('[DB] PG 测试库版本 %s 低于最低要求 %s+ (security_invoker / 成熟 RLS)'
+              % (version_num // 10000, min_version))
+        return 2
+
+    # PG profile 默认开关：强制覆盖（真源 meta/core/db_backends.py::BACKEND_PROFILES['pg']）
+    for key, value in profile.env_defaults.items():
+        os.environ[key] = value
+    os.environ[_db.ENV_TEST_BACKEND] = profile.name
+    os.environ[_db.ENV_TEST_PG_DSN] = info['dsn']
+    for alias in _db.ENV_TEST_PG_DSN_ALIASES:
+        os.environ[alias] = info['dsn']
+    args.non_test_acknowledged = bool(info.get('non_test_acknowledged'))
+    if args.non_test_acknowledged:
+        print('!' * 68)
+        print('[DB][WARN] %s=1: 正在非 %s 库 %r 上运行 PG 测试！'
+              % (_db.ENV_TEST_PG_DSN_ALLOW_NON_TEST, profile.test_dsn_suffix,
+                 info['database']))
+        print('[DB][WARN] 该库数据可能被测试破坏；结果 JSON 将标记 non_test_acknowledged=true')
+        print('!' * 68)
+    print('[DB] 测试数据库后端 = postgresql (%s:%s/%s, server %s, profile 默认值已强制生效)'
+          % (info['host'], info['port'], info['database'], version_num))
+    return 0
+
+
+@atexit.register
+def _close_admin() -> None:
+    global _ADMIN, _ADMIN_KEY
+    if _ADMIN is not None:
+        try:
+            _ADMIN.close()
+        except Exception:  # noqa: BLE001
+            pass
+        _ADMIN = None
+        _ADMIN_KEY = None

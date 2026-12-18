@@ -9,7 +9,14 @@ require_on_receipt 数量不符拒绝、qty>1 单值序列号拒绝、未启用�
 
 import importlib
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -204,7 +211,7 @@ def test_untracked_item_rejects_line_serial_no():
 # ---------------- 发运 ----------------
 
 def _shipment_db(tracked=1, require_issue=1):
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SHIPMENT_SCHEMA)
     # 发运过账会写库存流水（inventory_transactions）
     conn.executescript(_INV_TX_DDL)
@@ -344,3 +351,9 @@ def test_defined_serial_cannot_be_shipped():
     assert MemDS(conn).query(
         'SELECT usage_status FROM serial_numbers WHERE serial_no = ?',
         ['SN-DEF'])[0]['usage_status'] == 'defined'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -37,6 +37,14 @@ _SCHEMA_DIR = os.path.join(
 
 pytestmark = pytest.mark.unit
 
+from meta.core.tenant_context import tenant_scope
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
+
 
 def _load(bo_id):
     with open(os.path.join(_SCHEMA_DIR, bo_id + '.yaml'), 'r',

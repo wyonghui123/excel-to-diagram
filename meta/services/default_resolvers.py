@@ -29,22 +29,28 @@ CONTROL_DEFAULT_KEYS = {
 }
 
 
-def _control_defaults(payload: Mapping[str, Any]) -> Dict[str, Any]:
+def _control_defaults(payload: Mapping[str, Any],
+                      data_source: Any = None) -> Dict[str, Any]:
     """单据类型控制参数兜底；解析失败返回空字典（不阻断保存）。
 
     维度含 `line_type_id`：行级控制参数按行类型细化，缺该维度会漏命中。
     """
     try:
         from meta.services.control_parameter_service import (
+            ControlParameterResolver,
             get_control_parameter_resolver,
         )
+        resolver = get_control_parameter_resolver()
+        if (data_source is not None
+                and isinstance(resolver, ControlParameterResolver)):
+            resolver = ControlParameterResolver(data_source)
         dims = {
             'org_id': payload.get('sales_org_id'),
             'document_type_id': payload.get('document_type_id'),
         }
         if payload.get('line_type_id') not in (None, ''):
             dims['line_type_id'] = payload.get('line_type_id')
-        return get_control_parameter_resolver().resolve_many(
+        return resolver.resolve_many(
             list(CONTROL_DEFAULT_KEYS.values()), dims, domain='sales')
     except Exception as exc:  # noqa: BLE001 - 主数据异常降级为不补默认
         logger.warning('[defaults] 控制参数兜底失败（不阻断保存）: %s', exc)
@@ -63,7 +69,7 @@ def resolve_customer_sales_org(payload: Mapping[str, Any], data_source: Any) -> 
     values = dict(values)
     wanted = [f for f in ORDER_DEFAULT_FIELDS if values.get(f) in (None, '')]
     if wanted:
-        fallback = _control_defaults(payload)
+        fallback = _control_defaults(payload, data_source)
         for field in wanted:
             value = fallback.get(CONTROL_DEFAULT_KEYS.get(field))
             if value not in (None, ''):

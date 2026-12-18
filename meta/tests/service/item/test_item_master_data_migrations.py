@@ -8,8 +8,6 @@
   · M-4 层级回填（factor 升序秩）+ is_sales_uom + 同层冲突不阻断。
 """
 
-import sqlite3
-
 import pytest
 
 from meta.migrations import v549__item_barcode_enum_seed as v549
@@ -21,6 +19,14 @@ from meta.migrations import v554__item_listing_table as v554
 from meta.migrations import v555__item_listing_enum_seed as v555
 from meta.migrations import v556__item_group_attribute_table as v556
 from meta.migrations import v557__item_listing_backfill as v557
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +48,7 @@ _BASE_DDL = (
 
 
 def _conn():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     for ddl in _BASE_DDL:
         conn.execute(ddl)
     conn.execute('CREATE UNIQUE INDEX uidx_items_barcode ON items(barcode)')
@@ -242,7 +248,7 @@ _LISTING_DDL = (
 
 
 def _listing_conn():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     for ddl in _LISTING_DDL:
         conn.execute(ddl)
     assert v554.migrate_conn(conn) is True
@@ -283,3 +289,9 @@ def test_item_listing_backfill_n90():
     # 幂等：再跑不新增
     assert v557.backfill_conn(conn, as_of='2026-12-13')['total'] == 0
     conn.close()
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

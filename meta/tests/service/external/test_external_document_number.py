@@ -1,13 +1,20 @@
 # -*- coding: utf-8 -*-
-"""T6.1 外部编号校验测试（内存 sqlite，不依赖 DB）。"""
+"""T6.1 外部编号校验测试（后端无关测试库，不依赖共享 DB）。"""
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
 from meta.services.document_number_service import (
     DocumentNumberError,
     DocumentNumberService,
 )
 from meta.tests.document_number_doubles import build_ds, insert_order_no
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()

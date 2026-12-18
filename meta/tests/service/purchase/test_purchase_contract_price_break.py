@@ -11,8 +11,14 @@
 """
 
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -66,7 +72,7 @@ _PARAM_DDL = (
 
 def _build(table_status='active', currency='CNY',
            bands=((0, 100, 10), (100, None, 9)), price_break='false'):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(_CONTRACT_DDL)
     conn.execute(_LINE_DDL)
     conn.execute('CREATE TABLE rate_tables (id INTEGER PRIMARY KEY, code TEXT, '
@@ -251,3 +257,9 @@ def test_cpc18_rejects_inactive_table_and_currency_mismatch():
 
     _conn, ds = _build()
     _guard(ds).validate_contract_line_write(_line_payload())  # 合法不抛错
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

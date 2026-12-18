@@ -7,9 +7,14 @@
 """
 
 import os
-import sqlite3
 from pathlib import Path
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -78,7 +83,7 @@ class _MemDS:
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     yield connection
     connection.close()
@@ -373,3 +378,9 @@ def test_delete_only_active(conn, ds):
     guard = PurchaseOrderGuardService(ds)
     _expect_rule(lambda: guard.validate_allocation_delete(1),
                  'PO_ALLOCATION_DELETE_NOT_ACTIVE')
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

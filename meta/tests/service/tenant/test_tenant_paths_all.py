@@ -1,4 +1,5 @@
 # ALLOW_RAW_SQL: 用例在 tmp_path / 内存库自建表与种子（不触碰共享库）；本文件本身枚举写关键字
+# ALLOW_SQLITE_SYNTAX: 整文件验证 SQLiteAdapter/原生 sqlite3/PRAGMA 探针（已登记 sqlite-only，见 SQLITE_ONLY_TESTS）
 # -*- coding: utf-8 -*-
 """租户路径与护栏（读写路径 / raw SQL 棘轮 / 未防护写路径）合并测试
 

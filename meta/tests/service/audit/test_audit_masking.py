@@ -12,6 +12,14 @@ import json
 import os
 import sqlite3
 import sys
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 # 审计落库点单测需要最小 audit_logs 库（项目无对应 Factory），按 test.py 约定显式放行 raw SQL
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -44,7 +52,7 @@ def _ensure_schema_registry():
 @pytest.fixture
 def audit_ds():
     """最小 audit_logs 库 + DataSource 替身"""
-    conn = sqlite3.connect(':memory:', check_same_thread=False)
+    conn = _p2_mem_conn()
     create_audit_logs(conn)
 
     class MockDS:

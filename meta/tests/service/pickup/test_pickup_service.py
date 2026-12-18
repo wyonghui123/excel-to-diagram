@@ -12,9 +12,15 @@
 """
 
 import os
-import sqlite3
 from contextlib import contextmanager
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -138,7 +144,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     conn.execute(
         "INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, status) "
@@ -380,3 +386,9 @@ def test_apply_mode_uses_materializer_and_skips_shadow_compare(monkeypatch):
         'WHERE fulfillment_line_id = 900')[0]['total']
     assert _line(conn)['qty_fulfilled'] == picked_sum == 100
     assert calls == [{'line_id': 900, 'reason': 'pickup_confirm', 'write': True}]
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

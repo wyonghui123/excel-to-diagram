@@ -28,6 +28,8 @@ _OUTBOX_COUNT_SQL = 'SELECT COUNT(*) FROM event_outbox'
 
 def new_connection():
     """内存库：demo 对象表 + outbox 表 + 一条 draft 种子。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.transition_event_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_DDL)
     connection.execute(_SEED)
@@ -74,6 +76,8 @@ _STATUS_SQL_PRICED = 'SELECT status FROM {0} WHERE id = ?'.format(PRICED_TABLE)
 
 def new_priced_connection():
     """内存库：带 qty / price / amount 的对象表 + outbox 表。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.transition_event_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_PRICED_DDL)
     connection.execute(_PRICED_SEED)
@@ -102,6 +106,8 @@ _VERSIONED_STATUS_SQL = 'SELECT status FROM {0} WHERE id = ?'.format(
 
 def new_versioned_connection():
     """内存库：带 version 列的 demo 表（种子 version=3）+ outbox 表。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.transition_event_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_VERSIONED_DDL)
     connection.execute(
@@ -133,6 +139,8 @@ _VARIANT_STATUS_SQL = 'SELECT status FROM {0} WHERE id = ?'.format(VARIANT_TABLE
 
 def new_variant_connection(order_type='standard'):
     """内存库：带 order_type 判别字段的 demo 表 + outbox 表。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.transition_event_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_VARIANT_DDL)
     connection.execute(_VARIANT_SEED, (order_type,))
@@ -161,6 +169,8 @@ _APPROVAL_SQL = (
 
 def new_approval_connection(approval_status='pending'):
     """内存库：带审批投影列的 demo 表（种子 status=draft）+ outbox。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.transition_event_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_APPROVAL_DDL)
     connection.execute(_APPROVAL_SEED, (approval_status,))

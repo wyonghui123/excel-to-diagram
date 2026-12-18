@@ -726,9 +726,16 @@ def create_runtime_data_source(db_path: Optional[str] = None) -> "DataSource":
     - 断言实际 ``dialect`` 与声明的 ``DB_BACKEND`` 一致。
     """
     from meta.core.db_backends import (
-        BACKEND_PG, BackendConfigError,
-        resolve_runtime_backend, validate_runtime_pg_dsn,
+        BACKEND_PG, BACKEND_SQLITE, BackendConfigError,
+        resolve_runtime_backend, resolve_test_backend, validate_runtime_pg_dsn,
     )
+
+    # [多后端 P1-1] 测试命名空间（TEST_DB_BACKEND 已声明且非 SQLite）：数据源由测试
+    # provider 提供（当前用例隔离环境），create_app() 不再回落 SQLite / 建本地库。
+    if os.environ.get('TEST_DB_BACKEND'):
+        if resolve_test_backend() != BACKEND_SQLITE:
+            from meta.tests import test_db_support
+            return test_db_support.app_data_source(db_path)
 
     backend = resolve_runtime_backend()
     _force_runtime_profile_env(backend)

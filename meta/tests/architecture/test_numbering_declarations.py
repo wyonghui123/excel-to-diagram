@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 from meta.core.models import registry
+from meta.core.tenant_context import tenant_scope
 from meta.core.yaml_loader import parse_meta_object
 from meta.migrations.v580__numbering_sequences_b3 import NUMBER_SEQUENCES
 from meta.services.document_number_service import (
@@ -112,11 +113,12 @@ def test_bound_objects_allocate_through_facade():
             registry._objects[object_id] = parse_meta_object(
                 _raw(object_id), str(SCHEMA_DIR / ('%s.yaml' % object_id)))
         service = DocumentNumberService(ds)
-        for object_id, payload, pattern in ALLOCATION_CASES:
-            config = resolve_document_numbering(object_id)
-            assert config and config.get('fallback_sequence_code'), object_id
-            number = service.allocate_for(object_id, payload, required=True)
-            assert number and re.match(pattern, number), (object_id, number, pattern)
+        with tenant_scope(1):
+            for object_id, payload, pattern in ALLOCATION_CASES:
+                config = resolve_document_numbering(object_id)
+                assert config and config.get('fallback_sequence_code'), object_id
+                number = service.allocate_for(object_id, payload, required=True)
+                assert number and re.match(pattern, number), (object_id, number, pattern)
     finally:
         registry._objects.clear()
         registry._objects.update(saved)
@@ -243,9 +245,10 @@ def test_b11_wave_allocates_through_facade():
         config = resolve_document_numbering('wave')
         assert config.get('fallback_sequence_code') == 'WAVE_NO'
         service = DocumentNumberService(ds)
-        number = service.allocate_for(
-            'wave', {'wave_no': None, 'created_at': '2026-12-15 10:00:00'},
-            required=True)
+        with tenant_scope(1):
+            number = service.allocate_for(
+                'wave', {'wave_no': None, 'created_at': '2026-12-15 10:00:00'},
+                required=True)
         assert re.match(r'^WV-20261215-\d{6}$', number), number
     finally:
         registry._objects.clear()

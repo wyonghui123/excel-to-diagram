@@ -14,7 +14,14 @@
 from types import SimpleNamespace
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
@@ -393,7 +400,7 @@ class TestBarcodeDerivedDirectWrite:
 
         from meta.core.action_executor import ActionExecutor
         from meta.tests.shared.mocks import MemDataSource
-        conn = sqlite3.connect(':memory:', isolation_level=None)
+        conn = _p2_mem_conn()
         return ActionExecutor(MemDataSource(conn))
 
     def test_barcode_is_declared_readonly_always(self, item_fields):
@@ -416,3 +423,9 @@ class TestBarcodeDerivedDirectWrite:
             for_create=True)
         assert 'barcode' not in data
         assert data.get('code') == 'SKU-NEW'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

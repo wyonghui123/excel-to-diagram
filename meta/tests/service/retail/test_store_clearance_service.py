@@ -5,9 +5,15 @@
 """
 
 import json
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +51,7 @@ SUPPORT_DDL = (
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
     for ddl in SUPPORT_DDL:
@@ -136,8 +142,8 @@ def test_apply_generates_promotion_and_adjustment(ds):
     assert promotion['code'] == 'CLEAR-7-2026-12-14-1'
     assert promotion['channel'] == 'pos'
     assert promotion['status'] == 'active'
-    assert promotion['valid_from'] == '2026-12-14 22:00'
-    assert promotion['valid_to'] == '2026-12-15 22:00'
+    assert str(promotion['valid_from'])[:16] == '2026-12-14 22:00'
+    assert str(promotion['valid_to'])[:16] == '2026-12-15 22:00'
 
     rules = ds.query(
         'SELECT * FROM promotion_rules WHERE promotion_id = ? ORDER BY priority',
@@ -198,3 +204,9 @@ def test_apply_ignores_zero_qty_lines_for_adjustment(ds):
     result = StoreClearanceService(ds).apply(clearance_id)
     assert result['promotions'][0]['code'] == 'CLEAR-7-2026-12-14-1'
     assert ds.query('SELECT * FROM inventory_adjustments') == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

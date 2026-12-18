@@ -6,10 +6,17 @@
 D-R43 过账失败隔离与 D-R52 在途可见。
 """
 
-import sqlite3
 from datetime import datetime
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -166,7 +173,7 @@ class FakeIssueService:
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(
         'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, name TEXT, '
         'org_id INTEGER, warehouse_role TEXT, status TEXT, tenant_id INTEGER)')
@@ -616,3 +623,9 @@ def test_pending_posting_visible_for_shift_close(env):
         [SHIFT_ID])
     assert rows[0]['n'] == 1
     assert receipt['posting_state'] == 'pending'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

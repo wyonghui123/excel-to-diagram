@@ -8,12 +8,18 @@
   · 生效期重叠 → PAYROLL_PROFILE_AMBIGUOUS；按日解析命中多条同样报歧义
   · 最低工资不足只产出告警码，不阻断落库
 """
-import sqlite3
-
 import pytest
 
 from meta.migrations import v536__hcm_employee_payroll_profile as v536
 from meta.services import payroll_profile_service as svc
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 #: 480 分钟/日 × 21.75 天 ÷ 60 = 174 小时/月；月最低工资 2690 → 约 15.4598 元/小时
 SITE = {'min_wage_amount': 2690, 'standard_daily_minutes': 480,
@@ -22,7 +28,7 @@ SITE = {'min_wage_amount': 2690, 'standard_daily_minutes': 480,
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.execute(v536.TABLE_SQL)
     for sql in v536.INDEX_SQLS:
         connection.execute(sql)
@@ -191,3 +197,9 @@ def test_关闭版本写生效止与inactive(conn):
 def test_关闭不存在的版本报not_found(conn):
     with pytest.raises(ValueError, match=svc.CODE_NOT_FOUND):
         svc.close_profile(conn, 1, 9999)
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

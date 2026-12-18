@@ -10,9 +10,14 @@
   · 规则码、状态集合、表名不在 YAML params 重复声明（SSOT）。
 """
 import os
-import sqlite3
 from pathlib import Path
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -61,7 +66,7 @@ class _DS:
 
 
 def _ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     return _DS(conn)
 
@@ -282,3 +287,9 @@ def test_yaml_params_declare_only_field_names():
                  if item['name'] == 'work_order_project_task_same_project')
     assert entry['actions'] == ['crud_create', 'crud_update']
     assert entry['params'] == _PARAMS
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

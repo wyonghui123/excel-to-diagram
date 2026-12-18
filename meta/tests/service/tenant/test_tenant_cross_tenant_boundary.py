@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 跨租户边界用例含 SQLite 专有写法（其中 3 条已登记 sqlite-only）
 """跨租户负向回归（2026-12-15 P0）。
 
 OWASP Cross-Tenant Boundary Test 的服务层落地：用真实 SQLite 数据源 + `tenant_scope`

@@ -203,7 +203,7 @@ def release_target_edges(app_ds, target_bo: str, target_ids,
             tuple([target_bo] + ids),
         ).fetchall()
     except Exception as error:  # noqa: BLE001 - 单据流未启用的库无此表
-        if "no such table" not in str(error):
+        if "no such table" not in str(error) and "does not exist" not in str(error):
             raise
         logger.warning("[DocFlow] 边表不可读，跳过取消释放 %s: %s",
                        target_bo, error)

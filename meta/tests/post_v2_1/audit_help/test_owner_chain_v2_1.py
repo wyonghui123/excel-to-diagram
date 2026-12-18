@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
 """
 test_owner_chain_v2_1.py
 覆盖提交: 861eec2 (owner_chain + key_template + waitress 调整)

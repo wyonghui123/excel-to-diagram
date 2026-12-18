@@ -70,8 +70,9 @@ class ServiceCoverageService:
         try:
             rows = self.ds.query(sql, [coverage_id] + list(params))
         except Exception as error:  # noqa: BLE001 - 旧库缺列 / 缺表按未配置处理
-            if 'no such table' not in str(error) \
-                    and 'no such column' not in str(error):
+            message = str(error)
+            if not any(token in message for token in (
+                    'no such table', 'no such column', 'does not exist')):
                 raise
             logger.warning('[sla_coverage] 覆盖组字段不可读，按 100%% 覆盖: %s', error)
             return {}

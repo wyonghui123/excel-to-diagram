@@ -7,7 +7,14 @@
 
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -73,7 +80,7 @@ def test_non_list_and_empty_list_are_errors():
 
 
 def test_validate_repository_checks_existing_rows():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.execute(
         'CREATE TABLE lookup_sequences (id INTEGER PRIMARY KEY, code TEXT, steps TEXT)')
     conn.execute(
@@ -90,7 +97,7 @@ def test_validate_repository_checks_existing_rows():
 
 
 def test_validate_repository_missing_table_only_warns():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     report = validate_repository(conn)
     assert report['checked'] == 0
     assert report['errors'] == []

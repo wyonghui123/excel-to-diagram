@@ -6,8 +6,15 @@ L1 事实由 `get_refund_port()` 注入的假端口提供。
 """
 
 import os
-import sqlite3
 from datetime import date
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -171,7 +178,7 @@ def _install_schema(conn):
 
 @pytest.fixture
 def conn():
-    db = sqlite3.connect(':memory:', isolation_level=None)
+    db = _p2_mem_conn()
     _install_schema(db)
     sorf.reset_cache()
     yield db

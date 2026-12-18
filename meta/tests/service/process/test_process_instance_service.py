@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """业务流程实例四态状态机（HCM P1-2 §5.6）单元测试。"""
-import sqlite3
-
 import pytest
 
 from meta.services import process_instance_service as svc
 from meta.tests.factories import hcm_p1_flow_fixture as fx
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +34,7 @@ class _DS:
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     fx.create_flow_schema(conn)
     fx.create_outbox(conn)
     conn.commit()
@@ -144,3 +150,9 @@ def test_rejected_is_terminal(env):
     with pytest.raises(svc.ProcessStateError) as exc:
         svc.transition_state(ds, pid, 'approved')
     assert exc.value.code == 'invalid_transition'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

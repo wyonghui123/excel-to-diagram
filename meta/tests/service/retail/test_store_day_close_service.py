@@ -6,9 +6,15 @@
 钱箱 / 声明 / 在途）、关账幂等、closed 终态、下钻与 diff_total 派生。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -105,7 +111,7 @@ def _build_env(shift_status='closed', drawer=True, card_declared=True,
                cash_in=1000.0, cash_opening=100.0, cash_closing=1100.0,
                card_in=300.0, card_declared_amount=300.0,
                posting_state='posted', voucher_declared=0.0):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     for ddl in BASE_DDL:
         conn.execute(ddl)
     for statement in v570.TABLE_SQLS:
@@ -432,3 +438,9 @@ def test_snapshot_reports_blockers_and_late_count(env):
     assert snapshot['blockers']['open_shift_count'] == 0
     assert snapshot['blockers']['in_transit_transaction_count'] == 0
     assert snapshot['late_transaction_count'] == 0
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

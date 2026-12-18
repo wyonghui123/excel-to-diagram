@@ -18,6 +18,14 @@ import pytest
 
 from meta.migrations import v548__hcm_payroll_result_payslip as v548
 from meta.services import payroll_result_service as svc
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 PERIOD_DDL = """CREATE TABLE payroll_periods (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,7 +81,7 @@ PAYROLL_ITEM_DDL = """CREATE TABLE payroll_items (
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.row_factory = sqlite3.Row
     for sql in (PERIOD_DDL, EMPLOYEE_DDL, CURRENCY_DDL, PAYROLL_INPUT_DDL,
                 PAYROLL_INPUT_LINE_DDL, PAYROLL_ITEM_DDL,
@@ -722,3 +730,9 @@ def test_列表只返回已发布工资条(conn):
     assert listing['total'] == 1
     assert listing['items'][0]['period_code'] == '2026-12'
     assert listing['items'][0]['net_amount'] == 6800.0
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

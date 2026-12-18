@@ -37,6 +37,13 @@ def guard():
     return PiiFieldGuard()
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 # ────────────────────────────────────────
 # 写路径：create
 # ────────────────────────────────────────

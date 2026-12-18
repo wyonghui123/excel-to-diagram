@@ -6,8 +6,6 @@
 """
 # ALLOW_DATA_VOLUME: 同毫秒高频生成唯一性用例，1000 次调用就是断言口径本身
 import re
-import sqlite3
-
 import pytest
 
 from meta.core import tenant_sql_guard
@@ -15,6 +13,14 @@ from meta.core import uid as uid_module
 from meta.core.sql_adapters import SQLDataSource
 from meta.core.table_name_validator import register_table_name
 from meta.core.uid import UidError, is_valid_uid, new_uid, parse_uid, type_code_for_table
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -47,6 +53,7 @@ class _StubDataSource:
     _tenant_write_value = SQLDataSource._tenant_write_value
     _tenant_sql_rewrite_mode = SQLDataSource._tenant_sql_rewrite_mode
     _get_scalar_columns = SQLDataSource._get_scalar_columns
+    _insert_returning_clause = SQLDataSource._insert_returning_clause
     insert = SQLDataSource.insert
     batch_insert = SQLDataSource.batch_insert
     update = SQLDataSource.update
@@ -78,7 +85,7 @@ class _StubDataSource:
 
 @pytest.fixture
 def adapter(tmp_path):
-    conn = sqlite3.connect(":memory:")
+    conn = _p2_mem_conn()
     conn.execute(
         "CREATE TABLE %s (id INTEGER PRIMARY KEY, name TEXT, tenant_id INTEGER, uid TEXT)"
         % TEST_TABLE

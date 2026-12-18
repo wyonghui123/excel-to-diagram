@@ -10,11 +10,16 @@
 
 import json
 import os
-import sqlite3
 import tokenize
 from pathlib import Path
 from types import SimpleNamespace
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -81,7 +86,7 @@ VALUES (1, 'approval_enabled', '启用审批', 'procurement', 'bool',
 
 @pytest.fixture
 def da_conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_APPROVAL_SCHEMA)
     yield connection
     connection.close()
@@ -605,7 +610,7 @@ VALUES (1, 'PO-001', 1, 1, 'draft', 12000.0, 12000.0);
 
 @pytest.fixture
 def apa_ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_POLICY_ADMIN_SCHEMA)
     yield MemDataSource(conn)
     conn.close()
@@ -773,3 +778,9 @@ def test_routes_require_login(method, path):
     app.register_blueprint(approval_policy_bp)
     response = getattr(app.test_client(), method)(path)
     assert response.status_code == 401
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

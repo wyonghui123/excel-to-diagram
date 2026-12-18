@@ -210,6 +210,8 @@ def build(subcontract_fee='5', seed_stock=100.0, over_issue_tolerance_pct='0',
           component_qty_required=20, snapshot_source=False,
           component_issue_unit_cost=None):
     """返回 (conn, data_source)；调用方负责 conn.close()。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.subcontract_fixtures')
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, TABLES)
     _create_transaction_types(conn)
@@ -331,6 +333,8 @@ def seed_inspection_plan(ds, plan_id=INSPECTION_PLAN_ID,
 
 def build_pricing(valid_from=None, valid_to=None):
     """取价专用：价目表主数据 + 供应商专属费率 + 缺陷价。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.subcontract_fixtures')
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, TABLES)
     conn.commit()

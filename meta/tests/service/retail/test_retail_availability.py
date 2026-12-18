@@ -10,10 +10,15 @@
   · 预占只来自活跃预留（inventory_reservations），不读余额表缓存列。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 from meta.services.retail_availability_service import (  # noqa: E402
@@ -84,7 +89,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
 
 
 def _build_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(LOCATIONS_DDL)
     conn.execute(BALANCE_DDL)
     conn.execute(RESERVATION_DDL)
@@ -168,3 +173,9 @@ def test_available_rejects_missing_location(env):
     with pytest.raises(RetailError) as exc_info:
         env['availability'].available_qty(999, 100)
     assert _error_code(exc_info) == 'STORE_LOCATION_NOT_FOUND'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

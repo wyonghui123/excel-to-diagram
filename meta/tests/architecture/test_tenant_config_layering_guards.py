@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 用例在内存 sqlite 自建配置表并执行种子（不触碰共享库）；本文件枚举 SQL 断言
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 仅在 SQLite 后端运行（已登记 SQLITE_ONLY_TESTS），内存 sqlite3 自建配置表
 """租户配置扩展分层守卫（B21）。
 
 分层口径:

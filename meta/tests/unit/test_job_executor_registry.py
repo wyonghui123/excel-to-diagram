@@ -15,9 +15,16 @@
 """
 
 import os
-import sqlite3
 import threading
 import time
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -38,7 +45,7 @@ T0 = 1_800_000_000.0
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:', isolation_level=None)
+    c = _p2_mem_conn()
     v246._do_tables(c)
     v246._do_indexes(c)
     v246._do_job_definitions(c)
@@ -299,3 +306,9 @@ def test_claim_is_exclusive_across_workers(conn):
     assert store.claim(run_id, 'worker-a', now=T0) is True
     assert store.claim(run_id, 'worker-b', now=T0) is False
     assert store.get_run(run_id)['worker_id'] == 'worker-a'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

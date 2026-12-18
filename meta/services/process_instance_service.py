@@ -209,7 +209,7 @@ def transition_state(
         values.append(effective_date)
     if target_state == 'failed':
         sql += ', failed_step = ?, is_retryable = ?'
-        values.extend([failed_step, 1 if is_retryable else 0])
+        values.extend([failed_step, bool(is_retryable)])
     if completed_at:
         sql += ', completed_at = ?'
         values.append(completed_at)

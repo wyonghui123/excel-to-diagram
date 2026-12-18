@@ -238,8 +238,8 @@ def record_punch(
         'source': source,
         'external_id': external_id,
         'client_uuid': client_uuid,
-        'is_offline': 1 if payload.get('is_offline') else 0,
-        'is_mock_location': 1 if payload.get('is_mock_location') else 0,
+        'is_offline': bool(payload.get('is_offline')),
+        'is_mock_location': bool(payload.get('is_mock_location')),
         'status': status,
         # 可选 nullable 字段
         'location_lat': payload.get('location_lat'),

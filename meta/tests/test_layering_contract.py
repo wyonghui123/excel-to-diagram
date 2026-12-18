@@ -833,6 +833,30 @@ def test_schema_domain_negative_cases():
     assert gaps['missing'] == ['zz_new_object']
 
 
+def test_every_schema_matches_exactly_one_domain():
+    """G3+：每个非豁免 schema 必须恰好命中一个域，禁止宽前缀跨域抢匹配。"""
+    from meta.tools import layering_domain_guard as guard
+
+    baseline = _load_baseline()
+    ambiguities = guard.schema_domain_ambiguities(
+        baseline['domains'], _schema_stems())
+    assert not ambiguities, (
+        'schema 必须恰好命中一个域（多域/未命中均失败；检查跨域 pattern 重叠）：'
+        '{0}'.format(ambiguities))
+
+
+def test_schema_and_same_stem_service_domain_aligned():
+    """G3+：<stem>.py / <stem>_service.py 的域必须与同名 schema 一致。"""
+    from meta.tools import layering_domain_guard as guard
+
+    baseline = _load_baseline()
+    mismatches = guard.schema_service_domain_mismatches(
+        baseline['domains'], _schema_stems())
+    assert not mismatches, (
+        '同名 schema/service 域归属不一致（module, module_domain, schema, '
+        'schema_domain）：{0}'.format(mismatches))
+
+
 # ---------------------------------------------------------------------------
 # T15 SSOT 元一致性：注册表结构必须自洽，每条配负向样例
 # ---------------------------------------------------------------------------

@@ -5,12 +5,21 @@
 非零容差未声明基准报错 / 显式 basis 覆盖 / 无参数场景（计划超量）/ ratio。
 """
 
-import sqlite3
+import tempfile
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+from meta.core.tenant_context import tenant_scope
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 from meta.core.tolerance import (
     Bounds,
@@ -19,8 +28,10 @@ from meta.core.tolerance import (
     epsilon,
     is_close,
 )
+from meta.tests import test_db_support as _tds
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 _DDL = (
     'CREATE TABLE control_parameter_defs ('
@@ -34,7 +45,8 @@ _DDL = (
 
 
 def _ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='tolerance_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'tolerance.db'))
     for ddl in _DDL:
         conn.executescript(ddl)
     insert(conn, 'control_parameter_defs', id=1, code='pct_tol',

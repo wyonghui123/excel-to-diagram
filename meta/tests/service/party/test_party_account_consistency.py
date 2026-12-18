@@ -10,7 +10,6 @@
 种子 DML 集中在 ``meta/tests/factories/party_account_fixture.py``。
 """
 
-import sqlite3
 import unittest
 from types import SimpleNamespace
 
@@ -29,7 +28,15 @@ from meta.tests.factories.party_account_fixture import (
     delete_relation,
     seed_party_accounts,
 )
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+import pytest
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 class _DS:
     """最小数据源适配器（sqlite3 内存库）。"""
@@ -50,7 +57,7 @@ class _DS:
 
 class PartyAccountConsistencyTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _p2_mem_conn()
         self.conn.executescript(
             """
             CREATE TABLE party_relations (
@@ -178,3 +185,9 @@ class PartyAccountConsistencyTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

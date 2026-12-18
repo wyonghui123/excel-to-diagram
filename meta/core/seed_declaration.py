@@ -413,15 +413,55 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
                         'YAML 已声明审批条件但库中不存在', '补审批条件种子'))
             for index, step in enumerate(item.get('steps') or (), 1):
                 step_no = int(step.get('step_no') or index)
-                found = _one(
-                    handle,
-                    'SELECT 1 FROM approval_policy_steps '
-                    'WHERE policy_id=? AND step_no=?', (policy_id, step_no))
-                if found is None:
+                stage_no = int(step.get('stage_no') or 1)
+                row = handle.execute(
+                    'SELECT stage_no, approver_type, approver_ref, approve_mode, '
+                    'action_type, routing_json, sla_hours FROM approval_policy_steps '
+                    'WHERE policy_id=? AND step_no=?', (policy_id, step_no)).fetchone()
+                if row is None:
                     issues.append(_issue(
                         ERROR, decl.bo,
                         'seeds.approval.{0}.steps.{1}'.format(code, step_no),
                         'YAML 已声明审批步骤但库中不存在', '补审批步骤种子'))
+                    continue
+                # [EX-02 2026-12-18] 关键字段一致校验（YAML 声明 vs DB 投影）
+                expected = {
+                    'stage_no': stage_no,
+                    'approver_type': step.get('approver_type') or 'role',
+                    'approver_ref': step.get('approver_ref') or '',
+                    'approve_mode': step.get('approve_mode') or 'any',
+                    'action_type': step.get('action_type') or 'approve',
+                }
+                routing = step.get('routing_json')
+                if isinstance(routing, (dict, list)):
+                    routing = json.dumps(routing, ensure_ascii=False, sort_keys=True)
+                if routing is not None:
+                    expected['routing_json'] = str(routing)
+                if step.get('sla_hours') is not None:
+                    expected['sla_hours'] = int(step.get('sla_hours'))
+                actual = dict(zip(
+                    ('stage_no', 'approver_type', 'approver_ref', 'approve_mode',
+                     'action_type', 'routing_json', 'sla_hours'), row))
+                for field, want in expected.items():
+                    got = actual.get(field)
+                    if field in ('stage_no', 'sla_hours'):
+                        try:
+                            got = int(got)
+                        except (TypeError, ValueError):
+                            pass
+                    if field == 'routing_json' and got not in (None, ''):
+                        try:
+                            got = json.dumps(json.loads(str(got)), ensure_ascii=False,
+                                             sort_keys=True)
+                        except (TypeError, ValueError):
+                            pass
+                    if got != want:
+                        issues.append(_issue(
+                            WARN, decl.bo,
+                            'seeds.approval.{0}.steps.{1}.{2}'.format(
+                                code, step_no, field),
+                            '审批步骤字段漂移：YAML={0} 库={1}'.format(want, got),
+                            '以 YAML seeds.approval 为准重新投影'))
     return issues
 
 

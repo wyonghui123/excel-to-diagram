@@ -148,7 +148,7 @@ def _check_inv3(conn: sqlite3.Connection) -> list:
             JOIN {SCHEDULE_TABLE} s ON s.line_id = l.id
             WHERE COALESCE(d.{DELIVERY_RELEVANT_COLUMN}, 1) = 0
               AND s.schedule_kind = 'delivery'
-            GROUP BY l.id
+            GROUP BY l.id, l.order_id, d.code
         ''').fetchall()
     except sqlite3.Error:
         return []

@@ -317,8 +317,8 @@ class _MemTx:
         self.owned = False
 
     def __enter__(self):
-        if not self.ds.conn.in_transaction:
-            self.ds.conn.execute('BEGIN IMMEDIATE')
+        if not self.ds.in_transaction:
+            self.ds.begin_transaction()
             self.owned = True
         return self
 
@@ -392,12 +392,18 @@ class MemDataSource:
         return rows
 
     def list_tables(self):
+        adapter = getattr(self.conn, '_adapter', None)
+        if adapter is not None:
+            return list(adapter.list_tables() or [])
         cur = self.conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%'")
         return [row[0] for row in cur.fetchall()]
 
     def get_table_columns(self, table_name):
+        adapter = getattr(self.conn, '_adapter', None)
+        if adapter is not None:
+            return list((adapter.get_table_columns(table_name) or {}).keys())
         cur = self.conn.execute('PRAGMA table_info("{0}")'.format(table_name))
         return [row[1] for row in cur.fetchall()]
 
@@ -438,7 +444,11 @@ class MemDataSource:
 
     def begin_transaction(self):
         if not self.in_transaction:
-            self.conn.execute('BEGIN')
+            starter = getattr(self.conn, 'begin_transaction', None)
+            if callable(starter):
+                starter()
+            else:
+                self.conn.execute('BEGIN')
 
     def commit(self):
         self.conn.commit()

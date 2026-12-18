@@ -938,6 +938,13 @@ def retro_upsert(conn: sqlite3.Connection, tenant_id: int, original_record_id: i
     }
 
 
+def _param_ds(conn, ds):
+    """参数读取数据源：显式 ds 优先；兼容测试连接自带 query 时直接复用，避免回落生产库。"""
+    if ds is not None:
+        return ds
+    return conn if hasattr(conn, 'query') else None
+
+
 def resolve_min_hourly_wage(ds=None) -> Optional[float]:
     """读最低小时工资阈值（元/小时）；未配置 / ≤0 / 解析失败 → None（不预警）。
 
@@ -1002,7 +1009,7 @@ def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: in
         raise ValueError('PIECE_OT_RATE_UNAVAILABLE')
     rate = float((amount_total / (Decimal(minutes_total) / Decimal(60)))
                  .quantize(_RATE_QUANT, rounding=ROUND_HALF_UP))
-    threshold = resolve_min_hourly_wage(ds)
+    threshold = resolve_min_hourly_wage(_param_ds(conn, ds))
     below = threshold is not None and rate < threshold
     return {
         'amount_total': float(amount_total),
@@ -1288,12 +1295,13 @@ def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
     rows = conn.execute(sql, params).fetchall()
 
     warnings: List[Dict[str, Any]] = []
-    threshold = resolve_min_hourly_wage(ds)
+    param_ds = _param_ds(conn, ds)
+    threshold = resolve_min_hourly_wage(param_ds)
     for row in rows:
         employee_id = int(row[0])
         try:
             result = compute_piece_rate(conn, tenant_id, employee_id,
-                                        period_start, period_end, ds=ds)
+                                        period_start, period_end, ds=param_ds)
         except ValueError:
             continue
         if not result['below_min_wage']:
@@ -1315,7 +1323,7 @@ def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
                                               period_start, period_end))
     involved = [int(row[0]) for row in rows]
     warnings.extend(_qty_spikes(conn, tenant_id, period_start, period_end,
-                                involved, ds=ds))
+                                involved, ds=param_ds))
     warnings.extend(_duplicate_processes(conn, tenant_id,
                                          period_start, period_end, involved))
     warnings.extend(_rule_ambiguities(conn, tenant_id,
@@ -1482,7 +1490,7 @@ def compute_piece_ot_premium(conn: sqlite3.Connection, tenant_id: int,
         {'mode', 'premium', 'details': [{work_date, ot_type, day_amount,
          ot_minutes, worked_minutes, factor, premium}]}
     """
-    mode = resolve_piece_ot_mode(ds)
+    mode = resolve_piece_ot_mode(_param_ds(conn, ds))
     result: Dict[str, Any] = {'mode': mode, 'premium': 0.0, 'details': []}
     if mode != OT_MODE_UNIT_PRICE_ADJUST:
         return result

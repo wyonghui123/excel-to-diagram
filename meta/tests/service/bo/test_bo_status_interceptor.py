@@ -1,4 +1,5 @@
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -38,7 +39,7 @@ def ds(tmp_path):
     from meta.core.table_name_validator import register_table_name
     register_table_name(ENTITY)
 
-    source = get_data_source("sqlite", database=str(tmp_path / "bsi.db"))
+    source = _tds.make_ds(tmp_path, "bsi.db")
     with source.transaction():
         source.execute(
             "CREATE TABLE outbound_order "

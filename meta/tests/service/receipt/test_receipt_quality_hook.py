@@ -28,6 +28,13 @@ from meta.tests.shared.quality_fixtures import (
 )
 from meta.tests.shared.schema_subset import create_tables
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 QUALITY_TABLES = (
     'inspection_characteristics', 'inspection_plans', 'inspection_plan_lines',
     'inspections', 'inspection_lines',

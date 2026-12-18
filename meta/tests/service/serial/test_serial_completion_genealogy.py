@@ -6,6 +6,14 @@
 """
 
 import os
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -380,7 +388,7 @@ def test_v204_seeds_rcv_wo_type_idempotently():
     import sqlite3
     from meta.migrations import v204__inventory_work_order_receipt_type as v204
 
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_TYPES_DDL)
     v204._do_upgrade(conn)
     v204._do_upgrade(conn)
@@ -405,3 +413,8 @@ def test_service_work_order_cannot_complete_into_receipt():
 
     assert caught.value.rule == 'RC_WORK_ORDER_INVALID'
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

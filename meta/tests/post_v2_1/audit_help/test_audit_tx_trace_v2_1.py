@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 直连 meta/architecture.db 的 SQLite 专有校验（已登记 sqlite-only 文件）
 """
 test_audit_tx_trace_v2_1.py
 覆盖提交: 26455f3 (audit_interceptor 自动生成 tx_id/trace_id)

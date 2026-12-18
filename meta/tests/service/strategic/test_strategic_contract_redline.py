@@ -9,6 +9,13 @@
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.services.strategic_contract_redline import compare_versions, diff
 

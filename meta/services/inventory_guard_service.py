@@ -248,10 +248,11 @@ class InventoryGuardService:
     def resolve_type(self, code_or_id: Any) -> Dict[str, Any]:
         if _blank(code_or_id):
             raise InventoryError(INV_TYPE_INVALID, '库存移动类型不能为空')
+        key = str(code_or_id)
         rows = self.ds.query(
             'SELECT id, code, name, direction, status, affects_on_hand '
             'FROM inventory_transaction_types '
-            'WHERE code = ? OR id = ?', [code_or_id, code_or_id])
+            'WHERE code = ? OR CAST(id AS TEXT) = ?', [key, key])
         if not rows:
             raise InventoryError(INV_TYPE_INVALID,
                                  '库存移动类型 %s 不存在' % code_or_id)

@@ -11,8 +11,15 @@
 """
 
 import os
-import sqlite3
 from contextlib import contextmanager
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 # 与 test_sales_order_fulfillment_status 同口径：只用内存库，不触碰真实库
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -159,7 +166,7 @@ class _MemDS:
 
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(_SCHEMA)
     return conn
 
@@ -775,3 +782,9 @@ def test_batch_resolution_prefers_explicit_batch_id():
 
     assert ShipmentService(_MemDS(conn))._resolve_batch_id(
         {'item_id': 900, 'batch_id': 7, 'lot_no': 'B001'}, 1) == 7
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

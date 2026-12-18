@@ -19,6 +19,7 @@ import os
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
@@ -32,7 +33,6 @@ from meta.core.models import (
     RelationType,
     RevisionFieldPolicy,
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.services import revision_service
 from meta.services.revision_service import (
@@ -110,8 +110,7 @@ class RegistryStub:
 
 @pytest.fixture
 def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'rev.db'))
+    data_source = _tds.make_ds(tmp_path, 'rev.db')
     for name, ddl in DDL.items():
         data_source.execute(ddl)
         register_table_name(name)

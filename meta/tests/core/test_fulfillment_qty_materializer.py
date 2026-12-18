@@ -11,8 +11,8 @@ ALLOW_RAW_SQL: 纯内存 sqlite 建表/插数，不触碰应用库；按 conftes
 守卫的「文件自身声明放行」约定豁免。
 """
 import os
-import sqlite3
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,6 +24,9 @@ from meta.core.fulfillment_qty_materializer import (
     ENV_MODE, ERR_CHANNEL_UNRESOLVED, ERR_LINK_MISSING, ERR_WRITE_NOT_ENABLED,
     FulfillmentQtyError, current_mode, recompute_line, shadow_compare,
 )
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 DDL = """
 CREATE TABLE fulfillment_orders (
@@ -46,14 +49,14 @@ CREATE TABLE fulfillment_order_lines (
     picked_up_at TEXT
 );
 CREATE TABLE fulfillment_pickup_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     fulfillment_pickup_id INTEGER NOT NULL,
     fulfillment_line_id INTEGER NOT NULL,
     seq INTEGER NOT NULL DEFAULT 1,
     qty_picked REAL NOT NULL
 );
 CREATE TABLE delivery_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     fulfillment_line_id INTEGER,
     shipped_qty REAL,
     arrived_qty REAL,
@@ -61,14 +64,14 @@ CREATE TABLE delivery_lines (
     status TEXT
 );
 CREATE TABLE receipt_lines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     order_line_id INTEGER,
     qty_received REAL,
     qty_rejected REAL,
     status TEXT
 );
 CREATE TABLE sales_order_schedules (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     line_id INTEGER,
     schedule_kind TEXT,
     status TEXT
@@ -77,7 +80,9 @@ CREATE TABLE sales_order_schedules (
 
 
 def _connect():
-    conn = sqlite3.connect(':memory:')
+    tmpdir = tempfile.mkdtemp(prefix='fulfill_qty_')
+    conn = _AdapterCompatConnection(
+        _tds.make_ds(Path(tmpdir), 'fulfill_qty.db'))
     conn.executescript(DDL)
     return conn
 
@@ -101,10 +106,13 @@ def _add_line(conn, line_id, order_id, order_line_id=101,
 class FulfillmentQtyMaterializerTest(unittest.TestCase):
 
     def setUp(self):
+        self._tenant_ctx = tenant_scope(1)
+        self._tenant_ctx.__enter__()
         self.conn = _connect()
 
     def tearDown(self):
         self.conn.close()
+        self._tenant_ctx.__exit__(None, None, None)
 
     # ---------------------------------------------------------- pickup
 
@@ -179,7 +187,9 @@ class FulfillmentQtyMaterializerTest(unittest.TestCase):
 
     def test_apply_mode_skips_missing_shipped_column(self):
         """行表缺 qty_shipped 列时，只写 qty_fulfilled，不报错。"""
-        conn = sqlite3.connect(':memory:')
+        tmpdir = tempfile.mkdtemp(prefix='fulfill_qty_skip_')
+        conn = _AdapterCompatConnection(
+            _tds.make_ds(Path(tmpdir), 'fulfill_qty_skip.db'))
         try:
             conn.executescript(
                 DDL.replace('    qty_shipped REAL NOT NULL DEFAULT 0,\n', ''))
@@ -303,10 +313,13 @@ class ShadowCompareTest(unittest.TestCase):
     """影子比对包装：批量、去重、异常吞掉（业务不被中断）。"""
 
     def setUp(self):
+        self._tenant_ctx = tenant_scope(1)
+        self._tenant_ctx.__enter__()
         self.conn = _connect()
 
     def tearDown(self):
         self.conn.close()
+        self._tenant_ctx.__exit__(None, None, None)
 
     def test_dedupes_and_ignores_blank_ids(self):
         _add_order(self.conn, 1, 'pickup')

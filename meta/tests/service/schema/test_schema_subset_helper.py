@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
 """[P1-4] schema_subset 自身的行为约束"""
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -11,7 +17,7 @@ from meta.tests.shared import schema_subset as ss
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     yield connection
     connection.close()
 
@@ -46,3 +52,9 @@ def test_create_tables_skips_unrequested_tables(conn):
     names = {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert names - {'sqlite_sequence'} == {'purchase_contracts'}
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

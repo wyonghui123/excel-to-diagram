@@ -17,9 +17,16 @@
 
 import json
 import os
-import sqlite3
 import threading
 from types import SimpleNamespace
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -46,7 +53,7 @@ T0 = 1_800_000_000.0
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:', isolation_level=None)
+    c = _p2_mem_conn()
     v246._do_tables(c)
     v246._do_indexes(c)
     v246._do_job_definitions(c)
@@ -568,3 +575,9 @@ def test_redact_secrets_masks_known_and_nested_keys():
 def test_redact_secrets_tolerates_non_dict():
     assert redact_secrets(None) == {}
     assert redact_secrets(['x']) == {}
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

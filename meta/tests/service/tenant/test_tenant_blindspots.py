@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 静态护栏扫描正则需包含 sqlite3.connect / sqlite_master 字面量
 """租户静态盲区护栏（2026-12-15 P0）。
 
 主护栏 `test_tenant_paths_all.py` 只识别字面量 `FROM <表>`、`FROM {..}`、写语句，

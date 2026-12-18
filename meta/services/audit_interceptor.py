@@ -15,7 +15,6 @@ import json
 import logging
 import uuid
 from typing import Callable, Optional, Dict, Any
-from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
 
@@ -544,8 +543,7 @@ class AuditInterceptor:
             return None
         try:
             from meta.core.models import registry
-            from meta.core.datasource import get_data_source
-            import os
+            from meta.core.datasource import get_platform_data_source
 
             meta = registry.get(tgt_type)
             if not meta:
@@ -555,8 +553,7 @@ class AuditInterceptor:
             if not table_name:
                 return None
 
-            db_path = get_meta_db_path()
-            ds = get_data_source('sqlite', database=db_path)
+            ds = get_platform_data_source()
 
             cursor = ds.execute(f"SELECT * FROM {table_name} WHERE id = ? LIMIT 1", [int(tgt_id)])
             row = cursor.fetchone()

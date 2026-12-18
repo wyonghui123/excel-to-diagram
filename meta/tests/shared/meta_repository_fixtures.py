@@ -26,6 +26,8 @@ _ALL_SQL = 'SELECT * FROM deliveries ORDER BY id'
 
 def new_connection():
     """内存库：deliveries 表 + 两个租户各一行种子（7 为当前租户）。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.meta_repository_fixtures')
     connection = sqlite3.connect(':memory:')
     connection.execute(_DDL)
     connection.execute(_SEED_OWN)

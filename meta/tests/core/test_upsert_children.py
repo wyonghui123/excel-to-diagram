@@ -5,26 +5,37 @@
 保留主键与执行数据（qty_issued）/ 入参重复键 / 非法 stale。
 """
 
-import sqlite3
+import tempfile
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core.tenant_context import tenant_scope
 from meta.core.upsert_children import upsert_children
+from meta.tests import test_db_support as _tds
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.mocks import MemDataSource
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 _DDL = (
     'CREATE TABLE t_child ('
-    ' id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER, '
+    ' id INTEGER PRIMARY KEY, parent_id INTEGER, '
     ' code TEXT, qty REAL, qty_issued REAL NOT NULL DEFAULT 0, '
     ' created_at TEXT, note TEXT)'
 )
 
 
 def _ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    tmpdir = tempfile.mkdtemp(prefix='upsert_children_')
+    conn = _AdapterCompatConnection(_tds.make_ds(Path(tmpdir), 'upsert_children.db'))
     conn.executescript(_DDL)
     return MemDataSource(conn)
 

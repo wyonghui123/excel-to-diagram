@@ -4,9 +4,15 @@
 依据: docs/specs/spec-item-master-data-2026-12-13.md §4.4 / §5.2 I-14…I-18
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +37,7 @@ class _AuditSpy:
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     create_tables(conn, ['item_groups', 'items', 'locations', 'item_listings'])
     ds = MemDataSource(conn)
     ds.insert('item_groups', {'id': 1, 'code': 'G1', 'name': '生鲜'})
@@ -192,7 +198,7 @@ def test_list_for_item(env):
 
 @pytest.fixture
 def barcode_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     create_tables(conn, ['item_groups', 'items', 'locations', 'item_listings',
                          'item_barcodes'])
     ds = MemDataSource(conn)
@@ -207,10 +213,10 @@ def barcode_env():
         'location_type': 'site', 'warehouse_role': 'store'})
     ds.insert('item_barcodes', {
         'id': 1, 'item_id': 1, 'barcode': '690000000001', 'barcode_type': 'gtin',
-        'is_primary': 1, 'status': 'active', 'tenant_id': 1})
+        'is_primary': True, 'status': 'active', 'tenant_id': 1})
     ds.insert('item_barcodes', {
         'id': 2, 'item_id': 4, 'barcode': '690000000004', 'barcode_type': 'gtin',
-        'is_primary': 1, 'status': 'inactive', 'tenant_id': 1})
+        'is_primary': True, 'status': 'inactive', 'tenant_id': 1})
     return {'ds': ds, 'svc': ItemListingService(ds, _AuditSpy())}
 
 
@@ -243,3 +249,9 @@ def test_batch_generate_skips_items_without_active_barcode(barcode_env):
     rows = barcode_env['ds'].query(
         'SELECT item_id FROM item_listings ORDER BY item_id')
     assert [row['item_id'] for row in rows] == [1]
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

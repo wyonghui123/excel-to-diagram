@@ -17,14 +17,15 @@ import types
 
 import pytest
 
-from meta.core.datasource import get_data_source
 from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
 
 def _ds(tmp_path, name):
-    return get_data_source('sqlite', database=str(tmp_path / name))
+    # [P2-4] 后端无关：sqlite → 临时库文件；其他后端 → provider 每用例隔离环境
+    return _tds.make_ds(tmp_path, name)
 
 
 def _create(ds, *statements):

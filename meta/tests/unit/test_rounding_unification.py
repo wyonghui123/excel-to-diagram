@@ -19,7 +19,16 @@ from pathlib import Path
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
+
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
+
 
 from meta.core.calc_procedure_executor import CalculationError, execute
 from meta.core.rounding import (

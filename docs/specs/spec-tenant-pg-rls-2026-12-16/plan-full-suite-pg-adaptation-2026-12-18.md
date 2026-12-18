@@ -1,0 +1,469 @@
+# 全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）
+
+状态：草案（调研完成，待评审后实施）
+
+> 日期：2026-12-18
+> 定位：本文是 [spec.md](./spec.md) 测试侧（§3.12）在 Phase 2–4 的全量执行清单，**不另立决策真源**；架构/兼容性决策仍以 spec R7/R8、§3.11、§3.11.1、§3.12 为准。
+> 测试入口铁律：`python d:\filework\test.py --db pg --file <path>`（禁止直接 pytest；`--all` 在 PG 下仍被闸门拒绝，直到白名单覆盖目标套件）。
+
+---
+
+## 1. 实测基线（2026-12-18 扫描）
+
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **572** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+
+### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
+
+| 套件 | 文件数 | 含 SQLite 依赖 |
+|---|---:|---:|
+| service | 1001 | 546 |
+| api | 120 | 31 |
+| migrations | 77 | 76 |
+| unit | 72 | 18 |
+| core | 43 | 14 |
+| post_v2_1 | 35 | 3 |
+| omni | 33 | 25 |
+| e2e | 31 | 12 |
+| architecture | 28 | 2 |
+| 根目录 | 21 | 5 |
+| declaration | 19 | 0（未命中） |
+| ecommerce | 15 | 6 |
+| services | 12 | 5 |
+| m8 | 7 | 未单列 |
+| performance | 7 | 2 |
+| integration / _consolidated / import_export / interceptors / bo 等 | 21 | 其余 |
+
+### 1.2 写法反模式命中（文件数，非互斥）
+
+| 指标 | 文件数 |
+|---|---:|
+| 含 SQLite 专有 SQL（`sqlite_master`/`PRAGMA`/`AUTOINCREMENT`/`INSERT OR`/`datetime('now')`/`strftime`） | 587 |
+| 直接 `sqlite3.connect` | 539 |
+| 临时 `.db` 路径字符串 | 388 |
+| `get_data_source('sqlite')` / `SQLiteAdapter` | 282 |
+| `PRAGMA` / `sqlite_master` | 264 |
+| `:memory:` 内存库 | 222 |
+| `create_app()` / `test_client` | 101 |
+| 断言 `sqlite3.IntegrityError` 等 SQLite 异常语义 | 77 |
+| monkeypatch 数据源为 SQLite | 76 |
+| 直接使用 `shared.schema_subset` | 68 |
+| 导入 `shared.db_schema`（含间接） | 135（直接 91） |
+| 导入 `factories` / `_hcm_helpers` | 44 / 17 |
+| HTTP/E2E 风格 | 24 |
+| 无任何 DB 迹象（启发式） | 约 522（宽松口径 638） |
+
+结论：全量套件的瓶颈不是单个用例，而是 **共享夹具/DDL 工厂的 SQLite 假设**（`conftest.py`、`db_schema.py`、`schema_subset.py`、`factories/*`）；公共层改好后，多数用例可批量收敛到统一 fixture。
+
+---
+
+## 2. 分层策略
+
+| 层次 | 范围 | 处理原则 |
+|---|---|---|
+| L1 基础设施 | `conftest.py` fixture、`pg_test_support.py`、共享 DDL/工厂、测试入口闸门 | 一次性改造，按「通用后端 provider」设计，禁止再新增 PG 硬编码（见 §10） |
+| L2 写法 | 539 个 `sqlite3.connect`、282 个 sqlite 数据源、587 个 SQLite 专有 SQL 等 | 按目录分批机械/半机械改造，lint 冻结新增 |
+| L3 套件定性 | `migrations`、`performance`、`e2e`、纯逻辑 | 纯逻辑直接跑；sqlite-only 显式登记不纳入 PG 门禁；E2E/性能单独立项 |
+
+---
+
+## 3. 待拍板设计决策（实施前必须定稿）
+
+| # | 决策点 | 选项与取舍 | 建议 |
+|---|---|---|---|
+| D-1 | 每用例 PG 隔离机制（对应 SQLite 的 `snapshot_db` 拷贝 + `platform_migrated_seed`） | A. 每测试新建空 schema，按需建表（`schema_subset`/`db_schema`/工厂）+ 造数；B. worker 级模板 schema，用例克隆全量表结构与数据（~500 表 / ~19MB，需实测克隆耗时）；C. 模板 schema + 事务回滚（要求适配器拦截 commit、且测试/应用共享同一连接事务）；D. 每用例 `CREATE DATABASE ... TEMPLATE`（慢、连接/权限/并发限制多） | **A 为默认路径**（绝大多数业务用例只用到少量表，`db` 全量种子直接调用方仅约 18 个文件）；**B 作为 `db` fixture / 全量 schema 用例的方案**，实施前做一次克隆耗时 spike 并在 provider 内可替换；**不选 C 作为唯一方案**（大量用例同时用 app 连接 + `db.conn`/`db.ds` 多连接，且存在显式 commit/异步写入，事务回滚语义不成立）；D 仅作应急 |
+| D-2 | session 级 Flask app（`shared_app`/`shared_client`）与每用例数据隔离的关系 | A. session app 绑定 worker 级 schema，用例前后清理数据；B. app 按用例重建（慢）；C. 只读用例共用 session app，写用例走 function-scope app | 采纳 **C + A**：定义 app 数据源作用域（worker/function），写用例经 `app_client_func` 绑定当前用例数据源；session app 仅保留只读查询 |
+| D-3 | sqlite-only 套件/用例处置 | A. 全部硬改；B. 在契约模块登记 sqlite-only 清单（原因 + 移除阶段），`--db pg` 下显式标注不执行（禁静默 skip） | **B**，登记进 `meta/core/db_backends.py`（新增 `SQLITE_ONLY_TESTS` 或复用 `TEST_COMPAT_OBJECTS` 同风格登记表），每项必须有 `reason` / `removal_phase`；`migrations/` 中 DDL 语义断言、`performance/` 优先列入 |
+
+---
+
+## 4. P0 改造清单 —— 种子库与隔离底座
+
+| 编号 | 位置 / 当前签名 | 现状问题 | 改造要求 | 完成标准 |
+|---|---|---|---|---|
+| P0-1 | [x] `meta/tests/pg_test_support.py` → 通用门面 `meta/tests/test_db_support.py`（PG 实现下沉为 provider，仍在 `BACKEND_SPECIFIC_MODULE_ALLOWLIST` 登记） | 模块名与内部逻辑全部 PG 专用（admin 连接、`CREATE SCHEMA`、`pg_stat_activity`、`DROP SCHEMA`、`COMMENT ON`） | 门面只暴露后端无关 API：`current_backend()`、`require_backend()`、`make_ds(tmp_path, filename)`、`make_seed()`、`clone_case_env()`、`cleanup_all()`、`install_runtime_guard()`；按 `BACKEND_PROFILES[backend].test_isolation` 分派到 provider | 现有 5 个 PG-ready 测试不改业务断言即可通过；新增后端只加 provider 文件 |
+| P0-2 | [x] `meta/tests/conftest.py::platform_migrated_seed(request) -> str` | 返回 SQLite 文件路径，构建走 `get_data_source('sqlite')` + SQLite 专用两阶段 DDL/迁移 | PG 下新增/分派 `migrated_seed(request)`：模板环境创建走 provider（schema 命名 `<prefix>seed_<hash>`，哈希沿用内容哈希），迁移走 `migrate_pg(data_source)` 路径；SQLite 分支保持原实现 | PG 下模板只建一次，重复运行命中缓存；`sweep_orphan_schemas` 可清理过期模板 |
+| P0-3 | [x] `meta/tests/conftest.py::_snapshot_db(src, dst)` | 纯 SQLite backup API，PG 下不可用 | 拆成 provider 方法 `clone_seed(source, dest_path=None) -> handle`；SQLite 实现保留 backup API，PG 实现按 D-1 方案（默认 A/B） | 用例间数据零串扰；并发 worker 各自隔离 |
+| P0-4 | [x] `meta/tests/conftest.py::TestDatabase(path)`（`.path/.conn/.ds/.close()`） | `.conn` 是 `sqlite3.Connection`（`row_factory=sqlite3.Row`、`?` 占位、`lastrowid`、异常类型）；`.path` 在 PG 无意义 | `TestDatabase` 抽象为后端无关句柄：`.ds` 为唯一契约（`SQLDataSource`）；`.conn` 保留兼容连接对象（`?` 翻译、按列名访问行、异常映射），或明确标注 `.conn` 仅 SQLite-only 并批量改写调用方到 `.ds`；`.path` 在 PG 下返回 `None` 或抛 `RuntimeError` 并清理 4 处使用 | 原有 `db.conn.execute(...)` 写法在 PG 下行为一致（或使用方全部迁到 `db.ds`） |
+| P0-5 | [x] `meta/tests/conftest.py::db(platform_migrated_seed, tmp_path)` | 依赖 SQLite 文件快照 | 通过 `test_db_support` 分派：PG 下返回绑定 per-case schema 的 `TestDatabase`；teardown 由 `cleanup_all()` 回收 | `--db pg --file` 单用例可跑；PG 下无 SQLite 文件产生 |
+| P0-6 | [x] `meta/tests/conftest.py::_pg_test_schema_cleanup`（autouse） | 仅在 `pg_ds_used()` 为真时断言 0 次 `sqlite3.connect`；绕过 `make_ds` 直接 `sqlite3.connect` 的用例会漏检 | 改为通用 `_test_backend_guard`：选定非 SQLite 后端时**恒断言**无 `sqlite3.connect`、无其他后端适配器构造（PG 下为原逻辑，新后端按 provider 注入禁止清单） | 任何在 PG 模式私连 SQLite 的用例直接失败 |
+| P0-7 | [x] `meta/tests/pg_test_support.py::install_pg_runtime_guard` / `reset_sqlite_connect_guard` / `sqlite_connect_calls` | 只统计 `sqlite3.connect`、禁 `SQLiteAdapter` | 通用化为 `install_runtime_guard(backend)`：按 profile 的 driver 列表挂计数/禁止 hook（PG 禁 `sqlite3`；MySQL 需禁 `sqlite3` 并可统计 `pymysql` 等） | 守卫接口不出现后端名分支，全部由 profile 驱动 |
+| P0-8 | [x] `meta/tests/conftest.py::pytest_configure` 的 PG 分支 | 直接 `preflight()` + `install_pg_runtime_guard()` | 改为 `test_db_support.preflight()` / `install_runtime_guard(current_backend())`；env 注入读 `profile.env_defaults` | 启动日志带 backend/隔离形态 |
+| P0-9 | [x] `scripts/test_entry.py::_configure_db_backend`（约 L1388–1470） | PG 分支硬编码 `psycopg2`、`SHOW server_version_num`、`validate_test_dsn`、`pg_profile_defaults` | 抽 provider 钩子 `prepare_test_backend(profile, args)`：DSN 校验、驱动可用性、版本探测、env 默认值注入均由后端 provider 实现；`--db` choices 已来自 `BACKEND_PROFILES`（保持） | 新后端接入只需注册 profile + provider，不改 `test_entry.py` |
+| P0-10 | [x] `scripts/test_entry.py::_pg_ready_scope_error` + `db_backends.PG_READY_TEST_FILES` | 白名单是 PG 专属元组；新增后端会复制一份闸门逻辑 | 契约模块改为 `TEST_READY_FILES: Mapping[str, Tuple[str, ...]]`（`PG_READY_TEST_FILES` 暂留别名）；闸门按 backend 查询，`--all` 拒绝逻辑保持不变 | 各后端独立白名单；未登记后端默认空集（显式 `unsupported`） |
+
+---
+
+## 5. P1 改造清单 —— 应用 / HTTP / 旧 DB fixture
+
+| 编号 | 位置 / 当前签名 | 现状问题 | 改造要求 |
+|---|---|---|---|
+| P1-1 | [x] `conftest.py::get_shared_app()` / `shared_app` / `shared_client`；`_current_enabled_apps_key()` | `create_app()` 默认 SQLite；缓存键只含 ENABLED_APPS/SQLITE_DB_* | `create_app()` 走 `create_runtime_data_source`（已存在）按测试后端创建；缓存键加入 backend/profile/DSN/数据作用域键 |
+| P1-2 | [x] `conftest.py::admin_headers` / `client_with_auth` | token 与 `X-User-Id` 假定 admin 语义；若校验链查库依赖 SQLite 种子 | 确认认证链按 `ds` 查询；PG seed 必须含 `user_id=1 admin`（与 SQLite 种子等价） |
+| P1-3 | [x] `conftest.py::db_session`（session-scope） | `sqlite3.connect(TEST_DB_PATH)` + WAL PRAGMA | PG 下映射为 worker 级只读 `ds`（或标 sqlite-only，登记 7 个使用文件） |
+| P1-4 | [x] `conftest.py::db_connection` | `mkstemp(.db)` + 手写 7 张 SQLite DDL + `PRAGMA foreign_keys` | 改为每用例 provider 环境 + 后端无关 DDL 子集（`schema_subset`）；或登记 sqlite-only（9 个使用文件） |
+| P1-5 | [x] `shared/fixtures.py::app_client` / `api_client` / `db_session` / `db_isolated` / `db_transaction` / `_create_test_schema(conn)` 及依赖夹具 `created_user`/`multiple_users`/`created_role`/`user_with_role` | 裸 sqlite 连接 + 自建 schema | 统一改走 `db` / provider；重复定义按 lint `duplicate-fixture-def` 收敛 |
+| P1-6 | [x] `shared/app_fixtures.py::AppFactory` / `app_client` / `app_client_func` / `get_shared_app` / `create_app_with_config` | 与 `conftest.get_shared_app` 双实现，均按 SQLite 启动 | 合并为单一 app 工厂，透传当前测试后端与数据源作用域（见 D-2） |
+| P1-7 | [x] `conftest.py::_check_raw_sql_in_tests` / `_is_raw_sql_allowed` / `scripts/lint_tests.py` | 只拦「原始 SQL 无标记」，不拦新写 SQLite 专有语法；`ALLOW_RAW_SQL` 豁免可能掩盖新违规 | 新增非 SQLite 后端模式下的 lint：禁 `sqlite3` 直连、`PRAGMA`、`sqlite_master`、`AUTOINCREMENT`、`datetime('now')` 等（规则来源 `db_backends` 的禁止模式表，按后端可扩展；冻结基线只降不升） |
+
+---
+
+## 6. P0/P1 改造清单 —— 共享 DDL 与工厂
+
+| 编号 | 位置 / 当前签名 | 现状问题 | 改造要求 |
+|---|---|---|---|
+| P0-11 | [x] `meta/tests/shared/schema_subset.py::_load()` / `SNAPSHOT_PATH` / `available_tables()` / `table_ddl(table_name)` / `create_tables(conn, tables, *, with_indexes=False)` | 固定读取 `generated_schema.sql`（SQLite 词法）；`conn.execute` 只能接 SQLite/兼容适配器 | `_load(backend=None)` 按当前测试后端选择快照路径（路径注册到 `db_backends` 或 profile 字段，如 `schema_snapshot_path`）；`create_tables` 接受 `SQLDataSource` 或兼容连接；快照缺失 fail-fast（禁止回落 SQLite 快照） |
+| P0-12 | [x] `meta/tests/shared/db_schema.py::AUDIT_LOGS_DDL` / `create_audit_logs(target)` | 单份 SQLite DDL（`AUTOINCREMENT`、`DATETIME`）；`executescript` 分支 | DDL 改为按后端从生成物/快照派生（或 per-backend 映射并 fail-fast 缺项）；`create_audit_logs` 对 `PostgreSQLAdapter` 走 `execute`+提交；135 个导入文件同步验证 |
+| P0-13 | [x] `shared/db_schema.py::build_sqlite_template(tmp_path_factory, tag, prepare, filename="template.db")` / `copy_sqlite_file(template, dest)` / `copy_sqlite_template(template, dest)` / `memory_template_conn(tag, prepare, autocommit=True)` | 全部硬编码 SQLite 文件/`:memory:` backup | 保留 SQLite 实现；非 SQLite 后端改提供 `build_template(...)`/`clone_template(...)` provider 版本，或登记 sqlite-only 并显式拒绝运行 |
+| P1-8 | [x] `meta/tests/factories/_hcm_helpers.py::connect(db_path=':memory:')` 及 `create_*_schema(conn, ...)`（7 个）/ `seed_lifecycle_base` / `add_org_position` / `seed` / `seed_many` / `update_row` | 裸 `sqlite3.connect(':memory:')` + 手写 DDL | 改为接受 `SQLDataSource`（或 provider 提供的连接）；DDL 来源统一到 `schema_subset` / 生成物；17 个 hcm 测试文件随之切换 |
+| P1-9 | [x] `meta/tests/factories/_customer_invoice_helpers.py` 及其他 `factories/*`（44 个导入文件） | 部分工厂内部自建 sqlite/内存库 | 逐文件登记：纯数据构造（dict）保留；带连接的改为接受 `ds`/provider |
+| P1-10 | [x] `shared/work_execution_fixtures.py`(12) / `quality_fixtures.py`(7) / `subcontract_fixtures.py`(4) / `transport_execution_fixtures.py`(2) / `batch_allocation_fixtures.py`(2) / `import_export_helpers.py`(4) | 内部自建 sqlite / 内存库 | 收敛到统一 `db` / `make_ds`，禁止在非 SQLite 后端下构造 `SQLiteAdapter` |
+
+---
+
+## 7. P2 改造清单 —— 测试写法批量改造（非互斥）
+
+| 编号 | 反模式 | 文件数 | 改造动作 | 可机械 |
+|---|---|---:|---|---|
+| P2-1 | [ ] `sqlite3.connect(...)` | 539 | 改 `db` / `make_ds` / `db_connection` / provider 连接 | 半自动 |
+| P2-2 | [ ] `:memory:` 内存库 | 222 | 改每用例 schema/数据源或 `schema_subset` provider 版 | 否 |
+| P2-3 | [ ] 临时 `.db` 路径字符串 | 388 | 用 fixture 替代 `tmp_path / '*.db'` | 可批量 |
+| P2-4 | [ ] `get_data_source('sqlite')` / `SQLiteAdapter` | 282 | 改 `make_ds` 或测试后端工厂 | 可批量 |
+| P2-5 | [ ] `PRAGMA` / `sqlite_master`（SQLite 专有 SQL 共 587） | 264（总 587） | 元数据探测改适配器 API/introspection；`sqlite_master` 用兼容视图（过渡）或 `information_schema`（strict 目标） | 否 |
+| P2-6 | [ ] 断言 `sqlite3.IntegrityError` / `OperationalError` | 77 | 统一 adapter 异常映射后改断言公共异常类型 + 错误语义 | 半自动 |
+| P2-7 | [ ] monkeypatch 数据源为 SQLite | 76 | patch `make_ds` / 测试后端工厂 | 否 |
+| P2-8 | [ ] `create_app` / `test_client` | 101 | 随 P1-1/P1-5/P1-6 解 | 否 |
+| P2-9 | [ ] `migrate(sqlite_path)` / SQLite `sqlite_master` 比对 | 76（migrations） | 按 D-3 拆分：PG 迁移用例用 `migrate_pg(ds)`；其余登记 sqlite-only | 否 |
+
+按目录排期（含 SQLite 依赖文件数）：`service` 546 ＞ `migrations` 76 ＞ `api` 31 ＞ `omni` 25 ＞ `unit` 18 ＞ `core` 14 ＞ `e2e` 12 ＞ 其余约 20。
+
+---
+
+## 8. 套件定性（不追求 1:1 全迁）
+
+| 套件 | 处理 |
+|---|---|
+| 无 DB 迹象（约 522 文件） | 直接纳入 PG 运行，重点验证 import 期无 SQLite 副作用 |
+| `migrations/`（76 含依赖） | 拆「PG 迁移用例（`migrate_pg`）」与「sqlite-only 结构断言（登记）」；不追求 1:1 迁移 |
+| `performance/`（7，2 含依赖） | 保留 SQLite 性能画像；PG 性能另立基准，不纳入 PG 门禁 |
+| `e2e/`（31）、HTTP 风格（24） | 需真实服务端口 + PG 库 + dev-login，最后实施 |
+| `declaration/` / `architecture/`（28）等静态套件 | 豁免 DB 夹具后可优先放行（先验证无隐性 sqlite 依赖） |
+
+---
+
+## 9. 里程碑与验收
+
+| 阶段 | 内容 | 验收标准 |
+|---|---|---|
+| M1 | P0-1～P0-12（隔离底座 + 共享 DDL） | 现有 5 个 PG-ready 文件仍全绿；新增首批 1 个业务目录（建议 `meta/tests/service/tenant/` 或最小 hcm 子目录）进白名单并通过 |
+| M2 | P1-1～P1-10（app/HTTP/旧 fixture） | 首批 `api/` 用例 PG 通过；session app 不产生跨用例数据污染 |
+| M3 | P2 按目录批量改 + 每目录追加白名单 | 每批 `--db pg --file` 通过；SQLite 回归不降级 |
+| M4 | P1-7 守卫与 lint 收紧 | PG 模式私连 SQLite 直接失败；lint 只降不升；目标套件全绿后再评估放开 `--all` |
+
+---
+
+## 10. 后续新增其他类型 DB 的兼容性评估
+
+> 对齐 spec §3.11.1（新增后端准入契约）与 R7/R8：**不承诺任意新 DB 开箱即用**；本文评估只回答「上述测试适配方案本身是否需要返工」。
+
+### 10.1 结论
+
+- **分层方向可复用**：`BackendProfile + Capability + SQLDataSource + 测试 provider` 的结构能把大部分测试改造与具体引擎解耦；新后端接入时不需要重写业务测试或夹具 API。
+- **但原清单若按字面实施（直接写 `pg_*` 分支）会给新后端制造约 10 处硬编码**；按 §10.3 的通用化要求调整后，达到「配置与适配接入成本可控」，但**生产级支持仍需独立立项**（`supported` 需满足隔离安全/DDL 生成/运维/CI 门槛，见 §10.5）。
+- 已具备的良好基础：`--db` 参数 choices 已来自 `BACKEND_PROFILES`；`TEST_COMPAT_OBJECTS` 每条已有 `backend` 字段；`BACKEND_SPECIFIC_MODULE_ALLOWLIST` 允许后端专属模块登记；`datasource.create_runtime_data_source` 已是运行时后端单入口；`SQLDataSource` 抽象已存在（`MySQLAdapter` 为预留实现）。
+
+### 10.2 可直接复用（后端无关）
+
+| 资产 | 说明 |
+|---|---|
+| `db_backends.py` 契约模块 | `BACKEND_PROFILES` / `BackendProfile` / `BackendCapabilities` / 环境变量命名空间 / `normalize_backend_name` / `resolve_test_backend` |
+| `SQLDataSource` 接口 | `connect/execute/query/transaction/...`（新适配器实现同一接口） |
+| `schema_generator` + 每后端快照 | 需新后端提供 DDL 生成器与 `generated_schema_<backend>.sql`（spec §3.11.1 #4） |
+| 测试入口闸门框架 | `--db` 解析、`pg_unsupported` 风格显式拒绝、按 backend 隔离的 `--failed` 清单 |
+| `schema_subset.create_tables(conn, tables)` 形态 | 调用方签名不变，仅内部按后端取快照 |
+| `TestDatabase` + `db` fixture 的接口形态 | 用例签名不变，内部按 provider 分派 |
+
+### 10.3 必须通用化的 PG 硬编码点（按本文清单实施时同步处理）
+
+| # | 现状硬编码 | 风险 | 通用化要求 |
+|---|---|---|---|
+| G-1 | `meta/tests/pg_test_support.py` 模块名 + PG 专用 admin/schema/DROP SCHEMA/`pg_stat_activity`/`COMMENT ON` | 新后端要么复制模块要么在内部堆 `if` | 门面 `test_db_support` + 每后端隔离 provider（接口见 P0-1） |
+| G-2 | `db_backends.PG_READY_TEST_FILES` 单一元组 | 白名单闸门复制 N 份 | 改 `TEST_READY_FILES: Mapping[backend, tuple]` |
+| G-3 | `DIALECT_DIFFS` 每条固定 `'sqlite'`/`'pg'` 字段 | 加 MySQL 需改契约数据结构 | 结构改为 `semantics: Mapping[backend, str]`，或新增 `other_backends` 字段并允许每条不覆盖全部后端；契约单测按「已 supported 后端全覆盖」校验 |
+| G-4 | `db_backends.PG_INCOMPATIBLE_SQL_PATTERNS` | 迁移/新迁移检查只针对 PG | 改按后端登记的 `INCOMPATIBLE_SQL_PATTERNS: Mapping[backend, tuple]`；`migration_runner` 按目标后端取用 |
+| G-5 | 迁移约定 `migrate_pg(data_source)` / `__pg_baseline__` | 新迁移必须为每个后端写专属函数；新后端无法复用 | 新后端立项时确定 `migrate_<backend>` 约定或能力分派（`capability.migration_ddl`），`pg` 名称保留为既有事实；测试侧按后端 provider 调对应入口 |
+| G-6 | `schema_subset.SNAPSHOT_PATH` 单文件 / `_load()` 无后端参数 | 非 PG 后端只能读 SQLite DDL | 快照路径进后端注册表/profile 字段；缺失 fail-fast |
+| G-7 | `db_schema.AUDIT_LOGS_DDL` 单份 SQLite DDL | 新后端拿到错误 DDL 或静默用 SQLite 方言 | 从快照/生成器派生或 per-backend 映射，缺项抛错 |
+| G-8 | `scripts/test_entry.py::_configure_db_backend` 内联 psycopg2 / `SHOW server_version_num` / `validate_test_dsn` | 每加后端改入口脚本 | 后端 provider 钩子 `prepare_test_backend()` |
+| G-9 | `pg_test_support` 中守卫只统计 `sqlite3.connect`、禁 `SQLiteAdapter` | 新后端下测试可能私连 SQLite 或其他后端而不被拦 | `install_runtime_guard(backend)` 按 profile 的禁止驱动/适配器清单注入 |
+| G-10 | 测试代码散落 `is_pg_backend()` 判断 ± `pytest.mark` | 每加后端改测试分支 | 统一 `current_backend()` + `require_capability('savepoints'/'advisory_lock'/...)`；后端差异走 provider 或能力位，不写后端名字面量 |
+
+### 10.4 不同引擎的测试隔离与方言差异（方案不自动兜底的部分）
+
+| 维度 | PostgreSQL | MySQL / MariaDB | SQL Server | Oracle |
+|---|---|---|---|---|
+| 每用例隔离 | `CREATE SCHEMA` + `search_path`（本方案默认） | schema 即 database：每用例 `CREATE/DROP DATABASE`（需权限）或表名前缀；**DDL 隐式提交 ⇒ 事务回滚隔离不可行** | 每用例 schema + 登录默认 schema，或 per-case 临时库；DML/DDL 多数可回滚 | schema 即 user：每用例建用户成本高/需高权限，通常需独立测试实例或表空间/前缀重置方案 |
+| 自增/回填 | `IDENTITY` + `RETURNING` | `AUTO_INCREMENT` + `lastrowid` | `IDENTITY` + `SCOPE_IDENTITY()` | 序列/`IDENTITY` + `RETURNING` |
+| Upsert | `ON CONFLICT ... DO UPDATE/NOTHING` | `ON DUPLICATE KEY UPDATE` | `MERGE` / `UPDATE ... WHERE NOT EXISTS` | `MERGE` |
+| 占位符 | `%s`（适配器从 `?` 翻译） | `%s` | `%s`（pyodbc）或 `@p1` | `:name` / `%s`（驱动相关） |
+| 方言陷阱 | 类型严格、`GroupingError`、标识符小写折叠 | Linux 下表名大小写敏感（`lower_case_table_names`）；索引键长度限制；`TEXT` 索引需前缀；反引号标识符 | `TOP`/`OFFSET FETCH`；`ISNULL`；`NVARCHAR` 长度；`IDENTITY_INSERT` | `''` 等价 `NULL`；`VARCHAR2` 字节语义；无 `LIMIT` |
+| 行级安全 | RLS + `FORCE` | 无原生 RLS（需视图/应用谓词） | Row-Level Security 策略（需 `SECURITY POLICY`） | VPD 策略 |
+| 对方案的含义 | 现有 provider 直接对应 | 需新 isolate provider（database 级），大量表名前缀/大小写不兼容需逐条登记 `DIALECT_DIFFS` | 可复用 schema 级 provider 思路，但 SQL 方言/分页/日期需新翻译项与测试 | 隔离与权限模型差异大，测试支撑成本最高 |
+
+关键结论：**隔离机制必须做成可插拔 provider，不能把 "per-test schema + search_path" 当作通用模型**；不同引擎的 DDL 生成物、事务语义（如 MySQL DDL 隐式提交）和方言差异必须逐后端登记，无法由现有翻译层自动覆盖。
+
+### 10.5 新增后端的测试侧准入清单（与 spec §3.11.1 对齐）
+
+1. `BACKEND_PROFILES` 注册 profile（`status='experimental'`、`capabilities.test_isolation` 明确取值：`temp_file`/`schema`/`database`/`server_level`）与版本下限、DSN 环境变量/后缀。
+2. 新增 `meta/tests/<backend>_test_provider.py`（登记进 `BACKEND_SPECIFIC_MODULE_ALLOWLIST`），实现 provider 接口：`preflight()` / `make_ds(tmp_path, filename)` / `make_seed(request)` / `clone_seed(source, tmp_path)` / `cleanup_all()` / `cleanup_case_state()` / `prepare_test_backend(profile, args)` / `wrap_platform_data_source(orig_fn, is_active)`（可选）。
+3. 新增适配器实现 `SQLDataSource`，补齐该后端 `DIALECT_DIFFS` 条目与 `.py` 迁移入口，新增双后端/多后端契约测试。
+4. 生成该后端 `generated_schema_<backend>.sql` 与漂移检查；`schema_subset` / `db_schema` 必须能解析该快照，缺失时 fail-fast。
+5. 在 `TEST_READY_FILES[backend]` 登记通过适配的套件；未通过套件显式拒绝（禁止静默跳过）。
+6. 满足 spec §3.11.1 门槛（隔离安全方案、运维闭环、CI service、strict 模式）后才可从 `experimental` 升 `supported`；无行级安全能力的后端不得 `supported`。
+
+---
+
+## 11. P0 实施记录（2026-12-18）
+
+- **新增模块**：`meta/tests/test_db_support.py`（后端无关门面：`current_backend/require_backend/make_ds/make_seed/clone_case_env/cleanup_all/install_runtime_guard/prepare_test_backend` + `TestDatabase` 与 sqlite3 风格兼容连接）、`meta/tests/pg_test_provider.py`（PG 隔离实现，登记进 `BACKEND_SPECIFIC_MODULE_ALLOWLIST`）；`meta/tests/pg_test_support.py` 降为兼容门面（旧导入全部保留）。
+- **契约模块**（`meta/core/db_backends.py`）：`BackendProfile` 新增 `schema_snapshot_name` / `test_forbidden_adapters` / `test_forbidden_drivers`；新增 `TEST_READY_FILES`（`PG_READY_TEST_FILES` 保留别名）、`ready_test_files()`、`schema_snapshot_path()`、`SQLITE_ONLY_TESTS` + `sqlite_only_test_reason()`；`TEST_COMPAT_OBJECTS` 补齐每条 `backend` 字段；`BACKEND_SPECIFIC_MODULE_ALLOWLIST` 由 `pg_test_support` 改为 `pg_test_provider`。
+- **PG 种子/克隆**：`make_seed` 走迁移路径装载 PG 基线快照（`generated_schema_pg.sql`：全量 CREATE TABLE → 索引/视图 → 后置 ALTER TABLE ADD FOREIGN KEY）+ >585 迁移，模板 schema 内容哈希命名并带创建时间注释供 TTL 清扫；`clone_seed` 用 `CREATE TABLE ... (LIKE tpl.tbl INCLUDING ALL)` + `INSERT ... SELECT` 逐表克隆并重置 identity 序列、复制视图（剥离模板 schema 限定符）、按批 DROP（规避 `max_locks_per_transaction` 上限）。
+- **守卫收紧（P0-6）**：非 SQLite 后端下恒断言零次被禁止驱动连接、零次被禁止适配器构造；由此暴露 4 条 PG-ready 文件内的 sqlite-only 用例（生产 `PermissionCacheManager` sqlite 内存缓存、3 条用例自建 sqlite 库），按 D-3 登记进 `SQLITE_ONLY_TESTS` 并在非 SQLite 后端显式 skip（带 reason 汇总，非静默）。
+- **验证结果**：`--db pg --file meta/tests/service/sql/test_test_db_support.py` 7 passed（含 `db` fixture 全量种子克隆用例）；既有 5 个 PG-ready 文件 243 passed / 15 skipped / 1 既有无关失败（与基线一致）；SQLite 侧对应回归 76 passed。
+
+### P1 实施记录（2026-12-18）
+
+- **P1-1 / P1-6 app 工厂收敛**：`server.create_app()` 在测试命名空间（`TEST_DB_BACKEND` 已声明）按测试后端分支：非 SQLite 经 `create_runtime_data_source` → `test_db_support.app_data_source()` 取当前用例 PG 适配器（未绑定显式报错，禁止回落 SQLite），并跳过 SQLite 专有前置/隐式 DDL；`conftest.create_test_app()` 成为唯一测试 app 工厂，`shared/app_fixtures.AppFactory` / `get_shared_app` 委托同一实现与缓存；`_current_enabled_apps_key()` 纳入 backend / isolation / 测试 DSN / 数据作用域键（PG 为当前用例适配器 id）。
+- **P1-2 认证链**：`admin_headers` 经 `TokenService.create_token` 生成内存 token（`X-User-Id=1` 等头），认证链不查库；SQLite 种子与 PG 模板种子同为「DDL + 迁移」产物（users 均无预置行，结构一致），故未单边注入 admin 行以免破坏等价性；`reset_admin_user` 仅在 SQLite 测试库存在时生效。新增契约用例验证 `admin_headers` 与 `users` 表可用。
+- **P1-3 ~ P1-5 / P1-8 ~ P1-10 旧 SQLite 脚手架显式拒绝**：新增 `db_backends.SQLITE_ONLY_SCAFFOLDS` 登记表（target/kind/reason/removal_phase）与 `test_db_support.require_sqlite_scaffold()`；`conftest.db_session/db_connection`、`shared/fixtures.py` 的 `db_session/db_isolated`（连带 `db_transaction`/`created_*`）以及 `_hcm_helpers`、`_permission_grant_helpers`、`_customer_invoice_helpers`、`_vendor_invoice_helpers`、`_billing_plan_helpers`、`_position_permission_set_helpers`、`_location_resolver_helpers`、`_dimension_scope_engine_helpers`、`shared/quality_fixtures`、`subcontract_fixtures`、`work_order_cost_fixtures`、`transition_event_fixtures`、`meta_repository_fixtures`、`import_export_helpers` 等 SQLite 建库入口在非 SQLite 后端显式 `RuntimeError`（SQLite 后端零行为变化）；逐函数 `ds` 化与 17+44 个测试文件切换仍按 P2/M3 执行。
+- **P1-7 lint**：`db_backends.SQLITE_ONLY_PATTERNS` 作为规则真源（sqlite3 直连 / SQLiteAdapter / get_data_source('sqlite') / PRAGMA / sqlite_master / AUTOINCREMENT / datetime('now')）；`scripts/lint_tests.py` 新增 `--sqlite-patterns`（`TEST_DB_BACKEND` 非 sqlite 时默认开启）与 `sqlite-only-pattern` medium 规则，支持文件头 `ALLOW_SQLITE_SYNTAX` 豁免（已给双后端方言/契约测试文件补充理由）；实测全树命中 1621 处（存量基线），豁免文件零命中。
+- **P1 验证**：`--db pg --file meta/tests/service/sql/test_test_db_support.py` 12 passed（新增脚手架登记/模式扫描/app 数据源作用域/认证头与 users 表用例）；PG 既有 5 文件仍 243 passed / 15 skipped / 1 既有无关失败；SQLite `test_audit_api.py` + 新契约文件 23 passed。
+
+### P2 首批批次记录（2026-12-18）
+
+- **白名单增量（P2 首批后共 27 个 PG 就绪文件）**：`service/tenant` 5/7 文件（`core_all`/`isolation`/`cross_tenant_boundary`/`config_masterdata_boundary`/`paths_all`）、`service/sql` 6/6 文件、`declaration` 16/19 文件进入 `TEST_READY_FILES[pg]`。
+- **写法改造样例（P2-1 / P2-4）**：
+  - `test_tenant_config_masterdata_boundary.py::_ds` → `test_db_support.make_ds`（sqlite 行为等价，PG 为每用例隔离 schema）→ PG 15 passed / SQLite 15 passed。
+  - `test_sql_adapters_filters.py` 由 `SQLiteAdapter()` 改为当前后端适配器 + `_placeholder()` 断言（PG/SQLite 均可运行，各 9 passed）。
+  - `factories/_org_scope_helpers.make_test_ds()` 改为 `make_ds` + 分句执行 DDL/种子（SQLite 临时库 / PG 隔离 schema）。
+  - `SQLITE_ONLY_TESTS` 扩展文件级登记：`test_tenant_paths_all.py` 整文件登记 sqlite-only（PG 显式 skip 17 条；SQLite 原样运行）；DB 端静态基线 3 条失败系其他会话新增代码（`expense_api` / `omni_api` / `db_health_monitor`）导致口径漂移，SQLite 基线同样复现，非本次改动引入。
+- **暂不入白名单（待后续 P2/M3 处理）**：`service/tenant/test_tenant_http_boundary.py`（PG 下 PUT 跨租户用例挂起，未定位）、`test_tenant_blindspots.py`（其他会话新代码导致静态基线漂移）；`declaration/test_declaration_gate_full.py`（CLI exit code）、`test_org_scope_declarations.py`（其他会话新增模型 org_scope 未声明）、`test_service_transition_parity.py`（SQLite 基线同样失败）。
+- **验证**：PG 新白名单批次 78 passed（tenant config + service/sql 3 文件 + 新契约文件）；declaration 16 文件 + paths_all 135 passed / 17 skipped；SQLite 转换文件 66 passed，无新增失败。
+
+### P2 第二批批次记录（2026-12-18）
+
+- **白名单增量（P2 第二批后共 96 个 PG 就绪文件）**：
+  - `service/external` 1/1：`test_external_document_number.py`（后端无关测试库改造后进入白名单）。
+  - `architecture` 18/28：16 个静态/契约文件直接通过 + 2 个 sqlite-only 文件级登记（`test_pii_metadata_guard.py`、`test_tenant_config_layering_guards.py`，带 `ALLOW_SQLITE_SYNTAX`）；10 个因其他会话新代码静态基线漂移暂排除（`domain_rule_config_guards` / `domain_rule_id_guards` / `numbering_boundary` / `pii_declaration_guard` / `projection_write_owners` / `rule_execution_guards` / `rule_governance_guards` / `state_transition_parity` / `status_write_boundary` / `task_derivation_guard`）。
+  - `post_v2_1` 35/35：32 个文件直接通过 + `audit_help` 3 个 sqlite-only 文件级登记（`test_audit_translation.py`、`test_audit_tx_trace_v2_1.py`、`test_owner_chain_v2_1.py`，整文件直连 `meta/architecture.db`）。
+  - `services` 8/12：5 个直接通过 + 3 个 sqlite-only 文件级登记（`test_return_disposition_guard.py` 依赖 `memory_template_conn`；`test_vendor_invoice_match.py` / `test_vendor_invoice_posting_policy.py` 依赖 `_vendor_invoice_helpers.make_env`）；4 个直接 `sqlite3.connect` 自建库文件留 P2/M3（`test_attendance_recalc_exception.py`、`test_transport_fulfillment_alignment.py`、`test_hu_exception_retry_worker.py`、`test_reversal_unique_indexes.py`）。
+  - `m8` 7/7：无 SQLite 直连，直接加入白名单。
+- **写法改造（P2-1 / P2-2）**：
+  - `meta/tests/document_number_doubles.py`：`build_ds` / `build_numbering_ds` 由 `sqlite3.connect(':memory:')` 改为 `test_db_support.make_ds` + `_split_statements` + `_DoublesDS`（`execute`/`query` + `.conn.close()` 兼容口）；DDL 去掉 `AUTOINCREMENT`，统一 `INTEGER PRIMARY KEY`（SQLite rowid 语义等价，PG 适配器自动补自增触发器）；`test_numbering_declarations.py` / `test_external_document_number.py` 在 `tenant_scope(1)` 内调用以适配 PG 强制租户上下文。
+  - `meta/tests/conftest.py`：移除对 `shared.app_fixtures.WorkerAwareSession` 的悬空 import 与 `pytest_unconfigure` 调用（`shared/app_fixtures.py` 已由并行会话改为测试夹具 apps 辅助），修复 `pytest_unconfigure → NameError` 导致的 exit 1 与「汇总不可信」。
+- **验证**：PG architecture 18 文件 99 passed / 13 skipped；post_v2_1 35 文件 247 passed / 54 skipped；services 8 文件 51 passed / 48 skipped；m8 7 文件 120 passed；numbering + external 20 passed。SQLite 回归：services + m8 219 passed；numbering + external + architecture sqlite-only 文件 33 passed，无新增失败。
+- **既有无关失败**：`test_db_backends_contract.py::test_p1_release_verifier_and_ops_common_lib_present` 失败系并行会话将 `scripts/build-deploy-package.sh` 改为薄封装（不再直接引用 `verify_release_pg_artifacts.py`），非本次改动引入。
+
+### P2 第三批批次记录（2026-12-18）
+
+- **白名单增量（P2 第三批后共 100 个 PG 就绪文件，`services` 补齐 12/12）**：
+  - `services` 剩余 4 个原直接 `sqlite3.connect` 文件全部纳入：2 个完成后端无关改造（`test_attendance_recalc_exception.py`、`test_hu_exception_retry_worker.py`，直接通过）+ 2 个 sqlite-only 文件级登记（`test_transport_fulfillment_alignment.py` 依赖 v508 SQLite 视图/触发器模板与 PRAGMA；`test_reversal_unique_indexes.py` 调用 v505 `migrate(db_path)` 直连 sqlite3 + PRAGMA，均带 `ALLOW_SQLITE_SYNTAX`）。
+- **写法改造（P2-1 / P2-2）**：
+  - 两个考勤/异常队列测试夹具由 `sqlite3.connect(':memory:')` + `executescript` 改为 `test_db_support.make_ds` + `_split_statements`；DDL 去掉 `AUTOINCREMENT`、`DATETIME` → `TIMESTAMP`、布尔列按服务入参口径改为 `INTEGER`；用例在 `tenant_scope(T)` 内运行；`create_audit_logs` 直接接收当前后端适配器。
+  - `meta/tests/test_db_support.py::_CompatRow` 补 `.get(key, default)`（`audit_hash.last_chained_hash` 对游标行按 dict 取值）。
+  - `meta/core/table_name_validator.py::_SYSTEM_TABLES` 补登记平台物理表 `hu_exceptions`（v421 异常队列表，无 YAML schema；PG 路径 `SQLDataSource.insert` 经表名校验时不再报 Invalid table name）。
+- **验证**：PG services 12 文件 60 passed / 67 skipped；SQLite services 12 文件 127 passed；`test_table_name_validator.py` SQLite 14 passed。无新增失败。
+
+### P2 第四批批次记录（2026-12-18）
+
+- **白名单增量（P2 第四批后共 132 个 PG 就绪文件，`unit` 32/72）**：
+  - `unit` 无 SQLite 直连/无 HTTP app 的 36 个文件试跑：28 个直接通过；4 个假数据源单测补 `tenant_scope(1)` autouse 夹具后通过（`test_control_parameter_resolver.py` / `test_sales_line_type_resolver.py` / `test_rounding_unification.py` / `test_document_primitives.py`，`tenant_scoped_query` 在 PG 强制租户上下文）；1 条 PG 守卫命中的用例按 D-3 登记 sqlite-only（`test_document_primitives.py::test_seal_provider_defaults_to_none`，`get_seal_provider(None)` 触发 `ControlParameterResolver` 懒取 SQLite 平台库）；4 个暂排除。
+  - 暂排除 4 文件：`test_runtime_view_config_engine.py`、`test_field_policy_single_source.py`、`test_enum_color_single_source.py`（HTTP/create_app 路径待 app 测试绑定改造）、`test_org_context_resolver.py`（依赖 `memory_template_conn` sqlite-only 脚手架）。
+- **验证**：PG unit 32 文件 663 passed / 1 skipped（9 subtests passed）；SQLite 4 个改动文件 86 passed。无新增失败。
+
+### P2 第五批批次记录（2026-12-18）
+
+- **白名单增量（P2 第五批后共 170 个 PG 就绪文件：`core` 28/43、`unit` 37/73、根目录 5/22）**：
+  - `core` 28 文件：28 个纯逻辑/SQL 生成/静态单测直接通过（含 `test_association_engine_sql.py` 后端无关改造后 53 passed）；`test_fulfillment_static_scan.py` 因其他会话新增 `omni_after_sale_service.py` 硬编码源类型告警（SQLite 基线同样失败）暂排除；其余 14 个直连 `sqlite3 :memory:` / `MemDataSource` 文件留 P2/M3。
+  - `unit` 补齐 5 文件：4 个纯逻辑文件直接通过（`test_pg_ops_offline.py` / `test_lookup_resolver.py` / `test_version_visibility_unit.py` / `test_rule_engine.py`）；`test_association_engine.py` 依赖 `conftest::db_connection` 手写 SQLite DDL（7 表），按 D-3 文件级 `SQLITE_ONLY_TESTS` 登记并加 `ALLOW_SQLITE_SYNTAX`（PG 显式 skip 17 条）。
+  - 根目录 5 文件：`test_page_type_contract.py` / `test_performance.py` / `test_pricing_kernel_contract.py` 直接通过；`test_masterdata_wms.py` / `test_transport_p1.py` 补 `tenant_scope(1)` autouse 夹具后通过。暂排除：`test_export_e2e.py`（需已启动服务，collection 连接被拒）；`test_code_size_ratchet.py` / `test_frontend_convention_guard.py` / `test_ssot_convention_ratchet.py` / `test_ssot_adoption_ratchet.py` / `test_layering_contract.py` 系其他会话新代码导致静态棘轮基线漂移（非 PG 问题）。
+- **写法/生产代码改造（P2-1 / P2-2）**：
+  - `meta/tests/association_engine_doubles.py`：由 `sqlite3.connect(':memory:')` + `DictDS` 改为 `test_db_support.make_ds` + `_AdapterCompatConnection` 包装（`execute`/`query` + `.conn` 兼容口），DDL 去掉 `AUTOINCREMENT`；`test_association_engine_sql.py` 增加 `tenant_scope(1)` autouse 夹具。
+  - `meta/services/audit_interceptor.py::_get_target_display`：目标显示名取值由硬编码 `get_data_source('sqlite', database=get_meta_db_path())` 改为平台数据源 SSOT `get_platform_data_source()`（PG 测试窗口由 provider 同源到用例适配器，PG 生产走 `create_runtime_data_source`），消除关联审计路径在 PG 守卫下触发 `sqlite3` 连接计数。
+- **验证**：PG `core` 28 文件 501 passed（含新增 association_sql 53 passed）；unit 新增 4 文件直接通过 + `test_association_engine.py` 显式 skip；根目录 5 文件 PG 通过；SQLite 回归 `test_association_engine_sql.py` + `test_audit_platform_routing.py` 通过，无新增失败。
+
+### P2 第六批批次记录（2026-12-18）
+
+- **白名单增量（P2 第六批后共 181 个 PG 就绪文件，`api` 11/122）**：`test_api_action_contract.py` / `test_bo_api_openapi.py` / `test_bo_list_available_actions.py` / `test_duplicate_check_api.py` / `test_expense_metadata_contract.py` / `test_generic_api_mode.py` / `test_helpdesk_metadata_contract.py` / `test_integration_options_api.py` / `test_lint_ui_config.py` / `test_retail_api_contract.py` / `test_state_api_and_formula.py` 11 个静态契约/纯逻辑单测直接通过（PG 128 passed / 2 skipped）。
+- **暂排除（待 P1-1/D-2 app 测试数据源绑定与 db_connection 改造）**：
+  - 13 个 HTTP API 文件（`test_audit_management_api.py` / `test_db_admin_api.py` / `test_field_policies_api.py` / `test_intent_api.py` / `test_m8_api.py` / `test_manage_api.py` / `test_menu_permission_api.py` / `test_meta_utility_routes_api.py` / `test_notification_api.py` / `test_overlap_api.py` / `test_permission_bundle_api.py` / `test_permission_sync_audit_all.py` / `test_stats_api.py`）：`create_app()` 在 PG 测试命名空间需要用例绑定数据源，当前返回 500；
+  - `test_diagnostics_api.py`：8 条断言通过但 teardown 守卫命中诊断健康检查内部 sqlite 连接（8 errors）；
+  - `test_api.py`：依赖 `conftest::db_connection` 手写 SQLite DDL（19 errors），与 `unit/test_association_engine.py` 同类待 `db_connection` 改造。
+
+### P2 第七批批次记录（2026-12-18）
+
+- **白名单增量（P2 第七批后共 184 个 PG 就绪文件，`unit` 40/73）**：
+  - `unit` 新增 3 文件通过：`test_hook_registry.py`、`test_chain_owner_resolver.py`（纯逻辑/假数据源，直接通过）；`test_pii_field_guard.py` 补 `tenant_scope(1)` autouse 夹具后通过（`prepare_create/update` 需显式租户上下文）。
+- **试跑未纳入（不动生产语义，留后续批次）**：
+  - `unit/test_bo_action_executor.py`、`test_task_executor_adapter.py`、`test_workflow_engine.py`、`test_doc_flow_action_executor.py`：改 `make_ds` 后暴露出 PG 侧 YAML 建表带 `tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)`，而 `workflow_store` / BOActionExecutor 等原始 SQL INSERT 未写 `tenant_id`（SQLite 旧库靠默认值），GUC 未设置即报 `unrecognized configuration parameter "app.tenant_id"`；任务表/流程表写入路径需要补租户盖章或统一走 `ds.insert`/`tenant_transaction` 后再纳入，本轮已还原这 4 个文件的夹具改动。
+- **验证**：PG 3 文件批次通过（exit 0）；SQLite 侧 `test_pii_field_guard.py` 仅增加 autouse 租户上下文夹具，行为不变。
+
+### P2 第八批批次记录（2026-12-18）
+
+- **白名单增量（P2 第八批后共 193 个 PG 就绪文件，`core` 37/43）**：
+  - `core` 9 个原 `sqlite3.connect(':memory:')` + `MemDataSource`/`MemDS` 文件改为后端无关测试库后通过：`test_tolerance.py`、`test_approval_request_flow.py`、`test_task_kind_profile.py`、`test_qty_counter.py`、`test_upsert_children.py`、`test_derived_rollup.py`、`test_child_task.py`、`test_fulfillment_reconcile.py`、`test_fulfillment_qty_materializer.py`。
+  - 统一写法：`tempfile.mkdtemp`/`tmp_path` + `test_db_support.make_ds` + `_AdapterCompatConnection` 包装为旧式 `conn` 交给 `MemDataSource`/`MemDS`；DDL 去掉 `AUTOINCREMENT`；各文件补 `tenant_scope(1)` autouse 夹具（`TestHarness` unittest 文件在 `setUp/tearDown` 中进入/退出）；`test_child_task::test_不提交事务` 由 `_MemTx` 的 SQLite 专有 `BEGIN IMMEDIATE` 改为适配器 `begin_transaction()/commit()` 口径，保持「不提交外层事务」语义。
+- **暂留 `core` 未纳入（6 文件）**：`test_fulfillment_static_scan.py`（其他会话代码静态基线漂移）、`test_fulfillment_source_profile.py` / `test_core_utilities.py` / `test_event_outbox_emit.py` / `test_permission_grant_resolver.py`（仍直连 sqlite 或 `sqlite_master`/旧 helper）、`test_aggregate_projection.py`（伪造 `PRAGMA table_info` 语义）。
+- **验证**：PG `core` 新增 9 文件全部通过（exit 0）；SQLite 回归 9 文件通过（`test_tolerance.py` 曾因 D 盘剩余约 28MB 出现一次 `database or disk is full`，单独重跑通过，属环境磁盘压力非代码失败）。
+
+### P2 第九批批次记录（2026-12-18）
+
+- **白名单增量（P2 第九批后共 197 个 PG 就绪文件）**：其他小目录（`auth` / `integration` / `metadata` / `permission_matrix` 各 1 文件）4 个纯逻辑/契约测试直接通过：`auth/test_token_service.py`、`integration/test_integration_scenarios.py`、`metadata/test_metadata_validators.py`、`permission_matrix/test_annotation_permission.py`。
+- **暂排除（其他会话 schema/校验器基线漂移，SQLite 基线同样失败）**：`import_export/test_export_pagination_and_options.py`、`import_export/test_import_template.py`、`interceptors/test_cascade_interceptor_detailed.py`、`_consolidated/test_p2_enhancements.py`（`场景缺少声明校验器: decision_table/decision_definition` 或 `任务状态机元数据缺失`，与 PG 无关）。
+- **验证**：PG 4 文件通过（8 文件试跑中 4 通过 4 因基线漂移排除）；无源码改动。
+
+### P2 第十批批次记录（2026-12-18，大批量）
+
+- **白名单大幅扩容（P2 第十批后共 343 个 PG 就绪文件，`service` 158/1001）**：
+  - 通过全仓扫描筛选出 177 个 `service/**` 下无 SQLite/HTTP/fixture 迹象的纯逻辑/契约/静态护栏测试，一次性加入白名单并在 PG 单次批次运行：**146 通过、31 失败**，失败文件已从白名单剔除。
+  - 失败 31 个主要为其他会话进行中的 schema/声明/权限静态基线漂移（如 `test_action_registration_ratchet` / `test_audit_contracts` / `test_audit_integration` / `test_declarative_guard` / `test_guard_support_single_source` / `test_structural_*` / `test_rule_chain` / `test_territory` 等），与 PG 适配无关，待基线收敛后重跑即可批量纳入。
+  - 通过的代表性子目录：`amount`（黄金用例）、`analytics`、`aspect/association`、`computed`（含子查询矩阵）、`constraint`、`deletion`、`delivery`、`derivation`、`enum`、`field`（field_policy 族）、`filter`、`fulfillment`、`graphql`、`integration`（路由评估/加载/一致性）、`log`、`master`、`notification`、`payment`、`permission`、`posting`、`preview`、`print`、`quality`、`query`、`relation`、`retail`、`revision`、`rollup`、`rule`（部分）、`schedule`、`schema`、`security`、`service`、`shipment`、`spec22`、`standard`、`state`、`storage`、`subscription`、`sync`、`task`、`trace`、`ui`、`unified`、`validation`、`view`、`visibility`、`webhook` 等。
+  - 另试跑 12 个剩余“无 SQLite 迹象”文件（`architecture` 6 / `declaration` 1 / `rule` 3 / `api/test_enum_all` / `import_export/test_export_filename_v320`），运行超过 180s 未结束（疑似静态全仓扫描慢/挂起），本轮未纳入白名单，留待后续单独定位。
+- **验证**：PG service 大批次 146 个新文件通过（总白名单 343，路径零缺失）；本轮未改测试/源码，SQLite 基线无回归风险。
+
+### P2 第十一批批次记录（2026-12-18）
+
+- **白名单增量（P2 第十一批后共 381 个 PG 就绪文件）**：按「无硬性 SQLite/HTTP 关键词」筛出 65 个 soft-hardless 候选（主要在 `service/**` 含 fixture 但疑似纯逻辑），分批试跑后 **38 个通过**纳入白名单：新增 `_yaml_driver`、`bo` 各 1 文件及 `service` 36 个文件（`action/alert/allocation/architecture/asset/bo/business/cascade/collab/concurrency/date/display/doc_flow/exchangeable/formula/friendly/hierarchy/import/integration/lifecycle/menu/meta/object/operation/relationship/reversal/rule/service/signature/strategic/ui/validation/version/write` 等子目录）。
+- **剔除（27 个）**：
+  - 12 个失败（12/61 实测）：`service/data/test_data_permission_interceptor`、`service/field/test_field_history`、`service/generic/test_generic_action`、`service/meta/test_meta_repository`、`service/metadata/test_metadata_completeness`、`service/org/test_org_admin_guard_interceptor`、`service/rule/test_rule_center_view_contract`、`service/sales/test_sales_order_pricing_wire`、`service/sales/test_sales_order_schedule_all`、`service/state/test_state_transition_all`、`service/strategic/test_strategic_contract_publish`、`unit/test_field_policy_single_source`（多为静态基线漂移或 app 路由/DB 间接依赖）。
+  - 15 个运行卡住超过 100s 未出现用例结果（collection/首个用例疑似外部依赖或死等），本轮不纳入：`service/owner/test_owner_auto_permission_interceptor`、`parametrized/test_parametrized_crud`、`party/test_party_module_gate`、`performance/test_performance_flow`、`pii/test_pii_targets`、`print/test_print_service`、`query/test_query_service`、`receipt/test_receipt_schema`、`recruiting/test_candidate_service` / `test_offer_accept_to_hire` / `test_offer_revision` / `test_recruiting_approval` / `test_recruiting_demo_seed`、`redundancy/test_redundancy_registry` / `test_redundancy_registry_enum`。
+- **验证**：通过项来自分批 PG 实跑（chunk 1/2/4 exit 0 或仅失败文件 exit 1），白名单路径零缺失；本轮未改源码/测试。
+
+### P2 第十二批批次记录（2026-12-18）
+
+- **白名单增量（P2 第十二批后共 385 个 PG 就绪文件，`unit` 44/73）**：`unit` 4 个 SQLite 直连单测改为后端无关后通过：
+  - `test_computation_service_unit.py`：内存 `sqlite3` + `MockDataSource` 改 `make_ds` + `_AdapterCompatConnection`，补 `tenant_scope(1)`；
+  - `test_analytical_filters.py`：`SQLiteAdapter` 夹具改 `make_ds`，补 `tenant_scope(1)`；
+  - `test_sourcing_resolver.py`：`SQLiteAdapter` 夹具改 `make_ds`（DDL 去 `AUTOINCREMENT`），补 `tenant_scope(1)`；
+  - `test_key_template_engine.py`：两处 `get_data_source("sqlite", database=...)` 改 `make_ds`，补 `tenant_scope(1)`。
+- **验证**：PG 4 文件 1 批通过（exit 0）；SQLite 同 4 文件回归通过（exit 0）；白名单 385 项路径零缺失。
+
+### P2 第十三批批次记录（2026-12-18，大批量试跑与容量评估）
+
+- **全仓剩余文件分类（1186 个未纳入文件）**：`shared_fixtures` 349、`sqlite3_connect` 276、`http_app` 134、`get_data_source_sqlite` 103、`sqlite_other` 46、`SQLiteAdapter` 42、无 SQLite/HTTP 关键词 `other` 236。
+- **other-bucket 试跑（脚本辅助大批量）**：剔除 `_helpers`/`conftest` 等间接依赖后 114 个候选，按分块试跑 PG：
+  - 首轮 114 文件按 50 文件分块 → 超时块（含 API `client` 夹具/验证慢用例）整块剔除，保留 13 个通过；
+  - 第二轮 101 文件按 10 文件/25s 分块 → 11 块中 8 块超时（多为间接 HTTP/app 夹具或重型 fixture），仅 4 个通过；
+  - **本轮净增 17 个文件进入白名单（385 → 402）**，代表：service `sales/test_sales_order_guard_write`、`scaffold/test_scaffold_bo`、`strategic/test_strategic_contract_actions`、`strategic/test_strategic_contract_revision` 等。
+- **结论（批量上限说明）**：剩余文件无法再靠“筛关键词直跑”批量推进——97/101 超时或失败说明其余文件要么依赖 `app`/`client` 夹具（D-2 未绑定）、要么依赖 SQLite 共享夹具/DDL 工厂（`schema_subset`/`db_schema`/`sqlite3.connect`）。后续必须按模式批量改写法（`make_ds`/`_AdapterCompatConnection` + `tenant_scope`）或先做 D-2 app 数据源绑定，才能成百纳入。
+
+### P2 第十四批批次记录（2026-12-18，脚本化 codemod 大批量）
+
+- **批量做法（比逐文件手改提速）**：扫描未纳入白名单的 1169 个文件，筛出不含 `sqlite3` 直连的「`get_data_source('sqlite')` / `SQLiteAdapter()` 本地 tmp_path 夹具」候选 124 个；编写正则 codemod 将 `SQLiteAdapter()+connect` 与 `get_data_source('sqlite', database=str(tmp_path/'x.db'))` 统一替换为 `_tds.make_ds(tmp_path, 'x.db')`，仅对「全文件可机械转换」的 **45 个**文件应用（其余 79 个保留原样，多为 `get_test_db_path()`/`architecture.db` 直连或非 tmp_path 路径）。
+- **试跑与筛选**：45 个候选临时加入白名单后逐个 PG 实跑（`--timeout` + 逐文件隔离），**10 个通过**纳入最终白名单：`service/actor/test_actor_directory`、`service/aggregate/test_aggregate_redundancy`、`service/analytics/test_analytics_aggregation`、`service/audit/test_rule_config_active_change_audit_d5`、`service/bo/test_bo_status_event`、`service/bo/test_bo_status_interceptor`、`service/receipt/test_receipt_line_redundancy`、`service/revision/test_revision_no_state_transition`、`service/revision/test_revision_service`、`service/rule/test_rule_trace_all`；其余 35 个失败文件已全部还原（相对 HEAD 零 diff）。
+- **PG 白名单 402 → 412**，路径零缺失；10 个新增文件 SQLite 回归 133 passed 全绿，PG 复跑通过；未通过候选中 6 个初因 codemod import 落在 `from __future__` 之前（compiled 失败）已修正后复跑仍不通过，其余为真实 PG 夹具/租户上下文/schema 差异（失败原因保留供后续逐类修复）。
+
+### P2 第十五批批次记录（2026-12-18，`:memory:` sqlite3 夹具批量改造）
+
+- **批量做法**：扫描剩余含 `sqlite3.connect` 的 523 个文件；筛出「纯 `:memory:` 连接、无 SQLite 专有语法（无 `AUTOINCREMENT`/`PRAGMA`/`sqlite_master`/`INSERT OR`/`datetime('now')`）、非 HTTP」候选 73 个；codemod 将 `sqlite3.connect(':memory:'[, ...])` 统一替换为 `_p2_mem_conn()`（`_AdapterCompatConnection(_tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))`），仅处理 67 个全文件可转换候选（6 个跳过）；同时给 `_AdapterCompatConnection` 补 `__enter__/__exit__` 事务上下文支持。
+- **试跑与筛选**：67 个候选临时加入白名单后逐个 PG 实跑，**13 个通过**纳入最终白名单：`service/batch/test_batch_guard_interceptor`、`service/bo/test_bo_completeness`、`service/computation/test_computation_aggregation`、`service/config/test_config_rule`、`service/customer/test_customer_sales_org`、`service/employee/test_employee_compliance_service`、`service/employee/test_employee_service`、`service/item/test_item_structure`、`service/lookup/test_lookup_sequence_validator`、`service/outsourcing/test_outsourcing_guard`、`service/person/test_person_merge_event`、`service/resource/test_resource_matching_service`、`service/task/test_task_menu_entry_convergence`；其余 54 个失败文件按原始备份全部还原（相对 HEAD 零 diff）。
+- **PG 白名单 412 → 425**，路径零缺失；13 个新增文件 SQLite 回归 326 passed 全绿，PG 逐文件通过；失败主因：SQLite DDL 类型与 PG 严格类型不符（`DATETIME`/`INTEGER` 存字符串）、生产 SQL 使用 `BEGIN IMMEDIATE`、SQLite 动态类型/触发器差异、以及需要租户上下文/fixture 语义调整（留待后续按根因分类修复）。
+
+### P2 第十六批批次记录（2026-12-18，第十五批接近通过文件定向修复）
+
+- **选样**：从第十五批 54 个失败文件中按通过率挑选 8 个接近通过候选（`optimistic_update`、`uid_identity`、`service_coverage`、`rule_metrics`、`sales_order_refund_contract`、`audit_masking`、`work_order_rework`、`task_assignee_resolver`），复用 `:memory:` codemod 转换后逐个修复。
+- **修复内容**：
+  - 测试侧：`optimistic_update` 缺失表异常类型按后端（`sqlite3.OperationalError` / `psycopg2.Error`）分别断言；`uid_identity` 的 `_StubDataSource` 补齐 `_insert_returning_clause`；`rule_metrics`/`task_assignee_resolver`/`work_order_rework` 补模块级 `tenant_scope(1)` autouse fixture；
+  - 共享测试设施：`_AdapterCompatConnection` 的事务上下文 `__enter__/__exit__`；`_CompatCursorProxy` 保存最近游标并透传 `description`/`fetchone`/`lastrowid` 等属性；`MemDataSource` 的 `list_tables`/`get_table_columns`/事务开始改为优先委托真实适配器（PG 下不再发 `PRAGMA`/`BEGIN IMMEDIATE`）；
+  - 生产代码：`service_coverage_service._load` 的缺表/缺列宽容识别同时接受 PG 的 `does not exist` 错误信息（fail-open 语义与 SQLite 对齐）。
+- **结果**：8 个文件全部 PG 通过、SQLite 回归 **150 passed** 全绿，**PG 白名单 425 → 433**，路径零缺失；无遗留临时文件。
+
+### P2 第十七批批次记录（2026-12-18，共享测试设施修复后复跑剩余 `:memory:` 候选）
+
+- **复跑范围**：重新扫描 433 白名单外的 `:memory:` sqlite3 文件，匹配到 52 个可转换候选（含 5 个 `api/` 文件；api 依赖 `app/client` 夹具且实测全部超时/错误，已排除并在本轮末尾还原）。
+- **结果**：借助第十六批的 `MemDataSource` 适配器委托与 `_CompatCursorProxy` 改进，原第十五批接近通过候选之外的 `meta/tests/service/bo/test_bo_action_governance.py` 转为 **PG+SQLite 双绿**（PG 8 passed、SQLite 8 passed）；其余 46 个 service/unit 候选及 5 个 api 候选仍失败（主因：共享 fixtures/factories 的 DDL 含 `AUTOINCREMENT`/`DATETIME`，或真实功能 PG 方言差异），已按备份全部还原（相对 HEAD 零 diff）。
+- **PG 白名单 433 → 434**，路径零缺失。**结论**：`:memory:` 直连 SQLite 候选的机械转换收益已基本见底，剩余 shared fixtures（DDL 生成）与 HTTP app/client 夹具类需要 D-2/共享夹具迁移才能批量推进。
+
+### P2 第十八批批次记录（2026-12-18，共享夹具 DDL 兼容层 + 租户上下文批量）
+
+- **共享设施根因修复**：`_AdapterCompatConnection` 在 PG 方言下对 `CREATE TABLE` 自动执行幂等 DDL 翻译（`INTEGER PRIMARY KEY AUTOINCREMENT` → `INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`、`DATETIME` → `TIMESTAMP`、`BOOLEAN DEFAULT 0/1` → `FALSE/TRUE`、`DOUBLE` → `DOUBLE PRECISION`），使 factories/shared 的手写 SQLite DDL 夹具无需逐文件改写即可在 PG 执行。
+- **批量做法**：放宽扫描条件（允许 AUTOINCREMENT/DATETIME，仍排除 PRAGMA/sqlite_master/INSERT OR/datetime('now')/触发器/非 :memory: 连接），筛出 115 个 service/unit 候选；codemod 统一转 `_p2_mem_conn()` 并自动补模块末尾 `tenant_scope(1)` autouse fixture（避免在 `import pytest` 之前执行装饰器）。
+- **结果**：115 个候选逐个 PG 试跑，**32 个通过**（含先加入的 `headcount_check_service`），**PG 白名单 434 → 466**，路径零缺失；32 个新增文件 SQLite 回归 **563 passed 全绿**；其余 84 个失败文件已按备份全部还原（相对 HEAD 零 diff）。
+- **失败余因**：业务语义/方言差异（如 SQLite 动态类型、`datetime` 行为、PG 严格列类型）、真实 HTTP app 夹具、共享 DML 中的 SQLite 专有语句等，留待后续按类修复。
+
+### P2 第十九批批次记录（2026-12-18，近通过文件定向修复）
+
+- **范围**：从第十八批失败文件中挑选 17 个接近通过候选（多数仅 1–2 个用例失败），复用 `:memory:` codemod 转换后逐个定位根因并修复。
+- **共享测试设施（`test_db_support.py`）**：
+  - PG DDL 翻译补充：`REAL` → `DOUBLE PRECISION`（避免 float4 精度丢失）、`TEXT(n)` → `TEXT`、`current_setting('app.tenant_id')::int` 默认值 → `1`、剔除表级 `FOREIGN KEY` 子句（对齐 SQLite 默认不强制外键/允许前向引用）；SQLite 方言同样剔除测试 DDL 中悬空 FK 子句；
+  - 日期/时间返回值归一为 SQLite 风格字符串（`_sqlite_style_value`）；
+  - `_AdapterCompatConnection` 增加显式 `query()`（走 `execute` 以复用 PRAGMA 翻译与行归一），并在 PG 显式写 `id` 的 INSERT 后同步 identity 序列（`setval`）。
+- **共享夹具/工厂**：`receipt_test_doubles.build_db` 改为 `_AdapterCompatConnection` 后端无关连接；`_hcm_helpers.connect` 改为后端无关连接（解除 sqlite-only 限制）。
+- **生产代码兼容修复**：`process_instance_service` 的 `is_retryable` 与 `attendance_punch_service` 的 `is_offline`/`is_mock_location` 按布尔值绑定参数；`resource_capability_guard` 的列探测兼容字典行；`default_resolvers` 控制参数兜底注入调用方 `data_source`（避免回落到 `meta/architecture.db`）；`doc_flow_reversal` 缺表容忍同时识别 PG `does not exist`；`purchase_order_fulfillment_service` 的 `delivery_relevant` 去掉 `COALESCE(boolean, 1)` 类型冲突（改在 Python 侧归一）。
+- **结果**：17 个文件 PG 逐个试跑全部通过，**PG 白名单 466 → 483**，路径零缺失；17 个文件及关联回归测试 SQLite **468 passed**（3 个 `test_doc_flow_reversal_all` schema lint 失败为仓库既有基线问题，与本次改动无关）。
+
+### P2 第二十批批次记录（2026-12-18，剩余 `:memory:` 候选批量转换 + 近通过定向修复）
+
+- **范围**：扫描白名单外剩余 `:memory:` sqlite3 测试候选 72 个（排除 api/e2e），codemod 转换 + 临时白名单逐文件 PG 试跑；16 个直接通过，10 个近通过失败文件定向修复后全部通过，合计 **26 个纳入白名单**。
+- **共享兼容层（`test_db_support.py`）**：空参数列表（`[]`）也走 DDL 翻译；SQLite 方言兼容 `SELECT last_insert_rowid()`（跨连接池读取时记录并返回本连接最后一次插入 rowid）。
+- **定向修复**：`attendance_payroll_export_service` 的 `group_id IS ?` 改为按空值/非空值分别拼 SQL，且在测试连接上读取计件控制参数（避免回落到 `meta/architecture.db`）；`purchase_contract_invoice_action` 修复 `invoice_date` 为空时三元表达式误生成字符串 `'None'` 的 bug；`receipt/lookup_mixin` 缺表容忍同时识别 PG `does not exist`；`core/master_data_merge` 的可空列比较由 `IS ?` 改为 `IS NULL` / `= ?`（兼容 PG）；测试侧修正 `item_listing` 布尔种子、`payroll_export_profile` 使用 `cursor.lastrowid`、`store_clearance` 时间断言兼容秒级格式。
+- **结果**：26 个文件 PG 试跑全部通过、SQLite 回归全绿，**PG 白名单 483 → 509**，路径零缺失；另对 `piece_rate` 与 `receipt` 相关 SQLite 回归（164+ passed）确认兼容层无回归。
+
+### P2 第二十一批批次记录（2026-12-18，剩余含方言语句 `:memory:` 候选 + 近通过定向修复）
+
+- **范围**：处理剩余含 PRAGMA / sqlite_master / INSERT OR / `datetime('now')` / 触发器的 `:memory:` 候选 46 个（排除 api/e2e），codemod 转换 28 个并逐个 PG 试跑；7 个直接通过，8 个近通过失败文件定向修复后通过，合计 **15 个纳入白名单**。
+- **共享兼容层（`test_db_support.py`）**：PG 侧补齐 `PRAGMA index_list` / `PRAGMA foreign_key_list` 目录查询模拟；SQLite `datetime/date/time('now', modifier/localtime)` 与 `date(expr[, modifier])` 函数翻译；SQLite `RAISE(ABORT, msg)` append-only 触发器翻译为 PG 触发器函数；`total_changes` 计数属性按 DML rowcount 累计（适配无该属性的 PG 适配器）。
+- **定向修复**：`piece_rate_service` 在调用方连接自带 `query` 时注入控制参数数据源，避免 `resolve_min_hourly_wage` / `resolve_piece_ot_mode` 回落 `meta/architecture.db`；`sales_order_fulfillment_service._audit_watermarks` 改用 `MAX(created_at)` + Python 本地时间换算 epoch（替代 SQLite `strftime('%s', ..., 'utc')`）；`v145._check_inv3` 补全严格 GROUP BY 列；`v553` 唯一索引冲突按后端归一为告警；测试侧修正 `fulfillment_sourcing` / `retail_return_service` 夹具 DDL 类型、`sales_order_fulfillment_status` 时间 helper 改为 Python 计算、`strategic_contract_clause_all` 默认空规则用例使用测试连接、`omni_ssot_guard` 触发器断言兼容 PG 异常类型。
+- **结果**：15 个文件 PG 逐个试跑全部通过、SQLite 回归 **334 passed**（另关联回归 `test_derived_rollup` / `test_sales_order_amount` / `test_attendance_payroll_export_service` 等通过；未保留候选 `test_sales_order_fulfillment_orchestration` 已还原），**PG 白名单 509 → 524**，路径零缺失；其余 31 个候选已全部还原，失败主因集中在 PG 严格 schema 类型 / 表结构差异、租户查询与业务逻辑差异，留待后续批次。
+
+### P2 第二十二批批次记录（2026-12-18，纯逻辑软文件分批试跑）
+
+- **范围与过程**：先对剩余可转换的 `:memory:` 候选 46 个执行 codemod 转换并 PG 试跑，首块 12 个文件全部因夹具 schema 缺列 / `COALESCE(NULLIF(...,''))` 转 timestamp 等差异失败，判定该类候选收益见底并全部还原；随后转向白名单外无 DB 依赖的 `service/**` 软文件 210 个，临时登记白名单后分 25 文件/块做 PG 试跑。
+- **结果**：前 100 个文件（4 块）PG 试跑回收 **20 个通过**（`app` / `auth` / `backfill` / `bo` / `case` / `core` / `customer` / `db` / `declarative` / `delivery` / `deployment` / `enum` / `field` / `i18n` / `instance` / `maintenance` / `membership` 等纯逻辑契约与查询测试）；后续 110 个文件分块运行遇慢文件超时（`test.py --timeout` 杀整块）且多数非纯逻辑文件仍依赖 `SQLiteAdapter`/夹具，未纳入本批，临时白名单已清理。新增 20 个文件 SQLite 回归 **360 passed / 21 skipped**，**PG 白名单 524 → 544**，数据库后端兼容层本批无改动。
+
+### P2 第二十三批批次记录（2026-12-18，剩余软文件定向突破 + 租户夹具补齐）
+
+- **范围与过程**：续跑第二十二批剩余 110 个 `service/**` 软文件，过滤明显 sqlite 依赖后保留 97 个；发现 `recruiting/**` 用例单文件耗时 345–440s（已排除），其余按小文件优先级分批验证。对 8 个因 `TENANT_REQUIRE_CONTEXT=1` 缺租户上下文而失败的生命周期/规则/收付/战略文件补 `autouse` `tenant_scope(1)` 夹具（`secondment` / `probation` / `transfer_same_legal` / `transfer_cross_legal` / `terminate_offboarding` / `rule_model_audit` / `receipt_allocation` / `strategic_contract_redline`），其中 `rule_model_audit` 仍触发 `architecture.db` 守卫未纳入并还原改动。
+- **结果**：共 **13 个文件 PG+SQLite 双绿**纳入白名单（`v10_verify`、`secondment`、`probation_confirm`、`transfer_same_legal`、`permission_coverage`、`receipt_schema`、`ref_graph`、`rule_fact_catalog`、`org_unit_security_org_mapping`、`transfer_cross_legal`、`terminate_offboarding`、`receipt_allocation`、`strategic_contract_redline`），SQLite 回归 **51 passed / 1 skipped**，**PG 白名单 544 → 557**；其余候选多依赖 sqlite-only 夹具（`subcontract_fixtures` / `memory_template_conn` / `_permission_grant_helpers` / `_dimension_scope_engine_helpers`）或 `create_app()` D-2 绑定，留待后续。
+
+### P2 第二十四批批次记录（2026-12-18，收据链定向修复 + 兼容层补齐）
+
+- **范围与过程**：按 20 个小文件批量 PG 试跑（避开 `recruiting/**` 慢文件与 sqlite-only 夹具），4 个纯逻辑软文件直接通过（`pii_targets` / `rule_metadata_single_source` / `redundancy_registry_enum` / `owner_auto_permission_interceptor`）；对 2 个收据文件定向修复：`test_db_support` 的 `_translate_ddl_for_pg` 支持 `ALTER TABLE`（修复 `DATETIME` 列类型）、`inventory_guard_service.resolve_type` 改为 `CAST(id AS TEXT) = ?`（修复整数/文本比较）、`v395` 补列/索引检测改用 `PRAGMA table_info`（不再依赖 PG 下为 NULL 的 `sqlite_master.sql`）、compat 补 `PRAGMA index_info` 与 `last_insert_rowid()` → `lastval()` 翻译，并给 `receipt_reversal_serial` / `receipt_unordered` 补租户夹具。
+- **结果**：共 **6 个文件 PG+SQLite 双绿**纳入白名单（`pii_targets`、`rule_metadata_single_source`、`redundancy_registry_enum`、`owner_auto_permission_interceptor`、`receipt_reversal_serial`、`receipt_unordered`），PG 试跑 **14 passed**（收据两文件），SQLite 回归 **62 passed**，**PG 白名单 557 → 563**；其余 14 个候选多为 sqlite-only / 内存夹具行为差异，未纳入，`test_transfer_order_from_allocation` 改动已还原。
+
+### P2 第二十五批批次记录（2026-12-18，小文件批量试跑 + 布尔/租户定向修复）
+
+- **范围与过程**：从白名单外 264 个小文件候选（排除 `recruiting/**`、`create_app`、`:memory:`、`sqlite3.connect`）中取 40 个 `service/**`/`unit`/`declaration` 软文件做 PG 试跑，6 个直接通过（`uid_schema_generation` / `view_object_readonly_guard` / `metadata_contract` / `sales_order_defaults` / `aggregate_projection` / `ecommerce_ssot_guard`）。对 `hire_flow`、`consignment_advice_export`、`receipt_quality_hook` 补租户上下文夹具；`quality_fixtures.enable_item_inspection` 的 `is_required` 字面量改 `TRUE`，`quality_inspection_service` 快照/落库 `is_required` 改 Python bool，修复 PG boolean 类型不匹配。
+- **结果**：共 **9 个文件 PG+SQLite 双绿**纳入白名单（上述 6 个 + `hire_flow`、`consignment_advice_export`、`receipt_quality_hook`），SQLite 回归 **58 passed**，**PG 白名单 563 → 572**；`batch_trace` / `hu_cross_org_serial` 仍依赖 `hu_test_doubles.build_db` 裸 sqlite3（禁止驱动），已还原夹具改动；其余候选多为基线漂移（错误码登记 / ratchet 基线 / `memory_template_conn`）或 app 绑定，未纳入。
+
+## 12. 变更记录
+
+| 日期 | 变更 | 说明 |
+|---|---|---|
+| 2026-12-18 | 初版 | 基于 1549 个测试文件全量扫描与现有 fixture/契约代码核对生成；补充多后端兼容性评估（§10） |
+| 2026-12-18 | P0 落地 | P0-1～P0-13 全部实施并勾选，记录见 §11；M1 剩余「首批业务目录进白名单」待 M3 批量写法改造时随目录追加 |
+| 2026-12-18 | P1 落地 | P1-1～P1-10 全部实施并勾选：app 工厂/数据源作用域/lint 新增，旧 SQLite 脚手架按 D-3 登记显式拒绝；逐函数 ds 化留 P2/M3，记录见 §11 |
+| 2026-12-18 | P2 首批 | `service/tenant`、`service/sql`、`declaration` 使 PG 白名单增至 27 文件；完成 `make_ds`/适配器无关化样例与文件级 sqlite-only 登记，记录见 §11 |
+| 2026-12-18 | P2 第二批 | `service/external`、`architecture`(18)、`post_v2_1`(35)、`services`(8)、`m8`(7) 使 PG 白名单增至 96 文件；完成 `document_number_doubles` 后端无关化与 sqlite-only 文件级登记，修复 conftest 悬空 `WorkerAwareSession` 清理，记录见 §11 |
+| 2026-12-18 | P2 第三批 | `services` 剩余 4 文件补齐（2 个 `make_ds` 改造直接通过 + 2 个 sqlite-only 登记），PG 白名单增至 100 文件；补 `_CompatRow.get` 与 `hu_exceptions` 表名登记，记录见 §11 |
+| 2026-12-18 | P2 第四批 | `unit` 32 文件进入白名单（28 直接通过 + 4 补 `tenant_scope` 夹具），PG 白名单增至 132 文件；1 条 `ControlParameterResolver(None)` SQLite 回退用例登记 sqlite-only，记录见 §11 |
+| 2026-12-18 | P2 第五批 | `core` 28、`unit` +5（含 1 文件级 sqlite-only 登记）、根目录 5 文件进入白名单，PG 白名单增至 170 文件；`association_engine_doubles` 改 `make_ds`，`audit_interceptor._get_target_display` 改 `get_platform_data_source()`，记录见 §11 |
+| 2026-12-18 | P2 第六批 | `api` 11 个静态契约/纯逻辑文件进入白名单，PG 白名单增至 181 文件；HTTP/create_app 与 `db_connection` 用例暂排除待 D-2 绑定改造，记录见 §11 |
+| 2026-12-18 | P2 第七批 | `unit` 新增 3 文件（`test_hook_registry` / `test_chain_owner_resolver` / `test_pii_field_guard`）进入白名单，PG 白名单增至 184 文件；任务/工作流 4 文件试跑暴露 PG 默认 `current_setting('app.tenant_id')` 与 raw SQL INSERT 不兼容，暂排除并记录，见 §11 |
+| 2026-12-18 | P2 第八批 | `core` 9 个内存 sqlite + `MemDataSource` 文件改 `make_ds`/`_AdapterCompatConnection` 后进入白名单，PG 白名单增至 193 文件（`core` 37/43），SQLite 回归通过，记录见 §11 |
+| 2026-12-18 | P2 第九批 | `auth` / `integration` / `metadata` / `permission_matrix` 4 个纯逻辑/契约文件进入白名单，PG 白名单增至 197 文件；4 个基线漂移文件暂排除（SQLite 基线同失败），记录见 §11 |
+| 2026-12-18 | P2 第十批 | 大批量：`service/**` 177 个候选一次试跑，146 通过纳入白名单（31 基线漂移剔除），PG 白名单增至 343 文件（`service` 158/1001）；12 个静态测试试跑超时未纳入，记录见 §11 |
+| 2026-12-18 | P2 第十一批 | soft-hardless 65 个候选分批试跑，38 通过纳入白名单（12 失败 + 15 卡死剔除），PG 白名单增至 381 文件，记录见 §11 |
+| 2026-12-18 | P2 第十二批 | `unit` 4 个 SQLite 直连单测改为 `make_ds`/`_AdapterCompatConnection` 后进入白名单，PG 白名单增至 385 文件，SQLite 回归通过，记录见 §11 |
+| 2026-12-18 | P2 第十三批 | other-bucket 大批量试跑（114 候选分块）净增 17 个通过文件，PG 白名单增至 402 文件；97 个因 app/db 重型夹具超时或失败剔除，记录剩余批次容量瓶颈，见 §11 |
+| 2026-12-18 | P2 第十四批 | 脚本化 codemod 批量转换 45 个 tmp_path SQLite 夹具候选，10 个 PG+SQLite 双绿纳入白名单（402 → 412），35 个失败文件全部还原，记录 codemod 方案与失败分类，见 §11 |
+| 2026-12-18 | P2 第十五批 | codemod 批量改造 67 个 `:memory:` sqlite3 夹具候选，13 个 PG+SQLite 双绿纳入白名单（412 → 425），54 个失败文件按备份还原；`_AdapterCompatConnection` 补事务上下文支持，见 §11 |
+| 2026-12-18 | P2 第十六批 | 定向修复 8 个接近通过文件（方言异常断言、stub 补齐、租户上下文、mocks 事务/元数据委托、`service_coverage_service` PG 缺表容忍），8 个全绿纳入白名单（425 → 433），见 §11 |
+| 2026-12-18 | P2 第十七批 | 复跑剩余 `:memory:` 候选 52 个，1 个新双绿纳入白名单（433 → 434），51 个还原；确认该类 codemod 收益见底，后续需 D-2/共享夹具迁移，见 §11 |
+| 2026-12-18 | P2 第十八批 | compat 层 PG DDL 自动翻译（AUTOINCREMENT/DATETIME/BOOLEAN/DOUBLE）+ 批量转换 115 个 `:memory:` 候选并自动补租户 fixture，32 个 PG+SQLite 双绿纳入白名单（434 → 466），84 个还原，见 §11 |
+| 2026-12-18 | P2 第十九批 | 定向修复 17 个近通过文件：compat 层补 REAL/日期归一/identity 序列/显式 query/FK 剔除，`receipt_test_doubles`/`_hcm_helpers` 后端无关化，6 处生产代码布尔/缺表/数据源注入兼容修复，17 个 PG+SQLite 双绿纳入白名单（466 → 483），见 §11 |
+| 2026-12-18 | P2 第二十批 | 72 个剩余 `:memory:` 候选批量转换试跑，16 个直接通过 + 10 个近通过定向修复（`IS ?` 兼容、`invoice_date` None 字符串 bug、缺表容忍、`last_insert_rowid` 兼容等），26 个 PG+SQLite 双绿纳入白名单（483 → 509），见 §11 |
+| 2026-12-18 | P2 第二十一批 | 剩余含方言语句 `:memory:` 候选 46 个 + 近通过定向修复：compat 层补 PRAGMA / 时间函数 / 触发器 / `total_changes` 翻译，`piece_rate` 数据源回落、审计水位 SQL 后端无关化等，15 个 PG+SQLite 双绿纳入白名单（509 → 524），31 个还原，见 §11 |
+| 2026-12-18 | P2 第二十二批 | 46 个剩余可转换内存库候选试跑全失败并还原；210 个 `service/**` 纯逻辑软文件分块 PG 试跑，前 100 个回收 20 个通过纳入白名单（524 → 544），SQLite 回归 360 passed，后续慢文件块未纳入，见 §11 |
+| 2026-12-18 | P2 第二十三批 | 续跑剩余软文件并补 7 个文件租户夹具（1 个触发 architecture.db 守卫还原），13 个 PG+SQLite 双绿纳入白名单（544 → 557），SQLite 回归 51 passed / 1 skipped；招聘目录 345–440s 慢文件与 sqlite-only 夹具候选排除，见 §11 |
+| 2026-12-18 | P2 第二十四批 | 20 小文件 PG 试跑 + 2 个收据文件定向修复（compat 补 `ALTER TABLE` DDL 翻译 / `PRAGMA index_info` / `last_insert_rowid`，`v395` 改用 PRAGMA 判表，`resolve_type` 类型转换与租户夹具），6 个 PG+SQLite 双绿纳入白名单（557 → 563），SQLite 回归 62 passed，见 §11 |
+| 2026-12-18 | P2 第二十五批 | 40 个软文件候选 PG 试跑（6 直接通过）+ 3 个补租户夹具 + `is_required` boolean 兼容修复（`quality_fixtures` / `quality_inspection_service`），9 个 PG+SQLite 双绿纳入白名单（563 → 572），SQLite 回归 58 passed，见 §11 |

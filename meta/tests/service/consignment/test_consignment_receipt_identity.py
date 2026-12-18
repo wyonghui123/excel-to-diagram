@@ -6,8 +6,14 @@
 """
 
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -91,7 +97,7 @@ CREATE TABLE control_parameter_values (
 
 
 def _db(identity_mode='legacy'):
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     conn.executescript(SCHEMA)
     conn.execute(
         "INSERT INTO type_definitions (id, code, scope_bo, level, document_category) "
@@ -212,3 +218,9 @@ def test_resolve_po_consignment_by_type_id_without_order_lookup():
     assert result['is_consignment'] is True
     assert result['document_category'] == 'consignment'
     assert result['owner_party_id'] == SUPPLIER_VENDOR
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -25,9 +25,16 @@ import pytest
 from meta.core.action_context import ActionContext
 from meta.core.association_engine import AssociationEngine
 from meta.core.models import registry as meta_registry
+from meta.core.tenant_context import tenant_scope
 from meta.tests import association_engine_doubles as doubles
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 
 # ──────────────── 元数据替身 ────────────────

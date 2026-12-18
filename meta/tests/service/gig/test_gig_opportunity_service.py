@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """内部机会 / Gig 承接（HCM P2 §10 / §13）单元测试。"""
-import sqlite3
 from datetime import date
 
 import pytest
@@ -8,7 +7,14 @@ import pytest
 from meta.services import gig_assignment_service as gig
 from meta.services import internal_opportunity_service as opp
 from meta.tests.factories import hcm_p2_opportunity_fixture as fx
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 EVENT_OPP_CREATED = 'internal_opportunity.created'
@@ -36,7 +42,7 @@ class _DS:
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     fx.create_p2_schema(conn)
     fx.create_outbox(conn)
     yield conn, _DS(conn)
@@ -202,3 +208,9 @@ def test_closed_opportunity_rejects_assignment(env):
     with pytest.raises(gig.GigAssignmentError) as exc:
         gig.assign_gig(ds, opportunity_id=oid, assignee_party_id=1001)
     assert exc.value.code == 'opportunity_not_published'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

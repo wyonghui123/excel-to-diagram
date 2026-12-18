@@ -8,6 +8,9 @@ from typing import Any, Dict, Iterable, List, Sequence
 
 
 def connect(db_path: str = ':memory:') -> sqlite3.Connection:
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold(
+        'meta.tests.factories._permission_grant_helpers::connect')
     return sqlite3.connect(db_path)
 
 

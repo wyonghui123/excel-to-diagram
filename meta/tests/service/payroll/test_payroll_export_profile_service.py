@@ -16,6 +16,14 @@ import pytest
 from meta.migrations import v539__hcm_payroll_export_profile as v539
 from meta.services import payroll_export_profile_service as svc
 from meta.services.attendance_payroll_export_service import LINE_DTO_KEYS
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 PAYLOAD = {
     'header': {'batch_id': 7, 'version': 1, 'currency': 'CNY'},
@@ -32,7 +40,7 @@ PAYLOAD = {
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.row_factory = sqlite3.Row
     connection.execute(v539.TABLE_SQL)
     for sql in v539.INDEX_SQLS:
@@ -49,13 +57,13 @@ def _mapping(*pairs):
 
 
 def _add_profile(conn, mapping, *, tenant_id=1, status='active', q=4, a=2):
-    conn.execute(
+    cur = conn.execute(
         'INSERT INTO payroll_export_profiles (code, name, target_system, file_format, '
         'column_mapping_json, quantity_decimal_places, amount_decimal_places, status, '
         'tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ('TEST_%s' % tenant_id, '测试方案', 'GENERIC_CSV', 'CSV', mapping, q, a,
          status, tenant_id))
-    return conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    return cur.lastrowid
 
 
 # ----------------------------------------------------------------------
@@ -177,3 +185,9 @@ def test_方案读取租户隔离(conn):
                        ('Amount', 'amount'))
     other = _add_profile(conn, mapping, tenant_id=2)
     assert svc.get_profile(conn, 1, other) is None
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

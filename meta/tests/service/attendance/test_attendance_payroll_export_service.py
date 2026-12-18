@@ -14,7 +14,14 @@
 """
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -293,7 +300,7 @@ CREATE TABLE payroll_periods (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.row_factory = None
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO absence_types (id, is_paid) VALUES (1, 1)")
@@ -1331,3 +1338,9 @@ def test_snapshot_ignores_inactive_city_and_profile(conn):
     line = payload['lines'][0]
     assert line['social_insurance_city'] is None
     assert line['payroll_profile_code'] is None
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

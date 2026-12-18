@@ -11,8 +11,8 @@ from meta.core.models import (
     ActionType, FieldType, MetaAction, MetaField, MetaObject,
 )
 from meta.core.rule_executor import RuleEngine
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -42,8 +42,7 @@ def _config_object():
 
 @pytest.fixture
 def config_ds(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'rule_config_audit.db'))
+    ds = _tds.make_ds(tmp_path, 'rule_config_audit.db')
     ds.execute("""
         CREATE TABLE IF NOT EXISTS control_parameter_values (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

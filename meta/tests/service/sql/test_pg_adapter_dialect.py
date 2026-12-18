@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: 方言翻译矩阵测试，需在字符串中保留 SQLite 专有语法作为被测输入
 """PG Phase 1：适配器方言 / Schema 生成 / 迁移兼容检查的纯逻辑测试。
 
 依赖真实 PostgreSQL 的集成验证见 spec G1；本文件不依赖 psycopg2 / PG 服务。

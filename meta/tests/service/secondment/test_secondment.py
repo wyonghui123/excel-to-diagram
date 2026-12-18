@@ -2,8 +2,17 @@
 """M2 借调验收：原主职保留 + 非主职借调任职（带结束日期）。"""
 import unittest
 
+import pytest
+
 from meta.services import employee_lifecycle_service as lifecycle
 from meta.tests.factories import _hcm_helpers as hcm
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestSecondment(unittest.TestCase):

@@ -7,21 +7,28 @@
 种子 DML 走 `factories._raw_sql_bridge`（测试正文禁裸 SQL，见 conftest 守卫）。
 """
 
-import sqlite3
-
 import pytest
 
 from meta.core.approval_request_flow import apply
+from meta.tests import test_db_support as _tds
 from meta.tests.factories._raw_sql_bridge import insert, update
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 TABLE = 'demo_requests'
 NOT_FOUND = 'DEMO_REQUEST_NOT_FOUND'
 INVALID = 'DEMO_REQUEST_STATE_INVALID'
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
-def conn():
-    connection = sqlite3.connect(':memory:')
+def conn(tmp_path):
+    connection = _AdapterCompatConnection(_tds.make_ds(tmp_path, 'approval_flow.db'))
     connection.execute(
         'CREATE TABLE {0} ('
         ' id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, '

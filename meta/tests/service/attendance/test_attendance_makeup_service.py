@@ -10,8 +10,15 @@
   · reject / cancel（CAS 与 approved 不可取消）
 """
 import os
-import sqlite3
 from datetime import date, datetime
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -127,7 +134,7 @@ CREATE TABLE attendance_schedules (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _p2_mem_conn()
     c.executescript(_SCHEMA)
     c.execute(
         "INSERT INTO attendance_punch_rules (id, methods, makeup_max_days_after, "
@@ -431,3 +438,9 @@ def test_cancel_idempotent(conn):
     request_id = _make_request(conn, status='cancelled')
     result = svc.cancel_makeup_request(conn, T, request_id)
     assert result['already_applied'] is True
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

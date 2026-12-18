@@ -186,6 +186,8 @@ def _ensure_quality_case_type(conn: Any) -> None:
 def e2e_connection(db_path: str):
     """连接真实（测试）库并返回 sqlite3 连接。"""
     import sqlite3
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.quality_fixtures')
     return sqlite3.connect(db_path)
 
 
@@ -219,7 +221,7 @@ def enable_item_inspection(conn: Any, item_id: int = 900, org_id: int = 1,
         'INSERT INTO inspection_characteristics (id, code, name, data_type, '
         'uom_id, target_value, lower_limit, upper_limit, precision, is_required, '
         "severity, status) VALUES (901, 'CH-900', '收货检验项', 'numeric', 3, "
-        "'5', 4, 6, 3, 1, 'major', 'active')")
+        "'5', 4, 6, 3, TRUE, 'major', 'active')")
     conn.execute(
         'INSERT INTO inspection_plans (id, plan_no, name, inspection_type, org_id, '
         'item_id, priority, version, status, approved_scope_key) '

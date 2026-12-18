@@ -5,8 +5,14 @@
 口径: 内存 SQLite 真 SQL，覆盖防环、终态保护、合并迁移与冲突合并。
 """
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -142,7 +148,7 @@ CREATE TABLE projects (
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(_SCHEMA)
     connection.execute(
         "INSERT INTO projects (id, name, tenant_id) VALUES (10, '项目A', 1)")
@@ -367,3 +373,9 @@ def test_external_mappings_crud(conn):
     with pytest.raises(SkillServiceError) as exc:
         gov.delete_external_mapping(conn, created['mapping_id'])
     assert exc.value.code == 'skill_external_mapping_not_found'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

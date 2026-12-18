@@ -17,6 +17,8 @@ import sqlite3
 
 def build_location_db():
     """构造三类交叉场景共用的位置主数据库（内存）。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._location_resolver_helpers')
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.executescript(
         '''
@@ -70,6 +72,8 @@ def build_location_db():
 
 def build_profile_db(extra_profiles=None):
     """构造 task_kind_profiles 内存库，默认 seed 上架作业类型。"""
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.factories._location_resolver_helpers')
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.executescript(
         '''

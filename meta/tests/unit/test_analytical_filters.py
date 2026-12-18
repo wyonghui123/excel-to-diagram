@@ -220,13 +220,19 @@ class TestGuardFilters:
             guard.validate_filters(_demo_model(), {'currency_code': {'in': []}})
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 class TestMemberDiscovery:
     @pytest.fixture
     def sql_engine(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        ds = SQLiteAdapter()
-        ds.connect(path=str(tmp_path / 'filters.db'))
+        ds = _tds.make_ds(tmp_path, 'filters.db')
         ds.execute(
             'CREATE TABLE dummy_fact ('
             'id INTEGER PRIMARY KEY, supplier_account_id TEXT, '

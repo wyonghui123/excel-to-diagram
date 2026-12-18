@@ -14,7 +14,8 @@ ALLOW_RAW_SQL: 纯内存 sqlite 建表/插数，不触碰应用库；按 conftes
 守卫的「文件自身声明放行」约定豁免。
 """
 import os
-import sqlite3
+import tempfile
+from pathlib import Path
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -23,11 +24,22 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.fulfillment_reconcile import run
+from meta.core.tenant_context import tenant_scope
+from meta.tests import test_db_support as _tds
 from meta.tests.receipt_test_doubles import MemDS
+from meta.tests.test_db_support import _AdapterCompatConnection
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    with tenant_scope(1):
+        yield
 
 
 def _ds(ddl, statements=()):
-    conn = sqlite3.connect(':memory:')
+    tmpdir = tempfile.mkdtemp(prefix='fulfill_reconcile_')
+    conn = _AdapterCompatConnection(
+        _tds.make_ds(Path(tmpdir), 'fulfill_reconcile.db'))
     conn.executescript(ddl)
     for sql, params in statements:
         conn.execute(sql, params)

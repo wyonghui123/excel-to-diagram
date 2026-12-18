@@ -8,9 +8,15 @@
 """
 
 import os
-import sqlite3
 import types
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
@@ -117,7 +123,7 @@ CREATE TABLE items (id INTEGER PRIMARY KEY, base_uom INTEGER);
 
 
 def _balance_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.executescript(_BALANCE_SCHEMA)
     conn.execute(
         "INSERT INTO customer_consignment_sites (id, org_id, "
@@ -157,3 +163,9 @@ def test_balance_filters_by_item_and_site():
     service = CustomerConsignmentService(MemDS(_balance_env()))
     assert service.balance(customer_id=501, site_id=22)[0]['qty'] == 6.0
     assert service.balance(customer_id=501, item_id=901) == []
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

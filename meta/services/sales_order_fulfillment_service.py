@@ -34,6 +34,7 @@
 import calendar
 import logging
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.derived_rollup import (
@@ -132,6 +133,23 @@ def _utc_epoch(value: Any) -> Optional[int]:
 
 def _epoch_text(epoch: int) -> str:
     return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(epoch))
+
+
+def _local_time_epoch(value: Any) -> Optional[int]:
+    """本地时间文本 → epoch 秒（等价 SQLite ``strftime('%s', ts, 'utc')``）。"""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip()[:19].replace('T', ' ')
+        try:
+            dt = datetime.strptime(text, '%Y-%m-%d %H:%M:%S')
+        except (TypeError, ValueError):
+            return None
+    if dt.tzinfo is None:
+        return int(time.mktime(dt.timetuple()))
+    return int(dt.timestamp())
 
 
 class SalesOrderFulfillmentService:
@@ -656,8 +674,7 @@ class SalesOrderFulfillmentService:
         for table in (AUDIT_TABLE, AUDIT_ARCHIVE_TABLE):
             for chunk in _chunks(keys, SQL_PARAM_CHUNK):
                 sql = (
-                    "SELECT {id_col} AS oid, "
-                    "MAX(strftime('%s', created_at, 'utc')) AS wm "
+                    "SELECT {id_col} AS oid, MAX(created_at) AS wm_text "
                     "FROM {table} WHERE {type_col} = ? AND {id_col} IN ({ph}) "
                     "GROUP BY {id_col}"
                 ).format(id_col=id_col, table=table, type_col=type_col,
@@ -672,7 +689,9 @@ class SalesOrderFulfillmentService:
                 for row in rows or []:
                     try:
                         oid = _norm_id(row.get('oid'))
-                        wm = int(float(row.get('wm')))
+                        wm = _local_time_epoch(row.get('wm_text'))
+                        if wm is None:
+                            continue
                     except (TypeError, ValueError, AttributeError):
                         continue
                     if wm > result.get(oid, 0):

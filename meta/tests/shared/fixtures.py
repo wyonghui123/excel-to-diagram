@@ -425,6 +425,9 @@ def db_session():
     """
     import sqlite3
 
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.fixtures::db_session')
+
     db_path = os.environ.get('TEST_DB_PATH', 'meta/test.db')
 
     conn = sqlite3.connect(db_path, timeout=30.0)
@@ -459,6 +462,9 @@ def db_isolated():
     """
     import sqlite3
     import tempfile
+
+    from meta.tests import test_db_support as _tds
+    _tds.require_sqlite_scaffold('meta.tests.shared.fixtures::db_isolated')
 
     db_fd, db_path = tempfile.mkstemp(suffix='.db')
     os.close(db_fd)

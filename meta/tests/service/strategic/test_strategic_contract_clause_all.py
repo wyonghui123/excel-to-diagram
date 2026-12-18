@@ -15,7 +15,6 @@
 ALLOW_RAW_SQL: 仅示例条款夹具在内存 sqlite3 建表/插行，不触碰项目数据库。
 """
 
-import sqlite3
 from pathlib import Path
 
 import yaml
@@ -32,6 +31,14 @@ from meta.services.strategic_contract_clause_triggers import (
     triggered_clause_codes,
 )
 from meta.services.strategic_contract_redline import compare_versions, diff
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+import pytest
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 
 def test_evaluate_supports_all_operators():
@@ -135,7 +142,11 @@ def test_load_rules_missing_file_returns_empty(tmp_path):
 
 def test_default_seed_has_no_rules():
     """默认种子只声明结构，不编造条款编码。"""
-    assert load_rules() == []
+    conn = _p2_mem_conn()
+    try:
+        assert load_rules(ds=conn) == []
+    finally:
+        conn.close()
 
 
 def test_triggered_clause_codes_uses_given_rules():
@@ -342,7 +353,7 @@ def clause_map(fixture):
 
 def build_example_db(fixture):
     """按示例条款建库；版本 11 相对已发布版本 10 产生 minor / major 偏离。"""
-    connection = sqlite3.connect(':memory:')
+    connection = _p2_mem_conn()
     connection.executescript(
         """
         CREATE TABLE contracts (
@@ -563,3 +574,9 @@ def test_example_clause_search_isolates_tenants():
     assert dashboard['snapshot_count'] == 1
     assert dashboard['deviation_distribution']['major'] == 1
     assert dashboard['contracts_with_major'] == 1
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

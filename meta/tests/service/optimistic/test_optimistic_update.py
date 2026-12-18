@@ -8,6 +8,14 @@
 import sqlite3
 
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +33,7 @@ _DDL = (
 
 
 def _ds(rows=()):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.executescript(_DDL)
     ds = MemDataSource(conn)
     for row_id, qty, reserved, note, status in rows:
@@ -84,8 +92,13 @@ def test_missing_row_conflicts():
 
 def test_missing_table_error_propagates():
     """表不存在属配置错误，内核不吞异常。"""
+    if _tds.is_backend('sqlite'):
+        expected = sqlite3.OperationalError
+    else:
+        from psycopg2 import Error as PgError
+        expected = PgError
     ds = _ds()
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(expected):
         optimistic_update(ds, 't_missing', 1, {'qty': 1.0}, {'qty': 0.0})
 
 

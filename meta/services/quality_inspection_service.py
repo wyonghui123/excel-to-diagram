@@ -395,8 +395,7 @@ class QualityInspectionService:
                 'characteristic_name': item.get('characteristic_name'),
                 'data_type': item.get('data_type'),
                 'severity': item.get('severity') or 'major',
-                'is_required': 1 if is_required in (None, '') else (
-                    1 if _bool(is_required) else 0),
+                'is_required': True if is_required in (None, '') else _bool(is_required),
                 'target_value': item.get('override_target')
                 if item.get('override_target') not in (None, '')
                 else item.get('target_value'),
@@ -535,8 +534,8 @@ class QualityInspectionService:
                 'data_type': line.get('data_type'),
                 'severity': line.get('severity') or 'major',
                 'is_required': (
-                    1 if line.get('is_required') is None
-                    else int(bool(line.get('is_required')))),
+                    True if line.get('is_required') is None
+                    else bool(line.get('is_required'))),
                 'target_value': line.get('target_value'),
                 'lower_limit': line.get('lower_limit'),
                 'upper_limit': line.get('upper_limit'),

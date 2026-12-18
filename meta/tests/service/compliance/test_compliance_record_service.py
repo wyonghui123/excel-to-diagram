@@ -12,7 +12,14 @@
 """
 import json
 import os
-import sqlite3
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -172,7 +179,7 @@ _AS_OF = '2026-12-01'
 
 
 def _conn(*schemas):
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     for schema in schemas:
         conn.executescript(schema)
     return conn
@@ -277,7 +284,7 @@ def test_no_requirements_allows():
 
 
 def test_missing_tables_degrade_to_allow():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     try:
         assert _evaluate(conn) == {'allowed': True, 'reasons': []}
     finally:

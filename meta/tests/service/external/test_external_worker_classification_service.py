@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
 """外部用工分类复核待办（HCM P1-1 §5.4）单元测试。"""
 import json
-import sqlite3
-
 import pytest
 
 from meta.services import external_worker_classification_service as svc
 from meta.tests.factories import hcm_p1_mobility_fixture as fx
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
 
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 pytestmark = pytest.mark.unit
 
 EVENT_NAME = 'external_worker.classification_review_due'
@@ -30,7 +35,7 @@ class _DS:
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     fx.create_schema(conn)
     fx.create_outbox(conn)
     conn.commit()
@@ -171,3 +176,9 @@ def test_scan_due_reviews_classifies_never_and_overdue(env):
     assert json.loads(by_worker[overdue_id]['inputs'])['trigger_type'] == \
         'renewal'
     assert fresh_id not in by_worker
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

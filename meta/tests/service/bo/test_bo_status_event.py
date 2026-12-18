@@ -1,4 +1,5 @@
 import pytest
+from meta.tests import test_db_support as _tds
 
 pytestmark = pytest.mark.unit
 
@@ -43,7 +44,7 @@ def ds(tmp_path):
     from meta.core.datasource import get_data_source
     from meta.core.event_outbox import ensure_outbox_table
 
-    source = get_data_source("sqlite", database=str(tmp_path / "bse.db"))
+    source = _tds.make_ds(tmp_path, "bse.db")
     with source.transaction():
         ensure_outbox_table(source)
     yield source

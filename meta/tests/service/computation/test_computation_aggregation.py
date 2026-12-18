@@ -1,11 +1,18 @@
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.integration
 
 # -*- coding: utf-8 -*-
 import os
 import pytest
-import sqlite3
 from unittest.mock import patch, MagicMock
 
 # 本文件全部使用 in-memory sqlite (不触碰真实 DB), 按项目惯例绕过 raw-SQL 守卫
@@ -25,7 +32,7 @@ class MockDataSource:
 
 @pytest.fixture
 def mock_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     cursor = conn.cursor()
     cursor.execute('CREATE TABLE domains (id INTEGER PRIMARY KEY, name TEXT, value INTEGER)')
     cursor.execute("INSERT INTO domains (id, name, value) VALUES (1, 'Domain1', 10)")
@@ -169,7 +176,7 @@ class TestComputeBatch:
 
 @pytest.fixture
 def parent_child_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _p2_mem_conn()
     cursor = conn.cursor()
     cursor.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, name TEXT)')
     cursor.execute(

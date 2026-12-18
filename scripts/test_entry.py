@@ -1385,13 +1385,13 @@ def run_chunked(args) -> dict:
 
 
 def _configure_db_backend(args) -> int:
-    """校验并注入 --db 后端环境（契约真源 meta/core/db_backends.py，PG fail-closed）。
+    """校验并注入 --db 后端环境（契约真源 meta/core/db_backends.py，fail-closed）。
 
     - 后端解析只读 --db / TEST_DB_BACKEND（不继承运行时 DB_BACKEND）；
-    - PG：DSN 必须存在、结构合法、库名以 profile.test_dsn_suffix 结尾
-      （逃生口 PG_TEST_DSN_ALLOW_NON_TEST=1 时打印醒目横幅并在结果中标记）；
-    - PG：校验 psycopg2 可用 + 服务端版本 ≥ profile.min_version；
-    - PG：强制写入 profile.env_defaults（覆盖已有值，不再是 setdefault）。
+    - 后端专属准备（DSN 校验/驱动可用/版本探测/env 注入）由 provider 钩子
+      ``meta.tests.<backend>_test_provider.prepare_test_backend(profile, args)``
+      实现（门面：meta.tests.test_db_support.prepare_test_backend）；新增后端
+      只需注册 profile + provider，不改本函数。
     """
     db = _db_backends()
     try:
@@ -1401,72 +1401,10 @@ def _configure_db_backend(args) -> int:
         return 2
     args.db = backend
     args.non_test_acknowledged = False
-    if backend != db.BACKEND_PG:
-        os.environ[db.ENV_TEST_BACKEND] = backend
-        return 0
-
     profile = db.get_profile(backend)
-    try:
-        info = db.validate_test_dsn(
-            os.environ.get(db.ENV_TEST_PG_DSN)
-            or next((os.environ.get(a) for a in db.ENV_TEST_PG_DSN_ALIASES
-                     if os.environ.get(a)), None)
-        )
-    except db.BackendConfigError as e:
-        print(f'[DB] {e}')
-        return 2
-
-    import importlib.util
-    if importlib.util.find_spec('psycopg2') is None:
-        print('[DB] --db=pg 需要安装 psycopg2 (当前解释器未找到，请先 pip install -r requirements.txt)')
-        return 2
-    try:
-        import psycopg2
-        kwargs = {
-            'host': info['host'],
-            'port': info['port'],
-            'user': info['user'],
-            'dbname': info['database'],
-            'connect_timeout': 5,
-        }
-        if info['password']:
-            kwargs['password'] = info['password']
-        conn = psycopg2.connect(**kwargs)
-        try:
-            cur = conn.cursor()
-            cur.execute('SHOW server_version_num')
-            version_num = int(cur.fetchone()[0])
-            cur.close()
-        finally:
-            conn.close()
-    except Exception as e:  # noqa: BLE001 - 连接失败需 fail-closed 报错
-        print('[DB] --db=pg 无法连接 PG 测试库 %s:%s/%s: %s'
-              % (info['host'], info['port'], info['database'], e))
-        return 2
-
-    min_version = profile.min_version or 0
-    if version_num < min_version * 10000:
-        print('[DB] PG 测试库版本 %s 低于最低要求 %s+ (security_invoker / 成熟 RLS)'
-              % (version_num // 10000, min_version))
-        return 2
-
-    # PG profile 默认开关：强制覆盖（真源 meta/core/db_backends.py::BACKEND_PROFILES['pg']）
-    for key, value in db.pg_profile_defaults().items():
-        os.environ[key] = value
-    os.environ[db.ENV_TEST_BACKEND] = db.BACKEND_PG
-    os.environ[db.ENV_TEST_PG_DSN] = info['dsn']
-    for alias in db.ENV_TEST_PG_DSN_ALIASES:
-        os.environ[alias] = info['dsn']
-    args.non_test_acknowledged = bool(info.get('non_test_acknowledged'))
-    if args.non_test_acknowledged:
-        print('!' * 68)
-        print('[DB][WARN] %s=1: 正在非 %s 库 %r 上运行 PG 测试！'
-              % (db.ENV_TEST_PG_DSN_ALLOW_NON_TEST, profile.test_dsn_suffix, info['database']))
-        print('[DB][WARN] 该库数据可能被测试破坏；结果 JSON 将标记 non_test_acknowledged=true')
-        print('!' * 68)
-    print('[DB] 测试数据库后端 = postgresql (%s:%s/%s, server %s, profile 默认值已强制生效)'
-          % (info['host'], info['port'], info['database'], version_num))
-    return 0
+    os.environ[db.ENV_TEST_BACKEND] = backend
+    from meta.tests import test_db_support as tds
+    return tds.prepare_test_backend(profile, args)
 
 
 def _build_env(args, trace_id: str) -> dict:
@@ -1476,10 +1414,11 @@ def _build_env(args, trace_id: str) -> dict:
     env = os.environ.copy()
     env['TEST_ENTRY'] = '1'  # 满足 conftest 硬阻断
     env[db.ENV_TEST_BACKEND] = backend
-    if backend == db.BACKEND_PG:
-        # 测试命名空间不继承运行时后端；profile 默认值强制覆盖
+    profile = db.get_profile(backend)
+    if profile.test_dsn_env:
+        # 测试命名空间不继承运行时后端；profile 默认值强制覆盖（PG 等独立服务后端）
         env.pop(db.ENV_RUNTIME_BACKEND, None)
-        env.update(db.pg_profile_defaults())
+        env.update(profile.env_defaults)
         for key in ('SQLITE_DB_PATH', 'ARCH_DB_PATH', 'TEST_DB_PATH'):
             env.pop(key, None)
     env['AGENT_PORT'] = str(args.port)
@@ -1520,7 +1459,9 @@ def run_pytest(cmd: list, args) -> dict:
     env = _build_env(args, trace_id)
     backend = _current_test_backend(args)
     # [TEST-EFF P2-3b] 并行模式注入基础库快照，激活 conftest 的 per-worker 隔离
-    base_db = None if backend == _db_backends().BACKEND_PG else _prepare_shared_db(cmd)
+    # （仅本地文件后端 sqlite profile 声明 sqlite_path_env）
+    needs_sqlite_file = _db_backends().get_profile(backend).sqlite_path_env is not None
+    base_db = _prepare_shared_db(cmd) if needs_sqlite_file else None
     if base_db:
         # [TEST-EFF P2-3d] 非并行模式也走「模板 + 本轮副本」：测试写入副本，
         # 模板指纹得以保留，下一轮可直接复用（原实现写模板导致每轮重建 205MB）。
@@ -1789,16 +1730,21 @@ def _preflight_schema_drift() -> None:
         pass
 
 
-def _pg_ready_scope_error(args) -> int:
-    """--db=pg 下校验选择范围属于 PG 就绪白名单；否则显式 pg_unsupported 报错。
+def _ready_scope_error(args) -> int:
+    """非 SQLite 后端下校验选择范围属于该后端的就绪白名单；否则显式 unsupported 报错。
 
+    白名单来源 ``meta/core/db_backends.py::TEST_READY_FILES[backend]``（未登记后端为空集）。
     禁止"跑全量时静默跳过非就绪套件"造成假绿：宽范围 selector 直接拒绝，
-    显式目标只要有一个不在 PG_READY_TEST_FILES 中就整体退出 2。
+    显式目标只要有一个不在白名单中就整体退出 2。
+    日志前缀对 pg 保持 ``[PG-UNSUPPORTED] pg_unsupported`` 兼容既有约定。
     """
     db = _db_backends()
-    if _current_test_backend(args) != db.BACKEND_PG:
+    backend = _current_test_backend(args)
+    if backend == db.BACKEND_SQLITE:
         return 0
-    ready = tuple(db.PG_READY_TEST_FILES)
+    tag = backend.upper()
+    token = f'{backend}_unsupported'
+    ready = tuple(db.ready_test_files(backend))
     broad = [f'--{flag}' for flag in ('all', 'unit', 'integration', 'fast', 'slow', 'skip', 'perf')
              if getattr(args, flag, False)]
     if getattr(args, 'profile', None):
@@ -1806,10 +1752,10 @@ def _pg_ready_scope_error(args) -> int:
     if getattr(args, 'shard', None):
         broad.append(f'--shard {args.shard}')
     if broad:
-        print('[PG-UNSUPPORTED] pg_unsupported: %s 覆盖非 PG 就绪套件，--db=pg 下禁止静默跳过'
+        print(f'[{tag}-UNSUPPORTED] {token}: %s 覆盖非就绪套件，--db={backend} 下禁止静默跳过'
               % ' '.join(broad))
-        print('[PG-UNSUPPORTED] 请用 --file 显式运行 PG 就绪套件'
-              '（meta/core/db_backends.py::PG_READY_TEST_FILES）:')
+        print(f'[{tag}-UNSUPPORTED] 请用 --file 显式运行 {backend} 就绪套件'
+              f'（meta/core/db_backends.py::TEST_READY_FILES[{backend!r}]）:')
         for rel in ready:
             print(f'  - {rel}')
         return 2
@@ -1827,8 +1773,8 @@ def _pg_ready_scope_error(args) -> int:
         if not targets:
             return 0  # 清单稍后在 failed 分支解析后再校验
     else:
-        print('[PG-UNSUPPORTED] pg_unsupported: 未指定 selector（默认全量 unit 套件），'
-              '--db=pg 需显式 --file 指定 PG 就绪套件')
+        print(f'[{tag}-UNSUPPORTED] {token}: 未指定 selector（默认全量 unit 套件），'
+              f'--db={backend} 需显式 --file 指定就绪套件')
         return 2
 
     unsupported = []
@@ -1837,12 +1783,13 @@ def _pg_ready_scope_error(args) -> int:
         if rel not in ready:
             unsupported.append(rel)
     if unsupported:
-        print('[PG-UNSUPPORTED] pg_unsupported: 以下套件尚未 PG 就绪（--db=pg 不执行）:')
+        print(f'[{tag}-UNSUPPORTED] {token}: 以下套件尚未就绪（--db={backend} 不执行）:')
         for rel in unsupported[:20]:
             print(f'  - {rel}')
         if len(unsupported) > 20:
             print(f'  ... 共 {len(unsupported)} 个文件')
-        print('[PG-UNSUPPORTED] PG 就绪白名单见 meta/core/db_backends.py::PG_READY_TEST_FILES')
+        print(f'[{tag}-UNSUPPORTED] {backend} 就绪白名单见 '
+              f'meta/core/db_backends.py::TEST_READY_FILES[{backend!r}]')
         return 2
     return 0
 
@@ -1936,9 +1883,9 @@ def main() -> int:
         elif unmapped:
             print('[CHANGED] 存在未映射变更, 建议补跑一次 --fast')
         args.changed_files = selected
-    pg_rc = _pg_ready_scope_error(args)
-    if pg_rc != 0:
-        return pg_rc
+    scope_rc = _ready_scope_error(args)
+    if scope_rc != 0:
+        return scope_rc
     if args.profile:
         conflicts = [f'--{f}' for f in selector_flags if getattr(args, f)]
         if conflicts:
@@ -2006,9 +1953,9 @@ def main() -> int:
             print('         如需建立基线: python d:\\filework\\test.py --all | --chunks')
             return 0
         args.failed_nodeids = nodeids
-        pg_rc = _pg_ready_scope_error(args)
-        if pg_rc != 0:
-            return pg_rc
+        scope_rc = _ready_scope_error(args)
+        if scope_rc != 0:
+            return scope_rc
         print(f'[FAILED] 按上一轮清单精确重跑 {len(nodeids)} 个用例')
 
     cmd = build_pytest_cmd(args)

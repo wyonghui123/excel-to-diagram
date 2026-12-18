@@ -9,9 +9,15 @@
 硬验收（R1）：四态流转 + 同台互斥 + 盲关释放收银台 + 关账需现金盘点。
 """
 
-import sqlite3
-
 import pytest
+from meta.tests import test_db_support as _tds
+from meta.tests.test_db_support import _AdapterCompatConnection
+import tempfile
+from pathlib import Path
+
+def _p2_mem_conn():
+    return _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
 
 pytestmark = pytest.mark.unit
 
@@ -61,7 +67,7 @@ CREATE TABLE IF NOT EXISTS retail_transactions (
 
 
 def _build_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _p2_mem_conn()
     conn.execute(LOCATIONS_DDL)
     for table in TABLE_ORDER:
         conn.execute(TABLE_SQLS[table])
@@ -395,3 +401,9 @@ def test_drawer_close_requires_count(env):
     with pytest.raises(RetailError) as err:
         env['drawers'].close_session(session['id'], {'closing_count': 180})
     assert _error_code(err) == 'DRAWER_SESSION_CLOSED'
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

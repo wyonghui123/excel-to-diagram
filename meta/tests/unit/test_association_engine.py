@@ -1,4 +1,5 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造关联测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_SQLITE_SYNTAX: 本文件依赖 conftest::db_connection 手写 SQLite DDL（已登记 SQLITE_ONLY_TESTS）
 """
 后端测试套件 - AssociationEngine测试
 测试关联操作功能（用户组-角色间接关联模式）
