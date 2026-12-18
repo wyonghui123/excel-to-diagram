@@ -20,7 +20,9 @@
 - **参数**：容量校验参数键 `wms.location_capacity_check_mode`，取值 `off | warn | block`，默认 `off`；经 `control_parameter_defs` 种子落库，读取使用 `meta.core.parameter_reader.read_parameter`；非法值按 `off` 处理并告警日志。
 - **错误码**：全部登记 `meta/core/error_codes.py` + 消息目录；HTTP 422 用于业务拒绝，404 用于格式/对象不存在。
 - **兼容历史数据**：历史 `locations.check_digit` 为空时，RF 扫码校验降级放行并记审计，不阻断上线；下次写入自动补算。
-- **种子数据**：用幂等迁移（插入或按 `tenant_id + code` 跳过已存在记录）播种 6 个库位分类 + 3 个锁定代码；迁移文件版本取实施时最新版本 +1（避开其他分支占用号），必须提供 `verify` / `rollback` / `migrate_pg`。
+- **种子数据（单源）**：播种清单只维护一份 `meta/seeds/wms_masterdata.yaml`（参考 `meta/seeds/pricing.yaml` 的声明式记录）；迁移、`verify`、测试全部读取同一清单，禁止在迁移代码/测试/文档各抄一份值。迁移只负责把清单按 `tenant_id + code` 幂等写入（已存在则跳过），必须提供 `verify` / `rollback` / `migrate_pg`；`verify` 还需校验清单字段值均命中对应 BO YAML 的字段/枚举声明。
+- **派生字段元数据**：`location.check_digit` 的 YAML `semantics` 必须准确声明 `derived: true` + `readonly: true`（去掉与之冲突的 `immutable: true`），使通用保存/导入/UI 统一忽略手填值；派生算法只保留一个实现（`mod97_2`），写入 hook、生成预览、RF 校验、测试全部复用。
+- **行为策略注册**：`hu_policy` / `allow_mixed_org` / 容量字段的规则读取必须来自 `location_class` 元数据；服务内以策略注册表（key 为声明的枚举值/字段名）分发，避免散落 `if` 复制口径。占用口径只保留一个 SOT-27 helper（`location_occupancy`），任何服务不得自行重算。
 - **禁止**：不改 `inventory_balances` 以通过容量/混组织校验；不写 `stock_status` 代替锁定；不新增 `location.work_area_id`；不为了校验绕过 `handling_unit_service` 直接删除 HU 行。
 - **测试入口**：只允许 `python d:\filework\test.py --root <worktree> --file <测试文件>`；新增用例放 `meta/tests/test_masterdata_wms_followup.py`（或并入 `test_masterdata_wms.py`），并跑原有 `test_masterdata_wms.py` 回归。
 - **元数据门禁**：改 YAML 后必须过 `sync_schema --generate`、`gen_tenant_tables --check`、`gen_uid_type_codes --check`、`schema_lint`、`declaration_gate`、`validate_ui_view_config`、`lint_tests`、分层守卫。
@@ -68,8 +70,9 @@
 ### MD-F1 种子数据：库位分类 + 锁定代码
 
 **文件/迁移**
-- 新增迁移：`meta/migrations/vNNN__wms_masterdata_seeds.py`（版本取实施时最新 +1；文件结构对齐既有迁移：`MIGRATION_NAME`、`migrate_conn`、`migrate_pg`、`verify_conn`、`rollback`）。
-- 依赖表：`location_classes`、`lock_codes`；按 `tenant_id = 1`（平台默认租户）幂等插入，已存在同 `tenant_id + code` 不覆盖。
+- **单源清单**：新增 `meta/seeds/wms_masterdata.yaml`（结构：`domain: wms_masterdata`、`tenant_id: 1`、`records.location_class[]`、`records.lock_code[]`），本文下表是清单的评审基线；实际值只在 YAML 中维护一份。
+- 新增迁移：`meta/migrations/vNNN__wms_masterdata_seeds.py`（版本取实施时最新 +1；文件结构对齐既有迁移：`MIGRATION_NAME`、`migrate_conn`、`migrate_pg`、`verify_conn`、`rollback`），通过共享 loader（参考 `meta/core/pricing_seed.py`）读取上述清单。
+- 依赖表：`location_classes`、`lock_codes`；按 `tenant_id + code` 幂等插入，已存在不覆盖；种子字段值必须是 BO 声明中存在的枚举/合法类型（`verify` 校验，防止清单与 BO YAML 漂移）。
 
 **6 个库位分类（`location_classes`）**
 
@@ -113,7 +116,11 @@
   - 忽略请求 payload 里手填的 `check_digit`，始终以 `code` 重算覆盖；
   - `code` 未变且已有 `check_digit` 时不重复写；`code` 置空非法由既有 pattern 校验拦截；
   - 兼容迁移前历史空值：已有行首次更新其他字段时补算并写回，不要求全表回填任务（可选提供幂等回填脚本，但不在启动时全表扫描）。
-- 同步更新 `location.yaml` 中 `check_digit` 的说明为“由服务按 code 重算，写接口忽略手填”。
+- 同步修正 `location.yaml` 中 `check_digit` 的元数据：
+  - `description`: “派生自 code（算法 mod97_2），服务写入、只读”；
+  - `semantics`: `derived: true`、`readonly: true`、`unique: false`；**移除 `immutable: true`**（它表达“写入后不可变”，与 code 变更需重算冲突）；
+  - `ui.widget`: 保持 `input` + `readonly: true`，不得接受手填。
+- 文档/算法标识统一为 `mod97_2`，实现函数只允许 `wms_masterdata_service.compute_location_check_digit` 一份；禁止在 YAML 表达式、前端或迁移中复写公式。
 
 **RF 回扫**
 - 在 `wms_masterdata_service` 提供 `verify_location_scan(ds, scanned_code, expected_location=None)`：
@@ -155,6 +162,11 @@
 - 生成算法：按 `location_format_segments.seq` 升序拼接；每段先按 `pad_char`（空则空格/0，按 schema 默认）左补齐至 `length`（若 length 为 0 不补齐），超长报错；段间用 `separator` 连接；返回候选列表 `[{code, check_digit, segments: [{seq, label, value}]}]`。
   - `check_digit` 复用 MD-F2 算法随候选返回，方便前端预览；
   - 不因 `locations.code` 已存在而失败，可选在返回项标记 `exists: true/false`（只读查询），但绝不写库。
+- 职责分层（避免两套生成逻辑和跨对象耦合）：
+  - 纯渲染函数 `render_location_format(format_row, segments, values)` 只做模板拼接/补位/校验，**不访问数据库**；
+  - `location_format.preview_generate` 只读格式定义并调用纯渲染函数，不查询 `locations`，返回 `{format, candidates}`；
+  - `location.generate_code` 在纯渲染结果上追加 `exists` 冲突标记（`locations.code` 只读查询），返回 `{format, candidates:[{code, check_digit, exists, segments}]}`；
+  - 两个 action handler 只做入参解析/权限转交/输出包装，业务规则全部在共享 service。
 - 输出统一 `{format: {id, code, warehouse_id}, candidates: [...]}`；`count > 1` 时若 `values` 中的数值段需要递增不在本规格自动推演，仅原样返回同一候选集合（去重），避免擅自解释业务流水号。
 
 **验收/测试**
@@ -221,17 +233,18 @@
 ### MD-F7 库位容量校验 W8 接线（P1.5）
 
 **参数**
-- 新增参数定义（种子迁移可并到 MD-F1 的迁移）：
+- 新增参数定义（参数行进 `control_parameter_defs` 种子清单，随 MD-F1 的 `meta/seeds/wms_masterdata.yaml` 统一声明，不再散落在迁移常量）：
   - `code = wms.location_capacity_check_mode`
-  - 默认值 `off`，可选 `off | warn | block`；说明“库位容量校验模式：off 关闭且零查询 / warn 写轨迹放行 / block 超限拒绝”。
-- 读取统一使用 `meta.core.parameter_reader.read_parameter(ds, 'wms.location_capacity_check_mode', 'off')`；未知值按 `off` 并输出 warning 日志（不写业务库）。
+  - 默认值 `off`，可选 `off | warn | block`；可选项与默认值只在参数定义中维护一份；如 `meta/config/bo_seed_requirements.yaml` 覆盖该 BO/参数，需同步登记引用。
+- 读取统一使用 `meta.core.parameter_reader.read_parameter(ds, 'wms.location_capacity_check_mode', 'off')`；模式值到行为的映射在一处注册表实现（`off`/`warn`/`block`），禁止调用方自行判断字符串；未知值按 `off` 并输出 warning 日志（不写业务库）。
 
 **占用计算（SOT-27，禁止落列）**
 - `hu_count = COUNT(handling_units WHERE location_id=? AND status <> 'shipped')`
 - `weight = SUM(handling_units.net_weight WHERE location_id=? AND status <> 'shipped')`
 - `qty = SUM(inventory_balances.qty_on_hand WHERE location_id=?)`
 - 投影值 = 当前占用 + 本次 delta；判定严格大于上限才算超限（等于上限允许）。
-- 单位换算：`max_qty_uom_id` 与库存数量单位不一致时用 `uom_conversions.factor`（SOT-23 唯一权威）；`max_weight` 与 HU 重量单位不一致时按平台重量 UoM 换算；换算缺失时 `block` 模式返回 `UOM_CONVERSION_MISSING(422)`，`warn` 模式记录审计后放行。
+- 占用聚合只允许一个共享 helper（如 `wms_masterdata_service.get_location_occupancy(ds, location_id)`）供 `warn`/`block` 及未来波次/报表复用；调用方只传本轮 `delta`，禁止各自写 SUM/COUNT。
+- 单位换算：`max_qty_uom_id` 与库存数量单位不一致时用 `uom_conversions.factor`（SOT-23 唯一权威）；`max_weight`/`weight_uom_id` 一律经平台 UoM 元数据（`uom_categories`/`uom_conversions`）换算，不得硬编码 kg/克换算；换算缺失时 `block` 模式返回 `UOM_CONVERSION_MISSING(422)`，`warn` 模式记录审计后放行。
 
 **模式行为**
 - `off`：在校验函数最前返回 `{checked:false}`，不得执行任何占用查询或换算（AC-25 要求零查询，测试用查询计数断言）。
@@ -249,12 +262,12 @@
 
 ### MD-F8 MD-28 静态 lint + 任务表 restrict_on
 
-**MD-28 lint**
+**MD-28 lint（元数据驱动，不维护硬编码表白名单）**
 - 新增轻量检查（可在 `meta/tests/test_masterdata_wms_followup.py` 中体现，并附可执行入口 `python -m meta.tools.wms_masterdata_lint`）：
-  1. `meta/schemas/location.yaml` 不得声明字段 `work_area_id`；
-  2. `meta/schemas/generated_schema.sql` 的 `locations` 表列中不得出现 `work_area_id`；
-  3. 反向扫描所有 `meta/schemas/*.yaml` 中 `db_column/work_area_id`，除白名单（`work_area_locations`, `work_area_resource_groups`, `warehouse_tasks`, `task_groups` 等合法引用表）外不得新增；白名单需在检查代码内注释说明理由。
-- 检查失败退出码非 0，输出违规文件名/字段。
+  1. `meta/schemas/location.yaml` 不得声明字段 `work_area_id`，且 `generated_schema.sql` 的 `locations` 表列不得出现 `work_area_id`；
+  2. 反向扫描所有 `meta/schemas/*.yaml` 中 `db_column == work_area_id` 的字段：该 BO 必须同时在 YAML 中声明对 `work_area` 的合法 relation/foreign_key（由 schema 元数据自动判定，不再在 lint 代码里枚举 `warehouse_tasks/task_groups/...` 白名单）；未声明关系即失败；
+  3. 唯一保留的显式拒绝是 `location`（针对 MD-28 的反向列禁令），并在检查代码中写明对应规则号。
+- 检查失败退出码非 0，输出违规文件名/字段；新增合法引用表只需补 YAML relation 声明即可通过，无需改 lint 代码。
 
 **`warehouse_tasks` / `task_groups` restrict_on**
 - 在 `meta/schemas/warehouse_task.yaml` 与 `meta/schemas/task_group.yaml` 的 `deletion_policy.restrict_on` 追加：
@@ -273,8 +286,8 @@
 - `serial_numbers` 表已落地（`meta/schemas/serial_number.yaml`, `table_name: serial_numbers`），上一轮“序列号域未建表”前置已解除，本项可做。
 
 **实施**
-- 在 `inventory_lock.yaml` 中为 `serial_id` 字段补齐对外键/引用关系（按 schema_generator 现有 FK 写法，参考 `inventory_locks.lock_code_id` 行）；生成 DDL 应包含 `REFERENCES serial_numbers(id)`。
-- 若平台 DDL 外键在 SQLite 建表迁移/旧库中不能直接补列约束：以服务层守卫兜底（`inventory_lock_serial_exists_or_null`，新增/更新时校验 `serial_id` 存在且同租户）并记录到 guard_registry；不得因为补 FK 破坏旧库启动。
+- **元数据是唯一事实**：在 `inventory_lock.yaml` 中为 `serial_id` 声明外键/引用关系（按 schema_generator 现有 FK 写法，参考 `inventory_locks.lock_code_id` 行）；生成 DDL 应包含 `REFERENCES serial_numbers(id)`；关系目标从 `serial_number.yaml` 的 `table_name`/主键声明解析，不在代码硬编码 `serial_numbers`。
+- 若平台 DDL 外键在 SQLite 建表迁移/旧库中不能直接补列约束：服务层守卫只做**同一份 YAML 声明驱动**的存在性/同租户校验（由声明提取规则生成，不手写第二套字段规则），并登记 guard_registry；不得因为补 FK 破坏旧库启动。测试以 YAML 声明为断言源，不复制字段名清单。
 - 关系/展示按既有 `inventory_lock.yaml` 字段定义补全；不修改 `inventory_locks` 既有列名与可空策略。
 
 **验收/测试**
@@ -315,3 +328,27 @@
 | Q-F3 | 自动拆包后原 HU 终态命名 | 复用 `handling_unit_service` 现有拆箱终态，不新增枚举 | 影响审计/报表查询 |
 | Q-F4 | 种子数据租户范围 | 仅默认租户 1；多租户由部署初始化脚本按同一模板复制 | 影响上线初始化 |
 | Q-F5 | `location.generate_code` 预览权限 | `location:create`（预览服务于新建） | 影响前端按钮权限展示 |
+
+---
+
+## 5. 单一事实（SOT）与元数据模型驱动审视记录（2026-12-18）
+
+审视对象：本 spec 初稿（MD-F1～F10）。原则：**对象/字段/枚举/关系/默认值/开关在元数据（YAML/种子清单/参数定义）中只定义一次；服务代码只实现规则算法与组合，不得复制元数据清单。**
+
+| # | 初稿问题 | 风险 | 修订（已并入正文） |
+|---|---|---|---|
+| R1 | 种子值写在迁移/文档/测试多处 | 三处漂移，校验口径与库值不一致 | 新增单源 `meta/seeds/wms_masterdata.yaml`；迁移/verify/测试共用 loader；`verify` 对照 BO YAML 校验枚举与字段合法性（MD-F1） |
+| R2 | `location.check_digit` 元数据 `immutable: true` 与"code 变更需重算"语义冲突 | 通用保存层/UI 误判不可写，派生逻辑绕过元数据 | 改为 `derived: true` + `readonly: true`，移除 `immutable`；算法 id `mod97_2` 仅保留一个实现，写 hook/预览/RF/测试复用（MD-F2） |
+| R3 | 两个编码生成 action 共用逻辑但未拆纯函数，且 `location_format` 预览耦合 `locations` | 两套逻辑漂移、跨对象隐式耦合 | 拆分纯渲染 `render_location_format`（无 DB）；`location_format.preview_generate` 只读格式定义；`location.generate_code` 追加 `exists`；handler 只做参数/权限包装（MD-F3） |
+| R4 | 混组织/混放既有逻辑在 `work_execution_service`，新规则易再复制 | 同规则两套错误分支/口径漂移 | 统一 `wms_masterdata_service` helper，现有逻辑改为调用方，覆盖入库/调拨/过账/上架（MD-F5） |
+| R5 | 容量占用聚合散落各调用方、UoM 换算可能硬编码 kg | 口径不一致、换算重复实现 | 占用只读 SOT-27 单 helper `get_location_occupancy`；UoM 换算统一走 `uom_categories/uom_conversions` 元数据；模式→行为集中注册表（MD-F7） |
+| R6 | MD-28 lint 硬编码表白名单 | 新增合法引用表要改代码，白名单变第二事实源 | 改为扫描 YAML `db_column=work_area_id` 必须同时声明对 `work_area` 的 relation/FK；仅对 `location` 保留规则号明确的显式拒绝（MD-F8） |
+| R7 | `inventory_lock.serial_id` 的 FK 与兜底守卫各写一份字段规则 | DDL 与守卫漂移 | FK 声明为唯一事实（目标表从 `serial_number.yaml` 解析）；守卫仅由 YAML 声明派生兜底（MD-F9） |
+| R8 | 参数 `wms.location_capacity_check_mode` 选项/默认值靠迁移常量与注释复制 | 可选值漂移、非法值行为不一致 | 参数定义进单一 manifest，模式集合与默认值只定义一次；`bo_seed_requirements.yaml` 如需引用同步登记（MD-F7） |
+
+**明确保留在代码（不强行元数据化）的部分**
+- 业务算法本身：`mod97_2` 校验位计算、编码渲染顺序、容量比较（`projected > limit`）、混组织判断步骤；
+- 错误码与消息契约：以 `meta/core/error_codes.py` + 消息目录为唯一注册源（上文错误表仅为评审清单，实现不得反写两套）；
+- 策略分发表：必须 **以元数据枚举值/字段名为 key** 注册（例如 `hu_policy` 的 `optional/required/forbidden`），禁止把枚举值硬编码成分支后与 YAML 脱节；新增枚举值未注册策略时应在测试中显式失败/告警。
+
+**审视结论**：修订后本 spec 的对象结构、字段语义、枚举/字典、种子数据、参数选项、关系与约束白名单均收敛到元数据/单源清单；服务层只保留算法与策略组合，满足单一事实与元数据模型驱动要求。实施评审时以本节 R1–R8 作为 checklist 逐项确认。
