@@ -601,6 +601,7 @@ approval_policy:
     approver_type: 审批人类型
     approver_ref: 审批人
     approve_mode: 会签口径
+    condition_mode: 条件逻辑
     sla_hours: SLA 小时
     min_amount: 金额下限
     max_amount: 金额上限
@@ -623,6 +624,9 @@ approval_policy:
     approve_mode:
       any: 任一人
       all: 全部（本期不执行）
+    condition_mode:
+      all: 全部满足（AND）
+      any_group: 任一组满足（组内 AND，组间 OR）
     operator:
       eq: 等于
       ne: 不等于

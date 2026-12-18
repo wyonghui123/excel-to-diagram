@@ -1466,11 +1466,14 @@ class RuleCatalogService:
 
         items = sorted(grouped.values(),
                        key=lambda entry: (entry['check_key'], entry['label']))
+        effective_severity = (
+            'error' if any(item.get('severity') == 'error' for item in items)
+            else severity)
         return {
             'items': items,
             'total': len(items),
             'finding_total': len(errors),
-            'severity': severity,
+            'severity': effective_severity,
             'overlap_warnings': overlap_warnings,
             'overlap_warning_total': len(overlap_warnings),
             'capabilities': self.capabilities(),

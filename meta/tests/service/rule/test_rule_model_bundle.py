@@ -9,6 +9,7 @@ from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.rule_model_bundle import (
     bundle_hash,
+    canonical_serialize,
     export_bundle,
     import_bundle,
     validate_bundle,
@@ -110,6 +111,8 @@ def test_bundle_roundtrip_import_writes_draft_only_and_is_idempotent(tmp_path):
     assert report['warnings'] == []
     digest = bundle_hash(bundle)
     assert digest == bundle_hash(json.loads(json.dumps(bundle, sort_keys=True)))
+    assert canonical_serialize(bundle) == canonical_serialize(
+        json.loads(json.dumps(bundle, sort_keys=True)))
 
     ds2, svc2 = _make_service(tmp_path, 'dst.db')
     result = import_bundle(svc2, bundle, user_name='tester')
@@ -153,6 +156,19 @@ def test_bundle_active_not_modified_and_changed_import_creates_draft(tmp_path):
     assert draft and draft['id'] != active_before['id']
     loaded = svc._load('decision_table', draft['id'])
     assert '新消息' in json.dumps(loaded['entries'], ensure_ascii=False)
+
+
+def test_bundle_structure_uses_stable_error_codes():
+    report = validate_bundle({
+        'bundle_version': 99,
+        'kind': 'wrong',
+        'tables': [],
+        'definitions': [],
+        'unknown': 1,
+    })
+    joined = '\n'.join(report['errors'])
+    assert '[RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION]' in joined
+    assert '[RULE_MODEL_BUNDLE_INVALID]' in joined
 
 
 def test_bundle_cli_export_validate_and_import_dry_run(tmp_path):

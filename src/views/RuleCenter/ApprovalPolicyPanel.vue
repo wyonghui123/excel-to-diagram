@@ -146,8 +146,12 @@
             data-test="condition-logic-select"
             @change="onConditionLogicChange"
           >
-            <el-option label="全部满足（AND）" value="all" />
-            <el-option label="任一组满足（组内 AND，组间 OR）" value="any_group" />
+            <el-option
+              v-for="mode in conditionModeOptions"
+              :key="mode"
+              :label="conditionModeLabel(mode)"
+              :value="mode"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="fieldLabel('conditions_json')">
@@ -388,7 +392,22 @@ const page = ref(1)
 const pageSize = ref(50)
 const filters = reactive({ scope_bo: '', status: '', keyword: '' })
 
-const options = ref({ objects: [], operators: [], approver_types: [], statuses: [], approve_modes: [] })
+const options = ref({
+  objects: [],
+  operators: [],
+  approver_types: [],
+  statuses: [],
+  approve_modes: [],
+  condition_modes: [],
+  default_condition_mode: 'all',
+})
+const conditionModeOptions = computed(() => {
+  const list = options.value.condition_modes
+  return Array.isArray(list) && list.length > 0 ? list : ['all']
+})
+function conditionModeLabel(mode) {
+  return dictLabel('condition_mode', mode) || String(mode)
+}
 const objectChoices = computed(() => {
   const objects = options.value.objects?.length
     ? options.value.objects

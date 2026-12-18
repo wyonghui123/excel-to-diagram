@@ -410,6 +410,7 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
         base = get_policy(ds, policy_id)
         if base is None:
             raise LookupError('审批策略不存在')
+    before_audit = dict(base) if base else None
 
     header = _validate_header(payload, base)
     conditions, steps = _validate_children(payload, base)
@@ -509,7 +510,49 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
         ds.rollback()
         raise
 
-    return get_policy(ds, policy_id)
+    result = get_policy(ds, policy_id)
+    _audit_policy_save(
+        ds, 'UPDATE' if policy_id is not None and before_audit else 'CREATE',
+        before_audit, result, actor)
+    return result
+
+
+def _audit_policy_snapshot(policy: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not policy:
+        return {}
+    keys = (
+        'id', 'code', 'name', 'scope_bo', 'trigger_action', 'task_type',
+        'priority', 'status', 'version', 'effective_from', 'effective_to',
+        'description', 'condition_mode', 'condition_groups', 'conditions',
+        'steps',
+    )
+    return {key: policy.get(key) for key in keys}
+
+
+def _audit_policy_save(ds, action: str, before: Optional[Dict[str, Any]],
+                       after: Optional[Dict[str, Any]], actor: str) -> None:
+    try:
+        from meta.services.audit_service import AuditService
+
+        old_data = _audit_policy_snapshot(before)
+        new_data = _audit_policy_snapshot(after)
+        AuditService(ds).log(
+            object_type='approval_policy',
+            object_id=str((after or before or {}).get('code') or ''),
+            action=action,
+            user_id=actor or None,
+            user_name=actor or None,
+            old_data=old_data or None,
+            new_data=new_data or None,
+            extra_data={
+                'before_condition_mode': old_data.get('condition_mode'),
+                'after_condition_mode': new_data.get('condition_mode'),
+                'before_condition_groups': old_data.get('condition_groups'),
+                'after_condition_groups': new_data.get('condition_groups'),
+            },
+        )
+    except Exception:  # noqa: BLE001 - 审计失败不回滚业务写
+        pass
 
 
 def preview(ds, object_type: str, record_id: Any,

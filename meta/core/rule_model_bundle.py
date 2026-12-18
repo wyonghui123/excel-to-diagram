@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core.decision_table_compiler import validate_table
@@ -26,6 +27,13 @@ from meta.core.rule_targets import RULE_TARGETS
 
 BUNDLE_KIND = 'rule_model_bundle'
 BUNDLE_VERSION = 1
+RULE_MODEL_BUNDLE_INVALID = 'RULE_MODEL_BUNDLE_INVALID'
+RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION = 'RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION'
+RULE_MODEL_BUNDLE_KEY_INVALID = 'RULE_MODEL_BUNDLE_KEY_INVALID'
+
+
+def _bundle_error(code: str, message: str) -> str:
+    return '[%s] %s' % (code, message)
 
 _TABLE_ENTRY_FIELDS = (
     'seq', 'condition', 'output', 'is_enabled', 'effective_from', 'effective_to')
@@ -35,6 +43,11 @@ _DEF_DEP_FIELDS = ('seq', 'depends_on_key')
 def canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False,
                       separators=(',', ':'), default=str)
+
+
+def canonical_serialize(bundle: Mapping[str, Any]) -> str:
+    """bundle canonical JSON 序列化（spec §13.3 接口名）。"""
+    return canonical_json(bundle)
 
 
 def bundle_hash(bundle: Mapping[str, Any]) -> str:
@@ -251,15 +264,21 @@ def _has_db_row(data_source, sql: str, params: tuple = ()) -> bool:
 def _validate_bundle_definitions(
         definitions: Sequence[Mapping[str, Any]],
         table_codes: set, data_source, errors: List[str]) -> None:
+    from meta.core.rule_keys import RULE_TYPES
+    from meta.core.rule_type_registry import RULE_TYPE_SPECS
+
     keys = [str(item.get('key') or '') for item in definitions]
     key_set = set(keys)
+    valid_rule_types = set(RULE_TYPES) | {spec.id for spec in RULE_TYPE_SPECS}
     graph: Dict[str, List[str]] = {}
     for index, item in enumerate(definitions):
         path = 'definitions[%d]' % index
         key = str(item.get('key') or '')
         source_kind = str(item.get('source_kind') or '')
         if source_kind not in VALID_SOURCE_KINDS:
-            errors.append('%s.source_kind 非法: %r' % (path, source_kind))
+            errors.append(
+                '[DECISION_SOURCE_INVALID] %s.source_kind 非法: %r'
+                % (path, source_kind))
         table_code = str(item.get('source_table_code') or '')
         object_id = str(item.get('source_object_id') or '')
         rule_type = str(item.get('source_rule_type') or '')
@@ -291,9 +310,16 @@ def _validate_bundle_definitions(
                     pass
             if bool(rule_type) == bool(key_prefix):
                 errors.append(
-                    path + ': source_rule_type 与 source_rule_key_prefix 必须且只能填一个')
+                    '[DECISION_SOURCE_INVALID] %s: source_rule_type 与 '
+                    'source_rule_key_prefix 必须且只能填一个' % path)
+            elif rule_type and rule_type not in valid_rule_types:
+                errors.append(
+                    '[DECISION_SOURCE_INVALID] %s: source_rule_type 非法: %s'
+                    % (path, rule_type))
             if table_code:
-                errors.append(path + ': rule_set 来源不得填写 source_table_code')
+                errors.append(
+                    '[DECISION_SOURCE_INVALID] %s: rule_set 来源不得填写 '
+                    'source_table_code' % path)
         deps: List[str] = []
         seen = set()
         for dep_index, dep in enumerate(item.get('dependencies') or []):
@@ -315,14 +341,50 @@ def _validate_bundle_definitions(
                 continue
             seen.add(dep_key)
             deps.append(dep_key)
-            if dep_key not in key_set and not _has_db_row(
-                    data_source,
-                    "SELECT id FROM decision_definitions WHERE key = ? "
-                    "AND status IN ('active', 'draft') LIMIT 1",
-                    (dep_key,)):
-                errors.append('[DECISION_DEP_UNKNOWN] %s 依赖不存在: %s'
-                              % (key, dep_key))
+            if dep_key not in key_set and data_source is not None:
+                try:
+                    from meta.core.tenant_sql_guard import tenant_scoped_query
+                    dep_rows = tenant_scoped_query(
+                        data_source,
+                        "SELECT status FROM decision_definitions WHERE key = ? "
+                        "ORDER BY id DESC", (dep_key,)) or []
+                except Exception:  # noqa: BLE001
+                    dep_rows = []
+                statuses = [str(row.get('status') or '') for row in dep_rows]
+                if not statuses:
+                    errors.append('[DECISION_DEP_UNKNOWN] %s 依赖不存在: %s'
+                                  % (key, dep_key))
+                elif not any(status in ('active', 'draft')
+                             for status in statuses):
+                    errors.append('[DECISION_DEP_DISABLED] %s 依赖已停用: %s'
+                                  % (key, dep_key))
         graph[key] = deps
+
+    # 跨 bundle 与本地 DB 合并依赖图后做环检测（bundle 覆盖同键定义）
+    merged_graph: Dict[str, List[str]] = {}
+    if data_source is not None:
+        try:
+            from meta.core.tenant_sql_guard import tenant_scoped_query
+            def_rows = tenant_scoped_query(
+                data_source, 'SELECT id, key FROM decision_definitions', ()) or []
+            owner_by_id = {row.get('id'): str(row.get('key') or '')
+                           for row in def_rows if row.get('key')}
+            for owner in owner_by_id.values():
+                merged_graph.setdefault(owner, [])
+            dep_rows = tenant_scoped_query(
+                data_source,
+                'SELECT decision_id, depends_on_key FROM decision_dependencies '
+                'ORDER BY decision_id ASC, seq ASC, id ASC', ()) or []
+            for row in dep_rows:
+                owner = owner_by_id.get(row.get('decision_id'))
+                dep_key = str(row.get('depends_on_key') or '')
+                if owner and dep_key and dep_key not in merged_graph[owner]:
+                    merged_graph[owner].append(dep_key)
+        except Exception:  # noqa: BLE001
+            merged_graph = {}
+    for key, deps in graph.items():
+        if key:
+            merged_graph[key] = list(deps)
 
     visiting, visited = set(), set()
 
@@ -332,7 +394,7 @@ def _validate_bundle_definitions(
         if node in visiting:
             return True
         visiting.add(node)
-        for nxt in graph.get(node, []):
+        for nxt in merged_graph.get(node, []):
             if _visit(nxt):
                 return True
         visiting.remove(node)
@@ -370,14 +432,48 @@ def _validate_previous_ids(
             data_source,
             'SELECT %s AS natural_key, status, previous_ids FROM %s '
             'WHERE previous_ids IS NOT NULL' % (natural, table), ()) or []
+        current_rows = tenant_scoped_query(
+            data_source,
+            'SELECT previous_ids FROM %s WHERE %s = ? '
+            "AND status IN ('active', 'draft')" % (table, natural),
+            (key,)) or []
     except Exception:  # noqa: BLE001
         rows = []
+        current_rows = []
+    # 已存在键的别名只允许追加，不允许删除/改写既有别名
+    if current_rows:
+        existing_aliases = set(_previous_ids_list(
+            current_rows[0].get('previous_ids')))
+        removed = existing_aliases - set(aliases)
+        if removed:
+            errors.append(
+                '[RULE_KEY_PREVIOUS_CONFLICT] %s previous_ids 不允许删除既有别名: %s'
+                % (key, sorted(removed)))
+    if not aliases and data_source is not None:
+        try:
+            from meta.core.tenant_sql_guard import tenant_scoped_query
+            existing_rows = tenant_scoped_query(
+                data_source,
+                'SELECT status FROM %s WHERE %s = ?' % (table, natural),
+                (key,)) or []
+        except Exception:  # noqa: BLE001
+            existing_rows = []
+        if existing_rows and not any(
+                str(row.get('status') or '') in ('active', 'draft')
+                for row in existing_rows):
+            errors.append(
+                '[RULE_KEY_REUSED] %s 已发布并停用的键不得复用，'
+                '请改用新键并声明 previous_ids' % key)
     alias_set = set(aliases)
     for row in rows:
         owner = str(row.get('natural_key') or '')
+        existing_aliases = set(_previous_ids_list(row.get('previous_ids')))
+        if key and key in existing_aliases and owner != key:
+            errors.append(
+                '[RULE_KEY_ALIAS_REUSED] %s 已被历史别名占用，不得复用' % key)
+            continue
         if owner == key:
             continue
-        existing_aliases = set(_previous_ids_list(row.get('previous_ids')))
         conflict = alias_set & existing_aliases
         if conflict or owner in alias_set:
             errors.append(
@@ -409,22 +505,33 @@ def validate_bundle(
     errors: List[str] = []
     warnings: List[str] = []
     if not isinstance(bundle, Mapping):
-        return {'errors': ['bundle 顶层必须是 JSON 对象'], 'warnings': []}
+        return {
+            'errors': [_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, 'bundle 顶层必须是 JSON 对象')],
+            'warnings': [],
+        }
     unknown_top = set(bundle) - {
         'bundle_version', 'kind', 'tables', 'definitions'}
     if unknown_top:
-        errors.append('bundle 含未知顶层字段: %s' % sorted(unknown_top))
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_INVALID,
+            'bundle 含未知顶层字段: %s' % sorted(unknown_top)))
     if bundle.get('kind') != BUNDLE_KIND:
-        errors.append('kind 必须是 %s' % BUNDLE_KIND)
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_INVALID, 'kind 必须是 %s' % BUNDLE_KIND))
     if bundle.get('bundle_version') != BUNDLE_VERSION:
-        errors.append('bundle_version 必须是 %d' % BUNDLE_VERSION)
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION,
+            'bundle_version 必须是 %d' % BUNDLE_VERSION))
     tables = bundle.get('tables')
     definitions = bundle.get('definitions')
     if not isinstance(tables, list):
-        errors.append('tables 必须是数组')
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_INVALID, 'tables 必须是数组'))
         tables = []
     if not isinstance(definitions, list):
-        errors.append('definitions 必须是数组')
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_INVALID, 'definitions 必须是数组'))
         definitions = []
 
     if allowlist is None:
@@ -448,22 +555,33 @@ def validate_bundle(
     for index, item in enumerate(tables):
         path = 'tables[%d]' % index
         if not isinstance(item, Mapping):
-            errors.append(path + ' 必须是对象')
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, path + ' 必须是对象'))
             continue
         unknown = set(item) - table_allowed
         if unknown:
-            errors.append('%s 含未知字段: %s' % (path, sorted(unknown)))
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                '%s 含未知字段: %s' % (path, sorted(unknown))))
         code = str(item.get('code') or '')
+        if code and not re.match(r'^[a-z][a-z0-9_]*$', code):
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_KEY_INVALID,
+                '%s code 必须是小写 slug: %s' % (path, code)))
         if code in table_codes:
-            errors.append(path + ' code 重复: %s' % code)
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                '%s code 重复: %s' % (path, code)))
         if code:
             table_codes.add(code)
         for e_idx, entry in enumerate(item.get('entries') or []):
             if isinstance(entry, Mapping):
                 extra = set(entry) - entry_allowed
                 if extra:
-                    errors.append('%s.entries[%d] 含未知字段: %s'
-                                  % (path, e_idx, sorted(extra)))
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s.entries[%d] 含未知字段: %s'
+                        % (path, e_idx, sorted(extra))))
         normalized = service._normalize_decision('decision_table', dict(item))
         report = validate_table(
             normalized, normalized.get('entries') or [],
@@ -481,22 +599,34 @@ def validate_bundle(
     for index, item in enumerate(definitions):
         path = 'definitions[%d]' % index
         if not isinstance(item, Mapping):
-            errors.append(path + ' 必须是对象')
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, path + ' 必须是对象'))
             continue
         unknown = set(item) - def_allowed
         if unknown:
-            errors.append('%s 含未知字段: %s' % (path, sorted(unknown)))
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                '%s 含未知字段: %s' % (path, sorted(unknown))))
         key = str(item.get('key') or '')
+        if key and not re.match(
+                r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$', key):
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_KEY_INVALID,
+                '%s key 必须是小写 slug（可含点分段）: %s' % (path, key)))
         if key in def_keys:
-            errors.append(path + ' key 重复: %s' % key)
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                '%s key 重复: %s' % (path, key)))
         if key:
             def_keys.add(key)
         for d_idx, dep in enumerate(item.get('dependencies') or []):
             if isinstance(dep, Mapping):
                 extra = set(dep) - set(_DEF_DEP_FIELDS)
                 if extra:
-                    errors.append('%s.dependencies[%d] 含未知字段: %s'
-                                  % (path, d_idx, sorted(extra)))
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s.dependencies[%d] 含未知字段: %s'
+                        % (path, d_idx, sorted(extra))))
         normalized_defs.append(
             service._normalize_decision('decision_definition', dict(item)))
 
@@ -517,8 +647,8 @@ def validate_bundle(
                 data_source, errors)
         for field in ('name', 'source_kind'):
             if not str(normalized.get(field) or '').strip():
-                errors.append('[DECISION_BUNDLE_INVALID] %s 缺少 %s'
-                              % (key, field))
+                errors.append(_bundle_error(
+                    RULE_MODEL_BUNDLE_INVALID, '%s 缺少 %s' % (key, field)))
     return {'errors': errors, 'warnings': warnings}
 
 
@@ -613,7 +743,11 @@ def import_bundle(
                         continue
                 draft_id = draft_row.get('id')
             envelope = publish_service.save_draft(
-                target, dict(raw), user_id=user_id, user_name=user_name)
+                target, dict(raw), user_id=user_id, user_name=user_name,
+                audit_extra={
+                    'rule_model_bundle_hash': digest,
+                    'importer': user_name or user_id,
+                })
             results.append({
                 'target': target,
                 'key': key,

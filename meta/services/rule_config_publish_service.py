@@ -94,7 +94,8 @@ class RuleConfigPublishService:
     # ------------------------------------------------------------------
 
     def save_draft(self, target: str, payload: Dict[str, Any],
-                   user_id: Any = None, user_name: str = None) -> Dict[str, Any]:
+                   user_id: Any = None, user_name: str = None,
+                   audit_extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         spec = self._spec(target)
         data = self._normalize(target, payload)
         self.validate(target, data)
@@ -113,9 +114,14 @@ class RuleConfigPublishService:
         action = 'SAVE'
 
         draft = self._load(target, draft_id)
+        extra = {'draft_id': draft_id, 'rule_key': rule_key}
+        warnings = list(getattr(self, '_validation_warnings', []) or [])
+        if warnings:
+            extra['validation_warnings'] = warnings
+        if audit_extra:
+            extra.update(audit_extra)
         self._audit(action, target, rule_key, user_id, user_name,
-                    before=None, after=draft,
-                    extra={'draft_id': draft_id, 'rule_key': rule_key})
+                    before=None, after=draft, extra=extra)
         # 草稿不参与 active 解析，但会进入 include_draft 的试算结果，需清试算缓存
         self._invalidate()
         return self._envelope(target, rule_key, draft, draft_id, status='draft')
@@ -285,11 +291,17 @@ class RuleConfigPublishService:
 
         self._invalidate()
         published = self._load(target, draft.get('id')) or draft
+        publish_extra = {
+            'draft_id': draft.get('id'),
+            'superseded_ids': [r.get('id') for r in previous],
+            'rule_key': rule_key,
+        }
+        warnings = list(getattr(self, '_validation_warnings', []) or [])
+        if warnings:
+            publish_extra['validation_warnings'] = warnings
         self._audit('PUBLISH', target, rule_key, user_id, user_name,
                     before={'rows': previous}, after=published,
-                    extra={'draft_id': draft.get('id'),
-                           'superseded_ids': [r.get('id') for r in previous],
-                           'rule_key': rule_key})
+                    extra=publish_extra)
         result = self._envelope(target, rule_key, published, draft.get('id'),
                                 status='active')
         result['superseded'] = len(previous)
@@ -410,6 +422,7 @@ class RuleConfigPublishService:
 
     def validate(self, target: str, data: Dict[str, Any]) -> None:
         spec = self._spec(target)
+        self._validation_warnings: List[str] = []
         errors: List[str] = []
         for field in spec['required']:
             if data.get(field) in (None, ''):
@@ -593,6 +606,8 @@ class RuleConfigPublishService:
 
         report = validate_table(data, data.get('entries') or [])
         errors.extend(report.get('errors') or [])
+        # 允许重叠告警（如 RULE_OVERLAP_WAIVED/UNKNOWN）进入发布审计
+        self._validation_warnings.extend(report.get('warnings') or [])
 
     def _validate_decision_definition(self, data: Dict[str, Any],
                                       errors: List[str]) -> None:
