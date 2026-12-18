@@ -529,7 +529,7 @@ compat_org_type_by_subtype:
 | OD-P4-2 | `PositionHierarchyService` & `OrgRoleService`（单写手 + 兼容投影）；直属经理推导与旧快照规则；矩阵链查询 | 直属/矩阵/多岗/主岗/无岗位/多占用冲突测试通过；HCM 回归通过 |
 | OD-P4-3 | 成员/权限收口：共享 security mapping helper 落地；`org_scope`/`org_scope_service` 去重复递归；仅 security purpose 授权；`ORG_SECURITY_MAPPING_MISSING` 报告；**不改 `auth_api` join、不改 resolver 并集/来源顺序、不改生效/`as_of` 口径、不改 `org_members.is_manager`** | 权限快照 0 差异；投影/缺映射测试；grep 无新重复 SQL；org_unit 无权限表 |
 | OD-P4-4 | Party 镜像最终收口：`party_internal` 与镜像服务策略一致；legal_entity 函数投影退役评估；`org_legal_entity` 视图只读 kind；记录旧负责人/经理字段逐行 parity | 视图候选集 0 差异；镜像/回归测试；无重复 party/删除；任务分派/审批消费者未受影响 |
-| OD-P4-5 | 可选评估（不强制实施）：`org`/`org_unit` 是否物理收敛为“组织基础表 + 类型扩展”；输出评估报告与迁移方案，另立 spec 实施 | 报告评审通过；本 spec 不合表 |
+| OD-P4-5 | 可选评估（不强制实施）：`org`/`org_unit` 是否物理收敛为“组织基础表 + 类型扩展”；评估报告与迁移方案见 `research-org-unit-consolidation-assessment-2026-12-19.md`，结论当前不合表、未来另立 spec 实施 | 报告已交付；本 spec 不合表 |
 
 推进顺序：**P0 → P1 → P2 回填双读 → P2 分 purpose 切换 → P3 → P4**；P2 切换完成前不开放调整单修改父级/发布层级；P3 强制开关打开前必须完成 P2 security/management 双读通过。
 

@@ -279,9 +279,9 @@ master_data_profile:
 mastered_by:
   - field: code
     source: "*"
-    compose: [tiebreaker_keep_local]
+    compose: [most_recent, tiebreaker_keep_local]
     on_conflict: reject
   - field: name
     source: "*"
-    compose: [tiebreaker_keep_local]
+    compose: [most_recent, tiebreaker_keep_local]
     on_conflict: manual

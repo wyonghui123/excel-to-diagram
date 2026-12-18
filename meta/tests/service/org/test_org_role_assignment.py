@@ -1,6 +1,7 @@
 # ALLOW_RAW_SQL: 组织角色分派测试用手工最小夹具表（不触碰 architecture.db）。
 # -*- coding: utf-8 -*-
 """OD-P4 组织角色分派：角色闭集 / 主负责人唯一 / 区间不重叠 / 旧 manager 投影 / 语义隔离。"""
+import json
 import os
 import sqlite3
 import unittest
@@ -9,7 +10,9 @@ from unittest import mock
 
 from meta.core import org_security_mapping
 from meta.core.domain_error import DomainError
+from meta.migrations import v627__org_domain_adjustment as v627
 from meta.migrations import v628__org_domain_role_position_hierarchy as v628
+from meta.services.org_adjustment_service import OrgAdjustmentService
 from meta.services.org_projection_guard_interceptor import (
     OrgProjectionGuardInterceptor,
     OrgProjectionWriteForbidden,
@@ -224,6 +227,70 @@ class OrgProjectionGuardTest(unittest.TestCase):
             self.guard.before_action(self._ctx(
                 'position', params={'reports_to_position_id': 2},
                 old_data={'reports_to_position_id': 1}))
+
+
+class OrgAdjustmentManagerRefSourceTest(OrgRoleServiceTestBase):
+    """调整单 manager_ref 必须来自 org_role_assignment 主负责人，不得自由填值。"""
+
+    def setUp(self):
+        super().setUp()
+        v627.migrate_conn(self.conn)
+        self.conn.commit()
+        self.adjuster = OrgAdjustmentService(self.conn)
+
+    def _draft(self, scope, item_builder):
+        adj = self.adjuster.create_draft(
+            '负责人调整', '2026-12-19', scope_entities=scope)
+        item_builder(adj['id'])
+        return adj
+
+    def test_manager_ref_must_match_primary_role_assignment(self):
+        # org#2 尚无 manager 角色分派 → 调整单不可自由填 manager_ref
+        adj = self._draft('org', lambda aid: None)
+        with self.assertRaises(DomainError) as ctx:
+            self.adjuster.add_item(adj['id'], 'change_manager', 'org',
+                                   target_id=2, payload={'manager_ref': 300})
+        self.assertEqual(ctx.exception.code, 'ORG_ADJUSTMENT_ITEM_INVALID')
+        # 通过 OrgRoleService 分配主负责人后可引用
+        self.svc.assign('org', 2, 'manager', 'user', 300, is_primary=True,
+                        effective_from='2026-12-19')
+        item = self.adjuster.add_item(
+            adj['id'], 'change_manager', 'org', target_id=2,
+            payload={'manager_ref': 300})
+        self.assertEqual(item['item_type'], 'change_manager')
+        # 与主负责人不一致的自由值仍被拒
+        with self.assertRaises(DomainError) as ctx:
+            self.adjuster.add_item(adj['id'], 'change_manager', 'org',
+                                   target_id=2, payload={'manager_ref': 999})
+        self.assertEqual(ctx.exception.code, 'ORG_ADJUSTMENT_ITEM_INVALID')
+        # 回填产生的 manager（org#1=100, org_unit#1=200）可引用，错值被拒
+        adj2 = self._draft('mixed', lambda aid: None)
+        self.adjuster.add_item(adj2['id'], 'change_manager', 'org_unit',
+                               target_id=1, payload={'manager_ref': 200})
+        with self.assertRaises(DomainError):
+            self.adjuster.add_item(adj2['id'], 'change_manager', 'org_unit',
+                                   target_id=1, payload={'manager_ref': 201})
+        # 新建组织不得随创建直填负责人
+        adj3 = self._draft('org', lambda aid: None)
+        with self.assertRaises(DomainError) as ctx:
+            self.adjuster.add_item(
+                adj3['id'], 'create_org', 'org', payload={
+                    'code': 'NEW', 'name': '新组织',
+                    'org_kind': 'operating_unit', 'org_subtype': 'department',
+                    'manager_ref': 100})
+        self.assertEqual(ctx.exception.code, 'ORG_ADJUSTMENT_ITEM_INVALID')
+
+    def test_clearing_manager_requires_ending_role_assignment(self):
+        adj = self._draft('org', lambda aid: None)
+        with self.assertRaises(DomainError):
+            self.adjuster.add_item(adj['id'], 'change_manager', 'org',
+                                   target_id=1, payload={'manager_ref': None})
+        current = self.svc.primary_manager('org', 1, as_of='2026-12-19')
+        self.svc.end_assignment(current['id'], effective_to='2026-12-19')
+        item = self.adjuster.add_item(
+            adj['id'], 'change_manager', 'org', target_id=1,
+            payload={'manager_ref': None})
+        self.assertEqual(json.loads(item['payload_json']), {'manager_ref': None})
 
 
 class OrgSecurityMappingHelperTest(OrgRoleServiceTestBase):

@@ -27,8 +27,11 @@ CDE_OBJECTS = {
     'resource': ['code', 'name', 'resource_kind'],
     'work_definition': ['code', 'name', 'revision'],
     'reason_code': ['scope', 'code', 'name'],
+    'org_hierarchy_def': ['code', 'name'],
+    'org_role_assignment': ['org_id', 'role_code'],
 }
-TIMESTAMP_OBJECTS = {'employee', 'resource', 'work_definition', 'reason_code'}
+TIMESTAMP_OBJECTS = {'employee', 'resource', 'work_definition', 'reason_code',
+                     'org_hierarchy_def', 'org_role_assignment'}
 NO_TIMESTAMP_OBJECTS = set(CDE_OBJECTS) - TIMESTAMP_OBJECTS
 FILE_BY_ID = {
     'party': 'party', 'item': 'items', 'location': 'location', 'org': 'org',
@@ -100,7 +103,7 @@ class MasterDataMdmFirstBatchTest(unittest.TestCase):
 
     def test_dq_rule_file_per_cde_object_and_total(self):
         files = sorted(RULES_DIR.glob('*.yaml'))
-        self.assertEqual(len(files), 17)
+        self.assertEqual(len(files), 19)
         for oid in CDE_OBJECTS:
             path = RULES_DIR / '{0}.yaml'.format(oid)
             self.assertTrue(path.is_file(), oid)
@@ -114,7 +117,7 @@ class MasterDataMdmFirstBatchTest(unittest.TestCase):
         for path in RULES_DIR.glob('*.yaml'):
             payload = yaml.safe_load(path.read_text(encoding='utf-8'))
             expected_total += len(payload.get('rules') or [])
-        self.assertGreaterEqual(expected_total, 17)
+        self.assertGreaterEqual(expected_total, 19)
         self.assertEqual(len(self.rules), expected_total)
         by_object = {}
         for rule in self.rules:

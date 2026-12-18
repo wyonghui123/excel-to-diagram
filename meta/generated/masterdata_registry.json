@@ -920,6 +920,7 @@
           "field": "code",
           "source": "*",
           "compose": [
+            "most_recent",
             "tiebreaker_keep_local"
           ],
           "on_conflict": "reject"
@@ -928,6 +929,7 @@
           "field": "name",
           "source": "*",
           "compose": [
+            "most_recent",
             "tiebreaker_keep_local"
           ],
           "on_conflict": "manual"
@@ -973,6 +975,7 @@
           "field": "org_id",
           "source": "*",
           "compose": [
+            "most_recent",
             "tiebreaker_keep_local"
           ],
           "on_conflict": "reject"
@@ -981,6 +984,7 @@
           "field": "role_code",
           "source": "*",
           "compose": [
+            "most_recent",
             "tiebreaker_keep_local"
           ],
           "on_conflict": "reject"

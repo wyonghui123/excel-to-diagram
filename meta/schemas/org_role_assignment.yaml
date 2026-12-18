@@ -303,9 +303,9 @@ master_data_profile:
 mastered_by:
   - field: org_id
     source: "*"
-    compose: [tiebreaker_keep_local]
+    compose: [most_recent, tiebreaker_keep_local]
     on_conflict: reject
   - field: role_code
     source: "*"
-    compose: [tiebreaker_keep_local]
+    compose: [most_recent, tiebreaker_keep_local]
     on_conflict: reject

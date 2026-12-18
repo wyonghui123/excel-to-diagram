@@ -385,7 +385,8 @@ class OrgAdjustmentService:
                     ITEM_INVALID, '%s 明细必须指定 target_id' % item_type, 422)
             existing = self._snapshot_for_existing(target_entity, target_id)
             normalized = self._normalize_payload(
-                item_type, target_entity, raw, existing_snapshot=existing)
+                item_type, target_entity, raw, existing_snapshot=existing,
+                target_id=target_id)
         now = self._now()
         cols = self._columns(ITEM_TABLE)
         values = {
@@ -467,6 +468,38 @@ class OrgAdjustmentService:
                 ITEM_INVALID, 'manager_ref 必须为员工/岗位引用整数或空，不接受自由文本', 422)
         return value
 
+    def _validate_manager_projection(self, entity: str, target_id: Optional[int],
+                                     manager_ref: Optional[int]) -> None:
+        """manager_ref 只能来自 org_role_assignment 当前主负责人（真源），不接受自由值。"""
+        if not self._table_exists('org_role_assignments'):
+            return
+        if target_id is None:
+            if manager_ref is not None:
+                raise DomainError(
+                    ITEM_INVALID,
+                    '新组织负责人须创建后经 org_role_assignment 分配，不得随创建直填', 422)
+            return
+        role_code = org_domain.get_org_role_policy().get('manager_code')
+        assignee_type = 'user' if entity == 'org' else 'employee'
+        rows = self.ds.execute(
+            "SELECT assignee_id FROM org_role_assignments WHERE org_entity = ? "
+            "AND org_id = ? AND role_code = ? AND status = 'active' "
+            'AND is_primary = 1 AND effective_to IS NULL AND assignee_type = ?',
+            [entity, target_id, role_code, assignee_type]).fetchall()
+        current = rows[0][0] if rows else None
+        if manager_ref is None:
+            if current is not None:
+                raise DomainError(
+                    ITEM_INVALID,
+                    '组织 %s#%s 存在生效主负责人分派 %r，须先结束 org_role_assignment' % (
+                        entity, target_id, current), 422)
+            return
+        if current != manager_ref:
+            raise DomainError(
+                ITEM_INVALID,
+                'manager_ref=%r 与组织 %s#%s 的 org_role_assignment 主负责人 %r 不一致' % (
+                    manager_ref, entity, target_id, current), 422)
+
     def _validate_unit_subtype(self, subtype: Any) -> str:
         allowed = self._org_unit_subtypes()
         if not subtype or subtype not in allowed:
@@ -512,7 +545,8 @@ class OrgAdjustmentService:
 
     def _normalize_payload(self, item_type: str, entity: str,
                            payload: Dict[str, Any],
-                           existing_snapshot: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                           existing_snapshot: Optional[Dict[str, Any]],
+                           target_id: Optional[int] = None) -> Dict[str, Any]:
         data = dict(payload)
         if item_type == 'create_org':
             allowed = CREATE_PAYLOAD_KEYS[entity]
@@ -533,6 +567,7 @@ class OrgAdjustmentService:
             if 'manager_ref' in data or entity == 'org':
                 data['manager_ref'] = self._validate_manager_ref(
                     self._optional_int(data, 'manager_ref'))
+                self._validate_manager_projection(entity, None, data['manager_ref'])
             if entity == 'org':
                 self._normalize_org_classification(data, None, require=True)
             else:
@@ -570,6 +605,7 @@ class OrgAdjustmentService:
                 data['parent_code'] = self._require_non_empty_str(data, 'parent_code')
             if 'manager_ref' in data:
                 data['manager_ref'] = self._validate_manager_ref(data['manager_ref'])
+                self._validate_manager_projection(entity, target_id, data['manager_ref'])
             if entity == 'org':
                 self._normalize_org_classification(data, existing_snapshot, require=False)
             else:
@@ -607,6 +643,7 @@ class OrgAdjustmentService:
             if 'manager_ref' not in data:
                 raise DomainError(ITEM_INVALID, 'change_manager 需要 manager_ref', 422)
             data['manager_ref'] = self._validate_manager_ref(data['manager_ref'])
+            self._validate_manager_projection(entity, target_id, data['manager_ref'])
             return data
         if item_type == 'change_subtype':
             allowed = CHANGE_SUBTYPE_KEYS[entity]
@@ -745,7 +782,8 @@ class OrgAdjustmentService:
                     ITEM_INVALID, '明细 %r (%s) 缺少 target_id' % (item_id, item_type), 422)
             existing_snapshot = self._snapshot_for_existing(entity, target_id)
             normalized = self._normalize_payload(
-                item_type, entity, payload, existing_snapshot=existing_snapshot)
+                item_type, entity, payload, existing_snapshot=existing_snapshot,
+                target_id=target_id)
             key = (entity, target_id)
             if item_type != 'publish_hierarchy':
                 pair = (key, item_type)
@@ -1177,7 +1215,8 @@ class OrgAdjustmentService:
             item_type, entity, self._parse_payload(item),
             existing_snapshot=(self._snapshot_for_existing(entity, item.get('target_id'))
                                if item_type != 'create_org' and item_type != 'publish_hierarchy'
-                               else None))
+                               else None),
+            target_id=item.get('target_id'))
         if item_type == 'publish_hierarchy':
             return self._apply_publish_hierarchy(adjustment, item, payload)
         if item_type == 'create_org':
