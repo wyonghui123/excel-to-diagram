@@ -711,8 +711,31 @@ ui_view_config:
         type: fields
         order: 50
         fields: [after_sale_no, after_sale_type, after_sale_status, arbitration_status, refund_ref]
+      - id: evidence
+        label: 证据
+        type: case_evidence
+        order: 55
+        props:
+          # 路径相对 /api/v1，由面板按元数据拼接；枚举来自 case_evidence BO 声明
+          listPath: /cs/workbench/cases/{id}/evidence
+          optionsPath: /cs/workbench/evidence-options
+          submitActionPath: /cs/workbench/cases/{id}/actions/submit_evidence
+          uploadPath: /cs/workbench/cases/{id}/evidence/{evidence_id}/attachments
+          attachmentTargetType: case_evidence
+          linkRole: supporting
+          category: other
+          maxFileSizeMb: 20
       - id: csat
         label: 满意度
         type: fields
         order: 60
         fields: [csat_score]
+      - id: knowledge
+        label: 知识
+        type: case_knowledge
+        order: 65
+        props:
+          # 推荐文章与反馈原因均由后端按 case_type.config.kb_category + BO 声明下发
+          listPath: /cs/workbench/cases/{id}/knowledge
+          optionsPath: /cs/workbench/knowledge/options
+          feedbackPath: /cs/workbench/knowledge/{article_id}/feedback

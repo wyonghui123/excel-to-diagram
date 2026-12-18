@@ -89,6 +89,19 @@
             v-else-if="section.panelType === 'kb_feedback' || section.type === 'kb_feedback' || section.key === 'feedback'"
             :article-id="objectId"
           />
+          <!-- 售后 T10 通用举证侧栏（元数据驱动：接口/枚举由 tab.props + BO 声明下发） -->
+          <CaseEvidencePanel
+            v-else-if="section.panelType === 'case_evidence' || section.type === 'case_evidence'"
+            :case-id="objectId"
+            :config="section.props || {}"
+            @changed="$emit('refresh')"
+          />
+          <!-- 售后 T10 知识推荐与反馈侧栏（元数据驱动） -->
+          <CaseKnowledgePanel
+            v-else-if="section.panelType === 'case_knowledge' || section.type === 'case_knowledge'"
+            :case-id="objectId"
+            :config="section.props || {}"
+          />
           <!-- Always render slot if provided by parent -->
           <slot v-else :name="`section-${section.key}`" :data="data" />
         </template>
@@ -116,6 +129,8 @@ import AttachmentSection from '@/components/business/ObjectPage/AttachmentSectio
 import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
 import CaseMessageTimeline from '@/components/business/HelpCenter/CaseMessageTimeline.vue'
 import ArticleFeedbackPanel from '@/components/business/HelpCenter/ArticleFeedbackPanel.vue'
+import CaseEvidencePanel from '@/components/business/HelpCenter/CaseEvidencePanel.vue'
+import CaseKnowledgePanel from '@/components/business/HelpCenter/CaseKnowledgePanel.vue'
 
 // 共享内容体：drawer 与 standalone 两种外壳复用同一套状态分支 / 默认 slot /
 // ObjectPage / section-* 插槽覆盖 / 单据流追溯面板。

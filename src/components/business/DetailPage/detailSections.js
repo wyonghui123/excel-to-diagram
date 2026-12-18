@@ -288,15 +288,23 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           icon: tab.icon || 'settings',
           type: 'custom'
         })
-      } else if (tab.type === 'case_messages' || tab.type === 'kb_feedback') {
-        // [B6-T6/T8 2026-12-15] 通用对象自定义面板：由 ui_view_config tab 声明，
-        // DetailPageContent 按 section.key / section.type 渲染对应通用组件。
+      } else if (['case_messages', 'kb_feedback', 'case_evidence', 'case_knowledge'].includes(tab.type)) {
+        // [B6-T6/T8 2026-12-15][售后 T10 2026-12-18] 通用对象自定义面板：
+        // 由 ui_view_config tab 声明，DetailPageContent 按 section-panel 渲染对应通用组件；
+        // tab.props 透传接口路径 / 目标类型等配置，组件不硬编码业务端点。
+        const panelIcons = {
+          case_messages: 'chat',
+          kb_feedback: 'feedback',
+          case_evidence: 'file',
+          case_knowledge: 'feedback'
+        }
         sections.push({
           key: tab.id || tab.type,
           label: tab.label || '',
-          icon: tab.icon || (tab.type === 'case_messages' ? 'chat' : 'feedback'),
+          icon: tab.icon || panelIcons[tab.type] || 'info',
           type: 'custom',
           panelType: tab.type,
+          props: tab.props || {},
           display: 'always'
         })
       }

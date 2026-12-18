@@ -469,6 +469,71 @@ class CaseWorkbenchService:
             'source': 'CASE',
         }
 
+    def _enrich_evidence_attachments(self, items: List[Dict[str, Any]]):
+        """给 case_evidence 附件链接补文件元数据（名称/大小/MIME，不走物理字节）。"""
+        if not items or not table_has_column(self.ds, 'attachments', 'id'):
+            return list(items or [])
+        attachment_ids = []
+        for item in items:
+            for att in item.get('attachments') or []:
+                att_id = as_int(att.get('attachment_id'))
+                if att_id:
+                    attachment_ids.append(att_id)
+        if not attachment_ids:
+            return list(items)
+        unique_ids = sorted(set(attachment_ids))
+        placeholders = ', '.join('?' for _ in unique_ids)
+        found = rows(
+            self.ds,
+            'SELECT id, original_file_name, display_name, mime_type, '
+            'size_bytes, uploaded_by, uploaded_at, category '
+            'FROM attachments WHERE id IN (%s)' % placeholders,
+            unique_ids)
+        meta = {as_int(item.get('id')): item for item in found}
+        for item in items:
+            for att in item.get('attachments') or []:
+                info = meta.get(as_int(att.get('attachment_id')))
+                if not info:
+                    continue
+                att['file_name'] = (info.get('display_name')
+                                    or info.get('original_file_name') or '')
+                att['original_file_name'] = info.get('original_file_name')
+                att['mime_type'] = info.get('mime_type')
+                att['size_bytes'] = info.get('size_bytes')
+                att['uploaded_by'] = info.get('uploaded_by')
+                att['uploaded_at'] = info.get('uploaded_at')
+                att['category'] = info.get('category')
+        return list(items)
+
+    def list_case_evidence(self, case_id: Any, *, allowed_shop_ids: Any = None,
+                           tenant: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+        detail = self.get_case_detail(
+            case_id, allowed_shop_ids=allowed_shop_ids, tenant=tenant)
+        if detail is None:
+            return None
+        return {'items': detail.get('evidence') or [],
+                'total': detail.get('evidence_total', 0)}
+
+    def list_case_knowledge(self, case_id: Any, *, allowed_shop_ids: Any = None,
+                            tenant: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+        detail = self.get_case_detail(
+            case_id, allowed_shop_ids=allowed_shop_ids, tenant=tenant)
+        if detail is None:
+            return None
+        items = detail.get('knowledge') or []
+        return {'items': items, 'total': len(items)}
+
+    def evidence_in_case(self, case_id: Any, evidence_id: Any, *,
+                         allowed_shop_ids: Any = None,
+                         tenant: Optional[Any] = None) -> bool:
+        data = self.list_case_evidence(
+            case_id, allowed_shop_ids=allowed_shop_ids, tenant=tenant)
+        if data is None:
+            return False
+        target_id = as_int(evidence_id)
+        return any(as_int(item.get('id')) == target_id
+                   for item in data.get('items') or [])
+
     def get_case_detail(self, case_id: Any, *,
                         allowed_shop_ids: Any = None,
                         tenant: Optional[Any] = None,
@@ -545,6 +610,8 @@ class CaseWorkbenchService:
             if isinstance(item, dict)
         ]
         evidence = list_evidence(self.ds, case_id=case_key, limit=50)
+        evidence_items = self._enrich_evidence_attachments(
+            evidence.get('items', []))
         return {
             'case': case_row,
             'order': order_row,
@@ -559,7 +626,7 @@ class CaseWorkbenchService:
                 'refunds': bundle.get('refunds') or [],
             },
             'fulfillments': fulfillments,
-            'evidence': evidence.get('items', []),
+            'evidence': evidence_items,
             'evidence_total': evidence.get('total', 0),
             # T10: 按 case_type.config.kb_category 匹配已发布文章 + 反馈
             'knowledge': self._knowledge_articles(case_key, tenant_value),

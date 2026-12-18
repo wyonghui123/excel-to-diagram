@@ -20,6 +20,8 @@ from functools import wraps
 from flask import Blueprint, Response, g, request
 
 from meta.api._response_contract import error_response, ok, ok_list
+from meta.services import attachment_service as attachment_svc
+from meta.services.attachment_service import AttachmentError
 from meta.services.auth_middleware import login_required, require_permission
 from meta.services.omni_common import as_int, write_audit
 from meta.services.omni_cs_action_service import (
@@ -289,6 +291,154 @@ def export_workbench_cases():
     response.headers['Content-Disposition'] = (
         'attachment; filename="cs_workbench_cases.csv"')
     return response
+
+
+# ---------------------------------------------------------------- 侧栏元数据 / 列表 / 附件
+def _declared_enum_entries(object_type: str, field_id: str,
+                           data_source=None):
+    """从 BO YAML 字段声明解析枚举 value/label。
+
+    优先使用字段内联 `enum_values`；若字段声明了 `value_help.source.enum_type_id`
+    （可扩展业务字典），则从 enum_values 运行时字典读取（支持后台扩展）。
+    """
+    from meta.core.declaration_loader import load_declaration
+
+    declaration = load_declaration(object_type) or {}
+    target = None
+    for field in declaration.get('fields') or ():
+        if isinstance(field, dict) and field.get('id') == field_id:
+            target = field
+            break
+    if target is None:
+        return []
+    entries = []
+    for item in target.get('enum_values') or ():
+        if isinstance(item, dict):
+            value = item.get('value')
+            if value not in (None, ''):
+                entries.append({'value': str(value),
+                                'label': str(item.get('label') or value)})
+        elif item not in (None, ''):
+            entries.append({'value': str(item), 'label': str(item)})
+    if entries:
+        return entries
+    source = ((target.get('value_help') or {}).get('source') or {})
+    enum_type_id = source.get('enum_type_id') if isinstance(source, dict) else None
+    if not enum_type_id:
+        return []
+    try:
+        from meta.services.omni_common import rows
+        found = rows(
+            data_source or _get_data_source(),
+            'SELECT code, name FROM enum_values '
+            'WHERE enum_type_id = ? AND is_active = 1 '
+            'ORDER BY sort_order, id',
+            [enum_type_id])
+        return [{'value': str(item.get('code')),
+                 'label': str(item.get('name') or item.get('code'))}
+                for item in found]
+    except Exception:  # noqa: BLE001 - 字典缺失时返回空选项，不阻断页面
+        return []
+
+
+@cs_workbench_bp.route('/api/v1/cs/workbench/evidence-options', methods=['GET'])
+@login_required
+@require_permission('cs_workbench:view')
+@_handle
+def get_workbench_evidence_options():
+    """证据上传表单枚举来自 case_evidence BO 声明/业务字典，不硬编码在页面。"""
+    ds = _get_data_source()
+    return ok({
+        'scenes': _declared_enum_entries('case_evidence', 'scene', ds),
+        'evidence_types': _declared_enum_entries(
+            'case_evidence', 'evidence_type', ds),
+        'subject_types': _declared_enum_entries(
+            'case_evidence', 'subject_type', ds),
+        'submitted_by_types': _declared_enum_entries(
+            'case_evidence', 'submitted_by_type', ds),
+        'results': _declared_enum_entries('case_evidence', 'result', ds),
+    })
+
+
+@cs_workbench_bp.route('/api/v1/cs/workbench/knowledge/options', methods=['GET'])
+@login_required
+@require_permission('cs_workbench:view')
+@_handle
+def get_workbench_knowledge_options():
+    """知识反馈原因来自 kb_article_feedback BO 声明。"""
+    return ok({
+        'feedback_reasons': _declared_enum_entries(
+            'kb_article_feedback', 'reason_code', _get_data_source()),
+    })
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/<int:case_id>/evidence', methods=['GET'])
+@login_required
+@require_permission('cs_workbench:view')
+@_handle
+def list_workbench_case_evidence(case_id: int):
+    data = CaseWorkbenchService(_get_data_source()).list_case_evidence(
+        case_id, allowed_shop_ids=_allowed_shop_ids())
+    if data is None:
+        return error_response('案例不存在或无权访问',
+                              code='CS_CASE_NOT_FOUND', status=404)
+    return ok(data)
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/<int:case_id>/knowledge', methods=['GET'])
+@login_required
+@require_permission('cs_workbench:view')
+@_handle
+def list_workbench_case_knowledge(case_id: int):
+    data = CaseWorkbenchService(_get_data_source()).list_case_knowledge(
+        case_id, allowed_shop_ids=_allowed_shop_ids())
+    if data is None:
+        return error_response('案例不存在或无权访问',
+                              code='CS_CASE_NOT_FOUND', status=404)
+    return ok(data)
+
+
+@cs_workbench_bp.route(
+    '/api/v1/cs/workbench/cases/<int:case_id>/evidence/'
+    '<int:evidence_id>/attachments',
+    methods=['POST'])
+@login_required
+def upload_workbench_evidence_attachment(case_id: int, evidence_id: int):
+    if not _has_any_permission(('cs_evidence:submit',)):
+        return error_response('缺少举证上传权限（cs_evidence:submit）',
+                              code='CS_EVIDENCE_UPLOAD_FORBIDDEN', status=403)
+    if 'file' not in request.files:
+        return error_response('缺少上传文件 file',
+                              code='DATA_INVALID', status=400)
+    if not CaseWorkbenchService(_get_data_source()).evidence_in_case(
+            case_id, evidence_id, allowed_shop_ids=_allowed_shop_ids()):
+        return error_response('举证记录不存在或不属于该案例',
+                              code='CS_EVIDENCE_NOT_FOUND', status=404)
+    user = getattr(g, 'current_user', None) or {}
+    actor_name = str(user.get('username') or user.get('user_name')
+                     or user.get('user_id') or 'system')
+    actor_id = as_int(user.get('user_id') or user.get('id'))
+    form = request.form
+    try:
+        result = attachment_svc.upload_and_link(
+            request.files['file'], 'case_evidence', evidence_id,
+            link_role=form.get('link_role') or 'supporting',
+            category=form.get('category') or 'other',
+            display_name=form.get('display_name') or None,
+            description=form.get('description') or None,
+            is_primary=str(form.get('is_primary') or '').lower() in (
+                '1', 'true', 'yes'),
+            visibility='internal',
+            user={'user_id': actor_id, 'user_name': actor_name,
+                  'is_admin': True})
+    except AttachmentError as exc:
+        return error_response(exc.message, code=exc.code, status=exc.status)
+    except ValueError as exc:
+        return error_response(str(exc), code='CS_EVIDENCE_UPLOAD_INVALID',
+                              status=400)
+    return ok(result, '上传成功')
 
 
 # ---------------------------------------------------------------- T10 知识反馈

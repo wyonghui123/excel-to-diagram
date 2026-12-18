@@ -3,6 +3,7 @@
 """Spec 1 T9/T10：批量动作 + 权限元数据 + 导出脱敏审计 + 知识推荐与反馈。"""
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
 
@@ -37,6 +38,7 @@ TABLES = [
     'sales_orders', 'sales_order_lines', 'parties', 'attachments',
     'attachment_links', 'menus', 'permissions', 'permission_sets',
     'permission_set_permissions', 'kb_articles', 'kb_article_feedback',
+    'enum_types', 'enum_values',
 ]
 
 CS_CONFIG = {
@@ -139,6 +141,26 @@ def _seed(conn):
             (article_id, article_no, '知识 %s' % article_no,
              '摘要 %s' % article_no, '正文', category, sensitivity, status,
              published_at, expires_at, tenant))
+    enum_seed = {
+        'case_evidence_scene': [('complaint', '客服投诉'),
+                                ('inspection', '验货')],
+        'case_evidence_type': [('TEXT', '文本'), ('IMAGE', '图片')],
+        'case_evidence_result': [('PENDING', '待认定'),
+                                 ('ACCEPTED', '采信')],
+    }
+    for enum_type_id, values in enum_seed.items():
+        conn.execute(
+            'INSERT INTO enum_types (id, name, category, mutability, '
+            'description, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            (enum_type_id, enum_type_id, 'business', 'extensible',
+             enum_type_id, '2026-12-17 00:00:00'))
+        for seq, (code, name) in enumerate(values, start=1):
+            conn.execute(
+                'INSERT INTO enum_values (enum_type_id, code, name, name_en, '
+                'sort_order, is_active, is_system, created_at) '
+                'VALUES (?, ?, ?, ?, ?, 1, 0, ?)',
+                (enum_type_id, code, name, code, seq,
+                 '2026-12-17 00:00:00'))
 
 
 @pytest.fixture
@@ -423,3 +445,87 @@ def test_batch_route_alias(api):
               'payload': {'dedupe_key': 'alias-batch-1'}})
     assert response.status_code == 200
     assert response.get_json()['data']['success_count'] == 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. 侧栏面板元数据接口：枚举选项 / 证据列表 / 知识列表 / 附件上传
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_sidebar_meta_options_and_lists(api):
+    client, state, _conn_obj, _ds = api
+    res = client.get('/api/v1/cs/workbench/evidence-options')
+    assert res.status_code == 200
+    options = res.get_json()['data']
+    assert {'value': 'complaint', 'label': '客服投诉'} in options['scenes']
+    assert {'value': 'IMAGE', 'label': '图片'} in options['evidence_types']
+    assert any(item['value'] == 'PENDING' for item in options['results'])
+    reasons = client.get(
+        '/api/v1/cs/workbench/knowledge/options').get_json()['data']
+    assert any(item['value'] == 'OUTDATED' for item in reasons['feedback_reasons'])
+    # 知识列表接口
+    klist = client.get('/api/v1/cs/workbench/cases/1/knowledge')
+    assert klist.status_code == 200
+    assert sorted(item['id'] for item in klist.get_json()['data']['items']) == [1, 2]
+    # 提交举证 → 证据列表返回
+    state['user']['permissions'] = ['cs_workbench:view', 'cs_evidence:submit']
+    submitted = client.post(
+        '/api/v1/cs/workbench/cases/1/actions/submit_evidence',
+        json={'scene': 'complaint', 'evidence_type': 'TEXT',
+              'content': '举证说明'})
+    assert submitted.status_code == 200
+    ev = client.get('/api/v1/cs/workbench/cases/1/evidence')
+    assert ev.status_code == 200
+    items = ev.get_json()['data']['items']
+    assert len(items) == 1
+    assert items[0]['scene'] == 'complaint'
+    assert items[0]['evidence_type'] == 'TEXT'
+
+
+def test_evidence_attachment_upload_permission_and_scope(api, monkeypatch):
+    client, state, _conn_obj, _ds = api
+    state['user']['permissions'] = ['cs_workbench:view', 'cs_evidence:submit']
+    client.post(
+        '/api/v1/cs/workbench/cases/1/actions/submit_evidence',
+        json={'scene': 'complaint', 'evidence_type': 'TEXT',
+              'content': '附件举证'})
+    evidence_id = client.get(
+        '/api/v1/cs/workbench/cases/1/evidence').get_json()['data']['items'][0]['id']
+    captured = {}
+
+    def fake_upload(file, target_type, target_id, **kwargs):
+        captured.update({
+            'file_name': file.filename,
+            'target_type': target_type,
+            'target_id': target_id,
+            **kwargs
+        })
+        return {'id': 9, 'attachment_id': 8, 'file_name': file.filename}
+
+    monkeypatch.setattr(
+        'meta.api.cs_workbench_api.attachment_svc.upload_and_link', fake_upload)
+    url = '/api/v1/cs/workbench/cases/1/evidence/%s/attachments' % evidence_id
+    uploaded = client.post(
+        url, data={'file': (io.BytesIO(b'abc'), 'proof.png'),
+                   'link_role': 'supporting', 'category': 'other'},
+        content_type='multipart/form-data')
+    assert uploaded.status_code == 200
+    assert captured['target_type'] == 'case_evidence'
+    assert captured['target_id'] == evidence_id
+    assert captured['file_name'] == 'proof.png'
+    assert captured['link_role'] == 'supporting'
+    assert captured['user']['is_admin'] is True
+    # 无权限 403
+    state['user']['permissions'] = ['cs_workbench:view']
+    denied = client.post(
+        url, data={'file': (io.BytesIO(b'abc'), 'proof.png')},
+        content_type='multipart/form-data')
+    assert denied.status_code == 403
+    assert denied.get_json()['code'] == 'CS_EVIDENCE_UPLOAD_FORBIDDEN'
+    # 非本案例证据 404
+    state['user']['permissions'] = ['cs_workbench:view', 'cs_evidence:submit']
+    missing = client.post(
+        '/api/v1/cs/workbench/cases/1/evidence/99999/attachments',
+        data={'file': (io.BytesIO(b'abc'), 'proof.png')},
+        content_type='multipart/form-data')
+    assert missing.status_code == 404
+    assert missing.get_json()['code'] == 'CS_EVIDENCE_NOT_FOUND'

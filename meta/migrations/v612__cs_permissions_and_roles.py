@@ -44,6 +44,8 @@ PERMISSIONS = (
     ('cs_compensate', '客服补偿', 'sales_order', 'compensate'),
     ('cs_stats:view', '客服统计查看', 'cs_workbench', 'view_stats'),
     ('pii:view', '查看敏感 PII 明文', 'pii', 'view'),
+    ('case_evidence:read', '通用举证-读取', 'case_evidence', 'read'),
+    ('case_evidence:create', '通用举证-提交', 'case_evidence', 'create'),
 )
 
 ALL_CS_CODES = tuple(item[0] for item in PERMISSIONS)
@@ -51,6 +53,7 @@ ALL_CS_CODES = tuple(item[0] for item in PERMISSIONS)
 AGENT_CODES = (
     'cs_workbench:view', 'cs_case:reply', 'cs_case:claim', 'cs_case:resolve',
     'cs_case:close', 'cs_after_sale:submit', 'cs_evidence:submit',
+    'case_evidence:read', 'case_evidence:create',
 )
 
 ROLE_SETS = (
@@ -61,11 +64,13 @@ ROLE_SETS = (
     ('after_sale_specialist', '售后专员', '平台售后审核/退款申请/处置/举证',
      ('cs_workbench:view', 'cs_after_sale:review',
       'cs_after_sale:refund_request', 'cs_after_sale:disposition',
-      'cs_evidence:submit')),
+      'cs_evidence:submit', 'case_evidence:read', 'case_evidence:create')),
     ('warehouse_receiver', '退货收货员', '收货确认/验货与处置',
-     ('cs_after_sale:receive', 'cs_after_sale:disposition')),
+     ('cs_after_sale:receive', 'cs_after_sale:disposition',
+      'case_evidence:read')),
     ('cs_analyst', '客服分析员', '只读查看 + 导出（含审计）',
-     ('cs_workbench:view', 'cs_workbench:export', 'cs_stats:view')),
+     ('cs_workbench:view', 'cs_workbench:export', 'cs_stats:view',
+      'case_evidence:read')),
 )
 
 #: 回滚保留：v604 读模型授权依赖
@@ -232,7 +237,8 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
     if problems:
         print('[v612 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v612 verify] OK: 20 权限码 + 5 角色权限集')
+    print('[v612 verify] OK: %d 权限码 + %d 角色权限集'
+          % (len(PERMISSIONS), len(ROLE_SETS)))
     return True
 
 
