@@ -1,0 +1,170 @@
+# [OD-P2 2026-12-18] 组织层级节点（版本内节点与父子关系；辅助结构，禁状态机/动作）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.4 / §2.11.3
+id: org_hierarchy_node
+name: 组织层级节点
+table_name: org_hierarchy_nodes
+tenancy: tenant
+description: 组织层级版本节点（同版本单父、无环、depth<=10；仅 OrgHierarchyService 写）
+display_name_field: org_id
+aspects: [audit_aspect]
+skip_generic_api: true
+
+semantics:
+  meaning: 组织层级节点
+  category: auxiliary
+  business_key: [version_id, org_entity, org_id]
+  display_name_field: org_id
+  aliases:
+    - 组织层级节点
+    - OrgHierarchyNode
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: hierarchy_id
+    name: 层级定义
+    type: integer
+    db_column: hierarchy_id
+    required: true
+    description: 所属层级定义
+    semantics:
+      meaning: 层级定义引用
+
+  - id: version_id
+    name: 层级版本
+    type: integer
+    db_column: version_id
+    required: true
+    description: 所属层级版本
+    semantics:
+      meaning: 层级版本引用
+
+  - id: org_entity
+    name: 范围实体
+    type: string
+    db_column: org_entity
+    required: true
+    max_length: 16
+    description: 节点来源实体（org / org_unit；必须等于 def.scope_entity）
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    semantics:
+      meaning: 节点范围实体
+
+  - id: org_id
+    name: 组织ID
+    type: integer
+    db_column: org_id
+    required: true
+    description: 节点对应组织 ID（orgs.id 或 org_unit.id）
+    semantics:
+      meaning: 节点组织
+
+  - id: parent_org_id
+    name: 上级组织ID
+    type: integer
+    db_column: parent_org_id
+    nullable: true
+    description: 同版本内父节点组织 ID（根为空）
+    semantics:
+      meaning: 父节点
+
+  - id: tree_order
+    name: 排序号
+    type: integer
+    db_column: tree_order
+    required: true
+    default: 0
+    description: 同父节点下展示排序
+    semantics:
+      meaning: 树排序
+
+  - id: is_root
+    name: 是否根节点
+    type: boolean
+    db_column: is_root
+    required: true
+    default: false
+    description: 是否根节点
+    semantics:
+      meaning: 是否根节点
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [version_id, org_entity, org_id]
+    unique: true
+    name: idx_org_hierarchy_node_unique
+  - fields: [version_id, parent_org_id]
+    name: idx_org_hierarchy_node_parent
+  - fields: [hierarchy_id, version_id]
+    name: idx_org_hierarchy_node_hierarchy
+
+relations:
+  - id: node_to_hierarchy
+    name: 所属层级定义
+    type: reference
+    target: org_hierarchy_def
+    source_field: hierarchy_id
+    target_field: id
+    cardinality: "N:1"
+    description: 节点归属层级定义
+  - id: node_to_version
+    name: 所属层级版本
+    type: reference
+    target: org_hierarchy_version
+    source_field: version_id
+    target_field: id
+    cardinality: "N:1"
+    description: 节点归属层级版本
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 组织层级节点
+    columns:
+      - { field: version_id, width: 120, filterable: true, filter_type: select }
+      - { field: org_entity, width: 100 }
+      - { field: org_id, width: 120 }
+      - { field: parent_org_id, width: 120 }
+      - { field: tree_order, width: 90 }
+      - { field: is_root, width: 90 }
+  detail:
+    layout: fields
+    title: 层级节点详情
+    fields: [hierarchy_id, version_id, org_entity, org_id, parent_org_id, tree_order, is_root]

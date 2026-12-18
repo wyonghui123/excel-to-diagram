@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 23:38:26.477983
+-- 生成时间: 2026-12-19 04:37:58.050287
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7447,6 +7447,83 @@ CREATE TABLE IF NOT EXISTS org_hierarchy (
     effective_end_date DATETIME,
     effective_sequence INTEGER DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 组织层级闭包: 组织层级祖先-后代闭包缓存（仅 OrgHierarchyService 发布事务重建）
+CREATE TABLE IF NOT EXISTS org_hierarchy_closures (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL,
+    ancestor_entity VARCHAR(16) NOT NULL CHECK (ancestor_entity IN ('org', 'org_unit')),
+    ancestor_id INTEGER NOT NULL,
+    descendant_entity VARCHAR(16) NOT NULL CHECK (descendant_entity IN ('org', 'org_unit')),
+    descendant_id INTEGER NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (version_id) REFERENCES org_hierarchy_versions(id)
+)
+
+-- 组织层级定义: 组织层级定义（按 purpose 管理的层级树配置）
+CREATE TABLE IF NOT EXISTS org_hierarchy_defs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('security', 'management', 'reporting', 'procurement', 'establishment')),
+    scope_entity VARCHAR(16) NOT NULL CHECK (scope_entity IN ('org', 'org_unit')),
+    is_default INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+)
+
+-- 组织层级节点: 组织层级版本节点（同版本单父、无环、depth<=10；仅 OrgHierarchyService 写）
+CREATE TABLE IF NOT EXISTS org_hierarchy_nodes (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    parent_org_id INTEGER,
+    tree_order INTEGER NOT NULL DEFAULT 0,
+    is_root INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (hierarchy_id) REFERENCES org_hierarchy_defs(id),
+    FOREIGN KEY (version_id) REFERENCES org_hierarchy_versions(id)
+)
+
+-- 组织层级版本: 组织层级版本（草稿/已发布/已归档；半开生效区间）
+CREATE TABLE IF NOT EXISTS org_hierarchy_versions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+    published_at DATETIME,
+    published_by INTEGER,
+    change_note VARCHAR(500),
+    adjustment_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (hierarchy_id) REFERENCES org_hierarchy_defs(id)
 )
 
 -- 法人主体: 法人主体面：恒取 org_kind='legal_entity' 的 org（候选集口径由视图 SQL 结构强制）
@@ -16393,6 +16470,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_ancestor_descendant ON org_h
 CREATE INDEX IF NOT EXISTS idx_org_hierarchy_descendant_depth ON org_hierarchy(descendant_id, depth)
 CREATE INDEX IF NOT EXISTS idx_org_hierarchy_effective_end ON org_hierarchy(effective_end_date)
 CREATE INDEX IF NOT EXISTS idx_org_hierarchy_tenant ON org_hierarchy(tenant_id)
+
+-- Indexes for 组织层级闭包
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_closure_unique ON org_hierarchy_closures(tenant_id, version_id, ancestor_entity, ancestor_id, descendant_entity, descendant_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closure_ancestor ON org_hierarchy_closures(version_id, ancestor_entity, ancestor_id, depth)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closure_descendant ON org_hierarchy_closures(version_id, descendant_entity, descendant_id, depth)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closures_tenant ON org_hierarchy_closures(tenant_id)
+
+-- Indexes for 组织层级定义
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_def_code ON org_hierarchy_defs(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_def_default ON org_hierarchy_defs(purpose, is_default, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_def_purpose ON org_hierarchy_defs(purpose, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_defs_name ON org_hierarchy_defs(name)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_defs_tenant ON org_hierarchy_defs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_hierarchy_defs_uid ON org_hierarchy_defs(uid)
+
+-- Indexes for 组织层级节点
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_node_unique ON org_hierarchy_nodes(tenant_id, version_id, org_entity, org_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_node_parent ON org_hierarchy_nodes(version_id, parent_org_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_node_hierarchy ON org_hierarchy_nodes(hierarchy_id, version_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_nodes_tenant ON org_hierarchy_nodes(tenant_id)
+
+-- Indexes for 组织层级版本
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_version_no ON org_hierarchy_versions(tenant_id, hierarchy_id, version_no)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_version_from ON org_hierarchy_versions(tenant_id, hierarchy_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_version_status ON org_hierarchy_versions(hierarchy_id, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_version_effective ON org_hierarchy_versions(status, effective_from, effective_to)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_versions_tenant ON org_hierarchy_versions(tenant_id)
 
 -- Indexes for 组织成员
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id, user_id, org_id, source)

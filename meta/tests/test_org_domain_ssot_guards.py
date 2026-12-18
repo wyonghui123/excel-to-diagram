@@ -79,8 +79,35 @@ class OrgDomainSsotGuardTest(unittest.TestCase):
     def test_org_domain_migrations_present_and_unique_numbers(self):
         for name in ('v623__org_domain_enums.py',
                      'v624__org_domain_org_classification.py',
-                     'v625__org_domain_employee_org_projection.py'):
+                     'v625__org_domain_employee_org_projection.py',
+                     'v626__org_domain_hierarchy.py'):
             self.assertTrue((ROOT / 'meta' / 'migrations' / name).exists(), name)
+
+    def test_hierarchy_service_is_single_writer_without_query_cte(self):
+        service_text = _text('meta/services/org_hierarchy_service.py')
+        self.assertNotIn('WITH RECURSIVE', service_text,
+                         'OrgHierarchyService 不得自建递归 CTE，应读取闭包缓存')
+        self.assertIn('ORG_HIERARCHY_READ_ONLY', service_text)
+        self.assertIn('project_legacy_parent', service_text)
+        core_helper = _text('meta/core/org_hierarchy_scope.py')
+        self.assertNotIn('WITH RECURSIVE', core_helper)
+        self.assertNotIn('meta.services', core_helper,
+                         'core helper 不得 import meta.services（分层契约）')
+
+    def test_org_scope_service_has_no_second_recursive_cte(self):
+        text = _text('meta/services/org_scope_service.py')
+        self.assertEqual(text.count('WITH RECURSIVE'), 1,
+                         'OrgScopeService 仅保留过渡期旧 CTE，禁止新增第二套递归')
+        self.assertIn("is_new_source('security')", text)
+
+    def test_hierarchy_tables_not_granted_via_party_or_permission_direct_sql(self):
+        # 新层级表不直接承载权限：仅经 OrgHierarchyService/闭包读取
+        for rel in ('meta/services/permission_grant_resolver.py',
+                    'meta/core/permission_grant_resolver.py'):
+            path = ROOT / rel
+            if path.exists():
+                text = path.read_text(encoding='utf-8')
+                self.assertNotIn('org_hierarchy_node', text, rel)
 
 
 if __name__ == '__main__':

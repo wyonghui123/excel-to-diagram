@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope_version": 1,
-  "object_count": 74,
+  "object_count": 75,
   "objects": [
     {
       "id": "calendar",
@@ -890,6 +890,56 @@
       "change_fields": [],
       "mastered_by": [],
       "dq_rules": []
+    },
+    {
+      "id": "org_hierarchy_def",
+      "file_name": "org_hierarchy_def.yaml",
+      "table_name": "org_hierarchy_defs",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "purpose",
+        "scope_entity",
+        "is_default",
+        "status"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "org_hierarchy_def_code_required",
+        "org_hierarchy_def_code_unique",
+        "org_hierarchy_def_name_required",
+        "org_hierarchy_def_purpose_required",
+        "org_hierarchy_def_scope_required"
+      ]
     },
     {
       "id": "org_unit",

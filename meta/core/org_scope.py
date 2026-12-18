@@ -43,7 +43,15 @@ def _fetch_org(ds: Any, org_id: int) -> Optional[Dict[str, Any]]:
 
 
 def ancestor_org_ids(ds: Any, org_id: int) -> List[int]:
-    """获取所有祖先组织 ID（含环路保护）。"""
+    """获取所有祖先组织 ID（含环路保护）。
+
+    [OD-P2 2026-12-18] security purpose 切换新层级后委托闭包查询（禁止新增递归 SQL）。
+    """
+    from meta.core import org_hierarchy_scope
+    if org_hierarchy_scope.is_new_source('security'):
+        # 与新闭包结果保持一致，同时维持旧契约「父 -> 根」顺序
+        return list(reversed(org_hierarchy_scope.security_ancestors(
+            ds, org_id, include_self=False)))
     ancestors: List[int] = []
     visited = set()
     current_id = org_id
@@ -72,7 +80,14 @@ def child_org_ids(ds: Any, org_id: int) -> List[int]:
 
 
 def descendant_org_ids(ds: Any, org_id: int) -> List[int]:
-    """获取所有子孙组织 ID（递归）。"""
+    """获取所有子孙组织 ID（递归）。
+
+    [OD-P2 2026-12-18] security purpose 切换新层级后委托闭包查询（禁止新增递归 SQL）。
+    """
+    from meta.core import org_hierarchy_scope
+    if org_hierarchy_scope.is_new_source('security'):
+        return org_hierarchy_scope.security_descendants(
+            ds, org_id, include_self=False)
     descendants: List[int] = []
     for child_id in child_org_ids(ds, org_id):
         descendants.append(child_id)

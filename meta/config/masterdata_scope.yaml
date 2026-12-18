@@ -72,6 +72,7 @@ required_first_batch:
   - operation_resource_requirement
   - org
   - org_functions
+  - org_hierarchy_def
   - org_unit
   - pack_spec
   - party

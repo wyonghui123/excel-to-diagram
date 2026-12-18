@@ -1,0 +1,287 @@
+# [OD-P2 2026-12-18] 多用途组织层级定义（purpose 维度；配置型主数据）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.4 / §2.11.3
+# 口径: status 仅 active/inactive（停用不删除）；同 purpose 至多一个 active is_default（服务保证）。
+id: org_hierarchy_def
+name: 组织层级定义
+table_name: org_hierarchy_defs
+tenancy: tenant
+description: 组织层级定义（按 purpose 管理的层级树配置）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 组织层级定义
+  category: master_data
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 组织层级定义
+    - OrgHierarchyDef
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: org_hierarchy_versions
+      foreign_key: hierarchy_id
+      message: 该层级定义下已有版本，停用不删除
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 层级编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    pattern: "^[a-z][a-z0-9_]*$"
+    description: 层级唯一编码（如 security_default / hcm_management）
+    semantics:
+      meaning: 层级业务编码
+      cde: true
+      business_key: true
+      immutable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 层级名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 层级显示名称
+    semantics:
+      meaning: 层级显示名称
+      cde: true
+      display_name: true
+    ui:
+      widget: input
+
+  - id: purpose
+    name: 层级用途
+    type: string
+    db_column: purpose
+    required: true
+    max_length: 32
+    description: 层级用途（security/management/reporting/procurement/establishment）
+    enum_values:
+      - value: security
+        label: 安全/权限层级
+        color: danger
+      - value: management
+        label: 人员管理层级
+        color: primary
+      - value: reporting
+        label: 汇报层级
+        color: info
+      - value: procurement
+        label: 采购层级
+        color: warning
+      - value: establishment
+        label: 编制层级
+        color: success
+    semantics:
+      meaning: 层级用途
+      enum_type_ref: org_hierarchy_purpose
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_hierarchy_purpose
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_hierarchy_purpose
+      filterable: true
+
+  - id: scope_entity
+    name: 范围实体
+    type: string
+    db_column: scope_entity
+    required: true
+    max_length: 16
+    description: 层级节点来源实体（org / org_unit）
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    semantics:
+      meaning: 层级范围实体
+    ui:
+      widget: select
+      filterable: true
+
+  - id: is_default
+    name: 是否默认层级
+    type: boolean
+    db_column: is_default
+    required: true
+    default: false
+    description: 同 purpose 至多一个 active 默认层级（服务+并发互斥保证）
+    semantics:
+      meaning: 是否默认层级
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    description: 层级定义状态 active/inactive（停用不删除）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 层级定义启用状态
+      enum_type_ref: org_hierarchy_def_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_hierarchy_def_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_hierarchy_def_status
+      filterable: true
+
+  - id: description
+    name: 描述
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 500
+    description: 层级用途与约束说明
+    semantics:
+      meaning: 层级描述
+    ui:
+      render_as: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_org_hierarchy_def_code
+  - fields: [purpose, is_default, status]
+    name: idx_org_hierarchy_def_default
+  - fields: [purpose, status]
+    name: idx_org_hierarchy_def_purpose
+
+relations:
+  - id: hierarchy_def_to_creator
+    name: 创建人
+    type: reference
+    target: user
+    source_field: created_by
+    target_field: id
+    cardinality: "N:1"
+    description: 创建人引用（审计列）
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+routes:
+  list: /org-hierarchy-defs
+  detail: /detail/org_hierarchy_def
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    title: 组织层级定义
+    columns:
+      - { field: code, width: 180, sortable: true }
+      - { field: name, width: 200, sortable: true }
+      - { field: purpose, width: 140, filterable: true, filter_type: select }
+      - { field: scope_entity, width: 120, filterable: true, filter_type: select }
+      - { field: is_default, width: 100, filterable: true, filter_type: select }
+      - { field: status, width: 100, filterable: true, filter_type: select }
+    filters:
+      - { field: purpose, label: 层级用途, type: select }
+      - { field: scope_entity, label: 范围实体, type: select }
+      - { field: status, label: 状态, type: select }
+  form:
+    title: 组织层级定义
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [purpose, scope_entity]
+          - fields: [is_default, status]
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, purpose, scope_entity, is_default, status, description]
+
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant
+  change_fields: [code, name, purpose, scope_entity, is_default, status]
+
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

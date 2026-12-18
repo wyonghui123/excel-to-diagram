@@ -1,0 +1,153 @@
+# [OD-P2 2026-12-18] 组织层级闭包（派生缓存，仅发布事务内全量重建，禁止业务直写）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.4 / §2.11.3
+id: org_hierarchy_closure
+name: 组织层级闭包
+table_name: org_hierarchy_closures
+tenancy: tenant
+description: 组织层级祖先-后代闭包缓存（仅 OrgHierarchyService 发布事务重建）
+display_name_field: descendant_id
+aspects: [audit_aspect]
+skip_generic_api: true
+
+semantics:
+  meaning: 组织层级闭包
+  category: auxiliary
+  business_key: [version_id, ancestor_entity, ancestor_id, descendant_entity, descendant_id]
+  display_name_field: descendant_id
+  aliases:
+    - 组织层级闭包
+    - OrgHierarchyClosure
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: hierarchy_id
+    name: 层级定义
+    type: integer
+    db_column: hierarchy_id
+    required: true
+    description: 所属层级定义
+    semantics:
+      meaning: 层级定义引用
+
+  - id: version_id
+    name: 层级版本
+    type: integer
+    db_column: version_id
+    required: true
+    description: 所属层级版本
+    semantics:
+      meaning: 层级版本引用
+
+  - id: ancestor_entity
+    name: 祖先实体
+    type: string
+    db_column: ancestor_entity
+    required: true
+    max_length: 16
+    description: 祖先节点实体（org / org_unit）
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    semantics:
+      meaning: 祖先实体
+
+  - id: ancestor_id
+    name: 祖先ID
+    type: integer
+    db_column: ancestor_id
+    required: true
+    description: 祖先组织 ID
+    semantics:
+      meaning: 祖先节点
+
+  - id: descendant_entity
+    name: 后代实体
+    type: string
+    db_column: descendant_entity
+    required: true
+    max_length: 16
+    description: 后代节点实体（org / org_unit）
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    semantics:
+      meaning: 后代实体
+
+  - id: descendant_id
+    name: 后代ID
+    type: integer
+    db_column: descendant_id
+    required: true
+    description: 后代组织 ID
+    semantics:
+      meaning: 后代节点
+
+  - id: depth
+    name: 深度
+    type: integer
+    db_column: depth
+    required: true
+    default: 0
+    description: 祖先到后代深度（自身行 depth=0）
+    semantics:
+      meaning: 层级深度
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [version_id, ancestor_entity, ancestor_id, descendant_entity, descendant_id]
+    unique: true
+    name: idx_org_hierarchy_closure_unique
+  - fields: [version_id, ancestor_entity, ancestor_id, depth]
+    name: idx_org_hierarchy_closure_ancestor
+  - fields: [version_id, descendant_entity, descendant_id, depth]
+    name: idx_org_hierarchy_closure_descendant
+
+relations:
+  - id: closure_to_version
+    name: 所属层级版本
+    type: reference
+    target: org_hierarchy_version
+    source_field: version_id
+    target_field: id
+    cardinality: "N:1"
+    description: 闭包归属层级版本
