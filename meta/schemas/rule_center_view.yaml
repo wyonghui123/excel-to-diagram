@@ -45,6 +45,12 @@ sources:
   # [M2 2026-12-03] 合同条款触发规则：租户级，真源 contract_clause_rules 表
   - id: contract_clause
     label: 合同条款
+  # [spec-rule-model M4 2026-12-18] 通用决策表
+  - id: decision_table
+    label: 决策表
+  # [spec-rule-model M5 2026-12-18] 命名决策定义
+  - id: decision_definition
+    label: 命名决策
 
 # 列/筛选的展示文案（前端壳只读这里的映射，不得在组件内写死中文）
 column_labels:
@@ -83,6 +89,19 @@ column_labels:
   # （M1 处置动作 / FR-006 命中策略与排序口径 / 时效档）
   disposition: 处置动作
   hit_policy: 命中策略
+  decision_type: 决策类型
+  entry_count: 行数
+  source_table_code: 来源决策表
+  source_rule_type: 规则类型
+  dependency_count: 依赖数
+  table_code: 决策表编码
+  decision_key: 命名决策键
+  data_json: 单据数据（JSON）
+  owner: 负责人
+  description: 说明
+  seq: 行序
+  condition: 条件
+  output: 输出
   order_by: 排序口径
   effective_to: 失效日期
   # [§4.7 2026-11-21] R5 试运行开关
@@ -138,7 +157,7 @@ tabs:
     label: 全部规则
     default: true
     # 表格页签覆盖全部已接入来源（state_machine / numbering 自 2026-11-16 起有只读入口）
-    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract, contract_clause]
+    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract, contract_clause, decision_table, decision_definition]
     columns: [rule_key, name, rule_type, source, scope_bo, factors, configurable, status, updated_at]
     filters: [domain, rule_type, source, configurable, status, keyword]
     actions: [detail, edit, view_source, simulate, copy_key]
@@ -174,6 +193,22 @@ tabs:
     columns: [rule_key, name, scope_bo, condition_summary, step_count, status]
     filters: [scope_bo, status, keyword]
     actions: [detail, edit, simulate]
+
+  # [spec-rule-model M4 2026-12-18] 决策表：列表 / 详情矩阵编辑 / 试算
+  - id: decision_table
+    label: 决策表
+    sources: [decision_table]
+    columns: [rule_key, name, scope_bo, decision_type, hit_policy, entry_count, status, version, updated_at]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, edit, simulate, copy_key]
+
+  # [spec-rule-model M5 2026-12-18] 命名决策：列表 / 详情依赖编辑 / 试算
+  - id: decision_definition
+    label: 命名决策
+    sources: [decision_definition]
+    columns: [rule_key, name, scope_bo, source_kind, source_table_code, dependency_count, status, version, updated_at]
+    filters: [scope_bo, status, keyword]
+    actions: [detail, edit, simulate, copy_key]
 
   - id: validation
     label: 校验与默认值
@@ -275,7 +310,7 @@ detail:
         rule_key: "{rule_key}"
 
 trace:
-  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification, integration_route, contract_clause]
+  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification, integration_route, contract_clause, decision_table, decision_definition]
   # 场景展示文案（前端不得写死中文；未知值回落原文）
   scenario_labels:
     default: 属性确定
@@ -288,6 +323,8 @@ trace:
     notification: 通知路由
     integration_route: 集成路由
     contract_clause: 合同条款
+    decision_table: 决策表
+    decision_definition: 命名决策
   # 节点执行阶段（后端 STAGE_MAP / TRACE_STAGES 同源；只用于展示分组）
   stages:
     before_save: 保存前
@@ -469,6 +506,8 @@ trace:
     health_empty: 所有规则声明校验通过
     health_load_failed: 查询健康检查失败
     column_required: 请填写 {field}
+    add_row: 新增行
+    delete: 删除
     # 配置变更动作 → 展示文案
     action_labels:
       SAVE: 保存草稿
@@ -479,7 +518,7 @@ trace:
     actions: [rerun]
 
 simulate:
-  fields: [scenario, config_mode, codes, object_type, record_id, org_id, document_type_id, line_type_id, item_group_id]
+  fields: [scenario, config_mode, codes, object_type, record_id, table_code, decision_key, data_json, org_id, document_type_id, line_type_id, item_group_id]
   config_modes: [baseline, draft, both]
   max_codes: 20
   # 候选集列契约（键顺序即展示顺序；前端不得写死列表或中文）
@@ -494,11 +533,18 @@ simulate:
     status: 结论
     hit: 命中
     reason: 原因
+    seq: 行序
+    condition_json: 条件 JSON
+    output_json: 输出 JSON
+    skip_reason: 跳过原因
   # 字段占位提示（前端不得写死；缺省回落字段展示名）
   hints:
     codes: 控制参数编码，逗号分隔，如 qty_required, price_required
     object_type: 单据对象类型，如 sales_order
     record_id: 单据主键 ID（需配合 object_type）
+    table_code: 决策表编码，如 expense_limit_table
+    decision_key: 命名决策键，如 approval.expense_threshold
+    data_json: '单据数据 JSON，如 {"amount": 150}'
     org_id: 组织 ID
     document_type_id: 单据类型 ID
     line_type_id: 行类型 ID

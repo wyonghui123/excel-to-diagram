@@ -44,6 +44,13 @@
                 />
               </el-select>
               <el-input
+                v-else-if="field === 'data_json'"
+                v-model="simulateForm[field]"
+                type="textarea"
+                :rows="3"
+                :placeholder="simulatePlaceholder(field)"
+              />
+              <el-input
                 v-else
                 v-model="simulateForm[field]"
                 :placeholder="simulatePlaceholder(field)"
@@ -392,7 +399,17 @@
         <!-- [规则模型 M7-4] 配置表单：改值 → 保存草稿（仅可写目标渲染） -->
         <section v-if="canEditConfig && configTarget" class="detail-section config-section">
           <h4>{{ messages.configure }}</h4>
-          <el-form :model="configForm" label-width="120px" size="small">
+          <DecisionConfigEditor
+            v-if="configTarget === 'decision_table' || configTarget === 'decision_definition'"
+            :key="detailRow.rule_key"
+            :target="configTarget"
+            :row="detailRow"
+            :meta="decisionMeta"
+            :labels="columnLabels"
+            :messages="messages"
+            @saved="refreshAfterConfigChange"
+          />
+          <el-form v-else :model="configForm" label-width="120px" size="small">
             <el-form-item
               v-if="configTarget === 'control_parameter_value' && configValueRows.length"
               :label="messages.config_row"
@@ -534,6 +551,7 @@ import { useMessage } from '@/composables/useMessage'
 import { useAuthStore } from '@/stores/authStore'
 import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import ApprovalPolicyPanel from '@/views/RuleCenter/ApprovalPolicyPanel.vue'
+import DecisionConfigEditor from '@/views/RuleCenter/DecisionConfigEditor.vue'
 import { apiV1 } from '@/utils/httpClient'
 import { getRule, getRuleCenterViewConfig, getRuleConfigHistory, listRuleHolds, listRules, publishRuleConfig, releaseRuleHold, rollbackRuleConfig, simulateRule } from '@/services/domain/X1/ruleCenterService'
 import { createRuleDraft, listRuleHealth } from '@/services/domain/X1/ruleCenterService'
@@ -636,6 +654,7 @@ const simulateHints = computed(() => simulateMeta.value.hints || {})
 const traceFields = computed(() => traceMeta.value.tab?.fields || [])
 const traceDecisions = computed(() => traceMeta.value.decisions || {})
 const configModeOptions = computed(() => simulateMeta.value.config_modes || [])
+const decisionMeta = computed(() => config.value.decision_meta || {})
 
 const simulateCandidates = computed(() => simulateResult.value?.candidates || [])
 
@@ -860,6 +879,16 @@ function buildSimulatePayload() {
 
   if (simulateForm.object_type) payload.object_type = String(simulateForm.object_type).trim()
   if (simulateForm.record_id) payload.record_id = simulateForm.record_id
+  if (simulateForm.table_code) payload.table_code = String(simulateForm.table_code).trim()
+  if (simulateForm.decision_key) payload.decision_key = String(simulateForm.decision_key).trim()
+  if (simulateForm.data_json) {
+    try {
+      payload.data = JSON.parse(String(simulateForm.data_json))
+    } catch {
+      message.warning(`${labelOfColumn('data_json')}: JSON 格式错误`)
+      return null
+    }
+  }
 
   const factors = {}
   for (const field of factorKeys.value) {
@@ -873,9 +902,11 @@ function buildSimulatePayload() {
 }
 
 async function runSimulate() {
+  const payload = buildSimulatePayload()
+  if (!payload) return
   simulating.value = true
   try {
-    const response = await simulateRule(buildSimulatePayload())
+    const response = await simulateRule(payload)
     if (response.success) {
       simulateResult.value = response.data
     } else {
@@ -908,6 +939,16 @@ function useSimulate(row) {
       const value = pick(row, field)
       if (value !== undefined && value !== null) simulateForm[field] = value
     }
+  }
+  const natural = String(row?.rule_key || '').split(':').slice(1).join(':')
+  if (row?.source === 'decision_table') {
+    simulateForm.table_code = natural
+  }
+  if (row?.source === 'decision_definition') {
+    simulateForm.decision_key = natural
+  }
+  if (row?.scope_bo) {
+    simulateForm.object_type = row.scope_bo
   }
 }
 

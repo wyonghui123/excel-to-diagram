@@ -1,0 +1,279 @@
+# 命名决策定义（Decision Definition）— 显式来源列组合 + 显式依赖（spec-rule-model-evolution §9.5 / FR-006）
+#
+# 口径:
+#   ① 禁止多态 source_ref 字符串，用显式 source_* 列组合按 source_kind 校验恰一组；
+#   ② 禁止 JSON 数组 depends_on，依赖存子表 decision_dependency；
+#   ③ 结果通过规范事实路径 decisions.<key>.<field> 暴露。
+id: decision_definition
+name: 命名决策定义
+table_name: decision_definitions
+tenancy: tenant
+description: 可复用的命名决策（键 + 值域 + 显式来源 + 显式依赖）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 命名决策定义
+  category: business_config
+  aliases:
+    - 命名决策
+    - decision definition
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: key
+    name: 决策键
+    type: string
+    db_column: key
+    required: true
+    max_length: 120
+    description: 全局唯一 slug（如 approval.expense_threshold）
+    semantics:
+      meaning: 命名决策唯一键
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 决策名称
+    semantics:
+      meaning: 决策名称
+    ui:
+      widget: input
+
+  - id: source_kind
+    name: 来源类型
+    type: string
+    db_column: source_kind
+    required: true
+    max_length: 24
+    description: 封闭值域 decision_table | rule_set
+    semantics:
+      meaning: 来源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_table_code
+    name: 来源决策表编码
+    type: string
+    db_column: source_table_code
+    nullable: true
+    max_length: 64
+    description: source_kind=decision_table 时必填；其余来源列必须为空
+    semantics:
+      meaning: 来源决策表编码
+    ui:
+      widget: input
+
+  - id: source_object_id
+    name: 来源对象
+    type: string
+    db_column: source_object_id
+    nullable: true
+    max_length: 64
+    description: source_kind=rule_set 时必填（BO 对象 id）
+    semantics:
+      meaning: 来源规则所属对象
+    ui:
+      widget: input
+
+  - id: source_rule_type
+    name: 来源规则类型
+    type: string
+    db_column: source_rule_type
+    nullable: true
+    max_length: 40
+    description: source_kind=rule_set 时与 source_rule_key_prefix 二选一
+    semantics:
+      meaning: 来源规则类型
+    ui:
+      widget: input
+
+  - id: source_rule_key_prefix
+    name: 来源规则键前缀
+    type: string
+    db_column: source_rule_key_prefix
+    nullable: true
+    max_length: 120
+    description: source_kind=rule_set 时与 source_rule_type 二选一
+    semantics:
+      meaning: 来源规则键前缀
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: 配置发布状态（draft / active / inactive）
+    semantics:
+      meaning: 发布状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: version
+    name: 版本
+    type: string
+    db_column: version
+    nullable: true
+    max_length: 40
+    description: 配置版本标识
+    semantics:
+      meaning: 配置版本
+    ui:
+      widget: input
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 空 = 立即生效
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 空 = 长期有效
+    semantics:
+      meaning: 失效日
+    ui:
+      widget: date
+
+  - id: owner
+    name: 归属人
+    type: string
+    db_column: owner
+    nullable: true
+    max_length: 100
+    description: 决策归属（团队/角色）
+    semantics:
+      meaning: 归属人
+    ui:
+      widget: input
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 决策说明
+    semantics:
+      meaning: 决策说明
+    ui:
+      widget: textarea
+
+indexes:
+  - fields: [key]
+    unique: true
+    type: partial
+    name: uq_decision_definition_active
+    condition: "status = 'active'"
+  - fields: [source_table_code]
+    name: idx_decision_definition_table
+  - fields: [source_object_id, source_rule_type]
+    name: idx_decision_definition_rule_set
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 命名决策定义
+    columns:
+      - field: key
+        width: 220
+      - field: name
+        width: 180
+      - field: source_kind
+        width: 140
+      - field: source_table_code
+        width: 180
+      - field: source_object_id
+        width: 140
+      - field: status
+        width: 90
+      - field: version
+        width: 100
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: key
+      order: asc
+  form:
+    title: 命名决策定义
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [key, name]
+          - fields: [source_kind]
+          - fields: [source_table_code]
+          - fields: [source_object_id, source_rule_type]
+          - fields: [source_rule_key_prefix]
+          - fields: [status, version]
+          - fields: [effective_from, effective_to]
+          - fields: [owner, description]
+  detail:
+    title: 命名决策详情
+    sections:
+      - title: 基本信息
+        fields: [key, name, source_kind, source_table_code, source_object_id, source_rule_type, source_rule_key_prefix, status, version, effective_from, effective_to, owner, description]

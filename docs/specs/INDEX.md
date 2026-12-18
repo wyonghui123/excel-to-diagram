@@ -1,15 +1,20 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 595 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 600 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (461)
+## （根目录） (466)
 
+- [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
+- [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 577 行 · 2026-12-18
+- [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1243 行 · 2026-12-18
+- [头部产品规则模型研究（聚焦模型构件、语义与组合）](research-rule-model-head-products-2026-12-18.md) · 304 行 · 2026-12-18
 - [服务域售后（Entitlement / RMA / 返修 / 备件 / 计费）实施规格](spec-service-after-sales-2026-12-17.md) · 513 行 · 2026-12-17
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2009 行 · 2026-12-17
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
-- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 596 行 · 2026-12-17
+- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 600 行 · 2026-12-17
+- [HCM 技能与能力（Skills & Capability）实现规格](spec-hcm-skills-capability-2026-12-17.md) · 821 行 · 2026-12-17
 - [HCM B3 绩效与目标（Performance & Goals）实现规格](spec-hcm-performance-b3-2026-12-15.md) · 1238 行 · 2026-12-17
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) — 已落码（2026-12- · 543 行 · 2026-12-17
 - [Commerce 售后与客服（交易域）实施规格](spec-commerce-after-sales-customer-service-2026-12-17.md) · 532 行 · 2026-12-17

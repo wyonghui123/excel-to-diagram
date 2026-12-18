@@ -12,6 +12,7 @@
   动作    RULE_ACTION_INVALID
   类型    RULE_TYPE_UNKNOWN
   命中    RULE_HIT_POLICY_INVALID / RULE_HIT_POLICY_UNSUPPORTED / RULE_OVERLAP
+          （WARNING 报告：RULE_OVERLAP_SUSPECT / RULE_OVERLAP_UNKNOWN）
   生命周期 RULE_EFFECTIVE_DATE_INVALID / RULE_EFFECTIVE_RANGE_INVALID /
           RULE_DRY_RUN_INVALID
   聚合    RULE_COMBINE_MODE_INVALID / RULE_KEY_INVALID
@@ -49,6 +50,11 @@ from meta.core.rule_combine_mode import validate_combine_mode
 from meta.core.rule_constraint_evaluator import KEY_SEVERITIES
 from meta.core.rule_decisions import FAILURE_ACTIONS
 from meta.core.rule_hit_policy import normalize_hit_policy, validate_hit_policy
+from meta.core.rule_overlap_check import (
+    LEVEL_SUSPECT,
+    LEVEL_UNKNOWN,
+    find_overlaps,
+)
 from meta.core.rule_keys import bo_yaml_key
 from meta.core.rule_scenarios import SCENARIOS
 from meta.core.rule_type_registry import RULE_TYPE_SPECS, allowed_fields_for
@@ -417,6 +423,34 @@ def validate_hit_policies(
             else:
                 seen[signature] = rule_key
     return errors
+
+
+def validate_hit_policy_warnings(
+        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
+    """``hit_policy=unique`` 规则的语义疑似重叠 / 无法判定提示（M2）。
+
+    返回 WARNING 级报告，不进入 :func:`validate_all`，不阻断加载；
+    ``exact`` 级重叠仍由 :func:`validate_hit_policies` 报 ``RULE_OVERLAP`` ERROR。
+    """
+    warnings: List[DeclarationError] = []
+    for meta_object in _objects(objects):
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        unique_rules = [
+            rule for rule in (getattr(meta_object, 'rules', None) or [])
+            if normalize_hit_policy(getattr(rule, 'hit_policy', '')) == 'unique'
+        ]
+        if len(unique_rules) < 2:
+            continue
+        for report in find_overlaps(
+                unique_rules, levels=(LEVEL_SUSPECT, LEVEL_UNKNOWN)):
+            code = ('RULE_OVERLAP_SUSPECT' if report['level'] == LEVEL_SUSPECT
+                    else 'RULE_OVERLAP_UNKNOWN')
+            warnings.append(DeclarationError(
+                code, object_id,
+                '%s 与 %s：%s'
+                % (report['rule_key'], report['other_rule_key'],
+                   report['reason'])))
+    return warnings
 
 
 def validate_rule_lifecycle(
@@ -927,6 +961,26 @@ def validate_contract_clause_rules(
     return []
 
 
+def validate_decision_table_rules(
+        target: Optional[List[Any]] = None) -> List[DeclarationError]:
+    """决策表无 BO 声明面（真源 decision_tables / decision_table_entries）。
+
+    编译/发布期由 :mod:`meta.core.decision_table_compiler` 与配置发布服务校验，
+    BO YAML 加载期 no-op（占位以满足场景校验器注册完整性）。
+    """
+    return []
+
+
+def validate_decision_definition_rules(
+        target: Optional[List[Any]] = None) -> List[DeclarationError]:
+    """命名决策无 BO 声明面（真源 decision_definitions / decision_dependencies）。
+
+    依赖图与来源由 :mod:`meta.core.decision_runtime` 与发布期校验，
+    BO YAML 加载期 no-op。
+    """
+    return []
+
+
 # ── 场景维度校验调度（F-4） ────────────────────────────────────────────────
 
 #: 场景 → 声明校验器。新增场景必须在此登记；`validate_all` 只按本表调度，
@@ -945,6 +999,9 @@ SCENARIO_VALIDATORS: Dict[
     'integration_route': (validate_integration_route_rules,),
     # 条款规则真源在 DB 表，BO YAML 无声明，no-op 仅满足注册完整性。
     'contract_clause': (validate_contract_clause_rules,),
+    # 决策表 / 命名决策真源在 DB 表（M4/M5），BO YAML 无声明面。
+    'decision_table': (validate_decision_table_rules,),
+    'decision_definition': (validate_decision_definition_rules,),
 }
 
 

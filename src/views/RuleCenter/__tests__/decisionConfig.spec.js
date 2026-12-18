@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest'
+import {
+  buildDecisionDefinitionPayload,
+  buildDecisionTablePayload,
+  normalizeDecisionDependencies,
+  normalizeDecisionTableEntries,
+  parseJsonField,
+} from '../decisionConfig'
+
+const baseForm = {
+  name: '费用限额校验',
+  object_id: 'contract_obligation',
+  decision_type: 'validation',
+  hit_policy: 'first',
+  version: 'v1',
+  effective_from: '',
+  effective_to: '',
+  description: '',
+  source_kind: 'decision_table',
+  source_table_code: 'expense_limit_table',
+  source_object_id: '',
+  source_rule_type: '',
+  source_rule_key_prefix: '',
+  owner: '',
+}
+
+describe('parseJsonField', () => {
+  it('解析 JSON / 空值返回空串 / 非法 JSON 抛错', () => {
+    expect(parseJsonField('{"field":"amount"}', 'x')).toEqual({ field: 'amount' })
+    expect(parseJsonField('  ', 'x')).toBe('')
+    expect(() => parseJsonField('{bad', 'cond')).toThrow('cond: JSON 格式错误')
+  })
+})
+
+describe('normalizeDecisionTableEntries', () => {
+  it('空详情生成默认一行，DB 字段优先保留 condition_json/output_json', () => {
+    const rows = normalizeDecisionTableEntries({})
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ seq: 1, enabled: true })
+
+    const fromDetail = normalizeDecisionTableEntries({
+      entries: [{
+        seq: 2,
+        condition: { field: 'amount', op: 'ge', value: 100 },
+        output: { severity: 'error', message: 'over' },
+        enabled: 1,
+      }],
+    })
+    expect(fromDetail[0].seq).toBe(2)
+    expect(JSON.parse(fromDetail[0].condition_json)).toEqual(
+      { field: 'amount', op: 'ge', value: 100 })
+    expect(fromDetail[0].enabled).toBe(true)
+  })
+})
+
+describe('buildDecisionTablePayload', () => {
+  it('解析 condition_json/output_json 并标准化 seq/enabled', () => {
+    const payload = buildDecisionTablePayload(
+      { rule_key: 'decision_table:expense_limit_table' },
+      baseForm,
+      [{
+        seq: 0,
+        condition_json: '{"field":"amount","op":"ge","value":100}',
+        output_json: '{"severity":"error","message":"over"}',
+        enabled: true,
+      }],
+    )
+    expect(payload.rule_key).toBe('decision_table:expense_limit_table')
+    expect(payload.object_id).toBe('contract_obligation')
+    expect(payload.entries[0]).toMatchObject({
+      seq: 1,
+      enabled: true,
+      condition_json: { field: 'amount', op: 'ge', value: 100 },
+      output_json: { severity: 'error', message: 'over' },
+    })
+  })
+
+  it('非法 JSON 抛出带行列定位的错误', () => {
+    expect(() => buildDecisionTablePayload(
+      { rule_key: 'decision_table:x' }, baseForm,
+      [{ seq: 1, condition_json: '{bad', output_json: '{}' }],
+    )).toThrow('entries[0].condition_json')
+  })
+})
+
+describe('normalizeDecisionDependencies / buildDecisionDefinitionPayload', () => {
+  it('依赖顺序标准化并构造发布 payload', () => {
+    const deps = normalizeDecisionDependencies({
+      dependencies: [{ depends_on_key: 'approval.base', seq: 0 }],
+    })
+    expect(deps[0]).toEqual({ seq: 1, depends_on_key: 'approval.base' })
+
+    const payload = buildDecisionDefinitionPayload(
+      { rule_key: 'decision_definition:approval.expense_threshold' },
+      baseForm,
+      [{ seq: 2, depends_on_key: 'approval.base' }],
+    )
+    expect(payload).toMatchObject({
+      rule_key: 'decision_definition:approval.expense_threshold',
+      source_kind: 'decision_table',
+      source_table_code: 'expense_limit_table',
+      dependencies: [{ seq: 2, depends_on_key: 'approval.base' }],
+    })
+  })
+})

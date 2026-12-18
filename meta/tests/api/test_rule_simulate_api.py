@@ -220,17 +220,14 @@ class TestSimulate:
         assert result['final']['assignment_id'] is None
         assert '单据类型' in result['reason']
 
-    def test_delegate_without_context_raises(self, simulator, monkeypatch):
-        class _TraceRaises:
-            def build(self, *args, **kwargs):
-                from meta.core.rule_trace_service import RuleTraceError
-                raise RuleTraceError('data 或 record_id 必须提供其一')
+    def test_delegate_without_context_returns_missing_context(self, simulator):
+        result = simulator.simulate('approval', object_type='sales_order')
 
-        monkeypatch.setattr(
-            simulate_module, 'get_rule_trace_service', lambda: _TraceRaises())
-
-        with pytest.raises(RuleSimulateError):
-            simulator.simulate('approval', object_type='sales_order')
+        assert result['ok'] is False
+        assert result['status'] == 'missing_context'
+        assert result['required'] == ['object_type', 'data|record_id']
+        assert result['candidates'] == []
+        assert result['explain'] == []
 
     def test_delegate_passes_through_not_instrumented(self, simulator, monkeypatch):
         class _TraceNotInstrumented:

@@ -66,6 +66,28 @@ def test_view_config_is_closed_against_code_declarations(service):
     assert len(declared) == len(rule_keys.RULE_SOURCES)
     assert set(declared) == set(rule_keys.RULE_SOURCES)
 
+    # M4/M5：决策表 / 命名决策编辑器的值域由代码注册表派生，页签与试算字段同步
+    from meta.core.decision_runtime import VALID_SOURCE_KINDS
+    from meta.core.decision_table_compiler import (
+        MVP_DECISION_TYPES,
+        ROW_ORDER,
+        VALIDATION_DISPOSITIONS,
+    )
+    from meta.core.rule_hit_policy import HIT_POLICIES
+
+    decision_meta = config['decision_meta']
+    assert decision_meta['decision_types'] == list(MVP_DECISION_TYPES)
+    assert decision_meta['hit_policies'] == list(HIT_POLICIES)
+    assert decision_meta['validation_dispositions'] == list(
+        VALIDATION_DISPOSITIONS)
+    assert decision_meta['row_order'] == list(ROW_ORDER)
+    assert decision_meta['source_kinds'] == list(VALID_SOURCE_KINDS)
+    tabs = {tab['id']: tab for tab in config['tabs']}
+    assert tabs['decision_table']['sources'] == ['decision_table']
+    assert tabs['decision_definition']['sources'] == ['decision_definition']
+    assert {'table_code', 'decision_key', 'data_json'} <= set(
+        config['simulate']['fields'])
+
     options = config['filter_options']
     assert options['source'] == list(rule_keys.RULE_SOURCES)
     assert options['rule_type'] == list(rule_keys.RULE_TYPES)
@@ -318,10 +340,13 @@ def test_configurable_targets_declared_once():
 
     assert {spec['source'] for spec in RULE_TARGETS.values()} == {
         'control_parameter', 'line_type', 'contract_clause',
+        'decision_table', 'decision_definition',
     }
     assert target_for_source('control_parameter') == 'control_parameter_value'
     assert target_for_source('line_type') == 'line_type_assignment'
     assert target_for_source('contract_clause') == 'contract_clause_rule'
+    assert target_for_source('decision_table') == 'decision_table'
+    assert target_for_source('decision_definition') == 'decision_definition'
     assert target_for_source('bo_yaml') is None
 
 

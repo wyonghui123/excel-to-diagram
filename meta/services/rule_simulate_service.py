@@ -22,6 +22,7 @@ from dataclasses import asdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.rule_keys import control_parameter_codes_key, line_type_key
+from meta.core.rule_scenarios import get_scenario, source_capability
 from meta.core.rule_trace_service import (
     DIMENSION_FIELDS,
     TRACE_SCENARIOS,
@@ -65,13 +66,31 @@ class RuleSimulateService:
                  config_mode: str = 'baseline',
                  object_type: Optional[str] = None,
                  data: Optional[Dict[str, Any]] = None,
-                 event: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 event: Optional[Dict[str, Any]] = None,
+                 from_state: Any = None,
+                 to_state: Any = None,
+                 table_code: Optional[str] = None,
+                 decision_key: Optional[str] = None,
+                 now: Any = None) -> Dict[str, Any]:
         started = time.perf_counter()
         if not scenario:
             raise RuleSimulateError('scenario 不能为空')
         if scenario not in TRACE_SCENARIOS:
+            capability = source_capability(scenario)
+            if (capability is not None
+                    and capability.get('simulate_status') == 'unsupported'):
+                return self._structured_result(
+                    scenario, status='unsupported',
+                    reason=str(capability.get('simulate_reason') or 'unsupported'),
+                    config_mode=config_mode, started=started)
             raise RuleSimulateError(
                 'scenario 非法: {0}；可选 {1}'.format(scenario, list(TRACE_SCENARIOS)))
+        spec = get_scenario(scenario)
+        if spec is not None and not spec.simulate_supported:
+            return self._structured_result(
+                scenario, status='unsupported',
+                reason=spec.simulate_reason or 'unsupported',
+                config_mode=config_mode, started=started)
 
         mode = str(config_mode or 'baseline').lower()
         if mode not in CONFIG_MODES:
@@ -81,6 +100,134 @@ class RuleSimulateService:
             raise RuleSimulateError(
                 'integration_route 试算只支持 baseline（规则承载文件无草稿态）')
 
+        if scenario == 'decision_table':
+            code = table_code or (factors or {}).get('table_code') or (
+                factors or {}).get('code')
+            if not code:
+                raise RuleSimulateError('决策表试算必须提供 table_code')
+            from meta.core.rule_keys import decision_table_key
+            from meta.services.decision_table_service import (
+                DecisionTableError,
+                DecisionTableNotFound,
+                DecisionTableService,
+            )
+            try:
+                detail = DecisionTableService().simulate(
+                    str(code), record=dict(data or {}), config_mode=mode,
+                    now=now)
+            except DecisionTableNotFound as exc:
+                raise RuleSimulateError(str(exc)) from exc
+            except DecisionTableError as exc:
+                raise RuleSimulateError(str(exc)) from exc
+            elapsed = (time.perf_counter() - started) * 1000
+            result = {
+                'ok': True,
+                'status': 'ok',
+                'scenario': 'decision_table',
+                'config_mode': mode,
+                'source': 'db:decision_tables',
+                'rule_id': decision_table_key(str(code)),
+                'reason': detail.get('unmatched_reason') or '',
+                'factors': dict(factors or {}),
+                'candidates': detail.get('candidates') or [],
+                'selected': detail.get('selected') or [],
+                'decisions': detail.get('decisions') or [],
+                'explain': detail.get('explain') or [],
+                'unmatched_reason': detail.get('unmatched_reason') or '',
+                'source_version': detail.get('source_version') or '',
+                'cached_at': detail.get('cached_at') or _now_text(),
+                'final': detail.get('final'),
+                'results': [],
+                'elapsed_ms': round(elapsed, 3),
+                'trace_id': _trace_id(),
+                'cached': False,
+                'decision': detail.get('decision'),
+                'baseline': detail.get('baseline') if mode == 'both' else (
+                    detail if mode == 'baseline' else None),
+                'draft': detail.get('draft') if mode == 'both' else (
+                    detail if mode == 'draft' else None),
+                'diff': detail.get('diff') or [],
+            }
+            return result
+
+        if scenario == 'decision_definition':
+            key = decision_key or (factors or {}).get('decision_key') or (
+                factors or {}).get('key')
+            if key:
+                if mode != 'baseline':
+                    raise RuleSimulateError(
+                        'decision_definition 按 key 试算仅支持 baseline')
+                from meta.core.decision_runtime import (
+                    DecisionRuntime,
+                    DecisionRuntimeError,
+                    default_meta_data_source,
+                )
+                from meta.core.rule_keys import decision_definition_key
+                runtime = DecisionRuntime(ds=default_meta_data_source())
+                try:
+                    evaluated = runtime.evaluate(
+                        str(key), dict(data or {}), now=now)
+                except DecisionRuntimeError as exc:
+                    raise RuleSimulateError(
+                        '[%s] %s' % (exc.code, exc.message)) from exc
+                outputs = evaluated.get('outputs') or {}
+                matched = bool(evaluated.get('matched'))
+                elapsed = (time.perf_counter() - started) * 1000
+                summary = {
+                    'key': str(key),
+                    'decision': evaluated.get('decision'),
+                    'matched': matched,
+                    'outputs': outputs,
+                    'unmatched_reason': evaluated.get('unmatched_reason'),
+                    'warnings': evaluated.get('warnings') or [],
+                }
+                result = {
+                    'ok': True,
+                    'status': 'ok',
+                    'scenario': 'decision_definition',
+                    'config_mode': mode,
+                    'source': 'db:decision_definitions',
+                    'rule_id': decision_definition_key(str(key)),
+                    'reason': evaluated.get('unmatched_reason') or '',
+                    'factors': dict(factors or {}),
+                    'candidates': [summary],
+                    'selected': [summary] if matched else [],
+                    'decisions': [{
+                        'decision_key': str(key),
+                        'decision': evaluated.get('decision'),
+                        'matched': matched,
+                        'outputs': outputs,
+                    }],
+                    'explain': evaluated.get('warnings') or [
+                        {'decision': evaluated.get('decision'),
+                         'outputs': outputs}],
+                    'unmatched_reason': evaluated.get('unmatched_reason') or '',
+                    'source_version': '',
+                    'cached_at': _now_text(),
+                    'final': outputs,
+                    'results': [evaluated.get('results') or {}],
+                    'elapsed_ms': round(elapsed, 3),
+                    'trace_id': _trace_id(),
+                    'cached': False,
+                    'decision': evaluated.get('decision') or 'not_matched',
+                    'baseline': None,
+                    'draft': None,
+                    'diff': [],
+                }
+                return result
+
+        delegated = scenario not in (
+            'control_parameter', 'line_type', 'integration_route')
+        if delegated:
+            if not object_type:
+                raise RuleSimulateError('该场景试算必须提供 object_type')
+            if data is None and record_id is None:
+                return self._structured_result(
+                    scenario, status='missing_context',
+                    reason='缺少单据上下文：需提供 data 或 record_id',
+                    required=['object_type', 'data|record_id'],
+                    config_mode=mode, started=started)
+
         resolved = self._resolve_factors(factors, record_id, object_type, data)
         dims = {f: resolved[f] for f in DIMENSION_FIELDS if resolved.get(f) is not None}
         code_list = self._normalize_codes(codes)
@@ -89,7 +236,8 @@ class RuleSimulateService:
 
         key = (scenario, mode, object_type, record_id,
                tuple(sorted((k, str(v)) for k, v in dims.items())),
-               tuple(code_list or ()), self._event_key(event), _generation)
+               tuple(code_list or ()), self._event_key(event),
+               str(from_state), str(to_state), _generation)
         cached = _cache.get(key)
         if cached and (time.time() - cached[0]) < CACHE_TTL_SECONDS:
             result = dict(cached[1])
@@ -107,18 +255,29 @@ class RuleSimulateService:
         elif scenario == 'integration_route':
             payload = self._integration_event(event)
         else:
-            payload = self._delegate(scenario, dims, record_id, object_type, data)
+            payload = self._delegate(scenario, dims, record_id, object_type, data,
+                                     from_state=from_state, to_state=to_state)
 
         elapsed = (time.perf_counter() - started) * 1000
+        candidates = payload.get('candidates') or []
+        decision = payload.get('decision') or 'unknown'
+        reason = payload.get('reason') or ''
         result = {
             'ok': True,
+            'status': 'ok',
             'scenario': scenario,
             'config_mode': mode,
             'source': payload.get('source') or 'code',
             'rule_id': payload.get('rule_id'),
-            'reason': payload.get('reason') or '',
+            'reason': reason,
             'factors': resolved,
-            'candidates': payload.get('candidates') or [],
+            'candidates': candidates,
+            'selected': self._selected_of(payload, candidates, decision),
+            'decisions': self._decisions_of(payload, decision, reason),
+            'explain': self._explain_of(payload, scenario, decision, reason),
+            'unmatched_reason': self._unmatched_of(payload, decision, reason),
+            'source_version': payload.get('source_version') or '',
+            'cached_at': _now_text(),
             'final': payload.get('final'),
             'results': payload.get('results') or [],
             'elapsed_ms': round(elapsed, 3),
@@ -131,13 +290,104 @@ class RuleSimulateService:
             result['draft'] = payload['draft']
             result['diff'] = payload['diff']
         else:
-            result['decision'] = payload.get('decision') or 'unknown'
+            result['decision'] = decision
             result['baseline'] = payload if mode == 'baseline' else None
             result['draft'] = payload if mode == 'draft' else None
             result['diff'] = []
 
         _cache[key] = (time.time(), result)
         return result
+
+    def _structured_result(self, scenario: str, *, status: str, reason: str,
+                           config_mode: str = 'baseline',
+                           required: Optional[Iterable[str]] = None,
+                           started: Optional[float] = None) -> Dict[str, Any]:
+        elapsed = ((time.perf_counter() - started) * 1000) if started else 0.0
+        return {
+            'ok': False,
+            'status': status,
+            'scenario': scenario,
+            'config_mode': config_mode,
+            'source': 'code',
+            'rule_id': None,
+            'reason': reason,
+            'factors': {},
+            'candidates': [],
+            'selected': [],
+            'decisions': [],
+            'explain': [],
+            'unmatched_reason': reason,
+            'source_version': '',
+            'cached_at': _now_text(),
+            'final': None,
+            'results': [],
+            'elapsed_ms': round(elapsed, 3),
+            'trace_id': _trace_id(),
+            'cached': False,
+            'decision': status,
+            'baseline': None,
+            'draft': None,
+            'diff': [],
+            'required': list(required or []),
+        }
+
+    @staticmethod
+    def _selected_of(payload: Dict[str, Any], candidates: List[Any],
+                     decision: str) -> List[Any]:
+        if payload.get('selected') is not None:
+            return list(payload.get('selected') or [])
+        selected = [
+            row for row in candidates
+            if isinstance(row, dict) and (
+                row.get('hit') or row.get('matched') or row.get('selected'))
+        ]
+        if not selected and decision in ('hit', 'applied', 'matched'):
+            if payload.get('final') is not None:
+                selected = [payload.get('final')]
+        return selected
+
+    @staticmethod
+    def _decisions_of(payload: Dict[str, Any], decision: str,
+                      reason: str) -> List[Any]:
+        if payload.get('decisions') is not None:
+            return list(payload.get('decisions') or [])
+        results = payload.get('results') or []
+        if results:
+            return [{
+                'code': item.get('code'),
+                'decision': item.get('decision'),
+                'reason': item.get('reason') or '',
+                'value': item.get('value'),
+            } for item in results]
+        return [{
+            'decision': decision,
+            'rule_id': payload.get('rule_id'),
+            'reason': reason,
+        }]
+
+    @staticmethod
+    def _explain_of(payload: Dict[str, Any], scenario: str,
+                    decision: str, reason: str) -> List[Any]:
+        if payload.get('explain') is not None:
+            return list(payload.get('explain') or [])
+        candidates = payload.get('candidates') or []
+        if candidates:
+            return [
+                {'hit': bool(row.get('hit')),
+                 'reason': (row.get('reason') if isinstance(row, dict) else ''),
+                 'candidate': row}
+                for row in candidates
+            ]
+        return [{'decision': decision, 'reason': reason}]
+
+    @staticmethod
+    def _unmatched_of(payload: Dict[str, Any], decision: str,
+                      reason: str) -> str:
+        if payload.get('unmatched_reason') is not None:
+            return str(payload.get('unmatched_reason') or '')
+        if decision in ('hit', 'applied', 'matched', 'default', 'mixed'):
+            return ''
+        return reason
 
     # ------------------------------------------------------------------
     # 场景实现
@@ -155,6 +405,11 @@ class RuleSimulateService:
             'rule_id': draft.get('rule_id'),
             'reason': draft.get('reason'),
             'candidates': draft.get('candidates') or [],
+            'selected': draft.get('selected'),
+            'decisions': draft.get('decisions'),
+            'explain': draft.get('explain') or [],
+            'unmatched_reason': draft.get('unmatched_reason') or '',
+            'source_version': draft.get('source_version') or '',
             'final': draft.get('final'),
             'results': draft.get('results') or [],
             'baseline': baseline,
@@ -262,6 +517,12 @@ class RuleSimulateService:
             'rule_id': control_parameter_codes_key(codes),
             'reason': '' if decision == 'hit' else '部分或全部参数未命中具体取值',
             'candidates': candidates,
+            'explain': [{
+                'code': item['code'],
+                'decision': item['decision'],
+                'reason': item.get('reason') or '',
+                'value': item.get('value'),
+            } for item in results],
             'final': _final_of_control_parameter(results),
             'results': results,
         }
@@ -329,6 +590,12 @@ class RuleSimulateService:
             'rule_id': rule_key,
             'reason': reason,
             'candidates': candidates,
+            'explain': [{
+                'decision': decision,
+                'reason': reason,
+                'line_type_id': final['line_type_id'],
+                'from': final['from'],
+            }],
             'final': final,
             'results': [{'code': 'line_type_id', 'decision': decision,
                          'value': final['line_type_id'], 'from': final['from'],
@@ -361,17 +628,22 @@ class RuleSimulateService:
         plan = evaluate(event, data_source=_default_data_source())
         # mapping_incomplete 等终态失败时 matched 仍为 True 但没有目标：按无路由呈现
         hit = bool(plan.targets) and not plan.skip_reason
+        decision_dicts = [asdict(item) for item in plan.decisions]
         snapshot: Dict[str, Any] = {
             'decision': DECISION_ROUTE if hit else 'no_route',
             'source': 'integration',
             'rule_id': plan.targets[0].get('rule_id') if plan.targets else None,
             'reason': plan.skip_reason or '',
             'candidates': plan.evaluations,
+            'selected': plan.targets,
+            'decisions': decision_dicts,
+            'explain': decision_dicts,
+            'unmatched_reason': '' if hit else (plan.skip_reason or 'no_route'),
             'final': {
                 'matched': hit,
                 'skip_reason': plan.skip_reason,
                 'targets': plan.targets,
-                'decisions': [asdict(item) for item in plan.decisions],
+                'decisions': decision_dicts,
                 'duplicates': plan.duplicates,
             },
             'results': [],
@@ -385,13 +657,16 @@ class RuleSimulateService:
 
     def _delegate(self, scenario: str, dims: Dict[str, Any], record_id: Any,
                   object_type: Optional[str],
-                  data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                  data: Optional[Dict[str, Any]],
+                  from_state: Any = None,
+                  to_state: Any = None) -> Dict[str, Any]:
         if not object_type:
             raise RuleSimulateError('该场景试算必须提供 object_type')
         try:
             trace = get_rule_trace_service().build(
                 object_type, record_id=record_id, data=data,
-                scenarios=[scenario], dims=dims)
+                scenarios=[scenario], dims=dims,
+                from_state=from_state, to_state=to_state)
         except RuleTraceNotFound:
             raise
         except RuleTraceError as e:
@@ -399,13 +674,19 @@ class RuleSimulateService:
 
         step = (trace.get('scenarios') or [{}])[0]
         decision = step.get('decision') or 'not_instrumented'
+        detail = step.get('detail') or {}
         return {
             'decision': decision,
             'source': step.get('source') or 'code',
             'rule_id': step.get('rule_id'),
             'reason': step.get('reason') or '',
-            'candidates': (step.get('detail') or {}).get('candidates') or [],
-            'final': (step.get('detail') or {}).get('result'),
+            'candidates': detail.get('candidates') or [],
+            'explain': [{
+                'decision': decision,
+                'reason': step.get('reason') or '',
+                'detail': detail,
+            }],
+            'final': detail.get('result'),
             'results': [],
         }
 
@@ -483,6 +764,10 @@ def _diff(baseline: Dict[str, Any], draft: Dict[str, Any]) -> List[Dict[str, Any
         if before != after:
             changes.append({'code': code, 'baseline': before, 'draft': after})
     return changes
+
+
+def _now_text() -> str:
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime())
 
 
 _trace_counter = 0

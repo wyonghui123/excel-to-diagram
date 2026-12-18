@@ -1,0 +1,482 @@
+# -*- coding: utf-8 -*-
+"""规则模型审计工具（spec-rule-model-evolution §9.7 / FR-007 / M6）。
+
+检查项（可单独 --checks 选择）:
+  - fact_catalog      对象事实目录覆盖 + 算子白名单同源
+  - capabilities      场景/载体解释与模拟能力登记闭合
+  - explain_decision  RuleDecision 类型解释覆盖（统一信封）
+  - overlap           hit_policy=unique 规则的疑似重叠审计（rule_overlap_check）
+  - decision_runtime  命名决策定义图（缺 key / 停用 / 环）
+  - frontend_operators 前端算子白名单未复制（仅保留 UI 符号映射）
+
+用法:
+  python -m meta.tools.rule_model_audit --json report.json --strict
+
+退出码: 存在 error 返回 1；仅 warning 且 --strict 时返回 1。
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _finding(check: str, level: str, code: str, message: str,
+             **extra: Any) -> Dict[str, Any]:
+    item = {'check': check, 'level': level, 'code': code, 'message': message}
+    item.update(extra)
+    return item
+
+
+def _load_registry() -> None:
+    from meta.core.models import registry
+    if registry.all():
+        return
+    from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        register_from_directory(get_yaml_schema_dir())
+
+
+def audit_fact_catalog() -> List[Dict[str, Any]]:
+    from meta.core.models import registry
+    from meta.core.rule_fact_catalog import (
+        allowed_operators,
+        object_facts,
+        operators_payload,
+    )
+
+    findings: List[Dict[str, Any]] = []
+    canonical = set(allowed_operators())
+    if sorted(canonical) != sorted(set(operators_payload()['allowed_operators'])):
+        findings.append(_finding(
+            'fact_catalog', 'error', 'FACT_OPERATORS_DIVERGE',
+            'operators payload 与 rule_predicate 算子白名单不一致'))
+    objects = [obj for obj in registry.all()
+               if str(getattr(obj, 'id', '') or '')]
+    if not objects:
+        findings.append(_finding(
+            'fact_catalog', 'error', 'FACT_NO_OBJECTS', '模型注册表为空'))
+        return findings
+    for obj in objects:
+        object_id = str(getattr(obj, 'id', ''))
+        catalog = object_facts(object_id) or {}
+        facts = catalog.get('facts') or []
+        if not facts:
+            findings.append(_finding(
+                'fact_catalog', 'warning', 'FACT_EMPTY_OBJECT',
+                '对象没有可引用事实', object_type=object_id))
+            continue
+        for fact in facts:
+            if fact['source'] == 'decision':
+                continue
+            extra = set(fact.get('allowed_operators') or []) - canonical
+            if extra:
+                findings.append(_finding(
+                    'fact_catalog', 'error', 'FACT_OPERATOR_UNKNOWN',
+                    '事实 %s 使用了未声明算子: %s' % (
+                        fact.get('field_id'), sorted(extra)),
+                    object_type=object_id))
+    return findings
+
+
+def audit_capabilities() -> List[Dict[str, Any]]:
+    from meta.core.rule_scenarios import (
+        SCENARIOS,
+        SOURCES,
+        source_capabilities,
+        validate_registry,
+    )
+
+    findings: List[Dict[str, Any]] = []
+    try:
+        validate_registry()
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'capabilities', 'error', 'SCENARIO_REGISTRY_INVALID', str(exc)))
+        return findings
+    capabilities = source_capabilities()
+    if set(capabilities) != set(SOURCES):
+        findings.append(_finding(
+            'capabilities', 'error', 'CAPABILITY_SOURCE_MISSING',
+            '来源能力矩阵与 SOURCES 不一致'))
+    for spec in SCENARIOS:
+        if spec.instrumented and not (spec.stage or spec.stage_map):
+            findings.append(_finding(
+                'capabilities', 'error', 'SCENARIO_STAGE_MISSING',
+                '场景缺少 stage', scenario=spec.scenario))
+        if not spec.explain_supported and not spec.explain_reason:
+            findings.append(_finding(
+                'capabilities', 'error', 'SCENARIO_REASON_MISSING',
+                '场景缺少 explain unsupported 原因', scenario=spec.scenario))
+        if not spec.simulate_supported and not spec.simulate_reason:
+            findings.append(_finding(
+                'capabilities', 'error', 'SCENARIO_REASON_MISSING',
+                '场景缺少 simulate unsupported 原因', scenario=spec.scenario))
+    for source, cap in capabilities.items():
+        for dimension in ('explain', 'simulate'):
+            status = cap.get(dimension + '_status')
+            reason = cap.get(dimension + '_reason')
+            if status not in ('supported', 'unsupported'):
+                findings.append(_finding(
+                    'capabilities', 'error', 'CAPABILITY_STATUS_INVALID',
+                    '来源 %s 能力状态非法: %r' % (source, status)))
+            elif status == 'unsupported' and not str(reason or '').strip():
+                findings.append(_finding(
+                    'capabilities', 'error', 'CAPABILITY_REASON_MISSING',
+                    '来源 %s %s 缺少原因' % (source, dimension)))
+    return findings
+
+
+def audit_explain_decision() -> List[Dict[str, Any]]:
+    from meta.core.rule_decisions import (
+        ApprovalRequirement,
+        AssignmentDecision,
+        DECISION_TYPES,
+        DefaultDecision,
+        IntegrationRouteDecision,
+        StateGuardDecision,
+        ValidationDecision,
+        ValidationFinding,
+    )
+    from meta.core.rule_explainer import explain_decision
+
+    findings: List[Dict[str, Any]] = []
+    samples = {
+        'validation': ValidationDecision(
+            (ValidationFinding('AUDIT', 'error', 'audit'),)),
+        'approval': ApprovalRequirement(required=False),
+        'assignment': AssignmentDecision(assignee='audit'),
+        'default': DefaultDecision(field='audit', value=1),
+        'state_guard': StateGuardDecision(
+            allowed=True, from_state='a', to_state='b'),
+        'integration_route': IntegrationRouteDecision(decision='route'),
+    }
+    expected_keys = {
+        'ok', 'scenario', 'decision', 'rule_id', 'source', 'reason',
+        'factors', 'elapsed_ms',
+    }
+    for decision_type in sorted(DECISION_TYPES):
+        sample = samples.get(decision_type)
+        if sample is None:
+            findings.append(_finding(
+                'explain_decision', 'error', 'DECISION_SAMPLE_MISSING',
+                '缺少 %s 的 explain 样例' % decision_type))
+            continue
+        try:
+            result = explain_decision(decision_type, sample)
+        except Exception as exc:  # noqa: BLE001
+            findings.append(_finding(
+                'explain_decision', 'error', 'EXPLAIN_FAILED',
+                '%s 解释失败: %s' % (decision_type, exc)))
+            continue
+        if set(result) != expected_keys:
+            findings.append(_finding(
+                'explain_decision', 'error', 'EXPLAIN_ENVELOPE_INVALID',
+                '%s 信封字段不一致: %s' % (decision_type, sorted(result))))
+    return findings
+
+
+def collect_overlaps() -> List[Dict[str, Any]]:
+    """收集 hit_policy=unique 规则的疑似/未知重叠（供 findings 与 artifacts 共用）。"""
+    from meta.core.models import registry
+    from meta.core.rule_hit_policy import normalize_hit_policy
+    from meta.core.rule_overlap_check import (
+        LEVEL_SUSPECT,
+        LEVEL_UNKNOWN,
+        find_overlaps,
+    )
+
+    overlaps: List[Dict[str, Any]] = []
+    for meta_object in registry.all():
+        object_id = str(getattr(meta_object, 'id', '') or '')
+        unique_rules = [
+            rule for rule in (getattr(meta_object, 'rules', None) or [])
+            if normalize_hit_policy(getattr(rule, 'hit_policy', '')) == 'unique'
+        ]
+        if len(unique_rules) < 2:
+            continue
+        for report in find_overlaps(
+                unique_rules, levels=(LEVEL_SUSPECT, LEVEL_UNKNOWN)):
+            overlaps.append({
+                'rule_key': report['rule_key'],
+                'table_code': '',
+                'pair': [report['rule_key'], report['other_rule_key']],
+                'level': report['level'],
+                'reason': report['reason'],
+                'object_type': object_id,
+            })
+    return overlaps
+
+
+def audit_overlap() -> List[Dict[str, Any]]:
+    from meta.core.rule_overlap_check import LEVEL_SUSPECT
+
+    findings: List[Dict[str, Any]] = []
+    for item in collect_overlaps():
+        level = 'warning'
+        code = ('RULE_OVERLAP_SUSPECT'
+                if item['level'] == LEVEL_SUSPECT
+                else 'RULE_OVERLAP_UNKNOWN')
+        findings.append(_finding(
+            'overlap', level, code,
+            '%s 与 %s: %s' % (
+                item['rule_key'], item['pair'][1], item['reason']),
+            object_type=item['object_type'],
+            level_detail=item['level']))
+    return findings
+
+
+def audit_decision_runtime() -> List[Dict[str, Any]]:
+    from meta.core.decision_runtime import (
+        DecisionRuntimeError,
+        default_meta_data_source,
+        validate_definition_graph,
+    )
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    findings: List[Dict[str, Any]] = []
+    try:
+        ds = default_meta_data_source()
+        definitions = tenant_scoped_query(
+            ds, 'SELECT * FROM decision_definitions ORDER BY key ASC, id DESC',
+            ()) or []
+        if not definitions:
+            return findings
+        deps = tenant_scoped_query(
+            ds,
+            'SELECT decision_id, depends_on_key, seq FROM decision_dependencies '
+            'ORDER BY decision_id ASC, seq ASC, id ASC', ()) or []
+        id_to_key = {}
+        for row in definitions:
+            if row.get('status') == 'active' or row.get('key') not in id_to_key:
+                id_to_key[row.get('id')] = row.get('key')
+        dep_rows = []
+        for row in deps:
+            owner = id_to_key.get(row.get('decision_id'))
+            if owner:
+                dep_rows.append({
+                    'decision_key': owner,
+                    'depends_on_key': row.get('depends_on_key'),
+                    'seq': row.get('seq'),
+                })
+        validate_definition_graph(definitions, dep_rows)
+    except DecisionRuntimeError as exc:
+        findings.append(_finding(
+            'decision_runtime', 'error', exc.code, exc.message))
+    except Exception as exc:  # noqa: BLE001 - 未迁移 / 无 DB 时跳过
+        findings.append(_finding(
+            'decision_runtime', 'info', 'RUNTIME_AUDIT_SKIPPED', str(exc)))
+    return findings
+
+
+def audit_frontend_operators() -> List[Dict[str, Any]]:
+    findings: List[Dict[str, Any]] = []
+    operators_ts = (
+        _PROJECT_ROOT / 'src' / 'composables' / 'conditionRule' /
+        'operators.ts')
+    approval_js = (
+        _PROJECT_ROOT / 'src' / 'views' / 'RuleCenter' /
+        'approvalPolicyConditions.js')
+    if not operators_ts.exists():
+        findings.append(_finding(
+            'frontend_operators', 'info', 'FRONTEND_NOT_FOUND',
+            '未找到前端算子模块: %s' % operators_ts))
+        return findings
+    text = operators_ts.read_text(encoding='utf-8')
+    if 'baseOperatorOptions' in text:
+        findings.append(_finding(
+            'frontend_operators', 'warning', 'FRONTEND_WHITELIST_COPY',
+            'operators.ts 仍包含本地字段类型算子白名单 baseOperatorOptions'))
+    if approval_js.exists():
+        approval_text = approval_js.read_text(encoding='utf-8')
+        if 'OP_ALIASES = {' in approval_text:
+            findings.append(_finding(
+                'frontend_operators', 'warning', 'FRONTEND_ALIAS_DUPLICATE',
+                'approvalPolicyConditions.js 仍在本地复制 OP_ALIASES 白名单'))
+        if "conditionRule/operators" not in approval_text:
+            findings.append(_finding(
+                'frontend_operators', 'warning', 'FRONTEND_NOT_CONVERGED',
+                'approvalPolicyConditions.js 未复用 conditionRule/operators'))
+    return findings
+
+
+_CHECKS = {
+    'fact_catalog': audit_fact_catalog,
+    'capabilities': audit_capabilities,
+    'explain_decision': audit_explain_decision,
+    'overlap': audit_overlap,
+    'decision_runtime': audit_decision_runtime,
+    'frontend_operators': audit_frontend_operators,
+}
+
+
+def _capability_matrix_artifact() -> List[Dict[str, Any]]:
+    from meta.core.rule_scenarios import SCENARIOS, source_capabilities
+
+    matrix: List[Dict[str, Any]] = []
+    for spec in SCENARIOS:
+        matrix.append({
+            'kind': 'scenario',
+            'name': spec.scenario,
+            'instrumented': bool(spec.instrumented),
+            'explain': bool(spec.explain_supported),
+            'simulate': bool(spec.simulate_supported),
+            'reason': spec.explain_reason or spec.simulate_reason or '',
+        })
+    for source, cap in sorted(source_capabilities().items()):
+        matrix.append({
+            'kind': 'source',
+            'name': source,
+            'instrumented': bool(cap.get('instrumented')),
+            'explain': cap.get('explain_status') == 'supported',
+            'simulate': cap.get('simulate_status') == 'supported',
+            'reason': cap.get('explain_reason') or cap.get('simulate_reason') or '',
+        })
+    return matrix
+
+
+def _decision_table_vectors() -> List[Dict[str, Any]]:
+    """为 active 决策表生成行级边界向量（输入 → hit/miss）；无表返回 []。"""
+    vectors: List[Dict[str, Any]] = []
+    try:
+        from meta.core.datasource import get_data_source
+        from meta.core.db_path import get_meta_db_path
+        from meta.core.decision_table_compiler import evaluate_table
+        from meta.services.decision_table_service import DecisionTableService
+
+        ds = get_data_source('sqlite', database=str(get_meta_db_path()))
+        service = DecisionTableService(data_source=ds)
+        for row in service.list_tables(status='active'):
+            code = str(row.get('code') or '')
+            if not code:
+                continue
+            try:
+                compiled = service.get_compiled(code)
+            except Exception:  # noqa: BLE001
+                continue
+            for entry in compiled.get('entries') or []:
+                if not entry.get('is_enabled', True):
+                    continue
+                condition = entry.get('condition') or {}
+                if not isinstance(condition, dict) or not condition.get('field'):
+                    continue
+                field_id = condition.get('field')
+                op = condition.get('op')
+                value = condition.get('value')
+                probes = [value]
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if op in ('ge', 'le'):
+                        probes = [value, value - 1]
+                    elif op in ('gt', 'lt'):
+                        probes = [value, value + 1]
+                for probe in probes:
+                    record = {str(field_id): probe}
+                    try:
+                        result = evaluate_table(compiled, record)
+                        hit = any(
+                            candidate.get('seq') == entry.get('seq')
+                            and candidate.get('hit')
+                            for candidate in result.get('candidates') or [])
+                        expected = 'hit' if hit else 'miss'
+                    except Exception as exc:  # noqa: BLE001
+                        expected = 'error:%s' % getattr(exc, 'code', 'evaluation')
+                    vectors.append({
+                        'table_code': code,
+                        'entry_seq': entry.get('seq'),
+                        'input': record,
+                        'expected': expected,
+                        'condition_json': entry.get('condition_json'),
+                        'output_json': entry.get('output_json'),
+                    })
+    except Exception:  # noqa: BLE001 - 旧库 / 未迁移时无向量
+        return []
+    return vectors
+
+
+def _counts_artifact() -> Dict[str, Any]:
+    from meta.core.models import registry
+    from meta.core.rule_scenarios import SOURCES
+    from meta.services.rule_catalog_service import _ADAPTERS
+
+    objects = [obj for obj in registry.all()]
+    rules = [rule for obj in objects for rule in (getattr(obj, 'rules', None) or [])]
+    missing_governance = sum(
+        1 for rule in rules
+        if not str(getattr(rule, 'hit_policy', '') or '').strip())
+    return {
+        'objects': len(objects),
+        'rules': len(rules),
+        'missing_governance_fields': missing_governance,
+        'unmapped_carriers': sorted(
+            source for source in SOURCES if source not in _ADAPTERS),
+    }
+
+
+def run_audit(checks: List[str]) -> Dict[str, Any]:
+    _load_registry()
+    selected = checks or list(_CHECKS)
+    findings: List[Dict[str, Any]] = []
+    for name in selected:
+        func = _CHECKS.get(name)
+        if func is None:
+            findings.append(_finding(
+                'audit', 'error', 'CHECK_UNKNOWN', '未知检查项: %s' % name))
+            continue
+        findings.extend(func())
+    errors = [item for item in findings if item.get('level') == 'error']
+    warnings = [item for item in findings if item.get('level') == 'warning']
+    return {
+        'ok': not errors,
+        'checks': selected,
+        'findings': findings,
+        'summary': {
+            'error_count': len(errors),
+            'warning_count': len(warnings),
+            'info_count': len(findings) - len(errors) - len(warnings),
+        },
+        # spec §9.6 建议 JSON 结构（证据字段，不自动改配置）
+        'overlaps': collect_overlaps(),
+        'capability_matrix': _capability_matrix_artifact(),
+        'decision_table_vectors': _decision_table_vectors(),
+        'counts': _counts_artifact(),
+    }
+
+
+def main(argv: List[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='规则模型审计工具')
+    parser.add_argument('--checks', default='',
+                        help='逗号分隔检查项；省略=全部')
+    parser.add_argument('--out', default='',
+                        help='JSON 报告输出路径')
+    parser.add_argument('--json', default='',
+                        help='同 --out（JSON 报告路径）')
+    parser.add_argument('--strict', action='store_true',
+                        help='warning 也视为失败')
+    args = parser.parse_args(argv)
+
+    checks = [item.strip() for item in args.checks.split(',') if item.strip()]
+    report = run_audit(checks)
+    text = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
+    out_path = args.out or args.json
+    if out_path:
+        path = Path(out_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    else:
+        print(text)
+    if not report['ok']:
+        return 1
+    if args.strict and report['summary']['warning_count'] > 0:
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

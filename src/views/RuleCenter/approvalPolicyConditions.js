@@ -8,59 +8,20 @@
  * treeToConditions 统一归一为规范名。
  */
 
-/** 运算符别名（含符号/规范名）→ 规范名 */
-export const OP_ALIASES = {
-  '=': 'eq',
-  '==': 'eq',
-  eq: 'eq',
-  '!=': 'ne',
-  '<>': 'ne',
-  ne: 'ne',
-  '>': 'gt',
-  gt: 'gt',
-  '>=': 'ge',
-  ge: 'ge',
-  '<': 'lt',
-  lt: 'lt',
-  '<=': 'le',
-  le: 'le',
-  in: 'in',
-  not_in: 'not_in',
-  'not in': 'not_in',
-  between: 'between',
-  is_null: 'is_null',
-  'is null': 'is_null',
-  is_not_null: 'is_not_null',
-  'is not null': 'is_not_null',
-  like: 'like',
-}
+import {
+  OP_ALIASES,
+  OPERATOR_SYMBOLS,
+  normalizeOp,
+} from '@/composables/conditionRule/operators'
 
-/** 规范名 → 构建器下拉符号 */
-const OP_SYMBOLS = {
-  eq: '=',
-  ne: '!=',
-  gt: '>',
-  ge: '>=',
-  lt: '<',
-  le: '<=',
-  in: 'IN',
-  not_in: 'NOT IN',
-  between: 'BETWEEN',
-  is_null: 'IS NULL',
-  is_not_null: 'IS NOT NULL',
-  like: 'LIKE',
-}
-
-/** 符号/别名 → 规范名；无法识别时原样返回 */
-export function normalizeOp(op) {
-  const text = String(op ?? '').trim()
-  if (!text) return ''
-  return OP_ALIASES[text.toLowerCase()] ?? text
-}
+// [spec-rule-model M6 2026-12-18] 运算符别名/符号映射统一收敛到
+// composables/conditionRule/operators.ts（白名单真源在后端 fact-catalog），
+// 本文件仅复用并对外保持兼容导出。
+export { OP_ALIASES, normalizeOp }
 
 function opToSymbol(op) {
   const canonical = normalizeOp(op)
-  return OP_SYMBOLS[canonical] || canonical
+  return OPERATOR_SYMBOLS[canonical] || canonical
 }
 
 /** 缺字段元数据时按运算符推断类型，保证算子下拉能回显 */

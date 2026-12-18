@@ -46,6 +46,7 @@ _CORE_SCENARIOS = ('default', 'state_transition', 'approval')
 _IMPLEMENTED_HANDLERS = frozenset({
     'core', 'control_parameter', 'line_type', 'sourcing',
     'notification', 'integration', 'doc_flow', 'contract_clause',
+    'decision_table', 'decision_definition',
 })
 _MISSING_HANDLERS = {
     spec.handler for spec in SCENARIOS if spec.handler
@@ -486,6 +487,14 @@ class RuleTraceService:
         if handler == 'contract_clause':
             # [contract_clause M2 2026-12-03] 条款触发：平台 + 租户规则求值
             return self._contract_clause(record, factors, data_source, started)
+        if handler == 'decision_table':
+            # [spec-rule-model M4 2026-12-18] 通用决策表场景
+            return self._decision_table(
+                object_type, record, factors, data_source, started)
+        if handler == 'decision_definition':
+            # [spec-rule-model M5 2026-12-18] 命名决策 DAG 场景
+            return self._decision_definition(
+                object_type, record, factors, data_source, started)
         if handler == 'doc_flow':
             return self._doc_flow(object_type, data_source, started)
         raise RuleTraceError(f'场景 handler 未实现: {handler!r}')
@@ -548,6 +557,185 @@ class RuleTraceService:
             rule_id=matched[0]['rule_key'] if matched else None,
             source='contract_clause', reason=reason, factors=base_factors,
             detail=detail, stage='publish_gate',
+            elapsed_ms=(time.perf_counter() - started) * 1000)
+
+    def _decision_table(self, object_type: str, record: Dict[str, Any],
+                        factors: Dict[str, Any], data_source: Any,
+                        started: float) -> Dict[str, Any]:
+        """决策表场景推导（M4）：候选行 → 命中行 → typed decisions。"""
+        from meta.core.decision_table_compiler import serialize_evaluation
+        from meta.core.rule_keys import decision_table_key
+        from meta.services.decision_table_service import DecisionTableService
+
+        service = DecisionTableService(data_source)
+        requested = str(
+            factors.get('table_code') or factors.get('code') or '').strip()
+        compiled_list = []
+        if requested:
+            try:
+                compiled_list = [service.get_compiled(requested)]
+            except Exception as exc:  # noqa: BLE001
+                return _envelope(
+                    'decision_table', 'not_declared', source='db:decision_tables',
+                    reason=str(exc), factors=dict(factors),
+                    detail={'tables': [], 'candidates': []}, stage='calc',
+                    elapsed_ms=(time.perf_counter() - started) * 1000)
+        else:
+            compiled_list = service.list_active_for_object(object_type)
+        if not compiled_list:
+            return _envelope(
+                'decision_table', 'not_declared', source='db:decision_tables',
+                reason='no_active_decision_tables', factors=dict(factors),
+                detail={'tables': [], 'candidates': []}, stage='calc',
+                elapsed_ms=(time.perf_counter() - started) * 1000)
+        table_summaries = []
+        candidates: List[Dict[str, Any]] = []
+        decisions: List[Any] = []
+        explain: List[Any] = []
+        any_hit = False
+        for compiled in compiled_list:
+            table_code = compiled['table'].get('code')
+            try:
+                raw = service.evaluate_compiled(compiled, record)
+            except Exception as exc:  # noqa: BLE001
+                table_summaries.append({
+                    'table_code': table_code, 'decision': 'skipped',
+                    'matched': False, 'reason': str(exc), 'selected_count': 0,
+                })
+                continue
+            payload = serialize_evaluation(raw)
+            matched = bool(payload.get('selected'))
+            any_hit = any_hit or matched
+            decisions.extend(payload.get('decisions') or [])
+            explain.extend(payload.get('explain') or [])
+            for candidate in payload.get('candidates') or []:
+                item = dict(candidate)
+                item['table_code'] = table_code
+                candidates.append(item)
+            table_summaries.append({
+                'table_code': table_code,
+                'decision': payload.get('decision'),
+                'decision_type': payload.get('decision_type'),
+                'matched': matched,
+                'selected_count': len(payload.get('selected') or []),
+            })
+        return _envelope(
+            'decision_table', 'applied' if any_hit else 'not_matched',
+            rule_id=decision_table_key(compiled_list[0]['table'].get('code')),
+            source='db:decision_tables',
+            reason='' if any_hit else 'no_entry_matched',
+            factors={'object_type': object_type, **dict(factors or {})},
+            detail={
+                'tables': table_summaries,
+                'candidates': candidates,
+                'decisions': decisions,
+                'explain': explain,
+            },
+            stage='calc',
+            elapsed_ms=(time.perf_counter() - started) * 1000)
+
+    @staticmethod
+    def _applicable_definition_keys(runtime: Any, object_type: str,
+                                    data_source: Any) -> List[str]:
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+
+        table_to_obj: Dict[str, str] = {}
+        try:
+            rows = tenant_scoped_query(
+                data_source,
+                'SELECT code, object_id FROM decision_tables', ()) or []
+            table_to_obj = {
+                str(row.get('code') or ''): str(row.get('object_id') or '')
+                for row in rows
+            }
+        except Exception:  # noqa: BLE001 - 旧库/无表时仅按对象列匹配
+            table_to_obj = {}
+        keys: List[str] = []
+        for key in runtime.active_definition_keys():
+            definition = runtime.definition(key) or {}
+            if isinstance(definition, dict):
+                source_object = definition.get('source_object_id')
+                table_code = definition.get('source_table_code')
+            else:
+                source_object = getattr(definition, 'source_object_id', None)
+                table_code = getattr(definition, 'source_table_code', None)
+            if source_object == object_type:
+                keys.append(key)
+            elif table_code and table_to_obj.get(str(table_code)) == object_type:
+                keys.append(key)
+        return keys
+
+    def _decision_definition(self, object_type: str, record: Dict[str, Any],
+                             factors: Dict[str, Any], data_source: Any,
+                             started: float) -> Dict[str, Any]:
+        """命名决策场景推导（M5）：请求级缓存求值 + 稳定错误码。"""
+        from meta.core.decision_runtime import (
+            DecisionContext,
+            DecisionRuntime,
+            DecisionRuntimeError,
+        )
+        from meta.core.rule_keys import decision_definition_key
+
+        runtime = DecisionRuntime(ds=data_source)
+        requested = str(
+            factors.get('decision_key') or factors.get('key') or '').strip()
+        if requested:
+            keys = [requested]
+        else:
+            keys = self._applicable_definition_keys(
+                runtime, object_type, data_source)
+        if not keys:
+            return _envelope(
+                'decision_definition', 'not_declared',
+                source='db:decision_definitions',
+                reason='no_active_decision_definitions',
+                factors={'object_type': object_type, **dict(factors or {})},
+                detail={'definitions': [], 'warnings': []}, stage='calc',
+                elapsed_ms=(time.perf_counter() - started) * 1000)
+        dc = DecisionContext()
+        summaries: List[Dict[str, Any]] = []
+        errors: List[DecisionRuntimeError] = []
+        any_hit = False
+        for key in keys:
+            try:
+                result = runtime.evaluate(key, record, decision_context=dc)
+            except DecisionRuntimeError as exc:
+                errors.append(exc)
+                summaries.append({
+                    'key': key, 'decision': 'skipped',
+                    'matched': False, 'error_code': exc.code,
+                    'reason': exc.message,
+                })
+                continue
+            matched = bool(result.get('matched'))
+            any_hit = any_hit or matched
+            summaries.append({
+                'key': key,
+                'decision': result.get('decision'),
+                'matched': matched,
+                'outputs': result.get('outputs'),
+                'unmatched_reason': result.get('unmatched_reason'),
+                'warnings': result.get('warnings') or [],
+            })
+        if errors and not any_hit:
+            decision = 'skipped'
+            reason = errors[0].code
+        else:
+            decision = 'applied' if any_hit else 'not_matched'
+            reason = '' if any_hit else 'no_decision_matched'
+        return _envelope(
+            'decision_definition', decision,
+            rule_id=decision_definition_key(keys[0]),
+            source='db:decision_definitions', reason=reason,
+            factors={'object_type': object_type, **dict(factors or {})},
+            detail={
+                'definitions': summaries,
+                'warnings': [
+                    warning for item in summaries
+                    for warning in (item.get('warnings') or [])
+                ],
+            },
+            stage='calc',
             elapsed_ms=(time.perf_counter() - started) * 1000)
 
     def _core_scenario(self, scenario: str, *, object_type: str,

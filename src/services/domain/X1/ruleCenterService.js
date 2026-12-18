@@ -91,6 +91,42 @@ export function listRuleHealth() {
   return apiV2.get('/rules/health')
 }
 
+/** 对象事实目录 + 算子能力声明（M6 / FR-007，条件构建器唯一真源）。 */
+export function getRuleFactCatalog(params = {}) {
+  return apiV2.get('/rules/fact-catalog', { params })
+}
+
+/** 算子能力声明（符号 / 别名 / 字段类型矩阵）。 */
+export function getRuleOperatorCatalog() {
+  return apiV2.get('/rules/operators')
+}
+
+/** 决策表列表 / 详情 / 试算 / 求值（M4 / FR-005，只读）。 */
+export function listDecisionTables(params = {}) {
+  return apiV2.get('/rules/decision-tables', { params })
+}
+
+export function getDecisionTable(code, params = {}) {
+  return apiV2.get(`/rules/decision-tables/${encodeURIComponent(code)}`, { params })
+}
+
+export function simulateDecisionTable(code, payload = {}) {
+  return apiV2.post(`/rules/decision-tables/${encodeURIComponent(code)}/simulate`, payload)
+}
+
+export function evaluateDecisionTable(code, payload = {}) {
+  return apiV2.post(`/rules/decision-tables/${encodeURIComponent(code)}/evaluate`, payload)
+}
+
+/** 命名决策列表 / 求值（M5 / FR-006，只读）。 */
+export function listDecisionDefinitions(params = {}) {
+  return apiV2.get('/rules/decision-definitions', { params })
+}
+
+export function evaluateDecisionDefinition(key, payload = {}) {
+  return apiV2.post(`/rules/decision-definitions/${encodeURIComponent(key)}/evaluate`, payload)
+}
+
 /** 活动挂起列表（spec-rule-model §12.4 M7-3）：只返回 released_at IS NULL。 */
 export function listRuleHolds(params = {}) {
   return apiRoot.get('/holds', { params })

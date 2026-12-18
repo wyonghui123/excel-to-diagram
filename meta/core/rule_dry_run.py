@@ -379,6 +379,39 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
 
 
 # ----------------------------------------------------------------------
+# 决策表预演（M4 / FR-005：编译快照 → 纯求值，不查库）
+# ----------------------------------------------------------------------
+def dry_run_decision_table(compiled: Optional[Mapping[str, Any]],
+                           record: Mapping[str, Any], *,
+                           now: Optional[datetime] = None) -> Dict[str, Any]:
+    """用已编译的决策表快照预演求值（纯逻辑，不访问数据库）。"""
+    from meta.core.decision_table_compiler import (
+        DecisionTableError,
+        evaluate_table,
+        serialize_evaluation,
+    )
+
+    if not isinstance(compiled, Mapping) or 'table' not in compiled:
+        return {
+            'ok': False, 'code': E_DRY_RUN_SNAPSHOT_INCOMPLETE,
+            'message': '决策表编译快照缺失', 'candidates': [],
+            'selected': [], 'decisions': [], 'explain': [],
+            'dry_run': True,
+        }
+    try:
+        raw = evaluate_table(compiled, dict(record or {}), now=now)
+    except DecisionTableError as exc:
+        return {
+            'ok': False, 'code': exc.code, 'message': str(exc),
+            'candidates': [], 'selected': [], 'decisions': [], 'explain': [],
+            'dry_run': True,
+        }
+    payload = serialize_evaluation(raw)
+    payload.update({'ok': True, 'code': None, 'message': '', 'dry_run': True})
+    return payload
+
+
+# ----------------------------------------------------------------------
 # 聚合预演
 # ----------------------------------------------------------------------
 def simulate(object_type: str, action: Optional[str] = None, *,
@@ -396,6 +429,7 @@ def simulate(object_type: str, action: Optional[str] = None, *,
              field_id: Optional[str] = None,
              field_state: Optional[str] = None,
              transitions: Optional[Iterable[Any]] = None,
+             decision_table: Optional[Mapping[str, Any]] = None,
              now: Optional[datetime] = None) -> Dict[str, Any]:
     """给定对象 + 动作 + 快照，聚合返回各规则预演结果（全部无副作用）。"""
     result: Dict[str, Any] = {'object_type': object_type, 'dry_run': True}
@@ -416,6 +450,9 @@ def simulate(object_type: str, action: Optional[str] = None, *,
         object_type, record or {}, policies=policies,
         trigger_action=trigger_action, now=now,
     )
+    if decision_table is not None:
+        result['decision_table'] = dry_run_decision_table(
+            decision_table, record or {}, now=now)
     if field_id:
         state = field_state if field_state is not None else (record or {}).get('status')
         result['field_policy'] = dry_run_field_policy(
@@ -426,7 +463,7 @@ def simulate(object_type: str, action: Optional[str] = None, *,
 
 __all__ = [
     'E_DRY_RUN_SNAPSHOT_INCOMPLETE', 'E_NUMBERING_NOT_DECLARED',
-    'E_NUMBERING_PREVIEW_FAILED', 'dry_run_approval', 'dry_run_deletion',
-    'dry_run_field_policy', 'dry_run_numbering', 'dry_run_transition',
-    'dry_run_validation', 'simulate',
+    'E_NUMBERING_PREVIEW_FAILED', 'dry_run_approval', 'dry_run_decision_table',
+    'dry_run_deletion', 'dry_run_field_policy', 'dry_run_numbering',
+    'dry_run_transition', 'dry_run_validation', 'simulate',
 ]

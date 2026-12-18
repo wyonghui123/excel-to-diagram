@@ -51,6 +51,12 @@ class ScenarioSpec:
     order_by: Tuple[str, ...] = ('priority', 'rule_key')
     #: 是否参与旧 DIMENSION_FIELDS 并集投影（旧 6 场景专用，新场景应为 False）
     global_projection: bool = True
+    #: 解释能力登记（spec-rule-model-evolution M3 / FR-004）
+    explain_supported: bool = True
+    explain_reason: str = ''
+    #: 试算能力登记；unsupported 时必须给出明确原因，不允许静默空结果
+    simulate_supported: bool = True
+    simulate_reason: str = ''
 
 
 SCENARIOS: Tuple[ScenarioSpec, ...] = (
@@ -69,6 +75,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=('org_id', 'document_type_id', 'line_type_id', 'item_group_id'),
         instrumented=True, configurable=True, publishable=True,
         stage='calc', handler='control_parameter',
+        explain_supported=False,
+        explain_reason='控制参数候选集与命中通过 rule_simulate_service / rule_trace 查看',
     ),
     ScenarioSpec(
         scenario='line_type', source='line_type',
@@ -77,6 +85,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=('document_type_id', 'item_group_id'),
         instrumented=True, configurable=True, publishable=True,
         stage='calc', handler='line_type',
+        explain_supported=False,
+        explain_reason='行类型候选集与命中通过 rule_simulate_service / rule_trace 查看',
     ),
     ScenarioSpec(
         scenario='approval', source='approval',
@@ -94,6 +104,9 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=(), instrumented=True,
         configurable=False, publishable=False,
         stage='status_transition', handler='core',
+        explain_supported=True,
+        simulate_supported=True,
+        simulate_reason='需 object_type、data/record_id 与 to_state',
     ),
     ScenarioSpec(
         scenario='doc_flow', source='doc_flow',
@@ -102,6 +115,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=(), instrumented=True,
         configurable=False, publishable=False,
         stage='validate', handler='doc_flow',
+        explain_supported=False,
+        explain_reason='单据流声明由 rule_trace 的 doc_flow 场景呈现',
     ),
     ScenarioSpec(
         scenario='sourcing', source='sourcing',
@@ -115,6 +130,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
             'line_pick': 'select',
         },
         handler='sourcing', global_projection=False,
+        explain_supported=False,
+        explain_reason='供应来源三段解释由 rule_trace 的 sourcing 场景呈现',
     ),
     # [notification M8-1 2026-11-16] spec-rule-model §13.3：
     # 事件消费侧路由规则；规则写在 BO YAML（type=trigger + source_tags）。
@@ -125,6 +142,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         factor_keys=('object_type', 'event_name', 'org_id'),
         instrumented=True, configurable=False, publishable=False,
         stage='notify', handler='notification', global_projection=False,
+        explain_supported=False,
+        explain_reason='通知路由由 rule_trace 的 notification 场景呈现',
     ),
     # [integration_route P1-1 2026-11-18] spec-rule-model-platform-expansion §6.5：
     # 事件出站路由（订阅 → 目标端点 → 失败处置），与 notification 并列。
@@ -138,6 +157,8 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         instrumented=True, configurable=False, publishable=False,
         stage='route', handler='integration', global_projection=False,
         selection_hit_policy='all',
+        explain_supported=False,
+        explain_reason='事件出站路由通过 rule_simulate_service / rule_trace 的 integration_route 场景查看',
     ),
     # [contract_clause M2 2026-12-03] spec-rule-model-scope §9.3.4：
     # 合同条款触发（条件 → 强制条款集合），命中全部规则后取并集，
@@ -151,6 +172,30 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         instrumented=True, configurable=True, publishable=True,
         stage='publish_gate', handler='contract_clause',
         selection_hit_policy='all', global_projection=False,
+        explain_supported=False,
+        explain_reason='合同条款触发由 rule_trace 的 contract_clause 场景呈现',
+    ),
+    # [spec-rule-model M4 2026-12-18] 通用决策表（条件 AST → typed output）。
+    ScenarioSpec(
+        scenario='decision_table', source='decision_table',
+        semantic_class='decision', semantic_type='determination',
+        legacy_rule_type='decision_table', trace_policy='all',
+        factor_keys=('object_type',),
+        instrumented=True, configurable=True, publishable=True,
+        stage='calc', handler='decision_table', global_projection=False,
+        explain_supported=False,
+        explain_reason='决策表候选行与命中解释通过 decision_table 求值/试算接口查看',
+    ),
+    # [spec-rule-model M5 2026-12-18] 命名决策（DAG 运行期 + decisions.* 事实）。
+    ScenarioSpec(
+        scenario='decision_definition', source='decision_definition',
+        semantic_class='decision', semantic_type='determination',
+        legacy_rule_type='decision_definition', trace_policy='all',
+        factor_keys=('object_type',),
+        instrumented=True, configurable=True, publishable=True,
+        stage='calc', handler='decision_definition', global_projection=False,
+        explain_supported=False,
+        explain_reason='命名决策按 key 求值与解释通过 decision_definition 接口/试算查看',
     ),
 )
 
@@ -159,6 +204,7 @@ SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
     'line_type', 'state_machine', 'numbering', 'validation', 'notification',
     'integration', 'reverse_contract', 'contract_clause',
+    'decision_table', 'decision_definition',
 )
 
 # 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载；
@@ -229,6 +275,99 @@ def get_scenario(scenario: str) -> Optional[ScenarioSpec]:
     return None
 
 
+#: 无场景/非场景来源的能力登记（M3 能力矩阵基线）
+_SOURCE_CAPABILITY_OVERRIDES: Dict[str, Dict[str, object]] = {
+    'validation': {
+        'explain_supported': False,
+        'explain_reason': 'validation 规则由 RuleExecutor 批处理求值，暂无单条 explain 门面',
+        'simulate_supported': False,
+        'simulate_reason': 'validation 规则不在 rule_trace 场景白名单内，暂无试算',
+    },
+    'state_machine': {
+        'explain_supported': True,
+        'explain_reason': '',
+        'simulate_supported': True,
+        'simulate_reason': '经 state_transition 场景试算，需 object_type、data/record_id 与 to_state',
+    },
+    'numbering': {
+        'explain_supported': False,
+        'explain_reason': '只读编号目录，不参与规则求值',
+        'simulate_supported': False,
+        'simulate_reason': '只读编号目录，不参与规则求值',
+    },
+    'reverse_contract': {
+        'explain_supported': False,
+        'explain_reason': '只读逆向契约索引，执行方为服务层',
+        'simulate_supported': False,
+        'simulate_reason': '只读逆向契约索引，执行方为服务层',
+    },
+}
+
+
+def _capability_status(supported: bool) -> str:
+    return 'supported' if supported else 'unsupported'
+
+
+def scenario_capability(spec: ScenarioSpec) -> Dict[str, object]:
+    """场景能力登记（解释/模拟状态与真实原因）。"""
+    return {
+        'scenario': spec.scenario,
+        'source': spec.source,
+        'instrumented': bool(spec.instrumented),
+        'handler': spec.handler or '',
+        'stage': spec.stage or '',
+        'explain_status': _capability_status(spec.explain_supported),
+        'explain_reason': '' if spec.explain_supported else spec.explain_reason,
+        'simulate_status': _capability_status(spec.simulate_supported),
+        'simulate_reason': (
+            '' if spec.simulate_supported else spec.simulate_reason),
+    }
+
+
+def source_capabilities() -> Dict[str, Dict[str, object]]:
+    """全部目录来源的解释/模拟能力（由场景规格 + 只读来源覆盖派生）。"""
+    result: Dict[str, Dict[str, object]] = {}
+    for source in SOURCES:
+        if source in _SOURCE_CAPABILITY_OVERRIDES:
+            override = _SOURCE_CAPABILITY_OVERRIDES[source]
+            result[source] = {
+                'source': source,
+                'explain_status': _capability_status(
+                    bool(override['explain_supported'])),
+                'explain_reason': (
+                    '' if override['explain_supported']
+                    else str(override['explain_reason'])),
+                'simulate_status': _capability_status(
+                    bool(override['simulate_supported'])),
+                'simulate_reason': (
+                    '' if override['simulate_supported']
+                    else str(override['simulate_reason'])),
+            }
+            continue
+        specs = [spec for spec in SCENARIOS if spec.source == source]
+        if not specs:
+            raise ScenarioRegistryError(
+                f'来源 {source!r} 未登记解释/模拟能力（缺少场景或只读能力覆盖）')
+        explain_supported = any(spec.explain_supported for spec in specs)
+        simulate_supported = any(spec.simulate_supported for spec in specs)
+        explain_reason = '' if explain_supported else next(
+            (spec.explain_reason for spec in specs if spec.explain_reason), '')
+        simulate_reason = '' if simulate_supported else next(
+            (spec.simulate_reason for spec in specs if spec.simulate_reason), '')
+        result[source] = {
+            'source': source,
+            'explain_status': _capability_status(explain_supported),
+            'explain_reason': explain_reason,
+            'simulate_status': _capability_status(simulate_supported),
+            'simulate_reason': simulate_reason,
+        }
+    return result
+
+
+def source_capability(source: str) -> Optional[Dict[str, object]]:
+    return source_capabilities().get(source)
+
+
 def validate_registry() -> None:
     """闭合校验：场景唯一、载体可追溯、已接入场景必须有 stage 与 handler。"""
     names = [spec.scenario for spec in SCENARIOS]
@@ -268,6 +407,14 @@ def validate_registry() -> None:
         elif spec.handler:
             raise ScenarioRegistryError(
                 f'未接入场景 {spec.scenario!r} 不得声明 handler')
+        if not spec.explain_supported and not spec.explain_reason:
+            raise ScenarioRegistryError(
+                f'场景 {spec.scenario!r} 未登记 explain unsupported 原因')
+        if not spec.simulate_supported and not spec.simulate_reason:
+            raise ScenarioRegistryError(
+                f'场景 {spec.scenario!r} 未登记 simulate unsupported 原因')
+    # 每个目录来源都必须可派生能力（缺失即启动失败）
+    source_capabilities()
 
 
 def validate_attribute_factor_namespace(attribute_codes: Iterable[str]) -> None:

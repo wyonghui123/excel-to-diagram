@@ -40,6 +40,40 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
                          'description'),
         'required': ('rule_key', 'when_json', 'required_clause_codes_json'),
     },
+    # [spec-rule-model M4 2026-12-18] 通用决策表（聚合目标：头 + 行子表）
+    'decision_table': {
+        'source': 'decision_table',
+        'table': 'decision_tables',
+        'label': '决策表',
+        'key_fields': ('code',),
+        'value_fields': ('name', 'object_id', 'decision_type', 'hit_policy',
+                         'version', 'effective_from', 'effective_to',
+                         'description'),
+        'required': ('code', 'name', 'object_id', 'decision_type'),
+        'aggregate': True,
+        'child_table': 'decision_table_entries',
+        'child_fk': 'table_id',
+        'children_field': 'entries',
+        'aggregate_only': False,
+    },
+    # [spec-rule-model M5 2026-12-18] 命名决策定义（聚合目标：头 + 依赖子表）
+    'decision_definition': {
+        'source': 'decision_definition',
+        'table': 'decision_definitions',
+        'label': '命名决策定义',
+        'key_fields': ('key',),
+        'value_fields': ('name', 'source_kind', 'source_table_code',
+                         'source_object_id', 'source_rule_type',
+                         'source_rule_key_prefix', 'version',
+                         'effective_from', 'effective_to', 'owner',
+                         'description'),
+        'required': ('key', 'name', 'source_kind'),
+        'aggregate': True,
+        'child_table': 'decision_dependencies',
+        'child_fk': 'decision_id',
+        'children_field': 'dependencies',
+        'aggregate_only': False,
+    },
 }
 
 

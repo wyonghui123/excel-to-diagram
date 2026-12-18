@@ -44,6 +44,11 @@ from meta.services.rule_simulate_service import (
     RuleSimulateError,
     get_rule_simulate_service,
 )
+from meta.services.decision_table_service import (
+    DecisionTableError,
+    DecisionTableNotFound,
+    get_decision_table_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +125,170 @@ def get_rule_health():
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to load rule health: %s', e)
         return error_response('查询规则健康检查失败', status=500)
+
+
+@rule_center_bp.route('/fact-catalog', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_fact_catalog():
+    """对象事实目录 + 算子能力声明（M6 / FR-007，前端条件构建器唯一真源）。"""
+    from meta.services.rule_fact_catalog_service import (
+        get_rule_fact_catalog_service,
+    )
+
+    try:
+        object_type = request.args.get('object_type') or None
+        catalog = get_rule_fact_catalog_service().get_catalog(object_type)
+        return ok(catalog)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to build fact catalog: %s', e)
+        return error_response('查询事实目录失败', status=500)
+
+
+@rule_center_bp.route('/operators', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_operator_catalog():
+    """算子能力声明（封闭白名单 + UI 符号映射 + 字段类型矩阵）。"""
+    from meta.core.rule_fact_catalog import operators_payload
+
+    return ok(operators_payload())
+
+
+@rule_center_bp.route('/decision-tables', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_decision_tables():
+    """决策表列表（read-only）。"""
+    args = request.args
+    try:
+        include_inactive = _as_bool(args.get('include_inactive'))
+        rows = get_decision_table_service().list_tables(
+            include_inactive=include_inactive is not False,
+            status=args.get('status') or None,
+        )
+        return ok({'items': rows, 'total': len(rows)})
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list decision tables: %s', e)
+        return error_response('查询决策表失败', status=500)
+
+
+@rule_center_bp.route('/decision-tables/<code>', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_decision_table(code: str):
+    """决策表详情（表头 + 行，行序固定 seq ASC, id ASC）。"""
+    try:
+        status = request.args.get('status') or None
+        data = get_decision_table_service().get_table(code, status=status)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to load decision table %s: %s', code, e)
+        return error_response('加载决策表失败', status=500)
+    if data is None:
+        return error_response('决策表不存在', status=404,
+                              error_code='DECISION_TABLE_NOT_FOUND')
+    return ok(data)
+
+
+@rule_center_bp.route('/decision-tables/<code>/simulate', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def simulate_decision_table(code: str):
+    """决策表试算（baseline / draft / both），只读。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    try:
+        result = get_decision_table_service().simulate(
+            code,
+            record=payload.get('record') or payload.get('data') or {},
+            config_mode=payload.get('config_mode') or 'baseline',
+            now=payload.get('now'),
+        )
+        return ok(result)
+    except DecisionTableNotFound as e:
+        return error_response(str(e), status=404,
+                              error_code='DECISION_TABLE_NOT_FOUND')
+    except DecisionTableError as e:
+        return error_response(str(e), status=400,
+                              error_code=getattr(e, 'code', None))
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to simulate decision table %s: %s', code, e)
+        return error_response('决策表试算失败', status=500)
+
+
+@rule_center_bp.route('/decision-tables/<code>/evaluate', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def evaluate_decision_table(code: str):
+    """决策表求值（active），只读。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    try:
+        result = get_decision_table_service().evaluate(
+            code,
+            payload.get('record') or payload.get('data') or {},
+            now=payload.get('now'),
+            include_draft=bool(payload.get('include_draft')),
+        )
+        return ok(result)
+    except DecisionTableNotFound as e:
+        return error_response(str(e), status=404,
+                              error_code='DECISION_TABLE_NOT_FOUND')
+    except DecisionTableError as e:
+        return error_response(str(e), status=400,
+                              error_code=getattr(e, 'code', None))
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to evaluate decision table %s: %s', code, e)
+        return error_response('决策表求值失败', status=500)
+
+
+@rule_center_bp.route('/decision-definitions', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_decision_definitions():
+    """命名决策定义列表（read-only，带依赖）。"""
+    try:
+        from meta.core.decision_runtime import default_meta_data_source
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        ds = default_meta_data_source()
+        rows = tenant_scoped_query(
+            ds, 'SELECT * FROM decision_definitions ORDER BY key ASC, id DESC',
+            ()) or []
+        chosen = {}
+        for row in rows:
+            key = row.get('key')
+            if key and key not in chosen:
+                chosen[key] = row
+            elif key and row.get('status') == 'active':
+                chosen[key] = row
+        items = list(chosen.values())
+        return ok({'items': items, 'total': len(items)})
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list decision definitions: %s', e)
+        return error_response('查询命名决策失败', status=500)
+
+
+@rule_center_bp.route('/decision-definitions/<path:key>/evaluate', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def evaluate_decision_definition(key: str):
+    """命名决策求值（active DAG，请求级缓存），只读。"""
+    from meta.core.decision_runtime import (
+        DecisionRuntime,
+        DecisionRuntimeError,
+        default_meta_data_source,
+    )
+    payload = request.get_json(force=True, silent=True) or {}
+    try:
+        runtime = DecisionRuntime(ds=default_meta_data_source())
+        result = runtime.evaluate(
+            key, payload.get('record') or payload.get('data') or {},
+            now=payload.get('now'))
+        return ok(result)
+    except DecisionRuntimeError as e:
+        status = 404 if e.code == 'DECISION_DEF_NOT_FOUND' else 400
+        return error_response(e.message, status=status, error_code=e.code)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to evaluate decision definition %s: %s', key, e)
+        return error_response('命名决策求值失败', status=500)
 
 
 @rule_center_bp.route('/<path:rule_key>', methods=['GET'])
@@ -223,6 +392,11 @@ def simulate_rule():
             object_type=payload.get('object_type'),
             data=payload.get('data'),
             event=payload.get('event'),
+            from_state=payload.get('from_state'),
+            to_state=payload.get('to_state'),
+            table_code=payload.get('table_code') or payload.get('code'),
+            decision_key=payload.get('decision_key'),
+            now=payload.get('now'),
         )
         return ok(result)
     except RuleSimulateError as e:

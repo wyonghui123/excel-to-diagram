@@ -1,0 +1,241 @@
+# 决策表头（Decision Table）— 通用结构化决策模型（spec-rule-model-evolution §9.4 / FR-005）
+#
+# 口径:
+#   ① 行序固定 seq ASC, id ASC（编译器常量声明，不设 order_by 字段）；
+#   ② condition_json / output_json 仅作为规范 AST / typed output 的规范序列化载体；
+#   ③ 发布流复用 rule_config_publish_service 的 draft → active → inactive / rollback。
+id: decision_table
+name: 决策表
+table_name: decision_tables
+tenancy: tenant
+description: 通用决策表头（对象 / 决策类型 / 命中策略 / 生效窗口）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 通用决策表头
+  category: business_config
+  aliases:
+    - 决策表
+    - decision table
+
+deletion_policy:
+  id: cascade
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 决策表编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 唯一 slug；同租户内稳定
+    semantics:
+      meaning: 决策表唯一编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 决策表名称
+    semantics:
+      meaning: 决策表名称
+    ui:
+      widget: input
+
+  - id: object_id
+    name: 作用对象
+    type: string
+    db_column: object_id
+    required: true
+    max_length: 64
+    description: 决策表作用的 BO 对象 id
+    semantics:
+      meaning: 作用对象类型
+    ui:
+      widget: input
+
+  - id: decision_type
+    name: 决策类型
+    type: string
+    db_column: decision_type
+    required: true
+    max_length: 40
+    description: 封闭值域由 rule_decisions.DECISION_TYPES 派生（MVP：validation/default/integration_route）
+    semantics:
+      meaning: 决策类型
+      filterable: true
+      filter_type: enum
+      filter_label: 决策类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: hit_policy
+    name: 命中策略
+    type: string
+    db_column: hit_policy
+    required: true
+    default: first
+    max_length: 16
+    description: 词表引用 rule_hit_policy.HIT_POLICIES（first/all/unique）
+    semantics:
+      meaning: 多行命中时的选择策略
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: 配置发布状态（draft / active / inactive）
+    semantics:
+      meaning: 发布状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: version
+    name: 版本
+    type: string
+    db_column: version
+    nullable: true
+    max_length: 40
+    description: 配置版本标识
+    semantics:
+      meaning: 配置版本
+    ui:
+      widget: input
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 空 = 立即生效
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 空 = 长期有效
+    semantics:
+      meaning: 失效日（含当日仍有效）
+    ui:
+      widget: date
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 决策表用途说明
+    semantics:
+      meaning: 决策表说明
+    ui:
+      widget: textarea
+
+indexes:
+  # (tenant_id, code) 由租户表唯一索引自动补前导列；仅 active 行唯一，保留历史版本供回滚
+  - fields: [code]
+    unique: true
+    type: partial
+    name: uq_decision_table_active
+    condition: "status = 'active'"
+  - fields: [object_id, decision_type, status]
+    name: idx_decision_table_lookup
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 决策表
+    columns:
+      - field: code
+        width: 180
+      - field: name
+        width: 200
+      - field: object_id
+        width: 140
+      - field: decision_type
+        width: 140
+      - field: hit_policy
+        width: 100
+      - field: status
+        width: 90
+      - field: version
+        width: 100
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 决策表
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [object_id, decision_type]
+          - fields: [hit_policy, status]
+          - fields: [version]
+          - fields: [effective_from, effective_to]
+          - fields: [description]
+  detail:
+    title: 决策表详情
+    sections:
+      - title: 基本信息
+        fields: [code, name, object_id, decision_type, hit_policy, status, version, effective_from, effective_to, description]

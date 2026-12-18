@@ -771,6 +771,172 @@ def _contract_clause_descriptors(
     return items
 
 
+def _decision_table_descriptors(
+        *, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """决策表只读目录（真源 decision_tables + decision_table_entries）。"""
+    from meta.core.decision_table_compiler import ROW_ORDER, parse_json_field
+    from meta.core.rule_keys import decision_table_key
+    from meta.services.decision_table_service import DecisionTableService
+
+    service = DecisionTableService(_meta_db())
+    rows = service.list_tables(include_inactive=False)
+    # 同 code 只输出一条：默认 active；include_draft 时优先 draft
+    chosen: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        code = str(row.get('code') or '')
+        if not code:
+            continue
+        status = str(row.get('status') or '')
+        current = chosen.get(code)
+        if current is None:
+            chosen[code] = row
+            continue
+        if include_draft and status == 'draft' and current.get('status') != 'draft':
+            chosen[code] = row
+        elif not include_draft and status == 'active':
+            chosen[code] = row
+    items: List[Dict[str, Any]] = []
+    for code, row in chosen.items():
+        status = str(row.get('status') or 'active')
+        if not include_draft and status != 'active':
+            continue
+        entry_count = row.get('entry_count')
+        if entry_count is None:
+            entry_count = len(service._entries_for(row.get('id')))
+        entries_detail = []
+        try:
+            for entry in service._entries_for(row.get('id')):
+                condition = parse_json_field(entry.get('condition_json'))
+                output = parse_json_field(entry.get('output_json'))
+                entries_detail.append({
+                    'id': entry.get('id'),
+                    'seq': entry.get('seq'),
+                    'condition': condition,
+                    'condition_json': entry.get('condition_json'),
+                    'output_json': entry.get('output_json'),
+                    'output': output,
+                    'is_enabled': bool(entry.get('enabled', True)),
+                    'effective_from': str(entry.get('effective_from') or ''),
+                    'effective_to': str(entry.get('effective_to') or ''),
+                })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('[rule_catalog] 决策表明細读取失败 %s: %s', code, exc)
+        items.append(_descriptor(
+            'decision_table',
+            decision_table_key(code),
+            str(row.get('name') or code),
+            rule_type='decision_table',
+            scope_bo=str(row.get('object_id') or ''),
+            factors={
+                'decision_type': str(row.get('decision_type') or ''),
+                'hit_policy': str(row.get('hit_policy') or ''),
+                'entry_count': int(entry_count or 0),
+            },
+            configurable=True,
+            publishable=True,
+            status=status,
+            version=str(row.get('version') or ''),
+            effective_from=str(row.get('effective_from') or ''),
+            effective_to=str(row.get('effective_to') or ''),
+            hit_policy=str(row.get('hit_policy') or ''),
+            order_by=[item.split(' ')[0] for item in ROW_ORDER],
+            enabled=True,
+            source_tags=['decision_table', 'tenant'],
+            detail={
+                'decision_type': str(row.get('decision_type') or ''),
+                'object_id': str(row.get('object_id') or ''),
+                'hit_policy': str(row.get('hit_policy') or ''),
+                'entry_count': int(entry_count or 0),
+                'entries': entries_detail,
+                'row_order': list(ROW_ORDER),
+                'declared_at': 'decision_tables',
+                'tenant_id': row.get('tenant_id'),
+            },
+            layer='L1',
+            links=links_for('decision_table', status),
+        ))
+    return items
+
+
+def _decision_definition_descriptors(
+        *, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """命名决策定义目录（真源 decision_definitions + decision_dependencies）。"""
+    from meta.core.rule_keys import decision_definition_key
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    data_source = _meta_db()
+    rows = tenant_scoped_query(
+        data_source,
+        'SELECT * FROM decision_definitions ORDER BY key ASC, id DESC',
+        ()) or []
+    chosen: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        key = str(row.get('key') or '')
+        if not key:
+            continue
+        status = str(row.get('status') or '')
+        current = chosen.get(key)
+        if current is None:
+            chosen[key] = row
+        elif include_draft and status == 'draft':
+            chosen[key] = row
+        elif not include_draft and status == 'active':
+            chosen[key] = row
+        elif current.get('status') == 'inactive' and status in ('draft', 'active'):
+            chosen[key] = row
+    items: List[Dict[str, Any]] = []
+    for key, row in chosen.items():
+        status = str(row.get('status') or 'active')
+        if not include_draft and status != 'active':
+            continue
+        deps = tenant_scoped_query(
+            data_source,
+            'SELECT depends_on_key, seq FROM decision_dependencies '
+            'WHERE decision_id = ? ORDER BY seq ASC, id ASC',
+            (row.get('id'),)) or []
+        dependencies = [
+            {'depends_on_key': str(dep.get('depends_on_key') or ''),
+             'seq': dep.get('seq')}
+            for dep in deps
+        ]
+        items.append(_descriptor(
+            'decision_definition',
+            decision_definition_key(key),
+            str(row.get('name') or key),
+            rule_type='decision_definition',
+            scope_bo=str(row.get('source_object_id') or ''),
+            factors={
+                'source_kind': str(row.get('source_kind') or ''),
+                'source_table_code': str(row.get('source_table_code') or ''),
+                'source_object_id': str(row.get('source_object_id') or ''),
+                'dependency_count': len(dependencies),
+            },
+            configurable=True,
+            publishable=True,
+            status=status,
+            version=str(row.get('version') or ''),
+            effective_from=str(row.get('effective_from') or ''),
+            effective_to=str(row.get('effective_to') or ''),
+            enabled=True,
+            source_tags=['decision_definition', 'tenant'],
+            detail={
+                'key': key,
+                'source_kind': str(row.get('source_kind') or ''),
+                'source_table_code': str(row.get('source_table_code') or ''),
+                'source_object_id': str(row.get('source_object_id') or ''),
+                'source_rule_type': str(row.get('source_rule_type') or ''),
+                'source_rule_key_prefix': str(
+                    row.get('source_rule_key_prefix') or ''),
+                'dependencies': dependencies,
+                'declared_at': 'decision_definitions',
+                'tenant_id': row.get('tenant_id'),
+            },
+            layer='L1',
+            links=links_for('decision_definition', status),
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -782,6 +948,8 @@ _ADAPTERS = {
     'numbering': _numbering_descriptors,
     'reverse_contract': _reverse_contract_descriptors,
     'contract_clause': _contract_clause_descriptors,
+    'decision_table': _decision_table_descriptors,
+    'decision_definition': _decision_definition_descriptors,
 }
 
 
@@ -843,6 +1011,23 @@ class RuleCatalogService:
                 {'id': mode, 'label': DEDUPE_MODE_LABELS.get(mode, mode)}
                 for mode in sorted(DEDUPE_MODES)
             ],
+        }
+        # [spec-rule-model M4/M5 2026-12-18] 决策表 / 命名决策编辑器的值域由代码注册表派生。
+        from meta.core.decision_runtime import VALID_SOURCE_KINDS
+        from meta.core.decision_table_compiler import (
+            MVP_DECISION_TYPES,
+            ROW_ORDER,
+            VALIDATION_DISPOSITIONS,
+        )
+        from meta.core.rule_hit_policy import HIT_POLICIES
+
+        config['decision_meta'] = {
+            'decision_types': list(MVP_DECISION_TYPES),
+            'hit_policies': list(HIT_POLICIES),
+            'validation_dispositions': list(VALIDATION_DISPOSITIONS),
+            'row_order': list(ROW_ORDER),
+            'source_kinds': list(VALID_SOURCE_KINDS),
+            'rule_types': list(RULE_TYPES),
         }
         # [规则中心 UI 下沉 2026-11-17] P2 标记由动作清单派生，前端不再硬编码动作名。
         for tab in (config.get('tabs') or []):
@@ -1204,18 +1389,46 @@ class RuleCatalogService:
 
     # -- 健康检查 ------------------------------------------------------
 
+    def capabilities(self) -> Dict[str, Any]:
+        """场景 / 载体解释与模拟能力矩阵（M3 统一登记，只读派生）。"""
+        from meta.core.rule_scenarios import (
+            SCENARIOS,
+            scenario_capability,
+            source_capabilities,
+        )
+
+        return {
+            'scenarios': [scenario_capability(spec) for spec in SCENARIOS],
+            'sources': [
+                dict(value) for _, value in sorted(
+                    source_capabilities().items())
+            ],
+        }
+
     def list_health(self) -> Dict[str, Any]:
         """聚合规则声明校验结果（health 页签，R-A10）。
 
         口径：``validate_all()`` 实时结果 + yaml_loader 加载期缓存，
-        按 (code, object_type, message) 去重后聚合为「检查项 × 对象」行。
+        按 (code, object_type, message) 去重后聚合为「检查项 × 对象」行；
+        另附 ``unique`` 疑似重叠 WARNING 报告与能力矩阵。
         """
-        from meta.core.rule_declaration_validator import validate_all
+        from meta.core.rule_declaration_validator import (
+            validate_all,
+            validate_hit_policy_warnings,
+        )
         from meta.core.yaml_loader import get_declaration_errors
 
         errors: List[Any] = list(validate_all())
         for cached in (get_declaration_errors() or {}).values():
             errors.extend(cached or [])
+        overlap_warnings = [
+            {
+                'code': str(getattr(item, 'code', '') or ''),
+                'object_type': str(getattr(item, 'object_type', '') or ''),
+                'message': str(getattr(item, 'message', '') or ''),
+            }
+            for item in validate_hit_policy_warnings()
+        ]
 
         # 加载期默认只告警；严格模式下同一批问题即为错误
         severity = (
@@ -1253,6 +1466,9 @@ class RuleCatalogService:
             'total': len(items),
             'finding_total': len(errors),
             'severity': severity,
+            'overlap_warnings': overlap_warnings,
+            'overlap_warning_total': len(overlap_warnings),
+            'capabilities': self.capabilities(),
         }
 
     @staticmethod

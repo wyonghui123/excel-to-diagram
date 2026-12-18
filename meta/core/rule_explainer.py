@@ -16,6 +16,7 @@ import time
 from typing import Any, Dict, Optional
 
 from meta.core.models import registry
+from meta.core.rule_decisions import DECISION_TYPES, ValidationFinding
 from meta.core.state_machine_loader import get_state_machine
 
 SCENARIOS = ('default', 'permission', 'state_transition', 'approval')
@@ -39,6 +40,79 @@ def _envelope(scenario: str, decision: str, *, rule_id: Optional[str] = None,
     if detail is not None:
         envelope['detail'] = detail
     return envelope
+
+
+def _coerce_decision(decision_type: str, decision: Any) -> Any:
+    cls = DECISION_TYPES.get(decision_type)
+    if cls is None:
+        raise ValueError(
+            f'decision_type 非法: {decision_type!r}；可选 {sorted(DECISION_TYPES)}')
+    if isinstance(decision, cls):
+        return decision
+    if isinstance(decision, dict):
+        if decision_type == 'validation':
+            findings = [
+                ValidationFinding(**item) if isinstance(item, dict) else item
+                for item in (decision.get('findings') or [])
+            ]
+            return cls(tuple(findings))
+        if decision_type == 'approval':
+            return cls.from_resolve(decision)
+        try:
+            return cls(**decision)
+        except TypeError as exc:
+            raise ValueError(
+                f'{decision_type} 决策入参非法: {exc}') from exc
+    raise ValueError(
+        f'decision 必须是 {cls.__name__} 或映射，实际 {type(decision).__name__}')
+
+
+def _describe_decision(decision_type: str, decision: Any):
+    if decision_type == 'validation':
+        word = 'passed' if decision.ok else 'blocked'
+        reason = next(
+            (item.message for item in decision.findings if item.severity == 'error'),
+            '')
+        return word, reason, None
+    if decision_type == 'approval':
+        word = 'matched' if decision.required else 'not_matched'
+        rule_id = decision.policy_code or (
+            str(decision.policy_id) if decision.policy_id is not None else None)
+        reason = decision.reason or (
+            'approval_required' if decision.required else 'no_approval')
+        return word, reason, rule_id
+    if decision_type == 'assignment':
+        word = 'assigned' if (decision.assignee or decision.pool) else 'unassigned'
+        return word, decision.reason, None
+    if decision_type == 'default':
+        return 'applied', 'default_applied', decision.source_rule or None
+    if decision_type == 'state_guard':
+        word = 'allowed' if decision.allowed else 'rejected'
+        reason = ('blocked_by:' + ','.join(decision.blocking_rules)
+                  if decision.blocking_rules else word)
+        return word, reason, None
+    # integration_route
+    return decision.decision, '', decision.rule_key or None
+
+
+def explain_decision(decision_type: str, decision: Any, *,
+                     rule_id: Optional[str] = None, source: str = 'code',
+                     reason: str = '') -> Dict[str, Any]:
+    """以统一 8 字段信封解释任一 typed ``RuleDecision``（只读）。
+
+    覆盖 ``rule_decisions.DECISION_TYPES`` 全部类型；输入必须为该类型的
+    dataclass 或可构造映射，不允许用裸 dict 冒充（会抛 ``ValueError``）。
+    """
+    typed = _coerce_decision(decision_type, decision)
+    word, why, derived_rule_id = _describe_decision(decision_type, typed)
+    payload = typed.as_dict()
+    return _envelope(
+        decision_type, word,
+        rule_id=rule_id if rule_id is not None else derived_rule_id,
+        source=source,
+        reason=reason or why,
+        factors=payload,
+    )
 
 
 def _default_data_source():

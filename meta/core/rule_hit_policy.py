@@ -20,6 +20,9 @@ from datetime import datetime
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 HIT_POLICIES = ('first', 'all', 'unique')
+#: 运行期可参与取数的命中策略（``unique`` 仅用于建模期重叠检查）
+SELECTION_POLICIES = tuple(
+    policy for policy in HIT_POLICIES if policy != 'unique')
 DEFAULT_HIT_POLICY = 'first'
 ORDER_BY = ('priority DESC', 'effective_from DESC', 'id DESC')
 

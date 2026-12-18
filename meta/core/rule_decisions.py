@@ -328,3 +328,15 @@ class IntegrationRouteDecision:
             'explain': [dict(item) for item in self.explain],
             'idempotency': dict(self.idempotency) if self.idempotency else None,
         }
+
+
+#: typed 决策类型注册表（唯一真源；校验器/决策表 adapter/规则中心从此派生）。
+DECISION_TYPES = {
+    'validation': ValidationDecision,
+    'approval': ApprovalRequirement,
+    'assignment': AssignmentDecision,
+    'default': DefaultDecision,
+    'state_guard': StateGuardDecision,
+    'integration_route': IntegrationRouteDecision,
+}
+DECISION_TYPE_NAMES = frozenset(DECISION_TYPES)

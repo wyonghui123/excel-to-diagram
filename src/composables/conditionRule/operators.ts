@@ -38,82 +38,91 @@ export interface FieldMeta {
 }
 
 /**
- * 按字段类型返回合法操作符下拉项
+ * 规范算子 → UI 符号（前端只保留展示层符号映射，白名单以事实目录 / allowed_operators 为唯一真源）
+ *
+ * [spec-rule-model M6 2026-12-18] 删除本地「字段类型 × 算子」硬编码矩阵：
+ * 下拉选项完全由后端 allowed_operators 驱动；本映射仅用于符号显示与归一。
  */
-function baseOperatorOptions(fieldType): OperatorOption[] {
-  const ft = (fieldType || 'string').toLowerCase()
+export const OPERATOR_SYMBOLS: Record<string, string> = {
+  eq: '=',
+  ne: '!=',
+  gt: '>',
+  ge: '>=',
+  lt: '<',
+  le: '<=',
+  in: 'IN',
+  not_in: 'NOT IN',
+  between: 'BETWEEN',
+  is_null: 'IS NULL',
+  is_not_null: 'IS NOT NULL',
+  like: 'LIKE',
+  contains: 'CONTAINS',
+}
 
-  // 1. 数值类型
-  if (['integer', 'number', 'decimal', 'float'].includes(ft)) {
-    return [
-      { value: '=', label: '=' },
-      { value: '!=', label: '≠' },
-      { value: '>', label: '>' },
-      { value: '<', label: '<' },
-      { value: '>=', label: '≥' },
-      { value: '<=', label: '≤' },
-      { value: 'IN', label: '在列表中' },
-      { value: 'NOT IN', label: '不在列表中' },
-    ]
+export const OPERATOR_LABELS: Record<string, string> = {
+  eq: '等于',
+  ne: '不等',
+  gt: '大于',
+  ge: '大于等于',
+  lt: '小于',
+  le: '小于等于',
+  in: '在列表中',
+  not_in: '不在列表中',
+  between: '介于',
+  is_null: '为空',
+  is_not_null: '不为空',
+  like: '包含（模糊匹配）',
+  contains: '包含',
+}
+
+/** 符号 / 别名 → 规范名（由 OPERATOR_SYMBOLS 派生，避免手抄第二份白名单） */
+export const OP_ALIASES: Record<string, string> = (() => {
+  const map: Record<string, string> = {}
+  for (const [code, symbol] of Object.entries(OPERATOR_SYMBOLS)) {
+    map[code.toLowerCase()] = code
+    map[symbol.toLowerCase()] = code
+    map[symbol.replace(/\s+/g, '_').toLowerCase()] = code
   }
+  map['=='] = 'eq'
+  map['<>'] = 'ne'
+  return map
+})()
 
-  // 2. 时间类型 — 严格排除 IN
-  if (['date', 'datetime', 'timestamp'].includes(ft)) {
-    return [
-      { value: '=', label: '=' },
-      { value: '!=', label: '≠' },
-      { value: '>', label: '晚于' },
-      { value: '<', label: '早于' },
-      { value: '>=', label: '不早于' },
-      { value: '<=', label: '不晚于' },
-    ]
-  }
-
-  // 3. 布尔类型
-  if (['boolean', 'bool'].includes(ft)) {
-    return [
-      { value: '=', label: '=' },
-      { value: '!=', label: '≠' },
-    ]
-  }
-
-  // 4. 长文本 (text) — 只支持 LIKE / NOT LIKE
-  if (ft === 'text') {
-    return [
-      { value: 'LIKE', label: '包含' },
-      { value: 'NOT LIKE', label: '不包含' },
-    ]
-  }
-
-  // 5. 默认 string / enum
-  return [
-    { value: '=', label: '等于' },
-    { value: '!=', label: '不等于' },
-    { value: 'LIKE', label: '包含（模糊匹配）' },
-    { value: 'IN', label: '在列表中（多值）' },
-    { value: 'NOT IN', label: '不在列表中（多值）' },
-  ]
+/** 符号 / 别名 → 规范名；无法识别时原样返回 */
+export function normalizeOp(op: unknown): string {
+  const text = String(op ?? '').trim()
+  if (!text) return ''
+  return OP_ALIASES[text.toLowerCase()] ?? text
 }
 
 /**
- * 字段可用算子：优先后端下发的 allowed_operators，缺省回退本地类型矩阵
+ * 字段可用算子：以后端下发的 allowed_operators 为唯一真源
  *
- * [B3 2026-11-13] 后端（字段元数据接口）与写路径校验共用同一矩阵，
- * 前端不再自说自话；后端新增算子无需改前端即可生效。
+ * [spec-rule-model M6 2026-12-18] 后端 `/rules/fact-catalog` 与字段元数据接口
+ * 共用同一算子词表；前端不再复制字段类型矩阵，仅做符号/标签渲染。
  */
 export function getOperatorOptions(
-  fieldType,
+  _fieldType,
   allowedOperators?: string[] | null,
 ): OperatorOption[] {
-  const options = baseOperatorOptions(fieldType)
-  if (!Array.isArray(allowedOperators) || allowedOperators.length === 0) {
-    return options
+  const source = Array.isArray(allowedOperators) && allowedOperators.length > 0
+    ? allowedOperators
+    : Object.keys(OPERATOR_SYMBOLS)
+  const seen = new Set<string>()
+  const options: OperatorOption[] = []
+  for (const raw of source) {
+    const canonical = normalizeOp(raw)
+    const key = (canonical || String(raw)).toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const symbol = OPERATOR_SYMBOLS[canonical]
+    if (symbol) {
+      options.push({ value: symbol, label: OPERATOR_LABELS[canonical] || symbol })
+    } else {
+      options.push({ value: String(raw), label: String(raw) })
+    }
   }
-  const allow = new Set(allowedOperators.map(o => String(o).toUpperCase()))
-  const filtered = options.filter(o => allow.has(o.value.toUpperCase()))
-  if (filtered.length) return filtered
-  // 后端算子不在本地矩阵中（如新增 IS NULL）→ 直接按后端值生成
-  return allowedOperators.map(v => ({ value: v, label: v }))
+  return options
 }
 
 /**

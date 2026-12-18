@@ -102,25 +102,15 @@ class RuleConfigPublishService:
         rule_key = self._rule_key(target, data)
         existing = self._find_draft(target, data)
         now = _now()
-        if existing:
-            values = {f: data.get(f) for f in spec['value_fields']}
-            sets = ', '.join(f'{f} = ?' for f in values)
-            self._scoped_execute(
-                f"UPDATE {spec['table']} SET {sets} WHERE id = ?",
-                tuple(list(values.values()) + [existing['id']]))
-            draft_id = existing['id']
-            action = 'SAVE'
+        if spec.get('aggregate'):
+            with self.ds.transaction():
+                draft_id = self._write_draft_header(spec, data, existing, now)
+                self._replace_children(
+                    target, draft_id,
+                    data.get(spec.get('children_field') or 'entries') or [])
         else:
-            columns = list(spec['key_fields']) + list(spec['value_fields'])
-            row = {f: data.get(f) for f in columns}
-            row['status'] = 'draft'
-            row['created_at'] = now
-            placeholders = ', '.join('?' for _ in row)
-            self._scoped_execute(
-                f"INSERT INTO {spec['table']} ({', '.join(row)}) VALUES ({placeholders})",
-                tuple(row.values()))
-            draft_id = self._last_id(spec['table'])
-            action = 'SAVE'
+            draft_id = self._write_draft_header(spec, data, existing, now)
+        action = 'SAVE'
 
         draft = self._load(target, draft_id)
         self._audit(action, target, rule_key, user_id, user_name,
@@ -158,9 +148,16 @@ class RuleConfigPublishService:
         draft = self._find_draft(target, row)
         if not draft:
             raise RuleConfigNotFound(f'未找到待删除的草稿: {rule_key}')
-        self._scoped_execute(
-            f"DELETE FROM {spec['table']} WHERE id = ? AND status = 'draft'",
-            (draft.get('id'),))
+        if spec.get('aggregate'):
+            with self.ds.transaction():
+                self._delete_children(target, draft.get('id'))
+                self._scoped_execute(
+                    f"DELETE FROM {spec['table']} WHERE id = ? AND status = 'draft'",
+                    (draft.get('id'),))
+        else:
+            self._scoped_execute(
+                f"DELETE FROM {spec['table']} WHERE id = ? AND status = 'draft'",
+                (draft.get('id'),))
         self._audit('DISCARD', target, self._rule_key(target, row),
                     user_id, user_name, before=draft, after=None,
                     extra={'draft_id': draft.get('id'), 'rule_key': rule_key})
@@ -196,6 +193,10 @@ class RuleConfigPublishService:
                 data[field] = _to_int(payload.get(field))
         elif target == 'contract_clause_rule':
             data['rule_key'] = natural
+        elif target == 'decision_table':
+            data['code'] = natural
+        elif target == 'decision_definition':
+            data['key'] = natural
         else:
             document_part, _, group_part = natural.partition('.')
             data['document_type_id'] = _natural_int(document_part)
@@ -208,13 +209,28 @@ class RuleConfigPublishService:
             baseline = dict(active[0])
         if baseline is None:
             baseline = self._find_draft(target, data)
+        # 命名决策切换 source_kind 时，不继承另一组来源列（否则会出现双组列冲突）
+        inherit_baseline = True
+        if target == 'decision_definition' and payload.get('source_kind') and baseline:
+            if baseline.get('source_kind') != payload.get('source_kind'):
+                inherit_baseline = False
         for field in spec['value_fields']:
             if payload.get(field) not in (None, ''):
                 data[field] = payload.get(field)
-            elif baseline:
+            elif baseline and not (
+                    field.startswith('source_') and not inherit_baseline):
                 data[field] = baseline.get(field)
             else:
                 data[field] = None
+        if spec.get('aggregate'):
+            child_field = spec.get('children_field') or 'entries'
+            if payload.get(child_field) is not None:
+                data[child_field] = payload.get(child_field)
+            elif baseline:
+                loaded = self._load(target, baseline.get('id')) or baseline
+                data[child_field] = loaded.get(child_field) or []
+            else:
+                data[child_field] = []
         return target, self._normalize(target, data)
 
     # ------------------------------------------------------------------
@@ -418,6 +434,10 @@ class RuleConfigPublishService:
                 errors.append(f'item_group_id 引用的物料组不存在: {item_group_id}')
         elif target == 'contract_clause_rule':
             self._validate_clause_rule(data, errors)
+        elif target == 'decision_table':
+            self._validate_decision_table(data, errors)
+        elif target == 'decision_definition':
+            self._validate_decision_definition(data, errors)
 
         rank = data.get('specificity_rank')
         if rank is not None:
@@ -489,6 +509,142 @@ class RuleConfigPublishService:
         if effective_from and effective_to and str(effective_from) > str(effective_to):
             _bad('effective_from 不能晚于 effective_to')
 
+    def _validate_decision_table(self, data: Dict[str, Any],
+                                 errors: List[str]) -> None:
+        """决策表头 + 行：复用 decision_table_compiler（规范 AST/typed output）。"""
+        import os
+        from meta.core.decision_table_compiler import validate_table
+
+        strict = os.environ.get('RULE_DECISION_TABLE_STRICT', '0').strip() == '1'
+        report = validate_table(
+            data, data.get('entries') or [], strict=strict)
+        errors.extend(report.get('errors') or [])
+
+    def _validate_decision_definition(self, data: Dict[str, Any],
+                                      errors: List[str]) -> None:
+        """命名决策：显式 source_* 列组合 + 依赖存在/停用/成环校验。"""
+        import re
+
+        from meta.core.models import registry
+        from meta.core.rule_keys import RULE_TYPES
+        from meta.core.rule_type_registry import RULE_TYPE_SPECS
+
+        key = str(data.get('key') or '').strip()
+        prefix = f'key={key or "<unknown>"}: '
+        if not key:
+            errors.append(prefix + 'key 不能为空')
+        elif not re.match(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$', key):
+            errors.append(prefix + 'key 必须是小写 slug（可含点分段）')
+
+        source_kind = str(data.get('source_kind') or '').strip()
+        table_code = str(data.get('source_table_code') or '').strip()
+        object_id = str(data.get('source_object_id') or '').strip()
+        rule_type = str(data.get('source_rule_type') or '').strip()
+        key_prefix = str(data.get('source_rule_key_prefix') or '').strip()
+        valid_rule_types = set(RULE_TYPES) | {
+            spec.id for spec in RULE_TYPE_SPECS}
+        if source_kind == 'decision_table':
+            if not table_code:
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] decision_table 来源必须填写 source_table_code')
+            if object_id or rule_type or key_prefix:
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] decision_table 来源不得填写 rule_set 列')
+            if table_code and not self._one(
+                    "SELECT id FROM decision_tables WHERE code = ? "
+                    "AND status IN ('active', 'draft')", (table_code,)):
+                errors.append(prefix + '[DECISION_SOURCE_TABLE_UNKNOWN] 来源决策表不存在: %s' % table_code)
+        elif source_kind == 'rule_set':
+            if table_code:
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] rule_set 来源不得填写 source_table_code')
+            if not object_id:
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] rule_set 来源必须填写 source_object_id')
+            elif registry.get(object_id) is None:
+                errors.append(prefix + '[DECISION_SOURCE_OBJECT_UNKNOWN] 来源对象不存在: %s' % object_id)
+            if bool(rule_type) == bool(key_prefix):
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] source_rule_type 与 source_rule_key_prefix 必须且只能填一个')
+            elif rule_type and rule_type not in valid_rule_types:
+                errors.append(prefix + '[DECISION_SOURCE_INVALID] source_rule_type 非法: %s' % rule_type)
+        else:
+            errors.append(prefix + '[DECISION_SOURCE_INVALID] source_kind 必须是 decision_table 或 rule_set')
+
+        dependencies = data.get('dependencies') or []
+        seen = set()
+        dep_keys: List[str] = []
+        for index, dep in enumerate(dependencies):
+            if not isinstance(dep, dict):
+                errors.append(prefix + 'dependencies[%d] 必须是对象' % index)
+                continue
+            dep_key = str(dep.get('depends_on_key') or '').strip()
+            if not dep_key:
+                errors.append(prefix + '[DECISION_DEP_UNKNOWN] dependencies[%d].depends_on_key 不能为空' % index)
+                continue
+            if dep_key == key:
+                errors.append(prefix + '[DECISION_DEP_CYCLE] 不能依赖自身: %s' % dep_key)
+                continue
+            if dep_key in seen:
+                errors.append(prefix + '[DECISION_DEP_DUPLICATE] 依赖重复: %s' % dep_key)
+                continue
+            seen.add(dep_key)
+            dep_keys.append(dep_key)
+            target = self._one(
+                "SELECT status FROM decision_definitions WHERE key = ? "
+                "ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, id DESC LIMIT 1",
+                (dep_key,))
+            if not target:
+                errors.append(prefix + '[DECISION_DEP_UNKNOWN] 依赖的决策不存在: %s' % dep_key)
+            elif str(target.get('status') or '') not in ('active', 'draft'):
+                errors.append(prefix + '[DECISION_DEP_DISABLED] 依赖的决策已停用: %s' % dep_key)
+
+        if key and dep_keys and not errors:
+            graph = self._definition_dependency_graph()
+            graph[key] = list(dep_keys)
+            if self._has_cycle_from(key, graph):
+                errors.append(prefix + '[DECISION_DEP_CYCLE] 命名决策依赖成环')
+
+    def _definition_dependency_graph(self) -> Dict[str, List[str]]:
+        """加载所有命名决策 key → 直接依赖 key 列表（当前候选由调用方覆盖）。"""
+        graph: Dict[str, List[str]] = {}
+        try:
+            rows = self._scoped_query(
+                "SELECT id, key FROM decision_definitions", ()) or []
+            by_id = {}
+            for row in rows:
+                key = str(row.get('key') or '')
+                if not key:
+                    continue
+                by_id[row.get('id')] = key
+                graph.setdefault(key, [])
+            dep_rows = self._scoped_query(
+                "SELECT decision_id, depends_on_key FROM decision_dependencies "
+                "ORDER BY decision_id ASC, seq ASC, id ASC", ()) or []
+            for dep in dep_rows:
+                owner = by_id.get(dep.get('decision_id'))
+                dep_key = str(dep.get('depends_on_key') or '')
+                if owner and dep_key and dep_key not in graph[owner]:
+                    graph[owner].append(dep_key)
+        except Exception:  # noqa: BLE001 - 表不可用时退回空图（单键校验仍生效）
+            return {}
+        return graph
+
+    @staticmethod
+    def _has_cycle_from(start: str, graph: Dict[str, List[str]]) -> bool:
+        visiting = set()
+        visited = set()
+
+        def _walk(node: str) -> bool:
+            if node in visiting:
+                return True
+            if node in visited:
+                return False
+            visiting.add(node)
+            for nxt in graph.get(node) or []:
+                if _walk(nxt):
+                    return True
+            visiting.discard(node)
+            visited.add(node)
+            return False
+
+        return _walk(start)
+
     # ------------------------------------------------------------------
     # 查询辅助
     # ------------------------------------------------------------------
@@ -500,10 +656,170 @@ class RuleConfigPublishService:
                 '不支持的配置目标: {0}；可选 {1}'.format(target, list(RULE_TARGETS)))
         return spec
 
+    def _write_draft_header(self, spec: Dict[str, Any], data: Dict[str, Any],
+                            existing: Optional[Dict[str, Any]],
+                            now: str) -> Any:
+        if existing:
+            values = {f: data.get(f) for f in spec['value_fields']}
+            sets = ', '.join(f'{f} = ?' for f in values)
+            self._scoped_execute(
+                f"UPDATE {spec['table']} SET {sets} WHERE id = ?",
+                tuple(list(values.values()) + [existing['id']]))
+            return existing['id']
+        columns = list(spec['key_fields']) + list(spec['value_fields'])
+        row = {f: data.get(f) for f in columns}
+        row['status'] = 'draft'
+        row['created_at'] = now
+        placeholders = ', '.join('?' for _ in row)
+        self._scoped_execute(
+            f"INSERT INTO {spec['table']} ({', '.join(row)}) VALUES ({placeholders})",
+            tuple(row.values()))
+        return self._last_id(spec['table'])
+
+    @staticmethod
+    def _child_columns(target: str) -> Tuple[str, ...]:
+        if target == 'decision_table':
+            return ('seq', 'condition_json', 'output_json', 'enabled',
+                    'effective_from', 'effective_to')
+        if target == 'decision_definition':
+            return ('seq', 'depends_on_key')
+        return ()
+
+    def _delete_children(self, target: str, parent_id: Any) -> None:
+        spec = self._spec(target)
+        child_table = spec.get('child_table')
+        if not child_table:
+            return
+        self._scoped_execute(
+            f"DELETE FROM {child_table} WHERE {spec['child_fk']} = ?",
+            (parent_id,))
+
+    def _replace_children(self, target: str, parent_id: Any,
+                          children: List[Any]) -> None:
+        spec = self._spec(target)
+        child_table = spec.get('child_table')
+        if not child_table:
+            return
+        self._delete_children(target, parent_id)
+        columns = self._child_columns(target)
+        fk = spec['child_fk']
+        now = _now()
+        for child in children or []:
+            if not isinstance(child, dict):
+                continue
+            row = {fk: parent_id}
+            for column in columns:
+                row[column] = child.get(column)
+            if target == 'decision_table':
+                row['enabled'] = 1 if child.get('enabled', True) else 0
+            row['created_at'] = now
+            placeholders = ', '.join('?' for _ in row)
+            self._scoped_execute(
+                f"INSERT INTO {child_table} ({', '.join(row)}) "
+                f"VALUES ({placeholders})",
+                tuple(row.values()))
+
+    def _normalize_decision(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        def _text(value: Any) -> Optional[str]:
+            if value is None or value == '':
+                return None
+            return str(value).strip()
+
+        if target == 'decision_table':
+            entries_raw = payload.get('entries') or []
+            entries: List[Dict[str, Any]] = []
+            for index, raw in enumerate(entries_raw if isinstance(entries_raw, list) else []):
+                if not isinstance(raw, dict):
+                    entries.append({'seq': index + 1, 'condition_json': '',
+                                    'output_json': '', 'enabled': True})
+                    continue
+                seq = raw.get('seq')
+                seq_value: Any = index + 1 if seq in (None, '') else _to_int(seq)
+                condition_raw = raw.get('condition_json', raw.get('condition'))
+                output_raw = raw.get('output_json', raw.get('output'))
+                condition_text = self._canonical_json_or_raw(condition_raw, normalize_ast=True)
+                output_text = self._canonical_json_or_raw(output_raw, normalize_ast=False)
+                enabled = raw.get('is_enabled', raw.get('enabled', True))
+                if isinstance(enabled, str):
+                    enabled = enabled.strip().lower() not in ('', '0', 'false', 'no', 'off')
+                entries.append({
+                    'seq': seq_value,
+                    'condition_json': condition_text,
+                    'output_json': output_text,
+                    'enabled': bool(enabled),
+                    'effective_from': _text(raw.get('effective_from')),
+                    'effective_to': _text(raw.get('effective_to')),
+                })
+            return {
+                'code': _text(payload.get('code')) or '',
+                'name': _text(payload.get('name')) or '',
+                'object_id': _text(payload.get('object_id')) or '',
+                'decision_type': _text(payload.get('decision_type')) or '',
+                'hit_policy': _text(payload.get('hit_policy')) or 'first',
+                'version': _text(payload.get('version')),
+                'effective_from': _text(payload.get('effective_from')),
+                'effective_to': _text(payload.get('effective_to')),
+                'description': _text(payload.get('description')),
+                'entries': entries,
+            }
+
+        deps_raw = payload.get('dependencies') or []
+        dependencies: List[Dict[str, Any]] = []
+        for index, raw in enumerate(deps_raw if isinstance(deps_raw, list) else []):
+            if not isinstance(raw, dict):
+                continue
+            seq = raw.get('seq')
+            seq_value = _to_int(seq) if seq not in (None, '') else index + 1
+            dependencies.append({
+                'seq': seq_value,
+                'depends_on_key': _text(raw.get('depends_on_key')) or '',
+            })
+        return {
+            'key': _text(payload.get('key')) or '',
+            'name': _text(payload.get('name')) or '',
+            'source_kind': _text(payload.get('source_kind')) or '',
+            'source_table_code': _text(payload.get('source_table_code')),
+            'source_object_id': _text(payload.get('source_object_id')),
+            'source_rule_type': _text(payload.get('source_rule_type')),
+            'source_rule_key_prefix': _text(payload.get('source_rule_key_prefix')),
+            'version': _text(payload.get('version')),
+            'effective_from': _text(payload.get('effective_from')),
+            'effective_to': _text(payload.get('effective_to')),
+            'owner': _text(payload.get('owner')),
+            'description': _text(payload.get('description')),
+            'dependencies': dependencies,
+        }
+
+    @staticmethod
+    def _canonical_json_or_raw(value: Any, *, normalize_ast: bool) -> str:
+        if value is None or value == '':
+            return ''
+        if isinstance(value, (dict, list)):
+            parsed: Any = value
+        else:
+            text = str(value).strip()
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError):
+                return text
+        if normalize_ast:
+            try:
+                from meta.core.rule_predicate import normalize_condition
+                parsed = normalize_condition(parsed)
+            except ValueError:
+                pass
+        try:
+            return json.dumps(parsed, ensure_ascii=False, sort_keys=True,
+                              separators=(',', ':'))
+        except (TypeError, ValueError):
+            return str(parsed)
+
     def _normalize(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         spec = self._spec(target)
         if target == 'contract_clause_rule':
             return self._normalize_clause_rule(payload)
+        if target in ('decision_table', 'decision_definition'):
+            return self._normalize_decision(target, payload)
         data: Dict[str, Any] = {}
         for field in spec['key_fields']:
             data[field] = _to_int(payload.get(field))
@@ -584,7 +900,21 @@ class RuleConfigPublishService:
 
     def _load(self, target: str, row_id: Any) -> Optional[Dict[str, Any]]:
         spec = self._spec(target)
-        return self._one(f"SELECT * FROM {spec['table']} WHERE id = ?", (row_id,))
+        row = self._one(f"SELECT * FROM {spec['table']} WHERE id = ?", (row_id,))
+        if row is None:
+            return None
+        if spec.get('aggregate'):
+            child_table = spec.get('child_table')
+            fk = spec.get('child_fk')
+            children_field = spec.get('children_field') or 'entries'
+            try:
+                children = self._scoped_query(
+                    f"SELECT * FROM {child_table} WHERE {fk} = ? "
+                    f"ORDER BY seq ASC, id ASC", (row_id,)) or []
+            except Exception:  # noqa: BLE001
+                children = []
+            row[children_field] = [dict(item) for item in children]
+        return row
 
     def _one(self, sql: str, params: tuple) -> Optional[Dict[str, Any]]:
         rows = self._scoped_query(sql, params) or []
@@ -607,6 +937,10 @@ class RuleConfigPublishService:
     def _rule_key(self, target: str, row: Dict[str, Any]) -> str:
         if target == 'contract_clause_rule':
             return str(row.get('rule_key') or '')
+        if target == 'decision_table':
+            return str(row.get('code') or '')
+        if target == 'decision_definition':
+            return str(row.get('key') or '')
         if target == 'control_parameter_value':
             code = self._param_code(row.get('control_parameter_id'))
             return control_parameter_value_key(code, row)
@@ -702,11 +1036,15 @@ class RuleConfigPublishService:
             from meta.services.contract_clause_rule_service import (
                 invalidate_effective_rules_cache,
             )
+            from meta.core.decision_table_compiler import (
+                invalidate_decision_table_cache,
+            )
 
             get_control_parameter_resolver().invalidate()
             get_line_type_resolver().invalidate()
             invalidate_simulate_cache()
             invalidate_effective_rules_cache()
+            invalidate_decision_table_cache()
         except Exception as e:  # noqa: BLE001
             logger.warning('规则配置缓存失效失败: %s', e)
 

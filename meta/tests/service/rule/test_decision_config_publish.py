@@ -1,0 +1,226 @@
+# -*- coding: utf-8 -*-
+"""M4/M5 决策表与命名决策的配置发布闭环（临时 SQLite，不碰主库）。"""
+import sqlite3
+
+import pytest
+
+from meta.core.datasource import get_data_source
+from meta.core.db_path import get_meta_db_path
+from meta.core.decision_runtime import DecisionRuntime
+from meta.services.decision_table_service import DecisionTableService
+from meta.services.rule_config_publish_service import (
+    RuleConfigError,
+    RuleConfigPublishService,
+)
+from meta.migrations import (
+    v605__decision_table_tables as v605,
+    v606__decision_definition_tables as v606,
+)
+
+pytestmark = pytest.mark.integration
+
+_MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
+
+
+def _make_service(tmp_path):
+    db_path = tmp_path / 'decision_config.db'
+    main = sqlite3.connect(str(get_meta_db_path()))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for name in _MAIN_TABLES:
+            row = main.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (name,)).fetchone()
+            assert row, f'主库缺少表 {name}'
+            conn.execute(row[0])
+        for ddl in v605.TABLE_DDL.values():
+            conn.execute(ddl)
+        for sql in v605.INDEX_SQLS:
+            conn.execute(sql)
+        for ddl in v606.TABLE_DDL.values():
+            conn.execute(ddl)
+        for sql in v606.INDEX_SQLS:
+            conn.execute(sql)
+        conn.commit()
+    finally:
+        conn.close()
+        main.close()
+    ds = get_data_source('sqlite', database=str(db_path))
+    return ds, RuleConfigPublishService(data_source=ds)
+
+
+def _table_payload(code='expense_limit_table', threshold=100,
+                   version='v1', code_output='LIMIT_V1'):
+    return {
+        'code': code,
+        'name': '费用限额校验',
+        'object_id': 'contract_obligation',
+        'decision_type': 'validation',
+        'hit_policy': 'first',
+        'version': version,
+        'entries': [{
+            'seq': 1,
+            'condition': {'field': 'amount', 'op': '>=', 'value': threshold},
+            'output': {
+                'severity': 'error',
+                'message': '超过限额',
+                'disposition': 'block',
+                'code': code_output,
+            },
+        }],
+    }
+
+
+def _definition_payload(key='approval.expense_threshold', **overrides):
+    payload = {
+        'key': key,
+        'name': '费用审批阈值',
+        'source_kind': 'decision_table',
+        'source_table_code': 'expense_limit_table',
+        'version': 'v1',
+        'dependencies': [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_decision_table_draft_publish_simulate_rollback(tmp_path):
+    ds, service = _make_service(tmp_path)
+
+    with pytest.raises(RuleConfigError) as exc:
+        bad = _table_payload()
+        bad['decision_type'] = 'unknown'
+        service.save_draft('decision_table', bad)
+    assert 'decision_type 必须是' in str(exc.value)
+
+    draft = service.save_draft('decision_table', _table_payload())
+    assert draft['status'] == 'draft'
+    assert draft['rule_key'] == 'expense_limit_table'
+    assert draft['row']['entries'][0]['condition_json']
+    assert draft['row']['entries'][0]['output_json']
+
+    published = service.publish('decision_table',
+                                {'code': 'expense_limit_table'})
+    assert published['status'] == 'active'
+    assert published['row']['entries']
+
+    table_service = DecisionTableService(data_source=ds)
+    hit = table_service.evaluate('expense_limit_table', {'amount': 150})
+    assert hit['ok'] is True
+    assert hit['final']['matched'] is True
+    assert hit['decision'] == 'blocked'
+    assert hit['decisions'][0]['findings'][0]['code'] == 'LIMIT_V1'
+    assert hit['row_order'] == 'seq ASC, id ASC'
+
+    miss = table_service.evaluate('expense_limit_table', {'amount': 50})
+    assert miss['final']['matched'] is False
+    assert miss['unmatched_reason'] == 'no_entry_matched'
+
+    # 草稿 v2：阈值 200；试算 baseline/draft diff
+    draft_v2 = service.save_draft(
+        'decision_table',
+        _table_payload(threshold=200, version='v2', code_output='LIMIT_V2'))
+    assert draft_v2['status'] == 'draft'
+    simulated = table_service.simulate(
+        'expense_limit_table', record={'amount': 150}, config_mode='both')
+    assert simulated['config_mode'] == 'both'
+    assert simulated['baseline']['decision'] == 'blocked'
+    assert simulated['draft']['final']['matched'] is False
+    assert simulated['diff']
+    assert simulated['source_version'] == 'v2'
+
+    discarded = service.discard_draft('decision_table:expense_limit_table')
+    assert discarded['status'] == 'discarded'
+    with pytest.raises(Exception):
+        table_service.simulate(
+            'expense_limit_table', record={'amount': 150},
+            config_mode='draft')
+
+    # 发布 v2 后回滚到 v1
+    service.save_draft(
+        'decision_table',
+        _table_payload(threshold=200, version='v2', code_output='LIMIT_V2'))
+    v2 = service.publish('decision_table', {'code': 'expense_limit_table'})
+    assert v2['status'] == 'active'
+    assert table_service.evaluate(
+        'expense_limit_table', {'amount': 150})['final']['matched'] is False
+
+    from meta.core.decision_table_compiler import cached_table
+    assert table_service.get_compiled('expense_limit_table')
+    assert cached_table('expense_limit_table') is not None
+    rolled = service.rollback('decision_table', {
+        'rule_key': 'decision_table:expense_limit_table'})
+    assert rolled['status'] == 'active'
+    assert rolled['restored'] == 1
+    assert cached_table('expense_limit_table') is None
+
+    restored = table_service.evaluate(
+        'expense_limit_table', {'amount': 150})
+    assert restored['final']['matched'] is True
+    assert restored['decisions'][0]['findings'][0]['code'] == 'LIMIT_V1'
+
+    history = service.history(
+        target='decision_table',
+        rule_key='decision_table:expense_limit_table')
+    actions = {item['action'] for item in history['items']}
+    assert {'SAVE', 'PUBLISH', 'ROLLBACK'} <= actions
+
+
+def test_decision_definition_validation_publish_runtime_and_trace(tmp_path):
+    ds, service = _make_service(tmp_path)
+    service.save_draft('decision_table', _table_payload())
+    service.publish('decision_table', {'code': 'expense_limit_table'})
+
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_definition', _definition_payload(
+            source_kind='rule_set'))
+    assert 'DECISION_SOURCE_INVALID' in str(exc.value)
+
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_definition', _definition_payload(
+            source_kind='rule_set', source_table_code=None,
+            source_object_id='contract_obligation',
+            source_rule_type='validation',
+            source_rule_key_prefix='rule:'))
+    assert '必须且只能填一个' in str(exc.value)
+
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_definition', _definition_payload(
+            source_object_id='contract_obligation'))
+    assert '不得填写 rule_set 列' in str(exc.value)
+
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_definition', _definition_payload(
+            dependencies=[{'depends_on_key': 'missing.decision'}]))
+    assert 'DECISION_DEP_UNKNOWN' in str(exc.value)
+
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_definition', _definition_payload(
+            dependencies=[{'depends_on_key': 'approval.expense_threshold'}]))
+    assert 'DECISION_DEP_CYCLE' in str(exc.value)
+
+    draft = service.save_draft('decision_definition', _definition_payload())
+    assert draft['status'] == 'draft'
+    published = service.publish(
+        'decision_definition', {'key': 'approval.expense_threshold'})
+    assert published['status'] == 'active'
+
+    runtime = DecisionRuntime(ds=ds)
+    result = runtime.evaluate(
+        'approval.expense_threshold', {'amount': 150})
+    assert result['matched'] is True
+    assert result['outputs']['code'] == 'LIMIT_V1'
+    miss = runtime.evaluate('approval.expense_threshold', {'amount': 50})
+    assert miss['matched'] is False
+
+    from meta.core.rule_trace_service import RuleTraceService
+
+    trace = RuleTraceService().build(
+        'contract_obligation', data={'amount': 150},
+        scenarios=['decision_table', 'decision_definition'],
+        data_source=ds)
+    by_scenario = {node['scenario']: node for node in trace['scenarios']}
+    assert by_scenario['decision_table']['decision'] == 'applied'
+    assert by_scenario['decision_definition']['decision'] == 'applied'
+    assert by_scenario['decision_definition']['detail']['definitions'][0]['key'] \
+        == 'approval.expense_threshold'

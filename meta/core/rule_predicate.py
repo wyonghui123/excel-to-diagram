@@ -23,9 +23,9 @@ OPERATOR_ALIASES: Dict[str, str] = {
     '=': 'eq', '==': 'eq', 'eq': 'eq',
     '!=': 'ne', '<>': 'ne', 'ne': 'ne',
     '>': 'gt', 'gt': 'gt',
-    '>=': 'ge', 'ge': 'ge',
+    '>=': 'ge', 'ge': 'ge', 'gte': 'ge',
     '<': 'lt', 'lt': 'lt',
-    '<=': 'le', 'le': 'le',
+    '<=': 'le', 'le': 'le', 'lte': 'le',
     'in': 'in',
     'not_in': 'not_in', 'not in': 'not_in',
     'between': 'between',
@@ -36,9 +36,18 @@ OPERATOR_ALIASES: Dict[str, str] = {
     'contains': 'contains',
 }
 
+#: 规范运算符集合（由别名表派生，唯一真源仍是本模块）。
+OPERATORS = frozenset(OPERATOR_ALIASES.values())
+
 #: 组合节点判定：只有带 children / conditions 的字典才是组合节点，
 #: 审批条件行自带的 ``logic`` / ``group_no`` 列不参与（R2 单层 AND）。
 _COMPOSITE_KEYS = ('children', 'conditions')
+COMPOSITE_LOGICS = frozenset({'and', 'or', 'not'})
+
+#: 条件校验错误码（稳定，供加载期校验与发布门禁引用）。
+CONDITION_INVALID = 'RULE_CONDITION_INVALID'
+OPERATOR_INVALID = 'RULE_OPERATOR_INVALID'
+FACT_UNKNOWN = 'RULE_FACT_UNKNOWN'
 
 
 @dataclass
@@ -63,7 +72,10 @@ def _text(value: Any) -> str:
 
 
 def condition_target(condition: Mapping[str, Any]) -> Any:
-    """取条件期望值：value_number > value_json > value_text。"""
+    """取条件期望值：value_number > value_json > value_text > value。
+
+    前三者保留历史落库列优先级；规范 AST 使用 ``value`` 键作为兜底。
+    """
     if condition.get('value_number') is not None:
         return condition.get('value_number')
     raw_json = condition.get('value_json')
@@ -72,7 +84,50 @@ def condition_target(condition: Mapping[str, Any]) -> Any:
             return json.loads(raw_json)
         except (TypeError, ValueError):
             return raw_json
-    return condition.get('value_text')
+    if condition.get('value_text') is not None:
+        return condition.get('value_text')
+    return condition.get('value')
+
+
+def resolve_fact(record: Mapping[str, Any], field_id: str,
+                 context: Any = None) -> Any:
+    """读取条件事实；默认 ``record.get``，``decisions.*`` 走受控解析。
+
+    M5 命名决策输出以 ``decisions.<key>.<field>`` 暴露：调用方可传
+    ``context``（映射含 ``decision_resolver`` 或对象带同名可调用属性），
+    也支持 ``record`` 已嵌套 ``{'decisions': {...}}`` 的结构。
+    不允许任意属性访问或表达式求值。
+    """
+    if isinstance(field_id, str) and field_id.startswith('decisions.'):
+        resolver = None
+        if isinstance(context, Mapping):
+            resolver = context.get('decision_resolver')
+        elif context is not None:
+            resolver = getattr(context, 'decision_resolver', None)
+        if callable(resolver):
+            return resolver(field_id)
+        parts = field_id.split('.')
+        if not isinstance(record, Mapping):
+            return None
+        decisions = record.get('decisions')
+        if not isinstance(decisions, Mapping):
+            return None
+        rest = parts[1:]
+        # decision_key 自身可含 '.'（如 approval.expense_threshold），
+        # 以最长可匹配 key 为准，剩余路径视为输出字段路径。
+        for split in range(len(rest), 0, -1):
+            key = '.'.join(rest[:split])
+            if key not in decisions:
+                continue
+            current: Any = decisions[key]
+            for part in rest[split:]:
+                if isinstance(current, Mapping) and part in current:
+                    current = current[part]
+                else:
+                    return None
+            return current
+        return None
+    return record.get(field_id)
 
 
 def _eq(actual: Any, target: Any) -> bool:
@@ -185,12 +240,13 @@ def _is_composite(node: Any) -> bool:
     return isinstance(node, Mapping) and any(key in node for key in _COMPOSITE_KEYS)
 
 
-def evaluate(record: Mapping[str, Any], node: Any) -> PredicateResult:
+def evaluate(record: Mapping[str, Any], node: Any,
+             context: Any = None) -> PredicateResult:
     """求值一个条件节点（原子 / 列表 / and-or-not 组合），并返回 explain。"""
     if node is None:
         return PredicateResult(True, [])
     if isinstance(node, (list, tuple)):
-        return _evaluate_group(record, node, 'and')
+        return _evaluate_group(record, node, 'and', context)
     if not isinstance(node, Mapping):
         logger.warning('[predicate] 非法条件节点类型 %s，按不命中处理',
                        type(node).__name__)
@@ -203,20 +259,20 @@ def evaluate(record: Mapping[str, Any], node: Any) -> PredicateResult:
         children = list(raw_children or [])
         logic = str(node.get('logic') or node.get('op') or 'and').strip().lower()
         if logic == 'not':
-            inner = _evaluate_group(record, children, 'and')
+            inner = _evaluate_group(record, children, 'and', context)
             return PredicateResult(not inner.passed, inner.explain)
         if logic not in ('and', 'or'):
             logger.warning('[predicate] 未知组合逻辑 %s，按不命中处理', logic)
             return PredicateResult(False, [])
-        return _evaluate_group(record, children, logic)
+        return _evaluate_group(record, children, logic, context)
 
-    return _evaluate_atom(record, node)
+    return _evaluate_atom(record, node, context)
 
 
 def _evaluate_group(record: Mapping[str, Any], children: Iterable[Any],
-                    logic: str) -> PredicateResult:
+                    logic: str, context: Any = None) -> PredicateResult:
     """组合节点：全部求值后再聚合，保证 explain 完整且顺序稳定。"""
-    results = [evaluate(record, child) for child in children]
+    results = [evaluate(record, child, context) for child in children]
     explain: List[Dict[str, Any]] = []
     for result in results:
         explain.extend(result.explain)
@@ -226,15 +282,16 @@ def _evaluate_group(record: Mapping[str, Any], children: Iterable[Any],
 
 
 def _evaluate_atom(record: Mapping[str, Any],
-                   condition: Mapping[str, Any]) -> PredicateResult:
+                   condition: Mapping[str, Any],
+                   context: Any = None) -> PredicateResult:
     field_id = _text(condition.get('field_id', condition.get('field')))
     if not field_id:
         return PredicateResult(False, [])
     operator = normalize_operator(condition.get('operator', condition.get('op')))
     target = condition_target(condition)
-    actual = record.get(field_id)
+    actual = resolve_fact(record, field_id, context)
     passed = _match_atom(actual, operator, target)
-    if operator not in set(OPERATOR_ALIASES.values()):
+    if operator not in OPERATORS:
         logger.warning('[predicate] 未知条件操作符 %s（policy=%s field=%s），按不命中处理',
                        operator, condition.get('policy_id'), field_id)
     return PredicateResult(passed, [{
@@ -247,6 +304,112 @@ def _evaluate_atom(record: Mapping[str, Any],
 
 
 def evaluate_conditions(record: Mapping[str, Any],
-                        conditions: Iterable[Mapping[str, Any]]) -> PredicateResult:
+                        conditions: Iterable[Mapping[str, Any]],
+                        context: Any = None) -> PredicateResult:
     """审批条件行列表：单层 AND（R2），全部求值以生成完整 explain。"""
-    return evaluate(record, list(conditions or []))
+    return evaluate(record, list(conditions or []), context)
+
+
+def normalize_condition(node: Any) -> Any:
+    """把结构化条件归一为规范 AST：``{field, op, value}`` / ``{logic, children}``。
+
+    - 列表 -> ``{'logic': 'and', 'children': [...]}``；
+    - ``field_id/field``、``operator/op``、``conditions/children`` 归一；
+    - ``value_number/value_json/value_text/value`` 统一写入 ``value``；
+    - 不修改原节点；非映射/列表节点抛 ``ValueError``。
+    """
+    if node is None:
+        return None
+    if isinstance(node, (list, tuple)):
+        return {'logic': 'and',
+                'children': [normalize_condition(child) for child in node]}
+    if not isinstance(node, Mapping):
+        raise ValueError('条件节点必须是映射或列表，实际 %s' % type(node).__name__)
+    if _is_composite(node):
+        raw_children = node.get('children')
+        if raw_children is None:
+            raw_children = node.get('conditions')
+        if not isinstance(raw_children, (list, tuple)):
+            raise ValueError('组合节点 children 必须是列表')
+        logic = str(node.get('logic') or node.get('op') or 'and').strip().lower()
+        return {'logic': logic,
+                'children': [normalize_condition(child) for child in raw_children]}
+    field_id = _text(node.get('field_id', node.get('field')))
+    if not field_id:
+        raise ValueError('原子条件缺少 field/field_id')
+    operator = normalize_operator(node.get('operator', node.get('op')))
+    return {'field': field_id, 'op': operator, 'value': condition_target(node)}
+
+
+def validate_condition(node: Any,
+                       allowed_fields: Any = None) -> List[Dict[str, str]]:
+    """校验结构化条件节点，返回稳定错误码列表（空列表=合法）。
+
+    错误码：
+      - ``RULE_CONDITION_INVALID``：节点结构非法、组合 logic 非法/children 为空；
+      - ``RULE_OPERATOR_INVALID``：运算符不在规范词表；
+      - ``RULE_FACT_UNKNOWN``：``allowed_fields`` 提供且字段不在白名单。
+
+    ``None`` 与空列表保持现有“空条件=通过”语义，不报错。
+    """
+    errors: List[Dict[str, str]] = []
+    allowed = None if allowed_fields is None else set(allowed_fields)
+    if node is None:
+        return errors
+    if isinstance(node, (list, tuple)):
+        if not node:
+            return errors
+        for index, child in enumerate(node):
+            errors.extend(_validate_condition_node(child, index, allowed))
+        return errors
+    errors.extend(_validate_condition_node(node, None, allowed))
+    return errors
+
+
+def _validate_condition_node(node: Any, index: Any, allowed: Any) -> List[Dict[str, str]]:
+    errors: List[Dict[str, str]] = []
+    where = '' if index is None else '[%s]' % index
+    if not isinstance(node, Mapping):
+        return [{'code': CONDITION_INVALID,
+                 'message': '条件节点%s必须是映射，实际 %s' % (where, type(node).__name__)}]
+    if _is_composite(node):
+        raw_children = node.get('children')
+        if raw_children is None:
+            raw_children = node.get('conditions')
+        logic = str(node.get('logic') or node.get('op') or 'and').strip().lower()
+        if logic not in COMPOSITE_LOGICS:
+            errors.append({
+                'code': CONDITION_INVALID,
+                'message': '未知组合逻辑 %r（可选 %s）' % (logic, sorted(COMPOSITE_LOGICS)),
+            })
+        if not isinstance(raw_children, (list, tuple)):
+            errors.append({
+                'code': CONDITION_INVALID,
+                'message': '组合节点 children 必须是列表',
+            })
+            return errors
+        if not raw_children:
+            errors.append({
+                'code': CONDITION_INVALID,
+                'message': '组合节点 children 不能为空',
+            })
+        for child_index, child in enumerate(raw_children):
+            errors.extend(_validate_condition_node(child, child_index, allowed))
+        return errors
+    field_id = _text(node.get('field_id', node.get('field')))
+    if not field_id:
+        errors.append({'code': CONDITION_INVALID,
+                       'message': '原子条件缺少 field/field_id'})
+    elif allowed is not None and field_id not in allowed:
+        errors.append({'code': FACT_UNKNOWN,
+                       'message': '字段 %r 不在事实白名单' % field_id})
+    raw_operator = node.get('operator', node.get('op'))
+    operator = normalize_operator(raw_operator)
+    if not str(raw_operator or '').strip():
+        errors.append({'code': OPERATOR_INVALID,
+                       'message': '原子条件缺少 op/operator'})
+    elif operator not in OPERATORS:
+        errors.append({'code': OPERATOR_INVALID,
+                       'message': '未知运算符 %r（可选 %s）'
+                                  % (operator, sorted(OPERATORS))})
+    return errors

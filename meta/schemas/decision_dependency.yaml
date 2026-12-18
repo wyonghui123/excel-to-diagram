@@ -1,0 +1,145 @@
+# 命名决策依赖（Decision Dependency）— decision_definition 的子表（spec-rule-model-evolution §9.5 / FR-006）
+#
+# 口径:
+#   ① 按 key 引用（depends_on_key），可建索引反查「谁依赖我」；
+#   ② 禁止 JSON 数组 depends_on；
+#   ③ 缺 key / 重复 / 成环 / 停用在加载或发布期失败。
+id: decision_dependency
+name: 命名决策依赖
+table_name: decision_dependencies
+tenancy: tenant
+description: 命名决策之间的显式依赖（DAG 边）
+parent_object: decision_definition
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: decision_id
+
+semantics:
+  meaning: 命名决策依赖
+  category: business_config
+
+deletion_policy:
+  id: cascade
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: decision_id
+    name: 所属决策
+    type: integer
+    db_column: decision_id
+    required: true
+    description: 所属命名决策定义
+    semantics:
+      meaning: 所属决策定义
+      display:
+        type: association
+        target_type: decision_definition
+        display_field: key
+    ui:
+      widget: select
+      relation: decision_definition
+      multiple: false
+
+  - id: depends_on_key
+    name: 依赖决策键
+    type: string
+    db_column: depends_on_key
+    required: true
+    max_length: 120
+    description: 被依赖的命名决策 key
+    semantics:
+      meaning: 依赖决策键
+      data_category: code
+    ui:
+      widget: input
+
+  - id: seq
+    name: 顺序
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 依赖注入顺序（升序）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 999999
+        decimal_places: 0
+    semantics:
+      meaning: 依赖顺序
+    ui:
+      widget: input
+
+indexes:
+  - fields: [decision_id, depends_on_key]
+    unique: true
+    name: uidx_decision_dependency_pair
+  - fields: [depends_on_key]
+    name: idx_decision_dependency_reverse
+
+relations:
+  - id: decision_dependency_to_definition
+    name: 所属决策
+    type: reference
+    target: decision_definition
+    source_field: decision_id
+    target_field: id
+    cardinality: N:1
+    description: 所属命名决策定义引用（真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 命名决策依赖
+    columns:
+      - field: depends_on_key
+        width: 220
+      - field: seq
+        width: 80
+        sortable: true
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: seq
+      order: asc
+  form:
+    title: 命名决策依赖
+    layout: vertical
+    sections:
+      - title: 依赖
+        columns:
+          - fields: [depends_on_key, seq]

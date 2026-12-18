@@ -30,6 +30,11 @@ from meta.core.rule_hit_policy import (
     DEFAULT_HIT_POLICY, order_by_sql, select, sort_key)
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
+from meta.core.decision_runtime import (
+    DecisionContext,
+    DecisionRuntime,
+    DecisionRuntimeError,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, now_iso
@@ -108,7 +113,12 @@ class DocumentApprovalResolver:
 
         # M3/FR-003：同一单据一张单一次会话，度量只算一次，多策略引用结果一致
         metrics = MetricSession(object_type, record_id, record, self._metrics)
-        policies = self._matched_policies(object_type, record, trigger_action, metrics)
+        # M5：命名决策在同一请求内求值一次（DecisionsContext 请求级缓存），
+        # 条件通过 decisions.<key>.<field> 受控路径读取。
+        decision_eval_context = self._decision_eval_context(object_type, record)
+        policies = self._matched_policies(
+            object_type, record, trigger_action, metrics,
+            decision_context=decision_eval_context)
         if not policies:
             return dict(empty, reason='no_policy')
 
@@ -137,7 +147,8 @@ class DocumentApprovalResolver:
             'conditions': matched_conditions,
             # FR-002：命中策略的逐条解释（field / op / expected / actual / passed）
             'conditions_explain': evaluate_conditions(
-                eval_record, matched_conditions).explain,
+                eval_record, matched_conditions,
+                context=decision_eval_context).explain,
             # FR-003：本次求值用到的派生度量（derived_cache=True，非事实源）
             'metrics': metrics.snapshot(),
             'resolved_at': now_iso(),
@@ -205,9 +216,75 @@ class DocumentApprovalResolver:
     # ------------------------------------------------------------------
     # 策略 / 条件（R1-R3）
     # ------------------------------------------------------------------
+    def _decision_eval_context(self, object_type: str,
+                               record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """M5：按对象构造命名决策请求级上下文（无定义时返回 None 保持旧行为）。"""
+        try:
+            runtime = DecisionRuntime(ds=self._ds)
+        except Exception:  # noqa: BLE001 - 旧库/测试替身无决策表
+            return None
+        active_keys = runtime.active_definition_keys()
+        if not active_keys:
+            return None
+        table_to_obj: Dict[str, str] = {}
+        try:
+            rows = self._ds.query(
+                'SELECT code, object_id FROM decision_tables '
+                "WHERE status = 'active'", [])
+            table_to_obj = {
+                str(row.get('code') or ''): str(row.get('object_id') or '')
+                for row in (rows or [])
+            }
+        except Exception:  # noqa: BLE001
+            table_to_obj = {}
+        applicable = []
+        for key in active_keys:
+            definition = runtime.definition(key) or {}
+            if isinstance(definition, dict):
+                source_object = definition.get('source_object_id')
+                table_code = definition.get('source_table_code')
+            else:
+                source_object = getattr(definition, 'source_object_id', None)
+                table_code = getattr(definition, 'source_table_code', None)
+            if source_object == object_type:
+                applicable.append(key)
+            elif table_code and table_to_obj.get(str(table_code)) == object_type:
+                applicable.append(key)
+        if not applicable:
+            return None
+        dc = DecisionContext()
+        for key in applicable:
+            # 依赖环/停用/未知 key 按规范错误码失败（拒绝审批）
+            runtime.evaluate(
+                key, record, decision_context=dc, now=datetime.now())
+        return {'decision_resolver': self._decision_resolver(dc)}
+
+    @staticmethod
+    def _decision_resolver(dc: DecisionContext):
+        def _resolve(field_id: str) -> Any:
+            if not isinstance(field_id, str) or not field_id.startswith('decisions.'):
+                return None
+            rest = field_id[len('decisions.'):]
+            parts = rest.split('.') if rest else []
+            results = dc.results
+            for split in range(len(parts), 0, -1):
+                key = '.'.join(parts[:split])
+                if key not in results:
+                    continue
+                current: Any = results[key]
+                for part in parts[split:]:
+                    if isinstance(current, dict) and part in current:
+                        current = current[part]
+                    else:
+                        return None
+                return current
+            return None
+        return _resolve
+
     def _matched_policies(self, object_type: str, record: Dict[str, Any],
                           trigger_action: str,
-                          metrics: Optional[MetricSession] = None
+                          metrics: Optional[MetricSession] = None,
+                          decision_context: Optional[Dict[str, Any]] = None
                           ) -> List[Tuple[int, Dict[str, Any], List[Dict[str, Any]]]]:
         rows = self._ds.query(
             'SELECT * FROM approval_policies '
@@ -226,7 +303,8 @@ class DocumentApprovalResolver:
                 # 条件 field_id 可以直接是注册表中的度量 code（FR-003）
                 eval_record = metrics.enrich(
                     record, [c.get('field_id') for c in conditions])
-            if not self._conditions_hold(eval_record, conditions):
+            if not self._conditions_hold(
+                    eval_record, conditions, context=decision_context):
                 continue
             hits.append((policy.get('id'), policy, conditions))
 
@@ -253,9 +331,10 @@ class DocumentApprovalResolver:
             'ORDER BY group_no ASC, id ASC', [policy_id])
 
     def _conditions_hold(self, record: Dict[str, Any],
-                         conditions: List[Dict[str, Any]]) -> bool:
+                         conditions: List[Dict[str, Any]],
+                         context: Optional[Dict[str, Any]] = None) -> bool:
         # R2：M3 只做单层 AND；求值统一走 rule_predicate（FR-001/FR-002）
-        return evaluate_conditions(record, conditions).passed
+        return evaluate_conditions(record, conditions, context=context).passed
 
     # 条件求值已统一到 meta.core.rule_predicate（FR-001/FR-002），此处不再重复实现。
 

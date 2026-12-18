@@ -29,6 +29,7 @@ NOT_INSTRUMENTED_SOURCES = _SCENARIO_NOT_INSTRUMENTED
 DERIVED_RULE_TYPES = (
     'control_parameter', 'line_type_assignment', 'doc_flow', 'approval', 'sourcing',
     'state_machine', 'numbering', 'reverse_contract',
+    'decision_table', 'decision_definition',
 )
 RULE_TYPES = tuple(item.value for item in RuleType) + DERIVED_RULE_TYPES
 
@@ -81,6 +82,16 @@ def sourcing_key(rule_code: Any) -> str:
 def numbering_key(sequence_code: Any) -> str:
     """编号序列的唯一身份键（只读目录来源 numbering）。"""
     return f'numbering:{sequence_code}'
+
+
+def decision_table_key(table_code: Any) -> str:
+    """决策表唯一身份键（目录 / 试算 / 发布审计共用）。"""
+    return f'decision_table:{table_code}'
+
+
+def decision_definition_key(decision_key: Any) -> str:
+    """命名决策定义唯一身份键。"""
+    return f'decision_definition:{decision_key}'
 
 
 def split_key(rule_key: Optional[str]) -> Optional[Tuple[str, str]]:

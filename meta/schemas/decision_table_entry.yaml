@@ -1,0 +1,203 @@
+# 决策表行（Decision Table Entry）— decision_table 的附属明细（spec-rule-model-evolution §9.4 / FR-005）
+#
+# 口径:
+#   ① condition_json 必须通过 rule_predicate.normalize_condition/validate_condition；
+#   ② output_json 按表头 decision_type 校验并构造 typed decision；
+#   ③ 行序固定 seq ASC, id ASC；与表头生效窗口叠加。
+id: decision_table_entry
+name: 决策表行
+table_name: decision_table_entries
+tenancy: tenant
+description: 决策表的一行（条件 AST + typed output）
+parent_object: decision_table
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: table_id
+
+semantics:
+  meaning: 决策表行
+  category: business_config
+
+deletion_policy:
+  id: cascade
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: table_id
+    name: 所属决策表
+    type: integer
+    db_column: table_id
+    required: true
+    description: 所属决策表头
+    semantics:
+      meaning: 所属决策表
+      display:
+        type: association
+        target_type: decision_table
+        display_field: name
+    ui:
+      widget: select
+      relation: decision_table
+      multiple: false
+
+  - id: seq
+    name: 序号
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 行序（升序，同表唯一）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 999999
+        decimal_places: 0
+    semantics:
+      meaning: 行序号
+      filterable: true
+      filter_type: number
+      filter_label: 序号
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: condition_json
+    name: 条件 AST
+    type: json
+    db_column: condition_json
+    required: true
+    description: 规范谓词 AST JSON（rule_predicate 兼容形状）
+    semantics:
+      meaning: 行命中条件（规范 AST）
+    ui:
+      widget: textarea
+
+  - id: output_json
+    name: 输出
+    type: json
+    db_column: output_json
+    required: true
+    description: typed output JSON（按表头 decision_type 校验）
+    semantics:
+      meaning: 命中后的决策输出
+    ui:
+      widget: textarea
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: enabled
+    required: true
+    default: true
+    description: 停用行不参与求值
+    semantics:
+      meaning: 是否启用
+    ui:
+      widget: switch
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 行级生效起始日；与表头窗口叠加
+    semantics:
+      meaning: 行生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 行级失效日；与表头窗口叠加
+    semantics:
+      meaning: 行失效日
+    ui:
+      widget: date
+
+indexes:
+  - fields: [table_id, seq]
+    unique: true
+    name: uidx_decision_table_entry_seq
+  - fields: [table_id]
+    name: idx_decision_table_entry_table
+
+relations:
+  - id: decision_table_entry_to_table
+    name: 所属决策表
+    type: reference
+    target: decision_table
+    source_field: table_id
+    target_field: id
+    cardinality: N:1
+    description: 所属决策表引用（真外键，级联删除）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 决策表行
+    columns:
+      - field: seq
+        width: 80
+        sortable: true
+      - field: condition_json
+        width: 260
+      - field: output_json
+        width: 260
+      - field: is_enabled
+        width: 80
+      - field: effective_from
+        width: 110
+      - field: effective_to
+        width: 110
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: seq
+      order: asc
+  form:
+    title: 决策表行
+    layout: vertical
+    sections:
+      - title: 条件与输出
+        columns:
+          - fields: [seq, is_enabled]
+          - fields: [condition_json]
+          - fields: [output_json]
+          - fields: [effective_from, effective_to]
