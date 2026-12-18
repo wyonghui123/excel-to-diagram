@@ -87,18 +87,28 @@ class MasterDataBoundaryTest(unittest.TestCase):
                          'masterdata.warehouse')
 
     def test_rate_family_four_objects_kept_separate(self):
-        rate_ids = ['rate_table', 'rate_record', 'rate_type', 'rate_card']
+        first_batch = ['rate_table', 'rate_record', 'rate_type', 'rate_card']
         tables = set()
-        for oid in rate_ids:
+        for oid in first_batch:
             row = self.registry[oid]
             self.assertEqual(row['domain'], 'finance')
             self.assertEqual(row['owner'], 'masterdata.finance')
             tables.add(row['table_name'])
         self.assertEqual(len(tables), 4)
+        # S5 四套费率对象均存在且各自独立表，不合并为第五套通用费率表
+        family = first_batch + [
+            'rate_card_line', 'resource_rate', 'piece_rate_rule']
+        family_tables = {oid: _raw(oid).get('table_name') for oid in family}
+        for oid in family:
+            self.assertIn(oid, self.by_id)
+            self.assertTrue(family_tables[oid], oid)
+        self.assertEqual(len(set(family_tables.values())), len(family))
         card = _raw('rate_card')
         record = _raw('rate_record')
         # 费率卡与运价记录不同表、不互写
         self.assertNotEqual(card.get('table_name'), record.get('table_name'))
+        self.assertNotEqual(card.get('table_name'),
+                            _raw('rate_card_line').get('table_name'))
         self.assertEqual(self.registry['rate_table']['bo_type'], 'config')
         self.assertEqual(self.registry['rate_record']['bo_type'], 'config')
         self.assertEqual(self.registry['rate_type']['bo_type'], 'config')
@@ -124,6 +134,14 @@ class MasterDataBoundaryTest(unittest.TestCase):
         op_fields = _field_ids(op)
         self.assertNotIn('required_skill_id', op_fields)
         self.assertNotIn('min_level', op_fields)
+        # 人员持证唯一真源 person_skill，独立于 skill/skill_requirement
+        person_skill = _raw('person_skill')
+        self.assertTrue(person_skill.get('table_name'))
+        self.assertEqual(len({
+            _raw('skill').get('table_name'),
+            skill_req.get('table_name'),
+            person_skill.get('table_name'),
+        }), 3)
         self.assertEqual(self.registry['skill']['owner'], 'masterdata.manufacturing')
         self.assertEqual(self.registry['skill_requirement']['owner'],
                          'masterdata.manufacturing')
@@ -131,20 +149,36 @@ class MasterDataBoundaryTest(unittest.TestCase):
         self.assertTrue(self.registry['skill_requirement']['ui_view_config'])
 
     def test_calendar_shift_family_not_merged(self):
-        ids = ['calendar', 'calendar_shift', 'shift', 'resource_availability']
-        tables = {oid: _raw(oid).get('table_name') for oid in ids}
+        registered = ['calendar', 'calendar_shift', 'shift']
+        other = ['resource_availability', 'attendance_shift_pattern',
+                 'employee_shift_assignment', 'store_calendar']
+        ids = registered + other
+        tables = {oid: _raw(
+            'store_calendars' if oid == 'store_calendar' else oid
+        ).get('table_name') for oid in ids}
         self.assertEqual(len(set(tables.values())), len(ids))
-        for oid in ('calendar', 'calendar_shift', 'shift'):
+        for oid in registered:
             self.assertTrue(self.registry[oid]['owner'].startswith('masterdata.'))
+        self.assertTrue(self.registry['store_calendar']['ui_view_config'])
+        self.assertEqual(self.registry['store_calendar']['owner'],
+                         'masterdata.retail')
 
     def test_qualification_family_kept_per_domain(self):
         files = sorted(p.stem for p in SCHEMAS_DIR.glob('*qualification*.yaml'))
         self.assertIn('supplier_qualification', files)
         self.assertIn('carrier_qualification', files)
+        for hcm in ('qualification_def', 'qualification_evidence',
+                    'qualification_holding', 'qualification_requirement',
+                    'qualification_verification'):
+            self.assertIn(hcm, files)
         tables = {stem: _raw(stem).get('table_name') for stem in files}
         self.assertEqual(len(set(tables.values())), len(files))
         self.assertEqual(self.registry['supplier_qualification']['domain'], 'party')
         self.assertEqual(self.registry['carrier_qualification']['domain'], 'transport')
+        for hcm in ('qualification_def', 'qualification_evidence',
+                    'qualification_holding', 'qualification_requirement',
+                    'qualification_verification'):
+            self.assertIn(hcm, self.by_id)
 
     def test_reason_code_boundary(self):
         reason = _raw('reason_code')
@@ -154,6 +188,16 @@ class MasterDataBoundaryTest(unittest.TestCase):
         lock_code = _raw('lock_code')
         # 域内硬枚举不并入全局 reason_code
         self.assertNotEqual(lock_code.get('table_name'), reason.get('table_name'))
+        # 不存在第二张全局原因码字典表（absence_reason 为域内枚举）
+        reason_tables = []
+        for path in SCHEMAS_DIR.glob('*reason*.yaml'):
+            raw = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+            table = raw.get('table_name')
+            if table and table != lock_code.get('table_name'):
+                reason_tables.append((path.stem, table))
+        self.assertIn(('reason_code', reason.get('table_name')), reason_tables)
+        absence = _raw('absence_reason')
+        self.assertNotEqual(absence.get('table_name'), reason.get('table_name'))
         self.assertEqual(self.registry['reason_code']['sharing'], 'shared')
         self.assertEqual(self.registry['reason_code']['owner'], 'masterdata.platform')
         self.assertEqual(self.registry['lock_code']['owner'], 'masterdata.location')
