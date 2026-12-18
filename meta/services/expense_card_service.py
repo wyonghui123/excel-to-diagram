@@ -387,8 +387,16 @@ def claim_transaction(ds, txn_id: int, claim_id: Any, line_id: Any,
                       (int(claim_id),), TABLE_CLAIM)
     if not claim:
         fail('expense_claim_not_found', '报销单不存在: %s' % claim_id, 404)
-    if claim.get('status') not in ('draft', 'returned'):
-        fail('expense_claim_not_editable', '仅草稿/退回状态可修改报销明细')
+    from meta.services.document_state_service import (
+        DocumentStateError,
+        assert_editable,
+    )
+    try:
+        assert_editable(ds, 'expense_claim', int(claim_id), table=TABLE_CLAIM)
+    except DocumentStateError as exc:
+        raise ExpenseError('expense_claim_not_editable',
+                           '仅草稿/退回状态可修改报销明细' if exc.code == 'E_STATE_NOT_EDITABLE'
+                           else exc.message, 422)
     line = fetch_one(ds, 'SELECT * FROM %s WHERE id = ?' % TABLE_LINE,
                      (int(line_id),), TABLE_LINE)
     if not line or int(line.get('claim_id') or 0) != int(claim_id):
@@ -410,7 +418,7 @@ def claim_transaction(ds, txn_id: int, claim_id: Any, line_id: Any,
             'source_type': 'card',
             'corporate_card_transaction_id': int(txn_id),
         })
-        from meta.services.expense_service import recalculate_claim_totals
+        from meta.services.expense_projection_service import recalculate_claim_totals
 
         def _after_claim(_ds, _after, cid, lid):
             recalculate_claim_totals(_ds, int(cid))
@@ -457,7 +465,7 @@ def match_transaction(ds, txn_id: int, action: str = 'match',
                         'funding_source': 'employee_personal',
                     })
                     if line.get('claim_id'):
-                        from meta.services.expense_service import recalculate_claim_totals
+                        from meta.services.expense_projection_service import recalculate_claim_totals
                         recalculate_claim_totals(_ds, int(line['claim_id']))
 
         after = _txn_service(ds).transition(

@@ -1,0 +1,8 @@
+# 费控路由绑定豁免分类（EX-05）
+# 仅允许字段: method / rule / kind / reason / owner（禁止保存权限值）
+waivers:
+  - method: GET
+    rule: /api/v1/self/expenses/options
+    kind: read_only
+    reason: 自助报销建单下拉选项（字典读取，登录即可，无独立权限码）
+    owner: finance-expense

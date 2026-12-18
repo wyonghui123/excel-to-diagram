@@ -55,6 +55,7 @@ document:
   line_sequence:
     step: 10
   version_field: version
+  editable_states: [draft, returned]
   snapshot_fields: [claim_no, document_type_id, requester_employee_id, org_id,
                     currency_id, policy_snapshot, submitted_at]
 
@@ -67,7 +68,13 @@ approval:
   table: expense_claims
   amount_fields: [total_claimed_amount, total_approved_amount]
   title_field: claim_no
+  title_prefix: 费用报销单审批
   app_id: finance
+  approve_permission: expense_claim:approve
+  decision_actions:
+    approve: expense_claim.approve
+    reject: expense_claim.reject
+    return: expense_claim.return
 
 org_scope:
   mode: direct
@@ -176,121 +183,25 @@ transitions:
   - action: close
     from: [paid]
     to: closed
-
-rules:
-  - id: submit_expense_claim
-    name: 提交报销单
-    type: state_transition
-    action_ref: expense_claim:submit
-    state_field: status
-    from_states: [draft, returned]
-    to_state: submitted
-    triggers: [before_update]
-  - id: withdraw_expense_claim
-    name: 撤回报销单
-    type: state_transition
-    action_ref: expense_claim:withdraw
-    state_field: status
-    from_states: [submitted, pending_approval]
-    to_state: withdrawn
-    triggers: [before_update]
-  - id: return_expense_claim
-    name: 退回报销单
-    type: state_transition
-    action_ref: expense_claim:return
-    state_field: status
-    from_states: [pending_approval, audit_pending]
-    to_state: returned
-    triggers: [before_update]
-  - id: reject_expense_claim
-    name: 拒绝报销单
-    type: state_transition
-    action_ref: expense_claim:reject
-    state_field: status
-    from_states: [pending_approval, audit_pending]
-    to_state: rejected
-    triggers: [before_update]
-  - id: cancel_expense_claim
-    name: 取消报销单
-    type: state_transition
-    action_ref: expense_claim:cancel
-    state_field: status
-    from_states: [draft, submitted, withdrawn]
-    to_state: cancelled
-    triggers: [before_update]
-  - id: approve_expense_claim
-    name: 审批通过
-    type: state_transition
-    action_ref: expense_claim:approve
-    state_field: status
-    from_states: [pending_approval]
-    to_state: approved
-    triggers: [before_update]
-  - id: audit_approve_expense_claim
-    name: 审计通过
-    type: state_transition
-    action_ref: expense_claim:audit
-    state_field: status
-    from_states: [audit_pending]
-    to_state: approved
-    triggers: [before_update]
-  - id: close_expense_claim
-    name: 关闭报销单
-    type: state_transition
-    action_ref: expense_claim:update
-    state_field: status
-    from_states: [paid]
-    to_state: closed
-    triggers: [before_update]
-  # 以下为服务驱动的分支跃迁（提交/审批/付款动态分支由 expense_service / expense_payment_service 执行）
-  - id: submit_route_to_approval
-    name: 提交后进入审批
-    type: state_transition
-    action_ref: expense_claim:submit
-    state_field: status
-    from_states: [submitted]
-    to_state: pending_approval
-    triggers: [after_update]
-  - id: submit_route_no_approval_approved
-    name: 无审批且无需审计直接批准
-    type: state_transition
-    action_ref: expense_claim:submit
-    state_field: status
-    from_states: [submitted]
-    to_state: approved
-    triggers: [after_update]
-  - id: submit_route_no_approval_audit
-    name: 无审批但需审计进入待审计
-    type: state_transition
-    action_ref: expense_claim:submit
-    state_field: status
-    from_states: [submitted]
-    to_state: audit_pending
-    triggers: [after_update]
-  - id: approve_route_to_audit
-    name: 审批通过后进入待审计
-    type: state_transition
-    action_ref: expense_claim:approve
-    state_field: status
-    from_states: [pending_approval]
-    to_state: audit_pending
-    triggers: [after_update]
-  - id: start_payment_route
-    name: 批准后进入待付款
-    type: state_transition
-    action_ref: expense_claim:update
-    state_field: status
-    from_states: [approved]
-    to_state: ready_for_payment
-    triggers: [after_update]
-  - id: payment_route_paid
-    name: 付款完成/零应付进入已付款
-    type: state_transition
-    action_ref: expense_claim:update
-    state_field: status
-    from_states: [approved, ready_for_payment]
-    to_state: paid
-    triggers: [after_update]
+  # 服务驱动的分支跃迁（提交/审批/付款动态分支由 expense_service / expense_payment_service 执行）
+  - action: submit_route_to_approval
+    from: [submitted]
+    to: pending_approval
+  - action: submit_route_no_approval_approved
+    from: [submitted]
+    to: approved
+  - action: submit_route_no_approval_audit
+    from: [submitted]
+    to: audit_pending
+  - action: approve_route_to_audit
+    from: [pending_approval]
+    to: audit_pending
+  - action: start_payment_route
+    from: [approved]
+    to: ready_for_payment
+  - action: payment_route_paid
+    from: [approved, ready_for_payment]
+    to: paid
 
 action_runtime:
   - action_ref: expense_claim.submit
@@ -1159,10 +1070,52 @@ seeds:
     - {code: expense_duplicate_window_days, name: 重复报销检测窗口天数}
     - {code: expense_base_currency_code, name: 报销单默认本位币代码}
     - {code: expense_sod_enforce, name: 费控职责分离强制开关}
+    - {code: expense_approval_empty_pool_policy, name: 审批空候选处理策略,
+       value_type: string, default_value: block, domain: finance,
+       description: '审批空候选处理：block / route_audit（不提供 legacy_auto）'}
+  menus:
+    - menu_code: expense-my-claims
+      menu_name: 我的报销
+      menu_path: /self-service/expenses
+      page_type: custom_page
+      object_types: []
+      primary_object_type: expense_claim
+      required_permissions: [expense_claim:read]
+      icon: receipt
+      description: 员工我的报销（自助建单/提交/查看状态与发现）
+      sort_order: 870
+    - menu_code: expense-claims
+      menu_name: 费用报销管理
+      menu_path: /finance/expenses
+      page_type: custom_page
+      object_types: []
+      primary_object_type: expense_claim
+      required_permissions: [expense_claim:read]
+      icon: expense
+      description: 主管/财务/审计报销队列与审计动作
+      sort_order: 880
+  approval:
+    - code: EXPENSE_CLAIM_APPROVAL
+      name: 费用报销审批（默认）
+      trigger_action: submit
+      priority: 100
+      conditions:
+        - {group_no: 1, logic: and, field_id: total_claimed_amount, operator: '>',
+           value_number: 0.0}
+      steps:
+        - {step_no: 1, stage_no: 1, approver_type: manager, approver_ref: direct_manager,
+           approve_mode: any, action_type: approve, sla_hours: 24}
 
 ui_view_config:
   skip_auto_menu: true
   showChangeHistory: true
+  route:
+    component: '@/views/expense/ExpenseClaimsView.vue'
+    route_name: expense-claims
+    menu_components:
+      expense-my-claims: '@/views/self-service/ExpensesView.vue'
+    menu_route_names:
+      expense-my-claims: self-service-expenses
   list:
     detail_mode: page
     title: 费用报销单

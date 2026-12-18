@@ -7,6 +7,8 @@
  *
  * 入口可见性由 GET /api/v1/self/catalog 决定：目录为空时页面不展示发起入口。
  */
+import expenseRoutes from '@/generated/expenseRoutes.js'
+
 export default [
   {
     // 公开核验页：免登录、无导航壳（二维码指向 /verify/<code>）
@@ -70,13 +72,10 @@ export default [
     component: () => import('@/views/self-service/SkillsView.vue'),
     meta: { title: '我的技能', requiresAuth: true, hiddenFromMenu: true }
   },
-  // [财务费控 P0 2026-12-18] 我的报销（custom_page 静态路由，菜单由 v603 迁移登记）
-  {
-    path: '/self-service/expenses',
-    name: 'self-service-expenses',
-    component: () => import('@/views/self-service/ExpensesView.vue'),
-    meta: { title: '我的报销', requiresAuth: true, hiddenFromMenu: true }
-  },
+  // [财务费控 EX-05 2026-12-18] 费控自助路由由 YAML seeds.menus + ui_view_config.route 生成
+  ...expenseRoutes
+    .filter((route) => String(route.path).startsWith('/self-service/'))
+    .map((route) => ({ ...route, meta: { ...route.meta, hiddenFromMenu: true } })),
   {
     path: '/self-service/requests',
     name: 'self-service-requests',

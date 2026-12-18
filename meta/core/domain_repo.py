@@ -138,29 +138,15 @@ def actor_id(actor: Any) -> Optional[int]:
 def audit(ds, object_type: str, object_id: Any, action: str, *,
           before: Any = None, after: Any = None, actor: Any = None,
           reason: Optional[str] = None) -> None:
-    """写业务审计（失败不阻断业务）。
+    """薄转发：统一委托领域审计门面 ``domain_audit.write_domain_audit``。
 
-    NOTE: 保持现有 audit_logs 列语义（old_value/new_value/reason_code/extra_data），
-    历史测试直接断言 new_value；后续由 PF-05 统一迁移到 AuditService 契约。
+    本函数不再拼 SQL、不再直接直写 ``audit_logs``；严格动作写入失败会抛
+    ``DomainError('expense_audit_failed')``，非严格动作降级告警。
     """
-    if not table_exists(ds, 'audit_logs'):
-        return
-    try:
-        ds.execute(
-            'INSERT INTO audit_logs (log_category, log_level, object_type, '
-            'object_id, action, old_value, new_value, user_id, created_at, '
-            'reason_code, extra_data, tenant_id) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            ('business', 'INFO', object_type, int(object_id or 0), action,
-             json.dumps(before, ensure_ascii=False, default=str)
-             if before is not None else None,
-             json.dumps(after, ensure_ascii=False, default=str)
-             if after is not None else None,
-             actor_id(actor), now_iso(), reason,
-             json.dumps({'reason': reason}, ensure_ascii=False)
-             if reason else None, current_tenant_id()))
-    except Exception:  # noqa: BLE001 - 审计失败不阻断业务
-        pass
+    from meta.core.domain_audit import write_domain_audit
+
+    write_domain_audit(ds, object_type, object_id, action, before=before,
+                       after=after, actor=actor, reason=reason)
 
 
 def emit_event(ds, event_name: str, entity: str, entity_id: Any,

@@ -39,6 +39,9 @@ from meta.services.expense_common import (
     update_row,
 )
 from meta.services.expense_policy_service import build_policy_snapshot
+from meta.services.expense_projection_service import (
+    reproject_claim_projections,
+)
 
 SEVERITY_RANK = {'block': 4, 'short_pay': 3, 'audit': 2, 'warn': 1}
 RECEIPT_FINDING_TYPES = ('receipt_missing', 'receipt_invalid')
@@ -278,7 +281,7 @@ def _finding_projection(ds, finding: Dict[str, Any]) -> None:
     claim_id = finding.get('claim_id')
     if claim_id and fetch_one(ds, 'SELECT id FROM %s WHERE id = ?' % TABLE_CLAIM,
                               (int(claim_id),), TABLE_CLAIM):
-        _project_lines(ds, int(claim_id))
+        reproject_claim_projections(ds, int(claim_id))
 
 
 def _finding_service(ds):
@@ -330,55 +333,6 @@ def _persist_findings(ds, claim: Dict[str, Any],
     return fetch_all(
         ds, 'SELECT * FROM %s WHERE id IN (%s) ORDER BY id ASC'
         % (TABLE_FINDING, placeholders), result_ids, TABLE_FINDING)
-
-
-def _project_lines(ds, claim_id: int) -> List[Dict[str, Any]]:
-    lines = _load_lines(ds, claim_id)
-    findings = fetch_all(
-        ds, 'SELECT * FROM %s WHERE claim_id = ?' % TABLE_FINDING,
-        (int(claim_id),), TABLE_FINDING)
-    by_line: Dict[int, List[Dict[str, Any]]] = {}
-    for finding in findings:
-        by_line.setdefault(int(finding.get('line_id') or 0), []).append(finding)
-    for line in lines:
-        line_id = int(line['id'])
-        line_findings = by_line.get(line_id, [])
-        open_findings = [f for f in line_findings if f.get('status') == 'open']
-        if any(f.get('severity') in ('block', 'short_pay') for f in open_findings):
-            policy_status = 'violation'
-        elif open_findings:
-            policy_status = 'warning'
-        elif any(f.get('status') == 'waived' for f in line_findings):
-            policy_status = 'waived'
-        else:
-            policy_status = 'compliant'
-        waived_receipt = any(
-            f.get('status') == 'waived' and f.get('finding_type') in RECEIPT_FINDING_TYPES
-            for f in line_findings)
-        if waived_receipt:
-            receipt_status = 'waived'
-        elif _verification_passed(ds, line):
-            receipt_status = 'verified'
-        elif receipt_presence(ds, line):
-            receipt_status = 'attached'
-        else:
-            receipt_status = 'missing'
-        updates: Dict[str, Any] = {
-            'policy_status': policy_status,
-            'receipt_status': receipt_status,
-            'receipt_waived': 1 if waived_receipt else 0,
-        }
-        if updates != {
-                'policy_status': line.get('policy_status'),
-                'receipt_status': line.get('receipt_status'),
-                'receipt_waived': line.get('receipt_waived'),}:
-            update_row(ds, TABLE_LINE, line_id, updates)
-    return lines
-
-
-def reproject_claim_projections(ds, claim_id: int) -> List[Dict[str, Any]]:
-    """只重算行级投影（finding 处理/票据链接变化后调用）。"""
-    return _project_lines(ds, int(claim_id))
 
 
 def evaluate_claim_compliance(ds, claim: Dict[str, Any],
@@ -803,7 +757,7 @@ def evaluate_claim_compliance(ds, claim: Dict[str, Any],
     if persist:
         persisted = _persist_findings(ds, claim, candidates)
         result['findings'] = persisted
-        _project_lines(ds, claim_id)
+        reproject_claim_projections(ds, claim_id)
         blocked = any(
             f.get('status') == 'open' and f.get('severity') == 'block'
             for f in persisted)

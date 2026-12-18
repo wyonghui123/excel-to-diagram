@@ -46,7 +46,12 @@ approval:
   table: expense_advances
   amount_fields: [amount]
   title_field: advance_no
+  title_prefix: 现金预支审批
   app_id: finance
+  approve_permission: expense_advance:approve
+  decision_actions:
+    approve: expense_advance.approve
+    reject: expense_advance.reject
 
 org_scope:
   mode: direct
@@ -107,7 +112,7 @@ states:
   - {code: rejected, label: 已拒绝, category: terminal, seq: 5}
   - {code: paid, label: 已支付, category: normal, seq: 6}
   - {code: partially_settled, label: 部分核销, category: normal, seq: 7}
-  - {code: settled, label: 已结清, category: terminal, seq: 8}
+  - {code: settled, label: 已结清, category: normal, seq: 8}
   - {code: cancelled, label: 已取消, category: terminal, seq: 9}
 
 transitions:
@@ -135,104 +140,18 @@ transitions:
   - action: reverse_settlement_to_paid_from_settled
     from: [settled]
     to: paid
-
-rules:
-  - id: submit_expense_advance
-    name: 提交预支
-    type: state_transition
-    action_ref: expense_advance:submit
-    state_field: status
-    from_states: [draft]
-    to_state: submitted
-    triggers: [before_update]
-  - id: approve_expense_advance
-    name: 批准预支
-    type: state_transition
-    action_ref: expense_advance:approve
-    state_field: status
-    from_states: [pending_approval]
-    to_state: approved
-    triggers: [before_update]
-  - id: reject_expense_advance
-    name: 拒绝预支
-    type: state_transition
-    action_ref: expense_advance:reject
-    state_field: status
-    from_states: [pending_approval]
-    to_state: rejected
-    triggers: [before_update]
-  - id: pay_expense_advance
-    name: 支付预支
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [approved]
-    to_state: paid
-    triggers: [before_update]
-  - id: cancel_expense_advance
-    name: 取消预支
-    type: state_transition
-    action_ref: expense_advance:update
-    state_field: status
-    from_states: [draft, submitted, approved]
-    to_state: cancelled
-    triggers: [before_update]
-  - id: submit_advance_route_approval
-    name: 提交后进入审批
-    type: state_transition
-    action_ref: expense_advance:submit
-    state_field: status
-    from_states: [submitted]
-    to_state: pending_approval
-    triggers: [after_update]
-  - id: submit_advance_route_approved
-    name: 无审批直接批准
-    type: state_transition
-    action_ref: expense_advance:submit
-    state_field: status
-    from_states: [submitted]
-    to_state: approved
-    triggers: [after_update]
-  - id: advance_route_partially_settled
-    name: 部分核销
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [paid]
-    to_state: partially_settled
-    triggers: [after_update]
-  - id: advance_route_settled
-    name: 核销结清
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [paid, partially_settled]
-    to_state: settled
-    triggers: [after_update]
-  - id: advance_reverse_to_paid
-    name: 核销冲销恢复已支付
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [partially_settled]
-    to_state: paid
-    triggers: [after_update]
-  - id: advance_reverse_to_partial
-    name: 核销冲销恢复部分核销
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [settled]
-    to_state: partially_settled
-    triggers: [after_update]
-  - id: advance_reverse_to_paid_from_settled
-    name: 核销冲销恢复已支付（结清后冲销）
-    type: state_transition
-    action_ref: expense_advance:pay
-    state_field: status
-    from_states: [settled]
-    to_state: paid
-    triggers: [after_update]
+  - action: submit_route_to_approval
+    from: [submitted]
+    to: pending_approval
+  - action: submit_route_no_approval_approved
+    from: [submitted]
+    to: approved
+  - action: settle_partially
+    from: [paid]
+    to: partially_settled
+  - action: settle_full
+    from: [paid, partially_settled]
+    to: settled
 
 action_runtime:
   - action_ref: expense_advance.submit
@@ -668,6 +587,17 @@ seeds:
     - expense_advance:approve
     - expense_advance:reject
     - expense_advance:pay
+  approval:
+    - code: EXPENSE_ADVANCE_APPROVAL
+      name: 现金预支审批（默认）
+      trigger_action: submit
+      priority: 100
+      conditions:
+        - {group_no: 1, logic: and, field_id: amount, operator: '>',
+           value_number: 0.0}
+      steps:
+        - {step_no: 1, stage_no: 1, approver_type: manager, approver_ref: direct_manager,
+           approve_mode: any, action_type: approve, sla_hours: 24}
 
 ui_view_config:
   skip_auto_menu: true

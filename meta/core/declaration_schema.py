@@ -122,6 +122,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "version_field",
         # [P6-B4 2026-12-12] 行序号步长（LineItems / line_sequence 消费）
         "line_sequence",
+        # [EX-01 2026-12-18] 唯一可编辑态声明（DocumentStateService.assert_editable）
+        "editable_states",
     }),
     # document.line_sequence：行序号步长（step 缺省 1；不引入零填充）
     'document.line_sequence': frozenset({"step"}),
@@ -246,6 +248,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "change_notification", "child_sections", "hub", "report",
         "skip_auto_menu", "showChangeHistory", "menu", "object_types", "ui_actions",
         "tabs", "kpi",
+        # [EX-05 2026-12-18] 页面组件唯一声明（component/route_name；path/name/menu 来自 seeds.menus）
+        "route",
         # [M2 2026-11-30] 通用分析看板声明（见 AnalyticsBoard 组件）
         "analytics_board",
         # [N3a 2026-12-14] 角色默认变体索引；消费方 yaml_loader.parse_ui_view_config

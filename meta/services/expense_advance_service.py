@@ -64,22 +64,22 @@ def _fallback_no(ds, table: str, prefix: str) -> str:
     return fallback_number(ds, table, prefix)
 
 
-def _employee_manager(ds, employee_id: Any) -> Optional[str]:
-    from meta.services.approval_workflow_service import resolve_employee_manager
-    return resolve_employee_manager(ds, employee_id)
-
-
 def _create_approval_task(ds, object_type: str, object_id: int,
-                          actor: Any = None) -> Optional[str]:
+                          actor: Any = None,
+                          policy_snapshot: Optional[Dict[str, Any]] = None,
+                          strict: bool = False) -> Optional[str]:
     from meta.services import approval_workflow_service as approval_flow
     return approval_flow.create_approval_task(ds, object_type, object_id,
-                                              actor=actor)
+                                              actor=actor,
+                                              policy_snapshot=policy_snapshot,
+                                              strict=strict)
 
 
 def _close_approval_tasks(ds, object_type: str, object_id: int,
-                          actor: Any = None) -> None:
+                          actor: Any = None, strict: bool = False) -> None:
     from meta.services import approval_workflow_service as approval_flow
-    approval_flow.close_open_tasks(ds, object_type, object_id, actor=actor)
+    approval_flow.close_open_tasks(ds, object_type, object_id, actor=actor,
+                                   strict=strict)
 
 
 def _sod_check(ds, subject_employee_id: Any, actor: Any) -> None:
@@ -94,14 +94,14 @@ def _sod_check(ds, subject_employee_id: Any, actor: Any) -> None:
 
 
 def _transition(ds, table: str, row: Dict[str, Any], new_status: str,
-                allowed_from: List[str], *, extra: Optional[Dict[str, Any]] = None,
+                *, extra: Optional[Dict[str, Any]] = None,
                 label: str = '单据', action: Optional[str] = None) -> None:
     """统一状态写入：YAML 迁移边裁决 + 乐观锁（PF-01）。"""
     from meta.services import expense_state
     object_type = 'expense_request' if table == TABLE_REQUEST else 'expense_advance'
     expense_state.transition(
         ds, object_type, table, row, new_status, extra=extra,
-        allowed_from=allowed_from, label=label, action=action)
+        label=label, action=action)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -213,6 +213,9 @@ def update_request(ds, request_id: int, data: Dict[str, Any],
     if before['status'] != 'draft':
         fail('expense_invalid_status_transition',
              '仅草稿状态可修改事前申请，当前状态: %s' % before['status'])
+    from meta.core.field_write_guard import assert_payload_writable
+    assert_payload_writable(ds, 'expense_request', data,
+                            state=before.get('status'))
     updates: Dict[str, Any] = {}
     for key in ('title', 'purpose', 'destination', 'purpose', 'project_id',
                 'cost_owner_org_id', 'currency_id'):
@@ -253,7 +256,7 @@ def delete_request(ds, request_id: int, actor: Any = None) -> Dict[str, Any]:
     if before['status'] != 'draft':
         fail('expense_invalid_status_transition', '仅草稿状态可删除事前申请')
     with ds.transaction():
-        _transition(ds, TABLE_REQUEST, before, 'cancelled', ['draft'],
+        _transition(ds, TABLE_REQUEST, before, 'cancelled', 
                     label='事前申请')
         audit(ds, 'expense_request', request_id, 'delete', before=before,
               after=get_request(ds, request_id), actor=actor)
@@ -334,23 +337,32 @@ def submit_request(ds, request_id: int, actor: Any = None) -> Dict[str, Any]:
     }
     submitted_at = now_iso()
     with ds.transaction():
-        _transition(ds, TABLE_REQUEST, request, 'submitted', ['draft'],
+        _transition(ds, TABLE_REQUEST, request, 'submitted',
                     extra={'submitted_at': submitted_at,
                            'policy_snapshot': dumps_json(snapshot),
                            'check_result': dumps_json(check_result)},
-                    label='事前申请')
+                    label='事前申请', action='submit')
         request = _require_request(ds, request_id)
-        approver = _employee_manager(ds, request['requester_employee_id'])
-        if approver:
-            task_id = _create_approval_task(ds, 'expense_request', request_id, actor=actor)
+        from meta.services import approval_workflow_service as approval_flow
+        plan = approval_flow.resolve_approval_plan(
+            ds, 'expense_request', request, trigger_action='submit')
+        if plan.get('required'):
+            strict = plan.get('source') == 'platform_policy'
+            task_id = _create_approval_task(
+                ds, 'expense_request', request_id, actor=actor,
+                policy_snapshot=plan.get('policy_snapshot'), strict=strict)
+            if strict and not task_id:
+                fail('expense_approval_task_failed', '创建审批任务失败')
             extra = {}
             if task_id:
                 extra['approval_task_id'] = int(task_id) if str(task_id).isdigit() else None
-            _transition(ds, TABLE_REQUEST, request, 'pending_approval', ['submitted'],
-                        extra=extra, label='事前申请')
+            _transition(ds, TABLE_REQUEST, request, 'pending_approval',
+                        extra=extra, label='事前申请',
+                        action='submit_route_to_approval')
         else:
-            _transition(ds, TABLE_REQUEST, request, 'approved', ['submitted'],
-                        extra={'approved_at': now_iso()}, label='事前申请')
+            _transition(ds, TABLE_REQUEST, request, 'approved',
+                        extra={'approved_at': now_iso()}, label='事前申请',
+                        action='submit_route_no_approval_approved')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'submit', before=request, after=after,
               actor=actor)
@@ -365,8 +377,7 @@ def withdraw_request(ds, request_id: int, reason: Optional[str] = None,
     request = _require_request(ds, request_id)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_request', request_id, actor=actor)
-        _transition(ds, TABLE_REQUEST, request, 'withdrawn',
-                    ['submitted', 'pending_approval'], label='事前申请')
+        _transition(ds, TABLE_REQUEST, request, 'withdrawn',  label='事前申请')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'withdraw', before=request,
               after=after, actor=actor, reason=reason)
@@ -381,8 +392,9 @@ def approve_request(ds, request_id: int, comment: Optional[str] = None,
     _sod_check(ds, request.get('requester_employee_id'), actor)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_request', request_id, actor=actor)
-        _transition(ds, TABLE_REQUEST, request, 'approved', ['pending_approval'],
-                    extra={'approved_at': now_iso()}, label='事前申请')
+        _transition(ds, TABLE_REQUEST, request, 'approved',
+                    extra={'approved_at': now_iso()}, label='事前申请',
+                    action='approve')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'approve', before=request,
               after=after, actor=actor, reason=comment)
@@ -397,7 +409,7 @@ def reject_request(ds, request_id: int, reason: Optional[str] = None,
     _sod_check(ds, request.get('requester_employee_id'), actor)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_request', request_id, actor=actor)
-        _transition(ds, TABLE_REQUEST, request, 'rejected', ['pending_approval'],
+        _transition(ds, TABLE_REQUEST, request, 'rejected', 
                     label='事前申请')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'reject', before=request,
@@ -410,7 +422,7 @@ def reject_request(ds, request_id: int, reason: Optional[str] = None,
 def close_request(ds, request_id: int, actor: Any = None) -> Dict[str, Any]:
     request = _require_request(ds, request_id)
     with ds.transaction():
-        _transition(ds, TABLE_REQUEST, request, 'closed', ['approved'], label='事前申请')
+        _transition(ds, TABLE_REQUEST, request, 'closed',  label='事前申请')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'close', before=request,
               after=after, actor=actor)
@@ -422,8 +434,7 @@ def cancel_request(ds, request_id: int, reason: Optional[str] = None,
     request = _require_request(ds, request_id)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_request', request_id, actor=actor)
-        _transition(ds, TABLE_REQUEST, request, 'cancelled',
-                    ['draft', 'submitted', 'withdrawn'], label='事前申请')
+        _transition(ds, TABLE_REQUEST, request, 'cancelled',  label='事前申请')
         after = get_request(ds, request_id)
         audit(ds, 'expense_request', request_id, 'cancel', before=request,
               after=after, actor=actor, reason=reason)
@@ -553,6 +564,9 @@ def update_advance(ds, advance_id: int, data: Dict[str, Any],
     if before['status'] != 'draft':
         fail('expense_invalid_status_transition',
              '仅草稿状态可修改预支，当前状态: %s' % before['status'])
+    from meta.core.field_write_guard import assert_payload_writable
+    assert_payload_writable(ds, 'expense_advance', data,
+                            state=before.get('status'))
     updates: Dict[str, Any] = {}
     if 'purpose' in data:
         updates['purpose'] = data['purpose']
@@ -589,7 +603,7 @@ def delete_advance(ds, advance_id: int, actor: Any = None) -> Dict[str, Any]:
     if before['status'] != 'draft':
         fail('expense_invalid_status_transition', '仅草稿状态可删除预支')
     with ds.transaction():
-        _transition(ds, TABLE_ADVANCE, before, 'cancelled', ['draft'],
+        _transition(ds, TABLE_ADVANCE, before, 'cancelled', 
                     label='预支')
         audit(ds, 'expense_advance', advance_id, 'delete', before=before,
               after=get_advance(ds, advance_id), actor=actor)
@@ -622,19 +636,27 @@ def submit_advance(ds, advance_id: int, actor: Any = None) -> Dict[str, Any]:
     if require_rules and not advance.get('request_id'):
         fail('expense_policy_blocked', '政策要求预支必须关联已批准的事前申请')
     with ds.transaction():
-        _transition(ds, TABLE_ADVANCE, advance, 'submitted', ['draft'], label='预支')
+        _transition(ds, TABLE_ADVANCE, advance, 'submitted',  label='预支')
         current = _require_advance(ds, advance_id)
-        approver = _employee_manager(ds, current['employee_id'])
-        if approver:
-            task_id = _create_approval_task(ds, 'expense_advance', advance_id, actor=actor)
+        from meta.services import approval_workflow_service as approval_flow
+        plan = approval_flow.resolve_approval_plan(
+            ds, 'expense_advance', current, trigger_action='submit')
+        if plan.get('required'):
+            strict = plan.get('source') == 'platform_policy'
+            task_id = _create_approval_task(
+                ds, 'expense_advance', advance_id, actor=actor,
+                policy_snapshot=plan.get('policy_snapshot'), strict=strict)
+            if strict and not task_id:
+                fail('expense_approval_task_failed', '创建审批任务失败')
             extra = {}
             if task_id:
                 extra['approval_task_id'] = int(task_id) if str(task_id).isdigit() else None
-            _transition(ds, TABLE_ADVANCE, current, 'pending_approval', ['submitted'],
-                        extra=extra, label='预支')
+            _transition(ds, TABLE_ADVANCE, current, 'pending_approval',
+                        extra=extra, label='预支',
+                        action='submit_route_to_approval')
         else:
-            _transition(ds, TABLE_ADVANCE, current, 'approved', ['submitted'],
-                        label='预支')
+            _transition(ds, TABLE_ADVANCE, current, 'approved',
+                        label='预支', action='submit_route_no_approval_approved')
         after = get_advance(ds, advance_id)
         after['policy_id'] = policy_id
         audit(ds, 'expense_advance', advance_id, 'submit', before=advance,
@@ -650,7 +672,7 @@ def approve_advance(ds, advance_id: int, comment: Optional[str] = None,
     _sod_check(ds, advance.get('employee_id'), actor)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_advance', advance_id, actor=actor)
-        _transition(ds, TABLE_ADVANCE, advance, 'approved', ['pending_approval'],
+        _transition(ds, TABLE_ADVANCE, advance, 'approved', 
                     label='预支')
         after = get_advance(ds, advance_id)
         audit(ds, 'expense_advance', advance_id, 'approve', before=advance,
@@ -666,7 +688,7 @@ def reject_advance(ds, advance_id: int, reason: Optional[str] = None,
     _sod_check(ds, advance.get('employee_id'), actor)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_advance', advance_id, actor=actor)
-        _transition(ds, TABLE_ADVANCE, advance, 'rejected', ['pending_approval'],
+        _transition(ds, TABLE_ADVANCE, advance, 'rejected', 
                     label='预支')
         after = get_advance(ds, advance_id)
         audit(ds, 'expense_advance', advance_id, 'reject', before=advance,
@@ -685,10 +707,10 @@ def pay_advance(ds, advance_id: int, payment_reference: Optional[str] = None,
         fail('expense_invalid_status_transition',
              '仅已批准预支可标记支付，当前状态: %s' % advance['status'])
     with ds.transaction():
-        _transition(ds, TABLE_ADVANCE, advance, 'paid', ['approved'],
+        _transition(ds, TABLE_ADVANCE, advance, 'paid',
                     extra={'paid_at': now_iso(), 'outstanding_amount':
                            round_money(advance.get('amount') or 0, 4)},
-                    label='预支')
+                    label='预支', action='pay')
         after = get_advance(ds, advance_id)
         audit(ds, 'expense_advance', advance_id, 'pay', before=advance,
               after=after, actor=actor, reason=payment_reference)
@@ -705,8 +727,7 @@ def cancel_advance(ds, advance_id: int, reason: Optional[str] = None,
     advance = _require_advance(ds, advance_id)
     with ds.transaction():
         _close_approval_tasks(ds, 'expense_advance', advance_id, actor=actor)
-        _transition(ds, TABLE_ADVANCE, advance, 'cancelled',
-                    ['draft', 'submitted', 'approved'], label='预支')
+        _transition(ds, TABLE_ADVANCE, advance, 'cancelled',  label='预支')
         after = get_advance(ds, advance_id)
         audit(ds, 'expense_advance', advance_id, 'cancel', before=advance,
               after=after, actor=actor, reason=reason)
@@ -770,7 +791,11 @@ def recalculate_advance(ds, advance_id: int) -> Dict[str, Any]:
                 ds, 'expense_advance', TABLE_ADVANCE, advance, new_status,
                 extra={'settled_amount': settled,
                        'outstanding_amount': outstanding},
-                label='预支', action='pay')
+                label='预支', action=(
+                    'settle_full' if new_status == 'settled'
+                    else ('settle_partially' if current_status == 'paid'
+                          else ('reverse_settlement_to_partial' if current_status == 'settled'
+                                else 'reverse_settlement_to_paid'))))
             updates = None
     if updates is not None:
         update_row(ds, TABLE_ADVANCE, advance_id, updates)
@@ -820,7 +845,7 @@ def apply_to_claim(ds, advance_id: int, claim_id: int, amount: Any,
         fail('expense_advance_insufficient',
              '预支未核销余额不足：可用 %.4f，申请核销 %.4f'
              % (round_money(float(advance['amount']) - other_adv_applied, 4), apply_amount))
-    from meta.services.expense_service import recalculate_claim_totals
+    from meta.services.expense_projection_service import recalculate_claim_totals
     recalced = recalculate_claim_totals(ds, claim_id)
     employee_payable = round_money(float(recalced.get('employee_payable_amount') or 0), 4)
     other_claim_applied = round_money(sum(
@@ -887,7 +912,7 @@ def reverse_application(ds, application_id: int, reason: Optional[str] = None,
     if application.get('status') != 'applied':
         fail('expense_invalid_status_transition',
              '仅有效核销记录可冲销，当前状态: %s' % application.get('status'))
-    from meta.services.expense_service import recalculate_claim_totals
+    from meta.services.expense_projection_service import recalculate_claim_totals
     with ds.transaction():
         update_row(ds, TABLE_APPLICATION, application_id, {
             'status': 'reversed',

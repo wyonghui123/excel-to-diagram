@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """平台单据状态流转服务（PF-01）。
 
-唯一事实源：BO YAML 的 `states` 与 `rules[type=state_transition]`（经
-`meta.core.state_machine_loader` 读取）。禁用手写 allowed_from 白名单。
+唯一事实源：BO YAML 的 `states` 与顶层 `transitions`（经
+`meta.core.transition_engine.build_state_graph` 构建）。禁用手写 allowed_from 白名单。
 
 调用约定：
   · 在调用方事务内执行（本服务不提交事务）；
@@ -22,7 +22,7 @@ from meta.core.domain_repo import (
     update_row,
 )
 from meta.core.metadata_resolver import MetadataResolver
-from meta.core.state_machine_loader import get_state_machine
+from meta.core.transition_engine import build_state_graph
 
 
 class DocumentStateError(DomainError):
@@ -31,35 +31,68 @@ class DocumentStateError(DomainError):
     default_http_status = 409
 
 
-def _rule_matches_action(rule: Any, action: str) -> bool:
-    if not action:
-        return False
-    action_ref = str(getattr(rule, 'action_ref', '') or '')
-    if action_ref == action:
-        return True
-    if action_ref.rsplit(':', 1)[-1] == action or action_ref.rsplit('.', 1)[-1] == action:
-        return True
-    return str(getattr(rule, 'id', '') or '') == action
-
-
 def resolve_target_status(object_type: str, current_status: str,
                           action: str, state_field: str = 'status'
                           ) -> Optional[str]:
-    """按 YAML 声明解析某动作在当前状态下的唯一目标状态；不唯一返回 None。"""
-    machine = get_state_machine(object_type, state_field)
-    if machine is None:
+    """按 YAML transitions 声明解析某动作在当前状态下的唯一目标状态；不唯一返回 None。"""
+    graph = build_state_graph(object_type, state_field)
+    if graph is None:
         return None
-    targets = set()
-    for rule in machine.rules:
-        if not _rule_matches_action(rule, action):
-            continue
-        from_states = [str(s) for s in (getattr(rule, 'from_states', ()) or ())]
-        if current_status not in from_states:
-            continue
-        target = str(getattr(rule, 'to_state', '') or '')
-        if target:
-            targets.add(target)
-    return next(iter(targets)) if len(targets) == 1 else None
+    targets = graph.targets_for_action(current_status, action)
+    return targets[0] if len(targets) == 1 else None
+
+
+def assert_action_allowed(object_type: str, current_status: Any,
+                          action: str, target_status: Optional[str] = None,
+                          state_field: str = 'status') -> str:
+    """声明驱动的前置校验：当前状态 + 动作是否允许（不写库）。
+
+    返回目标状态；非法时抛 ``DocumentStateError('E_TRANSITION_NOT_ALLOWED')``。
+    """
+    graph = build_state_graph(object_type, state_field)
+    if graph is None:
+        raise DocumentStateError(
+            'E_TRANSITION_NOT_ALLOWED',
+            '对象未声明状态机: %s.%s' % (object_type, state_field))
+    targets = list(graph.targets_for_action(str(current_status or ''), action))
+    if target_status is not None:
+        targets = [item for item in targets if item == str(target_status)]
+    if not targets:
+        raise DocumentStateError(
+            'E_TRANSITION_NOT_ALLOWED',
+            '状态非法跃迁: %s.%s %s --%s--> %s' % (
+                object_type, state_field, current_status, action,
+                target_status or '*'))
+    return targets[0]
+
+
+def assert_editable(ds, object_type: str, record_id: int, *,
+                    table: Optional[str] = None,
+                    state_field: str = 'status',
+                    id_field: str = 'id') -> Dict[str, Any]:
+    """声明驱动可编辑态校验（读取 ``document.editable_states``）。
+
+    当前状态不在声明可编辑态内时抛 ``DocumentStateError('E_STATE_NOT_EDITABLE')``。
+    """
+    if table is None:
+        table = MetadataResolver.table_name(object_type)
+    row = fetch_one(
+        ds, 'SELECT * FROM %s WHERE %s = ?' % (table, id_field),
+        (int(record_id),), table)
+    if not row:
+        raise DocumentStateError('E_RECORD_NOT_FOUND',
+                                 '%s 不存在: %s' % (object_type, record_id), 404)
+    graph = build_state_graph(object_type, state_field)
+    if graph is None:
+        raise DocumentStateError(
+            'E_TRANSITION_NOT_ALLOWED',
+            '对象未声明状态机: %s.%s' % (object_type, state_field))
+    current = str(row.get(state_field) or '')
+    if current not in graph.editable_states:
+        raise DocumentStateError(
+            'E_STATE_NOT_EDITABLE',
+            '%s 当前状态不可编辑: %s' % (object_type, current))
+    return row
 
 
 def transition(ds, object_type: str, record_id: int, to_status: Optional[str] = None,
@@ -99,31 +132,26 @@ def transition(ds, object_type: str, record_id: int, to_status: Optional[str] = 
         raise DocumentStateError('E_VERSION_CONFLICT',
                                  '%s 已被其他操作修改，请刷新后重试' % object_type)
 
-    machine = get_state_machine(object_type, status_field)
+    graph = build_state_graph(object_type, status_field)
+    if graph is None:
+        raise DocumentStateError(
+            'E_TRANSITION_NOT_ALLOWED',
+            '对象未声明状态机: %s.%s' % (object_type, status_field))
     target = to_status
     if target is None and action:
-        target = resolve_target_status(object_type, current_status, action,
-                                       state_field=status_field)
+        targets = graph.targets_for_action(current_status, action)
+        target = targets[0] if len(targets) == 1 else None
     if not target:
         raise DocumentStateError(
             'E_TRANSITION_NOT_ALLOWED',
             '无法解析目标状态: %s / action=%s / 当前=%s'
             % (object_type, action, current_status))
     target = str(target)
-    if machine is None:
-        raise DocumentStateError(
-            'E_TRANSITION_NOT_ALLOWED',
-            '对象未声明状态机: %s.%s' % (object_type, status_field))
-    allowed = machine.can_transition(current_status, target)
-    # 动作一致性校验：仅当 YAML 中存在该动作的声明规则时启用；
-    # 内部分支（如生成付款指令驱动 approved→ready_for_payment）以迁移边为准。
-    if action and any(_rule_matches_action(rule, action) for rule in machine.rules):
-        action_allowed = any(
-            _rule_matches_action(rule, action)
-            and current_status in [str(s) for s in (getattr(rule, 'from_states', ()) or ())]
-            and str(getattr(rule, 'to_state', '') or '') == target
-            for rule in machine.rules)
-        allowed = allowed and action_allowed
+    allowed = graph.can_transition(current_status, target)
+    # 动作一致性校验：传入 action 时必须命中声明边 (from, action → target)
+    if action:
+        action_edges = graph.edges_from(current_status, action)
+        allowed = any(edge.to_state == target for edge in action_edges)
     if not allowed:
         raise DocumentStateError(
             'E_TRANSITION_NOT_ALLOWED',
@@ -158,4 +186,5 @@ def transition(ds, object_type: str, record_id: int, to_status: Optional[str] = 
     return updated or {}
 
 
-__all__ = ['DocumentStateError', 'resolve_target_status', 'transition']
+__all__ = ['DocumentStateError', 'assert_action_allowed', 'assert_editable',
+           'resolve_target_status', 'transition']

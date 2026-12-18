@@ -1,0 +1,82 @@
+{
+  "_meta": {
+    "generated": "AUTO-GENERATED, DO NOT EDIT (source: meta/schemas/expense_*.yaml; tool: meta/tools/gen_expense_ui_config.py)"
+  },
+  "menus": [
+    {
+      "_object_type": "expense_claim",
+      "description": "员工我的报销（自助建单/提交/查看状态与发现）",
+      "icon": "receipt",
+      "menu_code": "expense-my-claims",
+      "menu_name": "我的报销",
+      "menu_path": "/self-service/expenses",
+      "object_types": [],
+      "page_type": "custom_page",
+      "primary_object_type": "expense_claim",
+      "required_permissions": [
+        "expense_claim:read"
+      ],
+      "sort_order": 870
+    },
+    {
+      "_object_type": "expense_claim",
+      "description": "主管/财务/审计报销队列与审计动作",
+      "icon": "expense",
+      "menu_code": "expense-claims",
+      "menu_name": "费用报销管理",
+      "menu_path": "/finance/expenses",
+      "object_types": [],
+      "page_type": "custom_page",
+      "primary_object_type": "expense_claim",
+      "required_permissions": [
+        "expense_claim:read"
+      ],
+      "sort_order": 880
+    },
+    {
+      "_object_type": "expense_policy",
+      "description": "费用类别/政策/规则维护",
+      "icon": "shield",
+      "menu_code": "expense-policies",
+      "menu_name": "费用政策",
+      "menu_path": "/finance/expense-policies",
+      "object_types": [],
+      "page_type": "custom_page",
+      "primary_object_type": "expense_policy",
+      "required_permissions": [
+        "expense_policy:read"
+      ],
+      "sort_order": 890
+    },
+    {
+      "_object_type": "expense_payment",
+      "description": "报销付款指令导出与回执",
+      "icon": "bank",
+      "menu_code": "expense-payments",
+      "menu_name": "报销付款",
+      "menu_path": "/finance/expense-payments",
+      "object_types": [],
+      "page_type": "custom_page",
+      "primary_object_type": "expense_payment",
+      "required_permissions": [
+        "expense_payment:read"
+      ],
+      "sort_order": 900
+    },
+    {
+      "_object_type": "expense_budget",
+      "description": "费用预算定义与实时用量（动态派生）",
+      "icon": "chart",
+      "menu_code": "expense-budgets",
+      "menu_name": "费用预算",
+      "menu_path": "/finance/expense-budgets",
+      "object_types": [],
+      "page_type": "custom_page",
+      "primary_object_type": "expense_budget",
+      "required_permissions": [
+        "expense_budget:read"
+      ],
+      "sort_order": 910
+    }
+  ]
+}

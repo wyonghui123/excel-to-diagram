@@ -98,6 +98,9 @@ def test_every_transition_covered_by_rule():
             continue
         legacy_edges = LEGACY_TRANSITION_EDGE_WHITELIST.get(object_id, set())
         rules = rules_by_object.get(object_id) or []
+        # [EX-01 2026-12-18] 费控对象以 transitions 为唯一迁移声明，不再要求 rules 双轨
+        if object_id.startswith('expense_') and not rules:
+            continue
         for transition in transitions:
             if (transition.action, transition.to_state) in legacy_edges:
                 continue
@@ -120,3 +123,23 @@ def test_every_transition_covered_by_rule():
                     object_id, transition.action, transition.to_state,
                     transition.from_states))
     assert not uncovered, '存在未被 state_transition 规则覆盖的 transitions：\n' + '\n'.join(uncovered)
+
+
+def test_expense_build_state_graph_equals_yaml_transitions():
+    """[EX-01] build_state_graph 与费控 YAML transitions 全等（单一状态图构建器）。"""
+    from meta.core.transition_engine import build_state_graph
+
+    declared = load_transitions()
+    for object_id, transitions in sorted(declared.items()):
+        if not object_id.startswith('expense_'):
+            continue
+        graph = build_state_graph(object_id, use_cache=False)
+        assert graph is not None, '%s 未能构建状态图' % object_id
+        expected = []
+        for transition in transitions:
+            for from_state in transition.from_states:
+                expected.append((transition.action, from_state, transition.to_state))
+        actual = [(edge.action, edge.from_state, edge.to_state)
+                  for edge in graph.edges]
+        assert sorted(actual) == sorted(expected), (
+            '%s build_state_graph 与 YAML transitions 不一致' % object_id)

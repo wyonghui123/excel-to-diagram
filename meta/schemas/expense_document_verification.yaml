@@ -427,7 +427,24 @@ seeds:
     - expense_document_verification:update
     - expense_document_verification:delete
   control_parameters:
-    - {code: expense_ai_confidence_threshold, name: AI 建议置信度阈值}
+    - {code: expense_ai_confidence_threshold, name: AI 建议置信度阈值,
+       value_type: number, default_value: '0.6', domain: finance,
+       description: AI 建议置信度阈值}
+    - {code: expense_verification_unknown_policy, name: 验真未决处理策略,
+       value_type: string, default_value: manual, domain: finance,
+       description: '验真结果 unknown 的处理：manual（audit 级 finding） / block（阻断级 finding）'}
+    - {code: expense_verification_timeout_ms, name: 验真调用超时（毫秒）,
+       value_type: int, default_value: '5000', domain: finance,
+       description: 单次 provider 调用超时毫秒数}
+    - {code: expense_verification_max_retries, name: 验真最大重试次数,
+       value_type: int, default_value: '2', domain: finance,
+       description: 可重试错误的最大重试次数}
+    - {code: expense_verification_breaker_failures, name: 验真熔断失败阈值,
+       value_type: int, default_value: '5', domain: finance,
+       description: 连续失败达到阈值后熔断}
+    - {code: expense_verification_breaker_cooldown_s, name: 验真熔断冷却秒数,
+       value_type: int, default_value: '60', domain: finance,
+       description: 熔断后冷却时间（秒）}
 
 ui_view_config:
   skip_auto_menu: true

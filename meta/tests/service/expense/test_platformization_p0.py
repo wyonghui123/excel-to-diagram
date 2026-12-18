@@ -107,6 +107,12 @@ def test_pf01_top_level_transitions_are_subset_of_rules():
             to_state = str(rule.get('to_state') or '')
             for from_state in rule.get('from_states') or []:
                 rule_pairs.add((str(from_state), to_state))
+        # [EX-01 2026-12-18] 费控对象 transitions 为唯一迁移声明，不再双写 rules
+        if object_type.startswith('expense_') and top:
+            assert not rule_pairs, (
+                '%s 已声明 transitions 仍保留 rules[type=state_transition]' % object_type)
+            checked += 1
+            continue
         for item in top:
             if not isinstance(item, dict):
                 continue

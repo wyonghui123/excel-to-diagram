@@ -66,10 +66,50 @@ def _state_rules(meta_object: Any) -> List[Any]:
     return [r for r in getattr(meta_object, 'rules', None) or [] if _is_state_transition(r)]
 
 
+class _GraphRule:
+    """把统一状态图（transitions 派生）适配为守卫所需的规则视图。"""
+
+    __slots__ = ('state_field', 'from_states', 'to_state', 'id')
+
+    def __init__(self, state_field: str, from_states: Any, to_state: str,
+                 rule_id: str = ''):
+        self.state_field = state_field
+        self.from_states = list(from_states or [])
+        self.to_state = to_state
+        self.id = rule_id
+
+
+def _graph_rules(meta_object: Any) -> List[Any]:
+    """无 rules 声明时从统一状态图（transitions）派生只读规则视图。"""
+    object_id = as_text(getattr(meta_object, 'id', ''))
+    if not object_id:
+        return []
+    try:
+        from meta.core.state_machine_loader import get_state_machine
+        machine = get_state_machine(object_id)
+    except Exception:  # noqa: BLE001
+        return []
+    if machine is None:
+        return []
+    return [
+        _GraphRule(machine.state_field, getattr(rule, 'from_states', ()),
+                   getattr(rule, 'to_state', ''),
+                   str(getattr(rule, 'action', '') or ''))
+        for rule in machine.rules
+    ]
+
+
+def _effective_rules(meta_object: Any) -> List[Any]:
+    rules = _state_rules(meta_object)
+    if rules:
+        return rules
+    return _graph_rules(meta_object)
+
+
 def resolve_state_fields(meta_object: Any) -> List[str]:
     """对象声明的状态字段（去重保序）；无声明时回落 status。"""
     fields: List[str] = []
-    for rule in _state_rules(meta_object):
+    for rule in _effective_rules(meta_object):
         field = as_text(getattr(rule, 'state_field', '')).strip()
         if field and field not in fields:
             fields.append(field)
@@ -205,7 +245,7 @@ def check_declared_state_transition(meta_object: Any,
     if not isinstance(changes, dict):
         return None
 
-    rules = _state_rules(meta_object)
+    rules = _effective_rules(meta_object)
     if not rules:
         return _fallback_task_machine(
             meta_object, old_record, changes,

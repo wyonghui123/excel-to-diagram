@@ -1,0 +1,64 @@
+# 费控 AI 工具覆盖层策略（EX-06）
+# 约束：
+#   · action_refs 只能引用既有 BO YAML action_runtime.action_ref；
+#   · permission 只能引用既有 authorization.permissions 的权限码；
+#   · 默认拒绝（未列出的工具/未授权一律拒绝）；write/execute 工具 ai_allowed 必须 false；
+#   · 不在此文件重复定义动作、权限、路由；只做覆盖层引用与 AI 准入开关。
+version: 1
+default_deny: true
+max_params_bytes: 8192
+tools:
+  expense_claim.ai_review:
+    type: read
+    ai_allowed: true
+    permission: expense_claim:ai_review
+    action_refs: [expense_claim.ai_review]
+    description: AI 预审建议（只读，产出建议与 finding，不推进状态）
+  expense_assistant.query:
+    type: read
+    ai_allowed: true
+    permission: expense_claim:read
+    action_refs: []
+    description: 报销/费用对话式只读查询
+  expense_assistant.draft_claim:
+    type: draft
+    ai_allowed: true
+    permission: expense_claim:create
+    action_refs: []
+    description: AI 生成报销草稿（只返回草稿 payload，不落库）
+  expense_policy.ai_draft:
+    type: draft
+    ai_allowed: true
+    permission: expense_policy:create
+    action_refs: []
+    description: AI 生成政策规则草稿（不写库、不自动生效）
+  expense_verification.ocr_extract:
+    type: draft
+    ai_allowed: true
+    permission: expense_document_verification:create
+    action_refs: []
+    description: OCR/票据提炼建议（不直接改验真结论）
+  expense_claim.approve:
+    type: execute
+    ai_allowed: false
+    permission: expense_claim:approve
+    action_refs: [expense_claim.approve]
+    description: 审批动作禁止 AI 直连执行
+  expense_claim.submit:
+    type: execute
+    ai_allowed: false
+    permission: expense_claim:submit
+    action_refs: [expense_claim.submit]
+    description: 提交动作禁止 AI 直连执行
+  expense_payment.export:
+    type: write
+    ai_allowed: false
+    permission: expense_payment:export
+    action_refs: [expense_payment.export]
+    description: 付款指令导出禁止 AI 触发
+  expense_budget.update:
+    type: write
+    ai_allowed: false
+    permission: expense_budget:update
+    action_refs: [expense_budget.update]
+    description: 预算配置写入禁止 AI 触发

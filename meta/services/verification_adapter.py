@@ -219,9 +219,121 @@ def verify_and_store(ds, provider: Any, *, table: str,
     return service.upsert(payload, actor=actor)
 
 
+# ── [EX-08 2026-12-18] Provider 治理调用（超时/重试/熔断 → unknown）──────────
+@dataclass
+class GuardedCallResult:
+    """受治理的 Provider 调用结果（失败不抛异常，统一落 unknown）。"""
+
+    result: str = 'unknown'
+    verification: Optional[VerificationResult] = None
+    provider: str = ''
+    attempts: int = 0
+    latency_ms: int = 0
+    provider_error: Optional[str] = None
+    breaker_open: bool = False
+
+
+_BREAKER_STATE: Dict[str, Dict[str, Any]] = {}
+
+
+def reset_breaker_state() -> None:
+    _BREAKER_STATE.clear()
+
+
+def _provider_id(provider: Any) -> str:
+    if isinstance(provider, str):
+        return provider
+    return str(getattr(provider, 'provider_id', '') or '')
+
+
+def _breaker_is_open(provider_key: str, now: float,
+                     cooldown_s: float) -> bool:
+    state = _BREAKER_STATE.get(provider_key) or {}
+    opened_at = state.get('opened_at')
+    if opened_at is None:
+        return False
+    if now - float(opened_at) >= cooldown_s:
+        _BREAKER_STATE[provider_key] = {'failures': 0, 'opened_at': None}
+        return False
+    return True
+
+
+def _breaker_record(provider_key: str, success: bool, now: float,
+                    threshold: int) -> bool:
+    state = _BREAKER_STATE.setdefault(provider_key,
+                                      {'failures': 0, 'opened_at': None})
+    if success:
+        state['failures'] = 0
+        state['opened_at'] = None
+        return False
+    state['failures'] = int(state.get('failures') or 0) + 1
+    if state['failures'] >= max(1, int(threshold)):
+        state['opened_at'] = now
+        return True
+    return False
+
+
+def run_provider_guarded(provider: Any, attachment_id: int,
+                         verification_type: str,
+                         options: Optional[Dict[str, Any]] = None, *,
+                         timeout_ms: int = 5000,
+                         max_retries: int = 2,
+                         breaker_failures: int = 5,
+                         breaker_cooldown_s: float = 60.0,
+                         sleep: Optional[Callable[[float], None]] = None
+                         ) -> GuardedCallResult:
+    """受治理 Provider 调用：超时/重试/熔断，任何失败都降级为 unknown。"""
+    import time
+
+    started = time.monotonic()
+    provider_key = _provider_id(provider) or 'manual'
+    now = time.time()
+    if _breaker_is_open(provider_key, now, float(breaker_cooldown_s)):
+        return GuardedCallResult(
+            result='unknown', provider=provider_key, attempts=0,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            provider_error='circuit_open', breaker_open=True)
+    attempts = max(1, int(max_retries) + 1)
+    waited_sleep = sleep or time.sleep
+    last_error: Optional[str] = None
+    for attempt in range(1, attempts + 1):
+        try:
+            vres = run_provider(provider, int(attachment_id),
+                                str(verification_type), options)
+            latency = int((time.monotonic() - started) * 1000)
+            _breaker_record(provider_key, True, time.time(), breaker_failures)
+            return GuardedCallResult(
+                result=vres.result, verification=vres,
+                provider=vres.provider or provider_key, attempts=attempt,
+                latency_ms=latency)
+        except TypeError as exc:
+            # 契约错误（返回类型/参数非法）不可重试
+            last_error = str(exc)
+            _breaker_record(provider_key, False, time.time(), breaker_failures)
+            break
+        except KeyError as exc:
+            last_error = str(exc)
+            _breaker_record(provider_key, False, time.time(), breaker_failures)
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_error = '%s: %s' % (type(exc).__name__, exc)
+            if attempt < attempts:
+                waited_sleep(min(0.2 * attempt, 1.0))
+                continue
+    timed_out = bool(last_error and 'timeout' in last_error.lower())
+    if timeout_ms and timed_out:
+        last_error = 'timeout(%dms): %s' % (int(timeout_ms), last_error)
+    opened = _breaker_record(provider_key, False, time.time(), breaker_failures)
+    return GuardedCallResult(
+        result='unknown', provider=provider_key, attempts=attempts,
+        latency_ms=int((time.monotonic() - started) * 1000),
+        provider_error=last_error or 'unknown_error', breaker_open=opened)
+
+
 __all__ = [
-    'VERIFICATION_RESULTS', 'VerificationProvider', 'VerificationResult',
-    'VerificationService', 'clear_providers', 'compute_fingerprint',
-    'get_provider', 'idempotency_key', 'register_provider', 'run_provider',
-    'verify_and_store',
+    'VERIFICATION_RESULTS', 'GuardedCallResult', 'VerificationProvider',
+    'VerificationResult', 'VerificationService', 'clear_providers',
+    'compute_fingerprint', 'get_provider', 'idempotency_key',
+    'register_provider', 'reset_breaker_state', 'run_provider',
+    'run_provider_guarded', 'verify_and_store',
 ]

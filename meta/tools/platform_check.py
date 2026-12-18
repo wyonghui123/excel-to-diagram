@@ -335,6 +335,50 @@ def collect_schema() -> List[Dict[str, str]]:
         _issue('schema', ERROR, bo, path, message)
         for bo, path, message in concurrency_policy.collect_errors()
     )
+    issues.extend(collect_state_single_source_errors())
+    return issues
+
+
+def collect_state_single_source_errors() -> List[Dict[str, str]]:
+    """[EX-01] 费控对象状态声明单源：声明 transitions 后禁止并存 rules[state_transition]。"""
+    import yaml as _yaml
+
+    issues: List[Dict[str, str]] = []
+    schema_dir = Path(__file__).resolve().parents[1] / 'schemas'
+    for path in sorted(schema_dir.glob('expense_*.yaml')):
+        try:
+            doc = _yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+        except Exception as exc:  # noqa: BLE001
+            issues.append(_issue('schema', ERROR, path.stem, str(path), str(exc)))
+            continue
+        if not isinstance(doc, dict):
+            continue
+        rules = [r for r in (doc.get('rules') or [])
+                 if isinstance(r, dict)
+                 and str(r.get('type') or r.get('rule_type') or '') == 'state_transition']
+        transitions = doc.get('transitions') or []
+        if transitions and rules:
+            issues.append(_issue(
+                'schema', ERROR, doc.get('id') or path.stem,
+                'rules[state_transition]',
+                '已声明 transitions 的费控对象禁止并存 rules[state_transition]（双重声明）',
+                '删除 rules[state_transition]，以 transitions 为唯一迁移声明'))
+        if transitions:
+            states = doc.get('states') or []
+            codes = {str(item.get('code')) for item in states
+                     if isinstance(item, dict) and item.get('code')}
+            for transition in transitions:
+                if not isinstance(transition, dict):
+                    continue
+                targets = [transition.get('to')] + list(
+                    transition.get('from') or [] if isinstance(transition.get('from'), list)
+                    else [transition.get('from')])
+                missing = [str(t) for t in targets if t and str(t) not in codes]
+                if missing:
+                    issues.append(_issue(
+                        'schema', ERROR, doc.get('id') or path.stem,
+                        'transitions.%s' % transition.get('action'),
+                        '状态未在 states 目录声明: %s' % missing))
     return issues
 
 

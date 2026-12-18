@@ -19,6 +19,7 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.migrations import v603__finance_expense_control_metadata as v603
+from meta.migrations import v604__finance_expense_p1_metadata as v604
 
 OLD_AND_SUPPORT_DDL = """
 CREATE TABLE orgs (
@@ -61,9 +62,16 @@ CREATE TABLE assignment (
     tenant_id INTEGER DEFAULT 1);
 CREATE TABLE audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, log_category TEXT, log_level TEXT,
-    object_type TEXT, object_id INTEGER, action TEXT, old_value TEXT,
-    new_value TEXT, user_id INTEGER, created_at TEXT, reason_code TEXT,
-    extra_data TEXT, tenant_id INTEGER DEFAULT 1);
+    object_type TEXT, object_id INTEGER, action TEXT, field_name TEXT,
+    old_value TEXT, new_value TEXT, user_id INTEGER, user_name TEXT,
+    ip_address TEXT, user_agent TEXT, created_at TEXT, trace_id TEXT,
+    transaction_id TEXT, change_set_id TEXT, reason_code TEXT,
+    agent_id TEXT, agent_session_id TEXT, tool_call_id TEXT,
+    agent_reasoning TEXT, status TEXT, extra_data TEXT,
+    parent_object_type TEXT, parent_object_id TEXT, outcome TEXT,
+    retention_until TEXT, cascade_root_id TEXT, cascade_root_action TEXT,
+    error_message TEXT, action_kind TEXT, prev_hash TEXT, row_hash TEXT,
+    tenant_id INTEGER DEFAULT 1);
 CREATE TABLE enum_types (
     id TEXT PRIMARY KEY, name TEXT, category TEXT, mutability TEXT,
     dimension_schema TEXT, description TEXT, created_at TEXT);
@@ -134,6 +142,8 @@ def build_env(tmp_path):
     conn.close()
     assert v603.migrate(db_path) is True
     assert v603.verify(db_path) is True
+    assert v604.migrate(db_path) is True
+    assert v604.verify(db_path) is True
     adapter = SQLiteAdapter()
     adapter.connect(path=db_path)
     adapter.execute('PRAGMA foreign_keys=OFF')

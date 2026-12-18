@@ -133,12 +133,26 @@ def test_states_match_status_enum_values():
         assert enum_codes == state_codes, (
             '%s status.enum_values 与 states 不一致: %r != %r'
             % (name, enum_codes, state_codes))
-        for code in state_codes:
-            assert doc['transitions'] or doc.get('rules'), '%s 缺少状态跃迁声明' % name
-            assert any(
-                code in (r.get('to_state'),) or code in (r.get('from_states') or [])
-                for r in (doc.get('rules') or [])), (
-                '%s 状态 %s 未出现在 rules 跃迁中' % (name, code))
+        # [EX-01 2026-12-18] transitions 为唯一迁移声明（兼容历史 rules-only）
+        transitions = doc.get('transitions') or []
+        if transitions:
+            edge_states = set()
+            for item in transitions:
+                edge_states.add(item.get('to'))
+                froms = item.get('from') or []
+                if isinstance(froms, str):
+                    froms = [froms]
+                edge_states.update(froms)
+            for code in state_codes:
+                assert code in edge_states, (
+                    '%s 状态 %s 未出现在 transitions 跃迁中' % (name, code))
+        else:
+            for code in state_codes:
+                assert doc.get('rules'), '%s 缺少状态跃迁声明' % name
+                assert any(
+                    code in (r.get('to_state'),) or code in (r.get('from_states') or [])
+                    for r in (doc.get('rules') or [])), (
+                    '%s 状态 %s 未出现在 rules 跃迁中' % (name, code))
 
 
 def test_no_claim_type_or_request_type_duplicate_axis():

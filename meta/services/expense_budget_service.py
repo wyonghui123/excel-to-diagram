@@ -190,6 +190,10 @@ def update_budget(ds, budget_id: int, data: Dict[str, Any],
         'warning_threshold_pct': merged['warning_threshold_pct'],
         'description': data.get('description', before.get('description')),
     }
+    from meta.core.field_write_guard import assert_payload_writable
+    # status 在 update_budget 中由状态迁移消费（非直接写列），故忽略只读守卫
+    assert_payload_writable(ds, 'expense_budget', data,
+                            state=before.get('status'), ignore=('status',))
     new_status = data.get('status')
     if new_status in ('draft', 'active', 'closed') and new_status != before.get('status'):
         status_change = new_status
@@ -202,7 +206,10 @@ def update_budget(ds, budget_id: int, data: Dict[str, Any],
             current = get_budget(ds, budget_id)
             expense_state.transition(
                 ds, 'expense_budget', TABLE_BUDGET, current, status_change,
-                label='预算', action='update')
+                label='预算',
+                action=('activate' if status_change == 'active'
+                        else ('close' if status_change == 'closed'
+                              else 'update')))
         after = get_budget(ds, budget_id)
         audit(ds, 'expense_budget', budget_id, 'update', before=before, after=after,
               actor=actor)

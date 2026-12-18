@@ -3887,6 +3887,17 @@ def parse_document_profile(
             logger.warning("[C7] %s", message)
 
     snapshot_fields = [str(f) for f in (raw.get("snapshot_fields") or [])]
+    editable_states = [str(s) for s in (raw.get("editable_states") or [])]
+    if editable_states:
+        state_codes = {
+            str(item.get("code")) for item in (data.get("states") or [])
+            if isinstance(item, dict) and item.get("code")
+        }
+        unknown_editable = [s for s in editable_states if s not in state_codes]
+        if unknown_editable:
+            raise ValueError(
+                "[EX-01] {0}: document.editable_states 含未声明状态 {1}{2}".format(
+                    obj.id, unknown_editable, where))
     numbering = raw.get("numbering") or {}
     if not isinstance(numbering, dict):
         raise ValueError(
@@ -3932,6 +3943,7 @@ def parse_document_profile(
         version_field=str(raw.get("version_field") or "version"),
         numbering=dict(numbering),
         line_sequence={"step": step},
+        editable_states=[str(s) for s in (raw.get("editable_states") or [])],
     )
 
 

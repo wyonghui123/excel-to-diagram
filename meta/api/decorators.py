@@ -46,6 +46,9 @@ def require_permission(permission_code):
                 )
 
             return f(*args, **kwargs)
+        # [EX-05 2026-12-18] 绑定内省：契约测试据此校验权限码均有权威声明
+        wrapper._permission_binding = {'kind': 'permission',
+                                       'value': permission_code}
         return wrapper
     return decorator
 
@@ -81,6 +84,7 @@ def require_action_permission(action_ref: str):
                              'action_ref': action_ref},
                 )
             return f(*args, **kwargs)
+        wrapper._permission_binding = {'kind': 'action', 'value': action_ref}
         return wrapper
     return decorator
 

@@ -726,6 +726,8 @@ class MetaDocumentProfile:
     # [P6-B4 2026-12-12] 行序号步长（`line_sequence: {step: 10}`，缺省 1）；
     # 由 meta.core.line_sequence /LineItems 消费
     line_sequence: Dict[str, Any] = field(default_factory=dict)
+    # [EX-01 2026-12-18] 唯一可编辑态声明（替代服务内 EDITABLE_STATUSES 元组）
+    editable_states: List[str] = field(default_factory=list)
 
 
 @dataclass

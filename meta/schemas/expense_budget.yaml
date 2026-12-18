@@ -62,24 +62,6 @@ transitions:
     from: [active]
     to: closed
 
-rules:
-  - id: activate_expense_budget
-    name: 生效费用预算
-    type: state_transition
-    action_ref: expense_budget:update
-    state_field: status
-    from_states: [draft]
-    to_state: active
-    triggers: [before_update]
-  - id: close_expense_budget
-    name: 关闭费用预算
-    type: state_transition
-    action_ref: expense_budget:update
-    state_field: status
-    from_states: [active]
-    to_state: closed
-    triggers: [before_update]
-
 action_runtime:
   - action_ref: expense_budget.create
     handler: meta.services.expense_budget_service:create_budget_handler
@@ -479,9 +461,23 @@ seeds:
     - expense_budget:delete
   control_parameters:
     - {code: expense_budget_default_severity, name: 预算超限默认严重度}
+  menus:
+    - menu_code: expense-budgets
+      menu_name: 费用预算
+      menu_path: /finance/expense-budgets
+      page_type: custom_page
+      object_types: []
+      primary_object_type: expense_budget
+      required_permissions: [expense_budget:read]
+      icon: chart
+      description: 费用预算定义与实时用量（动态派生）
+      sort_order: 910
 
 ui_view_config:
   skip_auto_menu: true
+  route:
+    component: '@/views/expense/ExpenseBudgetsView.vue'
+    route_name: expense-budgets
   list:
     detail_mode: page
     title: 费用预算
@@ -493,14 +489,17 @@ ui_view_config:
       - {field: period_end, width: 110}
       - {field: budget_amount, width: 130}
       - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: used_amount, label: 已用, width: 110, source: usage, format: money, test_id: usage-used}
+      - {field: reserved_amount, label: 占用, width: 110, source: usage, format: money}
+      - {field: available_amount, label: 可用, width: 110, source: usage, format: money, test_id: usage-available}
     searchFields: [budget_code, name]
     filters: [status, budget_type, org_id, project_id, category_id]
     actions:
-      - {id: create, label: 新建预算, type: primary, icon: plus, permission: expense_budget:create}
-      - {id: edit, label: 编辑, type: primary, permission: expense_budget:update}
-      - {id: activate, label: 生效, type: primary, permission: expense_budget:update, visible_when: {field: status, equals: draft}}
-      - {id: close, label: 关闭, type: warning, permission: expense_budget:update, visible_when: {field: status, equals: active}}
-      - {id: delete, label: 删除, type: danger, permission: expense_budget:delete, visible_when: {field: status, equals: draft}}
+      - {id: create, label: 新建预算, type: primary, icon: plus, action_ref: expense_budget.create, permission: expense_budget:create, test_id: btn-new-budget}
+      - {id: edit, label: 编辑, type: primary, action_ref: expense_budget.update, permission: expense_budget:update, test_id: btn-edit-budget}
+      - {id: activate, label: 生效, type: primary, action_ref: expense_budget.activate, permission: expense_budget:update, test_id: btn-activate-budget, visible_when: {field: status, equals: draft}}
+      - {id: close, label: 关闭, type: warning, action_ref: expense_budget.close, permission: expense_budget:update, test_id: btn-close-budget, visible_when: {field: status, equals: active}}
+      - {id: delete, label: 删除, type: danger, action_ref: expense_budget.delete, permission: expense_budget:delete, test_id: btn-delete-budget, visible_when: {field: status, equals: draft}}
     defaultSort: {field: id, order: desc}
   form:
     title: 费用预算

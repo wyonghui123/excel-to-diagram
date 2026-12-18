@@ -383,32 +383,6 @@ transitions:
     from: [draft]
     to: retired
 
-rules:
-  - id: activate_expense_policy
-    name: 启用政策
-    type: state_transition
-    action_ref: expense_policy:activate
-    state_field: status
-    from_states: [draft]
-    to_state: active
-    triggers: [before_update]
-  - id: retire_expense_policy
-    name: 停用政策
-    type: state_transition
-    action_ref: expense_policy:retire
-    state_field: status
-    from_states: [active]
-    to_state: retired
-    triggers: [before_update]
-  - id: delete_draft_policy
-    name: 删除草稿政策
-    type: state_transition
-    action_ref: expense_policy:update
-    state_field: status
-    from_states: [draft]
-    to_state: retired
-    triggers: [before_update]
-
 indexes:
   - fields: [code]
     unique: true
@@ -474,9 +448,23 @@ seeds:
     - expense_policy:delete
     - expense_policy:activate
     - expense_policy:retire
+  menus:
+    - menu_code: expense-policies
+      menu_name: 费用政策
+      menu_path: /finance/expense-policies
+      page_type: custom_page
+      object_types: []
+      primary_object_type: expense_policy
+      required_permissions: [expense_policy:read]
+      icon: shield
+      description: 费用类别/政策/规则维护
+      sort_order: 890
 
 ui_view_config:
   skip_auto_menu: true
+  route:
+    component: '@/views/expense/ExpensePoliciesView.vue'
+    route_name: expense-policies
   list:
     detail_mode: page
     title: 费用政策

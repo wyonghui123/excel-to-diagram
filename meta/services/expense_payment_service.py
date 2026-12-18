@@ -160,7 +160,7 @@ def generate_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[s
             from meta.services import expense_state
             expense_state.transition(
                 ds, 'expense_claim', TABLE_CLAIM, claim, 'ready_for_payment',
-                label='报销单', action='generate_payment')
+                label='报销单', action='start_payment_route')
         audit(ds, 'expense_claim', claim_id, 'payment_generated',
               after={'payments': [item['payment_no'] for item in created]},
               actor=actor)
@@ -245,7 +245,8 @@ def record_payment_receipt(ds, payment_id: int,
                         'claim_id': payment.get('claim_id')})
             if payment.get('claim_id'):
                 from meta.services.expense_service import (
-                    mark_claim_paid_if_settled, recalculate_claim_totals)
+                    mark_claim_paid_if_settled)
+                from meta.services.expense_projection_service import recalculate_claim_totals
                 recalculate_claim_totals(ds, int(payment['claim_id']))
                 mark_claim_paid_if_settled(ds, int(payment['claim_id']), actor=actor)
         return {**get_payment(ds, payment_id),
@@ -305,7 +306,7 @@ def resync_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[str
     claim = _require_claim(ds, claim_id)
     if claim.get('status') not in ('approved', 'ready_for_payment'):
         return []
-    from meta.services.expense_service import recalculate_claim_totals
+    from meta.services.expense_projection_service import recalculate_claim_totals
     recalculate_claim_totals(ds, claim_id)
     claim = _require_claim(ds, claim_id)
     employee_payable = float(claim.get('employee_payable_amount') or 0)
@@ -399,7 +400,7 @@ def resync_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[str
             from meta.services import expense_state
             expense_state.transition(
                 ds, 'expense_claim', TABLE_CLAIM, current, 'ready_for_payment',
-                label='报销单', action='generate_payment')
+                label='报销单', action='start_payment_route')
         emit_event(ds, 'expense_payment.resynced', 'expense_claim', claim_id,
                    {'changed': len(changes)})
     return active_all if 'active_all' in locals() else fetch_all(

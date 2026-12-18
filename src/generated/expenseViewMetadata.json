@@ -411,22 +411,28 @@
       "list": {
         "actions": [
           {
+            "action_ref": "expense_budget.create",
             "icon": "plus",
             "id": "create",
             "label": "新建预算",
             "permission": "expense_budget:create",
+            "test_id": "btn-new-budget",
             "type": "primary"
           },
           {
+            "action_ref": "expense_budget.update",
             "id": "edit",
             "label": "编辑",
             "permission": "expense_budget:update",
+            "test_id": "btn-edit-budget",
             "type": "primary"
           },
           {
+            "action_ref": "expense_budget.activate",
             "id": "activate",
             "label": "生效",
             "permission": "expense_budget:update",
+            "test_id": "btn-activate-budget",
             "type": "primary",
             "visible_when": {
               "equals": "draft",
@@ -434,9 +440,11 @@
             }
           },
           {
+            "action_ref": "expense_budget.close",
             "id": "close",
             "label": "关闭",
             "permission": "expense_budget:update",
+            "test_id": "btn-close-budget",
             "type": "warning",
             "visible_when": {
               "equals": "active",
@@ -444,9 +452,11 @@
             }
           },
           {
+            "action_ref": "expense_budget.delete",
             "id": "delete",
             "label": "删除",
             "permission": "expense_budget:delete",
+            "test_id": "btn-delete-budget",
             "type": "danger",
             "visible_when": {
               "equals": "draft",
@@ -484,6 +494,29 @@
             "filter_type": "select",
             "filterable": true,
             "width": 100
+          },
+          {
+            "field": "used_amount",
+            "format": "money",
+            "label": "已用",
+            "source": "usage",
+            "test_id": "usage-used",
+            "width": 110
+          },
+          {
+            "field": "reserved_amount",
+            "format": "money",
+            "label": "占用",
+            "source": "usage",
+            "width": 110
+          },
+          {
+            "field": "available_amount",
+            "format": "money",
+            "label": "可用",
+            "source": "usage",
+            "test_id": "usage-available",
+            "width": 110
           }
         ],
         "defaultSort": {
@@ -503,6 +536,10 @@
           "name"
         ],
         "title": "费用预算"
+      },
+      "route": {
+        "component": "@/views/expense/ExpenseBudgetsView.vue",
+        "route_name": "expense-budgets"
       },
       "skip_auto_menu": true
     }
@@ -1179,6 +1216,16 @@
           "requester_employee_id"
         ],
         "title": "费用报销单"
+      },
+      "route": {
+        "component": "@/views/expense/ExpenseClaimsView.vue",
+        "menu_components": {
+          "expense-my-claims": "@/views/self-service/ExpensesView.vue"
+        },
+        "menu_route_names": {
+          "expense-my-claims": "self-service-expenses"
+        },
+        "route_name": "expense-claims"
       },
       "showChangeHistory": true,
       "skip_auto_menu": true
@@ -2351,6 +2398,10 @@
         ],
         "title": "报销付款"
       },
+      "route": {
+        "component": "@/views/expense/ExpenseClaimsView.vue",
+        "route_name": "expense-payments"
+      },
       "skip_auto_menu": true
     }
   },
@@ -2545,6 +2596,10 @@
           "name"
         ],
         "title": "费用政策"
+      },
+      "route": {
+        "component": "@/views/expense/ExpensePoliciesView.vue",
+        "route_name": "expense-policies"
       },
       "skip_auto_menu": true
     }

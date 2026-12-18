@@ -91,6 +91,29 @@ def compute_fingerprint(invoice_code: Any = None, invoice_no: Any = None,
     return _fp(invoice_code, invoice_no, fallback=fallback)
 
 
+def _control_value(ds, code: str, default: Any = None) -> Any:
+    """读取控制参数默认值（声明源 = YAML seeds.control_parameters → DB 投影）。"""
+    try:
+        if not table_exists(ds, 'control_parameter_defs'):
+            return default
+        row = fetch_one(
+            ds,
+            "SELECT default_value FROM control_parameter_defs WHERE code = ? "
+            "ORDER BY id ASC LIMIT 1", (code,), 'control_parameter_defs')
+        if row and row.get('default_value') not in (None, ''):
+            return row.get('default_value')
+    except Exception:  # noqa: BLE001
+        pass
+    return default
+
+
+def _control_int(ds, code: str, default: int) -> int:
+    try:
+        return int(float(_control_value(ds, code, default)))
+    except (TypeError, ValueError):
+        return default
+
+
 def _upsert_external_finding(ds, *, claim_id: int, line_id: int,
                              finding_type: str, finding_code: str,
                              severity: str, message: str,
@@ -150,16 +173,37 @@ def upsert_verification(ds, data: Dict[str, Any],
     provider = str(data.get('provider') or 'manual').strip() or 'manual'
     result = data.get('result')
     provider_id = data.get('provider_id')
+    call_meta: Optional[Dict[str, Any]] = None
     if result in (None, '') and provider_id:
-        from meta.services.verification_adapter import run_provider
-        vres = run_provider(provider_id, int(attachment_id), verification_type,
-                            data.get('provider_options') or {})
-        merged = {k: v for k, v in (vres.fields or {}).items() if v not in (None, '')}
+        from meta.services.verification_adapter import run_provider_guarded
+        guarded = run_provider_guarded(
+            provider_id, int(attachment_id), verification_type,
+            data.get('provider_options') or {},
+            timeout_ms=_control_int(ds, 'expense_verification_timeout_ms', 5000),
+            max_retries=_control_int(ds, 'expense_verification_max_retries', 2),
+            breaker_failures=_control_int(
+                ds, 'expense_verification_breaker_failures', 5),
+            breaker_cooldown_s=_control_int(
+                ds, 'expense_verification_breaker_cooldown_s', 60))
+        call_meta = {
+            'attempts': guarded.attempts,
+            'latency_ms': guarded.latency_ms,
+            'provider_error': guarded.provider_error,
+            'breaker_open': guarded.breaker_open,
+        }
+        vres = guarded.verification
+        merged = {k: v for k, v in ((vres.fields if vres else {}) or {}).items()
+                  if v not in (None, '')}
         merged.update({k: v for k, v in data.items() if v not in (None, '')})
-        merged['result'] = vres.result
-        merged['raw_result'] = vres.raw_result
+        merged['result'] = guarded.result
+        if vres is not None and vres.raw_result is not None:
+            merged['raw_result'] = vres.raw_result
+        elif guarded.provider_error:
+            merged['raw_result'] = {'provider_error': guarded.provider_error,
+                                    **call_meta}
         if not merged.get('provider'):
-            merged['provider'] = vres.provider or provider_id
+            merged['provider'] = (vres.provider if vres and vres.provider else None) \
+                or guarded.provider or provider_id
         data = merged
         provider = str(data.get('provider') or provider_id).strip() or provider_id
         result = data.get('result')
@@ -216,6 +260,11 @@ def upsert_verification(ds, data: Dict[str, Any],
         'verified_at': data.get('verified_at') or now_iso(),
         'note': data.get('note'),
     }
+    if call_meta and result == 'unknown':
+        payload['result_json'] = dumps_json({
+            'verification_call': call_meta,
+            'raw': parse_json(payload.get('result_json')) if payload.get('result_json') else None,
+        })
     findings: List[Dict[str, Any]] = []
     with ds.transaction():
         from meta.services.verification_adapter import VerificationService
@@ -259,11 +308,33 @@ def upsert_verification(ds, data: Dict[str, Any],
                     severity=str(data.get('severity') or 'audit'),
                     message='票据查重命中重复票据',
                     evidence=evidence, actor=actor))
+            if verification_type == 'authenticity' and result == 'unknown':
+                unknown_policy = str(_control_value(
+                    ds, 'expense_verification_unknown_policy', 'manual') or 'manual')
+                severity = 'block' if unknown_policy == 'block' else 'audit'
+                findings.append(_upsert_external_finding(
+                    ds, claim_id=cid, line_id=lid,
+                    finding_type='other',
+                    finding_code='invoice_verification_unknown',
+                    severity=severity,
+                    message='票据验真未决（provider=%s，策略=%s）'
+                            % (provider, unknown_policy),
+                    evidence={**evidence, 'call': call_meta or {}},
+                    actor=actor))
+                if severity == 'block':
+                    audit(ds, 'expense_document_verification', verification_id,
+                          'verification_unknown_block', before=existing,
+                          after=verification, actor=actor,
+                          reason='验真 unknown 且策略=block')
             if verification_type == 'authenticity' and result == 'passed':
                 _resolve_external_finding(
                     ds, claim_id=cid, line_id=lid,
                     finding_code='invoice_verification_failed',
                     reason='票据验真通过，自动关闭失败发现', actor=actor)
+                _resolve_external_finding(
+                    ds, claim_id=cid, line_id=lid,
+                    finding_code='invoice_verification_unknown',
+                    reason='票据验真通过，自动关闭未决发现', actor=actor)
             if verification_type == 'duplicate' and result == 'passed':
                 _resolve_external_finding(
                     ds, claim_id=cid, line_id=lid,
@@ -291,7 +362,7 @@ def upsert_verification(ds, data: Dict[str, Any],
                                   'duplicate_attachment_id': row.get('attachment_id')},
                         actor=actor))
                     break
-            from meta.services.expense_compliance_service import reproject_claim_projections
+            from meta.services.expense_projection_service import reproject_claim_projections
             reproject_claim_projections(ds, cid)
         audit(ds, 'expense_document_verification', verification_id, 'upsert',
               before=existing, after=verification, actor=actor)

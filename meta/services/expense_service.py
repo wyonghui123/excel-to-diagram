@@ -47,15 +47,18 @@ from meta.services.expense_compliance_service import (
     get_finding,
     list_findings,
     open_blocking_findings,
-    reproject_claim_projections,
     resolve_finding,
 )
 from meta.services.expense_policy_service import (
     build_policy_snapshot,
     policy_requires_audit,
 )
+from meta.services.expense_projection_service import (
+    project_claim_status_mirrors,
+    recalculate_claim_totals,
+    reproject_claim_projections,
+)
 
-EDITABLE_STATUSES = ('draft', 'returned')
 VALID_FUNDING_SOURCE = ('employee_personal', 'corporate_card', 'corporate_paid')
 VALID_LINE_STATUS = ('active', 'adjusted', 'returned', 'short_paid', 'rejected')
 TOLERANCE = 0.01
@@ -104,18 +107,33 @@ def _category_map(ds) -> Dict[int, Dict[str, Any]]:
     return {int(row['id']): row for row in rows}
 
 
+def _assert_claim_editable(ds, claim_id: int) -> Dict[str, Any]:
+    """声明驱动可编辑校验（读取 expense_claim.yaml document.editable_states）。"""
+    from meta.services.document_state_service import (
+        DocumentStateError,
+        assert_editable,
+    )
+    try:
+        return assert_editable(ds, 'expense_claim', int(claim_id),
+                               table=TABLE_CLAIM)
+    except DocumentStateError as exc:
+        if exc.code == 'E_RECORD_NOT_FOUND':
+            raise ExpenseError('expense_claim_not_found', exc.message, 404)
+        raise ExpenseError('expense_claim_not_editable', exc.message, 422)
+
+
 def _set_claim_status(ds, claim_id: int, expected_version: int, new_status: str,
                       extra: Optional[Dict[str, Any]] = None,
-                      allowed_from: Optional[List[str]] = None,
                       action: Optional[str] = None) -> None:
-    """唯一状态写入入口：YAML 迁移边裁决 + 乐观锁（PF-01）。"""
+    """唯一状态写入入口：YAML transitions 派生图裁决 + 乐观锁 + 状态镜像投影。"""
     current = _require_claim(ds, claim_id)
     if expected_version is not None and int(current.get('version') or 0) != int(expected_version):
         fail('expense_concurrent_modification', '报销单已被其他操作修改，请刷新后重试')
     from meta.services import expense_state
     expense_state.transition(
         ds, 'expense_claim', TABLE_CLAIM, current, new_status,
-        extra=extra, allowed_from=allowed_from, action=action, label='报销单')
+        extra=extra, action=action, label='报销单')
+    project_claim_status_mirrors(ds, claim_id)
 
 
 def _default_claim_type_id(ds) -> Optional[int]:
@@ -182,17 +200,6 @@ def create_claim(ds, data: Dict[str, Any], lines: Optional[List[Dict[str, Any]]]
             'business_purpose': data.get('business_purpose'),
             'source': data.get('source') or 'self',
             'status': 'draft',
-            'approval_status': 'not_required',
-            'audit_status': 'pending',
-            'total_claimed_amount': 0,
-            'total_approved_amount': 0,
-            'total_short_paid_amount': 0,
-            'employee_payable_amount': 0,
-            'card_issuer_payable_amount': 0,
-            'corporate_paid_amount': 0,
-            'advance_applied_amount': 0,
-            'net_payable_amount': 0,
-            'total_paid_amount': 0,
             'audit_required': 1 if data.get('is_audit_required', data.get('audit_required', False)) else 0,
             'version': 0,
         })
@@ -204,6 +211,7 @@ def create_claim(ds, data: Dict[str, Any], lines: Optional[List[Dict[str, Any]]]
             _apply_allocations_spec(ds, claim, allocations)
         _ensure_default_allocations(ds, _require_claim(ds, claim_id))
         recalculate_claim_totals(ds, claim_id)
+        project_claim_status_mirrors(ds, claim_id)
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'create', after=after, actor=actor)
         emit_event(ds, 'expense_claim.created', 'expense_claim', claim_id, after)
@@ -212,9 +220,10 @@ def create_claim(ds, data: Dict[str, Any], lines: Optional[List[Dict[str, Any]]]
 
 def update_claim(ds, claim_id: int, data: Dict[str, Any],
                  actor: Any = None) -> Dict[str, Any]:
-    before = _require_claim(ds, claim_id)
-    if before['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可修改: %s' % before['status'])
+    before = _assert_claim_editable(ds, claim_id)
+    from meta.core.field_write_guard import assert_payload_writable
+    assert_payload_writable(ds, 'expense_claim', data,
+                            state=before.get('status'))
     allowed = ('title', 'business_purpose', 'org_id', 'currency_id', 'request_id',
                'is_audit_required', 'audit_required')
     updates: Dict[str, Any] = {}
@@ -403,72 +412,6 @@ def team_summary(ds, *, manager_employee_id: Any = None, org_id: Any = None,
     }
 
 
-def recalculate_claim_totals(ds, claim_id: int) -> Dict[str, Any]:
-    """汇总派生缓存重算（唯一写入口）。"""
-    claim = _require_claim(ds, claim_id)
-    lines = _claim_lines(ds, claim_id)
-    total_claimed = 0.0
-    total_approved = 0.0
-    total_short = 0.0
-    employee_payable = 0.0
-    card_payable = 0.0
-    corporate_paid = 0.0
-    for line in lines:
-        if line.get('is_personal_expense'):
-            continue
-        if (line.get('line_status') or 'active') in ('rejected', 'returned'):
-            continue
-        claimed = float(line.get('claim_amount') or 0)
-        approved_raw = line.get('approved_amount')
-        approved = float(approved_raw) if approved_raw not in (None, '') else claimed
-        approved = round_money(approved, 4)
-        claimed = round_money(claimed, 4)
-        total_claimed += claimed
-        total_approved += approved
-        total_short += max(0.0, round_money(claimed - approved, 4))
-        source = line.get('funding_source') or ''
-        if source == 'employee_personal':
-            employee_payable += approved
-        elif source == 'corporate_card':
-            card_payable += approved
-        elif source == 'corporate_paid':
-            corporate_paid += approved
-    advance_applied = 0.0
-    if table_exists(ds, 'expense_advance_applications'):
-        try:
-            row = fetch_one(
-                ds,
-                'SELECT COALESCE(SUM(applied_amount), 0) AS total '
-                'FROM expense_advance_applications WHERE claim_id = ? '
-                "AND status NOT IN ('reversed', 'cancelled')",
-                (int(claim_id),), 'expense_advance_applications')
-            advance_applied = round_money(row['total'] if row else 0, 4)
-        except Exception:  # noqa: BLE001
-            advance_applied = 0.0
-    net_payable = round_money(max(0.0, employee_payable - advance_applied), 4)
-    total_paid = 0.0
-    if table_exists(ds, 'expense_payments'):
-        row = fetch_one(
-            ds,
-            "SELECT COALESCE(SUM(payment_amount), 0) AS total FROM expense_payments "
-            "WHERE claim_id = ? AND status = 'paid'",
-            (int(claim_id),), 'expense_payments')
-        total_paid = round_money(row['total'] if row else 0, 4)
-    totals = {
-        'total_claimed_amount': round_money(total_claimed, 4),
-        'total_approved_amount': round_money(total_approved, 4),
-        'total_short_paid_amount': round_money(total_short, 4),
-        'employee_payable_amount': round_money(employee_payable, 4),
-        'card_issuer_payable_amount': round_money(card_payable, 4),
-        'corporate_paid_amount': round_money(corporate_paid, 4),
-        'advance_applied_amount': round_money(advance_applied, 4),
-        'net_payable_amount': net_payable,
-        'total_paid_amount': total_paid,
-    }
-    update_row(ds, TABLE_CLAIM, claim_id, totals)
-    return {**claim, **totals}
-
-
 # ── 明细行 ────────────────────────────────────────────────────────────────
 def _normalize_amounts(ds, claim: Dict[str, Any], data: Dict[str, Any],
                        existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -520,9 +463,9 @@ def _recompute_line_amounts(ds, claim: Dict[str, Any], line: Dict[str, Any]) -> 
         'exchange_rate': normalized['exchange_rate'],
         'claim_amount': normalized['claim_amount'],
         'approved_amount': normalized['claim_amount'],
-        'short_paid_amount': 0,
     }
     update_row(ds, TABLE_LINE, int(line['id']), update_payload)
+    reproject_claim_projections(ds, int(claim['id']))
     return {**line, **update_payload}
 
 
@@ -561,7 +504,6 @@ def _insert_line(ds, claim: Dict[str, Any], data: Dict[str, Any], *,
         'exchange_rate': normalized['exchange_rate'],
         'claim_amount': normalized['claim_amount'],
         'approved_amount': normalized['claim_amount'],
-        'short_paid_amount': 0,
         'quantity': float(data['quantity']) if data.get('quantity') not in (None, '') else None,
         'unit': data.get('unit'),
         'unit_rate': float(data['unit_rate']) if data.get('unit_rate') not in (None, '') else None,
@@ -571,8 +513,6 @@ def _insert_line(ds, claim: Dict[str, Any], data: Dict[str, Any], *,
         'is_personal_expense': 1 if data.get('is_personal_expense') else 0,
         'is_prepaid': 1 if data.get('is_prepaid') else 0,
         'receipt_required': 1 if data.get('is_receipt_required', data.get('receipt_required', False)) else 0,
-        'receipt_waived': 0,
-        'receipt_status': 'missing',
         'receipt_attachment_id': int(data['receipt_attachment_id'])
         if data.get('receipt_attachment_id') not in (None, '') else None,
         'purpose': data.get('purpose'),
@@ -581,8 +521,6 @@ def _insert_line(ds, claim: Dict[str, Any], data: Dict[str, Any], *,
         if data.get('project_task_id') not in (None, '') else None,
         'corporate_card_transaction_id': int(data['corporate_card_transaction_id'])
         if data.get('corporate_card_transaction_id') not in (None, '') else None,
-        'policy_status': 'unchecked',
-        'policy_snapshot': None,
         'line_status': data.get('line_status') or 'active',
         'itemization_parent_line_id': int(data['itemization_parent_line_id'])
         if data.get('itemization_parent_line_id') not in (None, '') else None,
@@ -595,14 +533,13 @@ def _insert_line(ds, claim: Dict[str, Any], data: Dict[str, Any], *,
         sync_line_card_transaction(ds, line, actor=actor)
     if data.get('allocations'):
         _replace_line_allocations(ds, claim, line, data['allocations'], actor=actor)
+    reproject_claim_projections(ds, int(claim['id']))
     return _require_line(ds, line_id)
 
 
 def add_claim_line(ds, claim_id: int, data: Dict[str, Any],
                    actor: Any = None) -> Dict[str, Any]:
-    claim = _require_claim(ds, claim_id)
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可新增明细: %s' % claim['status'])
+    claim = _assert_claim_editable(ds, claim_id)
     with ds.transaction():
         line = _insert_line(ds, claim, data, actor=actor)
         _ensure_default_allocations(ds, claim)
@@ -614,9 +551,9 @@ def add_claim_line(ds, claim_id: int, data: Dict[str, Any],
 def update_claim_line(ds, line_id: int, data: Dict[str, Any],
                       actor: Any = None) -> Dict[str, Any]:
     before = _require_line(ds, line_id)
-    claim = _require_claim(ds, int(before['claim_id']))
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可修改明细: %s' % claim['status'])
+    claim = _assert_claim_editable(ds, int(before['claim_id']))
+    from meta.core.field_write_guard import assert_payload_writable
+    assert_payload_writable(ds, 'expense_claim_line', data, state='draft')
     merged = dict(before)
     for key in ('expense_category_id', 'expense_date', 'description', 'merchant_name',
                 'original_amount', 'original_currency_id', 'quantity', 'unit',
@@ -642,7 +579,6 @@ def update_claim_line(ds, line_id: int, data: Dict[str, Any],
         'exchange_rate': normalized['exchange_rate'],
         'claim_amount': normalized['claim_amount'],
         'approved_amount': normalized['claim_amount'],
-        'short_paid_amount': 0,
         'quantity': float(merged['quantity']) if merged.get('quantity') not in (None, '') else None,
         'unit': merged.get('unit'),
         'unit_rate': float(merged['unit_rate']) if merged.get('unit_rate') not in (None, '') else None,
@@ -665,6 +601,7 @@ def update_claim_line(ds, line_id: int, data: Dict[str, Any],
     }
     with ds.transaction():
         update_row(ds, TABLE_LINE, line_id, update_payload)
+        reproject_claim_projections(ds, int(claim['id']))
         updated_line = _require_line(ds, line_id)
         if table_exists(ds, 'expense_card_transactions'):
             from meta.services.expense_card_service import (
@@ -687,9 +624,7 @@ def update_claim_line(ds, line_id: int, data: Dict[str, Any],
 
 def delete_claim_line(ds, line_id: int, actor: Any = None) -> Dict[str, Any]:
     before = _require_line(ds, line_id)
-    claim = _require_claim(ds, int(before['claim_id']))
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可删除明细: %s' % claim['status'])
+    claim = _assert_claim_editable(ds, int(before['claim_id']))
     with ds.transaction():
         ds.execute('DELETE FROM expense_claim_allocations WHERE line_id = ? AND tenant_id = ?',
                    (int(line_id), claim.get('tenant_id') or 1))
@@ -811,9 +746,7 @@ def _replace_line_allocations(ds, claim: Dict[str, Any], line: Dict[str, Any],
 def save_line_allocations(ds, claim_id: int, line_id: int,
                           allocations: List[Dict[str, Any]],
                           actor: Any = None) -> Dict[str, Any]:
-    claim = _require_claim(ds, claim_id)
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可修改分摊: %s' % claim['status'])
+    claim = _assert_claim_editable(ds, claim_id)
     line = _require_line(ds, line_id)
     if int(line['claim_id']) != int(claim_id):
         fail('expense_validation_error', '明细不属于该报销单')
@@ -866,10 +799,10 @@ def _refresh_line_amounts_for_submit(ds, claim: Dict[str, Any],
             'exchange_rate': normalized['exchange_rate'],
             'claim_amount': normalized['claim_amount'],
             'approved_amount': normalized['claim_amount'],
-            'short_paid_amount': 0,
         }
         update_row(ds, TABLE_LINE, int(line['id']), update_payload)
         refreshed.append({**line, **update_payload})
+    reproject_claim_projections(ds, int(claim['id']))
     return refreshed
 
 
@@ -877,28 +810,28 @@ def _claim_audit_required(claim: Dict[str, Any]) -> bool:
     return bool(claim.get('audit_required') or claim.get('is_audit_required'))
 
 
-def _approver_for_claim(ds, claim: Dict[str, Any]) -> Optional[str]:
-    from meta.services.approval_workflow_service import resolve_approver
-    return resolve_approver(ds, claim.get('requester_employee_id'))
-
-
-def _create_approval_task(ds, claim: Dict[str, Any], actor: Any = None) -> Optional[str]:
+def _create_approval_task(ds, claim: Dict[str, Any], actor: Any = None,
+                          policy_snapshot: Optional[Dict[str, Any]] = None,
+                          strict: bool = False) -> Optional[str]:
     from meta.services import approval_workflow_service as approval_flow
     return approval_flow.create_approval_task(
         ds, 'expense_claim', int(claim['id']), actor=actor,
-        origin_key='expense_claim:%s' % claim['id'])
+        origin_key='expense_claim:%s' % claim['id'],
+        policy_snapshot=policy_snapshot, strict=strict)
 
 
-def _close_approval_tasks(ds, claim_id: int, actor: Any = None) -> None:
+def _close_approval_tasks(ds, claim_id: int, actor: Any = None,
+                          strict: bool = False) -> None:
     from meta.services import approval_workflow_service as approval_flow
-    approval_flow.close_open_tasks(ds, 'expense_claim', int(claim_id), actor=actor)
+    approval_flow.close_open_tasks(ds, 'expense_claim', int(claim_id),
+                                   actor=actor, strict=strict)
 
 
 def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_invalid_status_transition',
-             '状态非法跃迁: %s → submitted' % claim['status'])
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'submit',
+                                'submitted', label='报销单')
     lines = _claim_lines(ds, claim_id)
     active_lines = [line for line in lines
                     if (line.get('line_status') or 'active') not in ('rejected', 'returned')]
@@ -935,7 +868,7 @@ def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
                    'policy_snapshot': dumps_json(snapshot),
                    'submitted_at': submitted_at,
                    'audit_required': 1 if audit_required else 0},
-            allowed_from=list(EDITABLE_STATUSES))
+            action='submit')
         claim = _require_claim(ds, claim_id)
         result = evaluate_claim_compliance(
             ds, claim, lines, snapshot=snapshot, persist=True, actor=actor)
@@ -959,12 +892,11 @@ def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
             if automation.get('audit_required'):
                 _set_claim_status(
                     ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
-                    extra={'approval_status': 'approved',
-                           'audit_status': 'in_review',
-                           'audit_required': 1},
-                    allowed_from=['submitted'])
+                    extra={'audit_required': 1},
+                    action='submit_route_no_approval_audit')
             else:
-                _finalize_approved(ds, claim, actor=actor)
+                _finalize_approved(ds, claim, actor=actor,
+                                   action='submit_route_no_approval_approved')
             from meta.services.automation_governance_service import (
                 AutomationGovernanceService,
             )
@@ -981,22 +913,27 @@ def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
                        claim_id, automation)
             automation_handled = True
         if not automation_handled:
-            approver = _approver_for_claim(ds, claim)
-            task_id = None
-            if approver:
-                task_id = _create_approval_task(ds, claim, actor=actor)
-            if approver:
+            from meta.services import approval_workflow_service as approval_flow
+            plan = approval_flow.resolve_approval_plan(
+                ds, 'expense_claim', claim, trigger_action='submit')
+            if plan.get('required'):
+                strict = plan.get('source') == 'platform_policy'
+                task_id = _create_approval_task(
+                    ds, claim, actor=actor,
+                    policy_snapshot=plan.get('policy_snapshot'),
+                    strict=strict)
+                if strict and not task_id:
+                    fail('expense_approval_task_failed', '创建审批任务失败')
                 _set_claim_status(
                     ds, claim_id, int(claim.get('version') or 0), 'pending_approval',
-                    extra={'approval_status': 'pending'},
-                    allowed_from=['submitted'])
+                    action='submit_route_to_approval')
             elif audit_required:
                 _set_claim_status(
                     ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
-                    extra={'approval_status': 'not_required', 'audit_status': 'in_review'},
-                    allowed_from=['submitted'])
+                    action='submit_route_no_approval_audit')
             else:
-                _finalize_approved(ds, claim, actor=actor)
+                _finalize_approved(ds, claim, actor=actor,
+                                   action='submit_route_no_approval_approved')
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'submit', before=claim, after=after,
               actor=actor)
@@ -1009,15 +946,14 @@ def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
 def withdraw_claim(ds, claim_id: int, reason: Optional[str] = None,
                    actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] not in ('submitted', 'pending_approval'):
-        fail('expense_invalid_status_transition',
-             '状态非法跃迁: %s → withdrawn' % claim['status'])
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'withdraw',
+                                'withdrawn', label='报销单')
     with ds.transaction():
         _close_approval_tasks(ds, claim_id, actor=actor)
         _set_claim_status(
             ds, claim_id, int(claim.get('version') or 0), 'withdrawn',
-            extra={'approval_status': 'withdrawn'},
-            allowed_from=['submitted', 'pending_approval'])
+            action='withdraw')
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'withdraw', before=claim, after=after,
               actor=actor, reason=reason)
@@ -1029,17 +965,14 @@ def withdraw_claim(ds, claim_id: int, reason: Optional[str] = None,
 def return_claim(ds, claim_id: int, reason: Optional[str] = None,
                  actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] not in ('pending_approval', 'audit_pending'):
-        fail('expense_invalid_status_transition',
-             '状态非法跃迁: %s → returned' % claim['status'])
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'return',
+                                'returned', label='报销单')
     with ds.transaction():
         _close_approval_tasks(ds, claim_id, actor=actor)
-        extra = {'approval_status': 'not_required'}
-        if claim['status'] == 'audit_pending':
-            extra['audit_status'] = 'pending'
         _set_claim_status(
             ds, claim_id, int(claim.get('version') or 0), 'returned',
-            extra=extra, allowed_from=['pending_approval', 'audit_pending'])
+            action='return')
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'return', before=claim, after=after,
               actor=actor, reason=reason)
@@ -1051,15 +984,14 @@ def return_claim(ds, claim_id: int, reason: Optional[str] = None,
 def reject_claim(ds, claim_id: int, reason: Optional[str] = None,
                  actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] not in ('pending_approval', 'audit_pending'):
-        fail('expense_invalid_status_transition',
-             '状态非法跃迁: %s → rejected' % claim['status'])
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'reject',
+                                'rejected', label='报销单')
     with ds.transaction():
         _close_approval_tasks(ds, claim_id, actor=actor)
         _set_claim_status(
             ds, claim_id, int(claim.get('version') or 0), 'rejected',
-            extra={'approval_status': 'rejected'},
-            allowed_from=['pending_approval', 'audit_pending'])
+            action='reject')
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'reject', before=claim, after=after,
               actor=actor, reason=reason)
@@ -1079,18 +1011,20 @@ def _check_sod(ds, claim: Dict[str, Any], actor: Any) -> None:
         error_cls=ExpenseError)
 
 
-def _finalize_approved(ds, claim: Dict[str, Any], actor: Any = None) -> Dict[str, Any]:
+def _finalize_approved(ds, claim: Dict[str, Any], actor: Any = None,
+                       action: Optional[str] = None) -> Dict[str, Any]:
     claim_id = int(claim['id'])
     recalculate_claim_totals(ds, claim_id)
     current = _require_claim(ds, claim_id)
     net_payable = round_money(float(current.get('net_payable_amount') or 0), 4)
     card_payable = round_money(float(current.get('card_issuer_payable_amount') or 0), 4)
-    audit_status = 'completed' if _claim_audit_required(current) else 'waived'
+    if action is None:
+        action = 'submit_route_no_approval_approved' \
+            if current['status'] == 'submitted' \
+            else ('audit' if current['status'] == 'audit_pending' else 'approve')
     _set_claim_status(
         ds, claim_id, int(current.get('version') or 0), 'approved',
-        extra={'approved_at': now_iso(), 'approval_status': 'approved',
-               'audit_status': audit_status},
-        allowed_from=[current['status']])
+        extra={'approved_at': now_iso()}, action=action)
     current = _require_claim(ds, claim_id)
     audit(ds, 'expense_claim', claim_id, 'approve', after=current, actor=actor)
     emit_event(ds, 'expense_claim.approved', 'expense_claim', claim_id,
@@ -1099,7 +1033,7 @@ def _finalize_approved(ds, claim: Dict[str, Any], actor: Any = None) -> Dict[str
     if net_payable <= 0.005 and card_payable <= 0.005:
         _set_claim_status(
             ds, claim_id, int(current.get('version') or 0), 'paid',
-            extra={'paid_at': now_iso()}, allowed_from=['approved'])
+            extra={'paid_at': now_iso()}, action='payment_route_paid')
         audit(ds, 'expense_claim', claim_id, 'paid_without_payment',
               after=_require_claim(ds, claim_id), actor=actor)
         emit_event(ds, 'expense_claim.paid', 'expense_claim', claim_id,
@@ -1113,6 +1047,7 @@ def _finalize_approved(ds, claim: Dict[str, Any], actor: Any = None) -> Dict[str
 def approve_claim(ds, claim_id: int, comment: Optional[str] = None,
                   actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
+    from meta.services import expense_state
     if claim['status'] != 'pending_approval':
         fail('expense_invalid_status_transition',
              '状态非法跃迁: %s → approve' % claim['status'])
@@ -1122,12 +1057,11 @@ def approve_claim(ds, claim_id: int, comment: Optional[str] = None,
         if _claim_audit_required(claim):
             _set_claim_status(
                 ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
-                extra={'approval_status': 'approved', 'audit_status': 'in_review'},
-                allowed_from=['pending_approval'])
+                action='approve_route_to_audit')
             audit(ds, 'expense_claim', claim_id, 'approve', before=claim,
                   after=_require_claim(ds, claim_id), actor=actor, reason=comment)
         else:
-            _finalize_approved(ds, claim, actor=actor)
+            _finalize_approved(ds, claim, actor=actor, action='approve')
         emit_event(ds, 'expense_claim.approval_decision', 'expense_claim', claim_id,
                    {'decision': 'approve', 'comment': comment})
     return get_claim(ds, claim_id)
@@ -1150,6 +1084,7 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
                   finding_id: Any = None, amount: Any = None,
                   reason: Optional[str] = None, actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
+    from meta.services import expense_state
     if claim['status'] != 'audit_pending':
         fail('expense_invalid_status_transition',
              '仅待审计报销单可执行审计动作，当前状态: %s' % claim['status'])
@@ -1201,9 +1136,9 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
             short_paid = round_money(claimed - new_approved, 4)
             update_row(ds, TABLE_LINE, int(line['id']), {
                 'approved_amount': new_approved,
-                'short_paid_amount': short_paid,
                 'line_status': line_status,
             })
+            reproject_claim_projections(ds, int(claim_id))
             _rebalance_line_allocations(ds, _require_line(ds, int(line['id'])), new_approved)
             recalculate_claim_totals(ds, claim_id)
             if short_paid > 0:
@@ -1222,8 +1157,7 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
             _close_approval_tasks(ds, claim_id, actor=actor)
             _set_claim_status(
                 ds, claim_id, int(claim.get('version') or 0), 'returned',
-                extra={'audit_status': 'pending'},
-                allowed_from=['audit_pending'])
+                action='return')
             audit(ds, 'expense_claim', claim_id, 'audit_return', before=claim,
                   after=_require_claim(ds, claim_id), actor=actor, reason=reason)
         elif action_norm == 'reject':
@@ -1232,8 +1166,7 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
             _close_approval_tasks(ds, claim_id, actor=actor)
             _set_claim_status(
                 ds, claim_id, int(claim.get('version') or 0), 'rejected',
-                extra={'audit_status': 'completed'},
-                allowed_from=['audit_pending'])
+                action='reject')
             audit(ds, 'expense_claim', claim_id, 'audit_reject', before=claim,
                   after=_require_claim(ds, claim_id), actor=actor, reason=reason)
         elif action_norm in ('approve', 'approve_after_audit'):
@@ -1242,7 +1175,7 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
                 fail('expense_audit_open_findings',
                      '仍有阻断级发现未处理（%d 项），不可批准' % len(blocking),
                      422, data={'findings': blocking})
-            _finalize_approved(ds, claim, actor=actor)
+            _finalize_approved(ds, claim, actor=actor, action='audit')
             audit(ds, 'expense_claim', claim_id, 'audit_approve',
                   after=_require_claim(ds, claim_id), actor=actor, reason=reason)
         else:
@@ -1256,7 +1189,9 @@ def audit_actions(ds, claim_id: int, action: str, *, line_id: Any = None,
 
 def recheck_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] in ('draft', 'returned'):
+    from meta.core.transition_engine import build_state_graph
+    graph = build_state_graph('expense_claim')
+    if graph is not None and claim['status'] in graph.editable_states:
         fail('expense_invalid_status_transition', '草稿/退回状态请提交时校验')
     snapshot = parse_json(claim.get('policy_snapshot'), None)
     if not snapshot:
@@ -1292,12 +1227,15 @@ def ai_review_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
 def delete_draft_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
     """自助删除草稿：仅 draft 可取消（逻辑取消 + 状态取消，不物理删历史）。"""
     claim = _require_claim(ds, claim_id)
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'cancel',
+                                'cancelled', label='报销单')
     if claim['status'] != 'draft':
         fail('expense_claim_not_editable', '仅草稿报销单可删除')
     with ds.transaction():
         _set_claim_status(
             ds, claim_id, int(claim.get('version') or 0), 'cancelled',
-            allowed_from=['draft'])
+            action='cancel')
         audit(ds, 'expense_claim', claim_id, 'delete', before=claim,
               after=_require_claim(ds, claim_id), actor=actor)
         emit_event(ds, 'expense_claim.cancelled', 'expense_claim', claim_id,
@@ -1308,9 +1246,7 @@ def delete_draft_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
 def bind_receipt(ds, claim_id: int, line_id: int, attachment_id: int,
                  actor: Any = None) -> Dict[str, Any]:
     """绑定既有附件为票据（写 attachment_links + 行指针，不重复存文件）。"""
-    claim = _require_claim(ds, claim_id)
-    if claim['status'] not in EDITABLE_STATUSES:
-        fail('expense_claim_not_editable', '当前状态不可绑定票据: %s' % claim['status'])
+    claim = _assert_claim_editable(ds, claim_id)
     line = _require_line(ds, line_id)
     if int(line['claim_id']) != int(claim_id):
         fail('expense_validation_error', '明细不属于该报销单')
@@ -1354,13 +1290,13 @@ def bind_receipt(ds, claim_id: int, line_id: int, attachment_id: int,
 
 def close_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
     claim = _require_claim(ds, claim_id)
-    if claim['status'] != 'paid':
-        fail('expense_invalid_status_transition',
-             '仅已付款报销单可关闭，当前状态: %s' % claim['status'])
+    from meta.services import expense_state
+    expense_state.assert_action('expense_claim', claim['status'], 'close',
+                                'closed', label='报销单')
     with ds.transaction():
         _set_claim_status(
             ds, claim_id, int(claim.get('version') or 0), 'closed',
-            extra={'closed_at': now_iso()}, allowed_from=['paid'])
+            extra={'closed_at': now_iso()}, action='close')
         audit(ds, 'expense_claim', claim_id, 'close', before=claim,
               after=_require_claim(ds, claim_id), actor=actor)
         emit_event(ds, 'expense_claim.closed', 'expense_claim', claim_id, {})
@@ -1385,7 +1321,7 @@ def mark_claim_paid_if_settled(ds, claim_id: int, actor: Any = None) -> bool:
         current = _require_claim(ds, claim_id)
         _set_claim_status(
             ds, claim_id, int(current.get('version') or 0), 'paid',
-            extra={'paid_at': now_iso()}, allowed_from=['ready_for_payment'])
+            extra={'paid_at': now_iso()}, action='payment_route_paid')
         audit(ds, 'expense_claim', claim_id, 'paid',
               after=_require_claim(ds, claim_id), actor=actor)
         emit_event(ds, 'expense_claim.paid', 'expense_claim', claim_id,

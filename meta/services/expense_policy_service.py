@@ -290,6 +290,9 @@ def update_policy(ds, policy_id: int, data: Dict[str, Any],
     if before['status'] == 'active' and any(
             field in changes for field in ('code', 'scope_type', 'scope_id', 'effective_from')):
         fail('expense_policy_invalid_state', '生效中政策仅可修改生效范围之外字段，请先停用')
+    from meta.core.field_write_guard import assert_payload_writable
+    assert_payload_writable(ds, 'expense_policy', data,
+                            state=before.get('status'))
     source = _validate_policy_payload(changes, before)
     updates: Dict[str, Any] = {}
     for key in allowed_fields:

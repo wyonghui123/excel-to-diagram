@@ -432,8 +432,10 @@ def test_pf13_yaml_control_parameters_are_covered_by_migration_seed():
     from meta.migrations import v603__finance_expense_control_metadata as v603
     from meta.migrations import v604__finance_expense_p1_metadata as v604
 
+    from meta.migrations import v608__finance_expense_seed_sync as v608
     migration_codes = {item[0] for item in
-                       tuple(v603.CONTROL_PARAMETERS) + tuple(v604.CONTROL_PARAMETERS)}
+                       tuple(v603.CONTROL_PARAMETERS) + tuple(v604.CONTROL_PARAMETERS)
+                       + tuple(v608.CONTROL_PARAMETERS)}
     yaml_codes = set()
     for path in sorted((ROOT / 'meta' / 'schemas').glob('expense_*.yaml')):
         doc = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
@@ -490,4 +492,7 @@ def test_pf17_generated_expense_ui_metadata_matches_yaml():
     # 路由静态声明与 v604 菜单路径保持一致（单一来源校验）
     router_source = (ROOT / 'src' / 'router' / 'modules' / 'business.js').read_text(
         encoding='utf-8')
-    assert '/finance/expense-budgets' in router_source
+    generated_routes = (ROOT / 'src' / 'generated' / 'expenseRoutes.js').read_text(
+        encoding='utf-8')
+    assert '/finance/expense-budgets' in generated_routes
+    assert "from '@/generated/expenseRoutes.js'" in router_source

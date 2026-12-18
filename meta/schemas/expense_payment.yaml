@@ -409,42 +409,8 @@ transitions:
     from: [pending]
     to: cancelled
   - action: fail
-    from: [exported]
+    from: [pending, exported]
     to: failed
-
-rules:
-  - id: export_expense_payment
-    name: 导出付款指令
-    type: state_transition
-    action_ref: expense_payment:export
-    state_field: status
-    from_states: [pending]
-    to_state: exported
-    triggers: [before_update]
-  - id: receipt_expense_payment
-    name: 确认付款回执
-    type: state_transition
-    action_ref: expense_payment:receipt
-    state_field: status
-    from_states: [exported]
-    to_state: paid
-    triggers: [before_update]
-  - id: cancel_expense_payment
-    name: 取消付款指令
-    type: state_transition
-    action_ref: expense_payment:cancel
-    state_field: status
-    from_states: [pending]
-    to_state: cancelled
-    triggers: [before_update]
-  - id: fail_expense_payment
-    name: 付款失败
-    type: state_transition
-    action_ref: expense_payment:fail
-    state_field: status
-    from_states: [pending, exported]
-    to_state: failed
-    triggers: [before_update]
 
 indexes:
   - fields: [payment_no]
@@ -544,9 +510,23 @@ seeds:
       on_exhaust: error
       preview: PAY-202612-00001
       description: 报销付款指令号（PAY-yyyymm-#####）
+  menus:
+    - menu_code: expense-payments
+      menu_name: 报销付款
+      menu_path: /finance/expense-payments
+      page_type: custom_page
+      object_types: []
+      primary_object_type: expense_payment
+      required_permissions: [expense_payment:read]
+      icon: bank
+      description: 报销付款指令导出与回执
+      sort_order: 900
 
 ui_view_config:
   skip_auto_menu: true
+  route:
+    component: '@/views/expense/ExpenseClaimsView.vue'
+    route_name: expense-payments
   list:
     detail_mode: page
     title: 报销付款

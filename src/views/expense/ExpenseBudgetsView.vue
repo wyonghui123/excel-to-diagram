@@ -8,8 +8,8 @@
   <PageShell title="费用预算" subtitle="财务费控 · 预算定义与实时用量（动态派生）">
     <template #title-bar-actions>
       <el-button :loading="loading" data-testid="btn-refresh" @click="loadAll">刷新</el-button>
-      <el-button type="primary" data-testid="btn-new-budget"
-                 :data-permission="ACTION_PERMS['expense_budget.create']"
+      <el-button type="primary" :data-testid="actionTestId(createAction)"
+                 :data-permission="actionPermission(createAction)"
                  @click="openDialog()">
         {{ createActionLabel }}
       </el-button>
@@ -52,20 +52,20 @@
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button v-if="isActionVisible(actionById('edit'), row)" link type="primary"
-                       data-testid="btn-edit-budget"
-                       :data-permission="ACTION_PERMS['expense_budget.update']"
+                       :data-testid="actionTestId(actionById('edit'))"
+                       :data-permission="actionPermission(actionById('edit'))"
                        @click="openDialog(row)">{{ actionLabel('edit') }}</el-button>
             <el-button v-if="isActionVisible(actionById('activate'), row)" link type="primary"
-                       data-testid="btn-activate-budget"
-                       :data-permission="ACTION_PERMS['expense_budget.activate']"
+                       :data-testid="actionTestId(actionById('activate'))"
+                       :data-permission="actionPermission(actionById('activate'))"
                        @click="activateBudget(row)">{{ actionLabel('activate') }}</el-button>
             <el-button v-if="isActionVisible(actionById('close'), row)" link type="warning"
-                       data-testid="btn-close-budget"
-                       :data-permission="ACTION_PERMS['expense_budget.close']"
+                       :data-testid="actionTestId(actionById('close'))"
+                       :data-permission="actionPermission(actionById('close'))"
                        @click="closeBudget(row)">{{ actionLabel('close') }}</el-button>
             <el-button v-if="isActionVisible(actionById('delete'), row)" link type="danger"
-                       data-testid="btn-delete-budget"
-                       :data-permission="ACTION_PERMS['expense_budget.delete']"
+                       :data-testid="actionTestId(actionById('delete'))"
+                       :data-permission="actionPermission(actionById('delete'))"
                        @click="removeBudget(row)">{{ actionLabel('delete') }}</el-button>
           </template>
         </el-table-column>
@@ -162,33 +162,21 @@ const createActionLabel = createAction.label
 const ROW_ACTIONS = LIST_ACTIONS.filter((item) => item.id !== 'create')
 
 function fieldLabel(field) {
-  return FIELD_LABELS[field] || field
+  const col = LIST_COLUMNS.find((item) => item.field === field)
+  return (col && col.label) || FIELD_LABELS[field] || field
 }
 
 function enumLabel(field, value) {
   return (ENUM_OPTIONS[field] || {})[value] ?? value
 }
 
-function actionPermissionKey(action) {
-  const map = {
-    create: 'expense_budget.create',
-    edit: 'expense_budget.update',
-    activate: 'expense_budget.activate',
-    close: 'expense_budget.close',
-    delete: 'expense_budget.delete'
-  }
-  return map[action.id] || `expense_budget.${action.id}`
+// [EX-05] 动作权限/test_id 只从 YAML ui_view_config.list.actions 读取，禁止页面手工表
+function actionPermission(action) {
+  return action.permission || ACTION_PERMS[action.action_ref] || ''
 }
 
 function actionTestId(action) {
-  const testIds = {
-    create: 'btn-new-budget',
-    close: 'btn-close-budget',
-    delete: 'btn-delete-budget',
-    edit: 'btn-edit-budget',
-    activate: 'btn-activate-budget'
-  }
-  return testIds[action.id] || `btn-${action.id}-budget`
+  return action.test_id || `btn-${action.id}-budget`
 }
 
 function actionById(id) {
