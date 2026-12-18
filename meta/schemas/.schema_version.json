@@ -10341,7 +10341,7 @@
       "table": "expense_categories"
     },
     "expense_claim": {
-      "hash": "44a9c7f50944d2b1230b3fc4fe3893a9",
+      "hash": "016899201cca45b5cd41f3fcc6691753",
       "fields": [
         "created_by",
         "updated_by",
@@ -10351,6 +10351,7 @@
         "title",
         "requester_employee_id",
         "org_id",
+        "request_id",
         "currency_id",
         "policy_id",
         "policy_snapshot",
@@ -10474,7 +10475,7 @@
       "table": "expense_compliance_findings"
     },
     "expense_payment": {
-      "hash": "cb2b6d2d892e0424164213b4121eefc8",
+      "hash": "133c5ce75c911e3a864de3d5803dc37e",
       "fields": [
         "created_by",
         "updated_by",
@@ -10499,7 +10500,7 @@
       "table": "expense_payments"
     },
     "expense_policy": {
-      "hash": "32dbbd46beab1a50f9c0f4e71ac0bcc1",
+      "hash": "d24c9e17edd4ecd96e1cdf9d51ff16c1",
       "fields": [
         "created_by",
         "updated_by",
@@ -10543,7 +10544,181 @@
         "updated_at"
       ],
       "table": "expense_policy_rules"
+    },
+    "expense_advance": {
+      "hash": "fa9c2947ba9520ef33ed77763b2ac735",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "advance_no",
+        "document_type_id",
+        "employee_id",
+        "request_id",
+        "org_id",
+        "amount",
+        "currency_id",
+        "purpose",
+        "expected_settlement_date",
+        "status",
+        "settled_amount",
+        "outstanding_amount",
+        "paid_at",
+        "approval_task_id",
+        "payment_id",
+        "version",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_advances"
+    },
+    "expense_advance_application": {
+      "hash": "95fde58e08e89ecba291206ffed439e4",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "advance_id",
+        "claim_id",
+        "applied_amount",
+        "currency_id",
+        "status",
+        "applied_at",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_advance_applications"
+    },
+    "expense_budget": {
+      "hash": "1a73d4b2fa7504e441e7680f6bf70d92",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "budget_code",
+        "name",
+        "budget_type",
+        "legal_entity_id",
+        "org_id",
+        "project_id",
+        "category_id",
+        "period_start",
+        "period_end",
+        "currency_id",
+        "budget_amount",
+        "warning_threshold_pct",
+        "status",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_budgets"
+    },
+    "expense_card_transaction": {
+      "hash": "c364650042500388aa650cfaed181ff9",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "card_id",
+        "provider",
+        "transaction_ref",
+        "transaction_date",
+        "posting_date",
+        "merchant_name",
+        "original_amount",
+        "original_currency_id",
+        "description",
+        "status",
+        "matched_claim_id",
+        "matched_line_id",
+        "receipt_attachment_id",
+        "raw_payload",
+        "imported_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_card_transactions"
+    },
+    "expense_corporate_card": {
+      "hash": "8a419106274d53cb94bc18a7cd01d8a8",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "card_ref",
+        "card_last4",
+        "cardholder_employee_id",
+        "legal_entity_id",
+        "provider",
+        "currency_id",
+        "credit_limit",
+        "status",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_corporate_cards"
+    },
+    "expense_document_verification": {
+      "hash": "0dc9f3ec139d0c65dad647e3303def9b",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "attachment_id",
+        "claim_id",
+        "line_id",
+        "document_type",
+        "invoice_code",
+        "invoice_no",
+        "invoice_date",
+        "amount",
+        "currency_id",
+        "document_fingerprint",
+        "verification_type",
+        "provider",
+        "result",
+        "result_json",
+        "verified_at",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_document_verifications"
+    },
+    "expense_request": {
+      "hash": "b5e0fbab6b78f6d4573a7d2d6e21735a",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "request_no",
+        "document_type_id",
+        "title",
+        "purpose",
+        "destination",
+        "start_date",
+        "end_date",
+        "estimated_amount",
+        "currency_id",
+        "requester_employee_id",
+        "org_id",
+        "project_id",
+        "cost_owner_org_id",
+        "status",
+        "policy_snapshot",
+        "check_result",
+        "approval_task_id",
+        "submitted_at",
+        "approved_at",
+        "version",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "expense_requests"
     }
   },
-  "last_sync": "2026-12-18T08:33:06.539000"
+  "last_sync": "2026-12-18T09:08:49.013993"
 }

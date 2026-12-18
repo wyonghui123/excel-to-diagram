@@ -442,7 +442,7 @@ rules:
     type: state_transition
     action_ref: expense_payment:fail
     state_field: status
-    from_states: [exported]
+    from_states: [pending, exported]
     to_state: failed
     triggers: [before_update]
 

@@ -1,0 +1,314 @@
+# 公司卡 (Expense Corporate Card) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.11
+id: expense_corporate_card
+name: 公司卡
+table_name: expense_corporate_cards
+display_name_field: card_ref
+description: 公司卡账户主数据（脱敏卡号、持卡员工、法人）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_corporate_card:create
+    read: expense_corporate_card:read
+    update: expense_corporate_card:update
+    delete: expense_corporate_card:delete
+
+semantics:
+  meaning: 公司卡
+  category: master_data
+  aliases: [公司卡, Corporate Card]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: card_ref
+    name: 卡引用
+    type: string
+    db_column: card_ref
+    required: true
+    unique: true
+    max_length: 64
+    description: 脱敏卡号/令牌（唯一）
+    semantics:
+      meaning: 脱敏卡引用
+      business_key: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: card_last4
+    name: 卡号后四位
+    type: string
+    db_column: card_last4
+    nullable: true
+    max_length: 4
+    description: 脱敏卡号后四位
+    semantics:
+      meaning: 卡号后四位
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: cardholder_employee_id
+    name: 持卡员工
+    type: integer
+    db_column: cardholder_employee_id
+    nullable: true
+    description: 持卡员工（employee.id）
+    semantics:
+      meaning: 持卡员工引用
+      target_bo: employee
+    value_help:
+      source:
+        type: relation
+        target_bo: employee
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: legal_entity_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_id
+    nullable: true
+    description: 法人主体占位
+    semantics:
+      meaning: 法人主体
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: provider
+    name: 卡组织
+    type: string
+    db_column: provider
+    required: true
+    max_length: 24
+    default: other
+    description: 卡组织（amex / visa / mastercard / other）
+    enum_values:
+      - {value: amex, label: Amex}
+      - {value: visa, label: Visa}
+      - {value: mastercard, label: Mastercard}
+      - {value: other, label: 其他, is_initial: true}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_corporate_card_provider
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 卡组织
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 卡结算币种
+    semantics:
+      meaning: 卡币种引用
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 60
+
+  - id: credit_limit
+    name: 信用额度
+    type: number
+    db_column: credit_limit
+    nullable: true
+    description: 信用额度
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 信用额度
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: status
+    name: 卡状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 卡状态（active / suspended / closed）
+    enum_values:
+      - {value: active, label: 启用, is_initial: true}
+      - {value: suspended, label: 暂停}
+      - {value: closed, label: 已关闭}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_corporate_card_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 卡状态
+      filterable: true
+      filter_type: enum
+      filter_label: 卡状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 80
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 90
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [card_ref], unique: true, name: uq_expense_corporate_card_ref}
+  - {fields: [cardholder_employee_id], name: idx_expense_card_holder}
+  - {fields: [status], name: idx_expense_card_status}
+
+relations:
+  - {id: expense_corporate_card_to_employee, name: 持卡员工, type: reference, target: employee, source_field: cardholder_employee_id, target_field: id, cardinality: N:1, description: 持卡员工引用（可空）}
+  - {id: expense_corporate_card_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 币种引用（可空）}
+
+seeds:
+  permissions:
+    - expense_corporate_card:create
+    - expense_corporate_card:read
+    - expense_corporate_card:update
+    - expense_corporate_card:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 公司卡
+    columns:
+      - {field: card_ref, width: 160}
+      - {field: card_last4, width: 80}
+      - {field: cardholder_employee_id, width: 120}
+      - {field: provider, width: 100}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: credit_limit, width: 120}
+    searchFields: [card_ref, card_last4]
+    filters: [status, provider, cardholder_employee_id]
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 公司卡
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [card_ref, card_last4]
+          - fields: [cardholder_employee_id, legal_entity_id]
+          - fields: [provider, currency_id]
+          - fields: [credit_limit, status]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.card_ref} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [card_ref, card_last4, cardholder_employee_id, legal_entity_id, provider, currency_id, credit_limit, status, note]

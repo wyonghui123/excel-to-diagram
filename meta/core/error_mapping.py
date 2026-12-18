@@ -144,6 +144,15 @@ BO_HTTP_STATUS: Dict[str, int] = {
     'expense_payment_payee_invalid': 422,
     'expense_audit_open_findings': 422,
     'expense_validation_error': 422,
+    'expense_request_not_found': 404,
+    'expense_advance_not_found': 404,
+    'expense_advance_application_not_found': 404,
+    'expense_card_not_found': 404,
+    'expense_corporate_card_not_found': 404,
+    'expense_card_transaction_not_found': 404,
+    'expense_budget_not_found': 404,
+    'expense_document_verification_not_found': 404,
+    'expense_card_in_use': 409,
 }
 
 _CONFLICTS = {
@@ -169,9 +178,19 @@ CODE_KEYWORDS = frozenset({
 NON_ERROR_CODES = frozenset({'OK'})
 
 
-def http_status_for(code: str) -> int:
-    """错误码 → HTTP 状态；未登记回落 DEFAULT_HTTP_STATUS。"""
-    return KNOWN_HTTP_STATUS.get(str(code), DEFAULT_HTTP_STATUS)
+def http_status_for(code: str, default: int = DEFAULT_HTTP_STATUS) -> int:
+    """错误码 → HTTP 状态；未登记回落调用方给定 default（缺省 500）。"""
+    return KNOWN_HTTP_STATUS.get(str(code), default)
+
+
+def register_error_codes(mapping: Dict[str, int]) -> None:
+    """领域模块启动期登记错误码（单一映射表 = KNOWN_HTTP_STATUS）。"""
+    for code, status in (mapping or {}).items():
+        if code in BO_HTTP_STATUS and BO_HTTP_STATUS[code] != int(status):
+            logger.warning('[error_mapping] 重复登记错误码 %s: %s -> %s',
+                           code, BO_HTTP_STATUS[code], status)
+        BO_HTTP_STATUS[str(code)] = int(status)
+        KNOWN_HTTP_STATUS[str(code)] = int(status)
 
 
 def collect_service_codes(services_dir: Path) -> Dict[str, List[str]]:
@@ -222,5 +241,5 @@ def missing_codes(codes: Iterable[str]) -> Set[str]:
 __all__ = [
     'CODE_KEYWORDS', 'DEFAULT_HTTP_STATUS', 'KNOWN_HTTP_STATUS',
     'NON_ERROR_CODES', 'collect_service_codes', 'http_status_for',
-    'missing_codes',
+    'missing_codes', 'register_error_codes',
 ]

@@ -1,0 +1,541 @@
+# 公司卡流水 (Expense Card Transaction) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.12 / §5.4 / §6.13.4
+id: expense_card_transaction
+name: 公司卡流水
+table_name: expense_card_transactions
+display_name_field: transaction_ref
+description: 公司卡消费流水（幂等导入、匹配、认领、争议）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_card_transaction:create
+    read: expense_card_transaction:read
+    update: expense_card_transaction:update
+    delete: expense_card_transaction:delete
+
+semantics:
+  meaning: 公司卡流水
+  category: business_document
+  aliases: [公司卡流水, 卡交易, Card Transaction]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: imported, label: 已导入, category: initial, seq: 1}
+  - {code: matched, label: 已匹配, category: normal, seq: 2}
+  - {code: claimed, label: 已认领, category: normal, seq: 3}
+  - {code: ignored, label: 已忽略, category: terminal, seq: 4}
+  - {code: disputed, label: 争议中, category: normal, seq: 5}
+  - {code: reversed, label: 已冲正, category: terminal, seq: 6}
+
+transitions:
+  - action: match
+    from: [imported, matched]
+    to: matched
+  - action: claim
+    from: [imported, matched]
+    to: claimed
+  - action: ignore
+    from: [imported, matched]
+    to: ignored
+  - action: dispute
+    from: [imported, matched, claimed]
+    to: disputed
+  - action: reverse
+    from: [imported, matched, claimed, disputed]
+    to: reversed
+  - action: unclaim
+    from: [claimed]
+    to: imported
+
+rules:
+  - id: import_card_transaction
+    name: 导入公司卡流水
+    type: state_transition
+    action_ref: expense_card_transaction:create
+    state_field: status
+    from_states: [imported]
+    to_state: imported
+    triggers: [after_insert]
+  - id: match_card_transaction
+    name: 匹配公司卡流水
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [imported, matched]
+    to_state: matched
+    triggers: [before_update]
+  - id: claim_card_transaction
+    name: 认领公司卡流水
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [imported, matched]
+    to_state: claimed
+    triggers: [before_update]
+  - id: ignore_card_transaction
+    name: 忽略公司卡流水
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [imported, matched]
+    to_state: ignored
+    triggers: [before_update]
+  - id: dispute_card_transaction
+    name: 发起流水争议
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [imported, matched, claimed]
+    to_state: disputed
+    triggers: [before_update]
+  - id: reverse_card_transaction
+    name: 冲正流水
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [imported, matched, claimed, disputed]
+    to_state: reversed
+    triggers: [before_update]
+  - id: unclaim_card_transaction
+    name: 取消认领流水
+    type: state_transition
+    action_ref: expense_card_transaction:update
+    state_field: status
+    from_states: [claimed]
+    to_state: imported
+    triggers: [before_update]
+
+action_runtime:
+  - action_ref: expense_card_transaction.import
+    handler: meta.services.expense_card_service:import_transactions_handler
+    description: 批量幂等导入公司卡流水
+    permission: expense_card_transaction:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        items: {type: array}
+  - action_ref: expense_card_transaction.match
+    handler: meta.services.expense_card_service:match_transaction_handler
+    description: 匹配/认领/忽略/争议/冲正公司卡流水
+    permission: expense_card_transaction:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        action: {type: string}
+        claim_id: {type: integer}
+        line_id: {type: integer}
+        reason: {type: string}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: card_id
+    name: 公司卡
+    type: integer
+    db_column: card_id
+    nullable: true
+    description: 关联公司卡（允许后补）
+    semantics:
+      meaning: 公司卡引用
+      target_bo: expense_corporate_card
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_corporate_card
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_corporate_card
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: provider
+    name: 卡组织
+    type: string
+    db_column: provider
+    required: true
+    max_length: 24
+    default: other
+    description: 卡组织（amex / visa / mastercard / other）
+    enum_values:
+      - {value: amex, label: Amex}
+      - {value: visa, label: Visa}
+      - {value: mastercard, label: Mastercard}
+      - {value: other, label: 其他, is_initial: true}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_corporate_card_provider
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 卡组织
+      filterable: true
+      filter_type: enum
+      filter_label: 卡组织
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: transaction_ref
+    name: 流水号
+    type: string
+    db_column: transaction_ref
+    required: true
+    max_length: 128
+    description: 外部流水号（与 provider 联合唯一）
+    semantics:
+      meaning: 外部流水号
+      business_key: true
+      searchable: true
+      immutable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: transaction_date
+    name: 交易日期
+    type: date
+    db_column: transaction_date
+    required: true
+    description: 交易日期
+    semantics:
+      meaning: 交易日期
+    ui:
+      widget: date
+      fieldGroup: 交易信息
+      fieldGroupPosition: 40
+
+  - id: posting_date
+    name: 记账日期
+    type: date
+    db_column: posting_date
+    nullable: true
+    description: 记账日期
+    semantics:
+      meaning: 记账日期
+    ui:
+      widget: date
+      fieldGroup: 交易信息
+      fieldGroupPosition: 50
+
+  - id: merchant_name
+    name: 商户名称
+    type: string
+    db_column: merchant_name
+    nullable: true
+    max_length: 160
+    description: 商户名称
+    semantics:
+      meaning: 商户名称
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 交易信息
+      fieldGroupPosition: 60
+
+  - id: original_amount
+    name: 交易金额
+    type: number
+    db_column: original_amount
+    required: true
+    description: 交易金额（原币）
+    semantics:
+      meaning: 交易金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: original_currency_id
+    name: 交易币种
+    type: integer
+    db_column: original_currency_id
+    required: true
+    description: 交易币种
+    semantics:
+      meaning: 交易币种引用
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 80
+
+  - id: description
+    name: 描述
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 255
+    description: 交易描述
+    semantics:
+      meaning: 交易描述
+    ui:
+      widget: input
+      fieldGroup: 交易信息
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 流水状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: imported
+    description: 流水状态
+    enum_values:
+      - {value: imported, label: 已导入, is_initial: true}
+      - {value: matched, label: 已匹配}
+      - {value: claimed, label: 已认领}
+      - {value: ignored, label: 已忽略}
+      - {value: disputed, label: 争议中}
+      - {value: reversed, label: 已冲正}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_card_txn_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 流水状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: matched_claim_id
+    name: 匹配报销单
+    type: integer
+    db_column: matched_claim_id
+    nullable: true
+    description: 匹配的报销单
+    semantics:
+      meaning: 匹配报销单引用
+      readonly_always: true
+      target_bo: expense_claim
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_claim
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 匹配
+      fieldGroupPosition: 110
+
+  - id: matched_line_id
+    name: 匹配明细行
+    type: integer
+    db_column: matched_line_id
+    nullable: true
+    description: 认领的报销明细行（唯一认领）
+    semantics:
+      meaning: 匹配明细行引用
+      readonly_always: true
+      target_bo: expense_claim_line
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_claim_line
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 匹配
+      fieldGroupPosition: 120
+
+  - id: receipt_attachment_id
+    name: 票据附件
+    type: integer
+    db_column: receipt_attachment_id
+    nullable: true
+    description: 票据附件 ID
+    semantics:
+      meaning: 票据附件引用
+    ui:
+      widget: number
+      fieldGroup: 匹配
+      fieldGroupPosition: 130
+
+  - id: raw_payload
+    name: 原始载荷
+    type: json
+    db_column: raw_payload
+    nullable: true
+    description: 原始导入载荷 JSON
+    semantics:
+      meaning: 原始载荷
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 140
+
+  - id: imported_at
+    name: 导入时间
+    type: datetime
+    db_column: imported_at
+    nullable: true
+    description: 导入时间
+    semantics:
+      meaning: 导入时间
+    ui:
+      widget: datetime
+      fieldGroup: 时间
+      fieldGroupPosition: 150
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [provider, transaction_ref], unique: true, name: uq_expense_card_txn_ref}
+  - {fields: [card_id, status], name: idx_expense_card_txn_card_status}
+  - {fields: [matched_claim_id], name: idx_expense_card_txn_claim}
+
+relations:
+  - {id: expense_card_transaction_to_card, name: 公司卡, type: reference, target: expense_corporate_card, source_field: card_id, target_field: id, cardinality: N:1, description: 公司卡引用（可空）}
+  - {id: expense_card_transaction_to_currency, name: 交易币种, type: reference, target: currency, source_field: original_currency_id, target_field: id, cardinality: N:1, description: 交易币种引用}
+  - {id: expense_card_transaction_to_claim, name: 匹配报销单, type: reference, target: expense_claim, source_field: matched_claim_id, target_field: id, cardinality: N:1, description: 匹配报销单引用（可空）}
+  - {id: expense_card_transaction_to_line, name: 匹配明细行, type: reference, target: expense_claim_line, source_field: matched_line_id, target_field: id, cardinality: N:1, description: 匹配明细行引用（可空）}
+
+seeds:
+  permissions:
+    - expense_card_transaction:create
+    - expense_card_transaction:read
+    - expense_card_transaction:update
+    - expense_card_transaction:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 公司卡流水
+    columns:
+      - {field: provider, width: 100}
+      - {field: transaction_ref, width: 160}
+      - {field: transaction_date, width: 110}
+      - {field: merchant_name, width: 160}
+      - {field: original_amount, width: 120}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+    searchFields: [transaction_ref, merchant_name]
+    filters: [status, provider, card_id]
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 公司卡流水
+    layout: vertical
+    sections:
+      - title: 交易信息
+        columns:
+          - fields: [card_id, provider, transaction_ref]
+          - fields: [transaction_date, posting_date]
+          - fields: [merchant_name, description]
+          - fields: [original_amount, original_currency_id]
+      - title: 匹配状态
+        columns:
+          - fields: [status, matched_claim_id, matched_line_id]
+          - fields: [receipt_attachment_id, imported_at]
+  detail:
+    layout: tabs
+    title: "{record.transaction_ref} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [card_id, provider, transaction_ref, transaction_date, posting_date, merchant_name, description, original_amount, original_currency_id, status, matched_claim_id, matched_line_id, receipt_attachment_id, imported_at]

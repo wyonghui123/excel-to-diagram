@@ -161,5 +161,11 @@ export default [
     component: () => import('@/views/expense/ExpenseClaimsView.vue'),
     props: { initialTab: 'payments' },
     meta: { title: '报销付款', requiresAuth: true }
+  },
+  {
+    path: '/finance/expense-budgets',
+    name: 'expense-budgets',
+    component: () => import('@/views/expense/ExpenseBudgetsView.vue'),
+    meta: { title: '费用预算', requiresAuth: true }
   }
 ]

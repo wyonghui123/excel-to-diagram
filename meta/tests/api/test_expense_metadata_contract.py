@@ -30,6 +30,18 @@ P0_OBJECTS = {
     'expense_payment': 'expense_payment.yaml',
 }
 
+P1_OBJECTS = {
+    'expense_request': 'expense_request.yaml',
+    'expense_advance': 'expense_advance.yaml',
+    'expense_advance_application': 'expense_advance_application.yaml',
+    'expense_corporate_card': 'expense_corporate_card.yaml',
+    'expense_card_transaction': 'expense_card_transaction.yaml',
+    'expense_budget': 'expense_budget.yaml',
+    'expense_document_verification': 'expense_document_verification.yaml',
+}
+
+ALL_OBJECTS = {**P0_OBJECTS, **P1_OBJECTS}
+
 REQUIRED_TOP_KEYS = (
     'id', 'name', 'table_name', 'display_name_field', 'aspects', 'tenancy',
     'semantics', 'fields', 'relations', 'seeds', 'ui_view_config', 'indexes',
@@ -42,6 +54,14 @@ STATE_OBJECTS = {
                       'approved', 'ready_for_payment', 'paid', 'closed',
                       'returned', 'rejected', 'withdrawn', 'cancelled'),
     'expense_payment': ('pending', 'exported', 'paid', 'failed', 'cancelled'),
+    'expense_request': ('draft', 'submitted', 'pending_approval', 'approved',
+                        'rejected', 'withdrawn', 'closed', 'cancelled'),
+    'expense_advance': ('draft', 'submitted', 'pending_approval', 'approved',
+                        'rejected', 'paid', 'partially_settled', 'settled',
+                        'cancelled'),
+    'expense_budget': ('draft', 'active', 'closed'),
+    'expense_card_transaction': ('imported', 'matched', 'claimed', 'ignored',
+                                 'disputed', 'reversed'),
 }
 
 EXPECTED_CUSTOM_ACTIONS = {
@@ -52,6 +72,19 @@ EXPECTED_CUSTOM_ACTIONS = {
         'expense_claim:recheck', 'expense_claim:ai_review',
     ),
     'expense_payment': ('expense_payment:export', 'expense_payment:receipt'),
+    'expense_request': (
+        'expense_request:submit', 'expense_request:withdraw',
+        'expense_request:approve', 'expense_request:reject'),
+    'expense_advance': (
+        'expense_advance:submit', 'expense_advance:approve',
+        'expense_advance:reject', 'expense_advance:pay'),
+    'expense_card_transaction': (
+        'expense_card_transaction:create', 'expense_card_transaction:update'),
+    'expense_document_verification': ('expense_document_verification:create',),
+}
+
+REQUIRED_CRUD_ACTIONS = {
+    'expense_advance_application': ('create', 'read', 'delete'),
 }
 
 _REQUIRED_FIELD_KEYS = ('id', 'db_column', 'type', 'description')
@@ -59,11 +92,11 @@ _PERM_RE = re.compile(r'^[A-Za-z0-9_]+:[A-Za-z0-9_]+$')
 
 
 def _load(name):
-    return yaml.safe_load((SCHEMA_DIR / P0_OBJECTS[name]).read_text(encoding='utf-8'))
+    return yaml.safe_load((SCHEMA_DIR / ALL_OBJECTS[name]).read_text(encoding='utf-8'))
 
 
 def _objects():
-    return {name: _load(name) for name in P0_OBJECTS}
+    return {name: _load(name) for name in ALL_OBJECTS}
 
 
 def test_yaml_required_keys_and_tenancy():
@@ -195,8 +228,11 @@ def test_relations_targets_exist_and_are_well_formed():
 
 def test_canonical_permissions_and_action_runtime():
     from meta.migrations import v603__finance_expense_control_metadata as v603
+    from meta.migrations import v604__finance_expense_p1_metadata as v604
 
-    seeded = set(v603.PERMISSION_CODES)
+    seeded_p0 = set(v603.PERMISSION_CODES)
+    seeded_p1 = set(v604.PERMISSION_CODES)
+    seeded = seeded_p0 | seeded_p1
     declared = set()
     for name, doc in _objects().items():
         custom = set()
@@ -235,6 +271,15 @@ def test_canonical_permissions_and_action_runtime():
     assert declared == seeded, (
         'YAML 权限声明与迁移 PERMISSION_SEED 不一致: yaml-migration=%r migration-yaml=%r'
         % (sorted(declared - seeded), sorted(seeded - declared)))
+    # P0 权限全部在 v603，P1 权限全部在 v604（无交叉漂移）
+    for name, doc in _objects().items():
+        codes = {c for c in doc['seeds']['permissions']}
+        if name in P0_OBJECTS:
+            assert codes <= seeded_p0, '%s 权限应全部在 v603: %r' % (
+                name, sorted(codes - seeded_p0))
+        else:
+            assert codes <= seeded_p1, '%s 权限应全部在 v604: %r' % (
+                name, sorted(codes - seeded_p1))
 
     claim = _load('expense_claim')
     approve = next(a for a in claim['action_runtime'] if a['action_ref'] == 'expense_claim.approve')
@@ -251,18 +296,25 @@ def test_canonical_permissions_and_action_runtime():
 
 def test_migration_seed_permissions_cover_standard_crud_and_custom():
     from meta.migrations import v603__finance_expense_control_metadata as v603
+    from meta.migrations import v604__finance_expense_p1_metadata as v604
 
-    seeded = set(v603.PERMISSION_CODES)
+    seeded_p0 = set(v603.PERMISSION_CODES)
+    seeded_p1 = set(v604.PERMISSION_CODES)
     for name in P0_OBJECTS:
-        for action in ('create', 'read', 'update', 'delete'):
-            assert '%s:%s' % (name, action) in seeded, (
-                '迁移缺少标准 CRUD 权限: %s:%s' % (name, action))
+        for action in REQUIRED_CRUD_ACTIONS.get(name, ('create', 'read', 'update', 'delete')):
+            assert '%s:%s' % (name, action) in seeded_p0, (
+                'v603 缺少标准 CRUD 权限: %s:%s' % (name, action))
+    for name in P1_OBJECTS:
+        for action in REQUIRED_CRUD_ACTIONS.get(name, ('create', 'read', 'update', 'delete')):
+            assert '%s:%s' % (name, action) in seeded_p1, (
+                'v604 缺少标准 CRUD 权限: %s:%s' % (name, action))
 
 
 def test_indexes_are_standard_only():
     from meta.migrations import v603__finance_expense_control_metadata as v603
+    from meta.migrations import v604__finance_expense_p1_metadata as v604
 
-    for statement in v603.INDEX_SQLS:
+    for statement in tuple(v603.INDEX_SQLS) + tuple(v604.INDEX_SQLS):
         upper = statement.upper()
         assert ' WHERE ' not in upper, '不允许部分索引: %s' % statement
         # 索引列必须是简单列清单（不得含表达式括号嵌套）
@@ -276,19 +328,19 @@ def test_indexes_are_standard_only():
 
 def test_enum_type_ids_referenced_exist_in_migration():
     from meta.migrations import v603__finance_expense_control_metadata as v603
+    from meta.migrations import v604__finance_expense_p1_metadata as v604
 
-    registered = {item[0] for item in v603.NEW_ENUMS}
+    enum_map = {}
+    for enum_type_id, _name, values in list(v603.NEW_ENUMS) + list(v604.NEW_ENUMS):
+        enum_map[enum_type_id] = {c for c, _n, _e in values}
     for name, doc in _objects().items():
         for field in doc['fields']:
             source = ((field.get('value_help') or {}).get('source') or {})
             if source.get('type') == 'enum':
                 enum_id = source.get('enum_type_id')
-                assert enum_id in registered, (
+                assert enum_id in enum_map, (
                     '%s.%s 引用未注册枚举: %s' % (name, field['id'], enum_id))
-                db_values = next(
-                    {c for c, _n, _e in values}
-                    for enum_type_id, _n2, values in v603.NEW_ENUMS
-                    if enum_type_id == enum_id)
+                db_values = enum_map[enum_id]
                 yaml_values = {v['value'] for v in field.get('enum_values') or []}
                 assert yaml_values == db_values, (
                     '%s.%s 枚举值与迁移不一致: %r != %r'
@@ -302,22 +354,28 @@ def _normalize_ddl(sql):
 
 def test_migration_ddl_matches_generated_schema():
     from meta.migrations import v603__finance_expense_control_metadata as v603
+    from meta.migrations import v604__finance_expense_p1_metadata as v604
 
     generated = (SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
-    for table in v603.TABLE_NAMES:
-        match = re.search(
-            r'CREATE TABLE IF NOT EXISTS %s \(.*?\n\)' % table, generated, re.S)
-        assert match, 'generated_schema.sql 缺少表 %s' % table
-        expected = _normalize_ddl(
-            match.group(0).replace('INTEGER PRIMARY KEY AUTOINCREMENT',
-                                   'INTEGER PRIMARY KEY'))
-        actual = _normalize_ddl(v603.TABLE_DDL[table])
-        assert actual == expected, '迁移 DDL 与生成 SQL 漂移: %s' % table
+    for migration in (v603, v604):
+        for table in migration.TABLE_NAMES:
+            match = re.search(
+                r'CREATE TABLE IF NOT EXISTS %s \(.*?\n\)' % table, generated, re.S)
+            assert match, 'generated_schema.sql 缺少表 %s' % table
+            expected = _normalize_ddl(
+                match.group(0).replace('INTEGER PRIMARY KEY AUTOINCREMENT',
+                                       'INTEGER PRIMARY KEY'))
+            actual = _normalize_ddl(migration.TABLE_DDL[table])
+            assert actual == expected, '迁移 DDL 与生成 SQL 漂移: %s' % table
     for idx in (
             'uq_expense_category_code', 'uq_expense_policy_code',
             'uq_expense_policy_rule_code', 'uq_expense_claim_no',
             'uq_expense_claim_line_no', 'uq_expense_claim_allocation_seq',
-            'uq_expense_finding_idem', 'uq_expense_payment_no'):
+            'uq_expense_finding_idem', 'uq_expense_payment_no',
+            'uq_expense_request_no', 'uq_expense_advance_no',
+            'uq_expense_advance_application', 'uq_expense_corporate_card_ref',
+            'uq_expense_card_txn_ref', 'uq_expense_budget_code',
+            'uq_expense_doc_verification_idem'):
         assert idx in generated, 'generated_schema.sql 缺索引 %s' % idx
 
 
@@ -326,11 +384,16 @@ def test_generated_tenant_and_uid_artifacts_include_expense_tables():
     for table in (
             'expense_categories', 'expense_policies', 'expense_policy_rules',
             'expense_claims', 'expense_claim_lines', 'expense_claim_allocations',
-            'expense_compliance_findings', 'expense_payments'):
+            'expense_compliance_findings', 'expense_payments',
+            'expense_requests', 'expense_advances', 'expense_advance_applications',
+            'expense_corporate_cards', 'expense_card_transactions',
+            'expense_budgets', 'expense_document_verifications'):
         assert table in tenant_src, 'tenant_tables_generated.py 缺表 %s' % table
     uid_src = (ROOT / 'meta' / 'uid_type_codes.yaml').read_text(encoding='utf-8')
     assert 'expense_claims' in uid_src
     assert 'expense_payments' in uid_src
+    assert 'expense_requests' in uid_src
+    assert 'expense_advances' in uid_src
 
 
 def test_layering_baseline_registers_expense_domain():

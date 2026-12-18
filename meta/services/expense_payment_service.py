@@ -76,14 +76,8 @@ def list_payments(ds, *, claim_id: Any = None, status: Optional[str] = None,
 
 
 def _fallback_payment_no(ds, offset: int = 1) -> str:
-    max_id = 0
-    try:
-        row = ds.execute('SELECT COALESCE(MAX(id), 0) FROM expense_payments').fetchone()
-        max_id = int(row[0] or 0) if row else 0
-    except Exception:  # noqa: BLE001
-        max_id = 0
-    stamp = now_iso()[:7].replace('-', '')
-    return 'PAY-%s-%05d' % (stamp, max_id + offset)
+    from meta.services.document_number_service import fallback_number
+    return fallback_number(ds, TABLE_PAYMENT, 'PAY', offset=offset)
 
 
 def _allocate_payment_no(ds, offset: int = 1) -> str:
@@ -163,14 +157,10 @@ def generate_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[s
             audit(ds, 'expense_payment', payment_id, 'create', after=payment,
                   actor=actor)
         if claim['status'] == 'approved':
-            updated = {
-                'status': 'ready_for_payment',
-                'version': int(claim.get('version') or 0) + 1,
-            }
-            rowcount = update_row(ds, TABLE_CLAIM, claim_id, updated,
-                                  expected_version=int(claim.get('version') or 0))
-            if rowcount == 0:
-                fail('expense_concurrent_modification', '报销单已被其他操作修改')
+            from meta.services import expense_state
+            expense_state.transition(
+                ds, 'expense_claim', TABLE_CLAIM, claim, 'ready_for_payment',
+                label='报销单', action='generate_payment')
         audit(ds, 'expense_claim', claim_id, 'payment_generated',
               after={'payments': [item['payment_no'] for item in created]},
               actor=actor)
@@ -199,14 +189,14 @@ def export_payments(ds, payment_ids: Optional[List[int]] = None,
         batch_suffix = now[:10].replace('-', '')
         batch_no = 'PAYEXP-%s-%d' % (batch_suffix, len(payments))
     exported_at = now_iso()
+    from meta.services import expense_state
     with ds.transaction():
         for payment in payments:
             before = dict(payment)
-            update_row(ds, TABLE_PAYMENT, int(payment['id']), {
-                'status': 'exported',
-                'export_batch_no': batch_no,
-                'exported_at': exported_at,
-            })
+            expense_state.transition(
+                ds, 'expense_payment', TABLE_PAYMENT, before, 'exported',
+                extra={'export_batch_no': batch_no, 'exported_at': exported_at},
+                label='付款指令', action='export')
             audit(ds, 'expense_payment', int(payment['id']), 'export',
                   before=before, after=get_payment(ds, int(payment['id'])),
                   actor=actor, reason=batch_no)
@@ -240,12 +230,13 @@ def record_payment_receipt(ds, payment_id: int,
         if payment['status'] != 'exported':
             fail('expense_payment_invalid_state',
                  '仅已导出付款指令可登记回执，当前状态: %s' % payment['status'])
+        from meta.services import expense_state
         with ds.transaction():
-            update_row(ds, TABLE_PAYMENT, payment_id, {
-                'status': 'paid',
-                'payment_reference': payment_reference,
-                'paid_at': (paid_at or now_iso()),
-            })
+            expense_state.transition(
+                ds, 'expense_payment', TABLE_PAYMENT, payment, 'paid',
+                extra={'payment_reference': payment_reference,
+                       'paid_at': (paid_at or now_iso())},
+                label='付款指令', action='receipt')
             after = get_payment(ds, payment_id)
             audit(ds, 'expense_payment', payment_id, 'receipt', before=payment,
                   after=after, actor=actor, reason=payment_reference)
@@ -263,11 +254,12 @@ def record_payment_receipt(ds, payment_id: int,
         if payment['status'] not in ('exported', 'pending'):
             fail('expense_payment_invalid_state',
                  '当前状态不可标记失败: %s' % payment['status'])
+        from meta.services import expense_state
         with ds.transaction():
-            update_row(ds, TABLE_PAYMENT, payment_id, {
-                'status': 'failed',
-                'payment_reference': payment_reference,
-            })
+            expense_state.transition(
+                ds, 'expense_payment', TABLE_PAYMENT, payment, 'failed',
+                extra={'payment_reference': payment_reference},
+                label='付款指令', action='fail')
             after = get_payment(ds, payment_id)
             audit(ds, 'expense_payment', payment_id, 'fail', before=payment,
                   after=after, actor=actor, reason=failure_reason or payment_reference)
@@ -295,8 +287,11 @@ def cancel_payment(ds, payment_id: int, reason: Optional[str] = None,
     if payment['status'] != 'pending':
         fail('expense_payment_invalid_state',
              '仅待付款指令可取消，当前状态: %s' % payment['status'])
+    from meta.services import expense_state
     with ds.transaction():
-        update_row(ds, TABLE_PAYMENT, payment_id, {'status': 'cancelled'})
+        expense_state.transition(
+            ds, 'expense_payment', TABLE_PAYMENT, payment, 'cancelled',
+            label='付款指令', action='cancel')
         after = get_payment(ds, payment_id)
         audit(ds, 'expense_payment', payment_id, 'cancel', before=payment,
               after=after, actor=actor, reason=reason)
@@ -305,15 +300,120 @@ def cancel_payment(ds, payment_id: int, reason: Optional[str] = None,
     return after
 
 
+def resync_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[str, Any]]:
+    """预支核销后按派生净应付重同步员工/发卡行付款指令（P1）。"""
+    claim = _require_claim(ds, claim_id)
+    if claim.get('status') not in ('approved', 'ready_for_payment'):
+        return []
+    from meta.services.expense_service import recalculate_claim_totals
+    recalculate_claim_totals(ds, claim_id)
+    claim = _require_claim(ds, claim_id)
+    employee_payable = float(claim.get('employee_payable_amount') or 0)
+    advance_applied = float(claim.get('advance_applied_amount') or 0)
+    expected = {
+        'employee': round_money(max(0.0, employee_payable - advance_applied), 4),
+        'card_issuer': round_money(float(claim.get('card_issuer_payable_amount') or 0), 4),
+    }
+    changes: List[Dict[str, Any]] = []
+    with ds.transaction():
+        for payee_type, expected_amount in expected.items():
+            active = fetch_all(
+                ds,
+                'SELECT * FROM %s WHERE claim_id = ? AND payee_type = ? '
+                "AND status IN ('pending', 'exported', 'paid')" % TABLE_PAYMENT,
+                (int(claim_id), payee_type), TABLE_PAYMENT)
+            if expected_amount <= 0.005:
+                for payment in active:
+                    if payment['status'] == 'pending':
+                        from meta.services import expense_state
+                        expense_state.transition(
+                            ds, 'expense_payment', TABLE_PAYMENT, payment,
+                            'cancelled', label='付款指令', action='cancel')
+                        audit(ds, 'expense_payment', int(payment['id']), 'cancel',
+                              before=payment, after=get_payment(ds, int(payment['id'])),
+                              actor=actor, reason='prepayment_resync_zero')
+                        emit_event(ds, 'expense_payment.cancelled', 'expense_payment',
+                                   int(payment['id']), {'reason': 'prepayment_resync'})
+                        changes.append(get_payment(ds, int(payment['id'])))
+                    elif payment['status'] in ('exported', 'paid'):
+                        fail('expense_advance_over_applied',
+                             '付款指令已%s，不能因预支核销将应付清零'
+                             % ('导出' if payment['status'] == 'exported' else '付款'))
+                continue
+            if active:
+                payment = active[0]
+                current_amount = round_money(payment.get('payment_amount') or 0, 4)
+                if abs(current_amount - expected_amount) <= 0.005:
+                    continue
+                if payment['status'] in ('exported', 'paid'):
+                    fail('expense_advance_over_applied',
+                         '付款指令已%s，不能调整净应付金额'
+                         % ('导出' if payment['status'] == 'exported' else '付款'))
+                updates = {
+                    'payment_amount': expected_amount,
+                    'advance_applied_amount': round_money(advance_applied, 4)
+                    if payee_type == 'employee' else 0.0,
+                }
+                update_row(ds, TABLE_PAYMENT, int(payment['id']), updates)
+                after = get_payment(ds, int(payment['id']))
+                audit(ds, 'expense_payment', int(payment['id']), 'resync',
+                      before=payment, after=after, actor=actor,
+                      reason='prepayment_application')
+                changes.append(after)
+            else:
+                number = _fallback_payment_no(ds, offset=1)
+                payment_id = insert_row(ds, TABLE_PAYMENT, {
+                    'payment_no': number,
+                    'claim_id': int(claim_id),
+                    'payee_type': payee_type,
+                    'payee_employee_id': int(claim['requester_employee_id'])
+                    if payee_type == 'employee' else None,
+                    'card_issuer_party_id': claim.get('card_issuer_party_id')
+                    if payee_type == 'card_issuer' else None,
+                    'payment_amount': expected_amount,
+                    'currency_id': int(claim['currency_id']),
+                    'advance_applied_amount': round_money(advance_applied, 4)
+                    if payee_type == 'employee' else 0.0,
+                    'status': 'pending',
+                    'export_batch_no': None,
+                    'exported_at': None,
+                    'paid_at': None,
+                    'payment_reference': None,
+                    'bank_account_snapshot': dumps_json({
+                        'placeholder': True,
+                        'payee_type': payee_type,
+                        'note': 'P1 预支核销后重同步生成',
+                    }),
+                })
+                payment = get_payment(ds, payment_id)
+                audit(ds, 'expense_payment', payment_id, 'create', after=payment,
+                      actor=actor)
+                changes.append(payment)
+        current = _require_claim(ds, claim_id)
+        active_all = fetch_all(
+            ds,
+            "SELECT * FROM %s WHERE claim_id = ? AND status IN "
+            "('pending', 'exported', 'paid')" % TABLE_PAYMENT,
+            (int(claim_id),), TABLE_PAYMENT)
+        if current['status'] == 'approved' and active_all:
+            from meta.services import expense_state
+            expense_state.transition(
+                ds, 'expense_claim', TABLE_CLAIM, current, 'ready_for_payment',
+                label='报销单', action='generate_payment')
+        emit_event(ds, 'expense_payment.resynced', 'expense_claim', claim_id,
+                   {'changed': len(changes)})
+    return active_all if 'active_all' in locals() else fetch_all(
+        ds,
+        "SELECT * FROM %s WHERE claim_id = ? AND status IN "
+        "('pending', 'exported', 'paid')" % TABLE_PAYMENT,
+        (int(claim_id),), TABLE_PAYMENT)
+
+
 # ── action_runtime handlers ───────────────────────────────────────────────
-def _handler_ds():
-    from meta.core.action_audit import resolve_action_data_source
-    return resolve_action_data_source()
-
-
-def _handler_actor(context: Optional[Dict[str, Any]]):
-    context = context or {}
-    return context.get('actor') or context.get('user') or context.get('user_id')
+from meta.core.action_handler import (
+    resolve_actor as _handler_actor,
+    run_handler as _run_handler,
+)
 
 
 def _record_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]) -> Optional[int]:
@@ -325,57 +425,39 @@ def _record_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]) -> Opt
 
 
 def export_payment_handler(params, context=None):
-    ds = _handler_ds()
-    params = params or {}
-    try:
-        payment_id = _record_id(params, context)
-        payment_ids = params.get('payment_ids')
+    def _run(ds, p, c):
+        payment_id = _record_id(p, c)
+        payment_ids = p.get('payment_ids')
         if payment_id is not None and not payment_ids:
             payment_ids = [payment_id]
-        with ds.transaction():
-            data = export_payments(
-                ds, payment_ids=payment_ids,
-                batch_no=params.get('batch_no') or params.get('export_batch_no'),
-                claim_id=params.get('claim_id'),
-                actor=_handler_actor(context))
-        return {'success': True, 'data': data, 'message': '付款指令已导出'}
-    except ExpenseError as exc:
-        return {'success': False, 'error': {'code': exc.code, 'message': exc.message},
-                'message': exc.message}
+        return export_payments(
+            ds, payment_ids=payment_ids,
+            batch_no=p.get('batch_no') or p.get('export_batch_no'),
+            claim_id=p.get('claim_id'),
+            actor=_handler_actor(c))
+    return _run_handler(_run, params, context, success_message='付款指令已导出')
 
 
 def record_payment_receipt_handler(params, context=None):
-    ds = _handler_ds()
-    params = params or {}
-    try:
-        payment_id = _record_id(params, context)
+    def _run(ds, p, c):
+        payment_id = _record_id(p, c)
         if payment_id is None:
             fail('expense_payment_not_found', '缺少付款指令 id')
-        with ds.transaction():
-            data = record_payment_receipt(
-                ds, payment_id,
-                payment_reference=params.get('payment_reference'),
-                paid_at=params.get('paid_at'),
-                status=params.get('status') or 'paid',
-                failure_reason=params.get('failure_reason'),
-                actor=_handler_actor(context))
-        return {'success': True, 'data': data, 'message': '付款回执已登记'}
-    except ExpenseError as exc:
-        return {'success': False, 'error': {'code': exc.code, 'message': exc.message},
-                'message': exc.message}
+        return record_payment_receipt(
+            ds, payment_id,
+            payment_reference=p.get('payment_reference'),
+            paid_at=p.get('paid_at'),
+            status=p.get('status') or 'paid',
+            failure_reason=p.get('failure_reason'),
+            actor=_handler_actor(c))
+    return _run_handler(_run, params, context, success_message='付款回执已登记')
 
 
 def cancel_payment_handler(params, context=None):
-    ds = _handler_ds()
-    params = params or {}
-    try:
-        payment_id = _record_id(params, context)
+    def _run(ds, p, c):
+        payment_id = _record_id(p, c)
         if payment_id is None:
             fail('expense_payment_not_found', '缺少付款指令 id')
-        with ds.transaction():
-            data = cancel_payment(ds, payment_id, reason=params.get('reason'),
-                                  actor=_handler_actor(context))
-        return {'success': True, 'data': data, 'message': '付款指令已取消'}
-    except ExpenseError as exc:
-        return {'success': False, 'error': {'code': exc.code, 'message': exc.message},
-                'message': exc.message}
+        return cancel_payment(ds, payment_id, reason=p.get('reason'),
+                              actor=_handler_actor(c))
+    return _run_handler(_run, params, context, success_message='付款指令已取消')

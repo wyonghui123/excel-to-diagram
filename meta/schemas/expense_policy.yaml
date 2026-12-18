@@ -379,6 +379,9 @@ transitions:
   - action: retire
     from: [active]
     to: retired
+  - action: delete
+    from: [draft]
+    to: retired
 
 rules:
   - id: activate_expense_policy
@@ -395,6 +398,14 @@ rules:
     action_ref: expense_policy:retire
     state_field: status
     from_states: [active]
+    to_state: retired
+    triggers: [before_update]
+  - id: delete_draft_policy
+    name: 删除草稿政策
+    type: state_transition
+    action_ref: expense_policy:update
+    state_field: status
+    from_states: [draft]
     to_state: retired
     triggers: [before_update]
 

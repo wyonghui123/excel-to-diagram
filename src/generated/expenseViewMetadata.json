@@ -1,0 +1,2948 @@
+{
+  "expense_advance": {
+    "action_permissions": {
+      "expense_advance.approve": "expense_advance:approve",
+      "expense_advance.pay": "expense_advance:pay",
+      "expense_advance.reject": "expense_advance:reject",
+      "expense_advance.submit": "expense_advance:submit"
+    },
+    "enum_options": {
+      "status": {
+        "approved": "已批准",
+        "cancelled": "已取消",
+        "draft": "草稿",
+        "paid": "已支付",
+        "partially_settled": "部分核销",
+        "pending_approval": "待审批",
+        "rejected": "已拒绝",
+        "settled": "已结清",
+        "submitted": "已提交"
+      }
+    },
+    "field_labels": {
+      "advance_no": "预支单号",
+      "amount": "预支金额",
+      "approval_task_id": "审批任务",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "document_type_id": "单据类型",
+      "employee_id": "预支员工",
+      "expected_settlement_date": "预计核销日期",
+      "id": "ID",
+      "org_id": "归属组织",
+      "outstanding_amount": "未核销余额",
+      "paid_at": "支付时间",
+      "payment_id": "付款指令",
+      "purpose": "预支用途",
+      "request_id": "关联申请",
+      "settled_amount": "已核销金额",
+      "status": "状态",
+      "updated_at": "更新时间",
+      "version": "版本"
+    },
+    "name": "现金预支",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "advance_no",
+              "document_type_id",
+              "employee_id",
+              "request_id",
+              "org_id",
+              "amount",
+              "currency_id",
+              "purpose",
+              "expected_settlement_date",
+              "status",
+              "paid_at",
+              "settled_amount",
+              "outstanding_amount"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          },
+          {
+            "child_object": "expense_advance_application",
+            "id": "applications",
+            "label": "核销记录",
+            "type": "child"
+          }
+        ],
+        "title": "{record.advance_no} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "advance_no",
+                  "employee_id"
+                ]
+              },
+              {
+                "fields": [
+                  "org_id",
+                  "request_id"
+                ]
+              },
+              {
+                "fields": [
+                  "amount",
+                  "currency_id"
+                ]
+              },
+              {
+                "fields": [
+                  "expected_settlement_date",
+                  "purpose"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "status",
+                  "paid_at"
+                ]
+              },
+              {
+                "fields": [
+                  "settled_amount",
+                  "outstanding_amount"
+                ]
+              }
+            ],
+            "title": "状态与余额"
+          }
+        ],
+        "title": "现金预支"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "advance_no",
+            "sortable": true,
+            "width": 160
+          },
+          {
+            "field": "employee_id",
+            "width": 120
+          },
+          {
+            "field": "amount",
+            "width": 120
+          },
+          {
+            "field": "settled_amount",
+            "width": 120
+          },
+          {
+            "field": "outstanding_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 120
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "org_id",
+          "employee_id"
+        ],
+        "searchFields": [
+          "advance_no",
+          "purpose"
+        ],
+        "title": "现金预支"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_advance_application": {
+    "action_permissions": {},
+    "enum_options": {
+      "status": {
+        "applied": "已核销",
+        "cancelled": "已取消",
+        "reversed": "已冲销"
+      }
+    },
+    "field_labels": {
+      "advance_id": "预支单",
+      "applied_amount": "核销金额",
+      "applied_at": "核销时间",
+      "claim_id": "报销单",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "id": "ID",
+      "note": "备注",
+      "status": "核销状态",
+      "updated_at": "更新时间"
+    },
+    "name": "预支核销",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "advance_id",
+              "claim_id",
+              "applied_amount",
+              "currency_id",
+              "status",
+              "applied_at",
+              "note"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "预支核销详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "advance_id",
+                  "claim_id"
+                ]
+              },
+              {
+                "fields": [
+                  "applied_amount",
+                  "currency_id"
+                ]
+              },
+              {
+                "fields": [
+                  "applied_at",
+                  "note"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          }
+        ],
+        "title": "预支核销"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "advance_id",
+            "width": 120
+          },
+          {
+            "field": "claim_id",
+            "width": 120
+          },
+          {
+            "field": "applied_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "width": 100
+          },
+          {
+            "field": "applied_at",
+            "width": 150
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "title": "预支核销"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_budget": {
+    "action_permissions": {
+      "expense_budget.activate": "expense_budget:update",
+      "expense_budget.close": "expense_budget:update",
+      "expense_budget.create": "expense_budget:create",
+      "expense_budget.delete": "expense_budget:delete",
+      "expense_budget.update": "expense_budget:update"
+    },
+    "enum_options": {
+      "budget_type": {
+        "category": "费用类别",
+        "global": "全局",
+        "legal_entity": "法人主体",
+        "org": "组织",
+        "project": "项目"
+      },
+      "status": {
+        "active": "生效中",
+        "closed": "已关闭",
+        "draft": "草稿"
+      }
+    },
+    "field_labels": {
+      "budget_amount": "预算金额",
+      "budget_code": "预算编码",
+      "budget_type": "预算类型",
+      "category_id": "费用类别",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "description": "描述",
+      "id": "ID",
+      "legal_entity_id": "法人主体",
+      "name": "预算名称",
+      "org_id": "组织",
+      "period_end": "期间结束",
+      "period_start": "期间开始",
+      "project_id": "项目",
+      "status": "状态",
+      "updated_at": "更新时间",
+      "warning_threshold_pct": "预警阈值(%)"
+    },
+    "name": "费用预算",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "budget_code",
+              "name",
+              "budget_type",
+              "legal_entity_id",
+              "org_id",
+              "project_id",
+              "category_id",
+              "period_start",
+              "period_end",
+              "currency_id",
+              "budget_amount",
+              "warning_threshold_pct",
+              "status",
+              "description"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.budget_code} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "budget_code",
+                  "name",
+                  "budget_type"
+                ]
+              },
+              {
+                "fields": [
+                  "legal_entity_id",
+                  "org_id"
+                ]
+              },
+              {
+                "fields": [
+                  "project_id",
+                  "category_id"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "period_start",
+                  "period_end"
+                ]
+              },
+              {
+                "fields": [
+                  "currency_id",
+                  "budget_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "warning_threshold_pct",
+                  "status"
+                ]
+              },
+              {
+                "fields": [
+                  "description"
+                ]
+              }
+            ],
+            "title": "期间与金额"
+          }
+        ],
+        "title": "费用预算"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "plus",
+            "id": "create",
+            "label": "新建预算",
+            "permission": "expense_budget:create",
+            "type": "primary"
+          },
+          {
+            "id": "edit",
+            "label": "编辑",
+            "permission": "expense_budget:update",
+            "type": "primary"
+          },
+          {
+            "id": "activate",
+            "label": "生效",
+            "permission": "expense_budget:update",
+            "type": "primary",
+            "visible_when": {
+              "equals": "draft",
+              "field": "status"
+            }
+          },
+          {
+            "id": "close",
+            "label": "关闭",
+            "permission": "expense_budget:update",
+            "type": "warning",
+            "visible_when": {
+              "equals": "active",
+              "field": "status"
+            }
+          },
+          {
+            "id": "delete",
+            "label": "删除",
+            "permission": "expense_budget:delete",
+            "type": "danger",
+            "visible_when": {
+              "equals": "draft",
+              "field": "status"
+            }
+          }
+        ],
+        "columns": [
+          {
+            "field": "budget_code",
+            "width": 140
+          },
+          {
+            "field": "name",
+            "width": 160
+          },
+          {
+            "field": "budget_type",
+            "width": 110
+          },
+          {
+            "field": "period_start",
+            "width": 110
+          },
+          {
+            "field": "period_end",
+            "width": 110
+          },
+          {
+            "field": "budget_amount",
+            "width": 130
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "budget_type",
+          "org_id",
+          "project_id",
+          "category_id"
+        ],
+        "searchFields": [
+          "budget_code",
+          "name"
+        ],
+        "title": "费用预算"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_card_transaction": {
+    "action_permissions": {
+      "expense_card_transaction.import": "expense_card_transaction:create",
+      "expense_card_transaction.match": "expense_card_transaction:update"
+    },
+    "enum_options": {
+      "provider": {
+        "amex": "Amex",
+        "mastercard": "Mastercard",
+        "other": "其他",
+        "visa": "Visa"
+      },
+      "status": {
+        "claimed": "已认领",
+        "disputed": "争议中",
+        "ignored": "已忽略",
+        "imported": "已导入",
+        "matched": "已匹配",
+        "reversed": "已冲正"
+      }
+    },
+    "field_labels": {
+      "card_id": "公司卡",
+      "created_at": "创建时间",
+      "description": "描述",
+      "id": "ID",
+      "imported_at": "导入时间",
+      "matched_claim_id": "匹配报销单",
+      "matched_line_id": "匹配明细行",
+      "merchant_name": "商户名称",
+      "original_amount": "交易金额",
+      "original_currency_id": "交易币种",
+      "posting_date": "记账日期",
+      "provider": "卡组织",
+      "raw_payload": "原始载荷",
+      "receipt_attachment_id": "票据附件",
+      "status": "流水状态",
+      "transaction_date": "交易日期",
+      "transaction_ref": "流水号",
+      "updated_at": "更新时间"
+    },
+    "name": "公司卡流水",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "card_id",
+              "provider",
+              "transaction_ref",
+              "transaction_date",
+              "posting_date",
+              "merchant_name",
+              "description",
+              "original_amount",
+              "original_currency_id",
+              "status",
+              "matched_claim_id",
+              "matched_line_id",
+              "receipt_attachment_id",
+              "imported_at"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.transaction_ref} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "card_id",
+                  "provider",
+                  "transaction_ref"
+                ]
+              },
+              {
+                "fields": [
+                  "transaction_date",
+                  "posting_date"
+                ]
+              },
+              {
+                "fields": [
+                  "merchant_name",
+                  "description"
+                ]
+              },
+              {
+                "fields": [
+                  "original_amount",
+                  "original_currency_id"
+                ]
+              }
+            ],
+            "title": "交易信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "status",
+                  "matched_claim_id",
+                  "matched_line_id"
+                ]
+              },
+              {
+                "fields": [
+                  "receipt_attachment_id",
+                  "imported_at"
+                ]
+              }
+            ],
+            "title": "匹配状态"
+          }
+        ],
+        "title": "公司卡流水"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "provider",
+            "width": 100
+          },
+          {
+            "field": "transaction_ref",
+            "width": 160
+          },
+          {
+            "field": "transaction_date",
+            "width": 110
+          },
+          {
+            "field": "merchant_name",
+            "width": 160
+          },
+          {
+            "field": "original_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "provider",
+          "card_id"
+        ],
+        "searchFields": [
+          "transaction_ref",
+          "merchant_name"
+        ],
+        "title": "公司卡流水"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_category": {
+    "action_permissions": {},
+    "enum_options": {
+      "category_group": {
+        "entertainment": "招待",
+        "lodging": "住宿",
+        "meal": "餐饮",
+        "office": "办公",
+        "other": "其他",
+        "transport": "交通",
+        "travel": "差旅"
+      },
+      "status": {
+        "active": "启用",
+        "inactive": "停用"
+      }
+    },
+    "field_labels": {
+      "category_group": "类别分组",
+      "code": "类别编码",
+      "created_at": "创建时间",
+      "default_account_code": "默认科目编码",
+      "id": "ID",
+      "is_allow_personal_expense": "允许个人消费",
+      "is_mileage": "里程类别",
+      "is_per_diem": "餐补类别",
+      "is_prepaid": "预付费类别",
+      "is_receipt_required": "默认需要票据",
+      "name": "类别名称",
+      "parent_id": "上级类别",
+      "sort_order": "排序",
+      "status": "状态",
+      "updated_at": "更新时间"
+    },
+    "name": "费用类别",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "code",
+              "name",
+              "category_group",
+              "parent_id",
+              "is_receipt_required",
+              "is_allow_personal_expense",
+              "is_prepaid",
+              "is_mileage",
+              "is_per_diem",
+              "default_account_code",
+              "status",
+              "sort_order"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.name} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "code",
+                  "name"
+                ]
+              },
+              {
+                "fields": [
+                  "category_group",
+                  "parent_id"
+                ]
+              },
+              {
+                "fields": [
+                  "status",
+                  "sort_order"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "is_receipt_required",
+                  "is_allow_personal_expense"
+                ]
+              },
+              {
+                "fields": [
+                  "is_prepaid",
+                  "is_mileage",
+                  "is_per_diem"
+                ]
+              }
+            ],
+            "title": "业务特性"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "default_account_code"
+                ]
+              }
+            ],
+            "title": "会计"
+          }
+        ],
+        "title": "费用类别"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "plus",
+            "id": "create",
+            "label": "新建费用类别",
+            "permission": "expense_category:create",
+            "type": "primary"
+          }
+        ],
+        "columns": [
+          {
+            "field": "code",
+            "sortable": true,
+            "width": 150
+          },
+          {
+            "field": "name",
+            "sortable": true,
+            "width": 200
+          },
+          {
+            "field": "category_group",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 120
+          },
+          {
+            "field": "is_receipt_required",
+            "width": 110
+          },
+          {
+            "field": "default_account_code",
+            "width": 150
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 90
+          },
+          {
+            "field": "sort_order",
+            "width": 90
+          }
+        ],
+        "defaultSort": {
+          "field": "sort_order",
+          "order": "asc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "code",
+          "name"
+        ],
+        "title": "费用类别"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_claim": {
+    "action_permissions": {
+      "expense_claim.ai_review": "expense_claim:ai_review",
+      "expense_claim.approve": "expense_claim:approve",
+      "expense_claim.audit_actions": "expense_claim:audit",
+      "expense_claim.recheck": "expense_claim:recheck",
+      "expense_claim.reject": "expense_claim:reject",
+      "expense_claim.return": "expense_claim:return",
+      "expense_claim.submit": "expense_claim:submit",
+      "expense_claim.withdraw": "expense_claim:withdraw"
+    },
+    "enum_options": {
+      "approval_status": {
+        "approved": "已通过",
+        "not_required": "无需审批",
+        "pending": "审批中",
+        "rejected": "已拒绝",
+        "withdrawn": "已撤回"
+      },
+      "audit_status": {
+        "completed": "审计完成",
+        "in_review": "审计中",
+        "pending": "待审计",
+        "waived": "审计豁免"
+      },
+      "source": {
+        "agent": "智能助手",
+        "import": "导入",
+        "proxy": "代报",
+        "self": "本人创建"
+      },
+      "status": {
+        "approved": "已批准",
+        "audit_pending": "待审计",
+        "cancelled": "已取消",
+        "closed": "已关闭",
+        "draft": "草稿",
+        "paid": "已付款",
+        "pending_approval": "待审批",
+        "ready_for_payment": "待付款",
+        "rejected": "已拒绝",
+        "returned": "已退回",
+        "submitted": "已提交",
+        "withdrawn": "已撤回"
+      }
+    },
+    "field_labels": {
+      "advance_applied_amount": "预支核销金额",
+      "approval_status": "审批状态",
+      "approved_at": "批准时间",
+      "audit_status": "审计状态",
+      "business_purpose": "出差/业务事由",
+      "card_issuer_payable_amount": "发卡行应付",
+      "claim_no": "报销单号",
+      "closed_at": "关闭时间",
+      "corporate_paid_amount": "企业直付金额",
+      "created_at": "创建时间",
+      "currency_id": "报销币种",
+      "employee_payable_amount": "员工应付",
+      "id": "ID",
+      "is_audit_required": "需要费用审计",
+      "net_payable_amount": "员工净应付",
+      "org_id": "归属组织",
+      "paid_at": "付款完成时间",
+      "policy_id": "命中政策",
+      "policy_snapshot": "政策快照",
+      "request_id": "关联事前申请",
+      "requester_employee_id": "报销人",
+      "source": "单据来源",
+      "status": "业务状态",
+      "submitted_at": "提交时间",
+      "title": "报销事由",
+      "total_approved_amount": "批准总额",
+      "total_claimed_amount": "报销总额",
+      "total_paid_amount": "已付总额",
+      "total_short_paid_amount": "少付总额",
+      "updated_at": "更新时间",
+      "version": "版本"
+    },
+    "name": "费用报销单",
+    "ui_view_config": {
+      "detail": {
+        "approval_progress": {
+          "enabled": true,
+          "label": "审批进度"
+        },
+        "child_sections": [
+          {
+            "child_object": "expense_claim_line",
+            "display": "tab",
+            "enableAutoCrud": true,
+            "title": "费用明细",
+            "useMetaList": true
+          },
+          {
+            "child_object": "expense_claim_allocation",
+            "display": "tab",
+            "enableAutoCrud": true,
+            "title": "费用分摊",
+            "useMetaList": true
+          },
+          {
+            "child_object": "expense_compliance_finding",
+            "display": "tab",
+            "enableAutoCrud": true,
+            "title": "合规发现",
+            "useMetaList": true
+          },
+          {
+            "child_object": "expense_payment",
+            "display": "tab",
+            "enableAutoCrud": false,
+            "title": "付款指令",
+            "useMetaList": true
+          }
+        ],
+        "layout": "tabs",
+        "page_route": "ExpenseDetailView",
+        "tabs": [
+          {
+            "fields": [
+              "claim_no",
+              "title",
+              "requester_employee_id",
+              "org_id",
+              "currency_id",
+              "source",
+              "business_purpose",
+              "status",
+              "approval_status",
+              "audit_status",
+              "is_audit_required",
+              "submitted_at",
+              "approved_at",
+              "paid_at",
+              "closed_at"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          },
+          {
+            "fields": [
+              "total_claimed_amount",
+              "total_approved_amount",
+              "total_short_paid_amount",
+              "employee_payable_amount",
+              "card_issuer_payable_amount",
+              "corporate_paid_amount",
+              "advance_applied_amount",
+              "net_payable_amount",
+              "total_paid_amount"
+            ],
+            "id": "amounts",
+            "label": "金额汇总",
+            "type": "fields"
+          },
+          {
+            "fields": [
+              "policy_id",
+              "policy_snapshot"
+            ],
+            "id": "snapshot",
+            "label": "政策快照",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.claim_no} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "claim_no",
+                  "title"
+                ]
+              },
+              {
+                "fields": [
+                  "requester_employee_id",
+                  "org_id"
+                ]
+              },
+              {
+                "fields": [
+                  "currency_id",
+                  "source"
+                ]
+              },
+              {
+                "fields": [
+                  "business_purpose"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "total_claimed_amount",
+                  "total_approved_amount",
+                  "total_short_paid_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "employee_payable_amount",
+                  "card_issuer_payable_amount",
+                  "corporate_paid_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "advance_applied_amount",
+                  "net_payable_amount",
+                  "total_paid_amount"
+                ]
+              }
+            ],
+            "title": "金额汇总"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "is_audit_required",
+                  "status",
+                  "approval_status",
+                  "audit_status"
+                ]
+              },
+              {
+                "fields": [
+                  "submitted_at",
+                  "approved_at",
+                  "paid_at",
+                  "closed_at"
+                ]
+              }
+            ],
+            "title": "控制与时间"
+          }
+        ],
+        "title": "报销单信息"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "plus",
+            "id": "create",
+            "label": "新建报销单",
+            "permission": "expense_claim:create",
+            "type": "primary"
+          }
+        ],
+        "columns": [
+          {
+            "field": "claim_no",
+            "sortable": true,
+            "width": 170
+          },
+          {
+            "field": "requester_employee_id",
+            "filter_type": "number",
+            "filterable": true,
+            "width": 120
+          },
+          {
+            "field": "org_id",
+            "filter_type": "number",
+            "filterable": true,
+            "width": 120
+          },
+          {
+            "field": "currency_id",
+            "width": 90
+          },
+          {
+            "field": "total_claimed_amount",
+            "width": 120
+          },
+          {
+            "field": "total_approved_amount",
+            "width": 120
+          },
+          {
+            "field": "net_payable_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 110
+          },
+          {
+            "field": "submitted_at",
+            "width": 150
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "org_id",
+          "requester_employee_id",
+          "document_type_id"
+        ],
+        "searchFields": [
+          "claim_no",
+          "title",
+          "requester_employee_id"
+        ],
+        "title": "费用报销单"
+      },
+      "showChangeHistory": true,
+      "skip_auto_menu": true
+    }
+  },
+  "expense_claim_allocation": {
+    "action_permissions": {},
+    "enum_options": {
+      "allocation_type": {
+        "internal": "内部结算",
+        "org": "组织",
+        "other": "其他",
+        "project": "项目"
+      }
+    },
+    "field_labels": {
+      "account_code": "科目编码",
+      "allocated_amount": "分摊金额",
+      "allocation_type": "分摊类型",
+      "claim_id": "报销单",
+      "cost_center_code": "成本中心编码",
+      "created_at": "创建时间",
+      "id": "ID",
+      "line_id": "明细行",
+      "note": "备注",
+      "org_id": "承担组织",
+      "project_id": "项目",
+      "project_task_id": "项目任务",
+      "seq": "分摊序号",
+      "updated_at": "更新时间"
+    },
+    "name": "费用分摊",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "claim_id",
+              "line_id",
+              "seq",
+              "allocation_type",
+              "org_id",
+              "project_id",
+              "project_task_id",
+              "allocated_amount",
+              "cost_center_code",
+              "account_code",
+              "note"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "分摊详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "claim_id",
+                  "line_id",
+                  "seq"
+                ]
+              },
+              {
+                "fields": [
+                  "allocation_type",
+                  "org_id"
+                ]
+              },
+              {
+                "fields": [
+                  "project_id",
+                  "project_task_id"
+                ]
+              }
+            ],
+            "title": "分摊维度"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "allocated_amount",
+                  "cost_center_code",
+                  "account_code"
+                ]
+              },
+              {
+                "fields": [
+                  "note"
+                ]
+              }
+            ],
+            "title": "金额与会计"
+          }
+        ],
+        "title": "费用分摊"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "line_id",
+            "width": 100
+          },
+          {
+            "field": "seq",
+            "width": 70
+          },
+          {
+            "field": "allocation_type",
+            "width": 100
+          },
+          {
+            "field": "org_id",
+            "width": 120
+          },
+          {
+            "field": "project_id",
+            "width": 120
+          },
+          {
+            "field": "project_task_id",
+            "width": 120
+          },
+          {
+            "field": "allocated_amount",
+            "width": 120
+          },
+          {
+            "field": "account_code",
+            "width": 120
+          }
+        ],
+        "defaultSort": {
+          "field": "seq",
+          "order": "asc"
+        },
+        "detail_mode": "page",
+        "title": "费用分摊"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_claim_line": {
+    "action_permissions": {},
+    "enum_options": {
+      "funding_source": {
+        "corporate_card": "公司卡",
+        "corporate_paid": "企业直付",
+        "employee_personal": "员工垫付"
+      },
+      "line_status": {
+        "active": "有效",
+        "adjusted": "已调整",
+        "rejected": "已拒绝",
+        "returned": "已退回",
+        "short_paid": "少付"
+      },
+      "policy_status": {
+        "compliant": "合规",
+        "unchecked": "未检查",
+        "violation": "违规",
+        "waived": "已豁免",
+        "warning": "警告"
+      },
+      "receipt_status": {
+        "attached": "已附票据",
+        "missing": "缺失",
+        "verified": "已查验",
+        "waived": "已豁免"
+      },
+      "source_type": {
+        "agent": "智能助手",
+        "card": "公司卡流水",
+        "corporate_payment": "企业支付",
+        "import": "导入",
+        "manual": "手工录入",
+        "travel_order": "差旅订单"
+      }
+    },
+    "field_labels": {
+      "approved_amount": "可付金额",
+      "claim_amount": "报销金额",
+      "claim_id": "报销单",
+      "corporate_card_transaction_id": "公司卡流水",
+      "created_at": "创建时间",
+      "description": "摘要",
+      "exchange_rate": "汇率",
+      "expense_category_id": "费用类别",
+      "expense_date": "费用发生日",
+      "funding_source": "资金性质",
+      "id": "ID",
+      "is_personal_expense": "个人消费",
+      "is_prepaid": "预付费",
+      "is_receipt_required": "需要票据",
+      "is_receipt_waived": "票据已豁免",
+      "itemization_parent_line_id": "父明细行",
+      "line_no": "行号",
+      "line_status": "行状态",
+      "merchant_name": "商户名称",
+      "original_amount": "原币金额",
+      "original_currency_id": "原币",
+      "policy_snapshot": "行级政策快照",
+      "policy_status": "政策状态",
+      "project_id": "项目",
+      "project_task_id": "项目任务",
+      "purpose": "费用用途",
+      "quantity": "数量",
+      "receipt_attachment_id": "主票据附件",
+      "receipt_status": "票据状态",
+      "short_paid_amount": "少付金额",
+      "source_id": "来源单号",
+      "source_type": "数据来源",
+      "unit": "单位",
+      "unit_rate": "单价",
+      "updated_at": "更新时间"
+    },
+    "name": "费用报销明细",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "claim_id",
+              "line_no",
+              "expense_category_id",
+              "expense_date",
+              "description",
+              "merchant_name",
+              "original_amount",
+              "original_currency_id",
+              "exchange_rate",
+              "claim_amount",
+              "approved_amount",
+              "short_paid_amount",
+              "funding_source",
+              "source_type",
+              "is_personal_expense",
+              "receipt_status",
+              "policy_status",
+              "line_status"
+            ],
+            "id": "basic",
+            "label": "明细信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.description} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "claim_id",
+                  "line_no",
+                  "expense_category_id",
+                  "expense_date"
+                ]
+              },
+              {
+                "fields": [
+                  "description",
+                  "merchant_name"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "original_amount",
+                  "original_currency_id",
+                  "exchange_rate"
+                ]
+              },
+              {
+                "fields": [
+                  "claim_amount",
+                  "approved_amount",
+                  "short_paid_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "quantity",
+                  "unit",
+                  "unit_rate"
+                ]
+              }
+            ],
+            "title": "金额"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "funding_source",
+                  "source_type",
+                  "source_id"
+                ]
+              },
+              {
+                "fields": [
+                  "is_personal_expense",
+                  "is_prepaid"
+                ]
+              },
+              {
+                "fields": [
+                  "project_id",
+                  "project_task_id",
+                  "purpose"
+                ]
+              }
+            ],
+            "title": "归属与资金"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "receipt_attachment_id",
+                  "receipt_status",
+                  "is_receipt_required",
+                  "is_receipt_waived"
+                ]
+              },
+              {
+                "fields": [
+                  "policy_status",
+                  "line_status"
+                ]
+              },
+              {
+                "fields": [
+                  "policy_snapshot"
+                ]
+              }
+            ],
+            "title": "票据与政策"
+          }
+        ],
+        "title": "费用明细"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "line_no",
+            "width": 70
+          },
+          {
+            "field": "expense_date",
+            "width": 110
+          },
+          {
+            "field": "expense_category_id",
+            "width": 130
+          },
+          {
+            "field": "description",
+            "width": 200
+          },
+          {
+            "field": "original_amount",
+            "width": 110
+          },
+          {
+            "field": "original_currency_id",
+            "width": 90
+          },
+          {
+            "field": "claim_amount",
+            "width": 110
+          },
+          {
+            "field": "funding_source",
+            "width": 110
+          },
+          {
+            "field": "receipt_status",
+            "width": 100
+          },
+          {
+            "field": "policy_status",
+            "width": 100
+          },
+          {
+            "field": "line_status",
+            "width": 100
+          }
+        ],
+        "defaultSort": {
+          "field": "line_no",
+          "order": "asc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "description",
+          "merchant_name"
+        ],
+        "title": "费用明细"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_compliance_finding": {
+    "action_permissions": {},
+    "enum_options": {
+      "finding_type": {
+        "allocation_invalid": "分摊无效",
+        "budget_exceeded": "超预算",
+        "card_mismatch": "卡流水不匹配",
+        "category_not_allowed": "类别不允许",
+        "duplicate_suspected": "疑似重复",
+        "fx_missing": "缺少汇率",
+        "invoice_duplicate": "发票重复",
+        "invoice_verification_failed": "发票查验失败",
+        "itinerary_mismatch": "行程不匹配",
+        "location_mismatch": "地点不匹配",
+        "merchant_risk": "商户风险",
+        "other": "其他",
+        "policy_limit": "超限额",
+        "receipt_invalid": "票据无效",
+        "receipt_missing": "缺少票据",
+        "request_missing": "缺少事前申请",
+        "time_conflict": "时间冲突"
+      },
+      "severity": {
+        "audit": "转审计",
+        "block": "阻断",
+        "short_pay": "少付",
+        "warn": "警告"
+      },
+      "source": {
+        "ai": "AI",
+        "human": "人工",
+        "rule": "规则",
+        "third_party": "第三方"
+      },
+      "status": {
+        "open": "待处理",
+        "rejected": "已驳回",
+        "resolved": "已解决",
+        "waived": "已豁免"
+      },
+      "suggested_action": {
+        "adjust_amount": "调整金额",
+        "none": "无",
+        "reject": "拒绝",
+        "return": "退回",
+        "short_pay": "少付",
+        "waive_receipt": "豁免票据",
+        "warn": "警告"
+      }
+    },
+    "field_labels": {
+      "claim_id": "报销单",
+      "confidence": "置信度",
+      "created_at": "创建时间",
+      "evidence": "证据",
+      "finding_code": "发现编码",
+      "finding_type": "发现类型",
+      "id": "ID",
+      "line_id": "明细行",
+      "message": "发现说明",
+      "policy_id": "政策",
+      "policy_rule_id": "政策规则",
+      "resolution_note": "处理说明",
+      "resolved_at": "处理时间",
+      "resolved_by": "处理人",
+      "rule_version": "规则版本",
+      "severity": "严重度",
+      "source": "发现来源",
+      "status": "处理状态",
+      "suggested_action": "建议处理",
+      "suggested_amount": "建议金额",
+      "updated_at": "更新时间"
+    },
+    "name": "合规发现",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "claim_id",
+              "line_id",
+              "policy_id",
+              "policy_rule_id",
+              "finding_type",
+              "finding_code",
+              "severity",
+              "source",
+              "status",
+              "suggested_action",
+              "suggested_amount",
+              "message",
+              "confidence",
+              "rule_version",
+              "evidence",
+              "resolved_by",
+              "resolved_at",
+              "resolution_note"
+            ],
+            "id": "basic",
+            "label": "发现信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.finding_code} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "claim_id",
+                  "line_id",
+                  "policy_id",
+                  "policy_rule_id"
+                ]
+              },
+              {
+                "fields": [
+                  "finding_type",
+                  "finding_code",
+                  "severity",
+                  "source"
+                ]
+              },
+              {
+                "fields": [
+                  "message"
+                ]
+              }
+            ],
+            "title": "判定"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "status",
+                  "suggested_action",
+                  "suggested_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "resolved_by",
+                  "resolved_at"
+                ]
+              },
+              {
+                "fields": [
+                  "resolution_note"
+                ]
+              }
+            ],
+            "title": "处理"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "confidence",
+                  "rule_version",
+                  "evidence"
+                ]
+              }
+            ],
+            "title": "证据"
+          }
+        ],
+        "title": "合规发现"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "claim_id",
+            "width": 100
+          },
+          {
+            "field": "line_id",
+            "width": 90
+          },
+          {
+            "field": "finding_type",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 140
+          },
+          {
+            "field": "finding_code",
+            "width": 160
+          },
+          {
+            "field": "severity",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 90
+          },
+          {
+            "field": "source",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 90
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "suggested_action",
+            "width": 130
+          },
+          {
+            "field": "message",
+            "width": 240
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "finding_code",
+          "message"
+        ],
+        "title": "合规发现"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_corporate_card": {
+    "action_permissions": {},
+    "enum_options": {
+      "provider": {
+        "amex": "Amex",
+        "mastercard": "Mastercard",
+        "other": "其他",
+        "visa": "Visa"
+      },
+      "status": {
+        "active": "启用",
+        "closed": "已关闭",
+        "suspended": "暂停"
+      }
+    },
+    "field_labels": {
+      "card_last4": "卡号后四位",
+      "card_ref": "卡引用",
+      "cardholder_employee_id": "持卡员工",
+      "created_at": "创建时间",
+      "credit_limit": "信用额度",
+      "currency_id": "币种",
+      "id": "ID",
+      "legal_entity_id": "法人主体",
+      "note": "备注",
+      "provider": "卡组织",
+      "status": "卡状态",
+      "updated_at": "更新时间"
+    },
+    "name": "公司卡",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "card_ref",
+              "card_last4",
+              "cardholder_employee_id",
+              "legal_entity_id",
+              "provider",
+              "currency_id",
+              "credit_limit",
+              "status",
+              "note"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.card_ref} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "card_ref",
+                  "card_last4"
+                ]
+              },
+              {
+                "fields": [
+                  "cardholder_employee_id",
+                  "legal_entity_id"
+                ]
+              },
+              {
+                "fields": [
+                  "provider",
+                  "currency_id"
+                ]
+              },
+              {
+                "fields": [
+                  "credit_limit",
+                  "status"
+                ]
+              },
+              {
+                "fields": [
+                  "note"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          }
+        ],
+        "title": "公司卡"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "card_ref",
+            "width": 160
+          },
+          {
+            "field": "card_last4",
+            "width": 80
+          },
+          {
+            "field": "cardholder_employee_id",
+            "width": 120
+          },
+          {
+            "field": "provider",
+            "width": 100
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "credit_limit",
+            "width": 120
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "provider",
+          "cardholder_employee_id"
+        ],
+        "searchFields": [
+          "card_ref",
+          "card_last4"
+        ],
+        "title": "公司卡"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_document_verification": {
+    "action_permissions": {
+      "expense_document_verification.upsert": "expense_document_verification:create"
+    },
+    "enum_options": {
+      "document_type": {
+        "e_invoice": "电子发票",
+        "itinerary": "行程单",
+        "other": "其他",
+        "receipt": "收据",
+        "train_ticket": "火车票",
+        "vat_invoice": "增值税发票"
+      },
+      "result": {
+        "failed": "失败",
+        "passed": "通过",
+        "unknown": "未知"
+      },
+      "verification_type": {
+        "archive": "归档",
+        "authenticity": "验真",
+        "duplicate": "查重"
+      }
+    },
+    "field_labels": {
+      "amount": "票面金额",
+      "attachment_id": "票据附件",
+      "claim_id": "报销单",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "document_fingerprint": "票据指纹",
+      "document_type": "票据类型",
+      "id": "ID",
+      "invoice_code": "发票代码",
+      "invoice_date": "开票日期",
+      "invoice_no": "发票号码",
+      "line_id": "明细行",
+      "note": "备注",
+      "provider": "查验提供方",
+      "result": "查验结果",
+      "result_json": "回执明细",
+      "updated_at": "更新时间",
+      "verification_type": "查验类型",
+      "verified_at": "查验时间"
+    },
+    "name": "票据查验记录",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "attachment_id",
+              "claim_id",
+              "line_id",
+              "document_type",
+              "invoice_code",
+              "invoice_no",
+              "invoice_date",
+              "amount",
+              "currency_id",
+              "document_fingerprint",
+              "verification_type",
+              "provider",
+              "result",
+              "result_json",
+              "verified_at",
+              "note"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "票据查验详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "attachment_id",
+                  "claim_id",
+                  "line_id"
+                ]
+              },
+              {
+                "fields": [
+                  "document_type",
+                  "invoice_code",
+                  "invoice_no"
+                ]
+              },
+              {
+                "fields": [
+                  "invoice_date",
+                  "amount",
+                  "currency_id"
+                ]
+              }
+            ],
+            "title": "票据信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "document_fingerprint",
+                  "verification_type",
+                  "provider"
+                ]
+              },
+              {
+                "fields": [
+                  "result",
+                  "verified_at"
+                ]
+              },
+              {
+                "fields": [
+                  "result_json",
+                  "note"
+                ]
+              }
+            ],
+            "title": "查验结果"
+          }
+        ],
+        "title": "票据查验记录"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "attachment_id",
+            "width": 110
+          },
+          {
+            "field": "claim_id",
+            "width": 100
+          },
+          {
+            "field": "verification_type",
+            "width": 110
+          },
+          {
+            "field": "provider",
+            "width": 120
+          },
+          {
+            "field": "result",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "verified_at",
+            "width": 150
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "verification_type",
+          "result",
+          "provider",
+          "claim_id"
+        ],
+        "searchFields": [
+          "invoice_code",
+          "invoice_no",
+          "document_fingerprint"
+        ],
+        "title": "票据查验记录"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_payment": {
+    "action_permissions": {
+      "expense_payment.cancel": "expense_payment:update",
+      "expense_payment.export": "expense_payment:export",
+      "expense_payment.receipt": "expense_payment:receipt"
+    },
+    "enum_options": {
+      "payee_type": {
+        "card_issuer": "发卡行",
+        "employee": "员工"
+      },
+      "status": {
+        "cancelled": "已取消",
+        "exported": "已导出",
+        "failed": "付款失败",
+        "paid": "已付款",
+        "pending": "待付款"
+      }
+    },
+    "field_labels": {
+      "advance_applied_amount": "预支核销金额",
+      "bank_account_snapshot": "收款账户快照",
+      "card_issuer_party_id": "发卡行往来方",
+      "claim_id": "报销单",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "export_batch_no": "导出批次号",
+      "exported_at": "导出时间",
+      "id": "ID",
+      "paid_at": "付款时间",
+      "payee_employee_id": "收款员工",
+      "payee_type": "收款方类型",
+      "payment_amount": "付款金额",
+      "payment_no": "付款单号",
+      "payment_reference": "付款回执流水",
+      "status": "状态",
+      "updated_at": "更新时间"
+    },
+    "name": "报销付款",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "payment_no",
+              "claim_id",
+              "payee_type",
+              "payee_employee_id",
+              "card_issuer_party_id",
+              "payment_amount",
+              "currency_id",
+              "advance_applied_amount",
+              "status",
+              "export_batch_no",
+              "exported_at",
+              "paid_at",
+              "payment_reference",
+              "bank_account_snapshot"
+            ],
+            "id": "basic",
+            "label": "付款信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.payment_no} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "payment_no",
+                  "claim_id",
+                  "payee_type"
+                ]
+              },
+              {
+                "fields": [
+                  "payee_employee_id",
+                  "card_issuer_party_id"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "payment_amount",
+                  "currency_id",
+                  "advance_applied_amount"
+                ]
+              }
+            ],
+            "title": "金额"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "status",
+                  "export_batch_no"
+                ]
+              },
+              {
+                "fields": [
+                  "exported_at",
+                  "paid_at",
+                  "payment_reference"
+                ]
+              },
+              {
+                "fields": [
+                  "bank_account_snapshot"
+                ]
+              }
+            ],
+            "title": "状态与回执"
+          }
+        ],
+        "title": "报销付款"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "download",
+            "id": "export",
+            "label": "导出付款",
+            "permission": "expense_payment:export",
+            "type": "primary"
+          },
+          {
+            "icon": "check",
+            "id": "receipt",
+            "label": "登记回执",
+            "permission": "expense_payment:receipt",
+            "type": "default"
+          }
+        ],
+        "columns": [
+          {
+            "field": "payment_no",
+            "sortable": true,
+            "width": 170
+          },
+          {
+            "field": "claim_id",
+            "width": 100
+          },
+          {
+            "field": "payee_type",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 110
+          },
+          {
+            "field": "payment_amount",
+            "width": 120
+          },
+          {
+            "field": "currency_id",
+            "width": 90
+          },
+          {
+            "field": "advance_applied_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "export_batch_no",
+            "width": 140
+          },
+          {
+            "field": "payment_reference",
+            "width": 160
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "payment_no",
+          "payment_reference",
+          "export_batch_no"
+        ],
+        "title": "报销付款"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_policy": {
+    "action_permissions": {
+      "expense_policy.activate": "expense_policy:activate",
+      "expense_policy.retire": "expense_policy:retire"
+    },
+    "enum_options": {
+      "scope_type": {
+        "global": "全局",
+        "legal_entity": "法人主体",
+        "org": "组织",
+        "position": "岗位"
+      },
+      "status": {
+        "active": "生效中",
+        "draft": "草稿",
+        "retired": "已停用"
+      }
+    },
+    "field_labels": {
+      "code": "政策编码",
+      "created_at": "创建时间",
+      "currency_id": "限额币种",
+      "description": "政策说明",
+      "effective_from": "生效日",
+      "effective_to": "失效日",
+      "id": "ID",
+      "is_audit_required": "需要费用审计",
+      "name": "政策名称",
+      "org_id": "组织",
+      "position_id": "岗位",
+      "receipt_threshold_amount": "票据强制金额门槛",
+      "scope_id": "适用范围ID",
+      "scope_type": "适用范围类型",
+      "status": "状态",
+      "updated_at": "更新时间"
+    },
+    "name": "费用政策",
+    "ui_view_config": {
+      "detail": {
+        "child_sections": [
+          {
+            "child_object": "expense_policy_rule",
+            "display": "tab",
+            "enableAutoCrud": true,
+            "title": "政策规则",
+            "useMetaList": true
+          }
+        ],
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "code",
+              "name",
+              "scope_type",
+              "scope_id",
+              "org_id",
+              "position_id",
+              "currency_id",
+              "effective_from",
+              "effective_to",
+              "status",
+              "is_audit_required",
+              "receipt_threshold_amount",
+              "description"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.name} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "code",
+                  "name"
+                ]
+              },
+              {
+                "fields": [
+                  "scope_type",
+                  "scope_id"
+                ]
+              },
+              {
+                "fields": [
+                  "status"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "org_id",
+                  "position_id",
+                  "currency_id"
+                ]
+              },
+              {
+                "fields": [
+                  "effective_from",
+                  "effective_to"
+                ]
+              }
+            ],
+            "title": "适用范围"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "is_audit_required",
+                  "receipt_threshold_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "description"
+                ]
+              }
+            ],
+            "title": "控制"
+          }
+        ],
+        "title": "费用政策"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "plus",
+            "id": "create",
+            "label": "新建政策",
+            "permission": "expense_policy:create",
+            "type": "primary"
+          }
+        ],
+        "columns": [
+          {
+            "field": "code",
+            "sortable": true,
+            "width": 140
+          },
+          {
+            "field": "name",
+            "sortable": true,
+            "width": 220
+          },
+          {
+            "field": "scope_type",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 120
+          },
+          {
+            "field": "effective_from",
+            "width": 120
+          },
+          {
+            "field": "effective_to",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "is_audit_required",
+            "width": 110
+          }
+        ],
+        "defaultSort": {
+          "field": "effective_from",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "code",
+          "name"
+        ],
+        "title": "费用政策"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_policy_rule": {
+    "action_permissions": {},
+    "enum_options": {
+      "limit_unit": {
+        "day": "每日",
+        "item": "单笔",
+        "month": "每月",
+        "total": "合计",
+        "trip": "每次行程"
+      },
+      "rule_type": {
+        "allow_personal_expense": "允许个人消费",
+        "audit_sampling_rate": "审计抽检比例",
+        "auto_approve": "自动审批",
+        "budget_check": "预算检查",
+        "cross_scene_check": "跨场景校验",
+        "duplicate_check": "重复检查",
+        "invoice_verification": "发票查验",
+        "limit_per_day": "每日限额",
+        "limit_per_item": "单笔限额",
+        "limit_per_month": "每月限额",
+        "limit_per_trip": "每次行程限额",
+        "max_amount_total": "单笔总限额",
+        "min_advance_age": "预支最小账龄",
+        "receipt_required": "票据要求",
+        "require_request": "要求事前申请"
+      },
+      "severity": {
+        "audit": "转审计",
+        "block": "阻断",
+        "short_pay": "少付",
+        "warn": "警告"
+      },
+      "status": {
+        "active": "启用",
+        "inactive": "停用"
+      }
+    },
+    "field_labels": {
+      "created_at": "创建时间",
+      "currency_id": "限额币种",
+      "expense_category_id": "适用费用类别",
+      "id": "ID",
+      "limit_amount": "限额金额",
+      "limit_unit": "限额单位",
+      "params": "扩展参数",
+      "policy_id": "所属政策",
+      "priority": "优先级",
+      "rule_code": "规则编码",
+      "rule_type": "规则类型",
+      "severity": "严重度",
+      "status": "状态",
+      "updated_at": "更新时间"
+    },
+    "name": "费用政策规则",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "policy_id",
+              "rule_code",
+              "rule_type",
+              "expense_category_id",
+              "limit_amount",
+              "limit_unit",
+              "currency_id",
+              "severity",
+              "params",
+              "priority",
+              "status"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.rule_code} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "policy_id",
+                  "rule_code"
+                ]
+              },
+              {
+                "fields": [
+                  "rule_type",
+                  "expense_category_id"
+                ]
+              },
+              {
+                "fields": [
+                  "status",
+                  "priority"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "limit_amount",
+                  "limit_unit",
+                  "currency_id"
+                ]
+              },
+              {
+                "fields": [
+                  "severity",
+                  "params"
+                ]
+              }
+            ],
+            "title": "限额与控制"
+          }
+        ],
+        "title": "费用政策规则"
+      },
+      "list": {
+        "actions": [
+          {
+            "icon": "plus",
+            "id": "create",
+            "label": "新建规则",
+            "permission": "expense_policy_rule:create",
+            "type": "primary"
+          }
+        ],
+        "columns": [
+          {
+            "field": "rule_code",
+            "width": 150
+          },
+          {
+            "field": "rule_type",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 150
+          },
+          {
+            "field": "expense_category_id",
+            "width": 140
+          },
+          {
+            "field": "limit_amount",
+            "width": 120
+          },
+          {
+            "field": "currency_id",
+            "width": 90
+          },
+          {
+            "field": "severity",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 100
+          },
+          {
+            "field": "priority",
+            "width": 90
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 90
+          }
+        ],
+        "defaultSort": {
+          "field": "priority",
+          "order": "asc"
+        },
+        "detail_mode": "page",
+        "searchFields": [
+          "rule_code"
+        ],
+        "title": "费用政策规则"
+      },
+      "skip_auto_menu": true
+    }
+  },
+  "expense_request": {
+    "action_permissions": {
+      "expense_request.approve": "expense_request:approve",
+      "expense_request.reject": "expense_request:reject",
+      "expense_request.submit": "expense_request:submit",
+      "expense_request.withdraw": "expense_request:withdraw"
+    },
+    "enum_options": {
+      "status": {
+        "approved": "已批准",
+        "cancelled": "已取消",
+        "closed": "已关闭",
+        "draft": "草稿",
+        "pending_approval": "待审批",
+        "rejected": "已拒绝",
+        "submitted": "已提交",
+        "withdrawn": "已撤回"
+      }
+    },
+    "field_labels": {
+      "approval_task_id": "审批任务",
+      "approved_at": "批准时间",
+      "check_result": "校验结果",
+      "cost_owner_org_id": "成本承担组织",
+      "created_at": "创建时间",
+      "currency_id": "币种",
+      "destination": "目的地",
+      "document_type_id": "单据类型",
+      "end_date": "结束日期",
+      "estimated_amount": "预估金额",
+      "id": "ID",
+      "org_id": "归属组织",
+      "policy_snapshot": "政策快照",
+      "project_id": "项目",
+      "purpose": "申请事由",
+      "request_no": "申请单号",
+      "requester_employee_id": "申请人",
+      "start_date": "开始日期",
+      "status": "状态",
+      "submitted_at": "提交时间",
+      "title": "标题",
+      "updated_at": "更新时间",
+      "version": "版本"
+    },
+    "name": "事前申请",
+    "ui_view_config": {
+      "detail": {
+        "layout": "tabs",
+        "tabs": [
+          {
+            "fields": [
+              "request_no",
+              "document_type_id",
+              "title",
+              "purpose",
+              "destination",
+              "start_date",
+              "end_date",
+              "estimated_amount",
+              "currency_id",
+              "requester_employee_id",
+              "org_id",
+              "project_id",
+              "cost_owner_org_id",
+              "status",
+              "submitted_at",
+              "approved_at"
+            ],
+            "id": "basic",
+            "label": "基本信息",
+            "type": "fields"
+          },
+          {
+            "fields": [
+              "policy_snapshot",
+              "check_result"
+            ],
+            "id": "policy",
+            "label": "校验快照",
+            "type": "fields"
+          }
+        ],
+        "title": "{record.request_no} 详情"
+      },
+      "form": {
+        "layout": "vertical",
+        "sections": [
+          {
+            "columns": [
+              {
+                "fields": [
+                  "request_no",
+                  "title"
+                ]
+              },
+              {
+                "fields": [
+                  "requester_employee_id",
+                  "org_id"
+                ]
+              },
+              {
+                "fields": [
+                  "currency_id",
+                  "estimated_amount"
+                ]
+              },
+              {
+                "fields": [
+                  "project_id",
+                  "cost_owner_org_id"
+                ]
+              }
+            ],
+            "title": "基本信息"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "destination",
+                  "start_date",
+                  "end_date"
+                ]
+              },
+              {
+                "fields": [
+                  "purpose"
+                ]
+              }
+            ],
+            "title": "行程与事由"
+          },
+          {
+            "columns": [
+              {
+                "fields": [
+                  "status",
+                  "submitted_at",
+                  "approved_at"
+                ]
+              }
+            ],
+            "title": "状态"
+          }
+        ],
+        "title": "事前申请"
+      },
+      "list": {
+        "columns": [
+          {
+            "field": "request_no",
+            "sortable": true,
+            "width": 160
+          },
+          {
+            "field": "title",
+            "width": 180
+          },
+          {
+            "field": "requester_employee_id",
+            "width": 120
+          },
+          {
+            "field": "destination",
+            "width": 120
+          },
+          {
+            "field": "estimated_amount",
+            "width": 120
+          },
+          {
+            "field": "status",
+            "filter_type": "select",
+            "filterable": true,
+            "width": 110
+          },
+          {
+            "field": "start_date",
+            "width": 110
+          },
+          {
+            "field": "end_date",
+            "width": 110
+          }
+        ],
+        "defaultSort": {
+          "field": "id",
+          "order": "desc"
+        },
+        "detail_mode": "page",
+        "filters": [
+          "status",
+          "org_id",
+          "requester_employee_id"
+        ],
+        "searchFields": [
+          "request_no",
+          "title",
+          "destination"
+        ],
+        "title": "事前申请"
+      },
+      "skip_auto_menu": true
+    }
+  }
+}

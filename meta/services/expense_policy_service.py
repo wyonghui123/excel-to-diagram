@@ -327,7 +327,11 @@ def delete_policy(ds, policy_id: int, actor: Any = None) -> Dict[str, Any]:
     if fetch_one(ds, 'SELECT id FROM expense_claims WHERE policy_id = ? LIMIT 1',
                  (int(policy_id),), 'expense_claims'):
         fail('expense_policy_in_use', '政策已被报销单引用')
-    update_row(ds, TABLE_POLICY, policy_id, {'status': 'retired'})
+    with ds.transaction():
+        from meta.services import expense_state
+        expense_state.transition(
+            ds, 'expense_policy', TABLE_POLICY, policy, 'retired',
+            label='政策', action='delete')
     after = get_policy(ds, policy_id, with_rules=False)
     audit(ds, 'expense_policy', policy_id, 'delete', before=policy, after=after,
           actor=actor)
@@ -339,11 +343,13 @@ def activate_policy(ds, policy_id: int, actor: Any = None) -> Dict[str, Any]:
     if policy['status'] != 'draft':
         fail('expense_policy_invalid_state',
              '状态非法跃迁: %s → active' % policy['status'])
-    updates = {'status': 'active'}
     if fetch_one(ds, 'SELECT id FROM expense_claims WHERE status = ? AND policy_id = ?',
                  ('draft', int(policy_id)), 'expense_claims') is None:
         pass
-    update_row(ds, TABLE_POLICY, policy_id, updates)
+    from meta.services import expense_state
+    expense_state.transition(
+        ds, 'expense_policy', TABLE_POLICY, policy, 'active',
+        label='政策', action='activate')
     after = get_policy(ds, policy_id)
     audit(ds, 'expense_policy', policy_id, 'activate', before=policy, after=after,
           actor=actor)
@@ -356,7 +362,10 @@ def retire_policy(ds, policy_id: int, actor: Any = None) -> Dict[str, Any]:
     if before['status'] != 'active':
         fail('expense_policy_invalid_state',
              '状态非法跃迁: %s → retired' % before['status'])
-    update_row(ds, TABLE_POLICY, policy_id, {'status': 'retired'})
+    from meta.services import expense_state
+    expense_state.transition(
+        ds, 'expense_policy', TABLE_POLICY, before, 'retired',
+        label='政策', action='retire')
     after = get_policy(ds, policy_id)
     audit(ds, 'expense_policy', policy_id, 'retire', before=before, after=after,
           actor=actor)
@@ -519,35 +528,84 @@ def _scope_matches(policy: Dict[str, Any], *, org_id: Any, position_id: Any,
     return False
 
 
+def expense_policy_engine(ds):
+    """构造费控配置的通用政策引擎（匹配/快照逻辑上收平台 PF-08）。"""
+    from meta.services.policy_engine_service import PolicyEngineService
+
+    def _context_resolver(context: Dict[str, Any]) -> Dict[str, Any]:
+        employee = _employee_row(ds, context.get('employee_id'))
+        resolved = dict(context)
+        if resolved.get('org_id') in (None, '') and employee:
+            resolved['org_id'] = employee.get('org_id')
+        if resolved.get('position_id') in (None, '') and employee:
+            resolved['position_id'] = employee.get('position_id')
+        return resolved
+
+    def _matcher(scope_type):
+        return lambda policy, ctx: _scope_matches(
+            policy, org_id=ctx.get('org_id'), position_id=ctx.get('position_id'),
+            legal_entity_id=ctx.get('legal_entity_id'))
+
+    def _policy_serializer(policy):
+        return {
+            'id': policy.get('id'), 'code': policy.get('code'),
+            'name': policy.get('name'), 'scope_type': policy.get('scope_type'),
+            'scope_id': policy.get('scope_id'),
+            'effective_from': policy.get('effective_from'),
+            'effective_to': policy.get('effective_to'),
+            'receipt_threshold_amount': policy.get('receipt_threshold_amount'),
+            'audit_required': policy.get('audit_required'),
+        }
+
+    def _rule_serializer(rule, policy):
+        return {
+            'id': int(rule['id']),
+            'policy_id': int(policy['id']),
+            'policy_code': policy.get('code'),
+            'rule_code': rule.get('rule_code'),
+            'rule_type': rule.get('rule_type'),
+            'expense_category_id': rule.get('expense_category_id'),
+            'limit_amount': rule.get('limit_amount'),
+            'limit_unit': rule.get('limit_unit'),
+            'currency_id': rule.get('currency_id'),
+            'severity': rule.get('severity'),
+            'params': parse_json(rule.get('params'), {}) or {},
+            'priority': rule.get('priority'),
+        }
+
+    return PolicyEngineService(
+        ds,
+        policy_table=TABLE_POLICY,
+        rule_table=TABLE_RULE,
+        scope_rank=_SCOPE_RANK,
+        scope_matchers={scope_type: _matcher(scope_type)
+                        for scope_type in ('global', 'legal_entity', 'org', 'position')},
+        context_resolver=_context_resolver,
+        rule_filter=lambda rule, ctx: _dims_match(rule.get('params') or {}, ctx),
+        policy_serializer=_policy_serializer,
+        rule_serializer=_rule_serializer,
+        snapshot_extras=lambda ctx: {
+            'context': {
+                'grade': ctx.get('grade'),
+                'city_level': ctx.get('city_level'),
+                'season': ctx.get('season'),
+                'project_type': ctx.get('project_type'),
+                'trip_days': ctx.get('trip_days'),
+            },
+            'fx': {},
+        },
+        policy_version_field='rule_version',
+        snapshot_version_prefix='expense-policy-snapshot/',
+    )
+
+
 def match_policies(ds, *, employee_id: Any = None, org_id: Any = None,
                    position_id: Any = None, legal_entity_id: Any = None,
                    as_of: Optional[str] = None) -> List[Dict[str, Any]]:
     """按 scope 优先级（position > org > legal_entity > global）+ 生效期匹配。"""
-    as_of_date = (as_of or '')[:10]
-    if not as_of_date:
-        from meta.services.expense_common import today_iso
-        as_of_date = today_iso()
-    employee = _employee_row(ds, employee_id)
-    if org_id in (None, '') and employee:
-        org_id = employee.get('org_id')
-    if position_id in (None, '') and employee:
-        position_id = employee.get('position_id')
-    rows = fetch_all(
-        ds,
-        "SELECT * FROM %s WHERE status = 'active' AND effective_from <= ? "
-        "AND (effective_to IS NULL OR effective_to = '' OR effective_to >= ?)" % TABLE_POLICY,
-        (as_of_date, as_of_date), TABLE_POLICY)
-    matched = [
-        row for row in rows
-        if _scope_matches(row, org_id=org_id, position_id=position_id,
-                          legal_entity_id=legal_entity_id)
-    ]
-    matched.sort(key=lambda row: (
-        -_SCOPE_RANK.get(row.get('scope_type') or 'global', 0),
-        -(len(str(row.get('effective_from') or ''))),
-        -int(row.get('id') or 0),
-    ))
-    return matched
+    return expense_policy_engine(ds).match_policies(
+        employee_id=employee_id, org_id=org_id, position_id=position_id,
+        legal_entity_id=legal_entity_id, as_of=as_of)
 
 
 _DIMENSION_KEYS = ('grade', 'city_level', 'season', 'project_type',
@@ -621,70 +679,11 @@ def build_policy_snapshot(ds, claim: Dict[str, Any],
                           *, as_of: Optional[str] = None) -> Tuple[Optional[int], Dict[str, Any]]:
     """生成提交时冻结的政策快照；不改库，由调用方写入 claim.policy_snapshot。"""
     context = resolve_rule_context(ds, claim, lines)
-    matched = match_policies(
-        ds, employee_id=claim.get('requester_employee_id'),
-        org_id=claim.get('org_id'), position_id=context.get('position_id'),
-        legal_entity_id=claim.get('legal_entity_id'), as_of=as_of)
-    matched_sorted = sorted(matched, key=_policy_sort_key)
-    rules_snapshot: List[Dict[str, Any]] = []
-    matched_meta: List[Dict[str, Any]] = []
-    for policy in matched_sorted:
-        matched_meta.append({
-            'id': policy.get('id'), 'code': policy.get('code'),
-            'name': policy.get('name'), 'scope_type': policy.get('scope_type'),
-            'scope_id': policy.get('scope_id'),
-            'effective_from': policy.get('effective_from'),
-            'effective_to': policy.get('effective_to'),
-            'receipt_threshold_amount': policy.get('receipt_threshold_amount'),
-            'audit_required': policy.get('audit_required'),
-        })
-        rules = list_rules(ds, int(policy['id']))
-        for rule in rules:
-            if rule.get('status') != 'active':
-                continue
-            params = parse_json(rule.get('params'), {}) or {}
-            if not _dims_match(params, context):
-                continue
-            rules_snapshot.append({
-                'id': int(rule['id']),
-                'policy_id': int(policy['id']),
-                'policy_code': policy.get('code'),
-                'rule_code': rule.get('rule_code'),
-                'rule_type': rule.get('rule_type'),
-                'expense_category_id': rule.get('expense_category_id'),
-                'limit_amount': rule.get('limit_amount'),
-                'limit_unit': rule.get('limit_unit'),
-                'currency_id': rule.get('currency_id'),
-                'severity': rule.get('severity'),
-                'params': params,
-                'priority': rule.get('priority'),
-            })
-    rules_snapshot.sort(key=lambda item: (
-        -_SCOPE_RANK.get(next((p.get('scope_type') for p in matched_meta
-                               if p['id'] == item['policy_id']), 'global'), 0),
-        int(item.get('priority') or 100),
-        int(item.get('id') or 0),
-    ))
-    primary_id = int(matched_sorted[0]['id']) if matched_sorted else None
-    digest = hashlib.sha1(
-        dumps_json({'policies': matched_meta, 'rules': rules_snapshot})
-        .encode('utf-8')).hexdigest()[:16]
-    snapshot = {
-        'as_of': (as_of or '')[:10] or None,
-        'policy_id': primary_id,
-        'matched_policies': matched_meta,
-        'rules': rules_snapshot,
-        'rule_version': 'expense-policy-snapshot/' + digest,
-        'context': {
-            'grade': context.get('grade'),
-            'city_level': context.get('city_level'),
-            'season': context.get('season'),
-            'project_type': context.get('project_type'),
-            'trip_days': context.get('trip_days'),
-        },
-        'fx': {},
-    }
-    return primary_id, snapshot
+    context['employee_id'] = claim.get('requester_employee_id')
+    context['org_id'] = claim.get('org_id') or context.get('org_id')
+    context['legal_entity_id'] = claim.get('legal_entity_id')
+    return expense_policy_engine(ds).build_snapshot(
+        context, as_of=as_of, version_prefix='expense-policy-snapshot/')
 
 
 def policy_requires_audit(ds, policy_id: Optional[int],
@@ -711,9 +710,10 @@ def match_policy_rules(ds, claim: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 # ── action_runtime handlers ───────────────────────────────────────────────
-def _handler_ds():
-    from meta.core.action_audit import resolve_action_data_source
-    return resolve_action_data_source()
+from meta.core.action_handler import (
+    resolve_actor as _handler_actor,
+    run_handler as _run_handler,
+)
 
 
 def _handler_record_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]) -> int:
@@ -725,23 +725,14 @@ def _handler_record_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]
     return int(record_id)
 
 
-def _handler_actor(context: Optional[Dict[str, Any]]):
-    context = context or {}
-    return context.get('actor') or context.get('user') or context.get('user_id')
-
-
 def _handler_response(func):
     def wrapper(params, context=None):
-        ds = _handler_ds()
-        try:
-            with ds.transaction():
-                row = func(ds, _handler_record_id(params or {}, context),
-                           actor=_handler_actor(context))
-            return {'success': True, 'data': row, 'message': '操作成功'}
-        except ExpenseError as exc:
-            return {'success': False,
-                    'error': {'code': exc.code, 'message': exc.message},
-                    'message': exc.message}
+        def _run(ds, p, c):
+            return func(ds, _handler_record_id(p, c),
+                        actor=_handler_actor(c))
+        result = _run_handler(_run, params, context)
+        result['message'] = '操作成功'
+        return result
     wrapper.__name__ = func.__name__
     return wrapper
 

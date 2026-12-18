@@ -20,6 +20,7 @@ from meta.services.expense_common import (
     TABLE_CLAIM,
     TABLE_FINDING,
     TABLE_LINE,
+    ExpenseError,
     actor_label,
     audit,
     dumps_json,
@@ -256,51 +257,73 @@ def _evaluate_duplicate(ds, claim: Dict[str, Any], line: Dict[str, Any]) -> Opti
     return None
 
 
+def _finding_error_factory(code: str, message: str, http_status: int):
+    mapping = {
+        'finding_not_found': 'expense_finding_not_found',
+        'finding_invalid_action': 'expense_finding_invalid_action',
+        'finding_reason_required': 'expense_finding_reason_required',
+        'finding_permission_denied': 'expense_permission_denied',
+    }
+    return ExpenseError(mapping.get(code, code), message, http_status)
+
+
+def _expense_finding_guard(service, finding, action, target_status, actor, reason):
+    if finding.get('severity') == 'block' and target_status in ('waived', 'resolved'):
+        raise ExpenseError('expense_finding_block_cannot_waive', '阻断级发现不可豁免/消解')
+    if finding.get('source') == 'ai' and actor in (None, '', 'ai', 'AI'):
+        raise ExpenseError('expense_finding_invalid_action', 'AI 来源发现必须由人工处理')
+
+
+def _finding_projection(ds, finding: Dict[str, Any]) -> None:
+    claim_id = finding.get('claim_id')
+    if claim_id and fetch_one(ds, 'SELECT id FROM %s WHERE id = ?' % TABLE_CLAIM,
+                              (int(claim_id),), TABLE_CLAIM):
+        _project_lines(ds, int(claim_id))
+
+
+def _finding_service(ds):
+    from meta.services.review_finding_service import FindingSpec, ReviewFindingService
+
+    def _on_resolved(_service, _before, after, _action, _actor):
+        payload = {'claim_id': after.get('claim_id'), 'status': after.get('status')}
+        try:
+            from meta.services.expense_common import emit_event as _emit
+            _emit(ds, 'expense_compliance_finding.resolved',
+                  'expense_compliance_finding', int(after['id']), payload,
+                  dedupe_suffix=after.get('status'))
+        except Exception:  # noqa: BLE001 - 事件失败不阻断
+            pass
+
+    return ReviewFindingService(
+        ds,
+        FindingSpec(
+            table=TABLE_FINDING,
+            object_type='expense_compliance_finding',
+            key_fields=('claim_id', 'line_id', 'policy_rule_id', 'finding_code'),
+            idempotency_field=None,
+            audit_object_type='expense_compliance_finding',
+        ),
+        error_factory=_finding_error_factory,
+        guards=[_expense_finding_guard],
+        projections=[_finding_projection],
+        on_resolved=_on_resolved,
+    )
+
+
 def _persist_findings(ds, claim: Dict[str, Any],
                       candidates: Dict[Tuple, Dict[str, Any]]) -> List[Dict[str, Any]]:
-    existing_rows = fetch_all(
-        ds, 'SELECT * FROM %s WHERE claim_id = ? ORDER BY id ASC' % TABLE_FINDING,
-        (int(claim['id']),), TABLE_FINDING)
-    existing_map: Dict[Tuple, Dict[str, Any]] = {}
-    for row in existing_rows:
-        key = _candidate_key(claim['id'], row.get('line_id'), row.get('policy_rule_id'),
-                             row.get('finding_code'))
-        existing_map[key] = row
-
+    service = _finding_service(ds)
     result_ids: List[int] = []
-    for key, item in candidates.items():
-        existing = existing_map.get(key)
-        if existing:
-            if existing.get('status') == 'open':
-                update_row(ds, TABLE_FINDING, int(existing['id']), {
-                    'finding_type': item['finding_type'],
-                    'severity': item['severity'],
-                    'message': item['message'],
-                    'suggested_action': item['suggested_action'],
-                    'suggested_amount': item['suggested_amount'],
-                    'evidence': item['evidence'],
-                    'rule_version': item['rule_version'],
-                    'policy_id': item['policy_id'],
-                })
-            result_ids.append(int(existing['id']))
-            continue
-        new_id = insert_row(ds, TABLE_FINDING, item)
-        result_ids.append(int(new_id))
-        audit(ds, 'expense_compliance_finding', new_id, 'create', after=item,
-              actor='system')
-
+    update_fields = (
+        'finding_type', 'severity', 'message', 'suggested_action',
+        'suggested_amount', 'evidence', 'rule_version', 'policy_id')
+    for _key, item in candidates.items():
+        row = service.upsert(item, actor='system', update_fields=update_fields)
+        result_ids.append(int(row['id']))
     # 重检后不再命中的规则类 open finding → resolved（保留历史，不物理删除）
-    for key, existing in existing_map.items():
-        if key in candidates:
-            continue
-        if existing.get('status') != 'open' or existing.get('source') != 'rule':
-            continue
-        update_row(ds, TABLE_FINDING, int(existing['id']), {
-            'status': 'resolved',
-            'resolved_by': 'system',
-            'resolved_at': now_iso(),
-            'resolution_note': '自动重检不再命中',
-        })
+    service.auto_resolve_stale(
+        candidates.keys(), scope={'claim_id': int(claim['id'])},
+        sources=('rule',), reason='自动重检不再命中')
     if not result_ids:
         return []
     placeholders = ', '.join('?' for _ in result_ids)
@@ -540,6 +563,211 @@ def evaluate_claim_compliance(ds, claim: Dict[str, Any],
                 evidence={'amount': total, 'limit_amount': float(limit)},
                 rule_version=rule_version)
 
+    # 2.5) P1 跨场景：事前申请门禁、日期一致性、公司卡匹配、票据查验、预算、商户风险
+    approved_request = None
+    if claim.get('request_id') not in (None, ''):
+        try:
+            from meta.services.expense_advance_service import require_approved_request
+            approved_request = require_approved_request(
+                ds, claim.get('request_id'),
+                employee_id=claim.get('requester_employee_id'))
+        except Exception:  # noqa: BLE001 - 旧库无请求表时按未关联处理
+            approved_request = None
+    for rule in [r for r in rules if r.get('rule_type') == 'require_request']:
+        if approved_request:
+            continue
+        _add_candidate(
+            candidates, claim, line_id=0, rule=rule,
+            finding_type='request_missing',
+            finding_code=rule.get('rule_code') or 'require_request',
+            severity=rule.get('severity') or 'block',
+            message='政策要求关联已批准的事前申请，当前未关联或申请未批准',
+            evidence={'request_id': claim.get('request_id')},
+            rule_version=rule_version)
+    cross_rule = next(
+        (r for r in rules if r.get('rule_type') == 'cross_scene_check'), None)
+    cross_severity = (cross_rule or {}).get('severity') or 'audit'
+    if approved_request:
+        req_start = str(approved_request.get('start_date') or '')[:10]
+        req_end = str(approved_request.get('end_date') or '')[:10]
+        for line in eligible_lines:
+            day = str(line.get('expense_date') or '')[:10]
+            if not day:
+                continue
+            if (req_start and day < req_start) or (req_end and day > req_end):
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                    finding_type='time_conflict',
+                    finding_code='cross_scene_time_conflict',
+                    severity=cross_severity,
+                    message='费用日期 %s 超出事前申请行程范围 %s ~ %s'
+                            % (day, req_start or '-', req_end or '-'),
+                    evidence={'expense_date': day, 'request_id': approved_request.get('id'),
+                              'request_start_date': req_start,
+                              'request_end_date': req_end},
+                    rule_version=rule_version)
+    if table_exists(ds, 'expense_card_transactions'):
+        try:
+            card_tolerance = float(get_param(ds, 'expense_card_match_tolerance', 1.0) or 1.0)
+        except (TypeError, ValueError):
+            card_tolerance = 1.0
+        for line in eligible_lines:
+            txn_id = line.get('corporate_card_transaction_id')
+            if txn_id in (None, ''):
+                continue
+            txn = fetch_one(
+                ds, 'SELECT * FROM expense_card_transactions WHERE id = ?',
+                (int(txn_id),), 'expense_card_transactions')
+            if not txn:
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                    finding_type='card_mismatch', finding_code='card_transaction_missing',
+                    severity=cross_severity,
+                    message='关联的公司卡流水不存在: %s' % txn_id,
+                    evidence={'line_id': int(line['id']),
+                              'corporate_card_transaction_id': txn_id},
+                    rule_version=rule_version)
+                continue
+            if txn.get('status') in ('ignored', 'reversed'):
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                    finding_type='card_mismatch', finding_code='card_transaction_invalid',
+                    severity=cross_severity,
+                    message='公司卡流水状态为 %s，不可用于报销' % txn.get('status'),
+                    evidence={'transaction_id': int(txn['id']),
+                              'status': txn.get('status')},
+                    rule_version=rule_version)
+                continue
+            line_currency = line.get('original_currency_id')
+            txn_currency = txn.get('original_currency_id')
+            if line_currency not in (None, '') and txn_currency not in (None, '') \
+                    and int(line_currency) != int(txn_currency):
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                    finding_type='card_mismatch', finding_code='card_currency_mismatch',
+                    severity=cross_severity,
+                    message='公司卡流水币种与明细币种不一致',
+                    evidence={'transaction_id': int(txn['id']),
+                              'line_currency_id': line_currency,
+                              'txn_currency_id': txn_currency},
+                    rule_version=rule_version)
+            else:
+                line_amount = round_money(line.get('original_amount'), 4)
+                txn_amount = round_money(txn.get('original_amount'), 4)
+                if abs(line_amount - txn_amount) > card_tolerance + 0.01:
+                    _add_candidate(
+                        candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                        finding_type='card_mismatch', finding_code='card_amount_mismatch',
+                        severity=cross_severity,
+                        message='公司卡流水金额 %.4f 与明细金额 %.4f 偏差超过容差 %.4f'
+                                % (txn_amount, line_amount, card_tolerance),
+                        evidence={'transaction_id': int(txn['id']),
+                                  'line_amount': line_amount,
+                                  'txn_amount': txn_amount,
+                                  'tolerance': card_tolerance},
+                        rule_version=rule_version)
+            line_merchant = ''.join(str(line.get('merchant_name') or '').split()).lower()
+            txn_merchant = ''.join(str(txn.get('merchant_name') or '').split()).lower()
+            if line_merchant and txn_merchant and line_merchant != txn_merchant:
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=cross_rule,
+                    finding_type='card_mismatch', finding_code='card_merchant_mismatch',
+                    severity=cross_severity,
+                    message='公司卡流水商户与明细商户不一致',
+                    evidence={'transaction_id': int(txn['id']),
+                              'line_merchant': line.get('merchant_name'),
+                              'txn_merchant': txn.get('merchant_name')},
+                    rule_version=rule_version)
+    if table_exists(ds, 'expense_document_verifications'):
+        inv_rule = next(
+            (r for r in rules if r.get('rule_type') == 'invoice_verification'), None)
+        inv_severity = (inv_rule or {}).get('severity') or 'audit'
+        for line in eligible_lines:
+            verifications = fetch_all(
+                ds, 'SELECT * FROM expense_document_verifications WHERE line_id = ?',
+                (int(line['id']),), 'expense_document_verifications')
+            if any(v.get('verification_type') == 'authenticity'
+                   and v.get('result') == 'failed' for v in verifications):
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=inv_rule,
+                    finding_type='invoice_verification_failed',
+                    finding_code='invoice_verification_failed',
+                    severity=inv_severity,
+                    message='票据验真失败，请核对发票或更换票据',
+                    evidence={'line_id': int(line['id'])},
+                    rule_version=rule_version)
+            if any(v.get('verification_type') == 'duplicate'
+                   and v.get('result') == 'failed' for v in verifications):
+                _add_candidate(
+                    candidates, claim, line_id=int(line['id']), rule=inv_rule,
+                    finding_type='invoice_duplicate',
+                    finding_code='invoice_duplicate',
+                    severity=inv_severity,
+                    message='票据查重命中重复票据',
+                    evidence={'line_id': int(line['id'])},
+                    rule_version=rule_version)
+            fingerprints = {v.get('document_fingerprint')
+                            for v in verifications if v.get('document_fingerprint')}
+            for fingerprint in fingerprints:
+                others = fetch_all(
+                    ds,
+                    'SELECT * FROM expense_document_verifications WHERE '
+                    "document_fingerprint = ? AND result = 'passed'",
+                    (fingerprint,), 'expense_document_verifications')
+                for other in others:
+                    if int(other.get('claim_id') or 0) == int(claim_id) \
+                            and int(other.get('line_id') or 0) == int(line['id']):
+                        continue
+                    if other.get('claim_id') in (None, '') \
+                            or int(other.get('claim_id')) == int(claim_id):
+                        continue
+                    _add_candidate(
+                        candidates, claim, line_id=int(line['id']), rule=inv_rule,
+                        finding_type='invoice_duplicate',
+                        finding_code='invoice_duplicate_fingerprint',
+                        severity='audit',
+                        message='票据指纹与其他报销单已通过票据重复',
+                        evidence={'line_id': int(line['id']),
+                                  'document_fingerprint': fingerprint,
+                                  'duplicate_claim_id': other.get('claim_id'),
+                                  'duplicate_verification_id': other.get('id')},
+                        rule_version=rule_version)
+                    break
+    try:
+        from meta.services.expense_budget_service import check_claim as _check_budgets
+        budget_result = _check_budgets(ds, claim, lines, rules=rules)
+        for item in budget_result.get('findings') or []:
+            _add_candidate(
+                candidates, claim, line_id=0, rule=item.get('rule'),
+                finding_type=item.get('finding_type') or 'budget_exceeded',
+                finding_code=item.get('finding_code') or 'budget_exceeded',
+                severity=item.get('severity') or 'audit',
+                message=item.get('message') or '预算校验未通过',
+                suggested_amount=item.get('suggested_amount'),
+                evidence=item.get('evidence'),
+                rule_version=rule_version)
+    except Exception:  # noqa: BLE001 - 预算表缺失时跳过预算校验
+        pass
+    try:
+        risk_raw = str(get_param(ds, 'expense_merchant_risk_check', '') or '')
+        risk_list = {''.join(part.split()).lower()
+                     for part in risk_raw.split(',') if part.strip()}
+        if risk_list:
+            for line in eligible_lines:
+                merchant = ''.join(str(line.get('merchant_name') or '').split()).lower()
+                if merchant and merchant in risk_list:
+                    _add_candidate(
+                        candidates, claim, line_id=int(line['id']),
+                        finding_type='merchant_risk',
+                        finding_code='merchant_risk',
+                        severity='audit',
+                        message='商户命中风险黑名单: %s' % line.get('merchant_name'),
+                        evidence={'line_id': int(line['id']),
+                                  'merchant_name': line.get('merchant_name')},
+                        rule_version=rule_version)
+    except Exception:  # noqa: BLE001
+        pass
+
     # 3) 分摊校验（存在分摊记录或明细金额 > 0 时校验行分摊合计）
     if table_exists(ds, 'expense_claim_allocations'):
         allocations = _load_allocations(ds, claim_id)
@@ -631,39 +859,10 @@ _ACTION_STATUS = {
 
 
 def resolve_finding(ds, finding_id: int, action: str, reason: Optional[str] = None,
-                    actor: Any = None) -> Dict[str, Any]:
-    before = get_finding(ds, finding_id)
-    action_norm = str(action or '').strip().lower()
-    new_status = _ACTION_STATUS.get(action_norm)
-    if not new_status:
-        fail('expense_finding_invalid_action', '非法处理动作: %s' % action)
-    if not str(reason or '').strip():
-        fail('expense_finding_reason_required', '处理合规发现必须填写原因')
-    if before.get('status') != 'open':
-        fail('expense_finding_invalid_action',
-             '仅待处理发现可操作，当前状态: %s' % before.get('status'))
-    if before.get('severity') == 'block' and new_status in ('waived', 'resolved'):
-        fail('expense_finding_block_cannot_waive', '阻断级发现不可豁免/消解')
-    if before.get('source') == 'ai' and actor in (None, '', 'ai', 'AI'):
-        fail('expense_finding_invalid_action', 'AI 来源发现必须由人工处理')
-    update_row(ds, TABLE_FINDING, finding_id, {
-        'status': new_status,
-        'resolved_by': actor_label(actor),
-        'resolved_at': now_iso(),
-        'resolution_note': str(reason).strip(),
-    })
-    after = get_finding(ds, finding_id)
-    audit(ds, 'expense_compliance_finding', finding_id, 'resolve',
-          before=before, after=after, actor=actor, reason=str(reason).strip())
-    claim_id = after.get('claim_id')
-    if claim_id and fetch_one(ds, 'SELECT id FROM %s WHERE id = ?' % TABLE_CLAIM,
-                              (int(claim_id),), TABLE_CLAIM):
-        _project_lines(ds, int(claim_id))
-    emit_event(ds, 'expense_compliance_finding.resolved',
-               'expense_compliance_finding', finding_id, {
-                   'claim_id': claim_id, 'status': new_status},
-               dedupe_suffix=new_status)
-    return after
+                    actor: Any = None, permissions: Optional[Any] = None) -> Dict[str, Any]:
+    service = _finding_service(ds)
+    return service.resolve(
+        finding_id, action, reason=reason, actor=actor, permissions=permissions)
 
 
 def open_blocking_findings(ds, claim_id: int) -> List[Dict[str, Any]]:

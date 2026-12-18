@@ -631,12 +631,17 @@ def test_payment_split_export_receipt_and_close(actors):
     office = category(ds, 'OFFICE')
     _standard_policy(ds)
     # P1 预支表存在时：核销 50 → 员工净付 = 300 - 50
-    ds.execute(
-        'CREATE TABLE expense_advance_applications ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, claim_id INTEGER, '
-        'advance_id INTEGER, applied_amount REAL, status TEXT DEFAULT "active", '
-        'tenant_id INTEGER DEFAULT 1)')
-    ds.commit()
+    if True:
+        try:
+            fetch_all_adv = ds.execute(
+                'SELECT id FROM expense_advance_applications LIMIT 1').fetchall()
+        except Exception:  # noqa: BLE001
+            ds.execute(
+                'CREATE TABLE expense_advance_applications ('
+                'id INTEGER PRIMARY KEY AUTOINCREMENT, claim_id INTEGER, '
+                'advance_id INTEGER, applied_amount REAL, status TEXT DEFAULT "active", '
+                'tenant_id INTEGER DEFAULT 1)')
+            ds.commit()
     claim = _create_simple_claim(ds, lines=[
         {'expense_category_id': per_diem['id'], 'expense_date': '2026-12-10',
          'description': '补贴', 'original_amount': 300,
@@ -649,8 +654,8 @@ def test_payment_split_export_receipt_and_close(actors):
     office_line = next(l for l in claim['lines'] if l['description'] == '卡消费')
     svc.bind_receipt(ds, claim['id'], office_line['id'], 1, actor=ACTOR_EMP)
     ds.execute(
-        'INSERT INTO expense_advance_applications (claim_id, advance_id, applied_amount) '
-        "VALUES (?, 1, 50)", (claim['id'],))
+        'INSERT INTO expense_advance_applications (claim_id, advance_id, applied_amount, '
+        "currency_id, status) VALUES (?, 1, 50, 1, 'applied')", (claim['id'],))
     ds.commit()
 
     submitted = svc.submit_claim(ds, claim['id'], actor=ACTOR_EMP)

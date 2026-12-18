@@ -458,3 +458,117 @@ def test_error_mapping_for_blocked_and_not_found(world):
     }))
     assert resp2.status_code == 422
     assert _json(resp2)['code'] == 'expense_funding_source_required'
+
+
+# ── P1：申请/预支/预算/公司卡/票据查验/自动化/团队报表 ─────────────────────
+def test_p1_requests_advances_budgets_cards_and_verifications_api(world):
+    client, ds = world['client'], world['ds']
+    _login(1)
+
+    # 事前申请（自助创建+提交，无经理→approved）
+    resp = client.post('/api/v1/self/expense-requests', json={
+        'title': 'API 出差申请', 'destination': '北京', 'org_id': 9,
+        'start_date': '2026-12-05', 'end_date': '2026-12-10',
+        'estimated_amount': 500, 'currency_id': 1,
+    })
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    request_id = _json(resp)['data']['id']
+    sub = client.post('/api/v1/self/expense-requests/%s/submit' % request_id)
+    assert sub.status_code == 200
+    assert _json(sub)['data']['status'] == 'approved'
+    listed = client.get('/api/v1/self/expense-requests')
+    assert listed.status_code == 200
+    assert _json(listed)['data']['total'] >= 1
+
+    # 现金预支（自助创建+提交→管理员支付）
+    adv_resp = client.post('/api/v1/self/expense-advances', json={
+        'amount': 200, 'currency_id': 1, 'org_id': 9, 'purpose': '差旅预支',
+    })
+    assert adv_resp.status_code == 200, adv_resp.get_data(as_text=True)
+    advance_id = _json(adv_resp)['data']['id']
+    adv_sub = client.post('/api/v1/self/expense-advances/%s/submit' % advance_id)
+    assert adv_sub.status_code == 200
+    assert _json(adv_sub)['data']['status'] == 'approved'
+    paid = client.post('/api/v1/expenses/advances/%s/pay' % advance_id,
+                       json={'payment_reference': 'API-BANK-1'})
+    assert paid.status_code == 200
+    assert _json(paid)['data']['status'] == 'paid'
+    detail = client.get('/api/v1/expenses/advances/%s' % advance_id)
+    assert detail.status_code == 200
+    assert _json(detail)['data']['outstanding_amount'] == 200.0
+
+    # 费用预算：创建 + 动态用量（无 used_amount 列）
+    bud = client.post('/api/v1/expenses/budgets', json={
+        'budget_code': 'API-B-01', 'name': 'API 预算', 'budget_type': 'global',
+        'period_start': '2026-12-01', 'period_end': '2026-12-31',
+        'currency_id': 1, 'budget_amount': 1000, 'status': 'active',
+    })
+    assert bud.status_code == 200, bud.get_data(as_text=True)
+    budget_id = _json(bud)['data']['id']
+    usage = client.get('/api/v1/expenses/budgets/%s/usage' % budget_id)
+    assert usage.status_code == 200
+    usage_data = _json(usage)['data']
+    assert set(('used_amount', 'reserved_amount', 'available_amount')) <= set(usage_data)
+    # 已批准申请占用 500
+    assert usage_data['reserved_amount'] == 500.0
+    self_budgets = client.get('/api/v1/self/expenses/budgets/summary')
+    assert self_budgets.status_code == 200
+    assert _json(self_budgets)['data']['budget_column_persisted'] is False
+
+    # 公司卡 + 卡流水幂等导入
+    card_resp = client.post('/api/v1/expenses/cards', json={
+        'card_ref': 'API-CARD-001', 'card_last4': '8888',
+        'cardholder_employee_id': 21, 'provider': 'visa', 'currency_id': 1,
+    })
+    assert card_resp.status_code == 200, card_resp.get_data(as_text=True)
+    card_id = _json(card_resp)['data']['id']
+    imp = client.post('/api/v1/expenses/card-transactions/import', json={'items': [{
+        'card_id': card_id, 'provider': 'visa', 'transaction_ref': 'API-TX-1',
+        'transaction_date': '2026-12-10', 'merchant_name': '酒店',
+        'original_amount': 320, 'original_currency_id': 1,
+    }]})
+    assert imp.status_code == 200
+    assert _json(imp)['data']['imported'] == 1
+    imp2 = client.post('/api/v1/expenses/card-transactions/import', json={'items': [{
+        'card_id': card_id, 'provider': 'visa', 'transaction_ref': 'API-TX-1',
+        'transaction_date': '2026-12-10', 'original_amount': 320,
+        'original_currency_id': 1,
+    }]})
+    assert imp2.status_code == 200
+    assert _json(imp2)['data']['imported'] == 0
+    txns = client.get('/api/v1/expenses/card-transactions')
+    assert txns.status_code == 200
+    assert _json(txns)['data']['total'] == 1
+
+    # 票据查验幂等落库
+    ver = client.post('/api/v1/expenses/document-verifications', json={
+        'attachment_id': 501, 'verification_type': 'authenticity',
+        'provider': 'api_provider', 'result': 'passed',
+        'invoice_code': '1100', 'invoice_no': '9001',
+    })
+    assert ver.status_code == 200, ver.get_data(as_text=True)
+    ver2 = client.post('/api/v1/expenses/document-verifications', json={
+        'attachment_id': 501, 'verification_type': 'authenticity',
+        'provider': 'api_provider', 'result': 'passed',
+        'invoice_code': '1100', 'invoice_no': '9001',
+    })
+    assert ver2.status_code == 200
+    assert _json(ver2)['data']['created'] is False
+    vers = client.get('/api/v1/expenses/document-verifications?attachment_id=501')
+    assert vers.status_code == 200
+    assert _json(vers)['data']['total'] == 1
+
+    # 自动化预览 + 团队报表 + OCR 建议（只读）
+    claim_resp = client.post('/api/v1/self/expenses',
+                             json=_claim_payload(ds))
+    assert claim_resp.status_code == 200
+    claim_id = _json(claim_resp)['data']['id']
+    preview = client.post('/api/v1/expenses/claims/%s/automation/preview' % claim_id)
+    assert preview.status_code == 200
+    assert _json(preview)['data']['mode'] == 'suggest'
+    team = client.get('/api/v1/expenses/reports/team?manager_employee_id=22')
+    assert team.status_code == 200
+    assert 'totals' in _json(team)['data']
+    ocr = client.get('/api/v1/self/expenses/attachments/999/ocr-suggestions')
+    assert ocr.status_code == 200
+    assert _json(ocr)['data']['suggestions'] == {}

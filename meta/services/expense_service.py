@@ -106,18 +106,16 @@ def _category_map(ds) -> Dict[int, Dict[str, Any]]:
 
 def _set_claim_status(ds, claim_id: int, expected_version: int, new_status: str,
                       extra: Optional[Dict[str, Any]] = None,
-                      allowed_from: Optional[List[str]] = None) -> None:
+                      allowed_from: Optional[List[str]] = None,
+                      action: Optional[str] = None) -> None:
+    """唯一状态写入入口：YAML 迁移边裁决 + 乐观锁（PF-01）。"""
     current = _require_claim(ds, claim_id)
-    if allowed_from and current['status'] not in allowed_from:
-        fail('expense_invalid_status_transition',
-             '状态非法跃迁: %s → %s' % (current['status'], new_status))
-    updates = {'status': new_status, 'version': int(expected_version) + 1}
-    if extra:
-        updates.update(extra)
-    rowcount = update_row(ds, TABLE_CLAIM, claim_id, updates,
-                          expected_version=expected_version)
-    if rowcount == 0:
+    if expected_version is not None and int(current.get('version') or 0) != int(expected_version):
         fail('expense_concurrent_modification', '报销单已被其他操作修改，请刷新后重试')
+    from meta.services import expense_state
+    expense_state.transition(
+        ds, 'expense_claim', TABLE_CLAIM, current, new_status,
+        extra=extra, allowed_from=allowed_from, action=action, label='报销单')
 
 
 def _default_claim_type_id(ds) -> Optional[int]:
@@ -131,14 +129,8 @@ def _default_claim_type_id(ds) -> Optional[int]:
 
 
 def _fallback_claim_no(ds, claim_type_id: Optional[int] = None) -> str:
-    max_id = 0
-    try:
-        row = ds.execute('SELECT COALESCE(MAX(id), 0) FROM expense_claims').fetchone()
-        max_id = int(row[0] or 0) if row else 0
-    except Exception:  # noqa: BLE001
-        max_id = 0
-    stamp = now_iso()[:7].replace('-', '')
-    return 'EXP-%s-%05d' % (stamp, max_id + 1)
+    from meta.services.document_number_service import fallback_number
+    return fallback_number(ds, TABLE_CLAIM, 'EXP')
 
 
 # ── 报销单 CRUD ──────────────────────────────────────────────────────────
@@ -182,6 +174,8 @@ def create_claim(ds, data: Dict[str, Any], lines: Optional[List[Dict[str, Any]]]
             'title': data.get('title'),
             'requester_employee_id': int(requester),
             'org_id': int(org_id),
+            'request_id': int(data['request_id'])
+            if data.get('request_id') not in (None, '') else None,
             'currency_id': currency_id,
             'policy_id': None,
             'policy_snapshot': None,
@@ -221,14 +215,16 @@ def update_claim(ds, claim_id: int, data: Dict[str, Any],
     before = _require_claim(ds, claim_id)
     if before['status'] not in EDITABLE_STATUSES:
         fail('expense_claim_not_editable', '当前状态不可修改: %s' % before['status'])
-    allowed = ('title', 'business_purpose', 'org_id', 'currency_id', 'is_audit_required',
-               'audit_required')
+    allowed = ('title', 'business_purpose', 'org_id', 'currency_id', 'request_id',
+               'is_audit_required', 'audit_required')
     updates: Dict[str, Any] = {}
     for key in allowed:
         if key not in data:
             continue
         if key == 'org_id':
             updates[key] = int(data[key])
+        elif key == 'request_id':
+            updates[key] = int(data[key]) if data[key] not in (None, '') else None
         elif key == 'currency_id':
             updates[key] = int(data[key])
             for line in _claim_lines(ds, claim_id):
@@ -289,6 +285,135 @@ def list_claims(ds, *, requester_employee_id: Any = None, org_id: Any = None,
     sql += ' ORDER BY id DESC LIMIT %d OFFSET %d' % (max(1, int(limit)),
                                                      max(0, int(offset)))
     return fetch_all(ds, sql, params, TABLE_CLAIM)
+
+
+def team_summary(ds, *, manager_employee_id: Any = None, org_id: Any = None,
+                 date_from: Optional[str] = None, date_to: Optional[str] = None) -> Dict[str, Any]:
+    """主管团队费用视图/基础报表（数据范围：直接下属+本人；可按组织过滤）。"""
+    employees: Dict[int, Dict[str, Any]] = {}
+    if table_exists(ds, 'employees'):
+        for row in fetch_all(
+                ds, 'SELECT id, name, org_id, manager_employee_id FROM employees', (),
+                'employees'):
+            employees[int(row['id'])] = row
+    visible_ids: Optional[set] = None
+    if manager_employee_id not in (None, ''):
+        from meta.services.data_scope_resolver import visible_employee_ids
+        visible_ids = visible_employee_ids(
+            ds, manager_employee_id=manager_employee_id)
+    claims = list_claims(ds, org_id=org_id, date_from=date_from, date_to=date_to,
+                         limit=100000, offset=0)
+    if visible_ids is not None:
+        claims = [c for c in claims
+                  if int(c.get('requester_employee_id') or 0) in visible_ids]
+    if org_id not in (None, ''):
+        claims = [c for c in claims if int(c.get('org_id') or 0) == int(org_id)]
+    claim_ids = {int(c['id']) for c in claims}
+    category_names: Dict[int, str] = {}
+    if table_exists(ds, 'expense_categories'):
+        category_names = {
+            int(row['id']): row.get('name')
+            for row in fetch_all(ds, 'SELECT id, name FROM expense_categories', ())}
+    by_status: Dict[str, Dict[str, Any]] = {}
+    by_org: Dict[int, Dict[str, Any]] = {}
+    by_employee: Dict[int, Dict[str, Any]] = {}
+    by_category: Dict[int, Dict[str, Any]] = {}
+    total_claimed = 0.0
+    total_approved = 0.0
+    total_net = 0.0
+    total_paid = 0.0
+    for claim in claims:
+        status = claim.get('status') or 'unknown'
+        claimed = round_money(claim.get('total_claimed_amount') or 0, 4)
+        approved = round_money(claim.get('total_approved_amount') or 0, 4)
+        total_claimed += claimed
+        total_approved += approved
+        total_net += round_money(claim.get('net_payable_amount') or 0, 4)
+        total_paid += round_money(claim.get('total_paid_amount') or 0, 4)
+        bucket = by_status.setdefault(status, {
+            'status': status, 'claim_count': 0, 'claimed_amount': 0.0,
+            'approved_amount': 0.0})
+        bucket['claim_count'] += 1
+        bucket['claimed_amount'] += claimed
+        bucket['approved_amount'] += approved
+        org_key = int(claim.get('org_id') or 0)
+        org_bucket = by_org.setdefault(org_key, {
+            'org_id': org_key, 'claim_count': 0, 'claimed_amount': 0.0,
+            'approved_amount': 0.0})
+        org_bucket['claim_count'] += 1
+        org_bucket['claimed_amount'] += claimed
+        org_bucket['approved_amount'] += approved
+        emp_key = int(claim.get('requester_employee_id') or 0)
+        emp_info = employees.get(emp_key) or {}
+        emp_bucket = by_employee.setdefault(emp_key, {
+            'requester_employee_id': emp_key,
+            'employee_name': emp_info.get('name'),
+            'claim_count': 0, 'claimed_amount': 0.0, 'approved_amount': 0.0})
+        emp_bucket['claim_count'] += 1
+        emp_bucket['claimed_amount'] += claimed
+        emp_bucket['approved_amount'] += approved
+    for claim_id in claim_ids:
+        for line in _claim_lines(ds, claim_id):
+            if line.get('is_personal_expense'):
+                continue
+            if (line.get('line_status') or 'active') in ('rejected', 'returned'):
+                continue
+            cat_id = int(line.get('expense_category_id') or 0)
+            bucket = by_category.setdefault(cat_id, {
+                'category_id': cat_id,
+                'category_name': category_names.get(cat_id),
+                'line_count': 0, 'claimed_amount': 0.0, 'approved_amount': 0.0})
+            bucket['line_count'] += 1
+            bucket['claimed_amount'] += round_money(line.get('claim_amount') or 0, 4)
+            bucket['approved_amount'] += round_money(
+                line.get('approved_amount') if line.get('approved_amount') not in (None, '')
+                else line.get('claim_amount') or 0, 4)
+    open_findings = 0
+    open_warnings = 0
+    claims_with_findings = set()
+    if table_exists(ds, 'expense_compliance_findings'):
+        for claim_id in claim_ids:
+            rows = fetch_all(
+                ds,
+                'SELECT claim_id, severity FROM %s '
+                "WHERE claim_id = ? AND status = 'open'" % TABLE_FINDING,
+                (int(claim_id),), TABLE_FINDING)
+            for row in rows:
+                open_findings += 1
+                if row.get('severity') == 'warn':
+                    open_warnings += 1
+                claims_with_findings.add(int(row.get('claim_id') or claim_id))
+    for bucket in list(by_status.values()) + list(by_org.values()) \
+            + list(by_employee.values()) + list(by_category.values()):
+        bucket['claimed_amount'] = round_money(bucket['claimed_amount'], 2)
+        bucket['approved_amount'] = round_money(bucket['approved_amount'], 2)
+    claim_count = len(claims)
+    violation_rate = round((len(claims_with_findings) / claim_count * 100.0), 2) \
+        if claim_count else 0.0
+    return {
+        'totals': {
+            'claim_count': claim_count,
+            'claimed_amount': round_money(total_claimed, 2),
+            'approved_amount': round_money(total_approved, 2),
+            'net_payable_amount': round_money(total_net, 2),
+            'total_paid_amount': round_money(total_paid, 2),
+            'open_findings': open_findings,
+            'open_warnings': open_warnings,
+            'violation_rate': violation_rate,
+        },
+        'by_status': sorted(by_status.values(), key=lambda item: item['status']),
+        'by_org': sorted(by_org.values(), key=lambda item: item['org_id']),
+        'by_employee': sorted(by_employee.values(),
+                              key=lambda item: -item['claimed_amount']),
+        'by_category': sorted(by_category.values(),
+                              key=lambda item: -item['claimed_amount']),
+        'data_scope': {
+            'manager_employee_id': int(manager_employee_id)
+            if manager_employee_id not in (None, '') else None,
+            'org_id': int(org_id) if org_id not in (None, '') else None,
+            'visible_employee_ids': sorted(visible_ids) if visible_ids is not None else None,
+        },
+    }
 
 
 def recalculate_claim_totals(ds, claim_id: int) -> Dict[str, Any]:
@@ -476,9 +601,13 @@ def _insert_line(ds, claim: Dict[str, Any], data: Dict[str, Any], *,
         if data.get('itemization_parent_line_id') not in (None, '') else None,
     }
     line_id = insert_row(ds, TABLE_LINE, payload)
+    line = _require_line(ds, line_id)
+    if line.get('corporate_card_transaction_id') \
+            and table_exists(ds, 'expense_card_transactions'):
+        from meta.services.expense_card_service import sync_line_card_transaction
+        sync_line_card_transaction(ds, line, actor=actor)
     if data.get('allocations'):
-        _replace_line_allocations(ds, claim, _require_line(ds, line_id),
-                                  data['allocations'], actor=actor)
+        _replace_line_allocations(ds, claim, line, data['allocations'], actor=actor)
     return _require_line(ds, line_id)
 
 
@@ -549,6 +678,17 @@ def update_claim_line(ds, line_id: int, data: Dict[str, Any],
     }
     with ds.transaction():
         update_row(ds, TABLE_LINE, line_id, update_payload)
+        updated_line = _require_line(ds, line_id)
+        if table_exists(ds, 'expense_card_transactions'):
+            from meta.services.expense_card_service import (
+                _release_line_card_link, sync_line_card_transaction)
+            old_txn = before.get('corporate_card_transaction_id')
+            new_txn = updated_line.get('corporate_card_transaction_id')
+            if old_txn not in (None, '') and (
+                    new_txn in (None, '') or int(new_txn) != int(old_txn)):
+                _release_line_card_link(ds, before, actor=actor)
+            if new_txn not in (None, ''):
+                sync_line_card_transaction(ds, updated_line, actor=actor)
         _rebalance_line_allocations(ds, _require_line(ds, line_id),
                                     normalized['claim_amount'])
         recalculate_claim_totals(ds, int(claim['id']))
@@ -566,6 +706,10 @@ def delete_claim_line(ds, line_id: int, actor: Any = None) -> Dict[str, Any]:
     with ds.transaction():
         ds.execute('DELETE FROM expense_claim_allocations WHERE line_id = ? AND tenant_id = ?',
                    (int(line_id), claim.get('tenant_id') or 1))
+        if before.get('corporate_card_transaction_id') \
+                and table_exists(ds, 'expense_card_transactions'):
+            from meta.services.expense_card_service import _release_line_card_link
+            _release_line_card_link(ds, before, actor=actor)
         update_row(ds, TABLE_LINE, line_id, {'line_status': 'rejected'})
         recalculate_claim_totals(ds, int(claim['id']))
         audit(ds, 'expense_claim_line', line_id, 'delete', before=before, actor=actor)
@@ -747,37 +891,20 @@ def _claim_audit_required(claim: Dict[str, Any]) -> bool:
 
 
 def _approver_for_claim(ds, claim: Dict[str, Any]) -> Optional[str]:
-    if not table_exists(ds, 'employees'):
-        return None
-    row = fetch_one(
-        ds, 'SELECT manager_employee_id FROM employees WHERE id = ?',
-        (int(claim['requester_employee_id']),))
-    if not row:
-        return None
-    manager = row.get('manager_employee_id')
-    if manager in (None, '') or int(manager) == int(claim['requester_employee_id']):
-        return None
-    return str(manager)
+    from meta.services.approval_workflow_service import resolve_approver
+    return resolve_approver(ds, claim.get('requester_employee_id'))
 
 
 def _create_approval_task(ds, claim: Dict[str, Any], actor: Any = None) -> Optional[str]:
-    try:
-        from meta.services.approval_task_service import ApprovalTaskService
-        return ApprovalTaskService(ds).create_task(
-            'expense_claim', int(claim['id']),
-            actor=str(actor_label(actor) or 'system'),
-            origin_key='expense_claim:%s' % claim['id'])
-    except Exception:  # noqa: BLE001 - 审批钩子未装配时回落免审分支（由 manager 存在性决定）
-        return None
+    from meta.services import approval_workflow_service as approval_flow
+    return approval_flow.create_approval_task(
+        ds, 'expense_claim', int(claim['id']), actor=actor,
+        origin_key='expense_claim:%s' % claim['id'])
 
 
 def _close_approval_tasks(ds, claim_id: int, actor: Any = None) -> None:
-    try:
-        from meta.services.approval_task_service import ApprovalTaskService
-        ApprovalTaskService(ds).close_open_tasks(
-            'expense_claim', int(claim_id), actor=str(actor_label(actor) or 'system'))
-    except Exception:  # noqa: BLE001
-        pass
+    from meta.services import approval_workflow_service as approval_flow
+    approval_flow.close_open_tasks(ds, 'expense_claim', int(claim_id), actor=actor)
 
 
 def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
@@ -828,27 +955,61 @@ def submit_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
         if result.get('blocked'):
             blocking = [f for f in result.get('findings') or []
                         if f.get('status') == 'open' and f.get('severity') == 'block']
+            if any(f.get('finding_type') == 'budget_exceeded' for f in blocking):
+                fail('expense_budget_exceeded',
+                     '预算不足，禁止提交（%d 项）' % len(blocking),
+                     422, data={'findings': blocking})
             fail('expense_policy_blocked',
                  '存在阻断级合规发现，禁止提交（%d 项）' % len(blocking),
                  422, data={'findings': blocking})
         recalculate_claim_totals(ds, claim_id)
         claim = _require_claim(ds, claim_id)
-        approver = _approver_for_claim(ds, claim)
-        task_id = None
-        if approver:
-            task_id = _create_approval_task(ds, claim, actor=actor)
-        if approver:
-            _set_claim_status(
-                ds, claim_id, int(claim.get('version') or 0), 'pending_approval',
-                extra={'approval_status': 'pending'},
-                allowed_from=['submitted'])
-        elif audit_required:
-            _set_claim_status(
-                ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
-                extra={'approval_status': 'not_required', 'audit_status': 'in_review'},
-                allowed_from=['submitted'])
-        else:
-            _finalize_approved(ds, claim, actor=actor)
+        from meta.services.expense_ai_review_service import evaluate_automation
+        automation = evaluate_automation(
+            ds, claim, findings=result.get('findings') or [])
+        automation_handled = False
+        if automation.get('eligible') and automation.get('mode') in ('half_auto', 'full_auto'):
+            if automation.get('audit_required'):
+                _set_claim_status(
+                    ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
+                    extra={'approval_status': 'approved',
+                           'audit_status': 'in_review',
+                           'audit_required': 1},
+                    allowed_from=['submitted'])
+            else:
+                _finalize_approved(ds, claim, actor=actor)
+            from meta.services.automation_governance_service import (
+                AutomationGovernanceService,
+            )
+            AutomationGovernanceService(ds, object_type='expense_claim').record_decision(
+                object_id=claim_id,
+                result=automation,
+                sampled=bool(automation.get('sampled')),
+                input_snapshot=automation.get('input_snapshot') or {},
+                rule_hits=automation.get('rule_hits') or [],
+                actor=actor or 'automation',
+                extra={'findings': [f.get('finding_code') for f in
+                                    result.get('findings') or []]})
+            emit_event(ds, 'expense_claim.automation_decided', 'expense_claim',
+                       claim_id, automation)
+            automation_handled = True
+        if not automation_handled:
+            approver = _approver_for_claim(ds, claim)
+            task_id = None
+            if approver:
+                task_id = _create_approval_task(ds, claim, actor=actor)
+            if approver:
+                _set_claim_status(
+                    ds, claim_id, int(claim.get('version') or 0), 'pending_approval',
+                    extra={'approval_status': 'pending'},
+                    allowed_from=['submitted'])
+            elif audit_required:
+                _set_claim_status(
+                    ds, claim_id, int(claim.get('version') or 0), 'audit_pending',
+                    extra={'approval_status': 'not_required', 'audit_status': 'in_review'},
+                    allowed_from=['submitted'])
+            else:
+                _finalize_approved(ds, claim, actor=actor)
         after = get_claim(ds, claim_id)
         audit(ds, 'expense_claim', claim_id, 'submit', before=claim, after=after,
               actor=actor)
@@ -921,22 +1082,14 @@ def reject_claim(ds, claim_id: int, reason: Optional[str] = None,
 
 
 def _check_sod(ds, claim: Dict[str, Any], actor: Any) -> None:
-    if not get_param(ds, 'expense_sod_enforce', True):
-        return
-    from meta.services.expense_common import actor_id
-    actor_employee_id = None
-    if isinstance(actor, dict):
-        actor_employee_id = actor.get('employee_id')
-    if actor_employee_id in (None, ''):
-        actor_id_value = actor_id(actor)
-        if actor_id_value is not None and table_exists(ds, 'employees'):
-            row = fetch_one(
-                ds, 'SELECT id FROM employees WHERE user_id = ? OR id = ? LIMIT 1',
-                (actor_id_value, actor_id_value))
-            if row:
-                actor_employee_id = row['id']
-    if actor_employee_id not in (None, '') and int(actor_employee_id) == int(claim['requester_employee_id']):
-        fail('expense_sod_violation', '报销人与审批/审计人不可为同一人')
+    from meta.services.sod_service import assert_separated
+    assert_separated(
+        ds, subject_employee_id=claim.get('requester_employee_id'), actor=actor,
+        rule_code='expense_claim_approver_not_requester',
+        error_code='expense_sod_violation',
+        message='报销人与审批/审计人不可为同一人',
+        enforce_param='expense_sod_enforce', default_enforce=True,
+        error_cls=ExpenseError)
 
 
 def _finalize_approved(ds, claim: Dict[str, Any], actor: Any = None) -> Dict[str, Any]:
@@ -1141,54 +1294,11 @@ def recheck_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
 
 
 def ai_review_claim(ds, claim_id: int, actor: Any = None) -> Dict[str, Any]:
-    """AI 辅助审核（P0 占位：仅写 source=ai 建议 finding，不改变业务状态）。"""
-    claim = _require_claim(ds, claim_id)
-    lines = _claim_lines(ds, claim_id)
-    suggestions: List[Dict[str, Any]] = []
-    for line in lines:
-        if line.get('is_personal_expense'):
-            continue
-        amount = float(line.get('claim_amount') or 0)
-        missing_desc = not str(line.get('description') or '').strip()
-        missing_merchant = not str(line.get('merchant_name') or '').strip()
-        if amount >= 1000 and (missing_desc or missing_merchant):
-            suggestions.append({
-                'line_id': int(line['id']),
-                'finding_type': 'other',
-                'finding_code': 'ai_review_missing_context_%s' % line['id'],
-                'severity': 'warn',
-                'message': 'AI 建议：金额 >= 1000 的明细缺少摘要或商户名称，请补充业务背景',
-                'source': 'ai',
-                'status': 'open',
-                'suggested_action': 'warn',
-                'evidence': dumps_json({'line_id': line['id'],
-                                        'amount': amount}),
-                'confidence': 0.7,
-                'rule_version': 'ai-review-p0',
-                'claim_id': int(claim_id),
-                'policy_id': None,
-                'policy_rule_id': 0,
-                'suggested_amount': None,
-            })
-    created: List[Dict[str, Any]] = []
-    with ds.transaction():
-        for item in suggestions:
-            existing = fetch_one(
-                ds,
-                'SELECT * FROM %s WHERE claim_id = ? AND line_id = ? '
-                'AND policy_rule_id = 0 AND finding_code = ?' % TABLE_FINDING,
-                (int(claim_id), item['line_id'], item['finding_code']), TABLE_FINDING)
-            if existing:
-                created.append(existing)
-                continue
-            new_id = insert_row(ds, TABLE_FINDING, item)
-            created.append(get_finding(ds, new_id))
-        audit(ds, 'expense_claim', claim_id, 'ai_review',
-              after={'suggestions': len(created)}, actor=actor)
-        emit_event(ds, 'expense_claim.ai_reviewed', 'expense_claim', claim_id,
-                   {'suggestions': len(created)})
+    """AI 辅助审核（委托 expense_ai_review_service：只写 source=ai 建议、不改状态）。"""
+    from meta.services import expense_ai_review_service as ai_svc
+    result = ai_svc.suggest_claim_review(ds, claim_id, actor=actor)
     claim = get_claim(ds, claim_id)
-    claim['ai_suggestions'] = created
+    claim['ai_suggestions'] = result.get('suggestions') or []
     return claim
 
 
@@ -1297,9 +1407,10 @@ def mark_claim_paid_if_settled(ds, claim_id: int, actor: Any = None) -> bool:
 
 
 # ── action_runtime handlers ───────────────────────────────────────────────
-def _handler_ds():
-    from meta.core.action_audit import resolve_action_data_source
-    return resolve_action_data_source()
+from meta.core.action_handler import (
+    resolve_actor as _handler_actor,
+    run_handler as _run_handler,
+)
 
 
 def _params_claim_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]) -> int:
@@ -1310,24 +1421,6 @@ def _params_claim_id(params: Dict[str, Any], context: Optional[Dict[str, Any]]) 
     if claim_id in (None, ''):
         fail('expense_validation_error', '缺少报销单 id')
     return int(claim_id)
-
-
-def _handler_actor(context: Optional[Dict[str, Any]]):
-    context = context or {}
-    return context.get('actor') or context.get('user') or context.get('user_id')
-
-
-def _run_handler(func, params, context=None):
-    ds = _handler_ds()
-    try:
-        with ds.transaction():
-            data = func(ds, params or {}, context or {})
-        return {'success': True, 'data': data, 'message': '操作成功'}
-    except ExpenseError as exc:
-        return {'success': False,
-                'error': {'code': exc.code, 'message': exc.message,
-                          'data': exc.data},
-                'message': exc.message}
 
 
 def submit_claim_handler(params, context=None):

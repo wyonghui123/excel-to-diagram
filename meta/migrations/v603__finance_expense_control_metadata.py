@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS expense_claims (
     title VARCHAR(160),
     requester_employee_id INTEGER NOT NULL,
     org_id INTEGER NOT NULL,
+    request_id INTEGER,
     currency_id INTEGER NOT NULL,
     policy_id INTEGER,
     policy_snapshot TEXT,
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS expense_claims (
     UNIQUE (tenant_id, claim_no),
     FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (request_id) REFERENCES expense_requests(id),
     FOREIGN KEY (currency_id) REFERENCES currencies(id),
     FOREIGN KEY (policy_id) REFERENCES expense_policies(id)
 )""",
@@ -715,77 +717,20 @@ def _create_tables(conn: sqlite3.Connection) -> None:
 
 
 def _do_enums(conn: sqlite3.Connection) -> None:
-    if not (_has_table(conn, ENUM_TYPE_TABLE) and _has_table(conn, ENUM_VALUE_TABLE)):
-        print('  - [SKIP] enum_types / enum_values 不存在')
-        return
-    for enum_type_id, enum_type_name, values in NEW_ENUMS:
-        if not conn.execute('SELECT 1 FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                            (enum_type_id,)).fetchone():
-            conn.execute(
-                'INSERT INTO %s (id, name, category, mutability, dimension_schema, '
-                "description, created_at) VALUES (?, ?, 'business', 'extensible', NULL, ?, "
-                "CURRENT_TIMESTAMP)" % ENUM_TYPE_TABLE,
-                (enum_type_id, enum_type_name, enum_type_name))
-        row = conn.execute(
-            'SELECT COALESCE(MAX(sort_order), 0) FROM %s WHERE enum_type_id=?'
-            % ENUM_VALUE_TABLE, (enum_type_id,)).fetchone()
-        sort_order = int(row[0] or 0)
-        for code, name, name_en in values:
-            if conn.execute(
-                    'SELECT 1 FROM %s WHERE enum_type_id=? AND code=?'
-                    % ENUM_VALUE_TABLE, (enum_type_id, code)).fetchone():
-                continue
-            sort_order += 1
-            conn.execute(
-                'INSERT INTO %s (enum_type_id, code, name, name_en, sort_order, '
-                "is_active, is_system, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, "
-                "CURRENT_TIMESTAMP)" % ENUM_VALUE_TABLE,
-                (enum_type_id, code, name, name_en, sort_order))
-    print('  + ENUM %d 组' % len(NEW_ENUMS))
+    from meta.migrations import _seed_helper as seed
+    seed.ensure_enum_types(conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
+                           enum_value_table=ENUM_VALUE_TABLE)
 
 
 def _do_permissions(conn: sqlite3.Connection) -> None:
-    if not _has_table(conn, PERMISSION_TABLE):
-        print('  - [SKIP] permissions 不存在')
-        return
-    for code, name in PERMISSION_SEED:
-        if conn.execute('SELECT 1 FROM %s WHERE code=?' % PERMISSION_TABLE,
-                        (code,)).fetchone():
-            continue
-        conn.execute('INSERT INTO %s (code, name) VALUES (?, ?)' % PERMISSION_TABLE,
-                     (code, name))
-    print('  + PERMISSION %d 条' % len(PERMISSION_SEED))
+    from meta.migrations import _seed_helper as seed
+    seed.ensure_permissions(conn, PERMISSION_SEED, table=PERMISSION_TABLE)
 
 
 def _do_parameters(conn: sqlite3.Connection) -> None:
-    if not _has_table(conn, PARAM_TABLE):
-        print('  - [SKIP] control_parameter_defs 不存在')
-        return
-    cols = _columns(conn, PARAM_TABLE)
-    for code, name, value_type, default_value, description in CONTROL_PARAMETERS:
-        if conn.execute(
-                'SELECT 1 FROM %s WHERE tenant_id=? AND code=?' % PARAM_TABLE,
-                (TENANT_ID, code)).fetchone():
-            continue
-        row = {
-            'code': code,
-            'name': name,
-            'domain': 'platform',
-            'value_type': value_type,
-            'default_value': default_value,
-            'description': description,
-            'status': 'active',
-            'tenant_id': TENANT_ID,
-        }
-        if 'created_at' in cols:
-            row['created_at'] = 'CURRENT_TIMESTAMP'
-        keys = [k for k in row if k in cols]
-        placeholders = ', '.join('?' if k != 'created_at' else 'CURRENT_TIMESTAMP'
-                                 for k in keys)
-        conn.execute(
-            'INSERT INTO %s (%s) VALUES (%s)' % (PARAM_TABLE, ', '.join(keys), placeholders),
-            [row[k] for k in keys if k != 'created_at'])
-    print('  + CONTROL_PARAMETERS %d 条' % len(CONTROL_PARAMETERS))
+    from meta.migrations import _seed_helper as seed
+    seed.ensure_control_params(conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID,
+                               table=PARAM_TABLE)
 
 
 def _do_sequences(conn: sqlite3.Connection) -> None:
@@ -919,10 +864,9 @@ def _do_menus(conn: sqlite3.Connection) -> None:
         if not _has_table(conn, table):
             print('  - [SKIP] %s 不存在' % table)
             return
-    for row in MENUS:
-        _upsert_menu(conn, row)
-        _upsert_menu_permission(conn, row)
-    print('  + MENUS %d 条' % len(MENUS))
+    from meta.migrations import _seed_helper as seed
+    seed.ensure_menu(conn, MENUS, group_code=GROUP_CODE, menu_table=MENU_TABLE,
+                     menu_permission_table=MENU_PERMISSION_TABLE)
 
 
 def migrate_conn(conn: sqlite3.Connection) -> bool:
@@ -1081,22 +1025,12 @@ def rollback(db_path) -> bool:
                          .split(' ON ', 1)[0])
         for table in reversed(existing):
             conn.execute('DROP TABLE IF EXISTS %s' % table)
-        if _has_table(conn, MENU_PERMISSION_TABLE):
-            conn.executemany(
-                'DELETE FROM %s WHERE menu_code=?' % MENU_PERMISSION_TABLE,
-                [(row['menu_code'],) for row in MENUS])
-        if _has_table(conn, MENU_TABLE):
-            conn.executemany(
-                'DELETE FROM menus WHERE menu_code=?',
-                [(row['menu_code'],) for row in MENUS])
-        if _has_table(conn, PERMISSION_TABLE):
-            conn.executemany(
-                'DELETE FROM permissions WHERE code=?',
-                [(code,) for code in PERMISSION_CODES])
-        if _has_table(conn, PARAM_TABLE):
-            conn.executemany(
-                'DELETE FROM %s WHERE tenant_id=? AND code=?' % PARAM_TABLE,
-                [(TENANT_ID, code) for code, *_rest in CONTROL_PARAMETERS])
+        from meta.migrations import _seed_helper as seed
+        seed.delete_menu(conn, MENUS, menu_table=MENU_TABLE,
+                         menu_permission_table=MENU_PERMISSION_TABLE)
+        seed.delete_permissions(conn, PERMISSION_CODES, table=PERMISSION_TABLE)
+        seed.delete_control_params(conn, CONTROL_PARAMETERS, tenant_id=TENANT_ID,
+                                   table=PARAM_TABLE)
         if _has_table(conn, TYPE_TABLE):
             for code, _name, scope_bo, _seq, _default in TYPE_SEEDS:
                 conn.execute(
@@ -1105,14 +1039,9 @@ def rollback(db_path) -> bool:
         if _has_table(conn, SEQUENCE_TABLE):
             for code, *_rest in SEQUENCES:
                 conn.execute('DELETE FROM %s WHERE code=?' % SEQUENCE_TABLE, (code,))
-        if _has_table(conn, ENUM_TYPE_TABLE):
-            for enum_type_id, _name, _values in NEW_ENUMS:
-                if _has_table(conn, ENUM_VALUE_TABLE):
-                    conn.execute(
-                        'DELETE FROM %s WHERE enum_type_id=?' % ENUM_VALUE_TABLE,
-                        (enum_type_id,))
-                conn.execute('DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
-                             (enum_type_id,))
+        from meta.migrations import _seed_helper as seed
+        seed.delete_enum_types(conn, NEW_ENUMS, enum_type_table=ENUM_TYPE_TABLE,
+                               enum_value_table=ENUM_VALUE_TABLE)
         conn.commit()
         print('[v603 rollback] 完成')
     except Exception:

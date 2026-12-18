@@ -1,0 +1,269 @@
+# 预支核销 (Expense Advance Application) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.6 / §6.7
+id: expense_advance_application
+name: 预支核销
+table_name: expense_advance_applications
+display_name_field: id
+description: 预支核销关联（预支 ↔ 报销单）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_advance_application:create
+    read: expense_advance_application:read
+    delete: expense_advance_application:delete
+
+semantics:
+  meaning: 预支核销
+  category: business_document_line
+  aliases: [预支核销, Advance Application]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: advance_id
+    name: 预支单
+    type: integer
+    db_column: advance_id
+    required: true
+    description: 预支单 ID
+    semantics:
+      meaning: 预支单引用
+      target_bo: expense_advance
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_advance
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_advance
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    required: true
+    description: 报销单 ID
+    semantics:
+      meaning: 报销单引用
+      target_bo: expense_claim
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_claim
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_claim
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: applied_amount
+    name: 核销金额
+    type: number
+    db_column: applied_amount
+    required: true
+    default: 0
+    description: 本次核销金额
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 核销金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 30
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 核销币种（须与预支币种一致）
+    semantics:
+      meaning: 核销币种引用
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 40
+
+  - id: status
+    name: 核销状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: applied
+    description: 核销记录状态（applied / reversed / cancelled）
+    enum_values:
+      - {value: applied, label: 已核销, is_initial: true}
+      - {value: reversed, label: 已冲销}
+      - {value: cancelled, label: 已取消}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_advance_application_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 核销状态
+      readonly_always: true
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 50
+
+  - id: applied_at
+    name: 核销时间
+    type: datetime
+    db_column: applied_at
+    nullable: true
+    description: 核销时间
+    semantics:
+      meaning: 核销时间
+    ui:
+      widget: datetime
+      fieldGroup: 时间
+      fieldGroupPosition: 60
+
+  - id: note
+    name: 备注
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 255
+    description: 核销备注
+    semantics:
+      meaning: 核销备注
+    ui:
+      widget: input
+      fieldGroup: 其他
+      fieldGroupPosition: 70
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [advance_id, claim_id], unique: true, name: uq_expense_advance_application}
+  - {fields: [claim_id], name: idx_expense_advance_application_claim}
+  - {fields: [advance_id], name: idx_expense_advance_application_advance}
+
+relations:
+  - {id: expense_advance_application_to_advance, name: 预支单, type: reference, target: expense_advance, source_field: advance_id, target_field: id, cardinality: N:1, description: 预支单引用}
+  - {id: expense_advance_application_to_claim, name: 报销单, type: reference, target: expense_claim, source_field: claim_id, target_field: id, cardinality: N:1, description: 报销单引用}
+  - {id: expense_advance_application_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 核销币种引用}
+
+seeds:
+  permissions:
+    - expense_advance_application:create
+    - expense_advance_application:read
+    - expense_advance_application:delete
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 预支核销
+    columns:
+      - {field: advance_id, width: 120}
+      - {field: claim_id, width: 120}
+      - {field: applied_amount, width: 120}
+      - {field: status, width: 100}
+      - {field: applied_at, width: 150}
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 预支核销
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [advance_id, claim_id]
+          - fields: [applied_amount, currency_id]
+          - fields: [applied_at, note]
+  detail:
+    layout: tabs
+    title: 预支核销详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [advance_id, claim_id, applied_amount, currency_id, status, applied_at, note]

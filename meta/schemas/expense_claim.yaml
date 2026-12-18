@@ -102,7 +102,7 @@ audit:
 
 field_policies:
   - id: expense_claim_after_submit_readonly
-    fields: [claim_no, document_type_id, requester_employee_id, org_id, currency_id,
+    fields: [claim_no, document_type_id, requester_employee_id, org_id, request_id, currency_id,
              policy_id, policy_snapshot, source]
     when: {state: [submitted, pending_approval, audit_pending, approved,
                    ready_for_payment, paid, closed, rejected, withdrawn]}
@@ -488,6 +488,33 @@ fields:
       relation: org
       fieldGroup: 基本信息
       fieldGroupPosition: 40
+
+  - id: request_id
+    name: 关联事前申请
+    type: integer
+    db_column: request_id
+    nullable: true
+    description: 关联事前申请（P1；政策要求申请时须为 approved）
+    semantics:
+      meaning: 关联事前申请引用
+      immutable: true
+      target_bo: expense_request
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_request
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_request
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 45
 
   - id: currency_id
     name: 报销币种
@@ -1073,6 +1100,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 归属组织引用
+  - id: expense_claim_to_request
+    name: 关联事前申请
+    type: reference
+    target: expense_request
+    source_field: request_id
+    target_field: id
+    cardinality: N:1
+    description: 关联事前申请引用（可空）
   - id: expense_claim_to_currency
     name: 报销币种
     type: reference
