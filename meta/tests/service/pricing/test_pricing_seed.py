@@ -145,7 +145,7 @@ def _counts(db):
 def test_declaration_covers_13_config_objects(decl):
     # calc_procedure_step 内嵌在 calc_procedure.steps，不单独成节
     assert set(decl.records) == set(CONFIG_OBJECTS) - {'calc_procedure_step'}
-    assert len(decl.steps) == 2
+    assert len(decl.steps) == 10
     for bo in ('exclusion_group', 'allocation_rule', 'usage_group',
                'pricing_period', 'external_rate_source'):
         assert decl.records[bo] == (), bo
@@ -194,10 +194,10 @@ def test_second_run_is_idempotent(db, decl, tmp_path):
         'factor_catalogs': 6,
         'key_schemas': 3,
         'lookup_sequences': 3,
-        'rate_types': 6,
+        'rate_types': 7,
         'rate_tables': 1,
-        'calc_procedures': 1,
-        'calc_procedure_steps': 2,
+        'calc_procedures': 3,
+        'calc_procedure_steps': 10,
         'pricing_determinations': 1,
         'rate_records': 0,
     }
@@ -280,8 +280,10 @@ def test_rerun_restores_template_defaults_despite_customer_tenant_same_code(
     assert customer_det == (777, '租户2确定规则')
     assert template_factor == 6
     assert customer_factor == 1
-    assert template_step_seqs == [10, 20]
-    assert customer_steps == 1
+    # 三个过程共 10 个步骤（PRICE_STD 2 + PRICE_TRANSPORT 6 + PRICE_MIN_FREIGHT 2）
+    assert template_step_seqs == [10, 10, 10, 20, 20, 20, 30, 40, 50, 90]
+    # 迁移把同 seq=20 的三条客户租户步骤保留在 tenant=2
+    assert customer_steps == 3
 
 
 def test_references_are_resolved_to_ids(db, decl, tmp_path):
@@ -306,8 +308,20 @@ def test_references_are_resolved_to_ids(db, decl, tmp_path):
         assert bound == sequence_id
 
         steps = conn.execute(
-            'SELECT seq, rate_type_id FROM calc_procedure_steps ORDER BY seq').fetchall()
+            "SELECT s.seq, s.rate_type_id FROM calc_procedure_steps s "
+            "JOIN calc_procedures p ON p.id = s.calc_procedure_id "
+            "WHERE p.code = 'PRICE_STD' ORDER BY s.seq").fetchall()
         assert steps == [(10, rate_type_id), (20, None)]
+        # 运输过程与最低收费过程也已落库并绑定对应费率类型
+        procedure_codes = {
+            row[0] for row in conn.execute(
+                'SELECT code FROM calc_procedures').fetchall()}
+        assert {'PRICE_TRANSPORT', 'PRICE_MIN_FREIGHT'}.issubset(
+            procedure_codes)
+        min_rate_type = conn.execute(
+            "SELECT id FROM rate_types WHERE code = 'RT_MIN_FREIGHT'"
+        ).fetchone()
+        assert min_rate_type is not None
     finally:
         conn.close()
 
@@ -335,8 +349,8 @@ def test_check_on_empty_db_reports_declared_rows(db, decl):
         conn.close()
     errors = [i for i in issues if i.level == 'ERROR']
     # 6 因子（含零售门店维度）+ 3 键（含 store_item）+ 3 序列（含 LK_STORE_ITEM）
-    # + 2 类别 + 6 费率类型 + 价目表 + 过程 + 确定规则
-    assert len(errors) == 21, [i.item for i in errors]
+    # + 2 类别 + 7 费率类型（含 RT_MIN_FREIGHT）+ 价目表 + 3 过程 + 确定规则
+    assert len(errors) == 24, [i.item for i in errors]
 
 
 def test_rate_record_reference_integrity(db, decl):
@@ -364,8 +378,8 @@ def test_inventory_layers(db, decl, tmp_path):
     assert sum(1 for r in rows if r['layer'] == 'business') == 1
     assert sum(1 for r in rows if r['layer'] == 'result') == 5
     by_bo = {r['bo']: r for r in rows}
-    assert by_bo['calc_procedure_step']['declared'] == 2
-    assert by_bo['calc_procedure_step']['db_rows'] == 2
+    assert by_bo['calc_procedure_step']['declared'] == 10
+    assert by_bo['calc_procedure_step']['db_rows'] == 10
     assert by_bo['allocation_rule']['declared'] == 0
     assert by_bo['calc_result']['declared'] is None
 

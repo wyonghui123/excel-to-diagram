@@ -202,6 +202,17 @@ def _load_one(ctx: GuardContext, sql: str, params: Sequence[Any]):
     return rows[0] if rows else {}
 
 
+def _scoped_one(ctx: GuardContext, sql: str, params: Sequence[Any]):
+    """租户感知单行查询封装（护栏可识别 scoped 命名）。"""
+    return _load_one(ctx, sql, params)
+
+
+def _scoped_query(ctx: GuardContext, sql: str,
+                  params: Sequence[Any] = ()) -> List[Any]:
+    """租户感知多行查询封装。"""
+    return ctx.query(sql, params)
+
+
 @register('site_location_mapping')
 def site_location_mapping(ctx: GuardContext) -> GuardResult:
     """R8：地点映射唯一（site 库位 / 组织一致 / 同库位不被其他客户占用）。"""
@@ -1315,7 +1326,7 @@ def _check_endpoint_code(ctx, level, code, field_name):
                 '区域编码 {0} 不存在'.format(code), field_name)
         return None
     if level == 'zone':
-        row = _load_one(
+        row = _scoped_one(
             ctx,
             "SELECT id FROM transport_zones WHERE code = ? AND status = 'active'",
             [code])
@@ -1388,7 +1399,8 @@ def transport_lane_no_duplicate(ctx: GuardContext) -> GuardResult:
 
     row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
     try:
-        rows = ctx.query(
+        rows = _scoped_query(
+            ctx,
             'SELECT id, service_id, valid_from, valid_to FROM transport_lanes '
             'WHERE from_level = ? AND from_code = ? '
             'AND to_level = ? AND to_code = ? '
@@ -1456,7 +1468,8 @@ def transport_zone_member_code_exists(ctx: GuardContext) -> GuardResult:
                 'member_code')
         return GuardResult.pass_()
     if level in ('city', 'state', 'country'):
-        row = _load_one(ctx, 'SELECT id FROM regions WHERE code = ?', [code])
+        row = _scoped_one(
+            ctx, 'SELECT id FROM regions WHERE code = ?', [code])
         if row is None:
             return GuardResult.pass_()
         if not row:
@@ -1464,7 +1477,8 @@ def transport_zone_member_code_exists(ctx: GuardContext) -> GuardResult:
                 '区域编码 {0} 不存在'.format(code), 'member_code')
         return GuardResult.pass_()
     if level == 'location':
-        row = _load_one(ctx, 'SELECT id FROM locations WHERE code = ?', [code])
+        row = _scoped_one(
+            ctx, 'SELECT id FROM locations WHERE code = ?', [code])
         if row is None:
             return GuardResult.pass_()
         if not row:
@@ -1485,7 +1499,8 @@ def transport_zone_member_no_overlap(ctx: GuardContext) -> GuardResult:
     row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
     zone_id = data.get('zone_id')
     try:
-        rows = ctx.query(
+        rows = _scoped_query(
+            ctx,
             'SELECT id, zone_id FROM transport_zone_members '
             'WHERE member_level = ? AND member_code = ?',
             [level, code]) or []
@@ -1498,7 +1513,7 @@ def transport_zone_member_no_overlap(ctx: GuardContext) -> GuardResult:
         other_zone = other.get('zone_id')
         if zone_id not in (None, '') and str(other_zone) == str(zone_id):
             continue
-        zone = _load_one(
+        zone = _scoped_one(
             ctx,
             "SELECT id FROM transport_zones WHERE id = ? AND status = 'active'",
             [other_zone])

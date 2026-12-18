@@ -241,11 +241,3 @@ relations:
     target_field: id
     cardinality: N:1
     description: 取价命中的运价记录（可空）
-  - id: freight_order_line_to_invoice_line
-    name: 发票行
-    type: reference
-    target: vendor_invoice_line
-    source_field: matched_invoice_line_id
-    target_field: id
-    cardinality: N:1
-    description: 匹配的发票行（可空）

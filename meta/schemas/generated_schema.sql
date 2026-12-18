@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 14:44:32.051664
+-- 生成时间: 2026-12-18 15:09:46.374954
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5117,8 +5117,7 @@ CREATE TABLE IF NOT EXISTS freight_order_lines (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (freight_order_id) REFERENCES freight_orders(id),
-    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id),
-    FOREIGN KEY (matched_invoice_line_id) REFERENCES vendor_invoice_lines(id)
+    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
 )
 
 -- 履约单: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）

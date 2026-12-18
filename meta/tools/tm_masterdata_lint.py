@@ -41,7 +41,8 @@ _CARRIER_RELATION_TABLES = {
     'transport_appointments', 'transport_handovers', 'freight_orders',
     'freight_order_lines', 'carrier_qualifications', 'carrier_capability',
 }
-_DOC_REF_WHITELIST = {'doc_ref_id', 'tenant_id'}
+# doc_ref_id 为多态引用；matched_invoice_line_id 为跨域发票行逻辑引用（不建 DDL FK）
+_DOC_REF_WHITELIST = {'doc_ref_id', 'tenant_id', 'matched_invoice_line_id'}
 _NEW_OBJECT_TABLES = {
     'transport_zone': 'transport_zones',
     'transport_zone_member': 'transport_zone_members',

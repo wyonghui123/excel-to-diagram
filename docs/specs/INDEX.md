@@ -8,7 +8,11 @@
 
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
 - [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 341 行 · 2026-12-18
+- [运输计划产物实现规格：`transport_freight_unit` / `transport_freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 301 行 · 2026-12-18
+- [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 647 行 · 2026-12-18
+- [运输域（TM）规则模型 —— 对象/流程审视与实现方案（v2 细化）](spec-tm-rule-model-2026-11-28.md) · 484 行 · 2026-12-18
 - [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 777 行 · 2026-12-18
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1183 行 · 2026-12-18
 - [头部 TMS 产品主数据研究（2026-12-18 更新）](research-tms-masterdata-leaders-2026-12-18.md) · 135 行 · 2026-12-18
 - [服务域售后（Entitlement / RMA / 返修 / 备件 / 计费）实施规格](spec-service-after-sales-2026-12-17.md) · 513 行 · 2026-12-17
@@ -102,7 +106,6 @@
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1040 行 · 2026-12-09
 - [HCM 合规子域（背景调查 / 职业健康 / 安全许可）：实施规格](spec-hcm-compliance-subdomain-2026-12-09.md) · 397 行 · 2026-12-09
 - [PII 可揭示目标元数据化（去硬编码）：实施规格](spec-pii-metadata-driven-targets-2026-12-08.md) · 390 行 · 2026-12-08
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-08
 - [HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）](spec-hcm-pii-encryption-access-audit-2026-12-07.md) · 433 行 · 2026-12-08
 - [SAP SuccessFactors EC 与 Workday HCM 深度拆解（M0 专项）](research-hcm-m0-sap-workday-deep-dive-2026-12-08.md) · 365 行 · 2026-12-08
 - [职位、组织与权限的关系研究（M0 专项）](research-hcm-m0-position-org-permission-2026-12-08.md) · 314 行 · 2026-12-08
@@ -177,7 +180,6 @@
 - [工序委外（工序外协）实现规格](spec-outsourcing-operation-2026-11-28.md) · 1758 行 · 2026-11-29
 - [作业层规则模型加固 — 实现方案](plan-asset-rule-model-hardening-2026-11-28.md) · 1460 行 · 2026-11-29
 - [WMS 主数据与基础数据——实现规格（单一事实 × 元数据驱动）](spec-wms-masterdata-foundation-impl-2026-11-23.md) · 644 行 · 2026-11-28
-- [运输域（TM）规则模型 —— 对象/流程审视与实现方案（v2 细化）](spec-tm-rule-model-2026-11-28.md) · 484 行 · 2026-11-28
 - [Spec：Service 通用能力沉淀 M3（可追溯登记 / 单据动作）](spec-service-common-capability-m3-2026-11-28.md) · 338 行 · 2026-11-28
 - [Spec：大 Service 文件的业务通用能力沉淀](spec-service-common-capability-2026-11-28.md) · 416 行 · 2026-11-28
 - [生产作业层规则模型 —— 单一事实审视 + 细化实现方案](spec-production-operations-rule-model-2026-11-28.md) · 329 行 · 2026-11-28
@@ -204,8 +206,6 @@
 - [Spec — WMS 作业层 B4：异常升级与案接缝](spec-wms-task-exception-case-seam-2026-11-25.md) · 113 行 · 2026-11-25
 - [WMS 主数据与基础数据深化设计](spec-wms-masterdata-foundation-2026-11-23.md) · 432 行 · 2026-11-25
 - [WMS 域模型综合设计：对象 / 关系 / 流程](spec-wms-domain-model-synthesis-2026-11-23.md) · 486 行 · 2026-11-25
-- [运输计划产物实现规格：`transport_freight_unit` / `transport_freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 301 行 · 2026-11-25
-- [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 644 行 · 2026-11-25
 - [G15 P2 任务分解：销售订单任务轴 + 结构基线](spec-project-g15-eto-P2-tasks.md) — 已实施（2026-11- · 182 行 · 2026-11-25
 - [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 778 行 · 2026-11-25
 - [资产 P0 收口 Spec：B1 只读创建口拦截 + P0-8b 通用领料出库单](spec-asset-p0-8b-inventory-issue-2026-11-23.md) — draft(is_ini · 210 行 · 2026-11-25
