@@ -7,6 +7,7 @@
 ## （根目录） (468)
 
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
+- [MES 主数据 P1 实现任务（T1–T9 · M1 门禁）](tasks-mes-masterdata-2026-11-24.md) · 814 行 · 2026-12-18
 - [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 341 行 · 2026-12-18
 - [运输计划产物实现规格：`transport_freight_unit` / `transport_freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 301 行 · 2026-12-18
 - [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 647 行 · 2026-12-18
@@ -14,8 +15,10 @@
 - [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 777 行 · 2026-12-18
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
 - [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 783 行 · 2026-12-18
+- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 787 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1183 行 · 2026-12-18
 - [头部 TMS 产品主数据研究（2026-12-18 更新）](research-tms-masterdata-leaders-2026-12-18.md) · 135 行 · 2026-12-18
+- [MES 主数据研究：标准模型、头部对照与本平台映射](research-mes-masterdata-2026-11-24.md) · 130 行 · 2026-12-18
 - [服务域售后（Entitlement / RMA / 返修 / 备件 / 计费）实施规格](spec-service-after-sales-2026-12-17.md) · 513 行 · 2026-12-17
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2009 行 · 2026-12-17
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
@@ -202,13 +205,11 @@
 - [波次模板（wave_template）头部产品研究：Fusion / SAP EWM / Manhattan](research-wave-template-vendors-2026-11-26.md) · 135 行 · 2026-11-26
 - [包装规格（pack_spec）头部产品研究](research-pack-spec-vendors-2026-11-26.md) · 65 行 · 2026-11-26
 - [Tasks — WMS 作业层 B4：异常升级与案接缝](tasks-wms-task-exception-case-seam-2026-11-25.md) · 44 行 · 2026-11-25
-- [MES 主数据 P1 实现任务（T1–T9 · M1 门禁）](tasks-mes-masterdata-2026-11-24.md) · 814 行 · 2026-11-25
 - [作业层统一对象模型：多场景覆盖评估（综合定稿 v2）](spec-wms-work-execution-unified-model-2026-11-23.md) · 329 行 · 2026-11-25
 - [Spec — WMS 作业层 B4：异常升级与案接缝](spec-wms-task-exception-case-seam-2026-11-25.md) · 113 行 · 2026-11-25
 - [WMS 主数据与基础数据深化设计](spec-wms-masterdata-foundation-2026-11-23.md) · 432 行 · 2026-11-25
 - [WMS 域模型综合设计：对象 / 关系 / 流程](spec-wms-domain-model-synthesis-2026-11-23.md) · 486 行 · 2026-11-25
 - [G15 P2 任务分解：销售订单任务轴 + 结构基线](spec-project-g15-eto-P2-tasks.md) — 已实施（2026-11- · 182 行 · 2026-11-25
-- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 787 行 · 2026-11-25
 - [资产 P0 收口 Spec：B1 只读创建口拦截 + P0-8b 通用领料出库单](spec-asset-p0-8b-inventory-issue-2026-11-23.md) — draft(is_ini · 210 行 · 2026-11-25
 - [作业层二次头部产品研究（TS 项裁决建议）](research-work-execution-secondpass-2026-11-25.md) · 205 行 · 2026-11-25
 - [头部产品作业执行模型校准：生产 / 服务 / 包装 / 质检](research-work-execution-leaders-2026-11-23.md) · 156 行 · 2026-11-25
@@ -226,7 +227,6 @@
 - [SAP 仓储管理研究：EWM / WM / Stock Room Management 的对象模型、执行模型与平台映射](research-sap-ewm-2026-11-23.md) · 324 行 · 2026-11-25
 - [其他头部产品的工厂内主数据模型研究（D365 / Infor / 用友金蝶 / MES / WMS）](research-other-vendors-factory-masterdata-2026-11-24.md) · 208 行 · 2026-11-25
 - [跨行业 MES 主数据研究：流程 / 换线 / 工装寿命 / 批次控制](research-mes-process-crossindustry-2026-11-24.md) · 154 行 · 2026-11-25
-- [MES 主数据研究：标准模型、头部对照与本平台映射](research-mes-masterdata-2026-11-24.md) · 130 行 · 2026-11-25
 - [其他头部 MES 产品研究：主数据与事务模型对照](research-mes-leaders-2026-11-24.md) · 135 行 · 2026-11-25
 - [HU 移库（HU Move）研究与设计](research-hu-move-2026-11-23.md) · 209 行 · 2026-11-25
 - [HU 与散货共存：盘点/预留维度与虚拟 HU 决策研究](research-hu-count-reservation-policy-2026-11-24.md) · 203 行 · 2026-11-25
