@@ -88,6 +88,8 @@ def collect(data_source, tenant: int = 1) -> dict:
 
 collect_health = collect
 run_health = collect
+check_health = collect
+health_counts = collect
 
 
 class _SqliteDataSource:
