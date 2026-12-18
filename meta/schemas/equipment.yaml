@@ -1076,6 +1076,174 @@ fields:
       fieldGroup: 退役
       fieldGroupPosition: 20
 
+  # PE-M2（2026-12-18）：校准与寿命主数据；派生投影字段只由 equipment_masterdata_service 写入
+  - id: calibration_due_at
+    name: 下次校准到期
+    type: datetime
+    db_column: calibration_due_at
+    nullable: true
+    description: 下次校准到期时间（仅 asset_class=TOOL/METER 有效；用于派生 calibration_status）
+    semantics:
+      meaning: 下次校准到期时间
+      filterable: true
+      filter_type: date
+      filter_label: 校准到期
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 10
+
+  - id: calibration_status
+    name: 校准状态
+    type: string
+    db_column: calibration_status
+    nullable: true
+    max_length: 20
+    description: 校准状态投影（not_required/valid/due_soon/overdue；由 equipment_masterdata_service 计算刷新，只读）
+    enum_values:
+      - value: not_required
+        label: 免校准
+        color: info
+      - value: valid
+        label: 有效
+        color: success
+      - value: due_soon
+        label: 即将到期
+        color: warning
+      - value: overdue
+        label: 已过期
+        color: danger
+    semantics:
+      meaning: 设备校准状态（投影字段）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 校准状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: equipment_calibration_status
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 20
+
+  - id: life_limit
+    name: 寿命上限
+    type: integer
+    db_column: life_limit
+    nullable: true
+    description: 工装/计量类设备寿命上限（次数或时长，由 life_uom_id 定单位）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 寿命上限
+      filterable: true
+      filter_type: number
+      filter_label: 寿命上限
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 30
+
+  - id: life_uom_id
+    name: 寿命单位
+    type: integer
+    db_column: life_uom_id
+    nullable: true
+    description: 寿命计量单位（仅 COUNT/TIME 组有效；life_limit 非空时必填）
+    semantics:
+      meaning: 寿命计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 160
+    ui:
+      widget: select
+      relation: uom
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 40
+
+  - id: life_warn_pct
+    name: 寿命预警阈值
+    type: number
+    db_column: life_warn_pct
+    nullable: true
+    default: 80
+    description: 寿命已用占比达到该百分比时预警（1-100）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 100
+    semantics:
+      meaning: 寿命预警百分比
+      filterable: true
+      filter_type: number
+      filter_label: 寿命预警阈值
+      filter_scope: local
+    ui:
+      widget: number
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 50
+
+  - id: life_used
+    name: 已用寿命
+    type: integer
+    db_column: life_used
+    nullable: true
+    default: 0
+    description: 已用寿命计数（只由 equipment_masterdata_service.record_life_usage 累加，只读）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 已用寿命（投影字段）
+      readonly_always: true
+      filterable: true
+      filter_type: number
+      filter_label: 已用寿命
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 状态与寿命
+      fieldGroupPosition: 60
+
   - id: note
     name: 备注
     type: text
@@ -1117,6 +1285,8 @@ indexes:
     name: uk_equipment_issue_card
     unique: true
     description: 同一领用事务同一拆卡序号只建一张卡（幂等兜底，NULL 不冲突）
+  - fields: [calibration_due_at]
+    name: idx_equipment_calibration_due
 
 # 编号序列：EQ-{DATE:yyyy}-{SEQ:6}（spec §14.1）
 seeds:
@@ -1131,6 +1301,12 @@ seeds:
 guards:
   # MD-G14：调度资源唯一且 resource_kind 与 asset_class 相容
   - name: equipment_resource_compatibility
+    actions: [crud_create, crud_update]
+  # PE-M2：校准字段仅 TOOL/METER；字段组合一致（MD-G15）
+  - name: equipment_calibration_consistency
+    actions: [crud_create, crud_update]
+  # PE-M2：寿命上限/单位/阈值/已用范围一致（MD-G19/G20）
+  - name: equipment_life_consistency
     actions: [crud_create, crud_update]
 
 ui_view_config:
@@ -1151,6 +1327,10 @@ ui_view_config:
       - field: criticality
         width: 90
       - field: lifecycle_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: calibration_status
         width: 110
         filterable: true
         filter_type: select
@@ -1178,6 +1358,11 @@ ui_view_config:
           - fields: [resource_id, location_id]
           - fields: [manufacturer, model_no]
           - fields: [serial_no_text, manufacture_date]
+      - title: 状态与寿命
+        columns:
+          - fields: [calibration_due_at, calibration_status]
+          - fields: [life_limit, life_uom_id]
+          - fields: [life_warn_pct, life_used]
       - title: 投运与退役
         columns:
           - fields: [commission_date, warranty_start, warranty_end]
@@ -1200,6 +1385,10 @@ ui_view_config:
         label: 投运与退役
         type: fields
         fields: [commission_date, warranty_start, warranty_end, service_start, service_end, retirement_date, retirement_reason, note]
+      - id: calibration_life
+        label: 状态与寿命
+        type: fields
+        fields: [calibration_due_at, calibration_status, life_limit, life_uom_id, life_warn_pct, life_used]
     # 生命周期按钮组（P0-8a T12）：`action` 指向 action_runtime 的动作引用，
     #   点击后派发 POST /api/v2/action/{action}；入参由 input_fields 弹窗收集，
     #   记录 id 由前端自动附带（handler 按 equipment_id / id 取值）。

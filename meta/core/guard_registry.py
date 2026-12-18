@@ -27,6 +27,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 from meta.core.coercion import as_float, as_int
 from meta.core.date_windows import is_within, normalize_date, windows_overlap
+from meta.core.process_instruction_rules import (
+    ProcessInstructionError,
+    validate_process_instruction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1763,6 +1767,97 @@ def work_definition_operation_referenced_source_valid(
     return GuardResult.pass_()
 
 
+@register('process_instruction_parameter_consistency')
+def process_instruction_parameter_consistency(
+        ctx: GuardContext) -> GuardResult:
+    """PE-M5：过程指令 text/parameter 形态与参数矩阵（复用唯一规则实现）。"""
+    data = dict(ctx.effective_data or {})
+    resource_lookup = None
+    if data.get('resource_id') not in (None, ''):
+        def _lookup(resource_id):
+            return _scoped_one(
+                ctx, 'SELECT * FROM resources WHERE id = ?', [resource_id])
+        resource_lookup = _lookup
+    try:
+        validate_process_instruction(
+            dict(ctx.params or {}), dict(ctx.old_data or {}),
+            resource_lookup=resource_lookup)
+    except ProcessInstructionError as exc:
+        return GuardResult.fail(
+            str(exc), getattr(exc, 'field_name', '') or '', GUARD_VIOLATION)
+    return GuardResult.pass_()
+
+
+@register('inspection_plan_line_operation_same_definition')
+def inspection_plan_line_operation_same_definition(
+        ctx: GuardContext) -> GuardResult:
+    """PE-M4 / MD-G16：工序级检验计划行必须绑定同工艺的适用工序。"""
+    data = ctx.effective_data
+    operation_id = _to_int(data.get('operation_id'))
+    if not operation_id:
+        return GuardResult.pass_()
+    definition_id = _to_int(data.get('work_definition_id'))
+    if not definition_id:
+        return GuardResult.fail(
+            '指定适用工序时必须同时指定适用工艺',
+            'work_definition_id', 'MD_G16')
+    operation = _scoped_one(
+        ctx,
+        'SELECT id, work_definition_id FROM work_definition_operations '
+        'WHERE id = ?', [operation_id])
+    if operation is None:
+        return GuardResult.pass_()  # 夹具缺表 fail-open
+    if not operation:
+        return GuardResult.fail(
+            '适用工序不存在: {0}'.format(operation_id),
+            'operation_id', 'MD_G16')
+    actual_definition = _to_int(operation.get('work_definition_id'))
+    if actual_definition != definition_id:
+        return GuardResult.fail(
+            '适用工序不属于指定工艺（工序所属工艺 id={0}，指定={1}）'.format(
+                actual_definition, definition_id),
+            'operation_id', 'MD_G16')
+    return GuardResult.pass_()
+
+
+@register('work_definition_operation_queue_window')
+def work_definition_operation_queue_window(ctx: GuardContext) -> GuardResult:
+    """PE-M3 / MD-G12：queue/min_queue/max_queue 非负且区间自洽。"""
+    data = ctx.effective_data
+    values = {}
+    for field in ('queue_minutes', 'min_queue_minutes', 'max_queue_minutes'):
+        raw = data.get(field)
+        if _is_blank(raw):
+            values[field] = None
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '{0} 必须为数字'.format(field), field, 'MD_G12')
+        if value < 0:
+            return GuardResult.fail(
+                '{0} 不得小于 0'.format(field), field, 'MD_G12')
+        values[field] = value
+    lower = values['min_queue_minutes']
+    upper = values['max_queue_minutes']
+    queue = values['queue_minutes']
+    if lower is not None and upper is not None and lower > upper:
+        return GuardResult.fail(
+            '最小排队时间不得大于最大排队时间（{0} > {1}）'.format(
+                lower, upper), 'min_queue_minutes', 'MD_G12')
+    if queue is not None:
+        if lower is not None and queue < lower:
+            return GuardResult.fail(
+                '标准排队时间不得小于最小排队时间（{0} < {1}）'.format(
+                    queue, lower), 'queue_minutes', 'MD_G12')
+        if upper is not None and queue > upper:
+            return GuardResult.fail(
+                '标准排队时间不得大于最大排队时间（{0} > {1}）'.format(
+                    queue, upper), 'queue_minutes', 'MD_G12')
+    return GuardResult.pass_()
+
+
 @register('work_definition_operation_count_point_exclusive')
 def work_definition_operation_count_point_exclusive(
         ctx: GuardContext) -> GuardResult:
@@ -1935,6 +2030,102 @@ def resource_group_station_hierarchy(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(
             '工位不能有下级资源组（上级不能是工位）',
             'parent_group_id', 'MD_G13')
+    return GuardResult.pass_()
+
+
+@register('equipment_calibration_consistency')
+def equipment_calibration_consistency(ctx: GuardContext) -> GuardResult:
+    """PE-M2 / MD-G15：校准字段仅工装/仪表可填，状态与到期日组合一致。"""
+    data = ctx.effective_data
+    asset_class = str(data.get('asset_class') or '').strip().upper()
+    due_at = data.get('calibration_due_at')
+    status = data.get('calibration_status')
+    status_text = str(status).strip() if not _is_blank(status) else ''
+    if asset_class not in ('TOOL', 'METER'):
+        if not _is_blank(due_at):
+            return GuardResult.fail(
+                '仅 asset_class=TOOL/METER 可填写校准到期时间',
+                'calibration_due_at', 'MD_G15')
+        if status_text:
+            return GuardResult.fail(
+                '仅 asset_class=TOOL/METER 可填写校准状态',
+                'calibration_status', 'MD_G15')
+        return GuardResult.pass_()
+    allowed = ('not_required', 'valid', 'due_soon', 'overdue')
+    if status_text and status_text not in allowed:
+        return GuardResult.fail(
+            '校准状态非法：{0}'.format(status_text),
+            'calibration_status', 'MD_G15')
+    if status_text == 'not_required' and not _is_blank(due_at):
+        return GuardResult.fail(
+            '校准状态 not_required 时校准到期时间必须为空',
+            'calibration_due_at', 'MD_G15')
+    if status_text in ('valid', 'due_soon', 'overdue') and _is_blank(due_at):
+        return GuardResult.fail(
+            '校准状态 {0} 必须填写校准到期时间'.format(status_text),
+            'calibration_due_at', 'MD_G15')
+    return GuardResult.pass_()
+
+
+@register('equipment_life_consistency')
+def equipment_life_consistency(ctx: GuardContext) -> GuardResult:
+    """PE-M2 / MD-G19/G20：寿命上限/单位/阈值/已用范围一致。"""
+    data = ctx.effective_data
+    life_limit = data.get('life_limit')
+    life_uom_id = _to_int(data.get('life_uom_id'))
+    warn_pct = data.get('life_warn_pct')
+    life_used = data.get('life_used')
+    if not _is_blank(life_limit):
+        try:
+            limit_value = int(life_limit)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '寿命上限必须为正整数', 'life_limit', 'MD_G19')
+        if limit_value <= 0:
+            return GuardResult.fail(
+                '寿命上限必须大于 0', 'life_limit', 'MD_G19')
+        if not life_uom_id:
+            return GuardResult.fail(
+                '填写寿命上限时必须指定寿命单位', 'life_uom_id', 'MD_G19')
+        uom = _scoped_one(
+            ctx,
+            'SELECT u.id, g.code AS group_code FROM uoms u '
+            'LEFT JOIN uom_groups g ON g.id = u.uom_group_id '
+            'WHERE u.id = ?', [life_uom_id])
+        if uom is not None:  # None = 夹具缺表 fail-open；{} = 记录不存在
+            if not uom:
+                return GuardResult.fail(
+                    '寿命单位不存在: {0}'.format(life_uom_id),
+                    'life_uom_id', 'MD_G19')
+            group_code = str(uom.get('group_code') or '').strip().upper()
+            if group_code not in ('COUNT', 'TIME'):
+                return GuardResult.fail(
+                    '寿命单位必须属于 COUNT/TIME 计量组（当前：{0}）'.format(
+                        group_code or '未分组'),
+                    'life_uom_id', 'MD_G19')
+    else:
+        if life_uom_id:
+            return GuardResult.fail(
+                '未设置寿命上限时不得填写寿命单位',
+                'life_uom_id', 'MD_G19')
+    if not _is_blank(warn_pct):
+        try:
+            warn_value = float(warn_pct)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '寿命预警阈值必须为数字', 'life_warn_pct', 'MD_G20')
+        if warn_value < 1 or warn_value > 100:
+            return GuardResult.fail(
+                '寿命预警阈值须在 1-100 之间', 'life_warn_pct', 'MD_G20')
+    if not _is_blank(life_used):
+        try:
+            used_value = int(life_used)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '已用寿命必须为整数', 'life_used', 'MD_G20')
+        if used_value < 0:
+            return GuardResult.fail(
+                '已用寿命不得小于 0', 'life_used', 'MD_G20')
     return GuardResult.pass_()
 
 

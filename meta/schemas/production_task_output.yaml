@@ -179,7 +179,7 @@ fields:
     db_column: scrap_reason_code
     nullable: true
     max_length: 40
-    description: 报废原因（value_help → reason_code，scope=wms/common）
+    description: 报废原因（value_help → reason_code，scope=production/wms/common）
     value_help:
       source:
         type: bo
@@ -189,7 +189,7 @@ fields:
         code_field: code
         apply_target_permissions: true
         value_filter:
-          scope__in: [wms, common]
+          scope__in: [production, wms, common]
           is_active: true
       behavior:
         multiple: false

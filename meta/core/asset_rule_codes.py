@@ -105,6 +105,9 @@ WO_ISSUE_COST_FINALIZED = 'WO_ISSUE_COST_FINALIZED'
 WO_ISSUE_STATUS_LOCKED = 'WO_ISSUE_STATUS_LOCKED'
 # ---- P1-1 生产报工（报工判定类，入 RULES + trace） ----
 PRODUCTION_SCRAP_REASON_REQUIRED = 'PRODUCTION_SCRAP_REASON_REQUIRED'
+PRODUCTION_SCRAP_REASON_INVALID = 'PRODUCTION_SCRAP_REASON_INVALID'
+PRODUCTION_QUEUE_TIME_BELOW_MIN = 'PRODUCTION_QUEUE_TIME_BELOW_MIN'
+PRODUCTION_QUEUE_TIME_EXCEEDED = 'PRODUCTION_QUEUE_TIME_EXCEEDED'
 PRODUCTION_DISPOSITION_REQUIRED = 'PRODUCTION_DISPOSITION_REQUIRED'
 PRODUCTION_REWORK_BATCH_REQUIRED = 'PRODUCTION_REWORK_BATCH_REQUIRED'
 PRODUCTION_OUTPUT_ALREADY_REPORTED = 'PRODUCTION_OUTPUT_ALREADY_REPORTED'
@@ -286,6 +289,18 @@ RULES = {
     PRODUCTION_SCRAP_REASON_REQUIRED: {
         'rule_key': state_machine_key('production_task.report'),
         'severity': 'block', 'message': '报废数量 > 0 必须提供报废原因码'},
+    PRODUCTION_SCRAP_REASON_INVALID: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block',
+        'message': '报废原因码不存在、已停用或不在生产允许范围'},
+    PRODUCTION_QUEUE_TIME_BELOW_MIN: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block',
+        'message': '工序排队时间小于最小排队时间'},
+    PRODUCTION_QUEUE_TIME_EXCEEDED: {
+        'rule_key': state_machine_key('production_task.report'),
+        'severity': 'block',
+        'message': '工序排队时间超过最大排队时间'},
     PRODUCTION_DISPOSITION_REQUIRED: {
         'rule_key': state_machine_key('production_task.report'),
         'severity': 'block', 'message': '有返工/拒收量时必须给出处置方式'},

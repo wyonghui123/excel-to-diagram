@@ -32,8 +32,8 @@
 - **新增服务/适配**：
   - `meta/core/reason_code_ref.py`（原因码有效性校验，唯一实现）
   - `meta/services/equipment_masterdata_service.py`（校准状态/寿命累计/派工状态）
-  - `meta/services/production_definition_snapshot.py`（工单工序快照）
-  - `meta/services/inspection_plan_resolver.py`（工序检验计划读取）
+  - `meta/services/production_reporting_definition_snapshot.py`（工单工序快照）
+  - `meta/services/work_definition_inspection_resolver.py`（工序检验计划读取）
   - `meta/services/resource_matching_service.py` 扩展派工校验
 - **新增错误/规则码**：
   - `PRODUCTION_SCRAP_REASON_INVALID`
@@ -72,7 +72,7 @@
 | S1 | 旧 spec §8 `operation_parameter` 与既有 `process_instruction(instruction_kind='parameter')` 双候选真源 | **`process_instruction` 为工序参数唯一真源**；旧 `operation_parameter`/`operation_parameters` 表取消，不建表、不建同义字段；参数唯一键沿用既有部分唯一索引 `(operation_id, parameter_code)`；`measurement_records` 为实测值唯一载体，不回写参数定义 |
 | S2 | 工装校准/寿命散落在 `resource_capability`、设备运行状态、保养域的可能扩展中 | **`equipment` 为工装/设备校准与寿命主数据唯一真源**；通过 `equipment.resource_id → resource` 关联，`resource` / `resource_group` / `operation_resource_requirement` 均不复制校准/寿命字段；不建独立 `tool` / `calibration_record` 表；`calibration_session/placement`（HCM 绩效校准）排除在域外 |
 | S3 | `reason_codes.scope` 允许集合在 YAML `value_filter`、报工服务、其它域可能各写一份 | **`reason_codes` 为全局原因码唯一真源**；生产报废允许 scope 集合代码唯一常量 = `meta/core/reason_code_ref.py::PRODUCTION_SCRAP_SCOPES`，schema YAML 的 `value_filter.scope__in` 必须与之相等并有断言；其它服务禁止再手写 `in` 判断；业务表只存 code 快照（弱引用，不建 FK） |
-| S4 | 排队时间可能被复制到 `work_definition_item_requirement` / `production_task` / 资源产能字段 | **`work_definition_operation.min_queue_minutes/max_queue_minutes` 是排队约束唯一主数据**；`work_order_operation` 仅存创建时快照；报工只读快照；需求表、资源产能、任务表不新增 queue 字段；快照算法只在 `production_definition_snapshot`，执行判定只在 `production_reporting_service` |
+| S4 | 排队时间可能被复制到 `work_definition_item_requirement` / `production_task` / 资源产能字段 | **`work_definition_operation.min_queue_minutes/max_queue_minutes` 是排队约束唯一主数据**；`work_order_operation` 仅存创建时快照；报工只读快照；需求表、资源产能、任务表不新增 queue 字段；快照算法只在 `production_reporting_definition_snapshot`，执行判定只在 `production_reporting_service` |
 | S5 | 检验适用性可能同时挂在 `inspection_plan`、`inspection_characteristic`、`process_instruction` 或 `production_task` | **`inspection_plan_line.work_definition_id/operation_id` 为检验计划适用性唯一挂接点**；`inspection_characteristic` 只存特性定义；`production_tasks.inspection_id` 仍只回链 `inspection` 单（弱引用）；resolver 只读不复制特性、不自动建检验单 |
 | S6 | 技能要求/等级在 `operation_resource_requirement` 与 `work_order_operation.required_skill_id` 并存，人员/非人员技能表双轨 | **`operation_resource_requirement` 是技能要求与 `min_level` 主数据真源**；`work_order_operation.required_skill_id` 是执行快照；等级读取唯一经 `skill_holding_adapter`（人员读 `person_skills`、非人员读 `resource_capabilities`）；`validate_assignment` 不得另写等级查询 SQL；`match_resources` 既有 `min_level` 参数语义不变 |
 | S7 | 班次/可用性/停机可能被复制成资源组或设备布尔字段 | **`calendar`/`shift`/`resource_availability` 为可用性唯一真源**（复用 `resource_matching_service` 既有 `resolve_resource_calendar`/`shift_windows_for_date`/`availability_overrides`/`available_minutes`）；`equipment_downtimes` 为停机唯一真源；PE-M7 只组合调用，不新增可用性字段、不重写日期窗口算法 |
@@ -89,7 +89,7 @@
 |---|---|---|
 | M1 | 任务正文只列字段业务表，未要求补齐字段全套元数据（`semantics`/`value_help`/`ui`/`indexes`/`guards`/`ui_view_config`） | 每个扩展字段必须按 §2.1 模板声明完整：类型只取 `FIELD_TYPE_MAP` 合法值；关联显示 `semantics.display`；值帮助 `value_help`；UI `ui` + `ui_view_config`（表单 + 详情；可筛选字段进列表/筛选）；索引同时声明于 YAML `indexes` 与迁移；每个切片执行 `validate_ui_view_config` |
 | M2 | 派生/只读字段与普通可编辑字段混写，易被表单/导入覆盖 | `equipment.calibration_status`、`life_used` 与 `work_order_operation` 的 revision/queue 快照均声明 `semantics.readonly_always: true` + `ui.editable: false`（参照 `equipment.operational_status` 既有投影写法）；快照字段通过服务/拦截器内部写路径填充，普通 CRUD 表单与导入不可改 |
-| M3 | 新字段类型/枚举书写不统一（`number`/`float`、枚举缺 label/color） | 新字段统一 `string/integer/number/boolean/date/datetime`；`min/max_queue_minutes`、`life_limit`、`life_used`、`work_definition_revision` 用 `integer`；`life_warn_pct` 用 `number`；`calibration_due_at` 用 `datetime`；`calibration_status` 用 `string(20)` + `enum_values`（4 个值均带 `label`/`color`）；枚举值不散落在服务中（服务常量仅限 §1.3.1 登记项） |
+| M3 | 新字段类型/枚举书写不统一（`number`/`float`、枚举缺 label/color） | 新字段统一 `string/integer/number/boolean/date/datetime`；`life_limit`、`life_used`、`work_definition_revision` 用 `integer`；`min/max_queue_minutes`（与源字段 `work_definition_operation` 类型一致）、`life_warn_pct` 用 `number`；`calibration_due_at` 用 `datetime`；`calibration_status` 用 `string(20)` + `enum_values`（4 个值均带 `label`/`color`）；枚举值不散落在服务中（服务常量仅限 §1.3.1 登记项） |
 | M4 | `life_uom_id`、`work_definition_id`、`operation_id` 只写“integer”，缺值帮助/关联元数据与 UI 呈现 | 全部按 §2.1 关系/引用字段模板声明 `semantics.display: {type: association, target_type: ..., display_field: ...}` + `value_help` + `ui.widget: select`；`inspection_plan_line.operation_id` 明确指向 `work_definition_operation`（与 `process_instruction.operation_id` 命名/目标一致）；缺字段关系元数据不得进入验收 |
 | M5 | 守卫只在服务代码里描述，schema 未声明或未列 `actions` | 5 个新守卫均须在 `guard_registry.py` 注册、在对应 schema `guards:` 声明 `name` 与 `actions: [crud_create, crud_update]`；测试断言 `_guard_names(schema)` 包含守卫名；独立守卫不新增无意义 `params`，共享参数化守卫才声明 `params` 并测试 |
 | M6 | 既有对象加字段未要求同步 `ui_view_config` 的 list/form/detail 三态 | `equipment` 校准/寿命字段进表单与详情（列表可加 `calibration_status` 列/筛选）；`work_order_operation` 快照字段进详情只读分组（表单可隐藏/只读）；`inspection_plan_line` 两字段进表单/详情“适用范围”分组；`validate_ui_view_config` 纳入每个切片 DoD |
@@ -107,10 +107,10 @@
 | 校准状态实时计算（`overdue`/`due_soon`/`valid`/`not_required`） | `meta/services/equipment_masterdata_service.py::compute_calibration_status` / `resolve_calibration_status` | 依赖当前日期与 30 天窗口，静态 YAML 无法表达；`equipment_calibration_consistency` 只校验字段结构 |
 | 校准状态投影刷新 | `equipment_masterdata_service.refresh_calibration_status` | 批量/写后投影更新，需事务写库；不把派生字段交给 CRUD |
 | 寿命已用累计（`life_used += delta`） | `equipment_masterdata_service.record_life_usage` | 运行累计事务，YAML/守卫无法累加；校验 `delta > 0`，不自动生工单 |
-| 工单工序快照填充与冲突判定（`PRODUCTION_SNAPSHOT_MISMATCH`） | `meta/services/production_definition_snapshot.py::capture_operation_snapshot` | 跨 `work_definitions`/`work_definition_operations`/`work_order_operations` 的创建时快照，需写前拦截器/统一写入口协调 |
-| 排队等待时间计算与报工判定（`PRODUCTION_QUEUE_TIME_BELOW_MIN` / `..._EXCEEDED`） | `production_definition_snapshot.queue_wait_minutes`（纯计算）+ `production_reporting_service._assert_queue_time`（规则判定） | 依赖前序 `tasks.finished_at` 与当前 `tasks.started_at`，属时序/聚合逻辑；定义字段不变量仍由 `work_definition_operation_queue_window` 守卫承担 |
+| 工单工序快照填充与冲突判定（`PRODUCTION_SNAPSHOT_MISMATCH`） | `meta/services/production_reporting_definition_snapshot.py::capture_operation_snapshot` | 跨 `work_definitions`/`work_definition_operations`/`work_order_operations` 的创建时快照，需写前拦截器/统一写入口协调 |
+| 排队等待时间计算与报工判定（`PRODUCTION_QUEUE_TIME_BELOW_MIN` / `..._EXCEEDED`） | `production_reporting_definition_snapshot.queue_wait_minutes`（纯计算）+ `production_reporting_service._assert_queue_time`（规则判定） | 依赖前序 `tasks.finished_at` 与当前 `tasks.started_at`，属时序/聚合逻辑；定义字段不变量仍由 `work_definition_operation_queue_window` 守卫承担 |
 | 派工校验组合（技能等级 warning/block、设备校准/寿命、可用性、停机） | `meta/services/resource_matching_service.py::validate_assignment`（及薄包装/BO 写前拦截器） | 读取分配时点、技能有效期、设备投影与班次/停机多表条件；禁止在 `work_order_service`、UI、报表各写一份 |
-| 检验计划按工序解析（approved 过滤、工序级/定义级拆分） | `meta/services/inspection_plan_resolver.py::resolve_plan_lines_for_operation` | 只读跨表聚合/排序算法，无存储对象；不改变检验单域事务 |
+| 检验计划按工序解析（approved 过滤、工序级/定义级拆分） | `meta/services/work_definition_inspection_resolver.py::resolve_plan_lines_for_operation` | 只读跨表聚合/排序算法，无存储对象；不改变检验单域事务 |
 | 设备停机重叠判定 | `resource_matching_service.validate_assignment` 内的 PE-M7 分支 | 依赖分配入参 `planned_start/planned_end` 与 `equipment_downtimes.start_at/end_at`；不在 `equipment`/`resource_group` 复制停机字段 |
 | 5 个 YAML 守卫（`equipment_calibration_consistency`、`equipment_life_consistency`、`work_definition_operation_queue_window`、`inspection_plan_line_operation_same_definition`、`process_instruction_parameter_consistency`） | `meta/core/guard_registry.py` + 各 schema `guards` 声明 | **属于元数据声明的守卫，不是服务例外**；列出以明确禁止把这些校验再写进服务 |
 
@@ -202,8 +202,8 @@
     fieldGroupPosition: 10
 ```
 - **字段类型约束**：只用 `meta/core/yaml_loader.py::FIELD_TYPE_MAP` 合法值（`string/integer/number/boolean/date/datetime/text/json`）；本规格所有新数值字段：
-  - `integer`：`min_queue_minutes`、`max_queue_minutes`、`work_definition_revision`、`life_limit`、`life_used`；
-  - `number`：`life_warn_pct`；
+  - `integer`：`work_definition_revision`、`life_limit`、`life_used`；
+  - `number`：`min_queue_minutes`、`max_queue_minutes`（与源字段类型一致）、`life_warn_pct`；
   - `datetime`：`calibration_due_at`；
   - `string`：`calibration_status`（`max_length: 20` + 枚举带 `label/color`）。
 - **关系/外键策略**：
@@ -276,7 +276,7 @@
 |---|---|---|---|
 | `spec-mes-masterdata-2026-11-24.md` | 头部状态 + §8 + §16 分期 + 任务表 T7 | `operation_parameter` 不再新建，标记“已被 `process_instruction` 取代”；字段映射见 PE-M5；`operation_parameters` 不进租户表 | PE-M5 |
 | 同上 | §9（`inspection_plan_line` 扩展） | P2 字段已由 PE-M4 落地；字段名 `work_definition_id` / `operation_id` 保持不变；说明为弱引用非强制 FK | PE-M4 |
-| 同上 | §10（`equipment` 扩展）+ §14.14 SS14 + §15 MD-G15/G19/G20 + §16 | 校准/寿命字段与 3 条守卫由 PE-M2 落地；`calibration_status` 判定窗口 30 天、到期当天按 `valid`；`life_used` 仅服务累加 | PE-M2 |
+| 同上 | §10（`equipment` 扩展）+ §14.14 SS14 + §15 MD-G15/G19/G20 + §16 | 校准/寿命字段与 2 个字段一致性守卫由 PE-M2 落地；`calibration_status` 判定窗口 30 天、到期当天按 `due_soon`（仅 `due < as_of` 为 `overdue`）；`life_used` 仅服务累加 | PE-M2 |
 | 同上 | §3（工序排队时间）+ §15 MD-G12 + §16 | `min/max_queue_minutes` 字段已存在，PE-M3 补 MD-G12 守卫、`work_order_operation` 快照与报工排队校验 | PE-M3 |
 | `research-mes-masterdata-2026-11-24.md` | 待决问题（参数目录 vs `process_instruction`） | 裁定：`process_instruction` 唯一真源，不建 `operation_parameter`；更新结论注记 | PE-M5 |
 | 同上 | 待决问题（工单 revision 快照） | 裁定：`work_order_operation.work_definition_revision` 单标量快照，不复制工序；由 PE-M3 落地 | PE-M3 |
@@ -289,7 +289,7 @@
   - `resource_matching` 分配窗口日期沿用现有 `_normalize_datetime`/`_normalize_date`，不新写正则。
 - 排队等待分钟纯函数：
   ```python
-  # meta/services/production_definition_snapshot.py
+  # meta/services/production_reporting_definition_snapshot.py
   def queue_wait_minutes(previous_finished_at, started_at) -> Optional[float]
   ```
   - 支持 ISO datetime/日期时间字符串解析；任一为空/解析失败返回 `None`（调用方 fail-open 跳过）。
@@ -300,8 +300,8 @@
 
 - `meta/core/reason_code_ref.py`：原因码有效性/scope 常量；PE-M1 创建，禁止其它模块复制 scope/active 查询。
 - `meta/services/equipment_masterdata_service.py`：PE-M2 创建；校验/状态/寿命/派工状态读取；PE-M6 只调用它。
-- `meta/services/production_definition_snapshot.py`：PE-M3 创建；快照填充 + `queue_wait_minutes` 纯函数。
-- `meta/services/inspection_plan_resolver.py`：PE-M4 创建；只读解析。
+- `meta/services/production_reporting_definition_snapshot.py`：PE-M3 创建；快照填充 + `queue_wait_minutes` 纯函数。
+- `meta/services/work_definition_inspection_resolver.py`：PE-M4 创建；只读解析。
 - `meta/services/resource_matching_service.py`：既有文件；PE-M6/PE-M7 只增量加强 `validate_assignment`，不另建 `assignment_validator.py`。
 - 新增服务命名遵循现有分层模式，不得修改 `layering_baseline.json`；`core` 模块不得反向 import `services`（`reason_code_ref` 保持纯 core 查询/常量）。
 
@@ -435,7 +435,7 @@
 **测试**
 - schema/元数据：字段类型/nullable/enum/readonly、`equipment.life_uom_id` 关联元数据、`ui_view_config` 表单/详情/列表筛选包含新字段；`validate_ui_view_config` 通过；生成 DDL 含新列/索引。
 - 守卫：非 TOOL/METER 填校准字段被拒；due_at/status 组合；life_limit 非正、缺 uom、错误 uom 组、warn_pct 越界；合法 TOOL/METER 通过；缺表 fail-open；YAML `guards` 声明含两个守卫名与 actions。
-- 服务：`compute_calibration_status` 边界（到期当天=`valid`，仅 `due < as_of` 为 `overdue`；`due_soon` 含 0..30 天）；刷新写回；寿命累计、预警/超限标志；无设备资源不阻断。
+- 服务：`compute_calibration_status` 边界（`due < as_of` 为 `overdue`；`due_soon` 含 0..30 天，到期当天=`due_soon`；超过 30 天为 `valid`）；刷新写回；寿命累计、预警/超限标志；无设备资源不阻断。纯逻辑与租户查询在 `meta/core/equipment_state.py`，`equipment_masterdata_service` 服务入口转出（避免 L1 `resource_matching_service` 跨层 import L3）；存储投影字段名 `calibration_status` 与枚举值沿用 `equipment.yaml`。
 - 迁移：幂等/verify/回滚、列与索引与 `generated_schema.sql` 一致、PG shim 入口可调用。
 
 ---
@@ -447,7 +447,7 @@
 **范围**
 - `meta/schemas/work_definition_operation.yaml`（补守卫声明）
 - `meta/schemas/work_order_operation.yaml`（新增 3 字段 + 元数据 + UI）
-- 新 `meta/services/production_definition_snapshot.py`
+- 新 `meta/services/production_reporting_definition_snapshot.py`
 - `meta/core/guard_registry.py`（`work_definition_operation_queue_window`）
 - `meta/services/production_reporting_service.py`（排队校验）
 - 迁移 `v621__work_order_operation_snapshot.py`
@@ -461,12 +461,12 @@
    - 仅填一侧边界时只校验对应一侧；全空直接通过。
 2. `work_order_operation` 新增（全部 nullable，元数据 M1/M2/M3/M6）：
    - `work_definition_revision` integer：来源 `work_definition.revision` 快照；只读展示，不随定义后续修订变化。
-   - `min_queue_minutes` integer：来源工序最小排队分钟快照；`constraints.numeric_range gte: 0`。
-   - `max_queue_minutes` integer：来源工序最大排队分钟快照；`constraints.numeric_range gte: 0`。
+   - `min_queue_minutes` number：来源工序最小排队分钟快照（与 `work_definition_operation` 源字段类型一致）；`constraints.numeric_range gte: 0`。
+   - `max_queue_minutes` number：来源工序最大排队分钟快照（与源字段类型一致）；`constraints.numeric_range gte: 0`。
    - 三字段均声明 `semantics.readonly_always: true` + `ui.editable: false`（M2），加入 `ui_view_config` 详情“定义溯源/快照”只读分组（表单可不展示/只读）；不改 `business_key`。
    - 不新增物理外键/索引（仅随工单查询，已有 `work_order_id` 索引）；快照不写入 `production_task` / `work_definition_item_requirement`（SSOT S4）；存量记录为空表示手工步骤/历史数据。
 
-**快照服务** `meta/services/production_definition_snapshot.py`
+**快照服务** `meta/services/production_reporting_definition_snapshot.py`
 - 接口：
   ```python
   def capture_operation_snapshot(ds, payload: dict) -> dict:
@@ -480,7 +480,7 @@
     - `min_queue_minutes` / `max_queue_minutes` = 工序对应字段
     - `work_definition_id` 为空时回填父定义 id；若显式传入且与工序父定义不一致 → 抛 `PRODUCTION_SNAPSHOT_MISMATCH`
   - 若 payload 显式传入非空的 `work_definition_revision` / queue 快照且与定义不同 → 抛 `PRODUCTION_SNAPSHOT_MISMATCH`。
-- 接入：在 `work_order_operation` 创建/更新写入口（BO 写前拦截器或服务入口，参照 `resource_capability_guard.ResourceCapabilityGuardInterceptor` 模式）调用 `capture_operation_snapshot`，仅填充空值/校验一致性；**写入后不再随定义变更自动重算**；手工步骤不填。若平台无统一 BO 写入口可用，必须在 `meta/services/production_definition_snapshot.py` 暴露 create helper 并由创建路径调用，禁止散落重复逻辑。
+- 接入：在 `work_order_operation` 创建/更新写入口（BO 写前拦截器或服务入口，参照 `resource_capability_guard.ResourceCapabilityGuardInterceptor` 模式）调用 `capture_operation_snapshot`，仅填充空值/校验一致性；**写入后不再随定义变更自动重算**；手工步骤不填。若平台无统一 BO 写入口可用，必须在 `meta/services/production_reporting_definition_snapshot.py` 暴露 create helper 并由创建路径调用，禁止散落重复逻辑。
 - 同一模块同时提供 §2.6 的 `queue_wait_minutes(previous_finished_at, started_at)` 纯函数（唯一实现）。
 
 **报工排队校验**（`production_reporting_service`）
@@ -490,7 +490,7 @@
   - 前序工序：复用既有 `_assert_sequence` 的工序顺序解析（`work_definition_sequence` / `seq` 兼容口径）；取前序工序下所有生产任务 `finished_at` 的最大值；
   - 当前开始时间：`tasks.started_at` 若已存在，否则 `MetaRepository.now()`；
   - 任一时刻缺失 / 前序未完成 / 前序任务不存在 / 解析失败 → **fail-open 跳过**。
-- 计算：调用 `production_definition_snapshot.queue_wait_minutes(prev_finish, start)`，`None` 则跳过；不在报工服务内另写 datetime 解析（§2.6）。
+- 计算：调用 `production_reporting_definition_snapshot.queue_wait_minutes(prev_finish, start)`，`None` 则跳过；不在报工服务内另写 datetime 解析（§2.6）。
   - `min_queue_minutes` 非空且 `wait_minutes < min` → 抛 `InventoryError` code `PRODUCTION_QUEUE_TIME_BELOW_MIN`。
   - `max_queue_minutes` 非空且 `wait_minutes > max` → 抛 `InventoryError` code `PRODUCTION_QUEUE_TIME_EXCEEDED`。
   - 两错误加入 `asset_rule_codes.RULES`（block + trace），details 含 `{task_id, operation_id, wait_minutes, min_queue_minutes, max_queue_minutes}`。
@@ -514,7 +514,7 @@
 **范围**
 - `meta/schemas/inspection_plan_line.yaml`
 - `meta/core/guard_registry.py`（`inspection_plan_line_operation_same_definition`）
-- 新 `meta/services/inspection_plan_resolver.py`
+- 新 `meta/services/work_definition_inspection_resolver.py`
 - 迁移 `v622__inspection_plan_line_operation_binding.py`
 - 测试
 
@@ -538,7 +538,7 @@
   - 查 `work_definition_operations`，该工序必须存在且其 `work_definition_id` 等于本行 `work_definition_id`，否则 block。
 - 相关表缺失时 fail-open；仅 `work_definition_id` 非空、`operation_id` 空 → 通过。
 
-**读取服务** `meta/services/inspection_plan_resolver.py`
+**读取服务** `meta/services/work_definition_inspection_resolver.py`
 ```python
 def resolve_plan_lines_for_operation(ds, work_definition_operation_id) -> dict:
     # {
@@ -744,7 +744,7 @@ def resolve_plan_lines_for_operation(ds, work_definition_operation_id) -> dict:
 1. **旧测试夹具影响**：PE-M1 严格校验后，若测试夹具使用任意字符串报废原因会失败；必须改为允许 scope 的已存在 code 或保留无表 fail-open 场景，不能通过删校验规避。
 2. **`process_instruction` 既有数据**：PE-M5 守卫可能暴露历史/测试中 `instruction_kind='text'` 却带参数字段的行；实施时先跑 `test_mes_masterdata` 与 routing/measurement 相关测试定位并修正夹具，不改存量真实数据。
 3. **快照写入入口**：若平台对 `work_order_operation` 无统一 service 创建路径，需通过 BO 写前拦截器接入；若拦截器无法可靠区分创建/更新，确保“更新不覆盖已有非空快照，仅当来源工序变化时重算”，并有测试。
-4. **日期语义**：`overdue` 以自然日 `due_date < as_of` 判断，到期当天为 `valid`；`due_soon` 含当天至 +30 天。测试固定日期，避免依赖系统时钟。
+4. **日期语义**：`overdue` 以自然日 `due_date < as_of` 判断；`due_soon` 含当天至 +30 天（到期当天为 `due_soon`）；超过 30 天为 `valid`。测试固定日期，避免依赖系统时钟。
 5. **生命周期投影**：`equipment.calibration_status` 存量投影可能过期；所有派工判断必须调用实时 `compute/resolve_calibration_status`，不得只读存储字段。`refresh_calibration_status` 仅用于列表/报表投影。
 6. **未自动建检验单**：PE-M4 只解决主数据挂接与解析，不改变质量检验单生成流程；后续若需“报工自动按工序建检验单”，另立质量域 spec。
 7. **批次谱系/报工冲销/实际工时**：属于生产执行规则模型 P2，不在本规格，避免与主数据变更混提。

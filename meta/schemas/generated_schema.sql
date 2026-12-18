@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 15:09:46.374954
+-- 生成时间: 2026-12-18 18:13:27.195534
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4374,6 +4374,12 @@ CREATE TABLE IF NOT EXISTS equipment (
     service_end DATETIME,
     retirement_date DATETIME,
     retirement_reason VARCHAR(200),
+    calibration_due_at DATETIME,
+    calibration_status VARCHAR(20) CHECK (calibration_status IN ('not_required', 'valid', 'due_soon', 'overdue')),
+    life_limit INTEGER,
+    life_uom_id INTEGER,
+    life_warn_pct REAL DEFAULT 80,
+    life_used INTEGER DEFAULT 0,
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -5695,6 +5701,8 @@ CREATE TABLE IF NOT EXISTS inspection_plan_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plan_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
+    work_definition_id INTEGER,
+    operation_id INTEGER,
     characteristic_id INTEGER NOT NULL,
     target_value VARCHAR(80),
     lower_limit REAL,
@@ -13915,6 +13923,9 @@ CREATE TABLE IF NOT EXISTS work_order_operations (
     qty_subcontracted REAL NOT NULL DEFAULT 0,
     qty_sent REAL NOT NULL DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed', 'cancelled')),
+    work_definition_revision INTEGER,
+    min_queue_minutes REAL,
+    max_queue_minutes REAL,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -15394,6 +15405,7 @@ CREATE INDEX IF NOT EXISTS ix_equipment_parent ON equipment(parent_equipment_id)
 CREATE INDEX IF NOT EXISTS ix_equipment_location ON equipment(location_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_receipt_card ON equipment(tenant_id, source_receipt_line_id, card_seq)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_issue_card ON equipment(tenant_id, source_inventory_txn_id, card_seq)
+CREATE INDEX IF NOT EXISTS idx_equipment_calibration_due ON equipment(calibration_due_at)
 CREATE INDEX IF NOT EXISTS idx_equipment_name ON equipment(name)
 CREATE INDEX IF NOT EXISTS idx_equipment_tenant ON equipment(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_uid ON equipment(uid)
@@ -15818,6 +15830,7 @@ CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_uom_id ON inspection_plan_l
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_no ON inspection_plan_lines(tenant_id, plan_id, line_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_characteristic ON inspection_plan_lines(tenant_id, plan_id, characteristic_id)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_line_characteristic ON inspection_plan_lines(characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_line_definition_op ON inspection_plan_lines(work_definition_id, operation_id)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_tenant ON inspection_plan_lines(tenant_id)
 
 -- Indexes for 集成连接

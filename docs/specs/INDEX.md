@@ -208,7 +208,7 @@
 - [WMS 主数据与基础数据深化设计](spec-wms-masterdata-foundation-2026-11-23.md) · 432 行 · 2026-11-25
 - [WMS 域模型综合设计：对象 / 关系 / 流程](spec-wms-domain-model-synthesis-2026-11-23.md) · 486 行 · 2026-11-25
 - [G15 P2 任务分解：销售订单任务轴 + 结构基线](spec-project-g15-eto-P2-tasks.md) — 已实施（2026-11- · 182 行 · 2026-11-25
-- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 778 行 · 2026-11-25
+- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 787 行 · 2026-11-25
 - [资产 P0 收口 Spec：B1 只读创建口拦截 + P0-8b 通用领料出库单](spec-asset-p0-8b-inventory-issue-2026-11-23.md) — draft(is_ini · 210 行 · 2026-11-25
 - [作业层二次头部产品研究（TS 项裁决建议）](research-work-execution-secondpass-2026-11-25.md) · 205 行 · 2026-11-25
 - [头部产品作业执行模型校准：生产 / 服务 / 包装 / 质检](research-work-execution-leaders-2026-11-23.md) · 156 行 · 2026-11-25

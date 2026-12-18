@@ -220,6 +220,9 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [ROUTING P4b 2026-11-02] 过程指令守卫（P55）。
     from meta.services.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
     bo_framework.register_interceptor(ProcessInstructionGuardInterceptor())
+    # [MES PE-M3 2026-12-18] 工单工序工艺快照（P56）。
+    from meta.services.production_reporting_definition_snapshot import ProductionSnapshotInterceptor
+    bo_framework.register_interceptor(ProductionSnapshotInterceptor())
     # [ROUTING P4c 2026-11-03] 批次守卫（P56）。
     from meta.services.batch_guard_interceptor import BatchGuardInterceptor
     bo_framework.register_interceptor(BatchGuardInterceptor())

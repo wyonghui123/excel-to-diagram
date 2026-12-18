@@ -125,6 +125,6 @@
 ## 7. 待决
 
 1. `resource_group.group_type` 现有枚举是否已含 work_center / line / cell？若缺，补枚举即可，不建表。
-2. 工单是否强制存 `work_definition.revision` 快照？（建议强制）
-3. 参数目录 P2 建，还是先用 `process_instruction` 文本过渡？
+2. 工单是否强制存 `work_definition.revision` 快照？（**2026-12-18 裁定**：`work_order_operation.work_definition_revision` 单标量快照，PE-M3 已落地，不复制工序）
+3. 参数目录 P2 建，还是先用 `process_instruction` 文本过渡？（**2026-12-18 裁定**：`process_instruction(instruction_kind='parameter')` 为唯一真源，不新建 `operation_parameter`，PE-M5）
 4. SAP DM 官方主数据页待补取证。

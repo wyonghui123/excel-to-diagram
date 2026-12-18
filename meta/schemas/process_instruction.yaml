@@ -484,6 +484,11 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+guards:
+  # PE-M5：形态/参数矩阵（规则唯一实现 meta/core/process_instruction_rules.py）
+  - name: process_instruction_parameter_consistency
+    actions: [crud_create, crud_update]
+
 indexes:
   - fields: [operation_id, seq]
     unique: true
