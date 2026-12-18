@@ -148,6 +148,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [SKILLS 2026-12-17] 资源能力写入守卫（方案 A：人员/外部资源改走 person_skills）。
     from meta.services.resource_capability_guard import ResourceCapabilityGuardInterceptor
     bo_framework.register_interceptor(ResourceCapabilityGuardInterceptor())
+    # [WM 主数据 MD-F2 2026-12-18] location.check_digit 派生重算（优先级 46）。
+    from meta.services.location_check_digit_interceptor import (
+        LocationCheckDigitInterceptor,
+    )
+    bo_framework.register_interceptor(LocationCheckDigitInterceptor())
     # [TYPE_DEF 2026-10-25] 类型字典守卫（P47）。
     from meta.services.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
     bo_framework.register_interceptor(TypeDefinitionGuardInterceptor())

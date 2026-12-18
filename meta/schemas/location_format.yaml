@@ -261,3 +261,23 @@ category_config:
   update_permission: location_format:update
   delete_permission: location_format:delete
   owner_auto_permission: false
+
+actions:
+  - id: location_format_preview_generate
+    name: 预览生成库位编码
+    type: action
+    method: POST
+    path: "/api/v2/action/location_format.preview_generate"
+    description: "按编码格式模板渲染候选编码（纯预览，不落库）"
+    action_ref: location_format.preview_generate
+    authorization:
+      permission: location:create
+
+action_runtime:
+  - action_ref: location_format.preview_generate
+    handler: meta.services.location_masterdata_service:location_format_preview_generate_action_handler
+    description: "编码格式模板渲染预览"
+    reason: "分段取值校验/补位/拼接需服务层统一实现"
+    permission: location:create
+    governance: none
+    idempotent: true
