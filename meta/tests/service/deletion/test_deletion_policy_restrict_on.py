@@ -25,7 +25,6 @@ from meta.core.models import (
     MetaObject, MetaField, MetaAction, FieldType, ActionType,
 )
 from meta.core.rule_executor import RuleEngine
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.yaml_loader import RestrictRule, DeletionPolicy
 from meta.core.table_name_validator import register_table_name
 from meta.tests.shared.db_schema import create_audit_logs
@@ -33,11 +32,17 @@ from meta.tests.shared.db_schema import create_audit_logs
 
 # ---- Fixtures (module-scoped: connection pool + table 共享，避免跨连接 schema 不可见) ----
 
-@pytest.fixture(scope='module')
-def ds(tmp_path_factory):
-    data_source = SQLiteAdapter()
-    db_path = tmp_path_factory.mktemp("test_restrict_policy") / "test.db"
-    data_source.connect(path=str(db_path))
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
 
     create_audit_logs(data_source)
 
@@ -66,7 +71,7 @@ def ds(tmp_path_factory):
     data_source.disconnect()
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture
 def executor(ds):
     rule_engine = RuleEngine(ds)
     return ActionExecutor(ds, rule_engine, audit_enabled=False)

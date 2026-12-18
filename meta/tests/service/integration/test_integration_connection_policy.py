@@ -68,6 +68,13 @@ def _payload(**overrides):
     return data
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture
 def service():
     original = dict(registry._objects)
@@ -79,11 +86,8 @@ def service():
         table_name='conn_policy_lines_table', exchangeable=True,
         document_profile=MetaDocumentProfile(line_object='conn_policy_line')))
 
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    path = db_file.name
-    db_file.close()
-    adapter = SQLiteAdapter()
-    adapter.connect(path=path)
+    from meta.tests import test_db_support as _tds
+    adapter = _tds.new_compat_conn()
     for statement in _DDL.strip().split(';'):
         if statement.strip():
             adapter.execute(statement)
@@ -92,11 +96,7 @@ def service():
         yield IntegrationConnectionService(adapter)
     finally:
         registry._objects = original
-        adapter.disconnect()
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        adapter.close()
 
 
 def _assert_invalid(svc, policy):

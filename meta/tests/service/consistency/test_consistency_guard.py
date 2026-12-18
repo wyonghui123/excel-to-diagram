@@ -1,6 +1,13 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造一致性守卫测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.integration
 
 # -*- coding: utf-8 -*-
@@ -34,12 +41,9 @@ class TestWriteGuardIntegration:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_consistency.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         
@@ -246,12 +250,9 @@ class TestCascadeGuardIntegration:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_consistency.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         
@@ -404,12 +405,9 @@ class TestRedundancyAuditor:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_consistency.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         

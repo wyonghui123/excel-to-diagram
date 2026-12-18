@@ -41,16 +41,22 @@ DDL = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 @pytest.fixture()
 def ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests import test_db_support as _tds
 
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'attribute_provider.db'))
+    adapter = _tds.new_compat_conn()
     for ddl in DDL:
         adapter.execute(ddl)
     yield adapter
-    adapter.disconnect()
+    adapter.close()
 
 
 def _definition(ds, code, *, tenant_id=0, data_type='string', status='active',
@@ -187,16 +193,15 @@ class TestDefinitions:
         assert result['1']['x']['source'] == SOURCE_MISSING
 
     def test_missing_table_returns_missing(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        adapter = SQLiteAdapter()
-        adapter.connect(path=str(tmp_path / 'empty.db'))
+        adapter = _tds.new_compat_conn()
         try:
             entry = AttributeProvider(adapter).resolve(
                 'item', [100], ['color'])['100']['color']
             assert entry['source'] == SOURCE_MISSING
         finally:
-            adapter.disconnect()
+            adapter.close()
 
     def test_missing_value_row_is_missing(self, ds):
         definition_id = _definition(ds, 'color', revision=2)
@@ -241,13 +246,12 @@ class TestCache:
             '100']['color']['value'] == 'blue'
 
     def test_cache_is_isolated_per_data_source(self, ds, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
         definition_id = _definition(ds, 'color')
         _item_value(ds, 100, definition_id, 'color', 'red')
 
-        other = SQLiteAdapter()
-        other.connect(path=str(tmp_path / 'other.db'))
+        other = _tds.new_compat_conn()
         for ddl in DDL:
             other.execute(ddl)
         try:
@@ -256,7 +260,7 @@ class TestCache:
             assert AttributeProvider(other).resolve(
                 'item', [100], ['color'])['100']['color']['source'] == SOURCE_MISSING
         finally:
-            other.disconnect()
+            other.close()
 
 
 # ----------------------------------------------------------------------
@@ -302,11 +306,10 @@ class TestAvailableVariables:
         assert variables[0]['tenant_id'] == 5
 
     def test_missing_tables_return_empty(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        adapter = SQLiteAdapter()
-        adapter.connect(path=str(tmp_path / 'no_scopes.db'))
+        adapter = _tds.new_compat_conn()
         try:
             assert AttributeProvider(adapter).available_variables('item') == []
         finally:
-            adapter.disconnect()
+            adapter.close()

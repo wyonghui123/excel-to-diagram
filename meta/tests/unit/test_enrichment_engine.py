@@ -1,5 +1,12 @@
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 # -*- coding: utf-8 -*-
@@ -32,12 +39,9 @@ class TestEnrichmentEngineBasic:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
         
-        self.ds = SQLiteAdapter()
-        # v3.13+ 使用 tmp_path 替代 :memory:
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         
@@ -191,11 +195,9 @@ class TestEnrichmentEngineCache:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
         
-        self.ds = SQLiteAdapter()
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         
@@ -271,11 +273,9 @@ class TestEnrichmentEngineRelationship:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
         
-        self.ds = SQLiteAdapter()
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         
@@ -422,12 +422,9 @@ class TestEnrichmentEngineBusinessObjectIdFields:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库并插入层级数据"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ 使用 tmp_path 替代 :memory:
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
 
         self._create_full_hierarchy()
 
@@ -577,12 +574,9 @@ class TestEnrichmentEngineErrorHandling:
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
         """每个测试前创建临时数据库"""
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_enrichment.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
 
         self._create_minimal_tables()
         redundancy_registry.build_from_registry()
@@ -665,12 +659,9 @@ class TestEnrichmentEngineServiceModuleIdFields:
 
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ 使用 tmp_path 替代 :memory:
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
 
         self._create_hierarchy_tables()
 

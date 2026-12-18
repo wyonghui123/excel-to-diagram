@@ -43,7 +43,6 @@ from meta.core.models import (
     MetaObject, MetaField, MetaAction, FieldType, ActionType,
 )
 from meta.core.rule_executor import RuleEngine
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.yaml_loader import RestrictRule, DeletionPolicy, DeletabilityConfig
 from meta.core.table_name_validator import register_table_name
 from meta.tests.shared.db_schema import create_audit_logs
@@ -51,11 +50,17 @@ from meta.tests.shared.db_schema import create_audit_logs
 
 # ---- Fixtures (复用 test_deletion_policy_restrict_on 的模式) ----
 
-@pytest.fixture(scope='module')
-def ds(tmp_path_factory):
-    data_source = SQLiteAdapter()
-    db_path = tmp_path_factory.mktemp("test_blocked_audit") / "test.db"
-    data_source.connect(path=str(db_path))
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
 
     # audit_logs 表 (即便 spy 不写, 也建出来避免日志告警)
     create_audit_logs(data_source)

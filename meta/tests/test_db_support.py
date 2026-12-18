@@ -896,6 +896,23 @@ class _AdapterCompatConnection:
         cols = [d[0] for d in (getattr(cur, 'description', None) or ())]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
 
+    def insert(self, table_name, data):
+        """兼容 sqlite3 异常语义：PG 完整性错误归一为 sqlite3.IntegrityError。"""
+        try:
+            return self._adapter.insert(table_name, data)
+        except Exception as exc:  # noqa: BLE001
+            if str(getattr(exc, 'pgcode', '') or '').startswith('23'):
+                raise sqlite3.IntegrityError(str(exc)) from exc
+            raise
+
+    def update(self, table_name, record_id, data):
+        try:
+            return self._adapter.update(table_name, record_id, data)
+        except Exception as exc:  # noqa: BLE001
+            if str(getattr(exc, 'pgcode', '') or '').startswith('23'):
+                raise sqlite3.IntegrityError(str(exc)) from exc
+            raise
+
     def _sync_identity_after_explicit_id(self, sql):
         """PG 显式写 id 的 INSERT 不推进 identity 序列，补一次 setval。"""
         m = _PG_INSERT_COLS_RE.match(sql or '')

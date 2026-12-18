@@ -1,5 +1,12 @@
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.integration
 
 # -*- coding: utf-8 -*-
@@ -34,12 +41,9 @@ class TestAggregateRefreshOnCreate:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_refresh.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         self._insert_hierarchy()
@@ -159,12 +163,9 @@ class TestAggregateRefreshOnUpdate:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_refresh.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         self._insert_hierarchy()
@@ -279,12 +280,9 @@ class TestAggregateRefreshViaChangeNotification:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_refresh.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         

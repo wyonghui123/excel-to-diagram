@@ -1,11 +1,18 @@
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.integration
 
 import pytest
 from datetime import datetime
 from meta.core.action_executor import PseudoVariableResolver, ActionExecutor
-from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests import test_db_support as _tds
 from meta.core.schema_generator import SchemaGenerator
 
 
@@ -71,9 +78,7 @@ def _create_domains_table(adapter, domain):
 
 class TestAutoFillIntegration:
     def test_auto_fill_on_create(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         domain = get_meta_object('domain')
@@ -97,9 +102,7 @@ class TestAutoFillIntegration:
         adapter.disconnect()
 
     def test_auto_fill_on_update(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test_update.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         domain = get_meta_object('domain')
@@ -133,9 +136,7 @@ class TestAutoFillIntegration:
 
 class TestAutoFillUserIntegration:
     def test_created_by_filled_with_username(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test_user.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         domain = get_meta_object('domain')
@@ -160,9 +161,7 @@ class TestAutoFillUserIntegration:
         adapter.disconnect()
 
     def test_updated_by_changes_on_update(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test_user_update.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         domain = get_meta_object('domain')
@@ -198,9 +197,7 @@ class TestAutoFillUserIntegration:
 class TestProductAutoFill:
     def test_product_auto_fill_on_create(self, tmp_path):
         try:
-            adapter = SQLiteAdapter()
-            db_path = str(tmp_path / 'test_product.db')
-            adapter.connect(path=db_path)
+            adapter = _tds.new_compat_conn()
 
             from meta import get_meta_object
             product = get_meta_object('product')
@@ -232,9 +229,7 @@ class TestProductAutoFill:
 
 class TestVersionAutoFill:
     def test_version_auto_fill_on_create(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test_version.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         version = get_meta_object('version')
@@ -262,9 +257,7 @@ class TestVersionAutoFill:
 class TestAnnotationAutoFill:
     def test_annotation_auto_fill_on_create(self, tmp_path):
         try:
-            adapter = SQLiteAdapter()
-            db_path = str(tmp_path / 'test_annotation.db')
-            adapter.connect(path=db_path)
+            adapter = _tds.new_compat_conn()
 
             from meta import get_meta_object
             annotation = get_meta_object('annotation')
@@ -296,9 +289,7 @@ class TestAnnotationAutoFill:
             pytest.fail(f"Pseudo variable auto-fill skipped: {e}")
 
     def test_annotation_auto_fill_on_update(self, tmp_path):
-        adapter = SQLiteAdapter()
-        db_path = str(tmp_path / 'test_annotation_update.db')
-        adapter.connect(path=db_path)
+        adapter = _tds.new_compat_conn()
 
         from meta import get_meta_object
         annotation = get_meta_object('annotation')

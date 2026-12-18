@@ -24,6 +24,8 @@ import logging
 import re
 import threading
 import time
+import uuid
+import weakref
 from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.coercion import as_int
@@ -58,7 +60,23 @@ _MAX_CACHE_ENTRIES = 512
 _CACHE: 'OrderedDict[Tuple, Tuple[float, Dict[str, Any]]]' = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 #: (ds_token, table) → 列名集合；表结构不随运行期变化，长 TTL 即可
-_COLUMNS_CACHE: Dict[Tuple[int, str], Tuple[float, frozenset]] = {}
+_COLUMNS_CACHE: Dict[Tuple[str, str], Tuple[float, frozenset]] = {}
+
+#: 数据源 → 稳定缓存令牌：用弱引用映射避免 id() 复用导致跨数据源串缓存
+_DS_TOKENS: 'weakref.WeakKeyDictionary[Any, str]' = weakref.WeakKeyDictionary()
+_DS_TOKENS_LOCK = threading.Lock()
+
+
+def _ds_token(ds: Any) -> str:
+    try:
+        with _DS_TOKENS_LOCK:
+            token = _DS_TOKENS.get(ds)
+            if token is None:
+                token = uuid.uuid4().hex
+                _DS_TOKENS[ds] = token
+            return token
+    except TypeError:  # 不支持弱引用/哈希的数据源退回对象 id
+        return 'id:%d' % id(ds)
 
 #: promotion 落表后的物理列查询只接受安全标识符（防注入）
 _SAFE_IDENTIFIER = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -172,7 +190,7 @@ class AttributeProvider:
         if VALUE_TABLES.get(object_type) is None or self.ds is None:
             return empty
 
-        key = (id(self.ds), app, tenant, object_type, ids, code_list, org_id)
+        key = (_ds_token(self.ds), app, tenant, object_type, ids, code_list, org_id)
         cached = _cache_get(key)
         if cached is not None:
             return copy.deepcopy(cached)
@@ -429,7 +447,7 @@ class AttributeProvider:
         return self.ds.query(sql, params) or []
 
     def _table_columns(self, table: str) -> frozenset:
-        key = (id(self.ds), table)
+        key = (_ds_token(self.ds), table)
         now = time.time()
         cached = _COLUMNS_CACHE.get(key)
         if cached is not None and cached[0] > now:

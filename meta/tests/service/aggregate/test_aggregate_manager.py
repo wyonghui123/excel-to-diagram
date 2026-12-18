@@ -1,5 +1,12 @@
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.integration
 
 # -*- coding: utf-8 -*-
@@ -46,12 +53,9 @@ class TestAggregateManagerRegistration:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_manager.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self.manager = AggregateManager(self.ds)
     
@@ -97,15 +101,12 @@ class TestAggregateManagerRefresh:
 
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
         from meta.core.table_name_validator import _VALID_TABLES_CACHE
         import meta.core.table_name_validator as tnv
         tnv._VALID_TABLES_CACHE = None
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_refresh.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         self._insert_test_data()
@@ -242,12 +243,9 @@ class TestAggregateManagerFreshness:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_manager.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_minimal_tables()
         
@@ -319,12 +317,9 @@ class TestAggregateRefreshHandler:
     
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_agg_manager.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         self._insert_test_data()

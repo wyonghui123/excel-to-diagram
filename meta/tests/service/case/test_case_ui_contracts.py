@@ -20,7 +20,6 @@ from types import SimpleNamespace
 import pytest
 
 from meta.core.event_outbox import ensure_outbox_table
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services import case_action_policy as cap
 from meta.services import object_relations_service as ors
 from meta.services import object_ref_resolver as refr
@@ -108,6 +107,13 @@ def _clean_providers():
     uaa.clear_availability_providers()
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def test_available_actions_state_machine():
     """open 状态：可解决，不可关闭/重开；提出处置带动态动作下拉。"""
     cap.register_case_availability()
@@ -142,19 +148,21 @@ def test_available_actions_permission_denied():
 
 
 def test_related_tasks_aggregates_head_and_child(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'k10_tasks.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     create_tables(ds, TABLES, with_indexes=True)
     ensure_outbox_table(ds)
 
     insert(ds, 'case_actions', tenant_id=1, case_id=1, action_code='accept',
            action_group='disposition', status='proposed', dedupe_key='K1')
     action_id = ds.query('SELECT id FROM case_actions LIMIT 1')[0]['id']
-    insert(ds, 'tasks', tenant_id=1, code='T-HEAD', title='案例任务',
+    insert(ds, 'tasks', id='TASK-HEAD-1', tenant_id=1, code='T-HEAD',
+           title='案例任务',
            type='corrective', status='pending', priority='high',
            executor_type='user',
            doc_ref='CASE-001', doc_ref_type='case', doc_ref_id='1')
-    insert(ds, 'tasks', tenant_id=1, code='T-CHILD', title='动作审批',
+    insert(ds, 'tasks', id='TASK-CHILD-1', tenant_id=1, code='T-CHILD',
+           title='动作审批',
            type='approval', status='approval_pending', priority='normal',
            executor_type='user',
            doc_ref='ACT-001', doc_ref_type='case_action',
@@ -185,8 +193,8 @@ def test_related_tasks_aggregates_head_and_child(tmp_path):
 
 
 def test_relation_groups_build(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'k10_relations.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     create_tables(ds, TABLES, with_indexes=True)
 
     insert(ds, 'case_lines', tenant_id=1, case_id=1, line_no=1,
@@ -241,8 +249,8 @@ def test_case_action_approval_declaration():
 
 
 def test_add_line_add_link_remove_link(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'k10_actions.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.new_compat_conn()
     create_tables(ds, TABLES, with_indexes=True)
     ensure_outbox_table(ds)
     insert(ds, 'number_sequences', tenant_id=1, code='CASE_NO', name='案例编号',

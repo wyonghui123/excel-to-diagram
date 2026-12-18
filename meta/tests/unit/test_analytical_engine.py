@@ -1,5 +1,12 @@
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 # -*- coding: utf-8 -*-
@@ -30,12 +37,9 @@ class TestAnalyticalModelParsing:
     
     @pytest.fixture(autouse=True)
     def setup_engine(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_analytical.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self.engine = AnalyticalEngine(self.ds)
     
@@ -125,12 +129,9 @@ class TestBuildStarQuery:
     
     @pytest.fixture(autouse=True)
     def setup_engine(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_analytical.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self.engine = AnalyticalEngine(self.ds)
     
@@ -187,12 +188,9 @@ class TestExecuteOlapQuery:
     
     @pytest.fixture(autouse=True)
     def setup_database(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
         
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self._create_tables()
         self._insert_test_data()
@@ -368,12 +366,9 @@ class TestDimensionHierarchy:
     
     @pytest.fixture(autouse=True)
     def setup_engine(self, tmp_path):
-        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.tests import test_db_support as _tds
 
-        self.ds = SQLiteAdapter()
-        # v3.13+ :memory: 不支持，改用临时文件
-        db_path = tmp_path / "test_analytical.db"
-        self.ds.connect(path=str(db_path))
+        self.ds = _tds.new_compat_conn()
         
         self.engine = AnalyticalEngine(self.ds)
     

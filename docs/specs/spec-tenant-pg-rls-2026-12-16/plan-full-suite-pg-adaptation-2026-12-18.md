@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **674** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **687** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -489,6 +489,14 @@
 - **SQLite 基线漂移前置筛选**：先用 `scripts/pg_baseline_drift_screen.py` 筛 25 个候选（SQLite 全绿，登记为 `sqlite_green`），再迁移其中 23 个；`test_notification_rule_all`、`test_bo_message_recording` 因自建 SQLite 文件跑迁移入口，本批不纳入 PG 白名单。
 - **结果**：**23 个文件 PG+SQLite 双绿**纳入白名单（**651 → 674**，路径零缺失/零重复）；PG **313 passed / 1 skipped** + **163 passed / 0 failed**（合计 476 passed / 1 skipped），SQLite **314 passed** + **163 passed**（合计 477 passed / 0 failed）。
 
+### P2 第三十三批批次记录（2026-12-18，纯夹具 SQLiteAdapter → new_compat_conn）
+
+- **共享测试替身迁移**：13 个测试文件的裸 `SQLiteAdapter()` 建库夹具改为 `test_db_support.new_compat_conn()`，并补 autouse `tenant_scope(1)`（含 module fixture 改 function fixture）：`test_deletion_blocked_audit`、`test_deletion_policy_restrict_on`、`test_integration_connection_peer`、`test_integration_connection_policy`、`test_value_help_write_all`、`test_attribute_provider`、`test_case_ui_contracts`、`test_analytical_engine`、`test_enrichment_engine`、`test_aggregate_refresh_integration`、`test_aggregate_manager`、`test_consistency_guard`、`test_pseudo_variables`。
+- **共享夹具/生产兼容修复**：`meta/tests/test_db_support.py` 的 `_AdapterCompatConnection` 补 `insert`/`update` 包装，将 PG `pgcode` 以 `23` 开头的完整性异常归一为 `sqlite3.IntegrityError`（修复 `IntegrationConnectionService` 唯一约束捕获）；`meta/core/attribute_provider.py` 缓存键由 `id(ds)` 改为 `weakref.WeakKeyDictionary` + UUID 令牌，避免对象 id 复用导致跨数据源缓存串读。
+- **测试数据适配**：`test_case_ui_contracts` 两条 `tasks` 种子补显式 `id`（PG 主键 NOT NULL）。
+- **SQLite 基线漂移前置筛选**：先用 `scripts/pg_baseline_drift_screen.py` 筛 20 个候选（SQLite 全绿，登记为 `sqlite_green`），再迁移其中 13 个。
+- **结果**：**13 个文件 PG+SQLite 双绿**纳入白名单（**674 → 687**，路径零缺失/零重复）；PG **165 passed / 0 failed**，SQLite **165 passed / 0 failed**。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -528,3 +536,4 @@
 | 2026-12-18 | P2 第三十批 | `hu_test_doubles`/`transfer_order_test_doubles` 迁移 `make_ds`+兼容连接，compat 补 PRAGMA no-op / `CREATE VIEW IF NOT EXISTS` / `backup`，`line_items` 去 `NOT GLOB`，17 个 hu/transfer 文件双绿纳入白名单（591 → 608），PG 271 passed / 8 skipped，SQLite 323 passed，见 §11 |
 | 2026-12-18 | P2 第三十一批 | 剩余共享测试替身迁移 `new_compat_conn()` + PG 布尔/JSONB/时间空串兼容；43 个文件双绿纳入白名单（608 → 651），PG 815 passed / 28 skipped，SQLite 847 passed；新增 `scripts/pg_baseline_drift_screen.py` 与 `pg-baseline-drift-registry.json` 隔离 SQLite 基线漂移文件，见 §11 |
 | 2026-12-18 | P2 第三十二批 | 23 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文，`decision_effect` 兼容 PG JSONB 原生 dict/list，`task_events` 种子补显式 id；23 文件双绿纳入白名单（651 → 674），PG 476 passed / 1 skipped，SQLite 477 passed，见 §11 |
+| 2026-12-18 | P2 第三十三批 | 13 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文；compat 层 `insert`/`update` 归一 PG 完整性异常为 `sqlite3.IntegrityError`，`attribute_provider` 缓存令牌改弱引用防 id 复用串缓存；13 文件双绿纳入白名单（674 → 687），PG 165 passed，SQLite 165 passed，见 §11 |

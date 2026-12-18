@@ -38,7 +38,6 @@ from meta.core.models_value_help import (
     ValueHelpConfig,
     ValueHelpSource,
 )
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.table_name_validator import register_table_name
 from meta.core.value_help_accessor import (
     parse_value_filter_conditions,
@@ -338,11 +337,17 @@ UOM_ROWS = [
 
 # ---- Fixtures ----
 
-@pytest.fixture(scope="module")
-def ds(tmp_path_factory):
-    data_source = SQLiteAdapter()
-    db_path = tmp_path_factory.mktemp("test_value_help_validation") / "test.db"
-    data_source.connect(path=str(db_path))
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture
+def ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    data_source = _tds.new_compat_conn()
 
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS t10_vh_uom (
@@ -379,7 +384,7 @@ def reset_rows(ds):
         )
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def service(ds):
     return ManageService(ds)
 
