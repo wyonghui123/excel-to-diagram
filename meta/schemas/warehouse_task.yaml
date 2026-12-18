@@ -10,7 +10,10 @@
 deletion_policy:
   id: restrict
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: work_areas
+      foreign_key: work_area_id
+      message: 该作业区被仓储任务引用，请先处理任务后再删除
   cascade_delete: []
 
 id: warehouse_task

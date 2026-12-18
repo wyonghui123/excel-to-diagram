@@ -159,6 +159,20 @@ class InventoryPostingService:
                 existing.append(hit)
                 continue
 
+            # MD-F5/MD-25：入库方向过账前校验库位混组织（元数据驱动）。
+            if normalized.get('direction') == 'in':
+                from meta.services.location_masterdata_service import (
+                    WmsMasterdataError, assert_location_org_allowed,
+                )
+                try:
+                    assert_location_org_allowed(
+                        self.ds, normalized.get('location_id'),
+                        normalized.get('org_id'))
+                except WmsMasterdataError as exc:
+                    raise InventoryError(
+                        exc.code, exc.message,
+                        dict(exc.details or {})) from exc
+
             current = self._current_qty(normalized)
             self.guard.check_negative(normalized, current)
 

@@ -12,7 +12,10 @@
 deletion_policy:
   id: restrict
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: work_areas
+      foreign_key: work_area_id
+      message: 该作业区被派工包引用，请先处理派工包后再删除
   cascade_delete: []
 
 id: task_group

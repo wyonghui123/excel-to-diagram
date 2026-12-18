@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 from meta.core.coercion import as_float, as_int
@@ -34,6 +35,8 @@ CC_CUSTOMER_MISMATCH = 'CC_CUSTOMER_MISMATCH'
 CC_STATE_INVALID = 'CC_STATE_INVALID'
 GUARD_CONSUMED_EXCEEDED = 'GUARD_CONSUMED_EXCEEDED'
 GUARD_VIOLATION = 'GUARD_VIOLATION'
+GET_RELATION_MISSING = 'RELATION_DECLARATION_MISSING'
+GET_RELATION_TARGET_MISSING = 'RELATION_TARGET_MISSING'
 
 
 class GuardNotImplemented(LookupError):
@@ -867,6 +870,63 @@ def inventory_lock_requires_scope(ctx: GuardContext) -> GuardResult:
     return GuardResult.fail(
         '库存锁定必须至少指定一种范围（物料 / 批次 / 库位 / 容器 / 序列号）',
         'item_id')
+
+
+@register('relation_target_exists')
+def relation_target_exists(ctx: GuardContext) -> GuardResult:
+    """MD-F9：引用关系（relations[].source_field）目标存在性校验。
+
+    规则（字段 / 目标 BO / 目标列）全部从 BO YAML relations 派生，
+    不在守卫里硬编码字段名；空值由元数据可空性负责，这里直接放行。
+    """
+    relation_id = str(ctx.param('relation_id') or '').strip()
+    if not relation_id:
+        return GuardResult.pass_()
+    meta_object = getattr(ctx, 'meta_object', None)
+    if meta_object is None:
+        try:
+            from meta.core.models import registry
+            meta_object = registry.get(ctx.object_id)
+        except Exception:  # noqa: BLE001 - 夹具/未注册
+            meta_object = None
+    relations = list(getattr(meta_object, 'relations', None) or [])
+    relation = next(
+        (item for item in relations
+         if str(getattr(item, 'id', '')) == relation_id), None)
+    if relation is None:
+        return GuardResult.fail(
+            '守卫 relation_target_exists 未找到关系声明 %s' % relation_id,
+            '', GET_RELATION_MISSING)
+    source_field = str(getattr(relation, 'source_field', '') or '')
+    target_object = str(getattr(relation, 'target_object', '') or '')
+    target_field = str(getattr(relation, 'target_field', '') or 'id')
+    value = ctx.effective_data.get(source_field)
+    if value in (None, ''):
+        return GuardResult.pass_()
+    table_name = target_object
+    try:
+        from meta.core.metadata_resolver import MetadataResolver
+        table_name = MetadataResolver.table_name(
+            target_object, fallback=target_object)
+    except Exception:  # noqa: BLE001 - 解析失败保持 BO id 兜底
+        table_name = target_object
+    if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name) \
+            or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', target_field):
+        return GuardResult.fail(
+            '%s 的关系目标表/列声明非法' % source_field,
+            source_field, GET_RELATION_MISSING)
+    row = _load_one(
+        ctx,
+        'SELECT 1 AS hit FROM %s WHERE %s = ? LIMIT 1'
+        % (table_name, target_field),
+        [value])
+    if row is None:
+        return GuardResult.pass_()  # 目标表缺失（精简夹具/旧库）fail-open
+    if not row:
+        return GuardResult.fail(
+            '%s=%s 引用的目标记录不存在' % (source_field, value),
+            source_field, GET_RELATION_TARGET_MISSING)
+    return GuardResult.pass_()
 
 
 @register('items_batch_tracked_requires_batches')

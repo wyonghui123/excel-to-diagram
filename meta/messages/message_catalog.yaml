@@ -281,3 +281,148 @@ messages:
       zh-CN: "当前订单不支持取消"
       en-US: "Cancellation is not allowed for this order"
     tokens: []
+
+  # ---- WM 主数据校验拒绝码（spec-wms-masterdata-followup-2026-12-18 §0.1）----
+  - code: RUL-0115
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_FORMAT_NOT_FOUND
+    source: rule
+    persist: always
+    text:
+      zh-CN: "未找到匹配的库位编码格式"
+      en-US: "No matching location format was found"
+    tokens: []
+
+  - code: RUL-0116
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_FORMAT_VALUE_INVALID
+    source: rule
+    persist: always
+    text:
+      zh-CN: "库位编码分段取值缺失、超长或非法"
+      en-US: "Location format segment value is missing, too long or invalid"
+    tokens: []
+
+  - code: RUL-0117
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_GENERATE_LIMIT_EXCEEDED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "预览生成数量需在 1..50 之间"
+      en-US: "Preview count must be between 1 and 50"
+    tokens: []
+
+  - code: RUL-0118
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_SCAN_MISMATCH
+    source: rule
+    persist: always
+    text:
+      zh-CN: "库位扫码与校验位不匹配"
+      en-US: "Scanned location code does not match its check digit"
+    tokens: []
+
+  - code: RUL-0119
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_CONTAINER_TYPE_NOT_ALLOWED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "容器类型不在该库位分类允许组内"
+      en-US: "Container type is not allowed for this location class"
+    tokens: []
+
+  - code: RUL-0120
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: CONTAINER_TYPE_INACTIVE
+    source: rule
+    persist: always
+    text:
+      zh-CN: "容器类型不存在或已停用"
+      en-US: "Container type does not exist or is inactive"
+    tokens: []
+
+  - code: RUL-0121
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_ORG_MISMATCH
+    source: rule
+    persist: always
+    text:
+      zh-CN: "库位归属组织与库存组织不一致"
+      en-US: "Location organization does not match inventory organization"
+    tokens: []
+
+  - code: RUL-0122
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_MIXED_ORG_FORBIDDEN
+    source: rule
+    persist: always
+    text:
+      zh-CN: "该库位不允许混组织，已存在其他组织库存"
+      en-US: "Mixed organizations are not allowed in this location"
+    tokens: []
+
+  - code: RUL-0123
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: HU_MIXED_ORG_FORBIDDEN
+    source: rule
+    persist: always
+    text:
+      zh-CN: "同一容器不允许混装不同组织库存"
+      en-US: "A handling unit cannot contain stock from different organizations"
+    tokens: []
+
+  - code: RUL-0124
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: HU_AUTO_UNPACK_FAILED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "目标库位禁止容器，自动拆包失败"
+      en-US: "Auto-unpack failed for a location that forbids handling units"
+    tokens: []
+
+  - code: RUL-0125
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: LOCATION_CAPACITY_EXCEEDED
+    source: rule
+    persist: always
+    text:
+      zh-CN: "库位容量超出上限"
+      en-US: "Location capacity limit exceeded"
+    tokens: []
+
+  - code: RUL-0126
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: UOM_CONVERSION_MISSING
+    source: rule
+    persist: always
+    text:
+      zh-CN: "容量比对所需的单位换算缺失"
+      en-US: "Unit conversion required for capacity comparison is missing"
+    tokens: []

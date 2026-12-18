@@ -485,10 +485,11 @@ fields:
     db_column: check_digit
     nullable: true
     max_length: 2
-    description: 派生自 code，服务写入、只读（算法见 AC-10）
+    description: 派生自 code（算法 mod97_2），服务写入、只读
     semantics:
-      meaning: 库位编码校验位
-      immutable: true
+      meaning: 库位编码校验位（派生自 code）
+      derived: true
+      readonly: true
     ui:
       widget: input
       readonly: true
@@ -966,3 +967,39 @@ category_config:
   update_permission: location:update
   delete_permission: location:delete
   owner_auto_permission: false
+
+actions:
+  - id: location_generate_code
+    name: 预览生成库位编码
+    type: action
+    method: POST
+    path: "/api/v2/action/location.generate_code"
+    description: "按编码格式预览候选库位编码（只读，不落库）"
+    action_ref: location.generate_code
+    authorization:
+      permission: location:create
+  - id: location_validate_scan
+    name: 校验库位扫码
+    type: action
+    method: POST
+    path: "/api/v2/action/location.validate_scan"
+    description: "校验 RF 扫码库位编码（含 2 位校验位）"
+    action_ref: location.validate_scan
+    authorization:
+      permission: location:read
+
+action_runtime:
+  - action_ref: location.generate_code
+    handler: meta.services.location_masterdata_service:location_generate_code_action_handler
+    description: "库位编码生成预览"
+    reason: "模板分段校验/补位与校验位算法需服务层统一实现"
+    permission: location:create
+    governance: none
+    idempotent: true
+  - action_ref: location.validate_scan
+    handler: meta.services.location_masterdata_service:location_validate_scan_action_handler
+    description: "RF 库位扫码校验"
+    reason: "check_digit 校验与历史空值兼容需服务层统一实现"
+    permission: location:read
+    governance: none
+    idempotent: true

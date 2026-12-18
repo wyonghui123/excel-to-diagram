@@ -1061,6 +1061,9 @@ class WorkExecutionService:
         location_id = wt.get('to_location_id')
         if _blank(location_id):
             return
+        # [WM 主数据 MD-F4/F5/F6 2026-12-18] 容器允许组/混组织/禁止 HU 库位策略（元数据驱动）
+        self._guard_wms_container_policy(wt, location_id)
+        self._guard_wms_location_org(wt, location_id)
         mixing_mode = self._rule_mode(
             PARAM_WMS_LOCATION_MIXING_MODE, location_id)
         dg_mode = self._rule_mode(PARAM_WMS_DG_SEGREGATION_MODE, location_id)
@@ -1093,6 +1096,59 @@ class WorkExecutionService:
             volume_missing=volume_missing,
             allow_override=self._capacity_override_allowed(task, location_id),
             mode=capacity_mode, context=context)
+
+    def _guard_wms_container_policy(self, wt: Dict[str, Any],
+                                    location_id: Any) -> None:
+        """MD-F4/F6：上架/移库目标库位的容器允许组与禁止 HU 策略。"""
+        hu_id = wt.get('hu_id')
+        if _blank(hu_id):
+            return
+        from meta.services.location_masterdata_service import (
+            WmsMasterdataError, hu_policy_requires_unpack,
+            record_auto_unpack_audit, validate_container_type_allowed,
+        )
+        container_type_id = None
+        if self._table_exists('handling_units') \
+                and self._column_exists('handling_units', 'container_type_id'):
+            rows = tenant_scoped_query(self.ds,
+                'SELECT container_type_id FROM handling_units WHERE id = ?',
+                [hu_id])
+            if rows:
+                container_type_id = rows[0].get('container_type_id')
+        try:
+            validate_container_type_allowed(
+                self.ds, location_id, container_type_id)
+        except WmsMasterdataError as exc:
+            raise InventoryError(exc.code, exc.message,
+                                 dict(exc.details or {})) from exc
+        if not hu_policy_requires_unpack(self.ds, location_id):
+            return
+        # MD-26：禁止 HU 的库位自动拆包（走 HandlingUnitService.unpack）
+        try:
+            unpacked = HandlingUnitService(self.ds).unpack(hu_id)
+        except Exception as exc:  # noqa: BLE001
+            raise InventoryError(
+                'HU_AUTO_UNPACK_FAILED',
+                '目标库位禁止容器，自动拆包失败：%s' % exc,
+                {'hu_id': hu_id, 'location_id': location_id}) from exc
+        consumed = int((unpacked or {}).get('unpacked') or 0)
+        record_auto_unpack_audit(self.ds, hu_id, location_id, consumed)
+
+    def _guard_wms_location_org(self, wt: Dict[str, Any],
+                                location_id: Any) -> None:
+        """MD-F5/MD-25：非混组织库位校验（元数据驱动，表缺失时 no-op）。"""
+        org_id = (self._resolve_org(wt.get('from_location_id'))
+                  or self._resolve_org(location_id))
+        if _blank(org_id):
+            return
+        from meta.services.location_masterdata_service import (
+            WmsMasterdataError, assert_location_org_allowed,
+        )
+        try:
+            assert_location_org_allowed(self.ds, location_id, org_id)
+        except WmsMasterdataError as exc:
+            raise InventoryError(exc.code, exc.message,
+                                 dict(exc.details or {})) from exc
 
     def _location_context(self, location_id: Any, *, need_flags: bool = False,
                           need_contents: bool = False,
@@ -1482,72 +1538,17 @@ class WorkExecutionService:
         return limits
 
     def _location_occupancy(self, location_id: Any) -> Dict[str, Any]:
-        """SOT-27 / SOT-35：库位占用读时聚合（不新建占用列）。
-
-        HU 数只算根容器（``parent_hu_id IS NULL``，避免嵌套子箱重复计数）；
-        体积 = 根 HU ``volume`` + 散货 ``items.volume × qty_on_hand``，空值按
-        0 计并置 ``volume_missing``，由调用方写入轨迹 ``missing`` 标记。
-        """
-        hu_count, weight, hu_volume = 0, 0.0, 0.0
-        hu_volume_missing = False
-        if self._table_exists('handling_units'):
-            root_only = self._column_exists('handling_units', 'parent_hu_id')
-            has_volume = self._column_exists('handling_units', 'volume')
-            where = ("location_id = ? AND status <> 'shipped'"
-                     + (' AND parent_hu_id IS NULL' if root_only else ''))
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT COUNT(*) AS cnt, COALESCE(SUM(gross_weight), 0) AS w, '
-                '%s AS v, %s AS vm FROM handling_units WHERE %s' % (
-                    'COALESCE(SUM(volume), 0)' if has_volume else '0',
-                    ('SUM(CASE WHEN volume IS NULL THEN 1 ELSE 0 END)'
-                     if has_volume else '0'),
-                    where), [location_id])
-            if rows:
-                hu_count = int(rows[0].get('cnt') or 0)
-                weight = float(rows[0].get('w') or 0)
-                hu_volume = float(rows[0].get('v') or 0)
-                hu_volume_missing = bool(rows[0].get('vm') or 0)
-        qty = 0.0
-        if self._table_exists('inventory_balances'):
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT COALESCE(SUM(qty_on_hand), 0) AS q '
-                'FROM inventory_balances WHERE location_id = ?', [location_id])
-            if rows:
-                qty = float(rows[0].get('q') or 0)
-        loose_volume, loose_missing = self._loose_volume(location_id)
-        return {'hu_count': hu_count, 'weight': weight, 'qty': qty,
-                'volume': round(hu_volume + loose_volume, 6),
-                'volume_missing': hu_volume_missing or loose_missing}
+        """SOT-27 / SOT-35：委托共享 helper（唯一实现见 masterdata service）。"""
+        from meta.services.location_masterdata_service import (
+            get_location_occupancy,
+        )
+        return get_location_occupancy(self.ds, location_id)
 
     def _loose_volume(self, location_id: Any) -> tuple:
-        """散货体积 = 库位库存体积 − 已装入 HU 的内容体积（SOT-35）。
-
-        余额与 HU 内容行在既有流程中并存（作业确认会同时落二者），因此必须
-        扣除 HU 内容避免重复计数；数据不一致时按 0 下限截断。
-        """
-        if not self._table_exists('inventory_balances') \
-                or not self._table_exists('items') \
-                or not self._column_exists('items', 'volume'):
-            return 0.0, True
-        rows = tenant_scoped_query(self.ds, 
-            'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * b.qty_on_hand), 0) '
-            'AS v, SUM(CASE WHEN i.volume IS NULL THEN 1 ELSE 0 END) AS vm '
-            'FROM inventory_balances b LEFT JOIN items i ON i.id = b.item_id '
-            'WHERE b.location_id = ?', [location_id])
-        total = float(rows[0].get('v') or 0) if rows else 0.0
-        missing = bool(rows and (rows[0].get('vm') or 0))
-        in_hu = 0.0
-        if self._table_exists('handling_unit_items') \
-                and self._table_exists('handling_units'):
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT COALESCE(SUM(COALESCE(i.volume, 0) * hi.qty), 0) AS v '
-                'FROM handling_unit_items hi '
-                'JOIN handling_units h ON h.id = hi.hu_id '
-                'LEFT JOIN items i ON i.id = hi.item_id '
-                "WHERE h.location_id = ? AND h.status <> 'shipped'",
-                [location_id])
-            in_hu = float(rows[0].get('v') or 0) if rows else 0.0
-        return max(total - in_hu, 0.0), missing
+        from meta.services.location_masterdata_service import (
+            get_location_loose_volume,
+        )
+        return get_location_loose_volume(self.ds, location_id)
 
     def _item_volume(self, item_id: Any) -> tuple:
         """物料单件体积（基本单位）；缺表 / 缺列 / 空值返回 (0, True)。"""

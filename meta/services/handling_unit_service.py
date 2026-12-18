@@ -374,6 +374,27 @@ class HandlingUnitService:
                                     field_name='location_id',
                                     rule='HU_ORG_MISMATCH')
 
+    def _raise_wms_error(self, exc: Exception,
+                         fallback: str = 'WMS_MASTERDATA_INVALID') -> None:
+        code = str(getattr(exc, 'code', '') or fallback)
+        if not getattr(exc, 'code', None):
+            raise exc
+        raise HandlingUnitError(str(getattr(exc, 'message', None) or exc),
+                                field_name='location_id', rule=code) from exc
+
+    def _assert_wms_location_allowed(self, location_id: Any, org_id: Any,
+                                     container_type_id: Any = None) -> None:
+        """MD-F4/F5：容器允许组 + 库位混组织（元数据驱动，表缺失时 no-op）。"""
+        from meta.services.location_masterdata_service import (
+            assert_location_org_allowed, validate_container_type_allowed,
+        )
+        try:
+            validate_container_type_allowed(
+                self.ds, location_id, container_type_id)
+            assert_location_org_allowed(self.ds, location_id, org_id)
+        except Exception as exc:
+            self._raise_wms_error(exc)
+
     # ------------------------------------------------------------------
     # 事件账
     # ------------------------------------------------------------------
@@ -973,6 +994,10 @@ class HandlingUnitService:
                                     field_name='hu_no', rule='HU_NO_DUPLICATE')
         location_id = data.get('location_id')
         self._assert_org_location(org_id, location_id)
+        # [WM 主数据 MD-F4/F5 2026-12-18] 容器允许组 + 混组织校验（元数据驱动）
+        if not _blank(location_id):
+            self._assert_wms_location_allowed(
+                location_id, org_id, data.get('container_type_id'))
 
         parent_id = data.get('parent_hu_id')
         root_id = None
@@ -1054,6 +1079,16 @@ class HandlingUnitService:
                                     % hu.get('status'), field_name='status',
                                     rule='HU_STATUS_INVALID')
         doc = dict(doc or {})
+        # [WM 主数据 MD-F5 2026-12-18] 同一 HU 不允许混装不同组织库存
+        for raw_line in lines or []:
+            try:
+                from meta.services.location_masterdata_service import (
+                    assert_hu_line_org,
+                )
+                assert_hu_line_org(hu.get('org_id'),
+                                   (raw_line or {}).get('org_id'))
+            except Exception as exc:
+                self._raise_wms_error(exc)
         reservation_need: Dict[Any, float] = {}
         reservation_rows: List[Dict[str, Any]] = []
         if _alignment_enabled():
@@ -1640,6 +1675,29 @@ class HandlingUnitService:
                                     rule='HU_NOT_FOUND')
         self._require_row(_location_table(), to_location_id, '库位', 'HU_NOT_FOUND')
         self._assert_org_location(hu['org_id'], to_location_id)
+        # [WM 主数据 MD-F4/F5/F6 2026-12-18] 目标库位容器允许组/混组织/禁止HU拆包
+        self._assert_wms_location_allowed(
+            to_location_id, hu.get('org_id'), hu.get('container_type_id'))
+        auto_unpacked = 0
+        try:
+            from meta.services.location_masterdata_service import (
+                hu_policy_requires_unpack, record_auto_unpack_audit,
+            )
+            if hu_policy_requires_unpack(self.ds, to_location_id):
+                if self._contents(hu['id']):
+                    if hu.get('status') != STATUS_OPEN:
+                        raise HandlingUnitError(
+                            '目标库位禁止容器，且容器非打开状态无法自动拆包',
+                            field_name='location_id',
+                            rule='HU_AUTO_UNPACK_FAILED')
+                    unpacked = self.unpack(hu['id'], doc=doc or {})
+                    auto_unpacked = int(unpacked.get('unpacked') or 0)
+                record_auto_unpack_audit(
+                    self.ds, hu['id'], to_location_id, auto_unpacked)
+        except HandlingUnitError:
+            raise
+        except Exception as exc:
+            self._raise_wms_error(exc, fallback='HU_AUTO_UNPACK_FAILED')
         moved = self._descendant_ids(hu['id'])
         now = now_str()
         with self.ds.transaction():
@@ -1661,8 +1719,11 @@ class HandlingUnitService:
                 SerialNumberService(self.ds).relocate(
                     self._leaf_serial_ids(hu['id']), to_location_id,
                     doc=doc or {}, remark='容器移库同步')
-        return {'hu_id': hu['id'], 'moved': len(moved),
-                'location_id': to_location_id}
+        result = {'hu_id': hu['id'], 'moved': len(moved),
+                  'location_id': to_location_id}
+        if auto_unpacked:
+            result['auto_unpacked'] = auto_unpacked
+        return result
 
     def consolidate(self, source_hu_ids: List[Any], target_hu_id: Any,
                     doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

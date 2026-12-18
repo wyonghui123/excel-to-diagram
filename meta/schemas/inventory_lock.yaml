@@ -56,6 +56,11 @@ guards:
   # MD-23：锁定必须至少落在一种范围上
   - name: inventory_lock_requires_scope
     actions: [crud_create, crud_update]
+  # MD-F9：serial_id 引用存在性（规则从 relations 声明派生，不手写字段清单）
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: inventory_lock_to_serial
 
 fields:
   - id: id
@@ -458,6 +463,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 容器范围引用（可空）
+  - id: inventory_lock_to_serial
+    name: 序列号
+    type: reference
+    target: serial_number
+    source_field: serial_id
+    target_field: id
+    cardinality: N:1
+    description: 序列号范围引用（可空，真外键）
 
 ui_view_config:
   skip_auto_menu: true

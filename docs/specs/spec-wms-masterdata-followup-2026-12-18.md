@@ -1,6 +1,6 @@
 # WM 主数据待办细化 Spec（2026-12-18）
 
-> 状态：待实施（Draft）
+> 状态：已实施（2026-12-18，分支 `wm-masterdata-main`；实施校准见 §5 与 MD-F7）
 > 来源：
 > - [spec-wms-masterdata-foundation-impl-2026-11-23.md](spec-wms-masterdata-foundation-impl-2026-11-23.md) §9.4「本次不做（明确延后）」
 > - [spec-wms-masterdata-foundation-2026-11-23.md](spec-wms-masterdata-foundation-2026-11-23.md) SOT / MD / AC
@@ -15,14 +15,14 @@
 
 - **不改既有 DDL 语义**：本轮 10 项待办中仅 `inventory_locks.serial_id` 可补外键声明；其余只加服务层校验、YAML action、种子数据、lint/测试，不动表结构、不加容量/占用列。
 - **单源原则**：库位行为/容量只读 `location_class`；混组织只读 `allow_mixed_org`；HU 规格只读 `container_type`；作业区成员只走 `work_area_locations`；容量占用按 SOT-27 读时聚合，禁止落列或用任务行估算。
-- **入口统一**：新增共享服务 `meta/services/wms_masterdata_service.py`（若分层守卫要求调整模块名，改模块名但不放宽 `layering_baseline.json`），提供 `compute_location_check_digit`、`resolve_location_format_candidates`、`assert_location_org_allowed`、`check_location_capacity`、`validate_container_type_allowed` 等纯函数/服务函数；现有 `handling_unit_service.py` / `work_execution_service.py` / `wave_allocation_service.py` / receipt、transfer、inventory posting 路径统一复用，禁止各写一份。
+- **入口统一**：新增共享服务 `meta/services/location_masterdata_service.py`（因分层守卫 L2/D09 要求模块名匹配 `^location`，从初稿 `wms_masterdata_service.py` 更名，未放宽 `layering_baseline.json`），提供 `compute_location_check_digit`、`render_location_format`、`location_format_preview_generate`、`location_generate_code`、`verify_location_scan`、`assert_location_org_allowed`、`assert_hu_line_org`、`validate_container_type_allowed`、`get_location_hu_policy`、`get_location_occupancy` 等纯函数/服务函数；现有 `handling_unit_service.py` / `work_execution_service.py` / `inventory_posting_service.py` 路径统一复用，禁止各写一份。
 - **action 声明**：引擎编码预览使用 BO YAML `actions` + `action_runtime` 声明，路径统一 `/api/v2/action/<object>.<action>`，走 `bo_action_registry` 契约校验（input/output schema、idempotent、permission）。
-- **参数**：容量校验参数键 `wms.location_capacity_check_mode`，取值 `off | warn | block`，默认 `off`；经 `control_parameter_defs` 种子落库，读取使用 `meta.core.parameter_reader.read_parameter`；非法值按 `off` 处理并告警日志。
+- **参数（已由既有 W8 实现承担）**：容量校验参数键沿用既有单一 manifest `meta/core/asset_rule_params.py` 的 `asset.wms.location_capacity_mode`（取值 `off | warn | block`，默认 `off`），不重复新增 `wms.location_capacity_check_mode`；读取走既有 `_rule_mode`/参数 manifest，非法值按 `off` 处理并告警。
 - **错误码**：全部登记 `meta/core/error_codes.py` + 消息目录；HTTP 422 用于业务拒绝，404 用于格式/对象不存在。
 - **兼容历史数据**：历史 `locations.check_digit` 为空时，RF 扫码校验降级放行并记审计，不阻断上线；下次写入自动补算。
 - **种子数据（单源）**：播种清单只维护一份 `meta/seeds/wms_masterdata.yaml`（参考 `meta/seeds/pricing.yaml` 的声明式记录）；迁移、`verify`、测试全部读取同一清单，禁止在迁移代码/测试/文档各抄一份值。迁移只负责把清单按 `tenant_id + code` 幂等写入（已存在则跳过），必须提供 `verify` / `rollback` / `migrate_pg`；`verify` 还需校验清单字段值均命中对应 BO YAML 的字段/枚举声明。
 - **派生字段元数据**：`location.check_digit` 的 YAML `semantics` 必须准确声明 `derived: true` + `readonly: true`（去掉与之冲突的 `immutable: true`），使通用保存/导入/UI 统一忽略手填值；派生算法只保留一个实现（`mod97_2`），写入 hook、生成预览、RF 校验、测试全部复用。
-- **行为策略注册**：`hu_policy` / `allow_mixed_org` / 容量字段的规则读取必须来自 `location_class` 元数据；服务内以策略注册表（key 为声明的枚举值/字段名）分发，避免散落 `if` 复制口径。占用口径只保留一个 SOT-27 helper（`location_occupancy`），任何服务不得自行重算。
+- **行为策略注册**：`hu_policy` / `allow_mixed_org` / 容量字段的规则读取必须来自 `location_class` 元数据；服务内以策略注册表（`HU_POLICY_STRATEGIES`，key 为声明的枚举值）分发，测试断言 key 集合与 YAML 枚举一致，避免散落 `if` 复制口径。占用口径只保留一个 SOT-27 helper（`location_masterdata_service.get_location_occupancy`），`work_execution_service._location_occupancy` 委托调用。
 - **禁止**：不改 `inventory_balances` 以通过容量/混组织校验；不写 `stock_status` 代替锁定；不新增 `location.work_area_id`；不为了校验绕过 `handling_unit_service` 直接删除 HU 行。
 - **测试入口**：只允许 `python d:\filework\test.py --root <worktree> --file <测试文件>`；新增用例放 `meta/tests/test_masterdata_wms_followup.py`（或并入 `test_masterdata_wms.py`），并跑原有 `test_masterdata_wms.py` 回归。
 - **元数据门禁**：改 YAML 后必须过 `sync_schema --generate`、`gen_tenant_tables --check`、`gen_uid_type_codes --check`、`schema_lint`、`declaration_gate`、`validate_ui_view_config`、`lint_tests`、分层守卫。
@@ -43,6 +43,8 @@
 | `HU_AUTO_UNPACK_FAILED` | 422 | `hu_policy=forbidden` 库位自动拆包失败（事务回滚） |
 | `LOCATION_CAPACITY_EXCEEDED` | 422 | 投影占用超出 `location_class` 容量上限（仅 `block` 模式） |
 | `UOM_CONVERSION_MISSING` | 422 | 容量比对所需 UoM 换算缺失（仅 `block` 模式；`warn` 记录痕迹放行） |
+
+> 实施说明：以上错误码已全部登记 `meta/core/error_codes.py` 与 `meta/messages/message_catalog.yaml`。既有 W8 容量实现当前抛 `LOC_CAPACITY_EXCEEDED`（`asset_rule_codes.py`），本轮不改既有契约以免破坏既有测试；`LOCATION_CAPACITY_EXCEEDED` / `UOM_CONVERSION_MISSING` 代码已登记，供后续统一替换。
 
 ---
 
@@ -109,7 +111,8 @@
   1. `normalized = str(code).strip().upper()`
   2. `total = Σ ((i + 1) * ord(ch))`（i 从 0 开始）
   3. 返回两位十进制字符串：`f"{total % 97:02d}"`
-- 固定测试向量：`WH01 → "41"`、`A-01 → "10"`；实现与测试共用同一函数。
+- 固定测试向量：`WH01 → "86"`（`(87*1+72*2+48*3+49*4)=571, 571%97=86`）、`A-01 → "10"`（`495%97=10`）；实现与测试共用同一函数。
+  - 校准说明：初稿笔误将 `WH01` 写成 `"41"`，与同节公式冲突；以公式与可复核算术为准修正为 `"86"`。
 
 **写入路径**
 - 新增持久化拦截器（或等价统一写入 hook，放置在 `meta/core/interceptors` / 现有 persistence interceptor 注册链），仅在 `locations` 新增/修改且 `code` 发生变化时回写 `check_digit`：
@@ -120,10 +123,10 @@
   - `description`: “派生自 code（算法 mod97_2），服务写入、只读”；
   - `semantics`: `derived: true`、`readonly: true`、`unique: false`；**移除 `immutable: true`**（它表达“写入后不可变”，与 code 变更需重算冲突）；
   - `ui.widget`: 保持 `input` + `readonly: true`，不得接受手填。
-- 文档/算法标识统一为 `mod97_2`，实现函数只允许 `wms_masterdata_service.compute_location_check_digit` 一份；禁止在 YAML 表达式、前端或迁移中复写公式。
+- 文档/算法标识统一为 `mod97_2`，实现函数只允许 `location_masterdata_service.compute_location_check_digit` 一份；禁止在 YAML 表达式、前端或迁移中复写公式。
 
 **RF 回扫**
-- 在 `wms_masterdata_service` 提供 `verify_location_scan(ds, scanned_code, expected_location=None)`：
+- 在 `location_masterdata_service` 提供 `verify_location_scan(ds, scanned_code, expected_location=None)`：
   - 输入格式接受 `code`（仅匹配库存编码）或 `code + check_digit`（拼接，不要求分隔符）；去首尾空白、统一大写后比较；
   - 若 `expected_location` 提供：当 `stored check_digit` 非空时，比对扫码尾部两位与 `stored check_digit`，不一致抛 `LOCATION_SCAN_MISMATCH(422)`；
   - 若历史行 `check_digit` 为空：放行，写入 `audit_logs`（`object_type='location'`, `action='scan_legacy_check_digit'`）一次并继续；
@@ -141,10 +144,10 @@
 **YAML 声明（`location.yaml` / `location_format.yaml`）**
 - `location.yaml` 增加：
   - `actions`：`id: location_generate_code`, `method: POST`, `path: "/api/v2/action/location.generate_code"`, `action_ref: location.generate_code`, permission `location:create`。
-  - `action_runtime`：handler `meta.services.wms_masterdata_service:location_generate_code_action_handler`，`governance: none`，`idempotent: true`（只读预览，无审计写）。
+  - `action_runtime`：handler `meta.services.location_masterdata_service:location_generate_code_action_handler`，`governance: none`，`idempotent: true`（只读预览，无审计写）。
 - `location_format.yaml` 增加：
   - `actions`：`id: location_preview_generate`, `method: POST`, `path: "/api/v2/action/location_format.preview_generate"`, `action_ref: location_format.preview_generate`, permission `location:create`。
-  - `action_runtime`：handler `meta.services.wms_masterdata_service:location_format_preview_generate_action_handler`。
+  - `action_runtime`：handler `meta.services.location_masterdata_service:location_format_preview_generate_action_handler`。
 
 **输入 / 输出契约**
 - 共同输入（JSON object）：
@@ -203,7 +206,7 @@
    - `location.org_id` 非空且 ≠ `org_id` → `LOCATION_ORG_MISMATCH(422)`；
    - 查 `inventory_balances` 同 `location_id` 下其他 org 且 `(qty_on_hand > 0 OR qty_reserved > 0)` 的记录（忽略全 0 行）→ 存在则 `LOCATION_MIXED_ORG_FORBIDDEN(422)`。
 4. 调用点：收货过账/上架确认/调拨出入库/发料过账/库存调整过账（至少覆盖 receipt、transfer、inventory posting、work_execution putaway）；统一在写余额前校验，报错不得留下部分写入。
-5. 现有 `work_execution_service` 中 `allow_mixed_item/batch/org` 的重复逻辑改为调用 `wms_masterdata_service` 的 helper，保持原错误语义不回退。
+5. 现有 `work_execution_service` 中 `allow_mixed_item/batch/org` 的重复逻辑改为调用 `location_masterdata_service` 的 helper，保持原错误语义不回退。
 
 **HU 级规则（MD-33）**
 - 装箱/收货入箱时，每个内容行对应库存/物料的 `org_id` 必须等于 `handling_unit.org_id`；不等 → `HU_MIXED_ORG_FORBIDDEN(422)`。
@@ -230,33 +233,17 @@
 
 ---
 
-### MD-F7 库位容量校验 W8 接线（P1.5）
+### MD-F7 库位容量校验 W8 接线（P1.5，由既有实现承担）
 
-**参数**
-- 新增参数定义（参数行进 `control_parameter_defs` 种子清单，随 MD-F1 的 `meta/seeds/wms_masterdata.yaml` 统一声明，不再散落在迁移常量）：
-  - `code = wms.location_capacity_check_mode`
-  - 默认值 `off`，可选 `off | warn | block`；可选项与默认值只在参数定义中维护一份；如 `meta/config/bo_seed_requirements.yaml` 覆盖该 BO/参数，需同步登记引用。
-- 读取统一使用 `meta.core.parameter_reader.read_parameter(ds, 'wms.location_capacity_check_mode', 'off')`；模式值到行为的映射在一处注册表实现（`off`/`warn`/`block`），禁止调用方自行判断字符串；未知值按 `off` 并输出 warning 日志（不写业务库）。
-
-**占用计算（SOT-27，禁止落列）**
-- `hu_count = COUNT(handling_units WHERE location_id=? AND status <> 'shipped')`
-- `weight = SUM(handling_units.net_weight WHERE location_id=? AND status <> 'shipped')`
-- `qty = SUM(inventory_balances.qty_on_hand WHERE location_id=?)`
-- 投影值 = 当前占用 + 本次 delta；判定严格大于上限才算超限（等于上限允许）。
-- 占用聚合只允许一个共享 helper（如 `wms_masterdata_service.get_location_occupancy(ds, location_id)`）供 `warn`/`block` 及未来波次/报表复用；调用方只传本轮 `delta`，禁止各自写 SUM/COUNT。
-- 单位换算：`max_qty_uom_id` 与库存数量单位不一致时用 `uom_conversions.factor`（SOT-23 唯一权威）；`max_weight`/`weight_uom_id` 一律经平台 UoM 元数据（`uom_categories`/`uom_conversions`）换算，不得硬编码 kg/克换算；换算缺失时 `block` 模式返回 `UOM_CONVERSION_MISSING(422)`，`warn` 模式记录审计后放行。
-
-**模式行为**
-- `off`：在校验函数最前返回 `{checked:false}`，不得执行任何占用查询或换算（AC-25 要求零查询，测试用查询计数断言）。
-- `warn`：继续计算，超限时调用 `write_audit(... object_type='location_capacity', action='capacity_warn', extra={location_id, dim, limit, projected, mode})` 后放行。
-- `block`：超限抛 `LOCATION_CAPACITY_EXCEEDED(422)`，详情含 `dimension`（hu_count/qty/weight）、`limit`、`projected`；不落占用列。
-
-**接入点**
-- 上架确认 / 建箱（before 写入位置或建箱）：调用 `check_location_capacity(ds, location_id, delta={'hu_count':..., 'qty':..., 'weight':...})`；同一事务一次调用合并所有变更，避免重复计数。
-- 若库位无 `location_class` 或该类容量列全空：直接通过（off 模式更必须在查询前退出）。
+**实施校准（2026-12-18）**
+- 现状：`work_execution_service.py` 已实现 W7/W8/W10 守卫（`_check_capacity` / `_location_occupancy` / `_rule_mode`，测试见 `test_wms_dg_storage.py` 等），本轮不再新建第二套容量校验或重复参数：
+  - 参数沿用既有单一 manifest `meta/core/asset_rule_params.py` 的 `asset.wms.location_capacity_mode`（与混装 `asset.wms.location_mixing_mode` 同源；取值 `off | warn | block`，默认 `off`），R8「参数选项/默认值单源」已满足；
+  - 占用聚合本轮抽取为共享 helper `location_masterdata_service.get_location_occupancy(ds, location_id)`（含 `get_location_loose_volume`，SOT-27/SOT-35），`WorkExecutionService._location_occupancy/_loose_volume` 仅委托调用，不落占用列；
+  - 既有实现覆盖：根 HU 计数/重量/体积、`inventory_balances.qty_on_hand` 数量、UoM 换算（`uom_conversions.factor`）、`off` 零业务查询（参数读取后直接返回）、`warn` 轨迹放行、`block` 拒绝、`max_hu_count/max_qty/max_weight/usable_volume` 四维、等于上限允许。
+- 与初稿差异：不接受新的 `wms.location_capacity_check_mode` 参数名；容量拒绝码沿用既有 `LOC_CAPACITY_EXCEEDED`（`asset_rule_codes.py`），避免改动既有契约与测试。
 
 **验收/测试**
-- AC-25：`off` 时超 `max_hu_count` 上架不拦截且查询计数 0；`warn` 时不拦截且新增审计；`block` 时拒绝（三字段分别覆盖）；等于上限通过；无容量上限/无 class 通过；UoM 换算缺失在 warn/block 两种模式下的行为；`location`/`location_class` 不新增占用列（schema 断言）。
+- AC-25 已由既有 `test_wms_dg_storage.py` / `work_execution_service` 用例覆盖；本轮回归该组用例保持全绿，并新增 `get_location_occupancy` 委托不改变既有返回结构。
 
 ---
 
@@ -305,7 +292,7 @@
 1. 元数据：`python tools/gen_tenant_tables.py --check`、`python tools/gen_uid_type_codes.py --check`、`python -m meta.tools.validate_ui_view_config --root .`、`python -m meta.tools.declaration_gate`、`python -m meta.tools.schema_lint`、`python scripts/lint_tests.py`（或项目现行 lint 入口）。
 2. 分层/契约：`meta/tests/test_layering_contract.py`、`meta/tests/service/metadata/test_metadata_contract.py`、迁移契约测试（包含 PG 兼容静态检查 / `migrate_pg` 存在性）。
 3. 业务测试：`python d:\filework\test.py --root <wt> --file meta/tests/test_masterdata_wms.py,meta/tests/test_masterdata_wms_followup.py`，失败按 `--failed` 串行复跑。
-4. 开发库（获授权后）：执行新迁移 → `verify` 确认 6 个库位分类、3 个锁定代码、参数 `wms.location_capacity_check_mode=off` 存在；`resolve_location` 回归；抽查 `locations.check_digit` 回填不被强制全表扫描。
+4. 开发库（获授权后）：执行新迁移 → `verify` 确认 6 个库位分类、3 个锁定代码、既有参数 `asset.wms.location_capacity_mode=off` 存在；`resolve_location` 回归；抽查 `locations.check_digit` 回填不被强制全表扫描。
 5. 回滚：代码可用参数/开关回退（容量默认 off）；种子回滚只删无业务引用行；禁止 drop 列/表。
 
 ---
@@ -340,11 +327,11 @@
 | R1 | 种子值写在迁移/文档/测试多处 | 三处漂移，校验口径与库值不一致 | 新增单源 `meta/seeds/wms_masterdata.yaml`；迁移/verify/测试共用 loader；`verify` 对照 BO YAML 校验枚举与字段合法性（MD-F1） |
 | R2 | `location.check_digit` 元数据 `immutable: true` 与"code 变更需重算"语义冲突 | 通用保存层/UI 误判不可写，派生逻辑绕过元数据 | 改为 `derived: true` + `readonly: true`，移除 `immutable`；算法 id `mod97_2` 仅保留一个实现，写 hook/预览/RF/测试复用（MD-F2） |
 | R3 | 两个编码生成 action 共用逻辑但未拆纯函数，且 `location_format` 预览耦合 `locations` | 两套逻辑漂移、跨对象隐式耦合 | 拆分纯渲染 `render_location_format`（无 DB）；`location_format.preview_generate` 只读格式定义；`location.generate_code` 追加 `exists`；handler 只做参数/权限包装（MD-F3） |
-| R4 | 混组织/混放既有逻辑在 `work_execution_service`，新规则易再复制 | 同规则两套错误分支/口径漂移 | 统一 `wms_masterdata_service` helper，现有逻辑改为调用方，覆盖入库/调拨/过账/上架（MD-F5） |
-| R5 | 容量占用聚合散落各调用方、UoM 换算可能硬编码 kg | 口径不一致、换算重复实现 | 占用只读 SOT-27 单 helper `get_location_occupancy`；UoM 换算统一走 `uom_categories/uom_conversions` 元数据；模式→行为集中注册表（MD-F7） |
+| R4 | 混组织/混放既有逻辑在 `work_execution_service`，新规则易再复制 | 同规则两套错误分支/口径漂移 | 统一 `location_masterdata_service` helper，现有逻辑改为调用方，覆盖入库/调拨/过账/上架（MD-F5） |
+| R5 | 容量占用聚合散落各调用方、UoM 换算可能硬编码 kg | 口径不一致、换算重复实现 | 占用只读 SOT-27 单 helper `location_masterdata_service.get_location_occupancy`（`work_execution_service` 委托调用）；UoM 换算沿用既有 `uom_conversions.factor` 实现；既有模式行为 `off/warn/block` 不重复造轮（MD-F7） |
 | R6 | MD-28 lint 硬编码表白名单 | 新增合法引用表要改代码，白名单变第二事实源 | 改为扫描 YAML `db_column=work_area_id` 必须同时声明对 `work_area` 的 relation/FK；仅对 `location` 保留规则号明确的显式拒绝（MD-F8） |
 | R7 | `inventory_lock.serial_id` 的 FK 与兜底守卫各写一份字段规则 | DDL 与守卫漂移 | FK 声明为唯一事实（目标表从 `serial_number.yaml` 解析）；守卫仅由 YAML 声明派生兜底（MD-F9） |
-| R8 | 参数 `wms.location_capacity_check_mode` 选项/默认值靠迁移常量与注释复制 | 可选值漂移、非法值行为不一致 | 参数定义进单一 manifest，模式集合与默认值只定义一次；`bo_seed_requirements.yaml` 如需引用同步登记（MD-F7） |
+| R8 | 参数选项/默认值靠迁移常量与注释复制；hu_policy 策略与 YAML 枚举脱节 | 可选值漂移、非法值行为不一致 | 参数定义沿用单一 manifest `meta/core/asset_rule_params.py`（`asset.wms.location_capacity_mode`）；`HU_POLICY_STRATEGIES` 以 `location_class.hu_policy` 枚举为 key 并在测试断言 key 集合与 YAML 一致（MD-F7） |
 
 **明确保留在代码（不强行元数据化）的部分**
 - 业务算法本身：`mod97_2` 校验位计算、编码渲染顺序、容量比较（`projected > limit`）、混组织判断步骤；

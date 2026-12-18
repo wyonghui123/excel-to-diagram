@@ -1,0 +1,146 @@
+# WM 主数据基础种子（单一事实源）
+# 依据：docs/specs/spec-wms-masterdata-followup-2026-12-18.md MD-F1
+# 迁移 v613__wms_masterdata_seeds 与测试共用本清单；禁止在代码中另抄一份值。
+# 口径：tenant_id=1 模板租户；按 (tenant_id, code) 幂等插入，已存在不覆盖。
+domain: wms_masterdata
+tenant_id: 1
+
+records:
+  location_class:
+    - code: RECEIVING
+      name: 收货区
+      is_storable: 1
+      is_pickable: 0
+      is_receiving: 1
+      is_staging: 0
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 0
+      stocking_role: storage
+      status: active
+      org_id: null
+    - code: PICK
+      name: 拣货区
+      is_storable: 1
+      is_pickable: 1
+      is_receiving: 0
+      is_staging: 0
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 1
+      stocking_role: storage
+      status: active
+      org_id: null
+    - code: RESERVE
+      name: 储备区
+      is_storable: 1
+      is_pickable: 0
+      is_receiving: 0
+      is_staging: 0
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 1
+      stocking_role: storage
+      status: active
+      org_id: null
+    - code: STAGING
+      name: 暂存区
+      is_storable: 1
+      is_pickable: 0
+      is_receiving: 0
+      is_staging: 1
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 0
+      stocking_role: storage
+      status: active
+      org_id: null
+    - code: QUARANTINE
+      name: 隔离区
+      is_storable: 1
+      is_pickable: 0
+      is_receiving: 0
+      is_staging: 0
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 0
+      stocking_role: quarantine
+      status: active
+      org_id: null
+    - code: RETURNS
+      name: 退货区
+      is_storable: 1
+      is_pickable: 0
+      is_receiving: 1
+      is_staging: 0
+      hu_policy: optional
+      allow_negative: 0
+      allow_mixed_item: 0
+      allow_mixed_batch: 0
+      allow_mixed_status: 0
+      prevent_multiple_owners: 0
+      allow_mixed_org: 0
+      cycle_count_enabled: 0
+      stocking_role: storage
+      status: active
+      org_id: null
+
+  lock_code:
+    - code: QUALITY
+      name: 质保锁定
+      scope_level: batch
+      block_planning: 1
+      block_reservation: 1
+      block_pick: 1
+      block_ship: 1
+      block_receipt: 0
+      block_count: 1
+      status: active
+      description: 质量原因锁定，阻断计划/预留/拣货/发运/盘点
+    - code: RECALL
+      name: 召回锁定
+      scope_level: batch
+      block_planning: 1
+      block_reservation: 1
+      block_pick: 1
+      block_ship: 1
+      block_receipt: 1
+      block_count: 0
+      status: active
+      description: 召回原因锁定，阻断计划/预留/拣货/发运/收货
+    - code: CUSTOMER_HOLD
+      name: 客户冻结
+      scope_level: item
+      block_planning: 1
+      block_reservation: 1
+      block_pick: 1
+      block_ship: 1
+      block_receipt: 0
+      block_count: 0
+      status: active
+      description: 客户原因冻结，阻断计划/预留/拣货/发运

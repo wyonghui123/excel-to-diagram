@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 06:03:18.999003
+-- 生成时间: 2026-12-18 11:34:25.692371
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -5570,7 +5570,8 @@ CREATE TABLE IF NOT EXISTS inventory_locks (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (batch_id) REFERENCES batches(id),
     FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (hu_id) REFERENCES handling_units(id)
+    FOREIGN KEY (hu_id) REFERENCES handling_units(id),
+    FOREIGN KEY (serial_id) REFERENCES serial_numbers(id)
 )
 
 -- 库存策略配置: 展示锁/安全缓冲/可售比例/同步缓冲/软锁 TTL/离线优先 等库存策略参数
