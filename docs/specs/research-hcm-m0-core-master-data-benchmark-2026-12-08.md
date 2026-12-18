@@ -1,5 +1,7 @@
 # HCM 基础主数据与入转调离：头部产品对标研究
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：`org` vs `org_unit` 双轨边界、`skill` / `skill_requirement` owner 以本 spec S2/S6 裁定为准；不合并对象。
+
 > v1.0 · 2026-12-08 · 性质：**研究报告（支撑 M0 决策）**
 > 范围：Workday HCM、SAP SuccessFactors Employee Central、Oracle Fusion HCM、中国产品（北森、飞书 People、钉钉智能人事、金蝶 s-HR）、中端 SaaS（BambooHR、HiBob、Rippling）在组织/岗位/职级主数据、编制、入转调离、试用期与生效日上的建模方式；不覆盖薪酬计算、考勤排班、招聘全流程与商业定价。
 

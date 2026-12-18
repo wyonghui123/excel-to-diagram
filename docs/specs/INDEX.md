@@ -8,15 +8,15 @@
 
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
 - [MES 主数据 P1 实现任务（T1–T9 · M1 门禁）](tasks-mes-masterdata-2026-11-24.md) · 814 行 · 2026-12-18
-- [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 341 行 · 2026-12-18
+- [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 343 行 · 2026-12-18
 - [运输计划产物实现规格：`transport_freight_unit` / `transport_freight_order` / `stop` / `line`（P2）](spec-transport-freight-order-impl-2026-11-24.md) · 301 行 · 2026-12-18
 - [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 647 行 · 2026-12-18
 - [运输域（TM）规则模型 —— 对象/流程审视与实现方案（v2 细化）](spec-tm-rule-model-2026-11-28.md) · 484 行 · 2026-12-18
-- [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 777 行 · 2026-12-18
+- [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 779 行 · 2026-12-18
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
-- [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 783 行 · 2026-12-18
-- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 787 行 · 2026-12-18
-- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 666 行 · 2026-12-18
+- [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 785 行 · 2026-12-18
+- [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 789 行 · 2026-12-18
+- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 694 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1183 行 · 2026-12-18
 - [头部 TMS 产品主数据研究（2026-12-18 更新）](research-tms-masterdata-leaders-2026-12-18.md) · 135 行 · 2026-12-18
 - [MES 主数据研究：标准模型、头部对照与本平台映射](research-mes-masterdata-2026-11-24.md) · 130 行 · 2026-12-18
@@ -32,7 +32,7 @@
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 243 行 · 2026-12-17
 - [头部 OMS × B2C/B2B 通用化补充研究（方向验证与规格缺口）](research-omni-b2b-b2c-unification-benchmark-2026-12-16.md) · 129 行 · 2026-12-17
 - [私域会员模块头部产品研究（2026-12-16）](research-member-private-domain-head-products-2026-12-16.md) · 233 行 · 2026-12-17
-- [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 209 行 · 2026-12-17
+- [主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种](research-master-data-landscape-2026-12-13.md) · 211 行 · 2026-12-17
 - [绩效与目标管理头部产品扩展研究（SAP SuccessFactors / Lattice / Culture Amp / 15Five / Betterworks / Leapsome / 北森 / 飞书绩效）](research-hcm-performance-leaders-2026-12-15.md) · 283 行 · 2026-12-17
 - [HCM B3 绩效与目标：Oracle Fusion Performance Management / Workday Talent Optimization 对标研究](research-hcm-performance-b3-2026-12-15.md) · 418 行 · 2026-12-17
 - [研究：AI 原生组织的目标与绩效管理（2026-12 趋势与落点）](research-hcm-ai-native-performance-2026-12-15.md) · 307 行 · 2026-12-17
@@ -67,7 +67,7 @@
 - [Oracle Fusion 与 Salesforce 的「零售」能力研究（订单寻源 · 门店履约 · 零售执行）](research-fusion-salesforce-retail-2026-12-13.md) · 245 行 · 2026-12-14
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 159 行 · 2026-12-13
 - [P2 规格：任务认领回收补强 + ATP 只读契约](spec-p2-claim-reclaim-and-atp-2026-12-13.md) · 750 行 · 2026-12-13
-- [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 613 行 · 2026-12-13
+- [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 615 行 · 2026-12-13
 - [HCM 薪酬结果承接与工资条（B1.1 / P1）：细化实现方案](spec-hcm-payroll-result-payslip-2026-12-13.md) · 403 行 · 2026-12-13
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 326 行 · 2026-12-13
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 213 行 · 2026-12-13
@@ -102,7 +102,7 @@
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-10
 - [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-10
-- [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 646 行 · 2026-12-10
+- [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 648 行 · 2026-12-10
 - [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
 - [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-10
 - [全球与亚洲头部考勤产品研究：能力对标与遗漏补充](research-global-attendance-products-2026-12-10.md) · 153 行 · 2026-12-10
@@ -114,7 +114,7 @@
 - [HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）](spec-hcm-pii-encryption-access-audit-2026-12-07.md) · 433 行 · 2026-12-08
 - [SAP SuccessFactors EC 与 Workday HCM 深度拆解（M0 专项）](research-hcm-m0-sap-workday-deep-dive-2026-12-08.md) · 365 行 · 2026-12-08
 - [职位、组织与权限的关系研究（M0 专项）](research-hcm-m0-position-org-permission-2026-12-08.md) · 314 行 · 2026-12-08
-- [HCM 基础主数据与入转调离：头部产品对标研究](research-hcm-m0-core-master-data-benchmark-2026-12-08.md) · 206 行 · 2026-12-08
+- [HCM 基础主数据与入转调离：头部产品对标研究](research-hcm-m0-core-master-data-benchmark-2026-12-08.md) · 208 行 · 2026-12-08
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
 - [前端分层执行 Spec（WP1–WP4）](spec-frontend-layering-execution-2026-12-05.md) · 441 行 · 2026-12-06
 - [Workday 劳动力管理（Workforce Management）研究报告](research-workday-workforce-management-2026-12-05.md) · 465 行 · 2026-12-06
@@ -678,14 +678,14 @@
 - [任务清单：MDM-P1 整单合并（FR-7）](spec-tenant-model-2026-11-17/tasks-mdm-p1-merge-2026-11-22.md) · 63 行 · 2026-11-22
 - [MDM-P1 / FR-6 DQ 扫描 — 任务与实现契约（2026-11-22）](spec-tenant-model-2026-11-17/tasks-mdm-p1-dq-2026-11-22.md) · 217 行 · 2026-11-22
 - [W1 实施规格：S8-P0 入站暂存（hold / replay / discard / expire）](spec-tenant-model-2026-11-17/spec-w1-inbound-hold-2026-11-22.md) · 176 行 · 2026-11-22
-- [Specification：主数据治理与集成融合契约（MDM-P0～P2）](spec-tenant-model-2026-11-17/spec-master-data-governance-2026-11-22.md) · 898 行 · 2026-11-22
+- [Specification：主数据治理与集成融合契约（MDM-P0～P2）](spec-tenant-model-2026-11-17/spec-master-data-governance-2026-11-22.md) · 900 行 · 2026-11-22
 - [Specification：跨实例协作路线图与场景契约（S8–S11）](spec-tenant-model-2026-11-17/spec-cross-instance-roadmap-2026-11-22.md) · 497 行 · 2026-11-22
 - [Specification：跨实例对象身份与单据协作](spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md) · 832 行 · 2026-11-22
 - [Specification：跨租户 B2B 双方直连（S9）](spec-tenant-model-2026-11-17/spec-b2b-direct-connect-2026-11-22.md) · 404 行 · 2026-11-22
 - [头部产品研究：中央仓 / 合同 / 请购 / 服务中心 / 供应网络](spec-tenant-model-2026-11-17/industry-research-vertical-scenarios-2026-11-22.md) · 255 行 · 2026-11-22
 - [四个待决项：头部产品证据与决策建议](spec-tenant-model-2026-11-17/industry-research-pending-decisions-2026-11-22.md) · 198 行 · 2026-11-22
-- [主数据管理头部产品深挖（第二辑）](spec-tenant-model-2026-11-17/industry-research-mdm-vendors-deep-dive-2026-11-22.md) · 286 行 · 2026-11-22
-- [主数据管理（MDM）与集成融合：头部产品研究](spec-tenant-model-2026-11-17/industry-research-mdm-integration-fusion-2026-11-22.md) · 375 行 · 2026-11-22
+- [主数据管理头部产品深挖（第二辑）](spec-tenant-model-2026-11-17/industry-research-mdm-vendors-deep-dive-2026-11-22.md) · 288 行 · 2026-11-22
+- [主数据管理（MDM）与集成融合：头部产品研究](spec-tenant-model-2026-11-17/industry-research-mdm-integration-fusion-2026-11-22.md) · 377 行 · 2026-11-22
 - [重点建议的二次验证（MDM 研究与落地判据）](spec-tenant-model-2026-11-17/industry-research-key-recommendations-validation-2026-11-22.md) · 270 行 · 2026-11-22
 - [跨实例协作路线（S8–S11）头部产品研究](spec-tenant-model-2026-11-17/industry-research-cross-instance-roadmap-2026-11-22.md) · 296 行 · 2026-11-22
 - [单租户拆出 Runbook（SQLite / DELETE journal）](spec-tenant-model-2026-11-17/tenant-shard-out-runbook-2026-11-21.md) · 80 行 · 2026-11-21

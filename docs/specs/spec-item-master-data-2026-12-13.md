@@ -1,5 +1,7 @@
 # 商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：`item_listings` 只表达渠道 listing；门店经营属性真源为 `store_profiles`，履约策略真源为 `location_fulfillment_profile`（均以 `location_id` 引用 `location`，互不复制）；Q2/Q4/Q9/Q10 保持待决。
+
 > 状态：**草案 v0.18（2026-12-13，待裁决）**。字段级设计，不是 DDL；建表仍由 `meta/schemas/*.yaml` 生成并走迁移。
 > v0.3：新增 §4.9 SKU / 款式层判定（不建 SKU/SPU 对象，`items` 即 SKU，补 `style_code` 软聚合键）；§9 验收已按 §11.2 默认值写死；Q1 由代码验证闭合。
 > v0.4：新增 §5.1 单一事实矩阵（13 项事实 → 唯一可写真源）、冲突裁决顺序、变更通道矩阵，并补 I-33…I-40；`items.barcode` 明确降级为派生只读列；补 3 条不采纳。

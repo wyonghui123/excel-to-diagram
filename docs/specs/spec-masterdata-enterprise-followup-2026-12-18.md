@@ -1,6 +1,7 @@
 # 企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）
 
-> 状态：已细化，待实施（2026-12-18；v1.2 单一事实规范复核 + 头部产品研究回填 + 元数据模型驱动审视）
+> 状态：已实施（2026-12-18，分支 `after-sales-main`；实施校准与偏差见 §8）
+> 状态历史：已细化，待实施（2026-12-18；v1.2 单一事实规范复核 + 头部产品研究回填 + 元数据模型驱动审视）
 > 范围：主数据登记元数据、MDM 首批采用、跨域边界裁定、最后一公里接线、变更事件/校验入口统一、治理门禁
 > 上游研究：
 > - `research-master-data-landscape-2026-12-13.md`（商业主数据全景）
@@ -664,3 +665,30 @@ python -m meta.tools.gen_capability_matrix --check
 - 不做 AI 自动写主数据（EM-P2-6 只做辅助建议与红线约束）；
 - 不新增声明式 service guard 语法 / `dispatch_validation` 元数据块（E1 保持服务例外）；
 - 不修改 `bo_capabilities.yaml` 类型模型，不让 `master_data_profile` 驱动 BO 运行能力/通用 CRUD/状态机；不做运行时热改模型。
+
+---
+
+## 8. 实施校准与偏差登记（2026-12-18 实施期）
+
+### 8.1 关键结果
+
+- **首批登记 74 个对象**（registry 对象数 = `masterdata_scope.required_first_batch` 74）：§2.4 清单 76 个减去 2 个纯配置文档（见 8.2）；`item` id 取 `items.yaml` 的 `item`，`item_barcode`/`item_listing`/`store_calendar`/`store_profile`/`promotion_rule` 等按 schema id 登记；74 个对象均有 `master_data_profile` 与 `ui_view_config`。
+- **`org_functions.yaml`** 已登记：`id/org_id/function_type/is_primary/effective_from/effective_to` 与 v073 表列一致；`tenancy: exempt` + `tenancy_reason`，`skip_generic_api: true`，`deletion_policy` 映射 `mode: restrict`，`ui_view_config` list/detail；`function_type` 枚举仍唯一来自 `meta/core/org_function.py`，未复制到 YAML；未新增表/列。
+- **MDM 首批 10 对象**：`party/item/location/org/org_unit/employee/equipment/resource/work_definition/reason_code` 均已补 `semantics.cde`、`mastered_by`、`master_data_profile.change_fields`（按需）与 DQ 规则文件（新增 9 个 + 既有 `party.yaml`，共 17 个文件；`load_rules()` 全部可加载）。`compose` 可执行性：`employee/resource/work_definition/reason_code` 使用 `[most_recent, tiebreaker_keep_local]`；其余 6 对象使用 `[tiebreaker_keep_local]`（注意 `audit_aspect` 注入的 `updated_at` 为 virtual 字段，不计为持久化时间戳）。`on_conflict` 使用闭集 `reject/accept_with_flag/manual`（身份代码字段 `reject`，其余 CDE `manual`）。
+- **UI 缺口**：补齐 `rate_card`、`fulfillment_source_profile`、`inventory_allocation_rule`，并修复实施中发现的 `skill_requirement`、`workflow`（共 5 个 BO 对象）；`resource_types`、`dimension_object_mapping` 为纯配置文档，不属 BO，见 8.2。
+- **category 审计**：`inventory_balance` `semantics.category: master_data → fact`（新增 `fact` 语义别名，类型 `transaction` 只读）；其余 category=master_data 对象保持历史分类不改写，治理画像由 `master_data_profile` 表达。为满足 L11（profile 对象 BO 类型不得为 `transaction`/`support`），校准 3 处能力类型：`org` `security_entity → core_entity`、`equipment_bom_line` `auxiliary → business_document_line`、`rate_table/rate_record/rate_type` `system_entity → business_config`；`rate_card` 保持 `business_object`（合法文档头类型）。
+- **0 新表/0 新列/0 迁移**：`org` 改为 `core_entity` 后生成器不再新增 uid 列——将 `orgs` 加入 `UID_DENYLIST` 并重新生成 `uid_type_codes`（`gen_uid_type_codes --check` 通过）；`sync_schema` 生成物仅含既有对象索引自动推导（`idx_inventory_allocation_rules_priority`）与 `org_functions` 登记表/索引（表已存在于 v073，未新增迁移）。
+- **L9/L11 与声明消费者**：`lint_master_data` 的 `tenancy: exempt`/`skip_generic_api` 检查限定在已登记 profile 对象（避免历史 schema 批量报错），`org_functions` 不依赖对象名特判；`MetaObject` 增加只读 `tenancy_reason`；`declaration_consumers` 登记 `master_data_profile` 及其 5 个子键消费者，`declaration_gate` 不新增未登记键。
+
+### 8.2 偏差（需评审确认）
+
+1. **`resource_types.yaml` / `dimension_object_mapping.yaml` 未登记**：两者是字典/映射型配置文档（无顶层 `id`/表/generic BO），挂载 `master_data_profile`/`ui_view_config` 会破坏现有权限维度解析器（`dimension_object_mapping` 还会触发无效索引生成）；为保持「0 迁移/不改消费者」将其移出 `required_first_batch` 与 registry（76→74），UI 缺口按 BO 对象口径为 5 个已补齐对象（含实施中新发现的 2 个）。后续如要纳入需单独改造其消费方并立 spec。
+2. **报工设备资源取数校准**：`tasks` 表无 `resource_id` 列，任务调度资源在 `production_tasks.resource_id`；`_report` 在调用 `_accumulate_equipment_life` 时以 `task.resource_id` 优先、缺省回退 `production_tasks.resource_id`（不新增列）。
+3. **检验计划绑定查询租户限定**：`inspection_plan_lines` 与 `inspection_plans` 均有 `tenant_id`，JOIN 查询不能使用非限定 `apply_tenant_scope`；resolver 改为按别名 `l.`/`p.` 使用 `tenant_condition`（DataSource 路径仍走 `tenant_scoped_query`），避免真实 schema 上的 `ambiguous column name: tenant_id`，同时保持精简夹具兼容。
+4. **既有基线**：`schema_lint` 仍为 6 处既有 `carrier_qualification/transport_*` LINT-2 基线；`declaration_gate` 仍为 19 处既有 `expense_*` 基线（未登记消费者 0）；`layering_baseline.json`、`tenant_raw_sql_baseline.json` 未修改。
+
+### 8.3 新增/更新测试与验证
+
+- 新增：`meta/tests/test_masterdata_enterprise_registry.py`、`test_masterdata_enterprise_mdm.py`、`test_masterdata_enterprise_boundaries.py`、`test_masterdata_enterprise_gates.py`、`test_masterdata_enterprise_validation.py`、`meta/tests/service/work/test_masterdata_wiring.py`、`meta/tests/service/quality/test_inspection_plan_binding.py`。
+- 更新：`meta/tests/service/data/test_data_quality.py`（规则对象子集加入新增 9 个 DQ 对象）；11 份旧文档增加 EM-P1 边界注记；`docs/specs/INDEX.md` 由 `scripts/gen_specs_index.py` 同步。
+- 验证命令（唯一入口 `test.py`，L1）：上述 7 个新测试文件 + `test_master_data_change_events.py`/`test_master_data.py`/`test_quality_inspection_service.py`/`test_resource_matching_service.py`/`test_work_execution_d_series.py`/`test_mes_execution_followup.py`/`test_data_quality.py` 全部通过；`python -m meta.tools.masterdata_registry --check`、`python -m meta.tools.lint_metamodel --master-data`、`validate_ui_view_config`、`gen_capability_matrix --check`、`gen_tenant_tables --check`、`gen_uid_type_codes --check` 通过；`sync_schema --check --against snapshot` 0 漂移（schema_lint 既有 6 处基线导致整体 exit 1，非本 spec 引入）。

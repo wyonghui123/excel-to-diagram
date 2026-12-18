@@ -1,5 +1,7 @@
 # 运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：`rate_card`/`rate_card_line` 是供应商人员费率卡，不是第二套运输 `rate_table`/`rate_record`/`rate_type` 真源；四套费率对象按用途分工、不合并、不互写。
+
 > 状态：待实施（Draft，2026-12-18 细化版）
 > 日期：2026-12-18
 > 研究输入：

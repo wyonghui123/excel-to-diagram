@@ -1,5 +1,7 @@
 # MES 主数据实现规格（P1 / P2）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：工序技能/设备要求真源为 `operation_resource_requirement`（`required_skill_id + min_level`）；HCM `skill_requirement` 仅服务岗位/人员资格，不含工序 scope；`calendar`/`calendar_shift`/`shift`/`resource_availability` 各自真源，不合并；原因码唯一全局字典为 `reason_code`。不改写下方历史结论。
+
 > v1.5 · 2026-11-25 · 性质：实现规格（本文为准）
 > 上游研究：[Fusion MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-masterdata-2026-11-24.md) · [Siemens MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-masterdata-2026-11-24.md) · [Fusion MES 事务](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-2026-11-24.md) · [四家头部产品二次研究](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-leaders-2026-11-24.md) · [跨行业：流程/换线/工装寿命/批次控制](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-process-crossindustry-2026-11-24.md)
 > 范围：制造主数据（工艺/资源/设备/原因码/参数/批次控制），不含工单执行事务。

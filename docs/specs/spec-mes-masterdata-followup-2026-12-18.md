@@ -1,5 +1,7 @@
 # 生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：工序技能/设备要求真源 `operation_resource_requirement`；HCM `skill_requirement` 不含工序 scope；日历/班次不合并；`reason_code` 为唯一全局原因字典，`lock_code` 等域内枚举不并入。
+
 > 状态：草案（待确认后实施）
 > 日期：2026-12-18
 > 父规格：[spec-mes-masterdata-2026-11-24.md](spec-mes-masterdata-2026-11-24.md)（v1.5）

@@ -1,5 +1,7 @@
 # HCM 基础主数据与入转调离：实施规格
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：`org`（安全/运营组织）与 `org_unit`（HCM 人事组织，经 `security_org_id` 映射）并存不合并、不双写；`skill` 为技能目录真源，`skill_requirement` 只服务 HCM 岗位/人员资格（不含工序 scope），MES 工序要求读 `operation_resource_requirement`。
+
 > v1.4 · 2026-12-08 · 性质：**实现规格（以本文为准）**
 > 状态：已评审（Q1–Q13 已于 2026-12-08 确认，可进入编码）
 > 变更：v1.4 将 Q11–Q13 标记为已定，补 §11.7 组织映射（M1-0）与交接期只读字段，新增可执行任务分解 [权限投影与席位绑定任务分解](tasks-hcm-permission-projection-2026-12-08.md)，并修正影子比对验收口径（首轮按已知缺陷分类签认，之后新增差异为 0）与静态测试路径（`meta/tests/architecture/`）；v1.3 补 §9 Q11–Q13（安全成员派生 / 职位维度 / 席位绑定）与 C13「权限事实单一解析」，新增 §11.7 权限投影与绑定接线（P0 统一解析器 + 四段任务与验收），§12 增补 6 处权限重复事实与 3 条写入禁令；v1.2 新增 §11 实现方案细化（模块落点 / 四命令事务边界 / 读写路径 / 事件 / 灰度回滚 / 测试矩阵）与 §12 单一事实审计（16 处重复事实的权威源与写入禁令），并补 C11 / C12 与 §9 Q8–Q10；v1.1 回填 §10 头部产品对标结论，按研究建议修正 `position_budget` 字段（`period` / `budgeted_headcount` / `allow_overlap`）、`object_change_log` 补双时间戳、「组织级上限为二层软约束」；v1.0 首版基于既有人员 / 资质 / 外派 / 外部用工的落地盘点（`spec-hcm-person-qualification-mobility-outsourcing` v1.3）与头部产品对标，定义基础主数据、雇佣任职三层、试用期与入转调离的分期实现。
