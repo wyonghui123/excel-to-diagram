@@ -392,6 +392,30 @@ fields:
     ui:
       widget: date
 
+  - id: related_source_type
+    name: 关联源单据类型
+    type: string
+    db_column: related_source_type
+    nullable: true
+    max_length: 80
+    description: 问询/异常 Case 弱引用源单据类型（不设跨域外键）
+    semantics:
+      meaning: 关联源单据类型
+      data_category: code
+    ui:
+      widget: input
+
+  - id: related_source_id
+    name: 关联源单据ID
+    type: integer
+    db_column: related_source_id
+    nullable: true
+    description: 问询/异常 Case 弱引用源单据主键（不设跨域外键）
+    semantics:
+      meaning: 关联源单据引用
+    ui:
+      widget: input
+
   - id: description
     name: 请求说明
     type: text
@@ -463,6 +487,8 @@ indexes:
     name: idx_service_request_need_date
   - fields: [document_type_id]
     name: idx_service_request_document_type
+  - fields: [related_source_type, related_source_id]
+    name: idx_service_request_related_source
 
 relations:
   - id: service_request_to_document_type

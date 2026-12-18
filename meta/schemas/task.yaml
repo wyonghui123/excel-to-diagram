@@ -350,12 +350,6 @@ fields:
       - value: channel_arbitration
         label: 平台仲裁
         color: danger
-      - value: after_sale_deadline
-        label: 售后时限
-        color: warning
-      - value: after_sale_arbitration
-        label: 售后仲裁
-        color: danger
       - value: channel_settlement_diff
         label: 结算对账差异
         color: danger
@@ -377,6 +371,9 @@ fields:
       - value: APPROVAL
         label: 评审审批
         color: warning
+      - value: service_review
+        label: 共享服务审核
+        color: primary
     value_help:
       source:
         type: enum
@@ -388,6 +385,20 @@ fields:
         multiple: false
       presentation:
         result_type: dropdown
+  - id: queue_id
+    name: 派工队列
+    type: integer
+    db_column: queue_id
+    nullable: true
+    description: 所属队列（assignment_group.id 弱引用；派工策略唯一配置源）
+    semantics:
+      meaning: 所属派工队列
+      display:
+        type: association
+        target_type: assignment_group
+        display_field: name
+    ui:
+      widget: select
   - id: group_id
     name: 派工包
     type: integer
@@ -475,6 +486,9 @@ indexes:
   - name: idx_tasks_group_seq
     fields: [group_id, group_seq]
     description: 派工包内顺序（趟次停靠）
+  - name: idx_tasks_queue_status
+    fields: [queue_id, status]
+    description: 队列工作台：按队列 + 状态取待办
   - name: uq_tasks_origin_key
     fields: [origin_key]
     unique: true

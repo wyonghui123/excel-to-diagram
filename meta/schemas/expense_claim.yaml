@@ -76,6 +76,23 @@ approval:
     reject: expense_claim.reject
     return: expense_claim.return
 
+# [SSC 2026-12-18] 费控共享中心 Adapter 声明（spec-shared-service-center §8.2 / §8.7 Phase 1）
+# 单据即请求：audit_pending 开单，域动作完成后回调关单；不建费控私有队列/SLA/工作项表。
+shared_service:
+  enabled: true
+  request_mode: business_document
+  source_object_type: expense_claim
+  catalog_item_code: EXPENSE_AUDIT
+  requester_org_field: org_id
+  provider_org_field: provider_org_id
+  catalog_item_field: catalog_item_id
+  title_field: claim_no
+  open_on:
+    state: audit_pending
+  close_on:
+    states: [approved, rejected, returned, withdrawn, cancelled]
+  action_permission: expense_claim:audit
+
 org_scope:
   mode: direct
   field: org_id
@@ -399,6 +416,61 @@ fields:
       relation: org
       fieldGroup: 基本信息
       fieldGroupPosition: 40
+
+  - id: provider_org_id
+    name: 服务方组织
+    type: integer
+    db_column: provider_org_id
+    nullable: true
+    description: 共享服务承接组织快照（SSC 开单时写入；空 = 由目录项默认承接组织决定）
+    semantics:
+      meaning: 服务方组织引用
+      immutable: true
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+
+  - id: catalog_item_id
+    name: 服务目录项
+    type: integer
+    db_column: catalog_item_id
+    nullable: true
+    description: 共享服务目录项快照（SSC 开单时写入；空 = 按 Adapter catalog_item_code 解析）
+    semantics:
+      meaning: 服务目录项引用
+      immutable: true
+      display:
+        type: association
+        target_type: service_catalog_item
+        display_field: name
+    value_help:
+      source:
+        type: relation
+        target_bo: service_catalog_item
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      clearable: true
 
   - id: request_id
     name: 关联事前申请
@@ -993,6 +1065,10 @@ indexes:
     name: idx_expense_claim_status_submitted
   - fields: [org_id]
     name: idx_expense_claim_org
+  - fields: [provider_org_id]
+    name: idx_expense_claim_provider_org
+  - fields: [catalog_item_id]
+    name: idx_expense_claim_catalog_item
 
 relations:
   - id: expense_claim_to_requester

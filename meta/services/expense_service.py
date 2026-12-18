@@ -124,7 +124,8 @@ def _assert_claim_editable(ds, claim_id: int) -> Dict[str, Any]:
 
 def _set_claim_status(ds, claim_id: int, expected_version: int, new_status: str,
                       extra: Optional[Dict[str, Any]] = None,
-                      action: Optional[str] = None) -> None:
+                      action: Optional[str] = None,
+                      actor: Any = None) -> None:
     """唯一状态写入入口：YAML transitions 派生图裁决 + 乐观锁 + 状态镜像投影。"""
     current = _require_claim(ds, claim_id)
     if expected_version is not None and int(current.get('version') or 0) != int(expected_version):
@@ -134,6 +135,10 @@ def _set_claim_status(ds, claim_id: int, expected_version: int, new_status: str,
         ds, 'expense_claim', TABLE_CLAIM, current, new_status,
         extra=extra, action=action, label='报销单')
     project_claim_status_mirrors(ds, claim_id)
+    # [SSC Phase 1 2026-12-18] 业务单据即请求：进入 audit_pending 开单 / 域完成态关单
+    from meta.services.shared_service_adapter import dispatch_state_change
+    dispatch_state_change(ds, 'expense_claim', claim_id, new_status,
+                          action=action, actor=actor)
 
 
 def _default_claim_type_id(ds) -> Optional[int]:

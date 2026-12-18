@@ -108,6 +108,8 @@ _BO_KEYS = frozenset({
     "action_runtime",
     # [P4-5a 2026-11-23] 状态动作行版本（concurrency_policy 消费）
     "concurrency",
+    # [SSC 2026-12-18] 域共享中心适配声明（shared_service_adapter 消费）
+    "shared_service",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
@@ -185,6 +187,13 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "doc_flow", "menus",
         # [DP-01A 2026-11-22] 审批策略声明（TP-27）：policy/condition/step
         "approval",
+    }),
+    # [SSC 2026-12-18] 域共享中心 Adapter 声明（spec-shared-service-center §8.2）
+    'shared_service': frozenset({
+        "enabled", "request_mode", "source_object_type", "catalog_item_code",
+        "requester_org_field", "provider_org_field", "catalog_item_field",
+        "title_field", "open_on", "close_on", "action_permission",
+        "route_decision_table", "related_snapshot_fields", "redacted_fields",
     }),
     # 默认值推导项：[DP-02 2026-11-22] defaults_resolver.apply_defaults
     # group = 场景分组（守卫按 group 取默认值）；value = 静态默认值（仅创建期）
@@ -625,6 +634,10 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     # [P4-5a 2026-11-23] 状态动作并发策略
     issues.extend(validate_keys('concurrency', data.get('concurrency'),
                                 source=source, prefix='concurrency'))
+
+    # [SSC 2026-12-18] 域共享中心 Adapter _profile 声明
+    issues.extend(validate_keys('shared_service', data.get('shared_service'),
+                                source=source, prefix='shared_service'))
 
     # [P4-5b 2026-11-23] 审计声明（动作块 + history）
     audit = data.get('audit')

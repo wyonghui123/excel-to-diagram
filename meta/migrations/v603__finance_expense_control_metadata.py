@@ -134,6 +134,8 @@ CREATE TABLE IF NOT EXISTS expense_claims (
     title VARCHAR(160),
     requester_employee_id INTEGER NOT NULL,
     org_id INTEGER NOT NULL,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
     request_id INTEGER,
     currency_id INTEGER NOT NULL,
     policy_id INTEGER,

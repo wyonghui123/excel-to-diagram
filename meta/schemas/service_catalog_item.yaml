@@ -19,6 +19,13 @@ table_name: service_catalog_items
 description: 服务目录项——服务台可申请清单（分类 / 默认承接组织 / 审批策略）
 display_name_field: name
 aspects: [audit_aspect]
+tenancy: tenant
+
+# [SSC 2026-12-18] 共享服务中心通用权限码（目录读/管理）
+seeds:
+  permissions:
+    - shared_service_catalog:read
+    - shared_service_catalog:manage
 
 semantics:
   meaning: 服务目录项
@@ -253,6 +260,147 @@ fields:
       widget: textarea
       visible: false
 
+  # [SSC 2026-12-18] 通用共享服务中心双请求模式字段（spec §8.3）
+  - id: request_mode
+    name: 请求模式
+    type: string
+    db_column: request_mode
+    required: true
+    default: service_request
+    max_length: 24
+    description: 请求载体模式（service_request = 请求单；business_document = 业务单据即请求）
+    enum_values:
+      - value: service_request
+        label: 服务请求单
+        color: primary
+        is_initial: true
+      - value: business_document
+        label: 业务单据即请求
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: service_catalog_request_mode
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 请求载体模式
+      filterable: true
+      filter_type: enum
+      filter_label: 请求模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: request_kind
+    name: 请求类别
+    type: string
+    db_column: request_kind
+    required: true
+    default: service
+    max_length: 16
+    description: 请求语义类别（service 服务 / inquiry 问询 / exception 异常 Case）
+    enum_values:
+      - value: service
+        label: 服务
+        color: primary
+        is_initial: true
+      - value: inquiry
+        label: 问询
+        color: info
+      - value: exception
+        label: 异常处理
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: service_catalog_request_kind
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 请求语义类别（只影响语义/筛选/指标，不新增状态机）
+      filterable: true
+      filter_type: enum
+      filter_label: 请求类别
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_object_type
+    name: 源单据类型
+    type: string
+    db_column: source_object_type
+    nullable: true
+    max_length: 80
+    description: 业务单据模式下源单据对象类型（如 expense_claim）
+    semantics:
+      meaning: 源单据类型
+      data_category: code
+    ui:
+      widget: input
+
+  - id: default_queue_id
+    name: 默认派工队列
+    type: integer
+    db_column: default_queue_id
+    nullable: true
+    description: 默认派工队列（assignment_group.id；空 = 由路由决定）
+    semantics:
+      meaning: 默认派工队列引用
+      display:
+        type: association
+        target_type: assignment_group
+        display_field: name
+    ui:
+      widget: select
+
+  - id: sla_policy
+    name: SLA 策略
+    type: json
+    db_column: sla_policy
+    nullable: true
+    description: SLA/OLA/UC 里程碑时长、warn 提前量与暂停条件（JSON 快照源）
+    semantics:
+      meaning: SLA 策略配置
+    ui:
+      widget: textarea
+      visible: false
+
+  - id: workflow_code
+    name: 流程编码
+    type: string
+    db_column: workflow_code
+    nullable: true
+    max_length: 80
+    description: 可选：履约工作流编码（workflow 定义 code）
+    semantics:
+      meaning: 履约流程编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: related_snapshot_fields
+    name: 关联单据投影白名单
+    type: json
+    db_column: related_snapshot_fields
+    nullable: true
+    description: 问询/异常 Case 关联源单据可返回字段白名单（JSON 数组）
+    semantics:
+      meaning: 源单据投影白名单
+    ui:
+      widget: textarea
+      visible: false
+
   - id: description
     name: 描述
     type: text
@@ -292,6 +440,10 @@ indexes:
     name: idx_service_catalog_item_status
   - fields: [default_provider_org_id]
     name: idx_service_catalog_item_provider
+  - fields: [default_queue_id]
+    name: idx_service_catalog_item_queue
+  - fields: [request_mode, request_kind]
+    name: idx_service_catalog_item_mode_kind
 
 relations:
   - id: service_catalog_item_to_provider_org
@@ -302,6 +454,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 默认承接组织引用（可空）
+
 
 # [p2 B9.3 2026-12-16] 改归 business_object 后按 rules_require_document 补单据画像
 document:

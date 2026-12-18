@@ -60,8 +60,8 @@ fields:
     name: 工单
     type: integer
     db_column: work_order_id
-    required: true
-    description: 所属工单（父字段）
+    nullable: true
+    description: 所属工单（旧 work_order 用法兼容；通用主体用 subject_type/subject_id）
     semantics:
       meaning: 所属工单
       display:
@@ -72,6 +72,75 @@ fields:
       widget: select
       relation: work_order
       hidden_in_form: true
+
+  # [SSC 2026-12-18] 通用服务事件主体与结果字段（spec §8.3）
+  - id: subject_type
+    name: 事件主体类型
+    type: string
+    db_column: subject_type
+    nullable: true
+    max_length: 40
+    description: 事件主体类型（work_order / expense_claim / service_request / task ...）
+    semantics:
+      meaning: 事件主体类型
+      data_category: code
+    ui:
+      widget: input
+
+  - id: subject_id
+    name: 事件主体ID
+    type: string
+    db_column: subject_id
+    nullable: true
+    max_length: 200
+    description: 事件主体主键（与 subject_type 组成通用主体；任务 id 为字符串）
+    semantics:
+      meaning: 事件主体主键
+    ui:
+      widget: input
+
+  - id: outcome_reason_code
+    name: 结果原因码
+    type: string
+    db_column: outcome_reason_code
+    nullable: true
+    max_length: 64
+    description: 关闭工作项的结果原因码（由域 Adapter 映射，禁止自由文本）
+    semantics:
+      meaning: 结果原因码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: is_manual_intervention
+    name: 人工介入
+    type: boolean
+    db_column: manual_intervention
+    nullable: true
+    description: 完成工作项是否人工介入（touchless_rate 口径；未标记不计入）
+    semantics:
+      meaning: 是否人工介入
+
+  - id: is_touchless
+    name: 无人工干预
+    type: boolean
+    db_column: touchless
+    nullable: true
+    description: 无人工干预完成（manual_intervention=false 的派生快照）
+    semantics:
+      meaning: 无人工干预完成
+
+  - id: idempotency_key
+    name: 事件幂等键
+    type: string
+    db_column: idempotency_key
+    nullable: true
+    max_length: 160
+    description: 通用服务事件幂等键（append-only + 唯一）
+    semantics:
+      meaning: 事件幂等键
+      readonly: true
+      import_visible: false
 
   - id: event_type
     name: 事件类型
@@ -116,6 +185,26 @@ fields:
       - value: sla_trace
         label: SLA 轨迹
         color: info
+        category: active
+      - value: open
+        label: 开单
+        color: primary
+        category: active
+      - value: escalate
+        label: 升级
+        color: danger
+        category: active
+      - value: qa_result
+        label: 质检结果
+        color: warning
+        category: active
+      - value: rectified
+        label: 整改完成
+        color: success
+        category: active
+      - value: auto_resolve
+        label: 自动通过
+        color: success
         category: active
       - value: wo.material_shortage
         label: 备件缺口
@@ -211,6 +300,11 @@ indexes:
     name: uidx_service_event_dedupe
   - fields: [work_order_id, occurred_at]
     name: idx_service_event_work_order
+  - fields: [subject_type, subject_id, occurred_at]
+    name: idx_service_event_subject
+  - fields: [idempotency_key]
+    unique: true
+    name: uidx_service_event_idempotency
 
 relations:
   - id: service_event_to_work_order

@@ -104,6 +104,9 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'concurrency.strategy': ('meta.core.concurrency_policy.get_policy',),
     'concurrency.required': ('meta.core.concurrency_policy.get_policy',),
 
+    # ── [SSC 2026-12-18] 通用共享服务中心域 Adapter 声明 ───────────────
+    'shared_service': ('meta.services.shared_service_common.get_shared_service_profile',),
+
     # ── audit（[P4-5b] 审计声明）────────────────────────────────────
     'audit': ('meta.core.yaml_loader.parse_audit_config',),
     'audit.action': ('meta.core.yaml_loader.parse_audit_action_config',),

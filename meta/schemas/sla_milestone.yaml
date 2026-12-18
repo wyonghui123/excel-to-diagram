@@ -65,8 +65,8 @@ fields:
     name: 工单
     type: integer
     db_column: work_order_id
-    required: true
-    description: 所属工单（父字段）
+    nullable: true
+    description: 所属工单（旧 work_order 用法兼容；通用主体用 subject_type/subject_id）
     semantics:
       meaning: 所属工单
       display:
@@ -77,6 +77,71 @@ fields:
       widget: select
       relation: work_order
       hidden_in_form: true
+
+  # [SSC 2026-12-18] 通用契约主体（SLA/OLA/UC 共用同一事实载体）
+  - id: subject_type
+    name: 契约主体类型
+    type: string
+    db_column: subject_type
+    nullable: true
+    max_length: 40
+    description: 契约主体类型（work_order / expense_claim / service_request / task ...）
+    semantics:
+      meaning: 契约主体类型
+      data_category: code
+    ui:
+      widget: input
+
+  - id: subject_id
+    name: 契约主体ID
+    type: string
+    db_column: subject_id
+    nullable: true
+    max_length: 200
+    description: 契约主体主键（与 subject_type 组成通用主体；任务 id 为字符串）
+    semantics:
+      meaning: 契约主体主键
+    ui:
+      widget: input
+
+  - id: agreement_level
+    name: 契约层级
+    type: string
+    db_column: agreement_level
+    required: true
+    default: SLA
+    max_length: 8
+    description: 契约层级（SLA 对请求人 / OLA 内部协作 / UC 供应商）
+    enum_values:
+      - value: SLA
+        label: 服务级别协议
+        color: primary
+        is_initial: true
+      - value: OLA
+        label: 运营级别协议
+        color: info
+      - value: UC
+        label: 供应商合同
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sla_agreement_level
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 契约层级
+      filterable: true
+      filter_type: enum
+      filter_label: 契约层级
+      filter_scope: local
+    ui:
+      widget: select
 
   # D3：三套里程碑只补 project_id 做归集（P2 挂载，M5 再接 SLA 汇总）；
   # 值为创建时工单 project_id 的快照，可空（工单未归集项目时为空）
@@ -273,6 +338,11 @@ indexes:
   - fields: [work_order_id, milestone_type]
     unique: true
     name: uq_sla_milestone
+  - fields: [subject_type, subject_id, milestone_type, agreement_level]
+    unique: true
+    name: uq_sla_milestone_subject
+  - fields: [subject_type, subject_id]
+    name: idx_sla_milestone_subject
 
 relations:
   - id: sla_milestone_to_work_order

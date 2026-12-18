@@ -1796,3 +1796,66 @@ python d:\filework\test.py --file meta/tests/service/expense/test_expense_ex08_v
 | 3 | EX-08 验真治理 + 参数单源 + 指标/评估 | 依赖 EX-04 finding、EX-07 投影、EX-03 审计 | 控制参数 YAML/种子 + adapter/service + 指标/评估工具 + 测试一起 |
 
 > 复核结论：§17 的功能方向保留，但必须按 §18 的 S1~S7 约束实施；每个「单一真源切换」必须在同一提交内清理旧旁路（状态 tuple、经理链、直写审计、旧投影函数、手写权限/菜单），不允许以兼容为名长期保留第二事实路径。完成后逐项回填 §16.2 勾选并更新本 spec §14.1/§16 状态。
+
+---
+
+## 19. 共享服务中心接入（通用 SSC 平台能力；费控只是首个 Adapter）
+
+> 依据：`./spec-shared-service-center-object-model-2026-10-31.md` §8（v2.0，2026-12-18）。
+> 结论：共享服务中心是**平台级通用能力**，不是费控私有功能。本节只定义费控如何作为 `business_document` 模式的第一个接入域；通用内核、队列、SLA、目录、权限与指标均归平台，其他域（采购/售后/付款等）复用同一套对象和协议。
+
+### 19.1 禁止事项（域边界）
+
+1. 费控不得新增 `expense_shared_service_relation` / `expense_work_item` / `expense_queue` / `expense_sla` / `expense_approval_*` 等共享中心私有表或第二任务引擎。
+2. 不得复制 `tasks` 的 11 态为费控工作项状态机；不得在服务里直接改任务/里程碑（只调通用 SSC 服务）。
+3. 不得把 `shared_service` 当唯一/专属角色名硬编码；权限仍由 `authorization.permissions` 声明（通用 SSC 权限 + 域动作权限双校验）。
+4. 不改变 §18 已完成的单源约束（EX-01~EX-08）；共享中心接入不破坏 `expense_claim.status` 状态机与审计门面。
+
+### 19.2 复用对象与费控增量
+
+| 对象 | 归属 | 费控使用方式 |
+|---|---|---|
+| `service_catalog_item` | 平台通用 | 配置费控目录项（如 `EXPENSE_AUDIT`、`EXPENSE_PAYMENT_REVIEW`、`EXPENSE_INQUIRY`/`EXPENSE_EXCEPTION`）：`request_mode=business_document|service_request`、`request_kind=service|inquiry|exception`、`source_object_type=expense_claim`、`default_queue_id`、`sla_policy`（SLA/OLA/UC） |
+| `assignment_group` | 平台通用 | 财务共享中心/审核队列按 `provider_org_id` 建队列；技能/容量/人均在办/可用性/派工策略在队列配置（推式 `capacity_skill` 见 SSC §8.5） |
+| `tasks`（11 态） | 平台通用 | 审核/付款复核任务直接落 `tasks`，`doc_ref_type='expense_claim'`、`doc_ref_id=claim_id`、`queue_id`；`executor_candidates` 为派工快照；`task_kind` 区分审核/质检/整改 |
+| `sla_milestone` / `service_event` | 平台通用 | 以 `subject_type='expense_claim'`、`subject_id=claim_id` 记录 SLA/OLA/UC 里程碑与事件；费控不建 SLA 表 |
+| `service_request` | 平台通用 | **费控报销单本身不使用**（单据即请求）；员工/供应商问询、退回原因问询、异常登记走 `service_request`（`request_kind=inquiry|exception`）关联 `related_source_type='expense_claim'`、`related_source_id=claim_id`，只读白名单投影，不建费控 Case 表（SSC §8.8） |
+| `service_quality_plan`（Phase 2） | 平台通用 | 对费控审核任务抽检（随机/风险分层/LLM 风险辅助）；质检不合格生成整改任务，通过 Adapter 写 `expense_compliance_finding`/审计，不改已通过/已付款报销单状态（SSC §8.9） |
+| `expense_claim`（facet 增量） | 费控域 | 新增 `provider_org_id`（服务方组织，可空）、`catalog_item_id`（服务目录项，可空）；`requester_org_id` 复用现有 `org_id`（YAML 映射声明）；均建索引，开单时快照 |
+| 工作台视图 | 平台/前端 | 通用「共享服务任务」列表按任务队列 + 源单据投影（标题/金额/状态来自费控只读投影），默认 SLA 风险优先排序；费控页可嵌入过滤 `doc_ref_type=expense_claim`，不新建费控任务存储 |
+
+### 19.3 费控接入链路（唯一事实路径）
+
+1. **开单**：`expense_claim` 迁移到 `audit_pending`（EX-01 声明状态机）时，在同事务调用通用 `shared_service_task_service.open_work(...)`：
+   - 根据 `service_catalog_item`（`EXPENSE_AUDIT`）→ 路由决策（金额/风险/finding/AI 建议/账龄）→ 生成 `tasks(type=review, queue_id=...)` + `sla_milestone`（快照 SLA/OLA/UC）+ `service_event(open)`；
+   - Adapter profile `open_on.state=audit_pending`；`requester_org_id` 取 `org_id`，`provider_org_id` 取服务关系/目录默认服务方并回填快照；
+   - 幂等键 `ssc:expense_claim:{claim_id}:{cycle_no}:{task_kind}`；开单失败（目录缺失/无队列/无有效服务关系）按 fail-closed 阻止进入待审计并写错误审计，不允许无主任务。
+2. **处理**：审计员按通用队列权限认领任务；执行审计动作仍调用费控既有服务（`approve/return/reject/short_pay/waive_receipt` 等，权限仍为 `expense_claim:audit` 等域声明）；SSC 通用权限与域动作权限**双校验**。
+3. **关单**：域动作成功并在同一事务/可靠回调中调用 `shared_service_task_service.close_work(...)`：完成任务、结算里程碑、写 `service_event(resolve/close)`；同时传 `outcome_reason_code`（映射费控退回/拒绝原因码）与 `manual_intervention` 标记；域动作失败或并发冲突则不关任务。
+4. **退回/撤回/取消**：域状态变为 `returned/withdrawn/cancelled` → Adapter `on_close(outcome)` 关闭未完成任务与里程碑；重新提交进入新 `cycle_no` 重新开单，不消费旧任务。
+5. **问询/异常 Case**：员工/供应商对报销进度、退回原因、异常凭证的问询走通用 `service_request`（`request_kind=inquiry|exception`）并关联 `expense_claim`；只返回目录项白名单快照（单号/状态/退回原因等），查询前校验调用方对报销单的读取权限；需重审/冻结付款时只登记 finding/事件，由费控域动作决定，SSC 不改 claim 状态（细则见 SSC §8.8）。
+6. **审计**：域审计仍统一走 `domain_audit.write_domain_audit`；`extra_data` 增加 `provider_org_id`、`catalog_item_id`、`queue_id`、`task_id`、`sla_milestone_id`（仅引用，不复制事实）。
+7. **权限/数据范围**：
+   - 请求方（员工/主管）按原有 org 数据范围；
+   - 共享中心人员可见范围 = 有效 `assignment_group.provider_org_id` + 队列成员/技能 + 显式权限；不能仅凭 `shared_service` 角色码放开全租户；
+   - 新增通用权限码：`shared_service_catalog:read/manage`、`shared_service_queue:read/manage`、`shared_service_task:claim/assign`、`shared_service_quality:read/manage`；域动作权限不变；全部 YAML 声明 + 绑定检查 + seeds。
+8. **指标**：共享中心运营指标（积压/待处理时长/SLA 达成/逾期/处理时长/一次通过率/无人工干预率/返工率/退回原因分布/AI 采纳率/质检指标）由平台 `shared_service_metrics_service` 从 `tasks`/`sla_milestone`/`service_event`/`expense_claim`/finding 事实实时聚合，口径遵循 SSC §8.10；费控不建计数器表、不硬编码角色统计。
+9. **付款处理边界（P2）**：`expense_payment` 如需进入共享队列，作为第二个 `business_document` 模式或复用任务 `doc_ref_type='expense_payment'` 接入通用 SSC；POBO/PINO/跨法人批量支付、银行文件/回执适配仍属 P2，且不在费控域建 AP/GL/AR。
+10. **AI/质量边界**：费控审核 AI 建议遵守“规则/决策表先行 + LLM 仅建议 + 人工确认”，LLM 不得直接通过/拒绝；全自动仅限确定性规则 + 费控显式授权 + 审计；数智员工复用 `executor_type=agent`；抽检/整改在 Phase 2 走通用 `service_quality_plan`，不合格写费控 finding/审计，不篡改已通过状态（SSC §8.9/§8.11）。
+
+### 19.4 费控侧实施清单（对齐 §8.7 Phase 0/1/2A/2B）
+
+| 项 | 内容 | 单源约束 |
+|---|---|---|
+| SC-01 | `expense_claim` 增 `provider_org_id`、`catalog_item_id`（YAML + 迁移 + 索引 + 快照权限） | 不加共享中心私有表；字段声明驱动 |
+| SC-02 | `expense_claim.yaml` 增加 `shared_service` profile（`request_mode: business_document`、`source_object_type: expense_claim`、`requester_org_field: org_id`、`open_on.state: audit_pending`、`close_on.states`、`action_permission: expense_claim:audit`） | profile 校验器拒绝不存在字段/状态/动作/权限 |
+| SC-03 | 费控服务接入 SSC 钩子：进入 `audit_pending` 开单；域动作成功回调关单；撤回/退回/取消关任务 | 域状态仍只由 transition engine 改；SSC 服务不写 claim 字段 |
+| SC-04 | 目录/队列种子：`EXPENSE_AUDIT`、`EXPENSE_PAYMENT_REVIEW`（如需）、默认财务审核队列与路由决策表 | 种子只做主数据初始化，不覆盖租户业务配置 |
+| SC-05 | 通用权限码 + 角色/菜单绑定（财务工作台入口过滤费控任务） | 权限声明 YAML + `check_expense_route_bindings.py` 类检查 + EX-05 契约 |
+| SC-06 | 运营指标查询（可选 CLI/API）面板数据 | 实时聚合，无计数器表 |
+| SC-07 | 契约测试：开单/关单幂等、状态不被 SSC 篡改、权限双校验、退回重提新 cycle、无费控私有队列/SLA 表、EX-01~EX-08 回归 | 合入门禁 |
+| SC-08 | 问询/异常 Case：配置 `EXPENSE_INQUIRY`/`EXPENSE_EXCEPTION` 目录项；`service_request` 关联 `expense_claim` 白名单投影；源单读权限校验；不建费控 Case 表 | 复查 SSC §8.8；权限/投影单测 |
+| SC-09 | 指标/关单映射：Adapter `close_work` 传 `outcome_reason_code`（退回/拒绝原因码）与 `manual_intervention`；AI 审核规则先行，LLM 仅存 `inputs.ai_suggestion`；全自动默认关闭 | 复查 SSC §8.10/§8.11；禁止 LLM 直接写 claim/finding |
+| SC-10 | Phase 2 通用质检接入：费控作为 `service_quality_plan` 目标域；质检不合格经 Adapter 写 finding/审计；整改任务不直接改 claim 状态 | 仅 Phase 2；SSC §8.9 |
+
+> 推荐排序：先完成通用 SSC 内核 Phase 0（平台对象/服务/契约），再合费控 Phase 1 Adapter；**不要在费控域先造一套临时共享中心表再迁移**，避免二次事实源与返工。

@@ -1,0 +1,381 @@
+# 派工队列（Assignment Group）— 通用共享服务中心（SSC）P0
+# 依据: docs/specs/spec-shared-service-center-object-model-2026-10-31.md §8.3 / S-D2
+#
+# 定位: 队列是对象不是字段。队列承载技能 / 容量 / 派工策略 / 认领超时 / 可用性日历，
+#       任务通过 tasks.queue_id 单一引用队列；人员或技能调整不改写历史任务数据。
+#
+# 边界:
+#   · 队列数据权限按 provider_org_id 收敛（S-D8 provider 侧）；
+#   · 派工策略唯一配置源在本对象（tasks.assign_policy 继承快照）；
+#   · capacity / max_open_per_assignee 为空表示不设上限（退化按技能+在办量排序）。
+
+id: assignment_group
+name: 派工队列
+table_name: assignment_groups
+description: 通用共享服务中心派工队列（技能 / 容量 / 派工策略 / 认领超时 / 可用性日历）
+display_name_field: name
+aspects: [audit_aspect]
+tenancy: tenant
+
+semantics:
+  meaning: 派工队列
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 派工队列
+    - 共享服务队列
+    - 任务池
+    - assignment group
+    - queue
+
+seeds:
+  permissions:
+    - shared_service_queue:read
+    - shared_service_queue:manage
+    - shared_service_task:read
+    - shared_service_task:claim
+    - shared_service_task:dispatch
+    - shared_service_task:close
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: tasks
+      foreign_key: queue_id
+      message: 该队列仍被任务引用，请先迁移任务或停用队列
+    - table: service_catalog_items
+      foreign_key: default_queue_id
+      message: 该队列仍被服务目录项引用，请先调整目录项默认队列
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 队列编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 队列唯一编码（字母开头，仅字母/数字/下划线，最长 50）
+    semantics:
+      meaning: 队列业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 队列名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 队列显示名称
+    semantics:
+      meaning: 队列显示名称
+      display_name: true
+      searchable: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: provider_org_id
+    name: 承接组织
+    type: integer
+    db_column: provider_org_id
+    required: true
+    description: 服务方组织（队列数据权限按该组织收敛）
+    semantics:
+      meaning: 承接组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+
+  - id: assign_policy
+    name: 派工策略
+    type: string
+    db_column: assign_policy
+    required: true
+    default: claim
+    max_length: 24
+    description: 队列派工策略（direct / claim / round_robin / skill_based / capacity_skill / ai_routed）
+    enum_values:
+      - value: direct
+        label: 直接指派
+        color: info
+      - value: claim
+        label: 认领
+        color: primary
+        is_initial: true
+      - value: round_robin
+        label: 轮询
+        color: info
+      - value: skill_based
+        label: 技能匹配
+        color: primary
+      - value: capacity_skill
+        label: 容量+技能推送
+        color: success
+      - value: ai_routed
+        label: AI 辅助路由
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: assignment_assign_policy
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 队列派工策略（唯一配置源）
+      filterable: true
+      filter_type: enum
+      filter_label: 派工策略
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: required_skills
+    name: 必需技能
+    type: json
+    db_column: required_skills
+    nullable: true
+    description: 队列技能要求快照（JSON 数组，如 ["AP","TAX"] 或 skill_code 列表）
+    semantics:
+      meaning: 队列必需技能集合
+    ui:
+      widget: textarea
+      visible: false
+
+  - id: capacity
+    name: 队列容量
+    type: integer
+    db_column: capacity
+    nullable: true
+    description: 队列在办上限（空 = 不设上限）
+    semantics:
+      meaning: 队列在办上限
+    ui:
+      widget: number
+
+  - id: max_open_per_assignee
+    name: 人均在办上限
+    type: integer
+    db_column: max_open_per_assignee
+    nullable: true
+    description: 单执行人在办上限（空 = 不设上限）
+    semantics:
+      meaning: 人均在办上限
+    ui:
+      widget: number
+
+  - id: work_calendar_code
+    name: 工作日历编码
+    type: string
+    db_column: work_calendar_code
+    nullable: true
+    max_length: 50
+    description: 可用性判断使用的工作日历编码（空 = 退化为容量+技能）
+    semantics:
+      meaning: 工作日历编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: claim_timeout_seconds
+    name: 认领超时（秒）
+    type: integer
+    db_column: claim_timeout_seconds
+    required: true
+    default: 300
+    description: 认领超时秒数（超过后按任务超时/重派机制处理）
+    semantics:
+      meaning: 认领超时时长（秒）
+    ui:
+      widget: number
+
+  - id: is_active
+    name: 启用
+    type: boolean
+    db_column: active
+    required: true
+    default: true
+    description: 队列是否启用（停用后不参与新路由/派工）
+    semantics:
+      meaning: 是否启用
+    ui:
+      widget: switch
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    max_length: 1000
+    description: 队列说明
+    semantics:
+      meaning: 队列说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uidx_assignment_group_code
+  - fields: [provider_org_id]
+    name: idx_assignment_group_provider
+  - fields: [active]
+    name: idx_assignment_group_active
+
+relations:
+  - id: assignment_group_to_provider_org
+    name: 承接组织
+    type: reference
+    target: org
+    source_field: provider_org_id
+    target_field: id
+    cardinality: N:1
+    description: 承接组织引用
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 派工队列
+    description: 共享服务中心队列（技能 / 容量 / 派工策略）
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 220
+      - field: provider_org_id
+        width: 180
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: assign_policy
+        width: 130
+        filterable: true
+        filter_type: enum
+        render_as: tag
+      - field: capacity
+        width: 100
+      - field: max_open_per_assignee
+        width: 130
+      - field: is_active
+        width: 90
+        render_as: tag
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+  form:
+    title: 派工队列
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [provider_org_id, assign_policy]
+      - title: 派工能力
+        columns:
+          - fields: [required_skills, work_calendar_code]
+          - fields: [capacity, max_open_per_assignee]
+          - fields: [claim_timeout_seconds, is_active]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, provider_org_id, assign_policy, required_skills, capacity, max_open_per_assignee, work_calendar_code, claim_timeout_seconds, is_active, description]

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 13:20:37.515189
+-- 生成时间: 2026-12-18 18:01:33.056857
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -363,6 +363,30 @@ CREATE TABLE IF NOT EXISTS assignment (
     effective_end_date DATETIME,
     effective_sequence INTEGER DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 派工队列: 通用共享服务中心派工队列（技能 / 容量 / 派工策略 / 认领超时 / 可用性日历）
+CREATE TABLE IF NOT EXISTS assignment_groups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    provider_org_id INTEGER NOT NULL,
+    assign_policy VARCHAR(24) NOT NULL DEFAULT 'claim' CHECK (assign_policy IN ('direct', 'claim', 'round_robin', 'skill_based', 'capacity_skill', 'ai_routed')),
+    required_skills TEXT,
+    capacity INTEGER,
+    max_open_per_assignee INTEGER,
+    work_calendar_code VARCHAR(50),
+    claim_timeout_seconds INTEGER NOT NULL DEFAULT 300,
+    active INTEGER NOT NULL DEFAULT 1,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
 )
 
 -- 派遣包: 外派派遣包明细（按组成项与生效期登记金额、币种、频率与应税标记）
@@ -4474,6 +4498,8 @@ CREATE TABLE IF NOT EXISTS expense_claims (
     title VARCHAR(160),
     requester_employee_id INTEGER NOT NULL,
     org_id INTEGER NOT NULL,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
     request_id INTEGER,
     currency_id INTEGER NOT NULL,
     policy_id INTEGER,
@@ -10989,6 +11015,13 @@ CREATE TABLE IF NOT EXISTS service_catalog_items (
     requires_approval INTEGER NOT NULL DEFAULT 0,
     approval_policy TEXT,
     payload_schema TEXT,
+    request_mode VARCHAR(24) NOT NULL DEFAULT 'service_request' CHECK (request_mode IN ('service_request', 'business_document')),
+    request_kind VARCHAR(16) NOT NULL DEFAULT 'service' CHECK (request_kind IN ('service', 'inquiry', 'exception')),
+    source_object_type VARCHAR(80),
+    default_queue_id INTEGER,
+    sla_policy TEXT,
+    workflow_code VARCHAR(80),
+    related_snapshot_fields TEXT,
     description TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -11001,8 +11034,14 @@ CREATE TABLE IF NOT EXISTS service_catalog_items (
 -- 服务事件: 服务事件流（只追加，驱动 SLA 里程碑）
 CREATE TABLE IF NOT EXISTS service_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_order_id INTEGER NOT NULL,
-    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('create', 'accept', 'start', 'hold', 'resume', 'resolve', 'close', 'cancel', 'sla_trace', 'wo.material_shortage', 'permit_bypassed', 'wo.budget_warn')),
+    work_order_id INTEGER,
+    subject_type VARCHAR(40),
+    subject_id VARCHAR(200),
+    outcome_reason_code VARCHAR(64),
+    manual_intervention INTEGER,
+    touchless INTEGER,
+    idempotency_key VARCHAR(160),
+    event_type VARCHAR(32) NOT NULL CHECK (event_type IN ('create', 'accept', 'start', 'hold', 'resume', 'resolve', 'close', 'cancel', 'sla_trace', 'open', 'escalate', 'qa_result', 'rectified', 'auto_resolve', 'wo.material_shortage', 'permit_bypassed', 'wo.budget_warn')),
     occurred_at DATETIME NOT NULL,
     actor VARCHAR(100),
     payload TEXT,
@@ -11027,6 +11066,8 @@ CREATE TABLE IF NOT EXISTS service_requests (
     provider_org_id INTEGER NOT NULL,
     requester_party_id INTEGER,
     need_date DATETIME,
+    related_source_type VARCHAR(80),
+    related_source_id INTEGER,
     description TEXT,
     closed_at DATETIME,
     created_at DATETIME,
@@ -11452,7 +11493,10 @@ CREATE TABLE IF NOT EXISTS sla_coverage_rules (
 -- SLA 里程碑: SLA 里程碑（首响 / 解决计时实例）
 CREATE TABLE IF NOT EXISTS sla_milestones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_order_id INTEGER NOT NULL,
+    work_order_id INTEGER,
+    subject_type VARCHAR(40),
+    subject_id VARCHAR(200),
+    agreement_level VARCHAR(8) NOT NULL DEFAULT 'SLA' CHECK (agreement_level IN ('SLA', 'OLA', 'UC')),
     project_id INTEGER,
     milestone_type VARCHAR(20) NOT NULL CHECK (milestone_type IN ('first_response', 'resolution')),
     state VARCHAR(200) NOT NULL DEFAULT 'Pending' CHECK (state IN ('Pending', 'Running', 'Paused', 'Warned', 'Met', 'Breached')),
@@ -12245,7 +12289,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL', 'service_review')),
+    queue_id INTEGER,
     group_id INTEGER,
     group_seq INTEGER,
     origin_key VARCHAR(120),
@@ -14065,6 +14110,14 @@ CREATE INDEX IF NOT EXISTS idx_assignment_org_status ON assignment(org_unit_id, 
 CREATE INDEX IF NOT EXISTS idx_assignment_employment_status ON assignment(employment_id, status)
 CREATE INDEX IF NOT EXISTS idx_assignment_tenant ON assignment(tenant_id)
 
+-- Indexes for 派工队列
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_assignment_group_code ON assignment_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_assignment_group_provider ON assignment_groups(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_assignment_group_active ON assignment_groups(active)
+CREATE INDEX IF NOT EXISTS idx_assignment_groups_name ON assignment_groups(name)
+CREATE INDEX IF NOT EXISTS idx_assignment_groups_tenant ON assignment_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_assignment_groups_uid ON assignment_groups(uid)
+
 -- Indexes for 派遣包
 CREATE UNIQUE INDEX IF NOT EXISTS uq_assignment_package ON assignment_packages(tenant_id, global_assignment_id, component_code, effective_start)
 CREATE INDEX IF NOT EXISTS idx_assignment_package_assignment ON assignment_packages(global_assignment_id)
@@ -15259,6 +15312,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_claim_no ON expense_claims(tenant_i
 CREATE INDEX IF NOT EXISTS idx_expense_claim_requester_status ON expense_claims(requester_employee_id, status)
 CREATE INDEX IF NOT EXISTS idx_expense_claim_status_submitted ON expense_claims(status, submitted_at)
 CREATE INDEX IF NOT EXISTS idx_expense_claim_org ON expense_claims(org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_provider_org ON expense_claims(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_claim_catalog_item ON expense_claims(catalog_item_id)
 CREATE INDEX IF NOT EXISTS idx_expense_claims_id ON expense_claims(id)
 CREATE INDEX IF NOT EXISTS idx_expense_claims_tenant ON expense_claims(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_claims_uid ON expense_claims(uid)
@@ -17215,6 +17270,8 @@ CREATE INDEX IF NOT EXISTS idx_serial_transactions_tenant ON serial_transactions
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_catalog_item_code ON service_catalog_items(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_service_catalog_item_status ON service_catalog_items(status)
 CREATE INDEX IF NOT EXISTS idx_service_catalog_item_provider ON service_catalog_items(default_provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_queue ON service_catalog_items(default_queue_id)
+CREATE INDEX IF NOT EXISTS idx_service_catalog_item_mode_kind ON service_catalog_items(request_mode, request_kind)
 CREATE INDEX IF NOT EXISTS idx_service_catalog_items_name ON service_catalog_items(name)
 CREATE INDEX IF NOT EXISTS idx_service_catalog_items_tenant ON service_catalog_items(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_service_catalog_items_uid ON service_catalog_items(uid)
@@ -17223,6 +17280,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_service_catalog_items_uid ON service_catalo
 CREATE INDEX IF NOT EXISTS idx_service_events_work_order_id ON service_events(work_order_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_event_dedupe ON service_events(tenant_id, dedupe_key)
 CREATE INDEX IF NOT EXISTS idx_service_event_work_order ON service_events(work_order_id, occurred_at)
+CREATE INDEX IF NOT EXISTS idx_service_event_subject ON service_events(subject_type, subject_id, occurred_at)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_event_idempotency ON service_events(tenant_id, idempotency_key)
 CREATE INDEX IF NOT EXISTS idx_service_events_tenant ON service_events(tenant_id)
 
 -- Indexes for 服务请求
@@ -17231,6 +17290,7 @@ CREATE INDEX IF NOT EXISTS idx_service_request_status_requester ON service_reque
 CREATE INDEX IF NOT EXISTS idx_service_request_provider_status ON service_requests(provider_org_id, status)
 CREATE INDEX IF NOT EXISTS idx_service_request_need_date ON service_requests(need_date)
 CREATE INDEX IF NOT EXISTS idx_service_request_document_type ON service_requests(document_type_id)
+CREATE INDEX IF NOT EXISTS idx_service_request_related_source ON service_requests(related_source_type, related_source_id)
 CREATE INDEX IF NOT EXISTS idx_service_requests_title ON service_requests(title)
 CREATE INDEX IF NOT EXISTS idx_service_requests_tenant ON service_requests(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_service_requests_uid ON service_requests(uid)
@@ -17355,6 +17415,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_sla_coverage_rules_uid ON sla_coverage_rule
 CREATE INDEX IF NOT EXISTS idx_sla_milestone_work_order ON sla_milestones(work_order_id)
 CREATE INDEX IF NOT EXISTS idx_sla_milestone_project ON sla_milestones(project_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sla_milestone ON sla_milestones(tenant_id, work_order_id, milestone_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sla_milestone_subject ON sla_milestones(tenant_id, subject_type, subject_id, milestone_type, agreement_level)
+CREATE INDEX IF NOT EXISTS idx_sla_milestone_subject ON sla_milestones(subject_type, subject_id)
 CREATE INDEX IF NOT EXISTS idx_sla_milestones_due_at ON sla_milestones(due_at)
 CREATE INDEX IF NOT EXISTS idx_sla_milestones_tenant ON sla_milestones(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sla_milestones_uid ON sla_milestones(uid)
@@ -17585,6 +17647,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_doc ON tasks(doc_ref)
 CREATE INDEX IF NOT EXISTS idx_tasks_approval_ref ON tasks(doc_ref_type, doc_ref_id, status)
 CREATE INDEX IF NOT EXISTS idx_tasks_kind_status ON tasks(task_kind, status)
 CREATE INDEX IF NOT EXISTS idx_tasks_group_seq ON tasks(group_id, group_seq)
+CREATE INDEX IF NOT EXISTS idx_tasks_queue_status ON tasks(queue_id, status)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_origin_key ON tasks(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_uid ON tasks(uid)

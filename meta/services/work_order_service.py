@@ -2711,6 +2711,10 @@ class WorkOrderService:
                     calendar_id)
             self._insert(MILESTONE_TABLE, {
                 'work_order_id': work_order_id,
+                # [SSC 2026-12-18] 统一契约主体（迁移未落地时 _insert 自动剔除）
+                'subject_type': 'work_order',
+                'subject_id': str(work_order_id),
+                'agreement_level': 'SLA',
                 'project_id': project_id,
                 'milestone_type': milestone_type,
                 'state': MILESTONE_RUNNING,
@@ -2950,11 +2954,17 @@ class WorkOrderService:
     def _insert(self, table: str, row: Dict[str, Any]) -> int:
         columns = list(row.keys())
         # 旧库（列迁移尚未落地）不写新增列，保持建单可用
-        if table in (WORK_ORDER_TABLE, COMPONENT_TABLE):
-            guarded = [PROJECT_TASK_COLUMN]
+        if table in (WORK_ORDER_TABLE, COMPONENT_TABLE, MILESTONE_TABLE, EVENT_TABLE):
+            guarded = []
+            if table in (WORK_ORDER_TABLE, COMPONENT_TABLE):
+                guarded.append(PROJECT_TASK_COLUMN)
             if table == WORK_ORDER_TABLE:
                 guarded += [ITEM_COLUMN, PLANNED_QTY_COLUMN,
                             EXECUTION_MODE_COLUMN, OUTSOURCED_PARTY_COLUMN]
+            if table == MILESTONE_TABLE:
+                guarded += ['subject_type', 'subject_id', 'agreement_level']
+            if table == EVENT_TABLE:
+                guarded += ['subject_type', 'subject_id', 'idempotency_key']
             missing = [column for column in guarded if column in columns]
             if missing:
                 available = project_task_guard.table_columns(self.ds, table)
@@ -2980,6 +2990,8 @@ class WorkOrderService:
             stored = json.dumps(payload, ensure_ascii=False)
         return self._insert(EVENT_TABLE, {
             'work_order_id': work_order_id,
+            'subject_type': 'work_order',
+            'subject_id': str(work_order_id),
             'event_type': event_type,
             'occurred_at': _fmt(_parse_dt(occurred_at)),
             'actor': actor,
