@@ -311,6 +311,26 @@ class ManageService:
         context = {"self": data or {}, "parent": parent_data}
         return evaluator.evaluate(meta_obj.addability.condition, context=context)
 
+    def _validate_control_parameter_write(self, object_type, data,
+                                          old_data=None, exclude_id=None):
+        """控制参数写路径统一校验（M9d-2）；非控制参数对象直接放行。"""
+        if object_type not in ('control_parameter_def',
+                               'control_parameter_value'):
+            return None
+        from meta.services.rule_config_semantic_guard import (
+            RuleConfigSemanticError,
+            validate_control_parameter_write_record,
+        )
+        try:
+            validate_control_parameter_write_record(
+                self.data_source, object_type, data, old_data=old_data,
+                exclude_id=exclude_id, fail_closed=False)
+        except RuleConfigSemanticError as exc:
+            return ActionResult.fail(
+                error='DOMAIN_VALIDATION_FAILED',
+                message='[%s] %s' % (exc.code, exc.message))
+        return None
+
     def create(self, request: CreateRequest) -> ActionResult:
         logger.info(f"[ManageService] create: object_type={request.object_type}")
         logger.info(f"[ManageService] data keys: {list(request.data.keys())}")
@@ -349,6 +369,11 @@ class ManageService:
                 error="DOMAIN_VALIDATION_FAILED",
                 message="; ".join(domain_error_messages(domain_errors))
             )
+        # [M9d-2] 控制参数写路径（manage API / Excel 导入）统一语义守卫
+        cp_error = self._validate_control_parameter_write(
+            request.object_type, request.data)
+        if cp_error:
+            return cp_error
 
         if request.skip_audit:
             self.executor.enable_audit(False)
@@ -406,6 +431,12 @@ class ManageService:
                 error="DOMAIN_VALIDATION_FAILED",
                 message="; ".join(domain_error_messages(domain_errors))
             )
+        # [M9d-2] 控制参数写路径（manage API / Excel 导入）统一语义守卫
+        cp_error = self._validate_control_parameter_write(
+            request.object_type, params, old_data=old_data,
+            exclude_id=request.id)
+        if cp_error:
+            return cp_error
 
         # [G7 2026-11-02] 通用更新路径 status 迁移守卫（对象声明 requires_state_machine）
         if meta_obj.requires_state_machine() and isinstance(params, dict) and "status" in params:

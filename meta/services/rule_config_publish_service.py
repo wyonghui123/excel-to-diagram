@@ -437,6 +437,12 @@ class RuleConfigPublishService:
                 errors.append(f'{field} 不能为空')
 
         if target == 'control_parameter_value':
+            from meta.core.control_parameter_service import validate_typed_value
+            from meta.services.rule_config_semantic_guard import (
+                RuleConfigSemanticError,
+                validate_control_parameter_value,
+            )
+
             definition = self._one(
                 "SELECT * FROM control_parameter_defs WHERE id = ? AND status = 'active'",
                 (data.get('control_parameter_id'),))
@@ -446,10 +452,7 @@ class RuleConfigPublishService:
                 value = data.get('value')
                 if value not in (None, ''):
                     try:
-                        from meta.services.control_parameter_service import (
-                            get_control_parameter_resolver,
-                        )
-                        get_control_parameter_resolver()._convert(definition, value)
+                        validate_typed_value(definition, value)
                     except Exception as e:  # noqa: BLE001
                         errors.append(f'取值不合法: {e}')
             for field, table in (('document_type_id', 'type_definitions'),
@@ -458,6 +461,24 @@ class RuleConfigPublishService:
                 value = data.get(field)
                 if value is not None and not self._exists(table, value):
                     errors.append(f'{field} 引用的记录不存在: {value}')
+            if publishing and not errors:
+                exclude_ids = []
+                if data.get('id') is not None:
+                    exclude_ids.append(data.get('id'))
+                try:
+                    exclude_ids.extend(
+                        row.get('id')
+                        for row in self._active_rows(target, data))
+                except Exception:  # noqa: BLE001 - 查询失败交给 semantic guard fail-closed
+                    pass
+                check_data = dict(data)
+                check_data['status'] = 'active'
+                try:
+                    validate_control_parameter_value(
+                        self.ds, check_data, exclude_ids=exclude_ids,
+                        check_uniqueness=True, fail_closed=True)
+                except RuleConfigSemanticError as exc:
+                    errors.append('[%s] %s' % (exc.code, exc.message))
         elif target == 'line_type_assignment':
             if not self._exists('type_definitions', data.get('document_type_id')):
                 errors.append('document_type_id 引用的单据类型不存在')

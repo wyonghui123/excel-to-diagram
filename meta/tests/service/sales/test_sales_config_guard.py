@@ -59,6 +59,10 @@ class _FakeDS:
             row = self.defs.get(p[0])
             return [row] if row else []
 
+        if 'SELECT * FROM control_parameter_values WHERE control_parameter_id' in sql:
+            return [dict(v) for v in self.values
+                    if str(v.get('control_parameter_id')) == str(p[0])]
+
         if 'COALESCE(org_id, 0)' in sql:
             param_id, org, doc, line, grp, fallback, rank, exclude = p
             return [{'cnt': sum(
@@ -321,12 +325,19 @@ class TestValueUniqueness:
                 {'control_parameter_id': 1, 'value': 'true'})
         assert e.value.rule == 'dimension_conflict'
         assert e.value.field_name == 'specificity_rank'
+        # 缺省 rank 归一为 100，同 rank → 语义 owner 报 duplicate_priority
+        assert e.value.code == 'duplicate_priority'
 
-    def test_same_dims_different_rank_passes(self):
+    def test_same_dims_different_rank_conflicts(self):
+        # M9d-2：同一作用域只允许一条 active（不同 rank 也冲突 → dimension_conflict）
         svc = self._svc_with_row({'specificity_rank': 900})
-        assert svc.validate_parameter_value_write(
-            {'control_parameter_id': 1, 'value': 'true',
-             'specificity_rank': 100}) is None
+        with pytest.raises(SalesConfigGuardError) as e:
+            svc.validate_parameter_value_write(
+                {'control_parameter_id': 1, 'value': 'true',
+                 'specificity_rank': 100})
+        assert e.value.rule == 'dimension_conflict'
+        assert e.value.field_name == 'specificity_rank'
+        assert e.value.code == 'dimension_conflict'
 
     def test_same_rank_different_org_passes(self):
         svc = self._svc_with_row({'org_id': 1})

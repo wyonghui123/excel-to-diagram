@@ -22,12 +22,20 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.rule_keys import (
+    control_parameter_combo_key,
+    control_parameter_scope_key,
+    normalize_control_parameter_rank,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
+
+logger = logging.getLogger(__name__)
 
 #: 同维度键生效期内歧义重叠
 SEMANTIC_DIMENSION_CONFLICT = 'dimension_conflict'
@@ -43,6 +51,19 @@ SEMANTIC_REF_MISSING = 'ref_missing'
 SEMANTIC_REF_INACTIVE = 'ref_inactive'
 #: 来源类型 / 作用域类型非法
 SEMANTIC_INVALID_TYPE = 'invalid_type'
+#: 写路径语义校验查询不可用（fail-closed 发布 / 导入路径使用）
+SEMANTIC_VALIDATION_UNAVAILABLE = 'validation_unavailable'
+
+SEMANTIC_ERROR_CODES: Tuple[str, ...] = (
+    SEMANTIC_DIMENSION_CONFLICT,
+    SEMANTIC_DUPLICATE_PRIORITY,
+    SEMANTIC_INVALID_PRIORITY,
+    SEMANTIC_INVALID_EFFECTIVITY,
+    SEMANTIC_REF_MISSING,
+    SEMANTIC_REF_INACTIVE,
+    SEMANTIC_INVALID_TYPE,
+    SEMANTIC_VALIDATION_UNAVAILABLE,
+)
 
 _INT_RE = re.compile(r'^-?\d+$')
 
@@ -432,12 +453,126 @@ def validate_sourcing_rule_line(ds, data: Dict[str, Any], *,
 # ---------------------------------------------------------------------------
 
 
-def validate_control_parameter_value(ds, data: Dict[str, Any], *,
-                                      exclude_id: Any = None) -> None:
-    """参数取值：参数定义（active）与维度引用有效；active 同维度 rank 唯一。"""
+def control_parameter_scope_conflict(
+        rows: Iterable[Dict[str, Any]], data: Dict[str, Any], *,
+        exclude_ids: Iterable[Any] = (),
+        tenant_id: Any = None) -> Optional[RuleConfigSemanticError]:
+    """控制参数取值的唯一性语义 owner（M9d-2）。
+
+    同一租户 + 同一参数 + 同一 scope_key 的 active 行唯一（忽略 rank）：
+      - rank 相同 → ``duplicate_priority``；
+      - rank 不同 → ``dimension_conflict``。
+    返回首个冲突错误（按调用方给定行序），无冲突返回 None。
+    """
     data = dict(data or {})
-    _require_ref(ds, 'control_parameter_defs', data.get('control_parameter_id'),
-                 'control_parameter_id', statuses=_PARAM_DEF_USABLE)
+    param_id = data.get('control_parameter_id')
+    if tenant_id is None:
+        from meta.core.tenant_context import current_tenant_id
+        tenant_id = current_tenant_id()
+    scope_key = control_parameter_scope_key(data)
+    data_combo = control_parameter_combo_key(tenant_id, param_id, data)
+    try:
+        data_rank = normalize_control_parameter_rank(
+            data.get('specificity_rank'))
+    except ValueError as exc:
+        raise RuleConfigSemanticError(
+            SEMANTIC_INVALID_PRIORITY, str(exc),
+            field='specificity_rank', rule='invalid_priority') from exc
+    excluded = {str(item) for item in (exclude_ids or ())
+                if item is not None}
+    for row in rows or []:
+        if str(row.get('id')) in excluded:
+            continue
+        row_param = row.get('control_parameter_id')
+        row_tenant = row.get('tenant_id')
+        if row_tenant is None:
+            row_tenant = tenant_id
+        row_combo = control_parameter_combo_key(row_tenant, row_param, row)
+        if row_combo[0] != data_combo[0] or row_combo[1] != data_combo[1] \
+                or row_combo[2] != scope_key:
+            continue
+        try:
+            row_rank: Optional[int] = normalize_control_parameter_rank(
+                row.get('specificity_rank'))
+        except ValueError:
+            row_rank = None
+        if row_rank == data_rank:
+            return RuleConfigSemanticError(
+                SEMANTIC_DUPLICATE_PRIORITY,
+                f'同参数同维度已存在 active 取值（id={row.get("id")}），'
+                f'specificity_rank={data_rank} 歧义',
+                field='specificity_rank', rule='duplicate_priority')
+        return RuleConfigSemanticError(
+            SEMANTIC_DIMENSION_CONFLICT,
+            f'同参数同维度已存在 active 取值（id={row.get("id")}），'
+            f'同一作用域只允许一条',
+            field='control_parameter_id', rule='dimension_conflict')
+    return None
+
+
+def _bo_table_name(target_bo: str) -> Optional[str]:
+    try:
+        from meta.core.models import registry
+        meta = registry.get(target_bo)
+        return getattr(meta, 'table_name', None) if meta else None
+    except Exception:  # noqa: BLE001 - 未注册 / registry 未加载
+        return None
+
+
+def _validate_control_parameter_typed(ds, definition: Dict[str, Any],
+                                      raw: Any) -> None:
+    """写入前类型 + 引用目标 / 枚举值存在性校验（复用类型 owner）。"""
+    from meta.core.control_parameter_service import (
+        ControlParameterValueError,
+        validate_typed_value,
+    )
+    from meta.core.guard_support import is_blank
+
+    if is_blank(raw):
+        return
+    try:
+        parsed = validate_typed_value(definition, raw)
+    except ControlParameterValueError as exc:
+        raise RuleConfigSemanticError(
+            SEMANTIC_INVALID_TYPE, str(exc),
+            field='value', rule='invalid_value') from exc
+    value_type = str(definition.get('value_type') or 'string').strip().lower()
+    if value_type == 'ref':
+        target_bo = str(definition.get('target_bo') or '').strip()
+        table = _bo_table_name(target_bo)
+        if not table:
+            raise RuleConfigSemanticError(
+                SEMANTIC_REF_MISSING,
+                f'引用对象 {target_bo} 未注册，无法校验取值',
+                field='value', rule='ref_not_found')
+        found = _rows(ds, f'SELECT id FROM {table} WHERE id = ?',
+                      [parsed], table)
+        if not found:
+            raise RuleConfigSemanticError(
+                SEMANTIC_REF_MISSING,
+                f'引用对象 {target_bo} #{parsed} 不存在',
+                field='value', rule='ref_not_found')
+    elif value_type == 'enum':
+        found = _rows(
+            ds,
+            "SELECT code FROM enum_values WHERE enum_type_id = ? "
+            "AND code = ? AND COALESCE(is_active, 1) = 1",
+            [definition.get('enum_type_id'), str(raw).strip()],
+            'enum_values')
+        if not found:
+            raise RuleConfigSemanticError(
+                SEMANTIC_REF_MISSING,
+                f'取值「{raw}」不在该枚举类型的值集中',
+                field='value', rule='enum_value_not_found')
+
+
+def _validate_control_parameter_value_inner(
+        ds, data: Dict[str, Any], *, exclude_id: Any,
+        exclude_ids: Iterable[Any], check_uniqueness: bool,
+        tenant_id: Any) -> None:
+    definition = _require_ref(
+        ds, 'control_parameter_defs', data.get('control_parameter_id'),
+        'control_parameter_id', statuses=_PARAM_DEF_USABLE)
 
     if not _is_blank_ref(data.get('org_id')):
         _require_ref(ds, 'orgs', data.get('org_id'), 'org_id')
@@ -452,40 +587,100 @@ def validate_control_parameter_value(ds, data: Dict[str, Any], *,
     if not _is_blank(data.get('specificity_rank')):
         rank = _parse_priority(data.get('specificity_rank'),
                                field='specificity_rank')
+    _validate_control_parameter_typed(ds, definition, data.get('value'))
 
     if _status(data.get('status'), default='active') != 'active':
         return
+    if not check_uniqueness:
+        return
 
-    sql = (
-        "SELECT id, specificity_rank FROM control_parameter_values"
-        " WHERE status = 'active'"
-        "   AND control_parameter_id = ?"
-        "   AND COALESCE(org_id, 0) = COALESCE(?, 0)"
-        "   AND COALESCE(document_type_id, 0) = COALESCE(?, 0)"
-        "   AND COALESCE(line_type_id, 0) = COALESCE(?, 0)"
-        "   AND COALESCE(item_group_id, 0) = COALESCE(?, 0)"
-    )
-    params: List[Any] = [
-        data.get('control_parameter_id'), data.get('org_id'),
-        data.get('document_type_id'), data.get('line_type_id'),
-        data.get('item_group_id'),
+    rows = [
+        row for row in _rows(
+            ds,
+            "SELECT * FROM control_parameter_values"
+            " WHERE control_parameter_id = ?",
+            [data.get('control_parameter_id')], 'control_parameter_values')
+        if _status(row.get('status'), default='active') == 'active'
     ]
+    excluded: List[Any] = []
     if not _is_blank_ref(exclude_id):
-        sql += ' AND id <> ?'
-        params.append(exclude_id)
-    for row in _rows(ds, sql, params, 'control_parameter_values'):
-        if rank is not None and not _is_blank(row.get('specificity_rank')) \
-                and int(row.get('specificity_rank')) == rank:
+        excluded.append(exclude_id)
+    excluded.extend(item for item in (exclude_ids or ())
+                    if not _is_blank_ref(item))
+    check = dict(data)
+    if rank is not None:
+        check['specificity_rank'] = rank
+    conflict = control_parameter_scope_conflict(
+        rows, check, exclude_ids=excluded, tenant_id=tenant_id)
+    if conflict is not None:
+        raise conflict
+
+
+def validate_control_parameter_value(
+        ds, data: Dict[str, Any], *, exclude_id: Any = None,
+        exclude_ids: Optional[Iterable[Any]] = None,
+        check_uniqueness: bool = True, fail_closed: bool = False,
+        tenant_id: Any = None) -> None:
+    """参数取值写入校验（唯一语义 owner）。
+
+    - 引用完整性（参数定义 active / 组织 / 单据类型 / 行类型 / 物料组）；
+    - 值类型与引用目标 / 枚举值（复用 control_parameter_service 类型 owner）；
+    - active 唯一性：同租户 + 同参数 + 同 scope_key 仅一条；同 rank 报
+      ``duplicate_priority``，不同 rank 报 ``dimension_conflict``；
+    - ``fail_closed=False``（交互 CRUD）：查询失败 fail-open + WARNING；
+      ``fail_closed=True``（发布 / 导入）：查询失败阻断并返回稳定语义码。
+    """
+    data = dict(data or {})
+    try:
+        _validate_control_parameter_value_inner(
+            ds, data, exclude_id=exclude_id,
+            exclude_ids=exclude_ids or (), check_uniqueness=check_uniqueness,
+            tenant_id=tenant_id)
+    except RuleConfigSemanticError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 查询失败按调用方模式处置
+        if fail_closed:
             raise RuleConfigSemanticError(
-                SEMANTIC_DUPLICATE_PRIORITY,
-                f'同参数同维度已存在 active 取值（id={row.get("id")}），'
-                f'specificity_rank={rank} 歧义',
-                field='specificity_rank', rule='duplicate_priority')
-        raise RuleConfigSemanticError(
-            SEMANTIC_DIMENSION_CONFLICT,
-            f'同参数同维度已存在 active 取值（id={row.get("id")}），'
-            f'同一作用域只允许一条',
-            field='control_parameter_id', rule='dimension_conflict')
+                SEMANTIC_VALIDATION_UNAVAILABLE,
+                f'控制参数取值语义校验查询失败: {exc}',
+                field='', rule='validation_unavailable') from exc
+        logger.warning(
+            '[rule_config_semantic_guard] 控制参数取值语义校验查询失败，已跳过: %s',
+            exc)
+
+
+def validate_control_parameter_write_record(
+        ds, object_type: str, data: Dict[str, Any], *,
+        old_data: Optional[Dict[str, Any]] = None, exclude_id: Any = None,
+        fail_closed: bool = False) -> None:
+    """manage_api / Excel 导入等非拦截器写路径的统一入口（M9d-2）。
+
+    control_parameter_value 走唯一语义 owner；control_parameter_def 复用
+    sales legacy 守卫的 D1-D4 并映射为同一语义错误类型。
+    """
+    merged = dict(old_data or {})
+    merged.update(dict(data or {}))
+    if object_type == 'control_parameter_value':
+        validate_control_parameter_value(
+            ds, merged, exclude_id=exclude_id, fail_closed=fail_closed)
+        return
+    if object_type == 'control_parameter_def':
+        from meta.services.sales_config_guard_service import (
+            SalesConfigGuardError,
+            SalesConfigGuardService,
+        )
+        try:
+            SalesConfigGuardService(ds).validate_parameter_def_write(
+                merged, exclude_id=exclude_id)
+        except SalesConfigGuardError as exc:
+            code_map = {
+                'invalid_value': SEMANTIC_INVALID_TYPE,
+                'ref_not_found': SEMANTIC_REF_MISSING,
+                'enum_value_not_found': SEMANTIC_REF_MISSING,
+            }
+            raise RuleConfigSemanticError(
+                exc.code or code_map.get(exc.rule, SEMANTIC_INVALID_TYPE),
+                str(exc), field=exc.field_name, rule=exc.rule) from exc
 
 
 class RuleConfigSemanticGuardService:
@@ -506,5 +701,10 @@ class RuleConfigSemanticGuardService:
     def validate_sourcing_rule_line(self, data, exclude_id=None) -> None:
         validate_sourcing_rule_line(self.ds, data, exclude_id=exclude_id)
 
-    def validate_control_parameter_value(self, data, exclude_id=None) -> None:
-        validate_control_parameter_value(self.ds, data, exclude_id=exclude_id)
+    def validate_control_parameter_value(
+            self, data, exclude_id=None, *, exclude_ids=None,
+            check_uniqueness=True, fail_closed=False, tenant_id=None) -> None:
+        validate_control_parameter_value(
+            self.ds, data, exclude_id=exclude_id, exclude_ids=exclude_ids,
+            check_uniqueness=check_uniqueness, fail_closed=fail_closed,
+            tenant_id=tenant_id)
