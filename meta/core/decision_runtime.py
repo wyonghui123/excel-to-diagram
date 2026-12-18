@@ -271,7 +271,8 @@ def _output_fields_for_table(compiled: Mapping[str, Any]) -> Set[str]:
             for field_id in (entry.get('output') or {}).get('fields', {}) or {}:
                 base.add(str(field_id))
     elif decision_type == 'integration_route':
-        base |= {'targets', 'payload_keys', 'failure_action', 'idempotency'}
+        base |= {'rule_key', 'targets', 'payload_keys', 'failure_action',
+                 'idempotency', 'explain'}
         for entry in compiled.get('entries') or []:
             output = entry.get('output') or {}
             base.update(output.keys())
@@ -309,13 +310,24 @@ def _outputs_from_table(compiled: Mapping[str, Any],
         outputs = {'matched': matched, 'decision': decision, 'fields': fields}
         outputs.update(fields)
         return outputs
+    selected_outputs = [
+        (entry.get('output') or {})
+        for entry in (raw.get('selected') or [])
+        if isinstance(entry, Mapping)
+    ]
+    first_output = selected_outputs[0] if selected_outputs else {}
     return {
         'matched': matched,
         'decision': decision,
+        'rule_key': (first_output.get('rule_key')
+                     or final.get('rule_key') or ''),
         'targets': list(final.get('targets') or []),
         'payload_keys': list(final.get('payload_keys') or []),
         'failure_action': final.get('failure_action') or '',
-        'idempotency': final.get('idempotency'),
+        'idempotency': (first_output.get('idempotency')
+                        if 'idempotency' in first_output
+                        else final.get('idempotency')),
+        'explain': list(first_output.get('explain') or []),
     }
 
 
@@ -336,6 +348,7 @@ class DecisionRuntime:
             self._load_from_db()
         self._table_service = table_service
         self._rule_engine = rule_engine
+        self._aliases = self._build_aliases()
         self._graph_order: Optional[List[str]] = None
         self._graph_error: Optional[DecisionRuntimeError] = None
 
@@ -365,6 +378,7 @@ class DecisionRuntime:
                 by_key[key] = row
                 ranked[key] = rank
         self._definitions = by_key
+        self._aliases = self._build_aliases()
         deps: Dict[str, List[Tuple[int, str]]] = {}
         if by_key:
             id_to_key = {row.get('id'): key for key, row in by_key.items()}
@@ -378,6 +392,7 @@ class DecisionRuntime:
             for row in dep_rows:
                 owner = id_to_key.get(row.get('decision_id'))
                 dep_key = str(row.get('depends_on_key') or '').strip()
+                dep_key = self._aliases.get(dep_key, dep_key)
                 if owner and dep_key:
                     deps.setdefault(owner, []).append(
                         (int(row.get('seq') or 0), dep_key))
@@ -387,6 +402,30 @@ class DecisionRuntime:
         }
         for key in by_key:
             self._dependencies.setdefault(key, [])
+
+    def _build_aliases(self) -> Dict[str, str]:
+        """建立 previous_ids 旧键 → 当前键别名映射（旧键不得复用）。"""
+        from meta.core.rule_keys import normalize_previous_ids
+        aliases: Dict[str, str] = {}
+        for key, definition in self._definitions.items():
+            raw = _get(definition, 'previous_ids', None)
+            try:
+                previous_ids = normalize_previous_ids(raw)
+            except ValueError:
+                continue
+            for alias in previous_ids:
+                if not alias or alias == key:
+                    continue
+                existing = self._definitions.get(alias)
+                if existing is not None and _status(existing) == 'active':
+                    continue
+                aliases.setdefault(alias, key)
+        return aliases
+
+    def resolve_key(self, key: str) -> str:
+        """解析曾用键别名；未命中返回原键。"""
+        text = str(key or '').strip()
+        return self._aliases.get(text, text)
 
     def _table_service_instance(self):
         if self._table_service is None:
@@ -437,6 +476,7 @@ class DecisionRuntime:
         return self._table_service_instance().get_compiled(table_code)
 
     def declared_output_fields(self, key: str) -> Set[str]:
+        key = self.resolve_key(key)
         definition = self._definitions.get(key)
         if definition is None:
             raise DecisionRuntimeError(
@@ -489,7 +529,7 @@ class DecisionRuntime:
                  context: Any = None,
                  decision_context: Optional[DecisionContext] = None,
                  now: Any = None) -> Dict[str, Any]:
-        key = str(key or '').strip()
+        key = self.resolve_key(str(key or '').strip())
         order = self._reachable_order(key)
         definition = self._definitions.get(key)
         if definition is None:
@@ -657,13 +697,16 @@ class DecisionRuntime:
         prefix = str(_get(definition, 'source_rule_key_prefix', '') or '').strip()
         provider = get_rule_provider()
         rules = list(provider.get_enabled_rules(meta_object))
+        effective_type = rule_type or 'validation'
         filtered = []
         for rule in rules:
+            actual = getattr(rule, 'rule_type', None)
+            actual_text = str(getattr(actual, 'value', actual) or '')
             if rule_type:
-                actual = getattr(rule, 'rule_type', None)
-                actual_text = str(getattr(actual, 'value', actual) or '')
                 if actual_text != rule_type:
                     continue
+            elif actual_text and actual_text != effective_type:
+                continue
             if prefix:
                 rule_key = str(getattr(rule, 'rule_key', None)
                                or getattr(rule, 'id', '') or '')
@@ -672,7 +715,6 @@ class DecisionRuntime:
             filtered.append(rule)
         proxy = _with_rules(meta_object, filtered)
         engine = self._rule_engine or RuleEngine()
-        effective_type = rule_type or 'validation'
         if effective_type == 'validation':
             report = engine.validate(proxy, dict(record))
             results = [_to_jsonable(item) for item in (getattr(report, 'results', None) or [])]
@@ -720,10 +762,40 @@ class DecisionRuntime:
                 if _status(definition) == 'active']
 
     def definition(self, key: str) -> Optional[Any]:
-        return self._definitions.get(key)
+        return self._definitions.get(self.resolve_key(key))
 
     def dependencies_for(self, key: str) -> List[str]:
-        return list(self._dependencies.get(key) or [])
+        key = self.resolve_key(key)
+        return [self._aliases.get(dep, dep)
+                for dep in (self._dependencies.get(key) or [])]
+
+
+class DecisionService:
+    """M5 调用门面：包装 DecisionRuntime，供审批/校验/路由按需显式接入。"""
+
+    def __init__(self, data_source: Any = None):
+        self.runtime = DecisionRuntime(ds=data_source)
+
+    def evaluate(self, key: str, record: Mapping[str, Any],
+                 context: Optional[DecisionContext] = None,
+                 now: Any = None) -> Dict[str, Any]:
+        return self.runtime.evaluate(
+            key, record, decision_context=context, now=now)
+
+    def evaluate_many(self, keys: Sequence[str],
+                      record: Mapping[str, Any],
+                      context: Optional[DecisionContext] = None,
+                      now: Any = None) -> Dict[str, Dict[str, Any]]:
+        dc = context or DecisionContext()
+        results: Dict[str, Dict[str, Any]] = {}
+        for key in keys:
+            results[key] = self.runtime.evaluate(
+                key, record, decision_context=dc, now=now)
+        return results
+
+
+def get_decision_service(data_source: Any = None) -> DecisionService:
+    return DecisionService(data_source=data_source)
 
 
 def default_meta_data_source():

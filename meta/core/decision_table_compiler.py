@@ -149,6 +149,37 @@ def allowed_fields_for_object(object_id: Any) -> Optional[Set[str]]:
     return fields
 
 
+def _writable_fields_for_object(object_id: Any) -> Optional[Set[str]]:
+    """对象可写默认字段集合（存储态自有字段，排除计算/虚拟/系统只读字段）。"""
+    object_id = str(object_id or '').strip()
+    if not object_id:
+        return None
+    meta_object = registry.get(object_id)
+    if meta_object is None:
+        return None
+    result: Set[str] = set()
+    for field in (getattr(meta_object, 'fields', None) or []):
+        if getattr(field, 'computed', False):
+            continue
+        storage = getattr(field, 'storage', None)
+        storage_value = getattr(storage, 'value', storage)
+        if storage_value not in (None, 'stored'):
+            continue
+        source = getattr(field, 'source', None)
+        source_value = getattr(source, 'value', source)
+        if source_value not in (None, 'own'):
+            continue
+        for key in ('id', 'db_column'):
+            value = getattr(field, key, None)
+            if value:
+                result.add(str(value))
+    result -= {
+        'id', 'created_at', 'updated_at', 'created_by', 'updated_by',
+        'deleted_at', 'version', 'tenant_id',
+    }
+    return result
+
+
 def _parse_date(value: Any) -> Optional[date]:
     if value in (None, ''):
         return None
@@ -203,6 +234,7 @@ def _collect_field_refs(node: Any, refs: Set[str]) -> None:
 
 def _validate_output(decision_type: str, output: Any, *,
                      allowed_fields: Optional[Set[str]],
+                     writable_fields: Optional[Set[str]] = None,
                      entry_key: str) -> List[str]:
     errors: List[str] = []
     if not isinstance(output, Mapping):
@@ -230,6 +262,9 @@ def _validate_output(decision_type: str, output: Any, *,
         explain = output.get('explain')
         if explain is not None and not isinstance(explain, (list, tuple)):
             errors.append('validation.explain 必须是数组')
+        elif explain and any(not isinstance(item, Mapping)
+                             for item in explain):
+            errors.append('validation.explain 元素必须是对象')
         try:
             finding = ValidationFinding(
                 code=str(output.get('code') or entry_key),
@@ -239,25 +274,27 @@ def _validate_output(decision_type: str, output: Any, *,
                 explain=tuple(explain or ()),
             )
             ValidationDecision((finding,))
-        except DecisionError as exc:
+        except (DecisionError, ValueError, TypeError) as exc:
             errors.append('validation 输出无法构造 typed decision: %s' % exc)
     elif decision_type == 'default':
         fields = output.get('fields')
         if not isinstance(fields, Mapping) or not fields:
             errors.append('default.fields 必须是非空对象 {field: value}')
         else:
+            writable = (writable_fields if writable_fields is not None
+                        else allowed_fields)
             for field_id, value in fields.items():
                 key = str(field_id or '').strip()
                 if not key:
                     errors.append('default.fields 包含空字段名')
                     continue
-                if allowed_fields is not None and key not in allowed_fields:
+                if writable is not None and key not in writable:
                     errors.append(
                         'default.fields 字段 %r 不在对象可写字段白名单' % key)
                 try:
                     DefaultDecision(field=key, value=value,
                                     source_rule=entry_key)
-                except DecisionError as exc:
+                except (DecisionError, ValueError, TypeError) as exc:
                     errors.append('default 输出无法构造 typed decision: %s' % exc)
     elif decision_type == 'integration_route':
         allowed_keys = {
@@ -284,6 +321,12 @@ def _validate_output(decision_type: str, output: Any, *,
                     ))
                 except DecisionError as exc:
                     errors.append('integration_route.target 非法: %s' % exc)
+        explain = output.get('explain')
+        if explain is not None and not isinstance(explain, (list, tuple)):
+            errors.append('integration_route.explain 必须是数组')
+        elif explain and any(not isinstance(item, Mapping)
+                             for item in explain):
+            errors.append('integration_route.explain 元素必须是对象')
         try:
             IntegrationRouteDecision(
                 decision=str(output.get('decision') or ''),
@@ -291,10 +334,10 @@ def _validate_output(decision_type: str, output: Any, *,
                 targets=tuple(route_targets),
                 payload_keys=tuple(output.get('payload_keys') or ()),
                 failure_action=output.get('failure_action') or '',
-                explain=tuple(output.get('explain') or ()),
+                explain=tuple(explain or ()),
                 idempotency=output.get('idempotency'),
             )
-        except DecisionError as exc:
+        except (DecisionError, ValueError, TypeError) as exc:
             errors.append('integration_route 输出无法构造 typed decision: %s' % exc)
     else:
         errors.append('不支持的决策类型 %r（MVP: %s）'
@@ -304,6 +347,7 @@ def _validate_output(decision_type: str, output: Any, *,
 
 def _normalize_entry(entry: Any, *, table_code: str,
                      allowed_fields: Optional[Set[str]],
+                     writable_fields: Optional[Set[str]] = None,
                      decision_type: str,
                      index: int) -> Tuple[Dict[str, Any], List[str]]:
     errors: List[str] = []
@@ -365,7 +409,9 @@ def _normalize_entry(entry: Any, *, table_code: str,
         if parsed_output is not None:
             for message in _validate_output(
                     decision_type, parsed_output,
-                    allowed_fields=allowed_fields, entry_key=entry_key):
+                    allowed_fields=allowed_fields,
+                    writable_fields=writable_fields,
+                    entry_key=entry_key):
                 errors.append(prefix + message)
             output_text = canonical_json(parsed_output)
 
@@ -412,8 +458,9 @@ def validate_table(table: Any, entries: Sequence[Any], *,
         facts = allowed_fields_for_object(object_id)
         if facts is None:
             errors.append(prefix + 'object_id 引用的对象不存在: %s' % object_id)
-    if object_id and facts is None and allowed_fields is None:
-        facts = None
+    writable_fields = None
+    if object_id and allowed_fields is None:
+        writable_fields = _writable_fields_for_object(object_id)
 
     decision_type = str(_get(table, 'decision_type') or '').strip()
     if decision_type not in MVP_DECISION_TYPES:
@@ -439,6 +486,7 @@ def validate_table(table: Any, entries: Sequence[Any], *,
     for index, entry in enumerate(list(entries or [])):
         normalized, entry_errors = _normalize_entry(
             entry, table_code=table_code, allowed_fields=facts,
+            writable_fields=writable_fields,
             decision_type=decision_type, index=index)
         errors.extend(entry_errors)
         if normalized:
@@ -511,11 +559,15 @@ def compile_table(table: Any, entries: Sequence[Any], *,
     else:
         facts = allowed_fields_for_object(_get(table, 'object_id'))
     decision_type = str(_get(table, 'decision_type') or '').strip()
+    writable_fields = None
+    if allowed_fields is None:
+        writable_fields = _writable_fields_for_object(_get(table, 'object_id'))
     normalized_entries: List[Dict[str, Any]] = []
     refs: Set[str] = set()
     for index, entry in enumerate(list(entries or [])):
         normalized, _ = _normalize_entry(
             entry, table_code=table_code, allowed_fields=facts,
+            writable_fields=writable_fields,
             decision_type=decision_type, index=index)
         normalized['is_enabled'] = bool(normalized.get('is_enabled', True))
         _collect_field_refs(normalized.get('condition'), refs)

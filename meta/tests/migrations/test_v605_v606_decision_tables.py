@@ -7,6 +7,7 @@ import pytest
 from meta.migrations import (
     v605__decision_table_tables as v605,
     v606__decision_definition_tables as v606,
+    v607__decision_previous_ids as v607,
 )
 
 pytestmark = pytest.mark.unit
@@ -43,3 +44,21 @@ def test_v605_v606_migrate_idempotent_verify_and_rollback(tmp_path):
     remaining = _tables(db_path)
     assert not ({'decision_tables', 'decision_table_entries',
                  'decision_definitions', 'decision_dependencies'} & remaining)
+
+
+def test_v607_previous_ids_migrate_idempotent_verify(tmp_path):
+    db_path = tmp_path / 'decision_previous_ids.db'
+    sqlite3.connect(str(db_path)).close()
+    assert v605.migrate(db_path) is True
+    assert v606.migrate(db_path) is True
+    assert v607.migrate(db_path) is True
+    assert v607.migrate(db_path) is True
+    assert v607.verify(db_path) is True
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for table in v607.TABLES:
+            cols = {row[1] for row in conn.execute(
+                'PRAGMA table_info(%s)' % table).fetchall()}
+            assert 'previous_ids' in cols
+    finally:
+        conn.close()

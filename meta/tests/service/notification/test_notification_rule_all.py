@@ -338,7 +338,14 @@ def test_invalid_dedupe_is_rejected():
 def test_invalid_condition_is_rejected():
     errors = validate_notification_rules(
         [_obj(_scenario_rule(condition="a = 1 OR b = 2"))])
-    assert 'RULE_NOTIFICATION_CONDITION_INVALID' in [
+    assert 'RULE_CONDITION_INVALID' in [
+        error.code for error in errors]
+
+
+def test_unknown_operator_condition_uses_owner_error_code():
+    errors = validate_notification_rules(
+        [_obj(_scenario_rule(condition="a ~~ 1"))])
+    assert 'RULE_OPERATOR_INVALID' in [
         error.code for error in errors]
 
 

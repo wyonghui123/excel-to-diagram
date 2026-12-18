@@ -569,9 +569,9 @@
 
 ### 12.5 总体验收补充（适配完整性）
 
-- [ ] `rule_scenarios.SOURCES`、`rule_keys.RULE_SOURCES`、`rule_center_view.yaml.sources`、`rule_catalog_service._ADAPTERS` 四者对新源一致（有专门闭合测试）。
-- [ ] `rule_targets` + `rule_config_publish_service` 新 target 的 draft/publish/rollback/history 全链路测试，且 publish/rollback 同时失效 simulate/decision runtime 缓存。
-- [ ] `rule_trace_service._IMPLEMENTED_HANDLERS` 包含新场景 handler；trace/explain/simulate 对同一决策返回同源候选/命中/解释（避免两套求值）。
-- [ ] `RuleExplainer` 统一信封覆盖 6 类 `RuleDecision`；`rule_model_audit` 的能力矩阵无未登记来源。
-- [ ] 新增 schema 通过 `schema_lint`/`declaration_gate`/`gen_capability_matrix --check --strict`/`test_layering_contract.py`/layering guard；迁移通过临时库三件套；`test_bo_semantics_derivation.py` 若受影响同步更新。
-- [ ] 审批/校验/路由对命名决策的接入不改变未引用 `decisions.*` 的既有行为；`rule_dry_run` 仍零 DB 写。
+- [x] `rule_scenarios.SOURCES`、`rule_keys.RULE_SOURCES`、`rule_center_view.yaml.sources`、`rule_catalog_service._ADAPTERS` 四者对新源一致（有专门闭合测试）。
+- [x] `rule_targets` + `rule_config_publish_service` 新 target 的 draft/publish/rollback/history 全链路测试，且 publish/rollback 同时失效 simulate/decision runtime 缓存。
+- [x] `rule_trace_service._IMPLEMENTED_HANDLERS` 包含新场景 handler；trace/explain/simulate 对同一决策返回同源候选/命中/解释（避免两套求值）。
+- [x] `RuleExplainer` 统一信封覆盖 6 类 `RuleDecision`；`rule_model_audit` 的能力矩阵无未登记来源。
+- [x] 新增 schema 通过 `schema_lint`/`declaration_gate`/`gen_capability_matrix --check --strict`/`test_layering_contract.py`/layering guard；迁移通过临时库三件套；`test_bo_semantics_derivation.py` 若受影响同步更新。
+- [x] 审批/校验/路由对命名决策的接入不改变未引用 `decisions.*` 的既有行为；`rule_dry_run` 仍零 DB 写。

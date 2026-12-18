@@ -172,6 +172,17 @@ fields:
     ui:
       widget: date
 
+  - id: previous_ids
+    name: 曾用键
+    type: json
+    db_column: previous_ids
+    nullable: true
+    description: 重命名前的旧编码别名列表（JSON 数组）；旧编码不得复用
+    semantics:
+      meaning: 曾用键别名列表
+    ui:
+      widget: textarea
+
   - id: description
     name: 说明
     type: text

@@ -59,6 +59,20 @@ def service():
 # 正向：真实 YAML 与代码声明逐项闭合
 # ---------------------------------------------------------------------------
 
+def test_decision_sources_closed_across_registries(service):
+    from meta.core.rule_keys import RULE_SOURCES
+    from meta.core.rule_scenarios import SOURCES
+    from meta.services.rule_catalog_service import _ADAPTERS
+
+    view_sources = {entry['id'] for entry in service.get_view_config()['sources']}
+    assert set(SOURCES) == set(RULE_SOURCES) == view_sources
+    # validation/notification/state_machine 由 bo_yaml 载体承载（非独立 adapter）
+    covered_by_bo = {'validation', 'notification', 'state_machine'}
+    assert set(_ADAPTERS) == set(RULE_SOURCES) - covered_by_bo
+    assert {'decision_table', 'decision_definition'} <= set(_ADAPTERS)
+    assert {'decision_table', 'decision_definition'} <= view_sources
+
+
 def test_view_config_is_closed_against_code_declarations(service):
     config = service.get_view_config()
 

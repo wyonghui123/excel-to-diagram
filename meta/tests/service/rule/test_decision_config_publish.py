@@ -15,6 +15,7 @@ from meta.services.rule_config_publish_service import (
 from meta.migrations import (
     v605__decision_table_tables as v605,
     v606__decision_definition_tables as v606,
+    v607__decision_previous_ids as v607,
 )
 
 pytestmark = pytest.mark.integration
@@ -41,6 +42,9 @@ def _make_service(tmp_path):
             conn.execute(ddl)
         for sql in v606.INDEX_SQLS:
             conn.execute(sql)
+        for table in v607.TABLES:
+            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
         conn.commit()
     finally:
         conn.close()
@@ -224,3 +228,85 @@ def test_decision_definition_validation_publish_runtime_and_trace(tmp_path):
     assert by_scenario['decision_definition']['decision'] == 'applied'
     assert by_scenario['decision_definition']['detail']['definitions'][0]['key'] \
         == 'approval.expense_threshold'
+
+    from meta.core.rule_explainer import SCENARIOS, explain
+
+    assert {'decision_table', 'decision_definition'} <= set(SCENARIOS)
+    table_explain = explain(
+        'contract_obligation', 'decision_table',
+        data={'amount': 150}, table_code='expense_limit_table',
+        data_source=ds)
+    assert table_explain['ok'] is True
+    assert table_explain['decision'] == 'blocked'
+    assert table_explain['rule_id'] == 'decision_table:expense_limit_table'
+    assert table_explain['factors']['candidates']
+
+    definition_explain = explain(
+        'contract_obligation', 'decision_definition',
+        data={'amount': 150}, decision_key='approval.expense_threshold',
+        data_source=ds)
+    assert definition_explain['decision'] == 'applied'
+    assert definition_explain['rule_id'] == (
+        'decision_definition:approval.expense_threshold')
+    assert definition_explain['factors']['matched'] is True
+
+
+def test_decision_key_rename_alias_and_no_reuse(tmp_path):
+    ds, service = _make_service(tmp_path)
+    service.save_draft('decision_table', _table_payload())
+    service.publish('decision_table', {'code': 'expense_limit_table'})
+
+    # 未知 previous_ids 拒绝
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_table', dict(
+            _table_payload(code='expense_limit_table_next'),
+            previous_ids=['never_existed']))
+    assert 'RULE_KEY_PREVIOUS_UNKNOWN' in str(exc.value)
+
+    # 重命名：新键声明旧键别名，发布后旧键解析到新键
+    renamed = _table_payload(
+        code='expense_limit_table_v2', code_output='LIMIT_V2')
+    renamed['previous_ids'] = ['expense_limit_table']
+    service.save_draft('decision_table', renamed)
+    published = service.publish(
+        'decision_table', {'code': 'expense_limit_table_v2'})
+    assert published['status'] == 'active'
+    assert published['superseded'] == 1
+
+    table_service = DecisionTableService(data_source=ds)
+    hit = table_service.evaluate('expense_limit_table', {'amount': 150})
+    assert hit['decision'] == 'blocked'
+    assert hit['decisions'][0]['findings'][0]['code'] == 'LIMIT_V2'
+    assert table_service.get_active('expense_limit_table')['table']['code'] \
+        == 'expense_limit_table_v2'
+    assert table_service.get_active('expense_limit_table_v2') is not None
+
+    # 旧键不得复用；别名冲突拒绝
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_table', _table_payload())
+    assert 'RULE_KEY_ALIAS_REUSED' in str(exc.value)
+    with pytest.raises(RuleConfigError) as exc:
+        service.save_draft('decision_table', dict(
+            _table_payload(code='expense_limit_table_other'),
+            previous_ids=['expense_limit_table']))
+    assert 'RULE_KEY_PREVIOUS_CONFLICT' in str(exc.value)
+
+
+def test_decision_definition_rename_alias(tmp_path):
+    ds, service = _make_service(tmp_path)
+    service.save_draft('decision_table', _table_payload())
+    service.publish('decision_table', {'code': 'expense_limit_table'})
+    service.save_draft('decision_definition', _definition_payload())
+    service.publish('decision_definition', {'key': 'approval.expense_threshold'})
+
+    renamed = _definition_payload(
+        key='approval.expense_limit',
+        previous_ids=['approval.expense_threshold'])
+    service.save_draft('decision_definition', renamed)
+    service.publish('decision_definition', {'key': 'approval.expense_limit'})
+
+    runtime = DecisionRuntime(ds=ds)
+    assert runtime.resolve_key('approval.expense_threshold') == 'approval.expense_limit'
+    result = runtime.evaluate('approval.expense_threshold', {'amount': 150})
+    assert result['matched'] is True
+    assert runtime.definition('approval.expense_threshold') is not None

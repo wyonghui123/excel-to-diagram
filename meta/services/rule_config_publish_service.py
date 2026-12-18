@@ -258,7 +258,20 @@ class RuleConfigPublishService:
         self.validate(target, draft)
 
         rule_key = self._rule_key(target, draft)
-        superseded = self._active_rows(target, draft)
+        superseded = list(self._active_rows(target, draft))
+        if target in ('decision_table', 'decision_definition'):
+            from meta.core.rule_keys import normalize_previous_ids
+            code_field = 'code' if target == 'decision_table' else 'key'
+            try:
+                previous_ids = normalize_previous_ids(draft.get('previous_ids'))
+            except ValueError:
+                previous_ids = ()
+            seen_ids = {row.get('id') for row in superseded}
+            for alias in previous_ids:
+                for row in self._active_rows(target, {code_field: alias}):
+                    if row.get('id') not in seen_ids:
+                        superseded.append(row)
+                        seen_ids.add(row.get('id'))
         previous = [dict(r) for r in superseded]
 
         with self.ds.transaction():
@@ -438,6 +451,8 @@ class RuleConfigPublishService:
             self._validate_decision_table(data, errors)
         elif target == 'decision_definition':
             self._validate_decision_definition(data, errors)
+        if target in ('decision_table', 'decision_definition'):
+            self._validate_previous_ids(target, data, errors)
 
         rank = data.get('specificity_rank')
         if rank is not None:
@@ -456,7 +471,8 @@ class RuleConfigPublishService:
             try:
                 validate_condition_text(condition)
             except ConditionParseError as e:
-                errors.append(str(e))
+                code = getattr(e, 'code', None) or 'RULE_CONDITION_INVALID'
+                errors.append(f'[{code}] {e}')
 
         if errors:
             raise RuleConfigError('；'.join(errors))
@@ -478,6 +494,9 @@ class RuleConfigPublishService:
         if not isinstance(when, dict) or not when:
             _bad('when_json 必须是非空 JSON 对象 {field, op, value}')
         else:
+            from meta.core.rule_predicate import validate_condition
+            for item in validate_condition(when):
+                _bad('[%s] %s' % (item.get('code'), item.get('message')))
             field = str(when.get('field') or '').strip()
             op = str(when.get('op') or '').strip()
             if not field:
@@ -508,6 +527,60 @@ class RuleConfigPublishService:
         effective_to = data.get('effective_to')
         if effective_from and effective_to and str(effective_from) > str(effective_to):
             _bad('effective_from 不能晚于 effective_to')
+
+    def _validate_previous_ids(self, target: str, data: Dict[str, Any],
+                               errors: List[str]) -> None:
+        """曾用键别名校验：旧键不得复用、别名冲突、目标必须曾存在。"""
+        from meta.core.rule_keys import normalize_previous_ids
+
+        code_field = 'code' if target == 'decision_table' else 'key'
+        table = 'decision_tables' if target == 'decision_table' else 'decision_definitions'
+        current_key = str(data.get(code_field) or '').strip()
+        prefix = f'{code_field}={current_key or "<unknown>"}: '
+        try:
+            previous_ids = normalize_previous_ids(data.get('previous_ids'))
+        except ValueError as exc:
+            errors.append(prefix + '[RULE_KEY_PREVIOUS_INVALID] ' + str(exc))
+            return
+        if current_key and current_key in previous_ids:
+            errors.append(prefix + '[RULE_KEY_PREVIOUS_INVALID] previous_ids 不能包含当前键')
+            return
+        rows = self._scoped_query(
+            f"SELECT id, {code_field} AS natural_key, status, previous_ids FROM {table} "
+            "WHERE previous_ids IS NOT NULL") or []
+        alias_set = set(previous_ids)
+        for row in rows:
+            row_key = str(row.get('natural_key') or '').strip()
+            if row_key == current_key:
+                continue
+            try:
+                row_prev = set(normalize_previous_ids(row.get('previous_ids')))
+            except ValueError:
+                row_prev = set()
+            overlap = alias_set & row_prev
+            if overlap:
+                errors.append(
+                    prefix + '[RULE_KEY_PREVIOUS_CONFLICT] previous_ids 已被 %s 占用: %s'
+                    % (row_key, ','.join(sorted(overlap))))
+            if current_key and current_key in row_prev:
+                errors.append(
+                    prefix + '[RULE_KEY_ALIAS_REUSED] 键已被 %s 声明为曾用键，不得复用'
+                    % row_key)
+        if not previous_ids:
+            existing = self._scoped_query(
+                f"SELECT status FROM {table} WHERE {code_field} = ?", (current_key,)) or []
+            if existing and not any(str(r.get('status') or '') in ('active', 'draft')
+                                    for r in existing):
+                errors.append(
+                    prefix + '[RULE_KEY_REUSED] 已发布并停用的键不得复用，请改用新键并声明 previous_ids')
+            return
+        for alias in previous_ids:
+            existed = self._one(
+                f"SELECT id FROM {table} WHERE {code_field} = ? LIMIT 1",
+                (alias,))
+            if existed is None:
+                errors.append(
+                    prefix + '[RULE_KEY_PREVIOUS_UNKNOWN] previous_ids 键不存在: %s' % alias)
 
     def _validate_decision_table(self, data: Dict[str, Any],
                                  errors: List[str]) -> None:
@@ -760,6 +833,7 @@ class RuleConfigPublishService:
                 'effective_from': _text(payload.get('effective_from')),
                 'effective_to': _text(payload.get('effective_to')),
                 'description': _text(payload.get('description')),
+                'previous_ids': self._canonical_previous_ids(payload.get('previous_ids')),
                 'entries': entries,
             }
 
@@ -787,8 +861,19 @@ class RuleConfigPublishService:
             'effective_to': _text(payload.get('effective_to')),
             'owner': _text(payload.get('owner')),
             'description': _text(payload.get('description')),
+            'previous_ids': self._canonical_previous_ids(payload.get('previous_ids')),
             'dependencies': dependencies,
         }
+
+    @staticmethod
+    def _canonical_previous_ids(value: Any) -> Optional[str]:
+        from meta.core.rule_keys import previous_ids_to_json
+        try:
+            return previous_ids_to_json(value)
+        except ValueError:
+            if value in (None, ''):
+                return None
+            return str(value).strip() or None
 
     @staticmethod
     def _canonical_json_or_raw(value: Any, *, normalize_ast: bool) -> str:

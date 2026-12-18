@@ -253,11 +253,21 @@ def list_decision_definitions():
             ds, 'SELECT * FROM decision_definitions ORDER BY key ASC, id DESC',
             ()) or []
         chosen = {}
+        priority = {'active': 2, 'draft': 1}
         for row in rows:
             key = row.get('key')
-            if key and key not in chosen:
+            if not key:
+                continue
+            current = chosen.get(key)
+            if current is None:
                 chosen[key] = row
-            elif key and row.get('status') == 'active':
+                continue
+            if priority.get(row.get('status'), 0) > priority.get(
+                    current.get('status'), 0):
+                chosen[key] = row
+            elif (priority.get(row.get('status'), 0) ==
+                  priority.get(current.get('status'), 0) and
+                  int(row.get('id') or 0) > int(current.get('id') or 0)):
                 chosen[key] = row
         items = list(chosen.values())
         return ok({'items': items, 'total': len(items)})
@@ -502,7 +512,8 @@ def rollback_config():
 @rule_trace_bp.route('/<object_type>/rules/explain', methods=['POST'])
 @login_required
 def explain_rule(object_type: str):
-    """单场景解释（IF-003）：default / permission / state_transition / approval。"""
+    """单场景解释（IF-003）：default / permission / state_transition / approval /
+    decision_table / decision_definition。"""
     payload = request.get_json(force=True, silent=True) or {}
     scenario = payload.get('scenario')
     if not scenario:
@@ -520,6 +531,8 @@ def explain_rule(object_type: str):
             state_field=payload.get('state_field') or 'status',
             from_state=payload.get('from_state'),
             to_state=payload.get('to_state'),
+            table_code=payload.get('table_code'),
+            decision_key=payload.get('decision_key'),
         )
         return ok(result)
     except ValueError as e:

@@ -220,11 +220,18 @@ def allowed_facts_for_object(
     return {item['field_id'] for item in catalog.get('facts') or []}
 
 
+def atom_catalog() -> List[Dict[str, Any]]:
+    """安全谓词原子声明（owner: meta.core.rule_atoms）。"""
+    from meta.core.rule_atoms import ATOM_SPECS
+    return [dict(item) for item in ATOM_SPECS]
+
+
 def operators_payload() -> Dict[str, Any]:
-    """前端条件构建器所需的算子声明（白名单 + UI 符号 + 字段类型矩阵）。"""
+    """前端条件构建器所需的算子/原子声明（白名单 + UI 符号 + 字段类型矩阵）。"""
     return {
         'allowed_operators': allowed_operators(),
         'operators': operator_catalog(),
+        'atoms': atom_catalog(),
         'field_type_operators': {
             key: list(value) for key, value in OPERATORS_BY_FIELD_TYPE.items()
         },

@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """统一规则解释 / dry-run 门面（FR-011）。
 
-覆盖四类场景：
+覆盖六类场景：
     - default          默认值（复用既有 ActionExecutor.dry_run_defaults）
     - permission       权限拒绝 / 放行（复用 PermissionExplainer）
     - state_transition 状态流转允许 / 拒绝（复用 state_machine_loader 声明）
     - approval         审批命中 / 未命中（复用 DocumentApprovalResolver）
+    - decision_table   决策表求值解释（复用 DecisionTableService）
+    - decision_definition 命名决策求值解释（复用 DecisionRuntime）
 
 约束：
     - 解释过程只读，不落库、不改变数据；
@@ -19,7 +21,10 @@ from meta.core.models import registry
 from meta.core.rule_decisions import DECISION_TYPES, ValidationFinding
 from meta.core.state_machine_loader import get_state_machine
 
-SCENARIOS = ('default', 'permission', 'state_transition', 'approval')
+SCENARIOS = (
+    'default', 'permission', 'state_transition', 'approval',
+    'decision_table', 'decision_definition',
+)
 
 
 def _envelope(scenario: str, decision: str, *, rule_id: Optional[str] = None,
@@ -278,6 +283,109 @@ def _explain_approval(object_type: str, record_id: Any,
     )
 
 
+def _explain_decision_table(object_type: str, table_code: Optional[str],
+                            data: Optional[Dict[str, Any]],
+                            data_source: Any) -> Dict[str, Any]:
+    from meta.core.rule_keys import decision_table_key
+    from meta.services.decision_table_service import (
+        DecisionTableError,
+        DecisionTableService,
+    )
+
+    service = DecisionTableService(data_source=data_source)
+    record = dict(data or {})
+    codes = [str(table_code)] if table_code else []
+    if not codes:
+        rows = service.list_active_for_object(object_type)
+        codes = [str(row.get('code')) for row in rows
+                 if row.get('code')]
+
+    if not codes:
+        return _envelope(
+            'decision_table', 'not_declared', source='db',
+            reason='no_active_decision_table',
+            factors={'object_type': object_type})
+
+    evaluated_items = []
+    matched_item = None
+    for code in codes:
+        try:
+            item = service.evaluate(code, record)
+        except DecisionTableError as exc:
+            return _envelope(
+                'decision_table', 'error', source='db', ok=False,
+                rule_id=decision_table_key(code),
+                reason='[%s] %s' % (exc.code, exc.message),
+                factors={'table_code': code, 'record': record})
+        evaluated_items.append(item)
+        if matched_item is None and item.get('decision') != 'not_matched':
+            if (item.get('final') or {}).get('matched'):
+                matched_item = item
+    chosen = matched_item or evaluated_items[0]
+    code = str(chosen.get('table_code') or codes[0])
+    return _envelope(
+        'decision_table', str(chosen.get('decision') or 'not_matched'),
+        rule_id=decision_table_key(code),
+        source='db',
+        reason=str(chosen.get('unmatched_reason') or ''),
+        factors={
+            'object_type': object_type,
+            'table_code': code,
+            'candidates': chosen.get('candidates') or [],
+            'selected': chosen.get('selected') or [],
+            'decisions': chosen.get('decisions') or [],
+            'final': chosen.get('final'),
+            'unmatched_reason': chosen.get('unmatched_reason') or '',
+            'tables': [item.get('table_code') for item in evaluated_items],
+        },
+    )
+
+
+def _explain_decision_definition(object_type: str, decision_key: Optional[str],
+                                 data: Optional[Dict[str, Any]],
+                                 data_source: Any) -> Dict[str, Any]:
+    from meta.core.decision_runtime import (
+        DecisionRuntime,
+        DecisionRuntimeError,
+        default_meta_data_source,
+    )
+    from meta.core.rule_keys import decision_definition_key
+
+    key = str(decision_key or '').strip()
+    if not key:
+        return _envelope(
+            'decision_definition', 'not_declared', source='db',
+            reason='decision_key_required',
+            factors={'object_type': object_type})
+    runtime = DecisionRuntime(
+        ds=data_source or default_meta_data_source())
+    try:
+        evaluated = runtime.evaluate(key, dict(data or {}))
+    except DecisionRuntimeError as exc:
+        return _envelope(
+            'decision_definition', 'error', source='db', ok=False,
+            rule_id=decision_definition_key(key),
+            reason='[%s] %s' % (exc.code, exc.message),
+            factors={'decision_key': key, 'object_type': object_type})
+    matched = bool(evaluated.get('matched'))
+    return _envelope(
+        'decision_definition', 'applied' if matched else 'not_matched',
+        rule_id=decision_definition_key(key),
+        source='db',
+        reason=str(evaluated.get('unmatched_reason') or ''),
+        factors={
+            'object_type': object_type,
+            'decision_key': key,
+            'matched': matched,
+            'decision': evaluated.get('decision'),
+            'outputs': evaluated.get('outputs') or {},
+            'results': evaluated.get('results') or {},
+            'warnings': evaluated.get('warnings') or [],
+            'unmatched_reason': evaluated.get('unmatched_reason') or '',
+        },
+    )
+
+
 def explain(object_type: str, scenario: str, *,
             data: Optional[Dict[str, Any]] = None,
             user_id: Optional[int] = None,
@@ -286,6 +394,8 @@ def explain(object_type: str, scenario: str, *,
             state_field: str = 'status',
             from_state: Any = None,
             to_state: Any = None,
+            table_code: Optional[str] = None,
+            decision_key: Optional[str] = None,
             data_source: Any = None) -> Dict[str, Any]:
     """解释一次规则决策；非法入参抛 ``ValueError``（API 层转 400）。"""
     if scenario not in SCENARIOS:
@@ -302,6 +412,12 @@ def explain(object_type: str, scenario: str, *,
     elif scenario == 'state_transition':
         result = _explain_state_transition(
             object_type, state_field, from_state, to_state)
+    elif scenario == 'decision_table':
+        result = _explain_decision_table(
+            object_type, table_code, data, data_source)
+    elif scenario == 'decision_definition':
+        result = _explain_decision_definition(
+            object_type, decision_key, data, data_source)
     else:
         result = _explain_approval(object_type, record_id, data_source)
 

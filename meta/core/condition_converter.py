@@ -63,6 +63,10 @@ _NUM_LITERAL_RE = re.compile(r'^-?\d+(?:\.\d+)?$')
 class ConditionParseError(ValueError):
     """条件文本无法被扁平 AND 解析器完整消费（禁止静默丢弃）。"""
 
+    def __init__(self, message: str, code: Optional[str] = None):
+        super().__init__(message)
+        self.code = code
+
 
 class ConditionConverter:
     """自由文本条件 → 结构化 [{field, op, value}]"""
@@ -226,6 +230,8 @@ def validate_condition_text(text: Optional[str]) -> List[Dict[str, Any]]:
     if not raw.strip():
         return []
 
+    from meta.core.rule_predicate import CONDITION_INVALID, OPERATOR_INVALID
+
     # 1. 顶层 OR：求值链路（condition_evaluator）只按 AND 拆分，OR 会被吞掉
     upper = raw.upper()
     depth = 0
@@ -235,11 +241,14 @@ def validate_condition_text(text: Optional[str]) -> List[Dict[str, Any]]:
         elif ch == ')':
             depth -= 1
             if depth < 0:
-                raise ConditionParseError('条件括号不匹配')
+                raise ConditionParseError(
+                    '条件括号不匹配', code=CONDITION_INVALID)
         elif depth == 0 and upper[i:i + 4] == ' OR ':
-            raise ConditionParseError('条件不支持 OR 组合（求值链路仅支持 AND 串联），请拆分为多条规则')
+            raise ConditionParseError(
+                '条件不支持 OR 组合（求值链路仅支持 AND 串联），请拆分为多条规则',
+                code=CONDITION_INVALID)
     if depth != 0:
-        raise ConditionParseError('条件括号不匹配')
+        raise ConditionParseError('条件括号不匹配', code=CONDITION_INVALID)
 
     # 2. 逐段严格解析：复用 convert 的拆分 / 单条解析，但不允许任何片段被丢弃
     converter = ConditionConverter()
@@ -247,6 +256,17 @@ def validate_condition_text(text: Optional[str]) -> List[Dict[str, Any]]:
     for part in converter._split_and(raw):
         cond = converter._parse_single(part)
         if cond is None:
-            raise ConditionParseError(f'条件片段无法解析: {part}')
+            code = CONDITION_INVALID
+            token = re.match(
+                r'^\s*[A-Za-z_][A-Za-z0-9_.]*\s+([A-Za-z~!<>=\-]+)(?:\s|$)',
+                str(part))
+            if token:
+                candidate = ' '.join(token.group(1).upper().split())
+                known = {'=', '==', '!=', '<>', '<', '<=', '>', '>=',
+                         'IN', 'NOT IN', 'IS NULL', 'IS NOT NULL', 'LIKE'}
+                if candidate not in known:
+                    code = OPERATOR_INVALID
+            raise ConditionParseError(
+                f'条件片段无法解析: {part}', code=code)
         conditions.append(cond)
     return conditions

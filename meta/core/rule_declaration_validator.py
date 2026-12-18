@@ -808,7 +808,8 @@ def validate_notification_rules(
             validate_condition_text(getattr(rule, 'condition', '') or '')
         except ConditionParseError as exc:
             errors.append(DeclarationError(
-                'RULE_NOTIFICATION_CONDITION_INVALID', object_type,
+                getattr(exc, 'code', None) or 'RULE_CONDITION_INVALID',
+                object_type,
                 '%s: condition 无法解析（%s）' % (prefix, exc)))
     return errors
 

@@ -268,7 +268,27 @@ def install() -> None:
 install()
 
 
+#: 安全原子能力声明（事实目录/前端/审计的唯一 owner 元数据；与 install 注册集保持一致）
+ATOM_SPECS = (
+    {
+        'name': 'exists',
+        'signature': "exists('<object_id>', {'<field>': <value>, ...})",
+        'description': '只读判断对象是否存在满足等值条件的行',
+        'returns': 'bool',
+    },
+    {
+        'name': 'edge_consumed',
+        'signature': (
+            "edge_consumed('<source_bo>', '<key_field>', <key_value>, '<pool>')"
+        ),
+        'description': '只读查询源行在指定消耗池的已消耗量',
+        'returns': 'number',
+    },
+)
+
+
 __all__ = [
+    'ATOM_SPECS',
     'AtomContext',
     'RuleAtomError',
     'edge_consumed',

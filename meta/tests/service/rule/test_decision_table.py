@@ -253,6 +253,23 @@ def test_default_and_integration_route_outputs_build_typed_decisions():
     assert isinstance(route_result['decisions'][0], IntegrationRouteDecision)
 
 
+def test_default_output_fields_must_be_writable_object_fields():
+    valid = compile_table(
+        dict(TABLE, decision_type='default', code='expense_defaults',
+             object_id='contract_obligation'),
+        [_entry(1, {'field': 'status', 'op': 'eq', 'value': 'draft'},
+                {'fields': {'status': 'confirmed'}})])
+    assert valid['table']['code'] == 'expense_defaults'
+
+    report = validate_table(
+        dict(TABLE, decision_type='default', code='expense_defaults',
+             object_id='contract_obligation'),
+        [_entry(1, {'field': 'status', 'op': 'eq', 'value': 'draft'},
+                {'fields': {'created_at': 'x'}})])
+    assert any('不在对象可写字段白名单' in item
+               for item in report['errors'])
+
+
 def test_json_helpers():
     assert parse_json_field('{"a": 1}') == {'a': 1}
     assert parse_json_field(None) is None
@@ -323,3 +340,44 @@ def test_simulate_service_decision_table_branch_returns_unified_envelope(
     assert result['source_version'] == 'v1'
     assert result['decision'] == 'blocked'
     assert result['baseline'] is detail
+
+
+def test_simulate_service_decision_definition_branch(monkeypatch):
+    from meta.core import decision_runtime as runtime_mod
+    from meta.services import rule_simulate_service as sim_service
+
+    class _FakeRuntime:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def evaluate(self, key, record=None, config_mode='baseline', now=None):
+            assert key == 'approval.expense_threshold'
+            assert record == {'amount': 150}
+            return {
+                'key': key,
+                'ok': True,
+                'matched': True,
+                'decision': 'applied',
+                'outputs': {'code': 'EXPENSE_APPROVAL'},
+                'candidates': [{'key': key, 'hit': True}],
+                'selected': [{'key': key}],
+                'decisions': [{'type': 'validation', 'ok': True}],
+                'explain': [{'rule_id': key}],
+                'warnings': [],
+                'unmatched_reason': '',
+            }
+
+    monkeypatch.setattr(runtime_mod, 'DecisionRuntime', _FakeRuntime)
+    service = sim_service.RuleSimulateService()
+    result = service.simulate(
+        'decision_definition',
+        decision_key='approval.expense_threshold',
+        data={'amount': 150}, config_mode='baseline')
+    assert result['ok'] is True
+    assert result['scenario'] == 'decision_definition'
+    assert result['rule_id'] == 'decision_definition:approval.expense_threshold'
+    assert result['decision'] == 'applied'
+    assert result['candidates'][0]['key'] == 'approval.expense_threshold'
+    assert result['candidates'][0]['matched'] is True
+    assert result['final'] == {'code': 'EXPENSE_APPROVAL'}
+    assert result['baseline'] is None

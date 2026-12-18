@@ -320,14 +320,40 @@ def _step_in_band(step: Mapping[str, Any], amount: float) -> bool:
     return True
 
 
+def _dry_decision_context(decision_context: Any) -> Any:
+    """将命名决策结果快照/DecisionContext 转为谓词 context（零 DB）。"""
+    if decision_context is None:
+        return None
+    from meta.core.decision_runtime import DecisionContext
+
+    if isinstance(decision_context, DecisionContext):
+        dc = decision_context
+    elif isinstance(decision_context, Mapping):
+        dc = DecisionContext()
+        for key, value in decision_context.items():
+            dc.set(str(key), value)
+    else:
+        dc = decision_context
+    resolver = getattr(dc, 'decision_resolver', None)
+    if callable(resolver):
+        return {'decision_resolver': resolver}
+    from meta.services.document_approval_service import (
+        DocumentApprovalResolver,
+    )
+    return {'decision_resolver':
+            DocumentApprovalResolver._decision_resolver(dc)}
+
+
 def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
                      policies: Optional[Iterable[Mapping[str, Any]]] = None,
                      trigger_action: str = 'submit',
-                     now: Optional[datetime] = None) -> Dict[str, Any]:
+                     now: Optional[datetime] = None,
+                     decision_context: Any = None) -> Dict[str, Any]:
     """按策略快照预演审批是否触发（不查库；不判审批开关参数）。"""
     from meta.core.approval_meta_loader import get_approval_meta
 
     meta = get_approval_meta(object_type)
+    predicate_context = _dry_decision_context(decision_context)
     raw_amount = _amount_of(record or {}, meta.get('amount_fields') or ())
     base = {
         'ok': True, 'required': False, 'policy_id': None, 'policy_code': None,
@@ -357,7 +383,9 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
         if end and snapshot_time > end:
             continue
         conditions = list(policy.get('conditions') or [])
-        if conditions and not evaluate_conditions(dict(record or {}), conditions).passed:
+        if conditions and not evaluate_conditions(
+                dict(record or {}), conditions,
+                context=predicate_context).passed:
             continue
         hits.append(policy)
     if not hits:
@@ -369,7 +397,9 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
     if steps and not matched:
         matched = steps
     conditions = list(policy.get('conditions') or [])
-    explain = evaluate_conditions(dict(record or {}), conditions).explain if conditions else []
+    explain = evaluate_conditions(
+        dict(record or {}), conditions,
+        context=predicate_context).explain if conditions else []
     return dict(
         base,
         required=True, reason='matched',
@@ -411,6 +441,59 @@ def dry_run_decision_table(compiled: Optional[Mapping[str, Any]],
     return payload
 
 
+def dry_run_decision_definition(snapshot: Optional[Mapping[str, Any]],
+                                record: Optional[Mapping[str, Any]],
+                                now: Any = None) -> Dict[str, Any]:
+    """命名决策纯快照试算（零 DB 写；缺依赖/定义快照返回 missing_context）。"""
+    from meta.core.decision_runtime import (
+        DecisionRuntime,
+        DecisionRuntimeError,
+    )
+
+    key = str((snapshot or {}).get('key') or '').strip() if isinstance(
+        snapshot, Mapping) else ''
+    definitions = (snapshot or {}).get('definitions') if isinstance(
+        snapshot, Mapping) else None
+    if not key or not definitions:
+        return {
+            'ok': False,
+            'status': 'missing_context',
+            'code': E_DRY_RUN_SNAPSHOT_INCOMPLETE,
+            'dry_run': True,
+            'key': key or None,
+            'required': ['decision_definition'],
+        }
+    dependencies = (snapshot or {}).get('dependencies') or {}
+    runtime = DecisionRuntime(
+        definitions=list(definitions),
+        dependencies=dict(dependencies),
+        table_service=(snapshot or {}).get('table_service'))
+    try:
+        evaluated = runtime.evaluate(
+            key, dict(record or {}), now=now)
+    except DecisionRuntimeError as exc:
+        return {
+            'ok': False,
+            'status': 'error',
+            'code': exc.code,
+            'dry_run': True,
+            'key': key,
+            'reason': exc.message,
+        }
+    return {
+        'ok': True,
+        'status': 'ok',
+        'dry_run': True,
+        'key': key,
+        'matched': bool(evaluated.get('matched')),
+        'decision': evaluated.get('decision'),
+        'outputs': evaluated.get('outputs') or {},
+        'results': evaluated.get('results') or {},
+        'warnings': evaluated.get('warnings') or [],
+        'unmatched_reason': evaluated.get('unmatched_reason') or '',
+    }
+
+
 # ----------------------------------------------------------------------
 # 聚合预演
 # ----------------------------------------------------------------------
@@ -430,6 +513,7 @@ def simulate(object_type: str, action: Optional[str] = None, *,
              field_state: Optional[str] = None,
              transitions: Optional[Iterable[Any]] = None,
              decision_table: Optional[Mapping[str, Any]] = None,
+             decision_definition: Optional[Mapping[str, Any]] = None,
              now: Optional[datetime] = None) -> Dict[str, Any]:
     """给定对象 + 动作 + 快照，聚合返回各规则预演结果（全部无副作用）。"""
     result: Dict[str, Any] = {'object_type': object_type, 'dry_run': True}
@@ -446,9 +530,31 @@ def simulate(object_type: str, action: Optional[str] = None, *,
         object_type, field_values=field_values, date_values=date_values,
         current_value=current_value,
     )
+    approval_decision_context = None
+    if decision_definition is not None:
+        if (isinstance(decision_definition, Mapping)
+                and ('definitions' in decision_definition
+                     or 'key' in decision_definition)):
+            decision_result = dry_run_decision_definition(
+                decision_definition, record or {}, now=now)
+            result['decision_definition'] = decision_result
+            if decision_result.get('ok'):
+                mapping: Dict[str, Any] = {}
+                for dep_key, dep_value in (decision_result.get('results')
+                                           or {}).items():
+                    if isinstance(dep_value, Mapping) and 'outputs' in dep_value:
+                        mapping[str(dep_key)] = dep_value.get('outputs') or {}
+                    else:
+                        mapping[str(dep_key)] = dep_value
+                mapping[str(decision_result.get('key') or '')] = (
+                    decision_result.get('outputs') or {})
+                approval_decision_context = mapping
+        else:
+            approval_decision_context = decision_definition
     result['approval'] = dry_run_approval(
         object_type, record or {}, policies=policies,
         trigger_action=trigger_action, now=now,
+        decision_context=approval_decision_context,
     )
     if decision_table is not None:
         result['decision_table'] = dry_run_decision_table(
@@ -464,6 +570,7 @@ def simulate(object_type: str, action: Optional[str] = None, *,
 __all__ = [
     'E_DRY_RUN_SNAPSHOT_INCOMPLETE', 'E_NUMBERING_NOT_DECLARED',
     'E_NUMBERING_PREVIEW_FAILED', 'dry_run_approval', 'dry_run_decision_table',
+    'dry_run_decision_definition',
     'dry_run_deletion', 'dry_run_field_policy', 'dry_run_numbering',
     'dry_run_transition', 'dry_run_validation', 'simulate',
 ]

@@ -10,7 +10,9 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Optional, Tuple
+import json
+import re
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.models_enums import RuleType
 from meta.core.rule_scenarios import (
@@ -92,6 +94,53 @@ def decision_table_key(table_code: Any) -> str:
 def decision_definition_key(decision_key: Any) -> str:
     """命名决策定义唯一身份键。"""
     return f'decision_definition:{decision_key}'
+
+
+_PREVIOUS_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
+
+
+def normalize_previous_ids(value: Any) -> Tuple[str, ...]:
+    """解析并校验 ``previous_ids`` 曾用键别名列表（DB 存 JSON 数组字符串）。"""
+    if value in (None, '', []):
+        return ()
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return ()
+        if text.startswith('['):
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError):
+                raise ValueError('previous_ids 必须是合法 JSON 数组')
+        else:
+            parsed = [part.strip() for part in text.split(',') if part.strip()]
+    elif isinstance(value, (list, tuple)):
+        parsed = list(value)
+    else:
+        raise ValueError('previous_ids 必须是数组')
+    if not isinstance(parsed, list):
+        raise ValueError('previous_ids 必须是数组')
+    result: List[str] = []
+    seen = set()
+    for item in parsed:
+        text = str(item if item is not None else '').strip()
+        if not text:
+            raise ValueError('previous_ids 不能包含空键')
+        if not _PREVIOUS_ID_RE.match(text):
+            raise ValueError('previous_ids 含非法键: %r' % text)
+        if text in seen:
+            raise ValueError('previous_ids 含重复键: %s' % text)
+        seen.add(text)
+        result.append(text)
+    return tuple(result)
+
+
+def previous_ids_to_json(value: Any) -> Optional[str]:
+    """规范化曾用键列表为稳定 JSON 字符串；空值返回 None。"""
+    items = normalize_previous_ids(value)
+    if not items:
+        return None
+    return json.dumps(list(items), ensure_ascii=False, separators=(',', ':'))
 
 
 def split_key(rule_key: Optional[str]) -> Optional[Tuple[str, str]]:

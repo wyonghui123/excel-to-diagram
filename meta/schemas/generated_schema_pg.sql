@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-18 11:33:06.372423
+-- 生成时间: 2026-12-18 13:20:40.059986
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3100,6 +3100,7 @@ CREATE TABLE IF NOT EXISTS decision_definitions (
     effective_from TIMESTAMPTZ,
     effective_to TIMESTAMPTZ,
     owner VARCHAR(100),
+    previous_ids JSONB,
     description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)
 );
@@ -3131,6 +3132,7 @@ CREATE TABLE IF NOT EXISTS decision_tables (
     version VARCHAR(40),
     effective_from TIMESTAMPTZ,
     effective_to TIMESTAMPTZ,
+    previous_ids JSONB,
     description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)
 );

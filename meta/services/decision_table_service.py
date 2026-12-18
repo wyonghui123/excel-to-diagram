@@ -96,9 +96,34 @@ class DecisionTableService:
             'SELECT * FROM decision_tables WHERE code = ? ORDER BY id DESC',
             (code,))
 
-    def _pick_row(self, code: str, status: Optional[str] = None,
-                  preferred: Sequence[str] = ('active', 'draft')) -> Optional[Dict[str, Any]]:
-        rows = self._rows_for_code(code)
+    def _alias_code(self, code: str) -> Optional[str]:
+        """旧编码别名解析：优先 active/draft 声明的 previous_ids 目标。"""
+        try:
+            from meta.core.rule_keys import normalize_previous_ids
+            rows = self._query(
+                'SELECT code, status, id, previous_ids FROM decision_tables '
+                'WHERE previous_ids IS NOT NULL ORDER BY id DESC')
+        except Exception:  # noqa: BLE001 - 旧库未加列/表不可用时不做别名解析
+            return None
+        rank = {'active': 3, 'draft': 2, 'inactive': 1}
+        best = None
+        best_rank = 0
+        for row in rows:
+            try:
+                previous_ids = normalize_previous_ids(row.get('previous_ids'))
+            except ValueError:
+                continue
+            if code not in previous_ids:
+                continue
+            row_rank = rank.get(str(row.get('status') or ''), 0)
+            if row_rank > best_rank:
+                best = str(row.get('code') or '').strip() or None
+                best_rank = row_rank
+        return best
+
+    @staticmethod
+    def _pick_from_rows(rows: List[Dict[str, Any]], status: Optional[str],
+                        preferred: Sequence[str]) -> Optional[Dict[str, Any]]:
         if not rows:
             return None
         if status:
@@ -111,6 +136,17 @@ class DecisionTableService:
                 if row.get('status') == wanted:
                     return row
         return rows[0]
+
+    def _pick_row(self, code: str, status: Optional[str] = None,
+                  preferred: Sequence[str] = ('active', 'draft')) -> Optional[Dict[str, Any]]:
+        target = self._alias_code(code)
+        if target and target != code:
+            picked = self._pick_from_rows(
+                self._rows_for_code(target), status, preferred)
+            if picked is not None:
+                return picked
+        return self._pick_from_rows(
+            self._rows_for_code(code), status, preferred)
 
     def get_table(self, code: str, *, status: Optional[str] = None) -> Optional[Dict[str, Any]]:
         row = self._pick_row(code, status=status)

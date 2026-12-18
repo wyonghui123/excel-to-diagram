@@ -23,6 +23,10 @@ def test_operator_catalog_is_derived_from_predicate():
     assert canonical == set(OPERATORS)
     assert payload['allowed_operators'] == sorted(OPERATORS)
     assert payload['field_type_operators']['number']
+    atoms = {item['name']: item for item in payload['atoms']}
+    assert {'exists', 'edge_consumed'} <= set(atoms)
+    assert atoms['exists']['returns'] == 'bool'
+    assert atoms['edge_consumed']['signature']
 
     catalog = operator_catalog()
     codes = {item['code'] for item in catalog}

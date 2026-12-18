@@ -218,6 +218,49 @@ def test_runtime_unknown_fact_returns_unmatched_with_code():
     assert result2['unmatched_reason'] == DECISION_FACT_UNKNOWN
 
 
+def test_rule_set_source_filters_by_rule_type_and_maps_outputs(monkeypatch):
+    from types import SimpleNamespace
+    from meta.core import rule_provider as provider_mod
+
+    class _FakeRule:
+        def __init__(self, rule_type, rule_key):
+            self.rule_type = rule_type
+            self.rule_key = rule_key
+            self.id = rule_key
+
+    validation_rule = _FakeRule('validation', 'rule:vr:1')
+    compute_rule = _FakeRule('compute', 'rule:cr:1')
+    seen = {}
+
+    class _FakeProvider:
+        def get_enabled_rules(self, meta_object):
+            return [validation_rule, compute_rule]
+
+    class _FakeEngine:
+        def validate(self, proxy, data):
+            seen['rules'] = list(proxy.rules)
+            return SimpleNamespace(results=[SimpleNamespace(rule_key='rule:vr:1')])
+
+    monkeypatch.setattr(
+        provider_mod, 'get_rule_provider', lambda *a, **k: _FakeProvider())
+    runtime = DecisionRuntime(
+        definitions=[_definition(
+            'approval.valid',
+            source_kind='rule_set',
+            source_table_code=None,
+            source_object_id='contract_obligation',
+            source_rule_type='validation')],
+        rule_engine=_FakeEngine())
+
+    result = runtime.evaluate('approval.valid', {'amount': 10})
+
+    assert result['matched'] is True
+    assert result['outputs']['findings'] == [{'rule_key': 'rule:vr:1'}]
+    assert seen['rules'] == [validation_rule]
+    assert runtime.declared_output_fields('approval.valid') == \
+        set(RULE_SET_OUTPUT_FIELDS['validation'])
+
+
 def test_runtime_error_codes_for_missing_disabled_and_cycles():
     fake = _FakeTableService(_base_tables())
 
@@ -253,6 +296,65 @@ def test_runtime_error_codes_for_missing_disabled_and_cycles():
     assert exc.value.code == DECISION_DEP_DISABLED
 
 
+def test_integration_route_outputs_resolve_as_controlled_facts():
+    route = _compiled(
+        't_approval_route', 'integration_route',
+        [_entry(1, {'field': 'amount', 'op': '>=', 'value': 100},
+                {'decision': 'route', 'rule_key': 'expense_route',
+                 'targets': [{'connection': 'erp', 'endpoint': '/push'}],
+                 'payload_keys': ['id'], 'failure_action': 'notify',
+                 'explain': [{'factor': 'amount', 'value': 150}]})])
+    root = compile_table(
+        {
+            'code': 't_approval_expense_threshold',
+            'name': 'root', 'object_id': 'demo_doc',
+            'decision_type': 'validation', 'hit_policy': 'first',
+            'status': 'active', 'version': 'v1',
+        },
+        [_entry(1, {'field': 'decisions.approval.route.rule_key',
+                    'op': 'eq', 'value': 'expense_route'},
+                {'severity': 'error', 'message': 'routed',
+                 'code': 'ROUTED'})],
+        allowed_fields={'amount', 'decisions.approval.route.rule_key'})
+    fake = _FakeTableService({
+        't_approval_route': route,
+        't_approval_expense_threshold': root,
+    })
+    runtime = DecisionRuntime(
+        definitions=[_definition(
+            'approval.route',
+            source_table_code='t_approval_route'),
+            _definition('approval.expense_threshold')],
+        dependencies={'approval.expense_threshold': ['approval.route']},
+        table_service=fake)
+    result = runtime.evaluate('approval.expense_threshold', {'amount': 150})
+    assert result['matched'] is True
+    assert result['decision'] == 'blocked'
+    assert result['results']['approval.route']['rule_key'] == 'expense_route'
+    assert result['outputs']['findings'][0]['code'] == 'ROUTED'
+
+
+def test_decision_service_facade_reuses_request_context():
+    tables = _base_tables()
+    fake = _FakeTableService(tables)
+    from meta.core.decision_runtime import DecisionService
+
+    service = DecisionService()
+    service.runtime = DecisionRuntime(
+        definitions=[_definition('approval.base'),
+                     _definition('approval.expense_threshold')],
+        dependencies={'approval.expense_threshold': ['approval.base']},
+        table_service=fake)
+    dc = DecisionContext()
+    results = service.evaluate_many(
+        ['approval.base', 'approval.expense_threshold'],
+        {'amount': 600}, context=dc)
+    assert results['approval.base']['matched'] is True
+    assert results['approval.expense_threshold']['matched'] is True
+    assert fake.evaluate_calls == ['t_approval_base',
+                                   't_approval_expense_threshold']
+
+
 def test_declared_output_fields_for_rule_set_and_table():
     table_compiled = _base_tables()['t_approval_base']
     fake = _FakeTableService({'t_approval_base': table_compiled})
@@ -273,6 +375,49 @@ def test_declared_output_fields_for_rule_set_and_table():
             'severity', 'message'} <= fields
     assert runtime.declared_output_fields('approval.valid') == \
         set(RULE_SET_OUTPUT_FIELDS['validation'])
+
+
+def test_dry_run_approval_reads_decision_snapshot(monkeypatch):
+    from meta.core import approval_meta_loader
+    from meta.core.rule_dry_run import dry_run_approval
+
+    monkeypatch.setattr(
+        approval_meta_loader, 'get_approval_meta',
+        lambda object_type: {'table': 'approval_policies',
+                             'amount_fields': ['amount']})
+    policy = {
+        'id': 1, 'code': 'EXPENSE_APPROVAL', 'status': 'active',
+        'scope_bo': 'contract_obligation', 'trigger_action': 'submit',
+        'conditions': [{
+            'field_id': 'decisions.approval.expense_threshold.required',
+            'operator': '=', 'value': True,
+        }],
+        'steps': [{'order': 1, 'min_amount': 0, 'max_amount': None}],
+    }
+    result = dry_run_approval(
+        'contract_obligation', {'amount': 100}, policies=[policy],
+        decision_context={'approval.expense_threshold': {'required': True}})
+    assert result['required'] is True
+    assert result['policy_code'] == 'EXPENSE_APPROVAL'
+    assert result['conditions_explain'][0]['passed'] is True
+
+    miss = dry_run_approval(
+        'contract_obligation', {'amount': 100}, policies=[policy],
+        decision_context={'approval.expense_threshold': {'required': False}})
+    assert miss['required'] is False
+
+
+def test_dry_run_decision_definition_requires_dependency_snapshot():
+    from meta.core.rule_dry_run import dry_run_decision_definition
+
+    missing = dry_run_decision_definition(None, {'amount': 1})
+    assert missing['ok'] is False
+    assert missing['status'] == 'missing_context'
+    assert missing['dry_run'] is True
+    assert missing['required'] == ['decision_definition']
+
+    no_defs = dry_run_decision_definition({'key': 'approval.valid'}, {})
+    assert no_defs['status'] == 'missing_context'
 
 
 def test_approval_conditions_can_read_named_decision_outputs():
