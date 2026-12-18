@@ -37,7 +37,7 @@ from meta.core.tenancy import (
 
 # [E2 2026-11-11] STRING 缺省长度；CHECK 只渲染小枚举（大枚举走值帮助）
 DEFAULT_STRING_LENGTH = 200
-MAX_ENUM_CHECK_VALUES = 50
+MAX_ENUM_CHECK_VALUES = 60
 
 
 def is_write_anchor(meta_object: MetaObject) -> bool:

@@ -80,6 +80,22 @@ class SharedServiceDomainAdapter:
                               payload: Any = None, actor: Any = None) -> Dict[str, Any]:
         return {'recorded': False, 'reason': 'optional_hook_not_enabled'}
 
+    def on_quality_issue(self, ds, source_id: Any, *, plan_id: Any = None,
+                         inspection_task_id: Any = None,
+                         rectification_task_id: Any = None,
+                         result_payload: Any = None,
+                         actor: Any = None) -> Dict[str, Any]:
+        """质量抽检不合格钩子：域侧写 finding/审计（可选，不直接改域状态）。"""
+        return {'recorded': False, 'reason': 'optional_hook_not_enabled'}
+
+    def on_rectification_closed(self, ds, source_id: Any, *, plan_id: Any = None,
+                                inspection_task_id: Any = None,
+                                rectification_task_id: Any = None,
+                                resolution: Any = None,
+                                actor: Any = None) -> Dict[str, Any]:
+        """整改关闭回调钩子：域侧回写 finding/审计（可选）。"""
+        return {'recorded': False, 'reason': 'optional_hook_not_enabled'}
+
     def can_requester_view_source(self, ds, row: Dict[str, Any],
                                   requester_id: Any) -> bool:
         return True

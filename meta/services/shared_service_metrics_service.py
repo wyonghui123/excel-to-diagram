@@ -108,6 +108,7 @@ def metrics(ds, *, provider_org_id: Optional[int] = None,
             'touchless_rate': None, 'rework_rate': None, 'reject_reason_distribution': {},
             'escalation_count': 0, 'escalation_rate': 0.0, 'ai_adoption_rate': None,
             'qa_sampling_rate': None, 'qa_pass_rate': None, 'rectification_close_rate': None,
+            'rectification_avg_hours': None,
             'pending_age': {'p50_minutes': None, 'p90_minutes': None, 'buckets': {}},
         }
     now_dt = _parse_dt(now) or datetime.now()
@@ -240,8 +241,11 @@ def metrics(ds, *, provider_org_id: Optional[int] = None,
         reason_dist[str(code)] = reason_dist.get(str(code), 0) + 1
     # rework
     completed = [row for row in tasks if row['status'] in TASK_TERMINAL_STATUSES]
+    completed_sources = [row for row in completed
+                         if str(row.get('task_kind')) not in (
+                             'quality_inspection', 'rectification')]
     rework = 0
-    for row in completed:
+    for row in completed_sources:
         inputs = row.get('_inputs') or {}
         try:
             cycle = int(inputs.get('cycle_no') or 1)
@@ -266,12 +270,33 @@ def metrics(ds, *, provider_org_id: Optional[int] = None,
             adopted = outputs.get('ai_adoption')
         if adopted:
             ai_adopted += 1
-    # quality (Phase 2 objects; no samples → None)
+    # quality (Phase 2B: tasks.outputs.inspection_result + tasks/service_event)
     qa_tasks = [row for row in tasks if str(row.get('task_kind')) == 'quality_inspection']
-    qa_results = [str((row.get('_outputs') or {}).get('qa_result') or '').lower()
-                  for row in qa_tasks]
+    qa_results = []
+    for row in qa_tasks:
+        outputs = row.get('_outputs') or {}
+        inspection = outputs.get('inspection_result')
+        if isinstance(inspection, dict) and inspection.get('result'):
+            qa_results.append(str(inspection.get('result')).lower())
+        elif outputs.get('qa_result'):
+            qa_results.append(str(outputs.get('qa_result')).lower())
+    inspected_sources = {
+        (str(row.get('doc_ref_type') or ''), str(row.get('doc_ref_id')))
+        for row in qa_tasks if row.get('doc_ref_id') not in (None, '')}
+    source_denominator = len({
+        (str(row.get('doc_ref_type') or ''), str(row.get('doc_ref_id')))
+        for row in completed_sources if row.get('doc_ref_id') not in (None, '')})
+    if not source_denominator:
+        source_denominator = len(completed)
     rect_tasks = [row for row in tasks if str(row.get('task_kind')) == 'rectification']
-    rect_done = sum(1 for row in rect_tasks if row['status'] in TASK_TERMINAL_STATUSES)
+    rect_done_tasks = [row for row in rect_tasks
+                       if row['status'] in TASK_TERMINAL_STATUSES]
+    rect_hours: List[float] = []
+    for row in rect_done_tasks:
+        created = _parse_dt(row.get('created_at'))
+        finished = _parse_dt(row.get('finished_at') or row.get('updated_at'))
+        if created and finished:
+            rect_hours.append(max(0.0, (finished - created).total_seconds() / 3600.0))
     return {
         'backlog_count': len(backlog),
         'backlog_by_status': backlog_by_status,
@@ -295,16 +320,19 @@ def metrics(ds, *, provider_org_id: Optional[int] = None,
             'p90_minutes': _percentile(durations, 0.9),
         },
         'touchless_rate': _rate(touchless, len(ml_sample)),
-        'rework_rate': _rate(rework, len(completed)),
+        'rework_rate': _rate(rework, len(completed_sources) or len(completed)),
         'reject_reason_distribution': reason_dist,
         'escalation_count': len(escalations),
         'escalation_rate': _rate(len(escalations), len(tasks)) or 0.0,
         'ai_adoption_rate': _rate(ai_adopted, ai_tasks),
-        'qa_sampling_rate': _rate(len(qa_tasks), len(completed)),
+        'qa_sampling_rate': _rate(len(inspected_sources),
+                                  source_denominator) if len(qa_tasks) else None,
         'qa_pass_rate': _rate(
             sum(1 for result in qa_results if result == 'pass'),
-            len([result for result in qa_results if result])),
-        'rectification_close_rate': _rate(rect_done, len(rect_tasks)),
+            len(qa_results)),
+        'rectification_close_rate': _rate(len(rect_done_tasks), len(rect_tasks)),
+        'rectification_avg_hours': (
+            round(sum(rect_hours) / len(rect_hours), 2) if rect_hours else None),
         'filters': {
             'provider_org_id': provider_org_id,
             'client_org_id': client_org_id,

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 18:01:33.056857
+-- 生成时间: 2026-12-18 18:56:56.370997
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -11052,6 +11052,34 @@ CREATE TABLE IF NOT EXISTS service_events (
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
 )
 
+-- 共享服务质检计划: 共享服务中心质检抽检计划（抽样方式 / 质检模式 / 质检点 / 整改时效）
+CREATE TABLE IF NOT EXISTS service_quality_plans (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    catalog_item_id INTEGER NOT NULL,
+    provider_org_id INTEGER NOT NULL,
+    sample_method VARCHAR(24) NOT NULL DEFAULT 'random' CHECK (sample_method IN ('random', 'risk_stratified', 'llm_risk')),
+    sample_ratio REAL,
+    sample_size INTEGER,
+    inspection_mode VARCHAR(16) NOT NULL DEFAULT 'manual' CHECK (inspection_mode IN ('manual', 'auto', 'hybrid')),
+    checklist TEXT,
+    rectification_hours INTEGER NOT NULL DEFAULT 24,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (catalog_item_id) REFERENCES service_catalog_items(id),
+    FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
+)
+
 -- 服务请求: 服务请求头（事件型需求单；行见 service_request_line）
 CREATE TABLE IF NOT EXISTS service_requests (
     created_by VARCHAR(200),
@@ -12289,7 +12317,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL', 'service_review')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation', 'store_pick', 'store_pack', 'store_handover', 'pickup_verify', 'return_inspect', 'replenish', 'curbside_checkin', 'atp_calibrate', 'offline_conflict', 'channel_off_shelf', 'store_short_pick', 'promise_recalc', 'pickup_slot_release', 'channel_map_missing', 'channel_status_unmapped', 'channel_address_decrypt_failed', 'channel_order_exception', 'channel_stock_sync_failed', 'channel_waybill_failed', 'channel_ship_overdue', 'channel_collection_overdue', 'channel_false_shipment_risk', 'channel_invoice_upload', 'channel_privacy_number_expiry', 'channel_presale_due', 'channel_after_sale_deadline', 'channel_arbitration', 'channel_settlement_diff', 'channel_auth_expiry', 'SELF_EVAL', 'MANAGER_EVAL', 'PARTICIPANT_FEEDBACK', 'EMPLOYEE_ACK', 'APPROVAL', 'service_review', 'quality_inspection', 'rectification')),
     queue_id INTEGER,
     group_id INTEGER,
     group_seq INTEGER,
@@ -14113,7 +14141,6 @@ CREATE INDEX IF NOT EXISTS idx_assignment_tenant ON assignment(tenant_id)
 -- Indexes for 派工队列
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_assignment_group_code ON assignment_groups(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_assignment_group_provider ON assignment_groups(provider_org_id)
-CREATE INDEX IF NOT EXISTS idx_assignment_group_active ON assignment_groups(active)
 CREATE INDEX IF NOT EXISTS idx_assignment_groups_name ON assignment_groups(name)
 CREATE INDEX IF NOT EXISTS idx_assignment_groups_tenant ON assignment_groups(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_assignment_groups_uid ON assignment_groups(uid)
@@ -17283,6 +17310,14 @@ CREATE INDEX IF NOT EXISTS idx_service_event_work_order ON service_events(work_o
 CREATE INDEX IF NOT EXISTS idx_service_event_subject ON service_events(subject_type, subject_id, occurred_at)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_event_idempotency ON service_events(tenant_id, idempotency_key)
 CREATE INDEX IF NOT EXISTS idx_service_events_tenant ON service_events(tenant_id)
+
+-- Indexes for 共享服务质检计划
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_quality_plan_code ON service_quality_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plan_catalog ON service_quality_plans(catalog_item_id)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plan_provider ON service_quality_plans(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plans_name ON service_quality_plans(name)
+CREATE INDEX IF NOT EXISTS idx_service_quality_plans_tenant ON service_quality_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_service_quality_plans_uid ON service_quality_plans(uid)
 
 -- Indexes for 服务请求
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_request_no ON service_requests(tenant_id, request_no)

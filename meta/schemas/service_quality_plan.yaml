@@ -1,0 +1,461 @@
+# 共享服务质检计划（Service Quality Plan）— 通用共享服务中心 Phase 2B
+# 依据: docs/specs/spec-shared-service-center-object-model-2026-10-31.md §8.3 / §8.9
+#
+# 定位: 通用共享服务中心质量抽检配置。抽检/整改结果不建汇总表，落 tasks.outputs 与
+#       service_event(qa_result/rectified)；SSC 不直接改域单据状态。
+id: service_quality_plan
+name: 共享服务质检计划
+table_name: service_quality_plans
+description: 共享服务中心质检抽检计划（抽样方式 / 质检模式 / 质检点 / 整改时效）
+display_name_field: name
+aspects: [audit_aspect]
+tenancy: tenant
+
+semantics:
+  meaning: 共享服务质检计划
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 质检计划
+    - 抽检方案
+    - quality plan
+
+seeds:
+  permissions:
+    - shared_service_quality:read
+    - shared_service_quality:manage
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 计划编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 质检计划唯一编码（字母开头，仅字母/数字/下划线）
+    semantics:
+      meaning: 质检计划业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 计划名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 质检计划显示名称
+    semantics:
+      meaning: 质检计划显示名称
+      display_name: true
+      searchable: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: catalog_item_id
+    name: 被质检目录项
+    type: integer
+    db_column: catalog_item_id
+    required: true
+    description: 被质检的服务目录项（service_catalog_item.id）
+    semantics:
+      meaning: 被质检目录项引用
+      display:
+        type: association
+        target_type: service_catalog_item
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: service_catalog_item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 目录项编码
+            width: 140
+          - field: name
+            label: 目录项名称
+            width: 220
+    ui:
+      widget: select
+      relation: service_catalog_item
+
+  - id: provider_org_id
+    name: 承接组织
+    type: integer
+    db_column: provider_org_id
+    required: true
+    description: 服务方组织（队列与数据权限按该组织收敛）
+    semantics:
+      meaning: 承接组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+
+  - id: sample_method
+    name: 抽样方式
+    type: string
+    db_column: sample_method
+    required: true
+    default: random
+    max_length: 24
+    description: 抽样方式（random / risk_stratified / llm_risk）
+    enum_values:
+      - value: random
+        label: 随机抽样
+        color: primary
+        is_initial: true
+      - value: risk_stratified
+        label: 风险分层
+        color: warning
+      - value: llm_risk
+        label: LLM 风险排序
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: service_quality_sample_method
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 抽样方式
+      filterable: true
+      filter_type: enum
+      filter_label: 抽样方式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: sample_ratio
+    name: 抽样比例
+    type: number
+    db_column: sample_ratio
+    nullable: true
+    description: 按比例抽样（0-1；与 sample_size 二选一生效，sample_size 优先）
+    semantics:
+      meaning: 抽样比例
+    ui:
+      widget: number
+
+  - id: sample_size
+    name: 抽样数量
+    type: integer
+    db_column: sample_size
+    nullable: true
+    description: 固定抽样数量（空则按 sample_ratio 取整）
+    semantics:
+      meaning: 抽样数量
+    ui:
+      widget: number
+
+  - id: inspection_mode
+    name: 质检模式
+    type: string
+    db_column: inspection_mode
+    required: true
+    default: manual
+    max_length: 16
+    description: 质检模式（manual 人工 / auto 确定性自动 / hybrid 规则预检+人工确认）
+    enum_values:
+      - value: manual
+        label: 人工质检
+        color: primary
+        is_initial: true
+      - value: auto
+        label: 自动规则质检
+        color: info
+      - value: hybrid
+        label: 混合质检
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: service_quality_inspection_mode
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 质检模式
+      filterable: true
+      filter_type: enum
+      filter_label: 质检模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: checklist
+    name: 质检点
+    type: json
+    db_column: checklist
+    nullable: true
+    description: 质检点清单（JSON 数组，每项含 code/label/weight 等）
+    semantics:
+      meaning: 质检点配置
+    ui:
+      widget: textarea
+      visible: false
+
+  - id: rectification_hours
+    name: 整改时限（小时）
+    type: integer
+    db_column: rectification_hours
+    required: true
+    default: 24
+    description: 不合格生成整改任务的时限（小时）
+    semantics:
+      meaning: 整改时限（小时）
+    ui:
+      widget: number
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 计划生效日期（含）
+    semantics:
+      meaning: 生效日期
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    required: true
+    description: 计划失效日期（含）
+    semantics:
+      meaning: 失效日期
+    ui:
+      widget: date
+
+  - id: is_active
+    name: 启用
+    type: boolean
+    db_column: active
+    required: true
+    default: true
+    description: 是否启用
+    semantics:
+      meaning: 是否启用
+    ui:
+      widget: switch
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    max_length: 1000
+    description: 计划说明
+    semantics:
+      meaning: 计划说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uidx_service_quality_plan_code
+  - fields: [catalog_item_id]
+    name: idx_service_quality_plan_catalog
+  - fields: [provider_org_id]
+    name: idx_service_quality_plan_provider
+  - fields: [active]
+    name: idx_service_quality_plan_active
+
+relations:
+  - id: service_quality_plan_to_catalog_item
+    name: 被质检目录项
+    type: reference
+    target: service_catalog_item
+    source_field: catalog_item_id
+    target_field: id
+    cardinality: N:1
+    description: 被质检服务目录项
+  - id: service_quality_plan_to_provider_org
+    name: 承接组织
+    type: reference
+    target: org
+    source_field: provider_org_id
+    target_field: id
+    cardinality: N:1
+    description: 承接组织
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 共享服务质检计划
+    description: 质检抽样方式 / 质检模式 / 整改时限
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 220
+      - field: catalog_item_id
+        width: 180
+        render_as: association
+        target_type: service_catalog_item
+        display_field: name
+      - field: provider_org_id
+        width: 180
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: sample_method
+        width: 130
+        filterable: true
+        filter_type: enum
+        render_as: tag
+      - field: inspection_mode
+        width: 130
+        filterable: true
+        filter_type: enum
+        render_as: tag
+      - field: is_active
+        width: 90
+        render_as: tag
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+  form:
+    title: 共享服务质检计划
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [catalog_item_id, provider_org_id]
+      - title: 抽样与质检
+        columns:
+          - fields: [sample_method, inspection_mode]
+          - fields: [sample_ratio, sample_size]
+          - fields: [rectification_hours, is_active]
+      - title: 生效与质检点
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [checklist]
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, catalog_item_id, provider_org_id, sample_method, sample_ratio, sample_size, inspection_mode, checklist, rectification_hours, effective_from, effective_to, is_active, description]

@@ -374,6 +374,12 @@ fields:
       - value: service_review
         label: 共享服务审核
         color: primary
+      - value: quality_inspection
+        label: 共享服务质检
+        color: info
+      - value: rectification
+        label: 共享服务整改
+        color: warning
     value_help:
       source:
         type: enum

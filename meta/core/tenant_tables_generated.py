@@ -443,6 +443,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'service_catalog_items',
     'service_events',
     'service_modules',
+    'service_quality_plans',
     'service_request_lines',
     'service_requests',
     'shifts',

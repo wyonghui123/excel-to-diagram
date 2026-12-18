@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_str
 from meta.core.domain_repo import (
+    dumps_json,
     fetch_one,
+    insert_row,
     parse_json,
     table_exists,
     update_row,
@@ -292,6 +294,88 @@ class ExpenseClaimSharedServiceAdapter(SharedServiceDomainAdapter):
             'source_id': int(row.get('id') or source_id),
             'task_id': task['id'] if task else None,
         }
+
+    # ── 质量抽检钩子（Phase 2B）─────────────────────────────────────────────
+    def on_quality_issue(self, ds, source_id: Any, *, plan_id: Any = None,
+                         inspection_task_id: Any = None,
+                         rectification_task_id: Any = None,
+                         result_payload: Any = None,
+                         actor: Any = None) -> Dict[str, Any]:
+        """质检不合格：域侧写 expense_compliance_findings（不直接改报销单状态）。"""
+        if not table_exists(ds, TABLE_FINDING):
+            return {'recorded': False, 'reason': 'domain_table_missing'}
+        row = self.load_source(ds, source_id)
+        if not row:
+            return {'recorded': False, 'reason': 'source_not_found'}
+        claim_id = int(row['id'])
+        existing = fetch_one(
+            ds,
+            "SELECT id FROM %s WHERE claim_id = ? AND finding_code = ? "
+            "ORDER BY id DESC LIMIT 1" % TABLE_FINDING,
+            (claim_id, 'ssc_quality_fail'), TABLE_FINDING)
+        if existing:
+            return {'recorded': True, 'reused': True,
+                    'finding_id': int(existing['id']), 'claim_id': claim_id}
+        payload = dict(result_payload or {})
+        failed_points = payload.get('failed_points') or []
+        inspector_type = str(payload.get('inspector_type') or 'human')
+        source_kind = 'rule' if inspector_type in ('auto', 'rule', 'system') else 'human'
+        message = '共享服务质检不通过: %s' % (
+            ', '.join(str(item) for item in failed_points) or '详见质检任务')
+        finding_id = insert_row(ds, TABLE_FINDING, {
+            'claim_id': claim_id,
+            'line_id': 0,
+            'policy_rule_id': 0,
+            'finding_type': 'other',
+            'finding_code': 'ssc_quality_fail',
+            'severity': 'audit',
+            'message': message[:500],
+            'source': source_kind,
+            'status': 'open',
+            'suggested_action': 'none',
+            'evidence': dumps_json({
+                'plan_id': plan_id,
+                'inspection_task_id': inspection_task_id,
+                'rectification_task_id': rectification_task_id,
+                'failed_points': failed_points,
+                'evidence_refs': payload.get('evidence_refs') or [],
+                'result': payload.get('result'),
+            }),
+            'created_at': now_str(),
+            'updated_at': now_str(),
+        })
+        return {'recorded': True, 'finding_id': finding_id,
+                'claim_id': claim_id, 'finding_code': 'ssc_quality_fail'}
+
+    def on_rectification_closed(self, ds, source_id: Any, *, plan_id: Any = None,
+                                inspection_task_id: Any = None,
+                                rectification_task_id: Any = None,
+                                resolution: Any = None,
+                                actor: Any = None) -> Dict[str, Any]:
+        """整改关闭：域侧把对应质检 finding 标为 resolved（不改报销单状态）。"""
+        if not table_exists(ds, TABLE_FINDING):
+            return {'recorded': False, 'reason': 'domain_table_missing'}
+        row = self.load_source(ds, source_id)
+        if not row:
+            return {'recorded': False, 'reason': 'source_not_found'}
+        claim_id = int(row['id'])
+        finding = fetch_one(
+            ds,
+            "SELECT id, status FROM %s WHERE claim_id = ? AND finding_code = ? "
+            "ORDER BY id DESC LIMIT 1" % TABLE_FINDING,
+            (claim_id, 'ssc_quality_fail'), TABLE_FINDING)
+        if not finding:
+            return {'recorded': False, 'reason': 'finding_not_found'}
+        update_row(ds, TABLE_FINDING, int(finding['id']), {
+            'status': 'resolved',
+            'resolved_by': str(actor) if actor not in (None, '') else 'ssc',
+            'resolved_at': now_str(),
+            'resolution_note': ('整改任务 %s 已关闭: %s' % (
+                rectification_task_id, resolution or 'rectified'))[:500],
+            'updated_at': now_str(),
+        })
+        return {'recorded': True, 'finding_id': int(finding['id']),
+                'claim_id': claim_id, 'status': 'resolved'}
 
 
 __all__ = ['ExpenseClaimSharedServiceAdapter', 'DEFAULT_SLA_POLICY']
