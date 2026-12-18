@@ -1512,6 +1512,74 @@ def transport_zone_member_no_overlap(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('transport_equipment_group_values_valid')
+def transport_equipment_group_values_valid(ctx: GuardContext) -> GuardResult:
+    """设备组容量/尺寸 > 0、非空容量需配 UoM、温控区间合法。"""
+    data = ctx.effective_data
+
+    def _has(value) -> bool:
+        return value not in (None, '')
+
+    def _number(value):
+        if not _has(value):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 'INVALID'
+
+    positive_fields = (
+        ('max_weight', 'max_weight'),
+        ('max_volume', 'max_volume'),
+        ('usable_length', 'usable_length'),
+        ('usable_width', 'usable_width'),
+        ('usable_height', 'usable_height'),
+    )
+    for field_name, _ in positive_fields:
+        raw = data.get(field_name)
+        number = _number(raw)
+        if number == 'INVALID':
+            return GuardResult.fail(
+                '%s 必须为数值' % field_name, field_name)
+        if number is not None and number <= 0:
+            return GuardResult.fail(
+                '%s 必须大于 0' % field_name, field_name)
+
+    pairs = (
+        ('max_weight', 'weight_uom_id'),
+        ('max_volume', 'volume_uom_id'),
+    )
+    for value_field, uom_field in pairs:
+        if _has(data.get(value_field)) and not _has(data.get(uom_field)):
+            return GuardResult.fail(
+                '%s 非空时必须选择计量单位 %s' % (value_field, uom_field),
+                uom_field)
+    if any(_has(data.get(name)) for name in
+           ('usable_length', 'usable_width', 'usable_height')) \
+            and not _has(data.get('length_uom_id')):
+        return GuardResult.fail(
+            '尺寸非空时必须选择长度单位 length_uom_id', 'length_uom_id')
+
+    temp_min = _number(data.get('temp_min'))
+    temp_max = _number(data.get('temp_max'))
+    if temp_min == 'INVALID':
+        return GuardResult.fail('temp_min 必须为数值', 'temp_min')
+    if temp_max == 'INVALID':
+        return GuardResult.fail('temp_max 必须为数值', 'temp_max')
+    if temp_min is not None and temp_max is not None \
+            and temp_min > temp_max:
+        return GuardResult.fail(
+            '温控下限 temp_min（%s）不能大于上限 temp_max（%s）'
+            % (temp_min, temp_max), 'temp_max')
+    temp_flag = data.get('is_temp_controlled')
+    if isinstance(temp_flag, str):
+        temp_flag = temp_flag.strip().lower() in ('1', 'true', 'yes', 'y')
+    if bool(temp_flag) and temp_min is None and temp_max is None:
+        return GuardResult.fail(
+            '温控设备必须填写 temp_min 或 temp_max 至少一端', 'temp_min')
+    return GuardResult.pass_()
+
+
 # ---------------------------------------------------------------- MES 主数据（T10 · 2026-11-25）
 def _declared_default(ctx: GuardContext, key: str) -> bool:
     """布尔字段缺省时的默认值，唯一来源是 YAML 字段声明（D-8）。

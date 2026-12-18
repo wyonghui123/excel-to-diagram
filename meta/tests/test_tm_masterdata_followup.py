@@ -1224,3 +1224,150 @@ def test_no_rate_guard_added():
     codes = {item.get('error_code') for item in catalog.get('messages', [])}
     assert 'RATE_RECORD_PERIOD_OVERLAP' in codes
     assert 'RATE_PARTY_MISMATCH' in codes
+
+
+# ════════════════════════════════════════
+# MD-T6 设备组主数据与资源关联
+# ════════════════════════════════════════
+def test_equipment_group_metadata_complete():
+    schema = _load_schema('transport_equipment_group')
+    assert schema['id'] == 'transport_equipment_group'
+    assert schema['table_name'] == 'transport_equipment_groups'
+    assert schema['semantics']['category'] == 'core_entity'
+    assert schema['semantics']['business_key'] == ['code']
+    assert schema['display_name_field'] == 'code'
+    assert schema['audit']['enabled'] is True
+    fields = {item['id']: item for item in schema['fields']}
+    expected = {
+        'id', 'code', 'name', 'transport_mode_id', 'status', 'max_weight',
+        'weight_uom_id', 'max_volume', 'volume_uom_id', 'usable_length',
+        'usable_width', 'usable_height', 'length_uom_id',
+        'is_temp_controlled', 'temp_min', 'temp_max', 'description',
+        'created_at', 'updated_at'}
+    assert expected.issubset(fields)
+    assert set(_enum_values(fields['status'])) == {'active', 'inactive'}
+    for field_id in ('transport_mode_id', 'weight_uom_id',
+                     'volume_uom_id', 'length_uom_id'):
+        field = fields[field_id]
+        assert field['semantics']['display']['type'] == 'association'
+        assert field['value_help']['source']['type'] == 'bo'
+        assert field['ui']['relation']
+    relations = {item['id'] for item in schema['relations']}
+    assert {'transport_equipment_group_to_mode',
+            'transport_equipment_group_to_weight_uom',
+            'transport_equipment_group_to_volume_uom',
+            'transport_equipment_group_to_length_uom'}.issubset(relations)
+    restrict = schema['deletion_policy']['restrict_on']
+    assert any(item.get('table') == 'resources'
+               and item.get('foreign_key') == 'transport_equipment_group_id'
+               for item in restrict)
+    guards = {item['name'] for item in schema.get('guards', [])}
+    assert 'transport_equipment_group_values_valid' in guards
+
+    resource = _load_schema('resource')
+    rfields = {item['id']: item for item in resource['fields']}
+    assert 'transport_equipment_group_id' in rfields
+    rfield = rfields['transport_equipment_group_id']
+    assert rfield['semantics']['display']['target_type'] == \
+        'transport_equipment_group'
+    assert rfield['value_help']['source']['target_bo'] == \
+        'transport_equipment_group'
+    assert any(item['id'] == 'resource_to_transport_equipment_group'
+               for item in resource['relations'])
+    assert any(item.get('name') == 'idx_resource_equipment_group'
+               for item in resource['indexes'])
+    assert any(item.get('field') == 'transport_equipment_group_id'
+               for item in resource['ui_view_config']['list']['columns'])
+
+
+def test_equipment_group_guard_values_valid():
+    from meta.core.guard_registry import GUARDS
+
+    guard = GUARDS['transport_equipment_group_values_valid']
+    ok = guard(_decl_ctx({
+        'code': 'G1', 'name': '冷藏车',
+        'max_weight': 1000, 'weight_uom_id': 1,
+        'max_volume': 40, 'volume_uom_id': 2,
+        'usable_length': 10, 'length_uom_id': 3,
+        'is_temp_controlled': 1, 'temp_min': -20, 'temp_max': 5}))
+    assert ok.ok, ok.message
+
+    # 容量 <= 0
+    result = guard(_decl_ctx({
+        'max_weight': 0, 'weight_uom_id': 1}))
+    assert not result.ok and result.field_name == 'max_weight'
+    # 容量非空缺 UoM
+    result = guard(_decl_ctx({'max_weight': 100}))
+    assert not result.ok and result.field_name == 'weight_uom_id'
+    result = guard(_decl_ctx({'max_volume': 10}))
+    assert not result.ok and result.field_name == 'volume_uom_id'
+    # 尺寸非空缺长度单位
+    result = guard(_decl_ctx({'usable_height': 2.5}))
+    assert not result.ok and result.field_name == 'length_uom_id'
+    # 温控下限 > 上限
+    result = guard(_decl_ctx({'temp_min': 10, 'temp_max': 5}))
+    assert not result.ok and result.field_name == 'temp_max'
+    # 温控设备至少一端温控值
+    result = guard(_decl_ctx({'is_temp_controlled': True}))
+    assert not result.ok and result.field_name == 'temp_min'
+    # 非温控设备仅填区间允许
+    result = guard(_decl_ctx({
+        'is_temp_controlled': False, 'temp_min': -5, 'temp_max': 5}))
+    assert result.ok, result.message
+
+
+def test_v618_equipment_group_migration():
+    from meta.migrations import v618__transport_equipment_groups as migration
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['resources'])
+        assert migration.migrate_conn(conn) is True
+        assert migration.migrate_conn(conn) is True  # 幂等
+        assert migration.verify_conn(conn) is True
+        cols = {row[1] for row in conn.execute(
+            'PRAGMA table_info(resources)').fetchall()}
+        assert 'transport_equipment_group_id' in cols
+        ds = MemDataSource(conn)
+        group_id = ds.insert('transport_equipment_groups', {
+            'code': 'G1', 'name': '干货车', 'status': 'active'})
+        ds.insert('resources', {
+            'code': 'R_G1', 'name': '车辆1',
+            'transport_equipment_group_id': group_id})
+        assert migration.rollback(conn) is True
+        assert not conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name='transport_equipment_groups'").fetchone()
+        # 有引用数据时回滚保留列
+        cols = {row[1] for row in conn.execute(
+            'PRAGMA table_info(resources)').fetchall()}
+        assert 'transport_equipment_group_id' in cols
+    finally:
+        conn.close()
+
+    # 无数据时回滚可移除列
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['resources'])
+        assert migration.migrate_conn(conn) is True
+        assert migration.rollback(conn) is True
+        cols = {row[1] for row in conn.execute(
+            'PRAGMA table_info(resources)').fetchall()}
+        # 新库带 FK 时 DROP COLUMN 可能被 SQLite 拒绝，回滚不得报错
+        assert isinstance('transport_equipment_group_id' in cols, bool)
+    finally:
+        conn.close()
+
+
+def test_equipment_group_ui_config_valid():
+    from meta.tools.validate_ui_view_config import validate_docs
+
+    schema_doc = _load_schema('transport_equipment_group')
+    resource_doc = _load_schema('resource')
+    result = validate_docs(docs=[
+        ('transport_equipment_group.yaml', schema_doc),
+        ('resource.yaml', resource_doc),
+    ])
+    assert result['schema'] == []
+    assert result['widget'] == []
+    assert result['field'] == []

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 13:45:45.701365
+-- 生成时间: 2026-12-18 14:09:26.975611
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10009,6 +10009,7 @@ CREATE TABLE IF NOT EXISTS resources (
     party_id INTEGER,
     external_worker_id INTEGER,
     person_ref INTEGER,
+    transport_equipment_group_id INTEGER,
     capacity_uom_id INTEGER,
     capacity_per_day REAL,
     capacity_units REAL NOT NULL DEFAULT 1,
@@ -10029,7 +10030,8 @@ CREATE TABLE IF NOT EXISTS resources (
     FOREIGN KEY (party_id) REFERENCES parties(id),
     FOREIGN KEY (person_ref) REFERENCES person_profiles(id),
     FOREIGN KEY (capacity_uom_id) REFERENCES uoms(id),
-    FOREIGN KEY (calendar_id) REFERENCES calendars(id)
+    FOREIGN KEY (calendar_id) REFERENCES calendars(id),
+    FOREIGN KEY (transport_equipment_group_id) REFERENCES transport_equipment_groups(id)
 )
 
 -- 资源分配: 作业步骤的资源分配（资源 + 计划时间窗 + 计划量 + 状态 + 来源）
@@ -12907,6 +12909,38 @@ CREATE TABLE IF NOT EXISTS transport_appointments (
     UNIQUE (tenant_id, appointment_no)
 )
 
+-- 运输设备组: 运输设备组（设备规格与容量约束主数据）
+CREATE TABLE IF NOT EXISTS transport_equipment_groups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    transport_mode_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    max_weight REAL,
+    weight_uom_id INTEGER,
+    max_volume REAL,
+    volume_uom_id INTEGER,
+    usable_length REAL,
+    usable_width REAL,
+    usable_height REAL,
+    length_uom_id INTEGER,
+    is_temp_controlled INTEGER NOT NULL DEFAULT 0,
+    temp_min REAL,
+    temp_max REAL,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (transport_mode_id) REFERENCES transport_modes(id),
+    FOREIGN KEY (weight_uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (volume_uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (length_uom_id) REFERENCES uoms(id)
+)
+
 -- 月台交接: 装卸/回空的月台活动事实记录（不产账、不建任务）
 CREATE TABLE IF NOT EXISTS transport_handovers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -13010,13 +13044,16 @@ CREATE TABLE IF NOT EXISTS transport_zones (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code VARCHAR(40) UNIQUE NOT NULL,
+    code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
     zone_type VARCHAR(20) NOT NULL DEFAULT 'custom' CHECK (zone_type IN ('postal_cluster', 'region_cluster', 'location_cluster', 'custom')),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
     created_at DATETIME,
-    updated_at DATETIME
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
 )
 
 -- 运输区域成员: 运输区域成员（区域包含的端点层级 + 编码）
@@ -13030,6 +13067,8 @@ CREATE TABLE IF NOT EXISTS transport_zone_members (
     note VARCHAR(200),
     created_at DATETIME,
     updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (zone_id) REFERENCES transport_zones(id)
 )
 
@@ -17034,6 +17073,7 @@ CREATE INDEX IF NOT EXISTS idx_resource_location ON resources(location_id)
 CREATE INDEX IF NOT EXISTS idx_resource_party ON resources(party_id)
 CREATE INDEX IF NOT EXISTS idx_resource_person ON resources(person_ref)
 CREATE INDEX IF NOT EXISTS idx_resource_active ON resources(is_active)
+CREATE INDEX IF NOT EXISTS idx_resource_equipment_group ON resources(transport_equipment_group_id)
 CREATE INDEX IF NOT EXISTS idx_resources_name ON resources(name)
 CREATE INDEX IF NOT EXISTS idx_resources_tenant ON resources(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_resources_uid ON resources(uid)
@@ -17889,6 +17929,13 @@ CREATE INDEX IF NOT EXISTS idx_appointments_status_time ON transport_appointment
 CREATE INDEX IF NOT EXISTS idx_transport_appointments_tenant ON transport_appointments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_appointments_uid ON transport_appointments(uid)
 
+-- Indexes for 运输设备组
+CREATE INDEX IF NOT EXISTS idx_transport_equipment_groups_transport_mode_id ON transport_equipment_groups(transport_mode_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_te_group_code ON transport_equipment_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_te_group_mode ON transport_equipment_groups(transport_mode_id, status)
+CREATE INDEX IF NOT EXISTS idx_transport_equipment_groups_tenant ON transport_equipment_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_equipment_groups_uid ON transport_equipment_groups(uid)
+
 -- Indexes for 月台交接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_handovers_doc ON transport_handovers(tenant_id, doc_ref_type, doc_ref_id, handover_type, seq)
 CREATE INDEX IF NOT EXISTS idx_handovers_doc ON transport_handovers(doc_ref_type, doc_ref_id)
@@ -17922,14 +17969,18 @@ CREATE INDEX IF NOT EXISTS idx_transport_services_tenant ON transport_services(t
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_services_uid ON transport_services(uid)
 
 -- Indexes for 运输区域
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_code ON transport_zones(code)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_code ON transport_zones(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_transport_zone_status ON transport_zones(status)
+CREATE INDEX IF NOT EXISTS idx_transport_zones_tenant ON transport_zones(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_zones_uid ON transport_zones(uid)
 
 -- Indexes for 运输区域成员
-CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_member ON transport_zone_members(zone_id, member_level, member_code)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_member ON transport_zone_members(tenant_id, zone_id, member_level, member_code)
 CREATE INDEX IF NOT EXISTS idx_transport_zone_member_lookup ON transport_zone_members(member_level, member_code)
 CREATE INDEX IF NOT EXISTS idx_transport_zone_member_zone ON transport_zone_members(zone_id)
 CREATE INDEX IF NOT EXISTS idx_transport_zone_members_id ON transport_zone_members(id)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_members_tenant ON transport_zone_members(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_zone_members_uid ON transport_zone_members(uid)
 
 -- Indexes for 类型字典
 CREATE INDEX IF NOT EXISTS idx_type_definitions_number_sequence_id ON type_definitions(number_sequence_id)

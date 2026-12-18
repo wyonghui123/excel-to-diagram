@@ -23,13 +23,16 @@ ZONE_TABLE_DDL = """CREATE TABLE IF NOT EXISTS transport_zones (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY,
-    code VARCHAR(40) UNIQUE NOT NULL,
+    code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
     zone_type VARCHAR(20) NOT NULL DEFAULT 'custom' CHECK (zone_type IN ('postal_cluster', 'region_cluster', 'location_cluster', 'custom')),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
     created_at DATETIME,
-    updated_at DATETIME
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
 )"""
 
 ZONE_MEMBER_TABLE_DDL = """CREATE TABLE IF NOT EXISTS transport_zone_members (
@@ -42,16 +45,18 @@ ZONE_MEMBER_TABLE_DDL = """CREATE TABLE IF NOT EXISTS transport_zone_members (
     note VARCHAR(200),
     created_at DATETIME,
     updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (zone_id) REFERENCES transport_zones(id)
 )"""
 
 INDEXES = (
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_code '
-    'ON transport_zones(code)',
+    'ON transport_zones(tenant_id, code)',
     'CREATE INDEX IF NOT EXISTS idx_transport_zone_status '
     'ON transport_zones(status)',
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_member '
-    'ON transport_zone_members(zone_id, member_level, member_code)',
+    'ON transport_zone_members(tenant_id, zone_id, member_level, member_code)',
     'CREATE INDEX IF NOT EXISTS idx_transport_zone_member_lookup '
     'ON transport_zone_members(member_level, member_code)',
     'CREATE INDEX IF NOT EXISTS idx_transport_zone_member_zone '
