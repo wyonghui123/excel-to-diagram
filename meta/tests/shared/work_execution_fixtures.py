@@ -399,17 +399,17 @@ def _seed_location_classes(conn):
     conn.execute(
         'INSERT INTO location_classes (id, code, name, is_pickable, '
         "is_staging, pick_sequence, status, created_at) VALUES "
-        "(?, 'PICK', '拣货区', 1, 0, 10, 'active', datetime('now'))",
+        "(?, 'PICK', '拣货区', TRUE, FALSE, 10, 'active', datetime('now'))",
         [PICK_CLASS_ID])
     conn.execute(
         'INSERT INTO location_classes (id, code, name, is_pickable, '
         "is_staging, pick_sequence, status, created_at) VALUES "
-        "(?, 'STAGE', '暂存区', 0, 1, 99, 'active', datetime('now'))",
+        "(?, 'STAGE', '暂存区', FALSE, TRUE, 99, 'active', datetime('now'))",
         [STAGING_CLASS_ID])
     conn.execute(
         'INSERT INTO location_classes (id, code, name, is_pickable, '
         "is_staging, pick_sequence, status, created_at) VALUES "
-        "(?, 'NOPICK', '不可拣区', 0, 0, 88, 'active', datetime('now'))",
+        "(?, 'NOPICK', '不可拣区', FALSE, FALSE, 88, 'active', datetime('now'))",
         [NON_PICK_CLASS_ID])
 
 
@@ -560,7 +560,7 @@ def add_wave_template(conn, template_id=WAVE_TEMPLATE_ID, status='active',
         "VALUES (?, ?, '标准波次模板', ?, ?, ?, ?, ?, ?, NULL, ?, "
         "datetime('now'))",
         [template_id, code, ORG_ID, status, allocation_mode,
-         1 if prefer_full_hu else 0, 1 if clear_location else 0, min_shelf,
+         bool(prefer_full_hu), bool(clear_location), min_shelf,
          _json.dumps(selection_rule) if selection_rule is not None else None])
     conn.commit()
     return template_id

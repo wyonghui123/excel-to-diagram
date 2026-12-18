@@ -15,6 +15,13 @@ from meta.tests.shared.work_execution_fixtures import (
     set_wave_template_allocation_mode)
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _setup():
     conn = build_wave_allocation_db()
     create_tables(conn, ['wave_templates'])

@@ -242,6 +242,15 @@ def memory_template_conn(tag, prepare, autocommit=True):
     适用于 ``sqlite3.connect(':memory:')`` + 固定建表/种子 的夹具；
     ``autocommit=False`` 保留 sqlite3 默认的隐式事务语义。
     """
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        # 非 SQLite 后端：在隔离 schema 上执行同一 prepare，返回兼容连接
+        from meta.tests import pg_test_provider as _pg
+        from meta.tests.test_db_support import _AdapterCompatConnection
+        conn = _AdapterCompatConnection(_pg.make_ds(None, tag + '.db'))
+        prepare(conn)
+        conn.commit()
+        return conn
     _require_sqlite_backend('memory_template_conn')
     import sqlite3
 

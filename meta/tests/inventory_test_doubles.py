@@ -254,7 +254,18 @@ def set_param(conn, code, value='0', def_id=None):
                 'UPDATE control_parameter_defs SET default_value=? WHERE code=?',
                 [str(value), code])
         return
-    if 'value_type' in cols:
+    if def_id is None:
+        if 'value_type' in cols:
+            conn.execute(
+                'INSERT INTO control_parameter_defs '
+                '(code, default_value, status, value_type) VALUES (?, ?, ?, ?)',
+                [code, str(value), 'active', 'bool'])
+        else:
+            conn.execute(
+                'INSERT INTO control_parameter_defs '
+                '(code, default_value, status) VALUES (?, ?, ?)',
+                [code, str(value), 'active'])
+    elif 'value_type' in cols:
         conn.execute(
             'INSERT INTO control_parameter_defs '
             '(id, code, default_value, status, value_type) VALUES (?, ?, ?, ?, ?)',
