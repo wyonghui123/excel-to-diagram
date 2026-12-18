@@ -362,6 +362,15 @@ def register_org_adjustment_guard(bo_framework=None) -> None:
     bo_framework.register_interceptor(OrgAdjustmentWriteGuardInterceptor())
 
 
+def register_org_projection_guard(bo_framework=None) -> None:
+    """[OD-P4] 岗位汇报线/组织负责人旧投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_projection_guard_interceptor import (
+        OrgProjectionGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgProjectionGuardInterceptor())
+
+
 def register_master_data_change_interceptor(bo_framework=None) -> None:
     """主数据关键字段变更事件拦截器（ChangeEvent 之后）。"""
     bo_framework = _resolve_bo_framework(bo_framework)

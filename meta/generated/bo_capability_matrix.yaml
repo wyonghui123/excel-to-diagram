@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: b9f7a75eee97
-generated_at: '2026-12-18T21:11:04Z'
+version: fd275c56272a
+generated_at: '2026-12-18T21:29:39Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 582
-  classified: 582
+  yaml_scanned: 584
+  classified: 584
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -24,12 +24,12 @@ capability_rules:
 baseline_config: meta/config/bo_capability_baseline.yaml
 baseline_summary:
   required:
-    total: 512
-    met: 512
+    total: 514
+    met: 514
     service_managed: 0
     waived: 0
     missing: 0
-    coverage: 512/512
+    coverage: 514/514
   expected:
     total: 216
     met: 193
@@ -1393,7 +1393,7 @@ archetypes:
   master_data:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 23
+      master_data: 24
       configuration: 1
     objects:
     - asset_financial_link
@@ -1412,6 +1412,7 @@ archetypes:
     - expense_corporate_card
     - org_functions
     - org_hierarchy_def
+    - org_role_assignment
     - payroll_export_profile
     - payroll_item
     - rating_scale
@@ -1422,40 +1423,40 @@ archetypes:
     - skill_relation
     capabilities:
       audit:
-        enabled: 24
+        enabled: 25
         declared: 23
-        total: 24
-        coverage: 24/24
+        total: 25
+        coverage: 25/25
       numbering:
         enabled: 0
         declared: 0
-        total: 24
-        coverage: 0/24
+        total: 25
+        coverage: 0/25
       state_machine:
-        enabled: 4
-        declared: 4
-        total: 24
-        coverage: 4/24
+        enabled: 5
+        declared: 5
+        total: 25
+        coverage: 5/25
       posting:
         enabled: 0
         declared: 0
-        total: 24
-        coverage: 0/24
+        total: 25
+        coverage: 0/25
       reversible:
         enabled: 0
         declared: 0
-        total: 24
-        coverage: 0/24
+        total: 25
+        coverage: 0/25
       soft_delete:
         enabled: 0
         declared: 0
-        total: 24
-        coverage: 0/24
+        total: 25
+        coverage: 0/25
       revision:
         enabled: 0
         declared: 0
-        total: 24
-        coverage: 0/24
+        total: 25
+        coverage: 0/25
     baseline:
       audit: required
       numbering: optional
@@ -1479,18 +1480,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 24
-          met: 24
+          total: 25
+          met: 25
           service_managed: 0
           waived: 0
-          coverage: 24/24
+          coverage: 25/25
       required_summary:
-        total: 24
-        met: 24
+        total: 25
+        met: 25
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 24/24
+        coverage: 25/25
       expected: {}
       expected_summary:
         total: 0
@@ -1684,7 +1685,7 @@ archetypes:
   relationship:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 11
+      master_data: 12
     objects:
     - assignment
     - employee_shift_assignment
@@ -1693,46 +1694,47 @@ archetypes:
     - item_xref
     - org_hierarchy
     - party_relation
+    - position_hierarchy_edge
     - probation
     - relationship
     - task_dependency
     - work_plan_target
     capabilities:
       audit:
-        enabled: 11
+        enabled: 12
         declared: 5
-        total: 11
-        coverage: 11/11
+        total: 12
+        coverage: 12/12
       numbering:
         enabled: 0
         declared: 0
-        total: 11
-        coverage: 0/11
+        total: 12
+        coverage: 0/12
       state_machine:
         enabled: 1
         declared: 1
-        total: 11
-        coverage: 1/11
+        total: 12
+        coverage: 1/12
       posting:
         enabled: 0
         declared: 0
-        total: 11
-        coverage: 0/11
+        total: 12
+        coverage: 0/12
       reversible:
         enabled: 0
         declared: 0
-        total: 11
-        coverage: 0/11
+        total: 12
+        coverage: 0/12
       soft_delete:
         enabled: 0
         declared: 0
-        total: 11
-        coverage: 0/11
+        total: 12
+        coverage: 0/12
       revision:
         enabled: 0
         declared: 0
-        total: 11
-        coverage: 0/11
+        total: 12
+        coverage: 0/12
     baseline:
       audit: required
       numbering: optional
@@ -1756,18 +1758,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 11
-          met: 11
+          total: 12
+          met: 12
           service_managed: 0
           waived: 0
-          coverage: 11/11
+          coverage: 12/12
       required_summary:
-        total: 11
-        met: 11
+        total: 12
+        met: 12
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 11/11
+        coverage: 12/12
       expected: {}
       expected_summary:
         total: 0

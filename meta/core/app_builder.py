@@ -309,6 +309,9 @@ class ApplicationBuilder:
         # [OD-P3 2026-12-18] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）
         from meta.api.wiring import register_org_adjustment_guard
         register_org_adjustment_guard(bo_framework)
+        # [OD-P4 2026-12-18] 旧汇报线/负责人投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）
+        from meta.api.wiring import register_org_projection_guard
+        register_org_projection_guard(bo_framework)
         bo_framework.register_interceptor(SecurityLogInterceptor())
         bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
         # [消息平台 2026-11-14] 变更事件：CRUD 成功后写 change_events（fail-open）。

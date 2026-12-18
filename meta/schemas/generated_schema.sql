@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 04:57:52.724605
+-- 生成时间: 2026-12-19 05:29:07.890609
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7624,6 +7624,26 @@ CREATE TABLE IF NOT EXISTS org_members (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 组织角色分派: 组织角色分派（组织负责人/管理角色；区间生效）
+CREATE TABLE IF NOT EXISTS org_role_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    role_code VARCHAR(32) NOT NULL CHECK (role_code IN ('manager')),
+    assignee_type VARCHAR(16) NOT NULL CHECK (assignee_type IN ('employee', 'user')),
+    assignee_id INTEGER NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 销售组织: 销售组织面：恒取具备 sales 职能的 org（候选集口径由视图 SQL 结构强制）
 CREATE VIEW IF NOT EXISTS org_sales_org AS SELECT o.id, o.code, o.name, o.org_type, o.status,
        o.tenant_id AS tenant_id
@@ -8684,6 +8704,23 @@ CREATE TABLE IF NOT EXISTS position (
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 岗位汇报线: 岗位汇报线边（直属/矩阵/项目；区间生效只追加与结束区间）
+CREATE TABLE IF NOT EXISTS position_hierarchy_edges (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_type_code VARCHAR(32) NOT NULL CHECK (hierarchy_type_code IN ('reports_to', 'matrix', 'project')),
+    position_id INTEGER NOT NULL,
+    reports_to_position_id INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (reports_to_position_id) REFERENCES position(id)
 )
 
 -- 岗位权限集绑定: 岗位与权限集的多对多绑定（席位即权限来源）
@@ -16599,6 +16636,13 @@ CREATE INDEX IF NOT EXISTS idx_org_member_org ON org_members(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_member_user ON org_members(user_id)
 CREATE INDEX IF NOT EXISTS idx_org_members_tenant ON org_members(tenant_id)
 
+-- Indexes for 组织角色分派
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_role_assignment_unique ON org_role_assignments(tenant_id, org_entity, org_id, role_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignment_primary ON org_role_assignments(org_entity, org_id, role_code, is_primary, status)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignment_assignee ON org_role_assignments(assignee_type, assignee_id)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignments_tenant ON org_role_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_role_assignments_uid ON org_role_assignments(uid)
+
 -- Indexes for 人事组织
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_unit_code ON org_unit(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_org_unit_parent ON org_unit(parent_id)
@@ -16922,6 +16966,13 @@ CREATE INDEX IF NOT EXISTS idx_position_reports_to ON position(reports_to_positi
 CREATE INDEX IF NOT EXISTS idx_position_status ON position(status)
 CREATE INDEX IF NOT EXISTS idx_position_tenant ON position(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_position_uid ON position(uid)
+
+-- Indexes for 岗位汇报线
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edges_position_id ON position_hierarchy_edges(position_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_position_hierarchy_edge_unique ON position_hierarchy_edges(tenant_id, position_id, hierarchy_type_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edge_parent ON position_hierarchy_edges(reports_to_position_id)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edge_type ON position_hierarchy_edges(hierarchy_type_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edges_tenant ON position_hierarchy_edges(tenant_id)
 
 -- Indexes for 岗位权限集绑定
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_permission_set_unique ON position_permission_sets(tenant_id, position_id, permission_set_id)

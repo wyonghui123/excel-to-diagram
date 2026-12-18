@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope_version": 1,
-  "object_count": 75,
+  "object_count": 76,
   "objects": [
     {
       "id": "calendar",
@@ -939,6 +939,60 @@
         "org_hierarchy_def_name_required",
         "org_hierarchy_def_purpose_required",
         "org_hierarchy_def_scope_required"
+      ]
+    },
+    {
+      "id": "org_role_assignment",
+      "file_name": "org_role_assignment.yaml",
+      "table_name": "org_role_assignments",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [
+        "org_id",
+        "role_code"
+      ],
+      "change_fields": [
+        "org_entity",
+        "org_id",
+        "role_code",
+        "assignee_type",
+        "assignee_id",
+        "is_primary",
+        "effective_from",
+        "effective_to",
+        "status"
+      ],
+      "mastered_by": [
+        {
+          "field": "org_id",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "role_code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        }
+      ],
+      "dq_rules": [
+        "org_role_assignment_assignee_id_required",
+        "org_role_assignment_assignee_type_required",
+        "org_role_assignment_effective_from_required",
+        "org_role_assignment_org_id_required",
+        "org_role_assignment_org_required",
+        "org_role_assignment_role_required"
       ]
     },
     {

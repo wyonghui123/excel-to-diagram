@@ -1,0 +1,38 @@
+# 数据质量规则：组织角色分派（org_role_assignment）
+version: 1
+rules:
+  - id: org_role_assignment_org_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: org_entity
+
+  - id: org_role_assignment_org_id_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: org_id
+
+  - id: org_role_assignment_role_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: role_code
+
+  - id: org_role_assignment_assignee_type_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: assignee_type
+
+  - id: org_role_assignment_assignee_id_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: assignee_id
+
+  - id: org_role_assignment_effective_from_required
+    object: org_role_assignment
+    severity: error
+    check: required
+    field: effective_from

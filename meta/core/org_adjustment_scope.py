@@ -74,8 +74,8 @@ def to_date(value, field_name: str = 'effective_date') -> date:
         '%s 非法日期: %r（期望 YYYY-MM-DD）' % (field_name, value), 422)
 
 
-def iso_date(value) -> str:
-    return to_date(value).isoformat()
+def iso_date(value, field_name: str = 'effective_date') -> str:
+    return to_date(value, field_name).isoformat()
 
 
 def today(as_of: Optional[object] = None) -> date:

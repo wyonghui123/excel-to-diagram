@@ -73,6 +73,7 @@ required_first_batch:
   - org
   - org_functions
   - org_hierarchy_def
+  - org_role_assignment
   - org_unit
   - pack_spec
   - party
