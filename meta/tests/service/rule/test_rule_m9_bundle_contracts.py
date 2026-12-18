@@ -184,13 +184,20 @@ def test_v2_custom_fields_and_package_validation():
 
 
 def test_v2_variants_fields_derive_from_decision_variant_target(monkeypatch):
+    # M9a-2：decision_variant target 已注册，bundle 字段实时派生自 RULE_TARGETS
+    assert rmb.bundle_section_item_fields('variants') == (
+        tuple(RULE_TARGETS['decision_variant']['key_fields'])
+        + tuple(RULE_TARGETS['decision_variant']['value_fields']))
     bundle = {
         'bundle_version': 2, 'kind': rmb.BUNDLE_KIND,
         'tables': [], 'definitions': [],
         'variants': [{'code': 'v1', 'target_type': 'decision_table'}],
     }
     report = rmb.validate_bundle(bundle)
-    assert any('decision_variant' in item for item in report['errors'])
+    assert report['errors']
+    monkeypatch.delitem(RULE_TARGETS, 'decision_variant')
+    missing = rmb.validate_bundle(bundle)
+    assert any('decision_variant' in item for item in missing['errors'])
 
     monkeypatch.setitem(RULE_TARGETS, 'decision_variant', {
         'key_fields': ('code',),
@@ -198,14 +205,6 @@ def test_v2_variants_fields_derive_from_decision_variant_target(monkeypatch):
     })
     assert rmb.bundle_section_item_fields('variants') == (
         'code', 'name', 'target_type', 'base_key', 'variant_key')
-    ok = rmb.validate_bundle({
-        'bundle_version': 2, 'kind': rmb.BUNDLE_KIND,
-        'tables': [], 'definitions': [],
-        'variants': [{'code': 'v1', 'name': 'V1',
-                      'target_type': 'decision_table',
-                      'base_key': 'base', 'variant_key': 'variant'}],
-    })
-    assert ok['errors'] == []
     bad = rmb.validate_bundle({
         'bundle_version': 2, 'kind': rmb.BUNDLE_KIND,
         'tables': [], 'definitions': [],

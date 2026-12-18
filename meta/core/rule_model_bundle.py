@@ -274,9 +274,25 @@ def _definition_item_from_loaded(loaded: Mapping[str, Any]) -> Dict[str, Any]:
     return item
 
 
+def _variant_item_from_loaded(loaded: Mapping[str, Any]) -> Dict[str, Any]:
+    item = _header_values('decision_variant', loaded)
+    return item
+
+
+def _bundle_item_from_loaded(target: str,
+                             loaded: Mapping[str, Any]) -> Dict[str, Any]:
+    if target == 'decision_table':
+        return _table_item_from_loaded(loaded)
+    if target == 'decision_variant':
+        return _variant_item_from_loaded(loaded)
+    return _definition_item_from_loaded(loaded)
+
+
 def _canonical_bundle_item(target: str, item: Mapping[str, Any]) -> Dict[str, Any]:
     """把输入 bundle item 归一为与导出一致的比较形态（纯逻辑）。"""
     normalized = _header_values(target, item)
+    if target == 'decision_variant':
+        return normalized
     if target == 'decision_table':
         entries = []
         for raw in (item.get('entries') or []):
@@ -309,11 +325,14 @@ def _pick_rows(data_source, table: str, natural_key: str,
                names: Optional[Sequence[str]] = None) -> Dict[str, Dict[str, Any]]:
     from meta.core.tenant_sql_guard import tenant_scoped_query
 
-    rows = tenant_scoped_query(
-        data_source,
-        'SELECT * FROM %s WHERE status IN (\'active\', \'draft\') '
-        'ORDER BY id DESC' % table,
-        ()) or []
+    try:
+        rows = tenant_scoped_query(
+            data_source,
+            'SELECT * FROM %s WHERE status IN (\'active\', \'draft\') '
+            'ORDER BY id DESC' % table,
+            ()) or []
+    except Exception:  # noqa: BLE001 - 旧库/未迁移无该表时按空集处理
+        rows = []
     wanted = set(str(item) for item in names) if names is not None else None
     picked: Dict[str, Dict[str, Any]] = {}
     for row in rows:
@@ -364,6 +383,15 @@ def export_bundle(
         loaded = service._load('decision_definition', def_rows[key]['id'])
         if loaded:
             bundle['definitions'].append(_definition_item_from_loaded(loaded))
+    if bundle_version == 2:
+        variant_rows = _pick_rows(
+            data_source, 'decision_variants', 'code')
+        for code in sorted(variant_rows):
+            loaded = service._load(
+                'decision_variant', variant_rows[code]['id'])
+            if loaded:
+                bundle.setdefault('variants', []).append(
+                    _variant_item_from_loaded(loaded))
     return bundle
 
 
@@ -526,9 +554,11 @@ def _validate_bundle_definitions(
 def _validate_previous_ids(
         target: str, key: str, item: Mapping[str, Any],
         all_keys: set, data_source, errors: List[str]) -> None:
-    spec = RULE_TARGETS[target]
-    table = spec['table']
-    natural = spec['natural_key']
+    spec = RULE_TARGETS.get(target) or {}
+    table = spec.get('table')
+    natural = spec.get('natural_key')
+    if not table or not natural:
+        return
     raw = item.get('previous_ids')
     try:
         aliases = normalize_previous_ids(raw)
@@ -752,6 +782,76 @@ def _validate_bundle_v2_sections(
                                     RULE_MODEL_BUNDLE_INVALID, str(exc)))
 
 
+def _bundle_target_available(
+        target_type: str, key: str, table_codes: set, def_keys: set,
+        data_source) -> bool:
+    if target_type == 'decision_table':
+        if key in table_codes:
+            return True
+    elif target_type == 'decision_definition':
+        if key in def_keys:
+            return True
+    else:
+        return True
+    spec = RULE_TARGETS.get(target_type) or {}
+    table = spec.get('table')
+    column = spec.get('natural_key')
+    if not table or not column:
+        return True
+    return _has_db_row(
+        data_source,
+        'SELECT id FROM %s WHERE %s = ? '
+        "AND status IN ('active', 'draft') LIMIT 1" % (table, column),
+        (key,))
+
+
+def _validate_bundle_variants(
+        normalized_variants: Sequence[Tuple[int, str, Dict[str, Any]]],
+        table_codes: set, def_keys: set, data_source,
+        errors: List[str]) -> None:
+    """bundle v2 variants：复用 rule_customization owner 校验（§15.1.2/§15.7）。"""
+    from meta.core import rule_customization as rc
+
+    active_rows: List[Dict[str, Any]] = []
+    if data_source is not None:
+        try:
+            from meta.core.tenant_sql_guard import tenant_scoped_query
+            active_rows = list(tenant_scoped_query(
+                data_source,
+                "SELECT * FROM decision_variants WHERE status = 'active'",
+                ()) or [])
+        except Exception:  # noqa: BLE001
+            active_rows = []
+    for index, path, normalized in normalized_variants:
+        for error_code, message in rc.validate_variant_payload(normalized):
+            errors.append(_bundle_error(error_code, '%s: %s' % (path, message)))
+        if not str(normalized.get('name') or '').strip():
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, '%s 缺少 name' % path))
+        target_type = str(normalized.get('target_type') or '')
+        if target_type in rc.VARIANT_TARGET_TYPES:
+            for role in ('base_key', 'variant_key'):
+                key = str(normalized.get(role) or '').strip()
+                if key and not _bundle_target_available(
+                        target_type, key, table_codes, def_keys, data_source):
+                    errors.append(_bundle_error(
+                        rc.RULE_VARIANT_TARGET_UNAVAILABLE,
+                        '%s: %s 目标不存在: %s' % (path, role, key)))
+        for other_index, other_path, other in normalized_variants:
+            if other_index <= index:
+                continue
+            if rc.variants_conflict(normalized, other):
+                errors.append(_bundle_error(
+                    rc.RULE_VARIANT_SCOPE_CONFLICT,
+                    '%s 与 %s 作用域/生效期/优先级冲突' % (path, other_path)))
+        for row in active_rows:
+            if rc.variants_conflict(normalized, row):
+                errors.append(_bundle_error(
+                    rc.RULE_VARIANT_SCOPE_CONFLICT,
+                    '%s 与已有 active 变体 %s 冲突'
+                    % (path, row.get('code'))))
+
+
 def validate_bundle(
         bundle: Any, *,
         data_source=None,
@@ -913,6 +1013,33 @@ def validate_bundle(
             if not str(normalized.get(field) or '').strip():
                 errors.append(_bundle_error(
                     RULE_MODEL_BUNDLE_INVALID, '%s 缺少 %s' % (key, field)))
+
+    if version == 2:
+        variant_codes = set()
+        normalized_variants: List[Tuple[int, str, Dict[str, Any]]] = []
+        for index, item in enumerate(bundle.get('variants') or []):
+            if not isinstance(item, Mapping):
+                continue
+            path = 'variants[%d]' % index
+            try:
+                normalized = service._normalize(
+                    'decision_variant', dict(item))
+            except Exception as exc:  # noqa: BLE001 - owner 缺失/格式错误转结构化错误
+                errors.append(_bundle_error(
+                    RULE_MODEL_BUNDLE_INVALID,
+                    '%s 归一失败: %s' % (path, exc)))
+                continue
+            if normalized.get('code'):
+                variant_codes.add(str(normalized.get('code')))
+            normalized_variants.append((index, path, normalized))
+        _validate_bundle_variants(
+            normalized_variants, table_codes, def_keys, data_source, errors)
+        for _index, _path, normalized in normalized_variants:
+            key = str(normalized.get('code') or '')
+            if key:
+                _validate_previous_ids(
+                    'decision_variant', key, normalized,
+                    variant_codes - {key}, data_source, errors)
     return {'errors': errors, 'warnings': warnings}
 
 
@@ -957,25 +1084,30 @@ def import_bundle(
             'status': 'invalid',
             'errors': report['errors'],
             'warnings': report['warnings'],
-            'tables': [], 'definitions': [],
+            'tables': [], 'definitions': [], 'variants': [],
         }
     if bundle.get('bundle_version') == 2 and any(
-            bundle.get(field) for field in BUNDLE_V2_EXTRA_FIELDS):
+            bundle.get(field)
+            for field in ('required_custom_fields', 'package')):
         return {
             'bundle_hash': digest,
             'status': 'invalid',
             'errors': [_bundle_error(
                 RULE_MODEL_BUNDLE_INVALID,
-                'bundle v2 的 variants/required_custom_fields/package '
-                '导入尚未启用（M9a/M9b/M9c 交付后开放）')],
+                'bundle v2 的 required_custom_fields/package '
+                '导入尚未启用（M9b/M9c 交付后开放）')],
             'warnings': report['warnings'],
-            'tables': [], 'definitions': [],
+            'tables': [], 'definitions': [], 'variants': [],
         }
 
     results: List[Dict[str, Any]] = []
-    for target, key_name, field in (
-            ('decision_table', 'code', 'tables'),
-            ('decision_definition', 'key', 'definitions')):
+    targets = [
+        ('decision_table', 'code', 'tables'),
+        ('decision_definition', 'key', 'definitions'),
+    ]
+    if bundle.get('bundle_version') == 2:
+        targets.append(('decision_variant', 'code', 'variants'))
+    for target, key_name, field in targets:
         raw_items = list(bundle.get(field) or [])
         if target == 'decision_definition':
             raw_items = list(_toposort_definitions(raw_items))
@@ -993,9 +1125,7 @@ def import_bundle(
                 loaded = publish_service._load(
                     target, baseline_rows[0].get('id'))
                 if loaded:
-                    baseline = _table_item_from_loaded(loaded) if \
-                        target == 'decision_table' else \
-                        _definition_item_from_loaded(loaded)
+                    baseline = _bundle_item_from_loaded(target, loaded)
             if baseline is not None and \
                     canonical_json(baseline) == canonical:
                 results.append({
@@ -1008,9 +1138,7 @@ def import_bundle(
                 loaded = publish_service._load(
                     target, draft_row.get('id'))
                 if loaded:
-                    draft_item = _table_item_from_loaded(loaded) if \
-                        target == 'decision_table' else \
-                        _definition_item_from_loaded(loaded)
+                    draft_item = _bundle_item_from_loaded(target, loaded)
                     if canonical_json(draft_item) == canonical:
                         results.append({
                             'target': target, 'key': key,
@@ -1040,4 +1168,6 @@ def import_bundle(
         'tables': [item for item in results if item['target'] == 'decision_table'],
         'definitions': [
             item for item in results if item['target'] == 'decision_definition'],
+        'variants': [
+            item for item in results if item['target'] == 'decision_variant'],
     }

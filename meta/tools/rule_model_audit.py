@@ -9,6 +9,7 @@
   - decision_runtime  命名决策定义图（缺 key / 停用 / 环）
   - frontend_operators 前端算子白名单未复制（仅保留元数据驱动的展示层）
   - metadata_consistency 单一事实/元数据 owner 一致性（§14 M8）
+  - decision_variants  决策变体结构/目标可用性/active 冲突审计（§15.1 / M9a-2）
 
 用法:
   python -m meta.tools.rule_model_audit --json report.json --strict
@@ -521,7 +522,8 @@ def audit_metadata_consistency() -> List[Dict[str, Any]]:
 
     for target, schema, natural_key in (
             ('decision_table', 'decision_table', 'code'),
-            ('decision_definition', 'decision_definition', 'key')):
+            ('decision_definition', 'decision_definition', 'key'),
+            ('decision_variant', 'decision_variant', 'code')):
         expected = business_value_fields(schema, natural_key=natural_key)
         if tuple(RULE_TARGETS.get(target, {}).get('value_fields') or ()) != expected:
             findings.append(_finding(
@@ -676,6 +678,94 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
                     'metadata_consistency', 'error',
                     'VARIANT_SCOPE_COLUMNS_DIVERGE',
                     'decision_variant scope_* 列与 AXIS_SPECS 不一致'))
+            for spec in rc.AXIS_SPECS:
+                item = field_map.get(spec.scope_column)
+                if item is None:
+                    continue
+                if (str(item.get('type') or 'string') != spec.data_type
+                        or int(item.get('max_length') or 0)
+                        != int(spec.max_length)):
+                    findings.append(_finding(
+                        'metadata_consistency', 'error',
+                        'VARIANT_SCOPE_COLUMNS_DIVERGE',
+                        'decision_variant.%s 类型/长度与 AXIS_SPECS 不一致'
+                        % spec.scope_column))
+
+
+def audit_decision_variants(
+        data_source=None) -> List[Dict[str, Any]]:
+    """决策变体结构/目标可用性/active 冲突审计（§15.1.2 / §15.1.3）。"""
+    from meta.core import rule_customization as rc
+    from meta.core.rule_targets import RULE_TARGETS
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    findings: List[Dict[str, Any]] = []
+    try:
+        if data_source is None:
+            from meta.core.decision_runtime import default_meta_data_source
+            data_source = default_meta_data_source()
+        rows = tenant_scoped_query(
+            data_source,
+            'SELECT * FROM decision_variants ORDER BY code ASC, id DESC',
+            ()) or []
+    except Exception:  # noqa: BLE001 - 未迁移/无表时跳过
+        return findings
+    if not rows:
+        return findings
+
+    for row in rows:
+        code = str(row.get('code') or '')
+        status = str(row.get('status') or '')
+        for error_code, message in rc.validate_variant_payload(row):
+            findings.append(_finding(
+                'decision_variants', 'error', error_code,
+                '变体 %s: %s' % (code, message),
+                object_type='decision_variant', variant_code=code))
+        target_type = str(row.get('target_type') or '')
+        if target_type not in rc.VARIANT_TARGET_TYPES:
+            continue
+        spec = RULE_TARGETS.get(target_type) or {}
+        table = spec.get('table')
+        column = spec.get('natural_key')
+        if not table or not column:
+            continue
+        for role in ('base_key', 'variant_key'):
+            target_key = str(row.get(role) or '').strip()
+            if not target_key:
+                continue
+            try:
+                target_rows = tenant_scoped_query(
+                    data_source,
+                    'SELECT status FROM %s WHERE %s = ?' % (table, column),
+                    (target_key,)) or []
+            except Exception:  # noqa: BLE001
+                target_rows = []
+            statuses = [str(item.get('status') or '') for item in target_rows]
+            if status == 'active':
+                available = 'active' in statuses
+            else:
+                available = any(
+                    item in ('active', 'draft') for item in statuses)
+            if not available:
+                findings.append(_finding(
+                    'decision_variants', 'error',
+                    rc.RULE_VARIANT_TARGET_UNAVAILABLE,
+                    '变体 %s 的 %s 目标不可用: %s'
+                    % (code, role, target_key),
+                    object_type='decision_variant', variant_code=code))
+
+    active_rows = [
+        row for row in rows if str(row.get('status') or '') == 'active']
+    for index, first in enumerate(active_rows):
+        for second in active_rows[index + 1:]:
+            if rc.variants_conflict(first, second):
+                findings.append(_finding(
+                    'decision_variants', 'error',
+                    rc.RULE_VARIANT_SCOPE_CONFLICT,
+                    'active 变体 %s 与 %s 作用域/生效期/优先级冲突'
+                    % (first.get('code'), second.get('code')),
+                    object_type='decision_variant'))
+    return findings
 
 
 _CHECKS = {
@@ -686,6 +776,7 @@ _CHECKS = {
     'decision_runtime': audit_decision_runtime,
     'frontend_operators': audit_frontend_operators,
     'metadata_consistency': audit_metadata_consistency,
+    'decision_variants': audit_decision_variants,
 }
 
 

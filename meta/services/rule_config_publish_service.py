@@ -183,6 +183,10 @@ class RuleConfigPublishService:
             raise RuleConfigError(f'该规则来源不支持配置写操作: {rule_key}')
         split = split_key(rule_key)
         if not split:
+            prefix, sep, natural_part = str(rule_key or '').partition(':')
+            if sep and prefix == target and natural_part:
+                split = (prefix, natural_part)
+        if not split:
             raise RuleConfigError(f'无法解析规则键: {rule_key}')
         _source, natural = split
         spec = self._spec(target)
@@ -203,6 +207,8 @@ class RuleConfigPublishService:
             data['code'] = natural
         elif target == 'decision_definition':
             data['key'] = natural
+        elif target == 'decision_variant':
+            data['code'] = natural
         else:
             document_part, _, group_part = natural.partition('.')
             data['document_type_id'] = _natural_int(document_part)
@@ -261,13 +267,14 @@ class RuleConfigPublishService:
         if str(draft.get('status') or '') != 'draft':
             raise RuleConfigError('只有 draft 状态可发布，当前状态: {0}'.format(
                 draft.get('status')))
-        self.validate(target, draft)
+        self.validate(target, draft, publishing=True)
 
         rule_key = self._rule_key(target, draft)
         superseded = list(self._active_rows(target, draft))
-        if target in ('decision_table', 'decision_definition'):
+        if target in ('decision_table', 'decision_definition',
+                      'decision_variant'):
             from meta.core.rule_keys import normalize_previous_ids
-            code_field = 'code' if target == 'decision_table' else 'key'
+            code_field = spec['natural_key']
             try:
                 previous_ids = normalize_previous_ids(draft.get('previous_ids'))
             except ValueError:
@@ -420,7 +427,8 @@ class RuleConfigPublishService:
     # 校验
     # ------------------------------------------------------------------
 
-    def validate(self, target: str, data: Dict[str, Any]) -> None:
+    def validate(self, target: str, data: Dict[str, Any],
+                 *, publishing: bool = False) -> None:
         spec = self._spec(target)
         self._validation_warnings: List[str] = []
         errors: List[str] = []
@@ -464,7 +472,10 @@ class RuleConfigPublishService:
             self._validate_decision_table(data, errors)
         elif target == 'decision_definition':
             self._validate_decision_definition(data, errors)
-        if target in ('decision_table', 'decision_definition'):
+        elif target == 'decision_variant':
+            self._validate_decision_variant(data, errors, publishing=publishing)
+        if target in ('decision_table', 'decision_definition',
+                      'decision_variant'):
             self._validate_previous_ids(target, data, errors)
 
         rank = data.get('specificity_rank')
@@ -546,8 +557,9 @@ class RuleConfigPublishService:
         """曾用键别名校验：旧键不得复用、别名冲突、目标必须曾存在。"""
         from meta.core.rule_keys import normalize_previous_ids
 
-        code_field = 'code' if target == 'decision_table' else 'key'
-        table = 'decision_tables' if target == 'decision_table' else 'decision_definitions'
+        spec = self._spec(target)
+        code_field = spec['natural_key']
+        table = spec['table']
         current_key = str(data.get(code_field) or '').strip()
         prefix = f'{code_field}={current_key or "<unknown>"}: '
         try:
@@ -688,6 +700,72 @@ class RuleConfigPublishService:
             graph[key] = list(dep_keys)
             if self._has_cycle_from(key, graph):
                 errors.append(prefix + '[DECISION_DEP_CYCLE] 命名决策依赖成环')
+
+    def _variant_target_statuses(self, target_type: str,
+                                 target_key: str) -> List[str]:
+        spec = RULE_TARGETS.get(target_type) or {}
+        table = spec.get('table')
+        key_column = spec.get('natural_key')
+        if not table or not key_column or not target_key:
+            return []
+        try:
+            rows = self._scoped_query(
+                f"SELECT status FROM {table} WHERE {key_column} = ?",
+                (target_key,)) or []
+        except Exception:  # noqa: BLE001 - 未迁移环境按不可用处理
+            return []
+        return [str(row.get('status') or '') for row in rows]
+
+    def _validate_decision_variant(self, data: Dict[str, Any],
+                                   errors: List[str],
+                                   *, publishing: bool = False) -> None:
+        """决策变体：owner 纯校验 + 目标可用性 + active 冲突阻断。"""
+        from meta.core import rule_customization as rc
+
+        code = str(data.get('code') or '').strip()
+        prefix = f'code={code or "<unknown>"}: '
+        for code_name, message in rc.validate_variant_payload(data):
+            errors.append(prefix + '[%s] %s' % (code_name, message))
+
+        target_type = str(data.get('target_type') or '').strip()
+        if target_type in rc.VARIANT_TARGET_TYPES:
+            for role, key in (('base_key', data.get('base_key')),
+                              ('variant_key', data.get('variant_key'))):
+                target_key = str(key or '').strip()
+                if not target_key:
+                    continue
+                statuses = self._variant_target_statuses(
+                    target_type, target_key)
+                if not any(status in ('active', 'draft') for status in statuses):
+                    errors.append(
+                        prefix + '[%s] %s 目标不存在: %s'
+                        % (rc.RULE_VARIANT_TARGET_UNAVAILABLE, role,
+                           target_key))
+                elif publishing and 'active' not in statuses:
+                    errors.append(
+                        prefix + '[%s] 发布要求 %s 目标为 active: %s'
+                        % (rc.RULE_VARIANT_TARGET_UNAVAILABLE, role,
+                           target_key))
+
+            base_key = str(data.get('base_key') or '').strip()
+            if base_key:
+                try:
+                    rows = self._scoped_query(
+                        "SELECT * FROM decision_variants "
+                        "WHERE target_type = ? AND base_key = ? "
+                        "AND status = 'active'",
+                        (target_type, base_key)) or []
+                except Exception:  # noqa: BLE001
+                    rows = []
+                for row in rows:
+                    if (data.get('id') is not None
+                            and row.get('id') == data.get('id')):
+                        continue
+                    if rc.variants_conflict(data, row):
+                        errors.append(
+                            prefix + '[%s] 与 active 变体 %s 作用域/生效期/'
+                            '优先级冲突' % (rc.RULE_VARIANT_SCOPE_CONFLICT,
+                                           row.get('code')))
 
     def _definition_dependency_graph(self) -> Dict[str, List[str]]:
         """加载所有命名决策 key → 直接依赖 key 列表（当前候选由调用方覆盖）。"""
@@ -890,6 +968,47 @@ class RuleConfigPublishService:
         header['dependencies'] = dependencies
         return header
 
+    def _normalize_variant(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """按 schema 元数据归一决策变体头字段（priority 整数，空作用域通配）。"""
+        from meta.core.schema_metadata import (
+            schema_field_defaults,
+            schema_required_fields,
+        )
+
+        def _text(value: Any) -> Optional[str]:
+            if value is None or value == '':
+                return None
+            return str(value).strip()
+
+        spec = self._spec('decision_variant')
+        schema = spec.get('schema')
+        required = set(schema_required_fields(schema)) if schema else set()
+        defaults = schema_field_defaults(schema) if schema else {}
+        header: Dict[str, Any] = {}
+        for field in spec['key_fields']:
+            header[field] = _text(payload.get(field)) or ''
+        for field in spec['value_fields']:
+            raw = payload.get(field)
+            if raw in (None, '') and field in defaults:
+                raw = defaults.get(field)
+            if field == 'previous_ids':
+                header[field] = self._canonical_previous_ids(raw)
+            elif field == 'priority':
+                if raw in (None, ''):
+                    header[field] = 0
+                elif isinstance(raw, bool):
+                    header[field] = raw
+                else:
+                    try:
+                        header[field] = _to_int(raw)
+                    except RuleConfigError:
+                        header[field] = raw
+            elif field in required:
+                header[field] = _text(raw) or ''
+            else:
+                header[field] = _text(raw)
+        return header
+
     @staticmethod
     def _canonical_previous_ids(value: Any) -> Optional[str]:
         from meta.core.rule_keys import previous_ids_to_json
@@ -930,6 +1049,8 @@ class RuleConfigPublishService:
             return self._normalize_clause_rule(payload)
         if target in ('decision_table', 'decision_definition'):
             return self._normalize_decision(target, payload)
+        if target == 'decision_variant':
+            return self._normalize_variant(payload)
         data: Dict[str, Any] = {}
         for field in spec['key_fields']:
             data[field] = _to_int(payload.get(field))
@@ -1051,6 +1172,8 @@ class RuleConfigPublishService:
             return str(row.get('code') or '')
         if target == 'decision_definition':
             return str(row.get('key') or '')
+        if target == 'decision_variant':
+            return str(row.get('code') or '')
         if target == 'control_parameter_value':
             code = self._param_code(row.get('control_parameter_id'))
             return control_parameter_value_key(code, row)
@@ -1079,7 +1202,10 @@ class RuleConfigPublishService:
         prefix = f'{target}:' if target else '%:'
         split = split_key(rule_key)
         if not split:
-            return f'{prefix}{rule_key}', 'exact'
+            raw_key = str(rule_key or '')
+            if target and raw_key.startswith(f'{target}:'):
+                return f'{prefix}{raw_key.split(":", 1)[1]}', 'exact'
+            return f'{prefix}{raw_key}', 'exact'
         source, natural = split
         if source == 'control_parameter':
             return f'{prefix}{natural}|', 'prefix'
@@ -1149,12 +1275,16 @@ class RuleConfigPublishService:
             from meta.core.decision_table_compiler import (
                 invalidate_decision_table_cache,
             )
+            from meta.core.rule_customization import (
+                invalidate_customization_cache,
+            )
 
             get_control_parameter_resolver().invalidate()
             get_line_type_resolver().invalidate()
             invalidate_simulate_cache()
             invalidate_effective_rules_cache()
             invalidate_decision_table_cache()
+            invalidate_customization_cache()
         except Exception as e:  # noqa: BLE001
             logger.warning('规则配置缓存失效失败: %s', e)
 

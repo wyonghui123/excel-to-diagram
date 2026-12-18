@@ -15,9 +15,10 @@ schema 列、fact catalog、resolver、decision_meta、view config 均从本模�
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Dict, Mapping, Optional, Tuple
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -361,3 +362,161 @@ class CustomizationContext:
             'effective_at': (
                 self.effective_at.isoformat() if self.effective_at else None),
         }
+
+
+# ---------------------------------------------------------------------------
+# 决策变体发布校验纯函数 / 冲突判定 / 缓存失效（§15.1.2 / M9a-2）
+# ---------------------------------------------------------------------------
+
+_VARIANT_CODE_RE = re.compile(r'^[a-z][a-z0-9_]*$')
+_VARIANT_DEF_KEY_RE = re.compile(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$')
+
+_CUSTOMIZATION_CACHE_GENERATION = 0
+
+
+def customization_cache_generation() -> int:
+    """缓存代数：发布/回滚/停用变体或目标时递增，供 M9a-3 解析缓存校验。"""
+    return _CUSTOMIZATION_CACHE_GENERATION
+
+
+def invalidate_customization_cache() -> int:
+    """失效定制/变体解析缓存（由发布服务等写路径调用）。"""
+    global _CUSTOMIZATION_CACHE_GENERATION
+    _CUSTOMIZATION_CACHE_GENERATION += 1
+    return _CUSTOMIZATION_CACHE_GENERATION
+
+
+def variant_scope_key(scope: Mapping[str, Any]) -> Tuple[Tuple[str, str], ...]:
+    """作用域归一为非空轴 (axis, value) 元组（按 AXIS_SPECS 声明顺序）。"""
+    if not isinstance(scope, Mapping):
+        raise TypeError('scope 必须是映射')
+    items: List[Tuple[str, str]] = []
+    for spec in AXIS_SPECS:
+        value = _scope_value(scope, spec)
+        if _is_wildcard(value):
+            continue
+        items.append((spec.axis, str(value).strip()))
+    return tuple(items)
+
+
+def _comparable_time(value: Any) -> Optional[datetime]:
+    if value is None or value == '':
+        return None
+    try:
+        parsed = _normalize_effective_at(value)
+    except ValueError:
+        return None
+    if parsed is not None and parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def effective_windows_overlap(a_from: Any, a_to: Any,
+                              b_from: Any, b_to: Any) -> bool:
+    """[from, to) 半开生效窗口相交判定；空边界视为开放。"""
+    start_a, end_a = _comparable_time(a_from), _comparable_time(a_to)
+    start_b, end_b = _comparable_time(b_from), _comparable_time(b_to)
+    if start_b is not None and end_a is not None and not (start_b < end_a):
+        return False
+    if start_a is not None and end_b is not None and not (start_a < end_b):
+        return False
+    return True
+
+
+def variants_conflict(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """同租户同 (target_type, base_key) 的精确同作用域 + 重叠窗口 + 同 priority。"""
+    if str(a.get('target_type') or '') != str(b.get('target_type') or ''):
+        return False
+    if str(a.get('base_key') or '') != str(b.get('base_key') or ''):
+        return False
+    try:
+        priority_a = int(a.get('priority') if a.get('priority') not in (None, '')
+                         else 0)
+        priority_b = int(b.get('priority') if b.get('priority') not in (None, '')
+                         else 0)
+    except (TypeError, ValueError):
+        return False
+    if priority_a != priority_b:
+        return False
+    if variant_scope_key(a) != variant_scope_key(b):
+        return False
+    return effective_windows_overlap(
+        a.get('effective_from'), a.get('effective_to'),
+        b.get('effective_from'), b.get('effective_to'))
+
+
+def validate_variant_payload(
+        data: Mapping[str, Any]) -> List[Tuple[str, str]]:
+    """变体定义纯校验：返回 [(error_code, message)]（owner 错误码）。"""
+    errors: List[Tuple[str, str]] = []
+    if not isinstance(data, Mapping):
+        return [(RULE_VARIANT_SCOPE_INVALID, '变体定义必须是对象')]
+
+    target_type = str(data.get('target_type') or '').strip()
+    if target_type not in VARIANT_TARGET_TYPES:
+        errors.append((
+            RULE_VARIANT_TYPE_INVALID,
+            'target_type 必须是 %s 之一: %r'
+            % ('/'.join(VARIANT_TARGET_TYPES), target_type)))
+
+    code = str(data.get('code') or '').strip()
+    if not code or not _VARIANT_CODE_RE.match(code):
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'code 必须是小写 slug: %r' % code))
+
+    key_re = (_VARIANT_CODE_RE if target_type == 'decision_table'
+              else _VARIANT_DEF_KEY_RE)
+    base_key = str(data.get('base_key') or '').strip()
+    variant_key = str(data.get('variant_key') or '').strip()
+    if not base_key or not key_re.match(base_key):
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'base_key 格式非法: %r' % base_key))
+    if not variant_key or not key_re.match(variant_key):
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'variant_key 格式非法: %r' % variant_key))
+    if base_key and variant_key and base_key == variant_key:
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'variant_key 不得等于 base_key（禁止自引用）'))
+
+    if not variant_scope_key(data):
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'scope 至少指定一个轴（全通配变体无意义）'))
+
+    priority = data.get('priority')
+    if priority not in (None, ''):
+        if isinstance(priority, bool):
+            errors.append((
+                RULE_VARIANT_SCOPE_INVALID, 'priority 必须为整数'))
+        else:
+            try:
+                int(priority)
+            except (TypeError, ValueError):
+                errors.append((
+                    RULE_VARIANT_SCOPE_INVALID, 'priority 必须为整数'))
+
+    start_raw = data.get('effective_from')
+    end_raw = data.get('effective_to')
+    start = None
+    end = None
+    if start_raw not in (None, ''):
+        start = _comparable_time(start_raw)
+        if start is None:
+            errors.append((
+                RULE_VARIANT_SCOPE_INVALID,
+                'effective_from 非法日期时间: %r' % start_raw))
+    if end_raw not in (None, ''):
+        end = _comparable_time(end_raw)
+        if end is None:
+            errors.append((
+                RULE_VARIANT_SCOPE_INVALID,
+                'effective_to 非法日期时间: %r' % end_raw))
+    if start is not None and end is not None and not (start < end):
+        errors.append((
+            RULE_VARIANT_SCOPE_INVALID,
+            'effective_from 必须早于 effective_to'))
+    return errors

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 19:13:37.013288
+-- 生成时间: 2026-12-18 23:17:35.819739
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3425,6 +3425,29 @@ CREATE TABLE IF NOT EXISTS decision_table_entries (
     effective_to DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (table_id) REFERENCES decision_tables(id)
+)
+
+-- 决策变体: 决策表/命名决策的上下文定制变体（作用域 + 生效窗口 + 优先级路由）
+CREATE TABLE IF NOT EXISTS decision_variants (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    target_type VARCHAR(32) NOT NULL,
+    base_key VARCHAR(64) NOT NULL,
+    variant_key VARCHAR(64) NOT NULL,
+    scope_org_id VARCHAR(64),
+    scope_document_type VARCHAR(64),
+    scope_role_code VARCHAR(64),
+    priority INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    version VARCHAR(40),
+    previous_ids TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 交付单: 统一交付头（出站 / 入站 / 内部调拨）
@@ -15072,6 +15095,11 @@ CREATE INDEX IF NOT EXISTS idx_decision_tables_tenant ON decision_tables(tenant_
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_decision_table_entry_seq ON decision_table_entries(tenant_id, table_id, seq)
 CREATE INDEX IF NOT EXISTS idx_decision_table_entry_table ON decision_table_entries(table_id)
 CREATE INDEX IF NOT EXISTS idx_decision_table_entries_tenant ON decision_table_entries(tenant_id)
+
+-- Indexes for 决策变体
+CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_variant_active ON decision_variants(tenant_id, code) WHERE status = 'active'
+CREATE INDEX IF NOT EXISTS idx_decision_variant_lookup ON decision_variants(target_type, base_key, status)
+CREATE INDEX IF NOT EXISTS idx_decision_variants_tenant ON decision_variants(tenant_id)
 
 -- Indexes for 交付单
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)

@@ -1,0 +1,288 @@
+# 决策变体（Decision Variant）— 按定制上下文把决策表/命名决策路由到特化目标（spec-rule-model-evolution §15.1.2 / M9a-2）
+#
+# 口径:
+#   ① scope_* 列/长度/类型、target_type 枚举、具体性顺序由 meta/core/rule_customization.AXIS_SPECS 派生；
+#   ② 发布流复用 rule_config_publish_service 的 draft → active → inactive / rollback；
+#   ③ previous_ids 沿用 rule_key 重命名别名规则，旧编码不得复用。
+id: decision_variant
+name: 决策变体
+table_name: decision_variants
+tenancy: tenant
+description: 决策表/命名决策的上下文定制变体（作用域 + 生效窗口 + 优先级路由）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 决策变体路由配置
+  category: business_config
+  aliases:
+    - 决策变体
+    - decision variant
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 变体编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 变体路由唯一 slug（发布自然键）；同租户内稳定
+    semantics:
+      meaning: 决策变体唯一编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 变体名称
+    semantics:
+      meaning: 决策变体名称
+    ui:
+      widget: input
+
+  - id: target_type
+    name: 目标类型
+    type: string
+    db_column: target_type
+    required: true
+    max_length: 32
+    description: 被特化的目标类型；词表由 rule_customization.VARIANT_TARGET_TYPES 派生
+    semantics:
+      meaning: 变体目标类型
+      filterable: true
+      filter_type: enum
+      filter_label: 目标类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: base_key
+    name: 基准目标键
+    type: string
+    db_column: base_key
+    required: true
+    max_length: 64
+    description: 被特化的决策表 code 或命名决策 key
+    semantics:
+      meaning: 基准目标键
+    ui:
+      widget: input
+
+  - id: variant_key
+    name: 变体目标键
+    type: string
+    db_column: variant_key
+    required: true
+    max_length: 64
+    description: 命中的目标决策表 code 或命名决策 key，不得等于 base_key
+    semantics:
+      meaning: 变体目标键
+    ui:
+      widget: input
+
+  - id: scope_org_id
+    name: 组织范围
+    type: string
+    db_column: scope_org_id
+    nullable: true
+    max_length: 64
+    description: 作用域轴 org_id（由 AXIS_SPECS 派生）；空 = 通配
+    semantics:
+      meaning: 组织作用域
+    ui:
+      widget: input
+
+  - id: scope_document_type
+    name: 单据类型范围
+    type: string
+    db_column: scope_document_type
+    nullable: true
+    max_length: 64
+    description: 作用域轴 document_type（由 AXIS_SPECS 派生）；空 = 通配
+    semantics:
+      meaning: 单据类型作用域
+    ui:
+      widget: input
+
+  - id: scope_role_code
+    name: 角色范围
+    type: string
+    db_column: scope_role_code
+    nullable: true
+    max_length: 64
+    description: 作用域轴 role_code（由 AXIS_SPECS 派生）；空 = 通配
+    semantics:
+      meaning: 角色作用域
+    ui:
+      widget: input
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 0
+    description: 默认 0；同特异性时越大越优先
+    semantics:
+      meaning: 同特异性时的优先级
+    ui:
+      widget: inputNumber
+
+  - id: effective_from
+    name: 生效时间
+    type: datetime
+    db_column: effective_from
+    nullable: true
+    description: 生效窗口起点（含）；空 = 开放边界
+    semantics:
+      meaning: 生效起始时间
+    ui:
+      widget: datetime
+
+  - id: effective_to
+    name: 失效时间
+    type: datetime
+    db_column: effective_to
+    nullable: true
+    description: 生效窗口终点（不含）；空 = 开放边界
+    semantics:
+      meaning: 失效时间
+    ui:
+      widget: datetime
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: 配置发布状态（draft / active / inactive）
+    semantics:
+      meaning: 发布状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: version
+    name: 版本
+    type: string
+    db_column: version
+    nullable: true
+    max_length: 40
+    description: 配置版本标识
+    semantics:
+      meaning: 配置版本
+    ui:
+      widget: input
+
+  - id: previous_ids
+    name: 曾用键
+    type: json
+    db_column: previous_ids
+    nullable: true
+    description: 重命名前的旧编码别名列表（JSON 数组）；旧编码不得复用
+    semantics:
+      meaning: 曾用键别名列表
+    ui:
+      widget: textarea
+
+indexes:
+  # (tenant_id, code) 由租户表唯一索引自动补前导列；仅 active 行唯一，保留历史版本供回滚
+  - fields: [code]
+    unique: true
+    type: partial
+    name: uq_decision_variant_active
+    condition: "status = 'active'"
+  - fields: [target_type, base_key, status]
+    name: idx_decision_variant_lookup
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 决策变体
+    columns:
+      - field: code
+        width: 180
+      - field: name
+        width: 200
+      - field: target_type
+        width: 140
+      - field: base_key
+        width: 160
+      - field: variant_key
+        width: 160
+      - field: priority
+        width: 90
+      - field: status
+        width: 90
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 决策变体
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [target_type, priority]
+          - fields: [base_key, variant_key]
+          - fields: [scope_org_id, scope_document_type]
+          - fields: [scope_role_code, version]
+          - fields: [effective_from, effective_to]
+  detail:
+    title: 决策变体详情
+    sections:
+      - title: 基本信息
+        fields: [code, name, target_type, base_key, variant_key, scope_org_id, scope_document_type, scope_role_code, priority, effective_from, effective_to, status, version]

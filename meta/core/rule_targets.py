@@ -15,6 +15,7 @@ from meta.core.schema_metadata import business_value_fields
 _DECISION_SCHEMA_TARGETS: Dict[str, Tuple[str, str]] = {
     'decision_table': ('decision_table', 'code'),
     'decision_definition': ('decision_definition', 'key'),
+    'decision_variant': ('decision_variant', 'code'),
 }
 
 RULE_TARGETS: Dict[str, Dict[str, Any]] = {
@@ -79,6 +80,19 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'child_fk': 'decision_id',
         'children_field': 'dependencies',
         'aggregate_only': False,
+    },
+    # [spec-rule-model M9a-2 2026-12-18] 决策变体（上下文定制路由）
+    'decision_variant': {
+        'source': 'decision_variant',
+        'table': 'decision_variants',
+        'label': '决策变体',
+        'key_fields': ('code',),
+        'schema': 'decision_variant',
+        'natural_key': 'code',
+        'value_fields': (),  # 由 schema 元数据在模块末尾派生
+        'required': ('code', 'name', 'target_type', 'base_key',
+                     'variant_key'),
+        'aggregate': False,
     },
 }
 

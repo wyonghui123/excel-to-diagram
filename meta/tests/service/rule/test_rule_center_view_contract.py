@@ -357,7 +357,7 @@ def test_configurable_targets_declared_once():
 
     assert {spec['source'] for spec in RULE_TARGETS.values()} == {
         'control_parameter', 'line_type', 'contract_clause',
-        'decision_table', 'decision_definition',
+        'decision_table', 'decision_definition', 'decision_variant',
     }
     assert target_for_source('control_parameter') == 'control_parameter_value'
     assert target_for_source('line_type') == 'line_type_assignment'
