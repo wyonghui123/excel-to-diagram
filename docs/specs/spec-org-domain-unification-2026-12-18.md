@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：已细化，待实施（v1.1，2026-12-18 单一事实规范审视后修订）
+> 状态：已细化，待实施（v1.2，2026-12-18 单一事实规范 + 权限回归专项修订）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -391,6 +391,29 @@ compat_org_type_by_subtype:
 - 修改视图必须改 YAML 声明→生成器重生成 `meta/schemas/generated_schema.sql` 与 `generated_schema_pg.sql`→`sync_schema --check` 校验；**禁止手改 generated 文件**；
 - `meta/core/org_function.py::ALL` 继续是职能词表唯一代码真源（YAML `org_functions.yaml` 的 `function_type` 描述引用它、不复制清单）；`org_party_mirror_service.py` 的 `SUBJECT_FUNCTIONS`/`LEGAL_ENTITY_FUNCTION` 本地副本删除，改读 `org_domain.party_mirror_policy` + `org_function` 常量。
 
+### 2.10 权限回归风险与兼容红线（强制门禁）
+
+本 spec **不改变权限语义**：权限表/权限码/`permission_grant_resolver` 四来源/`org_permission_sets`/`org_data_permissions`/`permission_set_dimension_scopes`/`data_permission_rules` 的解析口径不变；`org_unit` 仍不直接授权；`org` 主键与 `org_ids` 不变。但组织域是多套权限读取链路的上游数据源，以下触点存在真实回归风险，必须按“先快照、后切换、逐用户/逐租户 0 差异”执行：
+
+| 风险触点 | 现有读取链路（必须兼容） | 风险 | 强制防护/验收 |
+|---|---|---|---|
+| 安全层级子树展开 | `OrgScopeService.expand_subtree`（`orgs.parent_id` 递归 CTE，深度<10，租户条件，含自身）；`OrgScopeService._permission_scope_values`（`inherit_children` 决定是否展开，支持 include/exclude）；`permission_dimension_engine` generic 维度子树 | 新层级 `descendants` 若深度、含自身、租户过滤、环处理或异常降级行为不同，会导致可见组织集合变化 | 切换前对全量用户×租户×permission_set 生成 `visible_org_ids` 快照；新旧 0 差异；保留 `inherit_children/include/exclude` 语义；禁止改变 `as_of` 过滤行为（本 spec 权限仍按既有口径，历史 as_of 权限另立 spec）；异常不 fail-open 放宽 |
+| 登录/接口权限解析 | `auth_api.py` 直接 join `org_permission_sets` + `org_members` + `user_permission_sets`；`OrgService.get_user_effective_org_ids` → `meta/core/org_scope.effective_org_ids`；`permission_grant_resolver` 四来源 | `org_members` 派生行/日期/映射或 join 行为变化会导致登录 roles/permissions、接口权限集合变化 | 本 spec 不改变 `auth_api` join 语义与 `org_members` 既有生效口径；`org_members` derived 行继续由 projection 服务维护；切换前后对所有用户登录 permissions/roles 做快照 0 差异；保留 manual/exception 行 |
+| `org_unit → org` 安全映射 | `org_unit.security_org_id`（`org_unit_security_org_backfill`/membership projection 消费）；`org_membership_projection_service._unmapped_org_units` | 新增共享 helper 若与原投影逻辑不等价、或映射缺失被静默跳过，成员与权限会漏/多 | 共享 helper 先以“与现有投影 SQL 等价”单测锁定；缺映射报 `ORG_SECURITY_MAPPING_MISSING`，不静默成功；全量用户 `org_members` 行对比 0 差异 |
+| `org_functions` 与视图候选集 | `visible_org_ids_for_function` / `check_function`（`org_functions`）；`org_legal_entity` 视图（当前谓词 `function_type='legal_entity'`）；`party_internal` 视图（当前 `function_type IN ('legal_entity','management_unit')`） | P1 将谓词切 `org_kind` 或改镜像策略时，若有历史脏数据（function 与 org_type 不一致），候选集变化会改变权限/选择器（收发/寻源/主体关系） | 切换前生成旧视图候选集（`org_legal_entity`/`party_internal`/各 function 查询）快照；迁移先报告并修复冲突（经调整单/评审），切换后候选集 0 差异；过渡期保留 `legal_entity` function 投影行；不改 `org_function.ALL` |
+| 组织负责人/经理字段 | `OrgService.is_org_manager`（已移除 is_manager fallback）；`org_members.is_manager`（任务分派 `task_assignee_resolver` 等）；`orgs.manager_id`/`org_unit.manager_employee_id`/`assignment.manager_employee_id` | 若 P4 把负责人切到 `org_role_assignment` 或岗位报告线，旧列值不等价会影响任务分派/审批/展示，甚至权限判定 | 本 spec 不切换任何既有权限/审批/任务分派消费者到新 role/edge；旧字段迁移前后逐行 parity（0 差异）并继续投影维护；`org_members.is_manager` 行为不变；新报告线/角色仅新读接口使用 |
+| 权限相关写路径 | `OrgService.get/set_org_permission_sets`、`permission_service`、`org_data_permissions` 维护入口 | 若 `ORG_ADJUSTMENT_ENFORCED` 误拦截权限表写入或组织管理员修改组织时触发调整单失败，会造成权限配置不可用 | 权限表/角色绑定写入不纳入组织调整单；只对 org/org_unit 的 versioned fields 强制；打开开关前先做旧写路径审计与 dry-run，保留关闭回滚开关 |
+| 租户与缓存 | `OrgScopeService._VISIBLE_CACHE`（key 含 user/tenant）、`permission_grant_resolver` 缓存、递归 SQL 租户谓词 | 新层级/投影查询漏租户条件或缓存未失效 → 跨租户泄露/旧权限残留 | 新表/闭包/服务全部带 `tenant_id` 与租户守卫；缓存 key 含 tenant；新增跨租户隔离测试与切换后缓存失效测试 |
+| 账务/维度权限 | `permission_dimension_engine` 通用维度（`dimension_object_mapping` 声明 org 父字段）、`data_scope_resolver`/`query_service` 数据范围 | 若改了 `orgs.parent_id` 投影但未同步维度配置，org 维度数据权限过滤会失效 | 本 spec 不修改 `dimension_object_mapping`/dimension scope 配置；切换 security 层级后保持 `orgs.parent_id` 投影与旧树一致；查询/数据权限测试回归 |
+
+**强制切换前权限快照门禁（P2/P4 必过）**：
+1. 快照内容：全量租户 × 全量用户/角色 × 现有权限集配置下的 `permission_grant_resolver.resolve_permission_set_ids_by_source`、`OrgScopeService.visible_org_ids`、`auth_api` 登录 roles/permissions、典型数据范围查询结果（按既有测试 fixture + 生产导出样本）；
+2. 对比标准：切换前后集合逐项 **0 差异**；任何差异必须列明原因并经评审；有差异即阻断切换；
+3. 性能保护：子树查询沿用索引/闭包，租户与深度上限保持；切换后至少跑一轮全量权限解析耗时不可显著劣化；
+4. 回滚：`ORG_HIERARCHY_SOURCE=legacy`/`ORG_ADJUSTMENT_ENFORCED=false` 只切回读/写入口，不回滚数据；切换后不删除新表/旧表，确保可回退。
+
+本 spec 明确**不做**：不改变权限码、不改变 `permission_grant_resolver` 来源顺序与并集语义、不改变 `org_members`/`org_data_permissions` 生效口径、不把 `org_role_assignment`/`position_hierarchy_edge` 自动接入授权、不新增“多部门权限并集”、不修改 `dimension_object_mapping` 与 `permission_set_dimension_scopes` 结构。
+
 ---
 
 ## 3. 任务切片
@@ -411,8 +434,8 @@ compat_org_type_by_subtype:
 | OD-P1-1 | `org.yaml` 新增 `org_kind/org_subtype` + 索引 + UI 字段；`org_unit.yaml` 校验 HCM 子类型（受 org_domain 约束） | schema/UI/declaration 门禁通过 |
 | OD-P1-2 | 迁移：加列、按配置回填、冲突报告、verify/rollback；初始化 legal_entity 投影 parity | 幂等；verify 逐行不变量（无 NULL、kind/subtype 合法、冲突清单为空或评审；parity 0 差异） |
 | OD-P1-3 | `OrgClassificationService`/`OrgService` 单写手改造；守卫拦截 CRUD 直写分类/org_type；`OrgFunctionService` legal_entity 委托分类服务 | 新写入 kind/subtype/org_type 一致；直写被拒；旧 API 兼容 |
-| OD-P1-4 | `org_legal_entity` 视图声明改为 kind 谓词；`party_internal` 视图声明按 `party_mirror_policy`；重生成 SQLite/PG DDL；`OrgPartyMirrorService` 去本地常量 | 生成物一致；视图候选集正确；镜像幂等/不删除；回归通过 |
-| OD-P1-5 | 法人/雇佣投影：`employees.org_id` 明确为主雇佣兼容投影，增加与 `employment.legal_entity_id` parity 校验/报告；`org_unit.legal_entity_id` 校验 kind | 多雇佣/单雇佣/冲突测试通过；写入拦截 |
+| OD-P1-4 | `org_legal_entity` 视图声明改为 kind 谓词；`party_internal` 视图声明按 `party_mirror_policy`；重生成 SQLite/PG DDL；`OrgPartyMirrorService` 去本地常量；**保留 `legal_entity` 函数投影并生成视图/函数候选集快照** | 生成物一致；`org_legal_entity`/`party_internal`/`visible_org_ids_for_function` 切前切后候选集 0 差异；镜像幂等/不删除；回归通过 |
+| OD-P1-5 | 法人/雇佣投影：`employees.org_id` 明确为主雇佣兼容投影，增加与 `employment.legal_entity_id` parity 校验/报告；`org_unit.legal_entity_id` 校验 kind | 多雇佣/单雇佣/冲突测试通过；写入拦截；现网样本 parity 报告 0 意外差异 |
 
 ### OD-P2：多用途组织层级（先只读回填/双读，后按 purpose 切换）
 
@@ -422,7 +445,7 @@ compat_org_type_by_subtype:
 | OD-P2-2 | `OrgHierarchyService`（§2.4 契约 + 只读模式 `ORG_HIERARCHY_READ_ONLY` 守卫 + 默认层级唯一约束） | 单测覆盖全部错误码/区间/发布/闭包一致 |
 | OD-P2-3 | 回填 `security_default`（orgs.parent_id）与 `hcm_management`（org_unit.parent_id + 旧 org_hierarchy）；双读 parity 报告 | 样本+全量祖先/深度一致；差异为空或已评审；新表写入拒绝 |
 | OD-P2-4 | 切换 management purpose：新表唯一写手；`org_unit.parent_id` 投影同步；旧 `org_hierarchy` 冻结；读 consumer 迁移 facade；回滚重建旧闭包 CLI | parity 测试；grep/测试无旧表新查询；回滚演练通过 |
-| OD-P2-5 | 切换 security purpose：`OrgScopeService.expand_subtree`/`meta/core/org_scope.py` 委托 security 默认层级；旧 `orgs.parent_id` 投影；回滚开关 | 权限可见范围回归矩阵全通过；无重复递归 SQL |
+| OD-P2-5 | 切换 security purpose：先执行 §2.10 全量权限快照（resolver/OrgScopeService/登录/data scope）并 0 差异；再让 `OrgScopeService.expand_subtree`/`meta/core/org_scope.py` 委托 security 默认层级；旧 `orgs.parent_id` 投影；回滚开关 | 权限快照 0 差异；权限回归矩阵全通过；`inherit_children/include/exclude` 语义不变；无重复递归 SQL |
 | OD-P2-6 | BO/API/UI：层级定义/版本/节点最小读写（动作：创建草稿/校验/发布/查看树）与只读历史 | 通用 BO 入口、权限/租户隔离、UI 无占位符 |
 
 ### OD-P3：生效版本与组织调整
@@ -441,8 +464,8 @@ compat_org_type_by_subtype:
 |---|---|---|
 | OD-P4-1 | 新增 schema/migration：`position_hierarchy_edge`、`org_role_assignment`；回填现有 `position.reports_to_position_id` 与 `orgs.manager_id`/`org_unit.manager_employee_id` | 全量回填 verify；单父/无环/主负责人唯一；旧列 parity |
 | OD-P4-2 | `PositionHierarchyService` & `OrgRoleService`（单写手 + 兼容投影）；直属经理推导与旧快照规则；矩阵链查询 | 直属/矩阵/多岗/主岗/无岗位/多占用冲突测试通过；HCM 回归通过 |
-| OD-P4-3 | 成员/权限收口：共享 security mapping helper 落地；`org_scope`/`org_scope_service` 去重复递归；仅 security purpose 授权；`ORG_SECURITY_MAPPING_MISSING` 报告 | 权限/投影/缺映射测试；grep 无新重复 SQL；org_unit 无权限表 |
-| OD-P4-4 | Party 镜像最终收口：`party_internal` 与镜像服务策略一致；legal_entity 函数投影退役评估；`org_legal_entity` 视图只读 kind | 视图/镜像/回归测试；无重复 party/删除 |
+| OD-P4-3 | 成员/权限收口：共享 security mapping helper 落地；`org_scope`/`org_scope_service` 去重复递归；仅 security purpose 授权；`ORG_SECURITY_MAPPING_MISSING` 报告；**不改 `auth_api` join、不改 resolver 并集/来源顺序、不改生效/`as_of` 口径、不改 `org_members.is_manager`** | 权限快照 0 差异；投影/缺映射测试；grep 无新重复 SQL；org_unit 无权限表 |
+| OD-P4-4 | Party 镜像最终收口：`party_internal` 与镜像服务策略一致；legal_entity 函数投影退役评估；`org_legal_entity` 视图只读 kind；记录旧负责人/经理字段逐行 parity | 视图候选集 0 差异；镜像/回归测试；无重复 party/删除；任务分派/审批消费者未受影响 |
 | OD-P4-5 | 可选评估（不强制实施）：`org`/`org_unit` 是否物理收敛为“组织基础表 + 类型扩展”；输出评估报告与迁移方案，另立 spec 实施 | 报告评审通过；本 spec 不合表 |
 
 推进顺序：**P0 → P1 → P2 回填双读 → P2 分 purpose 切换 → P3 → P4**；P2 切换完成前不开放调整单修改父级/发布层级；P3 强制开关打开前必须完成 P2 security/management 双读通过。
@@ -482,6 +505,7 @@ compat_org_type_by_subtype:
 | `meta/tests/service/hcm/test_position_hierarchy.py` | 边回填、reports_to/matrix/project、单父无环、直属经理推导、旧列投影、无岗位兼容快照 |
 | `meta/tests/service/org/test_org_role_assignment.py` | 角色闭集、主负责人唯一、区间不重叠、旧 manager 字段投影、与直属经理语义隔离 |
 | `meta/tests/test_org_domain_permissions.py` | security purpose 约束、默认层级、非 security 拒绝、org_unit 不授权、共享 mapping helper、缺映射、resolver/OrgScopeService 回归、无重复递归 SQL 扫描 |
+| `meta/tests/test_org_domain_permission_regression.py` | §2.10 权限快照：全量 fixture 用户×租户下 resolver 四来源/`OrgScopeService.visible_org_ids`/登录 roles+permissions/data scope 切换前后 0 差异；`inherit_children/include/exclude`、`auth_api` join、`org_members.is_manager`、旧 manager 字段 parity、跨租户隔离、缓存失效 |
 | `meta/tests/test_org_domain_ssot_guards.py` | 直写旧列/分类字段被拒、derived org_members 不可手改、视图生成物一致、registry/UI 配置符合 §2.8 |
 
 测试规范：`unittest.TestCase`；raw SQL 测试首行 `# ALLOW_RAW_SQL: ...`；只通过 `python D:/filework/test.py --root D:/filework/after-sales-worktree --file <path>`；既有必跑回归：`test_masterdata_enterprise_*`、HCM 主数据/权限投影/任职/组织相关、权限 resolver/org_scope/org_member/org_function/org_party 镜像测试。
@@ -507,6 +531,9 @@ compat_org_type_by_subtype:
 | AC-OD-15 | 新增测试与既有回归全绿；无新增慢文件告警 | `test.py` 输出 |
 | AC-OD-16 | `docs/specs/INDEX.md` 由 `docs/specs` 生成器重生成；本 spec 状态/变更记录同步 | git diff |
 | AC-OD-17 | 本 spec 不实施 org/org_unit 物理合表与财务 ledger/税务/多公司账务；OD-P4-5 仅评估报告 | 范围核对 |
+| AC-OD-18 | 权限语义零变更：P2 security 切换/P4 收口前后，全量快照（resolver 四来源、OrgScopeService 可见集、登录 roles/permissions、典型 data scope）0 差异；`inherit_children/include/exclude`、租户隔离、缓存失效通过 | §2.10 快照报告 + `test_org_domain_permission_regression.py` |
+| AC-OD-19 | 权限表/权限码/来源顺序/生效口径/`auth_api` join/`org_members.is_manager`/`dimension_object_mapping` 未被修改；权限相关写入不被组织调整单误拦截 | git diff + 回归 + 代码扫描 |
+| AC-OD-20 | `org_legal_entity`/`party_internal` 视图与 `org_functions` 相关候选集在切换前后 0 差异；`legal_entity` 函数投影在切换前保持有效；旧负责人/经理字段逐行 parity | 候选集快照 + parity 报告 |
 
 ---
 
@@ -542,3 +569,4 @@ compat_org_type_by_subtype:
 |---|---|---|
 | 2026-12-18 | v1.0 | 初稿细化：汇总 Fusion/Workday/飞书/Dynamics；确定“逻辑统一 + 分型存储 + 多用途层级 + 生效版本”路线，拆分 OD-P0~P4 |
 | 2026-12-18 | v1.1 | 单一事实规范审视：清除 subtype 与 org_functions 重复语义；确定 legal_entity/org_type/法人雇主/层级/岗位/负责人/成员投影唯一真源与投影关系；补 `org_role_assignment`；明确层级分阶段权威与切换回滚；统一半开区间与调整失败状态；新增对象治理矩阵、视图生成约束、SSOT 守卫测试与 AC-OD-1~17；新增错误码与开放决策 |
+| 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |

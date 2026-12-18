@@ -13,7 +13,7 @@
 - [运输域基础主数据 P1 实施规格（承运商 / 方式 / 线路时效 / 运价）](spec-transport-foundation-p1-2026-11-24.md) · 647 行 · 2026-12-18
 - [运输域（TM）规则模型 —— 对象/流程审视与实现方案（v2 细化）](spec-tm-rule-model-2026-11-28.md) · 484 行 · 2026-12-18
 - [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 779 行 · 2026-12-18
-- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 544 行 · 2026-12-18
+- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 572 行 · 2026-12-18
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
 - [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 785 行 · 2026-12-18
 - [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 789 行 · 2026-12-18
